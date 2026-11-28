@@ -3239,13 +3239,21 @@ form.box > *,
   .wizard,
   .wizard-body,
   .box.fields,
-  .setup-section {
+  .setup-section,
+  .wizard > .group,
+  .setup-section > .group {
     column-count: 2;
     column-gap: 32px;
   }
 
+  /* The first-run page has no rails, so the frame sits in the middle of it. */
+  .shell-setup .panel {
+    margin-inline: auto;
+  }
+
   .wizard > .field,
   .wizard-body > .field,
+  .group > .field,
   .setup-section > .field,
   .box.fields > .field {
     break-inside: avoid;
@@ -3254,7 +3262,8 @@ form.box > *,
   .wizard > :not(.field),
   .wizard-body > :not(.field),
   .setup-section > :not(.field),
-  .box.fields > :not(.field) {
+  .box.fields > :not(.field),
+  .group > :not(.field, legend) {
     column-span: all;
   }
 }
