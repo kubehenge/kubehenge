@@ -103,6 +103,7 @@ func (f *fakeUsersAPI) listOrAccept(method, path string, token bool) (any, bool)
 	case method == http.MethodGet && path == "/access/acl":
 		return f.acl, true
 	case method == http.MethodPut && strings.HasPrefix(path, "/access/roles/"),
+		method == http.MethodDelete && strings.HasPrefix(path, "/access/roles/"),
 		method == http.MethodPost && path == "/access/roles",
 		method == http.MethodPut && strings.HasPrefix(path, "/access/users/"):
 		return nil, true
@@ -159,6 +160,19 @@ func TestCreateUpgrader(t *testing.T) {
 	}
 	if err := a.DeleteUser(t.Context(), alice, "upgrader@pve"); err != nil {
 		t.Fatalf("deleting a user that is gone: %v", err)
+	}
+}
+
+// Only the roles there are deleted.
+func TestDeleteRoles(t *testing.T) {
+	t.Parallel()
+	f := &fakeUsersAPI{users: map[string]bool{}}
+	if err := f.accounts(t).DeleteRoles(t.Context(), alice, []string{"KubehengeUpgrader", "KubehengeUpgraderAudit"}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"GET /access/roles", "DELETE /access/roles/KubehengeUpgrader"}
+	if !reflect.DeepEqual(f.changes, want) {
+		t.Fatalf("changes = %v, want %v", f.changes, want)
 	}
 }
 

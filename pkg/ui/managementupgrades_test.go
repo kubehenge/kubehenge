@@ -341,8 +341,8 @@ func TestSwitchedOffStaysOff(t *testing.T) {
 			t.Fatalf("%s kept after switching off: %v", p, err)
 		}
 	}
-	if len(h.accounts.users) != 0 {
-		t.Fatalf("the Proxmox VE user stayed: %v", h.accounts.users)
+	if len(h.accounts.users) != 0 || len(h.accounts.roles) != 0 {
+		t.Fatalf("the Proxmox VE user or its roles stayed: %v, %v", h.accounts.users, h.accounts.roles)
 	}
 	if j := applyAs(t, a, h.server); j.State != "succeeded" {
 		t.Fatalf("the apply: %+v", j)
@@ -644,6 +644,7 @@ func TestRemovalSwitchesAutomaticUpgradesOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.accounts.users = map[string]string{upgraderUser: upgraderUser + "!apply=5ec2e7"}
+	h.accounts.roles = map[string]bool{"KubehengeUpgrader": true}
 	b := h.browser()
 	b.signIn("admin@pve")
 	expect(t, b.do("POST", "/api/setup/remove", `{"passphrase":"`+statePassphrase+`","confirm":"remove"}`), http.StatusAccepted)
@@ -653,8 +654,8 @@ func TestRemovalSwitchesAutomaticUpgradesOff(t *testing.T) {
 	if a.UnattendedOn() != nil {
 		t.Fatal("still on after the removal")
 	}
-	if len(h.accounts.users) != 0 {
-		t.Fatalf("the Proxmox VE user stayed: %v", h.accounts.users)
+	if len(h.accounts.users) != 0 || len(h.accounts.roles) != 0 {
+		t.Fatalf("the Proxmox VE user or its roles stayed: %v, %v", h.accounts.users, h.accounts.roles)
 	}
 	if a.LastApplied() != nil {
 		t.Fatal("a removed management cluster is still recorded as applied")

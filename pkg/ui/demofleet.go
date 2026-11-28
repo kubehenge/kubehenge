@@ -1354,3 +1354,5 @@ func (*demoAccounts) GrantUpgrader(context.Context, *pve.Ticket, *pve.Upgrader) 
 func (*demoAccounts) RevokeToken(context.Context, string) error { return errDemo }
 
 func (*demoAccounts) DeleteUser(context.Context, *pve.Ticket, string) error { return errDemo }
+
+func (*demoAccounts) DeleteRoles(context.Context, *pve.Ticket, []string) error { return errDemo }

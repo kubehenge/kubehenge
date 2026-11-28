@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -33,6 +34,7 @@ type Upgraders interface {
 	GrantUpgrader(ctx context.Context, t *pve.Ticket, u *pve.Upgrader) error
 	RevokeToken(ctx context.Context, token string) error
 	DeleteUser(ctx context.Context, t *pve.Ticket, userid string) error
+	DeleteRoles(ctx context.Context, t *pve.Ticket, ids []string) error
 }
 
 // upgraderOf is the upgrader for the management cluster the settings describe.
@@ -348,6 +350,12 @@ func (s *Server) forgetUpgrader(ctx context.Context, t *pve.Ticket) error {
 	}
 	if userErr != nil {
 		return &upgraderLeftError{userErr}
+	}
+	// The roles go with their user. Left, they grant nothing, so a failure is only logged.
+	if t != nil {
+		if err := s.Accounts.DeleteRoles(ctx, t, slices.Sorted(maps.Keys(provisioner.UpgraderRoles))); err != nil {
+			s.Log.ErrorContext(ctx, "deleting the automatic upgrades' Proxmox VE roles", "error", err)
+		}
 	}
 	return nil
 }

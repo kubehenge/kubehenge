@@ -72,19 +72,12 @@ func (a *Accounts) GrantUpgrader(ctx context.Context, t *Ticket, u *Upgrader) er
 
 // putRoles makes each role, or sets the privileges of one there already.
 func (a *Accounts) putRoles(ctx context.Context, t *Ticket, roles map[string][]string) error {
-	var listed []struct {
-		ID string `json:"roleid"`
-	}
-	if err := a.send(ctx, t, http.MethodGet, "/access/roles", nil, &listed); err != nil {
-		return fmt.Errorf("listing the roles: %w", err)
-	}
-	exists := map[string]bool{}
-	for _, r := range listed {
-		exists[r.ID] = true
+	exists, err := a.roleIDs(ctx, t)
+	if err != nil {
+		return err
 	}
 	for _, id := range slices.Sorted(maps.Keys(roles)) {
 		privs := strings.Join(roles[id], ",")
-		var err error
 		if exists[id] {
 			err = a.send(ctx, t, http.MethodPut, "/access/roles/"+url.PathEscape(id), url.Values{"privs": {privs}}, nil)
 		} else {
@@ -95,6 +88,38 @@ func (a *Accounts) putRoles(ctx context.Context, t *Ticket, roles map[string][]s
 		}
 	}
 	return nil
+}
+
+// DeleteRoles deletes the roles of ids that exist.
+func (a *Accounts) DeleteRoles(ctx context.Context, t *Ticket, ids []string) error {
+	exists, err := a.roleIDs(ctx, t)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if !exists[id] {
+			continue
+		}
+		if err := a.send(ctx, t, http.MethodDelete, "/access/roles/"+url.PathEscape(id), nil, nil); err != nil {
+			return fmt.Errorf("deleting the role %s: %w", id, err)
+		}
+	}
+	return nil
+}
+
+// roleIDs are the roles Proxmox VE has.
+func (a *Accounts) roleIDs(ctx context.Context, t *Ticket) (map[string]bool, error) {
+	var listed []struct {
+		ID string `json:"roleid"`
+	}
+	if err := a.send(ctx, t, http.MethodGet, "/access/roles", nil, &listed); err != nil {
+		return nil, fmt.Errorf("listing the roles: %w", err)
+	}
+	exists := map[string]bool{}
+	for _, r := range listed {
+		exists[r.ID] = true
+	}
+	return exists, nil
 }
 
 // grantAlone leaves user the grants alone: the missing ones are added first, then the others are
