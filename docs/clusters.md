@@ -2058,7 +2058,7 @@ The interface changes only clusters in its own namespaces. Those are `clusters` 
 
 ### More namespaces for clusters
 
-An administrator can let cluster creators choose among more namespaces than `clusters`, such as one per team. The setting is **Cluster namespaces** in the setup and on the Administration page, or the module's `extra_cluster_namespaces` ([install.md](install.md)). The cluster list shows each cluster's namespace beside its name. The interface looks after the clusters of every one of them as it does those of `clusters`.
+An administrator can let cluster creators choose among more namespaces than `clusters`, such as one per team. The setting is the module's `extra_cluster_namespaces` ([install.md](install.md)). The cluster list shows each cluster's namespace beside its name. The interface looks after the clusters of every one of them as it does those of `clusters`.
 
 - A cluster's pool still carries its namespace, `<workload pool>/<namespace>.<name>`.
   - The privileges above therefore work the same in every namespace.

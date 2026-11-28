@@ -171,9 +171,6 @@ export interface SetupForm {
   clusterSysAudit: boolean;
   nodeBootLogs: boolean;
   apiAuditLog: boolean;
-  moreNamespaces: boolean;
-  // Separated by commas or lines.
-  extraNamespaces: string;
   headlampSignIn: boolean;
   headlampActions: boolean;
   passphrase: string;
@@ -218,24 +215,6 @@ function refreshSettings(f: SetupForm): NonNullable<ManagementSettings["template
     r.kubeadmPatches = false;
   }
   return r;
-}
-
-/** The namespace the interface creates clusters in, whatever others it is given. */
-export const ownNamespace = "clusters";
-
-// namespaceProblem says why a namespace cannot hold clusters beside ownNamespace, as the appliance
-// checks it, or returns undefined.
-function namespaceProblem(ns: string): string | undefined {
-  if (!/^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$/u.test(ns)) {
-    return `${ns} must be at most 63 lowercase letters, digits and dashes.`;
-  }
-  if (ns === ownNamespace) {
-    return `${ns} is always offered.`;
-  }
-  if (ns === "default" || ns === "cert-manager" || ns.startsWith("kube-") || ns.endsWith("-system")) {
-    return `${ns} is reserved for the system.`;
-  }
-  return undefined;
 }
 
 const mirrorLines = (text: string): string[] =>
@@ -448,9 +427,6 @@ export function settings(f: SetupForm): ManagementSettings {
   if (!f.apiAuditLog) {
     s.apiAuditLog = false;
   }
-  if (f.moreNamespaces && list(f.extraNamespaces).length > 0) {
-    s.extraClusterNamespaces = list(f.extraNamespaces);
-  }
   if (f.headlampSignIn) {
     s.headlampSignIn = true;
   }
@@ -602,8 +578,6 @@ export function formOf(saved: ManagementSettings = unsaved): SetupForm {
     clusterSysAudit: saved.clusterSysAudit !== false,
     nodeBootLogs: saved.nodeBootLogs !== false,
     apiAuditLog: saved.apiAuditLog !== false,
-    moreNamespaces: (saved.extraClusterNamespaces ?? []).length > 0,
-    extraNamespaces: (saved.extraClusterNamespaces ?? []).join(", "),
     headlampSignIn: saved.headlampSignIn === true,
     headlampActions: saved.headlampActions === true,
     passphrase: "",
@@ -648,7 +622,6 @@ export type SetupField =
   | "refreshAddress"
   | "refreshGateway"
   | "refreshDNS"
-  | "extraNamespaces"
   | "passphrase";
 
 // The first run's steps, in order. The Administration page shows them all at once, each a section.
@@ -685,7 +658,7 @@ const stepFields: Record<SetupStep, SetupField[]> = {
     "proxyExceptions",
     "proxyCA",
   ],
-  Clusters: ["workload", "refreshVLAN", "refreshAddress", "refreshGateway", "refreshDNS", "extraNamespaces"],
+  Clusters: ["workload", "refreshVLAN", "refreshAddress", "refreshGateway", "refreshDNS"],
   Services: ["clusterOIDC", "backupTargets"],
   Passphrase: ["passphrase"],
 };
@@ -1194,18 +1167,6 @@ function offerProblems(f: SetupForm): SetupProblems {
       p[key] = `${wrong} is not a network address like 10.244.0.0/16.`;
     }
   }
-  if (f.moreNamespaces) {
-    const names = list(f.extraNamespaces);
-    const twice = names.find((n, i) => names.indexOf(n) !== i);
-    const wrong = names.map((n) => namespaceProblem(n)).find((x) => x !== undefined);
-    if (names.length === 0) {
-      p.extraNamespaces = "Enter at least one namespace.";
-    } else if (wrong !== undefined) {
-      p.extraNamespaces = wrong;
-    } else if (twice !== undefined) {
-      p.extraNamespaces = `${twice} is listed twice.`;
-    }
-  }
   return p;
 }
 
@@ -1454,7 +1415,6 @@ function ManagedSummary({
     ["Cluster bridges", s.workloadBridges.join(", ")],
     ...optInRows(s),
     ["Template refresh", refreshSummary(s)],
-    ["Cluster namespaces", [ownNamespace, ...(s.extraClusterNamespaces ?? [])].join(", ")],
     ...headlampRows(s),
     [
       "Identity providers",
@@ -2153,32 +2113,6 @@ function AuditLogChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element 
       <p className="hint" id={hint}>
         The interface reads pod logs in kube-system.
       </p>
-    </fieldset>
-  );
-}
-
-function NamespacesChoice({ form, set, shown }: FieldsProps): JSX.Element {
-  return (
-    <fieldset className="group">
-      <legend>Cluster namespaces</legend>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={form.moreNamespaces}
-          onChange={(e) => set("moreNamespaces", e.target.checked)}
-        />{" "}
-        Offer more than {ownNamespace}
-      </label>
-      <Info about="cluster namespaces">
-        Missing namespaces are created. One taken off the list keeps its clusters, which kubectl then manages.
-      </Info>
-      {form.moreNamespaces && (
-        <Field label="Namespaces" hint="Separated by commas, like team-a, team-b" error={shown("extraNamespaces")}>
-          {(id) => (
-            <input id={id} value={form.extraNamespaces} onChange={(e) => set("extraNamespaces", e.target.value)} />
-          )}
-        </Field>
-      )}
     </fieldset>
   );
 }
@@ -3374,7 +3308,6 @@ function setupFields({
         <SysAuditChoice form={form} set={set} />
         <BootLogsChoice form={form} set={set} />
         <AuditLogChoice form={form} set={set} />
-        <NamespacesChoice form={form} set={set} shown={shown} />
       </>
     ),
     Services: (

@@ -84,8 +84,6 @@ const form: SetupForm = {
   clusterSysAudit: true,
   nodeBootLogs: true,
   apiAuditLog: true,
-  moreNamespaces: false,
-  extraNamespaces: "",
   headlampSignIn: false,
   headlampActions: false,
   passphrase: "",
@@ -604,32 +602,6 @@ describe("setup", () => {
     expect(off).toHaveProperty("apiAuditLog", false);
     expect(settings(form)).not.toHaveProperty("apiAuditLog");
     expect([formOf(settings(form)).apiAuditLog, formOf(off).apiAuditLog]).toStrictEqual([true, false]);
-  });
-
-  it("names more namespaces for clusters only when they are switched on", () => {
-    const on = { ...form, moreNamespaces: true, extraNamespaces: "team-a, team-b" };
-    expect(settings(on).extraClusterNamespaces).toStrictEqual(["team-a", "team-b"]);
-    expect(settings({ ...on, moreNamespaces: false })).not.toHaveProperty("extraClusterNamespaces");
-    expect(settings(form)).not.toHaveProperty("extraClusterNamespaces");
-    const back = formOf(settings(on));
-    expect([back.moreNamespaces, back.extraNamespaces, formOf(settings(form)).moreNamespaces]).toStrictEqual([
-      true,
-      "team-a, team-b",
-      false,
-    ]);
-  });
-
-  it("refuses namespaces that cannot hold clusters", () => {
-    const problem = (extraNamespaces: string): string | undefined =>
-      setupFieldProblems({ ...form, moreNamespaces: true, extraNamespaces }).extraNamespaces;
-    expect(problem("team-a, team-b")).toBeUndefined();
-    expect(problem("")).toMatch(/at least one namespace/u);
-    expect(problem("team-a, kubehenge-system")).toMatch(/kubehenge-system is reserved/u);
-    expect(problem("kube-public")).toMatch(/kube-public is reserved/u);
-    expect(problem("clusters")).toMatch(/clusters is always offered/u);
-    expect(problem("Team_A")).toMatch(/at most 63 lowercase letters/u);
-    expect(problem("team-a, team-a")).toMatch(/listed twice/u);
-    expect(setupFieldProblems({ ...form, extraNamespaces: "kube-system" }).extraNamespaces).toBeUndefined();
   });
 
   it("asks for restores through the guest agent only when they are switched on", () => {
