@@ -120,7 +120,9 @@ func (v *ClusterValidator) validateFirewall(ctx context.Context, old, c *cluster
 	if len(groups) == 0 {
 		return nil
 	}
-	if !firewalled(c) {
+	// Unset is the class's default, on: Cluster API's webhook leaves defaults out while the class is
+	// not yet reconciled, and its topology controller adds them afterwards.
+	if fw, set, _ := optionalVariable[Firewall](c, FirewallVariable); set && !fw.Enabled {
 		path := field.NewPath("spec", "topology", "variables").Key(SecurityGroupsVariable)
 		return field.ErrorList{field.Forbidden(path, "Security groups need the firewall on")}
 	}
