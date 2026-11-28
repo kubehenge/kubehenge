@@ -180,7 +180,7 @@ To check the script itself before running it, see [Verifying a release](releasin
 | `--keep-failed` | off | Keeps a failed install's container for inspection. |
 | `--pve-entry` or `--no-pve-entry` | asked | Whether to add the Proxmox VE interface entry to this node ([below](#the-proxmox-ve-interface-entry)). Run without a terminal, it leaves the entry out. |
 | `--no-backup-job` | off | Adds no Proxmox VE backup job for the appliance. Otherwise the install and `--upgrade` add a daily one where no job includes the container ([details](install-settings.md#back-up-the-appliance)). |
-| `--upgrade` | | Upgrades the cluster's appliance instead ([upgrading.md](upgrading.md#from-the-proxmox-ve-shell)). Run plain, `install.sh` upgrades an appliance that exists. |
+| `--upgrade` | | Upgrades the cluster's appliance instead ([upgrading.md](upgrading.md#from-the-proxmox-ve-shell)). Where an appliance exists, `install.sh` without options upgrades it. |
 | `--certificate` | | Replaces the interface's certificate of the cluster's appliance instead ([details](upgrading.md#the-interfaces-certificate)). |
 
 ### What it does
@@ -385,7 +385,7 @@ They also bring the warnings about the [backup](install-settings.md#back-up-the-
 | Backup targets | S3 stores for the clusters' Velero backups and etcd snapshots, for clusters that switch either on ([details](install-settings.md#backup-targets)). A changed target reaches the clusters that back up to it within ten minutes. One taken away leaves their Velero as it is. |
 | etcd restores | Off by default. The interface then shows the steps to restore a cluster's etcd by hand. When on, Kubehenge restores it itself through the VMs' guest agents ([details](install-settings.md#etcd-restores)). |
 
-The setup asks for no passphrase. The appliance makes the [key](#the-states-key) that encrypts the management cluster's state itself.
+The setup asks for no passphrase. The appliance makes the [key](#the-states-key) that encrypts the management cluster's state.
 
 Once the management cluster runs, these stay as they are ([upgrading.md](upgrading.md#in-the-appliance)):
 
@@ -404,13 +404,13 @@ The appliance keeps the module's other settings at their defaults:
 
 ### The state's key
 
-The management cluster's state holds its secrets, among them its admin kubeconfig and talosconfig. The appliance encrypts it with a random key it makes at setup. It keeps the key beside the state, readable by root alone, so the appliance's own backups hold it too. Every apply, repair access and removal opens the state with it, and Proxmox VE privileges are the only check.
+The management cluster's state holds its secrets, among them its admin kubeconfig and talosconfig. The appliance encrypts it with a random key it makes at setup. It keeps the key beside the state, readable by root alone, so the appliance's own backups hold it too. Every apply, repair access and removal opens the state with it. Proxmox VE privileges are then the only check.
 
-An appliance set up with a state passphrase keeps its key from the next action given that passphrase.
+An appliance set up by an earlier release asks for its passphrase once more. It then keeps that passphrase as the state's key and asks for none.
 
 #### Requiring a passphrase
 
-Under **Administration**, **Appliance**, **Require a passphrase to open the management cluster's state** seals the key with a passphrase of at least 16 printable characters and deletes the kept copy. In the appliance's shell, run `kubehenge appliance state-passphrase --require`. Every apply, repair access, restore and removal then asks for the passphrase, and a wrong one is refused. Automatic upgrades of the management cluster then store it. An export holds the sealed key. Switching it off asks for the passphrase once and keeps the key again.
+Under **Administration**, **Appliance**, **State passphrase**, **Require a passphrase** seals the key with a passphrase of at least 16 printable characters and deletes the kept copy. In the appliance's shell, run `kubehenge appliance state-passphrase --require`. Every apply, repair access, restore and removal then asks for the passphrase, and a wrong one is refused. Automatic upgrades of the management cluster then store it. An export holds the sealed key. Switching it off asks for the passphrase once and keeps the key again.
 
 #### Losing the passphrase
 

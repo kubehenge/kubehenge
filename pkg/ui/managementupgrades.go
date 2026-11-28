@@ -212,7 +212,7 @@ func (s *Server) upgradesAfterApply(ctx context.Context, t *pve.Ticket, passphra
 		s.Log.ErrorContext(ctx, "switching automatic upgrades of the management cluster on", "error", err)
 		c.Failed = fmt.Sprintf("Off: %s could not be made (%v). Apply again as a Proxmox VE administrator.", upgraderUser, err)
 		if errors.Is(err, pve.ErrAccessControlOld) {
-			c.Failed = fmt.Sprintf("Off: %v. Apply again after.", errors.Unwrap(err))
+			c.Failed = fmt.Sprintf("Off: %v. Then apply again.", errors.Unwrap(err))
 		}
 	}
 	if err := a.ChooseUnattended(c); err != nil {

@@ -6,7 +6,7 @@ What each release changed is in the [changelog](changelog.md).
 
 ### Clusters
 
-- ClusterClasses for kubeadm, RKE2, k3s and Talos. Each distribution's workload test runs in CI with its own CNI and node OS, and every night once more with another CNI and node OS in turn ([testing.md](testing.md#the-nightly-run)). Not supported yet: [FIPS mode](templates.md#fips-mode) and [IPv6 and dual-stack](clusters.md#ipv6-and-dual-stack). Talos nodes are upgraded in place through Talos's own API, one at a time, control planes first.
+- ClusterClasses for kubeadm, RKE2, k3s and Talos. Each distribution's workload test runs in CI with its own CNI and node OS. Every night it also runs with another pair, in turn ([testing.md](testing.md#the-nightly-run)). Not supported yet: [FIPS mode](templates.md#fips-mode) and [IPv6 and dual-stack](clusters.md#ipv6-and-dual-stack). Talos nodes are upgraded in place through Talos's own API, one at a time, control planes first.
 - In every cluster:
   - Proxmox CSI plugin
   - Proxmox cloud controller manager

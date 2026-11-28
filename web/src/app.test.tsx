@@ -688,9 +688,7 @@ describe("clusters", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     const warning = await screen.findByText(/^No Proxmox VE backup job/u);
-    expect(warning).toHaveTextContent(
-      "No Proxmox VE backup job includes this appliance (container 102). Proxmox VE: Datacenter, Backup.",
-    );
+    expect(warning).toHaveTextContent("No Proxmox VE backup job includes the appliance, container 102.");
     await user.click(within(warning).getByRole("button", { name: "Create backup job" }));
     await waitFor(() => expect(screen.queryByText(/^No Proxmox VE backup job/u)).not.toBeInTheDocument());
     expect(calls.filter((c) => c.key === "POST /api/appliance/backup-job")).toHaveLength(1);

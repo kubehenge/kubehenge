@@ -63,7 +63,7 @@ function SwitchDialog({
   };
   return (
     <Dialog
-      title={on ? "Keep the state's key" : "Require a passphrase"}
+      title={on ? "Stop requiring a passphrase" : "Require a passphrase"}
       onClose={onClose}
       onSubmit={() => {
         void submit();

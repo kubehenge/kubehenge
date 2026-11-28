@@ -117,7 +117,7 @@ var ErrNotUnattended = errors.New("automatic upgrades of the management cluster 
 
 // ErrUnattendedKey is what automatic upgrades keep without the key that opens it, as after the
 // appliance was restored from a backup, which leaves the key out.
-var ErrUnattendedKey = errors.New("the key that opens what automatic upgrades keep is gone, as after a restore from a backup: renew automatic upgrades of the management cluster on the Administration page")
+var ErrUnattendedKey = errors.New("automatic upgrades of the management cluster lost their key, as after a restore from a backup. Renew them on the Administration page")
 
 // unattendedPath sits in the appliance's own directory, which only its user may read. It holds the
 // passphrase and the token sealed with the key at unattendedKeyPath.

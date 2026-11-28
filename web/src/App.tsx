@@ -328,7 +328,7 @@ function BackupWarning({ ctid, onAdded }: { ctid: number | string; onAdded: () =
   };
   return (
     <p className="warning" role="alert">
-      No Proxmox VE backup job includes this appliance (container {ctid}). Proxmox VE: Datacenter, Backup.{" "}
+      No Proxmox VE backup job includes the appliance, container {ctid}.{" "}
       <button
         type="button"
         disabled={busy}

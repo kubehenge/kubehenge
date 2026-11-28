@@ -294,7 +294,7 @@ func TestAnOldHostKeepsAutomaticUpgradesOff(t *testing.T) {
 	if j := applyAs(t, a, h.server); j.State != "succeeded" {
 		t.Fatalf("the apply: %+v", j)
 	}
-	if got := managementView(t, b); got.On || got.Failed != "Off: "+old+". Apply again after." || len(h.accounts.users) != 0 || a.UnattendedOn() != nil {
+	if got := managementView(t, b); got.On || got.Failed != "Off: "+old+". Then apply again." || len(h.accounts.users) != 0 || a.UnattendedOn() != nil {
 		t.Fatalf("an old host: %+v, users %v", got, h.accounts.users)
 	}
 	expect(t, b.do("PUT", "/api/appliance/upgrades/management", "{}"), http.StatusBadGateway)

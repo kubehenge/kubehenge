@@ -23,7 +23,7 @@ import (
 // the key, rather than encrypting the state again, leaves the snapshots' keys sealed as they are.
 
 // ErrNeedsPassphrase is an action on a state that opens only with a passphrase, given none.
-var ErrNeedsPassphrase = errors.New("the management cluster's state opens only with its passphrase: give it")
+var ErrNeedsPassphrase = errors.New("the management cluster's state requires its passphrase")
 
 // stateKeyBytes is the key's randomness, 256 bits.
 const stateKeyBytes = 32

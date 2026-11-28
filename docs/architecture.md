@@ -82,7 +82,7 @@ Each provider's probes allow 5 s. Its liveness probe tolerates six misses. The k
 
 Each provider runs its release's own image, by the digest `versions.tf` names, with two exceptions:
 
-- **capmox v0.9.2**, with six fixes of its own that upstream's release lacks (`capmox_build` in `management-cluster/versions.tf`). Its VMs' firewall is Kubehenge's controller's, not capmox's ([VM firewall](#vm-firewall)).
+- **capmox v0.9.2**, with six fixes of its own that upstream's release lacks (`capmox_build` in `management-cluster/versions.tf`). Kubehenge's controller, not capmox, writes its VMs' firewall ([VM firewall](#vm-firewall)).
 - **The Add-on Provider for Helm v0.6.4**, with three fixes (`helm_addon_build`):
   - The provider creates a cluster's release once, never twice.
   - It pulls or checks each chart by the digest its version carries.
@@ -149,7 +149,7 @@ Cluster API replaces a control-plane node by adding its successor first, in ever
 
 With one control plane, etcd therefore runs on two members from the new one's promotion until the old one's removal. The API stops while either stalls for longer than etcd's election timeout.
 
-When a roll has run 20 minutes without its new machine ready, the controller sets `ControlPlaneRollStalled` on the Cluster, with whether the API still answers. The roll is timed from its start, so a new machine the health check keeps replacing still counts. Recovery resets etcd to the kept machine's own database ([troubleshooting.md](troubleshooting.md#one-control-plane-its-roll-stalled)).
+When a roll has run 20 minutes without its new machine ready, the controller sets `ControlPlaneRollStalled` on the Cluster, with whether the API still answers. The roll is timed from its start, also while the health check keeps replacing its new machine. Recovery resets etcd to the kept machine's own database ([troubleshooting.md](troubleshooting.md#one-control-plane-its-roll-stalled)).
 
 RKE2's and k3s's providers remove the old server's etcd member while that server still runs. Their servers' units do not start once etcd has left its tombstone in their data directory, so a removed server never joins etcd again.
 
@@ -211,7 +211,7 @@ Kubehenge's controller writes each cluster VM's Proxmox VE firewall, with its ow
 
 - **What it writes.** Two IPSets, `kubehenge` for the cluster's own sources and `kubehenge-lb` for its load-balancer addresses, then the rules, the VM's firewall options and `firewall=1` on every interface, in that order. It reads the five first and writes only what differs. The rules are those of [clusters.md](clusters.md#firewall), with tcp/50000 on Talos.
 - **When.** Within seconds of capmox's network write, which is before the VM serves. A replaced VM gets it again. Nothing is kept between passes, so a restart or a retry is safe. The controller asks again every 5 seconds until a VM is complete and running, and every minute after.
-- **Only its own.** A VM ID now held by a VM of another pool or name is never written. The Machine gets `FirewallNotWritten` with reason `VMNotMachines`. Rules of other people stay below Kubehenge's block. A cluster whose firewall is off loses Kubehenge's rules and IPSets and nothing else.
+- **Only its own.** A VM ID now held by a VM of another pool or name is never written. The Machine gets `FirewallNotWritten` with reason `VMNotMachines`. Rules that others add stay below Kubehenge's block. A cluster whose firewall is off loses Kubehenge's rules and IPSets and nothing else.
 - **Set back.** An edit of a complete VM's firewall is set back, with a `FirewallSetBack` event on the Cluster.
 - **When it cannot write.** After a minute the Machine gets `FirewallNotWritten` with Proxmox VE's answer, and the Cluster one warning per cause. The next full write clears it.
 - **A change reaches running nodes.** The firewall variable and `securityGroups` change no machine template, so no node is replaced.

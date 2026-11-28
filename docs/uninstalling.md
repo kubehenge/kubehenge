@@ -38,7 +38,7 @@ A removal that stopped part way can be run again. When the management cluster no
 
 ### After removal in the appliance
 
-The page follows the log. The appliance stays and returns to its first run with the last settings filled in. The state is deleted. Its key stays, since the backups kept are sealed with it. Removal needs the same [privileges](install.md#who-may-set-it-up) on `/` as the setup.
+The page follows the log. The appliance stays and returns to its first run with the last settings filled in. The state is deleted. Its key stays, since the remaining backups are sealed with it. Removal needs the same [privileges](install.md#who-may-set-it-up) on `/` as the setup.
 
 ### With Terraform/OpenTofu
 

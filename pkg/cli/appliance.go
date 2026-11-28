@@ -566,9 +566,8 @@ func (o *applianceOptions) managementUpgradesCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "management-upgrades",
 		Short: "Switch automatic upgrades of the management cluster on or off",
-		Long: `Switch automatic upgrades of the management cluster on or off. They are on from the first apply,
-unless switched off, and stay off once switched off. --on also renews them after a restore lost their
-key. Where the state requires a passphrase, --on asks for it, from --passphrase-file or
+		Long: `Switch automatic upgrades of the management cluster on or off. They are on from the first apply
+until switched off. --on also renews them after a restore lost their key. Where the state requires a passphrase, --on asks for it, from --passphrase-file or
 KUBEHENGE_PASSPHRASE.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

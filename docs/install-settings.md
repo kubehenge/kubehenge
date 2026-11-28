@@ -90,7 +90,7 @@ A restore opens the state with the appliance's kept key, or asks for the passphr
 
 ### Export for a new appliance
 
-The state, the settings and the target's access key live only in the appliance. **Export…** under **Administration, Backups**, or `kubehenge appliance export`, saves them in one file. The file is encrypted with an export passphrase you set, with [age](https://age-encryption.org). It holds the admin talosconfig, OpenTofu's state with its key, sealed when a passphrase is required, the applied settings and the target with its access key.
+The state, the settings and the target's access key live only in the appliance. **Export…** under **Administration, Backups**, or `kubehenge appliance export`, saves them in one file. The file is encrypted with an export passphrase you set, with [age](https://age-encryption.org). It holds the admin talosconfig, OpenTofu's state and its key, the applied settings, and the target with its access key. The key is sealed where a passphrase is required.
 
 ### Restore from an export
 
@@ -275,7 +275,7 @@ While the management cluster does not answer, an administrator's apply goes ahea
 
 The management cluster's etcd holds every cluster's objects. **Administration, Backups** snapshots it into one of the [backup targets](#backup-targets) every 6 hours unless set otherwise. It keeps the newest 28.
 
-**Set up…** takes the target, the schedule, and an S3 access key for the target. The first snapshot follows within a minute. **Take snapshot** takes one at once.
+**Set up…** takes the target, the schedule and an S3 access key for the target. The first snapshot follows within a minute. **Take snapshot** takes one at once.
 
 The appliance takes each snapshot itself through the nodes' Talos API, with a talosconfig that may take etcd snapshots and nothing else. It encrypts the snapshot before it leaves the appliance. The key that opens the snapshots is kept in the target, encrypted with the state's key ([details](#management-cluster-etcd-backups)).
 

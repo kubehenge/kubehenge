@@ -62,9 +62,9 @@ Without `VM.Allocate` on the workload pool, **Create cluster** is off and says s
 
 A control-plane node is named `<cluster>-cp-<random>` and a worker `<cluster>-<pool>-<random>-<random>`, such as `dev-cp-x7k2p` and `dev-md-0-b9qtz-k4lmw`. Its VM in Proxmox VE, its host name and its Machine share that name. A worker's first random part stands for its pool's current revision, which an upgrade or a settings change renews.
 
-The end stays random rather than counting up. A rolling replacement adds a node before it removes the one it replaces, so a number would be taken twice or skipped.
+The end is random, not a count, since a rolling replacement adds a node before it removes the old one.
 
-The **Name prefix** (`nodeNamePrefix`) takes the cluster's name's place in the names of the VMs and hosts, such as `kubehenge-dev-cp-x7k2p`. The Machines keep the cluster's name with the same random end. Only the ProxmoxMachine of an RKE2 or k3s control plane has a name of its own, which those distributions give it.
+The **Name prefix** (`nodeNamePrefix`) replaces the cluster's name at the start of the VM and host names, such as `kubehenge-dev-cp-x7k2p`. The Machines keep the cluster's name with the same random end. Only the ProxmoxMachine of an RKE2 or k3s control plane has a name of its own, which those distributions give it.
 
 - **Rules.** Those of a cluster's name. With each pool's name, it takes 44 characters at most.
 - **A change.** Replaces every node, one at a time.
@@ -135,7 +135,7 @@ Every node's VM and interface get the Proxmox VE firewall, on by default. It dro
 - **Datacenter firewall.** The VMs' rules act only while it is on (Datacenter, Firewall, Options). Kubehenge never turns it on. While it is off, the wizard, the cluster's options, `kubehenge cluster list` and the `FirewallInactive` condition say so, and a warning event is recorded. A cluster whose own firewall is off gets no condition.
 - **Off.** Clear **Firewall** in the wizard or the cluster's options, or set `firewall.enabled: false`. The nodes then get no VM firewall.
 - **Serving ports closed.** Clear **Serving ports open**, or set `firewall.servingPorts: false`. The nodes then accept only the cluster's own traffic, the management side, the security groups and the further ports.
-- **When.** Kubehenge's controller writes each VM's rules right after the clone, before the VM serves. Switching the firewall, its serving ports, its further ports or its groups reaches the running nodes in place, and no node is replaced. An edit of a VM's firewall is set back, and a write that keeps failing shows as `FirewallNotWritten` on the machine ([architecture.md](architecture.md#vm-firewall)).
+- **When.** Kubehenge's controller writes each VM's rules right after the clone, before the VM serves. Switching the firewall, its serving ports, its further ports or its groups reaches the running nodes in place and replaces none. An edit of a VM's firewall is set back. A write that keeps failing shows as `FirewallNotWritten` on the machine ([architecture.md](architecture.md#vm-firewall)).
 - **Privileges.** The rules and IPSets live on each VM. The controller needs `VM.Config.Network` on the workload pool and `SDN.Use` on each workload bridge or VNet, which the management cluster's apply grants.
 
 Where the datacenter firewall's state cannot be read, the `FirewallInactive` condition is Unknown and the wizard shows the state as unknown. The reason is `SysAuditMissing` when the token lacks Sys.Audit on `/`, `TokenRefused` when Proxmox VE refuses the token itself, and `ProxmoxUnreachable` after three reads in a row get no answer.
