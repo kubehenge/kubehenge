@@ -388,6 +388,28 @@ func (a *Appliance) Stop(ctx context.Context) error {
 	return nil
 }
 
+// Cancel interrupts the running apply or removal with ErrCancelled, as user. OpenTofu finishes its
+// calls under way and saves its state, so running again carries on from there. It does not wait:
+// the job records its own outcome. Cancelling a job already being cancelled does nothing.
+func (a *Appliance) Cancel(user string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	j := a.job
+	if !j.running() || j.stop == nil {
+		return ErrNothingRunning
+	}
+	j.mu.Lock()
+	again := j.cancelled
+	j.cancelled = true
+	j.mu.Unlock()
+	if again {
+		return nil
+	}
+	j.Add("Cancelled by " + user + ". OpenTofu finishes its calls under way and saves its state")
+	j.stop(ErrCancelled)
+	return nil
+}
+
 // removalEnv is OpenTofu's environment for a removal, once nothing stands in the removal's way.
 func (a *Appliance) removalEnv(ctx context.Context, j *Job, passphrase string, ticket *pve.Ticket) ([]string, error) {
 	env, err := a.env(passphrase, ticketAuth(ticket))
@@ -524,6 +546,9 @@ func (a *Appliance) startIn(slot **Job, by runner, what string, request any, run
 		defer cancel()
 		defer j.stop(nil)
 		err := run(ctx, j)
+		if err != nil && !errors.Is(err, ErrCancelled) && errors.Is(context.Cause(ctx), ErrCancelled) {
+			err = fmt.Errorf("%w, so run it again: %w", ErrCancelled, err)
+		}
 		state, errText := StateSucceeded, ""
 		if err != nil {
 			state, errText = StateFailed, err.Error()

@@ -80,6 +80,7 @@ import {
   passphraseShort,
   pollIdle,
   pollRunning,
+  saveFile,
   Said,
   timeZones,
   usePoll,
@@ -1347,7 +1348,12 @@ function LastRun({ status, manage, onTakenOver }: { status: SetupStatus; manage:
           {(filled(job.error) || log.length > 0) && (
             <Detail>
               {filled(job.error) && <p>{job.error}</p>}
-              {log.length > 0 && <pre className="log">{log.slice(-logLines).join("\n")}</pre>}
+              {log.length > 0 && (
+                <>
+                  <LogActions job={job} />
+                  <pre className="log">{log.slice(-logLines).join("\n")}</pre>
+                </>
+              )}
             </Detail>
           )}
         </div>
@@ -1580,6 +1586,82 @@ function elapsed(started: string, now = Date.now()): string {
   return minutes === 1 ? "1 minute" : `${minutes} minutes`;
 }
 
+/** logFileName names a job's saved log after its kind and start, without the colons Windows refuses. */
+export const logFileName = (job: Job): string => `${job.kind ?? "apply"}-${job.started.replaceAll(":", "-")}.log`;
+
+// LogActions copies the log the page has, or saves it as a file, for a bug report.
+function LogActions({ job }: { job: Job }): JSX.Element {
+  const [copied, setCopied] = useState(false);
+  const text = `${(job.log ?? []).join("\n")}\n`;
+  const copy = async (): Promise<void> => {
+    await navigator.clipboard.writeText(text);
+    setCopied(true);
+  };
+  return (
+    <div className="actions">
+      <button
+        type="button"
+        onClick={() => {
+          void copy();
+        }}
+      >
+        {copied ? "Copied" : "Copy log"}
+      </button>
+      <button type="button" onClick={() => saveFile(new Blob([text], { type: "text/plain" }), logFileName(job))}>
+        Download log
+      </button>
+    </div>
+  );
+}
+
+// CancelRun stops the run under way once the user has confirmed. The run then ends as failed, and
+// running it again carries on from the state OpenTofu saved.
+function CancelRun({ job }: { job: Job }): JSX.Element {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const cancel = async (): Promise<void> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.cancelManagement();
+      setAsking(false);
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button type="button" disabled={busy} onClick={() => setAsking(true)}>
+        {busy ? "Cancelling…" : "Cancel"}
+      </button>
+      {asking && (
+        <Dialog
+          title={job.kind === "remove" ? "Cancel the removal?" : "Cancel the apply?"}
+          onClose={() => setAsking(false)}
+          onSubmit={() => {
+            void cancel();
+          }}
+          actions={
+            <>
+              <button type="button" onClick={() => setAsking(false)}>
+                Keep running
+              </button>
+              <button type="submit" className="danger" disabled={busy}>
+                Cancel run
+              </button>
+            </>
+          }
+        >
+          <p>OpenTofu finishes its calls under way and saves its state. Run it again to carry on.</p>
+          <ErrorBox message={error} />
+        </Dialog>
+      )}
+    </>
+  );
+}
+
 function Progress({ job }: { job: Job }): JSX.Element {
   const log = job.log ?? [];
   const box = useRef<HTMLPreElement>(null);
@@ -1599,6 +1681,7 @@ function Progress({ job }: { job: Job }): JSX.Element {
         <span className="muted">
           {job.automatic === true ? "Started automatically" : `Started by ${job.user}`} {elapsed(job.started)} ago
         </span>
+        <CancelRun job={job} />
       </div>
       <p className="pad muted">Takes 10 to 20 minutes and keeps running if you close the page.</p>
       <p className="pad" aria-live="polite">
@@ -1609,6 +1692,7 @@ function Progress({ job }: { job: Job }): JSX.Element {
           Last {log.length} of {job.lines} lines
         </p>
       )}
+      <LogActions job={job} />
       <pre
         ref={box}
         className="confirm log"

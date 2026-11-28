@@ -425,6 +425,8 @@ The management cluster's admin kubeconfig and talosconfig hold client certificat
 
 Applying takes ten to twenty minutes. The page shows the step the run is at and follows its log. Closing it does not stop the run.
 
+**Cancel** stops it after a confirmation. OpenTofu finishes the calls it is making and saves its state, so applying again carries on from there and replaces nothing. In the appliance's shell, `kubehenge appliance cancel` does the same. **Copy log** and **Download log** keep the log for a bug report. The talosconfig is available from **Administration** once the run has ended.
+
 If it fails, the page shows the error and the log, with the settings still filled in for another try. When it succeeds, the interface switches to the cluster list. Administrators get an **Administration** link in the top bar. [What the run creates](architecture.md#what-the-run-creates) lists the Proxmox VE objects and charts.
 
 ### After setup

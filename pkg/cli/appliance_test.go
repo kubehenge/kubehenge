@@ -41,6 +41,8 @@ type fakeInterface struct {
 	user   string
 	token  string
 	bodies map[string]map[string]any
+	// cancelled is set once a run was cancelled, after which none runs.
+	cancelled bool
 	// sessions are the signed-in sessions by cookie, each sign-in's its own. ended are the ones
 	// signed out, in order.
 	sessions map[string]bool
@@ -137,6 +139,16 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 	mux.HandleFunc("POST /api/setup/take-over", f.admin(func(w http.ResponseWriter, r *http.Request) {
 		if f.bodies[r.Method+" "+r.URL.Path]["passphrase"] != "right" {
 			answer(w, http.StatusForbidden, `{"error":"wrong passphrase"}`)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	mux.HandleFunc("POST /api/setup/cancel", f.admin(func(w http.ResponseWriter, _ *http.Request) {
+		// f.admin holds f.mu around the handler.
+		again := f.cancelled
+		f.cancelled = true
+		if again {
+			answer(w, http.StatusConflict, `{"error":"no apply or removal of the management cluster is running"}`)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -495,6 +507,19 @@ func TestApplianceTakeOver(t *testing.T) {
 	out, err := f.run(f.args("admin@pve", "take-over", "--overwrite", "--passphrase-file", writeTemp(t, "right"))...)
 	if err != nil || out != "Taken over. The next apply brings the management cluster to this state\n" {
 		t.Errorf("take-over: %v\n%q", err, out)
+	}
+}
+
+// cancel stops the run under way, and says so when none runs.
+func TestApplianceCancel(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	out, err := f.run(f.args("admin@pve", "cancel")...)
+	if err != nil || !strings.HasPrefix(out, "Cancelling.") {
+		t.Errorf("cancel: %v\n%q", err, out)
+	}
+	if _, err := f.run(f.args("admin@pve", "cancel")...); err == nil || !strings.Contains(err.Error(), "no apply or removal") {
+		t.Errorf("cancel with nothing running: %v", err)
 	}
 }
 

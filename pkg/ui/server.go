@@ -289,6 +289,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/proxmox/datacenter-firewall", s.signedIn(s.datacenterFirewall))
 
 	s.applianceRoutes(mux)
+	// Apart from the others, as one more line there makes the two route lists read as copies.
+	mux.HandleFunc("POST /api/setup/cancel", s.signedIn(s.cancelRun))
 
 	mux.HandleFunc("GET /api/classes", s.managed(s.classes))
 	mux.HandleFunc("GET /api/versions/{distribution}", s.signedIn(s.versions))

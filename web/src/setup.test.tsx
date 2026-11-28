@@ -1595,6 +1595,109 @@ describe("setup", () => {
     ).resolves.toBeInTheDocument();
   });
 
+  it("cancels a run once confirmed, and keeps it running when not", async () => {
+    const job = {
+      user: "root@pam",
+      kind: "apply",
+      started: new Date().toISOString(),
+      state: "running",
+      log: ["Applying"],
+    };
+    const calls = fakeServer({
+      ...administrator,
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true, job } },
+      "POST /api/setup/cancel": { status: 204 },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    let dialog = within(screen.getByRole("dialog", { name: "Cancel the apply?" }));
+    await user.click(dialog.getByRole("button", { name: "Keep running" }));
+    expect(calls.map((c) => c.key)).not.toContain("POST /api/setup/cancel");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    dialog = within(screen.getByRole("dialog", { name: "Cancel the apply?" }));
+    await user.click(dialog.getByRole("button", { name: "Cancel run" }));
+    await waitFor(() => expect(calls.map((c) => c.key)).toContain("POST /api/setup/cancel"));
+    await expect(screen.findByRole("button", { name: "Cancelling…" })).resolves.toBeDisabled();
+  });
+
+  it("shows a refused cancel in the dialog", async () => {
+    const job = {
+      user: "root@pam",
+      kind: "apply",
+      started: new Date().toISOString(),
+      state: "running",
+      log: ["Applying"],
+    };
+    fakeServer({
+      ...administrator,
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true, job } },
+      "POST /api/setup/cancel": {
+        status: 409,
+        body: { error: "no apply or removal of the management cluster is running" },
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel run" }));
+    await expect(screen.findByText(/No apply or removal/u)).resolves.toBeInTheDocument();
+  });
+
+  it("copies and saves the log of a run, and of a failed one", async () => {
+    const started = "2026-01-01T10:20:30Z";
+    const job = { user: "root@pam", kind: "apply", started, state: "running", log: ["one", "two"] };
+    const routes: Record<string, Route> = {
+      ...administrator,
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true, job } },
+    };
+    fakeServer(routes);
+    const blobs: Blob[] = [];
+    const names: string[] = [];
+    vi.stubGlobal(
+      "URL",
+      Object.assign(URL, {
+        createObjectURL: (b: Blob) => {
+          blobs.push(b);
+          return "blob:log";
+        },
+        revokeObjectURL: vi.fn<() => void>(),
+      }),
+    );
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function saveClick(
+      this: HTMLAnchorElement,
+    ) {
+      names.push(this.download);
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Copy log" }));
+    await expect(navigator.clipboard.readText()).resolves.toBe("one\ntwo\n");
+    expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Download log" }));
+    expect(names).toStrictEqual(["apply-2026-01-01T10-20-30Z.log"]);
+    await expect(blobs[0]?.text()).resolves.toBe("one\ntwo\n");
+    click.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  it("offers the log of a failed run, cancelled or not", async () => {
+    withJob({
+      user: "root@pam",
+      kind: "apply",
+      started: "2026-01-01T10:20:30Z",
+      state: "failed",
+      error: "the run was cancelled, so run it again: tofu apply: signal: interrupt",
+      log: ["Cancelled by root@pam"],
+    });
+    render(<App />);
+    await expect(screen.findByText("Last run failed")).resolves.toHaveTextContent("was cancelled");
+    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+    await userEvent.setup({ delay: null }).click(screen.getByText("Details"));
+    expect(screen.getByRole("button", { name: "Copy log" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download log" })).toBeInTheDocument();
+  });
+
   it("shows a failed run without a log", async () => {
     withJob({
       user: "root@pam",

@@ -40,6 +40,8 @@ type Job struct {
 	// nil for a job read back from disk.
 	stop context.CancelCauseFunc
 	done chan struct{}
+	// cancelled is set once a user has cancelled the job.
+	cancelled bool
 }
 
 // Hide has Add replace each of the secrets in every line from now on, with a mark.
@@ -140,6 +142,13 @@ var ErrStopping = errors.New("the appliance is stopping. Try again once it is ba
 
 // ErrServiceStopped is what a job is interrupted with when the service stops under it.
 var ErrServiceStopped = errors.New("the appliance's service stopped, as for a migration, a backup in stop mode or a reboot")
+
+// ErrCancelled is what a job is interrupted with when a user cancels it. OpenTofu finishes its calls
+// under way and saves its state, so running again carries on from there.
+var ErrCancelled = errors.New("the run was cancelled")
+
+// ErrNothingRunning is a cancel with no apply or removal under way.
+var ErrNothingRunning = errors.New("no apply or removal of the management cluster is running")
 
 var errLocked = errors.New("locked")
 

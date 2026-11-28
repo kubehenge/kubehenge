@@ -329,6 +329,28 @@ func (s *Server) credential(w http.ResponseWriter, r *http.Request, u user) {
 	_, _ = w.Write(data)
 }
 
+// cancelRun stops the apply or removal under way. It needs the privileges that start one.
+func (s *Server) cancelRun(w http.ResponseWriter, r *http.Request, u user) {
+	a := s.Appliance
+	if a == nil {
+		writeError(w, http.StatusNotFound, "this interface does not manage its management cluster")
+		return
+	}
+	if !s.require(w, r, u, "/", setupPrivileges...) {
+		return
+	}
+	switch err := a.Cancel(u.ticket.Username); {
+	case errors.Is(err, appliance.ErrNothingRunning):
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.Log.WarnContext(r.Context(), "management cluster run cancelled", "user", u.ticket.Username)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // takeOver makes this appliance's state the one the management cluster follows, after an apply
 // was refused because a newer state changed the cluster. It needs the privileges, and the
 // passphrase where one is required, as the next apply undoes what that newer state made.
