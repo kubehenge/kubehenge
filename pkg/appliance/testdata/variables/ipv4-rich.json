@@ -1,7 +1,7 @@
 {
   "settings": {
     "apiAddress": "10.0.0.10",
-    "apiAuditLog": false,
+    "apiAuditLog": true,
     "backupTargets": [],
     "bootstrapDatastore": "local",
     "bridge": "vmbr0",

@@ -117,8 +117,8 @@ type Settings struct {
 	// beside its own, such as one per team.
 	ExtraClusterNamespaces []string `json:"extraClusterNamespaces,omitempty"`
 	// APIAuditLog has the management cluster's API server log the changes people make to its
-	// output, where the interface reads them for its activity page.
-	APIAuditLog bool `json:"apiAuditLog,omitempty"`
+	// output, where the interface reads them for its activity page. Unset, it is on.
+	APIAuditLog *bool `json:"apiAuditLog,omitempty"`
 	// Proxy is the HTTP(S) proxy that every download from the management side goes through. Unset,
 	// they go direct.
 	Proxy *Proxy `json:"proxy,omitempty"`
@@ -184,6 +184,12 @@ func (s *Settings) GivesClusterSysAudit() bool {
 // their guest agents.
 func (s *Settings) ReadsNodeBootLogs() bool {
 	return s.NodeBootLogs == nil || *s.NodeBootLogs
+}
+
+// LogsAPIAudit tells whether the settings have the management cluster's API server log the changes
+// people make to it.
+func (s *Settings) LogsAPIAudit() bool {
+	return s.APIAuditLog == nil || *s.APIAuditLog
 }
 
 // RefreshesTemplates tells whether the settings have the templates built again every week.

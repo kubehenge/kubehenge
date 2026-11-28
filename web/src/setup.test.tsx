@@ -83,7 +83,7 @@ const form: SetupForm = {
   kubeadmPatches: true,
   clusterSysAudit: true,
   nodeBootLogs: true,
-  apiAuditLog: false,
+  apiAuditLog: true,
   moreNamespaces: false,
   extraNamespaces: "",
   headlampSignIn: false,
@@ -597,6 +597,13 @@ describe("setup", () => {
     expect(off).toHaveProperty("nodeBootLogs", false);
     expect(settings(form)).not.toHaveProperty("nodeBootLogs");
     expect([formOf(settings(form)).nodeBootLogs, formOf(off).nodeBootLogs]).toStrictEqual([true, false]);
+  });
+
+  it("keeps the API audit log on unless it is switched off", () => {
+    const off = settings({ ...form, apiAuditLog: false });
+    expect(off).toHaveProperty("apiAuditLog", false);
+    expect(settings(form)).not.toHaveProperty("apiAuditLog");
+    expect([formOf(settings(form)).apiAuditLog, formOf(off).apiAuditLog]).toStrictEqual([true, false]);
   });
 
   it("names more namespaces for clusters only when they are switched on", () => {

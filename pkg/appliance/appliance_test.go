@@ -782,6 +782,30 @@ func TestNodeBootLogsReachTheModule(t *testing.T) {
 	}
 }
 
+// The API server logs people's changes unless the settings switch it off.
+func TestAPIAuditLogReachesTheModule(t *testing.T) {
+	t.Parallel()
+	a, _ := newAppliance(t)
+	for _, set := range []*bool{nil, new(false), new(true)} {
+		on := set == nil || *set
+		s := settings("pve1")
+		s.APIAuditLog = set
+		if err := a.Apply(s, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if j := waitFor(t, a); j.State != "succeeded" {
+			t.Fatalf("job = %+v", j)
+		}
+		vars, err := os.ReadFile(filepath.Join(a.Dir, "management", "terraform.tfvars.json"))
+		if want := fmt.Sprintf(`"apiAuditLog": %t`, on); err != nil || !strings.Contains(string(vars), want) {
+			t.Fatalf("tfvars want %s: %v\n%s", want, err, vars)
+		}
+		if saved := a.SavedSettings(); saved.LogsAPIAudit() != on || (set == nil) != (saved.APIAuditLog == nil) {
+			t.Errorf("the setting %t was not kept", on)
+		}
+	}
+}
+
 // Restores through the guest agent reach the module as its etcd_restore variable.
 func TestEtcdRestoreReachesTheModule(t *testing.T) {
 	t.Parallel()

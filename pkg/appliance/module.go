@@ -257,7 +257,7 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 		"clusterDatastoreAllocate": s.ClusterDatastoreAllocate,
 		"clusterSysAudit":          s.GivesClusterSysAudit(),
 		"nodeBootLogs":             s.ReadsNodeBootLogs(),
-		"apiAuditLog":              s.APIAuditLog,
+		"apiAuditLog":              s.LogsAPIAudit(),
 		"proxy":                    moduleProxy(s, a.ProxmoxURL),
 		// The module takes no null for a list.
 		"extraClusterNamespaces": append([]string{}, s.ExtraClusterNamespaces...),

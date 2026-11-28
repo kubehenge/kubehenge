@@ -445,8 +445,8 @@ export function settings(f: SetupForm): ManagementSettings {
   if (!f.nodeBootLogs) {
     s.nodeBootLogs = false;
   }
-  if (f.apiAuditLog) {
-    s.apiAuditLog = true;
+  if (!f.apiAuditLog) {
+    s.apiAuditLog = false;
   }
   if (f.moreNamespaces && list(f.extraNamespaces).length > 0) {
     s.extraClusterNamespaces = list(f.extraNamespaces);
@@ -601,7 +601,7 @@ export function formOf(saved: ManagementSettings = unsaved): SetupForm {
     ...refreshFields(saved.templateRefresh),
     clusterSysAudit: saved.clusterSysAudit !== false,
     nodeBootLogs: saved.nodeBootLogs !== false,
-    apiAuditLog: saved.apiAuditLog === true,
+    apiAuditLog: saved.apiAuditLog !== false,
     moreNamespaces: (saved.extraClusterNamespaces ?? []).length > 0,
     extraNamespaces: (saved.extraClusterNamespaces ?? []).join(", "),
     headlampSignIn: saved.headlampSignIn === true,
@@ -1410,7 +1410,7 @@ function optInRows(s: ManagementSettings): [string, string][] {
     ["Newest CSI release", onOff(s.clusterDatastoreAllocate === true)],
     ["HA rule labels", onOff(s.clusterSysAudit !== false)],
     ["Nodes' boot logs", onOff(s.nodeBootLogs !== false)],
-    ["kubectl changes", onOff(s.apiAuditLog === true)],
+    ["kubectl changes", onOff(s.apiAuditLog !== false)],
   ];
 }
 
