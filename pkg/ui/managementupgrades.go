@@ -26,10 +26,6 @@ const (
 	upgraderGroup     = "kubehenge-tokens"
 )
 
-// accessControlStep names the check in the error that wraps its fault. The setting shows the fault
-// without it.
-const accessControlStep = "checking the access control package"
-
 // Upgraders make, narrow and delete the Proxmox VE user automatic upgrades act as.
 type Upgraders interface {
 	CheckAccessControl(ctx context.Context, t *pve.Ticket) error
@@ -174,7 +170,7 @@ func (s *Server) switchOnUpgrades(ctx context.Context, t *pve.Ticket, passphrase
 		return errors.New("no management cluster to upgrade yet")
 	}
 	if err := s.Accounts.CheckAccessControl(ctx, t); err != nil {
-		return fmt.Errorf("%s: %w", accessControlStep, err)
+		return fmt.Errorf("checking the access control package: %w", err)
 	}
 	spec := upgraderOf(saved)
 	if kept := a.UnattendedOn(); kept != nil && !kept.KeyLost {
@@ -216,7 +212,7 @@ func (s *Server) upgradesAfterApply(ctx context.Context, t *pve.Ticket, passphra
 		s.Log.ErrorContext(ctx, "switching automatic upgrades of the management cluster on", "error", err)
 		c.Failed = fmt.Sprintf("Off: %s could not be made (%v). Apply again as a Proxmox VE administrator.", upgraderUser, err)
 		if errors.Is(err, pve.ErrAccessControlOld) {
-			c.Failed = fmt.Sprintf("Off: %v. Then apply again.", strings.TrimPrefix(err.Error(), accessControlStep+": "))
+			c.Failed = fmt.Sprintf("Off: %v. Then apply again.", errors.Unwrap(err))
 		}
 	}
 	if err := a.ChooseUnattended(c); err != nil {

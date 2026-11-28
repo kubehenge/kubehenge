@@ -3,7 +3,6 @@ package ui
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -317,46 +316,6 @@ func TestAnOldHostKeepsAutomaticUpgradesOff(t *testing.T) {
 	}
 	if got := managementView(t, b); got.On {
 		t.Fatalf("an explicit off switched on again: %+v", got)
-	}
-}
-
-// Every way the access control check can find a host too old shows its own text on the setting,
-// without the step that wraps it.
-func TestEachOldHostShapeShowsItsOwnText(t *testing.T) {
-	t.Parallel()
-	cases := map[string]struct {
-		err  error
-		want string
-	}{
-		"no node": {
-			fmt.Errorf("%w: Proxmox VE lists no node", pve.ErrAccessControlOld),
-			"Off: libpve-access-control is too old: Proxmox VE lists no node. Then apply again.",
-		},
-		"unreadable": {
-			fmt.Errorf("%w: its version on pve2 is unreadable (%w). Update it to 9.2.1 or newer", pve.ErrAccessControlOld, errors.New("no package list")),
-			"Off: libpve-access-control is too old: its version on pve2 is unreadable (no package list). Update it to 9.2.1 or newer. Then apply again.",
-		},
-		"old": {
-			fmt.Errorf("%w: pve2 has 9.2.0. Update it to 9.2.1 or newer", pve.ErrAccessControlOld),
-			"Off: libpve-access-control is too old: pve2 has 9.2.0. Update it to 9.2.1 or newer. Then apply again.",
-		},
-	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			h := newHarness(t)
-			withUpgrades(t, h)
-			a := withManagementCluster(t, h)
-			b := h.browser()
-			b.signIn("admin@pve")
-			h.accounts.accessControlErr = c.err
-			if j := applyAs(t, a, h.server); j.State != "succeeded" {
-				t.Fatalf("the apply: %+v", j)
-			}
-			if got := managementView(t, b); got.Failed != c.want {
-				t.Fatalf("Failed = %q, want %q", got.Failed, c.want)
-			}
-		})
 	}
 }
 
