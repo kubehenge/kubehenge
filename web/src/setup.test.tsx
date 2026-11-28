@@ -782,15 +782,14 @@ describe("setup", () => {
     render(<App />);
     await waitFor(() => expect(screen.getByLabelText("VM disks")).toHaveValue("local-lvm"));
     await next(user);
-    await waitFor(
-      () => expect(screen.getByLabelText("Node addresses")).toHaveValue("192.0.2.11\n192.0.2.12\n192.0.2.13"),
-      {
-        timeout: 3000,
-      },
-    );
+    await waitFor(() => expect(screen.getByLabelText("Node addresses")).toHaveValue("192.0.2.11"), {
+      timeout: 3000,
+    });
+    expect(screen.getByLabelText("Node 2 IPv4")).toHaveValue("192.0.2.12");
+    expect(screen.getByLabelText("Node 3 IPv4")).toHaveValue("192.0.2.13");
     expect(screen.getByLabelText("API address")).toHaveValue("192.0.2.10");
     expect(calls.find((c) => c.key === "POST /api/proxmox/nodes/pve1/bridges/vmbr0/free")?.body).toMatchObject({
-      nodes: 3,
+      nodes: 4,
     });
 
     await user.clear(screen.getByLabelText("API address"));
@@ -799,6 +798,34 @@ describe("setup", () => {
     await user.click(screen.getByRole("checkbox", { name: "pve2" }));
     await next(user);
     expect(screen.getByLabelText("API address")).toHaveValue("192.0.2.50");
+  });
+
+  it("chooses the node count, and fills the template build and the time zone from the earlier answers", async () => {
+    fakeServer({
+      ...administrator,
+      ...oneNode,
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+      "GET /api/proxmox/nodes/pve1/timezone": { body: { timeZone: "Europe/Zurich" } },
+      "POST /api/setup/time-zone": { body: {} },
+      "POST /api/proxmox/nodes/pve1/bridges/vmbr0/free": {
+        body: { network: "192.0.2.0/24", endpoint: "192.0.2.10", addresses: "192.0.2.11-192.0.2.14", answering: [] },
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText("VM disks")).toHaveValue("local-lvm"));
+    await next(user);
+    await waitFor(() => expect(screen.getByLabelText("Node addresses")).toHaveValue("192.0.2.11"), { timeout: 3000 });
+    expect(screen.getByLabelText("Node count")).toHaveValue("1");
+    expect(screen.queryByLabelText("Node 2 IPv4")).toBeNull();
+    await user.selectOptions(screen.getByLabelText("Node count"), "3");
+    await waitFor(() => expect(screen.getByLabelText("Node 3 IPv4")).toHaveValue("192.0.2.13"), { timeout: 3000 });
+    expect(screen.getByLabelText("Time zone")).toHaveValue("Europe/Zurich");
+    await next(user);
+    expect(screen.getByRole("heading", { name: "Clusters" })).toHaveFocus();
+    await waitFor(() => expect(screen.getByLabelText("Build address")).toHaveValue("192.0.2.14/24"));
+    expect(screen.getByLabelText("Build gateway")).toHaveValue("192.0.2.1");
+    expect(screen.getByLabelText("Build DNS servers")).toHaveValue("192.0.2.53, 198.51.100.53");
   });
 
   it("fills the addresses again in the network of a gateway typed over the bridge's", async () => {
@@ -988,11 +1015,11 @@ describe("setup", () => {
     expect(screen.getByLabelText("Bridge")).toHaveValue("vmbr0");
     expect(screen.getByLabelText("Gateway")).toHaveValue("192.0.2.1");
     const addresses = screen.getByLabelText("Node addresses");
-    expect(addresses).toHaveAccessibleDescription("1, 3 or 5 in 192.0.2.0/24");
+    expect(addresses).toHaveAccessibleDescription("In 192.0.2.0/24");
     // Next on a step with something missing stays there, says what, and goes to it.
     await next(user);
     expect(screen.getByRole("button", { name: "Network" })).toHaveAttribute("aria-current", "step");
-    expect(addresses).toHaveAccessibleDescription("Enter 1, 3 or 5 addresses. 1, 3 or 5 in 192.0.2.0/24");
+    expect(addresses).toHaveAccessibleDescription("Enter 1, 3 or 5 addresses. In 192.0.2.0/24");
     expect(addresses).toHaveFocus();
     expect(screen.getByRole("button", { name: "Services" })).toBeDisabled();
     await user.type(addresses, "192.0.2.11/24");
@@ -1547,13 +1574,13 @@ describe("setup", () => {
     expect(screen.queryByLabelText("IPv6 node addresses")).toBeNull();
     expect(screen.queryByLabelText("IPv4 node addresses")).toBeNull();
     await user.selectOptions(families, "IPv6 and IPv4");
-    expect(screen.getByLabelText("IPv6 node addresses")).toHaveAccessibleDescription("1, 3 or 5 in 2001:db8::/64");
+    expect(screen.getByLabelText("IPv6 node addresses")).toHaveAccessibleDescription("In 2001:db8::/64");
     expect(screen.getByLabelText("IPv6 gateway")).toHaveValue("2001:db8::1");
     expect(screen.getByLabelText("IPv4 gateway")).toHaveValue("192.0.2.1");
     expect(screen.queryByLabelText("Gateway")).toBeNull();
     // One family takes the plain labels, IPv6 included.
     await user.selectOptions(families, "IPv6");
-    expect(screen.getByLabelText("Node addresses")).toHaveAccessibleDescription("1, 3 or 5 in 2001:db8::/64");
+    expect(screen.getByLabelText("Node addresses")).toHaveAccessibleDescription("In 2001:db8::/64");
     expect(screen.getByLabelText("Gateway")).toHaveValue("2001:db8::1");
     expect(screen.queryByLabelText("IPv4 gateway")).toBeNull();
     expect(screen.queryByLabelText("IPv6 gateway")).toBeNull();

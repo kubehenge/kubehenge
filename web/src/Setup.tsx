@@ -1,6 +1,16 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
-import { api, bridgesOf, dnsOf } from "./api";
+import { api, bridgesOf, dnsOf, timeZoneOf } from "./api";
 import { backupKeys } from "./Backups";
 import { BackupTargets, cleanTargets, targetProblems, targetSummary } from "./BackupTargets";
 import { useFreeAddresses } from "./CreateSteps";
@@ -62,6 +72,7 @@ import {
   ErrorBox,
   Field,
   Info,
+  type FieldAria,
   errorMessage,
   filled,
   logLines,
@@ -2418,6 +2429,41 @@ function PassphraseFields({ form, set, shown }: FieldsProps): JSX.Element {
   );
 }
 
+// savedNodeCount is the node count a saved setup has, when it is one the code allows.
+function savedNodeCount(saved: ManagementSettings | undefined): number | undefined {
+  const count = saved?.nodeAddresses.length;
+  return count !== undefined && nodeCounts.has(count) ? count : undefined;
+}
+
+// savedTouched are the fields a saved setup has answered, which no default replaces: a saved template
+// build, DHCP included, is never given a suggested address.
+const savedTouched = (saved: ManagementSettings | undefined): string[] =>
+  saved?.templateRefresh === undefined ? [] : ["refreshAddress"];
+
+// nodeCountOf is the node count chosen, else what the Proxmox VE nodes chosen suit.
+const nodeCountOf = (chosen: number | undefined, pveNodes: number): number =>
+  chosen ?? addressesFor(Math.max(1, pveNodes));
+
+// zoneOf is the time zone of the first node chosen, empty where it was not read.
+const zoneOf = (zones: Record<string, string>, chosen: string[]): string => zones[chosen[0] ?? ""] ?? "";
+
+// addressesToFind is how many free addresses the setup asks for: none on the Administration page, else
+// the nodes' and one more for the template build.
+const addressesToFind = (manage: boolean, count: number): number => (manage ? 0 : count + 1);
+
+// useOpenAtTop scrolls to the top of a step shown after another and focuses its heading. A field with
+// a problem takes the focus after it.
+function useOpenAtTop(step: SetupStep, heading: RefObject<HTMLElement | null>): void {
+  const shown = useRef(step);
+  useEffect(() => {
+    if (shown.current !== step) {
+      shown.current = step;
+      heading.current?.scrollIntoView({ block: "start" });
+      heading.current?.focus({ preventScroll: true });
+    }
+  }, [step, heading]);
+}
+
 function SetupWizard({
   status,
   manage = false,
@@ -2433,6 +2479,9 @@ function SetupWizard({
   const [storages, setStorages] = useState<Storage[]>();
   const [bridgesByNode, setBridgesByNode] = useState<Record<string, Bridge[]>>({});
   const [dnsByNode, setDNSByNode] = useState<Record<string, NodeDNS>>({});
+  const [zoneByNode, setZoneByNode] = useState<Record<string, string>>({});
+  // How many node addresses are asked for, until one is chosen what the chosen Proxmox VE nodes suit.
+  const [chosenCount, setChosenCount] = useState<number | undefined>(() => savedNodeCount(status.settings));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [form, setForm] = useState<SetupForm>(() => formOf(status.settings));
@@ -2441,7 +2490,8 @@ function SetupWizard({
   const [step, setStep] = useState<SetupStep>("Placement");
   // A field's problem shows once it has been changed, or after Next or the run was asked for on its
   // step.
-  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
+  // A saved template build, DHCP included, is never replaced by a suggested address.
+  const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set(savedTouched(status.settings)));
   const [attempted, setAttempted] = useState<ReadonlySet<SetupStep>>(new Set());
   const [askingRestore, setAskingRestore] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -2451,7 +2501,9 @@ function SetupWizard({
     touch(k);
   };
   const wizardRef = useRef<HTMLFormElement>(null);
+  const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const headingId = useId();
+  useOpenAtTop(step, stepHeadingRef);
 
   useEffect(() => {
     async function loadNodes(): Promise<void> {
@@ -2465,9 +2517,10 @@ function SetupWizard({
           n
             .filter((x) => x.online)
             .map(async ({ node }) => {
-              const [b, d] = await Promise.all([bridgesOf(node), dnsOf(node)]);
+              const [b, d, z] = await Promise.all([bridgesOf(node), dnsOf(node), timeZoneOf(node)]);
               setBridgesByNode((all) => ({ ...all, [node]: b }));
               setDNSByNode((all) => ({ ...all, [node]: d }));
+              setZoneByNode((all) => ({ ...all, [node]: z }));
             }),
         );
       } catch (err) {
@@ -2491,10 +2544,12 @@ function SetupWizard({
     storages,
     bridgesByNode,
     dnsByNode,
+    zoneByNode,
     fixed,
     unreachable: nodes.filter((n) => !n.online).map((n) => n.node),
   };
   const before = withDefaults(form, touched, found);
+  const want = nodeCountOf(chosenCount, form.nodes.length);
   const free = useFreeAddresses(
     {
       node: form.nodes[0],
@@ -2509,10 +2564,19 @@ function SetupWizard({
       gateway6: before.effective.gateway6,
       prefix6: prefixOf(before.nodeNetworks.IPv6),
     },
-    manage ? 0 : addressesFor(form.nodes.length),
+    // One more than the nodes take, for the template build's address.
+    addressesToFind(manage, want),
     [],
   );
-  const completed = withFreeAddresses(form, free, touched);
+  const completed = withFreeAddresses({
+    form,
+    free,
+    touched,
+    count: want,
+    zone: zoneOf(zoneByNode, form.nodes),
+    network: before.effective,
+    networks: before.nodeNetworks,
+  });
   const { effective, offers, nodeNetworks, gone } = withDefaults(completed, touched, found);
   const toggle: Toggle = (k, v, on) => {
     setForm((f) => {
@@ -2608,6 +2672,8 @@ function SetupWizard({
     nodes,
     toggle,
     fixed,
+    nodeCount: want,
+    onNodeCount: setChosenCount,
     offers,
     nodeNetworks,
     clusterStorages,
@@ -2658,6 +2724,9 @@ function SetupWizard({
                 </button>
               ))}
             </nav>
+            <h3 ref={stepHeadingRef} tabIndex={-1} className="step-heading">
+              {step}
+            </h3>
             {fields[step]}
           </>
         ) : (
@@ -2870,6 +2939,7 @@ interface Found {
   storages: Storage[] | undefined;
   bridgesByNode: Record<string, Bridge[]>;
   dnsByNode: Record<string, NodeDNS>;
+  zoneByNode: Record<string, string>;
   fixed: ManagementSettings | undefined;
   // The chosen nodes that do not answer. What they have cannot be read, so it cannot narrow the choices.
   unreachable: string[];
@@ -2993,17 +3063,66 @@ function expandRange(range: string | undefined): string {
   ).join("\n");
 }
 
-// withFreeAddresses fills the node addresses and the API address with those found free on the
-// gateway's network, where none were typed. Only the addresses left over are asked for.
-function withFreeAddresses(f: SetupForm, free: FreeAddresses | undefined, touched: ReadonlySet<string>): SetupForm {
-  const fill = (k: "nodeAddresses" | "nodeAddresses6" | "apiAddress", found: string | undefined): string =>
+// nodeRows are the rows of a list of addresses, one per line, as many as there are nodes.
+const nodeRows = (text: string, count: number): string[] =>
+  Array.from({ length: count }, (_, i) => text.split("\n")[i] ?? "");
+
+// resize holds a list of addresses to as many rows as there are nodes, empty where none is filled.
+function resize(text: string, count: number): string {
+  const rows = nodeRows(text, count);
+  return rows.some((r) => r.trim() !== "") ? rows.join("\n") : "";
+}
+
+const freeRun = (range: string | undefined): string[] => list(expandRange(range));
+
+type Suggested =
+  | "nodeAddresses"
+  | "nodeAddresses6"
+  | "apiAddress"
+  | "timeZone"
+  | "refreshAddress"
+  | "refreshGateway"
+  | "refreshDNS";
+
+// withFreeAddresses fills what was not typed from what Proxmox VE and the earlier answers offer: the
+// node addresses, the API address and the template build's address from those found free on the
+// gateway's network, the build's gateway and DNS servers from the network's, and the time zone from
+// the first node's. Only the addresses left over are asked for. The range found has one address more
+// than the nodes take, which is the build's.
+function withFreeAddresses(o: {
+  form: SetupForm;
+  free: FreeAddresses | undefined;
+  touched: ReadonlySet<string>;
+  count: number;
+  zone: string;
+  network: SetupForm;
+  networks: Record<Family, string | undefined>;
+}): SetupForm {
+  const { form: f, free, touched } = o;
+  const fill = (k: Suggested, found: string | undefined): string =>
     f[k] === "" && !touched.has(k) ? (found ?? "") : f[k];
-  const primary6 = familiesOf(f.families)[0] === "IPv6";
+  const primary: Family = familiesOf(f.families)[0] ?? "IPv4";
+  const primary6 = primary === "IPv6";
+  const taken = (range: string | undefined): string => freeRun(range).slice(0, o.count).join("\n");
+  const { gateway, gateway6 } = o.network;
+  const buildFree = freeRun(primary6 ? free?.addresses6 : free?.addresses)[o.count];
+  const refreshAddress = fill(
+    "refreshAddress",
+    buildFree === undefined || (primary6 ? gateway6 : gateway) === ""
+      ? undefined
+      : withPrefix(buildFree, o.networks[primary]),
+  );
+  const build = refreshAddress !== "";
+  const buildGateway = parseCidr(refreshAddress)?.address.family === "IPv6" ? gateway6 : gateway;
   return {
     ...f,
-    nodeAddresses: fill("nodeAddresses", expandRange(free?.addresses)),
-    nodeAddresses6: fill("nodeAddresses6", expandRange(free?.addresses6)),
+    nodeAddresses: resize(fill("nodeAddresses", taken(free?.addresses)), o.count),
+    nodeAddresses6: resize(fill("nodeAddresses6", taken(free?.addresses6)), o.count),
     apiAddress: fill("apiAddress", primary6 ? free?.endpoint6 : free?.endpoint),
+    timeZone: fill("timeZone", o.zone),
+    refreshAddress,
+    refreshGateway: build ? fill("refreshGateway", buildGateway) : f.refreshGateway,
+    refreshDNS: build ? fill("refreshDNS", o.network.dnsServers) : f.refreshDNS,
   };
 }
 
@@ -3116,6 +3235,8 @@ function setupFields({
   nodes: PveNode[];
   toggle: Toggle;
   fixed: ManagementSettings | undefined;
+  nodeCount: number;
+  onNodeCount: (n: number) => void;
   offers: Offers;
   nodeNetworks: Record<Family, string | undefined>;
   clusterStorages: Offered[];
@@ -3236,9 +3357,21 @@ function setupFields({
             set("families", choice);
           }}
         />
+        <Field label="Node count">
+          {(id) => (
+            <select id={id} value={more.nodeCount} onChange={(e) => more.onNodeCount(Number(e.target.value))}>
+              {[...nodeCounts].map((n) => (
+                <option key={n} value={n} disabled={n < (fixed?.nodeAddresses.length ?? 0)}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
         {familiesOf(form.families).map((family, _, shownFamilies) => (
           <FamilyAddressFields
             key={family}
+            count={more.nodeCount}
             family={family}
             shownFamilies={shownFamilies.length}
             form={form}
@@ -3345,9 +3478,47 @@ function setupFields({
 // known.
 function nodeAddressHint(fixed: boolean, family: Family, network: string | undefined): string {
   if (fixed) {
-    return "Add addresses after the existing ones to grow to 3 or 5";
+    return "The existing ones stay, new ones go after";
   }
-  return network === undefined ? `1, 3 or 5, like ${familyFields[family].example}` : `1, 3 or 5 in ${network}`;
+  return network === undefined ? `Like ${familyFields[family].example}` : `In ${network}`;
+}
+
+// NodeRows are the node addresses, a row for each node. Only the first row carries the field's id
+// and its error, so that the label and the focus on a problem reach it.
+function NodeRows({
+  id,
+  aria,
+  label,
+  rows,
+  placeholder,
+  onChange,
+}: {
+  id: string;
+  aria: FieldAria;
+  label: string;
+  rows: string[];
+  placeholder: string;
+  onChange: (rows: string[]) => void;
+}): JSX.Element {
+  return (
+    <div className="address-rows">
+      {rows.map((row, i) => {
+        const first = i === 0;
+        return (
+          <input
+            key={`${label}${i + 1}`}
+            id={first ? id : undefined}
+            aria-invalid={first ? aria["aria-invalid"] : undefined}
+            aria-describedby={first ? aria["aria-describedby"] : undefined}
+            aria-label={first ? undefined : `Node ${i + 1} ${label}`}
+            placeholder={placeholder}
+            value={row}
+            onChange={(e) => onChange(rows.map((r, j) => (j === i ? e.target.value.trim() : r)))}
+          />
+        );
+      })}
+    </div>
+  );
 }
 
 // FamilyAddressFields are one family's node addresses and gateway. Their labels name the family
@@ -3361,7 +3532,9 @@ function FamilyAddressFields({
   shown,
   fixed,
   network,
+  count,
 }: FieldsProps & {
+  count: number;
   family: Family;
   shownFamilies: number;
   effective: SetupForm;
@@ -3376,12 +3549,14 @@ function FamilyAddressFields({
         hint={nodeAddressHint(fixed, family, network)}
         error={shown(keys.addresses)}
       >
-        {(id) => (
-          <textarea
+        {(id, aria) => (
+          <NodeRows
             id={id}
-            rows={3}
-            value={form[keys.addresses]}
-            onChange={(e) => set(keys.addresses, e.target.value)}
+            aria={aria}
+            label={family}
+            rows={nodeRows(form[keys.addresses], count)}
+            placeholder={keys.example}
+            onChange={(rows) => set(keys.addresses, rows.join("\n"))}
           />
         )}
       </Field>

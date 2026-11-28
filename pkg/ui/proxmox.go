@@ -228,6 +228,16 @@ func (s *Server) dns(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, dns)
 }
 
+// nodeTimeZone answers with the time zone a node is set to, which the setup offers as the site's.
+func (s *Server) nodeTimeZone(w http.ResponseWriter, r *http.Request, u user) {
+	zone, err := s.Accounts.NodeTimeZone(r.Context(), u.ticket, r.PathValue("node"))
+	if err != nil {
+		s.proxmoxError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"timeZone": zone})
+}
+
 func (s *Server) bridges(w http.ResponseWriter, r *http.Request, u user) {
 	bridges, err := s.Accounts.Bridges(r.Context(), u.ticket, r.PathValue("node"))
 	if err != nil {

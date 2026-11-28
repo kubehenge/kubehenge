@@ -208,6 +208,7 @@ const storages = {
     ],
   },
   "GET /api/proxmox/nodes/pve1/dns": { body: { servers: ["192.0.2.53"], search: "" } },
+  "GET /api/proxmox/nodes/pve1/timezone": { body: { timeZone: "Europe/Zurich" } },
 };
 
 const managementSettings = {

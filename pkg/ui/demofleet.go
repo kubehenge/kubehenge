@@ -1253,6 +1253,10 @@ func (*demoAccounts) DNS(context.Context, *pve.Ticket, string) (pve.NodeDNS, err
 	return pve.NodeDNS{Servers: []string{"10.20.0.53"}, Search: "corp.example"}, nil
 }
 
+func (*demoAccounts) NodeTimeZone(context.Context, *pve.Ticket, string) (string, error) {
+	return "Europe/Zurich", nil
+}
+
 // skewedNode is the node whose clock runs ahead, the second one, or none.
 func (f *demoFleet) skewedNode() string {
 	if nodes := f.data.ProxmoxNodes; len(nodes) > 1 {
