@@ -431,7 +431,7 @@ describe("a cluster's options", () => {
     expect(save).toBeDisabled();
     const node = within(dialog).getByLabelText("On every node (recommended)");
     expect(node).toBeChecked();
-    expect(within(dialog).getByText(/in a privileged namespace/u)).toBeInTheDocument();
+    expect(within(dialog).getByText(/with root rights/u)).toBeInTheDocument();
     const api = within(dialog).getByLabelText("Through the Kubernetes API");
     expect(within(dialog).getByText(/Misses journals, the audit log/u)).toBeInTheDocument();
     await user.click(api);
@@ -505,7 +505,7 @@ describe("a cluster's options", () => {
     let dialog = screen.getByRole("dialog", { name: "Edit Headlamp" });
     const view = within(dialog).getByLabelText("Read-only without sign-in");
     expect(view).not.toBeChecked();
-    expect(view).toHaveAccessibleDescription(/Secrets excepted/u);
+    expect(view).toHaveAccessibleDescription(/all but Secrets/u);
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
     await user.click(view);
     shown = {

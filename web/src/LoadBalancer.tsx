@@ -147,10 +147,10 @@ export function loadBalancerText(lb: LoadBalancer, distribution: string | undefi
 
 /** loadBalancerInfo says what each choice gives a LoadBalancer Service. */
 const loadBalancerInfo = (distribution: string | undefined): string =>
-  `MetalLB or kube-vip gives each LoadBalancer Service an address from the range below. ${
+  `Gives each service of type LoadBalancer an address from the range below. ${
     distribution === "k3s"
-      ? "With k3s's own, a Service answers on the nodes' own addresses."
-      : "With none, a Service gets no address."
+      ? "With k3s's own, a service answers on the nodes' own addresses."
+      : "With none, a service gets no address."
   }`;
 
 const addressesHint = (families: FamilyChoice, example?: string): string => {

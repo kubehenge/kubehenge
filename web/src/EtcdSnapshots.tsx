@@ -65,7 +65,7 @@ export const defaultEtcdSchedule = "0 */12 * * *";
 export const defaultEtcdKeep = 14;
 const maxEtcdKeep = 1000;
 
-export const etcdSnapshotsInfo = "Encrypted copies of every API object, without volume data.";
+export const etcdSnapshotsInfo = "Encrypted copies of the cluster's state, without volume data.";
 
 const etcdRestoreUse = "For lost quorum or corrupted state. Restore a backup to bring back applications.";
 

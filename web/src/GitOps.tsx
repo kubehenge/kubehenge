@@ -258,7 +258,7 @@ export const gitOpsTrustHint = "Choosing a repository needs Sys.Modify: its cont
 
 const authInfo: Partial<Record<RepoAuth, string>> = {
   deployKey: "The cluster's options show the key to add to the repository, read-only.",
-  token: "A read-only token, entered in the cluster's options. The engine waits for it.",
+  token: "A read-only token, entered in the cluster's options. The cluster waits for it.",
 };
 
 const secretInfo = (engine: Engine): string =>

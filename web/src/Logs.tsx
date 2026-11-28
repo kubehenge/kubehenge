@@ -65,7 +65,7 @@ const collectors: { value: Collector; label: string; info: string }[] = [
   {
     value: "node",
     label: "On every node (recommended)",
-    info: "Also collects node journals and the audit log. Reads host log files as root, in a privileged namespace.",
+    info: "Also collects node journals and the audit log. Reads the nodes' log files with root rights.",
   },
   {
     value: "api",

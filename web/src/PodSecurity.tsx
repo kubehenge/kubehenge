@@ -41,7 +41,7 @@ export const cisHint = "Can be switched on later, not off";
 
 /** cisInfo says what CIS hardening costs workloads, beyond the baseline every cluster gets. */
 export const cisInfo =
-  "Restricted pods, default seccomp, idle exec sessions end after 5 minutes. RKE2 isolates kube-system, kube-public and default.";
+  "Pods run with tight limits and idle shell sessions in pods end after 5 minutes. RKE2 also isolates system namespaces.";
 
 /** enforced is what holds a cluster's pods: CIS hardening has Pod Security Admission enforce restricted, whatever was chosen. */
 export function enforced(p: PodSecurity, cis: boolean): PodSecurity {
@@ -92,7 +92,7 @@ export function PodSecurityFields({
       <Field
         label="Pod Security Admission"
         hint={cis ? "Restricted under CIS hardening" : "Changing it replaces the control-plane nodes"}
-        info="Baseline blocks privileged pods and host access. Restricted also needs containers without root or capabilities."
+        info="Baseline blocks pods with privileged or host access. Restricted also blocks pods that run as root."
       >
         {(id) => (
           <select

@@ -408,8 +408,8 @@ export function HAGroupsField({
         Add HA rule labels
       </label>
       <Info about="HA rule labels">
-        Labels nodes group.topology.proxmox.sinextra.dev/&lt;group&gt; by HA group and node-affinity rule. Sys.Audit
-        cannot read guests or storages.
+        Labels nodes by their HA group and affinity rule, so workloads can spread across them. Sys.Audit cannot read
+        guests or storages.
       </Info>
       <p className="hint" id={hint}>
         The token gets Sys.Audit on /: reads the cluster configuration

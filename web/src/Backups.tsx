@@ -59,7 +59,7 @@ export const backupKeys: CredentialKey[] = [
   { key: "secretAccessKey", label: "Secret access key" },
 ];
 
-export const backupsHint = "Every namespace but system and add-on ones, with volume data";
+export const backupsHint = "Everything except system and add-on workloads, with volume data";
 
 /** backupCredentialHint names the folder of the bucket that a cluster's backups and etcd snapshots are written to, beneath the target's prefix. */
 export function backupCredentialHint(namespace: string | undefined, name: string, target?: OfferedTarget): string {

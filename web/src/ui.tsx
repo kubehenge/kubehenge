@@ -81,10 +81,10 @@ export const clusterCNI = (chosen: string | undefined, distribution: string): st
 export const registerHint = "Joins the Rancher another Kubehenge cluster runs";
 export const registeredWithRancher = "Registered with Rancher";
 
-export const headlampHint = "In-cluster web interface, signed in with each user's token";
+export const headlampHint = "A cluster web interface, signed in as each user";
 export const headlampViewLabel = "Read-only without sign-in";
 /** headlampViewHint says what Headlamp's view access shows, and to whom. */
-export const headlampViewHint = "Anyone who reaches it reads every namespace, Secrets excepted";
+export const headlampViewHint = "Anyone who reaches it reads all but Secrets";
 
 /** headlampText sums up the in-cluster Headlamp: off, or on with its host name and access. */
 export function headlampText(enabled: boolean, hostname: string | undefined, view: boolean): string {

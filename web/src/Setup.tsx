@@ -1842,7 +1842,8 @@ function HAChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
         Spread control-plane VMs
       </label>
       <Info about="Proxmox VE HA">
-        For clusters on shared storage. It restarts a failed node&apos;s VMs, and a node that loses quorum reboots.
+        Needs shared storage. VMs restart on another node when theirs fails, and a node cut off from the cluster
+        reboots.
       </Info>
       <p className="hint" id={hint}>
         Grants Sys.Console on /, a root shell on every node.
@@ -1887,8 +1888,7 @@ function HeadlampChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element 
         Sign in as cluster-admin
       </label>
       <Info about="Headlamp sign-in">
-        Each cluster gets a cluster-admin account that Headlamp acts as. Switching it off deletes the accounts and ends
-        their tokens.
+        Headlamp acts as a full admin on each cluster. Switching it off removes that access.
       </Info>
       <p className="hint" id={hint}>
         Kubeconfig holders open clusters in Headlamp as cluster-admin.
@@ -1942,8 +1942,7 @@ function EtcdRestoreChoice({ form, set, onAsk }: Omit<FieldsProps, "shown"> & { 
         Restore through guest agent
       </label>
       <Info about="etcd restores">
-        Off, the interface shows the restore steps to run by hand. Talos clusters restore through the Talos API either
-        way.
+        Off, the interface shows the restore steps to run by hand. Talos clusters are not affected.
       </Info>
       <p className="hint" id={hint}>
         Grants a root shell in every cluster VM.
@@ -2161,8 +2160,8 @@ function SysAuditChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element 
         Add HA rule labels
       </label>
       <Info about="HA rule labels">
-        Clusters can read firewall rules, backup jobs and HA and corosync settings, not guests or storage. Each cluster
-        can switch it off.
+        Clusters can read firewall rules, backup jobs and HA settings, not guests or storage. Each cluster can switch it
+        off.
       </Info>
       <p className="hint" id={hint}>
         Grants each cluster Sys.Audit on /.
@@ -2186,7 +2185,7 @@ function BootLogsChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element 
         Read boot logs
       </label>
       <Info about="Nodes' boot logs">
-        Shows why a kubeadm, RKE2 or k3s node does not join. Talos nodes&apos; logs come through Talos either way.
+        Shows why a kubeadm, RKE2 or k3s node does not join. Talos nodes show their logs either way.
       </Info>
       <p className="hint" id={hint}>
         Grants VM.GuestAgent.FileRead and VM.GuestAgent.Audit on the clusters&apos; pool.
@@ -2209,10 +2208,7 @@ function AuditLogChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element 
         />{" "}
         List with their user
       </label>
-      <Info about="kubectl changes">
-        The API server writes its audit log to its output instead of a file on the nodes. The kubelet keeps its last 50
-        MiB.
-      </Info>
+      <Info about="kubectl changes">Activity lists each change made with kubectl, with who made it.</Info>
       <p className="hint" id={hint}>
         The interface reads pod logs in kube-system.
       </p>
@@ -2381,7 +2377,7 @@ export function SiteFields({ form, set, shown, siteRoots }: FieldsProps & { site
             ))}
           </>
         }
-        info="Everything that names no other CA trusts it, the management cluster included. Proxmox VE's own downloads do not."
+        info="Used wherever no other CA is set, including the management cluster. Proxmox VE's own downloads do not."
         error={shown("siteCA")}
       >
         {(id) => <textarea id={id} rows={3} value={form.siteCA} onChange={(e) => set("siteCA", e.target.value)} />}
@@ -2389,7 +2385,7 @@ export function SiteFields({ form, set, shown, siteRoots }: FieldsProps & { site
       <Field
         label="Time zone"
         hint="For schedules that name none"
-        info="New etcd snapshots, backups and upgrade windows start in it. A cluster's own zone wins."
+        info="New clusters take their snapshot, backup and upgrade times in this zone. A cluster's own zone wins."
         error={shown("timeZone")}
       >
         {(id) => <input id={id} value={form.timeZone} onChange={(e) => set("timeZone", e.target.value)} />}
@@ -2397,7 +2393,7 @@ export function SiteFields({ form, set, shown, siteRoots }: FieldsProps & { site
       <Field
         label="VM ID range"
         hint="Like 100000-100999"
-        info="New clusters' VMs and the VM templates take their IDs here. Keep it clear of the management VMs' IDs, 10000 to 99998 by default."
+        info="VM IDs for new clusters and VM templates. Keep the range clear of the management VMs, 10000 to 99998 by default."
         error={shown("vmIDRange")}
       >
         {(id) => <input id={id} value={form.vmIDRange} onChange={(e) => set("vmIDRange", e.target.value)} />}
@@ -2405,7 +2401,7 @@ export function SiteFields({ form, set, shown, siteRoots }: FieldsProps & { site
       <Field
         label="Release mirror"
         hint="Like https://mirror.example/github"
-        info="RKE2 and k3s nodes download their release from it in place of GitHub, on GitHub's paths. They still install only pinned files."
+        info="RKE2 and k3s nodes download from it instead of GitHub, so it must copy GitHub's paths. They still install only pinned files."
         error={shown("releaseMirror")}
       >
         {(id) => <input id={id} value={form.releaseMirror} onChange={(e) => set("releaseMirror", e.target.value)} />}
