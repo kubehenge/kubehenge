@@ -3229,6 +3229,36 @@ form.box > *,
   max-inline-size: calc(var(--form-width) + 36px);
 }
 
+/* On a wide screen the frame grows and a step's short fields sit in two columns. A heading, a
+   box of fields or a row of buttons takes the whole width. */
+@media (width >= 1600px) {
+  :root {
+    --form-width: 1240px;
+  }
+
+  .wizard,
+  .wizard-body,
+  .box.fields,
+  .setup-section {
+    column-count: 2;
+    column-gap: 32px;
+  }
+
+  .wizard > .field,
+  .wizard-body > .field,
+  .setup-section > .field,
+  .box.fields > .field {
+    break-inside: avoid;
+  }
+
+  .wizard > :not(.field),
+  .wizard-body > :not(.field),
+  .setup-section > :not(.field),
+  .box.fields > :not(.field) {
+    column-span: all;
+  }
+}
+
 /* A notification target's last sending, inside its box. */
 .sent {
   margin: 0 0 10px;
