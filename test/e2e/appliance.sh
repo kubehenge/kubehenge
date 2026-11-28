@@ -767,23 +767,25 @@ cli "${admin}" upgrades
 cli_says true "${first_version}" "the shell does not show the installed release"
 
 step "automatic upgrades of the management cluster, switched on and off"
+# Switched on by the apply, unless an administrator switched them off.
+upgrader_is present "the apply made no ${upgrader}"
 # Their hour half a day away, so that none starts during the test.
 hour=$((($(date -u +%H | sed 's/^0//') + 12) % 24))
 body=$(jq -n --argjson h "${hour}" '{policy: "off", hour: $h, timeZone: "UTC"}')
 expect 200 "the upgrade hour" put "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/upgrades/settings" "${body}"
-body=$(jq -n --arg p "not-${passphrase}" '{passphrase: $p}')
-expect 403 "switching them on with a wrong passphrase" put "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/upgrades/management" "${body}"
-upgrader_is absent "a wrong passphrase made ${upgrader}"
-on=$(jq -n --arg p "${passphrase}" '{passphrase: $p}')
-expect 200 "switching them on" put "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/upgrades/management" "${on}"
-# shellcheck disable=SC2016 # jq's variables, not the shell's.
-body_has "they are not on" --arg u "${upgrader}" '.on and .user == $u'
-upgrader_is present "switching them on made no ${upgrader}"
 expect 200 "switching them off" delete "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/upgrades/management"
 body_is '.on | not' "they are still on"
 upgrader_is absent "switching them off left ${upgrader}"
+# The state requires a passphrase here, so a wrong one is refused.
+body=$(jq -n --arg p "not-${passphrase}" '{passphrase: $p}')
+expect 403 "switching them on with a wrong passphrase" put "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/upgrades/management" "${body}"
+upgrader_is absent "a wrong passphrase made ${upgrader}"
 # Left on, so that removing the management cluster has to take them away.
+on=$(jq -n --arg p "${passphrase}" '{passphrase: $p}')
 expect 200 "switching them on again" put "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/upgrades/management" "${on}"
+# shellcheck disable=SC2016 # jq's variables, not the shell's.
+body_has "they are not on" --arg u "${upgrader}" '.on and .user == $u'
+upgrader_is present "switching them on made no ${upgrader}"
 # The passphrase sealed, with its key on a volume Proxmox VE's backups leave out.
 if pct exec "${ctid}" -- cat /var/lib/kubehenge/unattended.json | grep -qF "${passphrase}"; then
     fail "the appliance keeps the passphrase in the open"
