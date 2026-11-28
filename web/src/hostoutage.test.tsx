@@ -87,11 +87,11 @@ describe("the host outage wait", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    const row = await screen.findByRole("rowheader", { name: "Host outage wait" });
+    const row = await screen.findByRole("rowheader", { name: "Wait for host" });
     expect(row.closest("tr")).toHaveTextContent("45 minutes");
-    await user.click(screen.getByRole("button", { name: "Edit the host outage wait" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit host outage wait" });
-    const field = within(dialog).getByLabelText("Host outage wait");
+    await user.click(screen.getByRole("button", { name: "Edit the wait for the host" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit wait for host" });
+    const field = within(dialog).getByLabelText("Wait for host");
     const save = within(dialog).getByRole("button", { name: "Add to plan" });
     expect(save).toBeDisabled();
     await user.clear(field);

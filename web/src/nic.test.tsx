@@ -54,12 +54,12 @@ describe("a cluster's interface options", () => {
 
     await user.type(screen.getByLabelText("MTU"), "9");
     expect(set).toHaveBeenLastCalledWith("mtu", "9");
-    await user.type(screen.getByLabelText("Queues"), "4");
+    await user.type(screen.getByLabelText("Multiqueue"), "4");
     expect(set).toHaveBeenLastCalledWith("queues", "4");
 
     rerender(step(withoutNic));
     expect(screen.queryByLabelText("MTU")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Queues")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Multiqueue")).not.toBeInTheDocument();
   });
 
   it("sends them only when entered", () => {
@@ -71,11 +71,11 @@ describe("a cluster's interface options", () => {
     });
     expect(Object.fromEntries(summary({ ...filled, mtu: "1450", queues: "2" }, withNic))).toMatchObject({
       MTU: "1450",
-      Queues: "2",
+      Multiqueue: "2",
     });
     const plain = summary(filled, withNic).map(([label]) => label);
     expect(plain).not.toContain("MTU");
-    expect(plain).not.toContain("Queues");
+    expect(plain).not.toContain("Multiqueue");
   });
 
   it("refuses an MTU or queue count out of bounds", () => {

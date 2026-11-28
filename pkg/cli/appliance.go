@@ -488,10 +488,9 @@ func (o *applianceOptions) takeOverCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "take-over",
 		Short: "Apply this appliance's state after a newer one changed the management cluster",
-		Long: `Make this appliance's state the one the management cluster follows. An apply is refused when
-an apply this state does not know changed the cluster since, as after a snapshot rollback, an older
-backup or a second appliance. Once taken over, the next apply undoes those changes. It needs
---overwrite. A passphrase the appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE.`,
+		Long: `Make this appliance's state the one the management cluster follows, after a snapshot rollback,
+an older backup or a second appliance made changes it does not know. The next apply undoes them, so it
+needs --overwrite. A required passphrase comes from --passphrase-file or KUBEHENGE_PASSPHRASE.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if !overwrite {

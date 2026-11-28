@@ -411,8 +411,7 @@ export function GitOpsFields({
                 Serve Flux&apos;s web interface
               </label>
               <Info about="Flux's web interface">
-                Signed-in users can see, reconcile, suspend and resume Flux objects, within their RBAC rights. Needs a
-                client secret.
+                Signed-in users see and manage Flux objects, within their rights. Needs a client secret.
               </Info>
               {filled(problems.ui) && <p className="field-error">{problems.ui}</p>}
             </>

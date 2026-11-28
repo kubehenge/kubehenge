@@ -76,7 +76,7 @@ The **Name prefix** (`nodeNamePrefix`) replaces the cluster's name at the start 
 | Bridge | The bridge the cluster's VMs attach to, one of those chosen for clusters when the management cluster was set up. Bridges you may not use (no `SDN.Use`) are shown but disabled. The wizard chooses the only one left, or else the first a node reaches its gateway through. That node's network on the bridge fills in the prefix length, gateway and DNS servers, and the example API and node addresses. When the management cluster names no bridges and Proxmox VE lists none to you (no `Sys.Audit` on the nodes), type the name in. |
 | VLAN tag | Optional, 1 to 4094. With a tag, the wizard fills in nothing from the bridge's untagged network. A VNet of a VLAN zone tags its traffic already, so Kubehenge refuses a tag on it. |
 | MTU | Optional, 1280 to 65520, [below](#interface-mtu-and-queues). |
-| Queues | Optional, 1 to 64. The queues of the VMs' virtio interface, which spread its traffic over several vCPUs. Unset, it has one. |
+| Multiqueue | Optional, 1 to 64. The queues of the VMs' virtio interface, which spread its traffic over several vCPUs. Unset, it has one. |
 | Firewall | On. The nodes' Proxmox VE firewall, [below](#firewall). |
 | Serving ports open | On. The API, ingress, the load balancer, NodePorts and ping, open to anyone. |
 | Further open ports | Optional. Ports the firewall opens to anywhere, such as `tcp/8443`. |
@@ -93,7 +93,7 @@ The **Name prefix** (`nodeNamePrefix`) replaces the cluster's name at the start 
 | Trusted CAs | PEM certificates the nodes trust besides their OS's own, [below](#sites-with-limited-access). |
 | Load balancer | What gives Services of type `LoadBalancer` their addresses, [below](#load-balancer). |
 | Load-balancer addresses | With a load balancer: the addresses it hands out, as ranges, networks or single addresses. |
-| Announce with | With MetalLB: layer 2 (ARP) or BGP, [below](#bgp). |
+| Announce protocol | With MetalLB: layer 2 (ARP) or BGP, [below](#bgp). |
 | Cluster AS number, Routers, Router ID | With BGP: the cluster's AS number, each router's address and AS number, and the router id. |
 | Use a BGP password | With BGP: one TCP-MD5 password for every router. |
 | Pod network | The CNI, [below](#pod-network). |

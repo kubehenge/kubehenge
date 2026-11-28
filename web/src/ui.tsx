@@ -95,7 +95,7 @@ export function headlampText(enabled: boolean, hostname: string | undefined, vie
 }
 
 /** istioHint says what Istio does in a cluster and how workloads join it. */
-export const istioHint = "Ambient mode: label namespaces istio.io/dataplane-mode=ambient";
+export const istioHint = "Sidecar-free mesh, joined by labelling a namespace istio.io/dataplane-mode=ambient";
 export const istioText = (on: boolean): string => (on ? "On, ambient mode" : "Off");
 
 /** csiText describes the CSI plugin's release a cluster runs. */

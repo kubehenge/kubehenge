@@ -32,10 +32,7 @@ func (o *clusterOptions) upgradeCommand() *cobra.Command {
 		Short: "Upgrade a cluster's Kubernetes, after listing the removed APIs and fail-closed webhooks it meets",
 		Long: `Upgrade a cluster's Kubernetes to the version given, one minor version at a time.
 
-Before it asks, it prints what the upgrade would run into inside the cluster: the APIs in use that
-the version removes, and the admission webhooks that reject every request when their backend is
-down and whose Service has fewer than two ready endpoints, or all of them on one node. --yes goes
-past the list without asking.`,
+It first lists what the upgrade would break, and asks before it goes on. --yes skips the question.`,
 		Args: argsSay(cobra.ExactArgs(1), clusterNameArg),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			in, out := cmd.InOrStdin(), cmd.OutOrStdout()

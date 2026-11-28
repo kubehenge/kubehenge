@@ -1580,7 +1580,7 @@ function interfaceRows(form: Form, datacenter: DatacenterFirewallState | undefin
     rows.push(["MTU", form.mtu]);
   }
   if (form.queues) {
-    rows.push(["Queues", form.queues]);
+    rows.push(["Multiqueue", form.queues]);
   }
   const firewall = firewallText(firewallFieldsOf(form), form.securityGroups);
   const note = form.firewall ? datacenterNote(datacenter) : undefined;
@@ -1637,7 +1637,7 @@ function proxmoxRows(form: Form, defined: ReadonlySet<string>, offered: SummaryO
     rows.push(["Placement", placeText(form.place)]);
   }
   if (defined.has(graceVariable)) {
-    rows.push(["Host outage wait", graceText(form.hostOutageGrace)]);
+    rows.push(["Wait for host", graceText(form.hostOutageGrace)]);
   }
   if (offered.ha === true) {
     rows.push(["Proxmox VE HA", haText(form.proxmoxHA)]);

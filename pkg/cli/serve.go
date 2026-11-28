@@ -118,8 +118,7 @@ The interface acts in the management cluster with its own kubeconfig.`,
 	f.StringVar(&s.PublicURL, "public-url", os.Getenv("KUBEHENGE_PUBLIC_URL"),
 		"address users reach the interface at, such as https://kubehenge.example. OpenID sign-in needs it, for identity providers to send users back (env KUBEHENGE_PUBLIC_URL)")
 	f.StringSliceVar(&o.trustedProxies, "trusted-proxy", trustedProxiesDefault(),
-		"address or CIDR range of a reverse proxy in front of the interface, repeatable. From one, the sign-in limits count the client in X-Forwarded-For, "+
-			"so one person's failures no longer lock out everyone behind the proxy. Without it forwarding headers are ignored (env KUBEHENGE_TRUSTED_PROXIES, comma-separated)")
+		"address or CIDR range of a reverse proxy in front of the interface, repeatable. Sign-in limits then count each client, not the proxy (env KUBEHENGE_TRUSTED_PROXIES, comma-separated)")
 	f.StringVar(&a.Dir, "appliance-dir", "", "run as Kubehenge's appliance, keeping the management cluster's state in this directory and setting it up from the interface. "+
 		"The directory also keeps the certificate an administrator gives the interface. "+
 		"Without it, the management cluster is the one in KUBECONFIG and the certificate cannot be changed")

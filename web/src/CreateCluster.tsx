@@ -104,7 +104,7 @@ const copiedLabels: Partial<Record<keyof Form, string>> = {
   bridge: "Bridge",
   vlan: "VLAN tag",
   mtu: "MTU",
-  queues: "Queues",
+  queues: "Multiqueue",
   prefix: "Prefix length",
   gateway: "Gateway",
   dnsServers: "DNS servers",

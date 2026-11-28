@@ -382,7 +382,7 @@ export function LoadBalancerFields({
         )}
       </Field>
       {bgpOffered(distribution, value.implementation) && (
-        <Field label="Announce with" info={modeInfo}>
+        <Field label="Announce protocol" info={modeInfo}>
           {(id) => (
             <select
               id={id}

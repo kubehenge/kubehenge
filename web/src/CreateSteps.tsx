@@ -776,7 +776,7 @@ function InterfaceFields({
         </Field>
       )}
       {network?.["queues"] === undefined ? null : (
-        <Field label="Queues" hint={shown("queues") === undefined ? "Optional" : undefined} error={shown("queues")}>
+        <Field label="Multiqueue" hint={shown("queues") === undefined ? "Optional" : undefined} error={shown("queues")}>
           {(id) => (
             <input
               id={id}

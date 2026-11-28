@@ -408,8 +408,7 @@ export function HAGroupsField({
         Add HA rule labels
       </label>
       <Info about="HA rule labels">
-        Labels nodes by their HA group and affinity rule, so workloads can spread across them. Sys.Audit cannot read
-        guests or storages.
+        Lets workloads spread across the nodes&apos; HA groups. Reads no guests or storages.
       </Info>
       <p className="hint" id={hint}>
         The token gets Sys.Audit on /: reads the cluster configuration

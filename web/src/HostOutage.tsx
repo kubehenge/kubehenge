@@ -45,7 +45,7 @@ export function HostOutageField({
   problem: string | undefined;
 }): JSX.Element {
   return (
-    <Field label="Host outage wait" hint="Minutes, 0 waits for the host" error={problem}>
+    <Field label="Wait for host" hint="Minutes, 0 waits for the host" error={problem}>
       {(id) => <input id={id} inputMode="numeric" value={value} onChange={(e) => onChange(e.target.value.trim())} />}
     </Field>
   );
@@ -58,7 +58,7 @@ export function HostOutageDialog({ cluster: c, onClose }: { cluster: Cluster; on
   const problem = graceProblem(value);
   return (
     <Dialog
-      title="Edit host outage wait"
+      title="Edit wait for host"
       onClose={onClose}
       onSubmit={() => {
         void send({ variables: { [graceVariable]: Number(value) } });
