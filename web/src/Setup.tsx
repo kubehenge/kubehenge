@@ -1692,7 +1692,9 @@ function Progress({ job }: { job: Job }): JSX.Element {
           Last {log.length} of {job.lines} lines
         </p>
       )}
-      <LogActions job={job} />
+      <div className="pad">
+        <LogActions job={job} />
+      </div>
       <pre
         ref={box}
         className="confirm log"
