@@ -837,6 +837,7 @@ vm_serving_ports() {
 }
 # serving_rules: whether every machine's VM holds the rules for the API, ingress, the NodePorts and
 # ICMP echo of both families, and Talos's API port exactly when the distribution is Talos.
+# shellcheck disable=SC2310 # polled; a failed read is the poll's answer.
 serving_rules() {
     for pm in $(kubectl -n "${ns}" get proxmoxmachines -l "cluster.x-k8s.io/cluster-name=${name}" -o jsonpath='{.items[*].metadata.name}'); do
         pm_node=$(kubectl -n "${ns}" get proxmoxmachine "${pm}" -o jsonpath='{.status.proxmoxNode}')
