@@ -65,20 +65,30 @@ func (n *Node) CheckAddress(ctx context.Context, address string, l Link) AddrChe
 	if dev == "" {
 		return AddrCheck{AddrUnchecked, "this node has no interface on the network to ask"}
 	}
+	listed := AddrCheck{AddrInUse, "this node's neighbour table lists it"}
+	// An entry the node only remembers (STALE, DELAY, PROBE) outlives its holder, such as the container
+	// of a failed attempt, so the probe decides. Where the probe cannot, the entry still counts.
+	remembered := false
 	if out, err := n.run(ctx, "ip", "neigh", "show", address, "dev", dev); err == nil {
-		for _, state := range []string{"REACHABLE", "STALE", "DELAY", "PERMANENT", "PROBE"} {
-			if strings.Contains(out, state) {
-				return AddrCheck{AddrInUse, "this node's neighbour table lists it"}
-			}
+		state := neighbourState(out)
+		if neighbourHolds(state) {
+			return listed
 		}
+		remembered = state == "STALE" || state == "DELAY" || state == "PROBE"
+	}
+	unchecked := func(why string) AddrCheck {
+		if remembered {
+			return listed
+		}
+		return AddrCheck{AddrUnchecked, why}
 	}
 	target, err := netip.ParseAddr(address)
 	if err != nil || n.Probe == nil {
-		return AddrCheck{AddrUnchecked, errNoProbe.Error()}
+		return unchecked(errNoProbe.Error())
 	}
 	answered, perr := n.Probe(ctx, dev, target)
 	if perr != nil {
-		return AddrCheck{AddrUnchecked, perr.Error()}
+		return unchecked(perr.Error())
 	}
 	if answered {
 		return AddrCheck{AddrInUse, "it answered an ARP probe on " + dev}
@@ -87,14 +97,28 @@ func (n *Node) CheckAddress(ctx context.Context, address string, l Link) AddrChe
 		return AddrCheck{AddrFree, "no answer to an ARP probe on " + dev}
 	}
 	if witness == "" {
-		return AddrCheck{AddrUnchecked, "no gateway to test the probe against"}
+		return unchecked("no gateway to test the probe against")
 	}
 	w, err := netip.ParseAddr(witness)
 	if err != nil {
-		return AddrCheck{AddrUnchecked, "no gateway to test the probe against"}
+		return unchecked("no gateway to test the probe against")
 	}
 	if heard, werr := n.Probe(ctx, dev, w); werr != nil || !heard {
-		return AddrCheck{AddrUnchecked, "the gateway " + witness + " does not answer a probe either"}
+		return unchecked("the gateway " + witness + " does not answer a probe either")
 	}
 	return AddrCheck{AddrFree, "no answer to an ARP probe on " + dev + ", while the gateway answers one"}
 }
+
+// neighbourState is the state of the first entry ip neigh printed, its last word, or empty for none.
+func neighbourState(out string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
+	fields := strings.Fields(line)
+	if len(fields) == 0 {
+		return ""
+	}
+	return fields[len(fields)-1]
+}
+
+// neighbourHolds reports whether a neighbour in this state holds its address now: one that answered
+// lately, or one set by hand.
+func neighbourHolds(state string) bool { return state == "REACHABLE" || state == "PERMANENT" }

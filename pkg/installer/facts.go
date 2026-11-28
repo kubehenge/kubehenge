@@ -314,7 +314,7 @@ func pickDefaultBridge(bridges []string, routeDev string) string {
 
 // SuggestAddress returns a free-looking address in the subnet of the device, empty for none, and how
 // it was checked. It walks down from the top of the subnet, past the gateway, the node and every
-// known neighbour.
+// neighbour that holds its address now. The check settles the ones the node only remembers.
 func (n *Node) SuggestAddress(ctx context.Context, dev string, f *Facts) (string, AddrCheck) {
 	prefix := f.Prefix.Masked()
 	if prefix.Bits() > maxSuggestBits {
@@ -326,7 +326,7 @@ func (n *Node) SuggestAddress(ctx context.Context, dev string, f *Facts) (string
 	}
 	if out, err := n.run(ctx, "ip", "-4", "neigh", "show", "dev", dev); err == nil {
 		for line := range strings.SplitSeq(out, "\n") {
-			if fields := strings.Fields(line); len(fields) > 0 {
+			if fields := strings.Fields(line); len(fields) > 1 && neighbourHolds(fields[len(fields)-1]) {
 				if a, err := netip.ParseAddr(fields[0]); err == nil {
 					skip[a] = true
 				}
