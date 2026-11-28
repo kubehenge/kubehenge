@@ -14,6 +14,8 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sync"
@@ -103,7 +105,12 @@ type Appliance struct {
 	// protect sets or lifts a management VM's protection with the ticket. Nil asks the Proxmox VE
 	// API.
 	protect func(ctx context.Context, t *pve.Ticket, vm managementVM, value protection) error
-	Now     func() time.Time
+	// dial, neighbours and vmStatus stand in for the connection to a node, the kernel's neighbour
+	// entry for it and Proxmox VE's status of the VMs, when a failed run explains a blocked network.
+	dial       func(ctx context.Context, network, address string) (net.Conn, error)
+	neighbours func(address netip.Addr) neighbour
+	vmStatus   func(ctx context.Context, t *pve.Ticket) map[string]string
+	Now        func() time.Time
 	// KeyWorkFactor is the scrypt work factor the passphrase seals the snapshots' key with, age's
 	// own when 0. Opening the key reads it from the sealed key.
 	KeyWorkFactor int
