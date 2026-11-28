@@ -64,7 +64,7 @@ recreates='appliance+recreate-bucket appliance+recreate-volume'
 # The lanes behind TLS inspection and behind proxies, as test/e2e/ci/egress.sh sets them up: the
 # option is on each test of a lane, and the test after the first is one a pull request runs too.
 egress_lanes='appliance+tls-inspection,k3s-addons-a+tls-inspection appliance+tls-inspection-recovery appliance+proxy,k3s-addons-a+proxy appliance+proxy-inspecting,k3s-addons-a+proxy-inspecting'
-queue=" ${lanes} management-cluster-upgrade rancher control-plane-ha two-nodes appliance-upgrade "
+queue=" ${lanes} management-cluster-upgrade rancher control-plane-ha two-nodes appliance-upgrade management-grow "
 all_lanes=" ${lanes_and_parts#*|}"
 node_oses=" $(jq -j '.available[] | . + " "' "${chart}/files/node-oses.json")"
 # cnis <distribution>: the CNIs its class offers.
@@ -266,6 +266,7 @@ refused 'k3s++cilium'
 refused 'k3s+Cilium'
 refused appliance+management-3584
 refused appliance-upgrade+management-3584
+refused management-grow+calico
 refused appliance-upgrade+calico
 refused management-cluster+recreate-bucket
 refused appliance-upgrade+recreate-volume
@@ -324,10 +325,11 @@ while IFS= read -r line; do
         '    control-plane-ha)'*) runs="${runs}control-plane-ha " ;;
         '    two-nodes)'*) runs="${runs}two-nodes " ;;
         '    appliance-upgrade)'*) runs="${runs}appliance-upgrade " ;;
+        '    management-cluster-upgrade | management-grow)'*) runs="${runs}management-grow " ;;
         *) ;;
     esac
 done < "${ci}/run.sh"
-for t in control-plane-ha two-nodes appliance-upgrade; do
+for t in control-plane-ha two-nodes appliance-upgrade management-grow; do
     case ${runs} in
         *" ${t} "*) ok ;;
         *) bad "run.sh does not run ${t}" ;;

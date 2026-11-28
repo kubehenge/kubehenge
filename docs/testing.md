@@ -38,6 +38,7 @@ Every `tofu` the `Makefile` and the end-to-end tests run installs the module's p
 | `make e2e-node-image-refresh` | A one-node k3s cluster runs the only build of k3s's template on the default node OS. A run of the weekly template build, asked for as the interface's Build now asks, makes a new build. It hands out its boot log through its guest agent. While the upgrade window is closed, the controller holds the cluster on its old build (`kubehenge.dev/node-image-held`). Once it opens, the node is replaced by a clone of the new build. A second run makes a third build and deletes the first, which nothing runs any more. Changing the node OS to Rocky Linux 10 replaces the node with a clone of that template on an `x86-64-v3` CPU type. It runs with SELinux enforcing and nothing denied. The controller reads its boot log (cloud-init's output and the journals of cloud-init and k3s) through its guest agent on request. Nothing is left. | a running management cluster (`KUBECONFIG`) with its template refresh on and no soak (`template_refresh.soak_hours = 0`). k3s's templates on the default node OS and on Rocky Linux 10. CI makes the Rocky Linux one only after the two runs, which then build none of their own. Settings in `test/e2e/node-image-refresh.sh`. |
 | `make e2e-appliance RELEASE=<archive> NEWER=<archive> NEWEST=<archive> SETTINGS=<file>` | The appliance's install, upgrades and removal ([steps](#the-appliance-test)). | root on a Proxmox VE node, jq, curl and openssl. SeaweedFS, which it downloads. Three archives from `make dist` with rising `VERSION`s, built with `RELEASE_PUBLIC_KEYS` set to the public key of a key made with `kubehenge release keygen`, whose file `KUBEHENGE_E2E_RELEASE_KEY` names. The management cluster's settings as a JSON file, as the interface's setup sends them. Settings in `KUBEHENGE_E2E_*` (`test/e2e/appliance.sh`). |
 | `make e2e-appliance-upgrade PUBLISHED_INSTALL=<install.sh> PUBLISHED=<archive> RELEASE=<archive> SETTINGS=<file>` | The upgrade a user makes: the latest published release installed, then the tree under test on top of it ([steps](#the-appliance-upgrade-test)). | root on a Proxmox VE node, jq and curl. The published release's `install.sh` and archive. An archive from `make dist` whose `VERSION` is above the published one. The management cluster's settings as the published release's interface takes them. `KUBEHENGE_E2E_CONTROLLER_IMAGE` names the controller image of the tree under test. Settings in `KUBEHENGE_E2E_*` (`test/e2e/appliance-upgrade.sh`). |
+| `make e2e-management-grow DIR=<dir>` | The management cluster grows from one node to three through the module ([steps](#the-management-grow-test)). | As for `make e2e-management-cluster`, and jq and talosctl. `TF_VAR_node_memory_mb` sets the nodes' memory, 3584 MiB by default (`test/e2e/management-grow.sh`). |
 | `make e2e-volumes` | As Kubehenge's controller, create a cluster's pool, user, token and volume owner VM. Make volumes as the CSI plugin does on every node's local storage. Delete one through the owner VM with the cluster's token, the owner moving to the volume's node. Remove the cluster and check every volume, the owner, the pool and the user are gone. | a Proxmox VE host with the management cluster's Proxmox VE objects (the controller's token). Settings in `KUBEHENGE_PROXMOX_*` and `KUBEHENGE_E2E_*` (`pkg/provisioner/e2e_test.go`). Two or more nodes to check the move. |
 | `make e2e-management-cluster DIR=<dir>` | Apply the management cluster and check every provider is ready. Check that NetworkPolicies let a pod reach the controller only on its webhook and metrics ports, and a token Job only Proxmox VE's API. Check that Cluster API's and the template build's API tokens hold no more than they need. Destroy and check nothing is left. | a Proxmox VE host, kubectl, jq, curl. `<dir>` is a root configuration applying `management-cluster/`, with `TF_VAR_proxmox_api_token` set. |
 | `make e2e-management-cluster-upgrade DIR=<dir>` | Create the management cluster one step behind on Talos, Kubernetes, Cluster API and `capmox`, and upgrade it in place to the tested set. Check the same VMs run the new versions, then destroy. | as above, with `<dir>` passing `version_overrides` through |
@@ -120,6 +121,14 @@ Cluster API's Cluster and ClusterClass webhooks and ClusterClass controller run 
 5. Upgrade the management cluster from the interface. It is no longer behind.
 6. Check the same VM IDs hold the same UUIDs and MAC addresses, with every node and Cluster API provider ready.
 7. Remove the management cluster and the appliance. Proxmox VE is left exactly as it was.
+
+### The management grow test
+
+`make e2e-management-grow` takes these steps, in the nightly run only. Each node has 3584 MiB (`TF_VAR_node_memory_mb`), so three nodes are its peak, 3 x 3584 = 10752 MiB.
+
+1. Apply the management cluster with one node address. One node is Ready with one etcd member (talosctl's `get etcdmembers`), and the API answers on the cluster's address. Record the node's VM ID, SMBIOS UUID and MAC addresses, and the Proxmox VE inventory from before the apply.
+2. Apply again with three node addresses. Three nodes are Ready with three etcd members, the API answers on the cluster's address, and the first node's VM keeps its ID, UUID and MAC addresses. A management cluster does not shrink, so there is no step back.
+3. Destroy the management cluster. Proxmox VE's inventory is the one from the start.
 
 ### Memory and CPU figures
 
@@ -383,9 +392,9 @@ Any Linux machine with Docker, `/dev/kvm` and about 16 GB of free memory can do 
 ```sh
 scripts/tools.sh ~/.local/kubehenge-tools && export PATH=~/.local/kubehenge-tools:$PATH
 test/e2e/ci/up.sh /tmp/e2e          # Proxmox VE in a container, a registry beside it
-test/e2e/ci/run.sh /tmp/e2e rke2    # or management-cluster, management-cluster-upgrade, appliance, appliance-upgrade, kubeadm, k3s, talos, rke2-etcd, rke2-machines, k3s-etcd, k3s-machines, kubeadm-addons-a, kubeadm-addons-b, kubeadm-addons-c, rke2-addons-a, rke2-addons-b, rke2-addons-c, rke2-addons-d, k3s-addons-a, k3s-addons-b, talos-addons-a, talos-addons-b, talos-addons-c, rancher, cluster-mesh, node-image-refresh, autoscaler, control-plane-ha, two-nodes
+test/e2e/ci/run.sh /tmp/e2e rke2    # or management-cluster, management-cluster-upgrade, appliance, appliance-upgrade, management-grow, kubeadm, k3s, talos, rke2-etcd, rke2-machines, k3s-etcd, k3s-machines, kubeadm-addons-a, kubeadm-addons-b, kubeadm-addons-c, rke2-addons-a, rke2-addons-b, rke2-addons-c, rke2-addons-d, k3s-addons-a, k3s-addons-b, talos-addons-a, talos-addons-b, talos-addons-c, rancher, cluster-mesh, node-image-refresh, autoscaler, control-plane-ha, two-nodes
 test/e2e/ci/run.sh /tmp/e2e kubeadm+calico+rocky-10+cis-off   # a workload test or an add-on part with its CNI, node OS or no CIS hardening
-test/e2e/ci/run.sh /tmp/e2e management-cluster-upgrade+management-3584   # any test but the appliance, its management node at 3584 MiB
+test/e2e/ci/run.sh /tmp/e2e management-cluster-upgrade+management-3584   # any test but the appliance's three, its management node at 3584 MiB
 test/e2e/ci/run.sh /tmp/e2e kubeadm+calico+dual-stack   # IPv4 and IPv6, IPv4 first, or +ipv6-first (up.sh then needs KUBEHENGE_E2E_IPV6=1)
 test/e2e/ci/run.sh /tmp/e2e k3s+github-releases   # RKE2 or k3s nodes download from GitHub, without the runner's release mirror
 test/e2e/ci/run.sh /tmp/e2e appliance+recreate-bucket   # the appliance test, its management cluster lost and recreated from the bucket, or +recreate-volume from the backup volume
@@ -488,6 +497,7 @@ These tests outgrow 12 GiB as well. Only the RKE2 ones read back from swap past 
 | `node-image-refresh` | 9216 | 14336 | the node replaced |
 | `autoscaler` | 9216 | 13312 | two workers |
 | `control-plane-ha` | 9216 | 17408 | three servers |
+| `management-grow` | 10752 | 10752 | three management nodes |
 
 The guard names every run whose guests outgrew the memory (below).
 

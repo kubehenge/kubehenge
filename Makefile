@@ -558,6 +558,12 @@ e2e-appliance:
 e2e-appliance-upgrade:
 	test/e2e/appliance-upgrade.sh $(PUBLISHED_INSTALL) $(PUBLISHED) $(RELEASE) $(SETTINGS)
 
+# Grows the management cluster from one node to three, then destroys it; DIR as for
+# e2e-management-cluster, with talosctl installed.
+.PHONY: e2e-management-grow
+e2e-management-grow: capi-operator-chart providers
+	TOFU=$(TOFU) test/e2e/management-grow.sh $(DIR)
+
 # Settings come from KUBEHENGE_PROXMOX_* and KUBEHENGE_E2E_*; see pkg/provisioner/e2e_test.go.
 .PHONY: e2e-volumes
 e2e-volumes:
