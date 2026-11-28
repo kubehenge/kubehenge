@@ -256,14 +256,18 @@ func (r *TemplateRefresh) checkNetwork(p *problems) {
 }
 
 // moduleTemplateRefresh is the module's template_refresh for the settings: an empty object takes
-// every default, the refresh switched on among them.
-func moduleTemplateRefresh(r *TemplateRefresh) map[string]any {
+// every default, the refresh switched on among them. A refresh without a time zone runs in the
+// site time zone.
+func moduleTemplateRefresh(r *TemplateRefresh, siteZone string) map[string]any {
 	out := map[string]any{}
 	if r == nil {
 		return out
 	}
 	out["enabled"] = r.Enabled
 	out["creator_builds"] = r.CreatorBuilds
+	if siteZone != "" {
+		out["time_zone"] = siteZone
+	}
 	if r.KubeadmPatches != nil {
 		out["kubeadm_patches"] = *r.KubeadmPatches
 	}
@@ -765,6 +769,14 @@ func (s *Settings) checkSearchDomains(p *problems) {
 		}
 		seen[d] = true
 	}
+}
+
+// timeServers are the servers the nodes use: those the settings name, else the host's.
+func (s *Settings) timeServers(host []string) []string {
+	if len(s.TimeServers) > 0 {
+		return s.TimeServers
+	}
+	return host
 }
 
 // checkTimeServers checks that each time server is a host name or an address Talos can resolve and

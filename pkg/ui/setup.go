@@ -75,6 +75,9 @@ type setupView struct {
 	// that refused a host's certificate in the last failed run.
 	SiteCAPlaces []appliance.SitePlace `json:"siteCAPlaces,omitempty"`
 	SiteFault    string                `json:"siteFault,omitempty"`
+	// TimeServers are those of the Proxmox VE host, which the management cluster takes while the
+	// settings name none.
+	TimeServers []string `json:"timeServers,omitempty"`
 }
 
 func (s *Server) setupStatus(w http.ResponseWriter, r *http.Request, u user) {
@@ -100,7 +103,7 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 	if !v.Allowed {
 		return true
 	}
-	v.Job, v.Settings = a.Current(), a.SavedSettings().Redacted()
+	v.Job, v.Settings, v.TimeServers = a.Current(), a.SavedSettings().Redacted(), a.HostTimeServers
 	v.Resumes = !v.Ready && a.HasState()
 	v.Passphrase, v.PassphraseRequired = a.PassphraseNeeded(), a.PassphraseRequired()
 	if v.Ready {

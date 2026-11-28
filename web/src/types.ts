@@ -1359,6 +1359,8 @@ export interface SetupStatus {
   siteCAPlaces?: SitePlace[];
   /** A management node that refused a host's certificate in the last failed run. */
   siteFault?: string;
+  /** The Proxmox VE host's time servers, which the management cluster takes while the settings name none. */
+  timeServers?: string[];
 }
 
 export interface SitePlace {

@@ -119,6 +119,8 @@ The interface acts in the management cluster with its own kubeconfig.`,
 		"address users reach the interface at, such as https://kubehenge.example. OpenID sign-in needs it, for identity providers to send users back (env KUBEHENGE_PUBLIC_URL)")
 	f.StringSliceVar(&o.trustedProxies, "trusted-proxy", trustedProxiesDefault(),
 		"address or CIDR range of a reverse proxy in front of the interface, repeatable. Sign-in limits then count each client, not the proxy (env KUBEHENGE_TRUSTED_PROXIES, comma-separated)")
+	f.StringSliceVar(&o.a.HostTimeServers, "time-server", timeServersDefault(),
+		"with --appliance-dir, a time server of the Proxmox VE host, repeatable. The management cluster uses these while the settings name none (env KUBEHENGE_TIME_SERVERS, comma-separated)")
 	f.StringVar(&a.Dir, "appliance-dir", "", "run as Kubehenge's appliance, keeping the management cluster's state in this directory and setting it up from the interface. "+
 		"The directory also keeps the certificate an administrator gives the interface. "+
 		"Without it, the management cluster is the one in KUBECONFIG and the certificate cannot be changed")
@@ -141,6 +143,11 @@ The interface acts in the management cluster with its own kubeconfig.`,
 // demoListen is where the demo serves unless --listen says otherwise: plain HTTP stays on the
 // machine it runs on.
 const demoListen = "127.0.0.1:8443"
+
+// timeServersDefault is the list KUBEHENGE_TIME_SERVERS holds, split at commas and spaces.
+func timeServersDefault() []string {
+	return strings.FieldsFunc(os.Getenv("KUBEHENGE_TIME_SERVERS"), func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
+}
 
 // trustedProxiesDefault is the list KUBEHENGE_TRUSTED_PROXIES holds, split at commas and spaces.
 func trustedProxiesDefault() []string {
@@ -236,6 +243,11 @@ func (o *serveOptions) checkServeFlags() error {
 	}
 	if err := provisioner.ValidWorkloadPool(o.s.WorkloadPool); err != nil {
 		return fmt.Errorf("--workload-pool: %w", err)
+	}
+	for _, t := range o.a.HostTimeServers {
+		if problem := provisioner.TimeServerProblem(t); problem != "" {
+			return fmt.Errorf("--time-server: %s", problem)
+		}
 	}
 	if o.httpListen != "" && o.a.Dir == "" {
 		return errors.New("--http-listen needs --appliance-dir")

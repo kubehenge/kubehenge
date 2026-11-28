@@ -59,6 +59,9 @@ type Appliance struct {
 	ProxmoxCA       string
 	ProxmoxCAFile   string
 	ProxmoxInsecure bool
+	// HostTimeServers are the time servers of the Proxmox VE host, which the management cluster's
+	// nodes take while the settings name none. Empty keeps Talos's default public ones.
+	HostTimeServers []string
 	// Release is the appliance's own release, which carries the module. Every apply records it, so
 	// that the interface can tell when the management cluster runs what an older one applied.
 	Release string

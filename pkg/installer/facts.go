@@ -16,6 +16,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
 // Storage is a storage of the node that takes a kind of content.
@@ -55,9 +57,12 @@ type Facts struct {
 	RouteGateway string
 	// Device is what the node asks the container's network through, and NodeHolds whether it holds an
 	// address there of its own.
-	Device           string
-	NodeHolds        bool
-	DNS              []string
+	Device    string
+	NodeHolds bool
+	DNS       []string
+	// TimeServers are the time servers this node keeps its clock with, empty where it uses only the
+	// public default pools.
+	TimeServers      []string
 	LoopbackDNSOnly  bool
 	RootStorages     []Storage
 	ShortRoot        string
@@ -106,6 +111,8 @@ const (
 	clusterCA    = "/etc/pve/pve-root-ca.pem"
 	systemCA     = "/etc/ssl/certs/ca-certificates.crt"
 	resolvConf   = "/etc/resolv.conf"
+	chronyConf   = "/etc/chrony/chrony.conf"
+	chronyDir    = "/etc/chrony/sources.d"
 	interfaces   = "/etc/network/interfaces"
 	pveServedPEM = "/etc/pve/local/pveproxy-ssl.pem"
 	pveNodePEM   = "/etc/pve/local/pve-ssl.pem"
@@ -179,6 +186,7 @@ var (
 	inetRE    = regexp.MustCompile(`\binet (\S+)`)
 	inet6RE   = regexp.MustCompile(`\binet6 (\S+)`)
 	nameserRE = regexp.MustCompile(`^nameserver\s+(\S+)`)
+	chronySRE = regexp.MustCompile(`^(?:server|pool|peer)\s+(\S+)`)
 )
 
 // ApplianceContainers lists the containers of the cluster tagged kubehenge.
@@ -250,6 +258,7 @@ func (n *Node) Detect(ctx context.Context, cfg *Config) (*Facts, error) {
 		}
 	}
 	f.DNS, f.LoopbackDNSOnly = n.resolvers()
+	f.TimeServers = n.timeServers()
 	var err error
 	if f.RootStorages, _, err = n.Storages(ctx, "rootdir", rootDiskKiB); err != nil {
 		return nil, fmt.Errorf("listing storages: %w", err)
@@ -542,6 +551,35 @@ func vlanAwareInFile(data, bridge string) (bool, []string) {
 		}
 	}
 	return false, sources
+}
+
+// timeServers are the servers and pools in chrony's configuration and its sources.d files, which
+// the nodes of a site without internet are given too. Debian's own pools are left out, as Talos's
+// default is a public pool as well.
+func (n *Node) timeServers() []string {
+	files := []string{chronyConf}
+	if entries, err := os.ReadDir(n.path(chronyDir)); err == nil {
+		for _, e := range entries {
+			if strings.HasSuffix(e.Name(), ".sources") {
+				files = append(files, path.Join(chronyDir, e.Name()))
+			}
+		}
+	}
+	var servers []string
+	for _, file := range files {
+		data, err := n.readFile(file)
+		if err != nil {
+			continue
+		}
+		for line := range strings.SplitSeq(string(data), "\n") {
+			m := chronySRE.FindStringSubmatch(strings.TrimSpace(line))
+			if len(m) < 2 || strings.HasSuffix(m[1], ".debian.pool.ntp.org") || provisioner.TimeServerProblem(m[1]) != "" || slices.Contains(servers, m[1]) {
+				continue
+			}
+			servers = append(servers, m[1])
+		}
+	}
+	return servers[:min(len(servers), provisioner.MaxTimeServers)]
 }
 
 func (n *Node) resolvers() ([]string, bool) {

@@ -192,7 +192,7 @@ export interface SetupForm {
 }
 
 // When the refresh runs unless the settings say otherwise, as the module has it.
-const refreshDefaults = { weekday: "Sun", time: "01:00", timeZone: "UTC" };
+const refreshDefaults = { weekday: "Sun", time: "01:00" };
 
 function refreshSettings(f: SetupForm): NonNullable<ManagementSettings["templateRefresh"]> {
   if (!f.refresh) {
@@ -494,7 +494,7 @@ function refreshFields(r: ManagementSettings["templateRefresh"]): RefreshFields 
     refresh: r?.enabled ?? true,
     refreshWeekday: r?.weekday ?? refreshDefaults.weekday,
     refreshTime: r?.time ?? refreshDefaults.time,
-    refreshTimeZone: r?.timeZone ?? refreshDefaults.timeZone,
+    refreshTimeZone: r?.timeZone ?? "",
     refreshStorage: r?.storage ?? "",
     ...refreshPlacementFields(r),
     refreshAddress: r?.address ?? "",
@@ -2648,6 +2648,7 @@ function SetupWizard({
     bridgesByNode,
     dnsByNode,
     zoneByNode,
+    timeServers: status.timeServers ?? [],
     fixed,
     unreachable: nodes.filter((n) => !n.online).map((n) => n.node),
   };
@@ -3044,6 +3045,8 @@ interface Found {
   bridgesByNode: Record<string, Bridge[]>;
   dnsByNode: Record<string, NodeDNS>;
   zoneByNode: Record<string, string>;
+  // The Proxmox VE host's own time servers, none where it uses only the public pools.
+  timeServers: string[];
   fixed: ManagementSettings | undefined;
   // The chosen nodes that do not answer. What they have cannot be read, so it cannot narrow the choices.
   unreachable: string[];
@@ -3102,7 +3105,7 @@ function withDefaults(
   const uplinkBridge = uplink(home);
   const bridge = chosenBridge(form.bridge, uplinkBridge, { bridges, known: bridgesKnown, kept: fixed !== undefined });
   const onBridge = home.find((b) => bridgeRef(b) === bridge);
-  const detect = (k: "gateway" | "gateway6" | "dnsServers" | "searchDomains", value: string): string =>
+  const detect = (k: "gateway" | "gateway6" | "dnsServers" | "searchDomains" | "timeServers", value: string): string =>
     form[k] === "" && !touched.has(k) ? value : form[k];
   const untouchedNone = (k: "workloadDatastores" | "workloadBridges", value: string): string[] =>
     form[k].length === 0 && !touched.has(k) && value !== "" ? [value] : form[k];
@@ -3119,6 +3122,7 @@ function withDefaults(
       gateway6: detect("gateway6", onBridge?.gateway6 ?? ""),
       dnsServers: detect("dnsServers", ownFamilies(found.dnsByNode[first]?.servers ?? [], form.families).join(", ")),
       searchDomains: detect("searchDomains", found.dnsByNode[first]?.search ?? ""),
+      timeServers: detect("timeServers", found.timeServers.join(", ")),
       workloadDatastores: untouchedNone("workloadDatastores", vmDatastore),
       workloadBridges: untouchedNone("workloadBridges", bridge),
       refreshStorage: offeredRefreshStorage(form),
@@ -3184,14 +3188,15 @@ type Suggested =
   | "nodeAddresses6"
   | "apiAddress"
   | "timeZone"
+  | "refreshTimeZone"
   | "refreshAddress"
   | "refreshGateway"
   | "refreshDNS";
 
 // withFreeAddresses fills what was not typed from what Proxmox VE and the earlier answers offer: the
 // node addresses, the API address and the template build's address from those found free on the
-// gateway's network, the build's gateway and DNS servers from the network's, and the time zone from
-// the first node's. Only the addresses left over are asked for. The range found has one address more
+// gateway's network, the build's gateway and DNS servers from the network's, and the time zone, the
+// build's too, from the first node's. Only the addresses left over are asked for. The range found has one address more
 // than the nodes take, which is the build's.
 function withFreeAddresses(o: {
   form: SetupForm;
@@ -3217,13 +3222,15 @@ function withFreeAddresses(o: {
       : withPrefix(buildFree, o.networks[primary]),
   );
   const build = refreshAddress !== "";
+  const timeZone = fill("timeZone", o.zone);
   const buildGateway = parseCidr(refreshAddress)?.address.family === "IPv6" ? gateway6 : gateway;
   return {
     ...f,
     nodeAddresses: resize(fill("nodeAddresses", taken(free?.addresses)), o.count),
     nodeAddresses6: resize(fill("nodeAddresses6", taken(free?.addresses6)), o.count),
     apiAddress: fill("apiAddress", primary6 ? free?.endpoint6 : free?.endpoint),
-    timeZone: fill("timeZone", o.zone),
+    timeZone,
+    refreshTimeZone: fill("refreshTimeZone", timeZone || "UTC"),
     refreshAddress,
     refreshGateway: build ? fill("refreshGateway", buildGateway) : f.refreshGateway,
     refreshDNS: build ? fill("refreshDNS", o.network.dnsServers) : f.refreshDNS,

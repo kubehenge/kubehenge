@@ -804,7 +804,9 @@ describe("setup", () => {
     fakeServer({
       ...administrator,
       ...oneNode,
-      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+      "GET /api/setup": {
+        body: { appliance: true, ready: false, allowed: true, timeServers: ["ntp1.corp.example", "192.0.2.123"] },
+      },
       "GET /api/proxmox/nodes/pve1/timezone": { body: { timeZone: "Europe/Zurich" } },
       "POST /api/setup/time-zone": { body: {} },
       "POST /api/proxmox/nodes/pve1/bridges/vmbr0/free": {
@@ -815,6 +817,7 @@ describe("setup", () => {
     render(<App />);
     await waitFor(() => expect(screen.getByLabelText("VM disks")).toHaveValue("local-lvm"));
     await next(user);
+    expect(screen.getByLabelText("Time servers")).toHaveValue("ntp1.corp.example, 192.0.2.123");
     await waitFor(() => expect(screen.getByLabelText("Node addresses")).toHaveValue("192.0.2.11"), { timeout: 3000 });
     expect(screen.getByLabelText("Node count")).toHaveValue("1");
     expect(screen.queryByLabelText("Node 2 IPv4")).toBeNull();
@@ -826,6 +829,7 @@ describe("setup", () => {
     await waitFor(() => expect(screen.getByLabelText("Build address")).toHaveValue("192.0.2.14/24"));
     expect(screen.getByLabelText("Build gateway")).toHaveValue("192.0.2.1");
     expect(screen.getByLabelText("Build DNS servers")).toHaveValue("192.0.2.53, 198.51.100.53");
+    expect(screen.getByLabelText("Time zone")).toHaveValue("Europe/Zurich");
   });
 
   it("fills the addresses again in the network of a gateway typed over the bridge's", async () => {
