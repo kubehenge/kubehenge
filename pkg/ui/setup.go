@@ -71,6 +71,10 @@ type setupView struct {
 	// ActivityFollows tells that the interface reads every API server's log as it is written, so
 	// a change made now reaches Activity.
 	ActivityFollows bool `json:"activityFollows,omitempty"`
+	// SiteCAPlaces tells where the saved Site CA is in force, and SiteFault names a management node
+	// that refused a host's certificate in the last failed run.
+	SiteCAPlaces []appliance.SitePlace `json:"siteCAPlaces,omitempty"`
+	SiteFault    string                `json:"siteFault,omitempty"`
 }
 
 func (s *Server) setupStatus(w http.ResponseWriter, r *http.Request, u user) {
@@ -106,6 +110,7 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 			v.CredentialsExpire = &last.CredentialsExpire
 		}
 	}
+	v.SiteCAPlaces, v.SiteFault = s.siteCAPlaces(r.Context()), a.SiteFault()
 	v.ApplianceVMID, v.ProxmoxInsecure = s.applianceID(r.Context(), u), s.ProxmoxInsecure
 	if expires := s.certificateExpires(); !expires.IsZero() {
 		v.CertificateExpires = &expires

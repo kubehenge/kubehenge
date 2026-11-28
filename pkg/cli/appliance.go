@@ -66,7 +66,7 @@ Sign in first, in the appliance with
 	}
 	cmd.AddCommand(o.healthCommand(), o.upgradesCommand(), o.upgradeCommand(), o.etcdBackupsCommand(), o.notificationsCommand(),
 		o.activityCommand(), o.takeOverCommand(), o.cancelCommand(), o.readyForRebootCommand(), o.exportCommand(), o.importCommand(),
-		o.settingsCommand(), o.certificateCommand(), o.statePassphraseCommand(), o.managementUpgradesCommand())
+		o.settingsCommand(), o.statusCommand(), o.certificateCommand(), o.statePassphraseCommand(), o.managementUpgradesCommand())
 	return cmd
 }
 

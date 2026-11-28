@@ -1355,6 +1355,15 @@ export interface SetupStatus {
   upgrade?: ManagementUpgrade;
   /** The interface reads every API server's log as it is written. For administrators only. */
   activityFollows?: boolean;
+  /** Where the saved Site CA is in force. Places whose state is unknown are left out. */
+  siteCAPlaces?: SitePlace[];
+  /** A management node that refused a host's certificate in the last failed run. */
+  siteFault?: string;
+}
+
+export interface SitePlace {
+  place: string;
+  state: string;
 }
 
 /** How the management cluster itself is doing. For administrators only. */

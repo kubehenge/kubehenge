@@ -62,6 +62,7 @@ import type {
   PveNode,
   SetupFindings,
   SetupStatus,
+  SitePlace,
   SiteCARoll,
   Storage,
 } from "./types";
@@ -1324,6 +1325,11 @@ function LastRun({ status, manage, onTakenOver }: { status: SetupStatus; manage:
   const log = job.log ?? [];
   return (
     <>
+      {filled(status.siteFault) && (
+        <div className="error" role="alert">
+          {status.siteFault}
+        </div>
+      )}
       {manage && job.state === "succeeded" && job.kind !== "remove" && (
         <p className="muted">
           {job.automatic === true ? `Last applied ${when} by automatic upgrade` : `Last applied ${when} by ${job.user}`}
@@ -2330,7 +2336,13 @@ export function withRoots(siteCA: string, roots: string[]): string {
 
 // SiteFields are what a proxied or offline site fills first: the site's CA and time zone, the mirrors
 // and the proxy.
-export function SiteFields({ form, set, shown, siteRoots }: FieldsProps & { siteRoots?: MissingRoot[] }): JSX.Element {
+export function SiteFields({
+  form,
+  set,
+  shown,
+  siteRoots,
+  places,
+}: FieldsProps & { siteRoots?: MissingRoot[]; places?: SitePlace[] | undefined }): JSX.Element {
   return (
     <>
       <Field
@@ -2382,6 +2394,15 @@ export function SiteFields({ form, set, shown, siteRoots }: FieldsProps & { site
       >
         {(id) => <textarea id={id} rows={3} value={form.siteCA} onChange={(e) => set("siteCA", e.target.value)} />}
       </Field>
+      {places && places.length > 0 && (
+        <ul className="muted" aria-label="Site CA in force">
+          {places.map((p) => (
+            <li key={p.place}>
+              {p.place}: {p.state}
+            </li>
+          ))}
+        </ul>
+      )}
       <Field
         label="Time zone"
         hint="For schedules that name none"
@@ -2764,6 +2785,7 @@ function SetupWizard({
     advancedOpen,
     rangeWarnings: rangeWarningsOf(findings),
     siteRoots: findings?.missingRoots ?? [],
+    sitePlaces: status.siteCAPlaces,
     handleAdvanced: setAdvancedOpen,
     handleAskRestore: () => setAskingRestore(true),
     missing,
@@ -3327,6 +3349,7 @@ function setupFields({
   advancedOpen: boolean;
   rangeWarnings: string[];
   siteRoots: MissingRoot[];
+  sitePlaces: SitePlace[] | undefined;
   handleAdvanced: (open: boolean) => void;
   handleAskRestore: () => void;
   missing: { images: string | undefined; isos: string | undefined };
@@ -3500,7 +3523,7 @@ function setupFields({
         </Field>
         <fieldset className="group">
           <legend>Site</legend>
-          <SiteFields form={form} set={set} shown={shown} siteRoots={more.siteRoots} />
+          <SiteFields form={form} set={set} shown={shown} siteRoots={more.siteRoots} places={more.sitePlaces} />
         </fieldset>
         <AdvancedFields
           form={form}

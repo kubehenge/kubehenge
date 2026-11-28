@@ -161,9 +161,10 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 	if err != nil {
 		return nil, err
 	}
-	if err = a.recordApplied(CredentialsExpire([]byte(admin), []byte(talos))); err != nil {
+	if err = a.recordApplied(CredentialsExpire([]byte(admin), []byte(talos)), s); err != nil {
 		return nil, err
 	}
+	a.setSiteFault("")
 	a.setUpBackups(ctx, j, []byte(admin), []byte(talos), passphrase)
 	return kubeconfig, nil
 }

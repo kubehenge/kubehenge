@@ -113,6 +113,7 @@ type Appliance struct {
 	Addresses func() (map[string][]string, error)
 
 	mu          sync.Mutex
+	siteFault   string
 	job         *Job
 	templateJob *Job
 	// snapshot is the etcd snapshot being taken, nil while none is.

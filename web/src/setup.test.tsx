@@ -969,6 +969,69 @@ describe("setup", () => {
     expect(info).toHaveTextContent("Proxmox VE's own downloads do not use it.");
   });
 
+  it("says where the site CA is in force and which node refused a certificate", async () => {
+    window.history.replaceState(null, "", "/administration");
+    fakeServer({
+      ...administrator,
+      ...administration,
+      ...oneNode,
+      "GET /api/setup": {
+        body: {
+          appliance: true,
+          ready: true,
+          allowed: true,
+          settings: {
+            nodes: ["pve1"],
+            imageDatastore: "local",
+            vmDatastore: "local-lvm",
+            bridge: "vmbr0",
+            nodeAddresses: ["192.0.2.11/24"],
+            apiAddress: "192.0.2.10",
+            gateway: "192.0.2.1",
+            dnsServers: ["192.0.2.1"],
+            workloadDatastores: ["local-lvm"],
+            workloadBridges: ["vmbr0"],
+            bootstrapDatastore: "local",
+          },
+          siteCAPlaces: [
+            { place: "Appliance", state: "In use" },
+            { place: "Management nodes", state: "From the next apply" },
+          ],
+          siteFault: "Node 10.0.0.11 refused tuf-repo-cdn.sigstore.dev's certificate. Check the Site CA.",
+          job: { kind: "apply", state: "failed", started: "2027-03-01T12:00:00Z", user: "admin@pve", lines: 0 },
+        },
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Edit settings" }));
+    const places = within(await screen.findByRole("list", { name: "Site CA in force" })).getAllByRole("listitem");
+    expect(places.map((p) => p.textContent)).toStrictEqual([
+      "Appliance: In use",
+      "Management nodes: From the next apply",
+    ]);
+    expect(screen.getByText(/^Node 10\.0\.0\.11 refused tuf-repo-cdn\.sigstore\.dev's certificate/u)).toBeVisible();
+  });
+
+  it("shows no places without a site CA", async () => {
+    window.history.replaceState(null, "", "/administration");
+    await editStored({
+      nodes: ["pve1"],
+      imageDatastore: "local",
+      vmDatastore: "local-lvm",
+      bridge: "vmbr0",
+      nodeAddresses: ["192.0.2.11/24"],
+      apiAddress: "192.0.2.10",
+      gateway: "192.0.2.1",
+      dnsServers: ["192.0.2.1"],
+      workloadDatastores: ["local-lvm"],
+      workloadBridges: ["vmbr0"],
+      bootstrapDatastore: "local",
+    });
+    await screen.findByLabelText("Site CA");
+    expect(screen.queryByRole("list", { name: "Site CA in force" })).not.toBeInTheDocument();
+  });
+
   it("tells users without the rights that an administrator has to set it up", async () => {
     fakeServer({
       "GET /api/session": { body: { user: "dev@pve", csrf: "c1" } },
