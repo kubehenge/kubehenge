@@ -84,6 +84,7 @@ const form: SetupForm = {
   clusterSysAudit: true,
   nodeBootLogs: true,
   apiAuditLog: true,
+  extraClusterNamespaces: [],
   headlampSignIn: false,
   headlampActions: false,
   passphrase: "",
@@ -602,6 +603,13 @@ describe("setup", () => {
     expect(off).toHaveProperty("apiAuditLog", false);
     expect(settings(form)).not.toHaveProperty("apiAuditLog");
     expect([formOf(settings(form)).apiAuditLog, formOf(off).apiAuditLog]).toStrictEqual([true, false]);
+  });
+
+  it("keeps the cluster namespaces set through the CLI", () => {
+    const saved = settings({ ...form, extraClusterNamespaces: ["team-a"] });
+    expect(saved).toHaveProperty("extraClusterNamespaces", ["team-a"]);
+    expect(settings(formOf(saved))).toHaveProperty("extraClusterNamespaces", ["team-a"]);
+    expect(settings(form)).not.toHaveProperty("extraClusterNamespaces");
   });
 
   it("asks for restores through the guest agent only when they are switched on", () => {

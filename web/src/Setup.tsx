@@ -171,6 +171,8 @@ export interface SetupForm {
   clusterSysAudit: boolean;
   nodeBootLogs: boolean;
   apiAuditLog: boolean;
+  // Set through the CLI or kubectl, which the form keeps as they are.
+  extraClusterNamespaces: string[];
   headlampSignIn: boolean;
   headlampActions: boolean;
   passphrase: string;
@@ -427,6 +429,9 @@ export function settings(f: SetupForm): ManagementSettings {
   if (!f.apiAuditLog) {
     s.apiAuditLog = false;
   }
+  if (f.extraClusterNamespaces.length > 0) {
+    s.extraClusterNamespaces = f.extraClusterNamespaces;
+  }
   if (f.headlampSignIn) {
     s.headlampSignIn = true;
   }
@@ -578,6 +583,7 @@ export function formOf(saved: ManagementSettings = unsaved): SetupForm {
     clusterSysAudit: saved.clusterSysAudit !== false,
     nodeBootLogs: saved.nodeBootLogs !== false,
     apiAuditLog: saved.apiAuditLog !== false,
+    extraClusterNamespaces: saved.extraClusterNamespaces ?? [],
     headlampSignIn: saved.headlampSignIn === true,
     headlampActions: saved.headlampActions === true,
     passphrase: "",
