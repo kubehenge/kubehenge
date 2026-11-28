@@ -2,7 +2,7 @@
 /* oxlint-disable no-await-in-loop, vitest/no-conditional-in-test */
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { expectNoViolations } from "./axe";
@@ -1325,6 +1325,21 @@ const cases: Case[] = [
     ready: loaded,
   },
   {
+    name: "first run, apply under way",
+    path: "/",
+    routes: {
+      "GET /api/setup": {
+        body: {
+          appliance: true,
+          ready: false,
+          allowed: true,
+          job: { user: "root@pam", kind: "apply", started: when, state: "running", log: ["Applying"] },
+        },
+      },
+    },
+    ready: loaded,
+  },
+  {
     name: "first run, cluster without administrator",
     path: "/",
     routes: { "GET /api/setup": { body: { appliance: true, ready: false, allowed: false } } },
@@ -1517,6 +1532,7 @@ const dialogsExpected = [
   /^Upgrade Kubehenge to /u,
   /^Upgrade management cluster/u,
   /^Apply management cluster$/u,
+  /^Cancel the apply\?$/u,
   /^Allow guest agent restores$/u,
   /^Build template$/u,
   /^Delete template /u,
@@ -1606,15 +1622,10 @@ async function sweep(c: Case, routes: Record<string, Route>, user: UserEvent): P
 // 20 runs of 150 ms on the slowest page here, 5 s to 6 s on this machine. A hosted CI runner takes
 // three to four times as long, so the global 20 s leaves the slowest cases with no headroom.
 describe("accessibility", { timeout: 60_000 }, () => {
-  // Download log saves a file through a link, which happy-dom follows as a navigation away from the page.
-  beforeEach(() => {
-    vi.spyOn(HTMLAnchorElement.prototype, "click").mockReturnValue();
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
   it.each(cases)("$name", async (c) => {
+    // Download log saves a file through a link, which happy-dom follows as a navigation away from the
+    // page, and the cases after it share this window.
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockReturnValue();
     const routes = { ...signedIn, ...c.routes };
     window.history.replaceState(null, "", c.path);
     const calls = fakeServer(routes);

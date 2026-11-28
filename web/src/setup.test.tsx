@@ -966,7 +966,7 @@ describe("setup", () => {
       bootstrapDatastore: "local",
     });
     const info = await screen.findByText(/^Used wherever no other CA is set/u);
-    expect(info).toHaveTextContent("Proxmox VE's own downloads do not.");
+    expect(info).toHaveTextContent("Proxmox VE's own downloads do not use it.");
   });
 
   it("tells users without the rights that an administrator has to set it up", async () => {

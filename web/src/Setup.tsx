@@ -2377,7 +2377,7 @@ export function SiteFields({ form, set, shown, siteRoots }: FieldsProps & { site
             ))}
           </>
         }
-        info="Used wherever no other CA is set, including the management cluster. Proxmox VE's own downloads do not."
+        info="Used wherever no other CA is set, including the management cluster. Proxmox VE's own downloads do not use it."
         error={shown("siteCA")}
       >
         {(id) => <textarea id={id} rows={3} value={form.siteCA} onChange={(e) => set("siteCA", e.target.value)} />}
