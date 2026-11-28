@@ -2,7 +2,7 @@
 /* oxlint-disable no-await-in-loop, vitest/no-conditional-in-test */
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { expectNoViolations } from "./axe";
@@ -1606,6 +1606,14 @@ async function sweep(c: Case, routes: Record<string, Route>, user: UserEvent): P
 // 20 runs of 150 ms on the slowest page here, 5 s to 6 s on this machine. A hosted CI runner takes
 // three to four times as long, so the global 20 s leaves the slowest cases with no headroom.
 describe("accessibility", { timeout: 60_000 }, () => {
+  // Download log saves a file through a link, which happy-dom follows as a navigation away from the page.
+  beforeEach(() => {
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockReturnValue();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it.each(cases)("$name", async (c) => {
     const routes = { ...signedIn, ...c.routes };
     window.history.replaceState(null, "", c.path);
