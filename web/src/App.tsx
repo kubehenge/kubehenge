@@ -71,6 +71,7 @@ export function App(): JSX.Element {
     <Shell
       user={session.user}
       headlamp={session.headlamp}
+      version={session.version}
       canCreate={session.canCreate}
       canTrust={session.canTrust}
       namespaces={session.namespaces ?? (session.namespace === undefined ? [] : [session.namespace])}
@@ -79,9 +80,29 @@ export function App(): JSX.Element {
   );
 }
 
+// useNewerRelease is the newest release the appliance could upgrade to, once its updater knows of one.
+function useNewerRelease(on: boolean): string | undefined {
+  const [newer, setNewer] = useState<string>();
+  useEffect(() => {
+    if (!on) {
+      return;
+    }
+    void (async () => {
+      try {
+        const { available } = await api.upgrades();
+        setNewer(available.at(-1));
+      } catch {
+        // Without the appliance's updater there is no newer release to show.
+      }
+    })();
+  }, [on]);
+  return newer;
+}
+
 function Shell({
   user,
   headlamp,
+  version,
   canCreate,
   canTrust,
   namespaces,
@@ -89,6 +110,7 @@ function Shell({
 }: {
   user: string;
   headlamp?: number | undefined;
+  version?: string | undefined;
   canCreate?: boolean | undefined;
   canTrust?: boolean | undefined;
   namespaces: string[];
@@ -157,6 +179,7 @@ function Shell({
   const needsSetup = setup === undefined ? undefined : setup.appliance && !setup.ready;
   // Administrators of an appliance look after it and the management cluster from their own page.
   const canManage = setup?.appliance === true && setup.allowed;
+  const newer = useNewerRelease(canManage && needsSetup === false);
   const settingUp = needsSetup === true;
 
   const signOut = async (): Promise<void> => {
@@ -228,6 +251,8 @@ function Shell({
     <Console
       user={user}
       headlamp={headlamp}
+      version={version}
+      newer={newer}
       canCreate={canCreate}
       canManage={canManage}
       settingUp={needsSetup !== false}

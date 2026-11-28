@@ -125,6 +125,7 @@ const signedIn: Record<string, Route> = {
   ...nodes,
   "GET /api/session": { body: { user: "root@pam", csrf: "c1", canCreate: true, canTrust: true } },
   "GET /api/setup": { body: { appliance: true, ready: true, allowed: true, backup: true } },
+  "GET /api/appliance/upgrades": { status: 404, body: { error: "upgrades need the appliance" } },
   "GET /api/clusters": { body: [cluster("web")] },
   "GET /api/fleet/health": { body: [] },
   "GET /api/runs": { body: [] },

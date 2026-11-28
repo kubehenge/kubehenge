@@ -29,6 +29,8 @@ export interface Session {
   namespaces?: string[];
   /** Whether each namespace holds the access key for every cluster. A namespace left out could not be read. */
   sharedBackupKeys?: Record<string, boolean>;
+  /** The release the server runs. */
+  version?: string;
 }
 
 /** A cluster, by where it lives. */

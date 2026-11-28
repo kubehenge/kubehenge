@@ -465,10 +465,16 @@ output.notice {
   letter-spacing: 0.06em;
 }
 
-.user {
+.user,
+.version {
   font-family: var(--mono);
   font-size: 12px;
   color: var(--dim);
+}
+
+.version-new {
+  font-size: 12px;
+  color: var(--accent);
 }
 
 /* The account controls sit in the bar. Only on narrow screens are they a popover. */

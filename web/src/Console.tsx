@@ -157,6 +157,8 @@ function clusterCommands(order: Cluster[], here: Here | undefined): Command[] {
 export function Console({
   user,
   headlamp,
+  version,
+  newer,
   canCreate,
   canManage,
   settingUp,
@@ -169,6 +171,8 @@ export function Console({
 }: {
   user: string;
   headlamp: number | undefined;
+  version: string | undefined;
+  newer: string | undefined;
   canCreate: boolean | undefined;
   canManage: boolean;
   settingUp: boolean;
@@ -242,6 +246,8 @@ export function Console({
     <div className={classes.join(" ")}>
       <TopBar
         user={user}
+        version={version}
+        newer={newer}
         headlamp={port}
         canManage={canManage}
         settingUp={settingUp}
@@ -268,6 +274,8 @@ export function Console({
 
 function TopBar({
   user,
+  version,
+  newer,
   headlamp,
   canManage,
   settingUp,
@@ -280,6 +288,8 @@ function TopBar({
   onSignOut,
 }: {
   user: string;
+  version: string | undefined;
+  newer: string | undefined;
   headlamp: number | undefined;
   canManage: boolean;
   settingUp: boolean;
@@ -350,6 +360,12 @@ function TopBar({
           </a>
         )}
         <ThemeButton />
+        {version !== undefined && <span className="version">{version}</span>}
+        {newer !== undefined && (
+          <Link to={adminPath("appliance")} className="version-new">
+            {newer} available
+          </Link>
+        )}
         <span className="user">{user}</span>
         <button type="button" onClick={onSignOut}>
           Sign out

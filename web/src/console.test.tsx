@@ -254,6 +254,29 @@ function serve(): Record<string, Route> {
 }
 
 describe("the console", () => {
+  it("shows the running version, and the newest release for those who may upgrade", async () => {
+    window.history.replaceState(null, "", "/");
+    const routes = serve();
+    routes["GET /api/session"] = { body: { user: "alice@pve", csrf: "c1", version: "0.5.9" } };
+    render(<App />);
+    await expect(screen.findByText("0.5.9")).resolves.toBeInTheDocument();
+    expect(screen.queryByText(/available$/u)).not.toBeInTheDocument();
+  });
+
+  it("links the newest release to the appliance page for those who may set Kubehenge up", async () => {
+    window.history.replaceState(null, "", "/");
+    const routes = serve();
+    routes["GET /api/session"] = { body: { user: "alice@pve", csrf: "c1", version: "0.5.9" } };
+    routes["GET /api/setup"] = { body: { appliance: true, ready: true, allowed: true } };
+    routes["GET /api/appliance/upgrades"] = {
+      body: { version: "0.5.9", available: ["0.6.0", "0.6.1"], settings: { policy: "off", hour: 3, timeZone: "UTC" } },
+    };
+    render(<App />);
+    const note = await screen.findByRole("link", { name: "0.6.1 available" });
+    expect(note).toHaveAttribute("href", "/administration/appliance");
+    expect(screen.getByText("0.5.9")).toBeInTheDocument();
+  });
+
   it("keeps the fleet rail off the home page, where the list is the fleet, and on every other", async () => {
     window.history.replaceState(null, "", "/");
     serve();
