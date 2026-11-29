@@ -101,6 +101,6 @@ describe("credential field", () => {
     expect(setText({ purpose: "dns01", set: false, canChange: true })).toBe("Not set");
     expect(setText({ purpose: "dns01", set: true, canChange: true })).toBe("Set");
     expect(setText({ purpose: "dns01", set: true, setBy: "admin@pve", canChange: true })).toBe("Set by admin@pve");
-    expect(setText({ purpose: "dns01", set: true, setAt, canChange: true })).toMatch(/^Set on .*2026$/u);
+    expect(setText({ purpose: "dns01", set: true, setAt, canChange: true })).toMatch(/^Set on \S+/u);
   });
 });

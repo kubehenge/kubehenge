@@ -186,7 +186,6 @@ async function create(
 ): Promise<Record<string, unknown>> {
   await user.click(screen.getByRole("button", { name: "Next" }));
   await user.click(screen.getByRole("button", { name: "Next" }));
-  await user.click(screen.getByRole("button", { name: "Next" }));
   expect(screen.getByText(says)).toBeInTheDocument();
   await waitFor(() => expect(screen.getByRole("button", { name: "Create" })).toBeEnabled());
   await user.click(screen.getByRole("button", { name: "Create" }));

@@ -319,7 +319,6 @@ describe("add-on installs of a new cluster", () => {
     const podSecurity = within(screen.getByRole("group", { name: "Pod security" }));
     await user.type(podSecurity.getByLabelText("Namespace labels"), "team=payments{Enter}env = prod");
     await user.click(screen.getByRole("button", { name: "Next" }));
-    await user.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByText("team=payments, env=prod")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Create" })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: "Create" }));
@@ -348,7 +347,6 @@ describe("add-on installs of a new cluster", () => {
     const next = async (): Promise<void> => user.click(screen.getByRole("button", { name: "Next" }));
     await next();
     await next();
-    await next();
     await waitFor(() => expect(screen.getByRole("button", { name: "Create and wait" })).toBeEnabled());
   });
 
@@ -358,7 +356,6 @@ describe("add-on installs of a new cluster", () => {
     render(<App />);
     await toAddOns(user);
     expect(screen.queryByRole("checkbox", { name: "Use existing cert-manager" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Create" })).toBeEnabled());

@@ -147,7 +147,8 @@ describe("the node OS", () => {
     expect(nodeOS).toHaveValue("almalinux-10");
     await user.click(screen.getByRole("button", { name: "About Node OS" }));
     expect(screen.getByText("Minimal, from AlmaLinux 10's signed packages, with SELinux enforcing.")).toBeVisible();
-    expect(within(nodeOS).getByRole("option", { name: "openSUSE Leap 16.1 (not released)" })).toBeDisabled();
+    // A release that is not out yet is not offered.
+    expect(within(nodeOS).queryByRole("option", { name: /openSUSE/u })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText("Kubernetes version")).toHaveValue("v1.37.1"));
 
     await user.selectOptions(nodeOS, "rocky-10");

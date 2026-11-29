@@ -33,10 +33,10 @@ describe("the load balancer help", () => {
     const user = userEvent.setup({ delay: null });
     const { unmount } = render(fields("rke2"));
     await user.click(screen.getByRole("button", { name: "About Load balancer" }));
-    expect(screen.getByText(/With none, a Service gets no address/u)).toBeVisible();
+    expect(screen.getByText(/With none, a service gets no address/u)).toBeVisible();
     unmount();
     render(fields("k3s"));
     await user.click(screen.getByRole("button", { name: "About Load balancer" }));
-    expect(screen.getByText(/With k3s's own, a Service answers on the nodes' own addresses/u)).toBeVisible();
+    expect(screen.getByText(/With k3s's own, a service answers on the nodes' own addresses/u)).toBeVisible();
   });
 });
