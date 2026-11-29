@@ -1,6 +1,6 @@
 ### Added
 
-- **`kubehenge cluster pause`, `resume`:** a cluster can be paused and resumed, and a cluster shows Pause or Resume, also in the command palette.
+- **`kubehenge cluster pause`, `resume`:** a cluster can be paused and resumed. A cluster shows Pause or Resume, also in the command palette.
 
 ### Changed
 
