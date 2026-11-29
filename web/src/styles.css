@@ -1730,7 +1730,7 @@ h4.subsection {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: 10px;
-  align-items: start;
+  align-items: stretch;
 
   margin: 4px 0 14px;
 }
@@ -2645,6 +2645,12 @@ fieldset.choices .check {
   display: flex;
   gap: 6px;
   align-items: flex-start;
+}
+
+/* The copied-from tag sits level with the label's text, which is padded down to the control. */
+.field-label > .hint {
+  margin: 0;
+  padding-block-start: 5px;
 }
 
 .info-text[hidden] {

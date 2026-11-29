@@ -87,7 +87,7 @@ describe("a cluster's options", () => {
     expect(screen.getByRole("row", { name: /Pod security/u })).toHaveTextContent("Pod securityBaselineEdit");
     await user.click(screen.getByRole("button", { name: "Edit pod security" }));
     dialog = screen.getByRole("dialog", { name: "Edit pod security" });
-    const admission = within(dialog).getByLabelText("Pod Security Admission");
+    const admission = within(dialog).getByLabelText("Kubernetes level");
     expect(admission).toHaveAccessibleDescription(/replaces the control-plane nodes/u);
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
     expect(admission).toHaveValue("baseline");
@@ -142,7 +142,7 @@ describe("a cluster's options", () => {
     expect(screen.getByRole("row", { name: /Pod security/u })).toHaveTextContent("Restricted, Kyverno baseline");
     await user.click(screen.getByRole("button", { name: "Edit pod security" }));
     const dialog = screen.getByRole("dialog", { name: "Edit pod security" });
-    const admission = within(dialog).getByLabelText("Pod Security Admission");
+    const admission = within(dialog).getByLabelText("Kubernetes level");
     expect(admission).toBeDisabled();
     expect(admission).toHaveValue("restricted");
     await user.selectOptions(within(dialog).getByLabelText("Kyverno"), "restricted");

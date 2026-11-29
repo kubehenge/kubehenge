@@ -58,7 +58,7 @@ export function logsText(l: Logs): string {
 /** What keeping logs gives, short enough for a hint. */
 export const logsHint = "Logs and events, searchable in Grafana.";
 
-export const logsNeedMonitoring = "Needs monitoring on.";
+export const logsNeedMonitoring = "Needs monitoring on";
 
 // The node collector's privileges are named because choosing it grants them.
 const collectors: { value: Collector; label: string; info: string }[] = [

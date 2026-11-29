@@ -56,9 +56,8 @@ function HeadlampAddOn({ form, set }: Pick<StepProps, "form" | "set">): JSX.Elem
       </label>
       <Info about="Headlamp">{headlampHint}</Info>
       {form.headlamp && (
-        <fieldset className="group">
-          <legend>Headlamp</legend>
-          <Field label="Host name" hint="Optional">
+        <fieldset className="group" aria-label="Headlamp settings">
+          <Field label="Host name">
             {(id) => (
               <input
                 id={id}
@@ -163,6 +162,7 @@ function BackupsChoice({
             problems={{
               target: shown("backupTarget"),
               schedule: shown("backupSchedule"),
+              timeZone: shown("backupTimeZone"),
               retention: shown("backupRetention"),
             }}
           />
@@ -492,7 +492,7 @@ function PendingSecret({
       <legend>{label}</legend>
       {canTrust === false && <p className="hint">{tokenRefusal}</p>}
       {keys.map((k) => (
-        <Field key={k.key} label={k.label} hint={k.optional === true ? "Optional" : undefined}>
+        <Field key={k.key} label={k.label}>
           {(id) => (
             <input
               id={id}
@@ -532,7 +532,7 @@ function MonitoringAddOn({
       </Info>
       {form.monitoring && (
         <>
-          <Field label="Grafana host name" hint="Optional">
+          <Field label="Grafana host name">
             {(id) => (
               <input
                 id={id}

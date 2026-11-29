@@ -811,7 +811,7 @@ function InfoToggle({
       aria-controls={target}
       onClick={onToggle}
     >
-      ?
+      i
     </button>
   );
 }
