@@ -822,6 +822,8 @@ export function BackupsView({
   const refused = refusals(v, poolName(c.pool));
   const { noRestore, noDelete } = refused;
   const noBackUp = error === undefined ? refused.noBackUp : unreadBackups;
+  // One refusal at a time, the first that applies, so the reasons do not stack.
+  const refusal = [noBackUp, noRestore, noDelete].find((why) => filled(why));
   const backUp = async (): Promise<void> => {
     setBusy(true);
     setActionError(undefined);
@@ -859,13 +861,7 @@ export function BackupsView({
             Back up now
           </button>
         </div>
-        {[noBackUp, noRestore, noBackUp === undefined ? noDelete : undefined]
-          .filter((why) => filled(why))
-          .map((why) => (
-            <p key={why} className="muted">
-              {why}
-            </p>
-          ))}
+        {refusal !== undefined && <p className="muted">{refusal}</p>}
         {filled(restoredInto) && <RestoredNotice namespace={c.namespace} into={restoredInto} />}
         <ErrorBox message={actionError} />
         <ReadError read={read} />
@@ -1072,8 +1068,8 @@ function BackupsTable({
             return (
               <tr key={b.name}>
                 <td className="nowrap">
-                  {backupTitle(b)}
-                  {backupTitle(b) !== b.name && <div className="hint id">{b.name}</div>}
+                  <span className="id">{b.name}</span>
+                  {backupTitle(b) !== b.name && <div className="hint">{backupTitle(b)}</div>}
                 </td>
                 <td data-label="Started" className="started">
                   <span title={when(b.started)}>{ago(b.started)}</span>

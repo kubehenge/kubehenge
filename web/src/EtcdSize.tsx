@@ -39,7 +39,7 @@ export function EtcdDialog({ cluster: c, onClose }: { cluster: Cluster; onClose:
   const shown = touched ? problem : undefined;
   return (
     <Dialog
-      title="Edit etcd"
+      title="Edit database limit"
       onClose={onClose}
       onSubmit={() => {
         setTouched(true);
@@ -172,7 +172,7 @@ export function EtcdSizeView({
           <p className="muted">
             Limit {bytes(sizes.quotaBytes)}, read {age(sizes.read)} ago
           </p>
-          {sizes.defrag !== undefined && (
+          {sizes.defrag !== undefined && actionError === undefined && (
             <p className={filled(sizes.defrag.error) ? "warning" : "muted"}>
               {filled(sizes.defrag.error)
                 ? sizes.defrag.error

@@ -72,9 +72,12 @@ function secretsIncluded(spec: string): string {
   const state = found?.["state"];
   const count = found?.["count"];
   if (state === "sealed") {
-    return `${count} Secrets included, sealed.`;
+    return count === "1" ? "1 Secret included, sealed." : `${count} Secrets included, sealed.`;
   }
-  return state === "none" ? "No Secrets." : `${count ?? "Its"} Secrets not included.`;
+  if (state === "none") {
+    return "No Secrets.";
+  }
+  return count === "1" ? "1 Secret not included." : `${count ?? "Its"} Secrets not included.`;
 }
 
 /** RestoredNotice says where a restore into another cluster can be followed. */

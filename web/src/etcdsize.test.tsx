@@ -143,7 +143,7 @@ describe("etcd limit", () => {
 
     await expect(screen.findByText("6 GiB database limit")).resolves.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit the etcd database limit" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit etcd" });
+    const dialog = screen.getByRole("dialog", { name: "Edit database limit" });
     const field = within(dialog).getByLabelText("Database limit (GiB)");
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
 
