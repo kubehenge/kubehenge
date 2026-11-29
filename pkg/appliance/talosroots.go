@@ -18,7 +18,7 @@ var talosRoots []byte
 // talosRootsRelease is the Talos release whose roots the file holds, and talosRootsSHA256 the
 // digest of the file as siderolabs/tools pins it for that release.
 const (
-	talosRootsRelease = "v1.14.6"
+	talosRootsRelease = "v1.14.7"
 	talosRootsSHA256  = "796f1389bfea13c0ed78f663b765baaff54a508e5483786bd6ece73c5e3e3cbe"
 )
 

@@ -7,6 +7,8 @@
 set -eu
 
 version=$1
+# Not v3.1.6: it verifies only signatures of cosign's own predicate type, so it refuses the ones
+# Kubernetes' release signs its images with.
 # renovate: datasource=github-release-attachments depName=sigstore/cosign
 COSIGN=v3.1.4
 COSIGN_SHA256=424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa
