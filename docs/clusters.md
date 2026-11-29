@@ -255,7 +255,7 @@ RKE2 installs its choice itself. For kubeadm, and for k3s and Talos given Cilium
 | Field | What it is |
 | --- | --- |
 | Storage | For the nodes' disks and the cluster's persistent volumes: one of those chosen for clusters when the management cluster was set up. Only storages you may allocate space on are listed, with their free space, and whether they are shared. A single one is chosen already. Shared storage lets the cluster's VMs start on any node. |
-| Control plane, Workers | Cores, memory in GiB and disk in GiB. A worker's memory and cores follow the chosen add-ons' minimum until edited. |
+| Control plane, Workers | Cores, memory in GiB and disk in GiB. A worker's memory and cores follow the chosen add-ons' minimum, rounded up to a whole GiB, until edited. |
 | Placement | The Proxmox VE nodes the cluster's VMs may run on: **Any node**, **HA rule nodes**, or **Chosen nodes**. |
 | Proxmox VE HA | Shown when the management cluster has Proxmox VE HA and the storage is shared. On by default. |
 | Newest CSI plugin release | Shown when the management cluster lets clusters choose it. Off by default. See [Persistent volumes](#persistent-volumes). |
@@ -546,7 +546,7 @@ The Flux Operator installs Flux. It is licensed under AGPL-3.0, and Kubehenge ru
 
 #### Rancher
 
-**Rancher** installs Rancher into this cluster, with cert-manager. Every other cluster then registers with it on its own (**Register with Rancher**, which the wizard leaves off until ticked). Rancher's upgrades of registered RKE2 and k3s clusters are switched off, since Kubehenge upgrades them.
+**Rancher** installs Rancher into this cluster, with cert-manager. Every other cluster then registers with it on its own (**Register with Rancher**, which the wizard ticks where it shows a Rancher and leaves off otherwise). Rancher's upgrades of registered RKE2 and k3s clusters are switched off, since Kubehenge upgrades them.
 
 - It needs a host name that resolves to this cluster's ingress controller (such as its API address), for people and for every registered cluster.
 - Installing it needs `Sys.Modify` on the workload pool, since Rancher receives the admin kubeconfig of every cluster that registers. Without it the choice is off and says so.

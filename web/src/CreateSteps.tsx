@@ -553,7 +553,7 @@ function StartFromField({
 }
 
 const distributionInfo =
-  "kubeadm is upstream Kubernetes on a Linux of your choice. RKE2 is hardened for compliance. k3s is light and fast to start. Talos is an immutable system run through its API, with no shell.";
+  "kubeadm is upstream Kubernetes. RKE2 suits compliance, k3s is light, Talos is immutable with no shell.";
 
 export function GeneralStep({
   form,

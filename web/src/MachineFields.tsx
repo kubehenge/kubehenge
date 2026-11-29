@@ -6,7 +6,7 @@ import { Field, shownNumber, typedNumber } from "./ui";
 import { quantity, record } from "./values";
 
 const mibPerGiB = 1024;
-const gibStep = 0.25;
+const gibStep = 0.5;
 
 // memoryOf is a typed amount in MiB. A GiB amount is held to the 8 MiB steps the API takes.
 const memoryOf = (typed: number, unit: number): number =>

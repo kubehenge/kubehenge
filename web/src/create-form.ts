@@ -214,12 +214,15 @@ export const minMemoryMiB = 1024;
 export const memoryStepMiB = 8;
 
 const mibPerGiB = 1024;
-const places = 100;
+const places = 10;
 
-/** gibText is an amount of memory in GiB, rounded up to two places. */
+/** wholeGiB rounds an amount of memory up to a whole GiB. */
+const wholeGiB = (mib: number): number => Math.ceil(mib / mibPerGiB) * mibPerGiB;
+
+/** gibText is an amount of memory in GiB, rounded up to one place and without a trailing zero. */
 export const gibText = (mib: number): string => `${Math.ceil((mib * places) / mibPerGiB) / places} GiB`;
 
-/** gibShown is an amount of memory in GiB as a number, rounded to two places. */
+/** gibShown is an amount of memory in GiB as a number, rounded to one place. */
 export const gibShown = (mib: number): number => Math.round((mib / mibPerGiB) * places) / places;
 
 // Odd sizes keep etcd's quorum.
@@ -748,14 +751,15 @@ export function machineLeast(
 ): Machine {
   const min = plainLeast(form, c, key);
   if (carries(form, key)) {
+    const needed = Math.max(addonNeedMiB(form, c), addonNeedRequestedMiB(form, c));
     return {
       ...min,
       cores: Math.max(min.cores, addonNeedCores(form, c)),
-      memoryMiB: Math.max(min.memoryMiB, addonNeedMiB(form, c), addonNeedRequestedMiB(form, c)),
+      memoryMiB: Math.max(min.memoryMiB, wholeGiB(needed)),
     };
   }
   if (key === "controlPlaneMachine") {
-    return { ...min, memoryMiB: Math.max(min.memoryMiB, controlPlaneNeedMiB(form, c)) };
+    return { ...min, memoryMiB: Math.max(min.memoryMiB, wholeGiB(controlPlaneNeedMiB(form, c))) };
   }
   return min;
 }
@@ -1093,7 +1097,7 @@ export const newForm = (): Form => ({
   meshPeers: [],
   rancherInstall: false,
   rancherHostname: "",
-  rancherRegister: false,
+  rancherRegister: true,
   rancherExists: true,
   noSharedKey: false,
   certificates: newCertificates(),

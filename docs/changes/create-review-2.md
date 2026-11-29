@@ -1,7 +1,7 @@
 ### Changed
 
-- The wizard shows memory in GiB, and a worker's memory and cores follow the chosen add-ons' minimum until edited. Next refuses less than that minimum.
-- Register with Rancher starts unticked, so no default needs details the user may not have.
+- The wizard shows memory in GiB, and a worker's memory and cores follow the chosen add-ons' minimum, rounded up to a whole GiB, until edited. GiB values show without trailing zeros. Next refuses less than that minimum.
+- Register with Rancher starts ticked where the wizard shows a Rancher, and unticked where it would ask for details the user may not have.
 - A kubeadm cluster starts with Cilium as its pod network. The load-balancer addresses are disabled while the load balancer is None, except on k3s.
 - Where the wizard says backups need a key, it says where to set it and links to Administration. Confirm has an Enter a key button for Velero.
 - Nodes that are not reachable cannot be newly chosen as placement. One already chosen stays shown with its state.

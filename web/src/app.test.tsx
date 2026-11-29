@@ -1784,14 +1784,14 @@ describe("create", () => {
     expect(fieldProblems("Machines", { ...form, workerMachine: least }, figured)).toStrictEqual({});
     const one = { ...form, workerReplicas: 1, workerMachine: least };
     expect(fieldProblems("Machines", one, figured)).toStrictEqual({
-      workerMachine: "At least 6.64 GiB of memory for the add-ons chosen",
+      workerMachine: "At least 7 GiB of memory for the add-ons chosen",
     });
     expect(fieldProblems("Machines", one, plain)).toStrictEqual({});
-    expect(withRoom(one, figured).workerMachine).toStrictEqual({ ...least, memoryMiB: 6792 });
+    expect(withRoom(one, figured).workerMachine).toStrictEqual({ ...least, memoryMiB: 7168 });
     expect(withRoom(form, figured)).toStrictEqual(form);
     // A class that says nothing of its nodes' own use counts its least for it.
     const unmeasured: ClusterClass = { ...figured, annotations: { "kubehenge.dev/addon-memory": addons } };
-    expect(fieldProblems("Machines", one, unmeasured).workerMachine).toMatch(/^At least 10.01 GiB of memory/u);
+    expect(fieldProblems("Machines", one, unmeasured).workerMachine).toMatch(/^At least 11 GiB of memory/u);
     // Without workers the control planes carry them.
     const alone = {
       ...form,
@@ -1800,12 +1800,12 @@ describe("create", () => {
       controlPlaneMachine: { cores: 4, memoryMiB: 8192, diskGiB: 30 },
     };
     expect(fieldProblems("Machines", alone, figured)).toStrictEqual({
-      controlPlaneMachine: "At least 10.01 GiB of memory for the add-ons chosen",
+      controlPlaneMachine: "At least 11 GiB of memory for the add-ons chosen",
     });
     expect(
       withRoom({ ...alone, controlPlaneMachine: { cores: 2, memoryMiB: 4096, diskGiB: 30 } }, figured),
     ).toMatchObject({
-      controlPlaneMachine: { cores: 4, memoryMiB: 10_248 },
+      controlPlaneMachine: { cores: 4, memoryMiB: 11_264 },
       workerMachine: form.workerMachine,
     });
   });
@@ -1827,9 +1827,9 @@ describe("create", () => {
       controlPlaneMiB: 1000,
     });
     expect(fieldProblems("Machines", withWorkers, grown).controlPlaneMachine).toBe(
-      "At least 4.11 GiB of memory for the add-ons chosen",
+      "At least 5 GiB of memory for the add-ons chosen",
     );
-    expect(withRoom(withWorkers, grown).controlPlaneMachine).toStrictEqual({ ...least, memoryMiB: 4200 });
+    expect(withRoom(withWorkers, grown).controlPlaneMachine).toStrictEqual({ ...least, memoryMiB: 5120 });
     // Headlamp alone adds nothing to them.
     const headlamp = { ...withWorkers, monitoring: false, rancherRegister: false };
     expect(fieldProblems("Machines", headlamp, grown).controlPlaneMachine).toBeUndefined();
@@ -1852,7 +1852,7 @@ describe("create", () => {
     const calico = { ...form, workerReplicas: 1, controlPlaneMachine: least, monitoring: true, cni: "calico" };
     expect(addonMemory(calico, grown).controlPlaneMiB).toBe(904 + 1768);
     expect(fieldProblems("Machines", calico, grown).controlPlaneMachine).toBe(
-      "At least 4.42 GiB of memory for the add-ons chosen",
+      "At least 5 GiB of memory for the add-ons chosen",
     );
     // The class's own CNI is what the node figures were measured with.
     expect(addonMemory({ ...calico, cni: "" }, grown).controlPlaneMiB).toBe(904);
@@ -1929,20 +1929,20 @@ describe("create", () => {
     // 3600 MiB itself, and carries the 1300 MiB requested with the 140 the cluster runs once.
     expect(machineLeast(istio, rke2, "workerMachine").memoryMiB).toBe(4096);
     expect(fieldProblems("Machines", istio, requested)).toStrictEqual({
-      workerMachine: "At least 4.93 GiB of memory for the add-ons chosen",
+      workerMachine: "At least 5 GiB of memory for the add-ons chosen",
     });
-    expect(withRoom(istio, requested).workerMachine).toStrictEqual({ ...least, memoryMiB: 5040 });
+    expect(withRoom(istio, requested).workerMachine).toStrictEqual({ ...least, memoryMiB: 5120 });
     // Two workers share the requests out.
-    expect(machineLeast({ ...istio, workerReplicas: 2 }, requested, "workerMachine").memoryMiB).toBe(4320);
+    expect(machineLeast({ ...istio, workerReplicas: 2 }, requested, "workerMachine").memoryMiB).toBe(5120);
     // The workers carry the pods the chosen CNI runs once per cluster with the rest.
     const withCNI: ClusterClass = {
       ...requested,
       annotations: { ...requested.annotations, "kubehenge.dev/cni-memory-requests": '{"cilium":128,"calico":192}' },
     };
     expect(istio.cni).toBe("cilium");
-    expect(machineLeast(istio, withCNI, "workerMachine").memoryMiB).toBe(5168);
-    expect(machineLeast({ ...istio, workerReplicas: 2 }, withCNI, "workerMachine").memoryMiB).toBe(4384);
-    expect(machineLeast({ ...istio, cni: "canal" }, withCNI, "workerMachine").memoryMiB).toBe(5040);
+    expect(machineLeast(istio, withCNI, "workerMachine").memoryMiB).toBe(6144);
+    expect(machineLeast({ ...istio, workerReplicas: 2 }, withCNI, "workerMachine").memoryMiB).toBe(5120);
+    expect(machineLeast({ ...istio, cni: "canal" }, withCNI, "workerMachine").memoryMiB).toBe(5120);
   });
 
   it("says why the sign-in page is back, what a lost connection means, and who may create", async () => {
@@ -2197,15 +2197,13 @@ describe("create", () => {
     expect(cores).toHaveValue(4);
     await user.click(screen.getByRole("button", { name: "Next" }));
     // The add-ons' memory shows as they are chosen. Rancher's agent counts while the cluster registers.
-    await user.click(screen.getByRole("checkbox", { name: "Register with Rancher" }));
     expect(screen.getByText(/^Each worker needs at least 4 GiB/u)).toBeInTheDocument();
     expect(screen.getByText("Add-ons use about 0.5 GiB of memory: Rancher's agent.")).toBeInTheDocument();
-    await user.click(screen.getByRole("checkbox", { name: "Register with Rancher" }));
     // Rancher raises the machines to the cores it needs, and they stay raised once it is unticked.
     expect(screen.getByText(/Needs 4 cores per node\.$/u)).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: /Install Rancher/u }));
     expect(
-      screen.getByText("Add-ons use about 2.19 GiB of memory and 10 millicores of CPU: cert-manager, Rancher."),
+      screen.getByText("Add-ons use about 2.2 GiB of memory and 10 millicores of CPU: cert-manager, Rancher."),
     ).toBeInTheDocument();
     expect(screen.getByText(/^Each worker needs at least [\d.]+ GiB and 4 cores$/u)).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: /Install Rancher/u }));

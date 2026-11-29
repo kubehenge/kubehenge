@@ -203,6 +203,10 @@ function CreateButton({
   );
 }
 
+// registers is whether the cluster registers with Rancher. It does where a Rancher is seen. Where none
+// is, the box starts off, since registering then asks for a Rancher the user may not have, until ticked.
+const registers = (on: boolean, seen: boolean, chosen: boolean): boolean => on && (seen || chosen);
+
 export function CreateCluster({
   canTrust,
   namespaces,
@@ -387,7 +391,7 @@ export function CreateCluster({
       rancherExists,
       controlPlaneReplicas: controlPlanesFor(entered, nodes, kept("controlPlaneReplicas")),
       noSharedKey: lacksSharedKey(sharedKeys, namespaceOf(entered, namespaces), sessionNamespace),
-      rancherRegister: entered.rancherRegister,
+      rancherRegister: registers(entered.rancherRegister, rancherExists, kept("rancherRegister")),
       bridge,
       storage: storageOf(entered, usableStorages),
     },
