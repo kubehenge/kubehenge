@@ -969,8 +969,8 @@ describe("setup", () => {
       workloadBridges: ["vmbr0"],
       bootstrapDatastore: "local",
     });
-    const info = await screen.findByText(/^Used wherever no other CA is set/u);
-    expect(info).toHaveTextContent("Proxmox VE's own downloads do not use it.");
+    const info = await screen.findByText(/^Trusted wherever no other CA is set/u);
+    expect(info).toHaveTextContent("Proxmox VE does not use it.");
   });
 
   it("says where the site CA is in force and which node refused a certificate", async () => {

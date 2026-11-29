@@ -1848,8 +1848,7 @@ function HAChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
         Spread control-plane VMs
       </label>
       <Info about="Proxmox VE HA">
-        Needs shared storage. VMs restart on another node when theirs fails, and a node cut off from the cluster
-        reboots.
+        Needs shared storage. VMs restart on another node if theirs fails.
       </Info>
       <p className="hint" id={hint}>
         Gives a root shell on every node, through Sys.Console on /.
@@ -1894,7 +1893,7 @@ function HeadlampChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element 
         Sign in as cluster-admin
       </label>
       <Info about="Headlamp sign-in">
-        Headlamp acts as a full admin on each cluster. Switching it off removes that access.
+        Gives full admin on each cluster in Headlamp. Off removes that access.
       </Info>
       <p className="hint" id={hint}>
         Kubeconfig holders open clusters in Headlamp as cluster-admin.
@@ -1918,7 +1917,7 @@ function HeadlampActionsChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.E
         Helm and Prometheus charts
       </label>
       <Info about="Headlamp actions">
-        Only setup administrators add Helm repositories. The appliance fetches charts from them over HTTPS.
+        Only setup administrators add Helm repositories.
       </Info>
       <p className="hint" id={hint}>
         Users manage Helm releases with their own cluster credentials.
@@ -2000,7 +1999,7 @@ function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: strin
         templates weekly
       </label>
       <Info about="template refresh">
-        Clusters move to a build once it is a day old, in their upgrade window. The two newest builds stay.
+        Clusters switch to a build a day after it appears, in their upgrade window. The two newest stay.
       </Info>
       {form.refresh && (
         <>
@@ -2130,8 +2129,7 @@ function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: strin
             Let creators request builds
           </label>
           <Info about="build requests">
-            Cluster creators missing a template can have it built from the create wizard. Off, only administrators build
-            templates.
+            Cluster creators can build a missing template while creating. Off, only administrators build templates.
           </Info>
           <label className="check">
             <input
@@ -2142,8 +2140,8 @@ function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: strin
             Build kubeadm patches
           </label>
           <Info about="kubeadm patches">
-            Builds the newest patch of each Kubernetes version a kubeadm cluster runs, and of the next version. Off,
-            clusters get only versions you build.
+            Builds the newest patch of each Kubernetes version in use and the next one. Off, clusters get only versions you
+            build.
           </Info>
         </>
       )}
@@ -2355,7 +2353,7 @@ export function SiteFields({
       <Field
         label="Chart mirrors"
         hint="One per line, like ghcr.io=oci://mirror.example/ghcr"
-        info="Registry mirrors do not reach charts. Use oci:// for OCI charts and https:// for a chart repository, with the same digests."
+        info="Registry mirrors do not cover charts. Use oci:// for OCI charts and https:// for chart repositories."
         error={shown("chartMirrors")}
       >
         {(id) => (
@@ -2389,7 +2387,7 @@ export function SiteFields({
             ))}
           </>
         }
-        info="Used wherever no other CA is set, including the management cluster. Proxmox VE's own downloads do not use it."
+        info="Trusted wherever no other CA is set, management cluster included. Proxmox VE does not use it."
         error={shown("siteCA")}
       >
         {(id) => <textarea id={id} rows={3} value={form.siteCA} onChange={(e) => set("siteCA", e.target.value)} />}
@@ -2422,7 +2420,7 @@ export function SiteFields({
       <Field
         label="Release mirror"
         hint="Like https://mirror.example/github"
-        info="RKE2 and k3s nodes download from it instead of GitHub, so it must copy GitHub's paths. They still install only pinned files."
+        info="RKE2 and k3s nodes download releases from it instead of GitHub. It must copy GitHub's paths."
         error={shown("releaseMirror")}
       >
         {(id) => <input id={id} value={form.releaseMirror} onChange={(e) => set("releaseMirror", e.target.value)} />}
