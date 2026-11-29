@@ -92,6 +92,11 @@ export interface ClusterClass {
   workerTimeouts?: NodeTimeouts;
   /** The management cluster's release mirror, which the class's nodes take unless a cluster names its own. */
   releaseMirror?: string;
+  /** The appliance's search domains and registry mirrors, which a new cluster starts from. */
+  searchDomains?: string[];
+  registryMirrors?: { registry: string; endpoints: string[] }[];
+  /** Whether the nodes of a cluster that sets no trusted CAs trust the appliance's site CA. */
+  siteCA?: boolean;
 }
 
 /**

@@ -5,11 +5,15 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 
+	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
@@ -147,5 +151,38 @@ func TestClassesWithAReleaseMirrorShowTheManagementOne(t *testing.T) {
 		if got := s.classView(t.Context(), tc.class, "k3s").ReleaseMirror; got != tc.want {
 			t.Errorf("%s: the class shows %q, want %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestClassesShowTheApplianceSiteDefaults(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "management"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	saved := `{"searchDomains":["corp.example"],"registryMirrors":{"ghcr.io":["https://mirror.example:5000"],"docker.io":["https://hub.example"]},"siteCA":"pem"}`
+	if err := os.WriteFile(filepath.Join(dir, "management", "settings.json"), []byte(saved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	class := func(variables ...string) *clusterv1.ClusterClass {
+		c := &clusterv1.ClusterClass{Name: "kubehenge-k3s"}
+		for _, name := range variables {
+			c.Spec.Variables = append(c.Spec.Variables, clusterv1.ClusterClassVariable{
+				Name: name, Schema: clusterv1.VariableSchema{OpenAPIV3Schema: clusterv1.JSONSchemaProps{Type: "object"}},
+			})
+		}
+		return c
+	}
+	s := &Server{Appliance: &appliance.Appliance{Dir: dir}, Log: slog.New(slog.DiscardHandler)}
+	got := s.classView(t.Context(), class("registryMirrors", "trustedCAs"), "k3s")
+	want := []siteMirror{{"docker.io", []string{"https://hub.example"}}, {"ghcr.io", []string{"https://mirror.example:5000"}}}
+	if !slices.Equal(got.SearchDomains, []string{"corp.example"}) || !slices.EqualFunc(got.RegistryMirrors, want, func(a, b siteMirror) bool {
+		return a.Registry == b.Registry && slices.Equal(a.Endpoints, b.Endpoints)
+	}) || !got.SiteCA {
+		t.Errorf("a class with the variables shows %+v", got)
+	}
+	bare := s.classView(t.Context(), class(), "k3s")
+	if len(bare.RegistryMirrors) != 0 || bare.SiteCA || len(bare.SearchDomains) != 1 {
+		t.Errorf("a class without them shows mirrors %v and site CA %v", bare.RegistryMirrors, bare.SiteCA)
 	}
 }

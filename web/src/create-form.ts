@@ -995,6 +995,23 @@ export function withBridgeNetwork(f: Form, net: BridgeNetwork | undefined, touch
   };
 }
 
+/**
+ * withSiteDefaults starts the search domains and registry mirrors from the appliance's settings, where
+ * the user and the cluster started from have set none. The site CA and release mirror are the server's.
+ */
+export function withSiteDefaults(f: Form, c: ClusterClass | undefined, kept: (k: keyof Form) => boolean): Form {
+  const domains = c?.searchDomains ?? [];
+  const mirrors = c?.registryMirrors ?? [];
+  return {
+    ...f,
+    searchDomains: f.searchDomains === "" && !kept("searchDomains") ? domains.join(", ") : f.searchDomains,
+    registryMirrors:
+      f.registryMirrors.length === 0 && !kept("registryMirrors")
+        ? mirrors.map((m) => ({ registry: m.registry, endpoints: m.endpoints.join("\n"), caBundle: "" }))
+        : f.registryMirrors,
+  };
+}
+
 /** newForm is the wizard before anything is chosen. */
 export const newForm = (): Form => ({
   from: "",

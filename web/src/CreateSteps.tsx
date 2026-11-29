@@ -919,7 +919,12 @@ export function NetworkStep({
         />
       )}
       {variable(cls, "trustedCAs") && (
-        <TrustedCAField value={form.trustedCAs} onChange={(s) => set("trustedCAs", s)} error={shown("trustedCAs")} />
+        <TrustedCAField
+          value={form.trustedCAs}
+          onChange={(s) => set("trustedCAs", s)}
+          error={shown("trustedCAs")}
+          siteCA={cls?.siteCA}
+        />
       )}
       {variable(cls, "releaseMirror") && (
         <ReleaseMirrorFields

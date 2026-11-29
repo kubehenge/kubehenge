@@ -116,6 +116,17 @@ type classView struct {
 	// ReleaseMirror is the management cluster's release mirror, which the class's nodes download
 	// from unless a cluster names its own. Empty for GitHub, or for a class without the variable.
 	ReleaseMirror string `json:"releaseMirror,omitempty"`
+	// SearchDomains and RegistryMirrors are the appliance's site settings, which a new cluster starts
+	// from. SiteCA says the nodes of a cluster that sets no trustedCAs trust the site CA.
+	SearchDomains   []string     `json:"searchDomains,omitempty"`
+	RegistryMirrors []siteMirror `json:"registryMirrors,omitempty"`
+	SiteCA          bool         `json:"siteCA,omitempty"`
+}
+
+// siteMirror is a registry mirror of the appliance's settings, as a cluster's registryMirrors variable holds it.
+type siteMirror struct {
+	Registry  string   `json:"registry"`
+	Endpoints []string `json:"endpoints"`
 }
 
 // releaseMirrorVariable is the variable of a cluster's own release mirror.
@@ -202,6 +213,7 @@ func (s *Server) classView(ctx context.Context, c *clusterv1.ClusterClass, dist 
 			v.ReleaseMirror = s.PinChecks.DefaultMirror().URL
 		}
 	}
+	s.siteDefaults(&v)
 	for k, val := range c.Annotations {
 		// A site time zone the controller cannot read leaves schedules in UTC, so the interface is not
 		// given it either.
@@ -216,6 +228,28 @@ func (s *Server) classView(ctx context.Context, c *clusterv1.ClusterClass, dist 
 		}
 	}
 	return v
+}
+
+// siteDefaults gives the class view the appliance's search domains, and the registry mirrors and site
+// CA where the class has the variables that take them.
+func (s *Server) siteDefaults(v *classView) {
+	if s.Appliance == nil {
+		return
+	}
+	saved := s.Appliance.SavedSettings()
+	if saved == nil {
+		return
+	}
+	v.SearchDomains = saved.SearchDomains
+	has := func(name string) bool {
+		return slices.ContainsFunc(v.Variables, func(cv classVariable) bool { return cv.Name == name })
+	}
+	if has("registryMirrors") {
+		for _, registry := range slices.Sorted(maps.Keys(saved.RegistryMirrors)) {
+			v.RegistryMirrors = append(v.RegistryMirrors, siteMirror{Registry: registry, Endpoints: saved.RegistryMirrors[registry]})
+		}
+	}
+	v.SiteCA = saved.SiteCA != "" && has("trustedCAs")
 }
 
 // distribution is the distribution one of Kubehenge's classes builds, by its name.

@@ -88,9 +88,10 @@ The **Name prefix** (`nodeNamePrefix`) replaces the cluster's name at the start 
 | Gateway | The nodes' default gateway. |
 | IPv4 and IPv6 fields | With both families, the three fields above come once per family and name it, such as "IPv6 gateway". IPv6 ranges look like `2001:db8::21-2001:db8::29`. |
 | DNS servers | Addresses of the cluster's families, one per line or separated by commas. A dual-stack cluster needs one of each family. |
+| Search domains | Up to six domains the nodes append to a name without dots, separated by commas. Starts from Setup's search domains. |
 | Time servers | Up to 8 NTP host names or IP addresses, separated by commas. Empty keeps the node image's public servers. The nodes reach them on UDP 123, and a node that cannot sync is reported on the health page ([troubleshooting](troubleshooting.md#a-nodes-clock-is-off)). |
-| Registry mirrors | Per registry, up to 4 mirror addresses and an optional authority, [below](#sites-with-limited-access). |
-| Trusted CAs | PEM certificates the nodes trust besides their OS's own, [below](#sites-with-limited-access). |
+| Registry mirrors | Per registry, up to 4 mirror addresses and an optional authority, [below](#sites-with-limited-access). Starts from the registry mirrors of Setup's Site section. |
+| Trusted CAs | PEM certificates the nodes trust besides their OS's own, [below](#sites-with-limited-access). Left empty, the nodes trust the site CA, which the field says. |
 | Load balancer | What gives Services of type `LoadBalancer` their addresses, [below](#load-balancer). |
 | Load-balancer addresses | With a load balancer: the addresses it hands out, as ranges, networks or single addresses. |
 | Announce protocol | With MetalLB: layer 2 (ARP) or BGP, [below](#bgp). |

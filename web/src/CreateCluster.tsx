@@ -33,6 +33,7 @@ import {
   nodesNeeded,
   withBackupChoices,
   withBridgeNetwork,
+  withSiteDefaults,
   withFreeAddresses,
   withClass,
   namespaceOf,
@@ -353,9 +354,10 @@ export function CreateCluster({
   // Registering needs a Rancher that one of the clusters runs.
   const rancherExists = clusters.some((x) => record(x.variables["rancher"])["install"] === true);
   const formNamespace = namespaces.length > 1 ? namespaceOf(entered, namespaces) : "";
+  const siteStarted = withSiteDefaults(withTalosRelease(entered, talos, offered), cls, kept);
   const chosen: Form = withBackupChoices(
     {
-      ...withBridgeNetwork(withTalosRelease(entered, talos, offered), net, kept),
+      ...withBridgeNetwork(siteStarted, net, kept),
       namespace: formNamespace,
       taken: clusters.filter((x) => formNamespace === "" || x.namespace === formNamespace).map((x) => x.name),
       rancherExists,

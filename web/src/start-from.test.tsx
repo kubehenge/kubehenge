@@ -201,7 +201,7 @@ describe("a new cluster started from another", () => {
   it("starts with the firewall on where the other never set one", () => {
     expect(fromCluster(web, newForm())).toMatchObject({ firewall: true, firewallServing: true, firewallPorts: "" });
     const off = { ...web, variables: { firewall: { enabled: false } } };
-    expect(fromCluster(off, newForm()).firewall).toBe(false);
+    expect(fromCluster(off, newForm())).toMatchObject({ firewall: false });
   });
 
   it("autoscales its workers where the other does", () => {
