@@ -1700,7 +1700,7 @@ describe("setup", () => {
       setupFieldProblems({ ...form, ...dualStack, nodeAddresses6: "2001:db8::12/64" }, false, was).nodeAddresses6,
     ).toBe("Keep 2001:db8::11/64 first and add new addresses after.");
     expect(addressRows(was)).toStrictEqual([
-      ["Address families", "IPv6 and IPv4"],
+      ["Address families", "Dual stack, IPv6 primary"],
       ["IPv4 node addresses", "192.0.2.11/24"],
       ["IPv6 node addresses", "2001:db8::11/64"],
       ["API address", "2001:db8::10"],
@@ -1729,7 +1729,7 @@ describe("setup", () => {
     expect(screen.getByLabelText("Gateway")).toHaveValue("192.0.2.1");
     expect(screen.queryByLabelText("IPv6 node addresses")).toBeNull();
     expect(screen.queryByLabelText("IPv4 node addresses")).toBeNull();
-    await user.selectOptions(families, "IPv6 and IPv4");
+    await user.selectOptions(families, "Dual stack, IPv6 primary");
     expect(screen.getByLabelText("IPv6 node addresses")).toHaveAccessibleDescription("In 2001:db8::/64");
     expect(screen.getByLabelText("IPv6 gateway")).toHaveValue("2001:db8::1");
     expect(screen.getByLabelText("IPv4 gateway")).toHaveValue("192.0.2.1");

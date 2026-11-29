@@ -81,7 +81,7 @@ The **Name prefix** (`nodeNamePrefix`) replaces the cluster's name at the start 
 | Serving ports open | On. The API, ingress, the load balancer, NodePorts and ping, open to anyone. |
 | Further open ports | Optional. Ports the firewall opens to anywhere, such as `tcp/8443`. |
 | Firewall security groups | Optional. Proxmox VE security groups, applied before the serving ports. |
-| Address families | IPv4, IPv6, or both for dual-stack, the first one primary. Fixed for the cluster's life, [below](#ipv6-and-dual-stack). |
+| Address families | IPv4, IPv6, or dual stack with IPv4 or IPv6 primary. The primary family gives the API address and the cluster's first addresses. Fixed for the cluster's life, [below](#ipv6-and-dual-stack). |
 | API address | The control plane's virtual IP: an unused address in the nodes' network of the primary family, outside the node addresses. |
 | Node addresses | Where the nodes take their addresses from: ranges (`192.0.2.21-192.0.2.29`), networks or single addresses inside the gateway's network, one per line or separated by commas. The wizard asks for at least one address more than there are nodes, for the extra node an upgrade or a replacement adds. It counts an autoscaled pool at its most. Leave more for scaling up. |
 | Prefix length | Of the nodes' network. |

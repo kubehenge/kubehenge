@@ -408,7 +408,7 @@ describe("the form around the families", () => {
     expect(labels(v4)).not.toContain("Address families");
     expect(labels(v4)).toContain("Node addresses");
     expect(Object.fromEntries(summary(dual6, cls))).toMatchObject({
-      "Address families": "IPv6 and IPv4",
+      "Address families": "Dual stack, IPv6 primary",
       "IPv6 node addresses": "2001:db8::21-2001:db8::29",
       "IPv6 prefix length and gateway": "/64, 2001:db8::1",
       "IPv4 node addresses": "10.0.0.21-10.0.0.29",
@@ -512,13 +512,13 @@ describe("the family switch", () => {
       within(families)
         .getAllByRole("option")
         .map((o) => o.textContent),
-    ).toStrictEqual(["IPv4", "IPv4 and IPv6", "IPv6 and IPv4", "IPv6"]);
-    await user.selectOptions(families, "IPv4 and IPv6");
+    ).toStrictEqual(["IPv4", "Dual stack, IPv4 primary", "Dual stack, IPv6 primary", "IPv6"]);
+    await user.selectOptions(families, "Dual stack, IPv4 primary");
     expect(shownFields()).toStrictEqual([...ipv4Fields, ...ipv6Fields]);
     await user.selectOptions(families, "IPv6");
     expect(shownFields()).toStrictEqual(plainFields);
     expect(screen.getByLabelText("Prefix length")).toHaveAttribute("max", "128");
-    await user.selectOptions(families, "IPv6 and IPv4");
+    await user.selectOptions(families, "Dual stack, IPv6 primary");
     expect(shownFields()).toStrictEqual([...ipv4Fields, ...ipv6Fields]);
     // The primary family's fields come first.
     const v6First = screen.getByLabelText("IPv6 node addresses");
@@ -534,7 +534,7 @@ describe("the family switch", () => {
     const user = userEvent.setup();
     render(<Step />);
     expect(screen.getByLabelText("Pod range")).toHaveAttribute("placeholder", "10.244.0.0/16");
-    await user.selectOptions(screen.getByLabelText("Address families"), "IPv6 and IPv4");
+    await user.selectOptions(screen.getByLabelText("Address families"), "Dual stack, IPv6 primary");
     expect(screen.getByLabelText("Pod ranges")).toHaveAttribute("placeholder", "fd5e:4b1c:9a20::/56, 10.244.0.0/16");
     expect(screen.getByLabelText("Service ranges")).toHaveAttribute(
       "placeholder",

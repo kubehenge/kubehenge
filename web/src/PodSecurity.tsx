@@ -92,7 +92,7 @@ export function PodSecurityFields({
       <Field
         label="Pod Security Admission"
         hint={cis ? "Restricted under CIS hardening" : "Changing it replaces the control-plane nodes"}
-        info="Baseline blocks pods with privileged or host access. Restricted also blocks pods that run as root."
+        info="Kubernetes refuses pods that break the level. Baseline stops privileged and host-access pods, Restricted also root."
       >
         {(id) => (
           <select

@@ -26,7 +26,7 @@ describe("a cluster's address families", () => {
   it("are shown under Options, with nothing to change them", () => {
     expect(familiesRow({ ipFamilies: ["IPv6", "IPv4"] })).toStrictEqual({
       label: "Address families",
-      value: "IPv6 and IPv4",
+      value: "Dual stack, IPv6 primary",
       group: "Network",
     });
     expect(familiesRow({ ipFamilies: ["IPv6"] })?.value).toBe("IPv6");
@@ -37,7 +37,7 @@ describe("a cluster's address families", () => {
     const user = userEvent.setup();
     const onChoose = vi.fn<(choice: string) => void>();
     render(<FamiliesField value="ipv4" hint="Fixed once the cluster exists" onChoose={onChoose} />);
-    await user.selectOptions(screen.getByLabelText("Address families"), "IPv6 and IPv4");
+    await user.selectOptions(screen.getByLabelText("Address families"), "Dual stack, IPv6 primary");
     expect(onChoose).toHaveBeenCalledWith("ipv6-ipv4");
   });
 
