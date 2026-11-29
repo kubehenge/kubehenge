@@ -53,9 +53,10 @@ etcd_has() {
         jq -se --argjson n "$1" '[.[].spec.memberID | select(. != null and . != "")] | unique | length == $n' > /dev/null
 }
 
-# first_vm: the ID, SMBIOS UUID and MAC addresses of the management VM with the lowest ID.
+# first_vm: the ID, SMBIOS UUID and MAC addresses of the first node's VM. The module lists the VM IDs in node
+# order and picks them at random, so the first is not the lowest.
 first_vm() {
-    vmid=$(jq -r '.vm_ids | sort | .[0]' "${work}/objects.json")
+    vmid=$(jq -r '.vm_ids[0]' "${work}/objects.json")
     node=$(pve cluster/resources?type=vm | jq -r --argjson id "${vmid}" '.data[] | select(.vmid == $id) | .node')
     [ -n "${node}" ] || fail "VM ${vmid} is not on Proxmox VE"
     pve "nodes/${node}/qemu/${vmid}/config" | jq -c --argjson id "${vmid}" '{id: $id, smbios: .data.smbios1,
