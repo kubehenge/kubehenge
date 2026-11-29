@@ -24,7 +24,6 @@ import {
 import { applyStaged, fakeServer, held, reads, type Route } from "./fake-server";
 import { addressCount } from "./network";
 import type { Cluster, ClusterClass, ClusterHealth, Machine, NodeOSChoice } from "./types";
-import { dateOnly } from "./ui";
 
 const rke2: ClusterClass = {
   name: "kubehenge-rke2",
@@ -627,7 +626,7 @@ describe("clusters", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    const day = dateOnly("2026-10-12T12:00:00");
+    const day = new Date("2026-10-12T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" });
     await expect(
       screen.findByText(`The automatic upgrade to v1.37.1+rke2r1 waits, last requested ${day}.`),
     ).resolves.toBeInTheDocument();
