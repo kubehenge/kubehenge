@@ -1978,6 +1978,20 @@ fieldset.choices .check {
   min-inline-size: 24ch;
 }
 
+.grid.templates td[data-label="Build"] {
+  min-inline-size: 16ch;
+}
+
+/* A masked value with the button that shows it. */
+.reveal {
+  display: flex;
+  gap: 8px;
+}
+
+.reveal input {
+  flex: 1;
+}
+
 /* A row of a stacked grid is a card when its box is narrow: always on a phone. The cell without a
    label heads it, and every other cell is a line with its column's name before it. One action sits
    beside the heading, several go below the lines. */

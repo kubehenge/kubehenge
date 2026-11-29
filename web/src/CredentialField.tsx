@@ -102,12 +102,12 @@ function ValueInput({
     return input;
   }
   return (
-    <>
+    <span className="reveal">
       {input}
       <button type="button" aria-pressed={revealed} onClick={() => setRevealed(!revealed)}>
         {revealed ? "Hide" : "Show"}
       </button>
-    </>
+    </span>
   );
 }
 
