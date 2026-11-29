@@ -947,8 +947,7 @@ describe("the console", () => {
     // The worst of it shows on every view but Health, which lists it all.
     const strip = within(screen.getByRole("region", { name: "Needs attention" }));
     expect(strip.getByText("Add-on ingress: pending-install")).toHaveClass("status-warning");
-    expect(strip.getByText("2 more")).toBeInTheDocument();
-    expect(strip.getByRole("link", { name: "Health" })).toHaveAttribute("href", "/clusters/default/web/health");
+    expect(strip.getByRole("link", { name: "Health, 2 more" })).toHaveAttribute("href", "/clusters/default/web/health");
     const user = userEvent.setup({ delay: null });
     await user.click(tabs.getByRole("link", { name: "Health" }));
     expect(screen.queryByRole("region", { name: "Needs attention" })).not.toBeInTheDocument();
@@ -974,7 +973,7 @@ describe("the console", () => {
     const user = userEvent.setup({ delay: null });
     const { unmount } = render(<App />);
     const strip = within(await screen.findByRole("region", { name: "Needs attention" }));
-    expect(strip.getByRole("link", { name: "Health" })).toBeInTheDocument();
+    expect(strip.queryByRole("link", { name: "Health" })).not.toBeInTheDocument();
     await user.click(strip.getByRole("link", { name: "Machine" }));
     expect(window.location.pathname + window.location.search).toBe("/clusters/default/web/machines?machine=web-w-2");
     const row = await screen.findByRole("row", { name: /^web-w-2/u });

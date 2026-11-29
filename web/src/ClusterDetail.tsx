@@ -30,10 +30,10 @@ import {
   ErrorBox,
   ReadError,
   ReadSection,
-  Said,
   Status,
   Field,
   distributionName,
+  shortVersion,
   errorMessage,
   filled,
   pollCache,
@@ -190,16 +190,13 @@ function AttentionStrip({ cluster: c, view }: { cluster: Cluster; view: View }):
   return (
     <section className={`attention-strip attention-strip-${first.severity}`} aria-label="Needs attention">
       <Status state={severityState[first.severity]} text={first.what} />
-      {filled(first.message) && (
-        <Detail>
-          <Said text={first.message} />
-        </Detail>
+      {more > 0 || fix === undefined ? (
+        <Link to={health}>{more > 0 ? `Health, ${more} more` : "Health"}</Link>
+      ) : (
+        (fix.view !== view || filled(first.machine)) && (
+          <Link to={fix.to}>{fix.view === "machines" ? "Machine" : "Backups"}</Link>
+        )
       )}
-      {more > 0 && <span className="muted">{more} more</span>}
-      {fix !== undefined && (fix.view !== view || filled(first.machine)) && (
-        <Link to={fix.to}>{fix.view === "machines" ? "Machine" : "Backups"}</Link>
-      )}
-      {(fix?.view !== "backups" || more > 0) && <Link to={health}>Health</Link>}
     </section>
   );
 }
@@ -315,12 +312,14 @@ export function ClusterDetail({
     void loadHealth();
   }, []);
   // Fetched rather than linked, so that a refusal shows here instead of as a broken download.
-  const download = async (save: () => Promise<void>): Promise<void> => {
+  const download = async (save: () => Promise<void>): Promise<boolean> => {
     setDownloadError(undefined);
     try {
       await save();
+      return true;
     } catch (err) {
       setDownloadError(errorMessage(err));
+      return false;
     }
   };
   useIntent(c, { namespace, name }, (asked, intent) => {
@@ -552,32 +551,40 @@ function SupportBundleButton({
   download,
 }: {
   cluster: Cluster;
-  download: (save: () => Promise<void>) => Promise<void>;
+  download: (save: () => Promise<void>) => Promise<boolean>;
 }): JSX.Element | null {
   const [bundling, setBundling] = useState(false);
+  const [outcome, setOutcome] = useState<"saved" | "failed">();
   if (!c.allowed.kubeconfig) {
     return null;
   }
   const save = async (): Promise<void> => {
     setBundling(true);
+    setOutcome(undefined);
     try {
-      await download(async () => {
+      const ok = await download(async () => {
         saveFile(await api.supportBundle(c.namespace, c.name), bundleName(c.namespace, c.name));
       });
+      setOutcome(ok ? "saved" : "failed");
     } finally {
       setBundling(false);
     }
   };
   return (
-    <button
-      type="button"
-      disabled={bundling}
-      onClick={() => {
-        void save();
-      }}
-    >
-      {bundling ? "Writing bundle…" : "Support bundle"}
-    </button>
+    <>
+      <button
+        type="button"
+        disabled={bundling}
+        onClick={() => {
+          void save();
+        }}
+      >
+        {bundling ? "Preparing bundle…" : "Support bundle"}
+      </button>
+      {outcome !== undefined && (
+        <output className="muted">{outcome === "saved" ? "Bundle saved" : "Bundle failed"}</output>
+      )}
+    </>
   );
 }
 
@@ -588,13 +595,12 @@ function Facts({ cluster: c }: { cluster: Cluster }): JSX.Element {
   return (
     <p className="facts">
       <span>{distributionName(c.distribution)}</span>
-      <span className="id">{c.version}</span>
+      <span className="id">{shortVersion(c.version)}</span>
       {c.talos && <span className="id">Talos {c.talos.version}</span>}
       <span>
         {counted(c.controlPlane.desired, "control-plane node")}, {counted(c.workers.desired, "worker")}
       </span>
       {filled(c.endpoint) && <span className="id">{c.endpoint}</span>}
-      {c.namespace !== "default" && <span>namespace {c.namespace}</span>}
     </p>
   );
 }
@@ -882,14 +888,9 @@ function UpgradeDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () 
       {changing && (
         <ChecksList checks={checks} healthPath={clusterPath(c.namespace, c.name, "health")} label="Before upgrading" />
       )}
-      <UpgradeAddonChanges cluster={c} onClose={onClose} />
       <ErrorBox message={error} />
     </Dialog>
   );
-}
-
-function UpgradeAddonChanges({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
-  return <AddonChangesWaiting cluster={c} can={c.allowed.change && !c.deleting} why={whyNot(c)} onApplied={onClose} />;
 }
 
 // TalosNote says what the Talos release in the way holds back: versions it does not run, or the

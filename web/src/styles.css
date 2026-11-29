@@ -1261,7 +1261,6 @@ button.go {
 
 .step-detail {
   grid-column: 2 / -1;
-  font-family: var(--mono);
   font-size: 12.5px;
   color: var(--dim);
 }
@@ -1633,12 +1632,10 @@ h4.subsection {
 }
 
 .host-machine-name {
-  overflow: hidden;
-
+  min-inline-size: 0;
   font-family: var(--mono);
   font-size: 12.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .host-machine-role {
@@ -2057,8 +2054,8 @@ fieldset.choices .check {
   }
 }
 
-/* A grid of many columns stacks while its box is narrower than they need, so no column hides behind a scroll. */
-@container grid (width <= 1000px) {
+/* A grid of many columns stays a table down to a window about 1100px wide, and stacks below that. */
+@container grid (width <= 480px) {
   .grid.stack-wide,
   .grid.stack-wide tbody {
     display: block;

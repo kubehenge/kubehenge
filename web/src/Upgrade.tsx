@@ -398,6 +398,35 @@ export function ChecksList({
   label: string;
 }): JSX.Element {
   return (
+    <div className="preflight-verdict">
+      <Status state={verdict(checks).state} text={verdict(checks).text} />
+      <ChecksParts checks={checks} healthPath={healthPath} label={label} />
+    </div>
+  );
+}
+
+// verdict is the one line over the checks: the worst of them, so that no part reads clear beside another that does not.
+function verdict(checks: Check[]): { state: "ok" | "progress" | "warning" | "error"; text: string } {
+  const problems = checks.filter((ch) => ch.state === "warning" || ch.state === "error");
+  if (problems.length > 0) {
+    return {
+      state: problems.some((ch) => ch.state === "error") ? "error" : "warning",
+      text: `${problems.length} to look at`,
+    };
+  }
+  return stillChecking(checks) ? { state: "progress", text: "Checking…" } : { state: "ok", text: "No problems" };
+}
+
+function ChecksParts({
+  checks,
+  healthPath,
+  label,
+}: {
+  checks: Check[];
+  healthPath: string;
+  label: string;
+}): JSX.Element {
+  return (
     <dl className="preflight" aria-label={label}>
       {checks.map((ch) => (
         <div key={ch.what}>

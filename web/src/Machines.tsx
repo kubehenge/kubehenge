@@ -571,6 +571,7 @@ export function Placement({ cluster: c, failed = false }: { cluster: Cluster; fa
               <ul className="host-machines">
                 {h.machines.map((m) => {
                   const s = machineStatus(m, down(h), nodeOf.get(m.name));
+                  const full = m.node ?? m.name;
                   return (
                     <li key={m.name}>
                       <Link
@@ -579,7 +580,9 @@ export function Placement({ cluster: c, failed = false }: { cluster: Cluster; fa
                         label={`${m.node ?? m.name}, ${m.role === "control-plane" ? "control plane" : "worker"}, ${s.text}`}
                       >
                         <span className={`dot dot-${s.state}`} aria-hidden="true" />
-                        <span className="host-machine-name">{m.node ?? m.name}</span>
+                        <span className="host-machine-name" title={full}>
+                          {full.startsWith(`${c.name}-`) ? full.slice(c.name.length + 1) : full}
+                        </span>
                         <span className="host-machine-role">{m.role === "control-plane" ? "CP" : "W"}</span>
                       </Link>
                     </li>
