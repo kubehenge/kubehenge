@@ -180,9 +180,9 @@ func ReadyForReboot(record EtcdHealth, haveRecord bool, management *EtcdSet, now
 	var unknown string
 	switch {
 	case !haveRecord:
-		unknown = "The controller has not recorded the clusters' etcd members yet."
+		unknown = "The clusters' etcd members are not recorded yet."
 	case now.Sub(record.Checked) > EtcdHealthStale:
-		unknown = "The controller has not checked the clusters' etcd members since " + record.Checked.UTC().Format(time.RFC3339) + "."
+		unknown = "The clusters' etcd members were last checked " + record.Checked.UTC().Format("2006-01-02 15:04") + " UTC."
 	}
 	fleet := unknown
 	if fleet == "" {

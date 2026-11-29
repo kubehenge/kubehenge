@@ -447,6 +447,8 @@ func (f *demoFleet) templateLines() error {
 	add := func(t *templates.Template) {
 		f.templates = append(f.templates, pve.Member{
 			VMID: vmid, Node: f.data.ProxmoxNodes[vmid%len(f.data.ProxmoxNodes)], Type: memberQEMU, Name: t.Name, Template: 1, Tags: strings.Join(t.Tags, ";"),
+			// Builds record their hardware in the notes.
+			Notes: templates.Notes("", templates.DefaultHardware("x86-64-v2-AES"), nil),
 		})
 		vmid++
 	}

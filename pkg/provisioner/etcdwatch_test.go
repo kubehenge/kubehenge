@@ -393,7 +393,7 @@ func TestReadyForReboot(t *testing.T) {
 	// A record the controller has not kept up blocks as well, and so does none at all.
 	old := record
 	old.Checked = now.Add(-EtcdHealthStale - time.Second)
-	if r = ReadyForReboot(old, true, &management, now); r.Ready || !strings.Contains(r.Blocker, "has not checked") || r.For("pve4").Ready || r.For("pve1").Ready {
+	if r = ReadyForReboot(old, true, &management, now); r.Ready || !strings.Contains(r.Blocker, "last checked") || r.For("pve4").Ready || r.For("pve1").Ready {
 		t.Errorf("a stale record: %+v", r)
 	}
 	if r = ReadyForReboot(EtcdHealth{}, false, &management, now); r.Ready || !strings.Contains(r.Blocker, "not recorded") {
