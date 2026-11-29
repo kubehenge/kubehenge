@@ -197,7 +197,7 @@ function refreshSettings(f: SetupForm): NonNullable<ManagementSettings["template
     enabled: true,
     weekday: f.refreshWeekday,
     time: f.refreshTime,
-    timeZone: f.refreshTimeZone,
+    timeZone: f.refreshTimeZone.trim() || f.timeZone.trim() || "UTC",
   };
   if (f.refreshStorage) {
     r.storage = f.refreshStorage;
@@ -1387,7 +1387,7 @@ function refreshSummary(s: ManagementSettings): string {
   }
   const disks = filled(f.refreshStorage) ? f.refreshStorage : (s.workloadDatastores[0] ?? "first cluster storage");
   const parts = [
-    `${weekdayName(f.refreshWeekday)} ${f.refreshTime} ${f.refreshTimeZone}`,
+    `${weekdayName(f.refreshWeekday)} ${f.refreshTime} ${f.refreshTimeZone || s.timeZone || "UTC"}`,
     `on ${disks}`,
     filled(f.refreshAddress) ? f.refreshAddress : "DHCP",
   ];
@@ -2094,6 +2094,7 @@ function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: strin
               <input
                 id={id}
                 list={zonesId}
+                placeholder={form.timeZone || "UTC"}
                 autoComplete="off"
                 spellCheck={false}
                 value={form.refreshTimeZone}

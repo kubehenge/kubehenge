@@ -72,6 +72,45 @@ interface CredentialFieldProps {
   onRead?: ((read: boolean, set: boolean) => void) | undefined;
 }
 
+/** ValueInput is a value being typed. A masked one has a button that shows what was typed. */
+function ValueInput({
+  id,
+  plain,
+  value,
+  onChange,
+  onKeyDown,
+}: {
+  id: string;
+  plain: boolean;
+  value: string;
+  onChange: (v: string) => void;
+  onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void;
+}): JSX.Element {
+  const [revealed, setRevealed] = useState(false);
+  const input = (
+    <input
+      id={id}
+      type={plain || revealed ? "text" : "password"}
+      autoComplete={plain ? "off" : "new-password"}
+      spellCheck={false}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={onKeyDown}
+    />
+  );
+  if (plain) {
+    return input;
+  }
+  return (
+    <>
+      {input}
+      <button type="button" aria-pressed={revealed} onClick={() => setRevealed(!revealed)}>
+        {revealed ? "Hide" : "Show"}
+      </button>
+    </>
+  );
+}
+
 /**
  * StoredCredentialField stores, replaces or removes one credential: a cluster's, or with no cluster, the
  * one for every cluster. What is typed goes to the server and never comes back. The field shows
@@ -172,13 +211,11 @@ function StoredCredentialField({
               }
             >
               {(id) => (
-                <input
+                <ValueInput
                   id={id}
-                  type={k.plain === true ? "text" : "password"}
-                  autoComplete={k.plain === true ? "off" : "new-password"}
-                  spellCheck={false}
+                  plain={k.plain === true}
                   value={values[k.key] ?? ""}
-                  onChange={(e) => setValues({ ...values, [k.key]: e.target.value })}
+                  onChange={(v) => setValues({ ...values, [k.key]: v })}
                   onKeyDown={onKeyDown}
                 />
               )}

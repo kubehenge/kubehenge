@@ -1973,6 +1973,11 @@ fieldset.choices .check {
   vertical-align: middle;
 }
 
+/* A template's name and id stay on two lines at most. */
+.grid.templates td:first-child {
+  min-inline-size: 24ch;
+}
+
 /* A row of a stacked grid is a card when its box is narrow: always on a phone. The cell without a
    label heads it, and every other cell is a line with its column's name before it. One action sits
    beside the heading, several go below the lines. */

@@ -9,13 +9,28 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 )
 
 // versionFlag is the flag and the API field that carry the Kubernetes version.
 const versionFlag = "version"
+
+var isoDate = regexp.MustCompile(`\d{4}-\d{2}-\d{2}`)
+
+// localDates writes the dates in the interface's text, which keeps them as 2026-10-13, as the
+// interface writes a date: 13 Oct 2026.
+func localDates(text string) string {
+	return isoDate.ReplaceAllStringFunc(text, func(day string) string {
+		if t, err := time.Parse(time.DateOnly, day); err == nil {
+			return t.Format("2 Jan 2006")
+		}
+		return day
+	})
+}
 
 // upgradeChecks is what the interface found an upgrade would run into inside the cluster.
 type upgradeChecks struct {
@@ -69,7 +84,7 @@ listed holds the automatic upgrade again.`,
 			}
 			out := cmd.OutOrStdout()
 			for _, line := range found.Lines {
-				_, _ = fmt.Fprintf(out, "  - %s\n", line)
+				_, _ = fmt.Fprintf(out, "  - %s\n", localDates(line))
 			}
 			_, _ = fmt.Fprintf(out, "accepted for the automatic upgrade of %s to %s\n", args[0], version)
 			return nil
@@ -98,7 +113,7 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 	if len(found.Lines) > 0 {
 		_, _ = fmt.Fprintf(out, "Upgrading %s to %s would run into:\n", name, version)
 		for _, line := range found.Lines {
-			_, _ = fmt.Fprintf(out, "  - %s\n", line)
+			_, _ = fmt.Fprintf(out, "  - %s\n", localDates(line))
 		}
 		if !goOn() {
 			return errors.New("upgrade cancelled: add --yes to go past the list")
