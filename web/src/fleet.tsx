@@ -54,6 +54,21 @@ const FleetContext = createContext<Fleet | null>(null);
 
 export const fleetKey = (c: { namespace: string; name: string }): string => `${c.namespace}/${c.name}`;
 
+interface Named {
+  namespace: string;
+  name: string;
+}
+
+/** clusterLabel names a cluster as people say it: the name, with its namespace only where another cluster shares the name. */
+export const clusterLabel = (c: Named, all: readonly Named[] | undefined): string =>
+  all?.some((o) => o.name === c.name && o.namespace !== c.namespace) === true ? fleetKey(c) : c.name;
+
+/** useClusterLabel is clusterLabel over the fleet the page reads. */
+export function useClusterLabel(): (c: Named) => string {
+  const clusters = use(FleetContext)?.clusters;
+  return (c) => clusterLabel(c, clusters);
+}
+
 // The fleet as this tab last read it, shown at once after a refresh.
 const keptClusters = keptCache<Cluster[]>("clusters");
 const keptHealth = keptCache<FleetHealth[]>("fleet-health");
@@ -518,6 +533,7 @@ export function FleetRail({
   onCreate: () => void;
 }): JSX.Element {
   const fleet = useFleet();
+  const label = useClusterLabel();
   const list =
     fleet?.clusters === undefined
       ? undefined
@@ -552,15 +568,15 @@ export function FleetRail({
       {list !== undefined &&
         groups.map((g) => {
           const { group } = g;
-          const label = groupLabel(g, failed || fleet?.health !== undefined);
+          const heading = groupLabel(g, failed || fleet?.health !== undefined);
           const members = list.filter((m) => m.standing.group === group);
           if (members.length === 0) {
             return null;
           }
           return (
-            <section key={group} className={`rail-group rail-${group}`} aria-label={label}>
+            <section key={group} className={`rail-group rail-${group}`} aria-label={heading}>
               <h3>
-                {label} <span className="count">{members.length}</span>
+                {heading} <span className="count">{members.length}</span>
               </h3>
               <ul>
                 {members.map(({ cluster: c, standing: s }) => (
@@ -571,10 +587,7 @@ export function FleetRail({
                       current={current?.namespace === c.namespace && current.name === c.name}
                     >
                       <span className={`dot dot-${s.state}`} aria-hidden="true" />
-                      <span className="rail-name">
-                        {c.namespace !== "default" && <span className="ns">{c.namespace}/</span>}
-                        {c.name}
-                      </span>
+                      <span className="rail-name">{label(c)}</span>
                       <span className="rail-why">{s.reason}</span>
                     </Link>
                   </li>

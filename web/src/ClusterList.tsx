@@ -10,6 +10,7 @@ import {
   groups,
   healthReadAt,
   ranked,
+  useClusterLabel,
   useFleet,
   type Group,
   type Standing,
@@ -18,7 +19,7 @@ import { FleetBackupWarning } from "./ManagementRecovery";
 import { score } from "./Palette";
 import { Link, navigate } from "./router";
 import type { Cluster, FleetHealth } from "./types";
-import { dateTime, ReadError, Skeleton, Status, age, distributionName, filled, unknownCount } from "./ui";
+import { dateTime, ReadError, Skeleton, Status, age, distributionName, filled, shortVersion, unknownCount } from "./ui";
 
 // The privilege creating a cluster needs, as Proxmox VE names it.
 const createNeeds = "Creating clusters needs VM.Allocate on the workload pool.";
@@ -321,6 +322,7 @@ function ClusterTable({
   onSort: (s: Sort) => void;
 }): JSX.Element {
   const { drawn, more, end } = useTablePages(rows.length);
+  const label = useClusterLabel();
   const left = rows.length - drawn;
   return (
     <div className="fleet-table">
@@ -339,12 +341,13 @@ function ClusterTable({
         <tbody>
           {rows.slice(0, drawn).map(({ cluster: c, standing: s }) => {
             const id = `${c.namespace}/${c.name}`;
+            const shown = label(c);
             return (
               <tr key={id}>
+                {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the link holds the cluster's name */}
                 <td className="id fleet-name">
                   <span title={id}>
-                    {c.namespace !== "default" && <span className="muted">{c.namespace}/</span>}
-                    <Link to={clusterPath(c.namespace, c.name)}>{c.name}</Link>
+                    <Link to={clusterPath(c.namespace, c.name)}>{shown}</Link>
                   </span>
                 </td>
                 <td className="state fleet-status">
@@ -352,7 +355,7 @@ function ClusterTable({
                   {s.group !== "healthy" && s.reason !== s.verdict && <div className="hint">{s.reason}</div>}
                 </td>
                 <td className="nowrap fleet-version">
-                  <span className="id">{c.version}</span>
+                  <span className="id">{shortVersion(c.version)}</span>
                   <div className="hint">
                     {distributionName(c.distribution)}
                     {c.talos && ` ${c.talos.version}`}

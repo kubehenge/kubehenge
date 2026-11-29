@@ -2,6 +2,7 @@ import { useState, type JSX } from "react";
 
 import { api } from "./api";
 import { clusterPath } from "./cluster-paths";
+import { useClusterLabel } from "./fleet";
 import { Link } from "./router";
 import type { Activity, ActivityEntry, HealthEvent, HealthSection } from "./types";
 import { dateTime, age, Detail, ErrorBox, filled, pollIdle, Said, Skeleton, Status, usePoll, ReadError } from "./ui";
@@ -146,8 +147,9 @@ function Details({ details }: { details: Record<string, string> | undefined }): 
 }
 
 function ClusterLink({ at }: { at: string }): JSX.Element {
+  const label = useClusterLabel();
   const [namespace = "", name = ""] = at.split("/");
-  return <Link to={clusterPath(namespace, name)}>{name}</Link>;
+  return <Link to={clusterPath(namespace, name)}>{label({ namespace, name })}</Link>;
 }
 
 function Events({ events }: { events: HealthSection<HealthEvent> }): JSX.Element {

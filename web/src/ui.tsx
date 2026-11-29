@@ -63,6 +63,9 @@ const distributionNames: Record<string, string> = { rke2: "RKE2", k3s: "k3s", ku
 /** distributionName is how a distribution is written for people: RKE2, k3s, kubeadm, Talos. */
 export const distributionName = (d: string): string => distributionNames[d] ?? d;
 
+/** shortVersion is a Kubernetes version without its distribution's build, so every distribution reads alike: v1.37.1. */
+export const shortVersion = (v: string): string => v.replace(/\+.*$/u, "");
+
 const cniNames: Record<string, string> = { cilium: "Cilium", calico: "Calico", canal: "Canal", flannel: "Flannel" };
 
 /** cniName is how a pod network is written for people: Cilium, Calico, Canal, Flannel. */

@@ -2,7 +2,7 @@ import { useState, type JSX } from "react";
 
 import { api } from "./api";
 import { clusterPath } from "./cluster-paths";
-import { useFleet } from "./fleet";
+import { useClusterLabel, useFleet } from "./fleet";
 import { Link } from "./router";
 import { TryAgain } from "./RunAgain";
 import { runTitle, runView } from "./Runs";
@@ -86,11 +86,7 @@ export function RunPage({ id }: { id: string }): JSX.Element {
           </h2>
           <p className="facts">
             <span>
-              {run.cluster === undefined ? (
-                "Appliance"
-              ) : (
-                <Link to={clusterPath(run.namespace ?? "", run.cluster, "")}>{run.cluster}</Link>
-              )}
+              <RunCluster run={run} />
             </span>
             {run.by !== undefined && <span>by {run.by}</span>}
             {run.started !== undefined && <span>started {age(run.started)} ago</span>}
@@ -122,6 +118,16 @@ export function RunPage({ id }: { id: string }): JSX.Element {
       <RunLog run={run} />
     </section>
   );
+}
+
+// RunCluster names the cluster a run is for, or the appliance when it is for none.
+function RunCluster({ run }: { run: RunInfo }): JSX.Element {
+  const label = useClusterLabel();
+  if (run.cluster === undefined) {
+    return <>Appliance</>;
+  }
+  const namespace = run.namespace ?? "";
+  return <Link to={clusterPath(namespace, run.cluster, "")}>{label({ namespace, name: run.cluster })}</Link>;
 }
 
 // RunLog is whichever log a run's kind keeps.
