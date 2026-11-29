@@ -96,6 +96,8 @@ export function fromCluster(c: Cluster, entered: Pick<Form, "name" | "namespace"
   const v = c.variables;
   const base = newForm();
   const lb = loadBalancerOf(v["loadBalancer"]);
+  // A cluster that never set the firewall variable has the class's default, which is on.
+  const fw = v["firewall"] === undefined ? undefined : firewallOf(v["firewall"]);
   const autoscaling = c.workerPools.find((p) => p.autoscaling !== undefined)?.autoscaling;
   return {
     ...base,
@@ -113,9 +115,9 @@ export function fromCluster(c: Cluster, entered: Pick<Form, "name" | "namespace"
     workerTimeouts: entryOf(c.workerPools[0]?.timeouts ?? {}),
     ...networkFieldsOf(v["network"], base),
     securityGroups: (texts(v["securityGroups"]) ?? []).join(", "),
-    firewall: firewallOf(v["firewall"]).on,
-    firewallServing: firewallOf(v["firewall"]).serving,
-    firewallPorts: firewallOf(v["firewall"]).ports,
+    firewall: fw?.on ?? base.firewall,
+    firewallServing: fw?.serving ?? base.firewallServing,
+    firewallPorts: fw?.ports ?? base.firewallPorts,
     loadBalancer: lb.implementation,
     loadBalancerMode: lb.mode,
     loadBalancerAsn: lb.asn,
