@@ -1848,9 +1848,7 @@ function HAChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
         />{" "}
         Spread control-plane VMs
       </label>
-      <Info about="Proxmox VE HA">
-        Needs shared storage. VMs restart on another node if theirs fails.
-      </Info>
+      <Info about="Proxmox VE HA">Needs shared storage. VMs restart on another node if theirs fails.</Info>
       <p className="hint" id={hint}>
         Gives a root shell on every node, through Sys.Console on /.
       </p>
@@ -1893,9 +1891,7 @@ function HeadlampChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element 
         />{" "}
         Sign in as cluster-admin
       </label>
-      <Info about="Headlamp sign-in">
-        Gives full admin on each cluster in Headlamp. Off removes that access.
-      </Info>
+      <Info about="Headlamp sign-in">Gives full admin on each cluster in Headlamp. Off removes that access.</Info>
       <p className="hint" id={hint}>
         Kubeconfig holders open clusters in Headlamp as cluster-admin.
       </p>
@@ -1917,9 +1913,7 @@ function HeadlampActionsChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.E
         />{" "}
         Helm and Prometheus charts
       </label>
-      <Info about="Headlamp actions">
-        Only setup administrators add Helm repositories.
-      </Info>
+      <Info about="Headlamp actions">Only setup administrators add Helm repositories.</Info>
       <p className="hint" id={hint}>
         Users manage Helm releases with their own cluster credentials.
       </p>
@@ -2040,7 +2034,9 @@ function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: strin
           </Field>
           <datalist id={zonesId}>
             {timeZones(form.refreshTimeZone).map((z) => (
-              <option key={z} value={z} />
+              <option key={z} value={z}>
+                {z}
+              </option>
             ))}
           </datalist>
           <Field label="Template disks">
@@ -2148,8 +2144,8 @@ function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: strin
             Build kubeadm patches
           </label>
           <Info about="kubeadm patches">
-            Builds the newest patch of each Kubernetes version in use and the next one. Off, clusters get only versions you
-            build.
+            Builds the newest patch of each Kubernetes version in use and the next one. Off, clusters get only versions
+            you build.
           </Info>
         </>
       )}
@@ -2560,6 +2556,14 @@ const zoneOf = (zones: Record<string, string>, chosen: string[]): string => zone
 // the nodes' and one more for the template build.
 const addressesToFind = (manage: boolean, count: number): number => (manage ? 0 : count + 1);
 
+// refreshZoneProblem is the template refresh's time zone when it is none the browser lists or one of
+// the extra ones, which it may not list: the node's and the saved one.
+function refreshZoneProblem(f: SetupForm, nodeZone: string, status: SetupStatus): SetupProblems {
+  const saved = status.settings?.templateRefresh?.timeZone ?? "";
+  const known = !f.refresh || [nodeZone, saved, ...timeZones("")].includes(f.refreshTimeZone.trim());
+  return known ? {} : { refreshTimeZone: "Choose a time zone from the list." };
+}
+
 // useOpenAtTop scrolls to the top of a step shown after another and focuses its heading. A field with
 // a problem takes the focus after it.
 function useOpenAtTop(step: SetupStep, heading: RefObject<HTMLElement | null>): void {
@@ -2702,17 +2706,12 @@ function SetupWizard({
   const asks = status.passphrase === true;
   const setupSteps: readonly SetupStep[] = asks ? allSetupSteps : allSetupSteps.filter((s) => s !== "Passphrase");
   const zoneProblem = useTimeZoneProblem(effective.timeZone);
-  // The node's zone and the saved one count as known, since the browser may not list them.
-  const refreshZone = effective.refreshTimeZone.trim();
-  const refreshZoneKnown =
-    !form.refresh ||
-    refreshZone === status.settings?.templateRefresh?.timeZone ||
-    timeZones(zoneOf(zoneByNode, form.nodes)).includes(refreshZone);
+  const refreshZone = refreshZoneProblem(effective, zoneOf(zoneByNode, form.nodes), status);
   const byField = {
     ...setupFieldProblems(effective, asks, fixed),
     ...gone,
     ...(zoneProblem === undefined ? {} : { timeZone: zoneProblem }),
-    ...(refreshZoneKnown ? {} : { refreshTimeZone: "Choose a time zone from the list." }),
+    ...refreshZone,
   };
   const problemsIn = (s: SetupStep): boolean => stepFields[s].some((k) => byField[k] !== undefined);
   const index = setupSteps.indexOf(step);
@@ -3465,12 +3464,7 @@ function setupFields({
         </Field>
         <Field label="MTU" hint="Optional" error={shown("mtu")}>
           {(id) => (
-            <input
-              id={id}
-              inputMode="numeric"
-              value={form.mtu}
-              onChange={(e) => set("mtu", e.target.value.trim())}
-            />
+            <input id={id} inputMode="numeric" value={form.mtu} onChange={(e) => set("mtu", e.target.value.trim())} />
           )}
         </Field>
         <FamiliesField
@@ -3525,11 +3519,7 @@ function setupFields({
         </Field>
         <Field label="Search domains" hint="Separated by commas" error={shown("searchDomains")}>
           {(id) => (
-            <input
-              id={id}
-              value={effective.searchDomains}
-              onChange={(e) => set("searchDomains", e.target.value)}
-            />
+            <input id={id} value={effective.searchDomains} onChange={(e) => set("searchDomains", e.target.value)} />
           )}
         </Field>
         <Field
