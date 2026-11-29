@@ -38,6 +38,7 @@ import {
   egressProblems,
   egressText,
   egressVariable,
+  hasManagementProxy,
   newEgress,
   type EgressChoice,
   type EgressField,
@@ -378,9 +379,7 @@ export const versionExamples: Record<string, string> = {
   talos: "v1.36.5",
 };
 
-/** hasManagementProxy says whether the management side has a proxy that a cluster takes unless it names its own. */
-export const hasManagementProxy = (c: ClusterClass | undefined): boolean =>
-  c?.annotations?.["kubehenge.dev/management-proxy"] === "true";
+export { hasManagementProxy } from "./EgressProxy";
 
 // nodeNamePrefixVariable names the cluster's VMs and nodes in place of its name.
 export const nodeNamePrefixVariable = "nodeNamePrefix";

@@ -1,8 +1,8 @@
 import { useId, useState, type JSX } from "react";
 
 import { list } from "./network";
-import type { Cluster } from "./types";
-import { Dialog, ErrorBox, Field, Info, filled, stageLabel, useChange } from "./ui";
+import type { Cluster, ClusterClass } from "./types";
+import { Dialog, ErrorBox, Field, Info, filled, stageLabel, useChange, useClasses } from "./ui";
 import { flag, record, text, texts } from "./values";
 
 /** Where the add-ons that reach beyond a cluster send their traffic. */
@@ -50,6 +50,10 @@ export function egressVariable(e: EgressChoice): Record<string, unknown> | undef
   }
   return v;
 }
+
+/** hasManagementProxy says whether the management side has a proxy that a cluster takes unless it names its own. */
+export const hasManagementProxy = (c: ClusterClass | undefined): boolean =>
+  c?.annotations?.["kubehenge.dev/management-proxy"] === "true";
 
 /** egressText says in a line where the nodes' and the add-ons' traffic goes. */
 export function egressText(e: EgressChoice, managementProxy = true): string {
@@ -179,6 +183,9 @@ export function EgressFields({
 
 export function EgressDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   const current = egressOf(c.variables["egressProxy"]);
+  const classes = useClasses().data;
+  // Until the classes are read, the choice offered is the one the cluster holds.
+  const managementProxy = classes === undefined ? true : hasManagementProxy(classes.find((k) => k.name === c.class));
   const [value, setValue] = useState(current);
   // A problem shows once its field was edited or Save was pressed, as the wizard's fields do.
   const [touched, setTouched] = useState<ReadonlySet<EgressField>>(new Set());
@@ -228,7 +235,7 @@ export function EgressDialog({ cluster: c, onClose }: { cluster: Cluster; onClos
         </>
       }
     >
-      <EgressFields value={value} onChange={edit} problems={problems} />
+      <EgressFields value={value} onChange={edit} problems={problems} managementProxy={managementProxy} />
       <ErrorBox message={error} />
     </Dialog>
   );

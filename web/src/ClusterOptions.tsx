@@ -7,7 +7,7 @@ import { ClusterMeshDialog, meshText, runsCilium } from "./ClusterMesh";
 import { UpgradesDialog, describe, inZone, refreshesNodes, upgradePolicy } from "./ClusterUpgrades";
 import { CredentialField } from "./CredentialField";
 import { csiOn, csiWith, snapshotsOn, useCSIOffer, useSnapshotsOffer } from "./CsiPlugin";
-import { EgressDialog, egressOf, egressText } from "./EgressProxy";
+import { EgressDialog, egressOf, egressText, hasManagementProxy } from "./EgressProxy";
 import { EtcdDialog, etcdQuotaOf, etcdText } from "./EtcdSize";
 import { clusterFirewallText, FirewallDialog } from "./Firewall";
 import { GitOpsDialog, gitOpsOf, gitOpsText } from "./GitOps";
@@ -230,6 +230,8 @@ export interface Offered {
   /** What keeps the CSI plugin's newest release or volume snapshots from being switched on. */
   csiProblem?: string | undefined;
   snapshotsProblem?: string | undefined;
+  /** Whether the cluster's class has a management proxy to offer, undefined while unknown. */
+  managementProxy?: boolean | undefined;
   /** The management cluster's release mirror, empty for GitHub, undefined while unknown. */
   releaseMirror?: string | undefined;
   /** The zone an upgrade window naming none runs in, UTC while unknown. */
@@ -266,6 +268,7 @@ export function useOffered(c: Cluster): Offered {
     csiProblem: csi.problem,
     snapshotsProblem: snapshots.problem,
     releaseMirror,
+    managementProxy: classes === undefined ? undefined : hasManagementProxy(classes.find((k) => k.name === c.class)),
   };
 }
 
@@ -485,7 +488,7 @@ export function optionRows<A extends string = never>(
     },
     {
       label: "Egress proxy",
-      value: egressText(egressOf(c.variables["egressProxy"])),
+      value: egressText(egressOf(c.variables["egressProxy"]), offered.managementProxy ?? true),
       group: "Network",
       action: "egressProxy",
       name: "the egress proxy",
