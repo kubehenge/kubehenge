@@ -273,7 +273,7 @@ Sign in with a Proxmox VE account of any realm: Proxmox VE, PAM, LDAP, Active Di
 
 ### Realms and second factors
 
-- **Realm and password.** Choose the realm, or type `user@realm` as the user name.
+- **Realm and password.** Choose the realm.
 - **Second factor.** An account with TOTP, Yubico OTP or recovery keys is asked for one.
   - WebAuthn keys are bound to Proxmox VE's own address and do not work here. Their users choose **Use API token** and give a Proxmox VE API token (`user@realm!name` and its secret).
 - **OpenID realms** return from the identity provider to `https://<appliance>/api/openid/callback`, which the provider needs as a redirect URL. Install with `--name`, since many providers refuse a bare IP.

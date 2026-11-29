@@ -26,6 +26,12 @@ function rememberedRealm(): string | null {
   }
 }
 
+// emptyMessage is what a field says once a sign-in was tried with it empty.
+const emptyMessage = (tried: boolean, value: string, what: string): string | undefined =>
+  tried && value === "" ? `Enter a ${what}` : undefined;
+
+const ready = (username: string, password: string): boolean => username.trim() !== "" && password !== "";
+
 // The fields follow Proxmox VE's own sign-in dialog: user name, password, then realm.
 export function SignIn({
   onSignedIn,
@@ -43,6 +49,8 @@ export function SignIn({
   // answers only on Proxmox VE's own page.
   const [byToken, setByToken] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Set by a submit with a field empty, so its message shows from then on.
+  const [tried, setTried] = useState(false);
   // An OpenID sign-in that failed comes back with its reason.
   const [error, setError] = useState<string | undefined>(
     () => new URLSearchParams(window.location.search).get("signin-error") ?? undefined,
@@ -116,9 +124,13 @@ export function SignIn({
         {!factor && byToken && <TokenForm onSignedIn={onSignedIn} onCancel={() => setByToken(false)} />}
         {!factor && !byToken && (
           <form
+            noValidate
             onSubmit={(ev: SubmitEvent<HTMLFormElement>) => {
               ev.preventDefault();
-              void submit();
+              setTried(true);
+              if (ready(username, password)) {
+                void submit();
+              }
             }}
           >
             <p className="muted">Sign in with Proxmox VE</p>
@@ -144,7 +156,7 @@ export function SignIn({
             )}
             {passwordForm && (
               <>
-                <Field label="User name" hint="or user@realm">
+                <Field label="User name" error={emptyMessage(tried, username.trim(), "user name")}>
                   {(id) => (
                     <input
                       id={id}
@@ -156,7 +168,7 @@ export function SignIn({
                     />
                   )}
                 </Field>
-                <Field label="Password">
+                <Field label="Password" error={emptyMessage(tried, password, "password")}>
                   {(id) => (
                     <input
                       id={id}
