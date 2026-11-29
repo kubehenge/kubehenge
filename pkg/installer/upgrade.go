@@ -435,7 +435,11 @@ func (r *Runner) Upgrade(ctx context.Context, out io.Writer) (*Result, error) {
 	if c.NoTrustedProxy {
 		proxies = optNone
 	}
-	reason, err := r.inCT(ctx, "flock", "-n", "-E", "75", "/var/lib/kubehenge", "sh", "-c", upgradeScript, "sh", "", c.CTID, plan.insecure, units, plan.newURL, proxies)
+	timeServers := ""
+	if r.S.Facts != nil {
+		timeServers = strings.Join(r.S.Facts.TimeServers, ",")
+	}
+	reason, err := r.inCT(ctx, "flock", "-n", "-E", "75", "/var/lib/kubehenge", "sh", "-c", upgradeScript, "sh", "", c.CTID, plan.insecure, units, plan.newURL, proxies, timeServers)
 	if err != nil {
 		return nil, r.upgradeFailure(ctx, err, strings.TrimSpace(reason), installed)
 	}
