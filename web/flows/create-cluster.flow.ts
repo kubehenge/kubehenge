@@ -82,6 +82,8 @@ test("creates a cluster through each step to the confirmation", async ({ page, p
     await page.getByRole("button", { name: "Next" }).click();
     await expect(stepButton(page, step)).toHaveAttribute("aria-current", "step");
     await expect(page.getByText(shows).first()).toBeVisible();
+    // Each step opens with the card's heading in view.
+    await expect(page.getByRole("heading", { name: "Create cluster" })).toBeInViewport();
     if (step === "Network") {
       // Next holds until the free addresses are in and the API address is picked.
       await expect(page.getByLabel("API address")).toHaveValue("10.20.70.61");

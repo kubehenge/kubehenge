@@ -1179,8 +1179,8 @@ export function useChange(
 }
 
 /**
- * useOpenAtTop scrolls to the step tabs when another step shows, so they stay in view, and focuses
- * the step's heading. A field with a problem takes the focus after it.
+ * useOpenAtTop scrolls to the top of the card holding the step tabs when another step shows, so its
+ * heading and the tabs stay in view, and focuses the step's heading. A field with a problem takes the focus after it.
  */
 export function useOpenAtTop(
   step: string,
@@ -1191,7 +1191,7 @@ export function useOpenAtTop(
   useEffect(() => {
     if (shown.current !== step) {
       shown.current = step;
-      tabs.current?.scrollIntoView({ block: "start" });
+      (tabs.current?.closest(".panel, .box") ?? tabs.current)?.scrollIntoView({ block: "start" });
       heading.current?.focus({ preventScroll: true });
     }
   }, [step, tabs, heading]);

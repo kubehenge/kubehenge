@@ -2789,6 +2789,8 @@ fieldset.choices .check {
   flex-wrap: wrap;
   gap: 0 6px;
   justify-content: space-between;
+
+  max-inline-size: none;
 }
 
 .hint > .info-toggle {
@@ -2797,6 +2799,7 @@ fieldset.choices .check {
 
 .hint > .info-text {
   flex-basis: 100%;
+  max-inline-size: none;
 }
 
 /* A small round "?", level with the label's first line, quiet until wanted. */
