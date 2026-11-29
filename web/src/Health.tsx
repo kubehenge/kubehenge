@@ -31,6 +31,7 @@ import {
   BreakableText,
   Detail,
   Dialog,
+  ErrorText,
   Field,
   ReadError,
   Status,
@@ -386,7 +387,11 @@ function AcceptUpgrade({
       >
         Upgrade anyway
       </button>
-      {filled(error) && <div className="hint">{error}</div>}
+      {filled(error) && (
+        <div className="hint">
+          <ErrorText message={error} />
+        </div>
+      )}
     </>
   );
 }
