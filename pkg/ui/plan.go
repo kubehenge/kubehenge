@@ -108,6 +108,9 @@ func classNamespace(ref, cluster string) string {
 // settingVersion names the change of Kubernetes version among a change's settings.
 const settingVersion = "version"
 
+// settingPaused names the pause or resume of a cluster among a change's settings.
+const settingPaused = "paused"
+
 // planned are the settings a change sets to something new, in the order the request names them.
 func planned(ch *changed, reach map[string]provisioner.MachineReach) []plannedChange {
 	out := []plannedChange{}
@@ -117,6 +120,9 @@ func planned(ch *changed, reach map[string]provisioner.MachineReach) []plannedCh
 	}
 	if n := ch.req.ControlPlaneReplicas; n != nil && (before.ControlPlane.Replicas == nil || *n != *before.ControlPlane.Replicas) {
 		out = append(out, plannedChange{Setting: "controlPlaneReplicas", Effect: effectScales})
+	}
+	if p := ch.req.Paused; p != nil && *p != ptr.Deref(ch.before.Spec.Paused, false) {
+		out = append(out, plannedChange{Setting: settingPaused, Effect: effectNone})
 	}
 	if len(ch.req.WorkerPools) > 0 {
 		out = append(out, plannedChange{Setting: "workerPools", Effect: effectScales})

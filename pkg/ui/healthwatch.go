@@ -145,7 +145,7 @@ func versionAttention(c *clusterv1.Cluster, a *attention) {
 		a.add(severityWarning, sectionControlPlane, outOfSupportWhat, cond.Message, cond.LastTransitionTime.Time)
 	}
 	if cond := trueCondition(c, provisioner.AutoUpgradeSkippedCondition); cond != nil {
-		a.add(severityWarning, sectionClusterAPI, "Automatic upgrade skipped", cond.Message, cond.LastTransitionTime.Time)
+		a.add(severityWarning, sectionClusterAPI, "Automatic upgrade waiting", cond.Message, cond.LastTransitionTime.Time)
 		(*a)[len(*a)-1].Accept = provisioner.SkippedTarget(cond.Message)
 	}
 }

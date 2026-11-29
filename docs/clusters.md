@@ -2072,7 +2072,7 @@ An administrator can let cluster creators choose among more namespaces than `clu
 
 ## From the command line
 
-`kubehenge cluster` lists, creates, scales, upgrades and deletes clusters through the interface, as the user `kubehenge login` signed in. That user is held to the privileges above. A Proxmox VE API token with privilege separation holds only what both it and its user are given. A token without it holds its user's. A token revoked in Proxmox VE stops working within a minute.
+`kubehenge cluster` lists, creates, scales, upgrades, pauses and deletes clusters through the interface, as the user `kubehenge login` signed in. That user is held to the privileges above. A Proxmox VE API token with privilege separation holds only what both it and its user are given. A token without it holds its user's. A token revoked in Proxmox VE stops working within a minute.
 
 ```sh
 kubehenge login https://kubehenge.example.org --token-file ~/kubehenge-token
@@ -2082,6 +2082,8 @@ kubehenge cluster scale web --control-planes 3 --workers workers=5
 kubehenge cluster timeouts web --control-planes drain=30m,detach=10m --pool workers=drain=1h
 kubehenge cluster update web --host-outage-grace-minutes 60 --label team=web
 kubehenge cluster upgrade web --version v1.37.1
+kubehenge cluster pause web
+kubehenge cluster resume web
 kubehenge cluster kubeconfig web > web.kubeconfig
 kubehenge cluster get web
 kubehenge cluster machine cordon web web-md-0-x7k2p

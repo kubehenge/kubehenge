@@ -22,6 +22,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/retry"
+	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -268,11 +269,14 @@ type clusterView struct {
 	Distribution string `json:"distribution"`
 	Version      string `json:"version"`
 	// Running is the version the cluster runs now, while it upgrades to Version.
-	Running      string                     `json:"running,omitempty"`
-	Created      time.Time                  `json:"created"`
-	CreatedBy    string                     `json:"createdBy,omitempty"`
-	AutoUpgraded string                     `json:"autoUpgraded,omitempty"`
-	Deleting     bool                       `json:"deleting"`
+	Running      string    `json:"running,omitempty"`
+	Created      time.Time `json:"created"`
+	CreatedBy    string    `json:"createdBy,omitempty"`
+	AutoUpgraded string    `json:"autoUpgraded,omitempty"`
+	Deleting     bool      `json:"deleting"`
+	// Paused is whether Cluster API has stopped reconciling the cluster, so that nothing upgrades,
+	// renews certificates or replaces machines.
+	Paused       bool                       `json:"paused"`
 	Phase        string                     `json:"phase"`
 	Available    bool                       `json:"available"`
 	Conditions   []conditionView            `json:"conditions"`
@@ -475,6 +479,7 @@ func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, m
 		Distribution: dist,
 		Version:      c.Spec.Topology.Version,
 		Generation:   c.Generation,
+		Paused:       ptr.Deref(c.Spec.Paused, false),
 		Created:      c.CreationTimestamp.Time,
 		CreatedBy:    c.Annotations[createdBy],
 		AutoUpgraded: c.Annotations[autoUpgraded],
@@ -514,7 +519,10 @@ func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, m
 	v.ControllerError, v.Stalled = controllerError(c), stalled(c)
 	if cp := c.Status.ControlPlane; cp != nil {
 		v.ControlPlane = replicas(cp.DesiredReplicas, cp.ReadyReplicas, cp.AvailableReplicas, cp.UpToDateReplicas)
-	} else if r := c.Spec.Topology.ControlPlane.Replicas; r != nil {
+	}
+	// What the spec asks for is what the cluster is to have, so that a plan shows the change it makes
+	// before the status follows.
+	if r := c.Spec.Topology.ControlPlane.Replicas; r != nil {
 		v.ControlPlane.Desired = *r
 	}
 	if ws := c.Status.Workers; ws != nil {
@@ -1294,6 +1302,8 @@ func installsRancher(raw json.RawMessage) bool {
 type changeRequest struct {
 	Version              *string `json:"version"`
 	ControlPlaneReplicas *int32  `json:"controlPlaneReplicas"`
+	// Paused stops Cluster API reconciling the cluster, or resumes it.
+	Paused *bool `json:"paused"`
 	// WorkerPools sets the replicas of worker pools by name.
 	WorkerPools map[string]int32 `json:"workerPools"`
 	// Autoscaling switches the cluster autoscaler on for worker pools by name, or off with null.
@@ -1463,6 +1473,9 @@ func applyTopology(c *clusterv1.Cluster, req *changeRequest) string {
 			return provisioner.ControlPlaneRule
 		}
 		c.Spec.Topology.ControlPlane.Replicas = req.ControlPlaneReplicas
+	}
+	if req.Paused != nil {
+		c.Spec.Paused = req.Paused
 	}
 	for name, n := range req.WorkerPools {
 		if !provisioner.ValidWorkers(n) {

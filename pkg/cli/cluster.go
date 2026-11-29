@@ -94,6 +94,7 @@ each cluster's pool decide what it may do, as they do for a user signed in to th
 
 	var yes bool
 	removal := clusterRemoval{}
+	pause, resume := o.pauseCommand(true), o.pauseCommand(false)
 	deleteCmd := &cobra.Command{
 		Use:   "delete NAME --yes",
 		Short: "Delete a cluster, its VMs and its persistent volumes",
@@ -111,9 +112,28 @@ each cluster's pool decide what it may do, as they do for a user signed in to th
 	o.namespaceFlag(deleteCmd.Flags())
 
 	cmd.AddCommand(slices.Concat([]*cobra.Command{
-		list, get, kubeconfig, o.createCommand(), o.exportCommand(), scale, o.upgradeCommand(), o.acceptUpgradeCommand(), o.timeoutsCommand(), deleteCmd,
+		list, get, kubeconfig, o.createCommand(), o.exportCommand(), scale, o.upgradeCommand(), o.acceptUpgradeCommand(), o.timeoutsCommand(), pause, resume, deleteCmd,
 		o.poolCommand(), o.updateCommand(), o.machineCommand(), o.etcdCommand(), o.etcdSnapshotsCommand(), o.removedEtcdSnapshotsCommand(),
 	}, o.addonCommands())...)
+	return cmd
+}
+
+// pauseCommand stops Cluster API reconciling a cluster, or resumes it. While it is paused nothing
+// upgrades, renews certificates or replaces machines.
+func (o *clusterOptions) pauseCommand(pause bool) *cobra.Command {
+	use, short := "resume NAME", "Resume a paused cluster, so that it upgrades, renews certificates and replaces machines again"
+	if pause {
+		use, short = "pause NAME", "Pause a cluster: nothing upgrades, renews certificates or replaces machines until it is resumed"
+	}
+	cmd := &cobra.Command{
+		Use:   use,
+		Short: short,
+		Args:  argsSay(cobra.ExactArgs(1), clusterNameArg),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return o.change(cmd.Context(), cmd.OutOrStdout(), args[0], map[string]any{"paused": pause})
+		},
+	}
+	o.namespaceFlag(cmd.Flags())
 	return cmd
 }
 

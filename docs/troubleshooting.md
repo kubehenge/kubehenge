@@ -819,7 +819,7 @@ A cluster on a Kubernetes minor version older than the oldest one offered for ne
 
 ### Automatic upgrade skipped
 
-An automatic upgrade that is due waits while the Cluster has the condition `AutoUpgradeSkipped`. The Health page shows it as **Automatic upgrade skipped**. The cluster has a warning event of the same name. The message names the version and what is in the way.
+An automatic upgrade that is due waits while the Cluster has the condition `AutoUpgradeSkipped`. The Health page shows it as **Automatic upgrade waiting**, with **Upgrade anyway** to accept what is in the way. The cluster has a warning event of the same name. The message names the version and what is in the way.
 
 | Reason | What to do |
 | --- | --- |

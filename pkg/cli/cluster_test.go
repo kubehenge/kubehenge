@@ -189,6 +189,11 @@ func TestClusterCommandsTalkToTheInterfaceAsTheToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, verb := range []string{"pause", "resume"} {
+		if _, err = runCluster(t, srv.URL, token, verb, "web"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err = runCluster(t, srv.URL, token, "delete", "web"); err == nil {
 		t.Error("delete went ahead without --yes")
 	}
@@ -228,6 +233,8 @@ func TestClusterCommandsTalkToTheInterfaceAsTheToken(t *testing.T) {
 	want := []string{
 		`PATCH /api/clusters/clusters/web {"controlPlaneReplicas":5,"workerPools":{"md-0":4}}`,
 		`PATCH /api/clusters/clusters/web {"controlPlaneTimeouts":{"nodeDeletionTimeoutSeconds":0,"nodeDrainTimeoutSeconds":1800,"nodeVolumeDetachTimeoutSeconds":600},"pools":{"gpu":{"timeouts":{"nodeVolumeDetachTimeoutSeconds":90}},"md-0":{"timeouts":{"nodeDrainTimeoutSeconds":3600}}}}`,
+		`PATCH /api/clusters/clusters/web {"paused":true}`,
+		`PATCH /api/clusters/clusters/web {"paused":false}`,
 		`DELETE /api/clusters/clusters/web {"confirm":"web"}`,
 		`DELETE /api/clusters/clusters/web {"confirm":"web","deleteEtcdSnapshots":true}`,
 		"PUT /api/clusters/clusters/web/machines/web-cp-1/replacement",

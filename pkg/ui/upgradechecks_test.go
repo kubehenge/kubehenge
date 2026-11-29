@@ -36,7 +36,7 @@ func TestHealthSaysOutOfSupportAndASkippedUpgrade(t *testing.T) {
 	for _, item := range a {
 		got[item.What] = item
 	}
-	support, skipped := got[outOfSupportWhat], got["Automatic upgrade skipped"]
+	support, skipped := got[outOfSupportWhat], got["Automatic upgrade waiting"]
 	if support.Severity != severityWarning || support.Message != "Kubernetes 1.33 is older than 1.34." || !support.Since.Equal(since) {
 		t.Errorf("out of support: %+v", support)
 	}
@@ -320,7 +320,7 @@ func TestDemoHealthShowsVersionAndPauseNotes(t *testing.T) {
 			t.Errorf("legacy: %q lacks %q", legacy, want)
 		}
 	}
-	if got := whats("staging"); !slices.Contains(got, "Automatic upgrade skipped") {
+	if got := whats("staging"); !slices.Contains(got, "Automatic upgrade waiting") {
 		t.Errorf("staging: %q", got)
 	}
 }
