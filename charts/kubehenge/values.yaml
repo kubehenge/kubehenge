@@ -796,11 +796,11 @@ addons:
   traefik:
     repository: https://traefik.github.io/charts
     chart: traefik
-    version: 43.0.0@sha256:29cbf019c5e013d9455c89fa29be66d2dd9007c84ed51b969220225fd1b7983c
+    version: 42.4.1@sha256:80ea7246b74d5bcd1f86ac598feca6ba516a110dc0ad9e95dfda28d933b4acdb
     values:
       image:
         # renovate: datasource=docker depName=docker.io/library/traefik
-        tag: v3.8.0@sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17
+        tag: v3.7.19@sha256:aa942a00bce033c909bf1f7e861d93761be4b31a035f10d2410d33e38a8f41cf
   # The load balancers a cluster chooses from for its Services of type LoadBalancer: MetalLB, or
   # kube-vip with its cloud provider, which hands out the addresses. kube-vip runs the image above.
   metallb:
