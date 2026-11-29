@@ -2,7 +2,7 @@ import type { Attention, Cluster } from "./types";
 import { filled } from "./ui";
 
 /** Intent is what a cluster's address asks its page to start, in its do parameter. */
-export type Intent = "scale" | "upgrade" | "kubeconfig" | "talosconfig" | "delete";
+export type Intent = "scale" | "upgrade" | "kubeconfig" | "talosconfig" | "delete" | "pause" | "resume";
 
 export interface ClusterAction {
   intent: Intent;
@@ -14,7 +14,11 @@ export function clusterActions(c: Cluster): ClusterAction[] {
   const can = c.allowed.change && !c.deleting;
   const actions: ClusterAction[] = [];
   if (can) {
-    actions.push({ intent: "scale", label: "Scale" }, { intent: "upgrade", label: "Upgrade" });
+    actions.push(
+      { intent: "scale", label: "Scale" },
+      { intent: "upgrade", label: "Upgrade" },
+      c.paused === true ? { intent: "resume", label: "Resume" } : { intent: "pause", label: "Pause" },
+    );
   }
   if (c.allowed.kubeconfig && c.available) {
     actions.push({ intent: "kubeconfig", label: "Download kubeconfig" });

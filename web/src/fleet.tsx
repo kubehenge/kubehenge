@@ -19,6 +19,8 @@ import {
   usePoll,
 } from "./ui";
 
+export { hasKeptPlan } from "./staging-context";
+
 // How often the fleet is read again while any cluster is changing.
 const pollChanging = 10_000;
 

@@ -8,6 +8,7 @@ import {
   fleetKey,
   groupLabel,
   groups,
+  hasKeptPlan,
   healthReadAt,
   ranked,
   useClusterLabel,
@@ -353,6 +354,7 @@ function ClusterTable({
                 <td className="state fleet-status">
                   <Status state={s.state} text={s.verdict} />
                   {s.group !== "healthy" && s.reason !== s.verdict && <div className="hint">{s.reason}</div>}
+                  {hasKeptPlan(c) && <div className="hint">Plan not applied</div>}
                 </td>
                 <td className="nowrap fleet-version">
                   <span className="id">{shortVersion(c.running ?? c.version)}</span>

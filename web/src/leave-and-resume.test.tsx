@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
+import { clusterActions } from "./cluster-paths";
 import { fakeServer, type Route } from "./fake-server";
 import { navigate, useLeaveGuard } from "./router";
 import type { Cluster, Effect, Plan } from "./types";
@@ -110,5 +111,42 @@ describe("the plan's checks", () => {
     const checks = scaleChecks(three, one, []);
     expect(checks.map((c) => c.what)).toContain("Control plane");
     expect(scaleChecks(one, one, []).map((c) => c.what)).not.toContain("Control plane");
+  });
+});
+
+describe("pausing", () => {
+  it("offers Pause on a running cluster and sends the paused change", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web");
+    const calls = fakeServer({
+      "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
+      [`GET ${path}`]: { body: cluster },
+      [`PATCH ${path}`]: { body: cluster },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Pause" }));
+    await waitFor(() => expect(calls.map((c) => c.key)).toContain(`PATCH ${path}`));
+    expect(calls.find((c) => c.key === `PATCH ${path}`)?.body).toMatchObject({ paused: true });
+  });
+
+  it("lists Pause among a cluster's actions", () => {
+    expect(clusterActions(cluster).map((a) => a.intent)).toContain("pause");
+    expect(clusterActions({ ...cluster, paused: true }).map((a) => a.intent)).not.toContain("pause");
+  });
+});
+
+describe("the fleet", () => {
+  it("marks a cluster whose plan was not applied", async () => {
+    window.history.replaceState(null, "", "/");
+    sessionStorage.setItem(
+      "kubehenge-plan-clusters/web",
+      JSON.stringify({ req: {}, plan: { cluster, changes: [] }, generation: 1 }),
+    );
+    fakeServer({
+      "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
+      "GET /api/clusters": { body: [cluster] },
+    });
+    render(<App />);
+    await expect(screen.findByText("Plan not applied")).resolves.toBeInTheDocument();
   });
 });

@@ -3,7 +3,7 @@ import { useEffect, useState, type JSX, type ReactNode } from "react";
 import { api, ApiError, httpPreconditionFailed } from "./api";
 import { clusterPath } from "./cluster-paths";
 import { changeLines, effects, planRows, worstEffect } from "./plan-rows";
-import { StagingContext, useStaging, type Staging } from "./staging-context";
+import { keep, readKept, StagingContext, useStaging, type Staging } from "./staging-context";
 import type { ChangeRequest, Cluster, ClusterClass } from "./types";
 import { Dialog, ErrorBox, errorMessage } from "./ui";
 import { Accept, ChecksList, needsAccepting, risksOf, stillChecking, useChecks } from "./Upgrade";
@@ -53,35 +53,6 @@ export function merged(a: ChangeRequest, b: ChangeRequest): ChangeRequest {
 }
 
 const changedMeanwhile = "Someone changed the cluster meanwhile, so the plan is gone.";
-
-// The plan of a cluster stays in the tab, so that leaving the page or a reload does not lose it.
-const keptKey = (c: Cluster): string => `kubehenge-plan-${c.namespace}/${c.name}`;
-
-function isKept(v: unknown): v is NonNullable<Staging["staged"]> {
-  return typeof v === "object" && v !== null && "req" in v && "plan" in v && "generation" in v;
-}
-
-function readKept(c: Cluster): Staging["staged"] {
-  try {
-    const text = sessionStorage.getItem(keptKey(c));
-    const parsed: unknown = text === null ? undefined : JSON.parse(text);
-    return isKept(parsed) ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function keep(c: Cluster, staged: Staging["staged"]): void {
-  try {
-    if (staged === undefined) {
-      sessionStorage.removeItem(keptKey(c));
-    } else {
-      sessionStorage.setItem(keptKey(c), JSON.stringify(staged));
-    }
-  } catch {
-    // A refused storage only loses the plan when the page is left.
-  }
-}
 
 /**
  * StagingProvider keeps a cluster page's changes until they are applied together. Each dialog's

@@ -326,9 +326,20 @@ export function ClusterDetail({
       return false;
     }
   };
+  const pauseFromPalette = async (asked: Cluster, paused: boolean): Promise<void> => {
+    try {
+      await api.change(asked, { paused });
+      void reload();
+      relist();
+    } catch (err) {
+      setDownloadError(errorMessage(err));
+    }
+  };
   useIntent(c, { namespace, name }, (asked, intent) => {
     if (intent === "kubeconfig" || intent === "talosconfig") {
       void download(async () => saveConfig(asked, intent));
+    } else if (intent === "pause" || intent === "resume") {
+      void pauseFromPalette(asked, intent === "pause");
     } else {
       setAction(intent);
     }
@@ -381,7 +392,7 @@ export function ClusterDetail({
             <Facts cluster={c} />
           </div>
           <div className="page-actions">
-            <ResumeButton cluster={c} can={can} why={why} onResumed={close} />
+            <PauseButton cluster={c} can={can} why={why} onResumed={close} />
             <button type="button" disabled={!can} title={why} onClick={() => setAction("scale")}>
               Scale
             </button>
@@ -915,9 +926,9 @@ function UpgradeDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () 
   );
 }
 
-// ResumeButton has Cluster API reconcile a paused cluster again, at once: resuming is never staged, as
-// what a paused cluster waits for, such as expiring certificates, does not wait for a review.
-function ResumeButton({
+// PauseButton pauses a cluster, or has Cluster API reconcile a paused one again, at once: neither is
+// staged, as what a paused cluster waits for, such as expiring certificates, does not wait for a review.
+function PauseButton({
   cluster: c,
   can,
   why,
@@ -927,14 +938,14 @@ function ResumeButton({
   can: boolean;
   why: string | undefined;
   onResumed: () => void;
-}): JSX.Element | null {
+}): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const resume = async (): Promise<void> => {
     setBusy(true);
     setError(undefined);
     try {
-      await api.change(c, { paused: false });
+      await api.change(c, { paused: c.paused !== true });
       onResumed();
     } catch (err) {
       setError(errorMessage(err));
@@ -942,21 +953,18 @@ function ResumeButton({
       setBusy(false);
     }
   };
-  if (c.paused !== true) {
-    return null;
-  }
   return (
     <>
       <button
         type="button"
-        className="primary"
+        className={c.paused === true ? "primary" : undefined}
         disabled={!can || busy}
         title={why}
         onClick={() => {
           void resume();
         }}
       >
-        Resume
+        {c.paused === true ? "Resume" : "Pause"}
       </button>
       <Toast message={error} />
     </>
