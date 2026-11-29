@@ -6,6 +6,8 @@
 - **Create wizard:** the worker field is labelled Scaling, and a version that is not offered says what is used in its place.
 - **Talos:** the release box is shut when nothing newer is on offer.
 - **Administration, Activity:** a cluster change lists its settings without a second "changed".
+- **Upgrade dialog:** each check gives a short verdict, and its Info says why and what to do first. Removed APIs are judged against the chosen version, in the CLI too.
+- **Create wizard:** a machine field says when the chosen add-ons raise its least memory or cores. Confirm says the backups and snapshots will not run without a key, and its links open the key field.
 
 ### Fixed
 
