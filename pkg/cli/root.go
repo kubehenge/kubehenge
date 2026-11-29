@@ -3,12 +3,14 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -38,6 +40,8 @@ func NewRoot() *cobra.Command {
 	// Cobra adds its completion command only once it executes. Added here, it refuses unknown
 	// commands as the other groups do.
 	root.InitDefaultCompletionCmd()
+	describeCompletion(root)
+	plainFlagUsages(root)
 	refuseUnknownCommands(root)
 	refuseUnknownCommandsInHelp(root)
 	return root
@@ -82,6 +86,55 @@ func hideInternalCommands(root *cobra.Command) {
 		}
 	}
 }
+
+// describeCompletion replaces cobra's generic descriptions of the completion command.
+func describeCompletion(root *cobra.Command) {
+	completion, _, err := root.Find([]string{"completion"})
+	if err != nil || completion == root {
+		return
+	}
+	completion.Short = "Print a completion script for your shell"
+	completion.Long = ""
+	for _, shell := range completion.Commands() {
+		shell.Short = "Print the " + shell.Name() + " completion script"
+	}
+}
+
+// boolHint is what pflag adds after a switch in a help screen.
+const boolHint = "[=true|false]"
+
+// flagLine splits a line of pflag's flag list into the flag and its description.
+var flagLine = regexp.MustCompile(`^( {2,6}(?:-\w, )?--\S+(?: \S+)?) {2,}(\S.*)$`)
+
+// plainFlagUsages lists flags without the [=true|false] pflag puts after every switch, in the
+// layout pflag uses.
+func plainFlagUsages(root *cobra.Command) {
+	// Cobra keeps its template functions in one map, which parallel roots must not write at once.
+	flagUsagesFunc.Do(func() { cobra.AddTemplateFunc("flagUsages", plainFlags) })
+	tmpl := root.UsageTemplate()
+	tmpl = strings.ReplaceAll(tmpl, ".LocalFlags.FlagUsages", "flagUsages .LocalFlags")
+	tmpl = strings.ReplaceAll(tmpl, ".InheritedFlags.FlagUsages", "flagUsages .InheritedFlags")
+	root.SetUsageTemplate(tmpl)
+}
+
+var flagUsagesFunc sync.Once
+
+func plainFlags(f *pflag.FlagSet) string {
+	var b strings.Builder
+	w := tabwriter.NewWriter(&b, 0, 0, flagGap, ' ', 0)
+	for line := range strings.Lines(f.FlagUsages()) {
+		line = strings.TrimSuffix(line, "\n")
+		if m := flagLine.FindStringSubmatch(line); m != nil {
+			line = strings.Replace(m[1], boolHint, "", 1) + "\t" + m[2]
+		}
+		_, _ = fmt.Fprintln(w, line)
+	}
+	_ = w.Flush()
+	return b.String()
+}
+
+// flagGap is the spaces between a flag and its description, as pflag puts them.
+const flagGap = 3
 
 // proxmoxFlags adds the flags of the commands that reach the Proxmox VE API.
 func proxmoxFlags(f *pflag.FlagSet, conn *pve.Config) {
@@ -154,7 +207,12 @@ func noArgs(cmd *cobra.Command, args []string) error {
 	case cmd.HasAvailableSubCommands():
 		return unknownCommand(cmd, args[0])
 	}
-	return fmt.Errorf("%s takes no arguments, not %s", cmd.CommandPath(), quoted(args))
+	return usageError(cmd, fmt.Sprintf("%s takes no arguments, not %s", cmd.CommandPath(), quoted(args)))
+}
+
+// usageError is a refusal of the arguments, with the command's usage line under it.
+func usageError(cmd *cobra.Command, message string) error {
+	return fmt.Errorf("%s\nUsage: %s", message, cmd.UseLine())
 }
 
 // argsSay runs check and, when it refuses the arguments, says what the command takes in place of
@@ -165,9 +223,9 @@ func argsSay(check cobra.PositionalArgs, want string) cobra.PositionalArgs {
 			return nil
 		}
 		if len(args) == 0 {
-			return errors.New(want)
+			return usageError(cmd, want)
 		}
-		return fmt.Errorf("%s, not %s", want, quoted(args))
+		return usageError(cmd, fmt.Sprintf("%s, not %s", want, quoted(args)))
 	}
 }
 

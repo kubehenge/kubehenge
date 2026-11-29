@@ -96,7 +96,12 @@ func newServeCommand(conn *pve.Config) *cobra.Command {
 Users sign in with their Proxmox VE accounts, through any realm. Their privileges on each cluster's
 pool decide what they may do. VM.Audit shows a cluster. VM.Allocate creates one (on the workload
 pool), scales, upgrades, changes add-ons and deletes. Sys.Modify downloads its admin kubeconfig.
-The interface acts in the management cluster with its own kubeconfig.`,
+The interface acts in the management cluster with its own kubeconfig.
+
+With --appliance-dir, the management cluster is set up from the interface. Without it, it is the one
+in KUBECONFIG. The interface changes only the clusters in --namespace and the namespaces the chart's
+interface.extraNamespaces adds. --demo refuses every change and, without --tls-cert, serves plain HTTP
+on a loopback address only.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			o.listenChanged = cmd.Flags().Changed("listen")
@@ -106,37 +111,34 @@ The interface acts in the management cluster with its own kubeconfig.`,
 	f := cmd.Flags()
 	proxmoxFlags(f, conn)
 	f.StringVar(&o.listen, "listen", ":8443", "address to serve on")
-	f.StringVar(&o.httpListen, "http-listen", "", "with --appliance-dir, an address to serve HTTP on, such as :80. It answers ACME's http-01 proof and redirects every other request to https. Empty for none")
-	f.StringVar(&o.certFile, "tls-cert", "", "PEM file with the interface's certificate and any intermediates, served until an administrator gives another")
+	f.StringVar(&o.httpListen, "http-listen", "", "with --appliance-dir, an address to serve HTTP on, such as :80")
+	f.StringVar(&o.certFile, "tls-cert", "", "PEM file with the interface's certificate and intermediates")
 	f.StringVar(&o.keyFile, "tls-key", "", "PEM file with the certificate's private key")
-	f.StringVar(&s.WorkloadPool, "workload-pool", "kubehenge", "Proxmox VE pool the clusters' own pools nest under, as the controller's --workload-pool")
+	f.StringVar(&s.WorkloadPool, "workload-pool", "kubehenge", "Proxmox VE pool the clusters' own pools nest under")
 	f.StringVar(&s.ClassNamespace, "class-namespace", "kubehenge-system", "namespace of Kubehenge's ClusterClasses")
 	f.StringVar(&s.Namespace, "namespace", provisioner.InterfaceNamespace,
-		"namespace clusters are created in, the chart's interface.namespace. A list in the chart's ConfigMap kubehenge-interface in --class-namespace (interface.extraNamespaces) takes its place. The interface changes only the clusters in these namespaces")
+		"namespace clusters are created in")
 	f.DurationVar(&s.SessionMaxAge, "session-max-age", defaultSessionMaxAge, "how long a sign-in lasts, however active the user")
 	f.DurationVar(&s.CLISessionMaxAge, "cli-session-max-age", defaultCLISessionMaxAge, "how long a password sign-in by kubehenge login lasts, however active the user")
 	f.StringVar(&s.PublicURL, "public-url", os.Getenv("KUBEHENGE_PUBLIC_URL"),
-		"address users reach the interface at, such as https://kubehenge.example. OpenID sign-in needs it, for identity providers to send users back (env KUBEHENGE_PUBLIC_URL)")
+		"address users reach the interface at, such as https://kubehenge.example (env KUBEHENGE_PUBLIC_URL)")
 	f.StringSliceVar(&o.trustedProxies, "trusted-proxy", trustedProxiesDefault(),
-		"address or CIDR range of a reverse proxy in front of the interface, repeatable. Sign-in limits then count each client, not the proxy (env KUBEHENGE_TRUSTED_PROXIES, comma-separated)")
+		"address or CIDR range of a reverse proxy in front of the interface, repeatable (env KUBEHENGE_TRUSTED_PROXIES)")
 	f.StringSliceVar(&o.a.HostTimeServers, "time-server", timeServersDefault(),
-		"with --appliance-dir, a time server of the Proxmox VE host, repeatable. The management cluster uses these while the settings name none (env KUBEHENGE_TIME_SERVERS, comma-separated)")
-	f.StringVar(&a.Dir, "appliance-dir", "", "run as Kubehenge's appliance, keeping the management cluster's state in this directory and setting it up from the interface. "+
-		"The directory also keeps the certificate an administrator gives the interface. "+
-		"Without it, the management cluster is the one in KUBECONFIG and the certificate cannot be changed")
-	f.StringVar(&a.KeyDir, "key-dir", "", "with --appliance-dir, a directory on a volume that backups leave out. It holds the keys for what automatic upgrades of the management cluster keep and for kubehenge login sessions. Without it, those upgrades cannot be switched on and those sessions end when the interface restarts")
+		"with --appliance-dir, a time server of the Proxmox VE host, repeatable (env KUBEHENGE_TIME_SERVERS)")
+	f.StringVar(&a.Dir, "appliance-dir", "", "run as Kubehenge's appliance, keeping its state in this directory")
+	f.StringVar(&a.KeyDir, "key-dir", "", "with --appliance-dir, a directory on a volume that backups leave out, for the keys")
 	f.StringVar(&o.headlampListen, "headlamp-listen", "", "address to serve the shared Headlamp on, behind the interface's sign-in, or empty for none")
 	f.StringVar(&o.headlampUpstream, "headlamp-upstream", "", "the Headlamp server, such as http://127.0.0.1:4466")
 	f.StringVar(&o.headlampKubeconfig, "headlamp-kubeconfig", "", "file the Headlamp server reads its clusters from, written by the interface")
-	f.IntVar(&s.ApplianceVMID, "appliance-vmid", applianceVMIDDefault(), "the appliance's guest ID in Proxmox VE, for telling administrators whether a backup job includes it (env KUBEHENGE_APPLIANCE_VMID)")
+	f.IntVar(&s.ApplianceVMID, "appliance-vmid", applianceVMIDDefault(), "the appliance's guest ID in Proxmox VE (env KUBEHENGE_APPLIANCE_VMID)")
 	f.StringVar(&a.Module, "module", "/usr/share/kubehenge/management-cluster", "the management-cluster module the appliance applies")
 	f.StringVar(&a.Tofu, "tofu", "/usr/local/bin/tofu", "the OpenTofu binary the appliance runs")
 	f.StringVar(&o.updateSpool, "update-spool", "/var/lib/kubehenge-update", "the appliance updater's spool, where upgrades are requested")
 	f.StringVar(&o.releaseIndex, "release-index", releaseIndexDefault(), "URL of the signed index of Kubehenge's releases (env KUBEHENGE_RELEASE_INDEX)")
-	f.BoolVar(&o.demo, "demo", false, "serve the interface with sample clusters and no Proxmox VE or management cluster behind it. "+
-		"Changes are refused, except those of the interface's certificate, which stay in memory. Without --tls-cert it serves plain HTTP, on a loopback address only")
+	f.BoolVar(&o.demo, "demo", false, "serve sample clusters, with no Proxmox VE or management cluster behind them")
 	f.StringVar(&o.demoTime, "demo-time", "", "with --demo, stop the demo's clock at this RFC 3339 time, for screenshots that come out the same every run")
-	o.logs.addFlags(f, "log in development mode, naming where in the code each line was logged. Lines stay in JSON")
+	o.logs.addFlags(f, "log in development mode, naming the code of each line")
 	return cmd
 }
 

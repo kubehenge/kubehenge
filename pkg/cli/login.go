@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -529,6 +530,10 @@ func interfaceURL(typed string) string {
 
 // signInTo fills in how l reaches the interface, by user and password or by token, and checks it.
 func signInTo(ctx context.Context, l *login, user, passwordFile, tokenFile, totp string) error {
+	// The address comes first: a wrong one makes every other complaint beside the point.
+	if u, err := url.Parse(l.URL); err != nil || u.Hostname() == "" {
+		return fmt.Errorf("%q is not an address: give the interface's, such as https://kubehenge.example.org", l.URL)
+	}
 	if user != "" && tokenFile != "" {
 		return errors.New("give --user or --token-file, not both")
 	}

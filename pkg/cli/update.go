@@ -99,10 +99,16 @@ request. kubehenge.service runs it so before the interface starts.`,
 func newReleaseCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "release",
-		Short: "Pin RKE2, k3s and Talos releases, and make release keys and indexes",
+		Short: "Pin RKE2, k3s and Talos releases",
 	}
 	keys := release.PublicKeys()
-	cmd.AddCommand(newReleasePinCommand(), newReleaseUnpinCommand(), newKeygenCommand(), newSignCommand(keys), newIndexCommand(keys), newRenewCommand(keys), newPinsCommand())
+	maintainer := []*cobra.Command{newKeygenCommand(), newSignCommand(keys), newIndexCommand(keys), newRenewCommand(keys)}
+	// Only Kubehenge's maintainers make release keys and indexes, so the help leaves them out. They
+	// still run.
+	for _, c := range maintainer {
+		c.Hidden = true
+	}
+	cmd.AddCommand(slices.Concat([]*cobra.Command{newReleasePinCommand(), newReleaseUnpinCommand(), newPinsCommand()}, maintainer)...)
 	return cmd
 }
 

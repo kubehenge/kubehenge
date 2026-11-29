@@ -280,7 +280,7 @@ func TestWaitOperatorNeedsANamespace(t *testing.T) {
 func TestDiagnoseNeedsAClusterName(t *testing.T) {
 	t.Parallel()
 	_, err := run(t, "diagnose")
-	if err == nil || !strings.Contains(err.Error(), "give the cluster's name") {
+	if err == nil || !strings.Contains(err.Error(), "give the cluster's name") || !strings.Contains(err.Error(), "Usage: kubehenge diagnose NAME") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -433,8 +433,15 @@ func TestCommandsSayWhatArgumentsTheyTake(t *testing.T) {
 		{[]string{"template", "create"}, "give the distribution: talos, rke2, k3s or kubeadm"},
 		{[]string{"release", "sign", "key"}, `give one or more private key files, then the index, not "key"`},
 	} {
-		if _, err := run(t, c.args...); err == nil || err.Error() != c.want {
-			t.Errorf("%q: err = %v, want %q", c.args, err, c.want)
+		_, err := run(t, c.args...)
+		if err == nil {
+			t.Errorf("%q: no error", c.args)
+			continue
+		}
+		// The usage line follows what the command takes.
+		first, usage, _ := strings.Cut(err.Error(), "\nUsage: kubehenge ")
+		if first != c.want || usage == "" {
+			t.Errorf("%q: err = %v, want %q and a usage line", c.args, err, c.want)
 		}
 	}
 }
