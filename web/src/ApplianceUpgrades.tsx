@@ -59,9 +59,13 @@ export function ApplianceUpgrades(): JSX.Element {
     return (
       <div className="box">
         <h3>Kubehenge</h3>
-        {read.errorStatus === httpNotFound ? <p className="muted">
+        {read.errorStatus === httpNotFound ? (
+          <p className="muted">
             <ErrorText message={error ?? ""} />
-          </p> : <ReadError read={read} />}
+          </p>
+        ) : (
+          <ReadError read={read} />
+        )}
         {!filled(error) && <Skeleton rows={2} />}
       </div>
     );

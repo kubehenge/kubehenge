@@ -2783,6 +2783,22 @@ fieldset.choices .check {
   color: var(--warning);
 }
 
+/* A hint's "i" keeps to the hint's right edge, as a field's keeps to the label column's, its text under. */
+.hint:has(> .info-toggle) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  justify-content: space-between;
+}
+
+.hint > .info-toggle {
+  margin-block-start: 0;
+}
+
+.hint > .info-text {
+  flex-basis: 100%;
+}
+
 /* A small round "?", level with the label's first line, quiet until wanted. */
 button.info-toggle {
   flex: none;
