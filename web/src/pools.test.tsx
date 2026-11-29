@@ -107,11 +107,10 @@ describe("the pools", () => {
     const { calls, user } = await machinesView();
     await user.click(screen.getByRole("button", { name: "Control plane timeouts" }));
     const dialog = screen.getByRole("dialog", { name: "Control plane timeouts" });
-    expect(within(dialog).getByLabelText("Drain, minutes")).toHaveAccessibleDescription("0 for no limit");
-    expect(within(dialog).getByLabelText("Drain, minutes")).toHaveAttribute("placeholder", "60");
+    expect(within(dialog).getByLabelText("Drain, minutes")).toHaveAccessibleDescription("Empty takes 60, 0 for no limit");
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
     await user.type(within(dialog).getByLabelText("Drain, minutes"), "30");
-    await user.type(within(dialog).getByLabelText("Node removal, seconds"), "0");
+    await user.type(within(dialog).getByLabelText("Node removal, minutes"), "0");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
     await applyStaged(user);
     await waitFor(() =>
@@ -130,7 +129,7 @@ describe("the pools", () => {
   it("show a pool's labels and taints, and send them when saved", async () => {
     const { calls, user } = await machinesView();
     await user.click(screen.getByRole("button", { name: "Edit pool Workers nodes" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit pool Workers nodes" });
+    const dialog = screen.getByRole("dialog", { name: "Workers labels and taints" });
     expect(within(dialog).queryByText(/replaces this pool's nodes/u)).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
     await user.click(within(dialog).getByRole("button", { name: "Add label" }));
@@ -181,7 +180,7 @@ describe("the pools", () => {
   it("show a problem with a field only once it was touched", async () => {
     const { user } = await machinesView();
     await user.click(screen.getByRole("button", { name: "Edit pool Workers nodes" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit pool Workers nodes" });
+    const dialog = screen.getByRole("dialog", { name: "Workers labels and taints" });
     await user.click(within(dialog).getByRole("button", { name: "Add label" }));
     const label = within(dialog).getByRole("group", { name: "Label 1" });
     const key = within(label).getByLabelText("Key");
@@ -206,7 +205,7 @@ describe("the pools", () => {
   it("take the cluster's labels and taints again", async () => {
     const { calls, user } = await machinesView(tagged);
     await user.click(screen.getByRole("button", { name: "Edit pool Workers nodes" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit pool Workers nodes" });
+    const dialog = screen.getByRole("dialog", { name: "Workers labels and taints" });
     expect(within(dialog).getByRole("group", { name: "Label 2" })).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Use the cluster's" }));
     expect(within(dialog).getByText(/replaces this pool's nodes/u)).toBeVisible();

@@ -1489,7 +1489,7 @@ const dialogsExpected = [
   /^Add pool to /u,
   /^Resize .*control plane$/u,
   /^Resize pool /u,
-  /^Edit pool .* nodes$/u,
+  /^.* labels and taints$/u,
   /^Edit CIS hardening$/u,
   /^Delete pool /u,
   /^Boot log of /u,

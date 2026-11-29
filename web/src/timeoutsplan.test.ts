@@ -50,9 +50,9 @@ describe("the plan's timeouts", () => {
         nodeVolumeDetachTimeoutSeconds: 0,
         nodeDeletionTimeoutSeconds: 30,
       }),
-    ).toBe("Drain 20 min, volume detach no limit, node removal 30 s");
+    ).toBe("Drain 20 min, volume detach no limit, node removal 0.5 min");
     expect(timeoutsText({ nodeDrainTimeoutSeconds: 1200 }, cls.workerTimeouts)).toBe(
-      "Drain 20 min, volume detach 10 min (class default), node removal 60 s (class default)",
+      "Drain 20 min, volume detach 10 min (class default), node removal 1 min (class default)",
     );
     expect(timeoutsText({})).toBe("Drain class default, volume detach class default, node removal class default");
     expect(timeoutsText({ nodeDrainTimeoutSeconds: 1200 }, cls.workerTimeouts)).not.toContain(";");
@@ -75,14 +75,14 @@ describe("the plan's timeouts", () => {
     expect(rows).toStrictEqual([
       {
         label: "Control plane timeouts",
-        now: "Drain 60 min, volume detach 10 min, node removal 60 s (class defaults)",
-        after: "Drain 30 min, volume detach 10 min (class default), node removal 60 s (class default)",
+        now: "Drain 60 min, volume detach 10 min, node removal 1 min (class defaults)",
+        after: "Drain 30 min, volume detach 10 min (class default), node removal 1 min (class default)",
         effect: "none",
       },
       {
         label: "Pool Workers timeouts",
-        now: "Drain 60 min, volume detach 10 min, node removal 60 s (class defaults)",
-        after: "Drain 60 min (class default), volume detach no limit, node removal 60 s (class default)",
+        now: "Drain 60 min, volume detach 10 min, node removal 1 min (class defaults)",
+        after: "Drain 60 min (class default), volume detach no limit, node removal 1 min (class default)",
         effect: "none",
       },
     ]);

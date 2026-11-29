@@ -21,10 +21,15 @@ export function BootLogDialog({
   const asking = useRef(true);
   const [askError, setAskError] = useState<string>();
   const read = usePoll(
-    (): Promise<BootLog> => {
+    async (): Promise<BootLog> => {
       if (asking.current) {
         asking.current = false;
-        return api.askBootLog(cluster.namespace, cluster.name, machine.name);
+        try {
+          return await api.askBootLog(cluster.namespace, cluster.name, machine.name);
+        } catch (err) {
+          // A refused ask is said once, and the log read before is shown, not asked for again.
+          setAskError(errorMessage(err));
+        }
       }
       return api.bootLog(cluster.namespace, cluster.name, machine.name);
     },
