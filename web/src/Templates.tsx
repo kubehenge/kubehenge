@@ -100,7 +100,14 @@ function TemplatesBox(): JSX.Element {
                   <td data-label="Hardware">{hardwareText(t.hardware)}</td>
                   <td data-label="Build">
                     {t.built === undefined ? (
-                      <span className="muted">
+                      <span
+                        className="muted"
+                        title={
+                          t.tags.some((tag) => tag.startsWith("talos-"))
+                            ? "Made once at setup, the weekly build does not replace it"
+                            : "Pinned to a release, the weekly build does not replace it"
+                        }
+                      >
                         {t.tags.some((tag) => tag.startsWith("talos-")) ? "Made once" : "Not rebuilt"}
                       </span>
                     ) : (
@@ -272,7 +279,9 @@ function AutomaticBuilds({
         {refresh.next !== undefined && (
           <>
             <dt>Next build</dt>
-            <dd>{dateTime(refresh.next, refresh.timeZone)}</dd>
+            <dd>
+              {dateTime(refresh.next, refresh.timeZone)} {refresh.timeZone}
+            </dd>
           </>
         )}
         <dt>Rollout</dt>
@@ -801,7 +810,7 @@ function DeleteDialog({
   };
   return (
     <Dialog
-      title={`Delete template ${t.name}`}
+      title={`Delete template ${t.line} (${t.vmid})`}
       onClose={onClose}
       onSubmit={() => {
         void remove();

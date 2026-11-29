@@ -123,7 +123,7 @@ describe("interface certificate", () => {
     await expect(screen.findByText("Expires in 10 days")).resolves.toBeInTheDocument();
     expect(screen.getByText("Chain incomplete: missing CN=Example Root CA")).toBeInTheDocument();
     expect(screen.getByText("Self-signed, so browsers warn")).toBeInTheDocument();
-    expect(screen.getByText("Browsers warn unless they trust Proxmox Virtual Environment")).toBeInTheDocument();
+    expect(screen.getByText("Browsers warn unless they trust Proxmox Virtual Environment. Install that CA in them.")).toBeInTheDocument();
     expect(screen.getByText("kubehenge.example.org does not resolve to this appliance")).toBeInTheDocument();
     expect(screen.getByText("Stored certificate not served: the file holds no key")).toBeInTheDocument();
     expect(document.querySelectorAll(".warning")).toHaveLength(1);
@@ -297,7 +297,7 @@ describe("interface certificate", () => {
     await user.click(await screen.findByRole("radio", { name: "Self-signed" }));
     await user.click(screen.getByRole("button", { name: "Make self-signed" }));
     const dialog = within(screen.getByRole("dialog", { name: "Make self-signed certificate" }));
-    expect(dialog.getByText("Browsers warn about a self-signed certificate.")).toBeInTheDocument();
+    expect(dialog.getByText("Makes a certificate the appliance signs itself. Browsers warn about it.")).toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "Cancel" }));
     expect(calls.filter((c) => c.key.startsWith("POST "))).toHaveLength(0);
 
@@ -353,7 +353,7 @@ describe("interface certificate", () => {
     const dialog = within(screen.getByRole("dialog", { name: "Use appliance CA" }));
     expect(
       dialog.getByText(
-        "Browsers accept the certificate once they trust the appliance CA, which signs only for this appliance's names and addresses.",
+        "Signs the certificate with the appliance CA, which signs only for this appliance's names and addresses. Browsers accept it once they trust that CA.",
       ),
     ).toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "Use appliance CA" }));

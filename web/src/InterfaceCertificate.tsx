@@ -83,7 +83,7 @@ function Warnings({ c }: { c: Certificate }): JSX.Element | null {
       (days < 0 ? `Expired on ${dateOf(c.notAfter)}` : `Expires in ${days === 0 ? "under a day" : `${days} days`}`),
     c.incomplete && `Chain incomplete: missing ${c.missingIssuer ?? "an issuer"}`,
     c.selfSigned && "Self-signed, so browsers warn",
-    filled(c.trustedBy) && `Browsers warn unless they trust ${commonName(c.trustedBy)}`,
+    filled(c.trustedBy) && `Browsers warn unless they trust ${commonName(c.trustedBy)}. Install that CA in them.`,
     c.publicNameResolves === false && `${hostOf(c.publicURL ?? "")} does not resolve to this appliance`,
     c.publicNameCovered === false && `Not valid for ${hostOf(c.publicURL ?? "")}, so browsers warn`,
     filled(c.notServed) && `Stored certificate not served: ${c.notServed}`,
@@ -384,7 +384,8 @@ function OnNode(): JSX.Element {
   return (
     <>
       <p>
-        Run this on the Proxmox VE node: <code className="said">{command}</code>
+        Run this in the folder of the installer on the Proxmox VE node that runs the appliance:{" "}
+        <code className="said">{command}</code>
       </p>
       <div className="actions">
         <Copy text={command} label="Copy command" />
@@ -618,7 +619,7 @@ const ways: { id: WayId; label: string; body: (p: WayProps) => JSX.Element }[] =
         busyAction="Signing…"
         title="Use appliance CA"
         effects={[
-          "Browsers accept the certificate once they trust the appliance CA, which signs only for this appliance's names and addresses.",
+          "Signs the certificate with the appliance CA, which signs only for this appliance's names and addresses. Browsers accept it once they trust that CA.",
           p.acme !== undefined && acmeRemoved,
         ]}
         call={api.signInterfaceCertificateByApplianceCA}
@@ -635,7 +636,10 @@ const ways: { id: WayId; label: string; body: (p: WayProps) => JSX.Element }[] =
         action="Make self-signed"
         busyAction="Making…"
         title="Make self-signed certificate"
-        effects={["Browsers warn about a self-signed certificate.", p.acme !== undefined && acmeRemoved]}
+        effects={[
+          "Makes a certificate the appliance signs itself. Browsers warn about it.",
+          p.acme !== undefined && acmeRemoved,
+        ]}
         call={api.makeInterfaceCertificateSelfSigned}
       />
     ),
@@ -651,7 +655,7 @@ const ways: { id: WayId; label: string; body: (p: WayProps) => JSX.Element }[] =
         busyAction="Switching…"
         title="Use installer's certificate"
         effects={[
-          "The installer's certificate replaces the current one.",
+          "Goes back to the certificate the installer made, which replaces the current one.",
           p.hasCA && "The appliance CA and its key are deleted.",
           p.acme !== undefined && acmeRemoved,
         ]}
