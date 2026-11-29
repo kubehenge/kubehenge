@@ -34,7 +34,7 @@ test("shows the upgrade's checks and applies the waiting add-on changes now", as
   // The waiting add-on changes are on the cluster's page.
   await expect(page.getByText("monitoring: kube-prometheus-stack 84.3.0 to 85.0.1")).toBeVisible();
   await expect(page.getByText("headlamp: headlamp 0.40.1 to 0.41.0")).toBeVisible();
-  await expect(page.getByText("Applies at 13 Oct, 18:00, when the upgrade window opens.")).toBeVisible();
+  await expect(page.getByText("Applies at 17 Oct, 00:00, when the upgrade window opens.")).toBeVisible();
 
   const apply = page.getByRole("button", { name: "Apply now" });
   const post = sent(page, "POST", "/api/clusters/clusters/web/addon-changes");

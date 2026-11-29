@@ -35,7 +35,7 @@ type templateView struct {
 	Line  string     `json:"line"`
 	Build string     `json:"build,omitempty"`
 	Built *time.Time `json:"built,omitempty"`
-	// Newest is the line's newest build, which new machines are cloned from once it is offered.
+	// Newest is the line's newest build that is not older, which new machines are cloned from once it is offered.
 	Newest bool `json:"newest,omitempty"`
 	// Older says its kernel is older than the previous build's, so no cluster moves to it.
 	Older bool `json:"older,omitempty"`
@@ -117,6 +117,16 @@ func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request, u user) {
 	for i := range list {
 		list[i].Older = list[i].Built != nil && slices.ContainsFunc(older[templates.LineKey(list[i].Tags)], list[i].Built.Equal)
 	}
+	// Machines clone from the newest build that is not older, so an older one never carries the mark.
+	newest := map[string]time.Time{}
+	for i := range list {
+		if t := &list[i]; t.Built != nil && !t.Older && t.Built.After(newest[templates.LineKey(t.Tags)]) {
+			newest[templates.LineKey(t.Tags)] = *t.Built
+		}
+	}
+	for i := range list {
+		list[i].Newest = list[i].Built != nil && !list[i].Older && list[i].Built.Equal(newest[templates.LineKey(list[i].Tags)])
+	}
 	needs, err := s.templateNeeds(r.Context(), list, state.soak())
 	if err != nil {
 		s.kubeError(w, r, err)
@@ -137,7 +147,6 @@ func (s *Server) templates(ctx context.Context, t *pve.Ticket) ([]templateView, 
 	}
 	list := []templateView{}
 	down := []downTemplateView{}
-	newest := map[string]time.Time{}
 	for i := range members {
 		m := &members[i]
 		if m.Down {
@@ -154,14 +163,8 @@ func (s *Server) templates(ctx context.Context, t *pve.Ticket) ([]templateView, 
 		if at, built := templates.BuildOf(v.Tags); built {
 			v.Build, v.Built = templates.BuildTag(at), &at
 			v.Line = strings.TrimSuffix(m.Name, "-"+v.Build)
-			if key := templates.LineKey(v.Tags); at.After(newest[key]) {
-				newest[key] = at
-			}
 		}
 		list = append(list, v)
-	}
-	for i := range list {
-		list[i].Newest = list[i].Built != nil && list[i].Built.Equal(newest[templates.LineKey(list[i].Tags)])
 	}
 	slices.SortFunc(list, func(a, b templateView) int {
 		if c := strings.Compare(a.Line, b.Line); c != 0 || a.Built == nil || b.Built == nil {

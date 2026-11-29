@@ -56,6 +56,21 @@ func TestClusterListGivesTheInterfacesWord(t *testing.T) {
 	}
 }
 
+// While an upgrade is under way the version shown is the one the nodes run, then the one they go to.
+func TestClusterListShowsTheRunningVersionOfAnUpgrade(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ running, want string }{
+		{"", "v1.37.1"},
+		{"v1.37.1", "v1.37.1"},
+		{"v1.36.5", "v1.36.5 -> v1.37.1"},
+	} {
+		c := listedCluster{Version: "v1.37.1", Running: tc.running}
+		if got := c.versionWord(); got != tc.want {
+			t.Errorf("running %q: version = %q, want %q", tc.running, got, tc.want)
+		}
+	}
+}
+
 // fakeClusterAPI answers the interface's cluster API for the token dev@pve!ci=secret, and records
 // each change it is sent.
 type fakeClusterAPI struct {

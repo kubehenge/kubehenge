@@ -222,10 +222,10 @@
     "templateRefresh": { "enabled": true, "weekday": "Sun", "time": "01:00", "timeZone": "UTC", "kubeadmPatches": true }
   },
   "templateBuilds": [
-    { "distribution": "rke2", "builds": [{ "agoDays": 1, "older": true }, { "agoDays": 8 }, { "agoDays": 15 }] },
-    { "distribution": "k3s", "builds": [{ "agoDays": 8 }, { "agoDays": 15 }] },
-    { "distribution": "kubeadm", "kubernetesVersion": "v1.37.1", "builds": [{ "agoDays": 8 }] },
-    { "distribution": "kubeadm", "kubernetesVersion": "v1.36.5", "builds": [{ "agoDays": 8 }, { "agoDays": 15 }] },
+    { "distribution": "rke2", "builds": [{ "agoDays": 0, "older": true }, { "agoDays": 7 }, { "agoDays": 14 }] },
+    { "distribution": "k3s", "builds": [{ "agoDays": 0 }, { "agoDays": 7 }] },
+    { "distribution": "kubeadm", "kubernetesVersion": "v1.37.1", "builds": [{ "agoDays": 0 }] },
+    { "distribution": "kubeadm", "kubernetesVersion": "v1.36.5", "builds": [{ "agoDays": 0 }, { "agoDays": 7 }] },
     { "distribution": "talos" }
   ],
   "releasePins": [
