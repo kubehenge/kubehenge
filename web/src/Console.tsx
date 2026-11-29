@@ -266,7 +266,7 @@ export function Console({
       </main>
       {!settingUp && anyRuns && <RunsPanel runs={runs} onFold={() => setRunsShown(false)} />}
       {palette && <Palette commands={commands} onClose={() => setPalette(false)} />}
-      {keys && <ShortcutsDialog shortcuts={shortcuts.filter((s) => s.on !== false)} onClose={() => setKeys(false)} />}
+      {keys && <ShortcutsDialog shortcuts={shortcuts} onClose={() => setKeys(false)} />}
     </div>
   );
 }

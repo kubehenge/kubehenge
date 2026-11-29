@@ -470,7 +470,7 @@ function shortDate(at: string | number | Date, time: boolean, timeZone?: string)
     day: "numeric",
     month: "short",
     ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }),
-    ...(time ? { hour: "2-digit", minute: "2-digit" } : {}),
+    ...(time ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" as const } : {}),
   });
 }
 
@@ -482,7 +482,7 @@ export const dateOnly = (at: string | number | Date): string => shortDate(at, fa
 
 /** timeOnly is the time of day as "02:39", in the browser's zone. */
 export const timeOnly = (at: string | number | Date): string =>
-  new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 export function age(iso: string): string {
   const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / msPerSecond));

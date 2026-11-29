@@ -12,9 +12,13 @@ export interface CredentialKey {
   plain?: boolean;
   /** May be left empty. */
   optional?: boolean;
+  /** An http or https address, which Save refuses otherwise. */
+  address?: boolean;
   /** Shown under the field while it is typed in. */
   hint?: string;
 }
+
+const isAddress = (v: string): boolean => /^https?:\/\/[^\s/]+/u.test(v.trim());
 
 /** setText tells when and by whom a credential was stored, or that none is. */
 export function setText(c: StoredCredential): string {
@@ -101,7 +105,8 @@ function StoredCredentialField({
     }
   }, [stored, readError, onRead]);
 
-  const complete = values !== undefined && keys.every((k) => k.optional === true || filled(values[k.key]));
+  const complete =
+    values !== undefined && keys.every((k) => (k.optional === true && !filled(values[k.key])) || (filled(values[k.key]) && (k.address !== true || isAddress(values[k.key] ?? ""))));
 
   const run = async (step: () => Promise<StoredCredential>): Promise<void> => {
     setBusy(true);
@@ -151,7 +156,12 @@ function StoredCredentialField({
       {values !== undefined && (
         <>
           {keys.map((k) => (
-            <Field key={k.key} label={k.label} hint={k.hint}>
+            <Field
+              key={k.key}
+              label={k.label}
+              hint={k.hint}
+              error={k.address === true && filled(values[k.key]) && !isAddress(values[k.key] ?? "") ? "Enter an http or https address" : undefined}
+            >
               {(id) => (
                 <input
                   id={id}

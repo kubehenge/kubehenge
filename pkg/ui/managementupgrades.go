@@ -227,7 +227,7 @@ func (s *Server) upgradesAfterApply(ctx context.Context, t *pve.Ticket, passphra
 func (s *Server) keepUnattended(w http.ResponseWriter, r *http.Request, u user) {
 	a, up := s.Appliance, s.Upgrades
 	if a == nil || up == nil {
-		writeError(w, http.StatusNotFound, "automatic upgrades need the appliance")
+		writeError(w, http.StatusNotFound, "Automatic upgrades run only on the appliance, and this is not running on one.")
 		return
 	}
 	var req struct {
@@ -283,7 +283,7 @@ func (s *Server) keepUnattended(w http.ResponseWriter, r *http.Request, u user) 
 func (s *Server) forgetUnattended(w http.ResponseWriter, r *http.Request, u user) {
 	a, up := s.Appliance, s.Upgrades
 	if a == nil || up == nil {
-		writeError(w, http.StatusNotFound, "automatic upgrades need the appliance")
+		writeError(w, http.StatusNotFound, "Automatic upgrades run only on the appliance, and this is not running on one.")
 		return
 	}
 	if !s.require(w, r, u, "/", setupPrivileges...) {

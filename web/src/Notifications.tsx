@@ -70,11 +70,14 @@ export function Notifications(): JSX.Element {
 
   return (
     <div className="box fields">
+      <p className="muted">
+        Sent for a cluster problem that stands for 5 minutes, an unanswering management cluster and a failed run.
+      </p>
       <CredentialField
         label="Webhook"
         purpose="notify-webhook"
         onRead={handleWebhookRead}
-        keys={[{ key: "url", label: "URL" }]}
+        keys={[{ key: "url", label: "URL", plain: true, address: true, hint: "Each notice is a JSON POST to it." }]}
         status={<SentLine sent={sent["notify-webhook"]} />}
       />
       <CredentialField
@@ -82,7 +85,7 @@ export function Notifications(): JSX.Element {
         purpose="notify-ntfy"
         onRead={handleNtfyRead}
         keys={[
-          { key: "url", label: "Topic URL" },
+          { key: "url", label: "Topic URL", plain: true, address: true, hint: "Such as https://ntfy.sh/your-topic" },
           { key: "token", label: "Access token", optional: true },
         ]}
         status={<SentLine sent={sent["notify-ntfy"]} />}

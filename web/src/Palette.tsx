@@ -51,18 +51,18 @@ export function score(query: string, text: string): number {
   return total;
 }
 
-// Of equal matches, what one can do comes before where one can go.
-const doesFirst = (c: Command): number => (c.kind === "Action" ? 0 : 1);
+// Of equal matches, a cluster comes first, since a name most often means going there, then what one
+// can do, then the rest.
+const doesFirst = (c: Command): number => (c.kind === "Cluster" ? 0 : c.kind === "Action" ? 1 : 2);
 
 function matches(commands: Command[], query: string): Command[] {
   if (query.trim() === "") {
-    return commands.slice(0, shownMatches);
+    return commands;
   }
   return commands
     .map((c) => ({ c, s: score(query, `${c.label} ${c.words ?? ""}`) }))
     .filter((m) => m.s >= 0)
     .toSorted((a, b) => b.s - a.s || doesFirst(a.c) - doesFirst(b.c))
-    .slice(0, shownMatches)
     .map((m) => m.c);
 }
 
@@ -72,7 +72,8 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const listId = useId();
-  const shown = matches(commands, query);
+  const found = matches(commands, query);
+  const shown = found.slice(0, shownMatches);
   const chosen = shown[Math.min(active, shown.length - 1)];
 
   useLayoutEffect(() => {
@@ -165,6 +166,9 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
         ))}
       </div>
       {shown.length === 0 && <p className="palette-none">No matches</p>}
+      {found.length > shown.length && (
+        <p className="palette-none">{found.length - shown.length} more. Type to narrow the list</p>
+      )}
     </dialog>
   );
 }
@@ -267,11 +271,11 @@ export function ShortcutsDialog({ shortcuts, onClose }: { shortcuts: Shortcut[];
             <td>Go to or run</td>
           </tr>
           {shortcuts.map((s) => (
-            <tr key={s.keys}>
+            <tr key={s.keys} className={s.on === false ? "muted" : undefined}>
               <th scope="row">
                 <Keys keys={s.keys} />
               </th>
-              <td>{s.what}</td>
+              <td>{s.on === false ? `${s.what}, on a cluster` : s.what}</td>
             </tr>
           ))}
         </tbody>

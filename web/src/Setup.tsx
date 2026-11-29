@@ -1568,7 +1568,12 @@ function ManagedSummary({
           settings={s}
           onClose={() => setApplying(false)}
           onStarted={onStarted}
-        />
+        >
+          <p>
+            Runs the saved settings on the management cluster again, bringing it to this Kubehenge release. Workload clusters
+            keep running.
+          </p>
+        </ApplyDialog>
       )}
     </section>
   );

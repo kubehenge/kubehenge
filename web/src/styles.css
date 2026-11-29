@@ -3126,13 +3126,15 @@ form.box > *,
 
 /* Sign-in */
 
+/* The card hangs from a fixed height, so an error or the token form does not move its fields. */
 .signin {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
 
   min-block-size: 100vb;
   padding: 16px;
+  padding-block-start: 16vb;
 }
 
 /* Wide enough for Proxmox VE's longest realm name, "Linux PAM standard authentication (pam)". */

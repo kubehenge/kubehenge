@@ -121,7 +121,7 @@ func aboutRelease(st *appliance.UpdateStatus, current string) *appliance.UpdateS
 func (s *Server) upgradesStatus(w http.ResponseWriter, r *http.Request, u user) {
 	up := s.Upgrades
 	if up == nil {
-		writeError(w, http.StatusNotFound, "upgrades need the appliance")
+		writeError(w, http.StatusNotFound, "Kubehenge upgrades itself only on the appliance, and this is not running on one.")
 		return
 	}
 	if !s.require(w, r, u, "/", setupPrivileges...) {
@@ -160,7 +160,7 @@ func (s *Server) upgradesStatus(w http.ResponseWriter, r *http.Request, u user) 
 func (s *Server) upgrade(w http.ResponseWriter, r *http.Request, u user) {
 	up := s.Upgrades
 	if up == nil {
-		writeError(w, http.StatusNotFound, "upgrades need the appliance")
+		writeError(w, http.StatusNotFound, "Kubehenge upgrades itself only on the appliance, and this is not running on one.")
 		return
 	}
 	var req struct {
@@ -197,7 +197,7 @@ func (s *Server) upgrade(w http.ResponseWriter, r *http.Request, u user) {
 func (s *Server) upgradeSettings(w http.ResponseWriter, r *http.Request, u user) {
 	up := s.Upgrades
 	if up == nil {
-		writeError(w, http.StatusNotFound, "upgrades need the appliance")
+		writeError(w, http.StatusNotFound, "Kubehenge upgrades itself only on the appliance, and this is not running on one.")
 		return
 	}
 	var req UpgradeSettings
