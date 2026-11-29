@@ -20,6 +20,7 @@ import { poolLabel } from "./pool-machine";
 import { Pools } from "./Pools";
 import { QuorumLost, RecoveryState, RollStalled } from "./Recovery";
 import { Link, navigate, useQuery } from "./router";
+import { runPath } from "./Runs";
 import { StagedBar, StagingProvider } from "./Staging";
 import { useStaging } from "./staging-context";
 import { TalosFailure, TalosRows, runsKubernetes, useTalosReleases } from "./Talos";
@@ -47,7 +48,7 @@ import {
   Skeleton,
   Views,
 } from "./ui";
-import { ChecksList, scaleChecks, useChecks, usePlan } from "./Upgrade";
+import { ChecksList, ScaleChecks, useChecks, usePlan } from "./Upgrade";
 
 type Action = "scale" | "upgrade" | "delete" | "backups" | "autoscaler" | "etcdSnapshots" | OptionAction;
 
@@ -372,7 +373,8 @@ export function ClusterDetail({
         <div className="page-head">
           <div className="page-title">
             <h2>
-              <span className="id">{c.name}</span> <ClusterStatus cluster={c} unread={error !== undefined} />
+              <span className="id">{c.name}</span> <ClusterStatus cluster={c} unread={error !== undefined} />{" "}
+              <RunLink cluster={c} />
             </h2>
             <Facts cluster={c} />
           </div>
@@ -589,6 +591,18 @@ function SupportBundleButton({
   );
 }
 
+// RunLink goes to the run that carries out a change of the cluster, while one is under way.
+function RunLink({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
+  const run = useFleet()?.runs?.find(
+    (r) =>
+      r.kind === "change" &&
+      r.namespace === c.namespace &&
+      r.cluster === c.name &&
+      (r.state === "running" || r.state === "stalled"),
+  );
+  return run === undefined ? null : <Link to={runPath(run.id)}>Open run</Link>;
+}
+
 const counted = (n: number, what: string): string => `${n} ${what}${n === 1 ? "" : "s"}`;
 
 // Facts are what a cluster is, in a line under its name.
@@ -626,12 +640,8 @@ function ActionDialog({
       <ScaleDialog
         cluster={c}
         onClose={onClose}
-        renderChecks={(after, nodes) => (
-          <ChecksList
-            checks={scaleChecks(c, after, nodes)}
-            healthPath={clusterPath(c.namespace, c.name, "health")}
-            label="Before scaling"
-          />
+        renderChecks={(after) => (
+          <ScaleChecks cluster={c} after={after} healthPath={clusterPath(c.namespace, c.name, "health")} />
         )}
       />
     );
