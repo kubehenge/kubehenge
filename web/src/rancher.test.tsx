@@ -41,13 +41,13 @@ describe("the cluster page", () => {
       ...routes,
       "GET /api/clusters/clusters/rancher/kubeconfig": {
         status: 409,
-        body: { error: "the cluster has no kubeconfig yet" },
+        body: { error: "the cluster is not ready yet" },
       },
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Kubeconfig" }));
-    await expect(screen.findByText("The cluster has no kubeconfig yet.")).resolves.toBeInTheDocument();
+    await expect(screen.findByText("The cluster is not ready yet.")).resolves.toBeInTheDocument();
   });
 });
 

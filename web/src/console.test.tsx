@@ -65,7 +65,7 @@ describe("the fleet", () => {
     expect(standing(base)).toStrictEqual({
       group: "healthy",
       state: "ok",
-      reason: "RKE2 v1.36.5+rke2r1",
+      reason: "RKE2 v1.36.5",
       view: "",
       verdict: "Available",
     });
@@ -78,7 +78,7 @@ describe("the fleet", () => {
     });
     expect(standing(upgrading)).toMatchObject({
       group: "running",
-      reason: "Upgrading to v1.36.5+rke2r1",
+      reason: "Upgrading to v1.36.5",
       verdict: "Upgrading",
     });
     const heldBy = (reason: string): Cluster => ({
@@ -411,7 +411,7 @@ describe("the console", () => {
       within(runs)
         .getAllByRole("link")
         .map((l) => l.textContent),
-    ).toStrictEqual(["ciCreating: 1 of 3 control planes", "dbUpgrading to v1.36.5+rke2r1"]);
+    ).toStrictEqual(["ciCreating: 1 of 3 control planes", "dbUpgrading to v1.36.5"]);
   });
 
   it("follows the snapshots, backups and the appliance's work, a failure's error on its own page", async () => {
@@ -819,7 +819,7 @@ describe("the console", () => {
           steps: [
             { name: "Accepted", state: "done" },
             { name: "Replace control planes", state: "running", detail: "1 of 3 replaced" },
-            { name: "Settle", state: "waiting" },
+            { name: "Cluster ready", state: "waiting" },
           ],
         },
       ],
@@ -841,7 +841,7 @@ describe("the console", () => {
       within(screen.getByRole("list", { name: "Steps" }))
         .getAllByRole("listitem")
         .map((li) => li.textContent),
-    ).toStrictEqual(["AcceptedDone", "Replace control planesRunning1 of 3 replaced", "SettleWaiting"]);
+    ).toStrictEqual(["AcceptedDone", "Replace control planesRunning1 of 3 replaced", "Cluster readyWaiting"]);
     expect(screen.getByText("by dev@pve")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open cluster" })).toHaveAttribute("href", "/clusters/default/db");
   });

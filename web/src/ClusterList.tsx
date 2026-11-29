@@ -355,7 +355,7 @@ function ClusterTable({
                   {s.group !== "healthy" && s.reason !== s.verdict && <div className="hint">{s.reason}</div>}
                 </td>
                 <td className="nowrap fleet-version">
-                  <span className="id">{shortVersion(c.version)}</span>
+                  <span className="id">{shortVersion(c.running ?? c.version)}</span>
                   <div className="hint">
                     {distributionName(c.distribution)}
                     {c.talos && ` ${c.talos.version}`}

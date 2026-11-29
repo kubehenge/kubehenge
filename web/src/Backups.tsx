@@ -966,7 +966,7 @@ function BackupsSummary({
   // Without Velero or this read, none taken is not known.
   let last = v.reachable && !unread ? "None yet" : "Unknown";
   if (v.lastBackup !== undefined) {
-    last = `${when(v.lastBackup, backupFieldsOf(settings).timeZone)} (${age(v.lastBackup)} ago)`;
+    last = `${when(v.lastBackup)} (${age(v.lastBackup)} ago)`;
   }
   const location = v.location === "Available" ? "Reachable" : (v.location ?? "Not checked yet");
   return (
@@ -1051,7 +1051,7 @@ function BackupsTable({
             <th>Name</th>
             <th>Started</th>
             <th>Status</th>
-            <th>Deleted on</th>
+            <th>Expires</th>
             <th>
               <span className="visually-hidden">Actions</span>
             </th>
@@ -1071,8 +1071,9 @@ function BackupsTable({
             const mayDelete = v.canDelete && deletable(b);
             return (
               <tr key={b.name}>
-                <td className="nowrap" title={b.name}>
+                <td className="nowrap">
                   {backupTitle(b)}
+                  {backupTitle(b) !== b.name && <div className="hint id">{b.name}</div>}
                 </td>
                 <td data-label="Started" className="started">
                   <span title={when(b.started)}>{ago(b.started)}</span>
@@ -1094,7 +1095,7 @@ function BackupsTable({
                     </div>
                   ))}
                 </td>
-                <td data-label="Deleted on" className="nowrap">
+                <td data-label="Expires" className="nowrap">
                   {b.expires === undefined ? "" : dateOnly(b.expires)}
                 </td>
                 <td className="row-action">

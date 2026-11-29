@@ -6,7 +6,7 @@ import { ranked, useClusterLabel, useFleet, type Fleet, type Standing } from "./
 import { settingLabel } from "./plan-rows";
 import { Link } from "./router";
 import type { RunInfo } from "./types";
-import { age, filled, ReadError, unknownCount } from "./ui";
+import { age, filled, ReadError, shortVersion, unknownCount } from "./ui";
 
 /**
  * Where a run stands in the column: under way, under way but stopped coming, failed and waiting for
@@ -64,6 +64,9 @@ export const runPath = (id: string): string => `/runs/${id}`;
 export function runTitle(r: RunInfo): string {
   if (r.kind !== "change" || (r.settings ?? []).length === 0) {
     return r.what;
+  }
+  if (r.to !== undefined) {
+    return `Upgrade Kubernetes to ${shortVersion(r.to)}`;
   }
   return `Change ${(r.settings ?? []).map((x) => settingLabel(x)).join(", ")}`;
 }

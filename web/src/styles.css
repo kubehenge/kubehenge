@@ -1047,6 +1047,21 @@ button.go {
   gap: 6px;
 }
 
+/* A note on a download sits over the page, so that it does not move the page. */
+.toast {
+  position: fixed;
+  z-index: 20;
+  inset-block-end: 16px;
+  inset-inline-end: 16px;
+
+  max-inline-size: 420px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+
+  background: var(--surface);
+}
+
 .page-note {
   margin: -6px 0 12px;
 }

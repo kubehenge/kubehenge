@@ -17,6 +17,7 @@ import {
   pollRunning,
   ReadError,
   Skeleton,
+  shortVersion,
   Status,
   usePoll,
 } from "./ui";
@@ -88,6 +89,11 @@ export function RunPage({ id }: { id: string }): JSX.Element {
             <span>
               <RunCluster run={run} />
             </span>
+            {run.to !== undefined && (
+              <span>
+                {run.from !== undefined && `from ${shortVersion(run.from)} `}to {shortVersion(run.to)}
+              </span>
+            )}
             {run.by !== undefined && <span>by {run.by}</span>}
             {run.started !== undefined && <span>started {age(run.started)} ago</span>}
             {spent !== undefined && <span>took {spent}</span>}
@@ -104,11 +110,12 @@ export function RunPage({ id }: { id: string }): JSX.Element {
       <PinnedError run={run} />
       {run.steps !== undefined && run.steps.length > 0 && (
         <ol className="steps" aria-label="Steps">
-          {run.steps.map((s) => (
+          {run.steps.map((s, i) => (
             <li key={s.name} className={`step step-${s.state}`}>
               <span className={`dot dot-${stepDots[s.state]}`} aria-hidden="true" />
               <span className="step-name">{s.name}</span>
               <span className="step-state">{stepStates[s.state]}</span>
+              {s.at !== undefined && <span className="step-detail">{stepTime(run, i)}</span>}
               {s.detail !== undefined && <span className="step-detail">{s.detail}</span>}
             </li>
           ))}
@@ -118,6 +125,17 @@ export function RunPage({ id }: { id: string }): JSX.Element {
       <RunLog run={run} />
     </section>
   );
+}
+
+// stepTime is how long a step took: from the step before it, or from the start of the run.
+function stepTime(run: RunInfo, i: number): string {
+  const end = Date.parse(run.steps?.[i]?.at ?? "");
+  const start = Date.parse(i > 0 ? (run.steps?.[i - 1]?.at ?? "") : (run.started ?? ""));
+  const minutes = Math.round((end - start) / msPerMinute);
+  if (Number.isNaN(minutes) || minutes < 0) {
+    return "";
+  }
+  return minutes < 1 ? "<1 min" : `${minutes} min`;
 }
 
 // RunCluster names the cluster a run is for, or the appliance when it is for none.

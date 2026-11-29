@@ -446,6 +446,9 @@ export interface RunInfo {
     | "change";
   namespace?: string;
   cluster?: string;
+  /** The Kubernetes versions a change of version goes from and to. */
+  from?: string;
+  to?: string;
   what: string;
   /** A stalled change is still under way, but its machines have stopped coming. */
   state: "running" | "stalled" | "succeeded" | "failed";
@@ -477,6 +480,8 @@ export interface RunStep {
   name: string;
   state: "done" | "running" | "waiting" | "failed";
   detail?: string;
+  /** When the step was done, if it says. */
+  at?: string;
 }
 
 /** An alert firing in a cluster's Alertmanager, neither silenced nor inhibited. */
@@ -551,6 +556,8 @@ export interface Cluster {
   class: string;
   distribution: string;
   version: string;
+  /** The version the cluster runs now, while it upgrades to `version`. */
+  running?: string;
   /** Counts the changes to the cluster's settings. A change is made against the one it was shown. */
   generation: number;
   created: string;

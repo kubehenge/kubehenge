@@ -431,7 +431,10 @@ function snapshotState(v: ClusterEtcdSnapshots, unread: boolean): { state: Healt
     if (unread) {
       return { state: "idle", text: "Unknown" };
     }
-    return { state: "idle", text: filled(v.message) ? "Target not readable" : "None yet" };
+    return {
+      state: "idle",
+      text: filled(v.message) ? `${filled(v.target) ? v.target : volumeName} not readable` : "None yet",
+    };
   }
   return v.condition.status === "True" ? { state: "ok", text: "Taken" } : { state: "error", text: "Failed" };
 }
@@ -655,7 +658,7 @@ function SnapshotsTable({
           {v.snapshots.length === 0 && (
             <tr>
               <td colSpan={5} className="muted">
-                {filled(v.message) ? "Not read" : "No snapshots yet"}
+                {filled(v.message) ? "Not readable" : "No snapshots yet"}
               </td>
             </tr>
           )}

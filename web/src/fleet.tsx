@@ -6,7 +6,18 @@ import { keptCache } from "./kept-state";
 import { useClusterChanges } from "./live";
 import { Link } from "./router";
 import type { Cluster, FleetHealth, Replicas, RunInfo } from "./types";
-import { dateTime, ReadError, Skeleton, Status, distributionName, filled, pollIdle, settled, usePoll } from "./ui";
+import {
+  dateTime,
+  ReadError,
+  Skeleton,
+  Status,
+  distributionName,
+  filled,
+  pollIdle,
+  settled,
+  shortVersion,
+  usePoll,
+} from "./ui";
 
 // How often the fleet is read again while any cluster is changing.
 const pollChanging = 10_000;
@@ -369,8 +380,13 @@ function restingReason(c: Cluster): string {
   if (isTrue(c, addonChangesPendingCondition) && c.addonChanges !== undefined) {
     return `Add-ons update ${windowTime(c.addonChanges.opens)}`;
   }
-  return c.talos ? `Talos ${c.talos.version}, ${c.version}` : `${distributionName(c.distribution)} ${c.version}`;
+  const version = shortVersion(c.running ?? c.version);
+  return c.talos ? `Talos ${c.talos.version}, Kubernetes ${version}` : `${distributionName(c.distribution)} ${version}`;
 }
+
+/** upgrading tells whether the cluster is rolling out a new Kubernetes version. */
+export const rollingOut = (c: Cluster): boolean =>
+  c.conditions.some((x) => x.type === "TopologyReconciled" && x.status !== "True" && x.reason === "ClusterUpgrading");
 
 // underWay is the change going on in an available cluster, if one is.
 function underWay(c: Cluster): Standing | undefined {
@@ -382,8 +398,8 @@ function underWay(c: Cluster): Standing | undefined {
     return hold;
   }
   const reconciling = c.conditions.find((x) => x.type === "TopologyReconciled" && x.status !== "True");
-  if (reconciling?.reason === "ClusterUpgrading") {
-    return moving(`Upgrading to ${c.version}`, "Upgrading");
+  if (rollingOut(c)) {
+    return moving(`Upgrading to ${shortVersion(c.version)}`, "Upgrading");
   }
   if (reconciling) {
     return moving("Applying changes");

@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useState, type JSX } from "react";
 
 import { ClusterActivity } from "./Activity";
 import { AddonChangesWaiting, AddonConflict } from "./AddonChanges";
+import { adminPath } from "./admin-views";
 import { api } from "./api";
 import { AutoscalerDialog, ScaleDialog, autoscalerText, poolText } from "./Autoscaling";
 import { BackupsDialog, BackupsView, backupsOf, backupsRows, useClassTargets } from "./Backups";
@@ -11,7 +12,7 @@ import { OptionDialog, Options, type OptionAction, type OptionRow } from "./Clus
 import { Deleting } from "./Deletion";
 import { EtcdSizeView } from "./EtcdSize";
 import { EtcdSnapshotsDialog, EtcdSnapshotsView, etcdSnapshotsOf, etcdSnapshotsRows } from "./EtcdSnapshots";
-import { ClusterStatus, fleetKey, useFleet } from "./fleet";
+import { ClusterStatus, fleetKey, rollingOut, useFleet } from "./fleet";
 import { useClusterChanges } from "./live";
 import { Machines, Placement } from "./Machines";
 import { nodeOSKey } from "./node-os";
@@ -428,7 +429,7 @@ export function ClusterDetail({
         <HeldUp cluster={c} />
         <AddonConflict cluster={c} />
         <ReadError read={read} />
-        <ErrorBox message={downloadError} />
+        <Toast message={downloadError} />
         <Deleting
           cluster={c}
           onAbandoned={() => {
@@ -582,7 +583,7 @@ function SupportBundleButton({
         {bundling ? "Preparing bundle…" : "Support bundle"}
       </button>
       {outcome !== undefined && (
-        <output className="muted">{outcome === "saved" ? "Bundle saved" : "Bundle failed"}</output>
+        <output className="muted toast">{outcome === "saved" ? "Bundle saved" : "Bundle failed"}</output>
       )}
     </>
   );
@@ -595,7 +596,11 @@ function Facts({ cluster: c }: { cluster: Cluster }): JSX.Element {
   return (
     <p className="facts">
       <span>{distributionName(c.distribution)}</span>
-      <span className="id">{shortVersion(c.version)}</span>
+      <span className="id">
+        {c.talos && "Kubernetes "}
+        {shortVersion(c.running ?? c.version)}
+        {c.running !== undefined && ` to ${shortVersion(c.version)}`}
+      </span>
       {c.talos && <span className="id">Talos {c.talos.version}</span>}
       <span>
         {counted(c.controlPlane.desired, "control-plane node")}, {counted(c.workers.desired, "worker")}
@@ -712,7 +717,10 @@ function Summary({
           </>
         )}
         <dt>Kubernetes</dt>
-        <dd>{c.version}</dd>
+        <dd>
+          {shortVersion(c.running ?? c.version)}
+          {c.running !== undefined && ` to ${shortVersion(c.version)}`}
+        </dd>
         {c.talos && <TalosRows talos={c.talos} />}
         <dt>API endpoint</dt>
         <dd>{c.endpoint ?? "Not assigned yet"}</dd>
@@ -816,6 +824,9 @@ function offeredOf(read: { data: Versions | undefined; error: string | undefined
   return { versions: [] };
 }
 
+/** The Templates page, where a newer kubeadm version gets its VM template. */
+const templatesPath = adminPath("templates");
+
 function UpgradeDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   // Until one is chosen, the newest the cluster may move to.
   const [chosen, setChosen] = useState<string>();
@@ -830,7 +841,8 @@ function UpgradeDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () 
   const held = c.talos ? targets.filter((v) => !runsKubernetes(talos, running, v)) : [];
   const version = chosen ?? preferredTarget(targets, held, c.version);
   const read = usePlan(c, version);
-  const changing = version !== c.version;
+  const going = rollingOut(c);
+  const changing = version !== c.version && !going;
   const checks = useChecks({ before: c, version, read, change: true, on: changing });
   return (
     <Dialog
@@ -859,8 +871,8 @@ function UpgradeDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () 
               </p>
             );
           }
-          return targets.length > 0 ? (
-            <select id={id} value={version} onChange={(e) => setChosen(e.target.value)}>
+          return (
+            <select id={id} value={version} disabled={going} onChange={(e) => setChosen(e.target.value)}>
               <option value={c.version} disabled>
                 {c.version} (running)
               </option>
@@ -870,26 +882,65 @@ function UpgradeDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () 
                 </option>
               ))}
             </select>
-          ) : (
-            <input id={id} value={version} onChange={(e) => setChosen(e.target.value.trim())} />
           );
         }}
       </Field>
       <ReadError read={versionsRead} />
-      {versionsRead.data && targets.length === 0 && (
-        <p className="muted">
-          {versionsRead.data.error ??
-            (c.distribution === "kubeadm"
-              ? "No newer VM template. Build one under Administration."
-              : "No newer version")}
-        </p>
-      )}
+      <NoTarget
+        c={c}
+        error={versionsRead.data?.error}
+        empty={versionsRead.data !== undefined && targets.length === 0}
+        going={going}
+      />
       {c.talos && <TalosNote running={running} held={held} upgrading={filled(c.talos.upgrading)} />}
       {changing && (
         <ChecksList checks={checks} healthPath={clusterPath(c.namespace, c.name, "health")} label="Before upgrading" />
       )}
       <ErrorBox message={error} />
     </Dialog>
+  );
+}
+
+// Toast shows a failure over the page, so it never pushes the tabs down.
+function Toast({ message }: { message: string | undefined }): JSX.Element | null {
+  return message === undefined ? null : (
+    <div className="toast">
+      <ErrorBox message={message} />
+    </div>
+  );
+}
+
+// NoTarget says why the upgrade dialog has no version to offer.
+function NoTarget({
+  c,
+  error,
+  empty,
+  going,
+}: {
+  c: Cluster;
+  error: string | undefined;
+  empty: boolean;
+  going: boolean;
+}): JSX.Element | null {
+  if (going) {
+    return <p className="muted">An upgrade is running.</p>;
+  }
+  if (!empty) {
+    return null;
+  }
+  if (error !== undefined) {
+    return <p className="muted">{error}</p>;
+  }
+  return (
+    <p className="muted">
+      {c.distribution === "kubeadm" ? (
+        <>
+          No newer VM template. Build one under <Link to={templatesPath}>Templates</Link>.
+        </>
+      ) : (
+        "No newer version"
+      )}
+    </p>
   );
 }
 
