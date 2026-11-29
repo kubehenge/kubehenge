@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -113,7 +114,7 @@ each cluster's pool decide what it may do, as they do for a user signed in to th
 	o.namespaceFlag(deleteCmd.Flags())
 
 	cmd.AddCommand(slices.Concat([]*cobra.Command{
-		list, get, kubeconfig, o.createCommand(), o.exportCommand(), scale, o.upgradeCommand(), o.acceptUpgradeCommand(), o.timeoutsCommand(), pause, resume, deleteCmd,
+		list, get, kubeconfig, o.createCommand(), o.backupCommand(), o.restoreCommand(), o.exportCommand(), scale, o.upgradeCommand(), o.acceptUpgradeCommand(), o.timeoutsCommand(), pause, resume, deleteCmd,
 		o.poolCommand(), o.updateCommand(), o.machineCommand(), o.etcdCommand(), o.etcdSnapshotsCommand(), o.removedEtcdSnapshotsCommand(),
 	}, o.addonCommands())...)
 	return cmd
@@ -211,12 +212,12 @@ request the controller defragments large, fragmented members inside the cluster'
 const clusterNameArg = "give the cluster's name"
 
 func (o *clusterOptions) createCommand() *cobra.Command {
-	var file, from, identity string
+	var file, from, identity, class, version string
 	var withoutSecrets bool
-	var grace int
+	var grace, workers int
 	custom := &nodeCustomFlags{}
 	create := &cobra.Command{
-		Use:   "create (-f FILE | --from FILE)",
+		Use:   "create (NAME | -f FILE | --from FILE)",
 		Short: "Create a cluster from the interface's create request, or from an exported spec",
 		Long: `Create a cluster from the interface's create request, in JSON or YAML.
 
@@ -225,6 +226,9 @@ workerReplicas, variables, and namespace where the interface has more than one. 
 the wizard's request is. The variables are the class's own, the ones its ClusterClass lists. The
 wizard's "Copy as YAML" button on the last step writes a complete file to start from. The
 smallest request is: name: web, class: talos, controlPlaneReplicas: 1, workerReplicas: 2.
+
+With a NAME and no file, --class, --version and --workers build that request, and the interface
+fills in the rest as it does for the wizard's defaults.
 
 With -f, --` + graceFlag + ` sets hostOutageGraceMinutes over the file's value. The --node-*,
 --kubelet-arg, --apiserver-arg, --controller-manager-arg, --scheduler-arg and --audit-* flags set the
@@ -238,13 +242,32 @@ opened the command stops and names it. --without-secrets creates the cluster wit
 
 --identity takes an age identity file that opens the Secrets sealed to one of the extra recipients
 set in the backup settings. It opens them on this machine, so a new appliance needs no recovery key.`,
-		Example: `  kubehenge cluster create -f web.yaml
+		Example: `  kubehenge cluster create web --class talos --workers 2
+  kubehenge cluster create -f web.yaml
   kubehenge cluster create -f - --host-outage-grace-minutes 60 < web.yaml
   kubehenge cluster create --from web-export.yaml`,
-		Args: noArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		Args: argsSay(cobra.MaximumNArgs(1), clusterNameArg),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 1 {
+				if file != "" || from != "" {
+					return errors.New("give a name, or the request with -f, or an exported spec with --from, not more than one")
+				}
+				req := map[string]any{"name": args[0]}
+				for key, set := range map[string]string{"class": class, versionFlag: version} {
+					if set != "" {
+						req[key] = set
+					}
+				}
+				if cmd.Flags().Changed("workers") {
+					req["workerReplicas"] = workers
+				}
+				return o.created(cmd.Context(), cmd.OutOrStdout(), "/api/clusters", req)
+			}
+			if class != "" || version != "" || cmd.Flags().Changed("workers") {
+				return errors.New("--class, --version and --workers go with a NAME")
+			}
 			if (file == "") == (from == "") {
-				return errors.New("give the request with -f, or an exported spec with --from")
+				return errors.New("give a name, the request with -f, or an exported spec with --from")
 			}
 			if from != "" {
 				// An exported spec is created as it was saved, so that it matches what was backed up.
@@ -264,6 +287,9 @@ set in the backup settings. It opens them on this machine, so a new appliance ne
 		},
 	}
 	custom.register(create.Flags())
+	create.Flags().StringVar(&class, "class", "", "with a NAME, the distribution: talos, kubeadm, rke2 or k3s")
+	create.Flags().StringVar(&version, versionFlag, "", "with a NAME, the Kubernetes version")
+	create.Flags().IntVar(&workers, "workers", 0, "with a NAME, the number of workers")
 	create.Flags().IntVar(&grace, graceFlag, 0, graceHelp())
 	create.Flags().StringVarP(&file, "filename", "f", "", "the create request, or - for standard input")
 	create.Flags().StringVar(&from, "from", "", "an exported cluster spec, or - for standard input")
@@ -356,6 +382,8 @@ type listedCluster struct {
 	Conditions   []listedCondition `json:"conditions"`
 	// Verdict is the interface's verdict on the cluster's health, read beside the list.
 	Verdict string `json:"-"`
+	// Reason is the worst item the interface's health page found, as the fleet words it.
+	Reason string `json:"-"`
 }
 
 // verdictWords are the words the interface gives a provisioned cluster by its health verdict.
@@ -455,16 +483,46 @@ func (o *clusterOptions) list(ctx context.Context, out io.Writer) error {
 	}
 	o.addVerdicts(ctx, clusters)
 	w := tabwriter.NewWriter(out, 0, 0, columnGap, ' ', 0)
-	_, _ = fmt.Fprintln(w, "NAMESPACE\tNAME\tDISTRIBUTION\tVERSION\tSTATUS\tCONTROL PLANES\tWORKERS")
+	_, _ = fmt.Fprintln(w, "NAMESPACE\tNAME\tDISTRIBUTION\tVERSION\tSTATUS\tCONTROL PLANES\tWORKERS\tREASON")
 	for i := range clusters {
 		c := &clusters[i]
-		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d/%d\t%d/%d\n", c.Namespace, c.Name, c.Distribution, c.versionWord(), c.status(),
-			c.ControlPlane.Ready, c.ControlPlane.Desired, c.Workers.Ready, c.Workers.Desired)
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d/%d\t%d/%d\t%s\n", c.Namespace, c.Name, c.Distribution, c.versionWord(), c.status(),
+			c.ControlPlane.Ready, c.ControlPlane.Desired, c.Workers.Ready, c.Workers.Desired, cmp.Or(c.Reason, "-"))
 	}
 	if err := w.Flush(); err != nil {
 		return fmt.Errorf("writing the clusters: %w", err)
 	}
 	return nil
+}
+
+// fleetEntry is how the interface's fleet health lists one cluster.
+type fleetEntry struct {
+	Namespace string      `json:"namespace"`
+	Name      string      `json:"name"`
+	Verdict   string      `json:"verdict"`
+	Attention []fleetItem `json:"attention"`
+	More      int         `json:"more"`
+}
+
+type fleetItem struct {
+	Section string `json:"section"`
+	What    string `json:"what"`
+}
+
+// fleetReason is the reason the fleet shows for a cluster: its worst item and how many more there are.
+// A workload's pods say nothing of the cluster itself, so they are left out as there.
+func fleetReason(verdict string, attention []fleetItem, more int) string {
+	if verdict == "unreachable" {
+		return "API server unreachable"
+	}
+	items := slices.DeleteFunc(slices.Clone(attention), func(i fleetItem) bool { return i.Section == "pods" })
+	if len(items) == 0 {
+		return ""
+	}
+	if others := len(items) - 1 + more; others > 0 {
+		return fmt.Sprintf("%s and %d more", items[0].What, others)
+	}
+	return items[0].What
 }
 
 // addVerdicts gives each cluster the verdict the interface shows for it. A list that cannot be read
@@ -474,11 +532,7 @@ func (o *clusterOptions) addVerdicts(ctx context.Context, clusters []listedClust
 	if err != nil {
 		return
 	}
-	var found []struct {
-		Namespace string `json:"namespace"`
-		Name      string `json:"name"`
-		Verdict   string `json:"verdict"`
-	}
+	var found []fleetEntry
 	if json.Unmarshal(body, &found) != nil {
 		return
 	}
@@ -486,6 +540,7 @@ func (o *clusterOptions) addVerdicts(ctx context.Context, clusters []listedClust
 		for _, f := range found {
 			if f.Namespace == clusters[i].Namespace && f.Name == clusters[i].Name {
 				clusters[i].Verdict = f.Verdict
+				clusters[i].Reason = fleetReason(f.Verdict, f.Attention, f.More)
 			}
 		}
 	}

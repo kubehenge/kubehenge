@@ -44,6 +44,70 @@ func (p *poolAPI) all() string {
 	return strings.Join(p.sent, "\n")
 }
 
+func TestClusterCreateBuildsTheWizardsRequestFromFlags(t *testing.T) {
+	t.Parallel()
+	api := &poolAPI{}
+	srv := httptest.NewServer(api)
+	t.Cleanup(srv.Close)
+	out, err := runCluster(t, srv.URL, "dev@pve!ci=secret", "create", "web", "--class", "talos", "--version", "v1.37.1", "--workers", "2")
+	if err != nil {
+		t.Fatalf("create: %v\n%s", err, out)
+	}
+	want := `POST /api/clusters {"class":"talos","name":"web","version":"v1.37.1","workerReplicas":2}`
+	if got := api.all(); got != want {
+		t.Errorf("sent %q, want %q", got, want)
+	}
+	if _, err = runCluster(t, srv.URL, "dev@pve!ci=secret", "create", "web", "-f", "x.yaml"); err == nil {
+		t.Error("a name with a file was accepted")
+	}
+}
+
+func TestClusterBackupAndRestoreUseTheInterfacesCalls(t *testing.T) {
+	t.Parallel()
+	api := &poolAPI{}
+	srv := httptest.NewServer(api)
+	t.Cleanup(srv.Close)
+	const token = "dev@pve!ci=secret" //nolint:gosec // the fake interface's own
+	if _, err := runCluster(t, srv.URL, token, "backup", "web"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runCluster(t, srv.URL, token, "restore", "web", "--backup", "b1", "--namespaces", "shop", "--without-volumes"); err != nil {
+		t.Fatal(err)
+	}
+	got := api.all()
+	for _, want := range []string{
+		"POST /api/clusters/clusters/web/backups ",
+		`POST /api/clusters/clusters/web/restores {"backup":"b1","namespaces":["shop"],"volumeData":false}`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("sent %q, want it to hold %q", got, want)
+		}
+	}
+	if _, err := runCluster(t, srv.URL, token, "restore", "web"); err == nil {
+		t.Error("a restore without a backup was accepted")
+	}
+}
+
+func TestClusterListGivesTheFleetsReason(t *testing.T) {
+	t.Parallel()
+	items := []fleetItem{{Section: "pods", What: "a pod"}, {Section: "health", What: "etcd disk slow"}, {Section: "health", What: "x"}}
+	for _, tc := range []struct {
+		verdict string
+		items   []fleetItem
+		more    int
+		want    string
+	}{
+		{"degraded", items, 1, "etcd disk slow and 2 more"},
+		{"degraded", items[:2], 0, "etcd disk slow"},
+		{"unreachable", nil, 0, "API server unreachable"},
+		{"healthy", items[:1], 0, ""},
+	} {
+		if got := fleetReason(tc.verdict, tc.items, tc.more); got != tc.want {
+			t.Errorf("reason = %q, want %q", got, tc.want)
+		}
+	}
+}
+
 func TestClusterPoolsTakeTheNameTheInterfaceShows(t *testing.T) {
 	t.Parallel()
 	api := &poolAPI{}
