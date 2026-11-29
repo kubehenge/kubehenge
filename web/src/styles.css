@@ -1790,11 +1790,6 @@ fieldset.choices .check {
   color: var(--dim);
 }
 
-/* A card that opens on a choice has the cost on its head row too, so the choice leaves room for it. */
-.addon-card.corner > .field:first-of-type .field-control {
-  padding-inline-end: calc(7ch + 28px);
-}
-
 .addon-card.corner .addon-cost {
   inset-block-start: 13px;
   inset-inline-end: 12px;
@@ -2201,9 +2196,13 @@ fieldset.choices .check {
 
 /* Fields keep their own gap below. A closing button needs one from the box's border. */
 .group > button:last-child,
-.group > .actions:last-child,
-.group > .providers:last-child > button:last-child {
+.group > .actions:last-child {
   margin-block-end: 10px;
+}
+
+/* The identity providers' closing button is one level down. */
+.providers {
+  padding-block-end: 10px;
 }
 
 .row-menu button:not(:disabled):hover,
@@ -2633,6 +2632,11 @@ fieldset.choices .check {
 /* A control as narrow as its column allows, never wider than the form around it. */
 .field-control {
   min-inline-size: 0;
+}
+
+/* A card that opens on a choice has the cost on its head row too, so the choice leaves room for it. */
+.addon-card.corner > .field:first-of-type .field-control {
+  padding-inline-end: calc(7ch + 28px);
 }
 
 /* On a phone the label goes above its control, which then takes the whole width. */
