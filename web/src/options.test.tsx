@@ -171,6 +171,7 @@ describe("a cluster's options", () => {
     ).toBeVisible();
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
     await expect(within(dialog).findByText("40 pods checked")).resolves.toBeVisible();
+    await user.click(within(dialog).getByText("Pods"));
     const items = within(dialog).getAllByRole("listitem");
     expect(items).toHaveLength(10);
     expect(items[0]).toHaveTextContent("apps/pod-0privileged containers; host namespaces");

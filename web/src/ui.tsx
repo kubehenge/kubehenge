@@ -882,7 +882,16 @@ const rowMenuGap = 4;
  * RowMenu keeps a table row's actions behind one small button, so the row stays as wide as its data.
  * Its items are buttons. Choosing one closes the menu.
  */
-export function RowMenu({ label, children }: { label: string; children: ReactNode }): JSX.Element {
+export function RowMenu({
+  label,
+  note,
+  children,
+}: {
+  label: string;
+  /** Says what the items do: act at once or go to the plan. */
+  note?: string;
+  children: ReactNode;
+}): JSX.Element {
   const id = useId();
   const toggle = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -932,6 +941,7 @@ export function RowMenu({ label, children }: { label: string; children: ReactNod
         </svg>
       </button>
       <div ref={menu} id={id} className="row-menu" popover="auto">
+        {note !== undefined && <div className="row-menu-note">{note}</div>}
         {children}
       </div>
     </>

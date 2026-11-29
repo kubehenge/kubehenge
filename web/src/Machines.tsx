@@ -341,7 +341,7 @@ function MachineActions({
   const name = m.node ?? m.name;
   const going = m.phase === "Deleting";
   return (
-    <RowMenu label={`Actions for ${name}`}>
+    <RowMenu label={`Actions for ${name}`} note="Acts at once">
       {m.console !== undefined && (
         <a className="button" href={m.console} target="_blank" rel="noreferrer" aria-label={`Console of ${name}`}>
           Console
@@ -352,10 +352,10 @@ function MachineActions({
           type="button"
           disabled={!can || going}
           title={why}
-          aria-label={`${cordoned ? "Uncordon" : "Cordon"} ${name}`}
+          aria-label={`${cordoned ? "Allow new pods on" : "Stop new pods on"} ${name}`}
           onClick={() => onAct(cordoned ? api.uncordonMachine : api.cordonMachine)}
         >
-          {cordoned ? "Uncordon" : "Cordon"}
+          {cordoned ? "Allow new pods" : "Stop new pods"}
         </button>
       )}
       {onBootLog !== undefined && (

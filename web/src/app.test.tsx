@@ -938,10 +938,10 @@ describe("clusters", () => {
     });
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Uncordon md-a" }));
+    await user.click(await screen.findByRole("button", { name: "Allow new pods on md-a" }));
     await waitFor(() => expect(reads(calls, "DELETE /api/clusters/default/web/machines/md-a/cordon")).toBe(1));
     expect(screen.getByText("Cordoned")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Cordon cp-a" }));
+    await user.click(screen.getByRole("button", { name: "Stop new pods on cp-a" }));
     await waitFor(() => expect(reads(calls, "PUT /api/clusters/default/web/machines/cp-a/cordon")).toBe(1));
     expect(screen.queryByRole("button", { name: "Reboot md-a" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Reboot cp-a" }));

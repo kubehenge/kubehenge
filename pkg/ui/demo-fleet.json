@@ -9,7 +9,7 @@
     "upgrades": {
       "mode": "patch",
       "nodeImages": true,
-      "window": { "weekdays": ["Sat"], "start": "02:00", "durationMinutes": 240, "timeZone": "Europe/London" }
+      "window": { "weekdays": ["Sat"], "start": "02:00", "durationMinutes": 240, "timeZone": "Europe/Zurich" }
     }
   },
   "nodeOS": { "family": "almalinux", "release": "10" },
@@ -40,7 +40,7 @@
         "enabled": true,
         "target": "offsite",
         "schedule": "0 3 * * *",
-        "timeZone": "Europe/London",
+        "timeZone": "Europe/Zurich",
         "retentionDays": 7,
         "volumes": "annotated"
       }

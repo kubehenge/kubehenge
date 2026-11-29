@@ -1375,10 +1375,30 @@ h4.subsection {
   min-inline-size: 0;
 }
 
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+  max-block-size: 92vb;
+}
+
+/* A long dialog scrolls its body, so its buttons stay in sight. */
+.dialog form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
 .box {
   container: grid / inline-size;
   padding: 14px 16px;
   border-block-end: 1px solid var(--line);
+}
+
+.option-groups > .box {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
 }
 
 .object-view > .box,
@@ -2189,6 +2209,12 @@ fieldset.choices .check {
 
 .row-menu:popover-open {
   display: grid;
+}
+
+.row-menu-note {
+  padding: 4px 8px;
+  font-size: 0.85em;
+  color: var(--dim);
 }
 
 .row-menu .button {
@@ -3419,6 +3445,7 @@ details.advanced > summary {
 }
 
 .dialog-body {
+  overflow-y: auto;
   padding: 16px;
 }
 
@@ -3624,6 +3651,18 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 /* A name breaks nowhere. Its table scrolls instead in a narrow window. */
 .grid :is(td.nowrap, td > .nowrap) {
   white-space: nowrap;
+}
+
+/* Between a phone and a wide window the tables of many columns give up some padding, so every column and the row's menu stay in sight. */
+@container grid (481px <= width <= 920px) {
+  .grid.stack-wide :is(td, th) {
+    padding-inline: 5px;
+  }
+
+  .grid.stack-wide td > .hint,
+  .grid.stack-wide .use + .hint {
+    white-space: nowrap;
+  }
 }
 
 /* A VM's use beside its figure: a line for the last hour's CPU, a bar for memory. The figure drops

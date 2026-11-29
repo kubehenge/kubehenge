@@ -116,6 +116,8 @@ export interface OptionRow<A extends string = OptionAction> {
   button?: string;
   /** How the row's button names what it changes, for those who hear it out of the grid. */
   name?: string;
+  /** What the setting does or why it has no Edit, in a few words under its value. */
+  note?: string;
   /** A setting that is on or off, switched in its row instead of through a dialog. */
   toggle?: Toggle;
   /** The read the row waits on: shown, loading or failed with a retry, in place of its value. */
@@ -380,8 +382,14 @@ export function optionRows<A extends string = never>(
       label: "Address families",
       value: familyLabels[choiceOf(record(c.variables["network"])["ipFamilies"])],
       group: "Network",
+      note: "Chosen when the cluster was created",
     },
-    { label: "Pod network", value: clusterCNI(text(c.variables["cni"]), c.distribution), group: "Network" },
+    {
+      label: "Pod network",
+      value: clusterCNI(text(c.variables["cni"]), c.distribution),
+      group: "Network",
+      note: "Chosen when the cluster was created",
+    },
     {
       label: "Load balancer",
       value: loadBalancerText(loadBalancerOf(c.variables["loadBalancer"]), c.distribution),
@@ -642,7 +650,7 @@ function RowValue<A extends string>({
 }
 
 function OptionLine<A extends string>({
-  row: { label, value, action, button = "Edit", name = label, toggle, read },
+  row: { label, value, note, action, button = "Edit", name = label, toggle, read },
   after,
   at,
 }: {
@@ -655,7 +663,10 @@ function OptionLine<A extends string>({
       <th scope="row">{label}</th>
       <td>
         {read === undefined ? (
-          <RowValue label={label} value={value} toggle={toggle} after={after} at={at} />
+          <>
+            <RowValue label={label} value={value} toggle={toggle} after={after} at={at} />
+            {note !== undefined && <div className="hint">{note}</div>}
+          </>
         ) : (
           <RowRead read={read} />
         )}
@@ -922,16 +933,21 @@ function PodSecurityCheckResult({ check }: { check: PodSecurityCheck }): JSX.Ele
         <p>No running pod would be refused.</p>
       ) : (
         <>
-          <p>{`Refused at the restricted level: ${check.refused.length}`}</p>
-          <ul>
-            {check.refused.slice(0, shownPods).map((p) => (
-              <li key={`${p.namespace}/${p.name}`}>
-                <span className="id">{`${p.namespace}/${p.name}`}</span>
-                <div className="hint">{p.reasons}</div>
-              </li>
-            ))}
-          </ul>
-          {more > 0 && <p className="muted">{`and ${more} more`}</p>}
+          <p>
+            {`${check.refused.length} running ${check.refused.length === 1 ? "pod" : "pods"} would be refused at the restricted level and could not start again.`}
+          </p>
+          <details>
+            <summary>Pods</summary>
+            <ul>
+              {check.refused.slice(0, shownPods).map((p) => (
+                <li key={`${p.namespace}/${p.name}`}>
+                  <span className="id">{`${p.namespace}/${p.name}`}</span>
+                  <div className="hint">{p.reasons}</div>
+                </li>
+              ))}
+            </ul>
+            {more > 0 && <p className="muted">{`and ${more} more`}</p>}
+          </details>
         </>
       )}
     </div>
@@ -1018,7 +1034,6 @@ function PodSecurityDialog({ cluster: c, onClose }: { cluster: Cluster; onClose:
         </>
       }
     >
-      {!cis && <p className="muted">Changing admission replaces the control-plane nodes, one at a time.</p>}
       <PodSecurityFields value={value} onChange={setValue} cis={cis} />
       <ErrorBox message={error} />
     </Dialog>

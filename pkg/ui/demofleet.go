@@ -428,6 +428,11 @@ func (f *demoFleet) classes() ([]client.Object, error) {
 	objects := make([]client.Object, 0, len(classes))
 	for i := range classes {
 		c := &classes[i]
+		// The site sets one time zone, which the schedules the interface offers start from.
+		if c.Annotations == nil {
+			c.Annotations = map[string]string{}
+		}
+		c.Annotations[siteTimeZoneAnnotation] = "Europe/Zurich"
 		switch templates.Distribution(strings.TrimPrefix(c.Name, provisioner.ClassPrefix)) {
 		case templates.Kubeadm:
 			c.Annotations[provisioner.KubeadmVersionsAnnotation] = string(kubeadm)
@@ -1155,7 +1160,7 @@ func (f *demoFleet) velero(d *demoCluster) []runtime.Object {
 	objects := []runtime.Object{
 		obj("BackupStorageLocation", "default", nil, map[string]any{statusKey: map[string]any{phaseKey: "Available"}}),
 		obj("Schedule", provisioner.VeleroSchedule, nil, map[string]any{
-			"spec":    map[string]any{"schedule": "CRON_TZ=Europe/London 0 3 * * *"},
+			"spec":    map[string]any{"schedule": "CRON_TZ=Europe/Zurich 0 3 * * *"},
 			statusKey: map[string]any{"lastBackup": nightly.Format(time.RFC3339), phaseKey: "Enabled"},
 		}),
 	}
