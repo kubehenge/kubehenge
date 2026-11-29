@@ -102,13 +102,13 @@ func newReleaseCommand() *cobra.Command {
 		Short: "Pin RKE2, k3s and Talos releases",
 	}
 	keys := release.PublicKeys()
-	maintainer := []*cobra.Command{newKeygenCommand(), newSignCommand(keys), newIndexCommand(keys), newRenewCommand(keys)}
+	maintainer := []*cobra.Command{newPinsCommand(), newKeygenCommand(), newSignCommand(keys), newIndexCommand(keys), newRenewCommand(keys)}
 	// Only Kubehenge's maintainers make release keys and indexes, so the help leaves them out. They
 	// still run.
 	for _, c := range maintainer {
 		c.Hidden = true
 	}
-	cmd.AddCommand(slices.Concat([]*cobra.Command{newReleasePinCommand(), newReleaseUnpinCommand(), newPinsCommand()}, maintainer)...)
+	cmd.AddCommand(slices.Concat([]*cobra.Command{newReleasePinCommand(), newReleaseUnpinCommand()}, maintainer)...)
 	return cmd
 }
 
@@ -126,15 +126,14 @@ func newPinsCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "pins <releasepins.txt>",
 		Short: "Pin the RKE2, k3s and Talos releases a pins file lacks, or check its Talos pins' content",
-		Long: `Add to a pins file (pkg/provisioner/releasepins.txt) every RKE2, k3s and Talos release it lacks,
+		Long: `Add to a pins file every RKE2, k3s and Talos release it lacks,
 for each minor version a new cluster may start on and the one before. An RKE2 or k3s pin is the
 SHA-256 of the release's checksum file and of its install script, as they are now. A Talos pin is
 the digests of Sidero's imager, installer base and extensions image and of the QEMU guest agent. A
 pin already there never changes. With GH_TOKEN set, it reads GitHub's API at a higher rate limit.
 
 --check reads each Talos pin by its digests and checks that its images name its release. It checks
-no signature: make verify-talos-pins runs this check and scripts/verify-talos-pins.sh, which checks
-Sidero's signatures.`,
+no signature.`,
 		Args: argsSay(cobra.ExactArgs(1), "give the pins file"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			raw, err := os.ReadFile(args[0])

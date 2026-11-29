@@ -43,7 +43,7 @@ each cluster's pool decide what it may do, as they do for a user signed in to th
 
 	list := &cobra.Command{
 		Use:   "list",
-		Short: "List the clusters the token's user may see",
+		Short: "List the clusters the signed-in user may see",
 		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return o.list(cmd.Context(), cmd.OutOrStdout())
@@ -341,9 +341,28 @@ type listedCluster struct {
 // verdictWords are the words the interface gives a provisioned cluster by its health verdict.
 var verdictWords = map[string]string{"degraded": "Degraded", "unreachable": "Unreachable", "changing": "Updating"}
 
-// word is the cluster's phase, or what its health says where the phase shows nothing wrong.
+// phaseWords are the interface's words for the phases Cluster API names otherwise.
+var phaseWords = map[string]string{"Provisioned": "Available", "Provisioning": "Creating"}
+
+// upgrading tells whether the cluster is being upgraded, which the interface calls Upgrading.
+func (c *listedCluster) upgrading() bool {
+	return slices.ContainsFunc(c.Conditions, func(l listedCondition) bool {
+		return l.Type == "TopologyReconciled" && l.Status != "True" && l.Reason == "ClusterUpgrading"
+	})
+}
+
+// word is the cluster's phase in the interface's words, or what its health says where the phase shows
+// nothing wrong.
 func (c *listedCluster) word() string {
-	if w, ok := verdictWords[c.Verdict]; ok && c.Phase == "Provisioned" {
+	if c.Phase == "Provisioned" {
+		if c.upgrading() {
+			return "Upgrading"
+		}
+		if w, ok := verdictWords[c.Verdict]; ok {
+			return w
+		}
+	}
+	if w, ok := phaseWords[c.Phase]; ok {
 		return w
 	}
 	return c.Phase

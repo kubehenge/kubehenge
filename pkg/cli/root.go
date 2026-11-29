@@ -23,8 +23,15 @@ import (
 func NewRoot() *cobra.Command {
 	var conn pve.Config
 	root := &cobra.Command{
-		Use:           "kubehenge",
-		Short:         "Kubernetes for Proxmox VE",
+		Use:   "kubehenge",
+		Short: "Kubernetes for Proxmox VE",
+		Long: `Kubernetes for Proxmox VE: create, scale, upgrade and delete clusters from a web interface or this command.
+
+Start here: run "kubehenge install" as root on a Proxmox VE node to install the appliance, then
+"kubehenge login" to sign in to its interface and "kubehenge cluster" to look after clusters.`,
+		Example: `  kubehenge install
+  kubehenge login https://kubehenge.example.org --user root@pam
+  kubehenge cluster list`,
 		Version:       release.Version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -33,10 +40,13 @@ func NewRoot() *cobra.Command {
 	// The token comes only from the environment, so it never shows in process listings.
 	conn.Token = os.Getenv("KUBEHENGE_PROXMOX_TOKEN")
 
+	root.AddGroup(&cobra.Group{ID: startGroup, Title: "Start here:"}, &cobra.Group{ID: manageGroup, Title: "Look after Kubehenge:"})
 	root.AddCommand(newTemplateCommand(&conn), newControllerCommand(&conn), newServeCommand(&conn),
 		newUpdateCommand(), newReleaseCommand(), newWaitCommand(), newManifestsCommand(), newEtcdSnapshotCommand(),
 		newApplianceCommand(), newDiagnoseCommand(), newTokenJobCommand(&conn), newCSIProxyCommand(&conn), newBackupStoreCommand(), newClusterCommand(), newLoginCommand(), newLogoutCommand(), newChartsCommand(), newInstallCommand())
 	hideInternalCommands(root)
+	groupCommands(root)
+	root.AddCommand(newVersionCommand())
 	// Cobra adds its completion command only once it executes. Added here, it refuses unknown
 	// commands as the other groups do.
 	root.InitDefaultCompletionCmd()
@@ -78,6 +88,37 @@ func refuseUnknownCommandsInHelp(root *cobra.Command) {
 // internalCommands are the commands Kubehenge's own pods, units and tests start. No administrator
 // runs them, so the help leaves them out. They still run, and "kubehenge <name> --help" still works.
 var internalCommands = []string{"controller", "csi-proxy", "manifests", "update", "wait", "backup-store"}
+
+// The groups the help lists the commands under, so that it says where to start.
+const (
+	startGroup  = "start"
+	manageGroup = "manage"
+)
+
+// groupCommands puts the commands a new user runs first under "Start here", in the order they run.
+// The rest are listed under their own heading or, for the few left, as other commands.
+func groupCommands(root *cobra.Command) {
+	for _, sub := range root.Commands() {
+		switch sub.Name() {
+		case "install", "login", "cluster":
+			sub.GroupID = startGroup
+		case "appliance", "template", "serve", "diagnose", "logout", "etcd-snapshot", "release", "charts":
+			sub.GroupID = manageGroup
+		}
+	}
+}
+
+// newVersionCommand prints the release, as --version does, for the first thing a support request asks.
+func newVersionCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "version",
+		Short: "Print the Kubehenge version",
+		Args:  noArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return say(cmd, release.Version)
+		},
+	}
+}
 
 func hideInternalCommands(root *cobra.Command) {
 	for _, sub := range root.Commands() {
@@ -186,7 +227,12 @@ func unknownCommand(cmd *cobra.Command, name string) error {
 			names = append(names, sub.Name())
 		}
 	}
-	return fmt.Errorf("unknown command %q for %q: its commands are %s", name, cmd.CommandPath(), joinList(names, "and"))
+	known := joinList(names, "and")
+	if !cmd.HasParent() {
+		// The root's list leaves out the hidden commands and help, so it points to the help.
+		known += ". Run \"kubehenge --help\" for what each does"
+	}
+	return fmt.Errorf("unknown command %q for %q: its commands are %s", name, cmd.CommandPath(), known)
 }
 
 // joinList joins names as "a, b and c", with conjunction in place of "and".

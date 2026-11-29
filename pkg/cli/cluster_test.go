@@ -29,10 +29,10 @@ func TestClusterListSaysTheFirewallIsInactive(t *testing.T) {
 		conditions []listedCondition
 		want       string
 	}{
-		{conditions: []listedCondition{inactive}, want: "Provisioned, firewall inactive (datacenter firewall off)"},
-		{conditions: []listedCondition{inactive, {Type: provisioner.TemplateNodeDownCondition, Status: "True"}}, want: "Provisioned, template node down, firewall inactive (datacenter firewall off)"},
-		{conditions: []listedCondition{{Type: provisioner.FirewallInactiveCondition, Status: "Unknown"}}, want: "Provisioned, firewall state unknown"},
-		{conditions: []listedCondition{{Type: provisioner.FirewallInactiveCondition, Status: "False"}}, want: "Provisioned"},
+		{conditions: []listedCondition{inactive}, want: "Available, firewall inactive (datacenter firewall off)"},
+		{conditions: []listedCondition{inactive, {Type: provisioner.TemplateNodeDownCondition, Status: "True"}}, want: "Available, template node down, firewall inactive (datacenter firewall off)"},
+		{conditions: []listedCondition{{Type: provisioner.FirewallInactiveCondition, Status: "Unknown"}}, want: "Available, firewall state unknown"},
+		{conditions: []listedCondition{{Type: provisioner.FirewallInactiveCondition, Status: "False"}}, want: "Available"},
 	} {
 		c := listedCluster{Phase: "Provisioned", Conditions: tc.conditions}
 		if got := c.status(); got != tc.want {
@@ -44,7 +44,7 @@ func TestClusterListSaysTheFirewallIsInactive(t *testing.T) {
 // A cluster the interface calls degraded, updating or unreachable is not just provisioned.
 func TestClusterListGivesTheInterfacesWord(t *testing.T) {
 	t.Parallel()
-	for verdict, want := range map[string]string{"healthy": "Provisioned", "degraded": "Degraded", "changing": "Updating", "unreachable": "Unreachable", "": "Provisioned"} {
+	for verdict, want := range map[string]string{"healthy": "Available", "degraded": "Degraded", "changing": "Updating", "unreachable": "Unreachable", "": "Available"} {
 		c := listedCluster{Phase: "Provisioned", Verdict: verdict}
 		if got := c.status(); got != want {
 			t.Errorf("verdict %q: status = %q, want %q", verdict, got, want)
@@ -166,9 +166,9 @@ func TestClusterCommandsTalkToTheInterfaceAsTheToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out, "CONTROL PLANES") || !strings.Contains(out, "web") || !strings.Contains(out, "3/3") ||
-		!strings.Contains(out, "1/2") || !strings.Contains(out, "Provisioned, upgrade held (RancherKubernetes)") ||
-		strings.Count(out, "upgrade held") != 1 || !strings.Contains(out, "Provisioned, node image refresh held (TemplateNodeDown)") ||
-		!strings.Contains(out, "Provisioned, template node down") {
+		!strings.Contains(out, "1/2") || !strings.Contains(out, "Available, upgrade held (RancherKubernetes)") ||
+		strings.Count(out, "upgrade held") != 1 || !strings.Contains(out, "Available, node image refresh held (TemplateNodeDown)") ||
+		!strings.Contains(out, "Available, template node down") {
 		t.Errorf("list =\n%s", out)
 	}
 	if out, err = runCluster(t, srv.URL, token, "get", "web"); err != nil || !strings.Contains(out, `"name": "web"`) {

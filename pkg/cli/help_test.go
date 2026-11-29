@@ -74,12 +74,12 @@ func TestReleaseHelpLeavesOutTheMaintainersCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"keygen", "sign", "index", "renew"} {
+	for _, name := range []string{"keygen", "sign", "index", "renew", "pins"} {
 		if strings.Contains(out, "\n  "+name+" ") {
 			t.Errorf("the help lists %q:\n%s", name, out)
 		}
 	}
-	for _, name := range []string{"pin", "unpin", "pins"} {
+	for _, name := range []string{"pin", "unpin"} {
 		if !strings.Contains(out, "\n  "+name+" ") {
 			t.Errorf("the help leaves out %q:\n%s", name, out)
 		}
