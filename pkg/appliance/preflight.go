@@ -146,7 +146,22 @@ func (s *Settings) Preflight(inv *Inventory, owned bool) Findings { //nolint:rev
 	s.warnPlacement(inv, &f)
 	warnBackupsShareHost(s, inv, &f)
 	s.warnRanges(inv, &f)
+	// One storage holds several of the three choices, and each says the same of it.
+	f.Errors, f.Warnings = uniqueLines(f.Errors), uniqueLines(f.Warnings)
 	return f
+}
+
+// uniqueLines is the lines without a repeat, in the order they came.
+func uniqueLines(lines []string) []string {
+	seen := make(map[string]bool, len(lines))
+	out := make([]string, 0, len(lines))
+	for _, l := range lines {
+		if !seen[l] {
+			seen[l] = true
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // checkAPIFamily refuses a Proxmox VE API address of a family the management cluster's nodes have

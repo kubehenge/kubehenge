@@ -85,6 +85,21 @@ func TestPreflightStoragesNeedTheContentActiveAndEnabledOnEveryNode(t *testing.T
 	mentions(t, f.Errors, "Storage local is not enabled on node pve2")
 }
 
+func TestPreflightNamesAStorageOnceThatTwoChoicesShare(t *testing.T) {
+	t.Parallel()
+	inv := healthy()
+	inv.Storages[1].Active = false
+	n := 0
+	for _, e := range settings("pve1").Preflight(inv, false).Errors {
+		if strings.Contains(e, "Storage local is not active on node pve1") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("the inactive storage is named %d times, want once", n)
+	}
+}
+
 func TestPreflightSharedStorageHoldsEveryNodesDisks(t *testing.T) {
 	t.Parallel()
 	s := settings("pve1")
