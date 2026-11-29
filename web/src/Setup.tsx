@@ -1919,7 +1919,7 @@ function HAChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
       </label>
       <Info about="Proxmox VE HA">Needs shared storage. VMs restart on another node if theirs fails.</Info>
       <p className="hint" id={hint}>
-        Needs Sys.Console on /, which gives a root shell on every node.
+        Needs Sys.Console on /, root on every node.
       </p>
     </fieldset>
   );

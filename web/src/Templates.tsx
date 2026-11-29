@@ -103,9 +103,7 @@ function TemplatesBox(): JSX.Element {
                       <span
                         className="muted"
                         title={
-                          t.tags.some((tag) => tag.startsWith("talos-"))
-                            ? "Made once at setup, the weekly build does not replace it"
-                            : "Pinned to a release, the weekly build does not replace it"
+                          t.tags.some((tag) => tag.startsWith("talos-")) ? "Made at setup, kept" : "Pinned to a release"
                         }
                       >
                         {t.tags.some((tag) => tag.startsWith("talos-")) ? "Made once" : "Not rebuilt"}

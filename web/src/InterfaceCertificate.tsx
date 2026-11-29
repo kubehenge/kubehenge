@@ -619,7 +619,7 @@ const ways: { id: WayId; label: string; body: (p: WayProps) => JSX.Element }[] =
         busyAction="Signing…"
         title="Use appliance CA"
         effects={[
-          "Signs the certificate with the appliance CA, which signs only for this appliance's names and addresses. Browsers accept it once they trust that CA.",
+          "Signs with the appliance CA, valid only for this appliance's names. Browsers accept it once they trust that CA.",
           p.acme !== undefined && acmeRemoved,
         ]}
         call={api.signInterfaceCertificateByApplianceCA}
