@@ -164,7 +164,7 @@ The setting creates a group, `<name>-clusters-audit`, with `Sys.Audit` on `/` wi
 
 ### Turning the labels off
 
-Unticking **Add HA rule labels** in the setup, or `cluster_sys_audit = false`, removes the group and with it every cluster's `Sys.Audit` on `/`. New clusters go without the labels. The cloud controller manager logs a permission error for each node every few minutes ([troubleshooting.md](troubleshooting.md#ha-group-errors-in-the-cloud-controller-managers-log)).
+Unticking **Label nodes' HA rules** in the setup, or `cluster_sys_audit = false`, removes the group and with it every cluster's `Sys.Audit` on `/`. New clusters go without the labels. The cloud controller manager logs a permission error for each node every few minutes ([troubleshooting.md](troubleshooting.md#ha-group-errors-in-the-cloud-controller-managers-log)).
 
 ## Nodes' boot logs
 

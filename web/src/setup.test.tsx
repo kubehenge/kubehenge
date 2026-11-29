@@ -1099,12 +1099,12 @@ describe("setup", () => {
     expect(forClusters("Storages").getByRole("checkbox", { name: "local-lvm" })).toBeChecked();
     expect(forClusters("Storages").getByRole("checkbox", { name: "local" })).not.toBeChecked();
     expect(forClusters("Bridges").getByRole("checkbox", { name: "vmbr0" })).toBeChecked();
-    expect(forClusters("HA rule labels").getByRole("checkbox", { name: "Add HA rule labels" })).toBeChecked();
+    expect(forClusters("HA rule labels").getByRole("checkbox", { name: "Label nodes' HA rules" })).toBeChecked();
     // A storage added keeps the one offered to start with.
     await user.click(forClusters("Storages").getByRole("checkbox", { name: "local" }));
     expect(forClusters("Storages").getByRole("checkbox", { name: "local-lvm" })).toBeChecked();
     // The appliance-wide setting goes by the name each cluster's own switch has.
-    expect(forClusters("HA rule labels").getByRole("checkbox", { name: "Add HA rule labels" })).toBeChecked();
+    expect(forClusters("HA rule labels").getByRole("checkbox", { name: "Label nodes' HA rules" })).toBeChecked();
     await next(user);
 
     const signIn = screen.getByLabelText("Sign in as cluster-admin");

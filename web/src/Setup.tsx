@@ -1852,7 +1852,7 @@ function HAChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
         reboots.
       </Info>
       <p className="hint" id={hint}>
-        Grants Sys.Console on /, a root shell on every node.
+        Gives a root shell on every node, through Sys.Console on /.
       </p>
     </fieldset>
   );
@@ -2163,14 +2163,14 @@ function SysAuditChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element 
           aria-describedby={hint}
           onChange={(e) => set("clusterSysAudit", e.target.checked)}
         />{" "}
-        Add HA rule labels
+        Label nodes' HA rules
       </label>
       <Info about="HA rule labels">
         Clusters can read firewall rules, backup jobs and HA settings, not guests or storage. Each cluster can switch it
         off.
       </Info>
       <p className="hint" id={hint}>
-        Grants each cluster Sys.Audit on /.
+        Read-only, through Sys.Audit on / for each cluster.
       </p>
     </fieldset>
   );
@@ -2188,13 +2188,13 @@ function BootLogsChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element 
           aria-describedby={hint}
           onChange={(e) => set("nodeBootLogs", e.target.checked)}
         />{" "}
-        Read boot logs
+        Explain failed joins
       </label>
       <Info about="Nodes' boot logs">
         Shows why a kubeadm, RKE2 or k3s node does not join. Talos nodes show their logs either way.
       </Info>
       <p className="hint" id={hint}>
-        Grants VM.GuestAgent.FileRead and VM.GuestAgent.Audit on the clusters&apos; pool.
+        Through VM.GuestAgent.FileRead and VM.GuestAgent.Audit on the pool.
       </p>
     </fieldset>
   );
