@@ -2796,11 +2796,16 @@ function usePreflight(complete: boolean, form: SetupForm): SetupFindings | undef
   const current = settings(form);
   const key = complete ? JSON.stringify(current) : "";
   const [checked, setChecked] = useState<{ key: string; findings: SetupFindings }>();
+  // The check reads the settings the key stands for, so that only a change of the key restarts it.
+  const latest = useRef(current);
+  useEffect(() => {
+    latest.current = current;
+  });
   useEffect(() => {
     let stale = false;
     async function check(): Promise<void> {
       try {
-        const answer = await api.setupCheck(current);
+        const answer = await api.setupCheck(latest.current);
         if (!stale) {
           setChecked({ key, findings: answer });
         }
@@ -2818,8 +2823,6 @@ function usePreflight(complete: boolean, form: SetupForm): SetupFindings | undef
       stale = true;
       clearTimeout(timer);
     };
-    // current is key's content.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return checked?.key === key ? checked.findings : undefined;
 }
