@@ -234,17 +234,17 @@ function AnsweringHealth({
     <>
       <dl className="summary">
         <dt>Nodes</dt>
-        <dd className="mono">
+        <dd>
           {nodes.length - nodesDown.length} of {nodes.length} ready
         </dd>
         <dt>Controllers</dt>
-        <dd className="mono">
+        <dd>
           {controllers.length - controllersShort.length} of {controllers.length} ready
         </dd>
         {h.etcd !== undefined && (
           <>
             <dt>etcd</dt>
-            <dd className="mono">
+            <dd>
               {h.etcd.healthy} of {h.etcd.members} members
             </dd>
           </>

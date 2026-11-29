@@ -83,12 +83,11 @@ export function ReleasePins(): JSX.Element {
             });
           }}
         >
-          <Field label="Release">
+          <Field label="Release" hint="Such as v1.36.6+rke2r1">
             {(id) => (
               <input
                 id={id}
                 value={version}
-                placeholder="v1.36.6+rke2r1"
                 onChange={(e) => {
                   setVersion(e.target.value);
                   setShown(undefined);

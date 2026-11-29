@@ -411,7 +411,7 @@ An appliance set up by an earlier release asks for its passphrase once more. It 
 
 #### Requiring a passphrase
 
-Under **Administration**, **Appliance**, **State passphrase**, **Require a passphrase** seals the key with a passphrase of at least 16 printable characters and deletes the kept copy. In the appliance's shell, run `kubehenge appliance state-passphrase --require`. Every apply, repair access, restore and removal then asks for the passphrase, and a wrong one is refused. Automatic upgrades of the management cluster then store it. An export holds the sealed key. Switching it off asks for the passphrase once and keeps the key again.
+Under **Administration**, **Appliance**, **Passphrase**, **Require a passphrase** seals the key with a passphrase of at least 16 printable characters and deletes the kept copy. In the appliance's shell, run `kubehenge appliance state-passphrase --require`. Every apply, repair access, restore and removal then asks for the passphrase, and a wrong one is refused. Automatic upgrades of the management cluster then store it. An export holds the sealed key. Switching it off asks for the passphrase once and keeps the key again.
 
 #### Losing the passphrase
 

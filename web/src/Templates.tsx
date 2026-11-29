@@ -105,7 +105,7 @@ function TemplatesBox(): JSX.Element {
                     ) : (
                       <>
                         {new Date(t.built).toLocaleString()}
-                        {t.newest === true && <span className="muted"> (newest)</span>}
+                        {t.newest === true && t.older !== true && <span className="muted"> (newest)</span>}
                         {t.older === true && (
                           <div>
                             <Status state="warning" text="Older than the previous build" />
@@ -689,7 +689,9 @@ function BuildDialog({
       </Field>
       <Field
         label="Template disk"
-        hint={unshared ? `Clones start only on ${form.node}` : "Shared storage lets clones start on any node"}
+        hint={
+          unshared ? `Not shared, so clones start only on ${form.node}` : "Shared storage lets clones start on any node"
+        }
         error={shown("storage")}
       >
         {(id) => <Choice id={id} value={form.storage} options={diskStorages} onChoose={(v) => set("storage", v)} />}
@@ -710,7 +712,7 @@ function BuildDialog({
             id={id}
             value={form.isoStorage}
             options={onNode("iso")}
-            optional="The node's first"
+            optional="First on the node"
             onChoose={(v) => set("isoStorage", v)}
           />
         )}

@@ -33,24 +33,24 @@ export function Notifications(): JSX.Element {
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState<string>();
   const sent = Object.fromEntries((data ?? []).map((s) => [s.kind, s]));
-  // The targets whose stored settings could not be read. A test needs at least one target read.
-  const [unread, setUnread] = useState<ReadonlySet<string>>(new Set());
+  // What each target's stored settings came to: not read, not set or set. A test needs one set.
+  const [states, setStates] = useState<Readonly<Record<string, "unread" | "unset" | "set">>>({});
   const [handleWebhookRead, handleNtfyRead, handleEmailRead] = useMemo(
     () =>
-      targets.map((purpose) => (ok: boolean) => {
-        setUnread((was) => {
-          const now = new Set(was);
-          if (ok) {
-            now.delete(purpose);
-          } else {
-            now.add(purpose);
-          }
-          return now;
-        });
+      targets.map((purpose) => (ok: boolean, set: boolean) => {
+        let state: "unread" | "unset" | "set" = "unread";
+        if (ok) {
+          state = set ? "set" : "unset";
+        }
+        setStates((was) => ({ ...was, [purpose]: state }));
       }),
     [],
   );
-  const noTest = unread.size === targets.length ? "Targets not read." : undefined;
+  const known = targets.filter((t) => states[t] !== undefined);
+  let noTest: string | undefined;
+  if (known.length === targets.length && !known.some((t) => states[t] === "set")) {
+    noTest = known.every((t) => states[t] === "unread") ? "Targets not read." : "No target set.";
+  }
 
   const test = async (): Promise<void> => {
     setTesting(true);
@@ -70,7 +70,6 @@ export function Notifications(): JSX.Element {
 
   return (
     <div className="box fields">
-      <h3>Notifications</h3>
       <CredentialField
         label="Webhook"
         purpose="notify-webhook"
@@ -93,13 +92,17 @@ export function Notifications(): JSX.Element {
         purpose="notify-email"
         onRead={handleEmailRead}
         keys={[
-          { key: "server", label: "SMTP server (host:port)", plain: true },
+          {
+            key: "server",
+            label: "SMTP server (host:port)",
+            plain: true,
+            hint: "Port 465 uses TLS, any other STARTTLS.",
+          },
           { key: "from", label: "From", plain: true },
           { key: "to", label: "To", plain: true },
           { key: "username", label: "Username", plain: true, optional: true },
           { key: "password", label: "Password", optional: true },
         ]}
-        hint="Port 465 uses TLS, any other STARTTLS."
         status={<SentLine sent={sent["notify-email"]} />}
       />
       <div className="actions">

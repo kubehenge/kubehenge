@@ -165,7 +165,7 @@ describe("a cluster's monitoring options", () => {
     // The secret goes to the credential store at once, never into the variable.
     await user.click(await within(dialog).findByRole("button", { name: "Set…" }));
     await user.type(within(dialog).getByLabelText("Webhook URL"), "https://hooks.slack.example/T0/B0/secret");
-    await user.click(within(dialog).getByRole("button", { name: "Store" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(
         calls.find((c) => c.key === "PUT /api/clusters/clusters/web/credentials/alerts-slack")?.body,

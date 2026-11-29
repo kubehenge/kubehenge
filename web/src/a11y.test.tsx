@@ -1281,7 +1281,7 @@ const cases: Case[] = [
           name: "Cancel",
         }),
       );
-      await user.click(screen.getByRole("radio", { name: "Installer's" }));
+      await user.click(screen.getByRole("radio", { name: "Installer certificate" }));
       await user.click(screen.getByRole("button", { name: "Use installer's" }));
       await screen.findByRole("dialog", { name: "Use installer's certificate" });
       await check("installer's confirmation");

@@ -398,7 +398,7 @@ Administrators change the certificate with no shell and no restart, under Admini
 - **Proxmox VE CA** gives the node command above, since that CA's key stays on the node.
 - **Appliance CA** signs one by the [appliance's own CA](#the-appliances-own-ca).
 - **Self-signed** makes a certificate for the names and addresses of the one now served and for the public address, valid for 824 days.
-- **Installer's** serves the installer's again.
+- **Installer certificate** serves the installer's again.
 
 #### From the command line
 

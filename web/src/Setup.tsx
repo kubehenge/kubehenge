@@ -1297,6 +1297,13 @@ export function ManagementCluster({
   reload: () => Promise<void>;
 }): JSX.Element {
   const [editing, setEditing] = useState(false);
+  const editHeading = useRef<HTMLHeadingElement>(null);
+  // The form opens where the summary was, with the cursor on its heading.
+  useEffect(() => {
+    if (editing) {
+      editHeading.current?.focus();
+    }
+  }, [editing]);
   if (running(status)) {
     return <Progress job={status.job} />;
   }
@@ -1306,12 +1313,19 @@ export function ManagementCluster({
   };
   if (editing || !status.settings) {
     return (
-      <SetupWizard
-        status={status}
-        manage
-        onStarted={started}
-        onCancel={status.settings ? () => setEditing(false) : undefined}
-      />
+      <>
+        {status.settings && (
+          <h3 ref={editHeading} tabIndex={-1}>
+            Edit settings
+          </h3>
+        )}
+        <SetupWizard
+          status={status}
+          manage
+          onStarted={started}
+          onCancel={status.settings ? () => setEditing(false) : undefined}
+        />
+      </>
     );
   }
   return (
@@ -1492,7 +1506,7 @@ function ManagedSummary({
           <button type="button" onClick={onEdit}>
             Edit settings
           </button>
-          <button type="button" className="primary" onClick={() => setApplying(true)}>
+          <button type="button" onClick={() => setApplying(true)}>
             Apply again…
           </button>
         </div>

@@ -12,6 +12,8 @@ export interface CredentialKey {
   plain?: boolean;
   /** May be left empty. */
   optional?: boolean;
+  /** Shown under the field while it is typed in. */
+  hint?: string;
 }
 
 /** setText tells when and by whom a credential was stored, or that none is. */
@@ -63,8 +65,8 @@ interface CredentialFieldProps {
   hint?: ReactNode;
   /** What became of the credential's last use, shown while one is set. */
   status?: ReactNode;
-  /** Told whether the stored credential was read, for actions that need it. */
-  onRead?: ((read: boolean) => void) | undefined;
+  /** Told whether the stored credential was read, and whether one is set, for actions that need it. */
+  onRead?: ((read: boolean, set: boolean) => void) | undefined;
 }
 
 /**
@@ -94,9 +96,9 @@ function StoredCredentialField({
 
   useEffect(() => {
     if (readError !== undefined) {
-      onRead?.(false);
+      onRead?.(false, false);
     } else if (stored !== undefined) {
-      onRead?.(true);
+      onRead?.(true, stored.set);
     }
   }, [stored, readError, onRead]);
 
@@ -150,7 +152,7 @@ function StoredCredentialField({
       {values !== undefined && (
         <>
           {keys.map((k) => (
-            <Field key={k.key} label={k.label}>
+            <Field key={k.key} label={k.label} hint={k.hint}>
               {(id) => (
                 <input
                   id={id}
@@ -175,7 +177,7 @@ function StoredCredentialField({
               Cancel
             </button>
             <button type="button" className="primary" disabled={busy || !complete} onClick={save}>
-              Store
+              Save
             </button>
           </div>
         </>

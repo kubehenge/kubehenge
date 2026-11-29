@@ -43,7 +43,7 @@ describe("notifications", () => {
     const ntfy = screen.getByRole("group", { name: "ntfy" });
     await user.click(await within(ntfy).findByRole("button", { name: "Set…" }));
     await user.type(within(ntfy).getByLabelText("Topic URL"), "https://ntfy.sh/kh");
-    await user.click(within(ntfy).getByRole("button", { name: "Store" }));
+    await user.click(within(ntfy).getByRole("button", { name: "Save" }));
     await expect(within(ntfy).findByText("Set")).resolves.toBeInTheDocument();
     expect(calls.at(-1)).toMatchObject({
       key: "PUT /api/credentials/notify-ntfy",
@@ -75,5 +75,19 @@ describe("notifications", () => {
     await expect(within(ntfy).findByText("Failed 1m ago")).resolves.toBeInTheDocument();
     expect(within(ntfy).getByText("answered 403 Forbidden")).toBeInTheDocument();
     expect(within(screen.getByRole("group", { name: "Webhook" })).getByText("Sent 1m ago")).toBeInTheDocument();
+  });
+
+  it("offers no test while no target is set", async () => {
+    fakeServer({
+      "GET /api/credentials/notify-webhook": unset("notify-webhook"),
+      "GET /api/credentials/notify-ntfy": unset("notify-ntfy"),
+      "GET /api/credentials/notify-email": unset("notify-email"),
+      "GET /api/notifications": { body: [] },
+    });
+    render(<Notifications />);
+
+    await expect(screen.findByText("No target set.")).resolves.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send test" })).toBeDisabled();
+    expect(screen.queryByText(/Port 465/u)).not.toBeInTheDocument();
   });
 });

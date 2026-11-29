@@ -68,6 +68,11 @@ function dnsNameOf(url: string | undefined): string | undefined {
   return host.includes(":") || !/[a-z]/iu.test(host) ? undefined : host;
 }
 
+/** commonName is the CN of a distinguished name, or the name as given when it has none. */
+function commonName(dn: string): string {
+  return /(?:^|,)\s*CN=(?<name>[^,]+)/iu.exec(dn)?.groups?.["name"]?.trim() ?? dn;
+}
+
 /** Warnings are the facts about a certificate that an administrator has to act on, one line each. */
 function Warnings({ c }: { c: Certificate }): JSX.Element | null {
   const ends = new Date(c.notAfter);
@@ -77,7 +82,7 @@ function Warnings({ c }: { c: Certificate }): JSX.Element | null {
       (days < 0 ? `Expired on ${dateOf(c.notAfter)}` : `Expires in ${days === 0 ? "under a day" : `${days} days`}`),
     c.incomplete && `Chain incomplete: missing ${c.missingIssuer ?? "an issuer"}`,
     c.selfSigned && "Self-signed, so browsers warn",
-    filled(c.trustedBy) && `Browsers warn unless they trust ${c.trustedBy}`,
+    filled(c.trustedBy) && `Browsers warn unless they trust ${commonName(c.trustedBy)}`,
     c.publicNameResolves === false && `${hostOf(c.publicURL ?? "")} does not resolve to this appliance`,
     c.publicNameCovered === false && `Not valid for ${hostOf(c.publicURL ?? "")}, so browsers warn`,
     filled(c.notServed) && `Stored certificate not served: ${c.notServed}`,
@@ -636,7 +641,7 @@ const ways: { id: WayId; label: string; body: (p: WayProps) => JSX.Element }[] =
   },
   {
     id: "installer",
-    label: "Installer's",
+    label: "Installer certificate",
     body: (p) => (
       <Confirmed
         way={p}

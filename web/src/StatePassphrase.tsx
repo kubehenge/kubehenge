@@ -10,7 +10,7 @@ export function RequirePassphrase({ status, onChanged }: { status: SetupStatus; 
   const on = status.passphraseRequired === true;
   return (
     <div className="box">
-      <h3>State passphrase</h3>
+      <h3>Passphrase</h3>
       <label className="check">
         <input type="checkbox" checked={on} onChange={() => setAsking(true)} /> Require a passphrase
       </label>

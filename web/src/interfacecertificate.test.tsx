@@ -122,7 +122,7 @@ describe("interface certificate", () => {
     await expect(screen.findByText("Expires in 10 days")).resolves.toBeInTheDocument();
     expect(screen.getByText("Chain incomplete: missing CN=Example Root CA")).toBeInTheDocument();
     expect(screen.getByText("Self-signed, so browsers warn")).toBeInTheDocument();
-    expect(screen.getByText("Browsers warn unless they trust CN=Proxmox Virtual Environment")).toBeInTheDocument();
+    expect(screen.getByText("Browsers warn unless they trust Proxmox Virtual Environment")).toBeInTheDocument();
     expect(screen.getByText("kubehenge.example.org does not resolve to this appliance")).toBeInTheDocument();
     expect(screen.getByText("Stored certificate not served: the file holds no key")).toBeInTheDocument();
     expect(document.querySelectorAll(".warning")).toHaveLength(1);
@@ -310,7 +310,7 @@ describe("interface certificate", () => {
     expect(screen.getAllByText("Self-signed", { selector: "dd" })).toHaveLength(1);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("radio", { name: "Installer's" }));
+    await user.click(screen.getByRole("radio", { name: "Installer certificate" }));
     await user.click(screen.getByRole("button", { name: "Use installer's" }));
     const back = within(screen.getByRole("dialog", { name: "Use installer's certificate" }));
     expect(back.getByText("The installer's certificate replaces the current one.")).toBeInTheDocument();
@@ -445,7 +445,7 @@ describe("interface certificate", () => {
 
     await user.click(screen.getByRole("radio", { name: "Appliance CA" }));
     expect(screen.getByRole("button", { name: "In use" })).toBeDisabled();
-    await user.click(screen.getByRole("radio", { name: "Installer's" }));
+    await user.click(screen.getByRole("radio", { name: "Installer certificate" }));
     await user.click(screen.getByRole("button", { name: "Use installer's" }));
     const confirm = within(screen.getByRole("dialog", { name: "Use installer's certificate" }));
     expect(confirm.getByText("The appliance CA and its key are deleted.")).toBeInTheDocument();
