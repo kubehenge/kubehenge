@@ -199,7 +199,13 @@
           "type": "CertificatesExpiring",
           "reason": "Paused",
           "agoHours": 24,
-          "message": "Certificates run out: machine legacy-cp-0 on 2026-11-20. To renew them, resume the cluster. The machines holding them are not replaced while it is paused."
+          "message": "Certificates run out: machine {machine} on {soon}. To renew them, resume the cluster. The machines holding them are not replaced while it is paused."
+        },
+        {
+          "type": "ProxmoxAccessRefused",
+          "reason": "Certificate",
+          "agoHours": 1,
+          "message": "Cluster clusters/legacy token cannot verify the API's certificate. On the Proxmox VE node, run sh install.sh --upgrade --proxmox-ca <file>."
         }
       ]
     }

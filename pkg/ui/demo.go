@@ -92,6 +92,18 @@ func demoFrom(ctx context.Context, s *Server, clock func() time.Time, raw []byte
 	if s.Certificate != nil && s.Certificate.acme != nil {
 		running.Go(func() { s.Certificate.acme.Run(ctx) })
 	}
+	running.Go(func() {
+		tick := time.NewTicker(demoEtcdLook)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				_ = refreshEtcdHealth(ctx, s.Kube, clock())
+			}
+		}
+	})
 	return cleanup, nil
 }
 

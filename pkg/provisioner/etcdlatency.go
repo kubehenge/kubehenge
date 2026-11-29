@@ -297,10 +297,14 @@ func EtcdLatencyConditionOf(members []MemberFsync) *metav1.Condition {
 	}
 }
 
-// EtcdLatencySummary is the condition's message without the advice kubectl readers get.
+// etcdLatencyFix is the one step the Health page gives beside the fault.
+const etcdLatencyFix = " Move the control-plane disks to local SSD or NVMe storage."
+
+// EtcdLatencySummary is the condition's message with the one step to take, and without the longer
+// advice kubectl readers get.
 func EtcdLatencySummary(message string) string {
 	summary, _, _ := strings.Cut(message, etcdLatencySuffix)
-	return summary
+	return summary + etcdLatencyFix
 }
 
 func (w *EtcdLatencyWatch) mark(ctx context.Context, c *clusterv1.Cluster, cond *metav1.Condition) error {

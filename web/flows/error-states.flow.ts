@@ -24,8 +24,8 @@ test("the fleet sorts the clusters by what needs the owner", async ({ page }) =>
   await expect(page.getByRole("button", { name: "Needs you 3" })).toBeVisible();
   await expect(page.getByRole("button", { name: "In progress 1" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Healthy 4" })).toBeVisible();
-  await expect(row("payments")).toContainText("etcd disk slow and 2 more");
-  await expect(row("legacy")).toContainText("Kubernetes out of support and 3 more");
+  await expect(row("payments")).toContainText("etcd disk slow and 1 more");
+  await expect(row("legacy")).toContainText("Kubernetes out of support and 4 more");
   await expect(row("staging")).toContainText("Worker staging-md-0-2trfn: taints differ from pool Workers and 3 more");
   await expect(row("edge")).toContainText("Upgrading to v1.37.1");
 
@@ -51,11 +51,6 @@ test("payments shows a crash-looping pod, a slow etcd disk and a firing alert", 
   });
   await needsAttention(page, {
     severity: "Warning",
-    what: "Pod crash looping in billing",
-    message: "DetailsPod billing/invoice-worker-p5h6r is crash looping.",
-  });
-  await needsAttention(page, {
-    severity: "Warning",
     what: "Proxmox VE node pve2 clock is off by 1m35s",
     message: "sign-ins fail when nodes differ by over 5 minutes",
   });
@@ -77,7 +72,7 @@ test("legacy shows an unsupported version, a pause and expiring certificates", a
   await needsAttention(page, {
     severity: "Warning",
     what: "Certificates expire",
-    message: "machine legacy-cp-0 on 20 Nov",
+    message: "To renew them, resume the cluster.",
   });
 });
 

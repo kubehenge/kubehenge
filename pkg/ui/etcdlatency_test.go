@@ -40,7 +40,7 @@ func TestHealthShowsASlowEtcdDiskOnlyAboveTheLimit(t *testing.T) {
 				return
 			}
 			row := a[0]
-			if row.Severity != severityWarning || row.What != "etcd disk slow" || !strings.Contains(row.Message, "etcd-a 26 ms") || strings.Contains(row.Message, "Ceph") {
+			if row.Severity != severityWarning || row.What != "etcd disk slow" || !strings.Contains(row.Message, "etcd-a 26 ms") || !strings.Contains(row.Message, "local SSD or NVMe") || strings.Contains(row.Message, "Ceph") {
 				t.Errorf("row %+v", row)
 			}
 		})
