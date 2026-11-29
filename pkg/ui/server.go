@@ -99,6 +99,7 @@ type Guests interface {
 // module does not.
 type Removals interface {
 	DeleteVM(ctx context.Context, t *pve.Ticket, node string, vmid int) error
+	StopVM(ctx context.Context, t *pve.Ticket, node string, vmid int) error
 	RebootVM(ctx context.Context, t *pve.Ticket, node string, vmid int) error
 	ReleaseHA(ctx context.Context, t *pve.Ticket, prefix string) error
 }

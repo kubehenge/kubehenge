@@ -960,6 +960,16 @@ func (a *Accounts) DeleteVM(ctx context.Context, t *Ticket, node string, vmid in
 	return a.waitTask(ctx, t, node, upid)
 }
 
+// StopVM stops a VM at once, as pulling its power does, and waits for Proxmox VE to finish. Proxmox
+// VE lets VM.PowerMgmt do it, and ends the task without fault for a VM that is already stopped.
+func (a *Accounts) StopVM(ctx context.Context, t *Ticket, node string, vmid int) error {
+	var upid string
+	if err := a.send(ctx, t, http.MethodPost, fmt.Sprintf("/nodes/%s/qemu/%d/status/stop", url.PathEscape(node), vmid), nil, &upid); err != nil {
+		return err
+	}
+	return a.waitTask(ctx, t, node, upid)
+}
+
 // RebootVM shuts a VM down and starts it again, as Proxmox VE's Reboot does, without waiting: the
 // shutdown waits on the guest. Proxmox VE lets VM.PowerMgmt do it.
 func (a *Accounts) RebootVM(ctx context.Context, t *Ticket, node string, vmid int) error {

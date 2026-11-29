@@ -1339,6 +1339,7 @@ func (*demoAccounts) ApplianceID(_ context.Context, _ *pve.Ticket, hint int, _ [
 
 func (*demoAccounts) DeleteVM(context.Context, *pve.Ticket, string, int) error { return errDemo }
 
+func (*demoAccounts) StopVM(context.Context, *pve.Ticket, string, int) error   { return errDemo }
 func (*demoAccounts) RebootVM(context.Context, *pve.Ticket, string, int) error { return errDemo }
 
 func (*demoAccounts) ReleaseHA(context.Context, *pve.Ticket, string) error { return errDemo }

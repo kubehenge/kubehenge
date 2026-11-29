@@ -44,6 +44,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 - A kubeadm cluster with registry mirrors comes up on a node OS with containerd 1.x.
 - Switching automatic upgrades off, or removing the management cluster, deletes the upgrader's Proxmox VE roles with its user.
+- Removing the management cluster stops a template build that never finished, such as one whose weekly refresh was cut off, before deleting it.
 - Persistent volumes work on shared storage such as LVM on iSCSI. A Pending add-on claim shows under `AddonsWaiting` as `<add-on> has no volume: <reason>`.
 - Kubehenge never takes over a cert-manager installed by hand under the release name `cert-manager`. A cluster's own cert-manager that does not work shows as `AddonConflict`.
 - A cluster being deleted while it sets `useExisting` finishes deleting.

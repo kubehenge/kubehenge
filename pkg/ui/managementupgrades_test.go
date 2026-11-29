@@ -632,6 +632,32 @@ func TestTakingTheManagementClusterOver(t *testing.T) {
 	}
 }
 
+// A build still running in the template pool, as one whose refresh was cut off leaves, is stopped
+// before the removal deletes it, as Proxmox VE destroys no running VM.
+func TestRemovalStopsAnUnfinishedBuild(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.clock = time.Now()
+	a := withManagementCluster(t, h)
+	h.accounts.mu.Lock()
+	h.accounts.members = []pve.Member{
+		{VMID: 100, Node: "pve1", Type: "qemu", Name: "kubehenge-rke2-almalinux-10-build-202611290100", Status: "running"},
+		{VMID: 101, Node: "pve1", Type: "qemu", Name: "kubehenge-rke2-almalinux-10", Template: 1, Status: "stopped"},
+	}
+	h.accounts.mu.Unlock()
+	b := h.browser()
+	b.signIn("admin@pve")
+	expect(t, b.do("POST", "/api/setup/remove", `{"passphrase":"`+statePassphrase+`","confirm":"remove"}`), http.StatusAccepted)
+	if j := jobEnded(t, a); j.State != "succeeded" {
+		t.Fatalf("removal = %+v", j)
+	}
+	h.accounts.mu.Lock()
+	defer h.accounts.mu.Unlock()
+	if !slices.Equal(h.accounts.stopped, []int{100}) || !slices.Equal(h.accounts.deleted, []int{100, 101}) {
+		t.Fatalf("stopped %v, deleted %v", h.accounts.stopped, h.accounts.deleted)
+	}
+}
+
 // Removing the management cluster takes automatic upgrades with it, the Proxmox VE user included.
 func TestRemovalSwitchesAutomaticUpgradesOff(t *testing.T) {
 	t.Parallel()

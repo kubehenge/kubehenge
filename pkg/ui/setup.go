@@ -561,6 +561,14 @@ func (s *Server) templateRemover(ticket *pve.Ticket) func(context.Context, *appl
 		}
 		for i := range members {
 			m := &members[i]
+			// A VM of the pool that is not a template yet is a build that has not finished, such as
+			// one whose refresh was cut off, and Proxmox VE destroys no VM while it runs.
+			if m.Template == 0 {
+				j.Add(fmt.Sprintf("Stopping the unfinished build %s (VM %d)", m.Name, m.VMID))
+				if err := s.Accounts.StopVM(ctx, ticket, m.Node, m.VMID); err != nil {
+					return fmt.Errorf("stopping build %d: %w", m.VMID, err)
+				}
+			}
 			j.Add(fmt.Sprintf("Deleting template %s (VM %d)", m.Name, m.VMID))
 			if err := s.Accounts.DeleteVM(ctx, ticket, m.Node, m.VMID); err != nil {
 				return fmt.Errorf("deleting template %d: %w", m.VMID, err)

@@ -66,9 +66,10 @@ type fakeAccounts struct {
 	nodeSkew map[string]time.Duration
 	// nodes, when set, replace the Proxmox VE nodes listed.
 	nodes []pve.Node
-	// members are every pool's guests. deleted records the VMs deleted.
+	// members are every pool's guests. deleted and stopped record the VMs deleted and stopped.
 	members []pve.Member
 	deleted []int
+	stopped []int
 	// listed, when set, runs after each listing of the templates.
 	listed func()
 	// released records the prefixes of the HA objects removed.
@@ -418,10 +419,28 @@ func (f *fakeAccounts) Templates(context.Context, *pve.Ticket, string) ([]pve.Me
 	return list, nil
 }
 
+// DeleteVM refuses a running VM, as Proxmox VE does.
 func (f *fakeAccounts) DeleteVM(_ context.Context, _ *pve.Ticket, _ string, vmid int) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	for i := range f.members {
+		if f.members[i].VMID == vmid && f.members[i].Status == "running" {
+			return fmt.Errorf("VM %d is running - destroy failed", vmid)
+		}
+	}
 	f.deleted = append(f.deleted, vmid)
+	return nil
+}
+
+func (f *fakeAccounts) StopVM(_ context.Context, _ *pve.Ticket, _ string, vmid int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := range f.members {
+		if f.members[i].VMID == vmid {
+			f.members[i].Status = "stopped"
+		}
+	}
+	f.stopped = append(f.stopped, vmid)
 	return nil
 }
 
