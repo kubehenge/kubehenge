@@ -1075,6 +1075,8 @@ describe("setup", () => {
     await waitFor(() => expect(disks).toHaveValue("local-lvm"));
     expect(screen.getByRole("button", { name: "Placement" })).toHaveAttribute("aria-current", "step");
     await next(user);
+    // The step's heading takes the focus, so the page opens at the step's top.
+    expect(screen.getByRole("heading", { name: "Network" })).toHaveFocus();
 
     // The bridge the node reaches its gateway through, that gateway and the node's DNS servers.
     await waitFor(() => expect(screen.getByLabelText("DNS servers")).toHaveValue("192.0.2.53, 198.51.100.53"));
