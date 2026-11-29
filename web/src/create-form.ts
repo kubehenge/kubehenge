@@ -195,15 +195,7 @@ import { siteVMIDAnnotation, vmIDRangeProblem, vmIDRangeText, vmIDRangeVariable,
 export { firewallOf } from "./Firewall";
 export { nodeCustomisationOf } from "./node-customisation";
 
-export const steps = [
-  "General",
-  "Network",
-  "Machines",
-  "Add-ons",
-  "Policies",
-  "Identity providers",
-  "Confirm",
-] as const;
+export const steps = ["General", "Network", "Machines", "Add-ons", "Policies", "Confirm"] as const;
 export type Step = (typeof steps)[number];
 
 export interface Machine {
@@ -238,6 +230,8 @@ export interface Form {
   /** The node OS as one word, such as almalinux-10. Empty while the class offers none. */
   nodeOS: string;
   version: string;
+  /** Why the version a copied cluster runs was not taken. Not part of the cluster. */
+  versionNote: string;
   /** The Talos release a Talos cluster's nodes run. Empty takes the newest with a template. */
   talosVersion: string;
   controlPlaneReplicas: number;
@@ -1021,6 +1015,7 @@ export const newForm = (): Form => ({
   className: "",
   nodeOS: "",
   version: "",
+  versionNote: "",
   talosVersion: "",
   controlPlaneReplicas: 1,
   workerReplicas: 1,
@@ -1204,7 +1199,7 @@ function hardeningRows(form: Form, defined: Set<string>): [string, string][] {
   if (defined.has("podSecurity")) {
     rows.push(["Pod security", podSecurityText(enforced(form.podSecurity, cis))]);
   }
-  if (defined.has("etcd")) {
+  if (defined.has("etcd") && form.etcdQuotaGiB !== defaultEtcdQuotaGiB) {
     rows.push(["etcd", etcdText(form.etcdQuotaGiB)]);
   }
   return rows;
@@ -1654,7 +1649,7 @@ function proxmoxRows(form: Form, defined: ReadonlySet<string>, offered: SummaryO
     rows.push(["Placement", placeText(form.place)]);
   }
   if (defined.has(graceVariable)) {
-    rows.push(["Wait for host", graceText(form.hostOutageGrace)]);
+    rows.push(["Wait for node", graceText(form.hostOutageGrace)]);
   }
   if (offered.ha === true) {
     rows.push(["Proxmox VE HA", haText(form.proxmoxHA)]);
@@ -1908,6 +1903,7 @@ export type FieldKey =
   | "logs"
   | "backupTarget"
   | "backupSchedule"
+  | "backupTimeZone"
   | "backupRetention"
   | "backupKey"
   | "etcdTarget"
@@ -2432,6 +2428,7 @@ function backupsProblems(form: Form, c: ClusterClass | undefined): Problems {
   for (const [key, found] of [
     ["backupTarget", b.target],
     ["backupSchedule", b.schedule],
+    ["backupTimeZone", b.timeZone],
     ["backupRetention", b.retention],
   ] as const) {
     if (found !== undefined) {
@@ -2487,11 +2484,8 @@ export function fieldProblems(step: Step, form: Form, c: ClusterClass | undefine
       return addOnProblems(form, c);
     }
     case "Policies": {
-      return policyProblems(form, c);
-    }
-    case "Identity providers": {
       const o = oidcProblems(form.oidc);
-      return o.length > 0 ? { oidc: o.join(" ") } : {};
+      return { ...policyProblems(form, c), ...(o.length > 0 && { oidc: o.join(" ") }) };
     }
     case "Confirm": {
       break;

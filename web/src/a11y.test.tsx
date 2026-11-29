@@ -1422,8 +1422,6 @@ const cases: Case[] = [
       await check("Policies with a label problem");
       await user.clear(screen.getByLabelText("Namespace labels"));
       await user.click(screen.getByRole("button", { name: "Next" }));
-      await check("Identity providers");
-      await user.click(screen.getByRole("button", { name: "Next" }));
       await screen.findByLabelText("Before creating");
       await settle(document.body);
       await check("Confirm");

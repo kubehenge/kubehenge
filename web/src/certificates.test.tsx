@@ -386,8 +386,7 @@ describe("certificates of an ACME server with a binding, and of an issuer you ru
     await user.type(certificates.getByLabelText("ACME server"), "https://ca.example/acme/directory");
     await user.type(certificates.getByLabelText("Key ID"), "kid-1");
     await user.type(certificates.getByLabelText("HMAC key"), "hmac-secret");
-    // Policies, Identity providers, Confirm.
-    await user.click(screen.getByRole("button", { name: "Next" }));
+    // Policies, Confirm.
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByText("ACME HMAC key")).toBeInTheDocument();
@@ -426,8 +425,7 @@ const createWithToken = async (): Promise<void> => {
   expect(certificates.getByLabelText("Domain")).toHaveAccessibleDescription(/^Enter a domain name/u);
   await user.type(certificates.getByLabelText("Domain"), "apps.example.com");
   await user.type(certificates.getByLabelText("API token"), "zone-token");
-  // Policies, Identity providers, Confirm.
-  await user.click(screen.getByRole("button", { name: "Next" }));
+  // Policies, Confirm.
   await user.click(screen.getByRole("button", { name: "Next" }));
   await user.click(screen.getByRole("button", { name: "Next" }));
   expect(screen.getByText("Stored once created")).toBeInTheDocument();

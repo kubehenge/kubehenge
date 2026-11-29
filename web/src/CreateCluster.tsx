@@ -53,7 +53,7 @@ import { useDatacenterFirewall } from "./Firewall";
 import { useFleet } from "./fleet";
 import { offersHA, offersHAGroups, useHARules } from "./Placement";
 import { navigate } from "./router";
-import { clusterKey, fromCluster, startable, startKeys } from "./start-from";
+import { clusterKey, fromCluster, startable, startKeys, withOfferedVersion } from "./start-from";
 import type { Bridge, Cluster, ClusterClass, NodeDNS, PveNode, Storage, Versions } from "./types";
 import { CopiedFrom, Detail, Dialog, ErrorBox, ReadError, errorMessage, filled, siteZoneOf, sole } from "./ui";
 import { record } from "./values";
@@ -101,6 +101,7 @@ const haControlPlanes = 3;
 // copiedLabels are the labels of the fields whose values a form copies from the cluster it started
 // from, by the form key. Those that the cluster left at the wizard's own value are not marked.
 const copiedLabels: Partial<Record<keyof Form, string>> = {
+  version: "Kubernetes version",
   nodeOS: "Node OS",
   controlPlaneReplicas: "Control-plane nodes",
   workerReplicas: "Workers",
@@ -240,7 +241,11 @@ export function CreateCluster({
     } else if (k === "bridge") {
       setGatewayBase(undefined);
     }
-    setEntered((f) => (raising.has(k) ? withRoom({ ...f, [k]: v }, cls) : { ...f, [k]: v }));
+    setEntered((f) =>
+      raising.has(k)
+        ? withRoom({ ...f, [k]: v }, cls)
+        : { ...f, [k]: v, versionNote: k === "version" ? "" : f.versionNote },
+    );
     setTouched((t) => (t.has(k) ? t : new Set([...t, k])));
   };
   const [versionsBy, setVersionsBy] = useState<Record<string, Versions>>({});
@@ -260,9 +265,12 @@ export function CreateCluster({
       // kubeadm version without a template on the node OS chosen now is not kept.
       const first = v.stable ?? v.versions[0];
       if (filled(first)) {
-        setEntered((f) =>
-          f.version && (kubeadmOS === undefined || v.versions.includes(f.version)) ? f : { ...f, version: first },
-        );
+        setEntered((f0) => {
+          const f = withOfferedVersion(f0, v);
+          return f.version && (kubeadmOS === undefined || v.versions.includes(f.version))
+            ? f
+            : { ...f, version: first };
+        });
       }
     };
     async function loadVersions(distribution: string): Promise<void> {
@@ -400,7 +408,11 @@ export function CreateCluster({
   const chooseFrom = (key: string): void => {
     setGatewayBase(undefined);
     const c = clusters.find((x) => clusterKey(x) === key);
-    setEntered((f) => (c === undefined ? { ...newForm(), name: f.name, namespace: f.namespace } : fromCluster(c, f)));
+    setEntered((f) =>
+      c === undefined
+        ? { ...newForm(), name: f.name, namespace: f.namespace }
+        : withOfferedVersion(fromCluster(c, f), offered),
+    );
     setTouched((t) => new Set(["from", ...[...t].filter((k) => k === "name")]));
   };
   const chooseNamespace = (namespace: string): void => {
@@ -589,17 +601,17 @@ export function CreateCluster({
               />
             )}
             {step === "Policies" && (
-              <PoliciesStep
-                form={form}
-                set={set}
-                shown={shown}
-                cls={cls}
-                canTrust={canTrust}
-                namespace={namespaceOf(form, namespaces)}
-              />
-            )}
-            {step === "Identity providers" && (
-              <IdentityStep form={form} set={set} canTrust={canTrust} showAll={attempted.has("Identity providers")} />
+              <>
+                <PoliciesStep
+                  form={form}
+                  set={set}
+                  shown={shown}
+                  cls={cls}
+                  canTrust={canTrust}
+                  namespace={namespaceOf(form, namespaces)}
+                />
+                <IdentityStep form={form} set={set} canTrust={canTrust} showAll={attempted.has("Policies")} />
+              </>
             )}
             {step === "Confirm" && cls && (
               <ConfirmStep
