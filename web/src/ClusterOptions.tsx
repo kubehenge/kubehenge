@@ -402,11 +402,11 @@ export function optionRows<A extends string = never>(
       name: "placement",
     },
     {
-      label: "Wait for host",
+      label: "Wait for node",
       value: graceText(graceOf(c.variables[graceVariable])),
       group: "Nodes",
       action: "hostOutage",
-      name: "the wait for the host",
+      name: "the wait for the node",
     },
     {
       label: "VM ID range",

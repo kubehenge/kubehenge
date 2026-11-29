@@ -1027,7 +1027,7 @@ The hold ends in three cases:
 - The node is back and the machine's Kubernetes node is Ready.
 - The cluster's `hostOutageGraceMinutes` ran out, 30 by default. `kubehenge.dev/remediation-hold-until` is when.
   - The same outage never holds the machine twice.
-  - A server that needs longer than 30 minutes to start needs a higher value. 0 waits for the host for ever ([clusters.md](clusters.md#variables)).
+  - A server that needs longer than 30 minutes to start needs a higher value. 0 waits for the node for ever ([clusters.md](clusters.md#variables)).
 - The host was removed from the Proxmox VE cluster, since it will not come back.
 
 A skip annotation without Kubehenge's two is yours. Kubehenge leaves it alone.
