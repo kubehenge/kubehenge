@@ -13,6 +13,7 @@ import {
   request,
   summary,
   withBackupChoices,
+  withClass,
   type BridgeNetwork,
 } from "./create-form";
 import { fakeServer } from "./fake-server";
@@ -159,5 +160,18 @@ describe("the control-plane default", () => {
     await open(3, 1);
     await nodesHadTheirChance();
     expect(screen.getByLabelText("Control-plane nodes")).toHaveValue("1");
+  });
+});
+
+describe("the pod network a class requires", () => {
+  it("starts from the first the class offers where it names no default", () => {
+    const kubeadm: ClusterClass = {
+      name: "kubehenge-kubeadm",
+      distribution: "kubeadm",
+      versionFormat: { pattern: ".*" },
+      annotations: {},
+      variables: [{ name: "cni", required: true, schema: { type: "string", enum: ["cilium", "calico"] } }],
+    };
+    expect(withClass(newForm(), kubeadm, () => false).cni).toBe("cilium");
   });
 });

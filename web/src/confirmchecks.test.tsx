@@ -14,8 +14,15 @@ describe("the checks before creating", () => {
     expect(checks).toHaveTextContent("SettingsChecking");
   });
 
+  it("point the etcd snapshots that wait for a key to where it is set", () => {
+    render(<CreateChecks read={undefined} room={room} snapshotsWait="No snapshots until a key for store is stored" />);
+    expect(screen.getByRole("link", { name: "Set the shared key" })).toHaveAttribute("href", "/administration");
+  });
+
   it("warn once that no backups run while a key is missing", () => {
     render(<CreateChecks read={undefined} room={room} backupsWait />);
-    expect(screen.getByLabelText("Before creating")).toHaveTextContent("BackupsNone run until a key is stored");
+    expect(screen.getByLabelText("Before creating")).toHaveTextContent(
+      "BackupsNone run until the cluster has a key Enter a key",
+    );
   });
 });

@@ -1,5 +1,6 @@
 import { Fragment, useRef, useState, type JSX } from "react";
 
+import { adminPath } from "./admin-views";
 import { api } from "./api";
 import type { Room } from "./create-form";
 import type { CreateCheck, CreateRequest } from "./types";
@@ -56,7 +57,16 @@ interface Check {
   what: string;
   state: CheckState;
   text: string;
+  /** Where to set what the check waits for. */
+  fix?: JSX.Element;
 }
+
+/** sharedKeyLink opens the page where the key stored for every cluster is set, apart from the wizard. */
+export const sharedKeyLink = (text: string): JSX.Element => (
+  <a href={adminPath("")} target="_blank" rel="noreferrer">
+    {text}
+  </a>
+);
 
 function serverCheck(read: CheckRead | undefined): Check {
   if (read === undefined) {
@@ -83,16 +93,43 @@ export function CreateChecks({
   read,
   room,
   backupsWait,
+  snapshotsWait,
+  onKey,
 }: {
   read: CheckRead | undefined;
   room: Room;
   backupsWait?: boolean | undefined;
+  /** The etcd snapshots' words, where they wait for the key stored for every cluster. */
+  snapshotsWait?: string | undefined;
+  /** Goes to where the cluster's own key is entered. */
+  onKey?: (() => void) | undefined;
 }): JSX.Element {
-  const checks = [
+  const checks: Check[] = [
     serverCheck(read),
     ...(backupsWait === true
-      ? [{ what: "Backups", state: "warning" as const, text: "None run until a key is stored" }]
+      ? [
+          {
+            what: "Backups",
+            state: "warning" as const,
+            text: "None run until the cluster has a key",
+            fix: (
+              <button type="button" onClick={onKey}>
+                Enter a key
+              </button>
+            ),
+          },
+        ]
       : []),
+    ...(snapshotsWait === undefined
+      ? []
+      : [
+          {
+            what: "etcd snapshots",
+            state: "warning" as const,
+            text: snapshotsWait,
+            fix: sharedKeyLink("Set the shared key"),
+          },
+        ]),
     ...roomCheck("Memory", room.memory, room.freeMemory),
     ...(room.nodeWarning === undefined
       ? []
@@ -109,6 +146,7 @@ export function CreateChecks({
           <dt>{ch.what}</dt>
           <dd>
             <Status state={ch.state} text={ch.text} />
+            {ch.fix !== undefined && <> {ch.fix}</>}
           </dd>
         </div>
       ))}
@@ -122,16 +160,20 @@ export function ConfirmStep({
   room,
   summary,
   backupsWait,
+  snapshotsWait,
+  onKey,
 }: {
   read: CheckRead | undefined;
   room: Room;
   summary: [string, string][];
   backupsWait?: boolean | undefined;
+  snapshotsWait?: string | undefined;
+  onKey?: (() => void) | undefined;
 }): JSX.Element {
   const manifest = read?.check?.manifest;
   return (
     <>
-      <CreateChecks read={read} room={room} backupsWait={backupsWait} />
+      <CreateChecks read={read} room={room} backupsWait={backupsWait} snapshotsWait={snapshotsWait} onKey={onKey} />
       <dl className="summary" aria-label="Summary">
         {summary.map(([k, v]) => (
           <Fragment key={k}>

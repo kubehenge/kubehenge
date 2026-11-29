@@ -160,18 +160,21 @@ describe("registering with Rancher in the create wizard", () => {
   it.each([
     { seen: "no Rancher", clusters: [], says: "Registers once a cluster installs Rancher" },
     { seen: "a Rancher", clusters: [cluster], says: "Registered with Rancher" },
-  ])("offers the box ticked where the user sees $seen, and sends no opt-out", async ({ clusters, says }) => {
-    const { calls, user } = await toAddOns(clusters);
-    expect(screen.getByRole("checkbox", { name: "Register with Rancher" })).toBeChecked();
-    await expect(create(calls, user, says)).resolves.not.toHaveProperty("rancher");
-  });
+  ])(
+    "offers the box unticked where the user sees $seen, and sends no opt-out once ticked",
+    async ({ clusters, says }) => {
+      const { calls, user } = await toAddOns(clusters);
+      expect(screen.getByRole("checkbox", { name: "Register with Rancher" })).not.toBeChecked();
+      await user.click(screen.getByRole("checkbox", { name: "Register with Rancher" }));
+      await expect(create(calls, user, says)).resolves.not.toHaveProperty("rancher");
+    },
+  );
 
   it.each([
     { seen: "no Rancher", clusters: [] },
     { seen: "a Rancher", clusters: [cluster] },
-  ])("sends the opt-out once the box is unticked where the user sees $seen", async ({ clusters }) => {
+  ])("sends the opt-out while the box stays unticked where the user sees $seen", async ({ clusters }) => {
     const { calls, user } = await toAddOns(clusters);
-    await user.click(screen.getByRole("checkbox", { name: "Register with Rancher" }));
     await expect(create(calls, user, "Not registered")).resolves.toHaveProperty("rancher", { register: false });
   });
 });

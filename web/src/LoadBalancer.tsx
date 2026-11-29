@@ -364,6 +364,13 @@ export function LoadBalancerFields({
 }): JSX.Element {
   const options = implementationOptions(distribution, value.addresses);
   const bgp = value.mode === "bgp" && bgpOffered(distribution, value.implementation);
+  // With no load balancer there is nothing to hand the addresses out. k3s's own takes a range by
+  // moving to MetalLB.
+  const off = value.implementation === "" && distribution !== "k3s";
+  let addressesNote = bgp ? routedHint(families) : addressesHint(families, example);
+  if (off) {
+    addressesNote = "Choose a load balancer first";
+  }
   return (
     <>
       <Field label="Load balancer" info={loadBalancerInfo(distribution)}>
@@ -399,15 +406,12 @@ export function LoadBalancerFields({
         </Field>
       )}
       {(value.implementation !== "" || rangeOffered) && (
-        <Field
-          label="Load-balancer addresses"
-          hint={bgp ? routedHint(families) : addressesHint(families, example)}
-          error={errors.addresses}
-        >
+        <Field label="Load-balancer addresses" hint={addressesNote} error={errors.addresses}>
           {(id) => (
             <textarea
               id={id}
               rows={2}
+              disabled={off}
               value={value.addresses}
               onChange={(e) => onChange({ addresses: e.target.value })}
             />

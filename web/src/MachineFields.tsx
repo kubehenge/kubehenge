@@ -1,12 +1,16 @@
 import type { JSX } from "react";
 
-import { memoryStepMiB, type Machine } from "./create-form";
+import { gibShown, memoryStepMiB, type Machine } from "./create-form";
 import type { MachineSize } from "./types";
 import { Field, shownNumber, typedNumber } from "./ui";
 import { quantity, record } from "./values";
 
 const mibPerGiB = 1024;
-const gibStep = 0.5;
+const gibStep = 0.25;
+
+// memoryOf is a typed amount in MiB. A GiB amount is held to the 8 MiB steps the API takes.
+const memoryOf = (typed: number, unit: number): number =>
+  unit === 1 ? typed : Math.round((typed * unit) / memoryStepMiB) * memoryStepMiB;
 
 /** sizeOf reads a machine variable's value, or undefined where it holds none. */
 export function sizeOf(v: unknown): MachineSize | undefined {
@@ -59,8 +63,8 @@ export function MachineFields({
             type="number"
             min={min.memoryMiB / unit}
             step={inGiB ? gibStep : memoryStepMiB}
-            value={shownNumber(value.memoryMiB / unit)}
-            onChange={(e) => onChange({ ...value, memoryMiB: typedNumber(e.target.value) * unit })}
+            value={shownNumber(inGiB ? gibShown(value.memoryMiB) : value.memoryMiB)}
+            onChange={(e) => onChange({ ...value, memoryMiB: memoryOf(typedNumber(e.target.value), unit) })}
           />
         )}
       </Field>

@@ -214,6 +214,13 @@ export const minMemoryMiB = 1024;
 export const memoryStepMiB = 8;
 
 const mibPerGiB = 1024;
+const places = 100;
+
+/** gibText is an amount of memory in GiB, rounded up to two places. */
+export const gibText = (mib: number): string => `${Math.ceil((mib * places) / mibPerGiB) / places} GiB`;
+
+/** gibShown is an amount of memory in GiB as a number, rounded to two places. */
+export const gibShown = (mib: number): number => Math.round((mib / mibPerGiB) * places) / places;
 
 // Odd sizes keep etcd's quorum.
 // oxlint-disable-next-line eslint/no-magic-numbers -- the sizes themselves, named by the constant
@@ -1086,7 +1093,7 @@ export const newForm = (): Form => ({
   meshPeers: [],
   rancherInstall: false,
   rancherHostname: "",
-  rancherRegister: true,
+  rancherRegister: false,
   rancherExists: true,
   noSharedKey: false,
   certificates: newCertificates(),
@@ -1148,13 +1155,24 @@ function nodeOSVariable(form: Form, c: ClusterClass): Record<string, unknown> {
   return os === undefined ? {} : { nodeOS: nodeOSRef(os) };
 }
 
+// cniDefaultOf is the pod network a class starts from. A class that requires one without a default of
+// its own starts from its first, which is what the other distributions start from.
+function cniDefaultOf(c: ClusterClass | undefined): string {
+  const cni = variable(c, "cni");
+  if (typeof cni?.default === "string") {
+    return cni.default;
+  }
+  const first = cni?.enum?.[0];
+  return c?.variables.find((v) => v.name === "cni")?.required === true && typeof first === "string" ? first : "";
+}
+
 /**
  * withClass chooses a distribution's class, bringing its defaults, but only into what the user has
  * not set: a choice made on a later step stays, unless the new distribution does not offer it.
  */
 export function withClass(f: Form, c: ClusterClass | undefined, kept: (k: keyof Form) => boolean): Form {
   const cni = variable(c, "cni");
-  const cniDefault = typeof cni?.default === "string" ? cni.default : "";
+  const cniDefault = cniDefaultOf(c);
   return {
     ...f,
     className: c?.name ?? "",
@@ -2288,7 +2306,7 @@ function machineProblem(
     return `Rancher needs at least ${rancherMinimumCores} cores on every node`;
   }
   if (!whole(m.memoryMiB, min.memoryMiB) || m.memoryMiB % memoryStepMiB !== 0) {
-    return `At least ${min.memoryMiB} MiB of memory${why(min.memoryMiB > plain.memoryMiB)}, in steps of ${memoryStepMiB}`;
+    return `At least ${gibText(min.memoryMiB)} of memory${why(min.memoryMiB > plain.memoryMiB)}`;
   }
   return whole(m.diskGiB, min.diskGiB) ? undefined : `A whole number of GiB of disk, at least ${min.diskGiB}`;
 }
@@ -2329,6 +2347,23 @@ function machineProblems(form: Form, c: ClusterClass | undefined): Problems {
   return p;
 }
 
+/**
+ * addonRoomProblem says that a machine is smaller than the add-ons chosen need, which Next on the
+ * Add-ons step holds to as well as the Machines step.
+ */
+export function addonRoomProblem(form: Form, c: ClusterClass | undefined): string | undefined {
+  for (const key of ["controlPlaneMachine", "workerMachine"] as const) {
+    const least = machineLeast(form, c, key);
+    const plain = plainLeast(form, c, key);
+    const raised = least.memoryMiB > plain.memoryMiB || least.cores > plain.cores;
+    const problem = raised ? machineProblem(form, c, key) : undefined;
+    if (problem !== undefined) {
+      return `${key === "workerMachine" ? "Workers" : "Control plane"}: ${problem}`;
+    }
+  }
+  return undefined;
+}
+
 // The certificates' fields show their own problems. The step holds them, to keep it from being
 // complete.
 function addOnProblems(form: Form, c: ClusterClass | undefined): Problems {
@@ -2340,7 +2375,7 @@ function addOnProblems(form: Form, c: ClusterClass | undefined): Problems {
   if (logs !== undefined) {
     p.logs = logs;
   }
-  const addons = addonsProblem(form, c);
+  const addons = addonsProblem(form, c) ?? addonRoomProblem(form, c);
   if (addons !== undefined) {
     p.addons = addons;
   }

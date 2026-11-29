@@ -1181,6 +1181,7 @@ export function MachinesStep({
         min={machineLeast(form, cls, "controlPlaneMachine")}
         error={shown("controlPlaneMachine")}
         onChange={(m) => set("controlPlaneMachine", m)}
+        inGiB
       />
       <MachineFields
         label="Workers"
@@ -1188,6 +1189,7 @@ export function MachinesStep({
         min={machineLeast(form, cls, "workerMachine")}
         error={shown("workerMachine")}
         onChange={(m) => set("workerMachine", m)}
+        inGiB
       />
       {variable(cls, "etcd") !== undefined && (
         <details className="advanced" open={shown("etcdQuotaGiB") === undefined ? undefined : true}>

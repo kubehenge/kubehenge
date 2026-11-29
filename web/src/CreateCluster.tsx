@@ -33,6 +33,7 @@ import {
   nodesNeeded,
   backupsWait,
   snapshotsWait,
+  snapshotsWaitText,
   withBackupChoices,
   withBridgeNetwork,
   withSiteDefaults,
@@ -94,6 +95,8 @@ const raising = new Set<keyof Form>([
   "rancherRegister",
   "backups",
   "certificates",
+  "logs",
+  "gitops",
 ]);
 
 const haControlPlanes = 3;
@@ -617,7 +620,9 @@ export function CreateCluster({
               <ConfirmStep
                 read={checked.read}
                 room={createRoom(form, nodes, usableStorages)}
-                backupsWait={backupsWait(form, cls) || snapshotsWait(form, cls)}
+                backupsWait={backupsWait(form, cls)}
+                snapshotsWait={snapshotsWait(form, cls) ? snapshotsWaitText(form.etcdFields.target) : undefined}
+                onKey={() => go("Add-ons")}
                 summary={summary(form, cls, {
                   ha: haOffered,
                   csi: csi.offered,
