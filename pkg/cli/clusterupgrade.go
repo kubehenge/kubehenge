@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
 // versionFlag is the flag and the API field that carry the Kubernetes version.
@@ -102,6 +104,9 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 	if err != nil {
 		return err
 	}
+	if err := o.upgradeRule(ctx, path, version); err != nil {
+		return err
+	}
 	body, err := o.call(ctx, http.MethodGet, path+"/upgrade-checks?version="+url.QueryEscape(version), nil)
 	if err != nil {
 		return err
@@ -131,10 +136,33 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 	return nil
 }
 
+// upgradeRule refuses a version the cluster cannot go to, before the checks and the question, as the
+// interface's webhook would after them.
+func (o *clusterOptions) upgradeRule(ctx context.Context, path, version string) error {
+	body, err := o.call(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return err
+	}
+	var running struct {
+		Version string `json:"version"`
+	}
+	if json.Unmarshal(body, &running) != nil {
+		return nil //nolint:nilerr // the interface checks the version again when it changes it.
+	}
+	if msg := provisioner.UpgradeRule(running.Version, version); msg != "" {
+		return errors.New(msg)
+	}
+	return nil
+}
+
 // confirmed asks whether to go on and reads the answer, no for anything but y or yes.
 func confirmed(in io.Reader, out io.Writer) bool {
 	_, _ = fmt.Fprint(out, "Upgrade anyway? [y/N] ")
-	answer, _ := bufio.NewReader(in).ReadString('\n')
+	answer, err := bufio.NewReader(in).ReadString('\n')
+	if err != nil {
+		// No terminal echoed the answer's line break, so the error would share the prompt's line.
+		_, _ = fmt.Fprintln(out)
+	}
 	switch strings.ToLower(strings.TrimSpace(answer)) {
 	case "y", "yes":
 		return true

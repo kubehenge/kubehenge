@@ -99,7 +99,7 @@ request. kubehenge.service runs it so before the interface starts.`,
 func newReleaseCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "release",
-		Short: "Pin RKE2, k3s and Talos releases",
+		Short: "Pin RKE2 and k3s releases",
 	}
 	keys := release.PublicKeys()
 	maintainer := []*cobra.Command{newPinsCommand(), newKeygenCommand(), newSignCommand(keys), newIndexCommand(keys), newRenewCommand(keys)}

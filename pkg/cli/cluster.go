@@ -223,7 +223,8 @@ func (o *clusterOptions) createCommand() *cobra.Command {
 The request is what the interface's wizard sends: name, class, version, controlPlaneReplicas,
 workerReplicas, variables, and namespace where the interface has more than one. It is checked as
 the wizard's request is. The variables are the class's own, the ones its ClusterClass lists. The
-wizard's "Copy as YAML" button on the last step writes a complete file to start from.
+wizard's "Copy as YAML" button on the last step writes a complete file to start from. The
+smallest request is: name: web, class: talos, controlPlaneReplicas: 1, workerReplicas: 2.
 
 With -f, --` + graceFlag + ` sets hostOutageGraceMinutes over the file's value. The --node-*,
 --kubelet-arg, --apiserver-arg, --controller-manager-arg, --scheduler-arg and --audit-* flags set the
@@ -290,8 +291,8 @@ var machineActions = []machineAction{
 	{"replace", "Delete the machine's VM and disks and have a new one made in its place", http.MethodPut, "/replacement", "replacing", false, false},
 	{"keep", "Cancel a replacement that has not started", http.MethodDelete, "/replacement", "kept", true, false},
 	{"delete", "Drain and delete a worker, its pool shrinking by one", http.MethodDelete, "", "deleting", false, false},
-	{"cordon", "Keep new pods off the machine's node", http.MethodPut, "/cordon", "cordoned", true, false},
-	{"uncordon", "Let pods onto the machine's node again", http.MethodDelete, "/cordon", "uncordoned", true, false},
+	{"cordon", "Stop new pods on the machine's node", http.MethodPut, "/cordon", "cordoned", true, false},
+	{"uncordon", "Allow new pods on the machine's node again", http.MethodDelete, "/cordon", "uncordoned", true, false},
 	{"reboot", "Shut the machine's VM down and start it again, which needs VM.PowerMgmt", http.MethodPost, "/reboot", "rebooting", true, false},
 	{"forget", "Let go of a machine stuck deleting without destroying its VM, which needs Sys.Modify", http.MethodPut, "/forgotten", "asked to be forgotten", false, true},
 }
@@ -806,11 +807,58 @@ func (o *clusterOptions) change(ctx context.Context, out io.Writer, name string,
 	if err != nil {
 		return err
 	}
+	o.poolNames(ctx, path, req)
 	if _, err := o.call(ctx, http.MethodPatch, path, req); err != nil {
 		return err
 	}
 	_, _ = fmt.Fprintf(out, "cluster %s changed\n", name)
 	return nil
+}
+
+// poolNames turns the pool names in a change into the cluster's own, so that Workers, as the
+// interface calls the default pool, and md-0 name the same pool. A name that is a pool's own wins,
+// and one that matches none is left for the interface to refuse or, for pool set, to add.
+func (o *clusterOptions) poolNames(ctx context.Context, path string, req map[string]any) {
+	if req["workerPools"] == nil && req["pools"] == nil {
+		return
+	}
+	body, err := o.call(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return
+	}
+	var view struct {
+		WorkerPools []struct{ Name, Label string } `json:"workerPools"`
+	}
+	if json.Unmarshal(body, &view) != nil {
+		return
+	}
+	rename := func(key string) string {
+		for _, p := range view.WorkerPools {
+			if p.Name == key {
+				return key
+			}
+		}
+		for _, p := range view.WorkerPools {
+			if strings.EqualFold(p.Label, key) {
+				return p.Name
+			}
+		}
+		return key
+	}
+	if m, ok := req["workerPools"].(map[string]int32); ok {
+		req["workerPools"] = renamedPools(m, rename)
+	}
+	if m, ok := req["pools"].(map[string]any); ok {
+		req["pools"] = renamedPools(m, rename)
+	}
+}
+
+func renamedPools[V any](m map[string]V, rename func(string) string) map[string]V {
+	out := make(map[string]V, len(m))
+	for k, v := range m {
+		out[rename(k)] = v
+	}
+	return out
 }
 
 // clusterRemoval is a deletion's request: the cluster's name, and whether its etcd snapshots on the

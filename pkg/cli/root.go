@@ -27,6 +27,9 @@ func NewRoot() *cobra.Command {
 		Short: "Kubernetes for Proxmox VE",
 		Long: `Kubernetes for Proxmox VE: create, scale, upgrade and delete clusters from a web interface or this command.
 
+Sign-ins: "cluster", "appliance" and "diagnose" use the login. "template" takes a Proxmox VE API
+token, and "release pin" and "template delete" take KUBECONFIG.
+
 Start here: run "kubehenge install" as root on a Proxmox VE node to install the appliance, then
 "kubehenge login" to sign in to its interface and "kubehenge cluster" to look after clusters.`,
 		Example: `  kubehenge install
@@ -37,6 +40,9 @@ Start here: run "kubehenge install" as root on a Proxmox VE node to install the 
 		SilenceErrors: true,
 	}
 	root.SetVersionTemplate("{{.Version}}\n")
+	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
+		return fmt.Errorf("%w: see \"%s --help\"", err, cmd.CommandPath())
+	})
 	// The token comes only from the environment, so it never shows in process listings.
 	conn.Token = os.Getenv("KUBEHENGE_PROXMOX_TOKEN")
 

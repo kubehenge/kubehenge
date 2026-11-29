@@ -56,6 +56,18 @@ type login struct {
 	CSRF   string `json:"csrf,omitempty"`
 }
 
+// signedInAs is " as USER" for the user named or, for a token, its ID, which is all before the
+// secret.
+func signedInAs(user, token string) string {
+	if user == "" {
+		user, _, _ = strings.Cut(token, "=")
+	}
+	if user == "" {
+		return ""
+	}
+	return " as " + user
+}
+
 // loginFileKey carries a login file's path in a context, for a caller that runs commands side by
 // side and so cannot share the environment.
 type loginFileKey struct{}
@@ -509,7 +521,7 @@ you alone. It holds the session or the token. Set ` + loginFileEnv + ` to keep i
 			if saveErr != nil {
 				return saveErr
 			}
-			return say(cmd, "Signed in to "+l.URL)
+			return say(cmd, "Signed in to "+l.URL+signedInAs(user, l.Token))
 		},
 	}
 	f := cmd.Flags()
