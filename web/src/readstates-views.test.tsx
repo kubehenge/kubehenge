@@ -32,7 +32,7 @@ describe("what a cluster's views show of a failed read", () => {
     });
     render(<EtcdSnapshotsView cluster={web} can onEdit={vi.fn<() => void>()} />);
     await screen.findByText("Last taken");
-    expect(screen.getByText("Unknown")).toBeInTheDocument();
+    expect(screen.getByText("Target not readable")).toBeInTheDocument();
     expect(screen.queryByText("None yet")).not.toBeInTheDocument();
   });
 

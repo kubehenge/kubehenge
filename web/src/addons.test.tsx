@@ -126,7 +126,7 @@ describe("waiting add-on changes", () => {
     expect(within(block).queryByRole("button", { name: "Apply now" })).not.toBeInTheDocument();
   });
 
-  it("lists them in the Upgrade dialog, which applies them too", async () => {
+  it("leaves them out of the Upgrade dialog, which holds only the upgrade", async () => {
     window.history.replaceState(null, "", "/clusters/default/web");
     const calls = fakeServer({
       ...session,
@@ -138,11 +138,8 @@ describe("waiting add-on changes", () => {
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Upgrade" }));
     const dialog = await screen.findByRole("dialog", { name: "Upgrade web" });
-    const block = within(dialog).getByRole("group", { name: "Add-on changes" });
-    expect(within(block).getByText("monitoring: kube-prometheus-stack 70.0.0 to 71.0.0")).toBeInTheDocument();
-    await user.click(within(block).getByRole("button", { name: "Apply now" }));
-    await waitFor(() => expect(calls.map((c) => c.key)).toContain(`POST ${applyPath}`));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(within(dialog).queryByRole("group", { name: "Add-on changes" })).not.toBeInTheDocument();
+    expect(calls.map((c) => c.key)).not.toContain(`POST ${applyPath}`);
   });
 
   it("leaves the Upgrade dialog without the list when nothing waits", async () => {

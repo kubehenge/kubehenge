@@ -1055,7 +1055,6 @@ const cases: Case[] = [
       await screen.findByRole("group", { name: "Add-on changes" });
       await user.click(screen.getByRole("button", { name: "Upgrade" }));
       const dialog = await screen.findByRole("dialog", { name: "Upgrade waiting" });
-      await within(dialog).findByRole("group", { name: "Add-on changes" });
       await check("Upgrade dialog with add-on changes");
       await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     },
