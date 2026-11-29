@@ -93,7 +93,7 @@ The **Name prefix** (`nodeNamePrefix`) replaces the cluster's name at the start 
 | Registry mirrors | Per registry, up to 4 mirror addresses and an optional authority, [below](#sites-with-limited-access). Starts from the registry mirrors of Setup's Site section. |
 | Trusted CAs | PEM certificates the nodes trust besides their OS's own, [below](#sites-with-limited-access). Left empty, the nodes trust the site CA, which the field says. |
 | Load balancer | What gives Services of type `LoadBalancer` their addresses, [below](#load-balancer). |
-| Load-balancer addresses | With a load balancer: the addresses it hands out, as ranges, networks or single addresses. |
+| Load-balancer addresses | With a load balancer: the addresses it hands out, as ranges, networks or single addresses. Disabled while the load balancer is None, except on k3s. |
 | Announce protocol | With MetalLB: layer 2 (ARP) or BGP, [below](#bgp). |
 | Cluster AS number, Routers, Router ID | With BGP: the cluster's AS number, each router's address and AS number, and the router id. |
 | Use a BGP password | With BGP: one TCP-MD5 password for every router. |
@@ -241,7 +241,7 @@ The CNI is chosen now and fixed for the cluster's life. Switching a running clus
 
 | Distribution | Choices | Default |
 | --- | --- | --- |
-| kubeadm | Cilium, Calico | none: one has to be chosen |
+| kubeadm | Cilium, Calico | Cilium |
 | RKE2 | canal, Calico, Cilium | canal |
 | k3s | flannel, Cilium, Calico | flannel |
 | Talos | flannel, Cilium, Calico | flannel |
@@ -255,7 +255,7 @@ RKE2 installs its choice itself. For kubeadm, and for k3s and Talos given Cilium
 | Field | What it is |
 | --- | --- |
 | Storage | For the nodes' disks and the cluster's persistent volumes: one of those chosen for clusters when the management cluster was set up. Only storages you may allocate space on are listed, with their free space, and whether they are shared. A single one is chosen already. Shared storage lets the cluster's VMs start on any node. |
-| Control plane, Workers | Cores, memory in MiB (in steps of 8) and disk in GiB. |
+| Control plane, Workers | Cores, memory in GiB and disk in GiB. A worker's memory and cores follow the chosen add-ons' minimum until edited. |
 | Placement | The Proxmox VE nodes the cluster's VMs may run on: **Any node**, **HA rule nodes**, or **Chosen nodes**. |
 | Proxmox VE HA | Shown when the management cluster has Proxmox VE HA and the storage is shared. On by default. |
 | Newest CSI plugin release | Shown when the management cluster lets clusters choose it. Off by default. See [Persistent volumes](#persistent-volumes). |
@@ -546,7 +546,7 @@ The Flux Operator installs Flux. It is licensed under AGPL-3.0, and Kubehenge ru
 
 #### Rancher
 
-**Rancher** installs Rancher into this cluster, with cert-manager. Every other cluster then registers with it on its own (**Register with Rancher**, on by default). Rancher's upgrades of registered RKE2 and k3s clusters are switched off, since Kubehenge upgrades them.
+**Rancher** installs Rancher into this cluster, with cert-manager. Every other cluster then registers with it on its own (**Register with Rancher**, which the wizard leaves off until ticked). Rancher's upgrades of registered RKE2 and k3s clusters are switched off, since Kubehenge upgrades them.
 
 - It needs a host name that resolves to this cluster's ingress controller (such as its API address), for people and for every registered cluster.
 - Installing it needs `Sys.Modify` on the workload pool, since Rancher receives the admin kubeconfig of every cluster that registers. Without it the choice is off and says so.

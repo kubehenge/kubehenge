@@ -1775,7 +1775,8 @@ fieldset.choices .check {
   margin: 3px 0;
 }
 
-.addon-card > .check:first-of-type {
+.addon-card > .check:first-of-type,
+.addon-card > fieldset.group > .check:first-of-type {
   padding-inline-end: calc(26px + 7ch);
 }
 
@@ -1789,12 +1790,13 @@ fieldset.choices .check {
   color: var(--dim);
 }
 
-.addon-card.corner {
-  padding-block-start: 24px;
+/* A card that opens on a choice has the cost on its head row too, so the choice leaves room for it. */
+.addon-card.corner > .field:first-of-type .field-control {
+  padding-inline-end: calc(7ch + 28px);
 }
 
 .addon-card.corner .addon-cost {
-  inset-block-start: 6px;
+  inset-block-start: 13px;
   inset-inline-end: 12px;
 }
 
@@ -2199,7 +2201,8 @@ fieldset.choices .check {
 
 /* Fields keep their own gap below. A closing button needs one from the box's border. */
 .group > button:last-child,
-.group > .actions:last-child {
+.group > .actions:last-child,
+.group > .providers:last-child > button:last-child {
   margin-block-end: 10px;
 }
 
@@ -2650,10 +2653,9 @@ fieldset.choices .check {
   align-items: flex-start;
 }
 
-/* The copied-from tag sits level with the label's text, which is padded down to the control. */
-.field-label > .hint {
-  margin: 0;
-  padding-block-start: 5px;
+/* A field's "i" keeps to the label column's right edge, level with its control, whatever the label. */
+.field-label > .info-toggle {
+  margin-inline-start: auto;
 }
 
 .info-text[hidden] {
@@ -3243,6 +3245,12 @@ form.box > *,
 @media (width >= 1600px) {
   :root {
     --form-width: 1240px;
+  }
+
+  /* The wizard runs to the right edge the other pages' content does. */
+  .wizard,
+  .panel:has(> .wizard) {
+    max-inline-size: none;
   }
 
   .wizard,

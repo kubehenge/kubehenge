@@ -1010,7 +1010,6 @@ export function Field({
       <div className="field-label">
         <label htmlFor={id}>{label}</label>
         {informed && <InfoToggle about={label} open={open} target={`${id}-info`} onToggle={() => setOpen(!open)} />}
-        {marked && <span className="hint">Copied from {copied?.from}</span>}
       </div>
       <div className="field-control">
         {withAria(children(id, aria), aria)}
@@ -1019,6 +1018,7 @@ export function Field({
             {message}
           </div>
         )}
+        {marked && <div className="hint">Copied from {copied?.from}</div>}
         {hinted && (
           <div className="hint" id={`${id}-hint`}>
             {hint}

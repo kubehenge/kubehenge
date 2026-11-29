@@ -327,7 +327,7 @@ function CertificatesAddOn({
 }): JSX.Element {
   return (
     <fieldset className="group">
-      <legend>Certificates</legend>
+      <legend className="visually-hidden">Certificates</legend>
       <CertificatesFields
         value={form.certificates}
         onChange={(f) => set("certificates", f)}

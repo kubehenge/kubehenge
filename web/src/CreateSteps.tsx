@@ -552,6 +552,9 @@ function StartFromField({
   );
 }
 
+const distributionInfo =
+  "kubeadm is upstream Kubernetes on a Linux of your choice. RKE2 is hardened for compliance. k3s is light and fast to start. Talos is an immutable system run through its API, with no shell.";
+
 export function GeneralStep({
   form,
   set,
@@ -605,7 +608,7 @@ export function GeneralStep({
       <Field label="Name" error={shown("name")}>
         {(id) => <input id={id} value={form.name} onChange={(e) => set("name", e.target.value.trim())} />}
       </Field>
-      <Field label="Distribution" error={shown("class")}>
+      <Field label="Distribution" error={shown("class")} info={distributionInfo}>
         {(id) => (
           <select id={id} value={form.className} onChange={(e) => onChooseClass(e.target.value)}>
             <option value="" disabled>
