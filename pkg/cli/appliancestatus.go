@@ -13,7 +13,7 @@ import (
 func (o *applianceOptions) statusCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "status",
-		Short: "Show where the site CA is in force and any node that refused a certificate",
+		Short: "Show where the site CA is in force and any node that refused a certificate (the clusters' health is in 'kubehenge cluster list')",
 		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {

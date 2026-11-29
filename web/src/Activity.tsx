@@ -135,6 +135,9 @@ const refused = (e: ActivityEntry): boolean =>
 
 // detailText names a detail for an administrator: a cluster's class is its distribution.
 function detailText(key: string, value: string): string {
+  if (key === "settings") {
+    return `changed ${value}`;
+  }
   return key === "class" ? `distribution ${value.replace(/^kubehenge-/u, "")}` : `${key} ${value}`;
 }
 

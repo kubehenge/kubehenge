@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -107,7 +108,9 @@ type healthError struct {
 	next string
 }
 
-func (f *healthError) Error() string { return "not healthy: " + f.err.Error() + ". " + f.next }
+func (f *healthError) Error() string {
+	return "not healthy: " + strings.TrimRight(f.err.Error(), ". ") + ". " + f.next
+}
 func (f *healthError) Unwrap() error { return f.err }
 
 // nextStep is what to do about a failed check.
