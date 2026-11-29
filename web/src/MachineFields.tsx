@@ -5,6 +5,9 @@ import type { MachineSize } from "./types";
 import { Field, shownNumber, typedNumber } from "./ui";
 import { quantity, record } from "./values";
 
+const mibPerGiB = 1024;
+const gibStep = 0.5;
+
 /** sizeOf reads a machine variable's value, or undefined where it holds none. */
 export function sizeOf(v: unknown): MachineSize | undefined {
   const r = record(v);
@@ -23,13 +26,17 @@ export function MachineFields({
   min,
   error,
   onChange,
+  inGiB = false,
 }: {
   label: string;
   value: Machine;
   min: Machine;
   error?: string | undefined;
   onChange: (m: Machine) => void;
+  /** Shows the memory in GiB, as a Proxmox VE administrator counts it. The value stays in MiB. */
+  inGiB?: boolean;
 }): JSX.Element {
+  const unit = inGiB ? mibPerGiB : 1;
   const on = (part: string): string | undefined => (error?.toLowerCase().includes(part) === true ? error : undefined);
   return (
     <fieldset className="group">
@@ -45,15 +52,15 @@ export function MachineFields({
           />
         )}
       </Field>
-      <Field label="Memory (MiB)" error={on("memory")}>
+      <Field label={inGiB ? "Memory (GiB)" : "Memory (MiB)"} error={on("memory")}>
         {(id) => (
           <input
             id={id}
             type="number"
-            min={min.memoryMiB}
-            step={memoryStepMiB}
-            value={shownNumber(value.memoryMiB)}
-            onChange={(e) => onChange({ ...value, memoryMiB: typedNumber(e.target.value) })}
+            min={min.memoryMiB / unit}
+            step={inGiB ? gibStep : memoryStepMiB}
+            value={shownNumber(value.memoryMiB / unit)}
+            onChange={(e) => onChange({ ...value, memoryMiB: typedNumber(e.target.value) * unit })}
           />
         )}
       </Field>

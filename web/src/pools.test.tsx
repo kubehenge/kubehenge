@@ -220,13 +220,13 @@ describe("the pools", () => {
     await user.click(screen.getByRole("button", { name: "Add pool…" }));
     const dialog = screen.getByRole("dialog", { name: "Add pool to web" });
     await user.type(within(dialog).getByLabelText("Name"), "gpu");
-    const memory = within(dialog).getByLabelText("Memory (MiB)");
+    const memory = within(dialog).getByLabelText("Memory (GiB)");
     await user.clear(memory);
-    await user.type(memory, "2048");
-    expect(memory).toHaveAccessibleDescription(/At least 4096 MiB of memory/u);
+    await user.type(memory, "2");
+    expect(memory).toHaveAccessibleDescription(/At least 4 GiB of memory/u);
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
     await user.clear(memory);
-    await user.type(memory, "16384");
+    await user.type(memory, "16");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
     await applyStaged(user);
     await waitFor(() =>
@@ -338,7 +338,7 @@ describe("the pools", () => {
     const min = { cores: 2, memoryMiB: 4096, diskGiB: 20 };
     expect(sizeProblem({ cores: 1, memoryMiB: 4096, diskGiB: 20 }, min)).toBe("At least 2 cores");
     expect(sizeProblem({ cores: 2, memoryMiB: 4100, diskGiB: 20 }, min)).toBe(
-      "At least 4096 MiB of memory, in steps of 8",
+      "At least 4 GiB of memory, in steps of 8 MiB",
     );
     expect(sizeProblem({ cores: 2, memoryMiB: 4096, diskGiB: 10 }, min)).toBe("At least 20 GiB of disk");
     expect(sizeProblem(min, min)).toBeUndefined();

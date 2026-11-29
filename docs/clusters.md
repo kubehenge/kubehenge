@@ -754,7 +754,7 @@ Nothing changes in the cluster until the changes are applied. A bar above the vi
 
 ![The Machines view: the pools with their sizes, then every machine with its role, Proxmox VE node, version and address](images/machines.png)
 
-- **Add pool** adds a worker pool with its own name, workers and size.
+- **Add pool** adds a worker pool with its own name, workers and size. Its memory is in GiB. The Cluster keeps it in MiB.
 - **Resize** gives the control plane, or one pool, its own size and replaces those nodes one at a time. The other pools keep the cluster's.
 - **Delete** drains and deletes a pool's workers and their disks.
 
