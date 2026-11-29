@@ -71,7 +71,7 @@ older one that a cluster, or a machine being created, still clones from.
 One run goes at a time, held by a Lease in --namespace. How the run went is written to the
 ConfigMap kubehenge-template-refresh there, which the interface shows.
 
-The API token is read from KUBEHENGE_PROXMOX_TOKEN.`,
+The API token is read from --token-file or KUBEHENGE_PROXMOX_TOKEN.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return o.run(cmd, conn)

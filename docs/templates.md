@@ -100,7 +100,7 @@ An image-mode build takes `bootc-base-imagectl`, which composes the minimal syst
 
 ```sh
 export KUBEHENGE_PROXMOX_URL=https://pve.example.org:8006
-export KUBEHENGE_PROXMOX_TOKEN='root@pam!kubehenge=...'
+export KUBEHENGE_PROXMOX_TOKEN='root@pam!kubehenge=...'   # or --token-file <file>
 kubehenge template create talos --node pve1
 kubehenge template create rke2 --node pve1 --storage shared-storage
 kubehenge template create k3s --node-os rocky-10 --node pve1 --storage shared-storage
