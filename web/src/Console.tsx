@@ -360,7 +360,11 @@ function TopBar({
           </a>
         )}
         <ThemeButton />
-        {version !== undefined && <span className="version">{version}</span>}
+        {version !== undefined && (
+          <span className="version" title="Kubehenge version">
+            Version {version}
+          </span>
+        )}
         {newer !== undefined && (
           <Link to={adminPath("appliance")} className="version-new">
             {newer} available

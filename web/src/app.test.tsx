@@ -24,6 +24,7 @@ import {
 import { applyStaged, fakeServer, held, reads, type Route } from "./fake-server";
 import { addressCount } from "./network";
 import type { Cluster, ClusterClass, ClusterHealth, Machine, NodeOSChoice } from "./types";
+import { dateOnly } from "./ui";
 
 const rke2: ClusterClass = {
   name: "kubehenge-rke2",
@@ -626,7 +627,7 @@ describe("clusters", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    const day = new Date("2026-10-12T00:00:00Z").toLocaleDateString(undefined, { timeZone: "UTC" });
+    const day = dateOnly("2026-10-12T12:00:00");
     await expect(
       screen.findByText(`The automatic upgrade to v1.37.1+rke2r1 waits, last requested ${day}.`),
     ).resolves.toBeInTheDocument();
@@ -715,8 +716,8 @@ describe("clusters", () => {
     await expect(within(main).findByText("Waiting for ClusterClass")).resolves.toBeInTheDocument();
     window.history.pushState(null, "", "/clusters/new");
     window.dispatchEvent(new PopStateEvent("popstate"));
-    const rail = await screen.findByRole("navigation", { name: "Fleet" });
-    expect(within(within(rail).getByRole("region", { name: "Running" })).getByRole("link")).toHaveTextContent(
+    const rail = await screen.findByRole("navigation", { name: "Clusters" });
+    expect(within(within(rail).getByRole("region", { name: "In progress" })).getByRole("link")).toHaveTextContent(
       "webWaiting for ClusterClass",
     );
   });

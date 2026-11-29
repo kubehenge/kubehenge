@@ -215,7 +215,7 @@ describe("the add-on conditions", () => {
     // The date and time follow the browser's locale and clock, so only what is left out is fixed: the
     // year and the seconds.
     const { reason } = standing(held);
-    expect(reason).toMatch(/^Add-on changes \S/u);
+    expect(reason).toMatch(/^Add-ons update \S/u);
     expect(reason).not.toContain(opens.slice(0, 4));
     expect(reason).not.toMatch(/\d:\d{2}:\d{2}/u);
   });

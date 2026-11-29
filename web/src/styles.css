@@ -1687,6 +1687,12 @@ h4.subsection {
   white-space: normal;
 }
 
+/* A heading kept on one line, as wide as it is. */
+.grid thead th.number.nowrap {
+  inline-size: auto;
+  white-space: nowrap;
+}
+
 /* A state's reason runs on beside it rather than squeezing into a column of a few words. */
 .grid td.state {
   min-inline-size: 180px;

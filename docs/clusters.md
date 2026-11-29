@@ -597,7 +597,7 @@ Every page shows the fleet down its left side, grouped by where each cluster sta
   - A failed Talos upgrade or machine, or a cluster Cluster API reports failed.
   - A cluster not available an hour after creation, one Kubehenge's controller fails on, or one whose machines are stuck ([below](#the-cluster-page)).
   - A cluster whose [health page](#the-cluster-page) finds an API server that does not answer, a node not ready or a pod that keeps crashing.
-- **Running:** a change is under way (a creation, upgrade, rollout, scale or deletion), or an add-on is still installing.
+- **In progress:** a change is under way (a creation, upgrade, rollout, scale or deletion), or an add-on is still installing.
 - **Healthy:** nothing is going on and its health page finds nothing. The line under the name says what it runs.
 
 The health pages are read for the whole fleet at most every 30 seconds.
@@ -633,7 +633,7 @@ Applies and template builds show the end of their log. A finished backup or rest
 
 ### Go to or run
 
-**Go to or run…** in the top bar, or `Ctrl K` (`⌘ K` on a Mac), finds any cluster, view, page or action you may start. A few letters are enough. `db opt` finds the options of `db` and `db upg` opens its upgrade. The actions are Scale, Upgrade, Delete and a cluster's kubeconfig or talosconfig.
+**Go to or run…** in the top bar, or `Ctrl K` (`⌘ K` on a Mac), finds any cluster, view, page or action you may start. Type the start of each word. Actions come before pages. `db opt` finds the options of `db` and `db upg` opens its upgrade. The actions are Scale, Upgrade, Delete and a cluster's kubeconfig or talosconfig.
 
 Each action is an address too: the cluster's page with `?do=scale`, `upgrade`, `delete`, `kubeconfig` or `talosconfig`. Opening it starts the action once and removes `?do=` from the address.
 

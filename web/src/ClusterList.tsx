@@ -18,7 +18,7 @@ import { FleetBackupWarning } from "./ManagementRecovery";
 import { score } from "./Palette";
 import { Link, navigate } from "./router";
 import type { Cluster, FleetHealth } from "./types";
-import { ReadError, Skeleton, Status, age, distributionName, filled, unknownCount } from "./ui";
+import { dateTime, ReadError, Skeleton, Status, age, distributionName, filled, unknownCount } from "./ui";
 
 // The privilege creating a cluster needs, as Proxmox VE names it.
 const createNeeds = "Creating clusters needs VM.Allocate on the workload pool.";
@@ -330,7 +330,7 @@ function ClusterTable({
             <SortHeader label="Cluster" by="name" sort={sort} onSort={onSort} />
             <SortHeader label="Status" by="status" sort={sort} onSort={onSort} />
             <SortHeader label="Kubernetes" by="version" sort={sort} onSort={onSort} />
-            <th className="number">Control plane</th>
+            <th className="number nowrap">Control plane</th>
             <th className="number">Workers</th>
             <th className="fleet-endpoint">Endpoint</th>
             <SortHeader label="Age" by="age" sort={sort} onSort={onSort} className="fleet-age" />
@@ -367,7 +367,7 @@ function ClusterTable({
                 <td className="id nowrap fleet-endpoint">{c.endpoint ?? ""}</td>
                 <td
                   className="nowrap fleet-age"
-                  title={`${new Date(c.created).toLocaleString()}${filled(c.createdBy) ? ` by ${c.createdBy}` : ""}`}
+                  title={`${dateTime(c.created)}${filled(c.createdBy) ? ` by ${c.createdBy}` : ""}`}
                 >
                   {age(c.created)}
                 </td>

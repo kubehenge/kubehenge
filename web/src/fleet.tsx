@@ -6,7 +6,7 @@ import { keptCache } from "./kept-state";
 import { useClusterChanges } from "./live";
 import { Link } from "./router";
 import type { Cluster, FleetHealth, Replicas, RunInfo } from "./types";
-import { ReadError, Skeleton, Status, distributionName, filled, pollIdle, settled, usePoll } from "./ui";
+import { dateTime, ReadError, Skeleton, Status, distributionName, filled, pollIdle, settled, usePoll } from "./ui";
 
 // How often the fleet is read again while any cluster is changing.
 const pollChanging = 10_000;
@@ -188,7 +188,7 @@ export interface Standing {
 
 export const groups: { group: Group; label: string }[] = [
   { group: "needs", label: "Needs you" },
-  { group: "running", label: "Running" },
+  { group: "running", label: "In progress" },
   { group: "healthy", label: "Healthy" },
   { group: "unknown", label: "Unknown" },
 ];
@@ -332,12 +332,7 @@ export const addonChangesPendingCondition = "AddonChangesPending";
 const isTrue = (c: Cluster, type: string): boolean => c.conditions.some((x) => x.type === type && x.status === "True");
 
 /** windowTime is when an upgrade window opens, to the minute. */
-export const windowTime = (iso: string): string =>
-  new Date(iso).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
-
-// windowShort is windowTime without the year, for the rail's narrow lines.
-const windowShort = (iso: string): string =>
-  new Date(iso).toLocaleString(undefined, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+export const windowTime = dateTime;
 
 // addonStanding is what the add-ons hold up: a conflict, or a volume an add-on cannot get, which
 // needs someone. Changes that wait for the upgrade window leave the cluster as it is, since nothing
@@ -357,7 +352,7 @@ function addonStanding(c: Cluster): Standing | undefined {
 // restingReason is the line of a cluster that is available and has nothing going on.
 function restingReason(c: Cluster): string {
   if (isTrue(c, addonChangesPendingCondition) && c.addonChanges !== undefined) {
-    return `Add-on changes ${windowShort(c.addonChanges.opens)}`;
+    return `Add-ons update ${windowTime(c.addonChanges.opens)}`;
   }
   return c.talos ? `Talos ${c.talos.version}, ${c.version}` : `${distributionName(c.distribution)} ${c.version}`;
 }
@@ -533,9 +528,9 @@ export function FleetRail({
   const kept = fleet?.kept === true && list !== undefined;
   const failed = fleet?.healthRead.error !== undefined;
   return (
-    <nav className={stale || kept ? "rail rail-stale" : "rail"} aria-label="Fleet" aria-busy={kept}>
+    <nav className={stale || kept ? "rail rail-stale" : "rail"} aria-label="Clusters" aria-busy={kept}>
       <div className="rail-head">
-        <h2>Fleet {list !== undefined && <span className="count">{list.length}</span>}</h2>
+        <h2>Clusters {list !== undefined && <span className="count">{list.length}</span>}</h2>
         <button
           type="button"
           className="icon"
