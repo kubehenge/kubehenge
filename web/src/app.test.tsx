@@ -301,6 +301,9 @@ describe("sign-in", () => {
     await user.click(screen.getByRole("button", { name: "Use API token" }));
     expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Token ID")).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(screen.getByText("Enter a token ID")).toBeInTheDocument();
+    expect(screen.getByText("Enter a secret")).toBeInTheDocument();
     await user.type(screen.getByLabelText("Token ID"), " alice@pve!ui ");
     await user.type(screen.getByLabelText("Secret"), "wrong");
     await user.click(screen.getByRole("button", { name: "Sign in" }));

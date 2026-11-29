@@ -219,6 +219,7 @@ export function SignIn({
 function TokenForm({ onSignedIn, onCancel }: { onSignedIn: (s: Session) => void; onCancel: () => void }): JSX.Element {
   const [tokenId, setTokenId] = useState("");
   const [secret, setSecret] = useState("");
+  const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
@@ -228,6 +229,10 @@ function TokenForm({ onSignedIn, onCancel }: { onSignedIn: (s: Session) => void;
   }, []);
 
   const submit = async (): Promise<void> => {
+    setTried(true);
+    if (!ready(tokenId, secret.trim())) {
+      return;
+    }
     setBusy(true);
     setError(undefined);
     try {
@@ -242,13 +247,14 @@ function TokenForm({ onSignedIn, onCancel }: { onSignedIn: (s: Session) => void;
 
   return (
     <form
+      noValidate
       onSubmit={(ev: SubmitEvent<HTMLFormElement>) => {
         ev.preventDefault();
         void submit();
       }}
     >
       <p className="muted">Sign in with an API token</p>
-      <Field label="Token ID" hint="user@realm!name">
+      <Field label="Token ID" hint="user@realm!name" error={emptyMessage(tried, tokenId.trim(), "token ID")}>
         {(id) => (
           <input
             id={id}
@@ -257,11 +263,10 @@ function TokenForm({ onSignedIn, onCancel }: { onSignedIn: (s: Session) => void;
             spellCheck={false}
             value={tokenId}
             onChange={(e) => setTokenId(e.target.value)}
-            required
           />
         )}
       </Field>
-      <Field label="Secret">
+      <Field label="Secret" error={emptyMessage(tried, secret.trim(), "secret")}>
         {(id) => (
           <input
             id={id}
@@ -269,7 +274,6 @@ function TokenForm({ onSignedIn, onCancel }: { onSignedIn: (s: Session) => void;
             autoComplete="off"
             value={secret}
             onChange={(e) => setSecret(e.target.value)}
-            required
           />
         )}
       </Field>
@@ -309,6 +313,7 @@ function SecondFactorForm({
   );
   const [kind, setKind] = useState<string>(kinds[0]?.kind ?? "totp");
   const [code, setCode] = useState("");
+  const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
@@ -318,6 +323,10 @@ function SecondFactorForm({
   }, []);
 
   const submit = async (): Promise<void> => {
+    setTried(true);
+    if (code.trim() === "") {
+      return;
+    }
     setBusy(true);
     setError(undefined);
     try {
@@ -333,6 +342,7 @@ function SecondFactorForm({
 
   return (
     <form
+      noValidate
       onSubmit={(ev: SubmitEvent<HTMLFormElement>) => {
         ev.preventDefault();
         void submit();
@@ -358,6 +368,7 @@ function SecondFactorForm({
       )}
       <Field
         label={kinds.find((k) => k.kind === kind)?.label ?? "Code"}
+        error={emptyMessage(tried, code.trim(), "code")}
         hint={
           kind === "recovery" && factor.recovery
             ? `Unused keys: ${factor.recovery.map((i) => i + 1).join(", ")}`
@@ -372,7 +383,6 @@ function SecondFactorForm({
             inputMode={kind === "totp" ? "numeric" : "text"}
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            required
           />
         )}
       </Field>
