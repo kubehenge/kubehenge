@@ -30,6 +30,27 @@ func (k *countingChecker) Check(ctx context.Context, c *clusterv1.Cluster, targe
 	return f
 }
 
+// An upgrade meets only what the releases after the running one remove: a patch upgrade none, and
+// an upgrade of a minor version what that minor removes.
+func TestRemovedAPIsAreOnlyThoseAfterTheRunningMinor(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		running string
+		want    int
+	}{
+		{"v1.35.2", 1},
+		{"v1.36.1", 0},
+		{"v1.37.0", 0},
+		{"not a version", 1},
+	} {
+		f := CheckUpgrade(context.Background(), fake.NewClientset(), metricsOf(pspGauge), "v1.36.5")
+		f.Beyond(tc.running)
+		if len(f.RemovedAPIs) != tc.want {
+			t.Errorf("running %s: %+v, want %d", tc.running, f.RemovedAPIs, tc.want)
+		}
+	}
+}
+
 // An API counts as in use while its request count moved in the last 7 days. A request counted
 // since the last look, a first look and a lack of request counts all count as use.
 func TestRemovedAPIsCountOnlyWhileRequested(t *testing.T) {

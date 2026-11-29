@@ -11,6 +11,7 @@ import {
   addonMemory,
   addonMemoryRequests,
   addonNeedMiB,
+  addonRaise,
   fieldProblems,
   machineLeast,
   newForm,
@@ -590,8 +591,12 @@ describe("clusters", () => {
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Upgrade" }));
     const dialog = within(screen.getByRole("dialog"));
-    await waitFor(() => expect(dialog.getByText("1 in use")).toBeInTheDocument());
-    expect(dialog.getByText("1 at risk")).toBeInTheDocument();
+    await waitFor(() => expect(dialog.getByText("Fix before upgrading")).toBeInTheDocument());
+    expect(dialog.getByText("Check before upgrading")).toBeInTheDocument();
+    // What each means and the first step sit behind its "i".
+    expect(dialog.getByRole("button", { name: "About Removed APIs" })).toHaveAttribute("aria-expanded", "false");
+    expect(dialog.getByText(/Move them to the new API/u)).not.toBeVisible();
+    expect(dialog.getByText(/Add a second replica/u)).not.toBeVisible();
     expect(dialog.getByText("flowcontrol.apiserver.k8s.io/v1beta3 flowschemas, removed in 1.32")).toBeInTheDocument();
     expect(dialog.getByText("policy-guard: Service guard/policy has 1 ready endpoint")).toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "Add to plan" }));
@@ -1805,6 +1810,8 @@ describe("create", () => {
     expect(fieldProblems("Machines", one, plain)).toStrictEqual({});
     expect(withRoom(one, figured).workerMachine).toStrictEqual({ ...least, memoryMiB: 7168 });
     expect(withRoom(form, figured)).toStrictEqual(form);
+    expect(addonRaise(one, figured, "workerMachine")).toBe("Add-ons raise the least to 7 GiB memory");
+    expect(addonRaise(one, plain, "workerMachine")).toBeUndefined();
     // A class that says nothing of its nodes' own use counts its least for it.
     const unmeasured: ClusterClass = { ...figured, annotations: { "kubehenge.dev/addon-memory": addons } };
     expect(fieldProblems("Machines", one, unmeasured).workerMachine).toMatch(/^At least 11 GiB of memory/u);

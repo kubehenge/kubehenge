@@ -8,6 +8,7 @@ import {
   formLoadBalancerValue,
   formReleaseMirror,
   firewallFieldsOf,
+  addonRaise,
   machineLeast,
   createRoom,
   memoryNodeWarning,
@@ -1184,6 +1185,7 @@ export function MachinesStep({
         min={machineLeast(form, cls, "controlPlaneMachine")}
         error={shown("controlPlaneMachine")}
         onChange={(m) => set("controlPlaneMachine", m)}
+        note={addonRaise(form, cls, "controlPlaneMachine")}
         inGiB
       />
       <MachineFields
@@ -1192,6 +1194,7 @@ export function MachinesStep({
         min={machineLeast(form, cls, "workerMachine")}
         error={shown("workerMachine")}
         onChange={(m) => set("workerMachine", m)}
+        note={addonRaise(form, cls, "workerMachine")}
         inGiB
       />
       {variable(cls, "etcd") !== undefined && (

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from "react";
 
-import { adminPath } from "./admin-views";
+import { adminPath, sharedKeyAnchor } from "./admin-views";
 import { api, bridgesOf, dnsOf, timeZoneOf } from "./api";
 import { backupKeys } from "./Backups";
 import { BackupTargets, cleanTargets, targetProblems, targetSummary } from "./BackupTargets";
@@ -1524,6 +1524,14 @@ function ManagedSummary({
 }) {
   const [applying, setApplying] = useState(false);
   const groups = summaryGroups(s, status.upgrade?.applied);
+  // A link to the shared backup key lands on it, as the key sits at the foot of a long page.
+  const sharedKeyBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (window.location.hash === `#${sharedKeyAnchor}`) {
+      sharedKeyBox.current?.scrollIntoView({ block: "center" });
+      sharedKeyBox.current?.querySelector("input")?.focus();
+    }
+  }, []);
   return (
     <section className="panel">
       <div className="box">
@@ -1552,7 +1560,7 @@ function ManagedSummary({
         </div>
       </div>
       {status.ready && (s.backupTargets ?? []).length > 0 && (
-        <div className="box">
+        <div className="box" id={sharedKeyAnchor} ref={sharedKeyBox}>
           <CredentialField
             label="Shared backup key"
             purpose="backup"

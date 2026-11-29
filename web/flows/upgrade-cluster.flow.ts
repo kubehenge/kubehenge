@@ -21,8 +21,8 @@ test("shows the upgrade's checks and applies the waiting add-on changes now", as
   for (const [check, answer] of [
     ["Addresses", /spare/u],
     ["Nodes", "All online"],
-    ["Removed APIs", /1 in use/u],
-    ["Webhooks", /1 at risk/u],
+    ["Removed APIs", "None in use"],
+    ["Webhooks", "Check before upgrading"],
     ["Health", "No problems"],
   ] as const) {
     await expect(upgrade.getByText(check, { exact: true })).toBeVisible();

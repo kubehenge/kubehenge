@@ -765,6 +765,27 @@ export function machineLeast(
 }
 
 /**
+ * addonRaise says, in one short line, that the ticked add-ons lift a machine kind's least memory or
+ * cores above the class's own, which withRoom then applies. Empty when they ask no more.
+ */
+export function addonRaise(
+  form: Form,
+  c: ClusterClass | undefined,
+  key: "controlPlaneMachine" | "workerMachine",
+): string | undefined {
+  if (!carries(form, key)) {
+    return undefined;
+  }
+  const plain = plainLeast(form, c, key);
+  const least = machineLeast(form, c, key);
+  const parts = [
+    least.memoryMiB > plain.memoryMiB ? `${least.memoryMiB / mibPerGiB} GiB memory` : "",
+    least.cores > plain.cores ? `${least.cores} cores` : "",
+  ].filter((p) => p !== "");
+  return parts.length === 0 ? undefined : `Add-ons raise the least to ${parts.join(" and ")}`;
+}
+
+/**
  * withRoom raises a form's machines to the least its other choices ask of them: control planes that
  * run the workloads without workers, the add-ons' memory and CPU, and Rancher's cores. It lowers
  * nothing.
@@ -824,7 +845,7 @@ export const snapshotsWait = (f: Form, c: ClusterClass | undefined): boolean =>
   etcdToTarget(f, c) && f.noSharedKey && !keyTyped(f);
 
 /** snapshotsWaitText is what the snapshot step and Confirm say of snapshots that wait for a key. */
-export const snapshotsWaitText = (target: string): string => `No snapshots until a key for ${target} is stored`;
+export const snapshotsWaitText = (): string => "Snapshots will not run until a key is set";
 
 /**
  * withBackupChoices takes the first backup target a class offers until another is chosen, the backups'
@@ -1801,7 +1822,7 @@ function backupRows(form: Form, c: ClusterClass, defined: Set<string>): [string,
     }
     let etcd = form.etcdSnapshots ? `${sum}, ${etcdKey}` : "Off";
     if (snapshotsWait(form, c)) {
-      etcd = snapshotsWaitText(form.etcdFields.target);
+      etcd = snapshotsWaitText();
     }
     rows.push(["etcd snapshots", etcd]);
   }

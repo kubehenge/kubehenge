@@ -31,6 +31,7 @@ export function MachineFields({
   error,
   onChange,
   inGiB = false,
+  note,
 }: {
   label: string;
   value: Machine;
@@ -39,12 +40,15 @@ export function MachineFields({
   onChange: (m: Machine) => void;
   /** Shows the memory in GiB, as a Proxmox VE administrator counts it. The value stays in MiB. */
   inGiB?: boolean;
+  /** Why the least is what it is, in one short line. */
+  note?: string | undefined;
 }): JSX.Element {
   const unit = inGiB ? mibPerGiB : 1;
   const on = (part: string): string | undefined => (error?.toLowerCase().includes(part) === true ? error : undefined);
   return (
     <fieldset className="group">
       <legend>{label}</legend>
+      {note !== undefined && <p className="hint">{note}</p>}
       <Field label="Cores" error={on("cores")}>
         {(id) => (
           <input

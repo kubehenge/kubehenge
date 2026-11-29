@@ -70,7 +70,7 @@ describe("a new cluster's etcd snapshots", () => {
   });
 
   it("pass Next in all three key cases, and wait only with no key at all", () => {
-    const wait = "No snapshots until a key for store is stored";
+    const wait = "Snapshots will not run until a key is set";
     const cases = [
       { name: "shared key", patch: { noSharedKey: false }, waits: false, sent: undefined, pending: [] },
       {
@@ -92,15 +92,15 @@ describe("a new cluster's etcd snapshots", () => {
       expect({ name: c.name, key: request(form, kubeadm).backupKey }).toStrictEqual({ name: c.name, key: c.sent });
       expect(pendingCredentials(form, kubeadm).map((p) => p.purpose)).toStrictEqual(c.pending);
     }
-    expect(snapshotsWaitText("store")).toBe(wait);
+    expect(snapshotsWaitText()).toBe(wait);
   });
 
   it("say on the step and on Confirm that no snapshots are taken while no key exists", () => {
     render(<Step cls={kubeadm} first={{ noSharedKey: true }} />);
-    expect(screen.getByText("No snapshots until a key for store is stored")).toBeInTheDocument();
+    expect(screen.getByText("Snapshots will not run until a key is set")).toBeInTheDocument();
     const form = filledForm(kubeadm, { noSharedKey: true });
     expect(Object.fromEntries(summary(form, kubeadm))["etcd snapshots"]).toBe(
-      "No snapshots until a key for store is stored",
+      "Snapshots will not run until a key is set",
     );
   });
 
@@ -304,15 +304,15 @@ describe("the add-ons step", () => {
     render(<Step cls={kubeadm} first={{ noSharedKey: true }} />);
     const target = screen.getByLabelText("Target");
     expect(target).toHaveValue("store");
-    expect(screen.getByText("No snapshots until a key for store is stored")).toBeInTheDocument();
+    expect(screen.getByText("Snapshots will not run until a key is set")).toBeInTheDocument();
     await user.selectOptions(target, "Backup volume");
     expect(target).toHaveDisplayValue("Backup volume");
     expect(screen.queryByRole("option", { name: /no longer offered/u })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Access key ID")).not.toBeInTheDocument();
-    expect(screen.queryByText(/No snapshots until a key/u)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Snapshots will not run until a key/u)).not.toBeInTheDocument();
     await user.selectOptions(target, "store");
     expect(target).toHaveValue("store");
-    expect(screen.getByText("No snapshots until a key for store is stored")).toBeInTheDocument();
+    expect(screen.getByText("Snapshots will not run until a key is set")).toBeInTheDocument();
   });
 
   it("offers etcd snapshots on, with the fields of the options and one access key", async () => {
@@ -376,7 +376,7 @@ describe("the add-ons step", () => {
       expect(screen.getByLabelText("Take etcd snapshots")).toBeInTheDocument();
       expect(screen.getByRole("option", { name: "Backup volume" })).toBeInTheDocument();
       expect(screen.queryByLabelText("Access key ID")).not.toBeInTheDocument();
-      expect(screen.queryByText(/No snapshots until a key/u)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Snapshots will not run until a key/u)).not.toBeInTheDocument();
       unmount();
     }
   });

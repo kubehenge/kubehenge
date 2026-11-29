@@ -72,6 +72,7 @@ func (k *IdentityChecker) Check(ctx context.Context, cluster *clusterv1.Cluster,
 		return unread(fmt.Sprintf("reaching the cluster (%v)", err))
 	}
 	found := CheckUpgrade(ctx, kube, KubeMetrics(kube), target)
+	found.Beyond(cluster.Spec.Topology.Version)
 	found.ApplyHistory(HistoryOf(cluster), k.now())
 	return found
 }
