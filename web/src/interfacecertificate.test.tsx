@@ -123,7 +123,9 @@ describe("interface certificate", () => {
     await expect(screen.findByText("Expires in 10 days")).resolves.toBeInTheDocument();
     expect(screen.getByText("Chain incomplete: missing CN=Example Root CA")).toBeInTheDocument();
     expect(screen.getByText("Self-signed, so browsers warn")).toBeInTheDocument();
-    expect(screen.getByText("Browsers warn unless they trust Proxmox Virtual Environment. Install that CA in them.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Browsers warn unless they trust Proxmox Virtual Environment. Install that CA in them."),
+    ).toBeInTheDocument();
     expect(screen.getByText("kubehenge.example.org does not resolve to this appliance")).toBeInTheDocument();
     expect(screen.getByText("Stored certificate not served: the file holds no key")).toBeInTheDocument();
     expect(document.querySelectorAll(".warning")).toHaveLength(1);
@@ -297,7 +299,9 @@ describe("interface certificate", () => {
     await user.click(await screen.findByRole("radio", { name: "Self-signed" }));
     await user.click(screen.getByRole("button", { name: "Make self-signed" }));
     const dialog = within(screen.getByRole("dialog", { name: "Make self-signed certificate" }));
-    expect(dialog.getByText("Makes a certificate the appliance signs itself. Browsers warn about it.")).toBeInTheDocument();
+    expect(
+      dialog.getByText("Makes a certificate the appliance signs itself. Browsers warn about it."),
+    ).toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "Cancel" }));
     expect(calls.filter((c) => c.key.startsWith("POST "))).toHaveLength(0);
 
@@ -314,7 +318,9 @@ describe("interface certificate", () => {
     await user.click(screen.getByRole("radio", { name: "Installer certificate" }));
     await user.click(screen.getByRole("button", { name: "Use installer's" }));
     const back = within(screen.getByRole("dialog", { name: "Use installer's certificate" }));
-    expect(back.getByText("Goes back to the certificate the installer made, which replaces the current one.")).toBeInTheDocument();
+    expect(
+      back.getByText("Goes back to the certificate the installer made, which replaces the current one."),
+    ).toBeInTheDocument();
     await user.click(back.getByRole("button", { name: "Use installer's" }));
     await expect(screen.findByText(fingerprint("12"))).resolves.toBeInTheDocument();
     expect(screen.getByText("Installer", { selector: "dd" })).toBeInTheDocument();

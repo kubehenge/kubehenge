@@ -53,7 +53,8 @@ export function score(query: string, text: string): number {
 
 // Of equal matches, a cluster comes first, since a name most often means going there, then what one
 // can do, then the rest.
-const doesFirst = (c: Command): number => (c.kind === "Cluster" ? 0 : c.kind === "Action" ? 1 : 2);
+const kindOrder: Readonly<Record<string, number>> = { Cluster: 0, Action: 1 };
+const doesFirst = (c: Command): number => kindOrder[c.kind] ?? 2;
 
 function matches(commands: Command[], query: string): Command[] {
   if (query.trim() === "") {

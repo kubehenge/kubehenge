@@ -106,7 +106,12 @@ function StoredCredentialField({
   }, [stored, readError, onRead]);
 
   const complete =
-    values !== undefined && keys.every((k) => (k.optional === true && !filled(values[k.key])) || (filled(values[k.key]) && (k.address !== true || isAddress(values[k.key] ?? ""))));
+    values !== undefined &&
+    keys.every(
+      (k) =>
+        (k.optional === true && !filled(values[k.key])) ||
+        (filled(values[k.key]) && (k.address !== true || isAddress(values[k.key] ?? ""))),
+    );
 
   const run = async (step: () => Promise<StoredCredential>): Promise<void> => {
     setBusy(true);
@@ -160,7 +165,11 @@ function StoredCredentialField({
               key={k.key}
               label={k.label}
               hint={k.hint}
-              error={k.address === true && filled(values[k.key]) && !isAddress(values[k.key] ?? "") ? "Enter an http or https address" : undefined}
+              error={
+                k.address === true && filled(values[k.key]) && !isAddress(values[k.key] ?? "")
+                  ? "Enter an http or https address"
+                  : undefined
+              }
             >
               {(id) => (
                 <input
