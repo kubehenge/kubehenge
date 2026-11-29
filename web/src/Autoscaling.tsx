@@ -46,7 +46,7 @@ export function WorkerFields({
   return (
     <>
       {offered && (
-        <Field label="Worker count">
+        <Field label="Scaling">
           {(id) => (
             <select
               id={id}

@@ -303,6 +303,8 @@ describe("the pools", () => {
     const { calls, user } = await machinesView();
     await user.click(screen.getByRole("button", { name: "Resize the control plane" }));
     const dialog = screen.getByRole("dialog", { name: "Resize web's control plane" });
+    // GiB here as in Add pool, so a number typed means the same in both.
+    expect(within(dialog).getByLabelText("Memory (GiB)")).toHaveValue(4);
     const cores = within(dialog).getByLabelText("Cores");
     await user.clear(cores);
     await user.type(cores, "4");

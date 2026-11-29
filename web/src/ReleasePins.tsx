@@ -83,7 +83,11 @@ export function ReleasePins(): JSX.Element {
             });
           }}
         >
-          <Field label="Release" hint="Such as v1.36.6+rke2r1">
+          <Field
+            label="Release"
+            hint="Such as v1.36.6+rke2r1"
+            info="Lets clusters run an RKE2 or k3s release this Kubehenge does not carry."
+          >
             {(id) => (
               <input
                 id={id}

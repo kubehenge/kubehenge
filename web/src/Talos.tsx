@@ -321,7 +321,15 @@ export function TalosDialog({ cluster: c, onClose }: { cluster: Cluster; onClose
       return loadingReleases(id);
     }
     if (targets.length === 0) {
-      return <input id={id} value={version} onChange={(e) => setVersion(e.target.value.trim())} />;
+      // With nothing newer on offer, the box stays shut. A failed read leaves it open to type in.
+      return (
+        <input
+          id={id}
+          value={version}
+          disabled={!filled(releases.error)}
+          onChange={(e) => setVersion(e.target.value.trim())}
+        />
+      );
     }
     return (
       <select id={id} value={version} onChange={(e) => setVersion(e.target.value)}>
@@ -362,7 +370,9 @@ export function TalosDialog({ cluster: c, onClose }: { cluster: Cluster; onClose
       {filled(c.talos?.upgrading) && <p className="warning">Upgrading {upgradingText(c.talos.upgrading)}</p>}
       <Field
         label="Talos release"
-        hint={releases && targets.length === 0 && !typed ? `Such as ${talosExample}` : undefined}
+        hint={
+          releases && targets.length === 0 && !typed && filled(releases.error) ? `Such as ${talosExample}` : undefined
+        }
         error={typed ? `Enter a release such as ${talosExample}` : undefined}
       >
         {field}

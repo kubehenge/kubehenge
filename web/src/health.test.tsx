@@ -6,6 +6,7 @@ import { fakeServer, held, reads, type Route } from "./fake-server";
 import { standing } from "./fleet";
 import { HealthView } from "./Health";
 import type { Cluster, ClusterHealth, FleetHealth, UnwellPod } from "./types";
+import { localDates } from "./ui";
 
 const minutesAgo = (n: number): string => new Date(Date.now() - n * 60_000).toISOString();
 
@@ -615,6 +616,19 @@ describe("health page", () => {
     const tile = tiles.getByRole("link", { name: /Health checks\s*None/u });
     expect(tile).toHaveClass("tile-warning");
     expect(screen.getAllByText("Details").length).toBeGreaterThan(0);
+  });
+
+  it("writes the dates of the raw conditions as the warning above them does", async () => {
+    fakeServer({ [healthPath]: { body: degraded } });
+    const message = "Certificates run out on 2026-11-20, last requested 2026-10-12.";
+    render(
+      <HealthView
+        cluster={{ ...cluster, conditions: [{ type: "Paused", status: "True", message, since: minutesAgo(80) }] }}
+      />,
+    );
+    await screen.findByRole("list", { name: "At a glance" });
+    expect(screen.getByText(localDates(message))).toBeInTheDocument();
+    expect(screen.queryByText(/2026-11-20/u)).not.toBeInTheDocument();
   });
 
   it("says the autoscaler brings workers to a pool at none, which keeps the control plane to itself", async () => {

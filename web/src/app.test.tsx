@@ -676,6 +676,22 @@ describe("clusters", () => {
     );
   });
 
+  it("calls the version of a cluster that is upgrading the one it goes to, not running", async () => {
+    window.history.replaceState(null, "", "/clusters/default/web");
+    const going = { ...web, version: "v1.37.1+rke2r1", running: "v1.36.5+rke2r1" };
+    fakeServer({
+      ...signedIn,
+      "GET /api/clusters/default/web": () => ({ body: going }),
+      "GET /api/versions/rke2": () => ({ body: { versions: ["v1.37.1+rke2r1"], stable: "v1.37.1+rke2r1" } }),
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Upgrade" }));
+    const dialog = within(screen.getByRole("dialog"));
+    await waitFor(() => expect(dialog.getByRole("option", { name: "v1.37.1+rke2r1 (upgrading)" })).toBeInTheDocument());
+    expect(dialog.queryByRole("option", { name: /\(running\)/u })).not.toBeInTheDocument();
+  });
+
   it("reminds administrators to back up the appliance and adds the job", async () => {
     window.history.replaceState(null, "", "/");
     let backup = false;
