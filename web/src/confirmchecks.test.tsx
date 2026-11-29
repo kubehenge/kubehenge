@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 import type { Room } from "./create-form";
 import { CreateChecks } from "./CreateCheck";
@@ -15,14 +15,24 @@ describe("the checks before creating", () => {
   });
 
   it("point the etcd snapshots that wait for a key to where it is set", () => {
-    render(<CreateChecks read={undefined} room={room} snapshotsWait="No snapshots until a key for store is stored" />);
-    expect(screen.getByRole("link", { name: "Set the shared key" })).toHaveAttribute("href", "/administration");
+    render(<CreateChecks read={undefined} room={room} snapshotsWait="Snapshots will not run until a key is set" />);
+    expect(screen.getByRole("link", { name: "Set the shared key" })).toHaveAttribute(
+      "href",
+      "/administration#shared-backup-key",
+    );
+  });
+
+  it("take Enter a key to the key field", () => {
+    const onKey = vi.fn<() => void>();
+    render(<CreateChecks read={undefined} room={room} backupsWait onKey={onKey} />);
+    fireEvent.click(screen.getByRole("button", { name: "Enter a key" }));
+    expect(onKey).toHaveBeenCalledOnce();
   });
 
   it("warn once that no backups run while a key is missing", () => {
     render(<CreateChecks read={undefined} room={room} backupsWait />);
     expect(screen.getByLabelText("Before creating")).toHaveTextContent(
-      "BackupsNone run until the cluster has a key Enter a key",
+      "BackupsWill not run until the cluster has a key Enter a key",
     );
   });
 });

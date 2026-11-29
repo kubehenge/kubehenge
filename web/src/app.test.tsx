@@ -11,6 +11,7 @@ import {
   addonMemory,
   addonMemoryRequests,
   addonNeedMiB,
+  addonRaise,
   fieldProblems,
   machineLeast,
   newForm,
@@ -590,8 +591,12 @@ describe("clusters", () => {
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Upgrade" }));
     const dialog = within(screen.getByRole("dialog"));
-    await waitFor(() => expect(dialog.getByText("1 in use")).toBeInTheDocument());
-    expect(dialog.getByText("1 at risk")).toBeInTheDocument();
+    await waitFor(() => expect(dialog.getByText("Fix before upgrading")).toBeInTheDocument());
+    expect(dialog.getByText("Check before upgrading")).toBeInTheDocument();
+    // What each means and the first step sit behind its "i".
+    expect(dialog.getByRole("button", { name: "About Removed APIs" })).toHaveAttribute("aria-expanded", "false");
+    expect(dialog.getByText(/Move them to the new API/u)).not.toBeVisible();
+    expect(dialog.getByText(/Add a second replica/u)).not.toBeVisible();
     expect(dialog.getByText("flowcontrol.apiserver.k8s.io/v1beta3 flowschemas, removed in 1.32")).toBeInTheDocument();
     expect(dialog.getByText("policy-guard: Service guard/policy has 1 ready endpoint")).toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "Add to plan" }));
@@ -674,6 +679,22 @@ describe("clusters", () => {
         version: "v1.33.13+rke2r3",
       }),
     );
+  });
+
+  it("calls the version of a cluster that is upgrading the one it goes to, not running", async () => {
+    window.history.replaceState(null, "", "/clusters/default/web");
+    const going = { ...web, version: "v1.37.1+rke2r1", running: "v1.36.5+rke2r1" };
+    fakeServer({
+      ...signedIn,
+      "GET /api/clusters/default/web": () => ({ body: going }),
+      "GET /api/versions/rke2": () => ({ body: { versions: ["v1.37.1+rke2r1"], stable: "v1.37.1+rke2r1" } }),
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Upgrade" }));
+    const dialog = within(screen.getByRole("dialog"));
+    await waitFor(() => expect(dialog.getByRole("option", { name: "v1.37.1+rke2r1 (upgrading)" })).toBeInTheDocument());
+    expect(dialog.queryByRole("option", { name: /\(running\)/u })).not.toBeInTheDocument();
   });
 
   it("reminds administrators to back up the appliance and adds the job", async () => {
@@ -1789,6 +1810,8 @@ describe("create", () => {
     expect(fieldProblems("Machines", one, plain)).toStrictEqual({});
     expect(withRoom(one, figured).workerMachine).toStrictEqual({ ...least, memoryMiB: 7168 });
     expect(withRoom(form, figured)).toStrictEqual(form);
+    expect(addonRaise(one, figured, "workerMachine")).toBe("Add-ons raise the least to 7 GiB memory");
+    expect(addonRaise(one, plain, "workerMachine")).toBeUndefined();
     // A class that says nothing of its nodes' own use counts its least for it.
     const unmeasured: ClusterClass = { ...figured, annotations: { "kubehenge.dev/addon-memory": addons } };
     expect(fieldProblems("Machines", one, unmeasured).workerMachine).toMatch(/^At least 11 GiB of memory/u);

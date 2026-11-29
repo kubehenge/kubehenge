@@ -1,6 +1,6 @@
 import { Fragment, useRef, useState, type JSX } from "react";
 
-import { adminPath } from "./admin-views";
+import { adminPath, sharedKeyAnchor } from "./admin-views";
 import { api } from "./api";
 import type { Room } from "./create-form";
 import type { CreateCheck, CreateRequest } from "./types";
@@ -63,7 +63,7 @@ interface Check {
 
 /** sharedKeyLink opens the page where the key stored for every cluster is set, apart from the wizard. */
 export const sharedKeyLink = (text: string): JSX.Element => (
-  <a href={adminPath("")} target="_blank" rel="noreferrer">
+  <a href={`${adminPath("")}#${sharedKeyAnchor}`} target="_blank" rel="noreferrer">
     {text}
   </a>
 );
@@ -111,7 +111,7 @@ export function CreateChecks({
           {
             what: "Backups",
             state: "warning" as const,
-            text: "None run until the cluster has a key",
+            text: "Will not run until the cluster has a key",
             fix: (
               <button type="button" onClick={onKey}>
                 Enter a key

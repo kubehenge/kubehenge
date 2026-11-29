@@ -59,7 +59,7 @@ describe("an autoscaled pool on thick storage", () => {
     render(<App />);
     await screen.findByRole("option", { name: /rke2/iu });
     await user.selectOptions(screen.getByLabelText("Distribution"), "kubehenge-rke2");
-    await user.selectOptions(await screen.findByLabelText("Worker count"), "autoscaled");
+    await user.selectOptions(await screen.findByLabelText("Scaling"), "autoscaled");
     const most = screen.getByLabelText("Most workers");
     await user.clear(most);
     await user.type(most, "5");

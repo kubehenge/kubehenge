@@ -310,7 +310,7 @@ describe("a new cluster started from another", () => {
     await user.selectOptions(await screen.findByLabelText("Start from"), "web");
     await waitFor(() => expect(screen.getByLabelText("Kubernetes version")).toHaveValue("v1.36.5+rke2r1"));
     expect(screen.getByLabelText("Kubernetes version")).toHaveAccessibleDescription(
-      /web's v1\.36\.2\+rke2r1 is not offered/u,
+      /web's v1\.36\.2\+rke2r1 is not offered\. Using v1\.36\.5\+rke2r1/u,
     );
   });
 

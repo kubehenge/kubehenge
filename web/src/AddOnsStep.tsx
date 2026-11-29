@@ -251,6 +251,7 @@ function AccessKey({
                 type={k.plain === true ? "text" : "password"}
                 autoComplete={k.plain === true ? "off" : "new-password"}
                 spellCheck={false}
+                data-first-key={i === 0 ? "" : undefined}
                 value={form.backupKey[k.key] ?? ""}
                 onChange={(e) => set("backupKey", { ...form.backupKey, [k.key]: e.target.value })}
               />
@@ -300,7 +301,7 @@ function EtcdSnapshotsChoice({
               namespace={namespace}
               target={classTargets(cls).find((t) => t.name === form.etcdFields.target)}
               optional={!keyRequired(form, cls)}
-              waitText={snapshotsWait(form, cls) ? snapshotsWaitText(form.etcdFields.target) : undefined}
+              waitText={snapshotsWait(form, cls) ? snapshotsWaitText() : undefined}
               sharedKeyHere
             />
           )}

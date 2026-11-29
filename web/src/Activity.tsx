@@ -133,11 +133,9 @@ function Entries({ entries, withCluster }: { entries: ActivityEntry[]; withClust
 const refused = (e: ActivityEntry): boolean =>
   e.what.endsWith(" refused") || filled(e.details?.["refused"]) || e.failed === true;
 
-// detailText names a detail for an administrator: a cluster's class is its distribution.
+// detailText names a detail for an administrator: a cluster's class is its distribution. Its entry
+// already says "changed", so the settings changed are not given a verb again.
 function detailText(key: string, value: string): string {
-  if (key === "settings") {
-    return `changed ${value}`;
-  }
   return key === "class" ? `distribution ${value.replace(/^kubehenge-/u, "")}` : `${key} ${value}`;
 }
 

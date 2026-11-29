@@ -63,6 +63,20 @@ func (h APIHistory) Encode() string {
 	return string(raw)
 }
 
+// Beyond keeps the removed APIs that a release after the running one removes. An upgrade within a
+// minor version meets none, and one across minors meets only what those releases remove. A running
+// version that is no Kubernetes version keeps all.
+func (f *UpgradeFindings) Beyond(running string) {
+	from, ok := parseKubeVersion(running)
+	if !ok {
+		return
+	}
+	f.RemovedAPIs = slices.DeleteFunc(f.RemovedAPIs, func(a RemovedAPI) bool {
+		minor, known := removedMinor(a.RemovedIn)
+		return known && minor <= from.Minor
+	})
+}
+
 // ApplyHistory dates each removed API's last request against the earlier readings, drops those not
 // requested for DeprecatedUseWindow, and sets f.History to the readings to keep. An API met for the
 // first time counts as requested now: nothing says when it was last used. Without request counts

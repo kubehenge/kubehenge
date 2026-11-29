@@ -15,4 +15,7 @@ export const adminViews = [
 
 export type AdminView = (typeof adminViews)[number]["path"];
 
+/** The anchor of the key stored for every cluster's etcd snapshots, on the Management cluster page. */
+export const sharedKeyAnchor = "shared-backup-key";
+
 export const adminPath = (view: AdminView): string => (view === "" ? "/administration" : `/administration/${view}`);

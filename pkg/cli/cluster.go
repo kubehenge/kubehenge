@@ -346,10 +346,12 @@ func (o *clusterOptions) machineCommand() *cobra.Command {
 
 // listedCluster is what list shows of the interface's description of a cluster.
 type listedCluster struct {
-	Namespace    string            `json:"namespace"`
-	Name         string            `json:"name"`
-	Distribution string            `json:"distribution"`
-	Version      string            `json:"version"`
+	Namespace    string `json:"namespace"`
+	Name         string `json:"name"`
+	Distribution string `json:"distribution"`
+	Version      string `json:"version"`
+	// Running is the version the nodes run while an upgrade to Version is under way.
+	Running      string            `json:"running"`
 	Phase        string            `json:"phase"`
 	ControlPlane replicas          `json:"controlPlane"`
 	Workers      replicas          `json:"workers"`
@@ -371,6 +373,15 @@ func (c *listedCluster) upgrading() bool {
 	return slices.ContainsFunc(c.Conditions, func(l listedCondition) bool {
 		return l.Type == "TopologyReconciled" && l.Status != conditionTrue && l.Reason == "ClusterUpgrading"
 	})
+}
+
+// versionWord is the version, and while an upgrade is under way the one the nodes run, then the one
+// they go to.
+func (c *listedCluster) versionWord() string {
+	if c.Running == "" || c.Running == c.Version {
+		return c.Version
+	}
+	return c.Running + " -> " + c.Version
 }
 
 // word is the cluster's phase in the interface's words, or what its health says where the phase shows
@@ -449,7 +460,7 @@ func (o *clusterOptions) list(ctx context.Context, out io.Writer) error {
 	_, _ = fmt.Fprintln(w, "NAMESPACE\tNAME\tDISTRIBUTION\tVERSION\tSTATUS\tCONTROL PLANES\tWORKERS")
 	for i := range clusters {
 		c := &clusters[i]
-		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d/%d\t%d/%d\n", c.Namespace, c.Name, c.Distribution, c.Version, c.status(),
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d/%d\t%d/%d\n", c.Namespace, c.Name, c.Distribution, c.versionWord(), c.status(),
 			c.ControlPlane.Ready, c.ControlPlane.Desired, c.Workers.Ready, c.Workers.Desired)
 	}
 	if err := w.Flush(); err != nil {

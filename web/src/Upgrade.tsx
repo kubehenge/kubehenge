@@ -7,7 +7,7 @@ import { sizeOf } from "./MachineFields";
 import { offlineOf, unreachable } from "./offline-nodes";
 import { Link } from "./router";
 import type { Cluster, ClusterHealth, Effect, Plan, PveNode, UpgradeChecks } from "./types";
-import { Detail, Status, bytes, errorMessage, localDates } from "./ui";
+import { Detail, Info, Status, bytes, errorMessage, localDates } from "./ui";
 
 // What the machines go through, by the most a change does.
 const replaces: Record<Effect, string> = {
@@ -65,6 +65,8 @@ export interface Check {
   text: string;
   /** The findings behind a warning, one per line. */
   detail?: string[];
+  /** What the line means and the first step to take, behind the "i" beside it. */
+  info?: string;
   /** Reads again what the check could not read. */
   retry?: () => void;
 }
@@ -112,7 +114,8 @@ function removedAPIsCheck(checks: UpgradeChecks | string | undefined): Check {
     return {
       what,
       state: "warning",
-      text: `${checks.removedAPIs.length} in use`,
+      text: "Fix before upgrading",
+      info: "Clients still call APIs this release removes, so they will fail. Move them to the new API, then upgrade.",
       detail: [
         ...checks.removedAPIs.map(
           (a) =>
@@ -140,7 +143,8 @@ function webhooksCheck(checks: UpgradeChecks | string | undefined): Check | unde
     return {
       what,
       state: "warning",
-      text: `${checks.webhooks.length} at risk`,
+      text: "Check before upgrading",
+      info: "A webhook with one endpoint blocks changes while its node drains. Add a second replica before upgrading.",
       detail: checks.webhooks.map((w) => `${w.name}: Service ${w.service} ${w.why}`),
     };
   }
@@ -455,6 +459,7 @@ function ChecksParts({
           <dt>{ch.what === "Health" ? <Link to={healthPath}>Health</Link> : ch.what}</dt>
           <dd>
             <Status state={ch.state === "info" ? "idle" : ch.state} text={ch.text} />
+            {ch.info !== undefined && <Info about={ch.what}>{ch.info}</Info>}
             {ch.detail !== undefined && (
               <Detail>
                 <ul>

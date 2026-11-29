@@ -224,6 +224,7 @@ function ResizeDialog({
         min={min}
         error={problem}
         onChange={setSize}
+        inGiB
       />
       <ErrorBox message={error} />
     </Dialog>

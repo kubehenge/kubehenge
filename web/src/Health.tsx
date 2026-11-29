@@ -1059,7 +1059,7 @@ function ConditionTable({ conditions, empty }: { conditions: Condition[]; empty:
               <td>{x.status}</td>
               <td className="nowrap">{x.reason ?? ""}</td>
               <td className="message">
-                <Said text={x.message ?? ""} />
+                <Said text={localDates(x.message ?? "")} />
               </td>
               <Since at={x.since} />
             </tr>
@@ -1151,7 +1151,7 @@ function Events({ events }: { events: HealthSection<HealthEvent> }): JSX.Element
               </td>
               <td>{e.object}</td>
               <td className="message">
-                <Said text={e.message} />
+                <Said text={localDates(e.message)} />
               </td>
               <td className={e.count > 1 ? "count" : "count once"}>{e.count}</td>
             </tr>

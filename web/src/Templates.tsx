@@ -24,6 +24,7 @@ import {
   Dialog,
   ErrorBox,
   Field,
+  Info,
   Status,
   errorMessage,
   filled,
@@ -268,7 +269,10 @@ function AutomaticBuilds({
   };
   return (
     <section aria-label="Automatic builds">
-      <h4>Automatic builds</h4>
+      <h4>
+        Automatic builds{" "}
+        <Info about="automatic builds">Rebuilds every template line weekly. Build now does that at once.</Info>
+      </h4>
       <dl className="summary">
         <dt>Schedule</dt>
         <dd>
@@ -585,6 +589,7 @@ function BuildDialog({
     .filter((s) => s.node === entered.node && s.content.includes("images"))
     .toSorted((a, b) => Number(b.shared) - Number(a.shared))
     .map((s) => s.storage);
+  const offline = nodes.filter((n) => !n.online).map((n) => n.node);
   const bridgeNames = bridges.map((b) => b.bridge);
   const bridgeLabels = Object.fromEntries(bridges.map((b) => [b.bridge, bridgeLabel(b)]));
   const talos = entered.distribution === "talos";
@@ -682,7 +687,11 @@ function BuildDialog({
           )}
         </Field>
       )}
-      <Field label="Proxmox VE node" error={shown("node")}>
+      <Field
+        label="Proxmox VE node"
+        error={shown("node")}
+        hint={offline.length > 0 ? `${offline.join(", ")} offline` : undefined}
+      >
         {(id) => (
           <Choice
             id={id}
@@ -704,7 +713,11 @@ function BuildDialog({
       >
         {(id) => <Choice id={id} value={form.storage} options={diskStorages} onChoose={(v) => set("storage", v)} />}
       </Field>
-      <Field label="Downloaded image" error={shown("importStorage")}>
+      <Field
+        label="Downloaded image"
+        info="The storage that holds the OS image the build downloads."
+        error={shown("importStorage")}
+      >
         {(id) => (
           <Choice
             id={id}
@@ -714,7 +727,7 @@ function BuildDialog({
           />
         )}
       </Field>
-      <Field label="Cloud-init image">
+      <Field label="Cloud-init image" info="The storage that holds the cloud-init ISO the build makes.">
         {(id) => (
           <Choice
             id={id}

@@ -693,8 +693,13 @@ export function CreateCluster({
                 read={checked.read}
                 room={createRoom(form, nodes, usableStorages)}
                 backupsWait={backupsWait(form, cls)}
-                snapshotsWait={snapshotsWait(form, cls) ? snapshotsWaitText(form.etcdFields.target) : undefined}
-                onKey={() => go("Add-ons")}
+                snapshotsWait={snapshotsWait(form, cls) ? snapshotsWaitText() : undefined}
+                onKey={() => {
+                  go("Add-ons");
+                  requestAnimationFrame(() =>
+                    wizardRef.current?.querySelector<HTMLElement>("[data-first-key]")?.focus(),
+                  );
+                }}
                 summary={summary(form, cls, {
                   ha: haOffered,
                   csi: csi.offered,

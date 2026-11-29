@@ -899,7 +899,7 @@ function UpgradeDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () 
           return (
             <select id={id} value={version} disabled={going} onChange={(e) => setChosen(e.target.value)}>
               <option value={c.version} disabled>
-                {c.version} (running)
+                {c.version} ({c.running === undefined ? "running" : "upgrading"})
               </option>
               {targets.map((v) => (
                 <option key={v} value={v} disabled={held.includes(v)}>

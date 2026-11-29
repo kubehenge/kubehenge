@@ -480,7 +480,9 @@ func (f *demoFleet) templateLines() error {
 			continue
 		}
 		for _, b := range l.Builds {
-			at := f.now.AddDate(0, 0, -b.AgoDays).Truncate(time.Minute)
+			// The builds come from the weekly runs, the newest from the last one.
+			_, finished := f.lastRefresh()
+			at := finished.AddDate(0, 0, -b.AgoDays).Truncate(time.Minute)
 			build, err := line.Build(at)
 			if err != nil {
 				return fmt.Errorf("the demo's template line %s: %w", l.Distribution, err)
@@ -497,22 +499,43 @@ func (f *demoFleet) templateLines() error {
 	return nil
 }
 
+// demoZone is the time zone of the demo's site, in which its schedules run.
+const demoZone = "Europe/Zurich"
+
+// demoLocation is the site's time zone, UTC where the system has no zone data.
+func demoLocation() *time.Location {
+	loc, err := time.LoadLocation(demoZone)
+	if err != nil {
+		return time.UTC
+	}
+	return loc
+}
+
+// lastRefresh is when the weekly template build last started and finished. It runs on Sundays at
+// 01:00 in the site's zone and takes 41 minutes.
+func (f *demoFleet) lastRefresh() (time.Time, time.Time) {
+	loc := demoLocation()
+	now := f.now.In(loc)
+	started := time.Date(now.Year(), now.Month(), now.Day()-int(now.Weekday()), 1, 0, 0, 0, loc)
+	finished := started.Add(41 * time.Minute)
+	if finished.After(now) {
+		started = started.AddDate(0, 0, -7)
+		finished = started.Add(41 * time.Minute)
+	}
+	return started, finished
+}
+
 // settingsObjects are the ConfigMaps of the management cluster that hold the weekly template build
 // and the release pins administrators added.
 func (f *demoFleet) settingsObjects() []client.Object {
 	now := f.now.UTC()
-	day := now.Truncate(24 * time.Hour)
-	// The weekly build runs on Sundays at 01:00 UTC. The last one finished soon after it started.
-	started := day.AddDate(0, 0, -int(day.Weekday())).Add(time.Hour)
-	if started.After(now) {
-		started = started.AddDate(0, 0, -7)
-	}
+	started, finished := f.lastRefresh()
 	refresh := &corev1.ConfigMap{Data: map[string]string{
-		provisioner.RefreshWeekday: "Sun", provisioner.RefreshTime: "01:00", provisioner.RefreshTimeZone: time.UTC.String(),
+		provisioner.RefreshWeekday: "Sun", provisioner.RefreshTime: "01:00", provisioner.RefreshTimeZone: demoZone,
 		provisioner.RefreshSoakHours: "24", provisioner.RefreshCreatorBuilds: "false",
 		provisioner.RefreshState: runSucceeded, provisioner.RefreshTrigger: "schedule",
 		provisioner.RefreshStarted:  started.Format(time.RFC3339),
-		provisioner.RefreshFinished: started.Add(41 * time.Minute).Format(time.RFC3339),
+		provisioner.RefreshFinished: finished.Format(time.RFC3339),
 		provisioner.RefreshLines:    "rke2-almalinux-10, k3s-almalinux-10, kubeadm-v1.37.1-almalinux-10, kubeadm-v1.36.5-almalinux-10",
 	}}
 	refresh.Namespace, refresh.Name = demoClassNamespace, provisioner.TemplateRefreshName
@@ -803,7 +826,13 @@ func (f *demoFleet) waitForWindow(c *clusterv1.Cluster, changes []provisioner.Ad
 	if len(changes) == 0 {
 		return
 	}
-	opens := f.now.Add(9 * time.Hour).UTC().Truncate(time.Hour)
+	// The demo clusters' window opens on Saturdays at 02:00 in the site's zone.
+	now := f.now.In(demoLocation())
+	opens := time.Date(now.Year(), now.Month(), now.Day()+(int(time.Saturday)-int(now.Weekday())+7)%7, 2, 0, 0, 0, demoLocation())
+	if !opens.After(now) {
+		opens = opens.AddDate(0, 0, 7)
+	}
+	opens = opens.UTC()
 	raw, _ := json.Marshal(provisioner.AddonChangesStatus{Opens: opens, Changes: changes}) //nolint:errchkjson // strings and a time
 	c.Annotations[provisioner.AddonChangesAnnotation] = string(raw)
 	c.Status.Conditions = append(c.Status.Conditions, metav1.Condition{
@@ -1153,7 +1182,9 @@ func (f *demoFleet) velero(d *demoCluster) []runtime.Object {
 		u.SetLabels(labels)
 		return u
 	}
-	nightly := time.Date(f.now.Year(), f.now.Month(), f.now.Day(), 3, 0, 0, 0, time.UTC)
+	// The schedule runs at 03:00 in the site's zone.
+	local := f.now.In(demoLocation())
+	nightly := time.Date(local.Year(), local.Month(), local.Day(), 3, 0, 0, 0, demoLocation())
 	if nightly.After(f.now) {
 		nightly = nightly.AddDate(0, 0, -1)
 	}
@@ -1181,7 +1212,7 @@ func (f *demoFleet) velero(d *demoCluster) []runtime.Object {
 	}
 	for day := range days {
 		at := nightly.AddDate(0, 0, -day)
-		objects = append(objects, backup(provisioner.VeleroSchedule+"-"+at.Format("20060102150405"),
+		objects = append(objects, backup(provisioner.VeleroSchedule+"-"+at.UTC().Format("20060102150405"),
 			map[string]string{"velero.io/schedule-name": provisioner.VeleroSchedule}, at, int64(1184+day*3+len(d.Name))))
 	}
 	if d.Name != "web" {

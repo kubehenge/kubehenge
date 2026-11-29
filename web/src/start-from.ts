@@ -22,7 +22,7 @@ export function withOfferedVersion(f: Form, offered: Versions | undefined): Form
     return f;
   }
   const name = f.from.split("/").at(-1) ?? f.from;
-  return { ...f, version: stable, versionNote: `${name}'s ${f.version} is not offered` };
+  return { ...f, version: stable, versionNote: `${name}'s ${f.version} is not offered. Using ${stable}` };
 }
 
 /** startable are the clusters a new one may start from, the newest first. */

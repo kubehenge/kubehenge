@@ -156,5 +156,5 @@ test("a change the demo refuses shows its reason and leaves the page usable", as
   expect(await written(post)).toBeNull();
   await expect(page.getByText(refusal)).toBeVisible();
   await expect(page.getByRole("button", { name: "Back up now" })).toBeEnabled();
-  await expect(page.getByText("Scheduled, 13 Oct, 03:00")).toBeVisible();
+  await expect(page.getByText("Scheduled, 13 Oct, 01:00")).toBeVisible();
 });
