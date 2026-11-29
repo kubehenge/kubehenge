@@ -27,7 +27,7 @@ test("the fleet sorts the clusters by what needs the owner", async ({ page }) =>
   await expect(row("payments")).toContainText("etcd disk slow and 2 more");
   await expect(row("legacy")).toContainText("Kubernetes out of support and 3 more");
   await expect(row("staging")).toContainText("Worker staging-md-0-2trfn: taints differ from pool Workers and 3 more");
-  await expect(row("edge")).toContainText("Upgrading to v1.37.1+k3s1");
+  await expect(row("edge")).toContainText("Upgrading to v1.37.1");
 
   // The default order puts what needs the owner first, then the running work, then the healthy.
   const needs = ["legacy", "payments", "staging"];
@@ -135,10 +135,10 @@ test("web spreads its control planes over three nodes and shows a node that is n
   await expect(page.getByText("HTTP 596: certificate verify failed")).toBeVisible();
 });
 
-test("payments shows backups that are off and a backup volume it cannot read", async ({ page }) => {
+test("payments shows backups that are off and no etcd snapshot taken yet", async ({ page }) => {
   await page.goto("/clusters/clusters/payments/backups");
   await expect(page.getByText("Backups are off")).toBeVisible();
-  await expect(page.getByText("Target not readable")).toBeVisible();
+  await expect(page.getByText("No snapshots yet")).toBeVisible();
 });
 
 test("a cluster that does not exist says so", async ({ page, problems }) => {
