@@ -560,6 +560,8 @@ export interface Cluster {
   running?: string;
   /** Counts the changes to the cluster's settings. A change is made against the one it was shown. */
   generation: number;
+  /** Cluster API has stopped reconciling it: nothing upgrades, renews certificates or replaces machines. */
+  paused?: boolean;
   created: string;
   createdBy?: string;
   autoUpgraded?: string;
@@ -1685,6 +1687,8 @@ export interface CreateRequest {
 
 export interface ChangeRequest {
   version?: string;
+  /** Stops Cluster API reconciling the cluster, or resumes it. */
+  paused?: boolean;
   controlPlaneReplicas?: number;
   workerPools?: Record<string, number>;
   /** Switches autoscaling on for pools by name, or off with null. */

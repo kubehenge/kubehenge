@@ -94,7 +94,7 @@ test("staging shows a tainted worker, a skipped upgrade and a node that is not r
   });
   await needsAttention(page, {
     severity: "Warning",
-    what: "Automatic upgrade skipped",
+    what: "Automatic upgrade waiting",
     message: "Removed APIs still in use: orders.example.com/v1beta1 invoices",
   });
   await needsAttention(page, {

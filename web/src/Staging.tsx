@@ -52,7 +52,36 @@ export function merged(a: ChangeRequest, b: ChangeRequest): ChangeRequest {
   return out;
 }
 
-const changedMeanwhile = "Someone changed the cluster meanwhile, so the staged changes are gone.";
+const changedMeanwhile = "Someone changed the cluster meanwhile, so the plan is gone.";
+
+// The plan of a cluster stays in the tab, so that leaving the page or a reload does not lose it.
+const keptKey = (c: Cluster): string => `kubehenge-plan-${c.namespace}/${c.name}`;
+
+function isKept(v: unknown): v is NonNullable<Staging["staged"]> {
+  return typeof v === "object" && v !== null && "req" in v && "plan" in v && "generation" in v;
+}
+
+function readKept(c: Cluster): Staging["staged"] {
+  try {
+    const text = sessionStorage.getItem(keptKey(c));
+    const parsed: unknown = text === null ? undefined : JSON.parse(text);
+    return isKept(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function keep(c: Cluster, staged: Staging["staged"]): void {
+  try {
+    if (staged === undefined) {
+      sessionStorage.removeItem(keptKey(c));
+    } else {
+      sessionStorage.setItem(keptKey(c), JSON.stringify(staged));
+    }
+  } catch {
+    // A refused storage only loses the plan when the page is left.
+  }
+}
 
 /**
  * StagingProvider keeps a cluster page's changes until they are applied together. Each dialog's
@@ -68,7 +97,11 @@ export function StagingProvider({
   onApplied: () => void;
   children: ReactNode;
 }): JSX.Element {
-  const [staged, setStaged] = useState<Staging["staged"]>();
+  const [staged, setStaged] = useState<Staging["staged"]>(() => readKept(c));
+  const replaceStaged = (next: Staging["staged"]): void => {
+    keep(c, next);
+    setStaged(next);
+  };
   const [dropped, setDropped] = useState<string>();
   // Changes staged against a cluster someone has changed since would undo theirs: they go, and the
   // page shows the cluster as it is now.
@@ -76,7 +109,7 @@ export function StagingProvider({
     if (!(err instanceof ApiError) || err.status !== httpPreconditionFailed) {
       return false;
     }
-    setStaged(undefined);
+    replaceStaged(undefined);
     setDropped(changedMeanwhile);
     onApplied();
     return true;
@@ -90,13 +123,13 @@ export function StagingProvider({
       setDropped(undefined);
       try {
         const plan = await api.plan({ ...c, generation }, all);
-        setStaged(plan.changes.length === 0 ? undefined : { req: all, plan, generation });
+        replaceStaged(plan.changes.length === 0 ? undefined : { req: all, plan, generation });
       } catch (err) {
         outdated(err);
         throw err;
       }
     },
-    discard: () => setStaged(undefined),
+    discard: () => replaceStaged(undefined),
     apply: async () => {
       if (staged === undefined) {
         return;
@@ -109,14 +142,14 @@ export function StagingProvider({
         }
         throw err;
       }
-      setStaged(undefined);
+      replaceStaged(undefined);
       onApplied();
     },
   };
   return <StagingContext value={staging}>{children}</StagingContext>;
 }
 
-/** StagedBar says what a page has staged and what applying it does, with the plan to review and the way back. */
+/** StagedBar says what a page has in its plan and what applying it does, with the plan to review and the way back. */
 export function StagedBar({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
   const staging = useStaging();
   const [reviewing, setReviewing] = useState(false);
@@ -126,23 +159,26 @@ export function StagedBar({ cluster: c }: { cluster: Cluster }): JSX.Element | n
   const { changes } = staging.staged.plan;
   const lines = changeLines({ before: c, after: staging.staged.plan.cluster }, changes);
   return (
-    <section className="staged" aria-label="Staged changes">
-      <strong>
-        {changes.length} {changes.length === 1 ? "change" : "changes"} not applied
-      </strong>
-      <ul className="staged-lines">
-        {lines.map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-      </ul>
-      <span className="staged-effect">{effects[worstEffect(changes)]}</span>
-      <span className="spacer" />
-      <button type="button" onClick={() => staging.discard()}>
-        Discard
-      </button>
-      <button type="button" className="primary" onClick={() => setReviewing(true)}>
-        Review plan
-      </button>
+    <section className="staged" aria-label="Plan">
+      <div className="staged-body">
+        <strong>
+          {changes.length} {changes.length === 1 ? "change" : "changes"} in the plan
+        </strong>
+        <ul className="staged-lines">
+          {lines.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+        <span className="staged-effect">{effects[worstEffect(changes)]}</span>
+      </div>
+      <div className="staged-actions">
+        <button type="button" onClick={() => staging.discard()}>
+          Discard
+        </button>
+        <button type="button" className="primary" onClick={() => setReviewing(true)}>
+          Review plan
+        </button>
+      </div>
       {reviewing && <PlanDialog cluster={c} staging={staging} onClose={() => setReviewing(false)} />}
     </section>
   );
@@ -210,7 +246,7 @@ function PlanDialog({
       actions={
         <>
           <button type="button" onClick={onClose}>
-            Keep staged
+            Keep in plan
           </button>
           <button type="submit" className="primary" disabled={busy || stopped}>
             Apply

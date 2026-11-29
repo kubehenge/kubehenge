@@ -60,8 +60,8 @@ describe("staged changes", () => {
     await user.click(
       within(screen.getByRole("dialog", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
     );
-    const bar = within(await screen.findByRole("region", { name: "Staged changes" }));
-    expect(bar.getByText("1 change not applied")).toBeInTheDocument();
+    const bar = within(await screen.findByRole("region", { name: "Plan" }));
+    expect(bar.getByText("1 change in the plan")).toBeInTheDocument();
     expect(bar.getByText("Replaces no machine")).toBeInTheDocument();
     expect(screen.getByRole("row", { name: /^Headlamp/u })).toHaveTextContent(/^HeadlampOffStaged: On/u);
 
@@ -69,7 +69,7 @@ describe("staged changes", () => {
     const monitoring = within(screen.getByRole("dialog", { name: "Edit monitoring" }));
     await user.click(monitoring.getByLabelText("Install monitoring"));
     await user.click(monitoring.getByRole("button", { name: "Add to plan" }));
-    await waitFor(() => expect(bar.getByText("2 changes not applied")).toBeInTheDocument());
+    await waitFor(() => expect(bar.getByText("2 changes in the plan")).toBeInTheDocument());
     expect(bar.getByText("Replaces workers one by one")).toBeInTheDocument();
     expect(calls.map((c) => c.key)).not.toContain(`PATCH ${path}`);
 
@@ -83,7 +83,7 @@ describe("staged changes", () => {
     expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
     await acceptProblems(user);
     await user.click(plan.getByRole("button", { name: "Apply" }));
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Staged changes" })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Plan" })).not.toBeInTheDocument());
     expect(calls.filter((c) => c.key === `PATCH ${path}`).map((c) => c.body)).toStrictEqual([
       { variables: { headlamp: { enabled: true }, monitoring: { enabled: true } } },
     ]);
@@ -117,15 +117,15 @@ describe("staged changes", () => {
     await user.click(
       within(screen.getByRole("dialog", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
     );
-    await screen.findByRole("region", { name: "Staged changes" });
+    await screen.findByRole("region", { name: "Plan" });
     shown = { ...cluster, generation: 2, variables: { headlamp: { enabled: true } } };
     const reads = calls.filter((c) => c.key === `GET ${path}`).length;
     await applyStaged(user);
 
     await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
-      "Someone changed the cluster meanwhile, so the staged changes are gone.",
+      "Someone changed the cluster meanwhile, so the plan is gone.",
     );
-    expect(screen.queryByRole("region", { name: "Staged changes" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Plan" })).not.toBeInTheDocument();
     await waitFor(() => expect(calls.filter((c) => c.key === `GET ${path}`).length).toBeGreaterThan(reads));
     await waitFor(() => expect(screen.getByRole("row", { name: /^Headlamp/u })).toHaveTextContent(/On/u));
 
@@ -134,7 +134,7 @@ describe("staged changes", () => {
     const monitoring = within(screen.getByRole("dialog", { name: "Edit monitoring" }));
     await user.click(monitoring.getByLabelText("Install monitoring"));
     await user.click(monitoring.getByRole("button", { name: "Add to plan" }));
-    await screen.findByRole("region", { name: "Staged changes" });
+    await screen.findByRole("region", { name: "Plan" });
     expect(calls.findLast((c) => c.key === `POST ${path}/plan`)?.headers.get("X-Kubehenge-Generation")).toBe("2");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -154,9 +154,9 @@ describe("staged changes", () => {
     await user.click(
       within(screen.getByRole("dialog", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
     );
-    const bar = within(await screen.findByRole("region", { name: "Staged changes" }));
+    const bar = within(await screen.findByRole("region", { name: "Plan" }));
     await user.click(bar.getByRole("button", { name: "Discard" }));
-    expect(screen.queryByRole("region", { name: "Staged changes" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Plan" })).not.toBeInTheDocument();
     expect(screen.getByRole("row", { name: /^Headlamp/u })).not.toHaveTextContent(/Staged/u);
     expect(calls.map((c) => c.key)).not.toContain(`PATCH ${path}`);
   });

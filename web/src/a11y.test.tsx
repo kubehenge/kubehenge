@@ -1010,7 +1010,7 @@ const cases: Case[] = [
       await user.click(
         within(screen.getByRole("dialog", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
       );
-      await screen.findByRole("region", { name: "Staged changes" });
+      await screen.findByRole("region", { name: "Plan" });
       await check("Staged changes bar");
       await user.click(screen.getByRole("button", { name: "Review plan" }));
       await screen.findByRole("dialog", { name: "Review plan" });

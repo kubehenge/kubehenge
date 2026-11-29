@@ -515,7 +515,7 @@ describe("clusters", () => {
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.queryByRole("button", { name: "Scale" })).not.toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "Add to plan" }));
-    const bar = await screen.findByRole("region", { name: "Staged changes" });
+    const bar = await screen.findByRole("region", { name: "Plan" });
     expect(bar).toHaveTextContent("Workers: 2 to 4");
     await applyStaged(user);
     await waitFor(() =>
@@ -561,7 +561,7 @@ describe("clusters", () => {
     const dialog = within(screen.getByRole("dialog"));
     await waitFor(() => expect(dialog.getByLabelText("Kubernetes version")).toHaveValue("v1.33.13+rke2r3"));
     await waitFor(() => expect(dialog.getByText("version v1.33.13+rke2r3 has no VM template")).toBeInTheDocument());
-    expect(dialog.getByText("None spare. Add one under Options.")).toBeInTheDocument();
+    expect(dialog.getByText("None spare. Choose fewer nodes.")).toBeInTheDocument();
     await waitFor(() => expect(dialog.getByText("2 problems")).toBeInTheDocument());
     expect(dialog.getByRole("link", { name: "Health" })).toHaveAttribute("href", "/clusters/default/web/health");
     expect(dialog.getByRole("button", { name: "Add to plan" })).toBeDisabled();
@@ -616,7 +616,7 @@ describe("clusters", () => {
             {
               severity: "warning",
               section: "cluster-api",
-              what: "Automatic upgrade skipped",
+              what: "Automatic upgrade waiting",
               message: "The automatic upgrade to v1.37.1+rke2r1 waits, last requested 2026-10-12.",
               accept: "v1.37.1+rke2r1",
             },

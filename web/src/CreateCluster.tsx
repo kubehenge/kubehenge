@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX } from "react";
+import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 
 import { AddOnsStep, PoliciesStep } from "./AddOnsStep";
 import { api, bridgesOf, dnsOf } from "./api";
@@ -53,7 +53,7 @@ import { GeneralStep, IdentityStep, MachinesStep, NetworkStep, useClassTalos, us
 import { useDatacenterFirewall } from "./Firewall";
 import { useFleet } from "./fleet";
 import { offersHA, offersHAGroups, useHARules } from "./Placement";
-import { navigate } from "./router";
+import { navigate, useLeaveGuard } from "./router";
 import { clusterKey, fromCluster, startable, startKeys, withOfferedVersion } from "./start-from";
 import type { Bridge, Cluster, ClusterClass, NodeDNS, PveNode, Storage, Versions } from "./types";
 import {
@@ -207,6 +207,54 @@ function CreateButton({
 // is, the box starts off, since registering then asks for a Rancher the user may not have, until ticked.
 const registers = (on: boolean, seen: boolean, chosen: boolean): boolean => on && (seen || chosen);
 
+// useDiscardPrompt asks before the page is left while held is set: leaving holds the way on, until
+// the user stays or takes it. finish is called once the cluster exists, which leaves nothing to discard.
+function useDiscardPrompt(held: boolean): { leaving: (() => void) | undefined; stay: () => void; finish: () => void } {
+  const [leaving, setLeaving] = useState<() => void>();
+  const finished = useRef(false);
+  const ask = useCallback((go: () => void): void => {
+    if (finished.current) {
+      go();
+    } else {
+      setLeaving(() => go);
+    }
+  }, []);
+  useLeaveGuard(held, ask);
+  return {
+    leaving,
+    stay: () => setLeaving(undefined),
+    finish: () => {
+      finished.current = true;
+    },
+  };
+}
+
+function DiscardDialog({ discard }: { discard: ReturnType<typeof useDiscardPrompt> }): JSX.Element | null {
+  const go = discard.leaving;
+  if (go === undefined) {
+    return null;
+  }
+  return (
+    <Dialog
+      title="Discard new cluster"
+      onClose={() => discard.stay()}
+      onSubmit={() => go()}
+      actions={
+        <>
+          <button type="button" onClick={() => discard.stay()}>
+            Keep editing
+          </button>
+          <button type="submit" className="danger">
+            Discard
+          </button>
+        </>
+      }
+    >
+      <p>Everything entered so far is lost.</p>
+    </Dialog>
+  );
+}
+
 export function CreateCluster({
   canTrust,
   namespaces,
@@ -216,7 +264,6 @@ export function CreateCluster({
 }): JSX.Element {
   const fleet = useFleet();
   const [classes, setClasses] = useState<ClusterClass[]>([]);
-  const [discarding, setDiscarding] = useState(false);
   const [bridgesByNode, setBridgesByNode] = useState<Record<string, Bridge[]>>({});
   const [dnsByNode, setDNSByNode] = useState<Record<string, NodeDNS>>({});
   const [storages, setStorages] = useState<Storage[]>([]);
@@ -247,6 +294,7 @@ export function CreateCluster({
   // A field's problem shows once the field has been changed, or Next was pressed on its step.
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [attempted, setAttempted] = useState<ReadonlySet<Step>>(new Set());
+  const discard = useDiscardPrompt(touched.size > 0 && created === undefined);
   const cls = classes.find((c) => c.name === entered.className);
   // What the user set, and what the cluster started from set, stays when a default would replace it.
   const kept = (k: keyof Form): boolean => touched.has(k) || (filled(entered.from) && startKeys.has(k));
@@ -538,6 +586,7 @@ export function CreateCluster({
       setBusy(false);
       return;
     }
+    discard.finish();
     navigate(clusterPath(c.namespace, c.name));
   };
 
@@ -662,7 +711,7 @@ export function CreateCluster({
             {step === "Confirm" && reasons.length > 0 && <Detail>{reasons.join(" ")}</Detail>}
             {created === undefined ? (
               <div className="actions">
-                <button type="button" onClick={() => (touched.size > 0 ? setDiscarding(true) : navigate("/"))}>
+                <button type="button" onClick={() => navigate("/")}>
                   Cancel
                 </button>
                 <span className="spacer" />
@@ -705,25 +754,7 @@ export function CreateCluster({
           </CopiedFrom.Provider>
         </div>
       </div>
-      {discarding && (
-        <Dialog
-          title="Discard new cluster"
-          onClose={() => setDiscarding(false)}
-          onSubmit={() => navigate("/")}
-          actions={
-            <>
-              <button type="button" onClick={() => setDiscarding(false)}>
-                Keep editing
-              </button>
-              <button type="submit" className="danger">
-                Discard
-              </button>
-            </>
-          }
-        >
-          <p>Everything entered so far is lost.</p>
-        </Dialog>
-      )}
+      <DiscardDialog discard={discard} />
     </section>
   );
 }

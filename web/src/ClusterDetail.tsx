@@ -235,10 +235,12 @@ function nodeRefreshText(refreshed: string): string {
 
 // NodeImageRows say which template builds a cluster's nodes are clones of, and when they move to a
 // newer one.
-function NodeImageRows({ image }: { image: NonNullable<Cluster["nodeImage"]> }): JSX.Element {
+function NodeImageRows({ image, paused }: { image: NonNullable<Cluster["nodeImage"]>; paused: boolean }): JSX.Element {
   let next = "None due";
   if (!image.refreshes) {
     next = "Off";
+  } else if (paused) {
+    next = "Not while paused";
   } else if (image.next?.build !== undefined) {
     next = `${dateTime(image.next.due)}, to ${buildText(image.next.build)}`;
   } else if (image.next !== undefined) {
@@ -379,6 +381,7 @@ export function ClusterDetail({
             <Facts cluster={c} />
           </div>
           <div className="page-actions">
+            <ResumeButton cluster={c} can={can} why={why} onResumed={close} />
             <button type="button" disabled={!can} title={why} onClick={() => setAction("scale")}>
               Scale
             </button>
@@ -616,6 +619,7 @@ function Facts({ cluster: c }: { cluster: Cluster }): JSX.Element {
         {c.running !== undefined && ` to ${shortVersion(c.version)}`}
       </span>
       {c.talos && <span className="id">Talos {c.talos.version}</span>}
+      {c.paused === true && <span>Paused</span>}
       <span>
         {counted(c.controlPlane.desired, "control-plane node")}, {counted(c.workers.desired, "worker")}
       </span>
@@ -773,7 +777,7 @@ function Summary({
             <dd>{autoUpgradeText(c.autoUpgraded)}</dd>
           </>
         )}
-        {c.nodeImage && <NodeImageRows image={c.nodeImage} />}
+        {c.nodeImage && <NodeImageRows image={c.nodeImage} paused={c.paused === true} />}
       </dl>
       {filled(c.talos?.failed) && (
         <TalosFailure cluster={c} failed={c.talos.failed} can={can} why={why} onRetried={onChanged} />
@@ -908,6 +912,54 @@ function UpgradeDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () 
       )}
       <ErrorBox message={error} />
     </Dialog>
+  );
+}
+
+// ResumeButton has Cluster API reconcile a paused cluster again, at once: resuming is never staged, as
+// what a paused cluster waits for, such as expiring certificates, does not wait for a review.
+function ResumeButton({
+  cluster: c,
+  can,
+  why,
+  onResumed,
+}: {
+  cluster: Cluster;
+  can: boolean;
+  why: string | undefined;
+  onResumed: () => void;
+}): JSX.Element | null {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const resume = async (): Promise<void> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.change(c, { paused: false });
+      onResumed();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (c.paused !== true) {
+    return null;
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="primary"
+        disabled={!can || busy}
+        title={why}
+        onClick={() => {
+          void resume();
+        }}
+      >
+        Resume
+      </button>
+      <Toast message={error} />
+    </>
   );
 }
 

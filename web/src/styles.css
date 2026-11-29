@@ -1171,9 +1171,9 @@ button.go {
   inset-block-start: 0;
 
   display: flex;
-  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
+  justify-content: space-between;
 
   margin-block-end: 16px;
   padding: 8px 8px 8px 14px;
@@ -1183,6 +1183,21 @@ button.go {
 
   background: var(--surface);
   box-shadow: 0 2px 8px rgb(16 24 20 / 8%);
+}
+
+/* The buttons stay at the right, however many lines the plan has. */
+.staged-body {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.staged-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
 }
 
 .staged-effect {

@@ -50,8 +50,8 @@ test("upgrades a cluster through Add to plan and Review plan", async ({ page, pr
   await upgrade.getByRole("button", { name: "Add to plan" }).click();
   await expect(upgrade).toBeHidden();
 
-  const staged = page.getByRole("region", { name: "Staged changes" });
-  await expect(staged.getByText("1 change not applied")).toBeVisible();
+  const staged = page.getByRole("region", { name: "Plan" });
+  await expect(staged.getByText("1 change in the plan")).toBeVisible();
   await staged.getByRole("button", { name: "Review plan" }).click();
   const review = page.getByRole("dialog", { name: "Review plan" });
   await expect(review.getByRole("row", { name: /Kubernetes version v1.37.1\+rke2r1 v1.37.2\+rke2r1/u })).toBeVisible();
@@ -64,6 +64,6 @@ test("upgrades a cluster through Add to plan and Review plan", async ({ page, pr
   await expect(review.getByText(refusal)).toBeVisible();
   await expect(review.getByRole("button", { name: "Apply" })).toBeEnabled();
 
-  await review.getByRole("button", { name: "Keep staged" }).click();
+  await review.getByRole("button", { name: "Keep in plan" }).click();
   expect(await cluster(page, "web")).toMatchObject({ version: "v1.37.1+rke2r1" });
 });
