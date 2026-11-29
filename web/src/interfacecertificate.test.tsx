@@ -314,7 +314,7 @@ describe("interface certificate", () => {
     await user.click(screen.getByRole("radio", { name: "Installer certificate" }));
     await user.click(screen.getByRole("button", { name: "Use installer's" }));
     const back = within(screen.getByRole("dialog", { name: "Use installer's certificate" }));
-    expect(back.getByText("The installer's certificate replaces the current one.")).toBeInTheDocument();
+    expect(back.getByText("Goes back to the certificate the installer made, which replaces the current one.")).toBeInTheDocument();
     await user.click(back.getByRole("button", { name: "Use installer's" }));
     await expect(screen.findByText(fingerprint("12"))).resolves.toBeInTheDocument();
     expect(screen.getByText("Installer", { selector: "dd" })).toBeInTheDocument();
