@@ -280,7 +280,11 @@ export function backupFieldsOf(b: BackupsValue, zone = browserZone(), inEffect =
 export const withTarget = (f: BackupFields, targets: OfferedTarget[]): BackupFields =>
   filled(f.target) ? f : { ...f, target: sole(targets.map((t) => t.name)) ?? "" };
 
-export type BackupField = "target" | "schedule" | "retention";
+export type BackupField = "target" | "schedule" | "timeZone" | "retention";
+
+/** zoneProblem is what is wrong with a time zone typed in, which only a name from the list is. */
+export const zoneProblem = (zone: string): string | undefined =>
+  timeZones("").includes(zone.trim()) ? undefined : "Choose a time zone from the list";
 
 /**
  * backupProblems says, by field, what Kubehenge would refuse. A target an administrator has since
@@ -301,6 +305,10 @@ export function backupProblems(
   const schedule = scheduleProblem(f.schedule);
   if (schedule !== undefined) {
     p.schedule = schedule;
+  }
+  const zone = zoneProblem(f.timeZone);
+  if (zone !== undefined) {
+    p.timeZone = zone;
   }
   const days = Number(f.retention);
   if (!/^\d+$/u.test(f.retention) || days < 1 || days > maxRetentionDays) {
@@ -431,6 +439,14 @@ export function BackupSourcesField({
   );
 }
 
+// schedulePresets are the schedules most clusters need. Any other is typed as cron.
+const schedulePresets: [string, string][] = [
+  [defaultSchedule, "Daily at 02:00"],
+  ["0 */12 * * *", "Every 12 hours"],
+  ["0 2 * * 0", "Weekly, Sunday at 02:00"],
+];
+const customPreset = "custom";
+
 interface ScheduledTarget {
   target: string;
   schedule: string;
@@ -458,11 +474,14 @@ export function TargetScheduleFields({
   value: ScheduledTarget;
   update: (patch: Partial<ScheduledTarget>) => void;
   targets: OfferedTarget[];
-  problems: { target?: string | undefined; schedule?: string | undefined };
+  problems: { target?: string | undefined; schedule?: string | undefined; timeZone?: string | undefined };
   /** volume offers the management cluster's backup volume beside the targets. */
   volume?: boolean;
 }): JSX.Element {
   const listed = targets.some((t) => t.name === value.target) || (volume && value.target === volumeTarget);
+  // A schedule that is no preset shows its cron field, and so does one chosen as Custom.
+  const [custom, setCustom] = useState(!schedulePresets.some(([cron]) => cron === value.schedule));
+  const zonesId = useId();
   return (
     <>
       <Field label="Target" error={problems.target}>
@@ -483,27 +502,58 @@ export function TargetScheduleFields({
           </select>
         )}
       </Field>
-      <Field label="Schedule" hint={scheduleHint(value.schedule)} error={problems.schedule}>
+      <Field label="Schedule">
         {(id) => (
-          <input
+          <select
             id={id}
-            value={value.schedule}
-            spellCheck={false}
-            onChange={(e) => update({ schedule: e.target.value })}
-          />
-        )}
-      </Field>
-      <Field label="Time zone">
-        {(id) => (
-          <select id={id} value={value.timeZone} onChange={(e) => update({ timeZone: e.target.value })}>
-            {timeZones(value.timeZone).map((z) => (
-              <option key={z} value={z}>
-                {z}
+            value={custom ? customPreset : value.schedule}
+            onChange={(e) => {
+              setCustom(e.target.value === customPreset);
+              if (e.target.value !== customPreset) {
+                update({ schedule: e.target.value });
+              }
+            }}
+          >
+            {schedulePresets.map(([cron, name]) => (
+              <option key={cron} value={cron}>
+                {name}
               </option>
             ))}
+            <option value={customPreset}>Custom</option>
           </select>
         )}
       </Field>
+      {custom && (
+        <Field label="Cron schedule" hint={scheduleHint(value.schedule)} error={problems.schedule}>
+          {(id) => (
+            <input
+              id={id}
+              value={value.schedule}
+              spellCheck={false}
+              onChange={(e) => update({ schedule: e.target.value })}
+            />
+          )}
+        </Field>
+      )}
+      <Field label="Time zone" error={problems.timeZone ?? zoneProblem(value.timeZone)}>
+        {(id) => (
+          <input
+            id={id}
+            list={zonesId}
+            autoComplete="off"
+            spellCheck={false}
+            value={value.timeZone}
+            onChange={(e) => update({ timeZone: e.target.value })}
+          />
+        )}
+      </Field>
+      <datalist id={zonesId}>
+        {timeZones(value.timeZone).map((z) => (
+          <option key={z} value={z}>
+            {z}
+          </option>
+        ))}
+      </datalist>
     </>
   );
 }
