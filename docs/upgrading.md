@@ -53,14 +53,14 @@ The interface writes a request that `kubehenge-update`, a service running as roo
 
 ### From the Proxmox VE shell
 
-`install.sh` upgrades an installed appliance too. In the shell of the node the appliance runs on, as root:
+`install.sh` upgrades an installed appliance too, and finds it in the cluster. In the shell of the node the appliance runs on, as root:
 
 ```sh
-curl -fsSLO https://github.com/kubehenge/kubehenge/releases/latest/download/install.sh && sh install.sh --upgrade --ctid <ctid>
+curl -fsSLO https://github.com/kubehenge/kubehenge/releases/latest/download/install.sh && sh install.sh --upgrade
 ```
 
 - It checks every download against the checksums it carries, as when installing ([install.md](install.md#downloads-and-checksums)). `--release <file> --sha256 <hex>` installs a local archive instead.
-- It refuses a container that is not Kubehenge's appliance (tagged `kubehenge`) and a release older than the installed one. The same release may be installed again.
+- With several appliances in the cluster, name one with `--ctid <id>`. It refuses a container that is not Kubehenge's appliance (tagged `kubehenge`) and a release older than the installed one. The same release may be installed again.
 - It keeps the appliance's state, settings and certificate. It also keeps a newer OpenTofu that the appliance's own upgrades brought.
 - It stops, changing nothing, while the management cluster is applied or removed, a VM template is built, or the appliance is upgraded.
 - Like the updater, it keeps the installed release aside until the new one serves. Otherwise it rolls back and says `release … did not start: …. Rolled back to …`.
@@ -95,7 +95,7 @@ Each Kubehenge release pins the versions of Talos, Kubernetes, Cluster API, ever
 
 ### In the appliance
 
-On the Administration page, the **Management cluster** section shows the settings of the last run. **Apply again…** asks for the state passphrase given when the management cluster was created and applies them as they are. **Edit settings** opens them for changes first, applied with the same passphrase. Applying again:
+On the Administration page, the **Management cluster** section shows the settings of the last run. **Apply again…** applies them as they are, with the state's key the appliance keeps. **Edit settings** opens them for changes first. Where a passphrase is [required](install.md#requiring-a-passphrase), both ask for it. Applying again:
 
 - upgrades Talos node by node, each drained first when there are several
 - upgrades Kubernetes component by component
@@ -112,7 +112,7 @@ Applying again runs with your Proxmox VE session like the first run and takes ab
 
 The section's **Version** is the Kubehenge release of the last apply. Once Kubehenge has been upgraded past it, the top of the Administration page says `Management cluster upgrade: 0.1.0 to 0.2.0`.
 
-**Upgrade…** beside it lists the components whose versions change, from the old to the new (Kubehenge's ClusterClasses and controller by its chart's version). It then applies the settings as they are with the state passphrase, as **Apply again…** does.
+**Upgrade…** beside it lists the components whose versions change, from the old to the new (Kubehenge's ClusterClasses and controller by its chart's version). It then applies the settings as they are, as **Apply again…** does.
 
 #### What a running management cluster keeps
 
@@ -130,7 +130,7 @@ The [changelog](changelog.md) says which classes a release changes. Apply such a
 
 ### Automatically after Kubehenge
 
-**Management cluster**, under the automatic upgrades in the Kubehenge box, is **Upgrade by hand** by default. Set to **Upgrade automatically**, the appliance applies the management cluster again once it runs a newer Kubehenge release than the one that last applied it. The run happens:
+**Management cluster**, under the automatic upgrades in the Kubehenge box, is **Upgrade automatically** from the first successful apply of the interface. The appliance then applies the management cluster again once it runs a newer Kubehenge release than the one that last applied it. The run happens:
 
 - in the hour Kubehenge's own upgrades use (**Hour**, **Time zone**), whether or not those are on
 - at most once a day, never during another run or a template build
@@ -139,24 +139,37 @@ The [changelog](changelog.md) says which classes a release changes. Apply such a
 
 A run that fails stays on the page with its error and log. It is tried again in the next day's hour, not before. **Upgrade…** runs it at once.
 
+Set to **Upgrade by hand**, it stays off through later applies. `kubehenge appliance management-upgrades --on` or `--off` does the same.
+
 #### What the appliance keeps
 
-Nobody is signed in when the run starts. Switching it on has the appliance keep what an apply needs, which it keeps at no other time:
+Nobody is signed in when the run starts, so the apply that switches it on has the appliance keep:
 
-- **the state passphrase**, asked for and checked against the state when switching it on.
-- **an API token of a Proxmox VE user of its own**, `kubehenge-upgrader@pve`, with the Administrator role on `/`.
-  - An apply creates users, roles, ACLs, pools and VMs, as the first run does.
-  - Switching it on creates the user and its token with your session. Because the token holds `Sys.Console` on `/`, you need it too, besides the [setup privileges](install.md#who-may-set-it-up).
+- **the state passphrase**, only where one is [required](install.md#requiring-a-passphrase). Otherwise the run uses the state's key the appliance keeps.
+- **an API token of a Proxmox VE user of its own**, `kubehenge-upgrader@pve`, made with your session. Without the [setup privileges](install.md#who-may-set-it-up), it stays off, the page says why, and the next apply tries again.
+
+Before it makes the user, the apply reads the version of `libpve-access-control` on every Proxmox VE node with your session. Older than 9.2.1, that package lets a user with rights over a group make a token that acts as any member of it. Automatic upgrades then stay off, and the page and `kubehenge appliance upgrades` name the node and the update. Once the nodes are updated, the next apply switches them on, unless you switched them off.
+
+The user holds four roles of its own, never Administrator:
+
+| Role | On | For |
+| --- | --- | --- |
+| `KubehengeUpgraderAudit` | `/`, and each path below that holds another of these roles | reading what the apply plans against |
+| `KubehengeUpgrader` | the management pool, its VM storage, its network, `/nodes` | changing the management cluster's VMs |
+| `KubehengeUpgraderImages` | the image storage | writing the VM templates the release brings |
+| `KubehengeUpgraderTokens` | the group `kubehenge-tokens` | reading the module's own API tokens |
+
+It cannot change users, roles or ACLs. A release that does stops before applying and says so. **Upgrade…** runs it with your session.
 
 #### Where they are kept
 
-Both are kept sealed (AES-256-GCM) in a file in the appliance's state directory that only the interface's own user and root can read. The key that opens them is made anew each time it is switched on. It is kept on a volume of its own (`/var/lib/kubehenge-keys`), which Proxmox VE's backups of the container leave out (`backup=0`).
+Both are kept sealed (AES-256-GCM) in a file in the appliance's state directory that only the interface's own user and root can read. The key that opens them is kept on a volume of its own (`/var/lib/kubehenge-keys`), which Proxmox VE's backups of the container leave out (`backup=0`).
 
-An appliance restored from a backup shows the setting as on. Its next automatic run fails saying the key is gone. Switch it off and on again.
+An appliance restored from a backup has no key. The page says so, and **Renew** makes the user and its token anew.
 
-#### What that risks
+#### Switching it off
 
-Anyone with root on the running appliance, or control of its interface, can still read the management cluster's state, with its admin kubeconfig and talosconfig. With the token they can also act as an administrator of the whole Proxmox VE cluster. Switching it off deletes the file and the key first, then the user with its token. Removing the management cluster does the same.
+Switching it off deletes the passphrase, then the user with its token, then the key. A switch-off cut short finishes when the interface next runs. Removing the management cluster does the same.
 
 ### With Terraform/OpenTofu
 
@@ -367,7 +380,7 @@ The management VMs start first after a node boots. They carry `startup: order=1,
 The interface warns administrators 30 days before its certificate runs out. Renew it in the node's shell with the installer of the appliance's release or a newer one:
 
 ```sh
-sh install.sh --certificate --ctid 105
+sh install.sh --certificate
 ```
 
 The same command makes a new certificate after the appliance's address changed. `--name kubehenge.example.org` gives the appliance a DNS name. `--cert <files>` installs a certificate of your own, as the installer's own question does.

@@ -8,6 +8,14 @@ resource "proxmox_virtual_environment_pool" "workload" {
   comment = "Clusters created by Kubehenge management cluster ${var.cluster_name}"
 }
 
+# Every user of the module with an API token is in this group, which grants nothing itself. Kubehenge's
+# appliance gives the user its automatic upgrades act as User.Modify on this group alone: Proxmox VE
+# lets another user read an API token only with that, and an upgrade's plan reads every token here.
+resource "proxmox_virtual_environment_group" "tokens" {
+  group_id = "${var.cluster_name}-tokens"
+  comment  = "Users of Kubehenge management cluster ${var.cluster_name} with API tokens"
+}
+
 resource "proxmox_virtual_environment_pool" "templates" {
   pool_id = var.template_pool
   comment = "VM templates for clusters created by Kubehenge management cluster ${var.cluster_name}"
@@ -76,6 +84,7 @@ resource "proxmox_virtual_environment_role" "cluster_api_network" {
 resource "proxmox_virtual_environment_user" "cluster_api" {
   user_id = "${var.cluster_name}-cluster-api@pve"
   comment = "Cluster API in Kubehenge management cluster ${var.cluster_name}; signs in with its API token only"
+  groups  = [proxmox_virtual_environment_group.tokens.group_id]
 }
 
 # The user has no password and exists only for this token, so the token carries the user's
@@ -203,10 +212,13 @@ resource "proxmox_acl" "clusters_audit" {
 # VM.GuestAgent.FileRead reads nodes' boot logs, files only, through the guest agent.
 # VM.GuestAgent.Audit asks the guest agent of a VM whose node never joined for its addresses, which
 # says that another host holds the address the VM was given.
+# VM.Config.Network writes each VM's firewall: its rules, IPSets and options, and the firewall flag
+# of its interfaces. The flag goes through the VM's configuration, which also checks SDN.Use on the
+# interface's bridge (provisioner_acls).
 resource "proxmox_virtual_environment_role" "provisioner_pools" {
   role_id = "${var.cluster_name}-provisioner-pools"
   privileges = concat(
-    ["Pool.Allocate", "Pool.Audit", "Permissions.Modify", "VM.Allocate", "VM.Audit", "VM.Config.Disk", "VM.Config.Options", "VM.Migrate"],
+    ["Pool.Allocate", "Pool.Audit", "Permissions.Modify", "VM.Allocate", "VM.Audit", "VM.Config.Disk", "VM.Config.Network", "VM.Config.Options", "VM.Migrate"],
     var.node_boot_logs ? ["VM.GuestAgent.Audit", "VM.GuestAgent.FileRead"] : [],
   )
 }
@@ -224,6 +236,7 @@ resource "proxmox_virtual_environment_role" "provisioner_realm" {
 resource "proxmox_virtual_environment_user" "provisioner" {
   user_id = "${var.cluster_name}-provisioner@pve"
   comment = "Kubehenge's controller in management cluster ${var.cluster_name}; signs in with its API token only"
+  groups  = [proxmox_virtual_environment_group.tokens.group_id]
 }
 
 resource "proxmox_user_token" "provisioner" {
@@ -247,6 +260,7 @@ resource "proxmox_virtual_environment_user" "ha" {
 
   user_id = "${var.cluster_name}-ha@pve"
   comment = "Proxmox VE HA for the clusters of Kubehenge management cluster ${var.cluster_name}; signs in with its API token only"
+  groups  = [proxmox_virtual_environment_group.tokens.group_id]
 }
 
 resource "proxmox_user_token" "ha" {
@@ -282,6 +296,7 @@ resource "proxmox_virtual_environment_user" "etcd_restore" {
 
   user_id = "${var.cluster_name}-etcd-restore@pve"
   comment = "etcd restores for the clusters of Kubehenge management cluster ${var.cluster_name}; signs in with its API token only"
+  groups  = [proxmox_virtual_environment_group.tokens.group_id]
 }
 
 resource "proxmox_user_token" "etcd_restore" {
@@ -321,6 +336,9 @@ locals {
       { path = "/access/realm/pve", role = proxmox_virtual_environment_role.provisioner_realm.role_id, propagate = false },
       { path = "/pool/${proxmox_virtual_environment_pool.templates.pool_id}", role = proxmox_virtual_environment_role.templates_audit.role_id, propagate = true },
     ],
+    # Writing the firewall flag of an interface, which Proxmox VE allows only with SDN.Use on its bridge
+    # or VNet, a tagged one too, as for Cluster API's own writes.
+    [for b in var.workload_bridges : { path = local.bridges[b].acl, role = proxmox_virtual_environment_role.cluster_api_network.role_id, propagate = true }],
     # Finding and deleting a removed cluster's volumes on storages local to nodes other than its
     # volume owner VM's, which destroying that VM does not reach.
     [for s in var.workload_datastores : { path = "/storage/${s}", role = proxmox_virtual_environment_role.cluster_storage.role_id, propagate = false }],
@@ -388,6 +406,7 @@ resource "proxmox_virtual_environment_user" "template_builder" {
 
   user_id = "${var.cluster_name}-template-builder@pve"
   comment = "VM template builds of Kubehenge management cluster ${var.cluster_name}; signs in with its API token only"
+  groups  = [proxmox_virtual_environment_group.tokens.group_id]
 }
 
 resource "proxmox_user_token" "template_builder" {

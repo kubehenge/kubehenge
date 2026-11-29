@@ -1,7 +1,7 @@
 {{- $class := "kubehenge-k3s" }}
 {{- $clusterSpec := include "kubehenge.proxmoxClusterSpec" . }}
 {{- /* Placeholder tags: the controller's patch selects the build of the node OS's template. */}}
-{{- $machineSpec := include "kubehenge.proxmoxMachineSpec" (dict "tags" (list "k3s" "kubehenge" "os-almalinux-10") "serviceJoins" true) }}
+{{- $machineSpec := include "kubehenge.proxmoxMachineSpec" (dict "tags" (list "k3s-almalinux-10" "kubehenge") "serviceJoins" true) }}
 {{- $controlPlaneSpec := include "kubehenge.k3sControlPlaneSpec" . }}
 {{- $workerSpec := include "kubehenge.k3sWorkerSpec" . }}
 {{- $clusterName := include "kubehenge.hashedName" (dict "name" $class "spec" $clusterSpec) }}
@@ -100,7 +100,7 @@ spec:
         kind: ProxmoxMachineTemplate
         name: {{ $machineName }}
     naming:
-      template: {{ "{{ .cluster.name }}-control-plane-{{ .random }}" | quote }}
+      template: {{ "{{ .cluster.name }}-cp" | quote }}
     healthCheck:
       {{- include "kubehenge.healthCheck" "controlPlane" | nindent 6 }}
     deletion:
@@ -109,7 +109,7 @@ spec:
     machineDeployments:
       - class: worker
         naming:
-          template: {{ "{{ .cluster.name }}-{{ .machineDeployment.topologyName }}-{{ .random }}" | quote }}
+          template: {{ "{{ .cluster.name }}-{{ .machineDeployment.topologyName }}" | quote }}
         bootstrap:
           templateRef:
             apiVersion: bootstrap.cluster.x-k8s.io/v1beta2

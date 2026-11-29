@@ -1,3 +1,4 @@
+import { keptUser } from "./kept-state";
 import { clearPollCaches, keepCache } from "./poll-cache";
 import type {
   ACMERequest,
@@ -325,6 +326,7 @@ async function download(method: string, path: string, body?: unknown): Promise<B
 function remember(s: Session): Session {
   ({ csrf } = s);
   sessionUser = s.user;
+  keptUser(s.user);
   return s;
 }
 
@@ -485,6 +487,8 @@ export interface Api {
   credential: (name: "kubeconfig" | "talosconfig", passphrase: string) => Promise<Blob>;
   removeManagement: (passphrase: string, removeBackups: boolean) => Promise<Job>;
   takeOverManagement: (passphrase: string) => Promise<void>;
+  /** statePassphrase requires newPassphrase to open the management cluster's state, or stops requiring one. */
+  statePassphrase: (required: boolean, passphrase: string, newPassphrase: string) => Promise<void>;
   managementHealth: () => Promise<ManagementHealth>;
   rebootReady: () => Promise<RebootReadiness>;
   managementBackups: () => Promise<ManagementBackups>;
@@ -556,6 +560,8 @@ export interface Api {
   ) => Promise<FreeAddresses>;
   haRules: () => Promise<HARules>;
   datacenterFirewall: () => Promise<DatacenterFirewall>;
+  /** addApplianceBackupJob adds the Proxmox VE backup job for the appliance's container that the installer adds. */
+  addApplianceBackupJob: () => Promise<void>;
 }
 
 export const api: Api = {
@@ -686,6 +692,8 @@ export const api: Api = {
   removeManagement: (passphrase, removeBackups) =>
     request("POST", "/api/setup/remove", { passphrase, confirm: "remove", removeBackups }),
   takeOverManagement: (passphrase) => act("POST", "/api/setup/take-over", { passphrase }),
+  statePassphrase: (required, passphrase, newPassphrase) =>
+    act("PUT", "/api/setup/state-passphrase", { required, passphrase, newPassphrase }),
   managementHealth: () => request("GET", "/api/setup/health"),
   rebootReady: () => request("GET", "/api/appliance/reboot-ready"),
   managementBackups: () => request("GET", "/api/appliance/etcd-backups"),
@@ -736,6 +744,7 @@ export const api: Api = {
     request("POST", `/api/proxmox/nodes/${encodeURIComponent(node)}/bridges/${encodeURIComponent(bridge)}/free`, req),
   haRules: () => request("GET", "/api/proxmox/ha-rules"),
   datacenterFirewall: () => request("GET", "/api/proxmox/datacenter-firewall"),
+  addApplianceBackupJob: () => act("POST", "/api/appliance/backup-job"),
 };
 
 /** dnsOf reads how a node resolves names. A node whose DNS cannot be read offers none. */

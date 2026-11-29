@@ -8,7 +8,7 @@ import { RoutePage, routeAt } from "./Pages";
 import { Link, usePath } from "./router";
 import { SignIn } from "./SignIn";
 import type { Session, SetupStatus } from "./types";
-import { ErrorBoundary, Skeleton, errorMessage } from "./ui";
+import { ErrorBoundary, Skeleton, StatePassphrase, errorMessage } from "./ui";
 
 const mibPerGiB = 1024;
 
@@ -199,7 +199,13 @@ function Shell({
         </output>
       )}
       {setup && (
-        <ApplianceWarnings setup={setup} settingUp={settingUp} certificate={certificate} credentials={credentials} />
+        <ApplianceWarnings
+          setup={setup}
+          settingUp={settingUp}
+          certificate={certificate}
+          credentials={credentials}
+          onBackupAdded={reloadSetup}
+        />
       )}
       {/* Keyed by path: a page that failed recovers by navigating away, the top bar stays. */}
       <ErrorBoundary key={pageKey}>
@@ -237,7 +243,11 @@ function Shell({
     </Console>
   );
   // The fleet is read once the appliance is set up, for every page alike.
-  return <FleetProvider reads={needsSetup === false}>{frame}</FleetProvider>;
+  return (
+    <StatePassphrase value={setup?.passphrase === true}>
+      <FleetProvider reads={needsSetup === false}>{frame}</FleetProvider>
+    </StatePassphrase>
+  );
 }
 
 interface Expiry {
@@ -252,26 +262,23 @@ function ApplianceWarnings({
   settingUp,
   certificate,
   credentials,
+  onBackupAdded,
 }: {
   setup: SetupStatus;
   settingUp: boolean;
   certificate: Expiry | undefined;
   credentials: Expiry | undefined;
+  onBackupAdded: () => void;
 }): JSX.Element {
   const ctid = setup.applianceVMID ?? "<container ID>";
   return (
     <>
-      {setup.backup === false && !settingUp && (
-        <p className="warning" role="alert">
-          No backup job covers this appliance, and it holds the management cluster's only state. Add it under Datacenter
-          → Backup.
-        </p>
-      )}
+      {setup.backup === false && !settingUp && <BackupWarning ctid={ctid} onAdded={onBackupAdded} />}
       {setup.addressMoved && (
         <p className="warning" role="alert">
           Appliance address moved from {setup.addressMoved.from.join(", ")} to{" "}
           {setup.addressMoved.to.join(", ") || "none"}. Renew the certificate on the Proxmox VE node:{" "}
-          <code className="said">sh install.sh --certificate --ctid {ctid}</code>
+          <code className="said">sh install.sh --certificate</code>
         </p>
       )}
       {setup.diskFull && (
@@ -288,7 +295,7 @@ function ApplianceWarnings({
           {certificate.expired ? "The interface's certificate expired on " : "The interface's certificate expires on "}
           {certificate.expires.toLocaleDateString(undefined, { dateStyle: "long" })}. Replace it under{" "}
           <Link to="/administration/certificates">Certificates</Link>, or renew it on the Proxmox VE node:{" "}
-          <code className="said">sh install.sh --certificate --ctid {ctid}</code>
+          <code className="said">sh install.sh --certificate</code>
         </p>
       )}
       {credentials && (
@@ -299,6 +306,40 @@ function ApplianceWarnings({
         </p>
       )}
     </>
+  );
+}
+
+// BackupWarning says that no Proxmox VE backup job includes the appliance, which holds the only copy
+// of the management cluster's state, and adds the job the installer adds with the user's rights.
+function BackupWarning({ ctid, onAdded }: { ctid: number | string; onAdded: () => void }): JSX.Element {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const add = async (): Promise<void> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.addApplianceBackupJob();
+      onAdded();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <p className="warning" role="alert">
+      No Proxmox VE backup job includes the appliance, container {ctid}.{" "}
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          void add();
+        }}
+      >
+        Create backup job
+      </button>
+      {error !== undefined && <span className="error"> {error}</span>}
+    </p>
   );
 }
 

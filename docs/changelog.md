@@ -4,42 +4,74 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 ## [Unreleased]
 
-## [0.5.8] - 2026-11-28
+## [0.5.9] - 2026-11-28
+
+### Before you upgrade
+
+- Templates and cluster VMs carry at most three tags, with the hardware in the notes. Delete earlier releases' node OS templates, since clusters no longer select them.
+- The management cluster's apply grants the controller `VM.Config.Network` and `SDN.Use`. Every existing cluster's nodes are replaced once.
+- An appliance set up by an earlier release asks for its state passphrase once more. It then keeps the passphrase as the state's key and asks for none.
+- The next apply from the interface switches automatic management cluster upgrades on. Set **Upgrade by hand** to keep them off.
+- A kubeadm cluster with registry mirrors on a node OS with containerd 1.x needs its node templates rebuilt.
 
 ### Highlights
 
-- **Persistent volumes work on shared storage.** LVM on iSCSI is one such storage.
-- **A cert-manager the cluster already runs is used however it was installed.** Kubehenge installs its own only when a full read finds none.
+- **Persistent volumes work on shared storage.** That includes LVM on iSCSI.
+- **A cert-manager the cluster already runs is used however it was installed.** Kubehenge installs its own only when it finds none.
+- **Firewall changes reach running nodes in place.** The controller writes them and replaces no node.
+- **Every add-on that waits says what for.** The cluster's conditions, its Health page and the CLI name it.
 - **The interface shows only what it has read.** A failed read shows Unknown with its error and a retry, never a healthy cluster.
-- **`kubehenge appliance health` shows its progress.** Each stage, the time left and a verdict.
 
 ### Changed
 
 - A working cert-manager the cluster already runs is used however it was installed. The **Use existing cert-manager** option is gone, and a cluster's `useExisting` is taken off.
+- Kubehenge's controller writes a change of a cluster's firewall or security groups to its running nodes and replaces none. An edit of a VM's firewall in Proxmox VE is set back.
+- A node's VM, host and Machine share one name, `<cluster>-cp-<random>` or `<cluster>-<pool>-<random>-<random>`. The `nodeNamePrefix` variable (**Name prefix** in the wizard) replaces `<cluster>`.
+- The installer and `install.sh --upgrade` add a daily Proxmox VE backup job for the appliance where none includes it. The interface's warning adds it with **Create backup job**.
+- Every add-on that waits says what for in the cluster's `AddonsWaiting` condition, on its Health page and in `kubehenge cluster get`. A Warning event follows each change of the list.
+- A missing ACME external account binding key, DNS-01 credential or log output credential is a line in `AddonsWaiting` naming what to store. The DNS-01 issuer waits for its credential.
+- Monitoring, logs and Rancher install once cert-manager is deployed, and `AddonsWaiting` names what they wait for. `GatewayAPIReady` and `RancherRegistered` say what they wait for or what failed.
+- A kubelet's serving certificate request for an address that is not its Machine's stays pending. A `ServingCertificatePending` Warning event names the node and the address.
+- A cluster held before its VMs are created says why: the controller's error or what its add-ons wait for.
+- The interface shows a pending read as loading and a failed one as Unknown with its error and a retry. A refresh shows the fleet as the tab last read it, greyed until read again.
+- `install.sh --upgrade` and `--certificate` find the cluster's appliance without `--ctid`. A plain `install.sh` upgrades the appliance on this node.
+- Automatic management cluster upgrades are on from the first apply, as a Proxmox VE user with narrow roles. They stay off while a node runs libpve-access-control older than 9.2.1, and say which node.
+- No cluster takes a management proxy whose address holds credentials. Each cluster that sets no proxy of its own then gets a `ProxyNotPassedOn` Warning event.
+- The appliance keeps the management cluster's state key, so applies and repair access ask for no passphrase. **Administration** or `kubehenge appliance state-passphrase --require` can require one.
 - `kubehenge appliance health` shows each stage, the time left and a verdict. `--quiet` keeps it silent and `--json` prints one object.
 
 ### Fixed
 
-- A kubeadm cluster with registry mirrors comes up on a node OS with containerd 1.x. Its node templates need a rebuild.
+- A kubeadm cluster with registry mirrors comes up on a node OS with containerd 1.x.
+- Switching automatic upgrades off, or removing the management cluster, deletes the upgrader's Proxmox VE roles with its user.
+- Removing the management cluster stops a template build that never finished, such as one whose weekly refresh was cut off, before deleting it.
 - Persistent volumes work on shared storage such as LVM on iSCSI. A Pending add-on claim shows under `AddonsWaiting` as `<add-on> has no volume: <reason>`.
-- Kubehenge installs its own cert-manager only once a full read of the cluster finds none. It never takes over one installed by hand under the release name `cert-manager`.
+- Kubehenge never takes over a cert-manager installed by hand under the release name `cert-manager`. A cluster's own cert-manager that does not work shows as `AddonConflict`.
 - A cluster being deleted while it sets `useExisting` finishes deleting.
-- Monitoring, logs and Rancher install once cert-manager is deployed. `AddonsWaiting` and the Health page name what they wait for.
-- A cert-manager of the cluster's own that does not work shows as `AddonConflict`.
-- Release pins on the VM templates page work on an appliance, and so do the other pages the interface's account could not read.
+- Release pins on the VM templates page work on an appliance. So do the other pages the interface's account could not read.
 - Setup refuses a Site CA that lacks the root a host's chain ends at, also when the appliance itself trusts that root. It names the root with its fingerprint and offers to add it.
 - For a chain that ends at a public root, Setup names the fault, such as a certificate that is not for servers. It no longer offers to add that root.
 - After a restart the appliance's interface answers at once, without waiting for the container to send traffic first.
 - `pct exec <ctid> -- kubehenge` finds the command.
 - Template builds retry a dropped connection to Sigstore instead of failing.
-- A cluster can no longer be given the address of a management node, the management cluster's API or the appliance.
-- A machine whose VM lacks its address after boot says so.
-- The refusal of a management node's address names the node once the management cluster's module is applied again.
+- A cluster can no longer be given the address of a management node, the management cluster's API or the appliance. The refusal names the node once the management cluster's module is applied again.
 - Each of the appliance's addresses is refused on the bridge and VLAN of its own network card. Existing appliances learn theirs at the next `install.sh --upgrade` or once an administrator signs in.
+- A machine whose VM lacks its address after boot says so.
 - Without `managementEndpoint`, the autoscaler can no longer be put on a cluster's control planes. A cluster whose autoscaler runs there already keeps its other changes.
-- Refusing a change of address families, bridge or VLAN says why: the API address and the pods' ranges were made for that network.
+- A refused change of address families, bridge or VLAN says why: the API address and the pods' ranges were made for that network.
 - An etcd limit can be lowered while every member's database, read in the last 18 minutes, stays under 60% of the new one. Before, it could only rise.
-- The interface shows a pending read as loading and a failed one as Unknown with its error and a retry. A failed health read no longer leaves a cluster Available.
+- A cluster that sets no proxy sends its nodes through the management side's proxy, as it already did its add-ons. The nodes trust its CA, so the cluster comes up where only the proxy leads out.
+- `kubehenge template create` builds through the proxy that `HTTPS_PROXY` names. Behind TLS inspection it trusts the root CA in `KUBEHENGE_PROXY_CA_FILE`, also for repository keys.
+- A kubeadm template of a Kubernetes release whose images lack Kubernetes' signature is refused before its build, naming the nearest signed release.
+- capmox gives `cloud-init status` 10 seconds to exit, not 2, so a machine on a busy host no longer stays at `WaitingForCloudInit`.
+- `ControlPlaneRollStalled` times a roll from its start on every distribution, also while the health check keeps replacing its new machine.
+- Behind TLS inspection, a host certificate that names its intermediate in other bytes than the intermediate's own name is accepted, as curl accepts it.
+- A save that keeps the Site CA while one host's chain is faulty still gives the nodes the root copies the other hosts need.
+- A first save behind an https proxy whose certificate names the Site CA's root in other bytes reads the hosts through that proxy.
+- Site CA faults show a name in VisibleString as text and end the host list with a full stop. The run log names the proxy certificate where no Site CA is set.
+- A new cluster shows its creation stage, not Error, while its control plane boots. Later, an API that does not answer reads "the cluster's API at `<address>` does not answer".
+- A restore of etcd no longer fails and leaves the cluster paused when the management cluster is briefly slow.
+- Pausing or unpausing a cluster no longer waits on Proxmox VE.
 
 ## [0.5.7] - 2026-11-26
 

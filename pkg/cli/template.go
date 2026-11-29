@@ -2,8 +2,11 @@ package cli
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -17,6 +20,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 	"github.com/kubehenge/kubehenge/pkg/templates"
@@ -44,7 +48,52 @@ func connect(conn *pve.Config) (*templates.Builder, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading the proxy and certificate authorities: %w", err)
 	}
-	return &templates.Builder{Client: api, Sources: templates.DefaultSources(provisioner.DefaultReleasePins().Talos()), Proxy: proxy}, nil
+	sources := templates.DefaultSources(provisioner.DefaultReleasePins().Talos())
+	if sources.HTTP.Transport, err = trustingTransport(proxy.CABundle); err != nil {
+		return nil, fmt.Errorf("the certificate authorities in %s: %w", templates.CAFileEnv, err)
+	}
+	return &templates.Builder{Client: api, Sources: sources, Proxy: proxy}, nil
+}
+
+// trustingTransport is the default transport, which goes through the proxy the environment names,
+// trusting the authorities the guests trust beside the system's: a proxy that inspects TLS re-signs
+// the publishers' keys and checksums too.
+func trustingTransport(caBundle string) (http.RoundTripper, error) {
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return nil, errors.New("http.DefaultTransport has been replaced by one that cannot be cloned")
+	}
+	t := base.Clone()
+	if caBundle == "" {
+		return t, nil
+	}
+	pool, err := x509.SystemCertPool()
+	if err != nil {
+		return nil, fmt.Errorf("the system's authorities: %w", err)
+	}
+	if !pool.AppendCertsFromPEM([]byte(caBundle)) {
+		return nil, errors.New("they hold no PEM certificate")
+	}
+	t.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}
+	return t, nil
+}
+
+// trustSite gives the build what the appliance's builds trust for the same authorities: those in
+// CAFileEnv with the renamed copies of their roots that Go needs behind TLS inspection, found as the
+// appliance finds them. chains reads the hosts' chains, through the environment's proxy when nil.
+func trustSite(ctx context.Context, b *templates.Builder, chains appliance.SiteChains) error {
+	if b.Proxy == nil || b.Proxy.CABundle == "" {
+		return nil
+	}
+	trust, err := appliance.TrustFor(ctx, b.Proxy.CABundle, chains)
+	if err == nil {
+		b.Proxy.CABundle = trust
+		b.Sources.HTTP.Transport, err = trustingTransport(trust)
+	}
+	if err != nil {
+		return fmt.Errorf("the certificate authorities in %s: %w", templates.CAFileEnv, err)
+	}
+	return nil
 }
 
 // poolFlag is the pool a template command works in. Clusters clone only from the templates in their
@@ -65,13 +114,13 @@ func newTemplateListCommand(conn *pve.Config) *cobra.Command {
 				return err
 			}
 			b.Pool = pool
-			list, err := b.List(cmd.Context())
+			inv, err := b.Inventory(cmd.Context())
 			if err != nil {
 				return fmt.Errorf("listing the templates: %w", err)
 			}
-			for _, r := range list {
+			for _, r := range inv.Templates {
 				line := fmt.Sprintf("%d %s %s %s", r.VMID, r.Node, r.Name, strings.Join(templates.ParseTags(r.Tags), ";"))
-				if hw, recorded := templates.HardwareOf(templates.ParseAllTags(r.Tags)); recorded {
+				if hw, recorded := inv.Hardware[r.VMID]; recorded {
 					line += " " + hw.String()
 				}
 				if _, err = fmt.Fprintln(cmd.OutOrStdout(), line); err != nil {
@@ -406,7 +455,10 @@ func (b *builderFlags) connect(cmd *cobra.Command, conn *pve.Config) (*templates
 	if err != nil {
 		return nil, err
 	}
-	b.builder.Client, b.builder.Sources = c.Client, c.Sources
+	b.builder.Client, b.builder.Sources, b.builder.Proxy = c.Client, c.Sources, c.Proxy
+	if err = trustSite(cmd.Context(), &b.builder, nil); err != nil {
+		return nil, err
+	}
 	// Progress is best effort. A closed stderr must not fail the build.
 	b.builder.Log = func(format string, a ...any) { _, _ = fmt.Fprintf(cmd.ErrOrStderr(), format+"\n", a...) }
 	nodes := splitNodes(b.builder.Node)
@@ -456,9 +508,9 @@ The API token is read from KUBEHENGE_PROXMOX_TOKEN.`,
 		ValidArgs: templates.DistributionNames(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			req.Distribution = templates.Distribution(args[0])
-			t, err := templates.Plan(&req)
+			t, err := planSigned(cmd, &req)
 			if err != nil {
-				return fmt.Errorf("the template: %w", err)
+				return err
 			}
 			builder, err := flags.connect(cmd, conn)
 			if err != nil {
@@ -503,6 +555,41 @@ The API token is read from KUBEHENGE_PROXMOX_TOKEN.`,
 		return nil
 	}
 	return cmd
+}
+
+// releaseSignatureTimeout bounds one request to the registry Kubernetes' images are in.
+const releaseSignatureTimeout = 15 * time.Second
+
+// kubernetesRegistryKey carries a test's registry in place of templates.KubernetesRegistry.
+type kubernetesRegistryKey struct{}
+
+// releaseSignatures checks a Kubernetes release's signature before a kubeadm template is built.
+func releaseSignatures(ctx context.Context) *templates.ReleaseSignatures {
+	registry, ok := ctx.Value(kubernetesRegistryKey{}).(string)
+	if !ok {
+		registry = templates.KubernetesRegistry
+	}
+	return &templates.ReleaseSignatures{Registry: registry, HTTP: &http.Client{Timeout: releaseSignatureTimeout}}
+}
+
+// planSigned plans the template, and refuses a kubeadm one of a Kubernetes release whose images
+// carry no signature of Kubernetes' release, which its build would refuse.
+func planSigned(cmd *cobra.Command, req *templates.Request) (templates.Template, error) {
+	t, err := templates.Plan(req)
+	if err != nil {
+		return templates.Template{}, fmt.Errorf("the template: %w", err)
+	}
+	if req.Distribution != templates.Kubeadm {
+		return t, nil
+	}
+	note, err := releaseSignatures(cmd.Context()).Check(cmd.Context(), req.KubernetesVersion)
+	if err != nil {
+		return templates.Template{}, fmt.Errorf("--kubernetes-version: %w", err)
+	}
+	if note != "" {
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), note)
+	}
+	return t, nil
 }
 
 // parseNetwork is the static network of the VM that prepares an image.

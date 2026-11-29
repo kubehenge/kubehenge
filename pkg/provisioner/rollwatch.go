@@ -9,8 +9,10 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/tools/events"
 	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -101,9 +103,11 @@ func (w *RollWatch) watch(ctx context.Context, c *clusterv1.Cluster) error {
 // stallReasonMax bounds Cluster API's reason a successor is not ready, as the message quotes it.
 const stallReasonMax = 400
 
-// roll is the two machines of a roll of one control plane: the successor, which replaces kept.
+// roll is the two machines of a roll of one control plane: the successor, which replaces kept. It
+// began at start.
 type roll struct {
 	successor, kept *clusterv1.Machine
+	start           time.Time
 }
 
 // stalled is the condition a cluster's control plane gets, nil when its roll has not stalled.
@@ -112,7 +116,7 @@ func (w *RollWatch) stalled(ctx context.Context, c *clusterv1.Cluster) (*metav1.
 	if err != nil || !ok {
 		return nil, err
 	}
-	waited := w.now().Sub(r.successor.CreationTimestamp.Time)
+	waited := w.now().Sub(r.start)
 	why := "Cluster API gives no reason"
 	if ready := meta.FindStatusCondition(r.successor.Status.Conditions, clusterv1.MachineReadyCondition); ready != nil && ready.Message != "" {
 		why = shorten(ready.Message, stallReasonMax)
@@ -138,8 +142,8 @@ func (w *RollWatch) stalled(ctx context.Context, c *clusterv1.Cluster) (*metav1.
 	}, nil
 }
 
-// stalledRoll finds the roll of a cluster's only control plane whose successor has not become
-// ready in StallAfter, and ok is false when there is none.
+// stalledRoll finds the roll of a cluster's only control plane that has not ended in StallAfter
+// with its successor ready, and ok is false when there is none.
 func (w *RollWatch) stalledRoll(ctx context.Context, c *clusterv1.Cluster) (roll, bool, error) {
 	if !c.DeletionTimestamp.IsZero() || ptr.Deref(c.Spec.Paused, false) || RestoreInProgress(c) {
 		return roll{}, false, nil
@@ -154,10 +158,117 @@ func (w *RollWatch) stalledRoll(ctx context.Context, c *clusterv1.Cluster) (roll
 		return roll{}, false, fmt.Errorf("listing the control-plane machines: %w", err)
 	}
 	r, ok := rollPair(machines.Items)
-	if !ok || machineReady(r.successor) || w.now().Sub(r.successor.CreationTimestamp.Time) < cmp.Or(w.StallAfter, DefaultStallAfter) {
+	if !ok || machineReady(r.successor) {
+		return roll{}, false, w.forgetRoll(ctx, c, machines.Items, r)
+	}
+	if r.start, err = w.rollStart(ctx, c, r); err != nil {
+		return roll{}, false, err
+	}
+	if w.now().Sub(r.start) < cmp.Or(w.StallAfter, DefaultStallAfter) {
 		return roll{}, false, nil
 	}
 	return r, true, nil
+}
+
+// RollSeenAnnotation on the machine a roll of one control plane replaces holds when the roll watch
+// first saw that roll, in RFC 3339, where the control plane has no RollingOut condition to say when
+// it began. It goes with the machine when the roll ends.
+const RollSeenAnnotation = "kubehenge.dev/roll-seen"
+
+// rollStart is when a roll began: the earliest of when the control plane's RollingOut condition
+// turned true, the kept machine's RollSeenAnnotation and the successor's creation. The health check
+// replaces a successor in StallAfter, so a roll it keeps replacing needs the roll's age, not the
+// successor's. Where the control plane has no RollingOut condition, as k3s's and Talos's do not, the
+// watch writes the annotation once. Everything is read from the objects, so a restart of the
+// controller keeps the bound.
+func (w *RollWatch) rollStart(ctx context.Context, c *clusterv1.Cluster, r roll) (time.Time, error) {
+	start := r.successor.CreationTimestamp.Time
+	rolling, err := w.rollingOutSince(ctx, c)
+	if err != nil {
+		return start, err
+	}
+	if !rolling.IsZero() && rolling.Before(start) {
+		start = rolling
+	}
+	if seen, malformed := time.Parse(time.RFC3339, r.kept.Annotations[RollSeenAnnotation]); malformed == nil {
+		if seen.Before(start) {
+			start = seen
+		}
+		return start, nil
+	}
+	if !rolling.IsZero() {
+		return start, nil
+	}
+	// The optimistic lock keeps a value another writer put first. A conflict is tried again on the
+	// next look.
+	before := r.kept.DeepCopy()
+	metav1.SetMetaDataAnnotation(&r.kept.ObjectMeta, RollSeenAnnotation, w.now().UTC().Format(time.RFC3339))
+	err = w.Client.Patch(ctx, r.kept, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{}))
+	if err != nil && !apierrors.IsConflict(err) && !apierrors.IsNotFound(err) {
+		return start, fmt.Errorf("recording when the roll that replaces %s began: %w", r.kept.Name, err)
+	}
+	return start, nil
+}
+
+// forgetRoll takes RollSeenAnnotation off the control-plane machines once their roll is over, so
+// a later roll on the same machine is timed afresh. A roll is over when its successor is ready, or
+// when no roll pair is left, no machine is being deleted and the control plane has every machine up
+// to date. Without those last two, the moment between a replaced successor and the next one would
+// end the roll and lose its bound. r is the roll whose successor is ready, if there is one. A
+// conflict is tried again on the next look.
+func (w *RollWatch) forgetRoll(ctx context.Context, c *clusterv1.Cluster, machines []clusterv1.Machine, r roll) error {
+	succeeded := r.successor != nil
+	var marked []*clusterv1.Machine
+	for i := range machines {
+		if !machines[i].DeletionTimestamp.IsZero() && !succeeded {
+			return nil
+		}
+		if _, ok := machines[i].Annotations[RollSeenAnnotation]; ok {
+			marked = append(marked, &machines[i])
+		}
+	}
+	if len(marked) == 0 {
+		return nil
+	}
+	if !succeeded {
+		cp, err := controlPlaneOf(ctx, w.Client, w.Client.RESTMapper(), c)
+		if err != nil || cp == nil {
+			return err
+		}
+		if upToDate, desired := replicasOf(cp); upToDate == nil || desired == nil || *upToDate < *desired {
+			return nil
+		}
+	}
+	for _, m := range marked {
+		before := m.DeepCopy()
+		delete(m.Annotations, RollSeenAnnotation)
+		err := w.Client.Patch(ctx, m, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{}))
+		if err != nil && !apierrors.IsConflict(err) && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("taking the roll mark off %s: %w", m.Name, err)
+		}
+	}
+	return nil
+}
+
+// rollingOutSince is when the control plane's RollingOut condition turned true, zero when it has
+// none that is true.
+func (w *RollWatch) rollingOutSince(ctx context.Context, c *clusterv1.Cluster) (time.Time, error) {
+	cp, err := controlPlaneOf(ctx, w.Client, w.Client.RESTMapper(), c)
+	if err != nil || cp == nil {
+		return time.Time{}, err
+	}
+	conditions, _, _ := unstructured.NestedSlice(cp.Object, "status", "conditions")
+	for _, raw := range conditions {
+		cond, ok := raw.(map[string]any)
+		if !ok || cond["type"] != clusterv1.RollingOutCondition || cond["status"] != string(metav1.ConditionTrue) {
+			continue
+		}
+		at, isText := cond["lastTransitionTime"].(string)
+		if since, err := time.Parse(time.RFC3339, at); isText && err == nil {
+			return since, nil
+		}
+	}
+	return time.Time{}, nil
 }
 
 // rollPair finds the two machines of a roll of one control plane: the newest, which replaces the

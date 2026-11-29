@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,6 +25,8 @@ func TestHealthSaysWhatHoldsAddonsBack(t *testing.T) {
 		{provisioner.AddonsWaitingCondition, provisioner.AddonsWaitingForCertManager, "monitoring wait for cert-manager to be deployed", attentionView{Severity: severityProgress, Section: sectionAddons, What: "Add-ons wait for cert-manager", Message: "monitoring wait for cert-manager to be deployed"}},
 		{provisioner.AddonsWaitingCondition, provisioner.AddonsWaitingGatewayAPIMissing, "monitoring wait for cert-manager, gone", attentionView{Severity: severityWarning, Section: sectionAddons, What: "Add-ons wait for cert-manager", Message: "monitoring wait for cert-manager, gone"}},
 		{provisioner.AddonsWaitingCondition, provisioner.AddonsWaitingVolumeMissing, "logs has no volume: full", attentionView{Severity: severityWarning, Section: sectionAddons, What: "Add-ons wait for a volume", Message: "logs has no volume: full"}},
+		{provisioner.AddonsWaitingCondition, provisioner.AddonsWaitingReason, "kyverno-policies waits for kyverno to be deployed. traefik waits for the cluster's Gateway API definitions", attentionView{Severity: severityProgress, Section: sectionAddons, What: "Add-ons wait", Message: "kyverno-policies waits for kyverno to be deployed. traefik waits for the cluster's Gateway API definitions"}},
+		{provisioner.AddonsWaitingCondition, provisioner.AddonsWaitingCredentialMissing, "certificates waits for the DNS-01 credential in Secret team-a/web.dns01", attentionView{Severity: severityWarning, Section: sectionAddons, What: "Add-ons wait for a credential", Message: "certificates waits for the DNS-01 credential in Secret team-a/web.dns01"}},
 	} {
 		c := &clusterv1.Cluster{Name: "web", Status: clusterv1.ClusterStatus{Conditions: []metav1.Condition{{
 			Type: tc.condType, Status: metav1.ConditionTrue, Reason: tc.reason, Message: tc.message,
@@ -33,6 +36,39 @@ func TestHealthSaysWhatHoldsAddonsBack(t *testing.T) {
 		if len(a) != 1 || a[0] != tc.want {
 			t.Errorf("%s %s: %+v", tc.condType, tc.reason, a)
 		}
+	}
+}
+
+// A False GatewayAPIReady or RancherRegistered is a row in the add-on section, waiting or failed,
+// and a True one adds nothing.
+func TestHealthSaysWhatGatewayAPIAndRancherWaitFor(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		condType string
+		status   metav1.ConditionStatus
+		reason   string
+		want     []attentionView
+	}{
+		{provisioner.GatewayAPIReadyCondition, metav1.ConditionFalse, provisioner.GatewayAPIWaitingReason, []attentionView{{Severity: severityProgress, Section: sectionAddons, What: "Gateway API waits", Message: "said"}}},
+		{provisioner.GatewayAPIReadyCondition, metav1.ConditionFalse, provisioner.GatewayAPIFailedReason, []attentionView{{Severity: severityWarning, Section: sectionAddons, What: "Gateway API failed", Message: "said"}}},
+		{provisioner.GatewayAPIReadyCondition, metav1.ConditionTrue, provisioner.GatewayAPIRecordedReason, nil},
+		{provisioner.RancherRegisteredCondition, metav1.ConditionFalse, provisioner.RancherWaitingReason, []attentionView{{Severity: severityProgress, Section: sectionAddons, What: "Rancher registration waits", Message: "said"}}},
+		{provisioner.RancherRegisteredCondition, metav1.ConditionFalse, provisioner.RancherFailedReason, []attentionView{{Severity: severityWarning, Section: sectionAddons, What: "Rancher registration failed", Message: "said"}}},
+		{provisioner.RancherRegisteredCondition, metav1.ConditionTrue, provisioner.RancherRegisteredReason, nil},
+	} {
+		c := &clusterv1.Cluster{Name: "web", Status: clusterv1.ClusterStatus{Conditions: []metav1.Condition{{
+			Type: tc.condType, Status: tc.status, Reason: tc.reason, Message: "said",
+		}}}}
+		var a attention
+		watchAttention(c, &a)
+		if !slices.Equal(a, tc.want) {
+			t.Errorf("%s %s %s: %+v", tc.condType, tc.status, tc.reason, a)
+		}
+	}
+	var a attention
+	watchAttention(&clusterv1.Cluster{Name: "web"}, &a)
+	if len(a) != 0 {
+		t.Errorf("no condition: %+v", a)
 	}
 }
 

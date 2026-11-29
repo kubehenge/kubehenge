@@ -85,7 +85,8 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 	mux.HandleFunc("GET /api/appliance/upgrades", f.admin(func(w http.ResponseWriter, _ *http.Request) {
 		answer(w, http.StatusOK, `{"version":"0.1.0","available":["0.2.0"],"status":{"state":"failed","from":"0.1.0","to":"0.2.0",
 			"time":"2027-03-01T12:00:00Z","rolledBack":true,
-			"error":"release 0.2.0 did not start: the interface did not answer within 2m0s; rolled back to 0.1.0"}}`)
+			"error":"release 0.2.0 did not start: the interface did not answer within 2m0s; rolled back to 0.1.0"},
+			"management":{"possible":true,"failed":"Off: libpve-access-control is too old: pve2 has 9.2.0. Update it to 9.2.1 or newer."}}`)
 	}))
 	mux.HandleFunc("GET /api/appliance/reboot-ready", f.admin(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("node") {
@@ -139,6 +140,20 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	}))
+	mux.HandleFunc("PUT /api/setup/state-passphrase", f.admin(func(w http.ResponseWriter, r *http.Request) {
+		body := f.bodies[r.Method+" "+r.URL.Path]
+		if fmt.Sprint(body["required"]) != "true" && body["passphrase"] != "right" {
+			answer(w, http.StatusForbidden, `{"error":"wrong passphrase"}`)
+			return
+		}
+		answer(w, http.StatusOK, `{}`)
+	}))
+	mux.HandleFunc("PUT /api/appliance/upgrades/management", f.admin(func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, http.StatusOK, `{"on":true}`)
+	}))
+	mux.HandleFunc("DELETE /api/appliance/upgrades/management", f.admin(func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, http.StatusOK, `{"on":false}`)
 	}))
 	mux.HandleFunc("GET /api/notifications", f.admin(func(w http.ResponseWriter, _ *http.Request) {
 		answer(w, http.StatusOK, `[{"kind":"notify-webhook","at":"2027-03-01T12:00:00Z","title":"web: VM paused"},{"kind":"notify-ntfy"},
@@ -315,6 +330,7 @@ func TestApplianceUpgradesSayARollBackAndWhy(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Installed     0.1.0", "Available     0.2.0",
+		"Management    Off: libpve-access-control is too old: pve2 has 9.2.0. Update it to 9.2.1 or newer.",
 		"Last upgrade  to 0.2.0 rolled back to 0.1.0, 2027-03-01T12:00:00Z",
 		"Reason        release 0.2.0 did not start: the interface did not answer within 2m0s; rolled back to 0.1.0",
 	} {
@@ -479,6 +495,48 @@ func TestApplianceTakeOver(t *testing.T) {
 	out, err := f.run(f.args("admin@pve", "take-over", "--overwrite", "--passphrase-file", writeTemp(t, "right"))...)
 	if err != nil || out != "Taken over. The next apply brings the management cluster to this state\n" {
 		t.Errorf("take-over: %v\n%q", err, out)
+	}
+}
+
+// state-passphrase requires a new passphrase or keeps the key again with the one required.
+func TestApplianceStatePassphrase(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	if _, err := f.run(f.args("admin@pve", "state-passphrase")...); err == nil || err.Error() != "give --require or --off" {
+		t.Errorf("neither: %v", err)
+	}
+	out, err := f.run(f.args("admin@pve", "state-passphrase", "--require", "--new-passphrase-file", writeTemp(t, "new"))...)
+	sent := f.bodies["PUT /api/setup/state-passphrase"]
+	if err != nil || !strings.HasPrefix(out, "Required.") || fmt.Sprint(sent["required"]) != "true" || sent["newPassphrase"] != "new" {
+		t.Errorf("require: %v %v\n%q", err, sent, out)
+	}
+	if _, err = f.run(f.args("admin@pve", "state-passphrase", "--off", "--passphrase-file", writeTemp(t, "wrong"))...); err == nil || err.Error() != "wrong passphrase" {
+		t.Errorf("off with a wrong passphrase: %v", err)
+	}
+	out, err = f.run(f.args("admin@pve", "state-passphrase", "--off", "--passphrase-file", writeTemp(t, "right"))...)
+	if err != nil || out != "The appliance keeps the state's key again\n" {
+		t.Errorf("off: %v\n%q", err, out)
+	}
+}
+
+// management-upgrades switches automatic upgrades of the management cluster as the interface does,
+// with the passphrase only where one is given.
+func TestApplianceManagementUpgrades(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	if _, err := f.run(f.args("admin@pve", "management-upgrades")...); err == nil || err.Error() != "give --on or --off" {
+		t.Errorf("neither: %v", err)
+	}
+	out, err := f.run(f.args("admin@pve", "management-upgrades", "--on")...)
+	if sent := f.bodies["PUT /api/appliance/upgrades/management"]; err != nil || !strings.HasPrefix(out, "On.") || sent["passphrase"] != "" {
+		t.Errorf("on: %v %v\n%q", err, sent, out)
+	}
+	out, err = f.run(f.args("admin@pve", "management-upgrades", "--on", "--passphrase-file", writeTemp(t, "right"))...)
+	if sent := f.bodies["PUT /api/appliance/upgrades/management"]; err != nil || !strings.HasPrefix(out, "On.") || sent["passphrase"] != "right" {
+		t.Errorf("on with a passphrase: %v %v\n%q", err, sent, out)
+	}
+	if out, err = f.run(f.args("admin@pve", "management-upgrades", "--off")...); err != nil || !strings.HasPrefix(out, "Off.") {
+		t.Errorf("off: %v\n%q", err, out)
 	}
 }
 

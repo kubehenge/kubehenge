@@ -141,11 +141,12 @@ func VLANOnTaggedNetwork(vnet string) string {
 	return "VNet " + vnet + " is in a VLAN zone and tags already. Leave the VLAN tag empty."
 }
 
-// flag is a Proxmox VE boolean, which its API writes as 1 or true.
+// flag is a Proxmox VE boolean, which its API writes as 1 or true, and pvesh at times as "1".
 type flag bool
 
 func (f *flag) UnmarshalJSON(b []byte) error {
-	*f = string(b) == "1" || string(b) == "true"
+	s := strings.Trim(string(b), `"`)
+	*f = s == "1" || s == "true"
 	return nil
 }
 
@@ -199,6 +200,8 @@ type Member struct {
 	// Down is set by Templates on a member whose node is not online. Its configuration cannot be
 	// read then, so its name and whether it is a template may be missing.
 	Down bool `json:"-"`
+	// Notes is a template's description, which Templates reads from its configuration.
+	Notes string `json:"-"`
 }
 
 // StatusUnknown is the status the cluster's resource view gives a VM whose node is not online.
@@ -847,42 +850,15 @@ func hasMAC(netConfig string, macs []string) bool {
 // by its ID, by all guests, or by its pool. Listing the jobs needs Sys.Audit on /. A guest the user
 // does not see is an error: a job of all guests would seem to cover an ID long gone.
 func (a *Accounts) BackupCovers(ctx context.Context, t *Ticket, vmid int) (bool, error) {
-	var guests []listedGuest
-	if err := a.get(ctx, t, "/cluster/resources?type=vm", &guests); err != nil {
+	node, pool, err := a.guestPlace(ctx, t, vmid)
+	if err != nil {
 		return false, err
 	}
-	i := slices.IndexFunc(guests, func(g listedGuest) bool { return g.VMID == vmid })
-	if i < 0 {
-		return false, fmt.Errorf("guest %d is not among those %s sees", vmid, t.Username)
-	}
-	node, pool := guests[i].Node, guests[i].Pool
-	var jobs []struct {
-		Enabled *int   `json:"enabled"`
-		Node    string `json:"node"`
-		All     int    `json:"all"`
-		VMID    string `json:"vmid"`
-		Exclude string `json:"exclude"`
-		Pool    string `json:"pool"`
-	}
+	var jobs []BackupJob
 	if err := a.get(ctx, t, "/cluster/backup", &jobs); err != nil {
 		return false, err
 	}
-	id := strconv.Itoa(vmid)
-	for _, j := range jobs {
-		// A job limited to one node backs up only the guests on it.
-		if j.Enabled != nil && *j.Enabled == 0 || j.Node != "" && j.Node != node {
-			continue
-		}
-		switch {
-		case j.All != 0 && !slices.Contains(strings.Split(j.Exclude, ","), id):
-			return true, nil
-		case slices.Contains(strings.Split(j.VMID, ","), id):
-			return true, nil
-		case j.Pool != "" && j.Pool == pool:
-			return true, nil
-		}
-	}
-	return false, nil
+	return JobsCover(jobs, vmid, node, pool), nil
 }
 
 // Templates lists the VM templates in a pool, with their tags. The cluster's resource view reads
@@ -930,8 +906,9 @@ func (a *Accounts) templateMember(ctx context.Context, t *Ticket, g *Member) (Me
 		return down()
 	}
 	var config struct {
-		Name     string `json:"name"`
-		Template int    `json:"template"`
+		Name        string `json:"name"`
+		Template    int    `json:"template"`
+		Description string `json:"description"`
 	}
 	err := a.get(ctx, t, fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(g.Node), g.VMID), &config)
 	switch {
@@ -942,7 +919,7 @@ func (a *Accounts) templateMember(ctx context.Context, t *Ticket, g *Member) (Me
 	case err != nil:
 		return Member{}, false, err
 	}
-	g.Name, g.Template = config.Name, config.Template
+	g.Name, g.Template, g.Notes = config.Name, config.Template, config.Description
 	return *g, true, nil
 }
 
@@ -978,6 +955,16 @@ func (a *Accounts) DeleteVM(ctx context.Context, t *Ticket, node string, vmid in
 	t.authorise(req)
 	var upid string
 	if err := a.do(req, &upid); err != nil {
+		return err
+	}
+	return a.waitTask(ctx, t, node, upid)
+}
+
+// StopVM stops a VM at once, as pulling its power does, and waits for Proxmox VE to finish. Proxmox
+// VE lets VM.PowerMgmt do it, and ends the task without fault for a VM that is already stopped.
+func (a *Accounts) StopVM(ctx context.Context, t *Ticket, node string, vmid int) error {
+	var upid string
+	if err := a.send(ctx, t, http.MethodPost, fmt.Sprintf("/nodes/%s/qemu/%d/status/stop", url.PathEscape(node), vmid), nil, &upid); err != nil {
 		return err
 	}
 	return a.waitTask(ctx, t, node, upid)

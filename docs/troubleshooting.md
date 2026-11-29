@@ -56,7 +56,7 @@ For more in the journal, add `KUBEHENGE_LOG_LEVEL=debug` to `/etc/kubehenge/appl
 
 ### The management cluster
 
-**Repair access**, under **Administration**, **Appliance**, hands administrators the management cluster's own credentials, for what the interface cannot do. It needs the state passphrase and the [setup privileges](install.md#who-may-set-it-up). It is refused while a run is going on. Every download is logged.
+**Repair access**, under **Administration**, **Appliance**, hands administrators the management cluster's own credentials, for what the interface cannot do. It needs the [setup privileges](install.md#who-may-set-it-up), and the state passphrase only where one is [required](install.md#requiring-a-passphrase). It is refused while a run is going on. Every download is logged.
 
 - **Download admin kubeconfig** saves `management.kubeconfig`, for kubectl.
 - **Download admin talosconfig** saves `management.talosconfig`, for `talosctl`.
@@ -199,7 +199,9 @@ The task log shows what each Kubehenge account did. In an appliance's management
 | "Proxmox VE's certificate is valid for …, not …" | The URL's name or address is not in the API's certificate. The installer stops before it creates anything. | Give `--proxmox-url` with a name or address the message lists, or [have the certificate list yours](install.md#an-address-the-certificate-lacks). |
 | The API's CA is not trusted | The installer stops before it creates anything. | Give the CA with `--proxmox-ca` ([install.md](install.md#the-ca)). |
 | "this node cannot connect to the Proxmox VE API at …" | The node could not open a connection to port 8006. This is no certificate problem. | Check the node's firewall, and `LISTEN_IP` in `/etc/default/pveproxy`. Or give a URL it reaches with `--proxmox-url`. |
-| "an appliance exists as container … on …" | The cluster has one already. "Container … runs on node …" means the same for `--upgrade` and `--certificate`. | Run `install.sh --upgrade --ctid <id>` on the node it names. |
+| "container … runs on node …" | The cluster's appliance is on another node. | Run the same command on that node. |
+| "this cluster has several Kubehenge appliances" | `--upgrade`, `--certificate` and a plain `install.sh` cannot tell which one you mean. | Name one of those listed with `--ctid`. |
+| "this cluster has no Kubehenge appliance" | `--upgrade` and `--certificate` have nothing to change. | Run `install.sh` without them to install one. |
 | "this node has no quorum" | Proxmox VE refuses container changes without it. | Start the other nodes of the cluster. |
 | "… is no bridge, Open vSwitch bridge or SDN VNet of this node" | The name given is none of those. | Name one of those the message lists with `--bridge`. |
 | "container … got no IPv4 address" | With `--ip dhcp`, no DHCP server on the bridge answered within two minutes. | Check `--vlan` and `--bridge`, or give a static `--ip` with `--gateway`. |
@@ -220,7 +222,7 @@ The task log shows what each Kubehenge account did. In an appliance's management
 | "`<user>` needs `Pool.Audit` on `<pool>`" | Proxmox VE lists a pool's VMs only to a user with `Pool.Audit` on it. Without it a cluster shows no nodes, console links or reboot. `PVEPoolUser` and `PVEAuditor` hold it. A role of your own needs it added. |
 | "Proxmox VE refused: …" | Proxmox VE answered. The reason after the colon is its own, such as "VM is locked (backup)" or "cluster not ready - no quorum?". Fix that first. |
 | "Proxmox VE did not answer" | No connection, a timeout or a certificate error. Check that the appliance reaches the Proxmox VE API on port 8006 and trusts its certificate ([install.md](install.md#the-proxmox-ve-api)). |
-| "Proxmox VE's certificate is valid for …, not …" | The API's certificate no longer lists the address the appliance reaches it at, such as after Proxmox VE renewed it. [Have it list the address again](install.md#an-address-the-certificate-lacks), or move the appliance to one it lists with `install.sh --upgrade --ctid <id> --proxmox-url <URL>`. |
+| "Proxmox VE's certificate is valid for …, not …" | The API's certificate no longer lists the address the appliance reaches it at, such as after Proxmox VE renewed it. [Have it list the address again](install.md#an-address-the-certificate-lacks), or move the appliance to one it lists with `install.sh --upgrade --proxmox-url <URL>`. |
 | "The user name and realm together are at most 64 characters" | Proxmox VE takes no longer sign-in name, `user@realm` counted whole. |
 | "Sign-in failed" with a right password | Proxmox VE gives one answer to a wrong password, an unknown or disabled user, and a realm that requires a second factor the user lacks. Ask an administrator to set up the factor. |
 | "Wrong code, a locked factor or a cluster without quorum" | Eight wrong TOTP codes lock TOTP until a recovery key is used. Proxmox VE says nothing of it. Sign in with a recovery key. Without one, an administrator resets the user's factors. A cluster without quorum refuses every code, a right one too, because Proxmox VE records each use in its cluster files. Sign in on a node's console until quorum returns. |
@@ -256,12 +258,12 @@ A run needs these:
 | "The management cluster's nodes have no IPv6 address, so they cannot reach the Proxmox VE API at …" | The appliance reaches the API at an IPv6 address, often because [the certificate lacks the IPv4 one](install.md#an-address-the-certificate-lacks). Give the nodes IPv6 addresses, or move the appliance to an IPv4 address or name the certificate lists. The same holds for IPv4 and an IPv6-only cluster. |
 | `x509: certificate is valid for …, not …` in OpenTofu's, capmox's or the cloud controller manager's output | With the Terraform/OpenTofu module, `proxmox_endpoint` names an address the API's certificate lacks. Use a name or address it lists, or [have it list yours](install.md#an-address-the-certificate-lacks). |
 | "Site CA: … Chain ends at …", "… Add … to the Site CA", "… Have the device send …", "… expired on …", "… is signed with …", "… is no CA", "… is not for servers", "… is signed by a new …" | The appliance read the chain a host presents, and the nodes would refuse it. The message names the hosts and the certificate that breaks the chain. "Chain ends at" names a root the host presents and the Site CA lacks, with its SHA-256 fingerprint. The check trusts only the public roots the nodes ship with and the Site CA, so a root your organisation installed in the appliance container still counts as missing. Setup offers an **Add** button beside the field for each such root. `kubehenge appliance settings set --add-missing-roots` adds them, and `POST /api/setup/check` and a refused save return them in `missingRoots`. "Add … to the Site CA" names an issuer that neither the host nor the Site CA holds: a root or an intermediate the device leaves out. Adding either works. "Have the device send …" names an intermediate between the host's certificate and a root the Site CA holds. A chain that leads to a public root gets no such advice. Its message names the fault, such as "is not for servers". Add what the message names, paste the device's new root, renew the expired certificate, or reissue it on the device. A message that opens with "Proxy certificate:" is the same fault in a chain checked against the proxy's CA. A host that did not answer, or that the proxy would not reach, is listed in the run's log as not checked. A run that changes neither the Site CA nor the proxy's certificate keeps the last run's certificates and shows the fault as a warning. |
-| "… encodes its issuer's name … differently" | A certificate names its intermediate in other bytes than the intermediate's own name. Reissue that certificate on the device. |
+| "… encodes its issuer's name … differently" | A certificate names its intermediate in other bytes than the intermediate's own name, and a certificate above that intermediate limits names or the path length. The nodes get a copy of the intermediate under the other name, which cannot carry those limits, so the appliance refuses the chain. Reissue that certificate on the device. |
 | "Node … refused …'s certificate" | A node's log holds an `x509` error for that host. "Add its root" names, with its fingerprint, the self-signed root the host presents that none of the public roots, the Site CA or the proxy's CA holds. "Signed by a new …" names a root that no longer signs, as after the device made its root again. Paste the new one. "Check the Site CA" means the appliance found no root to add. The node may meet another chain than the one the appliance reads, or lack the saved Site CA. A line without Site CA advice gives Go's reason, such as an expired certificate. Apply again once it is fixed. |
 | "Bridge … has MTU …" | The MTU is above the bridge's. Its larger frames never pass. Use the bridge's MTU or less, or raise the bridge's under System, Network. |
 | "context deadline exceeded" for a `helm_release` | The release's pods did not get ready in time. Under "What the management cluster's pods wait for", the log names each pod and why, such as too little memory on the nodes. |
 | "The management cluster is being applied or removed" or "the appliance is being upgraded" | A run is going on. Wait for that to finish. |
-| A wrong passphrase | An apply cannot read the state. Repair access and removal answer "the passphrase does not open the management cluster's state". The passphrase has to be the one given when the management cluster was created. After five wrong ones within 15 minutes, repair access refuses further tries until those 15 minutes are up. A lost passphrase cannot be recovered ([what still works, and how to start over](install.md#the-state-passphrase)). |
+| A wrong passphrase, where one is required | An apply cannot read the state. Repair access and removal answer "the passphrase does not open the management cluster's state". The passphrase has to be the one set when it was required. After five wrong ones within 15 minutes, repair access refuses further tries until those 15 minutes are up. A lost passphrase cannot be recovered ([what still works, and how to start over](install.md#losing-the-passphrase)). |
 | "The appliance stopped during the run" | The appliance restarted while a run was going on. Apply again. |
 | "got no worker upid - start worker failed" | Proxmox VE did not start a task, as happens when another task ends at that moment. A download runs again by itself, up to three runs. For a VM, remove the VM it left locked with `qm destroy <id>`, then apply again. |
 | `failed calling webhook` with `no route to host` or `connection refused` | The webhook's pod was not serving yet, as after a node restart. The apply runs again by itself, up to three runs. If the last one fails the same way, `kubectl get pods -A` shows which pod does not get ready. |
@@ -308,7 +310,7 @@ The interface refuses a cluster whose template the controller does not find in t
 
 #### Builds, pool and storage
 
-Cluster API's Proxmox VE provider selects a template by its exact set of tags and needs exactly one match.
+Cluster API's Proxmox VE provider selects the template that carries all of a machine's tags and needs exactly one match.
 
 - A cluster's machines clone the build its node image time picks ([templates.md](templates.md#how-clusters-find-them)).
   - With that build deleted they take the one before it, or the oldest left. With none left of the line, they take none.
@@ -403,6 +405,8 @@ Nodes keep the taint `node.cloudprovider.kubernetes.io/uninitialized`. Pods stay
 - Check that the cluster's pool, user and token exist on Proxmox VE (`<name>-proxmox-token` reads `ready`). Check that its VMs are in its pool.
 
 Persistent volumes that stay pending point the same way. The CSI plugin's controller uses the same address and token.
+
+A Warning event `ServingCertificatePending` on the Cluster names a node whose kubelet asked for a serving certificate with an address or name that is not its Machine's. Kubehenge leaves that request pending, so `kubectl logs` and metrics from that node fail. Find where the extra address comes from on the node, then delete the request (`kubectl get csr` in the cluster).
 
 #### HA group errors in the cloud controller manager's log
 
@@ -537,7 +541,7 @@ Health shows **etcd disk slow** when an etcd member's write-ahead log syncs have
 
 An upgrade or any change to the control planes replaces a cluster's only control plane. Meanwhile etcd runs on two members, each needing the other ([architecture.md](architecture.md#control-plane-rolls)).
 
-After 20 minutes without the new machine ready (the module's `watch.stall_minutes`), the Cluster gets the condition `ControlPlaneRollStalled` and a warning event of that name. The cluster's page shows it with **Recover…**, and its **Health** view lists it.
+After 20 minutes of the roll without the new machine ready (the module's `watch.stall_minutes`), the Cluster gets the condition `ControlPlaneRollStalled` and a warning event of that name. The cluster's page shows it with **Recover…**, and its **Health** view lists it.
 
 The reason `APIUnreachable` means the API has stopped answering. `SuccessorNotReady` means it still answers. The message names both machines and why the new one is not ready.
 
@@ -608,6 +612,7 @@ Give the workers more cores (`workerMachine`, or a worker pool's override), add 
   - That needs the cluster reachable and istio-cni running on the pod's node.
   - A pod whose node is gone keeps the annotation. Delete the pod.
 - **Waypoints are not created.** They need the Gateway API's CRDs, which every cluster has once the annotation `kubehenge.dev/gateway-api` is on its Cluster ([clusters.md](clusters.md#routes-through-the-gateway-api)).
+  - The condition `GatewayAPIReady` says what they wait for. `Waiting` names it, `Failed` gives the error, and `True` names the release recorded.
 
 ### Cluster Mesh
 
@@ -631,6 +636,7 @@ Give the workers more cores (`workerMachine`, or a worker pool's override), add 
 
 #### Registering and leaving
 
+- **`RancherRegistered` is `False`.** Its message says what registration waits for, such as Rancher's API or its agent connecting. The reason `Failed` gives the error. It turns `True` once Rancher has the cluster ready.
 - **Clusters do not register.** Rancher's host name must resolve, for people and every registered cluster, to the Rancher cluster's ingress controller. That answers on the cluster's API address and on every node.
 - **Removing Rancher takes long.** It waits until Rancher has let go of every registered cluster, which needs each of them reachable. Meanwhile the Rancher cluster shows `RemovingRancher` events and applies its other changes.
 - **Rancher's agent stays after a cluster leaves Rancher.** Rancher removes it with a `cattle-cleanup-…` job in the `default` namespace, whose pod does not meet `restricted` ([rancher/rancher#58081](https://github.com/rancher/rancher/issues/58081)).
@@ -700,7 +706,7 @@ kubectl -n logging-node logs ds/alloy-node | grep out_<name>
 
 Component names are `out_<name>`, with hyphens as underscores. Alloy drops what an endpoint keeps refusing. Loki still has those logs.
 
-- **A `LogOutputCredentialMissing` event on the Cluster** means the stored credential `<cluster>.log-<name>` lacks `username` and `password`, or `token`. Store it again under **Options**.
+- **`AddonsWaiting` with the reason `CredentialMissing`**, `log output <name> waits for …`, means the stored credential `<cluster>.log-<name>` is missing or lacks `username` and `password`, or `token`. Store it again under **Options**.
   - Alloy runs meanwhile, and the output reports an unreadable file.
 - **`401` or `403` in Alloy's log** means the endpoint refused the credential. Store a new one.
 - **`x509: certificate signed by unknown authority`.** Paste the endpoint's CA into **CA certificate**.
@@ -848,6 +854,9 @@ Rancher, monitoring and the logs add-on install only once Kubehenge's cert-manag
 | `WaitingForCertManager` | cert-manager is installing, waits for the cluster's Gateway API definitions, or waits until the cluster can be read for a cert-manager of its own. On RKE2 and k3s the Gateway API definitions come from the chart `rke2-traefik-crd` or `traefik-crd`. A wait for the read clears once the cluster's API answers. The add-ons follow once cert-manager is deployed. If cert-manager's install fails, `kubectl -n <namespace> get helmreleaseproxies` in the management cluster gives Helm's error. |
 | `GatewayAPIMissing` | No Gateway API definitions are recorded 10 minutes after the control plane came up. If the message says the chart has not deployed, read its install in the cluster: `kubectl -n kube-system logs job/helm-install-rke2-traefik-crd`, or `helm-install-traefik-crd` on k3s. If the chart is deployed, check that `kubectl get crd gateways.gateway.networking.k8s.io` answers in the cluster, and read the controller's log. |
 
+| `Waiting` | Each line says what an add-on waits for: another add-on to be deployed, the cluster's API, the Gateway API definitions or a credential for the backup target. Each clears on its own once that is there. A Warning event `AddonsWaiting` repeats the lines when they change. |
+| `CredentialMissing` | A credential the add-on needs is not stored. The line names the Secret to create, or the log output whose credential is missing. Store it under the cluster's **Options**. |
+
 A Helm error "no matches for kind … cert-manager.io" in an add-on's message means the cluster lacks cert-manager's definitions. The add-on installs once they exist.
 
 ### Add-ons wait for a volume
@@ -887,7 +896,7 @@ A Helm error such as `admission webhook … denied the request` in an add-on's n
 
 - **A dial timeout** keeps Certificates `Pending`, Velero's `BackupStorageLocation` `Unavailable` or Argo CD at `ComparisonError`.
   - Check **Proxy** under the cluster's Options. With the default, the management side needs a proxy ([clusters.md](clusters.md#behind-a-proxy)).
-  - The controller's log says "add-ons go direct" when the management side's proxy holds a user name or password in its address. Set an own proxy address on the cluster, without credentials.
+  - A `ProxyNotPassedOn` Warning event on the cluster means the management side's proxy holds a user name or password in its address, so the add-ons and nodes go direct. Set an own proxy address on the cluster, without credentials.
   - `kubectl -n <namespace> get pod <pod> -o yaml` shows `HTTPS_PROXY` and `NO_PROXY` when the setting reached the pod.
 - **A host inside the network times out or answers 503 from the proxy.** The proxy was asked for something it cannot reach. Add the host to the cluster's proxy **Exceptions** (`egressProxy.noProxy`).
 - **`x509` errors from an add-on that goes through the proxy.** The proxy re-signs TLS with an authority the add-ons' pods do not trust. Use a proxy that tunnels, or add the hosts to the exceptions.
@@ -922,8 +931,8 @@ The condition's reason says where renewal stands:
 
 | Problem | Cause and fix |
 | --- | --- |
-| `NoDNS01Credential`, "no DNS-01 credential is stored for the cluster (…): store one, or name an existing Secret" | The `acme-dns01` issuer has no credential for the DNS provider, and the cluster's certificates wait. Type it in under the cluster's **Options**, take the one an administrator stored for every cluster (`dns01.sharedCredential`), or name a Secret of your own in `dns01.existingSecret` ([clusters.md](clusters.md#dns-providers)). |
-| `NoACMEEABCredential`, "no external account binding key is stored for the cluster (…)" | The variable names a key ID but the HMAC key is missing. No issuer is made. Type it in under the cluster's **Options**, **Certificates** ([clusters.md](clusters.md#external-account-binding)). |
+| `AddonsWaiting`, "certificates waits for the DNS-01 credential in Secret …" | The `acme-dns01` issuer has no credential for the DNS provider. It is not applied, and the cluster's certificates wait. Type it in under the cluster's **Options**, take the one an administrator stored for every cluster (`dns01.sharedCredential`), or name a Secret of your own in `dns01.existingSecret` ([clusters.md](clusters.md#dns-providers)). |
+| `AddonsWaiting`, "certificates waits for the ACME external account binding key in Secret …" | The variable names a key ID but the HMAC key is missing. No issuer is made. Type it in under the cluster's **Options**, **Certificates** ([clusters.md](clusters.md#external-account-binding)). |
 | `externalAccountRequired` in the ClusterIssuer's `Ready` message (`kubectl describe clusterissuer kubehenge-ingress` in the cluster) | The ACME server accepts only accounts tied to one its operator made. Set `acme.externalAccountBinding.keyID` and store the HMAC key it gave you. |
 | An issuer of your own (`issuer: external`) is not `Ready` | Kubehenge only points its certificates at it. Read its `Ready` condition with `kubectl get clusterissuer <issuerName> -o yaml` in the cluster. Create it with the name, kind and group the variable gives ([clusters.md](clusters.md#an-issuer-you-run)). |
 
@@ -1178,7 +1187,7 @@ After a restore of the management cluster, and then daily, the controller compar
 
 The appliance, the management cluster and every cluster check the Proxmox VE API's certificate against the CA chosen when the appliance was installed ([install.md](install.md#the-proxmox-ve-api)). A new certificate from the same CA, such as one Proxmox VE renewed, needs nothing. One from another CA, such as your organisation's replacing Proxmox VE's own, fails those checks. Sign-in fails. The appliance's log (`journalctl -u kubehenge`) and the clusters' cloud controller managers report a certificate error.
 
-- Give the appliance the new CA with `install.sh --upgrade --ctid <ctid> --proxmox-ca <file>` ([upgrading.md](upgrading.md#from-the-proxmox-ve-shell)). It stops, changing nothing, unless the API's certificate is one that CA signed for the URL the appliance uses.
+- Give the appliance the new CA with `install.sh --upgrade --proxmox-ca <file>` ([upgrading.md](upgrading.md#from-the-proxmox-ve-shell)). It stops, changing nothing, unless the API's certificate is one that CA signed for the URL the appliance uses.
 - Then apply the management cluster again, so that it and the clusters check against the new CA too.
 - The new certificate has to be valid for the same name or address the appliance reaches the API at.
 
@@ -1188,7 +1197,7 @@ The appliance, the management cluster and every cluster check the Proxmox VE API
 - The interface's certificate and its sign-in redirects name the address (or `--name`) it was given. After a DHCP change, give it back that address or make a certificate for the new one ([upgrading.md](upgrading.md#the-interfaces-certificate)).
 - **"The appliance stopped during the upgrade"** means a reboot or a migration cut the upgrade off. The old release is back.
   - Ask for the upgrade again, or run `install.sh --upgrade` again.
-- **The browser says the certificate expired.** Renew it with `install.sh --certificate --ctid <ctid>` ([upgrading.md](upgrading.md#the-interfaces-certificate)). The interface warns administrators 30 days ahead.
+- **The browser says the certificate expired.** Renew it with `install.sh --certificate` ([upgrading.md](upgrading.md#the-interfaces-certificate)). The interface warns administrators 30 days ahead.
 - The interface keeps working while the management cluster is unwell. Pages that need it say the management cluster did not answer.
   - Use **Repair access**, or apply the management cluster again from the Administration page.
 

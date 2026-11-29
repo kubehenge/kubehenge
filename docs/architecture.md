@@ -82,7 +82,7 @@ Each provider's probes allow 5 s. Its liveness probe tolerates six misses. The k
 
 Each provider runs its release's own image, by the digest `versions.tf` names, with two exceptions:
 
-- **capmox v0.9.2**, with six fixes of its own that upstream's release lacks (`capmox_build` in `management-cluster/versions.tf`). It also writes a VM's firewall from the ports and security groups a cluster's class gives it ([clusters.md](clusters.md#firewall)), which upstream has no setting for.
+- **capmox v0.9.2**, with six fixes of its own that upstream's release lacks (`capmox_build` in `management-cluster/versions.tf`). Kubehenge's controller, not capmox, writes its VMs' firewall ([VM firewall](#vm-firewall)).
 - **The Add-on Provider for Helm v0.6.4**, with three fixes (`helm_addon_build`):
   - The provider creates a cluster's release once, never twice.
   - It pulls or checks each chart by the digest its version carries.
@@ -108,7 +108,7 @@ The controller may only change the providers' replica count, through the Deploym
 
 The appliance backs up the management cluster's etcd from outside it. A restore then does not depend on what it restores.
 
-On the schedule set under **Administration, Backups**, it asks a control-plane node's Talos API for a snapshot with a talosconfig of the `os:etcd:backup` role. It checks etcd's own checksum at the end of the stream. It encrypts the snapshot to an age key and uploads it to the chosen backup target. The key's private half is stored only in the target, encrypted with the state passphrase.
+On the schedule set under **Administration, Backups**, it asks a control-plane node's Talos API for a snapshot with a talosconfig of the `os:etcd:backup` role. It checks etcd's own checksum at the end of the stream. It encrypts the snapshot to an age key and uploads it to the chosen backup target. The key's private half is stored only in the target, encrypted with the state's key.
 
 A restore downloads and decrypts the snapshot on the appliance and checks it against the SHA-256 recorded with it. With the admin talosconfig from the state, it wipes etcd on every control-plane node. It then uploads the snapshot to the first node, bootstraps etcd from it and waits for the others to join ([install-settings.md](install-settings.md#back-up-the-management-clusters-etcd)).
 
@@ -116,7 +116,7 @@ A restore downloads and decrypts the snapshot on the appliance and checks it aga
 
 The module installs the Proxmox CSI plugin in the management cluster, from the workload add-on's chart and images. Its token holds `VM.Audit` and `VM.Config.Disk`, so it attaches and grows disks but deletes none. The storage class `kubehenge-management` keeps a released volume.
 
-The backup volume is the disk of a stopped VM, `kubehenge-backups`, outside the management pool. The VM has protection on, and a static volume binds its disk, so deleting the management VMs leaves it. A small store in `kubehenge-system` serves it with a token from a Secret. The appliance reaches it through a port-forward to its pod, and the controller over the network, which a NetworkPolicy opens to the controller's pods alone. The snapshots and exports on it are encrypted to an age key sealed with the state passphrase.
+The backup volume is the disk of a stopped VM, `kubehenge-backups`, outside the management pool. The VM has protection on, and a static volume binds its disk, so deleting the management VMs leaves it. A small store in `kubehenge-system` serves it with a token from a Secret. The appliance reaches it through a port-forward to its pod, and the controller over the network, which a NetworkPolicy opens to the controller's pods alone. The snapshots and exports on it are encrypted to an age key sealed with the state's key.
 
 The appliance alone sets each management node's `topology.kubernetes.io/zone` label, to the Proxmox VE node its VM runs on. It reads that with a read-only token on the management pool, after each apply and before each backup. A node whose VM it cannot find keeps its label. A node restart never puts back an old label.
 
@@ -149,7 +149,7 @@ Cluster API replaces a control-plane node by adding its successor first, in ever
 
 With one control plane, etcd therefore runs on two members from the new one's promotion until the old one's removal. The API stops while either stalls for longer than etcd's election timeout.
 
-When a roll's new machine is not ready after 20 minutes, the controller sets `ControlPlaneRollStalled` on the Cluster, with whether the API still answers. Recovery resets etcd to the kept machine's own database ([troubleshooting.md](troubleshooting.md#one-control-plane-its-roll-stalled)).
+When a roll has run 20 minutes without its new machine ready, the controller sets `ControlPlaneRollStalled` on the Cluster, with whether the API still answers. The roll is timed from its start, also while the health check keeps replacing its new machine. Recovery resets etcd to the kept machine's own database ([troubleshooting.md](troubleshooting.md#one-control-plane-its-roll-stalled)).
 
 RKE2's and k3s's providers remove the old server's etcd member while that server still runs. Their servers' units do not start once etcd has left its tombstone in their data directory, so a removed server never joins etcd again.
 
@@ -204,6 +204,18 @@ A workload cluster's cloud controller manager and CSI plugin controller reach Pr
   - A token whose secret is lost is replaced with its user, which the controller creates again with Kubehenge's groups and rights. A user in a group that Kubehenge did not give it is left as it is, and so is one holding a permission the controller can see (on the cluster's pool and storages). The cluster's error then names what to take away. Proxmox VE hides permissions on other paths from the controller, so a replacement drops those. To give a cluster's user more rights, add it to a group of your own. A realm that asks for a second factor also stops the replacement.
 - **A volume owner VM**, in the pool, never started. The CSI plugin creates volumes under its VMID, so only this cluster's token may attach them.
   - Deleting the cluster deletes its volumes.
+
+### VM firewall
+
+Kubehenge's controller writes each cluster VM's Proxmox VE firewall, with its own token. A reconciler keyed by the ProxmoxMachine does it, since that carries the VM ID right after the clone, which a Machine does not. It runs under leader election.
+
+- **What it writes.** Two IPSets, `kubehenge` for the cluster's own sources and `kubehenge-lb` for its load-balancer addresses, then the rules, the VM's firewall options and `firewall=1` on every interface, in that order. It reads the five first and writes only what differs. The rules are those of [clusters.md](clusters.md#firewall), with tcp/50000 on Talos.
+- **When.** Within seconds of capmox's network write, which is before the VM serves. A replaced VM gets it again. Nothing is kept between passes, so a restart or a retry is safe. The controller asks again every 5 seconds until a VM is complete and running, and every minute after.
+- **Only its own.** A VM ID now held by a VM of another pool or name is never written. The Machine gets `FirewallNotWritten` with reason `VMNotMachines`. Rules that others add stay below Kubehenge's block. A cluster whose firewall is off loses Kubehenge's rules and IPSets and nothing else.
+- **Set back.** An edit of a complete VM's firewall is set back, with a `FirewallSetBack` event on the Cluster.
+- **When it cannot write.** After a minute the Machine gets `FirewallNotWritten` with Proxmox VE's answer, and the Cluster one warning per cause. The next full write clears it.
+- **A change reaches running nodes.** The firewall variable and `securityGroups` change no machine template, so no node is replaced.
+- **Rights.** `VM.Config.Network` on the workload pool, and `SDN.Use` on each workload bridge or VNet through the `cluster-api-network` role.
 
 ### Deleting volumes
 
@@ -394,7 +406,7 @@ Each node OS is a family in `pkg/templates`, which holds its image source, signa
 
 #### A cluster's node OS
 
-`GeneratePatches` points each machine template at the cluster's node OS's template line (the tag `os-<family>-<release>`). It has RKE2 and k3s start with SELinux. Clones keep their template's CPU type. Changing the variable rolls the nodes as an upgrade does.
+`GeneratePatches` points each machine template at the cluster's node OS's template line (the tag `<distribution>-<family>-<release>`, such as `rke2-almalinux-10`). It has RKE2 and k3s start with SELinux. Clones keep their template's CPU type. Changing the variable rolls the nodes as an upgrade does.
 
 The controller places a cluster only on the online nodes whose CPU reaches its node OS's level (read from each node's CPU flags). It places a Talos cluster on those that reach `x86-64-v2`, the CPU type of Talos's templates. Its admission webhook refuses a node OS none of the cluster's nodes can run, or one that is not released.
 
@@ -1298,9 +1310,9 @@ One Terraform/OpenTofu apply, or the appliance, creates a small management clust
 
 The appliance (`appliance/install.sh`) checks everything it downloads against checksums it carries. It creates an unprivileged Debian container with a certificate from the Proxmox VE cluster's own CA. The interface runs as an unprivileged user on ports 443 and 8443 (the shared Headlamp).
 
-Its first-run page runs the `management-cluster/` module with OpenTofu on the administrator's session, whose ticket and CSRF token reach OpenTofu through its environment only. OpenTofu installs the module's providers from the release archive alone, checked against the module's lock file. The state is encrypted with a key derived from a passphrase nothing stores. Every later apply asks for it again, unless automatic upgrades of the management cluster are on ([Upgrades](#upgrades)).
+Its first-run page runs the `management-cluster/` module with OpenTofu on the administrator's session, whose ticket and CSRF token reach OpenTofu through its environment only. OpenTofu installs the module's providers from the release archive alone, checked against the module's lock file. The state is encrypted with a random key the appliance makes and keeps beside it, readable by root alone. An administrator may require a passphrase instead, which seals the key and deletes the kept copy.
 
-The management cluster's admin kubeconfig and talosconfig stay inside that state. An administrator can open the state with the passphrase on the Administration page, and every download is logged.
+The management cluster's admin kubeconfig and talosconfig stay inside that state. An administrator can open the state on the Administration page, and every download is logged.
 
 ### What the installer does
 
@@ -1410,9 +1422,9 @@ Runs of the management-cluster module, the updater and `install.sh --upgrade` sh
 
 ### The management cluster on its own
 
-An apply needs the state passphrase and a Proxmox VE credential that can create users, roles, ACLs and VMs. The appliance keeps neither by default.
+An apply needs the state's key and a Proxmox VE credential that can create users, roles, ACLs and VMs. The appliance keeps the key, unless a passphrase is required, and no credential by default.
 
-With automatic upgrades of the management cluster on, the appliance keeps the passphrase and an API token of its own Proxmox VE user. That user, `kubehenge-upgrader@pve`, holds the Administrator role on `/`.
+With automatic upgrades of the management cluster on, the appliance keeps the passphrase, where one is required, and an API token of its own Proxmox VE user. That user, `kubehenge-upgrader@pve`, holds the Administrator role on `/`.
 
 Both are in a file only the interface's user and root can read. They are sealed with a key on a volume of the container that Proxmox VE's backups leave out, so no backup holds what opens them.
 

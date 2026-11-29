@@ -588,11 +588,25 @@ inventory() {
     sort "${work}/inventory"
 }
 
+# delete_backups <vmid>: deletes the guest's backups in this node's storages. Proxmox VE keeps them
+# when it destroys the guest, and the appliance's daily backup job may have taken one during a test.
+delete_backups() {
+    node=$(hostname)
+    list '.[] | select(.active == 1) | .storage' "/nodes/${node}/storage" --enabled 1 --content backup > "${work}/backup-storages"
+    while read -r storage; do
+        list '.[] | .volid' "/nodes/${node}/storage/${storage}/content" --content backup --vmid "$1" > "${work}/backups"
+        while read -r volume; do
+            pvesm free "${volume}" < /dev/null
+        done < "${work}/backups"
+    done < "${work}/backup-storages"
+}
+
 # management_credentials: fetches the management cluster's admin kubeconfig through the interface
 # and keeps its certificates in $work for management_get; $management_api is the cluster's API
 # address.
 management_credentials() {
-    asked=$(jq -nc --arg p "${passphrase}" '{name: "kubeconfig", passphrase: $p}')
+    # No passphrase: the appliance keeps the state's key unless one is required.
+    asked='{"name": "kubeconfig"}'
     expect 200 "the management cluster's admin kubeconfig" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup/credential" "${asked}"
     cp "${work}/body" "${work}/management.kubeconfig"
     kubeconfig_field certificate-authority-data | base64 -d > "${work}/management-ca.crt"

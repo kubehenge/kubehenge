@@ -34,6 +34,7 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 	"github.com/kubehenge/kubehenge/pkg/release"
+	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
 // Accounts is what the interface asks Proxmox VE, as the signed-in user.
@@ -89,6 +90,7 @@ type Guests interface {
 	VMLoad(ctx context.Context, t *pve.Ticket, node string, vmid int) ([]pve.LoadPoint, error)
 	Templates(ctx context.Context, t *pve.Ticket, pool string) ([]pve.Member, error)
 	BackupCovers(ctx context.Context, t *pve.Ticket, vmid int) (bool, error)
+	AddApplianceBackup(ctx context.Context, t *pve.Ticket, vmid int) (string, error)
 	ApplianceID(ctx context.Context, t *pve.Ticket, hint int, macs []string) (int, map[string]string, error)
 	NodeTime(ctx context.Context, t *pve.Ticket, node string) (time.Time, error)
 }
@@ -97,6 +99,7 @@ type Guests interface {
 // module does not.
 type Removals interface {
 	DeleteVM(ctx context.Context, t *pve.Ticket, node string, vmid int) error
+	StopVM(ctx context.Context, t *pve.Ticket, node string, vmid int) error
 	RebootVM(ctx context.Context, t *pve.Ticket, node string, vmid int) error
 	ReleaseHA(ctx context.Context, t *pve.Ticket, prefix string) error
 }
@@ -154,6 +157,9 @@ type Server struct {
 	// TalosReleases lists the Talos releases this Kubehenge pins. Nil offers only those the
 	// template pool has.
 	TalosReleases func(ctx context.Context) ([]string, error)
+	// Signatures refuses a kubeadm template of a Kubernetes release whose images carry no
+	// signature of Kubernetes' release before its build starts. Nil leaves that to the build.
+	Signatures *templates.ReleaseSignatures
 	// TalosClock asks a Talos node whether its clock is synced, for the Health page. Nil asks the
 	// node's Talos API.
 	TalosClock provisioner.TalosClockProbe
@@ -328,6 +334,7 @@ func (s *Server) applianceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/setup/credential", s.signedIn(s.credential))
 	mux.HandleFunc("POST /api/setup/remove", s.signedIn(s.remove))
 	mux.HandleFunc("POST /api/setup/take-over", s.signedIn(s.takeOver))
+	mux.HandleFunc("PUT /api/setup/state-passphrase", s.signedIn(s.statePassphrase))
 	mux.HandleFunc("GET /api/setup/health", s.signedIn(s.managementHealth))
 	mux.HandleFunc("GET /api/appliance/certificate", s.signedIn(s.showCertificate))
 	mux.HandleFunc("PUT /api/appliance/certificate", s.signedIn(s.uploadCertificate))
@@ -339,6 +346,7 @@ func (s *Server) applianceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/appliance/certificate/acme/order", s.signedIn(s.orderACME))
 	mux.HandleFunc("GET /api/appliance/certificate/acme/providers", s.signedIn(s.acmeProviders))
 	mux.HandleFunc("GET /api/appliance/reboot-ready", s.signedIn(s.rebootReady))
+	mux.HandleFunc("POST /api/appliance/backup-job", s.signedIn(s.addApplianceBackup))
 	mux.HandleFunc("GET /api/appliance/upgrades", s.signedIn(s.upgradesStatus))
 	mux.HandleFunc("POST /api/appliance/upgrades", s.signedIn(s.upgrade))
 	mux.HandleFunc("PUT /api/appliance/upgrades/settings", s.signedIn(s.upgradeSettings))

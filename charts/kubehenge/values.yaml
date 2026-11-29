@@ -73,9 +73,12 @@ interface:
 # What clusters may use on Proxmox VE: the storages for their disks and volumes, and the bridges
 # their nodes attach to, which the management cluster's Cluster API token has rights on. The
 # ClusterClasses refuse any other; empty lists leave the choice to Proxmox VE's own checks.
+# bridgePaths are the bridges' access-control paths, such as /sdn/zones/localnetwork/vmbr0,
+# where the controller's token needs SDN.Use to set its VMs' interface firewall flag.
 clusters:
   storages: []
   bridges: []
+  bridgePaths: []
 
 # OpenID Connect providers every new cluster's API server trusts unless the cluster names its own
 # (its oidc variable): a list of {issuerURL, clientID, usernameClaim, usernamePrefix, groupsClaim,
@@ -126,6 +129,14 @@ proxy:
   secret: ""
   ca: false
   caSecret: ""
+  # The management side's proxy as the nodes of a cluster that sets no egressProxy of its own take
+  # it, as the add-ons do: url without credentials, since node files are plain text, noProxy, its
+  # exceptions, and caBundle, the PEM authority of a proxy that re-signs TLS. Empty, those nodes go
+  # direct. The management-cluster module fills it in.
+  clusterDefault:
+    url: ""
+    noProxy: []
+    caBundle: ""
 
 # Mirrors of the chart repositories, by repository host, such as ghcr.io. Every chart a cluster
 # installs is fetched from the mirror of its host, which serves the same charts under the same

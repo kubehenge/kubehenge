@@ -1329,18 +1329,31 @@ func (a *demoAccounts) Templates(context.Context, *pve.Ticket, string) ([]pve.Me
 
 func (*demoAccounts) BackupCovers(context.Context, *pve.Ticket, int) (bool, error) { return true, nil }
 
+func (*demoAccounts) AddApplianceBackup(context.Context, *pve.Ticket, int) (string, error) {
+	return "", nil
+}
+
 func (*demoAccounts) ApplianceID(_ context.Context, _ *pve.Ticket, hint int, _ []string) (int, map[string]string, error) {
 	return hint, nil, nil
 }
 
 func (*demoAccounts) DeleteVM(context.Context, *pve.Ticket, string, int) error { return errDemo }
 
+func (*demoAccounts) StopVM(context.Context, *pve.Ticket, string, int) error   { return errDemo }
 func (*demoAccounts) RebootVM(context.Context, *pve.Ticket, string, int) error { return errDemo }
 
 func (*demoAccounts) ReleaseHA(context.Context, *pve.Ticket, string) error { return errDemo }
 
-func (*demoAccounts) CreateAdministratorToken(context.Context, *pve.Ticket, string, string, string) (string, error) {
+func (*demoAccounts) CheckAccessControl(context.Context, *pve.Ticket) error { return errDemo }
+
+func (*demoAccounts) CreateUpgrader(context.Context, *pve.Ticket, *pve.Upgrader) (string, error) {
 	return "", errDemo
 }
 
+func (*demoAccounts) GrantUpgrader(context.Context, *pve.Ticket, *pve.Upgrader) error { return errDemo }
+
+func (*demoAccounts) RevokeToken(context.Context, string) error { return errDemo }
+
 func (*demoAccounts) DeleteUser(context.Context, *pve.Ticket, string) error { return errDemo }
+
+func (*demoAccounts) DeleteRoles(context.Context, *pve.Ticket, []string) error { return errDemo }

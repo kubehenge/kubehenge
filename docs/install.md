@@ -179,8 +179,9 @@ To check the script itself before running it, see [Verifying a release](releasin
 | `--dry-run` | off | Prints what would be installed and changes nothing. |
 | `--keep-failed` | off | Keeps a failed install's container for inspection. |
 | `--pve-entry` or `--no-pve-entry` | asked | Whether to add the Proxmox VE interface entry to this node ([below](#the-proxmox-ve-interface-entry)). Run without a terminal, it leaves the entry out. |
-| `--upgrade --ctid <id>` | | Upgrades an installed appliance instead ([upgrading.md](upgrading.md#from-the-proxmox-ve-shell)). |
-| `--certificate --ctid <id>` | | Replaces the interface's certificate of an installed appliance instead ([details](upgrading.md#the-interfaces-certificate)). |
+| `--no-backup-job` | off | Adds no Proxmox VE backup job for the appliance. Otherwise the install and `--upgrade` add a daily one where no job includes the container ([details](install-settings.md#back-up-the-appliance)). |
+| `--upgrade` | | Upgrades the cluster's appliance instead ([upgrading.md](upgrading.md#from-the-proxmox-ve-shell)). Where an appliance exists, `install.sh` without options upgrades it. |
+| `--certificate` | | Replaces the interface's certificate of the cluster's appliance instead ([details](upgrading.md#the-interfaces-certificate)). |
 
 ### What it does
 
@@ -237,7 +238,7 @@ On the node:
 1. Make the node's name resolve to it first. glibc puts IPv6 first even from `/etc/hosts`, so list only the IPv4 address for the name there, or raise IPv4's precedence in `/etc/gai.conf`.
 2. Run `pvecm updatecerts --force`, then `systemctl restart pveproxy`.
 
-A certificate of your own that lists the address works as well (**System**, **Certificates** of the node). Then run `install.sh --upgrade --ctid <id> --proxmox-url https://<address>:8006`.
+A certificate of your own that lists the address works as well (**System**, **Certificates** of the node). Then run `install.sh --upgrade --proxmox-url https://<address>:8006`.
 
 #### The CA
 
@@ -283,7 +284,7 @@ Session lengths and sign-in limits are under [Sessions](architecture.md#sessions
 
 On first sign-in, an administrator sees the setup page. It creates the management cluster with the `management-cluster/` module and OpenTofu, inside the appliance.
 
-The page goes through five steps: **Placement**, **Network**, **Clusters**, **Services** and **Passphrase**. Administration shows the same settings on one page, with one section per step.
+The page goes through four steps: **Placement**, **Network**, **Clusters** and **Services**. A **Passphrase** step follows only where the state needs [one](#requiring-a-passphrase). Administration shows the same settings on one page, with one section per step.
 
 ### What the page fills in
 
@@ -306,7 +307,7 @@ Proxmox VE checks the privileges of every call the run makes. Anyone without the
 
 The run acts with your own Proxmox VE session, with no administrator token created. The interface renews your ticket and hands it to OpenTofu through its environment only, never storing it. A ticket lasts two hours, and the run has to finish within them.
 
-The one exception is automatic upgrades of the management cluster, off by default. With them on, the appliance keeps the state passphrase and an Administrator token of a user of its own ([upgrading.md](upgrading.md#automatically-after-kubehenge)).
+The one exception is automatic upgrades of the management cluster, off by default. With them on, the appliance keeps an Administrator token of a user of its own ([upgrading.md](upgrading.md#automatically-after-kubehenge)).
 
 #### Administration
 
@@ -349,7 +350,7 @@ They also bring the warnings about the [backup](install-settings.md#back-up-the-
 | Time servers | NTP servers the nodes keep their clocks with, as host names or addresses separated by commas. Empty keeps Talos's default public servers. |
 | Site: Registry mirrors | `registry=endpoint`, one per line, such as `ghcr.io=https://mirror.example.org:5000`. The management cluster's nodes try them before the registry itself. They cover images, not charts. |
 | Site: Chart mirrors, Chart mirror certificate | `host=address`, one per line, such as `ghcr.io=oci://registry.example.org/ghcr`. Clusters fetch that host's charts from the address, and trust the certificate authority (PEM) for it. See [Mirroring the charts](clusters.md#mirroring-the-charts). |
-| Site: Site CA | PEM certificates. The management cluster's nodes and downloads (OpenTofu, providers, charts, template builds) trust it, with or without a proxy. Other clusters' nodes, the release mirror, backup targets and identity providers trust it unless they name another. Proxmox VE downloads the Talos image and the templates' base images with each node's own trust store. Add the CA to every Proxmox VE node. Paste the root of an inspection device. Setup and save read the chain each host presents and name any certificate that breaks it. A chain counts as public only when one of the public roots Talos ships signs it. The appliance container's own trust store does not count, so a root your organisation installed there still has to be in the Site CA. The message names the root the chain ends at with its SHA-256 fingerprint, and Setup adds a presented root to the field on one click. The hosts are the Talos image factory, the registries (or their https mirrors), Sigstore's TUF repository and an https release mirror with no CA of its own. The nodes also get a copy of the root under the name a certificate gives it, since Go-based clients refuse a chain that curl accepts when the name is encoded differently. The saved Site CA stays as pasted. The proxy's certificate gets the same check. |
+| Site: Site CA | PEM certificates. The management cluster's nodes and downloads (OpenTofu, providers, charts, template builds) trust it, with or without a proxy. Other clusters' nodes, the release mirror, backup targets and identity providers trust it unless they name another. Proxmox VE downloads the Talos image and the templates' base images with each node's own trust store. Add the CA to every Proxmox VE node. Paste the root of an inspection device. Setup and save read the chain each host presents and name any certificate that breaks it. A chain counts as public only when one of the public roots Talos ships signs it. The appliance container's own trust store does not count, so a root your organisation installed there still has to be in the Site CA. The message names the root the chain ends at with its SHA-256 fingerprint, and Setup adds a presented root to the field on one click. The hosts are the Talos image factory, the registries (or their https mirrors), Sigstore's TUF repository and an https release mirror with no CA of its own. The nodes also get a copy of the root under the name a certificate gives it, and of an intermediate a certificate names in other bytes, since Go-based clients refuse a chain that curl accepts when the name is encoded differently. A copy of an intermediate expires with the root. The saved Site CA stays as pasted. The proxy's certificate gets the same check. |
 | Site: Time zone | An IANA time zone, such as `Europe/Berlin`. Schedules and upgrade windows that name none use it. Empty leaves them in UTC. |
 | Site: VM ID range | Such as `100000-100999`. New clusters' VMs and the VM templates take their IDs from it. Empty takes Proxmox VE's next free ID. Keep it clear of the management VMs' IDs ([details](install-settings.md#management-cluster-vm-ids)). |
 | Site: Release mirror, Release mirror certificate | An `https://` or `http://` address, such as `https://mirror.example.org/github`. RKE2 and k3s nodes download their release from it in place of GitHub, and trust the certificate authority (PEM) for it. See [Mirroring the releases](clusters.md#mirroring-the-releases). |
@@ -384,7 +385,7 @@ They also bring the warnings about the [backup](install-settings.md#back-up-the-
 | Backup targets | S3 stores for the clusters' Velero backups and etcd snapshots, for clusters that switch either on ([details](install-settings.md#backup-targets)). A changed target reaches the clusters that back up to it within ten minutes. One taken away leaves their Velero as it is. |
 | etcd restores | Off by default. The interface then shows the steps to restore a cluster's etcd by hand. When on, Kubehenge restores it itself through the VMs' guest agents ([details](install-settings.md#etcd-restores)). |
 
-The **Passphrase** step asks twice for the [state passphrase](#the-state-passphrase), which encrypts the management cluster's state on the appliance.
+The setup asks for no passphrase. The appliance makes the [key](#the-states-key) that encrypts the management cluster's state.
 
 Once the management cluster runs, these stay as they are ([upgrading.md](upgrading.md#in-the-appliance)):
 
@@ -401,13 +402,15 @@ The appliance keeps the module's other settings at their defaults:
 - Its nodes have 4 vCPUs, 4 GiB of memory and a 32 GB disk.
 - It creates the pools `kubehenge` (clusters), `kubehenge-templates` (VM templates) and `kubehenge-management` (its own VMs).
 
-### The state passphrase
+### The state's key
 
-The management cluster's state holds its secrets, among them its admin kubeconfig and talosconfig. The appliance encrypts it with a key derived from the passphrase, which is at least 16 printable characters on one line. It is not stored, unless automatic upgrades of the management cluster are switched on ([upgrading.md](upgrading.md#automatically-after-kubehenge)).
+The management cluster's state holds its secrets, among them its admin kubeconfig and talosconfig. The appliance encrypts it with a random key it makes at setup. It keeps the key beside the state, readable by root alone, so the appliance's own backups hold it too. Every apply, repair access and removal opens the state with it. Proxmox VE privileges are then the only check.
 
-Every later apply, the repair access on the Administration page and removal ask for it again. Without it the state cannot be read. Keep it in a password manager.
+An appliance set up by an earlier release asks for its passphrase once more. It then keeps that passphrase as the state's key and asks for none.
 
-A first run that failed part of the way keeps its state, which records what it made. The next try asks once for that run's passphrase rather than a new one. After a [removal](uninstalling.md#in-the-appliance) the emptied state goes, and the next setup chooses a passphrase afresh.
+#### Requiring a passphrase
+
+Under **Administration**, **Appliance**, **State passphrase**, **Require a passphrase** seals the key with a passphrase of at least 16 printable characters and deletes the kept copy. In the appliance's shell, run `kubehenge appliance state-passphrase --require`. Every apply, repair access, restore and removal then asks for the passphrase, and a wrong one is refused. Automatic upgrades of the management cluster then store it. An export holds the sealed key. Switching it off asks for the passphrase once and keeps the key again.
 
 #### Losing the passphrase
 
@@ -415,7 +418,7 @@ A lost passphrase cannot be recovered. The management cluster and every cluster 
 
 ### The management cluster's credentials
 
-The management cluster's admin kubeconfig and talosconfig hold client certificates that last a year. Only an apply in their last month renews them, since only the passphrase opens the state. The interface warns administrators 30 days before they run out. Apply the settings in **Administration** to renew them.
+The management cluster's admin kubeconfig and talosconfig hold client certificates that last a year. Only an apply in their last month renews them. The interface warns administrators 30 days before they run out. Apply the settings in **Administration** to renew them.
 
 ### While it runs
 

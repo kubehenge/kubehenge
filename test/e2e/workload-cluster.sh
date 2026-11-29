@@ -92,6 +92,9 @@
 # KUBEHENGE_E2E_REGISTRY, when set, is the plain-HTTP registry the controller's image under test was
 # pushed to by its ghcr.io path. Every cluster's nodes pull ghcr.io's images from it first, through
 # the cluster's registryMirrors, for the CSI proxy that runs from that image.
+# KUBEHENGE_E2E_NODE_PROXY_URL, when set, is the proxy the cluster's nodes and add-ons go through
+# (egressProxy), with KUBEHENGE_E2E_NO_PROXY's exceptions, as a user sets it where the management
+# side's proxy asks for credentials. Unset, they take the management side's proxy.
 # KUBEHENGE_E2E_TALOS_VERSION and KUBEHENGE_E2E_TALOS_UPGRADE are, for kubehenge-talos, the Talos
 # release the cluster starts on and a newer one its nodes are upgraded to in place, both with a
 # template in the template pool. Talos has no SSH, no systemd and no guest agent that runs commands:
@@ -499,6 +502,20 @@ if [ -n "${KUBEHENGE_E2E_CNI:-}" ]; then
     cni_variable=$(printf '      - name: cni\n        value: %s\n' "${KUBEHENGE_E2E_CNI}")
 fi
 talos_variable=
+# Every cluster's CSI plugin runs Kubehenge's proxy from Kubehenge's own image, which ghcr.io holds
+# only once released. The cluster's registryMirrors, as a user sets them, send ghcr.io's pulls to the
+# registry this build was pushed to first, and ghcr.io serves the rest.
+# Unset, the nodes take the management side's proxy, its exceptions and its authority. The
+# exceptions hold the lab's networks, and so the registry above, which the nodes reach past the proxy.
+site_proxy=
+if [ -n "${KUBEHENGE_E2E_NODE_PROXY_URL:-}" ]; then
+    exceptions=$(printf '%s' "${KUBEHENGE_E2E_NO_PROXY:?}" | jq -Rc 'split(",")')
+    site_proxy=$(printf '      - name: egressProxy\n        value: {url: "%s", noProxy: %s}\n' "${KUBEHENGE_E2E_NODE_PROXY_URL}" "${exceptions}")
+fi
+own_registry=
+if [ -n "${KUBEHENGE_E2E_REGISTRY:-}" ]; then
+    own_registry=$(printf '      - name: registryMirrors\n        value: [{registry: ghcr.io, endpoints: ["http://%s"]}]\n' "${KUBEHENGE_E2E_REGISTRY}")
+fi
 node_os=
 # node_release is the node OS word without its family, and without -fips.
 node_release=
@@ -622,6 +639,7 @@ ${network_families}
 ${cni_variable}
 ${talos_variable}
 ${own_registry}
+${site_proxy}
 ${release_mirror}
       - name: oidc
         value: ${oidc}
@@ -810,6 +828,30 @@ if [ "${distribution}" = talos ]; then
     done
     datacenter_firewall "${datacenter_before}"
 fi
+
+step "every VM has Kubehenge's firewall rules for the serving ports, tcp/50000 on Talos alone"
+# vm_serving_ports: the ports of the VM's rules that Kubehenge wrote, as proto/port, sorted.
+vm_serving_ports() {
+    pve_get "nodes/$1/qemu/$2/firewall/rules" |
+        jq -c '[.data[] | select(.comment // "" | startswith("kubehenge:")) | "\(.proto // "")/\(.dport // .["icmp-type"] // .dest // .source)"]'
+}
+# serving_rules: whether every machine's VM holds the rules for the API, ingress, the NodePorts and
+# ICMP echo of both families, and Talos's API port exactly when the distribution is Talos.
+# shellcheck disable=SC2310 # polled; a failed read is the poll's answer.
+serving_rules() {
+    for pm in $(kubectl -n "${ns}" get proxmoxmachines -l "cluster.x-k8s.io/cluster-name=${name}" -o jsonpath='{.items[*].metadata.name}'); do
+        pm_node=$(kubectl -n "${ns}" get proxmoxmachine "${pm}" -o jsonpath='{.status.proxmoxNode}')
+        pm_vmid=$(kubectl -n "${ns}" get proxmoxmachine "${pm}" -o jsonpath='{.spec.virtualMachineID}')
+        [ -n "${pm_node}" ] && [ -n "${pm_vmid}" ] || return 1
+        rules=$(vm_serving_ports "${pm_node}" "${pm_vmid}") || return 1
+        seen="${pm}: ${rules}"
+        printf '%s' "${rules}" | jq -e --arg d "${distribution}" 'index("tcp/6443") and index("tcp/80") and index("tcp/443") and
+            index("tcp/30000:32767") and index("udp/30000:32767") and index("icmp/echo-request") and
+            index("ipv6-icmp/echo-request") and ((index("tcp/50000") != null) == ($d == "talos"))' > /dev/null || return 1
+    done
+    seen=
+}
+until_true 120 "every VM's serving-port rules" serving_rules
 
 step "Kubehenge reports the cluster reconciled and its machines settled"
 # cluster_condition <type> <status> <reason>: whether the Cluster has the condition so.

@@ -45,12 +45,16 @@ Every `tofu` the `Makefile` and the end-to-end tests run installs the module's p
 
 ### The firewall checks
 
+`make e2e-workload-cluster` also checks every class's VMs for the serving-port rules, with tcp/50000 on Talos alone.
+
 `make e2e-control-plane-ha` runs its cluster behind the class's default firewall and a security group that lets in SSH. It checks that:
 
 - The runner reaches the API and a NodePort, and the kubelet's port is dropped for it.
 - Every VM holds the serving-port rules and its load-balancer IPSet.
 - A pod reaches a pod on another node.
 - A changed firewall source reaches every running VM's IPSet without replacing one.
+- An administrator's edits of one VM's firewall are set back within 90 seconds, with no machine replaced: a Kubehenge rule disabled, the VM's firewall switched off, an IPSet entry removed and `firewall=1` taken off `net0`. A rule of the test's own stays.
+- A change of `securityGroups` follows in every VM's rules without replacing one.
 - With the datacenter firewall off, the cluster gets `FirewallInactive`, which clears once it is back on.
 - The ProxmoxCluster is deleted before the Cluster, as a namespace delete can do it.
 - Nothing is left, the group included.
@@ -95,7 +99,7 @@ Cluster API's Cluster and ClusterClass webhooks and ClusterClass controller run 
    - With the settings' `headlampActions` it offers the Helm app catalog and the Prometheus charts it ships.
    - It refuses a chart from a path on the appliance, a Helm repository over HTTP and a port forward.
 7. Log out of a cluster in it as its frontend does, which clears the token cookie, then open the cluster again from the interface's link. The logout is refused to those who do not see the cluster and to a request from another origin or none.
-8. Back the management cluster's etcd up into an S3 store served on the node, refused to a user without privileges and with a wrong passphrase. A scheduled snapshot and one asked for are stored encrypted and listed.
+8. Back the management cluster's etcd up into an S3 store served on the node, refused to a user without privileges and, once a passphrase is required, to a wrong one. A scheduled snapshot and one asked for are stored encrypted and listed.
 9. Restore the newer snapshot from the appliance's shell with `kubehenge appliance`, which refuses a wrong passphrase as the interface does. A Secret made since is gone and the ClusterClasses are there.
 10. Show the backups, list and take a snapshot and show the upgrades with `kubehenge appliance`. A user without privileges is refused in the interface's words.
 11. Switch automatic upgrades of the management cluster on, refused with a wrong passphrase, which makes their Proxmox VE user. Switch them off, which removes it, then on again.
@@ -333,8 +337,8 @@ Four options put the guests behind mitmproxy (`test/e2e/ci/egress.sh`). The appl
 
 - `+tls-inspection`: nft redirects the guests' port 443 to mitmproxy in transparent mode, which re-signs each connection with an intermediate and sends it in the chain. The Site CA is the root alone, whose name the intermediate gives in another string encoding (`test/e2e/tlsca`). Plain HTTP and DNS go as before.
 - `+tls-inspection-recovery`: the appliance's own store holds a copy of the proxy's root that Go links its intermediate to. A Site CA of another root must be refused before any Apply, naming the root. The first setup then lacks the Site CA and must fail with the interface naming a certificate a node rejected. The same setup with the CA then finishes with no node touched.
-- `+proxy`: nft drops the guests' direct egress, and the only way out is a CONNECT proxy that asks for credentials and only tunnels. Kubehenge's proxy setting names it. Its time server setting names the runner's NTP server on the bridge (`test/e2e/ntp`), since the default one is out of reach.
-- `+proxy-inspecting`: the same with a proxy that re-signs TLS and asks for none. Its CA is the proxy's CA bundle.
+- `+proxy`: nft drops the guests' direct egress, and the only way out is a CONNECT proxy that asks for credentials and only tunnels. Kubehenge's proxy setting names it. Its time server setting names the runner's NTP server on the bridge (`test/e2e/ntp`), since the default one is out of reach. A workload cluster's `egressProxy` takes no credentials, and the management side's proxy is not passed on to its nodes, so the workload test names a second listener of the same proxy that asks for none.
+- `+proxy-inspecting`: the same with a proxy that re-signs TLS and asks for none. Its CA is the proxy's CA bundle. The workload test sets no `egressProxy` or `trustedCAs`, so its nodes take the management side's proxy and CA by default.
 
 A test passes only if mitmproxy's log shows each guest of the path going through it: the appliance and the management nodes, the workload nodes and the template build. The proxy lanes also fail when the proxy was asked for an address inside the lab, which the guests' no-proxy list leaves out, or when the proxy's password appears in a log. The log of a failed lane is in its artifacts as `egress-flows.log`. Every failed lane also keeps the Cluster API operator's provider objects and the log of the Job that waits for them.
 

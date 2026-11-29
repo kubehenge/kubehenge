@@ -29,7 +29,7 @@ export function AdminPage({
 }): JSX.Element {
   switch (view) {
     case "appliance": {
-      return <AppliancePage status={status} running={running} />;
+      return <AppliancePage status={status} running={running} onChanged={onSetupChanged} />;
     }
     case "backups": {
       return (
@@ -55,7 +55,7 @@ export function AdminPage({
     case "certificates": {
       return (
         <section className="panel">
-          <InterfaceCertificate onChanged={onSetupChanged} ctid={status.applianceVMID} />
+          <InterfaceCertificate onChanged={onSetupChanged} />
           <SharedDNS01 />
         </section>
       );

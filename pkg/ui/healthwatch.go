@@ -64,21 +64,41 @@ func watchAttention(c *clusterv1.Cluster, a *attention) {
 }
 
 // addonWaitAttention adds the add-ons the controller holds back: those another install of their
-// software blocks, and those that wait for cert-manager or for a volume.
+// software blocks, and those that wait, with every line of what they wait for.
 func addonWaitAttention(c *clusterv1.Cluster, a *attention) {
 	if cond := trueCondition(c, provisioner.AddonConflictCondition); cond != nil {
 		a.add(severityWarning, sectionAddons, "Add-on conflict", cond.Message, cond.LastTransitionTime.Time)
 	}
 	if cond := trueCondition(c, provisioner.AddonsWaitingCondition); cond != nil {
-		severity, what := severityProgress, "Add-ons wait for cert-manager"
+		severity, what := severityProgress, "Add-ons wait"
 		switch cond.Reason {
+		case provisioner.AddonsWaitingForCertManager:
+			what = "Add-ons wait for cert-manager"
 		case provisioner.AddonsWaitingGatewayAPIMissing:
-			severity = severityWarning
+			severity, what = severityWarning, "Add-ons wait for cert-manager"
 		case provisioner.AddonsWaitingVolumeMissing:
 			severity, what = severityWarning, "Add-ons wait for a volume"
+		case provisioner.AddonsWaitingCredentialMissing:
+			severity, what = severityWarning, "Add-ons wait for a credential"
 		}
 		a.add(severity, sectionAddons, what, cond.Message, cond.LastTransitionTime.Time)
 	}
+	stepAttention(c, a, provisioner.GatewayAPIReadyCondition, "Gateway API")
+	stepAttention(c, a, provisioner.RancherRegisteredCondition, "Rancher registration")
+}
+
+// stepAttention adds a step of the cluster's add-ons whose condition is False, as waiting or
+// failed. A True or absent condition adds nothing.
+func stepAttention(c *clusterv1.Cluster, a *attention, kind, step string) {
+	cond := meta.FindStatusCondition(c.Status.Conditions, kind)
+	if cond == nil || cond.Status != metav1.ConditionFalse {
+		return
+	}
+	severity, what := severityProgress, step+" waits"
+	if cond.Reason == provisioner.GatewayAPIFailedReason || cond.Reason == provisioner.RancherFailedReason {
+		severity, what = severityWarning, step+" failed"
+	}
+	a.add(severity, sectionAddons, what, cond.Message, cond.LastTransitionTime.Time)
 }
 
 // vmAttention adds what the machines' VMs and their Proxmox VE hosts say.

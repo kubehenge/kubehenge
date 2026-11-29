@@ -33,7 +33,7 @@ func (f *fakeAPIReach) APIReach(context.Context) (*pve.APIReach, error) {
 
 // A VM's firewall leaves the nodes' own alone, so the firewall without groups is never held to the
 // lockout check, with the datacenter firewall on or off. Groups are, also while it is off, and they
-// are refused with the firewall off.
+// are refused with the firewall off. An unset firewall is the class's default, on.
 func TestValidatorHoldsOnlySecurityGroupsToTheLockoutCheck(t *testing.T) {
 	t.Parallel()
 	cut := fakeManagement{addresses: []string{"10.0.0.20", "10.3.0.4"}}
@@ -49,6 +49,7 @@ func TestValidatorHoldsOnlySecurityGroupsToTheLockoutCheck(t *testing.T) {
 		{name: "groups while off", firewall: `{"enabled": false}`, groups: `["k8s"]`, refusal: "Security groups need the firewall on"},
 		{name: "groups, datacenter on", firewall: `{"enabled": true}`, groups: `["k8s"]`, datacenter: true, refusal: cutRefusal},
 		{name: "groups, datacenter off", firewall: `{"enabled": true}`, groups: `["k8s"]`, refusal: cutRefusal},
+		{name: "groups, firewall unset", groups: `["k8s"]`, datacenter: true, refusal: cutRefusal},
 	} {
 		hooks, _ := hooksFor(t)
 		hooks.SecurityGroups = &fakeSecurityGroups{groups: []string{"k8s"}, readable: true}
@@ -59,7 +60,9 @@ func TestValidatorHoldsOnlySecurityGroupsToTheLockoutCheck(t *testing.T) {
 		hooks.Endpoint = endpointV4
 		v := &ClusterValidator{Hooks: hooks}
 		c := withSecurityGroups(networkCluster("192.168.1.1", 24), tc.groups)
-		addVariable(c, FirewallVariable, tc.firewall)
+		if tc.firewall != "" {
+			addVariable(c, FirewallVariable, tc.firewall)
+		}
 		_, err := v.ValidateCreate(context.Background(), c)
 		switch {
 		case tc.refusal == "" && err != nil && (strings.Contains(err.Error(), "IPSet management") || strings.Contains(err.Error(), "firewall on")):
@@ -149,7 +152,9 @@ func TestValidatorRefusesSecurityGroupsThatCutTheManagementSideOffTheAPI(t *test
 		hooks.Management = tc.management
 		hooks.Endpoint = endpointV4
 		v := &ClusterValidator{Hooks: hooks}
-		_, err := v.ValidateCreate(context.Background(), withSecurityGroups(networkCluster("192.168.1.1", 24), `["k8s"]`))
+		c := withSecurityGroups(networkCluster("192.168.1.1", 24), `["k8s"]`)
+		addVariable(c, FirewallVariable, `{"enabled": true}`)
+		_, err := v.ValidateCreate(context.Background(), c)
 		switch {
 		case tc.refusal == "" && err != nil && strings.Contains(err.Error(), "IPSet management"):
 			t.Errorf("%s: refused: %v", tc.name, err)
@@ -175,7 +180,9 @@ func TestValidatorChecksTheFamiliesOfTheEndpoint(t *testing.T) {
 		hooks.Management = fakeManagement{addresses: []string{"2001:db8:1::30", "2001:db8:2::4", "10.9.0.4"}}
 		hooks.Endpoint = tc.endpoint
 		v := &ClusterValidator{Hooks: hooks}
-		_, err := v.ValidateCreate(context.Background(), withSecurityGroups(networkCluster("192.168.1.1", 24), `["k8s"]`))
+		c := withSecurityGroups(networkCluster("192.168.1.1", 24), `["k8s"]`)
+		addVariable(c, FirewallVariable, `{"enabled": true}`)
+		_, err := v.ValidateCreate(context.Background(), c)
 		switch {
 		case tc.refusal == "" && err != nil && strings.Contains(err.Error(), "IPSet management"):
 			t.Errorf("%s: refused: %v", tc.name, err)

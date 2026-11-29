@@ -2,15 +2,25 @@ import type { JSX } from "react";
 
 import { ApplianceUpgrades } from "./ApplianceUpgrades";
 import { Credentials } from "./Credentials";
+import { RequirePassphrase } from "./StatePassphrase";
 import type { SetupStatus } from "./types";
 
 /** AppliancePage is Administration's page of the appliance itself. */
-export function AppliancePage({ status, running }: { status: SetupStatus; running: boolean }): JSX.Element {
+export function AppliancePage({
+  status,
+  running,
+  onChanged,
+}: {
+  status: SetupStatus;
+  running: boolean;
+  onChanged: () => void;
+}): JSX.Element {
   return (
     <>
       <section className="panel columns">
         <ApplianceUpgrades />
         <Credentials running={running} />
+        <RequirePassphrase status={status} onChanged={onChanged} />
       </section>
       {status.proxmoxInsecure === true && (
         <section className="panel">
@@ -21,9 +31,7 @@ export function AppliancePage({ status, running }: { status: SetupStatus; runnin
           </dl>
           <p>To switch it on, run this on the Proxmox VE node, then apply the management cluster again.</p>
           <p>
-            <code>
-              sh install.sh --upgrade --ctid {status.applianceVMID ?? "<appliance ID>"} --proxmox-ca &lt;file&gt;
-            </code>
+            <code>sh install.sh --upgrade --proxmox-ca &lt;file&gt;</code>
           </p>
         </section>
       )}

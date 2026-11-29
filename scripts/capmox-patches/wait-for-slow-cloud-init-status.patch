@@ -1,0 +1,63 @@
+diff --git a/pkg/proxmox/goproxmox/api_client.go b/pkg/proxmox/goproxmox/api_client.go
+index 4e479dc..4e427ca 100644
+--- a/pkg/proxmox/goproxmox/api_client.go
++++ b/pkg/proxmox/goproxmox/api_client.go
+@@ -402,7 +402,8 @@ func (c *APIClient) CloudInitStatus(ctx context.Context, vm *proxmox.VirtualMach
+ 		return false, errors.Wrap(err, "unable to get cloud-init status")
+ 	}
+ 
+-	status, err := vm.WaitForAgentExecExit(ctx, pid, 2)
++	// cloud-init status can take several seconds on a busy guest.
++	status, err := vm.WaitForAgentExecExit(ctx, pid, 10)
+ 	if err != nil {
+ 		return false, errors.Wrap(err, "unable to wait for agent exec")
+ 	}
+diff --git a/pkg/proxmox/goproxmox/api_client_test.go b/pkg/proxmox/goproxmox/api_client_test.go
+index bf52aa9..c5a4c6c 100644
+--- a/pkg/proxmox/goproxmox/api_client_test.go
++++ b/pkg/proxmox/goproxmox/api_client_test.go
+@@ -22,6 +22,7 @@ import (
+ 	"net/http"
+ 	"net/url"
+ 	"testing"
++	"time"
+ 
+ 	"github.com/go-logr/logr"
+ 	"github.com/jarcoal/httpmock"
+@@ -885,3 +886,36 @@ func TestProxmoxAPIClient_CloudInitStatus(t *testing.T) {
+ 		})
+ 	}
+ }
++
++func TestProxmoxAPIClient_CloudInitStatusSlowGuest(t *testing.T) {
++	client := newTestClient(t)
++
++	httpmock.RegisterResponder(http.MethodGet, `=~/nodes/pve/status`,
++		newJSONResponder(200, proxmox.Node{Name: "pve"}))
++	httpmock.RegisterResponder(http.MethodGet, `=~/nodes/pve/qemu/1111/status/current`,
++		newJSONResponder(200, proxmox.VirtualMachine{VMID: 1111, Name: "legit-worker", Node: "pve"}))
++	httpmock.RegisterResponder(http.MethodGet, `=~/nodes/pve/qemu/1111/config`,
++		newJSONResponder(200, proxmox.VirtualMachineConfig{Name: "legit-worker"}))
++
++	vm, err := client.GetVM(context.Background(), "pve", 1111)
++	require.NoError(t, err)
++
++	httpmock.RegisterResponder(http.MethodGet, `=~/nodes/pve/qemu/1111/agent/get-osinfo`,
++		newJSONResponder(200, map[string]*proxmox.AgentOsInfo{"result": {ID: "ubuntu"}}))
++	httpmock.RegisterResponder(http.MethodPost, `=~/nodes/pve/qemu/1111/agent/exec\z`,
++		newJSONResponder(200, map[string]any{"pid": 12234}))
++
++	// the guest is busy and cloud-init status takes 3 seconds to exit
++	exitAt := time.Now().Add(3 * time.Second)
++	httpmock.RegisterResponder(http.MethodGet, `=~/nodes/pve/qemu/1111/agent/exec-status\?pid=12234`,
++		func(_ *http.Request) (*http.Response, error) {
++			if time.Now().Before(exitAt) {
++				return httpmock.NewJsonResponse(200, map[string]any{"data": proxmox.AgentExecStatus{}})
++			}
++			return httpmock.NewJsonResponse(200, map[string]any{"data": proxmox.AgentExecStatus{Exited: 1, OutData: "status: done\n"}})
++		})
++
++	running, err := client.CloudInitStatus(context.Background(), vm)
++	require.NoError(t, err)
++	require.False(t, running)
++}

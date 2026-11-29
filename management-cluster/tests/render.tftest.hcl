@@ -343,7 +343,8 @@ run "nodes" {
   assert {
     condition = (
       yamldecode(helm_release.kubehenge.values[0]).clusters.storages == ["local-lvm", "ceph"] &&
-      yamldecode(helm_release.kubehenge.values[0]).clusters.bridges == ["vmbr0", "vmbr1"]
+      yamldecode(helm_release.kubehenge.values[0]).clusters.bridges == ["vmbr0", "vmbr1"] &&
+      yamldecode(helm_release.kubehenge.values[0]).clusters.bridgePaths == ["/sdn/zones/localnetwork/vmbr0", "/sdn/zones/localnetwork/vmbr1"]
     )
     error_message = "the ClusterClasses must know the storages and bridges clusters may use"
   }
@@ -507,6 +508,8 @@ run "controller_and_clusters_are_least_privilege" {
       "/pool/kubehenge-templates kubehenge-templates-audit",
       "/storage/local-lvm kubehenge-cluster-storage",
       "/storage/ceph kubehenge-cluster-storage",
+      "/sdn/zones/localnetwork/vmbr0 kubehenge-cluster-api-network",
+      "/sdn/zones/localnetwork/vmbr1 kubehenge-cluster-api-network",
     ]) && proxmox_acl.provisioner["/pool/kubehenge kubehenge-provisioner-pools"].propagate
     error_message = "the controller's ACLs differ from the least-privilege set"
   }
@@ -574,7 +577,7 @@ run "controller_and_clusters_are_least_privilege" {
       ] }
       watch     = { stallMinutes = 20 }
       interface = { extraNamespaces = [], offerHARules = false, headlampSignIn = false, headlampActions = false, apiAuditLog = false }
-      clusters  = { storages = ["local-lvm", "ceph"], bridges = ["vmbr0", "vmbr1"] }
+      clusters  = { storages = ["local-lvm", "ceph"], bridges = ["vmbr0", "vmbr1"], bridgePaths = ["/sdn/zones/localnetwork/vmbr0", "/sdn/zones/localnetwork/vmbr1"] }
       proxmox = {
         url          = "https://pve.example.org:8006"
         insecure     = false
@@ -823,6 +826,7 @@ run "node_boot_logs" {
 
   assert {
     condition = (
+      contains(proxmox_virtual_environment_role.provisioner_pools.privileges, "VM.Config.Network") &&
       contains(proxmox_virtual_environment_role.provisioner_pools.privileges, "VM.GuestAgent.FileRead") &&
       contains(proxmox_virtual_environment_role.provisioner_pools.privileges, "VM.GuestAgent.Audit") &&
       length([for p in proxmox_virtual_environment_role.provisioner_pools.privileges : p if startswith(p, "VM.GuestAgent.") && !contains(["VM.GuestAgent.FileRead", "VM.GuestAgent.Audit"], p)]) == 0 &&
@@ -1068,6 +1072,7 @@ run "vnets_are_granted_in_their_zones" {
   assert {
     condition = (
       yamldecode(helm_release.kubehenge.values[0]).clusters.bridges == ["vmbr0", "web", "corp"] &&
+      yamldecode(helm_release.kubehenge.values[0]).clusters.bridgePaths == ["/sdn/zones/localnetwork/vmbr0", "/sdn/zones/evpn1/web", "/sdn/zones/vlanz/corp"] &&
       yamldecode(helm_release.kubehenge.values[0]).templateRefresh.bridge == "build"
     )
     error_message = "the ClusterClasses and the build take the VNets' names, which a VM's network device uses"
@@ -1131,6 +1136,8 @@ run "extra_cluster_namespaces" {
         "/pool/kubehenge-templates kubehenge-templates-audit",
         "/storage/local-lvm kubehenge-cluster-storage",
         "/storage/ceph kubehenge-cluster-storage",
+        "/sdn/zones/localnetwork/vmbr0 kubehenge-cluster-api-network",
+        "/sdn/zones/localnetwork/vmbr1 kubehenge-cluster-api-network",
       ])
     )
     error_message = "the chart is told the namespaces, and Proxmox VE grants nothing more for them: each cluster's pool still nests under the workload pool"
@@ -1901,6 +1908,27 @@ run "no_proxy_leaves_everything_direct" {
   }
 }
 
+run "proxy_without_credentials_reaches_workload_nodes" {
+  command = plan
+
+  variables {
+    proxy = {
+      url       = "http://proxy.example.com:3128"
+      no_proxy  = "pve.example.org, 192.0.2.0/24,,10.244.0.0/16"
+      ca_bundle = "subject=proxy\r\n-----BEGIN CERTIFICATE-----\r\nMIIB\r\n-----END CERTIFICATE-----\r\n"
+    }
+  }
+
+  assert {
+    condition = yamldecode(helm_release.kubehenge.values[0]).proxy.clusterDefault == {
+      url      = "http://proxy.example.com:3128"
+      noProxy  = ["pve.example.org", "192.0.2.0/24", "10.244.0.0/16"]
+      caBundle = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
+    }
+    error_message = "the classes get the proxy for workload nodes without one of their own, its exceptions and its authority as certificates alone"
+  }
+}
+
 run "proxy_reaches_every_downloader" {
   command = plan
 
@@ -2540,7 +2568,8 @@ run "site_ca_and_proxy_authority_reach_every_downloader" {
     condition = (
       [for e in yamldecode(helm_release.cluster_api_operator.values[0]).env.manager : e.name] == ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "SSL_CERT_FILE"] &&
       yamldecode(helm_release.cluster_api_providers.values[0]).proxy == { secret = "kubehenge-proxy", ca = true } &&
-      yamldecode(helm_release.kubehenge.values[0]).proxy == { secret = "kubehenge-proxy", ca = true }
+      yamldecode(helm_release.kubehenge.values[0]).proxy.secret == "kubehenge-proxy" &&
+      yamldecode(helm_release.kubehenge.values[0]).proxy.ca == true
     )
     error_message = "with both, the proxy variables stay and the charts mount the authorities from the proxy's Secret"
   }
@@ -2560,7 +2589,8 @@ run "proxy_without_authority_nor_site_ca_is_unchanged" {
     condition = (
       yamldecode(helm_release.proxy_operator[0].values[0]).data == { NO_PROXY = "pve.example.org", no_proxy = "pve.example.org" } &&
       yamldecode(helm_release.cluster_api_providers.values[0]).proxy == { secret = "kubehenge-proxy", ca = false } &&
-      yamldecode(helm_release.kubehenge.values[0]).proxy == { secret = "kubehenge-proxy", ca = false } &&
+      yamldecode(helm_release.kubehenge.values[0]).proxy.secret == "kubehenge-proxy" &&
+      yamldecode(helm_release.kubehenge.values[0]).proxy.ca == false &&
       [for e in yamldecode(helm_release.cluster_api_operator.values[0]).env.manager : e.name] == ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"] &&
       length(yamldecode(helm_release.cluster_api_operator.values[0]).volumes) == 1
     )
