@@ -112,7 +112,7 @@ describe("the workers' labels and taints in the wizard", () => {
   });
 
   it("show every problem once Next was pressed, and before only the touched field's", () => {
-    const bad = { ...form, workerNodes: { labels: [{ key: "", value: "" }], taints: [] } };
+    const bad = { ...form, workerNodes: { labels: [{ key: "", value: "x" }], taints: [] } };
     const set = vi.fn<StepProps["set"]>();
     const { unmount } = step(withNodes, set, { form: bad });
     expect(screen.queryByText("Enter a key")).not.toBeInTheDocument();

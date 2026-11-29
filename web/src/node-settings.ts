@@ -110,6 +110,14 @@ export interface RowProblem {
 
 const duplicate = "Each key once per pool.";
 
+// A row with nothing in it is left out, as an empty registry mirror row is.
+const blankRow = (r: { key: string; value: string }): boolean => r.key.trim() === "" && r.value === "";
+
+const withoutBlanks = (s: NodeSettings): NodeSettings => ({
+  labels: s.labels.filter((l) => !blankRow(l)),
+  taints: s.taints.filter((t) => !blankRow(t)),
+});
+
 function repeated(keys: string[]): boolean[] {
   return keys.map((k, i) => k !== "" && keys.indexOf(k) !== i);
 }
@@ -118,6 +126,9 @@ function repeated(keys: string[]): boolean[] {
 export function labelProblems(labels: NodeLabel[]): RowProblem[] {
   const again = repeated(labels.map((l) => l.key));
   return labels.map((l, i) => {
+    if (blankRow(l)) {
+      return {};
+    }
     const key = keyProblem(l.key) ?? reservedProblem(l.key) ?? (again[i] === true ? duplicate : undefined);
     const value = valueProblem(l.value);
     return { ...(key !== undefined && { key }), ...(value !== undefined && { value }) };
@@ -128,6 +139,9 @@ export function labelProblems(labels: NodeLabel[]): RowProblem[] {
 export function taintProblems(taints: NodeTaint[]): RowProblem[] {
   const again = repeated(taints.map((t) => t.key));
   return taints.map((t, i) => {
+    if (blankRow(t)) {
+      return {};
+    }
     const key = keyProblem(t.key) ?? (again[i] === true ? duplicate : undefined);
     const value = valueProblem(t.value);
     const effect = oneOf(taintEffects, t.effect) ? undefined : `Choose ${taintEffects.join(", ")}`;
@@ -144,10 +158,11 @@ const firstOf = (rows: RowProblem[]): string | undefined =>
 
 /** nodeSettingsProblem says what keeps the settings from being sent: the counts, then the first row's. */
 export function nodeSettingsProblem(s: NodeSettings): string | undefined {
-  if (s.labels.length > maxLabels) {
+  const set = withoutBlanks(s);
+  if (set.labels.length > maxLabels) {
     return `At most ${maxLabels} labels`;
   }
-  if (s.taints.length > maxTaints) {
+  if (set.taints.length > maxTaints) {
     return `At most ${maxTaints} taints`;
   }
   return firstOf(labelProblems(s.labels)) ?? firstOf(taintProblems(s.taints));
@@ -166,15 +181,25 @@ export function nodesOf(v: unknown): NodeSettings {
   };
 }
 
+const taintVariable = (t: NodeTaint): NodesVariable["taints"][number] => ({
+  key: t.key,
+  ...(t.value !== "" && { value: t.value }),
+  effect: t.effect,
+});
+
 /** nodesVariable is the settings as the API takes them: a taint's empty value left out. */
-export function nodesVariable(s: NodeSettings): NodesVariable {
+export function nodesVariable(all: NodeSettings): NodesVariable {
+  const s = withoutBlanks(all);
   return {
     labels: s.labels.map((l) => ({ key: l.key, value: l.value })),
-    taints: s.taints.map((t) => ({ key: t.key, ...(t.value !== "" && { value: t.value }), effect: t.effect })),
+    taints: s.taints.map(taintVariable),
   };
 }
 
-export const hasNodeSettings = (s: NodeSettings): boolean => s.labels.length > 0 || s.taints.length > 0;
+export const hasNodeSettings = (all: NodeSettings): boolean => {
+  const s = withoutBlanks(all);
+  return s.labels.length > 0 || s.taints.length > 0;
+};
 
 export const sameNodeSettings = (a: NodeSettings, b: NodeSettings): boolean =>
   JSON.stringify(nodesVariable(a)) === JSON.stringify(nodesVariable(b));
@@ -186,7 +211,8 @@ export const labelText = (l: NodeLabel): string => `${l.key}=${l.value}`;
 export const taintText = (t: NodeTaint): string => `${t.key}${t.value === "" ? "" : `=${t.value}`}:${t.effect}`;
 
 /** nodeSettingsText sums the settings up in a line, for a summary. */
-export function nodeSettingsText(s: NodeSettings): string {
+export function nodeSettingsText(all: NodeSettings): string {
+  const s = withoutBlanks(all);
   const parts: string[] = [];
   if (s.labels.length > 0) {
     parts.push(`${s.labels.length} ${s.labels.length === 1 ? "label" : "labels"}`);

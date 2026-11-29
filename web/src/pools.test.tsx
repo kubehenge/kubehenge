@@ -187,6 +187,8 @@ describe("the pools", () => {
     const key = within(label).getByLabelText("Key");
     expect(key).not.toHaveAccessibleDescription(/Enter a key/u);
     expect(within(label).queryByText("Enter a key")).not.toBeInTheDocument();
+    // A row with nothing in it is left out, so the key is asked for once there is a value.
+    await user.type(within(label).getByLabelText("Value"), "x");
     await user.click(key);
     await user.tab();
     expect(key).toHaveAccessibleDescription("Enter a key");
@@ -286,7 +288,9 @@ describe("the pools", () => {
     const dialog = screen.getByRole("dialog", { name: "Add pool to web" });
     await user.type(within(dialog).getByLabelText("Name"), "gpu");
     await user.click(within(dialog).getByRole("button", { name: "Add label" }));
-    const key = within(within(dialog).getByRole("group", { name: "Label 1" })).getByLabelText("Key");
+    const label = within(dialog).getByRole("group", { name: "Label 1" });
+    const key = within(label).getByLabelText("Key");
+    await user.type(within(label).getByLabelText("Value"), "x");
     expect(key).not.toHaveAccessibleDescription(/Enter a key/u);
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
     await user.click(key);

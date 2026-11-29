@@ -56,7 +56,18 @@ import { offersHA, offersHAGroups, useHARules } from "./Placement";
 import { navigate } from "./router";
 import { clusterKey, fromCluster, startable, startKeys, withOfferedVersion } from "./start-from";
 import type { Bridge, Cluster, ClusterClass, NodeDNS, PveNode, Storage, Versions } from "./types";
-import { CopiedFrom, Detail, Dialog, ErrorBox, ReadError, errorMessage, filled, siteZoneOf, sole } from "./ui";
+import {
+  CopiedFrom,
+  Detail,
+  Dialog,
+  ErrorBox,
+  ReadError,
+  errorMessage,
+  filled,
+  siteZoneOf,
+  sole,
+  useOpenAtTop,
+} from "./ui";
 import { record } from "./values";
 
 // customisationRefusal is the server's error where it names the node customisation, which then shows with it.
@@ -411,10 +422,12 @@ export function CreateCluster({
   const chooseFrom = (key: string): void => {
     setGatewayBase(undefined);
     const c = clusters.find((x) => clusterKey(x) === key);
+    // The versions offered are those of the class chosen now. Another class's are read once it is
+    // chosen, and held to then.
     setEntered((f) =>
       c === undefined
         ? { ...newForm(), name: f.name, namespace: f.namespace }
-        : withOfferedVersion(fromCluster(c, f), offered),
+        : withOfferedVersion(fromCluster(c, f), c.class === f.className ? offered : undefined),
     );
     setTouched((t) => new Set(["from", ...[...t].filter((k) => k === "name")]));
   };
@@ -447,6 +460,9 @@ export function CreateCluster({
   const refused = Object.keys(capacityProblems("Machines", form, { nodes, storages: usableStorages })).length > 0;
   const shown = (k: FieldKey): string | undefined => (attempted.has(step) || touched.has(k) ? byField[k] : undefined);
   const wizardRef = useRef<HTMLDivElement>(null);
+  const stepsRef = useRef<HTMLElement>(null);
+  const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+  useOpenAtTop(step, stepsRef, stepHeadingRef);
 
   // Confirm has the API server check the cluster each time it opens: nothing on it changes the form.
   const checked = useCreateCheck();
@@ -527,7 +543,7 @@ export function CreateCluster({
         <h2>Create cluster</h2>
       </div>
       <div className="wizard">
-        <nav className="wizard-steps" aria-label="Steps">
+        <nav className="wizard-steps" aria-label="Steps" ref={stepsRef}>
           {steps.map((s, i) => (
             <button
               key={s}
@@ -541,6 +557,9 @@ export function CreateCluster({
             </button>
           ))}
         </nav>
+        <h3 ref={stepHeadingRef} tabIndex={-1} className="visually-hidden">
+          {step}
+        </h3>
         <div className="wizard-body" ref={wizardRef}>
           <CopiedFrom.Provider value={copied}>
             {step === "General" && (
@@ -634,8 +653,9 @@ export function CreateCluster({
             )}
 
             <ReadError read={{ error: readError, reload: readAgain }} />
-            <ErrorBox message={error} />
-            {reasons.length > 0 && <Detail>{reasons.join(" ")}</Detail>}
+            {/* A refusal of Create belongs to Confirm. The Machines step shows its own part of it. */}
+            <ErrorBox message={step === "Confirm" ? error : undefined} />
+            {step === "Confirm" && reasons.length > 0 && <Detail>{reasons.join(" ")}</Detail>}
             {created === undefined ? (
               <div className="actions">
                 <button type="button" onClick={() => (touched.size > 0 ? setDiscarding(true) : navigate("/"))}>

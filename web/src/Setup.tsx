@@ -1,14 +1,4 @@
-import {
-  Fragment,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type JSX,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from "react";
 
 import { api, bridgesOf, dnsOf, timeZoneOf } from "./api";
 import { backupKeys } from "./Backups";
@@ -91,6 +81,7 @@ import {
   weekdays,
   Skeleton,
   ReadError,
+  useOpenAtTop,
   useStatePassphrase,
 } from "./ui";
 import { vmIDRangeOf, vmIDRangeProblem, vmIDRangeVariable } from "./VmidRange";
@@ -2577,23 +2568,6 @@ function refreshZoneProblem(f: SetupForm, nodeZone: string, status: SetupStatus)
   const saved = status.settings?.templateRefresh?.timeZone ?? "";
   const known = !f.refresh || [nodeZone, saved, ...timeZones("")].includes(f.refreshTimeZone.trim());
   return known ? {} : { refreshTimeZone: "Choose a time zone from the list." };
-}
-
-// useOpenAtTop scrolls to the step tabs when another step shows, so they stay in view, and focuses
-// the step's heading. A field with a problem takes the focus after it.
-function useOpenAtTop(
-  step: SetupStep,
-  tabs: RefObject<HTMLElement | null>,
-  heading: RefObject<HTMLElement | null>,
-): void {
-  const shown = useRef(step);
-  useEffect(() => {
-    if (shown.current !== step) {
-      shown.current = step;
-      tabs.current?.scrollIntoView({ block: "start" });
-      heading.current?.focus({ preventScroll: true });
-    }
-  }, [step, tabs, heading]);
 }
 
 function SetupWizard({

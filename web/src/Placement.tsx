@@ -135,8 +135,13 @@ export const nodeFault = (node: string, reason: string | undefined): string | un
 
 // choices are the nodes to tick: those the user sees, and those the cluster has that they do not,
 // which a change may keep.
-function choices(nodes: PveNode[], kept: string[]): { node: string; note: string; why?: string }[] {
-  const seen = nodes.map((n) => ({ node: n.node, note: nodeNote(n), why: nodeFault(n.node, n.fault) }));
+function choices(nodes: PveNode[], kept: string[]): { node: string; note: string; why?: string; down?: boolean }[] {
+  const seen = nodes.map((n) => ({
+    node: n.node,
+    note: nodeNote(n),
+    why: nodeFault(n.node, n.fault),
+    down: !n.online,
+  }));
   const unseen = kept
     .filter((x) => !nodes.some((n) => n.node === x))
     .map((node) => ({ node, note: " (not shown to you)" }));
@@ -233,12 +238,14 @@ export function PlacementFields({
       {value.placement === "nodes" && (
         <fieldset className="group">
           <legend>Nodes</legend>
-          {choices(nodes, kept).map(({ node, note, why }) => (
+          {choices(nodes, kept).map(({ node, note, why, down }) => (
             <label key={node} className="check" title={why}>
               <input
                 type="checkbox"
                 aria-invalid={problem === undefined ? undefined : true}
                 checked={value.nodes.includes(node)}
+                // A node that is down is not newly chosen. One already chosen stays shown, to be unticked.
+                disabled={down === true && !value.nodes.includes(node)}
                 onChange={(e) =>
                   onChange({
                     ...value,

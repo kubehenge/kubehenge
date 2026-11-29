@@ -270,6 +270,30 @@ describe("a new cluster started from another", () => {
     );
   });
 
+  it("keeps the version of a cluster of another distribution, held to that distribution's versions", async () => {
+    window.history.replaceState(null, "", "/clusters/new");
+    const k3s: ClusterClass = { ...rke2, name: "kubehenge-k3s", distribution: "k3s", versionFormat: { pattern: ".*" } };
+    fakeServer({
+      "GET /api/session": () => ({ body: { user: "alice@pve", csrf: "c1" } }),
+      "GET /api/classes": () => ({ body: [rke2, k3s] }),
+      "GET /api/versions/rke2": () => ({ body: { versions: ["v1.36.5+rke2r1"], stable: "v1.36.5+rke2r1" } }),
+      "GET /api/versions/k3s": () => ({
+        body: { versions: ["v1.37.1+k3s1", "v1.36.5+k3s1"], stable: "v1.36.5+k3s1" },
+      }),
+      "GET /api/clusters": () => ({
+        body: [{ ...web, class: "kubehenge-k3s", distribution: "k3s", version: "v1.37.1+k3s1" }],
+      }),
+      "GET /api/proxmox/storages": () => ({ body: [] }),
+      "GET /api/proxmox/nodes": () => ({ body: [] }),
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await screen.findByRole("option", { name: "web" });
+    await user.selectOptions(await screen.findByLabelText("Start from"), "web");
+    await waitFor(() => expect(screen.getByLabelText("Kubernetes version")).toHaveValue("v1.37.1+k3s1"));
+    expect(screen.getByLabelText("Kubernetes version")).not.toHaveAccessibleDescription(/not offered/u);
+  });
+
   it("falls back to the stable version, and says why, where the copied one is no longer offered", async () => {
     window.history.replaceState(null, "", "/clusters/new");
     fakeServer({

@@ -13,6 +13,7 @@ import {
   useState,
   type JSX,
   type ReactNode,
+  type RefObject,
 } from "react";
 
 import { ApiError, api, referenceMark } from "./api";
@@ -1165,4 +1166,23 @@ export function useChange(
     }
   };
   return { busy, error, send };
+}
+
+/**
+ * useOpenAtTop scrolls to the step tabs when another step shows, so they stay in view, and focuses
+ * the step's heading. A field with a problem takes the focus after it.
+ */
+export function useOpenAtTop(
+  step: string,
+  tabs: RefObject<HTMLElement | null>,
+  heading: RefObject<HTMLElement | null>,
+): void {
+  const shown = useRef(step);
+  useEffect(() => {
+    if (shown.current !== step) {
+      shown.current = step;
+      tabs.current?.scrollIntoView({ block: "start" });
+      heading.current?.focus({ preventScroll: true });
+    }
+  }, [step, tabs, heading]);
 }

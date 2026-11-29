@@ -102,11 +102,12 @@ describe("the load balancer in the wizard's Network step", () => {
   });
 });
 
+const noop = (): void => {
+  // Only the field's state is read.
+};
+
 describe("the load-balancer addresses with no load balancer", () => {
   it("stay disabled until one is chosen, except on k3s whose own takes a range", () => {
-    const noop = (): void => {
-      // Only the field's state is read.
-    };
     const value = {
       implementation: "" as const,
       addresses: "",

@@ -104,7 +104,7 @@ describe("the labels' problems", () => {
   it("name the key, the reserved prefix and the value", () => {
     expect(
       labelProblems([
-        { key: "", value: "" },
+        { key: "", value: "x" },
         { key: "k8s.io/x", value: "" },
         { key: "ok", value: "a b" },
         { key: "fine", value: "yes" },
@@ -138,7 +138,7 @@ describe("the taints' problems", () => {
   it("refuse an empty key, a bad value and an effect that is none of the three", () => {
     expect(
       taintProblems([
-        { key: "", value: "", effect: "NoSchedule" },
+        { key: "", value: "x", effect: "NoSchedule" },
         { key: "a", value: "x".repeat(64), effect: "PreferNoSchedule" },
         { key: "b", value: "", effect: "Never" },
       ]),
@@ -187,7 +187,9 @@ describe("the settings' problem", () => {
   });
 
   it("is the first row's problem", () => {
-    expect(nodeSettingsProblem({ labels: [{ key: "", value: "" }], taints: [] })).toBe("Enter a key");
+    expect(nodeSettingsProblem({ labels: [{ key: "", value: "x" }], taints: [] })).toBe("Enter a key");
+    // A row with nothing in it is left out, as an empty registry mirror row is.
+    expect(nodeSettingsProblem({ labels: [{ key: "", value: "" }], taints: [] })).toBeUndefined();
     expect(nodeSettingsProblem({ labels: [], taints: [{ key: "a", value: "", effect: "x" }] })).toBe(
       "Choose NoSchedule, PreferNoSchedule, NoExecute",
     );
