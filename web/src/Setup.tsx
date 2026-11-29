@@ -1387,7 +1387,7 @@ function refreshSummary(s: ManagementSettings): string {
   }
   const disks = filled(f.refreshStorage) ? f.refreshStorage : (s.workloadDatastores[0] ?? "first cluster storage");
   const parts = [
-    `${weekdayName(f.refreshWeekday)} ${f.refreshTime} ${f.refreshTimeZone || s.timeZone || "UTC"}`,
+    `${weekdayName(f.refreshWeekday)} ${f.refreshTime} ${filled(f.refreshTimeZone) ? f.refreshTimeZone : (s.timeZone ?? "UTC")}`,
     `on ${disks}`,
     filled(f.refreshAddress) ? f.refreshAddress : "DHCP",
   ];
