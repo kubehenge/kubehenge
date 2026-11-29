@@ -28,18 +28,20 @@ test("shows the upgrade's checks and applies the waiting add-on changes now", as
     await expect(upgrade.getByText(check, { exact: true })).toBeVisible();
     await expect(upgrade.getByText(answer).first()).toBeVisible();
   }
-  await expect(upgrade.getByText("monitoring: kube-prometheus-stack 84.3.0 to 85.0.1")).toBeVisible();
-  await expect(upgrade.getByText("headlamp: headlamp 0.40.1 to 0.41.0")).toBeVisible();
-  await expect(upgrade.getByText("Applies at 13/10/2026, 18:00, when the upgrade window opens.")).toBeVisible();
+  await upgrade.getByRole("button", { name: "Cancel" }).click();
+  await expect(upgrade).toBeHidden();
 
-  const apply = upgrade.getByRole("button", { name: "Apply now" });
+  // The waiting add-on changes are on the cluster's page.
+  await expect(page.getByText("monitoring: kube-prometheus-stack 84.3.0 to 85.0.1")).toBeVisible();
+  await expect(page.getByText("headlamp: headlamp 0.40.1 to 0.41.0")).toBeVisible();
+  await expect(page.getByText("Applies at 13 Oct, 18:00, when the upgrade window opens.")).toBeVisible();
+
+  const apply = page.getByRole("button", { name: "Apply now" });
   const post = sent(page, "POST", "/api/clusters/clusters/web/addon-changes");
   await apply.click();
   expect(await written(post)).toBeNull();
-  await expect(upgrade.getByText(refusal)).toBeVisible();
+  await expect(page.getByText(refusal)).toBeVisible();
   await expect(apply).toBeEnabled();
-  await upgrade.getByRole("button", { name: "Cancel" }).click();
-  await expect(upgrade).toBeHidden();
 });
 
 test("upgrades a cluster through Add to plan and Review plan", async ({ page, problems }) => {

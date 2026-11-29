@@ -179,7 +179,8 @@ function Shell({
   const needsSetup = setup === undefined ? undefined : setup.appliance && !setup.ready;
   // Administrators of an appliance look after it and the management cluster from their own page.
   const canManage = setup?.appliance === true && setup.allowed;
-  const newer = useNewerRelease(canManage && needsSetup === false);
+  // The demo has no updater, so it asks none.
+  const newer = useNewerRelease(canManage && needsSetup === false && !isDemo());
   const settingUp = needsSetup === true;
 
   const signOut = async (): Promise<void> => {
