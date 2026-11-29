@@ -53,7 +53,7 @@ each cluster's pool decide what it may do, as they do for a user signed in to th
 
 	get := &cobra.Command{
 		Use:   "get NAME",
-		Short: "Print a cluster as the interface describes it, in JSON",
+		Short: "Print a cluster as the interface describes it, in JSON, a pool's label beside its name",
 		Args:  argsSay(cobra.ExactArgs(1), clusterNameArg),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return o.raw(cmd.Context(), cmd.OutOrStdout(), http.MethodGet, args[0], "")

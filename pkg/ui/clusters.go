@@ -387,7 +387,9 @@ type replicasView struct {
 }
 
 type workerPoolView struct {
-	Name     string `json:"name"`
+	Name string `json:"name"`
+	// Label is the name the interface shows, such as Workers for the default pool.
+	Label    string `json:"label"`
 	Class    string `json:"class"`
 	Replicas int32  `json:"replicas"`
 	// Autoscaling is set for a pool the cluster autoscaler sizes, whose replicas are then the
@@ -552,6 +554,10 @@ func workerPoolsOf(c *clusterv1.Cluster) []workerPoolView {
 			wp.Nodes = json.RawMessage(md.Variables.Overrides[i].Value.Raw)
 		}
 		pools = append(pools, wp)
+	}
+	names := provisioner.TopologyPools(c)
+	for i := range pools {
+		pools[i].Label = provisioner.PoolLabel(pools[i].Name, names)
 	}
 	return pools
 }

@@ -382,13 +382,13 @@ export function optionRows<A extends string = never>(
       label: "Address families",
       value: familyLabels[choiceOf(record(c.variables["network"])["ipFamilies"])],
       group: "Network",
-      note: "Chosen when the cluster was created",
+      note: "Fixed at creation",
     },
     {
       label: "Pod network",
       value: clusterCNI(text(c.variables["cni"]), c.distribution),
       group: "Network",
-      note: "Chosen when the cluster was created",
+      note: "Fixed at creation",
     },
     {
       label: "Load balancer",

@@ -16,3 +16,4 @@
 - Health rows with no start time read "Ongoing", the Cluster API card names the default pool Workers and drops the object kind.
 - The Options tab lists its groups as cards, says why the pod network and address families have no Edit, and the demo's site time zone is Europe/Zurich.
 - Dialogs scroll their body, so Cancel and Add to plan stay in sight. The CIS and pod security dialogs state the effect once, and fold the list of pods.
+- A plan for a paused cluster warns that nothing in it is carried out until the cluster is resumed, and `kubehenge cluster get` gives each worker pool a `label` beside its name, Workers for the default pool.
