@@ -28,6 +28,7 @@ import {
   familyNames,
   familyOf,
   formatAddress,
+  gatewayNetwork,
   gatewayReaches,
   hasFamily,
   isIP,
@@ -645,7 +646,7 @@ export type SetupField =
   | "passphrase";
 
 // The first run's steps, in order. The Administration page shows them all at once, each a section.
-const allSetupSteps = ["Placement", "Network", "Clusters", "Services", "Passphrase"] as const;
+const allSetupSteps = ["Placement", "Network", "Clusters", "Services", "Passphrase", "Review"] as const;
 type SetupStep = (typeof allSetupSteps)[number];
 
 const stepFields: Record<SetupStep, SetupField[]> = {
@@ -681,6 +682,7 @@ const stepFields: Record<SetupStep, SetupField[]> = {
   Clusters: ["workload", "refreshTimeZone", "refreshVLAN", "refreshAddress", "refreshGateway", "refreshDNS"],
   Services: ["clusterOIDC", "backupTargets"],
   Passphrase: ["passphrase"],
+  Review: [],
 };
 
 const stepOf = (k: SetupField): SetupStep => allSetupSteps.find((s) => stepFields[s].includes(k)) ?? "Placement";
@@ -1268,6 +1270,12 @@ export function Setup({ onReady }: { onReady?: () => void }): JSX.Element {
   }
   return (
     <>
+      <SetupWizard
+        status={status}
+        onStarted={() => {
+          void reload();
+        }}
+      />
       {status.settings === undefined && (
         <ImportBox
           onImported={() => {
@@ -1275,12 +1283,6 @@ export function Setup({ onReady }: { onReady?: () => void }): JSX.Element {
           }}
         />
       )}
-      <SetupWizard
-        status={status}
-        onStarted={() => {
-          void reload();
-        }}
-      />
     </>
   );
 }
@@ -1419,6 +1421,20 @@ function chartMirrorsSummary(s: ManagementSettings): string {
   return mirrors ? formatChartMirrors(mirrors).split("\n").join(", ") : "None";
 }
 
+// basicRows are what the management cluster's placement, addresses and storage come to, as the summary
+// and the first run's review show them.
+function basicRows(s: ManagementSettings): [string, string][] {
+  return [
+    ["Proxmox VE nodes", s.nodes.join(", ")],
+    ["VM disks", s.vmDatastore],
+    ["Talos image", s.imageDatastore],
+    ["Cloud-init images", s.bootstrapDatastore],
+    ["Bridge", s.vlan !== undefined && s.vlan > 0 ? `${s.bridge}, VLAN ${s.vlan}` : s.bridge],
+    ...addressRows(s),
+    ["DNS servers", s.dnsServers.join(", ")],
+  ];
+}
+
 function ManagedSummary({
   status,
   settings: s,
@@ -1432,13 +1448,7 @@ function ManagedSummary({
 }) {
   const [applying, setApplying] = useState(false);
   const rows: [string, string][] = [
-    ["Proxmox VE nodes", s.nodes.join(", ")],
-    ["VM disks", s.vmDatastore],
-    ["Talos image", s.imageDatastore],
-    ["Cloud-init images", s.bootstrapDatastore],
-    ["Bridge", s.vlan !== undefined && s.vlan > 0 ? `${s.bridge}, VLAN ${s.vlan}` : s.bridge],
-    ...addressRows(s),
-    ["DNS servers", s.dnsServers.join(", ")],
+    ...basicRows(s),
     ["Search domains", searchDomainsOf(s)],
     ["Time servers", timeServersOf(s)],
     ["Cluster storages", s.workloadDatastores.join(", ")],
@@ -2042,11 +2052,7 @@ function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: strin
           <Field label="Template disks">
             {(id) => (
               <select id={id} value={form.refreshStorage} onChange={(e) => set("refreshStorage", e.target.value)}>
-                <option value="">
-                  {form.workloadDatastores[0] === undefined
-                    ? "First cluster storage"
-                    : `${form.workloadDatastores[0]} (default)`}
-                </option>
+                <option value="">{form.workloadDatastores[0] ?? "First cluster storage"}</option>
                 {form.workloadDatastores.slice(1).map((d) => (
                   <option key={d} value={d}>
                     {d}
@@ -2058,9 +2064,7 @@ function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: strin
           <Field label="Build node">
             {(id) => (
               <select id={id} value={form.refreshNode} onChange={(e) => set("refreshNode", e.target.value)}>
-                <option value="">
-                  {form.nodes[0] === undefined ? "First management node" : `${form.nodes[0]} (default)`}
-                </option>
+                <option value="">{form.nodes[0] ?? "First management node"}</option>
                 {buildNodes
                   .filter((n) => n !== form.nodes[0])
                   .map((n) => (
@@ -2074,11 +2078,7 @@ function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: strin
           <Field label="Build bridge">
             {(id) => (
               <select id={id} value={form.refreshBridge} onChange={(e) => set("refreshBridge", e.target.value)}>
-                <option value="">
-                  {form.workloadBridges[0] === undefined
-                    ? "First cluster bridge"
-                    : `${form.workloadBridges[0]} (default)`}
-                </option>
+                <option value="">{form.workloadBridges[0] ?? "First cluster bridge"}</option>
                 {refreshBridges(form)
                   .filter((b) => b !== form.workloadBridges[0])
                   .map((b) => (
@@ -2089,7 +2089,7 @@ function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: strin
               </select>
             )}
           </Field>
-          <Field label="Build VLAN" hint="Optional" error={shown("refreshVLAN")}>
+          <Field label="Build VLAN" error={shown("refreshVLAN")}>
             {(id) => (
               <input
                 id={id}
@@ -2564,17 +2564,21 @@ function refreshZoneProblem(f: SetupForm, nodeZone: string, status: SetupStatus)
   return known ? {} : { refreshTimeZone: "Choose a time zone from the list." };
 }
 
-// useOpenAtTop scrolls to the top of a step shown after another and focuses its heading. A field with
-// a problem takes the focus after it.
-function useOpenAtTop(step: SetupStep, heading: RefObject<HTMLElement | null>): void {
+// useOpenAtTop scrolls to the step tabs when another step shows, so they stay in view, and focuses
+// the step's heading. A field with a problem takes the focus after it.
+function useOpenAtTop(
+  step: SetupStep,
+  tabs: RefObject<HTMLElement | null>,
+  heading: RefObject<HTMLElement | null>,
+): void {
   const shown = useRef(step);
   useEffect(() => {
     if (shown.current !== step) {
       shown.current = step;
-      heading.current?.scrollIntoView({ block: "start" });
+      tabs.current?.scrollIntoView({ block: "start" });
       heading.current?.focus({ preventScroll: true });
     }
-  }, [step, heading]);
+  }, [step, tabs, heading]);
 }
 
 function SetupWizard({
@@ -2615,8 +2619,9 @@ function SetupWizard({
   };
   const wizardRef = useRef<HTMLFormElement>(null);
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+  const stepsRef = useRef<HTMLElement>(null);
   const headingId = useId();
-  useOpenAtTop(step, stepHeadingRef);
+  useOpenAtTop(step, stepsRef, stepHeadingRef);
 
   useEffect(() => {
     async function loadNodes(): Promise<void> {
@@ -2691,7 +2696,7 @@ function SetupWizard({
     network: before.effective,
     networks: before.nodeNetworks,
   });
-  const { effective, offers, nodeNetworks, gone } = withDefaults(completed, touched, found);
+  const { effective, offers, nodeNetworks, dnsOutside: outsideDNS, gone } = withDefaults(completed, touched, found);
   const toggle: Toggle = (k, v, on) => {
     setForm((f) => {
       const now = k === "nodes" ? f.nodes : effective[k];
@@ -2704,7 +2709,10 @@ function SetupWizard({
   };
   // The passphrase is asked only where the state needs one.
   const asks = status.passphrase === true;
-  const setupSteps: readonly SetupStep[] = asks ? allSetupSteps : allSetupSteps.filter((s) => s !== "Passphrase");
+  // The Administration page shows its settings in the sections already, so it has no review.
+  const setupSteps: readonly SetupStep[] = allSetupSteps.filter(
+    (s) => (asks || s !== "Passphrase") && (stepped || s !== "Review"),
+  );
   const zoneProblem = useTimeZoneProblem(effective.timeZone);
   const refreshZone = refreshZoneProblem(effective, zoneOf(zoneByNode, form.nodes), status);
   const byField = {
@@ -2792,11 +2800,19 @@ function SetupWizard({
     onNodeCount: setChosenCount,
     offers,
     nodeNetworks,
+    dnsOutside: outsideDNS,
     clusterStorages,
     clusterBridges,
     attempted: attempted.size > 0,
     advancedOpen,
     rangeWarnings: rangeWarningsOf(findings),
+    storageFaults: {
+      vmDatastore: storageFaultsOf(findings, effective.vmDatastore, "images"),
+      imageDatastore: storageFaultsOf(findings, effective.imageDatastore, "import"),
+      bootstrapDatastore: storageFaultsOf(findings, effective.bootstrapDatastore, "iso"),
+    },
+    sharedNodes: sharedNodesOf(findings),
+    review: basicRows(settings(effective)),
     siteRoots: findings?.missingRoots ?? [],
     sitePlaces: status.siteCAPlaces,
     handleAdvanced: setAdvancedOpen,
@@ -2827,7 +2843,7 @@ function SetupWizard({
         <LastRun status={status} manage={manage} onTakenOver={onStarted} />
         {stepped ? (
           <>
-            <nav className="wizard-steps" aria-label="Steps">
+            <nav ref={stepsRef} className="wizard-steps" aria-label="Steps">
               {setupSteps.map((s, i) => (
                 <button
                   key={s}
@@ -2841,7 +2857,7 @@ function SetupWizard({
                 </button>
               ))}
             </nav>
-            <h3 ref={stepHeadingRef} tabIndex={-1} className="step-heading">
+            <h3 ref={stepHeadingRef} tabIndex={-1} className="visually-hidden">
               {step}
             </h3>
             {fields[step]}
@@ -2867,7 +2883,7 @@ function SetupWizard({
         <ErrorBox message={error} />
         {blocked && (
           <p id={blockedId} className="hint">
-            Fix the errors above to apply.
+            Fix the errors above to {manage ? "apply" : "create"}.
           </p>
         )}
         <div className={stepped ? "actions" : "actions actions-sticky"}>
@@ -2876,16 +2892,8 @@ function SetupWizard({
               Cancel
             </button>
           )}
-          {stepped && (
-            <button
-              type="button"
-              disabled={previous === undefined}
-              onClick={() => {
-                if (previous !== undefined) {
-                  setStep(previous);
-                }
-              }}
-            >
+          {previous !== undefined && (
+            <button type="button" onClick={() => setStep(previous)}>
               Back
             </button>
           )}
@@ -2979,6 +2987,24 @@ const reviewFindings = (
   return stepped ? findings : withoutSiteCAFaults(findings);
 };
 
+// The findings of the Placement step show beside its fields as soon as the check has them: a storage's
+// faults beside the field that chose it, for the content type that field needs, and the warning that
+// management VMs share nodes beside the nodes.
+const lacksContent = /lacks the (?<content>\S+) content type/u;
+
+function storageFaultsOf(findings: SetupFindings | undefined, name: string, content: string): string | undefined {
+  const faults =
+    findings?.errors.filter(
+      (e) => e.startsWith(`Storage ${name} `) && (lacksContent.exec(e)?.groups?.["content"] ?? content) === content,
+    ) ?? [];
+  return faults.length > 0 ? faults.join("\n") : undefined;
+}
+
+const sharedNodes = /^\d+ management VMs? share /u;
+
+const sharedNodesOf = (findings: SetupFindings | undefined): string[] =>
+  findings?.warnings.filter((w) => sharedNodes.test(w)) ?? [];
+
 const stopsRun = (reviewing: boolean, findings: SetupFindings | undefined): boolean =>
   reviewing && (findings?.errors.length ?? 0) > 0;
 
@@ -3012,6 +3038,14 @@ export function PreflightFindings({ findings }: { findings: SetupFindings | unde
   const services = findings.serviceRanges ?? [];
   return (
     <>
+      {(pods.length > 0 || services.length > 0) && (
+        <dl className="summary findings-ranges">
+          <dt>Pod ranges</dt>
+          <dd className="mono">{pods.join(", ")}</dd>
+          <dt>Service ranges</dt>
+          <dd className="mono">{services.join(", ")}</dd>
+        </dl>
+      )}
       {findings.errors.length > 0 && (
         <ul className="health-short findings findings-errors" role="alert" aria-label="Errors">
           {findings.errors.map((m) => (
@@ -3029,14 +3063,6 @@ export function PreflightFindings({ findings }: { findings: SetupFindings | unde
             </li>
           ))}
         </ul>
-      )}
-      {(pods.length > 0 || services.length > 0) && (
-        <dl className="summary findings-ranges">
-          <dt>Pod ranges</dt>
-          <dd className="mono">{pods.join(", ")}</dd>
-          <dt>Service ranges</dt>
-          <dd className="mono">{services.join(", ")}</dd>
-        </dl>
       )}
     </>
   );
@@ -3089,6 +3115,7 @@ function withDefaults(
   effective: SetupForm;
   offers: Offers;
   nodeNetworks: Record<Family, string | undefined>;
+  dnsOutside: string[];
   gone: Partial<Record<SetupField, string>>;
 } {
   const { fixed } = found;
@@ -3121,6 +3148,10 @@ function withDefaults(
     form[k] === "" && !touched.has(k) ? value : form[k];
   const untouchedNone = (k: "workloadDatastores" | "workloadBridges", value: string): string[] =>
     form[k].length === 0 && !touched.has(k) && value !== "" ? [value] : form[k];
+  const gateway = detect("gateway", onBridge?.gateway ?? "");
+  const gateway6 = detect("gateway6", onBridge?.gateway6 ?? "");
+  const dnsServers = detect("dnsServers", ownFamilies(found.dnsByNode[first]?.servers ?? [], form.families).join(", "));
+  const { nodeNetworks, outside } = networksOf(onBridge, { gateway, gateway6 }, list(dnsServers));
   return {
     effective: {
       ...form,
@@ -3130,9 +3161,9 @@ function withDefaults(
       bridge,
       nodeAddresses: withPrefix(form.nodeAddresses, untagged(form.vlan, onBridge?.cidr)),
       nodeAddresses6: withPrefix(form.nodeAddresses6, untagged(form.vlan, onBridge?.cidr6)),
-      gateway: detect("gateway", onBridge?.gateway ?? ""),
-      gateway6: detect("gateway6", onBridge?.gateway6 ?? ""),
-      dnsServers: detect("dnsServers", ownFamilies(found.dnsByNode[first]?.servers ?? [], form.families).join(", ")),
+      gateway,
+      gateway6,
+      dnsServers,
       searchDomains: detect("searchDomains", found.dnsByNode[first]?.search ?? ""),
       timeServers: detect("timeServers", found.timeServers.join(", ")),
       workloadDatastores: untouchedNone("workloadDatastores", vmDatastore),
@@ -3141,12 +3172,58 @@ function withDefaults(
       refreshBridge: offeredRefreshBridge(form),
     },
     offers,
-    nodeNetworks: {
-      IPv4: onBridge?.cidr === undefined ? undefined : networkOf(onBridge.cidr),
-      IPv6: onBridge?.cidr6 === undefined ? undefined : networkOf(onBridge.cidr6),
-    },
+    nodeNetworks,
+    dnsOutside: outside,
     gone: goneChoices({ form, offers, storagesKnown: known, bridgesKnown, kept: fixed !== undefined }),
   };
+}
+
+// networkFor is a family's nodes' network: the gateway's, at the prefix length of the bridge's network,
+// which a changed gateway moves, else the bridge's own.
+function networkFor(cidr: string | undefined, gateway: string, family: Family): string | undefined {
+  const bits = parseCidr(cidr ?? "")?.bits;
+  if (cidr === undefined) {
+    return undefined;
+  }
+  return (bits === undefined ? undefined : gatewayNetwork(gateway, bits, family)) ?? networkOf(cidr);
+}
+
+// networksOf are the nodes' networks of the bridge and gateways chosen, and the DNS servers outside them.
+function networksOf(
+  onBridge: Bridge | undefined,
+  gateways: { gateway: string; gateway6: string },
+  servers: string[],
+): { nodeNetworks: Record<Family, string | undefined>; outside: string[] } {
+  const nodeNetworks = {
+    IPv4: networkFor(onBridge?.cidr, gateways.gateway, "IPv4"),
+    IPv6: networkFor(onBridge?.cidr6, gateways.gateway6, "IPv6"),
+  };
+  const bridgeNetworks = {
+    IPv4: onBridge?.cidr === undefined ? undefined : networkOf(onBridge.cidr),
+    IPv6: onBridge?.cidr6 === undefined ? undefined : networkOf(onBridge.cidr6),
+  };
+  return { nodeNetworks, outside: dnsOutside(servers, nodeNetworks, bridgeNetworks) };
+}
+
+// dnsOutside names the DNS servers outside a family's nodes' network, where a changed gateway moved
+// the network from the bridge's. They stay in place, so it only warns.
+function dnsOutside(
+  servers: string[],
+  networks: Record<Family, string | undefined>,
+  bridges: Record<Family, string | undefined>,
+): string[] {
+  return (["IPv4", "IPv6"] as const).flatMap((family) => {
+    const network = networks[family];
+    const parsed = parseCidr(network ?? "");
+    if (network === undefined || parsed === undefined || network === bridges[family]) {
+      return [];
+    }
+    const outside = servers.filter((s) => {
+      const a = parseAddress(s);
+      return a?.family === family && !sameNetwork(a, parsed.address, parsed.bits);
+    });
+    return outside.length > 0 ? [`Outside ${network}: ${outside.join(", ")}`] : [];
+  });
 }
 
 // prefixOf is a network's prefix length, 0 where there is none.
@@ -3362,11 +3439,15 @@ function setupFields({
   onNodeCount: (n: number) => void;
   offers: Offers;
   nodeNetworks: Record<Family, string | undefined>;
+  dnsOutside: string[];
   clusterStorages: Offered[];
   clusterBridges: Offered[];
   attempted: boolean;
   advancedOpen: boolean;
   rangeWarnings: string[];
+  storageFaults: Record<"vmDatastore" | "imageDatastore" | "bootstrapDatastore", string | undefined>;
+  sharedNodes: string[];
+  review: [string, string][];
   siteRoots: MissingRoot[];
   sitePlaces: SitePlace[] | undefined;
   handleAdvanced: (open: boolean) => void;
@@ -3394,7 +3475,16 @@ function setupFields({
           ))}
           <FieldError message={shown("nodes")} />
         </fieldset>
-        <Field label="VM disks" hint={fixed ? fixedHint : undefined} error={shown("vmDatastore")}>
+        {more.sharedNodes.map((w) => (
+          <output key={w} className="field-warning">
+            {w}
+          </output>
+        ))}
+        <Field
+          label="VM disks"
+          hint={fixed ? fixedHint : undefined}
+          error={shown("vmDatastore") ?? more.storageFaults.vmDatastore}
+        >
           {(id) =>
             fixed ? (
               <input id={id} readOnly value={fixed.vmDatastore} />
@@ -3411,7 +3501,7 @@ function setupFields({
         <Field
           label="Talos image"
           hint="Storages with the import content type"
-          error={more.missing.images ?? shown("imageDatastore")}
+          error={more.missing.images ?? shown("imageDatastore") ?? more.storageFaults.imageDatastore}
         >
           {(id) => (
             <Choice
@@ -3425,7 +3515,7 @@ function setupFields({
         <Field
           label="Cloud-init images"
           hint="ISO storage that Kubehenge gets full control of"
-          error={more.missing.isos ?? shown("bootstrapDatastore")}
+          error={more.missing.isos ?? shown("bootstrapDatastore") ?? more.storageFaults.bootstrapDatastore}
         >
           {(id) => (
             <Choice
@@ -3457,12 +3547,12 @@ function setupFields({
             </select>
           )}
         </Field>
-        <Field label="VLAN tag" hint="Optional" error={shown("vlan")}>
+        <Field label="VLAN tag" error={shown("vlan")}>
           {(id) => (
             <input id={id} inputMode="numeric" value={form.vlan} onChange={(e) => set("vlan", e.target.value.trim())} />
           )}
         </Field>
-        <Field label="MTU" hint="Optional" error={shown("mtu")}>
+        <Field label="MTU" error={shown("mtu")}>
           {(id) => (
             <input id={id} inputMode="numeric" value={form.mtu} onChange={(e) => set("mtu", e.target.value.trim())} />
           )}
@@ -3502,7 +3592,7 @@ function setupFields({
         ))}
         <Field
           label="API address"
-          hint={fixed ? fixedHint : "A free address in the nodes' network"}
+          hint={fixed ? fixedHint : hintUnlessWrong("A free address in the nodes' network", shown("apiAddress"))}
           error={shown("apiAddress")}
         >
           {(id) => (
@@ -3517,6 +3607,11 @@ function setupFields({
         <Field label="DNS servers" hint="Separated by commas" error={shown("dnsServers")}>
           {(id) => <input id={id} value={effective.dnsServers} onChange={(e) => set("dnsServers", e.target.value)} />}
         </Field>
+        {more.dnsOutside.map((w) => (
+          <output key={w} className="field-warning">
+            {w}
+          </output>
+        ))}
         <Field label="Search domains" hint="Separated by commas" error={shown("searchDomains")}>
           {(id) => (
             <input id={id} value={effective.searchDomains} onChange={(e) => set("searchDomains", e.target.value)} />
@@ -3572,7 +3667,7 @@ function setupFields({
         </fieldset>
         <fieldset className="group">
           <legend>Backup targets</legend>
-          <p className="muted">etcd snapshots go to the backup volume. A target keeps a copy off its storage.</p>
+          <p className="hint">Snapshots land on the backup volume</p>
           <BackupTargets
             initial={form.backupTargets}
             showAll={more.attempted}
@@ -3584,8 +3679,22 @@ function setupFields({
       </>
     ),
     Passphrase: <PassphraseFields form={form} set={set} shown={shown} />,
+    Review: (
+      <dl className="summary">
+        {more.review.map(([k, v]) => (
+          <Fragment key={k}>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </Fragment>
+        ))}
+      </dl>
+    ),
   };
 }
+
+// hintUnlessWrong is a field's hint while it has no error, which then says what to do instead.
+const hintUnlessWrong = (hint: string, error: string | undefined): string | undefined =>
+  error === undefined ? hint : undefined;
 
 // nodeAddressHint says how many node addresses to give, and in which network where the bridge's is
 // known.

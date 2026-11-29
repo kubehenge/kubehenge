@@ -284,7 +284,7 @@ Session lengths and sign-in limits are under [Sessions](architecture.md#sessions
 
 On first sign-in, an administrator sees the setup page. It creates the management cluster with the `management-cluster/` module and OpenTofu, inside the appliance.
 
-The page goes through four steps: **Placement**, **Network**, **Clusters** and **Services**. A **Passphrase** step follows only where the state needs [one](#requiring-a-passphrase). Administration shows the same settings on one page, with one section per step.
+The page goes through four steps: **Placement**, **Network**, **Clusters** and **Services**. A **Passphrase** step follows only where the state needs [one](#requiring-a-passphrase). A last **Review** step lists the nodes, storages and addresses before **Create management cluster**. Problems the check finds show beside the field that caused them. Administration shows the same settings on one page, with one section per step.
 
 ### What the page fills in
 

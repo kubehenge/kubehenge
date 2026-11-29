@@ -3534,17 +3534,12 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   border-block-start: 1px solid var(--line);
 }
 
-.step-heading {
-  outline: none;
-}
-
 .address-rows {
   display: grid;
   gap: 6px;
 }
 
-.setup-section > h4,
-.step-heading {
+.setup-section > h4 {
   margin: 10px 0 12px;
 
   font-size: 11.5px;
