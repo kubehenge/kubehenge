@@ -655,7 +655,7 @@ function SnapshotsTable({
           {v.snapshots.length === 0 && (
             <tr>
               <td colSpan={5} className="muted">
-                {filled(v.message) ? "Target not readable" : "No snapshots yet"}
+                {filled(v.message) ? "Not read" : "No snapshots yet"}
               </td>
             </tr>
           )}
