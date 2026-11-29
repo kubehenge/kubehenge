@@ -1,7 +1,7 @@
 import { useState, type JSX } from "react";
 
 import { api } from "./api";
-import { ErrorBox, Field, errorMessage, passphraseShort, saveFile, useStatePassphrase } from "./ui";
+import { ErrorBox, Field, Info, errorMessage, passphraseShort, saveFile, useStatePassphrase } from "./ui";
 
 // Credentials hands an administrator the management cluster's own credentials, for repairs beyond
 // the interface. They come out of the encrypted state, which asks for its passphrase only where one is
@@ -29,7 +29,12 @@ export function Credentials({ running }: { running: boolean }): JSX.Element {
   // A form, so that password managers fill in the passphrase. It has two actions and no default one.
   return (
     <form className="box" onSubmit={(e) => e.preventDefault()}>
-      <h3>Repair access</h3>
+      <h3>
+        Repair access{" "}
+        <Info about="repair access">
+          Admin files for kubectl and talosctl. Use them when the interface cannot reach the management cluster.
+        </Info>
+      </h3>
       {ask && (
         <Field label="State passphrase">
           {(id) => (

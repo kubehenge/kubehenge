@@ -303,8 +303,8 @@ function ApplianceWarnings({
       {setup.addressMoved && (
         <p className="warning" role="alert">
           Appliance address moved from {setup.addressMoved.from.join(", ")} to{" "}
-          {setup.addressMoved.to.join(", ") || "none"}. Renew the certificate on the Proxmox VE node:{" "}
-          <code className="said">sh install.sh --certificate</code>
+          {setup.addressMoved.to.join(", ") || "none"}. Renew the certificate under{" "}
+          <Link to="/administration/certificates">Certificates</Link>.
         </p>
       )}
       {setup.diskFull && (
@@ -319,8 +319,7 @@ function ApplianceWarnings({
       {certificate && (
         <p className="warning" role="alert">
           {certificate.expired ? "The interface's certificate expired on " : "The interface's certificate expires on "}
-          {dateOnly(certificate.expires)}. Replace it under <Link to="/administration/certificates">Certificates</Link>,
-          or renew it on the Proxmox VE node: <code className="said">sh install.sh --certificate</code>
+          {dateOnly(certificate.expires)}. Replace it under <Link to="/administration/certificates">Certificates</Link>.
         </p>
       )}
       {credentials && (

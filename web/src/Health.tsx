@@ -31,6 +31,7 @@ import {
   BreakableText,
   Detail,
   Dialog,
+  Info,
   ErrorText,
   Field,
   ReadError,
@@ -1074,7 +1075,12 @@ function ClusterAPI({ health: h }: { health: ClusterHealth }): JSX.Element {
   const cp = h.controlPlane;
   return (
     <div className="box scroll" id={anchor("cluster-api")}>
-      <h3>Cluster API</h3>
+      <h3>
+        Cluster API{" "}
+        <Info about="Cluster API">
+          Cluster API is the Kubernetes project that builds and replaces the machines. Rows here show what it holds now.
+        </Info>
+      </h3>
       <Pools pools={h.pools} />
       <h4 id={anchor("control-plane")}>Control plane</h4>
       {filled(cp.error) && (
@@ -1257,7 +1263,12 @@ export function HealthView({ cluster: c, headlamp }: { cluster: Cluster; headlam
       <ClusterAPI health={h} />
       <Events events={h.events} />
       <div className="box scroll" id={anchor("conditions")}>
-        <h3>Conditions</h3>
+        <h3>
+          Conditions{" "}
+          <Info about="conditions">
+            Each row is one fact the controller keeps about the cluster. A False under Ready or Available needs a look.
+          </Info>
+        </h3>
         <Detail>
           <ConditionTable conditions={c.conditions} empty="No conditions yet" />
         </Detail>

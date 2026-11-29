@@ -597,6 +597,12 @@ describe("interface certificate", () => {
     expect(screen.getByRole("button", { name: "Change address" })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("radio", { name: "Upload files" })).toHaveFocus();
+    // Each source has its own explanation behind a button.
+    const explanations = within(screen.getByRole("group", { name: "New source" })).getAllByRole("button", {
+      name: /^About /u,
+    });
+    await user.keyboard("{Tab}".repeat(explanations.length));
+    expect(explanations.at(-1)).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("button", { name: "Choose files" })).toHaveFocus();
     await user.upload(screen.getByLabelText("Certificate files"), pem("host.pfx"));
@@ -629,6 +635,12 @@ describe("interface certificate", () => {
     expect(screen.getByRole("radio", { name: "Appliance CA" })).toBeChecked();
     await user.keyboard("{ArrowDown}");
     expect(screen.getByRole("radio", { name: "Self-signed" })).toBeChecked();
+    const selfSigned = screen.getByRole("radio", { name: "Self-signed" });
+    const after = within(screen.getByRole("group", { name: "New source" }))
+      .getAllByRole("button", { name: /^About /u })
+      .filter((b) => selfSigned.compareDocumentPosition(b) === Node.DOCUMENT_POSITION_FOLLOWING);
+    await user.keyboard("{Tab}".repeat(after.length));
+    expect(after.at(-1)).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("button", { name: "Make self-signed" })).toHaveFocus();
     await user.keyboard("{Enter}");
@@ -687,7 +699,7 @@ describe("interface certificate", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await user.click(await screen.findByRole("radio", { name: "Proxmox VE CA" }));
-    expect(screen.getByText("sh install.sh --certificate", { selector: "code" })).toBeInTheDocument();
+    expect(screen.getByText(/&& sh install\.sh --certificate$/u, { selector: "code" })).toBeInTheDocument();
     expect(calls.filter((c) => !c.key.startsWith("GET "))).toHaveLength(0);
   });
 

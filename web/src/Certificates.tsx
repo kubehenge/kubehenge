@@ -960,7 +960,7 @@ export function SharedDNS01(): JSX.Element {
         keys={[{ key: "token", label: "Credential" }]}
         hint={
           <>
-            Writes records for every cluster that chooses it{" "}
+            Proves DNS names for every cluster that chooses it{" "}
             <Info about="the shared credential">
               Only someone with Sys.Modify on a cluster&apos;s pool can give it to that cluster.
             </Info>

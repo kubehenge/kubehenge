@@ -417,7 +417,7 @@ function SetUpDialog({
       }
     >
       <Field label="Target">{(id) => <Choice id={id} value={target} options={b.targets} onChoose={setTarget} />}</Field>
-      <Field label="Every (hours)">
+      <Field label="Every" hint="Hours, 1 to 168">
         {(id) => (
           <input
             id={id}
@@ -429,7 +429,7 @@ function SetUpDialog({
           />
         )}
       </Field>
-      <Field label="Keep">
+      <Field label="Keep" hint="Newest backups kept, 1 to 500">
         {(id) => (
           <input
             id={id}
@@ -477,7 +477,7 @@ function SetUpDialog({
           )}
         </Field>
       )}
-      <Field label="Extra recipients">
+      <Field label="Extra recipients" info="Age public keys, one per line. Each key can also decrypt the backups.">
         {(id) => (
           <textarea
             id={id}
@@ -489,7 +489,6 @@ function SetUpDialog({
           />
         )}
       </Field>
-      <p className="muted">One age public key per line.</p>
       <p className="warning">The appliance keeps an access key that can only take etcd snapshots.</p>
       <ErrorBox message={error} />
     </Dialog>

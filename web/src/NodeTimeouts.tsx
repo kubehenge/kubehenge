@@ -135,7 +135,12 @@ export function NodeTimeoutFields({
   const problems = timeoutProblems(value);
   return (
     <>
-      <Field label="Drain, minutes" error={problems.drain} hint={emptyHint(fallback?.nodeDrainTimeoutSeconds)}>
+      <Field
+        label="Drain, minutes"
+        error={problems.drain}
+        hint={emptyHint(fallback?.nodeDrainTimeoutSeconds)}
+        info="How long a removed node gets to move its pods elsewhere."
+      >
         {(id) => (
           <input
             id={id}
@@ -149,6 +154,7 @@ export function NodeTimeoutFields({
         label="Volume detach, minutes"
         error={problems.detach}
         hint={emptyHint(fallback?.nodeVolumeDetachTimeoutSeconds)}
+        info="How long to wait for its volumes to detach from the VM."
       >
         {(id) => (
           <input
@@ -163,6 +169,7 @@ export function NodeTimeoutFields({
         label="Node removal, minutes"
         error={problems.deletion}
         hint={emptyHint(fallback?.nodeDeletionTimeoutSeconds)}
+        info="How long to wait for the node to leave the cluster."
       >
         {(id) => (
           <input

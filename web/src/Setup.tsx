@@ -42,7 +42,6 @@ import {
 import { OIDCProviders, cleanProviders, oidcProblems } from "./OIDCProviders";
 import { certificateBundleProblem, sentence } from "./pem";
 import { nodeFault, nodeNote } from "./Placement";
-import { Link } from "./router";
 import type {
   BackupTarget,
   Bridge,
@@ -1492,14 +1491,9 @@ function summaryGroups(s: ManagementSettings, applied: string | undefined): [str
         ["Identity providers", noneOr(s.clusterOIDC?.map((p) => p.issuerURL))],
         [
           "Backup targets",
-          s.backupTargets !== undefined && s.backupTargets.length > 0 ? (
-            <>
-              {s.backupTargets.map((t) => targetSummary(t)).join(", ")},{" "}
-              <Link to={adminPath("backups")}>change in Backups</Link>
-            </>
-          ) : (
-            <Link to={adminPath("backups")}>Set up in Backups</Link>
-          ),
+          s.backupTargets !== undefined && s.backupTargets.length > 0
+            ? s.backupTargets.map((t) => targetSummary(t)).join(", ")
+            : "None",
         ],
         ["etcd restores", s.etcdRestore === true ? "Guest agent" : "By hand"],
       ],
@@ -1562,10 +1556,10 @@ function ManagedSummary({
       {status.ready && (s.backupTargets ?? []).length > 0 && (
         <div className="box" id={sharedKeyAnchor} ref={sharedKeyBox}>
           <CredentialField
-            label="Shared backup key"
+            label="Backup target key"
             purpose="backup"
             keys={backupKeys}
-            hint="For etcd snapshots only, never put into a cluster"
+            hint="S3 access key for etcd snapshots, kept off clusters"
           />
         </div>
       )}

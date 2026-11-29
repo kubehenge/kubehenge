@@ -1952,7 +1952,7 @@ describe("setup", () => {
     certificateIn(10);
     const { unmount } = render(<App />);
     await expect(screen.findByText(/certificate expires on/u)).resolves.toBeInTheDocument();
-    expect(screen.getByText("sh install.sh --certificate")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Certificates" })).toBeInTheDocument();
     unmount();
 
     certificateIn(300);
@@ -1977,7 +1977,7 @@ describe("setup", () => {
     });
     render(<App />);
     const alert = await screen.findByText(/Appliance address moved from 192\.0\.2\.40 to 192\.0\.2\.41\./u);
-    expect(within(alert).getByText("sh install.sh --certificate")).toBeInTheDocument();
+    expect(within(alert).getByRole("link", { name: "Certificates" })).toBeInTheDocument();
   });
 
   it("warns administrators that the appliance's disk fills up", async () => {
@@ -2039,7 +2039,7 @@ describe("setup", () => {
 
     routes["GET /api/setup"] = { body: { appliance: true, ready: true, allowed: true } };
     render(<App />);
-    await expect(screen.findByRole("heading", { name: "Repair access" })).resolves.toBeInTheDocument();
+    await expect(screen.findByRole("heading", { name: /^Repair access/u })).resolves.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Proxmox VE API" })).not.toBeInTheDocument();
   });
 

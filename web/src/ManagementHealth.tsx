@@ -3,7 +3,7 @@ import type { JSX } from "react";
 import { api } from "./api";
 import { nodeAdvice } from "./Placement";
 import type { BackupSummary, ManagementHealth, RebootReadiness } from "./types";
-import { dateTime, Detail, ReadError, Said, Skeleton, Status, filled, pollCache, pollIdle, usePoll } from "./ui";
+import { dateTime, Detail, Info, ReadError, Said, Skeleton, Status, filled, pollCache, pollIdle, usePoll } from "./ui";
 
 const managementCache = pollCache<ManagementHealth>();
 const managementKept = { cache: managementCache, key: "" };
@@ -267,7 +267,12 @@ function AnsweringHealth({
         )}
         {reboot !== undefined && (
           <>
-            <dt>Ready for reboot</dt>
+            <dt>
+              Ready for reboot{" "}
+              <Info about="ready for reboot">
+                Patch Proxmox VE nodes one at a time. Reboot a node once it is Ready, then wait for the next.
+              </Info>
+            </dt>
             <dd>
               <RebootStatus ready={reboot} />
             </dd>
