@@ -986,6 +986,7 @@ if pct destroy "${ctid}" --purge > /dev/null 2>&1; then
 fi
 pct set "${ctid}" --protection 0
 pct destroy "${ctid}" --purge
+delete_backups "${ctid}"
 
 step "Proxmox VE as it was"
 inventory > "${work}/after"

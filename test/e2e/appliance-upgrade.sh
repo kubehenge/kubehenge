@@ -190,6 +190,7 @@ if ! pct destroy "${ctid}" --purge; then
     pct pending "${ctid}" >&2 || true
     fail "the protection came back after pct set lifted it"
 fi
+delete_backups "${ctid}"
 
 step "Proxmox VE as it was"
 inventory > "${work}/after"
