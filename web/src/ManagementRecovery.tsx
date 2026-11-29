@@ -1,4 +1,4 @@
-import { useId, useState, type JSX } from "react";
+import { useId, useRef, useState, type JSX } from "react";
 
 import { adminPath } from "./admin-views";
 import { api } from "./api";
@@ -176,7 +176,7 @@ export function ImportBox({ onImported }: { onImported: () => void }): JSX.Eleme
         <p className="muted">For a new appliance whose management cluster still runs.</p>
         <div className="actions">
           <button type="button" onClick={() => setOpen(true)}>
-            Import…
+            Restore…
           </button>
         </div>
         {open && (
@@ -203,6 +203,7 @@ const toBase64 = (bytes: Uint8Array): string => {
 
 function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported: () => void }): JSX.Element {
   const [file, setFile] = useState<File>();
+  const picker = useRef<HTMLInputElement>(null);
   const [exportPassphrase, setExportPassphrase] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -224,7 +225,7 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
   };
   return (
     <Dialog
-      title="Import export"
+      title="Restore from export"
       onClose={onClose}
       onSubmit={() => {
         void submit();
@@ -239,15 +240,32 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
             className="primary"
             disabled={busy || file === undefined || passphraseShort(exportPassphrase)}
           >
-            Import
+            Restore
           </button>
         </>
       }
     >
-      <Field label="Export file">
-        {(id) => <input id={id} type="file" accept=".age" onChange={(e) => setFile(e.target.files?.[0])} />}
+      <Field label="File">
+        {(id) => (
+          <div>
+            <input
+              id={id}
+              ref={picker}
+              className="visually-hidden"
+              // The button opens the picker, so the input is no stop of its own.
+              tabIndex={-1}
+              type="file"
+              accept=".age"
+              onChange={(e) => setFile(e.target.files?.[0])}
+            />
+            <button type="button" onClick={() => picker.current?.click()}>
+              {file === undefined ? "Choose file" : "Change file"}
+            </button>{" "}
+            {file !== undefined && <span className="file-name">{file.name}</span>}
+          </div>
+        )}
       </Field>
-      <Field label="Export passphrase">{password(exportPassphrase, setExportPassphrase)}</Field>
+      <Field label="Passphrase">{password(exportPassphrase, setExportPassphrase)}</Field>
       <ErrorBox message={error} />
     </Dialog>
   );
