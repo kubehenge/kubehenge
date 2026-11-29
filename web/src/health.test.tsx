@@ -222,6 +222,7 @@ describe("health page", () => {
         name: /Control plane\s*1 of 1 ready\s*etcd healthy/u,
       }),
     ).toHaveAttribute("href", "#health-nodes");
+    expect(screen.getByText("25% of 2 cores")).toBeInTheDocument();
     expect(tiles.getByRole("link", { name: /Node pressure\s*1 of 2 nodes/u })).toBeInTheDocument();
     expect(tiles.getByRole("link", { name: /Unhealthy pods\s*1/u })).toHaveAttribute("href", "#health-pods");
     expect(tiles.getByRole("link", { name: /Add-ons\s*1 of 2 deployed/u })).toHaveAttribute("href", "#health-addons");

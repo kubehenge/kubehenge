@@ -673,7 +673,7 @@ function BackupsForm({
   const none = targets.length === 0 && !current.enabled;
   return (
     <Dialog
-      title="Edit backups"
+      title={current.enabled ? "Edit backups" : "Set up backups"}
       onClose={onClose}
       onSubmit={() => {
         void send({ variables: { backups: next } });

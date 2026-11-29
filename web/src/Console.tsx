@@ -50,7 +50,7 @@ function shortcutsFor(
   return [
     { keys: "/", what: "Go to or run", run: open.palette },
     { keys: "g c", what: "Clusters", run: () => navigate("/") },
-    { keys: "g n", what: "New cluster", on: canCreate !== false, run: () => navigate("/clusters/new") },
+    { keys: "g n", what: "Create cluster", on: canCreate !== false, run: () => navigate("/clusters/new") },
     { keys: "g a", what: "Administration", on: canManage, run: () => navigate("/administration") },
     { keys: "[", what: "Previous cluster", run: () => open.step(-1) },
     { keys: "]", what: "Next cluster", run: () => open.step(1) },
@@ -76,7 +76,7 @@ function pageCommands(canCreate: boolean | undefined, canManage: boolean): Comma
   if (canCreate !== false) {
     commands.push({
       id: "new",
-      label: "New cluster",
+      label: "Create cluster",
       kind: "Action",
       keys: "G N",
       words: "create",
@@ -419,7 +419,7 @@ function ThemeButton(): JSX.Element {
     >
       {themeIcons[theme]}
       <span className="theme-label" aria-hidden="true">
-        {label}
+        {themes[at]?.label ?? "System"}
       </span>
     </button>
   );

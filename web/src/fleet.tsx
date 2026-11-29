@@ -568,8 +568,8 @@ export function FleetRail({
         <button
           type="button"
           className="icon"
-          aria-label="New cluster"
-          title={canCreate === false ? "Needs VM.Allocate" : "New cluster (G N)"}
+          aria-label="Create cluster"
+          title={canCreate === false ? "Needs VM.Allocate" : "Create cluster (G N)"}
           disabled={canCreate === false}
           onClick={onCreate}
         >

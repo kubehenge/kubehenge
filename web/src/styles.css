@@ -498,13 +498,12 @@ output.notice {
   background: none;
 }
 
-.account-toggle,
-.theme-label {
+.account-toggle {
   display: none;
 }
 
-.account:popover-open .theme-label {
-  display: inline;
+.theme-label {
+  font-size: 12px;
 }
 
 .account-toggle svg {
@@ -847,10 +846,6 @@ button.go {
   .views {
     flex-wrap: wrap;
   }
-
-  .views kbd {
-    display: none;
-  }
 }
 
 /* State: an icon of its own shape for each, so none relies on colour alone. */
@@ -1030,6 +1025,11 @@ button.go {
   font-size: 20px;
 }
 
+.page-title h2 .run-link {
+  font-size: 13px;
+  font-weight: 400;
+}
+
 .facts {
   display: flex;
   flex-wrap: wrap;
@@ -1138,10 +1138,6 @@ button.go {
 .views a[aria-current="page"] {
   border-block-end-color: var(--accent);
   color: var(--text);
-}
-
-.views kbd {
-  opacity: 0.8;
 }
 
 .tab-badge {

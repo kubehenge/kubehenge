@@ -156,7 +156,11 @@ export function SignIn({
             )}
             {passwordForm && (
               <>
-                <Field label="User name" error={emptyMessage(tried, username.trim(), "user name")}>
+                <Field
+                  label="User name"
+                  hint={isDemo() ? "Any user and password work" : undefined}
+                  error={emptyMessage(tried, username.trim(), "user name")}
+                >
                   {(id) => (
                     <input
                       id={id}
@@ -254,7 +258,11 @@ function TokenForm({ onSignedIn, onCancel }: { onSignedIn: (s: Session) => void;
       }}
     >
       <p className="muted">Sign in with an API token</p>
-      <Field label="Token ID" hint="user@realm!name" error={emptyMessage(tried, tokenId.trim(), "token ID")}>
+      <Field
+        label="Token ID"
+        hint="user@realm!name, made in Proxmox VE under API Tokens"
+        error={emptyMessage(tried, tokenId.trim(), "token ID")}
+      >
         {(id) => (
           <input
             id={id}

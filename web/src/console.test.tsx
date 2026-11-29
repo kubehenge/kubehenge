@@ -865,6 +865,9 @@ describe("the console", () => {
     expect(names()).toStrictEqual(["db", "ci"]);
 
     await user.click(show.getByRole("button", { name: "All 4" }));
+    await user.type(screen.getByLabelText("Filter"), "upgrading");
+    expect(names()).toStrictEqual(["db"]);
+    await user.clear(screen.getByLabelText("Filter"));
     await user.type(screen.getByLabelText("Filter"), "dge");
     expect(names()).toStrictEqual(["edge"]);
     expect(screen.getByText("1 of 4")).toBeInTheDocument();
@@ -938,9 +941,9 @@ describe("the console", () => {
     await waitFor(() => expect(tabs.getByRole("link", { name: "Health" })).toHaveAccessibleDescription("2 to look at"));
     expect(tabs.getByRole("link", { name: "Machines" })).toHaveAccessibleDescription("1 failed");
     expect(tabs.getByRole("link", { name: "Summary" })).not.toHaveAttribute("aria-describedby");
-    // The key hint leads the name and the count ends the tab, so the two numbers never sit together.
+    // Only the count shows on a tab, so a shortcut key never reads as a second count.
     const health = tabs.getByRole("link", { name: "Health" });
-    expect(health.firstElementChild?.tagName).toBe("KBD");
+    expect(health.querySelector("kbd")).toBeNull();
     expect(health.lastElementChild).toHaveTextContent("2");
     expect(health.lastElementChild?.tagName).toBe("SPAN");
 

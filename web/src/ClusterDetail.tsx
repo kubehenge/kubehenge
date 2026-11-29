@@ -57,6 +57,14 @@ const saveConfig = async (c: Cluster, kind: "kubeconfig" | "talosconfig"): Promi
   saveFile(await file, `${c.name}.${kind}`);
 };
 
+function SavedNote({ text }: { text: string | undefined }): JSX.Element | null {
+  return text === undefined ? null : <output className="muted toast">{text}</output>;
+}
+
+// configSaved is the note on a saved config: the file holds admin rights.
+const configSaved = (kind: "kubeconfig" | "talosconfig"): string =>
+  `${kind === "kubeconfig" ? "Kubeconfig" : "Talosconfig"} saved. It gives admin access.`;
+
 /**
  * useIntent starts what the address asks for once its cluster has loaded, and takes the ask out of
  * the address, so going back or reloading does not start it again. An action the user may not
@@ -137,7 +145,7 @@ function ClusterViews({ cluster: c, view }: { cluster: Cluster; view: View }): J
   const badges = tabBadges(c, useFleet()?.health?.get(fleetKey(c)));
   return (
     <Views label={`${c.name}'s views`} open={view}>
-      {views.map((v, i) => {
+      {views.map((v) => {
         const badge = badges[v.path];
         return (
           <Link
@@ -146,7 +154,6 @@ function ClusterViews({ cluster: c, view }: { cluster: Cluster; view: View }): J
             current={view === v.path}
             description={badge?.text}
           >
-            <kbd aria-hidden="true">{i + 1}</kbd>
             {v.label}
             {badge && (
               <span className={`tab-badge tab-badge-${badge.state}`} aria-hidden="true">
@@ -312,14 +319,17 @@ export function ClusterDetail({
   });
   const [action, setAction] = useState<Action>();
   const [downloadError, setDownloadError] = useState<string>();
+  const [saved, setSaved] = useState<string>();
   useEffect(() => {
     void loadHealth();
   }, []);
   // Fetched rather than linked, so that a refusal shows here instead of as a broken download.
-  const download = async (save: () => Promise<void>): Promise<boolean> => {
+  const download = async (save: () => Promise<void>, done?: string): Promise<boolean> => {
     setDownloadError(undefined);
+    setSaved(undefined);
     try {
       await save();
+      setSaved(done);
       return true;
     } catch (err) {
       setDownloadError(errorMessage(err));
@@ -337,7 +347,7 @@ export function ClusterDetail({
   };
   useIntent(c, { namespace, name }, (asked, intent) => {
     if (intent === "kubeconfig" || intent === "talosconfig") {
-      void download(async () => saveConfig(asked, intent));
+      void download(async () => saveConfig(asked, intent), configSaved(intent));
     } else if (intent === "pause" || intent === "resume") {
       void pauseFromPalette(asked, intent === "pause");
     } else {
@@ -403,7 +413,7 @@ export function ClusterDetail({
               <button
                 type="button"
                 onClick={() => {
-                  void download(async () => saveConfig(c, "kubeconfig"));
+                  void download(async () => saveConfig(c, "kubeconfig"), configSaved("kubeconfig"));
                 }}
               >
                 Kubeconfig
@@ -414,7 +424,7 @@ export function ClusterDetail({
                 type="button"
                 title="For talosctl"
                 onClick={() => {
-                  void download(async () => saveConfig(c, "talosconfig"));
+                  void download(async () => saveConfig(c, "talosconfig"), configSaved("talosconfig"));
                 }}
               >
                 Talosconfig
@@ -446,6 +456,7 @@ export function ClusterDetail({
         <AddonConflict cluster={c} />
         <ReadError read={read} />
         <Toast message={downloadError} />
+        <SavedNote text={saved} />
         <Deleting
           cluster={c}
           onAbandoned={() => {
@@ -614,7 +625,11 @@ function RunLink({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
       r.cluster === c.name &&
       (r.state === "running" || r.state === "stalled"),
   );
-  return run === undefined ? null : <Link to={runPath(run.id)}>Open run</Link>;
+  return run === undefined ? null : (
+    <Link className="run-link" to={runPath(run.id)}>
+      Open run
+    </Link>
+  );
 }
 
 const counted = (n: number, what: string): string => `${n} ${what}${n === 1 ? "" : "s"}`;

@@ -200,7 +200,8 @@ function Clusters({
       .filter((r) => show === "" || r.standing.group === show)
       .filter((r) => {
         const c = r.cluster;
-        return score(query, `${c.namespace}/${c.name} ${c.version} ${distributionName(c.distribution)}`) >= 0;
+        const text = `${c.namespace}/${c.name} ${c.version} ${distributionName(c.distribution)} ${r.standing.verdict}`;
+        return score(query, text) >= 0;
       });
     const orders: Record<SortKey, (a: Cluster, b: Cluster) => number> = {
       name: (a, b) => fleetKey(a).localeCompare(fleetKey(b)),

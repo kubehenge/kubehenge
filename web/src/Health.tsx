@@ -539,7 +539,7 @@ function CPUCell({ node: n, vm }: { node: HealthNode; vm: HealthVM | undefined }
         <div className="use">
           <Sparkline load={vm.load ?? []} />
           <span className="use-figure">
-            {share(vm.cpu, 1)} of {vm.cores}
+            {share(vm.cpu, 1)} of {vm.cores} {vm.cores === 1 ? "core" : "cores"}
           </span>
         </div>
       )}

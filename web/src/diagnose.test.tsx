@@ -63,6 +63,20 @@ describe("diagnosing a cluster", () => {
     expect(reads(calls, "GET /api/clusters/clusters/web/support-bundle")).toBe(1);
   });
 
+  it("says that a saved kubeconfig gives admin access", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web");
+    fakeServer({
+      "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
+      "GET /api/clusters/clusters/web": { body: { ...web, available: true } },
+      "GET /api/clusters/clusters/web/kubeconfig": { text: "apiVersion: v1" },
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockReturnValue(undefined);
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Kubeconfig" }));
+    await expect(screen.findByText("Kubeconfig saved. It gives admin access.")).resolves.toBeInTheDocument();
+  });
+
   it("offers neither the bundle nor boot logs to those who may not take the kubeconfig", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web/machines");
     fakeServer({

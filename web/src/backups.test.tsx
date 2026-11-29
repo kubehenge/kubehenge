@@ -218,7 +218,7 @@ describe("a cluster's backups", () => {
     render(<App />);
 
     await user.click(await screen.findByRole("button", { name: "Edit backups" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit backups" });
+    const dialog = screen.getByRole("dialog", { name: "Set up backups" });
     await user.click(within(dialog).getByLabelText("Back up with Velero"));
     expect(within(dialog).getByText("Choose a target")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
