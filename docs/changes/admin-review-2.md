@@ -11,6 +11,8 @@
 - **Administration, Templates and Certificates:** the next build shows its zone and each certificate source says what it does.
 - **Administration, Activity:** a cluster change reads "changed" before its settings, and times use 24 hours.
 - **Palette and Appliance:** clusters rank first in the palette and the Passphrase setting says what it guards.
+- **Credential forms:** each hidden value has a Show button beside its field.
+- **Administration, Templates:** a refresh time with no zone set follows the appliance's own time zone, not UTC.
 
 ### Fixed
 
