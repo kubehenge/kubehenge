@@ -829,7 +829,15 @@ describe("setup", () => {
     await waitFor(() => expect(screen.getByLabelText("Build address")).toHaveValue("192.0.2.14/24"));
     expect(screen.getByLabelText("Build gateway")).toHaveValue("192.0.2.1");
     expect(screen.getByLabelText("Build DNS servers")).toHaveValue("192.0.2.53, 198.51.100.53");
-    expect(screen.getByLabelText("Time zone")).toHaveValue("Europe/Zurich");
+    const zone = screen.getByLabelText("Time zone");
+    expect(zone).toHaveValue("Europe/Zurich");
+    // The zone is typed, offered the known ones, and refused when it is none of them.
+    await user.clear(zone);
+    await user.type(zone, "Mars/Base");
+    expect(zone).toHaveAccessibleDescription("Choose a time zone from the list.");
+    await user.clear(zone);
+    await user.type(zone, "Europe/Berlin");
+    expect(zone).not.toHaveAttribute("aria-invalid");
   });
 
   it("fills the addresses again in the network of a gateway typed over the bridge's", async () => {

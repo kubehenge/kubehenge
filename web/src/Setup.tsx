@@ -637,6 +637,7 @@ export type SetupField =
   | "proxyCA"
   | "podSubnets"
   | "serviceSubnets"
+  | "refreshTimeZone"
   | "refreshVLAN"
   | "refreshAddress"
   | "refreshGateway"
@@ -677,7 +678,7 @@ const stepFields: Record<SetupStep, SetupField[]> = {
     "proxyExceptions",
     "proxyCA",
   ],
-  Clusters: ["workload", "refreshVLAN", "refreshAddress", "refreshGateway", "refreshDNS"],
+  Clusters: ["workload", "refreshTimeZone", "refreshVLAN", "refreshAddress", "refreshGateway", "refreshDNS"],
   Services: ["clusterOIDC", "backupTargets"],
   Passphrase: ["passphrase"],
 };
@@ -1991,6 +1992,7 @@ const offeredRefreshBridge = (f: SetupForm): string =>
 
 function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: string[] }): JSX.Element {
   const buildNodes = unique([...form.nodes, ...nodes, ...(form.refreshNode ? [form.refreshNode] : [])]);
+  const zonesId = useId();
   return (
     <fieldset className="group">
       <legend>Template refresh</legend>
@@ -2024,17 +2026,23 @@ function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: strin
               />
             )}
           </Field>
-          <Field label="Time zone">
+          <Field label="Time zone" error={shown("refreshTimeZone")}>
             {(id) => (
-              <select id={id} value={form.refreshTimeZone} onChange={(e) => set("refreshTimeZone", e.target.value)}>
-                {timeZones(form.refreshTimeZone).map((z) => (
-                  <option key={z} value={z}>
-                    {z}
-                  </option>
-                ))}
-              </select>
+              <input
+                id={id}
+                list={zonesId}
+                autoComplete="off"
+                spellCheck={false}
+                value={form.refreshTimeZone}
+                onChange={(e) => set("refreshTimeZone", e.target.value)}
+              />
             )}
           </Field>
+          <datalist id={zonesId}>
+            {timeZones(form.refreshTimeZone).map((z) => (
+              <option key={z} value={z} />
+            ))}
+          </datalist>
           <Field label="Template disks">
             {(id) => (
               <select id={id} value={form.refreshStorage} onChange={(e) => set("refreshStorage", e.target.value)}>
@@ -2694,10 +2702,17 @@ function SetupWizard({
   const asks = status.passphrase === true;
   const setupSteps: readonly SetupStep[] = asks ? allSetupSteps : allSetupSteps.filter((s) => s !== "Passphrase");
   const zoneProblem = useTimeZoneProblem(effective.timeZone);
+  // The node's zone and the saved one count as known, since the browser may not list them.
+  const refreshZone = effective.refreshTimeZone.trim();
+  const refreshZoneKnown =
+    !form.refresh ||
+    refreshZone === status.settings?.templateRefresh?.timeZone ||
+    timeZones(zoneOf(zoneByNode, form.nodes)).includes(refreshZone);
   const byField = {
     ...setupFieldProblems(effective, asks, fixed),
     ...gone,
     ...(zoneProblem === undefined ? {} : { timeZone: zoneProblem }),
+    ...(refreshZoneKnown ? {} : { refreshTimeZone: "Choose a time zone from the list." }),
   };
   const problemsIn = (s: SetupStep): boolean => stepFields[s].some((k) => byField[k] !== undefined);
   const index = setupSteps.indexOf(step);
