@@ -232,14 +232,14 @@
   ],
   "activity": [
     { "agoMinutes": 8820, "user": "dana@pve", "what": "created cluster", "cluster": "staging", "details": { "class": "kubehenge-rke2" } },
-    { "agoMinutes": 7320, "user": "admin@pve", "what": "changed cluster", "cluster": "payments" },
+    { "agoMinutes": 7320, "user": "admin@pve", "what": "changed cluster", "cluster": "payments", "details": { "settings": "version" } },
     { "agoMinutes": 3180, "user": "admin@pve", "what": "started a backup", "cluster": "web", "details": { "backup": "before-ingress-change" } },
-    { "agoMinutes": 3120, "user": "admin@pve", "what": "changed cluster", "cluster": "web" },
+    { "agoMinutes": 3120, "user": "admin@pve", "what": "changed cluster", "cluster": "web", "details": { "settings": "workers, backups" } },
     { "agoMinutes": 1560, "user": "lee@pve", "what": "handed out kubeconfig", "cluster": "payments" },
     { "agoMinutes": 420, "user": "dana@pve", "what": "signed in", "details": { "address": "10.20.0.41" } },
     { "agoMinutes": 360, "user": "dana@pve", "what": "handed out kubeconfig", "cluster": "staging" },
     { "agoMinutes": 180, "user": "admin@pve", "what": "asked for an etcd snapshot", "cluster": "platform" },
     { "agoMinutes": 40, "user": "admin@pve", "what": "signed in", "details": { "address": "10.20.0.17" } },
-    { "agoMinutes": 14, "user": "admin@pve", "what": "changed cluster", "cluster": "edge" }
+    { "agoMinutes": 14, "user": "admin@pve", "what": "changed cluster", "cluster": "edge", "details": { "settings": "control plane replicas" } }
   ]
 }

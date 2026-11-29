@@ -1403,10 +1403,15 @@ func unchangedSince(w http.ResponseWriter, r *http.Request, c *clusterv1.Cluster
 }
 
 func (s *Server) changeCluster(w http.ResponseWriter, r *http.Request, u user) {
+	var settings []string
 	ch, ok := s.writeChange(r.Context(), w, r, u, func(ctx context.Context, ch *changed) error {
 		changes, err := plannedOf(ctx, u, ch)
 		if err != nil {
 			return err
+		}
+		settings = settings[:0]
+		for _, change := range changes {
+			settings = append(settings, camelWords(change.Setting))
 		}
 		if len(changes) > 0 {
 			recordChange(ch.c, u.ticket.Username, s.now(), changes)
@@ -1417,7 +1422,7 @@ func (s *Server) changeCluster(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	c, access := ch.c, ch.access
-	s.Log.InfoContext(r.Context(), "changed cluster", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name)
+	s.Log.InfoContext(r.Context(), "changed cluster", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "settings", strings.Join(settings, ", "))
 	writeJSON(w, http.StatusOK, s.view(c, access.path, access.held, u.namespaces))
 }
 
