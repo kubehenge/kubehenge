@@ -1,3 +1,10 @@
+### Added
+
+- **`kubehenge cluster create NAME`:** `--class`, `--version` and `--workers` build the wizard's request and the server fills in the rest.
+- **`kubehenge cluster backup` and `restore`:** they make and restore a backup through the interface's calls.
+- **`kubehenge cluster list`:** a REASON column gives the fleet's reason for a cluster that needs attention.
+- **Options:** each dialog links to its docs section.
+
 ### Changed
 
 - **`kubehenge cluster scale`, `pool set` and `pool delete`:** a pool may be named as the interface shows it, such as Workers. `pool delete` asks for `--yes`.

@@ -1047,6 +1047,14 @@ button.go {
   gap: 6px;
 }
 
+/* Below a wide window the buttons wrap beside the title, so that the title's facts keep their line. */
+@media (width < 1600px) {
+  .page-actions {
+    justify-content: flex-end;
+    max-inline-size: 22rem;
+  }
+}
+
 /* A note on a download sits over the page, so that it does not move the page. */
 .toast {
   position: fixed;
@@ -1758,9 +1766,11 @@ h4.subsection {
   border-block-start: 1px solid var(--line);
 }
 
+/* A row's button stays near its value, however wide the window is. */
 .option-groups {
   display: grid;
   gap: 14px;
+  max-inline-size: 64rem;
 }
 
 .grid.options caption {
@@ -2021,11 +2031,19 @@ fieldset.choices .check {
 
 /* A template's name and id stay on two lines at most. */
 .grid.templates td:first-child {
-  min-inline-size: 24ch;
+  min-inline-size: 20ch;
 }
 
 .grid.templates td[data-label="Build"] {
-  min-inline-size: 16ch;
+  min-inline-size: 12ch;
+}
+
+.grid.templates td[data-label="Node OS"] {
+  white-space: nowrap;
+}
+
+.grid.templates td[data-label="Hardware"] {
+  min-inline-size: 14ch;
 }
 
 /* A masked value with the button that shows it. */

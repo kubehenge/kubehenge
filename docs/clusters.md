@@ -2078,6 +2078,9 @@ An administrator can let cluster creators choose among more namespaces than `clu
 kubehenge login https://kubehenge.example.org --token-file ~/kubehenge-token
 kubehenge cluster list
 kubehenge cluster create -f web.yaml
+kubehenge cluster create web --class k3s --version v1.37.1 --workers 3
+kubehenge cluster backup web
+kubehenge cluster restore web --backup BACKUP
 kubehenge cluster scale web --control-planes 3 --workers workers=5
 kubehenge cluster timeouts web --control-planes drain=30m,detach=10m --pool workers=drain=1h
 kubehenge cluster update web --host-outage-grace-minutes 60 --label team=web
