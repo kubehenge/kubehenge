@@ -3455,7 +3455,6 @@ function setupFields({
               inputMode="numeric"
               value={form.mtu}
               onChange={(e) => set("mtu", e.target.value.trim())}
-              placeholder="1500"
             />
           )}
         </Field>
@@ -3514,7 +3513,6 @@ function setupFields({
             <input
               id={id}
               value={effective.searchDomains}
-              placeholder="corp.example"
               onChange={(e) => set("searchDomains", e.target.value)}
             />
           )}
@@ -3600,14 +3598,12 @@ function NodeRows({
   aria,
   label,
   rows,
-  placeholder,
   onChange,
 }: {
   id: string;
   aria: FieldAria;
   label: string;
   rows: string[];
-  placeholder: string;
   onChange: (rows: string[]) => void;
 }): JSX.Element {
   return (
@@ -3621,7 +3617,6 @@ function NodeRows({
             aria-invalid={first ? aria["aria-invalid"] : undefined}
             aria-describedby={first ? aria["aria-describedby"] : undefined}
             aria-label={first ? undefined : `Node ${i + 1} ${label}`}
-            placeholder={placeholder}
             value={row}
             onChange={(e) => onChange(rows.map((r, j) => (j === i ? e.target.value.trim() : r)))}
           />
@@ -3665,7 +3660,6 @@ function FamilyAddressFields({
             aria={aria}
             label={family}
             rows={nodeRows(form[keys.addresses], count)}
-            placeholder={keys.example}
             onChange={(rows) => set(keys.addresses, rows.join("\n"))}
           />
         )}
