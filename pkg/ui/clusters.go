@@ -262,11 +262,13 @@ func distribution(class string) (string, bool) {
 }
 
 type clusterView struct {
-	Namespace    string                     `json:"namespace"`
-	Name         string                     `json:"name"`
-	Class        string                     `json:"class"`
-	Distribution string                     `json:"distribution"`
-	Version      string                     `json:"version"`
+	Namespace    string `json:"namespace"`
+	Name         string `json:"name"`
+	Class        string `json:"class"`
+	Distribution string `json:"distribution"`
+	Version      string `json:"version"`
+	// Running is the version the cluster runs now, while it upgrades to Version.
+	Running      string                     `json:"running,omitempty"`
 	Created      time.Time                  `json:"created"`
 	CreatedBy    string                     `json:"createdBy,omitempty"`
 	AutoUpgraded string                     `json:"autoUpgraded,omitempty"`
@@ -485,6 +487,11 @@ func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, m
 	}
 	v.AddonChanges = addonChangesOf(c)
 	v.Etcd = etcdStatusView(c)
+	if rec, ok := changeOf(c); ok && rec.From != "" {
+		if cond := meta.FindStatusCondition(c.Status.Conditions, clusterv1.ClusterTopologyReconciledCondition); cond != nil && cond.Reason == clusterv1.ClusterTopologyReconciledClusterUpgradingReason {
+			v.Running = rec.From
+		}
+	}
 	if e := c.Spec.ControlPlaneEndpoint; e.Host != "" {
 		v.Endpoint = e.Host
 		if e.Port != 0 {
@@ -1414,7 +1421,11 @@ func (s *Server) changeCluster(w http.ResponseWriter, r *http.Request, u user) {
 			settings = append(settings, camelWords(change.Setting))
 		}
 		if len(changes) > 0 {
-			recordChange(ch.c, u.ticket.Username, s.now(), changes)
+			from := ""
+			if ch.before != nil && ch.before.Spec.Topology.Version != ch.c.Spec.Topology.Version {
+				from = ch.before.Spec.Topology.Version
+			}
+			recordChange(ch.c, u.ticket.Username, from, s.now(), changes)
 		}
 		return u.kube.Update(ctx, ch.c)
 	})
@@ -1460,6 +1471,9 @@ func checkUpgrade(c *clusterv1.Cluster, version string) string {
 	dist, _ := distribution(c.Spec.Topology.ClassRef.Name)
 	if msg := provisioner.VersionRule(templates.Distribution(dist), version); msg != "" {
 		return msg
+	}
+	if version != c.Spec.Topology.Version && provisioner.UpgradeRunning(c) {
+		return provisioner.UpgradeRunningRule
 	}
 	return provisioner.UpgradeRule(c.Spec.Topology.Version, version)
 }
@@ -1637,7 +1651,7 @@ func (s *Server) kubeconfig(w http.ResponseWriter, r *http.Request, u user) {
 	secret := &corev1.Secret{}
 	if err := u.kube.Get(r.Context(), client.ObjectKey{Namespace: c.Namespace, Name: c.Name + "-kubeconfig"}, secret); err != nil {
 		if apierrors.IsNotFound(err) {
-			writeError(w, http.StatusConflict, "the cluster has no kubeconfig yet")
+			writeError(w, http.StatusConflict, "the cluster is not ready yet")
 			return
 		}
 		s.kubeError(w, r, err)

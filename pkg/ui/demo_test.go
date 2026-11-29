@@ -144,7 +144,6 @@ var demoAnswers = map[string]int{
 	"/api/appliance/upgrades":                           http.StatusNotFound,
 	"/api/credentials/dns":                              http.StatusNotFound,
 	"/api/clusters/clusters/web/credentials/dns":        http.StatusNotFound,
-	"/api/clusters/clusters/web/kubeconfig":             http.StatusConflict,
 	"/api/clusters/clusters/web/talosconfig":            http.StatusNotFound,
 	"/api/clusters/clusters/web/certificates/ca":        http.StatusNotFound,
 	"/api/clusters/clusters/web/control-plane-recovery": http.StatusUnprocessableEntity,

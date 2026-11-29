@@ -102,6 +102,16 @@ func TestClusterUpgradeListsWhatItMeetsBeforeAsking(t *testing.T) {
 	}
 }
 
+// A version that is no version is an error, never a risk to accept.
+func TestClusterUpgradeRefusesAMalformedVersion(t *testing.T) {
+	t.Parallel()
+	fake := &fakeClusterAPI{}
+	_, err := runUpgrade(t, fake, "y\n", "--version", "1.38", "--yes")
+	if err == nil || !strings.Contains(err.Error(), "is no Kubernetes version") || len(fake.patches()) != 0 {
+		t.Errorf("err %v, sent %v", err, fake.patches())
+	}
+}
+
 func TestClusterUpgradeNeedsAVersion(t *testing.T) {
 	t.Parallel()
 	if _, err := runUpgrade(t, &fakeClusterAPI{}, ""); err == nil {

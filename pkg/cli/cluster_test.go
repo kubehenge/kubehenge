@@ -104,6 +104,10 @@ func (f *fakeClusterAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				"The validating webhook guard fails closed and its Service apps/guard has 1 ready endpoint."]}`)
 			return
 		}
+		if r.URL.Query().Get("version") == "1.38" {
+			_, _ = io.WriteString(w, `{"removedAPIs":[],"webhooks":[],"unchecked":["\"1.38\" is no Kubernetes version"],"lines":["Not checked: \"1.38\" is no Kubernetes version."]}`)
+			return
+		}
 		_, _ = io.WriteString(w, `{"removedAPIs":[],"webhooks":[],"unchecked":[],"lines":[]}`)
 	case "POST /api/clusters/clusters/web/upgrade-checks/accept":
 		_, _ = io.WriteString(w, `{"removedAPIs":[],"webhooks":[],"unchecked":[],"lines":["Removed APIs still in use: policy/v1beta1 podsecuritypolicies (removed in 1.35)."]}`)

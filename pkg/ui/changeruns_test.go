@@ -53,7 +53,7 @@ func TestAChangeRunsUntilTheMachinesItReplacesAreNewAndTheClusterSettles(t *test
 	settled(c, at.Add(-time.Hour))
 	c.Status.ObservedGeneration = 3
 	v := changeRun(c, append([]clusterv1.Machine{old}, workers...), rec)
-	want := []string{"Accepted done ", "Replace control planes running 0 of 1 replaced", "Settle waiting "}
+	want := []string{"Accepted done ", "Replace control planes running 0 of 1 replaced", "Cluster ready waiting "}
 	if got := stepStates(&v); v.State != runRunning || v.Phase != "Replace control planes: 0 of 1 replaced" || !slices.Equal(got, want) {
 		t.Fatalf("before the rollout: %s %q %q", v.State, v.Phase, got)
 	}
@@ -74,7 +74,7 @@ func TestAChangeRunsUntilTheMachinesItReplacesAreNewAndTheClusterSettles(t *test
 
 	// The old one gone, the topology not reconciled yet: it settles.
 	v = changeRun(c, append([]clusterv1.Machine{fresh}, workers...), rec)
-	if got := stepStates(&v); v.State != runRunning || got[2] != "Settle running " {
+	if got := stepStates(&v); v.State != runRunning || got[2] != "Cluster ready running " {
 		t.Fatalf("before the topology is reconciled: %s %q", v.State, got)
 	}
 
@@ -169,7 +169,7 @@ func TestAChangeIsRecordedAndListedAsARun(t *testing.T) {
 	if i < 0 {
 		t.Fatalf("no change in the runs: %+v", runs)
 	}
-	steps := []string{"Accepted done ", "Replace workers running 0 of 3 replaced", "Resize running 0 of 4 ready", "Settle waiting "}
+	steps := []string{"Accepted done ", "Replace workers running 0 of 3 replaced", "Resize running 0 of 4 ready", "Cluster ready waiting "}
 	if r := runs[i]; r.State != runRunning || !slices.Equal(stepStates(&r), steps) {
 		t.Errorf("the change's run = %s %q", r.State, stepStates(&r))
 	}

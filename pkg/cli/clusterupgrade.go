@@ -110,6 +110,11 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 	if err := json.Unmarshal(body, &found); err != nil {
 		return fmt.Errorf("reading the upgrade checks: %w", err)
 	}
+	for _, line := range found.Lines {
+		if strings.Contains(line, "is no Kubernetes version") {
+			return fmt.Errorf("%q is no Kubernetes version: write it like v1.36.5", version)
+		}
+	}
 	if len(found.Lines) > 0 {
 		_, _ = fmt.Fprintf(out, "Upgrading %s to %s would run into:\n", name, version)
 		for _, line := range found.Lines {

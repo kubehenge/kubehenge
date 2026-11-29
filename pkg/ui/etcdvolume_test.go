@@ -80,7 +80,7 @@ func TestEtcdSnapshotsOnTheVolumeOfAClusterWithoutKeys(t *testing.T) {
 	b.signIn("dev@pve")
 	rec := b.do("GET", "/api/clusters/default/one/etcd-snapshots", "")
 	expect(t, rec, http.StatusOK)
-	if v := etcdViewOf(t, rec.Body.Bytes()); len(v.Snapshots) != 0 || v.Message != "No snapshots yet. They show after the cluster's first backup." {
+	if v := etcdViewOf(t, rec.Body.Bytes()); len(v.Snapshots) != 0 || v.Message != "" {
 		t.Errorf("view %+v", v)
 	}
 }

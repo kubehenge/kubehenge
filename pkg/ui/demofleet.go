@@ -559,6 +559,11 @@ func (f *demoFleet) add(d *demoCluster, vmid *int) error {
 			Data: map[string][]byte{provisioner.TalosconfigKey: []byte("demo")},
 		})
 	}
+	// The documentation range, as the demo's clusters are not reachable. The file holds no credential.
+	f.objects = append(f.objects, &corev1.Secret{
+		Namespace: demoNamespace, Name: d.Name + "-kubeconfig",
+		Data: map[string][]byte{"value": fmt.Appendf(nil, "apiVersion: v1\nkind: Config\nclusters:\n- name: %[1]s\n  cluster:\n    server: https://192.0.2.%[2]d:6443\ncontexts:\n- name: %[1]s\n  context:\n    cluster: %[1]s\n    user: admin\ncurrent-context: %[1]s\nusers:\n- name: admin\n  user:\n    token: demo\n", d.Name, d.Subnet)},
+	})
 	for _, a := range d.AddOns {
 		f.objects = append(f.objects, demoAddOn(d, a, f.data.AddOns[a], created))
 	}
@@ -713,7 +718,7 @@ func (f *demoFleet) cluster(d *demoCluster, created time.Time) *clusterv1.Cluste
 			Type: clusterv1.ClusterTopologyReconciledCondition, Status: metav1.ConditionFalse, Reason: clusterv1.ClusterTopologyReconciledClusterUpgradingReason,
 			Message: "Cluster is upgrading to " + d.Version, LastTransitionTime: metav1.NewTime(started),
 		}
-		raw, _ := json.Marshal(changeRecord{By: demoUser, At: started, Settings: u.Change}) //nolint:errchkjson // strings and a time
+		raw, _ := json.Marshal(changeRecord{By: demoUser, From: u.From, At: started, Settings: u.Change}) //nolint:errchkjson // strings and a time
 		c.Annotations[changeAnnotation] = string(raw)
 		c.Generation++
 	}
@@ -1164,10 +1169,18 @@ func (f *demoFleet) velero(d *demoCluster) []runtime.Object {
 			},
 		})
 	}
-	for day := range 7 {
+	// Each cluster keeps its own history: the first holds a week, the others fewer days.
+	days := 7
+	if d.Name != "web" {
+		days = 3 + len(d.Name)%3
+	}
+	for day := range days {
 		at := nightly.AddDate(0, 0, -day)
 		objects = append(objects, backup(provisioner.VeleroSchedule+"-"+at.Format("20060102150405"),
-			map[string]string{"velero.io/schedule-name": provisioner.VeleroSchedule}, at, int64(1184+day*3)))
+			map[string]string{"velero.io/schedule-name": provisioner.VeleroSchedule}, at, int64(1184+day*3+len(d.Name))))
+	}
+	if d.Name != "web" {
+		return objects
 	}
 	manual := backup("before-ingress-change", nil, f.now.Add(-2*24*time.Hour-5*time.Hour), 1179)
 	manual.SetAnnotations(map[string]string{"kubehenge.dev/requested-by": demoUser})

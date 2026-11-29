@@ -68,6 +68,9 @@ type runView struct {
 	Error string `json:"error,omitempty"`
 	// Steps are those a run takes, where it reports them.
 	Steps []runStep `json:"steps,omitempty"`
+	// From and To are the versions an upgrade goes between.
+	From string `json:"from,omitempty"`
+	To   string `json:"to,omitempty"`
 	// Settings are what a change of a cluster sets.
 	Settings []string `json:"settings,omitempty"`
 

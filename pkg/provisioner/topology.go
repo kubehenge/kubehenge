@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -117,6 +118,15 @@ func UpgradeRule(from, to string) string {
 	return ""
 }
 
+// UpgradeRunning tells whether the cluster is rolling out a new Kubernetes version.
+func UpgradeRunning(c *clusterv1.Cluster) bool {
+	cond := meta.FindStatusCondition(c.Status.Conditions, clusterv1.ClusterTopologyReconciledCondition)
+	return cond != nil && cond.Reason == clusterv1.ClusterTopologyReconciledClusterUpgradingReason
+}
+
+// UpgradeRunningRule is what a version change gets while an upgrade is still rolling out.
+const UpgradeRunningRule = "Kubernetes version: an upgrade is running, wait until it is done"
+
 // validateTopology holds a cluster's name, version and sizes to what the interface offers, so that
 // one applied with kubectl or by GitOps gets no further than one made in the interface.
 func validateTopology(old, c *clusterv1.Cluster) field.ErrorList {
@@ -129,7 +139,9 @@ func validateTopology(old, c *clusterv1.Cluster) field.ErrorList {
 		if msg := VersionRule(distributionOf(c), c.Spec.Topology.Version); msg != "" {
 			errs = append(errs, field.Invalid(topology.Child("version"), c.Spec.Topology.Version, msg))
 		} else if old != nil {
-			if msg := UpgradeRule(old.Spec.Topology.Version, c.Spec.Topology.Version); msg != "" {
+			if UpgradeRunning(old) {
+				errs = append(errs, field.Invalid(topology.Child("version"), c.Spec.Topology.Version, UpgradeRunningRule))
+			} else if msg := UpgradeRule(old.Spec.Topology.Version, c.Spec.Topology.Version); msg != "" {
 				errs = append(errs, field.Invalid(topology.Child("version"), c.Spec.Topology.Version, msg))
 			}
 		}
