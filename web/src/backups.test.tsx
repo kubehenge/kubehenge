@@ -282,7 +282,7 @@ describe("a cluster's backups", () => {
 
     await user.click(screen.getByRole("button", { name: "Restore velero-scheduled-20261021013000" }));
     const dialog = screen.getByRole("dialog", { name: "Restore velero-scheduled-20261021013000" });
-    await user.click(within(dialog).getByLabelText("Chosen namespaces"));
+    await user.click(within(dialog).getByLabelText("Only some namespaces"));
     await user.click(within(dialog).getByRole("button", { name: "Restore" }));
     expect(within(dialog).getByText("Enter at least one namespace")).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText("Namespaces"), "shop, web");
@@ -437,12 +437,12 @@ describe("a cluster's backups", () => {
     expect(data).toHaveAccessibleDescription(/cannot read this backup's volume data/u);
 
     // Without the data the pods stay out, which the server would refuse to restore.
-    await user.click(within(dialog).getByText("Kinds of resources"));
-    await user.type(within(dialog).getByLabelText("Only these kinds"), "deployments pods");
+    await user.click(within(dialog).getByText("Limit by type"));
+    await user.type(within(dialog).getByLabelText("Only these types"), "deployments pods");
     await user.click(within(dialog).getByRole("button", { name: "Restore" }));
     expect(within(dialog).getByText("Without the volumes' data, the pods stay out.")).toBeInTheDocument();
-    await user.clear(within(dialog).getByLabelText("Only these kinds"));
-    await user.type(within(dialog).getByLabelText("Leave out"), "logs");
+    await user.clear(within(dialog).getByLabelText("Only these types"));
+    await user.type(within(dialog).getByLabelText("Skip namespaces"), "logs");
     await user.click(within(dialog).getByRole("button", { name: "Restore" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(calls.findLast((c) => c.key === "POST /api/clusters/clusters/dr/restores")?.body).toStrictEqual({

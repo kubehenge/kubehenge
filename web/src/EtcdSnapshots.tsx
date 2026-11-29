@@ -489,6 +489,7 @@ export function EtcdSnapshotsView({
     <>
       <div className="box">
         <h3>etcd snapshots</h3>
+        <p className="muted">Restores the cluster's state, not its volumes.</p>
         <SnapshotsSummary cluster={c} view={v} unread={error !== undefined} />
         {v.restore !== undefined && <RestoreState restore={v.restore} snapshots={v.snapshots} />}
         {filled(v.message) && <p className="warning">{v.message}</p>}
@@ -642,6 +643,7 @@ function SnapshotsTable({
   return (
     <div className="box scroll">
       <h3>Snapshots</h3>
+      <p className="muted">Pick one to restore etcd from.</p>
       <table className="grid stack">
         <thead>
           <tr>

@@ -227,7 +227,8 @@ describe("the autoscaler's options", () => {
     const dialog = screen.getByRole("dialog", { name: "Edit autoscaler" });
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("GET /api/classes"));
     expect(within(dialog).queryByRole("option", { name: "Cluster's control planes" })).not.toBeInTheDocument();
-    expect(within(dialog).getByRole("option", { name: "Management cluster (recommended)" })).toBeInTheDocument();
+    // One place to run it is no choice to show.
+    expect(within(dialog).queryByLabelText("Runs")).not.toBeInTheDocument();
   });
 
   it("keeps the placement in the cluster for a cluster already there", async () => {

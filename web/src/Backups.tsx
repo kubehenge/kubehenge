@@ -590,7 +590,9 @@ export function BackupFieldset({
       <Field
         label="Volumes"
         hint={
-          value.volumes === "annotated" ? "Listed in a pod's backup.velero.io/backup-volumes annotation" : undefined
+          value.volumes === "annotated"
+            ? "Mark a volume in its pod's backup.velero.io/backup-volumes annotation"
+            : undefined
         }
       >
         {(id) => (
@@ -604,8 +606,8 @@ export function BackupFieldset({
               }
             }}
           >
-            <option value="all">All but emptyDir</option>
-            <option value="annotated">Annotated only</option>
+            <option value="all">All except temporary</option>
+            <option value="annotated">Only volumes you mark</option>
           </select>
         )}
       </Field>
@@ -1041,6 +1043,7 @@ function BackupsTable({
   return (
     <div className="box scroll">
       <h3>{title}</h3>
+      <p className="muted">Restore brings back workloads and volumes.</p>
       <table className="grid stack-wide">
         <thead>
           <tr>

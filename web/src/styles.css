@@ -3463,6 +3463,11 @@ details.advanced > summary {
   flex: 1;
 }
 
+.dialog-docs {
+  margin-inline-end: 8px;
+  font-size: 13px;
+}
+
 .dialog-close {
   padding: 2px 8px;
   border: none;

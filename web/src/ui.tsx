@@ -17,6 +17,7 @@ import {
 } from "react";
 
 import { ApiError, api, referenceMark } from "./api";
+import { docsLink } from "./docs";
 import { keepCache } from "./poll-cache";
 import { useStaging } from "./staging-context";
 import type { ChangeRequest, Cluster, ClusterClass } from "./types";
@@ -1112,6 +1113,7 @@ export function Dialog({
 }): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const docs = docsLink(title);
   useLayoutEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const d = ref.current;
@@ -1134,6 +1136,11 @@ export function Dialog({
     >
       <div className="dialog-title">
         <h2 id={titleId}>{title}</h2>
+        {docs !== undefined && (
+          <a className="dialog-docs" href={docs} target="_blank" rel="noreferrer">
+            Docs
+          </a>
+        )}
         <button type="button" className="dialog-close" aria-label="Close" onClick={onClose}>
           ×
         </button>

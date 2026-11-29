@@ -505,30 +505,32 @@ export function AutoscalerDialog({ cluster: c, onClose }: { cluster: Cluster; on
         </>
       }
     >
-      <Field
-        label="Runs"
-        hint={value.placement === "workload" ? "Its token reads the machines of the namespace's clusters" : undefined}
-        info={
-          value.placement === "workload"
-            ? "Needs VM.Audit on the workload pool and the management cluster's API reachable."
-            : undefined
-        }
-      >
-        {(id) => (
-          <select
-            id={id}
-            value={value.placement}
-            onChange={(e) =>
-              setValue({ ...value, placement: e.target.value === "workload" ? "workload" : "management" })
-            }
-          >
-            <option value="management">Management cluster (recommended)</option>
-            {(inCluster || current.placement === "workload") && (
-              <option value="workload">Cluster&apos;s control planes</option>
-            )}
-          </select>
-        )}
-      </Field>
+      {(inCluster || current.placement === "workload") && (
+        <Field
+          label="Runs"
+          hint={value.placement === "workload" ? "Its token reads the machines of the namespace's clusters" : undefined}
+          info={
+            value.placement === "workload"
+              ? "Needs VM.Audit on the workload pool and the management cluster's API reachable."
+              : undefined
+          }
+        >
+          {(id) => (
+            <select
+              id={id}
+              value={value.placement}
+              onChange={(e) =>
+                setValue({ ...value, placement: e.target.value === "workload" ? "workload" : "management" })
+              }
+            >
+              <option value="management">Management cluster (recommended)</option>
+              {(inCluster || current.placement === "workload") && (
+                <option value="workload">Cluster&apos;s control planes</option>
+              )}
+            </select>
+          )}
+        </Field>
+      )}
       <Field label="Pool that grows">
         {(id) => (
           <select

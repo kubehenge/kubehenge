@@ -40,7 +40,7 @@ export function SpecExport({ cluster: c }: { cluster: Cluster }): JSX.Element {
   return (
     <div className="box">
       <h3>Spec</h3>
-      <p className="muted">Saved to the backup target on every change. Secrets are sealed.</p>
+      <p className="muted">Recreates the cluster if it is deleted.</p>
       <div className="actions">
         <button
           type="button"
@@ -393,7 +393,7 @@ export function RestoreDialog({
     >
       <p>
         {filled(backup.from) && `Backup of ${backup.from}. `}
-        Resources that already exist are kept. To replace a namespace, delete it first.
+        What the cluster already has stays. To replace a namespace, delete it first.
       </p>
       {readers.length > 0 && (
         <Field label="Into" hint="Writes everything the backup holds, Secrets included">
@@ -429,12 +429,12 @@ export function RestoreDialog({
             checked={!fields.whole}
             onChange={() => setTyped({ ...typed, whole: false })}
           />{" "}
-          Chosen namespaces
+          Only some namespaces
         </label>
         {fields.whole ? (
           <NamesField
-            label="Leave out"
-            hint="Optional, separate with commas or spaces"
+            label="Skip namespaces"
+            hint="Optional, separated by commas"
             error={shown("excludedNamespaces")}
             value={fields.excludedNamespaces}
             onChange={(excludedNamespaces) => update({ excludedNamespaces })}
@@ -442,7 +442,7 @@ export function RestoreDialog({
         ) : (
           <NamesField
             label="Namespaces"
-            hint="Separate with commas or spaces"
+            hint="Separated by commas"
             error={shown("namespaces")}
             value={fields.namespaces}
             onChange={(namespaces) => update({ namespaces })}
@@ -450,17 +450,17 @@ export function RestoreDialog({
         )}
       </fieldset>
       <details className="advanced">
-        <summary>Kinds of resources</summary>
+        <summary>Limit by type</summary>
         <NamesField
-          label="Only these kinds"
-          hint="Plural names, empty for all"
+          label="Only these types"
+          hint="Such as deployments, or empty for all"
           error={shown("resources")}
           value={fields.resources}
           onChange={(resources) => update({ resources })}
         />
         <NamesField
-          label="Leave out these kinds"
-          hint="Optional, plural names"
+          label="Skip these types"
+          hint="Optional, such as secrets"
           error={shown("excludedResources")}
           value={fields.excludedResources}
           onChange={(excludedResources) => update({ excludedResources })}
