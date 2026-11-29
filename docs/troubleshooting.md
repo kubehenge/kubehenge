@@ -162,10 +162,16 @@ Tokens and passwords in the lines are replaced by `[REDACTED]`.
 
 ### A cluster's support bundle
 
-A support bundle is one `.tar.gz` of a cluster's objects, events and logs, for finding why it is stuck. **Support bundle** on the cluster's page downloads it, for those with `Sys.Modify` on the cluster's pool. With the management cluster's kubeconfig ([Repair access](#the-management-cluster)), `kubehenge diagnose` writes the same one.
+A support bundle is one `.tar.gz` of a cluster's objects, events and logs, for finding why it is stuck. **Support bundle** on the cluster's page downloads it, for those with `Sys.Modify` on the cluster's pool. `kubehenge diagnose` writes the same one, as the user `kubehenge login` signed in. It takes the cluster's name, and `-n` where two namespaces share it.
 
 ```sh
-KUBECONFIG=management.kubeconfig kubehenge diagnose clusters/prod
+kubehenge diagnose prod -n clusters
+```
+
+When the interface is down, give the management cluster's kubeconfig ([Repair access](#the-management-cluster)). The command then reads the management cluster itself, and `-n` is needed.
+
+```sh
+kubehenge diagnose prod -n clusters --kubeconfig management.kubeconfig
 ```
 
 #### What the bundle holds
@@ -175,7 +181,7 @@ KUBECONFIG=management.kubeconfig kubehenge diagnose clusters/prod
 - `boot-logs.yaml` holds the boot logs read for its machines, if any were asked for.
 - `logs/` holds the recent log lines of Kubehenge's controller, capmox and the Add-on Provider for Helm that name one of its objects.
   - A bundle written on the appliance, as the interface's is, also holds the interface journal's.
-  - From the node's shell, run `pct exec <ctid> -- env KUBECONFIG=/var/lib/kubehenge/interface.kubeconfig kubehenge diagnose clusters/prod -o /root/prod.tar.gz`.
+  - From the node's shell, run `pct exec <ctid> -- kubehenge diagnose prod -n clusters --kubeconfig /var/lib/kubehenge/interface.kubeconfig -o /root/prod.tar.gz`.
 - `manifest.txt` says what the bundle holds, and what could not be read and why.
 
 Fields and lines that hold tokens, passwords, keys or a talosconfig are replaced by `[REDACTED]`. The bundle holds nothing about other clusters. Read it before you share it.

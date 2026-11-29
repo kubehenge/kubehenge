@@ -277,13 +277,11 @@ func TestWaitOperatorNeedsANamespace(t *testing.T) {
 	}
 }
 
-func TestDiagnoseNeedsNamespaceAndCluster(t *testing.T) {
+func TestDiagnoseNeedsAClusterName(t *testing.T) {
 	t.Parallel()
-	for _, arg := range []string{"web", "team-a/", "/web"} {
-		_, err := run(t, "diagnose", arg)
-		if err == nil || !strings.Contains(err.Error(), "<namespace>/<cluster>") {
-			t.Errorf("%s: err = %v", arg, err)
-		}
+	_, err := run(t, "diagnose")
+	if err == nil || !strings.Contains(err.Error(), "give the cluster's name") {
+		t.Errorf("err = %v", err)
 	}
 }
 

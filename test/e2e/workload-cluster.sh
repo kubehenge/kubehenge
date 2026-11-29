@@ -960,7 +960,7 @@ EOF
 
 step "the cluster's support bundle: the Cluster, its boot logs, no Secret and no secret"
 bundle=${work}/bundle.tar.gz
-"${kubehenge}" diagnose "${ns}/${name}" --output "${bundle}"
+"${kubehenge}" diagnose "${name}" -n "${ns}" --kubeconfig "${KUBECONFIG}" --output "${bundle}"
 mkdir "${work}/bundle"
 tar -xzf "${bundle}" -C "${work}/bundle"
 bundled=${work}/bundle/${ns}-${name}

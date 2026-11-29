@@ -4,15 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"mime"
+	"net/http"
 	"os"
-	"strings"
+	"path/filepath"
 	"time"
 
 	"github.com/spf13/cobra"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
-	ctrl "sigs.k8s.io/controller-runtime"
 
 	"github.com/kubehenge/kubehenge/pkg/diagnose"
 )
@@ -23,68 +25,6 @@ const diagnoseTimeout = 5 * time.Minute
 // bundleMode keeps a bundle to its writer: its logs may hold what the redaction misses.
 const bundleMode = 0o600
 
-func newDiagnoseCommand() *cobra.Command {
-	var output, kubeconfig, classNamespace string
-	cmd := &cobra.Command{
-		Use:   "diagnose <namespace>/<cluster>",
-		Short: "Write a cluster's support bundle",
-		Long: `Write a cluster's support bundle, a .tar.gz of what helps find why it is stuck.
-
-It holds the Cluster and every object of Cluster API and its providers that belongs to it, the boot
-logs the controller read for its machines, and their events. It adds the recent lines that name
-them from the logs of Kubehenge's controller, the Cluster API provider for Proxmox VE (capmox) and
-the Add-on Provider for Helm. On Kubehenge's appliance it adds the matching lines of the
-interface's journal. It holds no Secret, and passwords and tokens are replaced by ` + "[REDACTED]" + `.
-It reads the management cluster through --kubeconfig, or KUBECONFIG.`,
-		Args: argsSay(cobra.ExactArgs(1), clusterPathArg),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			namespace, name, ok := strings.Cut(args[0], "/")
-			if !ok || namespace == "" || name == "" {
-				return errors.New(clusterPathArg)
-			}
-			cfg, err := managementConfig(kubeconfig)
-			if err != nil {
-				return err
-			}
-			ctx, cancel := context.WithTimeout(cmd.Context(), diagnoseTimeout)
-			defer cancel()
-			if output == "" {
-				output = diagnose.Name(namespace, name, time.Now())
-			}
-			err = writeBundle(ctx, cfg, classNamespace, namespace, name, output)
-			if err != nil {
-				return err
-			}
-			if _, err = fmt.Fprintln(cmd.OutOrStdout(), output); err != nil {
-				return fmt.Errorf("naming the bundle: %w", err)
-			}
-			return nil
-		},
-	}
-	f := cmd.Flags()
-	f.StringVarP(&output, "output", "o", "", "file to write, else <namespace>-<cluster>-<UTC time>.tar.gz")
-	f.StringVar(&kubeconfig, "kubeconfig", "", "the management cluster's kubeconfig, else KUBECONFIG or the cluster the command runs in")
-	f.StringVar(&classNamespace, "class-namespace", "kubehenge-system", "namespace of Kubehenge's ClusterClasses and controller")
-	return cmd
-}
-
-const clusterPathArg = "name the cluster as <namespace>/<cluster>"
-
-func managementConfig(kubeconfig string) (*rest.Config, error) {
-	if kubeconfig != "" {
-		cfg, err := clientcmd.BuildConfigFromFlags("", kubeconfig)
-		if err != nil {
-			return nil, fmt.Errorf("--kubeconfig: %w", err)
-		}
-		return cfg, nil
-	}
-	cfg, err := ctrl.GetConfig()
-	if err != nil {
-		return nil, fmt.Errorf("the management cluster: %w", err)
-	}
-	return cfg, nil
-}
-
 func newClientset(cfg *rest.Config) (kubernetes.Interface, error) { //nolint:ireturn // the bundle takes client-go's interface, which its tests fill with client-go's fake
 	cs, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
@@ -93,8 +33,97 @@ func newClientset(cfg *rest.Config) (kubernetes.Interface, error) { //nolint:ire
 	return cs, nil
 }
 
-// writeBundle writes the bundle to a new file, which goes again when the bundle fails.
-func writeBundle(ctx context.Context, cfg *rest.Config, classNamespace, namespace, name, output string) error {
+func newDiagnoseCommand() *cobra.Command {
+	o := &clusterOptions{}
+	var output, kubeconfig, classNamespace string
+	cmd := &cobra.Command{
+		Use:   "diagnose NAME",
+		Short: "Write a cluster's support bundle",
+		Long: `Write a cluster's support bundle, a .tar.gz of what helps find why it is stuck.
+
+It holds the Cluster and every object of Cluster API and its providers that belongs to it, the boot
+logs the controller read for its machines, and their events. It adds the recent lines that name
+them from the logs of Kubehenge's controller, the Cluster API provider for Proxmox VE (capmox) and
+the Add-on Provider for Helm, and the matching lines of the interface's journal. It holds no
+Secret, and passwords and tokens are replaced by ` + "[REDACTED]" + `.
+
+The interface writes it for the user "kubehenge login" signed in, who needs Sys.Modify on the
+cluster's pool. With --kubeconfig, which is for when the interface is down, the command reads the
+management cluster directly instead, and -n names the cluster's namespace.`,
+		Args: argsSay(cobra.ExactArgs(1), clusterNameArg),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if kubeconfig != "" {
+				return diagnoseDirect(cmd, kubeconfig, classNamespace, o.namespace, args[0], output)
+			}
+			path, err := o.clusterPath(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			return writeBundle(cmd, o, path+"/support-bundle", output)
+		},
+	}
+	cmd.Flags().StringVarP(&output, "output", "o", "", "file to write, else the name the interface gives it")
+	f := cmd.Flags()
+	f.StringVar(&kubeconfig, "kubeconfig", "", "the management cluster's kubeconfig, to read it directly in place of the interface")
+	f.StringVar(&classNamespace, "class-namespace", "kubehenge-system", "with --kubeconfig, the namespace of Kubehenge's ClusterClasses and controller")
+	o.namespaceFlag(f)
+	return cmd
+}
+
+// writeBundle saves the interface's bundle to a new file, which goes again when the copy fails.
+func writeBundle(cmd *cobra.Command, o *clusterOptions, path, output string) error {
+	res, err := o.open(cmd.Context(), http.MethodGet, path, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if output == "" {
+		_, params, parseErr := mime.ParseMediaType(res.Header.Get("Content-Disposition"))
+		if output = filepath.Base(params["filename"]); parseErr != nil || output == "." || output == string(filepath.Separator) {
+			output = "support-bundle.tar.gz"
+		}
+	}
+	f, err := os.OpenFile(output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, bundleMode) //nolint:gosec // the file the user names to write the bundle to
+	if err != nil {
+		return fmt.Errorf("--output: %w", err)
+	}
+	_, err = io.Copy(f, res.Body)
+	err = errors.Join(err, f.Close())
+	if err != nil {
+		_ = os.Remove(output)
+		return fmt.Errorf("writing the bundle: %w", err)
+	}
+	if _, err = fmt.Fprintln(cmd.OutOrStdout(), output); err != nil {
+		return fmt.Errorf("naming the bundle: %w", err)
+	}
+	return nil
+}
+
+// diagnoseDirect writes the bundle from the management cluster itself, as the interface does.
+func diagnoseDirect(cmd *cobra.Command, kubeconfig, classNamespace, namespace, name, output string) error {
+	if namespace == "" {
+		return errors.New("--kubeconfig needs the cluster's namespace: add -n NAMESPACE")
+	}
+	cfg, err := clientcmd.BuildConfigFromFlags("", kubeconfig)
+	if err != nil {
+		return fmt.Errorf("--kubeconfig: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(cmd.Context(), diagnoseTimeout)
+	defer cancel()
+	if output == "" {
+		output = diagnose.Name(namespace, name, time.Now())
+	}
+	if err = writeDirectBundle(ctx, cfg, classNamespace, namespace, name, output); err != nil {
+		return err
+	}
+	if _, err = fmt.Fprintln(cmd.OutOrStdout(), output); err != nil {
+		return fmt.Errorf("naming the bundle: %w", err)
+	}
+	return nil
+}
+
+// writeDirectBundle writes the bundle to a new file, which goes again when the bundle fails.
+func writeDirectBundle(ctx context.Context, cfg *rest.Config, classNamespace, namespace, name, output string) error {
 	kube, err := managementKube(cfg)
 	if err != nil {
 		return err

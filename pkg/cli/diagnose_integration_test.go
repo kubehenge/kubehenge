@@ -45,7 +45,7 @@ func bundleFiles(t *testing.T, path string) []string {
 	}
 }
 
-// TestIntegrationDiagnoseWritesANewBundle runs diagnose against an API server through KUBECONFIG:
+// TestIntegrationDiagnoseWritesANewBundle runs diagnose against an API server through --kubeconfig:
 // it writes the cluster's bundle to the file named and prints its name, refuses a file that is
 // there already and leaves it as it was, and leaves no file behind for a cluster that is not there.
 func TestIntegrationDiagnoseWritesANewBundle(t *testing.T) { //nolint:paralleltest // sets KUBECONFIG
@@ -56,10 +56,11 @@ func TestIntegrationDiagnoseWritesANewBundle(t *testing.T) { //nolint:parallelte
 		t.Fatal(err)
 	}
 	useKubeconfig(t, api.Config)
+	kubeconfig := os.Getenv("KUBECONFIG")
 	dir := t.TempDir()
 	bundle := filepath.Join(dir, "web.tar.gz")
 
-	out, err := run(t, "diagnose", "team-a/web", "-o", bundle)
+	out, err := run(t, "diagnose", "web", "-n", "team-a", "--kubeconfig", kubeconfig, "-o", bundle)
 	if err != nil || out != bundle+"\n" {
 		t.Fatalf("diagnose: %v\n%s", err, out)
 	}
@@ -75,7 +76,7 @@ func TestIntegrationDiagnoseWritesANewBundle(t *testing.T) { //nolint:parallelte
 		t.Errorf("the bundle's mode is %v", info.Mode().Perm())
 	}
 
-	if _, err = run(t, "diagnose", "team-a/web", "-o", bundle); err == nil || !strings.Contains(err.Error(), "--output") {
+	if _, err = run(t, "diagnose", "web", "-n", "team-a", "--kubeconfig", kubeconfig, "-o", bundle); err == nil || !strings.Contains(err.Error(), "--output") {
 		t.Errorf("a second bundle to the same file: %v", err)
 	}
 	if again, statErr := os.Stat(bundle); statErr != nil || again.Size() != info.Size() {
@@ -83,7 +84,7 @@ func TestIntegrationDiagnoseWritesANewBundle(t *testing.T) { //nolint:parallelte
 	}
 
 	missing := filepath.Join(dir, "gone.tar.gz")
-	if _, err = run(t, "diagnose", "team-a/gone", "-o", missing); err == nil || !strings.Contains(err.Error(), "team-a/gone") {
+	if _, err = run(t, "diagnose", "gone", "-n", "team-a", "--kubeconfig", kubeconfig, "-o", missing); err == nil || !strings.Contains(err.Error(), "team-a/gone") {
 		t.Errorf("a bundle of a cluster not there: %v", err)
 	}
 	if _, err = os.Stat(missing); !errors.Is(err, os.ErrNotExist) {
