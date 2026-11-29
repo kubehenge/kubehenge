@@ -41,6 +41,21 @@ func TestClusterListSaysTheFirewallIsInactive(t *testing.T) {
 	}
 }
 
+// A cluster the interface calls degraded, updating or unreachable is not just provisioned.
+func TestClusterListGivesTheInterfacesWord(t *testing.T) {
+	t.Parallel()
+	for verdict, want := range map[string]string{"healthy": "Provisioned", "degraded": "Degraded", "changing": "Updating", "unreachable": "Unreachable", "": "Provisioned"} {
+		c := listedCluster{Phase: "Provisioned", Verdict: verdict}
+		if got := c.status(); got != want {
+			t.Errorf("verdict %q: status = %q, want %q", verdict, got, want)
+		}
+	}
+	failed := listedCluster{Phase: "Failed", Verdict: "degraded"}
+	if got := failed.status(); got != "Failed" {
+		t.Errorf("a failed cluster: status = %q, want Failed", got)
+	}
+}
+
 // fakeClusterAPI answers the interface's cluster API for the token dev@pve!ci=secret, and records
 // each change it is sent.
 type fakeClusterAPI struct {
@@ -78,6 +93,8 @@ func (f *fakeClusterAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			 {"type":"NodeImageHeld","status":"True","reason":"TemplateNodeDown","message":"Build build-202610150000 is on node pve2, which is down"}]},
 			{"namespace":"c","name":"stuck","phase":"Provisioned","conditions":[
 			 {"type":"TemplateNodeDown","status":"True","reason":"NodeDown","message":"Template x is on node pve2, which is down"}]}]`)
+	case "GET /api/fleet/health":
+		_, _ = io.WriteString(w, `[{"namespace":"clusters","name":"web","verdict":"degraded"}]`)
 	case "GET /api/clusters/clusters/web":
 		_, _ = io.WriteString(w, `{"namespace":"clusters","name":"web"}`)
 	case "GET /api/clusters/clusters/web/upgrade-checks":

@@ -401,11 +401,13 @@ function finding(h: FleetHealth | undefined): Standing | undefined {
   if (h.verdict === "unreachable") {
     return { group: "needs", state: "error", reason: "API server unreachable", view: "health", verdict: "Unreachable" };
   }
-  const [worst] = h.attention;
+  // A workload's pods are listed on the health page, and say nothing of the cluster itself.
+  const items = h.attention.filter((x) => x.section !== "pods");
+  const [worst] = items;
   if (worst === undefined) {
     return undefined;
   }
-  const others = h.attention.length - 1 + (h.more ?? 0);
+  const others = items.length - 1 + (h.more ?? 0);
   const reason = others > 0 ? `${worst.what} and ${others} more` : worst.what;
   // The backups view, not the health page, has the details of the cluster's backups.
   const view: View = worst.section === "backups" ? "backups" : "health";

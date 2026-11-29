@@ -60,6 +60,8 @@ describe("the management cluster's health", () => {
       },
     });
     await expect(screen.findByText("Degraded")).resolves.toBeInTheDocument();
+    expect(screen.getByText("Nodes not reachable")).toBeInTheDocument();
+    expect(screen.queryByText("Reachable")).not.toBeInTheDocument();
     const items = within(screen.getByRole("list", { name: "Proxmox VE nodes" })).getAllByRole("listitem");
     expect(items.map((i) => i.textContent)).toStrictEqual([
       "Not reachablepve2: HTTP 596: certificate verify failed. Run pvecm updatecerts --force on pve2, then restart pveproxy.",
@@ -210,6 +212,8 @@ describe("the management cluster's health", () => {
         .getAllByRole("listitem")
         .map((i) => i.textContent),
     ).toStrictEqual(["Ready pve1", "Wait pve2 team-a/web: stopping pve2 would leave 1 of 3 etcd members"]);
+    // The line above the list agrees with it: not every node may go.
+    expect(screen.getByText("Some wait")).toBeInTheDocument();
   });
 
   it("says once why no node may reboot while a member is down", async () => {

@@ -1,5 +1,5 @@
 {
-  "proxmoxNodes": ["pve1", "pve2", "pve3"],
+  "proxmoxNodes": ["pve1", "pve2", "pve3", "pve4", "pve5"],
   "vmStatus": "running",
   "settings": {
     "storage": "local-lvm",

@@ -288,7 +288,10 @@ func (a *attention) sorted() []attentionView {
 func verdict(c *clusterv1.Cluster, unreachable bool, items []attentionView) string {
 	worst := len(severities)
 	for i := range items {
-		worst = min(worst, severityRank(items[i].Severity))
+		// A workload's pod is listed for the user, and says nothing of the cluster it runs in.
+		if items[i].Section != sectionPods {
+			worst = min(worst, severityRank(items[i].Severity))
+		}
 	}
 	switch {
 	case !c.DeletionTimestamp.IsZero():
@@ -346,6 +349,7 @@ func (s *Server) clusterHealth(w http.ResponseWriter, r *http.Request, u user) {
 	v.VMs = s.addVMs(r.Context(), u, c, access.path, v.Nodes.Items)
 	v.Attention = slices.Clone(shared.Attention)
 	s.addOfflineNodes(r.Context(), u, access.path, &v)
+	s.addCrowding(r.Context(), u, c, access.path, &v)
 	s.addNodeClocks(r.Context(), u, access.path, &v)
 	v.Logs = u.namespaces.has(c.Namespace) && access.held.Has(privKubeconfig) && v.Workload == ""
 	writeJSON(w, http.StatusOK, v)

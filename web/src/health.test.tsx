@@ -603,6 +603,18 @@ describe("health page", () => {
     );
   });
 
+  it("gives a cluster with no health checks a warning and keeps the raw conditions behind Details", async () => {
+    fakeServer({
+      [healthPath]: { body: { ...degraded, healthChecks: { items: [] } } },
+    });
+    render(<HealthView cluster={cluster} />);
+
+    const tiles = within(await screen.findByRole("list", { name: "At a glance" }));
+    const tile = tiles.getByRole("link", { name: /Health checks\s*None/u });
+    expect(tile).toHaveClass("tile-warning");
+    expect(screen.getAllByText("Details").length).toBeGreaterThan(0);
+  });
+
   it("says the autoscaler brings workers to a pool at none, which keeps the control plane to itself", async () => {
     const atNone = {
       name: "md-0",

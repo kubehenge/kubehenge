@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -63,6 +64,25 @@ func onTheVolume(t *testing.T) (*etcdHarness, *uiVolume) {
 	}
 	h.server.Volume = vol
 	return h, vol
+}
+
+// A cluster never backed up has no keys, which the Backups view says as no snapshots yet.
+func TestEtcdSnapshotsOnTheVolumeOfAClusterWithoutKeys(t *testing.T) {
+	t.Parallel()
+	h, _ := onTheVolume(t)
+	keys := &corev1.Secret{}
+	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "default", Name: provisioner.BackupKeysSecretName("one")}, keys); err == nil {
+		if err := h.kube.Delete(t.Context(), keys); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := h.browser()
+	b.signIn("dev@pve")
+	rec := b.do("GET", "/api/clusters/default/one/etcd-snapshots", "")
+	expect(t, rec, http.StatusOK)
+	if v := etcdViewOf(t, rec.Body.Bytes()); len(v.Snapshots) != 0 || v.Message != "No snapshots yet. They show after the cluster's first backup." {
+		t.Errorf("view %+v", v)
+	}
 }
 
 // The Backups view lists the snapshots on the backup volume, downloads one for a restore by hand,

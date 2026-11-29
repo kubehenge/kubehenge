@@ -30,6 +30,9 @@ type VolumeStore interface {
 // starting after Open woke it.
 var ErrVolumeAsleep = errors.New("the backup volume is waking")
 
+// ErrNoBackupKeys says a cluster has not been backed up yet, so there is nothing to read.
+var ErrNoBackupKeys = errors.New("the cluster has no backup keys yet")
+
 // VolumeTarget names the backup volume where a snapshot's target is asked for by name, as the
 // empty name does in the etcdSnapshots variable and a restore request.
 const VolumeTarget = ""
@@ -115,7 +118,7 @@ func (ts *ClusterTargets) openVolume(ctx context.Context, cluster *clusterv1.Clu
 		return nil, err
 	}
 	if keys == nil {
-		return nil, errors.New("the cluster has no backup keys yet")
+		return nil, ErrNoBackupKeys
 	}
 	holder := ts.Holder
 	if holder == "" {

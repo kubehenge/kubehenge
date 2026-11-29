@@ -671,7 +671,7 @@ The Summary shows, in order:
 
 ### Health
 
-Health says whether the cluster is healthy, changing, degraded or unreachable. It has tiles for the control plane (and etcd, on kubeadm), workers, node pressure, unwell pods, add-ons and machine health checks. Below them comes what needs attention, most serious first, each linking to its details.
+Health says whether the cluster is healthy, changing, degraded or unreachable. Pods with problems are listed but do not degrade the cluster, whose nodes, control plane and add-ons decide. A cluster with no machine health checks, or with most of its control plane on one Proxmox VE node, gets a warning and so reads degraded. `kubehenge cluster list` shows the same word in STATUS for a provisioned cluster. It has tiles for the control plane (and etcd, on kubeadm), workers, node pressure, unwell pods, add-ons and machine health checks. Below them comes what needs attention, most serious first, each linking to its details.
 
 - A cluster on a Kubernetes minor older than the oldest offered for new clusters shows **Kubernetes out of support**, also as the condition `KubernetesOutOfSupport`.
 - A cluster paused for 7 days or more shows **Paused since** with the date.
@@ -681,7 +681,7 @@ Health says whether the cluster is healthy, changing, degraded or unreachable. I
 Under the attention list, Health shows:
 
 - The nodes with ready, pressure, cordons, taints and what their pods ask for. As far as you may see the VMs, also each VM's CPU (last hour) and memory.
-- Unwell pods: crash loops, images that do not pull, pods that cannot be scheduled, containers killed for memory.
+- Unwell pods, which do not change the verdict: crash loops, images that do not pull, pods that cannot be scheduled, containers killed for memory.
 - Waiting volume claims, the add-ons' Helm releases, the worker pools, and the conditions of the control plane and the health checks.
 - The last hour's warnings from inside the cluster and from Cluster API, then the cluster's own conditions.
 

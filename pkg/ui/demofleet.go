@@ -360,7 +360,7 @@ func (f *demoFleet) etcdHealth() ([]client.Object, error) {
 // with 596, as after a join that lost its certificate.
 func (f *demoFleet) unreachable() provisioner.NodeFault {
 	nodes := f.data.ProxmoxNodes
-	return provisioner.NodeFault{Node: nodes[len(nodes)-1], Reason: "HTTP 596: certificate verify failed"}
+	return provisioner.NodeFault{Node: nodes[min(2, len(nodes)-1)], Reason: "HTTP 596: certificate verify failed"}
 }
 
 // proxmoxReach is the controller's record of its last test of the Proxmox VE tokens, with two that
@@ -529,6 +529,11 @@ func (f *demoFleet) add(d *demoCluster, vmid *int) error {
 	for i := range d.Workers {
 		machines = append(machines, f.machine(d, workerPool, int(i), created))
 	}
+	machineCount := new(d.ControlPlanes + d.Workers)
+	f.objects = append(f.objects, &clusterv1.MachineHealthCheck{
+		Namespace: demoNamespace, Name: d.Name + "-" + workerPool, Labels: map[string]string{clusterv1.ClusterNameLabel: d.Name},
+		Status: clusterv1.MachineHealthCheckStatus{ExpectedMachines: machineCount, CurrentHealthy: machineCount},
+	})
 	server := fmt.Sprintf("https://10.20.%d.10:6443", d.Subnet)
 	for _, id := range []provisioner.Identity{provisioner.IdentityHealth, provisioner.IdentityLogs, provisioner.IdentityAlerts, provisioner.IdentityBackups} {
 		f.objects = append(f.objects, f.identity(d.Name, id, server))

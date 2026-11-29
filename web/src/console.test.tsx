@@ -155,7 +155,7 @@ describe("the fleet", () => {
       read,
       verdict: "degraded",
       attention: [
-        { severity: "error", section: "pods", what: "Pod shop/api: CrashLoopBackOff" },
+        { severity: "error", section: "nodes", what: "Pod shop/api: CrashLoopBackOff" },
         { severity: "warning", section: "addons", what: "Add-on ingress: pending-install" },
       ],
       more: 3,
@@ -180,6 +180,15 @@ describe("the fleet", () => {
       }),
     ).toMatchObject({ group: "running", reason: "Add-on x installing" });
     expect(standing(base, { ...crashing, verdict: "healthy", attention: [] })).toMatchObject({ group: "healthy" });
+    // A workload's pods are listed on the health page and do not move the cluster.
+    expect(
+      standing(base, {
+        ...crashing,
+        verdict: "healthy",
+        attention: [{ severity: "error", section: "pods", what: "Pod shop/api: CrashLoopBackOff" }],
+        more: 0,
+      }),
+    ).toMatchObject({ group: "healthy", verdict: "Available" });
     // The backups view, not the health page, says why backups need a look.
     expect(
       standing(base, {
@@ -1082,7 +1091,7 @@ describe("the console", () => {
           name: "web",
           read: minutesAgo(0),
           verdict: "degraded",
-          attention: [{ severity: "error", section: "pods", what: "Pod shop/api: CrashLoopBackOff" }],
+          attention: [{ severity: "error", section: "nodes", what: "Pod shop/api: CrashLoopBackOff" }],
         },
       ],
     };

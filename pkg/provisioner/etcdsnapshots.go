@@ -807,7 +807,7 @@ func (ts *ClusterTargets) Open(ctx context.Context, cluster *clusterv1.Cluster, 
 		return nil, err
 	}
 	if keys == nil {
-		return nil, errors.New("the cluster has no backup keys yet")
+		return nil, ErrNoBackupKeys
 	}
 	store, err := ts.OpenStore(&target, credential)
 	if err != nil {

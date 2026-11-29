@@ -567,7 +567,7 @@ func TestDemoHoldsOneMachinesReplacement(t *testing.T) {
 			held = append(held, m)
 		}
 	}
-	if len(held) != 1 || held[0].Held != "Proxmox VE node pve3 is in maintenance" || held[0].HeldUntil.IsZero() {
+	if len(held) != 1 || held[0].Held != "Proxmox VE node pve1 is in maintenance" || held[0].HeldUntil.IsZero() {
 		t.Fatalf("held machines %+v", held)
 	}
 	var health struct {

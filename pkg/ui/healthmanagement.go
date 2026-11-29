@@ -533,6 +533,9 @@ func healthChecksSection(c *clusterv1.Cluster, m *managementRead, a *attention) 
 		_, replacing := isFalse(mc.Status.Conditions, clusterv1.MachineOwnerRemediatedCondition)
 		remediating[mc.Name] = failed || replacing
 	}
+	if len(m.checks) == 0 {
+		a.add(severityWarning, sectionClusterAPI, "No machine health checks", "Failed machines stay until someone replaces them.", time.Time{})
+	}
 	for i := range m.checks {
 		mhc := &m.checks[i]
 		v := healthCheckView{

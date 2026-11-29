@@ -287,7 +287,7 @@ function healthChecksTile(h: ClusterHealth): Tile {
       section: "cluster-api",
       label: "Health checks",
       value: "None",
-      state: "ok",
+      state: "warning",
     };
   }
   let expected = 0;
@@ -1073,7 +1073,9 @@ function ClusterAPI({ health: h }: { health: ClusterHealth }): JSX.Element {
           <Detail>{cp.error}</Detail>
         </div>
       )}
-      <ConditionTable conditions={cp.conditions} empty="No conditions yet" />
+      <Detail>
+        <ConditionTable conditions={cp.conditions} empty="No conditions yet" />
+      </Detail>
       <HealthChecks checks={h.healthChecks} />
     </div>
   );
@@ -1246,7 +1248,9 @@ export function HealthView({ cluster: c, headlamp }: { cluster: Cluster; headlam
       <Events events={h.events} />
       <div className="box scroll" id={anchor("conditions")}>
         <h3>Conditions</h3>
-        <ConditionTable conditions={c.conditions} empty="No conditions yet" />
+        <Detail>
+          <ConditionTable conditions={c.conditions} empty="No conditions yet" />
+        </Detail>
       </div>
       {logsOf !== undefined && <LogsDialog cluster={ref} pod={logsOf} onClose={() => setLogsOf(undefined)} />}
     </>

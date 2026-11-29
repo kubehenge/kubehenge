@@ -334,6 +334,19 @@ type listedCluster struct {
 	ControlPlane replicas          `json:"controlPlane"`
 	Workers      replicas          `json:"workers"`
 	Conditions   []listedCondition `json:"conditions"`
+	// Verdict is the interface's verdict on the cluster's health, read beside the list.
+	Verdict string `json:"-"`
+}
+
+// verdictWords are the words the interface gives a provisioned cluster by its health verdict.
+var verdictWords = map[string]string{"degraded": "Degraded", "unreachable": "Unreachable", "changing": "Updating"}
+
+// word is the cluster's phase, or what its health says where the phase shows nothing wrong.
+func (c *listedCluster) word() string {
+	if w, ok := verdictWords[c.Verdict]; ok && c.Phase == "Provisioned" {
+		return w
+	}
+	return c.Phase
 }
 
 type listedCondition struct {
@@ -342,7 +355,7 @@ type listedCondition struct {
 	Reason string `json:"reason"`
 }
 
-// status is the cluster's phase, and the reason its upgrade is held where it is. A firewall that
+// status is the cluster's phase or health word, and the reason its upgrade is held where it is. A firewall that
 // filters nothing is said beside it, since it holds nothing up.
 func (c *listedCluster) status() string {
 	held := func(kind string) *listedCondition {
@@ -361,13 +374,13 @@ func (c *listedCluster) status() string {
 	}
 	switch {
 	case held(provisioner.UpgradeHeldCondition) != nil:
-		return fmt.Sprintf("%s, upgrade held (%s)", c.Phase, held(provisioner.UpgradeHeldCondition).Reason)
+		return fmt.Sprintf("%s, upgrade held (%s)", c.word(), held(provisioner.UpgradeHeldCondition).Reason)
 	case held(provisioner.NodeImageHeldCondition) != nil:
-		return fmt.Sprintf("%s, node image refresh held (%s)", c.Phase, held(provisioner.NodeImageHeldCondition).Reason)
+		return fmt.Sprintf("%s, node image refresh held (%s)", c.word(), held(provisioner.NodeImageHeldCondition).Reason)
 	case held(provisioner.TemplateNodeDownCondition) != nil:
-		return c.Phase + ", template node down"
+		return c.word() + ", template node down"
 	}
-	return c.Phase
+	return c.word()
 }
 
 type replicas struct {
@@ -390,6 +403,7 @@ func (o *clusterOptions) list(ctx context.Context, out io.Writer) error {
 	if err := json.Unmarshal(body, &clusters); err != nil {
 		return fmt.Errorf("reading the clusters: %w", err)
 	}
+	o.addVerdicts(ctx, clusters)
 	w := tabwriter.NewWriter(out, 0, 0, columnGap, ' ', 0)
 	_, _ = fmt.Fprintln(w, "NAMESPACE\tNAME\tDISTRIBUTION\tVERSION\tSTATUS\tCONTROL PLANES\tWORKERS")
 	for i := range clusters {
@@ -401,6 +415,30 @@ func (o *clusterOptions) list(ctx context.Context, out io.Writer) error {
 		return fmt.Errorf("writing the clusters: %w", err)
 	}
 	return nil
+}
+
+// addVerdicts gives each cluster the verdict the interface shows for it. A list that cannot be read
+// leaves the phases standing.
+func (o *clusterOptions) addVerdicts(ctx context.Context, clusters []listedCluster) {
+	body, err := o.call(ctx, http.MethodGet, "/api/fleet/health", nil)
+	if err != nil {
+		return
+	}
+	var found []struct {
+		Namespace string `json:"namespace"`
+		Name      string `json:"name"`
+		Verdict   string `json:"verdict"`
+	}
+	if json.Unmarshal(body, &found) != nil {
+		return
+	}
+	for i := range clusters {
+		for _, f := range found {
+			if f.Namespace == clusters[i].Namespace && f.Name == clusters[i].Name {
+				clusters[i].Verdict = f.Verdict
+			}
+		}
+	}
 }
 
 // raw prints the interface's answer about the cluster named, JSON indented and anything else as it is.
@@ -759,9 +797,9 @@ func (o *clusterOptions) clusterPath(ctx context.Context, name string) (string, 
 			return "", fmt.Errorf("reading the clusters: %w", err)
 		}
 		var found []string
-		for _, c := range clusters {
-			if c.Name == name {
-				found = append(found, c.Namespace)
+		for i := range clusters {
+			if clusters[i].Name == name {
+				found = append(found, clusters[i].Namespace)
 			}
 		}
 		switch len(found) {

@@ -74,7 +74,7 @@ func TestAMachineOnAnOfflineNodeDegradesItsCluster(t *testing.T) {
 	t.Parallel()
 	two := cluster("default", "two")
 	two.UID = "uid-two"
-	h, _ := healthHarness(t, two)
+	h, _ := healthHarness(t, two, machineHealthCheckOf(two))
 	const offline = "Proxmox VE node pve2 is offline"
 	read := func() (healthView, fleetHealthView) {
 		t.Helper()

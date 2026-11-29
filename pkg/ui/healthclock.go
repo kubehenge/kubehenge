@@ -3,6 +3,8 @@ package ui
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -122,6 +124,11 @@ func (s *Server) addOfflineNodes(ctx context.Context, u user, poolPath string, v
 				"The cluster's VMs on it are down, whatever the cluster last reported.", time.Time{})
 		}
 	}
+	v.addAttention(a)
+}
+
+// addAttention adds what the user's own reads found to the shared page, and the verdict follows.
+func (v *healthView) addAttention(a attention) {
 	if len(a) == 0 {
 		return
 	}
@@ -130,6 +137,36 @@ func (s *Server) addOfflineNodes(ctx context.Context, u user, poolPath string, v
 	if v.Verdict == verdictHealthy || v.Verdict == verdictChanging {
 		v.Verdict = verdictDegraded
 	}
+}
+
+// addCrowding adds a warning when one Proxmox VE node runs most of the cluster's control-plane VMs,
+// since losing it then costs etcd its quorum. A user who cannot read the pool's VMs sees none.
+func (s *Server) addCrowding(ctx context.Context, u user, c *clusterv1.Cluster, poolPath string, v *healthView) {
+	members, err := s.Accounts.PoolMembers(ctx, u.ticket, strings.TrimPrefix(poolPath, "/pool/"))
+	if err != nil {
+		return
+	}
+	vms := s.newVMSet(ctx, u.kube, c, members)
+	perNode := map[string]int{}
+	total := 0
+	for i := range v.Nodes.Items {
+		n := &v.Nodes.Items[i]
+		if n.Role != controlPlaneRole {
+			continue
+		}
+		total++
+		if vm, ok := vms.of(n.vmName); ok && vm.Node != "" {
+			perNode[vm.Node]++
+		}
+	}
+	var a attention
+	for _, node := range slices.Sorted(maps.Keys(perNode)) {
+		if count := perNode[node]; count >= 2 && count*2 > total {
+			a.add(severityWarning, sectionNodes, fmt.Sprintf("Proxmox VE node %s runs %d of %d control-plane machines", node, count, total),
+				"Losing it stops the control plane. Migrate one to another node.", time.Time{})
+		}
+	}
+	v.addAttention(a)
 }
 
 // addNodeClocks adds a warning for each Proxmox VE node that runs one of the cluster's VMs and whose
@@ -150,14 +187,7 @@ func (s *Server) addNodeClocks(ctx context.Context, u user, poolPath string, v *
 				"The node's clock is "+direction+" this machine's. Its VMs start with that clock, and sign-ins fail when nodes differ by over "+strconv.Itoa(proxmoxTicketGraceMinutes)+" minutes.", time.Time{})
 		}
 	}
-	if len(a) == 0 {
-		return
-	}
-	v.Attention = append(v.Attention, a...)
-	slices.SortStableFunc(v.Attention, func(x, y attentionView) int { return severityRank(x.Severity) - severityRank(y.Severity) })
-	if v.Verdict == verdictHealthy || v.Verdict == verdictChanging {
-		v.Verdict = verdictDegraded
-	}
+	v.addAttention(a)
 }
 
 // nodeSkews asks each node for its time and returns how far it is ahead of this machine. A node that
