@@ -31,6 +31,8 @@ import {
   bridgeNetwork,
   bridgeOf,
   nodesNeeded,
+  backupsWait,
+  snapshotsWait,
   withBackupChoices,
   withBridgeNetwork,
   withSiteDefaults,
@@ -603,6 +605,7 @@ export function CreateCluster({
               <ConfirmStep
                 read={checked.read}
                 room={createRoom(form, nodes, usableStorages)}
+                backupsWait={backupsWait(form, cls) || snapshotsWait(form, cls)}
                 summary={summary(form, cls, {
                   ha: haOffered,
                   csi: csi.offered,

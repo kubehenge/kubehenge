@@ -2227,7 +2227,7 @@ describe("create", () => {
     await user.click(screen.getByRole("button", { name: "Next" }));
     // Confirm has the API server check the cluster, and weighs it against the nodes it may use.
     const before = screen.getByLabelText("Before creating");
-    await waitFor(() => expect(before).toHaveTextContent("Accepts it"));
+    await waitFor(() => expect(before).toHaveTextContent("Valid"));
     expect(before).toHaveTextContent(/MemoryNeeds [\d.]+ GiB, 4\.0 GiB free/u);
     expect(screen.getByLabelText("YAML")).toHaveTextContent("name: lab");
     await user.click(screen.getByRole("button", { name: "Create" }));

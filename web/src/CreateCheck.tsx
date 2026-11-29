@@ -60,11 +60,11 @@ interface Check {
 
 function serverCheck(read: CheckRead | undefined): Check {
   if (read === undefined) {
-    return { what: "API server", state: "progress", text: "Checking" };
+    return { what: "Settings", state: "progress", text: "Checking" };
   }
   return read.check === undefined
-    ? { what: "API server", state: "error", text: read.error ?? "Refused" }
-    : { what: "API server", state: "ok", text: "Accepts it" };
+    ? { what: "Settings", state: "error", text: read.error ?? "Refused" }
+    : { what: "Settings", state: "ok", text: "Valid" };
 }
 
 // roomCheck weighs what the VMs take against what is free: advice, since memory and disk free and
@@ -75,13 +75,24 @@ function roomCheck(what: string, need: number, free: number | undefined): Check[
   }
   return need > free
     ? [{ what, state: "warning", text: `Needs ${bytes(need)}, ${bytes(free)} free` }]
-    : [{ what, state: "ok", text: `${bytes(need)} of ${bytes(free)} free` }];
+    : [{ what, state: "ok", text: `${bytes(need)} needed, ${bytes(free)} free` }];
 }
 
 /** CreateChecks is what to know before creating: what the API server makes of it, and whether it fits. */
-export function CreateChecks({ read, room }: { read: CheckRead | undefined; room: Room }): JSX.Element {
+export function CreateChecks({
+  read,
+  room,
+  backupsWait,
+}: {
+  read: CheckRead | undefined;
+  room: Room;
+  backupsWait?: boolean | undefined;
+}): JSX.Element {
   const checks = [
     serverCheck(read),
+    ...(backupsWait === true
+      ? [{ what: "Backups", state: "warning" as const, text: "None run until a key is stored" }]
+      : []),
     ...roomCheck("Memory", room.memory, room.freeMemory),
     ...(room.nodeWarning === undefined
       ? []
@@ -110,15 +121,17 @@ export function ConfirmStep({
   read,
   room,
   summary,
+  backupsWait,
 }: {
   read: CheckRead | undefined;
   room: Room;
   summary: [string, string][];
+  backupsWait?: boolean | undefined;
 }): JSX.Element {
   const manifest = read?.check?.manifest;
   return (
     <>
-      <CreateChecks read={read} room={room} />
+      <CreateChecks read={read} room={room} backupsWait={backupsWait} />
       <dl className="summary" aria-label="Summary">
         {summary.map(([k, v]) => (
           <Fragment key={k}>
@@ -127,17 +140,15 @@ export function ConfirmStep({
           </Fragment>
         ))}
       </dl>
-      <div className="actions">
-        <CopyYAML manifest={manifest} />
-      </div>
-      {manifest !== undefined && (
-        <details className="advanced">
-          <summary>YAML</summary>
-          <pre className="confirm" aria-label="YAML">
-            {manifest}
-          </pre>
-        </details>
-      )}
+      <details className="advanced">
+        <summary>YAML</summary>
+        <div className="actions">
+          <CopyYAML manifest={manifest} />
+        </div>
+        <pre className="confirm" aria-label="YAML">
+          {manifest}
+        </pre>
+      </details>
     </>
   );
 }
