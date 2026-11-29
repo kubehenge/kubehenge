@@ -70,7 +70,7 @@ describe("a new cluster's etcd snapshots", () => {
   });
 
   it("pass Next in all three key cases, and wait only with no key at all", () => {
-    const wait = "Snapshots will not run until a key is set";
+    const wait = "Snapshots do not run until a key is set";
     const cases = [
       { name: "shared key", patch: { noSharedKey: false }, waits: false, sent: undefined, pending: [] },
       {
@@ -97,10 +97,10 @@ describe("a new cluster's etcd snapshots", () => {
 
   it("say on the step and on Confirm that no snapshots are taken while no key exists", () => {
     render(<Step cls={kubeadm} first={{ noSharedKey: true }} />);
-    expect(screen.getByText("Snapshots will not run until a key is set")).toBeInTheDocument();
+    expect(screen.getByText("Snapshots do not run until a key is set")).toBeInTheDocument();
     const form = filledForm(kubeadm, { noSharedKey: true });
     expect(Object.fromEntries(summary(form, kubeadm))["etcd snapshots"]).toBe(
-      "Snapshots will not run until a key is set",
+      "Snapshots do not run until a key is set",
     );
   });
 
@@ -304,7 +304,7 @@ describe("the add-ons step", () => {
     render(<Step cls={kubeadm} first={{ noSharedKey: true }} />);
     const target = screen.getByLabelText("Target");
     expect(target).toHaveValue("store");
-    expect(screen.getByText("Snapshots will not run until a key is set")).toBeInTheDocument();
+    expect(screen.getByText("Snapshots do not run until a key is set")).toBeInTheDocument();
     await user.selectOptions(target, "Backup volume");
     expect(target).toHaveDisplayValue("Backup volume");
     expect(screen.queryByRole("option", { name: /no longer offered/u })).not.toBeInTheDocument();
@@ -312,7 +312,7 @@ describe("the add-ons step", () => {
     expect(screen.queryByText(/Snapshots will not run until a key/u)).not.toBeInTheDocument();
     await user.selectOptions(target, "store");
     expect(target).toHaveValue("store");
-    expect(screen.getByText("Snapshots will not run until a key is set")).toBeInTheDocument();
+    expect(screen.getByText("Snapshots do not run until a key is set")).toBeInTheDocument();
   });
 
   it("offers etcd snapshots on, with the fields of the options and one access key", async () => {

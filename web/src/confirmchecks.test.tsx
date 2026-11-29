@@ -15,7 +15,7 @@ describe("the checks before creating", () => {
   });
 
   it("point the etcd snapshots that wait for a key to where it is set", () => {
-    render(<CreateChecks read={undefined} room={room} snapshotsWait="Snapshots will not run until a key is set" />);
+    render(<CreateChecks read={undefined} room={room} snapshotsWait="Snapshots do not run until a key is set" />);
     expect(screen.getByRole("link", { name: "Set the shared key" })).toHaveAttribute(
       "href",
       "/administration#shared-backup-key",
@@ -32,7 +32,7 @@ describe("the checks before creating", () => {
   it("warn once that no backups run while a key is missing", () => {
     render(<CreateChecks read={undefined} room={room} backupsWait />);
     expect(screen.getByLabelText("Before creating")).toHaveTextContent(
-      "BackupsWill not run until the cluster has a key Enter a key",
+      "BackupsDoes not run until the cluster has a key Enter a key",
     );
   });
 });

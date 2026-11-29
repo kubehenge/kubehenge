@@ -111,7 +111,7 @@ export function CreateChecks({
           {
             what: "Backups",
             state: "warning" as const,
-            text: "Will not run until the cluster has a key",
+            text: "Does not run until the cluster has a key",
             fix: (
               <button type="button" onClick={onKey}>
                 Enter a key

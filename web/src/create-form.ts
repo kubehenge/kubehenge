@@ -845,7 +845,7 @@ export const snapshotsWait = (f: Form, c: ClusterClass | undefined): boolean =>
   etcdToTarget(f, c) && f.noSharedKey && !keyTyped(f);
 
 /** snapshotsWaitText is what the snapshot step and Confirm say of snapshots that wait for a key. */
-export const snapshotsWaitText = (): string => "Snapshots will not run until a key is set";
+export const snapshotsWaitText = (): string => "Snapshots do not run until a key is set";
 
 /**
  * withBackupChoices takes the first backup target a class offers until another is chosen, the backups'
