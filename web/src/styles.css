@@ -2176,6 +2176,7 @@ fieldset.choices .check {
 /* Apply stays in reach of a form that scrolls through every section. */
 .actions-sticky {
   position: sticky;
+  z-index: 1;
 
   /* The page's own bottom padding is 40px, which the bar covers. */
   inset-block-end: -40px;
@@ -2184,6 +2185,7 @@ fieldset.choices .check {
   border-block-start: 1px solid var(--line);
 
   background: var(--surface);
+  box-shadow: 0 -8px 8px -8px rgb(0 0 0 / 25%);
 }
 
 /* A saved secret's state beside the buttons that change it, in the field's own column. */

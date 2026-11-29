@@ -1570,8 +1570,8 @@ function ManagedSummary({
           onStarted={onStarted}
         >
           <p>
-            Runs the saved settings on the management cluster again, bringing it to this Kubehenge release. Workload clusters
-            keep running.
+            Runs the saved settings on the management cluster again, bringing it to this Kubehenge release. Workload
+            clusters keep running.
           </p>
         </ApplyDialog>
       )}
@@ -1919,7 +1919,7 @@ function HAChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
       </label>
       <Info about="Proxmox VE HA">Needs shared storage. VMs restart on another node if theirs fails.</Info>
       <p className="hint" id={hint}>
-        Gives a root shell on every node, through Sys.Console on /.
+        Needs Sys.Console on /, which gives a root shell on every node.
       </p>
     </fieldset>
   );
@@ -2035,7 +2035,7 @@ function DatastoreAllocateChoice({ form, set }: Omit<FieldsProps, "shown">): JSX
         Offer newest CSI release
       </label>
       <p className="hint" id={hint}>
-        Grants Datastore.Allocate on a storage only that cluster uses.
+        Needs Datastore.Allocate on a storage only that cluster uses.
       </p>
     </fieldset>
   );
@@ -2277,7 +2277,7 @@ function AuditLogChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element 
       </label>
       <Info about="kubectl changes">Activity lists each change made with kubectl, with who made it.</Info>
       <p className="hint" id={hint}>
-        The interface reads pod logs in kube-system.
+        Needs the interface to read pod logs in kube-system.
       </p>
     </fieldset>
   );
@@ -3591,12 +3591,24 @@ function setupFields({
         </Field>
         <Field label="VLAN tag" error={shown("vlan")}>
           {(id) => (
-            <input id={id} inputMode="numeric" value={form.vlan} onChange={(e) => set("vlan", e.target.value.trim())} />
+            <input
+              id={id}
+              inputMode="numeric"
+              placeholder="None"
+              value={form.vlan}
+              onChange={(e) => set("vlan", e.target.value.trim())}
+            />
           )}
         </Field>
         <Field label="MTU" error={shown("mtu")}>
           {(id) => (
-            <input id={id} inputMode="numeric" value={form.mtu} onChange={(e) => set("mtu", e.target.value.trim())} />
+            <input
+              id={id}
+              inputMode="numeric"
+              placeholder="Bridge default"
+              value={form.mtu}
+              onChange={(e) => set("mtu", e.target.value.trim())}
+            />
           )}
         </Field>
         <FamiliesField
