@@ -27,6 +27,14 @@ func healthy() *Inventory {
 	}
 }
 
+// bucketed is settings with a bucket target, so the warning that the backups share a host stays out of
+// the way of the checks that expect none.
+func bucketed(node string) *Settings {
+	s := settings(node)
+	s.BackupTargets = []BackupTarget{{Name: "minio", Bucket: "kubehenge"}}
+	return s
+}
+
 func mentions(t *testing.T, messages []string, parts ...string) {
 	t.Helper()
 	for _, m := range messages {
@@ -43,7 +51,7 @@ func mentions(t *testing.T, messages []string, parts ...string) {
 
 func TestPreflightPassesAHealthyCluster(t *testing.T) {
 	t.Parallel()
-	f := settings("pve1").Preflight(healthy(), false)
+	f := bucketed("pve1").Preflight(healthy(), false)
 	if len(f.Errors) != 0 || len(f.Warnings) != 0 {
 		t.Errorf("findings = %+v", f)
 	}
@@ -357,6 +365,30 @@ func TestPreflightWarnsOfVMsSharingNodes(t *testing.T) {
 			t.Errorf("one VM per node: %s", w)
 		}
 	}
+}
+
+func TestPreflightWarnsWhenTheBackupVolumeSharesAHostWithoutABucket(t *testing.T) {
+	t.Parallel()
+	s := settings("pve1")
+	inv := healthy()
+	mentions(t, s.Preflight(inv, false).Warnings, SameHostWarning)
+	s = bucketed("pve1")
+	for _, w := range s.Preflight(inv, false).Warnings {
+		if w == SameHostWarning {
+			t.Errorf("a bucket target is set: %s", w)
+		}
+	}
+	s.BackupTargets = nil
+	for i := range inv.Storages {
+		inv.Storages[i].Shared = true
+	}
+	for _, w := range s.Preflight(inv, false).Warnings {
+		if w == SameHostWarning {
+			t.Errorf("shared storage on two nodes: %s", w)
+		}
+	}
+	inv.Nodes = inv.Nodes[:1]
+	mentions(t, s.Preflight(inv, false).Warnings, SameHostWarning)
 }
 
 func TestPreflightWarnsWhenTheAPIAddressIsOneNodes(t *testing.T) {

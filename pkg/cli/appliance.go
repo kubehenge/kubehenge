@@ -273,6 +273,9 @@ func printBackupPlaces(t *tabwriter.Writer, v *appliance.EtcdBackupStatus) {
 func printBackups(cmd *cobra.Command, v *appliance.EtcdBackupStatus) error {
 	t := table(cmd)
 	printBackupPlaces(t, v)
+	if v.Where != nil && v.Where.SameHost {
+		row(t, "Warning", appliance.SameHostWarning)
+	}
 	if v.Settings == nil {
 		if v.Volume != nil {
 			return flush(t)

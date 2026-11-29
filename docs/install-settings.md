@@ -241,7 +241,7 @@ Without them, the shared Headlamp shows and changes a cluster's objects and drai
 
 ## Back up the appliance
 
-The appliance holds the only copy of the management cluster's state. So the installer, and `install.sh --upgrade`, add a Proxmox VE backup job for its container where no enabled job includes it by its ID, its pool or all guests on its node. The job, commented `Kubehenge appliance`, backs up that container alone. It runs daily at 02:30 in snapshot mode and keeps 7 daily and 4 weekly backups. It goes to the node's best storage that takes backups: Proxmox Backup Server first, then a shared storage, then a local one. `--no-backup-job` adds none.
+The appliance holds the only copy of the management cluster's state. So the installer, and `install.sh --upgrade`, add a Proxmox VE backup job for its container where no enabled job includes it by its ID, its pool or all guests on its node. The job, commented `Kubehenge appliance`, backs up that container alone. It runs daily at 02:30 in snapshot mode and keeps 7 daily and 4 weekly backups. It goes to the node's best storage that takes backups: Proxmox Backup Server first, then a shared storage, then a local one. The installer warns when that storage is a node's own, since losing the node can lose the backup. `--no-backup-job` adds none.
 
 Where no storage of the node takes backups, the installer says so and goes on. Allow the Backup content type on one (Datacenter, Storage, Edit), then run `install.sh --upgrade`.
 
@@ -287,7 +287,7 @@ Every 6 hours the appliance puts an etcd snapshot there, encrypted with the stat
 
 On shared storage (Ceph RBD, NFS, shared LVM) the volume follows the management VM that serves it. On node-local storage (directory, LVM, LVM-thin, ZFS) it stays on the setup's first Proxmox VE node and attaches only during a backup or a recovery. The disk is detached the rest of the time, so Proxmox VE can migrate the management VMs and a node can go into maintenance. A backup needs one management VM on the disk's node.
 
-On node-local storage, or in a Proxmox VE cluster of one node, losing that node can lose the backup volume. The appliance's copy can go with it when the appliance runs there too. Only a [backup target](#backup-targets) survives that, so set one up as above. Setup, Administration and Health warn until one is set.
+On node-local storage, or in a Proxmox VE cluster of one node, losing that node can lose the backup volume. The appliance's copy can go with it when the appliance runs there too. Only a [backup target](#backup-targets) survives that, so set one up as above. Setup, its check, Administration, Health and `kubehenge appliance etcd-backups` warn until one is set.
 
 The appliance keeps a copy of the latest snapshot, its export and its key, up to 1 GiB in all. A copy over that cap is not made, and the last copy that fit stays. The disk warning names the copy once it reaches 80 % of its cap, or once the disk has no room for the next one.
 

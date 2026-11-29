@@ -622,3 +622,16 @@ func writeTemp(t *testing.T, content string) string {
 	}
 	return p
 }
+
+// The status says what the interface says where one Proxmox VE node's loss can take every backup.
+func TestBackupStatusWarnsWhenTheVolumeSharesAHost(t *testing.T) {
+	t.Parallel()
+	cmd := &cobra.Command{}
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	v := &appliance.EtcdBackupStatus{Volume: &appliance.VolumeBackupStatus{Claim: "kubehenge-system/kubehenge-backups", SharesHost: true}}
+	v.Where = v.Summary()
+	if err := printBackups(cmd, v); err != nil || !strings.Contains(out.String(), appliance.SameHostWarning) {
+		t.Errorf("status %v:\n%s", err, &out)
+	}
+}

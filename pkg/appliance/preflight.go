@@ -144,6 +144,7 @@ func (s *Settings) Preflight(inv *Inventory, owned bool) Findings { //nolint:rev
 	s.checkURLResolves(inv, &f)
 	s.checkISOStorageShared(inv, &f)
 	s.warnPlacement(inv, &f)
+	warnBackupsShareHost(s, inv, &f)
 	s.warnRanges(inv, &f)
 	return f
 }
@@ -269,6 +270,21 @@ func (s *Settings) checkISOStorageShared(inv *Inventory, f *Findings) {
 		return
 	}
 	f.Warnings = append(f.Warnings, fmt.Sprintf("The cloud-init images are on storage %s, which is local to a node, while disks are on shared storage %s. A cluster VM that restarts or migrates to another node cannot find its ISO. Choose a shared storage with the iso content type as Cloud-init images.", s.BootstrapDatastore, disks[i]))
+}
+
+// SameHostWarning is the warning that one Proxmox VE node's loss can take every backup. Setup,
+// Administration, Health and the CLI say it in these words.
+const SameHostWarning = "Losing one Proxmox VE node can lose every backup. Add a bucket target."
+
+// warnBackupsShareHost warns when the backup volume sits on a node's own storage, or in a cluster of
+// one node, and no bucket target holds the snapshots. It stays quiet while the storage is unread.
+func warnBackupsShareHost(s *Settings, inv *Inventory, f *Findings) {
+	if len(s.BackupTargets) > 0 || len(inv.Nodes) == 0 || !slices.ContainsFunc(inv.Storages, func(x pve.Storage) bool { return x.Storage == s.VMDatastore }) {
+		return
+	}
+	if len(inv.Nodes) < 2 || !slices.ContainsFunc(inv.Storages, func(x pve.Storage) bool { return x.Storage == s.VMDatastore && x.Shared }) {
+		f.Warnings = append(f.Warnings, SameHostWarning)
+	}
 }
 
 // checkStorageOn checks one storage on one node: enabled there, active and with the content type.
