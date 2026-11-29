@@ -807,7 +807,7 @@ func (o *clusterOptions) change(ctx context.Context, out io.Writer, name string,
 	if err != nil {
 		return err
 	}
-	o.poolNames(ctx, path, req)
+	o.renamePools(ctx, path, req)
 	if _, err := o.call(ctx, http.MethodPatch, path, req); err != nil {
 		return err
 	}
@@ -815,10 +815,20 @@ func (o *clusterOptions) change(ctx context.Context, out io.Writer, name string,
 	return nil
 }
 
-// poolNames turns the pool names in a change into the cluster's own, so that Workers, as the
+// poolNames is the pools of a cluster's description, by name and label.
+type poolNames struct {
+	WorkerPools []poolName `json:"workerPools"`
+}
+
+type poolName struct {
+	Name  string `json:"name"`
+	Label string `json:"label"`
+}
+
+// renamePools turns the pool names in a change into the cluster's own, so that Workers, as the
 // interface calls the default pool, and md-0 name the same pool. A name that is a pool's own wins,
 // and one that matches none is left for the interface to refuse or, for pool set, to add.
-func (o *clusterOptions) poolNames(ctx context.Context, path string, req map[string]any) {
+func (o *clusterOptions) renamePools(ctx context.Context, path string, req map[string]any) {
 	if req["workerPools"] == nil && req["pools"] == nil {
 		return
 	}
@@ -826,9 +836,7 @@ func (o *clusterOptions) poolNames(ctx context.Context, path string, req map[str
 	if err != nil {
 		return
 	}
-	var view struct {
-		WorkerPools []struct{ Name, Label string } `json:"workerPools"`
-	}
+	var view poolNames
 	if json.Unmarshal(body, &view) != nil {
 		return
 	}

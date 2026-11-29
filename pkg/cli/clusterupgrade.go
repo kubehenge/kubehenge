@@ -104,7 +104,7 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 	if err != nil {
 		return err
 	}
-	if err := o.upgradeRule(ctx, path, version); err != nil {
+	if err = o.upgradeRule(ctx, path, version); err != nil {
 		return err
 	}
 	body, err := o.call(ctx, http.MethodGet, path+"/upgrade-checks?version="+url.QueryEscape(version), nil)
