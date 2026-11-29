@@ -6,7 +6,7 @@ import { changeLines, effects, planRows, worstEffect } from "./plan-rows";
 import { StagingContext, useStaging, type Staging } from "./staging-context";
 import type { ChangeRequest, Cluster, ClusterClass } from "./types";
 import { Dialog, ErrorBox, errorMessage } from "./ui";
-import { Accept, ChecksList, needsAccepting, stillChecking, useChecks } from "./Upgrade";
+import { Accept, ChecksList, needsAccepting, risksOf, stillChecking, useChecks } from "./Upgrade";
 
 // mergedPools is two changes of pools as one: a pool's later change adds to its earlier one, and a
 // deletion ends both.
@@ -227,6 +227,10 @@ function PlanDialog({
       <ChecksList checks={checks} healthPath={clusterPath(c.namespace, c.name, "health")} label="Before applying" />
       <Accept
         required={risky}
+        risks={[
+          ...risksOf(checks),
+          ...(["none", "scales"].includes(worstEffect(plan.changes)) ? [] : [effects[worstEffect(plan.changes)]]),
+        ]}
         accepted={accepted}
         onChange={(yes) => {
           setAcceptedFor(yes ? answers : undefined);

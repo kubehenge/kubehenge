@@ -329,7 +329,10 @@ export function PoolFields({
   const poolSuffix = (name: string): string => suffixOf(name, pools);
   return (
     <>
-      <Field label={`Scaling${poolSuffix(p.name)}`}>
+      <Field
+        label={`Scaling${poolSuffix(p.name)}`}
+        info="Fixed keeps the count you set. Autoscaled adds and removes workers with the load."
+      >
         {(id) => (
           <select
             id={id}
@@ -591,7 +594,7 @@ export function ScaleDialog({
   cluster: Cluster;
   onClose: () => void;
   /** The checks of the cluster as the entries would leave it, as Review plan lists them. */
-  renderChecks: (after: Cluster, nodes: PveNode[]) => ReactNode;
+  renderChecks: (after: Cluster) => ReactNode;
 }): JSX.Element {
   const current = c.controlPlane.desired || 1;
   const [controlPlane, setControlPlane] = useState(current);
@@ -653,7 +656,7 @@ export function ScaleDialog({
           />
         );
       })}
-      {changed && renderChecks(after, nodes)}
+      {changed && renderChecks(after)}
       <ErrorBox message={error} />
     </Dialog>
   );
