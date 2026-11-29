@@ -182,7 +182,7 @@ func ReadyForReboot(record EtcdHealth, haveRecord bool, management *EtcdSet, now
 	case !haveRecord:
 		unknown = "The clusters' etcd members are not recorded yet."
 	case now.Sub(record.Checked) > EtcdHealthStale:
-		unknown = "The clusters' etcd members were last checked " + record.Checked.UTC().Format("2006-01-02 15:04") + " UTC."
+		unknown = "The clusters' etcd members were last checked " + ageWords(now.Sub(record.Checked)) + " ago. Rebooting waits for a fresh check."
 	}
 	fleet := unknown
 	if fleet == "" {
@@ -201,6 +201,23 @@ func ReadyForReboot(record EtcdHealth, haveRecord bool, management *EtcdSet, now
 		r.Nodes = append(r.Nodes, a)
 	}
 	return r
+}
+
+const ageDay = 24 * time.Hour
+
+// ageWords says a duration as a count of its largest whole unit, such as "2 hours".
+func ageWords(d time.Duration) string {
+	unit, count := "minute", int(d/time.Minute)
+	switch {
+	case d >= 2*ageDay:
+		unit, count = "day", int(d/ageDay)
+	case d >= time.Hour:
+		unit, count = "hour", int(d/time.Hour)
+	}
+	if count == 1 {
+		return "1 " + unit
+	}
+	return fmt.Sprintf("%d %ss", count, unit)
 }
 
 // For picks the answer for one node. A node outside the cluster is refused.

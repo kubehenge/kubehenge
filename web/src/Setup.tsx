@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from "react";
 
+import { adminPath } from "./admin-views";
 import { api, bridgesOf, dnsOf, timeZoneOf } from "./api";
 import { backupKeys } from "./Backups";
 import { BackupTargets, cleanTargets, targetProblems, targetSummary } from "./BackupTargets";
@@ -41,6 +42,7 @@ import {
 import { OIDCProviders, cleanProviders, oidcProblems } from "./OIDCProviders";
 import { certificateBundleProblem, sentence } from "./pem";
 import { nodeFault, nodeNote } from "./Placement";
+import { Link } from "./router";
 import type {
   BackupTarget,
   Bridge,
@@ -84,7 +86,7 @@ import {
   useOpenAtTop,
   useStatePassphrase,
 } from "./ui";
-import { vmIDRangeOf, vmIDRangeProblem, vmIDRangeVariable } from "./VmidRange";
+import { vmIDRangeOf, vmIDRangeProblem, vmIDRangeText, vmIDRangeVariable } from "./VmidRange";
 
 const unique = (xs: string[]): string[] => [...new Set(xs)].toSorted();
 
@@ -1406,7 +1408,7 @@ function optInRows(s: ManagementSettings): [string, string][] {
   return [
     ["Proxmox VE HA", onOff(s.proxmoxHA === true)],
     ["HA rule placements", onOff(s.offerHARules === true)],
-    ["Newest CSI release", onOff(s.clusterDatastoreAllocate === true)],
+    ["CSI plugin", onOff(s.clusterDatastoreAllocate === true)],
     ["HA rule labels", onOff(s.clusterSysAudit !== false)],
     ["Nodes' boot logs", onOff(s.nodeBootLogs !== false)],
     ["kubectl changes", onOff(s.apiAuditLog !== false)],
@@ -1430,15 +1432,83 @@ function chartMirrorsSummary(s: ManagementSettings): string {
 // basicRows are what the management cluster's placement, addresses and storage come to, as the summary
 // and the first run's review show them.
 function basicRows(s: ManagementSettings): [string, string][] {
+  return [...placementRows(s), ...networkRows(s)];
+}
+
+function placementRows(s: ManagementSettings): [string, string][] {
   return [
     ["Proxmox VE nodes", s.nodes.join(", ")],
     ["VM disks", s.vmDatastore],
     ["Talos image", s.imageDatastore],
     ["Cloud-init images", s.bootstrapDatastore],
+  ];
+}
+
+function networkRows(s: ManagementSettings): [string, string][] {
+  return [
     ["Bridge", s.vlan !== undefined && s.vlan > 0 ? `${s.bridge}, VLAN ${s.vlan}` : s.bridge],
     ...addressRows(s),
     ["DNS servers", s.dnsServers.join(", ")],
   ];
+}
+
+const noneOr = (items: string[] | undefined): string => (items && items.length > 0 ? items.join(", ") : "None");
+
+/** summaryGroups are the saved settings under the setup form's own groups, each setting shown. */
+function summaryGroups(s: ManagementSettings, applied: string | undefined): [string, [string, ReactNode][]][] {
+  // The groups of the setup form, so that a saved setting is found where it is changed.
+  const groups: [string, [string, ReactNode][]][] = [
+    ["Placement", [...placementRows(s), ["Time zone", s.timeZone ?? "UTC"]]],
+    [
+      "Network",
+      [
+        ...networkRows(s),
+        ["MTU", s.mtu !== undefined && s.mtu > 0 ? String(s.mtu) : "Bridge's"],
+        ["Search domains", searchDomainsOf(s)],
+        ["Time servers", timeServersOf(s)],
+        ["Proxy", proxySummary(s.proxy)],
+        ["Pod ranges", s.podSubnets?.join(", ") ?? "Automatic"],
+        ["Service ranges", s.serviceSubnets?.join(", ") ?? "Automatic"],
+      ],
+    ],
+    [
+      "Clusters",
+      [
+        ["Cluster storages", s.workloadDatastores.join(", ")],
+        ["Cluster bridges", s.workloadBridges.join(", ")],
+        ["VM ID range", s.workloadVMIDRange ? vmIDRangeText(vmIDRangeOf(s.workloadVMIDRange), "") : "Next free ID"],
+        ["Template refresh", refreshSummary(s)],
+        ["Registry mirrors", s.registryMirrors ? formatMirrors(s.registryMirrors).split("\n").join(", ") : "None"],
+        ["Chart mirrors", chartMirrorsSummary(s)],
+        ["Release mirror", releaseMirrorSummary(s)],
+        ["Site CA", filled(s.siteCA ?? "") ? "Set" : "None"],
+      ],
+    ],
+    [
+      "Services",
+      [
+        ...optInRows(s),
+        ...headlampRows(s),
+        ["Identity providers", noneOr(s.clusterOIDC?.map((p) => p.issuerURL))],
+        [
+          "Backup targets",
+          s.backupTargets !== undefined && s.backupTargets.length > 0 ? (
+            <>
+              {s.backupTargets.map((t) => targetSummary(t)).join(", ")},{" "}
+              <Link to={adminPath("backups")}>change in Backups</Link>
+            </>
+          ) : (
+            <Link to={adminPath("backups")}>Set up in Backups</Link>
+          ),
+        ],
+        ["etcd restores", s.etcdRestore === true ? "Guest agent" : "By hand"],
+      ],
+    ],
+  ];
+  if (applied !== undefined) {
+    groups[0]?.[1].unshift(["Version", `Kubehenge ${applied}`]);
+  }
+  return groups;
 }
 
 function ManagedSummary({
@@ -1453,47 +1523,25 @@ function ManagedSummary({
   onStarted: () => void;
 }) {
   const [applying, setApplying] = useState(false);
-  const rows: [string, string][] = [
-    ...basicRows(s),
-    ["Search domains", searchDomainsOf(s)],
-    ["Time servers", timeServersOf(s)],
-    ["Cluster storages", s.workloadDatastores.join(", ")],
-    ["Cluster bridges", s.workloadBridges.join(", ")],
-    ...optInRows(s),
-    ["Template refresh", refreshSummary(s)],
-    ...headlampRows(s),
-    [
-      "Identity providers",
-      s.clusterOIDC && s.clusterOIDC.length > 0 ? s.clusterOIDC.map((p) => p.issuerURL).join(", ") : "None",
-    ],
-    [
-      "Backup targets",
-      s.backupTargets && s.backupTargets.length > 0 ? s.backupTargets.map((t) => targetSummary(t)).join(", ") : "None",
-    ],
-    ["etcd restores", s.etcdRestore === true ? "Guest agent" : "By hand"],
-    ["Registry mirrors", s.registryMirrors ? formatMirrors(s.registryMirrors).split("\n").join(", ") : "None"],
-    ["Chart mirrors", chartMirrorsSummary(s)],
-    ["Release mirror", releaseMirrorSummary(s)],
-    ["Proxy", proxySummary(s.proxy)],
-    ["Pod ranges", s.podSubnets?.join(", ") ?? "Automatic"],
-    ["Service ranges", s.serviceSubnets?.join(", ") ?? "Automatic"],
-  ];
-  if (status.upgrade) {
-    rows.unshift(["Version", `Kubehenge ${status.upgrade.applied}`]);
-  }
+  const groups = summaryGroups(s, status.upgrade?.applied);
   return (
     <section className="panel">
       <div className="box">
         <h3>Management cluster</h3>
         <LastRun status={status} manage onTakenOver={onStarted} />
-        <dl className="summary">
-          {rows.map(([k, v]) => (
-            <Fragment key={k}>
-              <dt>{k}</dt>
-              <dd>{v}</dd>
-            </Fragment>
-          ))}
-        </dl>
+        {groups.map(([group, rows]) => (
+          <Fragment key={group}>
+            <h4>{group}</h4>
+            <dl className="summary">
+              {rows.map(([k, v]) => (
+                <Fragment key={k}>
+                  <dt>{k}</dt>
+                  <dd>{v}</dd>
+                </Fragment>
+              ))}
+            </dl>
+          </Fragment>
+        ))}
         <div className="actions">
           <button type="button" onClick={onEdit}>
             Edit settings
@@ -3134,7 +3182,7 @@ function withDefaults(
   const bridge = chosenBridge(form.bridge, uplinkBridge, { bridges, known: bridgesKnown, kept: fixed !== undefined });
   const onBridge = home.find((b) => bridgeRef(b) === bridge);
   const detect = (k: "gateway" | "gateway6" | "dnsServers" | "searchDomains" | "timeServers", value: string): string =>
-    form[k] === "" && !touched.has(k) ? value : form[k];
+    form[k] === "" && !touched.has(k) && fixed === undefined ? value : form[k];
   const untouchedNone = (k: "workloadDatastores" | "workloadBridges", value: string): string[] =>
     form[k].length === 0 && !touched.has(k) && value !== "" ? [value] : form[k];
   const gateway = detect("gateway", onBridge?.gateway ?? "");

@@ -341,13 +341,15 @@ type listedCluster struct {
 // verdictWords are the words the interface gives a provisioned cluster by its health verdict.
 var verdictWords = map[string]string{"degraded": "Degraded", "unreachable": "Unreachable", "changing": "Updating"}
 
+const conditionTrue = "True"
+
 // phaseWords are the interface's words for the phases Cluster API names otherwise.
 var phaseWords = map[string]string{"Provisioned": "Available", "Provisioning": "Creating"}
 
 // upgrading tells whether the cluster is being upgraded, which the interface calls Upgrading.
 func (c *listedCluster) upgrading() bool {
 	return slices.ContainsFunc(c.Conditions, func(l listedCondition) bool {
-		return l.Type == "TopologyReconciled" && l.Status != "True" && l.Reason == "ClusterUpgrading"
+		return l.Type == "TopologyReconciled" && l.Status != conditionTrue && l.Reason == "ClusterUpgrading"
 	})
 }
 

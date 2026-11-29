@@ -111,7 +111,7 @@ func groupCommands(root *cobra.Command) {
 // newVersionCommand prints the release, as --version does, for the first thing a support request asks.
 func newVersionCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "version",
+		Use:   versionFlag,
 		Short: "Print the Kubehenge version",
 		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
