@@ -224,9 +224,11 @@ describe("the fleet", () => {
     expect(ranked(fleet).map((r) => r.cluster.name)).toStrictEqual(["edge", "ci", "db", "web"]);
   });
 
-  it("matches a few letters of a name in order, a word's start counting more", () => {
-    expect(score("dbop", "db: Options")).toBeGreaterThan(score("dbop", "dashboard operator"));
-    expect(score("xyz", "db: Options")).toBe(-1);
+  it("matches the typed words whole, a word's start counting more, never scattered letters", () => {
+    expect(score("db op", "db: Options")).toBeGreaterThan(score("db op", "db: Develop"));
+    expect(score("upg", "clusters/web: Upgrade")).toBeGreaterThan(score("upg", "web: Setup group"));
+    expect(score("upg", "Administration: Appliance, Certificates and Backups")).toBe(-1);
+    expect(score("dbop", "db: Options")).toBe(-1);
     expect(score("", "anything")).toBe(0);
   });
 });
