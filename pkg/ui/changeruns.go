@@ -98,14 +98,14 @@ func (r replaced) step(name string) runStep {
 
 // changeRun is a cluster's last change as a run: accepted, then the machines it replaces or adds,
 // then the cluster settling on it.
-func changeRun(c *clusterv1.Cluster, machines []clusterv1.Machine, rec changeRecord) runView {
+func changeRun(c *clusterv1.Cluster, machines []clusterv1.Machine, rec *changeRecord) runView {
 	v := runView{
 		ID: "change/" + clusterKey(c.Namespace, c.Name), Kind: runChange, Namespace: c.Namespace, Cluster: c.Name,
 		What: "Change cluster", By: rec.By, Started: &rec.At, EventsSince: &rec.At,
 	}
 	for _, p := range rec.Settings {
 		v.Settings = append(v.Settings, p.Setting)
-		if p.Setting == "version" {
+		if p.Setting == settingVersion {
 			v.From, v.To = rec.From, c.Spec.Topology.Version
 		}
 	}

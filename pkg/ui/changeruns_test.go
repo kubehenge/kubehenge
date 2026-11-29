@@ -52,7 +52,7 @@ func TestAChangeRunsUntilTheMachinesItReplacesAreNewAndTheClusterSettles(t *test
 
 	settled(c, at.Add(-time.Hour))
 	c.Status.ObservedGeneration = 3
-	v := changeRun(c, append([]clusterv1.Machine{old}, workers...), rec)
+	v := changeRun(c, append([]clusterv1.Machine{old}, workers...), &rec)
 	want := []string{"Accepted done ", "Replace control planes running 0 of 1 replaced", "Cluster ready waiting "}
 	if got := stepStates(&v); v.State != runRunning || v.Phase != "Replace control planes: 0 of 1 replaced" || !slices.Equal(got, want) {
 		t.Fatalf("before the rollout: %s %q %q", v.State, v.Phase, got)
@@ -60,26 +60,26 @@ func TestAChangeRunsUntilTheMachinesItReplacesAreNewAndTheClusterSettles(t *test
 
 	// A new machine counts once it is ready.
 	booting := machineAt("one-cp-new", controlPlaneRole, metav1.ConditionFalse, at.Add(4*time.Minute))
-	v = changeRun(c, append([]clusterv1.Machine{old, booting}, workers...), rec)
+	v = changeRun(c, append([]clusterv1.Machine{old, booting}, workers...), &rec)
 	if got := stepStates(&v); got[1] != "Replace control planes running 0 of 1 replaced" {
 		t.Fatalf("with the new machine booting: %q", got)
 	}
 
 	// The new machine is ready, the old one still there: still running.
 	fresh := machineAt("one-cp-new", controlPlaneRole, metav1.ConditionTrue, at.Add(4*time.Minute))
-	v = changeRun(c, append([]clusterv1.Machine{old, fresh}, workers...), rec)
+	v = changeRun(c, append([]clusterv1.Machine{old, fresh}, workers...), &rec)
 	if got := stepStates(&v); v.State != runRunning || got[1] != "Replace control planes running 1 of 1 replaced" {
 		t.Fatalf("with the old machine left: %s %q", v.State, got)
 	}
 
 	// The old one gone, the topology not reconciled yet: it settles.
-	v = changeRun(c, append([]clusterv1.Machine{fresh}, workers...), rec)
+	v = changeRun(c, append([]clusterv1.Machine{fresh}, workers...), &rec)
 	if got := stepStates(&v); v.State != runRunning || got[2] != "Cluster ready running " {
 		t.Fatalf("before the topology is reconciled: %s %q", v.State, got)
 	}
 
 	settled(c, at.Add(2*time.Minute))
-	v = changeRun(c, append([]clusterv1.Machine{fresh}, workers...), rec)
+	v = changeRun(c, append([]clusterv1.Machine{fresh}, workers...), &rec)
 	if v.State != runSucceeded || v.Finished == nil || !v.Finished.Equal(at.Add(4*time.Minute)) || v.Phase != "" {
 		t.Fatalf("once settled: %s %v %q", v.State, v.Finished, v.Phase)
 	}
@@ -100,7 +100,7 @@ func TestAChangeWhoseMachinesStalledSaysWhyAndIsKept(t *testing.T) {
 	why := "no machine has become ready since 2026-10-13 09:01 UTC; one-cp-new: VirtualMachineProvisioned: VM template not found"
 	c.Status.Conditions = []metav1.Condition{{Type: provisioner.MachinesStalledCondition, Status: metav1.ConditionTrue, Reason: provisioner.StalledReason, Message: why}}
 
-	v := changeRun(c, machines, rec)
+	v := changeRun(c, machines, &rec)
 	if v.State != runStalled || v.Error != why || v.Finished != nil {
 		t.Fatalf("stalled change: %s %q %v", v.State, v.Error, v.Finished)
 	}
@@ -110,7 +110,7 @@ func TestAChangeWhoseMachinesStalledSaysWhyAndIsKept(t *testing.T) {
 	}
 
 	c.Status.Conditions[0].Status = metav1.ConditionFalse
-	if v = changeRun(c, machines, rec); v.State != runRunning || v.Error != "" {
+	if v = changeRun(c, machines, &rec); v.State != runRunning || v.Error != "" {
 		t.Errorf("once moving again: %s %q", v.State, v.Error)
 	}
 }

@@ -453,6 +453,16 @@ type machineView struct {
 
 // view describes a cluster to a user with privs on its pool. The interface changes clusters only in
 // the namespaces it manages, so elsewhere nothing is allowed whatever the privileges.
+// runningVersion is the version a cluster still runs while it upgrades, when the change that
+// started the upgrade says it.
+func runningVersion(c *clusterv1.Cluster) string {
+	if !provisioner.UpgradeRunning(c) {
+		return ""
+	}
+	rec, _ := changeOf(c)
+	return rec.From
+}
+
 func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, managed managedNamespaces) clusterView {
 	ours := managed.has(c.Namespace)
 	dist, _ := distribution(c.Spec.Topology.ClassRef.Name)
@@ -487,11 +497,7 @@ func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, m
 	}
 	v.AddonChanges = addonChangesOf(c)
 	v.Etcd = etcdStatusView(c)
-	if rec, ok := changeOf(c); ok && rec.From != "" {
-		if cond := meta.FindStatusCondition(c.Status.Conditions, clusterv1.ClusterTopologyReconciledCondition); cond != nil && cond.Reason == clusterv1.ClusterTopologyReconciledClusterUpgradingReason {
-			v.Running = rec.From
-		}
-	}
+	v.Running = runningVersion(c)
 	if e := c.Spec.ControlPlaneEndpoint; e.Host != "" {
 		v.Endpoint = e.Host
 		if e.Port != 0 {

@@ -98,12 +98,15 @@ func classNamespace(ref, cluster string) string {
 	return cluster
 }
 
+// settingVersion names the change of Kubernetes version among a change's settings.
+const settingVersion = "version"
+
 // planned are the settings a change sets to something new, in the order the request names them.
 func planned(ch *changed, reach map[string]provisioner.MachineReach) []plannedChange {
 	out := []plannedChange{}
 	before := ch.before.Spec.Topology
 	if v := ch.req.Version; v != nil && *v != before.Version {
-		out = append(out, plannedChange{Setting: "version", Effect: effectAll})
+		out = append(out, plannedChange{Setting: settingVersion, Effect: effectAll})
 	}
 	if n := ch.req.ControlPlaneReplicas; n != nil && (before.ControlPlane.Replicas == nil || *n != *before.ControlPlane.Replicas) {
 		out = append(out, plannedChange{Setting: "controlPlaneReplicas", Effect: effectScales})

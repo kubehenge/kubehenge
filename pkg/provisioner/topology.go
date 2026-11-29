@@ -135,16 +135,8 @@ func validateTopology(old, c *clusterv1.Cluster) field.ErrorList {
 	if old == nil && !ValidClusterName(c.Name) {
 		errs = append(errs, field.Invalid(field.NewPath("metadata", "name"), c.Name, ClusterNameRule))
 	}
-	if old == nil || old.Spec.Topology.Version != c.Spec.Topology.Version {
-		if msg := VersionRule(distributionOf(c), c.Spec.Topology.Version); msg != "" {
-			errs = append(errs, field.Invalid(topology.Child("version"), c.Spec.Topology.Version, msg))
-		} else if old != nil {
-			if UpgradeRunning(old) {
-				errs = append(errs, field.Invalid(topology.Child("version"), c.Spec.Topology.Version, UpgradeRunningRule))
-			} else if msg := UpgradeRule(old.Spec.Topology.Version, c.Spec.Topology.Version); msg != "" {
-				errs = append(errs, field.Invalid(topology.Child("version"), c.Spec.Topology.Version, msg))
-			}
-		}
+	if msg := versionChangeRule(old, c); msg != "" {
+		errs = append(errs, field.Invalid(topology.Child("version"), c.Spec.Topology.Version, msg))
 	}
 	if n := c.Spec.Topology.ControlPlane.Replicas; n != nil && !ValidControlPlane(*n) {
 		errs = append(errs, field.Invalid(topology.Child("controlPlane", "replicas"), *n, ControlPlaneRule))
@@ -152,6 +144,21 @@ func validateTopology(old, c *clusterv1.Cluster) field.ErrorList {
 	errs = append(errs, NodeTimeoutsOf(&c.Spec.Topology.ControlPlane.Deletion).errors(topology.Child("controlPlane", "deletion"))...)
 	errs = append(errs, validateNamePrefix(old, c, topology.Child("variables").Key(NodeNamePrefixVariable))...)
 	return append(errs, validatePools(old, c, topology.Child("workers", "machineDeployments"))...)
+}
+
+// versionChangeRule is what refuses a cluster's version, as it is set or changed: a form it does
+// not have, a jump of more than one minor version, or a second upgrade while one runs.
+func versionChangeRule(old, c *clusterv1.Cluster) string {
+	if old != nil && old.Spec.Topology.Version == c.Spec.Topology.Version {
+		return ""
+	}
+	if msg := VersionRule(distributionOf(c), c.Spec.Topology.Version); msg != "" || old == nil {
+		return msg
+	}
+	if UpgradeRunning(old) {
+		return UpgradeRunningRule
+	}
+	return UpgradeRule(old.Spec.Topology.Version, c.Spec.Topology.Version)
 }
 
 // validateNamePrefix holds a node name prefix, as it is set or changed, to the rules of a cluster's

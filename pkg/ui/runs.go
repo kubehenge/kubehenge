@@ -119,7 +119,7 @@ func (s *Server) runs(w http.ResponseWriter, r *http.Request, u user) {
 		if rec, ok := recentChange(c, now); ok {
 			var machines clusterv1.MachineList
 			if err := u.kube.List(ctx, &machines, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err == nil {
-				found[i] = append(found[i], changeRun(c, machines.Items, rec))
+				found[i] = append(found[i], changeRun(c, machines.Items, &rec))
 			}
 		}
 		if c.Namespace != s.Namespace || !backupsOf(c).Enabled {
