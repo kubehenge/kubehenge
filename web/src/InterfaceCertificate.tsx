@@ -11,6 +11,7 @@ import type {
   InterfaceCertificateSource,
 } from "./types";
 import {
+  dateOnly,
   Dialog,
   ErrorBox,
   Field,
@@ -38,7 +39,7 @@ const sources: Record<InterfaceCertificateSource, string> = {
   acme: "ACME",
 };
 
-const dateOf = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { dateStyle: "long" });
+const dateOf = (iso: string): string => dateOnly(iso);
 
 /** daysText says how long a certificate has, from its last valid day. */
 function daysText(notAfter: string): string {

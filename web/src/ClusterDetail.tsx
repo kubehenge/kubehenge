@@ -24,6 +24,7 @@ import { useStaging } from "./staging-context";
 import { TalosFailure, TalosRows, runsKubernetes, useTalosReleases } from "./Talos";
 import type { Cluster, FleetHealth, Severity, Versions } from "./types";
 import {
+  dateTime,
   Detail,
   Dialog,
   ErrorBox,
@@ -210,7 +211,7 @@ function autoUpgradeText(upgraded: string): string {
   if (at === undefined || Number.isNaN(Date.parse(at))) {
     return upgraded;
   }
-  return `${from} to ${to}, ${new Date(at).toLocaleString()}`;
+  return `${from} to ${to}, ${dateTime(at)}`;
 }
 
 // buildText reads a template build's tag, build-YYYYMMDDhhmm in UTC, as a time in the reader's own
@@ -221,7 +222,7 @@ export function buildText(build: string): string {
     return build;
   }
   const at = Date.UTC(Number(m["y"]), Number(m["mo"]) - 1, Number(m["d"]), Number(m["h"]), Number(m["mi"]));
-  return `build ${new Date(at).toLocaleString()}`;
+  return `build ${dateTime(at)}`;
 }
 
 // nodeRefreshText reads the controller's record of the last node refresh, "from to to at time".
@@ -230,7 +231,7 @@ function nodeRefreshText(refreshed: string): string {
   if (from === undefined || to === undefined || at === undefined || Number.isNaN(Date.parse(at))) {
     return refreshed;
   }
-  return `${new Date(at).toLocaleString()}, from ${buildText(from)} to ${buildText(to)}`;
+  return `${dateTime(at)}, from ${buildText(from)} to ${buildText(to)}`;
 }
 
 // NodeImageRows say which template builds a cluster's nodes are clones of, and when they move to a
@@ -240,9 +241,9 @@ function NodeImageRows({ image }: { image: NonNullable<Cluster["nodeImage"]> }):
   if (!image.refreshes) {
     next = "Off";
   } else if (image.next?.build !== undefined) {
-    next = `${new Date(image.next.due).toLocaleString()}, to ${buildText(image.next.build)}`;
+    next = `${dateTime(image.next.due)}, to ${buildText(image.next.build)}`;
   } else if (image.next !== undefined) {
-    next = `With the next build, from ${new Date(image.next.due).toLocaleString()}`;
+    next = `With the next build, from ${dateTime(image.next.due)}`;
   }
   return (
     <>
@@ -739,7 +740,7 @@ function Summary({
         <dd>{c.namespace}</dd>
         <dt>Created</dt>
         <dd>
-          {new Date(c.created).toLocaleString()}
+          {dateTime(c.created)}
           {filled(c.createdBy) && ` by ${c.createdBy}`}
         </dd>
         {filled(c.autoUpgraded) && (

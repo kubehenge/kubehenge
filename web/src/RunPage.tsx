@@ -7,7 +7,19 @@ import { Link } from "./router";
 import { TryAgain } from "./RunAgain";
 import { runTitle, runView } from "./Runs";
 import type { HealthEvent, Job, RunInfo, RunStep } from "./types";
-import { age, ErrorBox, logLines, pollIdle, pollRunning, ReadError, Skeleton, Status, usePoll } from "./ui";
+import {
+  dateTime,
+  timeOnly,
+  age,
+  ErrorBox,
+  logLines,
+  pollIdle,
+  pollRunning,
+  ReadError,
+  Skeleton,
+  Status,
+  usePoll,
+} from "./ui";
 
 const states: Record<RunInfo["state"], { state: "progress" | "warning" | "ok" | "error"; text: string }> = {
   running: { state: "progress", text: "Running" },
@@ -189,7 +201,7 @@ const eventsOf: Partial<Record<RunInfo["kind"], (e: HealthEvent) => boolean>> = 
 // stamp is when an event last happened: the time of day, with the date when it was not today.
 function stamp(iso: string, now = new Date()): string {
   const at = new Date(iso);
-  return at.toDateString() === now.toDateString() ? at.toLocaleTimeString() : at.toLocaleString();
+  return at.toDateString() === now.toDateString() ? timeOnly(at) : dateTime(at);
 }
 
 /** eventLines are those of a run's events its kind reports, oldest first. */

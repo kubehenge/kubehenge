@@ -446,10 +446,39 @@ const isoDate = /\d{4}-\d{2}-\d{2}/gu;
  * as the rest of the interface writes a date.
  */
 export function localDates(text: string): string {
-  return text.replaceAll(isoDate, (day) =>
-    new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { timeZone: "UTC" }),
-  );
+  return localTimes(text).replaceAll(isoDate, (day) => dateOnly(`${day}T12:00:00`));
 }
+
+const isoStamp = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/gu;
+
+/** localTimes writes the UTC timestamps in text from the server as the rest of the interface writes a time. */
+export const localTimes = (text: string): string => text.replaceAll(isoStamp, (stamp) => dateTime(stamp));
+
+// shortDate writes a moment in the browser's zone as day, month and, when asked, the time of day. The
+// year comes only when it is not this year. Seconds are never shown.
+function shortDate(at: string | number | Date, time: boolean, timeZone?: string): string {
+  const d = new Date(at);
+  if (Number.isNaN(d.getTime())) {
+    return String(at);
+  }
+  return d.toLocaleString(undefined, {
+    ...(timeZone === undefined ? {} : { timeZone }),
+    day: "numeric",
+    month: "short",
+    ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }),
+    ...(time ? { hour: "2-digit", minute: "2-digit" } : {}),
+  });
+}
+
+/** dateTime is a moment as "29 Nov, 02:39", in the browser's zone, or in the zone given where a schedule on the same card names it. */
+export const dateTime = (at: string | number | Date, timeZone?: string): string => shortDate(at, true, timeZone);
+
+/** dateOnly is a day as "29 Nov", with the year when it is not this year. */
+export const dateOnly = (at: string | number | Date): string => shortDate(at, false);
+
+/** timeOnly is the time of day as "02:39", in the browser's zone. */
+export const timeOnly = (at: string | number | Date): string =>
+  new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
 export function age(iso: string): string {
   const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / msPerSecond));
@@ -511,7 +540,7 @@ export function Said({ text }: { text: string }): JSX.Element {
             {part}
           </code>
         ) : (
-          <Fragment key={key}>{part}</Fragment>
+          <Fragment key={key}>{localTimes(part)}</Fragment>
         );
       })}
     </>
@@ -577,8 +606,8 @@ export function ReadError({
       <ErrorBox message={read.error} />
       <div className="read-error-retry">
         {readAt !== undefined && (
-          <span className="hint-warning" title={new Date(readAt).toLocaleString()}>
-            Stale, read at {new Date(readAt).toLocaleTimeString()}
+          <span className="hint-warning" title={dateTime(readAt)}>
+            Stale, read at {timeOnly(readAt)}
           </span>
         )}
         {read.next === undefined ? (

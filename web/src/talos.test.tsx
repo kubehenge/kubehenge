@@ -7,6 +7,7 @@ import { newForm, withTalosRelease } from "./create-form";
 import { fakeServer, held, reads } from "./fake-server";
 import { failedText, forRelease, talosTargets, upgradedText, upgradingText } from "./Talos";
 import type { Cluster, ClusterClass, TalosReleases } from "./types";
+import { dateTime } from "./ui";
 
 const talosClass: ClusterClass = {
   name: "kubehenge-talos",
@@ -69,7 +70,7 @@ const web: Cluster = {
   talos: { version: "v1.15.1" },
 };
 
-const shown = (iso: string): string => new Date(iso).toLocaleString();
+const shown = (iso: string): string => dateTime(iso);
 
 // kubernetes lists the wizard's Kubernetes versions as offered.
 const kubernetes = (): (string | null)[] =>

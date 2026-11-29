@@ -7,6 +7,7 @@ import { BackupWarning, ExportBox, RecoverDialog, RecreateDialog } from "./Manag
 import { Link } from "./router";
 import type { EtcdSnapshot, ManagementBackups as Backups, ManagementBackupSettings } from "./types";
 import {
+  dateTime,
   Choice,
   Dialog,
   ErrorBox,
@@ -27,7 +28,7 @@ import {
   useStatePassphrase,
 } from "./ui";
 
-const when = (iso: string | undefined): string => (iso === undefined ? "" : new Date(iso).toLocaleString());
+const when = (iso: string | undefined): string => (iso === undefined ? "" : dateTime(iso));
 
 const defaults = { everyHours: 6, keep: 28 };
 

@@ -8,6 +8,7 @@ import { useFleet } from "./fleet";
 import { RestoreDialog, RestoredNotice, RestoresTable, ResultsDialog, SpecExport } from "./Restores";
 import type { BackupRun, BackupSource, Cluster, ClusterBackups, ClusterClass, RestoreRun } from "./types";
 import {
+  dateOnly,
   Detail,
   Dialog,
   ErrorBox,
@@ -965,7 +966,7 @@ function BackupsSummary({
   // Without Velero or this read, none taken is not known.
   let last = v.reachable && !unread ? "None yet" : "Unknown";
   if (v.lastBackup !== undefined) {
-    last = `${when(v.lastBackup)} (${age(v.lastBackup)} ago)`;
+    last = `${when(v.lastBackup, backupFieldsOf(settings).timeZone)} (${age(v.lastBackup)} ago)`;
   }
   const location = v.location === "Available" ? "Reachable" : (v.location ?? "Not checked yet");
   return (
@@ -1092,7 +1093,7 @@ function BackupsTable({
                   ))}
                 </td>
                 <td data-label="Deleted on" className="nowrap">
-                  {b.expires === undefined ? "" : new Date(b.expires).toLocaleDateString()}
+                  {b.expires === undefined ? "" : dateOnly(b.expires)}
                 </td>
                 <td className="row-action">
                   <button

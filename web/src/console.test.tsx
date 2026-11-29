@@ -270,7 +270,7 @@ describe("the console", () => {
     const routes = serve();
     routes["GET /api/session"] = { body: { user: "alice@pve", csrf: "c1", version: "0.5.9" } };
     render(<App />);
-    await expect(screen.findByText("0.5.9")).resolves.toBeInTheDocument();
+    await expect(screen.findByText("Version 0.5.9")).resolves.toBeInTheDocument();
     expect(screen.queryByText(/available$/u)).not.toBeInTheDocument();
   });
 
@@ -285,7 +285,7 @@ describe("the console", () => {
     render(<App />);
     const note = await screen.findByRole("link", { name: "0.6.1 available" });
     expect(note).toHaveAttribute("href", "/administration/appliance");
-    expect(screen.getByText("0.5.9")).toBeInTheDocument();
+    expect(screen.getByText("Version 0.5.9")).toBeInTheDocument();
   });
 
   it("keeps the fleet rail off the home page, where the list is the fleet, and on every other", async () => {
@@ -294,11 +294,11 @@ describe("the console", () => {
     render(<App />);
     const main = within(await screen.findByRole("main"));
     await expect(main.findByRole("row", { name: /^web/u })).resolves.toBeInTheDocument();
-    expect(screen.queryByRole("navigation", { name: "Fleet" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Clusters" })).not.toBeInTheDocument();
 
     window.history.pushState(null, "", "/clusters/default/web");
     window.dispatchEvent(new PopStateEvent("popstate"));
-    await expect(screen.findByRole("navigation", { name: "Fleet" })).resolves.toBeInTheDocument();
+    await expect(screen.findByRole("navigation", { name: "Clusters" })).resolves.toBeInTheDocument();
   });
 
   it("says in the rail that the fleet was not read, with a retry", async () => {
@@ -306,7 +306,7 @@ describe("the console", () => {
     const routes = serve();
     routes["GET /api/clusters"] = { status: 502, body: { error: "the management cluster did not answer" } };
     render(<App />);
-    const rail = within(await screen.findByRole("navigation", { name: "Fleet" }));
+    const rail = within(await screen.findByRole("navigation", { name: "Clusters" }));
     await expect(rail.findByRole("alert")).resolves.toHaveTextContent("The management cluster did not answer.");
     expect(rail.getByRole("button", { name: "Try now" })).toBeInTheDocument();
   });
@@ -316,7 +316,7 @@ describe("the console", () => {
     const routes = serve();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<App />);
-    const rail = await screen.findByRole("navigation", { name: "Fleet" });
+    const rail = await screen.findByRole("navigation", { name: "Clusters" });
     await waitFor(() => expect(within(rail).getAllByRole("link")).toHaveLength(4));
     expect(rail).not.toHaveClass("rail-stale");
 
@@ -337,7 +337,7 @@ describe("the console", () => {
     const routes = serve();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<App />);
-    const rail = await screen.findByRole("navigation", { name: "Fleet" });
+    const rail = await screen.findByRole("navigation", { name: "Clusters" });
     await waitFor(() => expect(within(rail).getAllByRole("link")).toHaveLength(4));
 
     routes["GET /api/clusters"] = held().route;
@@ -356,7 +356,7 @@ describe("the console", () => {
     const routes = serve();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<App />);
-    const rail = await screen.findByRole("navigation", { name: "Fleet" });
+    const rail = await screen.findByRole("navigation", { name: "Clusters" });
     await waitFor(() => expect(within(rail).getAllByRole("link")).toHaveLength(4));
 
     const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
@@ -397,7 +397,7 @@ describe("the console", () => {
     window.history.replaceState(null, "", "/clusters/default/web");
     serve();
     render(<App />);
-    const rail = await screen.findByRole("navigation", { name: "Fleet" });
+    const rail = await screen.findByRole("navigation", { name: "Clusters" });
     await waitFor(() => expect(within(rail).getAllByRole("link")).toHaveLength(4));
     const needs = within(rail).getByRole("region", { name: "Needs you" });
     expect(within(needs).getByRole("link")).toHaveTextContent("edgeTalos upgrade failed on edge-w-1");
@@ -861,7 +861,7 @@ describe("the console", () => {
     expect(window.location.search).toBe("?sort=name&order=desc");
 
     const show = within(screen.getByRole("group", { name: "Show" }));
-    await user.click(show.getByRole("button", { name: "Running 2" }));
+    await user.click(show.getByRole("button", { name: "In progress 2" }));
     expect(names()).toStrictEqual(["db", "ci"]);
 
     await user.click(show.getByRole("button", { name: "All 4" }));
@@ -1098,7 +1098,7 @@ describe("the console", () => {
       ],
     };
     render(<App />);
-    const rail = await screen.findByRole("navigation", { name: "Fleet" });
+    const rail = await screen.findByRole("navigation", { name: "Clusters" });
     await waitFor(() =>
       expect(within(within(rail).getByRole("region", { name: "Needs you" })).getAllByRole("link")).toHaveLength(2),
     );
@@ -1205,7 +1205,7 @@ describe("the console", () => {
     render(<App />);
     await screen.findByRole("heading", { name: /web/u });
     await waitFor(() =>
-      expect(within(screen.getByRole("navigation", { name: "Fleet" })).getAllByRole("link")).toHaveLength(4),
+      expect(within(screen.getByRole("navigation", { name: "Clusters" })).getAllByRole("link")).toHaveLength(4),
     );
 
     await user.keyboard("3");

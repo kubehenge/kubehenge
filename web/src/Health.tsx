@@ -26,6 +26,8 @@ import type {
   UnwellPod,
 } from "./types";
 import {
+  dateTime,
+  timeOnly,
   BreakableText,
   Detail,
   Dialog,
@@ -97,7 +99,7 @@ function worst(severities: Severity[]): State {
 // since shows how long ago, with the time itself on hover.
 function Since({ at }: { at?: string | undefined }): JSX.Element {
   return (
-    <td data-label="Since" title={filled(at) ? new Date(at).toLocaleString() : undefined}>
+    <td data-label="Since" title={filled(at) ? dateTime(at) : undefined}>
       {filled(at) ? age(at) : ""}
     </td>
   );
@@ -130,14 +132,14 @@ function Verdict({
   health: ClusterHealth;
   stale: boolean;
 }): JSX.Element {
-  const at = new Date(h.read).toLocaleTimeString();
+  const at = timeOnly(h.read);
   const s = standing(c, { ...h, namespace: c.namespace, name: c.name });
   return (
     <div className="verdict">
       <Status state={s.state} text={s.verdict} />
       {filled(h.workload) && <Detail>{h.workload}</Detail>}
       <span className="spacer" />
-      <span className={stale ? "hint-warning" : "muted"} title={new Date(h.read).toLocaleString()}>
+      <span className={stale ? "hint-warning" : "muted"} title={dateTime(h.read)}>
         {stale ? `Stale, read at ${at}` : `Read at ${at}`}
       </span>
     </div>

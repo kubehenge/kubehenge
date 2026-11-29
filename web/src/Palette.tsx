@@ -27,7 +27,10 @@ const exactScore = 10;
 // score says how well a query matches a text, every typed word found in it whole, or -1 when one
 // is not.
 export function score(query: string, text: string): number {
-  const words = query.toLowerCase().split(/\s+/u).filter((w) => w !== "");
+  const words = query
+    .toLowerCase()
+    .split(/\s+/u)
+    .filter((w) => w !== "");
   if (words.length === 0) {
     return 0;
   }

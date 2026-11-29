@@ -8,7 +8,7 @@ import { RoutePage, routeAt } from "./Pages";
 import { Link, usePath } from "./router";
 import { SignIn } from "./SignIn";
 import type { Session, SetupStatus } from "./types";
-import { ErrorBoundary, Skeleton, StatePassphrase, errorMessage } from "./ui";
+import { dateOnly, ErrorBoundary, Skeleton, StatePassphrase, errorMessage } from "./ui";
 
 const mibPerGiB = 1024;
 
@@ -318,16 +318,14 @@ function ApplianceWarnings({
       {certificate && (
         <p className="warning" role="alert">
           {certificate.expired ? "The interface's certificate expired on " : "The interface's certificate expires on "}
-          {certificate.expires.toLocaleDateString(undefined, { dateStyle: "long" })}. Replace it under{" "}
-          <Link to="/administration/certificates">Certificates</Link>, or renew it on the Proxmox VE node:{" "}
-          <code className="said">sh install.sh --certificate</code>
+          {dateOnly(certificate.expires)}. Replace it under <Link to="/administration/certificates">Certificates</Link>,
+          or renew it on the Proxmox VE node: <code className="said">sh install.sh --certificate</code>
         </p>
       )}
       {credentials && (
         <p className="warning" role="alert">
-          Management cluster credentials {credentials.expired ? "expired" : "expire"} on{" "}
-          {credentials.expires.toLocaleDateString(undefined, { dateStyle: "long" })}. Apply the settings in{" "}
-          <a href="/administration">Administration</a> to renew them.
+          Management cluster credentials {credentials.expired ? "expired" : "expire"} on {dateOnly(credentials.expires)}
+          . Apply the settings in <a href="/administration">Administration</a> to renew them.
         </p>
       )}
     </>

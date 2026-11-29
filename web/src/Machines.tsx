@@ -9,6 +9,8 @@ import { poolLabel } from "./pool-machine";
 import { Link, useQuery } from "./router";
 import type { Cluster, HealthNode, Machine, PveNode } from "./types";
 import {
+  dateTime,
+  timeOnly,
   Detail,
   Dialog,
   ErrorBox,
@@ -34,7 +36,7 @@ function heldText(m: Machine): string {
   if (m.heldUntil === undefined) {
     return held;
   }
-  const until = new Date(m.heldUntil).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const until = timeOnly(m.heldUntil);
   return `${held}. Replaced after ${until} at the latest.`;
 }
 
@@ -190,7 +192,7 @@ export function Machines({
                 <td data-label={versionLabel}>{m.version ?? ""}</td>
                 {talos && <td data-label="Talos">{m.talos ?? ""}</td>}
                 <td data-label="Addresses">{(m.addresses ?? []).join(", ")}</td>
-                <td data-label="Age" title={new Date(m.created).toLocaleString()}>
+                <td data-label="Age" title={dateTime(m.created)}>
                   {age(m.created)}
                 </td>
                 <td className="row-action">

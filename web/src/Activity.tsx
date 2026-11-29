@@ -4,7 +4,7 @@ import { api } from "./api";
 import { clusterPath } from "./cluster-paths";
 import { Link } from "./router";
 import type { Activity, ActivityEntry, HealthEvent, HealthSection } from "./types";
-import { age, Detail, ErrorBox, filled, pollIdle, Said, Skeleton, Status, usePoll, ReadError } from "./ui";
+import { dateTime, age, Detail, ErrorBox, filled, pollIdle, Said, Skeleton, Status, usePoll, ReadError } from "./ui";
 
 const windows = [
   { days: 1, label: "Last day" },
@@ -83,7 +83,7 @@ function Read({
 
 // When shows the time as a date for the audit log, and as an age for the events of the last day.
 function When({ at, absolute = false }: { at: string; absolute?: boolean }): JSX.Element {
-  const date = new Date(at).toLocaleString();
+  const date = dateTime(at);
   return absolute ? <td title={`${age(at)} ago`}>{date}</td> : <td title={date}>{age(at)}</td>;
 }
 

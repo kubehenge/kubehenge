@@ -8,10 +8,11 @@ import { expectNoViolations } from "./axe";
 import { fakeServer, held, type Answer, type Route } from "./fake-server";
 import { InterfaceCertificate } from "./InterfaceCertificate";
 import type { ACMEView, InterfaceCertificate as Certificate } from "./types";
+import { dateOnly } from "./ui";
 
 const msPerDay = 86_400_000;
 const inDays = (days: number): string => new Date(Date.now() + days * msPerDay + 3_600_000).toISOString();
-const dateOf = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { dateStyle: "long" });
+const dateOf = (iso: string): string => dateOnly(iso);
 
 const fingerprint = (seed: string): string => Array.from({ length: 32 }, () => seed).join(":");
 

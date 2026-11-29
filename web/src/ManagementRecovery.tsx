@@ -5,6 +5,8 @@ import { api } from "./api";
 import { Link } from "./router";
 import type { EtcdSnapshot, ManagementBackups, StaleState } from "./types";
 import {
+  dateTime,
+  dateOnly,
   Dialog,
   ErrorBox,
   Field,
@@ -16,7 +18,7 @@ import {
   useStatePassphrase,
 } from "./ui";
 
-const day = (iso: string): string => new Date(iso).toLocaleDateString();
+const day = (iso: string): string => dateOnly(iso);
 
 const password = (value: string, set: (v: string) => void) =>
   function PasswordInput(id: string): JSX.Element {
@@ -390,8 +392,7 @@ export function RecreateDialog({ snapshot: s, onClose }: { snapshot: EtcdSnapsho
       }
     >
       <p className="warning">
-        Makes the VMs again and restores etcd to {new Date(s.time).toLocaleString()}. Clusters changed since go back to
-        then.
+        Makes the VMs again and restores etcd to {dateTime(s.time)}. Clusters changed since go back to then.
       </p>
       {ask && <Field label="State passphrase">{password(passphrase, setPassphrase)}</Field>}
       <ErrorBox message={error} />

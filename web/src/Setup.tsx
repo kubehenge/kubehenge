@@ -68,6 +68,7 @@ import type {
   Storage,
 } from "./types";
 import {
+  dateTime,
   Choice,
   Detail,
   Dialog,
@@ -1338,7 +1339,7 @@ function LastRun({ status, manage, onTakenOver }: { status: SetupStatus; manage:
   if (!job) {
     return null;
   }
-  const when = new Date(job.finished ?? job.started).toLocaleString();
+  const when = dateTime(job.finished ?? job.started);
   const log = job.log ?? [];
   return (
     <>

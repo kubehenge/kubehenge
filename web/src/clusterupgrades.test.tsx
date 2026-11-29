@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { App } from "./App";
 import { describe as describePolicy, windowProblems } from "./ClusterUpgrades";
 import { applyStaged, fakeServer, type Answer } from "./fake-server";
+import { dateTime } from "./ui";
 
 const cluster = {
   namespace: "clusters",
@@ -28,7 +29,7 @@ const cluster = {
   machines: [],
 };
 
-const built = (iso: string): string => new Date(iso).toLocaleString();
+const built = (iso: string): string => dateTime(iso);
 
 describe("cluster upgrades", () => {
   it("describes a policy", () => {

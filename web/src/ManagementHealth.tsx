@@ -3,7 +3,7 @@ import type { JSX } from "react";
 import { api } from "./api";
 import { nodeAdvice } from "./Placement";
 import type { BackupSummary, ManagementHealth, RebootReadiness } from "./types";
-import { Detail, ReadError, Said, Skeleton, Status, filled, pollCache, pollIdle, usePoll } from "./ui";
+import { dateTime, Detail, ReadError, Said, Skeleton, Status, filled, pollCache, pollIdle, usePoll } from "./ui";
 
 const managementCache = pollCache<ManagementHealth>();
 const managementKept = { cache: managementCache, key: "" };
@@ -140,7 +140,7 @@ export function SameHostWarning(): JSX.Element {
 
 // BackupLine says where the management backups are and when the last ran, or why the last failed.
 export function BackupLine({ backups }: { backups: BackupSummary }): JSX.Element {
-  const last = backups.last === undefined ? "none yet" : new Date(backups.last).toLocaleString();
+  const last = backups.last === undefined ? "none yet" : dateTime(backups.last);
   return (
     <>
       {filled(backups.error) ? (

@@ -2,7 +2,7 @@ import { useEffect, useState, type JSX, type KeyboardEvent, type ReactNode } fro
 
 import { api } from "./api";
 import type { ClusterRef, StoredCredential } from "./types";
-import { ErrorBox, Field, ReadError, Skeleton, errorMessage, filled, pollIdle, usePoll } from "./ui";
+import { dateOnly, ErrorBox, Field, ReadError, Skeleton, errorMessage, filled, pollIdle, usePoll } from "./ui";
 
 /** One value a credential holds. */
 export interface CredentialKey {
@@ -21,8 +21,7 @@ export function setText(c: StoredCredential): string {
   if (!c.set) {
     return "Not set";
   }
-  const on =
-    c.setAt === undefined ? "" : ` on ${new Date(c.setAt).toLocaleDateString(undefined, { dateStyle: "long" })}`;
+  const on = c.setAt === undefined ? "" : ` on ${dateOnly(c.setAt)}`;
   const by = filled(c.setBy) ? ` by ${c.setBy}` : "";
   return `Set${on}${by}`;
 }

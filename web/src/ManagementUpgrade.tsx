@@ -3,7 +3,7 @@ import { useState, type JSX } from "react";
 import { api } from "./api";
 import { ApplyDialog } from "./Setup";
 import type { ManagementAutomatic, ManagementUpgrade, SetupStatus } from "./types";
-import { ErrorBox, Field, errorMessage, passphraseShort, useStatePassphrase } from "./ui";
+import { dateTime, ErrorBox, Field, errorMessage, passphraseShort, useStatePassphrase } from "./ui";
 
 // The module's names for the management cluster's components, in words.
 const componentNames: Record<string, string> = {
@@ -130,7 +130,7 @@ export function AutomaticManagement({
       setBusy(false);
     }
   };
-  const since = m.since === undefined ? "" : new Date(m.since).toLocaleString();
+  const since = m.since === undefined ? "" : dateTime(m.since);
   const when = `${String(hour).padStart(2, "0")}:00 (${timeZone})`;
   return (
     <>

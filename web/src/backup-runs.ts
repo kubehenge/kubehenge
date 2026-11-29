@@ -1,5 +1,5 @@
 import type { BackupRun, ClusterBackups, RestoreRequest, RestoreRun } from "./types";
-import { age, bytes, filled, sentence, type Health } from "./ui";
+import { dateTime, age, bytes, filled, sentence, type Health } from "./ui";
 
 /** Velero's phases of a backup or restore still under way. */
 export const runningPhases = new Set([
@@ -50,7 +50,7 @@ export const restorable = (b: BackupRun): boolean => b.phase === "Completed" || 
 /** deletable tells whether a backup of the cluster's own may be deleted now. */
 export const deletable = (b: BackupRun): boolean => b.from === undefined && b.deleting !== true && finished(b.phase);
 
-export const when = (iso: string | undefined): string => (iso === undefined ? "" : new Date(iso).toLocaleString());
+export const when = (iso: string | undefined, zone?: string): string => (iso === undefined ? "" : dateTime(iso, zone));
 
 export const ago = (iso: string | undefined): string => (iso === undefined ? "" : `${age(iso)} ago`);
 

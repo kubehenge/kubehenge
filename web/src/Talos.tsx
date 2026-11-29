@@ -2,7 +2,19 @@ import { useEffect, useState, type JSX } from "react";
 
 import { api } from "./api";
 import type { Cluster, TalosReleases, TalosStatus, Versions } from "./types";
-import { Detail, Dialog, ErrorBox, Field, Status, errorMessage, filled, sentence, stageLabel, useChange } from "./ui";
+import {
+  dateTime,
+  Detail,
+  Dialog,
+  ErrorBox,
+  Field,
+  Status,
+  errorMessage,
+  filled,
+  sentence,
+  stageLabel,
+  useChange,
+} from "./ui";
 import { text } from "./values";
 
 /** talosRelease is what a Talos release looks like, such as v1.14.4. */
@@ -150,7 +162,7 @@ export function TalosReleaseSelect({
   );
 }
 
-const shownTime = (at: string): string => (Number.isNaN(Date.parse(at)) ? at : new Date(at).toLocaleString());
+const shownTime = (at: string): string => (Number.isNaN(Date.parse(at)) ? at : dateTime(at));
 
 /** upgradingText reads "<node> to <release> since <time>[, rebooted at <time>]" in the reader's own terms. */
 export function upgradingText(s: string): string {

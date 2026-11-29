@@ -26,6 +26,7 @@ import type {
   EtcdSnapshot,
 } from "./types";
 import {
+  dateTime,
   Detail,
   Dialog,
   ErrorBox,
@@ -370,7 +371,7 @@ function EtcdSnapshotsForm({
   );
 }
 
-const when = (iso: string | undefined): string => (iso === undefined ? "" : new Date(iso).toLocaleString());
+const when = (iso: string | undefined, zone?: string): string => (iso === undefined ? "" : dateTime(iso, zone));
 
 const poolName = (pool: string): string => pool.replace(/^\/pool\//u, "");
 
@@ -543,6 +544,7 @@ function SnapshotsSummary({
     return <p>etcd snapshots are off</p>;
   }
   const s = snapshotState(v, unread);
+  const zone = etcdFieldsOf(etcdSnapshotsOf(c.variables["etcdSnapshots"])).timeZone;
   return (
     <dl className="summary">
       <dt>Kept on</dt>
@@ -561,7 +563,7 @@ function SnapshotsSummary({
         {v.last !== undefined && (
           <span className={s.state === "error" ? "muted" : undefined}>
             {s.state === "error" ? " " : ""}
-            {when(v.last.time)} ({age(v.last.time)} ago)
+            {when(v.last.time, zone)} ({age(v.last.time)} ago)
           </span>
         )}
         {v.condition?.status === "False" && filled(v.condition.message) && (

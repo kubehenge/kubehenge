@@ -18,6 +18,7 @@ import type {
   VMTemplate,
 } from "./types";
 import {
+  dateTime,
   Choice,
   Detail,
   Dialog,
@@ -104,7 +105,7 @@ function TemplatesBox(): JSX.Element {
                       </span>
                     ) : (
                       <>
-                        {new Date(t.built).toLocaleString()}
+                        {dateTime(t.built)}
                         {t.newest === true && t.older !== true && <span className="muted"> (newest)</span>}
                         {t.older === true && (
                           <div>
@@ -220,7 +221,7 @@ export function refreshBusy(r: TemplateRefresh | undefined): boolean {
 function lastRun(last: NonNullable<TemplateRefresh["last"]>): string {
   const by = filled(last.trigger) && last.trigger !== "schedule" ? ` (${last.trigger})` : "";
   const when = last.finished ?? last.started;
-  const at = when === undefined ? "" : `, ${new Date(when).toLocaleString()}`;
+  const at = when === undefined ? "" : `, ${dateTime(when)}`;
   if (last.state === "running") {
     return `Building ${last.lines.length > 0 ? last.lines.join(", ") : "the templates"}${by}…`;
   }
@@ -271,7 +272,7 @@ function AutomaticBuilds({
         {refresh.next !== undefined && (
           <>
             <dt>Next build</dt>
-            <dd>{new Date(refresh.next).toLocaleString()}</dd>
+            <dd>{dateTime(refresh.next, refresh.timeZone)}</dd>
           </>
         )}
         <dt>Rollout</dt>
