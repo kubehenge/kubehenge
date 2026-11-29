@@ -214,6 +214,8 @@
     "apiAddress": "10.20.1.10",
     "gateway": "10.20.1.1",
     "dnsServers": ["10.20.0.53"],
+    "searchDomains": ["corp.example"],
+    "timeZone": "Europe/Zurich",
     "workloadDatastores": ["local-lvm"],
     "workloadBridges": ["vmbr0"],
     "bootstrapDatastore": "local-lvm",

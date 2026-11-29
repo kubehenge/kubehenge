@@ -319,7 +319,8 @@ func (f *demoFleet) managementSettings() ([]byte, error) {
 // controller's record of the clusters' etcd members, which follow the VMs of the fleet.
 func (f *demoFleet) etcdHealth() ([]client.Object, error) {
 	var objects []client.Object
-	for i := range f.data.ProxmoxNodes {
+	hosts := f.managementHosts()
+	for i := range hosts {
 		name := "kubehenge-cp-" + strconv.Itoa(i)
 		node := demoNode(&clusterv1.Machine{
 			Name: name, Labels: map[string]string{clusterv1.MachineControlPlaneLabel: ""}, CreationTimestamp: metav1.NewTime(f.now.AddDate(0, 0, -240)),
@@ -330,7 +331,7 @@ func (f *demoFleet) etcdHealth() ([]client.Object, error) {
 		objects = append(objects, node, pod)
 	}
 	objects = append(objects, demoControllers()...)
-	record := provisioner.EtcdHealth{Checked: f.now, Nodes: f.data.ProxmoxNodes, Clusters: []provisioner.EtcdSet{}}
+	record := provisioner.EtcdHealth{Checked: f.now, Nodes: hosts, Clusters: []provisioner.EtcdSet{}}
 	for i := range f.data.Clusters {
 		d := &f.data.Clusters[i]
 		set := provisioner.EtcdSet{Cluster: clusterKey(demoNamespace, d.Name)}
@@ -354,6 +355,18 @@ func (f *demoFleet) etcdHealth() ([]client.Object, error) {
 		Namespace: demoClassNamespace, Name: provisioner.EtcdHealthName,
 		Data: map[string]string{provisioner.EtcdHealthKey: string(raw)},
 	}), nil
+}
+
+// managementHosts are the Proxmox VE nodes the management cluster runs on, one control-plane VM each,
+// as its saved settings name them. The fleet's other hosts carry the workload clusters only.
+func (f *demoFleet) managementHosts() []string {
+	var saved struct {
+		Nodes []string `json:"nodes"`
+	}
+	if json.Unmarshal(f.data.Management, &saved) != nil || len(saved.Nodes) == 0 {
+		return f.data.ProxmoxNodes
+	}
+	return saved.Nodes
 }
 
 // unreachable is the demo's node that is online in the cluster while calls forwarded to it fail

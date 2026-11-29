@@ -386,7 +386,7 @@ func (c *interfaceClient) send(ctx context.Context, method, path string, body an
 		return nil, c.untrusted(err, verr)
 	}
 	if err != nil && strings.Contains(err.Error(), "server gave HTTP response to HTTPS client") {
-		return nil, fmt.Errorf("reaching the interface: %w: it serves plain http, so give its address as http://", err)
+		return nil, fmt.Errorf("reaching the interface: it serves plain http, not https. Run kubehenge login %s", strings.Replace(c.login.URL, "https://", "http://", 1))
 	}
 	if err != nil {
 		return nil, fmt.Errorf("reaching the interface: %w", err)
