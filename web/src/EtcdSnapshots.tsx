@@ -428,7 +428,10 @@ function snapshotState(v: ClusterEtcdSnapshots, unread: boolean): { state: Healt
       return { state: "idle", text: "Off" };
     }
     // Without a read of the snapshots or their target, none taken is not known.
-    return { state: "idle", text: unread || filled(v.message) ? "Unknown" : "None yet" };
+    if (unread) {
+      return { state: "idle", text: "Unknown" };
+    }
+    return { state: "idle", text: filled(v.message) ? "Target not readable" : "None yet" };
   }
   return v.condition.status === "True" ? { state: "ok", text: "Taken" } : { state: "error", text: "Failed" };
 }

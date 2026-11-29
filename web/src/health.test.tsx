@@ -288,7 +288,7 @@ describe("health page", () => {
             {
               severity: "error",
               section: "alerts",
-              what: "Alert KubeNodeNotReady",
+              what: "Node not ready",
               message: "Node is not ready.",
               since: minutesAgo(10),
             },
@@ -297,12 +297,14 @@ describe("health page", () => {
             items: [
               {
                 name: "KubeNodeNotReady",
+                title: "Node not ready",
                 severity: "error",
                 summary: "Node is not ready.",
                 since: minutesAgo(10),
               },
               {
                 name: "TargetDown",
+                title: "Target down",
                 severity: "warning",
                 namespace: "kube-system",
                 since: minutesAgo(30),
@@ -315,14 +317,14 @@ describe("health page", () => {
     render(<HealthView cluster={cluster} headlamp={undefined} />);
 
     const link = await screen.findByRole("link", {
-      name: "Alert KubeNodeNotReady",
+      name: "Node not ready",
     });
     expect(link).toHaveAttribute("href", "#health-alerts");
     expect(screen.getByRole("heading", { name: "Alerts" })).toBeInTheDocument();
-    const target = screen.getByRole("row", { name: /TargetDown/u });
+    const target = screen.getByRole("row", { name: /Target down/u });
     expect(within(target).getByText("in kube-system")).toBeInTheDocument();
     expect(within(target).getByText("Warning")).toBeInTheDocument();
-    expect(within(screen.getByRole("row", { name: /^KubeNodeNotReady/u })).getByText("Critical")).toBeInTheDocument();
+    expect(within(screen.getByRole("row", { name: /^Node not ready/u })).getByText("Critical")).toBeInTheDocument();
   });
 
   it("links clock skew and taint drift to the machine's row in the Machines view", async () => {

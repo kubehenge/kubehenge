@@ -454,9 +454,9 @@ function NeedsAttention({
                   {fix === undefined && pageSections.has(a.section) && <a href={`#${anchor(a.section)}`}>{a.what}</a>}
                   {fix === undefined && !pageSections.has(a.section) && a.what}
                   {filled(a.message) && (
-                    <div className="hint message">
+                    <Detail>
                       <Said text={localDates(a.message)} />
-                    </div>
+                    </Detail>
                   )}
                   {filled(a.command) && (
                     <div>
@@ -884,9 +884,12 @@ function Alerts({ alerts }: { alerts: HealthSection<FiringAlert> }): JSX.Element
           {alerts.items.map((a) => (
             <tr key={`${a.name}/${a.namespace ?? ""}/${a.since}`} className="attention">
               <td>
-                {a.name}
+                {a.title}
                 {filled(a.namespace) && <span className="muted"> in {a.namespace}</span>}
-                {filled(a.summary) && <div className="hint">{a.summary}</div>}
+                <Detail>
+                  {a.name}
+                  {filled(a.summary) && `: ${a.summary}`}
+                </Detail>
               </td>
               <td>
                 <Status state={a.severity} text={a.severity === "error" ? "Critical" : "Warning"} />

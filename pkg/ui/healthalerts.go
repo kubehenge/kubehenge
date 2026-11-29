@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -24,7 +25,9 @@ const alertsShown = 100
 
 // alertView is one alert firing in the cluster, as Alertmanager has it.
 type alertView struct {
-	Name      string    `json:"name"`
+	Name string `json:"name"`
+	// Title is the name in plain words, such as "Pod crash looping" for KubePodCrashLooping.
+	Title     string    `json:"title"`
 	Severity  string    `json:"severity"`
 	Namespace string    `json:"namespace,omitempty"`
 	Summary   string    `json:"summary,omitempty"`
@@ -86,7 +89,7 @@ func alertsSection(wl *workloadRead, a *attention) section[alertView] {
 		}
 		summary := cmp.Or(al.Annotations["summary"], al.Annotations["description"], al.Annotations["message"])
 		s.Items = append(s.Items, alertView{
-			Name: al.Labels["alertname"], Severity: severity, Namespace: al.Labels["namespace"], Summary: summary, Since: al.StartsAt,
+			Name: al.Labels["alertname"], Title: alertTitle(al.Labels["alertname"]), Severity: severity, Namespace: al.Labels["namespace"], Summary: summary, Since: al.StartsAt,
 		})
 	}
 	slices.SortStableFunc(s.Items, func(x, y alertView) int {
@@ -97,11 +100,37 @@ func alertsSection(wl *workloadRead, a *attention) section[alertView] {
 		s.Items, s.Truncated = s.Items[:alertsShown], true
 	}
 	for _, v := range s.Items {
-		what := "Alert " + v.Name
+		what := v.Title
 		if v.Namespace != "" {
 			what += " in " + v.Namespace
 		}
 		a.add(v.Severity, sectionAlerts, what, v.Summary, v.Since)
 	}
 	return s
+}
+
+// alertTitle writes an alert's CamelCase name as plain words, without the Kube prefix of the
+// kube-prometheus rules: KubePodCrashLooping becomes "Pod crash looping".
+func alertTitle(name string) string {
+	text := camelWords(strings.TrimPrefix(name, "Kube"))
+	if text == "" {
+		return name
+	}
+	return strings.ToUpper(text[:1]) + text[1:]
+}
+
+// camelWords reads a camelCase or CamelCase name as lower-case words.
+func camelWords(name string) string {
+	var words []string
+	start := 0
+	for i := 1; i < len(name); i++ {
+		if unicode.IsUpper(rune(name[i])) && !unicode.IsUpper(rune(name[i-1])) {
+			words = append(words, name[start:i])
+			start = i
+		}
+	}
+	if name != "" {
+		words = append(words, name[start:])
+	}
+	return strings.ToLower(strings.Join(words, " "))
 }

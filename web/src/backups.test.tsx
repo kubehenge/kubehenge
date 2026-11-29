@@ -271,7 +271,7 @@ describe("a cluster's backups", () => {
       screen.findByText("Every Monday, Thursday at 01:30 (UTC), kept 14 days, to store"),
     ).resolves.toBeInTheDocument();
     expect(screen.getByText("Reachable")).toBeInTheDocument();
-    const scheduled = screen.getByRole("row", { name: /^velero-scheduled-20261021013000 .*By the schedule/u });
+    const scheduled = screen.getByRole("row", { name: /^Scheduled, .*By the schedule/u });
     expect(scheduled).toHaveTextContent("By the schedule");
     expect(scheduled).toHaveTextContent("2 warnings.");
     expect(screen.getByRole("button", { name: "Restore kubehenge-abcde" })).toBeDisabled();
@@ -387,7 +387,7 @@ describe("a cluster's backups", () => {
     expect(screen.getByRole("button", { name: "Restore shop-20261020" })).toBeEnabled();
     // Another cluster's backups are deleted where they are made.
     expect(screen.queryByRole("button", { name: "Delete shop-20261020" })).not.toBeInTheDocument();
-    const deleting = screen.getByRole("row", { name: new RegExp(`^${scheduledBackup} .*By the schedule`, "u") });
+    const deleting = screen.getByRole("row", { name: /^Scheduled, .*Deleting/u });
     expect(deleting).toHaveTextContent("Deleting");
     expect(deleting).toHaveTextContent("Not deleted: the target refused.");
     expect(within(deleting).getByRole("button", { name: `Delete ${scheduledBackup}` })).toBeDisabled();

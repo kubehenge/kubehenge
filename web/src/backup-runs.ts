@@ -52,6 +52,10 @@ export const deletable = (b: BackupRun): boolean => b.from === undefined && b.de
 
 export const when = (iso: string | undefined, zone?: string): string => (iso === undefined ? "" : dateTime(iso, zone));
 
+/** backupTitle names a backup by how it was taken: a scheduled one by its time, one made by hand by its own name. */
+export const backupTitle = (b: BackupRun): string =>
+  b.scheduled && b.started !== undefined ? `Scheduled, ${when(b.started)}` : b.name;
+
 export const ago = (iso: string | undefined): string => (iso === undefined ? "" : `${age(iso)} ago`);
 
 /** counted says how many warnings and errors a run had, or "" for none. */

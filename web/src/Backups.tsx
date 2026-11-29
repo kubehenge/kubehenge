@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type JSX } from "react";
 
 import { api } from "./api";
-import { ago, deletable, outcome, phaseStatus, restorable, running, when } from "./backup-runs";
+import { ago, backupTitle, deletable, outcome, phaseStatus, restorable, running, when } from "./backup-runs";
 import type { OptionRow } from "./ClusterOptions";
 import { CredentialField, type CredentialKey } from "./CredentialField";
 import { useFleet } from "./fleet";
@@ -1071,7 +1071,9 @@ function BackupsTable({
             const mayDelete = v.canDelete && deletable(b);
             return (
               <tr key={b.name}>
-                <td className="nowrap">{b.name}</td>
+                <td className="nowrap" title={b.name}>
+                  {backupTitle(b)}
+                </td>
                 <td data-label="Started" className="started">
                   <span title={when(b.started)}>{ago(b.started)}</span>
                   {(b.scheduled || filled(b.by)) && (

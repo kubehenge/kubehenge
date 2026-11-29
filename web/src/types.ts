@@ -482,6 +482,8 @@ export interface RunStep {
 /** An alert firing in a cluster's Alertmanager, neither silenced nor inhibited. */
 export interface FiringAlert {
   name: string;
+  /** The name in plain words. */
+  title: string;
   severity: "error" | "warning";
   namespace?: string;
   summary?: string;
