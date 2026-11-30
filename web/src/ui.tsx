@@ -551,16 +551,31 @@ export function RetryIn({ next, onRetry }: { next: () => number; onRetry: () => 
   );
 }
 
-/** duration writes a span of milliseconds the way a person reads a clock: "45 s", "2 min 5 s". */
+const minutesPerHour = 60;
+const hoursPerDay = 24;
+
+/** duration writes a span of milliseconds the way a person reads a clock: "45 s", "2 min 5 s", "3 h 4 min", "2 d 5 h". */
 export function duration(ms: number): string {
   const total = Math.max(0, Math.floor(ms / msPerSecond));
   const minutes = Math.floor(total / secondsPerMinute);
   const seconds = total % secondsPerMinute;
-  if (minutes === 0) {
-    return `${seconds} s`;
+  const hours = Math.floor(minutes / minutesPerHour);
+  const days = Math.floor(hours / hoursPerDay);
+  if (days > 0) {
+    return pair([days, "d"], [hours % hoursPerDay, "h"]);
   }
-  return seconds === 0 ? `${minutes} min` : `${minutes} min ${seconds} s`;
+  if (hours > 0) {
+    return pair([hours, "h"], [minutes % minutesPerHour, "min"]);
+  }
+  if (minutes > 0) {
+    return pair([minutes, "min"], [seconds, "s"]);
+  }
+  return `${seconds} s`;
 }
+
+// pair writes the larger unit, and the smaller only when it is not zero.
+const pair = ([big, bigUnit]: [number, string], [small, smallUnit]: [number, string]): string =>
+  small === 0 ? `${big} ${bigUnit}` : `${big} ${bigUnit} ${small} ${smallUnit}`;
 
 /** Elapsed counts up from when something began, every second. */
 export function Elapsed({ since }: { since: string }): JSX.Element {
