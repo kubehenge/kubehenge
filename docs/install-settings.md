@@ -90,7 +90,7 @@ A restore opens the state with the appliance's kept key, or asks for the passphr
 
 ### Export for a new appliance
 
-The state, the settings and the target's access key live only in the appliance. **Export…** under **Administration, Backups**, or `kubehenge appliance export`, saves them in one file. The file is encrypted with an export passphrase you set, with [age](https://age-encryption.org). It holds the admin talosconfig, OpenTofu's state and its key, the applied settings, and the target with its access key. The key is sealed where a passphrase is required.
+The state, the settings and the target's access key live only in the appliance. **Export…** under **Administration, Appliance**, or `kubehenge appliance export`, saves them in one file. The file is encrypted with an export passphrase you set, with [age](https://age-encryption.org). It holds the admin talosconfig, OpenTofu's state and its key, the applied settings, and the target with its access key. The key is sealed where a passphrase is required.
 
 ### Restore from an export
 

@@ -693,6 +693,7 @@ export function InterfaceCertificate({ onChanged }: { onChanged?: () => void }):
   const [chosenWay, setChosenWay] = useState<WayId>();
   const [running, setRunning] = useState<WayId | "address">();
   const [leftOut, setLeftOut] = useState<string[]>([]);
+  const [changed, setChanged] = useState(false);
   const name = useId();
 
   if (!data) {
@@ -715,6 +716,7 @@ export function InterfaceCertificate({ onChanged }: { onChanged?: () => void }):
       try {
         const { leftOut: left = [], ...view } = await call();
         setLeftOut(left);
+        setChanged(true);
         put(() => view);
         onChanged?.();
         return undefined;
@@ -741,6 +743,9 @@ export function InterfaceCertificate({ onChanged }: { onChanged?: () => void }):
             />
           }
         />
+        {changed && (
+          <output className="muted">Changed. A browser that does not trust the new certificate asks again.</output>
+        )}
         {leftOut.length > 0 && <p className="muted">Left out: {leftOut.join(", ")}</p>}
         <ReadError read={read} />
       </div>

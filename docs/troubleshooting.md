@@ -56,7 +56,7 @@ For more in the journal, add `KUBEHENGE_LOG_LEVEL=debug` to `/etc/kubehenge/appl
 
 ### The management cluster
 
-**Repair access**, under **Administration**, **Appliance**, hands administrators the management cluster's own credentials, for what the interface cannot do. It needs the [setup privileges](install.md#who-may-set-it-up), and the state passphrase only where one is [required](install.md#requiring-a-passphrase). It is refused while a run is going on. Every download is logged.
+**Admin credentials**, under **Administration**, **Management cluster**, hands administrators the management cluster's own credentials, for what the interface cannot do. It needs the [setup privileges](install.md#who-may-set-it-up), and the state passphrase only where one is [required](install.md#requiring-a-passphrase). It is refused while a run is going on. Every download is logged.
 
 - **Download admin kubeconfig** saves `management.kubeconfig`, for kubectl.
 - **Download admin talosconfig** saves `management.talosconfig`, for `talosctl`.
@@ -168,7 +168,7 @@ A support bundle is one `.tar.gz` of a cluster's objects, events and logs, for f
 kubehenge diagnose prod -n clusters
 ```
 
-When the interface is down, give the management cluster's kubeconfig ([Repair access](#the-management-cluster)). The command then reads the management cluster itself, and `-n` is needed.
+When the interface is down, give the management cluster's kubeconfig ([Admin credentials](#the-management-cluster)). The command then reads the management cluster itself, and `-n` is needed.
 
 ```sh
 kubehenge diagnose prod -n clusters --kubeconfig management.kubeconfig
@@ -270,7 +270,7 @@ A run needs these:
 | "Bridge … has MTU …" | The MTU is above the bridge's. Its larger frames never pass. Use the bridge's MTU or less, or raise the bridge's under System, Network. |
 | "context deadline exceeded" for a `helm_release` | The release's pods did not get ready in time. Under "What the management cluster's pods wait for", the log names each pod and why, such as too little memory on the nodes. |
 | "The management cluster is being applied or removed" or "the appliance is being upgraded" | A run is going on. Wait for that to finish. |
-| A wrong passphrase, where one is required | An apply cannot read the state. Repair access and removal answer "the passphrase does not open the management cluster's state". The passphrase has to be the one set when it was required. After five wrong ones within 15 minutes, repair access refuses further tries until those 15 minutes are up. A lost passphrase cannot be recovered ([what still works, and how to start over](install.md#losing-the-passphrase)). |
+| A wrong passphrase, where one is required | An apply cannot read the state. The admin credentials and removal answer "the passphrase does not open the management cluster's state". The passphrase has to be the one set when it was required. After five wrong ones within 15 minutes, the admin credentials refuse further tries until those 15 minutes are up. A lost passphrase cannot be recovered ([what still works, and how to start over](install.md#losing-the-passphrase)). |
 | "The appliance stopped during the run" | The appliance restarted while a run was going on. Apply again. |
 | "got no worker upid - start worker failed" | Proxmox VE did not start a task, as happens when another task ends at that moment. A download runs again by itself, up to three runs. For a VM, remove the VM it left locked with `qm destroy <id>`, then apply again. |
 | `failed calling webhook` with `no route to host` or `connection refused` | The webhook's pod was not serving yet, as after a node restart. The apply runs again by itself, up to three runs. If the last one fails the same way, `kubectl get pods -A` shows which pod does not get ready. |
@@ -342,7 +342,7 @@ The Templates list on the Administration page names each such template (`Templat
 
 ### A build is shown as older
 
-**Older than the previous build** means the build installed an older kernel than the one before, as from a mirror one sync behind. No cluster moves to it. The controller asks for another build an hour later, 3 times at most. Its log line names the build.
+**Older kernel** means the build installed an older kernel than the one before, as from a mirror one sync behind. No cluster moves to it. The controller asks for another build an hour later, 3 times at most. Its log line names the build.
 
 If the mirror stays behind, the build stays out until a newer one arrives. **Build now** makes another. `kubehenge template list` shows the builds. Each template's description holds `kubehenge-build: kernel=… packages=…`.
 
@@ -1146,7 +1146,7 @@ kubectl -n <namespace> get events --field-selector reason=LeftBehind
 Its run's log on Administration says at which node and step.
 
 - "Leaving … out" names a node whose Talos API did not answer, which keeps the etcd from before.
-  - Once it runs, wipe that with `talosctl -n <address> reset --system-labels-to-wipe EPHEMERAL --reboot --graceful=false` and the admin talosconfig (**Appliance**, repair access). It then joins the restored one.
+  - Once it runs, wipe that with `talosctl -n <address> reset --system-labels-to-wipe EPHEMERAL --reboot --graceful=false` and the admin talosconfig (**Management cluster**, **Admin credentials**). It then joins the restored one.
 - "no control-plane node answers on its Talos API" means you should start the management cluster's VMs in Proxmox VE first. If they are gone, [recreate the management cluster](#the-management-clusters-vms-are-lost).
 - "snapshot … does not match its checksum" means the object in the target is damaged. Restore another snapshot.
 
@@ -1206,7 +1206,7 @@ The appliance, the management cluster and every cluster check the Proxmox VE API
   - Ask for the upgrade again, or run `install.sh --upgrade` again.
 - **The browser says the certificate expired.** Renew it with `install.sh --certificate` ([upgrading.md](upgrading.md#the-interfaces-certificate)). The interface warns administrators 30 days ahead.
 - The interface keeps working while the management cluster is unwell. Pages that need it say the management cluster did not answer.
-  - Use **Repair access**, or apply the management cluster again from the Administration page.
+  - Use **Admin credentials**, or apply the management cluster again from the Administration page.
 
 ## Reporting a problem
 

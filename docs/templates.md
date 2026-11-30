@@ -143,7 +143,7 @@ Talos templates have no builds. Talos nodes take their updates by upgrading Talo
 
 A build records its kernel and a hash of its packages in the template's notes when it ends. The refresh compares each build with the previous one of its line. An older kernel means the mirror was one sync behind ([where packages come from](#where-packages-come-from)).
 
-Such a build is kept out of the builds clusters move to. The Administration page marks it "Older than the previous build". The controller asks for another build an hour later, up to 3 times. After the third, the build stays out until a newer one arrives. A build from before this check is never older.
+Such a build is kept out of the builds clusters move to. The Administration page marks it "Older kernel". The controller asks for another build an hour later, up to 3 times. After the third, the build stays out until a newer one arrives. A build from before this check is never older.
 
 ### Hardware of clones
 

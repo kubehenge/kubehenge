@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from "react";
 
 import { api } from "./api";
 import type { ClusterRef, StoredCredential } from "./types";
@@ -135,6 +135,15 @@ function StoredCredentialField({
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const group = useRef<HTMLFieldSetElement>(null);
+  const typing = values !== undefined;
+
+  // Opening the form puts the cursor in it, so that Escape reaches it.
+  useEffect(() => {
+    if (typing) {
+      group.current?.querySelector("input")?.focus();
+    }
+  }, [typing]);
 
   useEffect(() => {
     if (readError !== undefined) {
@@ -187,11 +196,16 @@ function StoredCredentialField({
     if (e.key === "Enter") {
       e.preventDefault();
       save();
+    } else if (e.key === "Escape") {
+      // A dialog around the field would close on Escape too, so it is taken here.
+      e.preventDefault();
+      setValues(undefined);
+      setError(undefined);
     }
   };
 
   return (
-    <fieldset className="group">
+    <fieldset className="group" ref={group}>
       <legend>{label}</legend>
       {hint !== undefined && <p className="hint">{hint}</p>}
       {stored === undefined && !filled(readError) && <Skeleton rows={1} />}

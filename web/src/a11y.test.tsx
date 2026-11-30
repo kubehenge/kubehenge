@@ -985,7 +985,7 @@ const interfaceCertificate = (over: Record<string, unknown> = {}): Record<string
     },
   },
 });
-const certificatePath = "/administration/certificates";
+const certificatePath = "/administration";
 
 const cases: Case[] = [
   {
@@ -1150,7 +1150,7 @@ const cases: Case[] = [
   {
     name: "error: appliance",
     path: "/administration",
-    routes: { ...admin, ...failing("GET /api/appliance/upgrades") },
+    routes: { ...admin, ...interfaceCertificate(), ...failing("GET /api/appliance/upgrades") },
     ready: shown,
   },
   {
@@ -1208,7 +1208,12 @@ const cases: Case[] = [
   { name: "run, running template", path: "/runs/tmpl-1", routes: richAdmin, ready: loaded },
   { name: "run, finished upgrade", path: "/runs/up-1", routes: richAdmin, ready: loaded },
   { name: "management, failed", path: "/administration/management", routes: richAdmin, ready: loaded },
-  { name: "appliance, failed upgrade", path: "/administration", routes: richAdmin, ready: loaded },
+  {
+    name: "appliance, failed upgrade",
+    path: "/administration",
+    routes: { ...richAdmin, ...interfaceCertificate() },
+    ready: loaded,
+  },
   { name: "backups, snapshots", path: "/administration/backups", routes: richAdmin, ready: loaded },
   { name: "templates, built", path: "/administration/templates", routes: richAdmin, ready: loaded },
   {
@@ -1398,7 +1403,12 @@ const cases: Case[] = [
   { name: "no such page", path: "/nothing", ready: heading("No such page") },
   { name: "run", path: "/runs/r1", ready: loaded },
   { name: "administration, management", path: "/administration/management", routes: admin, ready: loaded },
-  { name: "administration, appliance", path: "/administration", routes: admin, ready: loaded },
+  {
+    name: "administration, appliance",
+    path: "/administration",
+    routes: { ...admin, ...interfaceCertificate() },
+    ready: loaded,
+  },
   { name: "administration, backups", path: "/administration/backups", routes: admin, ready: loaded },
   { name: "administration, templates", path: "/administration/templates", routes: admin, ready: loaded },
   {

@@ -130,6 +130,7 @@
         "src/ClusterOptions.tsx",
         "src/ClusterDetail.tsx",
         "src/AdminPages.tsx",
+        "src/Templates.tsx",
         "src/Setup.tsx"
       ],
       "rules": {

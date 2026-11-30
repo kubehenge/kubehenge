@@ -4,7 +4,7 @@ import { adminPath } from "./admin-views";
 import { api } from "./api";
 import { blockOf, GateButton, Reason, reasonOf } from "./blocked";
 import { SameHostWarning } from "./ManagementHealth";
-import { BackupWarning, ExportBox, RecoverDialog, RecreateDialog } from "./ManagementRecovery";
+import { BackupWarning, RecoverDialog, RecreateDialog } from "./ManagementRecovery";
 import { Link } from "./router";
 import type { Blocked, EtcdSnapshot, ManagementBackups as Backups, ManagementBackupSettings } from "./types";
 import {
@@ -117,7 +117,6 @@ export function ManagementBackups({ blocked }: { blocked?: Blocked | undefined }
         <ErrorBox message={actionError} />
         <ReadError read={read} />
       </div>
-      {b.settings !== undefined && <ExportBox backups={b} />}
       {b.settings !== undefined && <Snapshots blocked={blocked} />}
       {editing && (
         <SetUpDialog

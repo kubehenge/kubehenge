@@ -304,7 +304,7 @@ function ApplianceWarnings({
         <p className="warning" role="alert">
           Appliance address moved from {setup.addressMoved.from.join(", ")} to{" "}
           {setup.addressMoved.to.join(", ") || "none"}. Renew the certificate under{" "}
-          <Link to="/administration/certificates">Certificates</Link>.
+          <Link to="/administration">Appliance</Link>.
         </p>
       )}
       {setup.diskFull && (
@@ -319,7 +319,7 @@ function ApplianceWarnings({
       {certificate && (
         <p className="warning" role="alert">
           {certificate.expired ? "The interface's certificate expired on " : "The interface's certificate expires on "}
-          {dateOnly(certificate.expires)}. Replace it under <Link to="/administration/certificates">Certificates</Link>.
+          {dateOnly(certificate.expires)}. Replace it under <Link to="/administration">Appliance</Link>.
         </p>
       )}
       {credentials && (

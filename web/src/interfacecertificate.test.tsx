@@ -61,7 +61,7 @@ describe("interface certificate", () => {
       "GET /api/runs": { body: [] },
       ...read(),
     };
-    window.history.replaceState(null, "", "/administration/certificates");
+    window.history.replaceState(null, "", "/administration");
     fakeServer({
       ...signedIn,
       ...answers,
@@ -69,9 +69,9 @@ describe("interface certificate", () => {
     });
     const { unmount } = render(<App />);
     const views = await screen.findByRole("navigation", { name: "Administration pages" });
-    expect(within(views).getByRole("link", { name: "Certificates" })).toHaveAttribute("aria-current", "page");
+    expect(within(views).getByRole("link", { name: "Appliance" })).toHaveAttribute("aria-current", "page");
     await expect(screen.findByRole("heading", { name: "Interface certificate" })).resolves.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Cluster certificates" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Cluster certificates" })).not.toBeInTheDocument();
     unmount();
 
     fakeServer({
@@ -532,8 +532,8 @@ describe("interface certificate", () => {
     });
     render(<App />);
     await screen.findByText(/certificate expires on/u);
-    const link = screen.getByRole("link", { name: "Certificates" });
-    expect(link).toHaveAttribute("href", "/administration/certificates");
+    const link = screen.getByRole("link", { name: "Appliance" });
+    expect(link).toHaveAttribute("href", "/administration");
     expect(link.closest("p")).toHaveTextContent(/certificate expires on/u);
   });
 
@@ -663,7 +663,7 @@ describe("interface certificate", () => {
   });
 
   it("14: drops the setup page's expiry warning once the certificate is replaced", async () => {
-    window.history.replaceState(null, "", "/administration/certificates");
+    window.history.replaceState(null, "", "/administration");
     const fresh = { appliance: true, ready: true, allowed: true, applianceVMID: 105 };
     let setup: object = { ...fresh, certificateExpires: inDays(10) };
     fakeServer({
@@ -687,7 +687,7 @@ describe("interface certificate", () => {
   });
 
   it("15: gives the node's command for a certificate the cluster's CA signs", async () => {
-    window.history.replaceState(null, "", "/administration/certificates");
+    window.history.replaceState(null, "", "/administration");
     const calls = fakeServer({
       ...signedIn,
       ...read(),

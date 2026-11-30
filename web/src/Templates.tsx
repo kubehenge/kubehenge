@@ -5,7 +5,7 @@ import { anyBlocked, Reason, blockOf, GateButton } from "./blocked";
 import { bridgeLabel, isVLAN, list } from "./network";
 import { choosable, cpuNote, defaultNodeOS, findNodeOS, forDistribution, nodeOSKey, nodeOSLabel } from "./node-os";
 import { ReleasePins } from "./ReleasePins";
-import { RunsProgress } from "./RunPage";
+import { Link } from "./router";
 import { loadingReleases, offeredReleases, releaseToMake, talosExample, talosRelease, useTalosReleases } from "./Talos";
 import type {
   Block,
@@ -80,7 +80,6 @@ function TemplatesBox(): JSX.Element {
     <div className="box">
       <h3>VM templates</h3>
       <ReadError read={read} />
-      <RunsProgress kind="template" />
       {data?.down?.map((d) => (
         <p className="warning" key={d.vmid}>
           Template {d.name ?? `VM ${d.vmid}`} is on node {d.node}, which is down.
@@ -243,6 +242,7 @@ function AutomaticBuilds({
 }): JSX.Element {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
   if (refresh === undefined) {
     return (
       <section aria-label="Automatic builds">
@@ -258,6 +258,7 @@ function AutomaticBuilds({
     setError(undefined);
     try {
       await api.refreshTemplates();
+      setAsking(false);
       onAsked();
     } catch (err) {
       setError(errorMessage(err));
@@ -274,7 +275,8 @@ function AutomaticBuilds({
       <dl className="summary">
         <dt>Schedule</dt>
         <dd>
-          Every {weekdayName(refresh.weekday)}, {refresh.time} {refresh.timeZone}
+          Every {weekdayName(refresh.weekday)}, {refresh.time} {refresh.timeZone}{" "}
+          <Link to="/administration/management">Change in the management cluster settings</Link>
         </dd>
         {refresh.next !== undefined && (
           <>
@@ -285,7 +287,13 @@ function AutomaticBuilds({
           </>
         )}
         <dt>Rollout</dt>
-        <dd>After {refresh.soakHours} h, in upgrade windows</dd>
+        <dd>
+          After {refresh.soakHours} h, in each cluster's upgrade window{" "}
+          <Info about="rollout">
+            A build reaches a cluster once it has stood {refresh.soakHours} h, in its upgrade window. One with an older
+            kernel than the previous build is skipped.
+          </Info>
+        </dd>
         <dt>Kept</dt>
         <dd>2 newest builds, and any in use</dd>
       </dl>
@@ -310,17 +318,34 @@ function AutomaticBuilds({
       </div>
       <ErrorBox message={error} />
       <div className="actions">
-        <GateButton
-          type="button"
-          disabled={busy || asked || running}
-          reason={why}
-          onClick={() => {
-            void buildNow();
-          }}
-        >
-          Build now
+        <GateButton type="button" disabled={busy || asked || running} reason={why} onClick={() => setAsking(true)}>
+          Build now…
         </GateButton>
       </div>
+      {asking && (
+        <Dialog
+          title="Build the templates now"
+          onClose={() => setAsking(false)}
+          onSubmit={() => {
+            void buildNow();
+          }}
+          actions={
+            <>
+              <button type="button" onClick={() => setAsking(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="primary" disabled={busy}>
+                Build now
+              </button>
+            </>
+          }
+        >
+          <p>
+            Rebuilds every template line with its updates, as the weekly build does. It takes a Proxmox VE host's time.
+          </p>
+          <ErrorBox message={error} />
+        </Dialog>
+      )}
     </section>
   );
 }
@@ -373,6 +398,9 @@ const hardwareOptions = [
 ] as const;
 
 const cpuTypePattern = /^[\w.-]+$/u;
+
+// The CPU types Proxmox VE ships, offered beside any custom model typed.
+const cpuTypes = ["host", "max", "kvm64", "x86-64-v2-AES", "x86-64-v3", "x86-64-v4"];
 
 export function buildRequest(f: BuildForm): TemplateRequest {
   const req: TemplateRequest = {
@@ -703,7 +731,14 @@ function BuildDialog({
             value={form.node}
             options={nodes.filter((n) => n.online).map((n) => n.node)}
             onChoose={(v) => {
-              setEntered((f) => ({ ...f, node: v, storage: "", importStorage: "", isoStorage: "", bridge: "" }));
+              setEntered((f) => ({
+                ...f,
+                node: v,
+                storage: "",
+                importStorage: "",
+                isoStorage: "",
+                bridge: "",
+              }));
               setTouched((t) => new Set([...t, "node"]));
             }}
           />
@@ -771,7 +806,24 @@ function BuildDialog({
       <details className="advanced">
         <summary>Hardware</summary>
         <Field label="CPU type" hint="Empty keeps the newest build's" error={shown("cpuType")}>
-          {(id) => <input id={id} value={form.cpuType} onChange={(e) => set("cpuType", e.target.value.trim())} />}
+          {(id) => (
+            <>
+              <input
+                id={id}
+                list={`${id}-types`}
+                autoComplete="off"
+                value={form.cpuType}
+                onChange={(e) => set("cpuType", e.target.value.trim())}
+              />
+              <datalist id={`${id}-types`}>
+                {cpuTypes.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </datalist>
+            </>
+          )}
         </Field>
         {hardwareOptions.map(({ key, label }) => (
           <Field key={key} label={label}>
@@ -879,7 +931,7 @@ function BuildCell({ t }: { t: VMTemplate }): JSX.Element {
       {t.newest === true && t.older !== true && <span className="muted"> (newest)</span>}
       {t.older === true && (
         <div>
-          <Status state="warning" text="Older than the previous build" />
+          <Status state="warning" text="Older kernel, skipped" />
         </div>
       )}
     </>

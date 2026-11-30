@@ -104,7 +104,7 @@ export function ExportBox({ backups: b }: { backups: ManagementBackups }): JSX.E
   const [open, setOpen] = useState(false);
   return (
     <div className="box">
-      <h3>Export</h3>
+      <h3>Appliance export</h3>
       {b.exportDue === true && (
         <p className="warning">
           No export since the settings or the recovery key changed. Stored Secrets open only with this appliance&apos;s
