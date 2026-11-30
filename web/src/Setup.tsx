@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from "react";
 
-import { adminPath, sharedKeyAnchor } from "./admin-views";
+import { sharedKeyAnchor } from "./admin-views";
 import { api, bridgesOf, dnsOf, timeZoneOf } from "./api";
 import { backupKeys } from "./Backups";
 import { BackupTargets, cleanTargets, targetProblems, targetSummary } from "./BackupTargets";
