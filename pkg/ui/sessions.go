@@ -208,7 +208,19 @@ func (s *sessions) end(w http.ResponseWriter, r *http.Request) {
 			s.save()
 		}
 	}
+	clearSessionCookie(w)
+}
+
+func clearSessionCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+}
+
+// endAll forgets every session, the CLI's kept ones too.
+func (s *sessions) endAll() {
+	s.mu.Lock()
+	clear(s.byID)
+	s.mu.Unlock()
+	s.save()
 }
 
 // lookup returns the request's session, or nil when it has none or it has ended.

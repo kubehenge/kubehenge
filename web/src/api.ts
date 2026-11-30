@@ -60,6 +60,7 @@ import type {
   TemplateRefresh,
   TemplateRequest,
   Templates,
+  UpgradeState,
   Upgrades,
   Versions,
 } from "./types";
@@ -104,6 +105,37 @@ let onSignedOut: (() => void) | undefined;
 
 export function setSignedOutHandler(handler: () => void): void {
   onSignedOut = handler;
+}
+
+// Called once an upgrade has started, with the release it goes to.
+let onUpgrading: ((to: string | undefined, from: string | undefined) => void) | undefined;
+
+export function setUpgradingHandler(handler: (to: string | undefined, from: string | undefined) => void): void {
+  onUpgrading = handler;
+}
+
+// lostSession acts on the server refusing a session: the upgrade screen when one is under way, else
+// the sign-in page. A refused sign-in is neither.
+async function lostSession(method: string, path: string): Promise<void> {
+  const signIn = path.startsWith("/api/session");
+  // A wrong password is no news of an upgrade.
+  const upgrading = (method === "GET" || !signIn) && (await upgradeUnderway());
+  if (!upgrading && !signIn) {
+    onSignedOut?.();
+  }
+}
+
+// upgradeUnderway tells whether the appliance is upgrading, and if so shows the upgrade screen.
+async function upgradeUnderway(): Promise<boolean> {
+  try {
+    const s = await request<UpgradeState>("GET", "/api/upgrade");
+    if (s.state === "updating") {
+      onUpgrading?.(s.to, s.version);
+    }
+    return s.state === "updating";
+  } catch {
+    return false;
+  }
 }
 
 // The release that served the first answer. A different one later means the appliance was
@@ -267,8 +299,9 @@ async function send(
   noteDemo(res);
   if (!res.ok) {
     const { message, requestId, code, names } = await errorOf(res);
-    if (res.status === httpUnauthorised && !path.startsWith("/api/session")) {
-      onSignedOut?.();
+    // A session ends in an upgrade, which the server refuses sessions during.
+    if (res.status === httpUnauthorised) {
+      await lostSession(method, path);
     }
     if (res.status === httpForbidden && message === csrfRefused) {
       await followSession();
@@ -512,7 +545,10 @@ export interface Api {
   /** clusterSpec downloads the cluster's spec as the backup target keeps it. */
   clusterSpec: (ns: string, name: string) => Promise<Blob>;
   upgrades: () => Promise<Upgrades>;
+  /** upgrade asks the updater for version. The server ends every session at once, so the interface shows the upgrade screen. */
   upgrade: (version: string) => Promise<void>;
+  /** upgradeState tells, signed in or not, which release runs and whether an upgrade is under way. */
+  upgradeState: () => Promise<UpgradeState>;
   /** nodeOS, such as almalinux-10, narrows kubeadm's versions to those with a template on it. */
   versions: (distribution: string, nodeOS?: string) => Promise<Versions>;
   talosReleases: () => Promise<TalosReleases>;
@@ -718,7 +754,11 @@ export const api: Api = {
     request("POST", "/api/appliance/import", { bundle, exportPassphrase }),
   clusterSpec: (ns, name) => download("GET", `${clusterPath(ns, name)}/spec`),
   upgrades: () => request("GET", "/api/appliance/upgrades"),
-  upgrade: (version) => act("POST", "/api/appliance/upgrades", { version }),
+  upgrade: async (version) => {
+    await act("POST", "/api/appliance/upgrades", { version });
+    onUpgrading?.(version, release || undefined);
+  },
+  upgradeState: () => request("GET", "/api/upgrade"),
   versions: (distribution, nodeOS) =>
     request(
       "GET",

@@ -5,6 +5,7 @@ import { primeFirstReads } from "./api";
 import { App } from "./App";
 import { applyTheme, readTheme } from "./theme";
 import { ErrorBoundary } from "./ui";
+import { UpgradeGate } from "./UpgradeScreen";
 
 import "./fonts.css";
 import "./styles.css";
@@ -20,7 +21,9 @@ if (!root) {
 createRoot(root).render(
   <StrictMode>
     <ErrorBoundary>
-      <App />
+      <UpgradeGate>
+        <App />
+      </UpgradeGate>
     </ErrorBoundary>
   </StrictMode>,
 );
