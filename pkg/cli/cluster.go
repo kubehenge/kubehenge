@@ -718,6 +718,9 @@ func openWithIdentity(spec []byte, identityFile string) ([]map[string]any, error
 }
 
 func (o *clusterOptions) created(ctx context.Context, out io.Writer, path string, request any) error {
+	if err := o.creatable(ctx); err != nil {
+		return err
+	}
 	body, err := o.call(ctx, http.MethodPost, path, request)
 	if err != nil {
 		return err
@@ -874,25 +877,57 @@ func changeAction(req map[string]any) string {
 var actionWords = map[string]string{"backUp": "back up", "etcdSnapshot": "take a snapshot", "etcdRestore": "restore etcd"}
 
 // available refuses an action the interface says cannot start now, with its reason, before anything
-// is asked or sent: the same reason the interface shows beside the action.
+// is asked or sent: the same reason the interface shows beside the action. The backups' own view is
+// asked as well for the actions Velero's answering decides.
 func (o *clusterOptions) available(ctx context.Context, path, action string) error {
-	body, err := o.call(ctx, http.MethodGet, path, nil)
-	if err != nil {
-		return nil //nolint:nilerr // the action itself reports what the interface refuses.
+	views := []string{path}
+	if action == "backUp" || action == "restore" {
+		views = append(views, path+"/backups")
 	}
-	var view struct {
-		Blocked map[string]struct {
-			Why  string `json:"why"`
-			Link string `json:"link"`
-		} `json:"blocked"`
-	}
-	if json.Unmarshal(body, &view) != nil {
-		return nil //nolint:nilerr // the interface refuses the action itself, if it cannot start.
-	}
-	if b, blocked := view.Blocked[action]; blocked {
-		return fmt.Errorf("cannot %s now: %s", cmp.Or(actionWords[action], action), strings.ToLower(b.Why))
+	for _, view := range views {
+		body, err := o.call(ctx, http.MethodGet, view, nil)
+		if err != nil {
+			continue
+		}
+		var v struct {
+			Blocked map[string]struct {
+				Why string `json:"why"`
+			} `json:"blocked"`
+		}
+		if json.Unmarshal(body, &v) != nil {
+			continue
+		}
+		if b, blocked := v.Blocked[action]; blocked {
+			return fmt.Errorf("cannot %s now: %s", cmp.Or(actionWords[action], action), strings.ToLower(b.Why))
+		}
 	}
 	return nil
+}
+
+// creatable refuses a new cluster that the interface says cannot be made now, as it does on its
+// create form: the management cluster is busy, no node answers, or no class has a VM template.
+func (o *clusterOptions) creatable(ctx context.Context) error {
+	body, err := o.call(ctx, http.MethodGet, "/api/classes", nil)
+	if err != nil {
+		return nil //nolint:nilerr // the create itself reports what the interface refuses.
+	}
+	var classes []struct {
+		Blocked map[string]struct {
+			Why string `json:"why"`
+		} `json:"blocked"`
+	}
+	if json.Unmarshal(body, &classes) != nil || len(classes) == 0 {
+		return nil
+	}
+	why := ""
+	for _, class := range classes {
+		b, blocked := class.Blocked["create"]
+		if !blocked {
+			return nil
+		}
+		why = b.Why
+	}
+	return fmt.Errorf("cannot create a cluster now: %s", strings.ToLower(why))
 }
 
 func (o *clusterOptions) change(ctx context.Context, out io.Writer, name string, req map[string]any) error {

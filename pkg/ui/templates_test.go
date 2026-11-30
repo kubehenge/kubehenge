@@ -416,12 +416,12 @@ func TestClusterBeingDeletedBlocksItsActions(t *testing.T) {
 	t.Parallel()
 	c := &clusterv1.Cluster{}
 	// A cluster without backups cannot be backed up or restored, and nothing else waits.
-	if got := clusterBlocks(c); len(got) != 3 || got[actionBackUp].Why != backupsOff {
+	if got := clusterBlocks(c, time.Now()); len(got) != 3 || got[actionBackUp].Why != backupsOff {
 		t.Fatalf("blocked = %v", got)
 	}
 	now := metav1.Now()
 	c.DeletionTimestamp = &now
-	got := clusterBlocks(c)
+	got := clusterBlocks(c, time.Now())
 	for _, action := range []string{actionScale, actionUpgrade, actionPause, actionResume, actionDelete} {
 		if got[action].Why != "Being deleted" {
 			t.Errorf("%s = %v", action, got[action])
@@ -445,5 +445,66 @@ func TestNoUsableTemplateBlocksCreate(t *testing.T) {
 		if got := noUsableTemplate(&tc.view) != ""; got != tc.want {
 			t.Errorf("%s: blocked = %v, want %v", name, got, tc.want)
 		}
+	}
+}
+
+// While a cluster rolls out an upgrade or a change, the actions that would pile on it are off with the
+// run in the way named and linked, and the write handlers refuse them the same way. Pausing stays.
+func TestClusterBeingUpgradedBlocksItsActions(t *testing.T) {
+	t.Parallel()
+	c := cluster("default", "one")
+	c.Status.Conditions = []metav1.Condition{{
+		Type: clusterv1.ClusterTopologyReconciledCondition, Status: metav1.ConditionFalse,
+		Reason: clusterv1.ClusterTopologyReconciledClusterUpgradingReason,
+	}}
+	got := clusterBlocks(c, time.Now())
+	for _, action := range changeActions {
+		if action == actionBackUp || action == actionRestore {
+			continue // Off for want of backups as well, which says so first.
+		}
+		if got[action].Why != "Upgrading to "+c.Spec.Topology.Version {
+			t.Errorf("%s = %v", action, got[action])
+		}
+	}
+	if _, ok := got[actionPause]; ok {
+		t.Errorf("pause = %v, want it free", got[actionPause])
+	}
+	h := newHarness(t, c)
+	b := h.browser()
+	b.signIn("admin@pve")
+	expect(t, b.do("PATCH", "/api/clusters/default/one", `{"controlPlaneReplicas":3}`), http.StatusConflict)
+	expect(t, b.do("PATCH", "/api/clusters/default/one", `{"paused":true}`), http.StatusOK)
+	expect(t, b.do("POST", "/api/clusters/default/one/addon-changes", ""), http.StatusConflict)
+}
+
+// A management cluster upgrade or apply keeps a cluster from being created, and a template from
+// being built, with the run's name and page as the reason.
+func TestManagementRunNamesItselfAsTheReason(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		run  runView
+		want string
+	}{
+		"upgrade": {runView{ID: "management-cluster", Kind: runManagement, State: runRunning}, "Upgrading management cluster"},
+		"apply":   {runView{ID: "management-cluster", Kind: runManagement, State: runRunning, By: "admin@pve"}, "Applying management cluster"},
+		"restore": {runView{ID: "management-cluster", Kind: runManagement, State: runRunning, Action: runEtcdRestore}, "Restoring management cluster etcd"},
+	} {
+		got := holdingRun(&tc.run)
+		if got.Why != tc.want || got.Link != "/runs/management-cluster" {
+			t.Errorf("%s = %v, want %q", name, got, tc.want)
+		}
+	}
+}
+
+func TestCreateWaitsForAReachableNode(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.accounts.nodes = []pve.Node{{Node: "pve1", Online: false}}
+	b := h.browser()
+	b.signIn("admin@pve")
+	rec := b.do("POST", "/api/clusters", `{"name":"web"}`)
+	expect(t, rec, http.StatusConflict)
+	if !strings.Contains(rec.Body.String(), "No Proxmox VE node reachable") {
+		t.Fatalf("refusal = %s", rec.Body)
 	}
 }

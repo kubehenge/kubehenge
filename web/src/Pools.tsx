@@ -1,6 +1,6 @@
 import { useState, type JSX } from "react";
 
-import { AddPoolDialog, fallbackSize } from "./AddPool";
+import { AddPoolButton, AddPoolDialog, fallbackSize } from "./AddPool";
 import { poolText } from "./Autoscaling";
 import { MachineFields, sizeOf } from "./MachineFields";
 import { leastSize, poolLabel, poolSize, sizeProblem, useClass } from "./pool-machine";
@@ -64,15 +64,7 @@ export function Pools({
             pods tolerating the key stay.
           </Info>
         </h3>
-        <button
-          type="button"
-          className="primary"
-          disabled={!can}
-          title={why}
-          onClick={() => setAction({ kind: "add" })}
-        >
-          Add pool…
-        </button>
+        <AddPoolButton cluster={c} can={can} why={why} onClick={() => setAction({ kind: "add" })} />
       </div>
       <table className="grid stack pools">
         <thead>

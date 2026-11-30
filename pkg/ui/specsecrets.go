@@ -52,6 +52,9 @@ func (c *capturedResponse) relay(w http.ResponseWriter) {
 // finds the keys the cluster was made with instead of making new ones. Where one cannot be opened
 // the request is refused naming it, unless withoutSecrets says to go on without.
 func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) {
+	if s.refuseCreate(w, r, u) {
+		return
+	}
 	var in struct {
 		Spec           string `json:"spec"`
 		WithoutSecrets bool   `json:"withoutSecrets"`

@@ -150,6 +150,8 @@ type backupsView struct {
 	CanBackUp  bool            `json:"canBackUp"`
 	CanDelete  bool            `json:"canDelete"`
 	CanRestore bool            `json:"canRestore"`
+	// Blocked are the actions Velero's not answering keeps from starting now, each with why.
+	Blocked map[string]block `json:"blocked,omitempty"`
 
 	schedule *unstructured.Unstructured
 }
@@ -207,6 +209,7 @@ func (s *Server) clusterBackups(w http.ResponseWriter, r *http.Request, u user) 
 	// The interface reads Secrets only in its own namespace, where it makes its clusters.
 	if c.Namespace != s.Namespace {
 		view.Message = "Backups show only for clusters in namespace " + s.Namespace + "."
+		view.Blocked = veleroBlocks(c, view.Message)
 		writeJSON(w, http.StatusOK, view)
 		return
 	}
@@ -222,18 +225,31 @@ func (s *Server) clusterBackups(w http.ResponseWriter, r *http.Request, u user) 
 	}
 	if v == nil {
 		view.Message = why
+		view.Blocked = veleroBlocks(c, why)
 		writeJSON(w, http.StatusOK, view)
 		return
 	}
 	if err := readVelero(ctx, v, &view); err != nil {
 		s.Log.InfoContext(r.Context(), "reading a cluster's backups", "cluster", c.Namespace+"/"+c.Name, "error", err)
 		view.Message = "The cluster did not answer, or Velero is not running yet."
+		view.Blocked = veleroBlocks(c, view.Message)
 		writeJSON(w, http.StatusOK, view)
 		return
 	}
 	view.Reachable = true
 	view.Attention = append(view.Attention, backupsAttention(view.schedule, view.Backups, s.now())...)
 	writeJSON(w, http.StatusOK, view)
+}
+
+// veleroBlocks are the backup actions that wait for Velero to answer, with the first sentence of
+// what the view says of it as the reason, and the Options page where the cluster lacks its key.
+func veleroBlocks(c *clusterv1.Cluster, message string) map[string]block {
+	why, _, _ := strings.Cut(message, ". ")
+	b := block{Why: strings.TrimSuffix(why, ".")}
+	if strings.Contains(message, "Options") {
+		b.Link = "/clusters/" + clusterKey(c.Namespace, c.Name) + "/options"
+	}
+	return map[string]block{actionBackUp: b, actionRestore: b, actionDeleteBackup: b}
 }
 
 // backupCredentialStored tells whether the Secret the controller takes Velero's keys for the store
@@ -486,6 +502,9 @@ func (s *Server) backUp(w http.ResponseWriter, r *http.Request, u user) {
 	}
 	if !backupsOf(c).Enabled {
 		writeError(w, http.StatusConflict, "backups are off for this cluster")
+		return
+	}
+	if s.refuseWhileChanging(w, c) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), veleroTimeout)

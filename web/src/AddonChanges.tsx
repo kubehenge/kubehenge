@@ -1,6 +1,7 @@
 import { useState, type JSX } from "react";
 
 import { api } from "./api";
+import { GateButton, reasonOf } from "./blocked";
 import { addonConflictCondition, windowTime } from "./fleet";
 import type { AddonChange, Cluster } from "./types";
 import { Detail, ErrorBox, Said, errorMessage, filled } from "./ui";
@@ -55,16 +56,15 @@ export function AddonChangesWaiting({
         <ErrorBox message={error} />
       </div>
       {c.allowed.change && (
-        <button
-          type="button"
+        <GateButton
           disabled={!can || busy}
-          title={why}
+          reason={reasonOf(c.blocked, "addonChanges") ?? why}
           onClick={() => {
             void apply();
           }}
         >
           Apply now
-        </button>
+        </GateButton>
       )}
     </section>
   );

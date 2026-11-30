@@ -148,10 +148,15 @@ button,
   background: var(--surface);
 }
 
-/* An action that cannot start is flat and dashed in every variant, never a faded fill, so it reads
-   as off beside one that is on, and its reason stays readable. The variants below style enabled
-   buttons only. */
+/* A button that is off is faded. One that is off for a reason it states (its title) is flat and dashed in
+   every variant, never a faded fill, so it reads as off beside one that is on, and the reason stays
+   readable. The variants below style enabled buttons only. */
 button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+button[aria-disabled="true"] {
   cursor: not-allowed;
 
   border: 1px dashed var(--line-strong);
@@ -159,7 +164,35 @@ button:disabled {
   font-weight: 400;
   color: var(--dim);
 
+  opacity: 1;
   background: transparent;
+}
+
+/* The reason of a button that is off shows beside it on hover and on focus. */
+button[data-reason] {
+  position: relative;
+}
+
+button[data-reason]:is(:hover, :focus-visible)::after {
+  content: attr(data-reason);
+
+  position: absolute;
+  z-index: 20;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-end: 0;
+
+  inline-size: max-content;
+  max-inline-size: 22rem;
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+
+  font-size: 0.85rem;
+  color: var(--text);
+  white-space: normal;
+
+  background: var(--panel);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
 }
 
 input,
@@ -219,14 +252,14 @@ a:focus-visible {
   border-inline-start: 1px solid var(--line);
 }
 
-button:hover:not(:disabled),
+button:hover:not(:disabled, [aria-disabled="true"]),
 .button:hover {
   border-color: var(--dim);
   text-decoration: none;
   background: var(--hover);
 }
 
-button.primary:not(:disabled),
+button.primary:not(:disabled, [aria-disabled="true"]),
 .button.primary {
   border-color: var(--accent-fill);
   font-weight: 600;
@@ -234,13 +267,13 @@ button.primary:not(:disabled),
   background: var(--accent-fill);
 }
 
-button.primary:hover:not(:disabled),
+button.primary:hover:not(:disabled, [aria-disabled="true"]),
 .button.primary:hover {
   border-color: var(--text);
   background: var(--accent-fill);
 }
 
-button.danger:not(:disabled) {
+button.danger:not(:disabled, [aria-disabled="true"]) {
   color: var(--danger);
 }
 
@@ -248,7 +281,7 @@ button.danger:not(:disabled) {
   color: var(--danger);
 }
 
-button.danger:hover:not(:disabled) {
+button.danger:hover:not(:disabled, [aria-disabled="true"]) {
   border-color: var(--danger);
 }
 
@@ -2456,7 +2489,7 @@ fieldset.choices .check {
   padding-block-end: 10px;
 }
 
-.row-menu button:not(:disabled):hover,
+.row-menu button:not(:disabled, [aria-disabled="true"]):hover,
 .row-menu .button:hover {
   border-color: transparent;
   background: var(--hover);
