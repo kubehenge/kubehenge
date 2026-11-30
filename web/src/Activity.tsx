@@ -85,7 +85,13 @@ function Read({
 // When shows the time as a date for the audit log, and as an age for the events of the last day.
 function When({ at, absolute = false }: { at: string; absolute?: boolean }): JSX.Element {
   const date = dateTime(at);
-  return absolute ? <td title={`${age(at)} ago`}>{date}</td> : <td title={date}>{age(at)}</td>;
+  return absolute ? (
+    <td className="when" title={`${age(at)} ago`}>
+      {date}
+    </td>
+  ) : (
+    <td title={date}>{age(at)}</td>
+  );
 }
 
 function Entries({ entries, withCluster }: { entries: ActivityEntry[]; withCluster: boolean }): JSX.Element {
@@ -144,7 +150,7 @@ function Details({ details }: { details: Record<string, string> | undefined }): 
   if (shown.length === 0) {
     return null;
   }
-  return <div className="hint">{shown.map(([k, v]) => detailText(k, v)).join(", ")}</div>;
+  return <div className="hint message">{shown.map(([k, v]) => detailText(k, v)).join(", ")}</div>;
 }
 
 function ClusterLink({ at }: { at: string }): JSX.Element {

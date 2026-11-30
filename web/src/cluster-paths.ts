@@ -92,6 +92,9 @@ export function attentionFix(
 /** intentPath is a cluster's page asked to start an action. */
 export const intentPath = (c: Cluster, intent: Intent): string => `${clusterPath(c.namespace, c.name)}?do=${intent}`;
 
+/** docsHome is the documentation's first page. */
+export const docsHome = "https://kubehenge.dev/docs";
+
 /**
  * headlampURL is a cluster's page in the shared Headlamp, served on its own port of this host.
  * A cluster's goes through the gate's opening of it, which signs in again a session that signed

@@ -3,7 +3,7 @@ import { lazy, useEffect, type JSX } from "react";
 import { adminPath, adminViews, type AdminView } from "./admin-views";
 import { clusterPath, views, type View } from "./cluster-paths";
 import { ClusterList } from "./ClusterList";
-import { Link, match } from "./router";
+import { Link, match, usePath } from "./router";
 import { ReadError, Skeleton } from "./ui";
 
 // Pages only some people open, now and then, load when first opened: whoever only looks at clusters
@@ -90,7 +90,7 @@ export function routeAt(path: string, needsSetup: boolean | undefined, canManage
   if (path.startsWith("/runs/") && path.length > "/runs/".length) {
     return { route: { page: "run", id: path.slice("/runs/".length) }, title: "Run", key: path };
   }
-  return { route: { page: "none" }, title: "No such page", key: path };
+  return { route: { page: "none" }, title: notFound, key: path };
 }
 
 // guessed leads an address a user would guess to its page: the sign-in and setup have no address of their own.
@@ -175,15 +175,32 @@ export function RoutePage({
   return <NoPage />;
 }
 
-function NoPage({ title = "No such page", children }: { title?: string; children?: string }): JSX.Element {
+const notFound = "Page not found";
+
+function NoPage({ title = notFound, children }: { title?: string; children?: string }): JSX.Element {
+  const path = usePath();
   return (
     <section className="panel">
       <div className="toolbar">
         <h2>{title}</h2>
       </div>
       <p className="pad">
-        {children !== undefined && `${children} `}
-        <Link to="/">Go to clusters</Link>
+        {children ?? (
+          <>
+            Nothing at <code>{path}</code>.
+          </>
+        )}
+      </p>
+      <p className="pad">
+        <Link to="/">Go to clusters</Link>{" "}
+        <button
+          type="button"
+          onClick={() => {
+            window.history.back();
+          }}
+        >
+          Go back
+        </button>
       </p>
     </section>
   );

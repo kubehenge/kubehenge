@@ -91,7 +91,7 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
       d.querySelector("input")?.focus();
     }
     // A command that leads to another page moves the focus there itself, after this.
-    return () => giveFocusBack(opener);
+    return () => giveFocusBack(opener, d);
   }, []);
 
   const run = (c: Command | undefined): void => {

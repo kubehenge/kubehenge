@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
 import { fakeServer, type Route } from "./fake-server";
+import { giveFocusBack } from "./focus";
 import type { Cluster } from "./types";
 
 const web: Cluster = {
@@ -228,6 +229,15 @@ describe("the cluster header", () => {
   });
 });
 
+// menuOf is the menu that follows the button which opens it.
+function menuOf(button: HTMLElement): HTMLElement {
+  const menu = button.nextElementSibling;
+  if (!(menu instanceof HTMLElement)) {
+    throw new TypeError("the menu follows its button");
+  }
+  return menu;
+}
+
 describe("the keyboard and the addresses", () => {
   it("offers a skip link, and leads a guessed address to its page", async () => {
     window.history.replaceState(null, "", "/login");
@@ -253,5 +263,103 @@ describe("the keyboard and the addresses", () => {
     await user.keyboard("{Control>}k{/Control}");
     await user.type(await screen.findByRole("combobox", { name: "Go to or run" }), "new");
     expect(within(screen.getByRole("listbox", { name: "Matches" })).getByText("Create cluster")).toBeInTheDocument();
+  });
+
+  it("opens a menu from its button with Down or Up and closes it when the focus leaves", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web");
+    fakeServer(routes());
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await screen.findByRole("button", { name: "Upgrade" });
+    const more = screen.getByRole("button", { name: "More actions" });
+    const menu = menuOf(more);
+    // The test browser has no popovers, so this one keeps the state that a real one has.
+    let shown = false;
+    menu.showPopover = () => {
+      shown = true;
+    };
+    menu.hidePopover = () => {
+      shown = false;
+    };
+    Object.defineProperty(menu, "matches", { value: () => shown });
+    const items = within(menu).getAllByRole("button");
+    const last = items.length - 1;
+    act(() => more.focus());
+    await user.keyboard("{ArrowDown}");
+    expect({ shown }).toStrictEqual({ shown: true });
+    expect(items[0]).toHaveFocus();
+    await user.keyboard("{End}");
+    expect(items[last]).toHaveFocus();
+    await user.keyboard("{Home}");
+    expect(items[0]).toHaveFocus();
+    act(() => screen.getByRole("link", { name: "Skip to content" }).focus());
+    expect({ shown }).toStrictEqual({ shown: false });
+    act(() => more.focus());
+    await user.keyboard("{ArrowUp}");
+    expect(items[last]).toHaveFocus();
+  });
+
+  it("finds documentation, renewing and signing out by the word a user types", async () => {
+    window.history.replaceState(null, "", "/");
+    fakeServer(routes());
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await screen.findByRole("main");
+    await user.keyboard("{Control>}k{/Control}");
+    const box = await screen.findByRole("combobox", { name: "Go to or run" });
+    const list = screen.getByRole("listbox", { name: "Matches" });
+    for (const [word, found] of [
+      ["docs", "Open documentation"],
+      ["renew", "Administration: Appliance"],
+      ["rotate", "Administration: Management cluster"],
+      ["logout", "Sign out"],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- each word is typed after the last
+      await user.clear(box);
+      // oxlint-disable-next-line no-await-in-loop -- each word is typed after the last
+      await user.type(box, word);
+      expect(within(list).getByText(found)).toBeInTheDocument();
+    }
+  });
+
+  it("closes a dialog before it gives the focus back, since a modal dialog keeps the page unfocusable", () => {
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    const dialog = document.createElement("dialog");
+    document.body.append(dialog);
+    dialog.show();
+    const seen: boolean[] = [];
+    opener.addEventListener("focus", () => {
+      seen.push(dialog.open);
+    });
+    giveFocusBack(opener, dialog);
+    expect(seen).toStrictEqual([false]);
+    expect(opener).toHaveFocus();
+    opener.remove();
+    dialog.remove();
+  });
+
+  it("moves the focus to the content when the control that opened a dialog is gone", async () => {
+    const main = document.createElement("main");
+    main.tabIndex = -1;
+    const opener = document.createElement("button");
+    document.body.append(main, opener);
+    opener.focus();
+    giveFocusBack(opener);
+    opener.remove();
+    await waitFor(() => {
+      expect(main).toHaveFocus();
+    });
+    main.remove();
+  });
+
+  it("gives an unknown address a page of its own, with the way back", async () => {
+    window.history.replaceState(null, "", "/nope");
+    fakeServer(routes());
+    render(<App />);
+    await expect(screen.findByRole("heading", { name: "Page not found" })).resolves.toBeInTheDocument();
+    expect(screen.getByText("/nope")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to clusters" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("button", { name: "Go back" })).toBeInTheDocument();
   });
 });

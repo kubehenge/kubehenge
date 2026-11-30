@@ -2549,7 +2549,7 @@ describe("setup", () => {
     );
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await expect(screen.findByRole("heading", { name: "No such page" })).resolves.toBeInTheDocument();
+    await expect(screen.findByRole("heading", { name: "Page not found" })).resolves.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Administration" })).not.toBeInTheDocument();
     headers["X-Kubehenge-Version"] = "0.2.0";
     await user.click(screen.getByRole("link", { name: "Go to clusters" }));

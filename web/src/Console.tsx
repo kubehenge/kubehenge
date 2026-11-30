@@ -1,7 +1,16 @@
 import { useState, type JSX, type ReactNode, type RefObject } from "react";
 
 import { adminPath, adminViews } from "./admin-views";
-import { clusterActions, clusterPath, headlampURL, intentPath, views, type Intent, type View } from "./cluster-paths";
+import {
+  clusterActions,
+  clusterPath,
+  docsHome,
+  headlampURL,
+  intentPath,
+  views,
+  type Intent,
+  type View,
+} from "./cluster-paths";
 import { FleetRail, clusterLabel, ranked, useFleet } from "./fleet";
 import { Palette, ShortcutsDialog, useShortcuts, type Command, type Shortcut } from "./Palette";
 import { navigate } from "./router";
@@ -267,8 +276,17 @@ export function Console({
     ...(anyRuns && !settingUp
       ? [{ id: "runs", label: runsShown ? "Hide runs" : "Show runs", kind: "Action", keys: "T R", run: open.runs }]
       : []),
+    {
+      id: "docs",
+      label: "Open documentation",
+      kind: "Link",
+      words: "docs help guide manual",
+      run: () => {
+        window.open(docsHome, "_blank", "noopener");
+      },
+    },
     { id: "keys", label: "Keyboard shortcuts", kind: "Help", keys: "?", words: "help keys", run: open.keys },
-    { id: "sign-out", label: "Sign out", kind: "Action", run: onSignOut },
+    { id: "sign-out", label: "Sign out", kind: "Action", words: "logout log out", run: onSignOut },
   ];
 
   const runsOpen = !settingUp && anyRuns && runsShown;

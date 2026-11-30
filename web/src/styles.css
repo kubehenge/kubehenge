@@ -1973,6 +1973,11 @@ h4.subsection {
   min-inline-size: 120px;
 }
 
+/* A date stays on one line, so the audit log's rows are as tall as their text. */
+.grid td.when {
+  white-space: nowrap;
+}
+
 .grid td.id .muted {
   font-weight: 400;
 }
