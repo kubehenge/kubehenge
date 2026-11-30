@@ -286,7 +286,7 @@ func (s *Server) upgradeState(w http.ResponseWriter, _ *http.Request) {
 
 // upgradeNow reads the upgrade's state. Every session ends once the updater reports it is at work, an
 // upgrade asked for by anyone or by the schedule alike. This is the one place that does it for
-// those; watchUpgrade makes sure it is read even when no one asks.
+// those. watchUpgrade makes sure it is read even when no one asks.
 func (s *Server) upgradeNow() upgradeStateView {
 	if s.Upgrades == nil {
 		return upgradeStateView{Version: release.Version, State: stateIdle}
