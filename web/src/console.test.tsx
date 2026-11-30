@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -297,13 +297,17 @@ describe("the console", () => {
     expect(screen.getByText("Version 0.5.9")).toBeInTheDocument();
   });
 
-  it("keeps the fleet rail off the home page, where the list is the fleet, and on every other", async () => {
+  it("shows the fleet rail on every page, the home page included, with a toggle for a narrow screen", async () => {
     window.history.replaceState(null, "", "/");
     serve();
     renderOpen();
     const main = within(await screen.findByRole("main"));
     await expect(main.findByRole("row", { name: /^web/u })).resolves.toBeInTheDocument();
-    expect(screen.queryByRole("navigation", { name: "Clusters" })).not.toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Clusters" })).toBeInTheDocument();
+    const toggle = screen.getByRole("button", { name: "Fleet" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
 
     window.history.pushState(null, "", "/clusters/default/web");
     window.dispatchEvent(new PopStateEvent("popstate"));
@@ -468,7 +472,7 @@ describe("the console", () => {
     expect(within(within(runs).getByRole("region", { name: "Runs done" })).getByRole("link")).toHaveTextContent(
       "dbTake etcd snapshot, 12m ago",
     );
-    expect(screen.getByRole("button", { name: "Running 3" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Running 3/u })).toBeInTheDocument();
     expect(within(runs).getByRole("button", { name: "Hide runs" })).toHaveAttribute("title", "Hide runs (T R)");
 
     const user = userEvent.setup({ delay: null });

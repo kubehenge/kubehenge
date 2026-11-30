@@ -30,9 +30,55 @@ var (
 	changedResource = regexp.MustCompile(`: (?:Creation|Modifications|Destruction) complete`)
 )
 
+// templateParts are the parts of a template build, each begun by the first log line with its prefix.
+var templateParts = []struct{ name, begins string }{
+	{"Fetch image", "downloading "},
+	{"Create VM", "creating VM "},
+	{"Install", "VM "},
+	{"Finish", ""},
+}
+
+// templateStages places a template build among its parts by what it has logged. The install begins
+// when the guest agent is awaited.
+func templateStages(state string, log []string) []JobStage {
+	reached := make([]bool, len(templateParts))
+	for _, line := range log {
+		for i, p := range templateParts[:3] {
+			if p.begins != "" && strings.HasPrefix(line, p.begins) && (i < 2 || strings.Contains(line, "is building the node")) {
+				reached[i] = true
+			}
+		}
+	}
+	reached[3] = state == "succeeded"
+	stages := make([]JobStage, len(templateParts))
+	// A part is done once a later one has begun. The last one reached is under way.
+	last := -1
+	for i, r := range reached {
+		if r {
+			last = i
+		}
+	}
+	for i, p := range templateParts {
+		stages[i] = JobStage{Name: p.name, State: stageWaiting}
+		switch {
+		case state == "succeeded" || i < last:
+			stages[i].State = stageDone
+		case i == max(last, 0):
+			stages[i].State = stageRunning
+			if state == "failed" {
+				stages[i].State = stageFailed
+			}
+		}
+	}
+	return stages
+}
+
 // stagesOf reads the stages of an apply or a removal off the whole log, so that the interface shows
 // named steps and a count rather than the last line of OpenTofu's. Other runs have none.
 func stagesOf(kind, state string, log []string) []JobStage {
+	if kind == "template" {
+		return templateStages(state, log)
+	}
 	changing, begins := "Apply", "Applying the management cluster"
 	switch kind {
 	case "apply":

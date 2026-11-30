@@ -18,6 +18,7 @@ import {
 
 import { ApiError, api, referenceMark } from "./api";
 import { docsLink } from "./docs";
+import { giveFocusBack } from "./focus";
 import { keepCache } from "./poll-cache";
 import { useStaging } from "./staging-context";
 import type { ChangeRequest, Cluster, ClusterClass } from "./types";
@@ -1060,11 +1061,35 @@ export function RowMenu({
         hide();
       }
     };
+    // Arrow keys walk the items. A menu closes when focus moves on, so it never stays open over the page.
+    const walk = (e: KeyboardEvent): void => {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      const items = [...(m?.querySelectorAll<HTMLElement>("button:not(:disabled), a[href]") ?? [])];
+      if (step === undefined || items.length === 0) {
+        return;
+      }
+      e.preventDefault();
+      const at = items.findIndex((i) => i.matches(":focus"));
+      items[(at + step + items.length) % items.length]?.focus();
+    };
+    const left = (e: FocusEvent): void => {
+      if (
+        e.relatedTarget instanceof Node &&
+        m?.contains(e.relatedTarget) === false &&
+        e.relatedTarget !== toggle.current
+      ) {
+        hide();
+      }
+    };
+    m?.addEventListener("keydown", walk);
+    m?.addEventListener("focusout", left);
     m?.addEventListener("beforetoggle", place);
     m?.addEventListener("click", chosen);
     window.addEventListener("scroll", away, true);
     window.addEventListener("resize", hide);
     return () => {
+      m?.removeEventListener("keydown", walk);
+      m?.removeEventListener("focusout", left);
       m?.removeEventListener("beforetoggle", place);
       m?.removeEventListener("click", chosen);
       window.removeEventListener("scroll", away, true);
@@ -1286,7 +1311,7 @@ export function Dialog({
       // showModal focuses the header's close button, the first control. The work starts at the body's.
       firstField(d)?.focus();
     }
-    return () => opener?.focus();
+    return () => giveFocusBack(opener);
   }, []);
   return (
     <dialog

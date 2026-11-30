@@ -427,14 +427,6 @@ output.notice {
   block-size: 100vb;
 }
 
-/* The home page's list is the cluster list, so the rail would show it twice. */
-.shell-home {
-  grid-template:
-    "top top" var(--top)
-    "main main" 1fr
-    / var(--rail) minmax(0, 1fr);
-}
-
 .shell-setup {
   grid-template:
     "top" var(--top)
@@ -518,7 +510,8 @@ output.notice {
   background: none;
 }
 
-.account-toggle {
+.account-toggle,
+.rail-toggle {
   display: none;
 }
 
@@ -526,7 +519,8 @@ output.notice {
   font-size: 12px;
 }
 
-.account-toggle svg {
+.account-toggle svg,
+.rail-toggle svg {
   inline-size: 16px;
   block-size: 16px;
 }
@@ -778,13 +772,37 @@ button.go {
   }
 
   .rail,
-  .brand ~ .go,
-  .account:not(:popover-open) {
+  .brand ~ .go {
     display: none;
+  }
+
+  /* The rail is a drawer over the page, opened from the top bar. */
+  .shell-rail .rail {
+    position: fixed;
+    z-index: 5;
+    inset-block: var(--top) 0;
+    inset-inline-start: 0;
+
+    display: block;
+
+    inline-size: min(var(--rail), 100vi);
+
+    box-shadow: var(--shadow);
   }
 
   .brand {
     inline-size: auto;
+  }
+
+  .rail-toggle {
+    display: inline-flex;
+  }
+}
+
+/* Beside the rail a bar of 1024px has no room for the account controls, so they fold early. */
+@media (width < 1100px) {
+  .account:not(:popover-open) {
+    display: none;
   }
 
   .account-toggle {
@@ -821,6 +839,25 @@ button.go {
 
   .nav a {
     padding: 4px 6px;
+  }
+}
+
+@media (width < 1100px) {
+  .account:popover-open {
+    position: fixed;
+    inset: calc(var(--top) + 4px) 8px auto auto;
+
+    display: grid;
+    gap: 10px;
+    justify-items: start;
+
+    min-inline-size: 200px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+
+    background: var(--surface);
+    box-shadow: var(--shadow);
   }
 }
 
@@ -892,6 +929,54 @@ button.go {
 .dot {
   inline-size: 11px;
   block-size: 11px;
+}
+
+.runs-now {
+  display: inline-flex;
+
+  margin-inline-start: 8px;
+
+  font-weight: 400;
+  color: var(--dim);
+  vertical-align: bottom;
+}
+
+.runs-now-text {
+  overflow: hidden;
+  max-inline-size: 24ch;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.runs-now-clock {
+  white-space: pre;
+}
+
+.run-progress {
+  margin-block-end: 16px;
+}
+
+.run-progress-head {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  margin-block-end: 8px;
+}
+
+@media (width < 1600px) {
+  .runs-now-text {
+    max-inline-size: 16ch;
+  }
+
+  .topbar .version {
+    display: none;
+  }
+}
+
+@media (width < 1300px) {
+  .runs-now {
+    display: none;
+  }
 }
 
 .runs-toggle .dot {
@@ -2605,6 +2690,10 @@ fieldset.choices .check {
   inline-size: 38%;
 }
 
+.fleet-table .fleet-dist-fold {
+  display: none;
+}
+
 .fleet-table .fleet-hosts {
   inline-size: 1%;
 }
@@ -2612,6 +2701,22 @@ fieldset.choices .check {
 @container fleet (width < 1000px) {
   .fleet-table .fleet-endpoint {
     display: none;
+  }
+}
+
+/* Beside the rail the table has about 700px at 1024: the distribution folds away, the Kubernetes
+   column keeping the version. Under 640px each row is a grid and shows everything. */
+@container fleet (640px <= width < 860px) {
+  .fleet-table .fleet-dist {
+    display: none;
+  }
+
+  .fleet-table .fleet-dist-fold {
+    display: block;
+  }
+
+  .fleet-table :is(th, td) {
+    padding-inline: 8px;
   }
 }
 
@@ -4462,4 +4567,30 @@ details.support > summary {
 
 .support > .scroll + .scroll {
   margin-block-start: 20px;
+}
+
+.run-progress .steps,
+.run-progress .pinned-error {
+  margin-block-end: 8px;
+}
+
+/* The first stop for the keyboard: out of sight until it has focus. */
+.skip-link {
+  position: absolute;
+  z-index: 100;
+  inset-block-start: 8px;
+  inset-inline-start: 8px;
+  transform: translateY(-200%);
+
+  padding: 8px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+
+  color: var(--text);
+
+  background: var(--panel);
+}
+
+.skip-link:focus {
+  transform: none;
 }

@@ -1,7 +1,7 @@
 import { useState, type JSX, type ReactNode, type RefObject } from "react";
 
 import { adminPath, adminViews } from "./admin-views";
-import { clusterActions, clusterPath, headlampURL, intentPath, views, type View } from "./cluster-paths";
+import { clusterActions, clusterPath, headlampURL, intentPath, views, type Intent, type View } from "./cluster-paths";
 import { FleetRail, clusterLabel, ranked, useFleet } from "./fleet";
 import { Palette, ShortcutsDialog, useShortcuts, type Command, type Shortcut } from "./Palette";
 import { navigate } from "./router";
@@ -97,7 +97,7 @@ function pageCommands(canCreate: boolean | undefined, canManage: boolean): Comma
       label: "Create cluster",
       kind: "Action",
       keys: "G N",
-      words: "create",
+      words: "create new add",
       run: () => navigate("/clusters/new"),
     });
   }
@@ -122,6 +122,15 @@ function pageCommands(canCreate: boolean | undefined, canManage: boolean): Comma
   return commands;
 }
 
+// The everyday words a user types for an action, which its label does not hold.
+const actionWords: Partial<Record<Intent, string>> = {
+  upgrade: "update",
+  scale: "resize grow shrink",
+  delete: "remove destroy",
+  kubeconfig: "credentials access",
+  ca: "certificate trust",
+};
+
 // actionCommands are what the user may start on a cluster, on its page.
 const actionCommands = (c: Cluster, id: string, shown: string): Command[] =>
   clusterActions(c).map((a) => ({
@@ -129,6 +138,7 @@ const actionCommands = (c: Cluster, id: string, shown: string): Command[] =>
     label: `${shown}: ${a.label}`,
     kind: "Action",
     blocked: a.blocked?.why,
+    words: actionWords[a.intent] ?? "",
     run: () => navigate(intentPath(c, a.intent)),
   }));
 
@@ -170,12 +180,9 @@ function clusterCommands(order: Cluster[], here: Here | undefined): Command[] {
   return [...hereViews, ...hereActions, ...clusters, ...everyView, ...everyAction];
 }
 
-// shellClass picks the shell's grid: the first-run page has no rails, the fleet has no rail either.
-function shellClass(home: boolean, settingUp: boolean): string {
-  if (settingUp) {
-    return "shell shell-setup";
-  }
-  return home ? "shell shell-home" : "shell";
+// shellClass picks the shell's grid: the first-run page has no rail.
+function shellClass(settingUp: boolean): string {
+  return settingUp ? "shell shell-setup" : "shell";
 }
 
 /**
@@ -217,6 +224,9 @@ export function Console({
   const anyRuns = hasRuns(runs, fleet);
   const [palette, setPalette] = useState(false);
   const [keys, setKeys] = useState(false);
+  // Under 900px the rail is a drawer. Going to a page puts it away.
+  const [railAt, setRailAt] = useState<string>();
+  const railOpen = railAt === path;
   const [runsShown, toggleRuns] = useRunsShown();
   const order = fleet?.clusters === undefined ? [] : ranked(fleet.clusters, fleet.health).map((r) => r.cluster);
   const port = headlamp !== undefined && headlamp > 0 && !settingUp ? headlamp : undefined;
@@ -257,14 +267,23 @@ export function Console({
     ...(anyRuns && !settingUp
       ? [{ id: "runs", label: runsShown ? "Hide runs" : "Show runs", kind: "Action", keys: "T R", run: open.runs }]
       : []),
-    { id: "keys", label: "Keyboard shortcuts", kind: "Help", keys: "?", run: open.keys },
+    { id: "keys", label: "Keyboard shortcuts", kind: "Help", keys: "?", words: "help keys", run: open.keys },
     { id: "sign-out", label: "Sign out", kind: "Action", run: onSignOut },
   ];
 
-  const home = path === "/" || path === "/clusters";
   const runsOpen = !settingUp && anyRuns && runsShown;
   return (
-    <div className={`${shellClass(home, settingUp)}${runsOpen ? " shell-runs" : ""}`}>
+    <div className={`${shellClass(settingUp)}${runsOpen ? " shell-runs" : ""}${railOpen ? " shell-rail" : ""}`}>
+      <a
+        className="skip-link"
+        href="#content"
+        onClick={(e) => {
+          e.preventDefault();
+          main.current?.focus();
+        }}
+      >
+        Skip to content
+      </a>
       <TopBar
         user={user}
         version={version}
@@ -279,12 +298,12 @@ export function Console({
         runsShown={runsShown}
         onPalette={() => open.palette()}
         onRuns={() => open.runs()}
+        railOpen={railOpen}
+        onRail={() => setRailAt((at) => (at === path ? undefined : path))}
         onSignOut={onSignOut}
       />
-      {!settingUp && !home && (
-        <FleetRail current={here} canCreate={canCreate} onCreate={() => navigate("/clusters/new")} />
-      )}
-      <main className="content" ref={main} tabIndex={-1}>
+      {!settingUp && <FleetRail current={here} canCreate={canCreate} onCreate={() => navigate("/clusters/new")} />}
+      <main id="content" className="content" ref={main} tabIndex={-1}>
         <div className="frame">{children}</div>
       </main>
       {runsOpen && <RunsPanel runs={runs} onFold={toggleRuns} />}

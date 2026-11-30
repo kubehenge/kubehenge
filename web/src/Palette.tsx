@@ -1,5 +1,6 @@
 import { useEffectEvent, useId, useLayoutEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 
+import { giveFocusBack } from "./focus";
 import { Dialog } from "./ui";
 
 /** Something the palette can do: go to a page, or start an action. */
@@ -90,7 +91,7 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
       d.querySelector("input")?.focus();
     }
     // A command that leads to another page moves the focus there itself, after this.
-    return () => opener?.focus();
+    return () => giveFocusBack(opener);
   }, []);
 
   const run = (c: Command | undefined): void => {

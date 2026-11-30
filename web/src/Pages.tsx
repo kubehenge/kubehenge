@@ -65,6 +65,10 @@ export function routeAt(path: string, needsSetup: boolean | undefined, canManage
       key: "/administration",
     };
   }
+  const guess = guessed(path, canManage);
+  if (guess !== undefined) {
+    return guess;
+  }
   if (path === "/clusters/new") {
     return { route: { page: "create" }, title: "Create cluster", key: path };
   }
@@ -87,6 +91,21 @@ export function routeAt(path: string, needsSetup: boolean | undefined, canManage
     return { route: { page: "run", id: path.slice("/runs/".length) }, title: "Run", key: path };
   }
   return { route: { page: "none" }, title: "No such page", key: path };
+}
+
+// guessed leads an address a user would guess to its page: the sign-in and setup have no address of their own.
+function guessed(path: string, canManage: boolean | undefined): At | undefined {
+  if (["/setup", "/login", "/signin", "/home", "/dashboard"].includes(path)) {
+    return { route: { page: "list" }, title: "Clusters", key: "/" };
+  }
+  if (path.startsWith("/administration/")) {
+    return {
+      route: canManage === true ? { page: "administration", view: "" } : { page: "forbidden" },
+      title: "Administration",
+      key: "/administration",
+    };
+  }
+  return undefined;
 }
 
 /** RoutePage is the page a route names. */

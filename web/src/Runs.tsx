@@ -22,6 +22,8 @@ export interface Run {
   what: string;
   /** How far a running run is, when it says. */
   phase?: string;
+  /** When it began, for the clock beside it. */
+  started?: string;
   state: Standing["state"];
   to: string;
 }
@@ -127,6 +129,7 @@ function fromServer(r: RunInfo, label: (c: { namespace: string; name: string }) 
     title: onCluster ? label({ namespace: ns, name: cluster }) : (applianceTitles[r.kind] ?? "Appliance"),
     what: described(r),
     ...(r.state === "running" && r.phase !== undefined && { phase: r.phase }),
+    ...(r.state === "running" && r.started !== undefined && { started: r.started }),
     state: stateOf[r.state],
     to: runPath(r.id),
   };

@@ -5,12 +5,13 @@ import { clusterPath } from "./cluster-paths";
 import { useClusterLabel, useFleet } from "./fleet";
 import { Link } from "./router";
 import { TryAgain } from "./RunAgain";
-import { runTitle, runView } from "./Runs";
+import { runPath, runTitle, runView } from "./Runs";
 import type { HealthEvent, Job, RunInfo, RunStep } from "./types";
 import {
   dateTime,
   timeOnly,
   age,
+  Elapsed,
   ErrorBox,
   logLines,
   pollIdle,
@@ -108,22 +109,87 @@ export function RunPage({ id }: { id: string }): JSX.Element {
       </div>
       <ErrorBox message={retryError} />
       <PinnedError run={run} />
-      {run.steps !== undefined && run.steps.length > 0 && (
-        <ol className="steps" aria-label="Steps">
-          {run.steps.map((s, i) => (
-            <li key={s.name} className={`step step-${s.state}`}>
-              <span className={`dot dot-${stepDots[s.state]}`} aria-hidden="true" />
-              <span className="step-name">{s.name}</span>
-              <span className="step-state">{stepStates[s.state]}</span>
-              {s.at !== undefined && <span className="step-detail">{stepTime(run, i)}</span>}
-              {s.detail !== undefined && <span className="step-detail">{s.detail}</span>}
-            </li>
-          ))}
-        </ol>
-      )}
-      {run.steps === undefined && run.phase !== undefined && <p className="muted">{run.phase}</p>}
+      <RunSteps run={run} />
       <RunLog run={run} />
     </section>
+  );
+}
+
+/** RunSteps lists the steps a run takes with where each stands, or the phase where it reports no steps. */
+export function RunSteps({ run }: { run: RunInfo }): JSX.Element | null {
+  if (run.steps !== undefined && run.steps.length > 0) {
+    return (
+      <ol className="steps" aria-label="Steps">
+        {run.steps.map((s, i) => (
+          <li key={s.name} className={`step step-${s.state}`}>
+            <span className={`dot dot-${stepDots[s.state]}`} aria-hidden="true" />
+            <span className="step-name">{s.name}</span>
+            <span className="step-state">{stepStates[s.state]}</span>
+            {s.at !== undefined && <span className="step-detail">{stepTime(run, i)}</span>}
+            {s.detail !== undefined && <span className="step-detail">{s.detail}</span>}
+          </li>
+        ))}
+      </ol>
+    );
+  }
+  return run.phase === undefined ? null : <p className="muted">{run.phase}</p>;
+}
+
+const progressStates = { running: "Running", stalled: "Stalled", failed: "Failed", succeeded: "Done" } as const;
+
+/**
+ * RunProgress is a run's progress where the work belongs: what it is, how long it has gone, the
+ * steps done, current and next, and its first error pinned. The log is one click further.
+ */
+export function RunProgress({ run }: { run: RunInfo }): JSX.Element {
+  return (
+    <section className={`run-progress run-progress-${run.state}`} aria-label={`${run.what} progress`}>
+      <div className="run-progress-head">
+        <strong>{run.what}</strong>
+        <span className="muted">
+          {progressStates[run.state]}
+          {run.state === "running" && run.started !== undefined && (
+            <>
+              {" "}
+              <Elapsed since={run.started} />
+            </>
+          )}
+        </span>
+        <span className="spacer" />
+        <Link to={runPath(run.id)}>Open log</Link>
+      </div>
+      <PinnedError run={run} />
+      <RunSteps run={run} />
+    </section>
+  );
+}
+
+/**
+ * RunsProgress is the progress of each run, under way, held up or failed, of one cluster or of one
+ * kind, on the page that run belongs to.
+ */
+export function RunsProgress({
+  cluster,
+  kind,
+}: {
+  cluster?: { namespace: string; name: string };
+  kind?: RunInfo["kind"];
+}): JSX.Element | null {
+  const runs = useFleet()?.runs?.filter(
+    (r) =>
+      r.state !== "succeeded" &&
+      (kind === undefined || r.kind === kind) &&
+      (cluster === undefined || (r.namespace === cluster.namespace && r.cluster === cluster.name)),
+  );
+  if (runs === undefined || runs.length === 0) {
+    return null;
+  }
+  return (
+    <div className="run-progresses">
+      {runs.map((r) => (
+        <RunProgress key={r.id} run={r} />
+      ))}
+    </div>
   );
 }
 

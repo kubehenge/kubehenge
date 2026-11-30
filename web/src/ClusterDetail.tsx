@@ -22,6 +22,7 @@ import { poolLabel } from "./pool-machine";
 import { Pools } from "./Pools";
 import { QuorumLost, RecoveryState, RollStalled } from "./Recovery";
 import { Link, navigate, useQuery } from "./router";
+import { RunsProgress } from "./RunPage";
 import { runPath } from "./Runs";
 import { StagedBar, StagingProvider } from "./Staging";
 import { useStaging } from "./staging-context";
@@ -459,6 +460,7 @@ export function ClusterDetail({
             <Reason block={pageNote(c)} />
           </p>
         )}
+        <RunsProgress cluster={c} />
         <HeldUp cluster={c} />
         <AddonConflict cluster={c} />
         <ReadError read={read} />

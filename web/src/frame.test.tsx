@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -101,6 +101,54 @@ describe("the shell", () => {
   });
 });
 
+describe("the runs where the user is", () => {
+  const apply = {
+    id: "management-cluster",
+    kind: "management-cluster",
+    what: "Apply management cluster",
+    state: "running",
+    phase: "Apply, 2 of 5",
+    started: new Date(Date.now() - 90_000).toISOString(),
+    steps: [
+      { name: "Prepare", state: "done" },
+      { name: "Plan", state: "done" },
+      { name: "Apply", state: "running", detail: "2 of 5" },
+      { name: "Finish", state: "waiting" },
+    ],
+  };
+
+  it("names the run, its phase and its clock in the top bar", async () => {
+    window.history.replaceState(null, "", "/");
+    fakeServer(routes({ "GET /api/runs": { body: [apply] } }));
+    render(<App />);
+    const toggle = await screen.findByRole("button", { name: /^Running/u });
+    await waitFor(() => expect(toggle).toHaveTextContent("Apply management cluster, Apply, 2 of 5, 1 min 3"));
+  });
+
+  it("shows the steps and the first error on the page the run belongs to", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web");
+    const failed = {
+      id: "r9",
+      kind: "restore",
+      namespace: "clusters",
+      cluster: "web",
+      what: "Restore web",
+      state: "failed",
+      error: "No backup found",
+      steps: [
+        { name: "Fetch", state: "done" },
+        { name: "Restore", state: "failed" },
+      ],
+    };
+    fakeServer(routes({ "GET /api/runs": { body: [failed] } }));
+    render(<App />);
+    const block = await screen.findByRole("region", { name: "Restore web progress" });
+    expect(within(block).getByText("No backup found")).toBeInTheDocument();
+    expect(within(block).getByRole("list", { name: "Steps" })).toBeInTheDocument();
+    expect(within(block).getByRole("link", { name: "Open log" })).toHaveAttribute("href", "/runs/r9");
+  });
+});
+
 describe("the fleet list", () => {
   it("filters by the words its rows show", async () => {
     window.history.replaceState(null, "", "/");
@@ -108,12 +156,12 @@ describe("the fleet list", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     const filter = await screen.findByLabelText("Name, state, host");
-    await screen.findByText("web");
+    await within(await screen.findByRole("main")).findByText("web");
     await user.type(filter, "unknown");
-    expect(screen.getByText("web")).toBeInTheDocument();
+    expect(within(screen.getByRole("main")).getByText("web")).toBeInTheDocument();
     await user.clear(filter);
     await user.type(filter, "degraded");
-    await waitFor(() => expect(screen.queryByText("web")).not.toBeInTheDocument());
+    await waitFor(() => expect(within(screen.getByRole("main")).queryByText("web")).not.toBeInTheDocument());
   });
 
   it("shows Paused as a badge, so a match on it can be seen", async () => {
@@ -160,5 +208,33 @@ describe("the cluster header", () => {
     const download = screen.getByRole("group", { name: "Download" });
     expect(within(download).getByRole("button", { name: "Support bundle" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+  });
+});
+
+describe("the keyboard and the addresses", () => {
+  it("offers a skip link, and leads a guessed address to its page", async () => {
+    window.history.replaceState(null, "", "/login");
+    fakeServer(routes());
+    render(<App />);
+    await expect(screen.findByRole("link", { name: "Skip to content" })).resolves.toHaveAttribute("href", "#content");
+    await within(await screen.findByRole("main")).findByText("web");
+    expect(screen.queryByText("No such page")).not.toBeInTheDocument();
+  });
+
+  it("finds an action by its everyday word and walks a menu with the arrow keys", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web");
+    fakeServer(routes());
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await screen.findByRole("button", { name: "Upgrade" });
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    const first = screen.getByRole("button", { name: "Support bundle" });
+    act(() => first.focus());
+    await user.keyboard("{ArrowDown}");
+    expect(first).not.toHaveFocus();
+    await user.keyboard("{Escape}");
+    await user.keyboard("{Control>}k{/Control}");
+    await user.type(await screen.findByRole("combobox", { name: "Go to or run" }), "new");
+    expect(within(screen.getByRole("listbox", { name: "Matches" })).getByText("Create cluster")).toBeInTheDocument();
   });
 });

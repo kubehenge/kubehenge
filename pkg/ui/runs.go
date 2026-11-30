@@ -234,7 +234,21 @@ func jobRun(id, kind, what string, j *appliance.JobView) runView {
 	if !j.Finished.IsZero() {
 		v.Finished = &j.Finished
 	}
-	if j.State == runRunning && len(j.Log) > 0 {
+	// The stages the appliance reads off the log are the run's steps, and the one under way its phase.
+	for _, st := range j.Stages {
+		step := runStep{Name: st.Name, State: st.State}
+		if st.Total > 0 {
+			step.Detail = fmt.Sprintf("%d of %d", st.Done, st.Total)
+		}
+		v.Steps = append(v.Steps, step)
+		if j.State == runRunning && st.State == stepRunning {
+			v.Phase = st.Name
+			if step.Detail != "" {
+				v.Phase += ", " + step.Detail
+			}
+		}
+	}
+	if v.Phase == "" && j.State == runRunning && len(j.Log) > 0 {
 		v.Phase = j.Log[len(j.Log)-1]
 	}
 	return v

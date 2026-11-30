@@ -7,9 +7,9 @@ export const adminViews = [
   {
     path: "certificates",
     label: "Certificates",
-    words: "certificates interface tls https upload replace self-signed fingerprint expires dns-01 token",
+    words: "certificates interface tls https upload replace self-signed fingerprint expires dns-01 token renew rotate",
   },
-  { path: "notifications", label: "Notifications", words: "notifications alerts webhook ntfy email smtp" },
+  { path: "notifications", label: "Notifications", words: "notifications monitoring alerts webhook ntfy email smtp" },
   { path: "activity", label: "Activity", words: "activity audit sign-ins who events" },
 ] as const;
 

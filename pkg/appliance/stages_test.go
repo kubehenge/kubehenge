@@ -50,8 +50,13 @@ func TestStagesOfARun(t *testing.T) {
 			t.Errorf("%s: stages = %+v, want %+v", c.name, got, c.want)
 		}
 	}
-	if got := stagesOf("template", "running", applied); got != nil {
-		t.Errorf("a template build has stages %+v", got)
+	if got := stagesOf("etcd-restore", "running", applied); got != nil {
+		t.Errorf("an etcd restore has stages %+v", got)
+	}
+	got := stagesOf("template", "failed", []string{"downloading https://x/y.img", "creating VM 9000 a from b"})
+	want := []JobStage{{"Fetch image", "done", 0, 0}, {"Create VM", "failed", 0, 0}, {"Install", "waiting", 0, 0}, {"Finish", "waiting", 0, 0}}
+	if !slices.Equal(got, want) {
+		t.Errorf("template stages = %+v, want %+v", got, want)
 	}
 }
 

@@ -7,9 +7,10 @@ import { ManagementMark } from "./ManagementHealth";
 import { Link } from "./router";
 import { worstRun, type Run } from "./Runs";
 import { setTheme, themes, useTheme, type Theme } from "./theme";
+import { Elapsed } from "./ui";
 
-// Below this width the account controls move into a menu (styles.css, the 900px media query).
-const narrowBar = 900;
+// Below this width the account controls move into a menu (styles.css, the 1100px media query).
+const narrowBar = 1100;
 
 /** TopBar is the bar across the top: the brand, the pages, the management cluster's state, the palette, the runs toggle and the account. */
 export function TopBar({
@@ -24,6 +25,8 @@ export function TopBar({
   runs,
   anyRuns,
   runsShown,
+  railOpen,
+  onRail,
   onPalette,
   onRuns,
   onSignOut,
@@ -39,6 +42,8 @@ export function TopBar({
   runs: Run[];
   anyRuns: boolean;
   runsShown: boolean;
+  railOpen: boolean;
+  onRail: () => void;
   onPalette: () => void;
   onRuns: () => void;
   onSignOut: () => void;
@@ -59,8 +64,24 @@ export function TopBar({
   }, []);
   const running = runs.filter((r) => r.group === "running").length;
   const worst = worstRun(runs);
+  // The run named beside the count is the first one under way: what it is, how far, how long.
+  const under = runs.filter((r) => r.group === "running");
+  const current = under.find((r) => r.started !== undefined) ?? under[0];
   return (
     <header className="topbar">
+      {!settingUp && (
+        <button
+          type="button"
+          className="rail-toggle icon"
+          aria-expanded={railOpen}
+          aria-label="Fleet"
+          onClick={() => onRail()}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M2 3v10M6 4h8M6 8h8M6 12h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+        </button>
+      )}
       <Link to="/" className="brand">
         <img src={logo} alt="" />
         <span className="brand-name">Kubehenge</span>
@@ -90,6 +111,22 @@ export function TopBar({
         <button type="button" className="runs-toggle" aria-pressed={runsShown} onClick={() => onRuns()}>
           <span className={`dot dot-${worst}`} aria-hidden="true" /> <span className="runs-word">Running</span>{" "}
           {running}
+          {current !== undefined && (
+            <span className="runs-now">
+              <span className="runs-now-text">
+                {current.what.toLowerCase().includes(current.title.toLowerCase())
+                  ? current.what
+                  : `${current.title}: ${current.what}`}
+                {current.phase !== undefined && `, ${current.phase}`}
+              </span>
+              {current.started !== undefined && (
+                <span className="runs-now-clock">
+                  {", "}
+                  <Elapsed since={current.started} />
+                </span>
+              )}
+            </span>
+          )}
         </button>
       )}
       <button type="button" className="account-toggle icon" popoverTarget="account" aria-label="Account">
