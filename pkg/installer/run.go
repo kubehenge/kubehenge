@@ -442,6 +442,12 @@ func (r *Runner) Cleanup(ctx context.Context) {
 	_, _ = r.pct(ctx, "unlock", id)
 	_, _ = r.pct(ctx, "stop", id)
 	_, err := r.pct(ctx, "destroy", id, "--purge", "--destroy-unreferenced-disks", "1")
+	// A cancelled create is removed by Proxmox VE itself, so the destroy finds nothing. A fresh read
+	// decides whether anything is left. Its empty /var/lib/lxc/<id>/rootfs is Proxmox VE's own, and a
+	// later create works over it.
+	if err != nil && r.S.Node.IDFree(ctx, id) {
+		err = nil
+	}
 	r.removed, r.stuck = err == nil, err != nil
 	r.created, r.started, r.ipv4Only = false, false, false
 	for _, s := range []string{"create", "start", "address", "network", "certificate", "install", "service", "updates", "entry"} {
@@ -643,6 +649,9 @@ func (r *Runner) stepCreate(ctx context.Context) error {
 	r.mu.Lock()
 	r.created = true
 	r.mu.Unlock()
+	if err != nil && ctx.Err() != nil {
+		return userErr("Cancelled while Proxmox VE was creating container "+c.CTID, "")
+	}
 	if err != nil {
 		return userErr("Proxmox VE could not create container "+c.CTID, "See "+r.LogPath+" for its message")
 	}

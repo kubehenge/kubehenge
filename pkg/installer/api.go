@@ -351,6 +351,10 @@ func (n *Node) DecideCA(ctx context.Context, cfg *Config, apiURL string) (*CACho
 		if !ok {
 			return nil, fail(cfg.ProxmoxCA)
 		}
+		// A leaf pinned as the CA stops verifying when the node renews it.
+		if !anchor.IsCA {
+			return nil, userErr("--proxmox-ca holds this node's own certificate, not a CA", "Give the CA that signed it")
+		}
 		return &CAChoice{Kind: CAGiven, PEM: encodeCerts(anchor), Subject: subjectOf(anchor), Fingerprint: fingerprint(anchor)}, nil
 	}
 	if !connects {

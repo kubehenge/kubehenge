@@ -260,10 +260,10 @@ func (n *Node) Detect(ctx context.Context, cfg *Config) (*Facts, error) {
 	f.DNS, f.LoopbackDNSOnly = n.resolvers()
 	f.TimeServers = n.timeServers()
 	var err error
-	if f.RootStorages, _, err = n.Storages(ctx, "rootdir", rootDiskKiB); err != nil {
+	var short []Storage
+	if f.RootStorages, short, err = n.Storages(ctx, "rootdir", rootDiskKiB); err != nil {
 		return nil, fmt.Errorf("listing storages: %w", err)
 	}
-	_, short, _ := n.Storages(ctx, "rootdir", rootDiskKiB)
 	f.ShortRoot = shortText(short)
 	roomy, tight, err := n.Storages(ctx, "vztmpl", templateKiB)
 	if err != nil {
