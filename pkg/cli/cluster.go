@@ -218,11 +218,58 @@ request the controller defragments large, fragmented members inside the cluster'
 
 const clusterNameArg = "give the cluster's name"
 
+// createFlags are the values of the create command's flags.
+type createFlags struct {
+	file, from, identity, class, version string
+	withoutSecrets                       bool
+	grace, workers                       int
+	custom                               *nodeCustomFlags
+}
+
+// createNamed builds the request from a NAME and the --class, --version and --workers flags.
+func (o *clusterOptions) createNamed(cmd *cobra.Command, name string, f *createFlags) error {
+	if f.file != "" || f.from != "" {
+		return errors.New("give a name, or the request with -f, or an exported spec with --from, not more than one")
+	}
+	req := map[string]any{"name": name}
+	for key, set := range map[string]string{"class": f.class, versionFlag: f.version} {
+		if set != "" {
+			req[key] = set
+		}
+	}
+	if cmd.Flags().Changed("workers") {
+		req["workerReplicas"] = f.workers
+	}
+	return o.created(cmd.Context(), cmd.OutOrStdout(), "/api/clusters", req)
+}
+
+// createFromFile creates the cluster a request file (-f) or an exported spec (--from) describes.
+func (o *clusterOptions) createFromFile(cmd *cobra.Command, f *createFlags) error {
+	if f.class != "" || f.version != "" || cmd.Flags().Changed("workers") {
+		return errors.New("--class, --version and --workers go with a NAME")
+	}
+	if (f.file == "") == (f.from == "") {
+		return errors.New("give a name, the request with -f, or an exported spec with --from")
+	}
+	if f.from != "" {
+		// An exported spec is created as it was saved, so that it matches what was backed up.
+		if cmd.Flags().Changed(graceFlag) || f.custom.any() {
+			return fmt.Errorf("--%s and the node customisation flags belong to -f", graceFlag)
+		}
+		return o.createFromSpec(cmd.Context(), cmd.OutOrStdout(), f.from, f.identity, f.withoutSecrets)
+	}
+	if f.identity != "" || f.withoutSecrets {
+		return errors.New("--identity and --without-secrets belong to --from")
+	}
+	var set *int
+	if cmd.Flags().Changed(graceFlag) {
+		set = &f.grace
+	}
+	return o.create(cmd.Context(), cmd.OutOrStdout(), f.file, set, f.custom)
+}
+
 func (o *clusterOptions) createCommand() *cobra.Command {
-	var file, from, identity, class, version string
-	var withoutSecrets bool
-	var grace, workers int
-	custom := &nodeCustomFlags{}
+	f := &createFlags{custom: &nodeCustomFlags{}}
 	create := &cobra.Command{
 		Use:   "create (NAME | -f FILE | --from FILE)",
 		Short: "Create a cluster from the interface's create request, or from an exported spec",
@@ -256,52 +303,20 @@ set in the backup settings. It opens them on this machine, so a new appliance ne
 		Args: argsSay(cobra.MaximumNArgs(1), clusterNameArg),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 1 {
-				if file != "" || from != "" {
-					return errors.New("give a name, or the request with -f, or an exported spec with --from, not more than one")
-				}
-				req := map[string]any{"name": args[0]}
-				for key, set := range map[string]string{"class": class, versionFlag: version} {
-					if set != "" {
-						req[key] = set
-					}
-				}
-				if cmd.Flags().Changed("workers") {
-					req["workerReplicas"] = workers
-				}
-				return o.created(cmd.Context(), cmd.OutOrStdout(), "/api/clusters", req)
+				return o.createNamed(cmd, args[0], f)
 			}
-			if class != "" || version != "" || cmd.Flags().Changed("workers") {
-				return errors.New("--class, --version and --workers go with a NAME")
-			}
-			if (file == "") == (from == "") {
-				return errors.New("give a name, the request with -f, or an exported spec with --from")
-			}
-			if from != "" {
-				// An exported spec is created as it was saved, so that it matches what was backed up.
-				if cmd.Flags().Changed(graceFlag) || custom.any() {
-					return fmt.Errorf("--%s and the node customisation flags belong to -f", graceFlag)
-				}
-				return o.createFromSpec(cmd.Context(), cmd.OutOrStdout(), from, identity, withoutSecrets)
-			}
-			if identity != "" || withoutSecrets {
-				return errors.New("--identity and --without-secrets belong to --from")
-			}
-			var set *int
-			if cmd.Flags().Changed(graceFlag) {
-				set = &grace
-			}
-			return o.create(cmd.Context(), cmd.OutOrStdout(), file, set, custom)
+			return o.createFromFile(cmd, f)
 		},
 	}
-	custom.register(create.Flags())
-	create.Flags().StringVar(&class, "class", "", "with a NAME, the distribution: talos, kubeadm, rke2 or k3s")
-	create.Flags().StringVar(&version, versionFlag, "", "with a NAME, the Kubernetes version")
-	create.Flags().IntVar(&workers, "workers", 0, "with a NAME, the number of workers")
-	create.Flags().IntVar(&grace, graceFlag, 0, graceHelp())
-	create.Flags().StringVarP(&file, "filename", "f", "", "the create request, or - for standard input")
-	create.Flags().StringVar(&from, "from", "", "an exported cluster spec, or - for standard input")
-	create.Flags().StringVar(&identity, "identity", "", "with --from, an age identity file that opens the spec's Secrets offline")
-	create.Flags().BoolVar(&withoutSecrets, "without-secrets", false, "with --from, go on where the spec's Secrets cannot be restored")
+	f.custom.register(create.Flags())
+	create.Flags().StringVar(&f.class, "class", "", "with a NAME, the distribution: talos, kubeadm, rke2 or k3s")
+	create.Flags().StringVar(&f.version, versionFlag, "", "with a NAME, the Kubernetes version")
+	create.Flags().IntVar(&f.workers, "workers", 0, "with a NAME, the number of workers")
+	create.Flags().IntVar(&f.grace, graceFlag, 0, graceHelp())
+	create.Flags().StringVarP(&f.file, "filename", "f", "", "the create request, or - for standard input")
+	create.Flags().StringVar(&f.from, "from", "", "an exported cluster spec, or - for standard input")
+	create.Flags().StringVar(&f.identity, "identity", "", "with --from, an age identity file that opens the spec's Secrets offline")
+	create.Flags().BoolVar(&f.withoutSecrets, "without-secrets", false, "with --from, go on where the spec's Secrets cannot be restored")
 	return create
 }
 
@@ -964,7 +979,10 @@ func (o *clusterOptions) creatable(ctx context.Context) error {
 			Why string `json:"why"`
 		} `json:"blocked"`
 	}
-	if json.Unmarshal(body, &classes) != nil || len(classes) == 0 {
+	if err = json.Unmarshal(body, &classes); err != nil {
+		classes = nil
+	}
+	if len(classes) == 0 {
 		return nil
 	}
 	why := ""

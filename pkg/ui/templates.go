@@ -299,7 +299,8 @@ type templateRequest struct {
 
 var proxmoxName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-func (req *templateRequest) builder() (templates.Builder, templates.Template, error) {
+// placementProblems are what is wrong with where the build runs and the network it has.
+func (req *templateRequest) placementProblems() []string {
 	var problems []string
 	for _, f := range [...]struct{ label, value string }{
 		{"Node", req.Node}, {"Template disk", req.Storage}, {"Downloaded image", req.ImportStorage},
@@ -322,6 +323,13 @@ func (req *templateRequest) builder() (templates.Builder, templates.Template, er
 	} else if req.Bridge != "" || req.VLAN != 0 || req.BuildAddress != "" || req.BuildGateway != "" || len(req.BuildDNS) > 0 {
 		problems = append(problems, "Network: only a Talos build has one")
 	}
+	return problems
+}
+
+// planRequest is the template's plan for the distribution and node OS asked for, and what is wrong
+// with them.
+func (req *templateRequest) planRequest() (templates.Request, []string) {
+	var problems []string
 	plan := templates.Request{NodeOS: templates.DefaultNodeOS}
 	switch req.Distribution {
 	case string(templates.RKE2), string(templates.K3s):
@@ -346,6 +354,13 @@ func (req *templateRequest) builder() (templates.Builder, templates.Template, er
 		}
 		plan.NodeOS = o
 	}
+	return plan, problems
+}
+
+func (req *templateRequest) builder() (templates.Builder, templates.Template, error) {
+	problems := req.placementProblems()
+	plan, planProblems := req.planRequest()
+	problems = append(problems, planProblems...)
 	network, problem := buildNetwork(req.BuildAddress, req.BuildGateway, req.BuildDNS)
 	if problem != "" {
 		problems = append(problems, problem)

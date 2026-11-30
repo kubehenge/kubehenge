@@ -49,7 +49,7 @@ func templateStages(state string, log []string) []JobStage {
 			}
 		}
 	}
-	reached[3] = state == "succeeded"
+	reached[3] = state == StateSucceeded
 	stages := make([]JobStage, len(templateParts))
 	// A part is done once a later one has begun. The last one reached is under way.
 	last := -1
@@ -61,16 +61,69 @@ func templateStages(state string, log []string) []JobStage {
 	for i, p := range templateParts {
 		stages[i] = JobStage{Name: p.name, State: stageWaiting}
 		switch {
-		case state == "succeeded" || i < last:
+		case state == StateSucceeded || i < last:
 			stages[i].State = stageDone
 		case i == max(last, 0):
 			stages[i].State = stageRunning
-			if state == "failed" {
+			if state == StateFailed {
 				stages[i].State = stageFailed
 			}
 		}
 	}
 	return stages
+}
+
+// runProgress is what an apply or a removal has logged so far.
+type runProgress struct {
+	prepared, planned, applied bool
+	total, done                int
+}
+
+// scanRun reads the progress off the whole log. begins is the line that opens the run.
+func scanRun(begins string, log []string) runProgress {
+	var p runProgress
+	for _, line := range log {
+		switch {
+		case line == begins:
+			p.prepared = true
+		case p.planned && strings.HasPrefix(line, "Apply complete!") || strings.HasPrefix(line, "Destroy complete!"):
+			p.applied = true
+		case !p.planned:
+			p.notePlan(line)
+		case changedResource.MatchString(line):
+			p.done++
+		}
+	}
+	return p
+}
+
+// notePlan takes the number of changes off OpenTofu's plan summary, if line is one.
+func (p *runProgress) notePlan(line string) {
+	m := plannedChanges.FindStringSubmatch(line)
+	if m == nil {
+		return
+	}
+	p.planned = true
+	for _, n := range m[1:] {
+		c, _ := strconv.Atoi(n)
+		p.total += c
+	}
+}
+
+// markStages gives each stage its state. The stage under way is the first one not yet reached. A
+// run that ended in failure leaves it failed, and one that succeeded has reached them all.
+func markStages(stages []JobStage, reached []bool, state string) {
+	for i := range stages {
+		switch {
+		case reached[i] || state == StateSucceeded:
+			stages[i].State = stageDone
+		case i == 0 || stages[i-1].State == stageDone:
+			stages[i].State = stageRunning
+			if state == StateFailed {
+				stages[i].State = stageFailed
+			}
+		}
+	}
 }
 
 // stagesOf reads the stages of an apply or a removal off the whole log, so that the interface shows
@@ -87,51 +140,20 @@ func stagesOf(kind, state string, log []string) []JobStage {
 	default:
 		return nil
 	}
-	var prepared, planned, applied bool
-	var total, done int
-	for _, line := range log {
-		switch {
-		case line == begins:
-			prepared = true
-		case planned && strings.HasPrefix(line, "Apply complete!") || strings.HasPrefix(line, "Destroy complete!"):
-			applied = true
-		case !planned:
-			if m := plannedChanges.FindStringSubmatch(line); m != nil {
-				planned = true
-				for _, n := range m[1:] {
-					c, _ := strconv.Atoi(n)
-					total += c
-				}
-			}
-		case changedResource.MatchString(line):
-			done++
-		}
-	}
+	p := scanRun(begins, log)
 	stages := []JobStage{
 		{Name: "Prepare", State: stageWaiting},
 		{Name: "Plan", State: stageWaiting},
-		{Name: changing, State: stageWaiting, Total: total},
+		{Name: changing, State: stageWaiting, Total: p.total},
 	}
-	reached := []bool{prepared, planned, applied}
+	reached := []bool{p.prepared, p.planned, p.applied}
 	if kind == "apply" {
 		stages = append(stages, JobStage{Name: "Finish", State: stageWaiting})
-		reached = append(reached, state == "succeeded")
+		reached = append(reached, state == StateSucceeded)
 	}
-	// The stage under way is the first one not yet reached. A run that ended in failure leaves it
-	// failed, and one that succeeded has reached them all.
-	for i := range stages {
-		switch {
-		case reached[i] || state == "succeeded":
-			stages[i].State = stageDone
-		case i == 0 || stages[i-1].State == stageDone:
-			stages[i].State = stageRunning
-			if state == "failed" {
-				stages[i].State = stageFailed
-			}
-		}
-	}
+	markStages(stages, reached, state)
 	if stages[2].State != stageWaiting {
-		stages[2].Done = min(done, total)
+		stages[2].Done = min(p.done, p.total)
 	}
 	return stages
 }

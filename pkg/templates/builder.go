@@ -925,24 +925,32 @@ func (b *Builder) hardware(ctx context.Context, t *Template) (Hardware, error) {
 	hw := DefaultHardware(least)
 	complete := choice.CPUType != "" && choice.SSD != nil && choice.Discard != nil && choice.IOThread != nil && choice.NUMA != nil
 	if _, built := BuildOf(t.Tags); built && !complete {
-		inherited, err := b.newestHardware(ctx, t)
+		inherited, err := b.inheritedHardware(ctx, t, least)
 		if err != nil {
 			return Hardware{}, err
-		}
-		if inherited == nil {
-			// A line's first build takes the pool's newest, with a CPU type its node OS runs on.
-			if inherited, err = b.poolHardware(ctx); err != nil {
-				return Hardware{}, err
-			}
-			if inherited != nil && CPUTypeLevel(inherited.CPUType) < CPUTypeLevel(least) {
-				inherited.CPUType = least
-			}
 		}
 		if inherited != nil {
 			hw = *inherited
 		}
 	}
 	return choice.apply(hw), nil
+}
+
+// inheritedHardware is the hardware a rebuild keeps: the line's newest build's, else for a line's
+// first build the pool's newest, with a CPU type its node OS runs on. Nil when there is none.
+func (b *Builder) inheritedHardware(ctx context.Context, t *Template, least string) (*Hardware, error) {
+	inherited, err := b.newestHardware(ctx, t)
+	if err != nil || inherited != nil {
+		return inherited, err
+	}
+	inherited, err = b.poolHardware(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if inherited != nil && CPUTypeLevel(inherited.CPUType) < CPUTypeLevel(least) {
+		inherited.CPUType = least
+	}
+	return inherited, nil
 }
 
 // apply is h with what the choice sets.

@@ -670,7 +670,7 @@ func writeRepoMetadata(root string, packages []*rpmPackage, filelists map[string
 	fmt.Fprintf(&files, filelistsHeader, len(packages))
 	for _, p := range packages {
 		entry := locationElement.ReplaceAllString(p.raw, `<location href="`+mediumPackages+"/"+p.filename()+`"/>`)
-		primary.WriteString("<package type=\"rpm\">" + entry + "</package>\n")
+		fmt.Fprintf(&primary, "<package type=\"rpm\">%s</package>\n", entry)
 		entries, ok := filelists[p.sha256]
 		if !ok {
 			return fmt.Errorf("no file list for %s", p.filename())
