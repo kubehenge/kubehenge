@@ -13,15 +13,15 @@ run "chart_mirrors_reach_the_controller_and_the_helm_provider" {
   variables {
     chart_repositories = {
       mirrors = {
-        "ghcr.io"            = "oci://registry.example.org/ghcr"
-        "charts.jetstack.io" = "https://charts.example.org/jetstack"
+        "ghcr.io"        = "oci://registry.example.org/ghcr"
+        "docs.tigera.io" = "https://charts.example.org/tigera"
       }
       ca_bundle = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
     }
   }
 
   assert {
-    condition     = yamldecode(helm_release.kubehenge.values[0]).chartMirrors == { "ghcr.io" = "oci://registry.example.org/ghcr", "charts.jetstack.io" = "https://charts.example.org/jetstack" }
+    condition     = yamldecode(helm_release.kubehenge.values[0]).chartMirrors == { "ghcr.io" = "oci://registry.example.org/ghcr", "docs.tigera.io" = "https://charts.example.org/tigera" }
     error_message = "the controller is told every mirror by its repository host"
   }
 
@@ -221,7 +221,7 @@ run "rejects_a_mirror_of_a_host_no_chart_uses" {
 
   variables {
     chart_repositories = {
-      mirrors = { "quay.io" = "oci://registry.example.org/quay" }
+      mirrors = { "registry.k8s.io" = "oci://registry.example.org/k8s" }
     }
   }
 

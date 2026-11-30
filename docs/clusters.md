@@ -942,7 +942,7 @@ A cluster at another site can name a mirror near it in `releaseMirror` (Release 
 A chart mirror serves the charts of one repository host from an address you choose. Set one per host under Site in the setup (Chart mirrors), or `chart_repositories` in the module ([variables](install-settings.md#module-variables)).
 
 - A host that serves OCI charts (`ghcr.io`) needs an `oci://` mirror, such as `ghcr.io=oci://registry.example.org/ghcr`. The charts of `oci://ghcr.io/istio/release/charts` are then fetched from `oci://registry.example.org/ghcr/istio/release/charts`.
-- A host that serves a chart repository (`charts.jetstack.io`) needs an `https://` or `http://` one, such as `charts.jetstack.io=https://charts.example.org/jetstack`.
+- A host that serves a chart repository (`docs.tigera.io`) needs an `https://` or `http://` one, such as `docs.tigera.io=https://charts.example.org/tigera`.
 - The mirror holds the same charts under the same digests, because a re-packed chart is refused. Copy OCI charts with a tool that keeps the digest (`crane copy`, `oras cp` or `skopeo copy`) and chart archives byte for byte.
 - A mirror whose certificate the usual authorities do not sign needs its authority under Chart mirror certificate. The Add-on Provider for Helm trusts it beside the proxy's.
 - A mirror outside the proxy's exceptions is fetched through the proxy.

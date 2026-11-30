@@ -653,7 +653,7 @@ variable "controller_image" {
 }
 
 variable "chart_repositories" {
-  description = "Where clusters install their Helm charts from when the charts' own repositories are out of reach. mirrors maps a repository host (ghcr.io, charts.jetstack.io) to a mirror that serves the same charts under the same digests: an oci:// address for a host that serves OCI charts, an http(s):// one for a host that serves a chart repository. ca_bundle (PEM) is the authority of mirrors the usual authorities do not sign."
+  description = "Where clusters install their Helm charts from when the charts' own repositories are out of reach. mirrors maps a repository host (ghcr.io, docs.tigera.io) to a mirror that serves the same charts under the same digests: an oci:// address for a host that serves OCI charts, an http(s):// one for a host that serves a chart repository. ca_bundle (PEM) is the authority of mirrors the usual authorities do not sign."
   type = object({
     mirrors   = optional(map(string), {})
     ca_bundle = optional(string, "")
