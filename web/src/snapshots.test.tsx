@@ -137,10 +137,9 @@ describe("a cluster's volume snapshots", () => {
   it("are switched on under Options, keeping the plugin's release", async () => {
     const sent = openOptions([k3s]);
     const user = userEvent.setup({ delay: null });
-    const snapshots = await screen.findByRole("switch", { name: "Volume snapshots" });
-    expect(snapshots).not.toBeChecked();
+    const snapshots = await screen.findByRole("button", { name: "Turn on Volume snapshots" });
     expect(snapshots.closest("tr")).toHaveTextContent("Off");
-    await waitFor(() => expect(snapshots).toBeEnabled());
+    await waitFor(() => expect(snapshots).not.toHaveAttribute("aria-disabled"));
     await user.click(snapshots);
     await applyStaged(user);
     await waitFor(() =>
@@ -150,9 +149,11 @@ describe("a cluster's volume snapshots", () => {
 
   it("cannot be switched on where the cluster's storage is shared", async () => {
     openOptions([k3s], { ...cluster, variables: { storage: "ceph", csi: { datastoreAllocate: true } } });
-    const snapshots = await screen.findByRole("switch", { name: "Volume snapshots" });
-    await waitFor(() => expect(snapshots).toHaveAccessibleDescription(/Unavailable on ceph/u));
-    expect(snapshots).toBeDisabled();
+    const snapshots = await screen.findByRole("button", { name: "Turn on Volume snapshots" });
+    await waitFor(() =>
+      expect(snapshots).toHaveAttribute("data-reason", expect.stringMatching(/Unavailable on ceph/u)),
+    );
+    expect(snapshots).toHaveAttribute("aria-disabled", "true");
   });
 
   it("stay switchable off where the storage no longer takes them", async () => {
@@ -161,7 +162,7 @@ describe("a cluster's volume snapshots", () => {
       variables: { storage: "local-zfs", csi: { volumeSnapshots: true } },
     });
     const user = userEvent.setup({ delay: null });
-    const snapshots = await screen.findByRole("switch", { name: "Volume snapshots" });
+    const snapshots = await screen.findByRole("button", { name: "Turn off Volume snapshots" });
     expect(snapshots.closest("tr")).toHaveTextContent("On, with the cluster's token");
     await user.click(snapshots);
     await applyStaged(user);

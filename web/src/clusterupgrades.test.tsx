@@ -195,7 +195,8 @@ describe("cluster upgrades", () => {
     await user.selectOptions(within(dialog).getByLabelText("Upgrade automatically"), "minor");
     await user.click(within(dialog).getByLabelText("Sat"));
     await user.click(within(dialog).getByLabelText("Mon"));
-    await user.selectOptions(within(dialog).getByLabelText("Time zone"), "Europe/Berlin");
+    await user.clear(within(dialog).getByLabelText("Time zone"));
+    await user.type(within(dialog).getByLabelText("Time zone"), "Europe/Berlin");
     await user.type(within(dialog).getByLabelText("Days of the month"), "32");
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
     expect(within(dialog).getByLabelText("Days of the month")).toHaveAttribute("aria-invalid", "true");

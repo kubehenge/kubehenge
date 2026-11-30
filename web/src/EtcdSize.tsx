@@ -112,6 +112,7 @@ export function EtcdSizeView({
   onChanged: () => void;
 }): JSX.Element | null {
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [actionError, setActionError] = useState<string>();
   const sizes: EtcdSizes | undefined = c.etcd;
   const defragment = async (): Promise<void> => {
@@ -119,6 +120,7 @@ export function EtcdSizeView({
     setActionError(undefined);
     try {
       await api.defragmentEtcd(c.namespace, c.name);
+      setAsking(false);
       onChanged();
     } catch (err) {
       setActionError(errorMessage(err));
@@ -189,16 +191,36 @@ export function EtcdSizeView({
           disabled={busy || !can || sizes === undefined || sizes.requested === true}
           title={can ? undefined : "You cannot change it"}
           reason={reasonOf(c.blocked, "etcdDefrag")}
-          onClick={() => {
-            void defragment();
-          }}
+          onClick={() => setAsking(true)}
         >
-          {sizes?.requested === true ? "Defragmenting…" : "Defragment now"}
+          {sizes?.requested === true ? "Defragmenting…" : "Defragment now…"}
         </GateButton>
         <button type="button" disabled={!can} onClick={() => onEdit("etcd")}>
           Edit limit…
         </button>
       </div>
+      {asking && (
+        <Dialog
+          title="Defragment etcd now"
+          onClose={() => setAsking(false)}
+          onSubmit={() => {
+            void defragment();
+          }}
+          actions={
+            <>
+              <button type="button" onClick={() => setAsking(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="primary" disabled={busy}>
+                Defragment now
+              </button>
+            </>
+          }
+        >
+          <p>Defragments each etcd member in turn. A member answers nothing while it is defragmented.</p>
+          <ErrorBox message={actionError} />
+        </Dialog>
+      )}
     </div>
   );
 }

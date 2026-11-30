@@ -2,6 +2,7 @@ import { Fragment, useEffect, useId, useState, type JSX } from "react";
 
 import { AlertingFields, alertingOf, alertingText, alertingVariable, type AlertingForm } from "./Alerting";
 import { api } from "./api";
+import { backupsOf, backupsText } from "./Backups";
 import { GateButton } from "./blocked";
 import { CertificatesDialog, certificatesOf, certificatesText } from "./Certificates";
 import { ClusterMeshDialog, meshText, runsCilium } from "./ClusterMesh";
@@ -45,7 +46,7 @@ import {
   useHAOffered,
 } from "./Placement";
 import { PodSecurityFields, cisInfo, cisText, enforced, podSecurityOf, podSecurityText } from "./PodSecurity";
-import { TalosDialog, talosOf } from "./Talos";
+import { TalosDialog, offeredReleases, talosOf, talosTargets, useTalosReleases } from "./Talos";
 import type { ChangeRequest, Cluster, NodeOSChoice, OIDCProvider, PodSecurityCheck } from "./types";
 import {
   Dialog,
@@ -119,7 +120,9 @@ export interface OptionRow<A extends string = OptionAction> {
   name?: string;
   /** What the setting does or why it has no Edit, in a few words under its value. */
   note?: string;
-  /** A setting that is on or off, switched in its row instead of through a dialog. */
+  /** Why the row's button is off, shown beside it, such as no newer release to move to. */
+  off?: string;
+  /** A setting that is on or off, turned on or off from its row instead of through a dialog. */
   toggle?: Toggle;
   /** The read the row waits on: shown, loading or failed with a retry, in place of its value. */
   read?: Once<unknown>;
@@ -129,7 +132,7 @@ export interface OptionRow<A extends string = OptionAction> {
 export const optionGroups = ["Nodes", "Network", "Storage", "Add-ons", "Security", "Maintenance"] as const;
 export type OptionGroup = (typeof optionGroups)[number];
 
-/** Toggle is a setting switched in its row: it stages the change, as a dialog's Save does. */
+/** Toggle is a setting turned on or off from its row: it stages the change, as a dialog's Save does. */
 export interface Toggle {
   on: (c: Cluster) => boolean;
   /** The change that switches it, from the cluster as staged so far. */
@@ -564,6 +567,15 @@ export function optionRows<A extends string = never>(
   return rows;
 }
 
+/** backupsRows is the Options view's row of a cluster's backups, where its class offers them. */
+export function backupsRows(c: Cluster, offered: boolean): OptionRow<"backups">[] {
+  const b = backupsOf(c.variables["backups"]);
+  if (!b.enabled && !offered) {
+    return [];
+  }
+  return [{ label: "Backups", value: backupsText(b), group: "Maintenance", action: "backups", name: "backups" }];
+}
+
 /**
  * Options lists what can be set on a cluster after it was created, each with its Edit button, and
  * what a staged change sets each to. more makes the rows of the settings whose dialogs live
@@ -583,7 +595,14 @@ export function Options<A extends string = never>({
   more?: (c: Cluster) => OptionRow<A>[];
 }): JSX.Element {
   const offered = useOffered(c);
+  const talos = useTalosReleases(c.distribution === "talos");
+  const nothingNewer =
+    talos !== undefined && !filled(talos.error) && talosTargets(talosOf(c), offeredReleases(talos)).length === 0;
   const rows = optionRows(c, offered, more?.(c));
+  const talosRow = rows.find((r) => r.action === "talos");
+  if (talosRow !== undefined && nothingNewer) {
+    talosRow.off = "No newer release";
+  }
   const after = staged === undefined ? [] : optionRows(staged, offered, more?.(staged));
   return (
     <div className="option-groups">
@@ -626,32 +645,30 @@ function RowRead({ read }: { read: Once<unknown> }): JSX.Element {
   return read.error === undefined ? <Skeleton rows={1} /> : <ReadError read={read} />;
 }
 
-// RowValue is a row's value, switched in place where it is a switch.
+// RowValue is a row's value, with what a staged change sets it to and what keeps a toggle from turning on.
 function RowValue<A extends string>({
-  label,
   value,
   toggle,
   after,
   at,
 }: {
-  label: string;
   value: string;
   toggle: Toggle | undefined;
   after: string | undefined;
   at: RowAt<A>;
 }): JSX.Element {
-  return toggle === undefined ? (
+  const note = toggle && switchNote(toggle, toggle.on(at.staged ?? at.cluster), toggle.on(at.cluster));
+  return (
     <>
       {value}
       <StagedValue now={value} after={after} />
+      {note !== undefined && <div className="hint">{note}</div>}
     </>
-  ) : (
-    <Switch toggle={toggle} label={label} text={after ?? value} at={at} />
   );
 }
 
 function OptionLine<A extends string>({
-  row: { label, value, note, action, button = "Edit", name = label, toggle, read },
+  row: { label, value, note, off, action, button = "Edit", name = label, toggle, read },
   after,
   at,
 }: {
@@ -659,24 +676,26 @@ function OptionLine<A extends string>({
   after: string | undefined;
   at: RowAt<A>;
 }): JSX.Element {
+  const shown = note ?? off;
   return (
     <tr>
       <th scope="row">{label}</th>
       <td>
         {read === undefined ? (
           <>
-            <RowValue label={label} value={value} toggle={toggle} after={after} at={at} />
-            {note !== undefined && <div className="hint">{note}</div>}
+            <RowValue value={value} toggle={toggle} after={after} at={at} />
+            {shown !== undefined && <div className="hint">{shown}</div>}
           </>
         ) : (
           <RowRead read={read} />
         )}
       </td>
       <td className="row-action">
+        {read === undefined && toggle !== undefined && <ToggleButton toggle={toggle} label={label} at={at} />}
         {read === undefined && action !== undefined && (
           <GateButton
             disabled={!at.can}
-            reason={at.cluster.blocked?.["options"]?.why}
+            reason={off ?? at.cluster.blocked?.["options"]?.why}
             ariaLabel={`${button} ${name}`}
             onClick={() => at.onEdit(action)}
           >
@@ -689,10 +708,10 @@ function OptionLine<A extends string>({
 }
 
 const stay = (): void => {
-  // A switch has no dialog to close: its row shows what it staged.
+  // A toggle has no dialog to close: its row shows what it staged.
 };
 
-// switchNote is what keeps a switch from being turned on, or what turning it on brings.
+// switchNote is what keeps a setting from being turned on, or what turning it on brings.
 function switchNote(toggle: Toggle, on: boolean, was: boolean): string | undefined {
   if (toggle.problem !== undefined && !on) {
     return toggle.problem;
@@ -700,46 +719,33 @@ function switchNote(toggle: Toggle, on: boolean, was: boolean): string | undefin
   return on && !was ? toggle.consequence : undefined;
 }
 
-// Switch turns a setting on or off in its row, staged with the page's other changes.
-function Switch<A extends string>({
+// ToggleButton turns a setting on or off, staged with the page's other changes.
+function ToggleButton<A extends string>({
   toggle,
   label,
-  text: shown,
   at: { cluster: c, staged, can },
 }: {
   toggle: Toggle;
   label: string;
-  text: string;
   at: RowAt<A>;
 }): JSX.Element {
   const { busy, error, send } = useChange(c, stay);
-  const hint = useId();
   const from = staged ?? c;
   const on = toggle.on(from);
   const refused = toggle.problem !== undefined && !on;
-  const note = switchNote(toggle, on, toggle.on(c));
+  const verb = on ? "Turn off" : "Turn on";
   return (
     <>
-      <label className={on === toggle.on(c) ? "switch" : "switch switch-staged"}>
-        <input
-          type="checkbox"
-          role="switch"
-          aria-checked={on}
-          aria-label={label}
-          aria-describedby={note === undefined ? undefined : hint}
-          checked={on}
-          disabled={!can || busy || refused}
-          onChange={(e) => {
-            void send(toggle.request(from, e.target.checked));
-          }}
-        />
-        <span>{shown}</span>
-      </label>
-      {note !== undefined && (
-        <span className="hint" id={hint}>
-          {note}
-        </span>
-      )}
+      <GateButton
+        disabled={!can || busy}
+        reason={refused ? toggle.problem : c.blocked?.["options"]?.why}
+        ariaLabel={`${verb} ${label}`}
+        onClick={() => {
+          void send(toggle.request(from, !on));
+        }}
+      >
+        {verb}
+      </GateButton>
       {error !== undefined && (
         <span className="field-error" role="alert">
           {error}

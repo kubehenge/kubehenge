@@ -1,6 +1,5 @@
 import { autoscalerText, poolText } from "./Autoscaling";
-import { backupsRows } from "./Backups";
-import { everything, optionRows, type OptionRow } from "./ClusterOptions";
+import { backupsRows, everything, optionRows, type OptionRow } from "./ClusterOptions";
 import { etcdSnapshotsRows } from "./EtcdSnapshots";
 import { nodeCustomisationChanges, nodeCustomisationOf } from "./node-customisation";
 import { timeoutsText } from "./NodeTimeouts";

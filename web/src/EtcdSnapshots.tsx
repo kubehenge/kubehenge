@@ -14,7 +14,7 @@ import {
   volumeTarget,
   type OfferedTarget,
 } from "./Backups";
-import { GateButton, reasonOf } from "./blocked";
+import { GateButton, Reason, reasonOf } from "./blocked";
 import type { OptionRow } from "./ClusterOptions";
 import { CredentialField } from "./CredentialField";
 import { RemovedSnapshots } from "./RemovedSnapshots";
@@ -474,6 +474,7 @@ export function EtcdSnapshotsView({
   const noRead = error === undefined ? undefined : "Snapshots not read.";
   const noSnapshot = noRead ?? (v.canSnapshot ? undefined : `Taking snapshots needs VM.Allocate on pool ${pool}.`);
   const noRestore = v.canRestore ? undefined : `Download and restore need Sys.Modify on pool ${pool}.`;
+  const snapshotWhy = reasonOf(c.blocked, "etcdSnapshot") ?? noSnapshot;
   const take = async (): Promise<void> => {
     setBusy(true);
     setActionError(undefined);
@@ -496,31 +497,31 @@ export function EtcdSnapshotsView({
         {filled(v.message) && <p className="warning">{v.message}</p>}
         <div className="actions">
           {v.enabled ? (
-            <GateButton
-              type="button"
-              disabled={busy || !v.canSnapshot || v.requested || v.restoring || noRead !== undefined}
-              title={noSnapshot}
-              reason={reasonOf(c.blocked, "etcdSnapshot")}
-              onClick={() => {
-                void take();
-              }}
-            >
-              {v.requested ? "Taking snapshot…" : "Take snapshot"}
-            </GateButton>
+            <>
+              <GateButton
+                type="button"
+                disabled={busy || v.requested || v.restoring}
+                reason={snapshotWhy}
+                onClick={() => {
+                  void take();
+                }}
+              >
+                {v.requested ? "Taking snapshot…" : "Take snapshot"}
+              </GateButton>
+              <Reason block={snapshotWhy === undefined ? undefined : { why: snapshotWhy }} />
+            </>
           ) : (
             <button type="button" disabled={!can} onClick={() => onEdit("etcdSnapshots")}>
               Set up snapshots…
             </button>
           )}
         </div>
-        {v.enabled && noSnapshot !== undefined && <p className="muted">{noSnapshot}</p>}
         <ErrorBox message={actionError} />
         <ReadError read={read} />
+        {(v.enabled || v.snapshots.length > 0) && (
+          <SnapshotsTable cluster={c} view={v} noRestore={noRestore} onRestore={setRestoring} />
+        )}
       </div>
-
-      {(v.enabled || v.snapshots.length > 0) && (
-        <SnapshotsTable cluster={c} view={v} noRestore={noRestore} onRestore={setRestoring} />
-      )}
 
       <RemovedSnapshots namespace={c.namespace} />
 
@@ -643,9 +644,7 @@ function SnapshotsTable({
   onRestore: (s: EtcdSnapshot) => void;
 }): JSX.Element {
   return (
-    <div className="box scroll">
-      <h3>Snapshots</h3>
-      <p className="muted">Pick one to restore etcd from.</p>
+    <div className="scroll">
       <table className="grid stack">
         <thead>
           <tr>

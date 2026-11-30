@@ -135,12 +135,12 @@ describe("a read made once that failed", () => {
     };
     renderRoutes(routes, <App />);
     const restore = await screen.findByRole("button", { name: "Restore b1" });
-    expect(restore).toBeEnabled();
+    expect(restore).not.toHaveAttribute("aria-disabled");
     routes["GET /api/clusters/default/web/backups"] = unreadable;
     await readAgain();
     await expect(screen.findByText("Backups not read.")).resolves.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Restore b1" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Restore b1" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("button", { name: "Restore b1" })).toHaveAttribute("title", "Backups not read.");
-    expect(screen.getByRole("button", { name: "Delete b1" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete b1" })).toHaveAttribute("aria-disabled", "true");
   });
 });

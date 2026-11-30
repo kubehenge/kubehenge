@@ -54,8 +54,8 @@ func (o *clusterOptions) restoreCommand() *cobra.Command {
 		Use:   "restore NAME --backup BACKUP",
 		Short: "Bring back a finished backup into a cluster",
 		Long: `Bring back a finished backup into the cluster, as the interface's Restore does. It brings back
-everything in the backup unless --namespaces, --kinds or their --skip forms narrow it. What the
-cluster still has is kept as it is: to replace a namespace, delete it first.`,
+everything in the backup unless --namespaces, --kinds or their --skip forms narrow it. "backups list"
+shows the backups to choose from. What the cluster still has is kept as it is: to replace a namespace, delete it first.`,
 		Example: `  kubehenge cluster restore web --backup kubehenge-x7k2p
   kubehenge cluster restore web --backup kubehenge-x7k2p --namespaces shop --without-volumes`,
 		Args: argsSay(cobra.ExactArgs(1), clusterNameArg),
