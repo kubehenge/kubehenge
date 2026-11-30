@@ -73,11 +73,11 @@ func blockedLine(address string, how reached, err error, arp neighbour, vmStatus
 	case reachedUp:
 		return ""
 	case reachedRefused:
-		return fmt.Sprintf("Node %s refused a connection on port %s. The host answers, so Talos is not up yet or something blocks the port.", address, talosPort)
+		return fmt.Sprintf("Node %s is reachable, but it refused a connection on port %s. The address answers and the port is closed, so Talos is not up yet or something blocks the port.", address, talosPort)
 	case reachedNoRoute:
-		seen = "no route to host on port " + talosPort
+		seen = "cannot be reached at all (no route to host on port " + talosPort + ")"
 	case reachedTimeout:
-		seen = fmt.Sprintf("no answer on port %s within %d seconds, so traffic is dropped on the way", talosPort, probeTimeout/time.Second)
+		seen = fmt.Sprintf("cannot be reached at all (no answer on port %s within %d seconds, so traffic is dropped on the way)", talosPort, probeTimeout/time.Second)
 	case reachedOther:
 		seen = "could not connect on port " + talosPort + ": " + err.Error()
 	}
