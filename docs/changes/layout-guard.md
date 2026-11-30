@@ -1,6 +1,6 @@
 ### Changed
 
-- **Narrow windows:** The Runs drawer covers the whole page below 1100px, and the backups and templates tables fit their cards.
+- **Narrow windows:** The Runs drawer covers the whole page below 1100px and closes with Escape. The backups, templates, machines and nodes tables fit their cards and drop their least useful columns in a narrower window.
 
 ### Internal
 

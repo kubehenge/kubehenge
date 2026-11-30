@@ -4143,6 +4143,13 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   }
 }
 
+/* Between a phone and a wide window the columns that only add detail drop out, so the table fits its card and keeps the name, the state and the row's menu. Each is on the card of a phone. */
+@container grid (481px <= width < 1000px) {
+  .grid.stack-wide :is(th, td).lesser {
+    display: none;
+  }
+}
+
 /* A VM's use beside its figure: a line for the last hour's CPU, a bar for memory. The figure drops
    under the line or bar before its column outgrows the table. */
 .use {

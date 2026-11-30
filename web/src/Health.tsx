@@ -742,7 +742,7 @@ function NodeRow({
       <td data-label="Kubelet">
         <BreakableText text={n.kubelet ?? ""} />
       </td>
-      <td data-label="Up" className="nowrap">
+      <td data-label="Up" className="nowrap lesser">
         {vm !== undefined && vm.status === "running" ? uptime(vm.uptime) : (vm?.status ?? "")}
       </td>
     </tr>
@@ -775,7 +775,7 @@ function Nodes({ health: h }: { health: ClusterHealth }): JSX.Element {
             <th>Memory</th>
             <th>Pods</th>
             <th>Kubelet</th>
-            <th>Up</th>
+            <th className="lesser">Up</th>
           </tr>
         </thead>
         <tbody>
