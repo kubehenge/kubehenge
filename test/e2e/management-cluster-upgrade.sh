@@ -63,11 +63,12 @@ new_k3s=$(sed -n 's/^ *k3s *= *"\(v[0-9][^"]*\)"/\1/p' "$(dirname "$0")/../../ma
 new_ipam=$(sed -n 's/^ *ipam_in_cluster *= *"\(v[0-9][^"]*\)"/\1/p' "$(dirname "$0")/../../management-cluster/versions.tf")
 new_helm=$(sed -n 's/^ *helm_addon *= *"\(v[0-9][^"]*\)"/\1/p' "$(dirname "$0")/../../management-cluster/versions.tf")
 
-# provider_at <provider name> <version>: whether every provider of that name, of any kind, has that
+# provider_at <provider name> <version>: fails unless every provider of that name, of any kind, has that
 # version installed. Kubeadm's, rke2's and k3s's bootstrap and control-plane providers are two each.
 provider_at() {
-    kubectl get "${provider_kinds}" --all-namespaces -o json |
-        jq -e --arg n "$1" --arg v "$2" '[.items[] | select(.metadata.name == $n)] | length > 0 and all(.[]; .status.installedVersion == $v)' > /dev/null
+    pa_json=$(kubectl get "${provider_kinds}" --all-namespaces -o json)
+    printf '%s' "${pa_json}" | jq -e --arg n "$1" --arg v "$2" '[.items[] | select(.metadata.name == $n)] | length > 0 and all(.[]; .status.installedVersion == $v)' > /dev/null ||
+        fail "$1 is not at $2"
 }
 
 step "apply the older versions"
@@ -80,10 +81,10 @@ cluster_api=$(installed_version cluster-api)
 [ "${cluster_api}" = v1.13.7 ] || fail "Cluster API is ${cluster_api}, not v1.13.7"
 capmox=$(installed_version proxmox)
 [ "${capmox}" = v0.9.0 ] || fail "capmox is ${capmox}, not v0.9.0"
-provider_at rke2 v0.27.2 || fail 'rke2 is not at v0.27.2'
-provider_at k3s v0.5.0 || fail 'k3s is not at v0.5.0'
-provider_at in-cluster v1.1.0 || fail 'the in-cluster IPAM provider is not at v1.1.0'
-provider_at helm v0.6.4 || fail 'the Add-on Provider for Helm is not at v0.6.4'
+provider_at rke2 v0.27.2
+provider_at k3s v0.5.0
+provider_at in-cluster v1.1.0
+provider_at helm v0.6.4
 # No cluster uses a distribution, so Kubehenge's controller keeps its providers scaled to zero; the
 # kubeadm ones move to the new Cluster API release below and must stay at zero through it.
 classes="kubehenge-kubeadm kubehenge-rke2 kubehenge-k3s"
@@ -109,8 +110,9 @@ upgraded_promptly() {
         kubectl get "${provider_kinds}" --all-namespaces -o json |
             jq -r --arg n "${up_name}" '.items[] | select(.metadata.name == $n) | [.kind, .metadata.namespace, .metadata.name, .spec.version] | @tsv' |
             while IFS="$(printf '\t')" read -r up_kind up_ns up_n up_version; do
-                up_stored=$(kubectl -n "${up_ns}" get configmap "$(printf '%s' "${up_kind}" | tr '[:upper:]' '[:lower:]')-${up_n}-${up_version}" \
-                    -o jsonpath='{.metadata.creationTimestamp}') || fail "no manifests ConfigMap for ${up_kind} ${up_n} ${up_version}"
+                up_cm="$(printf '%s' "${up_kind}" | tr '[:upper:]' '[:lower:]')-${up_n}-${up_version}"
+                up_stored=$(kubectl -n "${up_ns}" get configmap "${up_cm}" -o jsonpath='{.metadata.creationTimestamp}') ||
+                    fail "no manifests ConfigMap for ${up_kind} ${up_n} ${up_version}"
                 up_seen=$(awk -F '\t' -v k="${up_kind}" -v n="${up_n}" -v v="${up_version}" '$1 == k && $2 == n && $3 == v { print $4; exit }' "${work}/versions.tsv")
                 [ -n "${up_seen}" ] || fail "${up_kind} ${up_n} was never seen at ${up_version} during the upgrade"
                 up_took=$((up_seen - $(date -d "${up_stored}" +%s)))
@@ -149,11 +151,11 @@ capmox=$(installed_version proxmox)
 [ "${capmox}" = "${new_capmox}" ] || fail "capmox is ${capmox}, not ${new_capmox}"
 upgraded_promptly cluster-api kubeadm proxmox rke2 k3s in-cluster helm
 # The ones of distributions no cluster uses are scaled to zero, and upgrade all the same.
-provider_at rke2 "${new_rke2}" || fail "rke2 is not at ${new_rke2}"
-provider_at k3s "${new_k3s}" || fail "k3s is not at ${new_k3s}"
-provider_at kubeadm "${new_cluster_api}" || fail "the kubeadm providers are not at ${new_cluster_api}"
-provider_at in-cluster "${new_ipam}" || fail "the in-cluster IPAM provider is not at ${new_ipam}"
-provider_at helm "${new_helm}" || fail "the Add-on Provider for Helm is not at ${new_helm}"
+provider_at rke2 "${new_rke2}"
+provider_at k3s "${new_k3s}"
+provider_at kubeadm "${new_cluster_api}"
+provider_at in-cluster "${new_ipam}"
+provider_at helm "${new_helm}"
 check_capmox_privileges
 
 step destroy
