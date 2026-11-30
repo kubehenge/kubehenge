@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -66,9 +67,26 @@ func TestWaitingPodsNamesAtMostMaxWaits(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got := waitingPods(t.Context(), kube)
+	got, _ := waitingPods(t.Context(), kube)
 	if len(got) != maxWaits+1 || got[0] != "Pod kubehenge-system/p00 failed: evicted" || got[maxWaits] != "and more" {
 		t.Errorf("waitingPods = %q", got)
+	}
+}
+
+func TestWaitingPodsAddsTheEndOfAFailedContainersLog(t *testing.T) {
+	t.Parallel()
+	kube := fake.NewClientset()
+	failed := pod("wait-for-providers-rs9vv", &corev1.PodStatus{Phase: corev1.PodFailed, ContainerStatuses: []corev1.ContainerStatus{{
+		Name: "wait", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1}},
+	}}})
+	if _, err := kube.CoreV1().Pods(failed.Namespace).Create(t.Context(), failed, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	got, reason := waitingPods(t.Context(), kube)
+	// The fake clientset serves the text "fake logs" for every log.
+	want := []string{"Pod kubehenge-system/wait-for-providers-rs9vv failed: ", "  wait: fake logs"}
+	if !slices.Equal(got, want) || reason != "fake logs" {
+		t.Errorf("waitingPods = %q, %q, want %q", got, reason, want)
 	}
 }
 
