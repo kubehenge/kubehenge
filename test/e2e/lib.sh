@@ -130,6 +130,12 @@ check_kubehenge() {
     done
 }
 
+# check_management_restricted_pods: the management cluster's pods are all restricted, except kube-system's,
+# which Talos exempts and which holds the CSI plugin's node pods and Talos's own.
+check_management_restricted_pods() {
+    check_restricted_pods "${KUBECONFIG}" kube-system
+}
+
 # netpol_probe <namespace> <name> [labels]: an agnhost pod that only waits, at Pod Security's
 # restricted level. The overrides merge into the container by its name, which kubectl run gives
 # the pod's.

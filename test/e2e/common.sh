@@ -97,6 +97,25 @@ until_true() {
     done
 }
 
+# check_restricted_pods <kubeconfig> [namespace...]: no pod of the cluster falls short of Pod Security's
+# restricted level. The server's dry run of that level on every namespace warns once for each
+# namespace whose pods fall short, naming a pod and the fields. A namespace labelled with an enforce
+# level of its own below restricted may fall short, and so may those listed, the ones the cluster
+# exempts. The failure holds the warnings of every other.
+check_restricted_pods() {
+    kubeconfig=$1
+    shift
+    allowed=$(kubectl --kubeconfig "${kubeconfig}" get namespaces \
+        -l 'pod-security.kubernetes.io/enforce,pod-security.kubernetes.io/enforce!=restricted' -o jsonpath='{.items[*].metadata.name}')
+    warnings=$(kubectl --kubeconfig "${kubeconfig}" label --dry-run=server --overwrite namespaces --all \
+        pod-security.kubernetes.io/enforce=restricted 2>&1 > /dev/null)
+    falling_short=$(printf '%s\n' "${warnings}" | awk -v allowed=" ${allowed} $* " '
+        /^Warning: existing pods in namespace "/ { split($0, q, "\""); ns = q[2]; skip = index(allowed, " " ns " ") > 0; if (!skip) print "namespace " ns; next }
+        /^Warning: / && ns != "" && !skip { sub(/^Warning: /, "  pod "); print }')
+    [ -z "${falling_short}" ] || fail "pods short of Pod Security's restricted level (a namespace is labelled below it only where a pod needs more):
+${falling_short}"
+}
+
 # webhook_retried <command...>: runs a write to the API, again with until_true's pauses for up to
 # KUBEHENGE_E2E_WEBHOOK_WAIT seconds (300) while the API server cannot get an admission webhook's
 # answer, as while the webhook's pod restarts. Any other failure, a webhook's refusal among them,
