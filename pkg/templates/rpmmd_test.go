@@ -1,0 +1,266 @@
+package templates
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/ProtonMail/go-crypto/openpgp"
+	"github.com/ProtonMail/go-crypto/openpgp/armor"
+)
+
+// fixturePackage is a package of a fixture repository.
+type fixturePackage struct {
+	name, version, release    string
+	provides, requires, files []string
+	content                   string
+}
+
+func (f fixturePackage) xml(sum string) string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, `<package type="rpm"><name>%s</name><arch>x86_64</arch><version epoch="0" ver="%s" rel="%s"/>`, f.name, f.version, f.release)
+	fmt.Fprintf(&sb, `<checksum type="sha256" pkgid="YES">%s</checksum><size package="%d" installed="1" archive="1"/>`, sum, len(f.content))
+	fmt.Fprintf(&sb, `<location xml:base="https://elsewhere.example/" href="Packages/%s-%s-%s.x86_64.rpm"/><format>`, f.name, f.version, f.release)
+	sb.WriteString("<rpm:provides>")
+	for _, p := range append([]string{f.name}, f.provides...) {
+		fmt.Fprintf(&sb, `<rpm:entry name="%s"/>`, p)
+	}
+	sb.WriteString("</rpm:provides><rpm:requires>")
+	for _, r := range f.requires {
+		fmt.Fprintf(&sb, `<rpm:entry name="%s"/>`, r)
+	}
+	sb.WriteString("</rpm:requires>")
+	for _, file := range f.files {
+		fmt.Fprintf(&sb, "<file>%s</file>", file)
+	}
+	sb.WriteString("</format></package>")
+	return sb.String()
+}
+
+// fixtureRepo serves packages as a signed rpm-md repository, and gives its repository, the signing
+// key and what a test can break.
+type fixtureRepo struct {
+	repo       *rpmRepo
+	entity     *openpgp.Entity
+	server     *httptest.Server
+	badPrimary bool
+}
+
+func newFixtureRepo(t *testing.T, signed bool, packages ...fixturePackage) *fixtureRepo {
+	t.Helper()
+	entity, err := openpgp.NewEntity("fixture", "", "fixture@example.invalid", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var key bytes.Buffer
+	w, err := armor.Encode(&key, openpgp.PublicKeyType, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = entity.Serialize(w); err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Close()
+	files := map[string][]byte{}
+	var primary bytes.Buffer
+	primary.WriteString(`<?xml version="1.0"?><metadata xmlns="http://linux.duke.edu/metadata/common" xmlns:rpm="http://linux.duke.edu/metadata/rpm">`)
+	for _, p := range packages {
+		rpm := []byte(p.content)
+		files[fmt.Sprintf("/Packages/%s-%s-%s.x86_64.rpm", p.name, p.version, p.release)] = rpm
+		primary.WriteString(p.xml(sha256Hex(rpm)))
+	}
+	primary.WriteString("</metadata>")
+	var zipped bytes.Buffer
+	zw := gzip.NewWriter(&zipped)
+	_, _ = zw.Write(primary.Bytes())
+	_ = zw.Close()
+	repomd := fmt.Sprintf(`<repomd xmlns="http://linux.duke.edu/metadata/repo"><data type="primary"><checksum type="sha256">%s</checksum><location href="repodata/primary.xml.gz"/></data></repomd>`, sha256Hex(zipped.Bytes()))
+	files["/repodata/repomd.xml"] = []byte(repomd)
+	files["/repodata/primary.xml.gz"] = zipped.Bytes()
+	var sig bytes.Buffer
+	if err = openpgp.ArmoredDetachSign(&sig, entity, strings.NewReader(repomd), nil); err != nil {
+		t.Fatal(err)
+	}
+	files["/repodata/repomd.xml.asc"] = sig.Bytes()
+	f := &fixtureRepo{entity: entity}
+	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, ok := files[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		if f.badPrimary && strings.HasSuffix(r.URL.Path, "primary.xml.gz") {
+			b = append(append([]byte{}, b...), 0)
+		}
+		_, _ = w.Write(b)
+	}))
+	t.Cleanup(f.server.Close)
+	f.repo = &rpmRepo{
+		id: "fixture", url: f.server.URL, key: key.String(),
+		fingerprints: []string{fingerprint(entity)}, signedMetadata: signed,
+	}
+	return f
+}
+
+func poolOf(t *testing.T, repo *fixtureRepo) *pool {
+	t.Helper()
+	pkgs, err := (&Sources{HTTP: http.DefaultClient}).readRepo(context.Background(), repo.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newPool(pkgs)
+}
+
+func names(pkgs []*rpmPackage) string {
+	var out []string
+	for _, p := range pkgs {
+		out = append(out, p.name+"-"+p.version)
+	}
+	return strings.Join(out, " ")
+}
+
+func TestResolveNewestAndDependencies(t *testing.T) {
+	repo := newFixtureRepo(t, true,
+		fixturePackage{name: "app", version: "1.9", release: "1", requires: []string{"libx.so.1()(64bit)", "rpmlib(PayloadIsZstd)", "/usr/bin/tool"}},
+		fixturePackage{name: "app", version: "1.10", release: "1", requires: []string{"libx.so.1()(64bit)", "rpmlib(PayloadIsZstd)", "/usr/bin/tool"}},
+		fixturePackage{name: "libx", version: "2", release: "1", provides: []string{"libx.so.1()(64bit)"}},
+		fixturePackage{name: "tools", version: "3", release: "1", files: []string{"/usr/bin/tool"}},
+	)
+	got, err := poolOf(t, repo).resolve([]string{"app"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "app-1.10 libx-2 tools-3"; names(got) != want {
+		t.Errorf("resolved %s, want %s", names(got), want)
+	}
+}
+
+func TestResolvePinnedVersion(t *testing.T) {
+	repo := newFixtureRepo(t, false,
+		fixturePackage{name: "kubelet", version: "1.35.1", release: "1"},
+		fixturePackage{name: "kubelet", version: "1.35.2", release: "1"},
+	)
+	got, err := poolOf(t, repo).resolve([]string{"kubelet"}, map[string]string{"kubelet": "1.35.1"})
+	if err != nil || names(got) != "kubelet-1.35.1" {
+		t.Errorf("resolved %s, %v", names(got), err)
+	}
+	if _, err = poolOf(t, repo).resolve([]string{"kubelet"}, map[string]string{"kubelet": "1.36.0"}); err == nil {
+		t.Error("a version the repository lacks was resolved")
+	}
+}
+
+func TestResolveMissingProvider(t *testing.T) {
+	repo := newFixtureRepo(t, false,
+		fixturePackage{name: "app", version: "1", release: "1", requires: []string{"libgone.so.1()(64bit)"}},
+	)
+	if _, err := poolOf(t, repo).resolve([]string{"app"}, nil); err == nil || !strings.Contains(err.Error(), "libgone") {
+		t.Errorf("a requirement nothing provides: %v", err)
+	}
+	if _, err := poolOf(t, repo).resolve([]string{"nothing"}, nil); err == nil {
+		t.Error("a package the repository lacks was resolved")
+	}
+}
+
+func TestResolveRichDependency(t *testing.T) {
+	repo := newFixtureRepo(t, false,
+		fixturePackage{name: "app", version: "1", release: "1", requires: []string{"(libx >= 2 or liby)", "(policy if selinux)"}},
+		fixturePackage{name: "libx", version: "2", release: "1"},
+		fixturePackage{name: "liby", version: "9", release: "1"},
+	)
+	got, err := poolOf(t, repo).resolve([]string{"app"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "app-1 libx-2"; names(got) != want {
+		t.Errorf("resolved %s, want %s", names(got), want)
+	}
+}
+
+func TestRepositorySignatureIsChecked(t *testing.T) {
+	repo := newFixtureRepo(t, true, fixturePackage{name: "app", version: "1", release: "1"})
+	src := &Sources{HTTP: http.DefaultClient}
+	if _, err := src.readRepo(context.Background(), repo.repo); err != nil {
+		t.Fatalf("a signed repository: %v", err)
+	}
+	other := newFixtureRepo(t, true, fixturePackage{name: "app", version: "1", release: "1"})
+	repo.repo.key, repo.repo.fingerprints = other.repo.key, other.repo.fingerprints
+	if _, err := src.readRepo(context.Background(), repo.repo); err == nil {
+		t.Error("a repository signed by another key was accepted")
+	}
+}
+
+func TestMetadataChecksumIsChecked(t *testing.T) {
+	repo := newFixtureRepo(t, false, fixturePackage{name: "app", version: "1", release: "1"})
+	repo.badPrimary = true
+	if _, err := (&Sources{HTTP: http.DefaultClient}).readRepo(context.Background(), repo.repo); err == nil {
+		t.Error("primary metadata that does not match repomd.xml was accepted")
+	}
+}
+
+func TestPackageChecksumIsChecked(t *testing.T) {
+	repo := newFixtureRepo(t, false, fixturePackage{name: "app", version: "1", release: "1", content: "rpm"})
+	src := &Sources{HTTP: http.DefaultClient}
+	pkgs, err := src.readRepo(context.Background(), repo.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err = src.download(context.Background(), pkgs[0], dir); err != nil {
+		t.Fatalf("a package: %v", err)
+	}
+	pkgs[0].sha256 = strings.Repeat("0", 64)
+	if err = src.download(context.Background(), pkgs[0], dir); err == nil {
+		t.Error("a package that does not match its checksum was accepted")
+	}
+}
+
+func TestWriteRepoMetadataReadsBack(t *testing.T) {
+	repo := newFixtureRepo(t, false,
+		fixturePackage{name: "app", version: "1", release: "1", requires: []string{"libx"}, content: "rpm"},
+		fixturePackage{name: "libx", version: "2", release: "1", content: "rpm"},
+	)
+	src := &Sources{HTTP: http.DefaultClient}
+	pkgs, err := src.readRepo(context.Background(), repo.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err = writeRepoMetadata(root, pkgs); err != nil {
+		t.Fatal(err)
+	}
+	primary, err := os.ReadFile(filepath.Join(root, "repodata", "primary.xml.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := parsePrimary(&rpmRepo{id: "medium"}, primary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(back) != 2 || back[0].href != "Packages/app-1-1.x86_64.rpm" || back[0].sha256 != pkgs[0].sha256 {
+		t.Errorf("the medium's package list is %+v", back)
+	}
+	if strings.Contains(string(primary), "elsewhere.example") {
+		t.Error("the medium's list points to the repository it was made from")
+	}
+}
+
+func TestRpmvercmp(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want int
+	}{
+		{"1.10", "1.9", 1}, {"1.0", "1.0", 0}, {"1.0a", "1.0", 1}, {"1.0~rc1", "1.0", -1},
+		{"1.0^git1", "1.0", 1}, {"2", "10", -1}, {"1.0", "1.0.1", -1}, {"a", "1", -1}, {"007", "7", 0},
+	} {
+		if got := rpmvercmp(c.a, c.b); got != c.want {
+			t.Errorf("rpmvercmp(%q, %q) = %d, want %d", c.a, c.b, got, c.want)
+		}
+	}
+}
