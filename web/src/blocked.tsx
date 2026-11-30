@@ -21,7 +21,11 @@ export const reasonOf = (blocked: Blocked | undefined, action: string): string |
 export const anyBlocked = (blocked: Blocked | undefined): boolean =>
   blocked !== undefined && Object.keys(blocked).length > 0;
 
-/** GateButton is a button that is off, with the reason as its title and description, where there is one. */
+/**
+ * GateButton is a button that is off for a reason, which shows as its dashed look and as a tip on hover
+ * and on focus. The button stays in the keyboard's reach so that the reason can be read, and a click
+ * does nothing. A button with no reason that is off keeps the quiet look.
+ */
 export function GateButton({
   reason,
   type = "button",
@@ -41,14 +45,17 @@ export function GateButton({
   onClick?: () => void;
   children: ReactNode;
 }): JSX.Element {
+  const off = reason !== undefined;
   return (
     <button
-      type={type}
+      type={off ? "button" : type}
       className={className}
-      disabled={disabled === true || reason !== undefined}
+      disabled={disabled === true}
+      aria-disabled={off ? true : undefined}
+      data-reason={reason}
       title={reason ?? title}
       aria-label={ariaLabel}
-      onClick={onClick}
+      onClick={off ? undefined : onClick}
     >
       {children}
     </button>

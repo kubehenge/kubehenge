@@ -1023,6 +1023,8 @@ export interface ClusterBackups {
   /** False while Velero cannot be read, with the reason in message. */
   reachable: boolean;
   message?: string;
+  /** The actions Velero's not answering keeps from starting now. */
+  blocked?: Blocked;
   /** The backup location's phase: Available once Velero reaches the target. */
   location?: string;
   locationMessage?: string;

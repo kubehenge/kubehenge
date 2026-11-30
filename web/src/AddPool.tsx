@@ -1,5 +1,6 @@
 import { useState, type JSX } from "react";
 
+import { GateButton, reasonOf } from "./blocked";
 import { machineMinimums } from "./create-form";
 import { MachineFields, sizeOf } from "./MachineFields";
 import { whole } from "./network";
@@ -95,5 +96,24 @@ export function AddPoolDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
       <NodeSettingsFields value={nodes} onChange={setNodes} />
       <ErrorBox message={error} />
     </Dialog>
+  );
+}
+
+/** AddPoolButton opens the add-pool dialog, and says why it cannot while the cluster is not open to it. */
+export function AddPoolButton({
+  cluster: c,
+  can,
+  why,
+  onClick,
+}: {
+  cluster: Cluster;
+  can: boolean;
+  why: string | undefined;
+  onClick: () => void;
+}): JSX.Element {
+  return (
+    <GateButton className="primary" disabled={!can} reason={reasonOf(c.blocked, "addPool") ?? why} onClick={onClick}>
+      Add pool…
+    </GateButton>
   );
 }

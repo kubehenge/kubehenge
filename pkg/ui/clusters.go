@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -183,11 +184,16 @@ func (s *Server) classes(w http.ResponseWriter, r *http.Request, u user) {
 		s.kubeError(w, r, err)
 		return
 	}
+	created := s.createBlock(r, u)
 	views := []classView{}
 	for i := range list.Items {
 		c := &list.Items[i]
 		if dist, ok := distribution(c.Name); ok {
-			views = append(views, s.classView(r.Context(), c, dist))
+			v := s.classView(r.Context(), c, dist)
+			if created.Why != "" {
+				v.Blocked = map[string]block{actionCreate: created}
+			}
+			views = append(views, v)
 		}
 	}
 	slices.SortFunc(views, func(a, b classView) int { return strings.Compare(a.Name, b.Name) })
@@ -515,7 +521,7 @@ func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, m
 		Pool:         pool,
 		Pods:         c.Spec.ClusterNetwork.Pods.CIDRBlocks,
 		Services:     c.Spec.ClusterNetwork.Services.CIDRBlocks,
-		Blocked:      clusterBlocks(c),
+		Blocked:      clusterBlocks(c, s.now()),
 		Allowed:      allowedView{Change: ours && privs.Has(privChange), Kubeconfig: ours && privs.Has(privKubeconfig)},
 	}
 	if nodes := c.Annotations[provisioner.VolumeNodesAnnotation]; nodes != "" {
@@ -944,6 +950,9 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 	defer cancel()
 	ctx = context.WithValue(ctx, nodesReadKey{}, &nodesRead{})
 	r = r.WithContext(ctx)
+	if s.refuseCreate(w, r, u) {
+		return
+	}
 	var req createRequest
 	if !readJSON(w, r, &req) {
 		return
@@ -1420,6 +1429,10 @@ func (s *Server) prepareChange(w http.ResponseWriter, r *http.Request, u user, r
 	if !unchangedSince(w, r, c) {
 		return nil, false
 	}
+	// Pausing is how a cluster that is rolling out is stopped, so it is the one change that waits for nothing.
+	if !onlyPauses(req) && s.refuseWhileChanging(w, c) {
+		return nil, false
+	}
 	before := c.DeepCopy()
 	// The names stand for the pools of this read, which a retry after a conflict reads afresh.
 	named := *req
@@ -1509,6 +1522,13 @@ func (s *Server) changeCluster(w http.ResponseWriter, r *http.Request, u user) {
 	c, access := ch.c, ch.access
 	s.Log.InfoContext(r.Context(), "changed cluster", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "settings", strings.Join(settings, ", "))
 	writeJSON(w, http.StatusOK, s.view(c, access.path, access.held, u.namespaces))
+}
+
+// onlyPauses tells whether a change asks for nothing but pausing or resuming.
+func onlyPauses(req *changeRequest) bool {
+	rest := *req
+	rest.Paused = nil
+	return reflect.DeepEqual(rest, changeRequest{})
 }
 
 // applyTopology sets the version and the replicas a change asks for, or says what is wrong with
@@ -1697,6 +1717,9 @@ func (s *Server) deleteCluster(w http.ResponseWriter, r *http.Request, u user) {
 	if !ok {
 		return
 	}
+	if s.refuseWhileChanging(w, c) {
+		return
+	}
 	var req confirmRequest
 	if !readJSON(w, r, &req) || !confirmed(w, c, req.Confirm) {
 		return
@@ -1800,6 +1823,9 @@ func addonChangesOf(c *clusterv1.Cluster) *provisioner.AddonChangesStatus {
 func (s *Server) applyAddonChanges(w http.ResponseWriter, r *http.Request, u user) {
 	c, _, ok := s.cluster(w, r, u, privChange)
 	if !ok {
+		return
+	}
+	if s.refuseWhileChanging(w, c) {
 		return
 	}
 	patch := fmt.Appendf(nil, `{"metadata":{"annotations":{%q:%q}}}`, provisioner.ApplyAddonChangesAnnotation, s.now().UTC().Format(time.RFC3339))

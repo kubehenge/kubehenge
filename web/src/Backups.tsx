@@ -821,9 +821,11 @@ export function BackupsView({
     );
   }
 
-  const refused = refusals(v, poolName(c.pool), c.blocked);
+  // What waits on the cluster, then on Velero's answering.
+  const waits = { ...v.blocked, ...c.blocked };
+  const refused = refusals(v, poolName(c.pool), waits);
   const { noRestore, noDelete } = refused;
-  const noBackUp = c.blocked?.["backUp"]?.why ?? (error === undefined ? refused.noBackUp : unreadBackups);
+  const noBackUp = waits["backUp"]?.why ?? (error === undefined ? refused.noBackUp : unreadBackups);
   // One refusal at a time, the first that applies, so the reasons do not stack.
   const refusal = [noBackUp, noRestore, noDelete].find((why) => filled(why));
   const backUp = async (): Promise<void> => {
