@@ -12,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/util/retry"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/cluster-api/util/annotations"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -62,6 +63,9 @@ type siteRollNote struct {
 	At time.Time `json:"at"`
 	// Generations maps the control plane and each MachineDeployment to the generation it had.
 	Generations map[string]int64 `json:"generations"`
+	// Settled is when the rollout was first seen done with the cluster available. A settled note
+	// holds no place, whatever the cluster's health later. A new site CA writes a note without it.
+	Settled *time.Time `json:"settled,omitempty"`
 }
 
 // rolloutObject is the part of a control plane or MachineDeployment that shows it has taken up a
@@ -183,7 +187,7 @@ func SiteRollSettling(ctx context.Context, kube client.Client, clusters []cluste
 			continue
 		}
 		var note siteRollNote
-		if json.Unmarshal([]byte(raw), &note) != nil || note.At.After(now) {
+		if json.Unmarshal([]byte(raw), &note) != nil || note.At.After(now) || note.Settled != nil {
 			continue
 		}
 		unavailable := !annotations.IsPaused(c, c) && !meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.ClusterAvailableCondition)
@@ -215,11 +219,47 @@ func SiteRollSlow(clusters []clusterv1.Cluster, settling map[client.ObjectKey]bo
 	return slow
 }
 
+// settleSiteRoll marks the cluster's note settled once its rollout is done and it is available, so
+// that a later loss of availability, such as a node down, holds no place in the next roll. It reads
+// the cluster fresh and patches under its resource version.
+func (r *Reconciler) settleSiteRoll(ctx context.Context, key client.ObjectKey) error {
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var live clusterv1.Cluster
+		if err := r.Reader.Get(ctx, key, &live); err != nil {
+			return client.IgnoreNotFound(err)
+		}
+		var note siteRollNote
+		raw, ok := live.Annotations[SiteRollAnnotation]
+		ok = ok && json.Unmarshal([]byte(raw), &note) == nil
+		now := r.now()
+		if !ok || note.Settled != nil || note.At.After(now) ||
+			!meta.IsStatusConditionTrue(live.Status.Conditions, clusterv1.ClusterAvailableCondition) ||
+			SiteRollSettling(ctx, r.Client, []clusterv1.Cluster{live}, now)[key] {
+			return nil
+		}
+		settled := now.UTC()
+		note.Settled = &settled
+		marked, err := json.Marshal(note)
+		if err != nil {
+			return fmt.Errorf("encoding the rollout note: %w", err)
+		}
+		before := live.DeepCopy()
+		live.Annotations[SiteRollAnnotation] = string(marked)
+		return r.Client.Patch(ctx, &live, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{}))
+	})
+	if err != nil {
+		return fmt.Errorf("marking the site CA roll of %s settled: %w", key, err)
+	}
+	return nil
+}
+
 // reportSiteRollSlow says on the cluster that it has held its place for over an hour. It sets the
 // condition only, so that each resync adds no event.
 func (r *Reconciler) reportSiteRollSlow(ctx context.Context, c *clusterv1.Cluster) error {
-	cond := metav1.Condition{Type: SiteRollCondition, Status: metav1.ConditionFalse, Reason: SiteCARollSlowReason,
-		Message: "Rolling for over an hour, waiting for it to become available."}
+	cond := metav1.Condition{
+		Type: SiteRollCondition, Status: metav1.ConditionFalse, Reason: SiteCARollSlowReason,
+		Message: "Rolling for over an hour, waiting for it to become available.",
+	}
 	if _, err := setClusterCondition(ctx, r.Client, r.Reader, client.ObjectKeyFromObject(c), SiteRollCondition, &cond); err != nil && !apierrors.IsNotFound(err) {
 		return err
 	}
