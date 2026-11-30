@@ -101,6 +101,10 @@
 # the steps that read a node from inside read it through Talos's API, with talosctl and the
 # cluster's talosconfig, or are left out. The datacenter firewall is on while talosctl reads the nodes
 # after they start and after their upgrade, so the class's default firewall is what lets it in.
+# KUBEHENGE_E2E_MANAGEMENT_DIR, when set, is the root configuration the management cluster was applied
+# from, with the providers held back (providers-behind.sh): once the cluster is reconciled, the test
+# applies the tested set there, with the cluster running, and checks that the providers are at it
+# and that the cluster is reconciled still. Its environment is the one the first apply ran in.
 # KUBEHENGE_E2E_PART runs part of the test, for a machine whose memory holds the guests of only one:
 # lifecycle sizes the nodes at the least the class lets them have with the add-ons a cluster starts
 # with, and switches on no other; addons-a, addons-b, addons-c but on k3s and addons-d on RKE2 each
@@ -132,6 +136,8 @@ ETCD_SHA256=a0d47d07d081c12611fe69dc81a16ae8dd758401c0fe3a83d508823a1dac558e
 
 # shellcheck source=common.sh
 . "$(dirname "$0")/common.sh"
+# shellcheck source=providers-behind.sh
+. "$(dirname "$0")/providers-behind.sh"
 # shellcheck source=ci/room.sh
 . "$(dirname "$0")/ci/room.sh"
 # shellcheck source=cis-benchmark.sh
@@ -867,6 +873,21 @@ until_true 300 "KubehengeReady True" cluster_condition KubehengeReady True Recon
 until_true 600 "MachinesStalled False, settled" cluster_condition MachinesStalled False Settled
 kubectl -n "${ns}" get "cluster/${name}" -o json |
     jq -r '.status.conditions[] | select(.type == "KubehengeReady" or .type == "MachinesStalled") | "\(.type) \(.status) \(.reason)"'
+
+if [ -n "${KUBEHENGE_E2E_MANAGEMENT_DIR:-}" ]; then
+    step "the management cluster runs the held-back providers, and every provider is ready"
+    until_true 300 "every provider ready at its version" providers_ready
+    # shellcheck disable=SC2086 # one provider per word
+    check_providers_behind ${behind_names_lane}
+    step "the management cluster upgraded to the tested set with ${ns}/${name} running"
+    upgrade_management_to_tested "${KUBEHENGE_E2E_MANAGEMENT_DIR}"
+    until_true 900 "every provider ready at its version" providers_ready
+    # shellcheck disable=SC2086 # one provider per word
+    check_providers_upgraded ${behind_names_lane}
+    step "the cluster is reconciled after the management cluster's upgrade"
+    until_true 300 "KubehengeReady True" cluster_condition KubehengeReady True Reconciled
+    until_true 600 "MachinesStalled False, settled" cluster_condition MachinesStalled False Settled
+fi
 
 step "every machine's boot log, read by the controller as the interface asks for it"
 control_planes=$(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name},cluster.x-k8s.io/control-plane" -o jsonpath='{.items[*].metadata.name}')

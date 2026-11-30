@@ -141,6 +141,8 @@ need=
         test/e2e/ci/nightly.sh | test/e2e/ci/scope.sh | test/unit/*) ;;
         test/e2e/ci/offline.sh) need="${need} offline-templates" ;;
         test/e2e/management-cluster-upgrade.sh) need="${need} management-cluster-upgrade" ;;
+        # The providers held back, which the upgrade test starts on, as does each distribution's lifecycle lane.
+        test/e2e/providers-behind.sh) need="${need} management-cluster-upgrade rke2-machines k3s-machines kubeadm talos" ;;
         test/e2e/appliance-upgrade.sh) need="${need} appliance-upgrade" ;;
         test/e2e/interface-checks.sh | test/e2e/log-scan.sh) need="${need} appliance appliance-upgrade ${workload}" ;;
         test/e2e/management-grow.sh) need="${need} management-grow" ;;
