@@ -640,6 +640,11 @@ describe("clusters", () => {
     ).resolves.toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Fix" }));
     await user.click(await screen.findByRole("button", { name: "Upgrade anyway" }));
+    const dialog = await screen.findByRole("dialog", { name: "Upgrade to v1.37.1+rke2r1" });
+    expect(calls.filter((c) => c.key.startsWith("POST /api/clusters/default/web/upgrade-checks/accept"))).toHaveLength(
+      0,
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Upgrade anyway" }));
     await expect(screen.findByText(/Accepted/u)).resolves.toBeInTheDocument();
     expect(calls.filter((c) => c.key.startsWith("POST /api/clusters/default/web/upgrade-checks/accept"))).toHaveLength(
       1,

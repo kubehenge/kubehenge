@@ -47,6 +47,11 @@ describe("the cluster page", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Kubeconfig" }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "Download kubeconfig" })).getByRole("button", {
+        name: "Download",
+      }),
+    );
     await expect(screen.findByText("The cluster is not ready yet.")).resolves.toBeInTheDocument();
   });
 });

@@ -8,6 +8,9 @@ import type { Cluster, ClusterClass, MachineSize, WorkerPool } from "./types";
 
 const mibPerGiB = 1024;
 
+/** memoryText is a machine's memory, in GiB where it is a whole number of them. */
+export const memoryText = (mib: number): string => (mib % mibPerGiB === 0 ? `${mib / mibPerGiB} GiB` : `${mib} MiB`);
+
 // The name Cluster API gives the pool every cluster starts with. It is no name the user chose.
 const defaultPool = "md-0";
 

@@ -102,9 +102,11 @@ test("staging shows a tainted worker, a skipped upgrade and a node that is not r
   // Accepting the removed APIs is a change, which the demo refuses where the page shows it.
   const accept = sent(page, "POST", "/api/clusters/clusters/staging/upgrade-checks/accept?version=v1.37.1%2Brke2r1");
   await page.getByRole("button", { name: "Upgrade anyway" }).click();
+  const ask = page.getByRole("dialog", { name: /^Upgrade to / });
+  await ask.getByRole("button", { name: "Upgrade anyway" }).click();
   expect(await written(accept)).toBeNull();
   await expect(page.getByText(/the demo changes nothing\. Install Kubehenge to manage clusters/iu)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Upgrade anyway" })).toBeEnabled();
+  await expect(ask.getByRole("button", { name: "Upgrade anyway" })).toBeEnabled();
 });
 
 test("edge shows an upgrade under way", async ({ page }) => {

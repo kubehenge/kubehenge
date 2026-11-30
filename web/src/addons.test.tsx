@@ -88,6 +88,10 @@ describe("waiting add-on changes", () => {
     expect(within(block).queryByText(/Otherwise/u)).not.toBeInTheDocument();
     const before = reads(calls, "GET /api/clusters/default/web");
     await user.click(within(block).getByRole("button", { name: "Apply now" }));
+    const dialog = await screen.findByRole("dialog", { name: "Apply add-on changes" });
+    expect(within(dialog).getByText("headlamp: new values")).toBeInTheDocument();
+    expect(calls.map((c) => c.key)).not.toContain(`POST ${applyPath}`);
+    await user.click(within(dialog).getByRole("button", { name: "Apply now" }));
     await waitFor(() => expect(calls.map((c) => c.key)).toContain(`POST ${applyPath}`));
     await waitFor(() => expect(reads(calls, "GET /api/clusters/default/web")).toBeGreaterThan(before));
   });
@@ -102,6 +106,8 @@ describe("waiting add-on changes", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Apply now" }));
+    const dialog = await screen.findByRole("dialog", { name: "Apply add-on changes" });
+    await user.click(within(dialog).getByRole("button", { name: "Apply now" }));
     await expect(screen.findByText("The cluster is changing. Try again later.")).resolves.toBeInTheDocument();
   });
 
