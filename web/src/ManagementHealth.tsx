@@ -155,6 +155,7 @@ export function BackupLine({ backups }: { backups: BackupSummary }): JSX.Element
           <Said text={backups.error} />
         </span>
       )}
+      {backups.sameHost === true && <SameHostWarning />}
     </>
   );
 }

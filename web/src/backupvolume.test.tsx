@@ -59,8 +59,11 @@ describe("the backup volume", () => {
     expect(screen.queryByText(lostWithHost)).not.toBeInTheDocument();
   });
 
-  it("leaves the same-host warning to Backups and Setup, and does not degrade Health", () => {
-    render(<BackupLine backups={{ where: ["backup volume x"], sameHost: true }} />);
+  it("shows the same-host warning on Health without degrading it", () => {
+    const { unmount } = render(<BackupLine backups={{ where: ["backup volume x"], sameHost: true }} />);
+    expect(screen.getByText(lostWithHost)).toBeVisible();
+    unmount();
+    render(<BackupLine backups={{ where: ["backup volume x"] }} />);
     expect(screen.queryByText(lostWithHost)).not.toBeInTheDocument();
     const h: ManagementHealth = { answers: true, nodes: [{ name: "cp-0", ready: true }], controllers: [] };
     expect(healthVerdict({ ...h, backups: { where: ["backup volume x"], sameHost: true } }).state).toBe("ok");
