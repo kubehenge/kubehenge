@@ -86,6 +86,7 @@ extend-ignore-identifiers-re = [
   "^(Marshal|Parse)AuthorizedKey$",
   "^ReadArmoredKeyRing$",
   "^CheckArmoredDetachedSignature$",
+  "^ArmoredDetachSign$",
   "^Canceled$",
   "^armor$",
   "^Serialize$",

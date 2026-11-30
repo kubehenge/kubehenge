@@ -40,6 +40,8 @@ const (
 	// in a row doubles it, up to healBackoffMax.
 	healBackoff    = 15 * time.Minute
 	healBackoffMax = 6 * time.Hour
+	// healBackoffDoublings is how many failures in a row still double the wait.
+	healBackoffDoublings = 5
 )
 
 // missingLines are the template lines the cluster's machines run that the pool has no build of, as
@@ -119,7 +121,7 @@ func (p *TemplateVersions) readHealQueue(ctx context.Context) (healQueue, *corev
 		failures++
 	}
 	if failures > 0 {
-		wait := min(healBackoff<<min(failures-1, 5), healBackoffMax)
+		wait := min(healBackoff<<min(failures-1, healBackoffDoublings), healBackoffMax)
 		q.retryAt = failedAt.Add(wait)
 		q.failure = "the build Job failed"
 		status := &corev1.ConfigMap{}
@@ -154,6 +156,25 @@ func (p *TemplateVersions) healMissing(ctx context.Context, seen *poolTemplates)
 	if err := p.Client.List(ctx, &list); err != nil {
 		return fmt.Errorf("listing the clusters: %w", err)
 	}
+	waiting, needed, errs := p.waitingClusters(&list, seen)
+	now := time.Now()
+	if p.Now != nil {
+		now = p.Now()
+	}
+	verdict := healVerdict{reason: HealWaiting}
+	if len(needed) > 0 {
+		verdict = p.decideHeal(ctx, needed, now)
+		errs = append(errs, verdict.err)
+		if verdict.stop {
+			return errors.Join(errs...)
+		}
+	}
+	return errors.Join(append(errs, p.markWaiting(ctx, &list, waiting, verdict)...)...)
+}
+
+// waitingClusters finds the clusters that wait for template lines the pool has no build of: the lines
+// by the cluster's index in list, and every line needed. A cluster that cannot be read is an error.
+func (p *TemplateVersions) waitingClusters(list *clusterv1.ClusterList, seen *poolTemplates) (map[int][]string, map[string]bool, []error) {
 	waiting := map[int][]string{}
 	needed := map[string]bool{}
 	var errs []error
@@ -174,31 +195,44 @@ func (p *TemplateVersions) healMissing(ctx context.Context, seen *poolTemplates)
 			}
 		}
 	}
-	now := time.Now()
-	if p.Now != nil {
-		now = p.Now()
+	return waiting, needed, errs
+}
+
+// healVerdict is what a pass decided for the lines clusters need: the reason their clusters carry,
+// and why a failed build failed. stop is set when the queue could not be read.
+type healVerdict struct {
+	reason, why string
+	err         error
+	stop        bool
+}
+
+// decideHeal waits for a Job already asked for or running, holds back a retry after a failure,
+// and otherwise asks for the lines nobody has asked for.
+func (p *TemplateVersions) decideHeal(ctx context.Context, needed map[string]bool, now time.Time) healVerdict {
+	v := healVerdict{reason: HealWaiting}
+	q, requests, err := p.readHealQueue(ctx)
+	if err != nil || requests == nil {
+		return healVerdict{err: err, stop: true}
 	}
-	var q healQueue
-	reason, why := HealWaiting, ""
-	if len(needed) > 0 {
-		var requests *corev1.ConfigMap
-		var err error
-		if q, requests, err = p.readHealQueue(ctx); err != nil || requests == nil {
-			return errors.Join(append(errs, err)...)
-		}
-		fresh := slices.DeleteFunc(slices.Sorted(maps.Keys(needed)), func(key string) bool { return q.asked[key] })
-		switch {
-		case len(fresh) < len(needed):
-			// Asked for, and its Job not started yet.
-		case q.running:
-			reason = HealBuilding
-		case now.Before(q.retryAt):
-			failure, _, _ := strings.Cut(strings.TrimSpace(q.failure), "\n")
-			reason, why = HealFailed, fmt.Sprintf("%s. Retries at %s", MessageHead(failure), q.retryAt.UTC().Format("15:04 UTC"))
-		default:
-			errs = append(errs, p.askForLines(ctx, fresh, now))
-		}
+	fresh := slices.DeleteFunc(slices.Sorted(maps.Keys(needed)), func(key string) bool { return q.asked[key] })
+	switch {
+	case len(fresh) < len(needed):
+		// Asked for, and its Job not started yet.
+	case q.running:
+		v.reason = HealBuilding
+	case now.Before(q.retryAt):
+		failure, _, _ := strings.Cut(strings.TrimSpace(q.failure), "\n")
+		v.reason, v.why = HealFailed, fmt.Sprintf("%s. Retries at %s", MessageHead(failure), q.retryAt.UTC().Format("15:04 UTC"))
+	default:
+		v.err = p.askForLines(ctx, fresh, now)
 	}
+	return v
+}
+
+// markWaiting sets TemplateMissingCondition on every cluster that waits for a line, and clears it
+// on the others.
+func (p *TemplateVersions) markWaiting(ctx context.Context, list *clusterv1.ClusterList, waiting map[int][]string, v healVerdict) []error {
+	var errs []error
 	for i := range list.Items {
 		c := &list.Items[i]
 		if !ownedAndLive(c, p.ClassNamespace) {
@@ -207,20 +241,20 @@ func (p *TemplateVersions) healMissing(ctx context.Context, seen *poolTemplates)
 		var cond *metav1.Condition
 		if lines := waiting[i]; len(lines) > 0 {
 			msg := "Machine changes wait for template " + strings.Join(lines, ", ")
-			switch reason {
+			switch v.reason {
 			case HealBuilding:
 				msg += ". Building now"
 			case HealFailed:
-				msg += ". Build failed: " + why
+				msg += ". Build failed: " + v.why
 			default:
 				msg += ". The build starts soon"
 			}
-			cond = &metav1.Condition{Type: TemplateMissingCondition, Status: metav1.ConditionTrue, Reason: reason, Message: msg}
+			cond = &metav1.Condition{Type: TemplateMissingCondition, Status: metav1.ConditionTrue, Reason: v.reason, Message: msg}
 		}
 		_, err := markCluster(ctx, p.Client, nil, client.ObjectKeyFromObject(c), TemplateMissingCondition, cond)
 		errs = append(errs, err)
 	}
-	return errors.Join(errs...)
+	return errs
 }
 
 // askForLines adds a request for each line to the requests ConfigMap.

@@ -12,15 +12,19 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
+type restrictedSeccomp struct {
+	Type string `json:"type"`
+}
+
+type restrictedCapabilities struct {
+	Drop []string `json:"drop"`
+}
+
 type restrictedContext struct {
-	RunAsNonRoot   *bool `json:"runAsNonRoot"`
-	SeccompProfile *struct {
-		Type string `json:"type"`
-	} `json:"seccompProfile"`
-	AllowPrivilegeEscalation *bool `json:"allowPrivilegeEscalation"`
-	Capabilities             *struct {
-		Drop []string `json:"drop"`
-	} `json:"capabilities"`
+	RunAsNonRoot             *bool                   `json:"runAsNonRoot"`
+	SeccompProfile           *restrictedSeccomp      `json:"seccompProfile"`
+	AllowPrivilegeEscalation *bool                   `json:"allowPrivilegeEscalation"`
+	Capabilities             *restrictedCapabilities `json:"capabilities"`
 }
 
 type restrictedContainer struct {
@@ -38,30 +42,40 @@ type restrictedPodTemplate struct {
 	Spec restrictedPodSpec `json:"spec"`
 }
 
+type restrictedMetadata struct {
+	Name string `json:"name"`
+}
+
+type restrictedJob struct {
+	Template restrictedPodTemplate `json:"template"`
+}
+
+type restrictedJobTemplate struct {
+	Spec restrictedJob `json:"spec"`
+}
+
+type restrictedObjectSpec struct {
+	Template    restrictedPodTemplate `json:"template"`
+	JobTemplate restrictedJobTemplate `json:"jobTemplate"`
+}
+
 // restrictedObject holds the places a pod template sits in the kinds that run pods.
 type restrictedObject struct {
-	Kind     string `json:"kind"`
-	Metadata struct {
-		Name string `json:"name"`
-	} `json:"metadata"`
-	Spec struct {
-		Template    restrictedPodTemplate `json:"template"`
-		JobTemplate struct {
-			Spec struct {
-				Template restrictedPodTemplate `json:"template"`
-			} `json:"spec"`
-		} `json:"jobTemplate"`
-	} `json:"spec"`
+	Kind     string               `json:"kind"`
+	Metadata restrictedMetadata   `json:"metadata"`
+	Spec     restrictedObjectSpec `json:"spec"`
 }
+
+func isTrue(b *bool) bool { return b != nil && *b }
 
 // restrictedFaults names the fields a container of a pod spec lacks of Pod Security's restricted
 // level, a pod-level setting counting for every container.
-func restrictedFaults(pod restrictedPodSpec) map[string][]string {
+func restrictedFaults(pod *restrictedPodSpec) map[string][]string {
 	faults := map[string][]string{}
 	for _, c := range slices.Concat(pod.InitContainers, pod.Containers) {
 		sc := c.SecurityContext
 		var missing []string
-		if !(sc.RunAsNonRoot != nil && *sc.RunAsNonRoot) && !(pod.SecurityContext.RunAsNonRoot != nil && *pod.SecurityContext.RunAsNonRoot) {
+		if !isTrue(sc.RunAsNonRoot) && !isTrue(pod.SecurityContext.RunAsNonRoot) {
 			missing = append(missing, "runAsNonRoot")
 		}
 		profile := sc.SeccompProfile
@@ -91,7 +105,7 @@ func TestEveryPodOfKubehengesChartsIsRestricted(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	providers := filepath.Join(dir, "providers.yaml")
-	if err := os.WriteFile(providers, []byte(`image: ghcr.io/kubehenge/kubehenge@sha256:0000000000000000000000000000000000000000000000000000000000000000
+	const providersYAML = `image: ghcr.io/kubehenge/kubehenge@sha256:0000000000000000000000000000000000000000000000000000000000000000
 proxy: {secret: kubehenge-proxy, ca: true}
 providers:
   - kind: CoreProvider
@@ -99,7 +113,8 @@ providers:
     namespace: capi-system
     spec: {version: v1.0.0, fetchConfig: {selector: {matchLabels: {a: b}}}}
     manifests: {metadata: "https://example.org/metadata.yaml@sha256:0000000000000000000000000000000000000000000000000000000000000000", components: "https://example.org/components.yaml@sha256:0000000000000000000000000000000000000000000000000000000000000000"}
-`), 0o600); err != nil {
+`
+	if err := os.WriteFile(providers, []byte(providersYAML), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
@@ -135,7 +150,7 @@ providers:
 					continue
 				}
 				pods++
-				for container, missing := range restrictedFaults(template.Spec) {
+				for container, missing := range restrictedFaults(&template.Spec) {
 					t.Errorf("%s %s, container %s: lacks %s", o.Kind, o.Metadata.Name, container, strings.Join(missing, ", "))
 				}
 			}

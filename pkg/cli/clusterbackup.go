@@ -32,7 +32,8 @@ backup schedule backs up, which Velero makes in the background. Backups must be 
 			var made struct {
 				Name string `json:"name"`
 			}
-			if json.Unmarshal(body, &made) != nil || made.Name == "" {
+			_ = json.Unmarshal(body, &made) // a description that does not read only costs the name
+			if made.Name == "" {
 				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "backup of %s started\n", args[0])
 				return nil
 			}

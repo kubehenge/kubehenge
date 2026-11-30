@@ -448,6 +448,7 @@ func TestManagementEtcd(t *testing.T) {
 }
 
 func TestUnansweringNodeIsNeverReady(t *testing.T) {
+	t.Parallel()
 	r := RebootReadiness{Ready: true, Nodes: []RebootAnswer{{Node: "pve1", Ready: true}, {Node: "pve3", Ready: true}}}
 	r.Unanswering([]string{"pve3"})
 	if r.Ready || r.Blocker == "" {

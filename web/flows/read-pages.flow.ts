@@ -6,7 +6,7 @@ const pages = [
   ["the fleet", "/", "payments"],
   ["a cluster", "/clusters/clusters/web", "Placement"],
   ["its machines", "/clusters/clusters/web/machines", "web-md-0-82ffn"],
-  ["its health", "/clusters/clusters/payments/health", "Needs attention"],
+  ["its health", "/clusters/clusters/payments/health", "Unhealthy pods"],
   ["its backups", "/clusters/clusters/web/backups", "before-ingress-change"],
   ["its options", "/clusters/clusters/web/options", "Istio"],
   ["its activity", "/clusters/clusters/web/activity", "changed cluster"],

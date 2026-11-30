@@ -383,7 +383,7 @@ func skeleton(dir, iso string, big []bigFile) error {
 	if err = f.Close(); err != nil {
 		return fmt.Errorf("making %s: %w", iso, err)
 	}
-	return finalizeISO(dir, iso)
+	return finishISO(dir, iso)
 }
 
 // packMedium writes the files below dir into a new ISO image at iso, labelled mediumLabel, and
@@ -475,7 +475,7 @@ func makeSparse(name string, size int64) error {
 	return f.Close() //nolint:wrapcheck // the caller names the file
 }
 
-func finalizeISO(dir, iso string) (err error) {
+func finishISO(dir, iso string) (err error) {
 	disk, err := file.OpenFromPath(iso, false)
 	if err != nil {
 		return err //nolint:wrapcheck // the caller says what it was making

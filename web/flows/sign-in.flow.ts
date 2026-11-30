@@ -4,7 +4,8 @@ import { expect, sent, test, written } from "./fixture.ts";
 // TestDemoSignsInAgainAfterSignOut holds that, and the interface's own tests hold the message.
 test("signs out and in again", async ({ page }) => {
   await page.goto("/");
-  const list = page.getByRole("heading", { name: "Clusters", exact: true });
+  // The sidebar has a heading of the same name, so it is the page's own that is looked for.
+  const list = page.locator("#content").getByRole("heading", { name: "Clusters", exact: true });
   await expect(list).toBeVisible();
 
   for (const password of ["first", "second"]) {

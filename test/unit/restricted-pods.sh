@@ -31,7 +31,7 @@ case "\$*" in
     *"get namespaces"*) cat "${root}/labelled" ;;
     *"label --dry-run=server"*)
         cat "${root}/warnings" >&2
-        echo 'namespace/x labeled (server dry run)'
+        echo 'namespace/x labelled (server dry run)'
         ;;
 esac
 EOF

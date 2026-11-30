@@ -4,16 +4,21 @@ import { expect, refusal, sent, test, written } from "./fixture.ts";
 
 // Each state the demo can show, as its page renders it. The demo's clusters are in pkg/ui/demo-fleet.json.
 
+const severityClass = { Error: /problem-error/u, Warning: /problem-warning/u, "In progress": /problem-progress/u };
+
 interface Attention {
-  severity: string;
+  severity: keyof typeof severityClass;
   what: string;
   message: string;
 }
 
 async function needsAttention(page: Page, { severity, what, message }: Attention): Promise<void> {
-  const row = page.getByRole("row").filter({ hasText: what }).filter({ hasText: message });
+  const row = page.getByRole("list", { name: "Needs attention" }).getByRole("listitem").filter({ hasText: what });
   await expect(row).toHaveCount(1);
-  await expect(row).toContainText(severity);
+  await expect(row).toHaveClass(severityClass[severity]);
+  // The steps hold the whole cause, which the line shortens to its first sentence.
+  await row.getByRole("button", { name: /^(?:Fix|Details)$/u }).click();
+  await expect(row).toContainText(message);
 }
 
 test("the fleet sorts the clusters by what needs the owner", async ({ page }) => {
@@ -111,12 +116,12 @@ test("staging shows a tainted worker, a skipped upgrade and a node that is not r
 
 test("edge shows an upgrade under way", async ({ page }) => {
   await page.goto("/clusters/clusters/edge/health");
-  await page.locator("#health-conditions").getByText("Details").click();
   await needsAttention(page, {
     severity: "In progress",
     what: "Pool Workers rolling out: 1 of 2 up to date",
     message: "Rolling out 1 of 2 workers",
   });
+  await page.getByText("For support", { exact: true }).click();
   await expect(
     page
       .getByRole("row")

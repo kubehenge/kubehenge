@@ -125,7 +125,7 @@ func sigstoreRoot(ctx context.Context, s *Sources, cosign, dir string) (string, 
 			return "", fmt.Errorf("making cosign's root folder: %w", err)
 		}
 		tctx, cancel := context.WithTimeout(ctx, sigstoreFetchLimit)
-		cmd := exec.CommandContext(tctx, cosign, "initialize") //nolint:misspell // the name of cosign's subcommand
+		cmd := exec.CommandContext(tctx, cosign, "initialize") //nolint:misspell // the name of cosign's subcommand // spellchecker:disable-line
 		cmd.Env = append(os.Environ(), "HOME="+dir, "TUF_ROOT="+tuf)
 		var out bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &out

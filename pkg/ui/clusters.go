@@ -669,9 +669,9 @@ func (s *Server) addHosts(ctx context.Context, u user, views []clusterView) {
 				s.Log.WarnContext(ctx, "listing a cluster's hosts", "cluster", v.Namespace+"/"+v.Name, "error", err)
 				return
 			}
-			for _, m := range members {
-				if m.Node != "" && !slices.Contains(v.Hosts, m.Node) {
-					v.Hosts = append(v.Hosts, m.Node)
+			for i := range members {
+				if node := members[i].Node; node != "" && !slices.Contains(v.Hosts, node) {
+					v.Hosts = append(v.Hosts, node)
 				}
 			}
 			slices.Sort(v.Hosts)
