@@ -1558,6 +1558,15 @@ export interface VMTemplate {
   nodeOS?: string;
   /** What its clones carry over from it. Absent for a template made before this was recorded. */
   hardware?: TemplateHardware;
+  /** What Roll out now does. Absent where no cluster clones from the line. */
+  rollout?: TemplateRollout;
+}
+
+/** The clusters Roll out now moves to a build, and why it cannot start yet. */
+export interface TemplateRollout {
+  /** The clusters that move, as namespace/name. */
+  clusters: string[];
+  why?: string;
 }
 
 /** The VM options a template's clones keep. */

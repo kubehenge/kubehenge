@@ -16,6 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
@@ -103,6 +104,66 @@ func TestTemplatesListedWithTheClustersThatNeedThem(t *testing.T) {
 	d := h.browser()
 	d.signIn("dev@pve")
 	expect(t, d.do("GET", "/api/templates", ""), http.StatusForbidden)
+}
+
+// Rolling a build out asks each cluster on its line that runs an older build to move, through the
+// annotation kubectl writes too. A line no cluster uses, or a cluster that is busy, says why.
+func TestTemplateRollsOutToTheClustersOnItsLine(t *testing.T) {
+	t.Parallel()
+	one := cluster("default", "one")
+	one.Annotations = map[string]string{"kubehenge.dev/node-image": "2026-10-10T00:00:00Z"}
+	one.Status = clusterv1.ClusterStatus{
+		Conditions: []metav1.Condition{
+			{Type: clusterv1.AvailableCondition, Status: metav1.ConditionTrue},
+			{Type: clusterv1.ClusterTopologyReconciledCondition, Status: metav1.ConditionTrue},
+		},
+		ControlPlane: &clusterv1.ClusterControlPlaneStatus{DesiredReplicas: new(int32), UpToDateReplicas: new(int32)},
+	}
+	h := newHarness(t, one)
+	withTemplates(t, h)
+	h.server.MakeTemplate = func(context.Context, *pve.Ticket, templates.Builder, *templates.Template) (int, error) { return 0, nil }
+	class := &clusterv1.ClusterClass{}
+	if err := h.kube.Get(context.Background(), client.ObjectKey{Namespace: "kubehenge-system", Name: "kubehenge-rke2"}, class); err != nil {
+		t.Fatal(err)
+	}
+	builds, err := provisioner.NodeImageBuilds{templates.LineKey([]string{"kubehenge", "rke2-almalinux-10"}): {time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC)}}.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	class.Annotations[provisioner.NodeImageBuildsAnnotation] = builds
+	if err = h.kube.Update(context.Background(), class); err != nil {
+		t.Fatal(err)
+	}
+	a := h.browser()
+	a.signIn("admin@pve")
+	rec := a.do("GET", "/api/templates", "")
+	expect(t, rec, http.StatusOK)
+	var got templatesView
+	if err = json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	rollout := map[int]*rolloutView{}
+	for _, v := range got.Templates {
+		rollout[v.VMID] = v.Rollout
+	}
+	if r := rollout[9004]; r == nil || r.Why != "" || !slices.Equal(r.Clusters, []string{"default/one"}) || rollout[9002] != nil ||
+		rollout[9001] == nil || rollout[9001].Why == "" {
+		t.Fatalf("rollout = %s", rec.Body)
+	}
+	expect(t, a.do("POST", "/api/templates/9002/rollout", ""), http.StatusConflict)
+	expect(t, a.do("POST", "/api/templates/9001/rollout", ""), http.StatusConflict)
+	expect(t, a.do("POST", "/api/templates/42/rollout", ""), http.StatusNotFound)
+	expect(t, a.do("POST", "/api/templates/9004/rollout", ""), http.StatusAccepted)
+	c := &clusterv1.Cluster{}
+	if err := h.kube.Get(context.Background(), client.ObjectKeyFromObject(one), c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Annotations["kubehenge.dev/node-image-rollout"] != "build-202610150000" {
+		t.Fatalf("annotations = %v", c.Annotations)
+	}
+	d := h.browser()
+	d.signIn("dev@pve")
+	expect(t, d.do("POST", "/api/templates/9004/rollout", ""), http.StatusForbidden)
 }
 
 // A template on a node that is down is reported beside the list, which still holds the others.

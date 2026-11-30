@@ -251,6 +251,7 @@ describe("vM templates", () => {
       "GET /api/proxmox/nodes/pve1/bridges": {
         body: [{ bridge: "vmbr0", node: "pve1", vlanAware: false, usable: true }],
       },
+      "GET /api/versions/kubeadm?nodeOS=rocky-10": { body: { versions: ["v1.37.1", "v1.36.5"] } },
       "POST /api/templates": { status: 202 },
     });
     const sent = (): unknown => calls.find((c) => c.key === "POST /api/templates")?.body;
@@ -303,7 +304,12 @@ describe("vM templates", () => {
     expect(within(dialog).queryByLabelText("Node OS")).not.toBeInTheDocument();
     await user.selectOptions(within(dialog).getByLabelText("Distribution"), "kubeadm");
     expect(within(dialog).getByLabelText("Node OS")).toHaveValue("rocky-10");
-    await user.type(within(dialog).getByLabelText("Kubernetes version"), "v1.37.1");
+    // The versions kubeadm templates exist of are offered, the newest taken, and any other typed.
+    const version = within(dialog).getByLabelText("Kubernetes version");
+    await waitFor(() => expect(version).toHaveValue("v1.37.1"));
+    await user.selectOptions(version, "v1.36.5");
+    await user.selectOptions(version, "Other…");
+    await user.type(within(dialog).getByLabelText("Kubernetes version, other"), "v1.37.1");
     await waitFor(() => expect(within(dialog).getByRole("option", { name: "ceph" })).toBeInTheDocument());
     // Shared storage comes first.
     const disks = within(within(dialog).getByLabelText("Template disk"))
@@ -317,7 +323,7 @@ describe("vM templates", () => {
     expect(within(dialog).queryByLabelText("VLAN tag")).not.toBeInTheDocument();
     expect(within(dialog).queryByText("Static address")).not.toBeInTheDocument();
     // Hardware keeps the newest build's unless set.
-    await user.type(within(dialog).getByLabelText("CPU type"), "host");
+    await user.selectOptions(within(dialog).getByLabelText("CPU type"), "host");
     await user.selectOptions(within(dialog).getByLabelText("NUMA"), "on");
     expect(within(dialog).getByLabelText("SSD")).toHaveValue("");
     await user.click(within(dialog).getByRole("button", { name: "Build" }));
@@ -333,6 +339,56 @@ describe("vM templates", () => {
         numa: true,
       }),
     );
+  });
+
+  it("rolls a build out to the clusters on its line, or says why it cannot", async () => {
+    const template = {
+      node: "pve1",
+      line: "kubehenge-rke2-almalinux-10",
+      built: "2026-10-11T01:00:00Z",
+      newest: true,
+      tags: ["kubehenge", "rke2-almalinux-10"],
+    };
+    const calls = fakeServer({
+      "GET /api/release-pins": { body: { pins: [], checks: false } },
+      "GET /api/templates": {
+        body: {
+          templates: [
+            {
+              ...template,
+              vmid: 9001,
+              name: "kubehenge-rke2-almalinux-10-build-202610110100",
+              build: "build-202610110100",
+              rollout: { clusters: ["default/web", "dev/api"] },
+            },
+            {
+              ...template,
+              vmid: 9002,
+              name: "kubehenge-rke2-almalinux-10-build-202610100100",
+              build: "build-202610100100",
+              rollout: { clusters: ["default/web"], why: "Busy: default/web" },
+            },
+            { ...template, vmid: 9003, name: "kubehenge-talos-v1.14.4", line: "kubehenge-talos-v1.14.4" },
+          ],
+        },
+      },
+      "POST /api/templates/9001/rollout": { status: 202, body: { clusters: ["default/web", "dev/api"] } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<Templates />);
+    const blocked = await screen.findByRole("button", {
+      name: "Roll out kubehenge-rke2-almalinux-10-build-202610100100",
+    });
+    expect(blocked).toHaveAttribute("aria-disabled", "true");
+    expect(blocked).toHaveAccessibleDescription("Busy: default/web");
+    expect(screen.queryByRole("button", { name: /Roll out kubehenge-talos/u })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Roll out kubehenge-rke2-almalinux-10-build-202610110100" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("default/web")).toBeInTheDocument();
+    expect(dialog.getByText("dev/api")).toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Roll out" }));
+    await waitFor(() => expect(calls.map((c) => c.key)).toContain("POST /api/templates/9001/rollout"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("says which templates are on a node that is down and lists the others", async () => {

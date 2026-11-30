@@ -695,6 +695,13 @@ function preferredDisk(storages: Storage[], offered: string[]): string {
   return best?.storage ?? "";
 }
 
+// isoOnly is a storage that allows nothing but ISO images. Cluster API takes full control of the
+// storage it keeps cloud-init ISOs on, so one of its own is the fit, and the first run starts there
+// instead of on one that also holds disks or backups.
+function isoOnly(storages: Storage[], names: string[]): string | undefined {
+  return names.find((name) => storages.filter((s) => s.storage === name).every((s) => s.content.length === 1));
+}
+
 // sharesHost tells whether one Proxmox VE host's loss can take the backup volume, as the module
 // decides it: the VM disks' storage is a node's own, or the cluster has one node. It is false while
 // either is unread.
@@ -3256,7 +3263,17 @@ function withDefaults(
   // marked, never swapped for another.
   const fit = (value: string, choices: string[]): string =>
     !known || choices.includes(value) || (fixed !== undefined && value !== "") ? value : (choices[0] ?? "");
-  const offers = { vmDisks: onEveryNode("images"), images: onEveryNode("import"), isos: onEveryNode("iso"), bridges };
+  // The preset, Proxmox VE's local storage, gives way to a storage of ISO images alone until chosen.
+  const startIso = (value: string): string =>
+    fixed === undefined && !touched.has("bootstrapDatastore") && value === "local"
+      ? (isoOnly(all, onEveryNode("iso")) ?? value)
+      : value;
+  const offers = {
+    vmDisks: onEveryNode("images"),
+    images: onEveryNode("import"),
+    isos: onEveryNode("iso"),
+    bridges,
+  };
 
   const [first = ""] = form.nodes;
   const home = (found.bridgesByNode[first] ?? []).filter((b) => bridges.includes(bridgeRef(b)));
@@ -3279,7 +3296,7 @@ function withDefaults(
       ...form,
       vmDatastore,
       imageDatastore: fit(form.imageDatastore, offers.images),
-      bootstrapDatastore: fit(form.bootstrapDatastore, offers.isos),
+      bootstrapDatastore: fit(startIso(form.bootstrapDatastore), offers.isos),
       bridge,
       nodeAddresses: withPrefix(form.nodeAddresses, untagged(form.vlan, onBridge?.cidr)),
       nodeAddresses6: withPrefix(form.nodeAddresses6, untagged(form.vlan, onBridge?.cidr6)),

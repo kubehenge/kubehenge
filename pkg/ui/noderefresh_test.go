@@ -198,7 +198,7 @@ func TestClusterShowsItsNodeImages(t *testing.T) {
 	if err = h.kube.Get(context.Background(), client.ObjectKey{Namespace: "kubehenge-system", Name: "kubehenge-rke2"}, class); err != nil {
 		t.Fatal(err)
 	}
-	builds, err := provisioner.NodeImageBuilds{templates.LineKey(line): {day(1), day(8), day(12)}}.Encode()
+	builds, err := provisioner.NodeImageBuilds{templates.LineKey(line): {day(1), day(8), day(10), day(12)}}.Encode()
 	if err != nil {
 		t.Fatal(err)
 	}

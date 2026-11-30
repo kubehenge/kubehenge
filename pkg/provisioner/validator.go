@@ -67,6 +67,9 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	if !c.DeletionTimestamp.IsZero() {
 		return nil, validateDeleting(ctx, old, c, classOf)
 	}
+	if err := validateRolloutRequest(ctx, old, c, classOf); err != nil {
+		return nil, err
+	}
 	// The spec checks read the clock, Proxmox VE and the class, so a cluster can fall short of them
 	// without a change. Annotations, labels and finalizers must still go through: deleting a cluster
 	// starts with an annotation. Pausing or unpausing is no change to check either, and it must work
