@@ -353,13 +353,12 @@ describe("the keyboard and the addresses", () => {
     main.remove();
   });
 
-  it("gives an unknown address a page of its own, with the way back", async () => {
+  it("gives an unknown address a page of its own, with the way to the clusters", async () => {
     window.history.replaceState(null, "", "/nope");
     fakeServer(routes());
     render(<App />);
     await expect(screen.findByRole("heading", { name: "Page not found" })).resolves.toBeInTheDocument();
     expect(screen.getByText("/nope")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Go to clusters" })).toHaveAttribute("href", "/");
-    expect(screen.getByRole("button", { name: "Go back" })).toBeInTheDocument();
   });
 });
