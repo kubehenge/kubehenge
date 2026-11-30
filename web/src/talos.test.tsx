@@ -218,7 +218,8 @@ describe("talos clusters", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await waitFor(() => expect(term("Talos release")).toHaveTextContent("v1.15.1"));
+    await expect(screen.findByText("Talos v1.15.1")).resolves.toBeInTheDocument();
+    await expect(screen.findByText("New nodes boot", { selector: "dt" })).resolves.toBeInTheDocument();
     expect(term("New nodes boot")).toHaveTextContent("v1.14.4, then v1.15.1");
     expect(term("Talos upgrade")).toHaveTextContent(`web-cp-abc to v1.15.1, since ${shown("2026-10-23T10:00:00Z")}`);
     expect(term("Upgrade waits")).toHaveTextContent("web-cp-abc waits: web-cp-xyz is a learner in etcd's member list");

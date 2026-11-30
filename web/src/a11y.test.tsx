@@ -1060,7 +1060,7 @@ const cases: Case[] = [
     routes: waitingRoutes,
     ready: loaded,
     walk: async (check, user) => {
-      await screen.findByRole("group", { name: "Add-on changes" });
+      await screen.findByRole("region", { name: "Add-on changes" });
       await user.click(screen.getByRole("button", { name: "Upgrade" }));
       const dialog = await screen.findByRole("dialog", { name: "Upgrade waiting" });
       await check("Upgrade dialog with add-on changes");
@@ -1354,7 +1354,27 @@ const cases: Case[] = [
   },
   { name: "clusters, with faults and a deletion", path: "/", routes: richDetail, ready: text("db") },
   { name: "rich cluster summary", path: "/clusters/default/db", routes: richDetail, ready: loaded },
-  { name: "rich cluster health", path: "/clusters/default/db/health", routes: richDetail, ready: loaded },
+  {
+    name: "rich cluster health",
+    path: "/clusters/default/db/health",
+    routes: richDetail,
+    ready: loaded,
+    walk: async (check, user) => {
+      const title = await screen.findByText("Pod api restarting");
+      const item = title.closest("li");
+      if (item === null) {
+        throw new Error("no fault line");
+      }
+      const fault = within(item);
+      await user.click(fault.getByRole("button", { name: "Fix" }));
+      await check("Fault with its steps open");
+      await user.click(fault.getByRole("button", { name: "Logs" }));
+      const dialog = await screen.findByRole("dialog", { name: "Logs of api-0" });
+      await check("Pod logs dialog");
+      await user.keyboard("{Escape}");
+      expect(dialog).toBeDefined();
+    },
+  },
   { name: "rich cluster machines", path: "/clusters/default/db/machines", routes: richDetail, ready: loaded },
   { name: "rich cluster backups", path: "/clusters/default/db/backups", routes: richDetail, ready: text("b-1") },
   { name: "rich cluster options", path: "/clusters/default/db/options", routes: richDetail, ready: loaded },

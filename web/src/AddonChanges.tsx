@@ -43,30 +43,30 @@ export function AddonChangesWaiting({
     }
   };
   return (
-    <fieldset className="group">
-      <legend>Add-on changes</legend>
-      <ul>
-        {waiting.changes.map((x) => (
-          <li key={`${x.addon}/${x.chart}`}>{changeText(x)}</li>
-        ))}
-      </ul>
-      <p className="muted">Applies at {windowTime(waiting.opens)}, when the upgrade window opens.</p>
-      <ErrorBox message={error} />
-      <div className="actions">
-        {c.allowed.change && (
-          <button
-            type="button"
-            disabled={!can || busy}
-            title={why}
-            onClick={() => {
-              void apply();
-            }}
-          >
-            Apply now
-          </button>
-        )}
+    <section className="box addon-changes" aria-label="Add-on changes">
+      <div className="addon-changes-text">
+        <h3>Add-on changes</h3>
+        <ul>
+          {waiting.changes.map((x) => (
+            <li key={`${x.addon}/${x.chart}`}>{changeText(x)}</li>
+          ))}
+        </ul>
+        <p className="muted">Applies at {windowTime(waiting.opens)}, when the upgrade window opens.</p>
+        <ErrorBox message={error} />
       </div>
-    </fieldset>
+      {c.allowed.change && (
+        <button
+          type="button"
+          disabled={!can || busy}
+          title={why}
+          onClick={() => {
+            void apply();
+          }}
+        >
+          Apply now
+        </button>
+      )}
+    </section>
   );
 }
 

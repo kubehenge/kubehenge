@@ -1,0 +1,3 @@
+### Changed
+
+- **Cluster Summary, Health and Machines:** the Summary drops what the header already shows, sets the rest in columns and gives add-on changes their own card. Health leads with the faults and the next step for each, shows each fault once, folds panels with nothing to show, and keeps the raw conditions and Cluster API rows behind one "For support" disclosure. The event source is a set of buttons. Machines heads both tables, lines up their columns, shows each machine's pool and makes "Add pool…" the primary action. A Proxmox VE node that does not answer is a fault with its fix, and the Health and Machines tables no longer clip on wide screens.

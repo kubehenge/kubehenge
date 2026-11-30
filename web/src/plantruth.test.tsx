@@ -371,8 +371,6 @@ describe("a Proxmox VE node the appliance cannot reach", () => {
     const map = await screen.findByRole("region", { name: "Placement" });
     await expect(within(map).findByText("Not reachable, 1 control plane")).resolves.toBeInTheDocument();
     expect(within(map).getByRole("link", { name: "c, control plane, Ready" })).toBeInTheDocument();
-    const term = screen.getByText("Control plane", { selector: "dt" });
-    expect(term.nextElementSibling).toHaveTextContent("3 of 3 ready");
 
     await user.click(screen.getByRole("button", { name: "Scale" }));
     const dialog = within(screen.getByRole("dialog", { name: "Scale web" }));
