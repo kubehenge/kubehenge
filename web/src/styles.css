@@ -917,6 +917,54 @@ button.go {
   block-size: 11px;
 }
 
+.runs-now {
+  display: inline-flex;
+
+  margin-inline-start: 8px;
+
+  font-weight: 400;
+  color: var(--dim);
+  vertical-align: bottom;
+}
+
+.runs-now-text {
+  overflow: hidden;
+  max-inline-size: 24ch;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.runs-now-clock {
+  white-space: pre;
+}
+
+.run-progress {
+  margin-block-end: 16px;
+}
+
+.run-progress-head {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  margin-block-end: 8px;
+}
+
+@media (width < 1600px) {
+  .runs-now-text {
+    max-inline-size: 16ch;
+  }
+
+  .topbar .version {
+    display: none;
+  }
+}
+
+@media (width < 1300px) {
+  .runs-now {
+    display: none;
+  }
+}
+
 .runs-toggle .dot {
   margin-inline-end: 2px;
 }
@@ -4356,4 +4404,9 @@ output.notice.behind {
 
 .fleet-status .status + .status {
   margin-inline-start: 6px;
+}
+
+.run-progress .steps,
+.run-progress .pinned-error {
+  margin-block-end: 8px;
 }

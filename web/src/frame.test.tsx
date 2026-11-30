@@ -101,6 +101,54 @@ describe("the shell", () => {
   });
 });
 
+describe("the runs where the user is", () => {
+  const apply = {
+    id: "management-cluster",
+    kind: "management-cluster",
+    what: "Apply management cluster",
+    state: "running",
+    phase: "Apply, 2 of 5",
+    started: new Date(Date.now() - 90_000).toISOString(),
+    steps: [
+      { name: "Prepare", state: "done" },
+      { name: "Plan", state: "done" },
+      { name: "Apply", state: "running", detail: "2 of 5" },
+      { name: "Finish", state: "waiting" },
+    ],
+  };
+
+  it("names the run, its phase and its clock in the top bar", async () => {
+    window.history.replaceState(null, "", "/");
+    fakeServer(routes({ "GET /api/runs": { body: [apply] } }));
+    render(<App />);
+    const toggle = await screen.findByRole("button", { name: /^Running/u });
+    await waitFor(() => expect(toggle).toHaveTextContent("Apply management cluster, Apply, 2 of 5, 1 min 3"));
+  });
+
+  it("shows the steps and the first error on the page the run belongs to", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web");
+    const failed = {
+      id: "r9",
+      kind: "restore",
+      namespace: "clusters",
+      cluster: "web",
+      what: "Restore web",
+      state: "failed",
+      error: "No backup found",
+      steps: [
+        { name: "Fetch", state: "done" },
+        { name: "Restore", state: "failed" },
+      ],
+    };
+    fakeServer(routes({ "GET /api/runs": { body: [failed] } }));
+    render(<App />);
+    const block = await screen.findByRole("region", { name: "Restore web progress" });
+    expect(within(block).getByText("No backup found")).toBeInTheDocument();
+    expect(within(block).getByRole("list", { name: "Steps" })).toBeInTheDocument();
+    expect(within(block).getByRole("link", { name: "Open log" })).toHaveAttribute("href", "/runs/r9");
+  });
+});
+
 describe("the fleet list", () => {
   it("filters by the words its rows show", async () => {
     window.history.replaceState(null, "", "/");

@@ -472,7 +472,7 @@ describe("the console", () => {
     expect(within(within(runs).getByRole("region", { name: "Runs done" })).getByRole("link")).toHaveTextContent(
       "dbTake etcd snapshot, 12m ago",
     );
-    expect(screen.getByRole("button", { name: "Running 3" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Running 3/u })).toBeInTheDocument();
     expect(within(runs).getByRole("button", { name: "Hide runs" })).toHaveAttribute("title", "Hide runs (T R)");
 
     const user = userEvent.setup({ delay: null });

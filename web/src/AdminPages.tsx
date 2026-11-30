@@ -9,6 +9,7 @@ import { ManagementBackups } from "./ManagementBackups";
 import { ManagementHealthCard } from "./ManagementHealth";
 import { Notifications } from "./Notifications";
 import { DangerZone } from "./RemoveManagement";
+import { RunsProgress } from "./RunPage";
 import { ManagementCluster } from "./Setup";
 import { Templates } from "./Templates";
 import type { SetupStatus } from "./types";
@@ -73,6 +74,7 @@ export function AdminPage({
   }
   return (
     <>
+      {!running && <RunsProgress kind="management-cluster" />}
       {status.ready && !running && (
         <section className="panel">
           <ManagementHealthCard />

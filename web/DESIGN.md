@@ -7,6 +7,7 @@ The shared pieces every page builds on. Words follow WRITING.md. Colours, spacin
 - The top bar holds the brand, the two areas, the management cluster's state (`ManagementMark`, a link to its page), the palette, the runs toggle and the account.
 - Below it, a cluster page has the cluster rail on the left and the page on the right. The fleet and Administration have no rail.
 - Runs are a drawer over the page's right edge, folded at first. The top bar's Running button, the drawer's own fold button and the palette (Show runs, T R) toggle it. The choice is kept in `localStorage` under `kubehenge-runs`.
+- A long run is shown where the user is, never only in its log. The Running button names the run under way with its phase and a clock. The page the run belongs to shows `RunsProgress` (steps done, current and next, the first error pinned, `Open log` one click further). A run that reports no steps gets them server-side, in one place (`jobRun`, from the stages the appliance reads off the log).
 
 ## Content width
 

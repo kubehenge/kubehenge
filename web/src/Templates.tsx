@@ -4,6 +4,7 @@ import { api, bridgesOf } from "./api";
 import { bridgeLabel, isVLAN, list } from "./network";
 import { choosable, cpuNote, defaultNodeOS, findNodeOS, forDistribution, nodeOSKey, nodeOSLabel } from "./node-os";
 import { ReleasePins } from "./ReleasePins";
+import { RunsProgress } from "./RunPage";
 import { loadingReleases, offeredReleases, releaseToMake, talosExample, talosRelease, useTalosReleases } from "./Talos";
 import type {
   Bridge,
@@ -69,6 +70,7 @@ function TemplatesBox(): JSX.Element {
     <div className="box">
       <h3>VM templates</h3>
       <ReadError read={read} />
+      <RunsProgress kind="template" />
       {data?.down?.map((d) => (
         <p className="warning" key={d.vmid}>
           Template {d.name ?? `VM ${d.vmid}`} is on node {d.node}, which is down.

@@ -7,6 +7,7 @@ import { ManagementMark } from "./ManagementHealth";
 import { Link } from "./router";
 import { worstRun, type Run } from "./Runs";
 import { setTheme, themes, useTheme, type Theme } from "./theme";
+import { Elapsed } from "./ui";
 
 // Below this width the account controls move into a menu (styles.css, the 1100px media query).
 const narrowBar = 1100;
@@ -63,6 +64,9 @@ export function TopBar({
   }, []);
   const running = runs.filter((r) => r.group === "running").length;
   const worst = worstRun(runs);
+  // The run named beside the count is the first one under way: what it is, how far, how long.
+  const under = runs.filter((r) => r.group === "running");
+  const current = under.find((r) => r.started !== undefined) ?? under[0];
   return (
     <header className="topbar">
       {!settingUp && (
@@ -107,6 +111,22 @@ export function TopBar({
         <button type="button" className="runs-toggle" aria-pressed={runsShown} onClick={() => onRuns()}>
           <span className={`dot dot-${worst}`} aria-hidden="true" /> <span className="runs-word">Running</span>{" "}
           {running}
+          {current !== undefined && (
+            <span className="runs-now">
+              <span className="runs-now-text">
+                {current.what.toLowerCase().includes(current.title.toLowerCase())
+                  ? current.what
+                  : `${current.title}: ${current.what}`}
+                {current.phase !== undefined && `, ${current.phase}`}
+              </span>
+              {current.started !== undefined && (
+                <span className="runs-now-clock">
+                  {", "}
+                  <Elapsed since={current.started} />
+                </span>
+              )}
+            </span>
+          )}
         </button>
       )}
       <button type="button" className="account-toggle icon" popoverTarget="account" aria-label="Account">
