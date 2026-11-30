@@ -127,7 +127,7 @@ release golangci-lint golangci/golangci-lint "${GOLANGCI_LINT}" \
 
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
 KUBECTL=v1.37.3
-KUBECTL_SHA256=c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4
+KUBECTL_SHA256=9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c
 tool kubectl "https://dl.k8s.io/release/${KUBECTL}/bin/linux/amd64/kubectl" "${KUBECTL_SHA256}"
 
 # The end-to-end tests reach Talos nodes through their API with it.
