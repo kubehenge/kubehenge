@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path"
@@ -36,6 +37,9 @@ type rpmRepo struct {
 	only []string
 	// signedMetadata makes repomd.xml's detached signature, repomd.xml.asc, a requirement.
 	signedMetadata bool
+	// filelists is where the repository's file lists are and filelistsSum their checksum, which
+	// readRepo takes from the repomd.xml it checked.
+	filelists, filelistsSum string
 }
 
 // rpmPackage is one package of a repository, as its primary metadata names it.
@@ -120,6 +124,17 @@ func (s *Sources) readRepo(ctx context.Context, repo *rpmRepo) ([]*rpmPackage, e
 	var index repomd
 	if err = xml.Unmarshal(md, &index); err != nil {
 		return nil, fmt.Errorf("repository %s: reading repomd.xml: %w", repo.id, err)
+	}
+	for _, d := range index.Data {
+		if d.Type == "filelists" {
+			if d.Checksum.Type != "sha256" {
+				return nil, fmt.Errorf("repository %s: its file lists are summed with %s, not sha256", repo.id, d.Checksum.Type)
+			}
+			repo.filelists, repo.filelistsSum = d.Location.Href, strings.TrimSpace(d.Checksum.Sum)
+		}
+	}
+	if repo.filelists == "" {
+		return nil, fmt.Errorf("repository %s: repomd.xml lists no file lists, which a requirement for a file needs", repo.id)
 	}
 	for _, d := range index.Data {
 		if d.Type != "primary" {
@@ -242,9 +257,9 @@ func (s *Sources) getLarge(ctx context.Context, address string) ([]byte, error) 
 // maxMetadataBytes bounds a repository's package list.
 const maxMetadataBytes = 256 << 20
 
-// download writes a package into dir, checked against the checksum its metadata gives, and returns
-// its file name.
-func (s *Sources) download(ctx context.Context, p *rpmPackage, dir string) error {
+// download writes a package from the start of dst, checked against the checksum and the size its
+// metadata gives. The size matters because the medium has room for no other.
+func (s *Sources) download(ctx context.Context, p *rpmPackage, dst io.WriterAt) error {
 	address := strings.TrimSuffix(p.repo.url, "/") + "/" + p.href
 	return retryingOn(ctx, s, sourcesAttempts, sourcesFirstWait, func() error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody)
@@ -263,17 +278,13 @@ func (s *Sources) download(ctx context.Context, p *rpmPackage, dir string) error
 			}
 			return err
 		}
-		f, err := os.Create(path.Join(dir, p.filename())) //nolint:gosec // a name from checked metadata, below dir
-		if err != nil {
-			return fmt.Errorf("writing %s: %w", p.filename(), err)
-		}
 		h := sha256.New()
-		_, err = io.Copy(io.MultiWriter(f, h), resp.Body)
-		if cerr := f.Close(); err == nil {
-			err = cerr
-		}
+		n, err := io.Copy(io.MultiWriter(io.NewOffsetWriter(dst, 0), h), resp.Body)
 		if err != nil {
 			return passing(ctx, fmt.Errorf("GET %s: %w", address, err))
+		}
+		if n != p.size {
+			return fmt.Errorf("%s is %d bytes, the repository's metadata says %d", address, n, p.size)
 		}
 		if got := hex.EncodeToString(h.Sum(nil)); got != p.sha256 {
 			return fmt.Errorf("%s is %s, the repository's metadata says %s", address, got, p.sha256)
@@ -519,6 +530,83 @@ func (p *pool) resolve(wanted []string, pins map[string]string) ([]*rpmPackage, 
 	return out, nil
 }
 
+// filelistsPackage is a package's entry of a repository's file lists.
+type filelistsPackage struct {
+	PkgID string `xml:"pkgid,attr"`
+	Name  string `xml:"name,attr"`
+	Arch  string `xml:"arch,attr"`
+	Raw   string `xml:",innerxml"`
+}
+
+// readFilelists reads the repository's file lists, checked by the checksum its repomd.xml gives, and
+// returns the entries of the packages whose checksums are in wanted, as the medium's file lists
+// repeat them.
+func (s *Sources) readFilelists(ctx context.Context, repo *rpmRepo, wanted map[string]bool) (map[string]string, error) {
+	compressed, err := s.getLarge(ctx, strings.TrimSuffix(repo.url, "/")+"/"+repo.filelists)
+	if err != nil {
+		return nil, fmt.Errorf("repository %s: %w", repo.id, err)
+	}
+	if got := sha256Hex(compressed); got != repo.filelistsSum {
+		return nil, fmt.Errorf("repository %s: its file lists are %s, repomd.xml says %s", repo.id, got, repo.filelistsSum)
+	}
+	var in io.Reader = bytes.NewReader(compressed)
+	if bytes.HasPrefix(compressed, []byte{0x1f, 0x8b}) {
+		z, err := gzip.NewReader(in)
+		if err != nil {
+			return nil, fmt.Errorf("repository %s: its file lists: %w", repo.id, err)
+		}
+		in = z
+	}
+	dec := xml.NewDecoder(in)
+	out := map[string]string{}
+	for {
+		tok, err := dec.Token()
+		if err == io.EOF {
+			return out, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("repository %s: its file lists: %w", repo.id, err)
+		}
+		start, ok := tok.(xml.StartElement)
+		if !ok || start.Name.Local != "package" {
+			continue
+		}
+		var p filelistsPackage
+		if err = dec.DecodeElement(&p, &start); err != nil {
+			return nil, fmt.Errorf("repository %s: its file lists: %w", repo.id, err)
+		}
+		if wanted[p.PkgID] {
+			out[p.PkgID] = fmt.Sprintf("<package pkgid=%q name=%q arch=%q>%s</package>\n", p.PkgID, p.Name, p.Arch, p.Raw)
+		}
+	}
+}
+
+// stageFilelists reads the file lists of the packages from their repositories, and fails if one
+// lacks a package's entry, since a requirement for a file of it would then find nothing.
+func (s *Sources) stageFilelists(ctx context.Context, packages []*rpmPackage) (map[string]string, error) {
+	byRepo := map[*rpmRepo]map[string]bool{}
+	for _, p := range packages {
+		if byRepo[p.repo] == nil {
+			byRepo[p.repo] = map[string]bool{}
+		}
+		byRepo[p.repo][p.sha256] = true
+	}
+	all := map[string]string{}
+	for repo, wanted := range byRepo {
+		got, err := s.readFilelists(ctx, repo, wanted)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(all, got)
+	}
+	for _, p := range packages {
+		if _, ok := all[p.sha256]; !ok {
+			return nil, fmt.Errorf("repository %s: its file lists hold no entry for %s", p.repo.id, p.filename())
+		}
+	}
+	return all, nil
+}
+
 const primaryHeader = `<?xml version="1.0" encoding="UTF-8"?>
 <metadata xmlns="http://linux.duke.edu/metadata/common" xmlns:rpm="http://linux.duke.edu/metadata/rpm" packages="%d">
 `
@@ -528,46 +616,63 @@ var locationElement = regexp.MustCompile(`<location[^>]*/>`)
 // mediumPackages is the directory of a repository's packages below its root.
 const mediumPackages = "Packages"
 
-// writeRepoMetadata writes the rpm-md metadata of the packages already in root/Packages: a primary
-// list made of the packages' own entries, and the repomd.xml that sums it. It leaves out the file
-// lists, which only a requirement for a file the primary list does not hold would need.
-func writeRepoMetadata(root string, packages []*rpmPackage) error {
-	var primary bytes.Buffer
+// filelistsHeader opens the medium's file lists.
+const filelistsHeader = `<?xml version="1.0" encoding="UTF-8"?>
+<filelists xmlns="http://linux.duke.edu/metadata/filelists" packages="%d">
+`
+
+// writeRepoMetadata writes the rpm-md metadata of the packages below root/Packages: a primary list
+// made of the packages' own entries, their file lists, taken from the publishers' by the packages'
+// checksums, and the repomd.xml that sums both.
+func writeRepoMetadata(root string, packages []*rpmPackage, filelists map[string]string) error {
+	var primary, files bytes.Buffer
 	fmt.Fprintf(&primary, primaryHeader, len(packages))
+	fmt.Fprintf(&files, filelistsHeader, len(packages))
 	for _, p := range packages {
 		entry := locationElement.ReplaceAllString(p.raw, `<location href="`+mediumPackages+"/"+p.filename()+`"/>`)
 		primary.WriteString("<package type=\"rpm\">" + entry + "</package>\n")
+		entries, ok := filelists[p.sha256]
+		if !ok {
+			return fmt.Errorf("no file list for %s", p.filename())
+		}
+		files.WriteString(entries)
 	}
 	primary.WriteString("</metadata>\n")
-	var zipped bytes.Buffer
-	zw := gzip.NewWriter(&zipped)
-	if _, err := zw.Write(primary.Bytes()); err != nil {
-		return fmt.Errorf("compressing the package list: %w", err)
-	}
-	if err := zw.Close(); err != nil {
-		return fmt.Errorf("compressing the package list: %w", err)
-	}
+	files.WriteString("</filelists>\n")
 	dir := path.Join(root, "repodata")
 	if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // a staging folder the medium is made from
 		return fmt.Errorf("creating %s: %w", dir, err)
 	}
-	sum, open := sha256Hex(zipped.Bytes()), sha256Hex(primary.Bytes())
-	name := "primary.xml.gz"
-	if err := os.WriteFile(path.Join(dir, name), zipped.Bytes(), 0o644); err != nil { //nolint:gosec // read by the build's package manager
-		return fmt.Errorf("writing %s: %w", name, err)
-	}
-	md := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
-<repomd xmlns="http://linux.duke.edu/metadata/repo" xmlns:rpm="http://linux.duke.edu/metadata/rpm">
-  <revision>1</revision>
-  <data type="primary">
+	var data strings.Builder
+	for _, m := range []struct {
+		kind string
+		body *bytes.Buffer
+	}{{"primary", &primary}, {"filelists", &files}} {
+		var zipped bytes.Buffer
+		zw := gzip.NewWriter(&zipped)
+		if _, err := zw.Write(m.body.Bytes()); err != nil {
+			return fmt.Errorf("compressing the %s list: %w", m.kind, err)
+		}
+		if err := zw.Close(); err != nil {
+			return fmt.Errorf("compressing the %s list: %w", m.kind, err)
+		}
+		name := m.kind + ".xml.gz"
+		if err := os.WriteFile(path.Join(dir, name), zipped.Bytes(), 0o644); err != nil { //nolint:gosec // read by the build's package manager
+			return fmt.Errorf("writing %s: %w", name, err)
+		}
+		fmt.Fprintf(&data, `  <data type="%s">
     <checksum type="sha256">%s</checksum>
     <open-checksum type="sha256">%s</open-checksum>
     <location href="repodata/%s"/>
     <size>%d</size>
     <open-size>%d</open-size>
   </data>
-</repomd>
-`, sum, open, name, zipped.Len(), primary.Len())
+`, m.kind, sha256Hex(zipped.Bytes()), sha256Hex(m.body.Bytes()), name, zipped.Len(), m.body.Len())
+	}
+	md := `<?xml version="1.0" encoding="UTF-8"?>
+<repomd xmlns="http://linux.duke.edu/metadata/repo" xmlns:rpm="http://linux.duke.edu/metadata/rpm">
+  <revision>1</revision>
+` + data.String() + "</repomd>\n"
 	if err := os.WriteFile(path.Join(dir, "repomd.xml"), []byte(md), 0o644); err != nil { //nolint:gosec // as above
 		return fmt.Errorf("writing repomd.xml: %w", err)
 	}

@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -77,13 +78,29 @@ func newFixtureRepo(t *testing.T, signed bool, packages ...fixturePackage) *fixt
 		primary.WriteString(p.xml(sha256Hex(rpm)))
 	}
 	primary.WriteString("</metadata>")
+	// The publisher's file lists, each package's entry named by its checksum as pkgid.
+	var lists bytes.Buffer
+	lists.WriteString(`<?xml version="1.0"?><filelists xmlns="http://linux.duke.edu/metadata/filelists">`)
+	for _, p := range packages {
+		fmt.Fprintf(&lists, `<package pkgid="%s" name="%s" arch="x86_64"><version epoch="0" ver="%s" rel="%s"/>`, sha256Hex([]byte(p.content)), p.name, p.version, p.release)
+		for _, file := range p.files {
+			fmt.Fprintf(&lists, "<file>%s</file>", file)
+		}
+		lists.WriteString("</package>")
+	}
+	lists.WriteString("</filelists>")
+	var zippedLists bytes.Buffer
+	lw := gzip.NewWriter(&zippedLists)
+	_, _ = lw.Write(lists.Bytes())
+	_ = lw.Close()
 	var zipped bytes.Buffer
 	zw := gzip.NewWriter(&zipped)
 	_, _ = zw.Write(primary.Bytes())
 	_ = zw.Close()
-	repomd := fmt.Sprintf(`<repomd xmlns="http://linux.duke.edu/metadata/repo"><data type="primary"><checksum type="sha256">%s</checksum><location href="repodata/primary.xml.gz"/></data></repomd>`, sha256Hex(zipped.Bytes()))
+	repomd := fmt.Sprintf(`<repomd xmlns="http://linux.duke.edu/metadata/repo"><data type="primary"><checksum type="sha256">%s</checksum><location href="repodata/primary.xml.gz"/></data><data type="filelists"><checksum type="sha256">%s</checksum><location href="repodata/filelists.xml.gz"/></data></repomd>`, sha256Hex(zipped.Bytes()), sha256Hex(zippedLists.Bytes()))
 	files["/repodata/repomd.xml"] = []byte(repomd)
 	files["/repodata/primary.xml.gz"] = zipped.Bytes()
+	files["/repodata/filelists.xml.gz"] = zippedLists.Bytes()
 	var sig bytes.Buffer
 	if err = openpgp.ArmoredDetachSign(&sig, entity, strings.NewReader(repomd), nil); err != nil {
 		t.Fatal(err)
@@ -211,12 +228,21 @@ func TestPackageChecksumIsChecked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
-	if err = src.download(context.Background(), pkgs[0], dir); err != nil {
+	dst, err := os.Create(filepath.Join(t.TempDir(), "pkg.rpm"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.Close()
+	if err = src.download(context.Background(), pkgs[0], dst); err != nil {
 		t.Fatalf("a package: %v", err)
 	}
+	pkgs[0].size++
+	if err = src.download(context.Background(), pkgs[0], dst); err == nil {
+		t.Error("a package of another size than its metadata gives was accepted")
+	}
+	pkgs[0].size--
 	pkgs[0].sha256 = strings.Repeat("0", 64)
-	if err = src.download(context.Background(), pkgs[0], dir); err == nil {
+	if err = src.download(context.Background(), pkgs[0], dst); err == nil {
 		t.Error("a package that does not match its checksum was accepted")
 	}
 }
@@ -232,7 +258,11 @@ func TestWriteRepoMetadataReadsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
-	if err = writeRepoMetadata(root, pkgs); err != nil {
+	lists, err := src.stageFilelists(context.Background(), pkgs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = writeRepoMetadata(root, pkgs, lists); err != nil {
 		t.Fatal(err)
 	}
 	primary, err := os.ReadFile(filepath.Join(root, "repodata", "primary.xml.gz"))
@@ -248,6 +278,68 @@ func TestWriteRepoMetadataReadsBack(t *testing.T) {
 	}
 	if strings.Contains(string(primary), "elsewhere.example") {
 		t.Error("the medium's list points to the repository it was made from")
+	}
+}
+
+func TestFilelistsKeepOnlyThePackagesKept(t *testing.T) {
+	repo := newFixtureRepo(t, false,
+		fixturePackage{name: "bash", version: "5", release: "1", files: []string{"/bin/sh", "/usr/bin/bash"}, content: "bash rpm"},
+		fixturePackage{name: "other", version: "1", release: "1", files: []string{"/usr/bin/other"}, content: "other rpm"},
+	)
+	src := &Sources{HTTP: http.DefaultClient}
+	pkgs, err := src.readRepo(context.Background(), repo.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := pkgs[:1]
+	lists, err := src.stageFilelists(context.Background(), kept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err = writeRepoMetadata(root, kept, lists); err != nil {
+		t.Fatal(err)
+	}
+	zipped, err := os.ReadFile(filepath.Join(root, "repodata", "filelists.xml.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(zipped))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(body)
+	if !strings.Contains(text, "<file>/bin/sh</file>") || !strings.Contains(text, `pkgid="`+kept[0].sha256+`"`) {
+		t.Errorf("the medium's file lists lack bash's /bin/sh: %s", text)
+	}
+	if strings.Contains(text, "other") || !strings.Contains(text, `packages="1"`) {
+		t.Errorf("the medium's file lists hold a package that was not kept: %s", text)
+	}
+	md, err := os.ReadFile(filepath.Join(root, "repodata", "repomd.xml"))
+	if err != nil || !strings.Contains(string(md), `<data type="filelists">`) || !strings.Contains(string(md), sha256Hex(zipped)) {
+		t.Errorf("repomd.xml does not sum the file lists: %s %v", md, err)
+	}
+	// A package the publisher's file lists lack fails the build.
+	pkgs[1].sha256 = strings.Repeat("0", 64)
+	if _, err = src.stageFilelists(context.Background(), pkgs[1:]); err == nil {
+		t.Error("a package without a file list entry was accepted")
+	}
+}
+
+func TestFilelistsChecksumIsChecked(t *testing.T) {
+	repo := newFixtureRepo(t, false, fixturePackage{name: "app", version: "1", release: "1", content: "rpm"})
+	src := &Sources{HTTP: http.DefaultClient}
+	pkgs, err := src.readRepo(context.Background(), repo.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.repo.filelistsSum = strings.Repeat("0", 64)
+	if _, err = src.stageFilelists(context.Background(), pkgs); err == nil {
+		t.Error("file lists that do not match repomd.xml were accepted")
 	}
 }
 

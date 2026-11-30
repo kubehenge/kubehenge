@@ -4,10 +4,12 @@ import (
 	"archive/tar"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -88,19 +90,69 @@ func (s *Sources) BuildMedium(ctx context.Context, plan *MediumPlan, iso string)
 		return err
 	}
 	logf("the medium takes %d packages from %d repositories", len(packages), len(plan.Repos))
-	if err = s.stageRepo(ctx, plan, packages, filepath.Join(work, mediumRepoDir)); err != nil {
+	lists, err := s.stageFilelists(ctx, packages)
+	if err != nil {
+		return err
+	}
+	if err = writeRepoMetadata(filepath.Join(work, mediumRepoDir), packages, lists); err != nil {
 		return err
 	}
 	if err = stageKeys(plan, filepath.Join(work, mediumKeysDir)); err != nil {
 		return err
 	}
+	big := s.packageFiles(packages)
 	if plan.Kubernetes != "" {
-		if err = s.stageImages(ctx, reg, plan.Kubernetes, filepath.Join(work, mediumImagesDir)); err != nil {
+		images, err := s.imageFiles(ctx, reg, plan.Kubernetes, work)
+		if err != nil {
 			return err
 		}
+		big = append(big, images...)
+	}
+	// The big files are not staged. Each has a place of its size in the image, which the downloads
+	// then fill, so that the medium never exists twice on the disk.
+	if err = checkRoom(filepath.Dir(iso), big); err != nil {
+		return err
 	}
 	logf("packing the medium")
-	return packMedium(work, iso)
+	return packMedium(ctx, work, iso, big, logf)
+}
+
+// bigFile is a file of the medium too big to be held twice. It has a place of its size in the
+// image, which fill writes exactly size bytes into, checked as they arrive.
+type bigFile struct {
+	// name is the file's path below the medium's root.
+	name string
+	size int64
+	fill func(ctx context.Context, w io.Writer) error
+}
+
+// packageFiles are the packages, each downloaded straight into the image.
+func (s *Sources) packageFiles(packages []*rpmPackage) []bigFile {
+	var out []bigFile
+	for _, p := range packages {
+		out = append(out, bigFile{
+			name: path.Join(mediumRepoDir, mediumPackages, p.filename()), size: p.size,
+			fill: func(ctx context.Context, w io.Writer) error { return s.download(ctx, p, w.(io.WriterAt)) },
+		})
+	}
+	return out
+}
+
+// mediumOverhead is what the image takes beyond its big files: the metadata, the tools, the keys
+// and the file system's own structures.
+const mediumOverhead = 128 << 20
+
+// checkRoom refuses a medium that does not fit the free space of the disk dir is on.
+func checkRoom(dir string, big []bigFile) error {
+	need := int64(mediumOverhead)
+	for _, f := range big {
+		need += f.size
+	}
+	free, known := freeSpace(dir)
+	if known && free < uint64(need) { //nolint:gosec // need is a sum of sizes
+		return fmt.Errorf("the medium needs %d MiB of free disk space in %s and only %d MiB is free: free some space or set TMPDIR to a disk with room", need>>20, dir, free>>20)
+	}
+	return nil
 }
 
 // stageTools writes bootc-base-imagectl and its manifests, read from the pinned tools image, and
@@ -148,24 +200,6 @@ func (s *Sources) resolvePackages(ctx context.Context, plan *MediumPlan, compose
 	return newPool(all).resolve(slices.Compact(wanted), plan.Pins)
 }
 
-// stageRepo downloads the packages, each checked against its repository's metadata, and writes the
-// repository's own metadata beside them.
-func (s *Sources) stageRepo(ctx context.Context, plan *MediumPlan, packages []*rpmPackage, dir string) error {
-	pkgDir := filepath.Join(dir, mediumPackages)
-	if err := os.MkdirAll(pkgDir, 0o755); err != nil { //nolint:gosec // read by the build's package manager
-		return fmt.Errorf("making %s: %w", pkgDir, err)
-	}
-	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(mediumDownloads)
-	for _, p := range packages {
-		g.Go(func() error { return s.download(gctx, p, pkgDir) })
-	}
-	if err := g.Wait(); err != nil {
-		return err
-	}
-	return writeRepoMetadata(dir, packages)
-}
-
 // stageKeys writes the keys of the repositories, each once.
 func stageKeys(plan *MediumPlan, dir string) error {
 	written := map[string]bool{}
@@ -198,57 +232,39 @@ func writeStaged(name string, data []byte, mode fs.FileMode) error {
 // registryK8s is where kubeadm pulls its images from.
 const registryK8s = "registry.k8s.io"
 
-// stageImages writes each control-plane image of the release as an OCI layout, which containerd
+// imageFiles plans each control-plane image of the release as an OCI layout tar, which containerd
 // imports, named by the address kubeadm asks for. Each image is the one the release's tag holds
-// now, and the build checks against kubeadm's own list that none is missing.
-func (s *Sources) stageImages(ctx context.Context, reg *registry, version, dir string) error {
+// now, and the build checks against kubeadm's own list that none is missing. The list of names is
+// written to dir.
+func (s *Sources) imageFiles(ctx context.Context, reg *registry, version, dir string) ([]bigFile, error) {
 	list, err := s.kubeadmImages(ctx, version)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var out []bigFile
 	for i, name := range list {
 		ref, err := parseImageRef(name)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		img, err := reg.image(ctx, ref)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if err = writeOCILayout(ctx, reg, img, name, filepath.Join(dir, fmt.Sprintf("%02d.tar", i))); err != nil {
-			return err
+		size, err := ociLayoutSize(img, name)
+		if err != nil {
+			return nil, err
 		}
+		out = append(out, bigFile{
+			name: path.Join(mediumImagesDir, fmt.Sprintf("%02d.tar", i)), size: size,
+			fill: func(ctx context.Context, w io.Writer) error { return writeOCILayout(ctx, reg, img, name, w) },
+		})
 	}
-	return writeStaged(filepath.Join(dir, "list"), []byte(strings.Join(list, "\n")+"\n"), 0o644)
+	return out, writeStaged(filepath.Join(dir, mediumImagesDir, "list"), []byte(strings.Join(list, "\n")+"\n"), 0o644)
 }
 
-// writeOCILayout writes an image, its manifest, config and layers as the registry served them, as
-// the tar of an OCI image layout that ctr imports under name.
-func writeOCILayout(ctx context.Context, reg *registry, img *image, name, dest string) (err error) {
-	if err = os.MkdirAll(filepath.Dir(dest), 0o755); err != nil { //nolint:gosec // read by the build's package manager
-		return fmt.Errorf("making %s: %w", filepath.Dir(dest), err)
-	}
-	f, err := os.Create(dest) //nolint:gosec // below the medium's folder
-	if err != nil {
-		return fmt.Errorf("writing %s: %w", dest, err)
-	}
-	defer func() {
-		if cerr := f.Close(); err == nil {
-			err = cerr
-		}
-	}()
-	tw := tar.NewWriter(f)
-	put := func(name string, data []byte) error {
-		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(data)), Typeflag: tar.TypeReg}); err != nil {
-			return fmt.Errorf("writing %s: %w", dest, err)
-		}
-		_, err := tw.Write(data)
-		return err //nolint:wrapcheck // the caller names the file
-	}
-	blob := func(digest string) string { return "blobs/sha256/" + strings.TrimPrefix(digest, "sha256:") }
-	if err = put("oci-layout", []byte(`{"imageLayoutVersion":"1.0.0"}`)); err != nil {
-		return err
-	}
+// ociIndex is the layout's index.json, which names the image as containerd imports it.
+func ociIndex(img *image, name string) ([]byte, error) {
 	index, err := json.Marshal(map[string]any{
 		"schemaVersion": 2,
 		"manifests": []map[string]any{{
@@ -257,53 +273,90 @@ func writeOCILayout(ctx context.Context, reg *registry, img *image, name, dest s
 		}},
 	})
 	if err != nil {
-		return fmt.Errorf("writing the image index: %w", err)
+		return nil, fmt.Errorf("writing the image index: %w", err)
+	}
+	return index, nil
+}
+
+const (
+	ociLayoutFile = `{"imageLayoutVersion":"1.0.0"}`
+	tarBlock      = 512
+)
+
+func ociBlob(digest string) string { return "blobs/sha256/" + strings.TrimPrefix(digest, "sha256:") }
+
+// tarEntry is what a file of n bytes takes in a tar: its header and its data to a block. The names
+// of a layout are under 100 characters, so none needs an extended header.
+func tarEntry(n int64) int64 { return tarBlock + (n+tarBlock-1)/tarBlock*tarBlock }
+
+// ociLayoutSize is the size writeOCILayout's tar has, known before any layer is downloaded.
+func ociLayoutSize(img *image, name string) (int64, error) {
+	index, err := ociIndex(img, name)
+	if err != nil {
+		return 0, err
+	}
+	size := tarEntry(int64(len(ociLayoutFile))) + tarEntry(int64(len(index))) + tarEntry(int64(len(img.manifest))) + 2*tarBlock
+	for _, d := range slices.Concat([]descriptor{img.config}, img.layers) {
+		size += tarEntry(d.Size)
+	}
+	return size, nil
+}
+
+// writeOCILayout writes an image, its manifest, config and layers as the registry served them, as
+// the tar of an OCI image layout that ctr imports under name. Each blob is streamed, its size from
+// its descriptor, and checked against its digest as it arrives.
+func writeOCILayout(ctx context.Context, reg *registry, img *image, name string, w io.Writer) error {
+	tw := tar.NewWriter(w)
+	put := func(name string, data []byte) error {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(data)), Typeflag: tar.TypeReg}); err != nil {
+			return fmt.Errorf("writing %s: %w", name, err)
+		}
+		if _, err := tw.Write(data); err != nil {
+			return fmt.Errorf("writing %s: %w", name, err)
+		}
+		return nil
+	}
+	index, err := ociIndex(img, name)
+	if err != nil {
+		return err
+	}
+	if err = put("oci-layout", []byte(ociLayoutFile)); err != nil {
+		return err
 	}
 	if err = put("index.json", index); err != nil {
 		return err
 	}
-	if err = put(blob(img.digest), img.manifest); err != nil {
+	if err = put(ociBlob(img.digest), img.manifest); err != nil {
 		return err
 	}
 	for _, d := range slices.Concat([]descriptor{img.config}, img.layers) {
-		if err = copyBlob(ctx, reg, img, d, tw, blob(d.Digest)); err != nil {
+		if err = tw.WriteHeader(&tar.Header{Name: ociBlob(d.Digest), Mode: 0o644, Size: d.Size, Typeflag: tar.TypeReg}); err != nil {
+			return fmt.Errorf("writing %s: %w", d.Digest, err)
+		}
+		if err = reg.blob(ctx, img.ref, d, tw); err != nil {
 			return err
 		}
 	}
-	return tw.Close() //nolint:wrapcheck // the caller names the file
-}
-
-// copyBlob adds a blob to the tar. The tar's header needs its size, so the blob is read to a file
-// first, where its digest is checked.
-func copyBlob(ctx context.Context, reg *registry, img *image, d descriptor, tw *tar.Writer, name string) error {
-	tmp, err := os.CreateTemp("", mediumTempPrefix+"blob-*")
-	if err != nil {
-		return fmt.Errorf("making a file for %s: %w", d.Digest, err)
-	}
-	defer func() { _ = os.Remove(tmp.Name()); _ = tmp.Close() }()
-	if err = reg.blob(ctx, img.ref, d, tmp); err != nil {
-		return err
-	}
-	size, err := tmp.Seek(0, io.SeekCurrent)
-	if err != nil {
-		return fmt.Errorf("reading %s: %w", d.Digest, err)
-	}
-	if _, err = tmp.Seek(0, io.SeekStart); err != nil {
-		return fmt.Errorf("reading %s: %w", d.Digest, err)
-	}
-	if err = tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: size, Typeflag: tar.TypeReg}); err != nil {
-		return fmt.Errorf("writing %s: %w", d.Digest, err)
-	}
-	if _, err = io.Copy(tw, tmp); err != nil {
-		return fmt.Errorf("writing %s: %w", d.Digest, err)
+	if err = tw.Close(); err != nil {
+		return fmt.Errorf("writing the image %s: %w", name, err)
 	}
 	return nil
 }
 
-// packMedium writes the files below dir into a new ISO image at iso, labelled mediumLabel. dir is
-// the image's own working folder, so nothing is copied twice.
-func packMedium(dir, iso string) (err error) {
+// packMedium writes the files below dir into a new ISO image at iso, labelled mediumLabel, and
+// then fills the big files' places in it. Each big file is a sparse file of its size in dir, which
+// costs no disk, so the image is the only copy of what is downloaded.
+func packMedium(ctx context.Context, dir, iso string, big []bigFile, logf func(string, ...any)) (err error) {
 	failed := func(err error) error { return fmt.Errorf("making the medium: %w", err) }
+	for _, f := range big {
+		name := filepath.Join(dir, filepath.FromSlash(f.name))
+		if err = os.MkdirAll(filepath.Dir(name), 0o755); err != nil { //nolint:gosec // read by the build's package manager
+			return failed(err)
+		}
+		if err = makeSparse(name, f.size); err != nil {
+			return failed(err)
+		}
+	}
 	f, err := os.OpenFile(iso, os.O_CREATE|os.O_EXCL|os.O_WRONLY, privateFile) //nolint:gosec // a path the runner chose
 	if err == nil {
 		err = f.Close()
@@ -311,23 +364,154 @@ func packMedium(dir, iso string) (err error) {
 	if err != nil {
 		return failed(err)
 	}
-	disk, err := file.OpenFromPath(iso, false)
+	if err = finalizeISO(dir, iso); err != nil {
+		return failed(err)
+	}
+	if len(big) == 0 {
+		return nil
+	}
+	logf("downloading %d files into the medium", len(big))
+	places, err := bigPlaces(iso, big)
+	if err != nil {
+		return failed(err)
+	}
+	out, err := os.OpenFile(iso, os.O_WRONLY, 0) //nolint:gosec // the image just made
 	if err != nil {
 		return failed(err)
 	}
 	defer func() {
-		if cerr := disk.Close(); err == nil && cerr != nil {
+		if cerr := out.Close(); err == nil && cerr != nil {
 			err = failed(cerr)
+		}
+	}()
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(mediumDownloads)
+	for i, f := range big {
+		g.Go(func() error {
+			w := &placeWriter{out: out, off: places[i], room: f.size}
+			if err := f.fill(gctx, w); err != nil {
+				return err
+			}
+			if w.done != f.size {
+				return fmt.Errorf("%s is %d bytes short of the size its metadata gives", f.name, f.size-w.done)
+			}
+			return nil
+		})
+	}
+	return g.Wait()
+}
+
+// placeWriter writes to a place in the image, one the file's size long, and refuses to write past
+// it. It is also a WriterAt of that place, for a download that starts over after a failed attempt.
+type placeWriter struct {
+	out  io.WriterAt
+	off  int64
+	room int64
+	// done is how far into the place the writes have reached. A download that starts over after a
+	// failed attempt writes from the start again.
+	done int64
+	// at is where the next Write goes.
+	at int64
+}
+
+// WriteAt writes at an offset of the place, never past its end.
+func (p *placeWriter) WriteAt(b []byte, off int64) (int, error) {
+	if off < 0 || off+int64(len(b)) > p.room {
+		return 0, errors.New("more bytes than the medium has room for")
+	}
+	n, err := p.out.WriteAt(b, p.off+off)
+	p.done = max(p.done, off+int64(n))
+	return n, err
+}
+
+func (p *placeWriter) Write(b []byte) (int, error) {
+	n, err := p.WriteAt(b, p.at)
+	p.at += int64(n)
+	return n, err
+}
+
+func makeSparse(name string, size int64) error {
+	f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644) //nolint:gosec // read by the build's package manager
+	if err != nil {
+		return fmt.Errorf("making %s: %w", name, err)
+	}
+	if err = f.Truncate(size); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("making %s: %w", name, err)
+	}
+	return f.Close() //nolint:wrapcheck // the caller names the file
+}
+
+func finalizeISO(dir, iso string) (err error) {
+	disk, err := file.OpenFromPath(iso, false)
+	if err != nil {
+		return err //nolint:wrapcheck // the caller says what it was making
+	}
+	defer func() {
+		if cerr := disk.Close(); err == nil {
+			err = cerr
 		}
 	}()
 	fsys, err := iso9660.Create(disk, 0, 0, isoBlockSize, dir)
 	if err != nil {
-		return failed(err)
+		return err //nolint:wrapcheck // as above
 	}
-	if err = fsys.Finalize(iso9660.FinalizeOptions{RockRidge: true, Joliet: true, VolumeIdentifier: mediumLabel}); err != nil { //nolint:misspell // go-diskfs's name
-		return failed(err)
+	return fsys.Finalize(iso9660.FinalizeOptions{RockRidge: true, Joliet: true, VolumeIdentifier: mediumLabel}) //nolint:misspell,wrapcheck // go-diskfs's name
+}
+
+// readISODir reads a folder of the image, whose reader names it in the spelling the volume was
+// written with, which Rock Ridge's lower case may or may not be.
+func readISODir(fsys *iso9660.FileSystem, dir string) ([]fs.DirEntry, error) {
+	entries, err := fsys.ReadDir(dir)
+	bare := strings.TrimPrefix(dir, "/")
+	for _, try := range []string{strings.ToUpper(dir), bare, strings.ToUpper(bare), "./" + bare} {
+		if err == nil {
+			break
+		}
+		entries, err = fsys.ReadDir(try)
 	}
-	return nil
+	return entries, err //nolint:wrapcheck // the caller names the folder
+}
+
+// bigPlaces reads where in the image each big file's data starts.
+func bigPlaces(iso string, big []bigFile) ([]int64, error) {
+	disk, err := file.OpenFromPath(iso, true)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the caller says what it was making
+	}
+	defer func() { _ = disk.Close() }()
+	fsys, err := iso9660.Read(disk, 0, 0, isoBlockSize)
+	if err != nil {
+		return nil, fmt.Errorf("reading the image: %w", err)
+	}
+	places := make([]int64, len(big))
+	for i, f := range big {
+		dir, base := path.Split(f.name)
+		entries, err := readISODir(fsys, path.Clean("/"+dir))
+		if err != nil {
+			return nil, fmt.Errorf("reading %s in the image: %w", dir, err)
+		}
+		found := false
+		for _, e := range entries {
+			// Without Rock Ridge a reader sees the upper-case name of the standard.
+			if strings.EqualFold(e.Name(), base) {
+				info, err := e.Info()
+				if err != nil {
+					return nil, fmt.Errorf("reading %s in the image: %w", f.name, err)
+				}
+				stat, ok := info.Sys().(*iso9660.StatT)
+				if !ok {
+					return nil, fmt.Errorf("%s has no place in the image", f.name)
+				}
+				places[i], found = int64(stat.Location)*isoBlockSize, true
+				break
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("%s is not in the image", f.name)
+		}
+	}
+	return places, nil
 }
 
 // kubeadmConstants is where a release's kubeadm names the versions of the images besides the
