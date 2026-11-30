@@ -240,6 +240,11 @@ until_true 600 "every node of the management cluster Ready" nodes_ready
 until_true 900 "every provider of the management cluster Ready at its version" providers_ready
 # Before anything is torn down, so a lane that passes is scanned as fully as one that fails.
 scan_cluster management scan_get_admin
+# The cluster's own pods, through the kubeconfig the interface gives a user for it.
+curl -sS --fail-with-body --cacert "${ca}" -b "${work}/admin.jar" -o "${work}/cluster.kubeconfig" "${ui}${cluster_path}/kubeconfig" ||
+    fail "the interface gave no kubeconfig for the cluster: $(head -c 300 "${work}/cluster.kubeconfig" || true)"
+scan_get_cluster() { kubectl --kubeconfig "${work}/cluster.kubeconfig" get --raw "$1"; }
+scan_cluster cluster scan_get_cluster
 scan_report "$(basename "$0" .sh)"
 
 step "remove the cluster and the template"
