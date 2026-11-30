@@ -49,7 +49,7 @@ describe("the management cluster's health", () => {
     expect(items[0]).toHaveTextContent("Check that its VM runs in Proxmox VE.");
     expect(items[1]).toHaveTextContent("capmox-system/capmox-controller-manager 0 of 1");
     expect(items[1]).toHaveTextContent("kubectl --kubeconfig management.kubeconfig -n capmox-system get pods");
-    expect(screen.getAllByText("1 of 2 ready")).toHaveLength(2);
+    expect(screen.getByText("Nodes 1 of 2 · Controllers 1 of 2")).toBeInTheDocument();
   });
 
   it("names a Proxmox VE node that is online and does not answer forwarded calls, with its reason", async () => {
@@ -64,7 +64,6 @@ describe("the management cluster's health", () => {
       },
     });
     await expect(screen.findByText("Degraded")).resolves.toBeInTheDocument();
-    expect(screen.getByText("Nodes not reachable")).toBeInTheDocument();
     expect(screen.queryByText("Reachable")).not.toBeInTheDocument();
     const item = within(screen.getByRole("list", { name: "Problems" })).getByRole("listitem");
     expect(item).toHaveTextContent("pve2 not answering");
@@ -117,7 +116,7 @@ describe("the management cluster's health", () => {
       proxmox: { ok: false, error: "lookup pve.internal: no such host", checked: "2026-01-02T12:00:00Z" },
     });
     await expect(screen.findByText("Degraded")).resolves.toBeInTheDocument();
-    expect(screen.getByText("Not reachable")).toBeInTheDocument();
+    expect(screen.getByText("Proxmox VE unreachable")).toBeInTheDocument();
     expect(screen.getByText("lookup pve.internal: no such host")).toBeInTheDocument();
   });
 
@@ -191,7 +190,9 @@ describe("the management cluster's health", () => {
   it("counts the etcd members and calls the cluster degraded when one is not healthy", async () => {
     show({ answers: true, nodes: [ready("mgmt-1")], controllers: [], etcd: { healthy: 2, members: 3 } });
     await expect(screen.findByText("Degraded")).resolves.toBeInTheDocument();
-    expect(screen.getByText("2 of 3 members")).toBeInTheDocument();
+    expect(screen.getByText("etcd lost a member")).toBeInTheDocument();
+    expect(screen.getByText("2 of 3 members are healthy.")).toBeInTheDocument();
+    expect(screen.getByText("Nodes 1 of 1 · Controllers 0 of 0 · etcd 2 of 3")).toBeInTheDocument();
     expect(healthVerdict({ answers: true, etcd: { healthy: 3, members: 3 } }).text).toBe("Healthy");
   });
 

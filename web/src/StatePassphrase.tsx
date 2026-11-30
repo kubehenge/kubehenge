@@ -2,7 +2,7 @@ import { useState, type JSX } from "react";
 
 import { api } from "./api";
 import type { SetupStatus } from "./types";
-import { Dialog, ErrorBox, Field, Status, errorMessage, passphraseMissing, passphraseShort } from "./ui";
+import { Dialog, ErrorBox, Field, Info, Status, errorMessage, passphraseMissing, passphraseShort } from "./ui";
 
 // RequirePassphrase shows whether a state passphrase is set and the one action that changes it. The
 // passphrase opens the management cluster's state: it is asked for before the admin kubeconfig is
@@ -12,14 +12,18 @@ export function RequirePassphrase({ status, onChanged }: { status: SetupStatus; 
   const on = status.passphraseRequired === true;
   return (
     <div className="box">
-      <h3>State passphrase</h3>
+      <h3>
+        State passphrase{" "}
+        <Info about="state passphrase">
+          Asked for before the admin kubeconfig is given out or a snapshot is restored.
+        </Info>
+      </h3>
       <div className="state-row">
         <Status state={on ? "ok" : "idle"} text={on ? "Set" : "Not set"} />
         <button type="button" className={on ? undefined : "primary"} onClick={() => setAsking(true)}>
           {on ? "Remove" : "Set a passphrase"}
         </button>
       </div>
-      <p className="muted">Asked for before the admin kubeconfig is given out or a snapshot is restored.</p>
       {asking && (
         <SwitchDialog
           on={on}

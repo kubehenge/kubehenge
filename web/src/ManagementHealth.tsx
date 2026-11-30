@@ -106,8 +106,8 @@ function clusterProblems(h: ManagementHealth): Problem[] {
     found.push({
       key: "etcd",
       severity: "warning",
-      title: `etcd ${h.etcd.healthy} of ${h.etcd.members}`,
-      detail: "Members healthy.",
+      title: "etcd lost a member",
+      detail: `${h.etcd.healthy} of ${h.etcd.members} members are healthy.`,
       remedy: "Bring the control-plane nodes back first.",
     });
   }
@@ -300,21 +300,34 @@ function AnsweringHealth({
   const controllers = h.controllers ?? [];
   const nodesDown = nodes.filter((n) => !n.ready).length;
   const controllersShort = controllers.filter((c) => c.ready < c.wanted).length;
+  const problems = problemsOf(h);
+  const etcd = h.etcd === undefined ? "" : ` · etcd ${h.etcd.healthy} of ${h.etcd.members}`;
   return (
     <>
-      <Problems problems={problemsOf(h)} />
+      <Problems problems={problems} />
+      {problems.length > 0 ? (
+        <p className="health-counts muted">
+          {`Nodes ${nodes.length - nodesDown} of ${nodes.length} · Controllers ${controllers.length - controllersShort} of ${controllers.length}${etcd}`}
+        </p>
+      ) : null}
       <dl className="summary">
-        <dt>Nodes</dt>
-        <dd>{count(nodesDown, `${nodes.length - nodesDown} of ${nodes.length} ready`)}</dd>
-        <dt>Controllers</dt>
-        <dd>{count(controllersShort, `${controllers.length - controllersShort} of ${controllers.length} ready`)}</dd>
-        {h.etcd !== undefined && (
+        {problems.length === 0 && (
           <>
-            <dt>etcd</dt>
-            <dd>{count(h.etcd.members - h.etcd.healthy, `${h.etcd.healthy} of ${h.etcd.members} members`)}</dd>
+            <dt>Nodes</dt>
+            <dd>{count(nodesDown, `${nodes.length - nodesDown} of ${nodes.length} ready`)}</dd>
+            <dt>Controllers</dt>
+            <dd>
+              {count(controllersShort, `${controllers.length - controllersShort} of ${controllers.length} ready`)}
+            </dd>
+            {h.etcd !== undefined && (
+              <>
+                <dt>etcd</dt>
+                <dd>{count(h.etcd.members - h.etcd.healthy, `${h.etcd.healthy} of ${h.etcd.members} members`)}</dd>
+              </>
+            )}
           </>
         )}
-        {h.proxmox !== undefined && (
+        {h.proxmox !== undefined && problems.length === 0 && (
           <>
             <dt>Proxmox VE API</dt>
             <dd>
@@ -322,7 +335,7 @@ function AnsweringHealth({
             </dd>
           </>
         )}
-        {h.backups !== undefined && (
+        {h.backups !== undefined && !filled(h.backups.error) && (
           <>
             <dt>Backups</dt>
             <dd>
@@ -340,11 +353,11 @@ function AnsweringHealth({
             </dt>
             <dd>
               <RebootStatus ready={reboot} />
+              <RebootReady ready={reboot} />
             </dd>
           </>
         )}
       </dl>
-      {reboot !== undefined && <RebootReady ready={reboot} />}
     </>
   );
 }

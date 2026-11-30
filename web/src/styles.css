@@ -2708,7 +2708,7 @@ fieldset.choices .check {
 
 .field {
   display: grid;
-  grid-template-columns: 190px 1fr;
+  grid-template-columns: var(--label, 190px) 1fr;
   gap: 10px;
   align-items: start;
 
@@ -2866,6 +2866,46 @@ button.info-toggle[aria-expanded="true"] {
   margin: -4px 0 8px calc(13px + 8px);
 }
 
+/* The release, its schedule and access sit in one grid: two columns where they fit, one where not. */
+.appliance-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(520px, 1fr));
+}
+
+/* Controls take the width of their values, and Hour and Time zone share a row. */
+.settings-rows select {
+  inline-size: auto;
+  max-inline-size: 100%;
+}
+
+.field-pair {
+  --label: auto;
+
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+}
+
+.field-pair > :first-child {
+  --label: 140px;
+}
+
+.settings-rows {
+  --label: 140px;
+}
+
+/* Both access boxes start on one line: the title row has one height whether or not it holds an info mark. */
+.appliance-grid h3 {
+  display: flex;
+  align-items: center;
+  min-block-size: 24px;
+}
+
+.appliance-grid form.box > .actions {
+  justify-content: flex-start;
+  margin-block-start: 0;
+}
+
 details.detail {
   display: inline;
 }
@@ -2880,6 +2920,10 @@ details.detail > summary {
   font-size: 12.5px;
   color: var(--dim);
   text-decoration: underline dotted;
+}
+
+details.settings-fold > summary {
+  margin-inline-start: 0;
 }
 
 details.detail[open] > .detail-text {
@@ -3956,15 +4000,24 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
     inline-size: min(100%, 2000px);
   }
 
+  /* Columns balance the panels by height, so neither side stays empty. Notices and the appliance's own grid span both. */
   .page:has(.object-view) .object-view {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
-    align-items: start;
+    column-count: 2;
+    column-gap: 16px;
   }
 
-  .page:has(.object-view) .object-view > * + * {
-    margin-block-start: 0;
+  .page:has(.object-view) .object-view > * {
+    break-inside: avoid;
+    margin-block: 0 16px;
+  }
+
+  .appliance-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .page:has(.object-view) .object-view > output,
+  .page:has(.object-view) .object-view > .appliance-grid {
+    column-span: all;
   }
 }
 
@@ -4113,6 +4166,11 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 
 .settings-fold {
   margin-block-start: 12px;
+}
+
+.health-counts {
+  margin: 0 0 10px;
+  font-variant-numeric: tabular-nums;
 }
 
 output.notice.behind {

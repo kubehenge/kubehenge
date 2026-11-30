@@ -16,29 +16,23 @@ export function AppliancePage({
   onChanged: () => void;
 }): JSX.Element {
   return (
-    <>
-      <section className="panel appliance-grid">
-        <ApplianceUpgrades />
-      </section>
-      <section className="panel columns">
-        <RequirePassphrase status={status} onChanged={onChanged} />
-        <Credentials running={running} />
-      </section>
+    <section className="panel appliance-grid">
+      <ApplianceUpgrades />
+      <RequirePassphrase status={status} onChanged={onChanged} />
+      <Credentials running={running} />
       {status.proxmoxInsecure === true && (
-        <section className="panel">
-          <div className="box">
-            <h3>Proxmox VE API</h3>
-            <dl className="summary">
-              <dt>Certificate check</dt>
-              <dd>Off</dd>
-            </dl>
-            <p>To switch it on, run this on the Proxmox VE node, then apply the management cluster again.</p>
-            <p>
-              <code>sh install.sh --upgrade --proxmox-ca &lt;file&gt;</code>
-            </p>
-          </div>
-        </section>
+        <div className="box">
+          <h3>Proxmox VE API</h3>
+          <dl className="summary">
+            <dt>Certificate check</dt>
+            <dd>Off</dd>
+          </dl>
+          <p>To switch it on, run this on the Proxmox VE node, then apply the management cluster again.</p>
+          <p>
+            <code>sh install.sh --upgrade --proxmox-ca &lt;file&gt;</code>
+          </p>
+        </div>
       )}
-    </>
+    </section>
   );
 }
