@@ -53,7 +53,7 @@ checks_clusters() {
             then empty else "\($c.namespace)/\($c.name): expected \(.workers.desired) workers ready, available and up to date, saw \(.workers.ready), \(.workers.available) and \(.workers.upToDate)" end),
           (.conditions[] | select(.status != "True" and (.type | IN("Paused", "Deleting", "RollingOut", "ScalingUp", "ScalingDown", "Remediating") | not))
             | "\($c.namespace)/\($c.name): expected condition \(.type) true, saw \(.status) (\(.reason // "no reason"): \(.message // "no message"))")'
-    jq -r '.[] | select(.deleting | not) | "\(.namespace)/\(.name)"' "${work}/checks-clusters.json" > "${work}/checks-names"
+    jq -r '.[] | select(.deleting | not) | "\(.namespace)/\(.name)"' "${work}/checks-clusters.json" | tr -d '\r' > "${work}/checks-names"
 }
 
 # checks_health: the fleet's Needs-attention list and each cluster's own Health page.

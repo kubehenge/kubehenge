@@ -141,7 +141,7 @@ need=
         test/e2e/ci/nightly.sh | test/e2e/ci/scope.sh | test/unit/*) ;;
         test/e2e/management-cluster-upgrade.sh) need="${need} management-cluster-upgrade" ;;
         test/e2e/appliance-upgrade.sh) need="${need} appliance-upgrade" ;;
-        test/e2e/interface-checks.sh) need="${need} appliance appliance-upgrade" ;;
+        test/e2e/interface-checks.sh) need="${need} appliance appliance-upgrade ${workload}" ;;
         test/e2e/management-grow.sh) need="${need} management-grow" ;;
         test/e2e/rancher.sh) need="${need} rancher" ;;
         test/e2e/control-plane-ha.sh) need="${need} control-plane-ha" ;;
