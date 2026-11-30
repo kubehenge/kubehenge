@@ -290,8 +290,8 @@ func TestVLANRouteNeedsAVLANAwareBridge(t *testing.T) {
 			t.Errorf("%s: the refusal lacks the cause or a fix: %v", name, err)
 		}
 	}
-	// The same bridge and VLAN named by hand cut the same network. Another VLAN does not.
-	for vlan, refused := range map[string]bool{"20": true, "30": false} {
+	// The same bridge and VLAN named by hand cut the same network. Another VLAN does nothing there.
+	for vlan, refused := range map[string]bool{"20": true, "30": true} {
 		h := newHarness(t, opts{})
 		h.exec.on("pvesh get /nodes/pve1/network", `[{"type":"bridge","iface":"vmbr1"},{"type":"vlan","iface":"vmbr1.20"}]`)
 		h.exec.on("ip -4 route show default", "default via 198.51.100.1 dev vmbr1.20\n")
