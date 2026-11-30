@@ -97,6 +97,17 @@ until_true() {
     done
 }
 
+# set_variable <cluster> <name> <JSON value>: sets one of the topology variables of a Cluster in
+# ${ns}. Both steps are tried again for a while, since a management cluster short of memory can
+# time out a request, and an empty read would otherwise become a patch that sets nothing.
+set_variable() {
+    until_true 120 "cluster/$1 read" read_cluster "$1"
+    vars=$(printf '%s' "${cluster_json}" |
+        jq -c --arg n "$2" --argjson v "$3" '[.spec.topology.variables[] | select(.name != $n)] + [{name: $n, value: $v}]')
+    until_true 120 "cluster/$1 patched" kubectl -n "${ns}" patch "cluster/$1" --type=merge -p "{\"spec\":{\"topology\":{\"variables\":${vars}}}}"
+}
+read_cluster() { cluster_json=$(kubectl -n "${ns}" get "cluster/$1" -o json); }
+
 # check_restricted_pods <kubeconfig> [namespace...]: no pod of the cluster falls short of Pod Security's
 # restricted level. The server's dry run of that level on every namespace warns once for each
 # namespace whose pods fall short, naming a pod and the fields. A namespace labelled with an enforce

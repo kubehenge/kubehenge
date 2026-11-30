@@ -125,12 +125,6 @@ EOF
     KUBECONFIG="$1" kubectl -n kube-system rollout restart deployment/coredns
     KUBECONFIG="$1" kubectl -n kube-system rollout status deployment/coredns --timeout=5m
 }
-# set_variable <cluster> <name> <JSON value>: sets one of a Cluster's topology variables.
-set_variable() {
-    vars=$(kubectl -n "${ns}" get "cluster/$1" -o json |
-        jq -c --arg n "$2" --argjson v "$3" '[.spec.topology.variables[] | select(.name != $n)] + [{name: $n, value: $v}]')
-    kubectl -n "${ns}" patch "cluster/$1" --type=merge -p "{\"spec\":{\"topology\":{\"variables\":${vars}}}}"
-}
 # Kubehenge names a cluster in Rancher <namespace>-<name>-<first 8 hex of sha256(namespace/name)>.
 in_rancher="${ns}-downstream-$(printf '%s' "${ns}/downstream" | sha256sum | cut -c1-8)"
 registered() { rancher -n fleet-default get clusters.provisioning.cattle.io "${in_rancher}" -o jsonpath='{.status.ready}' 2> /dev/null | grep -q true; }
