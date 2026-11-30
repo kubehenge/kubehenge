@@ -3817,6 +3817,12 @@ EOF
         (.spec.template.spec.initContainers // [])[], .spec.template.spec.containers[] | "kube-system/\($m.name) \(.image)"')
     unpinned=$(printf '%s\n%s\n' "${images}" "${system_images}" | grep -v -e '@sha256:[0-9a-f]\{64\}$' -e '^$' | sort -u)
     [ -z "${unpinned}" ] || fail "images named without a digest (pod, image): ${unpinned}"
+
+    step "no pod of the add-ons falls short of Pod Security's restricted level"
+    # The namespaces the cluster exempts from its level are the chart's list.
+    exempt=$(sed -n '/^podSecurityExempt:/,/^$/s/^  [a-zA-Z0-9]*: \[\(.*\)\]$/\1/p' "$(dirname "$0")/../../charts/kubehenge/values.yaml" | tr -d ',')
+    # shellcheck disable=SC2086 # one argument per namespace.
+    check_restricted_pods "${work}/workload" ${exempt}
 fi
 
 if [ "${distribution}" = talos ]; then

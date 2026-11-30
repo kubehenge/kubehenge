@@ -330,6 +330,10 @@ resource "helm_release" "cluster_api_operator" {
     watchConfigSecret = true
     # The chart starts a pprof endpoint by default; nothing here profiles the operator.
     profilerAddress = ""
+    # The chart sets no security context, and the cluster warns about a pod short of the restricted
+    # level. The image runs as 65532.
+    securityContext          = { runAsNonRoot = true, seccompProfile = { type = "RuntimeDefault" } }
+    containerSecurityContext = { manager = { allowPrivilegeEscalation = false, capabilities = { drop = ["ALL"] } } }
     leaderElection = {
       enabled       = true
       leaseDuration = local.patient_leases.leaderElection.leaseDuration

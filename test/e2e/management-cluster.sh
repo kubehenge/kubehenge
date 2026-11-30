@@ -38,6 +38,9 @@ check_backup_volume
 step "NetworkPolicies hold Kubehenge's pods"
 check_network_policies
 
+step "no pod falls short of Pod Security's restricted level"
+check_management_restricted_pods
+
 step "capmox signs in to Proxmox VE with least privilege"
 check_capmox_privileges
 
