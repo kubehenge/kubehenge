@@ -89,7 +89,7 @@ func (s *Session) Prepare(ctx context.Context) error {
 		return err
 	}
 	s.Facts = facts
-	if !s.Node.Quorate(ctx) {
+	if !facts.Quorate {
 		return userErr("this node has no quorum in its Proxmox VE cluster, so it cannot change any container", "Start the other nodes, then run this again")
 	}
 	if len(facts.Existing) > 0 {
