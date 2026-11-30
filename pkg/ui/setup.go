@@ -40,7 +40,9 @@ type setupView struct {
 	// Ready tells whether the management cluster is there.
 	Ready bool `json:"ready"`
 	// Allowed tells whether the user may run the setup.
-	Allowed  bool                `json:"allowed"`
+	Allowed bool `json:"allowed"`
+	// Blocked are the actions that cannot start now, each with why (applianceBlocks).
+	Blocked  map[string]string   `json:"blocked,omitempty"`
 	Job      *appliance.JobView  `json:"job,omitempty"`
 	Settings *appliance.Settings `json:"settings,omitempty"`
 	// Backup tells whether a Proxmox VE backup job includes the appliance, which holds the only
@@ -81,7 +83,7 @@ type setupView struct {
 }
 
 func (s *Server) setupStatus(w http.ResponseWriter, r *http.Request, u user) {
-	v := setupView{Ready: s.currentKube() != nil}
+	v := setupView{Ready: s.currentKube() != nil, Blocked: map[string]string{}}
 	if s.Appliance != nil && !s.applianceStatus(w, r, u, &v) {
 		return
 	}
@@ -103,6 +105,7 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 	if !v.Allowed {
 		return true
 	}
+	v.Blocked = s.applianceBlocks(v.Ready)
 	v.Job, v.Settings, v.TimeServers = a.Current(), a.SavedSettings().Redacted(), a.HostTimeServers
 	v.Resumes = !v.Ready && a.HasState()
 	v.Passphrase, v.PassphraseRequired = a.PassphraseNeeded(), a.PassphraseRequired()

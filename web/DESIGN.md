@@ -38,3 +38,13 @@ The list shows what a row shows: the filter matches the name, the state words an
 - **Summary.** Facts the header already shows are not repeated. The rest is a `.summary-columns` list that fills the width in columns. Add-on changes waiting are their own `.box` with the Apply now button beside the text.
 - **Health.** The page leads with the verdict and the faults, then the `.glance` strip. A panel with nothing to show is not drawn: a read that failed is one line (`ReadNote`). Nodes and Events follow. What only support needs (add-ons, Cluster API, raw conditions) sits behind one `.support` disclosure. The event source is a `.segmented` set of buttons, never a select. "Read at" shows only when the read is stale.
 - **Machines.** Pools and Machines are two headed `.box` tables with the same columns for their actions. The pool is named the same in the Pools table, the Machines table and the CLI. A taint's key, value and effect are explained in the `Info` on the heading.
+
+## Blocked actions
+
+An action that cannot start now says so before the user begins, never after they have filled in a form. The server decides: each view a page already polls (setup, templates, a cluster) carries a `blocked` map of action to a short state-word reason, built from the same checks its handlers refuse with, so the CLI and kubectl meet the same guard.
+
+- A button for a blocked action is off, with the reason beside it and as its accessible description (`gate` and `Reason` in `blocked.tsx`). Never a form that opens and fails on submit for a reason known before.
+- The Ctrl K entry stays listed, off, with the same reason.
+- A page with a blocked action polls at the running pace, so the button returns by itself once the reason clears.
+- The CLI prints the same reason and exits non-zero before it asks or sends anything.
+- A new action adds its key to the server's map, never a rule in the frontend.

@@ -279,6 +279,11 @@ progress {
   color: var(--dim);
 }
 
+.action-reason {
+  align-self: center;
+  color: var(--dim);
+}
+
 .pad {
   padding: 12px 16px;
 }
@@ -3690,6 +3695,15 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 
 .palette-kind {
   font-size: 12px;
+  color: var(--dim);
+}
+
+.palette-reason {
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.palette-option[aria-disabled="true"] .palette-label {
   color: var(--dim);
 }
 

@@ -1,6 +1,7 @@
 import { useState, type JSX } from "react";
 
 import { api } from "./api";
+import { GateButton, reasonOf } from "./blocked";
 import type { Cluster, EtcdMember, EtcdSizes } from "./types";
 import { Dialog, ErrorBox, Field, Status, age, bytes, errorMessage, filled, stageLabel, useChange } from "./ui";
 import { quantity, record } from "./values";
@@ -183,16 +184,17 @@ export function EtcdSizeView({
       )}
       <ErrorBox message={actionError} />
       <div className="actions">
-        <button
+        <GateButton
           type="button"
           disabled={busy || !can || sizes === undefined || sizes.requested === true}
           title={can ? undefined : "You cannot change it"}
+          reason={reasonOf(c.blocked, "etcdDefrag")}
           onClick={() => {
             void defragment();
           }}
         >
           {sizes?.requested === true ? "Defragmenting…" : "Defragment now"}
-        </button>
+        </GateButton>
         <button type="button" disabled={!can} onClick={() => onEdit("etcd")}>
           Edit limit…
         </button>

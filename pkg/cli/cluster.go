@@ -859,9 +859,42 @@ func timeoutsRequest(controlPlanes string, pools []string) (map[string]any, erro
 	return req, nil
 }
 
+// changeAction is the interface's name for what a change does, by which of its settings it carries.
+func changeAction(req map[string]any) string {
+	switch paused, ok := req["paused"].(bool); {
+	case ok && paused:
+		return "pause"
+	case ok:
+		return "resume"
+	}
+	return "scale"
+}
+
+// available refuses an action the interface says cannot start now, with its reason, before anything
+// is asked or sent: the same reason the interface shows beside the action.
+func (o *clusterOptions) available(ctx context.Context, path, action string) error {
+	body, err := o.call(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil //nolint:nilerr // the action itself reports what the interface refuses.
+	}
+	var view struct {
+		Blocked map[string]string `json:"blocked"`
+	}
+	if json.Unmarshal(body, &view) != nil {
+		return nil //nolint:nilerr // the interface refuses the action itself, if it cannot start.
+	}
+	if why, blocked := view.Blocked[action]; blocked {
+		return fmt.Errorf("cannot %s now: %s", action, strings.ToLower(why))
+	}
+	return nil
+}
+
 func (o *clusterOptions) change(ctx context.Context, out io.Writer, name string, req map[string]any) error {
 	path, err := o.clusterPath(ctx, name)
 	if err != nil {
+		return err
+	}
+	if err = o.available(ctx, path, changeAction(req)); err != nil {
 		return err
 	}
 	o.renamePools(ctx, path, req)
@@ -936,6 +969,9 @@ type clusterRemoval struct {
 func (o *clusterOptions) delete(ctx context.Context, out io.Writer, removal clusterRemoval) error {
 	path, err := o.clusterPath(ctx, removal.Confirm)
 	if err != nil {
+		return err
+	}
+	if err = o.available(ctx, path, "delete"); err != nil {
 		return err
 	}
 	if _, err := o.call(ctx, http.MethodDelete, path, removal); err != nil {

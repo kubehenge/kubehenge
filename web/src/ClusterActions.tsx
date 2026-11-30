@@ -1,5 +1,6 @@
 import type { JSX, ReactNode } from "react";
 
+import { GateButton, reasonOf } from "./blocked";
 import { issuesFromCA } from "./cluster-paths";
 import type { Cluster } from "./types";
 import { MenuGroup, RowMenu } from "./ui";
@@ -34,18 +35,26 @@ export function ClusterActions({
   onCA: () => void;
 }): JSX.Element {
   const paused = c.paused === true;
+  // Why an action cannot start: the server's reason for it, else why the cluster's actions are off.
+  const offReason = (action: string): string | undefined => reasonOf(c.blocked, action) ?? (can ? undefined : why);
   return (
     <div className="page-actions">
       {paused ? (
         resume
       ) : (
-        <button type="button" className="primary" disabled={!can} title={why} onClick={() => onAction("upgrade")}>
+        <GateButton
+          type="button"
+          className="primary"
+          reason={offReason("upgrade")}
+          disabled={!can}
+          onClick={() => onAction("upgrade")}
+        >
           Upgrade
-        </button>
+        </GateButton>
       )}
-      <button type="button" disabled={!can} title={why} onClick={() => onAction("scale")}>
+      <GateButton type="button" reason={offReason("scale")} disabled={!can} onClick={() => onAction("scale")}>
         Scale
-      </button>
+      </GateButton>
       {c.allowed.kubeconfig && c.available && (
         <button type="button" onClick={() => onConfig("kubeconfig")}>
           Kubeconfig
@@ -54,9 +63,14 @@ export function ClusterActions({
       <RowMenu label="More actions" text="More">
         {can && (
           <MenuGroup heading="Change">
-            <button type="button" onClick={() => onAction(paused ? "upgrade" : "pause")}>
+            <GateButton
+              type="button"
+              reason={offReason(paused ? "upgrade" : "pause")}
+              disabled={!can}
+              onClick={() => onAction(paused ? "upgrade" : "pause")}
+            >
               {paused ? "Upgrade" : "Pause"}
-            </button>
+            </GateButton>
           </MenuGroup>
         )}
         {c.allowed.kubeconfig && (
@@ -84,9 +98,15 @@ export function ClusterActions({
           </MenuGroup>
         )}
         <hr className="menu-rule" />
-        <button type="button" className="danger" disabled={!can} title={why} onClick={() => onAction("delete")}>
+        <GateButton
+          type="button"
+          className="danger"
+          reason={offReason("delete")}
+          disabled={!can}
+          onClick={() => onAction("delete")}
+        >
           Delete
-        </button>
+        </GateButton>
       </RowMenu>
     </div>
   );

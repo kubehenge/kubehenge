@@ -14,6 +14,7 @@ import {
   volumeTarget,
   type OfferedTarget,
 } from "./Backups";
+import { GateButton, reasonOf } from "./blocked";
 import type { OptionRow } from "./ClusterOptions";
 import { CredentialField } from "./CredentialField";
 import { RemovedSnapshots } from "./RemovedSnapshots";
@@ -495,16 +496,17 @@ export function EtcdSnapshotsView({
         {filled(v.message) && <p className="warning">{v.message}</p>}
         <div className="actions">
           {v.enabled ? (
-            <button
+            <GateButton
               type="button"
               disabled={busy || !v.canSnapshot || v.requested || v.restoring || noRead !== undefined}
               title={noSnapshot}
+              reason={reasonOf(c.blocked, "etcdSnapshot")}
               onClick={() => {
                 void take();
               }}
             >
               {v.requested ? "Taking snapshot…" : "Take snapshot"}
-            </button>
+            </GateButton>
           ) : (
             <button type="button" disabled={!can} onClick={() => onEdit("etcdSnapshots")}>
               Set up snapshots…
@@ -689,15 +691,16 @@ function SnapshotsTable({
                       Download
                     </button>
                   )}{" "}
-                  <button
+                  <GateButton
                     type="button"
                     disabled={!v.canRestore || v.restoring || problem !== undefined}
                     title={noRestore ?? problem ?? (v.restoring ? "Restore running" : undefined)}
-                    aria-label={`Restore from ${s.name}`}
+                    ariaLabel={`Restore from ${s.name}`}
+                    reason={reasonOf(c.blocked, "etcdRestore")}
                     onClick={() => onRestore(s)}
                   >
                     Restore…
-                  </button>
+                  </GateButton>
                 </td>
               </tr>
             );

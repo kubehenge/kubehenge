@@ -128,6 +128,7 @@ const actionCommands = (c: Cluster, id: string, shown: string): Command[] =>
     id: `${id}-${a.intent}`,
     label: `${shown}: ${a.label}`,
     kind: "Action",
+    blocked: a.blocked,
     run: () => navigate(intentPath(c, a.intent)),
   }));
 
