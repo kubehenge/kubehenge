@@ -134,14 +134,13 @@ upgraded_promptly() {
 }
 
 # check_providers_upgraded <provider name>...: each is at its version of the tested set, whether a
-# cluster uses it or its Deployments are scaled to zero, and got there promptly.
+# cluster uses it or its Deployments are scaled to zero.
 check_providers_upgraded() {
     for up_provider in "$@"; do
         up_key=$(provider_key "${up_provider}")
         up_want=$(tested_version "${up_key}")
         provider_at "${up_provider}" "${up_want}" || fail "${up_provider} is not at ${up_want}"
     done
-    upgraded_promptly "$@"
 }
 
 # upgrade_management_to_tested <directory>: applies the management cluster root configuration in

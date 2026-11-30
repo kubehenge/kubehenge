@@ -63,6 +63,8 @@ kubectl version -o json | jq -e --arg k "${new_kubernetes}" '.serverVersion.gitV
 # The providers of distributions no cluster uses are scaled to zero, and upgrade all the same.
 # shellcheck disable=SC2086 # one provider per word
 check_providers_upgraded ${behind_names_all}
+# Only this lane records the versions while the upgrade applies.
+upgraded_promptly cluster-api kubeadm proxmox rke2 k3s in-cluster helm
 check_capmox_privileges
 
 step destroy

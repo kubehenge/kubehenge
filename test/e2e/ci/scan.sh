@@ -17,6 +17,9 @@ export work
 mkdir -p "${out}"
 KUBEHENGE_E2E_SCAN_FILE=${out}/log-scan.txt
 export KUBEHENGE_E2E_SCAN_FILE
+# log-scan.sh finds the allow-list beside the script that sources it, which here is one level down.
+KUBEHENGE_E2E_LOG_ALLOW=${KUBEHENGE_E2E_LOG_ALLOW:-${here}/../log-allow.txt}
+export KUBEHENGE_E2E_LOG_ALLOW
 fail() {
     printf 'FAIL: %s\n' "$*" >&2
     exit 1
