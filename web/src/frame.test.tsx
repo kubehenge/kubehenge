@@ -1,0 +1,110 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+
+import { App } from "./App";
+import { fakeServer, type Route } from "./fake-server";
+import type { Cluster } from "./types";
+
+const web: Cluster = {
+  namespace: "clusters",
+  name: "web",
+  class: "kubehenge-rke2",
+  distribution: "rke2",
+  version: "v1.36.5+rke2r1",
+  generation: 1,
+  created: new Date(Date.now() - 3_600_000).toISOString(),
+  deleting: false,
+  phase: "Provisioned",
+  available: true,
+  conditions: [{ type: "Available", status: "True", since: new Date(Date.now() - 3_000_000).toISOString() }],
+  controlPlane: { desired: 1, ready: 1, available: 1, upToDate: 1 },
+  workers: { desired: 1, ready: 1, available: 1, upToDate: 1 },
+  workerPools: [],
+  variables: {},
+  pool: "/pool/kubehenge/clusters.web",
+  allowed: { change: true, kubeconfig: true },
+  machines: [],
+};
+
+const routes = (extra: Record<string, Route> = {}): Record<string, Route> => ({
+  "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
+  "GET /api/setup": { body: { appliance: true, ready: true, allowed: true } },
+  "GET /api/clusters": { body: [web] },
+  "GET /api/clusters/clusters/web": { body: web },
+  "GET /api/fleet/health": { body: [] },
+  "GET /api/runs": {
+    body: [{ id: "r1", kind: "upgrade", namespace: "clusters", cluster: "web", what: "Upgrade web", state: "running" }],
+  },
+  "GET /api/proxmox/nodes": { body: [] },
+  ...extra,
+});
+
+const degraded = {
+  answers: false,
+  nodes: [],
+  controllers: [],
+  etcd: { healthy: 0, members: 0 },
+};
+
+describe("the shell", () => {
+  it("folds the runs away at first and keeps the choice across a reload", async () => {
+    window.history.replaceState(null, "", "/");
+    fakeServer(routes());
+    const user = userEvent.setup({ delay: null });
+    const first = render(<App />);
+    const toggle = await screen.findByRole("button", { name: /^Running/u });
+    expect(screen.queryByRole("complementary", { name: "Runs" })).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(screen.getByRole("complementary", { name: "Runs" })).toBeInTheDocument();
+    first.unmount();
+
+    render(<App />);
+    await expect(screen.findByRole("complementary", { name: "Runs" })).resolves.toBeInTheDocument();
+    await user.click(
+      within(screen.getByRole("complementary", { name: "Runs" })).getByRole("button", { name: "Hide runs" }),
+    );
+    expect(localStorage.getItem("kubehenge-runs")).toBe("folded");
+  });
+
+  it("shows the management cluster's state and its fault above the fleet", async () => {
+    window.history.replaceState(null, "", "/");
+    fakeServer(routes({ "GET /api/setup/health": { body: degraded } }));
+    render(<App />);
+    const mark = await screen.findByRole("link", { name: "Management Not answering" });
+    expect(mark).toHaveAttribute("href", expect.stringContaining("management"));
+    await expect(screen.findByText("Management cluster not answering")).resolves.toBeInTheDocument();
+  });
+});
+
+describe("the fleet list", () => {
+  it("filters by the words its rows show", async () => {
+    window.history.replaceState(null, "", "/");
+    fakeServer(routes());
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    const filter = await screen.findByLabelText("Name, state, node");
+    await screen.findByText("web");
+    await user.type(filter, "unknown");
+    expect(screen.getByText("web")).toBeInTheDocument();
+    await user.clear(filter);
+    await user.type(filter, "degraded");
+    await waitFor(() => expect(screen.queryByText("web")).not.toBeInTheDocument());
+  });
+});
+
+describe("the cluster header", () => {
+  it("keeps one primary action and puts the rest in a menu with the downloads grouped", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web");
+    fakeServer(routes());
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await screen.findByRole("button", { name: "Upgrade" });
+    expect(screen.getByRole("button", { name: "Scale" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete" }).closest("[popover]")).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    const download = screen.getByRole("group", { name: "Download" });
+    expect(within(download).getByRole("button", { name: "Support bundle" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+  });
+});

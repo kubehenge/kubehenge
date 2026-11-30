@@ -922,11 +922,14 @@ const rowMenuGap = 4;
 export function RowMenu({
   label,
   note,
+  text,
   children,
 }: {
   label: string;
   /** Says what the items do: act at once or go to the plan. */
   note?: string;
+  /** A word on the button in place of the dots: the page's own menu. */
+  text?: string;
   children: ReactNode;
 }): JSX.Element {
   const id = useId();
@@ -970,18 +973,43 @@ export function RowMenu({
   }, []);
   return (
     <>
-      <button ref={toggle} type="button" className="icon row-menu-toggle" popoverTarget={id} aria-label={label}>
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <circle cx="3" cy="8" r="1.4" fill="currentColor" />
-          <circle cx="8" cy="8" r="1.4" fill="currentColor" />
-          <circle cx="13" cy="8" r="1.4" fill="currentColor" />
-        </svg>
+      <button
+        ref={toggle}
+        type="button"
+        className={text === undefined ? "icon row-menu-toggle" : "row-menu-toggle row-menu-text"}
+        popoverTarget={id}
+        aria-label={label}
+      >
+        {text === undefined ? (
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="3" cy="8" r="1.4" fill="currentColor" />
+            <circle cx="8" cy="8" r="1.4" fill="currentColor" />
+            <circle cx="13" cy="8" r="1.4" fill="currentColor" />
+          </svg>
+        ) : (
+          <>
+            {text}
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            </svg>
+          </>
+        )}
       </button>
       <div ref={menu} id={id} className="row-menu" popover="auto">
         {note !== undefined && <div className="row-menu-note">{note}</div>}
         {children}
       </div>
     </>
+  );
+}
+
+/** MenuGroup sets a heading over some of a menu's items, with a rule above it unless it comes first. */
+export function MenuGroup({ heading, children }: { heading: string; children: ReactNode }): JSX.Element {
+  return (
+    <fieldset className="menu-group">
+      <legend className="menu-heading">{heading}</legend>
+      {children}
+    </fieldset>
   );
 }
 

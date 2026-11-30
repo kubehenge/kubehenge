@@ -1,6 +1,7 @@
 import { useId, useState, type JSX, type ReactNode } from "react";
 
 import { api } from "./api";
+import { issuesFromCA } from "./cluster-paths";
 import { CredentialField } from "./CredentialField";
 import { list } from "./network";
 import type { Cluster } from "./types";
@@ -851,12 +852,6 @@ export function CertificatesFields({
       )}
     </>
   );
-}
-
-/** issuesFromCA tells whether a cluster's certificates come from its own CA, which it hands out. */
-export function issuesFromCA(c: Cluster): boolean {
-  const f = certificatesOf(c.variables["certificates"]);
-  return f.enabled && f.issuer === "ca";
 }
 
 /** saveCA fetches a cluster's CA certificate and saves it. */

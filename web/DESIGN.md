@@ -1,0 +1,33 @@
+# Interface design
+
+The shared pieces every page builds on. Words follow WRITING.md. Colours, spacing and type come from the custom properties at the top of `src/styles.css`.
+
+## Shell
+
+- The top bar holds the brand, the two areas, the management cluster's state (`ManagementMark`, a link to its page), the palette, the runs toggle and the account.
+- Below it, a cluster page has the cluster rail on the left and the page on the right. The fleet and Administration have no rail.
+- Runs are a drawer over the page's right edge, folded at first. The top bar's Running button, the drawer's own fold button and the palette (Show runs, T R) toggle it. The choice is kept in `localStorage` under `kubehenge-runs`.
+
+## Content width
+
+`.frame` is the one centred column. `--page-width` (80rem) is its maximum, the same on every page and tab, and the shell wraps every page in it. A page never sets its own maximum width. Tables inside it cap their columns and give spare width to columns that carry facts.
+
+## Card
+
+`.panel` is the card: a bordered, rounded surface on `--panel`. Stack panels with the default gap. A page of fields closes in one panel.
+
+## Section heading
+
+`.toolbar h2` heads a panel, with its actions at the end of the row. A group inside a panel uses `.section-head h3`. Headings are nouns of at most four words.
+
+## Action menu
+
+`RowMenu` (`ui.tsx`) is a popover menu. Without `text` its toggle is the dots icon, for a table row. With `text` it is a labelled button with a chevron, for a page header. `MenuGroup` heads a run of items (Change, Download, Open). A destructive item sits last, after a rule, in the danger colour.
+
+## Page header
+
+A cluster's header is one row at 1440 and wider. It has at most one primary action (Upgrade, or Resume when paused), at most two neutral ones (Scale, Kubeconfig) and one More menu for the rest. An action that acts at once asks first, or says in its dialog that it acts at once (Pause). Every action in the header is also in the palette, from `clusterActions` in `cluster-paths.ts`.
+
+## Fleet
+
+The list shows what a row shows: the filter matches the name, the state words, the node and the version. Faults that hit the whole fleet, such as a node not answering, sit above the table (`FleetFaults`).

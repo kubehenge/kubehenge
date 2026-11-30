@@ -1,8 +1,24 @@
 import type { Attention, Cluster } from "./types";
 import { filled } from "./ui";
+import { flag, record, text } from "./values";
+
+/** issuesFromCA tells whether a cluster's certificates come from its own CA, which it hands out. */
+export function issuesFromCA(c: Cluster): boolean {
+  const v = record(c.variables["certificates"]);
+  return flag(v["enabled"]) === true && text(v["issuer"]) === "ca";
+}
 
 /** Intent is what a cluster's address asks its page to start, in its do parameter. */
-export type Intent = "scale" | "upgrade" | "kubeconfig" | "talosconfig" | "delete" | "pause" | "resume";
+export type Intent =
+  | "scale"
+  | "upgrade"
+  | "kubeconfig"
+  | "talosconfig"
+  | "delete"
+  | "pause"
+  | "resume"
+  | "bundle"
+  | "ca";
 
 export interface ClusterAction {
   intent: Intent;
@@ -25,6 +41,12 @@ export function clusterActions(c: Cluster): ClusterAction[] {
   }
   if (c.allowed.kubeconfig && c.distribution === "talos") {
     actions.push({ intent: "talosconfig", label: "Download talosconfig" });
+  }
+  if (c.allowed.kubeconfig) {
+    actions.push({ intent: "bundle", label: "Download support bundle" });
+  }
+  if (c.allowed.kubeconfig && issuesFromCA(c)) {
+    actions.push({ intent: "ca", label: "Download CA certificate" });
   }
   if (can) {
     actions.push({ intent: "delete", label: "Delete" });

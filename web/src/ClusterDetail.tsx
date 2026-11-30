@@ -6,8 +6,9 @@ import { adminPath } from "./admin-views";
 import { api } from "./api";
 import { AutoscalerDialog, ScaleDialog, autoscalerText, poolText } from "./Autoscaling";
 import { BackupsDialog, BackupsView, backupsOf, backupsRows, useClassTargets } from "./Backups";
-import { issuesFromCA, saveCA } from "./Certificates";
+import { saveCA } from "./Certificates";
 import { attentionFix, clusterActions, clusterPath, headlampURL, views, type Intent, type View } from "./cluster-paths";
+import { ClusterActions } from "./ClusterActions";
 import { OptionDialog, Options, type OptionAction, type OptionRow } from "./ClusterOptions";
 import { Deleting } from "./Deletion";
 import { EtcdSizeView } from "./EtcdSize";
@@ -50,7 +51,7 @@ import {
 } from "./ui";
 import { ChecksList, ScaleChecks, useChecks, usePlan } from "./Upgrade";
 
-type Action = "scale" | "upgrade" | "delete" | "backups" | "autoscaler" | "etcdSnapshots" | OptionAction;
+type Action = "scale" | "upgrade" | "pause" | "delete" | "backups" | "autoscaler" | "etcdSnapshots" | OptionAction;
 
 const saveConfig = async (c: Cluster, kind: "kubeconfig" | "talosconfig"): Promise<void> => {
   const file = kind === "kubeconfig" ? api.kubeconfig(c.namespace, c.name) : api.talosconfig(c.namespace, c.name);
@@ -336,9 +337,23 @@ export function ClusterDetail({
       return false;
     }
   };
-  const pauseFromPalette = async (asked: Cluster, paused: boolean): Promise<void> => {
+  const [bundling, setBundling] = useState(false);
+  const [bundleOutcome, setBundleOutcome] = useState<"saved" | "failed">();
+  const saveBundle = async (asked: Cluster): Promise<void> => {
+    setBundling(true);
+    setBundleOutcome(undefined);
     try {
-      await api.change(asked, { paused });
+      const ok = await download(async () => {
+        saveFile(await api.supportBundle(asked.namespace, asked.name), bundleName(asked.namespace, asked.name));
+      });
+      setBundleOutcome(ok ? "saved" : "failed");
+    } finally {
+      setBundling(false);
+    }
+  };
+  const resumeFromPalette = async (asked: Cluster): Promise<void> => {
+    try {
+      await api.change(asked, { paused: false });
       void reload();
       relist();
     } catch (err) {
@@ -348,8 +363,12 @@ export function ClusterDetail({
   useIntent(c, { namespace, name }, (asked, intent) => {
     if (intent === "kubeconfig" || intent === "talosconfig") {
       void download(async () => saveConfig(asked, intent), configSaved(intent));
-    } else if (intent === "pause" || intent === "resume") {
-      void pauseFromPalette(asked, intent === "pause");
+    } else if (intent === "bundle") {
+      void saveBundle(asked);
+    } else if (intent === "ca") {
+      void download(async () => saveCA(asked));
+    } else if (intent === "resume") {
+      void resumeFromPalette(asked);
     } else {
       setAction(intent);
     }
@@ -401,61 +420,33 @@ export function ClusterDetail({
             </h2>
             <Facts cluster={c} />
           </div>
-          <div className="page-actions">
-            <PauseButton cluster={c} can={can} why={why} onResumed={close} />
-            <button type="button" disabled={!can} title={why} onClick={() => setAction("scale")}>
-              Scale
-            </button>
-            <button type="button" disabled={!can} title={why} onClick={() => setAction("upgrade")}>
-              Upgrade
-            </button>
-            {c.allowed.kubeconfig && c.available && (
-              <button
-                type="button"
-                onClick={() => {
-                  void download(async () => saveConfig(c, "kubeconfig"), configSaved("kubeconfig"));
-                }}
-              >
-                Kubeconfig
-              </button>
-            )}
-            {c.allowed.kubeconfig && c.distribution === "talos" && (
-              <button
-                type="button"
-                title="For talosctl"
-                onClick={() => {
-                  void download(async () => saveConfig(c, "talosconfig"), configSaved("talosconfig"));
-                }}
-              >
-                Talosconfig
-              </button>
-            )}
-            <SupportBundleButton cluster={c} download={download} />
-            {issuesFromCA(c) && (
-              <button
-                type="button"
-                onClick={() => {
-                  void download(async () => saveCA(c));
-                }}
-              >
-                CA certificate
-              </button>
-            )}
-            {inHeadlamp !== undefined && (
-              <a className="button" href={inHeadlamp} target="_blank" rel="noopener noreferrer">
-                Headlamp
-              </a>
-            )}
-            <button type="button" className="danger" disabled={!can} title={why} onClick={() => setAction("delete")}>
-              Delete
-            </button>
-          </div>
+          <ClusterActions
+            cluster={c}
+            can={can}
+            why={why}
+            headlamp={inHeadlamp}
+            bundling={bundling}
+            resume={<ResumeButton cluster={c} can={can} why={why} onResumed={close} />}
+            onAction={setAction}
+            onConfig={(kind) => {
+              void download(async () => saveConfig(c, kind), configSaved(kind));
+            }}
+            onBundle={() => {
+              void saveBundle(c);
+            }}
+            onCA={() => {
+              void download(async () => saveCA(c));
+            }}
+          />
         </div>
         {pageNote(c) !== undefined && <p className="muted page-note">{pageNote(c)}</p>}
         <HeldUp cluster={c} />
         <AddonConflict cluster={c} />
         <ReadError read={read} />
         <Toast message={downloadError} />
+        {bundleOutcome !== undefined && (
+          <output className="muted toast">{bundleOutcome === "saved" ? "Bundle saved" : "Bundle failed"}</output>
+        )}
         <SavedNote text={saved} />
         <Deleting
           cluster={c}
@@ -572,50 +563,6 @@ export const bundleName = (ns: string, name: string, at = new Date()): string =>
     .replaceAll(/[-:]/gu, "")
     .replace(/\.\d+Z$/u, "Z")}.tar.gz`;
 
-// SupportBundleButton goes to those the admin kubeconfig goes to: a bundle's logs may hold what the
-// redaction misses.
-function SupportBundleButton({
-  cluster: c,
-  download,
-}: {
-  cluster: Cluster;
-  download: (save: () => Promise<void>) => Promise<boolean>;
-}): JSX.Element | null {
-  const [bundling, setBundling] = useState(false);
-  const [outcome, setOutcome] = useState<"saved" | "failed">();
-  if (!c.allowed.kubeconfig) {
-    return null;
-  }
-  const save = async (): Promise<void> => {
-    setBundling(true);
-    setOutcome(undefined);
-    try {
-      const ok = await download(async () => {
-        saveFile(await api.supportBundle(c.namespace, c.name), bundleName(c.namespace, c.name));
-      });
-      setOutcome(ok ? "saved" : "failed");
-    } finally {
-      setBundling(false);
-    }
-  };
-  return (
-    <>
-      <button
-        type="button"
-        disabled={bundling}
-        onClick={() => {
-          void save();
-        }}
-      >
-        {bundling ? "Preparing bundle…" : "Support bundle"}
-      </button>
-      {outcome !== undefined && (
-        <output className="muted toast">{outcome === "saved" ? "Bundle saved" : "Bundle failed"}</output>
-      )}
-    </>
-  );
-}
-
 // RunLink goes to the run that carries out a change of the cluster, while one is under way.
 function RunLink({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
   const run = useFleet()?.runs?.find(
@@ -678,6 +625,9 @@ function ActionDialog({
   }
   if (action === "upgrade") {
     return <UpgradeDialog cluster={c} onClose={onClose} />;
+  }
+  if (action === "pause") {
+    return <PauseDialog cluster={c} onClose={onClose} />;
   }
   if (action === "delete") {
     return <DeleteDialog cluster={c} onClose={onClose} />;
@@ -941,9 +891,9 @@ function UpgradeDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () 
   );
 }
 
-// PauseButton pauses a cluster, or has Cluster API reconcile a paused one again, at once: neither is
-// staged, as what a paused cluster waits for, such as expiring certificates, does not wait for a review.
-function PauseButton({
+// ResumeButton has Cluster API reconcile a paused cluster again at once: it changes nothing a plan
+// could review, and what a paused cluster waits for, such as expiring certificates, should not wait.
+function ResumeButton({
   cluster: c,
   can,
   why,
@@ -960,7 +910,7 @@ function PauseButton({
     setBusy(true);
     setError(undefined);
     try {
-      await api.change(c, { paused: c.paused !== true });
+      await api.change(c, { paused: false });
       onResumed();
     } catch (err) {
       setError(errorMessage(err));
@@ -972,17 +922,56 @@ function PauseButton({
     <>
       <button
         type="button"
-        className={c.paused === true ? "primary" : undefined}
+        className="primary"
         disabled={!can || busy}
         title={why}
         onClick={() => {
           void resume();
         }}
       >
-        {c.paused === true ? "Resume" : "Pause"}
+        Resume
       </button>
       <Toast message={error} />
     </>
+  );
+}
+
+// PauseDialog asks before pausing, which acts at once and is not staged.
+function PauseDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const pause = async (): Promise<void> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.change(c, { paused: true });
+      onClose();
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      title={`Pause cluster ${c.name}`}
+      onClose={onClose}
+      onSubmit={() => {
+        void pause();
+      }}
+      actions={
+        <>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={busy}>
+            Pause cluster
+          </button>
+        </>
+      }
+    >
+      <p>Acts at once. Nothing upgrades, renews certificates or replaces machines until you resume.</p>
+      <ErrorBox message={error} />
+    </Dialog>
   );
 }
 

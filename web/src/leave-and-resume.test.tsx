@@ -124,7 +124,12 @@ describe("pausing", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Pause" }));
+    await user.click(await screen.findByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("button", { name: "Pause" }));
+    const dialog = await screen.findByRole("dialog", { name: "Pause cluster web" });
+    expect(dialog).toHaveTextContent("Acts at once.");
+    expect(calls.map((c) => c.key)).not.toContain(`PATCH ${path}`);
+    await user.click(within(dialog).getByRole("button", { name: "Pause cluster" }));
     await waitFor(() => expect(calls.map((c) => c.key)).toContain(`PATCH ${path}`));
     expect(calls.find((c) => c.key === `PATCH ${path}`)?.body).toMatchObject({ paused: true });
   });
