@@ -102,23 +102,33 @@ check_providers_behind() {
     done
 }
 
-# upgraded_promptly <provider name>...: whether each provider of those names, of any kind, reached its
-# version within 3 minutes of its manifests' ConfigMap being stored. An operator that misses the
-# ConfigMap would otherwise take its backoff or resync, and the wait hook fail after 10 minutes.
+# record_versions: every 5 seconds, each provider's kind, name and installed version with the time, until
+# versions.stop exists or the work directory is gone.
+record_versions() {
+    # shellcheck disable=SC2154 # work is set by lib.sh, which sources this file
+    while [ -d "${work}" ] && [ ! -e "${work}/versions.stop" ]; do
+        kubectl get "${provider_kinds}" --all-namespaces -o json 2> /dev/null |
+            jq -r --arg t "$(date +%s)" '.items[] | [.kind, .metadata.name, (.status.installedVersion // ""), $t] | @tsv' || true
+        sleep 5
+    done
+}
+
+# upgraded_promptly <provider name>...: whether each provider of those names, of any kind, was seen at
+# its version within 3 minutes of its manifests' ConfigMap being stored. An operator that misses the
+# ConfigMap would otherwise wait for its backoff or resync, and the wait hook fail after 10 minutes.
 upgraded_promptly() {
     for up_name in "$@"; do
         kubectl get "${provider_kinds}" --all-namespaces -o json |
-            jq -r --arg n "${up_name}" '.items[] | select(.metadata.name == $n) |
-                [.kind, .metadata.namespace, .metadata.name, .spec.version,
-                 ([.status.conditions[]? | select(.status == "True") | .lastTransitionTime] | max)] | @tsv' |
-            while IFS="$(printf '\t')" read -r up_kind up_ns up_n up_version up_reached; do
-                up_lower=$(printf '%s' "${up_kind}" | tr '[:upper:]' '[:lower:]')
-                up_stored=$(kubectl -n "${up_ns}" get configmap "${up_lower}-${up_n}-${up_version}" \
-                    -o jsonpath='{.metadata.creationTimestamp}') || fail "no manifests ConfigMap for ${up_kind} ${up_n} ${up_version}"
-                up_at=$(date -d "${up_reached}" +%s)
-                up_from=$(date -d "${up_stored}" +%s)
-                [ $((up_at - up_from)) -le 180 ] ||
-                    fail "${up_kind} ${up_n} took more than 3 minutes after its manifests (${up_stored}) to reach ${up_version} (${up_reached})"
+            jq -r --arg n "${up_name}" '.items[] | select(.metadata.name == $n) | [.kind, .metadata.namespace, .metadata.name, .spec.version] | @tsv' |
+            while IFS="$(printf '\t')" read -r up_kind up_ns up_n up_version; do
+                up_cm="$(printf '%s' "${up_kind}" | tr '[:upper:]' '[:lower:]')-${up_n}-${up_version}"
+                up_stored=$(kubectl -n "${up_ns}" get configmap "${up_cm}" -o jsonpath='{.metadata.creationTimestamp}') ||
+                    fail "no manifests ConfigMap for ${up_kind} ${up_n} ${up_version}"
+                up_seen=$(awk -F '\t' -v k="${up_kind}" -v n="${up_n}" -v v="${up_version}" '$1 == k && $2 == n && $3 == v { print $4; exit }' "${work}/versions.tsv")
+                [ -n "${up_seen}" ] || fail "${up_kind} ${up_n} was never seen at ${up_version} during the upgrade"
+                up_took=$((up_seen - $(date -d "${up_stored}" +%s)))
+                echo "${up_kind} ${up_n} reached ${up_version} ${up_took}s after its manifests were stored"
+                [ "${up_took}" -le 180 ] || fail "${up_kind} ${up_n} took ${up_took}s after its manifests to reach ${up_version}"
             done
     done
 }

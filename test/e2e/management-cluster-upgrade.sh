@@ -40,7 +40,10 @@ done
 step "upgrade to the tested set"
 # shellcheck disable=SC2090 # JSON for OpenTofu, not shell words
 export TF_VAR_version_overrides='{}' TF_VAR_provider_images='{}' TF_VAR_provider_manifests='{}'
+record_versions > "${work}/versions.tsv" &
 apply_management_cluster
+touch "${work}/versions.stop"
+wait
 check_nodes
 check_providers
 check_topology_and_tls
