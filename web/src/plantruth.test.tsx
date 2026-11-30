@@ -114,8 +114,7 @@ describe("review plan", () => {
     await user.click(dialog.getByRole("button", { name: "Add to plan" }));
     await user.click(await screen.findByRole("button", { name: "Review plan" }));
     const plan = within(screen.getByRole("dialog", { name: "Review plan" }));
-    await user.click(await plan.findByRole("checkbox", { name: "Accept the risks" }));
-    expect(plan.getByRole("checkbox", { name: "Accept the risks" })).toBeChecked();
+    expect(plan.queryByRole("checkbox", { name: "Accept the risks" })).not.toBeInTheDocument();
     health.answer({
       body: {
         verdict: "degraded",
@@ -124,7 +123,7 @@ describe("review plan", () => {
       },
     });
     await expect(plan.findByText("1 problem")).resolves.toBeInTheDocument();
-    expect(plan.getByRole("checkbox", { name: "Accept the risks" })).not.toBeChecked();
+    await expect(plan.findByRole("checkbox", { name: "Accept the risks" })).resolves.not.toBeChecked();
     expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
   });
 });

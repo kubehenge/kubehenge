@@ -4,9 +4,10 @@ import { GateButton, reasonOf } from "./blocked";
 import { machineMinimums } from "./create-form";
 import { MachineFields, sizeOf } from "./MachineFields";
 import { whole } from "./network";
-import { hasNodeSettings, nodeSettingsProblem, nodesVariable, type NodeSettings } from "./node-settings";
+import { hasNodeSettings, nodeSettingsProblem, nodesOf, nodesVariable, type NodeSettings } from "./node-settings";
 import { NodeSettingsFields } from "./NodeSettings";
 import { isDefaultLabel, sizeProblem, useClass } from "./pool-machine";
+import { useNewPoolRoom } from "./pool-room";
 import type { Cluster, MachineSize } from "./types";
 import { Dialog, ErrorBox, Field, maxWorkers, shownNumber, typedNumber, stageLabel, useChange } from "./ui";
 
@@ -22,6 +23,9 @@ export function poolNameProblem(c: Cluster, name: string): string | undefined {
   }
   if (c.name.length + name.length > maxPoolNames) {
     return `At most ${maxPoolNames - c.name.length} characters for this cluster`;
+  }
+  if (name === "control-plane") {
+    return "The control plane's machines carry this name";
   }
   if (c.workerPools.some((p) => p.name === name)) {
     return "A pool has this name";
@@ -42,12 +46,14 @@ export function AddPoolDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
   const min = machineMinimums(cls, "workerMachine");
   const nameProblem = name === "" ? undefined : poolNameProblem(c, name);
   const workersProblem = whole(workers, 0, maxWorkers) ? undefined : `A whole number from 0 to ${maxWorkers}`;
-  const problem = sizeProblem(size, min);
+  const { room, addresses: addressProblem, memory: memoryProblem } = useNewPoolRoom(c, workers, size);
+  const problem = sizeProblem(size, min) ?? memoryProblem;
   const nodesProblem = nodeSettingsProblem(nodes);
   const ready =
     name !== "" &&
     nameProblem === undefined &&
     workersProblem === undefined &&
+    addressProblem === undefined &&
     problem === undefined &&
     nodesProblem === undefined;
   return (
@@ -80,7 +86,11 @@ export function AddPoolDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
       <Field label="Name" error={nameProblem}>
         {(id) => <input id={id} value={name} autoComplete="off" onChange={(e) => setName(e.target.value.trim())} />}
       </Field>
-      <Field label="Workers" error={workersProblem}>
+      <Field
+        label="Workers"
+        error={workersProblem ?? addressProblem}
+        hint={room === undefined ? undefined : `Addresses leave room for ${room}`}
+      >
         {(id) => (
           <input
             id={id}
@@ -93,7 +103,7 @@ export function AddPoolDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
         )}
       </Field>
       <MachineFields label="Each worker" value={size} min={min} error={problem} onChange={setSize} inGiB />
-      <NodeSettingsFields value={nodes} onChange={setNodes} />
+      <NodeSettingsFields value={nodes} onChange={setNodes} inherited={nodesOf(c.variables["workerNodes"])} />
       <ErrorBox message={error} />
     </Dialog>
   );

@@ -237,6 +237,11 @@ describe("talos clusters", () => {
     await waitFor(() => expect(reads(calls, "GET /api/clusters/clusters/web")).toBeGreaterThan(before));
 
     await user.click(screen.getByRole("button", { name: "Talosconfig" }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "Download talosconfig" })).getByRole("button", {
+        name: "Download",
+      }),
+    );
     await waitFor(() => expect(click).toHaveBeenCalledWith());
     expect(reads(calls, "GET /api/clusters/clusters/web/talosconfig")).toBe(1);
 

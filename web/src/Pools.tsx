@@ -3,16 +3,12 @@ import { useState, type JSX } from "react";
 import { AddPoolButton, AddPoolDialog, fallbackSize } from "./AddPool";
 import { poolText } from "./Autoscaling";
 import { MachineFields, sizeOf } from "./MachineFields";
-import { leastSize, poolLabel, poolSize, sizeProblem, useClass } from "./pool-machine";
+import { leastSize, memoryText, poolLabel, poolSize, sizeProblem, useClass } from "./pool-machine";
 import { NodesDialog, NodeTags, poolNodes } from "./PoolNodes";
 import { TimeoutsDialog } from "./PoolTimeouts";
 import { useStaging } from "./staging-context";
 import type { Cluster, MachineSize, WorkerPool } from "./types";
 import { Dialog, ErrorBox, Info, RowMenu, stageLabel, useChange } from "./ui";
-
-const mibPerGiB = 1024;
-
-const memoryText = (mib: number): string => (mib % mibPerGiB === 0 ? `${mib / mibPerGiB} GiB` : `${mib} MiB`);
 
 type PoolAction =
   | { kind: "add" }

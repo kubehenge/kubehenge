@@ -353,6 +353,7 @@ export function ClusterDetail({
       return false;
     }
   };
+  const [configAsk, setConfigAsk] = useState<"kubeconfig" | "talosconfig">();
   const [bundling, setBundling] = useState(false);
   const [bundleOutcome, setBundleOutcome] = useState<"saved" | "failed">();
   const saveBundle = async (asked: Cluster): Promise<void> => {
@@ -378,7 +379,7 @@ export function ClusterDetail({
   };
   useIntent(c, { namespace, name }, (asked, intent) => {
     if (intent === "kubeconfig" || intent === "talosconfig") {
-      void download(async () => saveConfig(asked, intent), configSaved(intent));
+      setConfigAsk(intent);
     } else if (intent === "bundle") {
       void saveBundle(asked);
     } else if (intent === "ca") {
@@ -444,9 +445,7 @@ export function ClusterDetail({
             bundling={bundling}
             resume={<ResumeButton cluster={c} can={can} why={why} onResumed={close} />}
             onAction={setAction}
-            onConfig={(kind) => {
-              void download(async () => saveConfig(c, kind), configSaved(kind));
-            }}
+            onConfig={setConfigAsk}
             onBundle={() => {
               void saveBundle(c);
             }}
@@ -469,6 +468,29 @@ export function ClusterDetail({
           <output className="muted toast">{bundleOutcome === "saved" ? "Bundle saved" : "Bundle failed"}</output>
         )}
         <SavedNote text={saved} />
+        {configAsk !== undefined && (
+          <Dialog
+            title={`Download ${configAsk}`}
+            onClose={() => setConfigAsk(undefined)}
+            onSubmit={() => {
+              const kind = configAsk;
+              setConfigAsk(undefined);
+              void download(async () => saveConfig(c, kind), configSaved(kind));
+            }}
+            actions={
+              <>
+                <button type="button" onClick={() => setConfigAsk(undefined)}>
+                  Cancel
+                </button>
+                <button type="submit" className="primary">
+                  Download
+                </button>
+              </>
+            }
+          >
+            <p>It gives full admin access to {c.name}. Keep the file private.</p>
+          </Dialog>
+        )}
         <Deleting
           cluster={c}
           onAbandoned={() => {

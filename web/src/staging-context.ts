@@ -10,6 +10,8 @@ export interface Staging {
   dropped: string | undefined;
   /** stage adds a change to those staged and plans them all. It throws what the server refuses. */
   stage: (req: ChangeRequest) => Promise<void>;
+  /** remove takes one setting out of the plan and plans the rest. It throws what the server refuses. */
+  remove: (setting: string) => Promise<void>;
   discard: () => void;
   apply: () => Promise<void>;
 }

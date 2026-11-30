@@ -136,7 +136,7 @@ export function NodeTimeoutFields({
   return (
     <>
       <Field
-        label="Drain, minutes"
+        label="Drain (minutes)"
         error={problems.drain}
         hint={emptyHint(fallback?.nodeDrainTimeoutSeconds)}
         info="How long a removed node gets to move its pods elsewhere."
@@ -144,14 +144,17 @@ export function NodeTimeoutFields({
         {(id) => (
           <input
             id={id}
-            inputMode="decimal"
+            type="number"
+            min={0}
+            max={maxMinutes}
+            step="any"
             value={value.drain}
             onChange={(e) => onChange({ ...value, drain: e.target.value })}
           />
         )}
       </Field>
       <Field
-        label="Volume detach, minutes"
+        label="Volume detach (minutes)"
         error={problems.detach}
         hint={emptyHint(fallback?.nodeVolumeDetachTimeoutSeconds)}
         info="How long to wait for its volumes to detach from the VM."
@@ -159,14 +162,17 @@ export function NodeTimeoutFields({
         {(id) => (
           <input
             id={id}
-            inputMode="decimal"
+            type="number"
+            min={0}
+            max={maxMinutes}
+            step="any"
             value={value.detach}
             onChange={(e) => onChange({ ...value, detach: e.target.value })}
           />
         )}
       </Field>
       <Field
-        label="Node removal, minutes"
+        label="Node removal (minutes)"
         error={problems.deletion}
         hint={emptyHint(fallback?.nodeDeletionTimeoutSeconds)}
         info="How long to wait for the node to leave the cluster."
@@ -174,7 +180,10 @@ export function NodeTimeoutFields({
         {(id) => (
           <input
             id={id}
-            inputMode="decimal"
+            type="number"
+            min={0}
+            max={maxMinutes}
+            step="any"
             value={value.deletion}
             onChange={(e) => onChange({ ...value, deletion: e.target.value })}
           />

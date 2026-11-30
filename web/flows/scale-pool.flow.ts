@@ -17,7 +17,7 @@ test("scales a worker pool through Add to plan and Review plan", async ({ page, 
   await staged.getByRole("button", { name: "Review plan" }).click();
 
   const review = page.getByRole("dialog", { name: "Review plan" });
-  await expect(review.getByText("Adds or removes machines.")).toBeVisible();
+  await expect(review.getByText("Adds or removes machines").first()).toBeVisible();
   await expect(review.getByText("All online")).toBeVisible();
   await expect(review.getByText("No problems", { exact: true }).first()).toBeVisible();
   await expect(review.getByRole("row", { name: /Workers 4 6/u })).toBeVisible();

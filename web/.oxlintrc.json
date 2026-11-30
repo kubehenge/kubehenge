@@ -131,6 +131,7 @@
         "src/ClusterDetail.tsx",
         "src/AdminPages.tsx",
         "src/Templates.tsx",
+        "src/AddPool.tsx",
         "src/Setup.tsx"
       ],
       "rules": {
