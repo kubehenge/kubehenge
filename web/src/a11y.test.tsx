@@ -1187,7 +1187,11 @@ const cases: Case[] = [
   {
     name: "error: sign in",
     path: "/",
-    routes: { "GET /api/session": { status: 401, body: { error: "not signed in" } }, ...failing("GET /api/realms") },
+    routes: {
+      "GET /api/session": { status: 401, body: { error: "not signed in" } },
+      "GET /api/upgrade": { body: { version: "0.1.0", state: "idle" } },
+      ...failing("GET /api/realms"),
+    },
     ready: heading(/Kubehenge/u),
   },
   { name: "talos cluster summary", path: "/clusters/default/tal", routes: richer, ready: loaded },
@@ -1316,6 +1320,7 @@ const cases: Case[] = [
     path: "/",
     routes: {
       "GET /api/session": { status: 401, body: { error: "not signed in" } },
+      "GET /api/upgrade": { body: { version: "0.1.0", state: "idle" } },
       "GET /api/realms": {
         body: [
           { realm: "pve", type: "pve", default: true },

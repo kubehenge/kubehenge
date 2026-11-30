@@ -98,11 +98,6 @@ func TestApplianceUpgrades(t *testing.T) {
 
 	expect(t, a.do("POST", "/api/appliance/upgrades", `{"version":"0.1.0"}`), http.StatusUnprocessableEntity)
 	expect(t, a.do("POST", "/api/appliance/upgrades", `{"version":"0.9.0"}`), http.StatusUnprocessableEntity)
-	expect(t, a.do("POST", "/api/appliance/upgrades", `{"version":"0.3.0"}`), http.StatusAccepted)
-	req, err := os.ReadFile(filepath.Join(string(up.Spool), "requests", "upgrade.json"))
-	if err != nil || string(req) != `{"version":"0.3.0"}` {
-		t.Fatalf("request = %s, %v", req, err)
-	}
 
 	expect(t, a.do("PUT", "/api/appliance/upgrades/settings", `{"policy":"major","hour":3}`), http.StatusUnprocessableEntity)
 	expect(t, a.do("PUT", "/api/appliance/upgrades/settings", `{"policy":"minor","hour":24}`), http.StatusUnprocessableEntity)
@@ -118,6 +113,79 @@ func TestApplianceUpgrades(t *testing.T) {
 	expect(t, d.do("GET", "/api/appliance/upgrades", ""), http.StatusForbidden)
 	expect(t, d.do("POST", "/api/appliance/upgrades", `{"version":"0.3.0"}`), http.StatusForbidden)
 	expect(t, d.do("PUT", "/api/appliance/upgrades/settings", `{"policy":"off","hour":4}`), http.StatusForbidden)
+	_ = up
+}
+
+// Asking for an upgrade signs everyone out, and nobody signs in again until the updater reports.
+func TestUpgradeEndsEverySession(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	up := withUpgrades(t, h)
+	a, other := h.browser(), h.browser()
+	a.signIn("admin@pve")
+	other.signIn("dev@pve")
+	expect(t, a.do("POST", "/api/appliance/upgrades", `{"version":"0.3.0"}`), http.StatusAccepted)
+	req, err := os.ReadFile(filepath.Join(string(up.Spool), "requests", "upgrade.json"))
+	if err != nil || string(req) != `{"version":"0.3.0"}` {
+		t.Fatalf("request = %s, %v", req, err)
+	}
+	expect(t, a.do("GET", "/api/session", ""), http.StatusUnauthorized)
+	expect(t, other.do("GET", "/api/appliance/upgrades", ""), http.StatusUnauthorized)
+
+	// Before the updater says anything, the earlier report is not about this upgrade.
+	stale := appliance.UpdateStatus{State: appliance.StateFailed, From: "0.1.0", Time: h.clock.Add(-time.Hour)}
+	writeStatus(t, up, &stale)
+	anyone := h.browser()
+	rec := anyone.do("GET", "/api/upgrade", "")
+	expect(t, rec, http.StatusOK)
+	if got := rec.Body.String(); !strings.Contains(got, `"state":"updating"`) || !strings.Contains(got, `"to":"0.3.0"`) {
+		t.Fatalf("state = %s, want updating to 0.3.0", got)
+	}
+	anyone.signIn("admin@pve")
+	expect(t, anyone.do("GET", "/api/session", ""), http.StatusUnauthorized)
+
+	updating := appliance.UpdateStatus{State: appliance.StateUpdating, From: "0.1.0", Step: appliance.StepDownload, Time: h.clock}
+	writeStatus(t, up, &updating)
+	if got := anyone.do("GET", "/api/upgrade", "").Body.String(); !strings.Contains(got, appliance.StepDownload) {
+		t.Fatalf("state = %s, want the step", got)
+	}
+
+	// The updater gave up: the interface is usable again and says it failed.
+	failed := appliance.UpdateStatus{State: appliance.StateFailed, From: "0.1.0", Time: h.clock.Add(time.Second)}
+	writeStatus(t, up, &failed)
+	if got := anyone.do("GET", "/api/upgrade", "").Body.String(); !strings.Contains(got, `"state":"failed"`) {
+		t.Fatalf("state = %s, want failed", got)
+	}
+	anyone.signIn("admin@pve")
+	expect(t, anyone.do("GET", "/api/session", ""), http.StatusOK)
+}
+
+// An updater that never answers does not lock the interface for good.
+func TestUpgradeAskedGivesUp(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	up := withUpgrades(t, h)
+	a := h.browser()
+	a.signIn("admin@pve")
+	expect(t, a.do("POST", "/api/appliance/upgrades", `{"version":"0.3.0"}`), http.StatusAccepted)
+	if up.state().State != "updating" {
+		t.Fatal("not under way right after the request")
+	}
+	h.clock = h.clock.Add(askedFor)
+	if got := up.state(); got.State != "idle" || got.To != "" {
+		t.Fatalf("state = %+v, want idle", got)
+	}
+}
+
+func writeStatus(t *testing.T, up *Upgrades, st *appliance.UpdateStatus) {
+	t.Helper()
+	raw, err := json.Marshal(st)
+	if err == nil {
+		err = os.WriteFile(up.Spool.StatusPath(), raw, 0o600)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 // An index past its expiry offers nothing, not even the copy fetched while it was good.

@@ -3409,6 +3409,101 @@ form.box > *,
   border-block-start: 1px solid var(--line);
 }
 
+/* Upgrade in progress */
+
+.upgrading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+
+  min-block-size: 100vb;
+  padding: 16px;
+  padding-block-start: 16vb;
+}
+
+.upgrading-panel {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+
+  inline-size: 480px;
+  max-inline-size: 100%;
+  padding: 28px 24px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+
+  text-align: center;
+
+  background: var(--surface);
+}
+
+.upgrading-panel img {
+  inline-size: 40px;
+  block-size: 40px;
+}
+
+.upgrading-panel h1 {
+  margin: 4px 0 0;
+  font-size: 18px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.upgrading-state {
+  font-weight: 600;
+  color: var(--run);
+}
+
+.upgrading-state::before {
+  content: "";
+
+  display: inline-block;
+
+  inline-size: 12px;
+  block-size: 12px;
+  margin-inline-end: 6px;
+
+  vertical-align: -1px;
+
+  background: currentcolor;
+
+  mask: var(--icon-progress) center / contain no-repeat;
+
+  animation: spin 1.2s linear infinite;
+}
+
+.upgrading-state.upgraded {
+  color: var(--ok);
+}
+
+.upgrading-state.failed,
+.upgrading-state.stopped {
+  color: var(--error);
+}
+
+.upgrading-state.upgraded::before {
+  mask-image: var(--icon-ok);
+  animation: none;
+}
+
+.upgrading-state.failed::before,
+.upgrading-state.stopped::before {
+  mask-image: var(--icon-error);
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .upgrading-state::before {
+    animation: none;
+  }
+}
+
+.upgrading-time {
+  margin: 0;
+  font-family: var(--mono);
+  color: var(--dim);
+}
+
 .tabs,
 .wizard-steps {
   display: flex;

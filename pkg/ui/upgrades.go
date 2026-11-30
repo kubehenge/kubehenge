@@ -39,6 +39,11 @@ type Upgrades struct {
 
 	// lastManagement is when an automatic apply of the management cluster last started.
 	lastManagement time.Time
+
+	// asked is when this interface last asked the updater for an upgrade, and target the release
+	// it named. They hold until the updater reports on it.
+	asked  time.Time
+	target string
 }
 
 // UpgradeSettings is the automatic upgrade policy: how far, and at which hour of the day in which
@@ -61,6 +66,11 @@ const (
 	// oncePerDay is the least time between two automatic runs of a kind: a day, less what the hour
 	// they start in allows.
 	oncePerDay = 20 * time.Hour
+	// askedFor is how long an upgrade just asked for counts as under way when the updater has not
+	// said anything about it, so an updater that is not running never locks the interface.
+	askedFor = 2 * time.Minute
+	// stateIdle is the state of an interface with no upgrade under way.
+	stateIdle = "idle"
 )
 
 func (u *Upgrades) settings() UpgradeSettings {
@@ -195,13 +205,82 @@ func (s *Server) upgrade(w http.ResponseWriter, r *http.Request, u user) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	up.ask(req.Version)
 	if err := up.Spool.Request(appliance.UpdateRequest{Version: req.Version}); err != nil {
+		up.forgetAsk()
 		s.Log.ErrorContext(r.Context(), "upgrade request", "error", err)
 		writeError(w, http.StatusInternalServerError, "the upgrade could not start")
 		return
 	}
 	s.Log.InfoContext(r.Context(), "appliance upgrade requested", "user", u.ticket.Username, "from", up.Current, "to", req.Version)
+	// Everyone is signed out at once, the CLI's sessions too: the restart ends the interface's own,
+	// and nothing may act on the appliance while it is replaced.
+	s.sessions.endAll()
+	clearSessionCookie(w)
 	w.WriteHeader(http.StatusAccepted)
+}
+
+func (u *Upgrades) ask(version string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.asked, u.target = u.Now(), version
+}
+
+func (u *Upgrades) forgetAsk() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.asked, u.target = time.Time{}, ""
+}
+
+// upgradeStateView is what anyone is told of an upgrade: the release that runs and whether one is
+// under way. It names no more than the sign-in page's own address does.
+type upgradeStateView struct {
+	Version string `json:"version"`
+	// State is idle, updating or failed.
+	State string `json:"state"`
+	// To is the release being upgraded to, when known.
+	To string `json:"to,omitempty"`
+	// Step is the one of the updater's steps it is in.
+	Step string `json:"step,omitempty"`
+}
+
+// state reads the updater's report. An upgrade this interface asked for counts as under way until
+// the updater reports on it, as its last report is about an earlier one.
+func (u *Upgrades) state() upgradeStateView {
+	v := upgradeStateView{Version: u.Current, State: stateIdle}
+	st := aboutRelease(u.Spool.Status(), u.Current)
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	fresh := st != nil && (u.asked.IsZero() || !st.Time.Before(u.asked))
+	waiting := !u.asked.IsZero() && !fresh && u.Now().Sub(u.asked) < askedFor
+	v.To = u.target
+	switch {
+	case fresh && st.State == appliance.StateUpdating:
+		v.State, v.Step = appliance.StateUpdating, st.Step
+	case waiting:
+		v.State = appliance.StateUpdating
+	case fresh && st.State == appliance.StateFailed:
+		v.State = appliance.StateFailed
+	}
+	if v.State != appliance.StateUpdating {
+		u.asked, u.target, v.To = time.Time{}, "", ""
+	}
+	return v
+}
+
+// upgradeState tells, to anyone, whether an upgrade is under way, for the page that waits for it.
+func (s *Server) upgradeState(w http.ResponseWriter, _ *http.Request) {
+	v := upgradeStateView{Version: release.Version, State: stateIdle}
+	if s.Upgrades != nil {
+		v = s.Upgrades.state()
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, v)
+}
+
+// upgrading tells whether an upgrade is under way, which no session may act during.
+func (s *Server) upgrading() bool {
+	return s.Upgrades != nil && s.Upgrades.state().State == appliance.StateUpdating
 }
 
 func (s *Server) upgradeSettings(w http.ResponseWriter, r *http.Request, u user) {

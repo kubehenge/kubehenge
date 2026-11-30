@@ -270,6 +270,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	// The appliance's updater asks it whether the interface serves on the software it installed.
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	mux.HandleFunc("GET /api/upgrade", s.upgradeState)
 	mux.HandleFunc("GET /api/realms", s.realms)
 	mux.HandleFunc("POST /api/session", s.signIn)
 	mux.HandleFunc("POST /api/session/second-factor", s.secondFactor)
@@ -669,6 +670,10 @@ func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request, user)) h
 				w.Header().Set(versionHeader, release.Version)
 				next(w, r, user{ticket: ticket})
 			}
+			return
+		}
+		if s.upgrading() {
+			writeError(w, http.StatusUnauthorized, "Kubehenge is upgrading. Sign in once it finishes")
 			return
 		}
 		sess := s.sessions.lookup(r)

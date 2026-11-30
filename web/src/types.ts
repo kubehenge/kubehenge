@@ -1659,6 +1659,17 @@ export interface TemplateRequest {
   numa?: boolean;
 }
 
+/** What anyone is told of an upgrade, signed in or not. */
+export interface UpgradeState {
+  /** The release the server runs. */
+  version: string;
+  state: "idle" | "updating" | "failed";
+  /** The release being upgraded to, when known. */
+  to?: string;
+  /** The updater's step, one of Upgrades.steps. */
+  step?: string;
+}
+
 export interface Upgrades {
   version: string;
   available: string[];
