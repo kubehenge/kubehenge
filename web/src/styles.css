@@ -1274,6 +1274,11 @@ button.go {
   background: var(--surface);
 }
 
+/* The plan's bar holds the foot of the page, so a note rises above it. */
+body:has(.staged) .toast {
+  inset-block-end: 96px;
+}
+
 .page-note {
   margin: -6px 0 12px;
 }
