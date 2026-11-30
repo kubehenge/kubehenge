@@ -1,0 +1,149 @@
+#!/bin/sh
+# The logs and events of a lane's clusters, scanned for what a healthy run does not have. A lane
+# sources this file after common.sh and calls scan_cluster for each cluster it reads logs of,
+# scan_text for each log it holds as a file, and scan_report once.
+#
+#   scan_cluster <component prefix> <getter>   every pod's restarts, readiness, current and previous
+#                                              logs, and the Warning events, read through the getter
+#   scan_text <component> <file>               a log file, such as the interface's or a journal
+#   scan_report <lane>                         the findings not in test/e2e/log-allow.txt
+#
+# A getter prints what a GET of the Kubernetes API path it is given answers: kubectl get --raw on
+# the runner, management_get in the appliance's lanes. KUBEHENGE_E2E_LOG_SCAN is fail or warn
+# (default warn: the findings are shown and the run goes on). The whole scan goes to
+# KUBEHENGE_E2E_SCAN_FILE, which the workflow keeps with the lane's artefacts.
+#
+# Each finding is a line of component, kind, text, count and first occurrence. The allow-list
+# (test/e2e/log-allow.txt) has one entry per line, "lane | component | pattern | reason", where lane
+# and component are shell globs and the pattern an extended regular expression matched against
+# "kind: text". Keep it short: what a lane causes on purpose is allowed in that lane only.
+
+# shellcheck disable=SC2154 # the lane's work directory.
+scan_dir() {
+    scan_dir=${work}/scan
+    mkdir -p "${scan_dir}"
+}
+
+# scan_add <component> <kind> <text file>: findings from lines of text, which start with a timestamp.
+scan_lines() {
+    scan_dir
+    # A timestamp ends the first word of a line the API gave with timestamps=true.
+    awk -v c="$1" -v k="$2" 'BEGIN { OFS = "\t" } {
+        first = $1; text = $0; sub(/^[0-9T:.Z+-]+ /, "", text); gsub(/\t/, " ", text)
+        print c, k, substr(text, 1, 300), 1, first
+    }' >> "${scan_dir}/findings"
+}
+
+scan_patterns='panic:|^panic|Traceback \(most recent|goroutine [0-9]+ \[|FATAL|level=(error|fatal)|"level":"(error|fatal|dpanic|panic)"|"severity":"(ERROR|error)"|^(\S+ )?E[0-9]{4} [0-9:.]+|Reconciler error|reconcile error|out of memory|OOM|stack trace|(Liveness|Readiness|Startup) probe failed'
+
+# scan_text <component> <file>
+scan_text() {
+    [ -s "$2" ] || return 0
+    scan_dir
+    scan_name=$(printf '%s' "$1" | tr '/ ' '__')
+    cp "$2" "${scan_dir}/text-${scan_name}"
+    grep -E "${scan_patterns}" "$2" | scan_lines "$1" log || true
+}
+
+# scan_cluster <prefix> <getter>
+scan_cluster() {
+    scan_prefix=$1 scan_getter=$2
+    scan_dir
+    scan_one=${scan_dir}/${scan_prefix}
+    mkdir -p "${scan_one}"
+    "${scan_getter}" /api/v1/pods > "${scan_one}/pods.json" || fail "reading the pods of ${scan_prefix} for the log scan failed"
+    "${scan_getter}" /api/v1/events > "${scan_one}/events.json" || fail "reading the events of ${scan_prefix} for the log scan failed"
+    # shellcheck disable=SC2016 # jq's variables.
+    jq -r --arg p "${scan_prefix}" '
+        def comp: .metadata.namespace + "/" + (if .metadata.ownerReferences[0].kind == "ReplicaSet"
+            then (.metadata.ownerReferences[0].name | sub("-[a-z0-9]+$"; ""))
+            else (.metadata.ownerReferences[0].name // .metadata.name) end);
+        .items[] | . as $pod | comp as $c
+        | ((.status.containerStatuses // [])[] | select(.restartCount > 0)
+            | [$p + ":" + $c + "/" + .name, (if .lastState.terminated.reason == "OOMKilled" then "oom" else "restart" end),
+                "restarted, last exit \(.lastState.terminated.reason // "none") \(.lastState.terminated.exitCode // "") \(.lastState.terminated.message // "")",
+                .restartCount, (.lastState.terminated.finishedAt // "")]),
+          (select(.status.phase == "Pending" or .status.phase == "Failed"
+                  or (.status.phase == "Running" and any(.status.conditions[]?; .type == "Ready" and .status != "True")))
+            | [$p + ":" + $c, "notready", "pod \(.metadata.name) is \(.status.phase) and not Ready", 1, .metadata.creationTimestamp])
+        | @tsv' "${scan_one}/pods.json" >> "${scan_dir}/findings" || fail "the pods of ${scan_prefix} are not what the log scan reads"
+    # shellcheck disable=SC2016 # jq's variables.
+    jq -r --arg p "${scan_prefix}" '.items[] | select(.type == "Warning")
+        | [$p + ":" + (.involvedObject.namespace // "-") + "/" + (.involvedObject.kind | ascii_downcase) + "/" + (.involvedObject.name | sub("-[a-z0-9]{5,10}(-[a-z0-9]{5})?$"; "")),
+            "event", "\(.reason): \(.message)", (.count // 1), (.firstTimestamp // .eventTime // "")] | @tsv' \
+        "${scan_one}/events.json" >> "${scan_dir}/findings" || fail "the events of ${scan_prefix} are not what the log scan reads"
+    # Every container's log, and the previous one's where it restarted.
+    jq -r '.items[] | . as $pod | (.status.containerStatuses // [])[]
+        | [$pod.metadata.namespace, $pod.metadata.name, .name, (.restartCount > 0 | tostring)] | @tsv' "${scan_one}/pods.json" | tr -d '\r' > "${scan_one}/containers"
+    while IFS="$(printf '\t')" read -r scan_ns scan_pod scan_container scan_restarted; do
+        scan_comp=${scan_prefix}:${scan_ns}/${scan_pod}/${scan_container}
+        scan_comp=$(printf '%s' "${scan_comp}" | sed -E 's|/([a-z0-9-]+)-[a-z0-9]{5,10}-[a-z0-9]{5}/|/\1/|; s|/([a-z0-9-]+)-[a-z0-9]{5}/|/\1/|')
+        scan_path="/api/v1/namespaces/${scan_ns}/pods/${scan_pod}/log?container=${scan_container}&timestamps=true&tailLines=5000"
+        "${scan_getter}" "${scan_path}" > "${scan_one}/log" 2> /dev/null || : > "${scan_one}/log"
+        cat "${scan_one}/log" >> "${scan_one}/all.log"
+        grep -E "${scan_patterns}" "${scan_one}/log" | scan_lines "${scan_comp}" log || true
+        if [ "${scan_restarted}" = true ]; then
+            "${scan_getter}" "${scan_path}&previous=true" > "${scan_one}/log" 2> /dev/null || : > "${scan_one}/log"
+            cat "${scan_one}/log" >> "${scan_one}/all.log"
+            grep -E "${scan_patterns}" "${scan_one}/log" | scan_lines "${scan_comp}" log || true
+        fi
+    done < "${scan_one}/containers"
+}
+
+# scan_report <lane>: groups the findings, marks those the allow-list names, writes the whole scan
+# to KUBEHENGE_E2E_SCAN_FILE and fails (or warns) on the rest.
+scan_report() {
+    scan_lane=$1
+    scan_dir
+    scan_out=${KUBEHENGE_E2E_SCAN_FILE:-${scan_dir}/log-scan.txt}
+    scan_allow=${KUBEHENGE_E2E_LOG_ALLOW:-$(dirname "$0")/log-allow.txt}
+    touch "${scan_dir}/findings"
+    # One line per component, kind and text, with the count summed and the first occurrence kept.
+    awk -F '\t' 'BEGIN { OFS = "\t" } {
+        key = $1 "\t" $2 "\t" $3
+        if (!(key in n)) { order[++m] = key; first[key] = $5 }
+        n[key] += $4
+        if ($5 != "" && (first[key] == "" || $5 < first[key])) first[key] = $5
+    } END { for (i = 1; i <= m; i++) print order[i], n[order[i]], first[order[i]] }' "${scan_dir}/findings" > "${scan_dir}/grouped"
+    : > "${scan_dir}/unallowed"
+    {
+        printf 'log scan of %s: component, kind, text, count, first occurrence\n' "${scan_lane}"
+        while IFS="$(printf '\t')" read -r scan_c scan_k scan_t scan_n scan_f; do
+            scan_hit=
+            while IFS='|' read -r scan_al scan_ac scan_ap scan_ar; do
+                scan_al=$(printf '%s' "${scan_al}" | sed 's/^ *//; s/ *$//')
+                case "${scan_al}" in '' | '#'*) continue ;; *) ;; esac
+                scan_ac=$(printf '%s' "${scan_ac}" | sed 's/^ *//; s/ *$//')
+                scan_ap=$(printf '%s' "${scan_ap}" | sed 's/^ *//; s/ *$//')
+                # shellcheck disable=SC2254 # the lane and component are globs.
+                case "${scan_lane}" in ${scan_al}) ;; *) continue ;; esac
+                # shellcheck disable=SC2254
+                case "${scan_c}" in ${scan_ac}) ;; *) continue ;; esac
+                if printf '%s: %s\n' "${scan_k}" "${scan_t}" | grep -Eq -- "${scan_ap}"; then
+                    scan_hit=${scan_ar}
+                    break
+                fi
+            done < "${scan_allow}"
+            if [ -n "${scan_hit}" ]; then
+                printf 'allowed (%s): ' "${scan_hit}"
+            else
+                printf 'FINDING: '
+                printf '%s\t%s\t%s\t%s\t%s\n' "${scan_c}" "${scan_k}" "${scan_t}" "${scan_n}" "${scan_f}" >> "${scan_dir}/unallowed"
+            fi
+            printf '%s | %s | %s | x%s | first %s\n' "${scan_c}" "${scan_k}" "${scan_t}" "${scan_n}" "${scan_f}"
+        done < "${scan_dir}/grouped"
+    } > "${scan_out}"
+    # The whole scan, the logs too, for the lane's artefacts.
+    for scan_all in "${scan_dir}"/*/all.log; do
+        [ ! -f "${scan_all}" ] || cp "${scan_all}" "${scan_out%.txt}-$(basename "$(dirname "${scan_all}")").log"
+    done
+    if [ -s "${scan_dir}/unallowed" ]; then
+        scan_count=$(wc -l < "${scan_dir}/unallowed")
+        printf '%s findings in the logs of %s that the allow-list does not name:\n' "${scan_count}" "${scan_lane}" >&2
+        awk -F '\t' '{ printf "  %s: %s: %s (x%s, first %s)\n", $1, $2, $3, $4, $5 }' "${scan_dir}/unallowed" >&2
+        if [ "${KUBEHENGE_E2E_LOG_SCAN:-warn}" = fail ]; then
+            fail "the logs of ${scan_lane} hold ${scan_count} findings not in test/e2e/log-allow.txt, listed above (the whole scan: ${scan_out})"
+        fi
+        printf 'WARNING: the log scan only warns (KUBEHENGE_E2E_LOG_SCAN=warn), so the lane goes on\n' >&2
+    fi
+}
