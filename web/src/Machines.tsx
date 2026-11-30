@@ -147,6 +147,8 @@ export function Machines({
     "Addresses",
     "Age",
   ];
+  // The columns a user can do without when the table is narrow: they drop out below 1000px.
+  const lesser = new Set(["Role", "Addresses", "Age", "Talos"]);
   return (
     <section className="box scroll" aria-label="Machines">
       <div className="section-head">
@@ -159,7 +161,9 @@ export function Machines({
         <thead>
           <tr>
             {columns.map((h) => (
-              <th key={h}>{h}</th>
+              <th key={h} className={lesser.has(h) ? "lesser" : undefined}>
+                {h}
+              </th>
             ))}
             <th>
               <span className="visually-hidden">Actions</span>
@@ -187,7 +191,7 @@ export function Machines({
                   <span className="nowrap">{m.node ?? m.name}</span>
                   {m.replacing !== true && filled(m.waiting) && <div className="hint message">{m.waiting}</div>}
                 </td>
-                <td data-label="Role" className="nowrap">
+                <td data-label="Role" className="nowrap lesser">
                   {m.role === "control-plane" ? "Control plane" : "Worker"}
                 </td>
                 <td data-label="Pool" className="id">
@@ -198,9 +202,15 @@ export function Machines({
                 </td>
                 <MachineStatusCell machine={m} offline={offline.has(m.proxmoxNode ?? "")} node={node} />
                 <td data-label={versionLabel}>{m.version ?? ""}</td>
-                {talos && <td data-label="Talos">{m.talos ?? ""}</td>}
-                <td data-label="Addresses">{(m.addresses ?? []).join(", ")}</td>
-                <td data-label="Age" title={dateTime(m.created)}>
+                {talos && (
+                  <td data-label="Talos" className="lesser">
+                    {m.talos ?? ""}
+                  </td>
+                )}
+                <td data-label="Addresses" className="lesser">
+                  {(m.addresses ?? []).join(", ")}
+                </td>
+                <td data-label="Age" className="lesser" title={dateTime(m.created)}>
                   {age(m.created)}
                 </td>
                 <td className="row-action">

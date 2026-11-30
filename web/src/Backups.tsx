@@ -1090,7 +1090,7 @@ function BackupsTable({
           <Reason block={standing} />
         </p>
       )}
-      <table className="grid stack-wide">
+      <table className="grid stack-wide backups">
         <thead>
           <tr>
             <th>Name</th>

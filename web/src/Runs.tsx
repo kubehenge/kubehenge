@@ -1,4 +1,4 @@
-import type { JSX } from "react";
+import { useEffect, type JSX } from "react";
 
 import { adminPath, type AdminView } from "./admin-views";
 import { clusterPath, type View } from "./cluster-paths";
@@ -196,6 +196,18 @@ export function RunsPanel({ runs, onFold }: { runs: Run[]; onFold: () => void })
   if (unread) {
     count = fleet?.runsRead.error === undefined ? "Loading…" : unknownCount;
   }
+  // Escape folds the drawer and gives the focus back to the button that opens it, unless a dialog or menu above it takes the key.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open], :popover-open") !== null) {
+        return;
+      }
+      onFold();
+      document.querySelector<HTMLElement>(".runs-toggle")?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onFold]);
   return (
     <aside className="runs" aria-label="Runs">
       <div className="runs-head">
