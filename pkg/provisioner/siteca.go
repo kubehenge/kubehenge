@@ -408,6 +408,11 @@ func (r *Reconciler) rollSiteCA(ctx context.Context, cluster *clusterv1.Cluster)
 		return 0, err
 	}
 	if appliedSiteCA(cluster) == r.SiteCA || lapse != "" || r.SiteCAProblem != "" {
+		one := []clusterv1.Cluster{*cluster}
+		now := r.now()
+		if len(SiteRollSlow(one, SiteRollSettling(ctx, r.Client, one, now), now)) > 0 {
+			return 0, r.reportSiteRollSlow(ctx, cluster)
+		}
 		return 0, r.clearSiteRollBlocked(ctx, cluster)
 	}
 	if !InheritsSiteCA(cluster) {

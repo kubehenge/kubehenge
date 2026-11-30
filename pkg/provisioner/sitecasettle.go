@@ -13,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/cluster-api/util/annotations"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -27,6 +28,9 @@ const (
 	// SiteCANotGivenReason is the reason of SiteRollCondition for a site CA the controller could
 	// not write into the cluster.
 	SiteCANotGivenReason = "SiteCANotGiven"
+	// SiteCARollSlowReason is the reason of SiteRollCondition for a cluster that has held its place
+	// in the roll for longer than siteRollSlow. It is a notice: the place stays held.
+	SiteCARollSlowReason = "SiteCARollSlow"
 	// SiteTimeZoneCondition on a Cluster says the site time zone is not a time zone, so that
 	// schedules naming none run in UTC.
 	SiteTimeZoneCondition = "SiteTimeZone"
@@ -46,6 +50,9 @@ const (
 	// siteRollSettle bounds how long a cluster waits for its control plane and MachineDeployments to
 	// show a new generation. A change that alters neither would otherwise hold its place for good.
 	siteRollSettle = 15 * time.Minute
+
+	// siteRollSlow is how long a cluster may hold its place before it is shown as slow.
+	siteRollSlow = time.Hour
 
 	controlPlaneKey = "ControlPlane"
 )
@@ -161,7 +168,8 @@ func (r *Reconciler) siteRollNote(ctx context.Context, c *clusterv1.Cluster) (st
 }
 
 // SiteRollSettling finds the clusters that were given a site CA and whose control plane or
-// MachineDeployments have not yet taken it up and brought their machines up to date. Cluster API
+// MachineDeployments have not yet taken it up and brought their machines up to date, or whose
+// Cluster API Available condition is not true. A paused cluster is not held back by Available. Cluster API
 // marks such a cluster rolling only after those objects have changed, so without this a cluster
 // would free its place before its nodes are replaced. A cluster whose objects cannot be read counts
 // as settling for as long as a change that alters none of them would. A note dated later than now
@@ -178,14 +186,44 @@ func SiteRollSettling(ctx context.Context, kube client.Client, clusters []cluste
 		if json.Unmarshal([]byte(raw), &note) != nil || note.At.After(now) {
 			continue
 		}
+		unavailable := !annotations.IsPaused(c, c) && !meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.ClusterAvailableCondition)
 		_, current, err := rolloutObjects(ctx, kube, kube.RESTMapper(), c)
 		if err != nil {
-			settling[client.ObjectKeyFromObject(c)] = now.Sub(note.At) < siteRollSettle
+			settling[client.ObjectKeyFromObject(c)] = now.Sub(note.At) < siteRollSettle || unavailable
 			continue
 		}
-		settling[client.ObjectKeyFromObject(c)] = note.pending(now, current)
+		settling[client.ObjectKeyFromObject(c)] = note.pending(now, current) || unavailable
 	}
 	return settling
+}
+
+// SiteRollSlow names the clusters in settling that have held their place for longer than an hour
+// since their note. It changes no plan: a slow cluster keeps its place. A paused cluster holds none.
+func SiteRollSlow(clusters []clusterv1.Cluster, settling map[client.ObjectKey]bool, now time.Time) []client.ObjectKey {
+	var slow []client.ObjectKey
+	for i := range clusters {
+		c := &clusters[i]
+		key := client.ObjectKeyFromObject(c)
+		if !settling[key] || annotations.IsPaused(c, c) || !c.DeletionTimestamp.IsZero() {
+			continue
+		}
+		var note siteRollNote
+		if json.Unmarshal([]byte(c.Annotations[SiteRollAnnotation]), &note) == nil && now.Sub(note.At) > siteRollSlow {
+			slow = append(slow, key)
+		}
+	}
+	return slow
+}
+
+// reportSiteRollSlow says on the cluster that it has held its place for over an hour. It sets the
+// condition only, so that each resync adds no event.
+func (r *Reconciler) reportSiteRollSlow(ctx context.Context, c *clusterv1.Cluster) error {
+	cond := metav1.Condition{Type: SiteRollCondition, Status: metav1.ConditionFalse, Reason: SiteCARollSlowReason,
+		Message: "Rolling for over an hour, waiting for it to become available."}
+	if _, err := setClusterCondition(ctx, r.Client, r.Reader, client.ObjectKeyFromObject(c), SiteRollCondition, &cond); err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	return nil
 }
 
 // reportSiteRollBlocked says on the cluster, as an event and a condition, that its upgrade window

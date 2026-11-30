@@ -16,6 +16,7 @@ func TestWorkloadPlaceFollowsTheRollout(t *testing.T) {
 	}{
 		"no cluster takes it":    {siteCARoll{}, base},
 		"all run it":             {siteCARoll{Inherits: 2}, append(slices.Clone(base), appliance.SitePlace{Place: "Workload clusters", State: "In use"})},
+		"one is slow":            {siteCARoll{Inherits: 2, Slow: []string{"team-a/web"}}, append(slices.Clone(base), appliance.SitePlace{Place: "Workload clusters", State: "Rolling out, slow: team-a/web"})},
 		"one waits for a window": {siteCARoll{Inherits: 2, Windows: 1}, append(slices.Clone(base), appliance.SitePlace{Place: "Workload clusters", State: "Rolling out"})},
 	} {
 		if got := withWorkloadPlace(slices.Clone(base), tc.roll); !slices.Equal(got, tc.want) {

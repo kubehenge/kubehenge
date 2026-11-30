@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
@@ -81,5 +83,23 @@ func TestSiteCARollNamesHowManyRollNowAndHowManyWait(t *testing.T) {
 	}
 	if roll.Opens == nil || roll.Opens.Weekday() != time.Monday {
 		t.Errorf("opens = %v, want a Monday", roll.Opens)
+	}
+}
+
+func TestSiteCARollNamesAClusterThatHasHeldItsPlaceForOverAnHour(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, time.November, 15, 17, 30, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		age  time.Duration
+		want []string
+	}{"under the hour": {59 * time.Minute, nil}, "over the hour": {61 * time.Minute, []string{"team-a/slow"}}} {
+		c := cluster("team-a", "slow")
+		c.Status.Conditions = []metav1.Condition{{Type: clusterv1.ClusterControlPlaneInitializedCondition, Status: metav1.ConditionTrue}}
+		c.Annotations = map[string]string{provisioner.SiteRollAnnotation: `{"at":"` + now.Add(-tc.age).Format(time.RFC3339) + `","generations":{}}`}
+		settling := map[client.ObjectKey]bool{client.ObjectKeyFromObject(c): true}
+		roll := siteCARollOf("new", "UTC", "kubehenge-system", []clusterv1.Cluster{*c}, settling, now)
+		if !slices.Equal(roll.Slow, tc.want) {
+			t.Errorf("%s: slow = %v, want %v", name, roll.Slow, tc.want)
+		}
 	}
 }
