@@ -1,7 +1,7 @@
 import { useState, type JSX, type ReactNode, type RefObject } from "react";
 
 import { adminPath, adminViews } from "./admin-views";
-import { clusterActions, clusterPath, headlampURL, intentPath, views, type View } from "./cluster-paths";
+import { clusterActions, clusterPath, headlampURL, intentPath, views, type Intent, type View } from "./cluster-paths";
 import { FleetRail, clusterLabel, ranked, useFleet } from "./fleet";
 import { Palette, ShortcutsDialog, useShortcuts, type Command, type Shortcut } from "./Palette";
 import { navigate } from "./router";
@@ -97,7 +97,7 @@ function pageCommands(canCreate: boolean | undefined, canManage: boolean): Comma
       label: "Create cluster",
       kind: "Action",
       keys: "G N",
-      words: "create",
+      words: "create new add",
       run: () => navigate("/clusters/new"),
     });
   }
@@ -122,12 +122,22 @@ function pageCommands(canCreate: boolean | undefined, canManage: boolean): Comma
   return commands;
 }
 
+// The everyday words a user types for an action, which its label does not hold.
+const actionWords: Partial<Record<Intent, string>> = {
+  upgrade: "update",
+  scale: "resize grow shrink",
+  delete: "remove destroy",
+  kubeconfig: "credentials access",
+  ca: "certificate trust",
+};
+
 // actionCommands are what the user may start on a cluster, on its page.
 const actionCommands = (c: Cluster, id: string, shown: string): Command[] =>
   clusterActions(c).map((a) => ({
     id: `${id}-${a.intent}`,
     label: `${shown}: ${a.label}`,
     kind: "Action",
+    words: actionWords[a.intent] ?? "",
     run: () => navigate(intentPath(c, a.intent)),
   }));
 
@@ -254,13 +264,23 @@ export function Console({
     ...(anyRuns && !settingUp
       ? [{ id: "runs", label: runsShown ? "Hide runs" : "Show runs", kind: "Action", keys: "T R", run: open.runs }]
       : []),
-    { id: "keys", label: "Keyboard shortcuts", kind: "Help", keys: "?", run: open.keys },
+    { id: "keys", label: "Keyboard shortcuts", kind: "Help", keys: "?", words: "help keys", run: open.keys },
     { id: "sign-out", label: "Sign out", kind: "Action", run: onSignOut },
   ];
 
   const runsOpen = !settingUp && anyRuns && runsShown;
   return (
     <div className={`${shellClass(settingUp)}${runsOpen ? " shell-runs" : ""}${railOpen ? " shell-rail" : ""}`}>
+      <a
+        className="skip-link"
+        href="#content"
+        onClick={(e) => {
+          e.preventDefault();
+          main.current?.focus();
+        }}
+      >
+        Skip to content
+      </a>
       <TopBar
         user={user}
         version={version}
@@ -280,7 +300,7 @@ export function Console({
         onSignOut={onSignOut}
       />
       {!settingUp && <FleetRail current={here} canCreate={canCreate} onCreate={() => navigate("/clusters/new")} />}
-      <main className="content" ref={main} tabIndex={-1}>
+      <main id="content" className="content" ref={main} tabIndex={-1}>
         <div className="frame">{children}</div>
       </main>
       {runsOpen && <RunsPanel runs={runs} onFold={toggleRuns} />}

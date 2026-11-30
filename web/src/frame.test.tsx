@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -208,5 +208,33 @@ describe("the cluster header", () => {
     const download = screen.getByRole("group", { name: "Download" });
     expect(within(download).getByRole("button", { name: "Support bundle" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+  });
+});
+
+describe("the keyboard and the addresses", () => {
+  it("offers a skip link, and leads a guessed address to its page", async () => {
+    window.history.replaceState(null, "", "/login");
+    fakeServer(routes());
+    render(<App />);
+    await expect(screen.findByRole("link", { name: "Skip to content" })).resolves.toHaveAttribute("href", "#content");
+    await within(await screen.findByRole("main")).findByText("web");
+    expect(screen.queryByText("No such page")).not.toBeInTheDocument();
+  });
+
+  it("finds an action by its everyday word and walks a menu with the arrow keys", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web");
+    fakeServer(routes());
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await screen.findByRole("button", { name: "Upgrade" });
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    const first = screen.getByRole("button", { name: "Support bundle" });
+    act(() => first.focus());
+    await user.keyboard("{ArrowDown}");
+    expect(first).not.toHaveFocus();
+    await user.keyboard("{Escape}");
+    await user.keyboard("{Control>}k{/Control}");
+    await user.type(await screen.findByRole("combobox", { name: "Go to or run" }), "new");
+    expect(within(screen.getByRole("listbox", { name: "Matches" })).getByText("Create cluster")).toBeInTheDocument();
   });
 });

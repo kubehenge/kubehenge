@@ -4474,3 +4474,24 @@ details.support > summary {
 .run-progress .pinned-error {
   margin-block-end: 8px;
 }
+
+/* The first stop for the keyboard: out of sight until it has focus. */
+.skip-link {
+  position: absolute;
+  z-index: 100;
+  inset-block-start: 8px;
+  inset-inline-start: 8px;
+  transform: translateY(-200%);
+
+  padding: 8px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+
+  color: var(--text);
+
+  background: var(--panel);
+}
+
+.skip-link:focus {
+  transform: none;
+}
