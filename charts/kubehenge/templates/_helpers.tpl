@@ -448,10 +448,13 @@ working set dipped where the node reclaimed its caches, so it takes kubeadm's fi
 higher. It is mostly the API server holding the add-on's resource types and objects, and the
 add-on's pods on the control planes. Flux's stayed within what the working set varies by. Rancher's
 own cluster used 409 MiB more than an idle k3s control plane, and a cluster registered with it no
-more than that, so Rancher's agent counts nothing here.
+more than that, so Rancher's agent counts nothing here. A real RKE2 install with Istio, Kyverno and
+its policies, monitoring, logs, Headlamp and kube-vip held its control planes at 3.6 to 3.7 GiB of a
+bare 4 GiB, a working set the machine capped. Monitoring, logs, Kyverno, Istio, Headlamp and the load
+balancer's kube-vip are raised to what that shows at least, with a quarter on top.
 */}}
 {{- define "kubehenge.addonControlPlaneMemory" -}}
-kubehenge.dev/addon-control-plane-memory: '{"headlamp":8,"monitoring":32,"logs":56,"backups":184,"kyverno":552,"istio":288,"certManager":48,"rancher":512,"argocd":432}'
+kubehenge.dev/addon-control-plane-memory: '{"headlamp":24,"monitoring":480,"logs":192,"backups":184,"kyverno":880,"istio":520,"loadBalancer":96,"certManager":48,"rancher":512,"argocd":432}'
 {{- end -}}
 
 {{/*

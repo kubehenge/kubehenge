@@ -26,7 +26,7 @@ metadata:
     {{- include "kubehenge.addonMemory" . | nindent 4 }}
     # What each add-on adds to a control plane, where k3s runs the API server in its own process:
     # measured as the chart's kubehenge.addonControlPlaneMemory figures are, on k3s.
-    kubehenge.dev/addon-control-plane-memory: '{"monitoring":616,"backups":24,"kyverno":520,"istio":504,"rancher":512,"argocd":360}'
+    kubehenge.dev/addon-control-plane-memory: '{"headlamp":24,"monitoring":616,"logs":192,"backups":24,"kyverno":880,"istio":520,"loadBalancer":96,"rancher":512,"argocd":360}'
     # What Cilium or Calico adds to a control plane in place of k3s's own flannel, which node-memory's
     # figure runs: the most an idle control plane used with it in the end-to-end tests, less the least
     # with flannel at the same size, with a quarter on top as the node figures have, in steps of 8.

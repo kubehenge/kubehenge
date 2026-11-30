@@ -4,7 +4,7 @@
     "kind": "ClusterClass",
     "metadata": {
       "annotations": {
-        "kubehenge.dev/addon-control-plane-memory": "{\"monitoring\":616,\"backups\":24,\"kyverno\":520,\"istio\":504,\"rancher\":512,\"argocd\":360}",
+        "kubehenge.dev/addon-control-plane-memory": "{\"headlamp\":24,\"monitoring\":616,\"logs\":192,\"backups\":24,\"kyverno\":880,\"istio\":520,\"loadBalancer\":96,\"rancher\":512,\"argocd\":360}",
         "kubehenge.dev/addon-cpu": "{\"headlamp\":10,\"monitoring\":300,\"logs\":75,\"backups\":70,\"kyverno\":500,\"istio\":400,\"clusterMesh\":30,\"loadBalancer\":60,\"loadBalancerBGP\":45,\"certManager\":30,\"rancher\":120,\"rancherAgent\":30,\"argocd\":90,\"flux\":50}",
         "kubehenge.dev/addon-memory": "{\"headlamp\":64,\"monitoring\":1536,\"logs\":512,\"backups\":384,\"kyverno\":640,\"istio\":488,\"clusterMesh\":128,\"loadBalancer\":128,\"loadBalancerBGP\":176,\"certManager\":192,\"rancher\":2048,\"rancherAgent\":512,\"argocd\":512,\"flux\":384}",
         "kubehenge.dev/addon-memory-requests": "{\"headlamp\":64,\"monitoring\":752,\"logs\":464,\"backups\":192,\"kyverno\":448,\"istio\":484,\"clusterMesh\":128,\"loadBalancer\":128,\"loadBalancerBGP\":176,\"certManager\":160,\"rancher\":640,\"rancherAgent\":192,\"argocd\":352,\"flux\":320}",
@@ -3057,7 +3057,7 @@
     "kind": "ClusterClass",
     "metadata": {
       "annotations": {
-        "kubehenge.dev/addon-control-plane-memory": "{\"headlamp\":8,\"monitoring\":32,\"logs\":56,\"backups\":184,\"kyverno\":552,\"istio\":288,\"certManager\":48,\"rancher\":512,\"argocd\":432}",
+        "kubehenge.dev/addon-control-plane-memory": "{\"headlamp\":24,\"monitoring\":480,\"logs\":192,\"backups\":184,\"kyverno\":880,\"istio\":520,\"loadBalancer\":96,\"certManager\":48,\"rancher\":512,\"argocd\":432}",
         "kubehenge.dev/addon-cpu": "{\"headlamp\":10,\"monitoring\":300,\"logs\":75,\"backups\":70,\"kyverno\":500,\"istio\":400,\"clusterMesh\":30,\"loadBalancer\":60,\"loadBalancerBGP\":45,\"certManager\":30,\"rancher\":120,\"rancherAgent\":30,\"argocd\":90,\"flux\":50}",
         "kubehenge.dev/addon-memory": "{\"headlamp\":64,\"monitoring\":1536,\"logs\":512,\"backups\":384,\"kyverno\":640,\"istio\":488,\"clusterMesh\":128,\"loadBalancer\":128,\"loadBalancerBGP\":176,\"certManager\":192,\"rancher\":2048,\"rancherAgent\":512,\"argocd\":512,\"flux\":384}",
         "kubehenge.dev/addon-memory-requests": "{\"headlamp\":64,\"monitoring\":752,\"logs\":464,\"backups\":192,\"kyverno\":448,\"istio\":484,\"clusterMesh\":128,\"loadBalancer\":128,\"loadBalancerBGP\":176,\"certManager\":160,\"rancher\":640,\"rancherAgent\":192,\"argocd\":352,\"flux\":320}",
@@ -6022,7 +6022,7 @@
     "kind": "ClusterClass",
     "metadata": {
       "annotations": {
-        "kubehenge.dev/addon-control-plane-memory": "{\"headlamp\":8,\"monitoring\":32,\"logs\":56,\"backups\":184,\"kyverno\":552,\"istio\":288,\"certManager\":48,\"rancher\":512,\"argocd\":432}",
+        "kubehenge.dev/addon-control-plane-memory": "{\"headlamp\":24,\"monitoring\":480,\"logs\":192,\"backups\":184,\"kyverno\":880,\"istio\":520,\"loadBalancer\":96,\"certManager\":48,\"rancher\":512,\"argocd\":432}",
         "kubehenge.dev/addon-cpu": "{\"headlamp\":10,\"monitoring\":300,\"logs\":75,\"backups\":70,\"kyverno\":500,\"istio\":400,\"clusterMesh\":30,\"loadBalancer\":60,\"loadBalancerBGP\":45,\"certManager\":30,\"rancher\":120,\"rancherAgent\":30,\"argocd\":90,\"flux\":50}",
         "kubehenge.dev/addon-memory": "{\"headlamp\":64,\"monitoring\":1536,\"logs\":512,\"backups\":384,\"kyverno\":640,\"istio\":488,\"clusterMesh\":128,\"loadBalancer\":128,\"loadBalancerBGP\":176,\"certManager\":192,\"rancher\":2048,\"rancherAgent\":512,\"argocd\":512,\"flux\":384}",
         "kubehenge.dev/addon-memory-requests": "{\"headlamp\":64,\"monitoring\":752,\"logs\":464,\"backups\":192,\"kyverno\":448,\"istio\":484,\"clusterMesh\":128,\"loadBalancer\":128,\"loadBalancerBGP\":176,\"certManager\":160,\"rancher\":640,\"rancherAgent\":192,\"argocd\":352,\"flux\":320}",
@@ -9064,7 +9064,7 @@
     "kind": "ClusterClass",
     "metadata": {
       "annotations": {
-        "kubehenge.dev/addon-control-plane-memory": "{\"headlamp\":8,\"monitoring\":32,\"logs\":56,\"backups\":184,\"kyverno\":552,\"istio\":288,\"certManager\":48,\"rancher\":512,\"argocd\":432}",
+        "kubehenge.dev/addon-control-plane-memory": "{\"headlamp\":24,\"monitoring\":480,\"logs\":192,\"backups\":184,\"kyverno\":880,\"istio\":520,\"loadBalancer\":96,\"certManager\":48,\"rancher\":512,\"argocd\":432}",
         "kubehenge.dev/addon-cpu": "{\"headlamp\":10,\"monitoring\":300,\"logs\":75,\"backups\":70,\"kyverno\":500,\"istio\":400,\"clusterMesh\":30,\"loadBalancer\":60,\"loadBalancerBGP\":45,\"certManager\":30,\"rancher\":120,\"rancherAgent\":30,\"argocd\":90,\"flux\":50}",
         "kubehenge.dev/addon-memory": "{\"headlamp\":64,\"monitoring\":1536,\"logs\":512,\"backups\":384,\"kyverno\":640,\"istio\":488,\"clusterMesh\":128,\"loadBalancer\":128,\"loadBalancerBGP\":176,\"certManager\":192,\"rancher\":2048,\"rancherAgent\":512,\"argocd\":512,\"flux\":384}",
         "kubehenge.dev/addon-memory-requests": "{\"headlamp\":64,\"monitoring\":752,\"logs\":464,\"backups\":192,\"kyverno\":448,\"istio\":484,\"clusterMesh\":128,\"loadBalancer\":128,\"loadBalancerBGP\":176,\"certManager\":160,\"rancher\":640,\"rancherAgent\":192,\"argocd\":352,\"flux\":320}",
