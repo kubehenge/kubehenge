@@ -190,7 +190,7 @@ export function Machines({
                 <td data-label="Role" className="nowrap">
                   {m.role === "control-plane" ? "Control plane" : "Worker"}
                 </td>
-                <td data-label="Pool" className="nowrap">
+                <td data-label="Pool" className="id">
                   {poolOf(m, c)}
                 </td>
                 <td data-label="Proxmox VE node">
@@ -569,7 +569,7 @@ export function Placement({ cluster: c, failed = false }: { cluster: Cluster; fa
       {nodes === undefined && <ReadError read={nodesRead} />}
       {c.machines?.length === 0 && <p className="muted">No machines yet</p>}
       <Faults
-        label="Proxmox VE nodes not answering"
+        label="Nodes not answering"
         problems={list.filter((h) => filled(h.fault)).map((h) => unreachableProblem(h.name, h.fault ?? ""))}
       />
       <ul className="hosts" aria-label="Proxmox VE nodes">

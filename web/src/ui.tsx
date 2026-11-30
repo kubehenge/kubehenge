@@ -441,6 +441,10 @@ export interface Problem {
 // plain drops the backticks that mark a command in the server's text, for a line that cannot show code.
 const plain = (text: string | undefined): string => (text ?? "").replaceAll("`", "");
 
+// firstSentence is a cause up to its first full stop, so a line never ends mid-sentence. The rest
+// stays in the steps.
+const firstSentence = (text: string): string => /^.*?[.!?](?=\s+[A-Z0-9]|$)/su.exec(text)?.[0] ?? text;
+
 function Fault({ p }: { p: Problem }): JSX.Element {
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -449,7 +453,7 @@ function Fault({ p }: { p: Problem }): JSX.Element {
     <li className={`problem problem-${p.severity}`}>
       <div className="fault-line">
         <Status state={p.severity} text={p.title} />
-        {filled(p.detail) && !open && <span className="fault-cause muted">{plain(p.detail)}</span>}
+        {filled(p.detail) && !open && <span className="fault-cause muted">{firstSentence(plain(p.detail))}</span>}
         {filled(p.since) && (
           <span className="fault-since muted" title={dateTime(p.since)}>
             {age(p.since)}

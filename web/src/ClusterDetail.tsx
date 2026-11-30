@@ -725,10 +725,12 @@ function Summary({
             </dd>
           </>
         )}
-        {(short(c.workers) || c.workers.desired === 0) && (
+        {short(c.workers) && (
           <>
             <dt>Workers</dt>
-            <dd>{c.workers.desired === 0 ? "None" : `${c.workers.ready} of ${c.workers.desired} ready`}</dd>
+            <dd>
+              {c.workers.ready} of {c.workers.desired} ready
+            </dd>
           </>
         )}
         {c.talos && <TalosRows talos={c.talos} />}

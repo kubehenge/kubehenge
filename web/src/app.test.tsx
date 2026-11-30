@@ -489,13 +489,13 @@ describe("clusters", () => {
     expect(deletion?.body).toStrictEqual({ confirm: "web", deleteEtcdSnapshots: true });
   });
 
-  it("says what runs the workloads of a cluster without workers", async () => {
+  it("says a cluster has no workers in its header, with no row for them", async () => {
     window.history.replaceState(null, "", "/clusters/default/web");
     const alone: Cluster = { ...web, workers: { desired: 0, ready: 0, available: 0, upToDate: 0 } };
     fakeServer({ ...signedIn, "GET /api/clusters/default/web": () => ({ body: alone }) });
     render(<App />);
-    const term = await screen.findByText("Workers", { selector: "dt" });
-    expect(term.nextElementSibling).toHaveTextContent(/^None$/u);
+    await expect(screen.findByText(/0 workers/u)).resolves.toBeInTheDocument();
+    expect(screen.queryByText("Workers", { selector: "dt" })).not.toBeInTheDocument();
   });
 
   it("scales a worker pool", async () => {

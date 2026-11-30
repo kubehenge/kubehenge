@@ -4188,13 +4188,9 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 }
 
 .fault-cause {
-  overflow: hidden;
   flex: 1;
-
   min-inline-size: 0;
-
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .fault-since {

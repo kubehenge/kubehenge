@@ -60,8 +60,8 @@ export function Pools({
         <h3>
           Pools{" "}
           <Info about="taints">
-            A taint reads key=value:effect. NoSchedule keeps new pods off the node, NoExecute also removes the running
-            ones, and only pods that tolerate the key come back.
+            A taint reads key=value:effect. NoSchedule keeps new pods off, NoExecute also evicts running ones, and only
+            pods tolerating the key stay.
           </Info>
         </h3>
         <button

@@ -507,7 +507,7 @@ describe("health page", () => {
     render(<HealthView cluster={cluster} headlamp={undefined} />);
 
     await expect(screen.findByText("Proxmox VE 8 and 9 nodes in one cluster")).resolves.toBeInTheDocument();
-    expect(screen.getByText("Proxmox VE 8: pve1, pve3. Proxmox VE 9: pve2.")).toBeInTheDocument();
+    expect(screen.getByText("Proxmox VE 8: pve1, pve3.")).toBeInTheDocument();
     expect(screen.getByText("VMs differ in interface MTU")).toBeInTheDocument();
     expect(screen.getByText("HA rules wait for the Proxmox VE upgrade")).toBeInTheDocument();
   });

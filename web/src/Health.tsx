@@ -400,7 +400,7 @@ const podRemedy: Record<string, string> = {
   ImagePullBackOff: "Check the image name and that the cluster can pull it.",
   ErrImagePull: "Check the image name and that the cluster can pull it.",
   CreateContainerConfigError: "Check the config map or secret it names exists.",
-  Pending: "See which node it can run on: check its requests and the nodes' taints.",
+  Pending: "Check its requests and the nodes' taints.",
 };
 
 // podButtons are a pod fault's way to its log and to Headlamp, when it has either.
@@ -668,8 +668,8 @@ function Nodes({ health: h }: { health: ClusterHealth }): JSX.Element {
       <h3>
         Nodes{" "}
         <Info about="taints">
-          A taint reads key=value:effect. NoSchedule keeps new pods off the node, NoExecute also removes the running
-          ones, and only pods that tolerate the key come back.
+          A taint reads key=value:effect. NoSchedule keeps new pods off, NoExecute also evicts running ones, and only
+          pods tolerating the key stay.
         </Info>
       </h3>
       <SectionNote section={h.nodes} what="nodes" />
