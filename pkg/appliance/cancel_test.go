@@ -77,7 +77,14 @@ func TestCancelInterruptsTheRunAndLeavesItsState(t *testing.T) {
 		t.Errorf("Cancel once ended = %v, want ErrNothingRunning", err)
 	}
 	if err = a.startIn(&a.job, by, "apply", nil, func(context.Context, *Job) error { return nil }); err != nil {
-		t.Errorf("running again after a cancel: %v", err)
+		t.Fatalf("running again after a cancel: %v", err)
+	}
+	// The new run writes into the appliance's folder, so the test waits for it before it is removed.
+	again := a.job
+	select {
+	case <-again.done:
+	case <-ctx.Done():
+		t.Fatal("the run after a cancel never ended")
 	}
 }
 
