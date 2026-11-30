@@ -126,7 +126,7 @@ release golangci-lint golangci/golangci-lint "${GOLANGCI_LINT}" \
     "golangci-lint-${GOLANGCI_LINT#v}-linux-amd64/golangci-lint"
 
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
-KUBECTL=v1.37.2
+KUBECTL=v1.37.3
 KUBECTL_SHA256=c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4
 tool kubectl "https://dl.k8s.io/release/${KUBECTL}/bin/linux/amd64/kubectl" "${KUBECTL_SHA256}"
 
