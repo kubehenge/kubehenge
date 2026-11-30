@@ -370,7 +370,7 @@ func (n *Node) DecideCA(ctx context.Context, cfg *Config, apiURL string) (*CACho
 func givenCA(cfg *Config, check func([]byte) (*x509.Certificate, bool), fail func(string) error) (*CAChoice, error) {
 	given, err := os.ReadFile(cfg.ProxmoxCA)
 	if err != nil {
-		return nil, userErr("--proxmox-ca names no readable PEM file", "give the CA that signed the API's certificate")
+		return nil, userErr("--proxmox-ca names no readable PEM file", "Give the CA that signed the API's certificate")
 	}
 	anchor, ok := check(given)
 	if !ok {

@@ -27,7 +27,7 @@ func TestMTUAboveTheBridgeIsRefused(t *testing.T) {
 		if c.refused != (err != nil) {
 			t.Errorf("%s: refused=%v, got %v", name, c.refused, err)
 		}
-		if err != nil && (!strings.Contains(err.Error(), "--mtu 9000 is above the MTU 1500 of vmbr0") || !strings.Contains(err.Error(), "--mtu 1500 or less")) {
+		if err != nil && (!strings.Contains(err.Error(), "MTU 9000 is above the MTU 1500 of vmbr0") || !strings.Contains(err.Error(), "MTU of 1500 or less")) {
 			t.Errorf("%s: the refusal lacks both values or a fix: %v", name, err)
 		}
 	}

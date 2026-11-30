@@ -464,8 +464,8 @@ func (s *Session) mtuError(ctx context.Context, bridge, mtu string) error {
 	if have == 0 || want <= have {
 		return nil
 	}
-	return userErr(fmt.Sprintf("--mtu %d is above the MTU %d of %s", want, have, bridge),
-		fmt.Sprintf("Give --mtu %d or less, or raise the MTU of %s in the node's network settings", have, bridge))
+	return userErr(fmt.Sprintf("MTU %d is above the MTU %d of %s", want, have, bridge),
+		fmt.Sprintf("Give an MTU of %d or less, or raise the MTU of %s in the node's network settings", have, bridge))
 }
 
 func (s *Session) noticef(format string, args ...any) {

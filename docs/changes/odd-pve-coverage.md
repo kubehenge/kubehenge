@@ -1,3 +1,3 @@
 ### Fixed
 
-- The installer no longer reads the next line of the datacenter options as the HTTP proxy when `http_proxy` is set to nothing.
+- **Installer proxy:** an empty `http_proxy` in the datacenter options no longer makes the installer take the next line as the HTTP proxy.

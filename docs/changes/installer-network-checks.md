@@ -1,3 +1,3 @@
 ### Changed
 
-- The installer refuses an `--mtu` above its bridge's MTU, naming both values. It reads the address and gateway of an Open vSwitch bridge from its internal port, so they are suggested as for a Linux bridge. Notices in the plain output wrap at word boundaries to the terminal's width.
+- **Installer network:** it refuses an MTU above its bridge's MTU and names both values. It suggests the address and gateway of an Open vSwitch bridge from its internal port, as for a Linux bridge. Notices in the plain output wrap at word boundaries to the terminal's width.

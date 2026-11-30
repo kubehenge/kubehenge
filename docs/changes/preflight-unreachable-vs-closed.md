@@ -1,3 +1,3 @@
 ### Changed
 
-- A failed management cluster run says plainly whether a node is reachable with its port closed, or cannot be reached at all.
+- **Management cluster runs:** a failed run says whether a node answers with its Talos port closed or cannot be reached at all.

@@ -1,3 +1,3 @@
 ### Changed
 
-- Health warns that one node's loss can lose every backup, as Setup and Administration do, until a bucket target is set.
+- **Health:** it warns, as Setup and Administration do, that losing one Proxmox VE node can lose every backup while no bucket target is set.

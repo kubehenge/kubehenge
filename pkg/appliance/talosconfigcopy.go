@@ -40,7 +40,7 @@ func (a *Appliance) keepTalosconfig(ctx context.Context, j *Job, env []string, k
 		err = a.sealTalosconfig(stateTalosconfig(pulled), key)
 	}
 	if err != nil {
-		j.Add("Keeping the admin talosconfig for download failed, so it is available once the run has ended: " + err.Error())
+		j.Add("Could not keep the admin talosconfig early, so it downloads once the run ends: " + err.Error())
 	}
 }
 
