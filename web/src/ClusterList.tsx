@@ -411,6 +411,7 @@ function ClusterTable({
                 </td>
                 <td className="nowrap fleet-version">
                   <span className="id">{shortVersion(c.running ?? c.version)}</span>
+                  <div className="hint fleet-dist-fold">{distributionName(c.distribution)}</div>
                 </td>
                 <td className="number" data-label="Control plane">
                   {c.controlPlane.ready}/{c.controlPlane.desired}

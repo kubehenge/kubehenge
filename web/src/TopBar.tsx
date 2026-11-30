@@ -8,8 +8,8 @@ import { Link } from "./router";
 import { worstRun, type Run } from "./Runs";
 import { setTheme, themes, useTheme, type Theme } from "./theme";
 
-// Below this width the account controls move into a menu (styles.css, the 900px media query).
-const narrowBar = 900;
+// Below this width the account controls move into a menu (styles.css, the 1100px media query).
+const narrowBar = 1100;
 
 /** TopBar is the bar across the top: the brand, the pages, the management cluster's state, the palette, the runs toggle and the account. */
 export function TopBar({
@@ -24,6 +24,8 @@ export function TopBar({
   runs,
   anyRuns,
   runsShown,
+  railOpen,
+  onRail,
   onPalette,
   onRuns,
   onSignOut,
@@ -39,6 +41,8 @@ export function TopBar({
   runs: Run[];
   anyRuns: boolean;
   runsShown: boolean;
+  railOpen: boolean;
+  onRail: () => void;
   onPalette: () => void;
   onRuns: () => void;
   onSignOut: () => void;
@@ -61,6 +65,19 @@ export function TopBar({
   const worst = worstRun(runs);
   return (
     <header className="topbar">
+      {!settingUp && (
+        <button
+          type="button"
+          className="rail-toggle icon"
+          aria-expanded={railOpen}
+          aria-label="Fleet"
+          onClick={() => onRail()}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M2 3v10M6 4h8M6 8h8M6 12h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+        </button>
+      )}
       <Link to="/" className="brand">
         <img src={logo} alt="" />
         <span className="brand-name">Kubehenge</span>

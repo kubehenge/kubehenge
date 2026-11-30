@@ -1364,7 +1364,7 @@ const cases: Case[] = [
     name: "clusters, empty",
     path: "/",
     routes: { "GET /api/clusters": { body: [] }, "GET /api/classes": { body: [] } },
-    ready: heading(/Clusters/u),
+    ready: async () => within(await screen.findByRole("main")).findByRole("heading", { name: /Clusters/u }),
   },
   { name: "cluster summary", path: "/clusters/default/web", routes: detail, ready: heading(/web/u) },
   { name: "cluster health", path: "/clusters/default/web/health", routes: detail, ready: loaded },

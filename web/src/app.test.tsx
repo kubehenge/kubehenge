@@ -1977,7 +1977,7 @@ describe("create", () => {
     };
     fakeServer(routes);
     const { unmount } = render(<App />);
-    const create = await screen.findByRole("button", { name: "Create cluster" });
+    const create = await within(await screen.findByRole("main")).findByRole("button", { name: "Create cluster" });
     expect(create).toBeDisabled();
     expect(create).toHaveAccessibleDescription(/VM.Allocate/u);
     unmount();

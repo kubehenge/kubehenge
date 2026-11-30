@@ -108,12 +108,12 @@ describe("the fleet list", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     const filter = await screen.findByLabelText("Name, state, host");
-    await screen.findByText("web");
+    await within(await screen.findByRole("main")).findByText("web");
     await user.type(filter, "unknown");
-    expect(screen.getByText("web")).toBeInTheDocument();
+    expect(within(screen.getByRole("main")).getByText("web")).toBeInTheDocument();
     await user.clear(filter);
     await user.type(filter, "degraded");
-    await waitFor(() => expect(screen.queryByText("web")).not.toBeInTheDocument());
+    await waitFor(() => expect(within(screen.getByRole("main")).queryByText("web")).not.toBeInTheDocument());
   });
 
   it("shows Paused as a badge, so a match on it can be seen", async () => {
