@@ -67,6 +67,19 @@ describe("the shell", () => {
     expect(localStorage.getItem("kubehenge-runs")).toBe("folded");
   });
 
+  it("folds the runs on Escape and gives the focus back to the Running button", async () => {
+    window.history.replaceState(null, "", "/");
+    fakeServer(routes());
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    const toggle = await screen.findByRole("button", { name: /^Running/u });
+    await user.click(toggle);
+    expect(screen.getByRole("complementary", { name: "Runs" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("complementary", { name: "Runs" })).not.toBeInTheDocument();
+    expect(toggle).toHaveFocus();
+  });
+
   it("shows the management cluster's state and its fault above the fleet", async () => {
     window.history.replaceState(null, "", "/");
     fakeServer(routes({ "GET /api/setup/health": { body: degraded } }));

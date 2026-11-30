@@ -740,6 +740,13 @@ button.go {
   }
 }
 
+/* Narrower, the page has no room beside it, so the open drawer is a sheet over the whole page, never over part of it. */
+@media (width < 1100px) {
+  .runs {
+    inline-size: 100vi;
+  }
+}
+
 .runs {
   position: fixed;
   z-index: 5;
@@ -911,7 +918,9 @@ button.go {
     background: var(--surface);
     box-shadow: var(--shadow);
   }
+}
 
+@media (width < 900px) {
   /* The bar's links and buttons outgrow a phone's width: they scroll sideways rather than widen the page. */
   .topbar {
     scrollbar-width: none;
@@ -2151,21 +2160,14 @@ fieldset.choices .check {
   vertical-align: middle;
 }
 
-/* A template's name and id stay on two lines at most. */
+/* A template's name and id stay on two lines at most. The other columns wrap, so the Delete column
+   stays inside the card from 1024px. */
 .grid.templates td:first-child {
-  min-inline-size: 20ch;
-}
-
-.grid.templates td[data-label="Build"] {
   min-inline-size: 12ch;
 }
 
 .grid.templates td[data-label="Node OS"] {
-  white-space: nowrap;
-}
-
-.grid.templates td[data-label="Hardware"] {
-  min-inline-size: 14ch;
+  min-inline-size: 9ch;
 }
 
 /* A masked value with the button that shows it. */
@@ -2668,7 +2670,7 @@ fieldset.choices .check {
 
 /* Beside the rail the table has about 700px at 1024: the distribution folds away, the Kubernetes
    column keeping the version. Under 640px each row is a grid and shows everything. */
-@container fleet (640px <= width < 860px) {
+@container fleet (640px <= width < 1000px) {
   .fleet-table .fleet-dist {
     display: none;
   }
@@ -2678,7 +2680,14 @@ fieldset.choices .check {
   }
 
   .fleet-table :is(th, td) {
-    padding-inline: 8px;
+    padding-inline: 6px;
+  }
+}
+
+/* With the runs drawer open beside the rail the table has about 650px: the hosts give way, as the endpoint does. */
+@container fleet (640px <= width < 680px) {
+  .fleet-table :is(th, td).fleet-hosts {
+    display: none;
   }
 }
 
@@ -4029,6 +4038,12 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   white-space: nowrap;
 }
 
+/* A backup's name is long and wraps at its dashes, so the table fits its card. */
+.grid.stack-wide.backups td.nowrap:first-child {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 /* Between a phone and a wide window the tables of many columns give up some padding, so every column and the row's menu stay in sight. */
 @container grid (481px <= width <= 920px) {
   .grid.stack-wide :is(td, th) {
@@ -4040,10 +4055,18 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
     white-space: nowrap;
   }
 
-  /* The nodes' requests wrap under their figures, so Kubelet and Up stay in the card. */
+  /* A backup's outcome and the nodes' requests wrap under their figures, so every column stays in the card. */
+  .grid.stack-wide.backups td > .hint,
   .grid.stack-wide.nodes-table td > .hint,
   .grid.stack-wide.nodes-table .use + .hint {
     white-space: normal;
+  }
+}
+
+/* Between a phone and a wide window the columns that only add detail drop out, so the table fits its card and keeps the name, the state and the row's menu. Each is on the card of a phone. */
+@container grid (481px <= width < 1000px) {
+  .grid.stack-wide :is(th, td).lesser {
+    display: none;
   }
 }
 

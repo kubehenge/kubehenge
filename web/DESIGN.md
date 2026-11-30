@@ -33,7 +33,7 @@ A cluster's header is one row at 1440 and wider. It has at most one primary acti
 
 ## Fleet
 
-The list shows what a row shows: the filter matches the name, the state words and the Proxmox VE hosts the row displays, so a match is always visible. The Hosts column shows two hosts and "+N" for the rest, matching hosts first, so typing a failed node's name lists every cluster on it. Paused is a state badge in the status cell. The fleet rail shows on every page, the Clusters page included. Under 900px it is a drawer opened from the top bar, and the account controls fold into their menu under 1100px. Beside the rail the fleet table folds the distribution under the version below 860px, so nothing clips from 1024 up. Faults that hit the whole fleet, such as a node not answering, sit above the table (`FleetFaults`). A fault is one line: icon, subject, short cause and a Fix button that opens its steps inline. At most three show, then "N more". The Administration health card uses the same component (`Faults`).
+The list shows what a row shows: the filter matches the name, the state words and the Proxmox VE hosts the row displays, so a match is always visible. The Hosts column shows two hosts and "+N" for the rest, matching hosts first, so typing a failed node's name lists every cluster on it. Paused is a state badge in the status cell. The fleet rail shows on every page, the Clusters page included. Under 900px it is a drawer opened from the top bar, and the account controls fold into their menu under 1100px. Beside the rail the fleet table folds the distribution under the version below 1000px and drops the hosts below 680px, so nothing clips from 1024 up, even with the runs drawer open. Faults that hit the whole fleet, such as a node not answering, sit above the table (`FleetFaults`). A fault is one line: icon, subject, short cause and a Fix button that opens its steps inline. At most three show, then "N more". The Administration health card uses the same component (`Faults`).
 
 ## Cluster tabs
 
@@ -55,3 +55,12 @@ An action that cannot start now says so before the user begins, never after they
 - A page with a blocked action polls at the running pace, so the button returns by itself once the reason clears.
 - The CLI prints the same reason and exits non-zero before it asks or sends anything.
 - A new action adds its key to the server's map, never a rule in the frontend.
+
+## Layout guard
+
+`make ui-flows` runs `web/flows/layout.flow.ts`: every view, tab, dialog, menu and state the demo offers, at 1024, 1280, 1440, 1920 and 2560px, light theme. No control may overlap another control or a line of text, no content may be cut off by an overflowing parent, and neither the page nor a card may scroll sideways. Fix a finding in the shared piece, never for one view.
+
+- The account controls fold behind one button below 1100px.
+- Below 1100px the open Runs drawer is a sheet over the whole page, never over part of it.
+- A table fits its card by wrapping its long cells. Wide tables use `stack-wide`.
+- A cluster's pages stay one column at any width, since two columns left each panel about 550px, too narrow for a table.
