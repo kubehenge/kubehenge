@@ -31,3 +31,10 @@ A cluster's header is one row at 1440 and wider. It has at most one primary acti
 ## Fleet
 
 The list shows what a row shows: the filter matches the name and the state words the row displays, so a match is always visible. Paused is a state badge in the status cell. Faults that hit the whole fleet, such as a node not answering, sit above the table (`FleetFaults`). A fault is one line: icon, subject, short cause and a Fix button that opens its steps inline. At most three show, then "N more". The Administration health card uses the same component (`Faults`).
+
+## Cluster tabs
+
+- **Faults.** `Faults`, `Fault` and `Problem` (`ui.tsx`) are the only fault list: the fleet, Administration, the Machines placement map and a cluster's Health use them. A node that does not answer is built once, in `unreachableProblem` (`offline-nodes.ts`). A fault shows once on a page, worst first, with its next step behind Fix.
+- **Summary.** Facts the header already shows are not repeated. The rest is a `.summary-columns` list that fills the width in columns. Add-on changes waiting are their own `.box` with the Apply now button beside the text.
+- **Health.** The page leads with the verdict and the faults, then the `.glance` strip. A panel with nothing to show is not drawn: a read that failed is one line (`ReadNote`). Nodes and Events follow. What only support needs (add-ons, Cluster API, raw conditions) sits behind one `.support` disclosure. The event source is a `.segmented` set of buttons, never a select. "Read at" shows only when the read is stale.
+- **Machines.** Pools and Machines are two headed `.box` tables with the same columns for their actions. The pool is named the same in the Pools table, the Machines table and the CLI. A taint's key, value and effect are explained in the `Info` on the heading.

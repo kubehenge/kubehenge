@@ -8,7 +8,7 @@ import { NodesDialog, NodeTags, poolNodes } from "./PoolNodes";
 import { TimeoutsDialog } from "./PoolTimeouts";
 import { useStaging } from "./staging-context";
 import type { Cluster, MachineSize, WorkerPool } from "./types";
-import { Dialog, ErrorBox, RowMenu, stageLabel, useChange } from "./ui";
+import { Dialog, ErrorBox, Info, RowMenu, stageLabel, useChange } from "./ui";
 
 const mibPerGiB = 1024;
 
@@ -57,8 +57,20 @@ export function Pools({
   return (
     <section className="box scroll" aria-label="Pools">
       <div className="section-head">
-        <h3>Pools</h3>
-        <button type="button" disabled={!can} title={why} onClick={() => setAction({ kind: "add" })}>
+        <h3>
+          Pools{" "}
+          <Info about="taints">
+            A taint reads key=value:effect. NoSchedule keeps new pods off the node, NoExecute also removes the running
+            ones, and only pods that tolerate the key come back.
+          </Info>
+        </h3>
+        <button
+          type="button"
+          className="primary"
+          disabled={!can}
+          title={why}
+          onClick={() => setAction({ kind: "add" })}
+        >
           Add pool…
         </button>
       </div>

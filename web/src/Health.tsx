@@ -19,7 +19,6 @@ import type {
   HealthNode,
   HealthSection,
   HealthVM,
-  PendingVolume,
   PodLogs,
   PoolState,
   Severity,
@@ -31,6 +30,7 @@ import {
   BreakableText,
   Detail,
   Dialog,
+  Faults,
   Info,
   ErrorText,
   Field,
@@ -46,6 +46,7 @@ import {
   sentence,
   usePoll,
   Skeleton,
+  type Problem,
 } from "./ui";
 
 const msPerSecond = 1000;
@@ -59,11 +60,6 @@ const severityState: Record<Severity, State> = {
   warning: "warning",
   progress: "progress",
 };
-const severityText: Record<Severity, string> = {
-  error: "Error",
-  warning: "Warning",
-  progress: "In progress",
-};
 const severityRank: Severity[] = ["error", "warning", "progress"];
 
 /** The id of the part of the page a section's details are in, which the tiles and the list link to. */
@@ -71,17 +67,7 @@ const anchor = (section: string): string => `health-${section}`;
 
 // The sections of this page that have an anchor. An item of any other section gets no link, since
 // it would point nowhere.
-const pageSections: ReadonlySet<string> = new Set([
-  "nodes",
-  "pods",
-  "volumes",
-  "addons",
-  "alerts",
-  "cluster-api",
-  "control-plane",
-  "events",
-  "conditions",
-]);
+const pageSections: ReadonlySet<string> = new Set(["addons", "cluster-api", "control-plane", "conditions"]);
 
 type PodRef = NonNullable<Attention["pod"]>;
 
@@ -123,6 +109,11 @@ function SectionNote<T>({ section, what }: { section: HealthSection<T>; what: st
   return null;
 }
 
+// ReadNote says only that a section could not be read, as a section with nothing to report has no panel.
+function ReadNote<T>({ section, what }: { section: HealthSection<T>; what: string }): JSX.Element | null {
+  return filled(section.error) ? <SectionNote section={section} what={what} /> : null;
+}
+
 // Verdict is the cluster's verdict as its badge gives it, from this read, and behind it why nothing
 // from inside the cluster shows when nothing does.
 function Verdict({
@@ -140,10 +131,14 @@ function Verdict({
     <div className="verdict">
       <Status state={s.state} text={s.verdict} />
       {filled(h.workload) && <Detail>{h.workload}</Detail>}
-      <span className="spacer" />
-      <span className={stale ? "hint-warning" : "muted"} title={dateTime(h.read)}>
-        {stale ? `Stale, read at ${at}` : `Read at ${at}`}
-      </span>
+      {stale && (
+        <>
+          <span className="spacer" />
+          <span className="hint-warning" title={dateTime(h.read)}>
+            {`Stale, read at ${at}`}
+          </span>
+        </>
+      )}
     </div>
   );
 }
@@ -253,11 +248,11 @@ function pressureTile(h: ClusterHealth): Tile {
 
 function podsTile(h: ClusterHealth): Tile {
   if (filled(h.workload) || (filled(h.pods.error) && h.pods.items.length === 0)) {
-    return { section: "pods", label: "Unhealthy pods", ...notRead };
+    return { section: "faults", label: "Unhealthy pods", ...notRead };
   }
   const n = h.pods.items.length;
   return {
-    section: "pods",
+    section: "faults",
     label: "Unhealthy pods",
     value: n === 0 ? "None" : `${n}${h.pods.truncated === true ? "+" : ""}`,
     state: worst(h.pods.items.map((p) => p.severity)),
@@ -316,13 +311,13 @@ function healthChecksTile(h: ClusterHealth): Tile {
 
 function alertsTile(alerts: HealthSection<FiringAlert>): Tile {
   if (filled(alerts.error)) {
-    return { section: "alerts", label: "Alerts", ...notRead };
+    return { section: "faults", label: "Alerts", ...notRead };
   }
   if (alerts.items.length === 0) {
-    return { section: "alerts", label: "Alerts", value: "None", state: "ok" };
+    return { section: "faults", label: "Alerts", value: "None", state: "ok" };
   }
   return {
-    section: "alerts",
+    section: "faults",
     label: "Alerts",
     value: `${alerts.items.length}${alerts.truncated === true ? "+" : ""} firing`,
     state: worst(alerts.items.map((a) => a.severity)),
@@ -336,13 +331,13 @@ function Tiles({ health: h, stale }: { health: ClusterHealth; stale: boolean }):
     tiles.push(alertsTile(h.alerts));
   }
   return (
-    <ul className={stale ? "tiles tiles-stale" : "tiles"} aria-label={stale ? "At a glance, stale" : "At a glance"}>
+    <ul className={stale ? "glance glance-stale" : "glance"} aria-label={stale ? "At a glance, stale" : "At a glance"}>
       {tiles.map((t) => (
         <li key={t.label}>
-          <a className={`tile tile-${t.state}`} href={`#${anchor(t.section)}`}>
-            <span className="tile-label">{t.label}</span>
+          <a className={`glance-item glance-${t.state}`} href={`#${anchor(t.section)}`}>
+            <span className="muted">{t.label}</span>
             <Status state={t.state} text={t.value} />
-            {filled(t.detail) && <span className="tile-detail">{t.detail}</span>}
+            {filled(t.detail) && <span className="muted">{t.detail}</span>}
           </a>
         </li>
       ))}
@@ -397,16 +392,31 @@ function AcceptUpgrade({
   );
 }
 
-function PodButtons({ pod, actions }: { pod: UnwellPod | undefined; actions: PodActions }): JSX.Element {
-  const { logs, headlamp } = actions;
+// podRemedy is what to do first about a pod that is not running, by the reason it gives.
+const podRemedy: Record<string, string> = {
+  CrashLoopBackOff: "Read its log for why it keeps exiting.",
+  Error: "Read its log for why it exited.",
+  OOMKilled: "It ran out of memory. Raise its memory limit.",
+  ImagePullBackOff: "Check the image name and that the cluster can pull it.",
+  ErrImagePull: "Check the image name and that the cluster can pull it.",
+  CreateContainerConfigError: "Check the config map or secret it names exists.",
+  Pending: "See which node it can run on: check its requests and the nodes' taints.",
+};
+
+// podButtons are a pod fault's way to its log and to Headlamp, when it has either.
+function podButtons(pod: UnwellPod, { logs, headlamp }: PodActions): JSX.Element | undefined {
+  const canLog = logs !== undefined && pod.containers.length > 0;
+  if (!canLog && !filled(headlamp)) {
+    return undefined;
+  }
   return (
-    <td className="row-action">
-      {pod !== undefined && logs !== undefined && pod.containers.length > 0 && (
+    <>
+      {canLog && (
         <button type="button" onClick={() => logs(pod)}>
           Logs
         </button>
       )}
-      {pod !== undefined && filled(headlamp) && (
+      {filled(headlamp) && (
         <a
           className="button"
           href={`${headlamp}/pods/${encodeURIComponent(pod.namespace)}/${encodeURIComponent(pod.name)}`}
@@ -416,11 +426,12 @@ function PodButtons({ pod, actions }: { pod: UnwellPod | undefined; actions: Pod
           Headlamp
         </a>
       )}
-    </td>
+    </>
   );
 }
 
-function NeedsAttention({
+// HealthFaults lists everything the cluster's read found wrong, once each, worst first, with what to do next.
+function HealthFaults({
   health: h,
   actions,
   cluster,
@@ -429,62 +440,44 @@ function NeedsAttention({
   actions: PodActions;
   cluster: { namespace: string; name: string };
 }): JSX.Element | null {
-  if (h.attention.length === 0) {
-    return null;
-  }
   const pods = new Map(h.pods.items.map((p) => [podKey(p), p]));
+  const problems: Problem[] = h.attention.map((a) => {
+    const fix = attentionFix(cluster, a);
+    const pod = a.pod === undefined ? undefined : pods.get(podKey(a.pod));
+    const podActions = pod === undefined ? undefined : podButtons(pod, actions);
+    const hasButtons =
+      fix !== undefined ||
+      pageSections.has(a.section) ||
+      podActions !== undefined ||
+      filled(a.accept) ||
+      filled(a.docs);
+    const buttons = (
+      <>
+        {fix !== undefined && <Link to={fix.to}>Open it</Link>}
+        {fix === undefined && pageSections.has(a.section) && <a href={`#${anchor(a.section)}`}>Show it</a>}
+        {podActions}
+        {filled(a.accept) && <AcceptUpgrade cluster={cluster} version={a.accept} />}
+        {filled(a.docs) && (
+          <a href={a.docs} target="_blank" rel="noreferrer">
+            How to fix
+          </a>
+        )}
+      </>
+    );
+    return {
+      key: `${a.section}/${a.what}/${a.message ?? ""}`,
+      severity: a.severity,
+      title: a.what,
+      detail: filled(a.message) ? localDates(a.message) : undefined,
+      remedy: pod === undefined ? undefined : podRemedy[pod.reason],
+      command: filled(a.command) ? a.command : undefined,
+      actions: hasButtons ? buttons : undefined,
+      since: a.since,
+    };
+  });
   return (
-    <div className="box scroll">
-      <h3>Needs attention</h3>
-      <table className="grid">
-        <thead>
-          <tr>
-            <th>Severity</th>
-            <th>What</th>
-            <th>Since</th>
-            <th>
-              <span className="visually-hidden">Actions</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {h.attention.map((a) => {
-            const fix = attentionFix(cluster, a);
-            return (
-              <tr key={`${a.section}/${a.what}/${a.message ?? ""}`}>
-                <td>
-                  <Status state={severityState[a.severity]} text={severityText[a.severity]} />
-                </td>
-                <td>
-                  {fix !== undefined && <Link to={fix.to}>{a.what}</Link>}
-                  {fix === undefined && pageSections.has(a.section) && <a href={`#${anchor(a.section)}`}>{a.what}</a>}
-                  {fix === undefined && !pageSections.has(a.section) && a.what}
-                  {filled(a.message) && (
-                    <Detail>
-                      <Said text={localDates(a.message)} />
-                    </Detail>
-                  )}
-                  {filled(a.command) && (
-                    <div>
-                      <code>{a.command}</code>
-                    </div>
-                  )}
-                  {filled(a.accept) && <AcceptUpgrade cluster={cluster} version={a.accept} />}
-                  {filled(a.docs) && (
-                    <div>
-                      <a href={a.docs} target="_blank" rel="noreferrer">
-                        How to fix
-                      </a>
-                    </div>
-                  )}
-                </td>
-                <Since at={a.since} empty="Ongoing" />
-                <PodButtons pod={a.pod === undefined ? undefined : pods.get(podKey(a.pod))} actions={actions} />
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+    <div id={anchor("faults")}>
+      <Faults problems={problems} label="Needs attention" />
     </div>
   );
 }
@@ -672,7 +665,13 @@ function NodeRow({
 function Nodes({ health: h }: { health: ClusterHealth }): JSX.Element {
   return (
     <div className="box scroll" id={anchor("nodes")}>
-      <h3>Nodes</h3>
+      <h3>
+        Nodes{" "}
+        <Info about="taints">
+          A taint reads key=value:effect. NoSchedule keeps new pods off the node, NoExecute also removes the running
+          ones, and only pods that tolerate the key come back.
+        </Info>
+      </h3>
       <SectionNote section={h.nodes} what="nodes" />
       {filled(h.vms) && (
         <div className="muted">
@@ -709,96 +708,6 @@ function Nodes({ health: h }: { health: ClusterHealth }): JSX.Element {
   );
 }
 
-function Pods({ health: h, actions }: { health: ClusterHealth; actions: PodActions }): JSX.Element | null {
-  if (filled(h.workload)) {
-    return null;
-  }
-  return (
-    <div className="box scroll" id={anchor("pods")}>
-      <h3>Unhealthy pods</h3>
-      <SectionNote section={h.pods} what="pods" />
-      <table className="grid stack">
-        <thead>
-          <tr>
-            <th>Pod</th>
-            <th>Node</th>
-            <th>Status</th>
-            <th>Restarts</th>
-            <th>Since</th>
-            <th>
-              <span className="visually-hidden">Actions</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {h.pods.items.length === 0 && (
-            <tr>
-              <td colSpan={6} className="muted">
-                None
-              </td>
-            </tr>
-          )}
-          {h.pods.items.map((p) => (
-            <tr key={podKey(p)}>
-              <td>
-                {p.name}
-                <div className="hint">{p.namespace}</div>
-              </td>
-              <td data-label="Node">{p.node ?? ""}</td>
-              <td data-label="Status">
-                <Status state={severityState[p.severity]} text={p.reason} />
-                {filled(p.message) && (
-                  <Detail>
-                    <Said text={p.message} />
-                  </Detail>
-                )}
-              </td>
-              <td data-label="Restarts">{p.restarts}</td>
-              <Since at={p.since} />
-              <PodButtons pod={p} actions={actions} />
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function Volumes({ health: h }: { health: ClusterHealth }): JSX.Element | null {
-  if (h.volumes.items.length === 0 && !filled(h.volumes.error)) {
-    return null;
-  }
-  return (
-    <div className="box scroll" id={anchor("volumes")}>
-      <h3>Volume claims waiting</h3>
-      <SectionNote section={h.volumes} what="volume claims" />
-      {h.volumes.items.length > 0 && (
-        <table className="grid">
-          <thead>
-            <tr>
-              <th>Claim</th>
-              <th>Storage class</th>
-              <th>Waiting</th>
-            </tr>
-          </thead>
-          <tbody>
-            {h.volumes.items.map((v: PendingVolume) => (
-              <tr key={`${v.namespace}/${v.name}`} className="attention">
-                <td>
-                  {v.name}
-                  <div className="hint">{v.namespace}</div>
-                </td>
-                <td>{v.storageClass ?? "Default"}</td>
-                <Since at={v.since} />
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </div>
-  );
-}
-
 function addonStatus(r: AddonRelease): { state: State; text: string } {
   if (r.ready) {
     return { state: "ok", text: "Deployed" };
@@ -814,8 +723,8 @@ function addonStatus(r: AddonRelease): { state: State; text: string } {
 
 function Addons({ health: h }: { health: ClusterHealth }): JSX.Element {
   return (
-    <div className="box scroll" id={anchor("addons")}>
-      <h3>Add-ons</h3>
+    <div className="scroll" id={anchor("addons")}>
+      <h4>Add-ons</h4>
       <SectionNote section={h.addons} what="add-ons" />
       <table className="grid stack">
         <thead>
@@ -866,49 +775,6 @@ function Addons({ health: h }: { health: ClusterHealth }): JSX.Element {
   );
 }
 
-function Alerts({ alerts }: { alerts: HealthSection<FiringAlert> }): JSX.Element {
-  return (
-    <div className="box scroll" id={anchor("alerts")}>
-      <h3>Alerts</h3>
-      <SectionNote section={alerts} what="alerts" />
-      <table className="grid">
-        <thead>
-          <tr>
-            <th>Alert</th>
-            <th>Severity</th>
-            <th>Since</th>
-          </tr>
-        </thead>
-        <tbody>
-          {alerts.items.length === 0 && !filled(alerts.error) && (
-            <tr>
-              <td colSpan={3} className="muted">
-                None firing
-              </td>
-            </tr>
-          )}
-          {alerts.items.map((a) => (
-            <tr key={`${a.name}/${a.namespace ?? ""}/${a.since}`} className="attention">
-              <td>
-                {a.title}
-                {filled(a.namespace) && <span className="muted"> in {a.namespace}</span>}
-                <Detail>
-                  {a.name}
-                  {filled(a.summary) && `: ${a.summary}`}
-                </Detail>
-              </td>
-              <td>
-                <Status state={a.severity} text={a.severity === "error" ? "Critical" : "Warning"} />
-              </td>
-              <Since at={a.since} empty="Ongoing" />
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 function poolStatus(p: PoolState): { state: State; text: string } {
   if (p.rollingOut) {
     return { state: "progress", text: "Rolling out" };
@@ -925,7 +791,7 @@ function Pools({ pools }: { pools: HealthSection<PoolState> }): JSX.Element | nu
   }
   return (
     <>
-      <h4>Worker pools</h4>
+      <h5>Worker pools</h5>
       <SectionNote section={pools} what="worker pools" />
       <table className="grid stack">
         <thead>
@@ -988,7 +854,7 @@ function checkStatus(x: HealthCheck): { state: State; text: string } {
 function HealthChecks({ checks, pools }: { checks: HealthSection<HealthCheck>; pools: PoolState[] }): JSX.Element {
   return (
     <>
-      <h4>Machine health checks</h4>
+      <h5>Machine health checks</h5>
       <SectionNote section={checks} what="health checks" />
       <table className="grid">
         <thead>
@@ -1074,15 +940,15 @@ function ConditionTable({ conditions, empty }: { conditions: Condition[]; empty:
 function ClusterAPI({ health: h }: { health: ClusterHealth }): JSX.Element {
   const cp = h.controlPlane;
   return (
-    <div className="box scroll" id={anchor("cluster-api")}>
-      <h3>
+    <div className="scroll" id={anchor("cluster-api")}>
+      <h4>
         Cluster API{" "}
         <Info about="Cluster API">
           Cluster API is the Kubernetes project that builds and replaces the machines. Rows here show what it holds now.
         </Info>
-      </h3>
+      </h4>
       <Pools pools={h.pools} />
-      <h4 id={anchor("control-plane")}>Control plane</h4>
+      <h5 id={anchor("control-plane")}>Control plane</h5>
       {filled(cp.error) && (
         <div className="warning">
           Couldn&apos;t read the control plane
@@ -1105,26 +971,30 @@ const sources: { value: Source; label: string }[] = [
   { value: "management", label: "Cluster API" },
 ];
 
-function Events({ events }: { events: HealthSection<HealthEvent> }): JSX.Element {
+function Events({ events }: { events: HealthSection<HealthEvent> }): JSX.Element | null {
   const [source, setSource] = useState<Source>("");
+  if (events.items.length === 0 && !filled(events.error)) {
+    return null;
+  }
   const shown = events.items.filter((e) => source === "" || e.source === source);
   return (
     <div className="box scroll" id={anchor("events")}>
       <div className="section-head">
         <h3>Last hour&apos;s events</h3>
-        <label className="filter">
-          From{" "}
-          <select
-            value={source}
-            onChange={(e) => setSource(sources.find((s) => s.value === e.target.value)?.value ?? "")}
-          >
-            {sources.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <fieldset className="segmented">
+          <legend className="visually-hidden">Events from</legend>
+          {sources.map((s) => (
+            <button
+              key={s.value}
+              type="button"
+              className={s.value === source ? "primary" : undefined}
+              aria-pressed={s.value === source}
+              onClick={() => setSource(s.value)}
+            >
+              {s.label}
+            </button>
+          ))}
+        </fieldset>
       </div>
       <SectionNote section={events} what="events" />
       <table className="grid events">
@@ -1252,27 +1122,29 @@ export function HealthView({ cluster: c, headlamp }: { cluster: Cluster; headlam
       <div className="box">
         <Verdict cluster={c} health={h} stale={stale} />
         <ReadError read={read} />
+        <HealthFaults health={h} actions={actions} cluster={ref} />
         <Tiles health={h} stale={stale} />
+        <ReadNote section={h.pods} what="pods" />
+        <ReadNote section={h.volumes} what="volume claims" />
+        {h.alerts !== undefined && <ReadNote section={h.alerts} what="alerts" />}
       </div>
-      <NeedsAttention health={h} actions={actions} cluster={ref} />
       <Nodes health={h} />
-      <Pods health={h} actions={actions} />
-      <Volumes health={h} />
-      {h.alerts !== undefined && <Alerts alerts={h.alerts} />}
-      <Addons health={h} />
-      <ClusterAPI health={h} />
       <Events events={h.events} />
-      <div className="box scroll" id={anchor("conditions")}>
-        <h3>
-          Conditions{" "}
-          <Info about="conditions">
-            Each row is one fact the controller keeps about the cluster. A False under Ready or Available needs a look.
-          </Info>
-        </h3>
-        <Detail>
+      <details className="box support">
+        <summary>For support</summary>
+        <Addons health={h} />
+        <ClusterAPI health={h} />
+        <div className="scroll" id={anchor("conditions")}>
+          <h4>
+            Conditions{" "}
+            <Info about="conditions">
+              Each row is one fact the controller keeps about the cluster. A False under Ready or Available needs a
+              look.
+            </Info>
+          </h4>
           <ConditionTable conditions={c.conditions} empty="No conditions yet" />
-        </Detail>
-      </div>
+        </div>
+      </details>
       {logsOf !== undefined && <LogsDialog cluster={ref} pod={logsOf} onClose={() => setLogsOf(undefined)} />}
     </>
   );

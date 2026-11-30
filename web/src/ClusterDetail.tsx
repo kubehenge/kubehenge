@@ -476,10 +476,17 @@ export function ClusterDetail({
           <div className="object-view">
             {view === "" && (
               <>
+                <AddonChangesWaiting
+                  cluster={c}
+                  can={can}
+                  why={why}
+                  onApplied={() => {
+                    void reload();
+                  }}
+                />
                 <Placement cluster={c} failed={error !== undefined} />
                 <Summary
                   cluster={c}
-                  unread={error !== undefined}
                   can={can}
                   why={why}
                   onChanged={() => {
@@ -677,57 +684,54 @@ function OptionsView({
   );
 }
 
+const short = (n: { ready: number; desired: number }): boolean => n.ready < n.desired;
+
 function Summary({
   cluster: c,
-  unread,
   can,
   why,
   onChanged,
 }: {
   cluster: Cluster;
-  /** The cluster's own read failed, so its status is not known. */
-  unread: boolean;
   can: boolean;
   why: string | undefined;
   onChanged: () => void;
 }): JSX.Element {
+  // The header already says the status, distribution, versions, node counts and endpoint.
   return (
     <div className="box">
-      <dl className="summary">
-        <dt>Status</dt>
-        <dd>
-          <ClusterStatus cluster={c} unread={unread} />
-        </dd>
-        <dt>Distribution</dt>
-        <dd>{distributionName(c.distribution)}</dd>
+      <dl className="summary summary-columns">
         {c.nodeOS && (
           <>
             <dt>Node OS</dt>
             <dd>{c.nodeOS.title}</dd>
           </>
         )}
-        <dt>Kubernetes</dt>
-        <dd>
-          {shortVersion(c.running ?? c.version)}
-          {c.running !== undefined && ` to ${shortVersion(c.version)}`}
-        </dd>
-        {c.talos && <TalosRows talos={c.talos} />}
-        <dt>API endpoint</dt>
-        <dd>{c.endpoint ?? "Not assigned yet"}</dd>
+        {!filled(c.endpoint) && (
+          <>
+            <dt>API endpoint</dt>
+            <dd>Not assigned yet</dd>
+          </>
+        )}
         <dt>Pod range</dt>
         <dd>{(c.pods ?? []).join(", ") || "Default"}</dd>
         <dt>Service range</dt>
         <dd>{(c.services ?? []).join(", ") || "Default"}</dd>
-        <dt>Control plane</dt>
-        <dd>
-          {c.controlPlane.ready} of {c.controlPlane.desired} ready
-        </dd>
-        <dt>Workers</dt>
-        <dd>
-          {c.workers.desired === 0 && c.workers.ready === 0
-            ? "None"
-            : `${c.workers.ready} of ${c.workers.desired} ready`}
-        </dd>
+        {short(c.controlPlane) && (
+          <>
+            <dt>Control plane</dt>
+            <dd>
+              {c.controlPlane.ready} of {c.controlPlane.desired} ready
+            </dd>
+          </>
+        )}
+        {(short(c.workers) || c.workers.desired === 0) && (
+          <>
+            <dt>Workers</dt>
+            <dd>{c.workers.desired === 0 ? "None" : `${c.workers.ready} of ${c.workers.desired} ready`}</dd>
+          </>
+        )}
+        {c.talos && <TalosRows talos={c.talos} />}
         {c.workerPools.some((p) => p.autoscaling) && (
           <>
             <dt>Worker pools</dt>
@@ -758,7 +762,6 @@ function Summary({
       {filled(c.talos?.failed) && (
         <TalosFailure cluster={c} failed={c.talos.failed} can={can} why={why} onRetried={onChanged} />
       )}
-      <AddonChangesWaiting cluster={c} can={can} why={why} onApplied={onChanged} />
       <RecoveryState cluster={c} />
     </div>
   );

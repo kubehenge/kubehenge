@@ -79,7 +79,7 @@ describe("waiting add-on changes", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    const block = await screen.findByRole("group", { name: "Add-on changes" });
+    const block = await screen.findByRole("region", { name: "Add-on changes" });
     expect(within(block).getByText("monitoring: kube-prometheus-stack 70.0.0 to 71.0.0")).toBeInTheDocument();
     expect(within(block).getByText("headlamp: new values")).toBeInTheDocument();
     expect(
@@ -110,7 +110,7 @@ describe("waiting add-on changes", () => {
     fakeServer({ ...session, "GET /api/clusters/default/web": () => ({ body: web }) });
     render(<App />);
     await screen.findByText("Namespace");
-    expect(screen.queryByRole("group", { name: "Add-on changes" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Add-on changes" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Apply now" })).not.toBeInTheDocument();
   });
 
@@ -121,7 +121,7 @@ describe("waiting add-on changes", () => {
       "GET /api/clusters/default/web": () => ({ body: { ...waiting, allowed: { change: false, kubeconfig: true } } }),
     });
     render(<App />);
-    const block = await screen.findByRole("group", { name: "Add-on changes" });
+    const block = await screen.findByRole("region", { name: "Add-on changes" });
     expect(within(block).getByText("headlamp: new values")).toBeInTheDocument();
     expect(within(block).queryByRole("button", { name: "Apply now" })).not.toBeInTheDocument();
   });
@@ -138,7 +138,7 @@ describe("waiting add-on changes", () => {
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Upgrade" }));
     const dialog = await screen.findByRole("dialog", { name: "Upgrade web" });
-    expect(within(dialog).queryByRole("group", { name: "Add-on changes" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("region", { name: "Add-on changes" })).not.toBeInTheDocument();
     expect(calls.map((c) => c.key)).not.toContain(`POST ${applyPath}`);
   });
 
@@ -153,7 +153,7 @@ describe("waiting add-on changes", () => {
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Upgrade" }));
     const dialog = await screen.findByRole("dialog", { name: "Upgrade web" });
-    expect(within(dialog).queryByRole("group", { name: "Add-on changes" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("region", { name: "Add-on changes" })).not.toBeInTheDocument();
   });
 
   it("names a conflict and keeps its message behind Details", async () => {

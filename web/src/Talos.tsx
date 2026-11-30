@@ -196,8 +196,6 @@ export function failedText(s: string): { state: string; detail: string } {
 export function TalosRows({ talos }: { talos: TalosStatus }): JSX.Element {
   return (
     <>
-      <dt>Talos release</dt>
-      <dd>{talos.version}</dd>
       {filled(talos.image) && talos.image !== talos.version && (
         <>
           <dt>New nodes boot</dt>

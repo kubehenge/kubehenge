@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, within, type BoundFunctions, type queries } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -183,6 +183,28 @@ const degraded: ClusterHealth = {
   logs: true,
 };
 
+// fault is a fault's line by its title, with its steps open.
+async function lineOf(title: string): Promise<HTMLElement> {
+  const heading = await screen.findByText(title);
+  const item = heading.closest("li");
+  if (item === null) {
+    throw new Error(`no fault titled ${title}`);
+  }
+  return item;
+}
+
+async function fault(user: ReturnType<typeof userEvent.setup>, title: string): Promise<BoundFunctions<typeof queries>> {
+  const item = await lineOf(title);
+  await user.click(within(item).getByRole("button", { name: "Fix" }));
+  return within(item);
+}
+
+// faultLink is the link a fault's steps lead with.
+async function faultLink(user: ReturnType<typeof userEvent.setup>, title: string): Promise<HTMLElement> {
+  const steps = await fault(user, title);
+  return steps.getByRole("link", { name: "Open it" });
+}
+
 const healthPath = "GET /api/clusters/default/web/health";
 const logsPath = (container: string): string =>
   `GET /api/clusters/default/web/pods/shop/api-7d9f/logs?container=${container}`;
@@ -224,30 +246,25 @@ describe("health page", () => {
     ).toHaveAttribute("href", "#health-nodes");
     expect(screen.getByText("25% of 2 cores")).toBeInTheDocument();
     expect(tiles.getByRole("link", { name: /Node pressure\s*1 of 2 nodes/u })).toBeInTheDocument();
-    expect(tiles.getByRole("link", { name: /Unhealthy pods\s*1/u })).toHaveAttribute("href", "#health-pods");
+    expect(tiles.getByRole("link", { name: /Unhealthy pods\s*1/u })).toHaveAttribute("href", "#health-faults");
     expect(tiles.getByRole("link", { name: /Add-ons\s*1 of 2 deployed/u })).toHaveAttribute("href", "#health-addons");
-    expect(screen.getByRole("link", { name: "Pod shop/api-7d9f: CrashLoopBackOff" })).toHaveAttribute(
-      "href",
-      "#health-pods",
-    );
     // The backups view, not this page, has the details of the cluster's backups.
-    expect(screen.getByRole("link", { name: "Backups overdue" })).toHaveAttribute(
-      "href",
-      "/clusters/default/web/backups",
-    );
+    await expect(faultLink(user, "Backups overdue")).resolves.toHaveAttribute("href", "/clusters/default/web/backups");
     // A machine's row is where what holds it up is acted on.
-    expect(screen.getByRole("link", { name: "Worker web-md-0-a cordoned" })).toHaveAttribute(
+    await expect(faultLink(user, "Worker web-md-0-a cordoned")).resolves.toHaveAttribute(
       "href",
       "/clusters/default/web/machines?machine=web-md-0-a",
     );
+    const pod = await fault(user, "Pod shop/api-7d9f: CrashLoopBackOff");
+    expect(pod.getByText("Read its log for why it keeps exiting.")).toBeInTheDocument();
     expect(screen.getByText("Memory pressure")).toBeInTheDocument();
     expect(screen.getByLabelText("web-cp-a's memory use")).toHaveAttribute("value", "2147483648");
-    expect(screen.getAllByRole("link", { name: "Headlamp" })[0]).toHaveAttribute(
+    expect(pod.getByRole("link", { name: "Headlamp" })).toHaveAttribute(
       "href",
       "https://pve.home.arpa:8444/c/default.web/pods/shop/api-7d9f",
     );
 
-    await user.click(within(screen.getByRole("row", { name: /^api-7d9f/u })).getByRole("button", { name: "Logs" }));
+    await user.click(pod.getByRole("button", { name: "Logs" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Logs of api-7d9f" }));
     await expect(dialog.findByLabelText("Log of api")).resolves.toHaveTextContent("panic: no database");
     expect(dialog.getByText("Previous run")).toBeInTheDocument();
@@ -281,7 +298,7 @@ describe("health page", () => {
     expect(screen.queryByRole("link", { name: "Headlamp" })).not.toBeInTheDocument();
   });
 
-  it("lists the alerts that fire, and links each from what needs a look", async () => {
+  it("lists a firing alert as a fault, once, with no panel of its own", async () => {
     fakeServer({
       [healthPath]: {
         body: {
@@ -304,13 +321,6 @@ describe("health page", () => {
                 summary: "Node is not ready.",
                 since: minutesAgo(10),
               },
-              {
-                name: "TargetDown",
-                title: "Target down",
-                severity: "warning",
-                namespace: "kube-system",
-                since: minutesAgo(30),
-              },
             ],
           },
         },
@@ -318,15 +328,11 @@ describe("health page", () => {
     });
     render(<HealthView cluster={cluster} headlamp={undefined} />);
 
-    const link = await screen.findByRole("link", {
-      name: "Node not ready",
-    });
-    expect(link).toHaveAttribute("href", "#health-alerts");
-    expect(screen.getByRole("heading", { name: "Alerts" })).toBeInTheDocument();
-    const target = screen.getByRole("row", { name: /Target down/u });
-    expect(within(target).getByText("in kube-system")).toBeInTheDocument();
-    expect(within(target).getByText("Warning")).toBeInTheDocument();
-    expect(within(screen.getByRole("row", { name: /^Node not ready/u })).getByText("Critical")).toBeInTheDocument();
+    await expect(screen.findAllByText("Node not ready")).resolves.toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: "Alerts" })).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole("list", { name: "At a glance" })).getByRole("link", { name: /Alerts\s*1 firing/u }),
+    ).toHaveAttribute("href", "#health-faults");
   });
 
   it("links clock skew and taint drift to the machine's row in the Machines view", async () => {
@@ -353,11 +359,12 @@ describe("health page", () => {
     });
     render(<HealthView cluster={cluster} headlamp={undefined} />);
 
-    await expect(screen.findByRole("link", { name: "Clock skew on web-cp-a" })).resolves.toHaveAttribute(
+    const user = userEvent.setup({ delay: null });
+    await expect(faultLink(user, "Clock skew on web-cp-a")).resolves.toHaveAttribute(
       "href",
       "/clusters/default/web/machines?machine=web-cp-a",
     );
-    expect(screen.getByRole("link", { name: "Taint drift on web-md-0-a" })).toHaveAttribute(
+    await expect(faultLink(user, "Taint drift on web-md-0-a")).resolves.toHaveAttribute(
       "href",
       "/clusters/default/web/machines?machine=web-md-0-a",
     );
@@ -388,7 +395,8 @@ describe("health page", () => {
     });
     render(<HealthView cluster={cluster} headlamp={undefined} />);
 
-    await expect(screen.findByRole("link", { name: "Worker web-md-0-a: clock not synced" })).resolves.toHaveAttribute(
+    const user = userEvent.setup({ delay: null });
+    await expect(faultLink(user, "Worker web-md-0-a: clock not synced")).resolves.toHaveAttribute(
       "href",
       "/clusters/default/web/machines?machine=web-md-0-a",
     );
@@ -407,12 +415,12 @@ describe("health page", () => {
     });
     render(<HealthView cluster={cluster} headlamp={undefined} />);
 
-    const row = within(await screen.findByRole("row", { name: /Something odd/u }));
-    expect(row.getByText("Something odd")).toBeInTheDocument();
-    expect(row.queryByRole("link", { name: "Something odd" })).not.toBeInTheDocument();
+    const item = await lineOf("Something odd");
+    expect(within(item).queryByRole("button", { name: "Fix" })).not.toBeInTheDocument();
+    expect(within(item).queryByRole("link")).not.toBeInTheDocument();
   });
 
-  it("warns of a Proxmox VE node that is not reachable, with the fix, and drops the row once it answers", async () => {
+  it("warns of a Proxmox VE node that is not reachable, with the fix, and drops the fault once it answers", async () => {
     const docs = "https://kubehenge.dev/troubleshooting#a-node-is-online-but-not-reachable";
     const item = {
       severity: "warning" as const,
@@ -432,7 +440,7 @@ describe("health page", () => {
     });
     fakeServer({ [healthPath]: { body: { ...degraded, attention: [item] } } });
     const { unmount } = render(<HealthView cluster={cluster} headlamp={undefined} />);
-    const row = within(await screen.findByRole("row", { name: /Proxmox VE node not reachable/u }));
+    const row = await fault(userEvent.setup({ delay: null }), "Proxmox VE node not reachable");
     expect(row.getByText(/pve3 \(HTTP 596: certificate verify failed\)/u)).toBeInTheDocument();
     expect(row.getByText("pvecm updatecerts --force").tagName).toBe("CODE");
     expect(row.getByRole("link", { name: "How to fix" })).toHaveAttribute("href", docs);
@@ -463,7 +471,7 @@ describe("health page", () => {
       },
     });
     render(<HealthView cluster={cluster} headlamp={undefined} />);
-    const row = within(await screen.findByRole("row", { name: /A fix/u }));
+    const row = await fault(userEvent.setup({ delay: null }), "A fix");
     expect(row.getByText("qm unlock 100").tagName).toBe("CODE");
     expect(row.queryByText(/`/u)).not.toBeInTheDocument();
   });
@@ -498,10 +506,10 @@ describe("health page", () => {
     });
     render(<HealthView cluster={cluster} headlamp={undefined} />);
 
-    const versions = within(await screen.findByRole("row", { name: /Proxmox VE 8 and 9 nodes in one cluster/u }));
-    expect(versions.getByText("Proxmox VE 8: pve1, pve3. Proxmox VE 9: pve2.")).toBeInTheDocument();
-    expect(screen.getByRole("row", { name: /VMs differ in interface MTU/u })).toBeInTheDocument();
-    expect(screen.getByRole("row", { name: /HA rules wait for the Proxmox VE upgrade/u })).toBeInTheDocument();
+    await expect(screen.findByText("Proxmox VE 8 and 9 nodes in one cluster")).resolves.toBeInTheDocument();
+    expect(screen.getByText("Proxmox VE 8: pve1, pve3. Proxmox VE 9: pve2.")).toBeInTheDocument();
+    expect(screen.getByText("VMs differ in interface MTU")).toBeInTheDocument();
+    expect(screen.getByText("HA rules wait for the Proxmox VE upgrade")).toBeInTheDocument();
   });
 
   it("shows no alerts section for a cluster without monitoring", async () => {
@@ -574,7 +582,7 @@ describe("health page", () => {
     expect(screen.queryByRole("list", { name: "web-md-0-a taints" })).not.toBeInTheDocument();
   });
 
-  it("labels every cell of the nodes, pods and add-ons for the stacked phone layout", async () => {
+  it("labels every cell of the nodes for the stacked phone layout", async () => {
     fakeServer({ [healthPath]: { body: degraded } });
     render(<HealthView cluster={cluster} />);
 
@@ -587,27 +595,17 @@ describe("health page", () => {
         .getAllByRole("columnheader")
         .map((h) => h.textContent),
     );
-    expect(heads).toStrictEqual(
-      expect.arrayContaining([
-        ["Name", "Status", "CPU", "Memory", "Pods", "Kubelet", "Up"],
-        ["Pod", "Node", "Status", "Restarts", "Since", "Actions"],
-      ]),
-    );
+    expect(heads).toStrictEqual(expect.arrayContaining([["Name", "Status", "CPU", "Memory", "Pods", "Kubelet", "Up"]]));
     // Each cell after the heading cell names its column, which the phone layout shows beside the value.
     const labels = stacked.map((t) =>
       [...t.querySelectorAll<HTMLElement>("tbody tr:first-child td:not(.row-action)")]
         .slice(1)
         .map((c) => c.dataset["label"]),
     );
-    expect(labels).toStrictEqual(
-      expect.arrayContaining([
-        ["Status", "CPU", "Memory", "Pods", "Kubelet", "Up"],
-        ["Node", "Status", "Restarts", "Since"],
-      ]),
-    );
+    expect(labels).toStrictEqual(expect.arrayContaining([["Status", "CPU", "Memory", "Pods", "Kubelet", "Up"]]));
   });
 
-  it("gives a cluster with no health checks a warning and keeps the raw conditions behind Details", async () => {
+  it("gives a cluster with no health checks a warning and keeps the raw conditions behind the support fold", async () => {
     fakeServer({
       [healthPath]: { body: { ...degraded, healthChecks: { items: [] } } },
     });
@@ -615,8 +613,8 @@ describe("health page", () => {
 
     const tiles = within(await screen.findByRole("list", { name: "At a glance" }));
     const tile = tiles.getByRole("link", { name: /Health checks\s*None/u });
-    expect(tile).toHaveClass("tile-warning");
-    expect(screen.getAllByText("Details").length).toBeGreaterThan(0);
+    expect(tile).toHaveClass("glance-warning");
+    expect(screen.getByText("For support").closest("details")).not.toHaveAttribute("open");
   });
 
   it("writes the dates of the raw conditions as the warning above them does", async () => {
@@ -739,7 +737,7 @@ describe("health page", () => {
     fakeServer(routes);
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<HealthView cluster={cluster} />);
-    await expect(screen.findByRole("list", { name: "At a glance" })).resolves.not.toHaveClass("tiles-stale");
+    await expect(screen.findByRole("list", { name: "At a glance" })).resolves.not.toHaveClass("glance-stale");
     expect(screen.queryByText(/^Stale/u)).not.toBeInTheDocument();
 
     routes[healthPath] = {
@@ -747,13 +745,13 @@ describe("health page", () => {
       body: { error: "the management cluster does not answer" },
     };
     await act(() => vi.advanceTimersByTimeAsync(10_000));
-    await expect(screen.findByRole("list", { name: "At a glance, stale" })).resolves.toHaveClass("tiles-stale");
+    await expect(screen.findByRole("list", { name: "At a glance, stale" })).resolves.toHaveClass("glance-stale");
     expect(screen.getByText(/^Stale, read at/u)).toHaveClass("hint-warning");
     expect(screen.getByText("Degraded")).toBeInTheDocument();
 
     routes[healthPath] = { body: degraded };
     await act(() => vi.advanceTimersByTimeAsync(10_000));
-    await expect(screen.findByRole("list", { name: "At a glance" })).resolves.not.toHaveClass("tiles-stale");
+    await expect(screen.findByRole("list", { name: "At a glance" })).resolves.not.toHaveClass("glance-stale");
     vi.useRealTimers();
   });
 
@@ -762,20 +760,20 @@ describe("health page", () => {
     const calls = fakeServer(routes);
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<HealthView cluster={cluster} />);
-    await expect(screen.findByRole("list", { name: "At a glance" })).resolves.not.toHaveClass("tiles-stale");
+    await expect(screen.findByRole("list", { name: "At a glance" })).resolves.not.toHaveClass("glance-stale");
 
     routes[healthPath] = held().route;
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     await act(() => vi.advanceTimersByTimeAsync(10_000));
-    expect(screen.getByRole("list", { name: "At a glance" })).not.toHaveClass("tiles-stale");
+    expect(screen.getByRole("list", { name: "At a glance" })).not.toHaveClass("glance-stale");
     await act(() => vi.advanceTimersByTimeAsync(10_000));
-    expect(screen.getByRole("list", { name: "At a glance, stale" })).toHaveClass("tiles-stale");
+    expect(screen.getByRole("list", { name: "At a glance, stale" })).toHaveClass("glance-stale");
     expect(screen.getByText(/^Stale, read at/u)).toBeInTheDocument();
     expect(reads(calls, healthPath)).toBe(2);
 
     routes[healthPath] = { body: degraded };
     await act(() => vi.advanceTimersByTimeAsync(20_000));
-    await expect(screen.findByRole("list", { name: "At a glance" })).resolves.not.toHaveClass("tiles-stale");
+    await expect(screen.findByRole("list", { name: "At a glance" })).resolves.not.toHaveClass("glance-stale");
     vi.useRealTimers();
   });
 
@@ -786,7 +784,7 @@ describe("health page", () => {
 
     await expect(screen.findByText("Back-off restarting failed container api")).resolves.toBeInTheDocument();
     expect(screen.getByText("Created machine web-md-0-a")).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText("From"), "management");
+    await user.click(screen.getByRole("button", { name: "Cluster API" }));
     expect(screen.queryByText("Back-off restarting failed container api")).not.toBeInTheDocument();
     expect(screen.getByText("Created machine web-md-0-a")).toBeInTheDocument();
   });

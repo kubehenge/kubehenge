@@ -4,7 +4,7 @@ import { api } from "./api";
 import { BootLogDialog } from "./BootLog";
 import { useClusterHealth } from "./cluster-health";
 import { clusterPath } from "./cluster-paths";
-import { offlineOf, unreachable, useProxmoxNodes, useProxmoxNodesRead } from "./offline-nodes";
+import { offlineOf, unreachable, unreachableProblem, useProxmoxNodes, useProxmoxNodesRead } from "./offline-nodes";
 import { poolLabel } from "./pool-machine";
 import { Link, useQuery } from "./router";
 import type { Cluster, HealthNode, Machine, PveNode } from "./types";
@@ -14,6 +14,7 @@ import {
   Detail,
   Dialog,
   ErrorBox,
+  Faults,
   ReadError,
   RowMenu,
   Said,
@@ -138,6 +139,7 @@ export function Machines({
   const columns = [
     "Name",
     "Role",
+    "Pool",
     "Proxmox VE node",
     "Status",
     versionLabel,
@@ -146,7 +148,10 @@ export function Machines({
     "Age",
   ];
   return (
-    <div className="box scroll">
+    <section className="box scroll" aria-label="Machines">
+      <div className="section-head">
+        <h3>Machines</h3>
+      </div>
       {bootLog !== undefined && <BootLogDialog cluster={c} machine={bootLog} onClose={() => setBootLog(undefined)} />}
       {crowded !== undefined && <p className="warning">{crowded}</p>}
       <ErrorBox message={rowError} />
@@ -184,6 +189,9 @@ export function Machines({
                 </td>
                 <td data-label="Role" className="nowrap">
                   {m.role === "control-plane" ? "Control plane" : "Worker"}
+                </td>
+                <td data-label="Pool" className="nowrap">
+                  {poolOf(m, c)}
                 </td>
                 <td data-label="Proxmox VE node">
                   {m.proxmoxNode ?? (m.notReporting === true ? "Not reporting" : "")}
@@ -281,9 +289,13 @@ export function Machines({
           Forgets the machine, not its VM. Delete the VM in Proxmox VE yourself if it remains.
         </MachineDialog>
       )}
-    </div>
+    </section>
   );
 }
+
+// poolOf names a machine's pool as the Pools table does.
+const poolOf = (m: Machine, c: Cluster): string =>
+  m.role === "control-plane" ? "Control plane" : poolLabel(m.pool ?? "", c.workerPools);
 
 // MachineStatusCell is a machine's state, with whether its node is cordoned and what holds it up.
 function MachineStatusCell({
@@ -556,6 +568,10 @@ export function Placement({ cluster: c, failed = false }: { cluster: Cluster; fa
       {unread}
       {nodes === undefined && <ReadError read={nodesRead} />}
       {c.machines?.length === 0 && <p className="muted">No machines yet</p>}
+      <Faults
+        label="Proxmox VE nodes not answering"
+        problems={list.filter((h) => filled(h.fault)).map((h) => unreachableProblem(h.name, h.fault ?? ""))}
+      />
       <ul className="hosts" aria-label="Proxmox VE nodes">
         {list.map((h) => (
           <li
@@ -566,7 +582,6 @@ export function Placement({ cluster: c, failed = false }: { cluster: Cluster; fa
               <span className="host-name">{h.name === unplaced ? "Hidden node" : h.name}</span>
               <span className="host-count">{hostState(h)}</span>
             </div>
-            {filled(h.fault) && <p className="host-fault">{h.fault}</p>}
             {h.machines.length > 0 && (
               <ul className="host-machines">
                 {h.machines.map((m) => {

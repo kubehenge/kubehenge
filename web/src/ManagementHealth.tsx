@@ -1,11 +1,25 @@
-import { useId, useState, type JSX } from "react";
+import type { JSX } from "react";
 
 import { adminPath } from "./admin-views";
 import { api } from "./api";
 import { FleetBackupWarning } from "./ManagementRecovery";
+import { unreachableProblem } from "./offline-nodes";
 import { Link } from "./router";
 import type { BackupSummary, ManagementHealth, RebootReadiness } from "./types";
-import { dateTime, Info, ReadError, Said, Skeleton, Status, filled, pollCache, pollIdle, usePoll } from "./ui";
+import {
+  dateTime,
+  Faults,
+  Info,
+  ReadError,
+  Said,
+  Skeleton,
+  Status,
+  filled,
+  pollCache,
+  pollIdle,
+  usePoll,
+  type Problem,
+} from "./ui";
 
 const managementCache = pollCache<ManagementHealth>();
 const managementKept = { cache: managementCache, key: "" };
@@ -36,19 +50,6 @@ export function healthVerdict(h: ManagementHealth): { state: "ok" | "warning" | 
   return short ? { state: "warning", text: "Degraded" } : { state: "ok", text: "Healthy" };
 }
 
-// Problem is one thing wrong with the management cluster: how bad, what, and the one thing to do. A
-// command goes on a line of its own, to copy.
-interface Problem {
-  key: string;
-  severity: "error" | "warning";
-  title: string;
-  detail?: string | undefined;
-  remedy: string;
-  command?: string;
-}
-
-const certificateFailed = "certificate verify failed";
-
 // proxmoxProblems are what is wrong with the controller's access to Proxmox VE.
 function proxmoxProblems(h: ManagementHealth): Problem[] {
   const found: Problem[] = [];
@@ -63,15 +64,7 @@ function proxmoxProblems(h: ManagementHealth): Problem[] {
     });
   }
   for (const n of p?.unreachable ?? []) {
-    const cert = n.reason.includes(certificateFailed);
-    found.push({
-      key: `unreachable/${n.node}`,
-      severity: "error",
-      title: `${n.node} not answering`,
-      detail: n.reason,
-      remedy: cert ? `Renew its certificates, on ${n.node}:` : `Check that ${n.node} answers the other nodes.`,
-      ...(cert ? { command: "pvecm updatecerts --force && systemctl restart pveproxy" } : {}),
-    });
+    found.push(unreachableProblem(n.node, n.reason));
   }
   for (const t of p?.tokens ?? []) {
     found.push({
@@ -194,71 +187,6 @@ export function FleetFaults(): JSX.Element | null {
     <div className="fleet-faults">
       <Faults problems={found} limit={shownFaults} />
     </div>
-  );
-}
-
-// plain drops the backticks that mark a command in the server's text, for a line that cannot show code.
-function plain(text: string | undefined): string {
-  return (text ?? "").replaceAll("`", "");
-}
-
-function Fault({ p }: { p: Problem }): JSX.Element {
-  const [open, setOpen] = useState(false);
-  const id = useId();
-  return (
-    <li className={`problem problem-${p.severity}`}>
-      <div className="fault-line">
-        <Status state={p.severity} text={p.title} />
-        {filled(p.detail) && !open && <span className="fault-cause muted">{plain(p.detail)}</span>}
-        <button
-          type="button"
-          className="fault-button"
-          aria-expanded={open}
-          aria-controls={id}
-          onClick={() => setOpen(!open)}
-        >
-          Fix
-        </button>
-      </div>
-      {open && (
-        <div id={id} className="fault-steps">
-          {filled(p.detail) && (
-            <div className="problem-detail muted">
-              <Said text={p.detail ?? ""} />
-            </div>
-          )}
-          <div className="problem-remedy">{p.remedy}</div>
-          {p.command !== undefined && <code className="command">{p.command}</code>}
-        </div>
-      )}
-    </li>
-  );
-}
-
-/**
- * Faults lists what is wrong with the management cluster, a line each: the state, what, a short
- * cause and a Fix button that opens the steps in place. Past the limit the rest wait behind a button.
- */
-function Faults({ problems, limit }: { problems: Problem[]; limit?: number }): JSX.Element | null {
-  const [all, setAll] = useState(false);
-  if (problems.length === 0) {
-    return null;
-  }
-  const shown = all || limit === undefined ? problems : problems.slice(0, limit);
-  const more = problems.length - shown.length;
-  return (
-    <ul className="problems" aria-label="Problems">
-      {shown.map((p) => (
-        <Fault key={p.key} p={p} />
-      ))}
-      {more > 0 && (
-        <li className="fault-more">
-          <button type="button" className="fault-button" onClick={() => setAll(true)}>
-            {more} more
-          </button>
-        </li>
-      )}
-    </ul>
   );
 }
 
