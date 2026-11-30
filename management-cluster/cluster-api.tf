@@ -334,6 +334,11 @@ resource "helm_release" "cluster_api_operator" {
     watchConfigMap = true
     # The chart starts a pprof endpoint by default; nothing here profiles the operator.
     profilerAddress = ""
+    # Kubernetes' restricted Pod Security level, which the chart leaves unset.
+    securityContext = { runAsNonRoot = true, seccompProfile = { type = "RuntimeDefault" } }
+    containerSecurityContext = {
+      manager = { allowPrivilegeEscalation = false, capabilities = { drop = ["ALL"] } }
+    }
     leaderElection = {
       enabled       = true
       leaseDuration = local.patient_leases.leaderElection.leaseDuration
