@@ -33,8 +33,9 @@ the build. Only clusters that run an older build move, and clusters with node im
 stay. It is refused while a cluster on the line is busy. The build is the tag kubehenge template
 list shows, such as build-202610181200.
 
-The clusters are read from the management cluster KUBECONFIG points at. Without this command,
-annotate each cluster with kubehenge.dev/node-image-rollout=<tag>.`,
+Signed in, the interface asks for the move, as its Templates page does. Without a login, the
+clusters are read from the management cluster KUBECONFIG points at. Without this command, annotate
+each cluster with kubehenge.dev/node-image-rollout=<tag>.`,
 		Args:      argsSay(cobra.ExactArgs(1), distributionArg),
 		ValidArgs: templates.DistributionNames(),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -42,6 +43,13 @@ annotate each cluster with kubehenge.dev/node-image-rollout=<tag>.`,
 			t, err := templates.Plan(&req)
 			if err != nil {
 				return fmt.Errorf("the template: %w", err)
+			}
+			c, err := viaLogin(cmd)
+			if err != nil {
+				return err
+			}
+			if c != nil {
+				return rollOutViaInterface(cmd.Context(), c, cmd.OutOrStdout(), &t, build)
 			}
 			cfg, err := ctrl.GetConfig()
 			if err != nil {

@@ -27,8 +27,10 @@ func NewRoot() *cobra.Command {
 		Short: "Kubernetes for Proxmox VE",
 		Long: `Kubernetes for Proxmox VE: create, scale, upgrade and delete clusters from a web interface or this command.
 
-Sign-ins: "cluster", "appliance" and "diagnose" use the login. "template" takes a Proxmox VE API
-token, and "release pin" and "template delete" take KUBECONFIG.
+Sign-ins: "cluster", "appliance", "diagnose", "template" and "release" use the login, so one
+"kubehenge login" covers every command the web interface offers. Without a login, "template" takes
+a Proxmox VE API token and "release" and "template delete" take KUBECONFIG, as on the appliance and
+in automation.
 
 Start here: run "kubehenge install" as root on a Proxmox VE node to install the appliance, then
 "kubehenge login" to sign in to its interface and "kubehenge cluster" to look after clusters.`,
