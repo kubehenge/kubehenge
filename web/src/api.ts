@@ -557,6 +557,7 @@ export interface Api {
   deleteTemplate: (vmid: number) => Promise<void>;
   /** Has the weekly template build run now. */
   refreshTemplates: () => Promise<TemplateRefresh>;
+  rolloutTemplate: (vmid: number) => Promise<void>;
   releasePins: () => Promise<ReleasePins>;
   /** Reads a release's checksum file and install script, to show their digests. */
   checkReleasePin: (version: string) => Promise<ReleasePin>;
@@ -769,6 +770,7 @@ export const api: Api = {
   createTemplate: (req) => request("POST", "/api/templates", req),
   deleteTemplate: (vmid) => act("DELETE", `/api/templates/${vmid}`),
   refreshTemplates: () => request("POST", "/api/templates/refresh"),
+  rolloutTemplate: (vmid) => act("POST", `/api/templates/${vmid}/rollout`),
   releasePins: () => request("GET", "/api/release-pins"),
   checkReleasePin: (version) => request("POST", "/api/release-pins/check", { version }),
   addReleasePin: (pin) =>

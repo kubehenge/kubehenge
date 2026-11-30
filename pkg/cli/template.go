@@ -46,7 +46,7 @@ written as user@realm!name=secret. They do not use "kubehenge login".`,
 		conn.Token = token
 		return err
 	}
-	cmd.AddCommand(newTemplateCreateCommand(conn), newTemplateListCommand(conn), newTemplateDeleteCommand(conn), newTemplateRefreshCommand(conn))
+	cmd.AddCommand(newTemplateCreateCommand(conn), newTemplateListCommand(conn), newTemplateDeleteCommand(conn), newTemplateRolloutCommand(), newTemplateRefreshCommand(conn))
 	return cmd
 }
 
@@ -252,24 +252,33 @@ func buildUsers(ctx context.Context, classNamespace string, list []*proxmox.Clus
 	if err != nil {
 		return nil, err
 	}
-	soak := provisioner.DefaultNodeImageSoak
-	cm := &corev1.ConfigMap{}
-	err = kube.Get(ctx, client.ObjectKey{Namespace: classNamespace, Name: provisioner.TemplateRefreshName}, cm)
-	switch {
-	case err == nil:
-		schedule, perr := provisioner.ParseRefreshSchedule(cm.Data)
-		if perr != nil {
-			return nil, fmt.Errorf("reading the template refresh's soak: %w", perr)
-		}
-		soak = schedule.Soak
-	case !apierrors.IsNotFound(err):
-		return nil, fmt.Errorf("reading the template refresh's soak: %w", err)
+	soak, err := refreshSoak(ctx, kube, classNamespace)
+	if err != nil {
+		return nil, err
 	}
 	users, err := provisioner.BuildUsers(ctx, kube, classNamespace, list, facts, soak)
 	if err != nil {
 		return nil, fmt.Errorf("finding which clusters run the builds: %w", err)
 	}
 	return users, nil
+}
+
+// refreshSoak is how long a build waits before clusters move to it: the template refresh's setting,
+// else the controller's default.
+func refreshSoak(ctx context.Context, kube client.Client, classNamespace string) (time.Duration, error) {
+	cm := &corev1.ConfigMap{}
+	err := kube.Get(ctx, client.ObjectKey{Namespace: classNamespace, Name: provisioner.TemplateRefreshName}, cm)
+	switch {
+	case err == nil:
+		schedule, perr := provisioner.ParseRefreshSchedule(cm.Data)
+		if perr != nil {
+			return 0, fmt.Errorf("reading the template refresh's soak: %w", perr)
+		}
+		return schedule.Soak, nil
+	case apierrors.IsNotFound(err):
+		return provisioner.DefaultNodeImageSoak, nil
+	}
+	return 0, fmt.Errorf("reading the template refresh's soak: %w", err)
 }
 
 // refusedBuilds are the builds of a line that may not be deleted, and why: those clusters run,

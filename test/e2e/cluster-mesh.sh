@@ -110,12 +110,6 @@ ${own_registry}
 EOF
 }
 kubeconfig() { kubectl -n "${ns}" get secret "$1-kubeconfig" -o jsonpath='{.data.value}' | base64 -d > "${work}/$1"; }
-# set_variable <cluster> <name> <JSON value>: sets one of a Cluster's topology variables.
-set_variable() {
-    vars=$(kubectl -n "${ns}" get "cluster/$1" -o json |
-        jq -c --arg n "$2" --argjson v "$3" '[.spec.topology.variables[] | select(.name != $n)] + [{name: $n, value: $v}]')
-    kubectl -n "${ns}" patch "cluster/$1" --type=merge -p "{\"spec\":{\"topology\":{\"variables\":${vars}}}}"
-}
 # peer_ready <kubeconfig> <peer>: whether the cluster's Cilium agent is connected to the peer.
 peer_ready() {
     KUBECONFIG="${work}/$1" kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg status -o json 2> /dev/null |

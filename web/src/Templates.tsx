@@ -71,6 +71,7 @@ function TemplatesBox(): JSX.Element {
   const { data, reload } = read;
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<VMTemplate>();
+  const [rolling, setRolling] = useState<VMTemplate>();
   const job = data?.job;
   const building = job?.state === "running";
   const block = buildBlock(data);
@@ -122,6 +123,7 @@ function TemplatesBox(): JSX.Element {
                   </td>
                   <td data-label="Used by">{t.inUse ?? "None"}</td>
                   <td className="row-action">
+                    <RolloutButton t={t} onClick={() => setRolling(t)} />
                     <GateButton
                       disabled={building}
                       reason={filled(t.inUse) ? `Used by ${t.inUse}` : undefined}
@@ -171,6 +173,14 @@ function TemplatesBox(): JSX.Element {
           }}
         />
       )}
+      <RolloutDialog
+        template={rolling}
+        onClose={() => setRolling(undefined)}
+        onDone={() => {
+          setRolling(undefined);
+          void reload();
+        }}
+      />
       {deleting && (
         <DeleteDialog
           template={deleting}
@@ -517,6 +527,63 @@ function NodeOSField({
   );
 }
 
+const other = "__other__";
+
+// OtherChoice is a choice of the values offered, with Other to type one that is not. Without any
+// offered, it is the input alone.
+function OtherChoice({
+  id,
+  label,
+  value,
+  options,
+  optional,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  options: string[];
+  optional?: string;
+  onChange: (v: string) => void;
+}): JSX.Element {
+  const [typing, setTyping] = useState(false);
+  const typed = typing || (value !== "" && !options.includes(value));
+  if (options.length === 0) {
+    return <input id={id} autoComplete="off" value={value} onChange={(e) => onChange(e.target.value.trim())} />;
+  }
+  return (
+    <>
+      <select
+        id={id}
+        value={typed ? other : value}
+        onChange={(e) => {
+          const choice = e.target.value;
+          setTyping(choice === other);
+          onChange(choice === other ? "" : choice);
+        }}
+      >
+        <option value="" disabled={optional === undefined}>
+          {optional ?? "Choose…"}
+        </option>
+        {options.map((o) => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+        <option value={other}>Other…</option>
+      </select>
+      {typed && (
+        <input
+          aria-label={`${label}, other`}
+          autoComplete="off"
+          value={value}
+          onChange={(e) => onChange(e.target.value.trim())}
+        />
+      )}
+    </>
+  );
+}
+
 const typedOrSole = (typed: string, offered: string[]): string => (filled(typed) ? typed : (sole(offered) ?? ""));
 
 /**
@@ -530,6 +597,7 @@ function withChoices(
     osOffered: NodeOS[];
     usual: NodeOS | undefined;
     release: string;
+    kubernetesVersion: string;
     diskStorages: string[];
     importStorages: string[];
     bridges: string[];
@@ -542,10 +610,39 @@ function withChoices(
         ? nodeOSKey(o.usual)
         : entered.nodeOS,
     talosVersion: filled(entered.talosVersion) ? entered.talosVersion : o.release,
+    kubernetesVersion: filled(entered.kubernetesVersion) ? entered.kubernetesVersion : o.kubernetesVersion,
     storage: typedOrSole(entered.storage, o.diskStorages),
     importStorage: typedOrSole(entered.importStorage, o.importStorages),
     bridge: typedOrSole(entered.bridge, o.bridges),
   };
+}
+
+// useKubeadmVersions are the Kubernetes versions kubeadm templates exist of on the node OS, the list
+// the create wizard offers, newest first. None while it is not read, or when it cannot be.
+function useKubeadmVersions(kubeadm: boolean, nodeOS: string): string[] {
+  const [read, setRead] = useState<{ nodeOS: string; versions: string[] }>();
+  useEffect(() => {
+    let current = true;
+    async function load(): Promise<void> {
+      if (!kubeadm) {
+        return;
+      }
+      let versions: string[] = [];
+      try {
+        ({ versions } = await api.versions("kubeadm", nodeOS === "" ? undefined : nodeOS));
+      } catch {
+        // The version is typed in instead.
+      }
+      if (current) {
+        setRead({ nodeOS, versions });
+      }
+    }
+    void load();
+    return () => {
+      current = false;
+    };
+  }, [kubeadm, nodeOS]);
+  return kubeadm && read?.nodeOS === nodeOS ? read.versions : [];
 }
 
 function BuildDialog({
@@ -635,11 +732,13 @@ function BuildDialog({
   const bridgeLabels = Object.fromEntries(bridges.map((b) => [b.bridge, bridgeLabel(b)]));
   const talos = entered.distribution === "talos";
   const releases = useTalosReleases(talos);
+  const kubernetesVersions = useKubeadmVersions(entered.distribution === "kubeadm", entered.nodeOS);
   const osOffered = forDistribution(nodeOSes, entered.distribution);
   const form = withChoices(entered, {
     osOffered,
     usual,
     release: releases ? releaseToMake(releases) : "",
+    kubernetesVersion: touched.has("kubernetesVersion") ? "" : (kubernetesVersions[0] ?? ""),
     diskStorages,
     importStorages: onNode("import"),
     bridges: bridgeNames,
@@ -722,9 +821,15 @@ function BuildDialog({
         </Field>
       )}
       {form.distribution === "kubeadm" && (
-        <Field label="Kubernetes version" hint="Such as v1.36.5" error={shown("kubernetesVersion")}>
+        <Field label="Kubernetes version" error={shown("kubernetesVersion")}>
           {(id) => (
-            <input id={id} value={form.kubernetesVersion} onChange={(e) => set("kubernetesVersion", e.target.value)} />
+            <OtherChoice
+              id={id}
+              label="Kubernetes version"
+              value={form.kubernetesVersion}
+              options={kubernetesVersions}
+              onChange={(v) => set("kubernetesVersion", v)}
+            />
           )}
         </Field>
       )}
@@ -813,24 +918,16 @@ function BuildDialog({
       )}
       <details className="advanced">
         <summary>Hardware</summary>
-        <Field label="CPU type" hint="Empty keeps the newest build's" error={shown("cpuType")}>
+        <Field label="CPU type" error={shown("cpuType")}>
           {(id) => (
-            <>
-              <input
-                id={id}
-                list={`${id}-types`}
-                autoComplete="off"
-                value={form.cpuType}
-                onChange={(e) => set("cpuType", e.target.value.trim())}
-              />
-              <datalist id={`${id}-types`}>
-                {cpuTypes.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </datalist>
-            </>
+            <OtherChoice
+              id={id}
+              label="CPU type"
+              value={form.cpuType}
+              options={cpuTypes}
+              optional="Keep newest build's"
+              onChange={(v) => set("cpuType", v)}
+            />
           )}
         </Field>
         {hardwareOptions.map(({ key, label }) => (
@@ -868,6 +965,75 @@ function BuildDialog({
           </Field>
         </details>
       )}
+      <ErrorBox message={error} />
+    </Dialog>
+  );
+}
+
+// RolloutButton moves the clusters on a template line to the build now, where any clone from it. It
+// says why it cannot before the dialog opens.
+function RolloutButton({ t, onClick }: { t: VMTemplate; onClick: () => void }): JSX.Element | null {
+  if (t.rollout === undefined) {
+    return null;
+  }
+  return (
+    <GateButton reason={t.rollout.why} ariaLabel={`Roll out ${t.name}`} onClick={onClick}>
+      Roll out now
+    </GateButton>
+  );
+}
+
+// RolloutDialog confirms moving the clusters on a template line to one of its builds now. It names
+// the clusters, which replace their nodes one at a time.
+function RolloutDialog({
+  template: t,
+  onClose,
+  onDone,
+}: {
+  template: VMTemplate | undefined;
+  onClose: () => void;
+  onDone: () => void;
+}): JSX.Element | null {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  if (t === undefined) {
+    return null;
+  }
+  const start = async (): Promise<void> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.rolloutTemplate(t.vmid);
+      onDone();
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      title={`Roll out ${t.line} (${t.vmid})`}
+      onClose={onClose}
+      onSubmit={() => {
+        void start();
+      }}
+      actions={
+        <>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={busy}>
+            Roll out
+          </button>
+        </>
+      }
+    >
+      <p>Moves these clusters to {t.build ?? t.name} now. Each replaces its nodes one at a time.</p>
+      <ul>
+        {(t.rollout?.clusters ?? []).map((c) => (
+          <li key={c}>{c}</li>
+        ))}
+      </ul>
       <ErrorBox message={error} />
     </Dialog>
   );
