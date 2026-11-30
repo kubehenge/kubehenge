@@ -122,7 +122,7 @@ spec:
           {{- include "kubehenge.machineDeletion" . | nindent 10 }}
   variables:
     # A control plane's default memory is node-memory's controlPlane with Calico's figure on top.
-    {{- include "kubehenge.proxmoxVariables" (dict "controlPlaneDiskGiB" 30 "controlPlaneMemoryMiB" 4800 "workerDiskGiB" 40 "minDiskGiB" 20 "workerMinCores" 1 "workerMinMemoryMiB" 2048 "clusters" .Values.clusters "sysAudit" (not (empty .Values.proxmox.sysAuditGroup))) | nindent 4 }}
+    {{- include "kubehenge.proxmoxVariables" (dict "controlPlaneDiskGiB" 30 "controlPlaneMemoryMiB" 5120 "workerDiskGiB" 40 "minDiskGiB" 20 "workerMinCores" 1 "workerMinMemoryMiB" 2048 "clusters" .Values.clusters "sysAudit" (not (empty .Values.proxmox.sysAuditGroup))) | nindent 4 }}
     {{- include "kubehenge.addonVariables" . | nindent 4 }}
     {{- include "kubehenge.upgradeVariables" . | nindent 4 }}
     {{- include "kubehenge.nodeOSVariable" (dict "Files" .Files "noFIPS" "kubeadm") | nindent 4 }}

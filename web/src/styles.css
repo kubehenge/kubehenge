@@ -3453,6 +3453,23 @@ form.box > *,
   max-inline-size: var(--form-width);
 }
 
+/* Fields that belong together sit side by side while there is room, each with its label above. */
+.field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  column-gap: 16px;
+  max-inline-size: var(--form-width);
+}
+
+.field-row > .field {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+.field-row > .field label {
+  padding-block-start: 0;
+}
+
 /* A box's fields start their controls where the fields around the box do: its label column gives
    up the box's border and left padding. An add-on card is such a box. */
 .group > .field,
@@ -3697,7 +3714,6 @@ form.box > *,
   }
 
   .wizard,
-  .wizard-body,
   .box.fields,
   .setup-section,
   .wizard > .group,
@@ -3706,13 +3722,17 @@ form.box > *,
     column-gap: 32px;
   }
 
+  /* A step reads down in one column, in the order its fields come, as wide as on a narrower screen. */
+  .wizard-body > * {
+    max-inline-size: 820px;
+  }
+
   /* The first-run page has no rails, so the frame sits in the middle of it. */
   .shell-setup .panel {
     margin-inline: auto;
   }
 
   .wizard > .field,
-  .wizard-body > .field,
   .group > .field,
   .setup-section > .field,
   .box.fields > .field {
@@ -3720,7 +3740,6 @@ form.box > *,
   }
 
   .wizard > :not(.field),
-  .wizard-body > :not(.field),
   .setup-section > :not(.field),
   .box.fields > :not(.field),
   .group > :not(.field, legend) {

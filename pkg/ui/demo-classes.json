@@ -3792,7 +3792,7 @@
               "default": {
                 "cores": 2,
                 "diskGiB": 30,
-                "memoryMiB": 4800
+                "memoryMiB": 5120
               },
               "properties": {
                 "cores": {
@@ -3807,7 +3807,7 @@
                   "type": "integer"
                 },
                 "memoryMiB": {
-                  "default": 4800,
+                  "default": 5120,
                   "minimum": 4096,
                   "multipleOf": 8,
                   "type": "integer"

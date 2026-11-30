@@ -73,6 +73,7 @@ describe("the site time zone in the wizard", () => {
         ],
       },
       "GET /api/versions/kubeadm": { body: { versions: ["v1.36.1"], stable: "v1.36.1" } },
+      "POST /api/clusters?dryRun=All": { body: {} },
       "GET /api/template-builds": { body: { allowed: true, requested: [], building: [] } },
       "GET /api/proxmox/ha-rules": { body: { readable: true, rules: [] } },
       "GET /api/proxmox/datacenter-firewall": { body: { state: "off" } },
@@ -115,6 +116,7 @@ describe("the site time zone in the wizard", () => {
     await user.type(screen.getByLabelText("API address"), "192.0.2.30");
     await user.type(screen.getByLabelText("Node addresses"), "192.0.2.31-192.0.2.39");
     await user.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByRole("group", { name: "Workers" });
     await user.click(screen.getByRole("button", { name: "Next" }));
     await expect(screen.findByLabelText("Take etcd snapshots")).resolves.toBeInTheDocument();
     for (const zone of screen.getAllByLabelText("Time zone")) {

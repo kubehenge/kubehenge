@@ -6,7 +6,7 @@ import { newAlerting } from "./Alerting";
 import { App } from "./App";
 import { newForm, request, type Form } from "./create-form";
 import { fakeServer, reads, type Route } from "./fake-server";
-import { fromCluster, startKeys } from "./start-from";
+import { fromCluster, startKeys, withOfferedVersion } from "./start-from";
 import type { Cluster, ClusterClass } from "./types";
 import { quantity, record, text } from "./values";
 
@@ -312,6 +312,17 @@ describe("a new cluster started from another", () => {
     expect(screen.getByLabelText("Kubernetes version")).toHaveAccessibleDescription(
       /web's v1\.36\.2\+rke2r1 is not offered\. Using v1\.36\.5\+rke2r1/u,
     );
+  });
+
+  it("gives way to the nearest newer version offered, else the stable one", () => {
+    const copied = { ...newForm(), from: "default/web", version: "v1.37.1+rke2r1" };
+    const offered = { versions: ["v1.36.6+rke2r2", "v1.37.99+rke2r1", "v1.38.2+rke2r1"], stable: "v1.36.6+rke2r2" };
+    expect(withOfferedVersion(copied, offered).version).toBe("v1.37.99+rke2r1");
+    expect(withOfferedVersion(copied, offered).versionNote).toBe(
+      "web's v1.37.1+rke2r1 is not offered. Using v1.37.99+rke2r1",
+    );
+    expect(withOfferedVersion({ ...copied, version: "v1.40.0+rke2r1" }, offered).version).toBe("v1.36.6+rke2r2");
+    expect(withOfferedVersion({ ...copied, version: "v1.38.2+rke2r1" }, offered).versionNote).toBe("");
   });
 
   it("suggests addresses on the network it took, not the bridge's", async () => {

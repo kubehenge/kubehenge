@@ -312,7 +312,7 @@ Unticked, the nodes go without the labels. The cloud controller manager then log
 
 #### Sizes
 
-A control plane defaults to 2 cores, 4096 MiB and a 30 GiB disk. A kubeadm one defaults to 4800 MiB, which it needs with Calico. A worker defaults to 2 cores, 6144 MiB and a 40 GiB disk. That fits every add-on except Rancher, logs, backups and GitOps, with about 2 GiB to spare.
+A control plane defaults to 2 cores, 4096 MiB and a 30 GiB disk. A kubeadm one defaults to 5 GiB, which it needs with Calico. A worker defaults to 2 cores, 6144 MiB and a 40 GiB disk. That fits every add-on except Rancher, logs, backups and GitOps, with about 2 GiB to spare.
 
 Disks are at least 20 GiB. A control-plane node needs at least 2 cores and 4096 MiB, the first row of the k3s and RKE2 server sizing guides. For kubeadm, which documents no sizes, RKE2's guide applies. A worker needs at least 1024 MiB on k3s and Talos, 2048 MiB on kubeadm, and 2 cores and 4096 MiB on RKE2.
 

@@ -65,6 +65,7 @@ import type {
   FreeAddresses,
   NodeOSChoice,
   PveNode,
+  Schema,
   Storage,
   TalosReleases,
   TemplateBuildRequest,
@@ -347,8 +348,33 @@ export function nodeOSInfo(os: NodeOSChoice, oses: NodeOSChoice[]): string {
   return os.fips === true ? `${from} and FIPS mode on. The OS itself is not CMVP validated.` : `${from}.`;
 }
 
+// useCanBuildTemplates tells whether the administrators let this user have a missing template built.
+function useCanBuildTemplates(): boolean {
+  const [allowed, setAllowed] = useState(false);
+  useEffect(() => {
+    let current = true;
+    async function load(): Promise<void> {
+      try {
+        const b = await api.templateBuilds();
+        if (current) {
+          setAllowed(b.allowed);
+        }
+      } catch {
+        // Without the answer a node OS without a template is not offered.
+      }
+    }
+    void load();
+    return () => {
+      current = false;
+    };
+  }, []);
+  return allowed;
+}
+
 // NodeOSField chooses what the nodes run, for every distribution but Talos, whose nodes run Talos.
 function NodeOSField({ form, set, shown, cls }: StepProps & { cls: ClusterClass | undefined }): JSX.Element | null {
+  // A node OS without its template is chosen only by one who may have the template built, here.
+  const canBuild = useCanBuildTemplates();
   const oses = cls?.nodeOSes ?? [];
   const os = chosenNodeOS(form, cls);
   if (os === undefined) {
@@ -361,7 +387,11 @@ function NodeOSField({ form, set, shown, cls }: StepProps & { cls: ClusterClass 
           {oses
             .filter((o) => choosable(o) || nodeOSKey(o) === nodeOSKey(os))
             .map((o) => (
-              <option key={nodeOSKey(o)} value={nodeOSKey(o)} disabled={!choosable(o)}>
+              <option
+                key={nodeOSKey(o)}
+                value={nodeOSKey(o)}
+                disabled={!choosable(o) || (filled(o.noTemplate) && !canBuild && nodeOSKey(o) !== nodeOSKey(os))}
+              >
                 {nodeOSLabel(o)}
               </option>
             ))}
@@ -765,23 +795,32 @@ function FamilyFields({
       >
         {(id) => <textarea id={id} rows={3} value={form[addresses]} onChange={(e) => set(addresses, e.target.value)} />}
       </Field>
-      <Field label={label("Prefix length")} error={shown(prefix)}>
-        {(id) => (
-          <input
-            id={id}
-            type="number"
-            min={1}
-            max={bitsOf(family)}
-            value={shownNumber(form[prefix])}
-            onChange={(e) => set(prefix, typedNumber(e.target.value))}
-          />
-        )}
-      </Field>
-      <Field label={label("Gateway")} error={shown(gateway)}>
-        {(id) => <input id={id} value={form[gateway]} onChange={(e) => set(gateway, e.target.value.trim())} />}
-      </Field>
+      <div className="field-row">
+        <Field label={label("Prefix length")} hint={`Bits, 1 to ${bitsOf(family)}`} error={shown(prefix)}>
+          {(id) => (
+            <input
+              id={id}
+              type="number"
+              min={1}
+              max={bitsOf(family)}
+              value={shownNumber(form[prefix])}
+              onChange={(e) => set(prefix, typedNumber(e.target.value))}
+            />
+          )}
+        </Field>
+        <Field label={label("Gateway")} error={shown(gateway)}>
+          {(id) => <input id={id} value={form[gateway]} onChange={(e) => set(gateway, e.target.value.trim())} />}
+        </Field>
+      </div>
     </>
   );
+}
+
+// optionalRange is an optional number's unit, with the range its schema gives where it has one.
+function optionalRange(unit: string, s: Schema | undefined): string {
+  return s?.minimum !== undefined && s.maximum !== undefined
+    ? `Optional. ${unit}, ${s.minimum} to ${s.maximum}`
+    : `Optional. ${unit}`;
 }
 
 /** InterfaceFields are the options of the nodes' interface the class offers. */
@@ -795,30 +834,44 @@ function InterfaceFields({
   const network = variable(cls, "network")?.properties;
   return (
     <>
-      <Field label="VLAN tag" hint={shown("vlan") === undefined ? "Optional" : undefined} error={shown("vlan")}>
-        {(id) => (
-          <input id={id} inputMode="numeric" value={form.vlan} onChange={(e) => set("vlan", e.target.value.trim())} />
+      <div className="field-row">
+        <Field
+          label="VLAN tag"
+          hint={shown("vlan") === undefined ? "Optional, 1 to 4094" : undefined}
+          error={shown("vlan")}
+        >
+          {(id) => (
+            <input id={id} inputMode="numeric" value={form.vlan} onChange={(e) => set("vlan", e.target.value.trim())} />
+          )}
+        </Field>
+        {network?.["mtu"] === undefined ? null : (
+          <Field
+            label="MTU"
+            hint={shown("mtu") === undefined ? optionalRange("Bytes", network["mtu"]) : undefined}
+            error={shown("mtu")}
+          >
+            {(id) => (
+              <input id={id} inputMode="numeric" value={form.mtu} onChange={(e) => set("mtu", e.target.value.trim())} />
+            )}
+          </Field>
         )}
-      </Field>
-      {network?.["mtu"] === undefined ? null : (
-        <Field label="MTU" hint={shown("mtu") === undefined ? "Optional" : undefined} error={shown("mtu")}>
-          {(id) => (
-            <input id={id} inputMode="numeric" value={form.mtu} onChange={(e) => set("mtu", e.target.value.trim())} />
-          )}
-        </Field>
-      )}
-      {network?.["queues"] === undefined ? null : (
-        <Field label="Multiqueue" hint={shown("queues") === undefined ? "Optional" : undefined} error={shown("queues")}>
-          {(id) => (
-            <input
-              id={id}
-              inputMode="numeric"
-              value={form.queues}
-              onChange={(e) => set("queues", e.target.value.trim())}
-            />
-          )}
-        </Field>
-      )}
+        {network?.["queues"] === undefined ? null : (
+          <Field
+            label="Multiqueue"
+            hint={shown("queues") === undefined ? optionalRange("Queues", network["queues"]) : undefined}
+            error={shown("queues")}
+          >
+            {(id) => (
+              <input
+                id={id}
+                inputMode="numeric"
+                value={form.queues}
+                onChange={(e) => set("queues", e.target.value.trim())}
+              />
+            )}
+          </Field>
+        )}
+      </div>
       {variable(cls, "firewall") === undefined ? null : (
         <FirewallField
           value={firewallFieldsOf(form)}

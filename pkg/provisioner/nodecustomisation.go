@@ -319,6 +319,26 @@ func ValidateNodeCustomisation(ctx context.Context, r client.Reader, old, c *clu
 	return apierrors.NewInvalid(clusterv1.GroupVersion.WithKind("Cluster").GroupKind(), c.Name, errs) //nolint:wrapcheck // made here, not passed on
 }
 
+// ValidateAddresses is the webhook's check of a cluster's addresses alone: that its nodes have
+// enough of them, and that no other cluster holds one of its own. It is for a client with no
+// webhook behind it. r lists the other clusters.
+func ValidateAddresses(ctx context.Context, r client.Reader, old, c *clusterv1.Cluster) error {
+	var errs field.ErrorList
+	at := field.NewPath("spec", "topology", "variables").Key(networkVariable)
+	if err := checkNodeAddresses(old, c); err != nil {
+		errs = append(errs, field.Forbidden(at, err.Error()))
+	}
+	if addressesChanged(old, c) {
+		if err := (&Hooks{Reader: r}).checkAddresses(ctx, c); err != nil {
+			errs = append(errs, field.Forbidden(at, err.Error()))
+		}
+	}
+	if len(errs) == 0 {
+		return nil
+	}
+	return apierrors.NewInvalid(clusterv1.GroupVersion.WithKind("Cluster").GroupKind(), c.Name, errs) //nolint:wrapcheck // made here, not passed on
+}
+
 // checkNodeReferences reads what the variable names in the cluster's namespace.
 func checkNodeReferences(ctx context.Context, r client.Reader, namespace string, n *NodeCustomisation, base *field.Path) field.ErrorList {
 	var errs field.ErrorList
