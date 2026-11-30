@@ -398,7 +398,7 @@ The operating system under RKE2, k3s and kubeadm is the node OS, chosen per clus
 
 Each node OS is a family in `pkg/templates`, which holds its image source, signature check, signing keys, template recipe, lowest CPU type and enforcement. Every family enforces SELinux.
 
-- **Image mode** (AlmaLinux, Rocky Linux). The build VM composes a minimal root file system from the family's signed repositories with `bootc-base-imagectl`.
+- **Image mode** (AlmaLinux, Rocky Linux). The runner downloads the family's signed packages, the tools image's compose files and the node's images, checks them and packs them into one read-only disk. The build VM has no network device. It composes a minimal root file system from that disk with `bootc-base-imagectl`.
   - A container build adds what the distribution needs, checked with `bootc container lint`. `bootc install` puts it on the template's disk, which boots once for its checks.
   - The node's `/usr` is read-only and its automatic updates are off. A new template build replaces the nodes instead.
 - **Transactional** (openSUSE Leap Immutable). The build VM installs what a node needs as one `transactional-update` snapshot, with automatic updates and reboots off.

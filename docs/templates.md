@@ -109,11 +109,11 @@ kubehenge template create kubeadm --kubernetes-version v1.36.5 --node pve1
 
 `--node-os` chooses the node OS, `almalinux-10` unless set. For RKE2, `almalinux-10-fips` or `rocky-10-fips` builds it in [FIPS mode](#fips-mode). A Talos template takes none.
 
-A node OS template is built by a VM of its own, which boots the family's cloud image. In image mode the VM composes the node image from the family's packages and checks it with `bootc container lint`. It installs the image onto the template's disk, then boots it once on its own. A transactional node OS installs what a node needs as a new snapshot and reboots into it.
+A node OS template is built by a VM of its own, which boots the family's cloud image. That VM has no network card. The command or the appliance downloads every package, key and image the build needs, checks each against its publisher's signature, checksum or digest, and gives the VM one read-only disk of its own that holds them. In image mode the VM composes the node image from those packages and checks it with `bootc container lint`. It installs the image onto the template's disk, then boots it once on its own. A transactional node OS installs what a node needs as a new snapshot and reboots into it.
 
 A Talos template is baked by the same kind of VM. It runs Sidero's pinned imager and writes the disk the imager makes onto the template's own. That disk is never booted. Baking takes about 2 to 4 minutes.
 
-That VM reaches the package repositories by DHCP on `--bridge`. It can use a static address instead, given with `--build-address`, `--build-gateway` and `--build-dns`. For a Talos template it also reaches `ghcr.io` and `pkg-containers.githubusercontent.com`, where `ghcr.io` redirects its downloads.
+The machine that runs the command, or the appliance, reaches the package repositories and registries, through the proxy given to it. The disk that holds them is several gigabytes and removed afterwards, and so is a half-made one if the build fails. A Talos template's VM is the exception: it has a network card on `--bridge`, with DHCP or the static address given with `--build-address`, `--build-gateway` and `--build-dns`. It reaches `ghcr.io` and `pkg-containers.githubusercontent.com`, where `ghcr.io` redirects its downloads.
 
 Behind a proxy or TLS inspection, set `HTTPS_PROXY` and `NO_PROXY`, and point `KUBEHENGE_PROXY_CA_FILE` at a PEM file with the root CA you give the appliance. The command adds the copy of the root that Go-based tools such as podman need, as the appliance does.
 
@@ -129,7 +129,7 @@ A failed run removes what it made. `--keep-on-failure` leaves the VM for inspect
 
 Each template carries at most three Proxmox VE tags: `kubehenge`, its line and, for a node OS template, its build. A line names the distribution and node OS, such as `rke2-almalinux-10`, `rke2-almalinux-10-fips` in FIPS mode, `kubeadm-v1.36.5-rocky-10` or `talos-v1.14.5`. Cluster API's Proxmox VE provider selects the one template that carries all of a machine's tags. A tag you add to a template changes nothing, as long as no second template carries the same Kubehenge tags.
 
-The template has no network card, one core and 512 MiB. Each clone gets the network, size and disk its machine asks for. A clone keeps its template's tags. Its notes name its cluster, its role and its pool.
+A template has no network card, one core and 512 MiB. Each clone gets the network, size and disk its machine asks for. A clone keeps its template's tags. Its notes name its cluster, its role and its pool.
 
 ### Builds
 
