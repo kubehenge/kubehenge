@@ -89,6 +89,9 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	if rollsOnlyControlPlane(old, c, class) {
 		warnings = append(warnings, SingleControlPlaneRoll)
 	}
+	if RemovesEveryWorker(old, c) {
+		warnings = append(warnings, NoWorkersLeft)
+	}
 	warnings = append(warnings, upgradeWarnings(old, c)...)
 	return warnings, v.check(ctx, old, c, class, r)
 }

@@ -194,6 +194,7 @@ export function etcdSnapshotsRows(c: Cluster, offered: boolean): OptionRow<"etcd
   return [
     {
       label: "etcd snapshots",
+      help: "Regular copies of the control plane's database",
       value: etcdSnapshotsText(v, c.distribution),
       group: "Maintenance",
       action: "etcdSnapshots",

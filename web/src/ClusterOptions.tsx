@@ -46,6 +46,7 @@ import {
   useHAOffered,
 } from "./Placement";
 import { PodSecurityFields, cisInfo, cisText, enforced, podSecurityOf, podSecurityText } from "./PodSecurity";
+import { useStaging } from "./staging-context";
 import { TalosDialog, offeredReleases, talosOf, talosTargets, useTalosReleases } from "./Talos";
 import type { ChangeRequest, Cluster, NodeOSChoice, OIDCProvider, PodSecurityCheck } from "./types";
 import {
@@ -111,6 +112,8 @@ export type OptionAction =
 /** A setting the Options view lists, and the action of the dialog that changes it. */
 export interface OptionRow<A extends string = OptionAction> {
   label: string;
+  /** What the setting is, in a few words under its label. */
+  help?: string;
   value: string;
   /** The part of the Options view the setting is listed in. */
   group: OptionGroup;
@@ -225,7 +228,18 @@ function rancherText(r: RancherValue): string {
 
 // nodeOSRows is the node OS's row, for every cluster but a Talos one, whose nodes run Talos.
 const nodeOSRows = (c: Cluster): OptionRow[] =>
-  c.nodeOS ? [{ label: "Node OS", value: c.nodeOS.title, group: "Nodes", action: "nodeOS", name: "the node OS" }] : [];
+  c.nodeOS
+    ? [
+        {
+          label: "Node OS",
+          help: "The operating system on every node",
+          value: c.nodeOS.title,
+          group: "Nodes",
+          action: "nodeOS",
+          name: "the node OS",
+        },
+      ]
+    : [];
 
 /** Which of the settings that a class or the user's rights offer only at times a cluster offers. */
 export interface Offered {
@@ -318,6 +332,7 @@ function offeredRows(c: Cluster, offered: Offered): OptionRow[] {
   if (offered.ha || offered.haRead) {
     rows.push({
       label: "Proxmox VE HA",
+      help: "Restarts VMs on another node when theirs fails",
       value: haText(haOn(c)),
       group: "Nodes",
       toggle: haToggle,
@@ -329,6 +344,7 @@ function offeredRows(c: Cluster, offered: Offered): OptionRow[] {
   if (offered.csi || csiOn(c) || offered.csiRead) {
     rows.push({
       label: "CSI plugin",
+      help: "Creates volumes on Proxmox VE storage",
       value: csiText(csiOn(c)),
       group: "Storage",
       toggle: csiToggle(offered.csiProblem),
@@ -338,6 +354,7 @@ function offeredRows(c: Cluster, offered: Offered): OptionRow[] {
   if (offered.snapshots || snapshotsOn(c) || offered.snapshotsRead) {
     rows.push({
       label: "Volume snapshots",
+      help: "Lets pods snapshot their volumes",
       value: snapshotsText(snapshotsOn(c)),
       group: "Storage",
       toggle: snapshotsToggle(offered.snapshotsProblem),
@@ -345,7 +362,13 @@ function offeredRows(c: Cluster, offered: Offered): OptionRow[] {
     });
   }
   if (offered.haGroups || haGroupsOn(c)) {
-    rows.push({ label: "HA rule labels", value: haGroupsText(haGroupsOn(c)), group: "Nodes", toggle: haGroupsToggle });
+    rows.push({
+      label: "HA rule labels",
+      help: "Labels nodes with their Proxmox VE HA groups",
+      value: haGroupsText(haGroupsOn(c)),
+      group: "Nodes",
+      toggle: haGroupsToggle,
+    });
   }
   return rows;
 }
@@ -371,6 +394,7 @@ export function optionRows<A extends string = never>(
       ? [
           {
             label: "Talos release",
+            help: "The Talos version on the nodes",
             value: talosOf(c),
             group: "Nodes",
             action: "talos",
@@ -384,26 +408,37 @@ export function optionRows<A extends string = never>(
     ...talos,
     {
       label: "Address families",
+      help: "Which IP versions pods and services use",
       value: familyLabels[choiceOf(record(c.variables["network"])["ipFamilies"])],
       group: "Network",
       note: "Fixed at creation",
     },
     {
       label: "Pod network",
+      help: "The network plugin that connects pods",
       value: clusterCNI(text(c.variables["cni"]), c.distribution),
       group: "Network",
       note: "Fixed at creation",
     },
     {
       label: "Load balancer",
+      help: "Gives each LoadBalancer service an address",
       value: loadBalancerText(loadBalancerOf(c.variables["loadBalancer"]), c.distribution),
       group: "Network",
       action: "loadBalancer",
       name: "the load balancer",
     },
-    { label: "CIS hardening", value: cisText(cis), group: "Security", action: "cis", name: "CIS hardening" },
+    {
+      label: "CIS hardening",
+      help: "Stricter node and pod settings from the CIS benchmark",
+      value: cisText(cis),
+      group: "Security",
+      action: "cis",
+      name: "CIS hardening",
+    },
     {
       label: "Node customisation",
+      help: "Extra files and settings applied to every node",
       value: nodeCustomisationText(nodeCustomisationOf(c.variables["nodeCustomisation"])),
       group: "Nodes",
       action: "nodeCustomisation",
@@ -411,6 +446,7 @@ export function optionRows<A extends string = never>(
     },
     {
       label: "Placement",
+      help: "Which Proxmox VE nodes may run its VMs",
       value: placeText(placeOf(texts(c.variables["allowedNodes"]))),
       group: "Nodes",
       action: "placement",
@@ -418,6 +454,7 @@ export function optionRows<A extends string = never>(
     },
     {
       label: "Wait for node",
+      help: "How long to wait for a lost Proxmox VE node",
       value: graceText(graceOf(c.variables[graceVariable])),
       group: "Nodes",
       action: "hostOutage",
@@ -425,6 +462,7 @@ export function optionRows<A extends string = never>(
     },
     {
       label: "VM ID range",
+      help: "The VM IDs new machines may take",
       value: vmIDRangeText(vmIDRangeOf(c.variables[vmIDVariable]), ""),
       group: "Nodes",
       action: "vmIDRange",
@@ -433,6 +471,7 @@ export function optionRows<A extends string = never>(
     ...offeredRows(c, offered),
     {
       label: "Headlamp",
+      help: "A web dashboard for the cluster",
       value: headlampText(headlamp.enabled === true, headlamp.hostname, headlamp.access === "view"),
       group: "Add-ons",
       action: "headlamp",
@@ -440,6 +479,7 @@ export function optionRows<A extends string = never>(
     },
     {
       label: "Monitoring",
+      help: "Metrics, dashboards and alerts for the cluster",
       value:
         monitoring.enabled === true
           ? `On${filled(monitoring.hostname) ? `, Grafana at ${monitoring.hostname}` : ""}${sends === "" ? "" : `, sends to ${sends}`}`
@@ -448,10 +488,18 @@ export function optionRows<A extends string = never>(
       action: "monitoring",
       name: "monitoring",
     },
-    { label: "Logs", value: logsText(logsOf(c.variables["logs"])), group: "Add-ons", action: "logs", name: "logs" },
+    {
+      label: "Logs",
+      help: "Collects the cluster's logs and keeps them for days",
+      value: logsText(logsOf(c.variables["logs"])),
+      group: "Add-ons",
+      action: "logs",
+      name: "logs",
+    },
     ...more,
     {
       label: "Certificates",
+      help: "Issues TLS certificates for the cluster's services",
       value: certificatesText(certificatesOf(c.variables["certificates"])),
       group: "Add-ons",
       action: "certificates",
@@ -459,6 +507,7 @@ export function optionRows<A extends string = never>(
     },
     {
       label: "Pod security",
+      help: "Which pods Kubernetes refuses to run",
       value: podSecurityText(podSecurity),
       group: "Security",
       action: "podSecurity",
@@ -466,16 +515,24 @@ export function optionRows<A extends string = never>(
     },
     {
       label: "Namespace labels",
+      help: "Labels added to every namespace Kubehenge creates",
       value: labelsText(labelsOf(c.variables["namespaceLabels"])),
       group: "Security",
       action: "namespaceLabels",
       name: "namespace labels",
     },
-    { label: "Istio", value: istioText(istioOn(c)), group: "Add-ons", toggle: istioToggle },
+    {
+      label: "Istio",
+      help: "A service mesh without sidecars",
+      value: istioText(istioOn(c)),
+      group: "Add-ons",
+      toggle: istioToggle,
+    },
   ];
   if (runsCilium(c)) {
     rows.push({
       label: "Cluster Mesh",
+      help: "Joins this pod network to another cluster's",
       value: meshText(c),
       group: "Network",
       action: "clusterMesh",
@@ -485,6 +542,7 @@ export function optionRows<A extends string = never>(
   rows.push(
     {
       label: "Rancher",
+      help: "The Rancher console, installed in the cluster",
       value: rancherText(rancher),
       group: "Add-ons",
       action: "rancher",
@@ -493,6 +551,7 @@ export function optionRows<A extends string = never>(
     },
     {
       label: "GitOps",
+      help: "Keeps the cluster in sync with a Git repository",
       value: gitOpsText(gitOpsOf(c.variables["gitops"])),
       group: "Add-ons",
       action: "gitops",
@@ -500,6 +559,7 @@ export function optionRows<A extends string = never>(
     },
     {
       label: "Egress proxy",
+      help: "Sends outbound traffic through a proxy",
       value: egressText(egressOf(c.variables["egressProxy"]), offered.managementProxy ?? true),
       group: "Network",
       action: "egressProxy",
@@ -507,6 +567,7 @@ export function optionRows<A extends string = never>(
     },
     {
       label: "Registry mirrors",
+      help: "Pulls images from your registry, not the internet",
       value: mirrorsText(mirrorsOf(c.variables["registryMirrors"])),
       group: "Network",
       action: "registryMirrors",
@@ -514,6 +575,7 @@ export function optionRows<A extends string = never>(
     },
     {
       label: "Trusted CAs",
+      help: "Certificate authorities the nodes trust besides the defaults",
       value: trustedText(trustedOf(c.variables["trustedCAs"])),
       group: "Network",
       action: "trustedCAs",
@@ -523,6 +585,7 @@ export function optionRows<A extends string = never>(
       ? [
           {
             label: "Release mirror",
+            help: "Where nodes fetch Kubernetes releases from",
             value: releaseMirrorText(releaseMirrorOf(c.variables["releaseMirror"]), offered.releaseMirror),
             group: "Network" as const,
             action: "releaseMirror" as const,
@@ -532,6 +595,7 @@ export function optionRows<A extends string = never>(
       : []),
     {
       label: "Firewall",
+      help: "Proxmox VE firewall rules for the cluster's VMs",
       value: clusterFirewallText(c),
       group: "Network",
       action: "firewall",
@@ -539,6 +603,7 @@ export function optionRows<A extends string = never>(
     },
     {
       label: "Automatic upgrades",
+      help: "Moves the cluster to new versions on a schedule",
       value: describe(inZone(upgrades, offered.zone), refreshesNodes(upgrades), c.distribution),
       group: "Maintenance",
       action: "upgrades",
@@ -548,6 +613,7 @@ export function optionRows<A extends string = never>(
   if ("etcd" in c.variables) {
     rows.push({
       label: "etcd",
+      help: "How large the control plane's database may grow",
       value: etcdText(etcdQuotaOf(c.variables["etcd"])),
       group: "Maintenance",
       action: "etcd",
@@ -558,6 +624,7 @@ export function optionRows<A extends string = never>(
     const hosts = providers(c).map((p) => (URL.canParse(p.issuerURL) ? new URL(p.issuerURL).host : p.issuerURL));
     rows.push({
       label: "Identity providers",
+      help: "Single sign-on providers the cluster trusts",
       value: hosts.length > 0 ? hosts.join(", ") : "None",
       group: "Security",
       action: "oidc",
@@ -573,7 +640,16 @@ export function backupsRows(c: Cluster, offered: boolean): OptionRow<"backups">[
   if (!b.enabled && !offered) {
     return [];
   }
-  return [{ label: "Backups", value: backupsText(b), group: "Maintenance", action: "backups", name: "backups" }];
+  return [
+    {
+      label: "Backups",
+      help: "Scheduled backups of the cluster and its volumes",
+      value: backupsText(b),
+      group: "Maintenance",
+      action: "backups",
+      name: "backups",
+    },
+  ];
 }
 
 /**
@@ -668,7 +744,7 @@ function RowValue<A extends string>({
 }
 
 function OptionLine<A extends string>({
-  row: { label, value, note, off, action, button = "Edit", name = label, toggle, read },
+  row: { label, help, value, note, off, action, button = "Edit", name = label, toggle, read },
   after,
   at,
 }: {
@@ -685,6 +761,7 @@ function OptionLine<A extends string>({
           <>
             <RowValue value={value} toggle={toggle} after={after} at={at} />
             {shown !== undefined && <div className="hint">{shown}</div>}
+            {help !== undefined && <div className="hint">{help}</div>}
           </>
         ) : (
           <RowRead read={read} />
@@ -719,6 +796,30 @@ function switchNote(toggle: Toggle, on: boolean, was: boolean): string | undefin
   return on && !was ? toggle.consequence : undefined;
 }
 
+// sameSwitches tells whether a switch setting stands as the cluster has it. A switch left out is off,
+// so a key set to false and a key left out are the same.
+function sameSwitches(a: unknown, b: unknown): boolean {
+  // A bare false can mean off or the default on, so only the keys inside a setting count as switches.
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) {
+    return a === b;
+  }
+  const lit = (v: unknown): unknown => {
+    if (v === false) {
+      return undefined;
+    }
+    if (typeof v === "object" && v !== null && !Array.isArray(v)) {
+      return Object.fromEntries(
+        Object.entries(v)
+          .filter(([, x]) => x !== false && x !== undefined)
+          .toSorted(([k], [l]) => k.localeCompare(l))
+          .map(([k, x]) => [k, lit(x)]),
+      );
+    }
+    return v;
+  };
+  return JSON.stringify(lit(a)) === JSON.stringify(lit(b));
+}
+
 // ToggleButton turns a setting on or off, staged with the page's other changes.
 function ToggleButton<A extends string>({
   toggle,
@@ -730,6 +831,7 @@ function ToggleButton<A extends string>({
   at: RowAt<A>;
 }): JSX.Element {
   const { busy, error, send } = useChange(c, stay);
+  const staging = useStaging();
   const from = staged ?? c;
   const on = toggle.on(from);
   const refused = toggle.problem !== undefined && !on;
@@ -741,7 +843,20 @@ function ToggleButton<A extends string>({
         reason={refused ? toggle.problem : c.blocked?.["options"]?.why}
         ariaLabel={`${verb} ${label}`}
         onClick={() => {
-          void send(toggle.request(from, !on));
+          const req = toggle.request(from, !on);
+          const [name] = Object.keys(req.variables ?? {});
+          // Back at what the cluster runs, the setting leaves the plan.
+          if (staging !== null && name !== undefined && sameSwitches(req.variables?.[name], c.variables[name])) {
+            void (async () => {
+              try {
+                await staging.remove(name);
+              } catch {
+                // The bar shows its own error.
+              }
+            })();
+            return;
+          }
+          void send(req);
         }}
       >
         {verb}

@@ -1111,6 +1111,17 @@ export function RowMenu({
         m.style.right = `${window.innerWidth - r.right}px`;
       }
     };
+    // Once shown it has a height: above its button when the window lacks room below and has it above.
+    const flip = (e: Event): void => {
+      const r = toggle.current?.getBoundingClientRect();
+      if (m === null || r === undefined || !("newState" in e) || e.newState !== "open") {
+        return;
+      }
+      const high = m.getBoundingClientRect().height;
+      if (r.bottom + rowMenuGap + high > window.innerHeight && r.top - rowMenuGap - high >= 0) {
+        m.style.top = `${r.top - rowMenuGap - high}px`;
+      }
+    };
     const away = (e: Event): void => {
       if (!(e.target instanceof Node && m?.contains(e.target) === true)) {
         hide();
@@ -1156,6 +1167,7 @@ export function RowMenu({
     button?.addEventListener("keydown", walk);
     m?.addEventListener("focusout", left);
     m?.addEventListener("beforetoggle", place);
+    m?.addEventListener("toggle", flip);
     m?.addEventListener("click", chosen);
     window.addEventListener("scroll", away, true);
     window.addEventListener("resize", hide);
@@ -1164,6 +1176,7 @@ export function RowMenu({
       button?.removeEventListener("keydown", walk);
       m?.removeEventListener("focusout", left);
       m?.removeEventListener("beforetoggle", place);
+      m?.removeEventListener("toggle", flip);
       m?.removeEventListener("click", chosen);
       window.removeEventListener("scroll", away, true);
       window.removeEventListener("resize", hide);

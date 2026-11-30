@@ -1,7 +1,7 @@
 import { useState, type JSX } from "react";
 
 import { api } from "./api";
-import { GateButton, reasonOf } from "./blocked";
+import { blockOf, GateButton, Reason, reasonOf } from "./blocked";
 import type { Cluster, EtcdMember, EtcdSizes } from "./types";
 import { Dialog, ErrorBox, Field, Status, age, bytes, errorMessage, filled, stageLabel, useChange } from "./ui";
 import { quantity, record } from "./values";
@@ -195,9 +195,10 @@ export function EtcdSizeView({
         >
           {sizes?.requested === true ? "Defragmenting…" : "Defragment now…"}
         </GateButton>
-        <button type="button" disabled={!can} onClick={() => onEdit("etcd")}>
+        <GateButton disabled={!can} reason={reasonOf(c.blocked, "options")} onClick={() => onEdit("etcd")}>
           Edit limit…
-        </button>
+        </GateButton>
+        <Reason block={blockOf(c.blocked, "options")} />
       </div>
       {asking && (
         <Dialog

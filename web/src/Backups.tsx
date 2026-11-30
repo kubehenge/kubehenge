@@ -2,7 +2,7 @@ import { useEffect, useId, useState, type JSX } from "react";
 
 import { api } from "./api";
 import { ago, backupTitle, deletable, outcome, phaseStatus, restorable, running, when } from "./backup-runs";
-import { GateButton, Reason } from "./blocked";
+import { GateButton, Reason, reasonOf } from "./blocked";
 import { CredentialField, type CredentialKey } from "./CredentialField";
 import { useFleet } from "./fleet";
 import { RestoreDialog, RestoredNotice, RestoresTable, ResultsDialog, SpecExport } from "./Restores";
@@ -803,7 +803,7 @@ function BackupsOff({
   onEdit: (a: "backups") => void;
 }): JSX.Element {
   const { targets } = useClassTargets(c.class);
-  const why = targets?.length === 0 ? noTargets : undefined;
+  const why = targets?.length === 0 ? noTargets : reasonOf(c.blocked, "options");
   return (
     <div className="box">
       <p>Backups are off</p>

@@ -319,15 +319,16 @@ function RunEvents({
     () => (run.state === "running" ? pollRunning : pollIdle),
   );
   const lines = eventLines(events ?? [], of);
-  if (lines.length === 0) {
-    return null;
-  }
   return (
     <section className="box run-log">
       <h3>Events</h3>
-      <pre className="log" aria-label="Events">
-        {lines.join("\n")}
-      </pre>
+      {lines.length === 0 ? (
+        <p className="muted">{events === undefined ? "Loading…" : "No events yet"}</p>
+      ) : (
+        <pre className="log" aria-label="Events">
+          {lines.join("\n")}
+        </pre>
+      )}
     </section>
   );
 }
@@ -339,15 +340,16 @@ function JobLog({ run }: { run: RunInfo }): JSX.Element | null {
     (shown) => (shown?.state === "running" ? pollRunning : pollIdle),
   );
   const log = job?.log ?? [];
-  if (log.length === 0) {
-    return null;
-  }
   return (
     <section className="box run-log">
       <h3>Log</h3>
-      <pre className="log" aria-label="Log">
-        {log.slice(-logLines).join("\n")}
-      </pre>
+      {log.length === 0 ? (
+        <p className="muted">{job === undefined ? "Loading…" : "No log yet"}</p>
+      ) : (
+        <pre className="log" aria-label="Log">
+          {log.slice(-logLines).join("\n")}
+        </pre>
+      )}
     </section>
   );
 }

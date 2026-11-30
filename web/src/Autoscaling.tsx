@@ -658,7 +658,7 @@ export function ScaleDialog({
           />
         );
       })}
-      {changed && renderChecks(after)}
+      {(changed || c.paused === true) && renderChecks(after)}
       <ErrorBox message={error} />
     </Dialog>
   );
