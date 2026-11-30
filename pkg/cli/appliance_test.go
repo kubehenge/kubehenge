@@ -635,6 +635,20 @@ func TestBackupStatusWarnsWhenTheVolumeSharesAHost(t *testing.T) {
 	}
 }
 
+func TestPrintRebootNodesCallsANodeThatDoesNotAnswerUnknown(t *testing.T) {
+	t.Parallel()
+	cmd := &cobra.Command{}
+	var out testWriter
+	cmd.SetOut(&out)
+	silent := provisioner.RebootAnswer{Node: "pve3", Blocker: "It does not answer.", Unknown: true}
+	if err := printRebootNodes(cmd, []provisioner.RebootAnswer{silent}, provisioner.RebootAnswer{Ready: true}); !errors.Is(err, errNotReadyForReboot) {
+		t.Errorf("a node that does not answer: %v", err)
+	}
+	if want := "NODE  STATE    DETAIL\npve3  Unknown  It does not answer.\n"; string(out) != want {
+		t.Errorf("got %q\nwant %q", out, want)
+	}
+}
+
 func TestPrintRebootNodesListsEachNodeAndFailsWhileOneWaits(t *testing.T) {
 	t.Parallel()
 	ready := provisioner.RebootAnswer{Node: "pve2", Ready: true}

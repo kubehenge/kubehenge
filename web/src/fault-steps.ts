@@ -10,8 +10,8 @@ export interface FaultStep {
 
 /** caFix is the cure for a token that cannot verify the Proxmox VE API's certificate, wherever the fault shows. */
 export const caFix: Pick<FaultStep, "remedy" | "command"> = {
-  remedy: "Copy /etc/pve/pve-root-ca.pem from any Proxmox VE node, then run this where the appliance runs:",
-  command: "sh install.sh --upgrade --proxmox-ca pve-root-ca.pem",
+  remedy: "Run this where the appliance runs, with the name of any Proxmox VE node:",
+  command: "scp root@<node>:/etc/pve/pve-root-ca.pem . && sh install.sh --upgrade --proxmox-ca pve-root-ca.pem",
 };
 
 /** withoutInstall drops the server's own sentence on the install command, which the fix shows with its CA file. */
@@ -60,7 +60,7 @@ export function faultStep(
     }
     case "etcd disk slow": {
       return {
-        remedy: "Move each control-plane disk to local SSD or NVMe storage, on the Proxmox VE node:",
+        remedy: "Run this on the Proxmox VE node, for each control-plane disk:",
         command: "qm disk move <vmid> <disk> <storage>",
         link: { label: "Open machines", to: clusterPath(c.namespace, c.name, "machines") },
       };

@@ -122,6 +122,10 @@ func printRebootNodes(cmd *cobra.Command, nodes []provisioner.RebootAnswer, flee
 			state, detail := "Ready", n.Note
 			if !n.Ready {
 				state, detail = "Wait", n.Blocker
+				if n.Unknown {
+					// Nothing is known of a node that does not answer, which the interface says too.
+					state = "Unknown"
+				}
 				waiting = append(waiting, n.Node)
 			}
 			row(t, n.Node, state, cmp.Or(detail, "-"))
