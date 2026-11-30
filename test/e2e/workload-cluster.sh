@@ -140,6 +140,8 @@ ETCD_SHA256=a0d47d07d081c12611fe69dc81a16ae8dd758401c0fe3a83d508823a1dac558e
 . "$(dirname "$0")/backups.sh"
 # shellcheck source=interface-checks.sh
 . "$(dirname "$0")/interface-checks.sh"
+# shellcheck source=log-scan.sh
+. "$(dirname "$0")/log-scan.sh"
 
 cis=${KUBEHENGE_E2E_CIS:-true}
 case ${cis} in
@@ -4395,6 +4397,13 @@ EOF
     until_true 1800 "machine ${machine} replaced" absent kubectl -n "${ns}" get machine "${machine}"
     workers 1
 fi
+
+step "the logs and events of both clusters hold nothing a healthy run does not"
+scan_get_management() { kubectl get --raw "$1"; }
+scan_get_workload() { wl get --raw "$1"; }
+scan_cluster management scan_get_management
+scan_cluster workload scan_get_workload
+scan_report "$(basename "$0" .sh)"
 
 step "delete, held up by a worker, reported stalled and abandoned"
 # A finalizer of the test's own holds a worker Machine, as a drain that never ends would. Cluster

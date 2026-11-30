@@ -90,12 +90,20 @@ scan_cluster() {
     done < "${scan_one}/containers"
 }
 
+# scan_get_admin <path>: a GET of the management cluster's API with the admin kubeconfig an appliance lane
+# holds after management_credentials.
+# shellcheck disable=SC2154 # the lane's management_api.
+scan_get_admin() {
+    curl -sS --fail --cacert "${work}/management-ca.crt" --cert "${work}/management.crt" --key "${work}/management.key" "${management_api}$1"
+}
+
 # scan_report <lane>: groups the findings, marks those the allow-list names, writes the whole scan
 # to KUBEHENGE_E2E_SCAN_FILE and fails (or warns) on the rest.
 scan_report() {
     scan_lane=$1
     scan_dir
-    scan_out=${KUBEHENGE_E2E_SCAN_FILE:-${scan_dir}/log-scan.txt}
+    scan_out=${KUBEHENGE_E2E_SCAN_FILE:-${KUBEHENGE_E2E_SCAN_DIR:-${scan_dir}}/log-scan-${scan_lane}.txt}
+    mkdir -p "$(dirname "${scan_out}")"
     scan_allow=${KUBEHENGE_E2E_LOG_ALLOW:-$(dirname "$0")/log-allow.txt}
     touch "${scan_dir}/findings"
     # One line per component, kind and text, with the count summed and the first occurrence kept.
@@ -137,6 +145,8 @@ scan_report() {
     for scan_all in "${scan_dir}"/*/all.log; do
         [ ! -f "${scan_all}" ] || cp "${scan_all}" "${scan_out%.txt}-$(basename "$(dirname "${scan_all}")").log"
     done
+    # The lanes inside the Proxmox VE container keep no files, so the log has the scan too.
+    cat "${scan_out}"
     if [ -s "${scan_dir}/unallowed" ]; then
         scan_count=$(wc -l < "${scan_dir}/unallowed")
         printf '%s findings in the logs of %s that the allow-list does not name:\n' "${scan_count}" "${scan_lane}" >&2

@@ -42,3 +42,5 @@ for journal in "${out}"/guests/*/journal* "${e2e}"/guests/*/journal*; do
     scan_text "node-$(basename "$(dirname "${journal}")")" "${journal}"
 done
 scan_report "${lane}"
+# What the lane itself scanned before its teardown, for the same artefact.
+cp "${e2e}"/scan-in-lane/* "${out}/" 2> /dev/null || true

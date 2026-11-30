@@ -31,6 +31,8 @@ here=$(dirname "$0")
 . "${here}/common.sh"
 # shellcheck source=interface-checks.sh
 . "${here}/interface-checks.sh"
+# shellcheck source=log-scan.sh
+. "${here}/log-scan.sh"
 checks_fetch() { checks_fetch_appliance "$@"; }
 ctid=${KUBEHENGE_E2E_APPLIANCE_ID:?} address=${KUBEHENGE_E2E_APPLIANCE_ADDRESS:?}
 : "${KUBEHENGE_E2E_GATEWAY:?}" "${KUBEHENGE_E2E_DNS:?}"
@@ -236,6 +238,9 @@ management_credentials
 interface_checks
 until_true 600 "every node of the management cluster Ready" nodes_ready
 until_true 900 "every provider of the management cluster Ready at its version" providers_ready
+# Before anything is torn down, so a lane that passes is scanned as fully as one that fails.
+scan_cluster management scan_get_admin
+scan_report "$(basename "$0" .sh)"
 
 step "remove the cluster and the template"
 expect 202 "deleting the cluster" delete "${work}/admin.jar" "${admin_csrf}" "${ui}${cluster_path}"

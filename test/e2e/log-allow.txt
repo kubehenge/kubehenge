@@ -1,5 +1,5 @@
 # What the lanes' logs may hold, one entry a line: lane | component | pattern | reason.
-# lane and component are shell globs (the lane is the test script's name, such as appliance.sh).
+# lane and component are shell globs (the lane is the test script's name without .sh, such as appliance).
 # The pattern is an extended regular expression matched against "kind: text", where kind is log,
 # event, restart, oom or notready. Keep the list short: allow only what a lane causes on purpose,
 # and only in that lane. The reason is one line.
