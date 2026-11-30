@@ -46,7 +46,7 @@ var elComposeRepos = []string{elBaseOS, elAppStream}
 const mediumRepoID = "kubehenge-medium"
 
 // bootcTools is the image that has bootc-base-imagectl and the manifests it composes from, which
-// neither AlmaLinux nor Rocky Linux packages; both take them from CentOS Stream's bootc image, as
+// neither AlmaLinux nor Rocky Linux packages. Both take them from CentOS Stream's bootc image, as
 // AlmaLinux's own image builds do. The runner reads them from the registry and the medium hands
 // them to the builder, which never runs the image: it needs x86-64-v3.
 const bootcTools = "quay.io/centos-bootc/centos-bootc:stream10@sha256:0df2ed8fd881b36b34f559c59eb5c4a51992f69b1ce05203307ce29ed1a76f87"
@@ -209,8 +209,8 @@ func (f *elFamily) mediumPlan(r *Release, b *Bake, repos []*repository, keys map
 			fingerprints: repo.key.Fingerprints, signedMetadata: repo.signedMetadata, only: repo.only,
 		})
 	}
-	// curl, awk and tar for the installs of RKE2, k3s and kubeadm's images; NetworkManager, the only
-	// network renderer cloud-init has on EL; chrony, since the minimal manifest does not promise a time
+	// curl, awk and tar for the installs of RKE2, k3s and kubeadm's images, NetworkManager (the only
+	// network renderer cloud-init has on EL) and chrony, since the minimal manifest does not promise a time
 	// daemon. The kernel's extra modules come with the kernel, in the compose manifest. patch is
 	// here for node.sh, which takes it out again unless the image had it.
 	plan.Packages = []string{"cloud-init", "qemu-guest-agent", "NetworkManager", "chrony", "container-selinux", "curl", "gawk", "tar", "patch"}
@@ -222,7 +222,7 @@ func (f *elFamily) mediumPlan(r *Release, b *Bake, repos []*repository, keys map
 		plan.Kubernetes = b.KubernetesVersion
 	case RKE2:
 		// The portmap plugin, which Calico's and Canal's host ports go through, runs iptables from the
-		// node's own PATH; k3s brings its own.
+		// node's own PATH. k3s brings its own.
 		plan.Packages = append(plan.Packages, "rke2-selinux", "iptables-nft")
 	case K3s:
 		plan.Packages = append(plan.Packages, "k3s-selinux")

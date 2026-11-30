@@ -382,7 +382,7 @@ export function buildRequest(f: BuildForm): TemplateRequest {
     storage: f.storage,
     importStorage: f.importStorage,
   };
-  // Only a Talos build has a network; the others are built offline.
+  // Only a Talos build has a network. The others are built offline.
   if (f.distribution === "talos") {
     req.bridge = f.bridge;
     if (f.vlan) {
