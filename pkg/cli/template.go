@@ -446,13 +446,13 @@ func (b *builderFlags) idRange() error {
 
 // refuseNetwork says why the build network flags do not apply to a build that has no network,
 // instead of ignoring them.
-func (b *builderFlags) refuseNetwork(cmd *cobra.Command, d templates.Distribution, os templates.NodeOS) error {
-	if !templates.BuildsOffline(d, os) {
+func refuseNetwork(cmd *cobra.Command, d templates.Distribution, nodeOS templates.NodeOS) error {
+	if !templates.BuildsOffline(d, nodeOS) {
 		return nil
 	}
 	for _, name := range []string{"bridge", "vlan", "build-address", "build-gateway", "build-dns"} {
 		if cmd.Flags().Changed(name) {
-			return fmt.Errorf("--%s sets the network of a build, and a %s template on %s builds with no network: the runner downloads what it needs and attaches it as a medium. Only Talos builds use a network", name, d, os.Family)
+			return fmt.Errorf("--%s sets the network of a build, and a %s template on %s builds with no network: the runner downloads what it needs and attaches it as a medium. Only Talos builds use a network", name, d, nodeOS.Family)
 		}
 	}
 	return nil
@@ -541,9 +541,6 @@ The API token is read from --token-file or KUBEHENGE_PROXMOX_TOKEN.`,
 			if err != nil {
 				return err
 			}
-			if err = flags.refuseNetwork(cmd, req.Distribution, req.NodeOS); err != nil {
-				return err
-			}
 			builder, err := flags.connect(cmd, conn)
 			if err != nil {
 				return err
@@ -584,7 +581,7 @@ The API token is read from --token-file or KUBEHENGE_PROXMOX_TOKEN.`,
 		if args[0] == string(templates.Kubeadm) && req.KubernetesVersion == "" {
 			return errors.New("kubeadm templates need --kubernetes-version")
 		}
-		return nil
+		return refuseNetwork(cmd, templates.Distribution(args[0]), req.NodeOS)
 	}
 	return cmd
 }

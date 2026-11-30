@@ -61,43 +61,53 @@ type xmlEntry struct {
 	Name string `xml:"name,attr"`
 }
 
+// sha256Type is the checksum type of repository metadata and packages the medium accepts.
+const sha256Type = "sha256"
+
+type xmlVersion struct {
+	Epoch   string `xml:"epoch,attr"`
+	Version string `xml:"ver,attr"`
+	Release string `xml:"rel,attr"`
+}
+
+type xmlChecksum struct {
+	Type string `xml:"type,attr"`
+	Sum  string `xml:",chardata"`
+}
+
+type xmlSize struct {
+	Package int64 `xml:"package,attr"`
+}
+
+type xmlLocation struct {
+	Href string `xml:"href,attr"`
+}
+
+type xmlFormat struct {
+	Provides []xmlEntry `xml:"http://linux.duke.edu/metadata/rpm provides>entry"`
+	Requires []xmlEntry `xml:"http://linux.duke.edu/metadata/rpm requires>entry"`
+	Files    []string   `xml:"file"`
+}
+
 type primaryPackage struct {
-	Name    string `xml:"name"`
-	Arch    string `xml:"arch"`
-	Version struct {
-		Epoch   string `xml:"epoch,attr"`
-		Version string `xml:"ver,attr"`
-		Release string `xml:"rel,attr"`
-	} `xml:"version"`
-	Checksum struct {
-		Type string `xml:"type,attr"`
-		Sum  string `xml:",chardata"`
-	} `xml:"checksum"`
-	Size struct {
-		Package int64 `xml:"package,attr"`
-	} `xml:"size"`
-	Location struct {
-		Href string `xml:"href,attr"`
-	} `xml:"location"`
-	Format struct {
-		Provides []xmlEntry `xml:"http://linux.duke.edu/metadata/rpm provides>entry"`
-		Requires []xmlEntry `xml:"http://linux.duke.edu/metadata/rpm requires>entry"`
-		Files    []string   `xml:"file"`
-	} `xml:"format"`
-	Raw string `xml:",innerxml"`
+	Name     string      `xml:"name"`
+	Arch     string      `xml:"arch"`
+	Version  xmlVersion  `xml:"version"`
+	Checksum xmlChecksum `xml:"checksum"`
+	Size     xmlSize     `xml:"size"`
+	Location xmlLocation `xml:"location"`
+	Format   xmlFormat   `xml:"format"`
+	Raw      string      `xml:",innerxml"`
+}
+
+type repomdData struct {
+	Type     string      `xml:"type,attr"`
+	Checksum xmlChecksum `xml:"checksum"`
+	Location xmlLocation `xml:"location"`
 }
 
 type repomd struct {
-	Data []struct {
-		Type     string `xml:"type,attr"`
-		Checksum struct {
-			Type string `xml:"type,attr"`
-			Sum  string `xml:",chardata"`
-		} `xml:"checksum"`
-		Location struct {
-			Href string `xml:"href,attr"`
-		} `xml:"location"`
-	} `xml:"data"`
+	Data []repomdData `xml:"data"`
 }
 
 // readRepo reads a repository's package list. It checks repomd.xml's signature when the repository
@@ -113,9 +123,9 @@ func (s *Sources) readRepo(ctx context.Context, repo *rpmRepo) ([]*rpmPackage, e
 		return nil, fmt.Errorf("repository %s: %w", repo.id, err)
 	}
 	if repo.signedMetadata {
-		sig, err := s.get(ctx, base+"repodata/repomd.xml.asc")
-		if err != nil {
-			return nil, fmt.Errorf("repository %s: %w", repo.id, err)
+		sig, serr := s.get(ctx, base+"repodata/repomd.xml.asc")
+		if serr != nil {
+			return nil, fmt.Errorf("repository %s: %w", repo.id, serr)
 		}
 		if err = verifyRepomd(repo, md, sig); err != nil {
 			return nil, fmt.Errorf("repository %s: %w", repo.id, err)
@@ -125,39 +135,47 @@ func (s *Sources) readRepo(ctx context.Context, repo *rpmRepo) ([]*rpmPackage, e
 	if err = xml.Unmarshal(md, &index); err != nil {
 		return nil, fmt.Errorf("repository %s: reading repomd.xml: %w", repo.id, err)
 	}
-	for _, d := range index.Data {
-		if d.Type == "filelists" {
-			if d.Checksum.Type != "sha256" {
-				return nil, fmt.Errorf("repository %s: its file lists are summed with %s, not sha256", repo.id, d.Checksum.Type)
-			}
-			repo.filelists, repo.filelistsSum = d.Location.Href, strings.TrimSpace(d.Checksum.Sum)
-		}
+	if err = noteFilelists(repo, index.Data); err != nil {
+		return nil, err
 	}
-	if repo.filelists == "" {
-		return nil, fmt.Errorf("repository %s: repomd.xml lists no file lists, which a requirement for a file needs", repo.id)
+	i := slices.IndexFunc(index.Data, func(d repomdData) bool { return d.Type == "primary" })
+	if i < 0 {
+		return nil, fmt.Errorf("repository %s: repomd.xml lists no primary metadata", repo.id)
 	}
-	for _, d := range index.Data {
-		if d.Type != "primary" {
+	d := index.Data[i]
+	if d.Checksum.Type != sha256Type {
+		return nil, fmt.Errorf("repository %s: its metadata is summed with %s, not sha256", repo.id, d.Checksum.Type)
+	}
+	// The whole of primary.xml, which an AppStream's is some 20 MB compressed.
+	compressed, err := s.getLarge(ctx, base+d.Location.Href)
+	if err != nil {
+		return nil, fmt.Errorf("repository %s: %w", repo.id, err)
+	}
+	if got := sha256Hex(compressed); got != strings.TrimSpace(d.Checksum.Sum) {
+		return nil, fmt.Errorf("repository %s: primary.xml is %s, repomd.xml says %s", repo.id, got, strings.TrimSpace(d.Checksum.Sum))
+	}
+	pkgs, err := parsePrimary(repo, compressed)
+	if err != nil || len(repo.only) == 0 {
+		return pkgs, err
+	}
+	return slices.DeleteFunc(pkgs, func(p *rpmPackage) bool { return !slices.Contains(repo.only, p.name) }), nil
+}
+
+// noteFilelists keeps where the repository's file lists are and the checksum they must have.
+func noteFilelists(repo *rpmRepo, data []repomdData) error {
+	for _, d := range data {
+		if d.Type != "filelists" {
 			continue
 		}
-		if d.Checksum.Type != "sha256" {
-			return nil, fmt.Errorf("repository %s: its metadata is summed with %s, not sha256", repo.id, d.Checksum.Type)
+		if d.Checksum.Type != sha256Type {
+			return fmt.Errorf("repository %s: its file lists are summed with %s, not sha256", repo.id, d.Checksum.Type)
 		}
-		// The whole of primary.xml, which an AppStream's is some 20 MB compressed.
-		compressed, err := s.getLarge(ctx, base+d.Location.Href)
-		if err != nil {
-			return nil, fmt.Errorf("repository %s: %w", repo.id, err)
-		}
-		if got := sha256Hex(compressed); got != strings.TrimSpace(d.Checksum.Sum) {
-			return nil, fmt.Errorf("repository %s: primary.xml is %s, repomd.xml says %s", repo.id, got, strings.TrimSpace(d.Checksum.Sum))
-		}
-		pkgs, err := parsePrimary(repo, compressed)
-		if err != nil || len(repo.only) == 0 {
-			return pkgs, err
-		}
-		return slices.DeleteFunc(pkgs, func(p *rpmPackage) bool { return !slices.Contains(repo.only, p.name) }), nil
+		repo.filelists, repo.filelistsSum = d.Location.Href, strings.TrimSpace(d.Checksum.Sum)
 	}
-	return nil, fmt.Errorf("repository %s: repomd.xml lists no primary metadata", repo.id)
+	if repo.filelists == "" {
+		return fmt.Errorf("repository %s: repomd.xml lists no file lists, which a requirement for a file needs", repo.id)
+	}
+	return nil
 }
 
 func verifyRepomd(repo *rpmRepo, data, sig []byte) error {
@@ -192,7 +210,7 @@ func parsePrimary(repo *rpmRepo, compressed []byte) ([]*rpmPackage, error) {
 	var out []*rpmPackage
 	for {
 		tok, err := dec.Token()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return out, nil
 		}
 		if err != nil {
@@ -206,7 +224,7 @@ func parsePrimary(repo *rpmRepo, compressed []byte) ([]*rpmPackage, error) {
 		if err = dec.DecodeElement(&p, &start); err != nil {
 			return nil, fmt.Errorf("repository %s: primary.xml: %w", repo.id, err)
 		}
-		if p.Checksum.Type != "sha256" {
+		if p.Checksum.Type != sha256Type {
 			return nil, fmt.Errorf("repository %s: %s is summed with %s, not sha256", repo.id, p.Name, p.Checksum.Type)
 		}
 		pkg := &rpmPackage{
@@ -298,56 +316,73 @@ func (s *Sources) download(ctx context.Context, p *rpmPackage, dst io.WriterAt) 
 func rpmvercmp(a, b string) int {
 	for a != "" || b != "" {
 		a, b = strings.TrimLeftFunc(a, notAlnumOrMark), strings.TrimLeftFunc(b, notAlnumOrMark)
-		switch {
-		case strings.HasPrefix(a, "~") || strings.HasPrefix(b, "~"):
-			if !strings.HasPrefix(a, "~") {
-				return 1
+		if c, ok := markCmp(&a, &b); ok {
+			if c != 0 {
+				return c
 			}
-			if !strings.HasPrefix(b, "~") {
-				return -1
-			}
-			a, b = a[1:], b[1:]
-			continue
-		case strings.HasPrefix(a, "^") || strings.HasPrefix(b, "^"):
-			if a == "" {
-				return -1
-			}
-			if b == "" {
-				return 1
-			}
-			if !strings.HasPrefix(a, "^") {
-				return 1
-			}
-			if !strings.HasPrefix(b, "^") {
-				return -1
-			}
-			a, b = a[1:], b[1:]
 			continue
 		}
 		if a == "" || b == "" {
 			break
 		}
-		digits := isDigit(a[0])
-		x, rest := run(a, digits)
-		y, rest2 := run(b, digits)
-		a, b = rest, rest2
-		if y == "" {
-			if digits {
-				return 1
-			}
-			return -1
-		}
-		if digits {
-			x, y = strings.TrimLeft(x, "0"), strings.TrimLeft(y, "0")
-			if len(x) != len(y) {
-				return cmpInt(len(x), len(y))
-			}
-		}
-		if c := strings.Compare(x, y); c != 0 {
+		var c int
+		if c, a, b = segmentCmp(a, b); c != 0 {
 			return c
 		}
 	}
 	return cmpInt(len(a), len(b))
+}
+
+// segmentCmp compares the leading run of digits, or of letters, of a and b, and returns what is
+// left of each.
+func segmentCmp(a, b string) (int, string, string) {
+	digits := isDigit(a[0])
+	x, restA := run(a, digits)
+	y, restB := run(b, digits)
+	if y == "" {
+		if digits {
+			return 1, restA, restB
+		}
+		return -1, restA, restB
+	}
+	if digits {
+		x, y = strings.TrimLeft(x, "0"), strings.TrimLeft(y, "0")
+		if len(x) != len(y) {
+			return cmpInt(len(x), len(y)), restA, restB
+		}
+	}
+	return strings.Compare(x, y), restA, restB
+}
+
+// markCmp compares the ~ and ^ marks at the start of a and b, which sort before and after the
+// rest. ok says a mark decided or was passed over, and then a and b begin after it.
+func markCmp(a, b *string) (int, bool) {
+	switch {
+	case strings.HasPrefix(*a, "~") || strings.HasPrefix(*b, "~"):
+		if !strings.HasPrefix(*a, "~") {
+			return 1, true
+		}
+		if !strings.HasPrefix(*b, "~") {
+			return -1, true
+		}
+	case strings.HasPrefix(*a, "^") || strings.HasPrefix(*b, "^"):
+		if *a == "" {
+			return -1, true
+		}
+		if *b == "" {
+			return 1, true
+		}
+		if !strings.HasPrefix(*a, "^") {
+			return 1, true
+		}
+		if !strings.HasPrefix(*b, "^") {
+			return -1, true
+		}
+	default:
+		return 0, false
+	}
+	*a, *b = (*a)[1:], (*b)[1:]
+	return 0, true
 }
 
 func cmpInt(a, b int) int {
@@ -363,7 +398,7 @@ func cmpInt(a, b int) int {
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
 func notAlnumOrMark(r rune) bool {
-	return !(r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '~' || r == '^')
+	return (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && r != '~' && r != '^'
 }
 
 // run is the leading run of digits, or of letters, of s, and the rest.
@@ -505,19 +540,8 @@ func (p *pool) resolve(wanted []string, pins map[string]string) ([]*rpmPackage, 
 			if strings.HasPrefix(req, "rpmlib(") {
 				continue
 			}
-			names := capabilityNames(req)
-			found := false
-			for _, n := range names {
-				if dep, ok := p.provider(n, chosen, pins); ok {
-					take(dep)
-					found = true
-					if strings.HasPrefix(req, "(") {
-						break
-					}
-				}
-			}
 			// A rich dependency can hold a condition no package of the medium meets, which is no fault.
-			if !found && !strings.HasPrefix(req, "(") {
+			if !p.satisfy(req, chosen, pins, take) && !strings.HasPrefix(req, "(") {
 				return nil, fmt.Errorf("%s needs %s, which nothing in the repositories provides", k.name, req)
 			}
 		}
@@ -528,6 +552,22 @@ func (p *pool) resolve(wanted []string, pins map[string]string) ([]*rpmPackage, 
 	}
 	slices.SortFunc(out, func(a, b *rpmPackage) int { return strings.Compare(a.name, b.name) })
 	return out, nil
+}
+
+// satisfy takes a provider of the requirement, of each of its names unless it is a rich dependency,
+// and says whether there was one.
+func (p *pool) satisfy(req string, chosen map[string]*rpmPackage, pins map[string]string, take func(*rpmPackage)) bool {
+	found := false
+	for _, n := range capabilityNames(req) {
+		if dep, ok := p.provider(n, chosen, pins); ok {
+			take(dep)
+			found = true
+			if strings.HasPrefix(req, "(") {
+				break
+			}
+		}
+	}
+	return found
 }
 
 // filelistsPackage is a package's entry of a repository's file lists.
@@ -561,7 +601,7 @@ func (s *Sources) readFilelists(ctx context.Context, repo *rpmRepo, wanted map[s
 	out := map[string]string{}
 	for {
 		tok, err := dec.Token()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return out, nil
 		}
 		if err != nil {
@@ -640,7 +680,7 @@ func writeRepoMetadata(root string, packages []*rpmPackage, filelists map[string
 	primary.WriteString("</metadata>\n")
 	files.WriteString("</filelists>\n")
 	dir := path.Join(root, "repodata")
-	if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // a staging folder the medium is made from
+	if err := os.MkdirAll(dir, publicDir); err != nil {
 		return fmt.Errorf("creating %s: %w", dir, err)
 	}
 	var data strings.Builder
@@ -657,7 +697,7 @@ func writeRepoMetadata(root string, packages []*rpmPackage, filelists map[string
 			return fmt.Errorf("compressing the %s list: %w", m.kind, err)
 		}
 		name := m.kind + ".xml.gz"
-		if err := os.WriteFile(path.Join(dir, name), zipped.Bytes(), 0o644); err != nil { //nolint:gosec // read by the build's package manager
+		if err := os.WriteFile(path.Join(dir, name), zipped.Bytes(), publicFile); err != nil {
 			return fmt.Errorf("writing %s: %w", name, err)
 		}
 		fmt.Fprintf(&data, `  <data type="%s">
@@ -673,7 +713,7 @@ func writeRepoMetadata(root string, packages []*rpmPackage, filelists map[string
 <repomd xmlns="http://linux.duke.edu/metadata/repo" xmlns:rpm="http://linux.duke.edu/metadata/rpm">
   <revision>1</revision>
 ` + data.String() + "</repomd>\n"
-	if err := os.WriteFile(path.Join(dir, "repomd.xml"), []byte(md), 0o644); err != nil { //nolint:gosec // as above
+	if err := os.WriteFile(path.Join(dir, "repomd.xml"), []byte(md), publicFile); err != nil {
 		return fmt.Errorf("writing repomd.xml: %w", err)
 	}
 	return nil

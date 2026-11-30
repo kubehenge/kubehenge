@@ -67,13 +67,16 @@ func (r imageRef) reference() string {
 
 // descriptor is a blob a manifest names.
 type descriptor struct {
-	MediaType string `json:"mediaType"`
-	Digest    string `json:"digest"`
-	Size      int64  `json:"size"`
-	Platform  *struct {
-		OS           string `json:"os"`
-		Architecture string `json:"architecture"`
-	} `json:"platform,omitempty"`
+	MediaType string    `json:"mediaType"`
+	Digest    string    `json:"digest"`
+	Size      int64     `json:"size"`
+	Platform  *platform `json:"platform,omitempty"`
+}
+
+// platform is what a descriptor of an index says its image runs on.
+type platform struct {
+	OS           string `json:"os"`
+	Architecture string `json:"architecture"`
 }
 
 // image is a single-platform image: its manifest as the registry served it, which its digest is
@@ -171,10 +174,7 @@ func (g *registry) get(ctx context.Context, ref imageRef, path, accept string) (
 		if accept != "" {
 			req.Header.Set("Accept", accept)
 		}
-		g.mu.Lock()
-		token := g.tokens[key]
-		g.mu.Unlock()
-		if token != "" {
+		if token := g.bearer(key); token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
 		resp, err := g.http.Do(req)
@@ -183,17 +183,13 @@ func (g *registry) get(ctx context.Context, ref imageRef, path, accept string) (
 		}
 		switch {
 		case resp.StatusCode == http.StatusUnauthorized && attempt == 0:
-			challenge := resp.Header.Get("Www-Authenticate")
+			challenge := resp.Header.Get("WWW-Authenticate")
 			_ = resp.Body.Close()
-			if token, err = g.token(ctx, challenge); err != nil {
-				return nil, fmt.Errorf("%s: %w", address, err)
+			token, terr := g.token(ctx, challenge)
+			if terr != nil {
+				return nil, fmt.Errorf("%s: %w", address, terr)
 			}
-			g.mu.Lock()
-			if g.tokens == nil {
-				g.tokens = map[string]string{}
-			}
-			g.tokens[key] = token
-			g.mu.Unlock()
+			g.keepBearer(key, token)
 		case resp.StatusCode == http.StatusOK:
 			return resp, nil
 		default:
@@ -205,6 +201,23 @@ func (g *registry) get(ctx context.Context, ref imageRef, path, accept string) (
 			return nil, err
 		}
 	}
+}
+
+// bearer is the token kept for a repository, or none.
+func (g *registry) bearer(key string) string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.tokens[key]
+}
+
+// keepBearer keeps a repository's token for the requests after.
+func (g *registry) keepBearer(key, token string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.tokens == nil {
+		g.tokens = map[string]string{}
+	}
+	g.tokens[key] = token
 }
 
 // token answers a registry's Bearer challenge anonymously.

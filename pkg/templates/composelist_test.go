@@ -53,7 +53,7 @@ func layerOf(t *testing.T, files map[string]string) []byte {
 func fakeRegistry(t *testing.T, layers ...[]byte) (*registry, imageRef) {
 	t.Helper()
 	blobs := map[string][]byte{}
-	var descs []descriptor
+	descs := make([]descriptor, 0, len(layers))
 	for _, l := range layers {
 		d := sha256Digest(l)
 		blobs[d] = l
@@ -78,7 +78,7 @@ func fakeRegistry(t *testing.T, layers ...[]byte) (*registry, imageRef) {
 	}
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer anonymous" {
-			w.Header().Set("Www-Authenticate", `Bearer realm="https://`+r.Host+`/token",service="fake",scope="repository:tools:pull"`)
+			w.Header().Set("WWW-Authenticate", `Bearer realm="https://`+r.Host+`/token",service="fake",scope="repository:tools:pull"`)
 			http.Error(w, "unauthorised", http.StatusUnauthorized)
 			return
 		}
@@ -119,6 +119,7 @@ func fakeRegistry(t *testing.T, layers ...[]byte) (*registry, imageRef) {
 }
 
 func TestComposePackagesFromImage(t *testing.T) {
+	t.Parallel()
 	g, ref := fakeRegistry(t,
 		layerOf(t, map[string]string{composeDir + "other.yaml": "packages: [ignored]\n"}),
 		layerOf(t, map[string]string{
@@ -154,6 +155,7 @@ func TestComposePackagesFromImage(t *testing.T) {
 }
 
 func TestImageDigestIsChecked(t *testing.T) {
+	t.Parallel()
 	g, ref := fakeRegistry(t, layerOf(t, map[string]string{"a": "b"}))
 	ref.tag, ref.digest = "", "sha256:"+strings.Repeat("2", 64)
 	if _, err := g.image(context.Background(), ref); err == nil {
@@ -162,6 +164,7 @@ func TestImageDigestIsChecked(t *testing.T) {
 }
 
 func TestComposePackagesMissingInclude(t *testing.T) {
+	t.Parallel()
 	files := map[string]imageFile{composeDir + "a.yaml": {Data: []byte("include: [b.yaml]\n")}}
 	if _, err := composePackages(files, "a.yaml"); err == nil {
 		t.Error("an include the image lacks was accepted")

@@ -273,7 +273,7 @@ func (s *Sources) signedImage(ctx context.Context, img *pinnedImage) (Resolved, 
 			URL:               s.at(dir + "/" + img.file),
 			FileName:          fmt.Sprintf("template-%s-%s.qcow2", img.saveAs, sum[:12]),
 			Checksum:          sum,
-			ChecksumAlgorithm: "sha256",
+			ChecksumAlgorithm: sha256Type,
 		}, nil
 	}
 	return Resolved{}, fmt.Errorf("the publisher keeps %s in none of its folders: %w", img.file, err)

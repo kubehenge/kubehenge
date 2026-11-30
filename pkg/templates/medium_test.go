@@ -42,7 +42,7 @@ func listDir(t *testing.T, fsys *iso9660.FileSystem, dir string) []string {
 	if err != nil {
 		t.Fatalf("%s: %v", dir, err)
 	}
-	var names []string
+	names := make([]string, 0, len(entries))
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
@@ -76,6 +76,7 @@ func k8sHTTP(g *registry, host string) *http.Client {
 }
 
 func TestBuildMedium(t *testing.T) {
+	t.Parallel()
 	g, ref := fakeRegistry(t, layerOf(t, map[string]string{
 		composeDir + "minimal/manifest.yaml": "packages:\n  - kernel\n",
 		"usr/libexec/bootc-base-imagectl":    "#!/bin/sh\n",
@@ -135,10 +136,10 @@ func TestBuildMedium(t *testing.T) {
 		t.Errorf("the medium holds %v, not seven images and their list", images)
 	}
 	if !slices.ContainsFunc(listDir(t, fsys, "/repo/repodata"), func(n string) bool { return strings.EqualFold(n, "filelists.xml.gz") }) {
-		t.Errorf("the medium's repository has no file lists")
+		t.Error("the medium's repository has no file lists")
 	}
 	if !slices.Contains(listDir(t, fsys, "/repo/repodata"), "primary.xml.gz") && !slices.Contains(listDir(t, fsys, "/repo/repodata"), "PRIMARY.XML.GZ") {
-		t.Errorf("the medium's repository has no package list")
+		t.Error("the medium's repository has no package list")
 	}
 	left, err := filepath.Glob(filepath.Join(filepath.Dir(iso), mediumTempPrefix+"*"))
 	if err != nil || len(left) != 0 {
@@ -147,6 +148,7 @@ func TestBuildMedium(t *testing.T) {
 }
 
 func TestBuildMediumFailureLeavesNothing(t *testing.T) {
+	t.Parallel()
 	g, ref := fakeRegistry(t, layerOf(t, map[string]string{composeDir + "minimal/manifest.yaml": "packages:\n  - kernel\n", "usr/libexec/bootc-base-imagectl": "x"}))
 	repo := newFixtureRepo(t, true, fixturePackage{name: "podman", version: "5", release: "1"})
 	plan := &MediumPlan{Repos: []*rpmRepo{repo.repo}, Tools: ref.String(), Compose: "include:\n  - minimal/manifest.yaml\n"}
@@ -163,6 +165,7 @@ func TestBuildMediumFailureLeavesNothing(t *testing.T) {
 }
 
 func TestBuildMediumFailsOnAnImageWithoutASignature(t *testing.T) {
+	t.Parallel()
 	g, ref := fakeRegistry(t, layerOf(t, map[string]string{composeDir + "minimal/manifest.yaml": "packages:\n  - kernel\n", "usr/libexec/bootc-base-imagectl": "x"}))
 	repo := newFixtureRepo(t, true,
 		fixturePackage{name: "podman", version: "5", release: "1", content: "x"},
@@ -188,6 +191,7 @@ func TestBuildMediumFailsOnAnImageWithoutASignature(t *testing.T) {
 }
 
 func TestCheckRoomRefusesWhatDoesNotFit(t *testing.T) {
+	t.Parallel()
 	if _, known := freeSpace(t.TempDir()); !known {
 		t.Skip("free space is not known here")
 	}

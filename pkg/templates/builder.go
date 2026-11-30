@@ -348,13 +348,11 @@ func (b *Builder) Create(ctx context.Context, t *Template) (_ int, err error) {
 		return 0, err
 	}
 	// Made before any VM exists, so that a medium that cannot be made leaves nothing behind.
-	if recipe != nil && recipe.Medium != nil {
-		var done func()
-		if done, err = b.makeMedium(ctx, recipe); err != nil {
-			return 0, err
-		}
-		defer done()
+	done, err := b.makeMedium(ctx, recipe)
+	if err != nil {
+		return 0, err
 	}
+	defer done()
 	image, err := b.Sources.Resolve(withLog(ctx, b.logf), t.Image)
 	if err != nil {
 		return 0, err
@@ -363,21 +361,11 @@ func (b *Builder) Create(ctx context.Context, t *Template) (_ int, err error) {
 	if err != nil {
 		return 0, fmt.Errorf("reading node %s: %w", b.Node, err)
 	}
-	importStorage := node.StorageRef(b.ImportStorage)
-	if err = importStorage.Ping(ctx); err != nil {
-		return 0, fmt.Errorf("reading storage %s: %w", b.ImportStorage, err)
-	}
-	volume := fmt.Sprintf("%s:import/%s", b.ImportStorage, image.FileName)
-	err = b.download(ctx, importStorage, image, volume)
+	volume, forget, err := b.importImage(ctx, node, image)
 	if err != nil {
 		return 0, err
 	}
-	// The template owns a copy of the disk, so the download is only needed while creating it.
-	defer func() {
-		if derr := deleteVolume(context.WithoutCancel(ctx), importStorage, volume); derr != nil {
-			b.logf("could not remove %s: %v", volume, derr)
-		}
-	}()
+	defer forget()
 
 	cluster, err := b.Client.Cluster(ctx)
 	if err != nil {
@@ -1179,7 +1167,7 @@ func (b *Builder) install(ctx context.Context, node *proxmox.Node, vm *proxmox.V
 	if err := growDisk(ctx, vm, recipe); err != nil {
 		return err
 	}
-	if err := b.attachMedium(ctx, node, vm, isoStorage, recipe); err != nil {
+	if err := attachMedium(ctx, node, vm, isoStorage, recipe); err != nil {
 		return err
 	}
 	if err := b.boot(ctx, node, vm, isoStorage, "bake", recipe.UserData); err != nil {

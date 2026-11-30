@@ -287,7 +287,7 @@ func checkScriptPaths(t *testing.T, files map[string]string, dir, script string)
 }
 
 // nodeBootChecks are the checks of the node's own boot, past what the build mode runs first.
-func nodeBootChecks(t *testing.T, recipe *Recipe, m BuildMode, b *Bake, files map[string]string) [][]string {
+func nodeBootChecks(t *testing.T, recipe *Recipe, m BuildMode, b *Bake, _ map[string]string) [][]string {
 	t.Helper()
 	switch m {
 	case ImageMode:

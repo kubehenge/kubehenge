@@ -2,6 +2,7 @@ package templates
 
 import (
 	"fmt"
+	"iter"
 	"path"
 	"slices"
 	"strings"
@@ -11,6 +12,26 @@ import (
 
 // composeDir is where the bootc tools image keeps the manifests bootc-base-imagectl composes from.
 const composeDir = "usr/share/doc/bootc-base-imagectl/manifests/"
+
+// composeFile is the part of a manifest that names packages and the manifests it includes.
+type composeFile struct {
+	Include  []any    `yaml:"include"`
+	Packages []string `yaml:"packages"`
+	X86      []string `yaml:"packages-x86_64"`
+}
+
+// words are the package names the manifest lists.
+func (m *composeFile) words() iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for _, p := range slices.Concat(m.Packages, m.X86) {
+			for word := range strings.FieldsSeq(p) {
+				if !yield(word) {
+					return
+				}
+			}
+		}
+	}
+}
 
 // composePackages lists the packages the manifest at root asks for, with the manifests it includes
 // as the tools image holds them in files, sorted. Excluded packages stay in the list: the build's
@@ -29,18 +50,12 @@ func composePackages(files map[string]imageFile, root string) ([]string, error) 
 		if !ok {
 			return fmt.Errorf("the tools image has no manifest %s", name)
 		}
-		var m struct {
-			Include  []any    `yaml:"include"`
-			Packages []string `yaml:"packages"`
-			X86      []string `yaml:"packages-x86_64"`
-		}
+		var m composeFile
 		if err := yaml.Unmarshal(f.Data, &m); err != nil {
 			return fmt.Errorf("reading the manifest %s: %w", name, err)
 		}
-		for _, p := range slices.Concat(m.Packages, m.X86) {
-			for _, word := range strings.Fields(p) {
-				found[word] = true
-			}
+		for word := range m.words() {
+			found[word] = true
 		}
 		for _, inc := range m.Include {
 			if s, ok := inc.(string); ok {

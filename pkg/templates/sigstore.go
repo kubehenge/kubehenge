@@ -94,7 +94,7 @@ func (s *Sources) fetchCosign(ctx context.Context, name string) error {
 			}
 			return err
 		}
-		f, err := os.OpenFile(name, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o700) //nolint:gosec // a folder of the runner's own
+		f, err := os.OpenFile(name, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, privateDir) //nolint:gosec // a folder of the runner's own
 		if err != nil {
 			return fmt.Errorf("writing cosign: %w", err)
 		}
@@ -121,11 +121,11 @@ func sigstoreRoot(ctx context.Context, s *Sources, cosign, dir string) (string, 
 	tuf := filepath.Join(dir, "tuf")
 	for attempt := 1; ; attempt++ {
 		_ = os.RemoveAll(tuf)
-		if err := os.Mkdir(tuf, 0o700); err != nil {
+		if err := os.Mkdir(tuf, privateDir); err != nil {
 			return "", fmt.Errorf("making cosign's root folder: %w", err)
 		}
 		tctx, cancel := context.WithTimeout(ctx, sigstoreFetchLimit)
-		cmd := exec.CommandContext(tctx, cosign, "initialize")
+		cmd := exec.CommandContext(tctx, cosign, "initialize") //nolint:misspell // the name of cosign's subcommand
 		cmd.Env = append(os.Environ(), "HOME="+dir, "TUF_ROOT="+tuf)
 		var out bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &out
@@ -171,7 +171,7 @@ func findTrustedRoot(tuf, dir string) (string, error) {
 	}
 	root := filepath.Join(dir, "trusted_root.json")
 	line := append(bytes.ReplaceAll(bytes.ReplaceAll(raw, []byte("\r"), nil), []byte("\n"), nil), '\n')
-	if err = os.WriteFile(root, line, 0o600); err != nil {
+	if err = os.WriteFile(root, line, privateFile); err != nil { //nolint:gosec // below the runner's own folder
 		return "", fmt.Errorf("writing the trusted root: %w", err)
 	}
 	return root, nil

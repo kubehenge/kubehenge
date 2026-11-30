@@ -1,14 +1,11 @@
 package templates
 
 import (
-	"encoding/base64"
 	"errors"
 	"fmt"
-	"maps"
 	"net/url"
 	"os"
 	"path"
-	"slices"
 	"strings"
 )
 
@@ -235,22 +232,3 @@ func importUserData(version string) string {
 
 // importFromMedium is images.sh's second argument for taking the images from the medium.
 const importFromMedium = "medium"
-
-// pullUserData is the cloud-config of the booted node that pulls a kubeadm node's images, with the
-// proxy up for the pulls and taken away after them.
-func pullUserData(p *GuestProxy, version string) string {
-	if !p.Configured() {
-		return fmt.Sprintf("#cloud-config\nruncmd:\n  - [%s, %s]\n", imagesPath, version)
-	}
-	const dir = "/run/kubehenge-proxy"
-	var sb strings.Builder
-	sb.WriteString("#cloud-config\nwrite_files:\n")
-	files := proxyFiles(p)
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		content := files[name]
-		fmt.Fprintf(&sb, "  - path: %s\n    permissions: \"0600\"\n    encoding: b64\n    content: %s\n",
-			path.Join(dir, path.Base(name)), base64.StdEncoding.EncodeToString([]byte(content)))
-	}
-	fmt.Fprintf(&sb, "runcmd:\n  - [sh, %s, %s, %s]\n", path.Join(dir, "run.sh"), imagesPath, version)
-	return sb.String()
-}

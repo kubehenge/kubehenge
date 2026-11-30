@@ -55,30 +55,36 @@ func wanted(name string, prefixes []string) bool {
 	return false
 }
 
+// decompress reads a layer as its media type says it is compressed.
+func decompress(mediaType string, in io.Reader) (io.Reader, func(), error) {
+	switch {
+	case strings.HasSuffix(mediaType, "zstd"):
+		z, err := zstd.NewReader(in)
+		if err != nil {
+			return nil, nil, fmt.Errorf("reading zstd: %w", err)
+		}
+		return z, z.Close, nil
+	case strings.HasSuffix(mediaType, "gzip"):
+		z, err := gzip.NewReader(in)
+		if err != nil {
+			return nil, nil, fmt.Errorf("reading gzip: %w", err)
+		}
+		return z, func() {}, nil
+	}
+	return in, func() {}, nil
+}
+
 func (g *registry) layerFiles(ctx context.Context, img *image, layer descriptor, prefixes []string, found, objects map[string]imageFile, links map[string]string) error {
 	pr, pw := io.Pipe()
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	go func() { pw.CloseWithError(g.blob(ctx, img.ref, layer, pw)) }()
 	defer func() { _ = pr.Close() }()
-	var plain io.Reader
-	switch {
-	case strings.HasSuffix(layer.MediaType, "zstd"):
-		z, err := zstd.NewReader(pr)
-		if err != nil {
-			return fmt.Errorf("%s: layer %s: %w", img.ref, layer.Digest, err)
-		}
-		defer z.Close()
-		plain = z
-	case strings.HasSuffix(layer.MediaType, "gzip"):
-		z, err := gzip.NewReader(pr)
-		if err != nil {
-			return fmt.Errorf("%s: layer %s: %w", img.ref, layer.Digest, err)
-		}
-		plain = z
-	default:
-		plain = pr
+	plain, closeLayer, derr := decompress(layer.MediaType, pr)
+	if derr != nil {
+		return fmt.Errorf("%s: layer %s: %w", img.ref, layer.Digest, derr)
 	}
+	defer closeLayer()
 	tr := tar.NewReader(plain)
 	for {
 		h, err := tr.Next()

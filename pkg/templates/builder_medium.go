@@ -27,6 +27,9 @@ func (r *Recipe) drives() string {
 // makeMedium downloads and checks what the recipe's medium holds and packs it into an image on the
 // builder's disk. The returned function removes it again, and a failed build removes it itself.
 func (b *Builder) makeMedium(ctx context.Context, recipe *Recipe) (func(), error) {
+	if recipe == nil || recipe.Medium == nil {
+		return func() {}, nil
+	}
 	dir, err := os.MkdirTemp("", mediumTempPrefix+"*")
 	if err != nil {
 		return nil, fmt.Errorf("making the medium's folder: %w", err)
@@ -46,7 +49,7 @@ func (b *Builder) makeMedium(ctx context.Context, recipe *Recipe) (func(), error
 func mediumName(vm *proxmox.VirtualMachine) string { return fmt.Sprintf(mediumFormat, vm.VMID) }
 
 // attachMedium uploads the medium and attaches it to vm as a CD-ROM.
-func (b *Builder) attachMedium(ctx context.Context, node *proxmox.Node, vm *proxmox.VirtualMachine, isoStorage string, recipe *Recipe) error {
+func attachMedium(ctx context.Context, node *proxmox.Node, vm *proxmox.VirtualMachine, isoStorage string, recipe *Recipe) error {
 	if recipe.Medium == nil {
 		return nil
 	}
@@ -83,4 +86,22 @@ func sweepMedia(olderThan time.Duration, now time.Time) {
 			_ = os.RemoveAll(f)
 		}
 	}
+}
+
+// importImage downloads the image into the import storage. The returned function removes it again:
+// the template owns a copy of the disk, so the download is only needed while creating it.
+func (b *Builder) importImage(ctx context.Context, node *proxmox.Node, image Resolved) (string, func(), error) {
+	importStorage := node.StorageRef(b.ImportStorage)
+	if err := importStorage.Ping(ctx); err != nil {
+		return "", nil, fmt.Errorf("reading storage %s: %w", b.ImportStorage, err)
+	}
+	volume := fmt.Sprintf("%s:import/%s", b.ImportStorage, image.FileName)
+	if err := b.download(ctx, importStorage, image, volume); err != nil {
+		return "", nil, err
+	}
+	return volume, func() {
+		if derr := deleteVolume(context.WithoutCancel(ctx), importStorage, volume); derr != nil {
+			b.logf("could not remove %s: %v", volume, derr)
+		}
+	}, nil
 }

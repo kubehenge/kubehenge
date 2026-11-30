@@ -1,7 +1,6 @@
 package templates
 
 import (
-	"encoding/base64"
 	"os"
 	"path"
 	"slices"
@@ -107,29 +106,6 @@ func TestBakeWithProxy(t *testing.T) {
 	}
 }
 
-func TestPullUserData(t *testing.T) {
-	t.Parallel()
-	if got, want := pullUserData(nil, "v1.37.1"), "#cloud-config\nruncmd:\n  - ["+imagesPath+", v1.37.1]\n"; got != want {
-		t.Errorf("without a proxy: %q, want %q", got, want)
-	}
-	if got := pullUserData(&GuestProxy{}, "v1.37.1"); got != pullUserData(nil, "v1.37.1") {
-		t.Errorf("an empty proxy: %q", got)
-	}
-	with := pullUserData(&GuestProxy{URL: testProxy}, "v1.37.1")
-	if pullUserData(&GuestProxy{URL: testProxy}, "v1.37.1") != with {
-		t.Error("the cloud-config differs between renders")
-	}
-	if !strings.Contains(with, "/run/kubehenge-proxy/up.sh") || !strings.Contains(with, "/run/kubehenge-proxy/down.sh") {
-		t.Errorf("scripts missing:\n%s", with)
-	}
-	if strings.Contains(with, "s3cret") {
-		t.Error("the credentials are in the cloud-config unencoded")
-	}
-	if strings.Contains(with, "ca.crt") {
-		t.Error("an authority is written without one given")
-	}
-}
-
 func TestProxyRefusesLineBreaks(t *testing.T) {
 	t.Parallel()
 	// An image-mode bake has no proxy in its VM: its runner downloads (medium.go).
@@ -176,25 +152,6 @@ func TestProxyFromEnvironment(t *testing.T) {
 	t.Setenv(CAFileEnv, ca+".missing")
 	if _, err = ProxyFromEnvironment(); err == nil {
 		t.Error("a missing authority file was ignored")
-	}
-}
-
-func TestPullUserDataFilesDecode(t *testing.T) {
-	t.Parallel()
-	ud := pullUserData(&GuestProxy{URL: testProxy, CABundle: "PEM"}, "v1.37.1")
-	var encoded []string
-	for line := range strings.SplitSeq(ud, "\n") {
-		if content, ok := strings.CutPrefix(strings.TrimSpace(line), "content: "); ok {
-			encoded = append(encoded, content)
-		}
-	}
-	if len(encoded) != 4 {
-		t.Fatalf("%d files, want run.sh, down.sh, up.sh and ca.crt", len(encoded))
-	}
-	for _, e := range encoded {
-		if _, err := base64.StdEncoding.DecodeString(e); err != nil {
-			t.Errorf("%v", err)
-		}
 	}
 }
 
@@ -325,14 +282,6 @@ func TestBakeTrustsTheSiteCAWithoutAProxy(t *testing.T) {
 				}
 			}
 		}
-	}
-}
-
-func TestPullUserDataTrustsTheSiteCAWithoutAProxy(t *testing.T) {
-	t.Parallel()
-	got := pullUserData(&GuestProxy{CABundle: "PEM"}, "v1.37.1")
-	if !strings.Contains(got, "/run/kubehenge-proxy/ca.crt") || !strings.Contains(got, "/run/kubehenge-proxy/run.sh") {
-		t.Errorf("the authority is not written:\n%s", got)
 	}
 }
 

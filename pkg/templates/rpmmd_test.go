@@ -24,7 +24,7 @@ type fixturePackage struct {
 	content                   string
 }
 
-func (f fixturePackage) xml(sum string) string {
+func (f *fixturePackage) xml(sum string) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, `<package type="rpm"><name>%s</name><arch>x86_64</arch><version epoch="0" ver="%s" rel="%s"/>`, f.name, f.version, f.release)
 	fmt.Fprintf(&sb, `<checksum type="sha256" pkgid="YES">%s</checksum><size package="%d" installed="1" archive="1"/>`, sum, len(f.content))
@@ -72,7 +72,8 @@ func newFixtureRepo(t *testing.T, signed bool, packages ...fixturePackage) *fixt
 	files := map[string][]byte{}
 	var primary bytes.Buffer
 	primary.WriteString(`<?xml version="1.0"?><metadata xmlns="http://linux.duke.edu/metadata/common" xmlns:rpm="http://linux.duke.edu/metadata/rpm">`)
-	for _, p := range packages {
+	for i := range packages {
+		p := &packages[i]
 		rpm := []byte(p.content)
 		files[fmt.Sprintf("/Packages/%s-%s-%s.x86_64.rpm", p.name, p.version, p.release)] = rpm
 		primary.WriteString(p.xml(sha256Hex(rpm)))
@@ -81,7 +82,8 @@ func newFixtureRepo(t *testing.T, signed bool, packages ...fixturePackage) *fixt
 	// The publisher's file lists, each package's entry named by its checksum as pkgid.
 	var lists bytes.Buffer
 	lists.WriteString(`<?xml version="1.0"?><filelists xmlns="http://linux.duke.edu/metadata/filelists">`)
-	for _, p := range packages {
+	for i := range packages {
+		p := &packages[i]
 		fmt.Fprintf(&lists, `<package pkgid="%s" name="%s" arch="x86_64"><version epoch="0" ver="%s" rel="%s"/>`, sha256Hex([]byte(p.content)), p.name, p.version, p.release)
 		for _, file := range p.files {
 			fmt.Fprintf(&lists, "<file>%s</file>", file)
@@ -136,7 +138,7 @@ func poolOf(t *testing.T, repo *fixtureRepo) *pool {
 }
 
 func names(pkgs []*rpmPackage) string {
-	var out []string
+	out := make([]string, 0, len(pkgs))
 	for _, p := range pkgs {
 		out = append(out, p.name+"-"+p.version)
 	}
@@ -144,6 +146,7 @@ func names(pkgs []*rpmPackage) string {
 }
 
 func TestResolveNewestAndDependencies(t *testing.T) {
+	t.Parallel()
 	repo := newFixtureRepo(t, true,
 		fixturePackage{name: "app", version: "1.9", release: "1", requires: []string{"libx.so.1()(64bit)", "rpmlib(PayloadIsZstd)", "/usr/bin/tool"}},
 		fixturePackage{name: "app", version: "1.10", release: "1", requires: []string{"libx.so.1()(64bit)", "rpmlib(PayloadIsZstd)", "/usr/bin/tool"}},
@@ -160,6 +163,7 @@ func TestResolveNewestAndDependencies(t *testing.T) {
 }
 
 func TestResolvePinnedVersion(t *testing.T) {
+	t.Parallel()
 	repo := newFixtureRepo(t, false,
 		fixturePackage{name: "kubelet", version: "1.35.1", release: "1"},
 		fixturePackage{name: "kubelet", version: "1.35.2", release: "1"},
@@ -174,6 +178,7 @@ func TestResolvePinnedVersion(t *testing.T) {
 }
 
 func TestResolveMissingProvider(t *testing.T) {
+	t.Parallel()
 	repo := newFixtureRepo(t, false,
 		fixturePackage{name: "app", version: "1", release: "1", requires: []string{"libgone.so.1()(64bit)"}},
 	)
@@ -186,6 +191,7 @@ func TestResolveMissingProvider(t *testing.T) {
 }
 
 func TestResolveRichDependency(t *testing.T) {
+	t.Parallel()
 	repo := newFixtureRepo(t, false,
 		fixturePackage{name: "app", version: "1", release: "1", requires: []string{"(libx >= 2 or liby)", "(policy if selinux)"}},
 		fixturePackage{name: "libx", version: "2", release: "1"},
@@ -201,6 +207,7 @@ func TestResolveRichDependency(t *testing.T) {
 }
 
 func TestRepositorySignatureIsChecked(t *testing.T) {
+	t.Parallel()
 	repo := newFixtureRepo(t, true, fixturePackage{name: "app", version: "1", release: "1"})
 	src := &Sources{HTTP: http.DefaultClient}
 	if _, err := src.readRepo(context.Background(), repo.repo); err != nil {
@@ -214,6 +221,7 @@ func TestRepositorySignatureIsChecked(t *testing.T) {
 }
 
 func TestMetadataChecksumIsChecked(t *testing.T) {
+	t.Parallel()
 	repo := newFixtureRepo(t, false, fixturePackage{name: "app", version: "1", release: "1"})
 	repo.badPrimary = true
 	if _, err := (&Sources{HTTP: http.DefaultClient}).readRepo(context.Background(), repo.repo); err == nil {
@@ -222,6 +230,7 @@ func TestMetadataChecksumIsChecked(t *testing.T) {
 }
 
 func TestPackageChecksumIsChecked(t *testing.T) {
+	t.Parallel()
 	repo := newFixtureRepo(t, false, fixturePackage{name: "app", version: "1", release: "1", content: "rpm"})
 	src := &Sources{HTTP: http.DefaultClient}
 	pkgs, err := src.readRepo(context.Background(), repo.repo)
@@ -232,7 +241,7 @@ func TestPackageChecksumIsChecked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer dst.Close()
+	defer func() { _ = dst.Close() }()
 	if err = src.download(context.Background(), pkgs[0], dst); err != nil {
 		t.Fatalf("a package: %v", err)
 	}
@@ -248,6 +257,7 @@ func TestPackageChecksumIsChecked(t *testing.T) {
 }
 
 func TestWriteRepoMetadataReadsBack(t *testing.T) {
+	t.Parallel()
 	repo := newFixtureRepo(t, false,
 		fixturePackage{name: "app", version: "1", release: "1", requires: []string{"libx"}, content: "rpm"},
 		fixturePackage{name: "libx", version: "2", release: "1", content: "rpm"},
@@ -265,7 +275,7 @@ func TestWriteRepoMetadataReadsBack(t *testing.T) {
 	if err = writeRepoMetadata(root, pkgs, lists); err != nil {
 		t.Fatal(err)
 	}
-	primary, err := os.ReadFile(filepath.Join(root, "repodata", "primary.xml.gz"))
+	primary, err := os.ReadFile(filepath.Join(root, "repodata", "primary.xml.gz")) //nolint:gosec // the test's own folder
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,6 +292,7 @@ func TestWriteRepoMetadataReadsBack(t *testing.T) {
 }
 
 func TestFilelistsKeepOnlyThePackagesKept(t *testing.T) {
+	t.Parallel()
 	repo := newFixtureRepo(t, false,
 		fixturePackage{name: "bash", version: "5", release: "1", files: []string{"/bin/sh", "/usr/bin/bash"}, content: "bash rpm"},
 		fixturePackage{name: "other", version: "1", release: "1", files: []string{"/usr/bin/other"}, content: "other rpm"},
@@ -300,7 +311,7 @@ func TestFilelistsKeepOnlyThePackagesKept(t *testing.T) {
 	if err = writeRepoMetadata(root, kept, lists); err != nil {
 		t.Fatal(err)
 	}
-	zipped, err := os.ReadFile(filepath.Join(root, "repodata", "filelists.xml.gz"))
+	zipped, err := os.ReadFile(filepath.Join(root, "repodata", "filelists.xml.gz")) //nolint:gosec // the test's own folder
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +330,7 @@ func TestFilelistsKeepOnlyThePackagesKept(t *testing.T) {
 	if strings.Contains(text, "other") || !strings.Contains(text, `packages="1"`) {
 		t.Errorf("the medium's file lists hold a package that was not kept: %s", text)
 	}
-	md, err := os.ReadFile(filepath.Join(root, "repodata", "repomd.xml"))
+	md, err := os.ReadFile(filepath.Join(root, "repodata", "repomd.xml")) //nolint:gosec // the test's own folder
 	if err != nil || !strings.Contains(string(md), `<data type="filelists">`) || !strings.Contains(string(md), sha256Hex(zipped)) {
 		t.Errorf("repomd.xml does not sum the file lists: %s %v", md, err)
 	}
@@ -331,6 +342,7 @@ func TestFilelistsKeepOnlyThePackagesKept(t *testing.T) {
 }
 
 func TestFilelistsChecksumIsChecked(t *testing.T) {
+	t.Parallel()
 	repo := newFixtureRepo(t, false, fixturePackage{name: "app", version: "1", release: "1", content: "rpm"})
 	src := &Sources{HTTP: http.DefaultClient}
 	pkgs, err := src.readRepo(context.Background(), repo.repo)
@@ -344,12 +356,20 @@ func TestFilelistsChecksumIsChecked(t *testing.T) {
 }
 
 func TestRpmvercmp(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		a, b string
 		want int
 	}{
-		{"1.10", "1.9", 1}, {"1.0", "1.0", 0}, {"1.0a", "1.0", 1}, {"1.0~rc1", "1.0", -1},
-		{"1.0^git1", "1.0", 1}, {"2", "10", -1}, {"1.0", "1.0.1", -1}, {"a", "1", -1}, {"007", "7", 0},
+		{"1.10", "1.9", 1},
+		{"1.0", "1.0", 0},
+		{"1.0a", "1.0", 1},
+		{"1.0~rc1", "1.0", -1},
+		{"1.0^git1", "1.0", 1},
+		{"2", "10", -1},
+		{"1.0", "1.0.1", -1},
+		{"a", "1", -1},
+		{"007", "7", 0},
 	} {
 		if got := rpmvercmp(c.a, c.b); got != c.want {
 			t.Errorf("rpmvercmp(%q, %q) = %d, want %d", c.a, c.b, got, c.want)
