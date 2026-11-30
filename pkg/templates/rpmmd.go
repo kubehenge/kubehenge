@@ -424,7 +424,7 @@ type pool struct {
 func newPool(packages []*rpmPackage) *pool {
 	p := &pool{byName: map[string][]*rpmPackage{}, providers: map[string][]*rpmPackage{}}
 	for _, k := range packages {
-		if k.arch != "x86_64" && k.arch != "noarch" {
+		if !strings.HasPrefix(k.arch, "x86_64") && k.arch != "noarch" {
 			continue
 		}
 		p.byName[k.name] = append(p.byName[k.name], k)

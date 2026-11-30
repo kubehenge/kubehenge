@@ -444,6 +444,20 @@ func (b *builderFlags) idRange() error {
 	return nil
 }
 
+// refuseNetwork says why the build network flags do not apply to a build that has no network,
+// instead of ignoring them.
+func (b *builderFlags) refuseNetwork(cmd *cobra.Command, d templates.Distribution, os templates.NodeOS) error {
+	if !templates.BuildsOffline(d, os) {
+		return nil
+	}
+	for _, name := range []string{"bridge", "vlan", "build-address", "build-gateway", "build-dns"} {
+		if cmd.Flags().Changed(name) {
+			return fmt.Errorf("--%s sets the network of a build, and a %s template on %s builds with no network: the runner downloads what it needs and attaches it as a medium. Only Talos builds use a network", name, d, os.Family)
+		}
+	}
+	return nil
+}
+
 // connect signs the builder in, with its log on the command's standard error.
 func (b *builderFlags) connect(cmd *cobra.Command, conn *pve.Config) (*templates.Builder, error) {
 	// Cobra's required check passes --node "", which would reach the API as /nodes//.
@@ -525,6 +539,9 @@ The API token is read from --token-file or KUBEHENGE_PROXMOX_TOKEN.`,
 			req.Distribution = templates.Distribution(args[0])
 			t, err := planSigned(cmd, &req)
 			if err != nil {
+				return err
+			}
+			if err = flags.refuseNetwork(cmd, req.Distribution, req.NodeOS); err != nil {
 				return err
 			}
 			builder, err := flags.connect(cmd, conn)

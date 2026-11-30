@@ -84,6 +84,20 @@ func (m BuildMode) String() string {
 	return fmt.Sprintf("BuildMode(%d)", m)
 }
 
+// BuildsOffline says the build of the distribution on the node OS runs in a VM with no network
+// device, which installs from the medium the runner made. Talos and the transactional releases
+// build with a network.
+func BuildsOffline(d Distribution, o NodeOS) bool {
+	if d == Talos {
+		return false
+	}
+	if o.Base() == (NodeOS{}) {
+		o = DefaultNodeOS
+	}
+	_, r, err := ReleaseOf(o.Base())
+	return err == nil && r.Mode == ImageMode
+}
+
 // Release is one release of a family that templates are made of.
 type Release struct {
 	// Name is the release in the nodeOS variable, such as 10.
