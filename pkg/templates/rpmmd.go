@@ -27,6 +27,13 @@ type rpmRepo struct {
 	// own signature is checked by the build's package manager against it.
 	key          string
 	fingerprints []string
+	// keyName names the key's file in the medium, id when empty.
+	keyName string
+	// fallback is where the repository moves once its publisher drops url, which is tried when url
+	// answers 404.
+	fallback string
+	// only limits the packages taken from it.
+	only []string
 	// signedMetadata makes repomd.xml's detached signature, repomd.xml.asc, a requirement.
 	signedMetadata bool
 }
@@ -94,6 +101,10 @@ type repomd struct {
 func (s *Sources) readRepo(ctx context.Context, repo *rpmRepo) ([]*rpmPackage, error) {
 	base := strings.TrimSuffix(repo.url, "/") + "/"
 	md, err := s.get(ctx, base+"repodata/repomd.xml")
+	if _, gone := errors.AsType[absentError](err); gone && repo.fallback != "" {
+		repo.url, repo.fallback = repo.fallback, ""
+		return s.readRepo(ctx, repo)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("repository %s: %w", repo.id, err)
 	}
@@ -125,7 +136,11 @@ func (s *Sources) readRepo(ctx context.Context, repo *rpmRepo) ([]*rpmPackage, e
 		if got := sha256Hex(compressed); got != strings.TrimSpace(d.Checksum.Sum) {
 			return nil, fmt.Errorf("repository %s: primary.xml is %s, repomd.xml says %s", repo.id, got, strings.TrimSpace(d.Checksum.Sum))
 		}
-		return parsePrimary(repo, compressed)
+		pkgs, err := parsePrimary(repo, compressed)
+		if err != nil || len(repo.only) == 0 {
+			return pkgs, err
+		}
+		return slices.DeleteFunc(pkgs, func(p *rpmPackage) bool { return !slices.Contains(repo.only, p.name) }), nil
 	}
 	return nil, fmt.Errorf("repository %s: repomd.xml lists no primary metadata", repo.id)
 }
