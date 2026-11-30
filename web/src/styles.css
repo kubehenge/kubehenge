@@ -2708,7 +2708,7 @@ fieldset.choices .check {
 
 /* Beside the rail the table has about 700px at 1024: the distribution folds away, the Kubernetes
    column keeping the version. Under 640px each row is a grid and shows everything. */
-@container fleet (640px <= width < 860px) {
+@container fleet (640px <= width < 1000px) {
   .fleet-table .fleet-dist {
     display: none;
   }
@@ -2718,7 +2718,14 @@ fieldset.choices .check {
   }
 
   .fleet-table :is(th, td) {
-    padding-inline: 8px;
+    padding-inline: 6px;
+  }
+}
+
+/* With the runs drawer open beside the rail the table has about 650px: the hosts give way, as the endpoint does. */
+@container fleet (640px <= width < 680px) {
+  .fleet-table :is(th, td).fleet-hosts {
+    display: none;
   }
 }
 
@@ -4081,11 +4088,10 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
     white-space: nowrap;
   }
 
-  /* The nodes' requests wrap under their figures, so Kubelet and Up stay in the card. */
+  /* A backup's outcome and the nodes' requests wrap under their figures, so every column stays in the card. */
+  .grid.stack-wide.backups td > .hint,
   .grid.stack-wide.nodes-table td > .hint,
-  .grid.stack-wide.nodes-table .use + .hint,
-  /* A backup's outcome and its errors are sentences, so they wrap and the table fits its card. */
-  .grid.stack-wide.backups td > .hint {
+  .grid.stack-wide.nodes-table .use + .hint {
     white-space: normal;
   }
 }
