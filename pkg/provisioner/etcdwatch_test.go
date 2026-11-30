@@ -446,3 +446,17 @@ func TestManagementEtcd(t *testing.T) {
 		}
 	}
 }
+
+func TestUnansweringNodeIsNeverReady(t *testing.T) {
+	r := RebootReadiness{Ready: true, Nodes: []RebootAnswer{{Node: "pve1", Ready: true}, {Node: "pve3", Ready: true}}}
+	r.Unanswering([]string{"pve3"})
+	if r.Ready || r.Blocker == "" {
+		t.Errorf("the whole is %+v, want it held back by pve3", r)
+	}
+	if got := r.For("pve3"); got.Ready || !got.Unknown || got.Blocker == "" {
+		t.Errorf("pve3 is %+v, want unknown and not ready", got)
+	}
+	if got := r.For("pve1"); !got.Ready || got.Unknown {
+		t.Errorf("pve1 is %+v, want it untouched", got)
+	}
+}

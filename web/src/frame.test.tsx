@@ -79,7 +79,7 @@ describe("the shell", () => {
 
   it("shows each fault on one line, three at most, with its steps behind Fix", async () => {
     window.history.replaceState(null, "", "/");
-    const tokens = ["a", "b", "c", "d", "e"].map((n) => ({ name: n, problem: `Token ${n}`, message: "No access." }));
+    const tokens = ["a", "b", "c", "d", "e"].map((n) => ({ name: n, problem: "Refused", message: "No access." }));
     fakeServer(
       routes({
         "GET /api/setup/health": {
@@ -91,11 +91,15 @@ describe("the shell", () => {
     render(<App />);
     const list = await screen.findByRole("list", { name: "Problems" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(4);
-    expect(within(list).queryByText("Create the token again.")).not.toBeInTheDocument();
+    expect(
+      within(list).queryByText("Create the token again in Proxmox VE, then give it to Kubehenge."),
+    ).not.toBeInTheDocument();
     for (const b of within(list).getAllByRole("button", { name: "Fix" }).slice(0, 1)) {
       fireEvent.click(b);
     }
-    expect(within(list).getByText("Create the token again.")).toBeInTheDocument();
+    expect(
+      within(list).getByText("Create the token again in Proxmox VE, then give it to Kubehenge."),
+    ).toBeInTheDocument();
     await user.click(within(list).getByRole("button", { name: "2 more" }));
     expect(within(list).getAllByRole("button", { name: "Fix" })).toHaveLength(5);
   });

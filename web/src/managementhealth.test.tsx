@@ -7,7 +7,7 @@ import type { ManagementHealth } from "./types";
 
 // fix opens the steps of every fault, which a line keeps behind its Fix button.
 function fix(): void {
-  for (const b of screen.getAllByRole("button", { name: "Fix" })) {
+  for (const b of screen.getAllByRole("button", { name: /^(?:Fix|Details)$/u })) {
     fireEvent.click(b);
   }
 }

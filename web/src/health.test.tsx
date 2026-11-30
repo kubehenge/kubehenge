@@ -195,7 +195,7 @@ async function lineOf(title: string): Promise<HTMLElement> {
 
 async function fault(user: ReturnType<typeof userEvent.setup>, title: string): Promise<BoundFunctions<typeof queries>> {
   const item = await lineOf(title);
-  await user.click(within(item).getByRole("button", { name: "Fix" }));
+  await user.click(within(item).getByRole("button", { name: /^(?:Fix|Details)$/u }));
   return within(item);
 }
 

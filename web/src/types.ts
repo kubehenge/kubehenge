@@ -1444,6 +1444,8 @@ export interface RebootAnswer {
   blocker?: string;
   /** A degraded cluster that does not hold this node back. */
   note?: string;
+  /** The node does not answer, so nothing is known of what its reboot would break. */
+  unknown?: boolean;
 }
 
 /** Whether Proxmox VE nodes may be rebooted: the whole, and each node by itself. */

@@ -1,6 +1,7 @@
 import { useId, useState, type JSX } from "react";
 
 import { api } from "./api";
+import { nodeCommand } from "./offline-nodes";
 import type { Cluster, ClusterClass, HARule, HARules, PveNode, Storage } from "./types";
 import {
   Detail,
@@ -127,7 +128,7 @@ export const nodeNote = (n: PveNode): string => {
  */
 export const nodeAdvice = (node: string, reason: string): string =>
   reason.includes("certificate verify failed")
-    ? `Run pvecm updatecerts --force on ${node}, then restart pveproxy.`
+    ? `Run ${nodeCommand} on ${node}.`
     : `Check that ${node} answers the other nodes.`;
 
 export const nodeFault = (node: string, reason: string | undefined): string | undefined =>

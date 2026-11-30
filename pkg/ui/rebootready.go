@@ -51,7 +51,15 @@ func (s *Server) rebootReadiness(ctx context.Context, kube client.Client) (provi
 	if err != nil {
 		return provisioner.RebootReadiness{}, err //nolint:wrapcheck // names what it read
 	}
-	return provisioner.ReadyForReboot(record, found, &management, s.now()), nil
+	readiness := provisioner.ReadyForReboot(record, found, &management, s.now())
+	if reach := s.proxmoxReach(ctx, kube); reach != nil {
+		silent := make([]string, len(reach.Unreachable))
+		for i, n := range reach.Unreachable {
+			silent[i] = n.Node
+		}
+		readiness.Unanswering(silent)
+	}
+	return readiness, nil
 }
 
 // managementHosts are the Proxmox VE nodes the management cluster's VMs take in turn.
