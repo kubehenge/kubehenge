@@ -96,11 +96,9 @@ func (g *registry) layerFiles(ctx context.Context, img *image, layer descriptor,
 			return fmt.Errorf("%s: layer %s: %w", img.ref, layer.Digest, err)
 		}
 		name := strings.TrimPrefix(h.Name, "./")
-		// The names become paths on the medium, so one that climbs out of the image is skipped.
-		if !filepath.IsLocal(name) {
-			continue
-		}
 		switch {
+		case !filepath.IsLocal(name):
+			// The names become paths on the medium, so one that climbs out of the image is skipped.
 		case h.Typeflag == tar.TypeLink && wanted(name, prefixes):
 			links[name] = strings.TrimPrefix(h.Linkname, "./")
 		case h.Typeflag == tar.TypeReg && h.Size <= maxImageFile && (wanted(name, prefixes) || strings.HasPrefix(name, ostreeObjects)):

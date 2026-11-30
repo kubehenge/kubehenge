@@ -57,11 +57,9 @@ test("upgrades a cluster through Add to plan and Review plan", async ({ page, pr
   await staged.getByRole("button", { name: "Review plan" }).click();
   const review = page.getByRole("dialog", { name: "Review plan" });
   await expect(review.getByRole("row", { name: /Kubernetes version v1.37.1\+rke2r1 v1.37.2\+rke2r1/u })).toBeVisible();
-  // Replacing nodes goes ahead once the admin accepts the risk.
-  const risks = review.getByLabel("Accept the risks");
-  if ((await risks.count()) > 0) {
-    await risks.check();
-  }
+  // The demo's webhook is a risk, and the upgrade goes ahead once the admin accepts it. The box shows
+  // only after the server's checks, so the flow waits for it.
+  await review.getByLabel("Accept the risks").check();
 
   const patch = sent(page, "PATCH", "/api/clusters/clusters/web");
   await review.getByRole("button", { name: "Apply" }).click();
