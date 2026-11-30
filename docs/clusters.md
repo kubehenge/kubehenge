@@ -2106,6 +2106,7 @@ kubehenge cluster delete web --yes
 - Neither the password nor the token shows in a process list.
 - `--ca <file>` names the CA of the interface's certificate where the system does not trust it. A certificate that either vouches for is trusted. In the appliance the login trusts the served certificate without `--ca`.
 - The login, with its session or token, is kept in `kubehenge/login.json` in the user's config folder (`~/.config` on Linux), readable by that user alone. `KUBEHENGE_LOGIN_FILE` names another file.
+- One login covers every command the interface offers: `cluster`, `appliance`, `diagnose`, `template` and `release`. Without a login, `template` takes a Proxmox VE API token and `release` and `template delete` take `KUBECONFIG`, as on the appliance and in automation. Their errors then name `kubehenge login` first.
 - A cluster is found by its name. `-n` names its namespace where more than one has a cluster of that name.
 - Any HTTP client can do the same: send `Authorization: PVEAPIToken=<user>@<realm>!<name>=<secret>` to the interface's `/api/clusters`.
 

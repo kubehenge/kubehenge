@@ -32,8 +32,12 @@ func newTemplateCommand(conn *pve.Config) *cobra.Command {
 		Short: "Manage the VM templates clusters are cloned from",
 		Long: `Manage the VM templates clusters are cloned from.
 
-The commands reach the Proxmox VE API with a token from --token-file or KUBEHENGE_PROXMOX_TOKEN,
-written as user@realm!name=secret. They do not use "kubehenge login".`,
+Signed in with "kubehenge login", every command but one goes through the interface, as its pages
+do, so its rights and checks apply and no token or kubeconfig is needed. Without a login, or with a
+flag the interface has no counterpart for (named in each command's help), a command reaches the
+Proxmox VE API with a token from --token-file or KUBEHENGE_PROXMOX_TOKEN, written as
+user@realm!name=secret, and reads the management cluster from KUBECONFIG. Use that where the
+appliance is not reachable, and in automation. "kubehenge logout" goes back to it.`,
 	}
 	proxmoxFlags(cmd.PersistentFlags(), conn)
 	var tokenFile string
@@ -52,7 +56,7 @@ written as user@realm!name=secret. They do not use "kubehenge login".`,
 
 func connect(conn *pve.Config) (*templates.Builder, error) {
 	if conn.Token == "" {
-		return nil, errors.New("give a Proxmox VE API token, user@realm!name=secret, in --token-file or KUBEHENGE_PROXMOX_TOKEN")
+		return nil, errors.New("not signed in and no Proxmox VE API token: run kubehenge login <url>, or give a token, user@realm!name=secret, in --token-file or KUBEHENGE_PROXMOX_TOKEN")
 	}
 	api, err := pve.Connect(*conn)
 	if err != nil {
@@ -121,8 +125,22 @@ func newTemplateListCommand(conn *pve.Config) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List Kubehenge's templates in the template pool",
-		Args:  noArgs,
+		Long: `List Kubehenge's templates in the template pool.
+
+Signed in, the interface lists them. --pool takes the direct way, which needs a Proxmox VE API token.`,
+		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := viaLogin(cmd, "pool")
+			if err != nil {
+				return err
+			}
+			if c != nil {
+				view, listErr := listInterfaceTemplates(cmd.Context(), c)
+				if listErr != nil {
+					return listErr
+				}
+				return printInterfaceTemplates(cmd, view.Templates)
+			}
 			b, err := connect(conn)
 			if err != nil {
 				return err
@@ -188,7 +206,11 @@ A build that a cluster's machines are cloned from is refused, as in the interfac
 clusters. Deleting it would replace their nodes at once, outside their upgrade windows. Those
 clusters are read from the management cluster KUBECONFIG points at. For a broken build,
 --roll-clusters deletes it anyway and replaces those clusters' nodes now with clones of the build
-before it. The last build of a template is never deleted while a cluster runs it.`,
+before it. The last build of a template is never deleted while a cluster runs it.
+
+Signed in, the interface deletes and applies the same checks, naming the clusters, and no
+kubeconfig is needed. --roll-clusters and --pool take the direct way, with a Proxmox VE API token
+and KUBECONFIG.`,
 		Args:      argsSay(cobra.ExactArgs(1), distributionArg),
 		ValidArgs: templates.DistributionNames(),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -196,6 +218,15 @@ before it. The last build of a template is never deleted while a cluster runs it
 			t, err := templates.Plan(&req)
 			if err != nil {
 				return fmt.Errorf("the template: %w", err)
+			}
+			var deleted int
+			c, err := viaLogin(cmd, "roll-clusters", "pool")
+			if err != nil {
+				return err
+			}
+			if c != nil {
+				deleted, err = deleteViaInterface(cmd, c, &t, build)
+				return reportNoneDeleted(cmd, &t, deleted, err)
 			}
 			b, err := connect(conn)
 			if err != nil {
@@ -209,16 +240,8 @@ before it. The last build of a template is never deleted while a cluster runs it
 				}
 				return buildUsers(cmd.Context(), classNamespace, list, facts)
 			}
-			deleted, err := deleteTemplate(cmd, b, &t, build, deleteChecks{users: users, roll: roll})
-			if err != nil {
-				return fmt.Errorf("deleting template %s: %w", t.LineName, err)
-			}
-			if deleted == 0 {
-				if _, err = fmt.Fprintf(cmd.ErrOrStderr(), "no template carries the tags %s\n", strings.Join(t.Tags, ";")); err != nil {
-					return fmt.Errorf("writing the result: %w", err)
-				}
-			}
-			return nil
+			deleted, err = deleteTemplate(cmd, b, &t, build, deleteChecks{users: users, roll: roll})
+			return reportNoneDeleted(cmd, &t, deleted, err)
 		},
 	}
 	f := cmd.Flags()
@@ -230,6 +253,19 @@ before it. The last build of a template is never deleted while a cluster runs it
 	f.BoolVar(&roll, "roll-clusters", false, "delete builds that clusters run too, replacing their nodes now with clones of the build before, outside their upgrade windows")
 	poolFlag(cmd, &pool, "pool the template is in, or empty to look in every pool")
 	return cmd
+}
+
+// reportNoneDeleted ends a delete: its error, else a word that nothing matched.
+func reportNoneDeleted(cmd *cobra.Command, t *templates.Template, deleted int, err error) error {
+	if err != nil {
+		return fmt.Errorf("deleting template %s: %w", t.LineName, err)
+	}
+	if deleted == 0 {
+		if _, err = fmt.Fprintf(cmd.ErrOrStderr(), "no template carries the tags %s\n", strings.Join(t.Tags, ";")); err != nil {
+			return fmt.Errorf("writing the result: %w", err)
+		}
+	}
+	return nil
 }
 
 var distributionArg = "give the distribution: " + joinList(templates.DistributionNames(), "or")
@@ -541,11 +577,17 @@ and images this command downloaded and checked, which the VM reads from a disk o
 no network device. A Talos template's VM writes the pinned image and must reach the registries,
 through DHCP or the --build-address network.
 
-The API token is read from --token-file or KUBEHENGE_PROXMOX_TOKEN.`,
+Signed in, the interface builds it, as its Administration page does, and the command follows the
+build to its end. Ending the command leaves the build running there. --pool, --vm-id-range,
+--keep-on-failure and several nodes in --node take the direct way. That reads the API token from
+--token-file or KUBEHENGE_PROXMOX_TOKEN.`,
 		Args:      argsSay(cobra.ExactArgs(1), distributionArg),
 		ValidArgs: templates.DistributionNames(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			req.Distribution = templates.Distribution(args[0])
+			if done, err := flags.createViaLogin(cmd, &req, newBuild); done || err != nil {
+				return err
+			}
 			t, err := planSigned(cmd, &req)
 			if err != nil {
 				return err
@@ -566,11 +608,7 @@ The API token is read from --token-file or KUBEHENGE_PROXMOX_TOKEN.`,
 			}
 			// As the interface and the refresh do: a mirror or a node can fail for a while. A VM kept
 			// for inspection would stop the next attempt, so --keep-on-failure gets one.
-			retry := templates.Retry{Log: builder.Log}
-			if builder.KeepOnFailure {
-				retry.Attempts = 1
-			}
-			vmid, err := retry.Do(cmd.Context(), t.LineName, makeTemplate)
+			vmid, err := retryFor(builder).Do(cmd.Context(), t.LineName, makeTemplate)
 			if err != nil {
 				return fmt.Errorf("creating template %s: %w", t.LineName, err)
 			}
@@ -593,6 +631,62 @@ The API token is read from --token-file or KUBEHENGE_PROXMOX_TOKEN.`,
 		return refuseNetwork(cmd, templates.Distribution(args[0]), req.NodeOS)
 	}
 	return cmd
+}
+
+// retryFor is the retry of a build, one attempt when the VM is kept for inspection.
+func retryFor(b *templates.Builder) *templates.Retry {
+	retry := &templates.Retry{Log: b.Log}
+	if b.KeepOnFailure {
+		retry.Attempts = 1
+	}
+	return retry
+}
+
+// createViaLogin has the interface build the template the flags describe, and tells whether it did:
+// not without a login, nor with a flag or several nodes it has no counterpart for. The interface
+// checks the release's signature and the placement itself. Without --new-build, a template that
+// exists is reported and nothing is built.
+func (b *builderFlags) createViaLogin(cmd *cobra.Command, req *templates.Request, newBuild bool) (bool, error) { //nolint:revive // newBuild is the flag's value
+	nodes := splitNodes(b.builder.Node)
+	if len(nodes) > 1 {
+		return false, nil
+	}
+	c, err := viaLogin(cmd, "pool", "vm-id-range", "keep-on-failure")
+	if c == nil || err != nil {
+		return false, err
+	}
+	if len(nodes) == 0 {
+		return true, errors.New("--node needs the Proxmox VE node to build on, such as --node pve1")
+	}
+	if err = b.hardware(cmd); err != nil {
+		return true, err
+	}
+	t, err := templates.Plan(req)
+	if err != nil {
+		return true, fmt.Errorf("the template: %w", err)
+	}
+	view, err := listInterfaceTemplates(cmd.Context(), c)
+	if err != nil {
+		return true, err
+	}
+	if line := view.ofLine(&t); len(line) > 0 && !newBuild {
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%d %s\n", line[0].VMID, t.LineName)
+		return true, wrapPrint(err)
+	}
+	h := b.builder.Hardware
+	body := interfaceBuild{
+		Distribution: string(req.Distribution), KubernetesVersion: req.KubernetesVersion,
+		Node: nodes[0], Storage: b.builder.Storage, ImportStorage: b.builder.ImportStorage, ISOStorage: b.builder.ISOStorage,
+		CPUType: h.CPUType, SSD: h.SSD, Discard: h.Discard, IOThread: h.IOThread, NUMA: h.NUMA,
+	}
+	if req.Distribution == templates.Talos {
+		body.TalosVersion = req.TalosVersion
+		body.Bridge, body.VLAN = b.builder.Bridge, b.builder.VLAN
+		body.BuildAddress, body.BuildGateway, body.BuildDNS = b.address, b.gateway, b.dns
+	} else {
+		body.NodeOS = req.NodeOS.String()
+	}
+	return true, createViaInterface(cmd, c, &t, &body)
 }
 
 // releaseSignatureTimeout bounds one request to the registry Kubernetes' images are in.

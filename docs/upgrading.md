@@ -256,6 +256,8 @@ Cluster API then rolls the nodes as for any upgrade. A rollout that has started 
 
 RKE2 and k3s nodes install only releases whose checksum file and install script Kubehenge pins, and the API server refuses any other. The newest releases are in the build. For a release that is not, an administrator adds a pin from **Administration**, **Templates**, **Release pins**, or with `kubehenge release pin <version>`.
 
+Signed in with `kubehenge login`, both commands go through the interface with the login's rights, and need no `KUBECONFIG`. Without a login they use the management cluster's `KUBECONFIG`, as on the appliance and in automation.
+
 Both fetch the release's checksum file from the distribution's release page and show its SHA-256 digests before saving. A version that does not exist or has no checksum file is refused. Each pin records who added it. A pin is removed with **Unpin** or `kubehenge release unpin <version>`, and only while no cluster runs that release. The pins built into Kubehenge stay.
 
 Talos releases are pinned too. A Talos patch reaches clusters with the Kubehenge release that pins it.
@@ -299,6 +301,8 @@ Administration, **VM templates**, **Roll out now** on a build moves the clusters
 kubehenge template rollout rke2 --build build-202610180100
 kubectl annotate cluster my-cluster kubehenge.dev/node-image-rollout=build-202610180100
 ```
+
+Signed in with `kubehenge login`, the command asks the interface, which needs no `KUBECONFIG`.
 
 All three ask the controller for the move the schedule makes, which it makes once the cluster is settled. The request is checked when it is written. It is refused for a build the cluster's lines do not have, and for a Talos cluster. The controller removes it when the nodes have moved or already run that build.
 

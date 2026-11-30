@@ -100,7 +100,7 @@ func readLogin(ctx context.Context) (*login, error) {
 		return nil
 	})
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, errors.New(notLoggedIn)
+		return nil, errNotLoggedIn
 	}
 	if err != nil {
 		return nil, err
