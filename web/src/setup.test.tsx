@@ -229,6 +229,16 @@ async function editStored(stored: object): Promise<void> {
   await user.click(await screen.findByRole("button", { name: "Edit" }));
 }
 
+const pveStorage = (storage: string, content: string[]): Record<string, unknown> => ({
+  storage,
+  node: "pve1",
+  shared: false,
+  content,
+  avail: 90,
+  total: 100,
+  usable: true,
+});
+
 describe("setup", () => {
   it("builds the settings", () => {
     expect(settings({ ...form, vlan: "30" })).toStrictEqual({
@@ -791,6 +801,25 @@ describe("setup", () => {
         workloadBridges: ["lan0"],
       },
     });
+  });
+
+  it("starts the cloud-init images on a storage that allows nothing else", async () => {
+    fakeServer({
+      ...administrator,
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+      "GET /api/proxmox/nodes": { body: [{ node: "pve1", online: true }] },
+      "GET /api/proxmox/storages": {
+        body: [pveStorage("local", ["iso", "import", "images"]), pveStorage("kubehenge-iso", ["iso"])],
+      },
+      "GET /api/proxmox/nodes/pve1/bridges": {
+        body: [{ bridge: "lan0", node: "pve1", vlanAware: true, usable: true }],
+      },
+      "GET /api/proxmox/nodes/pve1/dns": { body: { servers: [], search: "" } },
+    });
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByLabelText("Cloud-init images")).toHaveValue("kubehenge-iso"));
+    expect(screen.getByLabelText("Talos image")).toHaveValue("local");
   });
 
   it("preselects up to three Proxmox VE nodes that answer", async () => {
