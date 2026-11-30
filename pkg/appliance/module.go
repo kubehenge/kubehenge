@@ -134,6 +134,7 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 	if err = a.freshEtcdStarts(); err != nil {
 		return nil, err
 	}
+	a.keepTalosconfig(ctx, j, env, passphrase)
 	j.Add("Applying the management cluster")
 	err = a.applyPlanned(ctx, j, env, ticket)
 	if err != nil {

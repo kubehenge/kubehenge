@@ -125,7 +125,7 @@ func TestApplyLiftsProtectionOnTheVMsThePlanDeletes(t *testing.T) {
 	}
 	var applies [][]string
 	for _, args := range tofuCalls(t, a) {
-		if args[0] == "apply" {
+		if args[0] == "apply" && !isTalosconfigApply(args) {
 			applies = append(applies, args)
 		}
 	}
@@ -172,7 +172,9 @@ func TestApplyRunsAgainWhileEtcdTimesOut(t *testing.T) {
 				case "plan":
 					plans++
 				case "apply":
-					applies++
+					if !isTalosconfigApply(args) {
+						applies++
+					}
 				}
 			}
 			if plans != runs || applies != runs {
@@ -240,7 +242,7 @@ func TestApplyRunsAgainWhenARunMadeNothing(t *testing.T) {
 			}
 			applies := 0
 			for _, args := range tofuCalls(t, a) {
-				if args[0] == "apply" {
+				if args[0] == "apply" && !isTalosconfigApply(args) {
 					applies++
 				}
 			}
