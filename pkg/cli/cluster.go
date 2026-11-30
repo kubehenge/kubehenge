@@ -455,6 +455,8 @@ func (c *listedCluster) status() string {
 		return fmt.Sprintf("%s, upgrade held (%s)", c.word(), held(provisioner.UpgradeHeldCondition).Reason)
 	case held(provisioner.NodeImageHeldCondition) != nil:
 		return fmt.Sprintf("%s, node image refresh held (%s)", c.word(), held(provisioner.NodeImageHeldCondition).Reason)
+	case held(provisioner.TemplateMissingCondition) != nil:
+		return fmt.Sprintf("%s, machine changes wait for template (%s)", c.word(), strings.ToLower(held(provisioner.TemplateMissingCondition).Reason))
 	case held(provisioner.TemplateNodeDownCondition) != nil:
 		return c.word() + ", template node down"
 	}

@@ -44,6 +44,9 @@ type templateView struct {
 	// NodeOS is the operating system its machines run, such as AlmaLinux 10. A Talos template has
 	// none.
 	NodeOS string `json:"nodeOS,omitempty"`
+	// Unused says its tags name no template line, as an old build's do: no new machine is cloned
+	// from it. Only a Talos template has no node OS and is used.
+	Unused bool `json:"unused,omitempty"`
 	// Hardware is what its clones carry over from it. A template made before Kubehenge recorded
 	// it has none.
 	Hardware *hardwareView `json:"hardware,omitempty"`
@@ -156,6 +159,8 @@ func (s *Server) templates(ctx context.Context, t *pve.Ticket) ([]templateView, 
 		v := templateView{VMID: m.VMID, Node: m.Node, Name: m.Name, Tags: templates.ParseTags(m.Tags), Line: m.Name}
 		if o, ok := templates.NodeOSOf(v.Tags); ok {
 			v.NodeOS = nodeOSTitle(o)
+		} else if !slices.ContainsFunc(v.Tags, func(tag string) bool { return strings.HasPrefix(tag, "talos-") }) {
+			v.Unused = true
 		}
 		if hw, ok := templates.HardwareOfNotes(m.Notes); ok {
 			v.Hardware = &hardwareView{CPUType: hw.CPUType, SSD: hw.SSD, Discard: hw.Discard, IOThread: hw.IOThread, NUMA: hw.NUMA}

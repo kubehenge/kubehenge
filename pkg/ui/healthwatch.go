@@ -122,6 +122,16 @@ func templateAttention(c *clusterv1.Cluster, a *attention) {
 	if cond := trueCondition(c, provisioner.TemplateNodeDownCondition); cond != nil {
 		a.add(severityWarning, sectionNodes, "Template node down", cond.Message, cond.LastTransitionTime.Time)
 	}
+	if cond := trueCondition(c, provisioner.TemplateMissingCondition); cond != nil {
+		severity, what := severityProgress, "Template building"
+		switch cond.Reason {
+		case provisioner.HealWaiting:
+			what = "Template waits to build"
+		case provisioner.HealFailed:
+			severity, what = severityWarning, "Template build failed"
+		}
+		a.add(severity, sectionNodes, what, cond.Message, cond.LastTransitionTime.Time)
+	}
 	if cond := trueCondition(c, provisioner.NodeImageHeldCondition); cond != nil {
 		a.add(severityWarning, sectionNodes, "Node image refresh held", cond.Message, cond.LastTransitionTime.Time)
 	}

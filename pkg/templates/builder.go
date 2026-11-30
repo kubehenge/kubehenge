@@ -932,6 +932,15 @@ func (b *Builder) hardware(ctx context.Context, t *Template) (Hardware, error) {
 		if err != nil {
 			return Hardware{}, err
 		}
+		if inherited == nil {
+			// A line's first build takes the pool's newest, with a CPU type its node OS runs on.
+			if inherited, err = b.poolHardware(ctx); err != nil {
+				return Hardware{}, err
+			}
+			if inherited != nil && CPUTypeLevel(inherited.CPUType) < CPUTypeLevel(least) {
+				inherited.CPUType = least
+			}
+		}
 		if inherited != nil {
 			hw = *inherited
 		}
@@ -962,7 +971,21 @@ func (b *Builder) newestHardware(ctx context.Context, t *Template) (*Hardware, e
 	if err != nil || len(builds) == 0 {
 		return nil, err
 	}
-	c, err := b.config(ctx, builds[0].Resource)
+	return b.hardwareOf(ctx, builds[0].Resource)
+}
+
+// poolHardware is the hardware of the newest build of any line, or nil for a pool without one.
+func (b *Builder) poolHardware(ctx context.Context) (*Hardware, error) {
+	builds, err := b.newestBuilds(ctx)
+	if err != nil || len(builds) == 0 {
+		return nil, err
+	}
+	return b.hardwareOf(ctx, builds[0])
+}
+
+// hardwareOf is the hardware of a build, read from its configuration.
+func (b *Builder) hardwareOf(ctx context.Context, r *proxmox.ClusterResource) (*Hardware, error) {
+	c, err := b.config(ctx, r)
 	if err != nil {
 		return nil, err
 	}
@@ -1318,7 +1341,7 @@ func (b *Builder) explain(ctx context.Context, vm *proxmox.VirtualMachine, check
 	}
 	if log != "" {
 		if out, lerr := b.output(ctx, vm, []string{"sh", "-c", bakeAccount, "sh", log}); lerr == nil {
-			err = fmt.Errorf("%w\n%s, the first line of each second, then its end:\n%s", err, log, out)
+			err = fmt.Errorf("%w\n%s, one line for each second of the log, then its last lines:\n%s", err, log, out)
 		}
 		if out, perr := b.output(ctx, vm, []string{"sh", "-c", bakeProcesses}); perr == nil {
 			err = fmt.Errorf("%w\nthe guest's processes, with what each waits on, and its connections:\n%s", err, out)

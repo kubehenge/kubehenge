@@ -31,6 +31,7 @@ func TestClusterListSaysTheFirewallIsInactive(t *testing.T) {
 	}{
 		{conditions: []listedCondition{inactive}, want: "Available, firewall inactive (datacenter firewall off)"},
 		{conditions: []listedCondition{inactive, {Type: provisioner.TemplateNodeDownCondition, Status: "True"}}, want: "Available, template node down, firewall inactive (datacenter firewall off)"},
+		{conditions: []listedCondition{{Type: provisioner.TemplateMissingCondition, Status: "True", Reason: provisioner.HealBuilding}}, want: "Available, machine changes wait for template (building)"},
 		{conditions: []listedCondition{{Type: provisioner.FirewallInactiveCondition, Status: "Unknown"}}, want: "Available, firewall state unknown"},
 		{conditions: []listedCondition{{Type: provisioner.FirewallInactiveCondition, Status: "False"}}, want: "Available"},
 	} {

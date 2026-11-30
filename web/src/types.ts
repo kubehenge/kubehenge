@@ -1528,6 +1528,8 @@ export interface VMTemplate {
   newest?: boolean;
   /** Its kernel is older than the previous build's, so no cluster moves to it. */
   older?: boolean;
+  /** A template whose tags name no line: no new machine is cloned from it. */
+  unused?: boolean;
   /** The cluster that clones from it, which keeps it from being deleted. */
   inUse?: string;
   /** The operating system its machines run, such as AlmaLinux 10. Absent for a Talos template. */

@@ -193,6 +193,14 @@ describe("vM templates", () => {
               nodeOS: "Rocky Linux 10",
             },
             { vmid: 9003, node: "pve1", name: "kubehenge-talos-v1.12.0", line: "kubehenge-talos-v1.12.0", tags: [] },
+            {
+              vmid: 9005,
+              node: "pve1",
+              name: "kubehenge-rke2-almalinux-10",
+              line: "kubehenge-rke2-almalinux-10",
+              tags: ["kubehenge", "rke2", "os-almalinux-10"],
+              unused: true,
+            },
           ],
           nodeOSes: [
             {
@@ -266,6 +274,10 @@ describe("vM templates", () => {
     expect(kubeadm.getByText("Not recorded")).toBeInTheDocument();
     const talos = within(screen.getByRole("row", { name: /kubehenge-talos-v1.12.0 \(9003\)/u }));
     expect(talos.getByRole("cell", { name: "Talos Linux" })).toBeInTheDocument();
+    const old = within(screen.getByRole("row", { name: /kubehenge-rke2-almalinux-10 \(9005\)/u }));
+    expect(old.queryByText("Talos Linux")).not.toBeInTheDocument();
+    expect(old.getByText("Old build, not used")).toBeInTheDocument();
+    expect(old.getByRole("button", { name: "Delete kubehenge-rke2-almalinux-10" })).toBeEnabled();
     expect(screen.getByText("Build by root@pam failed")).toBeInTheDocument();
     expect(screen.getByText("no import storage")).toBeInTheDocument();
     // The weekly build is off on this appliance.

@@ -44,6 +44,33 @@ func templateBuildEnded(a *appliance.Appliance) *appliance.JobView {
 	}
 }
 
+// A template whose tags name no line is an old build no new machine is cloned from, and never a
+// Talos one.
+func TestTemplateOfNoLineIsUnused(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withTemplates(t, h)
+	h.server.MakeTemplate = func(context.Context, *pve.Ticket, templates.Builder, *templates.Template) (int, error) { return 0, nil }
+	h.accounts.members = append(h.accounts.members,
+		pve.Member{VMID: 9010, Node: "pve1", Type: "qemu", Name: "kubehenge-rke2-almalinux-10", Template: 1, Tags: "kubehenge;rke2;os-almalinux-10"},
+		pve.Member{VMID: 9011, Node: "pve1", Type: "qemu", Name: "kubehenge-talos-v1.12.0", Template: 1, Tags: "kubehenge;talos-v1.12.0"})
+	a := h.browser()
+	a.signIn("admin@pve")
+	rec := a.do("GET", "/api/templates", "")
+	expect(t, rec, http.StatusOK)
+	var got templatesView
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	unused := map[int]bool{}
+	for _, v := range got.Templates {
+		unused[v.VMID] = v.Unused
+	}
+	if !unused[9010] || unused[9011] || unused[9001] || unused[9002] {
+		t.Errorf("unused = %v", unused)
+	}
+}
+
 func TestTemplatesListedWithTheClustersThatNeedThem(t *testing.T) {
 	t.Parallel()
 	// Its nodes went to the build of 1 October. The newer one is not offered by its node image time.

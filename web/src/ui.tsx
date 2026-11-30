@@ -380,6 +380,7 @@ const negativePolarity = new Set([
   "VMsMissing",
   "StorageNearlyFull",
   "TemplateNodeDown",
+  "TemplateMissing",
   "NodeImageHeld",
   "NodesSkipped",
   "NodesLackMemory",
