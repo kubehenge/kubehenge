@@ -398,9 +398,10 @@ addons:
           tag: 16.0-15.11@sha256:c05817e6ec52af611e2d1e2e901b4c0c8e57ad49e516e2faca25d046d8deff89
   # Prometheus, Alertmanager and Grafana, for clusters that switch monitoring on.
   monitoring:
-    repository: https://prometheus-community.github.io/helm-charts
+    repository: oci://ghcr.io/prometheus-community/charts
     chart: kube-prometheus-stack
-    version: 94.2.2@sha256:2bf503ea4e5539ad04b86e179ccefe072374b8bb1a906c488f0393219fe0728e
+    # renovate: datasource=docker depName=ghcr.io/prometheus-community/charts/kube-prometheus-stack
+    version: 94.2.2@sha256:7aa8ea5df43747e21f92b565d0a57ec35e70b0b971212d7e3d08a274dd9b5864
     # In front of the metrics etcd, kube-proxy and node-exporter serve without authentication.
     # renovate: datasource=docker depName=ghcr.io/kube-rbac-proxy/kube-rbac-proxy
     kubeRBACProxy: ghcr.io/kube-rbac-proxy/kube-rbac-proxy:v0.23.1@sha256:f723251bdd90a806b5331b6e9f9287cc2832d3dd9f9479378cdbbddb9856724f
@@ -490,18 +491,20 @@ addons:
   # Loki, which keeps the logs of clusters that switch logs on, and Grafana Alloy, which collects
   # them.
   loki:
-    repository: https://grafana-community.github.io/helm-charts
+    repository: oci://ghcr.io/grafana-community/helm-charts
     chart: loki
-    version: 21.6.4@sha256:5f919a67f69e05ebf0b51674ea21e8cffe2fa0ec17d39bc374cc6704953fc5a0
+    # renovate: datasource=docker depName=ghcr.io/grafana-community/helm-charts/loki
+    version: 21.6.4@sha256:8e0d4ff180c05d599dc4f4c5637d0ea80d56e23f9a688c8bc99d89242c3f129e
     values:
       loki:
         image:
           # renovate: datasource=docker depName=docker.io/grafana/loki
           tag: 3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
   alloy:
-    repository: https://grafana.github.io/helm-charts
+    repository: oci://ghcr.io/grafana/helm-charts
     chart: alloy
-    version: 1.16.0@sha256:efb95c875245af3c73a93b50331dfcece7cd573d5f788d934748a741c9c1747a
+    # renovate: datasource=docker depName=ghcr.io/grafana/helm-charts/alloy
+    version: 1.16.0@sha256:b55a879497d59b66b65c9147d1e4fe3d25f93e18aff046bdf014fbcf8871ea87
     # The whole reference: the chart puts its tag into a label, where a digest cannot go.
     # renovate: datasource=docker depName=docker.io/grafana/alloy
     image: docker.io/grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
@@ -519,9 +522,10 @@ addons:
   # Kyverno and its Pod Security Standards policies, for clusters that have Kyverno enforce pod
   # security.
   kyverno:
-    repository: https://kyverno.github.io/kyverno
+    repository: oci://ghcr.io/kyverno/charts
     chart: kyverno
-    version: 3.10.0@sha256:55961392dc0821eb367323f0e9585c061dd4407ef7ada921bd56ea1642c2a301
+    # renovate: datasource=docker depName=ghcr.io/kyverno/charts/kyverno
+    version: 3.10.0@sha256:290ff54d4b7d015ce2ffe5be84b60e2db5a59d8c5dcea772a8f6e32475c2eba2
     values:
       admissionController:
         initContainer:
@@ -558,9 +562,10 @@ addons:
           # renovate: datasource=docker depName=ghcr.io/kyverno/readiness-checker
           tag: v1.20.0@sha256:6079a30d75fe7ba868a5a7e5dfa71ee92a3a8bae97adcea1c8cfb1009280ee6c
   kyvernoPolicies:
-    repository: https://kyverno.github.io/kyverno
+    repository: oci://ghcr.io/kyverno/charts
     chart: kyverno-policies
-    version: 3.10.0@sha256:d7cdc02db6b98670cfdebd87347b86128ba7d2cae4e4f1dcfb356784c2072237
+    # renovate: datasource=docker depName=ghcr.io/kyverno/charts/kyverno-policies
+    version: 3.10.0@sha256:ed0ffd21f9b33be50fcdc03a5574fc301edfc8c05c10e676db5323fa670df0e3
   # Istio in ambient mode, for clusters that switch it on: istiod, and its base, cni and ztunnel
   # charts at the same version.
   istio:
@@ -612,9 +617,10 @@ addons:
   # Installed with Rancher, which makes its CA and certificate through it, and with monitoring,
   # whose metrics proxies and Prometheus it gives their certificates.
   certManager:
-    repository: https://charts.jetstack.io
+    repository: oci://quay.io/jetstack/charts
     chart: cert-manager
-    version: v1.21.3@sha256:9ec67938b2981d8b333af61b3fcf53e26b4f6f5deb7ccda3de4ea116bb373a17
+    # renovate: datasource=docker depName=quay.io/jetstack/charts/cert-manager
+    version: v1.21.3@sha256:e482675aec32862d323a9218293ff7de81192337998615e4378c56498473f240
     values:
       image:
         # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-controller
@@ -750,9 +756,10 @@ addons:
           # renovate: datasource=docker depName=registry.k8s.io/sig-storage/snapshot-controller
           tag: v8.7.1@sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290
   cilium:
-    repository: https://helm.cilium.io
+    repository: oci://quay.io/cilium/charts
     chart: cilium
-    version: 1.20.5@sha256:0c7592eb75179ecf46dd3ec22145916f0164c4401214ea15afb5b230b1d11a21
+    # renovate: datasource=docker depName=quay.io/cilium/charts/cilium
+    version: 1.20.5@sha256:873a782bf1064b08fbb05f64c4ed50fcb66d6f05f981f817bddd91f038b69935
   calico:
     repository: https://docs.tigera.io/calico/charts
     chart: tigera-operator
@@ -794,9 +801,10 @@ addons:
       - quay.io/calico/node-windows:v3.33.1@sha256:651bf8e29db431ce002d681fc54dabd0656f26949e24ccd5a3525b43093b08b5
   # The ingress controller of kubeadm clusters, which bring none; RKE2 and k3s bring Traefik.
   traefik:
-    repository: https://traefik.github.io/charts
+    repository: oci://ghcr.io/traefik/helm
     chart: traefik
-    version: 42.4.1@sha256:80ea7246b74d5bcd1f86ac598feca6ba516a110dc0ad9e95dfda28d933b4acdb
+    # renovate: datasource=docker depName=ghcr.io/traefik/helm/traefik
+    version: 42.4.1@sha256:50098cedd13beccdaae2bda8f17091b3eebede130ce73a7b2fc97bb72955e59f
     values:
       image:
         # renovate: datasource=docker depName=docker.io/library/traefik
@@ -841,9 +849,10 @@ addons:
         tag: v0.0.13@sha256:b8b6a5180e678b410e2c5dba86b87fa8099ada16e2f067d83f04e749f8ea54ab
   # The GitOps engines a cluster chooses from: Argo CD, or the Flux Operator, which installs Flux.
   argocd:
-    repository: https://argoproj.github.io/argo-helm
+    repository: oci://ghcr.io/argoproj/argo-helm
     chart: argo-cd
-    version: 10.20.0@sha256:1b0a923d9deba35ea51058434c12c102ea03d6b24e6d496bf44f559b0da01dda
+    # renovate: datasource=docker depName=ghcr.io/argoproj/argo-helm/argo-cd
+    version: 10.20.0@sha256:c3af2fe30ca6ed4a27d0c590e91e04f99b8bb4237527cc80f0b721f70ee3263a
     values:
       global:
         image:
