@@ -289,7 +289,9 @@ type clusterView struct {
 	Variables    map[string]json.RawMessage `json:"variables"`
 	Pool         string                     `json:"pool"`
 	Allowed      allowedView                `json:"allowed"`
-	Machines     []machineView              `json:"machines,omitempty"`
+	// Blocked are the actions that cannot start now, each with why (clusterBlocks).
+	Blocked  map[string]string `json:"blocked,omitempty"`
+	Machines []machineView     `json:"machines,omitempty"`
 	// Hosts are the Proxmox VE nodes the cluster's VMs run on now, for the fleet list.
 	Hosts []string `json:"hosts,omitempty"`
 	// VolumeNodes are the Proxmox VE nodes that hold the cluster's volumes on storage local to each
@@ -493,6 +495,7 @@ func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, m
 		Pool:         pool,
 		Pods:         c.Spec.ClusterNetwork.Pods.CIDRBlocks,
 		Services:     c.Spec.ClusterNetwork.Services.CIDRBlocks,
+		Blocked:      clusterBlocks(c),
 		Allowed:      allowedView{Change: ours && privs.Has(privChange), Kubeconfig: ours && privs.Has(privKubeconfig)},
 	}
 	if nodes := c.Annotations[provisioner.VolumeNodesAnnotation]; nodes != "" {

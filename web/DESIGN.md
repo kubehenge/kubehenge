@@ -31,3 +31,13 @@ A cluster's header is one row at 1440 and wider. It has at most one primary acti
 ## Fleet
 
 The list shows what a row shows: the filter matches the name, the state words and the Proxmox VE hosts the row displays, so a match is always visible. The Hosts column shows two hosts and "+N" for the rest, matching hosts first, so typing a failed node's name lists every cluster on it. Paused is a state badge in the status cell. Faults that hit the whole fleet, such as a node not answering, sit above the table (`FleetFaults`). A fault is one line: icon, subject, short cause and a Fix button that opens its steps inline. At most three show, then "N more". The Administration health card uses the same component (`Faults`).
+
+## Blocked actions
+
+An action that cannot start now says so before the user begins, never after they have filled in a form. The server decides: each view a page already polls (setup, templates, a cluster) carries a `blocked` map of action to a short state-word reason, built from the same checks its handlers refuse with, so the CLI and kubectl meet the same guard.
+
+- A button for a blocked action is off, with the reason beside it and as its accessible description (`gate` and `Reason` in `blocked.tsx`). Never a form that opens and fails on submit for a reason known before.
+- The Ctrl K entry stays listed, off, with the same reason.
+- A page with a blocked action polls at the running pace, so the button returns by itself once the reason clears.
+- The CLI prints the same reason and exits non-zero before it asks or sends anything.
+- A new action adds its key to the server's map, never a rule in the frontend.

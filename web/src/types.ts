@@ -584,6 +584,8 @@ export interface Cluster {
   variables: Record<string, unknown>;
   pool: string;
   allowed: { change: boolean; kubeconfig: boolean };
+  /** The actions that cannot start now, each with why in a few words. See blocked.ts. */
+  blocked?: Blocked;
   machines?: Machine[];
   /** The Proxmox VE nodes the cluster's VMs run on, in the fleet list. */
   hosts?: string[];
@@ -1355,6 +1357,8 @@ export interface SetupStatus {
   ready: boolean;
   allowed: boolean;
   job?: Job;
+  /** The appliance's actions that cannot start now, each with why. */
+  blocked?: Blocked;
   settings?: ManagementSettings;
   /** Whether a Proxmox VE backup job includes the appliance. Absent when not known. */
   backup?: boolean;
@@ -1593,6 +1597,8 @@ export interface Templates {
   down?: DownTemplate[];
   /** The last template build. */
   job?: Job;
+  /** The appliance's actions that cannot start now, each with why. */
+  blocked?: Blocked;
   /** The weekly build, when it is on. */
   refresh?: TemplateRefresh;
   /** The node OSes templates can be built of, and those not released yet. */
@@ -1759,3 +1765,6 @@ export interface AutoscalerSettings {
   scaleDownDelayAfterAddMinutes?: number;
   scaleDownUnneededMinutes?: number;
 }
+
+/** Blocked holds the actions that cannot start now, by name, each with why in a few words. The server decides. */
+export type Blocked = Readonly<Record<string, string>>;

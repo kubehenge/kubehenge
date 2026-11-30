@@ -265,6 +265,34 @@ func (a *Appliance) TemplateJob() *JobView {
 // Busy tells whether a run of the module or a template build is going on.
 func (a *Appliance) Busy() bool { return a.Idle() != nil }
 
+// kindRemove is the kind of the job that removes the management cluster.
+const kindRemove = "remove"
+
+// Holding says in a few words what keeps a job from starting now, or "" when none does. It reads
+// the same state Idle does, for the interface to show before a form is filled in.
+func (a *Appliance) Holding() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	switch {
+	case a.stopping:
+		return "Appliance stopping"
+	case a.job.running():
+		switch a.job.Kind {
+		case kindRemove:
+			return "Management cluster being removed"
+		case "recover", "recreate", "etcd-restore":
+			return "Management cluster recovering"
+		}
+		if a.job.Automatic {
+			return "Management cluster upgrading"
+		}
+		return "Management cluster applying"
+	case a.templateJob.running():
+		return "Template build under way"
+	}
+	return ""
+}
+
 // Idle is nil while no job runs, else ErrBusy for a run of the module or ErrTemplateBusy for a
 // template build.
 func (a *Appliance) Idle() error {

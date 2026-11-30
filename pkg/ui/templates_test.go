@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -367,5 +368,62 @@ func TestTemplateInUseIsKept(t *testing.T) {
 	expect(t, a.do("DELETE", "/api/templates/9002", ""), http.StatusNoContent)
 	if !slices.Equal(h.accounts.deleted, []int{9004, 9002}) {
 		t.Fatalf("deleted %v", h.accounts.deleted)
+	}
+}
+
+// A template build cannot start while a job holds the appliance, which the listing says before the
+// form is filled in, with the same words for every action that waits for the job.
+func TestTemplatesListNoActionBlockedUntilAJobHoldsTheAppliance(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withTemplates(t, h)
+	release := make(chan struct{})
+	h.server.MakeTemplate = func(context.Context, *pve.Ticket, templates.Builder, *templates.Template) (int, error) {
+		<-release
+		return 9010, nil
+	}
+	a := h.browser()
+	a.signIn("admin@pve")
+	blocked := func() map[string]string {
+		t.Helper()
+		rec := a.do("GET", "/api/templates", "")
+		expect(t, rec, http.StatusOK)
+		var got templatesView
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got.Blocked
+	}
+	if got := blocked(); len(got) != 0 {
+		t.Fatalf("blocked while idle = %v", got)
+	}
+	expect(t, a.do("POST", "/api/templates", `{"distribution":"kubeadm","kubernetesVersion":"v1.37.1","node":"pve1","storage":"ceph","importStorage":"local"}`),
+		http.StatusAccepted)
+	got := blocked()
+	for _, action := range []string{actionTemplate, actionApply, actionRemove, actionManagementUpgrade, actionApplianceUpgrade} {
+		if got[action] != "Template build under way" {
+			t.Errorf("%s = %q, want the build", action, got[action])
+		}
+	}
+	close(release)
+	templateBuildEnded(h.server.Appliance)
+	if got := blocked(); len(got) != 0 {
+		t.Errorf("blocked after the build = %v", got)
+	}
+}
+
+func TestClusterBeingDeletedBlocksItsActions(t *testing.T) {
+	t.Parallel()
+	c := &clusterv1.Cluster{}
+	if got := clusterBlocks(c); len(got) != 0 {
+		t.Fatalf("blocked = %v", got)
+	}
+	now := metav1.Now()
+	c.DeletionTimestamp = &now
+	got := clusterBlocks(c)
+	for _, action := range []string{actionScale, actionUpgrade, actionPause, actionResume, actionDelete} {
+		if got[action] != "Being deleted" {
+			t.Errorf("%s = %q", action, got[action])
+		}
 	}
 }
