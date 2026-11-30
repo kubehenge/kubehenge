@@ -32,6 +32,9 @@ check_topology_and_tls
 step "Kubehenge's controller and ClusterClasses"
 check_kubehenge
 
+step "the backup volume is bound, its store ready and the nodes labelled with their zones"
+check_backup_volume
+
 step "NetworkPolicies hold Kubehenge's pods"
 check_network_policies
 
