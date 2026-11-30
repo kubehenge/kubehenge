@@ -64,7 +64,7 @@ func (rocky) Image(ctx context.Context, s *Sources, r *Release) (Resolved, error
 const EPEL10KeyFingerprint = "7D8D15CBFC4E62688591FB2633D98517E37ED158"
 
 var rocky10EL = &elFamily{
-	distro: "rocky10", reposPackage: "rocky-repos",
+	distro: "rocky10", reposPackage: "rocky-repos", key: rocky10Key, fingerprint: Rocky10KeyFingerprint,
 	enabled: []elRepository{
 		{elBaseOS, "BaseOS/x86_64/os/"},
 		{elAppStream, "AppStream/x86_64/os/"},

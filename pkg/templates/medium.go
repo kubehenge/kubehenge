@@ -61,6 +61,12 @@ const composeManifest = "kubehenge-node.yaml"
 // BuildMedium downloads and checks everything the plan names and packs it into an ISO image at iso.
 // Everything it makes besides the image is removed again, and a failure leaves no image.
 func (s *Sources) BuildMedium(ctx context.Context, plan *MediumPlan, iso string) (err error) {
+	// The medium's downloads are gigabytes, which the timeout of a metadata request would cut off.
+	untimed := *s
+	client := *s.HTTP
+	client.Timeout = 0
+	untimed.HTTP = &client
+	s = &untimed
 	logf := logFrom(ctx)
 	work, err := os.MkdirTemp(filepath.Dir(iso), mediumTempPrefix+"*")
 	if err != nil {
@@ -162,11 +168,16 @@ func (s *Sources) stageRepo(ctx context.Context, plan *MediumPlan, packages []*r
 
 // stageKeys writes the keys of the repositories, each once.
 func stageKeys(plan *MediumPlan, dir string) error {
+	written := map[string]bool{}
 	for _, r := range plan.Repos {
 		name := r.keyName
 		if name == "" {
 			name = r.id
 		}
+		if written[name] {
+			continue
+		}
+		written[name] = true
 		if err := writeStaged(filepath.Join(dir, name+".asc"), []byte(r.key), 0o644); err != nil {
 			return err
 		}

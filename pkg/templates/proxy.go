@@ -227,6 +227,15 @@ func checkGuestProxy(p *GuestProxy) error {
 	return nil
 }
 
+// importUserData is the cloud-config of the booted node that imports a kubeadm node's images from
+// the bake's medium.
+func importUserData(version string) string {
+	return fmt.Sprintf("#cloud-config\nruncmd:\n  - [%s, %s, %s]\n", imagesPath, version, importFromMedium)
+}
+
+// importFromMedium is images.sh's second argument for taking the images from the medium.
+const importFromMedium = "medium"
+
 // pullUserData is the cloud-config of the booted node that pulls a kubeadm node's images, with the
 // proxy up for the pulls and taken away after them.
 func pullUserData(p *GuestProxy, version string) string {

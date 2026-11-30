@@ -2,6 +2,8 @@ package templates
 
 import (
 	"fmt"
+	"path"
+	"slices"
 	"strings"
 )
 
@@ -31,11 +33,23 @@ type elFamily struct {
 	// containerd is where a kubeadm node's containerd and runc come from for a minor release,
 	// built for the family's CPU level. The family itself has neither.
 	containerd func(minor string) *repository
+	// key and fingerprint are the family's own signing key, which signs its packages.
+	key         []byte
+	fingerprint string
 }
 
-// elComposeRepos are the ids of the repositories the minimal root file system is composed from, the
-// same in both families.
+// elComposeRepos are the ids of the family's repositories the medium takes packages from, the same
+// in both families.
 var elComposeRepos = []string{elBaseOS, elAppStream}
+
+// mediumRepoID is the id of the medium's repository, which the bake's VM installs from alone.
+const mediumRepoID = "kubehenge-medium"
+
+// bootcTools is the image that has bootc-base-imagectl and the manifests it composes from, which
+// neither AlmaLinux nor Rocky Linux packages; both take them from CentOS Stream's bootc image, as
+// AlmaLinux's own image builds do. The runner reads them from the registry and the medium hands
+// them to the builder, which never runs the image: it needs x86-64-v3.
+const bootcTools = "quay.io/centos-bootc/centos-bootc:stream10@sha256:0df2ed8fd881b36b34f559c59eb5c4a51992f69b1ce05203307ce29ed1a76f87"
 
 // The ids both families give their two main repositories.
 const (
@@ -106,10 +120,7 @@ func (f *elFamily) releaseFiles(files map[string]string, r *Release, repos []*re
 // release is quoted: rpm-ostree takes it as a string or an integer, and YAML reads 10.2 as a float.
 func (f *elFamily) manifest(d Distribution, minor string) string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "releasever: %q\nrepos:\n", minor)
-	for _, r := range elComposeRepos {
-		fmt.Fprintf(&sb, "  - %s\n", r)
-	}
+	fmt.Fprintf(&sb, "releasever: %q\nrepos:\n  - %s\n", minor, mediumRepoID)
 	fmt.Fprintf(&sb, "variables:\n  distro: %q\npackages:\n  - %s\n  - cloud-utils-growpart\n  - kernel-modules-extra\n", f.distro, f.reposPackage)
 	if d == RKE2 || d == K3s {
 		// They install themselves into /usr/local when a node boots, which the minimal manifest
@@ -132,12 +143,24 @@ func (f *elFamily) recipe(r *Release, b *Bake, keys map[string]string) (Recipe, 
 	if repos == nil {
 		return Recipe{}, fmt.Errorf("no node image of %s", b.Distribution)
 	}
-	files, build, err := recipeBuild(b, repos, keys, imageModeFilesDir)
+	// The bake's VM has no network, so it has neither the repositories nor the site's proxy: the
+	// medium holds the packages and their keys, and the runner went through the proxy for it.
+	offline := *b
+	offline.Proxy = nil
+	files, build, err := recipeBuild(&offline, nil, nil, imageModeFilesDir)
 	if err != nil {
 		return Recipe{}, err
 	}
-	f.releaseFiles(files, r, repos)
-	files[imageModeFilesDir+"/manifest.yaml"] = f.manifest(b.Distribution, elMinor(r))
+	build[1] = path.Join(buildDir, imageModeFilesDir, "offline.sh")
+	// The files that reach for a network are Talos's.
+	for _, name := range []string{"build.sh", "mirrors.sh", "talos.sh"} {
+		delete(files, path.Join(imageModeFilesDir, name))
+	}
+	plan, err := f.mediumPlan(r, b, repos, keys)
+	if err != nil {
+		return Recipe{}, err
+	}
+	files[imageModeFilesDir+"/packages"] = strings.Join(plan.Packages, "\n") + "\n"
 	userData, err := bakeUserData(files, build)
 	if err != nil {
 		return Recipe{}, err
@@ -146,7 +169,7 @@ func (f *elFamily) recipe(r *Release, b *Bake, keys map[string]string) (Recipe, 
 	image := &NodeImageBoot{UserData: "#cloud-config\n{}\n", Checks: nodeChecks(b)}
 	if b.Distribution == Kubeadm {
 		// The images go into containerd's store in /var, which only a booted node has.
-		image.UserData = pullUserData(b.Proxy, b.KubernetesVersion)
+		image.UserData = importUserData(b.KubernetesVersion)
 	}
 	return Recipe{
 		UserData:       userData,
@@ -158,5 +181,56 @@ func (f *elFamily) recipe(r *Release, b *Bake, keys map[string]string) (Recipe, 
 		MemoryMiB:      imageBuilderMiB,
 		Log:            buildLog,
 		BootLog:        true,
+		Medium:         plan,
 	}, nil
+}
+
+// mediumPlan is what the bake's medium holds: the family's two main repositories at the release's
+// minor release, the distribution's own, and the packages the node installs.
+func (f *elFamily) mediumPlan(r *Release, b *Bake, repos []*repository, keys map[string]string) (*MediumPlan, error) {
+	minor := elMinor(r)
+	plan := &MediumPlan{Tools: bootcTools, Compose: f.manifest(b.Distribution, minor), Pins: map[string]string{}}
+	for _, e := range f.enabled {
+		if !slices.Contains(elComposeRepos, e.id) {
+			continue
+		}
+		plan.Repos = append(plan.Repos, &rpmRepo{
+			id: e.id, url: f.mirror + minor + "/" + e.folder, fallback: f.vault + minor + "/" + e.folder,
+			key: string(f.key), keyName: f.distro, fingerprints: []string{f.fingerprint},
+		})
+	}
+	for _, repo := range repos {
+		armoured, ok := keys[repo.key.Name]
+		if !ok {
+			return nil, fmt.Errorf("the bake needs the %s key", repo.key.Name)
+		}
+		plan.Repos = append(plan.Repos, &rpmRepo{
+			id: repo.id, url: repo.baseURL, fallback: repo.vault, key: armoured, keyName: repo.key.Name,
+			fingerprints: repo.key.Fingerprints, signedMetadata: repo.signedMetadata, only: repo.only,
+		})
+	}
+	// curl, awk and tar for the installs of RKE2, k3s and kubeadm's images; NetworkManager, the only
+	// network renderer cloud-init has on EL; chrony, since the minimal manifest does not promise a time
+	// daemon. The kernel's extra modules come with the kernel, in the compose manifest. patch is
+	// here for node.sh, which takes it out again unless the image had it.
+	plan.Packages = []string{"cloud-init", "qemu-guest-agent", "NetworkManager", "chrony", "container-selinux", "curl", "gawk", "tar", "patch"}
+	switch b.Distribution {
+	case Kubeadm:
+		v := strings.TrimPrefix(b.KubernetesVersion, "v")
+		plan.Packages = append(plan.Packages, "containerd", "runc", "kubelet", "kubeadm", "kubectl", "cri-tools", "iptables-nft")
+		plan.Pins = map[string]string{"kubelet": v, "kubeadm": v, "kubectl": v}
+		plan.Kubernetes = b.KubernetesVersion
+	case RKE2:
+		// The portmap plugin, which Calico's and Canal's host ports go through, runs iptables from the
+		// node's own PATH; k3s brings its own.
+		plan.Packages = append(plan.Packages, "rke2-selinux", "iptables-nft")
+	case K3s:
+		plan.Packages = append(plan.Packages, "k3s-selinux")
+	case Talos:
+		return nil, fmt.Errorf("no node image of %s", b.Distribution)
+	}
+	if b.NodeOS.FIPS {
+		plan.Packages = append(plan.Packages, "crypto-policies-scripts")
+	}
+	return plan, nil
 }

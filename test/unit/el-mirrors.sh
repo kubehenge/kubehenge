@@ -504,34 +504,13 @@ marked=no
 [ ! -e "${own}/lists/.own-servers" ] || marked=yes
 expect "and leaves the mark" yes "${marked}"
 
-# node.sh's own steps on its copies of the family's files, in node.sh's order, read the own server
-# on the mark. Rocky Linux's files come with a mirror list, which use_metalinks makes the metalink.
-node_repos=${root}/node-repos node_files=${root}/node-files
-mkdir "${node_repos}" "${node_files}"
-ln -s "${own}/lists" "${node_files}/mirrors"
-grep -E '^(use_metalinks|pin_release|point_at_mirrors) |own-servers' "${here}/../../pkg/templates/el/node.sh" > "${root}/node-steps" || true
-cat > "${node_repos}/rocky.repo" << 'EOF'
-[baseos]
-name=Rocky Linux $releasever - BaseOS
-#baseurl=http://dl.rockylinux.org/$contentdir/$releasever/BaseOS/$basearch/os/
-mirrorlist=https://mirrors.rockylinux.org/mirrorlist?arch=$basearch&repo=BaseOS-$releasever$rltype
-enabled=1
-EOF
-lines "node.sh has its four steps on the repositories" "${root}/node-steps" 4
-(
-    # shellcheck disable=SC2034 # node.sh's steps read them.
-    repos=${node_repos} files=${node_files} release=10.3
-    # shellcheck disable=SC1090,SC1091 # node.sh's own lines, read above.
-    . "${root}/node-steps"
-)
-has "the image's build reads the own server" "${node_repos}/rocky.repo" \
-    'baseurl=https://dl.rockylinux.org/$contentdir/10.3/BaseOS/$basearch/os/'
-lacks "not the metalink" "${node_repos}/rocky.repo" 'metalink='
+# node.sh reads no mirror: its packages come from the bake's medium, and only Talos's build.sh
+# still reaches the family's servers.
 build=${here}/../../pkg/templates/el/build.sh
 unpassed=$(grep -c '^ *from_repositories "' "${build}" || true)
 expect "every step of build.sh passes the repositories to from_repositories" 0 "${unpassed}"
 passed=$(grep -c 'from_repositories /etc/yum.repos.d "${mirrors}" ' "${build}")
-expect "and build.sh has four such steps" 4 "${passed}"
+expect "and build.sh has its one such step" 1 "${passed}"
 
 if [ "${failures}" -ne 0 ]; then
     echo "el-mirrors: ${failures} of $((passes + failures)) checks failed"

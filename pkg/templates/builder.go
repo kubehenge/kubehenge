@@ -347,6 +347,14 @@ func (b *Builder) Create(ctx context.Context, t *Template) (_ int, err error) {
 	if err = b.checkBuild(ctx, t, recipe); err != nil {
 		return 0, err
 	}
+	// Made before any VM exists, so that a medium that cannot be made leaves nothing behind.
+	if recipe != nil && recipe.Medium != nil {
+		var done func()
+		if done, err = b.makeMedium(ctx, recipe); err != nil {
+			return 0, err
+		}
+		defer done()
+	}
 	image, err := b.Sources.Resolve(withLog(ctx, b.logf), t.Image)
 	if err != nil {
 		return 0, err
@@ -455,6 +463,7 @@ func (b *Builder) Ensure(ctx context.Context, line *Template, now time.Time) (in
 // templates, and made longer ago than a build can take, so that a build under way is left alone.
 // It returns their VM IDs.
 func (b *Builder) RemoveLeftovers(ctx context.Context, line *Template, olderThan time.Duration, now time.Time) ([]int, error) {
+	sweepMedia(olderThan, now)
 	resources, err := b.vms(ctx)
 	if err != nil {
 		return nil, err
@@ -1091,7 +1100,8 @@ func (b *Builder) createVM(ctx context.Context, node *proxmox.Node, vmid int, t 
 	if b.Pool != "" {
 		options = append(options, proxmox.VirtualMachineOption{Name: "pool", Value: b.Pool})
 	}
-	if recipe != nil {
+	// A bake with a medium has no network device: its VM installs from the medium alone.
+	if recipe != nil && recipe.Medium == nil {
 		net := "virtio,bridge=" + b.Bridge
 		if b.VLAN > 0 {
 			net += fmt.Sprintf(",tag=%d", b.VLAN)
@@ -1140,6 +1150,7 @@ func (b *Builder) bake(ctx context.Context, node *proxmox.Node, vm *proxmox.Virt
 		return BuildFacts{}, err
 	}
 	defer b.removeSeed(context.WithoutCancel(ctx), node, vm, isoStorage)
+	defer b.removeMedium(context.WithoutCancel(ctx), node, vm, isoStorage)
 	if err = b.install(ctx, node, vm, isoStorage, recipe); err != nil {
 		return BuildFacts{}, err
 	}
@@ -1149,7 +1160,7 @@ func (b *Builder) bake(ctx context.Context, node *proxmox.Node, vm *proxmox.Virt
 		if err = shutdown(ctx, vm); err != nil {
 			return BuildFacts{}, err
 		}
-		return BuildFacts{}, dropBuilder(ctx, vm, bakeDevice+",net0")
+		return BuildFacts{}, dropBuilder(ctx, vm, recipe.drives())
 	}
 	facts, err := b.readFacts(ctx, vm)
 	if err != nil {
@@ -1160,12 +1171,15 @@ func (b *Builder) bake(ctx context.Context, node *proxmox.Node, vm *proxmox.Virt
 			return BuildFacts{}, err
 		}
 	}
-	return facts, detach(ctx, vm)
+	return facts, detach(ctx, vm, recipe.drives())
 }
 
 // install runs the recipe's boots and checks, up to a node that is ready for its clean-up.
 func (b *Builder) install(ctx context.Context, node *proxmox.Node, vm *proxmox.VirtualMachine, isoStorage string, recipe *Recipe) error {
 	if err := growDisk(ctx, vm, recipe); err != nil {
+		return err
+	}
+	if err := b.attachMedium(ctx, node, vm, isoStorage, recipe); err != nil {
 		return err
 	}
 	if err := b.boot(ctx, node, vm, isoStorage, "bake", recipe.UserData); err != nil {
@@ -1225,13 +1239,16 @@ func growDisk(ctx context.Context, vm *proxmox.VirtualMachine, recipe *Recipe) e
 // boot gives the VM a cloud-init seed with the user data, as a first boot named after the stage,
 // and starts it.
 func (b *Builder) boot(ctx context.Context, node *proxmox.Node, vm *proxmox.VirtualMachine, isoStorage, stage, userData string) error {
-	mac, err := macAddress(vm.VirtualMachineConfig.Nets["net0"])
-	if err != nil {
-		return err
-	}
 	metaData := fmt.Sprintf("instance-id: kubehenge-%s-%d\nlocal-hostname: kubehenge-%s-%d\n", stage, vm.VMID, stage, vm.VMID)
-	seed := map[string]string{"user-data": userData, "meta-data": metaData, "network-config": NetworkConfig(mac, b.Network)}
-	if err = attachSeed(ctx, node, isoStorage, vm, bakeDevice, seed); err != nil {
+	seed := map[string]string{"user-data": userData, "meta-data": metaData, "network-config": noNetwork}
+	if net0, ok := vm.VirtualMachineConfig.Nets["net0"]; ok {
+		mac, err := macAddress(net0)
+		if err != nil {
+			return err
+		}
+		seed["network-config"] = NetworkConfig(mac, b.Network)
+	}
+	if err := attachSeed(ctx, node, isoStorage, vm, bakeDevice, seed); err != nil {
 		return err
 	}
 	task, err := vm.Start(ctx)
@@ -1462,13 +1479,13 @@ func restart(ctx context.Context, vm *proxmox.VirtualMachine) error {
 	return waitTask(ctx, task, err, shortTaskTimeout)
 }
 
-// detach shuts the baked VM down and removes the cloud-init ISO's drive and the network it
-// needed for the bake.
-func detach(ctx context.Context, vm *proxmox.VirtualMachine) error {
+// detach shuts the baked VM down and removes what the bake needed besides the template's disk, which
+// is the devices named in drop.
+func detach(ctx context.Context, vm *proxmox.VirtualMachine, drop string) error {
 	if err := shutdown(ctx, vm); err != nil {
 		return err
 	}
-	task, err := vm.Config(ctx, proxmox.VirtualMachineOption{Name: "delete", Value: bakeDevice + ",net0"})
+	task, err := vm.Config(ctx, proxmox.VirtualMachineOption{Name: "delete", Value: drop})
 	return waitTask(ctx, task, err, configTimeout)
 }
 
@@ -1521,6 +1538,11 @@ func deleteVolume(ctx context.Context, storage *proxmox.Storage, volume string) 
 
 func (b *Builder) discard(ctx context.Context, node *proxmox.Node, vm *proxmox.VirtualMachine) {
 	b.logf("removing VM %d", vm.VMID)
+	defer func() {
+		if storage, err := b.isoStorage(ctx, node); err == nil {
+			b.removeMedium(ctx, node, vm, storage)
+		}
+	}()
 	if err := vm.Ping(ctx); err == nil && !vm.IsStopped() {
 		task, stopErr := vm.Stop(ctx)
 		if stopErr = waitTask(ctx, task, stopErr, shortTaskTimeout); stopErr != nil {

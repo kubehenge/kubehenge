@@ -130,9 +130,16 @@ func checkRecipe(t *testing.T, f Family, r *Release, b *Bake) {
 	c, files := parseCloudConfig(t, recipe.UserData)
 	dir := filesDir(t, r.Mode)
 	checkGuestExec(t, c.Bootcmd)
-	checkFiles(t, files, dir, keys, names)
+	script := "build.sh"
+	if r.Mode == ImageMode {
+		script = "offline.sh"
+		checkOfflineFiles(t, &recipe, files)
+	} else {
+		checkFiles(t, files, dir, keys, names)
+	}
+	checkScriptPaths(t, files, dir, script)
 
-	build := "sh " + buildDir + "/" + dir + "/build.sh " + string(b.Distribution)
+	build := "sh " + buildDir + "/" + dir + "/" + script + " " + string(b.Distribution)
 	if b.Distribution == Kubeadm {
 		build += " " + b.KubernetesVersion
 	}
@@ -221,18 +228,51 @@ func checkFiles(t *testing.T, files map[string]string, dir string, keys []Reposi
 	if repos == 0 {
 		t.Error("the bake adds no repository")
 	}
-	checkScriptPaths(t, files, dir)
+}
+
+// checkOfflineFiles finds an offline bake carrying its scripts and the list of packages, and no
+// key, repository or release file: the runner's medium holds the packages and their keys, and the
+// builder has no network device.
+func checkOfflineFiles(t *testing.T, recipe *Recipe, files map[string]string) {
+	t.Helper()
+	for _, name := range []string{
+		"el/offline.sh", "el/medium.sh", "el/node.sh", "el/packages", "el/Containerfile", "el/base.Containerfile", "node/kubehenge-qga.cil", "node/images.sh", "node/boot-log.sh",
+		"node/cloud-init.sh",
+	} {
+		if files[name] == "" {
+			t.Errorf("the bake does not carry %s", name)
+		}
+	}
+	for name := range files {
+		if strings.HasPrefix(name, "keys/") || strings.HasPrefix(name, "repos/") || name == "el/release" || name == "el/vault" {
+			t.Errorf("the offline bake carries %s", name)
+		}
+	}
+	if recipe.Medium == nil || len(recipe.Medium.Packages) == 0 || len(recipe.Medium.Repos) == 0 || recipe.Medium.Compose == "" || recipe.Medium.Tools == "" {
+		t.Fatalf("an offline recipe plans no medium: %+v", recipe.Medium)
+	}
+	if got := strings.Fields(files["el/packages"]); !slices.Equal(got, recipe.Medium.Packages[:len(got)]) && !slices.Equal(got, recipe.Medium.Packages) {
+		t.Errorf("el/packages %q is not the node's packages %q", got, recipe.Medium.Packages)
+	}
+	if got, want := recipe.drives(), "ide2,ide3"; got != want {
+		t.Errorf("drives %q, want %q", got, want)
+	}
+	for _, repo := range recipe.Medium.Repos {
+		if repo.key == "" || len(repo.fingerprints) == 0 || !strings.HasPrefix(repo.url, "https://") {
+			t.Errorf("repository %s has no key, fingerprints or https address: %+v", repo.id, repo)
+		}
+	}
 }
 
 var bakePathRE = regexp.MustCompile(`\b(?:el|leap|node)/[A-Za-z0-9_.+-]+`)
 
 // checkScriptPaths finds build.sh working in the bake's root, builtCheck's marker there, and every
 // file of the bake it names carried.
-func checkScriptPaths(t *testing.T, files map[string]string, dir string) {
+func checkScriptPaths(t *testing.T, files map[string]string, dir, script string) {
 	t.Helper()
-	build := files[dir+"/build.sh"]
+	build := files[dir+"/"+script]
 	if !strings.Contains(build, "\ncd \"$(dirname \"$0\")/..\"\n") || !strings.Contains(build, "\ntouch built\n") {
-		t.Errorf("%s/build.sh does not work in the bake's root, where the check finds its marker", dir)
+		t.Errorf("%s/%s does not work in the bake's root, where the check finds its marker", dir, script)
 	}
 	for name, content := range files {
 		if path.Ext(name) != ".sh" && !strings.HasSuffix(name, "Containerfile") {
@@ -256,13 +296,13 @@ func nodeBootChecks(t *testing.T, recipe *Recipe, m BuildMode, b *Bake, files ma
 		}
 		wantNodeUserData := "#cloud-config\n{}\n"
 		if b.Distribution == Kubeadm {
-			wantNodeUserData = "#cloud-config\nruncmd:\n  - [" + imagesPath + ", " + b.KubernetesVersion + "]\n"
+			wantNodeUserData = "#cloud-config\nruncmd:\n  - [" + imagesPath + ", " + b.KubernetesVersion + ", " + importFromMedium + "]\n"
 		}
 		if recipe.Image.UserData != wantNodeUserData {
 			t.Errorf("node user data %q, want %q", recipe.Image.UserData, wantNodeUserData)
 		}
-		if !strings.Contains(files[imageModeFilesDir+"/manifest.yaml"], "  - minimal/manifest.yaml\n  - standard/generic-growfs.yaml\n") {
-			t.Errorf("manifest:\n%s", files[imageModeFilesDir+"/manifest.yaml"])
+		if !strings.Contains(recipe.Medium.Compose, "  - minimal/manifest.yaml\n  - standard/generic-growfs.yaml\n") {
+			t.Errorf("manifest:\n%s", recipe.Medium.Compose)
 		}
 		return recipe.Image.Checks
 	case Transactional:
@@ -347,10 +387,13 @@ func TestFIPSBakes(t *testing.T) {
 					}
 				}
 				node := files[filesDir(t, r.Mode)+"/node.sh"]
-				for _, want := range []string{`[ -e "${files}/fips" ]`, `kargs = ["fips=1"]`, "update-crypto-policies --no-reload --set FIPS", "crypto-policies-scripts"} {
+				for _, want := range []string{`"${files}/fips"`, `kargs = ["fips=1"]`, "update-crypto-policies --no-reload --set FIPS"} {
 					if !strings.Contains(node, want) {
 						t.Errorf("%s: node.sh does not hold %s", b.NodeOS, want)
 					}
+				}
+				if r.Mode == ImageMode && slices.Contains(recipe.Medium.Packages, "crypto-policies-scripts") != fips {
+					t.Errorf("%s: the medium holds crypto-policies-scripts: %t", b.NodeOS, !fips)
 				}
 			}
 		}
@@ -546,8 +589,7 @@ func TestManifest(t *testing.T) {
 	t.Parallel()
 	want := `releasever: "10.2"
 repos:
-  - baseos
-  - appstream
+  - kubehenge-medium
 variables:
   distro: "almalinux10"
 packages:
@@ -585,8 +627,7 @@ include:
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, files := parseCloudConfig(t, recipe.UserData)
-			if got, want := files["el/manifest.yaml"], "releasever: \""+minor+"\"\n"; !strings.HasPrefix(got, want) {
+			if got, want := recipe.Medium.Compose, "releasever: \""+minor+"\"\n"; !strings.HasPrefix(got, want) {
 				t.Errorf("%s %s, build %s: the manifest starts\n%s\nwant %q", f.Title(), r.Name, r.Build, got, want)
 			}
 		}
@@ -635,6 +676,9 @@ func (b *elBake) String() string {
 func TestTheComposeReadsTheBuildsMinorRelease(t *testing.T) {
 	t.Parallel()
 	for _, b := range elBakes(t) {
+		if b.distribution != Talos {
+			continue
+		}
 		if got := b.files["el/release"]; got != b.minor+"\n" {
 			t.Errorf("%s: el/release is %q, want %q", &b, got, b.minor+"\n")
 		}
@@ -651,7 +695,6 @@ func TestTheComposeReadsTheBuildsMinorRelease(t *testing.T) {
 	// node.sh's dnf reads its copies in ${repos}, never the image's own files.
 	for _, s := range []struct{ name, release, pin, read string }{
 		{"el/build.sh", "\nread -r release < el/release\n", "\npin_release /etc/yum.repos.d \"${release}\"\n", "\nuse_metalinks /etc/yum.repos.d\n"},
-		{"el/node.sh", "\nread -r release < \"${files}/el/release\"\n", "\npin_release \"${repos}\" \"${release}\"\n", "\ndnf -y install --setopt=reposdir=\"${repos}\" "},
 	} {
 		content, err := recipeFiles.ReadFile(s.name)
 		if err != nil {
@@ -712,16 +755,14 @@ func TestAVaultedMinorComposesFromTheVault(t *testing.T) {
 		"AlmaLinux":   {"almalinux-10", "https://repo.almalinux.org/almalinux/", "https://vault.almalinux.org/"},
 		"Rocky Linux": {"rocky-10", "https://dl.rockylinux.org/pub/rocky/", "https://dl.rockylinux.org/vault/rocky/"},
 	}
-	// AlmaLinux's EPEL keeps every minor release's folder. EPEL archives its own.
-	const epel = "kubehenge-containerd https://dl.fedoraproject.org/pub/epel/%[1]s/Everything/x86_64/ https://dl.fedoraproject.org/pub/archive/epel/%[1]s/Everything/x86_64/"
 	for _, b := range elBakes(t) {
+		if b.distribution != Talos {
+			continue
+		}
 		s := servers[b.family.Title()]
 		var lines []string
 		for _, repo := range enabledRepositories(t, s.dir) {
 			lines = append(lines, fmt.Sprintf("%s %s%s/%s %s%s/%s", repo[0], s.own, b.minor, repo[1], s.vault, b.minor, repo[1]))
-		}
-		if b.family.Name() == rockyName && b.distribution == Kubeadm {
-			lines = append(lines, fmt.Sprintf(epel, b.minor))
 		}
 		got := strings.Split(strings.TrimSuffix(b.files["el/vault"], "\n"), "\n")
 		slices.Sort(got)

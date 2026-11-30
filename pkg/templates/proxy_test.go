@@ -52,6 +52,10 @@ func TestBakeWithProxy(t *testing.T) {
 	ca := "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
 	for _, f := range Families {
 		for _, r := range f.Releases() {
+			if r.Mode == ImageMode {
+				// Its runner downloads, through the site proxy (medium.go).
+				continue
+			}
 			for _, b := range proxyBakes() {
 				b.NodeOS = NodeOS{Family: f.Name(), Release: r.Name}
 				b.Proxy = &GuestProxy{URL: testProxy, NoProxy: "10.0.0.0/24,.svc", CABundle: ca}
@@ -128,11 +132,10 @@ func TestPullUserData(t *testing.T) {
 
 func TestProxyRefusesLineBreaks(t *testing.T) {
 	t.Parallel()
-	b := Bake{NodeOS: NodeOS{Family: Families[0].Name(), Release: Families[0].Releases()[0].Name}, Distribution: RKE2, Proxy: &GuestProxy{URL: "http://proxy.example.com\nrm -rf /"}}
-	f, r, err := Available(b.NodeOS)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// An image-mode bake has no proxy in its VM: its runner downloads (medium.go).
+	f := leap{}
+	r := f.Releases()[0]
+	b := Bake{NodeOS: NodeOS{Family: f.Name(), Release: r.Name}, Distribution: RKE2, Proxy: &GuestProxy{URL: "http://proxy.example.com\nrm -rf /"}}
 	if _, err := f.Recipe(&r, &b, fakeKeys(f.Keys(&r, &b))); err == nil {
 		t.Error("an address with a line break was accepted")
 	}
@@ -225,11 +228,6 @@ func TestProxyRunsInOrder(t *testing.T) {
 	t.Parallel()
 	inOrder(t, "run.sh", proxyRun(&GuestProxy{URL: testProxy}), `sh "${dir}/up.sh"`, "/etc/profile.d/kubehenge-proxy.sh", `"$@"`, `sh "${dir}/down.sh"`)
 
-	// EL: podman passes the exported proxy on to the container's dnf. The build adds the authority
-	// to the container's trust, and the anchor leaves with the packages installed.
-	inOrder(t, "el/node.sh", recipeScript(t, "el/node.sh"),
-		"proxy/ca.crt", "update-ca-trust", "dnf -y install", `proxy/down.sh`, "rm -rf /var/cache/*")
-
 	// Leap: the snapshot is built from a copy of /etc and nothing of /var. The authority is trusted
 	// in it before zypper runs, and every proxy file is taken out of it before it is the root.
 	inOrder(t, "leap/node.sh", recipeScript(t, "leap/node.sh"),
@@ -284,6 +282,10 @@ func TestBakeTrustsTheSiteCAWithoutAProxy(t *testing.T) {
 	ca := "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
 	for _, f := range Families {
 		for _, r := range f.Releases() {
+			if r.Mode == ImageMode {
+				// No network in the VM, so no proxy and no authority to trust (medium.go).
+				continue
+			}
 			for _, b := range proxyBakes() {
 				b.NodeOS = NodeOS{Family: f.Name(), Release: r.Name}
 				b.Proxy = &GuestProxy{CABundle: ca}

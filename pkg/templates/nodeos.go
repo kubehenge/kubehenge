@@ -155,6 +155,11 @@ type Recipe struct {
 	// BootLog has the bake prove, once the node's checks pass, that the guest agent hands out its
 	// boot log (BootLogFile) through Proxmox VE.
 	BootLog bool
+	// Medium, when set, is what the bake's VM installs from: the VM gets no network device, and the
+	// builder downloads, checks and attaches the medium before it boots.
+	Medium *MediumPlan
+	// mediumISO is the medium's image on the builder's disk, made by Create.
+	mediumISO string
 }
 
 // NodeImageBoot is the boot of a node image the bake installed, with cloud-init as a node's first
