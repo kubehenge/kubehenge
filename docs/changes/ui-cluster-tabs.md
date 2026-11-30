@@ -1,3 +1,11 @@
 ### Changed
 
-- **Cluster Summary, Health and Machines:** the Summary drops what the header already shows, sets the rest in columns and gives add-on changes their own card. Health leads with the faults and the next step for each, shows each fault once, folds panels with nothing to show, and keeps the raw conditions and Cluster API rows behind one "For support" disclosure. The event source is a set of buttons. Machines heads both tables, lines up their columns, shows each machine's pool and makes "Add pool…" the primary action. A Proxmox VE node that does not answer is a fault with its fix, and the Health and Machines tables no longer clip on wide screens. A fault's button says Fix only where it opens a command, a setting or a link, and Details elsewhere. A host that does not answer names the clusters it touches, is never ready to reboot in the reboot check, and shows the command that renews its certificate. The token fault names the CA file's source, a taint keeps its value on Machines and Health, and Health shows when certificates expire.
+- **Cluster Summary:** it drops what the header shows, sets the rest in columns and gives add-on changes their own card.
+- **Cluster Health:** faults come first, each once with its next step. Empty panels fold, and the raw conditions sit behind one "For support" disclosure.
+- **Health events:** the event source is a set of buttons.
+- **Machines:** both tables have headings and aligned columns, each machine shows its pool, and "Add pool…" is the primary action.
+- **Fix and Details:** a fault's button says Fix only where it opens a command, a setting or a link, and Details elsewhere.
+- **Unanswering hosts:** a Proxmox VE node that does not answer is a fault with its fix. It names the clusters it touches and is never ready to reboot.
+- **Host certificates:** a host's fault shows the command that renews its certificate. The token fault names the CA file's source.
+- **Tables:** Health and Machines no longer clip on wide screens, and a taint keeps its value.
+- **Certificates on Health:** Health shows when certificates expire.

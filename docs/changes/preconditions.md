@@ -1,4 +1,9 @@
 ### Changed
 
-- **Blocked actions are marked before you start:** building a template, applying, removing or upgrading the management cluster, its etcd snapshots and restores, the appliance upgrade, creating a cluster with no VM template, and scaling, upgrading, pausing, resuming, deleting, backing up, restoring and the etcd actions on a cluster show off with the reason, such as "Upgrading to v1.37.2" or "Template build under way", instead of failing after the form is filled in. The reason names the run in the way and links to it. The same reason is in the Ctrl K palette, which lists each action once and the ones that are off last, and the buttons return by themselves once it clears. `kubehenge cluster upgrade`, `scale`, `pause`, `resume`, `delete`, `backup`, `restore` and `etcd-snapshots take` print the reason and stop before they ask anything.
+- **Blocked actions show before you start:** an action that cannot run now is off with its reason, such as "Upgrading to v1.37.2", instead of failing after the form.
+- **Where:** template builds, the management cluster's apply, removal, upgrade, snapshots and restores, the appliance upgrade, and creating a cluster with no VM template.
+- **Cluster actions:** scale, upgrade, pause, resume, delete, backup, restore and the etcd actions are blocked the same way.
+- **Reasons:** each names the run in the way and links to it. The buttons return by themselves once it clears.
+- **Palette:** Ctrl K lists each action once with the same reason, and the ones that are off last.
+- **CLI:** `kubehenge cluster upgrade`, `scale`, `pause`, `resume`, `delete`, `backup`, `restore` and `etcd-snapshots take` print the reason and stop before asking anything.
 - **Buttons that are off look off:** they are flat and dashed in every theme, not a faded fill.
