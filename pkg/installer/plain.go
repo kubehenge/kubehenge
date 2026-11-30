@@ -85,8 +85,8 @@ func NewEnv(ctx context.Context) (*Env, error) {
 		return nil, fmt.Errorf("mkdir temp: %w", err)
 	}
 	e.Exec = &OSExec{Log: e.Log}
-	out, _ := e.Exec.Run(ctx, "pveversion")
-	if !strings.HasPrefix(strings.TrimSpace(out), "pve-manager/9.") {
+	out, _ := e.Exec.Run(ctx, "dpkg-query", "-W", "-f=${Version}", "pve-manager")
+	if !strings.HasPrefix(strings.TrimSpace(out), "9.") {
 		return nil, userErr("Kubehenge needs Proxmox VE 9", "Run it on a Proxmox VE 9 node")
 	}
 	host, _ := os.Hostname()

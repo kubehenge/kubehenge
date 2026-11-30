@@ -69,6 +69,15 @@ func networkNames(list []Network) []string {
 
 // networks lists the bridges, Open vSwitch bridges and SDN VNets a container can attach to.
 func (n *Node) networks(ctx context.Context) []Network {
+	var hostOut, vnetOut string
+	var hostErr, vnetErr error
+	parallel(
+		func() {
+			hostOut, hostErr = n.run(ctx, "pvesh", "get", "/nodes/"+n.Hostname+"/network", "--output-format", "json")
+		},
+		// Where SDN is not set up, the call fails and there are none.
+		func() { vnetOut, vnetErr = n.run(ctx, "pvesh", "get", "/cluster/sdn/vnets", "--output-format", "json") },
+	)
 	seen := map[string]bool{}
 	var list []Network
 	add := func(net Network) {
@@ -77,8 +86,8 @@ func (n *Node) networks(ctx context.Context) []Network {
 			list = append(list, net)
 		}
 	}
-	if out, err := n.run(ctx, "pvesh", "get", "/nodes/"+n.Hostname+"/network", "--output-format", "json"); err == nil {
-		for _, m := range jsonList(out) {
+	if hostErr == nil {
+		for _, m := range jsonList(hostOut) {
 			switch str(m, "type") {
 			case "bridge":
 				aware, _ := flagOn(m["bridge_vlan_aware"])
@@ -89,9 +98,8 @@ func (n *Node) networks(ctx context.Context) []Network {
 			}
 		}
 	}
-	// Where SDN is not set up, the call fails and there are none.
-	if out, err := n.run(ctx, "pvesh", "get", "/cluster/sdn/vnets", "--output-format", "json"); err == nil {
-		for _, m := range jsonList(out) {
+	if vnetErr == nil {
+		for _, m := range jsonList(vnetOut) {
 			aware, _ := flagOn(m["vlanaware"])
 			subnet, _ := n.vnetSubnet(ctx, str(m, "vnet"))
 			add(Network{Name: str(m, "vnet"), Kind: kindVNet, Zone: str(m, "zone"), Tag: str(m, "tag"), Alias: str(m, "alias"), Subnet: subnet.Masked(), VLANAware: aware})
