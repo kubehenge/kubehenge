@@ -400,6 +400,21 @@ func (n *Node) bridgeAddress4(ctx context.Context, bridge string) netip.Prefix {
 	return netip.Prefix{}
 }
 
+var mtuRE = regexp.MustCompile(`\bmtu (\d+)`)
+
+// bridgeMTU is the MTU of the bridge, 0 where it cannot be read.
+func (n *Node) bridgeMTU(ctx context.Context, bridge string) int {
+	out, err := n.run(ctx, "ip", "-o", "link", "show", "dev", bridge)
+	if err != nil {
+		return 0
+	}
+	if m := mtuRE.FindStringSubmatch(out); m != nil {
+		v, _ := strconv.Atoi(m[1])
+		return v
+	}
+	return 0
+}
+
 func (n *Node) bridgeAddress6(ctx context.Context, bridge string) string {
 	out, err := n.run(ctx, "ip", "-6", "-o", "addr", "show", "dev", bridge, "scope", "global")
 	if err != nil {

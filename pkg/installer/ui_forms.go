@@ -529,7 +529,12 @@ func mtuSetting() *setting {
 		},
 		fields: func(m *Model) []huh.Field {
 			m.a.mtu = m.S.Cfg.MTU
-			return []huh.Field{input("MTU", &m.a.mtu, mtuDefault, validateRange("576 to 65535", mtuMin, mtuMax))}
+			return []huh.Field{input("MTU", &m.a.mtu, mtuDefault, func(s string) error {
+				if err := validateRange("576 to 65535", mtuMin, mtuMax)(s); err != nil {
+					return err
+				}
+				return m.S.mtuError(m.ctx, m.S.Cfg.Bridge, s)
+			})}
 		},
 		apply: func(m *Model) tea.Cmd {
 			m.S.Cfg.MTU = m.a.mtu

@@ -84,7 +84,8 @@ func (n *Node) networks(ctx context.Context) []Network {
 				aware, _ := flagOn(m["bridge_vlan_aware"])
 				add(Network{Name: str(m, "iface"), Kind: kindBridge, Subnet: n.bridgeAddress4(ctx, str(m, "iface")).Masked(), VLANAware: aware})
 			case "OVSBridge":
-				add(Network{Name: str(m, "iface"), Kind: kindOVS, Subnet: n.bridgeAddress4(ctx, str(m, "iface")).Masked(), VLANAware: true})
+				_, addr := n.bridgeDevice(ctx, str(m, "iface"))
+				add(Network{Name: str(m, "iface"), Kind: kindOVS, Subnet: addr.Masked(), VLANAware: true})
 			}
 		}
 	}
@@ -147,13 +148,33 @@ func subnetCIDR(m map[string]any) string {
 // prefix is the node's own address on it, invalid where it holds none.
 func (n *Node) networkDevice(ctx context.Context, bridge, vlan string) (string, netip.Prefix) {
 	if vlan == "" {
-		return bridge, n.bridgeAddress4(ctx, bridge)
+		return n.bridgeDevice(ctx, bridge)
 	}
 	dev := bridge + "." + vlan
 	if p := n.bridgeAddress4(ctx, dev); p.IsValid() {
 		return dev, p
 	}
 	return "", netip.Prefix{}
+}
+
+// bridgeDevice is the bridge with the node's address on it. An Open vSwitch bridge holds none of its
+// own, the address sits on one of its internal ports, which then is the device.
+func (n *Node) bridgeDevice(ctx context.Context, bridge string) (string, netip.Prefix) {
+	p := n.bridgeAddress4(ctx, bridge)
+	if p.IsValid() {
+		return bridge, p
+	}
+	if out, err := n.run(ctx, "pvesh", "get", "/nodes/"+n.Hostname+"/network", "--output-format", "json"); err == nil {
+		for _, m := range jsonList(out) {
+			if str(m, "type") != "OVSIntPort" || str(m, "ovs_bridge") != bridge {
+				continue
+			}
+			if ap := n.bridgeAddress4(ctx, str(m, "iface")); ap.IsValid() {
+				return str(m, "iface"), ap
+			}
+		}
+	}
+	return bridge, p
 }
 
 // deviceGateway is the default gateway the node's routes give the device.

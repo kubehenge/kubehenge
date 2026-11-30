@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -59,6 +60,8 @@ type Session struct {
 
 	// vlanAware holds what routeVLANError read of each bridge, as a form checks on every key.
 	vlanAware map[string]bool
+	// bridgeMTUs holds the MTU read of each bridge, for the same reason.
+	bridgeMTUs map[string]int
 }
 
 // Needs lists the questions still open.
@@ -105,6 +108,9 @@ func (s *Session) Prepare(ctx context.Context) error {
 		s.Cfg.Bridge = facts.DefaultBridge
 	}
 	if err = s.checkRouteVLAN(ctx); err != nil {
+		return err
+	}
+	if err = s.mtuError(ctx, s.Cfg.Bridge, s.Cfg.MTU); err != nil {
 		return err
 	}
 	if s.Cfg.CTID == "" {
@@ -420,22 +426,48 @@ func (s *Session) checkRouteVLAN(ctx context.Context) error {
 func (s *Session) routeVLANError(ctx context.Context, bridge, vlan string) error {
 	f := s.Facts
 	b, v := f.DefaultBridge, f.DefaultVLAN
-	if v == "" || bridge != b || vlan != v {
+	if vlan == "" || bridge == "" {
 		return nil
 	}
-	aware, read := s.vlanAware[b]
+	aware, read := s.vlanAware[bridge]
 	if !read {
-		aware = s.Node.bridgeVLANAware(ctx, b)
+		aware = s.Node.bridgeVLANAware(ctx, bridge)
 		if s.vlanAware == nil {
 			s.vlanAware = map[string]bool{}
 		}
-		s.vlanAware[b] = aware
+		s.vlanAware[bridge] = aware
 	}
 	if aware {
 		return nil
 	}
+	if v == "" || bridge != b || vlan != v {
+		return userErr(fmt.Sprintf("--vlan %s has no effect, as %s is not VLAN aware", vlan, bridge),
+			fmt.Sprintf("Make %s VLAN aware in the node's network settings, or drop --vlan", bridge))
+	}
 	return userErr(fmt.Sprintf("the node's default route leaves by %s.%s, but %s is not VLAN aware. A tag on it would cut the node's own network", b, v, b),
 		fmt.Sprintf("Make %s VLAN aware in the node's network settings, or name another bridge or VLAN with --bridge and --vlan", b))
+}
+
+// mtuError refuses an MTU above the MTU of the bridge, which would drop the large packets. Each
+// bridge is read once, and one whose MTU cannot be read passes.
+func (s *Session) mtuError(ctx context.Context, bridge, mtu string) error {
+	want, err := strconv.Atoi(mtu)
+	if err != nil || bridge == "" {
+		return nil //nolint:nilerr // an empty or malformed MTU fails its own check.
+	}
+	have, read := s.bridgeMTUs[bridge]
+	if !read {
+		have = s.Node.bridgeMTU(ctx, bridge)
+		if s.bridgeMTUs == nil {
+			s.bridgeMTUs = map[string]int{}
+		}
+		s.bridgeMTUs[bridge] = have
+	}
+	if have == 0 || want <= have {
+		return nil
+	}
+	return userErr(fmt.Sprintf("--mtu %d is above the MTU %d of %s", want, have, bridge),
+		fmt.Sprintf("Give --mtu %d or less, or raise the MTU of %s in the node's network settings", have, bridge))
 }
 
 func (s *Session) noticef(format string, args ...any) {
