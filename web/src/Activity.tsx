@@ -2,9 +2,10 @@ import { useState, type JSX } from "react";
 
 import { api } from "./api";
 import { clusterPath } from "./cluster-paths";
+import { useClusterLabel } from "./fleet";
 import { Link } from "./router";
 import type { Activity, ActivityEntry, HealthEvent, HealthSection } from "./types";
-import { age, Detail, ErrorBox, filled, pollIdle, Said, Skeleton, Status, usePoll, ReadError } from "./ui";
+import { dateTime, age, Detail, ErrorBox, filled, pollIdle, Said, Skeleton, Status, usePoll, ReadError } from "./ui";
 
 const windows = [
   { days: 1, label: "Last day" },
@@ -81,8 +82,10 @@ function Read({
   );
 }
 
-function When({ at }: { at: string }): JSX.Element {
-  return <td title={new Date(at).toLocaleString()}>{age(at)}</td>;
+// When shows the time as a date for the audit log, and as an age for the events of the last day.
+function When({ at, absolute = false }: { at: string; absolute?: boolean }): JSX.Element {
+  const date = dateTime(at);
+  return absolute ? <td title={`${age(at)} ago`}>{date}</td> : <td title={date}>{age(at)}</td>;
 }
 
 function Entries({ entries, withCluster }: { entries: ActivityEntry[]; withCluster: boolean }): JSX.Element {
@@ -106,7 +109,7 @@ function Entries({ entries, withCluster }: { entries: ActivityEntry[]; withClust
         )}
         {entries.map((e) => (
           <tr key={`${e.at}/${e.user}/${e.what}/${e.cluster ?? ""}`} className={refused(e) ? "attention" : ""}>
-            <When at={e.at} />
+            <When at={e.at} absolute />
             <td>{e.user}</td>
             <td>
               {e.what.charAt(0).toUpperCase() + e.what.slice(1)}
@@ -130,17 +133,24 @@ function Entries({ entries, withCluster }: { entries: ActivityEntry[]; withClust
 const refused = (e: ActivityEntry): boolean =>
   e.what.endsWith(" refused") || filled(e.details?.["refused"]) || e.failed === true;
 
+// detailText names a detail for an administrator: a cluster's class is its distribution. Its entry
+// already says "changed", so the settings changed are not given a verb again.
+function detailText(key: string, value: string): string {
+  return key === "class" ? `distribution ${value.replace(/^kubehenge-/u, "")}` : `${key} ${value}`;
+}
+
 function Details({ details }: { details: Record<string, string> | undefined }): JSX.Element | null {
   const shown = Object.entries(details ?? {}).filter(([k]) => !hiddenDetails.has(k));
   if (shown.length === 0) {
     return null;
   }
-  return <div className="hint">{shown.map(([k, v]) => `${k} ${v}`).join(", ")}</div>;
+  return <div className="hint">{shown.map(([k, v]) => detailText(k, v)).join(", ")}</div>;
 }
 
 function ClusterLink({ at }: { at: string }): JSX.Element {
+  const label = useClusterLabel();
   const [namespace = "", name = ""] = at.split("/");
-  return <Link to={clusterPath(namespace, name)}>{name}</Link>;
+  return <Link to={clusterPath(namespace, name)}>{label({ namespace, name })}</Link>;
 }
 
 function Events({ events }: { events: HealthSection<HealthEvent> }): JSX.Element {

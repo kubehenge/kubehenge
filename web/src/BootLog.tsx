@@ -2,7 +2,7 @@ import { useRef, useState, type JSX } from "react";
 
 import { api } from "./api";
 import type { BootLog, ClusterRef, Machine } from "./types";
-import { Dialog, ErrorBox, errorMessage, filled, pollIdle, pollRunning, usePoll, ReadError } from "./ui";
+import { dateTime, Dialog, ErrorBox, errorMessage, filled, pollIdle, pollRunning, usePoll, ReadError } from "./ui";
 
 /**
  * BootLogDialog has the controller read a machine's boot log, through its VM's guest agent or its
@@ -21,10 +21,15 @@ export function BootLogDialog({
   const asking = useRef(true);
   const [askError, setAskError] = useState<string>();
   const read = usePoll(
-    (): Promise<BootLog> => {
+    async (): Promise<BootLog> => {
       if (asking.current) {
         asking.current = false;
-        return api.askBootLog(cluster.namespace, cluster.name, machine.name);
+        try {
+          return await api.askBootLog(cluster.namespace, cluster.name, machine.name);
+        } catch (err) {
+          // A refused ask is said once, and the log read before is shown, not asked for again.
+          setAskError(errorMessage(err));
+        }
       }
       return api.bootLog(cluster.namespace, cluster.name, machine.name);
     },
@@ -65,7 +70,7 @@ export function BootLogDialog({
       <ReadError read={read} />
       <ErrorBox message={askError} />
       {data?.asked === true && <p className="muted">Reading…</p>}
-      {log !== undefined && <p className="muted">Read {new Date(log.read).toLocaleString()}</p>}
+      {log !== undefined && <p className="muted">Read {dateTime(log.read)}</p>}
       <ErrorBox message={log?.error} />
       {(log?.sections ?? []).map((s) => (
         <section key={s.name} className="boot-log-part" aria-label={s.name}>

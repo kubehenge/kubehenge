@@ -33,7 +33,7 @@ Once a worker has joined, the control-plane nodes carry `node-role.kubernetes.io
 
 ## Create a cluster in the interface
 
-**Create cluster** on the cluster list opens a wizard of seven steps: General, Network, Machines, Add-ons, Policies, Identity providers and Confirm. The egress proxy, CIS hardening, Pod security and automatic upgrades below are on Policies.
+**Create cluster** on the cluster list opens a wizard of six steps: General, Network, Machines, Add-ons, Policies and Confirm. The egress proxy, CIS hardening, Pod security, automatic upgrades and identity providers below are on Policies.
 
 ![The wizard's General step: distribution, node OS, Kubernetes version, control-plane nodes and workers](images/create-cluster.png)
 
@@ -56,7 +56,7 @@ Without `VM.Allocate` on the workload pool, **Create cluster** is off and says s
 | Kubernetes version | For RKE2 and k3s: the newest release of each of the four newest minor versions. They come from the distribution's release channels as far as this Kubehenge release pins them ([architecture.md](architecture.md#release-pins-for-rke2-and-k3s)). The stable one is chosen first. A release it does not pin is refused, from kubectl too. A cluster on an older minor version can still be upgraded from it. For kubeadm: the newest version of each minor version a VM template has been built for on the chosen node OS, the newest chosen first. Where cluster creators may have missing templates built, **Kubernetes version to build** asks for another version's template. It is offered here once built, after about twenty minutes. For Talos: Kubernetes' newest release of each minor version the chosen Talos release runs, its default chosen first. Versions are in the distribution's own form: `v1.36.5` for kubeadm and Talos, `v1.36.5+rke2r1` for RKE2, `v1.36.5+k3s1` for k3s. When the list cannot be read, type the version in. |
 | Control-plane nodes | 1, 3, 5 or 7. Three or more keep the cluster running when one fails. |
 | Name prefix | Optional, under **Node names**. What the names of the VMs and nodes start with in place of the cluster's name ([below](#node-names)). Empty takes the cluster's name. |
-| Workers | 0 to 100. With none, the control-plane nodes run the workloads too. **Autoscaled**, instead of **Worker count**, has the cluster autoscaler keep the workers between **Fewest workers** (0 to 100) and **Most workers** (1 to 100) ([below](#autoscaling)). |
+| Workers | 0 to 100. With none, the control-plane nodes run the workloads too. **Autoscaled**, instead of **Scaling**, has the cluster autoscaler keep the workers between **Fewest workers** (0 to 100) and **Most workers** (1 to 100) ([below](#autoscaling)). |
 
 #### Node names
 
@@ -76,24 +76,25 @@ The **Name prefix** (`nodeNamePrefix`) replaces the cluster's name at the start 
 | Bridge | The bridge the cluster's VMs attach to, one of those chosen for clusters when the management cluster was set up. Bridges you may not use (no `SDN.Use`) are shown but disabled. The wizard chooses the only one left, or else the first a node reaches its gateway through. That node's network on the bridge fills in the prefix length, gateway and DNS servers, and the example API and node addresses. When the management cluster names no bridges and Proxmox VE lists none to you (no `Sys.Audit` on the nodes), type the name in. |
 | VLAN tag | Optional, 1 to 4094. With a tag, the wizard fills in nothing from the bridge's untagged network. A VNet of a VLAN zone tags its traffic already, so Kubehenge refuses a tag on it. |
 | MTU | Optional, 1280 to 65520, [below](#interface-mtu-and-queues). |
-| Queues | Optional, 1 to 64. The queues of the VMs' virtio interface, which spread its traffic over several vCPUs. Unset, it has one. |
+| Multiqueue | Optional, 1 to 64. The queues of the VMs' virtio interface, which spread its traffic over several vCPUs. Unset, it has one. |
 | Firewall | On. The nodes' Proxmox VE firewall, [below](#firewall). |
 | Serving ports open | On. The API, ingress, the load balancer, NodePorts and ping, open to anyone. |
 | Further open ports | Optional. Ports the firewall opens to anywhere, such as `tcp/8443`. |
 | Firewall security groups | Optional. Proxmox VE security groups, applied before the serving ports. |
-| Address families | IPv4, IPv6, or both for dual-stack, the first one primary. Fixed for the cluster's life, [below](#ipv6-and-dual-stack). |
+| Address families | IPv4, IPv6, or dual stack with IPv4 or IPv6 primary. The primary family gives the API address and the cluster's first addresses. Fixed for the cluster's life, [below](#ipv6-and-dual-stack). |
 | API address | The control plane's virtual IP: an unused address in the nodes' network of the primary family, outside the node addresses. |
 | Node addresses | Where the nodes take their addresses from: ranges (`192.0.2.21-192.0.2.29`), networks or single addresses inside the gateway's network, one per line or separated by commas. The wizard asks for at least one address more than there are nodes, for the extra node an upgrade or a replacement adds. It counts an autoscaled pool at its most. Leave more for scaling up. |
 | Prefix length | Of the nodes' network. |
 | Gateway | The nodes' default gateway. |
 | IPv4 and IPv6 fields | With both families, the three fields above come once per family and name it, such as "IPv6 gateway". IPv6 ranges look like `2001:db8::21-2001:db8::29`. |
 | DNS servers | Addresses of the cluster's families, one per line or separated by commas. A dual-stack cluster needs one of each family. |
+| Search domains | Up to six domains the nodes append to a name without dots, separated by commas. Starts from Setup's search domains. |
 | Time servers | Up to 8 NTP host names or IP addresses, separated by commas. Empty keeps the node image's public servers. The nodes reach them on UDP 123, and a node that cannot sync is reported on the health page ([troubleshooting](troubleshooting.md#a-nodes-clock-is-off)). |
-| Registry mirrors | Per registry, up to 4 mirror addresses and an optional authority, [below](#sites-with-limited-access). |
-| Trusted CAs | PEM certificates the nodes trust besides their OS's own, [below](#sites-with-limited-access). |
+| Registry mirrors | Per registry, up to 4 mirror addresses and an optional authority, [below](#sites-with-limited-access). Starts from the registry mirrors of Setup's Site section. |
+| Trusted CAs | PEM certificates the nodes trust besides their OS's own, [below](#sites-with-limited-access). Left empty, the nodes trust the site CA, which the field says. |
 | Load balancer | What gives Services of type `LoadBalancer` their addresses, [below](#load-balancer). |
-| Load-balancer addresses | With a load balancer: the addresses it hands out, as ranges, networks or single addresses. |
-| Announce with | With MetalLB: layer 2 (ARP) or BGP, [below](#bgp). |
+| Load-balancer addresses | With a load balancer: the addresses it hands out, as ranges, networks or single addresses. Disabled while the load balancer is None, except on k3s. |
+| Announce protocol | With MetalLB: layer 2 (ARP) or BGP, [below](#bgp). |
 | Cluster AS number, Routers, Router ID | With BGP: the cluster's AS number, each router's address and AS number, and the router id. |
 | Use a BGP password | With BGP: one TCP-MD5 password for every router. |
 | Pod network | The CNI, [below](#pod-network). |
@@ -240,7 +241,7 @@ The CNI is chosen now and fixed for the cluster's life. Switching a running clus
 
 | Distribution | Choices | Default |
 | --- | --- | --- |
-| kubeadm | Cilium, Calico | none: one has to be chosen |
+| kubeadm | Cilium, Calico | Cilium |
 | RKE2 | canal, Calico, Cilium | canal |
 | k3s | flannel, Cilium, Calico | flannel |
 | Talos | flannel, Cilium, Calico | flannel |
@@ -254,7 +255,7 @@ RKE2 installs its choice itself. For kubeadm, and for k3s and Talos given Cilium
 | Field | What it is |
 | --- | --- |
 | Storage | For the nodes' disks and the cluster's persistent volumes: one of those chosen for clusters when the management cluster was set up. Only storages you may allocate space on are listed, with their free space, and whether they are shared. A single one is chosen already. Shared storage lets the cluster's VMs start on any node. |
-| Control plane, Workers | Cores, memory in MiB (in steps of 8) and disk in GiB. |
+| Control plane, Workers | Cores, memory in GiB and disk in GiB. A worker's memory and cores follow the chosen add-ons' minimum, rounded up to a whole GiB, until edited. |
 | Placement | The Proxmox VE nodes the cluster's VMs may run on: **Any node**, **HA rule nodes**, or **Chosen nodes**. |
 | Proxmox VE HA | Shown when the management cluster has Proxmox VE HA and the storage is shared. On by default. |
 | Newest CSI plugin release | Shown when the management cluster lets clusters choose it. Off by default. See [Persistent volumes](#persistent-volumes). |
@@ -512,7 +513,7 @@ Under a NetworkPolicy that denies by default, allow ztunnel's port 15008/TCP bet
 
 #### Add-ons' proxy
 
-**Proxy** (Management proxy, Own proxy or No proxy) is the proxy for the nodes and the add-ons that reach beyond the cluster. Those are cert-manager (ACME and DNS providers), Velero (server and node agents), Argo CD, Flux's controllers, Headlamp and Rancher. A cert-manager the cluster runs already does not get it ([below](#a-cert-manager-the-cluster-runs-already)).
+**Proxy** (Management proxy where the class has one, Own proxy or No proxy) is the proxy for the nodes and the add-ons that reach beyond the cluster. Those are cert-manager (ACME and DNS providers), Velero (server and node agents), Argo CD, Flux's controllers, Headlamp and Rancher. A cert-manager the cluster runs already does not get it ([below](#a-cert-manager-the-cluster-runs-already)).
 
 - The management side's proxy ([below](#behind-a-proxy)) and its exceptions are the default.
 - Add-on settings and node files are plain text, so a proxy address holding a user name or password is not passed on. Give the cluster its own address without credentials.
@@ -545,7 +546,7 @@ The Flux Operator installs Flux. It is licensed under AGPL-3.0, and Kubehenge ru
 
 #### Rancher
 
-**Rancher** installs Rancher into this cluster, with cert-manager. Every other cluster then registers with it on its own (**Register with Rancher**, on by default). Rancher's upgrades of registered RKE2 and k3s clusters are switched off, since Kubehenge upgrades them.
+**Rancher** installs Rancher into this cluster, with cert-manager. Every other cluster then registers with it on its own (**Register with Rancher**, which the wizard ticks where it shows a Rancher and leaves off otherwise). Rancher's upgrades of registered RKE2 and k3s clusters are switched off, since Kubehenge upgrades them.
 
 - It needs a host name that resolves to this cluster's ingress controller (such as its API address), for people and for every registered cluster.
 - Installing it needs `Sys.Modify` on the workload pool, since Rancher receives the admin kubeconfig of every cluster that registers. Without it the choice is off and says so.
@@ -574,13 +575,13 @@ The nodes of a kubeadm, RKE2 or k3s cluster move to new builds of their VM templ
 
 ### Identity providers
 
-The OpenID Connect providers whose ID tokens the cluster's API server accepts, besides certificates and ServiceAccount tokens, which always work. The list starts with the providers set for every cluster on the Administration page. Keeping or dropping them needs no further privilege. Adding or changing one needs `Sys.Modify` on the workload pool, and without it the providers can only be removed. See [Signing in with OpenID Connect](#signing-in-with-openid-connect).
+A section at the end of Policies. The OpenID Connect providers whose ID tokens the cluster's API server accepts, besides certificates and ServiceAccount tokens, which always work. The list starts with the providers set for every cluster on the Administration page. Keeping or dropping them needs no further privilege. Adding or changing one needs `Sys.Modify` on the workload pool, and without it the providers can only be removed. See [Signing in with OpenID Connect](#signing-in-with-openid-connect).
 
 ### Confirm
 
 Checks the cluster before it exists. The API server runs every webhook and admission policy on it without creating it (`POST /api/clusters?dryRun=All`, as `kubectl create --dry-run=server` would). As advice, the most memory and disk its VMs take are weighed against what its storage and the nodes it may use have free.
 
-Below are every setting by name and the Cluster as the API server would store it, as YAML. **Copy as YAML** copies it for `kubectl apply` or a Git repository. Credentials typed into the wizard are not in it, and are stored once the cluster exists. **Create** is offered once the API server accepts the cluster. It creates the cluster and opens its page.
+Under **YAML** is the Cluster as the API server would store it. **Copy as YAML** there copies it for `kubectl apply` or a Git repository. Credentials typed into the wizard are not in it, and are stored once the cluster exists. **Create** is offered once the API server accepts the cluster. It creates the cluster and opens its page.
 
 Kubehenge's controller first gives the cluster its Proxmox VE pool, user, token and the VM that will own its persistent volumes. Only then does Cluster API clone the VMs. The cluster shows **Provisioning** until it is available.
 
@@ -596,7 +597,7 @@ Every page shows the fleet down its left side, grouped by where each cluster sta
   - A failed Talos upgrade or machine, or a cluster Cluster API reports failed.
   - A cluster not available an hour after creation, one Kubehenge's controller fails on, or one whose machines are stuck ([below](#the-cluster-page)).
   - A cluster whose [health page](#the-cluster-page) finds an API server that does not answer, a node not ready or a pod that keeps crashing.
-- **Running:** a change is under way (a creation, upgrade, rollout, scale or deletion), or an add-on is still installing.
+- **In progress:** a change is under way (a creation, upgrade, rollout, scale or deletion), or an add-on is still installing.
 - **Healthy:** nothing is going on and its health page finds nothing. The line under the name says what it runs.
 
 The health pages are read for the whole fleet at most every 30 seconds.
@@ -632,7 +633,7 @@ Applies and template builds show the end of their log. A finished backup or rest
 
 ### Go to or run
 
-**Go to or run…** in the top bar, or `Ctrl K` (`⌘ K` on a Mac), finds any cluster, view, page or action you may start. A few letters are enough. `db opt` finds the options of `db` and `db upg` opens its upgrade. The actions are Scale, Upgrade, Delete and a cluster's kubeconfig or talosconfig.
+**Go to or run…** in the top bar, or `Ctrl K` (`⌘ K` on a Mac), finds any cluster, view, page or action you may start. Type the start of each word. Actions come before pages. `db opt` finds the options of `db` and `db upg` opens its upgrade. The actions are Scale, Upgrade, Delete and a cluster's kubeconfig or talosconfig.
 
 Each action is an address too: the cluster's page with `?do=scale`, `upgrade`, `delete`, `kubeconfig` or `talosconfig`. Opening it starts the action once and removes `?do=` from the address.
 
@@ -671,7 +672,7 @@ The Summary shows, in order:
 
 ### Health
 
-Health says whether the cluster is healthy, changing, degraded or unreachable. It has tiles for the control plane (and etcd, on kubeadm), workers, node pressure, unwell pods, add-ons and machine health checks. Below them comes what needs attention, most serious first, each linking to its details.
+Health says whether the cluster is healthy, changing, degraded or unreachable. Pods with problems are listed but do not degrade the cluster, whose nodes, control plane and add-ons decide. A cluster with no machine health checks, or with most of its control plane on one Proxmox VE node, gets a warning and so reads degraded. `kubehenge cluster list` shows the same word in STATUS for a provisioned cluster. It has tiles for the control plane (and etcd, on kubeadm), workers, node pressure, unwell pods, add-ons and machine health checks. Below them comes what needs attention, most serious first, each linking to its details.
 
 - A cluster on a Kubernetes minor older than the oldest offered for new clusters shows **Kubernetes out of support**, also as the condition `KubernetesOutOfSupport`.
 - A cluster paused for 7 days or more shows **Paused since** with the date.
@@ -681,7 +682,7 @@ Health says whether the cluster is healthy, changing, degraded or unreachable. I
 Under the attention list, Health shows:
 
 - The nodes with ready, pressure, cordons, taints and what their pods ask for. As far as you may see the VMs, also each VM's CPU (last hour) and memory.
-- Unwell pods: crash loops, images that do not pull, pods that cannot be scheduled, containers killed for memory.
+- Unwell pods, which do not change the verdict: crash loops, images that do not pull, pods that cannot be scheduled, containers killed for memory.
 - Waiting volume claims, the add-ons' Helm releases, the worker pools, and the conditions of the control plane and the health checks.
 - The last hour's warnings from inside the cluster and from Cluster API, then the cluster's own conditions.
 
@@ -700,7 +701,7 @@ When one Proxmox VE node runs more than one control-plane VM, the page warns and
 | **Replace** | `VM.Allocate` | Sets the annotation `cluster.x-k8s.io/remediate-machine`. While the replacement waits, as for a control plane that cannot lose a member, the machine says why. |
 | **Keep** | `VM.Allocate` | Takes the annotation back before the replacement starts. |
 | **Delete** | `VM.Allocate` | Workers only. Drains the machine, deletes its VM and disks and shrinks its pool by one. As with kubectl, it marks the machine with `cluster.x-k8s.io/delete-machine=` and lowers the pool's `replicas` in the Cluster, so Cluster API deletes that machine first. An autoscaled pool's workers are the autoscaler's to delete. |
-| **Cordon**, **Uncordon** | `VM.Allocate` | Keeps new pods off the node or lets them on again, as `kubectl cordon` and `kubectl uncordon` do. The node shows as cordoned. |
+| **Stop new pods**, **Allow new pods** | `VM.Allocate` | Keeps new pods off the node or lets them on again, as `kubectl cordon` and `kubectl uncordon` do. The node shows as cordoned. |
 | **Reboot** | `VM.PowerMgmt` | Has Proxmox VE shut the VM down and start it again. |
 | **Console** | `VM.Console` | Opens the VM's console in Proxmox VE's web interface, signed in there as it asks. |
 | **Boot log** | `Sys.Modify` | Shows what the node logged as it booted, read by the controller, for a node that never joined ([troubleshooting.md](troubleshooting.md#a-nodes-boot-log)). |
@@ -753,7 +754,7 @@ Nothing changes in the cluster until the changes are applied. A bar above the vi
 
 ![The Machines view: the pools with their sizes, then every machine with its role, Proxmox VE node, version and address](images/machines.png)
 
-- **Add pool** adds a worker pool with its own name, workers and size.
+- **Add pool** adds a worker pool with its own name, workers and size. Its memory is in GiB. The Cluster keeps it in MiB.
 - **Resize** gives the control plane, or one pool, its own size and replaces those nodes one at a time. The other pools keep the cluster's.
 - **Delete** drains and deletes a pool's workers and their disks.
 
@@ -787,7 +788,7 @@ A new cluster sets them under **Node timeouts** in **General**. [upgrading.md](u
 #### Setting them
 
 - With kubectl, set `workerNodes` on the Cluster, or a pool's own value in its `variables.overrides`.
-- With the command line, `kubehenge cluster update NAME --label team=a --taint dedicated=db:NoSchedule` sets the cluster's. `kubehenge cluster pool set NAME POOL` with the same flags sets a pool's, and `--inherit` drops the pool's own.
+- With the command line, `kubehenge cluster update NAME --label team=a --taint dedicated=db:NoSchedule` sets the cluster's. `kubehenge cluster pool set NAME POOL` with the same flags sets a pool's, and `--inherit` drops the pool's own. `kubehenge cluster pool delete NAME POOL` removes a pool.
 
 ## Autoscaling
 
@@ -876,7 +877,7 @@ The two checks of the cluster's insides warn and do not disable **Upgrade**.
 
 Automatic upgrades inside an upgrade window are set under **Options**, **Edit** beside Automatic upgrades. Both are described in [upgrading.md](upgrading.md#workload-clusters).
 
-A new Kubehenge release also moves the charts of the cluster's add-ons. In a cluster with an upgrade window, those changes wait for it. The dialog and the cluster's page list each one with its chart and the version it moves from and to. **Apply now** applies them at once, as `kubehenge cluster apply-addon-changes NAME` does ([upgrading.md](upgrading.md#add-on-changes)).
+A new Kubehenge release also moves the charts of the cluster's add-ons. In a cluster with an upgrade window, those changes wait for it. The cluster's page lists each one with its chart and the version it moves from and to. **Apply now** applies them at once, as `kubehenge cluster apply-addon-changes NAME` does ([upgrading.md](upgrading.md#add-on-changes)).
 
 ### Control-plane rolls
 
@@ -2058,7 +2059,7 @@ The interface changes only clusters in its own namespaces. Those are `clusters` 
 
 ### More namespaces for clusters
 
-An administrator can let cluster creators choose among more namespaces than `clusters`, such as one per team. The setting is **Cluster namespaces** in the setup and on the Administration page, or the module's `extra_cluster_namespaces` ([install.md](install.md)). The cluster list shows each cluster's namespace beside its name. The interface looks after the clusters of every one of them as it does those of `clusters`.
+An administrator can let cluster creators choose among more namespaces than `clusters`, such as one per team. The setting is the module's `extra_cluster_namespaces` ([install.md](install.md)). The cluster list shows each cluster's namespace beside its name. The interface looks after the clusters of every one of them as it does those of `clusters`.
 
 - A cluster's pool still carries its namespace, `<workload pool>/<namespace>.<name>`.
   - The privileges above therefore work the same in every namespace.
@@ -2071,7 +2072,7 @@ An administrator can let cluster creators choose among more namespaces than `clu
 
 ## From the command line
 
-`kubehenge cluster` lists, creates, scales, upgrades and deletes clusters through the interface, as the user `kubehenge login` signed in. That user is held to the privileges above. A Proxmox VE API token with privilege separation holds only what both it and its user are given. A token without it holds its user's. A token revoked in Proxmox VE stops working within a minute.
+`kubehenge cluster` lists, creates, scales, upgrades, pauses and deletes clusters through the interface, as the user `kubehenge login` signed in. That user is held to the privileges above. A Proxmox VE API token with privilege separation holds only what both it and its user are given. A token without it holds its user's. A token revoked in Proxmox VE stops working within a minute.
 
 ```sh
 kubehenge login https://kubehenge.example.org --token-file ~/kubehenge-token
@@ -2081,6 +2082,8 @@ kubehenge cluster scale web --control-planes 3 --workers workers=5
 kubehenge cluster timeouts web --control-planes drain=30m,detach=10m --pool workers=drain=1h
 kubehenge cluster update web --host-outage-grace-minutes 60 --label team=web
 kubehenge cluster upgrade web --version v1.37.1
+kubehenge cluster pause web
+kubehenge cluster resume web
 kubehenge cluster kubeconfig web > web.kubeconfig
 kubehenge cluster get web
 kubehenge cluster machine cordon web web-md-0-x7k2p
@@ -2106,7 +2109,7 @@ kubehenge cluster delete web --yes
 
 - `create` takes what the wizard sends, in YAML or JSON. The interface checks it the same way.
   - The fields are `name`, `class`, `version`, `controlPlaneReplicas`, `workerReplicas` and `variables`, and `namespace` where there are [more namespaces](#more-namespaces-for-clusters).
-  - `controlPlaneTimeouts` and `workerTimeouts` hold the [node timeouts](#node-timeouts) in seconds, as `nodeDrainTimeoutSeconds`, `nodeVolumeDetachTimeoutSeconds` and `nodeDeletionTimeoutSeconds`.
+  - `controlPlaneTimeouts` and `workerTimeouts` hold the [node timeouts](#node-timeouts) in seconds (the interface takes minutes), as `nodeDrainTimeoutSeconds`, `nodeVolumeDetachTimeoutSeconds` and `nodeDeletionTimeoutSeconds`.
 
 ### Changing a cluster
 
@@ -2218,7 +2221,7 @@ kubectl -n clusters get secret prod-kubeconfig -o jsonpath='{.data.value}' | bas
 | `allowedNodes` | no | Proxmox VE nodes the cluster's VMs may run on, at least one. Every node when unset. New VMs go to those of them that are online, where the storage is available and where the template can be cloned ([above](#machines)). A template on storage that is not shared can be cloned only on its own node. The interface takes only nodes the user can see, or those the cluster already has. A change applies to VMs created after it. |
 | `proxmoxHA` | no | Whether Proxmox VE HA keeps the control-plane VMs on separate nodes ([above](#machines)). Default true, where the management cluster has Proxmox VE HA and the storage is shared. |
 | `csi` | no | `datastoreAllocate` (default false) runs the CSI plugin's newest release, with `Datastore.Allocate` for the cluster's token on its storage ([above](#persistent-volumes)). It needs a management cluster that lets clusters choose it and a storage of the cluster's own. `volumeSnapshots` (default false) takes volume snapshots, with the cluster's own volumes copied with its own token ([above](#volume-snapshots)), on storage local to each node. |
-| `hostOutageGraceMinutes` | no | Minutes to hold the replacement of machines whose host is offline or in HA maintenance, or whose storage is unavailable ([troubleshooting.md](troubleshooting.md#machines-whose-replacement-waits-for-a-host)). Default 30. 0 waits for the host for ever, otherwise 5 to 10080. A server that needs longer to start than 30 minutes needs more. A host removed from the Proxmox VE cluster ends the wait at once. Set in the wizard's **Machines** step, in **Options**, or with `kubehenge cluster create --host-outage-grace-minutes` and `kubehenge cluster update NAME --host-outage-grace-minutes`. |
+| `hostOutageGraceMinutes` | no | Minutes to hold the replacement of machines whose host is offline or in HA maintenance, or whose storage is unavailable ([troubleshooting.md](troubleshooting.md#machines-whose-replacement-waits-for-a-host)). Default 30. 0 waits for the node for ever, otherwise 5 to 10080. A server that needs longer to start than 30 minutes needs more. A host removed from the Proxmox VE cluster ends the wait at once. Set in the wizard's **Machines** step, in **Options**, or with `kubehenge cluster create --host-outage-grace-minutes` and `kubehenge cluster update NAME --host-outage-grace-minutes`. |
 | `ccm` | no | `haGroups` has the cloud controller manager label the nodes with their Proxmox VE HA groups, with `Sys.Audit` on `/` for the cluster's token ([above](#machines)). Default true, unless the management cluster switched the labels off for every cluster. Then it may not be true. |
 | `vmIDRange` | no | The VM IDs the cluster's VMs take, `start` and `end` both included, within 100 to 999999999. Unset, the cluster takes the site's **VM ID range**, else Proxmox VE's next free ID. Changing it replaces every node ([VM ID range](#vm-id-range)). Set in the wizard's **Machines** step or in **Options**. |
 | `nodeNamePrefix` | no | What the names of the VMs and nodes start with in place of the cluster's name ([Node names](#node-names)). Empty by default, which takes the cluster's name. Changing it replaces every node. Set in the wizard's **General** step. |

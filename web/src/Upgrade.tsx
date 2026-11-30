@@ -2,11 +2,12 @@ import { useEffect, useState, type JSX } from "react";
 
 import { api } from "./api";
 import { addedWorkersMiB, addressRoom, freeMemory, poolMost } from "./Autoscaling";
+import { rollingOut } from "./fleet";
 import { sizeOf } from "./MachineFields";
 import { offlineOf, unreachable } from "./offline-nodes";
 import { Link } from "./router";
 import type { Cluster, ClusterHealth, Effect, Plan, PveNode, UpgradeChecks } from "./types";
-import { Detail, Status, bytes, errorMessage, localDates } from "./ui";
+import { Detail, Info, Status, bytes, errorMessage, localDates } from "./ui";
 
 // What the machines go through, by the most a change does.
 const replaces: Record<Effect, string> = {
@@ -64,6 +65,8 @@ export interface Check {
   text: string;
   /** The findings behind a warning, one per line. */
   detail?: string[];
+  /** What the line means and the first step to take, behind the "i" beside it. */
+  info?: string;
   /** Reads again what the check could not read. */
   retry?: () => void;
 }
@@ -111,7 +114,8 @@ function removedAPIsCheck(checks: UpgradeChecks | string | undefined): Check {
     return {
       what,
       state: "warning",
-      text: `${checks.removedAPIs.length} in use`,
+      text: "Fix before upgrading",
+      info: "Clients still call APIs this release removes, so they will fail. Move them to the new API, then upgrade.",
       detail: [
         ...checks.removedAPIs.map(
           (a) =>
@@ -139,7 +143,8 @@ function webhooksCheck(checks: UpgradeChecks | string | undefined): Check | unde
     return {
       what,
       state: "warning",
-      text: `${checks.webhooks.length} at risk`,
+      text: "Check before upgrading",
+      info: "A webhook with one endpoint blocks changes while its node drains. Add a second replica before upgrading.",
       detail: checks.webhooks.map((w) => `${w.name}: Service ${w.service} ${w.why}`),
     };
   }
@@ -171,7 +176,7 @@ function addressCheck(c: Cluster): Check | undefined {
   const spare = room - c.controlPlane.desired - workers;
   return spare > 0
     ? { what: "Addresses", state: "ok", text: `${spare} spare` }
-    : { what: "Addresses", state: "error", text: "None spare. Add one under Options." };
+    : { what: "Addresses", state: "error", text: "None spare. Choose fewer nodes." };
 }
 
 function healthCheck(health: ClusterHealth | string | undefined): Check {
@@ -290,12 +295,32 @@ export function volumesCheck(after: Cluster): Check | undefined {
   };
 }
 
+// Going from several control-plane nodes to one gives up the cluster's high availability.
+function controlPlaneCheck(before: Cluster, after: Cluster): Check | undefined {
+  return after.controlPlane.desired === 1 && before.controlPlane.desired > 1
+    ? { what: "Control plane", state: "warning", text: "One has no high availability" }
+    : undefined;
+}
+
+// A paused cluster carries out nothing until it is resumed, and one upgrading is busy with that.
+function standingCheck(c: Cluster): Check | undefined {
+  if (c.paused === true) {
+    return { what: "Cluster", state: "warning", text: "Paused. Nothing runs until it is resumed" };
+  }
+  return rollingOut(c) ? { what: "Upgrade", state: "warning", text: "Running" } : undefined;
+}
+
 /**
  * scaleChecks are the addresses and memory a change of the cluster's size needs, and the workers
  * its volumes need, from the same figures in the Scale dialog as in Review plan.
  */
 export function scaleChecks(before: Cluster, after: Cluster, nodes: NodesRead): Check[] {
-  return [addressCheck(after), memoryCheck(before, after, nodes), volumesCheck(after)].filter((ch) => ch !== undefined);
+  return [
+    controlPlaneCheck(before, after),
+    addressCheck(after),
+    memoryCheck(before, after, nodes),
+    volumesCheck(after),
+  ].filter((ch) => ch !== undefined);
 }
 
 /**
@@ -373,6 +398,7 @@ export function useChecks({
     check !== undefined && typeof answer === "string" ? { ...check, retry: again } : check;
   return [
     ...(change ? [changeCheck(read)] : []),
+    ...optional(standingCheck(before)),
     ...scaleChecks(before, after, nodes),
     ...optional(retried(nodesCheck(before, nodes), nodes)),
     ...(version === undefined ? [] : [removedAPIsCheck(found), ...optional(webhooksCheck(found))]),
@@ -398,12 +424,42 @@ export function ChecksList({
   label: string;
 }): JSX.Element {
   return (
+    <div className="preflight-verdict">
+      <Status state={verdict(checks).state} text={verdict(checks).text} />
+      <ChecksParts checks={checks} healthPath={healthPath} label={label} />
+    </div>
+  );
+}
+
+// verdict is the one line over the checks: the worst of them, so that no part reads clear beside another that does not.
+function verdict(checks: Check[]): { state: "ok" | "progress" | "warning" | "error"; text: string } {
+  const problems = checks.filter((ch) => ch.state === "warning" || ch.state === "error");
+  if (problems.length > 0) {
+    return {
+      state: problems.some((ch) => ch.state === "error") ? "error" : "warning",
+      text: `${problems.length} to look at`,
+    };
+  }
+  return stillChecking(checks) ? { state: "progress", text: "Checking…" } : { state: "ok", text: "No problems" };
+}
+
+function ChecksParts({
+  checks,
+  healthPath,
+  label,
+}: {
+  checks: Check[];
+  healthPath: string;
+  label: string;
+}): JSX.Element {
+  return (
     <dl className="preflight" aria-label={label}>
       {checks.map((ch) => (
         <div key={ch.what}>
           <dt>{ch.what === "Health" ? <Link to={healthPath}>Health</Link> : ch.what}</dt>
           <dd>
             <Status state={ch.state === "info" ? "idle" : ch.state} text={ch.text} />
+            {ch.info !== undefined && <Info about={ch.what}>{ch.info}</Info>}
             {ch.detail !== undefined && (
               <Detail>
                 <ul>
@@ -433,18 +489,48 @@ export function Accept({
   required,
   accepted,
   onChange,
+  risks,
 }: {
   required: boolean;
   accepted: boolean;
   onChange: (accepted: boolean) => void;
+  /** What is accepted, one line each. */
+  risks?: string[];
 }): JSX.Element | null {
   if (!required) {
     return null;
   }
   return (
-    <label className="accept">
-      <input type="checkbox" checked={accepted} onChange={(e) => onChange(e.target.checked)} />
-      Accept the risks
-    </label>
+    <>
+      <label className="accept">
+        <input type="checkbox" checked={accepted} onChange={(e) => onChange(e.target.checked)} />
+        Accept the risks
+      </label>
+      {risks !== undefined && risks.length > 0 && (
+        <ul className="risks" aria-label="Risks">
+          {risks.map((r) => (
+            <li key={r}>{r}</li>
+          ))}
+        </ul>
+      )}
+    </>
   );
+}
+
+/** risksOf names what ticking Accept accepts: each check that found a problem. */
+export const risksOf = (checks: Check[]): string[] =>
+  checks.filter((ch) => ch.state === "warning" || ch.state === "error").map((ch) => `${ch.what}: ${ch.text}`);
+
+/** ScaleChecks is the Scale dialog's list, the same checks Review plan makes of the cluster as scaled. */
+export function ScaleChecks({
+  cluster,
+  after,
+  healthPath,
+}: {
+  cluster: Cluster;
+  after: Cluster;
+  healthPath: string;
+}): JSX.Element {
+  const checks = useChecks({ before: cluster, after });
+  return <ChecksList checks={checks} healthPath={healthPath} label="Before scaling" />;
 }

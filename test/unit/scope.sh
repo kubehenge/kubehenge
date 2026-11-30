@@ -68,6 +68,9 @@ expect() {
 expect test/e2e/appliance-upgrade.sh appliance-upgrade yes
 expect test/e2e/appliance-upgrade.sh appliance no
 expect test/e2e/appliance.sh appliance-upgrade no
+expect test/e2e/management-grow.sh management-grow yes
+expect test/e2e/management-grow.sh appliance-upgrade no
+expect test/e2e/appliance-upgrade.sh management-grow no
 expect test/e2e/rancher.sh rancher yes
 expect test/e2e/rancher.sh two-nodes no
 expect test/e2e/two-nodes.sh two-nodes yes
@@ -115,7 +118,7 @@ expect test/e2e/workload-cluster.sh cluster-mesh yes
 expect test/e2e/workload-cluster.sh appliance no
 # Without a base to compare with, any change to the values may touch Rancher's.
 expect charts/kubehenge/values.yaml rancher yes
-for t in rancher two-nodes control-plane-ha management-cluster-upgrade appliance-upgrade; do
+for t in rancher two-nodes control-plane-ha management-cluster-upgrade appliance-upgrade management-grow; do
     expect pkg/provisioner/cluster.go "${t}" no
     [ "${t}" = rancher ] || expect charts/kubehenge/values.yaml "${t}" no
     expect test/e2e/common.sh "${t}" no
@@ -339,7 +342,7 @@ problems=${checks%%|*}
 rest=${checks#*|}
 tests_of_all=${rest%%|*}
 pairs=${rest#*|}
-for t in ${tests_of_all} management-cluster-upgrade rancher control-plane-ha two-nodes appliance-upgrade; do
+for t in ${tests_of_all} management-cluster-upgrade rancher control-plane-ha two-nodes appliance-upgrade management-grow; do
     case " ${nightly_tests}" in
         *" ${t} "*) ;;
         *)

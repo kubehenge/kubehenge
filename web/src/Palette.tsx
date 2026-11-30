@@ -18,46 +18,52 @@ export interface Command {
 // The palette shows this many matches. The rest are a few more letters away.
 const shownMatches = 12;
 
-// What a matched letter counts for: one alone, more for one right after the last, and more again
-// at the start of a word.
-const letterScore = 1;
-const runScore = 3;
-const wordStartScore = 2;
+// What a typed word counts for: the start of a word in the text, or inside one. A whole text
+// that is what was typed counts most.
+const wordStartScore = 3;
+const insideScore = 1;
+const exactScore = 10;
 
-// score says how well a query matches a text, letters in order, or -1 when it does not.
+// score says how well a query matches a text, every typed word found in it whole, or -1 when one
+// is not.
 export function score(query: string, text: string): number {
-  const q = query.toLowerCase().replaceAll(/\s/gu, "");
-  if (q === "") {
+  const words = query
+    .toLowerCase()
+    .split(/\s+/u)
+    .filter((w) => w !== "");
+  if (words.length === 0) {
     return 0;
   }
   const t = text.toLowerCase();
-  let at = 0;
-  let total = 0;
-  let last = -2;
-  for (const ch of q) {
-    const found = t.indexOf(ch, at);
+  let total = t.trim() === words.join(" ") ? exactScore : 0;
+  for (const w of words) {
+    let found = t.indexOf(w);
     if (found === -1) {
       return -1;
     }
-    total += found === last + 1 ? runScore : letterScore;
-    if (found === 0 || /[\s/:.-]/u.test(t[found - 1] ?? "")) {
-      total += wordStartScore;
+    let start = false;
+    while (found !== -1 && !start) {
+      start = found === 0 || /[\s/:.-]/u.test(t[found - 1] ?? "");
+      found = start ? found : t.indexOf(w, found + 1);
     }
-    last = found;
-    at = found + 1;
+    total += start ? wordStartScore : insideScore;
   }
   return total;
 }
 
+// Of equal matches, a cluster comes first, since a name most often means going there, then what one
+// can do, then the rest.
+const kindOrder: Readonly<Record<string, number>> = { Cluster: 0, Action: 1 };
+const doesFirst = (c: Command): number => kindOrder[c.kind] ?? 2;
+
 function matches(commands: Command[], query: string): Command[] {
   if (query.trim() === "") {
-    return commands.slice(0, shownMatches);
+    return commands;
   }
   return commands
     .map((c) => ({ c, s: score(query, `${c.label} ${c.words ?? ""}`) }))
     .filter((m) => m.s >= 0)
-    .toSorted((a, b) => b.s - a.s)
-    .slice(0, shownMatches)
+    .toSorted((a, b) => b.s - a.s || doesFirst(a.c) - doesFirst(b.c))
     .map((m) => m.c);
 }
 
@@ -67,7 +73,8 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const listId = useId();
-  const shown = matches(commands, query);
+  const found = matches(commands, query);
+  const shown = found.slice(0, shownMatches);
   const chosen = shown[Math.min(active, shown.length - 1)];
 
   useLayoutEffect(() => {
@@ -160,6 +167,9 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
         ))}
       </div>
       {shown.length === 0 && <p className="palette-none">No matches</p>}
+      {found.length > shown.length && (
+        <p className="palette-none">{found.length - shown.length} more. Type to narrow the list</p>
+      )}
     </dialog>
   );
 }
@@ -262,11 +272,11 @@ export function ShortcutsDialog({ shortcuts, onClose }: { shortcuts: Shortcut[];
             <td>Go to or run</td>
           </tr>
           {shortcuts.map((s) => (
-            <tr key={s.keys}>
+            <tr key={s.keys} className={s.on === false ? "muted" : undefined}>
               <th scope="row">
                 <Keys keys={s.keys} />
               </th>
-              <td>{s.what}</td>
+              <td>{s.on === false ? `${s.what}, on a cluster` : s.what}</td>
             </tr>
           ))}
         </tbody>

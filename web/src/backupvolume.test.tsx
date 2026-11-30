@@ -59,11 +59,8 @@ describe("the backup volume", () => {
     expect(screen.queryByText(lostWithHost)).not.toBeInTheDocument();
   });
 
-  it("warns on Health while one host's loss can take every backup, without degrading it", () => {
-    const { unmount } = render(<BackupLine backups={{ where: ["backup volume x"], sameHost: true }} />);
-    expect(screen.getByText(lostWithHost)).toBeVisible();
-    unmount();
-    render(<BackupLine backups={{ where: ["backup volume x", "target minio"] }} />);
+  it("leaves the same-host warning to Backups and Setup, and does not degrade Health", () => {
+    render(<BackupLine backups={{ where: ["backup volume x"], sameHost: true }} />);
     expect(screen.queryByText(lostWithHost)).not.toBeInTheDocument();
     const h: ManagementHealth = { answers: true, nodes: [{ name: "cp-0", ready: true }], controllers: [] };
     expect(healthVerdict({ ...h, backups: { where: ["backup volume x"], sameHost: true } }).state).toBe("ok");

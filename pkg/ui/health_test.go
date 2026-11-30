@@ -400,7 +400,7 @@ func TestHealthShowsTheAlertsThatFire(t *testing.T) {
 	if !slices.Equal(names, []string{"KubeNodeNotReady", "TargetDown", "KubePodCrashLooping"}) || v.Alerts.Items[2].Summary != "Pod web/api is crash looping." {
 		t.Errorf("alerts = %+v, want the worst and oldest first", v.Alerts.Items)
 	}
-	i := slices.IndexFunc(v.Attention, func(a attentionView) bool { return a.What == "Alert KubePodCrashLooping in web" })
+	i := slices.IndexFunc(v.Attention, func(a attentionView) bool { return a.What == "Pod crash looping in web" })
 	if i < 0 || v.Attention[i].Section != sectionAlerts || v.Attention[i].Severity != severityWarning {
 		t.Errorf("needs attention %+v", v.Attention)
 	}
@@ -787,5 +787,32 @@ func TestReadLinesKeepsTheLast(t *testing.T) {
 	lines, err := readLines(strings.NewReader(log.String()))
 	if err != nil || len(lines) != podLogLines || lines[0] != strings.Repeat("x", 5) {
 		t.Fatalf("readLines = %d lines from %q, %v", len(lines), lines[0], err)
+	}
+}
+
+func TestAlertTitleIsPlainWords(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{
+		"KubePodCrashLooping": "Pod crash looping",
+		"TargetDown":          "Target down",
+		"Watchdog":            "Watchdog",
+		"":                    "",
+	} {
+		if got := alertTitle(name); got != want {
+			t.Errorf("alertTitle(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestChangedSettingsAreWords(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{
+		"controlPlaneReplicas": "control plane replicas",
+		"version":              "version",
+		"workerPools":          "worker pools",
+	} {
+		if got := camelWords(name); got != want {
+			t.Errorf("camelWords(%q) = %q, want %q", name, got, want)
+		}
 	}
 }

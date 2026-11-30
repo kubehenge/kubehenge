@@ -198,6 +198,15 @@ describe("the egress proxy fields", () => {
   });
 });
 
+// A class that names a management proxy, so that a cluster's dialog offers it.
+const proxiedClass: ClusterClass = {
+  name: "kubehenge-k3s",
+  distribution: "k3s",
+  annotations: { "kubehenge.dev/management-proxy": "true" },
+  versionFormat: { pattern: String.raw`^v1\.\d+\.\d+\+k3s\d+$` },
+  variables: [],
+};
+
 const cluster: Cluster = {
   namespace: "clusters",
   name: "web",
@@ -224,6 +233,7 @@ describe("a cluster's egress proxy option", () => {
     window.history.replaceState(null, "", "/clusters/clusters/web/options");
     const calls = fakeServer({
       "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
+      "GET /api/classes": { body: [proxiedClass] },
       "GET /api/clusters/clusters/web": { body: cluster },
       "PATCH /api/clusters/clusters/web": { body: cluster },
     });
@@ -258,6 +268,7 @@ describe("a cluster's egress proxy option", () => {
     const held = { ...cluster, variables: { egressProxy: { url: "http://proxy.example:3128", noProxy: [".corp"] } } };
     const calls = fakeServer({
       "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
+      "GET /api/classes": { body: [proxiedClass] },
       "GET /api/clusters/clusters/web": { body: held },
       "PATCH /api/clusters/clusters/web": { body: held },
     });
@@ -284,6 +295,7 @@ describe("a cluster's egress proxy option", () => {
     window.history.replaceState(null, "", "/clusters/clusters/web/options");
     const calls = fakeServer({
       "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
+      "GET /api/classes": { body: [proxiedClass] },
       "GET /api/clusters/clusters/web": { body: cluster },
       "PATCH /api/clusters/clusters/web": { body: cluster },
     });

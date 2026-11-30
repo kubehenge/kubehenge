@@ -24,7 +24,7 @@ VALUES is the values file of Kubehenge's chart, or - for standard input, such as
 "helm show values oci://ghcr.io/kubehenge/charts/kubehenge". A site without internet access copies
 each chart to a mirror under the same digest and gives the controller the mirror (--chart-mirror).
 With --mirror, each line also shows the address the chart is then fetched from.`,
-		Args: cobra.ExactArgs(1),
+		Args: argsSay(cobra.ExactArgs(1), "give the values file, or - for standard input"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return listCharts(cmd.OutOrStdout(), cmd.InOrStdin(), args[0], mirrors)
 		},

@@ -182,7 +182,7 @@ describe("a new cluster started from another", () => {
     expect(started).toMatchObject({
       from: "default/web",
       name: "next",
-      version: "",
+      version: "v1.36.5+rke2r1",
       endpoint: "",
       addresses: "",
       loadBalancerAddresses: "",
@@ -192,10 +192,14 @@ describe("a new cluster started from another", () => {
     });
   });
 
-  it("keeps the version chosen while the distribution stays", () => {
-    const k3s = { ...web, name: "edge", class: "kubehenge-k3s" };
-    expect(fromCluster(web, chosen).version).toBe("v1.36.5+rke2r1");
-    expect(fromCluster(k3s, chosen).version).toBe("");
+  it("takes the version of the cluster it copies", () => {
+    expect(fromCluster({ ...web, version: "v1.36.2+rke2r1" }, chosen).version).toBe("v1.36.2+rke2r1");
+  });
+
+  it("starts with the firewall on where the other never set one", () => {
+    expect(fromCluster(web, newForm())).toMatchObject({ firewall: true, firewallServing: true, firewallPorts: "" });
+    const off = { ...web, variables: { firewall: { enabled: false } } };
+    expect(fromCluster(off, newForm())).toMatchObject({ firewall: false });
   });
 
   it("autoscales its workers where the other does", () => {
@@ -263,6 +267,50 @@ describe("a new cluster started from another", () => {
     await user.selectOptions(screen.getByLabelText("Load balancer"), "MetalLB");
     expect(screen.getByLabelText("Load-balancer addresses")).toHaveAccessibleDescription(
       "Free addresses on the nodes' network, like 10.1.0.100-10.1.0.120",
+    );
+  });
+
+  it("keeps the version of a cluster of another distribution, held to that distribution's versions", async () => {
+    window.history.replaceState(null, "", "/clusters/new");
+    const k3s: ClusterClass = { ...rke2, name: "kubehenge-k3s", distribution: "k3s", versionFormat: { pattern: ".*" } };
+    fakeServer({
+      "GET /api/session": () => ({ body: { user: "alice@pve", csrf: "c1" } }),
+      "GET /api/classes": () => ({ body: [rke2, k3s] }),
+      "GET /api/versions/rke2": () => ({ body: { versions: ["v1.36.5+rke2r1"], stable: "v1.36.5+rke2r1" } }),
+      "GET /api/versions/k3s": () => ({
+        body: { versions: ["v1.37.1+k3s1", "v1.36.5+k3s1"], stable: "v1.36.5+k3s1" },
+      }),
+      "GET /api/clusters": () => ({
+        body: [{ ...web, class: "kubehenge-k3s", distribution: "k3s", version: "v1.37.1+k3s1" }],
+      }),
+      "GET /api/proxmox/storages": () => ({ body: [] }),
+      "GET /api/proxmox/nodes": () => ({ body: [] }),
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await screen.findByRole("option", { name: "web" });
+    await user.selectOptions(await screen.findByLabelText("Start from"), "web");
+    await waitFor(() => expect(screen.getByLabelText("Kubernetes version")).toHaveValue("v1.37.1+k3s1"));
+    expect(screen.getByLabelText("Kubernetes version")).not.toHaveAccessibleDescription(/not offered/u);
+  });
+
+  it("falls back to the stable version, and says why, where the copied one is no longer offered", async () => {
+    window.history.replaceState(null, "", "/clusters/new");
+    fakeServer({
+      "GET /api/session": () => ({ body: { user: "alice@pve", csrf: "c1" } }),
+      "GET /api/classes": () => ({ body: [rke2] }),
+      "GET /api/versions/rke2": () => ({ body: { versions: ["v1.36.5+rke2r1"], stable: "v1.36.5+rke2r1" } }),
+      "GET /api/clusters": () => ({ body: [{ ...web, version: "v1.36.2+rke2r1" }] }),
+      "GET /api/proxmox/storages": () => ({ body: [] }),
+      "GET /api/proxmox/nodes": () => ({ body: [] }),
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await screen.findByRole("option", { name: "web" });
+    await user.selectOptions(await screen.findByLabelText("Start from"), "web");
+    await waitFor(() => expect(screen.getByLabelText("Kubernetes version")).toHaveValue("v1.36.5+rke2r1"));
+    expect(screen.getByLabelText("Kubernetes version")).toHaveAccessibleDescription(
+      /web's v1\.36\.2\+rke2r1 is not offered\. Using v1\.36\.5\+rke2r1/u,
     );
   });
 

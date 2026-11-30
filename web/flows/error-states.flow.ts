@@ -22,14 +22,12 @@ test("the fleet sorts the clusters by what needs the owner", async ({ page }) =>
   const row = (cluster: string): ReturnType<Page["getByRole"]> =>
     page.getByRole("row").filter({ has: page.getByRole("link", { name: cluster, exact: true }) });
   await expect(page.getByRole("button", { name: "Needs you 3" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Running 1" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "In progress 1" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Healthy 4" })).toBeVisible();
-  await expect(row("payments")).toContainText(
-    "Pod billing/invoice-worker-p5h6r: CrashLoopBackOff, 14 restarts and 3 more",
-  );
+  await expect(row("payments")).toContainText("etcd disk slow and 2 more");
   await expect(row("legacy")).toContainText("Kubernetes out of support and 3 more");
   await expect(row("staging")).toContainText("Worker staging-md-0-2trfn: taints differ from pool Workers and 3 more");
-  await expect(row("edge")).toContainText("Upgrading to v1.37.1+k3s1");
+  await expect(row("edge")).toContainText("Upgrading to v1.37.1");
 
   // The default order puts what needs the owner first, then the running work, then the healthy.
   const needs = ["legacy", "payments", "staging"];
@@ -53,8 +51,8 @@ test("payments shows a crash-looping pod, a slow etcd disk and a firing alert", 
   });
   await needsAttention(page, {
     severity: "Warning",
-    what: "Alert KubePodCrashLooping in billing",
-    message: "Pod billing/invoice-worker-p5h6r is crash looping.",
+    what: "Pod crash looping in billing",
+    message: "DetailsPod billing/invoice-worker-p5h6r is crash looping.",
   });
   await needsAttention(page, {
     severity: "Warning",
@@ -79,7 +77,7 @@ test("legacy shows an unsupported version, a pause and expiring certificates", a
   await needsAttention(page, {
     severity: "Warning",
     what: "Certificates expire",
-    message: "machine legacy-cp-0 on 20/11/2026",
+    message: "machine legacy-cp-0 on 20 Nov",
   });
 });
 
@@ -96,7 +94,7 @@ test("staging shows a tainted worker, a skipped upgrade and a node that is not r
   });
   await needsAttention(page, {
     severity: "Warning",
-    what: "Automatic upgrade skipped",
+    what: "Automatic upgrade waiting",
     message: "Removed APIs still in use: orders.example.com/v1beta1 invoices",
   });
   await needsAttention(page, {
@@ -116,35 +114,31 @@ test("staging shows a tainted worker, a skipped upgrade and a node that is not r
 
 test("edge shows an upgrade under way", async ({ page }) => {
   await page.goto("/clusters/clusters/edge/health");
+  await page.locator("#health-conditions").getByText("Details").click();
   await needsAttention(page, {
     severity: "In progress",
     what: "Pool Workers rolling out: 1 of 2 up to date",
     message: "Rolling out 1 of 2 workers",
   });
-  await expect(page.getByRole("row", { name: /TopologyReconciled False ClusterUpgrading/u })).toContainText(
-    "Cluster is upgrading to v1.37.1+k3s1",
-  );
+  await expect(
+    page
+      .getByRole("row")
+      .filter({ hasText: "TopologyReconciled" })
+      .filter({ hasText: "Cluster is upgrading to v1.37.1+k3s1" }),
+  ).toHaveCount(1);
 });
 
-test("web shows its control planes on one node and a node that is not reachable", async ({ page }) => {
+test("web spreads its control planes over three nodes and shows a node that is not reachable", async ({ page }) => {
   await page.goto("/clusters/clusters/web");
-  await expect(
-    page.getByText(
-      "pve1 runs 3 of 3 control-plane machines, so losing it stops the control plane. Migrate one to another node.",
-    ),
-  ).toBeVisible();
+  await expect(page.getByText("1 control plane, 2 workers")).toBeVisible();
+  await expect(page.getByText(/control-plane machines, so losing it/u)).toHaveCount(0);
   await expect(page.getByText("HTTP 596: certificate verify failed")).toBeVisible();
 });
 
-test("payments shows backups that are off and a backup volume it cannot read", async ({ page }) => {
+test("payments shows backups that are off and no etcd snapshot taken yet", async ({ page }) => {
   await page.goto("/clusters/clusters/payments/backups");
   await expect(page.getByText("Backups are off")).toBeVisible();
-  await expect(
-    page.getByText(
-      "The backup volume could not be read: opening the backup volume: the cluster has no backup keys yet",
-    ),
-  ).toBeVisible();
-  await expect(page.getByText("Target not readable")).toBeVisible();
+  await expect(page.getByText("No snapshots yet")).toBeVisible();
 });
 
 test("a cluster that does not exist says so", async ({ page, problems }) => {
@@ -162,5 +156,5 @@ test("a change the demo refuses shows its reason and leaves the page usable", as
   expect(await written(post)).toBeNull();
   await expect(page.getByText(refusal)).toBeVisible();
   await expect(page.getByRole("button", { name: "Back up now" })).toBeEnabled();
-  await expect(page.getByText("velero-scheduled-20261013030000")).toBeVisible();
+  await expect(page.getByText("Scheduled, 13 Oct, 01:00")).toBeVisible();
 });

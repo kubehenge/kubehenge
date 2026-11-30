@@ -25,7 +25,11 @@ func newInstallCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "install",
 		Short: "Install the appliance on this Proxmox VE node",
-		Args:  cobra.NoArgs,
+		Long: `Run as root in a Proxmox VE node's shell. It creates the appliance's container on this node and
+asks only what it cannot find out. A plain install needs no flags.
+
+The Upgrade and Certificate options change an appliance that is installed. --cert serves your own certificate.`,
+		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			openTerminal := func() (io.ReadCloser, error) { return openFile("/dev/tty") }
 			in, interactive, closeIn := questionInput(cmd.InOrStdin(), isTerminal(os.Stdin), isTerminal(os.Stdout), openTerminal)

@@ -2,7 +2,7 @@
 /* oxlint-disable no-await-in-loop, vitest/no-conditional-in-test */
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { expectNoViolations } from "./axe";
@@ -125,6 +125,7 @@ const signedIn: Record<string, Route> = {
   ...nodes,
   "GET /api/session": { body: { user: "root@pam", csrf: "c1", canCreate: true, canTrust: true } },
   "GET /api/setup": { body: { appliance: true, ready: true, allowed: true, backup: true } },
+  "GET /api/appliance/upgrades": { status: 404, body: { error: "upgrades need the appliance" } },
   "GET /api/clusters": { body: [cluster("web")] },
   "GET /api/fleet/health": { body: [] },
   "GET /api/runs": { body: [] },
@@ -208,6 +209,7 @@ const storages = {
     ],
   },
   "GET /api/proxmox/nodes/pve1/dns": { body: { servers: ["192.0.2.53"], search: "" } },
+  "GET /api/proxmox/nodes/pve1/timezone": { body: { timeZone: "Europe/Zurich" } },
 };
 
 const managementSettings = {
@@ -1008,7 +1010,7 @@ const cases: Case[] = [
       await user.click(
         within(screen.getByRole("dialog", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
       );
-      await screen.findByRole("region", { name: "Staged changes" });
+      await screen.findByRole("region", { name: "Plan" });
       await check("Staged changes bar");
       await user.click(screen.getByRole("button", { name: "Review plan" }));
       await screen.findByRole("dialog", { name: "Review plan" });
@@ -1053,7 +1055,6 @@ const cases: Case[] = [
       await screen.findByRole("group", { name: "Add-on changes" });
       await user.click(screen.getByRole("button", { name: "Upgrade" }));
       const dialog = await screen.findByRole("dialog", { name: "Upgrade waiting" });
-      await within(dialog).findByRole("group", { name: "Add-on changes" });
       await check("Upgrade dialog with add-on changes");
       await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     },
@@ -1279,7 +1280,7 @@ const cases: Case[] = [
           name: "Cancel",
         }),
       );
-      await user.click(screen.getByRole("radio", { name: "Installer's" }));
+      await user.click(screen.getByRole("radio", { name: "Installer certificate" }));
       await user.click(screen.getByRole("button", { name: "Use installer's" }));
       await screen.findByRole("dialog", { name: "Use installer's certificate" });
       await check("installer's confirmation");
@@ -1320,6 +1321,21 @@ const cases: Case[] = [
     name: "first run",
     path: "/",
     routes: { "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } }, ...nodes, ...storages },
+    ready: loaded,
+  },
+  {
+    name: "first run, apply under way",
+    path: "/",
+    routes: {
+      "GET /api/setup": {
+        body: {
+          appliance: true,
+          ready: false,
+          allowed: true,
+          job: { user: "root@pam", kind: "apply", started: when, state: "running", log: ["Applying"] },
+        },
+      },
+    },
     ready: loaded,
   },
   {
@@ -1405,8 +1421,6 @@ const cases: Case[] = [
       await check("Policies with a label problem");
       await user.clear(screen.getByLabelText("Namespace labels"));
       await user.click(screen.getByRole("button", { name: "Next" }));
-      await check("Identity providers");
-      await user.click(screen.getByRole("button", { name: "Next" }));
       await screen.findByLabelText("Before creating");
       await settle(document.body);
       await check("Confirm");
@@ -1475,7 +1489,7 @@ const dialogsExpected = [
   /^Add pool to /u,
   /^Resize .*control plane$/u,
   /^Resize pool /u,
-  /^Edit pool .* nodes$/u,
+  /^.* labels and taints$/u,
   /^Edit CIS hardening$/u,
   /^Delete pool /u,
   /^Boot log of /u,
@@ -1515,6 +1529,7 @@ const dialogsExpected = [
   /^Upgrade Kubehenge to /u,
   /^Upgrade management cluster/u,
   /^Apply management cluster$/u,
+  /^Cancel the apply\?$/u,
   /^Allow guest agent restores$/u,
   /^Build template$/u,
   /^Delete template /u,
@@ -1605,6 +1620,9 @@ async function sweep(c: Case, routes: Record<string, Route>, user: UserEvent): P
 // three to four times as long, so the global 20 s leaves the slowest cases with no headroom.
 describe("accessibility", { timeout: 60_000 }, () => {
   it.each(cases)("$name", async (c) => {
+    // Download log saves a file through a link, which happy-dom follows as a navigation away from the
+    // page, and the cases after it share this window.
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockReturnValue();
     const routes = { ...signedIn, ...c.routes };
     window.history.replaceState(null, "", c.path);
     const calls = fakeServer(routes);

@@ -3,12 +3,14 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -21,8 +23,15 @@ import (
 func NewRoot() *cobra.Command {
 	var conn pve.Config
 	root := &cobra.Command{
-		Use:           "kubehenge",
-		Short:         "Kubernetes for Proxmox VE",
+		Use:   "kubehenge",
+		Short: "Kubernetes for Proxmox VE",
+		Long: `Kubernetes for Proxmox VE: create, scale, upgrade and delete clusters from a web interface or this command.
+
+Start here: run "kubehenge install" as root on a Proxmox VE node to install the appliance, then
+"kubehenge login" to sign in to its interface and "kubehenge cluster" to look after clusters.`,
+		Example: `  kubehenge install
+  kubehenge login https://kubehenge.example.org --user root@pam
+  kubehenge cluster list`,
 		Version:       release.Version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -31,13 +40,18 @@ func NewRoot() *cobra.Command {
 	// The token comes only from the environment, so it never shows in process listings.
 	conn.Token = os.Getenv("KUBEHENGE_PROXMOX_TOKEN")
 
+	root.AddGroup(&cobra.Group{ID: startGroup, Title: "Start here:"}, &cobra.Group{ID: manageGroup, Title: "Look after Kubehenge:"})
 	root.AddCommand(newTemplateCommand(&conn), newControllerCommand(&conn), newServeCommand(&conn),
 		newUpdateCommand(), newReleaseCommand(), newWaitCommand(), newManifestsCommand(), newEtcdSnapshotCommand(),
 		newApplianceCommand(), newDiagnoseCommand(), newTokenJobCommand(&conn), newCSIProxyCommand(&conn), newBackupStoreCommand(), newClusterCommand(), newLoginCommand(), newLogoutCommand(), newChartsCommand(), newInstallCommand())
 	hideInternalCommands(root)
+	groupCommands(root)
+	root.AddCommand(newVersionCommand())
 	// Cobra adds its completion command only once it executes. Added here, it refuses unknown
 	// commands as the other groups do.
 	root.InitDefaultCompletionCmd()
+	describeCompletion(root)
+	plainFlagUsages(root)
 	refuseUnknownCommands(root)
 	refuseUnknownCommandsInHelp(root)
 	return root
@@ -75,6 +89,37 @@ func refuseUnknownCommandsInHelp(root *cobra.Command) {
 // runs them, so the help leaves them out. They still run, and "kubehenge <name> --help" still works.
 var internalCommands = []string{"controller", "csi-proxy", "manifests", "update", "wait", "backup-store"}
 
+// The groups the help lists the commands under, so that it says where to start.
+const (
+	startGroup  = "start"
+	manageGroup = "manage"
+)
+
+// groupCommands puts the commands a new user runs first under "Start here", in the order they run.
+// The rest are listed under their own heading or, for the few left, as other commands.
+func groupCommands(root *cobra.Command) {
+	for _, sub := range root.Commands() {
+		switch sub.Name() {
+		case "install", "login", "cluster":
+			sub.GroupID = startGroup
+		case "appliance", "template", "serve", "diagnose", "logout", "etcd-snapshot", "release", "charts":
+			sub.GroupID = manageGroup
+		}
+	}
+}
+
+// newVersionCommand prints the release, as --version does, for the first thing a support request asks.
+func newVersionCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   versionFlag,
+		Short: "Print the Kubehenge version",
+		Args:  noArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return say(cmd, release.Version)
+		},
+	}
+}
+
 func hideInternalCommands(root *cobra.Command) {
 	for _, sub := range root.Commands() {
 		if slices.Contains(internalCommands, sub.Name()) {
@@ -82,6 +127,55 @@ func hideInternalCommands(root *cobra.Command) {
 		}
 	}
 }
+
+// describeCompletion replaces cobra's generic descriptions of the completion command.
+func describeCompletion(root *cobra.Command) {
+	completion, _, err := root.Find([]string{"completion"})
+	if err != nil || completion == root {
+		return
+	}
+	completion.Short = "Print a completion script for your shell"
+	completion.Long = ""
+	for _, shell := range completion.Commands() {
+		shell.Short = "Print the " + shell.Name() + " completion script"
+	}
+}
+
+// boolHint is what pflag adds after a switch in a help screen.
+const boolHint = "[=true|false]"
+
+// flagLine splits a line of pflag's flag list into the flag and its description.
+var flagLine = regexp.MustCompile(`^( {2,6}(?:-\w, )?--\S+(?: \S+)?) {2,}(\S.*)$`)
+
+// plainFlagUsages lists flags without the [=true|false] pflag puts after every switch, in the
+// layout pflag uses.
+func plainFlagUsages(root *cobra.Command) {
+	// Cobra keeps its template functions in one map, which parallel roots must not write at once.
+	flagUsagesFunc.Do(func() { cobra.AddTemplateFunc("flagUsages", plainFlags) })
+	tmpl := root.UsageTemplate()
+	tmpl = strings.ReplaceAll(tmpl, ".LocalFlags.FlagUsages", "flagUsages .LocalFlags")
+	tmpl = strings.ReplaceAll(tmpl, ".InheritedFlags.FlagUsages", "flagUsages .InheritedFlags")
+	root.SetUsageTemplate(tmpl)
+}
+
+var flagUsagesFunc sync.Once
+
+func plainFlags(f *pflag.FlagSet) string {
+	var b strings.Builder
+	w := tabwriter.NewWriter(&b, 0, 0, flagGap, ' ', 0)
+	for line := range strings.Lines(f.FlagUsages()) {
+		line = strings.TrimSuffix(line, "\n")
+		if m := flagLine.FindStringSubmatch(line); m != nil {
+			line = strings.Replace(m[1], boolHint, "", 1) + "\t" + m[2]
+		}
+		_, _ = fmt.Fprintln(w, line)
+	}
+	_ = w.Flush()
+	return b.String()
+}
+
+// flagGap is the spaces between a flag and its description, as pflag puts them.
+const flagGap = 3
 
 // proxmoxFlags adds the flags of the commands that reach the Proxmox VE API.
 func proxmoxFlags(f *pflag.FlagSet, conn *pve.Config) {
@@ -133,7 +227,12 @@ func unknownCommand(cmd *cobra.Command, name string) error {
 			names = append(names, sub.Name())
 		}
 	}
-	return fmt.Errorf("unknown command %q for %q: its commands are %s", name, cmd.CommandPath(), joinList(names, "and"))
+	known := joinList(names, "and")
+	if !cmd.HasParent() {
+		// The root's list leaves out the hidden commands and help, so it points to the help.
+		known += ". Run \"kubehenge --help\" for what each does"
+	}
+	return fmt.Errorf("unknown command %q for %q: its commands are %s", name, cmd.CommandPath(), known)
 }
 
 // joinList joins names as "a, b and c", with conjunction in place of "and".
@@ -154,7 +253,12 @@ func noArgs(cmd *cobra.Command, args []string) error {
 	case cmd.HasAvailableSubCommands():
 		return unknownCommand(cmd, args[0])
 	}
-	return fmt.Errorf("%s takes no arguments, not %s", cmd.CommandPath(), quoted(args))
+	return usageError(cmd, fmt.Sprintf("%s takes no arguments, not %s", cmd.CommandPath(), quoted(args)))
+}
+
+// usageError is a refusal of the arguments, with the command's usage line under it.
+func usageError(cmd *cobra.Command, message string) error {
+	return fmt.Errorf("%s\nUsage: %s", message, cmd.UseLine())
 }
 
 // argsSay runs check and, when it refuses the arguments, says what the command takes in place of
@@ -165,9 +269,9 @@ func argsSay(check cobra.PositionalArgs, want string) cobra.PositionalArgs {
 			return nil
 		}
 		if len(args) == 0 {
-			return errors.New(want)
+			return usageError(cmd, want)
 		}
-		return fmt.Errorf("%s, not %s", want, quoted(args))
+		return usageError(cmd, fmt.Sprintf("%s, not %s", want, quoted(args)))
 	}
 }
 

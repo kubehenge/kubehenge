@@ -68,6 +68,9 @@ type runView struct {
 	Error string `json:"error,omitempty"`
 	// Steps are those a run takes, where it reports them.
 	Steps []runStep `json:"steps,omitempty"`
+	// From and To are the versions an upgrade goes between.
+	From string `json:"from,omitempty"`
+	To   string `json:"to,omitempty"`
 	// Settings are what a change of a cluster sets.
 	Settings []string `json:"settings,omitempty"`
 
@@ -116,7 +119,7 @@ func (s *Server) runs(w http.ResponseWriter, r *http.Request, u user) {
 		if rec, ok := recentChange(c, now); ok {
 			var machines clusterv1.MachineList
 			if err := u.kube.List(ctx, &machines, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err == nil {
-				found[i] = append(found[i], changeRun(c, machines.Items, rec))
+				found[i] = append(found[i], changeRun(c, machines.Items, &rec))
 			}
 		}
 		if c.Namespace != s.Namespace || !backupsOf(c).Enabled {

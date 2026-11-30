@@ -36,7 +36,7 @@ func TestHealthSaysOutOfSupportAndASkippedUpgrade(t *testing.T) {
 	for _, item := range a {
 		got[item.What] = item
 	}
-	support, skipped := got[outOfSupportWhat], got["Automatic upgrade skipped"]
+	support, skipped := got[outOfSupportWhat], got["Automatic upgrade waiting"]
 	if support.Severity != severityWarning || support.Message != "Kubernetes 1.33 is older than 1.34." || !support.Since.Equal(since) {
 		t.Errorf("out of support: %+v", support)
 	}
@@ -153,7 +153,7 @@ func TestClusterProblemsRepeatOutOfSupport(t *testing.T) {
 
 const deprecatedMetrics = `# HELP apiserver_requested_deprecated_apis Gauge of deprecated APIs.
 # TYPE apiserver_requested_deprecated_apis gauge
-apiserver_requested_deprecated_apis{group="flowcontrol.apiserver.k8s.io",removed_release="1.32",resource="flowschemas",subresource="",version="v1beta3"} 1
+apiserver_requested_deprecated_apis{group="flowcontrol.apiserver.k8s.io",removed_release="1.38",resource="flowschemas",subresource="",version="v1beta3"} 1
 apiserver_requested_deprecated_apis{group="",removed_release="1.99",resource="endpoints",subresource="",version="v1"} 1
 apiserver_requested_deprecated_apis_other{group="x"} 1
 `
@@ -205,23 +205,28 @@ func TestUpgradeChecksNameRemovedAPIsAndThinWebhooks(t *testing.T) {
 	b := h.browser()
 	b.signIn("dev@pve")
 
-	v := readUpgradeChecks(t, b, "v1.33.1")
-	if len(v.RemovedAPIs) != 1 || v.RemovedAPIs[0].API != "flowcontrol.apiserver.k8s.io/v1beta3 flowschemas" || v.RemovedAPIs[0].RemovedIn != "1.32" {
+	v := readUpgradeChecks(t, b, "v1.38.1")
+	if len(v.RemovedAPIs) != 1 || v.RemovedAPIs[0].API != "flowcontrol.apiserver.k8s.io/v1beta3 flowschemas" || v.RemovedAPIs[0].RemovedIn != "1.38" {
 		t.Errorf("removed APIs %+v", v.RemovedAPIs)
 	}
 	if len(v.Webhooks) != 1 || v.Webhooks[0].Name != "policy-guard" || v.Webhooks[0].Why != "has 1 ready endpoint" || len(v.Unchecked) != 0 {
 		t.Errorf("webhooks %+v, unchecked %v", v.Webhooks, v.Unchecked)
 	}
-	if len(v.Lines) != 2 || !strings.HasPrefix(v.Lines[0], "Removed APIs still in use: flowcontrol.apiserver.k8s.io/v1beta3 flowschemas (removed in 1.32)") {
+	if len(v.Lines) != 2 || !strings.HasPrefix(v.Lines[0], "Removed APIs still in use: flowcontrol.apiserver.k8s.io/v1beta3 flowschemas (removed in 1.38)") {
 		t.Errorf("lines %q", v.Lines)
 	}
 	if !slices.Equal(workloads.connected(), []string{"health-token"}) {
 		t.Errorf("read with %v, not the health identity", workloads.connected())
 	}
 
-	// An API removed after the target is not in the way.
-	if v = readUpgradeChecks(t, b, "v1.31.9"); len(v.RemovedAPIs) != 0 {
-		t.Errorf("removed APIs for 1.31: %+v", v.RemovedAPIs)
+	// An API removed after the target is not in the way, and one the running minor removed already
+	// is no concern of an upgrade within it.
+	if v = readUpgradeChecks(t, b, "v1.37.9"); len(v.RemovedAPIs) != 0 {
+		t.Errorf("removed APIs for 1.37: %+v", v.RemovedAPIs)
+	}
+	workloads.metrics = strings.ReplaceAll(deprecatedMetrics, "1.38", "1.36")
+	if v = readUpgradeChecks(t, b, "v1.36.9"); len(v.RemovedAPIs) != 0 {
+		t.Errorf("removed APIs an upgrade within the running minor: %+v", v.RemovedAPIs)
 	}
 }
 
@@ -233,18 +238,18 @@ func TestAcceptUpgradeStoresTheListedFindings(t *testing.T) {
 	workloads.metrics = deprecatedMetrics
 	b := h.browser()
 	b.signIn("dev@pve")
-	rec := b.do("POST", "/api/clusters/default/one/upgrade-checks/accept?version=v1.33.1", "")
+	rec := b.do("POST", "/api/clusters/default/one/upgrade-checks/accept?version=v1.38.1", "")
 	expect(t, rec, http.StatusOK)
 	c := &clusterv1.Cluster{}
 	if err := h.kube.Get(context.Background(), client.ObjectKey{Namespace: "default", Name: "one"}, c); err != nil {
 		t.Fatal(err)
 	}
-	if got := c.Annotations[provisioner.AcknowledgedAnnotation]; got != `{"1.33":["flowcontrol.apiserver.k8s.io/v1beta3 flowschemas"]}` {
+	if got := c.Annotations[provisioner.AcknowledgedAnnotation]; got != `{"1.38":["flowcontrol.apiserver.k8s.io/v1beta3 flowschemas"]}` {
 		t.Errorf("annotation %q", got)
 	}
 
 	workloads.metricsErr = errors.New("403 Forbidden")
-	rec = b.do("POST", "/api/clusters/default/one/upgrade-checks/accept?version=v1.34.1", "")
+	rec = b.do("POST", "/api/clusters/default/one/upgrade-checks/accept?version=v1.38.1", "")
 	expect(t, rec, http.StatusConflict)
 }
 
@@ -284,12 +289,19 @@ func TestDemoUpgradeChecksFindSomething(t *testing.T) {
 	t.Parallel()
 	_, b := newDemo(t)
 	b.signIn()
-	rec := b.do("GET", "/api/clusters/clusters/web/upgrade-checks?version=v1.37.1", "")
+	rec := b.do("GET", "/api/clusters/clusters/staging/upgrade-checks?version=v1.37.1", "")
 	expect(t, rec, http.StatusOK)
 	var v upgradeChecksView
 	decodeDemo(t, rec, &v)
 	if len(v.RemovedAPIs) != 1 || len(v.Webhooks) != 1 || len(v.Unchecked) != 0 {
 		t.Errorf("findings %+v", v)
+	}
+	// web runs 1.37 already, so a patch release removes nothing it has not met.
+	rec = b.do("GET", "/api/clusters/clusters/web/upgrade-checks?version=v1.37.2", "")
+	expect(t, rec, http.StatusOK)
+	decodeDemo(t, rec, &v)
+	if len(v.RemovedAPIs) != 0 || len(v.Webhooks) != 1 {
+		t.Errorf("findings for a patch release: %+v", v)
 	}
 	rec = b.do("GET", "/api/clusters/clusters/web/upgrade-checks?version=v1.36.9", "")
 	expect(t, rec, http.StatusOK)
@@ -320,7 +332,7 @@ func TestDemoHealthShowsVersionAndPauseNotes(t *testing.T) {
 			t.Errorf("legacy: %q lacks %q", legacy, want)
 		}
 	}
-	if got := whats("staging"); !slices.Contains(got, "Automatic upgrade skipped") {
+	if got := whats("staging"); !slices.Contains(got, "Automatic upgrade waiting") {
 		t.Errorf("staging: %q", got)
 	}
 }

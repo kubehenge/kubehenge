@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 
+	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -42,9 +43,15 @@ type planView struct {
 	Warnings []string `json:"warnings,omitempty"`
 }
 
+// pausedPlanWarning is said of a change to a paused cluster, which Cluster API leaves undone until it is resumed.
+const pausedPlanWarning = "The cluster is paused. Nothing in this plan is carried out until it is resumed."
+
 // planWarnings are the warnings of a change to a cluster as it would be after it.
 func planWarnings(after *clusterv1.Cluster, changes []plannedChange) []string {
 	var out []string
+	if ptr.Deref(after.Spec.Paused, false) {
+		out = append(out, pausedPlanWarning)
+	}
 	if slices.ContainsFunc(changes, func(c plannedChange) bool { return c.Setting == provisioner.NodeCustomisationVariable }) {
 		if n, _, err := provisioner.NodeCustomisationOf(after); err == nil {
 			if roles := n.ReferenceRoles(); len(roles) > 0 {
@@ -98,15 +105,24 @@ func classNamespace(ref, cluster string) string {
 	return cluster
 }
 
+// settingVersion names the change of Kubernetes version among a change's settings.
+const settingVersion = "version"
+
+// settingPaused names the pause or resume of a cluster among a change's settings.
+const settingPaused = "paused"
+
 // planned are the settings a change sets to something new, in the order the request names them.
 func planned(ch *changed, reach map[string]provisioner.MachineReach) []plannedChange {
 	out := []plannedChange{}
 	before := ch.before.Spec.Topology
 	if v := ch.req.Version; v != nil && *v != before.Version {
-		out = append(out, plannedChange{Setting: "version", Effect: effectAll})
+		out = append(out, plannedChange{Setting: settingVersion, Effect: effectAll})
 	}
 	if n := ch.req.ControlPlaneReplicas; n != nil && (before.ControlPlane.Replicas == nil || *n != *before.ControlPlane.Replicas) {
 		out = append(out, plannedChange{Setting: "controlPlaneReplicas", Effect: effectScales})
+	}
+	if p := ch.req.Paused; p != nil && *p != ptr.Deref(ch.before.Spec.Paused, false) {
+		out = append(out, plannedChange{Setting: settingPaused, Effect: effectNone})
 	}
 	if len(ch.req.WorkerPools) > 0 {
 		out = append(out, plannedChange{Setting: "workerPools", Effect: effectScales})

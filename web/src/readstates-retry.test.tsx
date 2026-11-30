@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { ApplianceActivity, ClusterActivity } from "./Activity";
@@ -65,8 +65,7 @@ describe("a retry under every failed read", () => {
   it("offers no retry of the appliance upgrades where Kubehenge runs outside the appliance", async () => {
     fakeServer({ "GET /api/appliance/upgrades": { status: 404, body: { error: "upgrades need the appliance" } } });
     render(<ApplianceUpgrades />);
-    const box = within(await screen.findByRole("alert"));
-    expect(box.getByText(/need the appliance/u)).toBeInTheDocument();
+    await expect(screen.findByText(/need the appliance/u)).resolves.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Try now" })).not.toBeInTheDocument();
   });
 });

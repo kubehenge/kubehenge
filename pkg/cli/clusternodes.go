@@ -120,7 +120,16 @@ needs --workers.`,
 	set.Flags().BoolVar(&inherit, "inherit", false, "drop the pool's own labels and taints, so that it takes the cluster's")
 	set.Flags().Int32Var(&workers, "workers", 0, "the pool's workers")
 	o.namespaceFlag(set.Flags())
-	cmd.AddCommand(set)
+	del := &cobra.Command{
+		Use:   "delete CLUSTER POOL",
+		Short: "Delete a worker pool, draining its workers and deleting them with their disks",
+		Args:  argsSay(cobra.ExactArgs(2), "give the cluster's name and the pool's"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return o.change(cmd.Context(), cmd.OutOrStdout(), args[0], map[string]any{"pools": map[string]any{args[1]: nil}})
+		},
+	}
+	o.namespaceFlag(del.Flags())
+	cmd.AddCommand(set, del)
 	return cmd
 }
 

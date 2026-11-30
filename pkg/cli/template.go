@@ -30,15 +30,29 @@ func newTemplateCommand(conn *pve.Config) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "template",
 		Short: "Manage the VM templates clusters are cloned from",
+		Long: `Manage the VM templates clusters are cloned from.
+
+The commands reach the Proxmox VE API with a token from --token-file or KUBEHENGE_PROXMOX_TOKEN,
+written as user@realm!name=secret. They do not use "kubehenge login".`,
 	}
 	proxmoxFlags(cmd.PersistentFlags(), conn)
+	var tokenFile string
+	cmd.PersistentFlags().StringVar(&tokenFile, "token-file", "", "file holding a Proxmox VE API token, else KUBEHENGE_PROXMOX_TOKEN holds it")
+	cmd.PersistentPreRunE = func(*cobra.Command, []string) error {
+		if tokenFile == "" {
+			return nil
+		}
+		token, err := secretFrom(tokenFile, "KUBEHENGE_PROXMOX_TOKEN")
+		conn.Token = token
+		return err
+	}
 	cmd.AddCommand(newTemplateCreateCommand(conn), newTemplateListCommand(conn), newTemplateDeleteCommand(conn), newTemplateRefreshCommand(conn))
 	return cmd
 }
 
 func connect(conn *pve.Config) (*templates.Builder, error) {
 	if conn.Token == "" {
-		return nil, errors.New("set KUBEHENGE_PROXMOX_TOKEN to a Proxmox VE API token, user@realm!name=secret")
+		return nil, errors.New("give a Proxmox VE API token, user@realm!name=secret, in --token-file or KUBEHENGE_PROXMOX_TOKEN")
 	}
 	api, err := pve.Connect(*conn)
 	if err != nil {
@@ -503,7 +517,7 @@ A template is made by a VM that boots a node OS's cloud image and builds the nod
 packages, or for Talos writes the pinned image. That VM must reach the package repositories or
 registries, through DHCP or the --build-address network.
 
-The API token is read from KUBEHENGE_PROXMOX_TOKEN.`,
+The API token is read from --token-file or KUBEHENGE_PROXMOX_TOKEN.`,
 		Args:      argsSay(cobra.ExactArgs(1), distributionArg),
 		ValidArgs: templates.DistributionNames(),
 		RunE: func(cmd *cobra.Command, args []string) error {

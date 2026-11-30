@@ -6,7 +6,20 @@ import { keptCache } from "./kept-state";
 import { useClusterChanges } from "./live";
 import { Link } from "./router";
 import type { Cluster, FleetHealth, Replicas, RunInfo } from "./types";
-import { ReadError, Skeleton, Status, distributionName, filled, pollIdle, settled, usePoll } from "./ui";
+import {
+  dateTime,
+  ReadError,
+  Skeleton,
+  Status,
+  distributionName,
+  filled,
+  pollIdle,
+  settled,
+  shortVersion,
+  usePoll,
+} from "./ui";
+
+export { hasKeptPlan } from "./staging-context";
 
 // How often the fleet is read again while any cluster is changing.
 const pollChanging = 10_000;
@@ -53,6 +66,21 @@ const withCluster = (list: Cluster[] | undefined, c: Cluster): Cluster[] | undef
 const FleetContext = createContext<Fleet | null>(null);
 
 export const fleetKey = (c: { namespace: string; name: string }): string => `${c.namespace}/${c.name}`;
+
+interface Named {
+  namespace: string;
+  name: string;
+}
+
+/** clusterLabel names a cluster as people say it: the name, with its namespace only where another cluster shares the name. */
+export const clusterLabel = (c: Named, all: readonly Named[] | undefined): string =>
+  all?.some((o) => o.name === c.name && o.namespace !== c.namespace) === true ? fleetKey(c) : c.name;
+
+/** useClusterLabel is clusterLabel over the fleet the page reads. */
+export function useClusterLabel(): (c: Named) => string {
+  const clusters = use(FleetContext)?.clusters;
+  return (c) => clusterLabel(c, clusters);
+}
 
 // The fleet as this tab last read it, shown at once after a refresh.
 const keptClusters = keptCache<Cluster[]>("clusters");
@@ -188,7 +216,7 @@ export interface Standing {
 
 export const groups: { group: Group; label: string }[] = [
   { group: "needs", label: "Needs you" },
-  { group: "running", label: "Running" },
+  { group: "running", label: "In progress" },
   { group: "healthy", label: "Healthy" },
   { group: "unknown", label: "Unknown" },
 ];
@@ -332,12 +360,7 @@ export const addonChangesPendingCondition = "AddonChangesPending";
 const isTrue = (c: Cluster, type: string): boolean => c.conditions.some((x) => x.type === type && x.status === "True");
 
 /** windowTime is when an upgrade window opens, to the minute. */
-export const windowTime = (iso: string): string =>
-  new Date(iso).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
-
-// windowShort is windowTime without the year, for the rail's narrow lines.
-const windowShort = (iso: string): string =>
-  new Date(iso).toLocaleString(undefined, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+export const windowTime = dateTime;
 
 // addonStanding is what the add-ons hold up: a conflict, or a volume an add-on cannot get, which
 // needs someone. Changes that wait for the upgrade window leave the cluster as it is, since nothing
@@ -357,10 +380,15 @@ function addonStanding(c: Cluster): Standing | undefined {
 // restingReason is the line of a cluster that is available and has nothing going on.
 function restingReason(c: Cluster): string {
   if (isTrue(c, addonChangesPendingCondition) && c.addonChanges !== undefined) {
-    return `Add-on changes ${windowShort(c.addonChanges.opens)}`;
+    return `Add-ons update ${windowTime(c.addonChanges.opens)}`;
   }
-  return c.talos ? `Talos ${c.talos.version}, ${c.version}` : `${distributionName(c.distribution)} ${c.version}`;
+  const version = shortVersion(c.running ?? c.version);
+  return c.talos ? `Talos ${c.talos.version}, Kubernetes ${version}` : `${distributionName(c.distribution)} ${version}`;
 }
+
+/** upgrading tells whether the cluster is rolling out a new Kubernetes version. */
+export const rollingOut = (c: Cluster): boolean =>
+  c.conditions.some((x) => x.type === "TopologyReconciled" && x.status !== "True" && x.reason === "ClusterUpgrading");
 
 // underWay is the change going on in an available cluster, if one is.
 function underWay(c: Cluster): Standing | undefined {
@@ -372,8 +400,8 @@ function underWay(c: Cluster): Standing | undefined {
     return hold;
   }
   const reconciling = c.conditions.find((x) => x.type === "TopologyReconciled" && x.status !== "True");
-  if (reconciling?.reason === "ClusterUpgrading") {
-    return moving(`Upgrading to ${c.version}`, "Upgrading");
+  if (rollingOut(c)) {
+    return moving(`Upgrading to ${shortVersion(c.version)}`, "Upgrading");
   }
   if (reconciling) {
     return moving("Applying changes");
@@ -401,11 +429,13 @@ function finding(h: FleetHealth | undefined): Standing | undefined {
   if (h.verdict === "unreachable") {
     return { group: "needs", state: "error", reason: "API server unreachable", view: "health", verdict: "Unreachable" };
   }
-  const [worst] = h.attention;
+  // A workload's pods are listed on the health page, and say nothing of the cluster itself.
+  const items = h.attention.filter((x) => x.section !== "pods");
+  const [worst] = items;
   if (worst === undefined) {
     return undefined;
   }
-  const others = h.attention.length - 1 + (h.more ?? 0);
+  const others = items.length - 1 + (h.more ?? 0);
   const reason = others > 0 ? `${worst.what} and ${others} more` : worst.what;
   // The backups view, not the health page, has the details of the cluster's backups.
   const view: View = worst.section === "backups" ? "backups" : "health";
@@ -521,6 +551,7 @@ export function FleetRail({
   onCreate: () => void;
 }): JSX.Element {
   const fleet = useFleet();
+  const label = useClusterLabel();
   const list =
     fleet?.clusters === undefined
       ? undefined
@@ -531,9 +562,9 @@ export function FleetRail({
   const kept = fleet?.kept === true && list !== undefined;
   const failed = fleet?.healthRead.error !== undefined;
   return (
-    <nav className={stale || kept ? "rail rail-stale" : "rail"} aria-label="Fleet" aria-busy={kept}>
+    <nav className={stale || kept ? "rail rail-stale" : "rail"} aria-label="Clusters" aria-busy={kept}>
       <div className="rail-head">
-        <h2>Fleet {list !== undefined && <span className="count">{list.length}</span>}</h2>
+        <h2>Clusters {list !== undefined && <span className="count">{list.length}</span>}</h2>
         <button
           type="button"
           className="icon"
@@ -555,15 +586,15 @@ export function FleetRail({
       {list !== undefined &&
         groups.map((g) => {
           const { group } = g;
-          const label = groupLabel(g, failed || fleet?.health !== undefined);
+          const heading = groupLabel(g, failed || fleet?.health !== undefined);
           const members = list.filter((m) => m.standing.group === group);
           if (members.length === 0) {
             return null;
           }
           return (
-            <section key={group} className={`rail-group rail-${group}`} aria-label={label}>
+            <section key={group} className={`rail-group rail-${group}`} aria-label={heading}>
               <h3>
-                {label} <span className="count">{members.length}</span>
+                {heading} <span className="count">{members.length}</span>
               </h3>
               <ul>
                 {members.map(({ cluster: c, standing: s }) => (
@@ -574,10 +605,7 @@ export function FleetRail({
                       current={current?.namespace === c.namespace && current.name === c.name}
                     >
                       <span className={`dot dot-${s.state}`} aria-hidden="true" />
-                      <span className="rail-name">
-                        {c.namespace !== "default" && <span className="ns">{c.namespace}/</span>}
-                        {c.name}
-                      </span>
+                      <span className="rail-name">{label(c)}</span>
                       <span className="rail-why">{s.reason}</span>
                     </Link>
                   </li>

@@ -26,6 +26,7 @@ import type {
   EtcdSnapshot,
 } from "./types";
 import {
+  dateTime,
   Detail,
   Dialog,
   ErrorBox,
@@ -65,7 +66,7 @@ export const defaultEtcdSchedule = "0 */12 * * *";
 export const defaultEtcdKeep = 14;
 const maxEtcdKeep = 1000;
 
-export const etcdSnapshotsInfo = "Encrypted copies of every API object, without volume data.";
+export const etcdSnapshotsInfo = "Encrypted copies of the cluster's state, without volume data.";
 
 const etcdRestoreUse = "For lost quorum or corrupted state. Restore a backup to bring back applications.";
 
@@ -370,7 +371,7 @@ function EtcdSnapshotsForm({
   );
 }
 
-const when = (iso: string | undefined): string => (iso === undefined ? "" : new Date(iso).toLocaleString());
+const when = (iso: string | undefined, zone?: string): string => (iso === undefined ? "" : dateTime(iso, zone));
 
 const poolName = (pool: string): string => pool.replace(/^\/pool\//u, "");
 
@@ -427,7 +428,13 @@ function snapshotState(v: ClusterEtcdSnapshots, unread: boolean): { state: Healt
       return { state: "idle", text: "Off" };
     }
     // Without a read of the snapshots or their target, none taken is not known.
-    return { state: "idle", text: unread || filled(v.message) ? "Unknown" : "None yet" };
+    if (unread) {
+      return { state: "idle", text: "Unknown" };
+    }
+    return {
+      state: "idle",
+      text: filled(v.message) ? `${filled(v.target) ? v.target : volumeName} not readable` : "None yet",
+    };
   }
   return v.condition.status === "True" ? { state: "ok", text: "Taken" } : { state: "error", text: "Failed" };
 }
@@ -543,6 +550,7 @@ function SnapshotsSummary({
     return <p>etcd snapshots are off</p>;
   }
   const s = snapshotState(v, unread);
+  const zone = etcdFieldsOf(etcdSnapshotsOf(c.variables["etcdSnapshots"])).timeZone;
   return (
     <dl className="summary">
       <dt>Kept on</dt>
@@ -561,7 +569,7 @@ function SnapshotsSummary({
         {v.last !== undefined && (
           <span className={s.state === "error" ? "muted" : undefined}>
             {s.state === "error" ? " " : ""}
-            {when(v.last.time)} ({age(v.last.time)} ago)
+            {when(v.last.time, zone)} ({age(v.last.time)} ago)
           </span>
         )}
         {v.condition?.status === "False" && filled(v.condition.message) && (
@@ -650,7 +658,7 @@ function SnapshotsTable({
           {v.snapshots.length === 0 && (
             <tr>
               <td colSpan={5} className="muted">
-                {filled(v.message) ? "Target not readable" : "No snapshots yet"}
+                {filled(v.message) ? "Not readable" : "No snapshots yet"}
               </td>
             </tr>
           )}

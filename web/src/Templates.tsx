@@ -18,11 +18,13 @@ import type {
   VMTemplate,
 } from "./types";
 import {
+  dateTime,
   Choice,
   Detail,
   Dialog,
   ErrorBox,
   Field,
+  Info,
   Status,
   errorMessage,
   filled,
@@ -75,7 +77,7 @@ function TemplatesBox(): JSX.Element {
       {data && data.templates.length === 0 && <p>No templates yet</p>}
       {data && data.templates.length > 0 && (
         <div className="scroll">
-          <table className="grid stack">
+          <table className="grid stack templates">
             <thead>
               <tr>
                 <th>Template</th>
@@ -99,13 +101,18 @@ function TemplatesBox(): JSX.Element {
                   <td data-label="Hardware">{hardwareText(t.hardware)}</td>
                   <td data-label="Build">
                     {t.built === undefined ? (
-                      <span className="muted">
+                      <span
+                        className="muted"
+                        title={
+                          t.tags.some((tag) => tag.startsWith("talos-")) ? "Made at setup, kept" : "Pinned to a release"
+                        }
+                      >
                         {t.tags.some((tag) => tag.startsWith("talos-")) ? "Made once" : "Not rebuilt"}
                       </span>
                     ) : (
                       <>
-                        {new Date(t.built).toLocaleString()}
-                        {t.newest === true && <span className="muted"> (newest)</span>}
+                        {dateTime(t.built)}
+                        {t.newest === true && t.older !== true && <span className="muted"> (newest)</span>}
                         {t.older === true && (
                           <div>
                             <Status state="warning" text="Older than the previous build" />
@@ -220,7 +227,7 @@ export function refreshBusy(r: TemplateRefresh | undefined): boolean {
 function lastRun(last: NonNullable<TemplateRefresh["last"]>): string {
   const by = filled(last.trigger) && last.trigger !== "schedule" ? ` (${last.trigger})` : "";
   const when = last.finished ?? last.started;
-  const at = when === undefined ? "" : `, ${new Date(when).toLocaleString()}`;
+  const at = when === undefined ? "" : `, ${dateTime(when)}`;
   if (last.state === "running") {
     return `Building ${last.lines.length > 0 ? last.lines.join(", ") : "the templates"}${by}…`;
   }
@@ -262,7 +269,10 @@ function AutomaticBuilds({
   };
   return (
     <section aria-label="Automatic builds">
-      <h4>Automatic builds</h4>
+      <h4>
+        Automatic builds{" "}
+        <Info about="automatic builds">Rebuilds every template line weekly. Build now does that at once.</Info>
+      </h4>
       <dl className="summary">
         <dt>Schedule</dt>
         <dd>
@@ -271,7 +281,9 @@ function AutomaticBuilds({
         {refresh.next !== undefined && (
           <>
             <dt>Next build</dt>
-            <dd>{new Date(refresh.next).toLocaleString()}</dd>
+            <dd>
+              {dateTime(refresh.next, refresh.timeZone)} {refresh.timeZone}
+            </dd>
           </>
         )}
         <dt>Rollout</dt>
@@ -577,6 +589,7 @@ function BuildDialog({
     .filter((s) => s.node === entered.node && s.content.includes("images"))
     .toSorted((a, b) => Number(b.shared) - Number(a.shared))
     .map((s) => s.storage);
+  const offline = nodes.filter((n) => !n.online).map((n) => n.node);
   const bridgeNames = bridges.map((b) => b.bridge);
   const bridgeLabels = Object.fromEntries(bridges.map((b) => [b.bridge, bridgeLabel(b)]));
   const talos = entered.distribution === "talos";
@@ -674,7 +687,11 @@ function BuildDialog({
           )}
         </Field>
       )}
-      <Field label="Proxmox VE node" error={shown("node")}>
+      <Field
+        label="Proxmox VE node"
+        error={shown("node")}
+        hint={offline.length > 0 ? `${offline.join(", ")} offline` : undefined}
+      >
         {(id) => (
           <Choice
             id={id}
@@ -689,12 +706,18 @@ function BuildDialog({
       </Field>
       <Field
         label="Template disk"
-        hint={unshared ? `Clones start only on ${form.node}` : "Shared storage lets clones start on any node"}
+        hint={
+          unshared ? `Not shared, so clones start only on ${form.node}` : "Shared storage lets clones start on any node"
+        }
         error={shown("storage")}
       >
         {(id) => <Choice id={id} value={form.storage} options={diskStorages} onChoose={(v) => set("storage", v)} />}
       </Field>
-      <Field label="Downloaded image" error={shown("importStorage")}>
+      <Field
+        label="Downloaded image"
+        info="The storage that holds the OS image the build downloads."
+        error={shown("importStorage")}
+      >
         {(id) => (
           <Choice
             id={id}
@@ -704,13 +727,13 @@ function BuildDialog({
           />
         )}
       </Field>
-      <Field label="Cloud-init image">
+      <Field label="Cloud-init image" info="The storage that holds the cloud-init ISO the build makes.">
         {(id) => (
           <Choice
             id={id}
             value={form.isoStorage}
             options={onNode("iso")}
-            optional="The node's first"
+            optional="First on the node"
             onChoose={(v) => set("isoStorage", v)}
           />
         )}
@@ -798,7 +821,7 @@ function DeleteDialog({
   };
   return (
     <Dialog
-      title={`Delete template ${t.name}`}
+      title={`Delete template ${t.line} (${t.vmid})`}
       onClose={onClose}
       onSubmit={() => {
         void remove();

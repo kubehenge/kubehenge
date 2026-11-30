@@ -433,8 +433,8 @@ export const familyChoiceOf = (v: string): FamilyChoice => familyChoices.find((c
 /** How a choice of families reads on a page. */
 export const familyLabels: Record<FamilyChoice, string> = {
   ipv4: "IPv4",
-  "ipv4-ipv6": "IPv4 and IPv6",
-  "ipv6-ipv4": "IPv6 and IPv4",
+  "ipv4-ipv6": "Dual stack, IPv4 primary",
+  "ipv6-ipv4": "Dual stack, IPv6 primary",
   ipv6: "IPv6",
 };
 

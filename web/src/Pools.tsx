@@ -77,11 +77,11 @@ export function Pools({
         </thead>
         <tbody>
           <tr>
-            <td>Control plane</td>
+            <td className="id">Control plane</td>
             <td data-label="Nodes">{c.controlPlane.desired}</td>
             <SizeCells size={sizeOf(c.variables["controlPlaneMachine"])} />
             <td className="row-action">
-              <RowMenu label="Control-plane actions">
+              <RowMenu label="Control-plane actions" note="Added to the plan">
                 <button
                   type="button"
                   disabled={!can}
@@ -112,7 +112,7 @@ export function Pools({
               <td data-label="Nodes">{poolText(p)}</td>
               <SizeCells size={poolSize(c, p)} />
               <td className="row-action">
-                <RowMenu label={`Actions for pool ${poolLabel(p.name, c.workerPools)}`}>
+                <RowMenu label={`Actions for pool ${poolLabel(p.name, c.workerPools)}`} note="Added to the plan">
                   <button
                     type="button"
                     disabled={!can}
@@ -224,6 +224,7 @@ function ResizeDialog({
         min={min}
         error={problem}
         onChange={setSize}
+        inGiB
       />
       <ErrorBox message={error} />
     </Dialog>
@@ -252,13 +253,13 @@ function DeletePoolDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="danger" disabled={busy}>
+          <button type="submit" disabled={busy}>
             {stageLabel}
           </button>
         </>
       }
     >
-      <p>Drains and deletes its workers and their disks.</p>
+      <p>Once applied, drains and deletes its workers and their disks.</p>
       <ErrorBox message={error} />
     </Dialog>
   );

@@ -41,13 +41,13 @@ describe("the cluster page", () => {
       ...routes,
       "GET /api/clusters/clusters/rancher/kubeconfig": {
         status: 409,
-        body: { error: "the cluster has no kubeconfig yet" },
+        body: { error: "the cluster is not ready yet" },
       },
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Kubeconfig" }));
-    await expect(screen.findByText("The cluster has no kubeconfig yet.")).resolves.toBeInTheDocument();
+    await expect(screen.findByText("The cluster is not ready yet.")).resolves.toBeInTheDocument();
   });
 });
 
@@ -157,21 +157,29 @@ describe("registering with Rancher in the create wizard", () => {
     return { calls, user };
   }
 
-  it.each([
-    { seen: "no Rancher", clusters: [], says: "Registers once a cluster installs Rancher" },
-    { seen: "a Rancher", clusters: [cluster], says: "Registered with Rancher" },
-  ])("offers the box ticked where the user sees $seen, and sends no opt-out", async ({ clusters, says }) => {
-    const { calls, user } = await toAddOns(clusters);
+  it("offers the box ticked where the user sees a Rancher, and sends no opt-out", async () => {
+    const { calls, user } = await toAddOns([cluster]);
     expect(screen.getByRole("checkbox", { name: "Register with Rancher" })).toBeChecked();
-    await expect(create(calls, user, says)).resolves.not.toHaveProperty("rancher");
+    await expect(create(calls, user, "Registered with Rancher")).resolves.not.toHaveProperty("rancher");
   });
 
-  it.each([
-    { seen: "no Rancher", clusters: [] },
-    { seen: "a Rancher", clusters: [cluster] },
-  ])("sends the opt-out once the box is unticked where the user sees $seen", async ({ clusters }) => {
-    const { calls, user } = await toAddOns(clusters);
+  it("offers the box unticked where the user sees no Rancher, and sends no opt-out once ticked", async () => {
+    const { calls, user } = await toAddOns([]);
+    expect(screen.getByRole("checkbox", { name: "Register with Rancher" })).not.toBeChecked();
     await user.click(screen.getByRole("checkbox", { name: "Register with Rancher" }));
+    await expect(create(calls, user, "Registers once a cluster installs Rancher")).resolves.not.toHaveProperty(
+      "rancher",
+    );
+  });
+
+  it("sends the opt-out once the box is unticked where the user sees a Rancher", async () => {
+    const { calls, user } = await toAddOns([cluster]);
+    await user.click(screen.getByRole("checkbox", { name: "Register with Rancher" }));
+    await expect(create(calls, user, "Not registered")).resolves.toHaveProperty("rancher", { register: false });
+  });
+
+  it("sends the opt-out while the box stays unticked where the user sees no Rancher", async () => {
+    const { calls, user } = await toAddOns([]);
     await expect(create(calls, user, "Not registered")).resolves.toHaveProperty("rancher", { register: false });
   });
 });
@@ -184,7 +192,6 @@ async function create(
   user: User,
   says: string,
 ): Promise<Record<string, unknown>> {
-  await user.click(screen.getByRole("button", { name: "Next" }));
   await user.click(screen.getByRole("button", { name: "Next" }));
   await user.click(screen.getByRole("button", { name: "Next" }));
   expect(screen.getByText(says)).toBeInTheDocument();

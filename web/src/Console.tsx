@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type JSX, type ReactNode, type RefObject }
 
 import { adminPath, adminViews } from "./admin-views";
 import { clusterActions, clusterPath, headlampURL, intentPath, views, type View } from "./cluster-paths";
-import { FleetRail, ranked, useFleet } from "./fleet";
+import { FleetRail, clusterLabel, ranked, useFleet } from "./fleet";
 import logo from "./logo.svg";
 import { Palette, ShortcutsDialog, useShortcuts, type Command, type Shortcut } from "./Palette";
 import { Link, navigate } from "./router";
@@ -24,8 +24,6 @@ const viewKeys = views.map((v, i) => ({ view: v, key: String(i + 1) }));
 const wide = "(min-width: 1280px)";
 // Below this width the account controls move into a menu (styles.css, the 900px media query).
 const narrowBar = 900;
-
-const shown = (c: Cluster): string => (c.namespace === "default" ? c.name : `${c.namespace}/${c.name}`);
 
 // nextCluster is the cluster `by` places on from the open one in the rail's order. It goes round.
 function nextCluster(order: Cluster[], here: Here | undefined, by: number): Cluster | undefined {
@@ -107,10 +105,10 @@ function pageCommands(canCreate: boolean | undefined, canManage: boolean): Comma
 }
 
 // actionCommands are what the user may start on a cluster, on its page.
-const actionCommands = (c: Cluster, id: string): Command[] =>
+const actionCommands = (c: Cluster, id: string, shown: string): Command[] =>
   clusterActions(c).map((a) => ({
     id: `${id}-${a.intent}`,
-    label: `${shown(c)}: ${a.label}`,
+    label: `${shown}: ${a.label}`,
     kind: "Action",
     run: () => navigate(intentPath(c, a.intent)),
   }));
@@ -118,6 +116,7 @@ const actionCommands = (c: Cluster, id: string): Command[] =>
 // clusterCommands are the open cluster's views and actions first, then every cluster, then every
 // cluster's views and actions.
 function clusterCommands(order: Cluster[], here: Here | undefined): Command[] {
+  const shown = (c: Cluster): string => clusterLabel(c, order);
   const open = order.find((c) => c.namespace === here?.namespace && c.name === here.name);
   const hereViews: Command[] = here
     ? viewKeys.map(({ view, key }) => ({
@@ -145,8 +144,8 @@ function clusterCommands(order: Cluster[], here: Here | undefined): Command[] {
         run: () => navigate(clusterPath(c.namespace, c.name, v.path)),
       })),
   );
-  const hereActions = open === undefined ? [] : actionCommands(open, "here-do");
-  const everyAction = order.flatMap((c) => actionCommands(c, `do-${c.namespace}/${c.name}`));
+  const hereActions = open === undefined ? [] : actionCommands(open, "here-do", shown(open));
+  const everyAction = order.flatMap((c) => actionCommands(c, `do-${c.namespace}/${c.name}`, shown(c)));
   return [...hereViews, ...hereActions, ...clusters, ...everyView, ...everyAction];
 }
 
@@ -157,6 +156,8 @@ function clusterCommands(order: Cluster[], here: Here | undefined): Command[] {
 export function Console({
   user,
   headlamp,
+  version,
+  newer,
   canCreate,
   canManage,
   settingUp,
@@ -169,6 +170,8 @@ export function Console({
 }: {
   user: string;
   headlamp: number | undefined;
+  version: string | undefined;
+  newer: string | undefined;
   canCreate: boolean | undefined;
   canManage: boolean;
   settingUp: boolean;
@@ -242,6 +245,8 @@ export function Console({
     <div className={classes.join(" ")}>
       <TopBar
         user={user}
+        version={version}
+        newer={newer}
         headlamp={port}
         canManage={canManage}
         settingUp={settingUp}
@@ -261,13 +266,15 @@ export function Console({
       </main>
       {!settingUp && anyRuns && <RunsPanel runs={runs} onFold={() => setRunsShown(false)} />}
       {palette && <Palette commands={commands} onClose={() => setPalette(false)} />}
-      {keys && <ShortcutsDialog shortcuts={shortcuts.filter((s) => s.on !== false)} onClose={() => setKeys(false)} />}
+      {keys && <ShortcutsDialog shortcuts={shortcuts} onClose={() => setKeys(false)} />}
     </div>
   );
 }
 
 function TopBar({
   user,
+  version,
+  newer,
   headlamp,
   canManage,
   settingUp,
@@ -280,6 +287,8 @@ function TopBar({
   onSignOut,
 }: {
   user: string;
+  version: string | undefined;
+  newer: string | undefined;
   headlamp: number | undefined;
   canManage: boolean;
   settingUp: boolean;
@@ -350,6 +359,16 @@ function TopBar({
           </a>
         )}
         <ThemeButton />
+        {version !== undefined && (
+          <span className="version" title="Kubehenge version">
+            Version {version}
+          </span>
+        )}
+        {newer !== undefined && (
+          <Link to={adminPath("appliance")} className="version-new">
+            {newer} available
+          </Link>
+        )}
         <span className="user">{user}</span>
         <button type="button" onClick={onSignOut}>
           Sign out

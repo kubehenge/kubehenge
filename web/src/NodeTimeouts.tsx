@@ -7,7 +7,7 @@ const secondsPerMinute = 60;
 // The server's limit: a day.
 const maxMinutes = 1440;
 
-/** A form's timeouts as typed: minutes for the drain and the volumes, seconds for the node's removal. Empty is the class's. */
+/** A form's timeouts as typed, all in minutes. Empty is the class's. */
 export interface TimeoutEntry {
   drain: string;
   detach: string;
@@ -22,7 +22,7 @@ const minutesOf = (s: number | undefined): string => (s === undefined ? "" : Str
 export const entryOf = (t: NodeTimeouts): TimeoutEntry => ({
   drain: minutesOf(t.nodeDrainTimeoutSeconds),
   detach: minutesOf(t.nodeVolumeDetachTimeoutSeconds),
-  deletion: t.nodeDeletionTimeoutSeconds === undefined ? "" : String(t.nodeDeletionTimeoutSeconds),
+  deletion: minutesOf(t.nodeDeletionTimeoutSeconds),
 });
 
 // Empty is the class's. Anything else must be a number in range, or undefined says it is not.
@@ -46,8 +46,8 @@ export function timeoutProblems(e: TimeoutEntry): Partial<Record<keyof TimeoutEn
   if (seconds(e.detach, secondsPerMinute, maxMinutes) === undefined) {
     out.detach = `0 to ${maxMinutes} minutes`;
   }
-  if (seconds(e.deletion, 1, maxMinutes * secondsPerMinute) === undefined) {
-    out.deletion = `0 to ${maxMinutes * secondsPerMinute} seconds`;
+  if (seconds(e.deletion, secondsPerMinute, maxMinutes) === undefined) {
+    out.deletion = `0 to ${maxMinutes} minutes`;
   }
   return out;
 }
@@ -56,7 +56,7 @@ export function timeoutProblems(e: TimeoutEntry): Partial<Record<keyof TimeoutEn
 export function timeoutsOf(e: TimeoutEntry): NodeTimeouts {
   const drain = seconds(e.drain, secondsPerMinute, maxMinutes);
   const detach = seconds(e.detach, secondsPerMinute, maxMinutes);
-  const deletion = seconds(e.deletion, 1, maxMinutes * secondsPerMinute);
+  const deletion = seconds(e.deletion, secondsPerMinute, maxMinutes);
   return {
     ...(typeof drain === "number" && { nodeDrainTimeoutSeconds: drain }),
     ...(typeof detach === "number" && { nodeVolumeDetachTimeoutSeconds: detach }),
@@ -75,24 +75,23 @@ const classDefault = "class default";
 interface Part {
   label: string;
   key: keyof NodeTimeouts;
-  minutes: boolean;
 }
 
 const parts: Part[] = [
-  { label: "Drain", key: "nodeDrainTimeoutSeconds", minutes: true },
-  { label: "volume detach", key: "nodeVolumeDetachTimeoutSeconds", minutes: true },
-  { label: "node removal", key: "nodeDeletionTimeoutSeconds", minutes: false },
+  { label: "Drain", key: "nodeDrainTimeoutSeconds" },
+  { label: "volume detach", key: "nodeVolumeDetachTimeoutSeconds" },
+  { label: "node removal", key: "nodeDeletionTimeoutSeconds" },
 ];
 
 /** partValue is one timeout as it reads, or undefined when neither the cluster nor the class sets it. */
-function partValue({ minutes }: Part, v: number | undefined): string | undefined {
+function partValue(v: number | undefined): string | undefined {
   if (v === undefined) {
     return undefined;
   }
   if (v === 0) {
     return "no limit";
   }
-  return minutes ? `${v / secondsPerMinute} min` : `${v} s`;
+  return `${v / secondsPerMinute} min`;
 }
 
 /**
@@ -103,7 +102,7 @@ export function timeoutsText(own: NodeTimeouts, fallback: NodeTimeouts = {}): st
   const all = !timeoutsSet(own) && timeoutsSet(fallback);
   const text = parts
     .map((p) => {
-      const value = partValue(p, own[p.key] ?? fallback[p.key]);
+      const value = partValue(own[p.key] ?? fallback[p.key]);
       if (value === undefined) {
         return `${p.label} ${classDefault}`;
       }
@@ -115,9 +114,9 @@ export function timeoutsText(own: NodeTimeouts, fallback: NodeTimeouts = {}): st
 
 const noLimitHint = "0 for no limit";
 
-// classPlaceholder shows what an empty field takes: the class's wait, where it sets one.
-const classPlaceholder = (classes: number | undefined, unit: number): string | undefined =>
-  classes === undefined ? undefined : String(classes / unit);
+// emptyHint says what an empty field takes, the class's wait where it sets one, as text and not a grey value.
+const emptyHint = (classes: number | undefined): string =>
+  classes === undefined ? noLimitHint : `Empty takes ${classes / secondsPerMinute}, ${noLimitHint}`;
 
 /**
  * NodeTimeoutFields are the waits a removed machine's node is given: for its pods to drain, for its
@@ -136,35 +135,40 @@ export function NodeTimeoutFields({
   const problems = timeoutProblems(value);
   return (
     <>
-      <Field label="Drain, minutes" error={problems.drain} hint={noLimitHint}>
+      <Field label="Drain, minutes" error={problems.drain} hint={emptyHint(fallback?.nodeDrainTimeoutSeconds)}>
         {(id) => (
           <input
             id={id}
             inputMode="decimal"
             value={value.drain}
-            placeholder={classPlaceholder(fallback?.nodeDrainTimeoutSeconds, secondsPerMinute)}
             onChange={(e) => onChange({ ...value, drain: e.target.value })}
           />
         )}
       </Field>
-      <Field label="Volume detach, minutes" error={problems.detach} hint={noLimitHint}>
+      <Field
+        label="Volume detach, minutes"
+        error={problems.detach}
+        hint={emptyHint(fallback?.nodeVolumeDetachTimeoutSeconds)}
+      >
         {(id) => (
           <input
             id={id}
             inputMode="decimal"
             value={value.detach}
-            placeholder={classPlaceholder(fallback?.nodeVolumeDetachTimeoutSeconds, secondsPerMinute)}
             onChange={(e) => onChange({ ...value, detach: e.target.value })}
           />
         )}
       </Field>
-      <Field label="Node removal, seconds" error={problems.deletion} hint={noLimitHint}>
+      <Field
+        label="Node removal, minutes"
+        error={problems.deletion}
+        hint={emptyHint(fallback?.nodeDeletionTimeoutSeconds)}
+      >
         {(id) => (
           <input
             id={id}
             inputMode="decimal"
             value={value.deletion}
-            placeholder={classPlaceholder(fallback?.nodeDeletionTimeoutSeconds, 1)}
             onChange={(e) => onChange({ ...value, deletion: e.target.value })}
           />
         )}

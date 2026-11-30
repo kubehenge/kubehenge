@@ -112,7 +112,9 @@ func (f *fakeCluster) serve(w http.ResponseWriter, r *http.Request) {
 	case path == "/cluster/nextid" && r.URL.Query().Get("vmid") != "":
 		id, _ := strconv.Atoi(r.URL.Query().Get("vmid"))
 		if _, taken := f.configs[id]; taken && !f.late[id] {
-			f.refuse(w, fmt.Sprintf("VM %d already exists", id))
+			// As Proxmox VE answers: 400, with the fault under the parameter.
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = fmt.Fprintf(w, `{"data":null,"errors":{"vmid":"VM %d already exists"},"message":"Parameter verification failed."}`, id)
 			return
 		}
 		data = nil

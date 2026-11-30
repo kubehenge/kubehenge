@@ -3,7 +3,7 @@ import type { JSX } from "react";
 import { api } from "./api";
 import { nodeAdvice } from "./Placement";
 import type { BackupSummary, ManagementHealth, RebootReadiness } from "./types";
-import { Detail, ReadError, Said, Skeleton, Status, filled, pollCache, pollIdle, usePoll } from "./ui";
+import { dateTime, Detail, ReadError, Said, Skeleton, Status, filled, pollCache, pollIdle, usePoll } from "./ui";
 
 const managementCache = pollCache<ManagementHealth>();
 const managementKept = { cache: managementCache, key: "" };
@@ -140,7 +140,7 @@ export function SameHostWarning(): JSX.Element {
 
 // BackupLine says where the management backups are and when the last ran, or why the last failed.
 export function BackupLine({ backups }: { backups: BackupSummary }): JSX.Element {
-  const last = backups.last === undefined ? "none yet" : new Date(backups.last).toLocaleString();
+  const last = backups.last === undefined ? "none yet" : dateTime(backups.last);
   return (
     <>
       {filled(backups.error) ? (
@@ -155,7 +155,6 @@ export function BackupLine({ backups }: { backups: BackupSummary }): JSX.Element
           <Said text={backups.error} />
         </span>
       )}
-      {backups.sameHost === true && <SameHostWarning />}
     </>
   );
 }
@@ -198,6 +197,27 @@ export function ManagementHealthCard(): JSX.Element {
   );
 }
 
+// ProxmoxReach is the API line: reachable only while every node answers too.
+function ProxmoxReach({ proxmox }: { proxmox: NonNullable<ManagementHealth["proxmox"]> }): JSX.Element {
+  if (!proxmox.ok) {
+    return <Status state="error" text="Not reachable" />;
+  }
+  return (proxmox.unreachable ?? []).length > 0 ? (
+    <Status state="warning" text="Nodes not reachable" />
+  ) : (
+    <Status state="ok" text="Reachable" />
+  );
+}
+
+// RebootStatus is the line over the nodes' own: Ready only when every node may go.
+function RebootStatus({ ready }: { ready: RebootReadiness }): JSX.Element {
+  const may = ready.nodes.filter((n) => n.ready).length;
+  if (ready.ready && may === ready.nodes.length) {
+    return <Status state="ok" text="Ready" />;
+  }
+  return <Status state="warning" text={may > 0 ? "Some wait" : "Wait"} />;
+}
+
 function AnsweringHealth({
   health: h,
   reboot,
@@ -213,17 +233,17 @@ function AnsweringHealth({
     <>
       <dl className="summary">
         <dt>Nodes</dt>
-        <dd className="mono">
+        <dd>
           {nodes.length - nodesDown.length} of {nodes.length} ready
         </dd>
         <dt>Controllers</dt>
-        <dd className="mono">
+        <dd>
           {controllers.length - controllersShort.length} of {controllers.length} ready
         </dd>
         {h.etcd !== undefined && (
           <>
             <dt>etcd</dt>
-            <dd className="mono">
+            <dd>
               {h.etcd.healthy} of {h.etcd.members} members
             </dd>
           </>
@@ -232,7 +252,7 @@ function AnsweringHealth({
           <>
             <dt>Proxmox VE API</dt>
             <dd>
-              <Status state={h.proxmox.ok ? "ok" : "error"} text={h.proxmox.ok ? "Reachable" : "Not reachable"} />
+              <ProxmoxReach proxmox={h.proxmox} />
             </dd>
           </>
         )}
@@ -248,7 +268,7 @@ function AnsweringHealth({
           <>
             <dt>Ready for reboot</dt>
             <dd>
-              <Status state={reboot.ready ? "ok" : "warning"} text={reboot.ready ? "Ready" : "Wait"} />
+              <RebootStatus ready={reboot} />
             </dd>
           </>
         )}

@@ -557,6 +557,18 @@ func (a *Accounts) NodeTime(ctx context.Context, t *Ticket, node string) (time.T
 	return time.Unix(res.Time, 0), nil
 }
 
+// NodeTimeZone reads the IANA time zone a node is set to. Proxmox VE shows it to users with Sys.Audit
+// on the node.
+func (a *Accounts) NodeTimeZone(ctx context.Context, t *Ticket, node string) (string, error) {
+	var res struct {
+		TimeZone string `json:"timezone"`
+	}
+	if err := a.get(ctx, t, "/nodes/"+url.PathEscape(node)+"/time", &res); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(res.TimeZone), nil
+}
+
 // Names are the IDs of the pools, roles, users and groups the user may see. A listing the user may
 // not read is nil.
 type Names struct {

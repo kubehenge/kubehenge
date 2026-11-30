@@ -45,3 +45,66 @@ func TestClusterCreateHelpGivesExamplesAndTheWizardsYAML(t *testing.T) {
 		}
 	}
 }
+
+func TestHelpListsSwitchesWithoutTheirValues(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{{"cluster", "delete", "--help"}, {"--help"}, {"serve", "--help"}} {
+		out, err := run(t, args...)
+		if err != nil || strings.Contains(out, "[=true|false]") {
+			t.Errorf("%v: %v\n%s", args, err, out)
+		}
+	}
+	out, err := run(t, "cluster", "delete", "--help")
+	if err != nil || !strings.Contains(out, "      --yes   ") || !strings.Contains(out, "  -h, --help   ") {
+		t.Errorf("cluster delete --help: %v\n%s", err, out)
+	}
+}
+
+func TestCompletionIsDescribedInKubehengesWords(t *testing.T) {
+	t.Parallel()
+	out, err := run(t, "--help")
+	if err != nil || strings.Contains(out, "Generate the autocompletion script") || !strings.Contains(out, "Print a completion script for your shell") {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
+func TestReleaseHelpLeavesOutTheMaintainersCommands(t *testing.T) {
+	t.Parallel()
+	out, err := run(t, "release", "--help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"keygen", "sign", "index", "renew", "pins"} {
+		if strings.Contains(out, "\n  "+name+" ") {
+			t.Errorf("the help lists %q:\n%s", name, out)
+		}
+	}
+	for _, name := range []string{"pin", "unpin"} {
+		if !strings.Contains(out, "\n  "+name+" ") {
+			t.Errorf("the help leaves out %q:\n%s", name, out)
+		}
+	}
+	if out, err = run(t, "release", "keygen", "--help"); err != nil || !strings.Contains(out, "kubehenge release keygen") {
+		t.Errorf("keygen --help: %v\n%s", err, out)
+	}
+}
+
+func TestWrongArgumentsSayWhatTheCommandTakes(t *testing.T) {
+	t.Parallel()
+	_, err := run(t, "charts")
+	if err == nil || !strings.Contains(err.Error(), "give the values file") || !strings.Contains(err.Error(), "Usage: kubehenge charts VALUES") {
+		t.Errorf("charts: %v", err)
+	}
+	_, err = run(t, "install", "now")
+	if err == nil || !strings.Contains(err.Error(), "takes no arguments") || !strings.Contains(err.Error(), "Usage: kubehenge install") {
+		t.Errorf("install: %v", err)
+	}
+}
+
+func TestLoginRefusesAnAddressBeforeTheCredentials(t *testing.T) {
+	t.Parallel()
+	_, err := run(t, "login", "not a url")
+	if err == nil || !strings.Contains(err.Error(), "is not an address") {
+		t.Errorf("login: %v", err)
+	}
+}

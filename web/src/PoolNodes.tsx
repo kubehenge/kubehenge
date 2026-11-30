@@ -58,7 +58,7 @@ export function NodesDialog({
   const changed = inherit ? pool.nodes !== undefined : !sameNodeSettings(value, was);
   return (
     <Dialog
-      title={`Edit pool ${poolLabel(pool.name, c.workerPools)} nodes`}
+      title={`${poolLabel(pool.name, c.workerPools)} labels and taints`}
       onClose={onClose}
       onSubmit={() => {
         void send({ pools: { [pool.name]: { nodes: inherit ? null : nodesVariable(value) } } });
@@ -84,6 +84,7 @@ export function NodesDialog({
       />
       <button
         type="button"
+        title="Same as the cluster"
         disabled={inherit || (pool.nodes === undefined && !changed)}
         onClick={() => {
           setInherit(true);

@@ -273,7 +273,7 @@ Sign in with a Proxmox VE account of any realm: Proxmox VE, PAM, LDAP, Active Di
 
 ### Realms and second factors
 
-- **Realm and password.** Choose the realm, or type `user@realm` as the user name.
+- **Realm and password.** Choose the realm.
 - **Second factor.** An account with TOTP, Yubico OTP or recovery keys is asked for one.
   - WebAuthn keys are bound to Proxmox VE's own address and do not work here. Their users choose **Use API token** and give a Proxmox VE API token (`user@realm!name` and its secret).
 - **OpenID realms** return from the identity provider to `https://<appliance>/api/openid/callback`, which the provider needs as a redirect URL. Install with `--name`, since many providers refuse a bare IP.
@@ -284,7 +284,7 @@ Session lengths and sign-in limits are under [Sessions](architecture.md#sessions
 
 On first sign-in, an administrator sees the setup page. It creates the management cluster with the `management-cluster/` module and OpenTofu, inside the appliance.
 
-The page goes through four steps: **Placement**, **Network**, **Clusters** and **Services**. A **Passphrase** step follows only where the state needs [one](#requiring-a-passphrase). Administration shows the same settings on one page, with one section per step.
+The page goes through four steps: **Placement**, **Network**, **Clusters** and **Services**. A **Passphrase** step follows only where the state needs [one](#requiring-a-passphrase). A last **Review** step lists the nodes, storages and addresses before **Create management cluster**. Problems the check finds show beside the field that caused them. Administration shows the same settings on one page, with one section per step.
 
 ### What the page fills in
 
@@ -294,6 +294,7 @@ The page preselects up to three Proxmox VE nodes that answer, so that the manage
 - The bridge the node reaches its gateway through, with that gateway.
 - The node's own DNS servers.
 - The network the node addresses go in, with free addresses in it as **Node addresses** and **API address**. With a VLAN tag, the page fills in no addresses.
+- The site time zone, from the node's own.
 
 For clusters, it offers the same storage and bridge to start with.
 
@@ -342,16 +343,17 @@ They also bring the warnings about the [backup](install-settings.md#back-up-the-
 | VLAN tag | Optional, 1 to 4094. Refused on a VNet of a VLAN zone, which tags its traffic already. A VLAN-aware VNet takes one. |
 | MTU | Optional, 1280 to 65520 ([details](install-settings.md#management-network-mtu)). |
 | Address families | IPv4, IPv6, or both, the first one primary. Fixed once the management cluster exists. |
-| Node addresses | One address, or three or five for high availability, each with its prefix length: `192.0.2.11/24` or `2001:db8::11/64`. All in one network, the gateway's, and none of them the network's own address or an IPv4 broadcast address. With both families, the page asks for IPv4 and IPv6 node addresses. It takes as many of each. Each node takes the one at its place in both lists. |
+| Node count | 1, 3 or 5. Three or five give high availability. It starts at what the chosen Proxmox VE nodes suit. |
+| Node addresses | One row for each node, filled with free addresses. Each address has its prefix length: `192.0.2.11/24` or `2001:db8::11/64`. All in one network, the gateway's, and none of them the network's own address or an IPv4 broadcast address. With both families, the page asks for IPv4 and IPv6 node addresses. It takes as many of each. Each node takes the one at its place in both lists. |
 | API address | The virtual IP of the management cluster's Kubernetes API. An unused address of the primary family in the nodes' network, neither a node address nor the gateway. It moves to a healthy node when one fails. |
 | Gateway | The nodes' default gateway, one per family with both. An IPv6 one may be link-local. |
 | DNS servers | Addresses of the cluster's families, one per line or separated by commas. A dual-stack cluster needs one of each. |
 | Search domains | Domains the nodes append to a name without dots, at most six, separated by commas. Empty derives one from each node's host name. |
-| Time servers | NTP servers the nodes keep their clocks with, as host names or addresses separated by commas. Empty keeps Talos's default public servers. |
+| Time servers | NTP servers the nodes keep their clocks with, as host names or addresses separated by commas. Filled with the Proxmox VE host's own chrony servers and pools when it has any besides Debian's. Empty keeps Talos's default public servers. |
 | Site: Registry mirrors | `registry=endpoint`, one per line, such as `ghcr.io=https://mirror.example.org:5000`. The management cluster's nodes try them before the registry itself. They cover images, not charts. |
 | Site: Chart mirrors, Chart mirror certificate | `host=address`, one per line, such as `ghcr.io=oci://registry.example.org/ghcr`. Clusters fetch that host's charts from the address, and trust the certificate authority (PEM) for it. See [Mirroring the charts](clusters.md#mirroring-the-charts). |
-| Site: Site CA | PEM certificates. The management cluster's nodes and downloads (OpenTofu, providers, charts, template builds) trust it, with or without a proxy. Other clusters' nodes, the release mirror, backup targets and identity providers trust it unless they name another. Proxmox VE downloads the Talos image and the templates' base images with each node's own trust store. Add the CA to every Proxmox VE node. Paste the root of an inspection device. Setup and save read the chain each host presents and name any certificate that breaks it. A chain counts as public only when one of the public roots Talos ships signs it. The appliance container's own trust store does not count, so a root your organisation installed there still has to be in the Site CA. The message names the root the chain ends at with its SHA-256 fingerprint, and Setup adds a presented root to the field on one click. The hosts are the Talos image factory, the registries (or their https mirrors), Sigstore's TUF repository and an https release mirror with no CA of its own. The nodes also get a copy of the root under the name a certificate gives it, and of an intermediate a certificate names in other bytes, since Go-based clients refuse a chain that curl accepts when the name is encoded differently. A copy of an intermediate expires with the root. The saved Site CA stays as pasted. The proxy's certificate gets the same check. |
-| Site: Time zone | An IANA time zone, such as `Europe/Berlin`. Schedules and upgrade windows that name none use it. Empty leaves them in UTC. |
+| Site: Site CA | PEM certificates. The management cluster's nodes and downloads (OpenTofu, providers, charts, template builds) trust it, with or without a proxy. Other clusters' nodes, the release mirror, backup targets and identity providers trust it unless they name another. Proxmox VE downloads the Talos image and the templates' base images with each node's own trust store, so add the CA to every Proxmox VE node. Paste the root of an inspection device. Setup and save read the chain each host presents and name any certificate that breaks it. The hosts are the Talos image factory, the registries (or their https mirrors), Sigstore's TUF repository and an https release mirror with no CA of its own. A chain counts as public only when one of the public roots Talos ships signs it. The appliance container's own trust store does not count, so a root your organisation installed there still has to be in the Site CA. The message names the root the chain ends at with its SHA-256 fingerprint, and Setup adds a presented root to the field on one click. The nodes also get a copy of the root and of any intermediate under the name the certificate gives it, so clients that compare names byte by byte accept the chain. A copy of an intermediate expires with the root. The saved Site CA stays as pasted. The proxy's certificate gets the same check. Under the row, Setup lists where the saved Site CA is in force (the appliance, the management nodes and the workload clusters), each "In use" or waiting for the next apply or roll. It also names a management node that refused a host's certificate in the last failed run. `kubehenge appliance status` prints the same. |
+| Site: Time zone | An IANA time zone, such as `Europe/Berlin`. Schedules and upgrade windows that name none use it. It starts as the first Proxmox VE node's time zone. Empty leaves them in UTC. |
 | Site: VM ID range | Such as `100000-100999`. New clusters' VMs and the VM templates take their IDs from it. Empty takes Proxmox VE's next free ID. Keep it clear of the management VMs' IDs ([details](install-settings.md#management-cluster-vm-ids)). |
 | Site: Release mirror, Release mirror certificate | An `https://` or `http://` address, such as `https://mirror.example.org/github`. RKE2 and k3s nodes download their release from it in place of GitHub, and trust the certificate authority (PEM) for it. See [Mirroring the releases](clusters.md#mirroring-the-releases). |
 | Site: Proxy address, Proxy user, Proxy password, Proxy exceptions, Proxy certificate | The proxy every download goes through. The address has no credentials, so write `http://proxy.example:3128` and put the user and password in their fields. A saved password shows as set, and the page can replace or remove it but never shows it. See [Behind a proxy](clusters.md#behind-a-proxy). |
@@ -368,12 +370,11 @@ They also bring the warnings about the [backup](install-settings.md#back-up-the-
 | Template refresh | On by default. The node OS VM templates are built again every week with their node OS's updates. Clusters' nodes move to each build in their upgrade windows once it is a day old ([templates.md](templates.md#the-weekly-build), [details](install-settings.md#what-the-template-builds-may-do)). |
 | Day, Time, Time zone | When the build runs. Sunday at 01:00 UTC unless changed. |
 | Template disks | The storage for clusters the builds go to. The first one by default. |
-| Build address, Build gateway, Build DNS servers | A static address for the VM that prepares an image. Empty, that VM takes DHCP on the first bridge for clusters. |
+| Build address, Build gateway, Build DNS servers | A static address for the VM that prepares an image. They start as a free address in the nodes' network and its gateway and DNS servers. Empty, that VM takes DHCP on the first bridge for clusters. |
 | Let creators request builds | Off by default, recommended. When on, anyone with `VM.Allocate` on the workload pool may ask the create wizard for a missing RKE2, k3s or kubeadm template of their node OS. The build runs with the refresh's token, never theirs. |
 | HA rule labels | On by default. Each cluster's nodes are labelled with Proxmox VE's HA groups or node-affinity rules unless the cluster switches them off. Its token then reads the Proxmox VE cluster's configuration. Untick it to give no cluster that read ([details](install-settings.md#ha-rule-labels)). |
 | Nodes' boot logs | On by default. The controller reads kubeadm, RKE2 and k3s nodes' boot logs through their guest agents (files only). A node that never joins then shows why. Untick it to take that privilege away ([details](install-settings.md#nodes-boot-logs)). |
-| kubectl changes | Off by default. When on, Activity also lists each change people make to the management cluster with kubectl or its API, with their user ([details](install-settings.md#kubectl-changes)). |
-| Cluster namespaces | Off by default. The interface creates and manages clusters in `clusters` only. When on, cluster creators choose among `clusters` and the namespaces named here, separated by commas, such as one per team ([clusters.md](clusters.md#more-namespaces-for-clusters)). A namespace that does not exist yet is created. One taken off the list keeps its clusters. |
+| kubectl changes | On by default. Activity also lists each change people make to the management cluster with kubectl or its API, with their user. Untick it to stop that ([details](install-settings.md#kubectl-changes)). |
 
 #### Services
 
@@ -410,7 +411,7 @@ An appliance set up by an earlier release asks for its passphrase once more. It 
 
 #### Requiring a passphrase
 
-Under **Administration**, **Appliance**, **State passphrase**, **Require a passphrase** seals the key with a passphrase of at least 16 printable characters and deletes the kept copy. In the appliance's shell, run `kubehenge appliance state-passphrase --require`. Every apply, repair access, restore and removal then asks for the passphrase, and a wrong one is refused. Automatic upgrades of the management cluster then store it. An export holds the sealed key. Switching it off asks for the passphrase once and keeps the key again.
+Under **Administration**, **Appliance**, **Passphrase**, **Require a passphrase** seals the key with a passphrase of at least 16 printable characters and deletes the kept copy. In the appliance's shell, run `kubehenge appliance state-passphrase --require`. Every apply, repair access, restore and removal then asks for the passphrase, and a wrong one is refused. Automatic upgrades of the management cluster then store it. An export holds the sealed key. Switching it off asks for the passphrase once and keeps the key again.
 
 #### Losing the passphrase
 
@@ -423,6 +424,8 @@ The management cluster's admin kubeconfig and talosconfig hold client certificat
 ### While it runs
 
 Applying takes ten to twenty minutes. The page shows the step the run is at and follows its log. Closing it does not stop the run.
+
+**Cancel** stops it after a confirmation. OpenTofu finishes the calls it is making and saves its state, so applying again carries on from there and replaces nothing. In the appliance's shell, `kubehenge appliance cancel` does the same. **Copy log** and **Download log** keep the log for a bug report. The talosconfig is available from **Administration** once the run has ended.
 
 If it fails, the page shows the error and the log, with the settings still filled in for another try. When it succeeds, the interface switches to the cluster list. Administrators get an **Administration** link in the top bar. [What the run creates](architecture.md#what-the-run-creates) lists the Proxmox VE objects and charts.
 

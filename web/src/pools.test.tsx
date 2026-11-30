@@ -98,8 +98,8 @@ describe("the pools", () => {
     const rows = within(screen.getByRole("region", { name: "Pools" })).getAllByRole("row");
     expect(rows.map((r) => r.textContent)).toStrictEqual([
       "PoolNodesCoresMemoryDiskActions",
-      "Control plane124 GiB30 GiBResize…Timeouts…",
-      "Workers228 GiB40 GiBResize…Timeouts…Labels and taints…Delete…",
+      "Control plane124 GiB30 GiBAdded to the planResize…Timeouts…",
+      "Workers228 GiB40 GiBAdded to the planResize…Timeouts…Labels and taints…Delete…",
     ]);
   });
 
@@ -107,11 +107,12 @@ describe("the pools", () => {
     const { calls, user } = await machinesView();
     await user.click(screen.getByRole("button", { name: "Control plane timeouts" }));
     const dialog = screen.getByRole("dialog", { name: "Control plane timeouts" });
-    expect(within(dialog).getByLabelText("Drain, minutes")).toHaveAccessibleDescription("0 for no limit");
-    expect(within(dialog).getByLabelText("Drain, minutes")).toHaveAttribute("placeholder", "60");
+    expect(within(dialog).getByLabelText("Drain, minutes")).toHaveAccessibleDescription(
+      "Empty takes 60, 0 for no limit",
+    );
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
     await user.type(within(dialog).getByLabelText("Drain, minutes"), "30");
-    await user.type(within(dialog).getByLabelText("Node removal, seconds"), "0");
+    await user.type(within(dialog).getByLabelText("Node removal, minutes"), "0");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
     await applyStaged(user);
     await waitFor(() =>
@@ -130,7 +131,7 @@ describe("the pools", () => {
   it("show a pool's labels and taints, and send them when saved", async () => {
     const { calls, user } = await machinesView();
     await user.click(screen.getByRole("button", { name: "Edit pool Workers nodes" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit pool Workers nodes" });
+    const dialog = screen.getByRole("dialog", { name: "Workers labels and taints" });
     expect(within(dialog).queryByText(/replaces this pool's nodes/u)).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
     await user.click(within(dialog).getByRole("button", { name: "Add label" }));
@@ -181,12 +182,14 @@ describe("the pools", () => {
   it("show a problem with a field only once it was touched", async () => {
     const { user } = await machinesView();
     await user.click(screen.getByRole("button", { name: "Edit pool Workers nodes" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit pool Workers nodes" });
+    const dialog = screen.getByRole("dialog", { name: "Workers labels and taints" });
     await user.click(within(dialog).getByRole("button", { name: "Add label" }));
     const label = within(dialog).getByRole("group", { name: "Label 1" });
     const key = within(label).getByLabelText("Key");
     expect(key).not.toHaveAccessibleDescription(/Enter a key/u);
     expect(within(label).queryByText("Enter a key")).not.toBeInTheDocument();
+    // A row with nothing in it is left out, so the key is asked for once there is a value.
+    await user.type(within(label).getByLabelText("Value"), "x");
     await user.click(key);
     await user.tab();
     expect(key).toHaveAccessibleDescription("Enter a key");
@@ -204,7 +207,7 @@ describe("the pools", () => {
   it("take the cluster's labels and taints again", async () => {
     const { calls, user } = await machinesView(tagged);
     await user.click(screen.getByRole("button", { name: "Edit pool Workers nodes" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit pool Workers nodes" });
+    const dialog = screen.getByRole("dialog", { name: "Workers labels and taints" });
     expect(within(dialog).getByRole("group", { name: "Label 2" })).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Use the cluster's" }));
     expect(within(dialog).getByText(/replaces this pool's nodes/u)).toBeVisible();
@@ -220,13 +223,13 @@ describe("the pools", () => {
     await user.click(screen.getByRole("button", { name: "Add pool…" }));
     const dialog = screen.getByRole("dialog", { name: "Add pool to web" });
     await user.type(within(dialog).getByLabelText("Name"), "gpu");
-    const memory = within(dialog).getByLabelText("Memory (MiB)");
+    const memory = within(dialog).getByLabelText("Memory (GiB)");
     await user.clear(memory);
-    await user.type(memory, "2048");
-    expect(memory).toHaveAccessibleDescription(/At least 4096 MiB of memory/u);
+    await user.type(memory, "2");
+    expect(memory).toHaveAccessibleDescription(/At least 4 GiB of memory/u);
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
     await user.clear(memory);
-    await user.type(memory, "16384");
+    await user.type(memory, "16");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
     await applyStaged(user);
     await waitFor(() =>
@@ -286,7 +289,9 @@ describe("the pools", () => {
     const dialog = screen.getByRole("dialog", { name: "Add pool to web" });
     await user.type(within(dialog).getByLabelText("Name"), "gpu");
     await user.click(within(dialog).getByRole("button", { name: "Add label" }));
-    const key = within(within(dialog).getByRole("group", { name: "Label 1" })).getByLabelText("Key");
+    const label = within(dialog).getByRole("group", { name: "Label 1" });
+    const key = within(label).getByLabelText("Key");
+    await user.type(within(label).getByLabelText("Value"), "x");
     expect(key).not.toHaveAccessibleDescription(/Enter a key/u);
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
     await user.click(key);
@@ -298,6 +303,8 @@ describe("the pools", () => {
     const { calls, user } = await machinesView();
     await user.click(screen.getByRole("button", { name: "Resize the control plane" }));
     const dialog = screen.getByRole("dialog", { name: "Resize web's control plane" });
+    // GiB here as in Add pool, so a number typed means the same in both.
+    expect(within(dialog).getByLabelText("Memory (GiB)")).toHaveValue(4);
     const cores = within(dialog).getByLabelText("Cores");
     await user.clear(cores);
     await user.type(cores, "4");
@@ -338,7 +345,7 @@ describe("the pools", () => {
     const min = { cores: 2, memoryMiB: 4096, diskGiB: 20 };
     expect(sizeProblem({ cores: 1, memoryMiB: 4096, diskGiB: 20 }, min)).toBe("At least 2 cores");
     expect(sizeProblem({ cores: 2, memoryMiB: 4100, diskGiB: 20 }, min)).toBe(
-      "At least 4096 MiB of memory, in steps of 8",
+      "At least 4 GiB of memory, in steps of 8 MiB",
     );
     expect(sizeProblem({ cores: 2, memoryMiB: 4096, diskGiB: 10 }, min)).toBe("At least 20 GiB of disk");
     expect(sizeProblem(min, min)).toBeUndefined();

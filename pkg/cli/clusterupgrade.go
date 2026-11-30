@@ -19,6 +19,19 @@ import (
 // versionFlag is the flag and the API field that carry the Kubernetes version.
 const versionFlag = "version"
 
+var isoDate = regexp.MustCompile(`\d{4}-\d{2}-\d{2}`)
+
+// localDates writes the dates in the interface's text, which keeps them as 2026-10-13, as the
+// interface writes a date: 13 Oct 2026.
+func localDates(text string) string {
+	return isoDate.ReplaceAllStringFunc(text, func(day string) string {
+		if t, err := time.Parse(time.DateOnly, day); err == nil {
+			return t.Format("2 Jan 2006")
+		}
+		return day
+	})
+}
+
 // upgradeChecks is what the interface found an upgrade would run into inside the cluster.
 type upgradeChecks struct {
 	Lines []string `json:"lines"`
@@ -32,10 +45,7 @@ func (o *clusterOptions) upgradeCommand() *cobra.Command {
 		Short: "Upgrade a cluster's Kubernetes, after listing the removed APIs and fail-closed webhooks it meets",
 		Long: `Upgrade a cluster's Kubernetes to the version given, one minor version at a time.
 
-Before it asks, it prints what the upgrade would run into inside the cluster: the APIs in use that
-the version removes, and the admission webhooks that reject every request when their backend is
-down and whose Service has fewer than two ready endpoints, or all of them on one node. --yes goes
-past the list without asking.`,
+It first lists what the upgrade would break, and asks before it goes on. --yes skips the question.`,
 		Args: argsSay(cobra.ExactArgs(1), clusterNameArg),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			in, out := cmd.InOrStdin(), cmd.OutOrStdout()
@@ -47,19 +57,6 @@ past the list without asking.`,
 	_ = cmd.MarkFlagRequired(versionFlag)
 	o.namespaceFlag(cmd.Flags())
 	return cmd
-}
-
-var isoDate = regexp.MustCompile(`\d{4}-\d{2}-\d{2}`)
-
-// localDates writes the dates in the interface's text, which keeps them as 2026-10-13, as the
-// interface's pages write a date: 13/10/2026.
-func localDates(text string) string {
-	return isoDate.ReplaceAllStringFunc(text, func(day string) string {
-		if t, err := time.Parse(time.DateOnly, day); err == nil {
-			return t.Format("02/01/2006")
-		}
-		return day
-	})
 }
 
 func (o *clusterOptions) acceptUpgradeCommand() *cobra.Command {
@@ -112,6 +109,11 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 	var found upgradeChecks
 	if err := json.Unmarshal(body, &found); err != nil {
 		return fmt.Errorf("reading the upgrade checks: %w", err)
+	}
+	for _, line := range found.Lines {
+		if strings.Contains(line, "is no Kubernetes version") {
+			return fmt.Errorf("%q is no Kubernetes version: write it like v1.36.5", version)
+		}
 	}
 	if len(found.Lines) > 0 {
 		_, _ = fmt.Fprintf(out, "Upgrading %s to %s would run into:\n", name, version)

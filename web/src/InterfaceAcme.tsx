@@ -3,7 +3,7 @@ import { Fragment, useEffect, useId, useState, type JSX } from "react";
 import { api } from "./api";
 import { Head } from "./NodeSettings";
 import type { ACMEProof, ACMERequest, ACMEView, InterfaceCertificateReplaced as Replaced } from "./types";
-import { ErrorBox, Field, Status, errorMessage, filled, type Health } from "./ui";
+import { dateTime, ErrorBox, Field, Status, errorMessage, filled, type Health } from "./ui";
 import { oneOf } from "./values";
 
 const letsEncrypt = "letsencrypt";
@@ -17,8 +17,7 @@ const proofs: { value: ACMEProof; label: string }[] = [
 ];
 const proofIds = proofs.map((p) => p.value);
 
-const timeOf = (iso: string): string =>
-  new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const timeOf = dateTime;
 
 const states: Record<ACMEView["state"], { health: Health; text: string }> = {
   ordering: { health: "progress", text: "Ordering" },

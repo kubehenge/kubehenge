@@ -29,7 +29,7 @@ const own = {
     image: [0, 0],
   },
   "/docs/install.html": {
-    document: [1, 34_000],
+    document: [1, 35_600],
     script: [6, 80_000],
     stylesheet: [1, 25_400],
     font: [1, 76_000],

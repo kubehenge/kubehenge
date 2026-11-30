@@ -280,7 +280,7 @@ func TestTheTemplateCommandsListAndDeleteInThePool(t *testing.T) {
 		if cmd.Name() == "delete" {
 			args = append(args, "talos")
 		}
-		if _, err := exec(cmd, args...); err == nil || !strings.Contains(err.Error(), "set KUBEHENGE_PROXMOX_TOKEN") {
+		if _, err := exec(cmd, args...); err == nil || !strings.Contains(err.Error(), "KUBEHENGE_PROXMOX_TOKEN") {
 			t.Errorf("%s without a token: %v", cmd.Name(), err)
 		}
 	}
@@ -288,7 +288,7 @@ func TestTheTemplateCommandsListAndDeleteInThePool(t *testing.T) {
 
 func TestConnectNeedsATokenAndAnAPI(t *testing.T) {
 	t.Parallel()
-	if _, err := connect(&pve.Config{URL: "https://pve.example.test:8006"}); err == nil || !strings.Contains(err.Error(), "set KUBEHENGE_PROXMOX_TOKEN") {
+	if _, err := connect(&pve.Config{URL: "https://pve.example.test:8006"}); err == nil || !strings.Contains(err.Error(), "KUBEHENGE_PROXMOX_TOKEN") {
 		t.Errorf("connect without a token: %v", err)
 	}
 	if _, err := connect(&pve.Config{URL: "http://pve.example.test:8006", Token: testToken}); err == nil || !strings.Contains(err.Error(), "connecting to Proxmox VE") {
@@ -370,7 +370,7 @@ func TestBuilderFlagsConnect(t *testing.T) {
 		{name: "a gateway without an address", gateway: "192.0.2.1", conn: conn, want: "--build-gateway and --build-dns need --build-address"},
 		{name: "DNS without an address", dns: []string{"192.0.2.53"}, conn: conn, want: "need --build-address"},
 		{name: "an address without its prefix", address: "192.0.2.50", gateway: "192.0.2.1", conn: conn, want: "--build-address"},
-		{name: "no token", conn: &pve.Config{URL: conn.URL}, want: "set KUBEHENGE_PROXMOX_TOKEN"},
+		{name: "no token", conn: &pve.Config{URL: conn.URL}, want: "KUBEHENGE_PROXMOX_TOKEN"},
 	} {
 		f := &builderFlags{address: c.address, gateway: c.gateway, dns: c.dns}
 		f.builder.Node = "pve1"
@@ -451,5 +451,22 @@ func TestInClusterBoundsTheHooksWork(t *testing.T) {
 	})
 	if !errors.Is(err, waited) {
 		t.Errorf("inCluster gave %v; want the work's own error", err)
+	}
+}
+
+func TestTemplateCommandsTakeTheTokenFromAFile(t *testing.T) {
+	t.Parallel()
+	file := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(file, []byte(testToken+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Over HTTP the connection is refused, which only happens once the token is found.
+	_, err := run(t, "template", "list", "--proxmox-url", "http://pve.example.test:8006", "--token-file", file)
+	if err == nil || !strings.Contains(err.Error(), "connecting to Proxmox VE") {
+		t.Errorf("list with a token file: %v", err)
+	}
+	_, err = run(t, "template", "list", "--proxmox-url", "http://pve.example.test:8006", "--token-file", file+"-gone")
+	if err == nil || !strings.Contains(err.Error(), "does not exist") {
+		t.Errorf("list with a missing token file: %v", err)
 	}
 }

@@ -8,8 +8,10 @@ import {
   fleetKey,
   groupLabel,
   groups,
+  hasKeptPlan,
   healthReadAt,
   ranked,
+  useClusterLabel,
   useFleet,
   type Group,
   type Standing,
@@ -18,7 +20,7 @@ import { FleetBackupWarning } from "./ManagementRecovery";
 import { score } from "./Palette";
 import { Link, navigate } from "./router";
 import type { Cluster, FleetHealth } from "./types";
-import { ReadError, Skeleton, Status, age, distributionName, filled, unknownCount } from "./ui";
+import { dateTime, ReadError, Skeleton, Status, age, distributionName, filled, shortVersion, unknownCount } from "./ui";
 
 // The privilege creating a cluster needs, as Proxmox VE names it.
 const createNeeds = "Creating clusters needs VM.Allocate on the workload pool.";
@@ -321,6 +323,7 @@ function ClusterTable({
   onSort: (s: Sort) => void;
 }): JSX.Element {
   const { drawn, more, end } = useTablePages(rows.length);
+  const label = useClusterLabel();
   const left = rows.length - drawn;
   return (
     <div className="fleet-table">
@@ -330,7 +333,7 @@ function ClusterTable({
             <SortHeader label="Cluster" by="name" sort={sort} onSort={onSort} />
             <SortHeader label="Status" by="status" sort={sort} onSort={onSort} />
             <SortHeader label="Kubernetes" by="version" sort={sort} onSort={onSort} />
-            <th className="number">Control plane</th>
+            <th className="number nowrap">Control plane</th>
             <th className="number">Workers</th>
             <th className="fleet-endpoint">Endpoint</th>
             <SortHeader label="Age" by="age" sort={sort} onSort={onSort} className="fleet-age" />
@@ -339,20 +342,22 @@ function ClusterTable({
         <tbody>
           {rows.slice(0, drawn).map(({ cluster: c, standing: s }) => {
             const id = `${c.namespace}/${c.name}`;
+            const shown = label(c);
             return (
               <tr key={id}>
+                {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the link holds the cluster's name */}
                 <td className="id fleet-name">
                   <span title={id}>
-                    {c.namespace !== "default" && <span className="muted">{c.namespace}/</span>}
-                    <Link to={clusterPath(c.namespace, c.name)}>{c.name}</Link>
+                    <Link to={clusterPath(c.namespace, c.name)}>{shown}</Link>
                   </span>
                 </td>
                 <td className="state fleet-status">
                   <Status state={s.state} text={s.verdict} />
                   {s.group !== "healthy" && s.reason !== s.verdict && <div className="hint">{s.reason}</div>}
+                  {hasKeptPlan(c) && <div className="hint">Plan not applied</div>}
                 </td>
                 <td className="nowrap fleet-version">
-                  <span className="id">{c.version}</span>
+                  <span className="id">{shortVersion(c.running ?? c.version)}</span>
                   <div className="hint">
                     {distributionName(c.distribution)}
                     {c.talos && ` ${c.talos.version}`}
@@ -367,7 +372,7 @@ function ClusterTable({
                 <td className="id nowrap fleet-endpoint">{c.endpoint ?? ""}</td>
                 <td
                   className="nowrap fleet-age"
-                  title={`${new Date(c.created).toLocaleString()}${filled(c.createdBy) ? ` by ${c.createdBy}` : ""}`}
+                  title={`${dateTime(c.created)}${filled(c.createdBy) ? ` by ${c.createdBy}` : ""}`}
                 >
                   {age(c.created)}
                 </td>

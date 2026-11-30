@@ -2,7 +2,19 @@ import { useEffect, useState, type JSX } from "react";
 
 import { api } from "./api";
 import type { Cluster, TalosReleases, TalosStatus, Versions } from "./types";
-import { Detail, Dialog, ErrorBox, Field, Status, errorMessage, filled, sentence, stageLabel, useChange } from "./ui";
+import {
+  dateTime,
+  Detail,
+  Dialog,
+  ErrorBox,
+  Field,
+  Status,
+  errorMessage,
+  filled,
+  sentence,
+  stageLabel,
+  useChange,
+} from "./ui";
 import { text } from "./values";
 
 /** talosRelease is what a Talos release looks like, such as v1.14.4. */
@@ -150,7 +162,7 @@ export function TalosReleaseSelect({
   );
 }
 
-const shownTime = (at: string): string => (Number.isNaN(Date.parse(at)) ? at : new Date(at).toLocaleString());
+const shownTime = (at: string): string => (Number.isNaN(Date.parse(at)) ? at : dateTime(at));
 
 /** upgradingText reads "<node> to <release> since <time>[, rebooted at <time>]" in the reader's own terms. */
 export function upgradingText(s: string): string {
@@ -309,7 +321,15 @@ export function TalosDialog({ cluster: c, onClose }: { cluster: Cluster; onClose
       return loadingReleases(id);
     }
     if (targets.length === 0) {
-      return <input id={id} value={version} onChange={(e) => setVersion(e.target.value.trim())} />;
+      // With nothing newer on offer, the box stays shut. A failed read leaves it open to type in.
+      return (
+        <input
+          id={id}
+          value={version}
+          disabled={!filled(releases.error)}
+          onChange={(e) => setVersion(e.target.value.trim())}
+        />
+      );
     }
     return (
       <select id={id} value={version} onChange={(e) => setVersion(e.target.value)}>
@@ -350,7 +370,9 @@ export function TalosDialog({ cluster: c, onClose }: { cluster: Cluster; onClose
       {filled(c.talos?.upgrading) && <p className="warning">Upgrading {upgradingText(c.talos.upgrading)}</p>}
       <Field
         label="Talos release"
-        hint={releases && targets.length === 0 && !typed ? `Such as ${talosExample}` : undefined}
+        hint={
+          releases && targets.length === 0 && !typed && filled(releases.error) ? `Such as ${talosExample}` : undefined
+        }
         error={typed ? `Enter a release such as ${talosExample}` : undefined}
       >
         {field}

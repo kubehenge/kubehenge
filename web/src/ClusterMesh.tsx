@@ -21,7 +21,7 @@ export const runsCilium = (c: Cluster): boolean => text(c.variables["cni"]) === 
 
 /** meshInfo says what Cluster Mesh links, and what a link lets each side read. */
 export const meshInfo =
-  "Links clusters of one namespace that list each other. They reach each other's pods and read their labels and identities.";
+  "Joins clusters in the same namespace that list each other. Their workloads can reach each other.";
 
 /** meshText says in a line whether a cluster is in a mesh, and what it is linked with. */
 export function meshText(c: Cluster): string {

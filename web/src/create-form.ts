@@ -38,6 +38,7 @@ import {
   egressProblems,
   egressText,
   egressVariable,
+  hasManagementProxy,
   newEgress,
   type EgressChoice,
   type EgressField,
@@ -195,15 +196,7 @@ import { siteVMIDAnnotation, vmIDRangeProblem, vmIDRangeText, vmIDRangeVariable,
 export { firewallOf } from "./Firewall";
 export { nodeCustomisationOf } from "./node-customisation";
 
-export const steps = [
-  "General",
-  "Network",
-  "Machines",
-  "Add-ons",
-  "Policies",
-  "Identity providers",
-  "Confirm",
-] as const;
+export const steps = ["General", "Network", "Machines", "Add-ons", "Policies", "Confirm"] as const;
 export type Step = (typeof steps)[number];
 
 export interface Machine {
@@ -221,6 +214,16 @@ export const minMemoryMiB = 1024;
 export const memoryStepMiB = 8;
 
 const mibPerGiB = 1024;
+const places = 10;
+
+/** wholeGiB rounds an amount of memory up to a whole GiB. */
+const wholeGiB = (mib: number): number => Math.ceil(mib / mibPerGiB) * mibPerGiB;
+
+/** gibText is an amount of memory in GiB, rounded up to one place and without a trailing zero. */
+export const gibText = (mib: number): string => `${Math.ceil((mib * places) / mibPerGiB) / places} GiB`;
+
+/** gibShown is an amount of memory in GiB as a number, rounded to one place. */
+export const gibShown = (mib: number): number => Math.round((mib / mibPerGiB) * places) / places;
 
 // Odd sizes keep etcd's quorum.
 // oxlint-disable-next-line eslint/no-magic-numbers -- the sizes themselves, named by the constant
@@ -238,6 +241,8 @@ export interface Form {
   /** The node OS as one word, such as almalinux-10. Empty while the class offers none. */
   nodeOS: string;
   version: string;
+  /** Why the version a copied cluster runs was not taken. Not part of the cluster. */
+  versionNote: string;
   /** The Talos release a Talos cluster's nodes run. Empty takes the newest with a template. */
   talosVersion: string;
   controlPlaneReplicas: number;
@@ -384,9 +389,7 @@ export const versionExamples: Record<string, string> = {
   talos: "v1.36.5",
 };
 
-/** hasManagementProxy says whether the management side has a proxy that a cluster takes unless it names its own. */
-export const hasManagementProxy = (c: ClusterClass | undefined): boolean =>
-  c?.annotations?.["kubehenge.dev/management-proxy"] === "true";
+export { hasManagementProxy } from "./EgressProxy";
 
 // nodeNamePrefixVariable names the cluster's VMs and nodes in place of its name.
 export const nodeNamePrefixVariable = "nodeNamePrefix";
@@ -748,16 +751,38 @@ export function machineLeast(
 ): Machine {
   const min = plainLeast(form, c, key);
   if (carries(form, key)) {
+    const needed = Math.max(addonNeedMiB(form, c), addonNeedRequestedMiB(form, c));
     return {
       ...min,
       cores: Math.max(min.cores, addonNeedCores(form, c)),
-      memoryMiB: Math.max(min.memoryMiB, addonNeedMiB(form, c), addonNeedRequestedMiB(form, c)),
+      memoryMiB: Math.max(min.memoryMiB, wholeGiB(needed)),
     };
   }
   if (key === "controlPlaneMachine") {
-    return { ...min, memoryMiB: Math.max(min.memoryMiB, controlPlaneNeedMiB(form, c)) };
+    return { ...min, memoryMiB: Math.max(min.memoryMiB, wholeGiB(controlPlaneNeedMiB(form, c))) };
   }
   return min;
+}
+
+/**
+ * addonRaise says, in one short line, that the ticked add-ons lift a machine kind's least memory or
+ * cores above the class's own, which withRoom then applies. Empty when they ask no more.
+ */
+export function addonRaise(
+  form: Form,
+  c: ClusterClass | undefined,
+  key: "controlPlaneMachine" | "workerMachine",
+): string | undefined {
+  if (!carries(form, key)) {
+    return undefined;
+  }
+  const plain = plainLeast(form, c, key);
+  const least = machineLeast(form, c, key);
+  const parts = [
+    least.memoryMiB > plain.memoryMiB ? `${least.memoryMiB / mibPerGiB} GiB memory` : "",
+    least.cores > plain.cores ? `${least.cores} cores` : "",
+  ].filter((p) => p !== "");
+  return parts.length === 0 ? undefined : `Add-ons raise the least to ${parts.join(" and ")}`;
 }
 
 /**
@@ -820,7 +845,7 @@ export const snapshotsWait = (f: Form, c: ClusterClass | undefined): boolean =>
   etcdToTarget(f, c) && f.noSharedKey && !keyTyped(f);
 
 /** snapshotsWaitText is what the snapshot step and Confirm say of snapshots that wait for a key. */
-export const snapshotsWaitText = (target: string): string => `No snapshots until a key for ${target} is stored`;
+export const snapshotsWaitText = (): string => "Snapshots do not run until a key is set";
 
 /**
  * withBackupChoices takes the first backup target a class offers until another is chosen, the backups'
@@ -995,6 +1020,23 @@ export function withBridgeNetwork(f: Form, net: BridgeNetwork | undefined, touch
   };
 }
 
+/**
+ * withSiteDefaults starts the search domains and registry mirrors from the appliance's settings, where
+ * the user and the cluster started from have set none. The site CA and release mirror are the server's.
+ */
+export function withSiteDefaults(f: Form, c: ClusterClass | undefined, kept: (k: keyof Form) => boolean): Form {
+  const domains = c?.searchDomains ?? [];
+  const mirrors = c?.registryMirrors ?? [];
+  return {
+    ...f,
+    searchDomains: f.searchDomains === "" && !kept("searchDomains") ? domains.join(", ") : f.searchDomains,
+    registryMirrors:
+      f.registryMirrors.length === 0 && !kept("registryMirrors")
+        ? mirrors.map((m) => ({ registry: m.registry, endpoints: m.endpoints.join("\n"), caBundle: "" }))
+        : f.registryMirrors,
+  };
+}
+
 /** newForm is the wizard before anything is chosen. */
 export const newForm = (): Form => ({
   from: "",
@@ -1004,6 +1046,7 @@ export const newForm = (): Form => ({
   className: "",
   nodeOS: "",
   version: "",
+  versionNote: "",
   talosVersion: "",
   controlPlaneReplicas: 1,
   workerReplicas: 1,
@@ -1137,13 +1180,24 @@ function nodeOSVariable(form: Form, c: ClusterClass): Record<string, unknown> {
   return os === undefined ? {} : { nodeOS: nodeOSRef(os) };
 }
 
+// cniDefaultOf is the pod network a class starts from. A class that requires one without a default of
+// its own starts from its first, which is what the other distributions start from.
+function cniDefaultOf(c: ClusterClass | undefined): string {
+  const cni = variable(c, "cni");
+  if (typeof cni?.default === "string") {
+    return cni.default;
+  }
+  const first = cni?.enum?.[0];
+  return c?.variables.find((v) => v.name === "cni")?.required === true && typeof first === "string" ? first : "";
+}
+
 /**
  * withClass chooses a distribution's class, bringing its defaults, but only into what the user has
  * not set: a choice made on a later step stays, unless the new distribution does not offer it.
  */
 export function withClass(f: Form, c: ClusterClass | undefined, kept: (k: keyof Form) => boolean): Form {
   const cni = variable(c, "cni");
-  const cniDefault = typeof cni?.default === "string" ? cni.default : "";
+  const cniDefault = cniDefaultOf(c);
   return {
     ...f,
     className: c?.name ?? "",
@@ -1187,7 +1241,7 @@ function hardeningRows(form: Form, defined: Set<string>): [string, string][] {
   if (defined.has("podSecurity")) {
     rows.push(["Pod security", podSecurityText(enforced(form.podSecurity, cis))]);
   }
-  if (defined.has("etcd")) {
+  if (defined.has("etcd") && form.etcdQuotaGiB !== defaultEtcdQuotaGiB) {
     rows.push(["etcd", etcdText(form.etcdQuotaGiB)]);
   }
   return rows;
@@ -1580,7 +1634,7 @@ function interfaceRows(form: Form, datacenter: DatacenterFirewallState | undefin
     rows.push(["MTU", form.mtu]);
   }
   if (form.queues) {
-    rows.push(["Queues", form.queues]);
+    rows.push(["Multiqueue", form.queues]);
   }
   const firewall = firewallText(firewallFieldsOf(form), form.securityGroups);
   const note = form.firewall ? datacenterNote(datacenter) : undefined;
@@ -1637,7 +1691,7 @@ function proxmoxRows(form: Form, defined: ReadonlySet<string>, offered: SummaryO
     rows.push(["Placement", placeText(form.place)]);
   }
   if (defined.has(graceVariable)) {
-    rows.push(["Host outage wait", graceText(form.hostOutageGrace)]);
+    rows.push(["Wait for node", graceText(form.hostOutageGrace)]);
   }
   if (offered.ha === true) {
     rows.push(["Proxmox VE HA", haText(form.proxmoxHA)]);
@@ -1768,7 +1822,7 @@ function backupRows(form: Form, c: ClusterClass, defined: Set<string>): [string,
     }
     let etcd = form.etcdSnapshots ? `${sum}, ${etcdKey}` : "Off";
     if (snapshotsWait(form, c)) {
-      etcd = snapshotsWaitText(form.etcdFields.target);
+      etcd = snapshotsWaitText();
     }
     rows.push(["etcd snapshots", etcd]);
   }
@@ -1891,6 +1945,7 @@ export type FieldKey =
   | "logs"
   | "backupTarget"
   | "backupSchedule"
+  | "backupTimeZone"
   | "backupRetention"
   | "backupKey"
   | "etcdTarget"
@@ -2276,7 +2331,7 @@ function machineProblem(
     return `Rancher needs at least ${rancherMinimumCores} cores on every node`;
   }
   if (!whole(m.memoryMiB, min.memoryMiB) || m.memoryMiB % memoryStepMiB !== 0) {
-    return `At least ${min.memoryMiB} MiB of memory${why(min.memoryMiB > plain.memoryMiB)}, in steps of ${memoryStepMiB}`;
+    return `At least ${gibText(min.memoryMiB)} of memory${why(min.memoryMiB > plain.memoryMiB)}`;
   }
   return whole(m.diskGiB, min.diskGiB) ? undefined : `A whole number of GiB of disk, at least ${min.diskGiB}`;
 }
@@ -2317,6 +2372,23 @@ function machineProblems(form: Form, c: ClusterClass | undefined): Problems {
   return p;
 }
 
+/**
+ * addonRoomProblem says that a machine is smaller than the add-ons chosen need, which Next on the
+ * Add-ons step holds to as well as the Machines step.
+ */
+export function addonRoomProblem(form: Form, c: ClusterClass | undefined): string | undefined {
+  for (const key of ["controlPlaneMachine", "workerMachine"] as const) {
+    const least = machineLeast(form, c, key);
+    const plain = plainLeast(form, c, key);
+    const raised = least.memoryMiB > plain.memoryMiB || least.cores > plain.cores;
+    const problem = raised ? machineProblem(form, c, key) : undefined;
+    if (problem !== undefined) {
+      return `${key === "workerMachine" ? "Workers" : "Control plane"}: ${problem}`;
+    }
+  }
+  return undefined;
+}
+
 // The certificates' fields show their own problems. The step holds them, to keep it from being
 // complete.
 function addOnProblems(form: Form, c: ClusterClass | undefined): Problems {
@@ -2328,7 +2400,7 @@ function addOnProblems(form: Form, c: ClusterClass | undefined): Problems {
   if (logs !== undefined) {
     p.logs = logs;
   }
-  const addons = addonsProblem(form, c);
+  const addons = addonsProblem(form, c) ?? addonRoomProblem(form, c);
   if (addons !== undefined) {
     p.addons = addons;
   }
@@ -2415,6 +2487,7 @@ function backupsProblems(form: Form, c: ClusterClass | undefined): Problems {
   for (const [key, found] of [
     ["backupTarget", b.target],
     ["backupSchedule", b.schedule],
+    ["backupTimeZone", b.timeZone],
     ["backupRetention", b.retention],
   ] as const) {
     if (found !== undefined) {
@@ -2470,11 +2543,8 @@ export function fieldProblems(step: Step, form: Form, c: ClusterClass | undefine
       return addOnProblems(form, c);
     }
     case "Policies": {
-      return policyProblems(form, c);
-    }
-    case "Identity providers": {
       const o = oidcProblems(form.oidc);
-      return o.length > 0 ? { oidc: o.join(" ") } : {};
+      return { ...policyProblems(form, c), ...(o.length > 0 && { oidc: o.join(" ") }) };
     }
     case "Confirm": {
       break;

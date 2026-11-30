@@ -1013,6 +1013,9 @@ func (r *Runner) stepInstall(ctx context.Context) error {
 	if len(c.TrustedProxies) > 0 {
 		env += "KUBEHENGE_TRUSTED_PROXIES=" + strings.Join(c.TrustedProxies, ",") + "\n"
 	}
+	if r.S.Facts != nil && len(r.S.Facts.TimeServers) > 0 {
+		env += "KUBEHENGE_TIME_SERVERS=" + strings.Join(r.S.Facts.TimeServers, ",") + "\n"
+	}
 	if err := r.pushData(ctx, "appliance.env", []byte(env), "/etc/kubehenge/appliance.env", "0644"); err != nil {
 		return err
 	}

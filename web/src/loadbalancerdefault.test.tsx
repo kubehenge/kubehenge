@@ -102,6 +102,49 @@ describe("the load balancer in the wizard's Network step", () => {
   });
 });
 
+const noop = (): void => {
+  // Only the field's state is read.
+};
+
+describe("the load-balancer addresses with no load balancer", () => {
+  it("stay disabled until one is chosen, except on k3s whose own takes a range", () => {
+    const value = {
+      implementation: "" as const,
+      addresses: "",
+      mode: "l2" as const,
+      asn: "",
+      peers: "",
+      routerID: "",
+      authenticated: false,
+    };
+    const { unmount } = render(
+      <LoadBalancerFields
+        distribution="rke2"
+        families="ipv4"
+        value={value}
+        errors={{}}
+        onChange={noop}
+        password={null}
+        rangeOffered
+      />,
+    );
+    expect(screen.getByLabelText("Load-balancer addresses")).toBeDisabled();
+    unmount();
+    render(
+      <LoadBalancerFields
+        distribution="k3s"
+        families="ipv4"
+        value={value}
+        errors={{}}
+        onChange={noop}
+        password={null}
+        rangeOffered
+      />,
+    );
+    expect(screen.getByLabelText("Load-balancer addresses")).toBeEnabled();
+  });
+});
+
 describe("the load balancer default", () => {
   it("recommends the distribution's own with no range, and MetalLB with one", () => {
     expect(recommendedImplementation("")).toBe("");

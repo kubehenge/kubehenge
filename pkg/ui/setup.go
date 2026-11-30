@@ -71,6 +71,13 @@ type setupView struct {
 	// ActivityFollows tells that the interface reads every API server's log as it is written, so
 	// a change made now reaches Activity.
 	ActivityFollows bool `json:"activityFollows,omitempty"`
+	// SiteCAPlaces tells where the saved Site CA is in force, and SiteFault names a management node
+	// that refused a host's certificate in the last failed run.
+	SiteCAPlaces []appliance.SitePlace `json:"siteCAPlaces,omitempty"`
+	SiteFault    string                `json:"siteFault,omitempty"`
+	// TimeServers are those of the Proxmox VE host, which the management cluster takes while the
+	// settings name none.
+	TimeServers []string `json:"timeServers,omitempty"`
 }
 
 func (s *Server) setupStatus(w http.ResponseWriter, r *http.Request, u user) {
@@ -96,7 +103,7 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 	if !v.Allowed {
 		return true
 	}
-	v.Job, v.Settings = a.Current(), a.SavedSettings().Redacted()
+	v.Job, v.Settings, v.TimeServers = a.Current(), a.SavedSettings().Redacted(), a.HostTimeServers
 	v.Resumes = !v.Ready && a.HasState()
 	v.Passphrase, v.PassphraseRequired = a.PassphraseNeeded(), a.PassphraseRequired()
 	if v.Ready {
@@ -106,6 +113,7 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 			v.CredentialsExpire = &last.CredentialsExpire
 		}
 	}
+	v.SiteCAPlaces, v.SiteFault = s.siteCAPlaces(r.Context()), a.SiteFault()
 	v.ApplianceVMID, v.ProxmoxInsecure = s.applianceID(r.Context(), u), s.ProxmoxInsecure
 	if expires := s.certificateExpires(); !expires.IsZero() {
 		v.CertificateExpires = &expires
@@ -327,6 +335,28 @@ func (s *Server) credential(w http.ResponseWriter, r *http.Request, u user) {
 	w.Header().Set("Content-Type", "application/yaml")
 	w.Header().Set("Content-Disposition", `attachment; filename="management.`+req.Name+`"`)
 	_, _ = w.Write(data)
+}
+
+// cancelRun stops the apply or removal under way. It needs the privileges that start one.
+func (s *Server) cancelRun(w http.ResponseWriter, r *http.Request, u user) {
+	a := s.Appliance
+	if a == nil {
+		writeError(w, http.StatusNotFound, "this interface does not manage its management cluster")
+		return
+	}
+	if !s.require(w, r, u, "/", setupPrivileges...) {
+		return
+	}
+	switch err := a.Cancel(u.ticket.Username); {
+	case errors.Is(err, appliance.ErrNothingRunning):
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.Log.WarnContext(r.Context(), "management cluster run cancelled", "user", u.ticket.Username)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // takeOver makes this appliance's state the one the management cluster follows, after an apply

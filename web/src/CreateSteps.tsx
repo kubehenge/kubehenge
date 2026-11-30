@@ -8,6 +8,7 @@ import {
   formLoadBalancerValue,
   formReleaseMirror,
   firewallFieldsOf,
+  addonRaise,
   machineLeast,
   createRoom,
   memoryNodeWarning,
@@ -73,6 +74,7 @@ import type {
 import {
   ErrorBox,
   Field,
+  type FieldAria,
   bytes,
   cniName,
   distributionName,
@@ -356,11 +358,13 @@ function NodeOSField({ form, set, shown, cls }: StepProps & { cls: ClusterClass 
     <Field label="Node OS" error={shown("nodeOS")} hint={cpuNote(os, oses)} info={nodeOSInfo(os, oses)}>
       {(id) => (
         <select id={id} value={nodeOSKey(os)} onChange={(e) => set("nodeOS", e.target.value)}>
-          {oses.map((o) => (
-            <option key={nodeOSKey(o)} value={nodeOSKey(o)} disabled={!choosable(o)}>
-              {nodeOSLabel(o)}
-            </option>
-          ))}
+          {oses
+            .filter((o) => choosable(o) || nodeOSKey(o) === nodeOSKey(os))
+            .map((o) => (
+              <option key={nodeOSKey(o)} value={nodeOSKey(o)} disabled={!choosable(o)}>
+                {nodeOSLabel(o)}
+              </option>
+            ))}
         </select>
       )}
     </Field>
@@ -463,7 +467,9 @@ function VersionInput({
   onChange,
   cls,
   offered,
+  aria,
 }: {
+  aria: FieldAria;
   id: string;
   value: string;
   onChange: (v: string) => void;
@@ -478,10 +484,24 @@ function VersionInput({
     );
   }
   if (!offered || offered.versions.length === 0) {
-    return <input id={id} value={value} onChange={(e) => onChange(e.target.value.trim())} />;
+    return (
+      <input
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value.trim())}
+        aria-describedby={aria["aria-describedby"]}
+        aria-invalid={aria["aria-invalid"]}
+      />
+    );
   }
   return (
-    <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+    <select
+      id={id}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      aria-describedby={aria["aria-describedby"]}
+      aria-invalid={aria["aria-invalid"]}
+    >
       <option value="" disabled>
         Choose…
       </option>
@@ -533,6 +553,9 @@ function StartFromField({
   );
 }
 
+const distributionInfo =
+  "kubeadm is upstream Kubernetes. RKE2 suits compliance, k3s is light, Talos is immutable with no shell.";
+
 export function GeneralStep({
   form,
   set,
@@ -565,6 +588,8 @@ export function GeneralStep({
   const runs = forRelease(offered, talos, form.talosVersion);
   const typed = typedVersion(cls, runs);
   const unlisted = runs?.error;
+  const note = filled(form.versionNote) ? form.versionNote : undefined;
+  const versionHint = typed ? `Like ${versionExamples[cls?.distribution ?? ""] ?? "v1.36.5"}` : note;
   return (
     <>
       <StartFromField from={form.from} starts={starts} onChoose={onChooseFrom} namespaced={namespaces.length > 1} />
@@ -584,7 +609,7 @@ export function GeneralStep({
       <Field label="Name" error={shown("name")}>
         {(id) => <input id={id} value={form.name} onChange={(e) => set("name", e.target.value.trim())} />}
       </Field>
-      <Field label="Distribution" error={shown("class")}>
+      <Field label="Distribution" error={shown("class")} info={distributionInfo}>
         {(id) => (
           <select id={id} value={form.className} onChange={(e) => onChooseClass(e.target.value)}>
             <option value="" disabled>
@@ -614,11 +639,18 @@ export function GeneralStep({
       <Field
         label="Kubernetes version"
         error={shown("version")}
-        hint={typed ? `Like ${versionExamples[cls?.distribution ?? ""] ?? "v1.36.5"}` : undefined}
+        hint={versionHint}
         info={typed && filled(unlisted) ? sentence(unlisted) : undefined}
       >
-        {(id) => (
-          <VersionInput id={id} value={form.version} onChange={(v) => set("version", v)} cls={cls} offered={runs} />
+        {(id, aria) => (
+          <VersionInput
+            id={id}
+            value={form.version}
+            onChange={(v) => set("version", v)}
+            cls={cls}
+            offered={runs}
+            aria={aria}
+          />
         )}
       </Field>
       <TemplateAsk
@@ -776,7 +808,7 @@ function InterfaceFields({
         </Field>
       )}
       {network?.["queues"] === undefined ? null : (
-        <Field label="Queues" hint={shown("queues") === undefined ? "Optional" : undefined} error={shown("queues")}>
+        <Field label="Multiqueue" hint={shown("queues") === undefined ? "Optional" : undefined} error={shown("queues")}>
           {(id) => (
             <input
               id={id}
@@ -919,7 +951,12 @@ export function NetworkStep({
         />
       )}
       {variable(cls, "trustedCAs") && (
-        <TrustedCAField value={form.trustedCAs} onChange={(s) => set("trustedCAs", s)} error={shown("trustedCAs")} />
+        <TrustedCAField
+          value={form.trustedCAs}
+          onChange={(s) => set("trustedCAs", s)}
+          error={shown("trustedCAs")}
+          siteCA={cls?.siteCA}
+        />
       )}
       {variable(cls, "releaseMirror") && (
         <ReleaseMirrorFields
@@ -1148,6 +1185,8 @@ export function MachinesStep({
         min={machineLeast(form, cls, "controlPlaneMachine")}
         error={shown("controlPlaneMachine")}
         onChange={(m) => set("controlPlaneMachine", m)}
+        note={addonRaise(form, cls, "controlPlaneMachine")}
+        inGiB
       />
       <MachineFields
         label="Workers"
@@ -1155,6 +1194,8 @@ export function MachinesStep({
         min={machineLeast(form, cls, "workerMachine")}
         error={shown("workerMachine")}
         onChange={(m) => set("workerMachine", m)}
+        note={addonRaise(form, cls, "workerMachine")}
+        inGiB
       />
       {variable(cls, "etcd") !== undefined && (
         <details className="advanced" open={shown("etcdQuotaGiB") === undefined ? undefined : true}>
@@ -1212,6 +1253,14 @@ export function IdentityStep({
   showAll,
 }: Omit<StepProps, "shown"> & { canTrust: boolean | undefined; showAll: boolean }): JSX.Element {
   return (
-    <OIDCProviders initial={form.oidc} fixed={canTrust === false} showAll={showAll} onChange={(v) => set("oidc", v)} />
+    <fieldset className="group">
+      <legend>Identity providers</legend>
+      <OIDCProviders
+        initial={form.oidc}
+        fixed={canTrust === false}
+        showAll={showAll}
+        onChange={(v) => set("oidc", v)}
+      />
+    </fieldset>
   );
 }

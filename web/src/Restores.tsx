@@ -40,7 +40,7 @@ export function SpecExport({ cluster: c }: { cluster: Cluster }): JSX.Element {
   return (
     <div className="box">
       <h3>Spec</h3>
-      <p className="muted">Kept in the management backup target after every change. Secrets are sealed.</p>
+      <p className="muted">Saved to the backup target on every change. Secrets are sealed.</p>
       <div className="actions">
         <button
           type="button"
@@ -72,9 +72,12 @@ function secretsIncluded(spec: string): string {
   const state = found?.["state"];
   const count = found?.["count"];
   if (state === "sealed") {
-    return `${count} Secrets included, sealed.`;
+    return count === "1" ? "1 Secret included, sealed." : `${count} Secrets included, sealed.`;
   }
-  return state === "none" ? "No Secrets." : `${count ?? "Its"} Secrets not included.`;
+  if (state === "none") {
+    return "No Secrets.";
+  }
+  return count === "1" ? "1 Secret not included." : `${count ?? "Its"} Secrets not included.`;
 }
 
 /** RestoredNotice says where a restore into another cluster can be followed. */
@@ -292,11 +295,11 @@ function useReader(c: Cluster, backup: string, into: string): RestoreTarget | un
 
 // dataText says what restoring, or not restoring, the volumes' data does.
 function dataText(target: RestoreTarget | undefined, data: boolean): string {
-  const empty = "Pods restart on empty volumes.";
+  const empty = "Pods start with empty volumes.";
   if (target !== undefined && target.volumeData !== true) {
     return `${target.name} cannot read this backup's volume data. ${empty}`;
   }
-  return data ? "Pods wait for their volume data." : empty;
+  return data ? "Pods wait until their volume data is back." : empty;
 }
 
 // NamesField is a field of names typed with commas or spaces between them.
@@ -390,7 +393,7 @@ export function RestoreDialog({
     >
       <p>
         {filled(backup.from) && `Backup of ${backup.from}. `}
-        Skips resources that exist. Delete a namespace first to restore it fully.
+        Resources that already exist are kept. To replace a namespace, delete it first.
       </p>
       {readers.length > 0 && (
         <Field label="Into" hint="Writes everything the backup holds, Secrets included">
@@ -450,14 +453,14 @@ export function RestoreDialog({
         <summary>Kinds of resources</summary>
         <NamesField
           label="Only these kinds"
-          hint="Plural names like deployments, empty for every kind"
+          hint="Plural names, empty for all"
           error={shown("resources")}
           value={fields.resources}
           onChange={(resources) => update({ resources })}
         />
         <NamesField
           label="Leave out these kinds"
-          hint="Optional."
+          hint="Optional, plural names"
           error={shown("excludedResources")}
           value={fields.excludedResources}
           onChange={(excludedResources) => update({ excludedResources })}

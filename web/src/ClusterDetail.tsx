@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useState, type JSX } from "react";
 
 import { ClusterActivity } from "./Activity";
 import { AddonChangesWaiting, AddonConflict } from "./AddonChanges";
+import { adminPath } from "./admin-views";
 import { api } from "./api";
 import { AutoscalerDialog, ScaleDialog, autoscalerText, poolText } from "./Autoscaling";
 import { BackupsDialog, BackupsView, backupsOf, backupsRows, useClassTargets } from "./Backups";
@@ -11,7 +12,7 @@ import { OptionDialog, Options, type OptionAction, type OptionRow } from "./Clus
 import { Deleting } from "./Deletion";
 import { EtcdSizeView } from "./EtcdSize";
 import { EtcdSnapshotsDialog, EtcdSnapshotsView, etcdSnapshotsOf, etcdSnapshotsRows } from "./EtcdSnapshots";
-import { ClusterStatus, fleetKey, useFleet } from "./fleet";
+import { ClusterStatus, fleetKey, rollingOut, useFleet } from "./fleet";
 import { useClusterChanges } from "./live";
 import { Machines, Placement } from "./Machines";
 import { nodeOSKey } from "./node-os";
@@ -19,20 +20,22 @@ import { poolLabel } from "./pool-machine";
 import { Pools } from "./Pools";
 import { QuorumLost, RecoveryState, RollStalled } from "./Recovery";
 import { Link, navigate, useQuery } from "./router";
+import { runPath } from "./Runs";
 import { StagedBar, StagingProvider } from "./Staging";
 import { useStaging } from "./staging-context";
 import { TalosFailure, TalosRows, runsKubernetes, useTalosReleases } from "./Talos";
 import type { Cluster, FleetHealth, Severity, Versions } from "./types";
 import {
+  dateTime,
   Detail,
   Dialog,
   ErrorBox,
   ReadError,
   ReadSection,
-  Said,
   Status,
   Field,
   distributionName,
+  shortVersion,
   errorMessage,
   filled,
   pollCache,
@@ -45,7 +48,7 @@ import {
   Skeleton,
   Views,
 } from "./ui";
-import { ChecksList, scaleChecks, useChecks, usePlan } from "./Upgrade";
+import { ChecksList, ScaleChecks, useChecks, usePlan } from "./Upgrade";
 
 type Action = "scale" | "upgrade" | "delete" | "backups" | "autoscaler" | "etcdSnapshots" | OptionAction;
 
@@ -189,16 +192,13 @@ function AttentionStrip({ cluster: c, view }: { cluster: Cluster; view: View }):
   return (
     <section className={`attention-strip attention-strip-${first.severity}`} aria-label="Needs attention">
       <Status state={severityState[first.severity]} text={first.what} />
-      {filled(first.message) && (
-        <Detail>
-          <Said text={first.message} />
-        </Detail>
+      {more > 0 || fix === undefined ? (
+        <Link to={health}>{more > 0 ? `Health, ${more} more` : "Health"}</Link>
+      ) : (
+        (fix.view !== view || filled(first.machine)) && (
+          <Link to={fix.to}>{fix.view === "machines" ? "Machine" : "Backups"}</Link>
+        )
       )}
-      {more > 0 && <span className="muted">{more} more</span>}
-      {fix !== undefined && (fix.view !== view || filled(first.machine)) && (
-        <Link to={fix.to}>{fix.view === "machines" ? "Machine" : "Backups"}</Link>
-      )}
-      {(fix?.view !== "backups" || more > 0) && <Link to={health}>Health</Link>}
     </section>
   );
 }
@@ -210,7 +210,7 @@ function autoUpgradeText(upgraded: string): string {
   if (at === undefined || Number.isNaN(Date.parse(at))) {
     return upgraded;
   }
-  return `${from} to ${to}, ${new Date(at).toLocaleString()}`;
+  return `${from} to ${to}, ${dateTime(at)}`;
 }
 
 // buildText reads a template build's tag, build-YYYYMMDDhhmm in UTC, as a time in the reader's own
@@ -221,7 +221,7 @@ export function buildText(build: string): string {
     return build;
   }
   const at = Date.UTC(Number(m["y"]), Number(m["mo"]) - 1, Number(m["d"]), Number(m["h"]), Number(m["mi"]));
-  return `build ${new Date(at).toLocaleString()}`;
+  return `build ${dateTime(at)}`;
 }
 
 // nodeRefreshText reads the controller's record of the last node refresh, "from to to at time".
@@ -230,19 +230,21 @@ function nodeRefreshText(refreshed: string): string {
   if (from === undefined || to === undefined || at === undefined || Number.isNaN(Date.parse(at))) {
     return refreshed;
   }
-  return `${new Date(at).toLocaleString()}, from ${buildText(from)} to ${buildText(to)}`;
+  return `${dateTime(at)}, from ${buildText(from)} to ${buildText(to)}`;
 }
 
 // NodeImageRows say which template builds a cluster's nodes are clones of, and when they move to a
 // newer one.
-function NodeImageRows({ image }: { image: NonNullable<Cluster["nodeImage"]> }): JSX.Element {
+function NodeImageRows({ image, paused }: { image: NonNullable<Cluster["nodeImage"]>; paused: boolean }): JSX.Element {
   let next = "None due";
   if (!image.refreshes) {
     next = "Off";
+  } else if (paused) {
+    next = "Not while paused";
   } else if (image.next?.build !== undefined) {
-    next = `${new Date(image.next.due).toLocaleString()}, to ${buildText(image.next.build)}`;
+    next = `${dateTime(image.next.due)}, to ${buildText(image.next.build)}`;
   } else if (image.next !== undefined) {
-    next = `With the next build, from ${new Date(image.next.due).toLocaleString()}`;
+    next = `With the next build, from ${dateTime(image.next.due)}`;
   }
   return (
     <>
@@ -314,10 +316,21 @@ export function ClusterDetail({
     void loadHealth();
   }, []);
   // Fetched rather than linked, so that a refusal shows here instead of as a broken download.
-  const download = async (save: () => Promise<void>): Promise<void> => {
+  const download = async (save: () => Promise<void>): Promise<boolean> => {
     setDownloadError(undefined);
     try {
       await save();
+      return true;
+    } catch (err) {
+      setDownloadError(errorMessage(err));
+      return false;
+    }
+  };
+  const pauseFromPalette = async (asked: Cluster, paused: boolean): Promise<void> => {
+    try {
+      await api.change(asked, { paused });
+      void reload();
+      relist();
     } catch (err) {
       setDownloadError(errorMessage(err));
     }
@@ -325,6 +338,8 @@ export function ClusterDetail({
   useIntent(c, { namespace, name }, (asked, intent) => {
     if (intent === "kubeconfig" || intent === "talosconfig") {
       void download(async () => saveConfig(asked, intent));
+    } else if (intent === "pause" || intent === "resume") {
+      void pauseFromPalette(asked, intent === "pause");
     } else {
       setAction(intent);
     }
@@ -371,11 +386,13 @@ export function ClusterDetail({
         <div className="page-head">
           <div className="page-title">
             <h2>
-              <span className="id">{c.name}</span> <ClusterStatus cluster={c} unread={error !== undefined} />
+              <span className="id">{c.name}</span> <ClusterStatus cluster={c} unread={error !== undefined} />{" "}
+              <RunLink cluster={c} />
             </h2>
             <Facts cluster={c} />
           </div>
           <div className="page-actions">
+            <PauseButton cluster={c} can={can} why={why} onResumed={close} />
             <button type="button" disabled={!can} title={why} onClick={() => setAction("scale")}>
               Scale
             </button>
@@ -428,7 +445,7 @@ export function ClusterDetail({
         <HeldUp cluster={c} />
         <AddonConflict cluster={c} />
         <ReadError read={read} />
-        <ErrorBox message={downloadError} />
+        <Toast message={downloadError} />
         <Deleting
           cluster={c}
           onAbandoned={() => {
@@ -551,33 +568,53 @@ function SupportBundleButton({
   download,
 }: {
   cluster: Cluster;
-  download: (save: () => Promise<void>) => Promise<void>;
+  download: (save: () => Promise<void>) => Promise<boolean>;
 }): JSX.Element | null {
   const [bundling, setBundling] = useState(false);
+  const [outcome, setOutcome] = useState<"saved" | "failed">();
   if (!c.allowed.kubeconfig) {
     return null;
   }
   const save = async (): Promise<void> => {
     setBundling(true);
+    setOutcome(undefined);
     try {
-      await download(async () => {
+      const ok = await download(async () => {
         saveFile(await api.supportBundle(c.namespace, c.name), bundleName(c.namespace, c.name));
       });
+      setOutcome(ok ? "saved" : "failed");
     } finally {
       setBundling(false);
     }
   };
   return (
-    <button
-      type="button"
-      disabled={bundling}
-      onClick={() => {
-        void save();
-      }}
-    >
-      {bundling ? "Writing bundle…" : "Support bundle"}
-    </button>
+    <>
+      <button
+        type="button"
+        disabled={bundling}
+        onClick={() => {
+          void save();
+        }}
+      >
+        {bundling ? "Preparing bundle…" : "Support bundle"}
+      </button>
+      {outcome !== undefined && (
+        <output className="muted toast">{outcome === "saved" ? "Bundle saved" : "Bundle failed"}</output>
+      )}
+    </>
   );
+}
+
+// RunLink goes to the run that carries out a change of the cluster, while one is under way.
+function RunLink({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
+  const run = useFleet()?.runs?.find(
+    (r) =>
+      r.kind === "change" &&
+      r.namespace === c.namespace &&
+      r.cluster === c.name &&
+      (r.state === "running" || r.state === "stalled"),
+  );
+  return run === undefined ? null : <Link to={runPath(run.id)}>Open run</Link>;
 }
 
 const counted = (n: number, what: string): string => `${n} ${what}${n === 1 ? "" : "s"}`;
@@ -587,13 +624,17 @@ function Facts({ cluster: c }: { cluster: Cluster }): JSX.Element {
   return (
     <p className="facts">
       <span>{distributionName(c.distribution)}</span>
-      <span className="id">{c.version}</span>
+      <span className="id">
+        {c.talos && "Kubernetes "}
+        {shortVersion(c.running ?? c.version)}
+        {c.running !== undefined && ` to ${shortVersion(c.version)}`}
+      </span>
       {c.talos && <span className="id">Talos {c.talos.version}</span>}
+      {c.paused === true && <span>Paused</span>}
       <span>
         {counted(c.controlPlane.desired, "control-plane node")}, {counted(c.workers.desired, "worker")}
       </span>
       {filled(c.endpoint) && <span className="id">{c.endpoint}</span>}
-      {c.namespace !== "default" && <span>namespace {c.namespace}</span>}
     </p>
   );
 }
@@ -614,12 +655,8 @@ function ActionDialog({
       <ScaleDialog
         cluster={c}
         onClose={onClose}
-        renderChecks={(after, nodes) => (
-          <ChecksList
-            checks={scaleChecks(c, after, nodes)}
-            healthPath={clusterPath(c.namespace, c.name, "health")}
-            label="Before scaling"
-          />
+        renderChecks={(after) => (
+          <ScaleChecks cluster={c} after={after} healthPath={clusterPath(c.namespace, c.name, "health")} />
         )}
       />
     );
@@ -705,7 +742,10 @@ function Summary({
           </>
         )}
         <dt>Kubernetes</dt>
-        <dd>{c.version}</dd>
+        <dd>
+          {shortVersion(c.running ?? c.version)}
+          {c.running !== undefined && ` to ${shortVersion(c.version)}`}
+        </dd>
         {c.talos && <TalosRows talos={c.talos} />}
         <dt>API endpoint</dt>
         <dd>{c.endpoint ?? "Not assigned yet"}</dd>
@@ -739,7 +779,7 @@ function Summary({
         <dd>{c.namespace}</dd>
         <dt>Created</dt>
         <dd>
-          {new Date(c.created).toLocaleString()}
+          {dateTime(c.created)}
           {filled(c.createdBy) && ` by ${c.createdBy}`}
         </dd>
         {filled(c.autoUpgraded) && (
@@ -748,7 +788,7 @@ function Summary({
             <dd>{autoUpgradeText(c.autoUpgraded)}</dd>
           </>
         )}
-        {c.nodeImage && <NodeImageRows image={c.nodeImage} />}
+        {c.nodeImage && <NodeImageRows image={c.nodeImage} paused={c.paused === true} />}
       </dl>
       {filled(c.talos?.failed) && (
         <TalosFailure cluster={c} failed={c.talos.failed} can={can} why={why} onRetried={onChanged} />
@@ -809,6 +849,9 @@ function offeredOf(read: { data: Versions | undefined; error: string | undefined
   return { versions: [] };
 }
 
+/** The Templates page, where a newer kubeadm version gets its VM template. */
+const templatesPath = adminPath("templates");
+
 function UpgradeDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   // Until one is chosen, the newest the cluster may move to.
   const [chosen, setChosen] = useState<string>();
@@ -823,7 +866,8 @@ function UpgradeDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () 
   const held = c.talos ? targets.filter((v) => !runsKubernetes(talos, running, v)) : [];
   const version = chosen ?? preferredTarget(targets, held, c.version);
   const read = usePlan(c, version);
-  const changing = version !== c.version;
+  const going = rollingOut(c);
+  const changing = version !== c.version && !going;
   const checks = useChecks({ before: c, version, read, change: true, on: changing });
   return (
     <Dialog
@@ -852,10 +896,10 @@ function UpgradeDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () 
               </p>
             );
           }
-          return targets.length > 0 ? (
-            <select id={id} value={version} onChange={(e) => setChosen(e.target.value)}>
+          return (
+            <select id={id} value={version} disabled={going} onChange={(e) => setChosen(e.target.value)}>
               <option value={c.version} disabled>
-                {c.version} (running)
+                {c.version} ({c.running === undefined ? "running" : "upgrading"})
               </option>
               {targets.map((v) => (
                 <option key={v} value={v} disabled={held.includes(v)}>
@@ -863,32 +907,111 @@ function UpgradeDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () 
                 </option>
               ))}
             </select>
-          ) : (
-            <input id={id} value={version} onChange={(e) => setChosen(e.target.value.trim())} />
           );
         }}
       </Field>
       <ReadError read={versionsRead} />
-      {versionsRead.data && targets.length === 0 && (
-        <p className="muted">
-          {versionsRead.data.error ??
-            (c.distribution === "kubeadm"
-              ? "No newer VM template. Build one under Administration."
-              : "No newer version")}
-        </p>
-      )}
+      <NoTarget
+        c={c}
+        error={versionsRead.data?.error}
+        empty={versionsRead.data !== undefined && targets.length === 0}
+        going={going}
+      />
       {c.talos && <TalosNote running={running} held={held} upgrading={filled(c.talos.upgrading)} />}
       {changing && (
         <ChecksList checks={checks} healthPath={clusterPath(c.namespace, c.name, "health")} label="Before upgrading" />
       )}
-      <UpgradeAddonChanges cluster={c} onClose={onClose} />
       <ErrorBox message={error} />
     </Dialog>
   );
 }
 
-function UpgradeAddonChanges({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
-  return <AddonChangesWaiting cluster={c} can={c.allowed.change && !c.deleting} why={whyNot(c)} onApplied={onClose} />;
+// PauseButton pauses a cluster, or has Cluster API reconcile a paused one again, at once: neither is
+// staged, as what a paused cluster waits for, such as expiring certificates, does not wait for a review.
+function PauseButton({
+  cluster: c,
+  can,
+  why,
+  onResumed,
+}: {
+  cluster: Cluster;
+  can: boolean;
+  why: string | undefined;
+  onResumed: () => void;
+}): JSX.Element {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const resume = async (): Promise<void> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.change(c, { paused: c.paused !== true });
+      onResumed();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button
+        type="button"
+        className={c.paused === true ? "primary" : undefined}
+        disabled={!can || busy}
+        title={why}
+        onClick={() => {
+          void resume();
+        }}
+      >
+        {c.paused === true ? "Resume" : "Pause"}
+      </button>
+      <Toast message={error} />
+    </>
+  );
+}
+
+// Toast shows a failure over the page, so it never pushes the tabs down.
+function Toast({ message }: { message: string | undefined }): JSX.Element | null {
+  return message === undefined ? null : (
+    <div className="toast">
+      <ErrorBox message={message} />
+    </div>
+  );
+}
+
+// NoTarget says why the upgrade dialog has no version to offer.
+function NoTarget({
+  c,
+  error,
+  empty,
+  going,
+}: {
+  c: Cluster;
+  error: string | undefined;
+  empty: boolean;
+  going: boolean;
+}): JSX.Element | null {
+  if (going) {
+    return <p className="muted">An upgrade is running.</p>;
+  }
+  if (!empty) {
+    return null;
+  }
+  if (error !== undefined) {
+    return <p className="muted">{error}</p>;
+  }
+  return (
+    <p className="muted">
+      {c.distribution === "kubeadm" ? (
+        <>
+          No newer VM template. Build one under <Link to={templatesPath}>Templates</Link>.
+        </>
+      ) : (
+        "No newer version"
+      )}
+    </p>
+  );
 }
 
 // TalosNote says what the Talos release in the way holds back: versions it does not run, or the

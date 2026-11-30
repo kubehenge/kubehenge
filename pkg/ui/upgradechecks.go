@@ -56,6 +56,11 @@ func (s *Server) checkUpgrade(ctx context.Context, u user, c *clusterv1.Cluster,
 		return unread(why)
 	}
 	found := provisioner.CheckUpgrade(tctx, wl.Kube, wl.Metrics, version)
+	running := runningVersion(c)
+	if running == "" {
+		running = c.Spec.Topology.Version
+	}
+	found.Beyond(running)
 	found.ApplyHistory(provisioner.HistoryOf(c), s.now())
 	return found
 }

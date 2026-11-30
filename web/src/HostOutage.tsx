@@ -32,7 +32,7 @@ export function graceProblem(text: string): string | undefined {
 }
 
 /** graceText says the wait as the review and the options do. */
-export const graceText = (text: string): string => (text === "0" ? "Until the host returns" : `${text} minutes`);
+export const graceText = (text: string): string => (text === "0" ? "Until the node returns" : `${text} minutes`);
 
 /** HostOutageField chooses how long machines wait for a host that reboots or is in maintenance. */
 export function HostOutageField({
@@ -45,7 +45,7 @@ export function HostOutageField({
   problem: string | undefined;
 }): JSX.Element {
   return (
-    <Field label="Host outage wait" hint="Minutes, 0 waits for the host" error={problem}>
+    <Field label="Wait for node" hint="Minutes, 0 waits for ever" error={problem}>
       {(id) => <input id={id} inputMode="numeric" value={value} onChange={(e) => onChange(e.target.value.trim())} />}
     </Field>
   );
@@ -58,7 +58,7 @@ export function HostOutageDialog({ cluster: c, onClose }: { cluster: Cluster; on
   const problem = graceProblem(value);
   return (
     <Dialog
-      title="Edit host outage wait"
+      title="Edit wait for node"
       onClose={onClose}
       onSubmit={() => {
         void send({ variables: { [graceVariable]: Number(value) } });

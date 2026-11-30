@@ -18,6 +18,7 @@ import (
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
+	"github.com/kubehenge/kubehenge/pkg/release"
 )
 
 func (s *Server) realms(w http.ResponseWriter, r *http.Request) {
@@ -51,13 +52,15 @@ type sessionView struct {
 	// SharedBackupKeys tells, for each namespace the user can read it in, whether the access key for
 	// every cluster is stored there. A namespace left out is one it could not be read in.
 	SharedBackupKeys map[string]bool `json:"sharedBackupKeys,omitempty"`
+	// Version is the release this server runs.
+	Version string `json:"version,omitempty"`
 }
 
 // signedInView describes a signed-in session. Where the interface manages clusters is an addition
 // to it: a management cluster that does not answer leaves it unknown rather than the user signed
 // out.
 func (s *Server) signedInView(ctx context.Context, username string, sess *session) sessionView {
-	v := sessionView{User: username, Namespace: s.Namespace}
+	v := sessionView{User: username, Namespace: s.Namespace, Version: release.Version}
 	// An API token's requests have no session, nor a CSRF token to send.
 	if sess != nil {
 		v.CSRF = sess.csrf

@@ -1,5 +1,6 @@
 import { Fragment, useRef, useState, type JSX } from "react";
 
+import { adminPath, sharedKeyAnchor } from "./admin-views";
 import { api } from "./api";
 import type { Room } from "./create-form";
 import type { CreateCheck, CreateRequest } from "./types";
@@ -56,15 +57,24 @@ interface Check {
   what: string;
   state: CheckState;
   text: string;
+  /** Where to set what the check waits for. */
+  fix?: JSX.Element;
 }
+
+/** sharedKeyLink opens the page where the key stored for every cluster is set, apart from the wizard. */
+export const sharedKeyLink = (text: string): JSX.Element => (
+  <a href={`${adminPath("")}#${sharedKeyAnchor}`} target="_blank" rel="noreferrer">
+    {text}
+  </a>
+);
 
 function serverCheck(read: CheckRead | undefined): Check {
   if (read === undefined) {
-    return { what: "API server", state: "progress", text: "Checking" };
+    return { what: "Settings", state: "progress", text: "Checking" };
   }
   return read.check === undefined
-    ? { what: "API server", state: "error", text: read.error ?? "Refused" }
-    : { what: "API server", state: "ok", text: "Accepts it" };
+    ? { what: "Settings", state: "error", text: read.error ?? "Refused" }
+    : { what: "Settings", state: "ok", text: "Valid" };
 }
 
 // roomCheck weighs what the VMs take against what is free: advice, since memory and disk free and
@@ -75,13 +85,51 @@ function roomCheck(what: string, need: number, free: number | undefined): Check[
   }
   return need > free
     ? [{ what, state: "warning", text: `Needs ${bytes(need)}, ${bytes(free)} free` }]
-    : [{ what, state: "ok", text: `${bytes(need)} of ${bytes(free)} free` }];
+    : [{ what, state: "ok", text: `${bytes(need)} needed, ${bytes(free)} free` }];
 }
 
 /** CreateChecks is what to know before creating: what the API server makes of it, and whether it fits. */
-export function CreateChecks({ read, room }: { read: CheckRead | undefined; room: Room }): JSX.Element {
-  const checks = [
+export function CreateChecks({
+  read,
+  room,
+  backupsWait,
+  snapshotsWait,
+  onKey,
+}: {
+  read: CheckRead | undefined;
+  room: Room;
+  backupsWait?: boolean | undefined;
+  /** The etcd snapshots' words, where they wait for the key stored for every cluster. */
+  snapshotsWait?: string | undefined;
+  /** Goes to where the cluster's own key is entered. */
+  onKey?: (() => void) | undefined;
+}): JSX.Element {
+  const checks: Check[] = [
     serverCheck(read),
+    ...(backupsWait === true
+      ? [
+          {
+            what: "Backups",
+            state: "warning" as const,
+            text: "Does not run until the cluster has a key",
+            fix: (
+              <button type="button" onClick={onKey}>
+                Enter a key
+              </button>
+            ),
+          },
+        ]
+      : []),
+    ...(snapshotsWait === undefined
+      ? []
+      : [
+          {
+            what: "etcd snapshots",
+            state: "warning" as const,
+            text: snapshotsWait,
+            fix: sharedKeyLink("Set the shared key"),
+          },
+        ]),
     ...roomCheck("Memory", room.memory, room.freeMemory),
     ...(room.nodeWarning === undefined
       ? []
@@ -98,6 +146,7 @@ export function CreateChecks({ read, room }: { read: CheckRead | undefined; room
           <dt>{ch.what}</dt>
           <dd>
             <Status state={ch.state} text={ch.text} />
+            {ch.fix !== undefined && <> {ch.fix}</>}
           </dd>
         </div>
       ))}
@@ -110,15 +159,21 @@ export function ConfirmStep({
   read,
   room,
   summary,
+  backupsWait,
+  snapshotsWait,
+  onKey,
 }: {
   read: CheckRead | undefined;
   room: Room;
   summary: [string, string][];
+  backupsWait?: boolean | undefined;
+  snapshotsWait?: string | undefined;
+  onKey?: (() => void) | undefined;
 }): JSX.Element {
   const manifest = read?.check?.manifest;
   return (
     <>
-      <CreateChecks read={read} room={room} />
+      <CreateChecks read={read} room={room} backupsWait={backupsWait} snapshotsWait={snapshotsWait} onKey={onKey} />
       <dl className="summary" aria-label="Summary">
         {summary.map(([k, v]) => (
           <Fragment key={k}>
@@ -127,17 +182,15 @@ export function ConfirmStep({
           </Fragment>
         ))}
       </dl>
-      <div className="actions">
-        <CopyYAML manifest={manifest} />
-      </div>
-      {manifest !== undefined && (
-        <details className="advanced">
-          <summary>YAML</summary>
-          <pre className="confirm" aria-label="YAML">
-            {manifest}
-          </pre>
-        </details>
-      )}
+      <details className="advanced">
+        <summary>YAML</summary>
+        <div className="actions">
+          <CopyYAML manifest={manifest} />
+        </div>
+        <pre className="confirm" aria-label="YAML">
+          {manifest}
+        </pre>
+      </details>
     </>
   );
 }

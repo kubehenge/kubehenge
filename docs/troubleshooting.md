@@ -162,10 +162,16 @@ Tokens and passwords in the lines are replaced by `[REDACTED]`.
 
 ### A cluster's support bundle
 
-A support bundle is one `.tar.gz` of a cluster's objects, events and logs, for finding why it is stuck. **Support bundle** on the cluster's page downloads it, for those with `Sys.Modify` on the cluster's pool. With the management cluster's kubeconfig ([Repair access](#the-management-cluster)), `kubehenge diagnose` writes the same one.
+A support bundle is one `.tar.gz` of a cluster's objects, events and logs, for finding why it is stuck. **Support bundle** on the cluster's page downloads it, for those with `Sys.Modify` on the cluster's pool. `kubehenge diagnose` writes the same one, as the user `kubehenge login` signed in. It takes the cluster's name, and `-n` where two namespaces share it.
 
 ```sh
-KUBECONFIG=management.kubeconfig kubehenge diagnose clusters/prod
+kubehenge diagnose prod -n clusters
+```
+
+When the interface is down, give the management cluster's kubeconfig ([Repair access](#the-management-cluster)). The command then reads the management cluster itself, and `-n` is needed.
+
+```sh
+kubehenge diagnose prod -n clusters --kubeconfig management.kubeconfig
 ```
 
 #### What the bundle holds
@@ -175,7 +181,7 @@ KUBECONFIG=management.kubeconfig kubehenge diagnose clusters/prod
 - `boot-logs.yaml` holds the boot logs read for its machines, if any were asked for.
 - `logs/` holds the recent log lines of Kubehenge's controller, capmox and the Add-on Provider for Helm that name one of its objects.
   - A bundle written on the appliance, as the interface's is, also holds the interface journal's.
-  - From the node's shell, run `pct exec <ctid> -- env KUBECONFIG=/var/lib/kubehenge/interface.kubeconfig kubehenge diagnose clusters/prod -o /root/prod.tar.gz`.
+  - From the node's shell, run `pct exec <ctid> -- kubehenge diagnose prod -n clusters --kubeconfig /var/lib/kubehenge/interface.kubeconfig -o /root/prod.tar.gz`.
 - `manifest.txt` says what the bundle holds, and what could not be read and why.
 
 Fields and lines that hold tokens, passwords, keys or a talosconfig are replaced by `[REDACTED]`. The bundle holds nothing about other clusters. Read it before you share it.
@@ -260,6 +266,7 @@ A run needs these:
 | "Site CA: … Chain ends at …", "… Add … to the Site CA", "… Have the device send …", "… expired on …", "… is signed with …", "… is no CA", "… is not for servers", "… is signed by a new …" | The appliance read the chain a host presents, and the nodes would refuse it. The message names the hosts and the certificate that breaks the chain. "Chain ends at" names a root the host presents and the Site CA lacks, with its SHA-256 fingerprint. The check trusts only the public roots the nodes ship with and the Site CA, so a root your organisation installed in the appliance container still counts as missing. Setup offers an **Add** button beside the field for each such root. `kubehenge appliance settings set --add-missing-roots` adds them, and `POST /api/setup/check` and a refused save return them in `missingRoots`. "Add … to the Site CA" names an issuer that neither the host nor the Site CA holds: a root or an intermediate the device leaves out. Adding either works. "Have the device send …" names an intermediate between the host's certificate and a root the Site CA holds. A chain that leads to a public root gets no such advice. Its message names the fault, such as "is not for servers". Add what the message names, paste the device's new root, renew the expired certificate, or reissue it on the device. A message that opens with "Proxy certificate:" is the same fault in a chain checked against the proxy's CA. A host that did not answer, or that the proxy would not reach, is listed in the run's log as not checked. A run that changes neither the Site CA nor the proxy's certificate keeps the last run's certificates and shows the fault as a warning. |
 | "… encodes its issuer's name … differently" | A certificate names its intermediate in other bytes than the intermediate's own name, and a certificate above that intermediate limits names or the path length. The nodes get a copy of the intermediate under the other name, which cannot carry those limits, so the appliance refuses the chain. Reissue that certificate on the device. |
 | "Node … refused …'s certificate" | A node's log holds an `x509` error for that host. "Add its root" names, with its fingerprint, the self-signed root the host presents that none of the public roots, the Site CA or the proxy's CA holds. "Signed by a new …" names a root that no longer signs, as after the device made its root again. Paste the new one. "Check the Site CA" means the appliance found no root to add. The node may meet another chain than the one the appliance reads, or lack the saved Site CA. A line without Site CA advice gives Go's reason, such as an expired certificate. Apply again once it is fixed. |
+| "Node …: no route to host on port 50000", "… no answer on port 50000 …", "Node … refused a connection on port 50000" | After a run failed to reach a node, the appliance tried each node's Talos port once. "Refused" means the host answers and Talos is not up yet, or the port is blocked. "No route to host" means nothing answers on the appliance's network, or a router says so. "No answer" means traffic is dropped on the way. "Nothing answers ARP … the network between guests seems to block it" means the VM runs but its address is silent on the appliance's own network. Check the switch or firewall for isolation between VMs, such as a private VLAN. |
 | "Bridge … has MTU …" | The MTU is above the bridge's. Its larger frames never pass. Use the bridge's MTU or less, or raise the bridge's under System, Network. |
 | "context deadline exceeded" for a `helm_release` | The release's pods did not get ready in time. Under "What the management cluster's pods wait for", the log names each pod and why, such as too little memory on the nodes. |
 | "The management cluster is being applied or removed" or "the appliance is being upgraded" | A run is going on. Wait for that to finish. |
@@ -812,7 +819,7 @@ A cluster on a Kubernetes minor version older than the oldest one offered for ne
 
 ### Automatic upgrade skipped
 
-An automatic upgrade that is due waits while the Cluster has the condition `AutoUpgradeSkipped`. The Health page shows it as **Automatic upgrade skipped**. The cluster has a warning event of the same name. The message names the version and what is in the way.
+An automatic upgrade that is due waits while the Cluster has the condition `AutoUpgradeSkipped`. The Health page shows it as **Automatic upgrade waiting**, with **Upgrade anyway** to accept what is in the way. The cluster has a warning event of the same name. The message names the version and what is in the way.
 
 | Reason | What to do |
 | --- | --- |
@@ -1020,7 +1027,7 @@ The hold ends in three cases:
 - The node is back and the machine's Kubernetes node is Ready.
 - The cluster's `hostOutageGraceMinutes` ran out, 30 by default. `kubehenge.dev/remediation-hold-until` is when.
   - The same outage never holds the machine twice.
-  - A server that needs longer than 30 minutes to start needs a higher value. 0 waits for the host for ever ([clusters.md](clusters.md#variables)).
+  - A server that needs longer than 30 minutes to start needs a higher value. 0 waits for the node for ever ([clusters.md](clusters.md#variables)).
 - The host was removed from the Proxmox VE cluster, since it will not come back.
 
 A skip annotation without Kubehenge's two is yours. Kubehenge leaves it alone.

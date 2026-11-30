@@ -99,6 +99,9 @@ func (s *Server) etcdSnapshots(w http.ResponseWriter, r *http.Request, u user) {
 	case errors.Is(err, provisioner.ErrVolumeAsleep):
 		view.Snapshots = []provisioner.EtcdSnapshot{}
 		view.Message = "The backup volume is waking. The snapshots show in a minute."
+	case errors.Is(err, provisioner.ErrNoBackupKeys):
+		// The cluster's keys are made with its first snapshot: nothing is wrong, nothing is taken yet.
+		view.Snapshots = []provisioner.EtcdSnapshot{}
 	case err != nil && settings.Target == provisioner.VolumeTarget:
 		s.Log.InfoContext(r.Context(), "reading a cluster's etcd snapshots", "cluster", c.Namespace+"/"+c.Name, "error", err)
 		view.Snapshots = []provisioner.EtcdSnapshot{}

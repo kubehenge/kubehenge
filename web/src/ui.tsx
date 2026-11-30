@@ -13,6 +13,7 @@ import {
   useState,
   type JSX,
   type ReactNode,
+  type RefObject,
 } from "react";
 
 import { ApiError, api, referenceMark } from "./api";
@@ -63,6 +64,9 @@ const distributionNames: Record<string, string> = { rke2: "RKE2", k3s: "k3s", ku
 /** distributionName is how a distribution is written for people: RKE2, k3s, kubeadm, Talos. */
 export const distributionName = (d: string): string => distributionNames[d] ?? d;
 
+/** shortVersion is a Kubernetes version without its distribution's build, so every distribution reads alike: v1.37.1. */
+export const shortVersion = (v: string): string => v.replace(/\+.*$/u, "");
+
 const cniNames: Record<string, string> = { cilium: "Cilium", calico: "Calico", canal: "Canal", flannel: "Flannel" };
 
 /** cniName is how a pod network is written for people: Cilium, Calico, Canal, Flannel. */
@@ -81,10 +85,10 @@ export const clusterCNI = (chosen: string | undefined, distribution: string): st
 export const registerHint = "Joins the Rancher another Kubehenge cluster runs";
 export const registeredWithRancher = "Registered with Rancher";
 
-export const headlampHint = "In-cluster web interface, signed in with each user's token";
+export const headlampHint = "A cluster web interface, signed in as each user";
 export const headlampViewLabel = "Read-only without sign-in";
 /** headlampViewHint says what Headlamp's view access shows, and to whom. */
-export const headlampViewHint = "Anyone who reaches it reads every namespace, Secrets excepted";
+export const headlampViewHint = "Anyone who reaches it reads all but Secrets";
 
 /** headlampText sums up the in-cluster Headlamp: off, or on with its host name and access. */
 export function headlampText(enabled: boolean, hostname: string | undefined, view: boolean): string {
@@ -95,7 +99,7 @@ export function headlampText(enabled: boolean, hostname: string | undefined, vie
 }
 
 /** istioHint says what Istio does in a cluster and how workloads join it. */
-export const istioHint = "Ambient mode: label namespaces istio.io/dataplane-mode=ambient";
+export const istioHint = "Sidecar-free mesh, joined by labelling a namespace istio.io/dataplane-mode=ambient";
 export const istioText = (on: boolean): string => (on ? "On, ambient mode" : "Off");
 
 /** csiText describes the CSI plugin's release a cluster runs. */
@@ -446,10 +450,39 @@ const isoDate = /\d{4}-\d{2}-\d{2}/gu;
  * as the rest of the interface writes a date.
  */
 export function localDates(text: string): string {
-  return text.replaceAll(isoDate, (day) =>
-    new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { timeZone: "UTC" }),
-  );
+  return localTimes(text).replaceAll(isoDate, (day) => dateOnly(`${day}T12:00:00`));
 }
+
+const isoStamp = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/gu;
+
+/** localTimes writes the UTC timestamps in text from the server as the rest of the interface writes a time. */
+export const localTimes = (text: string): string => text.replaceAll(isoStamp, (stamp) => dateTime(stamp));
+
+// shortDate writes a moment in the browser's zone as day, month and, when asked, the time of day. The
+// year comes only when it is not this year. Seconds are never shown.
+function shortDate(at: string | number | Date, time: boolean, timeZone?: string): string {
+  const d = new Date(at);
+  if (Number.isNaN(d.getTime())) {
+    return String(at);
+  }
+  return d.toLocaleString(undefined, {
+    ...(timeZone === undefined ? {} : { timeZone }),
+    day: "numeric",
+    month: "short",
+    ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }),
+    ...(time ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" as const } : {}),
+  });
+}
+
+/** dateTime is a moment as "29 Nov, 02:39", in the browser's zone, or in the zone given where a schedule on the same card names it. */
+export const dateTime = (at: string | number | Date, timeZone?: string): string => shortDate(at, true, timeZone);
+
+/** dateOnly is a day as "29 Nov", with the year when it is not this year. */
+export const dateOnly = (at: string | number | Date): string => shortDate(at, false);
+
+/** timeOnly is the time of day as "02:39", in the browser's zone. */
+export const timeOnly = (at: string | number | Date): string =>
+  new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 export function age(iso: string): string {
   const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / msPerSecond));
@@ -511,7 +544,7 @@ export function Said({ text }: { text: string }): JSX.Element {
             {part}
           </code>
         ) : (
-          <Fragment key={key}>{part}</Fragment>
+          <Fragment key={key}>{localTimes(part)}</Fragment>
         );
       })}
     </>
@@ -577,8 +610,8 @@ export function ReadError({
       <ErrorBox message={read.error} />
       <div className="read-error-retry">
         {readAt !== undefined && (
-          <span className="hint-warning" title={new Date(readAt).toLocaleString()}>
-            Stale, read at {new Date(readAt).toLocaleTimeString()}
+          <span className="hint-warning" title={dateTime(readAt)}>
+            Stale, read at {timeOnly(readAt)}
           </span>
         )}
         {read.next === undefined ? (
@@ -811,7 +844,7 @@ function InfoToggle({
       aria-controls={target}
       onClick={onToggle}
     >
-      ?
+      i
     </button>
   );
 }
@@ -849,7 +882,16 @@ const rowMenuGap = 4;
  * RowMenu keeps a table row's actions behind one small button, so the row stays as wide as its data.
  * Its items are buttons. Choosing one closes the menu.
  */
-export function RowMenu({ label, children }: { label: string; children: ReactNode }): JSX.Element {
+export function RowMenu({
+  label,
+  note,
+  children,
+}: {
+  label: string;
+  /** Says what the items do: act at once or go to the plan. */
+  note?: string;
+  children: ReactNode;
+}): JSX.Element {
   const id = useId();
   const toggle = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -899,6 +941,7 @@ export function RowMenu({ label, children }: { label: string; children: ReactNod
         </svg>
       </button>
       <div ref={menu} id={id} className="row-menu" popover="auto">
+        {note !== undefined && <div className="row-menu-note">{note}</div>}
         {children}
       </div>
     </>
@@ -977,7 +1020,6 @@ export function Field({
       <div className="field-label">
         <label htmlFor={id}>{label}</label>
         {informed && <InfoToggle about={label} open={open} target={`${id}-info`} onToggle={() => setOpen(!open)} />}
-        {marked && <span className="hint">Copied from {copied?.from}</span>}
       </div>
       <div className="field-control">
         {withAria(children(id, aria), aria)}
@@ -986,6 +1028,7 @@ export function Field({
             {message}
           </div>
         )}
+        {marked && <div className="hint">Copied from {copied?.from}</div>}
         {hinted && (
           <div className="hint" id={`${id}-hint`}>
             {hint}
@@ -1133,4 +1176,23 @@ export function useChange(
     }
   };
   return { busy, error, send };
+}
+
+/**
+ * useOpenAtTop scrolls to the top of the card holding the step tabs when another step shows, so its
+ * heading and the tabs stay in view, and focuses the step's heading. A field with a problem takes the focus after it.
+ */
+export function useOpenAtTop(
+  step: string,
+  tabs: RefObject<HTMLElement | null>,
+  heading: RefObject<HTMLElement | null>,
+): void {
+  const shown = useRef(step);
+  useEffect(() => {
+    if (shown.current !== step) {
+      shown.current = step;
+      (tabs.current?.closest(".panel, .box") ?? tabs.current)?.scrollIntoView({ block: "start" });
+      heading.current?.focus({ preventScroll: true });
+    }
+  }, [step, tabs, heading]);
 }

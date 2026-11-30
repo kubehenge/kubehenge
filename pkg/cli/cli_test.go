@@ -277,13 +277,11 @@ func TestWaitOperatorNeedsANamespace(t *testing.T) {
 	}
 }
 
-func TestDiagnoseNeedsNamespaceAndCluster(t *testing.T) {
+func TestDiagnoseNeedsAClusterName(t *testing.T) {
 	t.Parallel()
-	for _, arg := range []string{"web", "team-a/", "/web"} {
-		_, err := run(t, "diagnose", arg)
-		if err == nil || !strings.Contains(err.Error(), "<namespace>/<cluster>") {
-			t.Errorf("%s: err = %v", arg, err)
-		}
+	_, err := run(t, "diagnose")
+	if err == nil || !strings.Contains(err.Error(), "give the cluster's name") || !strings.Contains(err.Error(), "Usage: kubehenge diagnose NAME") {
+		t.Errorf("err = %v", err)
 	}
 }
 
@@ -398,7 +396,7 @@ func TestGroupsRefuseUnknownCommands(t *testing.T) {
 		want string
 	}{
 		{[]string{"cluster", "lsit"}, `unknown command "lsit" for "kubehenge cluster": did you mean list?`}, // spellchecker:disable-line
-		{[]string{"cluster", "everything"}, `unknown command "everything" for "kubehenge cluster": its commands are accept-upgrade, apply-addon-changes, create, delete, etcd, etcd-snapshots, export, get, kubeconfig, list, machine, namespace-labels, pool, removed-etcd-snapshots, scale, timeouts, update and upgrade`},
+		{[]string{"cluster", "everything"}, `unknown command "everything" for "kubehenge cluster": its commands are accept-upgrade, apply-addon-changes, create, delete, etcd, etcd-snapshots, export, get, kubeconfig, list, machine, namespace-labels, pause, pool, removed-etcd-snapshots, resume, scale, timeouts, update and upgrade`},
 		{[]string{"appliance", "etcd-backups", "snapshot"}, `unknown command "snapshot" for "kubehenge appliance etcd-backups": did you mean snapshots?`},
 		{[]string{"completion", "fissh"}, `unknown command "fissh" for "kubehenge completion": did you mean fish?`},
 		{[]string{"completion", "sh"}, `unknown command "sh" for "kubehenge completion": did you mean bash, fish or zsh?`},
@@ -435,8 +433,15 @@ func TestCommandsSayWhatArgumentsTheyTake(t *testing.T) {
 		{[]string{"template", "create"}, "give the distribution: talos, rke2, k3s or kubeadm"},
 		{[]string{"release", "sign", "key"}, `give one or more private key files, then the index, not "key"`},
 	} {
-		if _, err := run(t, c.args...); err == nil || err.Error() != c.want {
-			t.Errorf("%q: err = %v, want %q", c.args, err, c.want)
+		_, err := run(t, c.args...)
+		if err == nil {
+			t.Errorf("%q: no error", c.args)
+			continue
+		}
+		// The usage line follows what the command takes.
+		first, usage, _ := strings.Cut(err.Error(), "\nUsage: kubehenge ")
+		if first != c.want || usage == "" {
+			t.Errorf("%q: err = %v, want %q and a usage line", c.args, err, c.want)
 		}
 	}
 }

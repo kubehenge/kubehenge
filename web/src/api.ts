@@ -487,6 +487,8 @@ export interface Api {
   credential: (name: "kubeconfig" | "talosconfig", passphrase: string) => Promise<Blob>;
   removeManagement: (passphrase: string, removeBackups: boolean) => Promise<Job>;
   takeOverManagement: (passphrase: string) => Promise<void>;
+  /** cancelManagement stops the apply or removal under way. */
+  cancelManagement: () => Promise<void>;
   /** statePassphrase requires newPassphrase to open the management cluster's state, or stops requiring one. */
   statePassphrase: (required: boolean, passphrase: string, newPassphrase: string) => Promise<void>;
   managementHealth: () => Promise<ManagementHealth>;
@@ -540,6 +542,8 @@ export interface Api {
   bridges: (node: string) => Promise<Bridge[]>;
   /** The DNS servers and search domain a node resolves with. */
   dns: (node: string) => Promise<NodeDNS>;
+  /** The IANA time zone a node is set to. */
+  timeZone: (node: string) => Promise<{ timeZone: string }>;
   /**
    * Free addresses for a new cluster's API and nodes, where nodes is above 0, and which of check a host answers on.
    * They are on the network a family's gateway and prefix length give, else on the bridge's.
@@ -692,6 +696,7 @@ export const api: Api = {
   removeManagement: (passphrase, removeBackups) =>
     request("POST", "/api/setup/remove", { passphrase, confirm: "remove", removeBackups }),
   takeOverManagement: (passphrase) => act("POST", "/api/setup/take-over", { passphrase }),
+  cancelManagement: () => act("POST", "/api/setup/cancel"),
   statePassphrase: (required, passphrase, newPassphrase) =>
     act("PUT", "/api/setup/state-passphrase", { required, passphrase, newPassphrase }),
   managementHealth: () => request("GET", "/api/setup/health"),
@@ -740,6 +745,7 @@ export const api: Api = {
   nodes: () => request("GET", "/api/proxmox/nodes"),
   bridges: (node) => request("GET", `/api/proxmox/nodes/${encodeURIComponent(node)}/bridges`),
   dns: (node) => request("GET", `/api/proxmox/nodes/${encodeURIComponent(node)}/dns`),
+  timeZone: (node) => request("GET", `/api/proxmox/nodes/${encodeURIComponent(node)}/timezone`),
   freeAddresses: (node, bridge, req) =>
     request("POST", `/api/proxmox/nodes/${encodeURIComponent(node)}/bridges/${encodeURIComponent(bridge)}/free`, req),
   haRules: () => request("GET", "/api/proxmox/ha-rules"),
@@ -753,6 +759,16 @@ export async function dnsOf(node: string): Promise<NodeDNS> {
     return await api.dns(node);
   } catch {
     return { servers: [], search: "" };
+  }
+}
+
+/** timeZoneOf reads a node's time zone. A node whose zone cannot be read offers none. */
+export async function timeZoneOf(node: string): Promise<string> {
+  try {
+    const { timeZone } = await api.timeZone(node);
+    return timeZone;
+  } catch {
+    return "";
   }
 }
 

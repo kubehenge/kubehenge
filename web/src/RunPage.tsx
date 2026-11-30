@@ -2,12 +2,25 @@ import { useState, type JSX } from "react";
 
 import { api } from "./api";
 import { clusterPath } from "./cluster-paths";
-import { useFleet } from "./fleet";
+import { useClusterLabel, useFleet } from "./fleet";
 import { Link } from "./router";
 import { TryAgain } from "./RunAgain";
 import { runTitle, runView } from "./Runs";
 import type { HealthEvent, Job, RunInfo, RunStep } from "./types";
-import { age, ErrorBox, logLines, pollIdle, pollRunning, ReadError, Skeleton, Status, usePoll } from "./ui";
+import {
+  dateTime,
+  timeOnly,
+  age,
+  ErrorBox,
+  logLines,
+  pollIdle,
+  pollRunning,
+  ReadError,
+  Skeleton,
+  shortVersion,
+  Status,
+  usePoll,
+} from "./ui";
 
 const states: Record<RunInfo["state"], { state: "progress" | "warning" | "ok" | "error"; text: string }> = {
   running: { state: "progress", text: "Running" },
@@ -74,12 +87,13 @@ export function RunPage({ id }: { id: string }): JSX.Element {
           </h2>
           <p className="facts">
             <span>
-              {run.cluster === undefined ? (
-                "Appliance"
-              ) : (
-                <Link to={clusterPath(run.namespace ?? "", run.cluster, "")}>{run.cluster}</Link>
-              )}
+              <RunCluster run={run} />
             </span>
+            {run.to !== undefined && (
+              <span>
+                {run.from !== undefined && `from ${shortVersion(run.from)} `}to {shortVersion(run.to)}
+              </span>
+            )}
             {run.by !== undefined && <span>by {run.by}</span>}
             {run.started !== undefined && <span>started {age(run.started)} ago</span>}
             {spent !== undefined && <span>took {spent}</span>}
@@ -96,11 +110,12 @@ export function RunPage({ id }: { id: string }): JSX.Element {
       <PinnedError run={run} />
       {run.steps !== undefined && run.steps.length > 0 && (
         <ol className="steps" aria-label="Steps">
-          {run.steps.map((s) => (
+          {run.steps.map((s, i) => (
             <li key={s.name} className={`step step-${s.state}`}>
               <span className={`dot dot-${stepDots[s.state]}`} aria-hidden="true" />
               <span className="step-name">{s.name}</span>
               <span className="step-state">{stepStates[s.state]}</span>
+              {s.at !== undefined && <span className="step-detail">{stepTime(run, i)}</span>}
               {s.detail !== undefined && <span className="step-detail">{s.detail}</span>}
             </li>
           ))}
@@ -110,6 +125,27 @@ export function RunPage({ id }: { id: string }): JSX.Element {
       <RunLog run={run} />
     </section>
   );
+}
+
+// stepTime is how long a step took: from the step before it, or from the start of the run.
+function stepTime(run: RunInfo, i: number): string {
+  const end = Date.parse(run.steps?.[i]?.at ?? "");
+  const start = Date.parse(i > 0 ? (run.steps?.[i - 1]?.at ?? "") : (run.started ?? ""));
+  const minutes = Math.round((end - start) / msPerMinute);
+  if (Number.isNaN(minutes) || minutes < 0) {
+    return "";
+  }
+  return minutes < 1 ? "<1 min" : `${minutes} min`;
+}
+
+// RunCluster names the cluster a run is for, or the appliance when it is for none.
+function RunCluster({ run }: { run: RunInfo }): JSX.Element {
+  const label = useClusterLabel();
+  if (run.cluster === undefined) {
+    return <>Appliance</>;
+  }
+  const namespace = run.namespace ?? "";
+  return <Link to={clusterPath(namespace, run.cluster, "")}>{label({ namespace, name: run.cluster })}</Link>;
 }
 
 // RunLog is whichever log a run's kind keeps.
@@ -189,7 +225,7 @@ const eventsOf: Partial<Record<RunInfo["kind"], (e: HealthEvent) => boolean>> = 
 // stamp is when an event last happened: the time of day, with the date when it was not today.
 function stamp(iso: string, now = new Date()): string {
   const at = new Date(iso);
-  return at.toDateString() === now.toDateString() ? at.toLocaleTimeString() : at.toLocaleString();
+  return at.toDateString() === now.toDateString() ? timeOnly(at) : dateTime(at);
 }
 
 /** eventLines are those of a run's events its kind reports, oldest first. */

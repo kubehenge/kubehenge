@@ -6,11 +6,24 @@ import { nodesOf } from "./node-settings";
 import { entryOf } from "./NodeTimeouts";
 import { placeOf } from "./Placement";
 import { featuresOf } from "./start-from-features";
-import type { Cluster } from "./types";
+import type { Cluster, Versions } from "./types";
 import { flag, quantity, record, text, texts } from "./values";
 
 /** clusterKey names a cluster across namespaces. */
 export const clusterKey = (c: Pick<Cluster, "namespace" | "name">): string => `${c.namespace}/${c.name}`;
+
+/**
+ * withOfferedVersion lets a copied version the wizard no longer offers give way to the stable one,
+ * with a note saying so. It leaves a form that copies nothing, or offers no list, as it is.
+ */
+export function withOfferedVersion(f: Form, offered: Versions | undefined): Form {
+  const stable = offered?.stable ?? offered?.versions[0];
+  if (f.from === "" || stable === undefined || f.version === "" || offered?.versions.includes(f.version) === true) {
+    return f;
+  }
+  const name = f.from.split("/").at(-1) ?? f.from;
+  return { ...f, version: stable, versionNote: `${name}'s ${f.version} is not offered. Using ${stable}` };
+}
 
 /** startable are the clusters a new one may start from, the newest first. */
 export const startable = (clusters: Cluster[]): Cluster[] =>
@@ -23,6 +36,7 @@ export const startable = (clusters: Cluster[]): Cluster[] =>
  */
 export const startKeys: ReadonlySet<keyof Form> = new Set<keyof Form>([
   "className",
+  "version",
   "nodeOS",
   "controlPlaneReplicas",
   "workerReplicas",
@@ -96,6 +110,8 @@ export function fromCluster(c: Cluster, entered: Pick<Form, "name" | "namespace"
   const v = c.variables;
   const base = newForm();
   const lb = loadBalancerOf(v["loadBalancer"]);
+  // A cluster that never set the firewall variable has the class's default, which is on.
+  const fw = v["firewall"] === undefined ? undefined : firewallOf(v["firewall"]);
   const autoscaling = c.workerPools.find((p) => p.autoscaling !== undefined)?.autoscaling;
   return {
     ...base,
@@ -103,7 +119,7 @@ export function fromCluster(c: Cluster, entered: Pick<Form, "name" | "namespace"
     name: entered.name,
     namespace: entered.namespace,
     className: c.class,
-    version: entered.className === c.class ? entered.version : "",
+    version: c.version,
     nodeOS: c.nodeOS === undefined ? "" : nodeOSKey(c.nodeOS),
     controlPlaneReplicas: c.controlPlane.desired,
     workerReplicas: autoscaling?.min ?? c.workers.desired,
@@ -113,9 +129,9 @@ export function fromCluster(c: Cluster, entered: Pick<Form, "name" | "namespace"
     workerTimeouts: entryOf(c.workerPools[0]?.timeouts ?? {}),
     ...networkFieldsOf(v["network"], base),
     securityGroups: (texts(v["securityGroups"]) ?? []).join(", "),
-    firewall: firewallOf(v["firewall"]).on,
-    firewallServing: firewallOf(v["firewall"]).serving,
-    firewallPorts: firewallOf(v["firewall"]).ports,
+    firewall: fw?.on ?? base.firewall,
+    firewallServing: fw?.serving ?? base.firewallServing,
+    firewallPorts: fw?.ports ?? base.firewallPorts,
     loadBalancer: lb.implementation,
     loadBalancerMode: lb.mode,
     loadBalancerAsn: lb.asn,

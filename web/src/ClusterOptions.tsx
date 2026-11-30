@@ -7,7 +7,7 @@ import { ClusterMeshDialog, meshText, runsCilium } from "./ClusterMesh";
 import { UpgradesDialog, describe, inZone, refreshesNodes, upgradePolicy } from "./ClusterUpgrades";
 import { CredentialField } from "./CredentialField";
 import { csiOn, csiWith, snapshotsOn, useCSIOffer, useSnapshotsOffer } from "./CsiPlugin";
-import { EgressDialog, egressOf, egressText } from "./EgressProxy";
+import { EgressDialog, egressOf, egressText, hasManagementProxy } from "./EgressProxy";
 import { EtcdDialog, etcdQuotaOf, etcdText } from "./EtcdSize";
 import { clusterFirewallText, FirewallDialog } from "./Firewall";
 import { GitOpsDialog, gitOpsOf, gitOpsText } from "./GitOps";
@@ -116,6 +116,8 @@ export interface OptionRow<A extends string = OptionAction> {
   button?: string;
   /** How the row's button names what it changes, for those who hear it out of the grid. */
   name?: string;
+  /** What the setting does or why it has no Edit, in a few words under its value. */
+  note?: string;
   /** A setting that is on or off, switched in its row instead of through a dialog. */
   toggle?: Toggle;
   /** The read the row waits on: shown, loading or failed with a retry, in place of its value. */
@@ -230,6 +232,8 @@ export interface Offered {
   /** What keeps the CSI plugin's newest release or volume snapshots from being switched on. */
   csiProblem?: string | undefined;
   snapshotsProblem?: string | undefined;
+  /** Whether the cluster's class has a management proxy to offer, undefined while unknown. */
+  managementProxy?: boolean | undefined;
   /** The management cluster's release mirror, empty for GitHub, undefined while unknown. */
   releaseMirror?: string | undefined;
   /** The zone an upgrade window naming none runs in, UTC while unknown. */
@@ -266,6 +270,7 @@ export function useOffered(c: Cluster): Offered {
     csiProblem: csi.problem,
     snapshotsProblem: snapshots.problem,
     releaseMirror,
+    managementProxy: classes === undefined ? undefined : hasManagementProxy(classes.find((k) => k.name === c.class)),
   };
 }
 
@@ -377,8 +382,14 @@ export function optionRows<A extends string = never>(
       label: "Address families",
       value: familyLabels[choiceOf(record(c.variables["network"])["ipFamilies"])],
       group: "Network",
+      note: "Fixed at creation",
     },
-    { label: "Pod network", value: clusterCNI(text(c.variables["cni"]), c.distribution), group: "Network" },
+    {
+      label: "Pod network",
+      value: clusterCNI(text(c.variables["cni"]), c.distribution),
+      group: "Network",
+      note: "Fixed at creation",
+    },
     {
       label: "Load balancer",
       value: loadBalancerText(loadBalancerOf(c.variables["loadBalancer"]), c.distribution),
@@ -402,11 +413,11 @@ export function optionRows<A extends string = never>(
       name: "placement",
     },
     {
-      label: "Host outage wait",
+      label: "Wait for node",
       value: graceText(graceOf(c.variables[graceVariable])),
       group: "Nodes",
       action: "hostOutage",
-      name: "the host outage wait",
+      name: "the wait for the node",
     },
     {
       label: "VM ID range",
@@ -485,7 +496,7 @@ export function optionRows<A extends string = never>(
     },
     {
       label: "Egress proxy",
-      value: egressText(egressOf(c.variables["egressProxy"])),
+      value: egressText(egressOf(c.variables["egressProxy"]), offered.managementProxy ?? true),
       group: "Network",
       action: "egressProxy",
       name: "the egress proxy",
@@ -639,7 +650,7 @@ function RowValue<A extends string>({
 }
 
 function OptionLine<A extends string>({
-  row: { label, value, action, button = "Edit", name = label, toggle, read },
+  row: { label, value, note, action, button = "Edit", name = label, toggle, read },
   after,
   at,
 }: {
@@ -652,7 +663,10 @@ function OptionLine<A extends string>({
       <th scope="row">{label}</th>
       <td>
         {read === undefined ? (
-          <RowValue label={label} value={value} toggle={toggle} after={after} at={at} />
+          <>
+            <RowValue label={label} value={value} toggle={toggle} after={after} at={at} />
+            {note !== undefined && <div className="hint">{note}</div>}
+          </>
         ) : (
           <RowRead read={read} />
         )}
@@ -919,16 +933,21 @@ function PodSecurityCheckResult({ check }: { check: PodSecurityCheck }): JSX.Ele
         <p>No running pod would be refused.</p>
       ) : (
         <>
-          <p>{`Refused at the restricted level: ${check.refused.length}`}</p>
-          <ul>
-            {check.refused.slice(0, shownPods).map((p) => (
-              <li key={`${p.namespace}/${p.name}`}>
-                <span className="id">{`${p.namespace}/${p.name}`}</span>
-                <div className="hint">{p.reasons}</div>
-              </li>
-            ))}
-          </ul>
-          {more > 0 && <p className="muted">{`and ${more} more`}</p>}
+          <p>
+            {`${check.refused.length} running ${check.refused.length === 1 ? "pod" : "pods"} would be refused at the restricted level and could not start again.`}
+          </p>
+          <details>
+            <summary>Pods</summary>
+            <ul>
+              {check.refused.slice(0, shownPods).map((p) => (
+                <li key={`${p.namespace}/${p.name}`}>
+                  <span className="id">{`${p.namespace}/${p.name}`}</span>
+                  <div className="hint">{p.reasons}</div>
+                </li>
+              ))}
+            </ul>
+            {more > 0 && <p className="muted">{`and ${more} more`}</p>}
+          </details>
         </>
       )}
     </div>
@@ -1015,7 +1034,6 @@ function PodSecurityDialog({ cluster: c, onClose }: { cluster: Cluster; onClose:
         </>
       }
     >
-      {!cis && <p className="muted">Changing admission replaces the control-plane nodes, one at a time.</p>}
       <PodSecurityFields value={value} onChange={setValue} cis={cis} />
       <ErrorBox message={error} />
     </Dialog>

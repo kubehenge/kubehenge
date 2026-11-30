@@ -76,7 +76,7 @@ function refresh(unmount: () => void): void {
 async function shownOnce(): Promise<() => void> {
   window.history.replaceState(null, "", "/clusters/default/web");
   const { unmount } = render(<App />);
-  const rail = await screen.findByRole("navigation", { name: "Fleet" });
+  const rail = await screen.findByRole("navigation", { name: "Clusters" });
   await within(rail).findByRole("region", { name: "Healthy" });
   return unmount;
 }
@@ -115,7 +115,7 @@ describe("a refresh", () => {
     const health = held();
     serve({ "GET /api/clusters": held().route, "GET /api/fleet/health": health.route });
     render(<App />);
-    const rail = await screen.findByRole("navigation", { name: "Fleet" });
+    const rail = await screen.findByRole("navigation", { name: "Clusters" });
     await expect(within(rail).findByRole("region", { name: "Healthy" })).resolves.toBeInTheDocument();
     expect(rail).toHaveAttribute("aria-busy", "true");
     expect(rail).toHaveClass("rail-stale");
@@ -160,7 +160,7 @@ describe("a refresh", () => {
 
     serve({ "GET /api/fleet/health": { body: [degraded] } });
     render(<App />);
-    const rail = await screen.findByRole("navigation", { name: "Fleet" });
+    const rail = await screen.findByRole("navigation", { name: "Clusters" });
     await within(rail).findByRole("region", { name: "Needs you" });
     await waitFor(() => expect(rail).toHaveAttribute("aria-busy", "false"));
     expect(rail).not.toHaveClass("rail-stale");
@@ -175,7 +175,7 @@ describe("a refresh", () => {
 
     serve({ "GET /api/clusters": held().route, "GET /api/fleet/health": held().route });
     render(<App />);
-    const rail = await screen.findByRole("navigation", { name: "Fleet" });
+    const rail = await screen.findByRole("navigation", { name: "Clusters" });
     expect(within(rail).queryByRole("link", { name: /web/u })).not.toBeInTheDocument();
   });
 
@@ -190,7 +190,7 @@ describe("a refresh", () => {
       "GET /api/fleet/health": held().route,
     });
     render(<App />);
-    const rail = await screen.findByRole("navigation", { name: "Fleet" });
+    const rail = await screen.findByRole("navigation", { name: "Clusters" });
     expect(within(rail).queryByRole("link", { name: /web/u })).not.toBeInTheDocument();
     expect(kept()).toStrictEqual([]);
   });

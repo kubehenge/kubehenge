@@ -126,7 +126,7 @@ describe("waiting add-on changes", () => {
     expect(within(block).queryByRole("button", { name: "Apply now" })).not.toBeInTheDocument();
   });
 
-  it("lists them in the Upgrade dialog, which applies them too", async () => {
+  it("leaves them out of the Upgrade dialog, which holds only the upgrade", async () => {
     window.history.replaceState(null, "", "/clusters/default/web");
     const calls = fakeServer({
       ...session,
@@ -138,11 +138,8 @@ describe("waiting add-on changes", () => {
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Upgrade" }));
     const dialog = await screen.findByRole("dialog", { name: "Upgrade web" });
-    const block = within(dialog).getByRole("group", { name: "Add-on changes" });
-    expect(within(block).getByText("monitoring: kube-prometheus-stack 70.0.0 to 71.0.0")).toBeInTheDocument();
-    await user.click(within(block).getByRole("button", { name: "Apply now" }));
-    await waitFor(() => expect(calls.map((c) => c.key)).toContain(`POST ${applyPath}`));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(within(dialog).queryByRole("group", { name: "Add-on changes" })).not.toBeInTheDocument();
+    expect(calls.map((c) => c.key)).not.toContain(`POST ${applyPath}`);
   });
 
   it("leaves the Upgrade dialog without the list when nothing waits", async () => {
@@ -215,7 +212,7 @@ describe("the add-on conditions", () => {
     // The date and time follow the browser's locale and clock, so only what is left out is fixed: the
     // year and the seconds.
     const { reason } = standing(held);
-    expect(reason).toMatch(/^Add-on changes \S/u);
+    expect(reason).toMatch(/^Add-ons update \S/u);
     expect(reason).not.toContain(opens.slice(0, 4));
     expect(reason).not.toMatch(/\d:\d{2}:\d{2}/u);
   });
@@ -319,7 +316,6 @@ describe("add-on installs of a new cluster", () => {
     const podSecurity = within(screen.getByRole("group", { name: "Pod security" }));
     await user.type(podSecurity.getByLabelText("Namespace labels"), "team=payments{Enter}env = prod");
     await user.click(screen.getByRole("button", { name: "Next" }));
-    await user.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByText("team=payments, env=prod")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Create" })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: "Create" }));
@@ -348,7 +344,6 @@ describe("add-on installs of a new cluster", () => {
     const next = async (): Promise<void> => user.click(screen.getByRole("button", { name: "Next" }));
     await next();
     await next();
-    await next();
     await waitFor(() => expect(screen.getByRole("button", { name: "Create and wait" })).toBeEnabled());
   });
 
@@ -358,7 +353,6 @@ describe("add-on installs of a new cluster", () => {
     render(<App />);
     await toAddOns(user);
     expect(screen.queryByRole("checkbox", { name: "Use existing cert-manager" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Create" })).toBeEnabled());

@@ -3,7 +3,7 @@ import { useEffect, useState, type JSX } from "react";
 import { api } from "./api";
 import { PlanSteps, restoreState } from "./EtcdSnapshots";
 import type { Cluster, Condition, ControlPlaneRecovery } from "./types";
-import { Dialog, ErrorBox, Field, Status, age, errorMessage, filled, Said, sentence } from "./ui";
+import { dateTime, Dialog, ErrorBox, Field, Status, age, errorMessage, filled, Said, sentence } from "./ui";
 
 /** The condition Kubehenge's controller sets on a cluster whose only control plane's roll stalled. */
 export const rollStalledCondition = "ControlPlaneRollStalled";
@@ -197,7 +197,7 @@ export function RecoveryState({ cluster: c }: { cluster: Cluster }): JSX.Element
         <span className="muted" title={r.message}>
           {" "}
           {done && `kept ${r.machine ?? "a control plane"}, `}
-          {new Date(r.finished ?? r.started).toLocaleString()}
+          {dateTime(r.finished ?? r.started)}
           {filled(r.by) && `, by ${r.by}`}
         </span>
         {r.phase === "Failed" && filled(r.message) && (

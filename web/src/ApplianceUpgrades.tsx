@@ -4,9 +4,11 @@ import { api } from "./api";
 import { AutomaticManagement } from "./ManagementUpgrade";
 import type { UpgradePolicy, Upgrades } from "./types";
 import {
+  dateTime,
   Detail,
   Dialog,
   ErrorBox,
+  ErrorText,
   Field,
   browserZone,
   errorMessage,
@@ -57,7 +59,13 @@ export function ApplianceUpgrades(): JSX.Element {
     return (
       <div className="box">
         <h3>Kubehenge</h3>
-        {read.errorStatus === httpNotFound ? <ErrorBox message={error} /> : <ReadError read={read} />}
+        {read.errorStatus === httpNotFound ? (
+          <p className="muted">
+            <ErrorText message={error ?? ""} />
+          </p>
+        ) : (
+          <ReadError read={read} />
+        )}
         {!filled(error) && <Skeleton rows={2} />}
       </div>
     );
@@ -173,7 +181,7 @@ function Releases({ upgrades: u }: { upgrades: Upgrades }): JSX.Element {
         <>
           <dt>Last upgrade</dt>
           <dd>
-            {lastUpgrade(s)} <span className="muted">{new Date(s.time).toLocaleString()}</span>
+            {lastUpgrade(s)} <span className="muted">{dateTime(s.time)}</span>
             {s.state === "failed" && filled(s.error) && (
               <Detail>{s.error.replace(/; rolled back to [^;]*$/u, "")}</Detail>
             )}

@@ -8,7 +8,6 @@ const steps = [
   ["Machines", "Storage"],
   ["Add-ons", "Install Headlamp"],
   ["Policies", "Pod security"],
-  ["Identity providers", "No identity providers"],
 ] as const;
 
 // What the wizard sends for a copy of ci named fresh: the name, the version and the 3 workers the
@@ -33,7 +32,7 @@ const freshCluster = {
     controlPlaneMachine: { cores: 4, memoryMiB: 8192, diskGiB: 40 },
     workerMachine: { cores: 4, memoryMiB: 16_384, diskGiB: 80 },
     nodeOS: { family: "almalinux", release: "10" },
-    firewall: { enabled: false },
+    firewall: { enabled: true },
     cni: "cilium",
     headlamp: { enabled: true },
     backups: {
@@ -62,7 +61,7 @@ const stepButton = (page: Page, name: string): ReturnType<Page["getByRole"]> =>
 test("is refused a name that is in use on the first step", async ({ page }) => {
   await page.goto("/clusters/new");
   await page.getByLabel("Name", { exact: true }).fill("web");
-  await page.getByLabel("Distribution").selectOption({ label: "k3s" });
+  await page.getByLabel("Distribution", { exact: true }).selectOption({ label: "k3s" });
   await expect(page.getByText("web is in use. Enter another name.")).toBeVisible();
 
   await page.getByRole("button", { name: "Next" }).click();
@@ -82,6 +81,8 @@ test("creates a cluster through each step to the confirmation", async ({ page, p
     await page.getByRole("button", { name: "Next" }).click();
     await expect(stepButton(page, step)).toHaveAttribute("aria-current", "step");
     await expect(page.getByText(shows).first()).toBeVisible();
+    // Each step opens with the card's heading in view.
+    await expect(page.getByRole("heading", { name: "Create cluster" })).toBeInViewport();
     if (step === "Network") {
       // Next holds until the free addresses are in and the API address is picked.
       await expect(page.getByLabel("API address")).toHaveValue("10.20.70.61");
@@ -94,8 +95,7 @@ test("creates a cluster through each step to the confirmation", async ({ page, p
   expect(await written(dryRun)).toEqual(freshCluster);
 
   const summary = page.locator(".wizard-body");
-  await expect(summary.getByText("API server")).toBeVisible();
-  await expect(summary.getByText("Accepts it")).toBeVisible();
+  await expect(summary.getByText("Valid", { exact: true })).toBeVisible();
   for (const [label, value] of [
     ["Name", "fresh"],
     ["Distribution", "k3s"],

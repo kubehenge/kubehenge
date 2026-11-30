@@ -55,7 +55,7 @@ chart_users='management-cluster appliance'
 # Tests the nightly run adds to --all. tls-inspection is the appliance's test behind TLS inspection,
 # for the code that handles a proxy or a Site CA: one lane more than --all's, which waits for a runner
 # behind the others. The nightly run adds its workload half (nightly.sh).
-nightly='management-cluster-upgrade rancher control-plane-ha two-nodes appliance-upgrade tls-inspection'
+nightly='management-cluster-upgrade rancher control-plane-ha two-nodes appliance-upgrade management-grow tls-inspection'
 tls_lane='appliance+tls-inspection'
 # Tests that share a lane, one after the other on its runner, which keeps a pull request at 20 lanes,
 # as many as a run's jobs at once. Each pair ends within the longest lane, and the first test leaves
@@ -141,6 +141,7 @@ need=
         test/e2e/ci/nightly.sh | test/e2e/ci/scope.sh | test/unit/*) ;;
         test/e2e/management-cluster-upgrade.sh) need="${need} management-cluster-upgrade" ;;
         test/e2e/appliance-upgrade.sh) need="${need} appliance-upgrade" ;;
+        test/e2e/management-grow.sh) need="${need} management-grow" ;;
         test/e2e/rancher.sh) need="${need} rancher" ;;
         test/e2e/control-plane-ha.sh) need="${need} control-plane-ha" ;;
         test/e2e/two-nodes.sh | test/e2e/ci/second-node.sh) need="${need} two-nodes" ;;

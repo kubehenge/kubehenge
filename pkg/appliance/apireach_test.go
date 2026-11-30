@@ -33,7 +33,7 @@ func firewalled() *Inventory {
 
 func TestPreflightNamesManagementAddressesTheNodesFirewallWouldCutOff(t *testing.T) {
 	t.Parallel()
-	s := settings("pve1")
+	s := bucketed("pve1")
 	s.NodeAddresses = []string{"10.1.0.11/24"}
 	inv := firewalled()
 	inv.Route.Sources = addrs("10.2.0.4")
@@ -43,7 +43,7 @@ func TestPreflightNamesManagementAddressesTheNodesFirewallWouldCutOff(t *testing
 
 func TestPreflightAcceptsAddressesTheIPSetManagementHolds(t *testing.T) {
 	t.Parallel()
-	s := settings("pve1")
+	s := bucketed("pve1")
 	s.NodeAddresses = []string{"10.1.0.11/24"}
 	inv := firewalled()
 	inv.APIReach.Management = []pve.IPSetEntry{{CIDR: "10.1.0.0/24"}}
@@ -54,7 +54,7 @@ func TestPreflightAcceptsAddressesTheIPSetManagementHolds(t *testing.T) {
 
 func TestPreflightLeavesAFirewallThatIsOffAlone(t *testing.T) {
 	t.Parallel()
-	s := settings("pve1")
+	s := bucketed("pve1")
 	s.NodeAddresses = []string{"10.1.0.11/24"}
 	inv := firewalled()
 	inv.APIReach.Enabled = false
@@ -69,7 +69,7 @@ func TestPreflightLeavesAFirewallThatIsOffAlone(t *testing.T) {
 
 func TestPreflightIgnoresAGlobalIPv6AddressThatDoesNotReachAnIPv4Endpoint(t *testing.T) {
 	t.Parallel()
-	s := settings("pve1")
+	s := bucketed("pve1")
 	s.NodeAddressesIPv6 = []string{"2001:db8:9::11/64"}
 	inv := firewalled()
 	// The appliance has a global IPv6 address too, but the kernel sends to the endpoint from IPv4.
@@ -80,7 +80,7 @@ func TestPreflightIgnoresAGlobalIPv6AddressThatDoesNotReachAnIPv4Endpoint(t *tes
 
 func TestPreflightChecksIPv6AddressesTowardsAnIPv6Endpoint(t *testing.T) {
 	t.Parallel()
-	s := settings("pve1")
+	s := bucketed("pve1")
 	s.NodeAddressesIPv6 = []string{"2001:db8:9::11/64"}
 	inv := firewalled()
 	inv.APIReach.Nodes[0] = pve.NodeReach{
@@ -94,7 +94,7 @@ func TestPreflightChecksIPv6AddressesTowardsAnIPv6Endpoint(t *testing.T) {
 
 func TestPreflightChecksBothFamiliesOfAHostNameThatResolvesToBoth(t *testing.T) {
 	t.Parallel()
-	s := settings("pve1")
+	s := bucketed("pve1")
 	s.NodeAddresses = []string{"10.1.0.11/24"}
 	s.NodeAddressesIPv6 = []string{"2001:db8:9::11/64"}
 	inv := firewalled()
@@ -107,7 +107,7 @@ func TestPreflightChecksBothFamiliesOfAHostNameThatResolvesToBoth(t *testing.T) 
 
 func TestPreflightWarnsWhenTheLocalNetworkCannotBeTold(t *testing.T) {
 	t.Parallel()
-	s := settings("pve1")
+	s := bucketed("pve1")
 	inv := firewalled()
 	inv.APIReach.Nodes[0].Interfaces = nil
 	inv.Route.Sources = addrs("10.2.0.4")

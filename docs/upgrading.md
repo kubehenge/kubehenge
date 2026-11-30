@@ -311,7 +311,7 @@ Three things apply at once, window or not:
 
 While changes wait, the cluster has the condition `AddonChangesPending`. The annotation `kubehenge.dev/addon-changes` lists each add-on with its chart, the version it runs and the version it moves to. The cluster's page and the Upgrade dialog show the same list.
 
-A security fix to an add-on waits for the window like a Kubernetes patch does. **Apply now** in the dialog or on the cluster's page, and `kubehenge cluster apply-addon-changes`, apply the waiting changes at once. So does the annotation:
+A security fix to an add-on waits for the window like a Kubernetes patch does. **Apply now** on the cluster's page, and `kubehenge cluster apply-addon-changes`, apply the waiting changes at once. So does the annotation:
 
 ```sh
 kubehenge cluster apply-addon-changes <name>
@@ -398,7 +398,7 @@ Administrators change the certificate with no shell and no restart, under Admini
 - **Proxmox VE CA** gives the node command above, since that CA's key stays on the node.
 - **Appliance CA** signs one by the [appliance's own CA](#the-appliances-own-ca).
 - **Self-signed** makes a certificate for the names and addresses of the one now served and for the public address, valid for 824 days.
-- **Installer's** serves the installer's again.
+- **Installer certificate** serves the installer's again.
 
 #### From the command line
 

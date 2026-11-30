@@ -22,6 +22,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/retry"
+	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -116,6 +117,17 @@ type classView struct {
 	// ReleaseMirror is the management cluster's release mirror, which the class's nodes download
 	// from unless a cluster names its own. Empty for GitHub, or for a class without the variable.
 	ReleaseMirror string `json:"releaseMirror,omitempty"`
+	// SearchDomains and RegistryMirrors are the appliance's site settings, which a new cluster starts
+	// from. SiteCA says the nodes of a cluster that sets no trustedCAs trust the site CA.
+	SearchDomains   []string     `json:"searchDomains,omitempty"`
+	RegistryMirrors []siteMirror `json:"registryMirrors,omitempty"`
+	SiteCA          bool         `json:"siteCA,omitempty"`
+}
+
+// siteMirror is a registry mirror of the appliance's settings, as a cluster's registryMirrors variable holds it.
+type siteMirror struct {
+	Registry  string   `json:"registry"`
+	Endpoints []string `json:"endpoints"`
 }
 
 // releaseMirrorVariable is the variable of a cluster's own release mirror.
@@ -202,6 +214,7 @@ func (s *Server) classView(ctx context.Context, c *clusterv1.ClusterClass, dist 
 			v.ReleaseMirror = s.PinChecks.DefaultMirror().URL
 		}
 	}
+	s.siteDefaults(&v)
 	for k, val := range c.Annotations {
 		// A site time zone the controller cannot read leaves schedules in UTC, so the interface is not
 		// given it either.
@@ -218,6 +231,28 @@ func (s *Server) classView(ctx context.Context, c *clusterv1.ClusterClass, dist 
 	return v
 }
 
+// siteDefaults gives the class view the appliance's search domains, and the registry mirrors and site
+// CA where the class has the variables that take them.
+func (s *Server) siteDefaults(v *classView) {
+	if s.Appliance == nil {
+		return
+	}
+	saved := s.Appliance.SavedSettings()
+	if saved == nil {
+		return
+	}
+	v.SearchDomains = saved.SearchDomains
+	has := func(name string) bool {
+		return slices.ContainsFunc(v.Variables, func(cv classVariable) bool { return cv.Name == name })
+	}
+	if has("registryMirrors") {
+		for _, registry := range slices.Sorted(maps.Keys(saved.RegistryMirrors)) {
+			v.RegistryMirrors = append(v.RegistryMirrors, siteMirror{Registry: registry, Endpoints: saved.RegistryMirrors[registry]})
+		}
+	}
+	v.SiteCA = saved.SiteCA != "" && has("trustedCAs")
+}
+
 // distribution is the distribution one of Kubehenge's classes builds, by its name.
 func distribution(class string) (string, bool) {
 	d, ok := strings.CutPrefix(class, provisioner.ClassPrefix)
@@ -228,15 +263,20 @@ func distribution(class string) (string, bool) {
 }
 
 type clusterView struct {
-	Namespace    string                     `json:"namespace"`
-	Name         string                     `json:"name"`
-	Class        string                     `json:"class"`
-	Distribution string                     `json:"distribution"`
-	Version      string                     `json:"version"`
-	Created      time.Time                  `json:"created"`
-	CreatedBy    string                     `json:"createdBy,omitempty"`
-	AutoUpgraded string                     `json:"autoUpgraded,omitempty"`
-	Deleting     bool                       `json:"deleting"`
+	Namespace    string `json:"namespace"`
+	Name         string `json:"name"`
+	Class        string `json:"class"`
+	Distribution string `json:"distribution"`
+	Version      string `json:"version"`
+	// Running is the version the cluster runs now, while it upgrades to Version.
+	Running      string    `json:"running,omitempty"`
+	Created      time.Time `json:"created"`
+	CreatedBy    string    `json:"createdBy,omitempty"`
+	AutoUpgraded string    `json:"autoUpgraded,omitempty"`
+	Deleting     bool      `json:"deleting"`
+	// Paused is whether Cluster API has stopped reconciling the cluster, so that nothing upgrades,
+	// renews certificates or replaces machines.
+	Paused       bool                       `json:"paused"`
 	Phase        string                     `json:"phase"`
 	Available    bool                       `json:"available"`
 	Conditions   []conditionView            `json:"conditions"`
@@ -351,7 +391,9 @@ type replicasView struct {
 }
 
 type workerPoolView struct {
-	Name     string `json:"name"`
+	Name string `json:"name"`
+	// Label is the name the interface shows, such as Workers for the default pool.
+	Label    string `json:"label"`
 	Class    string `json:"class"`
 	Replicas int32  `json:"replicas"`
 	// Autoscaling is set for a pool the cluster autoscaler sizes, whose replicas are then the
@@ -417,6 +459,16 @@ type machineView struct {
 
 // view describes a cluster to a user with privs on its pool. The interface changes clusters only in
 // the namespaces it manages, so elsewhere nothing is allowed whatever the privileges.
+// runningVersion is the version a cluster still runs while it upgrades, when the change that
+// started the upgrade says it.
+func runningVersion(c *clusterv1.Cluster) string {
+	if !provisioner.UpgradeRunning(c) {
+		return ""
+	}
+	rec, _ := changeOf(c)
+	return rec.From
+}
+
 func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, managed managedNamespaces) clusterView {
 	ours := managed.has(c.Namespace)
 	dist, _ := distribution(c.Spec.Topology.ClassRef.Name)
@@ -427,6 +479,7 @@ func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, m
 		Distribution: dist,
 		Version:      c.Spec.Topology.Version,
 		Generation:   c.Generation,
+		Paused:       ptr.Deref(c.Spec.Paused, false),
 		Created:      c.CreationTimestamp.Time,
 		CreatedBy:    c.Annotations[createdBy],
 		AutoUpgraded: c.Annotations[autoUpgraded],
@@ -451,6 +504,7 @@ func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, m
 	}
 	v.AddonChanges = addonChangesOf(c)
 	v.Etcd = etcdStatusView(c)
+	v.Running = runningVersion(c)
 	if e := c.Spec.ControlPlaneEndpoint; e.Host != "" {
 		v.Endpoint = e.Host
 		if e.Port != 0 {
@@ -465,7 +519,10 @@ func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, m
 	v.ControllerError, v.Stalled = controllerError(c), stalled(c)
 	if cp := c.Status.ControlPlane; cp != nil {
 		v.ControlPlane = replicas(cp.DesiredReplicas, cp.ReadyReplicas, cp.AvailableReplicas, cp.UpToDateReplicas)
-	} else if r := c.Spec.Topology.ControlPlane.Replicas; r != nil {
+	}
+	// What the spec asks for is what the cluster is to have, so that a plan shows the change it makes
+	// before the status follows.
+	if r := c.Spec.Topology.ControlPlane.Replicas; r != nil {
 		v.ControlPlane.Desired = *r
 	}
 	if ws := c.Status.Workers; ws != nil {
@@ -505,6 +562,10 @@ func workerPoolsOf(c *clusterv1.Cluster) []workerPoolView {
 			wp.Nodes = json.RawMessage(md.Variables.Overrides[i].Value.Raw)
 		}
 		pools = append(pools, wp)
+	}
+	names := provisioner.TopologyPools(c)
+	for i := range pools {
+		pools[i].Label = provisioner.PoolLabel(pools[i].Name, names)
 	}
 	return pools
 }
@@ -1241,6 +1302,8 @@ func installsRancher(raw json.RawMessage) bool {
 type changeRequest struct {
 	Version              *string `json:"version"`
 	ControlPlaneReplicas *int32  `json:"controlPlaneReplicas"`
+	// Paused stops Cluster API reconciling the cluster, or resumes it.
+	Paused *bool `json:"paused"`
 	// WorkerPools sets the replicas of worker pools by name.
 	WorkerPools map[string]int32 `json:"workerPools"`
 	// Autoscaling switches the cluster autoscaler on for worker pools by name, or off with null.
@@ -1369,13 +1432,22 @@ func unchangedSince(w http.ResponseWriter, r *http.Request, c *clusterv1.Cluster
 }
 
 func (s *Server) changeCluster(w http.ResponseWriter, r *http.Request, u user) {
+	var settings []string
 	ch, ok := s.writeChange(r.Context(), w, r, u, func(ctx context.Context, ch *changed) error {
 		changes, err := plannedOf(ctx, u, ch)
 		if err != nil {
 			return err
 		}
+		settings = settings[:0]
+		for _, change := range changes {
+			settings = append(settings, camelWords(change.Setting))
+		}
 		if len(changes) > 0 {
-			recordChange(ch.c, u.ticket.Username, s.now(), changes)
+			from := ""
+			if ch.before != nil && ch.before.Spec.Topology.Version != ch.c.Spec.Topology.Version {
+				from = ch.before.Spec.Topology.Version
+			}
+			recordChange(ch.c, u.ticket.Username, from, s.now(), changes)
 		}
 		return u.kube.Update(ctx, ch.c)
 	})
@@ -1383,7 +1455,7 @@ func (s *Server) changeCluster(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	c, access := ch.c, ch.access
-	s.Log.InfoContext(r.Context(), "changed cluster", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name)
+	s.Log.InfoContext(r.Context(), "changed cluster", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "settings", strings.Join(settings, ", "))
 	writeJSON(w, http.StatusOK, s.view(c, access.path, access.held, u.namespaces))
 }
 
@@ -1401,6 +1473,9 @@ func applyTopology(c *clusterv1.Cluster, req *changeRequest) string {
 			return provisioner.ControlPlaneRule
 		}
 		c.Spec.Topology.ControlPlane.Replicas = req.ControlPlaneReplicas
+	}
+	if req.Paused != nil {
+		c.Spec.Paused = req.Paused
 	}
 	for name, n := range req.WorkerPools {
 		if !provisioner.ValidWorkers(n) {
@@ -1421,6 +1496,9 @@ func checkUpgrade(c *clusterv1.Cluster, version string) string {
 	dist, _ := distribution(c.Spec.Topology.ClassRef.Name)
 	if msg := provisioner.VersionRule(templates.Distribution(dist), version); msg != "" {
 		return msg
+	}
+	if version != c.Spec.Topology.Version && provisioner.UpgradeRunning(c) {
+		return provisioner.UpgradeRunningRule
 	}
 	return provisioner.UpgradeRule(c.Spec.Topology.Version, version)
 }
@@ -1598,7 +1676,7 @@ func (s *Server) kubeconfig(w http.ResponseWriter, r *http.Request, u user) {
 	secret := &corev1.Secret{}
 	if err := u.kube.Get(r.Context(), client.ObjectKey{Namespace: c.Namespace, Name: c.Name + "-kubeconfig"}, secret); err != nil {
 		if apierrors.IsNotFound(err) {
-			writeError(w, http.StatusConflict, "the cluster has no kubeconfig yet")
+			writeError(w, http.StatusConflict, "the cluster is not ready yet")
 			return
 		}
 		s.kubeError(w, r, err)

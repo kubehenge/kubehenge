@@ -11,6 +11,7 @@ import type {
   InterfaceCertificateSource,
 } from "./types";
 import {
+  dateOnly,
   Dialog,
   ErrorBox,
   Field,
@@ -38,7 +39,7 @@ const sources: Record<InterfaceCertificateSource, string> = {
   acme: "ACME",
 };
 
-const dateOf = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { dateStyle: "long" });
+const dateOf = (iso: string): string => dateOnly(iso);
 
 /** daysText says how long a certificate has, from its last valid day. */
 function daysText(notAfter: string): string {
@@ -68,6 +69,11 @@ function dnsNameOf(url: string | undefined): string | undefined {
   return host.includes(":") || !/[a-z]/iu.test(host) ? undefined : host;
 }
 
+/** commonName is the CN of a distinguished name, or the name as given when it has none. */
+function commonName(dn: string): string {
+  return /(?:^|,)\s*CN=(?<name>[^,]+)/iu.exec(dn)?.groups?.["name"]?.trim() ?? dn;
+}
+
 /** Warnings are the facts about a certificate that an administrator has to act on, one line each. */
 function Warnings({ c }: { c: Certificate }): JSX.Element | null {
   const ends = new Date(c.notAfter);
@@ -77,7 +83,7 @@ function Warnings({ c }: { c: Certificate }): JSX.Element | null {
       (days < 0 ? `Expired on ${dateOf(c.notAfter)}` : `Expires in ${days === 0 ? "under a day" : `${days} days`}`),
     c.incomplete && `Chain incomplete: missing ${c.missingIssuer ?? "an issuer"}`,
     c.selfSigned && "Self-signed, so browsers warn",
-    filled(c.trustedBy) && `Browsers warn unless they trust ${c.trustedBy}`,
+    filled(c.trustedBy) && `Browsers warn unless they trust ${commonName(c.trustedBy)}. Install that CA in them.`,
     c.publicNameResolves === false && `${hostOf(c.publicURL ?? "")} does not resolve to this appliance`,
     c.publicNameCovered === false && `Not valid for ${hostOf(c.publicURL ?? "")}, so browsers warn`,
     filled(c.notServed) && `Stored certificate not served: ${c.notServed}`,
@@ -378,7 +384,8 @@ function OnNode(): JSX.Element {
   return (
     <>
       <p>
-        Run this on the Proxmox VE node: <code className="said">{command}</code>
+        Run this in the folder of the installer on the Proxmox VE node that runs the appliance:{" "}
+        <code className="said">{command}</code>
       </p>
       <div className="actions">
         <Copy text={command} label="Copy command" />
@@ -612,7 +619,7 @@ const ways: { id: WayId; label: string; body: (p: WayProps) => JSX.Element }[] =
         busyAction="Signing…"
         title="Use appliance CA"
         effects={[
-          "Browsers accept the certificate once they trust the appliance CA, which signs only for this appliance's names and addresses.",
+          "Signs with the appliance CA, valid only for this appliance's names. Browsers accept it once they trust that CA.",
           p.acme !== undefined && acmeRemoved,
         ]}
         call={api.signInterfaceCertificateByApplianceCA}
@@ -629,14 +636,17 @@ const ways: { id: WayId; label: string; body: (p: WayProps) => JSX.Element }[] =
         action="Make self-signed"
         busyAction="Making…"
         title="Make self-signed certificate"
-        effects={["Browsers warn about a self-signed certificate.", p.acme !== undefined && acmeRemoved]}
+        effects={[
+          "Makes a certificate the appliance signs itself. Browsers warn about it.",
+          p.acme !== undefined && acmeRemoved,
+        ]}
         call={api.makeInterfaceCertificateSelfSigned}
       />
     ),
   },
   {
     id: "installer",
-    label: "Installer's",
+    label: "Installer certificate",
     body: (p) => (
       <Confirmed
         way={p}
@@ -645,7 +655,7 @@ const ways: { id: WayId; label: string; body: (p: WayProps) => JSX.Element }[] =
         busyAction="Switching…"
         title="Use installer's certificate"
         effects={[
-          "The installer's certificate replaces the current one.",
+          "Goes back to the certificate the installer made, which replaces the current one.",
           p.hasCA && "The appliance CA and its key are deleted.",
           p.acme !== undefined && acmeRemoved,
         ]}

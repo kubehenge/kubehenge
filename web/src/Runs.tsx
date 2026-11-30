@@ -2,11 +2,11 @@ import type { JSX } from "react";
 
 import { adminPath, type AdminView } from "./admin-views";
 import { clusterPath, type View } from "./cluster-paths";
-import { ranked, useFleet, type Fleet, type Standing } from "./fleet";
+import { ranked, useClusterLabel, useFleet, type Fleet, type Standing } from "./fleet";
 import { settingLabel } from "./plan-rows";
 import { Link } from "./router";
 import type { RunInfo } from "./types";
-import { age, filled, ReadError, unknownCount } from "./ui";
+import { age, filled, ReadError, shortVersion, unknownCount } from "./ui";
 
 /**
  * Where a run stands in the column: under way, under way but stopped coming, failed and waiting for
@@ -65,6 +65,9 @@ export function runTitle(r: RunInfo): string {
   if (r.kind !== "change" || (r.settings ?? []).length === 0) {
     return r.what;
   }
+  if (r.to !== undefined) {
+    return `Upgrade Kubernetes to ${shortVersion(r.to)}`;
+  }
   return `Change ${(r.settings ?? []).map((x) => settingLabel(x)).join(", ")}`;
 }
 
@@ -114,17 +117,14 @@ const stateOf: Record<RunInfo["state"], Standing["state"]> = {
   succeeded: "ok",
 };
 
-const shownName = (namespace: string, name: string): string =>
-  namespace === "default" ? name : `${namespace}/${name}`;
-
-function fromServer(r: RunInfo): Run {
+function fromServer(r: RunInfo, label: (c: { namespace: string; name: string }) => string): Run {
   const ns = r.namespace ?? "";
   const cluster = r.cluster ?? "";
   const onCluster = cluster !== "";
   return {
     key: r.id,
     group: groupOf[r.state],
-    title: onCluster ? shownName(ns, cluster) : (applianceTitles[r.kind] ?? "Appliance"),
+    title: onCluster ? label({ namespace: ns, name: cluster }) : (applianceTitles[r.kind] ?? "Appliance"),
     what: described(r),
     ...(r.state === "running" && r.phase !== undefined && { phase: r.phase }),
     state: stateOf[r.state],
@@ -138,6 +138,7 @@ function fromServer(r: RunInfo): Run {
  */
 export function useRuns(): Run[] {
   const fleet = useFleet();
+  const label = useClusterLabel();
   const runs = fleet?.runs ?? [];
   // A change made here is followed by its own run. The fleet's standing says the same in less.
   const followed = new Set(
@@ -155,14 +156,14 @@ export function useRuns(): Run[] {
       const run: Run = {
         key: `${c.namespace}/${c.name}`,
         group: filled(c.stalled) ? "stalled" : "running",
-        title: shownName(c.namespace, c.name),
+        title: label(c),
         what: s.reason,
         state: s.state,
         to: clusterPath(c.namespace, c.name, s.view),
       };
       return run;
     });
-  return [...changes, ...runs.map((r) => fromServer(r))];
+  return [...changes, ...runs.map((r) => fromServer(r, label))];
 }
 
 /** hasRuns tells whether the runs panel has anything to show: runs, or why they were not read. */

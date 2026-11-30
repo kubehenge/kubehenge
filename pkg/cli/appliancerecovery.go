@@ -65,9 +65,8 @@ func (o *applianceOptions) importCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "import FILE",
 		Short: "Restore the appliance's state from an export, in a new appliance",
-		Long: `Restore the appliance's state from an export made by "kubehenge appliance export". Run it in a new
-appliance that has no management cluster. Then restore the management cluster's etcd from a snapshot
-with "kubehenge appliance etcd-backups restore", and apply the settings once to sign the interface in.`,
+		Long: `Restore the appliance's state from an export of "kubehenge appliance export", in a new appliance.
+Then restore the management cluster from an etcd snapshot and apply the settings once.`,
 		Args: argsSay(cobra.ExactArgs(1), "give the export file"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			export, err := secretFrom(exportFile, "KUBEHENGE_EXPORT_PASSPHRASE")

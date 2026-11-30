@@ -4,6 +4,142 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 ## [Unreleased]
 
+## [0.5.10] - 2026-11-29
+
+### Highlights
+
+- **Plainer for first-time users:** the setup, the create wizard, the help texts and the labels say what a setting does in Proxmox VE's words.
+- **Setup fills in more:** node count, addresses, time servers, time zone and template build network start from what Proxmox VE answers. A **Review** step comes before **Create management cluster**.
+- **Pause, resume and cancel:** a cluster can be paused and resumed, and a management cluster apply or removal can be cancelled and carried on later.
+- **Clearer health and errors:** warnings name what needs attention, a run that cannot reach a node says why, and logs can be copied or downloaded for a bug report.
+- **Dependencies updated:** Talos v1.14.7 and the newest releases of the tools and libraries Kubehenge builds with.
+
+### Added
+
+- **Version:** the top bar shows the running version, with the newest release the appliance can upgrade to when there is one.
+- **Cancel**, or `kubehenge appliance cancel`, stops the management cluster's apply or removal under way. Applying again carries on from the saved state.
+- **Copy log** and **Download log** on a run's progress and on a failed run, for a bug report.
+- **Setup:** under the site CA's row, it lists the appliance, the management nodes and the workload clusters, each with a state such as "In use" or "From the next apply".
+- **Setup status:** it and `kubehenge appliance status` name a management node that refused a host's certificate in the last failed run, such as the TUF repository behind a TLS-inspecting proxy.
+- **Management cluster runs:** a run that cannot reach a node names its address and what it saw: refused, no route, or no answer ([troubleshooting.md](troubleshooting.md#setting-up-the-management-cluster-fails)).
+- **Backups:** the setup check and `kubehenge appliance etcd-backups` warn that one node's loss can lose every backup without a bucket. The installer warns when backups go to a node's own storage.
+- **`kubehenge cluster pause`, `resume`:** a cluster can be paused and resumed. A cluster shows Pause or Resume, also in the command palette.
+
+### Changed
+
+- **Setup:** it no longer asks for cluster namespaces. Set extra ones with the module's `extra_cluster_namespaces`.
+- **Setup nodes:** the wizard asks for the node count (1, 3 or 5) and gives each node its own address row, filled with free addresses. A last **Review** step lists nodes, storages and addresses.
+- **Setup defaults:** the template build's address, gateway and DNS servers start from the network answers, and the time zone from the Proxmox VE node's.
+- **Time servers:** setup fills them from the Proxmox VE node's chrony servers, read at install and upgrade. A node with only Debian's pools keeps Talos's default.
+- **Setup steps:** each step opens at its top with its heading focused, in the create wizard too. Next and Back keep the step tabs in view, and the first step has no Back.
+- **Setup start:** **Set up Kubehenge** comes before **Restore from an export**.
+- **Setup fields:** the MTU, search domains and node address fields show no placeholder that looks like a value already set.
+- **Setup hints:** bare "Optional" hints and "(default)" suffixes are gone, and the backup volume is named once under **Backup targets**.
+- **Setup choices:** they read **Label nodes' HA rules** and **Explain failed joins**, and each hint names the privilege after the effect.
+- **Setup checks:** a storage's fault shows beside its field and a storage is listed once. The warning that management VMs share Proxmox VE nodes shows on Placement.
+- **Setup network:** after the gateway changes, the node address hint follows it and a DNS server outside the new network gets a warning. The API address shows its error or its hint, not both.
+- **Template refresh:** it runs in the site time zone, not UTC, also for settings sent through the CLI or a file. The zone is typed, with the known zones as suggestions, and others are refused.
+- **kubectl changes** is on by default, so Activity lists changes made with kubectl. Untick it to turn it off.
+- **Installer:** it uses the whole width of a wide terminal, so a long network line no longer wraps.
+- **Wide screens:** the wizards and settings pages use a wider frame with short fields in two columns. The wizard card ends at the same right edge as other pages.
+- **Help texts:** the "?" texts in the setup and cluster forms say what a setting does, without Cluster API or Kubernetes internals.
+- **Labels:** **Wait for node**, **Multiqueue** and **Announce protocol** replace the old names, in Proxmox VE's words. API fields are unchanged.
+- **Cluster health:** a crash-looping application pod no longer turns a cluster Degraded while its nodes, control plane and add-ons are ready. The pod stays listed under what needs attention.
+- **Cluster warnings:** a cluster with no machine health checks, or most of its control plane on one Proxmox VE node, shows a warning and reads Degraded.
+- **Health:** alerts and messages about a token's certificate, a missing privilege or etcd members not checked lately read in plain words. The alert's own name is behind Details.
+- **Health details:** the control plane's and the cluster's raw conditions stay behind Details. Rows with no start time read "Ongoing", and a waiting automatic upgrade reads "Automatic upgrade waiting".
+- **Administration, Management cluster:** saved settings are grouped as the setup form groups them and show every setting. Backup targets link to Backups.
+- **Management cluster status:** Ready for reboot reads "Some wait" while a node waits, and the Proxmox VE API line reads "Nodes not reachable" while a node does not answer.
+- **Backups tab:** a cluster with no backup keys says "No snapshots yet", not an error chain.
+- **Backups:** they are named by when and how they were taken, and "Deleted on" reads "Expires". A backup that cannot run gives one reason, not a stack.
+- **Backup schedule:** Daily, Every 12 hours and Weekly, with Custom for a cron schedule. The time zone is typed with the known zones as suggestions.
+- **etcd backups:** one with no snapshot says "None yet", and an unreadable target or volume shows one state.
+- **Backups, Certificates:** the "i" beside a hint sits at the hint's right edge. "Off" has no full stop, and the etcd backup dialog has shorter notes.
+- **Backup key:** where the wizard says backups need a key, it says where to set it and links to Administration. Confirm has an **Enter a key** button for Velero.
+- **Backup warning:** the loss of one Proxmox VE node can lose every backup. That warning shows once, under Backups, not also in Health.
+- **`kubehenge cluster list`:** states read as the interface's do, such as Available, Upgrading, Degraded, Updating or Unreachable. It shows the running version, then the one it goes to.
+- **`kubehenge template`:** takes the API token from `--token-file` as well as `KUBEHENGE_PROXMOX_TOKEN`, as `kubehenge login` does.
+- **`kubehenge diagnose NAME`:** downloads the interface's bundle as the signed-in user, or reads the management cluster with `--kubeconfig` and `-n`. It no longer takes `<namespace>/<cluster>`.
+- **Help screens:** `-h, --help` and `--yes` show without `[=true|false]`, and `kubehenge completion` is described in Kubehenge's words. Release commands such as `release keygen` still run but are left out.
+- **Help text:** `--trusted-proxy`, `cluster upgrade`, `appliance take-over` and `appliance import` say what to do. `kubehenge install` says to run it as root on a Proxmox VE node.
+- **Help start:** `kubehenge` says where to start and lists `install`, `login` and `cluster` first. `kubehenge serve` has one short sentence per flag.
+- **Wrong arguments:** a command says what it takes and prints its usage line. `kubehenge login` refuses an address that is none before it looks at the credentials.
+- **`kubehenge login`:** asks for the password without showing it when none is given at a terminal.
+- **`kubehenge version`:** prints the version, as `--version` does.
+- **`kubehenge cluster pool delete`:** removes a worker pool, as Delete pool does in the interface.
+- **`kubehenge cluster get`:** each worker pool has a `label`, Workers for the default pool.
+- **`kubehenge cluster upgrade`:** refuses a version that is no Kubernetes version and writes dates like the interface: 12 Oct 2026. Removed APIs are judged against the chosen version.
+- **Firewall:** a cluster started from another that never set it starts with it on.
+- **Site settings:** a new cluster's search domains and registry mirrors start from them. The Trusted CAs field says that empty means the site CA.
+- **Confirm:** it warns that no backups or snapshots run until a key is stored, and its links open the key field. It has one YAML control, with the copy button inside.
+- **Address families:** they read "Dual stack, IPv4 primary" and "Dual stack, IPv6 primary". Pod Security Admission and Namespace labels explain themselves.
+- **Memory:** the wizard and the Add pool dialog show it in GiB, and the Cluster keeps MiB. A worker's memory and cores follow the add-ons' minimum until edited, and Next refuses less.
+- **Start from another cluster:** it takes the source's Kubernetes version when still offered, else the stable one with a note. A different distribution keeps the source's version.
+- **Pod security:** its Kubernetes level is named so. In Wait for node, 0 reads as waiting for ever.
+- **Identity providers:** they are a section of the Policies step, so the wizard has six steps. The etcd limit shows on Confirm only when changed.
+- **Help icon:** the one beside add-on resources reads as an i, and the Headlamp card no longer repeats its heading.
+- **Administration:** Edit settings opens under a heading of its own with the cursor on it. Apply again is no longer the primary button.
+- **Appliance:** the switch reads "Passphrase" and says what it guards. "Upgrades need the appliance" shows as plain text, not a fault, and starts with a capital wherever it shows.
+- **Templates:** an older build is no longer marked "(newest)", and Newest marks the newest current build of a line. The node field names offline nodes, and the build fields say what they do.
+- **Templates, Cloud-init image:** a note says what a clone's start depends on, and the choice reads "First on the node". The next build shows its zone.
+- **Certificates:** the page names the CA by its common name, and the installer's certificate is "Installer certificate". Each certificate source says what it does.
+- **Notifications:** Send test is off while no target is set, and the button reads "Save". Each target says what it sends and the URL fields check the address as typed.
+- **Activity:** each entry shows its date and time in 24 hours, and a cluster's class reads "distribution". A "changed cluster" entry lists the settings that changed.
+- **Go to or run** (Ctrl K) matches the words typed, never scattered letters, and lists actions before pages. Clusters rank first.
+- **Times:** they read as day, month and time, such as "29 Nov, 02:39", in the browser's time zone, with the year only when it is not this one. A schedule's card and the demo follow the site's zone.
+- **Sign-in:** the interface checks the user name and password itself and shows the message under the field. The hint "or user@realm" is gone.
+- **Top bar:** it says "Version" and "In progress", and the rail and the page both say "Clusters".
+- **Add-ons update:** add-on changes waiting for the upgrade window show as "Add-ons update".
+- **Tables:** Machines, Health and Backups stay tables down to a window about 1100 pixels wide. At 1440 pixels the row menu stays in sight and condition names do not break mid-word.
+- **Cluster names:** a cluster has one name everywhere, the name alone, and namespace/name only where two clusters share a name.
+- **Header and Summary:** the header drops the namespace line, and the summary shows one short version form for every distribution.
+- **Support bundle:** the button says it is preparing, cannot be pressed twice, and says when the bundle is saved or failed. A note on a download shows over the page and no longer pushes the tabs down.
+- **Banner:** the banner on a cluster's page holds one link.
+- **Proxy:** the wizard and Options offer the same proxy choices, and the management proxy only where the class has one.
+- **Upgrade dialog:** it gives one verdict for its checks, each with a short verdict and an Info on why and what to do first. Apply now for add-on changes is on the cluster's page only.
+- **Upgrade versions:** the dialog lists them, or links to Templates when none is newer, and reads "upgrading" while one runs. A second upgrade is refused meanwhile, through kubectl too.
+- **Upgrades:** the header, Summary, list and sidebar show the version running now and the target as "to vX". Talos clusters label Kubernetes and Talos apart.
+- **Upgrade run:** it is titled "Upgrade Kubernetes to vX", shows from and to and the time of each step, and ends with "Cluster ready".
+- **Restore dialog:** it reads plainer.
+- **Register with Rancher:** it starts ticked where the wizard shows a Rancher, and unticked where it would ask for details the user may not have.
+- **Pod network:** a kubeadm cluster starts with Cilium.
+- **Load balancer:** its addresses are disabled while the load balancer is None, except on k3s.
+- **Placement:** nodes that are not reachable cannot be newly chosen. One already chosen stays shown with its state.
+- **Distribution:** the field explains kubeadm, RKE2, k3s and Talos.
+- **Empty rows:** an empty registry mirror, label or taint row is left out, where an empty worker label asked for a key.
+- **Layout:** Certificates and GitOps cards follow the other add-ons' layout, and a field's help icon keeps to the right edge of its label column.
+- **Copied from notes:** they sit under their field, and the demo's refusal shows on Confirm only.
+- **Credential forms:** each hidden value has a Show button beside its field.
+- **Kubeconfig:** the demo hands out one for each available cluster. A real cluster without one says it is not ready yet.
+- **Demo:** clusters keep their own backup lists, and the staging cluster's history agrees with its summary. The site time zone is Europe/Zurich.
+- **Scale:** it shows the same checks as Review plan, and "Accept the risks" lists the risks it accepts.
+- **Running runs:** a cluster that is upgrading or replacing workers links to its running run.
+- **Dialogs:** Backup and etcd dialog titles match their buttons, and "1 Secret" no longer reads "1 Secrets". The body scrolls, so Cancel and Add to plan stay in sight.
+- **CIS and pod security dialogs:** they state the effect once and fold the list of pods.
+- **Node timeouts:** all are in minutes, and an empty field says what it takes.
+- **Boot log:** the dialog says once when the controller refuses a new read, and shows the log it has.
+- **Menus:** pool menus say their changes go into the plan, and machine menus say they act at once. Cordon reads "Stop new pods", and Delete pool is no longer red.
+- **Health, Cluster API card:** it names the default pool Workers and drops the object kind.
+- **Options:** the tab lists its groups as cards and says why the pod network and address families have no Edit.
+- **Paused cluster:** a plan for one warns that nothing runs until it is resumed.
+- **Clusters:** a cluster with a plan not applied in this browser says "Plan not applied" in the list.
+- **Plan:** it stays in the tab across a reload, and the control planes it shows are the count asked for.
+- **Create cluster:** it asks before a link, Back or a reload loses what was entered.
+- **Create wizard:** the worker field is labelled Scaling, and a version that is not offered says what is used instead. A machine field says when the chosen add-ons raise its least memory or cores.
+- **Talos:** the release box is shut when nothing newer is on offer.
+
+### Fixed
+
+- Scaling a cluster is no longer refused when Proxmox VE answers the machine check too late.
+- **Installer:** it offers an address again after a failed attempt, once nothing answers for it on the network.
+- **Demo:** the templates record their hardware, as real builds do, so the Hardware column is filled.
+- **Administration, Management cluster:** saved settings no longer show values the setup form detected but never saved.
+- **Administration, Health:** a late etcd record reads as an age, such as "2 hours ago", and says that rebooting waits for a fresh check.
+- **`kubehenge login`:** an address that needs `http://` says so, in place of Go's TLS error.
+- **`kubehenge appliance health`:** its error no longer ends in two full stops.
+- **Machines:** a resize shows the memory in GiB as the form asks for it.
+- **Health:** the dates in the conditions and events read as local dates.
+
 ## [0.5.9] - 2026-11-28
 
 ### Before you upgrade

@@ -8,7 +8,7 @@ import { RoutePage, routeAt } from "./Pages";
 import { Link, usePath } from "./router";
 import { SignIn } from "./SignIn";
 import type { Session, SetupStatus } from "./types";
-import { ErrorBoundary, Skeleton, StatePassphrase, errorMessage } from "./ui";
+import { dateOnly, ErrorBoundary, Skeleton, StatePassphrase, errorMessage } from "./ui";
 
 const mibPerGiB = 1024;
 
@@ -71,6 +71,7 @@ export function App(): JSX.Element {
     <Shell
       user={session.user}
       headlamp={session.headlamp}
+      version={session.version}
       canCreate={session.canCreate}
       canTrust={session.canTrust}
       namespaces={session.namespaces ?? (session.namespace === undefined ? [] : [session.namespace])}
@@ -79,9 +80,29 @@ export function App(): JSX.Element {
   );
 }
 
+// useNewerRelease is the newest release the appliance could upgrade to, once its updater knows of one.
+function useNewerRelease(on: boolean): string | undefined {
+  const [newer, setNewer] = useState<string>();
+  useEffect(() => {
+    if (!on) {
+      return;
+    }
+    void (async () => {
+      try {
+        const { available } = await api.upgrades();
+        setNewer(available.at(-1));
+      } catch {
+        // Without the appliance's updater there is no newer release to show.
+      }
+    })();
+  }, [on]);
+  return newer;
+}
+
 function Shell({
   user,
   headlamp,
+  version,
   canCreate,
   canTrust,
   namespaces,
@@ -89,6 +110,7 @@ function Shell({
 }: {
   user: string;
   headlamp?: number | undefined;
+  version?: string | undefined;
   canCreate?: boolean | undefined;
   canTrust?: boolean | undefined;
   namespaces: string[];
@@ -157,6 +179,8 @@ function Shell({
   const needsSetup = setup === undefined ? undefined : setup.appliance && !setup.ready;
   // Administrators of an appliance look after it and the management cluster from their own page.
   const canManage = setup?.appliance === true && setup.allowed;
+  // The demo has no updater, so it asks none.
+  const newer = useNewerRelease(canManage && needsSetup === false && !isDemo());
   const settingUp = needsSetup === true;
 
   const signOut = async (): Promise<void> => {
@@ -228,6 +252,8 @@ function Shell({
     <Console
       user={user}
       headlamp={headlamp}
+      version={version}
+      newer={newer}
       canCreate={canCreate}
       canManage={canManage}
       settingUp={needsSetup !== false}
@@ -293,16 +319,14 @@ function ApplianceWarnings({
       {certificate && (
         <p className="warning" role="alert">
           {certificate.expired ? "The interface's certificate expired on " : "The interface's certificate expires on "}
-          {certificate.expires.toLocaleDateString(undefined, { dateStyle: "long" })}. Replace it under{" "}
-          <Link to="/administration/certificates">Certificates</Link>, or renew it on the Proxmox VE node:{" "}
-          <code className="said">sh install.sh --certificate</code>
+          {dateOnly(certificate.expires)}. Replace it under <Link to="/administration/certificates">Certificates</Link>,
+          or renew it on the Proxmox VE node: <code className="said">sh install.sh --certificate</code>
         </p>
       )}
       {credentials && (
         <p className="warning" role="alert">
-          Management cluster credentials {credentials.expired ? "expired" : "expire"} on{" "}
-          {credentials.expires.toLocaleDateString(undefined, { dateStyle: "long" })}. Apply the settings in{" "}
-          <a href="/administration">Administration</a> to renew them.
+          Management cluster credentials {credentials.expired ? "expired" : "expire"} on {dateOnly(credentials.expires)}
+          . Apply the settings in <a href="/administration">Administration</a> to renew them.
         </p>
       )}
     </>

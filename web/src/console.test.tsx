@@ -65,7 +65,7 @@ describe("the fleet", () => {
     expect(standing(base)).toStrictEqual({
       group: "healthy",
       state: "ok",
-      reason: "RKE2 v1.36.5+rke2r1",
+      reason: "RKE2 v1.36.5",
       view: "",
       verdict: "Available",
     });
@@ -78,7 +78,7 @@ describe("the fleet", () => {
     });
     expect(standing(upgrading)).toMatchObject({
       group: "running",
-      reason: "Upgrading to v1.36.5+rke2r1",
+      reason: "Upgrading to v1.36.5",
       verdict: "Upgrading",
     });
     const heldBy = (reason: string): Cluster => ({
@@ -155,7 +155,7 @@ describe("the fleet", () => {
       read,
       verdict: "degraded",
       attention: [
-        { severity: "error", section: "pods", what: "Pod shop/api: CrashLoopBackOff" },
+        { severity: "error", section: "nodes", what: "Pod shop/api: CrashLoopBackOff" },
         { severity: "warning", section: "addons", what: "Add-on ingress: pending-install" },
       ],
       more: 3,
@@ -180,6 +180,15 @@ describe("the fleet", () => {
       }),
     ).toMatchObject({ group: "running", reason: "Add-on x installing" });
     expect(standing(base, { ...crashing, verdict: "healthy", attention: [] })).toMatchObject({ group: "healthy" });
+    // A workload's pods are listed on the health page and do not move the cluster.
+    expect(
+      standing(base, {
+        ...crashing,
+        verdict: "healthy",
+        attention: [{ severity: "error", section: "pods", what: "Pod shop/api: CrashLoopBackOff" }],
+        more: 0,
+      }),
+    ).toMatchObject({ group: "healthy", verdict: "Available" });
     // The backups view, not the health page, says why backups need a look.
     expect(
       standing(base, {
@@ -215,9 +224,11 @@ describe("the fleet", () => {
     expect(ranked(fleet).map((r) => r.cluster.name)).toStrictEqual(["edge", "ci", "db", "web"]);
   });
 
-  it("matches a few letters of a name in order, a word's start counting more", () => {
-    expect(score("dbop", "db: Options")).toBeGreaterThan(score("dbop", "dashboard operator"));
-    expect(score("xyz", "db: Options")).toBe(-1);
+  it("matches the typed words whole, a word's start counting more, never scattered letters", () => {
+    expect(score("db op", "db: Options")).toBeGreaterThan(score("db op", "db: Develop"));
+    expect(score("upg", "clusters/web: Upgrade")).toBeGreaterThan(score("upg", "web: Setup group"));
+    expect(score("upg", "Administration: Appliance, Certificates and Backups")).toBe(-1);
+    expect(score("dbop", "db: Options")).toBe(-1);
     expect(score("", "anything")).toBe(0);
   });
 });
@@ -254,17 +265,40 @@ function serve(): Record<string, Route> {
 }
 
 describe("the console", () => {
+  it("shows the running version, and the newest release for those who may upgrade", async () => {
+    window.history.replaceState(null, "", "/");
+    const routes = serve();
+    routes["GET /api/session"] = { body: { user: "alice@pve", csrf: "c1", version: "0.5.9" } };
+    render(<App />);
+    await expect(screen.findByText("Version 0.5.9")).resolves.toBeInTheDocument();
+    expect(screen.queryByText(/available$/u)).not.toBeInTheDocument();
+  });
+
+  it("links the newest release to the appliance page for those who may set Kubehenge up", async () => {
+    window.history.replaceState(null, "", "/");
+    const routes = serve();
+    routes["GET /api/session"] = { body: { user: "alice@pve", csrf: "c1", version: "0.5.9" } };
+    routes["GET /api/setup"] = { body: { appliance: true, ready: true, allowed: true } };
+    routes["GET /api/appliance/upgrades"] = {
+      body: { version: "0.5.9", available: ["0.6.0", "0.6.1"], settings: { policy: "off", hour: 3, timeZone: "UTC" } },
+    };
+    render(<App />);
+    const note = await screen.findByRole("link", { name: "0.6.1 available" });
+    expect(note).toHaveAttribute("href", "/administration/appliance");
+    expect(screen.getByText("Version 0.5.9")).toBeInTheDocument();
+  });
+
   it("keeps the fleet rail off the home page, where the list is the fleet, and on every other", async () => {
     window.history.replaceState(null, "", "/");
     serve();
     render(<App />);
     const main = within(await screen.findByRole("main"));
     await expect(main.findByRole("row", { name: /^web/u })).resolves.toBeInTheDocument();
-    expect(screen.queryByRole("navigation", { name: "Fleet" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Clusters" })).not.toBeInTheDocument();
 
     window.history.pushState(null, "", "/clusters/default/web");
     window.dispatchEvent(new PopStateEvent("popstate"));
-    await expect(screen.findByRole("navigation", { name: "Fleet" })).resolves.toBeInTheDocument();
+    await expect(screen.findByRole("navigation", { name: "Clusters" })).resolves.toBeInTheDocument();
   });
 
   it("says in the rail that the fleet was not read, with a retry", async () => {
@@ -272,7 +306,7 @@ describe("the console", () => {
     const routes = serve();
     routes["GET /api/clusters"] = { status: 502, body: { error: "the management cluster did not answer" } };
     render(<App />);
-    const rail = within(await screen.findByRole("navigation", { name: "Fleet" }));
+    const rail = within(await screen.findByRole("navigation", { name: "Clusters" }));
     await expect(rail.findByRole("alert")).resolves.toHaveTextContent("The management cluster did not answer.");
     expect(rail.getByRole("button", { name: "Try now" })).toBeInTheDocument();
   });
@@ -282,7 +316,7 @@ describe("the console", () => {
     const routes = serve();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<App />);
-    const rail = await screen.findByRole("navigation", { name: "Fleet" });
+    const rail = await screen.findByRole("navigation", { name: "Clusters" });
     await waitFor(() => expect(within(rail).getAllByRole("link")).toHaveLength(4));
     expect(rail).not.toHaveClass("rail-stale");
 
@@ -303,7 +337,7 @@ describe("the console", () => {
     const routes = serve();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<App />);
-    const rail = await screen.findByRole("navigation", { name: "Fleet" });
+    const rail = await screen.findByRole("navigation", { name: "Clusters" });
     await waitFor(() => expect(within(rail).getAllByRole("link")).toHaveLength(4));
 
     routes["GET /api/clusters"] = held().route;
@@ -322,7 +356,7 @@ describe("the console", () => {
     const routes = serve();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<App />);
-    const rail = await screen.findByRole("navigation", { name: "Fleet" });
+    const rail = await screen.findByRole("navigation", { name: "Clusters" });
     await waitFor(() => expect(within(rail).getAllByRole("link")).toHaveLength(4));
 
     const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
@@ -363,7 +397,7 @@ describe("the console", () => {
     window.history.replaceState(null, "", "/clusters/default/web");
     serve();
     render(<App />);
-    const rail = await screen.findByRole("navigation", { name: "Fleet" });
+    const rail = await screen.findByRole("navigation", { name: "Clusters" });
     await waitFor(() => expect(within(rail).getAllByRole("link")).toHaveLength(4));
     const needs = within(rail).getByRole("region", { name: "Needs you" });
     expect(within(needs).getByRole("link")).toHaveTextContent("edgeTalos upgrade failed on edge-w-1");
@@ -377,7 +411,7 @@ describe("the console", () => {
       within(runs)
         .getAllByRole("link")
         .map((l) => l.textContent),
-    ).toStrictEqual(["ciCreating: 1 of 3 control planes", "dbUpgrading to v1.36.5+rke2r1"]);
+    ).toStrictEqual(["ciCreating: 1 of 3 control planes", "dbUpgrading to v1.36.5"]);
   });
 
   it("follows the snapshots, backups and the appliance's work, a failure's error on its own page", async () => {
@@ -785,7 +819,7 @@ describe("the console", () => {
           steps: [
             { name: "Accepted", state: "done" },
             { name: "Replace control planes", state: "running", detail: "1 of 3 replaced" },
-            { name: "Settle", state: "waiting" },
+            { name: "Cluster ready", state: "waiting" },
           ],
         },
       ],
@@ -807,7 +841,7 @@ describe("the console", () => {
       within(screen.getByRole("list", { name: "Steps" }))
         .getAllByRole("listitem")
         .map((li) => li.textContent),
-    ).toStrictEqual(["AcceptedDone", "Replace control planesRunning1 of 3 replaced", "SettleWaiting"]);
+    ).toStrictEqual(["AcceptedDone", "Replace control planesRunning1 of 3 replaced", "Cluster readyWaiting"]);
     expect(screen.getByText("by dev@pve")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open cluster" })).toHaveAttribute("href", "/clusters/default/db");
   });
@@ -827,7 +861,7 @@ describe("the console", () => {
     expect(window.location.search).toBe("?sort=name&order=desc");
 
     const show = within(screen.getByRole("group", { name: "Show" }));
-    await user.click(show.getByRole("button", { name: "Running 2" }));
+    await user.click(show.getByRole("button", { name: "In progress 2" }));
     expect(names()).toStrictEqual(["db", "ci"]);
 
     await user.click(show.getByRole("button", { name: "All 4" }));
@@ -913,8 +947,7 @@ describe("the console", () => {
     // The worst of it shows on every view but Health, which lists it all.
     const strip = within(screen.getByRole("region", { name: "Needs attention" }));
     expect(strip.getByText("Add-on ingress: pending-install")).toHaveClass("status-warning");
-    expect(strip.getByText("2 more")).toBeInTheDocument();
-    expect(strip.getByRole("link", { name: "Health" })).toHaveAttribute("href", "/clusters/default/web/health");
+    expect(strip.getByRole("link", { name: "Health, 2 more" })).toHaveAttribute("href", "/clusters/default/web/health");
     const user = userEvent.setup({ delay: null });
     await user.click(tabs.getByRole("link", { name: "Health" }));
     expect(screen.queryByRole("region", { name: "Needs attention" })).not.toBeInTheDocument();
@@ -940,7 +973,7 @@ describe("the console", () => {
     const user = userEvent.setup({ delay: null });
     const { unmount } = render(<App />);
     const strip = within(await screen.findByRole("region", { name: "Needs attention" }));
-    expect(strip.getByRole("link", { name: "Health" })).toBeInTheDocument();
+    expect(strip.queryByRole("link", { name: "Health" })).not.toBeInTheDocument();
     await user.click(strip.getByRole("link", { name: "Machine" }));
     expect(window.location.pathname + window.location.search).toBe("/clusters/default/web/machines?machine=web-w-2");
     const row = await screen.findByRole("row", { name: /^web-w-2/u });
@@ -1059,12 +1092,12 @@ describe("the console", () => {
           name: "web",
           read: minutesAgo(0),
           verdict: "degraded",
-          attention: [{ severity: "error", section: "pods", what: "Pod shop/api: CrashLoopBackOff" }],
+          attention: [{ severity: "error", section: "nodes", what: "Pod shop/api: CrashLoopBackOff" }],
         },
       ],
     };
     render(<App />);
-    const rail = await screen.findByRole("navigation", { name: "Fleet" });
+    const rail = await screen.findByRole("navigation", { name: "Clusters" });
     await waitFor(() =>
       expect(within(within(rail).getByRole("region", { name: "Needs you" })).getAllByRole("link")).toHaveLength(2),
     );
@@ -1171,7 +1204,7 @@ describe("the console", () => {
     render(<App />);
     await screen.findByRole("heading", { name: /web/u });
     await waitFor(() =>
-      expect(within(screen.getByRole("navigation", { name: "Fleet" })).getAllByRole("link")).toHaveLength(4),
+      expect(within(screen.getByRole("navigation", { name: "Clusters" })).getAllByRole("link")).toHaveLength(4),
     );
 
     await user.keyboard("3");

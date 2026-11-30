@@ -2,7 +2,7 @@ import { useState, type JSX } from "react";
 
 import { api } from "./api";
 import type { ReleasePin } from "./types";
-import { ErrorBox, Field, errorMessage, filled, pollIdle, usePoll, ReadError } from "./ui";
+import { dateOnly, ErrorBox, Field, errorMessage, filled, pollIdle, usePoll, ReadError } from "./ui";
 
 // ReleasePins lists the RKE2 and k3s releases an administrator pinned beside the ones this Kubehenge
 // carries. A release is pinned only after its digests are shown.
@@ -51,7 +51,7 @@ export function ReleasePins(): JSX.Element {
                 </td>
                 <td data-label="Pinned by">
                   {p.by ?? "Unknown"}
-                  {filled(p.at) && <div className="muted">{new Date(p.at).toLocaleDateString()}</div>}
+                  {filled(p.at) && <div className="muted">{dateOnly(p.at)}</div>}
                 </td>
                 <td className="row-action">
                   <button
@@ -83,12 +83,15 @@ export function ReleasePins(): JSX.Element {
             });
           }}
         >
-          <Field label="Release">
+          <Field
+            label="Release"
+            hint="Such as v1.36.6+rke2r1"
+            info="Lets clusters run an RKE2 or k3s release this Kubehenge does not carry."
+          >
             {(id) => (
               <input
                 id={id}
                 value={version}
-                placeholder="v1.36.6+rke2r1"
                 onChange={(e) => {
                   setVersion(e.target.value);
                   setShown(undefined);

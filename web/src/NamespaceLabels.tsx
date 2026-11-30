@@ -17,7 +17,12 @@ export function NamespaceLabelsField({
   error?: string | undefined;
 }): JSX.Element {
   return (
-    <Field label="Namespace labels" hint="One key=value per line" error={error}>
+    <Field
+      label="Namespace labels"
+      hint="One key=value per line"
+      info="Added to every namespace Kubehenge creates, such as team=platform."
+      error={error}
+    >
       {(id) => (
         <textarea
           id={id}

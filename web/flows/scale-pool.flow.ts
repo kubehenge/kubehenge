@@ -12,14 +12,14 @@ test("scales a worker pool through Add to plan and Review plan", async ({ page, 
   expect(await written(plan)).toEqual({ workerPools: { "md-0": 6 } });
   await expect(scale).toBeHidden();
 
-  const staged = page.getByRole("region", { name: "Staged changes" });
-  await expect(staged.getByText("1 change not applied")).toBeVisible();
+  const staged = page.getByRole("region", { name: "Plan" });
+  await expect(staged.getByText("1 change in the plan")).toBeVisible();
   await staged.getByRole("button", { name: "Review plan" }).click();
 
   const review = page.getByRole("dialog", { name: "Review plan" });
   await expect(review.getByText("Adds or removes machines.")).toBeVisible();
   await expect(review.getByText("All online")).toBeVisible();
-  await expect(review.getByText("No problems")).toBeVisible();
+  await expect(review.getByText("No problems", { exact: true }).first()).toBeVisible();
   await expect(review.getByRole("row", { name: /Workers 4 6/u })).toBeVisible();
 
   const apply = sent(page, "PATCH", "/api/clusters/clusters/web");
@@ -28,9 +28,9 @@ test("scales a worker pool through Add to plan and Review plan", async ({ page, 
   await expect(review.getByText(refusal)).toBeVisible();
   // The plan stays staged and the dialog usable.
   await expect(review.getByRole("button", { name: "Apply" })).toBeEnabled();
-  await review.getByRole("button", { name: "Keep staged" }).click();
+  await review.getByRole("button", { name: "Keep in plan" }).click();
   await expect(review).toBeHidden();
-  await expect(staged.getByText("1 change not applied")).toBeVisible();
+  await expect(staged.getByText("1 change in the plan")).toBeVisible();
 
   const web = await cluster(page, "web");
   expect(web).toMatchObject({ workers: { desired: 4 }, workerPools: [{ name: "md-0", replicas: 4 }] });

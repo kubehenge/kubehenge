@@ -43,7 +43,7 @@ each cluster's pool decide what it may do, as they do for a user signed in to th
 
 	list := &cobra.Command{
 		Use:   "list",
-		Short: "List the clusters the token's user may see",
+		Short: "List the clusters the signed-in user may see",
 		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return o.list(cmd.Context(), cmd.OutOrStdout())
@@ -53,7 +53,7 @@ each cluster's pool decide what it may do, as they do for a user signed in to th
 
 	get := &cobra.Command{
 		Use:   "get NAME",
-		Short: "Print a cluster as the interface describes it, in JSON",
+		Short: "Print a cluster as the interface describes it, in JSON, a pool's label beside its name",
 		Args:  argsSay(cobra.ExactArgs(1), clusterNameArg),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return o.raw(cmd.Context(), cmd.OutOrStdout(), http.MethodGet, args[0], "")
@@ -94,6 +94,8 @@ each cluster's pool decide what it may do, as they do for a user signed in to th
 
 	var yes bool
 	removal := clusterRemoval{}
+	pause := o.pausedCommand("pause NAME", "Pause a cluster: nothing upgrades, renews certificates or replaces machines until it is resumed", true)
+	resume := o.pausedCommand("resume NAME", "Resume a paused cluster, so that it upgrades, renews certificates and replaces machines again", false)
 	deleteCmd := &cobra.Command{
 		Use:   "delete NAME --yes",
 		Short: "Delete a cluster, its VMs and its persistent volumes",
@@ -111,9 +113,24 @@ each cluster's pool decide what it may do, as they do for a user signed in to th
 	o.namespaceFlag(deleteCmd.Flags())
 
 	cmd.AddCommand(slices.Concat([]*cobra.Command{
-		list, get, kubeconfig, o.createCommand(), o.exportCommand(), scale, o.upgradeCommand(), o.acceptUpgradeCommand(), o.timeoutsCommand(), deleteCmd,
+		list, get, kubeconfig, o.createCommand(), o.exportCommand(), scale, o.upgradeCommand(), o.acceptUpgradeCommand(), o.timeoutsCommand(), pause, resume, deleteCmd,
 		o.poolCommand(), o.updateCommand(), o.machineCommand(), o.etcdCommand(), o.etcdSnapshotsCommand(), o.removedEtcdSnapshotsCommand(),
 	}, o.addonCommands())...)
+	return cmd
+}
+
+// pausedCommand sets whether Cluster API reconciles a cluster. While it is paused nothing upgrades,
+// renews certificates or replaces machines.
+func (o *clusterOptions) pausedCommand(use, short string, paused bool) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   use,
+		Short: short,
+		Args:  argsSay(cobra.ExactArgs(1), clusterNameArg),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return o.change(cmd.Context(), cmd.OutOrStdout(), args[0], map[string]any{"paused": paused})
+		},
+	}
+	o.namespaceFlag(cmd.Flags())
 	return cmd
 }
 
@@ -326,14 +343,59 @@ func (o *clusterOptions) machineCommand() *cobra.Command {
 
 // listedCluster is what list shows of the interface's description of a cluster.
 type listedCluster struct {
-	Namespace    string            `json:"namespace"`
-	Name         string            `json:"name"`
-	Distribution string            `json:"distribution"`
-	Version      string            `json:"version"`
+	Namespace    string `json:"namespace"`
+	Name         string `json:"name"`
+	Distribution string `json:"distribution"`
+	Version      string `json:"version"`
+	// Running is the version the nodes run while an upgrade to Version is under way.
+	Running      string            `json:"running"`
 	Phase        string            `json:"phase"`
 	ControlPlane replicas          `json:"controlPlane"`
 	Workers      replicas          `json:"workers"`
 	Conditions   []listedCondition `json:"conditions"`
+	// Verdict is the interface's verdict on the cluster's health, read beside the list.
+	Verdict string `json:"-"`
+}
+
+// verdictWords are the words the interface gives a provisioned cluster by its health verdict.
+var verdictWords = map[string]string{"degraded": "Degraded", "unreachable": "Unreachable", "changing": "Updating"}
+
+const conditionTrue = "True"
+
+// phaseWords are the interface's words for the phases Cluster API names otherwise.
+var phaseWords = map[string]string{"Provisioned": "Available", "Provisioning": "Creating"}
+
+// upgrading tells whether the cluster is being upgraded, which the interface calls Upgrading.
+func (c *listedCluster) upgrading() bool {
+	return slices.ContainsFunc(c.Conditions, func(l listedCondition) bool {
+		return l.Type == "TopologyReconciled" && l.Status != conditionTrue && l.Reason == "ClusterUpgrading"
+	})
+}
+
+// versionWord is the version, and while an upgrade is under way the one the nodes run, then the one
+// they go to.
+func (c *listedCluster) versionWord() string {
+	if c.Running == "" || c.Running == c.Version {
+		return c.Version
+	}
+	return c.Running + " -> " + c.Version
+}
+
+// word is the cluster's phase in the interface's words, or what its health says where the phase shows
+// nothing wrong.
+func (c *listedCluster) word() string {
+	if c.Phase == "Provisioned" {
+		if c.upgrading() {
+			return "Upgrading"
+		}
+		if w, ok := verdictWords[c.Verdict]; ok {
+			return w
+		}
+	}
+	if w, ok := phaseWords[c.Phase]; ok {
+		return w
+	}
+	return c.Phase
 }
 
 type listedCondition struct {
@@ -342,7 +404,7 @@ type listedCondition struct {
 	Reason string `json:"reason"`
 }
 
-// status is the cluster's phase, and the reason its upgrade is held where it is. A firewall that
+// status is the cluster's phase or health word, and the reason its upgrade is held where it is. A firewall that
 // filters nothing is said beside it, since it holds nothing up.
 func (c *listedCluster) status() string {
 	held := func(kind string) *listedCondition {
@@ -361,13 +423,13 @@ func (c *listedCluster) status() string {
 	}
 	switch {
 	case held(provisioner.UpgradeHeldCondition) != nil:
-		return fmt.Sprintf("%s, upgrade held (%s)", c.Phase, held(provisioner.UpgradeHeldCondition).Reason)
+		return fmt.Sprintf("%s, upgrade held (%s)", c.word(), held(provisioner.UpgradeHeldCondition).Reason)
 	case held(provisioner.NodeImageHeldCondition) != nil:
-		return fmt.Sprintf("%s, node image refresh held (%s)", c.Phase, held(provisioner.NodeImageHeldCondition).Reason)
+		return fmt.Sprintf("%s, node image refresh held (%s)", c.word(), held(provisioner.NodeImageHeldCondition).Reason)
 	case held(provisioner.TemplateNodeDownCondition) != nil:
-		return c.Phase + ", template node down"
+		return c.word() + ", template node down"
 	}
-	return c.Phase
+	return c.word()
 }
 
 type replicas struct {
@@ -390,17 +452,42 @@ func (o *clusterOptions) list(ctx context.Context, out io.Writer) error {
 	if err := json.Unmarshal(body, &clusters); err != nil {
 		return fmt.Errorf("reading the clusters: %w", err)
 	}
+	o.addVerdicts(ctx, clusters)
 	w := tabwriter.NewWriter(out, 0, 0, columnGap, ' ', 0)
 	_, _ = fmt.Fprintln(w, "NAMESPACE\tNAME\tDISTRIBUTION\tVERSION\tSTATUS\tCONTROL PLANES\tWORKERS")
 	for i := range clusters {
 		c := &clusters[i]
-		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d/%d\t%d/%d\n", c.Namespace, c.Name, c.Distribution, c.Version, c.status(),
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d/%d\t%d/%d\n", c.Namespace, c.Name, c.Distribution, c.versionWord(), c.status(),
 			c.ControlPlane.Ready, c.ControlPlane.Desired, c.Workers.Ready, c.Workers.Desired)
 	}
 	if err := w.Flush(); err != nil {
 		return fmt.Errorf("writing the clusters: %w", err)
 	}
 	return nil
+}
+
+// addVerdicts gives each cluster the verdict the interface shows for it. A list that cannot be read
+// leaves the phases standing.
+func (o *clusterOptions) addVerdicts(ctx context.Context, clusters []listedCluster) {
+	body, err := o.call(ctx, http.MethodGet, "/api/fleet/health", nil)
+	if err != nil {
+		return
+	}
+	var found []struct {
+		Namespace string `json:"namespace"`
+		Name      string `json:"name"`
+		Verdict   string `json:"verdict"`
+	}
+	if json.Unmarshal(body, &found) != nil {
+		return
+	}
+	for i := range clusters {
+		for _, f := range found {
+			if f.Namespace == clusters[i].Namespace && f.Name == clusters[i].Name {
+				clusters[i].Verdict = f.Verdict
+			}
+		}
+	}
 }
 
 // raw prints the interface's answer about the cluster named, JSON indented and anything else as it is.
@@ -759,9 +846,9 @@ func (o *clusterOptions) clusterPath(ctx context.Context, name string) (string, 
 			return "", fmt.Errorf("reading the clusters: %w", err)
 		}
 		var found []string
-		for _, c := range clusters {
-			if c.Name == name {
-				found = append(found, c.Namespace)
+		for i := range clusters {
+			if clusters[i].Name == name {
+				found = append(found, clusters[i].Namespace)
 			}
 		}
 		switch len(found) {

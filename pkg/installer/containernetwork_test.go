@@ -67,3 +67,36 @@ func TestUpgradeKeepsTheNetworkItCannotRead(t *testing.T) {
 		t.Errorf("the container's card is %q", entries["net0"])
 	}
 }
+
+// An upgrade hands the host's time servers to the script that sets them in the appliance's
+// environment. A host that names none hands over nothing, so the line already there stays.
+func TestUpgradeSetsTheTimeServers(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		servers []string
+		want    string
+	}{
+		"host has servers": {[]string{"ntp1.corp.example", "192.0.2.123"}, "ntp1.corp.example,192.0.2.123"},
+		"host has none":    {nil, ""},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, r, out := upgradeHarness(t)
+			r.S.Facts = &Facts{TimeServers: tt.servers}
+			if _, err := r.Upgrade(context.Background(), out); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			call := strings.TrimRight(h.exec.last("pct exec 100 -- flock -n -E 75"), " ")
+			if tt.want != "" && !strings.HasSuffix(call, " "+tt.want) {
+				t.Errorf("the call does not end with the time servers %q: %s", tt.want, call)
+			}
+			if tt.want == "" && strings.Contains(call, ".example") {
+				t.Errorf("a host with no time servers handed some over: %s", call)
+			}
+		})
+	}
+	if !strings.Contains(upgradeScript, "grep -v \"^KUBEHENGE_TIME_SERVERS=\"") {
+		t.Error("the upgrade script does not replace the time servers line")
+	}
+}

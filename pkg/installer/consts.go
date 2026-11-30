@@ -86,7 +86,6 @@ const (
 	defaultHeight   = 24
 	barWidth        = 24
 	formMargin      = 4
-	maxFormWidth    = 76
 	listChrome      = 12 // the rows a list's header, title and footer take
 	minListRows     = 4
 	certNoteRows    = 6 // a title, a note of two lines and the three choices

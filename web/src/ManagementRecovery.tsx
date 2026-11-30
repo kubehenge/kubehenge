@@ -1,10 +1,12 @@
-import { useId, useState, type JSX } from "react";
+import { useId, useRef, useState, type JSX } from "react";
 
 import { adminPath } from "./admin-views";
 import { api } from "./api";
 import { Link } from "./router";
 import type { EtcdSnapshot, ManagementBackups, StaleState } from "./types";
 import {
+  dateTime,
+  dateOnly,
   Dialog,
   ErrorBox,
   Field,
@@ -16,7 +18,7 @@ import {
   useStatePassphrase,
 } from "./ui";
 
-const day = (iso: string): string => new Date(iso).toLocaleDateString();
+const day = (iso: string): string => dateOnly(iso);
 
 const password = (value: string, set: (v: string) => void) =>
   function PasswordInput(id: string): JSX.Element {
@@ -176,7 +178,7 @@ export function ImportBox({ onImported }: { onImported: () => void }): JSX.Eleme
         <p className="muted">For a new appliance whose management cluster still runs.</p>
         <div className="actions">
           <button type="button" onClick={() => setOpen(true)}>
-            Import…
+            Restore…
           </button>
         </div>
         {open && (
@@ -203,6 +205,7 @@ const toBase64 = (bytes: Uint8Array): string => {
 
 function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported: () => void }): JSX.Element {
   const [file, setFile] = useState<File>();
+  const picker = useRef<HTMLInputElement>(null);
   const [exportPassphrase, setExportPassphrase] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -224,7 +227,7 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
   };
   return (
     <Dialog
-      title="Import export"
+      title="Restore from export"
       onClose={onClose}
       onSubmit={() => {
         void submit();
@@ -239,15 +242,32 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
             className="primary"
             disabled={busy || file === undefined || passphraseShort(exportPassphrase)}
           >
-            Import
+            Restore
           </button>
         </>
       }
     >
-      <Field label="Export file">
-        {(id) => <input id={id} type="file" accept=".age" onChange={(e) => setFile(e.target.files?.[0])} />}
+      <Field label="File">
+        {(id) => (
+          <div>
+            <input
+              id={id}
+              ref={picker}
+              className="visually-hidden"
+              // The button opens the picker, so the input is no stop of its own.
+              tabIndex={-1}
+              type="file"
+              accept=".age"
+              onChange={(e) => setFile(e.target.files?.[0])}
+            />
+            <button type="button" onClick={() => picker.current?.click()}>
+              {file === undefined ? "Choose file" : "Change file"}
+            </button>{" "}
+            {file !== undefined && <span className="file-name">{file.name}</span>}
+          </div>
+        )}
       </Field>
-      <Field label="Export passphrase">{password(exportPassphrase, setExportPassphrase)}</Field>
+      <Field label="Passphrase">{password(exportPassphrase, setExportPassphrase)}</Field>
       <ErrorBox message={error} />
     </Dialog>
   );
@@ -372,8 +392,7 @@ export function RecreateDialog({ snapshot: s, onClose }: { snapshot: EtcdSnapsho
       }
     >
       <p className="warning">
-        Makes the VMs again and restores etcd to {new Date(s.time).toLocaleString()}. Clusters changed since go back to
-        then.
+        Makes the VMs again and restores etcd to {dateTime(s.time)}. Clusters changed since go back to then.
       </p>
       {ask && <Field label="State passphrase">{password(passphrase, setPassphrase)}</Field>}
       <ErrorBox message={error} />

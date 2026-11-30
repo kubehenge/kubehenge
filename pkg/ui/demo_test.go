@@ -17,6 +17,9 @@ import (
 	"testing/fstest"
 	"time"
 
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 	"github.com/kubehenge/kubehenge/pkg/templates"
@@ -144,7 +147,6 @@ var demoAnswers = map[string]int{
 	"/api/appliance/upgrades":                           http.StatusNotFound,
 	"/api/credentials/dns":                              http.StatusNotFound,
 	"/api/clusters/clusters/web/credentials/dns":        http.StatusNotFound,
-	"/api/clusters/clusters/web/kubeconfig":             http.StatusConflict,
 	"/api/clusters/clusters/web/talosconfig":            http.StatusNotFound,
 	"/api/clusters/clusters/web/certificates/ca":        http.StatusNotFound,
 	"/api/clusters/clusters/web/control-plane-recovery": http.StatusUnprocessableEntity,
@@ -486,14 +488,19 @@ func TestDemoShowsTemplatesAndPins(t *testing.T) {
 	var list templatesView
 	decodeDemo(t, b.do("GET", "/api/templates", ""), &list)
 	var older []string
+	marked := map[string]int{}
 	for _, tpl := range list.Templates {
+		if tpl.Newest {
+			marked[tpl.Line]++
+		}
 		if tpl.Older {
 			older = append(older, tpl.Name)
 		}
-		if tpl.Older && !tpl.Newest {
-			t.Errorf("%s is older but not the line's newest build", tpl.Name)
+		if tpl.Older && tpl.Newest {
+			t.Errorf("%s is older yet marked as the line's newest build", tpl.Name)
 		}
 	}
+	wantOneNewestPerLine(t, marked)
 	if len(older) != 1 || !strings.HasPrefix(older[0], "kubehenge-rke2-") {
 		t.Errorf("builds marked older: %v, want the newest RKE2 build alone", older)
 	}
@@ -567,7 +574,7 @@ func TestDemoHoldsOneMachinesReplacement(t *testing.T) {
 			held = append(held, m)
 		}
 	}
-	if len(held) != 1 || held[0].Held != "Proxmox VE node pve3 is in maintenance" || held[0].HeldUntil.IsZero() {
+	if len(held) != 1 || held[0].Held != "Proxmox VE node pve1 is in maintenance" || held[0].HeldUntil.IsZero() {
 		t.Fatalf("held machines %+v", held)
 	}
 	var health struct {
@@ -625,6 +632,19 @@ func TestDemoRefusesChanges(t *testing.T) {
 	}
 }
 
+// wantOneNewestPerLine fails for a line with no build, or more than one, marked as its newest.
+func wantOneNewestPerLine(t *testing.T, marked map[string]int) {
+	t.Helper()
+	for line, n := range marked {
+		if n != 1 {
+			t.Errorf("%s has %d builds marked newest, want one", line, n)
+		}
+	}
+	if marked["kubehenge-rke2-almalinux-10"] != 1 {
+		t.Errorf("builds marked newest: %v, want the RKE2 line's newest build that is not older", marked)
+	}
+}
+
 func decodeDemo(t *testing.T, rec *httptest.ResponseRecorder, v any) {
 	t.Helper()
 	if rec.Code != http.StatusOK {
@@ -632,5 +652,44 @@ func decodeDemo(t *testing.T, rec *httptest.ResponseRecorder, v any) {
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), v); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The demo's times agree with each other and with its site's zone: the weekly build and the
+// backup schedule run in the zone they are shown in, and add-on changes wait for a Saturday.
+func TestDemoTimesFollowTheSitesZone(t *testing.T) {
+	t.Parallel()
+	zone, err := time.LoadLocation("Europe/Zurich")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 29, 10, 40, 0, 0, zone)
+	f := &demoFleet{now: now}
+	started, finished := f.lastRefresh()
+	if !started.Equal(time.Date(2026, 11, 29, 1, 0, 0, 0, zone)) || finished.Sub(started) != 41*time.Minute {
+		t.Errorf("the last weekly build ran %s to %s, want Sunday 01:00 in the site's zone", started, finished)
+	}
+
+	c := &clusterv1.Cluster{}
+	c.Annotations = map[string]string{}
+	f.waitForWindow(c, []provisioner.AddonChange{{Addon: "headlamp"}})
+	var waiting provisioner.AddonChangesStatus
+	if bad := json.Unmarshal([]byte(c.Annotations[provisioner.AddonChangesAnnotation]), &waiting); bad != nil {
+		t.Fatal(bad)
+	}
+	if got := waiting.Opens.In(zone); !got.Equal(time.Date(2026, 12, 5, 2, 0, 0, 0, zone)) {
+		t.Errorf("add-on changes wait until %s, want Saturday 5 December 02:00", got)
+	}
+
+	var nightly string
+	for _, o := range f.velero(&demoCluster{Name: "web", AddOns: []string{"backups"}}) {
+		if u, ok := o.(*unstructured.Unstructured); ok && u.GetKind() == "Backup" {
+			nightly, _, _ = unstructured.NestedString(u.Object, "status", "startTimestamp")
+			break
+		}
+	}
+	at, err := time.Parse(time.RFC3339, nightly)
+	if err != nil || !at.In(zone).Equal(time.Date(2026, 11, 29, 3, 0, 0, 0, zone)) {
+		t.Errorf("the newest scheduled backup started %q, want 03:00 in the site's zone", nightly)
 	}
 }

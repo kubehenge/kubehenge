@@ -7,6 +7,7 @@ import { BackupWarning, ExportBox, RecoverDialog, RecreateDialog } from "./Manag
 import { Link } from "./router";
 import type { EtcdSnapshot, ManagementBackups as Backups, ManagementBackupSettings } from "./types";
 import {
+  dateTime,
   Choice,
   Dialog,
   ErrorBox,
@@ -27,7 +28,7 @@ import {
   useStatePassphrase,
 } from "./ui";
 
-const when = (iso: string | undefined): string => (iso === undefined ? "" : new Date(iso).toLocaleString());
+const when = (iso: string | undefined): string => (iso === undefined ? "" : dateTime(iso));
 
 const defaults = { everyHours: 6, keep: 28 };
 
@@ -206,14 +207,17 @@ function VolumeBox({
 function NotSetUp({ backups: b, onSetUp }: { backups: Backups; onSetUp: () => void }): JSX.Element {
   if (b.targets.length === 0) {
     return (
-      <p className="muted">
-        Off. Needs a backup target: add one under <Link to={adminPath("")}>Management cluster</Link>.
-      </p>
+      <>
+        <p className="muted">Off</p>
+        <p className="muted">
+          Add a backup target under <Link to={adminPath("")}>Management cluster</Link>.
+        </p>
+      </>
     );
   }
   return (
     <>
-      <p className="muted">Off.</p>
+      <p className="muted">Off</p>
       <div className="actions">
         <button type="button" className="primary" onClick={onSetUp}>
           Set up…
@@ -485,10 +489,8 @@ function SetUpDialog({
           />
         )}
       </Field>
-      <p className="muted">
-        One age1… key per line. An offline recipient opens the specs&apos; Secrets without this appliance.
-      </p>
-      <p className="warning">The appliance keeps the access key and a talosconfig that can only take etcd snapshots.</p>
+      <p className="muted">One age public key per line.</p>
+      <p className="warning">The appliance keeps an access key that can only take etcd snapshots.</p>
       <ErrorBox message={error} />
     </Dialog>
   );

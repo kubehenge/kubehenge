@@ -87,7 +87,7 @@ describe("a cluster's options", () => {
     expect(screen.getByRole("row", { name: /Pod security/u })).toHaveTextContent("Pod securityBaselineEdit");
     await user.click(screen.getByRole("button", { name: "Edit pod security" }));
     dialog = screen.getByRole("dialog", { name: "Edit pod security" });
-    const admission = within(dialog).getByLabelText("Pod Security Admission");
+    const admission = within(dialog).getByLabelText("Kubernetes level");
     expect(admission).toHaveAccessibleDescription(/replaces the control-plane nodes/u);
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
     expect(admission).toHaveValue("baseline");
@@ -142,7 +142,7 @@ describe("a cluster's options", () => {
     expect(screen.getByRole("row", { name: /Pod security/u })).toHaveTextContent("Restricted, Kyverno baseline");
     await user.click(screen.getByRole("button", { name: "Edit pod security" }));
     const dialog = screen.getByRole("dialog", { name: "Edit pod security" });
-    const admission = within(dialog).getByLabelText("Pod Security Admission");
+    const admission = within(dialog).getByLabelText("Kubernetes level");
     expect(admission).toBeDisabled();
     expect(admission).toHaveValue("restricted");
     await user.selectOptions(within(dialog).getByLabelText("Kyverno"), "restricted");
@@ -171,6 +171,7 @@ describe("a cluster's options", () => {
     ).toBeVisible();
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
     await expect(within(dialog).findByText("40 pods checked")).resolves.toBeVisible();
+    await user.click(within(dialog).getByText("Pods"));
     const items = within(dialog).getAllByRole("listitem");
     expect(items).toHaveLength(10);
     expect(items[0]).toHaveTextContent("apps/pod-0privileged containers; host namespaces");
@@ -304,7 +305,7 @@ describe("a cluster's options", () => {
     const dialog = screen.getByRole("dialog", { name: "Edit load balancer" });
     const save = within(dialog).getByRole("button", { name: "Add to plan" });
     expect(within(dialog).queryByLabelText("Routers")).not.toBeInTheDocument();
-    await user.selectOptions(within(dialog).getByLabelText("Announce with"), "bgp");
+    await user.selectOptions(within(dialog).getByLabelText("Announce protocol"), "bgp");
     // A problem shows only once its field has been touched, and Save waits for it to go.
     expect(within(dialog).getByLabelText("Routers")).not.toHaveAccessibleDescription(/Enter at least one router/u);
     expect(save).toBeDisabled();
@@ -431,7 +432,7 @@ describe("a cluster's options", () => {
     expect(save).toBeDisabled();
     const node = within(dialog).getByLabelText("On every node (recommended)");
     expect(node).toBeChecked();
-    expect(within(dialog).getByText(/in a privileged namespace/u)).toBeInTheDocument();
+    expect(within(dialog).getByText(/with root rights/u)).toBeInTheDocument();
     const api = within(dialog).getByLabelText("Through the Kubernetes API");
     expect(within(dialog).getByText(/Misses journals, the audit log/u)).toBeInTheDocument();
     await user.click(api);
@@ -505,7 +506,7 @@ describe("a cluster's options", () => {
     let dialog = screen.getByRole("dialog", { name: "Edit Headlamp" });
     const view = within(dialog).getByLabelText("Read-only without sign-in");
     expect(view).not.toBeChecked();
-    expect(view).toHaveAccessibleDescription(/Secrets excepted/u);
+    expect(view).toHaveAccessibleDescription(/all but Secrets/u);
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
     await user.click(view);
     shown = {

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from "react";
 
-import { api, bridgesOf, dnsOf } from "./api";
+import { adminPath, sharedKeyAnchor } from "./admin-views";
+import { api, bridgesOf, dnsOf, timeZoneOf } from "./api";
 import { backupKeys } from "./Backups";
 import { BackupTargets, cleanTargets, targetProblems, targetSummary } from "./BackupTargets";
 import { useFreeAddresses } from "./CreateSteps";
@@ -18,6 +19,7 @@ import {
   familyNames,
   familyOf,
   formatAddress,
+  gatewayNetwork,
   gatewayReaches,
   hasFamily,
   isIP,
@@ -40,6 +42,7 @@ import {
 import { OIDCProviders, cleanProviders, oidcProblems } from "./OIDCProviders";
 import { certificateBundleProblem, sentence } from "./pem";
 import { nodeFault, nodeNote } from "./Placement";
+import { Link } from "./router";
 import type {
   BackupTarget,
   Bridge,
@@ -52,16 +55,19 @@ import type {
   PveNode,
   SetupFindings,
   SetupStatus,
+  SitePlace,
   SiteCARoll,
   Storage,
 } from "./types";
 import {
+  dateTime,
   Choice,
   Detail,
   Dialog,
   ErrorBox,
   Field,
   Info,
+  type FieldAria,
   errorMessage,
   filled,
   logLines,
@@ -69,6 +75,7 @@ import {
   passphraseShort,
   pollIdle,
   pollRunning,
+  saveFile,
   Said,
   timeZones,
   usePoll,
@@ -76,9 +83,10 @@ import {
   weekdays,
   Skeleton,
   ReadError,
+  useOpenAtTop,
   useStatePassphrase,
 } from "./ui";
-import { vmIDRangeOf, vmIDRangeProblem, vmIDRangeVariable } from "./VmidRange";
+import { vmIDRangeOf, vmIDRangeProblem, vmIDRangeText, vmIDRangeVariable } from "./VmidRange";
 
 const unique = (xs: string[]): string[] => [...new Set(xs)].toSorted();
 
@@ -171,16 +179,15 @@ export interface SetupForm {
   clusterSysAudit: boolean;
   nodeBootLogs: boolean;
   apiAuditLog: boolean;
-  moreNamespaces: boolean;
-  // Separated by commas or lines.
-  extraNamespaces: string;
+  // Set through the CLI or kubectl, which the form keeps as they are.
+  extraClusterNamespaces: string[];
   headlampSignIn: boolean;
   headlampActions: boolean;
   passphrase: string;
 }
 
 // When the refresh runs unless the settings say otherwise, as the module has it.
-const refreshDefaults = { weekday: "Sun", time: "01:00", timeZone: "UTC" };
+const refreshDefaults = { weekday: "Sun", time: "01:00" };
 
 function refreshSettings(f: SetupForm): NonNullable<ManagementSettings["templateRefresh"]> {
   if (!f.refresh) {
@@ -190,7 +197,7 @@ function refreshSettings(f: SetupForm): NonNullable<ManagementSettings["template
     enabled: true,
     weekday: f.refreshWeekday,
     time: f.refreshTime,
-    timeZone: f.refreshTimeZone,
+    timeZone: f.refreshTimeZone.trim() || f.timeZone.trim() || "UTC",
   };
   if (f.refreshStorage) {
     r.storage = f.refreshStorage;
@@ -218,24 +225,6 @@ function refreshSettings(f: SetupForm): NonNullable<ManagementSettings["template
     r.kubeadmPatches = false;
   }
   return r;
-}
-
-/** The namespace the interface creates clusters in, whatever others it is given. */
-export const ownNamespace = "clusters";
-
-// namespaceProblem says why a namespace cannot hold clusters beside ownNamespace, as the appliance
-// checks it, or returns undefined.
-function namespaceProblem(ns: string): string | undefined {
-  if (!/^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$/u.test(ns)) {
-    return `${ns} must be at most 63 lowercase letters, digits and dashes.`;
-  }
-  if (ns === ownNamespace) {
-    return `${ns} is always offered.`;
-  }
-  if (ns === "default" || ns === "cert-manager" || ns.startsWith("kube-") || ns.endsWith("-system")) {
-    return `${ns} is reserved for the system.`;
-  }
-  return undefined;
 }
 
 const mirrorLines = (text: string): string[] =>
@@ -445,11 +434,11 @@ export function settings(f: SetupForm): ManagementSettings {
   if (!f.nodeBootLogs) {
     s.nodeBootLogs = false;
   }
-  if (f.apiAuditLog) {
-    s.apiAuditLog = true;
+  if (!f.apiAuditLog) {
+    s.apiAuditLog = false;
   }
-  if (f.moreNamespaces && list(f.extraNamespaces).length > 0) {
-    s.extraClusterNamespaces = list(f.extraNamespaces);
+  if (f.extraClusterNamespaces.length > 0) {
+    s.extraClusterNamespaces = f.extraClusterNamespaces;
   }
   if (f.headlampSignIn) {
     s.headlampSignIn = true;
@@ -500,7 +489,7 @@ function refreshFields(r: ManagementSettings["templateRefresh"]): RefreshFields 
     refresh: r?.enabled ?? true,
     refreshWeekday: r?.weekday ?? refreshDefaults.weekday,
     refreshTime: r?.time ?? refreshDefaults.time,
-    refreshTimeZone: r?.timeZone ?? refreshDefaults.timeZone,
+    refreshTimeZone: r?.timeZone ?? "",
     refreshStorage: r?.storage ?? "",
     ...refreshPlacementFields(r),
     refreshAddress: r?.address ?? "",
@@ -601,9 +590,8 @@ export function formOf(saved: ManagementSettings = unsaved): SetupForm {
     ...refreshFields(saved.templateRefresh),
     clusterSysAudit: saved.clusterSysAudit !== false,
     nodeBootLogs: saved.nodeBootLogs !== false,
-    apiAuditLog: saved.apiAuditLog === true,
-    moreNamespaces: (saved.extraClusterNamespaces ?? []).length > 0,
-    extraNamespaces: (saved.extraClusterNamespaces ?? []).join(", "),
+    apiAuditLog: saved.apiAuditLog !== false,
+    extraClusterNamespaces: saved.extraClusterNamespaces ?? [],
     headlampSignIn: saved.headlampSignIn === true,
     headlampActions: saved.headlampActions === true,
     passphrase: "",
@@ -644,15 +632,15 @@ export type SetupField =
   | "proxyCA"
   | "podSubnets"
   | "serviceSubnets"
+  | "refreshTimeZone"
   | "refreshVLAN"
   | "refreshAddress"
   | "refreshGateway"
   | "refreshDNS"
-  | "extraNamespaces"
   | "passphrase";
 
 // The first run's steps, in order. The Administration page shows them all at once, each a section.
-const allSetupSteps = ["Placement", "Network", "Clusters", "Services", "Passphrase"] as const;
+const allSetupSteps = ["Placement", "Network", "Clusters", "Services", "Passphrase", "Review"] as const;
 type SetupStep = (typeof allSetupSteps)[number];
 
 const stepFields: Record<SetupStep, SetupField[]> = {
@@ -685,9 +673,10 @@ const stepFields: Record<SetupStep, SetupField[]> = {
     "proxyExceptions",
     "proxyCA",
   ],
-  Clusters: ["workload", "refreshVLAN", "refreshAddress", "refreshGateway", "refreshDNS", "extraNamespaces"],
+  Clusters: ["workload", "refreshTimeZone", "refreshVLAN", "refreshAddress", "refreshGateway", "refreshDNS"],
   Services: ["clusterOIDC", "backupTargets"],
   Passphrase: ["passphrase"],
+  Review: [],
 };
 
 const stepOf = (k: SetupField): SetupStep => allSetupSteps.find((s) => stepFields[s].includes(k)) ?? "Placement";
@@ -1194,18 +1183,6 @@ function offerProblems(f: SetupForm): SetupProblems {
       p[key] = `${wrong} is not a network address like 10.244.0.0/16.`;
     }
   }
-  if (f.moreNamespaces) {
-    const names = list(f.extraNamespaces);
-    const twice = names.find((n, i) => names.indexOf(n) !== i);
-    const wrong = names.map((n) => namespaceProblem(n)).find((x) => x !== undefined);
-    if (names.length === 0) {
-      p.extraNamespaces = "Enter at least one namespace.";
-    } else if (wrong !== undefined) {
-      p.extraNamespaces = wrong;
-    } else if (twice !== undefined) {
-      p.extraNamespaces = `${twice} is listed twice.`;
-    }
-  }
   return p;
 }
 
@@ -1287,6 +1264,12 @@ export function Setup({ onReady }: { onReady?: () => void }): JSX.Element {
   }
   return (
     <>
+      <SetupWizard
+        status={status}
+        onStarted={() => {
+          void reload();
+        }}
+      />
       {status.settings === undefined && (
         <ImportBox
           onImported={() => {
@@ -1294,12 +1277,6 @@ export function Setup({ onReady }: { onReady?: () => void }): JSX.Element {
           }}
         />
       )}
-      <SetupWizard
-        status={status}
-        onStarted={() => {
-          void reload();
-        }}
-      />
     </>
   );
 }
@@ -1314,6 +1291,13 @@ export function ManagementCluster({
   reload: () => Promise<void>;
 }): JSX.Element {
   const [editing, setEditing] = useState(false);
+  const editHeading = useRef<HTMLHeadingElement>(null);
+  // The form opens where the summary was, with the cursor on its heading.
+  useEffect(() => {
+    if (editing) {
+      editHeading.current?.focus();
+    }
+  }, [editing]);
   if (running(status)) {
     return <Progress job={status.job} />;
   }
@@ -1323,12 +1307,19 @@ export function ManagementCluster({
   };
   if (editing || !status.settings) {
     return (
-      <SetupWizard
-        status={status}
-        manage
-        onStarted={started}
-        onCancel={status.settings ? () => setEditing(false) : undefined}
-      />
+      <>
+        {status.settings && (
+          <h3 ref={editHeading} tabIndex={-1}>
+            Edit settings
+          </h3>
+        )}
+        <SetupWizard
+          status={status}
+          manage
+          onStarted={started}
+          onCancel={status.settings ? () => setEditing(false) : undefined}
+        />
+      </>
     );
   }
   return (
@@ -1341,10 +1332,15 @@ function LastRun({ status, manage, onTakenOver }: { status: SetupStatus; manage:
   if (!job) {
     return null;
   }
-  const when = new Date(job.finished ?? job.started).toLocaleString();
+  const when = dateTime(job.finished ?? job.started);
   const log = job.log ?? [];
   return (
     <>
+      {filled(status.siteFault) && (
+        <div className="error" role="alert">
+          {status.siteFault}
+        </div>
+      )}
       {manage && job.state === "succeeded" && job.kind !== "remove" && (
         <p className="muted">
           {job.automatic === true ? `Last applied ${when} by automatic upgrade` : `Last applied ${when} by ${job.user}`}
@@ -1369,7 +1365,12 @@ function LastRun({ status, manage, onTakenOver }: { status: SetupStatus; manage:
           {(filled(job.error) || log.length > 0) && (
             <Detail>
               {filled(job.error) && <p>{job.error}</p>}
-              {log.length > 0 && <pre className="log">{log.slice(-logLines).join("\n")}</pre>}
+              {log.length > 0 && (
+                <>
+                  <LogActions job={job} />
+                  <pre className="log">{log.slice(-logLines).join("\n")}</pre>
+                </>
+              )}
             </Detail>
           )}
         </div>
@@ -1386,7 +1387,7 @@ function refreshSummary(s: ManagementSettings): string {
   }
   const disks = filled(f.refreshStorage) ? f.refreshStorage : (s.workloadDatastores[0] ?? "first cluster storage");
   const parts = [
-    `${weekdayName(f.refreshWeekday)} ${f.refreshTime} ${f.refreshTimeZone}`,
+    `${weekdayName(f.refreshWeekday)} ${f.refreshTime} ${filled(f.refreshTimeZone) ? f.refreshTimeZone : (s.timeZone ?? "UTC")}`,
     `on ${disks}`,
     filled(f.refreshAddress) ? f.refreshAddress : "DHCP",
   ];
@@ -1407,10 +1408,10 @@ function optInRows(s: ManagementSettings): [string, string][] {
   return [
     ["Proxmox VE HA", onOff(s.proxmoxHA === true)],
     ["HA rule placements", onOff(s.offerHARules === true)],
-    ["Newest CSI release", onOff(s.clusterDatastoreAllocate === true)],
+    ["CSI plugin", onOff(s.clusterDatastoreAllocate === true)],
     ["HA rule labels", onOff(s.clusterSysAudit !== false)],
     ["Nodes' boot logs", onOff(s.nodeBootLogs !== false)],
-    ["kubectl changes", onOff(s.apiAuditLog === true)],
+    ["kubectl changes", onOff(s.apiAuditLog !== false)],
   ];
 }
 
@@ -1428,6 +1429,88 @@ function chartMirrorsSummary(s: ManagementSettings): string {
   return mirrors ? formatChartMirrors(mirrors).split("\n").join(", ") : "None";
 }
 
+// basicRows are what the management cluster's placement, addresses and storage come to, as the summary
+// and the first run's review show them.
+function basicRows(s: ManagementSettings): [string, string][] {
+  return [...placementRows(s), ...networkRows(s)];
+}
+
+function placementRows(s: ManagementSettings): [string, string][] {
+  return [
+    ["Proxmox VE nodes", s.nodes.join(", ")],
+    ["VM disks", s.vmDatastore],
+    ["Talos image", s.imageDatastore],
+    ["Cloud-init images", s.bootstrapDatastore],
+  ];
+}
+
+function networkRows(s: ManagementSettings): [string, string][] {
+  return [
+    ["Bridge", s.vlan !== undefined && s.vlan > 0 ? `${s.bridge}, VLAN ${s.vlan}` : s.bridge],
+    ...addressRows(s),
+    ["DNS servers", s.dnsServers.join(", ")],
+  ];
+}
+
+const noneOr = (items: string[] | undefined): string => (items && items.length > 0 ? items.join(", ") : "None");
+
+/** summaryGroups are the saved settings under the setup form's own groups, each setting shown. */
+function summaryGroups(s: ManagementSettings, applied: string | undefined): [string, [string, ReactNode][]][] {
+  // The groups of the setup form, so that a saved setting is found where it is changed.
+  const groups: [string, [string, ReactNode][]][] = [
+    ["Placement", [...placementRows(s), ["Time zone", s.timeZone ?? "UTC"]]],
+    [
+      "Network",
+      [
+        ...networkRows(s),
+        ["MTU", s.mtu !== undefined && s.mtu > 0 ? String(s.mtu) : "Bridge's"],
+        ["Search domains", searchDomainsOf(s)],
+        ["Time servers", timeServersOf(s)],
+        ["Proxy", proxySummary(s.proxy)],
+        ["Pod ranges", s.podSubnets?.join(", ") ?? "Automatic"],
+        ["Service ranges", s.serviceSubnets?.join(", ") ?? "Automatic"],
+      ],
+    ],
+    [
+      "Clusters",
+      [
+        ["Cluster storages", s.workloadDatastores.join(", ")],
+        ["Cluster bridges", s.workloadBridges.join(", ")],
+        ["VM ID range", s.workloadVMIDRange ? vmIDRangeText(vmIDRangeOf(s.workloadVMIDRange), "") : "Next free ID"],
+        ["Template refresh", refreshSummary(s)],
+        ["Registry mirrors", s.registryMirrors ? formatMirrors(s.registryMirrors).split("\n").join(", ") : "None"],
+        ["Chart mirrors", chartMirrorsSummary(s)],
+        ["Release mirror", releaseMirrorSummary(s)],
+        ["Site CA", filled(s.siteCA ?? "") ? "Set" : "None"],
+      ],
+    ],
+    [
+      "Services",
+      [
+        ...optInRows(s),
+        ...headlampRows(s),
+        ["Identity providers", noneOr(s.clusterOIDC?.map((p) => p.issuerURL))],
+        [
+          "Backup targets",
+          s.backupTargets !== undefined && s.backupTargets.length > 0 ? (
+            <>
+              {s.backupTargets.map((t) => targetSummary(t)).join(", ")},{" "}
+              <Link to={adminPath("backups")}>change in Backups</Link>
+            </>
+          ) : (
+            <Link to={adminPath("backups")}>Set up in Backups</Link>
+          ),
+        ],
+        ["etcd restores", s.etcdRestore === true ? "Guest agent" : "By hand"],
+      ],
+    ],
+  ];
+  if (applied !== undefined) {
+    groups[0]?.[1].unshift(["Version", `Kubehenge ${applied}`]);
+  }
+  return groups;
+}
+
 function ManagedSummary({
   status,
   settings: s,
@@ -1440,65 +1523,44 @@ function ManagedSummary({
   onStarted: () => void;
 }) {
   const [applying, setApplying] = useState(false);
-  const rows: [string, string][] = [
-    ["Proxmox VE nodes", s.nodes.join(", ")],
-    ["VM disks", s.vmDatastore],
-    ["Talos image", s.imageDatastore],
-    ["Cloud-init images", s.bootstrapDatastore],
-    ["Bridge", s.vlan !== undefined && s.vlan > 0 ? `${s.bridge}, VLAN ${s.vlan}` : s.bridge],
-    ...addressRows(s),
-    ["DNS servers", s.dnsServers.join(", ")],
-    ["Search domains", searchDomainsOf(s)],
-    ["Time servers", timeServersOf(s)],
-    ["Cluster storages", s.workloadDatastores.join(", ")],
-    ["Cluster bridges", s.workloadBridges.join(", ")],
-    ...optInRows(s),
-    ["Template refresh", refreshSummary(s)],
-    ["Cluster namespaces", [ownNamespace, ...(s.extraClusterNamespaces ?? [])].join(", ")],
-    ...headlampRows(s),
-    [
-      "Identity providers",
-      s.clusterOIDC && s.clusterOIDC.length > 0 ? s.clusterOIDC.map((p) => p.issuerURL).join(", ") : "None",
-    ],
-    [
-      "Backup targets",
-      s.backupTargets && s.backupTargets.length > 0 ? s.backupTargets.map((t) => targetSummary(t)).join(", ") : "None",
-    ],
-    ["etcd restores", s.etcdRestore === true ? "Guest agent" : "By hand"],
-    ["Registry mirrors", s.registryMirrors ? formatMirrors(s.registryMirrors).split("\n").join(", ") : "None"],
-    ["Chart mirrors", chartMirrorsSummary(s)],
-    ["Release mirror", releaseMirrorSummary(s)],
-    ["Proxy", proxySummary(s.proxy)],
-    ["Pod ranges", s.podSubnets?.join(", ") ?? "Automatic"],
-    ["Service ranges", s.serviceSubnets?.join(", ") ?? "Automatic"],
-  ];
-  if (status.upgrade) {
-    rows.unshift(["Version", `Kubehenge ${status.upgrade.applied}`]);
-  }
+  const groups = summaryGroups(s, status.upgrade?.applied);
+  // A link to the shared backup key lands on it, as the key sits at the foot of a long page.
+  const sharedKeyBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (window.location.hash === `#${sharedKeyAnchor}`) {
+      sharedKeyBox.current?.scrollIntoView({ block: "center" });
+      sharedKeyBox.current?.querySelector("input")?.focus();
+    }
+  }, []);
   return (
     <section className="panel">
       <div className="box">
         <h3>Management cluster</h3>
         <LastRun status={status} manage onTakenOver={onStarted} />
-        <dl className="summary">
-          {rows.map(([k, v]) => (
-            <Fragment key={k}>
-              <dt>{k}</dt>
-              <dd>{v}</dd>
-            </Fragment>
-          ))}
-        </dl>
+        {groups.map(([group, rows]) => (
+          <Fragment key={group}>
+            <h4>{group}</h4>
+            <dl className="summary">
+              {rows.map(([k, v]) => (
+                <Fragment key={k}>
+                  <dt>{k}</dt>
+                  <dd>{v}</dd>
+                </Fragment>
+              ))}
+            </dl>
+          </Fragment>
+        ))}
         <div className="actions">
           <button type="button" onClick={onEdit}>
             Edit settings
           </button>
-          <button type="button" className="primary" onClick={() => setApplying(true)}>
+          <button type="button" onClick={() => setApplying(true)}>
             Apply again…
           </button>
         </div>
       </div>
       {status.ready && (s.backupTargets ?? []).length > 0 && (
-        <div className="box">
+        <div className="box" id={sharedKeyAnchor} ref={sharedKeyBox}>
           <CredentialField
             label="Shared backup key"
             purpose="backup"
@@ -1514,7 +1576,12 @@ function ManagedSummary({
           settings={s}
           onClose={() => setApplying(false)}
           onStarted={onStarted}
-        />
+        >
+          <p>
+            Runs the saved settings on the management cluster again, bringing it to this Kubehenge release. Workload
+            clusters keep running.
+          </p>
+        </ApplyDialog>
       )}
     </section>
   );
@@ -1603,6 +1670,82 @@ function elapsed(started: string, now = Date.now()): string {
   return minutes === 1 ? "1 minute" : `${minutes} minutes`;
 }
 
+/** logFileName names a job's saved log after its kind and start, without the colons Windows refuses. */
+export const logFileName = (job: Job): string => `${job.kind ?? "apply"}-${job.started.replaceAll(":", "-")}.log`;
+
+// LogActions copies the log the page has, or saves it as a file, for a bug report.
+function LogActions({ job }: { job: Job }): JSX.Element {
+  const [copied, setCopied] = useState(false);
+  const text = `${(job.log ?? []).join("\n")}\n`;
+  const copy = async (): Promise<void> => {
+    await navigator.clipboard.writeText(text);
+    setCopied(true);
+  };
+  return (
+    <div className="actions">
+      <button
+        type="button"
+        onClick={() => {
+          void copy();
+        }}
+      >
+        {copied ? "Copied" : "Copy log"}
+      </button>
+      <button type="button" onClick={() => saveFile(new Blob([text], { type: "text/plain" }), logFileName(job))}>
+        Download log
+      </button>
+    </div>
+  );
+}
+
+// CancelRun stops the run under way once the user has confirmed. The run then ends as failed, and
+// running it again carries on from the state OpenTofu saved.
+function CancelRun({ job }: { job: Job }): JSX.Element {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const cancel = async (): Promise<void> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.cancelManagement();
+      setAsking(false);
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button type="button" disabled={busy} onClick={() => setAsking(true)}>
+        {busy ? "Cancelling…" : "Cancel"}
+      </button>
+      {asking && (
+        <Dialog
+          title={job.kind === "remove" ? "Cancel the removal?" : "Cancel the apply?"}
+          onClose={() => setAsking(false)}
+          onSubmit={() => {
+            void cancel();
+          }}
+          actions={
+            <>
+              <button type="button" onClick={() => setAsking(false)}>
+                Keep running
+              </button>
+              <button type="submit" className="danger" disabled={busy}>
+                Cancel run
+              </button>
+            </>
+          }
+        >
+          <p>OpenTofu finishes its calls under way and saves its state. Run it again to carry on.</p>
+          <ErrorBox message={error} />
+        </Dialog>
+      )}
+    </>
+  );
+}
+
 function Progress({ job }: { job: Job }): JSX.Element {
   const log = job.log ?? [];
   const box = useRef<HTMLPreElement>(null);
@@ -1622,6 +1765,7 @@ function Progress({ job }: { job: Job }): JSX.Element {
         <span className="muted">
           {job.automatic === true ? "Started automatically" : `Started by ${job.user}`} {elapsed(job.started)} ago
         </span>
+        <CancelRun job={job} />
       </div>
       <p className="pad muted">Takes 10 to 20 minutes and keeps running if you close the page.</p>
       <p className="pad" aria-live="polite">
@@ -1632,6 +1776,9 @@ function Progress({ job }: { job: Job }): JSX.Element {
           Last {log.length} of {job.lines} lines
         </p>
       )}
+      <div className="pad">
+        <LogActions job={job} />
+      </div>
       <pre
         ref={box}
         className="confirm log"
@@ -1778,11 +1925,9 @@ function HAChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
         />{" "}
         Spread control-plane VMs
       </label>
-      <Info about="Proxmox VE HA">
-        For clusters on shared storage. It restarts a failed node&apos;s VMs, and a node that loses quorum reboots.
-      </Info>
+      <Info about="Proxmox VE HA">Needs shared storage. VMs restart on another node if theirs fails.</Info>
       <p className="hint" id={hint}>
-        Grants Sys.Console on /, a root shell on every node.
+        Needs Sys.Console on /, root on every node.
       </p>
     </fieldset>
   );
@@ -1823,10 +1968,7 @@ function HeadlampChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element 
         />{" "}
         Sign in as cluster-admin
       </label>
-      <Info about="Headlamp sign-in">
-        Each cluster gets a cluster-admin account that Headlamp acts as. Switching it off deletes the accounts and ends
-        their tokens.
-      </Info>
+      <Info about="Headlamp sign-in">Gives full admin on each cluster in Headlamp. Off removes that access.</Info>
       <p className="hint" id={hint}>
         Kubeconfig holders open clusters in Headlamp as cluster-admin.
       </p>
@@ -1848,9 +1990,7 @@ function HeadlampActionsChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.E
         />{" "}
         Helm and Prometheus charts
       </label>
-      <Info about="Headlamp actions">
-        Only setup administrators add Helm repositories. The appliance fetches charts from them over HTTPS.
-      </Info>
+      <Info about="Headlamp actions">Only setup administrators add Helm repositories.</Info>
       <p className="hint" id={hint}>
         Users manage Helm releases with their own cluster credentials.
       </p>
@@ -1879,8 +2019,7 @@ function EtcdRestoreChoice({ form, set, onAsk }: Omit<FieldsProps, "shown"> & { 
         Restore through guest agent
       </label>
       <Info about="etcd restores">
-        Off, the interface shows the restore steps to run by hand. Talos clusters restore through the Talos API either
-        way.
+        Off, the interface shows the restore steps to run by hand. Talos clusters are not affected.
       </Info>
       <p className="hint" id={hint}>
         Grants a root shell in every cluster VM.
@@ -1904,7 +2043,7 @@ function DatastoreAllocateChoice({ form, set }: Omit<FieldsProps, "shown">): JSX
         Offer newest CSI release
       </label>
       <p className="hint" id={hint}>
-        Grants Datastore.Allocate on a storage only that cluster uses.
+        Needs Datastore.Allocate on a storage only that cluster uses.
       </p>
     </fieldset>
   );
@@ -1924,6 +2063,7 @@ const offeredRefreshBridge = (f: SetupForm): string =>
 
 function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: string[] }): JSX.Element {
   const buildNodes = unique([...form.nodes, ...nodes, ...(form.refreshNode ? [form.refreshNode] : [])]);
+  const zonesId = useId();
   return (
     <fieldset className="group">
       <legend>Template refresh</legend>
@@ -1932,7 +2072,7 @@ function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: strin
         templates weekly
       </label>
       <Info about="template refresh">
-        Clusters move to a build once it is a day old, in their upgrade window. The two newest builds stay.
+        Clusters switch to a build a day after it appears, in their upgrade window. The two newest stay.
       </Info>
       {form.refresh && (
         <>
@@ -1957,25 +2097,30 @@ function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: strin
               />
             )}
           </Field>
-          <Field label="Time zone">
+          <Field label="Time zone" error={shown("refreshTimeZone")}>
             {(id) => (
-              <select id={id} value={form.refreshTimeZone} onChange={(e) => set("refreshTimeZone", e.target.value)}>
-                {timeZones(form.refreshTimeZone).map((z) => (
-                  <option key={z} value={z}>
-                    {z}
-                  </option>
-                ))}
-              </select>
+              <input
+                id={id}
+                list={zonesId}
+                placeholder={form.timeZone || "UTC"}
+                autoComplete="off"
+                spellCheck={false}
+                value={form.refreshTimeZone}
+                onChange={(e) => set("refreshTimeZone", e.target.value)}
+              />
             )}
           </Field>
+          <datalist id={zonesId}>
+            {timeZones(form.refreshTimeZone).map((z) => (
+              <option key={z} value={z}>
+                {z}
+              </option>
+            ))}
+          </datalist>
           <Field label="Template disks">
             {(id) => (
               <select id={id} value={form.refreshStorage} onChange={(e) => set("refreshStorage", e.target.value)}>
-                <option value="">
-                  {form.workloadDatastores[0] === undefined
-                    ? "First cluster storage"
-                    : `${form.workloadDatastores[0]} (default)`}
-                </option>
+                <option value="">{form.workloadDatastores[0] ?? "First cluster storage"}</option>
                 {form.workloadDatastores.slice(1).map((d) => (
                   <option key={d} value={d}>
                     {d}
@@ -1987,9 +2132,7 @@ function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: strin
           <Field label="Build node">
             {(id) => (
               <select id={id} value={form.refreshNode} onChange={(e) => set("refreshNode", e.target.value)}>
-                <option value="">
-                  {form.nodes[0] === undefined ? "First management node" : `${form.nodes[0]} (default)`}
-                </option>
+                <option value="">{form.nodes[0] ?? "First management node"}</option>
                 {buildNodes
                   .filter((n) => n !== form.nodes[0])
                   .map((n) => (
@@ -2003,11 +2146,7 @@ function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: strin
           <Field label="Build bridge">
             {(id) => (
               <select id={id} value={form.refreshBridge} onChange={(e) => set("refreshBridge", e.target.value)}>
-                <option value="">
-                  {form.workloadBridges[0] === undefined
-                    ? "First cluster bridge"
-                    : `${form.workloadBridges[0]} (default)`}
-                </option>
+                <option value="">{form.workloadBridges[0] ?? "First cluster bridge"}</option>
                 {refreshBridges(form)
                   .filter((b) => b !== form.workloadBridges[0])
                   .map((b) => (
@@ -2018,7 +2157,7 @@ function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: strin
               </select>
             )}
           </Field>
-          <Field label="Build VLAN" hint="Optional" error={shown("refreshVLAN")}>
+          <Field label="Build VLAN" error={shown("refreshVLAN")}>
             {(id) => (
               <input
                 id={id}
@@ -2062,8 +2201,7 @@ function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: strin
             Let creators request builds
           </label>
           <Info about="build requests">
-            Cluster creators missing a template can have it built from the create wizard. Off, only administrators build
-            templates.
+            Cluster creators can build a missing template while creating. Off, only administrators build templates.
           </Info>
           <label className="check">
             <input
@@ -2074,8 +2212,8 @@ function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: strin
             Build kubeadm patches
           </label>
           <Info about="kubeadm patches">
-            Builds the newest patch of each Kubernetes version a kubeadm cluster runs, and of the next version. Off,
-            clusters get only versions you build.
+            Builds the newest patch of each Kubernetes version in use and the next one. Off, clusters get only versions
+            you build.
           </Info>
         </>
       )}
@@ -2095,14 +2233,14 @@ function SysAuditChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element 
           aria-describedby={hint}
           onChange={(e) => set("clusterSysAudit", e.target.checked)}
         />{" "}
-        Add HA rule labels
+        Label nodes' HA rules
       </label>
       <Info about="HA rule labels">
-        Clusters can read firewall rules, backup jobs and HA and corosync settings, not guests or storage. Each cluster
-        can switch it off.
+        Clusters can read firewall rules, backup jobs and HA settings, not guests or storage. Each cluster can switch it
+        off.
       </Info>
       <p className="hint" id={hint}>
-        Grants each cluster Sys.Audit on /.
+        Read-only, through Sys.Audit on / for each cluster.
       </p>
     </fieldset>
   );
@@ -2120,13 +2258,13 @@ function BootLogsChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element 
           aria-describedby={hint}
           onChange={(e) => set("nodeBootLogs", e.target.checked)}
         />{" "}
-        Read boot logs
+        Explain failed joins
       </label>
       <Info about="Nodes' boot logs">
-        Shows why a kubeadm, RKE2 or k3s node does not join. Talos nodes&apos; logs come through Talos either way.
+        Shows why a kubeadm, RKE2 or k3s node does not join. Talos nodes show their logs either way.
       </Info>
       <p className="hint" id={hint}>
-        Grants VM.GuestAgent.FileRead and VM.GuestAgent.Audit on the clusters&apos; pool.
+        Through VM.GuestAgent.FileRead and VM.GuestAgent.Audit on the pool.
       </p>
     </fieldset>
   );
@@ -2146,39 +2284,10 @@ function AuditLogChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element 
         />{" "}
         List with their user
       </label>
-      <Info about="kubectl changes">
-        The API server writes its audit log to its output instead of a file on the nodes. The kubelet keeps its last 50
-        MiB.
-      </Info>
+      <Info about="kubectl changes">Activity lists each change made with kubectl, with who made it.</Info>
       <p className="hint" id={hint}>
-        The interface reads pod logs in kube-system.
+        Needs the interface to read pod logs in kube-system.
       </p>
-    </fieldset>
-  );
-}
-
-function NamespacesChoice({ form, set, shown }: FieldsProps): JSX.Element {
-  return (
-    <fieldset className="group">
-      <legend>Cluster namespaces</legend>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={form.moreNamespaces}
-          onChange={(e) => set("moreNamespaces", e.target.checked)}
-        />{" "}
-        Offer more than {ownNamespace}
-      </label>
-      <Info about="cluster namespaces">
-        Missing namespaces are created. One taken off the list keeps its clusters, which kubectl then manages.
-      </Info>
-      {form.moreNamespaces && (
-        <Field label="Namespaces" hint="Separated by commas, like team-a, team-b" error={shown("extraNamespaces")}>
-          {(id) => (
-            <input id={id} value={form.extraNamespaces} onChange={(e) => set("extraNamespaces", e.target.value)} />
-          )}
-        </Field>
-      )}
     </fieldset>
   );
 }
@@ -2297,7 +2406,13 @@ export function withRoots(siteCA: string, roots: string[]): string {
 
 // SiteFields are what a proxied or offline site fills first: the site's CA and time zone, the mirrors
 // and the proxy.
-export function SiteFields({ form, set, shown, siteRoots }: FieldsProps & { siteRoots?: MissingRoot[] }): JSX.Element {
+export function SiteFields({
+  form,
+  set,
+  shown,
+  siteRoots,
+  places,
+}: FieldsProps & { siteRoots?: MissingRoot[]; places?: SitePlace[] | undefined }): JSX.Element {
   return (
     <>
       <Field
@@ -2310,7 +2425,7 @@ export function SiteFields({ form, set, shown, siteRoots }: FieldsProps & { site
       <Field
         label="Chart mirrors"
         hint="One per line, like ghcr.io=oci://mirror.example/ghcr"
-        info="Registry mirrors do not reach charts. Use oci:// for OCI charts and https:// for a chart repository, with the same digests."
+        info="Registry mirrors do not cover charts. Use oci:// for OCI charts and https:// for chart repositories."
         error={shown("chartMirrors")}
       >
         {(id) => (
@@ -2344,15 +2459,24 @@ export function SiteFields({ form, set, shown, siteRoots }: FieldsProps & { site
             ))}
           </>
         }
-        info="Everything that names no other CA trusts it, the management cluster included. Proxmox VE's own downloads do not."
+        info="Trusted wherever no other CA is set, management cluster included. Proxmox VE does not use it."
         error={shown("siteCA")}
       >
         {(id) => <textarea id={id} rows={3} value={form.siteCA} onChange={(e) => set("siteCA", e.target.value)} />}
       </Field>
+      {places && places.length > 0 && (
+        <ul className="muted" aria-label="Site CA in force">
+          {places.map((p) => (
+            <li key={p.place}>
+              {p.place}: {p.state}
+            </li>
+          ))}
+        </ul>
+      )}
       <Field
         label="Time zone"
         hint="For schedules that name none"
-        info="New etcd snapshots, backups and upgrade windows start in it. A cluster's own zone wins."
+        info="New clusters take their snapshot, backup and upgrade times in this zone. A cluster's own zone wins."
         error={shown("timeZone")}
       >
         {(id) => <input id={id} value={form.timeZone} onChange={(e) => set("timeZone", e.target.value)} />}
@@ -2360,7 +2484,7 @@ export function SiteFields({ form, set, shown, siteRoots }: FieldsProps & { site
       <Field
         label="VM ID range"
         hint="Like 100000-100999"
-        info="New clusters' VMs and the VM templates take their IDs here. Keep it clear of the management VMs' IDs, 10000 to 99998 by default."
+        info="VM IDs for new clusters and VM templates. Keep the range clear of the management VMs, 10000 to 99998 by default."
         error={shown("vmIDRange")}
       >
         {(id) => <input id={id} value={form.vmIDRange} onChange={(e) => set("vmIDRange", e.target.value)} />}
@@ -2368,7 +2492,7 @@ export function SiteFields({ form, set, shown, siteRoots }: FieldsProps & { site
       <Field
         label="Release mirror"
         hint="Like https://mirror.example/github"
-        info="RKE2 and k3s nodes download their release from it in place of GitHub, on GitHub's paths. They still install only pinned files."
+        info="RKE2 and k3s nodes download releases from it instead of GitHub. It must copy GitHub's paths."
         error={shown("releaseMirror")}
       >
         {(id) => <input id={id} value={form.releaseMirror} onChange={(e) => set("releaseMirror", e.target.value)} />}
@@ -2478,6 +2602,36 @@ function PassphraseFields({ form, set, shown }: FieldsProps): JSX.Element {
   );
 }
 
+// savedNodeCount is the node count a saved setup has, when it is one the code allows.
+function savedNodeCount(saved: ManagementSettings | undefined): number | undefined {
+  const count = saved?.nodeAddresses.length;
+  return count !== undefined && nodeCounts.has(count) ? count : undefined;
+}
+
+// savedTouched are the fields a saved setup has answered, which no default replaces: a saved template
+// build, DHCP included, is never given a suggested address.
+const savedTouched = (saved: ManagementSettings | undefined): string[] =>
+  saved?.templateRefresh === undefined ? [] : ["refreshAddress"];
+
+// nodeCountOf is the node count chosen, else what the Proxmox VE nodes chosen suit.
+const nodeCountOf = (chosen: number | undefined, pveNodes: number): number =>
+  chosen ?? addressesFor(Math.max(1, pveNodes));
+
+// zoneOf is the time zone of the first node chosen, empty where it was not read.
+const zoneOf = (zones: Record<string, string>, chosen: string[]): string => zones[chosen[0] ?? ""] ?? "";
+
+// addressesToFind is how many free addresses the setup asks for: none on the Administration page, else
+// the nodes' and one more for the template build.
+const addressesToFind = (manage: boolean, count: number): number => (manage ? 0 : count + 1);
+
+// refreshZoneProblem is the template refresh's time zone when it is none the browser lists or one of
+// the extra ones, which it may not list: the node's and the saved one.
+function refreshZoneProblem(f: SetupForm, nodeZone: string, status: SetupStatus): SetupProblems {
+  const saved = status.settings?.templateRefresh?.timeZone ?? "";
+  const known = !f.refresh || [nodeZone, saved, ...timeZones("")].includes(f.refreshTimeZone.trim());
+  return known ? {} : { refreshTimeZone: "Choose a time zone from the list." };
+}
+
 function SetupWizard({
   status,
   manage = false,
@@ -2493,6 +2647,9 @@ function SetupWizard({
   const [storages, setStorages] = useState<Storage[]>();
   const [bridgesByNode, setBridgesByNode] = useState<Record<string, Bridge[]>>({});
   const [dnsByNode, setDNSByNode] = useState<Record<string, NodeDNS>>({});
+  const [zoneByNode, setZoneByNode] = useState<Record<string, string>>({});
+  // How many node addresses are asked for, until one is chosen what the chosen Proxmox VE nodes suit.
+  const [chosenCount, setChosenCount] = useState<number | undefined>(() => savedNodeCount(status.settings));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [form, setForm] = useState<SetupForm>(() => formOf(status.settings));
@@ -2501,7 +2658,8 @@ function SetupWizard({
   const [step, setStep] = useState<SetupStep>("Placement");
   // A field's problem shows once it has been changed, or after Next or the run was asked for on its
   // step.
-  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
+  // A saved template build, DHCP included, is never replaced by a suggested address.
+  const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set(savedTouched(status.settings)));
   const [attempted, setAttempted] = useState<ReadonlySet<SetupStep>>(new Set());
   const [askingRestore, setAskingRestore] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -2511,7 +2669,10 @@ function SetupWizard({
     touch(k);
   };
   const wizardRef = useRef<HTMLFormElement>(null);
+  const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+  const stepsRef = useRef<HTMLElement>(null);
   const headingId = useId();
+  useOpenAtTop(step, stepsRef, stepHeadingRef);
 
   useEffect(() => {
     async function loadNodes(): Promise<void> {
@@ -2525,9 +2686,10 @@ function SetupWizard({
           n
             .filter((x) => x.online)
             .map(async ({ node }) => {
-              const [b, d] = await Promise.all([bridgesOf(node), dnsOf(node)]);
+              const [b, d, z] = await Promise.all([bridgesOf(node), dnsOf(node), timeZoneOf(node)]);
               setBridgesByNode((all) => ({ ...all, [node]: b }));
               setDNSByNode((all) => ({ ...all, [node]: d }));
+              setZoneByNode((all) => ({ ...all, [node]: z }));
             }),
         );
       } catch (err) {
@@ -2551,10 +2713,13 @@ function SetupWizard({
     storages,
     bridgesByNode,
     dnsByNode,
+    zoneByNode,
+    timeServers: status.timeServers ?? [],
     fixed,
     unreachable: nodes.filter((n) => !n.online).map((n) => n.node),
   };
   const before = withDefaults(form, touched, found);
+  const want = nodeCountOf(chosenCount, form.nodes.length);
   const free = useFreeAddresses(
     {
       node: form.nodes[0],
@@ -2569,11 +2734,20 @@ function SetupWizard({
       gateway6: before.effective.gateway6,
       prefix6: prefixOf(before.nodeNetworks.IPv6),
     },
-    manage ? 0 : addressesFor(form.nodes.length),
+    // One more than the nodes take, for the template build's address.
+    addressesToFind(manage, want),
     [],
   );
-  const completed = withFreeAddresses(form, free, touched);
-  const { effective, offers, nodeNetworks, gone } = withDefaults(completed, touched, found);
+  const completed = withFreeAddresses({
+    form,
+    free,
+    touched,
+    count: want,
+    zone: zoneOf(zoneByNode, form.nodes),
+    network: before.effective,
+    networks: before.nodeNetworks,
+  });
+  const { effective, offers, nodeNetworks, dnsOutside: outsideDNS, gone } = withDefaults(completed, touched, found);
   const toggle: Toggle = (k, v, on) => {
     setForm((f) => {
       const now = k === "nodes" ? f.nodes : effective[k];
@@ -2586,12 +2760,17 @@ function SetupWizard({
   };
   // The passphrase is asked only where the state needs one.
   const asks = status.passphrase === true;
-  const setupSteps: readonly SetupStep[] = asks ? allSetupSteps : allSetupSteps.filter((s) => s !== "Passphrase");
+  // The Administration page shows its settings in the sections already, so it has no review.
+  const setupSteps: readonly SetupStep[] = allSetupSteps.filter(
+    (s) => (asks || s !== "Passphrase") && (stepped || s !== "Review"),
+  );
   const zoneProblem = useTimeZoneProblem(effective.timeZone);
+  const refreshZone = refreshZoneProblem(effective, zoneOf(zoneByNode, form.nodes), status);
   const byField = {
     ...setupFieldProblems(effective, asks, fixed),
     ...gone,
     ...(zoneProblem === undefined ? {} : { timeZone: zoneProblem }),
+    ...refreshZone,
   };
   const problemsIn = (s: SetupStep): boolean => stepFields[s].some((k) => byField[k] !== undefined);
   const index = setupSteps.indexOf(step);
@@ -2668,14 +2847,25 @@ function SetupWizard({
     nodes,
     toggle,
     fixed,
+    nodeCount: want,
+    onNodeCount: setChosenCount,
     offers,
     nodeNetworks,
+    dnsOutside: outsideDNS,
     clusterStorages,
     clusterBridges,
     attempted: attempted.size > 0,
     advancedOpen,
     rangeWarnings: rangeWarningsOf(findings),
+    storageFaults: {
+      vmDatastore: storageFaultsOf(findings, effective.vmDatastore, "images"),
+      imageDatastore: storageFaultsOf(findings, effective.imageDatastore, "import"),
+      bootstrapDatastore: storageFaultsOf(findings, effective.bootstrapDatastore, "iso"),
+    },
+    sharedNodes: sharedNodesOf(findings),
+    review: basicRows(settings(effective)),
     siteRoots: findings?.missingRoots ?? [],
+    sitePlaces: status.siteCAPlaces,
     handleAdvanced: setAdvancedOpen,
     handleAskRestore: () => setAskingRestore(true),
     missing,
@@ -2704,7 +2894,7 @@ function SetupWizard({
         <LastRun status={status} manage={manage} onTakenOver={onStarted} />
         {stepped ? (
           <>
-            <nav className="wizard-steps" aria-label="Steps">
+            <nav ref={stepsRef} className="wizard-steps" aria-label="Steps">
               {setupSteps.map((s, i) => (
                 <button
                   key={s}
@@ -2718,6 +2908,9 @@ function SetupWizard({
                 </button>
               ))}
             </nav>
+            <h3 ref={stepHeadingRef} tabIndex={-1} className="visually-hidden">
+              {step}
+            </h3>
             {fields[step]}
           </>
         ) : (
@@ -2741,7 +2934,7 @@ function SetupWizard({
         <ErrorBox message={error} />
         {blocked && (
           <p id={blockedId} className="hint">
-            Fix the errors above to apply.
+            Fix the errors above to {manage ? "apply" : "create"}.
           </p>
         )}
         <div className={stepped ? "actions" : "actions actions-sticky"}>
@@ -2750,16 +2943,8 @@ function SetupWizard({
               Cancel
             </button>
           )}
-          {stepped && (
-            <button
-              type="button"
-              disabled={previous === undefined}
-              onClick={() => {
-                if (previous !== undefined) {
-                  setStep(previous);
-                }
-              }}
-            >
+          {previous !== undefined && (
+            <button type="button" onClick={() => setStep(previous)}>
               Back
             </button>
           )}
@@ -2796,11 +2981,16 @@ function usePreflight(complete: boolean, form: SetupForm): SetupFindings | undef
   const current = settings(form);
   const key = complete ? JSON.stringify(current) : "";
   const [checked, setChecked] = useState<{ key: string; findings: SetupFindings }>();
+  // The check reads the settings the key stands for, so that only a change of the key restarts it.
+  const latest = useRef(current);
+  useEffect(() => {
+    latest.current = current;
+  });
   useEffect(() => {
     let stale = false;
     async function check(): Promise<void> {
       try {
-        const answer = await api.setupCheck(current);
+        const answer = await api.setupCheck(latest.current);
         if (!stale) {
           setChecked({ key, findings: answer });
         }
@@ -2818,8 +3008,6 @@ function usePreflight(complete: boolean, form: SetupForm): SetupFindings | undef
       stale = true;
       clearTimeout(timer);
     };
-    // current is key's content.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return checked?.key === key ? checked.findings : undefined;
 }
@@ -2852,6 +3040,24 @@ const reviewFindings = (
   }
   return stepped ? findings : withoutSiteCAFaults(findings);
 };
+
+// The findings of the Placement step show beside its fields as soon as the check has them: a storage's
+// faults beside the field that chose it, for the content type that field needs, and the warning that
+// management VMs share nodes beside the nodes.
+const lacksContent = /lacks the (?<content>\S+) content type/u;
+
+function storageFaultsOf(findings: SetupFindings | undefined, name: string, content: string): string | undefined {
+  const faults =
+    findings?.errors.filter(
+      (e) => e.startsWith(`Storage ${name} `) && (lacksContent.exec(e)?.groups?.["content"] ?? content) === content,
+    ) ?? [];
+  return faults.length > 0 ? faults.join("\n") : undefined;
+}
+
+const sharedNodes = /^\d+ management VMs? share /u;
+
+const sharedNodesOf = (findings: SetupFindings | undefined): string[] =>
+  findings?.warnings.filter((w) => sharedNodes.test(w)) ?? [];
 
 const stopsRun = (reviewing: boolean, findings: SetupFindings | undefined): boolean =>
   reviewing && (findings?.errors.length ?? 0) > 0;
@@ -2886,6 +3092,14 @@ export function PreflightFindings({ findings }: { findings: SetupFindings | unde
   const services = findings.serviceRanges ?? [];
   return (
     <>
+      {(pods.length > 0 || services.length > 0) && (
+        <dl className="summary findings-ranges">
+          <dt>Pod ranges</dt>
+          <dd className="mono">{pods.join(", ")}</dd>
+          <dt>Service ranges</dt>
+          <dd className="mono">{services.join(", ")}</dd>
+        </dl>
+      )}
       {findings.errors.length > 0 && (
         <ul className="health-short findings findings-errors" role="alert" aria-label="Errors">
           {findings.errors.map((m) => (
@@ -2903,14 +3117,6 @@ export function PreflightFindings({ findings }: { findings: SetupFindings | unde
             </li>
           ))}
         </ul>
-      )}
-      {(pods.length > 0 || services.length > 0) && (
-        <dl className="summary findings-ranges">
-          <dt>Pod ranges</dt>
-          <dd className="mono">{pods.join(", ")}</dd>
-          <dt>Service ranges</dt>
-          <dd className="mono">{services.join(", ")}</dd>
-        </dl>
       )}
     </>
   );
@@ -2930,6 +3136,9 @@ interface Found {
   storages: Storage[] | undefined;
   bridgesByNode: Record<string, Bridge[]>;
   dnsByNode: Record<string, NodeDNS>;
+  zoneByNode: Record<string, string>;
+  // The Proxmox VE host's own time servers, none where it uses only the public pools.
+  timeServers: string[];
   fixed: ManagementSettings | undefined;
   // The chosen nodes that do not answer. What they have cannot be read, so it cannot narrow the choices.
   unreachable: string[];
@@ -2960,6 +3169,7 @@ function withDefaults(
   effective: SetupForm;
   offers: Offers;
   nodeNetworks: Record<Family, string | undefined>;
+  dnsOutside: string[];
   gone: Partial<Record<SetupField, string>>;
 } {
   const { fixed } = found;
@@ -2988,10 +3198,14 @@ function withDefaults(
   const uplinkBridge = uplink(home);
   const bridge = chosenBridge(form.bridge, uplinkBridge, { bridges, known: bridgesKnown, kept: fixed !== undefined });
   const onBridge = home.find((b) => bridgeRef(b) === bridge);
-  const detect = (k: "gateway" | "gateway6" | "dnsServers" | "searchDomains", value: string): string =>
-    form[k] === "" && !touched.has(k) ? value : form[k];
+  const detect = (k: "gateway" | "gateway6" | "dnsServers" | "searchDomains" | "timeServers", value: string): string =>
+    form[k] === "" && !touched.has(k) && fixed === undefined ? value : form[k];
   const untouchedNone = (k: "workloadDatastores" | "workloadBridges", value: string): string[] =>
     form[k].length === 0 && !touched.has(k) && value !== "" ? [value] : form[k];
+  const gateway = detect("gateway", onBridge?.gateway ?? "");
+  const gateway6 = detect("gateway6", onBridge?.gateway6 ?? "");
+  const dnsServers = detect("dnsServers", ownFamilies(found.dnsByNode[first]?.servers ?? [], form.families).join(", "));
+  const { nodeNetworks, outside } = networksOf(onBridge, { gateway, gateway6 }, list(dnsServers));
   return {
     effective: {
       ...form,
@@ -3001,22 +3215,69 @@ function withDefaults(
       bridge,
       nodeAddresses: withPrefix(form.nodeAddresses, untagged(form.vlan, onBridge?.cidr)),
       nodeAddresses6: withPrefix(form.nodeAddresses6, untagged(form.vlan, onBridge?.cidr6)),
-      gateway: detect("gateway", onBridge?.gateway ?? ""),
-      gateway6: detect("gateway6", onBridge?.gateway6 ?? ""),
-      dnsServers: detect("dnsServers", ownFamilies(found.dnsByNode[first]?.servers ?? [], form.families).join(", ")),
+      gateway,
+      gateway6,
+      dnsServers,
       searchDomains: detect("searchDomains", found.dnsByNode[first]?.search ?? ""),
+      timeServers: detect("timeServers", found.timeServers.join(", ")),
       workloadDatastores: untouchedNone("workloadDatastores", vmDatastore),
       workloadBridges: untouchedNone("workloadBridges", bridge),
       refreshStorage: offeredRefreshStorage(form),
       refreshBridge: offeredRefreshBridge(form),
     },
     offers,
-    nodeNetworks: {
-      IPv4: onBridge?.cidr === undefined ? undefined : networkOf(onBridge.cidr),
-      IPv6: onBridge?.cidr6 === undefined ? undefined : networkOf(onBridge.cidr6),
-    },
+    nodeNetworks,
+    dnsOutside: outside,
     gone: goneChoices({ form, offers, storagesKnown: known, bridgesKnown, kept: fixed !== undefined }),
   };
+}
+
+// networkFor is a family's nodes' network: the gateway's, at the prefix length of the bridge's network,
+// which a changed gateway moves, else the bridge's own.
+function networkFor(cidr: string | undefined, gateway: string, family: Family): string | undefined {
+  const bits = parseCidr(cidr ?? "")?.bits;
+  if (cidr === undefined) {
+    return undefined;
+  }
+  return (bits === undefined ? undefined : gatewayNetwork(gateway, bits, family)) ?? networkOf(cidr);
+}
+
+// networksOf are the nodes' networks of the bridge and gateways chosen, and the DNS servers outside them.
+function networksOf(
+  onBridge: Bridge | undefined,
+  gateways: { gateway: string; gateway6: string },
+  servers: string[],
+): { nodeNetworks: Record<Family, string | undefined>; outside: string[] } {
+  const nodeNetworks = {
+    IPv4: networkFor(onBridge?.cidr, gateways.gateway, "IPv4"),
+    IPv6: networkFor(onBridge?.cidr6, gateways.gateway6, "IPv6"),
+  };
+  const bridgeNetworks = {
+    IPv4: onBridge?.cidr === undefined ? undefined : networkOf(onBridge.cidr),
+    IPv6: onBridge?.cidr6 === undefined ? undefined : networkOf(onBridge.cidr6),
+  };
+  return { nodeNetworks, outside: dnsOutside(servers, nodeNetworks, bridgeNetworks) };
+}
+
+// dnsOutside names the DNS servers outside a family's nodes' network, where a changed gateway moved
+// the network from the bridge's. They stay in place, so it only warns.
+function dnsOutside(
+  servers: string[],
+  networks: Record<Family, string | undefined>,
+  bridges: Record<Family, string | undefined>,
+): string[] {
+  return (["IPv4", "IPv6"] as const).flatMap((family) => {
+    const network = networks[family];
+    const parsed = parseCidr(network ?? "");
+    if (network === undefined || parsed === undefined || network === bridges[family]) {
+      return [];
+    }
+    const outside = servers.filter((s) => {
+      const a = parseAddress(s);
+      return a?.family === family && !sameNetwork(a, parsed.address, parsed.bits);
+    });
+    return outside.length > 0 ? [`Outside ${network}: ${outside.join(", ")}`] : [];
+  });
 }
 
 // prefixOf is a network's prefix length, 0 where there is none.
@@ -3053,17 +3314,69 @@ function expandRange(range: string | undefined): string {
   ).join("\n");
 }
 
-// withFreeAddresses fills the node addresses and the API address with those found free on the
-// gateway's network, where none were typed. Only the addresses left over are asked for.
-function withFreeAddresses(f: SetupForm, free: FreeAddresses | undefined, touched: ReadonlySet<string>): SetupForm {
-  const fill = (k: "nodeAddresses" | "nodeAddresses6" | "apiAddress", found: string | undefined): string =>
+// nodeRows are the rows of a list of addresses, one per line, as many as there are nodes.
+const nodeRows = (text: string, count: number): string[] =>
+  Array.from({ length: count }, (_, i) => text.split("\n")[i] ?? "");
+
+// resize holds a list of addresses to as many rows as there are nodes, empty where none is filled.
+function resize(text: string, count: number): string {
+  const rows = nodeRows(text, count);
+  return rows.some((r) => r.trim() !== "") ? rows.join("\n") : "";
+}
+
+const freeRun = (range: string | undefined): string[] => list(expandRange(range));
+
+type Suggested =
+  | "nodeAddresses"
+  | "nodeAddresses6"
+  | "apiAddress"
+  | "timeZone"
+  | "refreshTimeZone"
+  | "refreshAddress"
+  | "refreshGateway"
+  | "refreshDNS";
+
+// withFreeAddresses fills what was not typed from what Proxmox VE and the earlier answers offer: the
+// node addresses, the API address and the template build's address from those found free on the
+// gateway's network, the build's gateway and DNS servers from the network's, and the time zone, the
+// build's too, from the first node's. Only the addresses left over are asked for. The range found has one address more
+// than the nodes take, which is the build's.
+function withFreeAddresses(o: {
+  form: SetupForm;
+  free: FreeAddresses | undefined;
+  touched: ReadonlySet<string>;
+  count: number;
+  zone: string;
+  network: SetupForm;
+  networks: Record<Family, string | undefined>;
+}): SetupForm {
+  const { form: f, free, touched } = o;
+  const fill = (k: Suggested, found: string | undefined): string =>
     f[k] === "" && !touched.has(k) ? (found ?? "") : f[k];
-  const primary6 = familiesOf(f.families)[0] === "IPv6";
+  const primary: Family = familiesOf(f.families)[0] ?? "IPv4";
+  const primary6 = primary === "IPv6";
+  const taken = (range: string | undefined): string => freeRun(range).slice(0, o.count).join("\n");
+  const { gateway, gateway6 } = o.network;
+  const buildFree = freeRun(primary6 ? free?.addresses6 : free?.addresses)[o.count];
+  const refreshAddress = fill(
+    "refreshAddress",
+    buildFree === undefined || (primary6 ? gateway6 : gateway) === ""
+      ? undefined
+      : withPrefix(buildFree, o.networks[primary]),
+  );
+  const build = refreshAddress !== "";
+  const timeZone = fill("timeZone", o.zone);
+  const buildGateway = parseCidr(refreshAddress)?.address.family === "IPv6" ? gateway6 : gateway;
   return {
     ...f,
-    nodeAddresses: fill("nodeAddresses", expandRange(free?.addresses)),
-    nodeAddresses6: fill("nodeAddresses6", expandRange(free?.addresses6)),
+    nodeAddresses: resize(fill("nodeAddresses", taken(free?.addresses)), o.count),
+    nodeAddresses6: resize(fill("nodeAddresses6", taken(free?.addresses6)), o.count),
     apiAddress: fill("apiAddress", primary6 ? free?.endpoint6 : free?.endpoint),
+    timeZone,
+    refreshTimeZone: fill("refreshTimeZone", timeZone || "UTC"),
+    refreshAddress,
+    refreshGateway: build ? fill("refreshGateway", buildGateway) : f.refreshGateway,
+    refreshDNS: build ? fill("refreshDNS", o.network.dnsServers) : f.refreshDNS,
   };
 }
 
@@ -3176,14 +3489,21 @@ function setupFields({
   nodes: PveNode[];
   toggle: Toggle;
   fixed: ManagementSettings | undefined;
+  nodeCount: number;
+  onNodeCount: (n: number) => void;
   offers: Offers;
   nodeNetworks: Record<Family, string | undefined>;
+  dnsOutside: string[];
   clusterStorages: Offered[];
   clusterBridges: Offered[];
   attempted: boolean;
   advancedOpen: boolean;
   rangeWarnings: string[];
+  storageFaults: Record<"vmDatastore" | "imageDatastore" | "bootstrapDatastore", string | undefined>;
+  sharedNodes: string[];
+  review: [string, string][];
   siteRoots: MissingRoot[];
+  sitePlaces: SitePlace[] | undefined;
   handleAdvanced: (open: boolean) => void;
   handleAskRestore: () => void;
   missing: { images: string | undefined; isos: string | undefined };
@@ -3209,7 +3529,16 @@ function setupFields({
           ))}
           <FieldError message={shown("nodes")} />
         </fieldset>
-        <Field label="VM disks" hint={fixed ? fixedHint : undefined} error={shown("vmDatastore")}>
+        {more.sharedNodes.map((w) => (
+          <output key={w} className="field-warning">
+            {w}
+          </output>
+        ))}
+        <Field
+          label="VM disks"
+          hint={fixed ? fixedHint : undefined}
+          error={shown("vmDatastore") ?? more.storageFaults.vmDatastore}
+        >
           {(id) =>
             fixed ? (
               <input id={id} readOnly value={fixed.vmDatastore} />
@@ -3226,7 +3555,7 @@ function setupFields({
         <Field
           label="Talos image"
           hint="Storages with the import content type"
-          error={more.missing.images ?? shown("imageDatastore")}
+          error={more.missing.images ?? shown("imageDatastore") ?? more.storageFaults.imageDatastore}
         >
           {(id) => (
             <Choice
@@ -3240,7 +3569,7 @@ function setupFields({
         <Field
           label="Cloud-init images"
           hint="ISO storage that Kubehenge gets full control of"
-          error={more.missing.isos ?? shown("bootstrapDatastore")}
+          error={more.missing.isos ?? shown("bootstrapDatastore") ?? more.storageFaults.bootstrapDatastore}
         >
           {(id) => (
             <Choice
@@ -3272,19 +3601,25 @@ function setupFields({
             </select>
           )}
         </Field>
-        <Field label="VLAN tag" hint="Optional" error={shown("vlan")}>
-          {(id) => (
-            <input id={id} inputMode="numeric" value={form.vlan} onChange={(e) => set("vlan", e.target.value.trim())} />
-          )}
-        </Field>
-        <Field label="MTU" hint="Optional" error={shown("mtu")}>
+        <Field label="VLAN tag" error={shown("vlan")}>
           {(id) => (
             <input
               id={id}
               inputMode="numeric"
+              placeholder="None"
+              value={form.vlan}
+              onChange={(e) => set("vlan", e.target.value.trim())}
+            />
+          )}
+        </Field>
+        <Field label="MTU" error={shown("mtu")}>
+          {(id) => (
+            <input
+              id={id}
+              inputMode="numeric"
+              placeholder="Bridge default"
               value={form.mtu}
               onChange={(e) => set("mtu", e.target.value.trim())}
-              placeholder="1500"
             />
           )}
         </Field>
@@ -3296,9 +3631,21 @@ function setupFields({
             set("families", choice);
           }}
         />
+        <Field label="Node count">
+          {(id) => (
+            <select id={id} value={more.nodeCount} onChange={(e) => more.onNodeCount(Number(e.target.value))}>
+              {[...nodeCounts].map((n) => (
+                <option key={n} value={n} disabled={n < (fixed?.nodeAddresses.length ?? 0)}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
         {familiesOf(form.families).map((family, _, shownFamilies) => (
           <FamilyAddressFields
             key={family}
+            count={more.nodeCount}
             family={family}
             shownFamilies={shownFamilies.length}
             form={form}
@@ -3311,7 +3658,7 @@ function setupFields({
         ))}
         <Field
           label="API address"
-          hint={fixed ? fixedHint : "A free address in the nodes' network"}
+          hint={fixed ? fixedHint : hintUnlessWrong("A free address in the nodes' network", shown("apiAddress"))}
           error={shown("apiAddress")}
         >
           {(id) => (
@@ -3326,14 +3673,14 @@ function setupFields({
         <Field label="DNS servers" hint="Separated by commas" error={shown("dnsServers")}>
           {(id) => <input id={id} value={effective.dnsServers} onChange={(e) => set("dnsServers", e.target.value)} />}
         </Field>
+        {more.dnsOutside.map((w) => (
+          <output key={w} className="field-warning">
+            {w}
+          </output>
+        ))}
         <Field label="Search domains" hint="Separated by commas" error={shown("searchDomains")}>
           {(id) => (
-            <input
-              id={id}
-              value={effective.searchDomains}
-              placeholder="corp.example"
-              onChange={(e) => set("searchDomains", e.target.value)}
-            />
+            <input id={id} value={effective.searchDomains} onChange={(e) => set("searchDomains", e.target.value)} />
           )}
         </Field>
         <Field
@@ -3345,7 +3692,7 @@ function setupFields({
         </Field>
         <fieldset className="group">
           <legend>Site</legend>
-          <SiteFields form={form} set={set} shown={shown} siteRoots={more.siteRoots} />
+          <SiteFields form={form} set={set} shown={shown} siteRoots={more.siteRoots} places={more.sitePlaces} />
         </fieldset>
         <AdvancedFields
           form={form}
@@ -3374,7 +3721,6 @@ function setupFields({
         <SysAuditChoice form={form} set={set} />
         <BootLogsChoice form={form} set={set} />
         <AuditLogChoice form={form} set={set} />
-        <NamespacesChoice form={form} set={set} shown={shown} />
       </>
     ),
     Services: (
@@ -3387,7 +3733,7 @@ function setupFields({
         </fieldset>
         <fieldset className="group">
           <legend>Backup targets</legend>
-          <p className="muted">etcd snapshots go to the backup volume. A target keeps a copy off its storage.</p>
+          <p className="hint">Snapshots land on the backup volume</p>
           <BackupTargets
             initial={form.backupTargets}
             showAll={more.attempted}
@@ -3399,16 +3745,65 @@ function setupFields({
       </>
     ),
     Passphrase: <PassphraseFields form={form} set={set} shown={shown} />,
+    Review: (
+      <dl className="summary">
+        {more.review.map(([k, v]) => (
+          <Fragment key={k}>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </Fragment>
+        ))}
+      </dl>
+    ),
   };
 }
+
+// hintUnlessWrong is a field's hint while it has no error, which then says what to do instead.
+const hintUnlessWrong = (hint: string, error: string | undefined): string | undefined =>
+  error === undefined ? hint : undefined;
 
 // nodeAddressHint says how many node addresses to give, and in which network where the bridge's is
 // known.
 function nodeAddressHint(fixed: boolean, family: Family, network: string | undefined): string {
   if (fixed) {
-    return "Add addresses after the existing ones to grow to 3 or 5";
+    return "The existing ones stay, new ones go after";
   }
-  return network === undefined ? `1, 3 or 5, like ${familyFields[family].example}` : `1, 3 or 5 in ${network}`;
+  return network === undefined ? `Like ${familyFields[family].example}` : `In ${network}`;
+}
+
+// NodeRows are the node addresses, a row for each node. Only the first row carries the field's id
+// and its error, so that the label and the focus on a problem reach it.
+function NodeRows({
+  id,
+  aria,
+  label,
+  rows,
+  onChange,
+}: {
+  id: string;
+  aria: FieldAria;
+  label: string;
+  rows: string[];
+  onChange: (rows: string[]) => void;
+}): JSX.Element {
+  return (
+    <div className="address-rows">
+      {rows.map((row, i) => {
+        const first = i === 0;
+        return (
+          <input
+            key={`${label}${i + 1}`}
+            id={first ? id : undefined}
+            aria-invalid={first ? aria["aria-invalid"] : undefined}
+            aria-describedby={first ? aria["aria-describedby"] : undefined}
+            aria-label={first ? undefined : `Node ${i + 1} ${label}`}
+            value={row}
+            onChange={(e) => onChange(rows.map((r, j) => (j === i ? e.target.value.trim() : r)))}
+          />
+        );
+      })}
+    </div>
+  );
 }
 
 // FamilyAddressFields are one family's node addresses and gateway. Their labels name the family
@@ -3422,7 +3817,9 @@ function FamilyAddressFields({
   shown,
   fixed,
   network,
+  count,
 }: FieldsProps & {
+  count: number;
   family: Family;
   shownFamilies: number;
   effective: SetupForm;
@@ -3437,12 +3834,13 @@ function FamilyAddressFields({
         hint={nodeAddressHint(fixed, family, network)}
         error={shown(keys.addresses)}
       >
-        {(id) => (
-          <textarea
+        {(id, aria) => (
+          <NodeRows
             id={id}
-            rows={3}
-            value={form[keys.addresses]}
-            onChange={(e) => set(keys.addresses, e.target.value)}
+            aria={aria}
+            label={family}
+            rows={nodeRows(form[keys.addresses], count)}
+            onChange={(rows) => set(keys.addresses, rows.join("\n"))}
           />
         )}
       </Field>

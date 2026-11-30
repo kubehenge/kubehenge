@@ -83,9 +83,8 @@ const form: SetupForm = {
   kubeadmPatches: true,
   clusterSysAudit: true,
   nodeBootLogs: true,
-  apiAuditLog: false,
-  moreNamespaces: false,
-  extraNamespaces: "",
+  apiAuditLog: true,
+  extraClusterNamespaces: [],
   headlampSignIn: false,
   headlampActions: false,
   passphrase: "",
@@ -599,30 +598,18 @@ describe("setup", () => {
     expect([formOf(settings(form)).nodeBootLogs, formOf(off).nodeBootLogs]).toStrictEqual([true, false]);
   });
 
-  it("names more namespaces for clusters only when they are switched on", () => {
-    const on = { ...form, moreNamespaces: true, extraNamespaces: "team-a, team-b" };
-    expect(settings(on).extraClusterNamespaces).toStrictEqual(["team-a", "team-b"]);
-    expect(settings({ ...on, moreNamespaces: false })).not.toHaveProperty("extraClusterNamespaces");
-    expect(settings(form)).not.toHaveProperty("extraClusterNamespaces");
-    const back = formOf(settings(on));
-    expect([back.moreNamespaces, back.extraNamespaces, formOf(settings(form)).moreNamespaces]).toStrictEqual([
-      true,
-      "team-a, team-b",
-      false,
-    ]);
+  it("keeps the API audit log on unless it is switched off", () => {
+    const off = settings({ ...form, apiAuditLog: false });
+    expect(off).toHaveProperty("apiAuditLog", false);
+    expect(settings(form)).not.toHaveProperty("apiAuditLog");
+    expect([formOf(settings(form)).apiAuditLog, formOf(off).apiAuditLog]).toStrictEqual([true, false]);
   });
 
-  it("refuses namespaces that cannot hold clusters", () => {
-    const problem = (extraNamespaces: string): string | undefined =>
-      setupFieldProblems({ ...form, moreNamespaces: true, extraNamespaces }).extraNamespaces;
-    expect(problem("team-a, team-b")).toBeUndefined();
-    expect(problem("")).toMatch(/at least one namespace/u);
-    expect(problem("team-a, kubehenge-system")).toMatch(/kubehenge-system is reserved/u);
-    expect(problem("kube-public")).toMatch(/kube-public is reserved/u);
-    expect(problem("clusters")).toMatch(/clusters is always offered/u);
-    expect(problem("Team_A")).toMatch(/at most 63 lowercase letters/u);
-    expect(problem("team-a, team-a")).toMatch(/listed twice/u);
-    expect(setupFieldProblems({ ...form, extraNamespaces: "kube-system" }).extraNamespaces).toBeUndefined();
+  it("keeps the cluster namespaces set through the CLI", () => {
+    const saved = settings({ ...form, extraClusterNamespaces: ["team-a"] });
+    expect(saved).toHaveProperty("extraClusterNamespaces", ["team-a"]);
+    expect(settings(formOf(saved))).toHaveProperty("extraClusterNamespaces", ["team-a"]);
+    expect(settings(form)).not.toHaveProperty("extraClusterNamespaces");
   });
 
   it("asks for restores through the guest agent only when they are switched on", () => {
@@ -714,6 +701,7 @@ describe("setup", () => {
     await next(user);
     expect(screen.getByRole("button", { name: "Clusters" })).toHaveAttribute("aria-current", "step");
     await next(user);
+    await next(user);
     await user.click(screen.getByRole("button", { name: "Create management cluster" }));
     await waitFor(() => expect(calls.find((c) => c.key === "POST /api/setup")).toBeDefined());
     expect(calls.find((c) => c.key === "POST /api/setup")?.body).toMatchObject({
@@ -795,15 +783,14 @@ describe("setup", () => {
     render(<App />);
     await waitFor(() => expect(screen.getByLabelText("VM disks")).toHaveValue("local-lvm"));
     await next(user);
-    await waitFor(
-      () => expect(screen.getByLabelText("Node addresses")).toHaveValue("192.0.2.11\n192.0.2.12\n192.0.2.13"),
-      {
-        timeout: 3000,
-      },
-    );
+    await waitFor(() => expect(screen.getByLabelText("Node addresses")).toHaveValue("192.0.2.11"), {
+      timeout: 3000,
+    });
+    expect(screen.getByLabelText("Node 2 IPv4")).toHaveValue("192.0.2.12");
+    expect(screen.getByLabelText("Node 3 IPv4")).toHaveValue("192.0.2.13");
     expect(screen.getByLabelText("API address")).toHaveValue("192.0.2.10");
     expect(calls.find((c) => c.key === "POST /api/proxmox/nodes/pve1/bridges/vmbr0/free")?.body).toMatchObject({
-      nodes: 3,
+      nodes: 4,
     });
 
     await user.clear(screen.getByLabelText("API address"));
@@ -812,6 +799,46 @@ describe("setup", () => {
     await user.click(screen.getByRole("checkbox", { name: "pve2" }));
     await next(user);
     expect(screen.getByLabelText("API address")).toHaveValue("192.0.2.50");
+  });
+
+  it("chooses the node count, and fills the template build and the time zone from the earlier answers", async () => {
+    fakeServer({
+      ...administrator,
+      ...oneNode,
+      "GET /api/setup": {
+        body: { appliance: true, ready: false, allowed: true, timeServers: ["ntp1.corp.example", "192.0.2.123"] },
+      },
+      "GET /api/proxmox/nodes/pve1/timezone": { body: { timeZone: "Europe/Zurich" } },
+      "POST /api/setup/time-zone": { body: {} },
+      "POST /api/proxmox/nodes/pve1/bridges/vmbr0/free": {
+        body: { network: "192.0.2.0/24", endpoint: "192.0.2.10", addresses: "192.0.2.11-192.0.2.14", answering: [] },
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText("VM disks")).toHaveValue("local-lvm"));
+    await next(user);
+    expect(screen.getByLabelText("Time servers")).toHaveValue("ntp1.corp.example, 192.0.2.123");
+    await waitFor(() => expect(screen.getByLabelText("Node addresses")).toHaveValue("192.0.2.11"), { timeout: 3000 });
+    expect(screen.getByLabelText("Node count")).toHaveValue("1");
+    expect(screen.queryByLabelText("Node 2 IPv4")).toBeNull();
+    await user.selectOptions(screen.getByLabelText("Node count"), "3");
+    await waitFor(() => expect(screen.getByLabelText("Node 3 IPv4")).toHaveValue("192.0.2.13"), { timeout: 3000 });
+    expect(screen.getByLabelText("Time zone")).toHaveValue("Europe/Zurich");
+    await next(user);
+    expect(screen.getByRole("heading", { name: "Clusters" })).toHaveFocus();
+    await waitFor(() => expect(screen.getByLabelText("Build address")).toHaveValue("192.0.2.14/24"));
+    expect(screen.getByLabelText("Build gateway")).toHaveValue("192.0.2.1");
+    expect(screen.getByLabelText("Build DNS servers")).toHaveValue("192.0.2.53, 198.51.100.53");
+    const zone = screen.getByLabelText("Time zone");
+    expect(zone).toHaveValue("Europe/Zurich");
+    // The zone is typed, offered the known ones, and refused when it is none of them.
+    await user.clear(zone);
+    await user.type(zone, "Mars/Base");
+    expect(zone).toHaveAccessibleDescription("Choose a time zone from the list.");
+    await user.clear(zone);
+    await user.type(zone, "Europe/Berlin");
+    expect(zone).not.toHaveAttribute("aria-invalid");
   });
 
   it("fills the addresses again in the network of a gateway typed over the bridge's", async () => {
@@ -931,9 +958,7 @@ describe("setup", () => {
       workloadBridges: ["vmbr0"],
       bootstrapDatastore: "local",
     });
-    await expect(
-      screen.findByText("etcd snapshots go to the backup volume. A target keeps a copy off its storage."),
-    ).resolves.toBeInTheDocument();
+    await expect(screen.findByText("Snapshots land on the backup volume")).resolves.toBeInTheDocument();
   });
 
   it("says the site CA reaches the management cluster's downloads", async () => {
@@ -951,8 +976,71 @@ describe("setup", () => {
       workloadBridges: ["vmbr0"],
       bootstrapDatastore: "local",
     });
-    const info = await screen.findByText(/^Everything that names no other CA trusts it/u);
-    expect(info).toHaveTextContent("Proxmox VE's own downloads do not.");
+    const info = await screen.findByText(/^Trusted wherever no other CA is set/u);
+    expect(info).toHaveTextContent("Proxmox VE does not use it.");
+  });
+
+  it("says where the site CA is in force and which node refused a certificate", async () => {
+    window.history.replaceState(null, "", "/administration");
+    fakeServer({
+      ...administrator,
+      ...administration,
+      ...oneNode,
+      "GET /api/setup": {
+        body: {
+          appliance: true,
+          ready: true,
+          allowed: true,
+          settings: {
+            nodes: ["pve1"],
+            imageDatastore: "local",
+            vmDatastore: "local-lvm",
+            bridge: "vmbr0",
+            nodeAddresses: ["192.0.2.11/24"],
+            apiAddress: "192.0.2.10",
+            gateway: "192.0.2.1",
+            dnsServers: ["192.0.2.1"],
+            workloadDatastores: ["local-lvm"],
+            workloadBridges: ["vmbr0"],
+            bootstrapDatastore: "local",
+          },
+          siteCAPlaces: [
+            { place: "Appliance", state: "In use" },
+            { place: "Management nodes", state: "From the next apply" },
+          ],
+          siteFault: "Node 10.0.0.11 refused tuf-repo-cdn.sigstore.dev's certificate. Check the Site CA.",
+          job: { kind: "apply", state: "failed", started: "2027-03-01T12:00:00Z", user: "admin@pve", lines: 0 },
+        },
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Edit settings" }));
+    const places = within(await screen.findByRole("list", { name: "Site CA in force" })).getAllByRole("listitem");
+    expect(places.map((p) => p.textContent)).toStrictEqual([
+      "Appliance: In use",
+      "Management nodes: From the next apply",
+    ]);
+    expect(screen.getByText(/^Node 10\.0\.0\.11 refused tuf-repo-cdn\.sigstore\.dev's certificate/u)).toBeVisible();
+  });
+
+  it("shows no places without a site CA", async () => {
+    window.history.replaceState(null, "", "/administration");
+    await editStored({
+      nodes: ["pve1"],
+      imageDatastore: "local",
+      vmDatastore: "local-lvm",
+      bridge: "vmbr0",
+      nodeAddresses: ["192.0.2.11/24"],
+      apiAddress: "192.0.2.10",
+      gateway: "192.0.2.1",
+      dnsServers: ["192.0.2.1"],
+      workloadDatastores: ["local-lvm"],
+      workloadBridges: ["vmbr0"],
+      bootstrapDatastore: "local",
+    });
+    await screen.findByLabelText("Site CA");
+    expect(screen.queryByRole("list", { name: "Site CA in force" })).not.toBeInTheDocument();
   });
 
   it("tells users without the rights that an administrator has to set it up", async () => {
@@ -968,7 +1056,13 @@ describe("setup", () => {
   // lets password managers keep the new passphrase.
   it.each<[string, (user: UserEvent) => Promise<void>]>([
     ["the button", (user) => user.click(screen.getByRole("button", { name: "Create management cluster" }))],
-    ["Enter", (user) => user.keyboard("{Enter}")],
+    [
+      "Enter",
+      async (user) => {
+        screen.getByRole("button", { name: "Create management cluster" }).focus();
+        await user.keyboard("{Enter}");
+      },
+    ],
   ])("starts the run from %s and follows it", async (_how, submit) => {
     const job = {
       user: "root@pam",
@@ -994,6 +1088,8 @@ describe("setup", () => {
     await waitFor(() => expect(disks).toHaveValue("local-lvm"));
     expect(screen.getByRole("button", { name: "Placement" })).toHaveAttribute("aria-current", "step");
     await next(user);
+    // The step's heading takes the focus, so the page opens at the step's top.
+    expect(screen.getByRole("heading", { name: "Network" })).toHaveFocus();
 
     // The bridge the node reaches its gateway through, that gateway and the node's DNS servers.
     await waitFor(() => expect(screen.getByLabelText("DNS servers")).toHaveValue("192.0.2.53, 198.51.100.53"));
@@ -1001,11 +1097,11 @@ describe("setup", () => {
     expect(screen.getByLabelText("Bridge")).toHaveValue("vmbr0");
     expect(screen.getByLabelText("Gateway")).toHaveValue("192.0.2.1");
     const addresses = screen.getByLabelText("Node addresses");
-    expect(addresses).toHaveAccessibleDescription("1, 3 or 5 in 192.0.2.0/24");
+    expect(addresses).toHaveAccessibleDescription("In 192.0.2.0/24");
     // Next on a step with something missing stays there, says what, and goes to it.
     await next(user);
     expect(screen.getByRole("button", { name: "Network" })).toHaveAttribute("aria-current", "step");
-    expect(addresses).toHaveAccessibleDescription("Enter 1, 3 or 5 addresses. 1, 3 or 5 in 192.0.2.0/24");
+    expect(addresses).toHaveAccessibleDescription("Enter 1, 3 or 5 addresses. In 192.0.2.0/24");
     expect(addresses).toHaveFocus();
     expect(screen.getByRole("button", { name: "Services" })).toBeDisabled();
     await user.type(addresses, "192.0.2.11/24");
@@ -1016,12 +1112,12 @@ describe("setup", () => {
     expect(forClusters("Storages").getByRole("checkbox", { name: "local-lvm" })).toBeChecked();
     expect(forClusters("Storages").getByRole("checkbox", { name: "local" })).not.toBeChecked();
     expect(forClusters("Bridges").getByRole("checkbox", { name: "vmbr0" })).toBeChecked();
-    expect(forClusters("HA rule labels").getByRole("checkbox", { name: "Add HA rule labels" })).toBeChecked();
+    expect(forClusters("HA rule labels").getByRole("checkbox", { name: "Label nodes' HA rules" })).toBeChecked();
     // A storage added keeps the one offered to start with.
     await user.click(forClusters("Storages").getByRole("checkbox", { name: "local" }));
     expect(forClusters("Storages").getByRole("checkbox", { name: "local-lvm" })).toBeChecked();
     // The appliance-wide setting goes by the name each cluster's own switch has.
-    expect(forClusters("HA rule labels").getByRole("checkbox", { name: "Add HA rule labels" })).toBeChecked();
+    expect(forClusters("HA rule labels").getByRole("checkbox", { name: "Label nodes' HA rules" })).toBeChecked();
     await next(user);
 
     const signIn = screen.getByLabelText("Sign in as cluster-admin");
@@ -1032,6 +1128,7 @@ describe("setup", () => {
     expect(actions).not.toBeChecked();
     expect(actions).toHaveAccessibleDescription(/own cluster credentials/u);
     await user.click(actions);
+    await next(user);
     await submit(user);
 
     await expect(
@@ -1080,6 +1177,7 @@ describe("setup", () => {
     await user.type(screen.getByLabelText("MTU"), "1279");
     await user.clear(screen.getByLabelText("MTU"));
     await user.type(screen.getByLabelText("MTU"), "1450");
+    await next(user);
     await next(user);
     await next(user);
     await user.click(screen.getByRole("button", { name: "Create management cluster" }));
@@ -1149,6 +1247,7 @@ describe("setup", () => {
     expect(screen.getByRole("button", { name: "Clusters" })).toHaveAttribute("aria-current", "step");
     await user.clear(screen.getByLabelText("Build VLAN"));
     await user.type(screen.getByLabelText("Build VLAN"), "120");
+    await next(user);
     await next(user);
     await user.click(screen.getByRole("button", { name: "Create management cluster" }));
 
@@ -1243,6 +1342,7 @@ describe("setup", () => {
     expect(forClusters("Bridges").getByRole("checkbox", { name: "web (Web tier), zone evpn1" })).toBeChecked();
     expect(forClusters("Bridges").getByRole("checkbox", { name: "vmbr0" })).not.toBeChecked();
     await next(user);
+    await next(user);
     await user.click(screen.getByRole("button", { name: "Create management cluster" }));
 
     await screen.findByText("Now: Applying");
@@ -1260,7 +1360,7 @@ describe("setup", () => {
         findings: { errors: ["Address 192.0.2.11 answers already."], warnings: [] },
         message: "Address 192.0.2.11 answers already.",
         disabled: true,
-        reason: "Fix the errors above to apply.",
+        reason: "Fix the errors above to create.",
       },
     ],
     [
@@ -1289,11 +1389,81 @@ describe("setup", () => {
     await user.type(screen.getByLabelText("API address"), "192.0.2.10");
     await next(user);
     await next(user);
+    await next(user);
 
     const create = screen.getByRole("button", { name: "Create management cluster" });
     await expect(screen.findByText(message)).resolves.toBeInTheDocument();
     expect(create).toHaveProperty("disabled", disabled);
     expect(create).toHaveAccessibleDescription(reason);
+  });
+
+  it("shows a storage's fault beside its field and the shared nodes beside the nodes, with no Back on the first step", async () => {
+    fakeServer({
+      ...administrator,
+      ...oneNode,
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+      "POST /api/setup/check": {
+        body: {
+          errors: [
+            "Storage local-lvm is not active on node pve1. Check its connection there, or choose another storage.",
+          ],
+          warnings: ["3 management VMs share 1 Proxmox VE node. Choose 3 nodes."],
+        },
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText("VM disks")).toHaveValue("local-lvm"));
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    await next(user);
+    await waitFor(() => expect(screen.getByLabelText("DNS servers")).toHaveValue("192.0.2.53, 198.51.100.53"));
+    await user.type(screen.getByLabelText("Node addresses"), "192.0.2.11/24");
+    await user.type(screen.getByLabelText("API address"), "192.0.2.10");
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await expect(screen.findByText(/^Storage local-lvm is not active on node pve1/u)).resolves.toBeInTheDocument();
+    expect(fieldOf(screen.getByLabelText("VM disks"))).toHaveTextContent(/not active on node pve1/u);
+    expect(screen.getByText(/^3 management VMs share 1 Proxmox VE node/u)).toBeInTheDocument();
+  });
+
+  it("warns of a DNS server outside the network a changed gateway gives", async () => {
+    fakeServer({
+      ...administrator,
+      ...oneNode,
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText("VM disks")).toHaveValue("local-lvm"));
+    await next(user);
+    await waitFor(() => expect(screen.getByLabelText("DNS servers")).toHaveValue("192.0.2.53, 198.51.100.53"));
+    expect(screen.queryByText(/^Outside /u)).toBeNull();
+    const gateway = screen.getByLabelText("Gateway");
+    await user.clear(gateway);
+    await user.type(gateway, "203.0.113.1");
+    expect(screen.getByText("Outside 203.0.113.0/24: 192.0.2.53, 198.51.100.53")).toBeInTheDocument();
+    expect(screen.getByLabelText("Node addresses")).toHaveAccessibleDescription("In 203.0.113.0/24");
+  });
+
+  it("reviews placement, addresses and storage before the cluster is created", async () => {
+    fakeServer({
+      ...administrator,
+      ...oneNode,
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText("VM disks")).toHaveValue("local-lvm"));
+    await next(user);
+    await waitFor(() => expect(screen.getByLabelText("DNS servers")).toHaveValue("192.0.2.53, 198.51.100.53"));
+    await user.type(screen.getByLabelText("Node addresses"), "192.0.2.11/24");
+    await user.type(screen.getByLabelText("API address"), "192.0.2.10");
+    await next(user);
+    await next(user);
+    await next(user);
+    expect(screen.getByRole("button", { name: "Review" })).toHaveAttribute("aria-current", "step");
+    expect(screen.getByText("192.0.2.10")).toBeInTheDocument();
+    expect(screen.getByText("local-lvm")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create management cluster" })).toBeInTheDocument();
   });
 
   it("offers the management cluster only what every chosen node has, and clusters what any node has", async () => {
@@ -1530,7 +1700,7 @@ describe("setup", () => {
       setupFieldProblems({ ...form, ...dualStack, nodeAddresses6: "2001:db8::12/64" }, false, was).nodeAddresses6,
     ).toBe("Keep 2001:db8::11/64 first and add new addresses after.");
     expect(addressRows(was)).toStrictEqual([
-      ["Address families", "IPv6 and IPv4"],
+      ["Address families", "Dual stack, IPv6 primary"],
       ["IPv4 node addresses", "192.0.2.11/24"],
       ["IPv6 node addresses", "2001:db8::11/64"],
       ["API address", "2001:db8::10"],
@@ -1559,14 +1729,14 @@ describe("setup", () => {
     expect(screen.getByLabelText("Gateway")).toHaveValue("192.0.2.1");
     expect(screen.queryByLabelText("IPv6 node addresses")).toBeNull();
     expect(screen.queryByLabelText("IPv4 node addresses")).toBeNull();
-    await user.selectOptions(families, "IPv6 and IPv4");
-    expect(screen.getByLabelText("IPv6 node addresses")).toHaveAccessibleDescription("1, 3 or 5 in 2001:db8::/64");
+    await user.selectOptions(families, "Dual stack, IPv6 primary");
+    expect(screen.getByLabelText("IPv6 node addresses")).toHaveAccessibleDescription("In 2001:db8::/64");
     expect(screen.getByLabelText("IPv6 gateway")).toHaveValue("2001:db8::1");
     expect(screen.getByLabelText("IPv4 gateway")).toHaveValue("192.0.2.1");
     expect(screen.queryByLabelText("Gateway")).toBeNull();
     // One family takes the plain labels, IPv6 included.
     await user.selectOptions(families, "IPv6");
-    expect(screen.getByLabelText("Node addresses")).toHaveAccessibleDescription("1, 3 or 5 in 2001:db8::/64");
+    expect(screen.getByLabelText("Node addresses")).toHaveAccessibleDescription("In 2001:db8::/64");
     expect(screen.getByLabelText("Gateway")).toHaveValue("2001:db8::1");
     expect(screen.queryByLabelText("IPv4 gateway")).toBeNull();
     expect(screen.queryByLabelText("IPv6 gateway")).toBeNull();
@@ -1579,6 +1749,109 @@ describe("setup", () => {
     await expect(
       screen.findByRole("heading", { name: "Applying the management cluster" }),
     ).resolves.toBeInTheDocument();
+  });
+
+  it("cancels a run once confirmed, and keeps it running when not", async () => {
+    const job = {
+      user: "root@pam",
+      kind: "apply",
+      started: new Date().toISOString(),
+      state: "running",
+      log: ["Applying"],
+    };
+    const calls = fakeServer({
+      ...administrator,
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true, job } },
+      "POST /api/setup/cancel": { status: 204 },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    let dialog = within(screen.getByRole("dialog", { name: "Cancel the apply?" }));
+    await user.click(dialog.getByRole("button", { name: "Keep running" }));
+    expect(calls.map((c) => c.key)).not.toContain("POST /api/setup/cancel");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    dialog = within(screen.getByRole("dialog", { name: "Cancel the apply?" }));
+    await user.click(dialog.getByRole("button", { name: "Cancel run" }));
+    await waitFor(() => expect(calls.map((c) => c.key)).toContain("POST /api/setup/cancel"));
+    await expect(screen.findByRole("button", { name: "Cancelling…" })).resolves.toBeDisabled();
+  });
+
+  it("shows a refused cancel in the dialog", async () => {
+    const job = {
+      user: "root@pam",
+      kind: "apply",
+      started: new Date().toISOString(),
+      state: "running",
+      log: ["Applying"],
+    };
+    fakeServer({
+      ...administrator,
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true, job } },
+      "POST /api/setup/cancel": {
+        status: 409,
+        body: { error: "no apply or removal of the management cluster is running" },
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel run" }));
+    await expect(screen.findByText(/No apply or removal/u)).resolves.toBeInTheDocument();
+  });
+
+  it("copies and saves the log of a run, and of a failed one", async () => {
+    const started = "2026-01-01T10:20:30Z";
+    const job = { user: "root@pam", kind: "apply", started, state: "running", log: ["one", "two"] };
+    const routes: Record<string, Route> = {
+      ...administrator,
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true, job } },
+    };
+    fakeServer(routes);
+    const blobs: Blob[] = [];
+    const names: string[] = [];
+    vi.stubGlobal(
+      "URL",
+      Object.assign(URL, {
+        createObjectURL: (b: Blob) => {
+          blobs.push(b);
+          return "blob:log";
+        },
+        revokeObjectURL: vi.fn<() => void>(),
+      }),
+    );
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function saveClick(
+      this: HTMLAnchorElement,
+    ) {
+      names.push(this.download);
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Copy log" }));
+    await expect(navigator.clipboard.readText()).resolves.toBe("one\ntwo\n");
+    expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Download log" }));
+    expect(names).toStrictEqual(["apply-2026-01-01T10-20-30Z.log"]);
+    await expect(blobs[0]?.text()).resolves.toBe("one\ntwo\n");
+    click.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  it("offers the log of a failed run, cancelled or not", async () => {
+    withJob({
+      user: "root@pam",
+      kind: "apply",
+      started: "2026-01-01T10:20:30Z",
+      state: "failed",
+      error: "the run was cancelled, so run it again: tofu apply: signal: interrupt",
+      log: ["Cancelled by root@pam"],
+    });
+    render(<App />);
+    await expect(screen.findByText("Last run failed")).resolves.toHaveTextContent("was cancelled");
+    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+    await userEvent.setup({ delay: null }).click(screen.getByText("Details"));
+    expect(screen.getByRole("button", { name: "Copy log" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download log" })).toBeInTheDocument();
   });
 
   it("shows a failed run without a log", async () => {

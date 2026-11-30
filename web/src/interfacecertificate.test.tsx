@@ -8,10 +8,11 @@ import { expectNoViolations } from "./axe";
 import { fakeServer, held, type Answer, type Route } from "./fake-server";
 import { InterfaceCertificate } from "./InterfaceCertificate";
 import type { ACMEView, InterfaceCertificate as Certificate } from "./types";
+import { dateOnly } from "./ui";
 
 const msPerDay = 86_400_000;
 const inDays = (days: number): string => new Date(Date.now() + days * msPerDay + 3_600_000).toISOString();
-const dateOf = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { dateStyle: "long" });
+const dateOf = (iso: string): string => dateOnly(iso);
 
 const fingerprint = (seed: string): string => Array.from({ length: 32 }, () => seed).join(":");
 
@@ -122,7 +123,9 @@ describe("interface certificate", () => {
     await expect(screen.findByText("Expires in 10 days")).resolves.toBeInTheDocument();
     expect(screen.getByText("Chain incomplete: missing CN=Example Root CA")).toBeInTheDocument();
     expect(screen.getByText("Self-signed, so browsers warn")).toBeInTheDocument();
-    expect(screen.getByText("Browsers warn unless they trust CN=Proxmox Virtual Environment")).toBeInTheDocument();
+    expect(
+      screen.getByText("Browsers warn unless they trust Proxmox Virtual Environment. Install that CA in them."),
+    ).toBeInTheDocument();
     expect(screen.getByText("kubehenge.example.org does not resolve to this appliance")).toBeInTheDocument();
     expect(screen.getByText("Stored certificate not served: the file holds no key")).toBeInTheDocument();
     expect(document.querySelectorAll(".warning")).toHaveLength(1);
@@ -296,7 +299,9 @@ describe("interface certificate", () => {
     await user.click(await screen.findByRole("radio", { name: "Self-signed" }));
     await user.click(screen.getByRole("button", { name: "Make self-signed" }));
     const dialog = within(screen.getByRole("dialog", { name: "Make self-signed certificate" }));
-    expect(dialog.getByText("Browsers warn about a self-signed certificate.")).toBeInTheDocument();
+    expect(
+      dialog.getByText("Makes a certificate the appliance signs itself. Browsers warn about it."),
+    ).toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "Cancel" }));
     expect(calls.filter((c) => c.key.startsWith("POST "))).toHaveLength(0);
 
@@ -310,10 +315,12 @@ describe("interface certificate", () => {
     expect(screen.getAllByText("Self-signed", { selector: "dd" })).toHaveLength(1);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("radio", { name: "Installer's" }));
+    await user.click(screen.getByRole("radio", { name: "Installer certificate" }));
     await user.click(screen.getByRole("button", { name: "Use installer's" }));
     const back = within(screen.getByRole("dialog", { name: "Use installer's certificate" }));
-    expect(back.getByText("The installer's certificate replaces the current one.")).toBeInTheDocument();
+    expect(
+      back.getByText("Goes back to the certificate the installer made, which replaces the current one."),
+    ).toBeInTheDocument();
     await user.click(back.getByRole("button", { name: "Use installer's" }));
     await expect(screen.findByText(fingerprint("12"))).resolves.toBeInTheDocument();
     expect(screen.getByText("Installer", { selector: "dd" })).toBeInTheDocument();
@@ -352,7 +359,7 @@ describe("interface certificate", () => {
     const dialog = within(screen.getByRole("dialog", { name: "Use appliance CA" }));
     expect(
       dialog.getByText(
-        "Browsers accept the certificate once they trust the appliance CA, which signs only for this appliance's names and addresses.",
+        "Signs with the appliance CA, valid only for this appliance's names. Browsers accept it once they trust that CA.",
       ),
     ).toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "Use appliance CA" }));
@@ -445,7 +452,7 @@ describe("interface certificate", () => {
 
     await user.click(screen.getByRole("radio", { name: "Appliance CA" }));
     expect(screen.getByRole("button", { name: "In use" })).toBeDisabled();
-    await user.click(screen.getByRole("radio", { name: "Installer's" }));
+    await user.click(screen.getByRole("radio", { name: "Installer certificate" }));
     await user.click(screen.getByRole("button", { name: "Use installer's" }));
     const confirm = within(screen.getByRole("dialog", { name: "Use installer's certificate" }));
     expect(confirm.getByText("The appliance CA and its key are deleted.")).toBeInTheDocument();

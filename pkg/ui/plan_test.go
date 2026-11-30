@@ -12,6 +12,19 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
+// A change to a paused cluster says it waits for the cluster to be resumed.
+func TestPlanWarnsOfAPausedCluster(t *testing.T) {
+	t.Parallel()
+	paused := &clusterv1.Cluster{}
+	paused.Spec.Paused = new(true)
+	if got := planWarnings(paused, nil); !slices.Equal(got, []string{pausedPlanWarning}) {
+		t.Errorf("warnings = %q, want the paused cluster's", got)
+	}
+	if got := planWarnings(&clusterv1.Cluster{}, nil); len(got) != 0 {
+		t.Errorf("warnings = %q for a cluster that is not paused", got)
+	}
+}
+
 // planPatches feed pod security to the control plane, logs to the workers and the load balancer
 // to both, and leave monitoring to the controller.
 func planPatches() []clusterv1.ClusterClassPatch {

@@ -465,10 +465,16 @@ output.notice {
   letter-spacing: 0.06em;
 }
 
-.user {
+.user,
+.version {
   font-family: var(--mono);
   font-size: 12px;
   color: var(--dim);
+}
+
+.version-new {
+  font-size: 12px;
+  color: var(--accent);
 }
 
 /* The account controls sit in the bar. Only on narrow screens are they a popover. */
@@ -1041,6 +1047,21 @@ button.go {
   gap: 6px;
 }
 
+/* A note on a download sits over the page, so that it does not move the page. */
+.toast {
+  position: fixed;
+  z-index: 20;
+  inset-block-end: 16px;
+  inset-inline-end: 16px;
+
+  max-inline-size: 420px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+
+  background: var(--surface);
+}
+
 .page-note {
   margin: -6px 0 12px;
 }
@@ -1150,9 +1171,9 @@ button.go {
   inset-block-start: 0;
 
   display: flex;
-  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
+  justify-content: space-between;
 
   margin-block-end: 16px;
   padding: 8px 8px 8px 14px;
@@ -1162,6 +1183,21 @@ button.go {
 
   background: var(--surface);
   box-shadow: 0 2px 8px rgb(16 24 20 / 8%);
+}
+
+/* The buttons stay at the right, however many lines the plan has. */
+.staged-body {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.staged-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
 }
 
 .staged-effect {
@@ -1255,7 +1291,6 @@ button.go {
 
 .step-detail {
   grid-column: 2 / -1;
-  font-family: var(--mono);
   font-size: 12.5px;
   color: var(--dim);
 }
@@ -1355,10 +1390,30 @@ h4.subsection {
   min-inline-size: 0;
 }
 
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+  max-block-size: 92vb;
+}
+
+/* A long dialog scrolls its body, so its buttons stay in sight. */
+.dialog form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
 .box {
   container: grid / inline-size;
   padding: 14px 16px;
   border-block-end: 1px solid var(--line);
+}
+
+.option-groups > .box {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
 }
 
 .object-view > .box,
@@ -1627,12 +1682,10 @@ h4.subsection {
 }
 
 .host-machine-name {
-  overflow: hidden;
-
+  min-inline-size: 0;
   font-family: var(--mono);
   font-size: 12.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .host-machine-role {
@@ -1681,6 +1734,12 @@ h4.subsection {
   white-space: normal;
 }
 
+/* A heading kept on one line, as wide as it is. */
+.grid thead th.number.nowrap {
+  inline-size: auto;
+  white-space: nowrap;
+}
+
 /* A state's reason runs on beside it rather than squeezing into a column of a few words. */
 .grid td.state {
   min-inline-size: 180px;
@@ -1724,7 +1783,7 @@ h4.subsection {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: 10px;
-  align-items: start;
+  align-items: stretch;
 
   margin: 4px 0 14px;
 }
@@ -1766,7 +1825,8 @@ fieldset.choices .check {
   margin: 3px 0;
 }
 
-.addon-card > .check:first-of-type {
+.addon-card > .check:first-of-type,
+.addon-card > fieldset.group > .check:first-of-type {
   padding-inline-end: calc(26px + 7ch);
 }
 
@@ -1780,12 +1840,8 @@ fieldset.choices .check {
   color: var(--dim);
 }
 
-.addon-card.corner {
-  padding-block-start: 24px;
-}
-
 .addon-card.corner .addon-cost {
-  inset-block-start: 6px;
+  inset-block-start: 13px;
   inset-inline-end: 12px;
 }
 
@@ -1967,6 +2023,25 @@ fieldset.choices .check {
   vertical-align: middle;
 }
 
+/* A template's name and id stay on two lines at most. */
+.grid.templates td:first-child {
+  min-inline-size: 24ch;
+}
+
+.grid.templates td[data-label="Build"] {
+  min-inline-size: 16ch;
+}
+
+/* A masked value with the button that shows it. */
+.reveal {
+  display: flex;
+  gap: 8px;
+}
+
+.reveal input {
+  flex: 1;
+}
+
 /* A row of a stacked grid is a card when its box is narrow: always on a phone. The cell without a
    label heads it, and every other cell is a line with its column's name before it. One action sits
    beside the heading, several go below the lines. */
@@ -2045,8 +2120,8 @@ fieldset.choices .check {
   }
 }
 
-/* A grid of many columns stacks while its box is narrower than they need, so no column hides behind a scroll. */
-@container grid (width <= 1000px) {
+/* A grid of many columns stays a table down to a window about 1100px wide, and stacks below that. */
+@container grid (width <= 480px) {
   .grid.stack-wide,
   .grid.stack-wide tbody {
     display: block;
@@ -2151,6 +2226,12 @@ fieldset.choices .check {
   display: grid;
 }
 
+.row-menu-note {
+  padding: 4px 8px;
+  font-size: 0.85em;
+  color: var(--dim);
+}
+
 .row-menu .button {
   justify-content: start;
   inline-size: 100%;
@@ -2170,6 +2251,7 @@ fieldset.choices .check {
 /* Apply stays in reach of a form that scrolls through every section. */
 .actions-sticky {
   position: sticky;
+  z-index: 1;
 
   /* The page's own bottom padding is 40px, which the bar covers. */
   inset-block-end: -40px;
@@ -2178,6 +2260,7 @@ fieldset.choices .check {
   border-block-start: 1px solid var(--line);
 
   background: var(--surface);
+  box-shadow: 0 -8px 8px -8px rgb(0 0 0 / 25%);
 }
 
 /* A saved secret's state beside the buttons that change it, in the field's own column. */
@@ -2192,6 +2275,11 @@ fieldset.choices .check {
 .group > button:last-child,
 .group > .actions:last-child {
   margin-block-end: 10px;
+}
+
+/* The identity providers' closing button is one level down. */
+.providers {
+  padding-block-end: 10px;
 }
 
 .row-menu button:not(:disabled):hover,
@@ -2623,6 +2711,11 @@ fieldset.choices .check {
   min-inline-size: 0;
 }
 
+/* A card that opens on a choice has the cost on its head row too, so the choice leaves room for it. */
+.addon-card.corner > .field:first-of-type .field-control {
+  padding-inline-end: calc(7ch + 28px);
+}
+
 /* On a phone the label goes above its control, which then takes the whole width. */
 @media (width <= 600px) {
   .field {
@@ -2639,6 +2732,11 @@ fieldset.choices .check {
   display: flex;
   gap: 6px;
   align-items: flex-start;
+}
+
+/* A field's "i" keeps to the label column's right edge, level with its control, whatever the label. */
+.field-label > .info-toggle {
+  margin-inline-start: auto;
 }
 
 .info-text[hidden] {
@@ -2660,6 +2758,13 @@ fieldset.choices .check {
   gap: 8px;
   align-items: center;
   margin-block: 12px;
+}
+
+.risks {
+  margin: -4px 0 12px 24px;
+  padding: 0;
+  color: var(--dim);
+  list-style: none;
 }
 
 .preflight > div {
@@ -2691,6 +2796,25 @@ fieldset.choices .check {
 .hint-warning {
   font-weight: 600;
   color: var(--warning);
+}
+
+/* A hint's "i" keeps to the hint's right edge, as a field's keeps to the label column's, its text under. */
+.hint:has(> .info-toggle) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  justify-content: space-between;
+
+  max-inline-size: none;
+}
+
+.hint > .info-toggle {
+  margin-block-start: 0;
+}
+
+.hint > .info-text {
+  flex-basis: 100%;
+  max-inline-size: none;
 }
 
 /* A small round "?", level with the label's first line, quiet until wanted. */
@@ -3105,13 +3229,15 @@ form.box > *,
 
 /* Sign-in */
 
+/* The card hangs from a fixed height, so an error or the token form does not move its fields. */
 .signin {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
 
   min-block-size: 100vb;
   padding: 16px;
+  padding-block-start: 16vb;
 }
 
 /* Wide enough for Proxmox VE's longest realm name, "Linux PAM standard authentication (pam)". */
@@ -3223,6 +3349,51 @@ form.box > *,
   max-inline-size: calc(var(--form-width) + 36px);
 }
 
+/* On a wide screen the frame grows and a step's short fields sit in two columns. A heading, a
+   box of fields or a row of buttons takes the whole width. */
+@media (width >= 1600px) {
+  :root {
+    --form-width: 1240px;
+  }
+
+  /* The wizard runs to the right edge the other pages' content does. */
+  .wizard,
+  .panel:has(> .wizard) {
+    max-inline-size: none;
+  }
+
+  .wizard,
+  .wizard-body,
+  .box.fields,
+  .setup-section,
+  .wizard > .group,
+  .setup-section > .group {
+    column-count: 2;
+    column-gap: 32px;
+  }
+
+  /* The first-run page has no rails, so the frame sits in the middle of it. */
+  .shell-setup .panel {
+    margin-inline: auto;
+  }
+
+  .wizard > .field,
+  .wizard-body > .field,
+  .group > .field,
+  .setup-section > .field,
+  .box.fields > .field {
+    break-inside: avoid;
+  }
+
+  .wizard > :not(.field),
+  .wizard-body > :not(.field),
+  .setup-section > :not(.field),
+  .box.fields > :not(.field),
+  .group > :not(.field, legend) {
+    column-span: all;
+  }
+}
+
 /* A notification target's last sending, inside its box. */
 .sent {
   margin: 0 0 10px;
@@ -3308,6 +3479,7 @@ details.advanced > summary {
 }
 
 .dialog-body {
+  overflow-y: auto;
   padding: 16px;
 }
 
@@ -3489,6 +3661,11 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   border-block-start: 1px solid var(--line);
 }
 
+.address-rows {
+  display: grid;
+  gap: 6px;
+}
+
 .setup-section > h4 {
   margin: 10px 0 12px;
 
@@ -3508,6 +3685,18 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 /* A name breaks nowhere. Its table scrolls instead in a narrow window. */
 .grid :is(td.nowrap, td > .nowrap) {
   white-space: nowrap;
+}
+
+/* Between a phone and a wide window the tables of many columns give up some padding, so every column and the row's menu stay in sight. */
+@container grid (481px <= width <= 920px) {
+  .grid.stack-wide :is(td, th) {
+    padding-inline: 5px;
+  }
+
+  .grid.stack-wide td > .hint,
+  .grid.stack-wide .use + .hint {
+    white-space: nowrap;
+  }
 }
 
 /* A VM's use beside its figure: a line for the last hour's CPU, a bar for memory. The figure drops

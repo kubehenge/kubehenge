@@ -117,8 +117,8 @@ type Settings struct {
 	// beside its own, such as one per team.
 	ExtraClusterNamespaces []string `json:"extraClusterNamespaces,omitempty"`
 	// APIAuditLog has the management cluster's API server log the changes people make to its
-	// output, where the interface reads them for its activity page.
-	APIAuditLog bool `json:"apiAuditLog,omitempty"`
+	// output, where the interface reads them for its activity page. Unset, it is on.
+	APIAuditLog *bool `json:"apiAuditLog,omitempty"`
 	// Proxy is the HTTP(S) proxy that every download from the management side goes through. Unset,
 	// they go direct.
 	Proxy *Proxy `json:"proxy,omitempty"`
@@ -186,6 +186,12 @@ func (s *Settings) ReadsNodeBootLogs() bool {
 	return s.NodeBootLogs == nil || *s.NodeBootLogs
 }
 
+// LogsAPIAudit tells whether the settings have the management cluster's API server log the changes
+// people make to it.
+func (s *Settings) LogsAPIAudit() bool {
+	return s.APIAuditLog == nil || *s.APIAuditLog
+}
+
 // RefreshesTemplates tells whether the settings have the templates built again every week.
 func (s *Settings) RefreshesTemplates() bool {
 	return s.TemplateRefresh == nil || s.TemplateRefresh.Enabled
@@ -250,14 +256,18 @@ func (r *TemplateRefresh) checkNetwork(p *problems) {
 }
 
 // moduleTemplateRefresh is the module's template_refresh for the settings: an empty object takes
-// every default, the refresh switched on among them.
-func moduleTemplateRefresh(r *TemplateRefresh) map[string]any {
+// every default, the refresh switched on among them. A refresh without a time zone runs in the
+// site time zone.
+func moduleTemplateRefresh(r *TemplateRefresh, siteZone string) map[string]any {
 	out := map[string]any{}
 	if r == nil {
 		return out
 	}
 	out["enabled"] = r.Enabled
 	out["creator_builds"] = r.CreatorBuilds
+	if siteZone != "" {
+		out["time_zone"] = siteZone
+	}
 	if r.KubeadmPatches != nil {
 		out["kubeadm_patches"] = *r.KubeadmPatches
 	}
@@ -759,6 +769,14 @@ func (s *Settings) checkSearchDomains(p *problems) {
 		}
 		seen[d] = true
 	}
+}
+
+// timeServers are the servers the nodes use: those the settings name, else the host's.
+func (s *Settings) timeServers(host []string) []string {
+	if len(s.TimeServers) > 0 {
+		return s.TimeServers
+	}
+	return host
 }
 
 // checkTimeServers checks that each time server is a host name or an address Talos can resolve and

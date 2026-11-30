@@ -140,7 +140,7 @@ describe("what a page shows of a failed or pending read, once more", () => {
     const pending = held();
     fakeServer({ ...signedIn, "GET /api/clusters": pending.route });
     render(<App />);
-    const rail = within(await screen.findByRole("navigation", { name: "Fleet" }));
+    const rail = within(await screen.findByRole("navigation", { name: "Clusters" }));
     expect(rail.getByText("Loading…")).toBeInTheDocument();
   });
 
@@ -148,7 +148,7 @@ describe("what a page shows of a failed or pending read, once more", () => {
     window.history.replaceState(null, "", "/clusters/default/web");
     fakeServer({ ...signedIn, "GET /api/fleet/health": unreadable });
     render(<App />);
-    const rail = within(await screen.findByRole("navigation", { name: "Fleet" }));
+    const rail = within(await screen.findByRole("navigation", { name: "Clusters" }));
     await expect(rail.findByRole("alert")).resolves.toHaveTextContent("did not answer");
     expect(rail.getByRole("button", { name: "Try now" })).toBeInTheDocument();
   });

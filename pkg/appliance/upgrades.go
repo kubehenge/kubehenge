@@ -29,6 +29,8 @@ type Applied struct {
 	// certificates the apply left in the state runs out. Talos's provider renews them on an apply in
 	// their last month, and nothing else does: the state opens only with the passphrase.
 	CredentialsExpire time.Time `json:"credentialsExpire,omitzero"`
+	// SiteTrust names the authority the apply gave the nodes. Empty in a record from before.
+	SiteTrust string `json:"siteTrust,omitempty"`
 }
 
 func (a *Appliance) appliedPath() string { return filepath.Join(a.workdir(), "applied.json") }
@@ -46,8 +48,8 @@ func (a *Appliance) LastApplied() *Applied {
 	return &ap
 }
 
-func (a *Appliance) recordApplied(credentialsExpire time.Time) error {
-	raw, err := json.MarshalIndent(Applied{Release: a.Release, Versions: a.ModuleVersions(), Time: time.Now(), CredentialsExpire: credentialsExpire}, "", "  ")
+func (a *Appliance) recordApplied(credentialsExpire time.Time, s *Settings) error {
+	raw, err := json.MarshalIndent(Applied{Release: a.Release, Versions: a.ModuleVersions(), Time: time.Now(), CredentialsExpire: credentialsExpire, SiteTrust: siteTrustDigest(s)}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encoding what the apply ran: %w", err)
 	}

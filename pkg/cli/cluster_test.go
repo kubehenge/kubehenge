@@ -29,14 +29,44 @@ func TestClusterListSaysTheFirewallIsInactive(t *testing.T) {
 		conditions []listedCondition
 		want       string
 	}{
-		{conditions: []listedCondition{inactive}, want: "Provisioned, firewall inactive (datacenter firewall off)"},
-		{conditions: []listedCondition{inactive, {Type: provisioner.TemplateNodeDownCondition, Status: "True"}}, want: "Provisioned, template node down, firewall inactive (datacenter firewall off)"},
-		{conditions: []listedCondition{{Type: provisioner.FirewallInactiveCondition, Status: "Unknown"}}, want: "Provisioned, firewall state unknown"},
-		{conditions: []listedCondition{{Type: provisioner.FirewallInactiveCondition, Status: "False"}}, want: "Provisioned"},
+		{conditions: []listedCondition{inactive}, want: "Available, firewall inactive (datacenter firewall off)"},
+		{conditions: []listedCondition{inactive, {Type: provisioner.TemplateNodeDownCondition, Status: "True"}}, want: "Available, template node down, firewall inactive (datacenter firewall off)"},
+		{conditions: []listedCondition{{Type: provisioner.FirewallInactiveCondition, Status: "Unknown"}}, want: "Available, firewall state unknown"},
+		{conditions: []listedCondition{{Type: provisioner.FirewallInactiveCondition, Status: "False"}}, want: "Available"},
 	} {
 		c := listedCluster{Phase: "Provisioned", Conditions: tc.conditions}
 		if got := c.status(); got != tc.want {
 			t.Errorf("status = %q, want %q", got, tc.want)
+		}
+	}
+}
+
+// A cluster the interface calls degraded, updating or unreachable is not just provisioned.
+func TestClusterListGivesTheInterfacesWord(t *testing.T) {
+	t.Parallel()
+	for verdict, want := range map[string]string{"healthy": "Available", "degraded": "Degraded", "changing": "Updating", "unreachable": "Unreachable", "": "Available"} {
+		c := listedCluster{Phase: "Provisioned", Verdict: verdict}
+		if got := c.status(); got != want {
+			t.Errorf("verdict %q: status = %q, want %q", verdict, got, want)
+		}
+	}
+	failed := listedCluster{Phase: "Failed", Verdict: "degraded"}
+	if got := failed.status(); got != "Failed" {
+		t.Errorf("a failed cluster: status = %q, want Failed", got)
+	}
+}
+
+// While an upgrade is under way the version shown is the one the nodes run, then the one they go to.
+func TestClusterListShowsTheRunningVersionOfAnUpgrade(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ running, want string }{
+		{"", "v1.37.1"},
+		{"v1.37.1", "v1.37.1"},
+		{"v1.36.5", "v1.36.5 -> v1.37.1"},
+	} {
+		c := listedCluster{Version: "v1.37.1", Running: tc.running}
+		if got := c.versionWord(); got != tc.want {
+			t.Errorf("running %q: version = %q, want %q", tc.running, got, tc.want)
 		}
 	}
 }
@@ -78,6 +108,8 @@ func (f *fakeClusterAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			 {"type":"NodeImageHeld","status":"True","reason":"TemplateNodeDown","message":"Build build-202610150000 is on node pve2, which is down"}]},
 			{"namespace":"c","name":"stuck","phase":"Provisioned","conditions":[
 			 {"type":"TemplateNodeDown","status":"True","reason":"NodeDown","message":"Template x is on node pve2, which is down"}]}]`)
+	case "GET /api/fleet/health":
+		_, _ = io.WriteString(w, `[{"namespace":"clusters","name":"web","verdict":"degraded"}]`)
 	case "GET /api/clusters/clusters/web":
 		_, _ = io.WriteString(w, `{"namespace":"clusters","name":"web"}`)
 	case "GET /api/clusters/clusters/web/upgrade-checks":
@@ -85,6 +117,10 @@ func (f *fakeClusterAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.WriteString(w, `{"removedAPIs":[],"webhooks":[],"unchecked":[],"lines":[
 				"Removed APIs still in use: policy/v1beta1 podsecuritypolicies (removed in 1.35, last requested 2026-10-12).",
 				"The validating webhook guard fails closed and its Service apps/guard has 1 ready endpoint."]}`)
+			return
+		}
+		if r.URL.Query().Get("version") == "1.38" {
+			_, _ = io.WriteString(w, `{"removedAPIs":[],"webhooks":[],"unchecked":["\"1.38\" is no Kubernetes version"],"lines":["Not checked: \"1.38\" is no Kubernetes version."]}`)
 			return
 		}
 		_, _ = io.WriteString(w, `{"removedAPIs":[],"webhooks":[],"unchecked":[],"lines":[]}`)
@@ -149,9 +185,9 @@ func TestClusterCommandsTalkToTheInterfaceAsTheToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out, "CONTROL PLANES") || !strings.Contains(out, "web") || !strings.Contains(out, "3/3") ||
-		!strings.Contains(out, "1/2") || !strings.Contains(out, "Provisioned, upgrade held (RancherKubernetes)") ||
-		strings.Count(out, "upgrade held") != 1 || !strings.Contains(out, "Provisioned, node image refresh held (TemplateNodeDown)") ||
-		!strings.Contains(out, "Provisioned, template node down") {
+		!strings.Contains(out, "1/2") || !strings.Contains(out, "Available, upgrade held (RancherKubernetes)") ||
+		strings.Count(out, "upgrade held") != 1 || !strings.Contains(out, "Available, node image refresh held (TemplateNodeDown)") ||
+		!strings.Contains(out, "Available, template node down") {
 		t.Errorf("list =\n%s", out)
 	}
 	if out, err = runCluster(t, srv.URL, token, "get", "web"); err != nil || !strings.Contains(out, `"name": "web"`) {
@@ -167,6 +203,11 @@ func TestClusterCommandsTalkToTheInterfaceAsTheToken(t *testing.T) {
 		"--pool", "md-0=drain=1h", "--pool", "gpu=detach=90s")
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, verb := range []string{"pause", "resume"} {
+		if _, err = runCluster(t, srv.URL, token, verb, "web"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err = runCluster(t, srv.URL, token, "delete", "web"); err == nil {
 		t.Error("delete went ahead without --yes")
@@ -207,6 +248,8 @@ func TestClusterCommandsTalkToTheInterfaceAsTheToken(t *testing.T) {
 	want := []string{
 		`PATCH /api/clusters/clusters/web {"controlPlaneReplicas":5,"workerPools":{"md-0":4}}`,
 		`PATCH /api/clusters/clusters/web {"controlPlaneTimeouts":{"nodeDeletionTimeoutSeconds":0,"nodeDrainTimeoutSeconds":1800,"nodeVolumeDetachTimeoutSeconds":600},"pools":{"gpu":{"timeouts":{"nodeVolumeDetachTimeoutSeconds":90}},"md-0":{"timeouts":{"nodeDrainTimeoutSeconds":3600}}}}`,
+		`PATCH /api/clusters/clusters/web {"paused":true}`,
+		`PATCH /api/clusters/clusters/web {"paused":false}`,
 		`DELETE /api/clusters/clusters/web {"confirm":"web"}`,
 		`DELETE /api/clusters/clusters/web {"confirm":"web","deleteEtcdSnapshots":true}`,
 		"PUT /api/clusters/clusters/web/machines/web-cp-1/replacement",

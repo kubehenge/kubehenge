@@ -31,20 +31,24 @@ const changesShown = 24 * time.Hour
 
 // runStep is one step of a run, in the order the run takes them.
 type runStep struct {
-	Name   string `json:"name"`
-	State  string `json:"state"`
-	Detail string `json:"detail,omitempty"`
+	Name string `json:"name"`
+	// At is when a finished step ended, so that the time each took shows.
+	At     *time.Time `json:"at,omitempty"`
+	State  string     `json:"state"`
+	Detail string     `json:"detail,omitempty"`
 }
 
 type changeRecord struct {
-	By       string          `json:"by"`
-	At       time.Time       `json:"at"`
+	By string    `json:"by"`
+	At time.Time `json:"at"`
+	// From is the version the cluster ran when the change upgraded it.
+	From     string          `json:"from,omitempty"`
 	Settings []plannedChange `json:"settings"`
 }
 
 // recordChange notes a change on the cluster it is made on, in the same update.
-func recordChange(c *clusterv1.Cluster, by string, at time.Time, settings []plannedChange) {
-	raw, err := json.Marshal(changeRecord{By: by, At: at.UTC().Truncate(time.Second), Settings: settings})
+func recordChange(c *clusterv1.Cluster, by, from string, at time.Time, settings []plannedChange) {
+	raw, err := json.Marshal(changeRecord{By: by, From: from, At: at.UTC().Truncate(time.Second), Settings: settings})
 	if err != nil {
 		return
 	}
@@ -77,29 +81,37 @@ func (rec *changeRecord) does(effects ...string) bool {
 // those the cluster asks for, and those left from before it.
 type replaced struct {
 	fresh, old, want int
+	// last is when the newest of the fresh machines was made.
+	last time.Time
 }
 
 func (r replaced) step(name string) runStep {
 	st := runStep{Name: name, State: stepRunning, Detail: fmt.Sprintf("%d of %d replaced", min(r.fresh, r.want), r.want)}
 	if r.fresh >= r.want && r.old == 0 {
 		st.State = stepDone
+		if !r.last.IsZero() {
+			st.At = &r.last
+		}
 	}
 	return st
 }
 
 // changeRun is a cluster's last change as a run: accepted, then the machines it replaces or adds,
 // then the cluster settling on it.
-func changeRun(c *clusterv1.Cluster, machines []clusterv1.Machine, rec changeRecord) runView {
+func changeRun(c *clusterv1.Cluster, machines []clusterv1.Machine, rec *changeRecord) runView {
 	v := runView{
 		ID: "change/" + clusterKey(c.Namespace, c.Name), Kind: runChange, Namespace: c.Namespace, Cluster: c.Name,
 		What: "Change cluster", By: rec.By, Started: &rec.At, EventsSince: &rec.At,
 	}
 	for _, p := range rec.Settings {
 		v.Settings = append(v.Settings, p.Setting)
+		if p.Setting == settingVersion {
+			v.From, v.To = rec.From, c.Spec.Topology.Version
+		}
 	}
 	controlPlane, workers := rolesSince(c, machines, rec.At)
 	last := rec.At
-	steps := []runStep{{Name: "Accepted", State: stepDone}}
+	steps := []runStep{{Name: "Accepted", State: stepDone, At: &rec.At}}
 	if rec.does(effectControlPlane, effectAll) {
 		steps = append(steps, controlPlane.step("Replace control planes"))
 	}
@@ -133,7 +145,7 @@ func changeRun(c *clusterv1.Cluster, machines []clusterv1.Machine, rec changeRec
 // settleStep waits for the steps before it, then for the cluster's topology to take the change in
 // and the cluster to be available, and says when it became so.
 func settleStep(c *clusterv1.Cluster, before []runStep) (runStep, time.Time) {
-	settle := runStep{Name: "Settle", State: stepWaiting}
+	settle := runStep{Name: "Cluster ready", State: stepWaiting}
 	if slices.ContainsFunc(before, func(s runStep) bool { return s.State != stepDone }) {
 		return settle, time.Time{}
 	}
@@ -151,6 +163,7 @@ func settleStep(c *clusterv1.Cluster, before []runStep) (runStep, time.Time) {
 		}
 	default:
 		settle.State = stepDone
+		settle.At = &available.LastTransitionTime.Time
 		return settle, available.LastTransitionTime.Time
 	}
 	return settle, time.Time{}
@@ -188,6 +201,7 @@ func rolesSince(c *clusterv1.Cluster, machines []clusterv1.Machine, at time.Time
 			role.old++
 		case meta.IsStatusConditionTrue(m.Status.Conditions, clusterv1.MachineReadyCondition):
 			role.fresh++
+			role.last = later(role.last, m.CreationTimestamp.Time)
 		}
 	}
 	controlPlane.want, workers.want = wanted(c, machines)

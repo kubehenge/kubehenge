@@ -118,7 +118,7 @@ func TestRebootReady(t *testing.T) {
 		},
 		{
 			"a record the controller let go stale",
-			append(managementNodes(true, true, true), etcdRecord(t, clock.Add(-time.Hour), webMembers(true, true, true))), "", false, "has not checked",
+			append(managementNodes(true, true, true), etcdRecord(t, clock.Add(-time.Hour), webMembers(true, true, true))), "", false, "last checked",
 		},
 		{"no record", managementNodes(true, true, true), "", false, "not recorded"},
 		{"a node outside the cluster", append(managementNodes(true, true, true), etcdRecord(t, fresh, webMembers(true, true, true))), "?node=pve9", false, "pve9"},

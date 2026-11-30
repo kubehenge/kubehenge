@@ -176,22 +176,44 @@ func TestTemplateRefreshValidated(t *testing.T) {
 
 func TestModuleTemplateRefresh(t *testing.T) {
 	t.Parallel()
-	if got := moduleTemplateRefresh(nil); len(got) != 0 {
+	if got := moduleTemplateRefresh(nil, ""); len(got) != 0 {
 		t.Errorf("unset: %v, want the module's defaults", got)
 	}
-	got := moduleTemplateRefresh(&TemplateRefresh{Enabled: true, TimeZone: "Europe/Berlin", DNS: []string{"10.0.0.1"}})
+	got := moduleTemplateRefresh(&TemplateRefresh{Enabled: true, TimeZone: "Europe/Berlin", DNS: []string{"10.0.0.1"}}, "")
 	want := map[string]any{"enabled": true, "creator_builds": false, "time_zone": "Europe/Berlin", "dns": []string{"10.0.0.1"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
-	got = moduleTemplateRefresh(&TemplateRefresh{Enabled: true, Node: "pve2", Bridge: "evpn1/build", VLAN: 20})
+	got = moduleTemplateRefresh(&TemplateRefresh{Enabled: true, Node: "pve2", Bridge: "evpn1/build", VLAN: 20}, "")
 	want = map[string]any{"enabled": true, "creator_builds": false, "node": "pve2", "bridge": "evpn1/build", "vlan": 20}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("placement set: got %v, want %v", got, want)
 	}
 	off := false
-	if got := moduleTemplateRefresh(&TemplateRefresh{Enabled: true, KubeadmPatches: &off}); got["kubeadm_patches"] != off {
+	if got := moduleTemplateRefresh(&TemplateRefresh{Enabled: true, KubeadmPatches: &off}, ""); got["kubeadm_patches"] != off {
 		t.Errorf("kubeadm patches switched off: %v", got)
+	}
+}
+
+func TestModuleTemplateRefreshSiteZone(t *testing.T) {
+	t.Parallel()
+	if got := moduleTemplateRefresh(&TemplateRefresh{Enabled: true}, "Europe/Zurich"); got["time_zone"] != "Europe/Zurich" {
+		t.Errorf("no zone of its own: %v, want the site's", got)
+	}
+	if got := moduleTemplateRefresh(&TemplateRefresh{Enabled: true, TimeZone: "UTC"}, "Europe/Zurich"); got["time_zone"] != "UTC" {
+		t.Errorf("a zone of its own: %v, want it kept", got)
+	}
+}
+
+func TestSettingsTimeServers(t *testing.T) {
+	t.Parallel()
+	host := []string{"ntp.corp.example"}
+	if got := (&Settings{}).timeServers(host); !reflect.DeepEqual(got, host) {
+		t.Errorf("none set: %v, want the host's", got)
+	}
+	own := []string{"time.example"}
+	if got := (&Settings{TimeServers: own}).timeServers(host); !reflect.DeepEqual(got, own) {
+		t.Errorf("set: %v, want its own", got)
 	}
 }
 
@@ -777,6 +799,30 @@ func TestNodeBootLogsReachTheModule(t *testing.T) {
 			t.Fatalf("tfvars want %s: %v\n%s", want, err, vars)
 		}
 		if saved := a.SavedSettings(); saved.ReadsNodeBootLogs() != on || (set == nil) != (saved.NodeBootLogs == nil) {
+			t.Errorf("the setting %t was not kept", on)
+		}
+	}
+}
+
+// The API server logs people's changes unless the settings switch it off.
+func TestAPIAuditLogReachesTheModule(t *testing.T) {
+	t.Parallel()
+	a, _ := newAppliance(t)
+	for _, set := range []*bool{nil, new(false), new(true)} {
+		on := set == nil || *set
+		s := settings("pve1")
+		s.APIAuditLog = set
+		if err := a.Apply(s, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if j := waitFor(t, a); j.State != "succeeded" {
+			t.Fatalf("job = %+v", j)
+		}
+		vars, err := os.ReadFile(filepath.Join(a.Dir, "management", "terraform.tfvars.json"))
+		if want := fmt.Sprintf(`"apiAuditLog": %t`, on); err != nil || !strings.Contains(string(vars), want) {
+			t.Fatalf("tfvars want %s: %v\n%s", want, err, vars)
+		}
+		if saved := a.SavedSettings(); saved.LogsAPIAudit() != on || (set == nil) != (saved.APIAuditLog == nil) {
 			t.Errorf("the setting %t was not kept", on)
 		}
 	}

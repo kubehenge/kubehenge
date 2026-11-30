@@ -373,6 +373,10 @@ func (*fakeAccounts) DNS(_ context.Context, _ *pve.Ticket, node string) (pve.Nod
 	return pve.NodeDNS{Servers: []string{"192.0.2.53"}, Search: "corp.example"}, nil
 }
 
+func (*fakeAccounts) NodeTimeZone(context.Context, *pve.Ticket, string) (string, error) {
+	return "Europe/Zurich", nil
+}
+
 // NodeTime answers the time of the fake's clock-skewed nodes, or Proxmox VE's refusal for a user
 // without Sys.Audit on the node.
 func (f *fakeAccounts) NodeTime(_ context.Context, t *pve.Ticket, node string) (time.Time, error) {
@@ -2157,6 +2161,11 @@ func TestProxmoxResources(t *testing.T) {
 	expect(t, rec, http.StatusOK)
 	if got := strings.TrimSpace(rec.Body.String()); got != `{"servers":["192.0.2.54"],"search":""}` {
 		t.Fatalf("dns of a node without a search domain = %s", got)
+	}
+	rec = b.do("GET", "/api/proxmox/nodes/pve1/timezone", "")
+	expect(t, rec, http.StatusOK)
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"timeZone":"Europe/Zurich"}` {
+		t.Fatalf("time zone = %s", got)
 	}
 }
 

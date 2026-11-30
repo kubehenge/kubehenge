@@ -29,6 +29,8 @@ export interface Session {
   namespaces?: string[];
   /** Whether each namespace holds the access key for every cluster. A namespace left out could not be read. */
   sharedBackupKeys?: Record<string, boolean>;
+  /** The release the server runs. */
+  version?: string;
 }
 
 /** A cluster, by where it lives. */
@@ -90,6 +92,11 @@ export interface ClusterClass {
   workerTimeouts?: NodeTimeouts;
   /** The management cluster's release mirror, which the class's nodes take unless a cluster names its own. */
   releaseMirror?: string;
+  /** The appliance's search domains and registry mirrors, which a new cluster starts from. */
+  searchDomains?: string[];
+  registryMirrors?: { registry: string; endpoints: string[] }[];
+  /** Whether the nodes of a cluster that sets no trusted CAs trust the appliance's site CA. */
+  siteCA?: boolean;
 }
 
 /**
@@ -439,6 +446,9 @@ export interface RunInfo {
     | "change";
   namespace?: string;
   cluster?: string;
+  /** The Kubernetes versions a change of version goes from and to. */
+  from?: string;
+  to?: string;
   what: string;
   /** A stalled change is still under way, but its machines have stopped coming. */
   state: "running" | "stalled" | "succeeded" | "failed";
@@ -470,11 +480,15 @@ export interface RunStep {
   name: string;
   state: "done" | "running" | "waiting" | "failed";
   detail?: string;
+  /** When the step was done, if it says. */
+  at?: string;
 }
 
 /** An alert firing in a cluster's Alertmanager, neither silenced nor inhibited. */
 export interface FiringAlert {
   name: string;
+  /** The name in plain words. */
+  title: string;
   severity: "error" | "warning";
   namespace?: string;
   summary?: string;
@@ -542,8 +556,12 @@ export interface Cluster {
   class: string;
   distribution: string;
   version: string;
+  /** The version the cluster runs now, while it upgrades to `version`. */
+  running?: string;
   /** Counts the changes to the cluster's settings. A change is made against the one it was shown. */
   generation: number;
+  /** Cluster API has stopped reconciling it: nothing upgrades, renews certificates or replaces machines. */
+  paused?: boolean;
   created: string;
   createdBy?: string;
   autoUpgraded?: string;
@@ -1353,6 +1371,17 @@ export interface SetupStatus {
   upgrade?: ManagementUpgrade;
   /** The interface reads every API server's log as it is written. For administrators only. */
   activityFollows?: boolean;
+  /** Where the saved Site CA is in force. Places whose state is unknown are left out. */
+  siteCAPlaces?: SitePlace[];
+  /** A management node that refused a host's certificate in the last failed run. */
+  siteFault?: string;
+  /** The Proxmox VE host's time servers, which the management cluster takes while the settings name none. */
+  timeServers?: string[];
+}
+
+export interface SitePlace {
+  place: string;
+  state: string;
 }
 
 /** How the management cluster itself is doing. For administrators only. */
@@ -1658,6 +1687,8 @@ export interface CreateRequest {
 
 export interface ChangeRequest {
   version?: string;
+  /** Stops Cluster API reconciling the cluster, or resumes it. */
+  paused?: boolean;
   controlPlaneReplicas?: number;
   workerPools?: Record<string, number>;
   /** Switches autoscaling on for pools by name, or off with null. */

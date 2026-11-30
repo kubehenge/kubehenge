@@ -63,6 +63,7 @@ func (a *Appliance) explainCertificates(ctx context.Context, j *Job, env []strin
 	for _, line := range said {
 		j.Add(line)
 	}
+	a.setSiteFault(said[0])
 	// The log names every node, so that the error stays two sentences.
 	return fmt.Errorf("%s The run failed: %w", said[0], err)
 }

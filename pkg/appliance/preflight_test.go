@@ -27,6 +27,14 @@ func healthy() *Inventory {
 	}
 }
 
+// bucketed is settings with a bucket target, so the warning that the backups share a host stays out of
+// the way of the checks that expect none.
+func bucketed(node string) *Settings {
+	s := settings(node)
+	s.BackupTargets = []BackupTarget{{Name: "minio", Bucket: "kubehenge"}}
+	return s
+}
+
 func mentions(t *testing.T, messages []string, parts ...string) {
 	t.Helper()
 	for _, m := range messages {
@@ -43,7 +51,7 @@ func mentions(t *testing.T, messages []string, parts ...string) {
 
 func TestPreflightPassesAHealthyCluster(t *testing.T) {
 	t.Parallel()
-	f := settings("pve1").Preflight(healthy(), false)
+	f := bucketed("pve1").Preflight(healthy(), false)
 	if len(f.Errors) != 0 || len(f.Warnings) != 0 {
 		t.Errorf("findings = %+v", f)
 	}
@@ -75,6 +83,21 @@ func TestPreflightStoragesNeedTheContentActiveAndEnabledOnEveryNode(t *testing.T
 	f := two.Preflight(healthy(), false)
 	mentions(t, f.Errors, "Storage local-lvm is not enabled on node pve2")
 	mentions(t, f.Errors, "Storage local is not enabled on node pve2")
+}
+
+func TestPreflightNamesAStorageOnceThatTwoChoicesShare(t *testing.T) {
+	t.Parallel()
+	inv := healthy()
+	inv.Storages[1].Active = false
+	n := 0
+	for _, e := range settings("pve1").Preflight(inv, false).Errors {
+		if strings.Contains(e, "Storage local is not active on node pve1") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("the inactive storage is named %d times, want once", n)
+	}
 }
 
 func TestPreflightSharedStorageHoldsEveryNodesDisks(t *testing.T) {
@@ -357,6 +380,30 @@ func TestPreflightWarnsOfVMsSharingNodes(t *testing.T) {
 			t.Errorf("one VM per node: %s", w)
 		}
 	}
+}
+
+func TestPreflightWarnsWhenTheBackupVolumeSharesAHostWithoutABucket(t *testing.T) {
+	t.Parallel()
+	s := settings("pve1")
+	inv := healthy()
+	mentions(t, s.Preflight(inv, false).Warnings, SameHostWarning)
+	s = bucketed("pve1")
+	for _, w := range s.Preflight(inv, false).Warnings {
+		if w == SameHostWarning {
+			t.Errorf("a bucket target is set: %s", w)
+		}
+	}
+	s.BackupTargets = nil
+	for i := range inv.Storages {
+		inv.Storages[i].Shared = true
+	}
+	for _, w := range s.Preflight(inv, false).Warnings {
+		if w == SameHostWarning {
+			t.Errorf("shared storage on two nodes: %s", w)
+		}
+	}
+	inv.Nodes = inv.Nodes[:1]
+	mentions(t, s.Preflight(inv, false).Warnings, SameHostWarning)
 }
 
 func TestPreflightWarnsWhenTheAPIAddressIsOneNodes(t *testing.T) {

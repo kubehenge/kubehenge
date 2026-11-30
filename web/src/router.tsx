@@ -1,4 +1,4 @@
-import { useId, useSyncExternalStore, type JSX, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useId, useSyncExternalStore, type JSX, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
 // A few routes need no router library: the path lives in the history API and every change is
@@ -21,10 +21,60 @@ function announce(): void {
   }
 }
 
+// A page holding what its user entered asks before it is left by a link, the browser's Back or a
+// reload. The blocker is given the way on, to take once the user says so.
+let blocker: ((go: () => void) => void) | undefined;
+
+/** useLeaveGuard has ask called, with the way on, before a page that holds entries is left. */
+export function useLeaveGuard(held: boolean, ask: (go: () => void) => void): void {
+  useEffect(() => {
+    const here = window.location.href;
+    const mine = (go: () => void): void => {
+      ask(go);
+    };
+    if (held) {
+      blocker = mine;
+    }
+    // The browser asks for itself before a reload or a closed tab.
+    const unload = (e: BeforeUnloadEvent): void => {
+      e.preventDefault();
+    };
+    // Back has left already: the page's address is put back, and the router never hears of it.
+    const back = (e: PopStateEvent): void => {
+      const target = window.location.pathname + window.location.search;
+      e.stopImmediatePropagation();
+      window.history.pushState(null, "", here);
+      mine(() => {
+        blocker = undefined;
+        navigate(target);
+      });
+    };
+    if (held) {
+      window.addEventListener("beforeunload", unload);
+      window.addEventListener("popstate", back, true);
+    }
+    return () => {
+      if (blocker === mine) {
+        blocker = undefined;
+      }
+      window.removeEventListener("beforeunload", unload);
+      window.removeEventListener("popstate", back, true);
+    };
+  }, [held, ask]);
+}
+
 // Going to another page crossfades it in where the browser can. The page is drawn inside the
 // transition, so the old one is what fades out. Only the address's query changing in place
 // (replace) stays a plain update.
 export function navigate(path: string, replace = false): void {
+  if (!replace && blocker !== undefined) {
+    const ask = blocker;
+    ask(() => {
+      blocker = undefined;
+      navigate(path);
+    });
+    return;
+  }
   if (replace) {
     window.history.replaceState(null, "", path);
     announce();

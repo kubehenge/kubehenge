@@ -12,11 +12,13 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
@@ -383,6 +385,9 @@ func (c *interfaceClient) send(ctx context.Context, method, path string, body an
 	if verr, refused := errors.AsType[*tls.CertificateVerificationError](err); refused || errors.Is(err, errOtherCertificate) {
 		return nil, c.untrusted(err, verr)
 	}
+	if err != nil && strings.Contains(err.Error(), "server gave HTTP response to HTTPS client") {
+		return nil, fmt.Errorf("reaching the interface: it serves plain http, not https. Run kubehenge login %s", strings.Replace(c.login.URL, "https://", "http://", 1))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("reaching the interface: %w", err)
 	}
@@ -457,7 +462,7 @@ func newLoginCommand() *cobra.Command {
 until it ends or kubehenge logout removes it.
 
 Give --user to sign in as a Proxmox VE user, with the password from --password-file or
-KUBEHENGE_PASSWORD, and --totp for an account with a second factor. That login lasts seven days
+KUBEHENGE_PASSWORD, else asked for without showing it, and --totp for an account with a second factor. That login lasts seven days
 by default and ends sooner if Proxmox VE stops accepting the user. On the appliance it survives
 interface restarts and breaks of up to an hour and a half. A new login ends the one it replaces.
 
@@ -529,6 +534,10 @@ func interfaceURL(typed string) string {
 
 // signInTo fills in how l reaches the interface, by user and password or by token, and checks it.
 func signInTo(ctx context.Context, l *login, user, passwordFile, tokenFile, totp string) error {
+	// The address comes first: a wrong one makes every other complaint beside the point.
+	if u, err := url.Parse(l.URL); err != nil || u.Hostname() == "" {
+		return fmt.Errorf("%q is not an address: give the interface's, such as https://kubehenge.example.org", l.URL)
+	}
 	if user != "" && tokenFile != "" {
 		return errors.New("give --user or --token-file, not both")
 	}
@@ -553,6 +562,11 @@ func signInTo(ctx context.Context, l *login, user, passwordFile, tokenFile, totp
 	if err != nil {
 		return err
 	}
+	if password == "" && isTerminal(os.Stdin) {
+		if password, err = askPassword(user); err != nil {
+			return err
+		}
+	}
 	if password == "" {
 		return errors.New("no password: give --password-file or KUBEHENGE_PASSWORD")
 	}
@@ -565,6 +579,19 @@ func signInTo(ctx context.Context, l *login, user, passwordFile, tokenFile, totp
 	}
 	_, err = c.signInStep(ctx, "/api/session/second-factor", map[string]string{"kind": "totp", "code": totp})
 	return err
+}
+
+// askPassword reads the user's password from the terminal without showing it.
+func askPassword(user string) (string, error) {
+	if _, err := fmt.Fprintf(os.Stderr, "Password for %s: ", user); err != nil {
+		return "", fmt.Errorf("asking for the password: %w", err)
+	}
+	raw, err := term.ReadPassword(os.Stdin.Fd())
+	_, _ = fmt.Fprintln(os.Stderr)
+	if err != nil {
+		return "", fmt.Errorf("reading the password: %w", err)
+	}
+	return strings.TrimSpace(string(raw)), nil
 }
 
 // signInStep sends a sign-in step and keeps in the login the session its answer starts, and tells

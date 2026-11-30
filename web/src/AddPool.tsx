@@ -91,7 +91,7 @@ export function AddPoolDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
           />
         )}
       </Field>
-      <MachineFields label="Each worker" value={size} min={min} error={problem} onChange={setSize} />
+      <MachineFields label="Each worker" value={size} min={min} error={problem} onChange={setSize} inGiB />
       <NodeSettingsFields value={nodes} onChange={setNodes} />
       <ErrorBox message={error} />
     </Dialog>

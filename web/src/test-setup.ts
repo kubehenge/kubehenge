@@ -25,5 +25,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
   localStorage.clear();
+  sessionStorage.clear();
   clearPollCaches();
 });

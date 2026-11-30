@@ -11,6 +11,7 @@ import {
   addonMemory,
   addonMemoryRequests,
   addonNeedMiB,
+  addonRaise,
   fieldProblems,
   machineLeast,
   newForm,
@@ -301,6 +302,9 @@ describe("sign-in", () => {
     await user.click(screen.getByRole("button", { name: "Use API token" }));
     expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Token ID")).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(screen.getByText("Enter a token ID")).toBeInTheDocument();
+    expect(screen.getByText("Enter a secret")).toBeInTheDocument();
     await user.type(screen.getByLabelText("Token ID"), " alice@pve!ui ");
     await user.type(screen.getByLabelText("Secret"), "wrong");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
@@ -512,7 +516,7 @@ describe("clusters", () => {
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.queryByRole("button", { name: "Scale" })).not.toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "Add to plan" }));
-    const bar = await screen.findByRole("region", { name: "Staged changes" });
+    const bar = await screen.findByRole("region", { name: "Plan" });
     expect(bar).toHaveTextContent("Workers: 2 to 4");
     await applyStaged(user);
     await waitFor(() =>
@@ -558,7 +562,7 @@ describe("clusters", () => {
     const dialog = within(screen.getByRole("dialog"));
     await waitFor(() => expect(dialog.getByLabelText("Kubernetes version")).toHaveValue("v1.33.13+rke2r3"));
     await waitFor(() => expect(dialog.getByText("version v1.33.13+rke2r3 has no VM template")).toBeInTheDocument());
-    expect(dialog.getByText("None spare. Add one under Options.")).toBeInTheDocument();
+    expect(dialog.getByText("None spare. Choose fewer nodes.")).toBeInTheDocument();
     await waitFor(() => expect(dialog.getByText("2 problems")).toBeInTheDocument());
     expect(dialog.getByRole("link", { name: "Health" })).toHaveAttribute("href", "/clusters/default/web/health");
     expect(dialog.getByRole("button", { name: "Add to plan" })).toBeDisabled();
@@ -587,8 +591,12 @@ describe("clusters", () => {
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Upgrade" }));
     const dialog = within(screen.getByRole("dialog"));
-    await waitFor(() => expect(dialog.getByText("1 in use")).toBeInTheDocument());
-    expect(dialog.getByText("1 at risk")).toBeInTheDocument();
+    await waitFor(() => expect(dialog.getByText("Fix before upgrading")).toBeInTheDocument());
+    expect(dialog.getByText("Check before upgrading")).toBeInTheDocument();
+    // What each means and the first step sit behind its "i".
+    expect(dialog.getByRole("button", { name: "About Removed APIs" })).toHaveAttribute("aria-expanded", "false");
+    expect(dialog.getByText(/Move them to the new API/u)).not.toBeVisible();
+    expect(dialog.getByText(/Add a second replica/u)).not.toBeVisible();
     expect(dialog.getByText("flowcontrol.apiserver.k8s.io/v1beta3 flowschemas, removed in 1.32")).toBeInTheDocument();
     expect(dialog.getByText("policy-guard: Service guard/policy has 1 ready endpoint")).toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "Add to plan" }));
@@ -613,7 +621,7 @@ describe("clusters", () => {
             {
               severity: "warning",
               section: "cluster-api",
-              what: "Automatic upgrade skipped",
+              what: "Automatic upgrade waiting",
               message: "The automatic upgrade to v1.37.1+rke2r1 waits, last requested 2026-10-12.",
               accept: "v1.37.1+rke2r1",
             },
@@ -626,7 +634,7 @@ describe("clusters", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    const day = new Date("2026-10-12T00:00:00Z").toLocaleDateString(undefined, { timeZone: "UTC" });
+    const day = new Date("2026-10-12T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" });
     await expect(
       screen.findByText(`The automatic upgrade to v1.37.1+rke2r1 waits, last requested ${day}.`),
     ).resolves.toBeInTheDocument();
@@ -673,6 +681,22 @@ describe("clusters", () => {
     );
   });
 
+  it("calls the version of a cluster that is upgrading the one it goes to, not running", async () => {
+    window.history.replaceState(null, "", "/clusters/default/web");
+    const going = { ...web, version: "v1.37.1+rke2r1", running: "v1.36.5+rke2r1" };
+    fakeServer({
+      ...signedIn,
+      "GET /api/clusters/default/web": () => ({ body: going }),
+      "GET /api/versions/rke2": () => ({ body: { versions: ["v1.37.1+rke2r1"], stable: "v1.37.1+rke2r1" } }),
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Upgrade" }));
+    const dialog = within(screen.getByRole("dialog"));
+    await waitFor(() => expect(dialog.getByRole("option", { name: "v1.37.1+rke2r1 (upgrading)" })).toBeInTheDocument());
+    expect(dialog.queryByRole("option", { name: /\(running\)/u })).not.toBeInTheDocument();
+  });
+
   it("reminds administrators to back up the appliance and adds the job", async () => {
     window.history.replaceState(null, "", "/");
     let backup = false;
@@ -715,8 +739,8 @@ describe("clusters", () => {
     await expect(within(main).findByText("Waiting for ClusterClass")).resolves.toBeInTheDocument();
     window.history.pushState(null, "", "/clusters/new");
     window.dispatchEvent(new PopStateEvent("popstate"));
-    const rail = await screen.findByRole("navigation", { name: "Fleet" });
-    expect(within(within(rail).getByRole("region", { name: "Running" })).getByRole("link")).toHaveTextContent(
+    const rail = await screen.findByRole("navigation", { name: "Clusters" });
+    expect(within(within(rail).getByRole("region", { name: "In progress" })).getByRole("link")).toHaveTextContent(
       "webWaiting for ClusterClass",
     );
   });
@@ -935,10 +959,10 @@ describe("clusters", () => {
     });
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Uncordon md-a" }));
+    await user.click(await screen.findByRole("button", { name: "Allow new pods on md-a" }));
     await waitFor(() => expect(reads(calls, "DELETE /api/clusters/default/web/machines/md-a/cordon")).toBe(1));
     expect(screen.getByText("Cordoned")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Cordon cp-a" }));
+    await user.click(screen.getByRole("button", { name: "Stop new pods on cp-a" }));
     await waitFor(() => expect(reads(calls, "PUT /api/clusters/default/web/machines/cp-a/cordon")).toBe(1));
     expect(screen.queryByRole("button", { name: "Reboot md-a" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Reboot cp-a" }));
@@ -1056,6 +1080,7 @@ async function openNetwork(user: UserEvent): Promise<HTMLElement> {
 describe("create", () => {
   const form: Form = {
     from: "",
+    versionNote: "",
     namespace: "",
     name: "web",
     className: "kubehenge-rke2",
@@ -1691,7 +1716,7 @@ describe("create", () => {
     ).toStrictEqual({ controlPlaneMachine: "A whole number of cores, at least 2" });
     expect(
       fieldProblems("Machines", { ...form, workerMachine: { cores: 2, memoryMiB: 2048, diskGiB: 40 } }, rke2),
-    ).toStrictEqual({ workerMachine: "At least 4096 MiB of memory, in steps of 8" });
+    ).toStrictEqual({ workerMachine: "At least 4 GiB of memory" });
     // Without workers the control planes run the workloads too, so they need a worker's least on top.
     const alone = { ...form, workerReplicas: 0 };
     expect(
@@ -1702,7 +1727,7 @@ describe("create", () => {
     expect(
       fieldProblems("Machines", { ...alone, controlPlaneMachine: { cores: 4, memoryMiB: 4096, diskGiB: 30 } }, rke2),
     ).toStrictEqual({
-      controlPlaneMachine: "At least 8192 MiB of memory without workers, in steps of 8",
+      controlPlaneMachine: "At least 8 GiB of memory without workers",
     });
     expect(
       fieldProblems("Machines", { ...alone, controlPlaneMachine: { cores: 4, memoryMiB: 8192, diskGiB: 30 } }, rke2),
@@ -1780,14 +1805,16 @@ describe("create", () => {
     expect(fieldProblems("Machines", { ...form, workerMachine: least }, figured)).toStrictEqual({});
     const one = { ...form, workerReplicas: 1, workerMachine: least };
     expect(fieldProblems("Machines", one, figured)).toStrictEqual({
-      workerMachine: "At least 6792 MiB of memory for the add-ons chosen, in steps of 8",
+      workerMachine: "At least 7 GiB of memory for the add-ons chosen",
     });
     expect(fieldProblems("Machines", one, plain)).toStrictEqual({});
-    expect(withRoom(one, figured).workerMachine).toStrictEqual({ ...least, memoryMiB: 6792 });
+    expect(withRoom(one, figured).workerMachine).toStrictEqual({ ...least, memoryMiB: 7168 });
     expect(withRoom(form, figured)).toStrictEqual(form);
+    expect(addonRaise(one, figured, "workerMachine")).toBe("Add-ons raise the least to 7 GiB memory");
+    expect(addonRaise(one, plain, "workerMachine")).toBeUndefined();
     // A class that says nothing of its nodes' own use counts its least for it.
     const unmeasured: ClusterClass = { ...figured, annotations: { "kubehenge.dev/addon-memory": addons } };
-    expect(fieldProblems("Machines", one, unmeasured).workerMachine).toMatch(/^At least 10248 MiB of memory/u);
+    expect(fieldProblems("Machines", one, unmeasured).workerMachine).toMatch(/^At least 11 GiB of memory/u);
     // Without workers the control planes carry them.
     const alone = {
       ...form,
@@ -1796,12 +1823,12 @@ describe("create", () => {
       controlPlaneMachine: { cores: 4, memoryMiB: 8192, diskGiB: 30 },
     };
     expect(fieldProblems("Machines", alone, figured)).toStrictEqual({
-      controlPlaneMachine: "At least 10248 MiB of memory for the add-ons chosen, in steps of 8",
+      controlPlaneMachine: "At least 11 GiB of memory for the add-ons chosen",
     });
     expect(
       withRoom({ ...alone, controlPlaneMachine: { cores: 2, memoryMiB: 4096, diskGiB: 30 } }, figured),
     ).toMatchObject({
-      controlPlaneMachine: { cores: 4, memoryMiB: 10_248 },
+      controlPlaneMachine: { cores: 4, memoryMiB: 11_264 },
       workerMachine: form.workerMachine,
     });
   });
@@ -1823,9 +1850,9 @@ describe("create", () => {
       controlPlaneMiB: 1000,
     });
     expect(fieldProblems("Machines", withWorkers, grown).controlPlaneMachine).toBe(
-      "At least 4200 MiB of memory for the add-ons chosen, in steps of 8",
+      "At least 5 GiB of memory for the add-ons chosen",
     );
-    expect(withRoom(withWorkers, grown).controlPlaneMachine).toStrictEqual({ ...least, memoryMiB: 4200 });
+    expect(withRoom(withWorkers, grown).controlPlaneMachine).toStrictEqual({ ...least, memoryMiB: 5120 });
     // Headlamp alone adds nothing to them.
     const headlamp = { ...withWorkers, monitoring: false, rancherRegister: false };
     expect(fieldProblems("Machines", headlamp, grown).controlPlaneMachine).toBeUndefined();
@@ -1848,7 +1875,7 @@ describe("create", () => {
     const calico = { ...form, workerReplicas: 1, controlPlaneMachine: least, monitoring: true, cni: "calico" };
     expect(addonMemory(calico, grown).controlPlaneMiB).toBe(904 + 1768);
     expect(fieldProblems("Machines", calico, grown).controlPlaneMachine).toBe(
-      "At least 4520 MiB of memory for the add-ons chosen, in steps of 8",
+      "At least 5 GiB of memory for the add-ons chosen",
     );
     // The class's own CNI is what the node figures were measured with.
     expect(addonMemory({ ...calico, cni: "" }, grown).controlPlaneMiB).toBe(904);
@@ -1925,20 +1952,20 @@ describe("create", () => {
     // 3600 MiB itself, and carries the 1300 MiB requested with the 140 the cluster runs once.
     expect(machineLeast(istio, rke2, "workerMachine").memoryMiB).toBe(4096);
     expect(fieldProblems("Machines", istio, requested)).toStrictEqual({
-      workerMachine: "At least 5040 MiB of memory for the add-ons chosen, in steps of 8",
+      workerMachine: "At least 5 GiB of memory for the add-ons chosen",
     });
-    expect(withRoom(istio, requested).workerMachine).toStrictEqual({ ...least, memoryMiB: 5040 });
+    expect(withRoom(istio, requested).workerMachine).toStrictEqual({ ...least, memoryMiB: 5120 });
     // Two workers share the requests out.
-    expect(machineLeast({ ...istio, workerReplicas: 2 }, requested, "workerMachine").memoryMiB).toBe(4320);
+    expect(machineLeast({ ...istio, workerReplicas: 2 }, requested, "workerMachine").memoryMiB).toBe(5120);
     // The workers carry the pods the chosen CNI runs once per cluster with the rest.
     const withCNI: ClusterClass = {
       ...requested,
       annotations: { ...requested.annotations, "kubehenge.dev/cni-memory-requests": '{"cilium":128,"calico":192}' },
     };
     expect(istio.cni).toBe("cilium");
-    expect(machineLeast(istio, withCNI, "workerMachine").memoryMiB).toBe(5168);
-    expect(machineLeast({ ...istio, workerReplicas: 2 }, withCNI, "workerMachine").memoryMiB).toBe(4384);
-    expect(machineLeast({ ...istio, cni: "canal" }, withCNI, "workerMachine").memoryMiB).toBe(5040);
+    expect(machineLeast(istio, withCNI, "workerMachine").memoryMiB).toBe(6144);
+    expect(machineLeast({ ...istio, workerReplicas: 2 }, withCNI, "workerMachine").memoryMiB).toBe(5120);
+    expect(machineLeast({ ...istio, cni: "canal" }, withCNI, "workerMachine").memoryMiB).toBe(5120);
   });
 
   it("says why the sign-in page is back, what a lost connection means, and who may create", async () => {
@@ -2193,19 +2220,18 @@ describe("create", () => {
     expect(cores).toHaveValue(4);
     await user.click(screen.getByRole("button", { name: "Next" }));
     // The add-ons' memory shows as they are chosen. Rancher's agent counts while the cluster registers.
-    expect(screen.getByText(/^Each worker needs at least 4096 MiB/u)).toBeInTheDocument();
-    expect(screen.getByText("Add-ons use about 512 MiB of memory: Rancher's agent.")).toBeInTheDocument();
+    expect(screen.getByText(/^Each worker needs at least 4 GiB/u)).toBeInTheDocument();
+    expect(screen.getByText("Add-ons use about 0.5 GiB of memory: Rancher's agent.")).toBeInTheDocument();
     // Rancher raises the machines to the cores it needs, and they stay raised once it is unticked.
     expect(screen.getByText(/Needs 4 cores per node\.$/u)).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: /Install Rancher/u }));
     expect(
-      screen.getByText("Add-ons use about 2240 MiB of memory and 10 millicores of CPU: cert-manager, Rancher."),
+      screen.getByText("Add-ons use about 2.2 GiB of memory and 10 millicores of CPU: cert-manager, Rancher."),
     ).toBeInTheDocument();
-    expect(screen.getByText(/^Each worker needs at least \d+ MiB and 4 cores$/u)).toBeInTheDocument();
+    expect(screen.getByText(/^Each worker needs at least [\d.]+ GiB and 4 cores$/u)).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: /Install Rancher/u }));
     await user.click(screen.getByRole("button", { name: "Machines" }));
     expect(within(screen.getByRole("group", { name: "Control plane" })).getByLabelText("Cores")).toHaveValue(4);
-    await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
     // The class's default providers come pre-filled. Adding one more is checked before going on.
@@ -2227,7 +2253,7 @@ describe("create", () => {
     await user.click(screen.getByRole("button", { name: "Next" }));
     // Confirm has the API server check the cluster, and weighs it against the nodes it may use.
     const before = screen.getByLabelText("Before creating");
-    await waitFor(() => expect(before).toHaveTextContent("Accepts it"));
+    await waitFor(() => expect(before).toHaveTextContent("Valid"));
     expect(before).toHaveTextContent(/MemoryNeeds [\d.]+ GiB, 4\.0 GiB free/u);
     expect(screen.getByLabelText("YAML")).toHaveTextContent("name: lab");
     await user.click(screen.getByRole("button", { name: "Create" }));
@@ -2320,7 +2346,6 @@ describe("create", () => {
     expect(screen.getByRole("checkbox", { name: /Install Rancher/u })).toHaveAccessibleDescription(
       "Needs Sys.Modify on the workload pool",
     );
-    await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByRole("button", { name: "Add identity provider" })).toBeDisabled();
     expect(screen.getByLabelText("Issuer URL")).toBeDisabled();

@@ -53,6 +53,10 @@ type BackupStorage struct {
 	Avail   number `json:"avail"`
 }
 
+// OffNode tells whether a backup on the storage outlives the node: it is Proxmox Backup Server or
+// shared.
+func (s BackupStorage) OffNode() bool { return s.Type == "pbs" || bool(s.Shared) }
+
 // BestBackupStorage picks the storage an appliance backup goes to among a node's storages that take
 // backups: Proxmox Backup Server, then a shared storage, then a local one, and within each the most
 // free. Empty when none is active.

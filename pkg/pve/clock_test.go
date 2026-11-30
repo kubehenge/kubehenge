@@ -24,6 +24,18 @@ func TestNodeTimeIsTheNodesClockInUTC(t *testing.T) {
 	}
 }
 
+func TestNodeTimeZoneIsTheNodesOwn(t *testing.T) {
+	t.Parallel()
+	a, ctx := fakeTicketAPI(t), context.Background()
+	signedIn, _, err := a.SignIn(ctx, "alice@pve", "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := a.NodeTimeZone(ctx, signedIn, "one"); err != nil || got != "Europe/Zurich" {
+		t.Fatalf("NodeTimeZone = %q, %v", got, err)
+	}
+}
+
 // A ticket one node signed and another refuses seconds later is the nodes' clocks, not a session
 // that ended. The fake refuses every ticket but alice's own, as a node does that finds a ticket
 // from the future.

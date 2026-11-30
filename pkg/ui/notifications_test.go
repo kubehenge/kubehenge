@@ -83,7 +83,7 @@ func titles(list []notify.Notice) []string {
 func TestAClusterProblemIsToldOnceItHasStoodAndAgainWhenItClears(t *testing.T) {
 	t.Parallel()
 	c := cluster("default", "one")
-	h := newHarness(t, c)
+	h := newHarness(t, c, machineHealthCheckOf(c))
 	h.server.PublicURL = "https://kubehenge.example"
 	target := newHook(t)
 	notifyTarget(t, h, notify.PurposeWebhook, map[string]string{"url": target.URL})

@@ -314,4 +314,10 @@ func TestStaticPrefillAndAddressInUse(t *testing.T) {
 	if got, _ := h.node.SuggestAddress(context.Background(), "vmbr0", s.Facts); got != "192.0.2.253" {
 		t.Fatalf("the next suggestion is %q", got)
 	}
+	// A failed attempt's container leaves its address remembered but silent, and it is offered again.
+	h.exec.on("ip -4 neigh show dev vmbr0", "192.0.2.253 lladdr 02:00:00:00:00:02 STALE\n192.0.2.252 lladdr 02:00:00:00:00:03 REACHABLE\n")
+	h.exec.on("ip neigh show 192.0.2.253 dev vmbr0", "192.0.2.253 lladdr 02:00:00:00:00:02 STALE\n")
+	if got, _ := h.node.SuggestAddress(context.Background(), "vmbr0", s.Facts); got != "192.0.2.253" {
+		t.Fatalf("a silent remembered address was not offered: %q", got)
+	}
 }

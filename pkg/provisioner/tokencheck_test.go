@@ -317,11 +317,11 @@ func TestATokenProblemSaysWhatToDo(t *testing.T) {
 	}{
 		{
 			TokenState{Name: "Controller", Problem: TokenCertificate, Error: "x509: certificate signed by unknown authority"},
-			"Give it to the appliance with install.sh --upgrade --proxmox-ca.",
+			"Install its CA with install.sh --upgrade --proxmox-ca.",
 		},
 		{
 			TokenState{Name: "Controller", Problem: TokenPrivileges, Missing: []Need{{Privilege: "Realm.AllocateUser", Path: "/access/realm/pve"}}},
-			"Grant the missing privileges to the token's user.",
+			"Grant them to the token's user.",
 		},
 	} {
 		if msg := c.state.Message(); !strings.HasSuffix(msg, c.want) {

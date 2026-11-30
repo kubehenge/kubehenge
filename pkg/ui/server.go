@@ -93,6 +93,7 @@ type Guests interface {
 	AddApplianceBackup(ctx context.Context, t *pve.Ticket, vmid int) (string, error)
 	ApplianceID(ctx context.Context, t *pve.Ticket, hint int, macs []string) (int, map[string]string, error)
 	NodeTime(ctx context.Context, t *pve.Ticket, node string) (time.Time, error)
+	NodeTimeZone(ctx context.Context, t *pve.Ticket, node string) (string, error)
 }
 
 // Removals are what an administrator's runs remove from Proxmox VE that the management-cluster
@@ -282,11 +283,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/proxmox/nodes", s.signedIn(s.nodes))
 	mux.HandleFunc("GET /api/proxmox/nodes/{node}/bridges", s.signedIn(s.bridges))
 	mux.HandleFunc("GET /api/proxmox/nodes/{node}/dns", s.signedIn(s.dns))
+	mux.HandleFunc("GET /api/proxmox/nodes/{node}/timezone", s.signedIn(s.nodeTimeZone))
 	mux.HandleFunc("POST /api/proxmox/nodes/{node}/bridges/{bridge}/free", s.signedIn(s.freeAddresses))
 	mux.HandleFunc("GET /api/proxmox/ha-rules", s.signedIn(s.haRules))
 	mux.HandleFunc("GET /api/proxmox/datacenter-firewall", s.signedIn(s.datacenterFirewall))
 
 	s.applianceRoutes(mux)
+	// Apart from the others, as one more line there makes the two route lists read as copies.
+	mux.HandleFunc("POST /api/setup/cancel", s.signedIn(s.cancelRun))
 
 	mux.HandleFunc("GET /api/classes", s.managed(s.classes))
 	mux.HandleFunc("GET /api/versions/{distribution}", s.signedIn(s.versions))

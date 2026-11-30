@@ -57,6 +57,20 @@ func TestInstallKeepsAJobThatIncludesTheAppliance(t *testing.T) {
 	}
 }
 
+// A job on a storage only its node has is added, with a warning that the node can take the backup.
+func TestInstallWarnsOfABackupJobOnNodeLocalStorage(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, opts{dhcp: true})
+	h.exec.on("pvesh get /nodes/pve1/storage --content backup --enabled 1", `[{"storage":"local","type":"dir","active":1,"avail":900000000}]`)
+	out, err := plainOn(t, h, Config{PVEEntry: "no"})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if h.exec.last("pvesh create /cluster/backup") != jobFor("local") || !strings.Contains(out, "storage local, which only node pve1 has. Losing the node can lose the backup.") {
+		t.Errorf("job %q\n%s", h.exec.last("pvesh create /cluster/backup"), out)
+	}
+}
+
 // Without a storage that takes backups the install says what to do and goes on.
 func TestInstallWithoutABackupStorageSaysSo(t *testing.T) {
 	t.Parallel()

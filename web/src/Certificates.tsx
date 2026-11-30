@@ -19,9 +19,9 @@ const issuerOptions: { value: Issuer; label: string }[] = [
 
 const issuerInfo: Record<Issuer, string> = {
   "acme-dns01": "Gives a wildcard certificate, even for clusters the internet can't reach.",
-  "acme-http01": "One certificate per Ingress host, no wildcard.",
+  "acme-http01": "One certificate per host name, no wildcard.",
   ca: "Clients must trust the CA certificate from the cluster page.",
-  external: "Vault, ADCS or any cert-manager issuer already in the cluster. Kubehenge makes none.",
+  external: "Uses an issuer already set up in the cluster, such as Vault or ADCS. Kubehenge creates none.",
 };
 
 const clusterIssuerKind = "ClusterIssuer";
@@ -708,7 +708,7 @@ export function CertificatesFields({
             <>
               <Field
                 label="DNS provider"
-                info="A CNAME from _acme-challenge to an ACME-DNS or RFC 2136 zone limits what a leaked key reaches."
+                info="Delegating the challenge record to ACME-DNS or an RFC 2136 zone limits what a leaked key can change."
               >
                 {(id) => (
                   <select

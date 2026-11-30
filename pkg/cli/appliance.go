@@ -65,8 +65,8 @@ Sign in first, in the appliance with
 "kubehenge login https://127.0.0.1 --user root@pam --password-file <file>".`,
 	}
 	cmd.AddCommand(o.healthCommand(), o.upgradesCommand(), o.upgradeCommand(), o.etcdBackupsCommand(), o.notificationsCommand(),
-		o.activityCommand(), o.takeOverCommand(), o.readyForRebootCommand(), o.exportCommand(), o.importCommand(),
-		o.settingsCommand(), o.certificateCommand(), o.statePassphraseCommand(), o.managementUpgradesCommand())
+		o.activityCommand(), o.takeOverCommand(), o.cancelCommand(), o.readyForRebootCommand(), o.exportCommand(), o.importCommand(),
+		o.settingsCommand(), o.statusCommand(), o.certificateCommand(), o.statePassphraseCommand(), o.managementUpgradesCommand())
 	return cmd
 }
 
@@ -273,6 +273,9 @@ func printBackupPlaces(t *tabwriter.Writer, v *appliance.EtcdBackupStatus) {
 func printBackups(cmd *cobra.Command, v *appliance.EtcdBackupStatus) error {
 	t := table(cmd)
 	printBackupPlaces(t, v)
+	if v.Where != nil && v.Where.SameHost {
+		row(t, "Warning", appliance.SameHostWarning)
+	}
 	if v.Settings == nil {
 		if v.Volume != nil {
 			return flush(t)
@@ -488,10 +491,9 @@ func (o *applianceOptions) takeOverCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "take-over",
 		Short: "Apply this appliance's state after a newer one changed the management cluster",
-		Long: `Make this appliance's state the one the management cluster follows. An apply is refused when
-an apply this state does not know changed the cluster since, as after a snapshot rollback, an older
-backup or a second appliance. Once taken over, the next apply undoes those changes. It needs
---overwrite. A passphrase the appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE.`,
+		Long: `Make this appliance's state the one the management cluster follows, after a snapshot rollback,
+an older backup or a second appliance made changes it does not know. The next apply undoes them, so it
+needs --overwrite. A required passphrase comes from --passphrase-file or KUBEHENGE_PASSPHRASE.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if !overwrite {
@@ -512,6 +514,24 @@ backup or a second appliance. Once taken over, the next apply undoes those chang
 	cmd.Flags().BoolVar(&overwrite, "overwrite", false, "undo the newer changes at the next apply")
 	cmd.Flags().StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
 	return cmd
+}
+
+func (o *applianceOptions) cancelCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "cancel",
+		Short: "Stop the apply or removal of the management cluster under way",
+		Long: `Stop the apply or removal of the management cluster under way. OpenTofu finishes the calls it is
+making and saves its state, so applying again carries on from there. It does not wait for the run to end.`,
+		Args: noArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
+				if _, err := s.call(ctx, http.MethodPost, "/api/setup/cancel", nil, nil); err != nil {
+					return err
+				}
+				return say(cmd, "Cancelling. The run ends once OpenTofu has saved its state")
+			})
+		},
+	}
 }
 
 func (o *applianceOptions) statePassphraseCommand() *cobra.Command {

@@ -7,6 +7,7 @@ import { newForm, withTalosRelease } from "./create-form";
 import { fakeServer, held, reads } from "./fake-server";
 import { failedText, forRelease, talosTargets, upgradedText, upgradingText } from "./Talos";
 import type { Cluster, ClusterClass, TalosReleases } from "./types";
+import { dateTime } from "./ui";
 
 const talosClass: ClusterClass = {
   name: "kubehenge-talos",
@@ -69,7 +70,7 @@ const web: Cluster = {
   talos: { version: "v1.15.1" },
 };
 
-const shown = (iso: string): string => new Date(iso).toLocaleString();
+const shown = (iso: string): string => dateTime(iso);
 
 // kubernetes lists the wizard's Kubernetes versions as offered.
 const kubernetes = (): (string | null)[] =>
@@ -177,7 +178,6 @@ describe("talos clusters", () => {
     expect(screen.getByRole("option", { name: "Cilium" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() => expect(screen.getByLabelText("Storage")).toHaveValue("local-lvm"));
-    await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
@@ -304,6 +304,22 @@ describe("talos clusters", () => {
     await user.type(field, "v1.16");
     expect(dialog.getByText("Enter a release such as v1.14.4")).toBeInTheDocument();
     expect(dialog.queryByText("Such as v1.14.4")).not.toBeInTheDocument();
+  });
+
+  it("shuts the Talos release box when nothing newer is on offer, with no example to downgrade to", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web/options");
+    fakeServer({
+      "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
+      "GET /api/clusters/clusters/web": { body: web },
+      "GET /api/talos/releases": { body: { templates: [], releases: [], kubernetes: {} } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Upgrade Talos" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Upgrade Talos on web" }));
+    await expect(dialog.findByText("No newer release")).resolves.toBeInTheDocument();
+    expect(dialog.getByRole("textbox", { name: "Talos release" })).toBeDisabled();
+    expect(dialog.queryByText(/^Such as/u)).not.toBeInTheDocument();
   });
 
   it("restores a Talos cluster's etcd through its Talos API", async () => {

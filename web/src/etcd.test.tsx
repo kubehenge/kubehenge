@@ -241,7 +241,7 @@ describe("etcd snapshot settings", () => {
     expect(within(dialog).getByLabelText("Target")).toHaveValue("store");
     await user.selectOptions(within(dialog).getByLabelText("Target"), "aws");
     await user.selectOptions(within(dialog).getByLabelText("Target"), "store");
-    expect(within(dialog).getByLabelText("Schedule")).toHaveAccessibleDescription(/Every 12 hours from 00:00/u);
+    expect(within(dialog).getByLabelText("Schedule")).toHaveValue("0 */12 * * *");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await applyStaged(user);
@@ -368,7 +368,7 @@ describe("a cluster's etcd snapshots", () => {
     expect(screen.getByText("Kept on").nextElementSibling).toHaveTextContent(/^store$/u);
     // A snapshot taken as planned shows its time alone, with no state word before it.
     const lastTaken = screen.getByText("Last taken").nextElementSibling;
-    expect(lastTaken).toHaveTextContent(leading(`${when(snapshot.time)} (`));
+    expect(lastTaken).toHaveTextContent(leading(`${when(snapshot.time, "UTC")} (`));
     expect(lastTaken).toHaveTextContent(/ ago\)$/u);
     expect(screen.getByRole("link", { name: `Download ${snapshot.name}` })).toHaveAttribute(
       "href",
@@ -389,7 +389,7 @@ describe("a cluster's etcd snapshots", () => {
 
     await expect(screen.findByText("Last taken")).resolves.toBeInTheDocument();
     expect(screen.getByText("Last taken").nextElementSibling).toHaveTextContent(
-      leading(`Failed ${when(snapshot.time)} (`),
+      leading(`Failed ${when(snapshot.time, "UTC")} (`),
     );
   });
 

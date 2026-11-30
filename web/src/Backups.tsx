@@ -1,13 +1,14 @@
 import { useEffect, useId, useState, type JSX } from "react";
 
 import { api } from "./api";
-import { ago, deletable, outcome, phaseStatus, restorable, running, when } from "./backup-runs";
+import { ago, backupTitle, deletable, outcome, phaseStatus, restorable, running, when } from "./backup-runs";
 import type { OptionRow } from "./ClusterOptions";
 import { CredentialField, type CredentialKey } from "./CredentialField";
 import { useFleet } from "./fleet";
 import { RestoreDialog, RestoredNotice, RestoresTable, ResultsDialog, SpecExport } from "./Restores";
 import type { BackupRun, BackupSource, Cluster, ClusterBackups, ClusterClass, RestoreRun } from "./types";
 import {
+  dateOnly,
   Detail,
   Dialog,
   ErrorBox,
@@ -59,7 +60,7 @@ export const backupKeys: CredentialKey[] = [
   { key: "secretAccessKey", label: "Secret access key" },
 ];
 
-export const backupsHint = "Every namespace but system and add-on ones, with volume data";
+export const backupsHint = "Everything except system and add-on workloads, with volume data";
 
 /** backupCredentialHint names the folder of the bucket that a cluster's backups and etcd snapshots are written to, beneath the target's prefix. */
 export function backupCredentialHint(namespace: string | undefined, name: string, target?: OfferedTarget): string {
@@ -280,7 +281,11 @@ export function backupFieldsOf(b: BackupsValue, zone = browserZone(), inEffect =
 export const withTarget = (f: BackupFields, targets: OfferedTarget[]): BackupFields =>
   filled(f.target) ? f : { ...f, target: sole(targets.map((t) => t.name)) ?? "" };
 
-export type BackupField = "target" | "schedule" | "retention";
+export type BackupField = "target" | "schedule" | "timeZone" | "retention";
+
+/** zoneProblem is what is wrong with a time zone typed in, which only a name from the list is. */
+export const zoneProblem = (zone: string): string | undefined =>
+  timeZones("").includes(zone.trim()) ? undefined : "Choose a time zone from the list";
 
 /**
  * backupProblems says, by field, what Kubehenge would refuse. A target an administrator has since
@@ -301,6 +306,10 @@ export function backupProblems(
   const schedule = scheduleProblem(f.schedule);
   if (schedule !== undefined) {
     p.schedule = schedule;
+  }
+  const zone = zoneProblem(f.timeZone);
+  if (zone !== undefined) {
+    p.timeZone = zone;
   }
   const days = Number(f.retention);
   if (!/^\d+$/u.test(f.retention) || days < 1 || days > maxRetentionDays) {
@@ -431,6 +440,14 @@ export function BackupSourcesField({
   );
 }
 
+// schedulePresets are the schedules most clusters need. Any other is typed as cron.
+const schedulePresets: [string, string][] = [
+  [defaultSchedule, "Daily at 02:00"],
+  ["0 */12 * * *", "Every 12 hours"],
+  ["0 2 * * 0", "Weekly, Sunday at 02:00"],
+];
+const customPreset = "custom";
+
 interface ScheduledTarget {
   target: string;
   schedule: string;
@@ -458,11 +475,14 @@ export function TargetScheduleFields({
   value: ScheduledTarget;
   update: (patch: Partial<ScheduledTarget>) => void;
   targets: OfferedTarget[];
-  problems: { target?: string | undefined; schedule?: string | undefined };
+  problems: { target?: string | undefined; schedule?: string | undefined; timeZone?: string | undefined };
   /** volume offers the management cluster's backup volume beside the targets. */
   volume?: boolean;
 }): JSX.Element {
   const listed = targets.some((t) => t.name === value.target) || (volume && value.target === volumeTarget);
+  // A schedule that is no preset shows its cron field, and so does one chosen as Custom.
+  const [custom, setCustom] = useState(!schedulePresets.some(([cron]) => cron === value.schedule));
+  const zonesId = useId();
   return (
     <>
       <Field label="Target" error={problems.target}>
@@ -483,27 +503,58 @@ export function TargetScheduleFields({
           </select>
         )}
       </Field>
-      <Field label="Schedule" hint={scheduleHint(value.schedule)} error={problems.schedule}>
+      <Field label="Schedule">
         {(id) => (
-          <input
+          <select
             id={id}
-            value={value.schedule}
-            spellCheck={false}
-            onChange={(e) => update({ schedule: e.target.value })}
-          />
-        )}
-      </Field>
-      <Field label="Time zone">
-        {(id) => (
-          <select id={id} value={value.timeZone} onChange={(e) => update({ timeZone: e.target.value })}>
-            {timeZones(value.timeZone).map((z) => (
-              <option key={z} value={z}>
-                {z}
+            value={custom ? customPreset : value.schedule}
+            onChange={(e) => {
+              setCustom(e.target.value === customPreset);
+              if (e.target.value !== customPreset) {
+                update({ schedule: e.target.value });
+              }
+            }}
+          >
+            {schedulePresets.map(([cron, name]) => (
+              <option key={cron} value={cron}>
+                {name}
               </option>
             ))}
+            <option value={customPreset}>Custom</option>
           </select>
         )}
       </Field>
+      {custom && (
+        <Field label="Cron schedule" hint={scheduleHint(value.schedule)} error={problems.schedule}>
+          {(id) => (
+            <input
+              id={id}
+              value={value.schedule}
+              spellCheck={false}
+              onChange={(e) => update({ schedule: e.target.value })}
+            />
+          )}
+        </Field>
+      )}
+      <Field label="Time zone" error={problems.timeZone ?? zoneProblem(value.timeZone)}>
+        {(id) => (
+          <input
+            id={id}
+            list={zonesId}
+            autoComplete="off"
+            spellCheck={false}
+            value={value.timeZone}
+            onChange={(e) => update({ timeZone: e.target.value })}
+          />
+        )}
+      </Field>
+      <datalist id={zonesId}>
+        {timeZones(value.timeZone).map((z) => (
+          <option key={z} value={z}>
+            {z}
+          </option>
+        ))}
+      </datalist>
     </>
   );
 }
@@ -771,6 +822,8 @@ export function BackupsView({
   const refused = refusals(v, poolName(c.pool));
   const { noRestore, noDelete } = refused;
   const noBackUp = error === undefined ? refused.noBackUp : unreadBackups;
+  // One refusal at a time, the first that applies, so the reasons do not stack.
+  const refusal = [noBackUp, noRestore, noDelete].find((why) => filled(why));
   const backUp = async (): Promise<void> => {
     setBusy(true);
     setActionError(undefined);
@@ -808,13 +861,7 @@ export function BackupsView({
             Back up now
           </button>
         </div>
-        {[noBackUp, noRestore, noBackUp === undefined ? noDelete : undefined]
-          .filter((why) => filled(why))
-          .map((why) => (
-            <p key={why} className="muted">
-              {why}
-            </p>
-          ))}
+        {refusal !== undefined && <p className="muted">{refusal}</p>}
         {filled(restoredInto) && <RestoredNotice namespace={c.namespace} into={restoredInto} />}
         <ErrorBox message={actionError} />
         <ReadError read={read} />
@@ -1000,7 +1047,7 @@ function BackupsTable({
             <th>Name</th>
             <th>Started</th>
             <th>Status</th>
-            <th>Deleted on</th>
+            <th>Expires</th>
             <th>
               <span className="visually-hidden">Actions</span>
             </th>
@@ -1020,7 +1067,10 @@ function BackupsTable({
             const mayDelete = v.canDelete && deletable(b);
             return (
               <tr key={b.name}>
-                <td className="nowrap">{b.name}</td>
+                <td className="nowrap">
+                  <span className="id">{b.name}</span>
+                  {backupTitle(b) !== b.name && <div className="hint">{backupTitle(b)}</div>}
+                </td>
                 <td data-label="Started" className="started">
                   <span title={when(b.started)}>{ago(b.started)}</span>
                   {(b.scheduled || filled(b.by)) && (
@@ -1041,8 +1091,8 @@ function BackupsTable({
                     </div>
                   ))}
                 </td>
-                <td data-label="Deleted on" className="nowrap">
-                  {b.expires === undefined ? "" : new Date(b.expires).toLocaleDateString()}
+                <td data-label="Expires" className="nowrap">
+                  {b.expires === undefined ? "" : dateOnly(b.expires)}
                 </td>
                 <td className="row-action">
                   <button

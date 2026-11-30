@@ -179,13 +179,20 @@ export function TrustedCAField({
   value,
   onChange,
   error,
+  siteCA,
 }: {
   value: string;
   onChange: (s: string) => void;
   error?: string | undefined;
+  /** Whether the nodes trust the site CA while none is entered. */
+  siteCA?: boolean | undefined;
 }): JSX.Element {
   return (
-    <Field label="Trusted CAs" hint="PEM certificates, for the nodes" error={error}>
+    <Field
+      label="Trusted CAs"
+      hint={siteCA === true ? "PEM certificates, empty for the site CA" : "PEM certificates, for the nodes"}
+      error={error}
+    >
       {(id) => (
         <textarea id={id} rows={4} spellCheck={false} value={value} onChange={(ev) => onChange(ev.target.value)} />
       )}

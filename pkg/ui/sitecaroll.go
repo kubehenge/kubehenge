@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -43,6 +44,38 @@ func siteCARollOf(ca, zone, classNamespace string, clusters []clusterv1.Cluster,
 		}
 	}
 	return out
+}
+
+// siteCAPlaces tells where the saved Site CA is in force: the appliance and the management nodes from
+// what the appliance recorded, the workload clusters from the plan of the rollout against them. A
+// place whose state cannot be read is left out.
+func (s *Server) siteCAPlaces(ctx context.Context) []appliance.SitePlace {
+	places := s.Appliance.SitePlaces()
+	kube := s.currentKube()
+	if len(places) == 0 || kube == nil {
+		return places
+	}
+	var list clusterv1.ClusterList
+	if err := kube.List(ctx, &list); err != nil {
+		return places
+	}
+	now := time.Now()
+	saved := s.Appliance.SavedSettings()
+	roll := siteCARollOf(s.Appliance.SiteTrustFor(saved.SiteCA), s.siteZone(), s.ClassNamespace, list.Items, provisioner.SiteRollSettling(ctx, kube, list.Items, now), now)
+	return withWorkloadPlace(places, roll)
+}
+
+// withWorkloadPlace adds the workload clusters to places: none is left out where no cluster takes the
+// Site CA, and those that still replace nodes for it are told as rolling out.
+func withWorkloadPlace(places []appliance.SitePlace, roll siteCARoll) []appliance.SitePlace {
+	if roll.Inherits == 0 {
+		return places
+	}
+	state := appliance.SiteInUse
+	if roll.Now+roll.Windows+roll.Waiting > 0 {
+		state = "Rolling out"
+	}
+	return append(places, appliance.SitePlace{Place: "Workload clusters", State: state})
 }
 
 // siteZone is the time zone the controller runs schedules naming none in: the saved site time zone

@@ -6,6 +6,8 @@ import { sizeOf } from "./MachineFields";
 import { whole } from "./network";
 import type { Cluster, ClusterClass, MachineSize, WorkerPool } from "./types";
 
+const mibPerGiB = 1024;
+
 // The name Cluster API gives the pool every cluster starts with. It is no name the user chose.
 const defaultPool = "md-0";
 
@@ -47,7 +49,7 @@ export function sizeProblem(m: MachineSize, min: MachineSize): string | undefine
     return `At least ${coresText(min.cores)}`;
   }
   if (!whole(m.memoryMiB, min.memoryMiB) || m.memoryMiB % memoryStepMiB !== 0) {
-    return `At least ${min.memoryMiB} MiB of memory, in steps of ${memoryStepMiB}`;
+    return `At least ${min.memoryMiB / mibPerGiB} GiB of memory, in steps of ${memoryStepMiB} MiB`;
   }
   if (!whole(m.diskGiB, min.diskGiB)) {
     return `At least ${min.diskGiB} GiB of disk`;

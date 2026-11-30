@@ -8,7 +8,8 @@
 # <test> is management-cluster (applies the management cluster, runs the templates and volumes tests
 # while it is up, and destroys it), management-cluster-upgrade (applies and destroys it), appliance
 # (installs the appliance, which sets the management cluster up and removes it), appliance-upgrade
-# (installs the latest published release and upgrades it to the tree under test), or kubeadm, rke2,
+# (installs the latest published release and upgrades it to the tree under test), management-grow
+# (applies the management cluster with one node, then three, and destroys it), or kubeadm, rke2,
 # k3s, talos, the halves of rke2 and k3s rke2-etcd, rke2-machines, k3s-etcd and k3s-machines, their
 # add-on parts kubeadm-addons-a, -b and -c, rke2-addons-a to -d, k3s-addons-a and -b and
 # talos-addons-a, -b and -c, rancher,
@@ -79,7 +80,7 @@ settings=$(variant "${test}") || exit 2
 eval "${settings}"
 test=${test%%+*}
 case "${test}" in
-    management-cluster | management-cluster-upgrade | appliance | appliance-upgrade | kubeadm | rke2 | k3s | talos) ;;
+    management-cluster | management-cluster-upgrade | appliance | appliance-upgrade | management-grow | kubeadm | rke2 | k3s | talos) ;;
     rke2-etcd | rke2-machines | k3s-etcd | k3s-machines) ;;
     kubeadm-addons-a | kubeadm-addons-b | kubeadm-addons-c) ;;
     rke2-addons-a | rke2-addons-b | rke2-addons-c | rke2-addons-d) ;;
@@ -351,7 +352,7 @@ case "${test}" in
             make -C "$1" OUTPUT_SYNC=none e2e-templates
             make -C "$1" OUTPUT_SYNC=none e2e-volumes' sh "${repo}"
         ;;
-    management-cluster-upgrade)
+    management-cluster-upgrade | management-grow)
         exec sh "${repo}/test/e2e/${test}.sh" "${work}/mgmt"
         ;;
     appliance)

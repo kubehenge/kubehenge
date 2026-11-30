@@ -258,7 +258,7 @@ export const gitOpsTrustHint = "Choosing a repository needs Sys.Modify: its cont
 
 const authInfo: Partial<Record<RepoAuth, string>> = {
   deployKey: "The cluster's options show the key to add to the repository, read-only.",
-  token: "A read-only token, entered in the cluster's options. The engine waits for it.",
+  token: "A read-only token, entered in the cluster's options. The cluster waits for it.",
 };
 
 const secretInfo = (engine: Engine): string =>
@@ -411,8 +411,7 @@ export function GitOpsFields({
                 Serve Flux&apos;s web interface
               </label>
               <Info about="Flux's web interface">
-                Signed-in users can see, reconcile, suspend and resume Flux objects, within their RBAC rights. Needs a
-                client secret.
+                Signed-in users see and manage Flux objects, within their rights. Needs a client secret.
               </Info>
               {filled(problems.ui) && <p className="field-error">{problems.ui}</p>}
             </>

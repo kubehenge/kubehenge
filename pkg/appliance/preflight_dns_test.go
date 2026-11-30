@@ -187,7 +187,7 @@ func knows(addrs ...string) fakeDNS {
 func dnsCase(t *testing.T, url string, fakes ...fakeDNS) Findings {
 	t.Helper()
 	port, servers := serveDNS(t, fakes...)
-	s := settings("pve1")
+	s := bucketed("pve1")
 	s.DNSServers = servers
 	inv := healthy()
 	inv.ProxmoxURL, inv.DNSPort, inv.DNSTimeout = url, port, 500*time.Millisecond
@@ -245,7 +245,7 @@ func TestPreflightDNSEverySilentServerWarnsInsteadOfRefusing(t *testing.T) {
 func shortNameCase(t *testing.T, fake fakeDNS) Findings {
 	t.Helper()
 	port, servers := serveDNS(t, fake)
-	s := settings("pve1")
+	s := bucketed("pve1")
 	s.DNSServers, s.SearchDomains = servers, []string{"corp.example", "lab.example."}
 	inv := healthy()
 	inv.ProxmoxURL, inv.DNSPort, inv.DNSTimeout = "https://pvevip:8006", port, 500*time.Millisecond
@@ -305,7 +305,7 @@ func TestPreflightDNSIgnoresTheAppliancesHostsFile(t *testing.T) {
 func TestPreflightDNSSkipsRepliesThatAreNotTheAnswer(t *testing.T) {
 	t.Parallel()
 	port, servers := serveDNS(t, fakeDNS{strays: true, records: map[string][]netip.Addr{pveName: {netip.MustParseAddr("10.0.0.5")}}})
-	s := settings("pve1")
+	s := bucketed("pve1")
 	s.DNSServers = servers
 	inv := healthy()
 	inv.ProxmoxURL, inv.DNSPort, inv.DNSTimeout = nameURL, port, 500*time.Millisecond
@@ -318,7 +318,7 @@ func TestPreflightDNSSkipsRepliesThatAreNotTheAnswer(t *testing.T) {
 func TestPreflightDNSDottedNameTriesTheSearchDomains(t *testing.T) {
 	t.Parallel()
 	port, servers := serveDNS(t, fakeDNS{records: map[string][]netip.Addr{"pve1.dc1.example.com.": {netip.MustParseAddr("10.0.0.5")}}})
-	s := settings("pve1")
+	s := bucketed("pve1")
 	s.DNSServers, s.SearchDomains = servers, []string{"example.com"}
 	inv := healthy()
 	inv.ProxmoxURL, inv.DNSPort = "https://pve1.dc1:8006", port
@@ -332,7 +332,7 @@ func TestPreflightDNSServfailOnOneNameDoesNotStopTheOthers(t *testing.T) {
 	port, servers := serveDNS(t,
 		fakeDNS{servfail: []string{"pvevip."}, records: map[string][]netip.Addr{"pvevip.corp.example.": {netip.MustParseAddr("10.0.0.5")}}},
 		fakeDNS{})
-	s := settings("pve1")
+	s := bucketed("pve1")
 	s.DNSServers, s.SearchDomains = servers, []string{"corp.example"}
 	inv := healthy()
 	inv.ProxmoxURL, inv.DNSPort, inv.DNSTimeout = "https://pvevip:8006", port, 500*time.Millisecond
@@ -361,7 +361,7 @@ func TestPreflightDNSAsksAgainOverTCPWhenTheReplyIsTruncated(t *testing.T) {
 func TestPreflightDNSWarnsWhenTheServersAnswerDiffers(t *testing.T) {
 	t.Parallel()
 	port, servers := serveDNS(t, knows("10.9.9.9"))
-	s := settings("pve1")
+	s := bucketed("pve1")
 	s.DNSServers = servers
 	inv := healthy()
 	inv.ProxmoxURL, inv.DNSPort = nameURL, port
@@ -379,7 +379,7 @@ func TestPreflightDNSIPv6OnlyServer(t *testing.T) {
 	c := listenUDP(t, "[::1]:0")
 	go knows("fd00::5").serve(c)
 	_, port, _ := net.SplitHostPort(c.LocalAddr().String())
-	s := settings("pve1")
+	s := bucketed("pve1")
 	s.DNSServers = []string{"::1"}
 	inv := healthy()
 	inv.ProxmoxURL, inv.DNSPort = nameURL, port
@@ -397,7 +397,7 @@ func TestPreflightDNSDualStackServerList(t *testing.T) {
 	go knows("fd00::5").serve(c)
 	_, port, _ := net.SplitHostPort(c.LocalAddr().String())
 	go fakeDNS{}.serve(listenUDP(t, net.JoinHostPort("127.0.0.1", port)))
-	s := settings("pve1")
+	s := bucketed("pve1")
 	s.DNSServers = []string{"127.0.0.1", "::1"}
 	inv := healthy()
 	inv.ProxmoxURL, inv.DNSPort = nameURL, port
@@ -409,7 +409,7 @@ func TestPreflightDNSDualStackServerList(t *testing.T) {
 // isoCase returns the warnings for storages: disks and cloud-init images, shared or not, on the
 // nodes.
 func isoCase(vmShared, isoShared bool, nodes ...string) []string {
-	s := settings(nodes[0])
+	s := bucketed(nodes[0])
 	s.Nodes = nodes
 	s.NodeAddresses = nil
 	inv := healthy()
@@ -453,7 +453,7 @@ func TestPreflightISOStorageLocalEverywhereIsUnchanged(t *testing.T) {
 
 func TestPreflightISOStorageCountsTheProxmoxVENodesNotTheManagementNodes(t *testing.T) {
 	t.Parallel()
-	s := settings("pve1")
+	s := bucketed("pve1")
 	s.ProxmoxHA = true
 	inv := healthy()
 	inv.Nodes = append(inv.Nodes, pve.Node{Node: "pve3", Online: true, MaxMemory: 64 * gib})
@@ -463,7 +463,7 @@ func TestPreflightISOStorageCountsTheProxmoxVENodesNotTheManagementNodes(t *test
 
 func TestPreflightISOStorageOneManagementNodeWithoutHAStillMovesAcrossProxmoxVENodes(t *testing.T) {
 	t.Parallel()
-	s := settings("pve1")
+	s := bucketed("pve1")
 	inv := healthy()
 	inv.Nodes = append(inv.Nodes, pve.Node{Node: "pve3", Online: true, MaxMemory: 64 * gib})
 	inv.Storages[0].Shared = true
@@ -472,7 +472,7 @@ func TestPreflightISOStorageOneManagementNodeWithoutHAStillMovesAcrossProxmoxVEN
 
 func TestPreflightISOStorageOneProxmoxVENodeHasNowhereToMoveTo(t *testing.T) {
 	t.Parallel()
-	s := settings("pve1")
+	s := bucketed("pve1")
 	s.ProxmoxHA = true
 	inv := healthy()
 	inv.Nodes = inv.Nodes[:1]

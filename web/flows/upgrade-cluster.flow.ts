@@ -21,25 +21,27 @@ test("shows the upgrade's checks and applies the waiting add-on changes now", as
   for (const [check, answer] of [
     ["Addresses", /spare/u],
     ["Nodes", "All online"],
-    ["Removed APIs", /1 in use/u],
-    ["Webhooks", /1 at risk/u],
+    ["Removed APIs", "None in use"],
+    ["Webhooks", "Check before upgrading"],
     ["Health", "No problems"],
   ] as const) {
     await expect(upgrade.getByText(check, { exact: true })).toBeVisible();
     await expect(upgrade.getByText(answer).first()).toBeVisible();
   }
-  await expect(upgrade.getByText("monitoring: kube-prometheus-stack 84.3.0 to 85.0.1")).toBeVisible();
-  await expect(upgrade.getByText("headlamp: headlamp 0.40.1 to 0.41.0")).toBeVisible();
-  await expect(upgrade.getByText("Applies at 13/10/2026, 18:00, when the upgrade window opens.")).toBeVisible();
+  await upgrade.getByRole("button", { name: "Cancel" }).click();
+  await expect(upgrade).toBeHidden();
 
-  const apply = upgrade.getByRole("button", { name: "Apply now" });
+  // The waiting add-on changes are on the cluster's page.
+  await expect(page.getByText("monitoring: kube-prometheus-stack 84.3.0 to 85.0.1")).toBeVisible();
+  await expect(page.getByText("headlamp: headlamp 0.40.1 to 0.41.0")).toBeVisible();
+  await expect(page.getByText("Applies at 17 Oct, 00:00, when the upgrade window opens.")).toBeVisible();
+
+  const apply = page.getByRole("button", { name: "Apply now" });
   const post = sent(page, "POST", "/api/clusters/clusters/web/addon-changes");
   await apply.click();
   expect(await written(post)).toBeNull();
-  await expect(upgrade.getByText(refusal)).toBeVisible();
+  await expect(page.getByText(refusal)).toBeVisible();
   await expect(apply).toBeEnabled();
-  await upgrade.getByRole("button", { name: "Cancel" }).click();
-  await expect(upgrade).toBeHidden();
 });
 
 test("upgrades a cluster through Add to plan and Review plan", async ({ page, problems }) => {
@@ -48,8 +50,8 @@ test("upgrades a cluster through Add to plan and Review plan", async ({ page, pr
   await upgrade.getByRole("button", { name: "Add to plan" }).click();
   await expect(upgrade).toBeHidden();
 
-  const staged = page.getByRole("region", { name: "Staged changes" });
-  await expect(staged.getByText("1 change not applied")).toBeVisible();
+  const staged = page.getByRole("region", { name: "Plan" });
+  await expect(staged.getByText("1 change in the plan")).toBeVisible();
   await staged.getByRole("button", { name: "Review plan" }).click();
   const review = page.getByRole("dialog", { name: "Review plan" });
   await expect(review.getByRole("row", { name: /Kubernetes version v1.37.1\+rke2r1 v1.37.2\+rke2r1/u })).toBeVisible();
@@ -62,6 +64,6 @@ test("upgrades a cluster through Add to plan and Review plan", async ({ page, pr
   await expect(review.getByText(refusal)).toBeVisible();
   await expect(review.getByRole("button", { name: "Apply" })).toBeEnabled();
 
-  await review.getByRole("button", { name: "Keep staged" }).click();
+  await review.getByRole("button", { name: "Keep in plan" }).click();
   expect(await cluster(page, "web")).toMatchObject({ version: "v1.37.1+rke2r1" });
 });

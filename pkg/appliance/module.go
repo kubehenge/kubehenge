@@ -138,6 +138,7 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 	err = a.applyPlanned(ctx, j, env, ticket)
 	if err != nil {
 		a.explainWaits(ctx, j, env)
+		a.explainBlockedNetwork(ctx, j, s, ticket, err)
 		return nil, a.explainCertificates(ctx, j, env, s, err)
 	}
 	admin, err := a.output(ctx, env, "kubeconfig")
@@ -161,9 +162,10 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 	if err != nil {
 		return nil, err
 	}
-	if err = a.recordApplied(CredentialsExpire([]byte(admin), []byte(talos))); err != nil {
+	if err = a.recordApplied(CredentialsExpire([]byte(admin), []byte(talos)), s); err != nil {
 		return nil, err
 	}
+	a.setSiteFault("")
 	a.setUpBackups(ctx, j, []byte(admin), []byte(talos), passphrase)
 	return kubeconfig, nil
 }
@@ -234,7 +236,7 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 		"gateway":                nilIfEmpty(s.Gateway),
 		"dnsServers":             s.DNSServers,
 		"searchDomains":          append([]string{}, s.SearchDomains...),
-		"timeServers":            append([]string{}, s.TimeServers...),
+		"timeServers":            append([]string{}, s.timeServers(a.HostTimeServers)...),
 		"workloadDatastores":     s.WorkloadDatastores,
 		"workloadBridges":        s.WorkloadBridges,
 		"bootstrapDatastore":     s.BootstrapDatastore,
@@ -249,7 +251,7 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 		"backupTargets":          moduleBackupTargets(s.BackupTargets),
 		"proxmoxHA":              s.ProxmoxHA,
 		"offerHARules":           s.OfferHARules,
-		"templateRefresh":        moduleTemplateRefresh(s.TemplateRefresh),
+		"templateRefresh":        moduleTemplateRefresh(s.TemplateRefresh, s.TimeZone),
 		"etcdRestore":            s.EtcdRestore,
 		"headlampSignIn":         s.HeadlampSignIn,
 		"headlampActions":        s.HeadlampActions,
@@ -257,7 +259,7 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 		"clusterDatastoreAllocate": s.ClusterDatastoreAllocate,
 		"clusterSysAudit":          s.GivesClusterSysAudit(),
 		"nodeBootLogs":             s.ReadsNodeBootLogs(),
-		"apiAuditLog":              s.APIAuditLog,
+		"apiAuditLog":              s.LogsAPIAudit(),
 		"proxy":                    moduleProxy(s, a.ProxmoxURL),
 		// The module takes no null for a list.
 		"extraClusterNamespaces": append([]string{}, s.ExtraClusterNamespaces...),

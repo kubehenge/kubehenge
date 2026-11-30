@@ -26,9 +26,12 @@ import type {
   UnwellPod,
 } from "./types";
 import {
+  dateTime,
+  timeOnly,
   BreakableText,
   Detail,
   Dialog,
+  ErrorText,
   Field,
   ReadError,
   Status,
@@ -95,10 +98,10 @@ function worst(severities: Severity[]): State {
 }
 
 // since shows how long ago, with the time itself on hover.
-function Since({ at }: { at?: string | undefined }): JSX.Element {
+function Since({ at, empty = "" }: { at?: string | undefined; empty?: string }): JSX.Element {
   return (
-    <td data-label="Since" title={filled(at) ? new Date(at).toLocaleString() : undefined}>
-      {filled(at) ? age(at) : ""}
+    <td data-label="Since" title={filled(at) ? dateTime(at) : undefined}>
+      {filled(at) ? age(at) : empty}
     </td>
   );
 }
@@ -130,14 +133,14 @@ function Verdict({
   health: ClusterHealth;
   stale: boolean;
 }): JSX.Element {
-  const at = new Date(h.read).toLocaleTimeString();
+  const at = timeOnly(h.read);
   const s = standing(c, { ...h, namespace: c.namespace, name: c.name });
   return (
     <div className="verdict">
       <Status state={s.state} text={s.verdict} />
       {filled(h.workload) && <Detail>{h.workload}</Detail>}
       <span className="spacer" />
-      <span className={stale ? "hint-warning" : "muted"} title={new Date(h.read).toLocaleString()}>
+      <span className={stale ? "hint-warning" : "muted"} title={dateTime(h.read)}>
         {stale ? `Stale, read at ${at}` : `Read at ${at}`}
       </span>
     </div>
@@ -287,7 +290,7 @@ function healthChecksTile(h: ClusterHealth): Tile {
       section: "cluster-api",
       label: "Health checks",
       value: "None",
-      state: "ok",
+      state: "warning",
     };
   }
   let expected = 0;
@@ -384,7 +387,11 @@ function AcceptUpgrade({
       >
         Upgrade anyway
       </button>
-      {filled(error) && <div className="hint">{error}</div>}
+      {filled(error) && (
+        <div className="hint">
+          <ErrorText message={error} />
+        </div>
+      )}
     </>
   );
 }
@@ -452,9 +459,9 @@ function NeedsAttention({
                   {fix === undefined && pageSections.has(a.section) && <a href={`#${anchor(a.section)}`}>{a.what}</a>}
                   {fix === undefined && !pageSections.has(a.section) && a.what}
                   {filled(a.message) && (
-                    <div className="hint message">
+                    <Detail>
                       <Said text={localDates(a.message)} />
-                    </div>
+                    </Detail>
                   )}
                   {filled(a.command) && (
                     <div>
@@ -470,7 +477,7 @@ function NeedsAttention({
                     </div>
                   )}
                 </td>
-                <Since at={a.since} />
+                <Since at={a.since} empty="Ongoing" />
                 <PodButtons pod={a.pod === undefined ? undefined : pods.get(podKey(a.pod))} actions={actions} />
               </tr>
             );
@@ -882,14 +889,17 @@ function Alerts({ alerts }: { alerts: HealthSection<FiringAlert> }): JSX.Element
           {alerts.items.map((a) => (
             <tr key={`${a.name}/${a.namespace ?? ""}/${a.since}`} className="attention">
               <td>
-                {a.name}
+                {a.title}
                 {filled(a.namespace) && <span className="muted"> in {a.namespace}</span>}
-                {filled(a.summary) && <div className="hint">{a.summary}</div>}
+                <Detail>
+                  {a.name}
+                  {filled(a.summary) && `: ${a.summary}`}
+                </Detail>
               </td>
               <td>
                 <Status state={a.severity} text={a.severity === "error" ? "Critical" : "Warning"} />
               </td>
-              <Since at={a.since} />
+              <Since at={a.since} empty="Ongoing" />
             </tr>
           ))}
         </tbody>
@@ -974,7 +984,7 @@ function checkStatus(x: HealthCheck): { state: State; text: string } {
   };
 }
 
-function HealthChecks({ checks }: { checks: HealthSection<HealthCheck> }): JSX.Element {
+function HealthChecks({ checks, pools }: { checks: HealthSection<HealthCheck>; pools: PoolState[] }): JSX.Element {
   return (
     <>
       <h4>Machine health checks</h4>
@@ -999,7 +1009,7 @@ function HealthChecks({ checks }: { checks: HealthSection<HealthCheck> }): JSX.E
             const s = checkStatus(x);
             return (
               <tr key={x.name} className={s.state === "ok" ? "" : "attention"}>
-                <td className="nowrap">{x.name}</td>
+                <td className="nowrap">{poolLabel(x.name, pools)}</td>
                 <td>
                   <Status state={s.state} text={s.text} />
                   {filled(x.message) && (
@@ -1042,14 +1052,14 @@ function ConditionTable({ conditions, empty }: { conditions: Condition[]; empty:
           const attention = abnormal(x.type, x.status);
           return (
             <tr key={x.type} className={attention ? "attention" : ""}>
-              <td>
+              <td className="nowrap">
                 {attention && <span className="visually-hidden">Needs attention: </span>}
                 {x.type}
               </td>
               <td>{x.status}</td>
-              <td>{x.reason ?? ""}</td>
+              <td className="nowrap">{x.reason ?? ""}</td>
               <td className="message">
-                <Said text={x.message ?? ""} />
+                <Said text={localDates(x.message ?? "")} />
               </td>
               <Since at={x.since} />
             </tr>
@@ -1066,15 +1076,17 @@ function ClusterAPI({ health: h }: { health: ClusterHealth }): JSX.Element {
     <div className="box scroll" id={anchor("cluster-api")}>
       <h3>Cluster API</h3>
       <Pools pools={h.pools} />
-      <h4 id={anchor("control-plane")}>Control plane{filled(cp.kind) && ` (${cp.kind})`}</h4>
+      <h4 id={anchor("control-plane")}>Control plane</h4>
       {filled(cp.error) && (
         <div className="warning">
           Couldn&apos;t read the control plane
           <Detail>{cp.error}</Detail>
         </div>
       )}
-      <ConditionTable conditions={cp.conditions} empty="No conditions yet" />
-      <HealthChecks checks={h.healthChecks} />
+      <Detail>
+        <ConditionTable conditions={cp.conditions} empty="No conditions yet" />
+      </Detail>
+      <HealthChecks checks={h.healthChecks} pools={h.pools.items} />
     </div>
   );
 }
@@ -1139,7 +1151,7 @@ function Events({ events }: { events: HealthSection<HealthEvent> }): JSX.Element
               </td>
               <td>{e.object}</td>
               <td className="message">
-                <Said text={e.message} />
+                <Said text={localDates(e.message)} />
               </td>
               <td className={e.count > 1 ? "count" : "count once"}>{e.count}</td>
             </tr>
@@ -1246,7 +1258,9 @@ export function HealthView({ cluster: c, headlamp }: { cluster: Cluster; headlam
       <Events events={h.events} />
       <div className="box scroll" id={anchor("conditions")}>
         <h3>Conditions</h3>
-        <ConditionTable conditions={c.conditions} empty="No conditions yet" />
+        <Detail>
+          <ConditionTable conditions={c.conditions} empty="No conditions yet" />
+        </Detail>
       </div>
       {logsOf !== undefined && <LogsDialog cluster={ref} pod={logsOf} onClose={() => setLogsOf(undefined)} />}
     </>

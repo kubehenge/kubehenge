@@ -386,7 +386,9 @@ func (m *Model) updateForm(msg tea.Msg) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-func (m *Model) formWidth() int { return min(m.width-formMargin, maxFormWidth) }
+// formWidth is the terminal's width less its margin, so a long list row does not wrap on a wide
+// terminal. The 80 columns of the default terminal give 76.
+func (m *Model) formWidth() int { return m.width - formMargin }
 
 func (m *Model) startForm(groups ...*huh.Group) tea.Cmd {
 	m.form = huh.NewForm(groups...).WithTheme(huh.ThemeFunc(theme)).WithKeyMap(formKeys()).WithWidth(m.formWidth()).WithShowHelp(false)

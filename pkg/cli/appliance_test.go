@@ -41,6 +41,8 @@ type fakeInterface struct {
 	user   string
 	token  string
 	bodies map[string]map[string]any
+	// cancelled is set once a run was cancelled, after which none runs.
+	cancelled bool
 	// sessions are the signed-in sessions by cookie, each sign-in's its own. ended are the ones
 	// signed out, in order.
 	sessions map[string]bool
@@ -137,6 +139,16 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 	mux.HandleFunc("POST /api/setup/take-over", f.admin(func(w http.ResponseWriter, r *http.Request) {
 		if f.bodies[r.Method+" "+r.URL.Path]["passphrase"] != "right" {
 			answer(w, http.StatusForbidden, `{"error":"wrong passphrase"}`)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	mux.HandleFunc("POST /api/setup/cancel", f.admin(func(w http.ResponseWriter, _ *http.Request) {
+		// f.admin holds f.mu around the handler.
+		again := f.cancelled
+		f.cancelled = true
+		if again {
+			answer(w, http.StatusConflict, `{"error":"no apply or removal of the management cluster is running"}`)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -498,6 +510,19 @@ func TestApplianceTakeOver(t *testing.T) {
 	}
 }
 
+// cancel stops the run under way, and says so when none runs.
+func TestApplianceCancel(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	out, err := f.run(f.args("admin@pve", "cancel")...)
+	if err != nil || !strings.HasPrefix(out, "Cancelling.") {
+		t.Errorf("cancel: %v\n%q", err, out)
+	}
+	if _, err := f.run(f.args("admin@pve", "cancel")...); err == nil || !strings.Contains(err.Error(), "no apply or removal") {
+		t.Errorf("cancel with nothing running: %v", err)
+	}
+}
+
 // state-passphrase requires a new passphrase or keeps the key again with the one required.
 func TestApplianceStatePassphrase(t *testing.T) {
 	t.Parallel()
@@ -596,4 +621,17 @@ func writeTemp(t *testing.T, content string) string {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// The status says what the interface says where one Proxmox VE node's loss can take every backup.
+func TestBackupStatusWarnsWhenTheVolumeSharesAHost(t *testing.T) {
+	t.Parallel()
+	cmd := &cobra.Command{}
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	v := &appliance.EtcdBackupStatus{Volume: &appliance.VolumeBackupStatus{Claim: "kubehenge-system/kubehenge-backups", SharesHost: true}}
+	v.Where = v.Summary()
+	if err := printBackups(cmd, v); err != nil || !strings.Contains(out.String(), appliance.SameHostWarning) {
+		t.Errorf("status %v:\n%s", err, &out)
+	}
 }

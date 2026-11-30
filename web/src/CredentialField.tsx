@@ -2,7 +2,7 @@ import { useEffect, useState, type JSX, type KeyboardEvent, type ReactNode } fro
 
 import { api } from "./api";
 import type { ClusterRef, StoredCredential } from "./types";
-import { ErrorBox, Field, ReadError, Skeleton, errorMessage, filled, pollIdle, usePoll } from "./ui";
+import { dateOnly, ErrorBox, Field, ReadError, Skeleton, errorMessage, filled, pollIdle, usePoll } from "./ui";
 
 /** One value a credential holds. */
 export interface CredentialKey {
@@ -12,15 +12,20 @@ export interface CredentialKey {
   plain?: boolean;
   /** May be left empty. */
   optional?: boolean;
+  /** An http or https address, which Save refuses otherwise. */
+  address?: boolean;
+  /** Shown under the field while it is typed in. */
+  hint?: string;
 }
+
+const isAddress = (v: string): boolean => /^https?:\/\/[^\s/]+/u.test(v.trim());
 
 /** setText tells when and by whom a credential was stored, or that none is. */
 export function setText(c: StoredCredential): string {
   if (!c.set) {
     return "Not set";
   }
-  const on =
-    c.setAt === undefined ? "" : ` on ${new Date(c.setAt).toLocaleDateString(undefined, { dateStyle: "long" })}`;
+  const on = c.setAt === undefined ? "" : ` on ${dateOnly(c.setAt)}`;
   const by = filled(c.setBy) ? ` by ${c.setBy}` : "";
   return `Set${on}${by}`;
 }
@@ -63,8 +68,47 @@ interface CredentialFieldProps {
   hint?: ReactNode;
   /** What became of the credential's last use, shown while one is set. */
   status?: ReactNode;
-  /** Told whether the stored credential was read, for actions that need it. */
-  onRead?: ((read: boolean) => void) | undefined;
+  /** Told whether the stored credential was read, and whether one is set, for actions that need it. */
+  onRead?: ((read: boolean, set: boolean) => void) | undefined;
+}
+
+/** ValueInput is a value being typed. A masked one has a button that shows what was typed. */
+function ValueInput({
+  id,
+  plain,
+  value,
+  onChange,
+  onKeyDown,
+}: {
+  id: string;
+  plain: boolean;
+  value: string;
+  onChange: (v: string) => void;
+  onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void;
+}): JSX.Element {
+  const [revealed, setRevealed] = useState(false);
+  const input = (
+    <input
+      id={id}
+      type={plain || revealed ? "text" : "password"}
+      autoComplete={plain ? "off" : "new-password"}
+      spellCheck={false}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={onKeyDown}
+    />
+  );
+  if (plain) {
+    return input;
+  }
+  return (
+    <span className="reveal">
+      {input}
+      <button type="button" aria-pressed={revealed} onClick={() => setRevealed(!revealed)}>
+        {revealed ? "Hide" : "Show"}
+      </button>
+    </span>
+  );
 }
 
 /**
@@ -94,13 +138,19 @@ function StoredCredentialField({
 
   useEffect(() => {
     if (readError !== undefined) {
-      onRead?.(false);
+      onRead?.(false, false);
     } else if (stored !== undefined) {
-      onRead?.(true);
+      onRead?.(true, stored.set);
     }
   }, [stored, readError, onRead]);
 
-  const complete = values !== undefined && keys.every((k) => k.optional === true || filled(values[k.key]));
+  const complete =
+    values !== undefined &&
+    keys.every(
+      (k) =>
+        (k.optional === true && !filled(values[k.key])) ||
+        (filled(values[k.key]) && (k.address !== true || isAddress(values[k.key] ?? ""))),
+    );
 
   const run = async (step: () => Promise<StoredCredential>): Promise<void> => {
     setBusy(true);
@@ -150,15 +200,22 @@ function StoredCredentialField({
       {values !== undefined && (
         <>
           {keys.map((k) => (
-            <Field key={k.key} label={k.label}>
+            <Field
+              key={k.key}
+              label={k.label}
+              hint={k.hint}
+              error={
+                k.address === true && filled(values[k.key]) && !isAddress(values[k.key] ?? "")
+                  ? "Enter an http or https address"
+                  : undefined
+              }
+            >
               {(id) => (
-                <input
+                <ValueInput
                   id={id}
-                  type={k.plain === true ? "text" : "password"}
-                  autoComplete={k.plain === true ? "off" : "new-password"}
-                  spellCheck={false}
+                  plain={k.plain === true}
                   value={values[k.key] ?? ""}
-                  onChange={(e) => setValues({ ...values, [k.key]: e.target.value })}
+                  onChange={(v) => setValues({ ...values, [k.key]: v })}
                   onKeyDown={onKeyDown}
                 />
               )}
@@ -175,7 +232,7 @@ function StoredCredentialField({
               Cancel
             </button>
             <button type="button" className="primary" disabled={busy || !complete} onClick={save}>
-              Store
+              Save
             </button>
           </div>
         </>

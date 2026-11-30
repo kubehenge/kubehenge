@@ -6,6 +6,7 @@ import { fakeServer, held, reads, type Route } from "./fake-server";
 import { standing } from "./fleet";
 import { HealthView } from "./Health";
 import type { Cluster, ClusterHealth, FleetHealth, UnwellPod } from "./types";
+import { localDates } from "./ui";
 
 const minutesAgo = (n: number): string => new Date(Date.now() - n * 60_000).toISOString();
 
@@ -288,7 +289,7 @@ describe("health page", () => {
             {
               severity: "error",
               section: "alerts",
-              what: "Alert KubeNodeNotReady",
+              what: "Node not ready",
               message: "Node is not ready.",
               since: minutesAgo(10),
             },
@@ -297,12 +298,14 @@ describe("health page", () => {
             items: [
               {
                 name: "KubeNodeNotReady",
+                title: "Node not ready",
                 severity: "error",
                 summary: "Node is not ready.",
                 since: minutesAgo(10),
               },
               {
                 name: "TargetDown",
+                title: "Target down",
                 severity: "warning",
                 namespace: "kube-system",
                 since: minutesAgo(30),
@@ -315,14 +318,14 @@ describe("health page", () => {
     render(<HealthView cluster={cluster} headlamp={undefined} />);
 
     const link = await screen.findByRole("link", {
-      name: "Alert KubeNodeNotReady",
+      name: "Node not ready",
     });
     expect(link).toHaveAttribute("href", "#health-alerts");
     expect(screen.getByRole("heading", { name: "Alerts" })).toBeInTheDocument();
-    const target = screen.getByRole("row", { name: /TargetDown/u });
+    const target = screen.getByRole("row", { name: /Target down/u });
     expect(within(target).getByText("in kube-system")).toBeInTheDocument();
     expect(within(target).getByText("Warning")).toBeInTheDocument();
-    expect(within(screen.getByRole("row", { name: /^KubeNodeNotReady/u })).getByText("Critical")).toBeInTheDocument();
+    expect(within(screen.getByRole("row", { name: /^Node not ready/u })).getByText("Critical")).toBeInTheDocument();
   });
 
   it("links clock skew and taint drift to the machine's row in the Machines view", async () => {
@@ -601,6 +604,31 @@ describe("health page", () => {
         ["Node", "Status", "Restarts", "Since"],
       ]),
     );
+  });
+
+  it("gives a cluster with no health checks a warning and keeps the raw conditions behind Details", async () => {
+    fakeServer({
+      [healthPath]: { body: { ...degraded, healthChecks: { items: [] } } },
+    });
+    render(<HealthView cluster={cluster} />);
+
+    const tiles = within(await screen.findByRole("list", { name: "At a glance" }));
+    const tile = tiles.getByRole("link", { name: /Health checks\s*None/u });
+    expect(tile).toHaveClass("tile-warning");
+    expect(screen.getAllByText("Details").length).toBeGreaterThan(0);
+  });
+
+  it("writes the dates of the raw conditions as the warning above them does", async () => {
+    fakeServer({ [healthPath]: { body: degraded } });
+    const message = "Certificates run out on 2026-11-20, last requested 2026-10-12.";
+    render(
+      <HealthView
+        cluster={{ ...cluster, conditions: [{ type: "Paused", status: "True", message, since: minutesAgo(80) }] }}
+      />,
+    );
+    await screen.findByRole("list", { name: "At a glance" });
+    expect(screen.getByText(localDates(message))).toBeInTheDocument();
+    expect(screen.queryByText(/2026-11-20/u)).not.toBeInTheDocument();
   });
 
   it("says the autoscaler brings workers to a pool at none, which keeps the control plane to itself", async () => {

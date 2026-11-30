@@ -3,10 +3,10 @@ import { useEffect, useState, type JSX, type ReactNode } from "react";
 import { api, ApiError, httpPreconditionFailed } from "./api";
 import { clusterPath } from "./cluster-paths";
 import { changeLines, effects, planRows, worstEffect } from "./plan-rows";
-import { StagingContext, useStaging, type Staging } from "./staging-context";
+import { keep, readKept, StagingContext, useStaging, type Staging } from "./staging-context";
 import type { ChangeRequest, Cluster, ClusterClass } from "./types";
 import { Dialog, ErrorBox, errorMessage } from "./ui";
-import { Accept, ChecksList, needsAccepting, stillChecking, useChecks } from "./Upgrade";
+import { Accept, ChecksList, needsAccepting, risksOf, stillChecking, useChecks } from "./Upgrade";
 
 // mergedPools is two changes of pools as one: a pool's later change adds to its earlier one, and a
 // deletion ends both.
@@ -52,7 +52,7 @@ export function merged(a: ChangeRequest, b: ChangeRequest): ChangeRequest {
   return out;
 }
 
-const changedMeanwhile = "Someone changed the cluster meanwhile, so the staged changes are gone.";
+const changedMeanwhile = "Someone changed the cluster meanwhile, so the plan is gone.";
 
 /**
  * StagingProvider keeps a cluster page's changes until they are applied together. Each dialog's
@@ -68,7 +68,11 @@ export function StagingProvider({
   onApplied: () => void;
   children: ReactNode;
 }): JSX.Element {
-  const [staged, setStaged] = useState<Staging["staged"]>();
+  const [staged, setStaged] = useState<Staging["staged"]>(() => readKept(c));
+  const replaceStaged = (next: Staging["staged"]): void => {
+    keep(c, next);
+    setStaged(next);
+  };
   const [dropped, setDropped] = useState<string>();
   // Changes staged against a cluster someone has changed since would undo theirs: they go, and the
   // page shows the cluster as it is now.
@@ -76,7 +80,7 @@ export function StagingProvider({
     if (!(err instanceof ApiError) || err.status !== httpPreconditionFailed) {
       return false;
     }
-    setStaged(undefined);
+    replaceStaged(undefined);
     setDropped(changedMeanwhile);
     onApplied();
     return true;
@@ -90,13 +94,13 @@ export function StagingProvider({
       setDropped(undefined);
       try {
         const plan = await api.plan({ ...c, generation }, all);
-        setStaged(plan.changes.length === 0 ? undefined : { req: all, plan, generation });
+        replaceStaged(plan.changes.length === 0 ? undefined : { req: all, plan, generation });
       } catch (err) {
         outdated(err);
         throw err;
       }
     },
-    discard: () => setStaged(undefined),
+    discard: () => replaceStaged(undefined),
     apply: async () => {
       if (staged === undefined) {
         return;
@@ -109,14 +113,14 @@ export function StagingProvider({
         }
         throw err;
       }
-      setStaged(undefined);
+      replaceStaged(undefined);
       onApplied();
     },
   };
   return <StagingContext value={staging}>{children}</StagingContext>;
 }
 
-/** StagedBar says what a page has staged and what applying it does, with the plan to review and the way back. */
+/** StagedBar says what a page has in its plan and what applying it does, with the plan to review and the way back. */
 export function StagedBar({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
   const staging = useStaging();
   const [reviewing, setReviewing] = useState(false);
@@ -126,23 +130,26 @@ export function StagedBar({ cluster: c }: { cluster: Cluster }): JSX.Element | n
   const { changes } = staging.staged.plan;
   const lines = changeLines({ before: c, after: staging.staged.plan.cluster }, changes);
   return (
-    <section className="staged" aria-label="Staged changes">
-      <strong>
-        {changes.length} {changes.length === 1 ? "change" : "changes"} not applied
-      </strong>
-      <ul className="staged-lines">
-        {lines.map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-      </ul>
-      <span className="staged-effect">{effects[worstEffect(changes)]}</span>
-      <span className="spacer" />
-      <button type="button" onClick={() => staging.discard()}>
-        Discard
-      </button>
-      <button type="button" className="primary" onClick={() => setReviewing(true)}>
-        Review plan
-      </button>
+    <section className="staged" aria-label="Plan">
+      <div className="staged-body">
+        <strong>
+          {changes.length} {changes.length === 1 ? "change" : "changes"} in the plan
+        </strong>
+        <ul className="staged-lines">
+          {lines.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+        <span className="staged-effect">{effects[worstEffect(changes)]}</span>
+      </div>
+      <div className="staged-actions">
+        <button type="button" onClick={() => staging.discard()}>
+          Discard
+        </button>
+        <button type="button" className="primary" onClick={() => setReviewing(true)}>
+          Review plan
+        </button>
+      </div>
       {reviewing && <PlanDialog cluster={c} staging={staging} onClose={() => setReviewing(false)} />}
     </section>
   );
@@ -210,7 +217,7 @@ function PlanDialog({
       actions={
         <>
           <button type="button" onClick={onClose}>
-            Keep staged
+            Keep in plan
           </button>
           <button type="submit" className="primary" disabled={busy || stopped}>
             Apply
@@ -227,6 +234,10 @@ function PlanDialog({
       <ChecksList checks={checks} healthPath={clusterPath(c.namespace, c.name, "health")} label="Before applying" />
       <Accept
         required={risky}
+        risks={[
+          ...risksOf(checks),
+          ...(["none", "scales"].includes(worstEffect(plan.changes)) ? [] : [effects[worstEffect(plan.changes)]]),
+        ]}
         accepted={accepted}
         onChange={(yes) => {
           setAcceptedFor(yes ? answers : undefined);

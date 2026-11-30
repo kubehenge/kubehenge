@@ -319,7 +319,8 @@ func (f *demoFleet) managementSettings() ([]byte, error) {
 // controller's record of the clusters' etcd members, which follow the VMs of the fleet.
 func (f *demoFleet) etcdHealth() ([]client.Object, error) {
 	var objects []client.Object
-	for i := range f.data.ProxmoxNodes {
+	hosts := f.managementHosts()
+	for i := range hosts {
 		name := "kubehenge-cp-" + strconv.Itoa(i)
 		node := demoNode(&clusterv1.Machine{
 			Name: name, Labels: map[string]string{clusterv1.MachineControlPlaneLabel: ""}, CreationTimestamp: metav1.NewTime(f.now.AddDate(0, 0, -240)),
@@ -330,7 +331,7 @@ func (f *demoFleet) etcdHealth() ([]client.Object, error) {
 		objects = append(objects, node, pod)
 	}
 	objects = append(objects, demoControllers()...)
-	record := provisioner.EtcdHealth{Checked: f.now, Nodes: f.data.ProxmoxNodes, Clusters: []provisioner.EtcdSet{}}
+	record := provisioner.EtcdHealth{Checked: f.now, Nodes: hosts, Clusters: []provisioner.EtcdSet{}}
 	for i := range f.data.Clusters {
 		d := &f.data.Clusters[i]
 		set := provisioner.EtcdSet{Cluster: clusterKey(demoNamespace, d.Name)}
@@ -356,11 +357,23 @@ func (f *demoFleet) etcdHealth() ([]client.Object, error) {
 	}), nil
 }
 
+// managementHosts are the Proxmox VE nodes the management cluster runs on, one control-plane VM each,
+// as its saved settings name them. The fleet's other hosts carry the workload clusters only.
+func (f *demoFleet) managementHosts() []string {
+	var saved struct {
+		Nodes []string `json:"nodes"`
+	}
+	if json.Unmarshal(f.data.Management, &saved) != nil || len(saved.Nodes) == 0 {
+		return f.data.ProxmoxNodes
+	}
+	return saved.Nodes
+}
+
 // unreachable is the demo's node that is online in the cluster while calls forwarded to it fail
 // with 596, as after a join that lost its certificate.
 func (f *demoFleet) unreachable() provisioner.NodeFault {
 	nodes := f.data.ProxmoxNodes
-	return provisioner.NodeFault{Node: nodes[len(nodes)-1], Reason: "HTTP 596: certificate verify failed"}
+	return provisioner.NodeFault{Node: nodes[min(2, len(nodes)-1)], Reason: "HTTP 596: certificate verify failed"}
 }
 
 // proxmoxReach is the controller's record of its last test of the Proxmox VE tokens, with two that
@@ -415,6 +428,11 @@ func (f *demoFleet) classes() ([]client.Object, error) {
 	objects := make([]client.Object, 0, len(classes))
 	for i := range classes {
 		c := &classes[i]
+		// The site sets one time zone, which the schedules the interface offers start from.
+		if c.Annotations == nil {
+			c.Annotations = map[string]string{}
+		}
+		c.Annotations[siteTimeZoneAnnotation] = "Europe/Zurich"
 		switch templates.Distribution(strings.TrimPrefix(c.Name, provisioner.ClassPrefix)) {
 		case templates.Kubeadm:
 			c.Annotations[provisioner.KubeadmVersionsAnnotation] = string(kubeadm)
@@ -447,6 +465,8 @@ func (f *demoFleet) templateLines() error {
 	add := func(t *templates.Template) {
 		f.templates = append(f.templates, pve.Member{
 			VMID: vmid, Node: f.data.ProxmoxNodes[vmid%len(f.data.ProxmoxNodes)], Type: memberQEMU, Name: t.Name, Template: 1, Tags: strings.Join(t.Tags, ";"),
+			// Builds record their hardware in the notes.
+			Notes: templates.Notes("", templates.DefaultHardware("x86-64-v2-AES"), nil),
 		})
 		vmid++
 	}
@@ -460,7 +480,9 @@ func (f *demoFleet) templateLines() error {
 			continue
 		}
 		for _, b := range l.Builds {
-			at := f.now.AddDate(0, 0, -b.AgoDays).Truncate(time.Minute)
+			// The builds come from the weekly runs, the newest from the last one.
+			_, finished := f.lastRefresh()
+			at := finished.AddDate(0, 0, -b.AgoDays).Truncate(time.Minute)
 			build, err := line.Build(at)
 			if err != nil {
 				return fmt.Errorf("the demo's template line %s: %w", l.Distribution, err)
@@ -477,22 +499,43 @@ func (f *demoFleet) templateLines() error {
 	return nil
 }
 
+// demoZone is the time zone of the demo's site, in which its schedules run.
+const demoZone = "Europe/Zurich"
+
+// demoLocation is the site's time zone, UTC where the system has no zone data.
+func demoLocation() *time.Location {
+	loc, err := time.LoadLocation(demoZone)
+	if err != nil {
+		return time.UTC
+	}
+	return loc
+}
+
+// lastRefresh is when the weekly template build last started and finished. It runs on Sundays at
+// 01:00 in the site's zone and takes 41 minutes.
+func (f *demoFleet) lastRefresh() (time.Time, time.Time) {
+	loc := demoLocation()
+	now := f.now.In(loc)
+	started := time.Date(now.Year(), now.Month(), now.Day()-int(now.Weekday()), 1, 0, 0, 0, loc)
+	finished := started.Add(41 * time.Minute)
+	if finished.After(now) {
+		started = started.AddDate(0, 0, -7)
+		finished = started.Add(41 * time.Minute)
+	}
+	return started, finished
+}
+
 // settingsObjects are the ConfigMaps of the management cluster that hold the weekly template build
 // and the release pins administrators added.
 func (f *demoFleet) settingsObjects() []client.Object {
 	now := f.now.UTC()
-	day := now.Truncate(24 * time.Hour)
-	// The weekly build runs on Sundays at 01:00 UTC. The last one finished soon after it started.
-	started := day.AddDate(0, 0, -int(day.Weekday())).Add(time.Hour)
-	if started.After(now) {
-		started = started.AddDate(0, 0, -7)
-	}
+	started, finished := f.lastRefresh()
 	refresh := &corev1.ConfigMap{Data: map[string]string{
-		provisioner.RefreshWeekday: "Sun", provisioner.RefreshTime: "01:00", provisioner.RefreshTimeZone: time.UTC.String(),
+		provisioner.RefreshWeekday: "Sun", provisioner.RefreshTime: "01:00", provisioner.RefreshTimeZone: demoZone,
 		provisioner.RefreshSoakHours: "24", provisioner.RefreshCreatorBuilds: "false",
 		provisioner.RefreshState: runSucceeded, provisioner.RefreshTrigger: "schedule",
 		provisioner.RefreshStarted:  started.Format(time.RFC3339),
-		provisioner.RefreshFinished: started.Add(41 * time.Minute).Format(time.RFC3339),
+		provisioner.RefreshFinished: finished.Format(time.RFC3339),
 		provisioner.RefreshLines:    "rke2-almalinux-10, k3s-almalinux-10, kubeadm-v1.37.1-almalinux-10, kubeadm-v1.36.5-almalinux-10",
 	}}
 	refresh.Namespace, refresh.Name = demoClassNamespace, provisioner.TemplateRefreshName
@@ -529,6 +572,11 @@ func (f *demoFleet) add(d *demoCluster, vmid *int) error {
 	for i := range d.Workers {
 		machines = append(machines, f.machine(d, workerPool, int(i), created))
 	}
+	machineCount := new(d.ControlPlanes + d.Workers)
+	f.objects = append(f.objects, &clusterv1.MachineHealthCheck{
+		Namespace: demoNamespace, Name: d.Name + "-" + workerPool, Labels: map[string]string{clusterv1.ClusterNameLabel: d.Name},
+		Status: clusterv1.MachineHealthCheckStatus{ExpectedMachines: machineCount, CurrentHealthy: machineCount},
+	})
 	server := fmt.Sprintf("https://10.20.%d.10:6443", d.Subnet)
 	for _, id := range []provisioner.Identity{provisioner.IdentityHealth, provisioner.IdentityLogs, provisioner.IdentityAlerts, provisioner.IdentityBackups} {
 		f.objects = append(f.objects, f.identity(d.Name, id, server))
@@ -539,6 +587,11 @@ func (f *demoFleet) add(d *demoCluster, vmid *int) error {
 			Data: map[string][]byte{provisioner.TalosconfigKey: []byte("demo")},
 		})
 	}
+	// The documentation range, as the demo's clusters are not reachable. The file holds no credential.
+	f.objects = append(f.objects, &corev1.Secret{
+		Namespace: demoNamespace, Name: d.Name + "-kubeconfig",
+		Data: map[string][]byte{"value": fmt.Appendf(nil, "apiVersion: v1\nkind: Config\nclusters:\n- name: %[1]s\n  cluster:\n    server: https://192.0.2.%[2]d:6443\ncontexts:\n- name: %[1]s\n  context:\n    cluster: %[1]s\n    user: admin\ncurrent-context: %[1]s\nusers:\n- name: admin\n  user:\n    token: demo\n", d.Name, d.Subnet)},
+	})
 	for _, a := range d.AddOns {
 		f.objects = append(f.objects, demoAddOn(d, a, f.data.AddOns[a], created))
 	}
@@ -693,7 +746,7 @@ func (f *demoFleet) cluster(d *demoCluster, created time.Time) *clusterv1.Cluste
 			Type: clusterv1.ClusterTopologyReconciledCondition, Status: metav1.ConditionFalse, Reason: clusterv1.ClusterTopologyReconciledClusterUpgradingReason,
 			Message: "Cluster is upgrading to " + d.Version, LastTransitionTime: metav1.NewTime(started),
 		}
-		raw, _ := json.Marshal(changeRecord{By: demoUser, At: started, Settings: u.Change}) //nolint:errchkjson // strings and a time
+		raw, _ := json.Marshal(changeRecord{By: demoUser, From: u.From, At: started, Settings: u.Change}) //nolint:errchkjson // strings and a time
 		c.Annotations[changeAnnotation] = string(raw)
 		c.Generation++
 	}
@@ -773,7 +826,13 @@ func (f *demoFleet) waitForWindow(c *clusterv1.Cluster, changes []provisioner.Ad
 	if len(changes) == 0 {
 		return
 	}
-	opens := f.now.Add(9 * time.Hour).UTC().Truncate(time.Hour)
+	// The demo clusters' window opens on Saturdays at 02:00 in the site's zone.
+	now := f.now.In(demoLocation())
+	opens := time.Date(now.Year(), now.Month(), now.Day()+(int(time.Saturday)-int(now.Weekday())+7)%7, 2, 0, 0, 0, demoLocation())
+	if !opens.After(now) {
+		opens = opens.AddDate(0, 0, 7)
+	}
+	opens = opens.UTC()
 	raw, _ := json.Marshal(provisioner.AddonChangesStatus{Opens: opens, Changes: changes}) //nolint:errchkjson // strings and a time
 	c.Annotations[provisioner.AddonChangesAnnotation] = string(raw)
 	c.Status.Conditions = append(c.Status.Conditions, metav1.Condition{
@@ -1123,14 +1182,16 @@ func (f *demoFleet) velero(d *demoCluster) []runtime.Object {
 		u.SetLabels(labels)
 		return u
 	}
-	nightly := time.Date(f.now.Year(), f.now.Month(), f.now.Day(), 3, 0, 0, 0, time.UTC)
+	// The schedule runs at 03:00 in the site's zone.
+	local := f.now.In(demoLocation())
+	nightly := time.Date(local.Year(), local.Month(), local.Day(), 3, 0, 0, 0, demoLocation())
 	if nightly.After(f.now) {
 		nightly = nightly.AddDate(0, 0, -1)
 	}
 	objects := []runtime.Object{
 		obj("BackupStorageLocation", "default", nil, map[string]any{statusKey: map[string]any{phaseKey: "Available"}}),
 		obj("Schedule", provisioner.VeleroSchedule, nil, map[string]any{
-			"spec":    map[string]any{"schedule": "CRON_TZ=Europe/London 0 3 * * *"},
+			"spec":    map[string]any{"schedule": "CRON_TZ=Europe/Zurich 0 3 * * *"},
 			statusKey: map[string]any{"lastBackup": nightly.Format(time.RFC3339), phaseKey: "Enabled"},
 		}),
 	}
@@ -1144,10 +1205,18 @@ func (f *demoFleet) velero(d *demoCluster) []runtime.Object {
 			},
 		})
 	}
-	for day := range 7 {
+	// Each cluster keeps its own history: the first holds a week, the others fewer days.
+	days := 7
+	if d.Name != "web" {
+		days = 3 + len(d.Name)%3
+	}
+	for day := range days {
 		at := nightly.AddDate(0, 0, -day)
-		objects = append(objects, backup(provisioner.VeleroSchedule+"-"+at.Format("20060102150405"),
-			map[string]string{"velero.io/schedule-name": provisioner.VeleroSchedule}, at, int64(1184+day*3)))
+		objects = append(objects, backup(provisioner.VeleroSchedule+"-"+at.UTC().Format("20060102150405"),
+			map[string]string{"velero.io/schedule-name": provisioner.VeleroSchedule}, at, int64(1184+day*3+len(d.Name))))
+	}
+	if d.Name != "web" {
+		return objects
 	}
 	manual := backup("before-ingress-change", nil, f.now.Add(-2*24*time.Hour-5*time.Hour), 1179)
 	manual.SetAnnotations(map[string]string{"kubehenge.dev/requested-by": demoUser})
@@ -1251,6 +1320,10 @@ func (*demoAccounts) Bridges(_ context.Context, _ *pve.Ticket, node string) ([]p
 
 func (*demoAccounts) DNS(context.Context, *pve.Ticket, string) (pve.NodeDNS, error) {
 	return pve.NodeDNS{Servers: []string{"10.20.0.53"}, Search: "corp.example"}, nil
+}
+
+func (*demoAccounts) NodeTimeZone(context.Context, *pve.Ticket, string) (string, error) {
+	return "Europe/Zurich", nil
 }
 
 // skewedNode is the node whose clock runs ahead, the second one, or none.

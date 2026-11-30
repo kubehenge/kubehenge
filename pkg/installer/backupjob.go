@@ -60,6 +60,10 @@ func (r *Runner) backupJob(ctx context.Context) (string, string) {
 	if _, err = n.run(ctx, "pvesh", args...); err != nil {
 		return "", "Adding a backup job for container " + id + " failed (" + err.Error() + "). " + manual
 	}
+	if i := slices.IndexFunc(storages, func(s pve.BackupStorage) bool { return s.Storage == storage }); !storages[i].OffNode() {
+		return "daily to " + storage, "The backup of container " + id + " goes to storage " + storage + ", which only node " + node +
+			" has. Losing the node can lose the backup. Add a shared storage or Proxmox Backup Server under Datacenter, Storage."
+	}
 	return "daily to " + storage, ""
 }
 
@@ -77,9 +81,11 @@ func (r *Runner) upgradeBackupJob(ctx context.Context, out io.Writer) {
 // stepBackup is the install's backup job, a warning where it adds none.
 func (r *Runner) stepBackup(ctx context.Context) error {
 	done, warning := r.backupJob(ctx)
-	switch {
-	case warning != "":
+	if warning != "" {
 		r.warnings = append(r.warnings, warning)
+	}
+	switch {
+	case warning != "" && done == "":
 		r.emit(Event{Step: stepBackupName, State: StepSkipped, Detail: "none added"})
 	case done == "":
 		r.finish(stepBackupName, "already in a job")

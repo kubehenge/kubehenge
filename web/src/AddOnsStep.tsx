@@ -17,8 +17,10 @@ import { ModeSelect } from "./ClusterUpgrades";
 import {
   addonCPU,
   addonCostMiB,
+  gibText,
   addonMemory,
   type AddonKey,
+  addonRoomProblem,
   addonsProblem,
   backupsChosen,
   backupsWait,
@@ -34,6 +36,7 @@ import {
   snapshotsWaitText,
   variable,
 } from "./create-form";
+import { sharedKeyLink } from "./CreateCheck";
 import type { StepProps } from "./CreateSteps";
 import type { CredentialKey } from "./CredentialField";
 import { EgressFields, egressFields } from "./EgressProxy";
@@ -56,9 +59,8 @@ function HeadlampAddOn({ form, set }: Pick<StepProps, "form" | "set">): JSX.Elem
       </label>
       <Info about="Headlamp">{headlampHint}</Info>
       {form.headlamp && (
-        <fieldset className="group">
-          <legend>Headlamp</legend>
-          <Field label="Host name" hint="Optional">
+        <fieldset className="group" aria-label="Headlamp settings">
+          <Field label="Host name">
             {(id) => (
               <input
                 id={id}
@@ -163,6 +165,7 @@ function BackupsChoice({
             problems={{
               target: shown("backupTarget"),
               schedule: shown("backupSchedule"),
+              timeZone: shown("backupTimeZone"),
               retention: shown("backupRetention"),
             }}
           />
@@ -211,6 +214,7 @@ function AccessKey({
   target,
   optional = false,
   waitText,
+  sharedKeyHere = false,
 }: StepProps & {
   canTrust: boolean | undefined;
   namespace: string | undefined;
@@ -220,6 +224,8 @@ function AccessKey({
   optional?: boolean;
   /** What happens to snapshots while no key exists at all. Unset where one does. */
   waitText?: string | undefined;
+  /** The wait ends with the key stored for every cluster, which is set in Administration. */
+  sharedKeyHere?: boolean;
 }): JSX.Element {
   const own = form.storeBackupKey && canTrust !== false;
   return (
@@ -230,7 +236,12 @@ function AccessKey({
       ) : (
         <p className="hint">{keyHint(optional, waitText, backupCredentialHint(namespace, form.name, target))}</p>
       )}
-      {waitText !== undefined && <p className="hint">{waitText}</p>}
+      {waitText !== undefined && (
+        <>
+          <p className="hint">{waitText}</p>
+          {sharedKeyHere && <p className="hint">{sharedKeyLink("Set the shared key")}</p>}
+        </>
+      )}
       {own &&
         backupKeys.map((k, i) => (
           <Field key={k.key} label={k.label} error={i === backupKeys.length - 1 ? shown("backupKey") : undefined}>
@@ -240,6 +251,7 @@ function AccessKey({
                 type={k.plain === true ? "text" : "password"}
                 autoComplete={k.plain === true ? "off" : "new-password"}
                 spellCheck={false}
+                data-first-key={i === 0 ? "" : undefined}
                 value={form.backupKey[k.key] ?? ""}
                 onChange={(e) => set("backupKey", { ...form.backupKey, [k.key]: e.target.value })}
               />
@@ -289,7 +301,8 @@ function EtcdSnapshotsChoice({
               namespace={namespace}
               target={classTargets(cls).find((t) => t.name === form.etcdFields.target)}
               optional={!keyRequired(form, cls)}
-              waitText={snapshotsWait(form, cls) ? snapshotsWaitText(form.etcdFields.target) : undefined}
+              waitText={snapshotsWait(form, cls) ? snapshotsWaitText() : undefined}
+              sharedKeyHere
             />
           )}
         </>
@@ -315,7 +328,7 @@ function CertificatesAddOn({
 }): JSX.Element {
   return (
     <fieldset className="group">
-      <legend>Certificates</legend>
+      <legend className="visually-hidden">Certificates</legend>
       <CertificatesFields
         value={form.certificates}
         onChange={(f) => set("certificates", f)}
@@ -443,7 +456,7 @@ function RancherAddOn({ form, set, shown, canTrust }: StepProps & { canTrust: bo
  * take from the machines that carry them.
  */
 function AddonRoom({ form, cls }: { form: StepProps["form"]; cls: ClusterClass | undefined }): JSX.Element | null {
-  const stranded = addonsProblem(form, cls);
+  const stranded = addonsProblem(form, cls) ?? addonRoomProblem(form, cls);
   if (stranded !== undefined) {
     return (
       <p className="field-error" role="alert">
@@ -460,13 +473,13 @@ function AddonRoom({ form, cls }: { form: StepProps["form"]; cls: ClusterClass |
   const node = form.workerReplicas > 0 ? "worker" : "control plane";
   const cores = form.rancherInstall ? Math.max(least.cores, rancherMinimumCores) : least.cores;
   const amounts = [
-    ...(used.mib > 0 ? [`${used.mib} MiB of memory`] : []),
+    ...(used.mib > 0 ? [`${gibText(used.mib)} of memory`] : []),
     ...(requested.millicores > 0 ? [`${requested.millicores} millicores of CPU`] : []),
   ];
   const names = [...new Set([...used.names, ...requested.names])];
   return (
     <p className="hint" id="addon-room">
-      {`Each ${node} needs at least ${least.memoryMiB} MiB and ${coresText(cores)}`}
+      {`Each ${node} needs at least ${gibText(least.memoryMiB)} and ${coresText(cores)}`}
       <Info about="add-on resources">{`Add-ons use about ${amounts.join(" and ")}: ${names.join(", ")}.`}</Info>
     </p>
   );
@@ -492,7 +505,7 @@ function PendingSecret({
       <legend>{label}</legend>
       {canTrust === false && <p className="hint">{tokenRefusal}</p>}
       {keys.map((k) => (
-        <Field key={k.key} label={k.label} hint={k.optional === true ? "Optional" : undefined}>
+        <Field key={k.key} label={k.label}>
           {(id) => (
             <input
               id={id}
@@ -532,7 +545,7 @@ function MonitoringAddOn({
       </Info>
       {form.monitoring && (
         <>
-          <Field label="Grafana host name" hint="Optional">
+          <Field label="Grafana host name">
             {(id) => (
               <input
                 id={id}
@@ -578,10 +591,8 @@ function MeshAddOn({
   );
 }
 
-const mibPerGiB = 1024;
-
-// memoryText is an amount of memory as it is read at a glance: MiB under a GiB, else GiB to one place.
-const memoryText = (mib: number): string => (mib < mibPerGiB ? `${mib} MiB` : `${(mib / mibPerGiB).toFixed(1)} GiB`);
+// memoryText is an amount of memory as it is read at a glance, in GiB.
+const memoryText = gibText;
 
 // AddonCard is one add-on of the wizard: its switch, the memory its pods take, and its settings once chosen.
 // A card that opens on its settings rather than a box to tick keeps its cost on a line of its own.

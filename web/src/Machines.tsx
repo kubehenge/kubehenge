@@ -9,6 +9,8 @@ import { poolLabel } from "./pool-machine";
 import { Link, useQuery } from "./router";
 import type { Cluster, HealthNode, Machine, PveNode } from "./types";
 import {
+  dateTime,
+  timeOnly,
   Detail,
   Dialog,
   ErrorBox,
@@ -34,7 +36,7 @@ function heldText(m: Machine): string {
   if (m.heldUntil === undefined) {
     return held;
   }
-  const until = new Date(m.heldUntil).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const until = timeOnly(m.heldUntil);
   return `${held}. Replaced after ${until} at the latest.`;
 }
 
@@ -190,7 +192,7 @@ export function Machines({
                 <td data-label={versionLabel}>{m.version ?? ""}</td>
                 {talos && <td data-label="Talos">{m.talos ?? ""}</td>}
                 <td data-label="Addresses">{(m.addresses ?? []).join(", ")}</td>
-                <td data-label="Age" title={new Date(m.created).toLocaleString()}>
+                <td data-label="Age" title={dateTime(m.created)}>
                   {age(m.created)}
                 </td>
                 <td className="row-action">
@@ -339,7 +341,7 @@ function MachineActions({
   const name = m.node ?? m.name;
   const going = m.phase === "Deleting";
   return (
-    <RowMenu label={`Actions for ${name}`}>
+    <RowMenu label={`Actions for ${name}`} note="Acts at once">
       {m.console !== undefined && (
         <a className="button" href={m.console} target="_blank" rel="noreferrer" aria-label={`Console of ${name}`}>
           Console
@@ -350,10 +352,10 @@ function MachineActions({
           type="button"
           disabled={!can || going}
           title={why}
-          aria-label={`${cordoned ? "Uncordon" : "Cordon"} ${name}`}
+          aria-label={`${cordoned ? "Allow new pods on" : "Stop new pods on"} ${name}`}
           onClick={() => onAct(cordoned ? api.uncordonMachine : api.cordonMachine)}
         >
-          {cordoned ? "Uncordon" : "Cordon"}
+          {cordoned ? "Allow new pods" : "Stop new pods"}
         </button>
       )}
       {onBootLog !== undefined && (
@@ -569,6 +571,7 @@ export function Placement({ cluster: c, failed = false }: { cluster: Cluster; fa
               <ul className="host-machines">
                 {h.machines.map((m) => {
                   const s = machineStatus(m, down(h), nodeOf.get(m.name));
+                  const full = m.node ?? m.name;
                   return (
                     <li key={m.name}>
                       <Link
@@ -577,7 +580,9 @@ export function Placement({ cluster: c, failed = false }: { cluster: Cluster; fa
                         label={`${m.node ?? m.name}, ${m.role === "control-plane" ? "control plane" : "worker"}, ${s.text}`}
                       >
                         <span className={`dot dot-${s.state}`} aria-hidden="true" />
-                        <span className="host-machine-name">{m.node ?? m.name}</span>
+                        <span className="host-machine-name" title={full}>
+                          {full.startsWith(`${c.name}-`) ? full.slice(c.name.length + 1) : full}
+                        </span>
                         <span className="host-machine-role">{m.role === "control-plane" ? "CP" : "W"}</span>
                       </Link>
                     </li>

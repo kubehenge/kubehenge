@@ -2,7 +2,7 @@ import { useState, type JSX } from "react";
 
 import { api } from "./api";
 import type { SetupStatus } from "./types";
-import { Dialog, ErrorBox, Field, errorMessage, passphraseMissing, passphraseShort } from "./ui";
+import { Dialog, ErrorBox, Field, Info, errorMessage, passphraseMissing, passphraseShort } from "./ui";
 
 // RequirePassphrase switches the passphrase that opens the management cluster's state on or off.
 export function RequirePassphrase({ status, onChanged }: { status: SetupStatus; onChanged: () => void }): JSX.Element {
@@ -10,10 +10,13 @@ export function RequirePassphrase({ status, onChanged }: { status: SetupStatus; 
   const on = status.passphraseRequired === true;
   return (
     <div className="box">
-      <h3>State passphrase</h3>
+      <h3>Passphrase</h3>
       <label className="check">
         <input type="checkbox" checked={on} onChange={() => setAsking(true)} /> Require a passphrase
       </label>
+      <Info about="Passphrase">
+        Asked for before the admin kubeconfig is given out or an etcd snapshot is restored.
+      </Info>
       {asking && (
         <SwitchDialog
           on={on}

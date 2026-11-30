@@ -1,5 +1,5 @@
 {
-  "proxmoxNodes": ["pve1", "pve2", "pve3"],
+  "proxmoxNodes": ["pve1", "pve2", "pve3", "pve4", "pve5"],
   "vmStatus": "running",
   "settings": {
     "storage": "local-lvm",
@@ -9,7 +9,7 @@
     "upgrades": {
       "mode": "patch",
       "nodeImages": true,
-      "window": { "weekdays": ["Sat"], "start": "02:00", "durationMinutes": 240, "timeZone": "Europe/London" }
+      "window": { "weekdays": ["Sat"], "start": "02:00", "durationMinutes": 240, "timeZone": "Europe/Zurich" }
     }
   },
   "nodeOS": { "family": "almalinux", "release": "10" },
@@ -40,7 +40,7 @@
         "enabled": true,
         "target": "offsite",
         "schedule": "0 3 * * *",
-        "timeZone": "Europe/London",
+        "timeZone": "Europe/Zurich",
         "retentionDays": 7,
         "volumes": "annotated"
       }
@@ -214,16 +214,18 @@
     "apiAddress": "10.20.1.10",
     "gateway": "10.20.1.1",
     "dnsServers": ["10.20.0.53"],
+    "searchDomains": ["corp.example"],
+    "timeZone": "Europe/Zurich",
     "workloadDatastores": ["local-lvm"],
     "workloadBridges": ["vmbr0"],
     "bootstrapDatastore": "local-lvm",
     "templateRefresh": { "enabled": true, "weekday": "Sun", "time": "01:00", "timeZone": "UTC", "kubeadmPatches": true }
   },
   "templateBuilds": [
-    { "distribution": "rke2", "builds": [{ "agoDays": 1, "older": true }, { "agoDays": 8 }, { "agoDays": 15 }] },
-    { "distribution": "k3s", "builds": [{ "agoDays": 8 }, { "agoDays": 15 }] },
-    { "distribution": "kubeadm", "kubernetesVersion": "v1.37.1", "builds": [{ "agoDays": 8 }] },
-    { "distribution": "kubeadm", "kubernetesVersion": "v1.36.5", "builds": [{ "agoDays": 8 }, { "agoDays": 15 }] },
+    { "distribution": "rke2", "builds": [{ "agoDays": 0, "older": true }, { "agoDays": 7 }, { "agoDays": 14 }] },
+    { "distribution": "k3s", "builds": [{ "agoDays": 0 }, { "agoDays": 7 }] },
+    { "distribution": "kubeadm", "kubernetesVersion": "v1.37.1", "builds": [{ "agoDays": 0 }] },
+    { "distribution": "kubeadm", "kubernetesVersion": "v1.36.5", "builds": [{ "agoDays": 0 }, { "agoDays": 7 }] },
     { "distribution": "talos" }
   ],
   "releasePins": [
@@ -231,15 +233,15 @@
     { "version": "v1.37.2+rke2r1", "by": "dana@pve", "agoDays": 2 }
   ],
   "activity": [
-    { "agoMinutes": 8820, "user": "dana@pve", "what": "created cluster", "cluster": "staging", "details": { "class": "kubehenge-rke2" } },
-    { "agoMinutes": 7320, "user": "admin@pve", "what": "changed cluster", "cluster": "payments" },
+    { "agoMinutes": 20160, "user": "admin@pve", "what": "created cluster", "cluster": "staging", "details": { "class": "kubehenge-rke2" } },
+    { "agoMinutes": 7320, "user": "admin@pve", "what": "changed cluster", "cluster": "payments", "details": { "settings": "version" } },
     { "agoMinutes": 3180, "user": "admin@pve", "what": "started a backup", "cluster": "web", "details": { "backup": "before-ingress-change" } },
-    { "agoMinutes": 3120, "user": "admin@pve", "what": "changed cluster", "cluster": "web" },
+    { "agoMinutes": 3120, "user": "admin@pve", "what": "changed cluster", "cluster": "web", "details": { "settings": "workers, backups" } },
     { "agoMinutes": 1560, "user": "lee@pve", "what": "handed out kubeconfig", "cluster": "payments" },
     { "agoMinutes": 420, "user": "dana@pve", "what": "signed in", "details": { "address": "10.20.0.41" } },
     { "agoMinutes": 360, "user": "dana@pve", "what": "handed out kubeconfig", "cluster": "staging" },
     { "agoMinutes": 180, "user": "admin@pve", "what": "asked for an etcd snapshot", "cluster": "platform" },
     { "agoMinutes": 40, "user": "admin@pve", "what": "signed in", "details": { "address": "10.20.0.17" } },
-    { "agoMinutes": 14, "user": "admin@pve", "what": "changed cluster", "cluster": "edge" }
+    { "agoMinutes": 14, "user": "admin@pve", "what": "changed cluster", "cluster": "edge", "details": { "settings": "control plane replicas" } }
   ]
 }
