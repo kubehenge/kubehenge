@@ -91,20 +91,31 @@ for class in ${classes}; do
     until_true 300 "${class}'s providers idle" providers_idle "${class}"
 done
 
-# upgraded_promptly <provider name>...: whether each provider of those names, of any kind, reached its
-# version within 3 minutes of its manifests' ConfigMap being stored. An operator that misses the
-# ConfigMap would otherwise take its backoff or resync, and the wait hook fail after 10 minutes.
+# record_versions: every 5 seconds, each provider's kind, name and installed version with the time, until
+# versions.stop exists or the work directory is gone.
+record_versions() {
+    while [ -d "${work}" ] && [ ! -e "${work}/versions.stop" ]; do
+        kubectl get "${provider_kinds}" --all-namespaces -o json 2> /dev/null |
+            jq -r --arg t "$(date +%s)" '.items[] | [.kind, .metadata.name, (.status.installedVersion // ""), $t] | @tsv' || true
+        sleep 5
+    done
+}
+
+# upgraded_promptly <provider name>...: whether each provider of those names, of any kind, was seen at
+# its version within 3 minutes of its manifests' ConfigMap being stored. An operator that misses the
+# ConfigMap would otherwise wait for its backoff or resync, and the wait hook fail after 10 minutes.
 upgraded_promptly() {
     for up_name in "$@"; do
         kubectl get "${provider_kinds}" --all-namespaces -o json |
-            jq -r --arg n "${up_name}" '.items[] | select(.metadata.name == $n) |
-                [.kind, .metadata.namespace, .metadata.name, .spec.version,
-                 ([.status.conditions[]? | select(.status == "True") | .lastTransitionTime] | max)] | @tsv' |
-            while IFS="$(printf '\t')" read -r up_kind up_ns up_n up_version up_reached; do
+            jq -r --arg n "${up_name}" '.items[] | select(.metadata.name == $n) | [.kind, .metadata.namespace, .metadata.name, .spec.version] | @tsv' |
+            while IFS="$(printf '\t')" read -r up_kind up_ns up_n up_version; do
                 up_stored=$(kubectl -n "${up_ns}" get configmap "$(printf '%s' "${up_kind}" | tr '[:upper:]' '[:lower:]')-${up_n}-${up_version}" \
                     -o jsonpath='{.metadata.creationTimestamp}') || fail "no manifests ConfigMap for ${up_kind} ${up_n} ${up_version}"
-                [ $(($(date -d "${up_reached}" +%s) - $(date -d "${up_stored}" +%s))) -le 180 ] ||
-                    fail "${up_kind} ${up_n} took more than 3 minutes after its manifests (${up_stored}) to reach ${up_version} (${up_reached})"
+                up_seen=$(awk -F '\t' -v k="${up_kind}" -v n="${up_n}" -v v="${up_version}" '$1 == k && $2 == n && $3 == v { print $4; exit }' "${work}/versions.tsv")
+                [ -n "${up_seen}" ] || fail "${up_kind} ${up_n} was never seen at ${up_version} during the upgrade"
+                up_took=$((up_seen - $(date -d "${up_stored}" +%s)))
+                echo "${up_kind} ${up_n} reached ${up_version} ${up_took}s after its manifests were stored"
+                [ "${up_took}" -le 180 ] || fail "${up_kind} ${up_n} took ${up_took}s after its manifests to reach ${up_version}"
             done
     done
 }
@@ -112,7 +123,10 @@ upgraded_promptly() {
 step "upgrade to the tested set"
 # shellcheck disable=SC2090 # JSON for OpenTofu, not shell words
 export TF_VAR_version_overrides='{}' TF_VAR_provider_images='{}' TF_VAR_provider_manifests='{}'
+record_versions > "${work}/versions.tsv" &
 apply_management_cluster
+touch "${work}/versions.stop"
+wait
 check_nodes
 check_providers
 check_topology_and_tls
@@ -133,7 +147,7 @@ cluster_api=$(installed_version cluster-api)
 [ "${cluster_api}" = "${new_cluster_api}" ] || fail "Cluster API is ${cluster_api}, not ${new_cluster_api}"
 capmox=$(installed_version proxmox)
 [ "${capmox}" = "${new_capmox}" ] || fail "capmox is ${capmox}, not ${new_capmox}"
-upgraded_promptly rke2 k3s in-cluster helm
+upgraded_promptly cluster-api kubeadm proxmox rke2 k3s in-cluster helm
 # The ones of distributions no cluster uses are scaled to zero, and upgrade all the same.
 provider_at rke2 "${new_rke2}" || fail "rke2 is not at ${new_rke2}"
 provider_at k3s "${new_k3s}" || fail "k3s is not at ${new_k3s}"
