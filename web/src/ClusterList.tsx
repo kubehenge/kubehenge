@@ -77,7 +77,7 @@ function FleetList({ canCreate, canManage }: { canCreate: boolean | undefined; c
     if (error !== undefined) {
       return canManage ? (
         <div className="pad unread">
-          <Link to={adminPath("")}>Management cluster</Link>
+          <Link to={adminPath("management")}>Management cluster</Link>
         </div>
       ) : null;
     }

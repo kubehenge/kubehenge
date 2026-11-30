@@ -41,11 +41,15 @@ describe("the management cluster's health", () => {
       ],
     });
     await expect(screen.findByText("Degraded")).resolves.toBeInTheDocument();
-    const items = within(screen.getByRole("list")).getAllByRole("listitem");
-    expect(items.map((i) => i.textContent)).toStrictEqual([
-      "Not ready mgmt-2 Kubelet stopped posting node status",
-      "0 of 1 capmox-system/capmox-controller-manager",
-    ]);
+    const items = within(screen.getByRole("list", { name: "Problems" })).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    // The worse one comes first, each with what to do.
+    expect(items[0]).toHaveTextContent("mgmt-2 not ready");
+    expect(items[0]).toHaveTextContent("Kubelet stopped posting node status");
+    expect(items[0]).toHaveTextContent("Check that its VM runs in Proxmox VE.");
+    expect(items[1]).toHaveTextContent("capmox-system/capmox-controller-manager 0 of 1");
+    expect(items[1]).toHaveTextContent("kubectl --kubeconfig management.kubeconfig -n capmox-system get pods");
+    expect(screen.getAllByText("1 of 2 ready")).toHaveLength(2);
   });
 
   it("names a Proxmox VE node that is online and does not answer forwarded calls, with its reason", async () => {
@@ -62,17 +66,19 @@ describe("the management cluster's health", () => {
     await expect(screen.findByText("Degraded")).resolves.toBeInTheDocument();
     expect(screen.getByText("Nodes not reachable")).toBeInTheDocument();
     expect(screen.queryByText("Reachable")).not.toBeInTheDocument();
-    const items = within(screen.getByRole("list", { name: "Proxmox VE nodes" })).getAllByRole("listitem");
-    expect(items.map((i) => i.textContent)).toStrictEqual([
-      "Not reachablepve2: HTTP 596: certificate verify failed. Run pvecm updatecerts --force on pve2, then restart pveproxy.",
-    ]);
+    const item = within(screen.getByRole("list", { name: "Problems" })).getByRole("listitem");
+    expect(item).toHaveTextContent("pve2 not answering");
+    expect(item).toHaveTextContent("HTTP 596: certificate verify failed");
+    // The command is on a line of its own, to copy.
+    expect(within(item).getByText("pvecm updatecerts --force && systemctl restart pveproxy").tagName).toBe("CODE");
   });
 
-  it("says when the cluster does not answer, with the reason behind Details", async () => {
+  it("says when the cluster does not answer, with the reason, what to check and a retry", async () => {
     show({ answers: false, error: "dial tcp 192.0.2.20:6443: connect: connection refused" });
     await expect(screen.findByText("Not answering")).resolves.toBeInTheDocument();
-    expect(screen.getByText("Details")).toBeInTheDocument();
     expect(screen.getByText("dial tcp 192.0.2.20:6443: connect: connection refused")).toBeInTheDocument();
+    expect(screen.getByText("Check that the management cluster's VMs run in Proxmox VE.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 
   it("marks the health stale while reading it again fails or hangs", async () => {
@@ -149,7 +155,7 @@ describe("the management cluster's health", () => {
       },
     });
     await expect(screen.findByText("Degraded")).resolves.toBeInTheDocument();
-    const list = screen.getByRole("list", { name: "Proxmox VE tokens" });
+    const list = screen.getByRole("list", { name: "Problems" });
     expect(list).toHaveTextContent("Controller token lacks Realm.AllocateUser on /access/realm/pve.");
     expect(list).toHaveTextContent("Certificate");
   });
@@ -167,7 +173,7 @@ describe("the management cluster's health", () => {
     });
     const code = await screen.findByText("pveum acl modify /");
     expect(code.tagName).toBe("CODE");
-    expect(screen.getByRole("list", { name: "Proxmox VE tokens" })).not.toHaveTextContent("`");
+    expect(screen.getByRole("list", { name: "Problems" })).not.toHaveTextContent("`");
   });
 
   it("warns when the token cannot see host maintenance", async () => {
@@ -178,7 +184,8 @@ describe("the management cluster's health", () => {
       proxmox: { ok: true, blind: "Sys.Audit on /", checked: "2026-01-02T12:00:00Z" },
     });
     await expect(screen.findByText("Degraded")).resolves.toBeInTheDocument();
-    expect(screen.getByText("Host maintenance is not visible: the token lacks Sys.Audit on /")).toBeInTheDocument();
+    expect(screen.getByText("Maintenance not visible")).toBeInTheDocument();
+    expect(screen.getByText("Give the token the Sys.Audit on / privilege.")).toBeInTheDocument();
   });
 
   it("counts the etcd members and calls the cluster degraded when one is not healthy", async () => {

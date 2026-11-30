@@ -3943,3 +3943,182 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 .node-tags .taint {
   border-color: var(--warning);
 }
+
+/* Administration: a page width that fills 1920 and 2560 without stretching a form across them. */
+
+.page:has(.object-view) {
+  inline-size: min(100%, 1680px);
+  margin-inline: auto;
+}
+
+@media (width >= 2200px) {
+  .page:has(.object-view) {
+    inline-size: min(100%, 2000px);
+  }
+
+  .page:has(.object-view) .object-view {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+
+  .page:has(.object-view) .object-view > * + * {
+    margin-block-start: 0;
+  }
+}
+
+.release-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  align-items: center;
+}
+
+.release-version {
+  display: grid;
+}
+
+.release-label {
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.release-number {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.release-state {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+
+  min-inline-size: 220px;
+}
+
+.release-time {
+  font-size: 13px;
+  color: var(--dim);
+}
+
+.release-reason {
+  flex-basis: 100%;
+  font-size: 13px;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+
+.upgrade-run,
+.failure {
+  margin-block-start: 14px;
+}
+
+.run-head,
+.failure-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+}
+
+.elapsed {
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+
+.stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+
+  margin: 10px 0 0;
+  padding: 0;
+
+  list-style: none;
+}
+
+.stage-waiting {
+  color: var(--dim);
+}
+
+.stage-note {
+  margin-inline-start: 6px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+
+.state-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.problems {
+  display: grid;
+  gap: 10px;
+
+  margin: 0 0 14px;
+  padding: 0;
+
+  list-style: none;
+}
+
+.problem {
+  padding: 8px 12px;
+  border-inline-start: 3px solid var(--line);
+}
+
+.problem-error {
+  border-inline-start-color: var(--error);
+}
+
+.problem-warning {
+  border-inline-start-color: var(--warning);
+}
+
+.problem-detail {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.problem-remedy {
+  margin-block-start: 2px;
+}
+
+.command {
+  user-select: all;
+
+  display: block;
+
+  margin-block-start: 4px;
+  padding: 6px 10px;
+
+  overflow-wrap: anywhere;
+}
+
+.summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.settings-fold {
+  margin-block-start: 12px;
+}
+
+output.notice.behind {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+}

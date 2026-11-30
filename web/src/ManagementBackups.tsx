@@ -210,7 +210,7 @@ function NotSetUp({ backups: b, onSetUp }: { backups: Backups; onSetUp: () => vo
       <>
         <p className="muted">Off</p>
         <p className="muted">
-          Add a backup target under <Link to={adminPath("")}>Management cluster</Link>.
+          Add a backup target under <Link to={adminPath("management")}>Management cluster</Link>.
         </p>
       </>
     );

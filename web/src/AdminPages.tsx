@@ -28,7 +28,7 @@ export function AdminPage({
   onSetupChanged: () => void;
 }): JSX.Element {
   switch (view) {
-    case "appliance": {
+    case "": {
       return <AppliancePage status={status} running={running} onChanged={onSetupChanged} />;
     }
     case "backups": {
@@ -67,7 +67,7 @@ export function AdminPage({
         </section>
       );
     }
-    case "": {
+    case "management": {
       break;
     }
   }

@@ -54,7 +54,7 @@ const places: Partial<Record<RunInfo["kind"], string>> = {
 const adminPlaces: Partial<Record<RunInfo["kind"], { view: AdminView; place: string }>> = {
   template: { view: "templates", place: "Open templates" },
   "template-refresh": { view: "templates", place: "Open templates" },
-  "appliance-upgrade": { view: "appliance", place: "Open upgrades" },
+  "appliance-upgrade": { view: "", place: "Open upgrades" },
 };
 
 /** runPath is the address of a run's page. */
@@ -76,7 +76,7 @@ export function runView(r: RunInfo): { to: string; place: string } {
   if (r.cluster === undefined) {
     const admin = adminPlaces[r.kind];
     return admin === undefined
-      ? { to: adminPath(""), place: "Open Administration" }
+      ? { to: adminPath("management"), place: "Open Administration" }
       : { to: adminPath(admin.view), place: admin.place };
   }
   return {

@@ -1074,11 +1074,11 @@ const cases: Case[] = [
   },
   {
     name: "guest agent restores",
-    path: "/administration",
+    path: "/administration/management",
     routes: admin,
     ready: loaded,
     walk: async (check, user) => {
-      await user.click(await screen.findByRole("button", { name: "Edit settings" }));
+      await user.click(await screen.findByRole("button", { name: "Edit" }));
       await user.click(await screen.findByLabelText("Restore through guest agent"));
       await screen.findByRole("dialog", { name: "Allow guest agent restores" });
       await check("Allow guest agent restores");
@@ -1098,7 +1098,7 @@ const cases: Case[] = [
   // Removing Kubehenge is offered only once no cluster is left, so its dialog opens here.
   {
     name: "management cluster without clusters",
-    path: "/administration",
+    path: "/administration/management",
     routes: { ...admin, "GET /api/clusters": { body: [] } },
     ready: loaded,
   },
@@ -1135,13 +1135,13 @@ const cases: Case[] = [
   },
   {
     name: "error: management",
-    path: "/administration",
+    path: "/administration/management",
     routes: { ...admin, ...failing("GET /api/setup/health") },
     ready: shown,
   },
   {
     name: "error: appliance",
-    path: "/administration/appliance",
+    path: "/administration",
     routes: { ...admin, ...failing("GET /api/appliance/upgrades") },
     ready: shown,
   },
@@ -1195,8 +1195,8 @@ const cases: Case[] = [
   { name: "run, failed apply", path: "/runs/mgmt-1", routes: richAdmin, ready: loaded },
   { name: "run, running template", path: "/runs/tmpl-1", routes: richAdmin, ready: loaded },
   { name: "run, finished upgrade", path: "/runs/up-1", routes: richAdmin, ready: loaded },
-  { name: "management, failed", path: "/administration", routes: richAdmin, ready: loaded },
-  { name: "appliance, failed upgrade", path: "/administration/appliance", routes: richAdmin, ready: loaded },
+  { name: "management, failed", path: "/administration/management", routes: richAdmin, ready: loaded },
+  { name: "appliance, failed upgrade", path: "/administration", routes: richAdmin, ready: loaded },
   { name: "backups, snapshots", path: "/administration/backups", routes: richAdmin, ready: loaded },
   { name: "templates, built", path: "/administration/templates", routes: richAdmin, ready: loaded },
   {
@@ -1364,8 +1364,8 @@ const cases: Case[] = [
   { name: "cluster activity", path: "/clusters/default/web/activity", routes: detail, ready: loaded },
   { name: "no such page", path: "/nothing", ready: heading("No such page") },
   { name: "run", path: "/runs/r1", ready: loaded },
-  { name: "administration, management", path: "/administration", routes: admin, ready: loaded },
-  { name: "administration, appliance", path: "/administration/appliance", routes: admin, ready: loaded },
+  { name: "administration, management", path: "/administration/management", routes: admin, ready: loaded },
+  { name: "administration, appliance", path: "/administration", routes: admin, ready: loaded },
   { name: "administration, backups", path: "/administration/backups", routes: admin, ready: loaded },
   { name: "administration, templates", path: "/administration/templates", routes: admin, ready: loaded },
   {

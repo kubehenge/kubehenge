@@ -213,7 +213,10 @@ describe("the fleet", () => {
       to: "/administration/templates",
       place: "Open templates",
     });
-    expect(runView(run("management-cluster"))).toStrictEqual({ to: "/administration", place: "Open Administration" });
+    expect(runView(run("management-cluster"))).toStrictEqual({
+      to: "/administration/management",
+      place: "Open Administration",
+    });
     expect(runView({ ...run("restore"), namespace: "default", cluster: "web" })).toStrictEqual({
       to: "/clusters/default/web/backups",
       place: "Open backups",
@@ -284,7 +287,7 @@ describe("the console", () => {
     };
     render(<App />);
     const note = await screen.findByRole("link", { name: "0.6.1 available" });
-    expect(note).toHaveAttribute("href", "/administration/appliance");
+    expect(note).toHaveAttribute("href", "/administration");
     expect(screen.getByText("Version 0.5.9")).toBeInTheDocument();
   });
 
@@ -466,7 +469,7 @@ describe("the console", () => {
     await user.click(failed);
     await expect(screen.findByRole("heading", { name: /^Upgrade appliance to 0\.3\.1/u })).resolves.toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Errorthe release's checksum does not match");
-    expect(screen.getByRole("link", { name: "Open upgrades" })).toHaveAttribute("href", "/administration/appliance");
+    expect(screen.getByRole("link", { name: "Open upgrades" })).toHaveAttribute("href", "/administration");
     // The run does not say which release it was for, so it cannot be started again.
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });

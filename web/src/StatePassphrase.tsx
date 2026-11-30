@@ -2,21 +2,24 @@ import { useState, type JSX } from "react";
 
 import { api } from "./api";
 import type { SetupStatus } from "./types";
-import { Dialog, ErrorBox, Field, Info, errorMessage, passphraseMissing, passphraseShort } from "./ui";
+import { Dialog, ErrorBox, Field, Status, errorMessage, passphraseMissing, passphraseShort } from "./ui";
 
-// RequirePassphrase switches the passphrase that opens the management cluster's state on or off.
+// RequirePassphrase shows whether a state passphrase is set and the one action that changes it. The
+// passphrase opens the management cluster's state: it is asked for before the admin kubeconfig is
+// given out or an etcd snapshot is restored.
 export function RequirePassphrase({ status, onChanged }: { status: SetupStatus; onChanged: () => void }): JSX.Element {
   const [asking, setAsking] = useState(false);
   const on = status.passphraseRequired === true;
   return (
     <div className="box">
-      <h3>Passphrase</h3>
-      <label className="check">
-        <input type="checkbox" checked={on} onChange={() => setAsking(true)} /> Require a passphrase
-      </label>
-      <Info about="Passphrase">
-        Asked for before the admin kubeconfig is given out or an etcd snapshot is restored.
-      </Info>
+      <h3>State passphrase</h3>
+      <div className="state-row">
+        <Status state={on ? "ok" : "idle"} text={on ? "Set" : "Not set"} />
+        <button type="button" className={on ? undefined : "primary"} onClick={() => setAsking(true)}>
+          {on ? "Remove" : "Set a passphrase"}
+        </button>
+      </div>
+      <p className="muted">Asked for before the admin kubeconfig is given out or a snapshot is restored.</p>
       {asking && (
         <SwitchDialog
           on={on}
@@ -66,7 +69,7 @@ function SwitchDialog({
   };
   return (
     <Dialog
-      title={on ? "Stop requiring a passphrase" : "Require a passphrase"}
+      title={on ? "Remove the state passphrase" : "Set a state passphrase"}
       onClose={onClose}
       onSubmit={() => {
         void submit();
@@ -77,7 +80,7 @@ function SwitchDialog({
             Cancel
           </button>
           <button type="submit" className="primary" disabled={busy || invalid}>
-            {on ? "Stop requiring" : "Require"}
+            {on ? "Remove" : "Set"}
           </button>
         </>
       }

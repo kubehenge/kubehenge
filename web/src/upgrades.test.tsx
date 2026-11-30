@@ -37,9 +37,10 @@ describe("appliance upgrades", () => {
       expect(calls.find((c) => c.key === "POST /api/appliance/upgrades")?.body).toStrictEqual({ version: "0.2.0" }),
     );
     // Asked for, the upgrade cannot be asked for again before the updater reports.
-    await expect(screen.findByRole("button", { name: "Upgrading…" })).resolves.toBeDisabled();
+    await expect(screen.findByText("Upgrading to 0.2.0")).resolves.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Upgrade to/u })).not.toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText("Automatic upgrades"), "minor");
+    await user.selectOptions(screen.getByLabelText("Kubehenge"), "minor");
     await waitFor(() => expect(saved()).toStrictEqual({ policy: "minor", hour: 3, timeZone: browser }));
     await expect(screen.findByText("Saved")).resolves.toBeInTheDocument();
     await user.selectOptions(await screen.findByLabelText("Hour"), "4");
@@ -55,7 +56,7 @@ describe("appliance upgrades", () => {
       },
     });
     render(<ApplianceUpgrades />);
-    await expect(screen.findByText("None")).resolves.toBeInTheDocument();
+    await expect(screen.findByText("Up to date")).resolves.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Upgrade to/u })).not.toBeInTheDocument();
   });
 
@@ -74,9 +75,9 @@ describe("appliance upgrades", () => {
     };
     fakeServer(routes);
     const { unmount } = render(<ApplianceUpgrades />);
-    await expect(screen.findByText(/^Rolled back to 0\.1\.0/u)).resolves.toBeInTheDocument();
+    await expect(screen.findByText(/Rolled back to 0\.1\.0/u)).resolves.toBeInTheDocument();
     expect(
-      screen.getByText("release 0.2.0 did not start: the interface did not answer within 2m0s"),
+      screen.getByText("release 0.2.0 did not start: the interface did not answer within 2 min"),
     ).toBeInTheDocument();
     unmount();
 
@@ -84,6 +85,57 @@ describe("appliance upgrades", () => {
       body: { version: "0.1.0", available: [], settings: { policy: "off", hour: 3, timeZone: "UTC" }, status },
     };
     render(<ApplianceUpgrades />);
-    await expect(screen.findByText(/^Failed\s*$/u)).resolves.toBeInTheDocument();
+    await expect(screen.findByText("Upgrade to 0.2.0 failed")).resolves.toBeInTheDocument();
+  });
+
+  it("marks a failed release check as a fault, says when it looked, and looks again", async () => {
+    const routes: Record<string, Route> = {
+      "GET /api/appliance/upgrades": {
+        body: {
+          version: "0.1.0",
+          available: [],
+          settings: { policy: "off", hour: 3, timeZone: "UTC" },
+          error: "fetching the release index: dial tcp: lookup releases.example: no such host",
+          checked: "2027-03-01T12:00:00Z",
+          steps: [],
+        },
+      },
+    };
+    const calls = fakeServer(routes);
+    const user = userEvent.setup({ delay: null });
+    render(<ApplianceUpgrades />);
+    await expect(screen.findByText("Check failed")).resolves.toBeInTheDocument();
+    expect(screen.getByText(/^Checked /u)).toBeInTheDocument();
+    expect(screen.getByText(/no such host/u)).toBeInTheDocument();
+    routes["GET /api/appliance/upgrades"] = upgrades({ policy: "off", hour: 3, timeZone: "UTC" });
+    const before = calls.filter((c) => c.key === "GET /api/appliance/upgrades").length;
+    await user.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.key === "GET /api/appliance/upgrades").length).toBeGreaterThan(before),
+    );
+    await expect(screen.findByRole("button", { name: "Upgrade to 0.2.0" })).resolves.toBeInTheDocument();
+  });
+
+  it("names the steps of an upgrade under way, with the one it is in", async () => {
+    fakeServer({
+      "GET /api/appliance/upgrades": {
+        body: {
+          version: "0.1.0",
+          available: ["0.2.0"],
+          settings: { policy: "off", hour: 3, timeZone: "UTC" },
+          steps: ["Downloading", "Verifying", "Installing", "Restarting"],
+          status: { state: "updating", from: "0.1.0", to: "0.2.0", time: "2027-03-01T12:00:00Z", step: "Verifying" },
+        },
+      },
+    });
+    render(<ApplianceUpgrades />);
+    await expect(screen.findByText("Upgrading to 0.2.0")).resolves.toBeInTheDocument();
+    const steps = within(screen.getByRole("list", { name: "Upgrade steps" })).getAllByRole("listitem");
+    expect(steps.map((s) => s.className)).toStrictEqual([
+      "stage stage-done",
+      "stage stage-running",
+      "stage stage-waiting",
+      "stage stage-waiting",
+    ]);
   });
 });

@@ -45,7 +45,7 @@ const administrationPage = (setup: unknown): Record<string, Route> => ({
 
 describe("the management cluster behind the appliance", () => {
   it("says so and upgrades it with the passphrase, saying what changes", async () => {
-    window.history.replaceState(null, "", "/administration");
+    window.history.replaceState(null, "", "/administration/management");
     const calls = fakeServer({
       ...administrationPage({
         appliance: true,
@@ -64,12 +64,12 @@ describe("the management cluster behind the appliance", () => {
     render(<App />);
 
     await expect(
-      screen.findByText("Management cluster upgrade: 0.1.0 to 0.2.0", { exact: false }),
+      screen.findByText("The management cluster runs 0.1.0. 0.2.0 is ready.", { exact: false }),
     ).resolves.toBeInTheDocument();
     expect(screen.getByText("Kubehenge 0.1.0")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Upgrade…" }));
     const dialog = within(screen.getByRole("dialog", { name: "Upgrade management cluster" }));
-    expect(dialog.getByRole("row", { name: "Component 0.1.0 0.2.0" })).toBeInTheDocument();
+    expect(dialog.getByRole("row", { name: "Component Now After" })).toBeInTheDocument();
     const talos = dialog.getByRole("row", { name: "Talos v1.14.4 v1.15.0" });
     expect(talos).toBeInTheDocument();
     expect(dialog.getByRole("row", { name: "Cluster API v1.14.3 v1.15.0" })).toBeInTheDocument();
@@ -87,7 +87,7 @@ describe("the management cluster behind the appliance", () => {
   });
 
   it("says nothing while it runs what this appliance carries", async () => {
-    window.history.replaceState(null, "", "/administration");
+    window.history.replaceState(null, "", "/administration/management");
     fakeServer(
       administrationPage({
         appliance: true,
@@ -103,7 +103,7 @@ describe("the management cluster behind the appliance", () => {
   });
 
   it("tells of a failed automatic upgrade, and that it is tried again", async () => {
-    window.history.replaceState(null, "", "/administration");
+    window.history.replaceState(null, "", "/administration/management");
     const job = {
       user: "kubehenge-upgrader@pve",
       automatic: true,
@@ -119,11 +119,11 @@ describe("the management cluster behind the appliance", () => {
     );
     render(<App />);
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(/Automatic upgrade of .* failed\. It retries at the next upgrade hour\./u);
+    expect(alert).toHaveTextContent(/Automatic upgrade failed.*It retries at the next upgrade hour\./u);
     expect(alert).toHaveTextContent("tofu apply: exit status 1");
     // The notice at the top of the page says so too.
     expect(
-      screen.getByText(/Management cluster upgrade: 0\.1\.0 to 0\.2\.0\. Automatic upgrade failed\./u),
+      screen.getByText(/The management cluster runs 0\.1\.0\. 0\.2\.0 is ready\. The automatic upgrade failed\./u),
     ).toBeInTheDocument();
     // Upgrading by hand stays open meanwhile.
     expect(screen.getByRole("button", { name: "Upgrade…" })).toBeInTheDocument();
@@ -183,8 +183,8 @@ describe("automatic upgrades of the management cluster", () => {
       }),
     );
     await waitFor(() => expect(screen.getByLabelText("Management cluster")).toHaveValue("on"));
-    expect(screen.getByText(/Switched on .* by root@pam/u)).toBeInTheDocument();
-    expect(screen.getByText("Also writes VM templates on storage local")).toBeInTheDocument();
+    expect(screen.getByText(/On since .* by root@pam/u)).toBeInTheDocument();
+    expect(screen.getByText("Also writes VM templates on local.")).toBeInTheDocument();
     expect(screen.queryByLabelText("State passphrase")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Hour")).toBeInTheDocument();
 
@@ -262,7 +262,7 @@ describe("automatic upgrades of the management cluster", () => {
         <ApplianceUpgrades />
       </StatePassphrase>,
     );
-    await expect(screen.findByText("Its key is gone, as after a restore. Renew it.")).resolves.toBeInTheDocument();
+    await expect(screen.findByText("Its key is gone, as after a restore. Renew the key.")).resolves.toBeInTheDocument();
     expect(screen.getByLabelText("Management cluster")).toHaveValue("on");
     await user.click(screen.getByRole("button", { name: "Renew" }));
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("PUT /api/appliance/upgrades/management"));
@@ -273,7 +273,7 @@ describe("automatic upgrades of the management cluster", () => {
       "GET /api/appliance/upgrades": upgrades({ possible: false, on: false, user: "kubehenge-upgrader@pve" }),
     });
     render(<ApplianceUpgrades />);
-    await expect(screen.findByLabelText("Automatic upgrades")).resolves.toBeInTheDocument();
+    await expect(screen.findByLabelText("Kubehenge")).resolves.toBeInTheDocument();
     expect(screen.queryByLabelText("Management cluster")).not.toBeInTheDocument();
   });
 });

@@ -215,7 +215,7 @@ function Shell({
   const page = (
     <>
       {upgradedTo !== undefined && (
-        <output className="warning notice">
+        <output className="notice">
           Kubehenge upgraded to {upgradedTo}.{" "}
           <button type="button" onClick={() => window.location.reload()}>
             Reload
@@ -325,7 +325,7 @@ function ApplianceWarnings({
       {credentials && (
         <p className="warning" role="alert">
           Management cluster credentials {credentials.expired ? "expired" : "expire"} on {dateOnly(credentials.expires)}
-          . Apply the settings in <a href="/administration">Administration</a> to renew them.
+          . Apply the settings in <a href="/administration/management">Administration</a> to renew them.
         </p>
       )}
     </>
