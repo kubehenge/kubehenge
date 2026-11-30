@@ -370,12 +370,12 @@ func (b *builderFlags) add(cmd *cobra.Command) {
 	f.StringVar(&b.builder.Storage, "storage", "", "storage for the template's disk (default: the shared storage with the most room that takes disk images). A template on storage that is not shared can be cloned on its own node only")
 	f.StringVar(&b.builder.ISOStorage, "iso-storage", "", "storage for the cloud-init ISO while preparing an image, else the node's first ISO storage")
 	poolFlag(cmd, &b.builder.Pool, "pool the template is put in and looked for in, or empty to look in every pool")
-	f.StringVar(&b.builder.Bridge, "bridge", "vmbr0", "bridge for the VM that prepares an image")
-	f.IntVar(&b.builder.VLAN, "vlan", 0, "VLAN tag for the VM that prepares an image")
+	f.StringVar(&b.builder.Bridge, "bridge", "vmbr0", "bridge for the VM that writes a Talos image, the only build with a network")
+	f.IntVar(&b.builder.VLAN, "vlan", 0, "VLAN tag for the Talos build's VM")
 	f.StringVar(&b.vmIDRange, "vm-id-range", "", "VM IDs the template's VMs take, as start-end, both included (default: Proxmox VE's next free ID)")
-	f.StringVar(&b.address, "build-address", "", "static address with prefix for the VM that prepares an image, such as 192.0.2.50/24, else DHCP")
-	f.StringVar(&b.gateway, "build-gateway", "", "gateway for --build-address")
-	f.StringSliceVar(&b.dns, "build-dns", nil, "DNS servers for --build-address")
+	f.StringVar(&b.address, "build-address", "", "static address with prefix for the Talos build's VM, such as 192.0.2.50/24, else DHCP")
+	f.StringVar(&b.gateway, "build-gateway", "", "gateway for --build-address, Talos only")
+	f.StringSliceVar(&b.dns, "build-dns", nil, "DNS servers for --build-address, Talos only")
 	f.BoolVar(&b.builder.KeepOnFailure, "keep-on-failure", false, "leave the VM in place when preparing an image fails")
 	f.StringVar(&b.builder.Hardware.CPUType, "cpu-type", "", "QEMU CPU type of the template, which its clones keep. host gives them the node's own CPU (default: the newest build's, else the least its node OS runs on, "+templates.DefaultCPUType+" for most)")
 	for _, o := range b.options() {
@@ -503,8 +503,8 @@ func newTemplateCreateCommand(conn *pve.Config) *cobra.Command {
 		Long: `Create the template for a distribution on a Proxmox VE node, unless it exists.
 
 Talos templates are baked from Sidero's imager, installer base and QEMU guest agent, each pinned by
-digest, and need the build VM's network as the others do. RKE2, k3s and kubeadm templates are built
-from a node OS (--node-os) and its packages alone. They carry cloud-init, the QEMU guest agent and
+digest, and need the build VM's network. RKE2, k3s and kubeadm templates are built from a node
+OS (--node-os) and its packages alone, which the appliance downloads and checks. They carry cloud-init, the QEMU guest agent and
 SELinux enforcing with the distribution's policy. kubeadm templates add containerd, the kubelet and
 kubeadm at one Kubernetes version. Every image and package is checked against its publisher's
 signature.
@@ -513,9 +513,10 @@ Node OS templates are built again for their updates. Each build is a template of
 with when it was made. Clusters move to a new build inside their upgrade windows. Without
 --new-build the newest build is kept when there is one.
 
-A template is made by a VM that boots a node OS's cloud image and builds the node from its
-packages, or for Talos writes the pinned image. That VM must reach the package repositories or
-registries, through DHCP or the --build-address network.
+A template is made by a VM that boots a node OS's cloud image and builds the node from the packages
+and images this command downloaded and checked, which the VM reads from a disk of its own. It has
+no network device. A Talos template's VM writes the pinned image and must reach the registries,
+through DHCP or the --build-address network.
 
 The API token is read from --token-file or KUBEHENGE_PROXMOX_TOKEN.`,
 		Args:      argsSay(cobra.ExactArgs(1), distributionArg),

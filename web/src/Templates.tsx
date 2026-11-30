@@ -381,8 +381,19 @@ export function buildRequest(f: BuildForm): TemplateRequest {
     node: f.node,
     storage: f.storage,
     importStorage: f.importStorage,
-    bridge: f.bridge,
   };
+  // Only a Talos build has a network; the others are built offline.
+  if (f.distribution === "talos") {
+    req.bridge = f.bridge;
+    if (f.vlan) {
+      req.vlan = Number(f.vlan);
+    }
+    if (f.buildAddress.trim()) {
+      req.buildAddress = f.buildAddress.trim();
+      req.buildGateway = f.buildGateway.trim();
+      req.buildDNS = list(f.buildDNS);
+    }
+  }
   if (f.cpuType.trim()) {
     req.cpuType = f.cpuType.trim();
   }
@@ -400,16 +411,8 @@ export function buildRequest(f: BuildForm): TemplateRequest {
   } else if (f.nodeOS) {
     req.nodeOS = f.nodeOS;
   }
-  if (f.vlan) {
-    req.vlan = Number(f.vlan);
-  }
   if (f.isoStorage) {
     req.isoStorage = f.isoStorage;
-  }
-  if (f.buildAddress.trim()) {
-    req.buildAddress = f.buildAddress.trim();
-    req.buildGateway = f.buildGateway.trim();
-    req.buildDNS = list(f.buildDNS);
   }
   return req;
 }
@@ -432,11 +435,14 @@ export function buildProblems(f: BuildForm): Partial<Record<keyof BuildForm, str
   if (!f.importStorage) {
     p.importStorage = "Choose a storage";
   }
-  if (!f.bridge) {
+  if (f.distribution === "talos" && !f.bridge) {
     p.bridge = "Choose a bridge";
   }
   if (f.cpuType.trim() && !cpuTypePattern.test(f.cpuType.trim())) {
     p.cpuType = "Enter a CPU type such as host or x86-64-v3";
+  }
+  if (f.distribution !== "talos") {
+    return p;
   }
   if (f.vlan && !isVLAN(f.vlan)) {
     p.vlan = "A whole number from 1 to 4094";
@@ -738,22 +744,31 @@ function BuildDialog({
           />
         )}
       </Field>
-      <Field label="Bridge" hint="Needs to reach the package repositories" error={shown("bridge")}>
-        {(id) => (
-          <Choice
-            id={id}
-            value={form.bridge}
-            options={bridgeNames}
-            labels={bridgeLabels}
-            onChoose={(v) => set("bridge", v)}
-          />
-        )}
-      </Field>
-      <Field label="VLAN tag" error={shown("vlan")}>
-        {(id) => (
-          <input id={id} inputMode="numeric" value={form.vlan} onChange={(e) => set("vlan", e.target.value.trim())} />
-        )}
-      </Field>
+      {form.distribution === "talos" && (
+        <>
+          <Field label="Bridge" hint="Needs to reach the registries" error={shown("bridge")}>
+            {(id) => (
+              <Choice
+                id={id}
+                value={form.bridge}
+                options={bridgeNames}
+                labels={bridgeLabels}
+                onChoose={(v) => set("bridge", v)}
+              />
+            )}
+          </Field>
+          <Field label="VLAN tag" error={shown("vlan")}>
+            {(id) => (
+              <input
+                id={id}
+                inputMode="numeric"
+                value={form.vlan}
+                onChange={(e) => set("vlan", e.target.value.trim())}
+              />
+            )}
+          </Field>
+        </>
+      )}
       <details className="advanced">
         <summary>Hardware</summary>
         <Field label="CPU type" hint="Empty keeps the newest build's" error={shown("cpuType")}>
@@ -780,18 +795,20 @@ function BuildDialog({
           </Field>
         ))}
       </details>
-      <details className="advanced">
-        <summary>Static address</summary>
-        <Field label="Address" hint="Such as 192.0.2.50/24" error={shown("buildAddress")}>
-          {(id) => <input id={id} value={form.buildAddress} onChange={(e) => set("buildAddress", e.target.value)} />}
-        </Field>
-        <Field label="Gateway">
-          {(id) => <input id={id} value={form.buildGateway} onChange={(e) => set("buildGateway", e.target.value)} />}
-        </Field>
-        <Field label="DNS servers" hint="Separated by commas">
-          {(id) => <input id={id} value={form.buildDNS} onChange={(e) => set("buildDNS", e.target.value)} />}
-        </Field>
-      </details>
+      {form.distribution === "talos" && (
+        <details className="advanced">
+          <summary>Static address</summary>
+          <Field label="Address" hint="Such as 192.0.2.50/24" error={shown("buildAddress")}>
+            {(id) => <input id={id} value={form.buildAddress} onChange={(e) => set("buildAddress", e.target.value)} />}
+          </Field>
+          <Field label="Gateway">
+            {(id) => <input id={id} value={form.buildGateway} onChange={(e) => set("buildGateway", e.target.value)} />}
+          </Field>
+          <Field label="DNS servers" hint="Separated by commas">
+            {(id) => <input id={id} value={form.buildDNS} onChange={(e) => set("buildDNS", e.target.value)} />}
+          </Field>
+        </details>
+      )}
       <ErrorBox message={error} />
     </Dialog>
   );

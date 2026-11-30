@@ -1633,7 +1633,8 @@ export interface TemplateRequest {
   storage: string;
   importStorage: string;
   isoStorage?: string;
-  bridge: string;
+  /** Only a Talos build has a network: bridge, VLAN and the static address. */
+  bridge?: string;
   vlan?: number;
   buildAddress?: string;
   buildGateway?: string;

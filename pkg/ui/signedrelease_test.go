@@ -37,7 +37,7 @@ func TestUnsignedKubernetesReleaseIsRefusedBeforeItsBuild(t *testing.T) {
 	}
 	a := h.browser()
 	a.signIn("admin@pve")
-	rec := a.do("POST", "/api/templates", `{"distribution":"kubeadm","kubernetesVersion":"v1.35.0","node":"pve1","storage":"ceph","importStorage":"local","bridge":"vmbr0"}`)
+	rec := a.do("POST", "/api/templates", `{"distribution":"kubeadm","kubernetesVersion":"v1.35.0","node":"pve1","storage":"ceph","importStorage":"local"}`)
 	expect(t, rec, http.StatusUnprocessableEntity)
 	if !strings.Contains(rec.Body.String(), "v1.35.0 has no signature of Kubernetes' release") {
 		t.Errorf("build: %s", rec.Body)

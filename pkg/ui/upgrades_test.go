@@ -479,7 +479,7 @@ func TestSetupAndRemovalWaitForTheRunningJob(t *testing.T) {
 	}
 	a := h.browser()
 	a.signIn("admin@pve")
-	expect(t, a.do("POST", "/api/templates", `{"distribution":"rke2","node":"pve1","storage":"ceph","importStorage":"local","bridge":"vmbr0"}`), http.StatusAccepted)
+	expect(t, a.do("POST", "/api/templates", `{"distribution":"rke2","node":"pve1","storage":"ceph","importStorage":"local"}`), http.StatusAccepted)
 	// The build ends, and records itself in the appliance's folder, before the test's folder goes.
 	defer func() {
 		close(built)
