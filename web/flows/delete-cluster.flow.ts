@@ -4,6 +4,7 @@ test("deletes a cluster once its name is typed", async ({ page, problems }) => {
   problems.allow("403 DELETE /api/clusters/clusters/web");
   await page.goto("/clusters/clusters/web");
 
+  await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Delete cluster web" });
   await expect(dialog.getByText("Deletes its machines and persistent volumes")).toBeVisible();

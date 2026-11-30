@@ -28,12 +28,13 @@ async function variables(page: Page): Promise<Record<string, unknown>> {
 
 test("turns Istio on and discards the change", async ({ page, problems }) => {
   await page.goto("/clusters/clusters/web/options");
-  const istio = page.getByRole("switch", { name: "Istio" });
-  await expect(istio).not.toBeChecked();
+  const turnOn = page.getByRole("button", { name: "Turn on Istio" });
+  await expect(turnOn).toBeVisible();
 
   const plan = sent(page, "POST", "/api/clusters/clusters/web/plan");
-  await istio.click();
+  await turnOn.click();
   expect(await written(plan)).toEqual({ variables: { istio: { enabled: true } } });
+  await expect(page.getByRole("button", { name: "Turn off Istio" })).toBeVisible();
   await expect(staged(page).getByText("1 change in the plan")).toBeVisible();
   await expect(staged(page).getByText("Istio: Off to On, ambient mode")).toBeVisible();
 
@@ -43,7 +44,7 @@ test("turns Istio on and discards the change", async ({ page, problems }) => {
   await staged(page).getByRole("button", { name: "Discard" }).click();
   await page.getByRole("dialog", { name: "Discard plan" }).getByRole("button", { name: "Discard plan" }).click();
   await expect(staged(page)).toBeHidden();
-  await expect(istio).not.toBeChecked();
+  await expect(turnOn).toBeVisible();
 });
 
 test("turns certificates on through Add to plan", async ({ page, problems }) => {
