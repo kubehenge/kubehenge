@@ -72,7 +72,7 @@ func DatacenterProxy(data []byte) string {
 			return ""
 		}
 	}
-	m := regexp.MustCompile(`(?m)^http_proxy:\s*(.*\S)\s*$`).FindSubmatch(data)
+	m := regexp.MustCompile(`(?m)^http_proxy:[ \t]*(\S.*?)[ \t]*\r?$`).FindSubmatch(data)
 	if m == nil {
 		return ""
 	}

@@ -731,6 +731,68 @@ describe("setup", () => {
     expect(screen.getByRole("button", { name: "Network" })).toHaveAttribute("aria-current", "step");
   });
 
+  it("starts a node without a storage named local, and a bridge not named vmbr0, from what the node has", async () => {
+    const job = { user: "root@pam", started: new Date().toISOString(), state: "running", log: ["Applying"] };
+    const routes: Record<string, Route> = {
+      ...administrator,
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+      "POST /api/setup": () => {
+        routes["GET /api/setup"] = { body: { appliance: true, ready: false, allowed: true, job } };
+        return { status: 202, body: job };
+      },
+      "GET /api/proxmox/nodes": { body: [{ node: "pve1", online: true }] },
+      "GET /api/proxmox/storages": {
+        body: [
+          {
+            storage: "tank",
+            node: "pve1",
+            shared: false,
+            content: ["iso", "import", "images"],
+            avail: 90,
+            total: 100,
+            usable: true,
+          },
+        ],
+      },
+      "GET /api/proxmox/nodes/pve1/bridges": {
+        body: [
+          { bridge: "lan0", node: "pve1", vlanAware: true, usable: true, cidr: "192.0.2.5/24", gateway: "192.0.2.1" },
+        ],
+      },
+      "GET /api/proxmox/nodes/pve1/dns": { body: { servers: ["192.0.2.53"], search: "" } },
+    };
+    const calls = fakeServer(routes);
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+
+    // Proxmox VE's local storage is only where a first run starts, so with none it takes the one there is.
+    await waitFor(() => expect(screen.getByLabelText("VM disks")).toHaveValue("tank"));
+    expect(screen.getByLabelText("Talos image")).toHaveValue("tank");
+    expect(screen.getByLabelText("Cloud-init images")).toHaveValue("tank");
+    await next(user);
+    await waitFor(() => expect(screen.getByLabelText("Bridge")).toHaveValue("lan0"));
+    expect(screen.getByLabelText("Gateway")).toHaveValue("192.0.2.1");
+    await user.type(screen.getByLabelText("VLAN tag"), "30");
+    await user.type(screen.getByLabelText("Node addresses"), "192.0.2.11/24");
+    await user.type(screen.getByLabelText("API address"), "192.0.2.10");
+    await next(user);
+    await next(user);
+    await next(user);
+    await user.click(screen.getByRole("button", { name: "Create management cluster" }));
+    await waitFor(() => expect(calls.find((c) => c.key === "POST /api/setup")).toBeDefined());
+    expect(calls.find((c) => c.key === "POST /api/setup")?.body).toMatchObject({
+      settings: {
+        vmDatastore: "tank",
+        imageDatastore: "tank",
+        bootstrapDatastore: "tank",
+        bridge: "lan0",
+        vlan: 30,
+        workloadDatastores: ["tank"],
+        workloadBridges: ["lan0"],
+      },
+    });
+  });
+
   it("preselects up to three Proxmox VE nodes that answer", async () => {
     const others = ["pve2", "pve3", "pve4"];
     const routes: Record<string, Route> = {
