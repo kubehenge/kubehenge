@@ -74,7 +74,7 @@ describe("a cluster's placement", () => {
     expect(within(dialog).getByLabelText(/^pve3 \(not reachable\)$/u)).toBeDisabled();
     expect(
       within(dialog).getByTitle(
-        "HTTP 596: certificate verify failed. Run pvecm updatecerts --force on pve3, then restart pveproxy.",
+        "HTTP 596: certificate verify failed. Run pvecm updatecerts --force && systemctl restart pveproxy on pve3.",
       ),
     ).toBeInTheDocument();
     expect(save).toBeDisabled();

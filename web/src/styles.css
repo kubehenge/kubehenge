@@ -3831,6 +3831,12 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   .grid.stack-wide .use + .hint {
     white-space: nowrap;
   }
+
+  /* The nodes' requests wrap under their figures, so Kubelet and Up stay in the card. */
+  .grid.stack-wide.nodes-table td > .hint,
+  .grid.stack-wide.nodes-table .use + .hint {
+    white-space: normal;
+  }
 }
 
 /* A VM's use beside its figure: a line for the last hour's CPU, a bar for memory. The figure drops

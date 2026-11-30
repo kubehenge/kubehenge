@@ -149,6 +149,8 @@ type RebootAnswer struct {
 	Blocker string `json:"blocker,omitempty"`
 	// Note names a degraded cluster that does not hold this node back.
 	Note string `json:"note,omitempty"`
+	// Unknown is set for a node that does not answer, so that nothing can be said of it.
+	Unknown bool `json:"unknown,omitempty"`
 }
 
 // RebootReadiness is the answer for the whole cluster of hosts and for each node.
@@ -218,6 +220,20 @@ func ageWords(d time.Duration) string {
 		return "1 " + unit
 	}
 	return fmt.Sprintf("%d %ss", count, unit)
+}
+
+// Unanswering takes the nodes that do not answer out of the ready: nothing is known of what a
+// reboot of one would break, so none is ready, and nor is the whole.
+func (r *RebootReadiness) Unanswering(nodes []string) {
+	for i := range r.Nodes {
+		if !slices.Contains(nodes, r.Nodes[i].Node) {
+			continue
+		}
+		r.Nodes[i] = RebootAnswer{Node: r.Nodes[i].Node, Blocker: "It does not answer.", Unknown: true}
+		if r.Blocker == "" {
+			r.Ready, r.Blocker = false, "Proxmox VE node "+r.Nodes[i].Node+" does not answer."
+		}
+	}
 }
 
 // For picks the answer for one node. A node outside the cluster is refused.

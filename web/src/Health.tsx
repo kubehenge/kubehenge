@@ -3,6 +3,7 @@ import { useState, type JSX } from "react";
 import { api } from "./api";
 import { useClusterHealth, pollUnwell } from "./cluster-health";
 import { attentionFix } from "./cluster-paths";
+import { faultStep, withoutInstall, type FaultStep } from "./fault-steps";
 import { standing } from "./fleet";
 import { poolLabel } from "./pool-machine";
 import { Link } from "./router";
@@ -309,6 +310,25 @@ function healthChecksTile(h: ClusterHealth): Tile {
   };
 }
 
+// certificatesTile says whether any certificate runs out within the renewal window, which the controller
+// watches. A machine's certificates renew when the machine is replaced, on its own or at an upgrade.
+function certificatesTile(h: ClusterHealth): Tile {
+  const found = h.attention.find((a) => a.what === "Certificates expire" || a.what === "Renewing certificates");
+  const section = "nodes";
+  if (found === undefined) {
+    return {
+      section,
+      label: "Certificates",
+      value: "None expire in 60 days",
+      state: "ok",
+      detail: "A new machine renews its own",
+    };
+  }
+  return found.what === "Certificates expire"
+    ? { section, label: "Certificates", value: "Expire soon", state: "warning" }
+    : { section, label: "Certificates", value: "Renewing", state: "progress" };
+}
+
 function alertsTile(alerts: HealthSection<FiringAlert>): Tile {
   if (filled(alerts.error)) {
     return { section: "faults", label: "Alerts", ...notRead };
@@ -326,7 +346,15 @@ function alertsTile(alerts: HealthSection<FiringAlert>): Tile {
 
 // A stale reading is the last one shown once a later read failed or none answered in time.
 function Tiles({ health: h, stale }: { health: ClusterHealth; stale: boolean }): JSX.Element {
-  const tiles = [controlPlaneTile(h), workersTile(h), pressureTile(h), podsTile(h), addonsTile(h), healthChecksTile(h)];
+  const tiles = [
+    controlPlaneTile(h),
+    workersTile(h),
+    pressureTile(h),
+    podsTile(h),
+    addonsTile(h),
+    healthChecksTile(h),
+    certificatesTile(h),
+  ];
   if (h.alerts !== undefined) {
     tiles.push(alertsTile(h.alerts));
   }
@@ -430,6 +458,78 @@ function podButtons(pod: UnwellPod, { logs, headlamp }: PodActions): JSX.Element
   );
 }
 
+interface FaultCluster {
+  namespace: string;
+  name: string;
+}
+
+// FaultButtons are the buttons behind a fault's Fix: the place it is done, the pod's own and the way to accept it.
+function FaultButtons({
+  a,
+  fix,
+  step,
+  podActions,
+  cluster,
+}: {
+  a: Attention;
+  fix: { to: string } | undefined;
+  step: FaultStep | undefined;
+  podActions: JSX.Element | undefined;
+  cluster: FaultCluster;
+}): JSX.Element {
+  return (
+    <>
+      {fix !== undefined && <Link to={fix.to}>Open it</Link>}
+      {step?.link !== undefined && <Link to={step.link.to}>{step.link.label}</Link>}
+      {fix === undefined && step?.link === undefined && pageSections.has(a.section) && (
+        <a href={`#${anchor(a.section)}`}>Show it</a>
+      )}
+      {podActions}
+      {filled(a.accept) && <AcceptUpgrade cluster={cluster} version={a.accept} />}
+      {filled(a.docs) && (
+        <a href={a.docs} target="_blank" rel="noreferrer">
+          How to fix
+        </a>
+      )}
+    </>
+  );
+}
+
+// faultProblem is one attention item as the fault line shows it, with the buttons its fix opens.
+function faultProblem(
+  a: Attention,
+  pod: UnwellPod | undefined,
+  on: { actions: PodActions; cluster: FaultCluster },
+): Problem {
+  const { actions, cluster } = on;
+  const fix = attentionFix(cluster, a);
+  const podActions = pod === undefined ? undefined : podButtons(pod, actions);
+  const step = faultStep(cluster, a, pod);
+  const command = filled(a.command) ? a.command : step?.command;
+  const acts = [
+    command,
+    fix,
+    podActions,
+    step?.link,
+    filled(a.accept) ? a.accept : undefined,
+    filled(a.docs) ? a.docs : undefined,
+  ].some((x) => x !== undefined);
+  return {
+    key: `${a.section}/${a.what}/${a.message ?? ""}`,
+    severity: a.severity,
+    title: a.what,
+    detail: filled(a.message) ? withoutInstall(localDates(a.message)) : undefined,
+    remedy: (pod === undefined ? undefined : podRemedy[pod.reason]) ?? step?.remedy,
+    command,
+    acts,
+    actions:
+      acts || pageSections.has(a.section) ? (
+        <FaultButtons a={a} fix={fix} step={step} podActions={podActions} cluster={cluster} />
+      ) : undefined,
+    since: a.since,
+  };
+}
+
 // HealthFaults lists everything the cluster's read found wrong, once each, worst first, with what to do next.
 function HealthFaults({
   health: h,
@@ -441,40 +541,9 @@ function HealthFaults({
   cluster: { namespace: string; name: string };
 }): JSX.Element | null {
   const pods = new Map(h.pods.items.map((p) => [podKey(p), p]));
-  const problems: Problem[] = h.attention.map((a) => {
-    const fix = attentionFix(cluster, a);
-    const pod = a.pod === undefined ? undefined : pods.get(podKey(a.pod));
-    const podActions = pod === undefined ? undefined : podButtons(pod, actions);
-    const hasButtons =
-      fix !== undefined ||
-      pageSections.has(a.section) ||
-      podActions !== undefined ||
-      filled(a.accept) ||
-      filled(a.docs);
-    const buttons = (
-      <>
-        {fix !== undefined && <Link to={fix.to}>Open it</Link>}
-        {fix === undefined && pageSections.has(a.section) && <a href={`#${anchor(a.section)}`}>Show it</a>}
-        {podActions}
-        {filled(a.accept) && <AcceptUpgrade cluster={cluster} version={a.accept} />}
-        {filled(a.docs) && (
-          <a href={a.docs} target="_blank" rel="noreferrer">
-            How to fix
-          </a>
-        )}
-      </>
-    );
-    return {
-      key: `${a.section}/${a.what}/${a.message ?? ""}`,
-      severity: a.severity,
-      title: a.what,
-      detail: filled(a.message) ? localDates(a.message) : undefined,
-      remedy: pod === undefined ? undefined : podRemedy[pod.reason],
-      command: filled(a.command) ? a.command : undefined,
-      actions: hasButtons ? buttons : undefined,
-      since: a.since,
-    };
-  });
+  const problems = h.attention.map((a) =>
+    faultProblem(a, a.pod === undefined ? undefined : pods.get(podKey(a.pod)), { actions, cluster }),
+  );
   return (
     <div id={anchor("faults")}>
       <Faults problems={problems} label="Needs attention" />
@@ -652,8 +721,8 @@ function NodeRow({
       <td data-label="Pods" className="nowrap">
         {n.joined ? n.pods : ""}
       </td>
-      <td data-label="Kubelet" className="nowrap">
-        {n.kubelet ?? ""}
+      <td data-label="Kubelet">
+        <BreakableText text={n.kubelet ?? ""} />
       </td>
       <td data-label="Up" className="nowrap">
         {vm !== undefined && vm.status === "running" ? uptime(vm.uptime) : (vm?.status ?? "")}
@@ -679,7 +748,7 @@ function Nodes({ health: h }: { health: ClusterHealth }): JSX.Element {
           <Detail>{h.vms}</Detail>
         </div>
       )}
-      <table className="grid stack-wide">
+      <table className="grid stack-wide nodes-table">
         <thead>
           <tr>
             <th>Name</th>

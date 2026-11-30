@@ -398,11 +398,11 @@ export function abnormal(type: string, status: string): boolean {
 }
 
 /**
- * BreakableText is a label or taint that may wrap after each `=`, `:` and `/` and nowhere else, so a
+ * BreakableText is a label, taint or version that may wrap after each `=`, `:`, `/` and `+` and nowhere else, so a
  * narrow cell breaks "dedicated:PreferNoSchedule" at the colon and not in the middle of a word.
  */
 export function BreakableText({ text }: { text: string }): JSX.Element {
-  const parts = text.split(/(?<=[=:/])/u);
+  const parts = text.split(/(?<=[=:/+])/u);
   return (
     <>
       {parts.map((part, i) => (
@@ -434,6 +434,10 @@ export interface Problem {
   remedy?: string | undefined;
   command?: string | undefined;
   actions?: ReactNode;
+  /** Whether the steps hold a button or a link that does the fix. A command always does. */
+  acts?: boolean;
+  /** What the fault touches, in its line: the clusters on a host that fails. */
+  scope?: ReactNode;
   /** When it began, as a time. */
   since?: string | undefined;
 }
@@ -453,6 +457,7 @@ function Fault({ p }: { p: Problem }): JSX.Element {
     <li className={`problem problem-${p.severity}`}>
       <div className="fault-line">
         <Status state={p.severity} text={p.title} />
+        {p.scope}
         {filled(p.detail) && !open && <span className="fault-cause muted">{firstSentence(plain(p.detail))}</span>}
         {filled(p.since) && (
           <span className="fault-since muted" title={dateTime(p.since)}>
@@ -467,7 +472,7 @@ function Fault({ p }: { p: Problem }): JSX.Element {
             aria-controls={id}
             onClick={() => setOpen(!open)}
           >
-            Fix
+            {p.command !== undefined || p.acts === true ? "Fix" : "Details"}
           </button>
         )}
       </div>
