@@ -97,7 +97,7 @@ func (j *Job) view() *JobView {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	shown := j.log[max(0, len(j.log)-shownLines):]
-	v := &JobView{User: j.User, Automatic: j.Automatic, Kind: j.Kind, Started: j.Started, Finished: j.Finished, State: j.State, Error: j.Error, Stale: j.Stale, Request: j.Request, Log: append([]string{}, shown...)}
+	v := &JobView{User: j.User, Automatic: j.Automatic, Kind: j.Kind, Started: j.Started, Finished: j.Finished, State: j.State, Error: j.Error, Stale: j.Stale, Request: j.Request, Log: append([]string{}, shown...), Stages: stagesOf(j.Kind, j.State, j.log)}
 	if len(shown) < len(j.log) {
 		v.Lines = len(j.log)
 	}
@@ -121,6 +121,8 @@ type JobView struct {
 	Log     []string        `json:"log"`
 	// Lines is how many lines the log has in all, where Log holds only the last of them.
 	Lines int `json:"lines,omitempty"`
+	// Stages are the named parts of an apply or a removal and where each stands.
+	Stages []JobStage `json:"stages,omitempty"`
 }
 
 // shownLines is how much of a job's log its view carries: the interface polls it every few seconds

@@ -92,6 +92,9 @@ func TestApplianceUpgrades(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || strings.Join(v.Available, ",") != "0.1.4,0.2.0,0.3.0" || v.Settings.Policy != release.PolicyOff {
 		t.Fatalf("view = %s", rec.Body)
 	}
+	if !v.Checked.Equal(h.clock) || len(v.Steps) != len(appliance.UpdateSteps) {
+		t.Fatalf("the view says it checked at %v with steps %v, want %v", v.Checked, v.Steps, h.clock)
+	}
 
 	expect(t, a.do("POST", "/api/appliance/upgrades", `{"version":"0.1.0"}`), http.StatusUnprocessableEntity)
 	expect(t, a.do("POST", "/api/appliance/upgrades", `{"version":"0.9.0"}`), http.StatusUnprocessableEntity)
