@@ -62,14 +62,19 @@ describe("a page that starts a schedule", () => {
     const user = userEvent.setup({ delay: null });
     fakeServer({ "GET /api/classes": { body: classes } });
     const close = vi.fn<() => void>();
-    const startedIn = async (dialog: JSX.Element, switchOn: string): Promise<void> => {
+    const startedIn = async (dialog: JSX.Element, opened: () => Promise<unknown>): Promise<void> => {
       const { unmount } = render(dialog);
-      await user.click(await screen.findByLabelText(switchOn));
+      await opened();
       expect(screen.getByLabelText("Time zone")).toHaveValue(siteZone);
       unmount();
     };
-    await startedIn(<EtcdSnapshotsDialog cluster={cluster} onClose={close} />, "Take etcd snapshots");
-    await startedIn(<BackupsDialog cluster={cluster} onClose={close} />, "Back up with Velero");
+    await startedIn(<EtcdSnapshotsDialog cluster={cluster} onClose={close} />, async () => {
+      await user.click(await screen.findByLabelText("Take etcd snapshots"));
+    });
+    // Backups start ticked where the class offers a target.
+    await startedIn(<BackupsDialog cluster={cluster} onClose={close} />, () =>
+      screen.findByLabelText("Back up with Velero"),
+    );
     const off = { ...cluster, variables: { upgrades: { mode: "off", nodeImages: false } } };
     render(<UpgradesDialog cluster={off} onClose={close} />);
     await expect(screen.findByLabelText("Upgrade automatically")).resolves.toBeInTheDocument();

@@ -832,10 +832,10 @@ const richer: Record<string, Route> = {
   "GET /api/clusters/default/gone/activity?days=7": { body: activity },
   "GET /api/talos/releases": {
     body: {
-      templates: ["v1.12.0", "v1.11.0"],
-      releases: ["v1.12.0", "v1.11.0"],
+      templates: ["v1.13.0", "v1.12.0", "v1.11.0"],
+      releases: ["v1.13.0", "v1.12.0", "v1.11.0"],
       default: "v1.11.0",
-      kubernetes: { "v1.12.0": ["1.35", "1.36"], "v1.11.0": ["1.34", "1.35", "1.36"] },
+      kubernetes: { "v1.13.0": ["1.36"], "v1.12.0": ["1.35", "1.36"], "v1.11.0": ["1.34", "1.35", "1.36"] },
     },
   },
   "GET /api/versions/talos": { body: { versions: ["v1.36.1"], stable: "v1.36.1" } },

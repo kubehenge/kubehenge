@@ -40,7 +40,7 @@ function openOptions(storages: Route): void {
 }
 
 describe("an option row whose own read has not answered", () => {
-  it("shows the HA row's failed storages read with a retry, then the switch once it answers", async () => {
+  it("shows the HA row's failed storages read with a retry, then the button once it answers", async () => {
     const storages: Route = { ...unreadable };
     openOptions(storages);
     const row = await screen.findByRole("row", { name: /^Proxmox VE HA/u });
@@ -48,7 +48,7 @@ describe("an option row whose own read has not answered", () => {
     Object.assign(storages, { status: 200, body: [{ storage: "ceph", shared: true }] });
     const user = userEvent.setup({ delay: null });
     await user.click(within(row).getByRole("button", { name: "Try now" }));
-    await expect(screen.findByRole("switch", { name: "Proxmox VE HA" })).resolves.toBeInTheDocument();
+    await expect(screen.findByRole("button", { name: "Turn off Proxmox VE HA" })).resolves.toBeInTheDocument();
   });
 
   it("shows the HA and CSI rows' loading look while the storages are read", async () => {
@@ -57,7 +57,7 @@ describe("an option row whose own read has not answered", () => {
     expect(within(ha).getByText("Loading…")).toBeInTheDocument();
     const csi = screen.getByRole("row", { name: /^CSI plugin/u });
     expect(within(csi).getByText("Loading…")).toBeInTheDocument();
-    expect(screen.queryByRole("switch", { name: "Proxmox VE HA" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Turn o\w+ Proxmox VE HA/u })).not.toBeInTheDocument();
   });
 
   it("shows the CSI row's failed storages read with a retry", async () => {

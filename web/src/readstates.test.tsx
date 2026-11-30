@@ -132,10 +132,12 @@ describe("a read that failed or has not answered", () => {
     fakeServer(routes);
     render(<EtcdSnapshotsView cluster={web} can onEdit={vi.fn<() => void>()} />);
     const take = await screen.findByRole("button", { name: "Take snapshot" });
-    expect(take).toBeEnabled();
+    expect(take).not.toHaveAttribute("aria-disabled");
     routes["GET /api/clusters/default/web/etcd-snapshots"] = unreadable;
     await readAgain();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Take snapshot" })).toBeDisabled());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Take snapshot" })).toHaveAttribute("aria-disabled", "true"),
+    );
     expect(screen.getByText("Snapshots not read.")).toBeInTheDocument();
   });
 

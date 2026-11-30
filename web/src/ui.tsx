@@ -944,6 +944,46 @@ export function timeZones(current: string): string[] {
   return [...new Set(["UTC", current, ...Intl.supportedValuesOf("timeZone")])];
 }
 
+/** zoneProblem is what is wrong with a time zone typed in, which only a name from the list is. */
+export const zoneProblem = (zone: string): string | undefined =>
+  timeZones("").includes(zone.trim()) ? undefined : "Choose a time zone from the list";
+
+/** ZoneField is the one time zone control: type to search the list, and only a name from it is accepted. */
+export function ZoneField({
+  value,
+  onChange,
+  error,
+}: {
+  value: string;
+  onChange: (zone: string) => void;
+  error?: string | undefined;
+}): JSX.Element {
+  const listId = useId();
+  return (
+    <>
+      <Field label="Time zone" error={error ?? zoneProblem(value)}>
+        {(id) => (
+          <input
+            id={id}
+            list={listId}
+            autoComplete="off"
+            spellCheck={false}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+          />
+        )}
+      </Field>
+      <datalist id={listId}>
+        {timeZones(value).map((z) => (
+          <option key={z} value={z}>
+            {z}
+          </option>
+        ))}
+      </datalist>
+    </>
+  );
+}
+
 const weekdayNames: Record<string, string> = {
   Mon: "Monday",
   Tue: "Tuesday",

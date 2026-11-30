@@ -638,6 +638,15 @@ func (f *demoFleet) add(d *demoCluster, vmid *int) error {
 	for _, a := range d.AddOns {
 		f.objects = append(f.objects, demoAddOn(d, a, f.data.AddOns[a], created))
 	}
+	if slices.Contains(d.AddOns, "backups") {
+		// The access key of a cluster whose backups run, so that its Options show it as set.
+		f.objects = append(f.objects, &corev1.Secret{
+			Namespace: demoNamespace, Name: provisioner.CredentialName(d.Name, "backup"), Type: provisioner.CredentialType,
+			Labels:      map[string]string{provisioner.CredentialLabel: "backup"},
+			Annotations: map[string]string{provisioner.CredentialSetBy: "demo@pve", provisioner.CredentialSetAt: created.Format(time.RFC3339)},
+			Data:        map[string][]byte{"value": []byte("demo")},
+		})
+	}
 	if d.NodeCustomisation != nil {
 		var n provisioner.NodeCustomisation
 		if err := json.Unmarshal(d.NodeCustomisation, &n); err != nil {

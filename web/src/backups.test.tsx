@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
 import { namespaceProblem, newRestoreFields, restoreProblems, restoreRequest, restoreScope } from "./backup-runs";
-import { backupsText, scheduleProblem, scheduleText } from "./Backups";
+import { backupsText, dailyTime, scheduleProblem, scheduleText } from "./Backups";
 import { fieldProblems, newForm, pendingCredentials, request, summary, withBackupChoices } from "./create-form";
 import { applyStaged, fakeServer } from "./fake-server";
 import type { ClusterBackups, ClusterClass, RestoreRun } from "./types";
@@ -219,11 +219,12 @@ describe("a cluster's backups", () => {
 
     await user.click(await screen.findByRole("button", { name: "Edit backups" }));
     const dialog = screen.getByRole("dialog", { name: "Set up backups" });
-    await user.click(within(dialog).getByLabelText("Back up with Velero"));
+    expect(within(dialog).getByLabelText("Back up with Velero")).toBeChecked();
     expect(within(dialog).getByText("Choose a target")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
     await user.selectOptions(within(dialog).getByLabelText("Target"), "store");
-    expect(within(dialog).getByLabelText("Schedule")).toHaveValue("0 2 * * *");
+    expect(within(dialog).getByLabelText("Schedule")).toHaveValue("daily");
+    expect(within(dialog).getByLabelText("Time")).toHaveValue("02:00");
     expect(within(dialog).queryByLabelText("Cron schedule")).not.toBeInTheDocument();
     await user.selectOptions(within(dialog).getByLabelText("Schedule"), "Custom");
     const schedule = within(dialog).getByLabelText("Cron schedule");
@@ -274,7 +275,7 @@ describe("a cluster's backups", () => {
     const scheduled = screen.getByRole("row", { name: /^velero-scheduled-\d+ Scheduled, .*By the schedule/u });
     expect(scheduled).toHaveTextContent("By the schedule");
     expect(scheduled).toHaveTextContent("2 warnings.");
-    expect(screen.getByRole("button", { name: "Restore kubehenge-abcde" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Restore kubehenge-abcde" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByText("1 of 2 volumes, 1.0 KiB of 4.0 KiB")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Back up now" }));
@@ -308,10 +309,10 @@ describe("a cluster's backups", () => {
       screen.findByText(/Restoring needs Sys.Modify on pool kubehenge\/clusters.web/u),
     ).resolves.toBeInTheDocument();
     expect(screen.getByText("Setting up Velero.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Back up now" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Back up now" })).toHaveAttribute("aria-disabled", "true");
   });
 
-  it("are deleted once the backup's name is typed", async () => {
+  it("are deleted once confirmed", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web/backups");
     const deletion = `DELETE /api/clusters/clusters/web/backups/${scheduledBackup}`;
     const calls = fakeServer({
@@ -325,15 +326,10 @@ describe("a cluster's backups", () => {
 
     const remove = await screen.findByRole("button", { name: `Delete ${scheduledBackup}` });
     // One still running is Velero's to finish first.
-    expect(screen.getByRole("button", { name: "Delete kubehenge-abcde" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete kubehenge-abcde" })).toHaveAttribute("aria-disabled", "true");
     await user.click(remove);
     const dialog = screen.getByRole("dialog", { name: `Delete ${scheduledBackup}` });
-    const confirm = within(dialog).getByRole("button", { name: "Delete backup" });
-    expect(confirm).toBeDisabled();
-    await user.type(within(dialog).getByLabelText("Confirm name"), scheduledBackup.slice(0, -1));
-    expect(confirm).toBeDisabled();
-    await user.type(within(dialog).getByLabelText("Confirm name"), "0");
-    await user.click(confirm);
+    await user.click(within(dialog).getByRole("button", { name: "Delete backup" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(calls.findLast((c) => c.key === deletion)?.body).toStrictEqual({ confirm: scheduledBackup });
   });
@@ -390,7 +386,10 @@ describe("a cluster's backups", () => {
     const deleting = screen.getByRole("row", { name: /^velero-scheduled-\d+ Scheduled, .*Deleting/u });
     expect(deleting).toHaveTextContent("Deleting");
     expect(deleting).toHaveTextContent("Not deleted: the target refused.");
-    expect(within(deleting).getByRole("button", { name: `Delete ${scheduledBackup}` })).toBeDisabled();
+    expect(within(deleting).getByRole("button", { name: `Delete ${scheduledBackup}` })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
 
     const restore = screen.getByRole("row", { name: /^velero-scheduled-20261021013000 shop/u });
     expect(restore).toHaveTextContent("shop; without volume data");
@@ -438,10 +437,10 @@ describe("a cluster's backups", () => {
 
     // Without the data the pods stay out, which the server would refuse to restore.
     await user.click(within(dialog).getByText("Limit by type"));
-    await user.type(within(dialog).getByLabelText("Only these types"), "deployments pods");
-    await user.click(within(dialog).getByRole("button", { name: "Restore" }));
-    expect(within(dialog).getByText("Without the volumes' data, the pods stay out.")).toBeInTheDocument();
-    await user.clear(within(dialog).getByLabelText("Only these types"));
+    const only = within(dialog).getByRole("group", { name: "Only these types" });
+    await user.click(within(only).getByLabelText("deployments"));
+    expect(within(only).getByLabelText("deployments")).toBeChecked();
+    await user.click(within(only).getByLabelText("deployments"));
     await user.type(within(dialog).getByLabelText("Skip namespaces"), "logs");
     await user.click(within(dialog).getByRole("button", { name: "Restore" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -497,5 +496,16 @@ describe("a restore's choices", () => {
         volumeData: true,
       }),
     ).toBe("Every namespace but logs; only deployments; without secrets");
+  });
+});
+
+describe("a daily backup's time", () => {
+  it("is read from a cron line that runs once a day", () => {
+    expect(dailyTime("0 2 * * *")).toBe("02:00");
+    expect(dailyTime("30 14 * * *")).toBe("14:30");
+    expect(dailyTime("0 */12 * * *")).toBeUndefined();
+    expect(dailyTime("0 2 * * 0")).toBeUndefined();
+    expect(dailyTime("61 2 * * *")).toBeUndefined();
+    expect(dailyTime("0 24 * * *")).toBeUndefined();
   });
 });
