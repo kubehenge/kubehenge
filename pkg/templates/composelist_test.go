@@ -128,6 +128,7 @@ func TestComposePackagesFromImage(t *testing.T) {
 			composeDir + "standard/extra.yaml":           "packages:\n  - sssd-client sssd-ad\npackages-x86_64:\n  - irqbalance\npackages-aarch64:\n  - arm-only\n",
 			"usr/libexec/bootc-base-imagectl":            "#!/usr/bin/python3\n",
 			"usr/share/doc/unrelated/should-not-be-kept": "x",
+			composeDir + "../../../../../../escape.yaml": "x",
 		}))
 	img, err := g.image(context.Background(), ref)
 	if err != nil {
@@ -139,6 +140,11 @@ func TestComposePackagesFromImage(t *testing.T) {
 	}
 	if _, ok := files["usr/share/doc/unrelated/should-not-be-kept"]; ok {
 		t.Error("a file nobody asked for was kept")
+	}
+	for name := range files {
+		if strings.Contains(name, "escape") {
+			t.Errorf("a file outside the image was kept: %s", name)
+		}
 	}
 	if got := string(files["usr/libexec/bootc-base-imagectl"].Data); got != "#!/usr/bin/python3\n" {
 		t.Errorf("the compose script is %q", got)

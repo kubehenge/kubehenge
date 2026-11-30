@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 
 	"github.com/klauspost/compress/zstd"
@@ -95,6 +96,10 @@ func (g *registry) layerFiles(ctx context.Context, img *image, layer descriptor,
 			return fmt.Errorf("%s: layer %s: %w", img.ref, layer.Digest, err)
 		}
 		name := strings.TrimPrefix(h.Name, "./")
+		// The names become paths on the medium, so one that climbs out of the image is skipped.
+		if !filepath.IsLocal(name) {
+			continue
+		}
 		switch {
 		case h.Typeflag == tar.TypeLink && wanted(name, prefixes):
 			links[name] = strings.TrimPrefix(h.Linkname, "./")
