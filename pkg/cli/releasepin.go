@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"k8s.io/client-go/tools/clientcmd"
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
@@ -20,10 +21,19 @@ const pinFetchTimeout = time.Minute
 // defaultClassNamespace is where the chart puts Kubehenge's ClusterClasses and the pins.
 const defaultClassNamespace = "kubehenge-system"
 
+// managementConfigError names the next step where no kubeconfig is set, in place of client-go's advice
+// to set KUBERNETES_MASTER.
+func managementConfigError(err error) error {
+	if clientcmd.IsEmptyConfig(err) {
+		return errors.New("no kubeconfig for the management cluster: set KUBECONFIG to its file, then run this again")
+	}
+	return fmt.Errorf("the management cluster's API (KUBECONFIG): %w", err)
+}
+
 func pinStoreFor(namespace string) (*provisioner.PinStore, error) {
 	cfg, err := ctrl.GetConfig()
 	if err != nil {
-		return nil, fmt.Errorf("the management cluster's API (KUBECONFIG): %w", err)
+		return nil, managementConfigError(err)
 	}
 	kube, err := managementKube(cfg)
 	if err != nil {

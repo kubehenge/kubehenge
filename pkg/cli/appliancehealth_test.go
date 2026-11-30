@@ -253,3 +253,16 @@ func TestHealthJSONPrintsOneObject(t *testing.T) { //nolint:paralleltest // stan
 		t.Errorf("failed verdict %+v", v)
 	}
 }
+
+func TestHealthOffTheApplianceSaysWhere(t *testing.T) {
+	t.Parallel()
+	o := &applianceOptions{}
+	cmd := o.healthCommand()
+	cmd.SilenceErrors, cmd.SilenceUsage = true, true
+	cmd.SetContext(t.Context())
+	cmd.SetArgs([]string{"--cert", filepath.Join(t.TempDir(), "none.crt")})
+	err := cmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "run this in the appliance") {
+		t.Errorf("err = %v", err)
+	}
+}

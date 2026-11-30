@@ -6,7 +6,34 @@ import { changeLines, effects, planRows, worstEffect } from "./plan-rows";
 import { keep, readKept, StagingContext, useStaging, type Staging } from "./staging-context";
 import type { ChangeRequest, Cluster, ClusterClass } from "./types";
 import { Dialog, ErrorBox, errorMessage } from "./ui";
-import { Accept, ChecksList, needsAccepting, risksOf, stillChecking, useChecks } from "./Upgrade";
+import { Accept, blocked, ChecksList, needsAccepting, risksOf, stillChecking, useChecks } from "./Upgrade";
+
+// The part of a request each planned setting comes from. Any other setting is a variable.
+const requestKeys = [
+  "version",
+  "controlPlaneReplicas",
+  "workerPools",
+  "pools",
+  "autoscaling",
+  "controlPlaneTimeouts",
+] as const;
+
+// without is the request with one planned setting taken out, or undefined when nothing is left.
+function without(req: ChangeRequest, setting: string): ChangeRequest | undefined {
+  const out: ChangeRequest = { ...req };
+  const key = requestKeys.find((k) => k === setting);
+  if (key === undefined) {
+    const { [setting]: _gone, ...rest } = out.variables ?? {};
+    if (Object.keys(rest).length === 0) {
+      delete out.variables;
+    } else {
+      out.variables = rest;
+    }
+  } else {
+    delete out[key];
+  }
+  return Object.keys(out).length === 0 ? undefined : out;
+}
 
 // mergedPools is two changes of pools as one: a pool's later change adds to its earlier one, and a
 // deletion ends both.
@@ -85,21 +112,26 @@ export function StagingProvider({
     onApplied();
     return true;
   };
+  const replan = async (all: ChangeRequest | undefined, generation: number): Promise<void> => {
+    setDropped(undefined);
+    if (all === undefined) {
+      replaceStaged(undefined);
+      return;
+    }
+    try {
+      const plan = await api.plan({ ...c, generation }, all);
+      replaceStaged(plan.changes.length === 0 ? undefined : { req: all, plan, generation });
+    } catch (err) {
+      outdated(err);
+      throw err;
+    }
+  };
   const staging: Staging = {
     staged,
     dropped,
-    stage: async (req) => {
-      const generation = staged?.generation ?? c.generation;
-      const all = merged(staged?.req ?? {}, req);
-      setDropped(undefined);
-      try {
-        const plan = await api.plan({ ...c, generation }, all);
-        replaceStaged(plan.changes.length === 0 ? undefined : { req: all, plan, generation });
-      } catch (err) {
-        outdated(err);
-        throw err;
-      }
-    },
+    stage: (req) => replan(merged(staged?.req ?? {}, req), staged?.generation ?? c.generation),
+    remove: (setting) =>
+      staged === undefined ? Promise.resolve() : replan(without(staged.req, setting), staged.generation),
     discard: () => replaceStaged(undefined),
     apply: async () => {
       if (staged === undefined) {
@@ -124,6 +156,7 @@ export function StagingProvider({
 export function StagedBar({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
   const staging = useStaging();
   const [reviewing, setReviewing] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
   if (staging?.staged === undefined) {
     return <ErrorBox message={staging?.dropped} />;
   }
@@ -143,13 +176,38 @@ export function StagedBar({ cluster: c }: { cluster: Cluster }): JSX.Element | n
         <span className="staged-effect">{effects[worstEffect(changes)]}</span>
       </div>
       <div className="staged-actions">
-        <button type="button" onClick={() => staging.discard()}>
+        <button type="button" onClick={() => setDiscarding(true)}>
           Discard
         </button>
         <button type="button" className="primary" onClick={() => setReviewing(true)}>
           Review plan
         </button>
       </div>
+      {discarding && (
+        <Dialog
+          title="Discard plan"
+          onClose={() => setDiscarding(false)}
+          onSubmit={() => {
+            staging.discard();
+            setDiscarding(false);
+          }}
+          actions={
+            <>
+              <button type="button" onClick={() => setDiscarding(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="primary">
+                Discard plan
+              </button>
+            </>
+          }
+        >
+          <p>
+            {changes.length === 1 ? "The change is" : `All ${changes.length} changes are`} dropped and nothing is
+            applied.
+          </p>
+        </Dialog>
+      )}
       {reviewing && <PlanDialog cluster={c} staging={staging} onClose={() => setReviewing(false)} />}
     </section>
   );
@@ -189,9 +247,17 @@ function PlanDialog({
   const { plan } = staged;
   const answers = checks.map((ch) => `${ch.what}: ${ch.state} ${ch.text}`).join("\n");
   const accepted = acceptedFor === answers;
-  // Replacing nodes is a risk the admin confirms, whether or not a check found a problem.
-  const risky = needsAccepting(checks) || !["none", "scales"].includes(worstEffect(plan.changes));
-  const stopped = stillChecking(checks) || (risky && !accepted);
+  // Applying is the confirmation of the change itself. A tick is for a problem a check found.
+  const risky = needsAccepting(checks);
+  const stopped = stillChecking(checks) || blocked(checks) || (risky && !accepted);
+  const drop = async (setting: string): Promise<void> => {
+    setError(undefined);
+    try {
+      await staging.remove(setting);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
   const apply = async (): Promise<void> => {
     if (stopped) {
       return;
@@ -225,7 +291,6 @@ function PlanDialog({
         </>
       }
     >
-      <p className="muted">{effects[worstEffect(plan.changes)]}.</p>
       {(plan.warnings ?? []).map((w) => (
         <p key={w} className="warning">
           {w}
@@ -234,10 +299,7 @@ function PlanDialog({
       <ChecksList checks={checks} healthPath={clusterPath(c.namespace, c.name, "health")} label="Before applying" />
       <Accept
         required={risky}
-        risks={[
-          ...risksOf(checks),
-          ...(["none", "scales"].includes(worstEffect(plan.changes)) ? [] : [effects[worstEffect(plan.changes)]]),
-        ]}
+        risks={risksOf(checks)}
         accepted={accepted}
         onChange={(yes) => {
           setAcceptedFor(yes ? answers : undefined);
@@ -251,21 +313,39 @@ function PlanDialog({
               <th>Now</th>
               <th>After</th>
               <th>Machines</th>
+              {plan.changes.length > 1 && <th>Plan</th>}
             </tr>
           </thead>
           <tbody>
-            {planRows({ before: c, after: plan.cluster }, plan.changes, cls).map((r, i) => (
-              // The item rows of a setting share its label, so the position tells them apart.
-              // oxlint-disable-next-line react/no-array-index-key
-              <tr key={`${r.label}-${i}`}>
-                <th scope="row">{r.label}</th>
-                <td data-label="Now">{r.now}</td>
-                <td data-label="After">{r.after}</td>
-                <td data-label="Machines" className={r.effect === "none" ? "muted" : "plan-replaces"}>
-                  {r.effect === undefined ? "" : effects[r.effect]}
-                </td>
-              </tr>
-            ))}
+            {plan.changes.flatMap((change) =>
+              planRows({ before: c, after: plan.cluster }, [change], cls).map((r, i) => (
+                // The item rows of a setting share its label, so the position tells them apart.
+                // oxlint-disable-next-line react/no-array-index-key
+                <tr key={`${change.setting}-${r.label}-${i}`}>
+                  <th scope="row">{r.label}</th>
+                  <td data-label="Now">{r.now}</td>
+                  <td data-label="After">{r.after}</td>
+                  <td data-label="Machines" className={r.effect === "none" ? "muted" : "plan-replaces"}>
+                    {r.machines ?? (r.effect === undefined ? "" : effects[r.effect])}
+                  </td>
+                  {plan.changes.length > 1 && (
+                    <td data-label="Plan">
+                      {i === 0 && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            void drop(change.setting);
+                          }}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              )),
+            )}
           </tbody>
         </table>
       </div>

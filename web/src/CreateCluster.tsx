@@ -254,7 +254,16 @@ function controlPlanesFor(entered: Form, nodes: PveNode[], kept: boolean): numbe
 }
 
 // createBlockOf is what keeps a cluster of the class from being created now.
-const createBlockOf = (cls: ClusterClass | undefined): Block | undefined => blockOf(cls?.blocked, "create");
+// With no class chosen yet, it is the reason every class has, so that the page says so before the first field.
+function createBlockOf(cls: ClusterClass | undefined, all: readonly ClusterClass[]): Block | undefined {
+  if (cls !== undefined) {
+    return blockOf(cls.blocked, "create");
+  }
+  if (all.every((c) => blockOf(c.blocked, "create") !== undefined)) {
+    return blockOf(all[0]?.blocked, "create");
+  }
+  return undefined;
+}
 
 // CreateNotice says before any field why no cluster can be created, and leads to what clears it.
 function CreateNotice({ block }: { block: Block | undefined }): JSX.Element | null {
@@ -378,7 +387,7 @@ export function CreateCluster({
   const [attempted, setAttempted] = useState<ReadonlySet<Step>>(new Set());
   const discard = useDiscardPrompt(touched.size > 0 && created === undefined);
   const cls = classes.find((c) => c.name === entered.className);
-  const createBlock = createBlockOf(cls);
+  const createBlock = createBlockOf(cls, classes);
   // What the user set, and what the cluster started from set, stays when a default would replace it.
   const kept = (k: keyof Form): boolean => touched.has(k) || (filled(entered.from) && startKeys.has(k));
   // The gateway the free addresses were looked for on before the user typed their own, so that a
@@ -826,17 +835,7 @@ export function CreateCluster({
                   Cancel
                 </button>
                 <span className="spacer" />
-                <button
-                  type="button"
-                  disabled={previous === undefined}
-                  onClick={() => {
-                    if (previous !== undefined) {
-                      goTo(previous);
-                    }
-                  }}
-                >
-                  Back
-                </button>
+                <BackButton previous={previous} onBack={goTo} />
                 {step === "Confirm" ? (
                   <CreateButton
                     blocked={[busy, !checked.accepted, refused].some(Boolean)}
@@ -868,5 +867,23 @@ export function CreateCluster({
       </div>
       <DiscardDialog discard={discard} />
     </section>
+  );
+}
+
+/** BackButton returns to the step before, and is not there on the first. */
+function BackButton({
+  previous,
+  onBack,
+}: {
+  previous: Step | undefined;
+  onBack: (step: Step) => void;
+}): JSX.Element | null {
+  if (previous === undefined) {
+    return null;
+  }
+  return (
+    <button type="button" onClick={() => onBack(previous)}>
+      Back
+    </button>
   );
 }

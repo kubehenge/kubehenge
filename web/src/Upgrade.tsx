@@ -5,18 +5,11 @@ import { addedWorkersMiB, addressRoom, freeMemory, poolMost } from "./Autoscalin
 import { rollingOut } from "./fleet";
 import { sizeOf } from "./MachineFields";
 import { offlineOf, unreachable } from "./offline-nodes";
+import { effects } from "./plan-rows";
 import { Link } from "./router";
 import type { Cluster, ClusterHealth, Effect, Plan, PveNode, UpgradeChecks } from "./types";
 import { Detail, Info, Status, bytes, errorMessage, localDates } from "./ui";
 
-// What the machines go through, by the most a change does.
-const replaces: Record<Effect, string> = {
-  none: "Replaces no node",
-  scales: "Adds or removes nodes",
-  "control-plane": "Replaces the control-plane nodes, one at a time",
-  workers: "Replaces the workers, one at a time",
-  all: "Replaces every node, one at a time",
-};
 const effectOrder: Effect[] = ["none", "scales", "workers", "control-plane", "all"];
 
 /** PlanRead is what the API server makes of a version, checked without being made. */
@@ -65,6 +58,10 @@ export interface Check {
   text: string;
   /** The findings behind a warning, one per line. */
   detail?: string[];
+  /** Shows the findings in full, for a warning that must not be missed. */
+  open?: boolean;
+  /** A limit the change cannot pass. It is refused, never accepted as a risk. */
+  blocking?: boolean;
   /** What the line means and the first step to take, behind the "i" beside it. */
   info?: string;
   /** Reads again what the check could not read. */
@@ -116,6 +113,7 @@ function removedAPIsCheck(checks: UpgradeChecks | string | undefined): Check {
       state: "warning",
       text: "Fix before upgrading",
       info: "Clients still call APIs this release removes, so they will fail. Move them to the new API, then upgrade.",
+      open: true,
       detail: [
         ...checks.removedAPIs.map(
           (a) =>
@@ -145,6 +143,7 @@ function webhooksCheck(checks: UpgradeChecks | string | undefined): Check | unde
       state: "warning",
       text: "Check before upgrading",
       info: "A webhook with one endpoint blocks changes while its node drains. Add a second replica before upgrading.",
+      open: true,
       detail: checks.webhooks.map((w) => `${w.name}: Service ${w.service} ${w.why}`),
     };
   }
@@ -161,22 +160,33 @@ function changeCheck(read: PlanRead | undefined): Check {
   if (read.plan === undefined) {
     return { what: "Change", state: "error", text: read.error ?? "Refused" };
   }
-  const effects = read.plan.changes.map((ch) => effectOrder.indexOf(ch.effect));
-  return { what: "Change", state: "info", text: replaces[effectOrder[Math.max(0, ...effects)] ?? "none"] };
+  const effectIndexes = read.plan.changes.map((ch) => effectOrder.indexOf(ch.effect));
+  return { what: "Change", state: "info", text: effects[effectOrder[Math.max(0, ...effectIndexes)] ?? "none"] };
 }
 
 // A rollout makes each new node before it removes the old one, so it needs one address spare.
-function addressCheck(c: Cluster): Check | undefined {
+function spareAddresses(c: Cluster): number | undefined {
   const room = addressRoom(c);
-  if (room === undefined) {
+  // The pools are what a plan changes, where the workers' status is what the cluster has now.
+  return room === undefined
+    ? undefined
+    : room - c.controlPlane.desired - c.workerPools.reduce((sum, p) => sum + poolMost(p), 0);
+}
+
+// Like the server, a cluster already short is refused only when the change leaves it shorter.
+function addressCheck(before: Cluster, after: Cluster): Check | undefined {
+  const spare = spareAddresses(after);
+  if (spare === undefined) {
     return undefined;
   }
-  // The pools are what a plan changes, where the workers' status is what the cluster has now.
-  const workers = c.workerPools.reduce((sum, p) => sum + poolMost(p), 0);
-  const spare = room - c.controlPlane.desired - workers;
   return spare > 0
     ? { what: "Addresses", state: "ok", text: `${spare} spare` }
-    : { what: "Addresses", state: "error", text: "None spare. Choose fewer nodes." };
+    : {
+        what: "Addresses",
+        state: "error",
+        text: "None spare. Choose fewer nodes.",
+        blocking: spare < (spareAddresses(before) ?? spare),
+      };
 }
 
 function healthCheck(health: ClusterHealth | string | undefined): Check {
@@ -218,8 +228,8 @@ export type NodesRead = PveNode[] | string | undefined;
 // Said of the Nodes and Memory lines when the node list fails, its cause behind Detail.
 const notChecked = "Could not be checked";
 
-// memoryCheck compares the memory new machines need with what the nodes have free. It is advice:
-// memory frees and fills as other VMs come and go.
+// memoryCheck compares the memory new machines need with what the nodes have free. Machines that
+// cannot fit are refused, as the server refuses them.
 function memoryCheck(before: Cluster, after: Cluster, read: NodesRead): Check | undefined {
   const wanted = addedMiB(before, after) * bytesPerMiB;
   if (typeof read === "string") {
@@ -230,7 +240,7 @@ function memoryCheck(before: Cluster, after: Cluster, read: NodesRead): Check | 
     return undefined;
   }
   return wanted > free
-    ? { what: "Memory", state: "warning", text: `Needs ${bytes(wanted)}, ${bytes(free)} free` }
+    ? { what: "Memory", state: "error", text: `Needs ${bytes(wanted)}, ${bytes(free)} free`, blocking: true }
     : { what: "Memory", state: "ok", text: `${bytes(free)} free` };
 }
 
@@ -317,7 +327,7 @@ function standingCheck(c: Cluster): Check | undefined {
 export function scaleChecks(before: Cluster, after: Cluster, nodes: NodesRead): Check[] {
   return [
     controlPlaneCheck(before, after),
-    addressCheck(after),
+    addressCheck(before, after),
     memoryCheck(before, after, nodes),
     volumesCheck(after),
   ].filter((ch) => ch !== undefined);
@@ -408,7 +418,10 @@ export function useChecks({
 
 /** needsAccepting is whether a list holds a problem that goes ahead only on the admin's say. */
 export const needsAccepting = (checks: Check[]): boolean =>
-  checks.some((ch) => ch.state === "warning" || ch.state === "error");
+  checks.some((ch) => (ch.state === "warning" || ch.state === "error") && ch.blocking !== true);
+
+/** blocked is whether a list holds a limit the change cannot pass. */
+export const blocked = (checks: Check[]): boolean => checks.some((ch) => ch.blocking === true);
 
 /** stillChecking is whether a check has not answered yet, so that nothing it may find is passed over. */
 export const stillChecking = (checks: Check[]): boolean => checks.some((ch) => ch.state === "progress");
@@ -460,13 +473,10 @@ function ChecksParts({
           <dd>
             <Status state={ch.state === "info" ? "idle" : ch.state} text={ch.text} />
             {ch.info !== undefined && <Info about={ch.what}>{ch.info}</Info>}
-            {ch.detail !== undefined && (
+            {ch.detail !== undefined && ch.open === true && <FindingList lines={ch.detail} />}
+            {ch.detail !== undefined && ch.open !== true && (
               <Detail>
-                <ul>
-                  {ch.detail.map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
+                <FindingList lines={ch.detail} />
               </Detail>
             )}
             {ch.retry !== undefined && (
@@ -478,6 +488,16 @@ function ChecksParts({
         </div>
       ))}
     </dl>
+  );
+}
+
+function FindingList({ lines }: { lines: string[] }): JSX.Element {
+  return (
+    <ul className="finding-list">
+      {lines.map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
   );
 }
 
@@ -519,7 +539,9 @@ export function Accept({
 
 /** risksOf names what ticking Accept accepts: each check that found a problem. */
 export const risksOf = (checks: Check[]): string[] =>
-  checks.filter((ch) => ch.state === "warning" || ch.state === "error").map((ch) => `${ch.what}: ${ch.text}`);
+  checks
+    .filter((ch) => (ch.state === "warning" || ch.state === "error") && ch.blocking !== true)
+    .map((ch) => `${ch.what}: ${ch.text}`);
 
 /** ScaleChecks is the Scale dialog's list, the same checks Review plan makes of the cluster as scaled. */
 export function ScaleChecks({

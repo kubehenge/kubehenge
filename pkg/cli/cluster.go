@@ -28,7 +28,7 @@ import (
 
 // clusterOptions reach Kubehenge's interface as the user "kubehenge login" signed in.
 type clusterOptions struct {
-	namespace, output string
+	namespace, output, node string
 }
 
 func newClusterCommand() *cobra.Command {
@@ -39,7 +39,13 @@ func newClusterCommand() *cobra.Command {
 		Long: `List, create, scale, upgrade and delete clusters through Kubehenge's interface.
 
 Every command calls the interface as the user "kubehenge login" signed in. That user's privileges on
-each cluster's pool decide what it may do, as they do for a user signed in to the interface.`,
+each cluster's pool decide what it may do, as they do for a user signed in to the interface.
+
+The interface alone sets a cluster's add-ons, backup schedule and pool machine sizes, and shows a
+machine's boot log. Use kubectl or "cluster create -f" for those.`,
+		Example: `  kubehenge cluster list --node pve3
+  kubehenge cluster upgrade web --version v1.37.2
+  kubehenge cluster scale web --workers workers=5`,
 	}
 
 	list := &cobra.Command{
@@ -50,7 +56,8 @@ each cluster's pool decide what it may do, as they do for a user signed in to th
 			return o.list(cmd.Context(), cmd.OutOrStdout())
 		},
 	}
-	list.Flags().StringVarP(&o.output, "output", "o", "", "json for the interface's whole answer, or empty for a table")
+	list.Flags().StringVarP(&o.output, "output", "o", "", "json or yaml for the interface's whole answer, or empty for a table")
+	list.Flags().StringVar(&o.node, "node", "", "only the clusters with machines on this Proxmox VE node")
 
 	get := &cobra.Command{
 		Use:   "get NAME",
@@ -376,6 +383,7 @@ type listedCluster struct {
 	Version      string `json:"version"`
 	// Running is the version the nodes run while an upgrade to Version is under way.
 	Running      string            `json:"running"`
+	Hosts        []string          `json:"hosts"`
 	Phase        string            `json:"phase"`
 	ControlPlane replicas          `json:"controlPlane"`
 	Workers      replicas          `json:"workers"`
@@ -469,32 +477,72 @@ type replicas struct {
 }
 
 func (o *clusterOptions) list(ctx context.Context, out io.Writer) error {
-	if o.output != "" && o.output != "json" {
-		return fmt.Errorf("--output is json or nothing, not %q", o.output)
+	if o.output != "" && o.output != "json" && o.output != "yaml" {
+		return fmt.Errorf("--output is json, yaml or nothing, not %q", o.output)
 	}
 	body, err := o.call(ctx, http.MethodGet, "/api/clusters", nil)
 	if err != nil {
 		return err
 	}
-	if o.output == "json" {
-		return writeIndented(out, body)
+	if o.output != "" && o.node == "" {
+		return o.writeClusters(out, body, nil)
 	}
 	var clusters []listedCluster
 	if err := json.Unmarshal(body, &clusters); err != nil {
 		return fmt.Errorf("reading the clusters: %w", err)
 	}
+	if o.node != "" {
+		clusters = slices.DeleteFunc(clusters, func(c listedCluster) bool { return !slices.Contains(c.Hosts, o.node) })
+		if len(clusters) == 0 {
+			return fmt.Errorf("no cluster has machines on Proxmox VE node %s", o.node)
+		}
+	}
+	if o.output != "" {
+		return o.writeClusters(out, body, clusters)
+	}
 	o.addVerdicts(ctx, clusters)
 	w := tabwriter.NewWriter(out, 0, 0, columnGap, ' ', 0)
-	_, _ = fmt.Fprintln(w, "NAMESPACE\tNAME\tDISTRIBUTION\tVERSION\tSTATUS\tCONTROL PLANES\tWORKERS\tREASON")
+	_, _ = fmt.Fprintln(w, "NAMESPACE\tNAME\tDISTRIBUTION\tVERSION\tSTATUS\tCONTROL PLANES\tWORKERS\tNODES\tREASON")
 	for i := range clusters {
 		c := &clusters[i]
-		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d/%d\t%d/%d\t%s\n", c.Namespace, c.Name, c.Distribution, c.versionWord(), c.status(),
-			c.ControlPlane.Ready, c.ControlPlane.Desired, c.Workers.Ready, c.Workers.Desired, cmp.Or(c.Reason, "-"))
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d/%d\t%d/%d\t%s\t%s\n", c.Namespace, c.Name, c.Distribution, c.versionWord(), c.status(),
+			c.ControlPlane.Ready, c.ControlPlane.Desired, c.Workers.Ready, c.Workers.Desired, cmp.Or(strings.Join(c.Hosts, ","), "-"), cmp.Or(c.Reason, "-"))
 	}
 	if err := w.Flush(); err != nil {
 		return fmt.Errorf("writing the clusters: %w", err)
 	}
 	return nil
+}
+
+// writeClusters prints the interface's answer as JSON or YAML. With --node it prints only the clusters
+// kept, so that a script gets what a person sees.
+func (o *clusterOptions) writeClusters(out io.Writer, body []byte, kept []listedCluster) error {
+	if o.node != "" {
+		var all []json.RawMessage
+		if err := json.Unmarshal(body, &all); err != nil {
+			return fmt.Errorf("reading the clusters: %w", err)
+		}
+		var picked []json.RawMessage
+		for _, raw := range all {
+			var c listedCluster
+			if json.Unmarshal(raw, &c) == nil && slices.ContainsFunc(kept, func(k listedCluster) bool { return k.Namespace == c.Namespace && k.Name == c.Name }) {
+				picked = append(picked, raw)
+			}
+		}
+		var err error
+		if body, err = json.Marshal(picked); err != nil {
+			return fmt.Errorf("writing the clusters: %w", err)
+		}
+	}
+	if o.output == "yaml" {
+		doc, err := yaml.JSONToYAML(body)
+		if err != nil {
+			return fmt.Errorf("writing the clusters as YAML: %w", err)
+		}
+		_, err = out.Write(doc)
+		return writeErr(err)
+	}
+	return writeIndented(out, body)
 }
 
 // fleetEntry is how the interface's fleet health lists one cluster.
@@ -718,6 +766,9 @@ func openWithIdentity(spec []byte, identityFile string) ([]map[string]any, error
 }
 
 func (o *clusterOptions) created(ctx context.Context, out io.Writer, path string, request any) error {
+	if err := o.creatable(ctx); err != nil {
+		return err
+	}
 	body, err := o.call(ctx, http.MethodPost, path, request)
 	if err != nil {
 		return err
@@ -874,25 +925,57 @@ func changeAction(req map[string]any) string {
 var actionWords = map[string]string{"backUp": "back up", "etcdSnapshot": "take a snapshot", "etcdRestore": "restore etcd"}
 
 // available refuses an action the interface says cannot start now, with its reason, before anything
-// is asked or sent: the same reason the interface shows beside the action.
+// is asked or sent: the same reason the interface shows beside the action. The backups' own view is
+// asked as well for the actions Velero's answering decides.
 func (o *clusterOptions) available(ctx context.Context, path, action string) error {
-	body, err := o.call(ctx, http.MethodGet, path, nil)
-	if err != nil {
-		return nil //nolint:nilerr // the action itself reports what the interface refuses.
+	views := []string{path}
+	if action == "backUp" || action == "restore" {
+		views = append(views, path+"/backups")
 	}
-	var view struct {
-		Blocked map[string]struct {
-			Why  string `json:"why"`
-			Link string `json:"link"`
-		} `json:"blocked"`
-	}
-	if json.Unmarshal(body, &view) != nil {
-		return nil //nolint:nilerr // the interface refuses the action itself, if it cannot start.
-	}
-	if b, blocked := view.Blocked[action]; blocked {
-		return fmt.Errorf("cannot %s now: %s", cmp.Or(actionWords[action], action), strings.ToLower(b.Why))
+	for _, view := range views {
+		body, err := o.call(ctx, http.MethodGet, view, nil)
+		if err != nil {
+			continue
+		}
+		var v struct {
+			Blocked map[string]struct {
+				Why string `json:"why"`
+			} `json:"blocked"`
+		}
+		if json.Unmarshal(body, &v) != nil {
+			continue
+		}
+		if b, blocked := v.Blocked[action]; blocked {
+			return fmt.Errorf("cannot %s now: %s", cmp.Or(actionWords[action], action), strings.ToLower(b.Why))
+		}
 	}
 	return nil
+}
+
+// creatable refuses a new cluster that the interface says cannot be made now, as it does on its
+// create form: the management cluster is busy, no node answers, or no class has a VM template.
+func (o *clusterOptions) creatable(ctx context.Context) error {
+	body, err := o.call(ctx, http.MethodGet, "/api/classes", nil)
+	if err != nil {
+		return nil //nolint:nilerr // the create itself reports what the interface refuses.
+	}
+	var classes []struct {
+		Blocked map[string]struct {
+			Why string `json:"why"`
+		} `json:"blocked"`
+	}
+	if json.Unmarshal(body, &classes) != nil || len(classes) == 0 {
+		return nil
+	}
+	why := ""
+	for _, class := range classes {
+		b, blocked := class.Blocked["create"]
+		if !blocked {
+			return nil
+		}
+		why = b.Why
+	}
+	return fmt.Errorf("cannot create a cluster now: %s", strings.ToLower(why))
 }
 
 func (o *clusterOptions) change(ctx context.Context, out io.Writer, name string, req map[string]any) error {

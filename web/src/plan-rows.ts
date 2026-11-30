@@ -4,8 +4,8 @@ import { everything, optionRows, type OptionRow } from "./ClusterOptions";
 import { etcdSnapshotsRows } from "./EtcdSnapshots";
 import { nodeCustomisationChanges, nodeCustomisationOf } from "./node-customisation";
 import { timeoutsText } from "./NodeTimeouts";
-import { poolLabel } from "./pool-machine";
-import type { Cluster, ClusterClass, Effect, PlannedChange } from "./types";
+import { memoryText, poolLabel, poolSize } from "./pool-machine";
+import type { Cluster, ClusterClass, Effect, PlannedChange, WorkerPool } from "./types";
 
 const controlPlaneTimeoutsLabel = "Control plane timeouts";
 // The pools are every pool on either side of a change, so that a pool keeps one label on both.
@@ -137,6 +137,8 @@ export interface PlanRow {
   label: string;
   now: string;
   after: string;
+  /** What the change does to the machines in its own words, where the effect's sentence is too general. */
+  machines?: string;
   /** Unset on the rows that follow the first of a setting, which the first row's effect covers. */
   effect: Effect | undefined;
 }
@@ -173,7 +175,10 @@ export function planRows(
   const then = settingRows(after, cls, all);
   const pools = [...new Set(all.map((p) => p.name))].map((name) => poolTimeoutsLabel(name, all));
   return changes.flatMap(({ setting, effect }) => {
-    const rows = (setting === "pools" ? [...labelsOf(setting), ...pools] : labelsOf(setting)).map((label) => ({
+    if (setting === "pools") {
+      return poolRows({ before, after }, effect, { labels: [...labelsOf(setting), ...pools], now, after: then });
+    }
+    const rows = labelsOf(setting).map((label) => ({
       label,
       now: valueOf(now, label),
       after: valueOf(then, label),
@@ -183,6 +188,50 @@ export function planRows(
     const shown = changed.length > 0 ? changed : rows.slice(0, 1);
     return shown.flatMap((r) => (r.label === "Node customisation" ? nodeRows(r, before, after) : [r]));
   });
+}
+
+const has = (c: Cluster, n: string): WorkerPool | undefined => c.workerPools.find((p) => p.name === n);
+
+const machinesText = (n: number): string => `${n} machine${n === 1 ? "" : "s"}`;
+
+// What a pool the change adds is: its workers and the size of each.
+function newPoolText(c: Cluster, p: WorkerPool): string {
+  const size = poolSize(c, p);
+  return [
+    `${p.replicas} worker${p.replicas === 1 ? "" : "s"}`,
+    ...(size === undefined ? [] : [`${size.cores} cores`, memoryText(size.memoryMiB), `${size.diskGiB} GiB`]),
+  ].join(", ");
+}
+
+// The rows of a change of pools: a pool it adds or deletes is one row with the machines it adds or
+// removes, and the other rows are the settings of the pools it changes.
+function poolRows(
+  { before, after }: { before: Cluster; after: Cluster },
+  effect: Effect,
+  settings: { labels: string[]; now: Setting[]; after: Setting[] },
+): PlanRow[] {
+  const { labels, now, after: afterRows } = settings;
+  const all = bothSides(before, after);
+  const names = [...new Set(all.map((p) => p.name))];
+  const edge = names.filter((n) => has(before, n) === undefined || has(after, n) === undefined);
+  const edgeLabels = new Set(edge.map((n) => poolTimeoutsLabel(n, all)));
+  const out: PlanRow[] = edge.map((n) => {
+    const was = has(before, n);
+    const is = has(after, n);
+    return {
+      label: `${is === undefined ? "Delete" : "New"} pool ${poolLabel(n, all)}`,
+      now: was === undefined ? "" : newPoolText(before, was),
+      after: is === undefined ? "" : newPoolText(after, is),
+      machines: `${is === undefined ? "Removes" : "Adds"} ${machinesText((is ?? was)?.replicas ?? 0)}`,
+      effect,
+    };
+  });
+  const others = labels
+    .filter((l) => !edgeLabels.has(l) && (edge.length === 0 || l !== labelsOf("pools")[0]))
+    .map((label) => ({ label, now: valueOf(now, label), after: valueOf(afterRows, label), effect }))
+    .filter((r) => r.now !== r.after);
+  const rows = [...out, ...others];
+  return rows.length > 0 ? rows : [{ label: labelsOf("pools")[0] ?? "", now: "", after: "", effect }];
 }
 
 // A pool's text on one side of a change. A pool the change adds has none yet, nor has one it deletes.
@@ -214,9 +263,12 @@ export function changeLines(
     const names = [...new Set(all.map((p) => p.name))];
     const sized = names
       .filter((n) => poolSide(before, n) !== poolSide(after, n))
-      .map((n) =>
-        poolLine(names.length === 1 ? "Workers" : poolLabel(n, all), poolSide(before, n), poolSide(after, n)),
-      );
+      .map((n) => {
+        const added = after.workerPools.find((p) => p.name === n);
+        return added !== undefined && poolSide(before, n) === ""
+          ? `New pool ${poolLabel(n, all)}: ${newPoolText(after, added)}`
+          : poolLine(names.length === 1 ? "Workers" : poolLabel(n, all), poolSide(before, n), poolSide(after, n));
+      });
     if (change.setting === "workerPools") {
       return sized;
     }
@@ -231,7 +283,9 @@ export function changeLines(
       return rows.map((r) => named(r.label, r.now, r.after));
     }
     // The pools row itself has no text, and the lines above name each pool.
-    const settings = rows.filter((r) => !comesOrGoes.has(r.label) && (r.now !== "" || r.after !== ""));
+    const settings = rows.filter(
+      (r) => r.machines === undefined && !comesOrGoes.has(r.label) && (r.now !== "" || r.after !== ""),
+    );
     return [...sized, ...settings.map((r) => named(r.label, r.now, r.after))];
   });
 }

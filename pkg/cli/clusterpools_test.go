@@ -21,6 +21,8 @@ func (p *poolAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.Method + " " + r.URL.Path {
 	case "GET /api/clusters":
 		_, _ = io.WriteString(w, `[{"namespace":"clusters","name":"web"}]`)
+	case "GET /api/classes":
+		_, _ = io.WriteString(w, `[{"name":"talos"}]`)
 	case "GET /api/clusters/clusters/web":
 		_, _ = io.WriteString(w, `{"version":"v1.37.1","workerPools":[{"name":"md-0","label":"Workers"},{"name":"gpu","label":"gpu"}]}`)
 	case "GET /api/clusters/clusters/web/upgrade-checks":

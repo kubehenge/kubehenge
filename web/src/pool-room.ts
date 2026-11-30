@@ -1,0 +1,33 @@
+import { addressRoom, freeMemory, poolMost, usePveNodes } from "./Autoscaling";
+import type { Cluster, MachineSize } from "./types";
+import { bytes } from "./ui";
+
+const bytesPerMiB = 1_048_576;
+
+/**
+ * useNewPoolRoom is what the cluster has room for in a new pool of that many workers of that size:
+ * how many its node addresses leave, and the problem where the workers need more addresses or more
+ * memory than there is. The server refuses the same.
+ */
+export function useNewPoolRoom(
+  c: Cluster,
+  workers: number,
+  size: MachineSize,
+): { room: number | undefined; addresses: string | undefined; memory: string | undefined } {
+  const nodes = usePveNodes();
+  // The control planes, each pool at its most and the one spare a rollout needs come first.
+  const taken = c.controlPlane.desired + 1 + c.workerPools.reduce((n, p) => n + poolMost(p), 0);
+  const have = addressRoom(c);
+  const room = have === undefined ? undefined : Math.max(0, have - taken);
+  const free = freeMemory(c, nodes);
+  const wanted = workers * size.memoryMiB * bytesPerMiB;
+  return {
+    room,
+    addresses:
+      room !== undefined && workers > room
+        ? `Needs ${taken + workers} node addresses, but there are ${have}. Enter a lower number.`
+        : undefined,
+    memory:
+      free !== undefined && wanted > free ? `Memory needs ${bytes(wanted)}, nodes have ${bytes(free)} free` : undefined,
+  };
+}

@@ -261,7 +261,9 @@ describe("vM templates", () => {
     expect(inUse.getByText(/\(newest\)/u)).toBeInTheDocument();
     expect(inUse.getByRole("cell", { name: "AlmaLinux 10" })).toBeInTheDocument();
     expect(inUse.getByRole("cell", { name: "x86-64-v2-AES, SSD, discard" })).toBeInTheDocument();
-    expect(inUse.getByRole("button", { name: "Delete kubehenge-rke2-almalinux-10-build-202610110100" })).toBeDisabled();
+    const used = inUse.getByRole("button", { name: "Delete kubehenge-rke2-almalinux-10-build-202610110100" });
+    expect(used).toHaveAttribute("aria-disabled", "true");
+    expect(used).toHaveAccessibleDescription(/^Used by /u);
     const kubeadm = within(screen.getByRole("row", { name: /kubehenge-kubeadm-v1.36.5-rocky-10 \(9002\)/u }));
     expect(kubeadm.getByRole("cell", { name: "Rocky Linux 10" })).toBeInTheDocument();
     expect(kubeadm.getByText("Not recorded")).toBeInTheDocument();
@@ -371,7 +373,7 @@ describe("vM templates", () => {
     fakeServer({ "GET /api/templates": () => ({ body: { templates: [], blocked } }) });
     render(<Templates />);
     const button = await screen.findByRole("button", { name: "Build template" });
-    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
     expect(button).toHaveAccessibleDescription("Upgrading management cluster");
     expect(screen.getByRole("link", { name: "Upgrading management cluster" })).toHaveAttribute(
       "href",

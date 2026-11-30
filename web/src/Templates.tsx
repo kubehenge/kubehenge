@@ -116,15 +116,14 @@ function TemplatesBox(): JSX.Element {
                   <td data-label="Node">{t.node}</td>
                   <td data-label="Used by">{t.inUse ?? "None"}</td>
                   <td className="row-action">
-                    <button
-                      type="button"
-                      disabled={filled(t.inUse) || building}
-                      aria-label={`Delete ${t.name}`}
-                      title={filled(t.inUse) ? `In use by ${t.inUse}` : undefined}
+                    <GateButton
+                      disabled={building}
+                      reason={filled(t.inUse) ? `Used by ${t.inUse}` : undefined}
+                      ariaLabel={`Delete ${t.name}`}
                       onClick={() => setDeleting(t)}
                     >
                       Delete
-                    </button>
+                    </GateButton>
                   </td>
                 </tr>
               ))}

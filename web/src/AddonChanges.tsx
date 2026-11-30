@@ -1,9 +1,10 @@
 import { useState, type JSX } from "react";
 
 import { api } from "./api";
+import { GateButton, reasonOf } from "./blocked";
 import { addonConflictCondition, windowTime } from "./fleet";
 import type { AddonChange, Cluster } from "./types";
-import { Detail, ErrorBox, Said, errorMessage, filled } from "./ui";
+import { Detail, Dialog, ErrorBox, Said, errorMessage, filled } from "./ui";
 
 /** changeText is one waiting change. Equal versions mean only the add-on's values change. */
 export const changeText = (c: AddonChange): string =>
@@ -24,6 +25,7 @@ export function AddonChangesWaiting({
   why?: string | undefined;
   onApplied: () => void;
 }): JSX.Element | null {
+  const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const waiting = c.addonChanges;
@@ -35,6 +37,7 @@ export function AddonChangesWaiting({
     setError(undefined);
     try {
       await api.applyAddonChanges(c.namespace, c.name);
+      setAsking(false);
       onApplied();
     } catch (err) {
       setError(errorMessage(err));
@@ -52,19 +55,42 @@ export function AddonChangesWaiting({
           ))}
         </ul>
         <p className="muted">Applies at {windowTime(waiting.opens)}, when the upgrade window opens.</p>
-        <ErrorBox message={error} />
       </div>
       {c.allowed.change && (
-        <button
-          type="button"
+        <GateButton
           disabled={!can || busy}
-          title={why}
-          onClick={() => {
-            void apply();
-          }}
+          reason={reasonOf(c.blocked, "addonChanges") ?? why}
+          onClick={() => setAsking(true)}
         >
           Apply now
-        </button>
+        </GateButton>
+      )}
+      {asking && (
+        <Dialog
+          title="Apply add-on changes"
+          onClose={() => setAsking(false)}
+          onSubmit={() => {
+            void apply();
+          }}
+          actions={
+            <>
+              <button type="button" onClick={() => setAsking(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="primary" disabled={busy}>
+                Apply now
+              </button>
+            </>
+          }
+        >
+          <p>These upgrade now, not at {windowTime(waiting.opens)}.</p>
+          <ul>
+            {waiting.changes.map((x) => (
+              <li key={`${x.addon}/${x.chart}`}>{changeText(x)}</li>
+            ))}
+          </ul>
+          <ErrorBox message={error} />
+        </Dialog>
       )}
     </section>
   );

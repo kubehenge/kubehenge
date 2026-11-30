@@ -1,41 +1,50 @@
 package cli
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 )
 
-func TestPrintSiteStatusShowsThePlacesAndTheNode(t *testing.T) {
+func TestPrintStatusShowsTheManagementClusterAndThePlaces(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
+		ready  bool
 		places []appliance.SitePlace
 		fault  string
 		want   string
 	}{
-		"none": {nil, "", "Site CA  None\n"},
-		"a slow cluster": {
-			[]appliance.SitePlace{{Place: "Workload clusters", State: "Rolling out, slow: team-a/web"}},
-			"",
-			"Site CA, Workload clusters  Rolling out, slow: team-a/web\n",
-		},
-		"places and a node": {
-			[]appliance.SitePlace{{Place: "Appliance", State: "In use"}, {Place: "Management nodes", State: "From the next apply"}},
-			"Node 10.0.0.11 refused tuf-repo-cdn.sigstore.dev's certificate. Check the Site CA.",
-			"Site CA, Appliance         In use\nSite CA, Management nodes  From the next apply\nCertificate                Node 10.0.0.11 refused tuf-repo-cdn.sigstore.dev's certificate. Check the Site CA.\n",
-		},
+		"none":              {true, nil, "", "Management cluster  Ready\nSite CA             None\n"},
+		"a slow cluster":    {true, []appliance.SitePlace{{Place: "Workload clusters", State: "Rolling out, slow: team-a/web"}}, "", "Management cluster          Ready\nSite CA, Workload clusters  Rolling out, slow: team-a/web\n"},
+		"places and a node": {true, []appliance.SitePlace{{Place: "Appliance", State: "In use"}, {Place: "Management nodes", State: "From the next apply"}}, "Node 10.0.0.11 refused tuf-repo-cdn.sigstore.dev's certificate. Check the Site CA.", "Management cluster         Ready\nSite CA, Appliance         In use\nSite CA, Management nodes  From the next apply\nCertificate                Node 10.0.0.11 refused tuf-repo-cdn.sigstore.dev's certificate. Check the Site CA.\n"},
+		"not set up":        {false, nil, "", "Management cluster  Not set up\nSite CA             None\n"},
 	} {
 		cmd := &cobra.Command{}
 		var out testWriter
 		cmd.SetOut(&out)
-		if err := printSiteStatus(cmd, tc.places, tc.fault); err != nil {
+		if err := printStatus(cmd, tc.ready, time.Time{}, tc.places, tc.fault); err != nil {
 			t.Fatal(err)
 		}
 		if string(out) != tc.want {
 			t.Errorf("%s:\n got %q\nwant %q", name, out, tc.want)
 		}
+	}
+}
+
+func TestPrintStatusShowsWhenTheCertificateExpires(t *testing.T) {
+	t.Parallel()
+	cmd := &cobra.Command{}
+	var out testWriter
+	cmd.SetOut(&out)
+	if err := printStatus(cmd, true, time.Date(2027, 10, 31, 12, 0, 0, 0, time.UTC), nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "Interface certificate  Expires ") {
+		t.Errorf("got %q", out)
 	}
 }
 

@@ -2,6 +2,7 @@ import { Fragment, useEffect, useId, useState, type JSX } from "react";
 
 import { AlertingFields, alertingOf, alertingText, alertingVariable, type AlertingForm } from "./Alerting";
 import { api } from "./api";
+import { GateButton } from "./blocked";
 import { CertificatesDialog, certificatesOf, certificatesText } from "./Certificates";
 import { ClusterMeshDialog, meshText, runsCilium } from "./ClusterMesh";
 import { UpgradesDialog, describe, inZone, refreshesNodes, upgradePolicy } from "./ClusterUpgrades";
@@ -673,9 +674,14 @@ function OptionLine<A extends string>({
       </td>
       <td className="row-action">
         {read === undefined && action !== undefined && (
-          <button type="button" disabled={!at.can} aria-label={`${button} ${name}`} onClick={() => at.onEdit(action)}>
+          <GateButton
+            disabled={!at.can}
+            reason={at.cluster.blocked?.["options"]?.why}
+            ariaLabel={`${button} ${name}`}
+            onClick={() => at.onEdit(action)}
+          >
             {button}
-          </button>
+          </GateButton>
         )}
       </td>
     </tr>

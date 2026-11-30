@@ -69,6 +69,9 @@ func (s *Server) restore(w http.ResponseWriter, r *http.Request, u user) {
 		writeError(w, http.StatusConflict, "backups are off for this cluster")
 		return
 	}
+	if s.refuseWhileChanging(w, c) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), veleroTimeout)
 	defer cancel()
 	v, ok := s.openVelero(ctx, w, r, u, c, provisioner.IdentityRestores)

@@ -33,13 +33,13 @@ import {
   Dialog,
   Faults,
   Info,
-  ErrorText,
   Field,
   ReadError,
   Status,
   abnormal,
   age,
   bytes,
+  ErrorBox,
   errorMessage,
   filled,
   localDates,
@@ -379,20 +379,26 @@ const podKey = (p: PodRef): string => `${p.namespace}/${p.name}`;
 function AcceptUpgrade({
   cluster,
   version,
+  findings,
 }: {
   cluster: { namespace: string; name: string };
   version: string;
+  /** What the checks found, which the upgrade goes past. */
+  findings: string | undefined;
 }): JSX.Element {
+  const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string>();
   if (done) {
-    return <span className="hint">Accepted for the next automatic upgrade.</span>;
+    return <span className="hint">Accepted for {version}.</span>;
   }
   const accept = async (): Promise<void> => {
     setBusy(true);
+    setError(undefined);
     try {
       await api.acceptUpgrade(cluster.namespace, cluster.name, version);
+      setAsking(false);
       setDone(true);
     } catch (err) {
       setError(errorMessage(err));
@@ -402,19 +408,31 @@ function AcceptUpgrade({
   };
   return (
     <>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => {
-          void accept();
-        }}
-      >
+      <button type="button" onClick={() => setAsking(true)}>
         Upgrade anyway
       </button>
-      {filled(error) && (
-        <div className="hint">
-          <ErrorText message={error} />
-        </div>
+      {asking && (
+        <Dialog
+          title={`Upgrade to ${version}`}
+          onClose={() => setAsking(false)}
+          onSubmit={() => {
+            void accept();
+          }}
+          actions={
+            <>
+              <button type="button" onClick={() => setAsking(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="primary" disabled={busy}>
+                Upgrade anyway
+              </button>
+            </>
+          }
+        >
+          <p>The next automatic upgrade goes ahead despite these findings.</p>
+          {filled(findings) && <p className="warning">{withoutInstall(localDates(findings))}</p>}
+          <ErrorBox message={error} />
+        </Dialog>
       )}
     </>
   );
@@ -485,7 +503,7 @@ function FaultButtons({
         <a href={`#${anchor(a.section)}`}>Show it</a>
       )}
       {podActions}
-      {filled(a.accept) && <AcceptUpgrade cluster={cluster} version={a.accept} />}
+      {filled(a.accept) && <AcceptUpgrade cluster={cluster} version={a.accept} findings={a.message} />}
       {filled(a.docs) && (
         <a href={a.docs} target="_blank" rel="noreferrer">
           How to fix
