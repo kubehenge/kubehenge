@@ -372,6 +372,7 @@ func (s *Server) applianceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/templates", s.signedIn(s.listTemplates))
 	mux.HandleFunc("POST /api/templates", s.signedIn(s.createTemplate))
 	mux.HandleFunc("DELETE /api/templates/{vmid}", s.signedIn(s.deleteTemplate))
+	mux.HandleFunc("POST /api/templates/{vmid}/rollout", s.signedIn(s.rollOutTemplate))
 	mux.HandleFunc("POST /api/templates/refresh", s.signedIn(s.refreshNow))
 	mux.HandleFunc("GET /api/release-pins", s.signedIn(s.listPins))
 	mux.HandleFunc("POST /api/release-pins/check", s.signedIn(s.checkPin))

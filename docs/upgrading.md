@@ -289,7 +289,18 @@ Changing a cluster's node OS (its `nodeOS` variable, under **Options**) replaces
 
 The last move shows in the cluster's **Summary** as **Last node refresh**, recorded in the annotation `kubehenge.dev/node-image-refreshed`.
 
-While a newer build waits for the window, the annotation `kubehenge.dev/node-image-held` names the build and when the window opens, such as `build-202610180100 at 2026-10-24T00:00:00Z`. The **Summary** shows it as **Next node refresh**. It is gone once the move starts.
+The **Next node refresh** names the build the move will take when the window opens. While a newer build waits for the window, the annotation `kubehenge.dev/node-image-held` names the build and when the window opens, such as `build-202610180100 at 2026-10-24T00:00:00Z`. The **Summary** shows it as **Next node refresh**. It is gone once the move starts.
+
+#### Rolling a build out now
+
+Administration, **VM templates**, **Roll out now** on a build moves the clusters on its line to it at once, outside their windows and before the day's wait. Its dialog names the clusters. It is off while any cluster on the line is busy, and says which. Clusters with `nodeImages` off stay.
+
+```sh
+kubehenge template rollout rke2 --build build-202610180100
+kubectl annotate cluster my-cluster kubehenge.dev/node-image-rollout=build-202610180100
+```
+
+All three ask the controller for the move the schedule makes, which it makes once the cluster is settled. The request is checked when it is written. It is refused for a build the cluster's lines do not have, and for a Talos cluster. The controller removes it when the nodes have moved or already run that build.
 
 #### Holding and deleting builds
 

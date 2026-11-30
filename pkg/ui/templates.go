@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -50,6 +51,52 @@ type templateView struct {
 	// Hardware is what its clones carry over from it. A template made before Kubehenge recorded
 	// it has none.
 	Hardware *hardwareView `json:"hardware,omitempty"`
+	// Rollout is what Roll out now does, for a build clusters clone from a line of. It is absent
+	// where no cluster does.
+	Rollout *rolloutView `json:"rollout,omitempty"`
+}
+
+// rolloutView is the clusters a roll out of a build moves, and why it cannot start now.
+type rolloutView struct {
+	// Clusters are those that move, as namespace/name.
+	Clusters []string `json:"clusters"`
+	// Why is set while the rollout cannot start.
+	Why string `json:"why,omitempty"`
+}
+
+func clusterNames(keys []client.ObjectKey) []string {
+	names := make([]string, len(keys))
+	for i, k := range keys {
+		names[i] = k.String()
+	}
+	return names
+}
+
+func rolloutOf(plan provisioner.RolloutPlan) *rolloutView {
+	if len(plan.Using) == 0 {
+		return nil
+	}
+	v := &rolloutView{Clusters: clusterNames(plan.Move)}
+	switch {
+	case len(plan.Move) == 0:
+		v.Why = "Every cluster on it runs it or a newer build"
+	case len(plan.Busy) > 0:
+		v.Why = "Busy: " + strings.Join(clusterNames(plan.Busy), ", ")
+	}
+	return v
+}
+
+// rolloutPlan reads what rolling out the build of template t does, for a build clusters may be
+// moved to: one that is made, not older and has a template line.
+func (s *Server) rolloutPlan(ctx context.Context, t *templateView, soak time.Duration) (provisioner.RolloutPlan, error) {
+	if t.Built == nil || t.Older || t.Unused {
+		return provisioner.RolloutPlan{}, nil
+	}
+	plan, err := provisioner.PlanRollout(ctx, s.currentKube(), s.ClassNamespace, t.Tags, t.Build, soak, s.now())
+	if err != nil {
+		return provisioner.RolloutPlan{}, fmt.Errorf("finding the clusters that clone from %s: %w", t.Line, err)
+	}
+	return plan, nil
 }
 
 // hardwareView is a template's recorded hardware, which the build dialog sets.
@@ -139,6 +186,12 @@ func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request, u user) {
 	}
 	for i := range list {
 		list[i].InUse = needs.of(list[i].Tags)
+		plan, err := s.rolloutPlan(r.Context(), &list[i], state.soak())
+		if err != nil {
+			s.kubeError(w, r, err)
+			return
+		}
+		list[i].Rollout = rolloutOf(plan)
 	}
 	writeJSON(w, http.StatusOK, templatesView{Templates: list, Down: down, Job: job, Blocked: s.applianceBlocks(true), Refresh: state.view(s.now()), NodeOSes: templates.NodeOSes()})
 }
@@ -482,6 +535,70 @@ func (s *Server) createTemplate(w http.ResponseWriter, r *http.Request, u user) 
 	}
 	s.Log.InfoContext(r.Context(), "template build started", "user", u.ticket.Username, "template", t.Name, "node", b.Node)
 	writeJSON(w, http.StatusAccepted, s.Appliance.TemplateJob())
+}
+
+// rollOutTemplate moves the clusters that clone from a build's line and run an older build to it
+// now, as the scheduled refresh does inside their windows: it asks the upgrader, which moves each
+// once it is settled.
+func (s *Server) rollOutTemplate(w http.ResponseWriter, r *http.Request, u user) {
+	vmid, err := strconv.Atoi(r.PathValue("vmid"))
+	if err != nil || vmid <= 0 {
+		writeError(w, http.StatusNotFound, "no such template")
+		return
+	}
+	if !s.templatesReady(w, r, u) {
+		return
+	}
+	list, _, err := s.templates(r.Context(), u.ticket)
+	if err != nil {
+		s.proxmoxError(w, r, err)
+		return
+	}
+	i := slices.IndexFunc(list, func(t templateView) bool { return t.VMID == vmid })
+	if i < 0 {
+		writeError(w, http.StatusNotFound, "no such template")
+		return
+	}
+	state, err := s.refreshState(r.Context(), s.currentKube())
+	if err != nil {
+		s.kubeError(w, r, err)
+		return
+	}
+	// Whether the build is older is the controller's record, which listTemplates reads too.
+	older, err := provisioner.OlderBuilds(r.Context(), s.currentKube(), s.ClassNamespace)
+	if err != nil {
+		s.kubeError(w, r, err)
+		return
+	}
+	t := &list[i]
+	t.Older = t.Built != nil && slices.ContainsFunc(older[templates.LineKey(t.Tags)], t.Built.Equal)
+	if t.Built == nil || t.Older || t.Unused {
+		writeError(w, http.StatusConflict, "no cluster moves to "+t.Name)
+		return
+	}
+	plan, err := s.rolloutPlan(r.Context(), t, state.soak())
+	if err != nil {
+		s.kubeError(w, r, err)
+		return
+	}
+	view := rolloutOf(plan)
+	if view == nil || view.Why != "" {
+		writeError(w, http.StatusConflict, cmp.Or(rolloutWhy(view), "no cluster clones from "+t.Line))
+		return
+	}
+	if err := provisioner.RequestRollout(r.Context(), s.currentKube(), plan.Move, t.Build); err != nil {
+		s.kubeError(w, r, err)
+		return
+	}
+	s.Log.InfoContext(r.Context(), "template rolled out", "user", u.ticket.Username, "template", t.Name, "clusters", view.Clusters)
+	writeJSON(w, http.StatusAccepted, view)
+}
+
+func rolloutWhy(v *rolloutView) string {
+	if v == nil {
+		return ""
+	}
+	return v.Why
 }
 
 func (s *Server) deleteTemplate(w http.ResponseWriter, r *http.Request, u user) {
