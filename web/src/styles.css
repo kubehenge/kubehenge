@@ -2591,6 +2591,10 @@ fieldset.choices .check {
   inline-size: 38%;
 }
 
+.fleet-table .fleet-hosts {
+  inline-size: 1%;
+}
+
 @container fleet (width < 1000px) {
   .fleet-table .fleet-endpoint {
     display: none;
@@ -2620,6 +2624,7 @@ fieldset.choices .check {
       "status status status" auto
       "dist version version" auto
       "plane workers workers" auto
+      "hosts hosts hosts" auto
       / max-content minmax(0, 1fr) auto;
     gap: 6px 16px;
 
@@ -2670,6 +2675,14 @@ fieldset.choices .check {
 
   .fleet-version {
     grid-area: version;
+  }
+
+  .fleet-hosts {
+    grid-area: hosts;
+  }
+
+  .fleet-hosts:empty {
+    display: none;
   }
 
   .fleet-table td[data-label] {

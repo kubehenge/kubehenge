@@ -585,6 +585,8 @@ export interface Cluster {
   pool: string;
   allowed: { change: boolean; kubeconfig: boolean };
   machines?: Machine[];
+  /** The Proxmox VE nodes the cluster's VMs run on, in the fleet list. */
+  hosts?: string[];
   /** The Proxmox VE nodes holding the cluster's volumes on node-local storage. Each needs a worker. */
   volumeNodes?: string[];
   /** The cluster's name in the shared Headlamp. */

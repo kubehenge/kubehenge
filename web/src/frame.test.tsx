@@ -107,7 +107,7 @@ describe("the fleet list", () => {
     fakeServer(routes());
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    const filter = await screen.findByLabelText("Name, state");
+    const filter = await screen.findByLabelText("Name, state, host");
     await screen.findByText("web");
     await user.type(filter, "unknown");
     expect(screen.getByText("web")).toBeInTheDocument();
@@ -121,8 +121,29 @@ describe("the fleet list", () => {
     fakeServer(routes({ "GET /api/clusters": { body: [{ ...web, paused: true }] } }));
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await user.type(await screen.findByLabelText("Name, state"), "paused");
+    await user.type(await screen.findByLabelText("Name, state, host"), "paused");
     expect(within(await screen.findByRole("table")).getByText("Paused")).toBeInTheDocument();
+  });
+});
+
+const on = (n: string, hosts: string[]): Cluster => ({ ...web, name: n, hosts });
+
+describe("the fleet hosts", () => {
+  it("shows each cluster's hosts and filters by them", async () => {
+    window.history.replaceState(null, "", "/");
+    fakeServer(
+      routes({
+        "GET /api/clusters": { body: [on("web", ["pve1", "pve2", "pve3"]), on("db", ["pve1", "pve2"])] },
+      }),
+    );
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    const table = await screen.findByRole("table");
+    expect(within(table).getAllByText("pve1, pve2")).toHaveLength(2);
+    expect(within(table).getByText("+1")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Name, state, host"), "pve3");
+    await waitFor(() => expect(within(table).queryByText("db")).not.toBeInTheDocument());
+    expect(within(table).getByText("pve3, pve1")).toBeInTheDocument();
   });
 });
 
