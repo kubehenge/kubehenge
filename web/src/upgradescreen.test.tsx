@@ -28,8 +28,11 @@ describe("upgrade screen", () => {
     fakeServer({ "GET /api/upgrade": () => state });
     const leave = vi.fn<() => void>();
     render(<UpgradeScreen from="0.1.0" onLeave={leave} />);
-    await expect(screen.findByText("Upgrading Kubehenge to 0.2.0")).resolves.toBeInTheDocument();
-    await expect(screen.findByText("Downloading")).resolves.toBeInTheDocument();
+    await expect(screen.findByRole("heading", { name: "Upgrading to 0.2.0" })).resolves.toBeInTheDocument();
+    expect(screen.getByText("From 0.1.0 to 0.2.0")).toBeInTheDocument();
+    const list = await screen.findByRole("list", { name: "Upgrade steps" });
+    expect(within(list).getByText("Download the release").closest("li")).toHaveClass("stage-running");
+    expect(within(list).getByText("Read the release index").closest("li")).toHaveClass("stage-done");
     expect(screen.getByText("0:00")).toBeInTheDocument();
 
     // The interface is down while it restarts, and the screen waits.
@@ -37,14 +40,16 @@ describe("upgrade screen", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
-    await expect(screen.findByText("Restarting")).resolves.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("Restart the interface").closest("li")).toHaveClass("stage-running"));
     expect(leave).not.toHaveBeenCalled();
 
     state.body = idle("0.2.0");
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
-    await expect(screen.findByText("Upgraded")).resolves.toBeInTheDocument();
+    await expect(screen.findByRole("heading", { name: "Upgraded to 0.2.0" })).resolves.toBeInTheDocument();
+    expect(screen.getByText("Opening sign-in")).toBeInTheDocument();
+    expect(leave).not.toHaveBeenCalled();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
@@ -52,15 +57,43 @@ describe("upgrade screen", () => {
     vi.useRealTimers();
   });
 
-  it("says so when the updater failed or gave up", async () => {
-    fakeServer({ "GET /api/upgrade": { body: { version: "0.1.0", state: "failed" } } });
-    const { unmount } = render(<UpgradeScreen from="0.1.0" to="0.2.0" onLeave={vi.fn<() => void>()} />);
-    await expect(screen.findByText("Upgrade failed")).resolves.toBeInTheDocument();
-    unmount();
+  it("stays on the failure until the reader signs in", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fakeServer({
+      "GET /api/upgrade": {
+        body: {
+          version: "0.1.0",
+          state: "failed",
+          step: "Install",
+          rolledBack: true,
+          error: "install failed: no space left. The package manager said more",
+        },
+      },
+    });
+    const leave = vi.fn<() => void>();
+    render(<UpgradeScreen from="0.1.0" to="0.2.0" onLeave={leave} />);
+    await expect(screen.findByRole("heading", { name: "Upgrade to 0.2.0 failed" })).resolves.toBeInTheDocument();
+    expect(screen.getByText("Rolled back to 0.1.0")).toBeInTheDocument();
+    expect(screen.getByText("Install failed: no space left.")).toBeInTheDocument();
+    expect(screen.getByText("install failed: no space left. The package manager said more")).toBeInTheDocument();
+    expect(screen.getByText("Install").closest("li")).toHaveClass("stage-failed");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(leave).not.toHaveBeenCalled();
+    await userEvent
+      .setup({ advanceTimers: vi.advanceTimersByTime })
+      .click(screen.getByRole("button", { name: "Sign in" }));
+    expect(leave).toHaveBeenCalledOnce();
+    vi.useRealTimers();
+  });
 
+  it("says where it stands when the updater gave up", async () => {
     fakeServer({ "GET /api/upgrade": { body: idle("0.1.0") } });
     render(<UpgradeScreen from="0.1.0" to="0.2.0" onLeave={vi.fn<() => void>()} />);
-    await expect(screen.findByText("Not upgraded")).resolves.toBeInTheDocument();
+    await expect(screen.findByRole("heading", { name: "Upgrade to 0.2.0 failed" })).resolves.toBeInTheDocument();
+    expect(screen.getByText("Still on 0.1.0")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
   });
 
   it("replaces the app when an upgrade is asked for", async () => {
@@ -98,8 +131,8 @@ describe("upgrade screen", () => {
         <App />
       </UpgradeGate>,
     );
-    await expect(screen.findByText("Upgrading Kubehenge to 0.2.0")).resolves.toBeInTheDocument();
-    await expect(screen.findByText("Installing")).resolves.toBeInTheDocument();
+    await expect(screen.findByRole("heading", { name: "Upgrading to 0.2.0" })).resolves.toBeInTheDocument();
+    await expect(screen.findByRole("list", { name: "Upgrade steps" })).resolves.toBeInTheDocument();
   });
 
   it("shows the sign-in page when no upgrade is under way", async () => {

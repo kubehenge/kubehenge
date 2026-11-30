@@ -2984,6 +2984,11 @@ details.settings-fold > summary {
   margin-inline-start: 0;
 }
 
+.upgrading-panel .detail-text {
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
 details.detail[open] > .detail-text {
   display: block;
 
@@ -3449,59 +3454,28 @@ form.box > *,
   overflow-wrap: anywhere;
 }
 
-.upgrading-state {
+.upgrading-now {
   font-weight: 600;
-  color: var(--run);
 }
 
-.upgrading-state::before {
-  content: "";
-
-  display: inline-block;
-
-  inline-size: 12px;
-  block-size: 12px;
-  margin-inline-end: 6px;
-
-  vertical-align: -1px;
-
-  background: currentcolor;
-
-  mask: var(--icon-progress) center / contain no-repeat;
-
-  animation: spin 1.2s linear infinite;
-}
-
-.upgrading-state.upgraded {
-  color: var(--ok);
-}
-
-.upgrading-state.failed,
-.upgrading-state.stopped {
-  color: var(--error);
-}
-
-.upgrading-state.upgraded::before {
-  mask-image: var(--icon-ok);
-  animation: none;
-}
-
-.upgrading-state.failed::before,
-.upgrading-state.stopped::before {
-  mask-image: var(--icon-error);
-  animation: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .upgrading-state::before {
-    animation: none;
-  }
+.upgrading-time,
+.upgrading-versions,
+.upgrading-reason {
+  margin: 0;
+  color: var(--dim);
 }
 
 .upgrading-time {
-  margin: 0;
-  font-family: var(--mono);
-  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.upgrading-reason {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.upgrading-panel .detail {
+  inline-size: 100%;
 }
 
 .tabs,
@@ -4249,6 +4223,13 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 
 .stage-waiting {
   color: var(--dim);
+}
+
+.upgrading-panel .stages {
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+  margin-block: 8px;
 }
 
 .stage-note {

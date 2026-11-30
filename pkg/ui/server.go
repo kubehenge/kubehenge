@@ -252,6 +252,7 @@ func (s *Server) Run(ctx context.Context) {
 	s.init()
 	var wg sync.WaitGroup
 	wg.Go(func() { s.autoUpgrade(ctx) })
+	wg.Go(func() { s.watchUpgrade(ctx) })
 	wg.Go(func() { s.watchChanges(ctx) })
 	wg.Go(func() { s.backUpManagementEtcd(ctx) })
 	wg.Go(func() { s.storeClusterSpecs(ctx) })

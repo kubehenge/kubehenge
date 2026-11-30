@@ -1668,6 +1668,9 @@ export interface UpgradeState {
   to?: string;
   /** The updater's step, one of Upgrades.steps. */
   step?: string;
+  /** Why a failed upgrade failed, and whether the release before it was put back. */
+  error?: string;
+  rolledBack?: boolean;
 }
 
 export interface Upgrades {

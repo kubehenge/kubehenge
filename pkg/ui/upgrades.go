@@ -44,6 +44,8 @@ type Upgrades struct {
 	// it named. They hold until the updater reports on it.
 	asked  time.Time
 	target string
+	// ended is set once the sessions were ended for the upgrade the updater reports under way.
+	ended bool
 }
 
 // UpgradeSettings is the automatic upgrade policy: how far, and at which hour of the day in which
@@ -71,6 +73,8 @@ const (
 	askedFor = 2 * time.Minute
 	// stateIdle is the state of an interface with no upgrade under way.
 	stateIdle = "idle"
+	// watchUpgradeEvery is how often the updater's report is read for the start of an upgrade.
+	watchUpgradeEvery = 2 * time.Second
 )
 
 func (u *Upgrades) settings() UpgradeSettings {
@@ -240,13 +244,16 @@ type upgradeStateView struct {
 	State string `json:"state"`
 	// To is the release being upgraded to, when known.
 	To string `json:"to,omitempty"`
-	// Step is the one of the updater's steps it is in.
+	// Step is the one of the updater's steps it is in, or failed in.
 	Step string `json:"step,omitempty"`
+	// Error is why a failed upgrade failed, and RolledBack tells that the release before was put back.
+	Error      string `json:"error,omitempty"`
+	RolledBack bool   `json:"rolledBack,omitempty"`
 }
 
 // state reads the updater's report. An upgrade this interface asked for counts as under way until
 // the updater reports on it, as its last report is about an earlier one.
-func (u *Upgrades) state() upgradeStateView {
+func (u *Upgrades) state() (upgradeStateView, bool) {
 	v := upgradeStateView{Version: u.Current, State: stateIdle}
 	st := aboutRelease(u.Spool.Status(), u.Current)
 	u.mu.Lock()
@@ -260,27 +267,58 @@ func (u *Upgrades) state() upgradeStateView {
 	case waiting:
 		v.State = appliance.StateUpdating
 	case fresh && st.State == appliance.StateFailed:
-		v.State = appliance.StateFailed
+		v.State, v.Step, v.Error, v.RolledBack = appliance.StateFailed, st.Step, st.Error, st.RolledBack
 	}
+	running := v.State == appliance.StateUpdating
+	started := running && !u.ended
+	u.ended = running
 	if v.State != appliance.StateUpdating {
 		u.asked, u.target, v.To = time.Time{}, "", ""
 	}
-	return v
+	return v, started
 }
 
 // upgradeState tells, to anyone, whether an upgrade is under way, for the page that waits for it.
 func (s *Server) upgradeState(w http.ResponseWriter, _ *http.Request) {
-	v := upgradeStateView{Version: release.Version, State: stateIdle}
-	if s.Upgrades != nil {
-		v = s.Upgrades.state()
-	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, v)
+	writeJSON(w, http.StatusOK, s.upgradeNow())
+}
+
+// upgradeNow reads the upgrade's state. Every session ends once the updater reports it is at work, an
+// upgrade asked for by anyone or by the schedule alike. This is the one place that does it for
+// those; watchUpgrade makes sure it is read even when no one asks.
+func (s *Server) upgradeNow() upgradeStateView {
+	if s.Upgrades == nil {
+		return upgradeStateView{Version: release.Version, State: stateIdle}
+	}
+	v, started := s.Upgrades.state()
+	if started {
+		s.sessions.endAll()
+	}
+	return v
 }
 
 // upgrading tells whether an upgrade is under way, which no session may act during.
 func (s *Server) upgrading() bool {
-	return s.Upgrades != nil && s.Upgrades.state().State == appliance.StateUpdating
+	return s.upgradeNow().State == appliance.StateUpdating
+}
+
+// watchUpgrade reads the upgrade's state until ctx ends, so that sessions end when a scheduled
+// upgrade begins although nobody is looking.
+func (s *Server) watchUpgrade(ctx context.Context) {
+	if s.Upgrades == nil {
+		return
+	}
+	t := time.NewTicker(watchUpgradeEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.upgradeNow()
+		}
+	}
 }
 
 func (s *Server) upgradeSettings(w http.ResponseWriter, r *http.Request, u user) {

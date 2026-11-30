@@ -160,6 +160,32 @@ func TestUpgradeEndsEverySession(t *testing.T) {
 	expect(t, anyone.do("GET", "/api/session", ""), http.StatusOK)
 }
 
+// An upgrade the schedule starts ends the sessions too, once the updater reports it is at work.
+func TestScheduledUpgradeEndsSessions(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	up := withUpgrades(t, h)
+	a := h.browser()
+	a.signIn("admin@pve")
+	writeStatus(t, up, &appliance.UpdateStatus{State: appliance.StateUpdating, From: "0.1.0", Step: appliance.StepDownload, Time: h.clock})
+	h.browser().do("GET", "/api/upgrade", "")
+	expect(t, a.do("GET", "/api/session", ""), http.StatusUnauthorized)
+}
+
+// A failed upgrade says why and what runs now.
+func TestUpgradeStateShowsTheFailure(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	up := withUpgrades(t, h)
+	writeStatus(t, up, &appliance.UpdateStatus{State: appliance.StateFailed, From: "0.1.0", Step: appliance.StepInstall, Error: "no space left", RolledBack: true, Time: h.clock})
+	got := h.browser().do("GET", "/api/upgrade", "").Body.String()
+	for _, want := range []string{`"error":"no space left"`, `"rolledBack":true`, `"step":"Install"`} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("state = %s, want %s", got, want)
+		}
+	}
+}
+
 // An updater that never answers does not lock the interface for good.
 func TestUpgradeAskedGivesUp(t *testing.T) {
 	t.Parallel()
@@ -168,11 +194,11 @@ func TestUpgradeAskedGivesUp(t *testing.T) {
 	a := h.browser()
 	a.signIn("admin@pve")
 	expect(t, a.do("POST", "/api/appliance/upgrades", `{"version":"0.3.0"}`), http.StatusAccepted)
-	if up.state().State != "updating" {
+	if func() string { v, _ := up.state(); return v.State }() != "updating" {
 		t.Fatal("not under way right after the request")
 	}
 	h.clock = h.clock.Add(askedFor)
-	if got := up.state(); got.State != "idle" || got.To != "" {
+	if got, _ := up.state(); got.State != "idle" || got.To != "" {
 		t.Fatalf("state = %+v, want idle", got)
 	}
 }

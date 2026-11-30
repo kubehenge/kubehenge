@@ -1,3 +1,3 @@
 ### Changed
 
-- **Appliance upgrade:** it signs everyone out, the CLI's sessions too, and every open page shows an upgrade screen, then sign-in. `GET /api/upgrade` tells anyone the version and the upgrade state.
+- **Appliance upgrade:** it signs everyone out, scheduled upgrades too, and open pages show the upgrade's steps. A failure stays on screen with its reason.
