@@ -37,6 +37,12 @@ describe("a fault's step", () => {
     expect(faultStep(c, fault("Proxmox VE access refused", "bad secret"), undefined)).toBeUndefined();
   });
 
+  it("fetches the Proxmox VE CA in the same command that installs it", () => {
+    expect(caFix.command).toBe(
+      "scp root@<node>:/etc/pve/pve-root-ca.pem . && sh install.sh --upgrade --proxmox-ca pve-root-ca.pem",
+    );
+  });
+
   it("gives nothing for a fault Kubehenge has no fix for", () => {
     expect(faultStep(c, fault("Kubernetes out of support"), undefined)).toBeUndefined();
   });
