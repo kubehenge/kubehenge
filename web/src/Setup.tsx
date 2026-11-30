@@ -2285,7 +2285,7 @@ function AuditLogChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element 
         List with their user
       </label>
       <Info about="kubectl changes">
-        Changes made with kubectl, GitOps or the CLI show on Activity with who made them. Costs up to 1 GiB of log per
+        Changes made with kubectl, GitOps or the CLI show on Activity with who made them. Costs about 1 GiB of log per
         API server.
       </Info>
       <p className="hint" id={hint}>
