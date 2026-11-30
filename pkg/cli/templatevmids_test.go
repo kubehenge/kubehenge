@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
 func TestTemplateCommandsReadTheVMIDRangeFlagBeforeConnecting(t *testing.T) {
@@ -40,5 +42,34 @@ func TestTemplateBuildsTakeTheVMIDRangeOfTheirFlag(t *testing.T) {
 		if err := (&builderFlags{vmIDRange: bad}).idRange(); err == nil || !strings.Contains(err.Error(), "--vm-id-range") {
 			t.Errorf("%q: %v", bad, err)
 		}
+	}
+}
+
+func TestNetworkFlagsAreRefusedForBuildsWithoutANetwork(t *testing.T) {
+	t.Parallel()
+	talos := templates.Talos
+	for _, tc := range []struct {
+		d       templates.Distribution
+		refused bool
+	}{{templates.RKE2, true}, {templates.Kubeadm, true}, {talos, false}} {
+		for _, flag := range []string{"bridge", "vlan", "build-address", "build-gateway", "build-dns"} {
+			b := &builderFlags{}
+			cmd := &cobra.Command{}
+			b.add(cmd)
+			value := "1"
+			if err := cmd.Flags().Set(flag, value); err != nil {
+				t.Fatal(err)
+			}
+			err := refuseNetwork(cmd, tc.d, templates.NodeOS{})
+			if tc.refused != (err != nil) || (err != nil && !strings.Contains(err.Error(), "--"+flag)) {
+				t.Errorf("%s with --%s: %v", tc.d, flag, err)
+			}
+		}
+	}
+	b := &builderFlags{}
+	cmd := &cobra.Command{}
+	b.add(cmd)
+	if err := refuseNetwork(cmd, templates.RKE2, templates.NodeOS{}); err != nil {
+		t.Errorf("without a network flag: %v", err)
 	}
 }

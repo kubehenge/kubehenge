@@ -1,75 +1,34 @@
 #!/bin/sh
 # Makes the family's minimal bootable image a node of one distribution, as one layer of its build:
-# the packages a node needs, from the family's and the distributions' signed repositories, and what
-# Kubehenge and Cluster API reach the node with. The bake's files are mounted beside it.
+# the packages a node needs, from the bake's medium, which holds them as their publishers signed
+# them, and what Kubehenge and Cluster API reach the node with. The bake's files are mounted beside it.
 #
 #   node.sh <distribution> [<Kubernetes version>]
 set -eu
 
 files=$(dirname "$(dirname "$0")")
 distribution=$1
-kubernetes=${2:-}
 
-# dnf reads copies of the family's repository files, changed as build.sh changes the builder's so
-# that each reads its mirror list as the last failed attempt left it (mirrors.sh), with the bake's
-# repositories beside them, in a directory of their own: the image keeps the family's files as they
-# are. The bake's repository files name their keys under /etc/pki/rpm-gpg; neither stays in the
-# image, whose packages only a new build changes.
+# The medium's repository, in a directory of its own, is the only one dnf reads: the image keeps the
+# family's files as they are, and its packages only a new build changes. The medium is the
+# builder's, mounted into this build (offline.sh).
+# shellcheck source=pkg/templates/el/medium.sh
+. "${files}/el/medium.sh"
 repos=$(mktemp -d)
-cp /etc/yum.repos.d/*.repo "${repos}/"
-for repo in "${files}"/repos/*.repo; do
-    install -m 0644 "${repo}" "${repos}/kubehenge-$(basename "${repo}")"
-done
-# shellcheck source=pkg/templates/el/mirrors.sh
-. "${files}/el/mirrors.sh"
-use_metalinks "${repos}"
-read -r release < "${files}/el/release"
-pin_release "${repos}" "${release}"
-point_at_mirrors "${repos}" "${files}/mirrors"
-[ ! -e "${files}/mirrors/.own-servers" ] || use_own_servers "${repos}"
-for key in "${files}"/keys/*.asc; do
-    install -m 0644 "${key}" "/etc/pki/rpm-gpg/kubehenge-$(basename "${key}")"
-done
-# The proxy's address comes into this build as podman passes the builder's environment on. Its
-# authority is the builder's own file, which dnf trusts only once it is an anchor here. The
-# anchor goes again with the packages installed, as the image is not one that trusts a proxy.
-if [ -f "${files}/proxy/ca.crt" ]; then
-    install -D -m 0644 "${files}/proxy/ca.crt" /etc/pki/ca-trust/source/anchors/kubehenge-proxy.crt
-    update-ca-trust
-fi
+medium_repository "${repos}"
 
-# curl, awk and tar for the installs of RKE2, k3s and kubeadm's images; NetworkManager, the only
-# network renderer cloud-init has on EL; chrony, since the minimal manifest does not promise a time
-# daemon. The kernel's extra modules come with the kernel, in the compose (manifest.yaml).
-packages="cloud-init qemu-guest-agent NetworkManager chrony container-selinux curl gawk tar"
-case "${distribution}" in
-    kubeadm)
-        version=${kubernetes#v}
-        packages="${packages} containerd runc kubelet-${version} kubeadm-${version} kubectl-${version} cri-tools iptables-nft"
-        ;;
-    # The portmap plugin, which Calico's and Canal's host ports go through, runs iptables from the
-    # node's own PATH; k3s brings its own.
-    rke2) packages="${packages} rke2-selinux iptables-nft" ;;
-    k3s) packages="${packages} k3s-selinux" ;;
-    *)
-        echo "node.sh: no such distribution: ${distribution}" >&2
-        exit 1
-        ;;
-esac
-fips=false
-if [ -e "${files}/fips" ]; then
-    fips=true
-    packages="${packages} crypto-policies-scripts"
-fi
+# What the node installs (elimage.go), which the medium holds with everything it needs.
+wanted=$(cat "${files}/el/packages")
+# shellcheck disable=SC2086 # one word per package
+set -- ${wanted}
 # patch carries cloud-init's fixes (node/cloud-init.sh), and goes again unless the image had it.
+fips=false
+[ ! -e "${files}/fips" ] || fips=true
 had_patch=true
 if ! rpm -q patch > /dev/null 2>&1; then
     had_patch=false
-    packages="${packages} patch"
 fi
-# A slow mirror is left for the next, as in build.sh.
-# shellcheck disable=SC2086 # one word per package
-dnf -y install --setopt=reposdir="${repos}" --setopt=install_weak_deps=False --setopt=minrate=100k ${packages}
+dnf -y install --setopt=reposdir="${repos}" --setopt=install_weak_deps=False "$@"
 sh "${files}/node/cloud-init.sh" rhel
 [ "${had_patch}" = true ] || rpm -e patch
 dnf clean all
@@ -79,10 +38,6 @@ rm -rf "${repos}"
 grep -Eq '^(include|confdir)[[:space:]]+/etc/chrony\.d' /etc/chrony.conf ||
     printf '\nconfdir /etc/chrony.d\n' >> /etc/chrony.conf
 mkdir -p /etc/chrony.d
-rm -f /etc/pki/rpm-gpg/kubehenge-*.asc
-if [ -f "${files}/proxy/down.sh" ]; then
-    sh "${files}/proxy/down.sh"
-fi
 rm -rf /var/cache/* /var/log/* /var/lib/dnf
 
 # guest-exec and the reading of files, which the family's agent refuses by default, and the policy

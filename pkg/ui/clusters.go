@@ -290,6 +290,8 @@ type clusterView struct {
 	Pool         string                     `json:"pool"`
 	Allowed      allowedView                `json:"allowed"`
 	Machines     []machineView              `json:"machines,omitempty"`
+	// Hosts are the Proxmox VE nodes the cluster's VMs run on now, for the fleet list.
+	Hosts []string `json:"hosts,omitempty"`
 	// VolumeNodes are the Proxmox VE nodes that hold the cluster's volumes on storage local to each
 	// node, each of which needs a worker for its volumes' pods to start.
 	VolumeNodes []string `json:"volumeNodes,omitempty"`
@@ -616,10 +618,37 @@ func (s *Server) listClusters(w http.ResponseWriter, r *http.Request, u user) {
 	if err := s.addMesh(r.Context(), u, list.Items, views, visibleKeys(views)); err != nil {
 		s.Log.ErrorContext(r.Context(), "reading the clusters' Cluster Mesh peers", "error", err)
 	}
+	s.addHosts(r.Context(), u, views)
 	slices.SortFunc(views, func(a, b clusterView) int {
 		return cmp.Or(strings.Compare(a.Namespace, b.Namespace), strings.Compare(a.Name, b.Name))
 	})
 	writeJSON(w, http.StatusOK, views)
+}
+
+// addHosts tells, on each view, the Proxmox VE nodes its pool's VMs run on. It is an addition, so a
+// cluster whose pool cannot be read shows without hosts.
+func (s *Server) addHosts(ctx context.Context, u user, views []clusterView) {
+	sem := make(chan struct{}, privilegeAsks)
+	var wg sync.WaitGroup
+	for i := range views {
+		v := &views[i]
+		wg.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			members, err := s.Accounts.PoolMembers(ctx, u.ticket, strings.TrimPrefix(v.Pool, "/pool/"))
+			if err != nil {
+				s.Log.WarnContext(ctx, "listing a cluster's hosts", "cluster", v.Namespace+"/"+v.Name, "error", err)
+				return
+			}
+			for _, m := range members {
+				if m.Node != "" && !slices.Contains(v.Hosts, m.Node) {
+					v.Hosts = append(v.Hosts, m.Node)
+				}
+			}
+			slices.Sort(v.Hosts)
+		})
+	}
+	wg.Wait()
 }
 
 // privilegeAsks is how many pools' privileges are asked about at once.

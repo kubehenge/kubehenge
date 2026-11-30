@@ -263,6 +263,10 @@ func TestDemoHasANodeThatIsOnlineAndNotReachable(t *testing.T) {
 		if on != (clusters[i].Name == "staging") {
 			t.Errorf("cluster %s has machines on %s: %v, want only staging's there", clusters[i].Name, nodes[faulty].Node, on)
 		}
+		// The fleet list names the hosts, so an operator can search a failed node's clusters.
+		if listed := slices.Contains(clusters[i].Hosts, nodes[faulty].Node); listed != on {
+			t.Errorf("cluster %s lists hosts %v, want %s there: %v", clusters[i].Name, clusters[i].Hosts, nodes[faulty].Node, on)
+		}
 	}
 }
 

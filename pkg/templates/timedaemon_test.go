@@ -1,6 +1,7 @@
 package templates
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -22,7 +23,15 @@ func TestNodeImagesHoldATimeDaemon(t *testing.T) {
 				packages = line
 			}
 		}
-		if !strings.Contains(packages, " chrony ") && !strings.Contains(packages, `"chrony `) {
+		if family == "el" {
+			// The offline build installs what the recipe lists (elimage.go).
+			src, err := os.ReadFile("elimage.go")
+			if err != nil {
+				t.Fatal(err)
+			}
+			packages = string(src)
+		}
+		if !strings.Contains(packages, "chrony") {
 			t.Errorf("%s/node.sh installs no chrony: %s", family, packages)
 		}
 		for _, want := range []string{`\nenable ` + timeDaemonUnit + `\n`, "kubehenge-boot-log.timer " + timeDaemon} {

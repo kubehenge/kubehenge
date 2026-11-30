@@ -300,7 +300,7 @@ var proxmoxName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 func (req *templateRequest) builder() (templates.Builder, templates.Template, error) {
 	var problems []string
 	for _, f := range [...]struct{ label, value string }{
-		{"Node", req.Node}, {"Template disk", req.Storage}, {"Downloaded image", req.ImportStorage}, {"Bridge", req.Bridge},
+		{"Node", req.Node}, {"Template disk", req.Storage}, {"Downloaded image", req.ImportStorage},
 	} {
 		if !proxmoxName.MatchString(f.value) {
 			problems = append(problems, f.label+": choose one")
@@ -309,8 +309,16 @@ func (req *templateRequest) builder() (templates.Builder, templates.Template, er
 	if req.ISOStorage != "" && !proxmoxName.MatchString(req.ISOStorage) {
 		problems = append(problems, "Cloud-init image: choose a storage")
 	}
-	if req.VLAN < 0 || req.VLAN > 4094 {
-		problems = append(problems, "VLAN tag: 1 to 4094")
+	// Only a Talos build has a network. The others build offline, from what the appliance downloaded.
+	if req.Distribution == string(templates.Talos) {
+		if !proxmoxName.MatchString(req.Bridge) {
+			problems = append(problems, "Bridge: choose one")
+		}
+		if req.VLAN < 0 || req.VLAN > 4094 {
+			problems = append(problems, "VLAN tag: 1 to 4094")
+		}
+	} else if req.Bridge != "" || req.VLAN != 0 || req.BuildAddress != "" || req.BuildGateway != "" || len(req.BuildDNS) > 0 {
+		problems = append(problems, "Network: only a Talos build has one")
 	}
 	plan := templates.Request{NodeOS: templates.DefaultNodeOS}
 	switch req.Distribution {

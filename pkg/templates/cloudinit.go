@@ -19,6 +19,9 @@ const (
 	isoBlockSize = 2048
 	privateDir   = 0o700
 	privateFile  = 0o600
+	// publicDir and publicFile are for what the build's package manager reads.
+	publicDir  = 0o755
+	publicFile = 0o644
 )
 
 // attachSeed uploads a NoCloud seed holding files (user-data, meta-data, network-config) to the

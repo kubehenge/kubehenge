@@ -148,6 +148,20 @@ function writeView(query: string, show: Group | "", sort: Sort): void {
 
 const byVersion = new Intl.Collator(undefined, { numeric: true });
 
+// hostsOf is the Proxmox VE hosts a cluster's VMs run on, by name.
+function hostsOf(c: Cluster): string[] {
+  return (c.hosts ?? []).toSorted((a, b) => byVersion.compare(a, b));
+}
+
+const hostsShown = 2;
+
+// shownHosts puts the hosts the filter matches first, so that a match is never hidden behind "+N".
+function shownHosts(hosts: string[], query: string): { names: string[]; more: number } {
+  const hit = (h: string): boolean => query !== "" && score(query, h) >= 0;
+  const ordered = [...hosts.filter((h) => hit(h)), ...hosts.filter((h) => !hit(h))];
+  return { names: ordered.slice(0, hostsShown), more: Math.max(0, ordered.length - hostsShown) };
+}
+
 // rowText is what the filter searches: only words the row shows, so that a match can always be seen.
 function rowText(c: Cluster, s: Standing): string {
   return [
@@ -160,12 +174,26 @@ function rowText(c: Cluster, s: Standing): string {
     c.paused === true ? "Paused" : "",
     hasKeptPlan(c) ? "Plan not applied" : "",
     c.endpoint ?? "",
+    ...hostsOf(c),
     `${c.controlPlane.ready}/${c.controlPlane.desired} ${c.workers.ready}/${c.workers.desired}`,
   ].join(" ");
 }
 
 function matches(query: string, r: { cluster: Cluster; standing: Standing }): boolean {
   return score(query, rowText(r.cluster, r.standing)) >= 0;
+}
+
+function Hosts({ hosts, query }: { hosts: string[]; query: string }): JSX.Element | null {
+  const { names, more } = shownHosts(hosts, query);
+  if (names.length === 0) {
+    return null;
+  }
+  return (
+    <>
+      <span className="id">{names.join(", ")}</span>
+      {more > 0 && <span className="muted"> +{more}</span>}
+    </>
+  );
 }
 
 function SortHeader({
@@ -237,7 +265,7 @@ function Clusters({
     <>
       <div className="fleet-controls">
         <label className="filter">
-          Name, state{" "}
+          Name, state, host{" "}
           <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} spellCheck={false} />
         </label>
         <fieldset className="segments">
@@ -273,7 +301,7 @@ function Clusters({
           </button>
         </div>
       ) : (
-        <ClusterTable rows={rows.shown} sort={sort} onSort={setSort} />
+        <ClusterTable rows={rows.shown} query={query} sort={sort} onSort={setSort} />
       )}
       {narrowed && rows.shown.length > 0 && (
         <p className="muted pad fleet-shown">
@@ -331,10 +359,12 @@ function useTablePages(total: number): {
 
 function ClusterTable({
   rows,
+  query,
   sort,
   onSort,
 }: {
   rows: { cluster: Cluster; standing: Standing }[];
+  query: string;
   sort: Sort;
   onSort: (s: Sort) => void;
 }): JSX.Element {
@@ -352,6 +382,7 @@ function ClusterTable({
             <SortHeader label="Kubernetes" by="version" sort={sort} onSort={onSort} />
             <th className="number nowrap">Control plane</th>
             <th className="number">Workers</th>
+            <th className="fleet-hosts">Hosts</th>
             <th className="fleet-endpoint">Endpoint</th>
             <SortHeader label="Age" by="age" sort={sort} onSort={onSort} className="fleet-age" />
           </tr>
@@ -386,6 +417,9 @@ function ClusterTable({
                 </td>
                 <td className="number" data-label="Workers">
                   {c.workers.ready}/{c.workers.desired}
+                </td>
+                <td className="nowrap fleet-hosts" title={hostsOf(c).join(", ")}>
+                  <Hosts hosts={hostsOf(c)} query={query} />
                 </td>
                 <td className="id nowrap fleet-endpoint">{c.endpoint ?? ""}</td>
                 <td
