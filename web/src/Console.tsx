@@ -128,6 +128,7 @@ const actionCommands = (c: Cluster, id: string, shown: string): Command[] =>
     id: `${id}-${a.intent}`,
     label: `${shown}: ${a.label}`,
     kind: "Action",
+    blocked: a.blocked?.why,
     run: () => navigate(intentPath(c, a.intent)),
   }));
 
@@ -152,7 +153,9 @@ function clusterCommands(order: Cluster[], here: Here | undefined): Command[] {
     words: `${c.distribution} ${c.version}`,
     run: () => navigate(clusterPath(c.namespace, c.name)),
   }));
-  const everyView = order.flatMap((c) =>
+  // The open cluster's views and actions are listed first, once.
+  const others = order.filter((c) => c !== open);
+  const everyView = others.flatMap((c) =>
     views
       .filter((v) => v.path !== "")
       .map((v) => ({
@@ -163,7 +166,7 @@ function clusterCommands(order: Cluster[], here: Here | undefined): Command[] {
       })),
   );
   const hereActions = open === undefined ? [] : actionCommands(open, "here-do", shown(open));
-  const everyAction = order.flatMap((c) => actionCommands(c, `do-${c.namespace}/${c.name}`, shown(c)));
+  const everyAction = others.flatMap((c) => actionCommands(c, `do-${c.namespace}/${c.name}`, shown(c)));
   return [...hereViews, ...hereActions, ...clusters, ...everyView, ...everyAction];
 }
 

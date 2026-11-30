@@ -75,6 +75,8 @@ type templatesView struct {
 	// Down are the templates left out of Templates because their node is down.
 	Down []downTemplateView `json:"down"`
 	Job  *appliance.JobView `json:"job,omitempty"`
+	// Blocked are the actions that cannot start now, each with why (applianceBlocks).
+	Blocked map[string]block `json:"blocked,omitempty"`
 	// Refresh is the weekly build, when it is on.
 	Refresh *refreshView `json:"refresh,omitempty"`
 	// NodeOSes are those templates can be built of, and those not released yet.
@@ -138,7 +140,7 @@ func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request, u user) {
 	for i := range list {
 		list[i].InUse = needs.of(list[i].Tags)
 	}
-	writeJSON(w, http.StatusOK, templatesView{Templates: list, Down: down, Job: job, Refresh: state.view(s.now()), NodeOSes: templates.NodeOSes()})
+	writeJSON(w, http.StatusOK, templatesView{Templates: list, Down: down, Job: job, Blocked: s.applianceBlocks(true), Refresh: state.view(s.now()), NodeOSes: templates.NodeOSes()})
 }
 
 // templates lists the VM templates in the template pool, each build beside its line's others,

@@ -1,20 +1,31 @@
 import { useState, type JSX } from "react";
 
 import { api } from "./api";
+import { GateButton } from "./blocked";
 import { useFleet } from "./fleet";
 import { Dialog, ErrorBox, Field, errorMessage, passphraseShort, useStatePassphrase } from "./ui";
 
 // DangerZone holds what cannot be taken back, apart from the settings above it: removing
 // Kubehenge takes the management cluster, its templates, pools, users and roles off Proxmox VE.
 // Every cluster has to be deleted first.
-export function DangerZone({ running, onStarted }: { running: boolean; onStarted: () => void }): JSX.Element {
+export function DangerZone({
+  running,
+  why,
+  onStarted,
+}: {
+  running: boolean;
+  why?: string | undefined;
+  onStarted: () => void;
+}): JSX.Element {
   const [open, setOpen] = useState(false);
   // The server refuses a removal while clusters exist, so the page does not offer one, nor while
   // it does not know whether any do.
   const fleet = useFleet();
   const clusters = fleet?.clusters?.length;
   let note = "Keeps the appliance";
-  if (clusters === undefined) {
+  if (why !== undefined) {
+    note = why;
+  } else if (clusters === undefined) {
     note = fleet?.error === undefined ? "Loading…" : "Clusters not read.";
   } else if (clusters > 0) {
     note = `Delete ${clusters} ${clusters === 1 ? "cluster" : "clusters"} first`;
@@ -28,9 +39,15 @@ export function DangerZone({ running, onStarted }: { running: boolean; onStarted
             <strong>Remove Kubehenge</strong>
             <p className="muted">{note}</p>
           </div>
-          <button type="button" className="danger" disabled={running || clusters !== 0} onClick={() => setOpen(true)}>
+          <GateButton
+            type="button"
+            className="danger"
+            disabled={running || clusters !== 0}
+            reason={why}
+            onClick={() => setOpen(true)}
+          >
             Remove…
-          </button>
+          </GateButton>
         </div>
       </div>
       {open && (

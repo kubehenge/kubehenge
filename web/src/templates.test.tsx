@@ -364,6 +364,25 @@ describe("vM templates", () => {
     expect(screen.getByRole("table").closest(".scroll")).not.toBeNull();
   });
 
+  it("marks the build as off, with why, before the form opens, and brings it back", async () => {
+    let blocked: Record<string, { why: string; link: string }> | undefined = {
+      template: { why: "Upgrading management cluster", link: "/runs/management-cluster" },
+    };
+    fakeServer({ "GET /api/templates": () => ({ body: { templates: [], blocked } }) });
+    render(<Templates />);
+    const button = await screen.findByRole("button", { name: "Build template" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription("Upgrading management cluster");
+    expect(screen.getByRole("link", { name: "Upgrading management cluster" })).toHaveAttribute(
+      "href",
+      "/runs/management-cluster",
+    );
+    blocked = undefined;
+    await waitFor(() => expect(screen.getByRole("button", { name: "Build template" })).toBeEnabled(), {
+      timeout: 8000,
+    });
+  }, 10_000);
+
   it("shows the weekly build and runs it now", async () => {
     const refresh = {
       weekday: "Sun",

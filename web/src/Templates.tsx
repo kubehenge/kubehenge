@@ -1,11 +1,13 @@
 import { useEffect, useState, type JSX } from "react";
 
 import { api, bridgesOf } from "./api";
+import { anyBlocked, Reason, blockOf, GateButton } from "./blocked";
 import { bridgeLabel, isVLAN, list } from "./network";
 import { choosable, cpuNote, defaultNodeOS, findNodeOS, forDistribution, nodeOSKey, nodeOSLabel } from "./node-os";
 import { ReleasePins } from "./ReleasePins";
 import { loadingReleases, offeredReleases, releaseToMake, talosExample, talosRelease, useTalosReleases } from "./Talos";
 import type {
+  Block,
   Bridge,
   Job,
   NodeOS,
@@ -15,6 +17,7 @@ import type {
   TemplateHardware,
   TemplateRefresh,
   TemplateRequest,
+  Templates as TemplatesRead,
   VMTemplate,
 } from "./types";
 import {
@@ -55,15 +58,22 @@ export function Templates(): JSX.Element {
   );
 }
 
+// A running job, a refresh or a blocked action is looked at again soon.
+const templatesPace = (d: TemplatesRead | undefined): number =>
+  d?.job?.state === "running" || refreshBusy(d?.refresh) || anyBlocked(d?.blocked) ? pollRunning : pollIdle;
+
+const buildBlock = (d: TemplatesRead | undefined): Block | undefined => blockOf(d?.blocked, "template");
+const buildReason = (d: TemplatesRead | undefined): string | undefined => buildBlock(d)?.why;
+
 function TemplatesBox(): JSX.Element {
-  const read = usePoll(api.templates, (d) =>
-    d?.job?.state === "running" || refreshBusy(d?.refresh) ? pollRunning : pollIdle,
-  );
+  const read = usePoll(api.templates, templatesPace);
   const { data, reload } = read;
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<VMTemplate>();
   const job = data?.job;
   const building = job?.state === "running";
+  const block = buildBlock(data);
+  const why = buildReason(data);
 
   return (
     <div className="box">
@@ -123,20 +133,23 @@ function TemplatesBox(): JSX.Element {
       )}
       {job && <BuildJob job={job} />}
       <div className="actions">
-        <button
+        <GateButton
           type="button"
           className="primary"
           disabled={!data || building}
           title={!data && filled(read.error) ? unreadTemplates : undefined}
+          reason={why}
           onClick={() => setCreating(true)}
         >
           Build template
-        </button>
+        </GateButton>
+        <Reason block={block} />
       </div>
       {!data && filled(read.error) && <p className="muted">{unreadTemplates}</p>}
       {data && (
         <AutomaticBuilds
           refresh={data.refresh}
+          why={why}
           onAsked={() => {
             void reload();
           }}
@@ -219,9 +232,11 @@ function lastRun(last: NonNullable<TemplateRefresh["last"]>): string {
 // and Build now.
 function AutomaticBuilds({
   refresh,
+  why,
   onAsked,
 }: {
   refresh?: TemplateRefresh | undefined;
+  why: string | undefined;
   onAsked: () => void;
 }): JSX.Element {
   const [error, setError] = useState<string>();
@@ -293,15 +308,16 @@ function AutomaticBuilds({
       </div>
       <ErrorBox message={error} />
       <div className="actions">
-        <button
+        <GateButton
           type="button"
           disabled={busy || asked || running}
+          reason={why}
           onClick={() => {
             void buildNow();
           }}
         >
           Build now
-        </button>
+        </GateButton>
       </div>
     </section>
   );

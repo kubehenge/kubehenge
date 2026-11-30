@@ -151,7 +151,7 @@ describe("a read that failed or has not answered", () => {
       "GET /api/appliance/etcd-backups/snapshots": unreadable,
     };
     fakeServer(routes);
-    render(<ManagementBackups running={false} />);
+    render(<ManagementBackups />);
     await expect(screen.findByRole("button", { name: "Take snapshot" })).resolves.toBeEnabled();
     await expect(screen.findByText("Unknown")).resolves.toBeInTheDocument();
     routes["GET /api/appliance/etcd-backups"] = unreadable;

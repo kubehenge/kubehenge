@@ -3,6 +3,7 @@ import type { JSX } from "react";
 import { ApplianceActivity } from "./Activity";
 import type { AdminView } from "./admin-views";
 import { AppliancePage } from "./AppliancePage";
+import { reasonOf } from "./blocked";
 import { SharedDNS01 } from "./Certificates";
 import { InterfaceCertificate } from "./InterfaceCertificate";
 import { ManagementBackups } from "./ManagementBackups";
@@ -34,7 +35,7 @@ export function AdminPage({
     case "backups": {
       return (
         <section className="panel">
-          <ManagementBackups running={running} />
+          <ManagementBackups blocked={status.blocked} />
         </section>
       );
     }
@@ -81,6 +82,7 @@ export function AdminPage({
       <ManagementCluster status={status} reload={reload} />
       <DangerZone
         running={running}
+        why={reasonOf(status.blocked, "remove")}
         onStarted={() => {
           void reload();
         }}

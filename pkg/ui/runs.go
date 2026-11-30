@@ -209,9 +209,9 @@ func (s *Server) applianceRuns() []runView {
 func managementRun(j *appliance.JobView) runView {
 	what := "Apply management cluster"
 	switch j.Kind {
-	case "remove":
+	case actionRemove:
 		what = "Delete management cluster"
-	case "etcd-restore":
+	case runEtcdRestore:
 		what = "Restore management cluster etcd"
 	}
 	v := jobRun("management-cluster", runManagement, what, j)

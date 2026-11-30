@@ -50,6 +50,9 @@ func (o *clusterOptions) etcdSnapshotsCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err = o.available(cmd.Context(), path, "etcdSnapshot"); err != nil {
+				return err
+			}
 			if _, err := o.call(cmd.Context(), http.MethodPost, path+"/etcd-snapshots", nil); err != nil {
 				return err
 			}
@@ -88,6 +91,9 @@ to what the snapshot holds, and what changed since is lost.`,
 				return err
 			}
 			req := map[string]string{"snapshot": args[1], "confirm": args[0]}
+			if err = o.available(cmd.Context(), path, "etcdRestore"); err != nil {
+				return err
+			}
 			if _, err := o.call(cmd.Context(), http.MethodPost, path+"/etcd-restores", req); err != nil {
 				return err
 			}

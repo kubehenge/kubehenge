@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 
 import { AddOnsStep, PoliciesStep } from "./AddOnsStep";
 import { api, bridgesOf, dnsOf } from "./api";
+import { blockOf, GateButton, Reason } from "./blocked";
 import { clusterPath } from "./cluster-paths";
 import {
   bridgeMtuProblems,
@@ -55,7 +56,7 @@ import { useFleet } from "./fleet";
 import { offersHA, offersHAGroups, useHARules } from "./Placement";
 import { navigate, useLeaveGuard } from "./router";
 import { clusterKey, fromCluster, startable, startKeys, withOfferedVersion } from "./start-from";
-import type { Bridge, Cluster, ClusterClass, NodeDNS, PveNode, Storage, Versions } from "./types";
+import type { Block, Bridge, Cluster, ClusterClass, NodeDNS, PveNode, Storage, Versions } from "./types";
 import {
   CopiedFrom,
   Detail,
@@ -185,21 +186,35 @@ function controlPlanesFor(entered: Form, nodes: PveNode[], kept: boolean): numbe
   return haControlPlanes;
 }
 
+// createBlockOf is what keeps a cluster of the class from being created now.
+const createBlockOf = (cls: ClusterClass | undefined): Block | undefined => blockOf(cls?.blocked, "create");
+
+// CreateNotice says before any field why no cluster can be created, and leads to what clears it.
+function CreateNotice({ block }: { block: Block | undefined }): JSX.Element | null {
+  return block === undefined ? null : (
+    <p className="warning">
+      <Reason block={block} />
+    </p>
+  );
+}
+
 // CreateButton is Confirm's primary button. It says so when the cluster waits for memory, or when
 // its disks exceed the free space of storage that may take them.
 function CreateButton({
   blocked,
+  block,
   label,
   onCreate,
 }: {
   blocked: boolean;
+  block: Block | undefined;
   label: string;
   onCreate: () => void;
 }): JSX.Element {
   return (
-    <button type="button" className="primary" disabled={blocked} onClick={onCreate}>
+    <GateButton className="primary" disabled={blocked} reason={block?.why} onClick={onCreate}>
       {label}
-    </button>
+    </GateButton>
   );
 }
 
@@ -296,6 +311,7 @@ export function CreateCluster({
   const [attempted, setAttempted] = useState<ReadonlySet<Step>>(new Set());
   const discard = useDiscardPrompt(touched.size > 0 && created === undefined);
   const cls = classes.find((c) => c.name === entered.className);
+  const createBlock = createBlockOf(cls);
   // What the user set, and what the cluster started from set, stays when a default would replace it.
   const kept = (k: keyof Form): boolean => touched.has(k) || (filled(entered.from) && startKeys.has(k));
   // The gateway the free addresses were looked for on before the user typed their own, so that a
@@ -614,6 +630,7 @@ export function CreateCluster({
           {step}
         </h3>
         <div className="wizard-body" ref={wizardRef}>
+          <CreateNotice block={createBlock} />
           <CopiedFrom.Provider value={copied}>
             {step === "General" && (
               <GeneralStep
@@ -734,6 +751,7 @@ export function CreateCluster({
                 {step === "Confirm" ? (
                   <CreateButton
                     blocked={[busy, !checked.accepted, refused].some(Boolean)}
+                    block={createBlock}
                     label={createLabel}
                     onCreate={() => {
                       void create();

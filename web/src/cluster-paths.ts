@@ -1,4 +1,4 @@
-import type { Attention, Cluster } from "./types";
+import type { Attention, Block, Cluster } from "./types";
 import { filled } from "./ui";
 import { flag, record, text } from "./values";
 
@@ -23,6 +23,8 @@ export type Intent =
 export interface ClusterAction {
   intent: Intent;
   label: string;
+  /** Why it cannot start now, from the server. The action is still listed, shown off. */
+  blocked?: Block | undefined;
 }
 
 /** clusterActions are what the user may start on a cluster from anywhere, as its page offers them. */
@@ -51,7 +53,7 @@ export function clusterActions(c: Cluster): ClusterAction[] {
   if (can) {
     actions.push({ intent: "delete", label: "Delete" });
   }
-  return actions;
+  return actions.map((a) => ({ intent: a.intent, label: a.label, blocked: c.blocked?.[a.intent] }));
 }
 
 /** The views of a cluster's page, as the last part of its address. The summary has none. */

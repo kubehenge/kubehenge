@@ -1192,6 +1192,30 @@ describe("the console", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("lists each palette entry once, with the actions that are off after those that can run", async () => {
+    window.history.replaceState(null, "", "/clusters/default/web");
+    const routes = serve();
+    const blocked = { scale: { why: "Template build under way", link: "/runs/template" } };
+    routes["GET /api/clusters"] = { body: fleet.map((c) => ({ ...c, blocked })) };
+    for (const c of fleet) {
+      routes[`GET /api/clusters/default/${c.name}`] = { body: { ...c, blocked } };
+    }
+    const user = userEvent.setup({ delay: null });
+    renderOpen();
+    await screen.findAllByRole("link", { name: /^db/u });
+
+    await user.keyboard("{Control>}k{/Control}");
+    const palette = screen.getByRole("dialog", { name: "Go to or run" });
+    await user.type(within(palette).getByRole("combobox"), "web");
+    const options = within(palette).getAllByRole("option");
+    const labels = options.map((o) => o.textContent);
+    expect(new Set(labels).size).toBe(labels.length);
+    const off = options.map((o) => o.getAttribute("aria-disabled") === "true");
+    expect(off).toContain(true);
+    expect(off).toStrictEqual(off.toSorted((a, b) => Number(a) - Number(b)));
+    expect(within(palette).getAllByText("Template build under way").length).toBeGreaterThan(0);
+  });
+
   it("opens each of Administration's pages from the palette, for those who may set Kubehenge up", async () => {
     window.history.replaceState(null, "", "/");
     const routes = serve();

@@ -6,6 +6,7 @@ import { adminPath } from "./admin-views";
 import { api } from "./api";
 import { AutoscalerDialog, ScaleDialog, autoscalerText, poolText } from "./Autoscaling";
 import { BackupsDialog, BackupsView, backupsOf, backupsRows, useClassTargets } from "./Backups";
+import { GateButton, Reason, reasonOf } from "./blocked";
 import { saveCA } from "./Certificates";
 import { attentionFix, clusterActions, clusterPath, headlampURL, views, type Intent, type View } from "./cluster-paths";
 import { ClusterActions } from "./ClusterActions";
@@ -25,7 +26,7 @@ import { runPath } from "./Runs";
 import { StagedBar, StagingProvider } from "./Staging";
 import { useStaging } from "./staging-context";
 import { TalosFailure, TalosRows, runsKubernetes, useTalosReleases } from "./Talos";
-import type { Cluster, FleetHealth, Severity, Versions } from "./types";
+import type { Block, Cluster, FleetHealth, Severity, Versions } from "./types";
 import {
   dateTime,
   Detail,
@@ -85,7 +86,7 @@ function useIntent(
     rest.delete("do");
     navigate(rest.size > 0 ? `${window.location.pathname}?${rest.toString()}` : window.location.pathname, true);
     const offered = clusterActions(c).find((a) => a.intent === intent);
-    if (offered !== undefined) {
+    if (offered !== undefined && offered.blocked === undefined) {
       start(c, offered.intent);
     }
   }, [c, named.namespace, named.name, intent, start]);
@@ -282,8 +283,22 @@ function whyNot(c: Cluster): string | undefined {
   return c.allowed.change ? undefined : `Changes need VM.Allocate on pool ${poolName(c.pool)}`;
 }
 
-// pageNote is why the actions are off, under them. A cluster being deleted says so in its status.
-const pageNote = (c: Cluster): string | undefined => (c.deleting ? undefined : whyNot(c));
+// headerActions are the cluster actions the page header offers, which the note under it speaks for.
+const headerActions = ["scale", "upgrade", "pause", "resume", "delete"];
+
+// pageNote is why the actions are off, under them, naming what is in the way. A cluster being deleted
+// says so in its status.
+function pageNote(c: Cluster): Block | undefined {
+  if (c.deleting) {
+    return undefined;
+  }
+  const why = whyNot(c);
+  if (why !== undefined) {
+    return { why };
+  }
+  const action = headerActions.find((a) => c.blocked?.[a] !== undefined);
+  return action === undefined ? undefined : c.blocked?.[action];
+}
 
 // The page opens on the cluster as last read, or as the fleet list has it, while it reads it again.
 // After a change the list reads it again too, so the rail does not lag behind the page.
@@ -439,7 +454,11 @@ export function ClusterDetail({
             }}
           />
         </div>
-        {pageNote(c) !== undefined && <p className="muted page-note">{pageNote(c)}</p>}
+        {pageNote(c) !== undefined && (
+          <p className="muted page-note">
+            <Reason block={pageNote(c)} />
+          </p>
+        )}
         <HeldUp cluster={c} />
         <AddonConflict cluster={c} />
         <ReadError read={read} />
@@ -925,17 +944,18 @@ function ResumeButton({
   };
   return (
     <>
-      <button
+      <GateButton
         type="button"
         className="primary"
         disabled={!can || busy}
         title={why}
+        reason={reasonOf(c.blocked, "resume")}
         onClick={() => {
           void resume();
         }}
       >
         Resume
-      </button>
+      </GateButton>
       <Toast message={error} />
     </>
   );

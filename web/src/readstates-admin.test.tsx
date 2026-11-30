@@ -35,7 +35,7 @@ describe("what Administration shows of a failed or pending read", () => {
 
   it("offers a retry when the management backups' first read fails", async () => {
     fakeServer({ "GET /api/appliance/etcd-backups": unreadable });
-    render(<ManagementBackups running={false} />);
+    render(<ManagementBackups />);
     await expect(screen.findByRole("alert")).resolves.toHaveTextContent("did not answer");
     expect(screen.getByRole("button", { name: "Try now" })).toBeInTheDocument();
   });
@@ -52,7 +52,7 @@ describe("what Administration shows of a failed or pending read", () => {
       "GET /api/appliance/etcd-backups/snapshots": { body: { snapshots: [] } },
     };
     fakeServer(routes);
-    render(<ManagementBackups running={false} />);
+    render(<ManagementBackups />);
     await expect(screen.findByText("None yet")).resolves.toBeInTheDocument();
     routes["GET /api/appliance/etcd-backups"] = unreadable;
     await readAgain();

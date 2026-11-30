@@ -164,7 +164,7 @@ describe("what a page shows of a failed or pending read, once more", () => {
       },
       "GET /api/appliance/etcd-backups/snapshots": unreadable,
     });
-    render(<ManagementBackups running={false} />);
+    render(<ManagementBackups />);
     await expect(tryNow(screen)).resolves.toBeInTheDocument();
   });
 

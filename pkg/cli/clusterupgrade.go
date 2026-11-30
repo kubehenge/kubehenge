@@ -104,6 +104,9 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 	if err != nil {
 		return err
 	}
+	if err = o.available(ctx, path, "upgrade"); err != nil {
+		return err
+	}
 	if err = o.upgradeRule(ctx, path, version); err != nil {
 		return err
 	}

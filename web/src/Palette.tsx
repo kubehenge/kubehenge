@@ -12,6 +12,8 @@ export interface Command {
   keys?: string;
   /** Further words it is found by. */
   words?: string;
+  /** Why it cannot start now. It stays listed, off, with the reason. */
+  blocked?: string | undefined;
   run: () => void;
 }
 
@@ -56,14 +58,17 @@ export function score(query: string, text: string): number {
 const kindOrder: Readonly<Record<string, number>> = { Cluster: 0, Action: 1 };
 const doesFirst = (c: Command): number => kindOrder[c.kind] ?? 2;
 
+const isBlocked = (c: Command): number => (c.blocked === undefined ? 0 : 1);
+
+// Blocked entries stay listed, after those that can run.
 function matches(commands: Command[], query: string): Command[] {
   if (query.trim() === "") {
-    return commands;
+    return commands.toSorted((a, b) => isBlocked(a) - isBlocked(b));
   }
   return commands
     .map((c) => ({ c, s: score(query, `${c.label} ${c.words ?? ""}`) }))
     .filter((m) => m.s >= 0)
-    .toSorted((a, b) => b.s - a.s || doesFirst(a.c) - doesFirst(b.c))
+    .toSorted((a, b) => isBlocked(a.c) - isBlocked(b.c) || b.s - a.s || doesFirst(a.c) - doesFirst(b.c))
     .map((m) => m.c);
 }
 
@@ -89,7 +94,7 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
   }, []);
 
   const run = (c: Command | undefined): void => {
-    if (c === undefined) {
+    if (c === undefined || c.blocked !== undefined) {
       return;
     }
     onClose();
@@ -147,6 +152,7 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
             role="option"
             tabIndex={-1}
             aria-selected={c === chosen}
+            aria-disabled={c.blocked === undefined ? undefined : true}
             className="palette-option"
             onMouseMove={() => setActive(shown.indexOf(c))}
             onClick={() => run(c)}
@@ -157,6 +163,7 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
             }}
           >
             <span className="palette-label">{c.label}</span>
+            {c.blocked !== undefined && <span className="palette-reason">{c.blocked}</span>}
             <span className="palette-kind">{c.kind}</span>
             {c.keys !== undefined && (
               <span className="palette-keys" aria-hidden="true">

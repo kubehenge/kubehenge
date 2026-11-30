@@ -2,10 +2,11 @@ import { useState, type JSX } from "react";
 
 import { adminPath } from "./admin-views";
 import { api } from "./api";
+import { blockOf, GateButton, Reason, reasonOf } from "./blocked";
 import { SameHostWarning } from "./ManagementHealth";
 import { BackupWarning, ExportBox, RecoverDialog, RecreateDialog } from "./ManagementRecovery";
 import { Link } from "./router";
-import type { EtcdSnapshot, ManagementBackups as Backups, ManagementBackupSettings } from "./types";
+import type { Blocked, EtcdSnapshot, ManagementBackups as Backups, ManagementBackupSettings } from "./types";
 import {
   dateTime,
   Choice,
@@ -44,10 +45,11 @@ const recipientLines = (text: string): string[] =>
 // ManagementBackups snapshots the management cluster's etcd into a backup target on a schedule,
 // lists the snapshots there and restores one. The appliance does all of it through the nodes'
 // Talos API, so a restore works while the management cluster's API is down.
-export function ManagementBackups({ running }: { running: boolean }): JSX.Element {
+export function ManagementBackups({ blocked }: { blocked?: Blocked | undefined }): JSX.Element {
   const read = usePoll(api.managementBackups, (v) => (v?.taking === true ? pollRunning : pollIdle));
   const { data: b, error, reload } = read;
   const noRead = error === undefined ? undefined : "Backups not read.";
+  const snapshotBlock = blockOf(blocked, "managementSnapshot");
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string>();
@@ -83,17 +85,19 @@ export function ManagementBackups({ running }: { running: boolean }): JSX.Elemen
           <>
             <Summary backups={b} settings={b.settings} unread={noRead !== undefined} />
             <div className="actions">
-              <button
+              <GateButton
                 type="button"
                 className="primary"
                 disabled={busy || b.taking === true || noRead !== undefined}
                 title={noRead}
+                reason={snapshotBlock?.why}
                 onClick={() => {
                   void act(api.takeManagementSnapshot);
                 }}
               >
                 Take snapshot
-              </button>
+              </GateButton>
+              <Reason block={snapshotBlock} />
               <button type="button" disabled={busy} onClick={() => setEditing(true)}>
                 Change…
               </button>
@@ -114,7 +118,7 @@ export function ManagementBackups({ running }: { running: boolean }): JSX.Elemen
         <ReadError read={read} />
       </div>
       {b.settings !== undefined && <ExportBox backups={b} />}
-      {b.settings !== undefined && <Snapshots running={running} />}
+      {b.settings !== undefined && <Snapshots blocked={blocked} />}
       {editing && (
         <SetUpDialog
           backups={b}
@@ -275,7 +279,8 @@ function Summary({
   );
 }
 
-function Snapshots({ running }: { running: boolean }): JSX.Element {
+function Snapshots({ blocked }: { blocked: Blocked | undefined }): JSX.Element {
+  const restoreWhy = reasonOf(blocked, "managementRestore");
   const read = usePoll(api.managementSnapshots, pollIdle);
   const { data: v, error } = read;
   const [restoring, setRestoring] = useState<EtcdSnapshot>();
@@ -320,8 +325,8 @@ function Snapshots({ running }: { running: boolean }): JSX.Element {
               <td className="row-action">
                 <button
                   type="button"
-                  disabled={running}
-                  title={running ? "Run under way" : undefined}
+                  disabled={restoreWhy !== undefined}
+                  title={restoreWhy}
                   aria-label={`Restore from ${s.name}`}
                   onClick={() => setRestoring(s)}
                 >
@@ -329,8 +334,8 @@ function Snapshots({ running }: { running: boolean }): JSX.Element {
                 </button>
                 <button
                   type="button"
-                  disabled={running}
-                  title={running ? "Run under way" : undefined}
+                  disabled={restoreWhy !== undefined}
+                  title={restoreWhy}
                   aria-label={`Recreate from ${s.name}`}
                   onClick={() => setRecreating(s)}
                 >

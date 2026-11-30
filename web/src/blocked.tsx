@@ -1,0 +1,71 @@
+import type { JSX, ReactNode } from "react";
+
+import { Link } from "./router";
+import type { Block, Blocked } from "./types";
+
+/**
+ * The server says which actions cannot start now and why (a management cluster upgrading, a run under
+ * way), from the checks its own handlers refuse with. A page asks it before an action opens a form,
+ * and the action's button shows off with the reason beside it. The next poll that finds the action
+ * free brings the button back.
+ */
+
+/** blockOf is what keeps an action from starting now, or undefined when it can. */
+export const blockOf = (blocked: Blocked | undefined, action: string): Block | undefined => blocked?.[action];
+
+/** reasonOf is why an action cannot start now, or undefined when it can. */
+export const reasonOf = (blocked: Blocked | undefined, action: string): string | undefined =>
+  blockOf(blocked, action)?.why;
+
+/** anyBlocked tells whether some action waits, for a page to look again soon. */
+export const anyBlocked = (blocked: Blocked | undefined): boolean =>
+  blocked !== undefined && Object.keys(blocked).length > 0;
+
+/** GateButton is a button that is off, with the reason as its title and description, where there is one. */
+export function GateButton({
+  reason,
+  type = "button",
+  className,
+  disabled,
+  title,
+  ariaLabel,
+  onClick,
+  children,
+}: {
+  reason?: string | undefined;
+  type?: "button" | "submit";
+  className?: string;
+  disabled?: boolean;
+  title?: string | undefined;
+  ariaLabel?: string;
+  onClick?: () => void;
+  children: ReactNode;
+}): JSX.Element {
+  return (
+    <button
+      type={type}
+      className={className}
+      disabled={disabled === true || reason !== undefined}
+      title={reason ?? title}
+      aria-label={ariaLabel}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
+}
+
+/**
+ * Reason is the state that stands once beside a group of buttons that are off, naming what is in the
+ * way and leading to it when it has a page.
+ */
+export function Reason({ block }: { block: Block | undefined }): JSX.Element | null {
+  if (block === undefined) {
+    return null;
+  }
+  return (
+    <span className="action-reason">
+      {block.link === undefined ? block.why : <Link to={block.link}>{block.why}</Link>}
+    </span>
+  );
+}

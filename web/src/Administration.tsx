@@ -3,6 +3,7 @@ import { useEffect, type JSX } from "react";
 import { adminPath, adminViews, type AdminView } from "./admin-views";
 import { AdminPage } from "./AdminPages";
 import { api } from "./api";
+import { anyBlocked } from "./blocked";
 import { ManagementBehind } from "./ManagementUpgrade";
 import { Link } from "./router";
 import type { Job } from "./types";
@@ -38,7 +39,9 @@ function AdminHead({ view }: { view: AdminView }): JSX.Element {
 // backups, VM templates, the interface's certificate and the DNS-01 credential for every cluster. One poll of the setup status
 // serves them all, so they agree on whether a run is going on.
 export function Administration({ view, onSetupChanged }: { view: AdminView; onSetupChanged: () => void }): JSX.Element {
-  const read = usePoll(api.setupStatus, (s) => (s?.job?.state === "running" ? pollRunning : pollIdle));
+  const read = usePoll(api.setupStatus, (s) =>
+    s?.job?.state === "running" || anyBlocked(s?.blocked) ? pollRunning : pollIdle,
+  );
   const { data: status, error, reload } = read;
   // Once a removal is over there is nothing left to administer here: the setup takes over.
   const gone =

@@ -4,6 +4,7 @@ import { sharedKeyAnchor } from "./admin-views";
 import { api, bridgesOf, dnsOf, timeZoneOf } from "./api";
 import { backupKeys } from "./Backups";
 import { BackupTargets, cleanTargets, targetProblems, targetSummary } from "./BackupTargets";
+import { Reason, blockOf, GateButton } from "./blocked";
 import { useFreeAddresses } from "./CreateSteps";
 import { CredentialField } from "./CredentialField";
 import { FamiliesField } from "./Families";
@@ -1548,6 +1549,8 @@ function ManagedSummary({
   onStarted: () => void;
 }) {
   const [applying, setApplying] = useState(false);
+  const applyBlock = blockOf(status.blocked, "apply");
+  const applyWhy = applyBlock?.why;
   const groups = summaryGroups(s, undefined);
   // A link to the shared backup key lands on it, as the key sits at the foot of a long page.
   const sharedKeyBox = useRef<HTMLDivElement>(null);
@@ -1576,12 +1579,13 @@ function ManagedSummary({
             <dd>{s.workloadDatastores.join(", ")}</dd>
           </dl>
           <div className="actions">
-            <button type="button" onClick={onEdit}>
+            <GateButton type="button" reason={applyWhy} onClick={onEdit}>
               Edit
-            </button>
-            <button type="button" onClick={() => setApplying(true)}>
+            </GateButton>
+            <GateButton type="button" reason={applyWhy} onClick={() => setApplying(true)}>
               Apply again…
-            </button>
+            </GateButton>
+            <Reason block={applyBlock} />
           </div>
         </div>
         <details className="detail settings-fold">
