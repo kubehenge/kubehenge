@@ -192,15 +192,7 @@ function NoPage({ title = notFound, children }: { title?: string; children?: str
         )}
       </p>
       <p className="pad">
-        <Link to="/">Go to clusters</Link>{" "}
-        <button
-          type="button"
-          onClick={() => {
-            window.history.back();
-          }}
-        >
-          Go back
-        </button>
+        <Link to="/">Go to clusters</Link>
       </p>
     </section>
   );
