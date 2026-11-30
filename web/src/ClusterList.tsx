@@ -148,8 +148,8 @@ function writeView(query: string, show: Group | "", sort: Sort): void {
 
 const byVersion = new Intl.Collator(undefined, { numeric: true });
 
-// rowText is what the filter searches: what the row shows, and the nodes and state words behind it.
-function rowText(c: Cluster, s: Standing, h: FleetHealth | undefined): string {
+// rowText is what the filter searches: only words the row shows, so that a match can always be seen.
+function rowText(c: Cluster, s: Standing): string {
   return [
     `${c.namespace}/${c.name}`,
     shortVersion(c.running ?? c.version),
@@ -157,24 +157,15 @@ function rowText(c: Cluster, s: Standing, h: FleetHealth | undefined): string {
     c.talos ? `Talos ${c.talos.version}` : "",
     s.verdict,
     s.reason,
-    groups.find((g) => g.group === s.group)?.label ?? "",
     c.paused === true ? "Paused" : "",
     hasKeptPlan(c) ? "Plan not applied" : "",
     c.endpoint ?? "",
-    `control plane ${c.controlPlane.ready}/${c.controlPlane.desired} workers ${c.workers.ready}/${c.workers.desired}`,
-    ...(c.machines ?? []).map((m) => m.proxmoxNode ?? ""),
-    ...(h?.attention.map((a) => `${a.what} ${a.message ?? ""}`) ?? []),
+    `${c.controlPlane.ready}/${c.controlPlane.desired} ${c.workers.ready}/${c.workers.desired}`,
   ].join(" ");
 }
 
-function matches(
-  query: string,
-  r: { cluster: Cluster; standing: Standing },
-  found: Map<string, FleetHealth> | undefined,
-): boolean {
-  const health = found?.get(fleetKey(r.cluster));
-  const text = rowText(r.cluster, r.standing, health);
-  return score(query, text) >= 0;
+function matches(query: string, r: { cluster: Cluster; standing: Standing }): boolean {
+  return score(query, rowText(r.cluster, r.standing)) >= 0;
 }
 
 function SortHeader({
@@ -225,7 +216,7 @@ function Clusters({
     const counts = new Map<Group, number>(
       groups.map((g) => [g.group, all.filter((r) => r.standing.group === g.group).length]),
     );
-    const shown = all.filter((r) => show === "" || r.standing.group === show).filter((r) => matches(query, r, found));
+    const shown = all.filter((r) => show === "" || r.standing.group === show).filter((r) => matches(query, r));
     const orders: Record<SortKey, (a: Cluster, b: Cluster) => number> = {
       name: (a, b) => fleetKey(a).localeCompare(fleetKey(b)),
       version: (a, b) => byVersion.compare(a.version, b.version),
@@ -246,7 +237,7 @@ function Clusters({
     <>
       <div className="fleet-controls">
         <label className="filter">
-          Name, state, node{" "}
+          Name, state{" "}
           <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} spellCheck={false} />
         </label>
         <fieldset className="segments">
@@ -379,6 +370,7 @@ function ClusterTable({
                 </td>
                 <td className="state fleet-status">
                   <Status state={s.state} text={s.verdict} />
+                  {c.paused === true && <Status state="idle" text="Paused" />}
                   {s.group !== "healthy" && s.reason !== s.verdict && <div className="hint">{s.reason}</div>}
                   {hasKeptPlan(c) && <div className="hint">Plan not applied</div>}
                 </td>

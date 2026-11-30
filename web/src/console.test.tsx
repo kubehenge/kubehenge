@@ -874,13 +874,13 @@ describe("the console", () => {
     expect(names()).toStrictEqual(["db", "ci"]);
 
     await user.click(show.getByRole("button", { name: "All 4" }));
-    await user.type(screen.getByLabelText("Name, state, node"), "upgrading");
+    await user.type(screen.getByLabelText("Name, state"), "upgrading");
     expect(names()).toStrictEqual(["db"]);
-    await user.clear(screen.getByLabelText("Name, state, node"));
-    await user.type(screen.getByLabelText("Name, state, node"), "dge");
+    await user.clear(screen.getByLabelText("Name, state"));
+    await user.type(screen.getByLabelText("Name, state"), "dge");
     expect(names()).toStrictEqual(["edge"]);
     expect(screen.getByText("1 of 4")).toBeInTheDocument();
-    await user.type(screen.getByLabelText("Name, state, node"), "zz");
+    await user.type(screen.getByLabelText("Name, state"), "zz");
     expect(screen.getByText("No clusters match")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Clear filter" }));
     expect(names()).toHaveLength(4);

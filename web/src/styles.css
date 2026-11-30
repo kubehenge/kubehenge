@@ -1057,7 +1057,12 @@ button.go {
   block-size: 14px;
 }
 
+/* Floated, so that the legend sits in the group's content box and the group's padding keeps it off the rule. */
 .menu-heading {
+  float: inline-start;
+
+  box-sizing: border-box;
+  inline-size: 100%;
   padding: 6px 8px 2px;
 
   font-size: 11px;
@@ -1109,11 +1114,7 @@ button.go {
 
 /* What is wrong with the management cluster stands over the fleet it keeps. */
 .fleet-faults {
-  display: grid;
-  gap: 6px;
-  justify-items: start;
-
-  padding: 10px 14px;
+  padding: 6px 14px;
   border-block-end: 1px solid var(--line);
 }
 
@@ -4172,6 +4173,7 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 
 .problems {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 
   margin: 0 0 14px;
@@ -4181,6 +4183,7 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 }
 
 .problem {
+  min-inline-size: 0;
   padding: 8px 12px;
   border-inline-start: 3px solid var(--line);
 }
@@ -4191,6 +4194,40 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 
 .problem-warning {
   border-inline-start-color: var(--warning);
+}
+
+.fault-line {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-inline-size: 0;
+}
+
+.fault-cause {
+  overflow: hidden;
+  flex: 1;
+
+  min-inline-size: 0;
+
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fault-button {
+  flex: none;
+
+  margin-inline-start: auto;
+  padding: 0;
+  border: 0;
+
+  color: var(--accent);
+  text-decoration: underline;
+
+  background: none;
+}
+
+.fault-steps {
+  margin-block-start: 4px;
 }
 
 .problem-detail {
@@ -4236,4 +4273,17 @@ output.notice.behind {
   gap: 8px 16px;
   align-items: center;
   justify-content: space-between;
+}
+
+.fleet-faults .problems {
+  gap: 2px;
+  margin: 0;
+}
+
+.fleet-faults .problem {
+  padding-block: 4px;
+}
+
+.fleet-status .status + .status {
+  margin-inline-start: 6px;
 }

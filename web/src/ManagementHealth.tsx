@@ -1,4 +1,4 @@
-import type { JSX } from "react";
+import { useId, useState, type JSX } from "react";
 
 import { adminPath } from "./admin-views";
 import { api } from "./api";
@@ -190,33 +190,74 @@ export function FleetFaults(): JSX.Element | null {
   if (found.length === 0) {
     return null;
   }
-  const more = found.length - shownFaults;
   return (
     <div className="fleet-faults">
-      <Problems problems={found.slice(0, shownFaults)} />
-      <Link to={adminPath("management")}>{more > 0 ? `Management cluster, ${more} more` : "Management cluster"}</Link>
+      <Faults problems={found} limit={shownFaults} />
     </div>
   );
 }
 
-function Problems({ problems }: { problems: Problem[] }): JSX.Element | null {
-  if (problems.length === 0) {
-    return null;
-  }
+// plain drops the backticks that mark a command in the server's text, for a line that cannot show code.
+function plain(text: string | undefined): string {
+  return (text ?? "").replaceAll("`", "");
+}
+
+function Fault({ p }: { p: Problem }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const id = useId();
   return (
-    <ul className="problems" aria-label="Problems">
-      {problems.map((p) => (
-        <li key={p.key} className={`problem problem-${p.severity}`}>
-          <Status state={p.severity} text={p.title} />
+    <li className={`problem problem-${p.severity}`}>
+      <div className="fault-line">
+        <Status state={p.severity} text={p.title} />
+        {filled(p.detail) && !open && <span className="fault-cause muted">{plain(p.detail)}</span>}
+        <button
+          type="button"
+          className="fault-button"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpen(!open)}
+        >
+          Fix
+        </button>
+      </div>
+      {open && (
+        <div id={id} className="fault-steps">
           {filled(p.detail) && (
             <div className="problem-detail muted">
-              <Said text={p.detail} />
+              <Said text={p.detail ?? ""} />
             </div>
           )}
           <div className="problem-remedy">{p.remedy}</div>
           {p.command !== undefined && <code className="command">{p.command}</code>}
-        </li>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/**
+ * Faults lists what is wrong with the management cluster, a line each: the state, what, a short
+ * cause and a Fix button that opens the steps in place. Past the limit the rest wait behind a button.
+ */
+function Faults({ problems, limit }: { problems: Problem[]; limit?: number }): JSX.Element | null {
+  const [all, setAll] = useState(false);
+  if (problems.length === 0) {
+    return null;
+  }
+  const shown = all || limit === undefined ? problems : problems.slice(0, limit);
+  const more = problems.length - shown.length;
+  return (
+    <ul className="problems" aria-label="Problems">
+      {shown.map((p) => (
+        <Fault key={p.key} p={p} />
       ))}
+      {more > 0 && (
+        <li className="fault-more">
+          <button type="button" className="fault-button" onClick={() => setAll(true)}>
+            {more} more
+          </button>
+        </li>
+      )}
     </ul>
   );
 }
@@ -355,7 +396,7 @@ function AnsweringHealth({
   const etcd = h.etcd === undefined ? "" : ` · etcd ${h.etcd.healthy} of ${h.etcd.members}`;
   return (
     <>
-      <Problems problems={problems} />
+      <Faults problems={problems} />
       {problems.length > 0 ? (
         <p className="health-counts muted">
           {`Nodes ${nodes.length - nodesDown} of ${nodes.length} · Controllers ${controllers.length - controllersShort} of ${controllers.length}${etcd}`}

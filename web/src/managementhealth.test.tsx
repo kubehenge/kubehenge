@@ -1,9 +1,16 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { fakeServer, held, type Route } from "./fake-server";
 import { ManagementHealthCard, healthVerdict } from "./ManagementHealth";
 import type { ManagementHealth } from "./types";
+
+// fix opens the steps of every fault, which a line keeps behind its Fix button.
+function fix(): void {
+  for (const b of screen.getAllByRole("button", { name: "Fix" })) {
+    fireEvent.click(b);
+  }
+}
 
 function show(health: ManagementHealth): void {
   fakeServer({ "GET /api/setup/health": { status: 200, body: health } });
@@ -41,6 +48,7 @@ describe("the management cluster's health", () => {
       ],
     });
     await expect(screen.findByText("Degraded")).resolves.toBeInTheDocument();
+    fix();
     const items = within(screen.getByRole("list", { name: "Problems" })).getAllByRole("listitem");
     expect(items).toHaveLength(2);
     // The worse one comes first, each with what to do.
@@ -65,6 +73,7 @@ describe("the management cluster's health", () => {
     });
     await expect(screen.findByText("Degraded")).resolves.toBeInTheDocument();
     expect(screen.queryByText("Reachable")).not.toBeInTheDocument();
+    fix();
     const item = within(screen.getByRole("list", { name: "Problems" })).getByRole("listitem");
     expect(item).toHaveTextContent("pve2 not answering");
     expect(item).toHaveTextContent("HTTP 596: certificate verify failed");
@@ -170,7 +179,9 @@ describe("the management cluster's health", () => {
         tokens: [{ name: "Controller", problem: "Privileges", message: "Grant it with `pveum acl modify /`." }],
       },
     });
-    const code = await screen.findByText("pveum acl modify /");
+    await screen.findByText("Degraded");
+    fix();
+    const code = screen.getByText("pveum acl modify /");
     expect(code.tagName).toBe("CODE");
     expect(screen.getByRole("list", { name: "Problems" })).not.toHaveTextContent("`");
   });
@@ -184,6 +195,7 @@ describe("the management cluster's health", () => {
     });
     await expect(screen.findByText("Degraded")).resolves.toBeInTheDocument();
     expect(screen.getByText("Maintenance not visible")).toBeInTheDocument();
+    fix();
     expect(screen.getByText("Give the token the Sys.Audit on / privilege.")).toBeInTheDocument();
   });
 

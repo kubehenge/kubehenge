@@ -30,4 +30,4 @@ A cluster's header is one row at 1440 and wider. It has at most one primary acti
 
 ## Fleet
 
-The list shows what a row shows: the filter matches the name, the state words, the node and the version. Faults that hit the whole fleet, such as a node not answering, sit above the table (`FleetFaults`).
+The list shows what a row shows: the filter matches the name and the state words the row displays, so a match is always visible. Paused is a state badge in the status cell. Faults that hit the whole fleet, such as a node not answering, sit above the table (`FleetFaults`). A fault is one line: icon, subject, short cause and a Fix button that opens its steps inline. At most three show, then "N more". The Administration health card uses the same component (`Faults`).

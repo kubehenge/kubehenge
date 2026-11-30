@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -74,6 +74,30 @@ describe("the shell", () => {
     const mark = await screen.findByRole("link", { name: "Management Not answering" });
     expect(mark).toHaveAttribute("href", expect.stringContaining("management"));
     await expect(screen.findByText("Management cluster not answering")).resolves.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /^Management cluster/u })).not.toBeInTheDocument();
+  });
+
+  it("shows each fault on one line, three at most, with its steps behind Fix", async () => {
+    window.history.replaceState(null, "", "/");
+    const tokens = ["a", "b", "c", "d", "e"].map((n) => ({ name: n, problem: `Token ${n}`, message: "No access." }));
+    fakeServer(
+      routes({
+        "GET /api/setup/health": {
+          body: { answers: true, nodes: [], controllers: [], proxmox: { ok: true, tokens } },
+        },
+      }),
+    );
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    const list = await screen.findByRole("list", { name: "Problems" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(4);
+    expect(within(list).queryByText("Create the token again.")).not.toBeInTheDocument();
+    for (const b of within(list).getAllByRole("button", { name: "Fix" }).slice(0, 1)) {
+      fireEvent.click(b);
+    }
+    expect(within(list).getByText("Create the token again.")).toBeInTheDocument();
+    await user.click(within(list).getByRole("button", { name: "2 more" }));
+    expect(within(list).getAllByRole("button", { name: "Fix" })).toHaveLength(5);
   });
 });
 
@@ -83,13 +107,22 @@ describe("the fleet list", () => {
     fakeServer(routes());
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    const filter = await screen.findByLabelText("Name, state, node");
+    const filter = await screen.findByLabelText("Name, state");
     await screen.findByText("web");
     await user.type(filter, "unknown");
     expect(screen.getByText("web")).toBeInTheDocument();
     await user.clear(filter);
     await user.type(filter, "degraded");
     await waitFor(() => expect(screen.queryByText("web")).not.toBeInTheDocument());
+  });
+
+  it("shows Paused as a badge, so a match on it can be seen", async () => {
+    window.history.replaceState(null, "", "/");
+    fakeServer(routes({ "GET /api/clusters": { body: [{ ...web, paused: true }] } }));
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.type(await screen.findByLabelText("Name, state"), "paused");
+    expect(within(await screen.findByRole("table")).getByText("Paused")).toBeInTheDocument();
   });
 });
 
