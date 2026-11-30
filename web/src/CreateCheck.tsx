@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState, type JSX } from "react";
+import { Fragment, useEffect, useState, type JSX } from "react";
 
 import { adminPath, sharedKeyAnchor } from "./admin-views";
 import { api } from "./api";
@@ -13,42 +13,48 @@ export interface CheckRead {
 }
 
 /**
- * useCreateCheck has the API server check a new cluster when run is called. An answer to an earlier
- * run that arrives late is dropped. A cluster is created only once the API server accepts it.
- * refusalOf gives the refusal of exactly the request it is given, so that a step can show it
- * until the form changes.
+ * useCreateCheck has the API server check a new cluster while active, and again each time the
+ * request changes. An answer to an earlier request that arrives late is dropped. A cluster is
+ * created only once the API server accepts exactly these settings. refusalOf gives the refusal of
+ * the request it is given, so that a step can show it until the form changes.
  */
-export function useCreateCheck(): {
+export function useCreateCheck(
+  current: CreateRequest | undefined,
+  active = false,
+): {
   read: CheckRead | undefined;
   accepted: boolean;
-  run: (req: CreateRequest) => void;
   refusalOf: (req: CreateRequest) => string | undefined;
 } {
   const [answer, setAnswer] = useState<{ read: CheckRead; asked: string }>();
-  const runs = useRef(0);
-  const run = (req: CreateRequest): void => {
-    runs.current += 1;
-    const mine = runs.current;
-    const asked = JSON.stringify(req);
-    setAnswer(undefined);
-    async function check(): Promise<void> {
+  const key = JSON.stringify(current);
+  useEffect(() => {
+    let live = true;
+    async function check(req: CreateRequest): Promise<void> {
+      let read: CheckRead;
       try {
-        const checked = await api.checkCreate(req);
-        if (mine === runs.current) {
-          setAnswer({ read: { check: checked }, asked });
-        }
+        read = { check: await api.checkCreate(req) };
       } catch (err) {
-        if (mine === runs.current) {
-          setAnswer({ read: { error: errorMessage(err) }, asked });
-        }
+        read = { error: errorMessage(err) };
+      }
+      if (live) {
+        setAnswer({ read, asked: JSON.stringify(req) });
       }
     }
-    void check();
-  };
-  const read = answer?.read;
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- keyed by the request's text
+    if (active && current !== undefined) {
+      void check(current);
+    }
+    return () => {
+      live = false;
+    };
+    // The request's text stands for the request, which is new on every render.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- keyed by the request's text
+  }, [active, key]);
+  const read = answer !== undefined && answer.asked === key ? answer.read : undefined;
   const refusalOf = (req: CreateRequest): string | undefined =>
     answer?.asked === JSON.stringify(req) ? answer.read.error : undefined;
-  return { read, accepted: read?.check !== undefined, run, refusalOf };
+  return { read, accepted: read?.check !== undefined, refusalOf };
 }
 
 type CheckState = "ok" | "warning" | "error" | "progress";
@@ -68,12 +74,17 @@ export const sharedKeyLink = (text: string): JSX.Element => (
   </a>
 );
 
-function serverCheck(read: CheckRead | undefined): Check {
+// serverCheck is what the API server made of these very settings. Settings that parts of will not
+// run are not called valid without saying so.
+function serverCheck(read: CheckRead | undefined, waits: boolean): Check {
   if (read === undefined) {
     return { what: "Settings", state: "progress", text: "Checking" };
   }
-  return read.check === undefined
-    ? { what: "Settings", state: "error", text: read.error ?? "Refused" }
+  if (read.check === undefined) {
+    return { what: "Settings", state: "error", text: read.error ?? "Refused" };
+  }
+  return waits
+    ? { what: "Settings", state: "warning", text: "Valid. Some parts do not run" }
     : { what: "Settings", state: "ok", text: "Valid" };
 }
 
@@ -105,7 +116,7 @@ export function CreateChecks({
   onKey?: (() => void) | undefined;
 }): JSX.Element {
   const checks: Check[] = [
-    serverCheck(read),
+    serverCheck(read, backupsWait === true || snapshotsWait !== undefined),
     ...(backupsWait === true
       ? [
           {
@@ -165,7 +176,8 @@ export function ConfirmStep({
 }: {
   read: CheckRead | undefined;
   room: Room;
-  summary: [string, string][];
+  /** What differs from the defaults and the addresses, and the rest. */
+  summary: { changed: [string, string][]; rest: [string, string][] } | undefined;
   backupsWait?: boolean | undefined;
   snapshotsWait?: string | undefined;
   onKey?: (() => void) | undefined;
@@ -174,14 +186,13 @@ export function ConfirmStep({
   return (
     <>
       <CreateChecks read={read} room={room} backupsWait={backupsWait} snapshotsWait={snapshotsWait} onKey={onKey} />
-      <dl className="summary" aria-label="Summary">
-        {summary.map(([k, v]) => (
-          <Fragment key={k}>
-            <dt>{k}</dt>
-            <dd>{v}</dd>
-          </Fragment>
-        ))}
-      </dl>
+      <SummaryList label="Summary" rows={summary?.changed ?? []} />
+      {summary !== undefined && summary.rest.length > 0 && (
+        <details className="advanced">
+          <summary>{`Defaults (${summary.rest.length})`}</summary>
+          <SummaryList label="Defaults" rows={summary.rest} />
+        </details>
+      )}
       <details className="advanced">
         <summary>YAML</summary>
         <div className="actions">
@@ -192,6 +203,19 @@ export function ConfirmStep({
         </pre>
       </details>
     </>
+  );
+}
+
+function SummaryList({ label, rows }: { label: string; rows: [string, string][] }): JSX.Element {
+  return (
+    <dl className="summary" aria-label={label}>
+      {rows.map(([k, v]) => (
+        <Fragment key={k}>
+          <dt>{k}</dt>
+          <dd>{v}</dd>
+        </Fragment>
+      ))}
+    </dl>
   );
 }
 

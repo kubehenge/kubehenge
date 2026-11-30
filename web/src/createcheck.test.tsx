@@ -22,8 +22,7 @@ describe("the API server's refusal of a new cluster", () => {
         body: { error: "spec.topology.variables[nodeCustomisation]: /etc/x is a path Kubehenge keeps" },
       }),
     });
-    const { result } = renderHook(() => useCreateCheck());
-    result.current.run(req("a"));
+    const { result } = renderHook(() => useCreateCheck(req("a"), true));
     await waitFor(() => expect(result.current.read?.error).toContain("is a path Kubehenge keeps"));
     expect(result.current.refusalOf(req("a"))).toContain("is a path Kubehenge keeps");
     expect(result.current.refusalOf(req("b"))).toBeUndefined();

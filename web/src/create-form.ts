@@ -1708,6 +1708,36 @@ function proxmoxRows(form: Form, defined: ReadonlySet<string>, offered: SummaryO
   return rows;
 }
 
+/** alwaysShown are the rows of the summary that Confirm shows whether or not they differ from the defaults. */
+const alwaysShown = new Set([
+  "Namespace",
+  "Name",
+  "Distribution",
+  "Kubernetes version",
+  "Control-plane nodes",
+  "Workers",
+  "API address",
+]);
+
+/**
+ * changedRows splits the summary's rows into those Confirm shows first, that differ from the
+ * defaults' or are always shown, and the rest, which the defaults gave.
+ */
+export function changedRows(
+  rows: [string, string][],
+  defaults: [string, string][],
+): { changed: [string, string][]; rest: [string, string][] } {
+  const was = new Map(defaults);
+  const changed: [string, string][] = [];
+  const rest: [string, string][] = [];
+  for (const row of rows) {
+    const [label, value] = row;
+    const shown = alwaysShown.has(label) || label.startsWith("Node addresses") || was.get(label) !== value;
+    (shown ? changed : rest).push(row);
+  }
+  return { changed, rest };
+}
+
 // summary is what the Confirm step shows: each setting by its name, as the user chose it. Proxmox
 // VE HA, the CSI plugin's release and the HA rule labels only where they can be chosen.
 export function summary(form: Form, c: ClusterClass, offered: SummaryOffered = {}): [string, string][] {

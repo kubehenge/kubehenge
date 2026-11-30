@@ -179,7 +179,10 @@ func withDemoWebhook(c client.WithWatch) client.WithWatch {
 		if !ok {
 			return nil
 		}
-		return provisioner.ValidateNodeCustomisation(ctx, c, old, cluster)
+		if err := provisioner.ValidateNodeCustomisation(ctx, c, old, cluster); err != nil {
+			return err
+		}
+		return provisioner.ValidateAddresses(ctx, c, old, cluster)
 	}
 	return &demoKube{WithWatch: interceptor.NewClient(c, interceptor.Funcs{
 		Create: func(ctx context.Context, kube client.WithWatch, obj client.Object, opts ...client.CreateOption) error {

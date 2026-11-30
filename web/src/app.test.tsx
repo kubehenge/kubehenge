@@ -2205,6 +2205,7 @@ describe("create", () => {
     await waitFor(() => expect(screen.getByLabelText("API address")).toHaveValue("10.0.0.30"));
     expect(screen.getByLabelText("Pod network")).toHaveValue("canal");
     await user.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByRole("group", { name: "Workers" });
 
     expect(screen.queryByRole("option", { name: /tank/u })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Storage")).toHaveValue("local-lvm");
@@ -2262,7 +2263,7 @@ describe("create", () => {
     await waitFor(() => expect(window.location.pathname).toBe("/clusters/default/lab"));
     expect(calls.map((c) => c.key)).toContain("GET /api/clusters/default/lab");
     const created = calls.find((c) => c.key === "POST /api/clusters");
-    expect(calls.find((c) => c.key === "POST /api/clusters?dryRun=All")?.body).toStrictEqual(created?.body);
+    expect(calls.findLast((c) => c.key === "POST /api/clusters?dryRun=All")?.body).toStrictEqual(created?.body);
     expect(created?.headers.get("X-Kubehenge-CSRF")).toBe("c1");
     expect(created?.body).toMatchObject({
       name: "lab",
@@ -2313,6 +2314,7 @@ describe("create", () => {
       }),
       "GET /api/proxmox/nodes": () => ({ body: [] }),
       "GET /api/clusters": () => ({ body: [] }),
+      "POST /api/clusters?dryRun=All": () => ({ body: {} }),
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
@@ -2329,6 +2331,7 @@ describe("create", () => {
     await user.type(screen.getByLabelText("Time servers"), "ntp.example.org");
     await user.selectOptions(screen.getByLabelText("Pod network"), "cilium");
     await user.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByRole("group", { name: "Workers" });
     await user.clear(workerCores());
     await user.type(workerCores(), "6");
 

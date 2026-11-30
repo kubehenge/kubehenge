@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type JSX } from "react";
+import { useCallback, useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 
 import { AddOnsStep, PoliciesStep } from "./AddOnsStep";
 import { api, bridgesOf, dnsOf } from "./api";
@@ -25,6 +25,7 @@ import {
   request,
   steps,
   summary,
+  changedRows,
   variable,
   versionsNodeOS,
   addressesOf,
@@ -53,9 +54,9 @@ import { GeneralStep, IdentityStep, MachinesStep, NetworkStep, useClassTalos, us
 import { useDatacenterFirewall } from "./Firewall";
 import { useFleet } from "./fleet";
 import { offersHA, offersHAGroups, useHARules } from "./Placement";
-import { navigate, useLeaveGuard } from "./router";
+import { navigate, pushQuery, useLeaveGuard, useQuery } from "./router";
 import { clusterKey, fromCluster, startable, startKeys, withOfferedVersion } from "./start-from";
-import type { Bridge, Cluster, ClusterClass, NodeDNS, PveNode, Storage, Versions } from "./types";
+import type { Bridge, Cluster, ClusterClass, CreateRequest, NodeDNS, PveNode, Storage, Versions } from "./types";
 import {
   CopiedFrom,
   Detail,
@@ -82,6 +83,72 @@ const checkRefusal = (
   of: { form: Parameters<typeof request>[0]; cls: Parameters<typeof request>[1] | undefined },
 ): string | undefined =>
   customisationRefusal(error ?? (of.cls ? checked.refusalOf(request(of.form, of.cls)) : undefined));
+
+// enterMovesOn is Enter in a field that takes no Enter of its own: not a button, a checkbox, a text
+// area, a list that is open, or a dialog's field.
+function enterMovesOn(e: KeyboardEvent<HTMLElement>): boolean {
+  const t = e.target;
+  return (
+    e.key === "Enter" &&
+    !e.shiftKey &&
+    t instanceof HTMLInputElement &&
+    !["checkbox", "radio", "button", "submit", "file"].includes(t.type) &&
+    t.getAttribute("role") !== "combobox" &&
+    t.closest("dialog") === null
+  );
+}
+
+const isFormKey = (k: string, f: Form): k is keyof Form => k in f;
+
+const requestOf = (form: Form, cls: ClusterClass | undefined): CreateRequest | undefined =>
+  cls ? request(form, cls) : undefined;
+
+// networkRefusalOf is the refusal of the request as it stands now, on the Network step it was made on.
+function networkRefusalOf(
+  step: Step,
+  refusal: { asked: string; message: string } | undefined,
+  key: string,
+): string | undefined {
+  return step === "Network" && refusal?.asked === key ? refusal.message : undefined;
+}
+
+// goTo shows a step, which the browser's Back returns from.
+const goTo = (s: Step): void => {
+  pushQuery("step", s.toLowerCase());
+};
+
+// shownStep is the step the address names, where every step before it is complete, as the tabs hold
+// to. Otherwise it is the first.
+function shownStep(query: string | null, form: Form, cls: ClusterClass | undefined): Step {
+  const wanted = steps.find((s) => s.toLowerCase() === query) ?? "General";
+  const complete = steps.slice(0, steps.indexOf(wanted)).every((p) => problems(p, form, cls).length === 0);
+  return complete ? wanted : "General";
+}
+
+// confirmRowsOf is the summary Confirm shows, split into what differs from the defaults and the rest.
+function confirmRowsOf(
+  of: { form: Form; cls: ClusterClass | undefined; touched: ReadonlySet<string> },
+  offered: Parameters<typeof summary>[2],
+): ReturnType<typeof changedRows> | undefined {
+  const { form, cls, touched } = of;
+  if (cls === undefined) {
+    return undefined;
+  }
+  return changedRows(summary(form, cls, offered), summary(withDefaults(form, cls, touched), cls, offered));
+}
+
+// withDefaults is the form with the class's own values where the user, or the cluster started from, chose
+// one: what the summary is compared with.
+function withDefaults(form: Form, cls: ClusterClass, touched: ReadonlySet<string>): Form {
+  const fresh = withClass(newForm(), cls, () => false);
+  const base: Form = { ...form };
+  for (const k of new Set<string>([...touched, ...(filled(form.from) ? startKeys : [])])) {
+    if (isFormKey(k, fresh)) {
+      Object.assign(base, { [k]: fresh[k] });
+    }
+  }
+  return base;
+}
 
 // versionsKey is where the versions offered are kept: a distribution's, kubeadm's per node OS.
 const versionsKey = (distribution: string, nodeOS: string | undefined): string =>
@@ -274,7 +341,7 @@ export function CreateCluster({
   const [sessionNamespace, setSessionNamespace] = useState<string>();
   const rules = useHARules();
   const datacenterFirewall = useDatacenterFirewall();
-  const [step, setStep] = useState<Step>("General");
+  const wizardStep = useQuery("step");
   const [error, setError] = useState<string>();
   // The error of the last read the wizard builds its steps from, and the reads that failed, to try again.
   const [readError, setReadError] = useState<string>();
@@ -490,7 +557,13 @@ export function CreateCluster({
   const copiedFrom = clusters.find((x) => clusterKey(x) === entered.from);
   // React Compiler keeps the context's value while its inputs stay.
   const copied = copiedContext(form, copiedFrom);
+  const step = shownStep(wizardStep, form, cls);
   const index = steps.indexOf(step);
+  // Confirm leads with what differs from the defaults: what the user set, or copied, and the addresses.
+  const confirmRows = confirmRowsOf(
+    { form, cls, touched },
+    { ha: haOffered, csi: csi.offered, snapshots: snapshots.offered, haGroups, datacenterFirewall },
+  );
   const previous = steps[index - 1];
   const following = steps[index + 1];
   const byField = {
@@ -516,20 +589,32 @@ export function CreateCluster({
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   useOpenAtTop(step, stepsRef, stepHeadingRef);
 
-  // Confirm has the API server check the cluster each time it opens: nothing on it changes the form.
-  const checked = useCreateCheck();
-  const go = (s: Step): void => {
-    setStep(s);
-    if (s === "Confirm" && cls) {
-      checked.run(request(form, cls));
+  // Confirm has the API server check the cluster as it is now, and again when what it holds changes.
+  const checkedRequest = requestOf(form, cls);
+  const checked = useCreateCheck(checkedRequest, step === "Confirm");
+  const checkedKey = JSON.stringify(checkedRequest);
+
+  const [stepRefusal, setStepRefusal] = useState<{ asked: string; message: string }>();
+  const askNetwork = async (req: CreateRequest, to: Step): Promise<void> => {
+    try {
+      await api.checkCreate(req);
+      goTo(to);
+    } catch (err) {
+      setStepRefusal({ asked: JSON.stringify(req), message: errorMessage(err) });
     }
   };
 
   // Next on an incomplete step shows every problem of it and puts the cursor on the first.
+  const networkRefusal = networkRefusalOf(step, stepRefusal, checkedKey);
   const next = (): void => {
     if (open.length === 0) {
+      // What the API server refuses of the network, it says here rather than first on Confirm.
+      if (step === "Network" && following !== undefined && checkedRequest !== undefined) {
+        void askNetwork(checkedRequest, following);
+        return;
+      }
       if (following !== undefined) {
-        go(following);
+        goTo(following);
       }
       return;
     }
@@ -604,7 +689,7 @@ export function CreateCluster({
               className={s === step ? "tab active" : "tab"}
               aria-current={s === step ? "step" : undefined}
               disabled={i > index && steps.slice(0, i).some((p) => problems(p, form, cls).length > 0)}
-              onClick={() => go(s)}
+              onClick={() => goTo(s)}
             >
               {s}
             </button>
@@ -613,7 +698,17 @@ export function CreateCluster({
         <h3 ref={stepHeadingRef} tabIndex={-1} className="visually-hidden">
           {step}
         </h3>
-        <div className="wizard-body" ref={wizardRef}>
+        <div
+          className="wizard-body"
+          role="presentation"
+          ref={wizardRef}
+          onKeyDown={(e) => {
+            if (enterMovesOn(e) && step !== "Confirm") {
+              e.preventDefault();
+              next();
+            }
+          }}
+        >
           <CopiedFrom.Provider value={copied}>
             {step === "General" && (
               <GeneralStep
@@ -695,24 +790,18 @@ export function CreateCluster({
                 backupsWait={backupsWait(form, cls)}
                 snapshotsWait={snapshotsWait(form, cls) ? snapshotsWaitText() : undefined}
                 onKey={() => {
-                  go("Add-ons");
+                  goTo("Add-ons");
                   requestAnimationFrame(() =>
                     wizardRef.current?.querySelector<HTMLElement>("[data-first-key]")?.focus(),
                   );
                 }}
-                summary={summary(form, cls, {
-                  ha: haOffered,
-                  csi: csi.offered,
-                  snapshots: snapshots.offered,
-                  haGroups,
-                  datacenterFirewall,
-                })}
+                summary={confirmRows}
               />
             )}
 
             <ReadError read={{ error: readError, reload: readAgain }} />
             {/* A refusal of Create belongs to Confirm. The Machines step shows its own part of it. */}
-            <ErrorBox message={step === "Confirm" ? error : undefined} />
+            <ErrorBox message={step === "Confirm" ? error : networkRefusal} />
             {step === "Confirm" && reasons.length > 0 && <Detail>{reasons.join(" ")}</Detail>}
             {created === undefined ? (
               <div className="actions">
@@ -725,7 +814,7 @@ export function CreateCluster({
                   disabled={previous === undefined}
                   onClick={() => {
                     if (previous !== undefined) {
-                      setStep(previous);
+                      goTo(previous);
                     }
                   }}
                 >

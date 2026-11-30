@@ -12,9 +12,26 @@ import { flag, quantity, record, text, texts } from "./values";
 /** clusterKey names a cluster across namespaces. */
 export const clusterKey = (c: Pick<Cluster, "namespace" | "name">): string => `${c.namespace}/${c.name}`;
 
+// numbersOf are the numbers a version is made of, in order: v1.37.1+rke2r1 is 1, 37, 1, 2, 1.
+const numbersOf = (v: string): number[] => (v.match(/\d+/gu) ?? []).map(Number);
+
+// compareVersions orders two versions by their numbers.
+function compareVersions(a: string, b: string): number {
+  const x = numbersOf(a);
+  const y = numbersOf(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0);
+    if (d !== 0) {
+      return d;
+    }
+  }
+  return 0;
+}
+
 /**
- * withOfferedVersion lets a copied version the wizard no longer offers give way to the stable one,
- * with a note saying so. It leaves a form that copies nothing, or offers no list, as it is.
+ * withOfferedVersion lets a copied version the wizard no longer offers give way to the nearest
+ * newer one offered, or else the stable one, with a note saying so. It leaves a form that copies
+ * nothing, or offers no list, as it is.
  */
 export function withOfferedVersion(f: Form, offered: Versions | undefined): Form {
   const stable = offered?.stable ?? offered?.versions[0];
@@ -22,7 +39,9 @@ export function withOfferedVersion(f: Form, offered: Versions | undefined): Form
     return f;
   }
   const name = f.from.split("/").at(-1) ?? f.from;
-  return { ...f, version: stable, versionNote: `${name}'s ${f.version} is not offered. Using ${stable}` };
+  const newer = offered?.versions.filter((v) => compareVersions(v, f.version) > 0).toSorted(compareVersions)[0];
+  const use = newer ?? stable;
+  return { ...f, version: use, versionNote: `${name}'s ${f.version} is not offered. Using ${use}` };
 }
 
 /** startable are the clusters a new one may start from, the newest first. */

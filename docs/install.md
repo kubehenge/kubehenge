@@ -67,7 +67,7 @@ A site that blocks them sets up a [proxy](clusters.md#behind-a-proxy), registry 
 | --- | --- | --- | --- |
 | The appliance | 2 | 1 GiB, and 512 MiB swap | 8 GB |
 | Each management cluster node (one, three or five) | 4 | 4 GiB | 32 GB |
-| A cluster's control-plane node, by default | 2 | 4 GiB (kubeadm: 4800 MiB) | 30 GiB |
+| A cluster's control-plane node, by default | 2 | 4 GiB (kubeadm: 5 GiB) | 30 GiB |
 | A cluster's worker, by default | 2 | 6 GiB | 40 GiB |
 
 The appliance, a one-node management cluster and a cluster at the create wizard's defaults (one control plane, one worker) take about 110 GB of disk. They take 10 vCPUs and 15 GiB of memory, beside the appliance's swap. Three management cluster nodes add 8 vCPUs, 8 GiB and 64 GB. Add-ons raise a cluster's machines to what they need ([clusters.md](clusters.md#machines)).
