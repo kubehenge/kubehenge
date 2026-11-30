@@ -596,6 +596,22 @@ s.serve_forever()' "${work}/releases" 8944 "${mirror}/tls.crt" "${mirror}/tls.ke
     esac
 fi
 
+# The lane of each distribution's lifecycle test applies its management cluster with the providers
+# held back, as an upgrade of a management cluster with a cluster running finds them, and the test
+# upgrades it once its cluster is reconciled (test/e2e/providers-behind.sh, workload-cluster.sh).
+# These lanes apply their own management cluster and share it with no other test.
+case "${test}" in
+    rke2 | rke2-machines | k3s | k3s-machines | kubeadm | talos)
+        # shellcheck source=../providers-behind.sh
+        . "${repo}/test/e2e/providers-behind.sh"
+        echo "== the management cluster applied with the providers held back: ${behind_names_lane}"
+        behind_lane
+        KUBEHENGE_E2E_MANAGEMENT_DIR="${work}/mgmt"
+        export KUBEHENGE_E2E_MANAGEMENT_DIR
+        ;;
+    *) ;;
+esac
+
 tofu -chdir="${work}/mgmt" init -input=false -lockfile=readonly > /dev/null
 # Proxmox VE can fail to start a download's task when another of its tasks ends at that moment. The
 # download made nothing, so the apply runs again when that is its every error, up to three runs in

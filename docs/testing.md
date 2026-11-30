@@ -48,6 +48,8 @@ Every `tofu` the `Makefile` and the end-to-end tests run installs the module's p
 
 `make e2e-workload-cluster` also checks every class's VMs for the serving-port rules, with tcp/50000 on Talos alone.
 
+The lanes of each distribution's lifecycle test (`rke2-machines`, `k3s-machines`, `kubeadm` and `talos`, each of which applies a management cluster of its own and shares it with no other test) start that management cluster on the providers one release behind: Cluster API with the kubeadm providers, rke2, k3s and the in-cluster IPAM provider. Kubehenge's builds of capmox and the Add-on Provider for Helm stay at the tested set, as their fixes apply only there. Once the lane's cluster is reconciled, `workload-cluster.sh` checks every held-back provider is at its old version, applies the tested set to the management cluster while the cluster runs, and checks that each provider is at its new version, the ones its cluster uses and the ones scaled to zero alike, that each got there within 3 minutes of its manifests ConfigMap being stored, and that the cluster is reconciled again. The steps are "the management cluster runs the held-back providers", "the management cluster upgraded to the tested set with the cluster running" and "the cluster is reconciled after the management cluster's upgrade". The versions and digests held back are in `test/e2e/providers-behind.sh`, which `make e2e-management-cluster-upgrade` shares.
+
 `make e2e-control-plane-ha` runs its cluster behind the class's default firewall and a security group that lets in SSH. It checks that:
 
 - The runner reaches the API and a NodePort, and the kubelet's port is dropped for it.

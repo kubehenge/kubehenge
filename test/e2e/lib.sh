@@ -11,10 +11,11 @@ curl_ca=
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export KUBECONFIG="${work}/kubeconfig"
-provider_kinds=coreproviders,bootstrapproviders,controlplaneproviders,infrastructureproviders,ipamproviders,addonproviders
 
 # shellcheck source=common.sh
 . "$(dirname "$0")/common.sh"
+# shellcheck source=providers-behind.sh
+. "$(dirname "$0")/providers-behind.sh"
 
 # The root module in ${dir} calls this checkout's module, whose lock checks the providers: OpenTofu
 # reads only the root module's.
@@ -31,13 +32,6 @@ apply_management_cluster() {
 check_nodes() {
     kubectl wait --for=condition=Ready nodes --all --timeout=10m
     kubectl get nodes -o wide
-}
-
-# providers_ready: whether every provider runs the version its spec names and is Ready. Not with
-# kubectl wait, which cannot compare two fields of the object, the installed version with the spec's.
-providers_ready() {
-    kubectl get "${provider_kinds}" --all-namespaces -o json | jq -e '.items | length > 0 and all(.[];
-        .status.installedVersion == .spec.version and any(.status.conditions[]?; .type == "Ready" and .status == "True"))' > /dev/null
 }
 
 check_providers() {
