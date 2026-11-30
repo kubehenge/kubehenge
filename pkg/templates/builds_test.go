@@ -113,12 +113,21 @@ func TestNewBuildKeepsTheHardwareOfTheNewest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	k3s, err := Plan(&Request{Distribution: K3s, NodeOS: DefaultNodeOS})
+	if err != nil {
+		t.Fatal(err)
+	}
+	k3sBuild, err := k3s.Build(day(15))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		name   string
 		choice HardwareChoice
 		t      *Template
 		want   Hardware
 	}{
+		{"a line with no build takes the pool's newest", HardwareChoice{}, &k3sBuild, Hardware{CPUType: "Haswell", Discard: true, IOThread: true, NUMA: true}},
 		{"a new build copies the newest", HardwareChoice{}, &next, Hardware{CPUType: "Haswell", Discard: true, IOThread: true, NUMA: true}},
 		{"a choice overrides options", HardwareChoice{SSD: &yes, NUMA: &no}, &next, Hardware{CPUType: "Haswell", SSD: true, Discard: true, IOThread: true}},
 		{"a line's first takes the defaults", HardwareChoice{}, &line, DefaultHardware(DefaultCPUType)},

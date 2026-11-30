@@ -250,6 +250,7 @@ export function standing(c: Cluster, found?: FleetHealth, now = Date.now()): Sta
   }
   return (
     failure(c) ??
+    templateWait(c) ??
     (c.available ? underWay(c) : comingUp(c, now)) ??
     finding(found) ?? {
       group: "healthy",
@@ -295,6 +296,32 @@ function failure(c: Cluster): Standing | undefined {
   return undefined;
 }
 
+// templateWait is a cluster whose machines wait for a template line the controller builds. Its nodes
+// are fine, so it is no more than waiting, unless the build failed.
+function templateWait(c: Cluster): Standing | undefined {
+  const cond = c.conditions.find((x) => x.type === "TemplateMissing" && x.status === "True");
+  if (cond === undefined) {
+    return undefined;
+  }
+  if (cond.reason === "Failed") {
+    return {
+      group: "needs",
+      state: "warning",
+      reason: "Template build failed",
+      view: "health",
+      verdict: "Template failed",
+    };
+  }
+  const building = cond.reason === "Building";
+  return {
+    group: "running",
+    state: "progress",
+    reason: building ? "Template building" : "Template waits to build",
+    view: "health",
+    verdict: building ? "Building" : "Waiting",
+  };
+}
+
 // comingUp is how far a cluster that is not available yet is, or why it stopped coming up.
 function comingUp(c: Cluster, now: number): Standing {
   if (c.conditions.some((x) => x.type === "TopologyReconciled" && x.reason === "ClusterClassNotReconciled")) {
@@ -310,11 +337,10 @@ function comingUp(c: Cluster, now: number): Standing {
       verdict: "Creating",
     };
   }
-  const why = c.conditions.find((x) => x.type === "Available" && x.status !== "True");
   return {
     group: "needs",
     state: "error",
-    reason: filled(why?.reason) ? `Not available: ${why.reason}` : "Not available",
+    reason: "Not available",
     view: "health",
     verdict: "Not available",
   };

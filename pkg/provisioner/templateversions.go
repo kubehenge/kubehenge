@@ -131,6 +131,7 @@ func (p *TemplateVersions) publishTemplates(ctx context.Context) error {
 	}
 	err = errors.Join(
 		p.retryOlder(ctx, &seen),
+		p.healMissing(ctx, &seen),
 		p.annotate(ctx, "kubeadm", TemplatesDownAnnotation, down),
 		p.annotate(ctx, "rke2", TemplatesDownAnnotation, down),
 		p.annotate(ctx, "k3s", TemplatesDownAnnotation, down),

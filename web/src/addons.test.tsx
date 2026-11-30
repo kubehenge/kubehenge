@@ -182,6 +182,11 @@ const withCondition = (type: string, status = "True"): Cluster => ({
   conditions: [{ type, status, since: opens }],
 });
 
+const wait = (reason: string): Cluster => ({
+  ...web,
+  conditions: [{ type: "TemplateMissing", status: "True", reason, since: opens }],
+});
+
 describe("the add-on conditions", () => {
   it("stands for a conflict that needs someone", () => {
     expect(standing(withCondition(addonConflictCondition))).toMatchObject({
@@ -215,6 +220,16 @@ describe("the add-on conditions", () => {
     expect(reason).toMatch(/^Add-ons update \S/u);
     expect(reason).not.toContain(opens.slice(0, 4));
     expect(reason).not.toMatch(/\d:\d{2}:\d{2}/u);
+  });
+
+  it("stands for a template the controller builds as a wait, and a failed build as a need", () => {
+    expect(standing(wait("Building"))).toMatchObject({
+      group: "running",
+      reason: "Template building",
+      verdict: "Building",
+    });
+    expect(standing(wait("Waiting"))).toMatchObject({ group: "running", reason: "Template waits to build" });
+    expect(standing(wait("Failed"))).toMatchObject({ group: "needs", reason: "Template build failed" });
   });
 
   it("stands for neither once they are false", () => {

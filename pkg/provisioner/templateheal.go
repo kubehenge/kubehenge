@@ -1,0 +1,245 @@
+package provisioner
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubehenge/kubehenge/pkg/templates"
+)
+
+// TemplateMissingCondition is true on a Cluster while a template line its machines run has no build
+// in the pool. The topology patch fails until one exists, so nothing scales, upgrades or replaces a
+// machine meanwhile. The reason is the state of the build: HealWaiting, HealBuilding or HealFailed.
+const TemplateMissingCondition = "TemplateMissing"
+
+// The reasons of TemplateMissingCondition.
+const (
+	HealWaiting  = "Waiting"
+	HealBuilding = "Building"
+	HealFailed   = "Failed"
+)
+
+const (
+	// healRequestBy is who the controller's own requests for a missing line name.
+	healRequestBy = "the missing template check"
+	// healBackoff is the wait after one failed Job before the line is asked for again. Each failure
+	// in a row doubles it, up to healBackoffMax.
+	healBackoff    = 15 * time.Minute
+	healBackoffMax = 6 * time.Hour
+)
+
+// missingLines are the template lines the cluster's machines run that the pool has no build of, as
+// request keys such as rke2-almalinux-10. A cluster that clones nothing, as a Talos one, has none.
+func missingLines(c *clusterv1.Cluster, builds NodeImageBuilds) ([]string, error) {
+	if !RefreshesNodes(c) {
+		return nil, nil
+	}
+	lines, err := ClusterLines(c)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, line := range lines {
+		if len(builds[templates.LineKey(line)]) > 0 {
+			continue
+		}
+		req, ok := templates.RequestOf(line)
+		if !ok {
+			continue
+		}
+		if key := RequestLine(&req); key != "" {
+			out = append(out, key)
+		}
+	}
+	return out, nil
+}
+
+// healQueue is what the controller needs to know of the builds under way, read afresh each pass.
+type healQueue struct {
+	// asked are the request keys waiting for their Job.
+	asked map[string]bool
+	// running says a refresh Job has not finished.
+	running bool
+	// retryAt is when a line may be asked for again after failures. Zero is now.
+	retryAt time.Time
+	// failure is why the last Job failed.
+	failure string
+}
+
+// readHealQueue reads the requests, the Jobs and how the last run went. It is false where the
+// requests ConfigMap does not exist, which is where the refresh is off.
+func (p *TemplateVersions) readHealQueue(ctx context.Context) (healQueue, *corev1.ConfigMap, error) {
+	requests := &corev1.ConfigMap{}
+	err := p.Reader.Get(ctx, client.ObjectKey{Namespace: p.ClassNamespace, Name: TemplateRequestsName}, requests)
+	if apierrors.IsNotFound(err) {
+		return healQueue{}, nil, nil
+	}
+	if err != nil {
+		return healQueue{}, nil, fmt.Errorf("reading the template requests: %w", err)
+	}
+	q := healQueue{asked: map[string]bool{}}
+	for key := range requests.Data {
+		q.asked[key] = true
+	}
+	var jobs batchv1.JobList
+	if err := p.Reader.List(ctx, &jobs, client.InNamespace(p.ClassNamespace), client.HasLabels{TemplateRefreshLabel}); err != nil {
+		return q, nil, fmt.Errorf("listing the template refresh's Jobs: %w", err)
+	}
+	slices.SortFunc(jobs.Items, func(a, b batchv1.Job) int { return b.CreationTimestamp.Compare(a.CreationTimestamp.Time) })
+	failures := 0
+	var failedAt time.Time
+	for i := range jobs.Items {
+		j := &jobs.Items[i]
+		if !jobFinished(j) {
+			q.running = true
+		}
+	}
+	for i := range jobs.Items {
+		at, failed := jobFailedAt(&jobs.Items[i])
+		if !failed {
+			break
+		}
+		if failures == 0 {
+			failedAt = at
+		}
+		failures++
+	}
+	if failures > 0 {
+		wait := min(healBackoff<<min(failures-1, 5), healBackoffMax)
+		q.retryAt = failedAt.Add(wait)
+		q.failure = "the build Job failed"
+		status := &corev1.ConfigMap{}
+		err := p.Reader.Get(ctx, client.ObjectKey{Namespace: p.ClassNamespace, Name: TemplateRefreshName}, status)
+		if err == nil && status.Data[RefreshState] == "failed" && status.Data[RefreshError] != "" {
+			q.failure = status.Data[RefreshError]
+		}
+	}
+	return q, requests, nil
+}
+
+func jobFailedAt(j *batchv1.Job) (time.Time, bool) {
+	for _, c := range j.Status.Conditions {
+		if c.Type == batchv1.JobFailed && c.Status == corev1.ConditionTrue {
+			return c.LastTransitionTime.Time, true
+		}
+	}
+	return time.Time{}, false
+}
+
+// healMissing builds the template lines clusters need that the pool has no build of, through the
+// refresh's own Job (TemplateRequests), which one run at a time holds the Lease of. The decision is
+// read afresh each pass from the pool, the requests and the Jobs, so a restart in the middle asks
+// for nothing twice and forgets nothing. A line that has a build is never asked for. A failed Job
+// delays the next ask, longer each time. Every cluster that waits for a line carries
+// TemplateMissingCondition with the state, and the others lose it.
+func (p *TemplateVersions) healMissing(ctx context.Context, seen *poolTemplates) error {
+	if p.Reader == nil {
+		return nil
+	}
+	var list clusterv1.ClusterList
+	if err := p.Client.List(ctx, &list); err != nil {
+		return fmt.Errorf("listing the clusters: %w", err)
+	}
+	waiting := map[int][]string{}
+	needed := map[string]bool{}
+	var errs []error
+	for i := range list.Items {
+		c := &list.Items[i]
+		if !ownedAndLive(c, p.ClassNamespace) {
+			continue
+		}
+		missing, err := missingLines(c, seen.builds)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("cluster %s/%s: %w", c.Namespace, c.Name, err))
+			continue
+		}
+		if len(missing) > 0 {
+			waiting[i] = missing
+			for _, key := range missing {
+				needed[key] = true
+			}
+		}
+	}
+	now := time.Now()
+	if p.Now != nil {
+		now = p.Now()
+	}
+	var q healQueue
+	reason, why := HealWaiting, ""
+	if len(needed) > 0 {
+		var requests *corev1.ConfigMap
+		var err error
+		if q, requests, err = p.readHealQueue(ctx); err != nil || requests == nil {
+			return errors.Join(append(errs, err)...)
+		}
+		fresh := slices.DeleteFunc(slices.Sorted(maps.Keys(needed)), func(key string) bool { return q.asked[key] })
+		switch {
+		case len(fresh) < len(needed):
+			// Asked for, and its Job not started yet.
+		case q.running:
+			reason = HealBuilding
+		case now.Before(q.retryAt):
+			failure, _, _ := strings.Cut(strings.TrimSpace(q.failure), "\n")
+			reason, why = HealFailed, fmt.Sprintf("%s. Retries at %s", MessageHead(failure), q.retryAt.UTC().Format("15:04 UTC"))
+		default:
+			errs = append(errs, p.askForLines(ctx, fresh, now))
+		}
+	}
+	for i := range list.Items {
+		c := &list.Items[i]
+		if !ownedAndLive(c, p.ClassNamespace) {
+			continue
+		}
+		var cond *metav1.Condition
+		if lines := waiting[i]; len(lines) > 0 {
+			msg := "Machine changes wait for template " + strings.Join(lines, ", ")
+			switch reason {
+			case HealBuilding:
+				msg += ". Building now"
+			case HealFailed:
+				msg += ". Build failed: " + why
+			default:
+				msg += ". The build starts soon"
+			}
+			cond = &metav1.Condition{Type: TemplateMissingCondition, Status: metav1.ConditionTrue, Reason: reason, Message: msg}
+		}
+		_, err := markCluster(ctx, p.Client, nil, client.ObjectKeyFromObject(c), TemplateMissingCondition, cond)
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// askForLines adds a request for each line to the requests ConfigMap.
+func (p *TemplateVersions) askForLines(ctx context.Context, keys []string, now time.Time) error {
+	raw, err := json.Marshal(TemplateRequest{By: healRequestBy, At: now.UTC().Truncate(time.Second)})
+	if err != nil {
+		return fmt.Errorf("writing the request: %w", err)
+	}
+	asked := map[string]string{}
+	for _, key := range keys {
+		asked[key] = string(raw)
+	}
+	patch, err := json.Marshal(map[string]any{"data": asked})
+	if err != nil {
+		return fmt.Errorf("writing the requests: %w", err)
+	}
+	back := &corev1.ConfigMap{Namespace: p.ClassNamespace, Name: TemplateRequestsName}
+	if err := p.Client.Patch(ctx, back, client.RawPatch(types.MergePatchType, patch)); err != nil {
+		return fmt.Errorf("asking for the missing templates: %w", err)
+	}
+	return nil
+}

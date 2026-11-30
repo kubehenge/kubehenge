@@ -90,6 +90,14 @@ func TestHealthSaysVMsStorageAndHeldUpgrades(t *testing.T) {
 			attentionView{Severity: severityWarning, Section: sectionNodes, What: "Node image refresh held", Message: "Build build-202610150000 is on node pve2, which is down"},
 		},
 		{
+			provisioner.TemplateMissingCondition, provisioner.HealBuilding, "Machine changes wait for template rke2-almalinux-10. Building now",
+			attentionView{Severity: severityProgress, Section: sectionNodes, What: "Template building", Message: "Machine changes wait for template rke2-almalinux-10. Building now"},
+		},
+		{
+			provisioner.TemplateMissingCondition, provisioner.HealFailed, "Machine changes wait for template rke2-almalinux-10. Build failed: no mirror",
+			attentionView{Severity: severityWarning, Section: sectionNodes, What: "Template build failed", Message: "Machine changes wait for template rke2-almalinux-10. Build failed: no mirror"},
+		},
+		{
 			provisioner.TemplateNodeDownCondition, provisioner.TemplateNodeDownReason, templateDown,
 			attentionView{Severity: severityWarning, Section: sectionNodes, What: "Template node down", Message: templateDown},
 		},

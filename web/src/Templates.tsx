@@ -97,29 +97,10 @@ function TemplatesBox(): JSX.Element {
                   <td>
                     {t.line} <span className="muted">({t.vmid})</span>
                   </td>
-                  <td data-label="Node OS">{t.nodeOS ?? "Talos Linux"}</td>
+                  <td data-label="Node OS">{t.unused === true ? "Unknown" : (t.nodeOS ?? "Talos Linux")}</td>
                   <td data-label="Hardware">{hardwareText(t.hardware)}</td>
                   <td data-label="Build">
-                    {t.built === undefined ? (
-                      <span
-                        className="muted"
-                        title={
-                          t.tags.some((tag) => tag.startsWith("talos-")) ? "Made at setup, kept" : "Pinned to a release"
-                        }
-                      >
-                        {t.tags.some((tag) => tag.startsWith("talos-")) ? "Made once" : "Not rebuilt"}
-                      </span>
-                    ) : (
-                      <>
-                        {dateTime(t.built)}
-                        {t.newest === true && t.older !== true && <span className="muted"> (newest)</span>}
-                        {t.older === true && (
-                          <div>
-                            <Status state="warning" text="Older than the previous build" />
-                          </div>
-                        )}
-                      </>
-                    )}
+                    <BuildCell t={t} />
                   </td>
                   <td data-label="Node">{t.node}</td>
                   <td data-label="Used by">{t.inUse ?? "None"}</td>
@@ -842,5 +823,30 @@ function DeleteDialog({
       </p>
       <ErrorBox message={error} />
     </Dialog>
+  );
+}
+
+// BuildCell says when a template was built, or why it has no build time.
+function BuildCell({ t }: { t: VMTemplate }): JSX.Element {
+  if (t.unused === true) {
+    return <Status state="warning" text="Old build, not used" />;
+  }
+  return t.built === undefined ? (
+    <span
+      className="muted"
+      title={t.tags.some((tag) => tag.startsWith("talos-")) ? "Made at setup, kept" : "Pinned to a release"}
+    >
+      {t.tags.some((tag) => tag.startsWith("talos-")) ? "Made once" : "Not rebuilt"}
+    </span>
+  ) : (
+    <>
+      {dateTime(t.built)}
+      {t.newest === true && t.older !== true && <span className="muted"> (newest)</span>}
+      {t.older === true && (
+        <div>
+          <Status state="warning" text="Older than the previous build" />
+        </div>
+      )}
+    </>
   );
 }

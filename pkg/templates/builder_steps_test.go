@@ -581,7 +581,7 @@ func TestAFailedCheckReportsCloudInitAndTheBakeLog(t *testing.T) {
 
 	err := k.finish(ctx)
 	for _, want := range []string{
-		`"cloud-init status --wait" exited 1: status: error`, "detail: package install failed", recipe.Log + ", the first line of each second", "dnf install rke2-selinux",
+		`"cloud-init status --wait" exited 1: status: error`, "detail: package install failed", recipe.Log + ", one line for each second of the log", "dnf install rke2-selinux",
 		"the guest's processes, with what each waits on", "pipe_read   rpm-ostree compose rootfs",
 	} {
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -622,7 +622,7 @@ func TestAFailedNodeBootReportsWhatCloudInitsModulePrinted(t *testing.T) {
 			t.Errorf("finish gave %v; want it to carry %q", err, want)
 		}
 	}
-	if err != nil && strings.Contains(err.Error(), "the first line of each second") {
+	if err != nil && strings.Contains(err.Error(), "one line for each second of the log") {
 		t.Errorf("a boot without a bake log reported one: %v", err)
 	}
 	steps := h.steps()
@@ -676,7 +676,7 @@ func TestABakeThatShowsNoWorkFailsOnceItHasStalled(t *testing.T) {
 		start := time.Now()
 
 		err := k.finish(ctx)
-		for _, want := range []string{"no work for " + bakeStall.String(), recipe.Log + ", the first line of each second"} {
+		for _, want := range []string{"no work for " + bakeStall.String(), recipe.Log + ", one line for each second of the log"} {
 			if err == nil || !strings.Contains(err.Error(), want) {
 				t.Errorf("finish gave %v; want it to carry %q", err, want)
 			}
