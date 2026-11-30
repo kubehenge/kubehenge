@@ -2033,7 +2033,17 @@ fieldset.choices .check {
   margin: 3px 0;
 }
 
-.addon-card > .check:first-of-type,
+.addon-card > .check:first-of-type {
+  padding-inline-end: calc(26px + 7ch);
+}
+
+/* A choice's help sits right after its label, not at the far edge of the row. */
+fieldset.choices .check:has(+ .info-toggle) {
+  display: inline-flex;
+  margin-inline-end: 6px;
+  padding-inline-end: 0;
+}
+
 .addon-card > fieldset.group > .check:first-of-type {
   padding-inline-end: calc(26px + 7ch);
 }
@@ -3138,13 +3148,6 @@ fieldset.choices .check + .hint {
 
 fieldset.choices .check + .info-toggle + .info-text + .hint {
   margin-block-start: 0;
-}
-
-/* A choice's help sits right after its label, not at the far edge of the row. */
-fieldset.choices .check:has(+ .info-toggle) {
-  display: inline-flex;
-  margin-inline-end: 6px;
-  padding-inline-end: 0;
 }
 
 fieldset.choices .check + .info-toggle {

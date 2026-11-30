@@ -336,8 +336,8 @@ jobs:
           test/e2e/ci/guard.sh run "$RUNNER_TEMP/test.pid" "$RUNNER_TEMP/guard.txt"
           test/e2e/ci/run.sh "$RUNNER_TEMP/e2e" "$TEST" 2>&1 | tee "$RUNNER_TEMP/test.log"
       # What the run's logs and events hold that a healthy run does not (test/e2e/log-scan.sh). It
-      # does for what a lane leaves, the journals above all. The lanes scan their clusters themselves
-      # before their teardown. KUBEHENGE_E2E_LOG_SCAN (the workflow's env) is the switch.
+      # does for what a lane leaves, the journals above all. The lanes scan their clusters
+      # themselves before their teardown. KUBEHENGE_E2E_LOG_SCAN (the workflow's env) is the switch.
       - name: The log scan
         if: ${{ !cancelled() && env.E2E_RUN == 'true' }}
         env:
