@@ -162,27 +162,41 @@ func (n *Node) networkDevice(ctx context.Context, bridge, vlan string) (string, 
 	if p := n.bridgeAddress4(ctx, dev); p.IsValid() {
 		return dev, p
 	}
+	if dev, p := n.ovsPortDevice(ctx, bridge, vlan); p.IsValid() {
+		return dev, p
+	}
 	return "", netip.Prefix{}
 }
 
 // bridgeDevice is the bridge with the node's address on it. An Open vSwitch bridge holds none of its
-// own, the address sits on one of its internal ports, which then is the device.
+// own, the address sits on one of its untagged internal ports, which then is the device.
 func (n *Node) bridgeDevice(ctx context.Context, bridge string) (string, netip.Prefix) {
 	p := n.bridgeAddress4(ctx, bridge)
 	if p.IsValid() {
 		return bridge, p
 	}
-	if out, err := n.run(ctx, "pvesh", "get", "/nodes/"+n.Hostname+"/network", "--output-format", "json"); err == nil {
-		for _, m := range jsonList(out) {
-			if str(m, "type") != "OVSIntPort" || str(m, "ovs_bridge") != bridge {
-				continue
-			}
-			if ap := n.bridgeAddress4(ctx, str(m, "iface")); ap.IsValid() {
-				return str(m, "iface"), ap
-			}
-		}
+	if dev, ap := n.ovsPortDevice(ctx, bridge, ""); ap.IsValid() {
+		return dev, ap
 	}
 	return bridge, p
+}
+
+// ovsPortDevice is the internal port of an Open vSwitch bridge that sits on the container's VLAN
+// (no tag for no VLAN) with the node's address on it. Another tag is another network.
+func (n *Node) ovsPortDevice(ctx context.Context, bridge, vlan string) (string, netip.Prefix) {
+	out, err := n.run(ctx, "pvesh", "get", "/nodes/"+n.Hostname+"/network", "--output-format", "json")
+	if err != nil {
+		return "", netip.Prefix{}
+	}
+	for _, m := range jsonList(out) {
+		if str(m, "type") != "OVSIntPort" || str(m, "ovs_bridge") != bridge || str(m, "ovs_tag") != vlan {
+			continue
+		}
+		if ap := n.bridgeAddress4(ctx, str(m, "iface")); ap.IsValid() {
+			return str(m, "iface"), ap
+		}
+	}
+	return "", netip.Prefix{}
 }
 
 // deviceGateway is the default gateway the node's routes give the device.

@@ -151,3 +151,31 @@ func TestKeptTalosconfigGoesWithTheRemoval(t *testing.T) {
 	}
 	eventually(t, "removed the kept talosconfig", func() bool { return !hasCopy(a)() })
 }
+
+// The kept copy is the first install's. A later run on a cluster that is up serves the state's
+// talosconfig, never that older copy.
+func TestKeptTalosconfigIsNotServedAfterTheFirstInstall(t *testing.T) {
+	t.Parallel()
+	a, _ := newAppliance(t)
+	firstRunWith(t, a, "")
+	if j := waitFor(t, a); j.State != StateSucceeded {
+		t.Fatalf("job = %+v", j)
+	}
+	if err := os.WriteFile(filepath.Join(a.Dir, "management", "terraform.tfstate"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	key, err := a.statePassphrase(t.Context(), passphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = a.sealTalosconfig([]byte("stale first-install talosconfig"), key); err != nil {
+		t.Fatal(err)
+	}
+	firstRunWith(t, a, "held")
+	got, err := a.Credential(t.Context(), passphrase, "talosconfig")
+	if string(got) == "stale first-install talosconfig" {
+		t.Fatalf("served the first install's copy during a later run: %v", err)
+	}
+	releaseApply(t, a)
+	waitFor(t, a)
+}

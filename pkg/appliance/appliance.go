@@ -340,12 +340,10 @@ func (a *Appliance) Credential(ctx context.Context, passphrase, name string) ([]
 	if err != nil {
 		return nil, err
 	}
-	// While a run holds the state, or after one that failed, the state gives no talosconfig. The copy
-	// the first run kept does.
-	a.mu.Lock()
-	running := a.job.running()
-	a.mu.Unlock()
-	if name == talosconfigName && (running || !a.Ready()) {
+	// Until the first install has succeeded the state gives no talosconfig while a run holds it or
+	// after one that failed, and the copy the first run kept does. Later runs read the current state,
+	// since the copy is the first install's.
+	if name == talosconfigName && !a.Ready() {
 		if talosconfig, found, err := a.keptTalosconfig(key); found {
 			return talosconfig, err
 		}

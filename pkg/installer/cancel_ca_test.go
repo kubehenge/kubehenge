@@ -20,6 +20,18 @@ func TestLeafGivenAsCAIsRefused(t *testing.T) {
 	}
 }
 
+// A file with the node's leaf and its CA, as a fullchain, names the CA and is accepted.
+func TestFullchainGivenAsCAIsAccepted(t *testing.T) {
+	t.Parallel()
+	u := newHarness(t, opts{untrusted: true})
+	given := filepath.Join(t.TempDir(), "fullchain.pem")
+	writeTestFile(t, given, encodeCerts(u.chain[0], u.chain[1]))
+	got, err := u.node.DecideCA(context.Background(), &Config{ProxmoxCA: given}, "https://pve1.example.com:8006")
+	if err != nil || got.Kind != CAGiven || got.Fingerprint != fingerprint(u.chain[1]) {
+		t.Fatalf("a fullchain as the CA: %+v, %v", got, err)
+	}
+}
+
 // cancelledCreate runs a plain install cancelled during the create, with destroy failing as it does
 // when Proxmox VE already removed its own container.
 func cancelledCreate(t *testing.T, setup func(*harness)) string {
