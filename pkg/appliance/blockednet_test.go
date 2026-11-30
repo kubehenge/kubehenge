@@ -55,7 +55,7 @@ func TestBlockedLine(t *testing.T) {
 		not    []string
 	}{
 		"up":                     {how: reachedUp, want: nil},
-		"refused":                {how: reachedRefused, arp: neighbourSilent, status: "running", want: []string{"10.0.0.11 is reachable, but it refused a connection on port 50000"}, not: []string{"ARP", isolated, "cannot be reached"}},
+		"refused":                {how: reachedRefused, arp: neighbourSilent, status: "running", want: []string{"10.0.0.11 answers, but port 50000 is closed"}, not: []string{"ARP", isolated, "cannot be reached"}},
 		"no route, no ARP, runs": {how: reachedNoRoute, arp: neighbourSilent, status: "running", want: []string{"cannot be reached at all (no route to host", "Nothing answers ARP", "reports its VM running", isolated}},
 		"no route, VM unknown":   {how: reachedNoRoute, arp: neighbourSilent, want: []string{"Nothing answers ARP"}, not: []string{"VM running", isolated}},
 		"no route, ARP unknown":  {how: reachedNoRoute, status: "running", want: []string{"no route to host"}, not: []string{"ARP", isolated}},
@@ -127,7 +127,7 @@ func TestAFailedRunNamesEachNodeThatDoesNotAnswer(t *testing.T) {
 	}
 	lines := explained(t, a, "dial tcp 10.0.0.12:50000: connect: no route to host")
 	if len(lines) != 2 || !strings.HasPrefix(lines[0], "Node 10.0.0.12: cannot be reached at all") || !strings.Contains(lines[0], "isolation between VMs") ||
-		!strings.HasPrefix(lines[1], "Node 10.0.0.13 is reachable, but it refused") {
+		!strings.HasPrefix(lines[1], "Node 10.0.0.13 answers, but port 50000 is closed") {
 		t.Errorf("lines %q", lines)
 	}
 }
