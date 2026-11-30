@@ -418,8 +418,9 @@ func TestApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	runs := strings.Split(strings.TrimSpace(string(log)), "\n")
-	// init, plan, show, apply, and the outputs kubeconfig, api_endpoint and talosconfig.
-	if len(runs) != 7 {
+	// init, the targeted apply and state pull that keep the talosconfig, plan, show, apply, and the
+	// outputs kubeconfig, api_endpoint and talosconfig.
+	if len(runs) != 9 {
 		t.Fatalf("tofu ran %d times: %s", len(runs), log)
 	}
 	for _, run := range runs {

@@ -5,7 +5,7 @@ import { ErrorBox, Field, errorMessage, passphraseShort, saveFile, useStatePassp
 
 // Credentials hands an administrator the management cluster's own credentials, for repairs beyond
 // the interface. They come out of the encrypted state, which asks for its passphrase only where one is
-// required.
+// required. The talosconfig is kept apart from the first run on, so it downloads while a run goes on.
 export function Credentials({ running }: { running: boolean }): JSX.Element {
   const [passphrase, setPassphrase] = useState("");
   const [busy, setBusy] = useState(false);
@@ -43,7 +43,7 @@ export function Credentials({ running }: { running: boolean }): JSX.Element {
           )}
         </Field>
       )}
-      {running && <p className="muted">Available once the management cluster run ends</p>}
+      {running && <p className="muted">The kubeconfig is available once the run ends</p>}
       <div className="actions">
         <button
           type="button"
@@ -56,7 +56,7 @@ export function Credentials({ running }: { running: boolean }): JSX.Element {
         </button>
         <button
           type="button"
-          disabled={busy || short || running}
+          disabled={busy || short}
           onClick={() => {
             void download("talosconfig");
           }}
