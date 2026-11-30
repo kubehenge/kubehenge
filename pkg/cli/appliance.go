@@ -79,8 +79,8 @@ func (o *applianceOptions) readyForRebootCommand() *cobra.Command {
 		Use:   "ready-for-reboot",
 		Short: "Exit 0 only when a Proxmox VE node may be rebooted",
 		Long: `Exit 0 only when every etcd member of the management cluster and of every workload cluster is
-healthy. With --node, the guests of that Proxmox VE node must also be able to go away without costing
-any etcd its quorum. Otherwise the first blocker is printed and the exit status is 1.
+healthy. It lists each Proxmox VE node and what it waits for, and the exit status is 1 while any must
+wait. With --node, only that node's guests must be able to go away without costing any etcd its quorum.
 
 Patch the nodes one at a time. Run it, reboot one node, wait for it to pass again, then do the next.`,
 		Args: noArgs,
@@ -91,23 +91,54 @@ Patch the nodes one at a time. Run it, reboot one node, wait for it to pass agai
 					path += "?node=" + url.QueryEscape(node)
 				}
 				var v struct {
-					Answer provisioner.RebootAnswer `json:"answer"`
+					Answer provisioner.RebootAnswer   `json:"answer"`
+					Nodes  []provisioner.RebootAnswer `json:"nodes"`
 				}
 				if _, err := s.call(ctx, http.MethodGet, path, nil, &v); err != nil {
 					return err
 				}
-				if !v.Answer.Ready {
-					return fmt.Errorf("%w: %s", errNotReadyForReboot, v.Answer.Blocker)
-				}
 				if node != "" {
+					if !v.Answer.Ready {
+						return fmt.Errorf("%w: %s", errNotReadyForReboot, v.Answer.Blocker)
+					}
 					return say(cmd, "Ready to reboot "+node)
 				}
-				return say(cmd, "Ready for a node reboot")
+				return printRebootNodes(cmd, v.Nodes, v.Answer)
 			})
 		},
 	}
 	cmd.Flags().StringVar(&node, "node", "", "Proxmox VE node to be rebooted")
 	return cmd
+}
+
+// printRebootNodes lists each node and what it waits for, and fails while any node, or the clusters'
+// etcd, must wait.
+func printRebootNodes(cmd *cobra.Command, nodes []provisioner.RebootAnswer, fleet provisioner.RebootAnswer) error {
+	var waiting []string
+	if len(nodes) > 0 {
+		t := table(cmd)
+		row(t, "NODE", "STATE", "DETAIL")
+		for _, n := range nodes {
+			state, detail := "Ready", n.Note
+			if !n.Ready {
+				state, detail = "Wait", n.Blocker
+				waiting = append(waiting, n.Node)
+			}
+			row(t, n.Node, state, cmp.Or(detail, "-"))
+		}
+		if err := flush(t); err != nil {
+			return err
+		}
+	}
+	switch {
+	case !fleet.Ready:
+		return fmt.Errorf("%w: %s", errNotReadyForReboot, fleet.Blocker)
+	case len(waiting) > 0:
+		return fmt.Errorf("%w: %s must wait", errNotReadyForReboot, joinList(waiting, "and"))
+	case len(nodes) == 0:
+		return say(cmd, "Ready for a node reboot")
+	}
+	return nil
 }
 
 // jsonFlag adds --json to a command that prints what the interface answers.

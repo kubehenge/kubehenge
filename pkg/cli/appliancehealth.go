@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"os"
 	"strings"
@@ -125,6 +126,9 @@ func nextStep(err error) string {
 // verdict on standard output.
 func (o *applianceOptions) runHealth(cmd *cobra.Command) error {
 	check := o.check
+	if _, err := os.Stat(check.CertFile); errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%s does not exist: run this in the appliance, or name the interface's certificate with --cert", check.CertFile)
+	}
 	var verdict healthVerdict
 	var reporter *healthReporter
 	if !o.quiet {

@@ -205,3 +205,17 @@ func TestSpecSecretsRecordsTheLabelledSecretsOfEachCluster(t *testing.T) {
 		t.Fatalf("recorded %q after the Secrets went, %v", names, err)
 	}
 }
+
+func TestClusterSpecWithoutSecretsSaysOnlyNone(t *testing.T) {
+	t.Parallel()
+	raw, err := ClusterSpecYAML(cluster(variableOf("storage", `"local-lvm"`)), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(raw), "# Secrets: none\n") {
+		t.Errorf("the first line is %q", strings.SplitN(string(raw), "\n", 2)[0])
+	}
+	if state, n := SpecSecretsState(raw); state != SpecSecretsNone || n != 0 {
+		t.Errorf("read back as %q, %d", state, n)
+	}
+}

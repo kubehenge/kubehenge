@@ -592,11 +592,10 @@ func TestApplianceActivity(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
 	out, err := f.run(f.args("admin@pve", "activity")...)
-	want := "2027-03-01T12:00:00Z  admin@pve    changed cluster            default/web  \n" +
-		"2027-03-01T11:00:00Z  mallory@pve  sign-in refused                         address 10.0.0.9\n" +
-		"2027-03-01T10:00:00Z  bob@pve      headlamp sign-in (failed)               \n"
-	if err != nil || out != want {
-		t.Errorf("activity: %v\n%q\nwant %q", err, out, want)
+	// A table shows the local time as the interface does, and --json keeps the ISO time.
+	if err != nil || strings.Contains(out, "2027-03-01T") || !strings.Contains(out, " Mar, ") ||
+		!strings.Contains(out, "changed cluster") || !strings.Contains(out, "headlamp sign-in (failed)") {
+		t.Errorf("activity: %v\n%q", err, out)
 	}
 	out, err = f.run(f.args("admin@pve", "activity", "--json", "--days", "3")...)
 	if err != nil || !strings.Contains(out, `"days":"3"`) {
@@ -633,5 +632,25 @@ func TestBackupStatusWarnsWhenTheVolumeSharesAHost(t *testing.T) {
 	v.Where = v.Summary()
 	if err := printBackups(cmd, v); err != nil || !strings.Contains(out.String(), appliance.SameHostWarning) {
 		t.Errorf("status %v:\n%s", err, &out)
+	}
+}
+
+func TestPrintRebootNodesListsEachNodeAndFailsWhileOneWaits(t *testing.T) {
+	t.Parallel()
+	ready := provisioner.RebootAnswer{Node: "pve2", Ready: true}
+	waits := provisioner.RebootAnswer{Node: "pve1", Blocker: "clusters/edge: stopping pve1 would leave 0 of 1 etcd members healthy"}
+	cmd := &cobra.Command{}
+	var out testWriter
+	cmd.SetOut(&out)
+	err := printRebootNodes(cmd, []provisioner.RebootAnswer{waits, ready}, provisioner.RebootAnswer{Ready: true})
+	if !errors.Is(err, errNotReadyForReboot) || err.Error() != "not ready for a node reboot: pve1 must wait" {
+		t.Errorf("a node that waits: %v", err)
+	}
+	want := "NODE  STATE  DETAIL\npve1  Wait   clusters/edge: stopping pve1 would leave 0 of 1 etcd members healthy\npve2  Ready  -\n"
+	if string(out) != want {
+		t.Errorf("got %q\nwant %q", out, want)
+	}
+	if err = printRebootNodes(&cobra.Command{}, []provisioner.RebootAnswer{ready}, provisioner.RebootAnswer{Ready: true}); err != nil {
+		t.Errorf("every node ready: %v", err)
 	}
 }

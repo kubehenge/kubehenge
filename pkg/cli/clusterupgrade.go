@@ -39,6 +39,11 @@ type upgradeChecks struct {
 	Lines []string `json:"lines"`
 }
 
+// needVersion is the refusal of an upgrade command given no version, with the command that works.
+func needVersion(name, command string) error {
+	return fmt.Errorf("no version given: run kubehenge cluster %s %s --version v1.37.2, for the version you want", command, name)
+}
+
 func (o *clusterOptions) upgradeCommand() *cobra.Command {
 	var version string
 	var yes bool
@@ -50,13 +55,15 @@ func (o *clusterOptions) upgradeCommand() *cobra.Command {
 It first lists what the upgrade would break, and asks before it goes on. --yes skips the question.`,
 		Args: argsSay(cobra.ExactArgs(1), clusterNameArg),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if version == "" {
+				return needVersion(args[0], "upgrade")
+			}
 			in, out := cmd.InOrStdin(), cmd.OutOrStdout()
 			return o.upgrade(cmd.Context(), out, args[0], version, func() bool { return yes || confirmed(in, out) })
 		},
 	}
 	cmd.Flags().StringVar(&version, versionFlag, "", "the Kubernetes version to upgrade to")
 	cmd.Flags().BoolVar(&yes, "yes", false, "upgrade without asking when the checks list something")
-	_ = cmd.MarkFlagRequired(versionFlag)
 	o.namespaceFlag(cmd.Flags())
 	return cmd
 }
@@ -72,6 +79,9 @@ kubehenge.dev/acknowledged-upgrade-findings, which kubectl can set too. An API i
 listed holds the automatic upgrade again.`,
 		Args: argsSay(cobra.ExactArgs(1), clusterNameArg),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if version == "" {
+				return needVersion(args[0], "accept-upgrade")
+			}
 			path, err := o.clusterPath(cmd.Context(), args[0])
 			if err != nil {
 				return err
@@ -93,7 +103,6 @@ listed holds the automatic upgrade again.`,
 		},
 	}
 	cmd.Flags().StringVar(&version, versionFlag, "", "the Kubernetes version the automatic upgrade goes to")
-	_ = cmd.MarkFlagRequired(versionFlag)
 	o.namespaceFlag(cmd.Flags())
 	return cmd
 }

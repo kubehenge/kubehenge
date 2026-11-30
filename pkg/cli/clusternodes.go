@@ -95,8 +95,9 @@ func (o *clusterOptions) poolCommand() *cobra.Command {
 	var labels, taints []string
 	var inherit bool
 	set := &cobra.Command{
-		Use:   "set CLUSTER POOL",
-		Short: "Set the labels and taints of a pool's nodes, or add the pool",
+		Use:     "set CLUSTER POOL",
+		Aliases: []string{"add"},
+		Short:   "Set the labels and taints of a pool's nodes, or add the pool",
 		Long: `Set the labels and taints that the nodes of a worker pool register with. They replace the
 pool's own labels and taints, so give them all, and a node keeps them when it is replaced.
 
