@@ -1259,11 +1259,12 @@ button.go {
   border-block-end: 1px solid var(--line);
 }
 
-/* A note on a download sits over the page, so that it does not move the page. */
+/* A note on a download sits over the page, so that it does not move the page. It stands above the
+   bar of staged changes, which holds the bottom edge. */
 .toast {
   position: fixed;
   z-index: 20;
-  inset-block-end: 16px;
+  inset-block-end: 96px;
   inset-inline-end: 16px;
 
   max-inline-size: 420px;
