@@ -28,12 +28,16 @@
   --sans: "Atkinson Hyperlegible Next", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
   --rail: 264px;
-  --runs: 296px;
+  --runs: 320px;
   --top: 48px;
 
   /* A form reads down one column this wide, however wide the page: no control runs on for a
      whole screen. */
   --form-width: 820px;
+
+  /* One content width for every page: the page is centred in what the rail leaves, and a wider
+     window gives it margins, not longer rows. */
+  --page-width: 80rem;
 
   /* The state icons are masks, so each takes its colour from the theme. */
   --icon-ok: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill-rule='evenodd' d='M6 0a6 6 0 1 1 0 12A6 6 0 0 1 6 0zm2.9 3.6L5.1 7.4 3.3 5.6l-1 1 2.8 2.8 4.8-4.8z'/%3E%3C/svg%3E");
@@ -397,23 +401,24 @@ output.notice {
   color: var(--dim);
 }
 
-/* The console: the top bar over the fleet rail, the page and the running work. */
+/* The console: the top bar over the fleet rail and the page. The running work is a drawer over
+   the page's edge, outside the frame. */
 
 .shell {
   display: grid;
   grid-template:
-    "top top top" var(--top)
-    "rail main runs" 1fr
-    / var(--rail) minmax(0, 1fr) auto;
+    "top top" var(--top)
+    "rail main" 1fr
+    / var(--rail) minmax(0, 1fr);
   block-size: 100vb;
 }
 
 /* The home page's list is the cluster list, so the rail would show it twice. */
 .shell-home {
   grid-template:
-    "top top top" var(--top)
-    "main main runs" 1fr
-    / var(--rail) minmax(0, 1fr) auto;
+    "top top" var(--top)
+    "main main" 1fr
+    / var(--rail) minmax(0, 1fr);
 }
 
 .shell-setup {
@@ -470,6 +475,7 @@ output.notice {
   font-family: var(--mono);
   font-size: 12px;
   color: var(--dim);
+  white-space: nowrap;
 }
 
 .version-new {
@@ -551,6 +557,11 @@ button.go {
 .rail,
 .runs {
   scrollbar-width: thin;
+}
+
+.frame {
+  max-inline-size: var(--page-width);
+  margin-inline: auto;
 }
 
 .content {
@@ -680,18 +691,28 @@ button.go {
   filter: grayscale(1);
 }
 
-/* The running work: beside the page on a wide screen, over it on a narrower one when asked for,
-   and folded away when nothing runs or the user folds it. */
+/* The running work: a drawer over the page's right edge, opened from the top bar. An open drawer takes room on a wide screen, so the page is not cut under it. */
+
+@media (width >= 1100px) {
+  .shell-runs .content {
+    margin-inline-end: var(--runs);
+  }
+}
 
 .runs {
-  overflow-y: auto;
-  grid-area: runs;
+  position: fixed;
+  z-index: 5;
+  inset-block: var(--top) 0;
+  inset-inline-end: 0;
 
-  inline-size: var(--runs);
+  overflow-y: auto;
+
+  inline-size: min(var(--runs), 100vi);
   padding: 10px 0 24px;
   border-inline-start: 1px solid var(--line);
 
   background: var(--surface);
+  box-shadow: var(--shadow);
 }
 
 .runs-head {
@@ -732,31 +753,6 @@ button.go {
 .runs-done .run-title,
 .runs-done .run-what {
   color: var(--dim);
-}
-
-.shell.runs-folded .runs {
-  display: none;
-}
-
-@media (width < 1280px) {
-  .shell:not(.runs-shown) .runs {
-    display: none;
-  }
-
-  .shell.runs-shown .runs {
-    position: fixed;
-    z-index: 5;
-    inset-block: var(--top) 0;
-    inset-inline-end: 0;
-
-    box-shadow: var(--shadow);
-  }
-}
-
-@media (width >= 1280px) {
-  .shell:not(.runs-folded) .runs-toggle {
-    display: none;
-  }
 }
 
 @media (width < 900px) {
@@ -1000,6 +996,7 @@ button.go {
   flex-wrap: wrap;
   gap: 12px 24px;
   align-items: flex-start;
+  justify-content: space-between;
 
   margin-block-end: 14px;
 }
@@ -1041,18 +1038,83 @@ button.go {
   color: var(--dim);
 }
 
+/* One primary, two neutral buttons and the menu: a single row beside the title. */
 .page-actions {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   gap: 6px;
+  align-items: center;
 }
 
-/* Below a wide window the buttons wrap beside the title, so that the title's facts keep their line. */
-@media (width < 1600px) {
-  .page-actions {
-    justify-content: flex-end;
-    max-inline-size: 22rem;
-  }
+/* The menu's button names it and shows that it opens. Its items group by what they do. */
+.row-menu-text {
+  gap: 4px;
+}
+
+.row-menu-text svg {
+  inline-size: 14px;
+  block-size: 14px;
+}
+
+.menu-heading {
+  padding: 6px 8px 2px;
+
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+
+.menu-group {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* A rule drawn as a background, since a fieldset's own border runs behind its legend. */
+.menu-group + .menu-group {
+  margin-block-start: 4px;
+  padding-block-start: 4px;
+  background: linear-gradient(var(--line), var(--line)) top / 100% 1px no-repeat;
+}
+
+.menu-rule {
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
+  border-block-start: 1px solid var(--line);
+}
+
+/* The management cluster's state, beside the pages it is a step from. */
+.mgmt-mark {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+
+  padding: 4px 8px;
+  border-radius: 6px;
+
+  font-size: 12px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.mgmt-mark:hover {
+  text-decoration: none;
+  background: var(--hover);
+}
+
+/* What is wrong with the management cluster stands over the fleet it keeps. */
+.fleet-faults {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+
+  padding: 10px 14px;
+  border-block-end: 1px solid var(--line);
 }
 
 /* A note on a download sits over the page, so that it does not move the page. */
@@ -1766,11 +1828,9 @@ h4.subsection {
   border-block-start: 1px solid var(--line);
 }
 
-/* A row's button stays near its value, however wide the window is. */
 .option-groups {
   display: grid;
   gap: 14px;
-  max-inline-size: 64rem;
 }
 
 .grid.options caption {
@@ -2525,6 +2585,11 @@ fieldset.choices .check {
   z-index: 1;
 }
 
+/* The status column takes what the facts leave. The rest is as wide as its figures. */
+.fleet-table .fleet-status {
+  inline-size: 38%;
+}
+
 @container fleet (width < 1000px) {
   .fleet-table .fleet-endpoint {
     display: none;
@@ -2552,7 +2617,7 @@ fieldset.choices .check {
     grid-template:
       "name name age" auto
       "status status status" auto
-      "version version version" auto
+      "dist version version" auto
       "plane workers workers" auto
       / max-content minmax(0, 1fr) auto;
     gap: 6px 16px;
@@ -2593,13 +2658,17 @@ fieldset.choices .check {
     grid-area: status;
   }
 
-  .fleet-version {
-    grid-area: version;
+  .fleet-dist {
+    grid-area: dist;
   }
 
-  .fleet-version .hint {
+  .fleet-dist .hint {
     display: inline;
     margin-inline-start: 8px;
+  }
+
+  .fleet-version {
+    grid-area: version;
   }
 
   .fleet-table td[data-label] {

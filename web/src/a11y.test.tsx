@@ -128,6 +128,14 @@ const signedIn: Record<string, Route> = {
   "GET /api/appliance/upgrades": { status: 404, body: { error: "upgrades need the appliance" } },
   "GET /api/clusters": { body: [cluster("web")] },
   "GET /api/fleet/health": { body: [] },
+  "GET /api/setup/health": {
+    body: {
+      answers: true,
+      nodes: [{ name: "mgmt-1", ready: true }],
+      controllers: [],
+      etcd: { healthy: 3, members: 3 },
+    },
+  },
   "GET /api/runs": { body: [] },
   "GET /api/clusters/default/web/pod-security-check": {
     body: {

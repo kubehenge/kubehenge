@@ -166,6 +166,17 @@ export function useRuns(): Run[] {
   return [...changes, ...runs.map((r) => fromServer(r, label))];
 }
 
+/** worstRun is the status dot's state for the runs: a failure over a stall over work under way. */
+export function worstRun(runs: Run[]): "error" | "warning" | "progress" | "idle" {
+  if (runs.some((r) => r.group === "failed")) {
+    return "error";
+  }
+  if (runs.some((r) => r.group === "stalled")) {
+    return "warning";
+  }
+  return runs.some((r) => r.group === "running") ? "progress" : "idle";
+}
+
 /** hasRuns tells whether the runs panel has anything to show: runs, or why they were not read. */
 export function hasRuns(runs: Run[], fleet: Fleet | null): boolean {
   return runs.length > 0 || fleet?.runsRead.error !== undefined;

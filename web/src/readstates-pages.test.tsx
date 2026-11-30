@@ -7,6 +7,12 @@ import { fakeServer, held, type Route } from "./fake-server";
 import { created, healthy, readAgain, signedIn, unreadable, web } from "./readstates-fixtures";
 import type { Cluster } from "./types";
 
+// The runs drawer starts folded. These tests read it, so they render with it open.
+const renderOpen = (): ReturnType<typeof render> => {
+  localStorage.setItem("kubehenge-runs", "shown");
+  return render(<App />);
+};
+
 const upgrading: Cluster = {
   ...web,
   name: "edge",
@@ -25,7 +31,7 @@ describe("what a page shows of a failed or pending read", () => {
   it("shows the runs panel's failed read with a retry, without a count", async () => {
     window.history.replaceState(null, "", "/");
     fakeServer({ ...signedIn, "GET /api/runs": unreadable });
-    render(<App />);
+    renderOpen();
     const runs = within(await screen.findByRole("complementary", { name: "Runs" }));
     await expect(runs.findByRole("alert")).resolves.toHaveTextContent("did not answer");
     expect(runs.getByRole("button", { name: "Try now" })).toBeInTheDocument();
@@ -36,7 +42,7 @@ describe("what a page shows of a failed or pending read", () => {
     window.history.replaceState(null, "", "/");
     const pending = held();
     fakeServer({ ...signedIn, "GET /api/clusters": { body: [web, upgrading] }, "GET /api/runs": pending.route });
-    render(<App />);
+    renderOpen();
     const runs = within(await screen.findByRole("complementary", { name: "Runs" }));
     expect(runs.getByText("Loading…")).toBeInTheDocument();
     expect(runs.queryByText("1 running")).not.toBeInTheDocument();
@@ -46,7 +52,7 @@ describe("what a page shows of a failed or pending read", () => {
     window.history.replaceState(null, "", "/");
     const routes: Record<string, Route> = { ...signedIn, "GET /api/fleet/health": { body: [healthy(web)] } };
     fakeServer(routes);
-    render(<App />);
+    renderOpen();
     const main = within(await screen.findByRole("main"));
     await main.findByRole("row", { name: /^web.*Available/u });
     routes["GET /api/fleet/health"] = unreadable;
@@ -58,7 +64,7 @@ describe("what a page shows of a failed or pending read", () => {
   it("counts none as needing someone or healthy while the health is not read", async () => {
     window.history.replaceState(null, "", "/");
     fakeServer({ ...signedIn, "GET /api/fleet/health": unreadable });
-    render(<App />);
+    renderOpen();
     const main = within(await screen.findByRole("main"));
     await main.findByRole("alert");
     const dash = String.fromCodePoint(0x20_13);
@@ -70,7 +76,7 @@ describe("what a page shows of a failed or pending read", () => {
     window.history.replaceState(null, "", "/");
     const pending = held();
     fakeServer({ ...signedIn, "GET /api/fleet/health": pending.route });
-    render(<App />);
+    renderOpen();
     const main = within(await screen.findByRole("main"));
     await expect(main.findByRole("button", { name: /^Loading 1/u })).resolves.toBeInTheDocument();
     expect(main.queryByRole("button", { name: /^Unknown/u })).not.toBeInTheDocument();
@@ -84,7 +90,7 @@ describe("what a page shows of a failed or pending read", () => {
       "GET /api/clusters/default/web": unreadable,
     });
     const user = userEvent.setup({ delay: null });
-    render(<App />);
+    renderOpen();
     const main = within(await screen.findByRole("main"));
     await main.findByRole("row", { name: /^web.*Available/u });
     await user.click(main.getByRole("link", { name: "web" }));
@@ -103,7 +109,7 @@ describe("what a page shows of a failed or pending read", () => {
       "GET /api/proxmox/nodes": { body: [{ node: "pve1", online: true }] },
     });
     const user = userEvent.setup({ delay: null });
-    render(<App />);
+    renderOpen();
     const main = within(await screen.findByRole("main"));
     await user.click(await main.findByRole("link", { name: "web" }));
     const placement = within(await screen.findByRole("region", { name: "Placement" }));
@@ -119,7 +125,7 @@ describe("what a page shows of a failed or pending read", () => {
       "GET /api/clusters/default/web": { body: placed },
       "GET /api/proxmox/nodes": unreadable,
     });
-    render(<App />);
+    renderOpen();
     const placement = within(await screen.findByRole("region", { name: "Placement" }));
     await expect(placement.findByRole("alert")).resolves.toHaveTextContent("did not answer");
     expect(placement.getByRole("button", { name: "Try now" })).toBeInTheDocument();
@@ -134,7 +140,7 @@ describe("what a page shows of a failed or pending read", () => {
       "GET /api/clusters/default/web": { body: placed },
       "GET /api/proxmox/nodes": pending.route,
     });
-    render(<App />);
+    renderOpen();
     const placement = within(await screen.findByRole("region", { name: "Placement" }));
     await expect(placement.findByText("Loading…")).resolves.toBeInTheDocument();
     expect(placement.queryByText("pve1")).not.toBeInTheDocument();
@@ -145,7 +151,7 @@ describe("what a page shows of a failed or pending read", () => {
     const pending = held();
     fakeServer({ ...signedIn, "GET /api/versions/rke2": pending.route });
     const user = userEvent.setup({ delay: null });
-    render(<App />);
+    renderOpen();
     await user.click(await screen.findByRole("button", { name: "Upgrade" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Upgrade web" }));
     expect(dialog.getByText("Loading…")).toBeInTheDocument();

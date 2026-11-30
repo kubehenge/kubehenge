@@ -1,6 +1,9 @@
 import type { JSX } from "react";
 
+import { adminPath } from "./admin-views";
 import { api } from "./api";
+import { FleetBackupWarning } from "./ManagementRecovery";
+import { Link } from "./router";
 import type { BackupSummary, ManagementHealth, RebootReadiness } from "./types";
 import { dateTime, Info, ReadError, Said, Skeleton, Status, filled, pollCache, pollIdle, usePoll } from "./ui";
 
@@ -146,6 +149,54 @@ function problemsOf(h: ManagementHealth): Problem[] {
     });
   }
   return found.toSorted((a, b) => Number(b.severity === "error") - Number(a.severity === "error"));
+}
+
+/**
+ * ManagementMark is the management cluster's state in the top bar, a step from its page, so a
+ * fault shows on every page and not only on the second tab of Administration.
+ */
+export function ManagementMark(): JSX.Element | null {
+  const { data: h } = usePoll(api.managementHealth, pollIdle, managementKept);
+  if (!h) {
+    return null;
+  }
+  const verdict = healthVerdict(h);
+  return (
+    <Link to={adminPath("management")} className="mgmt-mark">
+      <span className="mgmt-label">Management</span> <Status state={verdict.state} text={verdict.text} />
+    </Link>
+  );
+}
+
+const shownFaults = 3;
+
+/** FleetFaults lists what is wrong with the management cluster above the fleet, where it blocks every cluster. */
+export function FleetFaults(): JSX.Element | null {
+  const { data: h } = usePoll(api.managementHealth, pollIdle, managementKept);
+  if (!h) {
+    return null;
+  }
+  const found: Problem[] = h.answers
+    ? problemsOf(h)
+    : [
+        {
+          key: "answers",
+          severity: "error",
+          title: "Management cluster not answering",
+          detail: h.error,
+          remedy: "Check that its VMs run in Proxmox VE.",
+        },
+      ];
+  if (found.length === 0) {
+    return null;
+  }
+  const more = found.length - shownFaults;
+  return (
+    <div className="fleet-faults">
+      <Problems problems={found.slice(0, shownFaults)} />
+      <Link to={adminPath("management")}>{more > 0 ? `Management cluster, ${more} more` : "Management cluster"}</Link>
+    </div>
+  );
 }
 
 function Problems({ problems }: { problems: Problem[] }): JSX.Element | null {
@@ -358,6 +409,16 @@ function AnsweringHealth({
           </>
         )}
       </dl>
+    </>
+  );
+}
+
+/** FleetNotices are the management cluster's warnings above the fleet list: what is not answering, then what is not backed up. */
+export function FleetNotices(): JSX.Element {
+  return (
+    <>
+      <FleetFaults />
+      <FleetBackupWarning />
     </>
   );
 }

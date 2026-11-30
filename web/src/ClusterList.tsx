@@ -16,7 +16,7 @@ import {
   type Group,
   type Standing,
 } from "./fleet";
-import { FleetBackupWarning } from "./ManagementRecovery";
+import { FleetNotices } from "./ManagementHealth";
 import { score } from "./Palette";
 import { Link, navigate } from "./router";
 import type { Cluster, FleetHealth } from "./types";
@@ -101,7 +101,7 @@ function FleetList({ canCreate, canManage }: { canCreate: boolean | undefined; c
           Create cluster
         </button>
       </div>
-      {canManage && <FleetBackupWarning />}
+      {canManage && <FleetNotices />}
       {refused && !first && (
         <p className="muted pad" id="create-needs">
           {createNeeds}
@@ -147,6 +147,35 @@ function writeView(query: string, show: Group | "", sort: Sort): void {
 }
 
 const byVersion = new Intl.Collator(undefined, { numeric: true });
+
+// rowText is what the filter searches: what the row shows, and the nodes and state words behind it.
+function rowText(c: Cluster, s: Standing, h: FleetHealth | undefined): string {
+  return [
+    `${c.namespace}/${c.name}`,
+    shortVersion(c.running ?? c.version),
+    distributionName(c.distribution),
+    c.talos ? `Talos ${c.talos.version}` : "",
+    s.verdict,
+    s.reason,
+    groups.find((g) => g.group === s.group)?.label ?? "",
+    c.paused === true ? "Paused" : "",
+    hasKeptPlan(c) ? "Plan not applied" : "",
+    c.endpoint ?? "",
+    `control plane ${c.controlPlane.ready}/${c.controlPlane.desired} workers ${c.workers.ready}/${c.workers.desired}`,
+    ...(c.machines ?? []).map((m) => m.proxmoxNode ?? ""),
+    ...(h?.attention.map((a) => `${a.what} ${a.message ?? ""}`) ?? []),
+  ].join(" ");
+}
+
+function matches(
+  query: string,
+  r: { cluster: Cluster; standing: Standing },
+  found: Map<string, FleetHealth> | undefined,
+): boolean {
+  const health = found?.get(fleetKey(r.cluster));
+  const text = rowText(r.cluster, r.standing, health);
+  return score(query, text) >= 0;
+}
 
 function SortHeader({
   label,
@@ -196,13 +225,7 @@ function Clusters({
     const counts = new Map<Group, number>(
       groups.map((g) => [g.group, all.filter((r) => r.standing.group === g.group).length]),
     );
-    const shown = all
-      .filter((r) => show === "" || r.standing.group === show)
-      .filter((r) => {
-        const c = r.cluster;
-        const text = `${c.namespace}/${c.name} ${c.version} ${distributionName(c.distribution)} ${r.standing.verdict}`;
-        return score(query, text) >= 0;
-      });
+    const shown = all.filter((r) => show === "" || r.standing.group === show).filter((r) => matches(query, r, found));
     const orders: Record<SortKey, (a: Cluster, b: Cluster) => number> = {
       name: (a, b) => fleetKey(a).localeCompare(fleetKey(b)),
       version: (a, b) => byVersion.compare(a.version, b.version),
@@ -223,7 +246,8 @@ function Clusters({
     <>
       <div className="fleet-controls">
         <label className="filter">
-          Filter <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} spellCheck={false} />
+          Name, state, node{" "}
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} spellCheck={false} />
         </label>
         <fieldset className="segments">
           <legend className="visually-hidden">Show</legend>
@@ -333,6 +357,7 @@ function ClusterTable({
           <tr>
             <SortHeader label="Cluster" by="name" sort={sort} onSort={onSort} />
             <SortHeader label="Status" by="status" sort={sort} onSort={onSort} />
+            <th className="fleet-dist">Distribution</th>
             <SortHeader label="Kubernetes" by="version" sort={sort} onSort={onSort} />
             <th className="number nowrap">Control plane</th>
             <th className="number">Workers</th>
@@ -357,12 +382,12 @@ function ClusterTable({
                   {s.group !== "healthy" && s.reason !== s.verdict && <div className="hint">{s.reason}</div>}
                   {hasKeptPlan(c) && <div className="hint">Plan not applied</div>}
                 </td>
+                <td className="nowrap fleet-dist">
+                  {distributionName(c.distribution)}
+                  {c.talos && <div className="hint">Talos {c.talos.version}</div>}
+                </td>
                 <td className="nowrap fleet-version">
                   <span className="id">{shortVersion(c.running ?? c.version)}</span>
-                  <div className="hint">
-                    {distributionName(c.distribution)}
-                    {c.talos && ` ${c.talos.version}`}
-                  </div>
                 </td>
                 <td className="number" data-label="Control plane">
                   {c.controlPlane.ready}/{c.controlPlane.desired}
