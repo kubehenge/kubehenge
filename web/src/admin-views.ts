@@ -1,7 +1,7 @@
 /** The pages of Administration, each a few things an administrator looks after together. */
 export const adminViews = [
-  { path: "", label: "Management cluster", words: "management settings apply remove" },
-  { path: "appliance", label: "Appliance", words: "appliance upgrades repair credentials" },
+  { path: "", label: "Appliance", words: "appliance version upgrades repair credentials passphrase" },
+  { path: "management", label: "Management cluster", words: "management settings apply remove health" },
   { path: "backups", label: "Backups", words: "backups etcd snapshots restore management" },
   { path: "templates", label: "Templates", words: "templates vm build refresh" },
   {
@@ -15,7 +15,7 @@ export const adminViews = [
 
 export type AdminView = (typeof adminViews)[number]["path"];
 
-/** The anchor of the key stored for every cluster's etcd snapshots, on the Management cluster page. */
+/** The anchor of the key stored for every cluster's etcd snapshots, on the management cluster page. */
 export const sharedKeyAnchor = "shared-backup-key";
 
 export const adminPath = (view: AdminView): string => (view === "" ? "/administration" : `/administration/${view}`);

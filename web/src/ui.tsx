@@ -445,6 +445,41 @@ export function RetryIn({ next, onRetry }: { next: () => number; onRetry: () => 
   );
 }
 
+/** duration writes a span of milliseconds the way a person reads a clock: "45 s", "2 min 5 s". */
+export function duration(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / msPerSecond));
+  const minutes = Math.floor(total / secondsPerMinute);
+  const seconds = total % secondsPerMinute;
+  if (minutes === 0) {
+    return `${seconds} s`;
+  }
+  return seconds === 0 ? `${minutes} min` : `${minutes} min ${seconds} s`;
+}
+
+/** Elapsed counts up from when something began, every second. */
+export function Elapsed({ since }: { since: string }): JSX.Element {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), msPerSecond);
+    return () => window.clearInterval(t);
+  }, []);
+  return <span className="elapsed">{duration(now - new Date(since).getTime())}</span>;
+}
+
+// A Go duration such as 1m0s in a server's message, which no one reads as it is.
+const goDuration = /\b(?:(?<h>\d+)h)?(?:(?<m>\d+)m)?(?<s>\d+(?:\.\d+)?)s\b/u;
+const goDurations = new RegExp(goDuration.source, "gu");
+
+/** readableDurations rewrites the Go durations in a server's text ("1m0s") as "1 min". */
+export function readableDurations(text: string): string {
+  return text.replaceAll(goDurations, (found) => {
+    const g = goDuration.exec(found)?.groups ?? {};
+    const seconds =
+      (Number(g["h"] ?? 0) * secondsPerMinute + Number(g["m"] ?? 0)) * secondsPerMinute + Number(g["s"] ?? 0);
+    return duration(seconds * msPerSecond);
+  });
+}
+
 const isoDate = /\d{4}-\d{2}-\d{2}/gu;
 
 /**

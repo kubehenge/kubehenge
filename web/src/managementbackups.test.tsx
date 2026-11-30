@@ -168,7 +168,7 @@ describe("management cluster backups", () => {
     render(<ManagementBackups running={false} />);
     await expect(screen.findByRole("link", { name: "Management cluster" })).resolves.toHaveAttribute(
       "href",
-      "/administration",
+      "/administration/management",
     );
     expect(screen.queryByRole("button", { name: "Set up…" })).not.toBeInTheDocument();
   });

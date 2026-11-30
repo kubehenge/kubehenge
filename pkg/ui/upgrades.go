@@ -32,6 +32,8 @@ type Upgrades struct {
 	cached  *release.Index
 	fetched time.Time
 	lastErr string
+	// checked is when the release index was last asked for, whether it answered or not.
+	checked time.Time
 	lastRun time.Time
 	changed chan struct{}
 
@@ -85,6 +87,7 @@ func (u *Upgrades) index(ctx context.Context, maxAge time.Duration) (*release.In
 		return u.cached, ""
 	}
 	ix, err := appliance.FetchIndex(ctx, u.HTTP, u.Index, u.Keys, u.Now())
+	u.checked = u.Now()
 	if err != nil {
 		u.lastErr = err.Error()
 		if u.cached != nil && !u.Now().Before(u.cached.Expires) {
@@ -97,11 +100,15 @@ func (u *Upgrades) index(ctx context.Context, maxAge time.Duration) (*release.In
 }
 
 type upgradesView struct {
-	Version   string                  `json:"version"`
-	Available []string                `json:"available"`
-	Error     string                  `json:"error,omitempty"`
-	Settings  UpgradeSettings         `json:"settings"`
-	Status    *appliance.UpdateStatus `json:"status,omitempty"`
+	Version   string   `json:"version"`
+	Available []string `json:"available"`
+	Error     string   `json:"error,omitempty"`
+	// Checked is when the releases were last looked for, whether that worked or not.
+	Checked time.Time `json:"checked,omitzero"`
+	// Steps are the parts of an upgrade in order, which status.step names one of.
+	Steps    []string                `json:"steps"`
+	Settings UpgradeSettings         `json:"settings"`
+	Status   *appliance.UpdateStatus `json:"status,omitempty"`
 	// Management is whether the management cluster follows the appliance's upgrades on its own.
 	Management *managementAutomatic `json:"management,omitempty"`
 }
@@ -128,11 +135,14 @@ func (s *Server) upgradesStatus(w http.ResponseWriter, r *http.Request, u user) 
 		return
 	}
 	v := upgradesView{
-		Version: up.Current, Available: []string{}, Settings: up.settings(), Status: aboutRelease(up.Spool.Status(), up.Current),
+		Version: up.Current, Available: []string{}, Steps: appliance.UpdateSteps, Settings: up.settings(), Status: aboutRelease(up.Spool.Status(), up.Current),
 		Management: s.managementAutomatic(),
 	}
 	ix, errText := up.index(r.Context(), shownIndexAge)
 	v.Error = errText
+	up.mu.Lock()
+	v.Checked = up.checked
+	up.mu.Unlock()
 	if cur, err := release.ParseVersion(up.Current); ix != nil && err == nil {
 		var newer []release.SemVer
 		for _, rel := range ix.Releases {

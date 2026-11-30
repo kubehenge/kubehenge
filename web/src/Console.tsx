@@ -365,7 +365,7 @@ function TopBar({
           </span>
         )}
         {newer !== undefined && (
-          <Link to={adminPath("appliance")} className="version-new">
+          <Link to={adminPath("")} className="version-new">
             {newer} available
           </Link>
         )}

@@ -6,13 +6,32 @@ import { api } from "./api";
 import { ManagementBehind } from "./ManagementUpgrade";
 import { Link } from "./router";
 import type { Job } from "./types";
-import { Skeleton, pollIdle, pollRunning, usePoll, Views, ReadError } from "./ui";
+import { Skeleton, Status, pollIdle, pollRunning, usePoll, Views, ReadError } from "./ui";
 
 // What a run of the management cluster does, other than applying it.
 const runningWhat: Partial<Record<NonNullable<Job["kind"]>, string>> = {
   remove: "Removing the management cluster",
   "etcd-restore": "Restoring the management cluster's etcd",
 };
+
+function AdminHead({ view }: { view: AdminView }): JSX.Element {
+  return (
+    <>
+      <div className="page-head">
+        <div className="page-title">
+          <h2>Administration</h2>
+        </div>
+      </div>
+      <Views label="Administration pages" open={view}>
+        {adminViews.map((v) => (
+          <Link key={v.path} to={adminPath(v.path)} current={view === v.path}>
+            {v.label}
+          </Link>
+        ))}
+      </Views>
+    </>
+  );
+}
 
 // Administration is the appliance's own pages for those who may set it up: the management cluster's
 // settings and removal, Kubehenge's upgrades and repair access, the management cluster's etcd
@@ -32,27 +51,19 @@ export function Administration({ view, onSetupChanged }: { view: AdminView; onSe
 
   if (!status) {
     return (
-      <section className="panel">
-        <ReadError read={read} />
-        {error === undefined && <Skeleton rows={6} />}
+      <section className="page">
+        <AdminHead view={view} />
+        <section className="panel">
+          <ReadError read={read} />
+          {error === undefined && <Skeleton rows={6} />}
+        </section>
       </section>
     );
   }
   const running = status.job?.state === "running";
   return (
     <section className="page">
-      <div className="page-head">
-        <div className="page-title">
-          <h2>Administration</h2>
-        </div>
-      </div>
-      <Views label="Administration pages" open={view}>
-        {adminViews.map((v) => (
-          <Link key={v.path} to={adminPath(v.path)} current={view === v.path}>
-            {v.label}
-          </Link>
-        ))}
-      </Views>
+      <AdminHead view={view} />
       <ReadError read={read} />
       <ManagementBehind
         status={status}
@@ -60,11 +71,14 @@ export function Administration({ view, onSetupChanged }: { view: AdminView; onSe
           void reload();
         }}
       />
-      {running && view !== "" && (
-        <p className="page-note">
-          {runningWhat[status.job?.kind ?? "apply"] ?? "Applying the management cluster"}{" "}
-          <Link to="/runs/management-cluster">View run</Link>
-        </p>
+      {running && view !== "management" && (
+        <output className="notice">
+          <Status
+            state="progress"
+            text={runningWhat[status.job?.kind ?? "apply"] ?? "Applying the management cluster"}
+          />{" "}
+          <Link to={adminPath("management")}>View progress</Link>
+        </output>
       )}
       <div className="object-view">
         <AdminPage view={view} status={status} running={running} reload={reload} onSetupChanged={onSetupChanged} />

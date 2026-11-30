@@ -1239,6 +1239,16 @@ export interface Job {
   log?: string[] | null;
   /** How many lines the whole log has, when log holds only the last of them. */
   lines?: number;
+  /** The named parts of an apply or a removal and where each stands. Other runs have none. */
+  stages?: JobStage[];
+}
+
+/** One named part of a run. For the part that changes resources, done of total have changed. */
+export interface JobStage {
+  name: string;
+  state: "done" | "running" | "waiting" | "failed";
+  done?: number;
+  total?: number;
 }
 
 /** Where the interface's certificate came from. */
@@ -1652,6 +1662,10 @@ export interface Upgrades {
   version: string;
   available: string[];
   error?: string;
+  /** When the releases were last looked for, whether that worked or not. */
+  checked?: string;
+  /** The parts of an upgrade in order. status.step is one of them. */
+  steps: string[];
   /** The hour is in timeZone, an IANA time zone. */
   settings: { policy: UpgradePolicy; hour: number; timeZone: string };
   status?: {
@@ -1662,6 +1676,8 @@ export interface Upgrades {
     error?: string;
     /** A failed upgrade put the release before back. */
     rolledBack?: boolean;
+    /** The step the upgrade is in, or failed in. */
+    step?: string;
   };
   /** Absent outside the appliance. */
   management?: ManagementAutomatic;

@@ -1,9 +1,8 @@
 import type { JSX } from "react";
 
 import { api } from "./api";
-import { nodeAdvice } from "./Placement";
 import type { BackupSummary, ManagementHealth, RebootReadiness } from "./types";
-import { dateTime, Detail, Info, ReadError, Said, Skeleton, Status, filled, pollCache, pollIdle, usePoll } from "./ui";
+import { dateTime, Info, ReadError, Said, Skeleton, Status, filled, pollCache, pollIdle, usePoll } from "./ui";
 
 const managementCache = pollCache<ManagementHealth>();
 const managementKept = { cache: managementCache, key: "" };
@@ -34,64 +33,140 @@ export function healthVerdict(h: ManagementHealth): { state: "ok" | "warning" | 
   return short ? { state: "warning", text: "Degraded" } : { state: "ok", text: "Healthy" };
 }
 
-type TokenProblem = NonNullable<NonNullable<ManagementHealth["proxmox"]>["tokens"]>[number];
+// Problem is one thing wrong with the management cluster: how bad, what, and the one thing to do. A
+// command goes on a line of its own, to copy.
+interface Problem {
+  key: string;
+  severity: "error" | "warning";
+  title: string;
+  detail?: string | undefined;
+  remedy: string;
+  command?: string;
+}
 
-// TokenProblems lists the Proxmox VE tokens that failed their last test, each with what is wrong.
-function TokenProblems({ tokens }: { tokens: TokenProblem[] }): JSX.Element | null {
-  if (tokens.length === 0) {
+const certificateFailed = "certificate verify failed";
+
+// proxmoxProblems are what is wrong with the controller's access to Proxmox VE.
+function proxmoxProblems(h: ManagementHealth): Problem[] {
+  const found: Problem[] = [];
+  const p = h.proxmox;
+  if (p !== undefined && !p.ok) {
+    found.push({
+      key: "proxmox",
+      severity: "error",
+      title: "Proxmox VE unreachable",
+      detail: p.error,
+      remedy: "Check that Proxmox VE answers and that the API token is valid.",
+    });
+  }
+  for (const n of p?.unreachable ?? []) {
+    const cert = n.reason.includes(certificateFailed);
+    found.push({
+      key: `unreachable/${n.node}`,
+      severity: "error",
+      title: `${n.node} not answering`,
+      detail: n.reason,
+      remedy: cert ? `Renew its certificates, on ${n.node}:` : `Check that ${n.node} answers the other nodes.`,
+      ...(cert ? { command: "pvecm updatecerts --force && systemctl restart pveproxy" } : {}),
+    });
+  }
+  for (const t of p?.tokens ?? []) {
+    found.push({
+      key: `token/${t.name}`,
+      severity: "error",
+      title: t.problem,
+      detail: t.message,
+      remedy: "Create the token again.",
+    });
+  }
+  if (filled(p?.blind)) {
+    found.push({
+      key: "blind",
+      severity: "warning",
+      title: "Maintenance not visible",
+      remedy: `Give the token the ${p?.blind ?? ""} privilege.`,
+    });
+  }
+  return found;
+}
+
+// clusterProblems are what is wrong with the management cluster's own nodes, etcd and controllers.
+function clusterProblems(h: ManagementHealth): Problem[] {
+  const found: Problem[] = [];
+  for (const n of (h.nodes ?? []).filter((x) => !x.ready)) {
+    found.push({
+      key: `node/${n.name}`,
+      severity: "error",
+      title: `${n.name} not ready`,
+      detail: n.message,
+      remedy: "Check that its VM runs in Proxmox VE.",
+    });
+  }
+  if (h.etcd !== undefined && h.etcd.healthy < h.etcd.members) {
+    found.push({
+      key: "etcd",
+      severity: "warning",
+      title: `etcd ${h.etcd.healthy} of ${h.etcd.members}`,
+      detail: "Members healthy.",
+      remedy: "Bring the control-plane nodes back first.",
+    });
+  }
+  for (const c of (h.controllers ?? []).filter((x) => x.ready < x.wanted)) {
+    found.push({
+      key: `deploy/${c.namespace}/${c.name}`,
+      severity: "warning",
+      title: `${c.namespace}/${c.name} ${c.ready} of ${c.wanted}`,
+      remedy: "Wait a few minutes. If it stays short, look at its pods:",
+      command: `kubectl --kubeconfig management.kubeconfig -n ${c.namespace} get pods`,
+    });
+  }
+  return found;
+}
+
+// problemsOf lists what is wrong, the worst first.
+function problemsOf(h: ManagementHealth): Problem[] {
+  const found = [...clusterProblems(h), ...proxmoxProblems(h)];
+  if (filled(h.backups?.error)) {
+    found.push({
+      key: "backups",
+      severity: "error",
+      title: "The last backup failed",
+      detail: h.backups?.error,
+      remedy: "Check the backup target under Backups.",
+    });
+  }
+  const unowned = h.unowned?.vms ?? [];
+  if (unowned.length > 0) {
+    found.push({
+      key: "unowned",
+      severity: "warning",
+      title: `Unowned VMs: ${unowned.map((v) => v.vmid).join(", ")}`,
+      detail: "In Kubehenge's pools, owned by no cluster.",
+      remedy: "Nothing deletes them. Remove them in Proxmox VE if they are not needed.",
+    });
+  }
+  return found.toSorted((a, b) => Number(b.severity === "error") - Number(a.severity === "error"));
+}
+
+function Problems({ problems }: { problems: Problem[] }): JSX.Element | null {
+  if (problems.length === 0) {
     return null;
   }
   return (
-    <ul className="health-short" aria-label="Proxmox VE tokens">
-      {tokens.map((t) => (
-        <li key={`token/${t.name}`} className="token-problem">
-          <Status state="error" text={t.problem} />
-          <span>
-            <Said text={t.message} />
-          </span>
+    <ul className="problems" aria-label="Problems">
+      {problems.map((p) => (
+        <li key={p.key} className={`problem problem-${p.severity}`}>
+          <Status state={p.severity} text={p.title} />
+          {filled(p.detail) && (
+            <div className="problem-detail muted">
+              <Said text={p.detail} />
+            </div>
+          )}
+          <div className="problem-remedy">{p.remedy}</div>
+          {p.command !== undefined && <code className="command">{p.command}</code>}
         </li>
       ))}
     </ul>
-  );
-}
-
-type NodeFault = NonNullable<NonNullable<ManagementHealth["proxmox"]>["unreachable"]>[number];
-
-// UnreachableNodes lists the nodes that are online in Proxmox VE and do not answer calls forwarded to
-// them, which placement leaves out like a node that is down.
-function UnreachableNodes({ nodes }: { nodes: NodeFault[] }): JSX.Element | null {
-  if (nodes.length === 0) {
-    return null;
-  }
-  return (
-    <ul className="health-short" aria-label="Proxmox VE nodes">
-      {nodes.map((n) => (
-        <li key={`node/${n.node}`} className="token-problem">
-          <Status state="error" text="Not reachable" />
-          <span>
-            {n.node}: {n.reason}. {nodeAdvice(n.node, n.reason)}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-// ProxmoxNotes says what is wrong with the controller's access to Proxmox VE, beneath the figures.
-function ProxmoxNotes({ proxmox }: { proxmox: ManagementHealth["proxmox"] }): JSX.Element {
-  return (
-    <>
-      {proxmox?.ok === false && proxmox.error !== undefined && (
-        <Detail>
-          <p className="mono">{proxmox.error}</p>
-        </Detail>
-      )}
-      {filled(proxmox?.blind) && (
-        <p className="warning">Host maintenance is not visible: the token lacks {proxmox?.blind}</p>
-      )}
-      <UnreachableNodes nodes={proxmox?.unreachable ?? []} />
-      <TokenProblems tokens={proxmox?.tokens ?? []} />
-    </>
   );
 }
 
@@ -119,20 +194,6 @@ function RebootReady({ ready }: { ready: RebootReadiness }): JSX.Element {
   );
 }
 
-function UnownedVMs({ vms }: { vms: { vmid: number }[] }): JSX.Element | null {
-  if (vms.length === 0) {
-    return null;
-  }
-  return (
-    <div className="unowned-vms">
-      <p className="warning">
-        Unowned VMs: <span className="mono">{vms.map((v) => v.vmid).join(", ")}</span>
-      </p>
-      <p className="muted">In Kubehenge&apos;s pools, owned by no cluster. Nothing deletes them.</p>
-    </div>
-  );
-}
-
 /** SameHostWarning says that one Proxmox VE node's loss can take every backup, and what survives it. */
 export function SameHostWarning(): JSX.Element {
   return <p className="warning">Losing one Proxmox VE node can lose every backup. Add a bucket target.</p>;
@@ -149,12 +210,6 @@ export function BackupLine({ backups }: { backups: BackupSummary }): JSX.Element
         <Status state={backups.last === undefined ? "warning" : "ok"} text={`Last ${last}`} />
       )}{" "}
       <span className="muted">{backups.where.join(", ")}</span>
-      {filled(backups.error) && (
-        <span className="mono">
-          {" "}
-          <Said text={backups.error} />
-        </span>
-      )}
       {backups.sameHost === true && <SameHostWarning />}
     </>
   );
@@ -164,7 +219,7 @@ export function BackupLine({ backups }: { backups: BackupSummary }): JSX.Element
 // while the cluster does not, when the Administration page is what repairs it.
 export function ManagementHealthCard(): JSX.Element {
   const read = usePoll(api.managementHealth, pollIdle, managementKept);
-  const { data: h, error, stale } = read;
+  const { data: h, error, stale, reload } = read;
   const { data: reboot } = usePoll(api.rebootReady, pollIdle, rebootKept);
   if (!h) {
     return (
@@ -188,11 +243,24 @@ export function ManagementHealthCard(): JSX.Element {
       {h.answers ? (
         <AnsweringHealth health={h} reboot={reboot} />
       ) : (
-        h.error !== undefined && (
-          <Detail>
-            <p className="mono">{h.error}</p>
-          </Detail>
-        )
+        <div className="problem problem-error">
+          {h.error !== undefined && (
+            <div className="problem-detail muted">
+              <Said text={h.error} />
+            </div>
+          )}
+          <div className="problem-remedy">Check that the management cluster's VMs run in Proxmox VE.</div>
+          <div className="actions">
+            <button
+              type="button"
+              onClick={() => {
+                void reload();
+              }}
+            >
+              Retry
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -219,6 +287,8 @@ function RebootStatus({ ready }: { ready: RebootReadiness }): JSX.Element {
   return <Status state="warning" text={may > 0 ? "Some wait" : "Wait"} />;
 }
 
+const count = (bad: number, text: string): JSX.Element => <Status state={bad === 0 ? "ok" : "warning"} text={text} />;
+
 function AnsweringHealth({
   health: h,
   reboot,
@@ -228,25 +298,20 @@ function AnsweringHealth({
 }): JSX.Element {
   const nodes = h.nodes ?? [];
   const controllers = h.controllers ?? [];
-  const nodesDown = nodes.filter((n) => !n.ready);
-  const controllersShort = controllers.filter((c) => c.ready < c.wanted);
+  const nodesDown = nodes.filter((n) => !n.ready).length;
+  const controllersShort = controllers.filter((c) => c.ready < c.wanted).length;
   return (
     <>
+      <Problems problems={problemsOf(h)} />
       <dl className="summary">
         <dt>Nodes</dt>
-        <dd>
-          {nodes.length - nodesDown.length} of {nodes.length} ready
-        </dd>
+        <dd>{count(nodesDown, `${nodes.length - nodesDown} of ${nodes.length} ready`)}</dd>
         <dt>Controllers</dt>
-        <dd>
-          {controllers.length - controllersShort.length} of {controllers.length} ready
-        </dd>
+        <dd>{count(controllersShort, `${controllers.length - controllersShort} of ${controllers.length} ready`)}</dd>
         {h.etcd !== undefined && (
           <>
             <dt>etcd</dt>
-            <dd>
-              {h.etcd.healthy} of {h.etcd.members} members
-            </dd>
+            <dd>{count(h.etcd.members - h.etcd.healthy, `${h.etcd.healthy} of ${h.etcd.members} members`)}</dd>
           </>
         )}
         {h.proxmox !== undefined && (
@@ -280,31 +345,6 @@ function AnsweringHealth({
         )}
       </dl>
       {reboot !== undefined && <RebootReady ready={reboot} />}
-      <UnownedVMs vms={h.unowned?.vms ?? []} />
-      <ProxmoxNotes proxmox={h.proxmox} />
-      {(nodesDown.length > 0 || controllersShort.length > 0) && (
-        <ul className="health-short">
-          {nodesDown.map((n) => (
-            <li key={`node/${n.name}`}>
-              <Status state="error" text="Not ready" /> <span className="mono">{n.name}</span>
-              {n.message !== undefined && (
-                <span className="muted">
-                  {" "}
-                  <Said text={n.message} />
-                </span>
-              )}
-            </li>
-          ))}
-          {controllersShort.map((c) => (
-            <li key={`deploy/${c.namespace}/${c.name}`}>
-              <Status state="warning" text={`${c.ready} of ${c.wanted}`} />{" "}
-              <span className="mono">
-                {c.namespace}/{c.name}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
     </>
   );
 }

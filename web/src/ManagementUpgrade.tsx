@@ -34,8 +34,8 @@ function Changes({ upgrade: u }: { upgrade: ManagementUpgrade }): JSX.Element {
       <thead>
         <tr>
           <th scope="col">Component</th>
-          <th scope="col">{u.applied}</th>
-          <th scope="col">{u.carried}</th>
+          <th scope="col">Now</th>
+          <th scope="col">After</th>
         </tr>
       </thead>
       <tbody>
@@ -69,9 +69,11 @@ export function ManagementBehind({
   const failed = status.job?.automatic === true && status.job.state === "failed";
   return (
     <>
-      <output className="warning notice">
-        Management cluster upgrade: {u.applied} to {u.carried}
-        {failed ? ". Automatic upgrade failed. " : " "}
+      <output className="notice behind">
+        <span>
+          The management cluster runs {u.applied}. {u.carried} is ready.
+          {failed ? " The automatic upgrade failed." : ""}
+        </span>
         <button type="button" className="primary" onClick={() => setOpen(true)}>
           Upgrade…
         </button>
@@ -88,7 +90,7 @@ export function ManagementBehind({
           }}
         >
           <Changes upgrade={u} />
-          <p>Upgrades the nodes one at a time. Clusters keep running.</p>
+          <p className="muted">One node at a time. Clusters keep running.</p>
         </ApplyDialog>
       )}
     </>
@@ -136,8 +138,7 @@ export function AutomaticManagement({
     <>
       <Field
         label="Management cluster"
-        hint={m.on ? `Switched on ${since} by ${m.by ?? ""}` : undefined}
-        info={m.on ? `Upgrades at ${when}, as ${m.user}, after each Kubehenge upgrade.` : undefined}
+        hint={m.on ? `On since ${since} by ${m.by ?? ""}, upgrading at ${when} as ${m.user}` : undefined}
       >
         {(id) => (
           <select
@@ -157,12 +158,12 @@ export function AutomaticManagement({
               }
             }}
           >
-            <option value="off">Upgrade by hand</option>
-            <option value="on">Upgrade automatically</option>
+            <option value="off">By hand</option>
+            <option value="on">After each Kubehenge upgrade</option>
           </select>
         )}
       </Field>
-      {m.on && m.imageStorage !== undefined && <p>Also writes VM templates on storage {m.imageStorage}</p>}
+      {m.on && m.imageStorage !== undefined && <p className="muted">Also writes VM templates on {m.imageStorage}.</p>}
       {asking && (
         <Field label="State passphrase">
           {(id) => (
@@ -187,7 +188,9 @@ export function AutomaticManagement({
           Switch on
         </button>
       )}
-      <ErrorBox message={error ?? (m.keyLost === true ? "Its key is gone, as after a restore. Renew it." : m.failed)} />
+      <ErrorBox
+        message={error ?? (m.keyLost === true ? "Its key is gone, as after a restore. Renew the key." : m.failed)}
+      />
       {m.on && m.keyLost === true && !asking && (
         <button
           type="button"

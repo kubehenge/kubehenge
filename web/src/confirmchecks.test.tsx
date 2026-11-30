@@ -18,7 +18,7 @@ describe("the checks before creating", () => {
     render(<CreateChecks read={undefined} room={room} snapshotsWait="Snapshots do not run until a key is set" />);
     expect(screen.getByRole("link", { name: "Set the shared key" })).toHaveAttribute(
       "href",
-      "/administration#shared-backup-key",
+      "/administration/management#shared-backup-key",
     );
   });
 

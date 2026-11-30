@@ -42,11 +42,13 @@ import {
 import { OIDCProviders, cleanProviders, oidcProblems } from "./OIDCProviders";
 import { certificateBundleProblem, sentence } from "./pem";
 import { nodeFault, nodeNote } from "./Placement";
+import { RunStages, type Stage } from "./RunStages";
 import type {
   BackupTarget,
   Bridge,
   FreeAddresses,
   Job,
+  JobStage,
   ManagementSettings,
   MissingRoot,
   NodeDNS,
@@ -76,6 +78,7 @@ import {
   pollRunning,
   saveFile,
   Said,
+  Status,
   timeZones,
   usePoll,
   weekdayName,
@@ -1326,13 +1329,55 @@ export function ManagementCluster({
   );
 }
 
-function LastRun({ status, manage, onTakenOver }: { status: SetupStatus; manage: boolean; onTakenOver: () => void }) {
+function FailedRun({
+  job,
+  when,
+  onRetry,
+}: {
+  job: Job;
+  when: string;
+  onRetry?: (() => void) | undefined;
+}): JSX.Element {
+  const log = job.log ?? [];
+  return (
+    <div className="error failure" role="alert">
+      <div className="failure-head">
+        <Status state="error" text={job.automatic === true ? "Automatic upgrade failed" : "Last run failed"} />
+        <span className="release-time">{when}</span>
+        {onRetry !== undefined && (
+          <button type="button" className="primary" onClick={onRetry}>
+            Retry
+          </button>
+        )}
+      </div>
+      {job.automatic === true && <p>It retries at the next upgrade hour.</p>}
+      {filled(job.error) && <p>{job.error}</p>}
+      {log.length > 0 && (
+        <Detail>
+          <LogActions job={job} />
+          <pre className="log">{log.slice(-logLines).join("\n")}</pre>
+        </Detail>
+      )}
+    </div>
+  );
+}
+
+function LastRun({
+  status,
+  manage,
+  onTakenOver,
+  onRetry,
+}: {
+  status: SetupStatus;
+  manage: boolean;
+  onTakenOver: () => void;
+  onRetry?: () => void;
+}) {
   const { job } = status;
   if (!job) {
     return null;
   }
   const when = dateTime(job.finished ?? job.started);
-  const log = job.log ?? [];
   return (
     <>
       {filled(status.siteFault) && (
@@ -1341,8 +1386,11 @@ function LastRun({ status, manage, onTakenOver }: { status: SetupStatus; manage:
         </div>
       )}
       {manage && job.state === "succeeded" && job.kind !== "remove" && (
-        <p className="muted">
-          {job.automatic === true ? `Last applied ${when} by automatic upgrade` : `Last applied ${when} by ${job.user}`}
+        <p>
+          <Status state="ok" text="Applied" />{" "}
+          <span className="muted">
+            {job.automatic === true ? `${when} by automatic upgrade` : `${when} by ${job.user}`}
+          </span>
         </p>
       )}
       {job.state === "succeeded" && job.kind === "remove" && (
@@ -1356,24 +1404,7 @@ function LastRun({ status, manage, onTakenOver }: { status: SetupStatus; manage:
           <TakeOver stale={job.stale} onDone={onTakenOver} />
         </div>
       )}
-      {job.state === "failed" && !job.stale && (
-        <div className="error" role="alert">
-          {job.automatic === true
-            ? `Automatic upgrade of ${when} failed. It retries at the next upgrade hour.`
-            : "Last run failed"}
-          {(filled(job.error) || log.length > 0) && (
-            <Detail>
-              {filled(job.error) && <p>{job.error}</p>}
-              {log.length > 0 && (
-                <>
-                  <LogActions job={job} />
-                  <pre className="log">{log.slice(-logLines).join("\n")}</pre>
-                </>
-              )}
-            </Detail>
-          )}
-        </div>
-      )}
+      {job.state === "failed" && !job.stale && <FailedRun job={job} when={when} onRetry={onRetry} />}
     </>
   );
 }
@@ -1517,7 +1548,7 @@ function ManagedSummary({
   onStarted: () => void;
 }) {
   const [applying, setApplying] = useState(false);
-  const groups = summaryGroups(s, status.upgrade?.applied);
+  const groups = summaryGroups(s, undefined);
   // A link to the shared backup key lands on it, as the key sits at the foot of a long page.
   const sharedKeyBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1530,28 +1561,45 @@ function ManagedSummary({
     <section className="panel">
       <div className="box">
         <h3>Management cluster</h3>
-        <LastRun status={status} manage onTakenOver={onStarted} />
-        {groups.map(([group, rows]) => (
-          <Fragment key={group}>
-            <h4>{group}</h4>
-            <dl className="summary">
-              {rows.map(([k, v]) => (
-                <Fragment key={k}>
-                  <dt>{k}</dt>
-                  <dd>{v}</dd>
-                </Fragment>
-              ))}
-            </dl>
-          </Fragment>
-        ))}
-        <div className="actions">
-          <button type="button" onClick={onEdit}>
-            Edit settings
-          </button>
-          <button type="button" onClick={() => setApplying(true)}>
-            Apply again…
-          </button>
+        <LastRun status={status} manage onTakenOver={onStarted} onRetry={() => setApplying(true)} />
+        <div className="summary-head">
+          <dl className="summary">
+            {status.upgrade?.applied !== undefined && (
+              <>
+                <dt>Version</dt>
+                <dd>Kubehenge {status.upgrade.applied}</dd>
+              </>
+            )}
+            <dt>API address</dt>
+            <dd>{s.apiAddress}</dd>
+            <dt>Cluster storages</dt>
+            <dd>{s.workloadDatastores.join(", ")}</dd>
+          </dl>
+          <div className="actions">
+            <button type="button" onClick={onEdit}>
+              Edit
+            </button>
+            <button type="button" onClick={() => setApplying(true)}>
+              Apply again…
+            </button>
+          </div>
         </div>
+        <details className="detail settings-fold">
+          <summary>All settings</summary>
+          {groups.map(([group, rows]) => (
+            <Fragment key={group}>
+              <h4>{group}</h4>
+              <dl className="summary">
+                {rows.map(([k, v]) => (
+                  <Fragment key={k}>
+                    <dt>{k}</dt>
+                    <dd>{v}</dd>
+                  </Fragment>
+                ))}
+              </dl>
+            </Fragment>
+          ))}
+        </details>
       </div>
       {status.ready && (s.backupTargets ?? []).length > 0 && (
         <div className="box" id={sharedKeyAnchor} ref={sharedKeyBox}>
@@ -1571,10 +1619,7 @@ function ManagedSummary({
           onClose={() => setApplying(false)}
           onStarted={onStarted}
         >
-          <p>
-            Runs the saved settings on the management cluster again, bringing it to this Kubehenge release. Workload
-            clusters keep running.
-          </p>
+          <p>Runs the saved settings again and brings the management cluster to this release. Clusters keep running.</p>
         </ApplyDialog>
       )}
     </section>
@@ -1732,12 +1777,21 @@ function CancelRun({ job }: { job: Job }): JSX.Element {
             </>
           }
         >
-          <p>OpenTofu finishes its calls under way and saves its state. Run it again to carry on.</p>
+          <p>The run stops once its current step is saved. Apply again to carry on.</p>
           <ErrorBox message={error} />
         </Dialog>
       )}
     </>
   );
+}
+
+// stageOf is a run's stage as the list draws it: the part that changes resources shows its count.
+function stageOf(s: JobStage): Stage {
+  const stage: Stage = { name: s.name, state: s.state };
+  if (s.total !== undefined && s.total > 0) {
+    stage.note = `${s.done ?? 0} of ${s.total}`;
+  }
+  return stage;
 }
 
 function Progress({ job }: { job: Job }): JSX.Element {
@@ -1762,28 +1816,30 @@ function Progress({ job }: { job: Job }): JSX.Element {
         <CancelRun job={job} />
       </div>
       <p className="pad muted">Takes 10 to 20 minutes and keeps running if you close the page.</p>
-      <p className="pad" aria-live="polite">
-        {log.length > 0 ? `Now: ${log.at(-1)}` : "Starting…"}
-      </p>
-      {job.lines !== undefined && (
-        <p className="pad muted">
-          Last {log.length} of {job.lines} lines
-        </p>
-      )}
-      <div className="pad">
-        <LogActions job={job} />
+      <div className="pad" aria-live="polite">
+        <RunStages label="Steps" stages={(job.stages ?? []).map((s) => stageOf(s))} />
+        {(job.stages ?? []).length === 0 && <p className="muted">Starting…</p>}
       </div>
-      <pre
-        ref={box}
-        className="confirm log"
-        aria-label="Log"
-        onScroll={(e) => {
-          const b = e.currentTarget;
-          atEnd.current = b.scrollTop + b.clientHeight >= b.scrollHeight - scrollSlack;
-        }}
-      >
-        {log.join("\n")}
-      </pre>
+      <details className="detail pad">
+        <summary>Log</summary>
+        {job.lines !== undefined && (
+          <p className="muted">
+            Last {log.length} of {job.lines} lines
+          </p>
+        )}
+        <LogActions job={job} />
+        <pre
+          ref={box}
+          className="confirm log"
+          aria-label="Log"
+          onScroll={(e) => {
+            const b = e.currentTarget;
+            atEnd.current = b.scrollTop + b.clientHeight >= b.scrollHeight - scrollSlack;
+          }}
+        >
+          {log.join("\n")}
+        </pre>
+      </details>
     </section>
   );
 }
