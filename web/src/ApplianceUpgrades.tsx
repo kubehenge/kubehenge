@@ -446,7 +446,7 @@ function AutomaticUpgrades({
         )}
       </Field>
       {timed && (
-        <div className="field-pair">
+        <>
           <Field label="Hour">
             {(id) => (
               <select
@@ -479,7 +479,7 @@ function AutomaticUpgrades({
               </select>
             )}
           </Field>
-        </div>
+        </>
       )}
       {management && (
         <AutomaticManagement

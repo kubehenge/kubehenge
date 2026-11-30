@@ -2872,22 +2872,10 @@ button.info-toggle[aria-expanded="true"] {
   grid-template-columns: repeat(auto-fit, minmax(520px, 1fr));
 }
 
-/* Controls take the width of their values, and Hour and Time zone share a row. */
+/* Controls take the width of their values and all start on one column edge. */
 .settings-rows select {
   inline-size: auto;
   max-inline-size: 100%;
-}
-
-.field-pair {
-  --label: auto;
-
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 24px;
-}
-
-.field-pair > :first-child {
-  --label: 140px;
 }
 
 .settings-rows {
