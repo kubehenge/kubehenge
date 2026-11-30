@@ -14,7 +14,8 @@
 set -eu
 
 work=$(readlink -f "${1:?usage: $0 <work directory>}")
-here=$(dirname "$(readlink -f "$0")")
+self=$(readlink -f "$0")
+here=$(dirname "${self}")
 repo=$(readlink -f "${here}/../../..")
 # shellcheck source=templates.sh
 . "${here}/templates.sh"
@@ -22,6 +23,7 @@ repo=$(readlink -f "${here}/../../..")
 . "${work}/env"
 kubernetes_versions "${repo}"
 [ -x "${repo}/dist/kubehenge" ] || make -s -C "${repo}" build
+# shellcheck disable=SC2310 # the pool may exist already.
 pve pvesh create /pools --poolid kubehenge-templates > /dev/null 2>&1 || true
 
 nics=${work}/offline-nics.txt
@@ -29,6 +31,7 @@ nics=${work}/offline-nics.txt
 # watch_nics: appends each network device any VM's config has, with its file, every two seconds.
 watch_nics() {
     while :; do
+        # shellcheck disable=SC2310 # a failed look is tried again two seconds later.
         pve sh -c 'grep -H "^net[0-9]" /etc/pve/qemu-server/*.conf 2> /dev/null || true' >> "${nics}" 2> /dev/null || true
         sleep 2
     done
@@ -54,7 +57,7 @@ lines=$(
 
 printf '%s\n' "${lines}" | while IFS= read -r options; do
     echo "== ${options}"
-    # shellcheck disable=SC2086 # one option or argument per word
+    # shellcheck disable=SC2086,SC2310 # one option or argument per word, and its failure is the message below
     out=$(template ${options} 2>&1) || {
         printf '%s\n' "${out}"
         echo "template ${options} was not made" >&2

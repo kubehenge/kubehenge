@@ -18,8 +18,9 @@ repos=$(mktemp -d)
 medium_repository "${repos}"
 
 # What the node installs (elimage.go), which the medium holds with everything it needs.
-# shellcheck disable=SC2046 # one word per package
-set -- $(cat "${files}/el/packages")
+wanted=$(cat "${files}/el/packages")
+# shellcheck disable=SC2086 # one word per package
+set -- ${wanted}
 # patch carries cloud-init's fixes (node/cloud-init.sh), and goes again unless the image had it.
 fips=false
 [ ! -e "${files}/fips" ] || fips=true
