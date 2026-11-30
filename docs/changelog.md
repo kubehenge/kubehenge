@@ -130,6 +130,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 ### Fixed
 
+- Scaling a cluster is no longer refused when Proxmox VE answers the machine check too late.
 - **Installer:** it offers an address again after a failed attempt, once nothing answers for it on the network.
 - **Demo:** the templates record their hardware, as real builds do, so the Hardware column is filled.
 - **Administration, Management cluster:** saved settings no longer show values the setup form detected but never saved.

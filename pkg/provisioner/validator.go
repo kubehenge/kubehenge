@@ -269,7 +269,7 @@ func (v *ClusterValidator) validateNUMA(ctx context.Context, reads *pveReads, ol
 	if old != nil && !machinesChanged(old, c) {
 		return nil
 	}
-	if err := v.Hooks.checkNUMA(ctx, reads, c, class); err != nil {
+	if err := admitOnReadFailure(ctx, v.Hooks.checkNUMA(ctx, reads, c, class)); err != nil {
 		return field.ErrorList{field.Forbidden(field.NewPath("spec", "topology"), err.Error())}
 	}
 	return nil

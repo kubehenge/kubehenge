@@ -207,6 +207,17 @@ func TestNUMATemplatesNeedTwoCoresPerMachine(t *testing.T) {
 	}
 }
 
+// A scale-up or scale-down must not fail because Proxmox VE answered late: the creation hook, which
+// retries, judges the machines then.
+func TestNUMAAdmitsWhenProxmoxVECannotBeRead(t *testing.T) {
+	t.Parallel()
+	small := withAddons(sized("", new(int32(1))), map[string]string{"workerMachine": `{"cores":1,"memoryMiB":4096}`})
+	v := &ClusterValidator{Hooks: &Hooks{Nodes: &fakeNodes{online: []string{"pve1"}}, Sites: fakeSites{err: context.DeadlineExceeded}}}
+	if errs := v.validateNUMA(t.Context(), v.Hooks.reads(), nil, small, addonClass()); len(errs) != 0 {
+		t.Errorf("a late Proxmox VE read refused the cluster: %v", errs)
+	}
+}
+
 func TestNUMAIsCheckedOnlyWhenMachinesChange(t *testing.T) {
 	t.Parallel()
 	class := addonClass()
