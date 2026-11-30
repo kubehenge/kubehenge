@@ -1047,7 +1047,7 @@ function BackupsTable({
     <div className="box scroll">
       <h3>{title}</h3>
       <p className="muted">Restore brings back workloads and volumes.</p>
-      <table className="grid stack-wide">
+      <table className="grid stack-wide backups">
         <thead>
           <tr>
             <th>Name</th>

@@ -54,3 +54,12 @@ An action that cannot start now says so before the user begins, never after they
 - A page with a blocked action polls at the running pace, so the button returns by itself once the reason clears.
 - The CLI prints the same reason and exits non-zero before it asks or sends anything.
 - A new action adds its key to the server's map, never a rule in the frontend.
+
+## Layout guard
+
+`make ui-flows` runs `web/flows/layout.flow.ts`: every view, tab, dialog, menu and state the demo offers, at 1024, 1280, 1440, 1920 and 2560px, light theme. No control may overlap another control or a line of text, no content may be cut off by an overflowing parent, and neither the page nor a card may scroll sideways. Fix a finding in the shared piece, never for one view.
+
+- The account controls fold behind one button below 1100px.
+- Below 1100px the open Runs drawer is a sheet over the whole page, never over part of it.
+- A table fits its card by wrapping its long cells. Wide tables use `stack-wide`.
+- A cluster's pages stay one column at any width, since two columns left each panel about 550px, too narrow for a table.

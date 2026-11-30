@@ -88,7 +88,7 @@ function TemplatesBox(): JSX.Element {
       {data && data.templates.length === 0 && <p>No templates yet</p>}
       {data && data.templates.length > 0 && (
         <div className="scroll">
-          <table className="grid stack templates">
+          <table className="grid stack-wide templates">
             <thead>
               <tr>
                 <th>Template</th>
