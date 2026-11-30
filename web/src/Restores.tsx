@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type JSX } from "react";
+import { useEffect, useId, useState, type JSX, type ReactNode } from "react";
 
 import { api } from "./api";
 import {
@@ -12,6 +12,7 @@ import {
   restoreRequest,
   restoreScope,
   runningPhases,
+  splitNames,
   when,
   type RestoreField,
   type RestoreFields,
@@ -33,17 +34,20 @@ import {
   useOnce,
 } from "./ui";
 
-/** SpecExport downloads a cluster's spec, which is also kept in the management backups' target. */
-export function SpecExport({ cluster: c }: { cluster: Cluster }): JSX.Element {
+/**
+ * SpecExport is the row of a cluster's backup actions with its spec download, which recreates the
+ * cluster if it is deleted. The actions beside it are children.
+ */
+export function SpecExport({ cluster: c, children }: { cluster: Cluster; children?: ReactNode }): JSX.Element {
   const [error, setError] = useState<string>();
   const [included, setIncluded] = useState<string>();
   return (
-    <div className="box">
-      <h3>Spec</h3>
-      <p className="muted">Recreates the cluster if it is deleted.</p>
+    <>
       <div className="actions">
+        {children}
         <button
           type="button"
+          title="Recreates a deleted cluster"
           onClick={() => {
             void (async () => {
               try {
@@ -62,7 +66,7 @@ export function SpecExport({ cluster: c }: { cluster: Cluster }): JSX.Element {
       </div>
       {included !== undefined && <p className="muted">{included}</p>}
       <ErrorBox message={error} />
-    </div>
+    </>
   );
 }
 
@@ -302,6 +306,56 @@ function dataText(target: RestoreTarget | undefined, data: boolean): string {
   return data ? "Pods wait until their volume data is back." : empty;
 }
 
+// restoreKinds are the kinds worth bringing back or leaving out by themselves, by plural name.
+const restoreKinds = [
+  "deployments",
+  "statefulsets",
+  "daemonsets",
+  "cronjobs",
+  "jobs",
+  "services",
+  "ingresses",
+  "configmaps",
+  "secrets",
+  "persistentvolumeclaims",
+  "serviceaccounts",
+  "roles",
+  "rolebindings",
+];
+
+// KindsField picks the kinds of a restore from a list, as a Field's error shows.
+function KindsField({
+  label,
+  error,
+  value,
+  onChange,
+}: {
+  label: string;
+  error: string | undefined;
+  value: string;
+  onChange: (typed: string) => void;
+}): JSX.Element {
+  const chosen = splitNames(value);
+  return (
+    <fieldset className="group kinds">
+      <legend>{label}</legend>
+      {restoreKinds.map((kind) => (
+        <label key={kind} className="check">
+          <input
+            type="checkbox"
+            checked={chosen.includes(kind)}
+            onChange={(e) =>
+              onChange((e.target.checked ? [...chosen, kind] : chosen.filter((k) => k !== kind)).join(", "))
+            }
+          />{" "}
+          {kind}
+        </label>
+      ))}
+      {error !== undefined && <p className="field-error">{error}</p>}
+    </fieldset>
+  );
+}
+
 // NamesField is a field of names typed with commas or spaces between them.
 function NamesField({
   label,
@@ -451,16 +505,14 @@ export function RestoreDialog({
       </fieldset>
       <details className="advanced">
         <summary>Limit by type</summary>
-        <NamesField
+        <KindsField
           label="Only these types"
-          hint="Such as deployments, or empty for all"
           error={shown("resources")}
           value={fields.resources}
           onChange={(resources) => update({ resources })}
         />
-        <NamesField
+        <KindsField
           label="Skip these types"
-          hint="Optional, such as secrets"
           error={shown("excludedResources")}
           value={fields.excludedResources}
           onChange={(excludedResources) => update({ excludedResources })}

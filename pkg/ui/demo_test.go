@@ -232,6 +232,18 @@ func TestDemoHoldsTheTalosUpgradeOfPlatform(t *testing.T) {
 	}
 }
 
+// A cluster whose backups run has its access key stored, so Options never reads "Not set" for it.
+func TestDemoStoresTheAccessKeyOfAClusterThatBacksUp(t *testing.T) {
+	t.Parallel()
+	_, b := newDemo(t)
+	b.signIn()
+	var key credentialView
+	decodeDemo(t, b.do("GET", "/api/clusters/"+demoNamespace+"/web/credentials/backup", ""), &key)
+	if !key.Set || key.SetBy == "" || key.SetAt == nil {
+		t.Errorf("web's backup key %+v", key)
+	}
+}
+
 func TestDemoHasANodeThatIsOnlineAndNotReachable(t *testing.T) {
 	t.Parallel()
 	_, b := newDemo(t)

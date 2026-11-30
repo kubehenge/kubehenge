@@ -2080,6 +2080,7 @@ kubehenge cluster list
 kubehenge cluster create -f web.yaml
 kubehenge cluster create web --class k3s --version v1.37.1 --workers 3
 kubehenge cluster backup web
+kubehenge cluster backups list web
 kubehenge cluster restore web --backup BACKUP
 kubehenge cluster scale web --control-planes 3 --workers workers=5
 kubehenge cluster timeouts web --control-planes drain=30m,detach=10m --pool workers=drain=1h

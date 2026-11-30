@@ -125,7 +125,9 @@ describe("etcd limit", () => {
     expect(screen.getByRole("row", { name: /web-cp-b/u })).toHaveTextContent("88% of the limit");
     expect(screen.getByRole("row", { name: /web-cp-c/u })).toHaveTextContent("Learner");
 
-    await user.click(screen.getByRole("button", { name: "Defragment now" }));
+    await user.click(screen.getByRole("button", { name: "Defragment now…" }));
+    const ask = screen.getByRole("dialog", { name: "Defragment etcd now" });
+    await user.click(within(ask).getByRole("button", { name: "Defragment now" }));
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("POST /api/clusters/clusters/web/etcd-defrag"));
     await expect(screen.findByRole("button", { name: "Defragmenting…" })).resolves.toBeDisabled();
   });

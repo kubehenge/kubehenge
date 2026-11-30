@@ -10,7 +10,8 @@ import {
   type SiteZone,
   browserZone,
   stageLabel,
-  timeZones,
+  ZoneField,
+  zoneProblem,
   useChange,
   useClasses,
   ReadDialog,
@@ -229,7 +230,13 @@ function UpgradesForm({
   const [timeZone, setTimeZone] = useState(initial.timeZone);
   const { busy, error, send } = useChange(c, onClose);
   const withWindow = windowed({ mode, nodeImages });
-  const problems = withWindow ? windowProblems(monthDays, hours) : {};
+  const problems: { monthDays?: string; hours?: string; timeZone?: string } = withWindow
+    ? { ...windowProblems(monthDays, hours) }
+    : {};
+  const badZone = zoneProblem(timeZone);
+  if (withWindow && badZone !== undefined) {
+    problems.timeZone = badZone;
+  }
   const policy = (): UpgradePolicy => policyOf({ mode, nodeImages, days, monthDays, start, hours, timeZone });
   const changed = JSON.stringify(policy()) !== JSON.stringify(policyOf(initial));
 
@@ -297,17 +304,7 @@ function UpgradesForm({
               />
             )}
           </Field>
-          <Field label="Time zone">
-            {(id) => (
-              <select id={id} value={timeZone} onChange={(e) => setTimeZone(e.target.value)}>
-                {timeZones(timeZone).map((z) => (
-                  <option key={z} value={z}>
-                    {z}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
+          <ZoneField value={timeZone} onChange={setTimeZone} />
         </>
       )}
       <ReadError read={classesRead} />

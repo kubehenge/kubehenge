@@ -2069,58 +2069,6 @@ fieldset.choices .check {
   }
 }
 
-/* A switch reads as one: the track carries the state, the words beside it what that state is. */
-.switch {
-  cursor: pointer;
-  display: inline-flex;
-  gap: 10px;
-  align-items: center;
-}
-
-.switch input[role="switch"] {
-  cursor: inherit;
-
-  position: relative;
-
-  inline-size: 34px;
-  block-size: 20px;
-  border-radius: 10px;
-
-  appearance: none;
-  background: var(--line-strong);
-
-  transition: background 120ms ease;
-}
-
-.switch input[role="switch"]::before {
-  content: "";
-
-  position: absolute;
-  inset-block-start: 2px;
-  inset-inline-start: 2px;
-
-  inline-size: 16px;
-  block-size: 16px;
-  border-radius: 50%;
-
-  background: var(--surface);
-
-  transition: transform 120ms ease;
-}
-
-.switch input[role="switch"]:checked {
-  background: var(--accent-fill);
-}
-
-.switch input[role="switch"]:checked::before {
-  transform: translateX(14px);
-}
-
-.switch input[role="switch"]:focus-visible {
-  outline: 2px solid var(--accent-fill);
-  outline-offset: 2px;
-}
-
 .fleet-name > span {
   overflow: hidden;
   display: block;
@@ -2129,21 +2077,6 @@ fieldset.choices .check {
 
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* Staged, not applied: in the colour the staged values of the other rows take. */
-.switch.switch-staged > span {
-  font-weight: 600;
-  color: var(--warning);
-}
-
-.switch:has(> input:disabled) {
-  cursor: default;
-  color: var(--dim);
-}
-
-.switch input[role="switch"]:disabled {
-  opacity: 0.5;
 }
 
 .hint,
@@ -2200,19 +2133,6 @@ fieldset.choices .check {
 
 .summary.findings-ranges {
   margin-block-start: 16px;
-}
-
-.switch ~ .hint,
-.switch ~ .field-error {
-  display: block;
-  margin: 2px 0 0 calc(34px + 10px);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .switch input[role="switch"],
-  .switch input[role="switch"]::before {
-    transition: none;
-  }
 }
 
 .grid .row-action {
@@ -4690,4 +4610,15 @@ details.support > summary {
 
 .skip-link:focus {
   transform: none;
+}
+
+/* A restore's kinds to pick from: a few to a line, wrapping with the dialog. */
+fieldset.kinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 4px 12px;
+}
+
+fieldset.kinds > .field-error {
+  grid-column: 1 / -1;
 }

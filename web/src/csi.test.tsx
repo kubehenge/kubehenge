@@ -180,22 +180,23 @@ describe("a cluster's CSI plugin", () => {
   it("is switched to the newest release under Options", async () => {
     const sent = openOptions([k3s]);
     const user = userEvent.setup({ delay: null });
-    const plugin = await screen.findByRole("switch", { name: "CSI plugin" });
-    expect(plugin).not.toBeChecked();
+    const plugin = await screen.findByRole("button", { name: "Turn on CSI plugin" });
     expect(plugin.closest("tr")).toHaveTextContent("Without Datastore.Allocate");
-    await waitFor(() => expect(plugin).toBeEnabled());
+    await waitFor(() => expect(plugin).not.toHaveAttribute("aria-disabled"));
     await user.click(plugin);
-    await waitFor(() => expect(plugin).toBeChecked());
-    expect(plugin).toHaveAccessibleDescription("The token gets Datastore.Allocate on the storage");
+    await screen.findByRole("button", { name: "Turn off CSI plugin" });
+    expect(plugin.closest("tr")).toHaveTextContent("The token gets Datastore.Allocate on the storage");
     await applyStaged(user);
     await waitFor(() => expect(sent()).toStrictEqual({ variables: { csi: { datastoreAllocate: true } } }));
   });
 
   it("says why it cannot be switched on beside another cluster on the storage", async () => {
     openOptions([k3s], [cluster, { ...cluster, namespace: "team-b", name: "api" }]);
-    const plugin = await screen.findByRole("switch", { name: "CSI plugin" });
-    await waitFor(() => expect(plugin).toHaveAccessibleDescription(/which cluster team-b\/api uses too/u));
-    expect(plugin).toBeDisabled();
+    const plugin = await screen.findByRole("button", { name: "Turn on CSI plugin" });
+    await waitFor(() =>
+      expect(plugin).toHaveAttribute("data-reason", expect.stringMatching(/which cluster team-b\/api uses too/u)),
+    );
+    expect(plugin).toHaveAttribute("aria-disabled", "true");
   });
 
   it("is not shown where an administrator has not let clusters choose it", async () => {

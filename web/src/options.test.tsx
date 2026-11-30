@@ -100,8 +100,7 @@ describe("a cluster's options", () => {
       variables: { podSecurity: { admission: "privileged", kyverno: "restricted" } },
     });
 
-    const istio = screen.getByRole("switch", { name: "Istio" });
-    expect(istio).not.toBeChecked();
+    const istio = screen.getByRole("button", { name: "Turn on Istio" });
     expect(istio.closest("tr")).toHaveTextContent("Off");
     await user.click(istio);
     await applyStaged(user);
