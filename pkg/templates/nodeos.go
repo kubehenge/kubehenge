@@ -84,6 +84,20 @@ func (m BuildMode) String() string {
 	return fmt.Sprintf("BuildMode(%d)", m)
 }
 
+// BuildsOffline says the build of the distribution on the node OS runs in a VM with no network
+// device, which installs from the medium the runner made. Talos and the transactional releases
+// build with a network.
+func BuildsOffline(d Distribution, o NodeOS) bool {
+	if d == Talos {
+		return false
+	}
+	if o.Base() == (NodeOS{}) {
+		o = DefaultNodeOS
+	}
+	_, r, err := ReleaseOf(o.Base())
+	return err == nil && r.Mode == ImageMode
+}
+
 // Release is one release of a family that templates are made of.
 type Release struct {
 	// Name is the release in the nodeOS variable, such as 10.
@@ -155,6 +169,11 @@ type Recipe struct {
 	// BootLog has the bake prove, once the node's checks pass, that the guest agent hands out its
 	// boot log (BootLogFile) through Proxmox VE.
 	BootLog bool
+	// Medium, when set, is what the bake's VM installs from: the VM gets no network device, and the
+	// builder downloads, checks and attaches the medium before it boots.
+	Medium *MediumPlan
+	// mediumISO is the medium's image on the builder's disk, made by Create.
+	mediumISO string
 }
 
 // NodeImageBoot is the boot of a node image the bake installed, with cloud-init as a node's first

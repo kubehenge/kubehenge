@@ -198,8 +198,7 @@ func TestTemplateBuiltOnTheAdministratorsSession(t *testing.T) {
 	}
 	a := h.browser()
 	a.signIn("admin@pve")
-	body := `{"distribution":"kubeadm","kubernetesVersion":"v1.37.1","nodeOS":"rocky-10","node":"pve1","storage":"ceph","importStorage":"local","bridge":"vmbr0","vlan":30,` +
-		`"buildAddress":"192.0.2.50/24","buildGateway":"192.0.2.1","buildDNS":["192.0.2.1"]}`
+	body := `{"distribution":"kubeadm","kubernetesVersion":"v1.37.1","nodeOS":"rocky-10","node":"pve1","storage":"ceph","importStorage":"local"}`
 	expect(t, a.do("POST", "/api/templates", body), http.StatusAccepted)
 	// One job at a time, of any kind.
 	expect(t, a.do("POST", "/api/templates", body), http.StatusConflict)
@@ -210,7 +209,7 @@ func TestTemplateBuiltOnTheAdministratorsSession(t *testing.T) {
 	}
 	if _, built := templates.BuildOf(gotTemplate.Tags); !built || gotTemplate.LineName != "kubehenge-kubeadm-v1.37.1-rocky-10" ||
 		!strings.HasPrefix(gotTemplate.Name, gotTemplate.LineName+"-build-") || gotBuilder.Pool != templatePool || gotBuilder.Node != "pve1" ||
-		gotBuilder.Storage != "ceph" || gotBuilder.VLAN != 30 || gotBuilder.Network == nil || gotBuilder.Network.Gateway.String() != "192.0.2.1" {
+		gotBuilder.Storage != "ceph" {
 		t.Fatalf("built %+v with %+v", gotTemplate, gotBuilder)
 	}
 	if gotTicket == nil || gotTicket.Username != "admin@pve" || h.accounts.renewals == 0 {
@@ -239,7 +238,7 @@ func TestFinishedTemplateBuildIsListed(t *testing.T) {
 	}
 	a := h.browser()
 	a.signIn("admin@pve")
-	expect(t, a.do("POST", "/api/templates", `{"distribution":"kubeadm","kubernetesVersion":"v1.37.1","node":"pve1","storage":"ceph","importStorage":"local","bridge":"vmbr0"}`),
+	expect(t, a.do("POST", "/api/templates", `{"distribution":"kubeadm","kubernetesVersion":"v1.37.1","node":"pve1","storage":"ceph","importStorage":"local"}`),
 		http.StatusAccepted)
 	// The build ends while the templates are being listed.
 	h.accounts.mu.Lock()
@@ -285,7 +284,8 @@ func TestTemplateRequestsAreChecked(t *testing.T) {
 		"node":         `{"distribution":"rke2","node":"","storage":"ceph","importStorage":"local","bridge":"vmbr0"}`,
 		"node OS":      `{"distribution":"rke2","nodeOS":"leap-16.1","node":"pve1","storage":"ceph","importStorage":"local","bridge":"vmbr0"}`,
 		"node OS name": `{"distribution":"rke2","nodeOS":"almalinux","node":"pve1","storage":"ceph","importStorage":"local","bridge":"vmbr0"}`,
-		"gateway":      `{"distribution":"rke2","node":"pve1","storage":"ceph","importStorage":"local","bridge":"vmbr0","buildAddress":"192.0.2.50/24","buildGateway":"198.51.100.1","buildDNS":["192.0.2.1"]}`,
+		"network":      `{"distribution":"rke2","node":"pve1","storage":"ceph","importStorage":"local","bridge":"vmbr0"}`,
+		"gateway":      `{"distribution":"talos","talosVersion":"v1.14.4","node":"pve1","storage":"ceph","importStorage":"local","bridge":"vmbr0","buildAddress":"192.0.2.50/24","buildGateway":"198.51.100.1","buildDNS":["192.0.2.1"]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -312,7 +312,7 @@ func TestTemplateBuildRefusesAVLANOnAVLANZone(t *testing.T) {
 	}
 	a := h.browser()
 	a.signIn("admin@pve")
-	body := `{"distribution":"rke2","node":"pve1","storage":"ceph","importStorage":"local","bridge":"corp","vlan":30}`
+	body := `{"distribution":"talos","talosVersion":"v1.14.4","node":"pve1","storage":"ceph","importStorage":"local","bridge":"corp","vlan":30}`
 	rec := a.do("POST", "/api/templates", body)
 	expect(t, rec, http.StatusUnprocessableEntity)
 	if !strings.Contains(rec.Body.String(), "VNet corp is in a VLAN zone and tags already") {
@@ -329,7 +329,7 @@ func TestFailedTemplateBuildReported(t *testing.T) {
 	}
 	a := h.browser()
 	a.signIn("admin@pve")
-	expect(t, a.do("POST", "/api/templates", `{"distribution":"rke2","node":"pve1","storage":"ceph","importStorage":"local","bridge":"vmbr0"}`), http.StatusAccepted)
+	expect(t, a.do("POST", "/api/templates", `{"distribution":"rke2","node":"pve1","storage":"ceph","importStorage":"local"}`), http.StatusAccepted)
 	if job := templateBuildEnded(h.server.Appliance); job.State != "failed" || !strings.HasSuffix(job.Error, ": no storage local on node pve1") {
 		t.Fatalf("job = %+v", job)
 	}

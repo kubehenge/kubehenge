@@ -455,7 +455,13 @@ func (s *Settings) checkBuildPlace(inv *Inventory, f *Findings) {
 		checkStorageOn(inv, f, site.storage, "images", site.node, "set another template build storage or node")
 	}
 	if site.bridge != "" {
-		checkBridgeOn(inv, f, site.bridge, site.node, "set another template build bridge or node")
+		// Only a Talos template's build has a network device. The others are built from a medium and
+		// need no bridge, so a missing one is a warning.
+		var bridge Findings
+		checkBridgeOn(inv, &bridge, site.bridge, site.node, "set another template build bridge or node")
+		for _, e := range bridge.Errors {
+			f.Warnings = append(f.Warnings, e+" Only the build of a Talos template uses it.")
+		}
 	}
 }
 

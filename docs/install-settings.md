@@ -440,8 +440,8 @@ The management cluster's module, `management-cluster/`, takes these variables. T
 | `node` | the first of `proxmox_nodes` | The node the builds run on. |
 | `storage` | the first of `workload_datastores` | The template disks' storage. |
 | `import_datastore`, `iso_datastore` | `image_datastore`, `bootstrap_datastore` | Storages for the downloaded image and the cloud-init ISO. |
-| `bridge`, `vlan` | the first of `workload_bridges`, `0` (none) | Where the VM that prepares an image attaches. The bridge takes `zone/vnet` too. |
-| `address`, `gateway`, `dns` | DHCP | A static address with prefix, gateway and DNS servers for that VM. |
+| `bridge`, `vlan` | the first of `workload_bridges`, `0` (none) | Where the VM that writes a Talos image attaches, the only build VM with a network. The bridge takes `zone/vnet` too. |
+| `address`, `gateway`, `dns` | DHCP | A static address with prefix, gateway and DNS servers for that Talos VM. |
 | `creator_builds` | `false` | Lets those who may create clusters have a missing template built. |
 | `kubeadm_patches` | `true` | Also builds the kubeadm template of the newest patch release of each Kubernetes minor version a kubeadm cluster runs, and of the next minor version. |
 

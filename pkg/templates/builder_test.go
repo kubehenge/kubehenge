@@ -126,6 +126,8 @@ func (f *fakeCluster) serve(w http.ResponseWriter, r *http.Request) {
 		f.served = append(f.served, time.Now())
 	case path == "/nodes/pve1/status":
 		data = map[string]any{}
+	case path == "/nodes/pve1/storage":
+		data = []any{}
 	case taskPath.MatchString(path):
 		data = map[string]any{"status": "stopped", "exitstatus": "OK"}
 	case path == "/nodes/pve1/qemu" && r.Method == http.MethodPost:

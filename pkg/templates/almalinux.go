@@ -61,7 +61,7 @@ func (almaLinux) Image(ctx context.Context, s *Sources, r *Release) (Resolved, e
 const AlmaLinuxEPELAltArchKeyFingerprint = "68DD137B7690F4735197C4B1B620C02335D447A6"
 
 var almaLinux10EL = &elFamily{
-	distro: "almalinux10", reposPackage: "almalinux-repos",
+	distro: "almalinux10", reposPackage: "almalinux-repos", key: almaLinux10Key, fingerprint: AlmaLinux10KeyFingerprint,
 	enabled: []elRepository{
 		{elBaseOS, "BaseOS/x86_64_v2/os/"},
 		{elAppStream, "AppStream/x86_64_v2/os/"},

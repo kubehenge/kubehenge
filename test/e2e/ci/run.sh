@@ -90,6 +90,7 @@ case "${test}" in
     k3s-addons-a | k3s-addons-b | talos-addons-a | talos-addons-b | talos-addons-c) ;;
     rancher | cluster-mesh | node-image-refresh | autoscaler) ;;
     control-plane-ha | two-nodes) ;;
+    offline-templates) ;;
     *)
         echo "unknown test ${test}" >&2
         exit 2
@@ -184,6 +185,12 @@ if [ "${test%-addons-?}" = talos ]; then
         echo "pkg/provisioner/releasepins.txt pins no Talos release before ${talos_to}" >&2
         exit 1
     }
+fi
+
+# Every template line in a VM with no network device needs Proxmox VE alone, no management cluster.
+if [ "${test}" = offline-templates ]; then
+    [ "${built}" = true ] || make -s -C "${repo}" build
+    exec sh "${repo}/test/e2e/ci/offline.sh" "${work}"
 fi
 
 mkdir -p "${work}/mgmt"

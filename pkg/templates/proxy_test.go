@@ -1,7 +1,6 @@
 package templates
 
 import (
-	"encoding/base64"
 	"os"
 	"path"
 	"slices"
@@ -52,6 +51,10 @@ func TestBakeWithProxy(t *testing.T) {
 	ca := "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
 	for _, f := range Families {
 		for _, r := range f.Releases() {
+			if r.Mode == ImageMode {
+				// Its runner downloads, through the site proxy (medium.go).
+				continue
+			}
 			for _, b := range proxyBakes() {
 				b.NodeOS = NodeOS{Family: f.Name(), Release: r.Name}
 				b.Proxy = &GuestProxy{URL: testProxy, NoProxy: "10.0.0.0/24,.svc", CABundle: ca}
@@ -103,36 +106,12 @@ func TestBakeWithProxy(t *testing.T) {
 	}
 }
 
-func TestPullUserData(t *testing.T) {
-	t.Parallel()
-	if got, want := pullUserData(nil, "v1.37.1"), "#cloud-config\nruncmd:\n  - ["+imagesPath+", v1.37.1]\n"; got != want {
-		t.Errorf("without a proxy: %q, want %q", got, want)
-	}
-	if got := pullUserData(&GuestProxy{}, "v1.37.1"); got != pullUserData(nil, "v1.37.1") {
-		t.Errorf("an empty proxy: %q", got)
-	}
-	with := pullUserData(&GuestProxy{URL: testProxy}, "v1.37.1")
-	if pullUserData(&GuestProxy{URL: testProxy}, "v1.37.1") != with {
-		t.Error("the cloud-config differs between renders")
-	}
-	if !strings.Contains(with, "/run/kubehenge-proxy/up.sh") || !strings.Contains(with, "/run/kubehenge-proxy/down.sh") {
-		t.Errorf("scripts missing:\n%s", with)
-	}
-	if strings.Contains(with, "s3cret") {
-		t.Error("the credentials are in the cloud-config unencoded")
-	}
-	if strings.Contains(with, "ca.crt") {
-		t.Error("an authority is written without one given")
-	}
-}
-
 func TestProxyRefusesLineBreaks(t *testing.T) {
 	t.Parallel()
-	b := Bake{NodeOS: NodeOS{Family: Families[0].Name(), Release: Families[0].Releases()[0].Name}, Distribution: RKE2, Proxy: &GuestProxy{URL: "http://proxy.example.com\nrm -rf /"}}
-	f, r, err := Available(b.NodeOS)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// An image-mode bake has no proxy in its VM: its runner downloads (medium.go).
+	f := leap{}
+	r := f.Releases()[0]
+	b := Bake{NodeOS: NodeOS{Family: f.Name(), Release: r.Name}, Distribution: RKE2, Proxy: &GuestProxy{URL: "http://proxy.example.com\nrm -rf /"}}
 	if _, err := f.Recipe(&r, &b, fakeKeys(f.Keys(&r, &b))); err == nil {
 		t.Error("an address with a line break was accepted")
 	}
@@ -176,25 +155,6 @@ func TestProxyFromEnvironment(t *testing.T) {
 	}
 }
 
-func TestPullUserDataFilesDecode(t *testing.T) {
-	t.Parallel()
-	ud := pullUserData(&GuestProxy{URL: testProxy, CABundle: "PEM"}, "v1.37.1")
-	var encoded []string
-	for line := range strings.SplitSeq(ud, "\n") {
-		if content, ok := strings.CutPrefix(strings.TrimSpace(line), "content: "); ok {
-			encoded = append(encoded, content)
-		}
-	}
-	if len(encoded) != 4 {
-		t.Fatalf("%d files, want run.sh, down.sh, up.sh and ca.crt", len(encoded))
-	}
-	for _, e := range encoded {
-		if _, err := base64.StdEncoding.DecodeString(e); err != nil {
-			t.Errorf("%v", err)
-		}
-	}
-}
-
 // inOrder fails unless each marker is found in text, each after the one before it.
 func inOrder(t *testing.T, name, text string, markers ...string) {
 	t.Helper()
@@ -224,11 +184,6 @@ func recipeScript(t *testing.T, name string) string {
 func TestProxyRunsInOrder(t *testing.T) {
 	t.Parallel()
 	inOrder(t, "run.sh", proxyRun(&GuestProxy{URL: testProxy}), `sh "${dir}/up.sh"`, "/etc/profile.d/kubehenge-proxy.sh", `"$@"`, `sh "${dir}/down.sh"`)
-
-	// EL: podman passes the exported proxy on to the container's dnf. The build adds the authority
-	// to the container's trust, and the anchor leaves with the packages installed.
-	inOrder(t, "el/node.sh", recipeScript(t, "el/node.sh"),
-		"proxy/ca.crt", "update-ca-trust", "dnf -y install", `proxy/down.sh`, "rm -rf /var/cache/*")
 
 	// Leap: the snapshot is built from a copy of /etc and nothing of /var. The authority is trusted
 	// in it before zypper runs, and every proxy file is taken out of it before it is the root.
@@ -284,6 +239,10 @@ func TestBakeTrustsTheSiteCAWithoutAProxy(t *testing.T) {
 	ca := "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
 	for _, f := range Families {
 		for _, r := range f.Releases() {
+			if r.Mode == ImageMode {
+				// No network in the VM, so no proxy and no authority to trust (medium.go).
+				continue
+			}
 			for _, b := range proxyBakes() {
 				b.NodeOS = NodeOS{Family: f.Name(), Release: r.Name}
 				b.Proxy = &GuestProxy{CABundle: ca}
@@ -323,14 +282,6 @@ func TestBakeTrustsTheSiteCAWithoutAProxy(t *testing.T) {
 				}
 			}
 		}
-	}
-}
-
-func TestPullUserDataTrustsTheSiteCAWithoutAProxy(t *testing.T) {
-	t.Parallel()
-	got := pullUserData(&GuestProxy{CABundle: "PEM"}, "v1.37.1")
-	if !strings.Contains(got, "/run/kubehenge-proxy/ca.crt") || !strings.Contains(got, "/run/kubehenge-proxy/run.sh") {
-		t.Errorf("the authority is not written:\n%s", got)
 	}
 }
 

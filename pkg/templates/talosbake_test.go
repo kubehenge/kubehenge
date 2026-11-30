@@ -198,7 +198,7 @@ func TestBuildScriptHandsATalosBakeToTheImager(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`[ "${distribution}" = talos ]`, "dnf -y install podman", `exec sh el/talos.sh "${target}"`} {
+	for _, want := range []string{"dnf -y install podman", `exec sh el/talos.sh "${target}"`} {
 		if !strings.Contains(string(script), want) {
 			t.Errorf("el/build.sh lacks %s", want)
 		}

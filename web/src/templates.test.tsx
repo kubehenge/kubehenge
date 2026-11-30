@@ -32,9 +32,8 @@ describe("vM templates", () => {
     expect(buildProblems({ ...form, kubernetesVersion: "1.37" })).toStrictEqual({
       kubernetesVersion: "Enter a version such as v1.36.5",
     });
-    expect(buildProblems({ ...form, buildAddress: "192.0.2.50/24" })).toStrictEqual({
-      buildAddress: "Enter the prefix length, a gateway and a DNS server",
-    });
+    // Only a Talos build has a network, so the others are not asked about one.
+    expect(buildProblems({ ...form, bridge: "", vlan: "70000", buildAddress: "192.0.2.50/24" })).toStrictEqual({});
     // Hardware left open is not sent, so the newest build's stands.
     expect(buildRequest(form)).not.toHaveProperty("cpuType");
     expect(buildRequest(form)).not.toHaveProperty("ssd");
@@ -50,22 +49,16 @@ describe("vM templates", () => {
       node: "pve1",
       storage: "ceph",
       importStorage: "local",
-      bridge: "vmbr0",
-      vlan: 30,
     });
-    expect(
-      buildRequest({
-        ...form,
-        buildAddress: "192.0.2.50/24",
-        buildGateway: "192.0.2.1",
-        buildDNS: "192.0.2.1, 192.0.2.2",
-      }),
-    ).toMatchObject({
-      kubernetesVersion: "v1.37.1",
+    const kubeadm = buildRequest({
+      ...form,
       buildAddress: "192.0.2.50/24",
       buildGateway: "192.0.2.1",
-      buildDNS: ["192.0.2.1", "192.0.2.2"],
+      buildDNS: "192.0.2.1",
     });
+    expect(kubeadm).toMatchObject({ kubernetesVersion: "v1.37.1" });
+    expect(kubeadm).not.toHaveProperty("buildAddress");
+    expect(kubeadm).not.toHaveProperty("bridge");
     // A Talos template has a build VM but no node OS of its own.
     const talos = { ...form, distribution: "talos" as const, nodeOS: "almalinux-10", talosVersion: "v1.14" };
     expect(buildProblems(talos)).toStrictEqual({ talosVersion: "Enter a release such as v1.14.4" });
@@ -317,10 +310,10 @@ describe("vM templates", () => {
     expect(disks).toStrictEqual(["Choose…", "ceph", "local-lvm"]);
     await user.selectOptions(within(dialog).getByLabelText("Template disk"), "ceph");
     await user.selectOptions(within(dialog).getByLabelText("Downloaded image"), "local");
-    await waitFor(() => expect(within(dialog).getByRole("option", { name: "vmbr0" })).toBeInTheDocument());
-    // The node's only bridge is chosen, and nothing untouched is flagged.
-    expect(within(dialog).getByLabelText("Bridge")).toHaveValue("vmbr0");
-    expect(within(dialog).getByLabelText("Bridge")).not.toHaveAttribute("aria-invalid");
+    // The build has no network, so it asks for no bridge, VLAN or address.
+    expect(within(dialog).queryByLabelText("Bridge")).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText("VLAN tag")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("Static address")).not.toBeInTheDocument();
     // Hardware keeps the newest build's unless set.
     await user.type(within(dialog).getByLabelText("CPU type"), "host");
     await user.selectOptions(within(dialog).getByLabelText("NUMA"), "on");
@@ -334,7 +327,6 @@ describe("vM templates", () => {
         node: "pve1",
         storage: "ceph",
         importStorage: "local",
-        bridge: "vmbr0",
         cpuType: "host",
         numa: true,
       }),

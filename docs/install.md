@@ -370,7 +370,7 @@ They also bring the warnings about the [backup](install-settings.md#back-up-the-
 | Template refresh | On by default. The node OS VM templates are built again every week with their node OS's updates. Clusters' nodes move to each build in their upgrade windows once it is a day old ([templates.md](templates.md#the-weekly-build), [details](install-settings.md#what-the-template-builds-may-do)). |
 | Day, Time, Time zone | When the build runs. Sunday at 01:00 UTC unless changed. |
 | Template disks | The storage for clusters the builds go to. The first one by default. |
-| Build address, Build gateway, Build DNS servers | A static address for the VM that prepares an image. They start as a free address in the nodes' network and its gateway and DNS servers. Empty, that VM takes DHCP on the first bridge for clusters. |
+| Build address, Build gateway, Build DNS servers | A static address for the VM that writes a Talos image, the only build VM with a network. They start as a free address in the nodes' network and its gateway and DNS servers. Empty, that VM takes DHCP on the first bridge for clusters. |
 | Let creators request builds | Off by default, recommended. When on, anyone with `VM.Allocate` on the workload pool may ask the create wizard for a missing RKE2, k3s or kubeadm template of their node OS. The build runs with the refresh's token, never theirs. |
 | HA rule labels | On by default. Each cluster's nodes are labelled with Proxmox VE's HA groups or node-affinity rules unless the cluster switches them off. Its token then reads the Proxmox VE cluster's configuration. Untick it to give no cluster that read ([details](install-settings.md#ha-rule-labels)). |
 | Nodes' boot logs | On by default. The controller reads kubeadm, RKE2 and k3s nodes' boot logs through their guest agents (files only). A node that never joins then shows why. Untick it to take that privilege away ([details](install-settings.md#nodes-boot-logs)). |
@@ -457,8 +457,8 @@ Under **Administration**, **Templates**, **VM templates** lists them, each with 
 | Template disk | Where the template's disk goes. Shared storage, listed first, lets clones start on any node of a Proxmox VE cluster. |
 | Downloaded image | A storage with the `import` content type, for the node OS's downloaded cloud image, or Talos's. |
 | Cloud-init image | A storage with the `iso` content type, used while the image is prepared. The node's first one when left empty. |
-| Bridge, VLAN tag | Where the VM that prepares the image attaches. It needs to reach the package repositories ([hosts](architecture.md#hosts-each-part-reaches)). |
-| Static address | Optional: an address with prefix length, a gateway and DNS servers for that VM, instead of DHCP. |
+| Bridge, VLAN tag | Only for Talos: where the VM that writes the image attaches. The other builds have no network. |
+| Static address | Only for Talos, optional: an address with prefix length, a gateway and DNS servers for that VM, instead of DHCP. |
 
 A build takes about twenty minutes, most of it composing the node image from the node OS's packages. The page follows its log. Only one runs at a time, never during a run of the management cluster or an upgrade of the appliance.
 
