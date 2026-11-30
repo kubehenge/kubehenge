@@ -20,7 +20,7 @@ func (m memoryNodes) OnlineNodes(context.Context) ([]Node, error) {
 }
 
 func poolsOf(replicas ...int32) []clusterv1.MachineDeploymentTopology {
-	var out []clusterv1.MachineDeploymentTopology
+	out := make([]clusterv1.MachineDeploymentTopology, 0, len(replicas))
 	for i, n := range replicas {
 		out = append(out, clusterv1.MachineDeploymentTopology{Name: []string{"md-0", "gpu"}[i], Replicas: &n})
 	}
@@ -46,7 +46,7 @@ func TestAdmissionRefusesMachinesBeyondTheFreeMemory(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			h, _ := hooksFor(t, old)
+			h, _ := hooksFor(t, old.DeepCopy())
 			h.Nodes = memoryNodes(tc.free)
 			c := old.DeepCopy()
 			c.Spec.Topology.Workers.MachineDeployments = poolsOf(tc.pool...)

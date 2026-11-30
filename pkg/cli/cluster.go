@@ -491,9 +491,22 @@ type replicas struct {
 	Ready   int32 `json:"ready"`
 }
 
-func (o *clusterOptions) list(ctx context.Context, out io.Writer) error {
-	if o.output != "" && o.output != "json" && o.output != "yaml" {
+// checkOutput refuses an --output the list commands do not write.
+func (o *clusterOptions) checkOutput() error {
+	if o.output != "" && o.output != outputJSON && o.output != outputYAML {
 		return fmt.Errorf("--output is json, yaml or nothing, not %q", o.output)
+	}
+	return nil
+}
+
+const (
+	outputJSON = "json"
+	outputYAML = "yaml"
+)
+
+func (o *clusterOptions) list(ctx context.Context, out io.Writer) error {
+	if err := o.checkOutput(); err != nil {
+		return err
 	}
 	body, err := o.call(ctx, http.MethodGet, "/api/clusters", nil)
 	if err != nil {
@@ -549,7 +562,7 @@ func (o *clusterOptions) writeClusters(out io.Writer, body []byte, kept []listed
 			return fmt.Errorf("writing the clusters: %w", err)
 		}
 	}
-	if o.output == "yaml" {
+	if o.output == outputYAML {
 		doc, err := yaml.JSONToYAML(body)
 		if err != nil {
 			return fmt.Errorf("writing the clusters as YAML: %w", err)

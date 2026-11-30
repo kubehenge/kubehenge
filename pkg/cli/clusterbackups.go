@@ -44,8 +44,8 @@ func (o *clusterOptions) backupsCommand() *cobra.Command {
 }
 
 func (o *clusterOptions) listBackups(ctx context.Context, out io.Writer, name string) error {
-	if o.output != "" && o.output != "json" && o.output != "yaml" {
-		return fmt.Errorf("--output is json, yaml or nothing, not %q", o.output)
+	if err := o.checkOutput(); err != nil {
+		return err
 	}
 	path, err := o.clusterPath(ctx, name)
 	if err != nil {
@@ -56,22 +56,22 @@ func (o *clusterOptions) listBackups(ctx context.Context, out io.Writer, name st
 		return err
 	}
 	switch o.output {
-	case "json":
+	case outputJSON:
 		return writeIndented(out, body)
-	case "yaml":
-		doc, err := yaml.JSONToYAML(body)
-		if err != nil {
-			return fmt.Errorf("writing the backups as YAML: %w", err)
+	case outputYAML:
+		doc, yerr := yaml.JSONToYAML(body)
+		if yerr != nil {
+			return fmt.Errorf("writing the backups as YAML: %w", yerr)
 		}
-		_, err = out.Write(doc)
-		return writeErr(err)
+		_, yerr = out.Write(doc)
+		return writeErr(yerr)
 	}
 	var answer struct {
 		Enabled bool           `json:"enabled"`
 		Message string         `json:"message"`
 		Backups []backupListed `json:"backups"`
 	}
-	if err := json.Unmarshal(body, &answer); err != nil {
+	if err = json.Unmarshal(body, &answer); err != nil {
 		return fmt.Errorf("reading the backups: %w", err)
 	}
 	if !answer.Enabled {
