@@ -8,6 +8,7 @@ People scan the interface to get something done, not to read it. Each string ans
 - **A hint only where people would otherwise get it wrong:** a format (`192.0.2.11/24`), a unit, a limit, or a consequence they cannot undo. One short sentence, on a third of the fields at most.
 - **Info for the rare longer explanation.** A field's `info`, or `Info` beside a checkbox or radio, puts it behind a small "?". Two sentences at most.
   - Anything longer belongs in the docs. A screen that needs many is a screen to redesign.
+- **A setting's help says what it gives and what it costs,** in the user's words, never the mechanism that does it.
 - **No intros.** No paragraph under a page title, section heading or form. The heading names it and the content shows the rest.
 - **No reasons, no internals.** Why Kubehenge works as it does, and what Cluster API, the controller or a provider does underneath, go in the docs. The interface says what people get.
 - **Say what changes.** Say what stays the same only before a risky action, where people would fear otherwise.
