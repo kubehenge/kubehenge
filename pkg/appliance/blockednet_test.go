@@ -145,8 +145,8 @@ func TestABlockedNetworkIsNotExplainedWhenTheFailureIsAnother(t *testing.T) {
 }
 
 // TestTheProbeSeesALoopbackListenerAndARefusedPort uses the real dialer on 127.0.0.1.
-func TestTheProbeSeesALoopbackListenerAndARefusedPort(t *testing.T) {
-	t.Parallel()
+// Not parallel: a parallel test's listener can take the port between its close and the second dial.
+func TestTheProbeSeesALoopbackListenerAndARefusedPort(t *testing.T) { //nolint:paralleltest // see above
 	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

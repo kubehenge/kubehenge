@@ -328,8 +328,17 @@ resource "helm_release" "cluster_api_operator" {
   values = [yamlencode(merge({
     image             = { manager = { tag = local.capi_operator.image } }
     watchConfigSecret = true
+    # The providers chart stores each provider's manifests in a ConfigMap only after Helm has changed
+    # the provider, so the operator's first tries find none and back off. Without this watch it looks
+    # again only when its backoff or ten-minute resync comes round, which can outlast the hook's wait.
+    watchConfigMap = true
     # The chart starts a pprof endpoint by default; nothing here profiles the operator.
     profilerAddress = ""
+    # Kubernetes' restricted Pod Security level, which the chart leaves unset.
+    securityContext = { runAsNonRoot = true, seccompProfile = { type = "RuntimeDefault" } }
+    containerSecurityContext = {
+      manager = { allowPrivilegeEscalation = false, capabilities = { drop = ["ALL"] } }
+    }
     leaderElection = {
       enabled       = true
       leaseDuration = local.patient_leases.leaderElection.leaseDuration

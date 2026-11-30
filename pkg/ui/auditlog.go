@@ -29,10 +29,12 @@ const (
 	apiAuditLogKey = "apiAuditLog"
 	// auditFollowEvery is how often the interface looks for new or restarted API servers and
 	// reopens a stream that ended.
-	auditFollowEvery = time.Minute
-	// auditQuiet is how long a stream may bring no line before it is reopened. The API server logs
-	// more than a line a minute, so a stream this quiet hangs on a connection that died.
-	auditQuiet = 5 * time.Minute
+	auditFollowEvery = 15 * time.Second
+	// auditQuiet is how long a stream may bring no line before it is reopened. The policy keeps
+	// every controller's reads, so the API server logs several lines a second. A stream this quiet
+	// hangs on a connection that died, or on a log file the kubelet rotated, which a followed
+	// stream does not move on from.
+	auditQuiet = 30 * time.Second
 	// auditFirstLook is how far back the first read goes when the activity log holds no change of
 	// the API server's yet.
 	auditFirstLook = 24 * time.Hour
