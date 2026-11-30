@@ -3,12 +3,13 @@ export const adminViews = [
   {
     path: "",
     label: "Appliance",
-    words: "appliance version upgrade interface address certificate tls ca export backup proxmox",
+    words: "appliance version upgrade interface address certificate renew rotate tls ca export backup proxmox",
   },
   {
     path: "management",
     label: "Management cluster",
-    words: "management health settings edit apply credentials kubeconfig talosconfig passphrase repair remove",
+    words:
+      "management health settings edit apply credentials renew rotate kubeconfig talosconfig passphrase repair remove",
   },
   { path: "backups", label: "Backups", words: "backups etcd snapshots restore management" },
   { path: "templates", label: "Templates", words: "templates vm build refresh" },

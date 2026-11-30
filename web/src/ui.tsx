@@ -1121,16 +1121,26 @@ export function RowMenu({
         hide();
       }
     };
-    // Arrow keys walk the items. A menu closes when focus moves on, so it never stays open over the page.
+    // Arrow keys walk the items, Home and End go to the ends. On the button, Down and Up open the
+    // menu at its first or last item. A menu closes when focus moves on, so it never stays open over the page.
     const walk = (e: KeyboardEvent): void => {
-      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
       const items = [...(m?.querySelectorAll<HTMLElement>("button:not(:disabled), a[href]") ?? [])];
-      if (step === undefined || items.length === 0) {
+      const fromButton = e.currentTarget === toggle.current;
+      const at = fromButton ? -1 : items.findIndex((i) => i.matches(":focus"));
+      const to = {
+        ArrowDown: at + 1,
+        ArrowUp: fromButton ? items.length - 1 : at - 1,
+        Home: 0,
+        End: items.length - 1,
+      }[e.key];
+      if (to === undefined || items.length === 0 || (fromButton && e.key !== "ArrowDown" && e.key !== "ArrowUp")) {
         return;
       }
       e.preventDefault();
-      const at = items.findIndex((i) => i.matches(":focus"));
-      items[(at + step + items.length) % items.length]?.focus();
+      if (fromButton && m !== null && !m.matches(":popover-open")) {
+        m.showPopover();
+      }
+      items[(to + items.length) % items.length]?.focus();
     };
     const left = (e: FocusEvent): void => {
       if (
@@ -1141,7 +1151,9 @@ export function RowMenu({
         hide();
       }
     };
+    const button = toggle.current;
     m?.addEventListener("keydown", walk);
+    button?.addEventListener("keydown", walk);
     m?.addEventListener("focusout", left);
     m?.addEventListener("beforetoggle", place);
     m?.addEventListener("click", chosen);
@@ -1149,6 +1161,7 @@ export function RowMenu({
     window.addEventListener("resize", hide);
     return () => {
       m?.removeEventListener("keydown", walk);
+      button?.removeEventListener("keydown", walk);
       m?.removeEventListener("focusout", left);
       m?.removeEventListener("beforetoggle", place);
       m?.removeEventListener("click", chosen);
@@ -1371,7 +1384,7 @@ export function Dialog({
       // showModal focuses the header's close button, the first control. The work starts at the body's.
       firstField(d)?.focus();
     }
-    return () => giveFocusBack(opener);
+    return () => giveFocusBack(opener, d);
   }, []);
   return (
     <dialog

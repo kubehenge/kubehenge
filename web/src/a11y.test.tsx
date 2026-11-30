@@ -1400,7 +1400,7 @@ const cases: Case[] = [
   { name: "cluster health", path: "/clusters/default/web/health", routes: detail, ready: loaded },
   { name: "cluster backups", path: "/clusters/default/web/backups", routes: detail, ready: loaded },
   { name: "cluster activity", path: "/clusters/default/web/activity", routes: detail, ready: loaded },
-  { name: "no such page", path: "/nothing", ready: heading("No such page") },
+  { name: "no such page", path: "/nothing", ready: heading("Page not found") },
   { name: "run", path: "/runs/r1", ready: loaded },
   { name: "administration, management", path: "/administration/management", routes: admin, ready: loaded },
   {
