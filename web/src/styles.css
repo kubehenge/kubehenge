@@ -148,9 +148,18 @@ button,
   background: var(--surface);
 }
 
+/* An action that cannot start is flat and dashed in every variant, never a faded fill, so it reads
+   as off beside one that is on, and its reason stays readable. The variants below style enabled
+   buttons only. */
 button:disabled {
-  cursor: default;
-  opacity: 0.45;
+  cursor: not-allowed;
+
+  border: 1px dashed var(--line-strong);
+
+  font-weight: 400;
+  color: var(--dim);
+
+  background: transparent;
 }
 
 input,
@@ -217,7 +226,7 @@ button:hover:not(:disabled),
   background: var(--hover);
 }
 
-button.primary,
+button.primary:not(:disabled),
 .button.primary {
   border-color: var(--accent-fill);
   font-weight: 600;
@@ -231,7 +240,7 @@ button.primary:hover:not(:disabled),
   background: var(--accent-fill);
 }
 
-button.danger {
+button.danger:not(:disabled) {
   color: var(--danger);
 }
 

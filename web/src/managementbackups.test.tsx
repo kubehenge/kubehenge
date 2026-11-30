@@ -54,7 +54,7 @@ describe("management cluster backups", () => {
     };
     const calls = fakeServer(routes);
     const user = userEvent.setup({ delay: null });
-    render(<ManagementBackups running={false} />);
+    render(<ManagementBackups />);
 
     await user.click(await screen.findByRole("button", { name: "Set up…" }));
     const dialog = screen.getByRole("dialog", {
@@ -90,7 +90,7 @@ describe("management cluster backups", () => {
       "GET /api/appliance/etcd-backups/snapshots": { body: snapshots },
     });
     const user = userEvent.setup({ delay: null });
-    render(<ManagementBackups running={false} />);
+    render(<ManagementBackups />);
 
     await user.click(await screen.findByRole("button", { name: "Change…" }));
     const dialog = screen.getByRole("dialog");
@@ -116,7 +116,7 @@ describe("management cluster backups", () => {
       "GET /api/appliance/etcd-backups/snapshots": { body: snapshots },
     });
     const user = userEvent.setup({ delay: null });
-    render(<ManagementBackups running={false} />);
+    render(<ManagementBackups />);
 
     await user.click(await screen.findByRole("button", { name: "Change…" }));
     const recipients = within(screen.getByRole("dialog")).getByLabelText("Extra recipients");
@@ -156,7 +156,7 @@ describe("management cluster backups", () => {
       },
     };
     fakeServer(routes);
-    const { unmount } = render(<ManagementBackups running={false} />);
+    const { unmount } = render(<ManagementBackups />);
     await expect(screen.findByText("Failed")).resolves.toBeInTheDocument();
     expect(screen.getByText("Talos: no node answered.")).toBeInTheDocument();
     await expect(screen.findByText("Bucket not found.")).resolves.toBeInTheDocument();
@@ -165,7 +165,7 @@ describe("management cluster backups", () => {
     routes["GET /api/appliance/etcd-backups"] = {
       body: { targets: [], keysStored: false },
     };
-    render(<ManagementBackups running={false} />);
+    render(<ManagementBackups />);
     await expect(screen.findByRole("link", { name: "Management cluster" })).resolves.toHaveAttribute(
       "href",
       "/administration/management",
@@ -189,7 +189,7 @@ describe("management cluster backups", () => {
       },
     });
     const user = userEvent.setup({ delay: null });
-    const { rerender } = render(<ManagementBackups running={false} />);
+    const { rerender } = render(<ManagementBackups />);
 
     await user.click(
       await screen.findByRole("button", {
@@ -211,7 +211,11 @@ describe("management cluster backups", () => {
     expect(calls.at(-1)?.body).toStrictEqual({ passphrase });
 
     await user.click(screen.getByRole("button", { name: "Done" }));
-    rerender(<ManagementBackups running />);
+    rerender(
+      <ManagementBackups
+        blocked={{ managementRestore: { why: "Applying management cluster", link: "/runs/management-cluster" } }}
+      />,
+    );
     for (const b of screen.getAllByRole("button", { name: /^Restore from /u })) {
       expect(b).toBeDisabled();
     }

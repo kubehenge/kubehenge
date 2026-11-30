@@ -870,6 +870,9 @@ func changeAction(req map[string]any) string {
 	return "scale"
 }
 
+// actionWords are the actions whose key is not how a person says them.
+var actionWords = map[string]string{"backUp": "back up", "etcdSnapshot": "take a snapshot", "etcdRestore": "restore etcd"}
+
 // available refuses an action the interface says cannot start now, with its reason, before anything
 // is asked or sent: the same reason the interface shows beside the action.
 func (o *clusterOptions) available(ctx context.Context, path, action string) error {
@@ -878,13 +881,16 @@ func (o *clusterOptions) available(ctx context.Context, path, action string) err
 		return nil //nolint:nilerr // the action itself reports what the interface refuses.
 	}
 	var view struct {
-		Blocked map[string]string `json:"blocked"`
+		Blocked map[string]struct {
+			Why  string `json:"why"`
+			Link string `json:"link"`
+		} `json:"blocked"`
 	}
 	if json.Unmarshal(body, &view) != nil {
 		return nil //nolint:nilerr // the interface refuses the action itself, if it cannot start.
 	}
-	if why, blocked := view.Blocked[action]; blocked {
-		return fmt.Errorf("cannot %s now: %s", action, strings.ToLower(why))
+	if b, blocked := view.Blocked[action]; blocked {
+		return fmt.Errorf("cannot %s now: %s", cmp.Or(actionWords[action], action), strings.ToLower(b.Why))
 	}
 	return nil
 }

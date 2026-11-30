@@ -6,7 +6,7 @@ import type { OptionRow } from "./ClusterOptions";
 import { CredentialField, type CredentialKey } from "./CredentialField";
 import { useFleet } from "./fleet";
 import { RestoreDialog, RestoredNotice, RestoresTable, ResultsDialog, SpecExport } from "./Restores";
-import type { BackupRun, BackupSource, Cluster, ClusterBackups, ClusterClass, RestoreRun } from "./types";
+import type { BackupRun, BackupSource, Blocked, Cluster, ClusterBackups, ClusterClass, RestoreRun } from "./types";
 import {
   dateOnly,
   Detail,
@@ -821,9 +821,9 @@ export function BackupsView({
     );
   }
 
-  const refused = refusals(v, poolName(c.pool));
+  const refused = refusals(v, poolName(c.pool), c.blocked);
   const { noRestore, noDelete } = refused;
-  const noBackUp = error === undefined ? refused.noBackUp : unreadBackups;
+  const noBackUp = c.blocked?.["backUp"]?.why ?? (error === undefined ? refused.noBackUp : unreadBackups);
   // One refusal at a time, the first that applies, so the reasons do not stack.
   const refusal = [noBackUp, noRestore, noDelete].find((why) => filled(why));
   const backUp = async (): Promise<void> => {
@@ -854,7 +854,7 @@ export function BackupsView({
         <div className="actions">
           <button
             type="button"
-            disabled={busy || !v.canBackUp || !v.reachable || error !== undefined}
+            disabled={busy || noBackUp !== undefined || !v.reachable || error !== undefined}
             title={noBackUp}
             onClick={() => {
               void backUp();
@@ -927,11 +927,14 @@ export function BackupsView({
 function refusals(
   v: ClusterBackups,
   pool: string,
+  blocked: Blocked | undefined,
 ): { noBackUp: string | undefined; noRestore: string | undefined; noDelete: string | undefined } {
   return {
     noBackUp: v.canBackUp ? undefined : `Backing up needs VM.Allocate on pool ${pool}.`,
-    noRestore: v.canRestore ? undefined : `Restoring needs Sys.Modify on pool ${pool}.`,
-    noDelete: v.canDelete ? undefined : `Deleting a backup needs VM.Allocate on pool ${pool}.`,
+    noRestore: blocked?.["restore"]?.why ?? (v.canRestore ? undefined : `Restoring needs Sys.Modify on pool ${pool}.`),
+    noDelete:
+      blocked?.["deleteBackup"]?.why ??
+      (v.canDelete ? undefined : `Deleting a backup needs VM.Allocate on pool ${pool}.`),
   };
 }
 
@@ -1067,7 +1070,7 @@ function BackupsTable({
           {backups.map((b) => {
             const s = b.deleting === true ? phaseStatus("Deleting") : phaseStatus(b.phase);
             const said = outcome(b);
-            const mayDelete = v.canDelete && deletable(b);
+            const mayDelete = noDelete === undefined && deletable(b);
             return (
               <tr key={b.name}>
                 <td className="nowrap">
@@ -1100,7 +1103,9 @@ function BackupsTable({
                 <td className="row-action">
                   <button
                     type="button"
-                    disabled={unread || !v.canRestore || !restorable(b) || b.deleting === true}
+                    disabled={
+                      unread || !v.canRestore || noRestore !== undefined || !restorable(b) || b.deleting === true
+                    }
                     title={why(noRestore, restorable(b))}
                     aria-label={`Restore ${b.name}`}
                     onClick={() => onRestore(b)}

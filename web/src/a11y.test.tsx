@@ -1682,7 +1682,7 @@ describe("accessibility", { timeout: 60_000 }, () => {
       },
     });
     const user = userEvent.setup({ delay: null });
-    const view = render(<ManagementBackups running={false} />);
+    const view = render(<ManagementBackups />);
     await user.click(await screen.findByRole("button", { name: "Restore from snap-1" }));
     const dialog = await screen.findByRole("dialog", { name: "Restore etcd snapshot" });
     noteDialogs(view.container);

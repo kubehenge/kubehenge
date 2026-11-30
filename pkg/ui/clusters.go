@@ -122,6 +122,8 @@ type classView struct {
 	SearchDomains   []string     `json:"searchDomains,omitempty"`
 	RegistryMirrors []siteMirror `json:"registryMirrors,omitempty"`
 	SiteCA          bool         `json:"siteCA,omitempty"`
+	// Blocked says that no cluster of the class can be created now (templateBlock).
+	Blocked map[string]block `json:"blocked,omitempty"`
 }
 
 // siteMirror is a registry mirror of the appliance's settings, as a cluster's registryMirrors variable holds it.
@@ -215,6 +217,9 @@ func (s *Server) classView(ctx context.Context, c *clusterv1.ClusterClass, dist 
 		}
 	}
 	s.siteDefaults(&v)
+	if why := noUsableTemplate(&v); why != "" {
+		v.Blocked = map[string]block{actionCreate: {Why: why, Link: "/administration/templates"}}
+	}
 	for k, val := range c.Annotations {
 		// A site time zone the controller cannot read leaves schedules in UTC, so the interface is not
 		// given it either.
@@ -229,6 +234,21 @@ func (s *Server) classView(ctx context.Context, c *clusterv1.ClusterClass, dist 
 		}
 	}
 	return v
+}
+
+// noUsableTemplate is why no cluster of a class can be built yet: none of the node OSes it offers, or
+// the class itself, has a VM template. It is empty when one has.
+func noUsableTemplate(v *classView) string {
+	if len(v.NodeOSes) == 0 {
+		if v.NoTemplate != "" {
+			return "No VM template yet"
+		}
+		return ""
+	}
+	if slices.ContainsFunc(v.NodeOSes, func(o nodeOSChoice) bool { return o.NoTemplate == "" }) {
+		return ""
+	}
+	return "No VM template yet"
 }
 
 // siteDefaults gives the class view the appliance's search domains, and the registry mirrors and site
@@ -290,8 +310,8 @@ type clusterView struct {
 	Pool         string                     `json:"pool"`
 	Allowed      allowedView                `json:"allowed"`
 	// Blocked are the actions that cannot start now, each with why (clusterBlocks).
-	Blocked  map[string]string `json:"blocked,omitempty"`
-	Machines []machineView     `json:"machines,omitempty"`
+	Blocked  map[string]block `json:"blocked,omitempty"`
+	Machines []machineView    `json:"machines,omitempty"`
 	// Hosts are the Proxmox VE nodes the cluster's VMs run on now, for the fleet list.
 	Hosts []string `json:"hosts,omitempty"`
 	// VolumeNodes are the Proxmox VE nodes that hold the cluster's volumes on storage local to each

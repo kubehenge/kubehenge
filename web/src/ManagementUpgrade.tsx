@@ -1,7 +1,7 @@
 import { useState, type JSX } from "react";
 
 import { api } from "./api";
-import { Reason, reasonOf, GateButton } from "./blocked";
+import { Reason, blockOf, GateButton } from "./blocked";
 import { ApplyDialog } from "./Setup";
 import type { ManagementAutomatic, ManagementUpgrade, SetupStatus } from "./types";
 import { dateTime, ErrorBox, Field, errorMessage, passphraseShort, useStatePassphrase } from "./ui";
@@ -63,7 +63,7 @@ export function ManagementBehind({
 }): JSX.Element | null {
   const [open, setOpen] = useState(false);
   const { upgrade: u, settings } = status;
-  const why = reasonOf(status.blocked, "managementUpgrade");
+  const block = blockOf(status.blocked, "managementUpgrade");
   if (u?.behind !== true || !settings || status.job?.state === "running") {
     return null;
   }
@@ -76,10 +76,10 @@ export function ManagementBehind({
           The management cluster runs {u.applied}. {u.carried} is ready.
           {failed ? " The automatic upgrade failed." : ""}
         </span>
-        <GateButton type="button" className="primary" reason={why} onClick={() => setOpen(true)}>
+        <GateButton type="button" className="primary" reason={block?.why} onClick={() => setOpen(true)}>
           Upgrade…
         </GateButton>
-        <Reason>{why}</Reason>
+        <Reason block={block} />
       </output>
       {open && (
         <ApplyDialog

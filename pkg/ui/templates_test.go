@@ -384,7 +384,7 @@ func TestTemplatesListNoActionBlockedUntilAJobHoldsTheAppliance(t *testing.T) {
 	}
 	a := h.browser()
 	a.signIn("admin@pve")
-	blocked := func() map[string]string {
+	blocked := func() map[string]block {
 		t.Helper()
 		rec := a.do("GET", "/api/templates", "")
 		expect(t, rec, http.StatusOK)
@@ -400,9 +400,9 @@ func TestTemplatesListNoActionBlockedUntilAJobHoldsTheAppliance(t *testing.T) {
 	expect(t, a.do("POST", "/api/templates", `{"distribution":"kubeadm","kubernetesVersion":"v1.37.1","node":"pve1","storage":"ceph","importStorage":"local"}`),
 		http.StatusAccepted)
 	got := blocked()
-	for _, action := range []string{actionTemplate, actionApply, actionRemove, actionManagementUpgrade, actionApplianceUpgrade} {
-		if got[action] != "Template build under way" {
-			t.Errorf("%s = %q, want the build", action, got[action])
+	for _, action := range []string{actionTemplate, actionApply, actionRemove, actionManagementUpgrade, actionApplianceUpgrade, actionManagementSnapshot, actionManagementRestore} {
+		if want := (block{Why: "Template build under way", Link: "/runs/template"}); got[action] != want {
+			t.Errorf("%s = %v, want %v", action, got[action], want)
 		}
 	}
 	close(release)
@@ -415,15 +415,35 @@ func TestTemplatesListNoActionBlockedUntilAJobHoldsTheAppliance(t *testing.T) {
 func TestClusterBeingDeletedBlocksItsActions(t *testing.T) {
 	t.Parallel()
 	c := &clusterv1.Cluster{}
-	if got := clusterBlocks(c); len(got) != 0 {
+	// A cluster without backups cannot be backed up or restored, and nothing else waits.
+	if got := clusterBlocks(c); len(got) != 3 || got[actionBackUp].Why != backupsOff {
 		t.Fatalf("blocked = %v", got)
 	}
 	now := metav1.Now()
 	c.DeletionTimestamp = &now
 	got := clusterBlocks(c)
 	for _, action := range []string{actionScale, actionUpgrade, actionPause, actionResume, actionDelete} {
-		if got[action] != "Being deleted" {
-			t.Errorf("%s = %q", action, got[action])
+		if got[action].Why != "Being deleted" {
+			t.Errorf("%s = %v", action, got[action])
+		}
+	}
+}
+
+// A class with no VM template on any node OS it offers cannot make a cluster yet, which the create
+// form says before it is filled in.
+func TestNoUsableTemplateBlocksCreate(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		view classView
+		want bool
+	}{
+		"template on the class":      {classView{}, false},
+		"no template on the class":   {classView{NoTemplate: "none"}, true},
+		"one node OS has a template": {classView{NodeOSes: []nodeOSChoice{{NoTemplate: "none"}, {}}}, false},
+		"no node OS has a template":  {classView{NodeOSes: []nodeOSChoice{{NoTemplate: "none"}}}, true},
+	} {
+		if got := noUsableTemplate(&tc.view) != ""; got != tc.want {
+			t.Errorf("%s: blocked = %v, want %v", name, got, tc.want)
 		}
 	}
 }

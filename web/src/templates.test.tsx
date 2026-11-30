@@ -365,13 +365,18 @@ describe("vM templates", () => {
   });
 
   it("marks the build as off, with why, before the form opens, and brings it back", async () => {
-    let blocked: Record<string, string> | undefined = { template: "Management cluster upgrading" };
+    let blocked: Record<string, { why: string; link: string }> | undefined = {
+      template: { why: "Upgrading management cluster", link: "/runs/management-cluster" },
+    };
     fakeServer({ "GET /api/templates": () => ({ body: { templates: [], blocked } }) });
     render(<Templates />);
     const button = await screen.findByRole("button", { name: "Build template" });
     expect(button).toBeDisabled();
-    expect(button).toHaveAccessibleDescription("Management cluster upgrading");
-    expect(screen.getByText("Management cluster upgrading")).toBeInTheDocument();
+    expect(button).toHaveAccessibleDescription("Upgrading management cluster");
+    expect(screen.getByRole("link", { name: "Upgrading management cluster" })).toHaveAttribute(
+      "href",
+      "/runs/management-cluster",
+    );
     blocked = undefined;
     await waitFor(() => expect(screen.getByRole("button", { name: "Build template" })).toBeEnabled(), {
       timeout: 8000,

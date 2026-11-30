@@ -76,7 +76,7 @@ type templatesView struct {
 	Down []downTemplateView `json:"down"`
 	Job  *appliance.JobView `json:"job,omitempty"`
 	// Blocked are the actions that cannot start now, each with why (applianceBlocks).
-	Blocked map[string]string `json:"blocked,omitempty"`
+	Blocked map[string]block `json:"blocked,omitempty"`
 	// Refresh is the weekly build, when it is on.
 	Refresh *refreshView `json:"refresh,omitempty"`
 	// NodeOSes are those templates can be built of, and those not released yet.

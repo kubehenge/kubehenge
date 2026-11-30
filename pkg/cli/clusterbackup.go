@@ -22,6 +22,9 @@ backup schedule backs up, which Velero makes in the background. Backups must be 
 			if err != nil {
 				return err
 			}
+			if err = o.available(cmd.Context(), path, "backUp"); err != nil {
+				return err
+			}
 			body, err := o.call(cmd.Context(), http.MethodPost, path+"/backups", nil)
 			if err != nil {
 				return err
@@ -70,6 +73,9 @@ cluster still has is kept as it is: to replace a namespace, delete it first.`,
 			}
 			path, err := o.clusterPath(cmd.Context(), args[0])
 			if err != nil {
+				return err
+			}
+			if err = o.available(cmd.Context(), path, "restore"); err != nil {
 				return err
 			}
 			if _, err = o.call(cmd.Context(), http.MethodPost, path+"/restores", req); err != nil {

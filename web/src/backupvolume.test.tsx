@@ -25,7 +25,7 @@ const volume: Backups = { targets: [], keysStored: false, volume: onVolume };
 describe("the backup volume", () => {
   it("shows where the backups are and the last one", async () => {
     fakeServer({ "GET /api/appliance/etcd-backups": { body: volume } });
-    render(<ManagementBackups running={false} />);
+    render(<ManagementBackups />);
     await screen.findByRole("heading", { name: "Backup volume" });
     expect(screen.getByRole("heading", { name: "Backup volume" })).toBeVisible();
     expect(screen.getByText("kubehenge-system/kubehenge-backups")).toBeVisible();
@@ -39,7 +39,7 @@ describe("the backup volume", () => {
       volume: { ...onVolume, error: "the backup volume's token: not found", failed: "2027-03-01T18:00:00Z" },
     };
     fakeServer({ "GET /api/appliance/etcd-backups": { body: failed } });
-    render(<ManagementBackups running={false} />);
+    render(<ManagementBackups />);
     await screen.findByRole("alert");
     expect(screen.getByRole("alert")).toHaveTextContent("Failed");
     expect(screen.getByRole("alert")).toHaveTextContent("The backup volume's token: not found.");
@@ -48,13 +48,13 @@ describe("the backup volume", () => {
   it("warns on Administration while one host's loss can take every backup", async () => {
     const sameHost = { ...volume, summary: { where: ["backup volume x"], sameHost: true } };
     fakeServer({ "GET /api/appliance/etcd-backups": { body: sameHost } });
-    const { unmount } = render(<ManagementBackups running={false} />);
+    const { unmount } = render(<ManagementBackups />);
     await screen.findByRole("heading", { name: "Backup volume" });
     expect(screen.getByText(lostWithHost)).toBeVisible();
     unmount();
 
     fakeServer({ "GET /api/appliance/etcd-backups": { body: { ...volume, summary: { where: ["backup volume x"] } } } });
-    render(<ManagementBackups running={false} />);
+    render(<ManagementBackups />);
     await screen.findByRole("heading", { name: "Backup volume" });
     expect(screen.queryByText(lostWithHost)).not.toBeInTheDocument();
   });
@@ -98,7 +98,7 @@ describe("the backup volume", () => {
       "POST /api/appliance/etcd-backups/recover": { status: 202, body: {} },
     });
     const user = userEvent.setup({ delay: null });
-    render(<ManagementBackups running={false} />);
+    render(<ManagementBackups />);
     await user.click(await screen.findByRole("button", { name: "Recover…" }));
     const recover = screen.getByRole("button", { name: "Recover" });
     expect(recover).toBeDisabled();

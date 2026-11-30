@@ -42,7 +42,7 @@ type setupView struct {
 	// Allowed tells whether the user may run the setup.
 	Allowed bool `json:"allowed"`
 	// Blocked are the actions that cannot start now, each with why (applianceBlocks).
-	Blocked  map[string]string   `json:"blocked,omitempty"`
+	Blocked  map[string]block    `json:"blocked,omitempty"`
 	Job      *appliance.JobView  `json:"job,omitempty"`
 	Settings *appliance.Settings `json:"settings,omitempty"`
 	// Backup tells whether a Proxmox VE backup job includes the appliance, which holds the only
@@ -83,7 +83,7 @@ type setupView struct {
 }
 
 func (s *Server) setupStatus(w http.ResponseWriter, r *http.Request, u user) {
-	v := setupView{Ready: s.currentKube() != nil, Blocked: map[string]string{}}
+	v := setupView{Ready: s.currentKube() != nil, Blocked: map[string]block{}}
 	if s.Appliance != nil && !s.applianceStatus(w, r, u, &v) {
 		return
 	}
@@ -452,7 +452,7 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request, u user) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if req.Confirm != "remove" {
+	if req.Confirm != actionRemove {
 		writeError(w, http.StatusUnprocessableEntity, `confirm with "remove"`)
 		return
 	}

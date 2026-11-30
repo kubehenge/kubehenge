@@ -1,12 +1,13 @@
 import { useEffect, useState, type JSX } from "react";
 
 import { api, bridgesOf } from "./api";
-import { anyBlocked, Reason, reasonOf, GateButton } from "./blocked";
+import { anyBlocked, Reason, blockOf, GateButton } from "./blocked";
 import { bridgeLabel, isVLAN, list } from "./network";
 import { choosable, cpuNote, defaultNodeOS, findNodeOS, forDistribution, nodeOSKey, nodeOSLabel } from "./node-os";
 import { ReleasePins } from "./ReleasePins";
 import { loadingReleases, offeredReleases, releaseToMake, talosExample, talosRelease, useTalosReleases } from "./Talos";
 import type {
+  Block,
   Bridge,
   Job,
   NodeOS,
@@ -61,7 +62,8 @@ export function Templates(): JSX.Element {
 const templatesPace = (d: TemplatesRead | undefined): number =>
   d?.job?.state === "running" || refreshBusy(d?.refresh) || anyBlocked(d?.blocked) ? pollRunning : pollIdle;
 
-const buildReason = (d: TemplatesRead | undefined): string | undefined => reasonOf(d?.blocked, "template");
+const buildBlock = (d: TemplatesRead | undefined): Block | undefined => blockOf(d?.blocked, "template");
+const buildReason = (d: TemplatesRead | undefined): string | undefined => buildBlock(d)?.why;
 
 function TemplatesBox(): JSX.Element {
   const read = usePoll(api.templates, templatesPace);
@@ -70,6 +72,7 @@ function TemplatesBox(): JSX.Element {
   const [deleting, setDeleting] = useState<VMTemplate>();
   const job = data?.job;
   const building = job?.state === "running";
+  const block = buildBlock(data);
   const why = buildReason(data);
 
   return (
@@ -140,7 +143,7 @@ function TemplatesBox(): JSX.Element {
         >
           Build template
         </GateButton>
-        <Reason>{why}</Reason>
+        <Reason block={block} />
       </div>
       {!data && filled(read.error) && <p className="muted">{unreadTemplates}</p>}
       {data && (
@@ -315,7 +318,6 @@ function AutomaticBuilds({
         >
           Build now
         </GateButton>
-        <Reason>{why}</Reason>
       </div>
     </section>
   );

@@ -35,7 +35,7 @@ export function AdminPage({
     case "backups": {
       return (
         <section className="panel">
-          <ManagementBackups running={running} />
+          <ManagementBackups blocked={status.blocked} />
         </section>
       );
     }

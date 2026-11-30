@@ -1,6 +1,7 @@
 import type { JSX, ReactNode } from "react";
 
-import type { Blocked } from "./types";
+import { Link } from "./router";
+import type { Block, Blocked } from "./types";
 
 /**
  * The server says which actions cannot start now and why (a management cluster upgrading, a run under
@@ -9,8 +10,12 @@ import type { Blocked } from "./types";
  * free brings the button back.
  */
 
+/** blockOf is what keeps an action from starting now, or undefined when it can. */
+export const blockOf = (blocked: Blocked | undefined, action: string): Block | undefined => blocked?.[action];
+
 /** reasonOf is why an action cannot start now, or undefined when it can. */
-export const reasonOf = (blocked: Blocked | undefined, action: string): string | undefined => blocked?.[action];
+export const reasonOf = (blocked: Blocked | undefined, action: string): string | undefined =>
+  blockOf(blocked, action)?.why;
 
 /** anyBlocked tells whether some action waits, for a page to look again soon. */
 export const anyBlocked = (blocked: Blocked | undefined): boolean =>
@@ -50,7 +55,17 @@ export function GateButton({
   );
 }
 
-/** Reason is the state word that stands beside a button that is off. */
-export function Reason({ children }: { children: string | undefined }): JSX.Element | null {
-  return children === undefined ? null : <span className="action-reason">{children}</span>;
+/**
+ * Reason is the state that stands once beside a group of buttons that are off, naming what is in the
+ * way and leading to it when it has a page.
+ */
+export function Reason({ block }: { block: Block | undefined }): JSX.Element | null {
+  if (block === undefined) {
+    return null;
+  }
+  return (
+    <span className="action-reason">
+      {block.link === undefined ? block.why : <Link to={block.link}>{block.why}</Link>}
+    </span>
+  );
 }

@@ -85,6 +85,8 @@ export interface ClusterClass {
   versionFormat: { pattern: string };
   /** Why no cluster of the class on its default node OS can be built yet: the template its machines clone is missing. */
   noTemplate?: string;
+  /** What keeps a cluster of the class from being created now, by action. */
+  blocked?: Blocked;
   /** The operating systems the class's nodes may run, in the order to offer them. Absent for Talos. */
   nodeOSes?: NodeOSChoice[];
   /** The waits the class gives a removed machine's node, for the control planes and for the workers. */
@@ -1767,4 +1769,10 @@ export interface AutoscalerSettings {
 }
 
 /** Blocked holds the actions that cannot start now, by name, each with why in a few words. The server decides. */
-export type Blocked = Readonly<Record<string, string>>;
+export type Blocked = Readonly<Record<string, Block>>;
+
+/** Block is why one action cannot start now, and the page that shows what is in the way, when there is one. */
+export interface Block {
+  why: string;
+  link?: string;
+}

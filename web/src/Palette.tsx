@@ -58,14 +58,17 @@ export function score(query: string, text: string): number {
 const kindOrder: Readonly<Record<string, number>> = { Cluster: 0, Action: 1 };
 const doesFirst = (c: Command): number => kindOrder[c.kind] ?? 2;
 
+const isBlocked = (c: Command): number => (c.blocked === undefined ? 0 : 1);
+
+// Blocked entries stay listed, after those that can run.
 function matches(commands: Command[], query: string): Command[] {
   if (query.trim() === "") {
-    return commands;
+    return commands.toSorted((a, b) => isBlocked(a) - isBlocked(b));
   }
   return commands
     .map((c) => ({ c, s: score(query, `${c.label} ${c.words ?? ""}`) }))
     .filter((m) => m.s >= 0)
-    .toSorted((a, b) => b.s - a.s || doesFirst(a.c) - doesFirst(b.c))
+    .toSorted((a, b) => isBlocked(a.c) - isBlocked(b.c) || b.s - a.s || doesFirst(a.c) - doesFirst(b.c))
     .map((m) => m.c);
 }
 
