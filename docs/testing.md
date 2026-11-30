@@ -333,7 +333,8 @@ CI runs the end-to-end tier with Proxmox VE in a container (`.github/workflows/e
   - the upgrade from the latest published appliance
   - `appliance+recreate-bucket`, which deletes every management VM and recreates the cluster from the bucket's snapshot
   - `appliance+recreate-volume`, which does the same from the backup volume
-  - the four lanes [behind TLS inspection and proxies](#behind-tls-inspection-and-proxies).
+  - the four lanes [behind TLS inspection and proxies](#behind-tls-inspection-and-proxies)
+  - `offline-templates`, which builds every RKE2, k3s and kubeadm template on each node OS, FIPS mode included, and fails if any VM had a network device while it baked or a template lacks its line, node OS, build or hardware in the listing. Name it in a dispatch's `tests` to run it alone. The other lanes' templates are built the same way (no network device), Talos's aside.
 - It runs kubeadm's test on IPv4 and IPv6 too, as `kubeadm+calico+dual-stack`.
 - It runs every part of each workload distribution's test once more on another CNI of its class and another node OS. The run drops CIS hardening every other night and rotates the combination.
 - In that rotation, RKE2's and k3s's nodes download their releases from GitHub (`+github-releases`). Every other lane serves them from the runner as a release mirror (`test/e2e/ci/releases.sh`).
