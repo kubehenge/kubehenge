@@ -2,8 +2,12 @@ package templates
 
 import (
 	"context"
+	"errors"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -46,6 +50,31 @@ func listDir(t *testing.T, fsys *iso9660.FileSystem, dir string) []string {
 	return names
 }
 
+// k8sHTTP is a client whose registry.k8s.io and raw.githubusercontent.com are the fake registry and
+// a constants file, so that a medium with Kubernetes' images builds without the network.
+func k8sHTTP(g *registry, host string) *http.Client {
+	const constants = "DefaultEtcdVersion = \"3.6.4-0\"\nCoreDNSVersion = \"v1.12.1\"\nPauseVersion = \"3.10\"\n"
+	next := g.http.Transport
+	tag := regexp.MustCompile(`^/v2/.+/(manifests|blobs)/(.+)$`)
+	return &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host {
+		case "raw.githubusercontent.com":
+			return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(strings.NewReader(constants)), Request: r}, nil
+		case registryK8s:
+			r = r.Clone(r.Context())
+			if m := tag.FindStringSubmatch(r.URL.Path); m != nil {
+				name := m[2]
+				if m[1] == "manifests" && !strings.HasPrefix(name, "sha256:") {
+					name = "stream10"
+				}
+				r.URL.Path = "/v2/tools/" + m[1] + "/" + name
+			}
+			r.URL.Host = host
+		}
+		return next.RoundTrip(r)
+	})}
+}
+
 func TestBuildMedium(t *testing.T) {
 	g, ref := fakeRegistry(t, layerOf(t, map[string]string{
 		composeDir + "minimal/manifest.yaml": "packages:\n  - kernel\n",
@@ -63,20 +92,34 @@ func TestBuildMedium(t *testing.T) {
 		fixturePackage{name: "unwanted", version: "1", release: "1", content: "x"},
 	)
 	plan := &MediumPlan{
-		Repos:    []*rpmRepo{repo.repo},
-		Packages: []string{"chrony"},
-		Tools:    ref.String(),
-		Compose:  "include:\n  - minimal/manifest.yaml\n",
+		Repos:      []*rpmRepo{repo.repo},
+		Packages:   []string{"chrony"},
+		Tools:      ref.String(),
+		Compose:    "include:\n  - minimal/manifest.yaml\n",
+		Kubernetes: "v1.34.0",
 	}
 	iso := filepath.Join(t.TempDir(), "medium.iso")
-	if err := (&Sources{HTTP: g.http}).BuildMedium(context.Background(), plan, iso); err != nil {
+	var verified []string
+	src := &Sources{HTTP: k8sHTTP(g, ref.registry), VerifyImages: func(_ context.Context, refs []string) error {
+		verified = refs
+		return nil
+	}}
+	if err := src.BuildMedium(context.Background(), plan, iso); err != nil {
 		t.Fatal(err)
+	}
+	if len(verified) != 7 {
+		t.Errorf("the signatures of %d images were checked, not 7: %v", len(verified), verified)
+	}
+	for _, v := range verified {
+		if !strings.HasPrefix(v, registryK8s+"/") || !strings.Contains(v, "@sha256:") {
+			t.Errorf("%s is not checked by its digest", v)
+		}
 	}
 	fsys := readISO(t, iso)
 	if got := strings.TrimRight(fsys.Label(), "\x00 "); got != mediumLabel {
 		t.Errorf("the medium's label is %q", got)
 	}
-	if got := strings.Join(listDir(t, fsys, "."), " "); !strings.EqualFold(got, "keys repo tools") {
+	if got := strings.Join(listDir(t, fsys, "."), " "); !strings.EqualFold(got, "images keys repo tools") {
 		t.Errorf("the medium holds %s", got)
 	}
 	packages := listDir(t, fsys, "/repo/Packages")
@@ -87,6 +130,12 @@ func TestBuildMedium(t *testing.T) {
 	}
 	if slices.ContainsFunc(packages, func(p string) bool { return strings.HasPrefix(strings.ToLower(p), "unwanted") }) {
 		t.Errorf("the medium holds a package nothing asked for: %v", packages)
+	}
+	if images := listDir(t, fsys, "/images"); len(images) != 8 {
+		t.Errorf("the medium holds %v, not seven images and their list", images)
+	}
+	if !slices.ContainsFunc(listDir(t, fsys, "/repo/repodata"), func(n string) bool { return strings.EqualFold(n, "filelists.xml.gz") }) {
+		t.Errorf("the medium's repository has no file lists")
 	}
 	if !slices.Contains(listDir(t, fsys, "/repo/repodata"), "primary.xml.gz") && !slices.Contains(listDir(t, fsys, "/repo/repodata"), "PRIMARY.XML.GZ") {
 		t.Errorf("the medium's repository has no package list")
@@ -110,5 +159,43 @@ func TestBuildMediumFailureLeavesNothing(t *testing.T) {
 	left, _ := os.ReadDir(dir)
 	if len(left) != 0 {
 		t.Errorf("a failed build left %v", left)
+	}
+}
+
+func TestBuildMediumFailsOnAnImageWithoutASignature(t *testing.T) {
+	g, ref := fakeRegistry(t, layerOf(t, map[string]string{composeDir + "minimal/manifest.yaml": "packages:\n  - kernel\n", "usr/libexec/bootc-base-imagectl": "x"}))
+	repo := newFixtureRepo(t, true,
+		fixturePackage{name: "podman", version: "5", release: "1", content: "x"},
+		fixturePackage{name: "rpm-ostree", version: "1", release: "1", content: "x"},
+		fixturePackage{name: "bootc", version: "1", release: "1", content: "x"},
+		fixturePackage{name: "ostree", version: "1", release: "1", content: "x"},
+		fixturePackage{name: "skopeo", version: "1", release: "1", content: "x"},
+		fixturePackage{name: "kernel", version: "6", release: "1", content: "x"},
+	)
+	plan := &MediumPlan{Repos: []*rpmRepo{repo.repo}, Tools: ref.String(), Compose: "include:\n  - minimal/manifest.yaml\n", Kubernetes: "v1.34.0"}
+	dir := t.TempDir()
+	iso := filepath.Join(dir, "medium.iso")
+	src := &Sources{HTTP: k8sHTTP(g, ref.registry), VerifyImages: func(context.Context, []string) error {
+		return errors.New("no signature of Kubernetes' release")
+	}}
+	err := src.BuildMedium(context.Background(), plan, iso)
+	if err == nil || !strings.Contains(err.Error(), "no signature") {
+		t.Fatalf("an image without a signature built a medium: %v", err)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Errorf("a failed build left %v", left)
+	}
+}
+
+func TestCheckRoomRefusesWhatDoesNotFit(t *testing.T) {
+	if _, known := freeSpace(t.TempDir()); !known {
+		t.Skip("free space is not known here")
+	}
+	err := checkRoom(t.TempDir(), []bigFile{{name: "x", size: 1 << 60}})
+	if err == nil || !strings.Contains(err.Error(), "free disk space") {
+		t.Errorf("a medium of an exabyte was not refused: %v", err)
+	}
+	if err = checkRoom(t.TempDir(), []bigFile{{name: "x", size: 1 << 20}}); err != nil {
+		t.Errorf("a small medium was refused: %v", err)
 	}
 }

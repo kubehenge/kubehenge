@@ -242,6 +242,8 @@ func (s *Sources) imageFiles(ctx context.Context, reg *registry, version, dir st
 		return nil, err
 	}
 	var out []bigFile
+	var signed []string
+	imgs := make([]*image, len(list))
 	for i, name := range list {
 		ref, err := parseImageRef(name)
 		if err != nil {
@@ -251,6 +253,15 @@ func (s *Sources) imageFiles(ctx context.Context, reg *registry, version, dir st
 		if err != nil {
 			return nil, err
 		}
+		imgs[i] = img
+		// The digest of the manifest the tag holds is what is checked, and what the medium holds.
+		signed = append(signed, ref.registry+"/"+ref.repository+"@"+img.digest)
+	}
+	if err = s.verifyImages(ctx, signed); err != nil {
+		return nil, err
+	}
+	for i, name := range list {
+		img := imgs[i]
 		size, err := ociLayoutSize(img, name)
 		if err != nil {
 			return nil, err

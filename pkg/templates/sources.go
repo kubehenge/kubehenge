@@ -72,6 +72,9 @@ type Sources struct {
 	// Mirrors serve a publisher's files from another place, by the publisher's address
 	// (https://host). A test points them at its own server.
 	Mirrors map[string]string
+	// VerifyImages checks the signatures of the control-plane images a medium holds, which are
+	// given by digest. The runner's pinned cosign when nil. A test stands in for it.
+	VerifyImages func(ctx context.Context, refs []string) error
 	// clock is the time and waits of every retry. The real clock when nil.
 	clock clock
 }

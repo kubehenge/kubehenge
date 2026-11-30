@@ -62,7 +62,7 @@ func fakeRegistry(t *testing.T, layers ...[]byte) (*registry, imageRef) {
 	config := []byte("{}")
 	blobs[sha256Digest(config)] = config
 	manifest, err := json.Marshal(map[string]any{
-		"config": descriptor{MediaType: "application/vnd.oci.image.config.v1+json", Digest: sha256Digest(config)},
+		"config": descriptor{MediaType: "application/vnd.oci.image.config.v1+json", Digest: sha256Digest(config), Size: int64(len(config))},
 		"layers": descs,
 	})
 	if err != nil {
