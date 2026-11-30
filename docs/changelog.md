@@ -36,6 +36,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 ### Fixed
 
+- **Activity:** changes made with `kubectl` show within a minute after the API server's log file is rotated. They could take 6 minutes.
 - **Installer proxy:** an empty `http_proxy` in the datacenter options no longer makes the installer take the next line as the HTTP proxy.
 - **Update check:** appliances find new releases again. 0.5.10 published no release index on kubehenge.dev, so the check failed with 404 Not Found.
 
