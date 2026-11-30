@@ -138,6 +138,10 @@ ETCD_SHA256=a0d47d07d081c12611fe69dc81a16ae8dd758401c0fe3a83d508823a1dac558e
 . "$(dirname "$0")/cis-benchmark.sh"
 # shellcheck source=backups.sh
 . "$(dirname "$0")/backups.sh"
+# shellcheck source=interface-checks.sh
+. "$(dirname "$0")/interface-checks.sh"
+# shellcheck source=log-scan.sh
+. "$(dirname "$0")/log-scan.sh"
 
 cis=${KUBEHENGE_E2E_CIS:-true}
 case ${cis} in
@@ -4110,6 +4114,14 @@ if [ "${replaces_machines}" = true ]; then
         workers_ready 1
         replicas=$(kubectl -n "${ns}" get "cluster/${name}" -o jsonpath='{.spec.topology.workers.machineDeployments[0].replicas}')
         [ "${replicas}" = 1 ] || fail "the pool asks for ${replicas} workers after the deletion, not 1"
+        # What the interface shows of the cluster now, as the token's user reads it: the standalone
+        # interface has no Templates or Administration pages.
+        step "the interface's pages for the cluster, as the token's user reads them"
+        token=$(jq -r .token "${KUBEHENGE_LOGIN_FILE}")
+        checks_fetch() {
+            curl -sS --fail-with-body --cacert "${work}/interface.crt" -H "Authorization: PVEAPIToken=${token}" "https://127.0.0.1:18443$1"
+        }
+        KUBEHENGE_E2E_APPLIANCE_PAGES=false interface_checks
         kill "${interface_pid}" 2> /dev/null || true
         interface_pid=
     else
@@ -4385,6 +4397,13 @@ EOF
     until_true 1800 "machine ${machine} replaced" absent kubectl -n "${ns}" get machine "${machine}"
     workers 1
 fi
+
+step "the logs and events of both clusters hold nothing a healthy run does not"
+scan_get_management() { kubectl get --raw "$1"; }
+scan_get_workload() { wl get --raw "$1"; }
+scan_cluster management scan_get_management
+scan_cluster workload scan_get_workload
+scan_report "$(basename "$0" .sh)"
 
 step "delete, held up by a worker, reported stalled and abandoned"
 # A finalizer of the test's own holds a worker Machine, as a drain that never ends would. Cluster

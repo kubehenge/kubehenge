@@ -29,9 +29,18 @@ published_install=${1:?${usage}} published=${2:?${usage}} release=${3:?${usage}}
 here=$(dirname "$0")
 # shellcheck source=common.sh
 . "${here}/common.sh"
+# shellcheck source=interface-checks.sh
+. "${here}/interface-checks.sh"
+# shellcheck source=log-scan.sh
+. "${here}/log-scan.sh"
+checks_fetch() { checks_fetch_appliance "$@"; }
 ctid=${KUBEHENGE_E2E_APPLIANCE_ID:?} address=${KUBEHENGE_E2E_APPLIANCE_ADDRESS:?}
 : "${KUBEHENGE_E2E_GATEWAY:?}" "${KUBEHENGE_E2E_DNS:?}"
 controller_image=${KUBEHENGE_E2E_CONTROLLER_IMAGE:?}
+# The cluster a user has running across the upgrade, on the network the lanes' clusters use.
+: "${KUBEHENGE_E2E_NODE:?}" "${KUBEHENGE_E2E_ADDRESS:?}" "${KUBEHENGE_E2E_ENDPOINT:?}" "${KUBEHENGE_E2E_ADDRESSES:?}" "${KUBEHENGE_E2E_PREFIX:?}"
+cluster_name=e2e-upgrade
+cluster_version=${KUBEHENGE_E2E_FROM:-v1.36.5}
 install=${here}/../../appliance/install.sh
 ip=${address%/*}
 ui=https://${ip}
@@ -63,6 +72,10 @@ management_vms() {
         /cluster/resources --type vm > "${work}/guests"
     : > "${work}/vms"
     while read -r vm_node vmid; do
+        # Only the management cluster's own, which the cluster of the lane's later steps is not.
+        if [ -s "${work}/management-ids" ] && ! grep -qx "${vmid}" "${work}/management-ids"; then
+            continue
+        fi
         if ! grep -q "^guest ${vmid} " "${work}/before"; then
             printf 'vm %s ' "${vmid}" >> "${work}/vms"
             list '"uuid " + (try (.smbios1 | capture("uuid=(?<u>[^,]+)").u) catch "none") + " macs " +
@@ -91,6 +104,30 @@ providers_ready() {
     done
     jq -es '[.[].items[]?] | length > 0 and all(.[]; .status.installedVersion == .spec.version and
         any(.status.conditions[]?; .type == "Ready" and .status == "True"))' "${work}/providers.json" > /dev/null
+}
+
+# templates_built: whether the template job has ended, its answer in $work/body.
+templates_built() {
+    expect 200 "the templates" request "${work}/admin.jar" "${ui}/api/templates"
+    jq -e '(.job.state // "") != "running" and (.job.state // "") != ""' "${work}/body" > /dev/null
+}
+
+# workers_ready <n>: whether the cluster has n workers ready and available.
+workers_ready() {
+    expect 200 "the cluster" request "${work}/admin.jar" "${ui}${cluster_path}"
+    jq -e --argjson n "$1" '.available and .workers.desired == $n and .workers.ready == $n and .workers.available == $n' "${work}/body" > /dev/null
+}
+
+# cluster_gone: whether the interface no longer lists the cluster.
+cluster_gone() {
+    expect 200 "the clusters" request "${work}/admin.jar" "${ui}/api/clusters"
+    jq -e 'length == 0' "${work}/body" > /dev/null
+}
+
+# template_gone <vmid>: whether the template is no longer listed.
+template_gone() {
+    expect 200 "the templates" request "${work}/admin.jar" "${ui}/api/templates"
+    jq -e --argjson v "$1" 'all(.templates[]; .vmid != $v)' "${work}/body" > /dev/null
 }
 
 if pct status "${ctid}" > /dev/null 2>&1; then
@@ -126,6 +163,29 @@ if grep -q 'uuid none\|macs $' "${work}/vms-before"; then
     fail "a management cluster VM has no SMBIOS UUID or no network card"
 fi
 cat "${work}/vms-before"
+awk '{print $2}' "${work}/vms-before" > "${work}/management-ids"
+
+step "a ${cluster_name} cluster of the published release's template, built through its interface"
+# The user's steps: a template of the line, then a cluster of it. The upgrade changes the template
+# tags of a line, and this cluster must still be able to grow after it.
+body=$(jq -n --arg n "${KUBEHENGE_E2E_NODE}" --arg s "${KUBEHENGE_E2E_STORAGE:-local}" --arg b "${KUBEHENGE_E2E_BRIDGE:-vmbr0}" \
+    --arg a "${KUBEHENGE_E2E_ADDRESS}" --arg g "${KUBEHENGE_E2E_GATEWAY}" --arg d "${KUBEHENGE_E2E_DNS}" \
+    '{distribution: "rke2", node: $n, storage: $s, importStorage: $s, bridge: $b, cpuType: "host",
+        buildAddress: $a, buildGateway: $g, buildDNS: ($d | split(","))}')
+expect 202 "building the RKE2 template" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/templates" "${body}"
+until_true 3600 "the template build to end" templates_built
+body_is '.job.state == "succeeded" and (.templates | length) > 0' "the template build did not succeed"
+body=$(jq -n --arg n "${cluster_name}" --arg v "${cluster_version}" --arg e "${KUBEHENGE_E2E_ENDPOINT}" --arg a "${KUBEHENGE_E2E_ADDRESSES}" \
+    --arg p "${KUBEHENGE_E2E_PREFIX}" --arg g "${KUBEHENGE_E2E_GATEWAY}" --arg d "${KUBEHENGE_E2E_DNS}" --arg s "${KUBEHENGE_E2E_STORAGE:-local}" \
+    --arg b "${KUBEHENGE_E2E_BRIDGE:-vmbr0}" '{name: $n, class: "kubehenge-rke2", version: $v, controlPlaneReplicas: 1, workerReplicas: 1,
+        variables: {controlPlaneEndpoint: $e, storage: $s,
+            network: {bridge: $b, addresses: ($a | split(",")), prefix: ($p | tonumber), gateway: $g, dnsServers: ($d | split(","))}}}')
+expect 201 "creating the cluster" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/clusters" "${body}"
+cluster_path=/api/clusters/$(jq -r '"\(.namespace)/\(.name)"' "${work}/body")
+pool_name=$(jq -r '.workerPools[0].name // "md-0"' "${work}/body")
+until_true 1800 "the cluster to run its machines" workers_ready 1
+export KUBEHENGE_E2E_ACTIVITY=created
+interface_checks
 
 step "upgrade the appliance to ${new} with install.sh --upgrade, under the running management cluster"
 upgrade "${release}"
@@ -142,6 +202,15 @@ setup_status
 # shellcheck disable=SC2016 # jq's variables, not the shell's.
 body_has "the interface does not say the management cluster runs what ${old} applied" \
     --arg old "${old}" --arg new "${new}" '.upgrade.behind and .upgrade.applied == $old and .upgrade.carried == $new'
+
+step "the running cluster grows by a worker after the appliance upgrade"
+# The tags of a template line changed between releases once, and the cluster could neither scale nor
+# replace a machine after it: the interface showed it red as not available.
+body='{"workerPools": {"'"${pool_name}"'": 2}}'
+expect 200 "scaling the workers to 2" request "${work}/admin.jar" -X PATCH -H 'Content-Type: application/json' -H "X-Kubehenge-CSRF: ${admin_csrf}" -d "${body}" "${ui}${cluster_path}"
+until_true 1800 "the second worker ready" workers_ready 2
+export KUBEHENGE_E2E_ACTIVITY=created
+interface_checks
 
 step "upgrade the management cluster to what ${new} carries"
 # The tree under test's controller image is in no release, so the apply names it, as a release
@@ -166,8 +235,26 @@ backups_vm_ok=$(list '.protection == 1 and ([keys[] | select(test("^net[0-9]+$")
     "/nodes/${backups_vm% *}/qemu/${backups_vm#* }/config")
 [ "${backups_vm_ok}" = true ] || fail "the backup volume's VM is unprotected or has a network card"
 management_credentials
+interface_checks
 until_true 600 "every node of the management cluster Ready" nodes_ready
 until_true 900 "every provider of the management cluster Ready at its version" providers_ready
+# Before anything is torn down, so a lane that passes is scanned as fully as one that fails.
+scan_cluster management scan_get_admin
+# The cluster's own pods, through the kubeconfig the interface gives a user for it.
+curl -sS --fail-with-body --cacert "${ca}" -b "${work}/admin.jar" -o "${work}/cluster.kubeconfig" "${ui}${cluster_path}/kubeconfig" ||
+    fail "the interface gave no kubeconfig for the cluster: $(head -c 300 "${work}/cluster.kubeconfig" || true)"
+scan_get_cluster() { kubectl --kubeconfig "${work}/cluster.kubeconfig" get --raw "$1"; }
+scan_cluster cluster scan_get_cluster
+scan_report "$(basename "$0" .sh)"
+
+step "remove the cluster and the template"
+expect 202 "deleting the cluster" delete "${work}/admin.jar" "${admin_csrf}" "${ui}${cluster_path}"
+until_true 1800 "the cluster to be gone" cluster_gone
+expect 200 "the templates" request "${work}/admin.jar" "${ui}/api/templates"
+for vmid in $(jq -r '.templates[].vmid' "${work}/body"); do
+    expect 202 "deleting template ${vmid}" delete "${work}/admin.jar" "${admin_csrf}" "${ui}/api/templates/${vmid}"
+    until_true 600 "template ${vmid} to be gone" template_gone "${vmid}"
+done
 
 step "remove the management cluster from the interface"
 # The backup volume goes with it, so that "Proxmox VE as it was" below finds it if it stays.

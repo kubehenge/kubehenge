@@ -122,6 +122,14 @@ Cluster API's Cluster and ClusterClass webhooks and ClusterClass controller run 
 6. Check the same VM IDs hold the same UUIDs and MAC addresses, with every node and Cluster API provider ready.
 7. Remove the management cluster and the appliance. Proxmox VE is left exactly as it was.
 
+### What every lane checks after its steps
+
+Each lane that makes a cluster ends with the shared checks of `test/e2e/interface-checks.sh`, read as a signed-in user from the interface's API. Each names what it expected and what it saw: the clusters' verdicts and conditions, Needs-attention, add-ons deployed, Health checks, Templates (node OS, line, used by, hardware), Administration (version, release check without error, management health), Backups and Activity. The workload lanes read the standalone interface, so they skip Templates and Administration. `test/unit/interface-checks.sh` proves each check fails on the fault it names.
+
+Right before it tears its clusters down, each lane (`test/e2e/log-scan.sh`) scans the logs of the clusters it holds (every pod's current and previous containers) and their Warning events, so a passing lane is scanned as fully as a failing one. `test/e2e/ci/scan.sh` then scans what the lane leaves, the appliance's journal and the node journals, and any clusters still up for errors, panics, restarts, OOM kills, failed probes and pods not Ready. A finding not in `test/e2e/log-allow.txt` (lane, component, pattern and a one-line reason) fails the lane when `KUBEHENGE_E2E_LOG_SCAN` is `fail`. It is `warn` in `e2e-try.yml` until the list is filled from real runs. The whole scan is uploaded as `e2e-log-scan-<lane>`. `test/unit/log-scan.sh` tests it.
+
+The appliance upgrade test also creates an RKE2 cluster on the published release, upgrades the appliance, grows the cluster by a worker, and runs the checks. The website build asserts that `releases/index.json` verifies with the release key and names the newest release.
+
 ### The management grow test
 
 `make e2e-management-grow` takes these steps, in the nightly run only. Each node has 3584 MiB (`TF_VAR_node_memory_mb`), so three nodes are its peak, 3 x 3584 = 10752 MiB.

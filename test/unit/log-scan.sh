@@ -1,0 +1,64 @@
+#!/bin/sh
+# Unit test of the log scan (test/e2e/log-scan.sh): a clean cluster passes, and a restart, a Warning
+# event, an unready pod and a panic each fail it unless the allow-list names them.
+#
+#   test/unit/log-scan.sh
+set -eu
+
+here=$(dirname "$0")
+base=$(mktemp -d)
+trap 'rm -rf "${base}"' EXIT
+fail() {
+    printf 'FAIL: %s\n' "$*" >&2
+    exit 1
+}
+# shellcheck source=../e2e/log-scan.sh
+. "${here}/../e2e/log-scan.sh"
+
+pods='{"items":[{"metadata":{"namespace":"ns","name":"app-abcde-fghij","ownerReferences":[{"kind":"ReplicaSet","name":"app-abcde"}]},
+  "status":{"phase":"Running","conditions":[{"type":"Ready","status":"True"}],"containerStatuses":[{"name":"c","restartCount":0}]}}]}'
+events='{"items":[]}'
+log='2026-01-01T00:00:00Z started'
+getter() {
+    case "$1" in
+        /api/v1/pods) printf '%s' "${pods}" ;;
+        /api/v1/events) printf '%s' "${events}" ;;
+        *) printf '%s\n' "${log}" ;;
+    esac
+}
+passes=0 failures=0
+# run <what> <expected: pass|fail> [allow-list line]
+run() {
+    work=$(mktemp -d -p "${base}")
+    allow=${work}/allow
+    printf '%s\n' "${3:-# none}" > "${allow}"
+    result=$( (
+        KUBEHENGE_E2E_LOG_ALLOW=${allow} KUBEHENGE_E2E_LOG_SCAN=fail
+        export KUBEHENGE_E2E_LOG_ALLOW KUBEHENGE_E2E_LOG_SCAN
+        # shellcheck disable=SC2310 # the subshell's status is the result.
+        scan_cluster m getter
+        # shellcheck disable=SC2310
+        scan_report lane.sh
+    ) 2>&1) && got=pass || got=fail
+    if [ "${got}" = "$2" ]; then
+        passes=$((passes + 1))
+    else
+        printf 'FAIL: %s should %s, said: %s\n' "$1" "$2" "${result}"
+        failures=$((failures + 1))
+    fi
+}
+run "a clean cluster" pass
+log='2026-01-01T00:00:00Z panic: boom'
+run "a panic" fail
+run "a panic the lane allows" pass 'lane.sh | m:* | log: panic: boom | on purpose'
+run "a panic another lane allows" fail 'other.sh | m:* | log: panic: boom | on purpose'
+log='ok'
+events='{"items":[{"type":"Warning","reason":"BackOff","message":"x","count":3,"involvedObject":{"kind":"Pod","namespace":"ns","name":"app"}}]}'
+run "a Warning event" fail
+events='{"items":[]}'
+pods=$(printf '%s' "${pods}" | jq '.items[0].status.containerStatuses[0].restartCount = 2')
+run "a restart" fail
+pods=$(printf '%s' "${pods}" | jq '.items[0].status.containerStatuses[0].restartCount = 0 | .items[0].status.conditions[0].status = "False"')
+run "a pod not ready" fail
+printf '%d passed, %d failed\n' "${passes}" "${failures}"
+[ "${failures}" -eq 0 ]
