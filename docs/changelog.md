@@ -18,26 +18,26 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 ### Changed
 
-- **Admin talosconfig:** it downloads early in the management cluster's first run, while the run goes on and after it fails. So `talosctl` can repair a stuck first install.
-- **Health:** it warns, as Setup and Administration do, that losing one Proxmox VE node can lose every backup while no bucket target is set.
+- **Admin talosconfig:** it downloads early in the management cluster's first run, also while the run goes on and after it fails. `talosctl` can then repair a stuck first install.
+- **Health:** it warns that losing one Proxmox VE node can lose every backup while no bucket target is set. Setup and Administration already did.
 - **Installer CA:** it refuses the node's own certificate given as the Proxmox VE CA, and asks for the CA that signed it.
 - **Installer cancel:** a cancel while Proxmox VE creates the container says so. The hint to remove the container shows only when one is left.
 - **Installer:** its "Detecting this node" step takes a few seconds instead of 20 to 40, since it runs its Proxmox VE commands at once.
-- **Installer:** the install log now ends with the reason when a run gives up, whether a refused check, a failed step or a cancel. Before, it listed only the commands.
+- **Installer:** the install log now ends with the reason when a run gives up. It used to list only the commands.
 - **Installer network:** it refuses an MTU above its bridge's MTU and names both values.
 - **Installer network:** it suggests the address and gateway of an Open vSwitch bridge from its internal port, as for a Linux bridge.
 - **Installer output:** notices in the plain output wrap at word boundaries to the terminal's width.
 - **Management cluster runs:** a failed run says whether a node answers with its Talos port closed or cannot be reached at all.
 - **Chart sources:** Cilium, cert-manager, kube-prometheus-stack, Loki, Alloy, Argo CD, Traefik and Kyverno install from their publishers' OCI registries. The charts are the same.
 - **Chart mirrors:** a site that mirrors their chart repositories needs mirrors of `ghcr.io` and `quay.io` instead ([Mirroring the charts](clusters.md#mirroring-the-charts)).
-- **kubectl changes:** its help in the setup says it also lists changes made through GitOps or the CLI, and that it costs about 1 GiB of log per API server.
+- **kubectl changes:** the setup's help says the list also shows changes made through GitOps or the CLI, and costs about 1 GiB of log per API server.
 - **Site CA roll:** a cluster frees its place only once it is available. One that holds its place for over an hour shows as slow and keeps its place.
 - **Site CA roll:** once available after its roll, a cluster takes no place again until the next site CA, even if it later becomes unavailable.
 
 ### Fixed
 
 - **Installer proxy:** an empty `http_proxy` in the datacenter options no longer makes the installer take the next line as the HTTP proxy.
-- **Update check:** appliances find new releases again. Since 0.5.10, kubehenge.dev published no release index, so the check failed with 404 Not Found.
+- **Update check:** appliances find new releases again. 0.5.10 published no release index on kubehenge.dev, so the check failed with 404 Not Found.
 
 ## [0.5.10] - 2026-11-29
 
