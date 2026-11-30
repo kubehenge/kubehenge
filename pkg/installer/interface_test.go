@@ -394,7 +394,7 @@ func TestDNSCautionsAreInEveryOutput(t *testing.T) {
 		if err := RunPlain(context.Background(), s, func(emit func(Event)) *Runner { return h.runner(s, emit) }, &out); err != nil {
 			t.Fatalf("%v\n%s", err, &out)
 		}
-		if !strings.Contains(out.String(), "kubehenge: "+want) || !strings.Contains(out.String(), "Dry run") {
+		if !strings.Contains(unwrapNotices(out.String()), "kubehenge: "+want) || !strings.Contains(out.String(), "Dry run") {
 			t.Errorf("the dry run lacks %q:\n%s", want, &out)
 		}
 		m := NewModel(s, nil)
@@ -947,7 +947,7 @@ func TestYesDryRunAndPlainTakeTheDefaults(t *testing.T) {
 		"Interface", "https://gone.example.org (no DNS record)", "Certificate", "made here, signed by the Proxmox VE CA",
 		"kubehenge: gone.example.org has no DNS record.", "kubehenge: Browsers warn until they trust the Proxmox VE CA. Files from CN=Corporate Root",
 	} {
-		if !strings.Contains(out.String(), want) {
+		if !strings.Contains(unwrapNotices(out.String()), want) {
 			t.Errorf("the dry run lacks %q:\n%s", want, &out)
 		}
 	}

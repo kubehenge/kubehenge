@@ -942,7 +942,7 @@ A cluster at another site can name a mirror near it in `releaseMirror` (Release 
 A chart mirror serves the charts of one repository host from an address you choose. Set one per host under Site in the setup (Chart mirrors), or `chart_repositories` in the module ([variables](install-settings.md#module-variables)).
 
 - A host that serves OCI charts (`ghcr.io`) needs an `oci://` mirror, such as `ghcr.io=oci://registry.example.org/ghcr`. The charts of `oci://ghcr.io/istio/release/charts` are then fetched from `oci://registry.example.org/ghcr/istio/release/charts`.
-- A host that serves a chart repository (`charts.jetstack.io`) needs an `https://` or `http://` one, such as `charts.jetstack.io=https://charts.example.org/jetstack`.
+- A host that serves a chart repository (`docs.tigera.io`) needs an `https://` or `http://` one, such as `docs.tigera.io=https://charts.example.org/tigera`.
 - The mirror holds the same charts under the same digests, because a re-packed chart is refused. Copy OCI charts with a tool that keeps the digest (`crane copy`, `oras cp` or `skopeo copy`) and chart archives byte for byte.
 - A mirror whose certificate the usual authorities do not sign needs its authority under Chart mirror certificate. The Add-on Provider for Helm trusts it beside the proxy's.
 - A mirror outside the proxy's exceptions is fetched through the proxy.
@@ -1134,7 +1134,7 @@ A setting that is only on or off has a switch in its row. These are Proxmox VE H
 | Nodes | Proxmox VE HA | where the management cluster has Proxmox VE HA and the storage is shared | Takes the control-plane VMs into HA or out of it ([Machines](#machines)). |
 | Nodes | HA rule labels | unless the management cluster switched them off for every cluster, or while they are on | [Machines](#machines). |
 | Nodes | Autoscaler | always | Its expander, its timing and where it runs ([Autoscaling](#autoscaling)). |
-| Nodes | Registry mirrors, Trusted CAs, Release mirror | always, the release mirror on RKE2 and k3s | Replaces every node, one at a time. A cluster without its own Trusted CAs takes the management cluster's site CA, a few clusters at a time and inside their upgrade windows ([below](#sites-with-limited-access)). |
+| Nodes | Registry mirrors, Trusted CAs, Release mirror | always, the release mirror on RKE2 and k3s | Replaces every node, one at a time. A cluster without its own Trusted CAs takes the management cluster's site CA, a few clusters at a time and inside their upgrade windows. A cluster frees its place once its rollout is complete and it is Available, and shows as slow after an hour ([below](#sites-with-limited-access)). |
 | Network | Bridge, VLAN, address families | always | Fixed for the cluster's life. |
 | Network | Pod network | always | Fixed for the cluster's life ([Pod network](#pod-network)). |
 | Network | Load balancer | always | See the list below. |
@@ -1913,18 +1913,18 @@ The table lists each add-on's namespaces, privileges and registries. A namespace
 
 | Add-on | Namespaces | Pod Security | Privileges | Registries |
 | --- | --- | --- | --- | --- |
-| Every cluster | `kube-system` | exempt | Cilium agents are privileged on the host network. kube-vip uses the host network and `NET_ADMIN`. Traefik binds host ports 80 and 443 on kubeadm and Talos. | `docker.io`, `ghcr.io`, `registry.k8s.io` |
+| Every cluster | `kube-system` | exempt | Cilium agents are privileged on the host network. kube-vip uses the host network and `NET_ADMIN`. Traefik binds host ports 80 and 443 on kubeadm and Talos. | `docker.io`, `ghcr.io`, `quay.io`, `registry.k8s.io` |
 | Calico | `calico-system`, `tigera-operator` | exempt | `calico-node` is privileged on the host network and mounts host paths. | `quay.io` |
 | Headlamp | `headlamp` | the cluster's level | none | `ghcr.io` |
 | cert-manager | `cert-manager` | the cluster's level | none | `quay.io` |
 | Monitoring | `monitoring`, `node-exporter` | exempt: `node-exporter`. The others follow the cluster's level | `node-exporter` uses the host network and PID namespace and mounts host paths. | `docker.io`, `ghcr.io`, `quay.io`, `registry.k8s.io` |
-| Logs | `logging`, `logging-node` | exempt: `logging-node`. The others follow the cluster's level | Alloy's node collectors run as root and mount host paths. | `docker.io` |
+| Logs | `logging`, `logging-node` | exempt: `logging-node`. The others follow the cluster's level | Alloy's node collectors run as root and mount host paths. | `docker.io`, `ghcr.io` |
 | Backups | `velero` | exempt | Velero's node agents mount host paths, and its backup pods run privileged. | `docker.io` |
 | Kyverno | `kyverno` | the cluster's level | none | `ghcr.io`, `reg.kyverno.io` |
 | Istio | `istio-node`, `istio-system` | exempt: `istio-node`. The others follow the cluster's level | `ztunnel` and the CNI agent are privileged on the host network and mount host paths. | `docker.io`, `ghcr.io` |
 | MetalLB | `metallb-system` | exempt | The speakers use the host network and `NET_RAW`. | `quay.io` |
 | Rancher | `cattle-fleet-local-system`, `cattle-fleet-system`, `cattle-system`, `cattle-turtles-system` | exempt | Rancher's agents and controllers run privileged. | `docker.io` |
-| Argo CD | `argocd` | the cluster's level | none | `docker.io`, `quay.io` |
+| Argo CD | `argocd` | the cluster's level | none | `docker.io`, `ghcr.io`, `quay.io` |
 
 <!-- addon-footprint:end -->
 

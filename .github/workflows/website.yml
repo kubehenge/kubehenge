@@ -130,12 +130,8 @@ jobs:
             --custom-trusted-root "$RUNNER_TEMP/sigstore/trusted_root.json"
           tar -xzf "$archive" -C "$RUNNER_TEMP" ./bin/kubehenge
           kubehenge=$RUNNER_TEMP/bin/kubehenge
-          # A build without renew prints its group's help for "renew --help" and exits 0, so the
-          # group's list of commands is what says whether it has one.
-          if ! "$kubehenge" release --help | grep -Eq '^ +renew +'; then
-            echo "::notice::$tag cannot sign its index again; the next release can."
-            exit 0
-          fi
+          # Every release since renew came in has it. A failure here must stop the deploy, as a
+          # site published without its index leaves every appliance unable to find a release.
           mkdir -p index/releases
           "$kubehenge" release renew "$latest/index.json" > index/releases/index.json
           trap 'rm -f "$RUNNER_TEMP"/release*.key' EXIT

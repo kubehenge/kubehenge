@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/charmbracelet/x/term"
 )
 
 // Env is what a run needs from the machine, built once and shared by both front ends.
@@ -83,8 +85,8 @@ func NewEnv(ctx context.Context) (*Env, error) {
 		return nil, fmt.Errorf("mkdir temp: %w", err)
 	}
 	e.Exec = &OSExec{Log: e.Log}
-	out, _ := e.Exec.Run(ctx, "pveversion")
-	if !strings.HasPrefix(strings.TrimSpace(out), "pve-manager/9.") {
+	out, _ := e.Exec.Run(ctx, "dpkg-query", "-W", "-f=${Version}", "pve-manager")
+	if !strings.HasPrefix(strings.TrimSpace(out), "9.") {
 		return nil, userErr("Kubehenge needs Proxmox VE 9", "Run it on a Proxmox VE 9 node")
 	}
 	host, _ := os.Hostname()
@@ -134,6 +136,26 @@ func (e *Env) NewRunner(s *Session, emit func(Event)) *Runner {
 	return r
 }
 
+// printNotice prints a notice after the "kubehenge: " mark, wrapped at word boundaries to the
+// terminal's width, 80 where the output is no terminal.
+func printNotice(out io.Writer, n string) {
+	const mark = "kubehenge: "
+	width := defaultWidth
+	if f, ok := out.(*os.File); ok {
+		if w, _, err := term.GetSize(f.Fd()); err == nil && w > 0 {
+			width = w
+		}
+	}
+	for i, l := range wrap(n, width-len(mark)-1) {
+		if i > 0 {
+			l = strings.Repeat(" ", len(mark)) + l
+		} else {
+			l = mark + l
+		}
+		_, _ = fmt.Fprintln(out, l)
+	}
+}
+
 // RunPlain installs with one line per step and no questions. What only a question could settle
 // is an error naming the flag that settles it.
 func RunPlain(ctx context.Context, s *Session, newRunner func(emit func(Event)) *Runner, out io.Writer) error {
@@ -145,7 +167,7 @@ func RunPlain(ctx context.Context, s *Session, newRunner func(emit func(Event)) 
 		s.Cfg.PVEEntry = "no"
 	}
 	for _, n := range append(append([]string(nil), s.Notices...), s.AllCautions()...) {
-		_, _ = fmt.Fprintln(out, "kubehenge: "+n)
+		printNotice(out, n)
 	}
 	if s.Own != nil && len(s.Own.Dropped) > 0 {
 		_, _ = fmt.Fprintln(out, "kubehenge: "+droppedNote(s.Own.Dropped))

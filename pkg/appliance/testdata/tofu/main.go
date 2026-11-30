@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -107,6 +108,11 @@ func run(dir string, args []string) int {
 			if m := passphrase.FindStringSubmatch(os.Getenv("TF_ENCRYPTION")); m != nil {
 				_ = os.WriteFile(filepath.Join(dir, "..", "state-key"), []byte(m[1]), 0o600)
 			}
+		}
+		// A targeted apply, which the first run makes for the talosconfig alone, creates only the
+		// resources it names, so none of the full apply's behaviours below.
+		if slices.ContainsFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "-target=") }) {
+			return 0
 		}
 		if err := os.WriteFile(filepath.Join(dir, "..", "mid-apply"), nil, 0o600); err != nil {
 			return 3

@@ -16,6 +16,11 @@ func TestPrintSiteStatusShowsThePlacesAndTheNode(t *testing.T) {
 		want   string
 	}{
 		"none": {nil, "", "Site CA  None\n"},
+		"a slow cluster": {
+			[]appliance.SitePlace{{Place: "Workload clusters", State: "Rolling out, slow: team-a/web"}},
+			"",
+			"Site CA, Workload clusters  Rolling out, slow: team-a/web\n",
+		},
 		"places and a node": {
 			[]appliance.SitePlace{{Place: "Appliance", State: "In use"}, {Place: "Management nodes", State: "From the next apply"}},
 			"Node 10.0.0.11 refused tuf-repo-cdn.sigstore.dev's certificate. Check the Site CA.",

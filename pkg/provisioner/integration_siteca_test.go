@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
@@ -78,6 +79,7 @@ func TestIntegrationSiteCARollRunsAsTheControllersAccount(t *testing.T) { //noli
 		}
 		// Given a minute ago, a cluster whose control plane is gone holds no place. One the controller
 		// cannot read would.
+		c.Status.Conditions = []metav1.Condition{{Type: clusterv1.ClusterAvailableCondition, Status: metav1.ConditionTrue}}
 		c.Annotations = map[string]string{SiteRollAnnotation: `{"at":"` + time.Now().Add(-time.Minute).UTC().Format(time.RFC3339) + `","generations":{"ControlPlane":1}}`}
 		if got := SiteRollSettling(ctx, controller, []clusterv1.Cluster{*c}, time.Now()); got[client.ObjectKeyFromObject(c)] {
 			t.Errorf("%s: a cluster without a control plane is settling as the controller sees it", kind)

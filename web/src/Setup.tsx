@@ -2284,7 +2284,10 @@ function AuditLogChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element 
         />{" "}
         List with their user
       </label>
-      <Info about="kubectl changes">Activity lists each change made with kubectl, with who made it.</Info>
+      <Info about="kubectl changes">
+        Changes made with kubectl, GitOps or the CLI show on Activity with who made them. Costs about 1 GiB of log per
+        API server.
+      </Info>
       <p className="hint" id={hint}>
         Needs the interface to read pod logs in kube-system.
       </p>

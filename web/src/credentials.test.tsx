@@ -30,8 +30,10 @@ describe("repair access", () => {
     await user.click(screen.getByRole("button", { name: "Download admin talosconfig" }));
     await expect(screen.findByRole("alert")).resolves.toHaveTextContent("does not open");
 
+    // Only the talosconfig is kept apart from the state, so only it downloads during a run.
     rerender(<Credentials running />);
-    expect(screen.getByRole("button", { name: "Download admin talosconfig" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Download admin kubeconfig" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Download admin talosconfig" })).toBeEnabled();
   });
 
   it("downloads nothing on Enter, which names neither credential", async () => {

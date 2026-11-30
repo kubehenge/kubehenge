@@ -64,6 +64,7 @@ func settleWorld(t *testing.T, given time.Time, control, worker rolloutState) (c
 	// The topology controller has reconciled the cluster's latest generation, which is what the
 	// cluster's own conditions can show before the control plane and the workers show anything.
 	markReconciled(&c)
+	c.Status.Conditions = append(c.Status.Conditions, metav1.Condition{Type: clusterv1.ClusterAvailableCondition, Status: metav1.ConditionTrue})
 	raw, err := json.Marshal(siteRollNote{At: given, Generations: map[string]int64{controlPlaneKey: 1, "MachineDeployment/web-md-0": 1}})
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +74,7 @@ func settleWorld(t *testing.T, given time.Time, control, worker rolloutState) (c
 	scheme.AddKnownTypeWithName(siteControlGVK, &unstructured.Unstructured{})
 	mapper := meta.NewDefaultRESTMapper([]schema.GroupVersion{siteControlGVK.GroupVersion()})
 	mapper.Add(siteControlGVK, meta.RESTScopeNamespace)
-	kube := fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(mapper).
+	kube := fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(mapper).WithStatusSubresource(&clusterv1.Cluster{}).
 		WithObjects(&c, controlPlaneIn(&c, control), workers(&c, worker)).Build()
 	return kube, c
 }
@@ -113,6 +114,7 @@ func TestSiteRollSettlingHoldsAClusterWhoseObjectsCannotBeReadForTheSettleTimeAl
 	c := siteCluster("web")
 	c.Spec.ControlPlaneRef = clusterv1.ContractVersionedObjectReference{APIGroup: siteControlGVK.Group, Kind: siteControlGVK.Kind, Name: "web-cp"}
 	c.Annotations = map[string]string{SiteRollAnnotation: `{"at":"2026-11-18T12:00:00Z","generations":{"ControlPlane":1}}`}
+	c.Status.Conditions = append(c.Status.Conditions, metav1.Condition{Type: clusterv1.ClusterAvailableCondition, Status: metav1.ConditionTrue})
 	// The kind is not mapped, so the control plane cannot be read.
 	kube := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(&c).Build()
 	if got := SiteRollSettling(t.Context(), kube, []clusterv1.Cluster{c}, siteNow.Add(time.Minute)); !got[client.ObjectKeyFromObject(&c)] {
@@ -745,5 +747,199 @@ func TestADamagedSiteCAIsReportedOnEveryClusterAndChangesNoClustersSiteCA(t *tes
 	live := reconcileFor(t, kube, "fresh")
 	if cond := meta.FindStatusCondition(live.Status.Conditions, SiteCACondition); cond != nil || appliedSiteCA(live) != r.SiteCA {
 		t.Errorf("once fixed: condition %+v, site CA given %v, want the report gone and the site CA given", cond, appliedSiteCA(live) == r.SiteCA)
+	}
+}
+
+// setAvailable sets the Available condition of web in kube, and returns it as read back.
+func setAvailable(t *testing.T, kube client.Client, status metav1.ConditionStatus) clusterv1.Cluster {
+	t.Helper()
+	c := reconcileFor(t, kube, "web")
+	meta.SetStatusCondition(&c.Status.Conditions, metav1.Condition{Type: clusterv1.ClusterAvailableCondition, Status: status, Reason: "Test"})
+	if err := kube.Status().Update(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	return *reconcileFor(t, kube, "web")
+}
+
+// rollPlanOf plans the roll of "new" over web, with the next cluster waiting to be given it, one place.
+func rollPlanOf(ctx context.Context, kube client.Client, from *clusterv1.Cluster, now time.Time) SiteRollPlan {
+	next := siteCluster("z-next")
+	web := *from.DeepCopy()
+	// web already runs the site CA, so only z-next is up for it.
+	web.Spec.Topology.Variables = append(slices.Clone(web.Spec.Topology.Variables), jsonVar(SiteCAsVariable, `["new"]`))
+	clusters := []clusterv1.Cluster{web, next}
+	return PlanSiteRoll("new", SiteRollClusters(clusters, siteClassNamespace, SiteRollSettling(ctx, kube, clusters, now)), 1, now)
+}
+
+func TestSiteCAPlaceStaysTakenUntilTheClusterIsAvailable(t *testing.T) {
+	t.Parallel()
+	done := rolloutState{Generation: 2, Observed: 2, UpToDate: 3, Desired: 3}
+	kube, _ := settleWorld(t, siteNow, done, done)
+	web := setAvailable(t, kube, metav1.ConditionFalse)
+	if plan := rollPlanOf(t.Context(), kube, &web, siteNow); len(plan.Now) != 0 || !slices.Equal(plan.Waiting, keys("z-next")) {
+		t.Errorf("rollout done, not available: plan = %+v, want z-next to wait", plan)
+	}
+	web = setAvailable(t, kube, metav1.ConditionTrue)
+	if plan := rollPlanOf(t.Context(), kube, &web, siteNow); !slices.Equal(plan.Now, keys("z-next")) {
+		t.Errorf("available: plan = %+v, want z-next given the site CA", plan)
+	}
+}
+
+func TestPausedClusterThatIsNotAvailableFreesItsPlace(t *testing.T) {
+	t.Parallel()
+	done := rolloutState{Generation: 2, Observed: 2, UpToDate: 3, Desired: 3}
+	kube, _ := settleWorld(t, siteNow, done, done)
+	web := setAvailable(t, kube, metav1.ConditionFalse)
+	web.Spec.Paused = new(true)
+	if plan := rollPlanOf(t.Context(), kube, &web, siteNow); !slices.Equal(plan.Now, keys("z-next")) {
+		t.Errorf("paused, not available: plan = %+v, want z-next given the site CA", plan)
+	}
+}
+
+func TestSiteRollPlanIsTheSameAfterAControllerRestart(t *testing.T) {
+	t.Parallel()
+	done := rolloutState{Generation: 2, Observed: 2, UpToDate: 3, Desired: 3}
+	kube, _ := settleWorld(t, siteNow, done, done)
+	setAvailable(t, kube, metav1.ConditionFalse)
+	plan := func() SiteRollPlan {
+		r := &Reconciler{Client: kube, Reader: kube, ClassNamespace: siteClassNamespace, SiteCA: siteCAPEM, Now: func() time.Time { return siteNow }}
+		p, err := r.planSiteRoll(t.Context(), siteNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	before, after := plan(), plan()
+	if before.Rolling != 1 || fmt.Sprint(before) != fmt.Sprint(after) {
+		t.Errorf("plan before %+v, after a restart %+v, want the same with web holding its place", before, after)
+	}
+}
+
+func TestClusterOverAnHourIsSlowAndKeepsItsPlace(t *testing.T) {
+	t.Parallel()
+	done := rolloutState{Generation: 2, Observed: 2, UpToDate: 3, Desired: 3}
+	for name, tc := range map[string]struct {
+		age  time.Duration
+		slow bool
+	}{"under the hour": {59 * time.Minute, false}, "over the hour": {61 * time.Minute, true}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			kube, _ := settleWorld(t, siteNow.Add(-tc.age), done, done)
+			live := reconcileFor(t, kube, "web")
+			live.Spec.Topology.Variables = append(live.Spec.Topology.Variables, jsonVar(SiteCAsVariable, siteCAJSON(t)))
+			if err := kube.Update(t.Context(), live); err != nil {
+				t.Fatal(err)
+			}
+			web := setAvailable(t, kube, metav1.ConditionFalse)
+			settling := SiteRollSettling(t.Context(), kube, []clusterv1.Cluster{web}, siteNow)
+			if got := SiteRollSlow([]clusterv1.Cluster{web}, settling, siteNow); (len(got) == 1) != tc.slow {
+				t.Errorf("slow = %v, want %v", got, tc.slow)
+			}
+			if plan := rollPlanOf(t.Context(), kube, &web, siteNow); plan.Rolling != 1 || len(plan.Now) != 0 {
+				t.Errorf("plan = %+v, want the place held whatever the age", plan)
+			}
+			r := &Reconciler{Client: kube, Reader: kube, ClassNamespace: siteClassNamespace, SiteCA: siteCAPEM, Now: func() time.Time { return siteNow }}
+			if _, err := r.rollSiteCA(t.Context(), &web); err != nil {
+				t.Fatal(err)
+			}
+			cond := meta.FindStatusCondition(reconcileFor(t, kube, "web").Status.Conditions, SiteRollCondition)
+			if tc.slow != (cond != nil && cond.Reason == SiteCARollSlowReason) {
+				t.Errorf("condition = %+v, want slow = %v", cond, tc.slow)
+			}
+			if tc.slow && !strings.Contains(cond.Message, "over an hour") {
+				t.Errorf("message = %q", cond.Message)
+			}
+		})
+	}
+}
+
+func siteCAJSON(t *testing.T) string {
+	t.Helper()
+	raw, err := json.Marshal([]string{siteCAPEM})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// rolledWeb is settleWorld's web cluster with its rollout done and running the site CA, available
+// as given, and a reconciler for it.
+func rolledWeb(t *testing.T, available metav1.ConditionStatus) (client.Client, *Reconciler) {
+	t.Helper()
+	done := rolloutState{Generation: 2, Observed: 2, UpToDate: 3, Desired: 3}
+	kube, _ := settleWorld(t, siteNow, done, done)
+	live := reconcileFor(t, kube, "web")
+	live.Spec.Topology.Variables = append(live.Spec.Topology.Variables, jsonVar(SiteCAsVariable, siteCAJSON(t)))
+	if err := kube.Update(t.Context(), live); err != nil {
+		t.Fatal(err)
+	}
+	setAvailable(t, kube, available)
+	return kube, &Reconciler{Client: kube, Reader: kube, ClassNamespace: siteClassNamespace, SiteCA: siteCAPEM, Now: func() time.Time { return siteNow }}
+}
+
+// settledNote reads whether web's note is marked settled.
+func settledNote(t *testing.T, kube client.Client) bool {
+	t.Helper()
+	var note siteRollNote
+	if err := json.Unmarshal([]byte(reconcileFor(t, kube, "web").Annotations[SiteRollAnnotation]), &note); err != nil {
+		t.Fatal(err)
+	}
+	return note.Settled != nil
+}
+
+func TestSiteCARollIsMarkedSettledOnceAvailableAndStaysSettled(t *testing.T) {
+	t.Parallel()
+	kube, r := rolledWeb(t, metav1.ConditionFalse)
+	web := *reconcileFor(t, kube, "web")
+	if _, err := r.rollSiteCA(t.Context(), &web); err != nil {
+		t.Fatal(err)
+	}
+	if settledNote(t, kube) {
+		t.Fatal("rollout done, not available: note marked settled, want it holding its place")
+	}
+	web = setAvailable(t, kube, metav1.ConditionTrue)
+	if _, err := r.rollSiteCA(t.Context(), &web); err != nil {
+		t.Fatal(err)
+	}
+	if !settledNote(t, kube) {
+		t.Fatal("available: note not marked settled")
+	}
+	// Weeks later a node is down. A fresh reconciler, as after a restart, reads the same note.
+	later := siteNow.Add(30 * 24 * time.Hour)
+	web = setAvailable(t, kube, metav1.ConditionFalse)
+	restarted := &Reconciler{Client: kube, Reader: kube, ClassNamespace: siteClassNamespace, SiteCA: siteCAPEM, Now: func() time.Time { return later }}
+	one := []clusterv1.Cluster{web}
+	settling := SiteRollSettling(t.Context(), kube, one, later)
+	if settling[client.ObjectKeyFromObject(&web)] || len(SiteRollSlow(one, settling, later)) != 0 {
+		t.Errorf("settled, then unavailable: settling %v, want no place held and not slow", settling)
+	}
+	planned := *web.DeepCopy()
+	planned.Spec.Topology.Variables = slices.DeleteFunc(planned.Spec.Topology.Variables, func(v clusterv1.ClusterVariable) bool { return v.Name == SiteCAsVariable })
+	if plan := rollPlanOf(t.Context(), kube, &planned, later); !slices.Equal(plan.Now, keys("z-next")) {
+		t.Errorf("settled, then unavailable: plan = %+v, want z-next given the site CA", plan)
+	}
+	if _, err := restarted.rollSiteCA(t.Context(), &web); err != nil {
+		t.Fatal(err)
+	}
+	if cond := meta.FindStatusCondition(reconcileFor(t, kube, "web").Status.Conditions, SiteRollCondition); cond != nil {
+		t.Errorf("settled, then unavailable: condition %+v, want none", cond)
+	}
+}
+
+func TestANewSiteCAWritesANoteWithoutTheSettledMark(t *testing.T) {
+	t.Parallel()
+	kube, r := rolledWeb(t, metav1.ConditionTrue)
+	web := *reconcileFor(t, kube, "web")
+	if _, err := r.rollSiteCA(t.Context(), &web); err != nil {
+		t.Fatal(err)
+	}
+	if !settledNote(t, kube) {
+		t.Fatal("available: note not marked settled")
+	}
+	if err := r.giveSiteCA(t.Context(), client.ObjectKeyFromObject(&web), "new"); err != nil {
+		t.Fatal(err)
+	}
+	if settledNote(t, kube) {
+		t.Error("new site CA: note still marked settled, want a fresh roll")
 	}
 }

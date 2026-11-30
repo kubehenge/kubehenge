@@ -340,6 +340,14 @@ func (a *Appliance) Credential(ctx context.Context, passphrase, name string) ([]
 	if err != nil {
 		return nil, err
 	}
+	// Until the first install has succeeded the state gives no talosconfig while a run holds it or
+	// after one that failed, and the copy the first run kept does. Later runs read the current state,
+	// since the copy is the first install's.
+	if name == talosconfigName && !a.Ready() {
+		if talosconfig, found, err := a.keptTalosconfig(key); found {
+			return talosconfig, err
+		}
+	}
 	return a.stateCredential(ctx, key, name)
 }
 
@@ -447,7 +455,7 @@ func (a *Appliance) removalEnv(ctx context.Context, j *Job, passphrase string, t
 // latest backups stays for the removed cluster alone (forgetRemovedWithCopy deletes it).
 func (a *Appliance) forgetRemoved() error {
 	for _, name := range []string{
-		a.KubeconfigPath(), a.TokenPath(), filepath.Join(a.workdir(), "terraform.tfstate"), filepath.Join(a.workdir(), "terraform.tfstate.backup"), a.appliedPath(), a.etcdStartsPath(),
+		a.KubeconfigPath(), a.TokenPath(), filepath.Join(a.workdir(), "terraform.tfstate"), filepath.Join(a.workdir(), "terraform.tfstate.backup"), a.appliedPath(), a.etcdStartsPath(), a.talosconfigCopyPath(),
 		a.etcdBackupFile("volume.json"), a.etcdBackupFile("volume-status.json"), a.etcdBackupFile(volumeTalosconfig),
 	} {
 		if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {

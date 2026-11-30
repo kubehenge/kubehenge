@@ -166,7 +166,7 @@ locals {
     "ControlPlaneProvider/talos" = "ghcr.io/kubehenge/cluster-api-control-plane-provider-talos:v0.6.0@sha256:fdd30ae41424e6f36b30c5aa4ab13f46bf159050b365ed2d0194c053523c7bd2"
   }
 
-  # capmox v0.9.2 lacks six fixes, which scripts/capmox-patches adds to the
+  # capmox v0.9.2 lacks nine fixes, which scripts/capmox-patches adds to the
   # release. A failed clone forgets its VM ID. Kept while the ID stays free, the machine keeps
   # looking for a VM that was never made, and never clones again. A clone's VM ID is stored before the clone starts. The
   # spec and the status are written apart, so a spec write that failed after the clone left its task

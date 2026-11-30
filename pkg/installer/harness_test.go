@@ -45,10 +45,15 @@ type fakeExec struct {
 	calls []string
 	// pushed holds what each pct push sent, by its path in the container.
 	pushed map[string][]byte
+	// hook, when set, sees each command before it is matched.
+	hook func(cmd string)
 }
 
 func (f *fakeExec) Run(ctx context.Context, name string, args ...string) (string, error) {
 	cmd := strings.Join(append([]string{name}, args...), " ")
+	if f.hook != nil {
+		f.hook(cmd)
+	}
 	f.mu.Lock()
 	f.calls = append(f.calls, cmd)
 	if name == "pct" && len(args) >= 4 && args[0] == "push" {
@@ -374,6 +379,16 @@ func newHarness(t *testing.T, o opts) *harness { //nolint:gocritic // tests pass
 		},
 	}
 	return h
+}
+
+// holdAfterDestroy makes the container still hold its id once a destroy was tried, as one that
+// could not be removed does.
+func (h *harness) holdAfterDestroy() {
+	h.exec.hook = func(cmd string) {
+		if strings.HasPrefix(cmd, "pct destroy") {
+			h.exec.fail("pvesh get /cluster/nextid --vmid 100", 2)
+		}
+	}
 }
 
 func (h *harness) session(cfg Config) *Session { //nolint:gocritic // tests pass a Config literal.

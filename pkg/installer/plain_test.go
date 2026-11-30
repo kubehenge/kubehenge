@@ -111,6 +111,7 @@ func TestPlainRefusedRemovalNamesTheContainer(t *testing.T) {
 	h := newHarness(t, opts{dhcp: true})
 	h.exec.fail("pct start 100", 1)
 	h.exec.failWith("pct destroy 100", "unable to destroy")
+	h.holdAfterDestroy()
 	out, _ := plainOn(t, h, Config{IP: "dhcp", PVEEntry: "no"})
 	if !strings.Contains(out, "kubehenge: container 100 could not be removed. Remove it with: pct destroy 100 --purge\n") {
 		t.Fatalf("the refused removal is not said:\n%s", out)

@@ -23,6 +23,8 @@ type siteCARoll struct {
 	Waiting  int `json:"waiting"`
 	// Opens is when the first waiting window opens.
 	Opens *time.Time `json:"opens,omitempty"`
+	// Slow names the clusters that have held their place for over an hour.
+	Slow []string `json:"slow,omitempty"`
 }
 
 // siteCARollOf plans the rollout of the site CA ca over the clusters, settling being the clusters
@@ -37,6 +39,9 @@ func siteCARollOf(ca, zone, classNamespace string, clusters []clusterv1.Cluster,
 	}
 	plan := provisioner.PlanSiteRoll(strings.TrimSpace(ca), rolls, provisioner.SiteRollLimit, now)
 	out := siteCARoll{Inherits: plan.Inherits, Now: len(plan.Now), Windows: len(plan.Windows), Waiting: len(plan.Waiting)}
+	for _, k := range provisioner.SiteRollSlow(clusters, settling, now) {
+		out.Slow = append(out.Slow, k.String())
+	}
 	for _, w := range plan.Windows {
 		if out.Opens == nil || w.Opens.Before(*out.Opens) {
 			opens := w.Opens.UTC()
@@ -74,6 +79,9 @@ func withWorkloadPlace(places []appliance.SitePlace, roll siteCARoll) []applianc
 	state := appliance.SiteInUse
 	if roll.Now+roll.Windows+roll.Waiting > 0 {
 		state = "Rolling out"
+	}
+	if len(roll.Slow) > 0 {
+		state = "Rolling out, slow: " + strings.Join(roll.Slow, ", ")
 	}
 	return append(places, appliance.SitePlace{Place: "Workload clusters", State: state})
 }

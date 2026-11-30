@@ -69,3 +69,131 @@ index 5eecae7..5f0743e 100644
  }
 
  // Test ReconcileInflightTask on task failure switch case clears timed out task.
+diff --git a/internal/service/vmservice/clone_task_failed_test.go b/internal/service/vmservice/clone_task_failed_test.go
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/internal/service/vmservice/clone_task_failed_test.go
+@@ -0,0 +1,122 @@
++/*
++Copyright 2023-2026 IONOS Cloud.
++
++Licensed under the Apache License, Version 2.0 (the "License");
++you may not use this file except in compliance with the License.
++You may obtain a copy of the License at
++
++	http://www.apache.org/licenses/LICENSE-2.0
++
++Unless required by applicable law or agreed to in writing, software
++distributed under the License is distributed on an "AS IS" BASIS,
++WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++See the License for the specific language governing permissions and
++limitations under the License.
++*/
++package vmservice
++
++import (
++	"context"
++	"errors"
++	"testing"
++	"time"
++
++	lutherproxmox "github.com/luthermonson/go-proxmox"
++	"github.com/stretchr/testify/mock"
++	"github.com/stretchr/testify/require"
++	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
++	"sigs.k8s.io/controller-runtime/pkg/client"
++
++	"github.com/ionos-cloud/cluster-api-provider-proxmox/pkg/proxmox"
++	"github.com/ionos-cloud/cluster-api-provider-proxmox/pkg/proxmox/proxmoxtest"
++	"github.com/ionos-cloud/cluster-api-provider-proxmox/pkg/scope"
++)
++
++// failCloneTask has a clone of template 123 under vmID be accepted and its task then fail, as
++// Proxmox VE reports a clone that stopped with an error. Proxmox VE leaves no VM under the ID.
++func failCloneTask(proxmoxClient *proxmoxtest.MockClient, vmID int64) {
++	upid := "UPID:node1:00009B1C:00B5A531:6AEFD6D1:qmclone:123:root@pam:failed"
++	task := &lutherproxmox.Task{UPID: lutherproxmox.UPID(upid), Type: "qmclone", IsFailed: true, IsCompleted: true, Status: "stopped", ExitStatus: "clone failed"}
++	proxmoxClient.EXPECT().GetTask(mock.Anything, upid).Return(task, nil).Maybe()
++	proxmoxClient.EXPECT().CloneVM(mock.Anything, 123, cloneTo(int(vmID))).
++		Return(proxmox.VMCloneResponse{NewID: vmID, Task: task}, nil).Once()
++}
++
++// reconcileUntilCloneTaskFailed runs the reconcile that clones and the one that sees the task fail,
++// then lets the retry delay pass, so that the next reconcile starts from a machine whose failed
++// task is dropped.
++func reconcileUntilCloneTaskFailed(t *testing.T, machineScope *scope.MachineScope, kubeClient client.Client) {
++	t.Helper()
++	require.Equal(t, []error{nil, nil}, reconcileRounds(t, machineScope, kubeClient, 2))
++	stored := storedMachine(t, machineScope, kubeClient)
++	require.NotNil(t, stored.Status.RetryAfter, "the failed task is waiting out its retry delay")
++	stored.Status.RetryAfter = &metav1.Time{Time: time.Now().Add(-time.Second)}
++	require.NoError(t, kubeClient.Status().Update(context.Background(), stored))
++	require.Equal(t, []error{nil}, reconcileRounds(t, machineScope, kubeClient, 1))
++	require.Nil(t, storedMachine(t, machineScope, kubeClient).Status.TaskRef, "the failed task is dropped")
++}
++
++// reconcileUntilCloned reconciles until the machine has its VM, as the controller does on its
++// requeues. Which reconcile finds the first ID unusable, and whether it reports an error on the way,
++// is of no interest: the machine must get a VM within a few rounds.
++func reconcileUntilCloned(t *testing.T, machineScope *scope.MachineScope, kubeClient client.Client) {
++	t.Helper()
++	for range 8 {
++		_ = reconcileRounds(t, machineScope, kubeClient, 1)
++		if storedMachine(t, machineScope, kubeClient).Spec.ProviderID != "" {
++			return
++		}
++	}
++}
++
++// requireMachineHoldsVM asserts that the machine holds its clone under vmID. The condition is not
++// asserted: it is how the failed clone was reported, which this test is not about.
++func requireMachineHoldsVM(t *testing.T, machineScope *scope.MachineScope, kubeClient client.Client, vmID int64) {
++	t.Helper()
++	stored := storedMachine(t, machineScope, kubeClient)
++	require.Equal(t, vmID, stored.GetVirtualMachineID())
++	require.NotEmpty(t, stored.Spec.ProviderID, "the VM was found")
++	require.Nil(t, stored.Status.TaskRef)
++}
++
++// A clone that fails on an ID nobody else holds is cloned again under a new ID, and no VM is
++// destroyed on the way: none was made.
++func TestEnsureVirtualMachine_CloneTaskFailed_FreeID_ClonesUnderNewID(t *testing.T) {
++	machineScope, proxmoxClient, kubeClient := setupReconcilerTest(t)
++
++	proxmoxClient.EXPECT().NextVMID(mock.Anything).Return(int64(107), nil).Once()
++	failCloneTask(proxmoxClient, 107)
++	proxmoxClient.EXPECT().GetVM(mock.Anything, mock.Anything, int64(107)).Return(nil, errors.New("vm 107 not found")).Maybe()
++	proxmoxClient.EXPECT().FindVMResource(mock.Anything, uint64(107)).Return(nil, errors.New("unable to find VM with ID 107 on any of the nodes")).Maybe()
++	proxmoxClient.EXPECT().CheckID(mock.Anything, int64(107)).Return(true, nil).Maybe()
++	proxmoxClient.EXPECT().NextVMID(mock.Anything).Return(int64(108), nil).Once()
++	expectClone(proxmoxClient, 108)
++
++	reconcileUntilCloneTaskFailed(t, machineScope, kubeClient)
++	reconcileUntilCloned(t, machineScope, kubeClient)
++
++	requireMachineHoldsVM(t, machineScope, kubeClient, 108)
++	proxmoxClient.AssertNotCalled(t, "DeleteVM", mock.Anything, mock.Anything, mock.Anything)
++}
++
++// A clone that fails because another VM took its ID is cloned again under a new ID, and the other
++// VM is neither adopted nor destroyed.
++func TestEnsureVirtualMachine_CloneTaskFailed_TakenID_ClonesUnderNewID(t *testing.T) {
++	machineScope, proxmoxClient, kubeClient := setupReconcilerTest(t)
++	other := newStoppedVM()
++	other.Name = "other-machine"
++	other.VMID = 107
++
++	proxmoxClient.EXPECT().NextVMID(mock.Anything).Return(int64(107), nil).Once()
++	failCloneTask(proxmoxClient, 107)
++	proxmoxClient.EXPECT().CheckID(mock.Anything, int64(107)).Return(false, nil).Maybe()
++	proxmoxClient.EXPECT().GetVM(mock.Anything, mock.Anything, int64(107)).Return(other, nil).Maybe()
++	proxmoxClient.EXPECT().NextVMID(mock.Anything).Return(int64(108), nil).Once()
++	expectClone(proxmoxClient, 108)
++
++	reconcileUntilCloneTaskFailed(t, machineScope, kubeClient)
++	reconcileUntilCloned(t, machineScope, kubeClient)
++
++	requireMachineHoldsVM(t, machineScope, kubeClient, 108)
++	proxmoxClient.AssertNotCalled(t, "DeleteVM", mock.Anything, mock.Anything, mock.Anything)
++}

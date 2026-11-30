@@ -55,12 +55,12 @@ func TestBlockedLine(t *testing.T) {
 		not    []string
 	}{
 		"up":                     {how: reachedUp, want: nil},
-		"refused":                {how: reachedRefused, arp: neighbourSilent, status: "running", want: []string{"10.0.0.11 refused a connection on port 50000"}, not: []string{"ARP", isolated}},
-		"no route, no ARP, runs": {how: reachedNoRoute, arp: neighbourSilent, status: "running", want: []string{"no route to host", "Nothing answers ARP", "reports its VM running", isolated}},
+		"refused":                {how: reachedRefused, arp: neighbourSilent, status: "running", want: []string{"10.0.0.11 answers, but port 50000 is closed"}, not: []string{"ARP", isolated, "cannot be reached"}},
+		"no route, no ARP, runs": {how: reachedNoRoute, arp: neighbourSilent, status: "running", want: []string{"cannot be reached at all (no route to host", "Nothing answers ARP", "reports its VM running", isolated}},
 		"no route, VM unknown":   {how: reachedNoRoute, arp: neighbourSilent, want: []string{"Nothing answers ARP"}, not: []string{"VM running", isolated}},
 		"no route, ARP unknown":  {how: reachedNoRoute, status: "running", want: []string{"no route to host"}, not: []string{"ARP", isolated}},
 		"no route, ARP answered": {how: reachedNoRoute, arp: neighbourAnswered, status: "running", want: []string{"no route to host"}, not: []string{"ARP", isolated}},
-		"timeout":                {how: reachedTimeout, want: []string{"no answer on port 50000 within 3 seconds"}, not: []string{isolated}},
+		"timeout":                {how: reachedTimeout, want: []string{"cannot be reached at all (no answer on port 50000 within 3 seconds"}, not: []string{isolated}},
 		"other":                  {how: reachedOther, want: []string{"could not connect on port 50000: boom"}, not: []string{isolated}},
 	} {
 		got := blockedLine("10.0.0.11", c.how, errors.New("boom"), c.arp, c.status)
@@ -126,8 +126,8 @@ func TestAFailedRunNamesEachNodeThatDoesNotAnswer(t *testing.T) {
 		return map[string]string{"kubehenge-cp-1": "running"}
 	}
 	lines := explained(t, a, "dial tcp 10.0.0.12:50000: connect: no route to host")
-	if len(lines) != 2 || !strings.HasPrefix(lines[0], "Node 10.0.0.12: no route to host") || !strings.Contains(lines[0], "isolation between VMs") ||
-		!strings.HasPrefix(lines[1], "Node 10.0.0.13 refused") {
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], "Node 10.0.0.12: cannot be reached at all") || !strings.Contains(lines[0], "isolation between VMs") ||
+		!strings.HasPrefix(lines[1], "Node 10.0.0.13 answers, but port 50000 is closed") {
 		t.Errorf("lines %q", lines)
 	}
 }

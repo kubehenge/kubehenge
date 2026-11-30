@@ -41,6 +41,8 @@ func readTofuConfig(t *testing.T) tofuConfig {
 			switch m[1] {
 			case "resource":
 				c.resources[m[2]+"."+m[3]] = true
+			case "data":
+				c.resources["data."+m[2]+"."+m[3]] = true
 			case "module":
 				c.modules[m[2]] = true
 			case "variable":

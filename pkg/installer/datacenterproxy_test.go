@@ -1,0 +1,63 @@
+package installer
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+// A datacenter without an http_proxy line, or with the line commented out, leaves the downloads
+// direct. It sets the proxy variables, so it does not run in parallel.
+func TestDatacenterOptionsWithoutAProxyLeaveDownloadsDirect(t *testing.T) {
+	t.Setenv("https_proxy", "")
+	t.Setenv("HTTPS_PROXY", "")
+	t.Setenv("http_proxy", "")
+	for name, data := range map[string]string{
+		"empty":        "",
+		"other keys":   "keyboard: de\nlanguage: en\n",
+		"commented":    "#http_proxy: http://proxy.example.org:3128\n",
+		"not the key":  "console: html5\nx_http_proxy: http://proxy.example.org:3128\n",
+		"empty value":  "http_proxy:\nkeyboard: de\n",
+		"blank value":  "http_proxy:   \n",
+		"own the line": "keyboard: de\nhttp_proxy: http://proxy.example.org:3128\nconsole: html5\n",
+	} {
+		want := ""
+		if name == "own the line" {
+			want = "http://proxy.example.org:3128"
+		}
+		if got := DatacenterProxy([]byte(data)); got != want {
+			t.Errorf("%s: got %q, want %q", name, got, want)
+		}
+	}
+}
+
+// The fetcher of an installer on a datacenter with a proxy sends its requests to that proxy, and
+// one on a datacenter without sends them straight to the host.
+func TestFetcherFollowsTheDatacenterProxy(t *testing.T) {
+	var via string
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		via = r.URL.Host
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer proxy.Close()
+	t.Setenv("http_proxy", "")
+	t.Setenv("HTTP_PROXY", "")
+	t.Setenv("https_proxy", "")
+	t.Setenv("HTTPS_PROXY", "")
+
+	f := NewFetcher(proxy.URL)
+	resp, err := f.Client.Get("http://releases.example.invalid/kubehenge.tar.gz") //nolint:noctx // a test of the transport's route.
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if via != "releases.example.invalid" {
+		t.Errorf("the proxy was asked for %q", via)
+	}
+
+	direct := NewFetcher("")
+	if resp, err := direct.Client.Get("http://releases.example.invalid/kubehenge.tar.gz"); err == nil { //nolint:noctx // as above.
+		_ = resp.Body.Close()
+		t.Error("a fetcher without a proxy reached a host that does not exist")
+	}
+}

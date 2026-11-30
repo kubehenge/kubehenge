@@ -82,6 +82,39 @@ check_topology_and_tls() {
     done
 }
 
+# claim_bound: the backup volume's claim is bound. Sets seen to its phase.
+claim_bound() {
+    seen=$(kubectl -n kubehenge-system get pvc kubehenge-backups -o jsonpath='{.status.phase}' 2>&1)
+    [ "${seen}" = Bound ]
+}
+
+# backup_store_ready: the store behind the backup volume has a ready pod.
+backup_store_ready() {
+    kubectl -n kubehenge-system get deployment kubehenge-backup-store -o json |
+        jq -e '(.status.readyReplicas // 0) >= 1' > /dev/null
+}
+
+# nodes_labelled_for_zones: every node carries the CSI plugin's region and a zone. The controller
+# sets the labels each minute.
+nodes_labelled_for_zones() {
+    kubectl get nodes -o json | jq -e '.items | length > 0 and all(.[];
+        .metadata.labels["topology.kubernetes.io/region"] == "kubehenge" and (.metadata.labels["topology.kubernetes.io/zone"] // "") != "")' > /dev/null
+}
+
+# check_backup_volume: the volume the module made for the management cluster's backups is bound,
+# its store is up where its disk can stay attached (on a node's own storage it sleeps between
+# backups) and the nodes carry the topology labels the volume's placement needs.
+check_backup_volume() {
+    until_true 300 "the claim kubehenge-system/kubehenge-backups bound" claim_bound
+    idle=$(kubectl -n kubehenge-system get deployment kubehenge-backup-store -o jsonpath='{.metadata.annotations.kubehenge\.dev/idle-replicas}')
+    case "${idle}" in
+        1) until_true 600 "the backup volume's store ready" backup_store_ready ;;
+        0) echo "the backup volume's store sleeps between backups, on a node's own storage" ;;
+        *) fail "the backup volume's store has no idle replicas, but '${idle}'" ;;
+    esac
+    until_true 300 "every node labelled with the plugin's region and a zone" nodes_labelled_for_zones
+}
+
 check_kubehenge() {
     kubectl -n kubehenge-system rollout status deployment/kubehenge-controller --timeout=10m
     # Cluster API reached the controller's lifecycle hook and knows what it serves.

@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
@@ -74,6 +75,8 @@ type Facts struct {
 	SuggestedCheck   AddrCheck
 	Candidates       []APICandidate
 	Members          []Member
+	// Quorate is what Quorate answered while detecting.
+	Quorate bool
 	// TemplateTight holds the storages that take templates but have under 200 MiB free.
 	TemplateTight []Storage
 	// TemplateShort is set when TemplateStorages are all short of room, the one with the most free first.
@@ -240,15 +243,54 @@ func (n *Node) Quorate(ctx context.Context) bool {
 	return strings.TrimSpace(out) == "" && errors.Is(statErr, os.ErrNotExist)
 }
 
-// Detect gathers the facts the questions rest on. It changes nothing.
+// parallel runs the functions at once and returns when all have. Each writes only its own results, and
+// each command in them ends with the context.
+func parallel(fns ...func()) {
+	var wg sync.WaitGroup
+	for _, fn := range fns {
+		wg.Go(fn)
+	}
+	wg.Wait()
+}
+
+// Detect gathers the facts the questions rest on. It changes nothing. Every Proxmox VE command costs
+// seconds of start-up, so the ones that need no answer of another run at once.
 func (n *Node) Detect(ctx context.Context, cfg *Config) (*Facts, error) {
 	f := &Facts{Node: n.Hostname}
-	if out, err := n.run(ctx, "hostname", "-f"); err == nil {
-		f.FQDN = strings.ToLower(strings.TrimSpace(out))
-	}
-	f.Networks = n.networks(ctx)
+	var (
+		fqdn                    string
+		networks                []Network
+		gw, dev                 string
+		nextID                  string
+		existing                []Appliance
+		members                 []Member
+		quorate                 bool
+		rootStorages, rootShort []Storage
+		roomy, tight            []Storage
+		rootErr, templateErr    error
+	)
+	parallel(
+		func() {
+			if out, err := n.run(ctx, "hostname", "-f"); err == nil {
+				fqdn = strings.ToLower(strings.TrimSpace(out))
+			}
+		},
+		func() { networks = n.networks(ctx) },
+		func() { gw, dev = n.defaultRoute(ctx) },
+		func() { rootStorages, rootShort, rootErr = n.Storages(ctx, "rootdir", rootDiskKiB) },
+		func() { roomy, tight, templateErr = n.Storages(ctx, "vztmpl", templateKiB) },
+		func() {
+			if out, err := n.run(ctx, "pvesh", "get", "/cluster/nextid"); err == nil {
+				nextID = strings.Trim(strings.TrimSpace(out), `"`)
+			}
+		},
+		func() { existing = n.ApplianceContainers(ctx) },
+		func() { members = n.clusterAddresses(ctx) },
+		func() { quorate = n.Quorate(ctx) },
+	)
+	f.FQDN = fqdn
+	f.Networks = networks
 	f.Bridges = networkNames(f.Networks)
-	gw, dev := n.defaultRoute(ctx)
 	f.RouteGateway = gw
 	f.DefaultBridge = pickDefaultBridge(f.Bridges, dev)
 	if bridge, tag := vlanOfDevice(f.Bridges, dev); bridge != "" {
@@ -259,15 +301,13 @@ func (n *Node) Detect(ctx context.Context, cfg *Config) (*Facts, error) {
 	}
 	f.DNS, f.LoopbackDNSOnly = n.resolvers()
 	f.TimeServers = n.timeServers()
-	var err error
-	if f.RootStorages, _, err = n.Storages(ctx, "rootdir", rootDiskKiB); err != nil {
-		return nil, fmt.Errorf("listing storages: %w", err)
+	if rootErr != nil {
+		return nil, fmt.Errorf("listing storages: %w", rootErr)
 	}
-	_, short, _ := n.Storages(ctx, "rootdir", rootDiskKiB)
-	f.ShortRoot = shortText(short)
-	roomy, tight, err := n.Storages(ctx, "vztmpl", templateKiB)
-	if err != nil {
-		return nil, fmt.Errorf("listing storages: %w", err)
+	f.RootStorages = rootStorages
+	f.ShortRoot = shortText(rootShort)
+	if templateErr != nil {
+		return nil, fmt.Errorf("listing storages: %w", templateErr)
 	}
 	// A storage with no room for the template is offered only where none has, so its own error
 	// names the shortage.
@@ -275,19 +315,22 @@ func (n *Node) Detect(ctx context.Context, cfg *Config) (*Facts, error) {
 	if len(roomy) == 0 {
 		f.TemplateStorages, f.TemplateShort = tight, len(tight) > 0
 	}
-	f.TemplateHeld = n.TemplateHeld(ctx, append(slices.Clone(roomy), tight...), Template)
-	if out, err := n.run(ctx, "pvesh", "get", "/cluster/nextid"); err == nil {
-		f.NextID = strings.Trim(strings.TrimSpace(out), `"`)
-	}
-	f.Existing = n.ApplianceContainers(ctx)
+	f.NextID = nextID
+	f.Existing = existing
+	f.Quorate = quorate
 	bridge := cfg.Bridge
 	if bridge == "" {
 		bridge = f.DefaultBridge
 	}
-	if bridge != "" {
-		f.Members = n.clusterAddresses(ctx)
-		n.refreshNetwork(ctx, f, bridge, cfg.VLAN)
+	// The template check and the network's own reads, the address probe among them, need only the
+	// storages and the bridge, so they run together.
+	held := func() { f.TemplateHeld = n.TemplateHeld(ctx, append(slices.Clone(roomy), tight...), Template) }
+	if bridge == "" {
+		held()
+		return f, nil
 	}
+	f.Members = members
+	parallel(held, func() { n.refreshNetwork(ctx, f, bridge, cfg.VLAN) })
 	return f, nil
 }
 
@@ -398,6 +441,21 @@ func (n *Node) bridgeAddress4(ctx context.Context, bridge string) netip.Prefix {
 		return p
 	}
 	return netip.Prefix{}
+}
+
+var mtuRE = regexp.MustCompile(`\bmtu (\d+)`)
+
+// bridgeMTU is the MTU of the bridge, 0 where it cannot be read.
+func (n *Node) bridgeMTU(ctx context.Context, bridge string) int {
+	out, err := n.run(ctx, "ip", "-o", "link", "show", "dev", bridge)
+	if err != nil {
+		return 0
+	}
+	if m := mtuRE.FindStringSubmatch(out); m != nil {
+		v, _ := strconv.Atoi(m[1])
+		return v
+	}
+	return 0
 }
 
 func (n *Node) bridgeAddress6(ctx context.Context, bridge string) string {
