@@ -268,6 +268,26 @@ func encodeCerts(certs ...*x509.Certificate) []byte {
 	return out
 }
 
+// caCerts keeps the CA certificates of a PEM file, so that a fullchain with the node's own leaf in it
+// verifies against its CA. A file with none is returned whole, and is refused as a leaf after the check.
+func caCerts(data []byte) []byte {
+	var out []byte
+	for rest := data; ; {
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		if block == nil {
+			break
+		}
+		if c, err := x509.ParseCertificate(block.Bytes); err == nil && c.IsCA {
+			out = append(out, pem.EncodeToMemory(block)...)
+		}
+	}
+	if len(out) == 0 {
+		return data
+	}
+	return out
+}
+
 func poolOf(data []byte) *x509.CertPool {
 	pool := x509.NewCertPool()
 	pool.AppendCertsFromPEM(data)
@@ -372,7 +392,7 @@ func givenCA(cfg *Config, check func([]byte) (*x509.Certificate, bool), fail fun
 	if err != nil {
 		return nil, userErr("--proxmox-ca names no readable PEM file", "Give the CA that signed the API's certificate")
 	}
-	anchor, ok := check(given)
+	anchor, ok := check(caCerts(given))
 	if !ok {
 		return nil, fail(cfg.ProxmoxCA)
 	}

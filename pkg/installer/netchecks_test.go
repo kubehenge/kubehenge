@@ -93,3 +93,26 @@ func TestPlainNoticesWrapAtWords(t *testing.T) {
 		t.Errorf("a word was broken:\n%s", out.String())
 	}
 }
+
+// The node's address on an Open vSwitch bridge commonly sits on a tagged internal port. The container
+// goes on the bridge untagged, so that port's network is not its network, but with the same VLAN it is.
+func TestOpenVSwitchTaggedInternalPortNeedsTheSameVLAN(t *testing.T) {
+	t.Parallel()
+	list := `[{"type":"OVSBridge","iface":"vmbr8"},{"type":"OVSIntPort","iface":"vlan20","ovs_bridge":"vmbr8","ovs_tag":20}]`
+	for vlan, wantDev := range map[string]string{"": "vmbr8", "20": "vlan20"} {
+		h := newHarness(t, opts{})
+		h.exec.on("pvesh get /nodes/pve1/network", list)
+		h.exec.on("pvesh get /nodes/pve1/network/vmbr8", `{"iface":"vmbr8","type":"OVSBridge"}`)
+		h.exec.on("ip -4 -o addr show dev vmbr8", "")
+		h.exec.on("ip -4 -o addr show dev vmbr8."+vlan, "")
+		h.exec.on("ip -4 -o addr show dev vlan20", "9: vlan20    inet 10.20.0.1/24 scope global vlan20\n")
+		h.exec.on("ip -4 route show default dev vlan20", "default via 10.20.0.254 dev vlan20\n")
+		s := h.session(Config{Bridge: "vmbr8", VLAN: vlan})
+		if err := s.Prepare(context.Background()); err != nil {
+			t.Fatalf("vlan %q: %v", vlan, err)
+		}
+		if s.Facts.Device != wantDev || (vlan == "" && (s.Facts.Prefix.IsValid() || s.Facts.SuggestedIP != "")) {
+			t.Errorf("vlan %q: device %q, prefix %v, suggestion %q", vlan, s.Facts.Device, s.Facts.Prefix, s.Facts.SuggestedIP)
+		}
+	}
+}
