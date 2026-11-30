@@ -475,7 +475,7 @@ describe("vM templates", () => {
       "href",
       "/administration/management",
     );
-    expect(builds.getByText(/^Last run failed, /u)).toBeInTheDocument();
+    expect(builds.getByText(/^failed, /u)).toBeInTheDocument();
     expect(builds.getByText("the mirror is down")).toBeInTheDocument();
     await user.click(builds.getByRole("button", { name: "Build now…" }));
     expect(calls.filter((c) => c.key === "POST /api/templates/refresh")).toHaveLength(0);

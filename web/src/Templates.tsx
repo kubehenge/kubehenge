@@ -93,10 +93,10 @@ function TemplatesBox(): JSX.Element {
             <thead>
               <tr>
                 <th>Template</th>
-                <th>Node OS</th>
-                <th>Hardware</th>
+                <th className="lesser">Node OS</th>
+                <th className="lesser">Hardware</th>
                 <th>Build</th>
-                <th>Node</th>
+                <th className="lesser">Node</th>
                 <th>Used by</th>
                 <th>
                   <span className="visually-hidden">Actions</span>
@@ -109,12 +109,18 @@ function TemplatesBox(): JSX.Element {
                   <td>
                     {t.line} <span className="muted">({t.vmid})</span>
                   </td>
-                  <td data-label="Node OS">{t.unused === true ? "Unknown" : (t.nodeOS ?? "Talos Linux")}</td>
-                  <td data-label="Hardware">{hardwareText(t.hardware)}</td>
+                  <td data-label="Node OS" className="lesser">
+                    {t.unused === true ? "Unknown" : (t.nodeOS ?? "Talos Linux")}
+                  </td>
+                  <td data-label="Hardware" className="lesser">
+                    {hardwareText(t.hardware)}
+                  </td>
                   <td data-label="Build">
                     <BuildCell t={t} />
                   </td>
-                  <td data-label="Node">{t.node}</td>
+                  <td data-label="Node" className="lesser">
+                    {t.node}
+                  </td>
                   <td data-label="Used by">{t.inUse ?? "None"}</td>
                   <td className="row-action">
                     <RolloutButton t={t} onClick={() => setRolling(t)} />
@@ -235,7 +241,7 @@ function lastRun(last: NonNullable<TemplateRefresh["last"]>): string {
   if (last.state === "running") {
     return `Building ${last.lines.length > 0 ? last.lines.join(", ") : "the templates"}${by}…`;
   }
-  return `Last run${by} ${last.state}${at}`;
+  return `${last.state}${by}${at}`;
 }
 
 // AutomaticBuilds is the weekly build of the node OS templates: when it runs, how its last run went,
@@ -284,8 +290,10 @@ function AutomaticBuilds({
       <dl className="summary">
         <dt>Schedule</dt>
         <dd>
-          Every {weekdayName(refresh.weekday)}, {refresh.time} {refresh.timeZone}{" "}
-          <Link to="/administration/management">Change in the management cluster settings</Link>
+          Every {weekdayName(refresh.weekday)}, {refresh.time} {refresh.timeZone}
+          <div>
+            <Link to="/administration/management">Change in the management cluster settings</Link>
+          </div>
         </dd>
         {refresh.next !== undefined && (
           <>
@@ -305,24 +313,25 @@ function AutomaticBuilds({
         </dd>
         <dt>Kept</dt>
         <dd>2 newest builds, and any in use</dd>
+        {refresh.last && (
+          <>
+            <dt>Last run</dt>
+            <dd aria-live="polite" className={refresh.last.state === "failed" ? "error" : "muted"}>
+              {lastRun(refresh.last)}
+              {refresh.last.state === "failed" && filled(refresh.last.error) && <Detail>{refresh.last.error}</Detail>}
+            </dd>
+          </>
+        )}
       </dl>
       <div aria-live="polite">
         {asked && !running && <p className="muted">Starting within a minute</p>}
-        {refresh.last && (
-          <>
-            <div className={refresh.last.state === "failed" ? "error" : "muted"}>
-              {lastRun(refresh.last)}
-              {refresh.last.state === "failed" && filled(refresh.last.error) && <Detail>{refresh.last.error}</Detail>}
-            </div>
-            {refresh.last.log.length > 0 && (
-              <details open={running}>
-                <summary>Log</summary>
-                <pre className="log" aria-label="Automatic build log">
-                  {refresh.last.log.slice(-logLines).join("\n")}
-                </pre>
-              </details>
-            )}
-          </>
+        {refresh.last && refresh.last.log.length > 0 && (
+          <details open={running}>
+            <summary>Log</summary>
+            <pre className="log" aria-label="Automatic build log">
+              {refresh.last.log.slice(-logLines).join("\n")}
+            </pre>
+          </details>
         )}
       </div>
       <ErrorBox message={error} />
