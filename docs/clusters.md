@@ -1913,18 +1913,18 @@ The table lists each add-on's namespaces, privileges and registries. A namespace
 
 | Add-on | Namespaces | Pod Security | Privileges | Registries |
 | --- | --- | --- | --- | --- |
-| Every cluster | `kube-system` | exempt | Cilium agents are privileged on the host network. kube-vip uses the host network and `NET_ADMIN`. Traefik binds host ports 80 and 443 on kubeadm and Talos. | `docker.io`, `ghcr.io`, `registry.k8s.io` |
+| Every cluster | `kube-system` | exempt | Cilium agents are privileged on the host network. kube-vip uses the host network and `NET_ADMIN`. Traefik binds host ports 80 and 443 on kubeadm and Talos. | `docker.io`, `ghcr.io`, `quay.io`, `registry.k8s.io` |
 | Calico | `calico-system`, `tigera-operator` | exempt | `calico-node` is privileged on the host network and mounts host paths. | `quay.io` |
 | Headlamp | `headlamp` | the cluster's level | none | `ghcr.io` |
 | cert-manager | `cert-manager` | the cluster's level | none | `quay.io` |
 | Monitoring | `monitoring`, `node-exporter` | exempt: `node-exporter`. The others follow the cluster's level | `node-exporter` uses the host network and PID namespace and mounts host paths. | `docker.io`, `ghcr.io`, `quay.io`, `registry.k8s.io` |
-| Logs | `logging`, `logging-node` | exempt: `logging-node`. The others follow the cluster's level | Alloy's node collectors run as root and mount host paths. | `docker.io` |
+| Logs | `logging`, `logging-node` | exempt: `logging-node`. The others follow the cluster's level | Alloy's node collectors run as root and mount host paths. | `docker.io`, `ghcr.io` |
 | Backups | `velero` | exempt | Velero's node agents mount host paths, and its backup pods run privileged. | `docker.io` |
 | Kyverno | `kyverno` | the cluster's level | none | `ghcr.io`, `reg.kyverno.io` |
 | Istio | `istio-node`, `istio-system` | exempt: `istio-node`. The others follow the cluster's level | `ztunnel` and the CNI agent are privileged on the host network and mount host paths. | `docker.io`, `ghcr.io` |
 | MetalLB | `metallb-system` | exempt | The speakers use the host network and `NET_RAW`. | `quay.io` |
 | Rancher | `cattle-fleet-local-system`, `cattle-fleet-system`, `cattle-system`, `cattle-turtles-system` | exempt | Rancher's agents and controllers run privileged. | `docker.io` |
-| Argo CD | `argocd` | the cluster's level | none | `docker.io`, `quay.io` |
+| Argo CD | `argocd` | the cluster's level | none | `docker.io`, `ghcr.io`, `quay.io` |
 
 <!-- addon-footprint:end -->
 

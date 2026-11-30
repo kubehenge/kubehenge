@@ -1,6 +1,7 @@
 package appliance
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -70,7 +71,7 @@ func TestTalosconfigDownloadsAfterAFailedFirstApply(t *testing.T) {
 	if err != nil || string(got) != wantTalosconfig {
 		t.Fatalf("Credential after the failed run = %q, %v", got, err)
 	}
-	if _, err := a.Credential(t.Context(), "the wrong passphrase entirely", "talosconfig"); !errors.Is(err, ErrPassphrase) {
+	if _, err = a.Credential(t.Context(), "the wrong passphrase entirely", "talosconfig"); !errors.Is(err, ErrPassphrase) {
 		t.Fatalf("wrong passphrase: %v", err)
 	}
 	sealed, err := os.ReadFile(a.talosconfigCopyPath())
@@ -79,7 +80,8 @@ func TestTalosconfigDownloadsAfterAFailedFirstApply(t *testing.T) {
 	}
 
 	restarted := &Appliance{Dir: a.Dir, KeyDir: a.KeyDir, Module: a.Module, Tofu: a.Tofu, Log: a.Log, KeyWorkFactor: a.KeyWorkFactor}
-	if got, err := restarted.Credential(t.Context(), passphrase, "talosconfig"); err != nil || string(got) != wantTalosconfig {
+	got, err = restarted.Credential(t.Context(), passphrase, "talosconfig")
+	if err != nil || string(got) != wantTalosconfig {
 		t.Fatalf("Credential after a restart = %q, %v", got, err)
 	}
 	firstRunWith(t, restarted, "fail")
@@ -88,7 +90,8 @@ func TestTalosconfigDownloadsAfterAFailedFirstApply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again, found, err := restarted.keptTalosconfig(key); err != nil || !found || string(again) != wantTalosconfig {
+	again, found, err := restarted.keptTalosconfig(key)
+	if err != nil || !found || string(again) != wantTalosconfig {
 		t.Fatalf("the talosconfig after a rerun = %q, %v, %v", again, found, err)
 	}
 	if entries, _ := filepath.Glob(filepath.Join(a.Dir, "management", "*talosconfig*")); len(entries) != 1 {
@@ -117,7 +120,7 @@ func TestKeptTalosconfigEqualsTheStatesAfterSuccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	kept, found, err := a.keptTalosconfig(key)
-	if err != nil || !found || string(kept) != string(fromState) {
+	if err != nil || !found || !bytes.Equal(kept, fromState) {
 		t.Fatalf("kept %q (found %v, %v), the state holds %q", kept, found, err, fromState)
 	}
 	// A run on a cluster that is up keeps nothing new.

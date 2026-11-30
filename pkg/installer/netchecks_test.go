@@ -33,17 +33,17 @@ func TestMTUAboveTheBridgeIsRefused(t *testing.T) {
 	}
 }
 
-// A tag on a bridge that is not VLAN aware does nothing, so it is refused, naming the bridge. On a
-// VLAN-aware bridge it passes.
+// Proxmox VE carries a tag on a bridge that is not VLAN aware itself, by making a vmbrXvY bridge, so
+// the installer accepts it either way.
 func TestVLANOnABridgeThatIsNotVLANAware(t *testing.T) {
 	t.Parallel()
-	for aware, refused := range map[string]bool{"0": true, "1": false} {
+	for _, aware := range []string{"0", "1"} {
 		h := newHarness(t, opts{})
 		h.exec.on("pvesh get /nodes/pve1/network", `[{"type":"bridge","iface":"vmbr0"}]`)
 		h.exec.on("pvesh get /nodes/pve1/network/vmbr0", `{"iface":"vmbr0","type":"bridge","bridge_vlan_aware":`+aware+`}`)
 		err := h.session(Config{Bridge: "vmbr0", VLAN: "100"}).Prepare(context.Background())
-		if refused != (err != nil) || err != nil && !strings.Contains(err.Error(), "vmbr0 is not VLAN aware") {
-			t.Errorf("aware=%s: refused=%v, got %v", aware, refused, err)
+		if err != nil {
+			t.Errorf("aware=%s: refused: %v", aware, err)
 		}
 	}
 }

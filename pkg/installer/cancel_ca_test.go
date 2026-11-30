@@ -22,13 +22,13 @@ func TestLeafGivenAsCAIsRefused(t *testing.T) {
 
 // cancelledCreate runs a plain install cancelled during the create, with destroy failing as it does
 // when Proxmox VE already removed its own container.
-func cancelledCreate(t *testing.T, left bool) string {
+func cancelledCreate(t *testing.T, setup func(*harness)) string {
 	t.Helper()
 	h := newHarness(t, opts{})
 	h.exec.stall("pct create")
 	h.exec.failWith("pct destroy", "Configuration file 'nodes/pve1/lxc/100.conf' does not exist\n")
-	if left {
-		h.holdAfterDestroy()
+	if setup != nil {
+		setup(h)
 	}
 	s := prepared(t, h, Config{IP: "192.0.2.40/24", Gateway: "192.0.2.1", PVEEntry: "no"})
 	var out strings.Builder
@@ -49,7 +49,7 @@ func cancelledCreate(t *testing.T, left bool) string {
 
 func TestCancelledCreateSaysCancelledAndNoHintWhenGone(t *testing.T) {
 	t.Parallel()
-	got := cancelledCreate(t, false)
+	got := cancelledCreate(t, nil)
 	if !strings.Contains(got, "Cancelled") || strings.Contains(got, "could not create container") {
 		t.Errorf("not said as a cancel: %q", got)
 	}
@@ -60,7 +60,7 @@ func TestCancelledCreateSaysCancelledAndNoHintWhenGone(t *testing.T) {
 
 func TestCancelledCreateKeepsTheHintWhenTheContainerIsLeft(t *testing.T) {
 	t.Parallel()
-	got := cancelledCreate(t, true)
+	got := cancelledCreate(t, (*harness).holdAfterDestroy)
 	if !strings.Contains(got, "could not be removed. Remove it with: pct destroy 100 --purge") {
 		t.Errorf("no hint for a container left over: %q", got)
 	}

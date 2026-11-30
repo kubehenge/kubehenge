@@ -4,6 +4,8 @@
 # proxy wins. It runs the script's own two functions, so it needs no Proxmox VE.
 #
 #   test/unit/install-proxy.sh
+# Command substitutions in the checks hide return values on purpose: check compares their text.
+# shellcheck disable=SC2312
 set -eu
 
 here=$(dirname "$0")

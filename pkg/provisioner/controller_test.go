@@ -99,6 +99,7 @@ func newReconciler(t *testing.T, cloud Cloud, objs ...client.Object) (*Reconcile
 		WithStatusSubresource(&clusterv1.Cluster{}).Build()
 	return &Reconciler{
 		Client:         c,
+		Reader:         c,
 		Cloud:          cloud,
 		WorkloadPool:   "kubehenge",
 		ClassNamespace: "kubehenge-system",

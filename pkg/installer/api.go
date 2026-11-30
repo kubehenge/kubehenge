@@ -343,19 +343,7 @@ func (n *Node) DecideCA(ctx context.Context, cfg *Config, apiURL string) (*CACho
 		return apiFailure(connects, apiURL, port, caFile)
 	}
 	if cfg.ProxmoxCA != "" {
-		given, err := os.ReadFile(cfg.ProxmoxCA)
-		if err != nil {
-			return nil, userErr("--proxmox-ca names no readable PEM file", "give the CA that signed the API's certificate")
-		}
-		anchor, ok := check(given)
-		if !ok {
-			return nil, fail(cfg.ProxmoxCA)
-		}
-		// A leaf pinned as the CA stops verifying when the node renews it.
-		if !anchor.IsCA {
-			return nil, userErr("--proxmox-ca holds this node's own certificate, not a CA", "Give the CA that signed it")
-		}
-		return &CAChoice{Kind: CAGiven, PEM: encodeCerts(anchor), Subject: subjectOf(anchor), Fingerprint: fingerprint(anchor)}, nil
+		return givenCA(cfg, check, fail)
 	}
 	if !connects {
 		return nil, apiFailure(connects, apiURL, port, "")
@@ -376,6 +364,23 @@ func (n *Node) DecideCA(ctx context.Context, cfg *Config, apiURL string) (*CACho
 		}, nil
 	}
 	return nil, fail("")
+}
+
+// givenCA checks the CA file the user named against the API's certificate.
+func givenCA(cfg *Config, check func([]byte) (*x509.Certificate, bool), fail func(string) error) (*CAChoice, error) {
+	given, err := os.ReadFile(cfg.ProxmoxCA)
+	if err != nil {
+		return nil, userErr("--proxmox-ca names no readable PEM file", "give the CA that signed the API's certificate")
+	}
+	anchor, ok := check(given)
+	if !ok {
+		return nil, fail(cfg.ProxmoxCA)
+	}
+	// A leaf pinned as the CA stops verifying when the node renews it.
+	if !anchor.IsCA {
+		return nil, userErr("--proxmox-ca holds this node's own certificate, not a CA", "Give the CA that signed it")
+	}
+	return &CAChoice{Kind: CAGiven, PEM: encodeCerts(anchor), Subject: subjectOf(anchor), Fingerprint: fingerprint(anchor)}, nil
 }
 
 func apiFailure(connects bool, apiURL, port, caFile string) error {

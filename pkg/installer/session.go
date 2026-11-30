@@ -421,28 +421,26 @@ func (s *Session) checkRouteVLAN(ctx context.Context) error {
 }
 
 // routeVLANError is the refusal of a bridge and VLAN that are the node's default route device on
-// a bridge that is not VLAN aware, nil for any other pair. The flags, the detected route and the
-// terminal's VLAN field all go through it. Each bridge is read once.
+// a bridge that is not VLAN aware, nil for any other pair. A tag on another bridge is the node's own
+// to carry out: Proxmox VE makes a vmbrXvY bridge for a tagged guest on a bridge that is not VLAN aware,
+// and Open vSwitch takes tags natively. The flags, the detected route and the terminal's VLAN field all
+// go through it. Each bridge is read once.
 func (s *Session) routeVLANError(ctx context.Context, bridge, vlan string) error {
 	f := s.Facts
 	b, v := f.DefaultBridge, f.DefaultVLAN
-	if vlan == "" || bridge == "" {
+	if v == "" || bridge != b || vlan != v {
 		return nil
 	}
-	aware, read := s.vlanAware[bridge]
+	aware, read := s.vlanAware[b]
 	if !read {
-		aware = s.Node.bridgeVLANAware(ctx, bridge)
+		aware = s.Node.bridgeVLANAware(ctx, b)
 		if s.vlanAware == nil {
 			s.vlanAware = map[string]bool{}
 		}
-		s.vlanAware[bridge] = aware
+		s.vlanAware[b] = aware
 	}
 	if aware {
 		return nil
-	}
-	if v == "" || bridge != b || vlan != v {
-		return userErr(fmt.Sprintf("--vlan %s has no effect, as %s is not VLAN aware", vlan, bridge),
-			fmt.Sprintf("Make %s VLAN aware in the node's network settings, or drop --vlan", bridge))
 	}
 	return userErr(fmt.Sprintf("the node's default route leaves by %s.%s, but %s is not VLAN aware. A tag on it would cut the node's own network", b, v, b),
 		fmt.Sprintf("Make %s VLAN aware in the node's network settings, or name another bridge or VLAN with --bridge and --vlan", b))

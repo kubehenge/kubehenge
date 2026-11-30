@@ -50,7 +50,7 @@ func (a *Appliance) sealTalosconfig(talosconfig []byte, key string) error {
 	}
 	with, err := age.NewScryptRecipient(key)
 	if err != nil {
-		return err
+		return fmt.Errorf("reading the passphrase: %w", err)
 	}
 	if a.KeyWorkFactor != 0 {
 		with.SetWorkFactor(a.KeyWorkFactor)
@@ -70,7 +70,7 @@ func (a *Appliance) sealTalosconfig(talosconfig []byte, key string) error {
 }
 
 // keptTalosconfig opens the kept copy with the state's key. found is false where none is kept.
-func (a *Appliance) keptTalosconfig(key string) (talosconfig []byte, found bool, err error) {
+func (a *Appliance) keptTalosconfig(key string) ([]byte, bool, error) {
 	sealed, err := os.ReadFile(a.talosconfigCopyPath())
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -86,7 +86,7 @@ func (a *Appliance) keptTalosconfig(key string) (talosconfig []byte, found bool,
 	if err != nil {
 		return nil, true, ErrPassphrase
 	}
-	talosconfig, err = io.ReadAll(r)
+	talosconfig, err := io.ReadAll(r)
 	if err != nil {
 		return nil, true, ErrPassphrase
 	}
