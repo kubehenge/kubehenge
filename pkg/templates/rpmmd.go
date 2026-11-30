@@ -433,7 +433,8 @@ func or0(s string) string {
 // richOperators are the words of a rich dependency that are not package names.
 var richOperators = map[string]bool{"if": true, "else": true, "and": true, "or": true, "unless": true, "with": true, "without": true}
 
-var richWord = regexp.MustCompile(`[^\s()<>=!,]+`)
+// A word may end in a bracketed argument, as python3.12dist(urllib3) does, which is part of its name.
+var richWord = regexp.MustCompile(`[^\s()<>=!,]+(?:\([^\s()]*\))?`)
 
 // capabilityNames are the names a requirement asks for: the name itself, or the names a rich
 // dependency such as (a or b) lists, with the versions and operators dropped.

@@ -206,6 +206,21 @@ func TestResolveRichDependency(t *testing.T) {
 	}
 }
 
+func TestResolveRichDependencyOnBracketedName(t *testing.T) {
+	t.Parallel()
+	repo := newFixtureRepo(t, false,
+		fixturePackage{name: "python3-requests", version: "2.32.4", release: "1", requires: []string{"(python3.12dist(urllib3) &lt; 3~~ with python3.12dist(urllib3) >= 1.21.1)"}},
+		fixturePackage{name: "python3-urllib3", version: "1.26.19", release: "1", provides: []string{"python3.12dist(urllib3)"}},
+	)
+	got, err := poolOf(t, repo).resolve([]string{"python3-requests"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "python3-requests-2.32.4 python3-urllib3-1.26.19"; names(got) != want {
+		t.Errorf("resolved %s, want %s", names(got), want)
+	}
+}
+
 func TestRepositorySignatureIsChecked(t *testing.T) {
 	t.Parallel()
 	repo := newFixtureRepo(t, true, fixturePackage{name: "app", version: "1", release: "1"})

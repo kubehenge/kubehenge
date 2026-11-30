@@ -40,7 +40,8 @@ controller_image=${KUBEHENGE_E2E_CONTROLLER_IMAGE:?}
 # The cluster a user has running across the upgrade, on the network the lanes' clusters use.
 : "${KUBEHENGE_E2E_NODE:?}" "${KUBEHENGE_E2E_ADDRESS:?}" "${KUBEHENGE_E2E_ENDPOINT:?}" "${KUBEHENGE_E2E_ADDRESSES:?}" "${KUBEHENGE_E2E_PREFIX:?}"
 cluster_name=e2e-upgrade
-cluster_version=${KUBEHENGE_E2E_FROM:-v1.36.5}
+# The RKE2 class takes RKE2's own form of the version.
+cluster_version=${KUBEHENGE_E2E_FROM:-v1.36.5}+rke2r1
 install=${here}/../../appliance/install.sh
 ip=${address%/*}
 ui=https://${ip}
