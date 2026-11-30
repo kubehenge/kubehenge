@@ -2,10 +2,12 @@ import { useId, useState, type JSX } from "react";
 
 import {
   labelProblems,
+  labelText,
   maxLabels,
   maxTaints,
   taintEffects,
   taintProblems,
+  taintText,
   type NodeLabel,
   type NodeSettings,
   type NodeTaint,
@@ -83,14 +85,21 @@ export function NodeSettingsFields({
   onChange,
   showAll = false,
   workers = false,
+  inherited,
 }: {
   value: NodeSettings;
   onChange: (v: NodeSettings) => void;
   showAll?: boolean;
   /** The settings are the cluster's workers' as a whole, which the legends say. */
   workers?: boolean;
+  /** What the nodes take from the cluster while none are set here. */
+  inherited?: NodeSettings;
 }): JSX.Element {
   const base = useId();
+  const fromCluster = (items: string[], none: string): string =>
+    value.labels.length === 0 && value.taints.length === 0 && items.length > 0
+      ? `From the cluster: ${items.join(", ")}`
+      : none;
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const touch = (kind: Kind, i: number, part: Part): void => setTouched((s) => new Set([...s, `${kind}.${i}.${part}`]));
   const problems = {
@@ -162,7 +171,9 @@ export function NodeSettingsFields({
             );
           })}
         </div>
-        {value.labels.length === 0 && <p className="muted">No labels</p>}
+        {value.labels.length === 0 && (
+          <p className="muted">{fromCluster(inherited?.labels.map(labelText) ?? [], "No labels")}</p>
+        )}
         <button
           type="button"
           disabled={value.labels.length >= maxLabels}
@@ -229,7 +240,9 @@ export function NodeSettingsFields({
             );
           })}
         </div>
-        {value.taints.length === 0 && <p className="muted">No taints</p>}
+        {value.taints.length === 0 && (
+          <p className="muted">{fromCluster(inherited?.taints.map(taintText) ?? [], "No taints")}</p>
+        )}
         <button
           type="button"
           disabled={value.taints.length >= maxTaints}

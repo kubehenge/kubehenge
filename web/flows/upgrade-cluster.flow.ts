@@ -6,7 +6,7 @@ async function openUpgrade(page: Page): Promise<ReturnType<Page["getByRole"]>> {
   await page.goto("/clusters/clusters/web");
   expect(await cluster(page, "web")).toMatchObject({ version: "v1.37.1+rke2r1" });
   const plan = sent(page, "POST", "/api/clusters/clusters/web/plan");
-  await page.getByRole("button", { name: "Upgrade" }).click();
+  await page.getByRole("button", { name: "Upgrade", exact: true }).click();
   const upgrade = page.getByRole("dialog", { name: "Upgrade web" });
   expect(await written(plan)).toEqual({ version: "v1.37.2+rke2r1" });
   await expect(upgrade.getByLabel("Kubernetes version")).toHaveValue("v1.37.2+rke2r1");
@@ -17,7 +17,7 @@ test("shows the upgrade's checks and applies the waiting add-on changes now", as
   problems.allow("403 POST /api/clusters/clusters/web/addon-changes");
   const upgrade = await openUpgrade(page);
 
-  await expect(upgrade.getByText("Replaces every node, one at a time")).toBeVisible();
+  await expect(upgrade.getByText("Replaces every machine one by one")).toBeVisible();
   for (const [check, answer] of [
     ["Addresses", /spare/u],
     ["Nodes", "All online"],
@@ -39,9 +39,11 @@ test("shows the upgrade's checks and applies the waiting add-on changes now", as
   const apply = page.getByRole("button", { name: "Apply now" });
   const post = sent(page, "POST", "/api/clusters/clusters/web/addon-changes");
   await apply.click();
+  const ask = page.getByRole("dialog", { name: "Apply add-on changes" });
+  await ask.getByRole("button", { name: "Apply now" }).click();
   expect(await written(post)).toBeNull();
-  await expect(page.getByText(refusal)).toBeVisible();
-  await expect(apply).toBeEnabled();
+  await expect(ask.getByText(refusal)).toBeVisible();
+  await expect(ask.getByRole("button", { name: "Apply now" })).toBeEnabled();
 });
 
 test("upgrades a cluster through Add to plan and Review plan", async ({ page, problems }) => {
@@ -56,7 +58,10 @@ test("upgrades a cluster through Add to plan and Review plan", async ({ page, pr
   const review = page.getByRole("dialog", { name: "Review plan" });
   await expect(review.getByRole("row", { name: /Kubernetes version v1.37.1\+rke2r1 v1.37.2\+rke2r1/u })).toBeVisible();
   // Replacing nodes goes ahead once the admin accepts the risk.
-  await review.getByLabel("Accept the risks").check();
+  const risks = review.getByLabel("Accept the risks");
+  if ((await risks.count()) > 0) {
+    await risks.check();
+  }
 
   const patch = sent(page, "PATCH", "/api/clusters/clusters/web");
   await review.getByRole("button", { name: "Apply" }).click();

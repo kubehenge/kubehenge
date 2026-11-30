@@ -51,6 +51,7 @@ var (
 	ControlPlaneRule = "control planes: 1, 3, 5 or 7"
 	WorkersRule      = fmt.Sprintf("workers: 0 to %d", MaxWorkers)
 	PoolNameRule     = "Pool names take lowercase letters, digits and dashes, and start with a letter."
+	PoolReservedRule = "Pool names cannot be control-plane: the control plane's machines carry it."
 	PoolLengthRule   = fmt.Sprintf("A pool's and its cluster's names take %d characters at most together.", MaxPoolNames)
 	NamePrefixRule   = fmt.Sprintf("node name prefix: up to %d lowercase letters, digits and dashes, starting with a letter, not ending with a dash", MaxClusterName)
 	PrefixPoolRule   = fmt.Sprintf("A pool's name and the node name prefix take %d characters at most together.", MaxPoolNames)
@@ -75,6 +76,8 @@ func PoolNameProblem(cluster, pool string) string {
 	switch {
 	case len(validation.IsDNS1035Label(pool)) != 0:
 		return PoolNameRule
+	case pool == "control-plane":
+		return PoolReservedRule
 	case len(cluster)+len(pool) > MaxPoolNames:
 		return PoolLengthRule
 	}

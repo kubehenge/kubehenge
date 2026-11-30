@@ -74,6 +74,9 @@ describe("diagnosing a cluster", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Kubeconfig" }));
+    const dialog = await screen.findByRole("dialog", { name: "Download kubeconfig" });
+    expect(within(dialog).getByText(/full admin access/u)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Download" }));
     await expect(screen.findByText("Kubeconfig saved. It gives admin access.")).resolves.toBeInTheDocument();
   });
 

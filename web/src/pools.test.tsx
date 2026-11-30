@@ -107,12 +107,12 @@ describe("the pools", () => {
     const { calls, user } = await machinesView();
     await user.click(screen.getByRole("button", { name: "Control plane timeouts" }));
     const dialog = screen.getByRole("dialog", { name: "Control plane timeouts" });
-    expect(within(dialog).getByLabelText("Drain, minutes")).toHaveAccessibleDescription(
+    expect(within(dialog).getByLabelText("Drain (minutes)")).toHaveAccessibleDescription(
       "Empty takes 60, 0 for no limit",
     );
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
-    await user.type(within(dialog).getByLabelText("Drain, minutes"), "30");
-    await user.type(within(dialog).getByLabelText("Node removal, minutes"), "0");
+    await user.type(within(dialog).getByLabelText("Drain (minutes)"), "30");
+    await user.type(within(dialog).getByLabelText("Node removal (minutes)"), "0");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
     await applyStaged(user);
     await waitFor(() =>
@@ -166,7 +166,7 @@ describe("the pools", () => {
     const { calls, user } = await machinesView();
     await user.click(screen.getByRole("button", { name: "Pool Workers timeouts" }));
     const dialog = screen.getByRole("dialog", { name: "Pool Workers timeouts" });
-    const detach = within(dialog).getByLabelText("Volume detach, minutes");
+    const detach = within(dialog).getByLabelText("Volume detach (minutes)");
     await user.type(detach, "5000");
     expect(detach).toHaveAccessibleDescription(/0 to 1440 minutes/u);
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
@@ -325,6 +325,27 @@ describe("the pools", () => {
     );
     await applyStaged(user);
     await waitFor(() => expect(sent(calls)).toStrictEqual({ pools: { "md-0": null } }));
+  });
+
+  it("refuse control-plane as a new pool's name", () => {
+    expect(poolNameProblem(web, "control-plane")).toMatch(/control plane/u);
+  });
+
+  it("show the cluster's labels a new pool takes, and refuse more workers than addresses", async () => {
+    const network = { addresses: ["10.0.0.21-10.0.0.24"], prefix: 24, gateway: "10.0.0.1" };
+    const { user } = await machinesView({
+      ...tagged,
+      variables: { ...tagged.variables, network },
+    });
+    await user.click(screen.getByRole("button", { name: "Add pool…" }));
+    const dialog = screen.getByRole("dialog", { name: "Add pool to web" });
+    await user.type(within(dialog).getByLabelText("Name"), "gpu");
+    expect(within(dialog).getByText("From the cluster: team=cluster")).toBeInTheDocument();
+    const workers = within(dialog).getByLabelText("Workers");
+    await user.clear(workers);
+    await user.type(workers, "9");
+    expect(workers).toHaveAccessibleDescription(/Needs \d+ node addresses, but there are 4/u);
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
   });
 
   it("refuse a name the server would", () => {

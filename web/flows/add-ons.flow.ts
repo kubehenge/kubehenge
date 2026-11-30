@@ -41,6 +41,7 @@ test("turns Istio on and discards the change", async ({ page, problems }) => {
   expect(await variables(page)).not.toHaveProperty("istio");
 
   await staged(page).getByRole("button", { name: "Discard" }).click();
+  await page.getByRole("dialog", { name: "Discard plan" }).getByRole("button", { name: "Discard plan" }).click();
   await expect(staged(page)).toBeHidden();
   await expect(istio).not.toBeChecked();
 });
