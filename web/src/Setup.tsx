@@ -1288,11 +1288,14 @@ export function Setup({ onReady }: { onReady?: () => void }): JSX.Element {
 export function ManagementCluster({
   status,
   reload,
+  editing,
+  onEditing: setEditing,
 }: {
   status: SetupStatus;
   reload: () => Promise<void>;
+  editing: boolean;
+  onEditing: (editing: boolean) => void;
 }): JSX.Element {
-  const [editing, setEditing] = useState(false);
   const editHeading = useRef<HTMLHeadingElement>(null);
   // The form opens where the summary was, with the cursor on its heading.
   useEffect(() => {
@@ -2147,7 +2150,15 @@ function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: strin
               />
             )}
           </Field>
-          <Field label="Time zone" error={shown("refreshTimeZone")}>
+          <Field
+            label="Time zone"
+            hint={
+              shown("refreshTimeZone") === undefined
+                ? `Empty follows the site time zone, ${form.timeZone || "UTC"}`
+                : undefined
+            }
+            error={shown("refreshTimeZone")}
+          >
             {(id) => (
               <input
                 id={id}
@@ -3844,15 +3855,19 @@ function NodeRows({
       {rows.map((row, i) => {
         const first = i === 0;
         return (
-          <input
-            key={`${label}${i + 1}`}
-            id={first ? id : undefined}
-            aria-invalid={first ? aria["aria-invalid"] : undefined}
-            aria-describedby={first ? aria["aria-describedby"] : undefined}
-            aria-label={first ? undefined : `Node ${i + 1} ${label}`}
-            value={row}
-            onChange={(e) => onChange(rows.map((r, j) => (j === i ? e.target.value.trim() : r)))}
-          />
+          <div className="address-row" key={`${label}${i + 1}`}>
+            <span className="muted" aria-hidden="true">
+              Node {i + 1}
+            </span>
+            <input
+              id={first ? id : undefined}
+              aria-invalid={first ? aria["aria-invalid"] : undefined}
+              aria-describedby={first ? aria["aria-describedby"] : undefined}
+              aria-label={first ? undefined : `Node ${i + 1} ${label}`}
+              value={row}
+              onChange={(e) => onChange(rows.map((r, j) => (j === i ? e.target.value.trim() : r)))}
+            />
+          </div>
         );
       })}
     </div>

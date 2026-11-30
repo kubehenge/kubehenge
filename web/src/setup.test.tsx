@@ -1979,7 +1979,7 @@ describe("setup", () => {
     certificateIn(10);
     const { unmount } = render(<App />);
     await expect(screen.findByText(/certificate expires on/u)).resolves.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Certificates" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Appliance" })).toBeInTheDocument();
     unmount();
 
     certificateIn(300);
@@ -2004,7 +2004,7 @@ describe("setup", () => {
     });
     render(<App />);
     const alert = await screen.findByText(/Appliance address moved from 192\.0\.2\.40 to 192\.0\.2\.41\./u);
-    expect(within(alert).getByRole("link", { name: "Certificates" })).toBeInTheDocument();
+    expect(within(alert).getByRole("link", { name: "Appliance" })).toBeInTheDocument();
   });
 
   it("warns administrators that the appliance's disk fills up", async () => {
@@ -2065,8 +2065,9 @@ describe("setup", () => {
     unmount();
 
     routes["GET /api/setup"] = { body: { appliance: true, ready: true, allowed: true } };
+    window.history.replaceState(null, "", "/administration/management");
     render(<App />);
-    await expect(screen.findByRole("heading", { name: /^Repair access/u })).resolves.toBeInTheDocument();
+    await expect(screen.findByRole("heading", { name: /^Admin credentials/u })).resolves.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Proxmox VE API" })).not.toBeInTheDocument();
   });
 
@@ -2154,6 +2155,55 @@ describe("setup", () => {
     expect(wizard.getByLabelText("VM disks")).toHaveValue("local-lvm");
     await user.click(wizard.getByRole("button", { name: "Cancel" }));
     expect(screen.getByRole("button", { name: "Apply again…" })).toBeInTheDocument();
+  });
+
+  it("keeps the admin credentials with the management cluster, and edits the settings on a view of their own", async () => {
+    fakeServer({
+      ...administrator,
+      ...administration,
+      ...oneNode,
+      "GET /api/setup": {
+        body: {
+          appliance: true,
+          ready: true,
+          allowed: true,
+          settings: {
+            nodes: ["pve1"],
+            imageDatastore: "local",
+            vmDatastore: "local-lvm",
+            bridge: "vmbr0",
+            nodeAddresses: ["192.0.2.11/24"],
+            apiAddress: "192.0.2.10",
+            gateway: "192.0.2.1",
+            dnsServers: ["192.0.2.1"],
+            workloadDatastores: ["local-lvm"],
+            workloadBridges: ["vmbr0"],
+            bootstrapDatastore: "local",
+          },
+        },
+      },
+    });
+    window.history.replaceState(null, "", "/administration/management");
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await screen.findByRole("button", { name: "Download admin kubeconfig" });
+    expect(screen.getByRole("button", { name: "Download admin talosconfig" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /^State passphrase/u })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Danger zone" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await screen.findByRole("heading", { name: "Edit settings" });
+    expect(screen.queryByRole("heading", { name: "Health" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download admin kubeconfig" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Danger zone" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await expect(screen.findByRole("button", { name: "Download admin kubeconfig" })).resolves.toBeInTheDocument();
+
+    window.history.replaceState(null, "", "/administration");
+    const pages = screen.getByRole("navigation", { name: "Administration pages" });
+    await user.click(within(pages).getByRole("link", { name: "Appliance" }));
+    await screen.findByRole("heading", { name: "Interface certificate" });
+    expect(screen.queryByRole("button", { name: "Download admin kubeconfig" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /^State passphrase/u })).not.toBeInTheDocument();
   });
 
   it("shows the faults of the hosts' chains beside the Site CA field", async () => {

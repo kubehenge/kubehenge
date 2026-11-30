@@ -3049,6 +3049,23 @@ fieldset.choices .check + .info-toggle + .info-text + .hint {
   margin-block-start: 0;
 }
 
+/* A choice's help sits right after its label, not at the far edge of the row. */
+fieldset.choices .check:has(+ .info-toggle) {
+  display: inline-flex;
+  margin-inline-end: 6px;
+  padding-inline-end: 0;
+}
+
+fieldset.choices .check + .info-toggle {
+  float: none;
+  margin: 0;
+  vertical-align: middle;
+}
+
+fieldset.choices .check + .info-toggle + .info-text {
+  margin: 0 0 8px calc(13px + 8px);
+}
+
 fieldset.choices {
   margin: 0 0 10px;
   padding: 0;
@@ -3798,6 +3815,14 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 .address-rows {
   display: grid;
   gap: 6px;
+}
+
+/* Each address has its node's number beside it, since the field's label names only the first. */
+.address-row {
+  display: grid;
+  grid-template-columns: 5ch 1fr;
+  gap: 8px;
+  align-items: center;
 }
 
 .setup-section > h4 {

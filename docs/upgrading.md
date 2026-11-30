@@ -391,7 +391,7 @@ It restarts the interface and the shared Headlamp, then prints the new fingerpri
 
 ### From the interface
 
-Administrators change the certificate with no shell and no restart, under Administration, Certificates, Change certificate. Open sessions and Headlamp keep working through a change.
+Administrators change the certificate with no shell and no restart, under Administration, Appliance, Change certificate. Open sessions and Headlamp keep working through a change.
 
 - **Upload files** takes the files [`--cert` takes](#certificate-files), with the same checks. The certificate must be valid for the [public address](#the-public-address).
 - **ACME** orders one, as [below](#acme).

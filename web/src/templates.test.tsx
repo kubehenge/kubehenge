@@ -393,11 +393,21 @@ describe("vM templates", () => {
     render(<Templates />);
     const builds = within(await screen.findByRole("region", { name: "Automatic builds" }));
     expect(builds.getByText("Every Sunday, 01:00 Europe/Zurich")).toBeInTheDocument();
-    expect(builds.getByText("After 24 h, in upgrade windows")).toBeInTheDocument();
+    expect(builds.getByText(/^After 24 h, in each cluster's upgrade window/u)).toBeInTheDocument();
+    expect(builds.getByRole("link", { name: "Change in the management cluster settings" })).toHaveAttribute(
+      "href",
+      "/administration/management",
+    );
     expect(builds.getByText(/^Last run failed, /u)).toBeInTheDocument();
     expect(builds.getByText("the mirror is down")).toBeInTheDocument();
-    await user.click(builds.getByRole("button", { name: "Build now" }));
-    await waitFor(() => expect(builds.getByRole("button", { name: "Build now" })).toBeDisabled());
+    await user.click(builds.getByRole("button", { name: "Build now…" }));
+    expect(calls.filter((c) => c.key === "POST /api/templates/refresh")).toHaveLength(0);
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "Build the templates now" })).getByRole("button", {
+        name: "Build now",
+      }),
+    );
+    await waitFor(() => expect(builds.getByRole("button", { name: "Build now…" })).toBeDisabled());
     expect(builds.getByText("Starting within a minute")).toBeInTheDocument();
     expect(calls.filter((c) => c.key === "POST /api/templates/refresh")).toHaveLength(1);
   });
@@ -450,8 +460,8 @@ describe("vM templates", () => {
       "GET /api/release-pins": { body: { pins: [], checks: false } },
     });
     render(<Templates />);
-    await expect(screen.findByText("Older than the previous build")).resolves.toBeInTheDocument();
-    expect(screen.getAllByText("Older than the previous build")).toHaveLength(1);
+    await expect(screen.findByText("Older kernel, skipped")).resolves.toBeInTheDocument();
+    expect(screen.getAllByText("Older kernel, skipped")).toHaveLength(1);
   });
 
   it("shows a release's digests before pinning it, and unpins one no cluster runs", async () => {
@@ -494,6 +504,12 @@ describe("vM templates", () => {
       }),
     );
     await user.click(screen.getByRole("button", { name: "Unpin v1.36.4+rke2r1" }));
+    expect(calls.map((c) => c.key)).not.toContain("DELETE /api/release-pins/v1.36.4%2Brke2r1");
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "Unpin v1.36.4+rke2r1" })).getByRole("button", {
+        name: "Unpin",
+      }),
+    );
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("DELETE /api/release-pins/v1.36.4%2Brke2r1"));
   });
 });

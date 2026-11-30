@@ -314,11 +314,11 @@ The one exception is automatic upgrades of the management cluster, off by defaul
 
 The same privileges open Administration later, in seven pages:
 
-- **Management cluster**, its settings (applying them again or changing them) and its removal.
-- **Appliance**, Kubehenge's upgrades and repair access.
+- **Appliance**, Kubehenge's own release and upgrades, the interface's address and certificate, and the export of its state.
+- **Management cluster**, its health, its settings (applying them again or changing them), its admin credentials and state passphrase, and its removal.
 - **Backups**, the [management cluster's etcd snapshots](install-settings.md#back-up-the-management-clusters-etcd).
 - **Templates**, the VM templates and their weekly build.
-- **Certificates**, the interface's certificate and the DNS-01 credential for every cluster.
+- **Certificates**, the DNS-01 credential for every cluster.
 - **Notifications**, the [targets that are told](install-settings.md#notifications).
 - **Activity**, [who did what](architecture.md#activity).
 
@@ -405,17 +405,17 @@ The appliance keeps the module's other settings at their defaults:
 
 ### The state's key
 
-The management cluster's state holds its secrets, among them its admin kubeconfig and talosconfig. The appliance encrypts it with a random key it makes at setup. It keeps the key beside the state, readable by root alone, so the appliance's own backups hold it too. Every apply, repair access and removal opens the state with it. Proxmox VE privileges are then the only check.
+The management cluster's state holds its secrets, among them its admin kubeconfig and talosconfig. The appliance encrypts it with a random key it makes at setup. It keeps the key beside the state, readable by root alone, so the appliance's own backups hold it too. Every apply, admin credentials download and removal opens the state with it. Proxmox VE privileges are then the only check.
 
 An appliance set up by an earlier release asks for its passphrase once more. It then keeps that passphrase as the state's key and asks for none.
 
 #### Requiring a passphrase
 
-Under **Administration**, **Appliance**, **Passphrase**, **Require a passphrase** seals the key with a passphrase of at least 16 printable characters and deletes the kept copy. In the appliance's shell, run `kubehenge appliance state-passphrase --require`. Every apply, repair access, restore and removal then asks for the passphrase, and a wrong one is refused. Automatic upgrades of the management cluster then store it. An export holds the sealed key. Switching it off asks for the passphrase once and keeps the key again.
+Under **Administration**, **Management cluster**, **State passphrase**, **Set a passphrase** seals the key with a passphrase of at least 16 printable characters and deletes the kept copy. In the appliance's shell, run `kubehenge appliance state-passphrase --require`. Every apply, admin credentials download, restore and removal then asks for the passphrase, and a wrong one is refused. Automatic upgrades of the management cluster then store it. An export holds the sealed key. Switching it off asks for the passphrase once and keeps the key again.
 
 #### Losing the passphrase
 
-A lost passphrase cannot be recovered. The management cluster and every cluster keep running. The interface still creates, changes and deletes clusters. What is lost is applying the management cluster again (it stays at the versions it has), repair access, and removal from the page. [Starting over](uninstalling.md#starting-over) lists what to delete.
+A lost passphrase cannot be recovered. The management cluster and every cluster keep running. The interface still creates, changes and deletes clusters. What is lost is applying the management cluster again (it stays at the versions it has), the admin credentials, and removal from the page. [Starting over](uninstalling.md#starting-over) lists what to delete.
 
 ### The management cluster's credentials
 

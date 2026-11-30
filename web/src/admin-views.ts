@@ -1,13 +1,21 @@
-/** The pages of Administration, each a few things an administrator looks after together. */
+/** The pages of Administration, each the things that act on one object: the appliance, the management cluster, or what every cluster shares. */
 export const adminViews = [
-  { path: "", label: "Appliance", words: "appliance version upgrades repair credentials passphrase" },
-  { path: "management", label: "Management cluster", words: "management settings apply remove health" },
+  {
+    path: "",
+    label: "Appliance",
+    words: "appliance version upgrade interface address certificate tls ca export backup proxmox",
+  },
+  {
+    path: "management",
+    label: "Management cluster",
+    words: "management health settings edit apply credentials kubeconfig talosconfig passphrase repair remove",
+  },
   { path: "backups", label: "Backups", words: "backups etcd snapshots restore management" },
   { path: "templates", label: "Templates", words: "templates vm build refresh" },
   {
     path: "certificates",
     label: "Certificates",
-    words: "certificates interface tls https upload replace self-signed fingerprint expires dns-01 token",
+    words: "cluster certificates dns-01 acme token shared credential",
   },
   { path: "notifications", label: "Notifications", words: "notifications alerts webhook ntfy email smtp" },
   { path: "activity", label: "Activity", words: "activity audit sign-ins who events" },

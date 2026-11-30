@@ -52,6 +52,24 @@ describe("credential field", () => {
     expect(screen.getByRole("button", { name: "Replace…" })).toBeInTheDocument();
   });
 
+  it("cancels the form on Escape, and puts the cursor in it on opening", async () => {
+    fakeServer({ [`GET ${path}`]: { body: { purpose: "backup", set: false, canChange: true } } });
+    const user = userEvent.setup({ delay: null });
+    render(
+      <CredentialField
+        label="Backup target keys"
+        purpose="backup"
+        cluster={{ namespace: "clusters", name: "one" }}
+        keys={s3}
+      />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Set…" }));
+    expect(screen.getByLabelText("Access key ID")).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByLabelText("Access key ID")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Set…" })).toBeInTheDocument();
+  });
+
   it("replaces and removes, and shows a refusal", async () => {
     const stored = { purpose: "backup", set: true, setBy: "admin@pve", setAt, canChange: true };
     const routes: Record<string, Route> = {

@@ -3,7 +3,7 @@ import { useState, type JSX } from "react";
 import { adminPath } from "./admin-views";
 import { api } from "./api";
 import { SameHostWarning } from "./ManagementHealth";
-import { BackupWarning, ExportBox, RecoverDialog, RecreateDialog } from "./ManagementRecovery";
+import { BackupWarning, RecoverDialog, RecreateDialog } from "./ManagementRecovery";
 import { Link } from "./router";
 import type { EtcdSnapshot, ManagementBackups as Backups, ManagementBackupSettings } from "./types";
 import {
@@ -113,7 +113,6 @@ export function ManagementBackups({ running }: { running: boolean }): JSX.Elemen
         <ErrorBox message={actionError} />
         <ReadError read={read} />
       </div>
-      {b.settings !== undefined && <ExportBox backups={b} />}
       {b.settings !== undefined && <Snapshots running={running} />}
       {editing && (
         <SetUpDialog

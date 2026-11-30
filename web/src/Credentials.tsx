@@ -3,7 +3,7 @@ import { useState, type JSX } from "react";
 import { api } from "./api";
 import { ErrorBox, Field, Info, errorMessage, passphraseShort, saveFile, useStatePassphrase } from "./ui";
 
-// Credentials hands an administrator the management cluster's own credentials, for repairs beyond
+// Credentials hands an administrator the management cluster's own admin credentials, for repairs beyond
 // the interface. They come out of the encrypted state, which asks for its passphrase only where one is
 // required. The talosconfig is kept apart from the first run on, so it downloads while a run goes on.
 export function Credentials({ running }: { running: boolean }): JSX.Element {
@@ -30,8 +30,8 @@ export function Credentials({ running }: { running: boolean }): JSX.Element {
   return (
     <form className="box" onSubmit={(e) => e.preventDefault()}>
       <h3>
-        Repair access{" "}
-        <Info about="repair access">
+        Admin credentials{" "}
+        <Info about="admin credentials">
           Admin files for kubectl and talosctl. Use them when the interface cannot reach the management cluster.
         </Info>
       </h3>

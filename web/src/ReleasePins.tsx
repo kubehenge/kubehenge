@@ -2,7 +2,7 @@ import { useState, type JSX } from "react";
 
 import { api } from "./api";
 import type { ReleasePin } from "./types";
-import { dateOnly, ErrorBox, Field, errorMessage, filled, pollIdle, usePoll, ReadError } from "./ui";
+import { dateOnly, Dialog, ErrorBox, Field, errorMessage, filled, pollIdle, usePoll, ReadError } from "./ui";
 
 // ReleasePins lists the RKE2 and k3s releases an administrator pinned beside the ones this Kubehenge
 // carries. A release is pinned only after its digests are shown.
@@ -13,6 +13,7 @@ export function ReleasePins(): JSX.Element {
   const [shown, setShown] = useState<ReleasePin>();
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
+  const [unpinning, setUnpinning] = useState<string>();
 
   async function run(step: () => Promise<void>): Promise<void> {
     setBusy(true);
@@ -59,14 +60,9 @@ export function ReleasePins(): JSX.Element {
                     disabled={filled(p.inUse) || busy}
                     aria-label={`Unpin ${p.version}`}
                     title={filled(p.inUse) ? `In use by ${p.inUse}` : undefined}
-                    onClick={() => {
-                      void run(async () => {
-                        await api.removeReleasePin(p.version);
-                        await reload();
-                      });
-                    }}
+                    onClick={() => setUnpinning(p.version)}
                   >
-                    Unpin
+                    Unpin…
                   </button>
                 </td>
               </tr>
@@ -138,6 +134,32 @@ export function ReleasePins(): JSX.Element {
         </>
       )}
       {filled(problem) && <ErrorBox message={problem} />}
+      {unpinning !== undefined && (
+        <Dialog
+          title={`Unpin ${unpinning}`}
+          onClose={() => setUnpinning(undefined)}
+          onSubmit={() => {
+            const pinned = unpinning;
+            setUnpinning(undefined);
+            void run(async () => {
+              await api.removeReleasePin(pinned);
+              await reload();
+            });
+          }}
+          actions={
+            <>
+              <button type="button" onClick={() => setUnpinning(undefined)}>
+                Cancel
+              </button>
+              <button type="submit" className="danger" disabled={busy}>
+                Unpin
+              </button>
+            </>
+          }
+        >
+          <p>Clusters can no longer use this release until it is pinned again.</p>
+        </Dialog>
+      )}
     </div>
   );
 }
