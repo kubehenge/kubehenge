@@ -258,6 +258,7 @@ func TestIntegrationClusterLifecycle(t *testing.T) { //nolint:paralleltest // st
 	cloud := &fakeCloud{}
 	r := &Reconciler{
 		Client:         c,
+		Reader:         c,
 		Cloud:          cloud,
 		WorkloadPool:   "kubehenge",
 		ClassNamespace: classNamespace,
