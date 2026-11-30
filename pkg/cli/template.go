@@ -246,7 +246,7 @@ type deleteChecks struct {
 func buildUsers(ctx context.Context, classNamespace string, list []*proxmox.ClusterResource, facts map[uint64]templates.BuildFacts) (map[string][]string, error) {
 	cfg, err := ctrl.GetConfig()
 	if err != nil {
-		return nil, fmt.Errorf("finding which clusters run the builds needs the management cluster's API (KUBECONFIG): %w", err)
+		return nil, managementConfigError(err)
 	}
 	kube, err := managementKube(cfg)
 	if err != nil {

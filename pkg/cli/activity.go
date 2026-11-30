@@ -86,7 +86,7 @@ func printActivity(cmd *cobra.Command, v *activityAnswer) error {
 		if e.Failed {
 			what += " (failed)"
 		}
-		row(t, e.At.UTC().Format(time.RFC3339), e.User, what, e.Cluster, strings.Join(details, ", "))
+		row(t, e.At.Local().Format("2 Jan, 15:04"), e.User, what, e.Cluster, strings.Join(details, ", ")) //nolint:gosmopolitan // a person reads the time in their own zone
 	}
 	return flush(t)
 }

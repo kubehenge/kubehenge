@@ -102,7 +102,7 @@ func (f *fakeClusterAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /api/clusters":
 		_, _ = io.WriteString(w, `[
 			{"namespace":"clusters","name":"web","distribution":"talos","version":"v1.34.1","phase":"Provisioned",
-			 "controlPlane":{"desired":3,"ready":3},"workers":{"desired":2,"ready":1}},
+			 "controlPlane":{"desired":3,"ready":3},"workers":{"desired":2,"ready":1},"hosts":["pve1","pve2"]},
 			{"namespace":"a","name":"twin","phase":"Provisioned","conditions":[
 			 {"type":"UpgradeHeld","status":"True","reason":"RancherKubernetes","message":"for Rancher, choose Kubernetes 1.34 to 1.36, not v1.37.1+k3s1"}]},
 			{"namespace":"b","name":"twin","phase":"Provisioned","conditions":[
@@ -502,7 +502,7 @@ func TestClusterCommandsSayWhatWentWrong(t *testing.T) {
 		{"dev@pve!ci=secret", []string{"timeouts", "web", "--control-planes", "drain=soon"}, `"soon" is not a duration such as 30m`},
 		{"dev@pve!ci=secret", []string{"timeouts", "web", "--control-planes", "wait=5m"}, "give drain, detach or deletion"},
 		{"dev@pve!ci=secret", []string{"timeouts", "web", "--control-planes", "drain=-5m"}, "is not a duration"},
-		{"dev@pve!ci=secret", []string{"list", "-o", "yaml"}, `--output is json or nothing, not "yaml"`},
+		{"dev@pve!ci=secret", []string{"list", "-o", "xml"}, `--output is json, yaml or nothing, not "xml"`},
 	} {
 		_, err := runCluster(t, srv.URL, c.token, c.args...)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
@@ -511,6 +511,24 @@ func TestClusterCommandsSayWhatWentWrong(t *testing.T) {
 	}
 	if out, err := runCluster(t, srv.URL, "dev@pve!ci=secret", "list", "-o", "json"); err != nil || !json.Valid([]byte(out)) {
 		t.Errorf("list -o json = %q, %v", out, err)
+	}
+}
+
+func TestClusterListShowsTheNodesAndFiltersByOne(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(&fakeClusterAPI{})
+	t.Cleanup(srv.Close)
+	const token = "dev@pve!ci=secret" //nolint:gosec // the fake interface's own
+	out, err := runCluster(t, srv.URL, token, "list", "--node", "pve2")
+	if err != nil || !strings.Contains(out, "pve1,pve2") || strings.Contains(out, "twin") {
+		t.Errorf("--node pve2: %v\n%s", err, out)
+	}
+	if _, err = runCluster(t, srv.URL, token, "list", "--node", "pve9"); err == nil || !strings.Contains(err.Error(), "no cluster has machines on Proxmox VE node pve9") {
+		t.Errorf("--node pve9: %v", err)
+	}
+	out, err = runCluster(t, srv.URL, token, "list", "--node", "pve1", "-o", "yaml")
+	if err != nil || !strings.Contains(out, "name: web") || strings.Contains(out, "twin") || strings.HasPrefix(out, "[") {
+		t.Errorf("-o yaml: %v\n%s", err, out)
 	}
 }
 
@@ -523,8 +541,8 @@ func TestClusterListChecksItsFormatBeforeAsking(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	for _, token := range []string{"dev@pve!ci=secret", ""} {
-		_, err := runCluster(t, srv.URL, token, "list", "-o", "yaml")
-		if err == nil || err.Error() != `--output is json or nothing, not "yaml"` {
+		_, err := runCluster(t, srv.URL, token, "list", "-o", "xml")
+		if err == nil || err.Error() != `--output is json, yaml or nothing, not "xml"` {
 			t.Errorf("token %q: err = %v", token, err)
 		}
 	}
