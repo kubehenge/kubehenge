@@ -28,7 +28,17 @@ func Execute(ctx context.Context, cfg *Config, stdin io.Reader, stdout io.Writer
 		return err
 	}
 	defer env.Cleanup()
-	return executeOn(ctx, env, cfg, ioStreams{in: stdin, out: stdout, errs: os.Stderr}, interactive, os.Getenv("TERM"))
+	err = executeOn(ctx, env, cfg, ioStreams{in: stdin, out: stdout, errs: os.Stderr}, interactive, os.Getenv("TERM"))
+	logRunError(env.Exec, err)
+	return err
+}
+
+// logRunError ends the log of a run that gave up with the reason, since the log otherwise holds
+// only the commands. It covers the plain and the full-screen path, and a refusal before any command.
+func logRunError(x Exec, err error) {
+	if oe, ok := x.(*OSExec); ok && err != nil {
+		oe.logf("run failed: %v\n", err)
+	}
 }
 
 // newEnv prepares this machine for the run. Tests stand in a scripted node.
