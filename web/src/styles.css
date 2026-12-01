@@ -1456,6 +1456,14 @@ body:has(.staged) .toast {
   list-style: none;
 }
 
+/* Where the bar is narrow its lines stack, so that none is cut to a few words. */
+@media (width < 900px) {
+  .staged-lines {
+    flex-direction: column;
+    gap: 2px;
+  }
+}
+
 .staged-lines li {
   overflow: hidden;
   min-inline-size: 0;
@@ -1472,6 +1480,7 @@ body:has(.staged) .toast {
   display: block;
   font-weight: 600;
   color: var(--warning);
+  white-space: nowrap;
 }
 
 /* A run's first error stays above its steps, where it is read before anything else. */
