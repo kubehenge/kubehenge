@@ -717,6 +717,13 @@ button.go {
   white-space: nowrap;
 }
 
+.rail-plan {
+  grid-column: 2;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--warning);
+}
+
 .rail-needs .rail-why {
   color: var(--text);
 }
@@ -1340,6 +1347,11 @@ body:has(.staged) .toast {
   }
 }
 
+/* Health is a label of the list, like the others, that also leads to the page. */
+.preflight dt a {
+  color: inherit;
+}
+
 /* The ways on sit together at the end of the strip. */
 .attention-strip > a:first-of-type {
   margin-inline-start: auto;
@@ -1388,25 +1400,20 @@ body:has(.staged) .toast {
 
 /*
  * Staged changes stay in view while the views scroll, as an editor's unsaved buffer does. The bar
- * floats over the page's foot, so adding a change moves nothing, and the page leaves room beneath.
+ * is the page's last element and holds the foot of the content column, so it never covers the
+ * page's end, and it keeps its height whatever the plan holds.
  */
-.content:has(.staged) {
-  padding-block-end: 112px;
-}
-
 .staged {
-  position: fixed;
+  position: sticky;
   z-index: 2;
   inset-block-end: 16px;
-  inset-inline: 16px;
 
   display: flex;
   gap: 12px;
   align-items: center;
   justify-content: space-between;
 
-  max-inline-size: 960px;
-  margin-inline: auto;
+  margin-block-start: 16px;
   padding: 8px 8px 8px 14px;
   border: 1px solid var(--warning);
   border-inline-start-width: 4px;
@@ -1416,13 +1423,15 @@ body:has(.staged) .toast {
   box-shadow: 0 2px 8px rgb(16 24 20 / 8%);
 }
 
-/* The buttons stay at the right, however many lines the plan has. */
+/* The buttons stay at the right, and the lines are cut to one each. */
 .staged-body {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto 1fr;
   flex: 1;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
+  gap: 2px 12px;
+  align-items: baseline;
+
+  min-inline-size: 0;
 }
 
 .staged-actions {
@@ -1436,9 +1445,27 @@ body:has(.staged) .toast {
 }
 
 .staged-lines {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 4px 16px;
+
+  min-inline-size: 0;
   margin: 0;
   padding: 0;
+
   list-style: none;
+}
+
+.staged-lines li {
+  overflow: hidden;
+  min-inline-size: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.staged-more {
+  flex: none;
+  color: var(--dim);
 }
 
 .staged-value {
@@ -2997,6 +3024,10 @@ fieldset.choices .check:has(+ .info-toggle) {
 
 .preflight dt {
   color: var(--dim);
+}
+
+.grid.plan {
+  margin-block-start: 16px;
 }
 
 .preflight dd {

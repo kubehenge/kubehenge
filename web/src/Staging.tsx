@@ -2,7 +2,7 @@ import { useEffect, useState, type JSX, type ReactNode } from "react";
 
 import { api, ApiError, httpPreconditionFailed } from "./api";
 import { clusterPath } from "./cluster-paths";
-import { changeLines, effects, planRows, worstEffect } from "./plan-rows";
+import { changeLines, effects, planRows, settingsOfRow, shownChanges, worstEffect } from "./plan-rows";
 import { keep, readKept, StagingContext, useStaging, type Staging } from "./staging-context";
 import type { ChangeRequest, Cluster, ClusterClass } from "./types";
 import { Dialog, ErrorBox, errorMessage } from "./ui";
@@ -34,6 +34,10 @@ function without(req: ChangeRequest, setting: string): ChangeRequest | undefined
   }
   return Object.keys(out).length === 0 ? undefined : out;
 }
+
+// withoutRow is the request with a plan row's settings taken out.
+const withoutRow = (req: ChangeRequest | undefined, setting: string): ChangeRequest | undefined =>
+  settingsOfRow(setting).reduce<ChangeRequest | undefined>((r, s) => (r === undefined ? r : without(r, s)), req);
 
 // mergedPools is two changes of pools as one: a pool's later change adds to its earlier one, and a
 // deletion ends both.
@@ -131,7 +135,7 @@ export function StagingProvider({
     dropped,
     stage: (req) => replan(merged(staged?.req ?? {}, req), staged?.generation ?? c.generation),
     remove: (setting) =>
-      staged === undefined ? Promise.resolve() : replan(without(staged.req, setting), staged.generation),
+      staged === undefined ? Promise.resolve() : replan(withoutRow(staged.req, setting), staged.generation),
     discard: () => replaceStaged(undefined),
     apply: async () => {
       if (staged === undefined) {
@@ -152,28 +156,38 @@ export function StagingProvider({
   return <StagingContext value={staging}>{children}</StagingContext>;
 }
 
+/** DroppedNote says why the plan was dropped, where the page's notes are. */
+export function DroppedNote(): JSX.Element {
+  return <ErrorBox message={useStaging()?.dropped} />;
+}
+
 /** StagedBar says what a page has in its plan and what applying it does, with the plan to review and the way back. */
 export function StagedBar({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
   const staging = useStaging();
   const [reviewing, setReviewing] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   if (staging?.staged === undefined) {
-    return <ErrorBox message={staging?.dropped} />;
+    return null;
   }
   const { changes } = staging.staged.plan;
-  const lines = changeLines({ before: c, after: staging.staged.plan.cluster }, changes);
+  // The bar keeps its height: it names the first lines and counts the rest.
+  const lines = [...new Set(changeLines({ before: c, after: staging.staged.plan.cluster }, shownChanges(changes)))];
+  const listed = 2;
   return (
     <section className="staged" aria-label="Plan">
       <div className="staged-body">
         <strong>
-          {changes.length} {changes.length === 1 ? "change" : "changes"} in the plan
+          {lines.length} {lines.length === 1 ? "change" : "changes"} in the plan
         </strong>
-        <ul className="staged-lines">
-          {lines.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
         <span className="staged-effect">{effects[worstEffect(changes)]}</span>
+        <ul className="staged-lines">
+          {lines.slice(0, listed).map((line) => (
+            <li key={line} title={line}>
+              {line}
+            </li>
+          ))}
+          {lines.length > listed && <li className="staged-more">and {lines.length - listed} more</li>}
+        </ul>
       </div>
       <div className="staged-actions">
         <button type="button" onClick={() => setDiscarding(true)}>
@@ -203,8 +217,7 @@ export function StagedBar({ cluster: c }: { cluster: Cluster }): JSX.Element | n
           }
         >
           <p>
-            {changes.length === 1 ? "The change is" : `All ${changes.length} changes are`} dropped and nothing is
-            applied.
+            {lines.length === 1 ? "The change is" : `All ${lines.length} changes are`} dropped and nothing is applied.
           </p>
         </Dialog>
       )}
@@ -245,6 +258,7 @@ function PlanDialog({
     return null;
   }
   const { plan } = staged;
+  const rows = shownChanges(plan.changes);
   const answers = checks.map((ch) => `${ch.what}: ${ch.state} ${ch.text}`).join("\n");
   const accepted = acceptedFor === answers;
   // Applying is the confirmation of the change itself. A tick is for a problem a check found.
@@ -313,11 +327,11 @@ function PlanDialog({
               <th>Now</th>
               <th>After</th>
               <th>Machines</th>
-              {plan.changes.length > 1 && <th>Plan</th>}
+              {rows.length > 1 && <th>Plan</th>}
             </tr>
           </thead>
           <tbody>
-            {plan.changes.flatMap((change) =>
+            {rows.flatMap((change) =>
               planRows({ before: c, after: plan.cluster }, [change], cls).map((r, i) => (
                 // The item rows of a setting share its label, so the position tells them apart.
                 // oxlint-disable-next-line react/no-array-index-key
@@ -328,7 +342,7 @@ function PlanDialog({
                   <td data-label="Machines" className={r.effect === "none" ? "muted" : "plan-replaces"}>
                     {r.machines ?? (r.effect === undefined ? "" : effects[r.effect])}
                   </td>
-                  {plan.changes.length > 1 && (
+                  {rows.length > 1 && (
                     <td data-label="Plan">
                       {i === 0 && (
                         <button

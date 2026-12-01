@@ -2,9 +2,10 @@ import { autoscalerText, poolText } from "./Autoscaling";
 import { backupsRows, everything, optionRows, type OptionRow } from "./ClusterOptions";
 import { etcdSnapshotsRows } from "./EtcdSnapshots";
 import { nodeCustomisationChanges, nodeCustomisationOf } from "./node-customisation";
+import { labelText, nodesOf, taintText, type NodeSettings } from "./node-settings";
 import { timeoutsText } from "./NodeTimeouts";
 import { memoryText, poolLabel, poolSize } from "./pool-machine";
-import type { Cluster, ClusterClass, Effect, PlannedChange, WorkerPool } from "./types";
+import type { Cluster, ClusterClass, Effect, MachineSize, PlannedChange, WorkerPool } from "./types";
 
 const controlPlaneTimeoutsLabel = "Control plane timeouts";
 // The pools are every pool on either side of a change, so that a pool keeps one label on both.
@@ -35,6 +36,8 @@ const settingLabels: Record<string, string[]> = {
   ccm: ["HA rule labels"],
   certificates: ["Certificates"],
   clusterMesh: ["Cluster Mesh"],
+  firewall: ["Firewall"],
+  securityGroups: ["Firewall"],
   csi: ["CSI plugin", "Volume snapshots"],
   etcd: ["etcd"],
   etcdSnapshots: ["etcd snapshots"],
@@ -193,13 +196,76 @@ const has = (c: Cluster, n: string): WorkerPool | undefined => c.workerPools.fin
 
 const machinesText = (n: number): string => `${n} machine${n === 1 ? "" : "s"}`;
 
-// What a pool the change adds is: its workers and the size of each.
+// A pool's own labels and taints, in words. A pool without its own takes the cluster's, which is no change of the pool.
+function nodesText(n: NodeSettings): string {
+  return [
+    ...(n.labels.length > 0 ? [`labels ${n.labels.map(labelText).join(" ")}`] : []),
+    ...(n.taints.length > 0 ? [`taints ${n.taints.map(taintText).join(" ")}`] : []),
+  ].join(", ");
+}
+
+// What a pool the change adds is: its workers, the size of each and its labels and taints.
 function newPoolText(c: Cluster, p: WorkerPool): string {
   const size = poolSize(c, p);
+  const nodes = nodesText(nodesOf(p.nodes));
   return [
     `${p.replicas} worker${p.replicas === 1 ? "" : "s"}`,
     ...(size === undefined ? [] : [`${size.cores} cores`, memoryText(size.memoryMiB), `${size.diskGiB} GiB`]),
+    ...(nodes === "" ? [] : [nodes]),
   ].join(", ");
+}
+
+const sizeParts = (m: MachineSize): Record<"cores" | "memory" | "disk", string> => ({
+  cores: `${m.cores} core${m.cores === 1 ? "" : "s"}`,
+  memory: `${memoryText(m.memoryMiB)} memory`,
+  disk: `${m.diskGiB} GiB disk`,
+});
+
+// What of a machine size differs, on each side, or nothing where the sizes are the same.
+function sizeChange(
+  a: MachineSize | undefined,
+  b: MachineSize | undefined,
+): { now: string; after: string } | undefined {
+  if (a === undefined || b === undefined) {
+    return undefined;
+  }
+  const [x, y] = [sizeParts(a), sizeParts(b)];
+  const keys = (["cores", "memory", "disk"] as const).filter((k) => x[k] !== y[k]);
+  return keys.length === 0
+    ? undefined
+    : {
+        now: keys.map((k) => x[k]).join(", "),
+        after: keys.map((k) => y[k]).join(", "),
+      };
+}
+
+// The rows of a pool both sides have: its size and its labels and taints, where they differ.
+function changedPoolRows(
+  { before, after }: { before: Cluster; after: Cluster },
+  { n, all }: { n: string; all: Pools },
+  effect: Effect,
+): PlanRow[] {
+  const was = has(before, n);
+  const is = has(after, n);
+  if (was === undefined || is === undefined) {
+    return [];
+  }
+  const label = poolLabel(n, all);
+  const size = sizeChange(poolSize(before, was), poolSize(after, is));
+  const [nodesWas, nodesIs] = [nodesText(nodesOf(was.nodes)), nodesText(nodesOf(is.nodes))];
+  return [
+    ...(size === undefined ? [] : [{ label: `${label} pool`, ...size, effect }]),
+    ...(nodesWas === nodesIs
+      ? []
+      : [
+          {
+            label: `${label} pool nodes`,
+            now: nodesWas || "none",
+            after: nodesIs || "none",
+            effect,
+          },
+        ]),
+  ];
 }
 
 // The rows of a change of pools: a pool it adds or deletes is one row with the machines it adds or
@@ -229,7 +295,10 @@ function poolRows(
     .filter((l) => !edgeLabels.has(l) && (edge.length === 0 || l !== labelsOf("pools")[0]))
     .map((label) => ({ label, now: valueOf(now, label), after: valueOf(afterRows, label), effect }))
     .filter((r) => r.now !== r.after);
-  const rows = [...out, ...others];
+  const changed = names
+    .filter((n) => !edge.includes(n))
+    .flatMap((n) => changedPoolRows({ before, after }, { n, all }, effect));
+  const rows = [...out, ...changed, ...others];
   return rows.length > 0 ? rows : [{ label: labelsOf("pools")[0] ?? "", now: "", after: "", effect }];
 }
 
@@ -239,8 +308,26 @@ const poolSide = (c: Cluster, name: string): string => {
   return p === undefined ? "" : poolText(p);
 };
 
-const named = (label: string, now: string, after: string): string =>
-  now === "" ? `${label}: ${after}` : `${label}: ${now} to ${after}`;
+// A value of comma-separated parts shows only the parts that differ, where the two share any.
+function named(label: string, now: string, after: string): string {
+  if (now === "") {
+    return `${label}: ${after}`;
+  }
+  const [was, is] = [now.split(", "), after.split(", ")];
+  const [gone, added] = [was.filter((x) => !is.includes(x)), is.filter((x) => !was.includes(x))];
+  if (gone.length === 0 && added.length === 0) {
+    return `${label}: changed`;
+  }
+  if (gone.length === was.length) {
+    return `${label}: ${now} to ${after}`;
+  }
+  if (gone.length === 0) {
+    return `${label}: added ${added.join(", ")}`;
+  }
+  return added.length === 0
+    ? `${label}: removed ${gone.join(", ")}`
+    : `${label}: ${gone.join(", ")} to ${added.join(", ")}`;
+}
 
 const poolLine = (label: string, now: string, after: string): string =>
   after === "" ? `${label}: deleted` : named(label, now, after);
@@ -260,8 +347,10 @@ export function changeLines(
     }
     const all = bothSides(before, after);
     const names = [...new Set(all.map((p) => p.name))];
+    // A pool resized or given labels keeps its workers, so only a pool the change adds or deletes has a line of workers.
     const sized = names
       .filter((n) => poolSide(before, n) !== poolSide(after, n))
+      .filter((n) => change.setting !== "pools" || poolSide(before, n) === "" || poolSide(after, n) === "")
       .map((n) => {
         const added = after.workerPools.find((p) => p.name === n);
         return added !== undefined && poolSide(before, n) === ""
@@ -288,3 +377,14 @@ export function changeLines(
     return [...sized, ...settings.map((r) => named(r.label, r.now, r.after))];
   });
 }
+
+/**
+ * shownChanges are the changes a plan lists. The firewall's security groups are one row with the
+ * firewall, so they are not listed again where both are staged.
+ */
+export const shownChanges = (changes: PlannedChange[]): PlannedChange[] =>
+  changes.some((c) => c.setting === "firewall") ? changes.filter((c) => c.setting !== "securityGroups") : changes;
+
+// The settings a request holds that its plan lists under the one row, so that one is removed with the other.
+export const settingsOfRow = (setting: string): string[] =>
+  setting === "firewall" ? [setting, "securityGroups"] : [setting];

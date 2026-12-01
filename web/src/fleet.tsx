@@ -5,6 +5,7 @@ import { clusterPath, type View } from "./cluster-paths";
 import { keptCache } from "./kept-state";
 import { useClusterChanges } from "./live";
 import { Link } from "./router";
+import { hasKeptPlan } from "./staging-context";
 import type { Cluster, FleetHealth, Replicas, RunInfo } from "./types";
 import {
   dateTime,
@@ -633,6 +634,7 @@ export function FleetRail({
                       <span className={`dot dot-${s.state}`} aria-hidden="true" />
                       <span className="rail-name">{label(c)}</span>
                       <span className="rail-why">{s.reason}</span>
+                      {hasKeptPlan(c) && <span className="rail-plan">Plan staged</span>}
                     </Link>
                   </li>
                 ))}

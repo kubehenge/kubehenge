@@ -403,7 +403,7 @@ function ClusterTable({
                   <Status state={s.state} text={s.verdict} />
                   {c.paused === true && <Status state="idle" text="Paused" />}
                   {s.group !== "healthy" && s.reason !== s.verdict && <div className="hint">{s.reason}</div>}
-                  {hasKeptPlan(c) && <div className="hint">Plan not applied</div>}
+                  {hasKeptPlan(c) && <div className="staged-value">Plan not applied</div>}
                 </td>
                 <td className="nowrap fleet-dist">
                   {distributionName(c.distribution)}

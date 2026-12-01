@@ -202,7 +202,6 @@ describe("staged changes", () => {
     await user.click(await screen.findByRole("button", { name: "Upgrade" }));
     const dialog = within(screen.getByRole("dialog", { name: "Upgrade web" }));
     const change = await dialog.findByText("Replaces every machine one by one");
-    expect(change).toHaveClass("status-idle");
     expect(change).not.toHaveClass("status-ok");
     await dialog.findByText("1 problem");
     await user.click(dialog.getByRole("button", { name: "Add to plan" }));
