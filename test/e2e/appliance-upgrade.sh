@@ -184,11 +184,15 @@ expect 202 "building the RKE2 template" post "${work}/admin.jar" "${admin_csrf}"
 until_true 3600 "the template build to end" templates_built
 body_is '.job.state == "succeeded" and (.templates | length) > 0' "the template build did not succeed"
 until_true 60 "the interface to offer the RKE2 template to new clusters" template_offered
-body=$(jq -n --arg n "${cluster_name}" --arg v "${cluster_version}" --arg e "${KUBEHENGE_E2E_ENDPOINT}" --arg a "${KUBEHENGE_E2E_ADDRESSES}" \
+# The form fills in the appliance's registry mirrors, as the request does here. The run's own image,
+# which the cluster's CSI proxy runs after the upgrade, is only on the run's registry.
+mirrors=$(jq -c '.registryMirrors // {} | to_entries | map({registry: .key, endpoints: .value})' "${settings}")
+body=$(jq -n --argjson m "${mirrors}" --arg n "${cluster_name}" --arg v "${cluster_version}" --arg e "${KUBEHENGE_E2E_ENDPOINT}" --arg a "${KUBEHENGE_E2E_ADDRESSES}" \
     --arg p "${KUBEHENGE_E2E_PREFIX}" --arg g "${KUBEHENGE_E2E_GATEWAY}" --arg d "${KUBEHENGE_E2E_DNS}" --arg s "${KUBEHENGE_E2E_STORAGE:-local}" \
     --arg b "${KUBEHENGE_E2E_BRIDGE:-vmbr0}" '{name: $n, class: "kubehenge-rke2", version: $v, controlPlaneReplicas: 1, workerReplicas: 1,
-        variables: {controlPlaneEndpoint: $e, storage: $s,
-            network: {bridge: $b, addresses: ($a | split(",")), prefix: ($p | tonumber), gateway: $g, dnsServers: ($d | split(","))}}}')
+        variables: ({controlPlaneEndpoint: $e, storage: $s,
+            network: {bridge: $b, addresses: ($a | split(",")), prefix: ($p | tonumber), gateway: $g, dnsServers: ($d | split(","))}}
+            + if ($m | length) > 0 then {registryMirrors: $m} else {} end)}')
 expect 201 "creating the cluster" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/clusters" "${body}"
 cluster_path=/api/clusters/$(jq -r '"\(.namespace)/\(.name)"' "${work}/body")
 pool_name=$(jq -r '.workerPools[0].name // "md-0"' "${work}/body")
