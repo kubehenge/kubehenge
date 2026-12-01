@@ -1396,6 +1396,38 @@ function firstField(d: HTMLDialogElement): HTMLElement | null {
   return first;
 }
 
+// showFirstError takes the dialog's first error into view once one shows, since the body scrolls and
+// a submit that finds a fault further down would otherwise seem to do nothing. It looks for a moment
+// after the submit, as the fault may come from the server.
+const errorWait = 4000;
+function showFirstError(d: HTMLDialogElement | null): void {
+  if (d === null) {
+    return;
+  }
+  const find = (): boolean => {
+    const bad = d.querySelector<HTMLElement>("[aria-invalid='true']");
+    const box = bad ?? d.querySelector<HTMLElement>(".dialog-body .error[role='alert'], .dialog-body .status-error");
+    if (box === null) {
+      return false;
+    }
+    box.scrollIntoView({ block: "center" });
+    if (bad !== null) {
+      bad.focus({ preventScroll: true });
+    }
+    return true;
+  };
+  if (find()) {
+    return;
+  }
+  const watch = new MutationObserver(() => {
+    if (find()) {
+      watch.disconnect();
+    }
+  });
+  watch.observe(d, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-invalid"] });
+  setTimeout(() => watch.disconnect(), errorWait);
+}
+
 // Dialog is a modal window. Its body and actions are a form: Enter submits it through onSubmit,
 // which the primary action triggers as the form's submit button. Closing it, by Cancel, Escape or
 // the close button, gives the focus back to what had it before it opened.
@@ -1450,6 +1482,7 @@ export function Dialog({
         onSubmit={(e) => {
           e.preventDefault();
           onSubmit?.();
+          showFirstError(ref.current);
         }}
       >
         <div className="dialog-body">{children}</div>

@@ -1,0 +1,6 @@
+- Scale refuses a count the node addresses cannot hold, and a Scale with nothing valid to send says why its button is off.
+- Dialogs scroll to and focus the first error on submit, and the blocked-reason tooltip stays inside the window.
+- The palette puts the open cluster first, offers Edit entries for its options, and no longer picks another cluster's entry first.
+- etcd snapshots show as fixed at creation, since the API cannot change them afterwards.
+- Delete cluster accepts the name with stray spaces, Download spec confirms with a toast, and a machine tile on the Summary opens Machines with that machine marked.
+- Edit limit and Restore namespaces show their errors inline and keep the button off until the values are valid.

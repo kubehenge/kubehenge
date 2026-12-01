@@ -96,7 +96,7 @@ function AbandonDialog({
     setBusy(true);
     setError(undefined);
     try {
-      await api.abandonDeletion(c, typed);
+      await api.abandonDeletion(c, typed.trim());
       onDone();
     } catch (err) {
       setError(errorMessage(err));
@@ -115,7 +115,7 @@ function AbandonDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="danger" disabled={busy || typed !== c.name}>
+          <button type="submit" className="danger" disabled={busy || typed.trim() !== c.name}>
             Abandon
           </button>
         </>

@@ -1196,7 +1196,7 @@ describe("the console", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("lists each palette entry once, with the actions that are off after those that can run", async () => {
+  it("lists each palette entry once, ranked by match, with the actions that are off shown with their reason", async () => {
     window.history.replaceState(null, "", "/clusters/default/web");
     const routes = serve();
     const blocked = { scale: { why: "Template build under way", link: "/runs/template" } };
@@ -1216,7 +1216,8 @@ describe("the console", () => {
     expect(new Set(labels).size).toBe(labels.length);
     const off = options.map((o) => o.getAttribute("aria-disabled") === "true");
     expect(off).toContain(true);
-    expect(off).toStrictEqual(off.toSorted((a, b) => Number(a) - Number(b)));
+    // With a query the entries rank by match, so the open cluster's come first even when they are off.
+    expect(labels[0]).toMatch(/^web/u);
     expect(within(palette).getAllByText("Template build under way").length).toBeGreaterThan(0);
   });
 

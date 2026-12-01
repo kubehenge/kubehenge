@@ -21,6 +21,23 @@ export const reasonOf = (blocked: Blocked | undefined, action: string): string |
 export const anyBlocked = (blocked: Blocked | undefined): boolean =>
   blocked !== undefined && Object.keys(blocked).length > 0;
 
+// Where the reason shows: fixed to the window, right edges in line with the button, kept inside the
+// window and above the button when there is no room below.
+const tipWidth = 352;
+const tipHeight = 96;
+const tipGap = 4;
+const tipMargin = 8;
+function placeReason(e: { currentTarget: HTMLElement }): void {
+  const r = e.currentTarget.getBoundingClientRect();
+  const wide = Math.min(tipWidth, window.innerWidth - 2 * tipMargin);
+  const right = Math.min(Math.max(r.right, wide + tipMargin), window.innerWidth - tipMargin);
+  const above = r.bottom + tipGap + tipHeight > window.innerHeight && r.top - tipGap - tipHeight >= 0;
+  const s = e.currentTarget.style;
+  s.setProperty("--tip-end", `${window.innerWidth - right}px`);
+  s.setProperty("--tip-top", above ? "auto" : `${r.bottom + tipGap}px`);
+  s.setProperty("--tip-bottom", above ? `${window.innerHeight - r.top + tipGap}px` : "auto");
+}
+
 /**
  * GateButton is a button that is off for a reason, which shows as its dashed look and as a tip on hover
  * and on focus. The button stays in the keyboard's reach so that the reason can be read, and a click
@@ -56,6 +73,8 @@ export function GateButton({
       title={reason ?? title}
       aria-label={ariaLabel}
       onClick={off ? undefined : onClick}
+      onMouseEnter={off ? placeReason : undefined}
+      onFocus={off ? placeReason : undefined}
     >
       {children}
     </button>

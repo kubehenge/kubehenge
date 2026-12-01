@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
 import { EtcdSnapshotsView } from "./EtcdSnapshots";
@@ -130,7 +130,7 @@ describe("a read that failed or has not answered", () => {
     };
     const routes: Record<string, Route> = { "GET /api/clusters/default/web/etcd-snapshots": { body: view } };
     fakeServer(routes);
-    render(<EtcdSnapshotsView cluster={web} can onEdit={vi.fn<() => void>()} />);
+    render(<EtcdSnapshotsView cluster={web} />);
     const take = await screen.findByRole("button", { name: "Take snapshot" });
     expect(take).not.toHaveAttribute("aria-disabled");
     routes["GET /api/clusters/default/web/etcd-snapshots"] = unreadable;
