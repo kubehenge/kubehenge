@@ -656,6 +656,14 @@ export function BackupsDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
   );
 }
 
+// Backups with no stored access key would send nothing, so the form waits for the key.
+function submitReason(s: { enabled: boolean; stored: boolean; keySet: boolean | undefined }): string | undefined {
+  return s.enabled && !s.stored && s.keySet === false ? "Store the access key first" : undefined;
+}
+
+const submitOff = (s: { busy: boolean; changed: boolean; problems: number; reason: string | undefined }): boolean =>
+  s.busy || !s.changed || s.problems > 0 || s.reason !== undefined;
+
 function BackupsForm({
   cluster: c,
   zone,
@@ -675,6 +683,8 @@ function BackupsForm({
   const [typed, setTyped] = useState<BackupFields>(() => backupFieldsOf(current, zone.start, zone.inEffect));
   const { busy, error, send } = useChange(c, onClose);
   const hint = useId();
+  // Whether the access key is stored, once read. Backups with no key would send nothing.
+  const [keySet, setKeySet] = useState<boolean>();
   const fields = withTarget(typed, targets);
   const kept = current.enabled ? current.target : undefined;
   // The etcd snapshots share the access key, so they share the store. A cluster already on two
@@ -688,6 +698,7 @@ function BackupsForm({
     : current;
   const changed = JSON.stringify(next) !== JSON.stringify(before);
   const none = targets.length === 0 && !current.enabled;
+  const gateReason = submitReason({ enabled, stored: filled(current.existingSecret), keySet });
   return (
     <Dialog
       title={current.enabled ? "Edit backups" : "Set up backups"}
@@ -700,9 +711,14 @@ function BackupsForm({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed || Object.keys(problems).length > 0}>
+          <GateButton
+            type="submit"
+            className="primary"
+            disabled={submitOff({ busy, changed, problems: Object.keys(problems).length, reason: gateReason })}
+            reason={gateReason}
+          >
             {stageLabel}
-          </button>
+          </GateButton>
         </>
       }
     >
@@ -738,6 +754,7 @@ function BackupsForm({
           cluster={c}
           existingSecret={current.existingSecret}
           target={targets.find((t) => t.name === fields.target)}
+          onRead={(read, set) => setKeySet(read ? set : undefined)}
         />
       )}
       {current.enabled && !enabled && <p className="warning">Removes Velero. Backups stay in the target.</p>}
@@ -753,10 +770,12 @@ function BackupKey({
   cluster: c,
   existingSecret,
   target,
+  onRead,
 }: {
   cluster: Cluster;
   existingSecret: string | undefined;
   target: OfferedTarget | undefined;
+  onRead: (read: boolean, set: boolean) => void;
 }): JSX.Element {
   return filled(existingSecret) ? (
     <p className="hint">Access key: Secret {existingSecret} in velero</p>
@@ -767,6 +786,7 @@ function BackupKey({
       cluster={c}
       keys={backupKeys}
       hint={backupCredentialHint(c.namespace, c.name, target)}
+      onRead={onRead}
     />
   );
 }

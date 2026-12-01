@@ -80,16 +80,19 @@ properties:
   cores:
     type: integer
     minimum: {{ .minCores }}
+    maximum: 512
     default: {{ .cores }}
   memoryMiB:
     type: integer
     minimum: {{ .minMemoryMiB }}
+    maximum: 4194304
     multipleOf: 8
     default: {{ .memoryMiB }}
   diskGiB:
     type: integer
     description: Size of the boot disk. A disk only grows, so it is never below the template's.
     minimum: {{ .minDiskGiB }}
+    maximum: 131072
     default: {{ .diskGiB }}
 {{- end -}}
 

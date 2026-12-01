@@ -416,7 +416,7 @@ describe("health page", () => {
     render(<HealthView cluster={cluster} headlamp={undefined} />);
 
     const item = await lineOf("Something odd");
-    expect(within(item).queryByRole("button", { name: /^Fix\b/u })).not.toBeInTheDocument();
+    expect(within(item).queryByRole("button", { name: /^Details\b/u })).not.toBeInTheDocument();
     expect(within(item).queryByRole("link")).not.toBeInTheDocument();
   });
 

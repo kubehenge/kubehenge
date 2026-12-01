@@ -3,6 +3,7 @@ import { useEffect, useState, type JSX, type ReactNode } from "react";
 import { api, ApiError, httpPreconditionFailed } from "./api";
 import { clusterPath } from "./cluster-paths";
 import { changeLines, effects, planRows, settingsOfRow, shownChanges, worstEffect } from "./plan-rows";
+import { navigate, useQuery } from "./router";
 import { keep, readKept, StagingContext, useStaging, type Staging } from "./staging-context";
 import type { ChangeRequest, Cluster, ClusterClass } from "./types";
 import { Dialog, ErrorBox, errorMessage } from "./ui";
@@ -166,6 +167,14 @@ export function StagedBar({ cluster: c }: { cluster: Cluster }): JSX.Element | n
   const staging = useStaging();
   const [reviewing, setReviewing] = useState(false);
   const [discarding, setDiscarding] = useState(false);
+  // The palette's Review plan asks for it in the address, and the ask goes once it is met.
+  const asked = useQuery("review");
+  const closeReview = (): void => {
+    setReviewing(false);
+    if (asked !== null) {
+      navigate(window.location.pathname, true);
+    }
+  };
   if (staging?.staged === undefined) {
     return null;
   }
@@ -221,7 +230,7 @@ export function StagedBar({ cluster: c }: { cluster: Cluster }): JSX.Element | n
           </p>
         </Dialog>
       )}
-      {reviewing && <PlanDialog cluster={c} staging={staging} onClose={() => setReviewing(false)} />}
+      {(reviewing || asked !== null) && <PlanDialog cluster={c} staging={staging} onClose={closeReview} />}
     </section>
   );
 }

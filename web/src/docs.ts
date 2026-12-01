@@ -30,7 +30,6 @@ export const settingsDocs: Record<string, string> = {
   "Edit registry mirrors": "proxy-and-mirrors",
   "Edit trusted CAs": "authorities",
   "Edit placement": "placement",
-  "Edit VM ID range": "change-settings",
 };
 
 /** docsLink is the address of the documentation of the dialog with this title, if it has any. */

@@ -147,7 +147,7 @@ describe("a cluster's HA rule labels", () => {
 
   it("are not shown where an administrator does not let clusters have them", async () => {
     openOptions([{ ...rke2, annotations: {} }], { ...cluster, variables: { storage: "ceph" } });
-    await screen.findByRole("rowheader", { name: "Placement" });
+    await screen.findByRole("rowheader", { name: /^Placement/u });
     await expect(screen.findByRole("rowheader", { name: "HA rule labels" }, { timeout: 200 })).rejects.toThrow(
       /Unable to find/u,
     );

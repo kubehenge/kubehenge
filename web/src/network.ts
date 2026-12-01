@@ -22,6 +22,10 @@ export function searchDomainsProblem(domains: string[]): string | undefined {
   return domains.every((d) => isDNSName(d)) ? undefined : "Enter domain names like corp.example";
 }
 
+/** hostnameProblem says what the class's host name format would refuse in a name, none for an empty one. */
+export const hostnameProblem = (s: string): string | undefined =>
+  s === "" || isDNSName(s) ? undefined : "Enter a host name like grafana.example.com, with no scheme or port";
+
 /** list splits text into entries at commas and white space. */
 export const list = (s: string): string[] =>
   s

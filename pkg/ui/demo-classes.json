@@ -796,17 +796,20 @@
               "properties": {
                 "cores": {
                   "default": 2,
+                  "maximum": 512,
                   "minimum": 2,
                   "type": "integer"
                 },
                 "diskGiB": {
                   "default": 30,
                   "description": "Size of the boot disk. A disk only grows, so it is never below the template's.",
+                  "maximum": 131072,
                   "minimum": 20,
                   "type": "integer"
                 },
                 "memoryMiB": {
                   "default": 4096,
+                  "maximum": 4194304,
                   "minimum": 4096,
                   "multipleOf": 8,
                   "type": "integer"
@@ -829,17 +832,20 @@
               "properties": {
                 "cores": {
                   "default": 2,
+                  "maximum": 512,
                   "minimum": 1,
                   "type": "integer"
                 },
                 "diskGiB": {
                   "default": 40,
                   "description": "Size of the boot disk. A disk only grows, so it is never below the template's.",
+                  "maximum": 131072,
                   "minimum": 20,
                   "type": "integer"
                 },
                 "memoryMiB": {
                   "default": 6144,
+                  "maximum": 4194304,
                   "minimum": 1024,
                   "multipleOf": 8,
                   "type": "integer"
@@ -3797,17 +3803,20 @@
               "properties": {
                 "cores": {
                   "default": 2,
+                  "maximum": 512,
                   "minimum": 2,
                   "type": "integer"
                 },
                 "diskGiB": {
                   "default": 30,
                   "description": "Size of the boot disk. A disk only grows, so it is never below the template's.",
+                  "maximum": 131072,
                   "minimum": 20,
                   "type": "integer"
                 },
                 "memoryMiB": {
                   "default": 5120,
+                  "maximum": 4194304,
                   "minimum": 4096,
                   "multipleOf": 8,
                   "type": "integer"
@@ -3830,17 +3839,20 @@
               "properties": {
                 "cores": {
                   "default": 2,
+                  "maximum": 512,
                   "minimum": 1,
                   "type": "integer"
                 },
                 "diskGiB": {
                   "default": 40,
                   "description": "Size of the boot disk. A disk only grows, so it is never below the template's.",
+                  "maximum": 131072,
                   "minimum": 20,
                   "type": "integer"
                 },
                 "memoryMiB": {
                   "default": 6144,
+                  "maximum": 4194304,
                   "minimum": 2048,
                   "multipleOf": 8,
                   "type": "integer"
@@ -6807,17 +6819,20 @@
               "properties": {
                 "cores": {
                   "default": 2,
+                  "maximum": 512,
                   "minimum": 2,
                   "type": "integer"
                 },
                 "diskGiB": {
                   "default": 30,
                   "description": "Size of the boot disk. A disk only grows, so it is never below the template's.",
+                  "maximum": 131072,
                   "minimum": 20,
                   "type": "integer"
                 },
                 "memoryMiB": {
                   "default": 4096,
+                  "maximum": 4194304,
                   "minimum": 4096,
                   "multipleOf": 8,
                   "type": "integer"
@@ -6840,17 +6855,20 @@
               "properties": {
                 "cores": {
                   "default": 2,
+                  "maximum": 512,
                   "minimum": 2,
                   "type": "integer"
                 },
                 "diskGiB": {
                   "default": 40,
                   "description": "Size of the boot disk. A disk only grows, so it is never below the template's.",
+                  "maximum": 131072,
                   "minimum": 20,
                   "type": "integer"
                 },
                 "memoryMiB": {
                   "default": 6144,
+                  "maximum": 4194304,
                   "minimum": 4096,
                   "multipleOf": 8,
                   "type": "integer"
@@ -9771,17 +9789,20 @@
               "properties": {
                 "cores": {
                   "default": 2,
+                  "maximum": 512,
                   "minimum": 2,
                   "type": "integer"
                 },
                 "diskGiB": {
                   "default": 30,
                   "description": "Size of the boot disk. A disk only grows, so it is never below the template's.",
+                  "maximum": 131072,
                   "minimum": 20,
                   "type": "integer"
                 },
                 "memoryMiB": {
                   "default": 4096,
+                  "maximum": 4194304,
                   "minimum": 4096,
                   "multipleOf": 8,
                   "type": "integer"
@@ -9804,17 +9825,20 @@
               "properties": {
                 "cores": {
                   "default": 2,
+                  "maximum": 512,
                   "minimum": 1,
                   "type": "integer"
                 },
                 "diskGiB": {
                   "default": 40,
                   "description": "Size of the boot disk. A disk only grows, so it is never below the template's.",
+                  "maximum": 131072,
                   "minimum": 20,
                   "type": "integer"
                 },
                 "memoryMiB": {
                   "default": 6144,
+                  "maximum": 4194304,
                   "minimum": 1024,
                   "multipleOf": 8,
                   "type": "integer"

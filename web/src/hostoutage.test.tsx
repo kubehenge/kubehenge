@@ -87,7 +87,7 @@ describe("the host outage wait", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    const row = await screen.findByRole("rowheader", { name: "Wait for node" });
+    const row = await screen.findByRole("rowheader", { name: /^Wait for node/u });
     expect(row.closest("tr")).toHaveTextContent("45 minutes");
     await user.click(screen.getByRole("button", { name: "Edit the wait for the node" }));
     const dialog = screen.getByRole("dialog", { name: "Edit wait for node" });

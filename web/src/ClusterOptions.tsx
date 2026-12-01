@@ -1,6 +1,13 @@
 import { Fragment, useEffect, useId, useState, type JSX } from "react";
 
-import { AlertingFields, alertingOf, alertingText, alertingVariable, type AlertingForm } from "./Alerting";
+import {
+  AlertingFields,
+  alertingOf,
+  alertingProblem,
+  alertingText,
+  alertingVariable,
+  type AlertingForm,
+} from "./Alerting";
 import { api } from "./api";
 import { backupsOf, backupsText } from "./Backups";
 import { GateButton } from "./blocked";
@@ -18,7 +25,7 @@ import { LoadBalancerDialog, loadBalancerOf, loadBalancerText } from "./LoadBala
 import { LogsDialog, logsOf, logsText } from "./Logs";
 import { labelsOf, labelsText } from "./namespace-labels";
 import { NamespaceLabelsDialog } from "./NamespaceLabels";
-import { choiceOf, familyLabels } from "./network";
+import { choiceOf, familyLabels, hostnameProblem } from "./network";
 import { nodeCustomisationOf, nodeCustomisationText } from "./node-customisation";
 import { choosable, cpuNote, findNodeOS, fipsCNI, nodeOSKey, nodeOSRef } from "./node-os";
 import { NodeCustomisationDialog } from "./NodeCustomisation";
@@ -79,14 +86,13 @@ import {
   useClasses,
 } from "./ui";
 import { flag, record, text, texts } from "./values";
-import { VMIDRangeDialog, vmIDRangeOf, vmIDRangeText, vmIDVariable } from "./VmidRange";
+import { vmIDRangeOf, vmIDRangeText, vmIDVariable } from "./VmidRange";
 
 /** What the Options view changes, each through a dialog of its own. */
 export type OptionAction =
   | "nodeOS"
   | "placement"
   | "hostOutage"
-  | "vmIDRange"
   | "headlamp"
   | "monitoring"
   | "logs"
@@ -180,7 +186,6 @@ export function OptionDialog({
     nodeOS: NodeOSDialog,
     placement: PlacementDialog,
     hostOutage: HostOutageDialog,
-    vmIDRange: VMIDRangeDialog,
     talos: TalosDialog,
     etcd: EtcdDialog,
     nodeCustomisation: NodeCustomisationDialog,
@@ -465,8 +470,7 @@ export function optionRows<A extends string = never>(
       help: "The VM IDs new machines may take",
       value: vmIDRangeText(vmIDRangeOf(c.variables[vmIDVariable]), ""),
       group: "Nodes",
-      action: "vmIDRange",
-      name: "the VM ID range",
+      note: "Fixed at creation",
     },
     ...offeredRows(c, offered),
     {
@@ -1297,6 +1301,9 @@ function HostedAddonDialog({
     { enabled, hostname, view, alerting },
   );
   const viewHint = useId();
+  const hostProblem = enabled ? hostnameProblem(hostname) : undefined;
+  const invalid =
+    hostProblem !== undefined || (enabled && addon === "monitoring" && alertingProblem(alerting) !== undefined);
   // Logs are read in monitoring's Grafana, so they go with it.
   const heldLogs = record(c.variables["logs"]);
   const logsGo = addon === "monitoring" && !enabled && logsOf(heldLogs).enabled;
@@ -1314,7 +1321,7 @@ function HostedAddonDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed}>
+          <button type="submit" className="primary" disabled={busy || !changed || invalid}>
             {stageLabel}
           </button>
         </>
@@ -1325,7 +1332,7 @@ function HostedAddonDialog({
       </label>
       <Info about={words.name}>{words.info}</Info>
       {enabled && (
-        <Field label={words.hostLabel} hint="Optional, through the cluster's ingress">
+        <Field label={words.hostLabel} hint="Optional, through the cluster's ingress" error={hostProblem}>
           {(id) => <input id={id} value={hostname} onChange={(e) => setHostname(e.target.value.trim())} />}
         </Field>
       )}

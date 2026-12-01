@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useState, type JSX } from "react";
 
 import { ClusterActivity } from "./Activity";
 import { AddonChangesWaiting, AddonConflict } from "./AddonChanges";
+import { AddPoolDialog } from "./AddPool";
 import { adminPath } from "./admin-views";
 import { api } from "./api";
 import { AutoscalerDialog, ScaleDialog, autoscalerText, poolText } from "./Autoscaling";
@@ -53,7 +54,7 @@ import {
 } from "./ui";
 import { ChecksList, ScaleChecks, useChecks, usePlan } from "./Upgrade";
 
-type Action = "scale" | "upgrade" | "pause" | "delete" | "backups" | "autoscaler" | OptionAction;
+type Action = "scale" | "upgrade" | "pause" | "delete" | "backups" | "autoscaler" | "addPool" | OptionAction;
 
 const saveConfig = async (c: Cluster, kind: "kubeconfig" | "talosconfig"): Promise<void> => {
   const file = kind === "kubeconfig" ? api.kubeconfig(c.namespace, c.name) : api.talosconfig(c.namespace, c.name);
@@ -377,6 +378,17 @@ export function ClusterDetail({
       setDownloadError(errorMessage(err));
     }
   };
+  // Back up now and the etcd snapshot start where they are, and say so, so no view has to be open.
+  const startFromPalette = async (asked: Cluster, intent: "backUp" | "etcdSnapshot"): Promise<void> => {
+    try {
+      await (intent === "backUp"
+        ? api.backUp(asked.namespace, asked.name)
+        : api.takeEtcdSnapshot(asked.namespace, asked.name));
+      setSaved(intent === "backUp" ? "Backup started" : "Snapshot started");
+    } catch (err) {
+      setDownloadError(errorMessage(err));
+    }
+  };
   useIntent(c, { namespace, name }, (asked, intent) => {
     if (intent === "kubeconfig" || intent === "talosconfig") {
       setConfigAsk(intent);
@@ -386,6 +398,12 @@ export function ClusterDetail({
       void download(async () => saveCA(asked));
     } else if (intent === "resume") {
       void resumeFromPalette(asked);
+    } else if (intent === "backUp" || intent === "etcdSnapshot") {
+      void startFromPalette(asked, intent);
+    } else if (intent === "restore") {
+      navigate(clusterPath(asked.namespace, asked.name, "backups"), true);
+    } else if (intent === "review") {
+      navigate(`${clusterPath(asked.namespace, asked.name)}?review=1`, true);
     } else {
       setAction(intent);
     }
@@ -690,6 +708,9 @@ function ActionDialog({
   }
   if (action === "autoscaler") {
     return <AutoscalerDialog cluster={c} onClose={onClose} />;
+  }
+  if (action === "addPool") {
+    return <AddPoolDialog cluster={c} onClose={onClose} />;
   }
   return <OptionDialog action={action} cluster={c} onClose={onClose} />;
 }

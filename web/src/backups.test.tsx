@@ -211,7 +211,7 @@ describe("a cluster's backups", () => {
       ...signedIn,
       "GET /api/clusters/clusters/web": { body: cluster },
       "GET /api/classes": { body: [k3s] },
-      "GET /api/clusters/clusters/web/credentials/backup": { body: { purpose: "backup", set: false, canChange: true } },
+      "GET /api/clusters/clusters/web/credentials/backup": { body: { purpose: "backup", set: true, canChange: true } },
       "PATCH /api/clusters/clusters/web": { body: backingUp },
     });
     const user = userEvent.setup({ delay: null });
@@ -238,7 +238,6 @@ describe("a cluster's backups", () => {
     expect(within(dialog).getByText("Choose a time zone from the list")).toBeInTheDocument();
     await user.clear(zone);
     await user.type(zone, "UTC");
-    expect(within(dialog).getByText("Not set")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await applyStaged(user);
@@ -254,6 +253,25 @@ describe("a cluster's backups", () => {
         },
       },
     });
+  });
+
+  it("cannot be planned while no access key is stored", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web/options");
+    fakeServer({
+      ...signedIn,
+      "GET /api/clusters/clusters/web": { body: cluster },
+      "GET /api/classes": { body: [k3s] },
+      "GET /api/clusters/clusters/web/credentials/backup": { body: { purpose: "backup", set: false, canChange: true } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: "Edit backups" }));
+    const dialog = screen.getByRole("dialog", { name: "Set up backups" });
+    await user.selectOptions(within(dialog).getByLabelText("Target"), "store");
+    const add = within(dialog).getByRole("button", { name: "Add to plan" });
+    await waitFor(() => expect(add).toHaveAttribute("data-reason", "Store the access key first"));
+    expect(add).toBeDisabled();
   });
 
   it("are listed, made at once and restored", async () => {

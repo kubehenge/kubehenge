@@ -638,7 +638,7 @@ describe("clusters", () => {
     await expect(
       screen.findByText(`The automatic upgrade to v1.37.1+rke2r1 waits, last requested ${day}.`),
     ).resolves.toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: /^Fix\b/u }));
+    await user.click(await screen.findByRole("button", { name: /^Details\b/u }));
     await user.click(await screen.findByRole("button", { name: "Upgrade anyway" }));
     const dialog = await screen.findByRole("dialog", { name: "Upgrade to v1.37.1+rke2r1" });
     expect(calls.filter((c) => c.key.startsWith("POST /api/clusters/default/web/upgrade-checks/accept"))).toHaveLength(

@@ -1,3 +1,4 @@
+import { hasKeptPlan } from "./staging-context";
 import type { Attention, Block, Cluster } from "./types";
 import { filled } from "./ui";
 import { flag, record, text } from "./values";
@@ -19,6 +20,11 @@ export type Intent =
   | "resume"
   | "bundle"
   | "ca"
+  | "addPool"
+  | "backUp"
+  | "etcdSnapshot"
+  | "restore"
+  | "review"
   | EditIntent;
 
 /** The settings of the Options view and its neighbours, each opened by its dialog from the palette. */
@@ -26,7 +32,6 @@ export const editIntents = [
   ["nodeOS", "Node OS"],
   ["placement", "Placement"],
   ["hostOutage", "Wait for node"],
-  ["vmIDRange", "VM ID range"],
   ["headlamp", "Headlamp"],
   ["monitoring", "Monitoring"],
   ["logs", "Logs"],
@@ -73,7 +78,17 @@ export function clusterActions(c: Cluster): ClusterAction[] {
       { intent: "scale", label: "Scale" },
       { intent: "upgrade", label: "Upgrade" },
       c.paused === true ? { intent: "resume", label: "Resume" } : { intent: "pause", label: "Pause" },
+      { intent: "addPool", label: "Add pool" },
     );
+    if (flag(record(c.variables["backups"])["enabled"]) === true) {
+      actions.push({ intent: "backUp", label: "Back up now" }, { intent: "restore", label: "Restore from backup" });
+    }
+    if (flag(record(c.variables["etcdSnapshots"])["enabled"]) === true) {
+      actions.push({ intent: "etcdSnapshot", label: "Take etcd snapshot" });
+    }
+    if (hasKeptPlan(c)) {
+      actions.push({ intent: "review", label: "Review plan" });
+    }
   }
   if (c.allowed.kubeconfig && c.available) {
     actions.push({ intent: "kubeconfig", label: "Download kubeconfig" });

@@ -50,7 +50,7 @@ async function openPlacement(haRules: HARules = readRules): Promise<{
   });
   const user = userEvent.setup({ delay: null });
   render(<App />);
-  const heading = await screen.findByRole("rowheader", { name: "Placement" });
+  const heading = await screen.findByRole("rowheader", { name: /^Placement/u });
   expect(heading.closest("tr")).toHaveTextContent("pve9");
   await user.click(screen.getByRole("button", { name: "Edit placement" }));
   const dialog = screen.getByRole("dialog", { name: "Edit placement" });

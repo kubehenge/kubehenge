@@ -831,6 +831,20 @@ button.go {
     display: none;
   }
 
+  /* The bar must hold the account button too: the management mark keeps its state, and its word stays for screen readers. */
+  .mgmt-label {
+    position: absolute;
+
+    overflow: hidden;
+
+    inline-size: 1px;
+    block-size: 1px;
+
+    white-space: nowrap;
+
+    clip-path: inset(50%);
+  }
+
   /* The rail is a drawer over the page, opened from the top bar. */
   .shell-rail .rail {
     position: fixed;
@@ -4758,6 +4772,11 @@ fieldset.kinds {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
   gap: 4px 12px;
+}
+
+/* The grid's gap spaces the rows, so the labels add no margin of their own, as in choices. */
+fieldset.kinds .check {
+  margin: 0;
 }
 
 fieldset.kinds > .field-error {
