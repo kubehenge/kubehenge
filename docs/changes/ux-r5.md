@@ -12,4 +12,4 @@
 ### Fixed
 
 - **Dialogs:** Restore and Delete backup open centred, not at the top. Ctrl K is left to the browser while a dialog is open.
-- **Clusters:** long cluster names keep a usable Cluster column.
+- **Clusters:** long cluster names keep a usable Cluster column, and the sidebar cuts them with an ellipsis. The Backups edit dialog's groups are plain sections.

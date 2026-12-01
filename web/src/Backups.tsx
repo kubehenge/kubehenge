@@ -410,7 +410,7 @@ export function BackupSourcesField({
   const names = [...new Set([...offered, ...value])].toSorted();
   const full = value.length >= maxBackupSources;
   return (
-    <fieldset className="group">
+    <fieldset className="group bare">
       <legend>Restore from other clusters</legend>
       <p className="hint">
         <Info about="restoring from other clusters">
@@ -765,14 +765,16 @@ function BackupKey({
   return filled(existingSecret) ? (
     <p className="hint">Access key: Secret {existingSecret} in velero</p>
   ) : (
-    <CredentialField
-      label="Access key"
-      purpose="backup"
-      cluster={c}
-      keys={backupKeys}
-      hint={backupCredentialHint(c.namespace, c.name, target)}
-      onRead={onRead}
-    />
+    <div className="flat">
+      <CredentialField
+        label="Access key"
+        purpose="backup"
+        cluster={c}
+        keys={backupKeys}
+        hint={backupCredentialHint(c.namespace, c.name, target)}
+        onRead={onRead}
+      />
+    </div>
   );
 }
 
