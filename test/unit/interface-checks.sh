@@ -14,6 +14,12 @@ fail() {
     exit 1
 }
 step() { :; }
+# The lane's until_true tries once here: the answers are fixed, so a retry would only wait.
+until_true() {
+    what=$2 seen=
+    shift 2
+    "$@" || fail "timed out: ${what}${seen:+; last seen: ${seen}}"
+}
 # shellcheck source=../e2e/interface-checks.sh
 . "${here}/../e2e/interface-checks.sh"
 
