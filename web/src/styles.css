@@ -1249,7 +1249,8 @@ button.go {
 
 .page-title h2 {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 4px 12px;
   align-items: center;
   font-size: 20px;
 }
@@ -1282,7 +1283,8 @@ button.go {
 /* One primary, two neutral buttons and the menu: a single row beside the title. */
 .page-actions {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  min-inline-size: 0;
   flex-wrap: wrap;
   gap: 6px;
   align-items: center;
