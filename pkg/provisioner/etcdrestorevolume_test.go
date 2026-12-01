@@ -252,7 +252,7 @@ func checkReceiver(t *testing.T, p *corev1.Pod, file, node string) {
 	if p.Spec.NodeName != node || c.Image != receiverImage || !c.Stdin || !c.StdinOnce {
 		t.Errorf("pod on %q, image %q, stdin %v once %v", p.Spec.NodeName, c.Image, c.Stdin, c.StdinOnce)
 	}
-	if !slices.Equal(c.Args[:5], []string{"etcd-snapshot", "receive", "--out", file, "--need"}) || !strings.HasPrefix(file, RestoreWorkDir+"/") {
+	if !slices.Equal(c.Args[:5], []string{"etcd-snapshot", "receive", "--file", file, "--need"}) || !strings.HasPrefix(file, RestoreWorkDir+"/") {
 		t.Errorf("args %q", c.Args)
 	}
 	if v := p.Spec.Volumes; len(v) != 1 || v[0].HostPath == nil || v[0].HostPath.Path != RestoreWorkDir {

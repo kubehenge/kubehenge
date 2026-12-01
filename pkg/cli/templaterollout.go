@@ -23,7 +23,7 @@ func newTemplateRolloutCommand() *cobra.Command {
 		classNamespace string
 	)
 	cmd := &cobra.Command{
-		Use:   "rollout {rke2|k3s|kubeadm} --build <tag>",
+		Use:   "rollout {rke2|k3s|kubeadm} --build TAG",
 		Short: "Move the clusters on a template line to one of its builds now",
 		Long: `Move the clusters on a template line to one of its builds now.
 

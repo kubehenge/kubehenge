@@ -108,24 +108,24 @@ func TestClusterEtcdSnapshots(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := filepath.Join(t.TempDir(), "web.db")
-	if _, err := runCluster(t, srv.URL, token, "etcd-snapshots", "download", "web", "b.db.age", "--out", file, "-n", "clusters"); err != nil {
+	if _, err := runCluster(t, srv.URL, token, "etcd-snapshots", "download", "web", "b.db.age", "--file", file, "-n", "clusters"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := os.ReadFile(file); err != nil || string(got) != "etcd database" { //nolint:gosec // the test's own temporary file
 		t.Errorf("downloaded %q: %v", got, err)
 	}
-	if _, err := runCluster(t, srv.URL, token, "etcd-snapshots", "download", "web", "b.db.age", "--out", file, "-n", "clusters"); err == nil {
+	if _, err := runCluster(t, srv.URL, token, "etcd-snapshots", "download", "web", "b.db.age", "--file", file, "-n", "clusters"); err == nil {
 		t.Error("overwrote a file")
 	}
 	missing := filepath.Join(t.TempDir(), "missing.db")
-	if _, err := runCluster(t, srv.URL, token, "etcd-snapshots", "download", "web", "gone.db.age", "--out", missing, "-n", "clusters"); err == nil || !strings.Contains(err.Error(), "no such snapshot") {
+	if _, err := runCluster(t, srv.URL, token, "etcd-snapshots", "download", "web", "gone.db.age", "--file", missing, "-n", "clusters"); err == nil || !strings.Contains(err.Error(), "no such snapshot") {
 		t.Errorf("a missing snapshot: %v", err)
 	}
 	if _, err := os.Stat(missing); !os.IsNotExist(err) {
 		t.Errorf("left a file for a missing snapshot: %v", err)
 	}
 	cut := filepath.Join(t.TempDir(), "cut.db")
-	if _, err := runCluster(t, srv.URL, token, "etcd-snapshots", "download", "web", "cut.db.age", "--out", cut, "-n", "clusters"); err == nil {
+	if _, err := runCluster(t, srv.URL, token, "etcd-snapshots", "download", "web", "cut.db.age", "--file", cut, "-n", "clusters"); err == nil {
 		t.Error("took a download cut short")
 	}
 	if _, err := os.Stat(cut); !os.IsNotExist(err) {

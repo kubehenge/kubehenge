@@ -67,7 +67,7 @@ certificate page does.`,
 			})
 		},
 	}
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	cmd.AddCommand(o.certificateReplaceCommand(), o.certificateSelfSignCommand(), o.certificateApplianceCACommand(), o.certificateCACommand(),
 		o.certificateResetCommand(), o.certificateACMECommand(), o.certificateAddressCommand())
 	return cmd
@@ -75,7 +75,7 @@ certificate page does.`,
 
 func (o *applianceOptions) certificateAddressCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "address <name>",
+		Use:   "address ADDRESS",
 		Short: "Change the DNS name or IP address users reach the interface at",
 		Long: `Change the DNS name or IP address users reach the interface at, with no restart. A self-signed
 certificate or one from the appliance's CA is made again, and ACME orders a new one. Any other
@@ -88,7 +88,7 @@ certificate stays until one for the new name replaces it.`,
 			})
 		},
 	}
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	return cmd
 }
 
@@ -111,7 +111,7 @@ the CA with "kubehenge appliance certificate ca".`,
 		},
 	}
 	yesFlag(cmd, &yes)
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	return cmd
 }
 
@@ -140,7 +140,7 @@ func (o *applianceOptions) certificateCACommand() *cobra.Command {
 func (o *applianceOptions) certificateReplaceCommand() *cobra.Command {
 	var passphraseFile string
 	cmd := &cobra.Command{
-		Use:   "replace <file>...",
+		Use:   "replace FILE...",
 		Short: "Serve the certificate in the files given, in any format",
 		Long: `Serve the certificate in the given files, from the next connection on, with no restart. The files
 hold the certificate, its key and any intermediates, as PEM, DER, PKCS#7 or PKCS#12, in any number
@@ -167,7 +167,7 @@ The certificate must be valid for the public address and for at least another da
 		},
 	}
 	cmd.Flags().StringVar(&passphraseFile, "passphrase-file", "", "file holding the passphrase of an encrypted key or PKCS#12 file")
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	return cmd
 }
 
@@ -189,7 +189,7 @@ Browsers warn about it.`,
 		},
 	}
 	yesFlag(cmd, &yes)
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	return cmd
 }
 
@@ -209,7 +209,7 @@ func (o *applianceOptions) certificateResetCommand() *cobra.Command {
 		},
 	}
 	yesFlag(cmd, &yes)
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	return cmd
 }
 
@@ -236,8 +236,8 @@ func (o *applianceOptions) changeCertificate(ctx context.Context, cmd *cobra.Com
 	if err != nil {
 		return err
 	}
-	if o.json {
-		return printJSON(cmd, raw)
+	if o.output != "" {
+		return printAnswer(cmd, raw, o.output)
 	}
 	return printCertificate(cmd, &v)
 }

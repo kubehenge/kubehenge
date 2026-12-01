@@ -39,7 +39,7 @@ func TestDiagnoseWritesTheInterfacesBundleAsTheLogin(t *testing.T) {
 	cmd := newDiagnoseCommand()
 	var out strings.Builder
 	cmd.SetOut(&out)
-	cmd.SetArgs([]string{"web", "-n", "team-a", "-o", file})
+	cmd.SetArgs([]string{"web", "-n", "team-a", "-f", file})
 	if err := cmd.ExecuteContext(loggedIn(t, srv.URL, "dev@pve!ci=secret")); err != nil || out.String() != file+"\n" {
 		t.Fatalf("diagnose: %v\n%s", err, out.String())
 	}
@@ -50,8 +50,8 @@ func TestDiagnoseWritesTheInterfacesBundleAsTheLogin(t *testing.T) {
 	again := newDiagnoseCommand()
 	again.SetOut(&out)
 	again.SetErr(&out)
-	again.SetArgs([]string{"web", "-n", "team-a", "-o", file})
-	if err := again.ExecuteContext(loggedIn(t, srv.URL, "dev@pve!ci=secret")); err == nil || !strings.Contains(err.Error(), "--output") {
+	again.SetArgs([]string{"web", "-n", "team-a", "-f", file})
+	if err := again.ExecuteContext(loggedIn(t, srv.URL, "dev@pve!ci=secret")); err == nil || !strings.Contains(err.Error(), "--file") {
 		t.Errorf("a second bundle to the same file: %v", err)
 	}
 }

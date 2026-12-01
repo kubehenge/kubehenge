@@ -150,9 +150,9 @@ func TestApplianceCertificateACMEDefaultsRefusalsOrderAndProviders(t *testing.T)
 	t.Parallel()
 	f := newFakeInterface(t)
 	const put = "PUT /api/appliance/certificate/acme"
-	out, err := f.run(f.args("admin@pve", "certificate", "acme", "--json")...)
+	out, err := f.run(f.args("admin@pve", "certificate", "acme", "-o", "json")...)
 	if err != nil || !json.Valid([]byte(out)) {
-		t.Errorf("--json: %v\n%s", err, out)
+		t.Errorf("-o json: %v\n%s", err, out)
 	}
 	if sent := f.bodies[put]; sent["directory"] != "letsencrypt" || sent["proof"] != "tls-alpn-01" || sent["externalAccountBinding"] != nil {
 		t.Errorf("the defaults sent %v", sent)
@@ -202,8 +202,8 @@ func TestApplianceCertificateShowsAndChangesWhatTheInterfaceServes(t *testing.T)
 			t.Errorf("show lacks %q:\n%s", want, out)
 		}
 	}
-	if out, err = f.run(f.args("admin@pve", "certificate", "--json")...); err != nil || !json.Valid([]byte(out)) || !strings.Contains(out, `"fingerprint":"AB:CD"`) {
-		t.Errorf("--json: %v\n%s", err, out)
+	if out, err = f.run(f.args("admin@pve", "certificate", "-o", "json")...); err != nil || !json.Valid([]byte(out)) || !strings.Contains(out, `"fingerprint":"AB:CD"`) {
+		t.Errorf("-o json: %v\n%s", err, out)
 	}
 	pem, key, secret := namedFile(t, "host.pem", "CERT"), namedFile(t, "host.key", "KEY"), writeTemp(t, "right")
 	out, err = f.run(f.args("admin@pve", "certificate", "replace", pem, key)...)
@@ -223,7 +223,7 @@ func TestApplianceCertificateShowsAndChangesWhatTheInterfaceServes(t *testing.T)
 	if _, err = f.run(f.args("admin@pve", "certificate", "replace", pfx)...); err == nil || !strings.Contains(err.Error(), "host.pfx is encrypted. Send its passphrase") {
 		t.Errorf("an encrypted file without its passphrase: %v", err)
 	}
-	if out, err = f.run(f.args("admin@pve", "certificate", "replace", pfx, "--passphrase-file", secret, "--json")...); err != nil || f.form.passphrase != "right" || !strings.Contains(out, `"source":"uploaded"`) {
+	if out, err = f.run(f.args("admin@pve", "certificate", "replace", pfx, "--passphrase-file", secret, "-o", "json")...); err != nil || f.form.passphrase != "right" || !strings.Contains(out, `"source":"uploaded"`) {
 		t.Errorf("with its passphrase: %v %q\n%s", err, f.form.passphrase, out)
 	}
 	if _, err = f.run(f.args("admin@pve", "certificate", "replace", pfx, "--passphrase", "right")...); err == nil {

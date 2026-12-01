@@ -54,7 +54,7 @@ export passphrase, which you set. A passphrase the appliance requires comes from
 		},
 	}
 	f := cmd.Flags()
-	f.StringVarP(&out, "output", "o", "kubehenge-export.age", "where to save the export")
+	f.StringVarP(&out, "file", "f", "kubehenge-export.age", "where to save the export")
 	f.StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
 	f.StringVar(&exportFile, "export-passphrase-file", "", exportPassphraseUsage)
 	return cmd
@@ -96,7 +96,7 @@ Then restore the management cluster from an etcd snapshot and apply the settings
 
 func (o *applianceOptions) recreateCommand() *cobra.Command {
 	return o.snapshotRunCommand(&snapshotRun{
-		use:   "recreate <snapshot>",
+		use:   "recreate SNAPSHOT",
 		short: "Make the management cluster's VMs again and restore a snapshot into them",
 		long: `Recreate the management cluster after its VMs were lost. It makes the VMs and configures the nodes,
 restores the snapshot into them, then applies the management cluster whole. Clusters changed since the
@@ -183,6 +183,6 @@ func (o *applianceOptions) dismissWarningCommand() *cobra.Command {
 			})
 		},
 	}
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	return cmd
 }

@@ -38,15 +38,12 @@ func (o *clusterOptions) backupsCommand() *cobra.Command {
 			return o.listBackups(cmd.Context(), cmd.OutOrStdout(), args[0])
 		},
 	}
-	list.Flags().StringVarP(&o.output, "output", "o", "", "json or yaml for the interface's whole answer, or empty for a table")
+	outputFlag(list.Flags(), &o.output, "print the interface's whole answer as json or yaml, else a table")
 	cmd.AddCommand(list)
 	return cmd
 }
 
 func (o *clusterOptions) listBackups(ctx context.Context, out io.Writer, name string) error {
-	if err := o.checkOutput(); err != nil {
-		return err
-	}
 	path, err := o.clusterPath(ctx, name)
 	if err != nil {
 		return err

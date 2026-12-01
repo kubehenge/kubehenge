@@ -41,7 +41,7 @@ as the Secrets kubehenge-notify-webhook, kubehenge-notify-ntfy and kubehenge-not
 			})
 		},
 	}
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	cmd.AddCommand(o.testNotificationsCommand(), o.notificationTargetsCommand(), o.notificationSetCommand(), o.notificationDeleteCommand())
 	return cmd
 }
@@ -83,18 +83,18 @@ func (o *applianceOptions) notificationTargetsCommand() *cobra.Command {
 					}
 					row(t, notificationTargets[purpose], fmt.Sprintf("set by %s %s", v.SetBy, v.SetAt.UTC().Format(time.RFC3339)))
 				}
-				if o.json {
+				if o.output != "" {
 					raw, err := json.Marshal(views)
 					if err != nil {
 						return fmt.Errorf("the targets: %w", err)
 					}
-					return printJSON(cmd, raw)
+					return printAnswer(cmd, raw, o.output)
 				}
 				return flush(t)
 			})
 		},
 	}
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	return cmd
 }
 
@@ -174,8 +174,8 @@ func (o *applianceOptions) testNotificationsCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if o.json {
-					return printJSON(cmd, raw)
+				if o.output != "" {
+					return printAnswer(cmd, raw, o.output)
 				}
 				var v []notificationSent
 				if err := json.Unmarshal(raw, &v); err != nil {
@@ -193,7 +193,7 @@ func (o *applianceOptions) testNotificationsCommand() *cobra.Command {
 			})
 		},
 	}
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	return cmd
 }
 

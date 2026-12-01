@@ -51,7 +51,7 @@ For more in the journal, add `KUBEHENGE_LOG_LEVEL=debug` to `/etc/kubehenge/appl
   Healthy: Kubehenge 0.5.7 answers on 127.0.0.1:443
   ```
 
-  A failure names the cause and one step, such as `not healthy: the interface at 127.0.0.1:443 did not answer within 2 min: ...`. `--quiet` prints nothing, for scripts, and `--json` prints the verdict as one object. The exit status is 0 only when the interface is healthy.
+  A failure names the cause and one step, such as `not healthy: the interface at 127.0.0.1:443 did not answer within 2 min: ...`. `--quiet` prints nothing, for scripts, and `-o json` or `-o yaml` prints the verdict as one document. The exit status is 0 only when the interface is healthy.
 - **For a monitor.** `https://<appliance>/healthz` answers `ok` without a sign-in.
 
 ### The management cluster
@@ -181,7 +181,7 @@ kubehenge diagnose prod -n clusters --kubeconfig management.kubeconfig
 - `boot-logs.yaml` holds the boot logs read for its machines, if any were asked for.
 - `logs/` holds the recent log lines of Kubehenge's controller, capmox and the Add-on Provider for Helm that name one of its objects.
   - A bundle written on the appliance, as the interface's is, also holds the interface journal's.
-  - From the node's shell, run `pct exec <ctid> -- kubehenge diagnose prod -n clusters --kubeconfig /var/lib/kubehenge/interface.kubeconfig -o /root/prod.tar.gz`.
+  - From the node's shell, run `pct exec <ctid> -- kubehenge diagnose prod -n clusters --kubeconfig /var/lib/kubehenge/interface.kubeconfig -f /root/prod.tar.gz`.
 - `manifest.txt` says what the bundle holds, and what could not be read and why.
 
 Fields and lines that hold tokens, passwords, keys or a talosconfig are replaced by `[REDACTED]`. The bundle holds nothing about other clusters. Read it before you share it.
@@ -1055,7 +1055,7 @@ A machine that has been deleting for 20 minutes gets the condition `MachineDelet
 To release such a machine without waiting for its node, forget it. Its VM stays in Proxmox VE, so remove it there if it is still listed.
 
 - Interface: **Forget…** in the machine's actions, for those who may download the admin kubeconfig.
-- CLI: `kubehenge cluster machine forget CLUSTER MACHINE --yes`.
+- CLI: `kubehenge cluster machine forget NAME MACHINE --yes`.
 - kubectl: `kubectl annotate machine MACHINE kubehenge.dev/forget-machine=MACHINE`. The value must be the machine's own name.
 
 All three set the same annotation. The controller refuses a request in the first 20 minutes of the deletion, and while the VM runs on a node that answers. The refusal is in the annotation `kubehenge.dev/forget-refused` and in an event on the Cluster. A forgotten machine also leaves the ProxmoxCluster's node locations.

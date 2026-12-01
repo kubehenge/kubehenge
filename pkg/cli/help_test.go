@@ -3,6 +3,8 @@ package cli
 import (
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 func TestRootHelpListsOnlyWhatAdministratorsRun(t *testing.T) {
@@ -107,4 +109,29 @@ func TestLoginRefusesAnAddressBeforeTheCredentials(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "is not an address") {
 		t.Errorf("login: %v", err)
 	}
+}
+
+func TestMissingFlagsAreRefusedAsTheCommandsOwnAre(t *testing.T) {
+	t.Parallel()
+	_, err := run(t, "template", "create", "talos")
+	if err == nil || err.Error() != "--node is required: see \"kubehenge template create --help\"" {
+		t.Errorf("template create: %v", err)
+	}
+}
+
+func TestEveryUsageLineNamesItsPlaceholdersInCapitals(t *testing.T) {
+	t.Parallel()
+	var walk func(cmd *cobra.Command)
+	walk = func(cmd *cobra.Command) {
+		if strings.ContainsAny(cmd.Use, "<>") {
+			t.Errorf("%q writes a placeholder in angle brackets, which are for capitals", cmd.CommandPath()+" "+cmd.Use)
+		}
+		if strings.Contains(cmd.Use, "CLUSTER") {
+			t.Errorf("%q names the cluster CLUSTER, not NAME", cmd.CommandPath()+" "+cmd.Use)
+		}
+		for _, sub := range cmd.Commands() {
+			walk(sub)
+		}
+	}
+	walk(NewRoot())
 }

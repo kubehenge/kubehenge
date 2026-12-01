@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"sigs.k8s.io/yaml"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
@@ -40,7 +41,8 @@ const (
 // interface and ask it what its pages ask, so that its checks and refusals hold for both.
 type applianceOptions struct {
 	check appliance.ServiceCheck
-	json  bool
+	// output is --output: json or yaml for what the interface answers, empty for the table.
+	output string
 	// quiet is health's --quiet.
 	quiet bool
 }
@@ -62,7 +64,7 @@ Run it in the appliance. Every command except health reaches the interface as th
 "kubehenge login" signed in. The user's privileges and the interface's checks apply as on its pages.
 
 Sign in first, in the appliance with
-"kubehenge login https://127.0.0.1 --user root@pam --password-file <file>".`,
+"kubehenge login https://127.0.0.1 --user root@pam --password-file FILE".`,
 	}
 	cmd.AddCommand(o.healthCommand(), o.upgradesCommand(), o.upgradeCommand(), o.etcdBackupsCommand(), o.notificationsCommand(),
 		o.activityCommand(), o.takeOverCommand(), o.cancelCommand(), o.readyForRebootCommand(), o.exportCommand(), o.importCommand(),
@@ -145,9 +147,9 @@ func printRebootNodes(cmd *cobra.Command, nodes []provisioner.RebootAnswer, flee
 	return nil
 }
 
-// jsonFlag adds --json to a command that prints what the interface answers.
-func (o *applianceOptions) jsonFlag(cmd *cobra.Command) {
-	cmd.Flags().BoolVar(&o.json, "json", false, "print the interface's answer as JSON")
+// outputFlag adds --output to a command that prints what the interface answers.
+func (o *applianceOptions) outputFlag(cmd *cobra.Command) {
+	outputFlag(cmd.Flags(), &o.output, "print the interface's answer as json or yaml")
 }
 
 func (o *applianceOptions) healthCommand() *cobra.Command {
@@ -160,7 +162,7 @@ func (o *applianceOptions) healthCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&o.quiet, "quiet", false, "print nothing, for scripts: the exit status is the answer")
-	cmd.Flags().BoolVar(&o.json, "json", false, "print the verdict as one JSON object")
+	outputFlag(cmd.Flags(), &o.output, "print the verdict as json or yaml")
 	cmd.Flags().StringVar(&o.check.CertFile, "cert", appliance.InstallerCertificatePath, "certificate the interface must present")
 	cmd.Flags().StringVar(&o.check.StoredFile, "stored-cert", appliance.InterfaceCertificatePath, "certificate an administrator gave the interface, which it must present instead while the file reads cleanly")
 	cmd.Flags().StringVar(&o.check.Address, "address", "127.0.0.1:443", "where the interface listens")
@@ -208,7 +210,7 @@ func (o *applianceOptions) upgradesCommand() *cobra.Command {
 			})
 		},
 	}
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	return cmd
 }
 
@@ -238,7 +240,7 @@ func upgradeLines(st *appliance.UpdateStatus) [][2]string {
 
 func (o *applianceOptions) upgradeCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "upgrade <version>",
+		Use:   "upgrade VERSION",
 		Short: "Upgrade the appliance to a newer signed release",
 		Long: `Upgrade the appliance to a newer signed release. The interface restarts on the new release.
 If it does not come up, the updater puts the old release back. "kubehenge appliance upgrades" shows
@@ -271,7 +273,7 @@ func (o *applianceOptions) etcdBackupsCommand() *cobra.Command {
 			})
 		},
 	}
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	cmd.AddCommand(o.setUpBackupsCommand(), o.backupsOffCommand(), o.snapshotsCommand(), o.takeSnapshotCommand(), o.restoreEtcdCommand(),
 		o.recreateCommand(), o.recoverCommand(), o.dismissWarningCommand())
 	return cmd
@@ -392,15 +394,15 @@ appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE. The tar
 	f.StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
 	f.StringArrayVar(&req.SpecRecipients, "spec-recipient", nil, "an age public key (age1...) that every cluster spec's Secrets are also sealed to, repeatable")
 	_ = cmd.MarkFlagRequired("target")
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	return cmd
 }
 
 const passphraseFileUsage = "file holding the state passphrase, where the appliance requires one, else KUBEHENGE_PASSPHRASE holds it"
 
 func (o *applianceOptions) printBackupsAnswer(cmd *cobra.Command, raw []byte) error {
-	if o.json {
-		return printJSON(cmd, raw)
+	if o.output != "" {
+		return printAnswer(cmd, raw, o.output)
 	}
 	var v appliance.EtcdBackupStatus
 	if err := json.Unmarshal(raw, &v); err != nil {
@@ -453,7 +455,7 @@ func (o *applianceOptions) snapshotsCommand() *cobra.Command {
 			})
 		},
 	}
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	return cmd
 }
 
@@ -511,7 +513,7 @@ func (s *applianceSession) untilTaken(ctx context.Context, before *appliance.Etc
 
 func (o *applianceOptions) restoreEtcdCommand() *cobra.Command {
 	return o.snapshotRunCommand(&snapshotRun{
-		use:   "restore <snapshot>",
+		use:   "restore SNAPSHOT",
 		short: "Restore the management cluster's etcd from a snapshot, losing every change since",
 		long: `Restore the management cluster's etcd from a snapshot. It wipes etcd on every control-plane
 node and restores the snapshot. Every cluster and every change made since goes back to how it was
@@ -705,14 +707,14 @@ func (*applianceOptions) signedIn(cmd *cobra.Command, do func(context.Context, *
 	return err
 }
 
-// get reads path into v, or prints the answer as it is with --json and returns errSkipPrint.
+// get reads path into v, or prints the answer as it is with --output and returns errSkipPrint.
 func (o *applianceOptions) get(ctx context.Context, cmd *cobra.Command, s *applianceSession, path string, v any) error {
 	raw, err := s.call(ctx, http.MethodGet, path, nil, v)
 	if err != nil {
 		return err
 	}
-	if o.json {
-		if err := printJSON(cmd, raw); err != nil {
+	if o.output != "" {
+		if err := printAnswer(cmd, raw, o.output); err != nil {
 			return err
 		}
 		return errSkipPrint
@@ -779,8 +781,16 @@ func say(cmd *cobra.Command, line string) error {
 	return nil
 }
 
-func printJSON(cmd *cobra.Command, raw []byte) error {
-	if _, err := cmd.OutOrStdout().Write(append(bytes.TrimSpace(raw), '\n')); err != nil {
+// printAnswer writes the interface's JSON answer as it is, or as YAML for --output yaml.
+func printAnswer(cmd *cobra.Command, raw []byte, format string) error {
+	out := append(bytes.TrimSpace(raw), '\n')
+	if format == outputYAML {
+		var err error
+		if out, err = yaml.JSONToYAML(raw); err != nil {
+			return fmt.Errorf("writing the answer as YAML: %w", err)
+		}
+	}
+	if _, err := cmd.OutOrStdout().Write(out); err != nil {
 		return fmt.Errorf("writing the answer: %w", err)
 	}
 	return nil

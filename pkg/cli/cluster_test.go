@@ -421,7 +421,7 @@ func TestClusterExportSavesTheSpecAndCreateFromRecreatesIt(t *testing.T) {
 		t.Fatalf("export = %q, %v", out, err)
 	}
 	file := filepath.Join(t.TempDir(), "web.yaml")
-	if out, err = runCluster(t, srv.URL, token, "export", "web", "-n", "clusters", "-o", file); err != nil ||
+	if out, err = runCluster(t, srv.URL, token, "export", "web", "-n", "clusters", "-f", file); err != nil ||
 		!strings.Contains(out, file) || !strings.Contains(out, "2 Secrets are included, sealed") {
 		t.Fatalf("export -o = %q, %v", out, err)
 	}
@@ -515,7 +515,7 @@ func TestClusterCommandsSayWhatWentWrong(t *testing.T) {
 		want  string
 	}{
 		{"dev@pve!ci=guess", []string{"list"}, "the login has ended: run kubehenge login " + srv.URL + " again"},
-		{"", []string{"list"}, "not signed in: run kubehenge login <url>"},
+		{"", []string{"list"}, "not signed in: run kubehenge login URL"},
 		{"dev@pve!ci=secret", []string{"get", "gone"}, "no cluster gone"},
 		{"dev@pve!ci=secret", []string{"get", "twin"}, "clusters named twin are in a, b: give --namespace"},
 		{"dev@pve!ci=secret", []string{"scale", "twin", "-n", "b", "--workers", "md-0=1"}, "you need VM.Allocate on pool b"},
@@ -526,7 +526,7 @@ func TestClusterCommandsSayWhatWentWrong(t *testing.T) {
 		{"dev@pve!ci=secret", []string{"timeouts", "web", "--control-planes", "drain=soon"}, `"soon" is not a duration such as 30m`},
 		{"dev@pve!ci=secret", []string{"timeouts", "web", "--control-planes", "wait=5m"}, "give drain, detach or deletion"},
 		{"dev@pve!ci=secret", []string{"timeouts", "web", "--control-planes", "drain=-5m"}, "is not a duration"},
-		{"dev@pve!ci=secret", []string{"list", "-o", "xml"}, `--output is json, yaml or nothing, not "xml"`},
+		{"dev@pve!ci=secret", []string{"list", "-o", "xml"}, `invalid argument "xml" for "-o, --output" flag: json or yaml`},
 	} {
 		_, err := runCluster(t, srv.URL, c.token, c.args...)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
@@ -566,7 +566,7 @@ func TestClusterListChecksItsFormatBeforeAsking(t *testing.T) {
 	t.Cleanup(srv.Close)
 	for _, token := range []string{"dev@pve!ci=secret", ""} {
 		_, err := runCluster(t, srv.URL, token, "list", "-o", "xml")
-		if err == nil || err.Error() != `--output is json, yaml or nothing, not "xml"` {
+		if err == nil || err.Error() != `invalid argument "xml" for "-o, --output" flag: json or yaml` {
 			t.Errorf("token %q: err = %v", token, err)
 		}
 	}

@@ -16,7 +16,7 @@ import (
 func newTokenJobCommand(conn *pve.Config) *cobra.Command {
 	var input, result string
 	cmd := &cobra.Command{
-		Use:    "token-job <ha|guest-agent>",
+		Use:    "token-job {ha|guest-agent}",
 		Short:  "Run the request the controller left for this Job, with this Job's Proxmox VE token",
 		Hidden: true,
 		Long: `Run the request the controller left for this Job in its input Secret, signed in with the token in

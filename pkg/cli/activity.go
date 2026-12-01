@@ -39,7 +39,7 @@ func (o *applianceOptions) activityCommand() *cobra.Command {
 		Short: "Show who did what through the interface, newest first",
 		Long: `Show who did what through the interface, newest first: sign-ins, refused sign-ins and every
 change. The activity of the whole appliance needs Sys.Audit on /. With --cluster, seeing that cluster
-is enough. --json adds the management cluster's events of the last day.`,
+is enough. --output carries the management cluster's events of the last day too.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			path := "/api/activity"
@@ -62,7 +62,7 @@ is enough. --json adds the management cluster's events of the last day.`,
 	}
 	cmd.Flags().IntVar(&days, "days", activityDefaultDays, "how many days back, up to 90")
 	cmd.Flags().StringVar(&cluster, "cluster", "", "only what was done to this cluster, as namespace/name")
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	return cmd
 }
 

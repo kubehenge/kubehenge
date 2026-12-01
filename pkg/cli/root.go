@@ -3,6 +3,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -12,6 +13,7 @@ import (
 	"sync"
 	"text/tabwriter"
 
+	"github.com/go-logr/logr"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
@@ -70,12 +72,39 @@ type helpRefusalKey struct{}
 
 // Execute runs root and returns what failed, a --help after an unknown command included.
 func Execute(ctx context.Context, root *cobra.Command) error {
+	// A command that never sets controller-runtime's logger would get its "SetLogger was never
+	// called" notice, with a stack trace, on stderr once the process is 30 seconds old.
+	setControllerLogger(logr.Discard())
 	var refused error
-	err := root.ExecuteContext(context.WithValue(ctx, helpRefusalKey{}, &refused))
+	cmd, err := root.ExecuteContextC(context.WithValue(ctx, helpRefusalKey{}, &refused))
 	if err == nil {
 		err = refused
 	}
-	return err
+	return sayRequiredFlags(cmd, err)
+}
+
+// requiredFlags is cobra's refusal of a command run without the flags it needs.
+var requiredFlags = regexp.MustCompile(`^required flag\(s\) (.+) not set$`)
+
+// sayRequiredFlags words cobra's refusal of missing flags as the commands' own refusals read:
+// "--name is required", then where the help is.
+func sayRequiredFlags(cmd *cobra.Command, err error) error {
+	if err == nil || cmd == nil {
+		return err
+	}
+	m := requiredFlags.FindStringSubmatch(err.Error())
+	if m == nil {
+		return err
+	}
+	var names []string
+	for name := range strings.SplitSeq(m[1], ", ") {
+		names = append(names, "--"+strings.Trim(name, `"`))
+	}
+	verb := "is"
+	if len(names) > 1 {
+		verb = "are"
+	}
+	return fmt.Errorf("%s %s required: see \"%s --help\"", joinList(names, "and"), verb, cmd.CommandPath())
 }
 
 // refuseUnknownCommandsInHelp refuses a word that names none of a group's commands when --help
@@ -180,6 +209,32 @@ func plainFlags(f *pflag.FlagSet) string {
 	}
 	_ = w.Flush()
 	return b.String()
+}
+
+// outputValue is the value of --output: json or yaml, checked as the flag is read.
+type outputValue struct{ target *string }
+
+func (v outputValue) String() string {
+	if v.target == nil {
+		return ""
+	}
+	return *v.target
+}
+
+func (v outputValue) Set(s string) error {
+	if s != outputJSON && s != outputYAML {
+		return errors.New("json or yaml")
+	}
+	*v.target = s
+	return nil
+}
+
+func (outputValue) Type() string { return "string" }
+
+// outputFlag adds -o, --output to a command that prints data. The format is json or yaml, and what
+// target holds before the flag is read is the default, empty for the command's table.
+func outputFlag(f *pflag.FlagSet, target *string, usage string) {
+	f.VarP(outputValue{target}, "output", "o", usage)
 }
 
 // flagGap is the spaces between a flag and its description, as pflag puts them.

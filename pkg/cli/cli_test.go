@@ -291,7 +291,7 @@ func TestTemplateCreateNeedsANode(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"template", "create", "rke2"}, `"node" not set`},
+		{[]string{"template", "create", "rke2"}, `--node is required`},
 		{[]string{"template", "create", "rke2", "--node", ""}, "--node needs"},
 		{[]string{"template", "create", "talos", "--node", " "}, "--node needs"},
 	} {
@@ -396,7 +396,7 @@ func TestGroupsRefuseUnknownCommands(t *testing.T) {
 		want string
 	}{
 		{[]string{"cluster", "lsit"}, `unknown command "lsit" for "kubehenge cluster": did you mean list?`}, // spellchecker:disable-line
-		{[]string{"cluster", "everything"}, `unknown command "everything" for "kubehenge cluster": its commands are accept-upgrade, apply-addon-changes, backup, backups, create, delete, etcd, etcd-snapshots, export, get, kubeconfig, list, machine, namespace-labels, pause, pool, removed-etcd-snapshots, restore, resume, scale, timeouts, update and upgrade`},
+		{[]string{"cluster", "everything"}, `unknown command "everything" for "kubehenge cluster": its commands are accept-upgrade, addon, apply-addon-changes, backup, backup-schedule, backups, create, delete, etcd, etcd-snapshots, export, get, kubeconfig, list, machine, namespace-labels, pause, pool, removed-etcd-snapshots, restore, resume, scale, timeouts, update and upgrade`},
 		{[]string{"appliance", "etcd-backups", "snapshot"}, `unknown command "snapshot" for "kubehenge appliance etcd-backups": did you mean snapshots?`},
 		{[]string{"completion", "fissh"}, `unknown command "fissh" for "kubehenge completion": did you mean fish?`},
 		{[]string{"completion", "sh"}, `unknown command "sh" for "kubehenge completion": did you mean bash, fish or zsh?`},

@@ -46,7 +46,7 @@ func TestPoolSetRefusesWhatTheServerWould(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"pool", "set", "web", "md-0"}, "give --label, --taint, --inherit, --workers or a mix"},
+		{[]string{"pool", "set", "web", "md-0"}, "give --label, --taint, --inherit, --workers, a machine size or a mix"},
 		{[]string{"pool", "set", "web", "md-0", "--label", "team"}, `--label "team": give KEY=VALUE`},
 		{[]string{"pool", "set", "web", "md-0", "--label", "=a"}, `--label "=a": give KEY=VALUE`},
 		{[]string{"pool", "set", "web", "md-0", "--taint", "dedicated=db"}, `--taint "dedicated=db": give KEY=VALUE:EFFECT`},
