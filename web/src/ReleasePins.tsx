@@ -56,15 +56,14 @@ export function ReleasePins(): JSX.Element {
                   {filled(p.at) && <div className="muted">{dateOnly(p.at)}</div>}
                 </td>
                 <td className="row-action">
-                  <button
-                    type="button"
-                    disabled={filled(p.inUse) || busy}
-                    aria-label={`Unpin ${p.version}`}
-                    title={filled(p.inUse) ? `In use by ${p.inUse}` : undefined}
+                  <GateButton
+                    disabled={busy}
+                    reason={filled(p.inUse) ? `In use by ${p.inUse}` : undefined}
+                    ariaLabel={`Unpin ${p.version}`}
                     onClick={() => setUnpinning(p.version)}
                   >
                     Unpin…
-                  </button>
+                  </GateButton>
                 </td>
               </tr>
             ))}

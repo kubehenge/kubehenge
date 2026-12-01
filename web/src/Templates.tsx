@@ -137,6 +137,7 @@ function TemplatesBox(): JSX.Element {
                     </GateButton>
                     {/* The reasons show in the row, since a tip is out of reach of touch and keyboard. */}
                     {filled(t.rollout?.why) && <span className="action-reason">{t.rollout?.why}</span>}
+                    {deleteWhy(t) !== undefined && <span className="action-reason">{`Delete: ${deleteWhy(t)}`}</span>}
                   </td>
                 </tr>
               ))}

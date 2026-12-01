@@ -451,7 +451,9 @@ const (
 
 type machineView struct {
 	Name string `json:"name"`
-	Node string `json:"node,omitempty"`
+	// Blocked holds the actions on the machine that cannot start now, each with its reason.
+	Blocked map[string]block `json:"blocked,omitempty"`
+	Node    string           `json:"node,omitempty"`
 	// ProxmoxNode is the Proxmox VE node its VM runs on, where the user may see the VM.
 	ProxmoxNode string `json:"proxmoxNode,omitempty"`
 	// VM is the state Proxmox VE gives the VM (running, stopped), where the user may see it.
@@ -852,6 +854,9 @@ func (s *Server) getCluster(w http.ResponseWriter, r *http.Request, u user) {
 		reboot:  access.held.Has(privPower) && u.namespaces.has(c.Namespace),
 		talos:   v.Talos != nil,
 	})
+	for i := range v.Machines {
+		v.Machines[i].Blocked = machineBlocks(c, v.Machines[i].Role, s.now())
+	}
 	slices.SortFunc(v.Machines, func(a, b machineView) int {
 		switch a.Role {
 		case b.Role:

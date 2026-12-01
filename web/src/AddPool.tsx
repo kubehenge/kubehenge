@@ -1,6 +1,6 @@
 import { useState, type JSX } from "react";
 
-import { GateButton, reasonOf } from "./blocked";
+import { blockOf, GateButton, Reason } from "./blocked";
 import { machineMinimums } from "./create-form";
 import { MachineFields, sizeOf } from "./MachineFields";
 import { whole } from "./network";
@@ -132,9 +132,13 @@ export function AddPoolButton({
   why: string | undefined;
   onClick: () => void;
 }): JSX.Element {
+  const block = blockOf(c.blocked, "addPool") ?? (why === undefined ? undefined : { why });
   return (
-    <GateButton className="primary" disabled={!can} reason={reasonOf(c.blocked, "addPool") ?? why} onClick={onClick}>
-      Add pool…
-    </GateButton>
+    <>
+      <GateButton className="primary" disabled={!can} reason={block?.why} onClick={onClick}>
+        Add pool…
+      </GateButton>
+      <Reason block={block} />
+    </>
   );
 }
