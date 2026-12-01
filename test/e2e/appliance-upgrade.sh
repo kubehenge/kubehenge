@@ -269,11 +269,12 @@ scan_cluster cluster scan_get_cluster
 scan_report "$(basename "$0" .sh)"
 
 step "remove the cluster and the template"
-expect 202 "deleting the cluster" delete "${work}/admin.jar" "${admin_csrf}" "${ui}${cluster_path}"
+body=$(jq -n --arg n "${cluster_name}" '{confirm: $n}')
+expect 202 "deleting the cluster" delete "${work}/admin.jar" "${admin_csrf}" "${ui}${cluster_path}" "${body}"
 until_true 1800 "the cluster to be gone" cluster_gone
 expect 200 "the templates" request "${work}/admin.jar" "${ui}/api/templates"
 for vmid in $(jq -r '.templates[].vmid' "${work}/body"); do
-    expect 202 "deleting template ${vmid}" delete "${work}/admin.jar" "${admin_csrf}" "${ui}/api/templates/${vmid}"
+    expect 204 "deleting template ${vmid}" delete "${work}/admin.jar" "${admin_csrf}" "${ui}/api/templates/${vmid}"
     until_true 600 "template ${vmid} to be gone" template_gone "${vmid}"
 done
 
