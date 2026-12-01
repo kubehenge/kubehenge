@@ -733,7 +733,7 @@ Certificates (`certificates: {enabled: true, issuer: …, domain: …}`) install
 
 The issuer is the ClusterIssuer `kubehenge-ingress`: ACME, a CA, or none with the issuer `external`. Every certificate and the default issuer of Kubehenge's cert-manager name the one the owner gave. An Ingress annotated `kubernetes.io/tls-acme: "true"` gets its certificate from it.
 
-- ACME answers DNS-01 through one of cert-manager's DNS providers, or HTTP-01 through an HTTPRoute on Traefik's Gateway.
+- ACME answers DNS-01 through one of cert-manager's DNS providers, or HTTP-01 through a temporary Ingress of Traefik's class.
 - An external account binding reads its HMAC key from the Secret `kubehenge-acme-eab` in `cert-manager`, copied from the `acme-eab` credential. Without it the issuer is left out.
 
 The annotation `kubehenge.dev/certificates` marks a cluster while the workload cluster may hold these objects. Switched off, the controller deletes them and lifts the mark. cert-manager goes when neither monitoring nor Rancher needs it.

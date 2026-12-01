@@ -3570,7 +3570,7 @@ EOF
         printf '%s' "${grafana_tls}" | jq -e 'length == 1 and .[0].issuer == null' > /dev/null ||
             fail "Grafana's Ingress asks for a certificate of its own, which the default one makes needless: ${grafana_tls}"
 
-        step "certificates over ACME's HTTP-01 challenge, through the Gateway"
+        step "certificates over ACME's HTTP-01 challenge, through Traefik's Ingress"
         # Headless and without a selector, a Service resolves to the endpoints written for it.
         for http01_service in http01 headlamp; do
             wl -n e2e-certs apply -f - << EOF

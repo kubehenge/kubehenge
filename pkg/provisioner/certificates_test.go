@@ -242,7 +242,7 @@ func TestClusterIssuerOfEveryKind(t *testing.T) {
 		{"Let's Encrypt", Certificates{DNS01: DNS01{Provider: "cloudflare"}}, []any{"spec", "acme", "server"}, letsEncrypt},
 		{"staging", Certificates{ACME: ACME{Staging: true}, DNS01: DNS01{Provider: "cloudflare"}}, []any{"spec", "acme", "server"}, letsEncryptStaging},
 		{"own server", Certificates{ACME: ACME{Server: "https://acme.test/dir", CABundle: "PEM"}, DNS01: DNS01{Provider: "cloudflare"}}, []any{"spec", "acme", "caBundle"}, base64.StdEncoding.EncodeToString([]byte("PEM"))},
-		{"HTTP-01", Certificates{Issuer: IssuerACMEHTTP01}, []any{"spec", "acme", "solvers", 0, "http01", "gatewayHTTPRoute", "parentRefs", 0, "sectionName"}, "web"},
+		{"HTTP-01", Certificates{Issuer: IssuerACMEHTTP01}, []any{"spec", "acme", "solvers", 0, "http01", "ingress", "ingressClassName"}, "traefik"},
 		{"Cloudflare", Certificates{DNS01: DNS01{Provider: "cloudflare"}}, []any{"spec", "acme", "solvers", 0, "dns01", "cloudflare", "apiTokenSecretRef", "name"}, dns01Secret},
 		{"DigitalOcean", Certificates{DNS01: DNS01{Provider: "digitalocean", ExistingSecret: "mine"}}, []any{"spec", "acme", "solvers", 0, "dns01", "digitalocean", "tokenSecretRef", "name"}, "mine"},
 		{"Route 53", Certificates{DNS01: DNS01{Provider: "route53", Route53: Route53{Region: "eu-central-2", AccessKeyID: "AKIA"}}}, []any{"spec", "acme", "solvers", 0, "dns01", "route53", "accessKeyID"}, "AKIA"},

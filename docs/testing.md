@@ -240,7 +240,7 @@ The CPU and requested memory figures are the requests of the pinned charts and d
 11. Then take certificates from an ACME server the test runs in the cluster (Pebble, with BIND answering for its challenges).
     - Over DNS-01 it uses the cluster's own DNS credential, an RFC 2136 TSIG key copied into the workload cluster. cert-manager checks its records at BIND alone.
     - The default certificate is issued again from the ACME server. Headlamp at a name it does not cover gets its own, while Grafana at a name it covers gets none.
-    - Over HTTP-01 it goes through the Gateway at names the test gives the virtual IP in the cluster's DNS and BIND. Nothing outside the cluster resolves them.
+    - Over HTTP-01 it goes through Traefik's Ingress at names the test gives the virtual IP in the cluster's DNS and BIND. Nothing outside the cluster resolves them.
     - The default certificate, its Secret, the DNS credential and the HTTPS listener are then gone. An Ingress with ingress-shim's default issuer and Headlamp are each served with their own.
 12. Switch certificates off. The issuer, the Cluster's `kubehenge.dev/certificates` annotation and cert-manager (once nothing needs it) are gone, with the cluster's CA kept.
 13. Switch GitOps on with Flux. It syncs a new commit of a private repository on a Git server inside the cluster, through the deploy key Kubehenge made.

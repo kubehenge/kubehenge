@@ -187,16 +187,6 @@
       ]
     },
     {
-      "description": "Traefik 3.8 (chart 43) leaves the HTTP-01 challenge of a host whose Ingress also listens on HTTP unanswered in the kubeadm and Talos certificate lanes; held until that is fixed.",
-      "matchDepNames": ["ghcr.io/traefik/helm/traefik"],
-      "allowedVersions": "<43.0.0"
-    },
-    {
-      "description": "Traefik 3.8, held with its chart.",
-      "matchDepNames": ["docker.io/library/traefik"],
-      "allowedVersions": "<3.8.0"
-    },
-    {
       "description": "cosign v3.1.6 verifies only signatures of cosign's own predicate type, so it refuses the ones Kubernetes' release signs its images with.",
       "matchDepNames": ["sigstore/cosign"],
       "allowedVersions": "!/^v?3\\.1\\.6$/"
