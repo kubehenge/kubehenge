@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import { BackupsDialog } from "./Backups";
 import { UpgradesDialog } from "./ClusterUpgrades";
-import { EtcdSnapshotsDialog } from "./EtcdSnapshots";
 import { fakeServer } from "./fake-server";
 import type { Cluster } from "./types";
 
@@ -68,9 +67,6 @@ describe("a page that starts a schedule", () => {
       expect(screen.getByLabelText("Time zone")).toHaveValue(siteZone);
       unmount();
     };
-    await startedIn(<EtcdSnapshotsDialog cluster={cluster} onClose={close} />, async () => {
-      await user.click(await screen.findByLabelText("Take etcd snapshots"));
-    });
     // Backups start ticked where the class offers a target.
     await startedIn(<BackupsDialog cluster={cluster} onClose={close} />, () =>
       screen.findByLabelText("Back up with Velero"),
@@ -85,10 +81,8 @@ describe("a page that starts a schedule", () => {
   it("shows a schedule that names no zone in the site's, where it runs", async () => {
     fakeServer({ "GET /api/classes": { body: classes } });
     const close = vi.fn<() => void>();
-    const etcd = on({ etcdSnapshots: { enabled: true, target: "store" } });
     const backups = on({ backups: { enabled: true, target: "store" } });
     const upgrades = on({ upgrades: { mode: "patch", window: { start: "02:00" } } });
-    await expect(zoneIn(<EtcdSnapshotsDialog cluster={etcd} onClose={close} />)).resolves.toBe(siteZone);
     await expect(zoneIn(<BackupsDialog cluster={backups} onClose={close} />)).resolves.toBe(siteZone);
     await expect(zoneIn(<UpgradesDialog cluster={upgrades} onClose={close} />)).resolves.toBe(siteZone);
   });

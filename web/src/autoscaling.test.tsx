@@ -77,7 +77,7 @@ describe("the Scale dialog", () => {
     await user.clear(most);
     await user.type(most, "7");
     expect(most).toHaveAccessibleDescription(/Needs 9 node addresses, but there are 8/u);
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.clear(most);
     await user.type(most, "4");
     const fewest = within(dialog).getByLabelText("Fewest workers");

@@ -30,7 +30,7 @@ describe("what a cluster's views show of a failed read", () => {
         body: { ...snapshotsView, message: "The backup volume could not be read" },
       },
     });
-    render(<EtcdSnapshotsView cluster={web} can onEdit={vi.fn<() => void>()} />);
+    render(<EtcdSnapshotsView cluster={web} />);
     await screen.findByText("Last taken");
     expect(screen.getAllByText(/ not readable$/u).length).toBeGreaterThan(0);
     expect(screen.queryByText("None yet")).not.toBeInTheDocument();
@@ -38,7 +38,7 @@ describe("what a cluster's views show of a failed read", () => {
 
   it("offers a retry when the etcd snapshots' first read fails", async () => {
     fakeServer({ "GET /api/clusters/default/web2/etcd-snapshots": unreadable });
-    render(<EtcdSnapshotsView cluster={{ ...web, name: "web2" }} can onEdit={vi.fn<() => void>()} />);
+    render(<EtcdSnapshotsView cluster={{ ...web, name: "web2" }} />);
     await expect(screen.findByRole("alert")).resolves.toHaveTextContent("did not answer");
     expect(screen.getByRole("button", { name: "Try now" })).toBeInTheDocument();
   });

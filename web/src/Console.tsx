@@ -7,6 +7,7 @@ import {
   docsHome,
   headlampURL,
   intentPath,
+  isEdit,
   views,
   type Intent,
   type View,
@@ -147,15 +148,18 @@ const actionWords: Partial<Record<Intent, string>> = {
 };
 
 // actionCommands are what the user may start on a cluster, on its page.
-const actionCommands = (c: Cluster, id: string, shown: string): Command[] =>
-  clusterActions(c).map((a) => ({
-    id: `${id}-${a.intent}`,
-    label: `${shown}: ${a.label}`,
-    kind: "Action",
-    blocked: a.blocked?.why,
-    words: actionWords[a.intent] ?? "",
-    run: () => navigate(intentPath(c, a.intent)),
-  }));
+// Changing a setting is offered for the open cluster only, so that the other clusters' entries stay few.
+const actionCommands = (c: Cluster, label: { id: string; shown: string; settings?: boolean }): Command[] =>
+  clusterActions(c)
+    .filter((a) => label.settings === true || !isEdit(a.intent))
+    .map((a) => ({
+      id: `${label.id}-${a.intent}`,
+      label: `${label.shown}: ${a.label}`,
+      kind: "Action",
+      blocked: a.blocked?.why,
+      words: isEdit(a.intent) ? "settings options change" : (actionWords[a.intent] ?? ""),
+      run: () => navigate(intentPath(c, a.intent)),
+    }));
 
 // clusterCommands are the open cluster's views and actions first, then every cluster, then every
 // cluster's views and actions.
@@ -190,8 +194,9 @@ function clusterCommands(order: Cluster[], here: Here | undefined): Command[] {
         run: () => navigate(clusterPath(c.namespace, c.name, v.path)),
       })),
   );
-  const hereActions = open === undefined ? [] : actionCommands(open, "here-do", shown(open));
-  const everyAction = others.flatMap((c) => actionCommands(c, `do-${c.namespace}/${c.name}`, shown(c)));
+  const hereActions =
+    open === undefined ? [] : actionCommands(open, { id: "here-do", shown: shown(open), settings: true });
+  const everyAction = others.flatMap((c) => actionCommands(c, { id: `do-${c.namespace}/${c.name}`, shown: shown(c) }));
   return [...hereViews, ...hereActions, ...clusters, ...everyView, ...everyAction];
 }
 

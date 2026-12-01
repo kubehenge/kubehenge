@@ -64,7 +64,7 @@ export function SpecExport({ cluster: c, children }: { cluster: Cluster; childre
           Download spec
         </button>
       </div>
-      {included !== undefined && <p className="muted">{included}</p>}
+      {included !== undefined && <output className="muted toast">{`Spec saved. ${included}`}</output>}
       <ErrorBox message={error} />
     </>
   );
@@ -397,7 +397,6 @@ export function RestoreDialog({
 }): JSX.Element {
   const [into, setInto] = useState(c.name);
   const [typed, setTyped] = useState<RestoreFields>(newRestoreFields);
-  const [edited, setEdited] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const dataHint = useId();
@@ -408,12 +407,10 @@ export function RestoreDialog({
   const problems = restoreProblems(fields);
   const update = (patch: Partial<RestoreFields>): void => {
     setTyped({ ...typed, ...patch });
-    setEdited(true);
   };
 
   const restore = async (): Promise<void> => {
     if (Object.keys(problems).length > 0) {
-      setEdited(true);
       return;
     }
     setBusy(true);
@@ -426,7 +423,7 @@ export function RestoreDialog({
       setBusy(false);
     }
   };
-  const shown = (f: RestoreField): string | undefined => (edited ? problems[f] : undefined);
+  const shown = (f: RestoreField): string | undefined => problems[f];
   return (
     <Dialog
       title={`Restore ${backup.name}`}
@@ -439,7 +436,11 @@ export function RestoreDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || target === undefined || filled(target.waiting)}>
+          <button
+            type="submit"
+            className="primary"
+            disabled={busy || target === undefined || filled(target.waiting) || Object.keys(problems).length > 0}
+          >
             Restore
           </button>
         </>

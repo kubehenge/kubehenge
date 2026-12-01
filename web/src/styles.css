@@ -176,13 +176,13 @@ button[data-reason] {
 button[data-reason]:is(:hover, :focus-visible)::after {
   content: attr(data-reason);
 
-  position: absolute;
+  position: fixed;
   z-index: 20;
-  inset-block-start: calc(100% + 4px);
-  inset-inline-end: 0;
+  inset-block: var(--tip-top, auto) var(--tip-bottom, auto);
+  inset-inline-end: var(--tip-end, 0);
 
   inline-size: max-content;
-  max-inline-size: 22rem;
+  max-inline-size: min(22rem, calc(100vw - 16px));
   padding: 4px 8px;
   border: 1px solid var(--line-strong);
   border-radius: 4px;
@@ -277,7 +277,7 @@ button.danger:not(:disabled, [aria-disabled="true"]) {
   color: var(--danger);
 }
 
-.row-menu button.danger {
+.row-menu button.danger:not(:disabled, [aria-disabled="true"]) {
   color: var(--danger);
 }
 
@@ -2412,10 +2412,15 @@ fieldset.choices .check:has(+ .info-toggle) {
   display: grid;
 }
 
+/* A section label, as the More menu's headings are. */
 .row-menu-note {
-  padding: 4px 8px;
-  font-size: 0.85em;
+  padding: 6px 8px 2px;
+
+  font-size: 11px;
+  font-weight: 700;
   color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
 }
 
 .row-menu .button {

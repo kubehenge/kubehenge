@@ -1,6 +1,7 @@
 import { useEffect, useState, type JSX, type ReactNode } from "react";
 
 import { api } from "./api";
+import { GateButton } from "./blocked";
 import { autoscales, controlPlaneSizes, mostWorkers, variable } from "./create-form";
 import type { StepProps } from "./CreateSteps";
 import { addressCount, whole } from "./network";
@@ -178,25 +179,29 @@ interface Scaling {
 function entryProblem(s: Scaling, e: PoolEntry, kept: boolean): PoolProblem | undefined {
   const least = entryLeast(e);
   if (!whole(least, 0, maxWorkers)) {
-    return { least: `A whole number from 0 to ${maxWorkers}` };
+    return {
+      least:
+        (e.autoscale ? e.min : e.replicas).trim() === "" ? "Enter a number" : `A whole number from 0 to ${maxWorkers}`,
+    };
   }
-  if (!e.autoscale) {
-    return undefined;
-  }
-  if (!whole(number(e.max), Math.max(least, 1), maxWorkers)) {
-    return { most: `A whole number from ${Math.max(least, 1)} to ${maxWorkers}` };
-  }
-  if (!kept && runsAddons(s.c)) {
-    return { least: "Keep at least 1 for the add-ons" };
+  if (e.autoscale) {
+    if (!whole(number(e.max), Math.max(least, 1), maxWorkers)) {
+      return {
+        most: e.max.trim() === "" ? "Enter a number" : `A whole number from ${Math.max(least, 1)} to ${maxWorkers}`,
+      };
+    }
+    if (!kept && runsAddons(s.c)) {
+      return { least: "Keep at least 1 for the add-ons" };
+    }
   }
   const need = s.controlPlane + 1 + Object.values(s.entries).reduce((n, x) => n + entryMost(x), 0);
   const wasNeed = (s.c.controlPlane.desired || 1) + 1 + s.c.workerPools.reduce((n, p) => n + poolMost(p), 0);
   const have = addressRoom(s.c);
   // As the server: a change may keep a shortage the cluster has, but not make it worse.
   if (have !== undefined && need > have && need > wasNeed) {
-    return {
-      most: `Needs ${need} node addresses, but there are ${have}. Enter a lower number.`,
-    };
+    const why = `Needs ${need} node addresses, but there are ${have}. Enter a lower number.`;
+    // A fixed pool has one field, which holds the workers.
+    return e.autoscale ? { most: why } : { least: why };
   }
   return undefined;
 }
@@ -587,6 +592,13 @@ export function scaledCluster(c: Cluster, controlPlane: number, entries: Record<
   };
 }
 
+function submitReason(invalid: boolean, changed: boolean): string | undefined {
+  if (invalid) {
+    return "Fix the numbers first";
+  }
+  return changed ? undefined : "Change a number first";
+}
+
 /** ScaleDialog sets a cluster's control-plane nodes and, for each worker pool, its workers or its autoscaling bounds. */
 export function ScaleDialog({
   cluster: c,
@@ -624,9 +636,14 @@ export function ScaleDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed || Object.keys(invalid).length > 0}>
+          <GateButton
+            type="submit"
+            className="primary"
+            disabled={busy}
+            reason={submitReason(Object.keys(invalid).length > 0, changed)}
+          >
             {stageLabel}
-          </button>
+          </GateButton>
         </>
       }
     >
@@ -658,7 +675,7 @@ export function ScaleDialog({
           />
         );
       })}
-      {(changed || c.paused === true) && renderChecks(after)}
+      {(changed || c.paused === true) && Object.keys(invalid).length === 0 && renderChecks(after)}
       <ErrorBox message={error} />
     </Dialog>
   );

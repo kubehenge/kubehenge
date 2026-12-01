@@ -132,6 +132,7 @@
         "src/AdminPages.tsx",
         "src/Templates.tsx",
         "src/AddPool.tsx",
+        "src/Autoscaling.tsx",
         "src/Setup.tsx"
       ],
       "rules": {

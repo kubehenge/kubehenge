@@ -13,7 +13,7 @@ import { ClusterActions } from "./ClusterActions";
 import { OptionDialog, Options, backupsRows, type OptionAction, type OptionRow } from "./ClusterOptions";
 import { Deleting } from "./Deletion";
 import { EtcdSizeView } from "./EtcdSize";
-import { EtcdSnapshotsDialog, EtcdSnapshotsView, etcdSnapshotsOf, etcdSnapshotsRows } from "./EtcdSnapshots";
+import { EtcdSnapshotsView, etcdSnapshotsOf, etcdSnapshotsRows } from "./EtcdSnapshots";
 import { ClusterStatus, fleetKey, rollingOut, useFleet } from "./fleet";
 import { useClusterChanges } from "./live";
 import { Machines, Placement } from "./Machines";
@@ -53,7 +53,7 @@ import {
 } from "./ui";
 import { ChecksList, ScaleChecks, useChecks, usePlan } from "./Upgrade";
 
-type Action = "scale" | "upgrade" | "pause" | "delete" | "backups" | "autoscaler" | "etcdSnapshots" | OptionAction;
+type Action = "scale" | "upgrade" | "pause" | "delete" | "backups" | "autoscaler" | OptionAction;
 
 const saveConfig = async (c: Cluster, kind: "kubeconfig" | "talosconfig"): Promise<void> => {
   const file = kind === "kubeconfig" ? api.kubeconfig(c.namespace, c.name) : api.talosconfig(c.namespace, c.name);
@@ -560,7 +560,7 @@ export function ClusterDetail({
             {view === "backups" && (
               <>
                 <BackupsView cluster={c} can={can} onEdit={setAction} />
-                <EtcdSnapshotsView cluster={c} can={can} onEdit={setAction} />
+                <EtcdSnapshotsView cluster={c} />
                 <EtcdSizeView
                   cluster={c}
                   can={can}
@@ -688,9 +688,6 @@ function ActionDialog({
   if (action === "autoscaler") {
     return <AutoscalerDialog cluster={c} onClose={onClose} />;
   }
-  if (action === "etcdSnapshots") {
-    return <EtcdSnapshotsDialog cluster={c} onClose={onClose} />;
-  }
   return <OptionDialog action={action} cluster={c} onClose={onClose} />;
 }
 
@@ -709,7 +706,7 @@ function OptionsView({
   const { targets, read: classesRead } = useClassTargets(c.class);
   const offered = targets === undefined || targets.length > 0;
   const staged = useStaging()?.staged?.plan.cluster;
-  const more = (shown: Cluster): OptionRow<"backups" | "etcdSnapshots" | "autoscaler">[] => [
+  const more = (shown: Cluster): OptionRow<"backups" | "autoscaler">[] => [
     ...backupsRows(shown, offered),
     ...etcdSnapshotsRows(shown, offered),
     {
@@ -985,6 +982,9 @@ function ResumeButton({
   );
 }
 
+// One rule for what acts at once: what disrupts asks first, what restores or only holds back
+// new work does not. Pausing stops upgrades and repairs, so it asks. Resuming, and cordoning a node
+// (running pods stay), act at once.
 // PauseDialog asks before pausing, which acts at once and is not staged.
 function PauseDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   const [busy, setBusy] = useState(false);
@@ -1103,7 +1103,7 @@ function DeleteDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () =
   const remove = async (): Promise<void> => {
     setBusy(true);
     try {
-      await api.remove(c.namespace, c.name, { confirm: typed, deleteEtcdSnapshots: dropSnapshots });
+      await api.remove(c.namespace, c.name, { confirm: typed.trim(), deleteEtcdSnapshots: dropSnapshots });
       fleet?.show({ ...c, deleting: true });
       navigate("/");
     } catch (err) {
@@ -1123,7 +1123,7 @@ function DeleteDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () =
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="danger" disabled={busy || typed !== c.name}>
+          <button type="submit" className="danger" disabled={busy || typed.trim() !== c.name}>
             Delete cluster
           </button>
         </>

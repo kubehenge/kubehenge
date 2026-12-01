@@ -34,16 +34,13 @@ export function etcdQuotaProblem(value: string): string | undefined {
 export function EtcdDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   const current = etcdQuotaOf(c.variables["etcd"]);
   const [value, setValue] = useState(String(current));
-  const [touched, setTouched] = useState(false);
   const { busy, error, send } = useChange(c, onClose);
   const problem = etcdQuotaProblem(value);
-  const shown = touched ? problem : undefined;
   return (
     <Dialog
       title="Edit database limit"
       onClose={onClose}
       onSubmit={() => {
-        setTouched(true);
         if (problem !== undefined) {
           return;
         }
@@ -54,7 +51,11 @@ export function EtcdDialog({ cluster: c, onClose }: { cluster: Cluster; onClose:
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || Number(value) === current}>
+          <button
+            type="submit"
+            className="primary"
+            disabled={busy || Number(value) === current || problem !== undefined}
+          >
             {stageLabel}
           </button>
         </>
@@ -63,7 +64,7 @@ export function EtcdDialog({ cluster: c, onClose }: { cluster: Cluster; onClose:
       <Field
         label="Database limit (GiB)"
         hint="Lowering needs every database under 60% of the new limit."
-        error={shown}
+        error={problem}
       >
         {(id) => (
           <input
@@ -75,7 +76,6 @@ export function EtcdDialog({ cluster: c, onClose }: { cluster: Cluster; onClose:
             value={value}
             onChange={(e) => {
               setValue(e.target.value);
-              setTouched(true);
             }}
           />
         )}

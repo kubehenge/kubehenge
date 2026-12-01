@@ -600,7 +600,7 @@ export function Placement({ cluster: c, failed = false }: { cluster: Cluster; fa
                   return (
                     <li key={m.name}>
                       <Link
-                        to={clusterPath(c.namespace, c.name, "machines")}
+                        to={`${clusterPath(c.namespace, c.name, "machines")}?machine=${encodeURIComponent(m.name)}`}
                         className="host-machine"
                         label={`${m.node ?? m.name}, ${m.role === "control-plane" ? "control plane" : "worker"}, ${s.text}`}
                       >

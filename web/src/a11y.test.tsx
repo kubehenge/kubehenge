@@ -1561,7 +1561,6 @@ const dialogsExpected = [
   /^Edit autoscaler$/u,
   /^Edit node OS$/u,
   /^Edit Cluster Mesh$/u,
-  /^Edit etcd snapshots$/u,
   /^(?:Edit|Set up) backups$/u,
   /^Upgrade Talos on /u,
   /^Recover .* control plane$/u,

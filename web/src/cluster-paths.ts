@@ -18,7 +18,44 @@ export type Intent =
   | "pause"
   | "resume"
   | "bundle"
-  | "ca";
+  | "ca"
+  | EditIntent;
+
+/** The settings of the Options view and its neighbours, each opened by its dialog from the palette. */
+export const editIntents = [
+  ["nodeOS", "Node OS"],
+  ["placement", "Placement"],
+  ["hostOutage", "Wait for node"],
+  ["vmIDRange", "VM ID range"],
+  ["headlamp", "Headlamp"],
+  ["monitoring", "Monitoring"],
+  ["logs", "Logs"],
+  ["podSecurity", "Pod security"],
+  ["cis", "CIS hardening"],
+  ["clusterMesh", "Cluster Mesh"],
+  ["loadBalancer", "Load balancer"],
+  ["rancher", "Rancher"],
+  ["gitops", "GitOps"],
+  ["egressProxy", "Egress proxy"],
+  ["registryMirrors", "Registry mirrors"],
+  ["trustedCAs", "Trusted CAs"],
+  ["releaseMirror", "Release mirror"],
+  ["firewall", "Firewall"],
+  ["upgrades", "Automatic upgrades"],
+  ["certificates", "Certificates"],
+  ["namespaceLabels", "Namespace labels"],
+  ["talos", "Talos release"],
+  ["etcd", "etcd size"],
+  ["nodeCustomisation", "Node customisation"],
+  ["oidc", "Identity providers"],
+  ["backups", "Backups"],
+  ["autoscaler", "Autoscaler"],
+] as const;
+
+export type EditIntent = (typeof editIntents)[number][0];
+
+/** isEdit tells whether an action is one of the settings' dialogs, listed for the open cluster only. */
+export const isEdit = (intent: Intent): intent is EditIntent => editIntents.some(([i]) => i === intent);
 
 export interface ClusterAction {
   intent: Intent;
@@ -52,6 +89,11 @@ export function clusterActions(c: Cluster): ClusterAction[] {
   }
   if (can) {
     actions.push({ intent: "delete", label: "Delete" });
+    for (const [intent, label] of editIntents) {
+      if (intent !== "talos" || c.distribution === "talos") {
+        actions.push({ intent, label: `Edit ${label}` });
+      }
+    }
   }
   return actions.map((a) => ({ intent: a.intent, label: a.label, blocked: c.blocked?.[a.intent] }));
 }
