@@ -311,8 +311,14 @@ func (w *WorkloadIdentities) SetupWithManager(mgr ctrl.Manager) error {
 	return nil
 }
 
-// Reconcile implements reconcile.Reconciler.
+// Reconcile implements reconcile.Reconciler. A peer that is not there yet is looked at again, quietly.
 func (w *WorkloadIdentities) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	result, err := w.reconcileOnce(ctx, req)
+	return quietWait(ctx, result, err)
+}
+
+// reconcileOnce is Reconcile without the quiet wait.
+func (w *WorkloadIdentities) reconcileOnce(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	cluster := &clusterv1.Cluster{}
 	if err := w.Client.Get(ctx, req.NamespacedName, cluster); err != nil {
 		if apierrors.IsNotFound(err) {
