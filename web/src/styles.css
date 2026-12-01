@@ -3450,7 +3450,9 @@ fieldset.choices legend {
   padding: 0;
 }
 
-/* A box's legend sits inside its border. Without a box it starts where the card's fields do. */
+/* A box's legend sits inside its border. Without a box it starts where the fields' labels do. */
+.group.bare > legend,
+.flat > fieldset.group > legend,
 .addon-card > fieldset.group > legend {
   padding: 0;
 }

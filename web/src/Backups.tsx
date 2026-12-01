@@ -411,14 +411,14 @@ export function BackupSourcesField({
   const full = value.length >= maxBackupSources;
   return (
     <fieldset className="group bare">
-      <legend>Restore from other clusters</legend>
-      <p className="hint">
+      <legend>
+        Restore from other clusters{" "}
         <Info about="restoring from other clusters">
           {creating
             ? "Needs Sys.Modify on each one's pool. Volume data comes back for the first one picked."
             : "Needs Sys.Modify on each one's pool. Volume data comes back only with a shared repository key."}
         </Info>
-      </p>
+      </legend>
       {clusters === undefined && !filled(error) && <p className="muted">Loading…</p>}
       {clusters !== undefined && names.length === 0 && (
         <p className="muted">No other cluster here backs up to {filled(target) ? target : "this target"}</p>
