@@ -148,6 +148,10 @@ type Server struct {
 	Upgrades *Upgrades
 	// MakeTemplate builds VM templates in the appliance with an administrator's session.
 	MakeTemplate MakeTemplate
+	// OfferTemplates records the templates in the template pool on the ClusterClasses, with the
+	// administrator's session, so a build that succeeded is offered to new clusters at once. Nil
+	// leaves that to the controller's next look.
+	OfferTemplates func(ctx context.Context, kube client.Client, t *pve.Ticket) error
 	// Releases are the Kubernetes versions RKE2 and k3s publish, the same channels the
 	// controller's automatic upgrades read. Nil leaves their version to be typed in.
 	Releases     provisioner.Releases
