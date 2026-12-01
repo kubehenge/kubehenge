@@ -28,28 +28,16 @@ const managementKept = { cache: managementCache, key: "" };
 const rebootCache = pollCache<RebootReadiness>();
 const rebootKept = { cache: rebootCache, key: "" };
 
-// proxmoxShort says whether the management cluster's view of Proxmox VE is missing anything.
-function proxmoxShort(p: ManagementHealth["proxmox"]): boolean {
-  return (
-    p !== undefined && (!p.ok || filled(p.blind) || (p.tokens ?? []).length > 0 || (p.unreachable ?? []).length > 0)
-  );
-}
+const verdictStates = {
+  Healthy: "ok",
+  Degraded: "warning",
+  Down: "error",
+  "Not answering": "error",
+} as const;
 
+/** healthVerdict shows the server's verdict, the one the CLI prints too. */
 export function healthVerdict(h: ManagementHealth): { state: "ok" | "warning" | "error"; text: string } {
-  if (!h.answers) {
-    return { state: "error", text: "Not answering" };
-  }
-  const nodes = h.nodes ?? [];
-  if (nodes.length > 0 && nodes.every((n) => !n.ready)) {
-    return { state: "error", text: "Down" };
-  }
-  const short =
-    nodes.some((n) => !n.ready) ||
-    (h.controllers ?? []).some((c) => c.ready < c.wanted) ||
-    proxmoxShort(h.proxmox) ||
-    (h.etcd !== undefined && h.etcd.healthy < h.etcd.members) ||
-    filled(h.backups?.error);
-  return short ? { state: "warning", text: "Degraded" } : { state: "ok", text: "Healthy" };
+  return { state: verdictStates[h.verdict], text: h.verdict };
 }
 
 // tokenFix is the cure for each way a token fails. Only a refused token is made again. A privilege is

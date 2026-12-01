@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 	"filippo.io/age"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
+	"github.com/kubehenge/kubehenge/pkg/ui"
 )
 
 // A firewall that filters nothing is said beside the phase and what holds the cluster, never in
@@ -77,6 +79,8 @@ func TestClusterListShowsTheRunningVersionOfAnUpgrade(t *testing.T) {
 type fakeClusterAPI struct {
 	mu   sync.Mutex
 	sent []string
+	// paused makes the cluster web a paused one.
+	paused bool
 }
 
 func (f *fakeClusterAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -112,7 +116,7 @@ func (f *fakeClusterAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /api/fleet/health":
 		_, _ = io.WriteString(w, `[{"namespace":"clusters","name":"web","verdict":"degraded"}]`)
 	case "GET /api/clusters/clusters/web":
-		_, _ = io.WriteString(w, `{"namespace":"clusters","name":"web"}`)
+		_, _ = fmt.Fprintf(w, `{"namespace":"clusters","name":"web","paused":%t}`, f.paused)
 	case "GET /api/clusters/clusters/web/upgrade-checks":
 		if r.URL.Query().Get("version") == "v1.35.1" {
 			_, _ = io.WriteString(w, `{"removedAPIs":[],"webhooks":[],"unchecked":[],"lines":[
@@ -563,5 +567,20 @@ func TestOnlyTheCommandsFindingAClusterTakeANamespace(t *testing.T) {
 		if sub, _, err := cmd.Find(path); err != nil || sub.Flag("namespace") != nil {
 			t.Errorf("%q takes --namespace: %v", path, err)
 		}
+	}
+}
+
+// A change to a paused cluster says so, and a resume does not.
+func TestClusterScaleSaysTheClusterIsPaused(t *testing.T) {
+	t.Parallel()
+	fake := &fakeClusterAPI{paused: true}
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+	out, err := runCluster(t, srv.URL, "dev@pve!ci=secret", "scale", "web", "--workers", "md-0=4")
+	if err != nil || !strings.Contains(out, ui.PausedWarning) {
+		t.Errorf("scale: %q, %v", out, err)
+	}
+	if out, err = runCluster(t, srv.URL, "dev@pve!ci=secret", "resume", "web"); err != nil || strings.Contains(out, "paused") {
+		t.Errorf("resume: %q, %v", out, err)
 	}
 }

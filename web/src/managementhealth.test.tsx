@@ -29,6 +29,7 @@ describe("the management cluster's health", () => {
   it("counts ready nodes and controllers and lists nothing more when all are", async () => {
     show({
       answers: true,
+      verdict: "Healthy",
       nodes: [ready("mgmt-1"), ready("mgmt-2"), ready("mgmt-3")],
       controllers: [deployment("capi-system", "capi-controller-manager")],
     });
@@ -41,6 +42,7 @@ describe("the management cluster's health", () => {
   it("names the nodes and controllers that are short", async () => {
     show({
       answers: true,
+      verdict: "Degraded",
       nodes: [ready("mgmt-1"), { name: "mgmt-2", ready: false, message: "Kubelet stopped posting node status" }],
       controllers: [
         deployment("capi-system", "capi-controller-manager"),
@@ -63,6 +65,7 @@ describe("the management cluster's health", () => {
   it("names a Proxmox VE node that is online and does not answer forwarded calls, with its reason", async () => {
     show({
       answers: true,
+      verdict: "Degraded",
       nodes: [ready("mgmt-1")],
       controllers: [],
       proxmox: {
@@ -82,7 +85,7 @@ describe("the management cluster's health", () => {
   });
 
   it("says when the cluster does not answer, with the reason, what to check and a retry", async () => {
-    show({ answers: false, error: "dial tcp 192.0.2.20:6443: connect: connection refused" });
+    show({ answers: false, verdict: "Not answering", error: "dial tcp 192.0.2.20:6443: connect: connection refused" });
     await expect(screen.findByText("Not answering")).resolves.toBeInTheDocument();
     expect(screen.getByText("dial tcp 192.0.2.20:6443: connect: connection refused")).toBeInTheDocument();
     expect(screen.getByText("Check that the management cluster's VMs run in Proxmox VE.")).toBeInTheDocument();
@@ -90,7 +93,7 @@ describe("the management cluster's health", () => {
   });
 
   it("marks the health stale while reading it again fails or hangs", async () => {
-    const healthy = { answers: true, nodes: [ready("mgmt-1")], controllers: [] };
+    const healthy = { answers: true, verdict: "Healthy", nodes: [ready("mgmt-1")], controllers: [] };
     const routes: Record<string, Route> = { "GET /api/setup/health": { body: healthy } };
     fakeServer(routes);
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -120,6 +123,7 @@ describe("the management cluster's health", () => {
   it("shows when the controller cannot reach the Proxmox VE API, with the reason behind Details", async () => {
     show({
       answers: true,
+      verdict: "Degraded",
       nodes: [ready("mgmt-1")],
       controllers: [deployment("capi-system", "capi-controller-manager")],
       proxmox: { ok: false, error: "lookup pve.internal: no such host", checked: "2026-01-02T12:00:00Z" },
@@ -132,6 +136,7 @@ describe("the management cluster's health", () => {
   it("shows a reachable Proxmox VE API as healthy", async () => {
     show({
       answers: true,
+      verdict: "Healthy",
       nodes: [ready("mgmt-1")],
       controllers: [],
       proxmox: { ok: true, checked: "2026-01-02T12:00:00Z" },
@@ -143,6 +148,7 @@ describe("the management cluster's health", () => {
   it("names each token that is refused or lacks a privilege", async () => {
     show({
       answers: true,
+      verdict: "Degraded",
       nodes: [ready("mgmt-1")],
       controllers: [],
       proxmox: {
@@ -171,6 +177,7 @@ describe("the management cluster's health", () => {
   it("shows a command in a token's message as code", async () => {
     show({
       answers: true,
+      verdict: "Degraded",
       nodes: [ready("mgmt-1")],
       controllers: [],
       proxmox: {
@@ -189,6 +196,7 @@ describe("the management cluster's health", () => {
   it("warns when the token cannot see host maintenance", async () => {
     show({
       answers: true,
+      verdict: "Degraded",
       nodes: [ready("mgmt-1")],
       controllers: [],
       proxmox: { ok: true, blind: "Sys.Audit on /", checked: "2026-01-02T12:00:00Z" },
@@ -200,18 +208,30 @@ describe("the management cluster's health", () => {
   });
 
   it("counts the etcd members and calls the cluster degraded when one is not healthy", async () => {
-    show({ answers: true, nodes: [ready("mgmt-1")], controllers: [], etcd: { healthy: 2, members: 3 } });
+    show({
+      answers: true,
+      verdict: "Degraded",
+      nodes: [ready("mgmt-1")],
+      controllers: [],
+      etcd: { healthy: 2, members: 3 },
+    });
     await expect(screen.findByText("Degraded")).resolves.toBeInTheDocument();
     expect(screen.getByText("etcd lost a member")).toBeInTheDocument();
     expect(screen.getByText("2 of 3 members are healthy.")).toBeInTheDocument();
     expect(screen.getByText("Nodes 1 of 1 · Controllers 0 of 0 · etcd 2 of 3")).toBeInTheDocument();
-    expect(healthVerdict({ answers: true, etcd: { healthy: 3, members: 3 } }).text).toBe("Healthy");
+    expect(healthVerdict({ answers: true, verdict: "Healthy", etcd: { healthy: 3, members: 3 } }).text).toBe("Healthy");
   });
 
   it("answers for each Proxmox VE node whether it may reboot, and why not", async () => {
     fakeServer({
       "GET /api/setup/health": {
-        body: { answers: true, nodes: [ready("mgmt-1")], controllers: [], etcd: { healthy: 3, members: 3 } },
+        body: {
+          answers: true,
+          verdict: "Healthy",
+          nodes: [ready("mgmt-1")],
+          controllers: [],
+          etcd: { healthy: 3, members: 3 },
+        },
       },
       "GET /api/appliance/reboot-ready": {
         body: {
@@ -239,7 +259,9 @@ describe("the management cluster's health", () => {
   it("says once why no node may reboot while a member is down", async () => {
     const blocker = "team-a/web: etcd member web-cp-1 on pve2 is not healthy: its VM is stopped";
     fakeServer({
-      "GET /api/setup/health": { body: { answers: true, nodes: [ready("mgmt-1")], controllers: [] } },
+      "GET /api/setup/health": {
+        body: { answers: true, verdict: "Healthy", nodes: [ready("mgmt-1")], controllers: [] },
+      },
       "GET /api/appliance/reboot-ready": {
         body: {
           checked: "2026-01-02T12:00:00Z",
@@ -262,7 +284,9 @@ describe("the management cluster's health", () => {
   it("lets a node go that holds no member of the degraded cluster, with the cluster as a note", async () => {
     const note = "team-a/web: etcd member web-cp-1 on pve2 is not healthy: its VM is stopped";
     fakeServer({
-      "GET /api/setup/health": { body: { answers: true, nodes: [ready("mgmt-1")], controllers: [] } },
+      "GET /api/setup/health": {
+        body: { answers: true, verdict: "Healthy", nodes: [ready("mgmt-1")], controllers: [] },
+      },
       "GET /api/appliance/reboot-ready": {
         body: {
           checked: "2026-01-02T12:00:00Z",
@@ -287,10 +311,8 @@ describe("the management cluster's health", () => {
     expect(within(list).getByText("Ready")).toBeInTheDocument();
   });
 
-  it("calls a cluster with no ready node down", () => {
-    expect(healthVerdict({ answers: true, nodes: [{ name: "mgmt-1", ready: false }] })).toStrictEqual({
-      state: "error",
-      text: "Down",
-    });
+  it("shows the server's verdict, so that the CLI says the same", () => {
+    expect(healthVerdict({ answers: true, verdict: "Down" })).toStrictEqual({ state: "error", text: "Down" });
+    expect(healthVerdict({ answers: true, verdict: "Degraded" })).toStrictEqual({ state: "warning", text: "Degraded" });
   });
 });

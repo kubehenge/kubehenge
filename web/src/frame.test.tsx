@@ -43,6 +43,7 @@ const routes = (extra: Record<string, Route> = {}): Record<string, Route> => ({
 
 const degraded = {
   answers: false,
+  verdict: "Not answering",
   nodes: [],
   controllers: [],
   etcd: { healthy: 0, members: 0 },
@@ -97,7 +98,7 @@ describe("the shell", () => {
     fakeServer(
       routes({
         "GET /api/setup/health": {
-          body: { answers: true, nodes: [], controllers: [], proxmox: { ok: true, tokens } },
+          body: { answers: true, verdict: "Degraded", nodes: [], controllers: [], proxmox: { ok: true, tokens } },
         },
       }),
     );

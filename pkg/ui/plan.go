@@ -43,14 +43,15 @@ type planView struct {
 	Warnings []string `json:"warnings,omitempty"`
 }
 
-// pausedPlanWarning is said of a change to a paused cluster, which Cluster API leaves undone until it is resumed.
-const pausedPlanWarning = "The cluster is paused. Nothing in this plan is carried out until it is resumed."
+// PausedWarning is said of a change to a paused cluster, which Cluster API leaves undone until it is
+// resumed. The CLI says it too.
+const PausedWarning = "The cluster is paused. Nothing in this change is carried out until it is resumed."
 
 // planWarnings are the warnings of a change to a cluster as it would be after it.
 func planWarnings(after *clusterv1.Cluster, changes []plannedChange) []string {
 	var out []string
 	if ptr.Deref(after.Spec.Paused, false) {
-		out = append(out, pausedPlanWarning)
+		out = append(out, PausedWarning)
 	}
 	if slices.ContainsFunc(changes, func(c plannedChange) bool { return c.Setting == provisioner.NodeCustomisationVariable }) {
 		if n, _, err := provisioner.NodeCustomisationOf(after); err == nil {

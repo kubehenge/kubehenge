@@ -25,17 +25,17 @@ const defaultClassNamespace = "kubehenge-system"
 
 // managementConfigError names the next step where no kubeconfig is set, in place of client-go's advice
 // to set KUBERNETES_MASTER.
-func managementConfigError(err error) error {
+func managementConfigError(direct directWay, err error) error {
 	if clientcmd.IsEmptyConfig(err) {
-		return errors.New("not signed in and no kubeconfig for the management cluster: run kubehenge login <url>, or set KUBECONFIG to its file, then run this again")
+		return errors.New(direct.noKubeconfig())
 	}
 	return fmt.Errorf("the management cluster's API (KUBECONFIG): %w", err)
 }
 
-func pinStoreFor(namespace string) (*provisioner.PinStore, error) {
+func pinStoreFor(direct directWay, namespace string) (*provisioner.PinStore, error) {
 	cfg, err := ctrl.GetConfig()
 	if err != nil {
-		return nil, managementConfigError(err)
+		return nil, managementConfigError(direct, err)
 	}
 	kube, err := managementKube(cfg)
 	if err != nil {
@@ -78,7 +78,7 @@ management cluster's API (KUBECONFIG) and a right to change that ConfigMap.`,
 				_, err = fmt.Fprintln(out, "Not saved. Run it again with --yes to pin these.")
 				return wrapPrint(err)
 			}
-			if err = savePin(cmd.Context(), c, namespace, version, &pin); err != nil {
+			if err = savePin(cmd.Context(), c, directOf(cmd), namespace, version, &pin); err != nil {
 				return err
 			}
 			_, err = fmt.Fprintln(out, "pinned", version)
@@ -115,12 +115,12 @@ func readPin(ctx context.Context, c *interfaceClient, version, mirror, mirrorCA 
 }
 
 // savePin saves the pin, through the interface when c is a client and to the ConfigMap otherwise.
-func savePin(ctx context.Context, c *interfaceClient, namespace, version string, pin *provisioner.ReleasePin) error {
+func savePin(ctx context.Context, c *interfaceClient, direct directWay, namespace, version string, pin *provisioner.ReleasePin) error {
 	if c != nil {
 		_, err := c.call(ctx, http.MethodPost, "/api/release-pins", releasePin{Version: version, File: pin.File, Script: pin.Script}, nil)
 		return wrapPin(version, err)
 	}
-	store, err := pinStoreFor(namespace)
+	store, err := pinStoreFor(direct, namespace)
 	if err != nil {
 		return err
 	}
@@ -191,7 +191,7 @@ way, which needs the management cluster's API (KUBECONFIG).`,
 				_, err = c.call(cmd.Context(), http.MethodDelete, "/api/release-pins/"+url.PathEscape(args[0]), nil, nil)
 			} else {
 				var store *provisioner.PinStore
-				if store, err = pinStoreFor(namespace); err != nil {
+				if store, err = pinStoreFor(directOf(cmd), namespace); err != nil {
 					return err
 				}
 				err = store.Remove(cmd.Context(), args[0])

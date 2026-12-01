@@ -119,6 +119,7 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 	if err = o.upgradeRule(ctx, path, version); err != nil {
 		return err
 	}
+	o.warnIfPaused(ctx, out, path, name)
 	body, err := o.call(ctx, http.MethodGet, path+"/upgrade-checks?version="+url.QueryEscape(version), nil)
 	if err != nil {
 		return err
@@ -169,7 +170,12 @@ func (o *clusterOptions) upgradeRule(ctx context.Context, path, version string) 
 
 // confirmed asks whether to go on and reads the answer, no for anything but y or yes.
 func confirmed(in io.Reader, out io.Writer) bool {
-	_, _ = fmt.Fprint(out, "Upgrade anyway? [y/N] ")
+	return confirmedWith(in, out, "Upgrade anyway? [y/N] ")
+}
+
+// confirmedWith is confirmed with its own question.
+func confirmedWith(in io.Reader, out io.Writer, question string) bool {
+	_, _ = fmt.Fprint(out, question)
 	answer, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil {
 		// No terminal echoed the answer's line break, so the error would share the prompt's line.

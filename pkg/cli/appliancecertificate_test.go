@@ -229,10 +229,10 @@ func TestApplianceCertificateShowsAndChangesWhatTheInterfaceServes(t *testing.T)
 	if _, err = f.run(f.args("admin@pve", "certificate", "replace", pfx, "--passphrase", "right")...); err == nil {
 		t.Error("a passphrase is taken as an argument")
 	}
-	if out, err = f.run(f.args("admin@pve", "certificate", "self-sign")...); err != nil || !strings.Contains(out, "Source               self-signed") {
+	if out, err = f.run(f.args("admin@pve", "certificate", "self-sign", "--yes")...); err != nil || !strings.Contains(out, "Source               self-signed") {
 		t.Errorf("self-sign: %v\n%s", err, out)
 	}
-	if out, err = f.run(f.args("admin@pve", "certificate", "reset")...); err != nil || !strings.Contains(out, "Source               installer") {
+	if out, err = f.run(f.args("admin@pve", "certificate", "reset", "--yes")...); err != nil || !strings.Contains(out, "Source               installer") {
 		t.Errorf("reset: %v\n%s", err, out)
 	}
 	if _, err = f.run(f.args("admin@pve", "certificate", "replace")...); err == nil || !strings.Contains(err.Error(), "give the certificate files") {
@@ -265,7 +265,7 @@ func TestApplianceCertificateSignsWithTheAppliancesCAAndPrintsIt(t *testing.T) {
 	if _, err := f.run(f.args("admin@pve", "certificate", "ca")...); err == nil || !strings.Contains(err.Error(), "the appliance has no CA of its own") {
 		t.Errorf("ca without one: %v", err)
 	}
-	out, err := f.run(f.args("admin@pve", "certificate", "appliance-ca")...)
+	out, err := f.run(f.args("admin@pve", "certificate", "appliance-ca", "--yes")...)
 	if err != nil || !strings.Contains(out, "Source               appliance-ca") || !strings.Contains(out, "Appliance CA         EF:01, for kubehenge.example.org, 192.0.2.40") {
 		t.Errorf("appliance-ca: %v\n%s", err, out)
 	}
@@ -274,10 +274,21 @@ func TestApplianceCertificateSignsWithTheAppliancesCAAndPrintsIt(t *testing.T) {
 	}
 }
 
+// self-sign, appliance-ca and reset ask before they replace the certificate, and no answer is a no.
+func TestApplianceCertificateReplacementsAskFirst(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	for _, name := range []string{"self-sign", "appliance-ca", "reset"} {
+		if out, err := f.run(f.args("admin@pve", "certificate", name)...); err == nil || !strings.Contains(err.Error(), "add --yes") || strings.Contains(out, "Source") {
+			t.Errorf("%s without an answer: %v\n%s", name, err, out)
+		}
+	}
+}
+
 func TestApplianceCertificateIsRefusedToWhoMayNotSetUp(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
-	for _, args := range [][]string{{"certificate"}, {"certificate", "self-sign"}, {"certificate", "reset"}, {"certificate", "replace", namedFile(t, "host.pem", "CERT")}} {
+	for _, args := range [][]string{{"certificate"}, {"certificate", "self-sign", "--yes"}, {"certificate", "reset", "--yes"}, {"certificate", "replace", namedFile(t, "host.pem", "CERT")}} {
 		if _, err := f.run(f.args("user@pve", args...)...); err == nil || !strings.Contains(err.Error(), "needs Sys.Modify on /") {
 			t.Errorf("%v: %v", args, err)
 		}

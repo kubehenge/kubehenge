@@ -1408,6 +1408,8 @@ export interface SitePlace {
 export interface ManagementHealth {
   /** Whether its API answered. error says why not. */
   answers: boolean;
+  /** The overall verdict, worked out by the server so that the CLI reads the same. */
+  verdict: "Healthy" | "Degraded" | "Down" | "Not answering";
   error?: string;
   nodes?: { name: string; ready: boolean; message?: string; kubelet?: string }[];
   /** Its deployments: Cluster API's providers, Kubehenge's controller and the cluster's own. */

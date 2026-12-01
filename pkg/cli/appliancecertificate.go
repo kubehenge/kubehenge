@@ -93,6 +93,7 @@ certificate stays until one for the new name replaces it.`,
 }
 
 func (o *applianceOptions) certificateApplianceCACommand() *cobra.Command {
+	var yes bool
 	cmd := &cobra.Command{
 		Use:   "appliance-ca",
 		Short: "Serve a certificate the appliance's own CA signs for the public address",
@@ -101,11 +102,15 @@ current certificate covers. The CA signs for these only, so trusting it trusts n
 the CA with "kubehenge appliance certificate ca".`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := confirmReplace(cmd, yes, "Replace the interface's certificate with one the appliance's own CA signs?"); err != nil {
+				return err
+			}
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
 				return o.changeCertificate(ctx, cmd, s, http.MethodPost, certificatePath+"/appliance-ca", nil)
 			})
 		},
 	}
+	yesFlag(cmd, &yes)
 	o.jsonFlag(cmd)
 	return cmd
 }
@@ -167,6 +172,7 @@ The certificate must be valid for the public address and for at least another da
 }
 
 func (o *applianceOptions) certificateSelfSignCommand() *cobra.Command {
+	var yes bool
 	cmd := &cobra.Command{
 		Use:   "self-sign",
 		Short: "Serve a new self-signed certificate for the public address",
@@ -174,28 +180,53 @@ func (o *applianceOptions) certificateSelfSignCommand() *cobra.Command {
 Browsers warn about it.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := confirmReplace(cmd, yes, "Replace the interface's certificate with a new self-signed one, which browsers warn about?"); err != nil {
+				return err
+			}
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
 				return o.changeCertificate(ctx, cmd, s, http.MethodPost, certificatePath+"/self-signed", nil)
 			})
 		},
 	}
+	yesFlag(cmd, &yes)
 	o.jsonFlag(cmd)
 	return cmd
 }
 
 func (o *applianceOptions) certificateResetCommand() *cobra.Command {
+	var yes bool
 	cmd := &cobra.Command{
 		Use:   "reset",
 		Short: "Serve the installer's certificate again",
 		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := confirmReplace(cmd, yes, "Replace the interface's certificate with the installer's?"); err != nil {
+				return err
+			}
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
 				return o.changeCertificate(ctx, cmd, s, http.MethodDelete, certificatePath, nil)
 			})
 		},
 	}
+	yesFlag(cmd, &yes)
 	o.jsonFlag(cmd)
 	return cmd
+}
+
+func yesFlag(cmd *cobra.Command, yes *bool) {
+	cmd.Flags().BoolVar(yes, "yes", false, "replace the certificate without asking")
+}
+
+// confirmReplace asks before the interface's certificate is replaced, as browsers see the change from
+// the next request on. --yes skips the question.
+func confirmReplace(cmd *cobra.Command, yes bool, question string) error { //nolint:revive // flag-parameter: yes is the user's answer, not a mode
+	if yes {
+		return nil
+	}
+	if !confirmedWith(cmd.InOrStdin(), cmd.ErrOrStderr(), question+" [y/N] ") {
+		return errors.New("certificate not replaced: add --yes to go ahead")
+	}
+	return nil
 }
 
 // changeCertificate asks for a change and prints the certificate served after it.

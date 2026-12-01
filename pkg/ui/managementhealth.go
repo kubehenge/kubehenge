@@ -39,6 +39,37 @@ type managementHealthView struct {
 	BackupWarning *appliance.EtcdBackupWarning `json:"backupWarning,omitempty"`
 	// Backups is where the management backups are, when the last ran, and why one failed.
 	Backups *appliance.BackupSummary `json:"backups,omitempty"`
+	// Verdict is the one word for the whole: Healthy, Degraded, Down or Not answering. The interface
+	// and the CLI both show it, so they never disagree.
+	Verdict string `json:"verdict"`
+}
+
+// Management cluster verdicts.
+const (
+	managementHealthy      = "Healthy"
+	managementDegraded     = "Degraded"
+	managementDown         = "Down"
+	managementNotAnswering = "Not answering"
+)
+
+// verdictOf is the management cluster's overall health. Anything short, a node, a controller, the
+// Proxmox VE link, an etcd member or the backups, is Degraded.
+func (v *managementHealthView) verdictOf() string {
+	if !v.Answers {
+		return managementNotAnswering
+	}
+	if len(v.Nodes) > 0 && !slices.ContainsFunc(v.Nodes, func(n managementNode) bool { return n.Ready }) {
+		return managementDown
+	}
+	short := slices.ContainsFunc(v.Nodes, func(n managementNode) bool { return !n.Ready }) ||
+		slices.ContainsFunc(v.Controllers, func(c managementController) bool { return c.Ready < c.Wanted }) ||
+		v.Proxmox.short() ||
+		(v.Etcd != nil && v.Etcd.Healthy < v.Etcd.Members) ||
+		(v.Backups != nil && v.Backups.Error != "")
+	if short {
+		return managementDegraded
+	}
+	return managementHealthy
 }
 
 type etcdMembersView struct {
@@ -90,6 +121,7 @@ func (s *Server) managementHealth(w http.ResponseWriter, r *http.Request, u user
 			v.Backups = sum
 		}
 	}
+	v.Verdict = v.verdictOf()
 	writeJSON(w, http.StatusOK, v)
 }
 
@@ -120,6 +152,11 @@ type proxmoxReachView struct {
 	// them, each with Proxmox VE's reason.
 	Unreachable []provisioner.NodeFault `json:"unreachable,omitempty"`
 	Checked     time.Time               `json:"checked"`
+}
+
+// short says whether the management cluster's view of Proxmox VE is missing anything.
+func (p *proxmoxReachView) short() bool {
+	return p != nil && (!p.OK || p.Blind != "" || len(p.Tokens) > 0 || len(p.Unreachable) > 0)
 }
 
 // tokenProblemView is a Proxmox VE token that is refused, cannot verify the API or lacks privileges.

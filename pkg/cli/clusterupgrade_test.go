@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/kubehenge/kubehenge/pkg/ui"
 )
 
 func runUpgrade(t *testing.T, fake *fakeClusterAPI, stdin string, args ...string) (string, error) {
@@ -117,5 +119,21 @@ func TestClusterUpgradeNeedsAVersion(t *testing.T) {
 	_, err := runUpgrade(t, &fakeClusterAPI{}, "")
 	if err == nil || !strings.Contains(err.Error(), "no version given: run kubehenge cluster upgrade web --version") {
 		t.Errorf("an upgrade without --version: %v", err)
+	}
+}
+
+// A paused cluster is told so, as in the interface, and the upgrade is still asked for.
+func TestClusterUpgradeSaysTheClusterIsPaused(t *testing.T) {
+	t.Parallel()
+	fake := &fakeClusterAPI{paused: true}
+	out, err := runUpgrade(t, fake, "", "--version", "v1.34.9")
+	if err != nil || !strings.Contains(out, ui.PausedWarning) || !strings.Contains(out, "kubehenge cluster resume web") {
+		t.Errorf("out %q, err %v", out, err)
+	}
+	if len(fake.patches()) != 1 {
+		t.Errorf("sent %v", fake.patches())
+	}
+	if out, _ = runUpgrade(t, &fakeClusterAPI{}, "", "--version", "v1.34.9"); strings.Contains(out, "paused") {
+		t.Errorf("a running cluster: %q", out)
 	}
 }

@@ -54,9 +54,9 @@ appliance is not reachable, and in automation. "kubehenge logout" goes back to i
 	return cmd
 }
 
-func connect(conn *pve.Config) (*templates.Builder, error) {
+func connect(cmd *cobra.Command, conn *pve.Config) (*templates.Builder, error) {
 	if conn.Token == "" {
-		return nil, errors.New("not signed in and no Proxmox VE API token: run kubehenge login <url>, or give a token, user@realm!name=secret, in --token-file or KUBEHENGE_PROXMOX_TOKEN")
+		return nil, errors.New(directOf(cmd).noToken())
 	}
 	api, err := pve.Connect(*conn)
 	if err != nil {
@@ -141,7 +141,7 @@ Signed in, the interface lists them. --pool takes the direct way, which needs a 
 				}
 				return printInterfaceTemplates(cmd, view.Templates)
 			}
-			b, err := connect(conn)
+			b, err := connect(cmd, conn)
 			if err != nil {
 				return err
 			}
@@ -226,9 +226,9 @@ and KUBECONFIG.`,
 			}
 			if c != nil {
 				deleted, err = deleteViaInterface(cmd, c, &t, build)
-				return reportNoneDeleted(cmd, &t, deleted, err)
+				return reportNoneDeleted(cmd, &t, build, deleted, err)
 			}
-			b, err := connect(conn)
+			b, err := connect(cmd, conn)
 			if err != nil {
 				return err
 			}
@@ -238,10 +238,10 @@ and KUBECONFIG.`,
 				if ferr != nil {
 					return nil, fmt.Errorf("reading what the builds installed: %w", ferr)
 				}
-				return buildUsers(cmd.Context(), classNamespace, list, facts)
+				return buildUsers(cmd.Context(), directOf(cmd), classNamespace, list, facts)
 			}
 			deleted, err = deleteTemplate(cmd, b, &t, build, deleteChecks{users: users, roll: roll})
-			return reportNoneDeleted(cmd, &t, deleted, err)
+			return reportNoneDeleted(cmd, &t, build, deleted, err)
 		},
 	}
 	f := cmd.Flags()
@@ -256,9 +256,12 @@ and KUBECONFIG.`,
 }
 
 // reportNoneDeleted ends a delete: its error, else a word that nothing matched.
-func reportNoneDeleted(cmd *cobra.Command, t *templates.Template, deleted int, err error) error {
+func reportNoneDeleted(cmd *cobra.Command, t *templates.Template, build string, deleted int, err error) error {
 	if err != nil {
 		return fmt.Errorf("deleting template %s: %w", t.LineName, err)
+	}
+	if deleted == 0 && build != "" {
+		return fmt.Errorf("%s has no build %s", t.LineName, build)
 	}
 	if deleted == 0 {
 		if _, err = fmt.Fprintf(cmd.ErrOrStderr(), "no template carries the tags %s\n", strings.Join(t.Tags, ";")); err != nil {
@@ -279,10 +282,10 @@ type deleteChecks struct {
 
 // buildUsers reads who clones from the builds from the management cluster, with the soak its
 // refresh is set to.
-func buildUsers(ctx context.Context, classNamespace string, list []*proxmox.ClusterResource, facts map[uint64]templates.BuildFacts) (map[string][]string, error) {
+func buildUsers(ctx context.Context, direct directWay, classNamespace string, list []*proxmox.ClusterResource, facts map[uint64]templates.BuildFacts) (map[string][]string, error) {
 	cfg, err := ctrl.GetConfig()
 	if err != nil {
-		return nil, managementConfigError(err)
+		return nil, managementConfigError(direct, err)
 	}
 	kube, err := managementKube(cfg)
 	if err != nil {
@@ -524,7 +527,7 @@ func (b *builderFlags) connect(cmd *cobra.Command, conn *pve.Config) (*templates
 	case b.gateway != "" || len(b.dns) > 0:
 		return nil, errors.New("--build-gateway and --build-dns need --build-address")
 	}
-	c, err := connect(conn)
+	c, err := connect(cmd, conn)
 	if err != nil {
 		return nil, err
 	}
