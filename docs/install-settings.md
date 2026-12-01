@@ -368,7 +368,7 @@ stringData:
 
 The webhook's key is `url`. The email's are `server`, `from`, `to`, and optionally `username` and `password`.
 
-In the appliance's shell, `kubehenge appliance notifications` shows each target's last sending and `kubehenge appliance notifications test` sends a test. `notifications list` shows who set each target, `notifications set webhook|ntfy|email` sets one and `notifications delete` removes it. `kubehenge appliance settings` lists every setting of **All settings**, and `kubehenge appliance settings set` changes the scalar, list and on-or-off ones. The identity providers, backup targets, template refresh, mirrors and proxy are set in the interface.
+In the appliance's shell, `kubehenge appliance notifications` shows each target's last sending and `kubehenge appliance notifications test` sends a test. `notifications list` shows who set each target, `notifications set webhook|ntfy|email` sets one and `notifications delete` removes it. `kubehenge appliance settings` lists every setting of **All settings**, and `kubehenge appliance settings set` changes the scalar, list and on-or-off ones. `kubehenge appliance settings get -o yaml` prints the whole settings object, nested settings included, with masked secrets still masked. `kubehenge appliance settings apply -f FILE` saves an edited copy through the same checks as the interface, and `--dry-run` lists the fields that would change and sends nothing. That is how the identity providers, backup targets, template refresh, mirrors and proxy are set from the command line.
 
 ## Module variables
 

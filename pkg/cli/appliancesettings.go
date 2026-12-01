@@ -46,7 +46,7 @@ func (o *applianceOptions) settingsCommand() *cobra.Command {
 		},
 	}
 	o.jsonFlag(cmd)
-	cmd.AddCommand(o.settingsSetCommand())
+	cmd.AddCommand(o.settingsSetCommand(), o.settingsGetCommand(), o.settingsApplyCommand())
 	return cmd
 }
 
@@ -148,9 +148,9 @@ func siteCASummary(pem string) string {
 // savedSettings reads the settings of the last apply as the interface shows them.
 func savedSettings(ctx context.Context, s *applianceSession) (*appliance.Settings, []byte, error) {
 	var view struct {
-		Appliance bool                `json:"appliance"`
-		Allowed   bool                `json:"allowed"`
-		Settings  *appliance.Settings `json:"settings"`
+		Appliance bool            `json:"appliance"`
+		Allowed   bool            `json:"allowed"`
+		Settings  json.RawMessage `json:"settings"`
 	}
 	if _, err := s.call(ctx, http.MethodGet, "/api/setup", nil, &view); err != nil {
 		return nil, nil, err
@@ -160,14 +160,14 @@ func savedSettings(ctx context.Context, s *applianceSession) (*appliance.Setting
 		return nil, nil, errNoAppliance
 	case !view.Allowed:
 		return nil, nil, errSetupNotAllowed
-	case view.Settings == nil:
+	case len(view.Settings) == 0 || string(view.Settings) == "null":
 		return nil, nil, errNotSetUp
 	}
-	settings, err := json.Marshal(view.Settings)
-	if err != nil {
+	var settings appliance.Settings
+	if err := json.Unmarshal(view.Settings, &settings); err != nil {
 		return nil, nil, fmt.Errorf("the interface's settings: %w", err)
 	}
-	return view.Settings, settings, nil
+	return &settings, view.Settings, nil
 }
 
 // settingsChange is what settings set changes in the saved settings. A setting it does not set keeps
@@ -351,8 +351,8 @@ func (o *applianceOptions) settingsSetCommand() *cobra.Command {
 out keeps its value. --site-ca-file names a PEM file of certificates. An empty file, an empty value or
 --vm-id-range "" clears that setting. --vm-id-range is start-end, both included, for the VMs of new
 clusters and the VM templates. Lists are comma-separated, and an on-or-off setting is --name=false to
-switch it off. The identity providers, backup targets, template refresh, mirrors and proxy are set in
-the interface. The checks are Setup's. A new site CA replaces the nodes of the clusters that inherit
+switch it off. The nested settings, such as the identity providers, backup targets, mirrors and proxy, are
+changed with "settings get" and "settings apply". The checks are Setup's. A new site CA replaces the nodes of the clusters that inherit
 it, a few at a time and inside their upgrade windows. Where the hosts present a root the site CA lacks,
 --add-missing-roots adds it, as Setup's buttons do. A passphrase the appliance requires comes from
 --passphrase-file or KUBEHENGE_PASSPHRASE.`,

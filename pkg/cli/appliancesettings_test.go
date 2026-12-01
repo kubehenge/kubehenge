@@ -158,3 +158,44 @@ func TestApplianceNotificationTargetsListSetAndDelete(t *testing.T) {
 		t.Error("an unknown target was accepted")
 	}
 }
+
+func TestApplianceSettingsGetAndApplyRoundTrip(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	out, err := f.run(f.args("admin@pve", "settings", "get")...)
+	if err != nil || !strings.Contains(out, "passwordSet: true") || strings.Contains(out, "password:") {
+		t.Fatalf("get: %v\n%s", err, out)
+	}
+	asJSON, err := f.run("appliance", "settings", "get", "--output", "json")
+	if err != nil || !strings.Contains(asJSON, `"passwordSet":true`) {
+		t.Fatalf("get json: %v\n%s", err, asJSON)
+	}
+	// An unchanged file, in either format, sends nothing.
+	for _, text := range []string{out, asJSON} {
+		got, applyErr := f.run("appliance", "settings", "apply", "-f", writeTemp(t, text))
+		if applyErr != nil || !strings.Contains(got, "No changes") {
+			t.Fatalf("apply unchanged: %v\n%s", applyErr, got)
+		}
+	}
+	if sent := f.bodies["POST /api/setup"]; sent != nil {
+		t.Fatalf("an unchanged file sent %v", sent)
+	}
+	changed := strings.Replace(out, "p.example", "q.example", 1)
+	dry, err := f.run("appliance", "settings", "apply", "-f", writeTemp(t, changed), "--dry-run")
+	if err != nil || !strings.Contains(dry, "proxy.url:") || !strings.Contains(dry, "q.example") {
+		t.Fatalf("dry run: %v\n%s", err, dry)
+	}
+	if sent := f.bodies["POST /api/setup"]; sent != nil {
+		t.Fatalf("--dry-run sent %v", sent)
+	}
+	if _, err = f.run("appliance", "settings", "apply", "-f", writeTemp(t, changed)); err != nil {
+		t.Fatal(err)
+	}
+	proxy, ok := savedBody(f)["proxy"].(map[string]any)
+	if !ok || proxy["url"] != "http://q.example:3128" || proxy["user"] != "u" || proxy["password"] != nil {
+		t.Errorf("the proxy was sent as %v, want the new address with the password still masked", savedBody(f)["proxy"])
+	}
+	if _, err = f.run("appliance", "settings", "apply", "-f", writeTemp(t, "nonsense: 1\n")); err == nil {
+		t.Error("a field the settings lack was accepted")
+	}
+}
