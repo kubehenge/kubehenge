@@ -28,18 +28,30 @@ export function markDemoOff(root: ParentNode): void {
     el.setAttribute("aria-disabled", "true");
     el.dataset["reason"] = demoReason;
     el.title = demoReason;
-    if (el instanceof HTMLButtonElement && el.type === "submit") {
+    // A submit says why beside itself, and a menu's items say it once at the foot of the menu.
+    const menu = el.closest(".row-menu");
+    const submit = el instanceof HTMLButtonElement && el.type === "submit";
+    if (submit || (menu !== null && menu.querySelector(":scope > [data-demo-note]") === null)) {
       const note = document.createElement("span");
       note.className = "action-reason";
       note.dataset["demoNote"] = "";
       note.textContent = demoReason;
-      el.after(note);
+      if (submit) {
+        el.after(note);
+      } else {
+        menu?.append(note);
+      }
     }
   }
   // A note whose button went off for another reason, or away, goes too.
   for (const note of root.querySelectorAll<HTMLElement>("[data-demo-note]")) {
     const before = note.previousElementSibling;
-    if (!(before instanceof HTMLElement) || !before.hasAttribute(marker) || before.dataset["reason"] !== demoReason) {
+    const host = note.parentElement;
+    const kept =
+      host?.classList.contains("row-menu") === true
+        ? host.querySelector(`[${marker}]`) !== null
+        : before instanceof HTMLElement && before.hasAttribute(marker) && before.dataset["reason"] === demoReason;
+    if (!kept) {
       note.remove();
     }
   }

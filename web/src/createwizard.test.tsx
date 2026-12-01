@@ -54,6 +54,15 @@ describe("the create wizard's keyboard and history", () => {
     expect(window.location.pathname).toBe("/clusters/new");
   });
 
+  it("says which step to fill in first while the later steps are off", async () => {
+    serve();
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await expect(screen.findByText(/^Fill in \w+ first$/u)).resolves.toBeVisible();
+    await fillGeneral(user);
+    await waitFor(() => expect(screen.queryByText(/^Fill in General first$/u)).not.toBeInTheDocument());
+  });
+
   it("stays on the step where Enter is pressed on an incomplete one", async () => {
     serve();
     const user = userEvent.setup({ delay: null });

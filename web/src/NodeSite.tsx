@@ -1,6 +1,6 @@
 import { useState, type JSX } from "react";
 
-import { GateButton, Submit } from "./blocked";
+import { Submit } from "./blocked";
 import { list } from "./network";
 import { certificateBundleProblem, sentence } from "./pem";
 import type { Cluster } from "./types";
@@ -466,9 +466,9 @@ export function MirrorsDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <GateButton type="submit" className="primary" disabled={busy || off !== undefined} reason={off}>
+          <Submit busy={busy} problem={off ?? false}>
             {stageLabel}
-          </GateButton>
+          </Submit>
         </>
       }
     >

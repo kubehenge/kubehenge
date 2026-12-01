@@ -225,8 +225,9 @@ export function useShortcuts(openPalette: () => void, shortcuts: Shortcut[]): vo
   const pending = useRef<{ key: string; at: number }>(undefined);
   const onKey = useEffectEvent((e: globalThis.KeyboardEvent) => {
     if (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
-      e.preventDefault();
+      // A dialog holds its entries, so the key is left to the browser there.
       if (document.querySelector("dialog[open]") === null) {
+        e.preventDefault();
         openPalette();
       }
       return;

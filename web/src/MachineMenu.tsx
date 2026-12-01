@@ -47,7 +47,7 @@ function rowBlocks(
   const own = rights === undefined ? undefined : { why: rights };
   const replace = blockOf(m.blocked, "replace") ?? own;
   const remove = blockOf(m.blocked, "deleteMachine") ?? (autoscaled ? { why: "Pool autoscaled" } : own);
-  const shown = [m.replacing === true && !going ? undefined : replace, m.role === "worker" ? remove : undefined];
+  const shown = [m.replacing === true && !going ? undefined : replace, m.role === "worker" ? remove : undefined, own];
   const notes = shown.filter((b) => b !== undefined).filter((b, i, all) => all.findIndex((o) => o.why === b.why) === i);
   return { replace, remove, notes };
 }
@@ -88,15 +88,16 @@ export function MachineActions({
         </a>
       )}
       {m.node !== undefined && (
-        <button
-          type="button"
-          disabled={!can || going}
-          title={why}
-          aria-label={`${cordoned ? "Allow new pods on" : "Stop new pods on"} ${name}`}
-          onClick={() => onAct(cordoned ? "Uncordon" : "Cordon", cordoned ? api.uncordonMachine : api.cordonMachine)}
+        <GateButton
+          disabled={going}
+          reason={can ? undefined : why}
+          ariaLabel={`${cordoned ? "Allow new pods on" : "Stop new pods on"} ${name}`}
+          onClick={() =>
+            onAct(cordoned ? "Allow new pods" : "Stop new pods", cordoned ? api.uncordonMachine : api.cordonMachine)
+          }
         >
           {cordoned ? "Allow new pods" : "Stop new pods"}
-        </button>
+        </GateButton>
       )}
       {onBootLog !== undefined && (
         <button type="button" data-write aria-label={`Boot log of ${name}`} onClick={onBootLog}>
@@ -114,15 +115,13 @@ export function MachineActions({
         </button>
       )}
       {m.replacing === true && !going ? (
-        <button
-          type="button"
-          disabled={!can}
-          title={why}
-          aria-label={`Keep ${name}`}
+        <GateButton
+          reason={can ? undefined : why}
+          ariaLabel={`Keep ${name}`}
           onClick={() => onAct("Keep", api.keepMachine)}
         >
           Keep
-        </button>
+        </GateButton>
       ) : (
         <GateButton
           className="danger"

@@ -217,8 +217,8 @@ export function RunsPanel({ runs, onFold }: { runs: Run[]; onFold: () => void })
         <h2>
           Runs <span className="count">{count}</span>
         </h2>
-        <button type="button" className="icon" aria-label="Hide runs" title="Hide runs (T R)" onClick={onFold}>
-          ›
+        <button type="button" aria-label="Hide runs" title="Hide runs (T R)" onClick={onFold}>
+          Hide
         </button>
       </div>
       {fleet !== null && <ReadError read={fleet.runsRead} />}

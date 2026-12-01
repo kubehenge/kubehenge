@@ -221,7 +221,7 @@ describe("a cluster's backups", () => {
     const dialog = screen.getByRole("dialog", { name: "Set up backups" });
     expect(within(dialog).getByLabelText("Back up with Velero")).toBeChecked();
     expect(within(dialog).getByText("Choose a target")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.selectOptions(within(dialog).getByLabelText("Target"), "store");
     expect(within(dialog).getByLabelText("Schedule")).toHaveValue("daily");
     expect(within(dialog).getByLabelText("Time")).toHaveValue("02:00");
@@ -271,7 +271,8 @@ describe("a cluster's backups", () => {
     await user.selectOptions(within(dialog).getByLabelText("Target"), "store");
     const add = within(dialog).getByRole("button", { name: "Add to plan" });
     await waitFor(() => expect(add).toHaveAttribute("data-reason", "Store the access key first"));
-    expect(add).toBeDisabled();
+    expect(add).toHaveAttribute("aria-disabled", "true");
+    expect(within(dialog).getByText("Store the access key first")).toBeVisible();
   });
 
   it("are listed, made at once and restored", async () => {

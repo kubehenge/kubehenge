@@ -69,6 +69,15 @@ describe("the shell", () => {
     expect(localStorage.getItem("kubehenge-runs")).toBe("folded");
   });
 
+  it("names the control that hides the runs, in text", async () => {
+    fakeServer(routes());
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: /^Running/u }));
+    const panel = screen.getByRole("complementary", { name: "Runs" });
+    expect(within(panel).getByRole("button", { name: "Hide runs" })).toHaveTextContent("Hide");
+  });
+
   it("folds the runs on Escape and gives the focus back to the Running button", async () => {
     window.history.replaceState(null, "", "/");
     fakeServer(routes());

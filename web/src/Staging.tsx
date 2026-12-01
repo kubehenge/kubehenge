@@ -8,7 +8,7 @@ import { DockContext, navigate, useQuery } from "./router";
 import { keep, readKept, StagingContext, useStaging, type Staging } from "./staging-context";
 import type { ChangeRequest, Cluster, ClusterClass } from "./types";
 import { Dialog, ErrorBox, errorMessage } from "./ui";
-import { Accept, blocked, ChecksList, needsAccepting, risksOf, stillChecking, useChecks } from "./Upgrade";
+import { Accept, blocked, ChecksList, needsAccepting, stillChecking, useChecks } from "./Upgrade";
 
 // The part of a request each planned setting comes from. Any other setting is a variable.
 const requestKeys = [
@@ -326,7 +326,6 @@ function PlanDialog({
       <ChecksList checks={checks} healthPath={clusterPath(c.namespace, c.name, "health")} label="Before applying" />
       <Accept
         required={risky}
-        risks={risksOf(checks)}
         accepted={accepted}
         onChange={(yes) => {
           setAcceptedFor(yes ? answers : undefined);

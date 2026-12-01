@@ -7,7 +7,7 @@ import { adminPath } from "./admin-views";
 import { api } from "./api";
 import { AutoscalerDialog, ScaleDialog, autoscalerText, poolText } from "./Autoscaling";
 import { BackupsDialog, BackupsView, backupsOf, useClassTargets } from "./Backups";
-import { GateButton, Reason, reasonOf } from "./blocked";
+import { GateButton, Reason, Submit, reasonOf } from "./blocked";
 import { saveCA } from "./Certificates";
 import { attentionFix, clusterActions, clusterPath, headlampURL, views, type Intent, type View } from "./cluster-paths";
 import { ClusterActions } from "./ClusterActions";
@@ -967,9 +967,9 @@ function UpgradeDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changing || read?.error !== undefined}>
+          <Submit busy={busy} unchanged={!changing} problem={read?.error !== undefined}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >

@@ -2,7 +2,7 @@ import { useEffect, useId, useState, type JSX } from "react";
 
 import { api } from "./api";
 import { ago, backupTitle, deletable, outcome, phaseStatus, restorable, running, when } from "./backup-runs";
-import { GateButton, Reason, reasonOf } from "./blocked";
+import { GateButton, Reason, Submit, reasonOf } from "./blocked";
 import { CredentialField, type CredentialKey } from "./CredentialField";
 import { useFleet } from "./fleet";
 import { RestoreDialog, RestoredNotice, RestoresTable, ResultsDialog, SpecExport } from "./Restores";
@@ -413,11 +413,10 @@ export function BackupSourcesField({
     <fieldset className="group">
       <legend>Restore from other clusters</legend>
       <p className="hint">
-        Needs Sys.Modify on each one&apos;s pool{" "}
         <Info about="restoring from other clusters">
           {creating
-            ? "Lets this cluster read their backups. Volume data comes back for the first one picked."
-            : "Lets this cluster read their backups. Volume data comes back only with a shared repository key."}
+            ? "Needs Sys.Modify on each one's pool. Volume data comes back for the first one picked."
+            : "Needs Sys.Modify on each one's pool. Volume data comes back only with a shared repository key."}
         </Info>
       </p>
       {clusters === undefined && !filled(error) && <p className="muted">Loading…</p>}
@@ -611,14 +610,7 @@ export function BackupFieldset({
           />
         )}
       </Field>
-      <Field
-        label="Volumes"
-        hint={
-          value.volumes === "annotated"
-            ? "Mark a volume in its pod's backup.velero.io/backup-volumes annotation"
-            : undefined
-        }
-      >
+      <Field label="Volumes">
         {(id) => (
           <select
             id={id}
@@ -661,9 +653,6 @@ export function BackupsDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
 function submitReason(s: { enabled: boolean; stored: boolean; keySet: boolean | undefined }): string | undefined {
   return s.enabled && !s.stored && s.keySet === false ? "Store the access key first" : undefined;
 }
-
-const submitOff = (s: { busy: boolean; changed: boolean; problems: number; reason: string | undefined }): boolean =>
-  s.busy || !s.changed || s.problems > 0 || s.reason !== undefined;
 
 function BackupsForm({
   cluster: c,
@@ -712,14 +701,9 @@ function BackupsForm({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <GateButton
-            type="submit"
-            className="primary"
-            disabled={submitOff({ busy, changed, problems: Object.keys(problems).length, reason: gateReason })}
-            reason={gateReason}
-          >
+          <Submit busy={busy} unchanged={!changed} problem={gateReason ?? Object.keys(problems).length > 0}>
             {stageLabel}
-          </GateButton>
+          </Submit>
         </>
       }
     >
