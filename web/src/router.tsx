@@ -1,4 +1,12 @@
-import { useEffect, useId, useSyncExternalStore, type JSX, type MouseEvent, type ReactNode } from "react";
+import {
+  createContext,
+  useEffect,
+  useId,
+  useSyncExternalStore,
+  type JSX,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { flushSync } from "react-dom";
 
 // A few routes need no router library: the path lives in the history API and every change is
@@ -193,3 +201,6 @@ export function Link({
     </a>
   );
 }
+
+/** DockContext is the element under the page that the plan bar is placed in, when the console has one. */
+export const DockContext = createContext<HTMLElement | null>(null);

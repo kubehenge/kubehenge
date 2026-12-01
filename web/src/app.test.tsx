@@ -2000,6 +2000,44 @@ describe("create", () => {
     await expect(screen.findByText(/Session ended/u)).resolves.toBeInTheDocument();
   });
 
+  it("keeps the frame and counts down while the session read fails, then recovers by itself", async () => {
+    window.history.replaceState(null, "", "/");
+    const routes: Record<string, Route> = {
+      "GET /api/session": { status: 502, body: { error: "the server did not answer" } },
+      "GET /api/clusters": { body: [] },
+    };
+    fakeServer(routes);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<App />);
+    await screen.findByRole("alert");
+    expect(screen.getByRole("button", { name: "Try now" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
+    routes["GET /api/session"] = { body: { user: "alice@pve", csrf: "c", canCreate: true } };
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+    await expect(
+      within(await screen.findByRole("main")).findByRole("heading", { name: /Clusters/u }),
+    ).resolves.toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
+  it("keeps Sign in off until the realms load, and reads them again by itself", async () => {
+    window.history.replaceState(null, "", "/");
+    const routes: Record<string, Route> = {
+      "GET /api/session": { status: 401, body: { error: "not signed in" } },
+      "GET /api/realms": { status: 502, body: { error: "the server did not answer" } },
+    };
+    fakeServer(routes);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<App />);
+    await screen.findByRole("alert");
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeDisabled();
+    routes["GET /api/realms"] = { body: [{ realm: "pve", type: "pve", default: true }] };
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
   it("shows a field's problem under it once touched or after Next, and focuses the first", async () => {
     window.history.replaceState(null, "", "/clusters/new");
     fakeServer({

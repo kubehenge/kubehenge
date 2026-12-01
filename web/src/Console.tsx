@@ -1,4 +1,4 @@
-import { useState, type JSX, type ReactNode, type RefObject } from "react";
+import { useEffect, useState, type JSX, type ReactNode, type RefObject } from "react";
 
 import { adminPath, adminViews } from "./admin-views";
 import {
@@ -14,7 +14,7 @@ import {
 } from "./cluster-paths";
 import { FleetRail, clusterLabel, ranked, useFleet, useNotAnswering } from "./fleet";
 import { Palette, ShortcutsDialog, useShortcuts, type Command, type Shortcut } from "./Palette";
-import { navigate } from "./router";
+import { DockContext, navigate } from "./router";
 import { RunsPanel, hasRuns, useRuns } from "./Runs";
 import { setTheme, themes } from "./theme";
 import { TopBar } from "./TopBar";
@@ -249,6 +249,8 @@ export function Console({
   // A failed runs read shows in the panel, with its retry, even with nothing else to list.
   const anyRuns = hasRuns(runs, fleet);
   const [palette, setPalette] = useState(false);
+  // The element the plan bar is placed in, under the page.
+  const [dock, setDock] = useState<HTMLElement | null>(null);
   const [keys, setKeys] = useState(false);
   // Under 900px the rail is a drawer. Going to a page puts it away.
   const [railAt, setRailAt] = useState<string>();
@@ -306,44 +308,70 @@ export function Console({
     { id: "sign-out", label: "Sign out", kind: "Action", words: "logout log out", run: onSignOut },
   ];
 
+  // The drawer closes on Esc and on a press outside it, as a menu does.
+  useEffect(() => {
+    const close = (): void => setRailAt(undefined);
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") {
+        close();
+      }
+    };
+    const onPress = (e: PointerEvent): void => {
+      if (e.target instanceof Element && e.target.closest(".rail, .rail-toggle") === null) {
+        close();
+      }
+    };
+    if (railOpen) {
+      document.addEventListener("keydown", onKey);
+      document.addEventListener("pointerdown", onPress);
+    }
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPress);
+    };
+  }, [railOpen]);
+
   const runsOpen = !settingUp && anyRuns && runsShown;
   return (
-    <div className={`${shellClass(settingUp)}${runsOpen ? " shell-runs" : ""}${railOpen ? " shell-rail" : ""}`}>
-      <a
-        className="skip-link"
-        href="#content"
-        onClick={(e) => {
-          e.preventDefault();
-          main.current?.focus();
-        }}
-      >
-        Skip to content
-      </a>
-      <TopBar
-        user={user}
-        version={version}
-        newer={newer}
-        headlamp={port}
-        settingUp={settingUp}
-        path={path}
-        demo={demo}
-        runs={runs}
-        canManage={canManage}
-        anyRuns={anyRuns}
-        runsShown={runsShown}
-        onPalette={() => open.palette()}
-        onRuns={() => open.runs()}
-        railOpen={railOpen}
-        onRail={() => setRailAt((at) => (at === path ? undefined : path))}
-        onSignOut={onSignOut}
-      />
-      {!settingUp && <FleetRail current={here} canCreate={canCreate} onCreate={() => navigate("/clusters/new")} />}
-      <main id="content" className="content" ref={main} tabIndex={-1}>
-        <div className="frame">{children}</div>
-      </main>
-      {runsOpen && <RunsPanel runs={runs} onFold={toggleRuns} />}
-      {palette && <Palette commands={commands} onClose={() => setPalette(false)} />}
-      {keys && <ShortcutsDialog shortcuts={shortcuts} onClose={() => setKeys(false)} />}
-    </div>
+    <DockContext value={dock}>
+      <div className={`${shellClass(settingUp)}${runsOpen ? " shell-runs" : ""}${railOpen ? " shell-rail" : ""}`}>
+        <a
+          className="skip-link"
+          href="#content"
+          onClick={(e) => {
+            e.preventDefault();
+            main.current?.focus();
+          }}
+        >
+          Skip to content
+        </a>
+        <TopBar
+          user={user}
+          version={version}
+          newer={newer}
+          headlamp={port}
+          settingUp={settingUp}
+          path={path}
+          demo={demo}
+          runs={runs}
+          canManage={canManage}
+          anyRuns={anyRuns}
+          runsShown={runsShown}
+          onPalette={() => open.palette()}
+          onRuns={() => open.runs()}
+          railOpen={railOpen}
+          onRail={() => setRailAt((at) => (at === path ? undefined : path))}
+          onSignOut={onSignOut}
+        />
+        {!settingUp && <FleetRail current={here} canCreate={canCreate} onCreate={() => navigate("/clusters/new")} />}
+        <main id="content" className="content" ref={main} tabIndex={-1}>
+          <div className="frame">{children}</div>
+        </main>
+        {!settingUp && <div ref={setDock} className="dock" />}
+        {runsOpen && <RunsPanel runs={runs} onFold={toggleRuns} />}
+        {palette && <Palette commands={commands} onClose={() => setPalette(false)} />}
+        {keys && <ShortcutsDialog shortcuts={shortcuts} onClose={() => setKeys(false)} />}
+      </div>
+    </DockContext>
   );
 }

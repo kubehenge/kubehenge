@@ -314,14 +314,17 @@ describe("the console", () => {
     await expect(screen.findByRole("navigation", { name: "Clusters" })).resolves.toBeInTheDocument();
   });
 
-  it("says in the rail that the fleet was not read, with a retry", async () => {
+  it("says in the rail, shortly, that the fleet was not read", async () => {
     window.history.replaceState(null, "", "/clusters/default/web");
     const routes = serve();
     routes["GET /api/clusters"] = { status: 502, body: { error: "the management cluster did not answer" } };
     renderOpen();
     const rail = within(await screen.findByRole("navigation", { name: "Clusters" }));
-    await expect(rail.findByRole("alert")).resolves.toHaveTextContent("The management cluster did not answer.");
-    expect(rail.getByRole("button", { name: "Try now" })).toBeInTheDocument();
+    await expect(rail.findByText("Not answering")).resolves.toHaveAttribute(
+      "title",
+      "the management cluster did not answer",
+    );
+    expect(rail.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("holds back creating a cluster, in the rail and the palette, while the management cluster does not answer", async () => {
@@ -330,7 +333,7 @@ describe("the console", () => {
     routes["GET /api/clusters"] = { status: 502, body: { error: "the management cluster did not answer" } };
     renderOpen();
     const rail = within(await screen.findByRole("navigation", { name: "Clusters" }));
-    await rail.findByRole("alert");
+    await rail.findByText("Not answering");
     const add = rail.getByRole("button", { name: "Create cluster" });
     expect(add).toHaveAttribute("aria-disabled", "true");
     expect(add).toHaveAccessibleDescription("Management cluster not answering");

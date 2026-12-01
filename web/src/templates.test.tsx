@@ -270,7 +270,8 @@ describe("vM templates", () => {
     expect(inUse.queryByText(/^Used by /u)).not.toBeInTheDocument();
     const kubeadm = within(screen.getByRole("row", { name: /kubehenge-kubeadm-v1.36.5-rocky-10 \(9002\)/u }));
     expect(kubeadm.getByRole("cell", { name: "Rocky Linux 10" })).toBeInTheDocument();
-    expect(kubeadm.getByText("Not recorded")).toBeInTheDocument();
+    // The hardware shows in its column and, folded under the name, at narrow widths.
+    expect(kubeadm.getAllByText("Not recorded")).toHaveLength(2);
     const talos = within(screen.getByRole("row", { name: /kubehenge-talos-v1.12.0 \(9003\)/u }));
     expect(talos.getByRole("cell", { name: "Talos Linux" })).toBeInTheDocument();
     const old = within(screen.getByRole("row", { name: /kubehenge-rke2-almalinux-10 \(9005\)/u }));

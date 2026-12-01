@@ -29,6 +29,7 @@ import {
   Dialog,
   ErrorBox,
   Field,
+  Folded,
   Info,
   Status,
   errorMessage,
@@ -111,6 +112,13 @@ function TemplatesBox(): JSX.Element {
                 <tr key={t.vmid}>
                   <td>
                     {t.line} <span className="muted">({t.vmid})</span>
+                    <Folded
+                      items={[
+                        t.unused === true ? "Unknown" : (t.nodeOS ?? "Talos Linux"),
+                        hardwareText(t.hardware),
+                        t.node,
+                      ]}
+                    />
                   </td>
                   <td data-label="Node OS" className="lesser">
                     {t.unused === true ? "Unknown" : (t.nodeOS ?? "Talos Linux")}

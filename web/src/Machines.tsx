@@ -15,6 +15,7 @@ import {
   Dialog,
   ErrorBox,
   Faults,
+  Folded,
   ReadError,
   RowMenu,
   Said,
@@ -33,6 +34,14 @@ function intoView(row: HTMLTableRowElement | null): void {
 }
 
 // heldText says why a machine is not replaced yet, and the latest time it is.
+/** foldedOf is what a narrow table keeps of a machine's lesser columns, under its name. */
+const foldedOf = (m: Machine): string[] => [
+  m.role === "control-plane" ? "Control plane" : "Worker",
+  m.talos ?? "",
+  (m.addresses ?? []).join(", "),
+  age(m.created),
+];
+
 function heldText(m: Machine): string {
   const held = m.held ?? "";
   if (m.heldUntil === undefined) {
@@ -194,6 +203,7 @@ export function Machines({
               >
                 <td className="nowrap">
                   <span className="nowrap">{m.node ?? m.name}</span>
+                  <Folded items={foldedOf(m)} />
                   {m.replacing !== true && filled(m.waiting) && <div className="hint message">{m.waiting}</div>}
                 </td>
                 <td data-label="Role" className="nowrap lesser">

@@ -464,6 +464,7 @@ output.notice {
   grid-template:
     "top top" var(--top)
     "rail main" 1fr
+    "rail dock" auto
     / var(--rail) minmax(0, 1fr);
   block-size: 100vb;
 }
@@ -473,6 +474,16 @@ output.notice {
     "top" var(--top)
     "main" 1fr
     / minmax(0, 1fr);
+}
+
+/* The plan's bar sits under the page, outside what scrolls. */
+.dock {
+  grid-area: dock;
+  padding: 0 22px 14px;
+}
+
+.dock:empty {
+  display: none;
 }
 
 .topbar {
@@ -590,6 +601,12 @@ output.notice {
   color: var(--dim);
 }
 
+.go-icon {
+  display: none;
+  inline-size: 16px;
+  block-size: 16px;
+}
+
 /* The palette's button reads as a field to type in, which it opens. */
 button.go {
   justify-content: space-between;
@@ -690,7 +707,6 @@ button.go {
   background: var(--selected);
 }
 
-.rail-name,
 .run-title {
   overflow: hidden;
 
@@ -699,6 +715,14 @@ button.go {
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A rail's name wraps rather than being cut, so names that differ at the end stay apart. */
+.rail-name {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .rail-name .ns {
@@ -750,7 +774,7 @@ button.go {
 /* The running work: a drawer over the page's right edge, opened from the top bar. An open drawer takes room on a wide screen, so the page is not cut under it. */
 
 @media (width >= 1100px) {
-  .shell-runs .content {
+  .shell-runs :is(.content, .dock) {
     margin-inline-end: var(--runs);
   }
 }
@@ -823,11 +847,11 @@ button.go {
     grid-template:
       "top" var(--top)
       "main" 1fr
+      "dock" auto
       / minmax(0, 1fr);
   }
 
-  .rail,
-  .brand ~ .go {
+  .rail {
     display: none;
   }
 
@@ -950,7 +974,7 @@ button.go {
 }
 
 @media (width < 900px) {
-  /* The bar's links and buttons outgrow a phone's width: they scroll sideways rather than widen the page. */
+  /* The bar always fits: the brand's name, the run's name and the palette's words give way to icons and counts. */
   .topbar {
     scrollbar-width: none;
     overflow-x: auto;
@@ -958,6 +982,58 @@ button.go {
 
   .topbar > * {
     flex-shrink: 0;
+  }
+}
+
+/* Beside the rail the bar has no room for the brand's name or the run's name. */
+@media (width < 1000px) {
+  .brand-name,
+  .runs-now,
+  .runs-also,
+  .go > span,
+  .go > kbd {
+    position: absolute;
+
+    overflow: hidden;
+
+    inline-size: 1px;
+    block-size: 1px;
+
+    white-space: nowrap;
+
+    clip-path: inset(50%);
+  }
+
+  button.go {
+    inline-size: auto;
+    padding: 5px;
+  }
+
+  .go-icon {
+    display: block;
+  }
+}
+
+@media (width < 700px) {
+  .topbar {
+    gap: 10px;
+  }
+
+  .nav a {
+    padding: 4px 8px;
+  }
+
+  .runs-word {
+    position: absolute;
+
+    overflow: hidden;
+
+    inline-size: 1px;
+    block-size: 1px;
+
+    white-space: nowrap;
+
+    clip-path: inset(50%);
   }
 
   /* Every view stays in sight: a phone's width wraps the tabs to a second row, never cuts them. */
@@ -1442,6 +1518,13 @@ button.go {
 
   background: var(--surface);
   box-shadow: 0 2px 8px rgb(16 24 20 / 8%);
+}
+
+/* In the dock the bar is a row of the shell, under the page's own scroll. */
+.dock .staged {
+  position: static;
+  max-inline-size: var(--page-width);
+  margin: 0 auto;
 }
 
 /* The buttons stay at the right, and the lines are cut to one each. */
@@ -2194,14 +2277,15 @@ fieldset.choices .check:has(+ .info-toggle) {
   }
 }
 
+/* A long name wraps rather than being cut, so names that differ at the end stay apart. */
 .fleet-name > span {
-  overflow: hidden;
   display: block;
-
   max-inline-size: 30ch;
+  overflow-wrap: anywhere;
+}
 
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.fleet-table td.fleet-name {
+  min-inline-size: 16ch;
 }
 
 .hint,
@@ -2811,6 +2895,10 @@ fieldset.choices .check:has(+ .info-toggle) {
   .fleet-table :is(th, td) {
     padding-inline: 6px;
   }
+
+  .fleet-table td.state {
+    min-inline-size: 150px;
+  }
 }
 
 /* With the runs drawer open beside the rail the table has about 650px: the hosts give way, as the endpoint does. */
@@ -3288,6 +3376,11 @@ fieldset.choices .check + .info-toggle + .info-text + .hint {
   margin-block-start: 0;
 }
 
+/* A check's info button keeps clear of its words. */
+.preflight dd > .info-toggle {
+  margin-inline-start: 8px;
+}
+
 fieldset.choices .check + .info-toggle {
   float: none;
 
@@ -3584,6 +3677,8 @@ form.box > *,
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   column-gap: 16px;
+  align-items: start;
+
   max-inline-size: var(--form-width);
 }
 
@@ -4220,6 +4315,28 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   }
 }
 
+/* What a narrow table drops from its columns is a line under the row's first cell. */
+.lesser-fold {
+  display: none;
+}
+
+@container grid (481px <= width < 1000px) {
+  .grid.stack-wide .lesser-fold {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+  }
+
+  .lesser-fold span {
+    white-space: nowrap;
+  }
+}
+
+/* A figure with its unit stays whole. */
+.grid td.num {
+  white-space: nowrap;
+}
+
 /* A VM's use beside its figure: a line for the last hour's CPU, a bar for memory. The figure drops
    under the line or bar before its column outgrows the table. */
 .use {
@@ -4811,4 +4928,32 @@ fieldset.kinds {
 
 fieldset.kinds > .field-error {
   grid-column: 1 / -1;
+}
+
+/* A checkbox's info button sits beside its words, with its text under them. */
+.check-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+div.check-row > .check + .info-toggle {
+  float: none;
+  margin: 0;
+}
+
+div.check-row > .check + .info-toggle + .info-text {
+  flex-basis: 100%;
+  margin: -4px 0 8px calc(13px + 8px);
+}
+
+.actions > .action-reason {
+  margin-inline-start: 4px;
+}
+
+/* A figure that is not current says so beside the state it qualifies. */
+.stale-mark {
+  margin-inline-start: 8px;
+  font-size: 13px;
+  font-weight: 600;
 }
