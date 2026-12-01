@@ -17,7 +17,7 @@ mount_medium() {
 # packages are checked against the keys the medium carries.
 medium_repository() {
     keys=''
-    for key in "${medium}"/keys/*.asc; do
+    for key in "${medium}"/repo/*.asc; do
         keys="${keys} file://${key}"
     done
     rm -f "$1"/*.repo

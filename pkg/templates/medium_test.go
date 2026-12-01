@@ -120,7 +120,7 @@ func TestBuildMedium(t *testing.T) {
 	if got := strings.TrimRight(fsys.Label(), "\x00 "); got != mediumLabel {
 		t.Errorf("the medium's label is %q", got)
 	}
-	if got := strings.Join(listDir(t, fsys, "."), " "); !strings.EqualFold(got, "images keys repo tools") {
+	if got := strings.Join(listDir(t, fsys, "."), " "); !strings.EqualFold(got, "images repo tools") {
 		t.Errorf("the medium holds %s", got)
 	}
 	packages := listDir(t, fsys, "/repo/Packages")

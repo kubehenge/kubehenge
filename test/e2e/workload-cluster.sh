@@ -2250,6 +2250,10 @@ if [ "${restores_etcd}" = true ]; then
     webhook_retried kubectl -n "${ns}" annotate cluster "${name}" --overwrite \
         "kubehenge.dev/etcd-restore={\"snapshot\":\"${volume_snapshot}\",\"by\":\"e2e\",\"at\":\"${now}\"}"
     until_true 2400 "etcd restored from the backup volume" etcd_restored
+    if [ "${distribution}" = talos ]; then
+        # Each control plane that joins the restored etcd again takes the API server away a moment.
+        until_true 900 "every control plane a member of the etcd restored from the volume" etcd_rejoined
+    fi
     until_true 1200 "cluster ${name} available after the restore from the volume" available_or_failed
     wl wait --for=condition=Ready nodes --all --timeout=10m
     until_true 300 "the ConfigMap made before the volume snapshot back" wl -n default get configmap e2e-before-volume-snapshot

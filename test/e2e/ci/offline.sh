@@ -69,18 +69,18 @@ printf '%s\n' "${lines}" | while IFS= read -r options; do
         echo "no VM ID for template ${options}" >&2
         exit 1
     }
-    # The distribution's line tag, the node OS and a build tag, then the hardware, as the listing
-    # reports them.
+    # The distribution's line tag with the node OS and a build tag, then the hardware, as the
+    # listing reports them. Proxmox VE sorts the tags.
     os=${options##*--node-os }
     os=${os%% *}
     entry=$("${repo}/dist/kubehenge" template list | awk -v id="${id}" '$1 == id')
-    case "${entry}" in
-        "${id} "*";${options%% *}-"*"${os}"*";build-"*" "?*) ;;
-        *)
-            echo "the listing does not show template ${options} with its line, node OS, build and hardware: ${entry:-nothing}" >&2
-            exit 1
-            ;;
-    esac
+    tags=$(printf '%s\n' "${entry}" | awk '{ gsub(";", "\n", $4); print $4 }')
+    hardware=$(printf '%s\n' "${entry}" | awk '{ print $5 }')
+    if ! printf '%s\n' "${tags}" | grep -qx "${options%% *}-.*${os}.*" ||
+        ! printf '%s\n' "${tags}" | grep -q '^build-' || [ -z "${hardware}" ]; then
+        echo "the listing does not show template ${options} with its line, node OS, build and hardware: ${entry:-nothing}" >&2
+        exit 1
+    fi
     conf=$(pve cat "/etc/pve/qemu-server/${id}.conf")
     if printf '%s\n' "${conf}" | grep -q '^net[0-9]'; then
         echo "template ${options} has a network device" >&2

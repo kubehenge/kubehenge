@@ -36,7 +36,6 @@ const (
 	// mediumTempPrefix names the runner's folders of a medium under way.
 	mediumTempPrefix = "kubehenge-medium-"
 	mediumRepoDir    = "repo"
-	mediumKeysDir    = "keys"
 	mediumToolsDir   = "tools"
 	mediumImagesDir  = "images"
 )
@@ -97,7 +96,9 @@ func (s *Sources) BuildMedium(ctx context.Context, plan *MediumPlan, iso string)
 	if err = writeRepoMetadata(filepath.Join(work, mediumRepoDir), packages, lists); err != nil {
 		return err
 	}
-	if err = stageKeys(plan, filepath.Join(work, mediumKeysDir)); err != nil {
+	// libdnf, which rpm-ostree composes with, never fetches the keys of a local repository: it
+	// looks for each one in the repository's own folder, by the name of its file.
+	if err = stageKeys(plan, filepath.Join(work, mediumRepoDir)); err != nil {
 		return err
 	}
 	big := s.packageFiles(packages)

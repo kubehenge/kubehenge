@@ -61,7 +61,7 @@ func newDistributions(t *testing.T, objs ...client.Object) (*Distributions, clie
 			t.Fatal(err)
 		}
 	}
-	for _, gvk := range []schema.GroupVersionKind{rke2ControlPlaneTemplate, rke2ConfigTemplate} {
+	for _, gvk := range []schema.GroupVersionKind{rke2ControlPlaneTemplate, rke2ConfigTemplate, operatorAPI.WithKind("BootstrapProvider"), operatorAPI.WithKind("ControlPlaneProvider")} {
 		scheme.AddKnownTypeWithName(gvk, &unstructured.Unstructured{})
 		list := gvk
 		list.Kind += "List"
@@ -224,6 +224,62 @@ func TestDistributionRunsOnlyWhileAClusterUsesIt(t *testing.T) {
 	}
 	if replicas(t, c, bootstrap, "rke2-bootstrap-controller-manager") != 0 || replicas(t, c, controlPlane, "rke2-control-plane-controller-manager") != 0 {
 		t.Fatal("the providers still run after the last cluster")
+	}
+}
+
+func TestDistributionWaitsForTheOperatorsUpgrade(t *testing.T) {
+	t.Parallel()
+	upgrading := &unstructured.Unstructured{}
+	upgrading.SetGroupVersionKind(operatorAPI.WithKind("ControlPlaneProvider"))
+	upgrading.SetNamespace("rke2-control-plane-system")
+	upgrading.SetName("rke2")
+	upgrading.SetGeneration(2)
+	setProviderUpgraded := func(status metav1.ConditionStatus) {
+		t.Helper()
+		err := unstructured.SetNestedSlice(upgrading.Object, []any{map[string]any{
+			"type": "ProviderUpgraded", "status": string(status), "observedGeneration": int64(2),
+			"reason": "x", "message": "x", "lastTransitionTime": "2026-12-01T00:00:00Z",
+		}}, "status", "conditions")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	setProviderUpgraded(metav1.ConditionFalse)
+	d, c := newDistributions(t, upgrading)
+	ctx := context.Background()
+	const controlPlane = "rke2-control-plane-system"
+
+	// The operator has scaled the provider to none for its upgrade when a cluster uses it.
+	reconcileRKE2(t, d)
+	cluster := &clusterv1.Cluster{
+		Namespace: "clusters", Name: "a",
+		Spec: clusterv1.ClusterSpec{Topology: clusterv1.Topology{ClassRef: clusterv1.ClusterClassRef{Name: "kubehenge-rke2", Namespace: "kubehenge-system"}}},
+	}
+	if err := c.Create(ctx, cluster); err != nil {
+		t.Fatal(err)
+	}
+	res, err := d.Reconcile(ctx, ctrl.Request{Namespace: "kubehenge-system", Name: "kubehenge-rke2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replicas(t, c, controlPlane, "rke2-control-plane-controller-manager") != 0 || replicas(t, c, "rke2-bootstrap-system", "rke2-bootstrap-controller-manager") != 0 {
+		t.Fatal("a provider was scaled up while the operator upgrades it")
+	}
+	if res.RequeueAfter <= 0 {
+		t.Fatal("the held providers are not looked at again")
+	}
+
+	// The upgrade done, the providers come up.
+	if err := c.Get(ctx, client.ObjectKeyFromObject(upgrading), upgrading); err != nil {
+		t.Fatal(err)
+	}
+	setProviderUpgraded(metav1.ConditionTrue)
+	if err := c.Update(ctx, upgrading); err != nil {
+		t.Fatal(err)
+	}
+	reconcileRKE2(t, d)
+	if replicas(t, c, controlPlane, "rke2-control-plane-controller-manager") != 1 || replicas(t, c, "rke2-bootstrap-system", "rke2-bootstrap-controller-manager") != 1 {
+		t.Fatal("the providers were not started once the upgrade was done")
 	}
 }
 

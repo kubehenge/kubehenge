@@ -23,7 +23,9 @@ import (
 // operatorAPI is the Cluster API operator's, whose objects each stand for a provider it installs.
 var operatorAPI = schema.GroupVersion{Group: "operator.cluster.x-k8s.io", Version: "v1alpha2"}
 
-var providerKinds = []string{"CoreProvider", "BootstrapProvider", "ControlPlaneProvider", "InfrastructureProvider", "IPAMProvider", "AddonProvider"}
+const controlPlaneProviderKind = "ControlPlaneProvider"
+
+var providerKinds = []string{"CoreProvider", "BootstrapProvider", controlPlaneProviderKind, "InfrastructureProvider", "IPAMProvider", "AddonProvider"}
 
 // appliedSpecHashAnnotation is where the operator records the hash of what it applied, on a
 // provider and on the Secret it caches the provider's manifests in.
@@ -195,7 +197,7 @@ func providerCacheName(kind, name, version string) string {
 
 // providerType is the operator's own name for a kind of provider, as its GetType gives it.
 func providerType(kind string) string {
-	if kind == "ControlPlaneProvider" {
+	if kind == controlPlaneProviderKind {
 		return "control-plane"
 	}
 	return strings.ToLower(strings.TrimSuffix(kind, "Provider"))
