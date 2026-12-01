@@ -189,7 +189,7 @@ describe("cluster upgrades", () => {
     await expect(screen.findByText(/v1.36.2\+rke2r1 to v1.36.5\+rke2r1, /u)).resolves.toBeInTheDocument();
     await user.click(screen.getByRole("link", { name: "Options" }));
     expect(document.title).toBe("web: Options · Kubehenge");
-    await user.click(screen.getByRole("button", { name: "Edit automatic upgrades" }));
+    await user.click(await screen.findByRole("button", { name: "Edit automatic upgrades" }));
     const dialog = screen.getByRole("dialog", { name: "Edit automatic upgrades" });
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
     await user.selectOptions(within(dialog).getByLabelText("Upgrade automatically"), "minor");

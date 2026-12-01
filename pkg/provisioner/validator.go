@@ -246,7 +246,7 @@ func (v *ClusterValidator) validateNodeOS(ctx context.Context, reads *pveReads, 
 // validateSettings holds a cluster's placement, and the settings that say where its VMs and API
 // address are, to the rules the interface holds them to.
 func (v *ClusterValidator) validateSettings(ctx context.Context, reads *pveReads, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) field.ErrorList {
-	errs := validateFixed(old, c)
+	errs := validateFixed(old, c, class)
 	errs = append(errs, v.validatePlacement(ctx, reads, old, c, class)...)
 	errs = append(errs, v.validateAllowedNodes(ctx, reads, old, c)...)
 	return append(errs, v.validateVLAN(ctx, reads, old, c)...)

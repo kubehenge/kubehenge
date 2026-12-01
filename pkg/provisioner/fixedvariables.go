@@ -1,6 +1,8 @@
 package provisioner
 
 import (
+	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 
@@ -28,19 +30,38 @@ func FixedVariableRefusal(name string) string {
 }
 
 // validateFixed refuses an update that changes a variable VariableFixed names. The values are
-// compared as JSON, so a differently written value of the same meaning passes.
-func validateFixed(old, c *clusterv1.Cluster) field.ErrorList {
+// compared as JSON, so a differently written value of the same meaning passes. An unset variable
+// counts as the class's default, which Cluster API stores on a later update of a cluster made before
+// it passed the class.
+func validateFixed(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) field.ErrorList {
 	if old == nil {
 		return nil
 	}
 	var errs field.ErrorList
 	for _, name := range fixedVariables {
-		was, wasSet, err1 := optionalVariable[any](old, name)
-		is, isSet, err2 := optionalVariable[any](c, name)
+		was, wasSet, err1 := fixedValue(old, class, name)
+		is, isSet, err2 := fixedValue(c, class, name)
 		if err1 == nil && err2 == nil && wasSet == isSet && reflect.DeepEqual(was, is) {
 			continue
 		}
 		errs = append(errs, field.Forbidden(field.NewPath("spec", "topology", "variables").Key(name), FixedVariableRefusal(name)))
 	}
 	return errs
+}
+
+// fixedValue is a cluster's value of the variable, or the class's default where the cluster sets none.
+func fixedValue(c *clusterv1.Cluster, class *clusterv1.ClusterClass, name string) (any, bool, error) {
+	v, set, err := optionalVariable[any](c, name)
+	if err != nil || set || class == nil {
+		return v, set, err
+	}
+	i := slices.IndexFunc(class.Spec.Variables, func(cv clusterv1.ClusterClassVariable) bool { return cv.Name == name })
+	if i < 0 || class.Spec.Variables[i].Schema.OpenAPIV3Schema.Default == nil {
+		return nil, false, nil
+	}
+	var d any
+	if err := json.Unmarshal(class.Spec.Variables[i].Schema.OpenAPIV3Schema.Default.Raw, &d); err != nil {
+		return nil, false, fmt.Errorf("class %s: default of %s: %w", class.Name, name, err)
+	}
+	return d, true, nil
 }

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
@@ -57,5 +58,20 @@ func TestAdmissionAdmitsAFixedVariableWrittenAgain(t *testing.T) {
 	same = changedVariable(same, "headlamp", `{"enabled":true}`)
 	if err := updateOf(t, h, old, same); err != nil {
 		t.Errorf("an update that keeps the storage and the endpoint was refused: %v", err)
+	}
+}
+
+func TestFixedVariableLeftUnsetIsTheClassDefault(t *testing.T) {
+	t.Parallel()
+	class := &clusterv1.ClusterClass{Spec: clusterv1.ClusterClassSpec{Variables: []clusterv1.ClusterClassVariable{{
+		Name:   etcdSnapshotsVariable,
+		Schema: clusterv1.VariableSchema{OpenAPIV3Schema: clusterv1.JSONSchemaProps{Type: "object", Default: &apiextensionsv1.JSON{Raw: []byte(`{"enabled":true}`)}}},
+	}}}}
+	old := storedCluster("team-a", "web", "ceph")
+	if errs := validateFixed(old, changedVariable(old, etcdSnapshotsVariable, `{ "enabled": true }`), class); len(errs) > 0 {
+		t.Errorf("the class's default stored on a later update was refused: %v", errs)
+	}
+	if errs := validateFixed(old, changedVariable(old, etcdSnapshotsVariable, `{"enabled":false}`), class); len(errs) == 0 {
+		t.Error("a value other than the class's default, set on a cluster that had none, was admitted")
 	}
 }

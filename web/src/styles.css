@@ -2136,6 +2136,11 @@ fieldset.choices .check {
   margin: 3px 0;
 }
 
+/* The grid's gap spaces the rows, so the labels add no margin of their own, as in choices. */
+fieldset.kinds .check {
+  margin: 0;
+}
+
 .addon-card > .check:first-of-type {
   padding-inline-end: calc(26px + 7ch);
 }
@@ -4772,11 +4777,6 @@ fieldset.kinds {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
   gap: 4px 12px;
-}
-
-/* The grid's gap spaces the rows, so the labels add no margin of their own, as in choices. */
-fieldset.kinds .check {
-  margin: 0;
 }
 
 fieldset.kinds > .field-error {
