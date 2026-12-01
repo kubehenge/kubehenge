@@ -53,7 +53,7 @@ each cluster with kubehenge.dev/node-image-rollout=<tag>.`,
 			}
 			cfg, err := ctrl.GetConfig()
 			if err != nil {
-				return managementConfigError(err)
+				return managementConfigError(directOf(cmd), err)
 			}
 			kube, err := managementKube(cfg)
 			if err != nil {

@@ -185,3 +185,17 @@ func TestTemplateAndReleaseCommandsWithoutALoginNameIt(t *testing.T) {
 		}
 	}
 }
+
+// A flag that has the interface no counterpart sends a signed-in command the direct way. When that
+// way has no token, the error says so and does not send the user to sign in again.
+func TestADirectFlagWhileSignedInIsNamedWhenTheDirectWayHasNoToken(t *testing.T) {
+	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "missing"))
+	t.Setenv("KUBEHENGE_PROXMOX_TOKEN", "")
+	_, url, _ := newLoginRecorder(t)
+	for args, flag := range map[string]string{"template list --pool other": "--pool", "release unpin v1.36.6+rke2r1 --namespace other": "--namespace"} {
+		_, err := runSignedIn(t, url, strings.Fields(args)...)
+		if err == nil || !strings.HasPrefix(err.Error(), flag+" takes the direct way even when signed in") || strings.Contains(err.Error(), "run kubehenge login") {
+			t.Errorf("%s gave %v", args, err)
+		}
+	}
+}

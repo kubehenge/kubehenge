@@ -2,6 +2,9 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -9,7 +12,7 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 )
 
-// statusCommand shows the appliance as Administration does: whether the management cluster is set up,
+// statusCommand shows the appliance as Administration does: its health, whether the management cluster is set up,
 // the interface certificate's expiry, and the Site CA: where it is in force, and the management node
 // that refused a host's certificate.
 func (o *applianceOptions) statusCommand() *cobra.Command {
@@ -27,16 +30,33 @@ func (o *applianceOptions) statusCommand() *cobra.Command {
 					SiteCAPlaces []appliance.SitePlace `json:"siteCAPlaces"`
 					SiteFault    string                `json:"siteFault"`
 				}
-				if err := o.get(ctx, cmd, s, "/api/setup", &v); err != nil {
+				raw, err := s.call(ctx, http.MethodGet, "/api/setup", nil, &v)
+				if err != nil {
 					return err
 				}
-				switch {
-				case !v.Appliance:
-					return errNoAppliance
-				case !v.Allowed:
-					return errSetupNotAllowed
+				if !o.json {
+					switch {
+					case !v.Appliance:
+						return errNoAppliance
+					case !v.Allowed:
+						return errSetupNotAllowed
+					}
 				}
-				return printStatus(cmd, v.Ready, v.Expires, v.SiteCAPlaces, v.SiteFault)
+				// "Ready" in the setup answer only says the cluster exists. Its health is the interface's verdict.
+				management := "Not set up"
+				if v.Ready {
+					var h struct {
+						Verdict string `json:"verdict"`
+					}
+					if _, err := s.call(ctx, http.MethodGet, "/api/setup/health", nil, &h); err != nil {
+						return err
+					}
+					management = h.Verdict
+				}
+				if o.json {
+					return printWithHealth(cmd, raw, management)
+				}
+				return printStatus(cmd, management, v.Expires, v.SiteCAPlaces, v.SiteFault)
 			})
 		},
 	}
@@ -44,12 +64,26 @@ func (o *applianceOptions) statusCommand() *cobra.Command {
 	return cmd
 }
 
-func printStatus(cmd *cobra.Command, ready bool, expires time.Time, places []appliance.SitePlace, fault string) error { //nolint:revive // flag-parameter: ready is the state printed, not a mode
-	t := table(cmd)
-	management := "Not set up"
-	if ready {
-		management = "Ready"
+// printWithHealth prints the setup answer as it is, with the management cluster's verdict added.
+func printWithHealth(cmd *cobra.Command, raw []byte, verdict string) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return fmt.Errorf("reading the answer: %w", err)
 	}
+	quoted, err := json.Marshal(verdict)
+	if err != nil {
+		return fmt.Errorf("encoding the verdict: %w", err)
+	}
+	fields["health"] = quoted
+	out, err := json.Marshal(fields)
+	if err != nil {
+		return fmt.Errorf("encoding the answer: %w", err)
+	}
+	return printJSON(cmd, out)
+}
+
+func printStatus(cmd *cobra.Command, management string, expires time.Time, places []appliance.SitePlace, fault string) error {
+	t := table(cmd)
 	row(t, "Management cluster", management)
 	if !expires.IsZero() {
 		row(t, "Interface certificate", "Expires "+expires.Local().Format("2 Jan 2006")) //nolint:gosmopolitan // a person reads the date in their own zone

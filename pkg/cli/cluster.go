@@ -24,6 +24,7 @@ import (
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
+	"github.com/kubehenge/kubehenge/pkg/ui"
 )
 
 // clusterOptions reach Kubehenge's interface as the user "kubehenge login" signed in.
@@ -1017,12 +1018,30 @@ func (o *clusterOptions) change(ctx context.Context, out io.Writer, name string,
 	if err = o.available(ctx, path, changeAction(req)); err != nil {
 		return err
 	}
+	if _, resuming := req["paused"]; !resuming {
+		o.warnIfPaused(ctx, out, path, name)
+	}
 	o.renamePools(ctx, path, req)
 	if _, err := o.call(ctx, http.MethodPatch, path, req); err != nil {
 		return err
 	}
 	_, _ = fmt.Fprintf(out, "cluster %s changed\n", name)
 	return nil
+}
+
+// warnIfPaused says what the interface says of a change to a paused cluster, which Cluster API leaves
+// undone until it is resumed. The change is still made, as in the interface.
+func (o *clusterOptions) warnIfPaused(ctx context.Context, out io.Writer, path, name string) {
+	body, err := o.call(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return
+	}
+	var v struct {
+		Paused bool `json:"paused"`
+	}
+	if json.Unmarshal(body, &v) == nil && v.Paused {
+		_, _ = fmt.Fprintf(out, "%s Run kubehenge cluster resume %s to resume it.\n", ui.PausedWarning, name)
+	}
 }
 
 // poolNames is the pools of a cluster's description, by name and label.

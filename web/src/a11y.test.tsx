@@ -131,6 +131,7 @@ const signedIn: Record<string, Route> = {
   "GET /api/setup/health": {
     body: {
       answers: true,
+      verdict: "Healthy",
       nodes: [{ name: "mgmt-1", ready: true }],
       controllers: [],
       etcd: { healthy: 3, members: 3 },
@@ -248,6 +249,7 @@ const admin: Record<string, Route> = {
   "GET /api/setup/health": {
     body: {
       answers: true,
+      verdict: "Healthy",
       nodes: [{ name: "mgmt-1", ready: true }],
       controllers: [],
       etcd: { healthy: 3, members: 3 },
@@ -691,6 +693,7 @@ const richAdmin: Record<string, Route> = {
   "GET /api/setup/health": {
     body: {
       answers: true,
+      verdict: "Degraded",
       nodes: [{ name: "mgmt-1", ready: false, message: "down", kubelet: "v1.36.1" }],
       controllers: [{ namespace: "kubehenge", name: "controller", ready: 0, wanted: 1 }],
       etcd: { healthy: 2, members: 3 },

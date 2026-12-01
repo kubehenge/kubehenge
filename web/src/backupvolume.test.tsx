@@ -4,9 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { fakeServer } from "./fake-server";
 import { ManagementBackups } from "./ManagementBackups";
-import { BackupLine, healthVerdict } from "./ManagementHealth";
+import { BackupLine } from "./ManagementHealth";
 import { RemoveDialog } from "./RemoveManagement";
-import type { ManagementBackups as Backups, ManagementHealth } from "./types";
+import type { ManagementBackups as Backups } from "./types";
 
 const passphrase = "correct horse battery staple";
 
@@ -65,16 +65,6 @@ describe("the backup volume", () => {
     unmount();
     render(<BackupLine backups={{ where: ["backup volume x"] }} />);
     expect(screen.queryByText(lostWithHost)).not.toBeInTheDocument();
-    const h: ManagementHealth = { answers: true, nodes: [{ name: "cp-0", ready: true }], controllers: [] };
-    expect(healthVerdict({ ...h, backups: { where: ["backup volume x"], sameHost: true } }).state).toBe("ok");
-  });
-
-  it("degrades Health while a backup fails", () => {
-    const h: ManagementHealth = { answers: true, nodes: [{ name: "cp-0", ready: true }], controllers: [] };
-    expect(healthVerdict(h).state).toBe("ok");
-    expect(
-      healthVerdict({ ...h, backups: { where: ["backup volume x"], error: "backup volume: unreachable" } }).state,
-    ).toBe("warning");
   });
 
   it("removes the backup volume only when asked", async () => {

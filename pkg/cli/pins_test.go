@@ -126,7 +126,7 @@ func TestPinsKeepsThePinsWhenGitHubFails(t *testing.T) { //nolint:paralleltest /
 
 func TestManagementConfigErrorDropsClientGoAdvice(t *testing.T) {
 	t.Parallel()
-	err := managementConfigError(clientcmd.ErrEmptyConfig)
+	err := managementConfigError("", clientcmd.ErrEmptyConfig)
 	if err == nil || strings.Contains(err.Error(), "KUBERNETES_MASTER") || !strings.Contains(err.Error(), "set KUBECONFIG") {
 		t.Errorf("err = %v", err)
 	}
