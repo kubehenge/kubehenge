@@ -53,7 +53,13 @@ func (e *apiError) Error() string {
 // for GET and DELETE and in the form otherwise.
 func (c *pve) call(ctx context.Context, method, path string, params url.Values, out any) error {
 	u := *c.base
-	u.Path, u.RawPath = strings.TrimSuffix(u.Path, "/")+apiPrefix+path, ""
+	// path holds escaped segments, such as a UPID's "!", so it goes in as the raw path: set as
+	// the decoded one it would be escaped a second time.
+	u.RawPath = strings.TrimSuffix(u.EscapedPath(), "/") + apiPrefix + path
+	var err error
+	if u.Path, err = url.PathUnescape(u.RawPath); err != nil {
+		return fmt.Errorf("the call to Proxmox VE: %w", err)
+	}
 	var body io.Reader = http.NoBody
 	if method == http.MethodGet || method == http.MethodDelete {
 		u.RawQuery = params.Encode()
