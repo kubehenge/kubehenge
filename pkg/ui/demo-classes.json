@@ -9089,6 +9089,7 @@
         "kubehenge.dev/backup-targets": "[]",
         "kubehenge.dev/cni": "cilium,calico",
         "kubehenge.dev/cni-control-plane-memory": "{\"cilium\":520,\"calico\":384}",
+        "kubehenge.dev/cni-memory": "{\"calico\":520}",
         "kubehenge.dev/cni-memory-requests": "{\"cilium\":64,\"calico\":256}",
         "kubehenge.dev/control-plane-sizes": "[{\"workers\":0,\"cores\":2,\"memoryMiB\":4096},{\"workers\":226,\"cores\":4,\"memoryMiB\":8192},{\"workers\":451,\"cores\":8,\"memoryMiB\":16384},{\"workers\":1301,\"cores\":16,\"memoryMiB\":32768}]",
         "kubehenge.dev/default-pods": "10.244.0.0/16",

@@ -144,7 +144,7 @@ The appliance upgrade test also creates an RKE2 cluster on the published release
 
 The workload and Rancher tests print each node's and namespace's memory and the CPU requested of what each node offers. They print it before the add-ons and with every add-on on. The workload test also prints the control plane's memory after each add-on.
 
-The classes' memory figures come from these prints. They cover the add-ons, what a CNI other than the class's own adds to a control plane and the nodes (`kubehenge.dev/addon-memory`, `kubehenge.dev/addon-control-plane-memory`, `kubehenge.dev/cni-control-plane-memory` and `kubehenge.dev/node-memory`, [clusters.md](clusters.md#machines)). The workload test gives its nodes the least the figures allow. A figure a new add-on or release outgrows is raised in `charts/kubehenge/templates`.
+The classes' memory figures come from these prints. They cover the add-ons, what a CNI other than the class's own adds to a control plane and the nodes (`kubehenge.dev/addon-memory`, `kubehenge.dev/addon-control-plane-memory`, `kubehenge.dev/cni-control-plane-memory`, `kubehenge.dev/cni-memory` (Calico's pods on a Talos worker) and `kubehenge.dev/node-memory`, [clusters.md](clusters.md#machines)). The workload test gives its nodes the least the figures allow. A figure a new add-on or release outgrows is raised in `charts/kubehenge/templates`.
 
 The CPU and requested memory figures are the requests of the pinned charts and distributions and move with them. They are `kubehenge.dev/addon-cpu`, `kubehenge.dev/node-cpu`, `kubehenge.dev/addon-memory-requests`, `kubehenge.dev/node-memory-requests` and `kubehenge.dev/cni-memory-requests`. A figure that falls behind shows in the requests the tests print. The test's worker then leaves a pod pending.
 
@@ -474,7 +474,7 @@ Swap is no room for guests, since one read back from swap stalls until its own c
 
 Every node is at the least Kubehenge allows for what its test switches on. With GitOps the worker also holds the memory its Git server and test pods request, 208 MiB (`gitea_request_mib`, `gitops_agnhost_pods` and `agnhost_request_mib` in `common.sh`). A worker is sized for the larger of what its pods use and what they request. The management node has the module's default 4 GiB.
 
-A CNI other than the class's default grows the control plane ([clusters.md](clusters.md#machines)). Its pods that run once per cluster can grow the worker too, as Calico's grow `talos-addons-c`'s to 2720 MiB. The worker column is the default CNI's. The guests of each add-on part together, per CNI, in MiB:
+A CNI other than the class's default grows the control plane ([clusters.md](clusters.md#machines)). Its pods that run once per cluster can grow the worker too, as Calico's grow `talos-addons-c`'s to 3072 MiB, with the 520 MiB that its pods use on a Talos worker (`kubehenge.dev/cni-memory`). The worker column is the default CNI's. The guests of each add-on part together, per CNI, in MiB:
 
 | Test | Worker | Default CNI | Cilium | Calico |
 | --- | --- | --- | --- | --- |
@@ -487,13 +487,13 @@ A CNI other than the class's default grows the control plane ([clusters.md](clus
 | `rke2-addons-d` | 4096 | 12288 | 12288 | 12288 |
 | `k3s-addons-a` | 3392 | 11584 | 11584 | 11760 |
 | `k3s-addons-b` | 3320 | 11512 | 11832 | 12480 |
-| `talos-addons-a` | 3648 | 11840 | 11840 | 11840 |
-| `talos-addons-b` | 2368 | 10560 | 10560 | 10560 |
-| `talos-addons-c` | 2552 | 10744 | 10744 | 10912 |
+| `talos-addons-a` | 3648 | 11840 | 11840 | 12360 |
+| `talos-addons-b` | 2368 | 10560 | 10560 | 11080 |
+| `talos-addons-c` | 2552 | 10744 | 10744 | 11264 |
 
 #### Tests above 12 GiB
 
-`kubeadm-addons-a` and `k3s-addons-b` with Calico and `rke2-addons-b` with Cilium outgrow 12 GiB with that management node. They run one of 3584 MiB (`run.sh`), which brings them to 12176, 11968 and 11856 MiB. `two-nodes` runs one of 3584 MiB too, as both its nodes' guests run at once while its machines move between them. The guard's samples show what the management node uses in every run (below).
+`kubeadm-addons-a`, `k3s-addons-b` and `talos-addons-a` with Calico and `rke2-addons-b` with Cilium outgrow 12 GiB with that management node. They run one of 3584 MiB (`run.sh`), which brings them to 12176, 11968, 11848 and 11856 MiB. `two-nodes` runs one of 3584 MiB too, as both its nodes' guests run at once while its machines move between them. The guard's samples show what the management node uses in every run (below).
 
 These tests outgrow 12 GiB as well. Only the RKE2 ones read back from swap past the guard's line, 570 to 1220 MiB in a minute:
 

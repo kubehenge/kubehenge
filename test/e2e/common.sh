@@ -38,19 +38,21 @@ worker_fixtures() {
     fi
 }
 
-# worker_need_for <class JSON> <add-ons JSON array> <gitops: true|false>: what a worker uses itself
-# with those add-ons on and the test's own pods, by Kubehenge's figures, in MiB.
+# worker_need_for <class JSON> <add-ons JSON array> <gitops: true|false> [CNI]: what a worker uses
+# itself with those add-ons and the CNI's pods on, and the test's own pods, by Kubehenge's figures,
+# in MiB.
 worker_need_for() {
     worker_fixtures "$3"
-    printf '%s' "$1" | jq -r --argjson on "$2" --argjson fixtures "${worker_memory_fixtures}" '
+    printf '%s' "$1" | jq -r --argjson on "$2" --argjson fixtures "${worker_memory_fixtures}" --arg cni "${4:-}" '
         (.metadata.annotations["kubehenge.dev/addon-memory"] | fromjson) as $addon
         | (.metadata.annotations["kubehenge.dev/node-memory"] | fromjson) as $node
-        | $node.worker + ([$on[] | $addon[.]] | add) + $fixtures'
+        | (.metadata.annotations["kubehenge.dev/cni-memory"] // "{}" | fromjson) as $cnis
+        | $node.worker + ($cnis[$cni] // 0) + ([$on[] | $addon[.]] | add) + $fixtures'
 }
 
 # worker_memory_for <class JSON> <add-ons JSON array> <gitops: true|false> [CNI]: the least memory in
 # MiB a worker may have for a class with those add-ons on. It is the largest of the class's own
-# minimum, what a worker and the add-ons use, and what the scheduler needs for the requests of a
+# minimum, what a worker, the CNI's pods and the add-ons use, and what the scheduler needs for the requests of a
 # worker's own pods, the pods the CNI runs once per cluster, the add-ons' pods and, with GitOps, the
 # test's own pods, to a multiple of 8.
 worker_memory_for() {
@@ -61,8 +63,9 @@ worker_memory_for() {
         | (.metadata.annotations["kubehenge.dev/addon-memory-requests"] | fromjson) as $requests
         | (.metadata.annotations["kubehenge.dev/node-memory-requests"] | fromjson) as $requested
         | (.metadata.annotations["kubehenge.dev/cni-memory-requests"] // "{}" | fromjson) as $cnis
+        | (.metadata.annotations["kubehenge.dev/cni-memory"] // "{}" | fromjson) as $cnis_use
         | [(.spec.variables[] | select(.name == "workerMachine") | .schema.openAPIV3Schema.properties.memoryMiB.minimum),
-            $node.worker + ([$on[] | $addon[.]] | add) + $fixtures,
+            $node.worker + ($cnis_use[$cni] // 0) + ([$on[] | $addon[.]] | add) + $fixtures,
             (($requested.worker + ($requested.workers // 0) + ($cnis[$cni] // 0) + ([$on[] | if . == "argocd" then ([$requests.argocd, $requests.flux] | max) else $requests[.] end] | add) + $fixtures) / 8 | ceil) * 8]
         | max'
 }
