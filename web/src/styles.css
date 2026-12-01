@@ -1295,6 +1295,11 @@ button.go {
   z-index: 5;
   inset-block-start: 8px;
 
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+
   margin-block: 0 12px;
   padding: 8px 12px;
   border: 1px solid var(--line);
@@ -1303,23 +1308,8 @@ button.go {
   background: var(--surface);
 }
 
-.toast .error {
-  margin: 0;
-}
-
-.toast {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  align-items: center;
-}
-
 .toast-what {
   flex: 1 0 100%;
-}
-
-.toast .error {
-  flex: 1 1 16rem;
 }
 
 .toast-dismiss {
@@ -3375,6 +3365,11 @@ fieldset.choices legend {
   white-space: pre-wrap;
 
   background: color-mix(in srgb, var(--error) 7%, var(--surface));
+}
+
+.toast .error {
+  flex: 1 1 16rem;
+  margin: 0;
 }
 
 .reference {
