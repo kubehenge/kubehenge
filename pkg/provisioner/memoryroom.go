@@ -4,8 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"k8s.io/apimachinery/pkg/util/validation/field"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
 const mibPerGiB = 1024
@@ -46,21 +47,24 @@ func addedMemoryMiB(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) (i
 	return total, nil
 }
 
-// checkMemoryRoom refuses a change that adds machines needing more memory than the Proxmox VE nodes
-// the cluster may use have free together. Where a node does not report its memory there is nothing
-// to judge by.
-func (h *Hooks) checkMemoryRoom(ctx context.Context, reads *pveReads, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) error {
-	if h.Nodes == nil || class == nil {
+// memoryShort warns of a change that adds machines needing more memory than the Proxmox VE nodes
+// the cluster may use have free together. It warns rather than refuses, since free memory is no
+// limit: Proxmox VE counts ballooned guests and a ZFS cache as used, and memory frees and fills as
+// other VMs come and go. Where a node does not report its memory, or Proxmox VE does not answer,
+// there is nothing to judge by.
+func (h *Hooks) memoryShort(ctx context.Context, reads *pveReads, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) admission.Warnings {
+	if h.Nodes == nil || class == nil || old == nil || !machinesChanged(old, c) {
 		return nil
 	}
 	added, err := addedMemoryMiB(old, c, class)
 	if err != nil || added <= 0 {
 		// A size that does not read is refused by the checks of the sizes.
-		return nil //nolint:nilerr // see above
+		return nil
 	}
 	online, _, err := reads.allowedOnline(ctx, c)
 	if err != nil {
-		return err
+		ctrl.LoggerFrom(ctx).Error(err, "reading the Proxmox VE nodes' free memory")
+		return nil
 	}
 	var free int64
 	for _, n := range online {
@@ -72,17 +76,6 @@ func (h *Hooks) checkMemoryRoom(ctx context.Context, reads *pveReads, old, c *cl
 	if len(online) == 0 || added <= free {
 		return nil
 	}
-	return fmt.Errorf("memory: the machines this adds need %.1f GiB and the Proxmox VE nodes have %.1f GiB free. Add fewer machines or make them smaller",
-		float64(added)/mibPerGiB, float64(free)/mibPerGiB)
-}
-
-// validateMemoryRoom holds a change of the machines to the memory the nodes have free.
-func (v *ClusterValidator) validateMemoryRoom(ctx context.Context, reads *pveReads, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) field.ErrorList {
-	if old == nil || !machinesChanged(old, c) {
-		return nil
-	}
-	if err := admitOnReadFailure(ctx, v.Hooks.checkMemoryRoom(ctx, reads, old, c, class)); err != nil {
-		return field.ErrorList{field.Forbidden(field.NewPath("spec", "topology", "workers"), err.Error())}
-	}
-	return nil
+	return admission.Warnings{fmt.Sprintf("The machines this adds need %.1f GiB of memory and the Proxmox VE nodes have %.1f GiB free. They start only once there is room",
+		float64(added)/mibPerGiB, float64(free)/mibPerGiB)}
 }

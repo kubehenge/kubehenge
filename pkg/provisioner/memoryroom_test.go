@@ -27,7 +27,7 @@ func poolsOf(replicas ...int32) []clusterv1.MachineDeploymentTopology {
 	return out
 }
 
-func TestAdmissionRefusesMachinesBeyondTheFreeMemory(t *testing.T) {
+func TestAdmissionWarnsOfMachinesBeyondTheFreeMemory(t *testing.T) {
 	t.Parallel()
 	old := storedCluster("team-a", "web", "ceph")
 	old.Spec.Topology.Workers.MachineDeployments = poolsOf(1)
@@ -38,11 +38,11 @@ func TestAdmissionRefusesMachinesBeyondTheFreeMemory(t *testing.T) {
 	}{
 		// The class's machines are 4096 MiB.
 		"a new pool that fits":        {[]int64{8192}, []int32{1, 1}, ""},
-		"a new pool beyond the room":  {[]int64{4096}, []int32{1, 2}, "memory: the machines this adds need 8.0 GiB and the Proxmox VE nodes have 4.0 GiB free"},
+		"a new pool beyond the room":  {[]int64{4096}, []int32{1, 2}, "The machines this adds need 8.0 GiB of memory and the Proxmox VE nodes have 4.0 GiB free"},
 		"free memory adds up":         {[]int64{4096, 4096}, []int32{1, 2}, ""},
 		"workers removed":             {[]int64{0}, []int32{0}, ""},
 		"workers moved, none added":   {[]int64{0}, []int32{1}, ""},
-		"more workers than there fit": {[]int64{4096}, []int32{3}, "memory: the machines this adds need 8.0 GiB"},
+		"more workers than there fit": {[]int64{4096}, []int32{3}, "The machines this adds need 8.0 GiB"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -50,12 +50,16 @@ func TestAdmissionRefusesMachinesBeyondTheFreeMemory(t *testing.T) {
 			h.Nodes = memoryNodes(tc.free)
 			c := old.DeepCopy()
 			c.Spec.Topology.Workers.MachineDeployments = poolsOf(tc.pool...)
-			err := updateOf(t, h, old, c)
+			warnings, err := (&ClusterValidator{Hooks: h}).ValidateUpdate(t.Context(), old, c)
+			if err != nil && strings.Contains(err.Error(), "memory") {
+				t.Fatalf("refused for memory, which only warns: %v", err)
+			}
+			got := strings.Join(warnings, "\n")
 			switch {
-			case tc.want == "" && err != nil && strings.Contains(err.Error(), "memory:"):
-				t.Errorf("refused: %v", err)
-			case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
-				t.Errorf("want %q, got %v", tc.want, err)
+			case tc.want == "" && strings.Contains(got, "of memory"):
+				t.Errorf("warned: %s", got)
+			case tc.want != "" && !strings.Contains(got, tc.want):
+				t.Errorf("want %q, got %q", tc.want, got)
 			}
 		})
 	}

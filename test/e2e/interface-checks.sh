@@ -38,10 +38,18 @@ checks_get() {
 }
 
 # checks_clusters: every cluster is available, its machines up as many as wanted, its conditions true.
+# Cluster API sums up a cluster's machines a little after they change, such as a worker the lane has
+# just deleted, so the list is read again until it holds or the time is up.
 checks_clusters() {
+    until_true 300 "every cluster in the interface's list healthy" checks_clusters_healthy
+    jq -r '.[] | select(.deleting | not) | "\(.namespace)/\(.name)"' "${work}/checks-clusters.json" | tr -d '\r' > "${work}/checks-names"
+}
+
+# checks_clusters_healthy: whether the list holds no unhealthy cluster, with what it found in ${seen}.
+checks_clusters_healthy() {
     checks_get clusters /api/clusters
     # The conditions left out are those Cluster API reports as false when nothing is wrong.
-    checks_problems "a cluster in the interface's list is not healthy" "${work}/checks-clusters.json" '
+    seen=$(jq -r '
         .[] | select(.deleting | not) | . as $c
         | (if .available then empty else "\($c.namespace)/\($c.name): expected Available, saw phase \(.phase)" end),
           (if (.controllerError // "") == "" then empty else "\($c.namespace)/\($c.name): expected no controller error, saw \(.controllerError)" end),
@@ -52,8 +60,11 @@ checks_clusters() {
           (if .workers.ready == .workers.desired and .workers.available == .workers.desired and .workers.upToDate == .workers.desired
             then empty else "\($c.namespace)/\($c.name): expected \(.workers.desired) workers ready, available and up to date, saw \(.workers.ready), \(.workers.available) and \(.workers.upToDate)" end),
           (.conditions[] | select(.status != "True" and (.type | IN("Paused", "Deleting", "RollingOut", "ScalingUp", "ScalingDown", "Remediating", "MachinesStalled") | not))
-            | "\($c.namespace)/\($c.name): expected condition \(.type) true, saw \(.status) (\(.reason // "no reason"): \(.message // "no message"))")'
-    jq -r '.[] | select(.deleting | not) | "\(.namespace)/\(.name)"' "${work}/checks-clusters.json" | tr -d '\r' > "${work}/checks-names"
+            | "\($c.namespace)/\($c.name): expected condition \(.type) true, saw \(.status) (\(.reason // "no reason"): \(.message // "no message"))")' "${work}/checks-clusters.json") || {
+        checks_seen=$(head -c 300 "${work}/checks-clusters.json") || true
+        fail "a cluster in the interface's list: the answer is not what the check reads: ${checks_seen}"
+    }
+    [ -z "${seen}" ]
 }
 
 # checks_health: the fleet's Needs-attention list and each cluster's own Health page.

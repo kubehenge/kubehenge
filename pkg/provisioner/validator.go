@@ -93,7 +93,8 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 		warnings = append(warnings, NoWorkersLeft)
 	}
 	warnings = append(warnings, upgradeWarnings(old, c)...)
-	return warnings, v.check(ctx, old, c, class, r)
+	more, err := v.check(ctx, old, c, class, r)
+	return append(warnings, more...), err
 }
 
 // specWithPaused is spec with its paused field set to paused.
@@ -104,7 +105,8 @@ func specWithPaused(spec *clusterv1.ClusterSpec, paused *bool) clusterv1.Cluster
 }
 
 // check holds a cluster to every rule it can be checked against at admission.
-func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass, r Rancher) error {
+// It returns, as warnings, what it judges without refusing.
+func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass, r Rancher) (admission.Warnings, error) {
 	var errs field.ErrorList
 	topology := field.NewPath("spec", "topology")
 	errs = append(errs, validateTopology(old, c)...)
@@ -117,7 +119,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	errs = append(errs, v.validateFirewall(pveCtx, old, c)...)
 	errs = append(errs, v.validateNodeOS(pveCtx, reads, old, c)...)
 	errs = append(errs, v.validateNUMA(pveCtx, reads, old, c, class)...)
-	errs = append(errs, v.validateMemoryRoom(pveCtx, reads, old, c, class)...)
+	warnings := v.Hooks.memoryShort(pveCtx, reads, old, c, class)
 	errs = append(errs, v.validateSettings(pveCtx, reads, old, c, class)...)
 	if err := checkControlPlaneSize(old, c, class); err != nil {
 		errs = append(errs, field.Forbidden(topology, err.Error()))
@@ -167,7 +169,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 		}
 	}
 	errs = append(errs, v.validateGrants(ctx, old, c, class)...)
-	return invalid(c, errs)
+	return warnings, invalid(c, errs)
 }
 
 // invalid is Invalid, not the plain denial a validator's error becomes, so that the interface shows

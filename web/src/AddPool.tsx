@@ -46,8 +46,8 @@ export function AddPoolDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
   const min = machineMinimums(cls, "workerMachine");
   const nameProblem = name === "" ? undefined : poolNameProblem(c, name);
   const workersProblem = whole(workers, 0, maxWorkers) ? undefined : `A whole number from 0 to ${maxWorkers}`;
-  const { room, addresses: addressProblem, memory: memoryProblem } = useNewPoolRoom(c, workers, size);
-  const problem = sizeProblem(size, min) ?? memoryProblem;
+  const { room, addresses: addressProblem, memory: memoryShort } = useNewPoolRoom(c, workers, size);
+  const problem = sizeProblem(size, min);
   const nodesProblem = nodeSettingsProblem(nodes);
   const ready =
     name !== "" &&
@@ -89,7 +89,7 @@ export function AddPoolDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
       <Field
         label="Workers"
         error={workersProblem ?? addressProblem}
-        hint={room === undefined ? undefined : `Addresses leave room for ${room}`}
+        hint={memoryShort ?? (room === undefined ? undefined : `Addresses leave room for ${room}`)}
       >
         {(id) => (
           <input

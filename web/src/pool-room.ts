@@ -6,8 +6,9 @@ const bytesPerMiB = 1_048_576;
 
 /**
  * useNewPoolRoom is what the cluster has room for in a new pool of that many workers of that size:
- * how many its node addresses leave, and the problem where the workers need more addresses or more
- * memory than there is. The server refuses the same.
+ * how many its node addresses leave, the problem where the workers need more addresses than there
+ * are, which the server refuses too, and a warning where they need more memory than the nodes have
+ * free. Memory only warns: it frees and fills as other VMs come and go.
  */
 export function useNewPoolRoom(
   c: Cluster,
@@ -28,6 +29,8 @@ export function useNewPoolRoom(
         ? `Needs ${taken + workers} node addresses, but there are ${have}. Enter a lower number.`
         : undefined,
     memory:
-      free !== undefined && wanted > free ? `Memory needs ${bytes(wanted)}, nodes have ${bytes(free)} free` : undefined,
+      free !== undefined && wanted > free
+        ? `Needs ${bytes(wanted)} of memory, nodes have ${bytes(free)} free`
+        : undefined,
   };
 }
