@@ -465,7 +465,8 @@ request() {
     curl -sS --cacert "${ca}" -b "${jar}" -c "${jar}" -o "${work}/body" -w '%{http_code}' "$@" > "${work}/status"
 }
 
-# post <cookie jar> <CSRF token> <URL> <JSON>, and put and delete the same
+# post <cookie jar> <CSRF token> <URL> <JSON>, and put and delete the same. A delete's JSON is
+# optional.
 post() {
     request "$1" -H 'Content-Type: application/json' -H "X-Kubehenge-CSRF: $2" -d "$4" "$3"
 }
@@ -473,7 +474,11 @@ put() {
     request "$1" -X PUT -H 'Content-Type: application/json' -H "X-Kubehenge-CSRF: $2" -d "$4" "$3"
 }
 delete() {
-    request "$1" -X DELETE -H "X-Kubehenge-CSRF: $2" "$3"
+    if [ $# -ge 4 ]; then
+        request "$1" -X DELETE -H 'Content-Type: application/json' -H "X-Kubehenge-CSRF: $2" -d "$4" "$3"
+    else
+        request "$1" -X DELETE -H "X-Kubehenge-CSRF: $2" "$3"
+    fi
 }
 
 # expect <status> <what> <command...>: runs a request and checks the status it got.
