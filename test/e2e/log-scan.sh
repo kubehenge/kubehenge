@@ -30,7 +30,10 @@ scan_lines() {
     # A timestamp ends the first word of a line the API gave with timestamps=true.
     awk -v c="$1" -v k="$2" 'BEGIN { OFS = "\t" } {
         first = $1; text = $0; sub(/^[0-9T:.Z+-]+ /, "", text); gsub(/\t/, " ", text)
-        print c, k, substr(text, 1, 300), 1, first
+        # A controller-runtime error line ends in "error" and a stack, after fields that differ on every
+        # line, so drop those or the cut below leaves the error out and one finding looks like another.
+        sub(/,"stacktrace":.*$/, "", text); gsub(/"(ts|reconcileID)":("[^"]*"|[0-9.]+),?/, "", text)
+        print c, k, substr(text, 1, 500), 1, first
     }' >> "${scan_dir}/findings"
 }
 
@@ -113,16 +116,17 @@ scan_report() {
         n[key] += $4
         if ($5 != "" && (first[key] == "" || $5 < first[key])) first[key] = $5
     } END { for (i = 1; i <= m; i++) print order[i], n[order[i]], first[order[i]] }' "${scan_dir}/findings" > "${scan_dir}/grouped"
+    # The allow-list as lane, component, pattern and reason with tabs between. The pattern may hold a | of
+    # its own, so the reason is what follows the last |.
+    awk -F '|' 'BEGIN { OFS = "\t" } function trim(s) { gsub(/^ +| +$/, "", s); return s }
+        /^ *(#|$)/ { next }
+        { p = $3; for (i = 4; i < NF; i++) p = p "|" $i; print trim($1), trim($2), trim(p), trim($NF) }' "${scan_allow}" > "${scan_dir}/allow"
     : > "${scan_dir}/unallowed"
     {
         printf 'log scan of %s: component, kind, text, count, first occurrence\n' "${scan_lane}"
         while IFS="$(printf '\t')" read -r scan_c scan_k scan_t scan_n scan_f; do
             scan_hit=
-            while IFS='|' read -r scan_al scan_ac scan_ap scan_ar; do
-                scan_al=$(printf '%s' "${scan_al}" | sed 's/^ *//; s/ *$//')
-                case "${scan_al}" in '' | '#'*) continue ;; *) ;; esac
-                scan_ac=$(printf '%s' "${scan_ac}" | sed 's/^ *//; s/ *$//')
-                scan_ap=$(printf '%s' "${scan_ap}" | sed 's/^ *//; s/ *$//')
+            while IFS="$(printf '\t')" read -r scan_al scan_ac scan_ap scan_ar; do
                 # shellcheck disable=SC2254 # the lane and component are globs.
                 case "${scan_lane}" in ${scan_al}) ;; *) continue ;; esac
                 # shellcheck disable=SC2254
@@ -131,7 +135,7 @@ scan_report() {
                     scan_hit=${scan_ar}
                     break
                 fi
-            done < "${scan_allow}"
+            done < "${scan_dir}/allow"
             if [ -n "${scan_hit}" ]; then
                 printf 'allowed (%s): ' "${scan_hit}"
             else
