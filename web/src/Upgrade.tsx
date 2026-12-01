@@ -308,7 +308,7 @@ export function volumesCheck(after: Cluster): Check | undefined {
 // A cluster with no worker left has nowhere to run its pods. The admission webhook warns of it too.
 const workersMost = (c: Cluster): number => c.workerPools.reduce((sum, p) => sum + poolMost(p), 0);
 
-function workersCheck(before: Cluster, after: Cluster): Check | undefined {
+export function workersCheck(before: Cluster, after: Cluster): Check | undefined {
   return workersMost(before) > 0 && workersMost(after) === 0
     ? { what: "Workers", state: "warning", text: "None left", detail: ["Pods stay pending until a worker is added."] }
     : undefined;
@@ -481,7 +481,7 @@ function ChecksParts({
         <div key={ch.what}>
           <dt>{ch.what === "Health" ? <Link to={healthPath}>Health</Link> : ch.what}</dt>
           <dd>
-            <Status state={ch.state === "info" ? "idle" : ch.state} text={ch.text} />
+            {ch.state === "info" ? <span>{ch.text}</span> : <Status state={ch.state} text={ch.text} />}
             {ch.info !== undefined && <Info about={ch.what}>{ch.info}</Info>}
             {ch.detail !== undefined && ch.open === true && <FindingList lines={ch.detail} />}
             {ch.detail !== undefined && ch.open !== true && (

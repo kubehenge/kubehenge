@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type JSX, type ReactNode } from "react";
 
 import { api } from "./api";
 import { GateButton } from "./blocked";
@@ -599,16 +599,28 @@ function submitReason(invalid: boolean, changed: boolean): string | undefined {
   return changed ? undefined : "Change a number first";
 }
 
+// StagedNote marks a value a staged change has already set, beside the value as it is.
+function StagedNote({ now, staged }: { now: string; staged: string }): JSX.Element | null {
+  return now === staged ? null : (
+    <p className="staged-value">
+      Now {now}, staged {staged}
+    </p>
+  );
+}
+
 /** ScaleDialog sets a cluster's control-plane nodes and, for each worker pool, its workers or its autoscaling bounds. */
 export function ScaleDialog({
   cluster: c,
   onClose,
   renderChecks,
+  live = c,
 }: {
   cluster: Cluster;
   onClose: () => void;
   /** The checks of the cluster as the entries would leave it, as Review plan lists them. */
   renderChecks: (after: Cluster) => ReactNode;
+  /** The cluster as it is, where the dialog starts from a staged change of it. */
+  live?: Cluster;
 }): JSX.Element {
   const current = c.controlPlane.desired || 1;
   const [controlPlane, setControlPlane] = useState(current);
@@ -660,19 +672,23 @@ export function ScaleDialog({
           </select>
         )}
       </Field>
+      <StagedNote now={String(live.controlPlane.desired || 1)} staged={String(current)} />
       {c.workerPools.map((p) => {
         const entry = pools[p.name] ?? poolEntry(p);
+        const was = live.workerPools.find((x) => x.name === p.name);
         return (
-          <PoolFields
-            key={p.name}
-            pool={p}
-            pools={c.workerPools}
-            entry={entry}
-            problem={invalid[p.name]}
-            warning={roomWarning({ before: c, after }, p.name, nodes)}
-            room={room[p.name]}
-            onChange={(e) => setPools({ ...pools, [p.name]: e })}
-          />
+          <Fragment key={p.name}>
+            <PoolFields
+              pool={p}
+              pools={c.workerPools}
+              entry={entry}
+              problem={invalid[p.name]}
+              warning={roomWarning({ before: c, after }, p.name, nodes)}
+              room={room[p.name]}
+              onChange={(e) => setPools({ ...pools, [p.name]: e })}
+            />
+            {was !== undefined && <StagedNote now={poolText(was)} staged={poolText(p)} />}
+          </Fragment>
         );
       })}
       {(changed || c.paused === true) && Object.keys(invalid).length === 0 && renderChecks(after)}

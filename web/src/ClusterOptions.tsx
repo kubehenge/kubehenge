@@ -803,8 +803,10 @@ function switchNote(toggle: Toggle, on: boolean, was: boolean): string | undefin
 // so a key set to false and a key left out are the same.
 function sameSwitches(a: unknown, b: unknown): boolean {
   // A bare false can mean off or the default on, so only the keys inside a setting count as switches.
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) {
-    return a === b;
+  // A setting never set has no switches on, as one that is an empty object.
+  const [left, right] = [a ?? (typeof b === "object" ? {} : a), b ?? (typeof a === "object" ? {} : b)];
+  if (typeof left !== "object" || typeof right !== "object" || left === null || right === null) {
+    return left === right;
   }
   const lit = (v: unknown): unknown => {
     if (v === false) {
@@ -820,7 +822,7 @@ function sameSwitches(a: unknown, b: unknown): boolean {
     }
     return v;
   };
-  return JSON.stringify(lit(a)) === JSON.stringify(lit(b));
+  return JSON.stringify(lit(left)) === JSON.stringify(lit(right));
 }
 
 // ToggleButton turns a setting on or off, staged with the page's other changes.

@@ -28,15 +28,19 @@ export function meshText(c: Cluster): string {
   if (!meshOf(c.variables["clusterMesh"]).enabled) {
     return "Off";
   }
-  const peers = c.mesh ?? [];
-  const linked = peers.filter((p) => !filled(p.refused)).map((p) => p.name);
-  const waiting = peers.filter((p) => filled(p.refused)).map((p) => p.name);
-  if (peers.length === 0) {
+  // The peers a change chose show before the controller has read them, so they stand beside those it has.
+  const chosen = meshOf(c.variables["clusterMesh"]).peers;
+  const standing = (c.mesh ?? []).filter((p) => chosen.length === 0 || chosen.includes(p.name));
+  const linked = standing.filter((p) => !filled(p.refused)).map((p) => p.name);
+  const waiting = standing.filter((p) => filled(p.refused)).map((p) => p.name);
+  const unread = chosen.filter((n) => !standing.some((p) => p.name === n));
+  if (standing.length === 0 && unread.length === 0) {
     return "On, no peers";
   }
   const parts = [
     ...(linked.length > 0 ? [`linked with ${linked.join(", ")}`] : []),
     ...(waiting.length > 0 ? [`waiting for ${waiting.join(", ")}`] : []),
+    ...(unread.length > 0 ? [`peers ${unread.join(", ")}`] : []),
   ];
   return `On, ${parts.join(", ")}`;
 }

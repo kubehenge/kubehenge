@@ -133,6 +133,7 @@
         "src/Templates.tsx",
         "src/AddPool.tsx",
         "src/Autoscaling.tsx",
+        "src/fleet.tsx",
         "src/Setup.tsx"
       ],
       "rules": {

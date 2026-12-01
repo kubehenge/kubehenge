@@ -24,7 +24,7 @@ import { QuorumLost, RecoveryState, RollStalled } from "./Recovery";
 import { Link, navigate, useQuery } from "./router";
 import { RunsProgress } from "./RunPage";
 import { runPath } from "./Runs";
-import { StagedBar, StagingProvider } from "./Staging";
+import { DroppedNote, StagedBar, StagingProvider } from "./Staging";
 import { useStaging } from "./staging-context";
 import { TalosFailure, TalosRows, runsKubernetes, useTalosReleases } from "./Talos";
 import type { Block, Cluster, FleetHealth, Severity, Versions } from "./types";
@@ -514,7 +514,7 @@ export function ClusterDetail({
 
         <ClusterViews cluster={c} view={view} />
         <AttentionStrip cluster={c} view={view} />
-        <StagedBar cluster={c} />
+        <DroppedNote />
         <div className="object">
           <div className="object-view">
             {view === "" && (
@@ -576,6 +576,8 @@ export function ClusterDetail({
           </div>
         </div>
 
+        {/* The bar is the page's last child, so that it holds the foot of the column and the page ends above it. */}
+        <StagedBar cluster={c} />
         {action !== undefined && <ActionDialog action={action} cluster={c} onClose={close} />}
       </section>
     </StagingProvider>
@@ -666,6 +668,7 @@ function ActionDialog({
     return (
       <ScaleDialog
         cluster={c}
+        live={current}
         onClose={onClose}
         renderChecks={(after) => (
           <ScaleChecks cluster={c} after={after} healthPath={clusterPath(c.namespace, c.name, "health")} />
