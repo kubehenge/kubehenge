@@ -57,7 +57,7 @@ describe("what a page shows of a failed or pending read", () => {
     await main.findByRole("row", { name: /^web.*Available/u });
     routes["GET /api/fleet/health"] = unreadable;
     await readAgain();
-    await expect(main.findByText(/^Stale, read at/u)).resolves.toBeInTheDocument();
+    await expect(main.findByText(/^Stale, read .+ ago/u)).resolves.toBeInTheDocument();
     expect(main.getByRole("button", { name: "Try now" })).toBeInTheDocument();
   });
 

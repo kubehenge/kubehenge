@@ -572,11 +572,9 @@ func TestCreateWaitsForAReachableNode(t *testing.T) {
 	}
 }
 
-// A management cluster that does not answer keeps a cluster from being created, with the reason the
-// create form shows.
-func TestCreateWaitsForTheManagementClusterToAnswer(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
+// notAnswering makes the harness's management cluster refuse every read, as one that is down does.
+func notAnswering(t *testing.T, h *harness) {
+	t.Helper()
 	kube, ok := h.kube.(client.WithWatch)
 	if !ok {
 		t.Fatal("the harness's client does not watch")
@@ -586,13 +584,39 @@ func TestCreateWaitsForTheManagementClusterToAnswer(t *testing.T) {
 			return errors.New("dial tcp 192.0.2.20:6443: connect: connection refused")
 		},
 	}))
+}
+
+// A management cluster that does not answer keeps a cluster from being created, from the wizard or
+// from a spec, with the reason the create form shows.
+func TestCreateWaitsForTheManagementClusterToAnswer(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	notAnswering(t, h)
 	b := h.browser()
 	b.signIn("admin@pve")
-	rec := b.do("POST", "/api/clusters", `{"name":"web"}`)
-	expect(t, rec, http.StatusConflict)
-	if !strings.Contains(rec.Body.String(), "Management cluster not answering") {
-		t.Fatalf("refusal = %s", rec.Body)
+	for path, body := range map[string]string{
+		"/api/clusters":      `{"name":"web"}`,
+		"/api/cluster-specs": `{"spec":"name: web"}`,
+	} {
+		rec := b.do("POST", path, body)
+		expect(t, rec, http.StatusConflict)
+		if !strings.Contains(rec.Body.String(), "Management cluster not answering") {
+			t.Fatalf("%s refusal = %s", path, rec.Body)
+		}
 	}
+}
+
+// What starts work on the management cluster, a template build or a rollout, is refused while it
+// does not answer.
+func TestTemplateWorkWaitsForTheManagementClusterToAnswer(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withTemplates(t, h)
+	notAnswering(t, h)
+	a := h.browser()
+	a.signIn("admin@pve")
+	expect(t, a.do("POST", "/api/template-builds", `{"distribution":"k3s"}`), http.StatusConflict)
+	expect(t, a.do("POST", "/api/templates/9004/rollout", ""), http.StatusConflict)
 }
 
 func TestTemplateBuildSucceedsWhenOfferingItFails(t *testing.T) {

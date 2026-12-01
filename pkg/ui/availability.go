@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -201,7 +202,7 @@ func (s *Server) createBlock(r *http.Request, u user) block {
 	if b := s.managementHolding(); b.Why != "" {
 		return b
 	}
-	if !s.managementAnswers(r, u) {
+	if !s.managementAnswers(r.Context(), u.kube) {
 		return block{Why: "Management cluster not answering", Link: "/administration/management"}
 	}
 	nodes, err := s.visibleNodes(r, u)
@@ -213,9 +214,12 @@ func (s *Server) createBlock(r *http.Request, u user) block {
 
 // managementAnswers tells whether the management cluster's API server answers. Any reply counts,
 // a refusal included: only a failure to reach it does not.
-func (s *Server) managementAnswers(r *http.Request, u user) bool {
+func (s *Server) managementAnswers(ctx context.Context, kube client.Client) bool {
+	if kube == nil {
+		return true
+	}
 	var list clusterv1.ClusterClassList
-	err := u.kube.List(r.Context(), &list, client.InNamespace(s.ClassNamespace), client.Limit(1))
+	err := kube.List(ctx, &list, client.InNamespace(s.ClassNamespace), client.Limit(1))
 	var status apierrors.APIStatus
 	return err == nil || errors.As(err, &status)
 }
@@ -227,6 +231,16 @@ func (s *Server) refuseCreate(w http.ResponseWriter, r *http.Request, u user) bo
 		writeError(w, http.StatusConflict, b.Why+". Try again once that has cleared")
 	}
 	return b.Why != ""
+}
+
+// refuseUnanswered answers what starts work on the management cluster while it does not answer, and
+// returns true when it did. It says what createBlock says, so that every way in reads the same.
+func (s *Server) refuseUnanswered(w http.ResponseWriter, r *http.Request, kube client.Client) bool {
+	if s.managementAnswers(r.Context(), kube) {
+		return false
+	}
+	writeError(w, http.StatusConflict, "Management cluster not answering. Try again once that has cleared")
+	return true
 }
 
 // refuseWhileChanging answers a request that the cluster's upgrade or change in progress keeps from

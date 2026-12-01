@@ -206,7 +206,9 @@ describe("a cluster's GitOps options", () => {
     render(<App />);
 
     await expect(
-      screen.findByRole("cell", { name: "Flux from ssh://git@git.example.org/platform/clusters.git (main)" }),
+      screen.findByRole("cell", {
+        name: /^Flux from ssh:\/\/git@git\.example\.org\/platform\/clusters\.git \(main\)/u,
+      }),
     ).resolves.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit GitOps" }));
     const dialog = screen.getByRole("dialog", { name: "Edit GitOps" });

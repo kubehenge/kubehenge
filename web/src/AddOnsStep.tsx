@@ -236,9 +236,12 @@ function AccessKey({
         <p className="hint">Storing it needs Sys.Modify on the workload pool</p>
       ) : (
         <p className="hint">
-          {waitText ?? keyHint(optional, waitText, backupCredentialHint(namespace, form.name, target))}
+          {optional
+            ? (waitText ?? keyHint(optional, waitText, ""))
+            : keyHint(optional, waitText, backupCredentialHint(namespace, form.name, target))}
         </p>
       )}
+      {waitText !== undefined && !optional && <p className="hint">{waitText}</p>}
       {waitText !== undefined && sharedKeyHere && <p className="hint">{sharedKeyLink("Set the shared key")}</p>}
       {own &&
         backupKeys.map((k, i) => (

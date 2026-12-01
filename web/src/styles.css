@@ -1715,6 +1715,17 @@ h4.subsection {
   align-items: baseline;
 }
 
+/* On a phone the blocker's sentence takes the row under the state and the node, not a column of its own. */
+@media (width < 700px) {
+  .reboot-list > li {
+    grid-template-columns: 10ch 1fr;
+  }
+
+  .reboot-list > li > :nth-child(3) {
+    grid-column: 1 / -1;
+  }
+}
+
 .token-problem {
   display: flex;
   gap: 12px;

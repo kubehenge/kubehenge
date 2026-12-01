@@ -324,6 +324,25 @@ describe("the console", () => {
     expect(rail.getByRole("button", { name: "Try now" })).toBeInTheDocument();
   });
 
+  it("holds back creating a cluster, in the rail and the palette, while the management cluster does not answer", async () => {
+    window.history.replaceState(null, "", "/clusters/default/web");
+    const routes = serve();
+    routes["GET /api/clusters"] = { status: 502, body: { error: "the management cluster did not answer" } };
+    renderOpen();
+    const rail = within(await screen.findByRole("navigation", { name: "Clusters" }));
+    await rail.findByRole("alert");
+    const add = rail.getByRole("button", { name: "Create cluster" });
+    expect(add).toHaveAttribute("aria-disabled", "true");
+    expect(add).toHaveAccessibleDescription("Management cluster not answering");
+    const user = userEvent.setup({ delay: null });
+    await user.keyboard("{Control>}k{/Control}");
+    const palette = screen.getByRole("dialog", { name: "Go to or run" });
+    await user.type(within(palette).getByRole("combobox"), "create");
+    const row = await within(palette).findByRole("option", { name: /Create cluster/u });
+    expect(row).toHaveAttribute("aria-disabled", "true");
+    expect(row).toHaveTextContent("Management cluster not answering");
+  });
+
   it("greys the fleet out while reading it again fails, until a read succeeds", async () => {
     window.history.replaceState(null, "", "/clusters/default/web");
     const routes = serve();

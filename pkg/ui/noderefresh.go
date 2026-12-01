@@ -212,6 +212,9 @@ type templateBuildRequest struct {
 // checksums Kubehenge fixes. The request names only the distribution, version and node OS, or for
 // Talos the release.
 func (s *Server) requestTemplateBuild(w http.ResponseWriter, r *http.Request, u user) {
+	if s.refuseUnanswered(w, r, u.kube) {
+		return
+	}
 	var req templateBuildRequest
 	if !readJSON(w, r, &req) {
 		return

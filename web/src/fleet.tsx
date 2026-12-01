@@ -506,6 +506,11 @@ export const groupLabel = (g: { group: Group; label: string }, failed: boolean):
 
 const notAnswering = "Management cluster not answering";
 
+/** useNotAnswering is the reason to hold back what starts work on the management cluster, while its read fails. */
+export function useNotAnswering(): string | undefined {
+  return useFleet()?.error === undefined ? undefined : notAnswering;
+}
+
 /** CreateButton opens the create form, or says why it cannot while the management cluster does not answer. */
 export function CreateButton({ refused, title }: { refused: boolean; title: string | undefined }): JSX.Element {
   const fleet = useFleet();

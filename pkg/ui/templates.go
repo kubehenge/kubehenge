@@ -574,6 +574,9 @@ func (s *Server) rollOutTemplate(w http.ResponseWriter, r *http.Request, u user)
 		writeError(w, http.StatusNotFound, "no such template")
 		return
 	}
+	if s.refuseUnanswered(w, r, s.currentKube()) {
+		return
+	}
 	if !s.templatesReady(w, r, u) {
 		return
 	}
