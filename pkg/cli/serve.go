@@ -398,6 +398,13 @@ func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 		}
 		return b.Create(ctx, tpl)
 	}
+	s.OfferTemplates = func(ctx context.Context, kube client.Client, t *pve.Ticket) error {
+		session, connErr := pve.ConnectSession(pveConfig, t)
+		if connErr != nil {
+			return fmt.Errorf("connecting to Proxmox VE as %s: %w", t.Username, connErr)
+		}
+		return (&provisioner.TemplateVersions{Client: kube, ClassNamespace: s.ClassNamespace, Proxmox: session}).PublishOffered(ctx)
+	}
 	s.Upgrades = &ui.Upgrades{
 		Spool:        appliance.Spool(o.updateSpool),
 		Index:        o.releaseIndex,

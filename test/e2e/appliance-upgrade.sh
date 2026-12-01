@@ -113,8 +113,8 @@ templates_built() {
     jq -e '(.job.state // "") != "running" and (.job.state // "") != ""' "${work}/body" > /dev/null
 }
 
-# template_offered: whether the interface offers the RKE2 class to new clusters, which it does once
-# the controller has found the template built, within about a minute.
+# template_offered: whether the interface offers the RKE2 class to new clusters, which it does as soon
+# as the build has succeeded.
 template_offered() {
     expect 200 "the classes" request "${work}/admin.jar" "${ui}/api/classes"
     jq -e 'any(.[]; .name == "kubehenge-rke2" and (.noTemplate // "") == "")' "${work}/body" > /dev/null
@@ -183,7 +183,7 @@ body=$(jq -n --arg n "${KUBEHENGE_E2E_NODE}" --arg s "${KUBEHENGE_E2E_STORAGE:-l
 expect 202 "building the RKE2 template" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/templates" "${body}"
 until_true 3600 "the template build to end" templates_built
 body_is '.job.state == "succeeded" and (.templates | length) > 0' "the template build did not succeed"
-until_true 300 "the interface to offer the RKE2 template to new clusters" template_offered
+until_true 60 "the interface to offer the RKE2 template to new clusters" template_offered
 body=$(jq -n --arg n "${cluster_name}" --arg v "${cluster_version}" --arg e "${KUBEHENGE_E2E_ENDPOINT}" --arg a "${KUBEHENGE_E2E_ADDRESSES}" \
     --arg p "${KUBEHENGE_E2E_PREFIX}" --arg g "${KUBEHENGE_E2E_GATEWAY}" --arg d "${KUBEHENGE_E2E_DNS}" --arg s "${KUBEHENGE_E2E_STORAGE:-local}" \
     --arg b "${KUBEHENGE_E2E_BRIDGE:-vmbr0}" '{name: $n, class: "kubehenge-rke2", version: $v, controlPlaneReplicas: 1, workerReplicas: 1,
