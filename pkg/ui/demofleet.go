@@ -1352,8 +1352,8 @@ func (a *demoAccounts) Storages(context.Context, *pve.Ticket) ([]pve.Storage, er
 	list := make([]pve.Storage, 0, 2*len(nodes))
 	for i, node := range nodes {
 		list = append(list,
-			pve.Storage{Storage: "local-lvm", Node: node, Content: []string{"images", "rootdir"}, Avail: int64(610+40*i) * demoGiB, Total: 900 * demoGiB},
-			pve.Storage{Storage: "local", Node: node, Content: []string{"iso", "import", "vztmpl"}, Avail: 80 * demoGiB, Total: 100 * demoGiB},
+			pve.Storage{Storage: "local-lvm", Node: node, Content: []string{"images", "rootdir"}, Active: true, Avail: int64(610+40*i) * demoGiB, Total: 900 * demoGiB},
+			pve.Storage{Storage: "local", Node: node, Content: []string{"iso", "import", "vztmpl"}, Active: true, Avail: 80 * demoGiB, Total: 100 * demoGiB},
 		)
 	}
 	return list, nil

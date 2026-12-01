@@ -65,25 +65,34 @@ type TokenState struct {
 
 // Message says what is wrong in the words Health, the notification and the Cluster use, empty when OK.
 func (s *TokenState) Message() string {
+	who := s.subject()
 	switch s.Problem {
 	case "":
 		return ""
 	case TokenRefused:
-		return fmt.Sprintf("%s token is refused by Proxmox VE (%s). It may have expired, been disabled or lost its user.", s.Name, s.Error)
+		return fmt.Sprintf("%s token is refused by Proxmox VE (%s). It may have expired, been disabled or lost its user.", who, s.Error)
 	case TokenCertificate:
 		if strings.Contains(s.Error, certificateNames) {
-			return fmt.Sprintf("%s token cannot verify the Proxmox VE API's certificate: %s", s.Name, s.Error)
+			return fmt.Sprintf("%s token cannot verify the Proxmox VE API's certificate: %s", who, s.Error)
 		}
-		return s.Name + " token cannot verify the API's certificate. On the Proxmox VE node, run sh install.sh --upgrade --proxmox-ca <file>."
+		return who + " token cannot verify the API's certificate. On the Proxmox VE node, run sh install.sh --upgrade --proxmox-ca <file>."
 	case TokenPrivileges:
 		needs := make([]string, len(s.Missing))
 		for i, n := range s.Missing {
 			needs[i] = n.String()
 		}
-		return fmt.Sprintf("%s token lacks %s. Grant %s to the token's user under Datacenter, Permissions.", s.Name, strings.Join(needs, ", "), pronoun(needs))
+		return fmt.Sprintf("%s token lacks %s. Grant %s to the token's user under Datacenter, Permissions.", who, strings.Join(needs, ", "), pronoun(needs))
 	default:
-		return fmt.Sprintf("%s token could not be tested: %s.", s.Name, s.Error)
+		return fmt.Sprintf("%s token could not be tested: %s.", who, s.Error)
 	}
+}
+
+// subject names whose token it is without a namespace, as every page names a cluster.
+func (s *TokenState) subject() string {
+	if s.Cluster == "" {
+		return s.Name
+	}
+	return "Cluster " + bareName(s.Cluster)
 }
 
 // Permissions are the privileges a token holds, by path, as /access/permissions answers.

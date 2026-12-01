@@ -942,10 +942,10 @@ func TestASwapSignsNoOneOutAndLeavesHeadlampAlone(t *testing.T) {
 	}
 }
 
-// The demo answers the certificate's show and every change in memory, and writes nothing.
-func TestTheDemoChangesTheCertificateInMemory(t *testing.T) {
+// The demo shows the certificate and refuses every change to it, as it refuses all others.
+func TestTheDemoRefusesCertificateChanges(t *testing.T) {
 	t.Parallel()
-	s, b := newDemo(t)
+	_, b := newDemo(t)
 	b.signIn()
 	rec := b.do("GET", "/api/appliance/certificate", "")
 	expect(t, rec, http.StatusOK)
@@ -953,36 +953,18 @@ func TestTheDemoChangesTheCertificateInMemory(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
 		t.Fatal(err)
 	}
-	if v.Source != certificateInstaller || !v.Changeable || v.PublicURL != demoPublicURL || v.PublicNameResolves == nil || !*v.PublicNameResolves || len(v.Chain) != 2 {
+	if v.Source != certificateInstaller || v.PublicURL != demoPublicURL || v.Fingerprint != demoFingerprint(t) {
 		t.Fatalf("demo certificate = %s", rec.Body)
 	}
-	installer := v.Fingerprint
-	if installer != demoFingerprint(t) {
-		t.Error("the demo's fingerprint is not the same on every run")
-	}
-	good := issueCertificate(t, demoAt.Add(-time.Hour), demoAt.AddDate(1, 0, 0), []string{demoHost})
-	body, contentType := multipartBody(t, 0, filePart("a.pem", good.CertPEM), filePart("a.key", good.KeyPEM))
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "http://localhost/api/appliance/certificate", body)
-	req.RemoteAddr = "127.0.0.1:50000"
-	req.Header.Set("Content-Type", contentType)
-	req.AddCookie(b.cookie)
-	req.Header.Set(csrfHeader, b.csrf)
-	up := httptest.NewRecorder()
-	b.handler.ServeHTTP(up, req)
-	if got := certificateOf(t, up); got.Source != certificateUploaded || got.Fingerprint != appliance.Fingerprint(good.Leaf) {
-		t.Errorf("the demo's upload gave %+v", got)
-	}
-	if got := certificateOf(t, b.do("POST", "/api/appliance/certificate/self-signed", "")); got.Source != certificateSelfSigned {
-		t.Errorf("the demo's self-signed gave %+v", got)
-	}
-	if got := certificateOf(t, b.do("DELETE", "/api/appliance/certificate", "")); got.Source != certificateInstaller || got.Fingerprint != installer {
-		t.Errorf("the demo's reset gave %+v", got)
-	}
-	if s.Certificate.dir != "" || !s.Certificate.memory {
-		t.Errorf("the demo keeps its certificate in %q", s.Certificate.dir)
-	}
-	if rec := b.do("POST", "/api/appliance/upgrades", `{}`); rec.Code == http.StatusOK {
-		t.Error("the demo changes more than its certificate")
+	for _, c := range []struct{ method, path, body string }{
+		{"PUT", "/api/appliance/certificate", ""},
+		{"POST", "/api/appliance/certificate/self-signed", ""},
+		{"DELETE", "/api/appliance/certificate", ""},
+		{"PUT", "/api/appliance/certificate/acme", `{"directory":"letsencrypt","proof":"http-01"}`},
+	} {
+		if rec := b.do(c.method, c.path, c.body); rec.Code != http.StatusForbidden {
+			t.Errorf("%s %s answered %d, want 403", c.method, c.path, rec.Code)
+		}
 	}
 }
 

@@ -126,12 +126,18 @@ function TemplatesBox(): JSX.Element {
                     <RolloutButton t={t} onClick={() => setRolling(t)} />
                     <GateButton
                       disabled={building}
-                      reason={filled(t.inUse) ? `Used by ${t.inUse}` : undefined}
+                      reason={deleteWhy(t)}
                       ariaLabel={`Delete ${t.name}`}
                       onClick={() => setDeleting(t)}
                     >
                       Delete
                     </GateButton>
+                    {/* The reasons show in the row, since a tip is out of reach of touch and keyboard. */}
+                    {[...new Set([t.rollout?.why, deleteWhy(t)].filter((r): r is string => filled(r)))].map((r) => (
+                      <span key={r} className="action-reason">
+                        {r}
+                      </span>
+                    ))}
                   </td>
                 </tr>
               ))}
@@ -969,6 +975,8 @@ function BuildDialog({
     </Dialog>
   );
 }
+
+const deleteWhy = (t: VMTemplate): string | undefined => (filled(t.inUse) ? `Used by ${t.inUse}` : undefined);
 
 // RolloutButton moves the clusters on a template line to the build now, where any clone from it. It
 // says why it cannot before the dialog opens.

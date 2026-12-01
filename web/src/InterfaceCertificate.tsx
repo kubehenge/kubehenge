@@ -1,7 +1,9 @@
 import { Fragment, useEffect, useId, useRef, useState, type ChangeEvent, type JSX, type ReactNode } from "react";
 
 import { ApiError, api } from "./api";
+import { GateButton } from "./blocked";
 import { daysLeft, runsOutSoon } from "./certificate-expiry";
+import { fetchInstaller } from "./fault-steps";
 import { Acme } from "./InterfaceAcme";
 import type {
   ACMEView,
@@ -11,6 +13,7 @@ import type {
   InterfaceCertificateSource,
 } from "./types";
 import {
+  Copy,
   dateOnly,
   Dialog,
   ErrorBox,
@@ -98,25 +101,6 @@ function Warnings({ c }: { c: Certificate }): JSX.Element | null {
         <p key={l}>{l}</p>
       ))}
     </div>
-  );
-}
-
-/** Copy puts text on the clipboard. */
-function Copy({ text, label }: { text: string; label: string }): JSX.Element {
-  const [copied, setCopied] = useState(false);
-  const copy = async (): Promise<void> => {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-  };
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        void copy();
-      }}
-    >
-      {copied ? "Copied" : label}
-    </button>
   );
 }
 
@@ -381,8 +365,7 @@ interface WayProps {
  * never leaves the node.
  */
 function OnNode(): JSX.Element {
-  const command =
-    "curl -fsSLO https://github.com/kubehenge/kubehenge/releases/latest/download/install.sh && sh install.sh --certificate";
+  const command = `${fetchInstaller} && sh install.sh --certificate`;
   return (
     <>
       <p>
@@ -500,13 +483,15 @@ function Upload({ way: { waiting, running, locked, run } }: { way: WayProps }): 
       <ErrorBox message={problem ?? error} />
       {names.length > 0 && <p className="muted">Covers: {names.join(", ")}</p>}
       <div className="actions">
-        <button
+        <GateButton
           type="submit"
           className="primary"
-          disabled={waiting || locked || files.length === 0 || problem !== undefined}
+          disabled={waiting || locked || problem !== undefined}
+          reason={files.length === 0 ? "Choose files first" : undefined}
         >
           {running ? "Replacing…" : "Replace"}
-        </button>
+        </GateButton>
+        {files.length === 0 && !waiting && !locked && <span className="action-reason">Choose files first</span>}
       </div>
     </form>
   );
@@ -612,7 +597,15 @@ const ways: { id: WayId; label: string; info: string; body: (p: WayProps) => JSX
     label: "ACME",
     info: "Gets and renews a certificate from an ACME service, such as Let's Encrypt.",
     body: (p) => (
-      <Acme view={p.acme} name={p.name} waiting={p.waiting} running={p.running} locked={p.locked} run={p.run} />
+      <Acme
+        view={p.acme}
+        name={p.name}
+        waiting={p.waiting}
+        running={p.running}
+        locked={p.locked}
+        inUse={p.source === "acme"}
+        run={p.run}
+      />
     ),
   },
   {

@@ -109,12 +109,12 @@ func TestRebootReady(t *testing.T) {
 		{
 			"a degraded cluster with a member on the node",
 			append(managementNodes(true, true, true), etcdRecord(t, fresh, webMembers(true, false, true))), "?node=pve1", false,
-			"default/web: stopping pve1 would leave 1 of 3 etcd members healthy",
+			"Stopping pve1 stops cluster web: 1 of 3 control-plane nodes stay up",
 		},
 		{
 			"the node holds the quorum",
 			append(managementNodes(true, true, true), etcdRecord(t, fresh, solo)), "?node=pve3", false,
-			"default/solo: stopping pve3 would leave 0 of 1 etcd members",
+			"Stopping pve3 stops cluster solo: 0 of 1 control-plane nodes",
 		},
 		{
 			"a record the controller let go stale",

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 
 import { AddOnsStep, PoliciesStep } from "./AddOnsStep";
 import { api, bridgesOf, dnsOf } from "./api";
@@ -52,24 +52,14 @@ import {
 } from "./create-form";
 import { ConfirmStep, useCreateCheck } from "./CreateCheck";
 import { GeneralStep, IdentityStep, MachinesStep, NetworkStep, useClassTalos, useFreeAddresses } from "./CreateSteps";
+import { DiscardDialog, useDiscardPrompt } from "./Discard";
 import { useDatacenterFirewall } from "./Firewall";
 import { useFleet } from "./fleet";
 import { offersHA, offersHAGroups, useHARules } from "./Placement";
-import { navigate, pushQuery, useLeaveGuard, useQuery } from "./router";
+import { navigate, pushQuery, useQuery } from "./router";
 import { clusterKey, fromCluster, startable, startKeys, withOfferedVersion } from "./start-from";
 import type { Block, Bridge, Cluster, ClusterClass, CreateRequest, NodeDNS, PveNode, Storage, Versions } from "./types";
-import {
-  CopiedFrom,
-  Detail,
-  Dialog,
-  ErrorBox,
-  ReadError,
-  errorMessage,
-  filled,
-  siteZoneOf,
-  sole,
-  useOpenAtTop,
-} from "./ui";
+import { CopiedFrom, Detail, ErrorBox, ReadError, errorMessage, filled, siteZoneOf, sole, useOpenAtTop } from "./ui";
 import { record } from "./values";
 
 // customisationRefusal is the server's error where it names the node customisation, which then shows with it.
@@ -297,54 +287,6 @@ function CreateButton({
 // registers is whether the cluster registers with Rancher. It does where a Rancher is seen. Where none
 // is, the box starts off, since registering then asks for a Rancher the user may not have, until ticked.
 const registers = (on: boolean, seen: boolean, chosen: boolean): boolean => on && (seen || chosen);
-
-// useDiscardPrompt asks before the page is left while held is set: leaving holds the way on, until
-// the user stays or takes it. finish is called once the cluster exists, which leaves nothing to discard.
-function useDiscardPrompt(held: boolean): { leaving: (() => void) | undefined; stay: () => void; finish: () => void } {
-  const [leaving, setLeaving] = useState<() => void>();
-  const finished = useRef(false);
-  const ask = useCallback((go: () => void): void => {
-    if (finished.current) {
-      go();
-    } else {
-      setLeaving(() => go);
-    }
-  }, []);
-  useLeaveGuard(held, ask);
-  return {
-    leaving,
-    stay: () => setLeaving(undefined),
-    finish: () => {
-      finished.current = true;
-    },
-  };
-}
-
-function DiscardDialog({ discard }: { discard: ReturnType<typeof useDiscardPrompt> }): JSX.Element | null {
-  const go = discard.leaving;
-  if (go === undefined) {
-    return null;
-  }
-  return (
-    <Dialog
-      title="Discard new cluster"
-      onClose={() => discard.stay()}
-      onSubmit={() => go()}
-      actions={
-        <>
-          <button type="button" onClick={() => discard.stay()}>
-            Keep editing
-          </button>
-          <button type="submit" className="danger">
-            Discard
-          </button>
-        </>
-      }
-    >
-      <p>Everything entered so far is lost.</p>
-    </Dialog>
-  );
-}
 
 export function CreateCluster({
   canTrust,
@@ -865,7 +807,7 @@ export function CreateCluster({
           </CopiedFrom.Provider>
         </div>
       </div>
-      <DiscardDialog discard={discard} />
+      <DiscardDialog discard={discard} title="Discard new cluster" />
     </section>
   );
 }

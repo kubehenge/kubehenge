@@ -8,14 +8,21 @@ export interface FaultStep {
   link?: { label: string; to: string };
 }
 
+/** fetchInstaller downloads the installer, which the machine that runs a fix may no longer have. */
+export const fetchInstaller = "curl -fsSLO https://github.com/kubehenge/kubehenge/releases/latest/download/install.sh";
+
 /** caFix is the cure for a token that cannot verify the Proxmox VE API's certificate, wherever the fault shows. */
 export const caFix: Pick<FaultStep, "remedy" | "command"> = {
   remedy: "Run this where the appliance runs, with the name of any Proxmox VE node:",
-  command: "scp root@<node>:/etc/pve/pve-root-ca.pem . && sh install.sh --upgrade --proxmox-ca pve-root-ca.pem",
+  command: `${fetchInstaller} && scp root@<node>:/etc/pve/pve-root-ca.pem . && sh install.sh --upgrade --proxmox-ca pve-root-ca.pem`,
 };
 
 /** withoutInstall drops the server's own sentence on the install command, which the fix shows with its CA file. */
 export const withoutInstall = (text: string): string => text.replace(/ On the Proxmox VE node, run .*$/u, "");
+
+/** withoutGrant drops the server's own sentence on granting a privilege, which the fix says once. */
+export const withoutGrant = (text: string): string =>
+  text.replace(/ Grant (?:it|them) to the token's user under Datacenter, Permissions\.$/u, "");
 
 const logReasons = new Set(["CrashLoopBackOff", "Error"]);
 const clockOfNode = /^Proxmox VE node (?<node>\S+) clock is off/u;

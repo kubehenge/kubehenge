@@ -2,7 +2,7 @@ import type { JSX } from "react";
 
 import { adminPath } from "./admin-views";
 import { api } from "./api";
-import { caFix, withoutInstall } from "./fault-steps";
+import { caFix, withoutGrant, withoutInstall } from "./fault-steps";
 import { useFleet } from "./fleet";
 import { FleetBackupWarning } from "./ManagementRecovery";
 import { unreachableProblem } from "./offline-nodes";
@@ -56,6 +56,11 @@ export function healthVerdict(h: ManagementHealth): { state: "ok" | "warning" | 
 // granted in Proxmox VE, and the CA comes from any of its nodes.
 const tokenFix: Record<string, Pick<Problem, "remedy" | "command" | "acts">> = {
   Refused: { remedy: "Create the token again in Proxmox VE, then give it to Kubehenge.", acts: true },
+  Privileges: {
+    remedy:
+      "In Proxmox VE, grant the token's user the privilege under Datacenter, Permissions. Or apply the management cluster again.",
+    acts: true,
+  },
   Certificate: caFix,
   Unreachable: { remedy: "Check that the Proxmox VE API answers from the management cluster's nodes.", acts: true },
 };
@@ -81,7 +86,7 @@ function proxmoxProblems(h: ManagementHealth, clusters: readonly Cluster[] | und
       key: `token/${t.name}`,
       severity: "error",
       title: t.problem,
-      detail: t.message === undefined ? undefined : withoutInstall(t.message),
+      detail: t.message === undefined ? undefined : withoutGrant(withoutInstall(t.message)),
       ...tokenFix[t.problem],
     });
   }
@@ -222,7 +227,7 @@ function RebootReady({ ready }: { ready: RebootReadiness }): JSX.Element {
         {ready.nodes.map((n) => (
           <li key={`reboot/${n.node ?? ""}`}>
             <Status state={n.ready ? "ok" : "warning"} text={rebootWord(n)} /> <span className="mono">{n.node}</span>
-            {!n.ready && filled(n.blocker) && n.blocker !== ready.blocker && (
+            {!n.ready && n.unknown !== true && filled(n.blocker) && n.blocker !== ready.blocker && (
               <span className="muted"> {n.blocker}</span>
             )}
           </li>
@@ -343,7 +348,7 @@ function AnsweringHealth({
   return (
     <>
       <Faults problems={problems} />
-      {problems.length > 0 ? (
+      {nodesDown > 0 || controllersShort > 0 || (h.etcd !== undefined && h.etcd.healthy < h.etcd.members) ? (
         <p className="health-counts muted">
           {`Nodes ${nodes.length - nodesDown} of ${nodes.length} · Controllers ${controllers.length - controllersShort} of ${controllers.length}${etcd}`}
         </p>

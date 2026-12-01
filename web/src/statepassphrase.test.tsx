@@ -25,6 +25,7 @@ describe("requiring a state passphrase", () => {
     await user.type(screen.getByLabelText("New passphrase"), "a passphrase only the admin knows");
     await user.type(screen.getByLabelText("Repeat passphrase"), "a passphrase only the admin know");
     expect(screen.getByRole("button", { name: "Set" })).toBeDisabled();
+    expect(screen.getByLabelText("Repeat passphrase")).toHaveAccessibleDescription("Does not match");
     await user.type(screen.getByLabelText("Repeat passphrase"), "s{Enter}");
     await waitFor(() => expect(changed).toHaveBeenCalledWith());
     expect(calls.filter((c) => c.key === route).map((c) => c.body)).toStrictEqual([

@@ -18,6 +18,7 @@ import {
   age,
   bytes,
   errorMessage,
+  minPassphrase,
   passphraseMissing,
   passphraseShort,
   pollIdle,
@@ -32,6 +33,39 @@ import {
 const when = (iso: string | undefined): string => (iso === undefined ? "" : dateTime(iso));
 
 const defaults = { everyHours: 6, keep: 28 };
+const limits = { everyHours: 168, keep: 500 };
+
+interface EntryErrors {
+  every?: string;
+  keep?: string;
+  keyID?: string;
+  secret?: string;
+  passphrase?: string;
+}
+
+// entryErrors marks each wrong entry on its own field, since Save stays off until all are right.
+function entryErrors(
+  e: { everyHours: number; keep: number; accessKeyID: string; secretAccessKey: string; passphrase: string },
+  keysSet: boolean,
+): EntryErrors {
+  const out: EntryErrors = {};
+  if (e.everyHours < 1 || e.everyHours > limits.everyHours) {
+    out.every = `Use 1 to ${limits.everyHours}`;
+  }
+  if (e.keep < 1 || e.keep > limits.keep) {
+    out.keep = `Use 1 to ${limits.keep}`;
+  }
+  if (!keysSet && e.accessKeyID === "") {
+    out.keyID = "Enter the key ID";
+  }
+  if (!keysSet && e.secretAccessKey === "") {
+    out.secret = "Enter the secret key";
+  }
+  if (e.passphrase !== "" && passphraseShort(e.passphrase)) {
+    out.passphrase = `Use at least ${minPassphrase} characters`;
+  }
+  return out;
+}
 
 const recipientText = (s: ManagementBackupSettings | undefined): string => (s?.specRecipients ?? []).join("\n");
 
@@ -374,12 +408,8 @@ function SetUpDialog({
   const [error, setError] = useState<string>();
   const ask = useStatePassphrase();
   const keepKeys = b.keysStored && accessKeyID === "" && secretAccessKey === "";
-  const ready =
-    target !== "" &&
-    everyHours >= 1 &&
-    keep >= 1 &&
-    (keepKeys || (accessKeyID !== "" && secretAccessKey !== "")) &&
-    !passphraseMissing(ask, passphrase);
+  const errors = entryErrors({ everyHours, keep, accessKeyID, secretAccessKey, passphrase }, keepKeys);
+  const ready = target !== "" && Object.keys(errors).length === 0 && !passphraseMissing(ask, passphrase);
   const submit = async (): Promise<void> => {
     if (!ready) {
       return;
@@ -421,31 +451,31 @@ function SetUpDialog({
       }
     >
       <Field label="Target">{(id) => <Choice id={id} value={target} options={b.targets} onChoose={setTarget} />}</Field>
-      <Field label="Every" hint="Hours, 1 to 168">
+      <Field label="Every" hint={`Hours, 1 to ${limits.everyHours}`} error={errors.every}>
         {(id) => (
           <input
             id={id}
             type="number"
             min={1}
-            max={168}
+            max={limits.everyHours}
             value={shownNumber(everyHours)}
             onChange={(e) => setEveryHours(typedNumber(e.target.value))}
           />
         )}
       </Field>
-      <Field label="Keep" hint="Newest backups kept, 1 to 500">
+      <Field label="Keep" hint={`Newest backups kept, 1 to ${limits.keep}`} error={errors.keep}>
         {(id) => (
           <input
             id={id}
             type="number"
             min={1}
-            max={500}
+            max={limits.keep}
             value={shownNumber(keep)}
             onChange={(e) => setKeep(typedNumber(e.target.value))}
           />
         )}
       </Field>
-      <Field label="Access key ID">
+      <Field label="Access key ID" error={errors.keyID}>
         {(id) => (
           <input
             id={id}
@@ -456,7 +486,7 @@ function SetUpDialog({
           />
         )}
       </Field>
-      <Field label="Secret access key">
+      <Field label="Secret access key" error={errors.secret}>
         {(id) => (
           <input
             id={id}
@@ -469,7 +499,12 @@ function SetUpDialog({
         )}
       </Field>
       {ask && (
-        <Field label="State passphrase">
+        <Field
+          label="State passphrase"
+          error={
+            passphrase !== "" && passphraseShort(passphrase) ? `Use at least ${minPassphrase} characters` : undefined
+          }
+        >
           {(id) => (
             <input
               id={id}
