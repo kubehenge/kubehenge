@@ -90,6 +90,15 @@ func (f *fakeClusterAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body, _ := io.ReadAll(r.Body)
+	// The plan is a dry run: it changes nothing, so it is not one of the changes sent.
+	if r.URL.Path == "/api/clusters/clusters/web/plan" {
+		if strings.Contains(string(body), `"md-0":0`) {
+			_, _ = io.WriteString(w, `{"warnings":["Removes every worker. Pods stay pending until one is added."]}`)
+		} else {
+			_, _ = io.WriteString(w, `{}`)
+		}
+		return
+	}
 	if len(body) > 0 {
 		f.mu.Lock()
 		f.sent = append(f.sent, r.Method+" "+r.URL.Path+" "+string(body))
@@ -176,6 +185,17 @@ func runCluster(t *testing.T, url, token string, args ...string) (string, error)
 	cmd.SetArgs(args)
 	err := cmd.ExecuteContext(loggedIn(t, url, token))
 	return out.String(), err
+}
+
+// Scaling every pool away says what the plan warns of, as kubectl gets it from the webhook, before the change.
+func TestClusterScaleToNoWorkersWarns(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(&fakeClusterAPI{})
+	t.Cleanup(srv.Close)
+	out, err := runCluster(t, srv.URL, "dev@pve!ci=secret", "scale", "web", "--workers", "md-0=0")
+	if err != nil || !strings.HasPrefix(out, "warning: Removes every worker.") || !strings.Contains(out, "cluster web changed") {
+		t.Errorf("scale to none = %q, %v", out, err)
+	}
 }
 
 func TestClusterCommandsTalkToTheInterfaceAsTheToken(t *testing.T) {

@@ -1022,6 +1022,7 @@ func (o *clusterOptions) change(ctx context.Context, out io.Writer, name string,
 		o.warnIfPaused(ctx, out, path, name)
 	}
 	o.renamePools(ctx, path, req)
+	o.warnOf(ctx, out, path, req)
 	if _, err := o.call(ctx, http.MethodPatch, path, req); err != nil {
 		return err
 	}
@@ -1041,6 +1042,28 @@ func (o *clusterOptions) warnIfPaused(ctx context.Context, out io.Writer, path, 
 	}
 	if json.Unmarshal(body, &v) == nil && v.Paused {
 		_, _ = fmt.Fprintf(out, "%s Run kubehenge cluster resume %s to resume it.\n", ui.PausedWarning, name)
+	}
+}
+
+// warnOf prints what the interface's plan warns of for a change, such as scaling away every
+// worker, which kubectl gets from the admission webhook. A plan that cannot be read says nothing:
+// the change itself reports what is wrong.
+func (o *clusterOptions) warnOf(ctx context.Context, out io.Writer, path string, req map[string]any) {
+	if _, held := req["paused"]; held {
+		return
+	}
+	body, err := o.call(ctx, http.MethodPost, path+"/plan", req)
+	if err != nil {
+		return
+	}
+	var plan struct {
+		Warnings []string `json:"warnings"`
+	}
+	if json.Unmarshal(body, &plan) != nil {
+		return
+	}
+	for _, w := range plan.Warnings {
+		_, _ = fmt.Fprintf(out, "warning: %s\n", w)
 	}
 }
 

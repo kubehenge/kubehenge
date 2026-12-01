@@ -48,6 +48,8 @@ export function Pools({
   why: string | undefined;
 }): JSX.Element {
   const c = useStaging()?.staged?.plan.cluster ?? current;
+  // A pool menu stays shut for the reason a mid-upgrade cluster gives, as Add pool does, so no form opens to refuse.
+  const gate = current.blocked?.["addPool"]?.why ?? why;
   const [action, setAction] = useState<PoolAction>();
   const close = (): void => setAction(undefined);
   return (
@@ -81,11 +83,11 @@ export function Pools({
             <td data-label="Nodes">{c.controlPlane.desired}</td>
             <SizeCells size={sizeOf(c.variables["controlPlaneMachine"])} />
             <td className="row-action">
-              <RowMenu label="Control-plane actions" note="Added to the plan">
+              <RowMenu label="Control-plane actions" note={gate ?? "Added to the plan"}>
                 <button
                   type="button"
-                  disabled={!can}
-                  title={why}
+                  disabled={!can || gate !== undefined}
+                  title={gate}
                   aria-label="Resize the control plane"
                   onClick={() => setAction({ kind: "resize" })}
                 >
@@ -93,8 +95,8 @@ export function Pools({
                 </button>
                 <button
                   type="button"
-                  disabled={!can}
-                  title={why}
+                  disabled={!can || gate !== undefined}
+                  title={gate}
                   aria-label="Control plane timeouts"
                   onClick={() => setAction({ kind: "timeouts" })}
                 >
@@ -112,11 +114,14 @@ export function Pools({
               <td data-label="Nodes">{poolText(p)}</td>
               <SizeCells size={poolSize(c, p)} />
               <td className="row-action">
-                <RowMenu label={`Actions for pool ${poolLabel(p.name, c.workerPools)}`} note="Added to the plan">
+                <RowMenu
+                  label={`Actions for pool ${poolLabel(p.name, c.workerPools)}`}
+                  note={gate ?? "Added to the plan"}
+                >
                   <button
                     type="button"
-                    disabled={!can}
-                    title={why}
+                    disabled={!can || gate !== undefined}
+                    title={gate}
                     aria-label={`Resize pool ${poolLabel(p.name, c.workerPools)}`}
                     onClick={() => setAction({ kind: "resize", pool: p })}
                   >
@@ -124,8 +129,8 @@ export function Pools({
                   </button>
                   <button
                     type="button"
-                    disabled={!can}
-                    title={why}
+                    disabled={!can || gate !== undefined}
+                    title={gate}
                     aria-label={`Pool ${poolLabel(p.name, c.workerPools)} timeouts`}
                     onClick={() => setAction({ kind: "timeouts", pool: p })}
                   >
@@ -133,8 +138,8 @@ export function Pools({
                   </button>
                   <button
                     type="button"
-                    disabled={!can}
-                    title={why}
+                    disabled={!can || gate !== undefined}
+                    title={gate}
                     aria-label={`Edit pool ${poolLabel(p.name, c.workerPools)} nodes`}
                     onClick={() => setAction({ kind: "nodes", pool: p })}
                   >
@@ -143,8 +148,8 @@ export function Pools({
                   <button
                     type="button"
                     className="danger"
-                    disabled={!can}
-                    title={why}
+                    disabled={!can || gate !== undefined}
+                    title={gate}
                     aria-label={`Delete pool ${poolLabel(p.name, c.workerPools)}`}
                     onClick={() => setAction({ kind: "delete", pool: p })}
                   >

@@ -113,6 +113,32 @@ describe("the Scale dialog", () => {
     expect(dialog.getByText(/^Needs 16\.0 GiB/u)).toHaveClass("status-error");
   });
 
+  it("lists no workers left as a risk that Apply needs accepted", async () => {
+    window.history.replaceState(null, "", "/clusters/default/web");
+    fakeServer({
+      ...signedIn,
+      "GET /api/clusters/default/web": { body: web },
+      "GET /api/proxmox/nodes": { body: [{ node: "pve1", online: true }] },
+      // The plan is the cluster as the change leaves it.
+      "PATCH /api/clusters/default/web": { body: { ...web, workerPools: [{ ...fixedPool, replicas: 0 }] } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Scale" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Scale web" }));
+    const workers = dialog.getByLabelText("Workers");
+    await user.clear(workers);
+    await user.type(workers, "0");
+    await expect(dialog.findByText("None left")).resolves.toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Add to plan" }));
+    await user.click(await screen.findByRole("button", { name: "Review plan" }));
+    const review = within(screen.getByRole("dialog", { name: "Review plan" }));
+    await expect(review.findByText("None left")).resolves.toBeInTheDocument();
+    expect(review.getByRole("button", { name: "Apply" })).toBeDisabled();
+    await user.click(review.getByLabelText("Accept the risks"));
+    expect(review.getByRole("button", { name: "Apply" })).toBeEnabled();
+  });
+
   it("warns when an autoscaled pool may need more memory than is free", async () => {
     window.history.replaceState(null, "", "/clusters/default/web");
     const nodes: PveNode[] = [{ node: "pve1", online: true, memory: 60 * gib, maxMemory: 64 * gib }];

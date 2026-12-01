@@ -83,8 +83,12 @@ func (s *Server) planCluster(w http.ResponseWriter, r *http.Request, u user) {
 		s.kubeError(w, r, err)
 		return
 	}
+	warnings := planWarnings(ch.c, changes)
+	if provisioner.RemovesEveryWorker(ch.before, ch.c) {
+		warnings = append(warnings, provisioner.NoWorkersLeft)
+	}
 	writeJSON(w, http.StatusOK, planView{
-		Cluster: s.view(ch.c, ch.access.path, ch.access.held, u.namespaces), Changes: changes, Warnings: planWarnings(ch.c, changes),
+		Cluster: s.view(ch.c, ch.access.path, ch.access.held, u.namespaces), Changes: changes, Warnings: warnings,
 	})
 }
 

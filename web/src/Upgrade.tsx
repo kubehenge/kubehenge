@@ -111,7 +111,7 @@ function removedAPIsCheck(checks: UpgradeChecks | string | undefined): Check {
     return {
       what,
       state: "warning",
-      text: "Fix before upgrading",
+      text: "In use. Accept to upgrade",
       info: "Clients still call APIs this release removes, so they will fail. Move them to the new API, then upgrade.",
       open: true,
       detail: [
@@ -305,6 +305,15 @@ export function volumesCheck(after: Cluster): Check | undefined {
   };
 }
 
+// A cluster with no worker left has nowhere to run its pods. The admission webhook warns of it too.
+const workersMost = (c: Cluster): number => c.workerPools.reduce((sum, p) => sum + poolMost(p), 0);
+
+function workersCheck(before: Cluster, after: Cluster): Check | undefined {
+  return workersMost(before) > 0 && workersMost(after) === 0
+    ? { what: "Workers", state: "warning", text: "None left", detail: ["Pods stay pending until a worker is added."] }
+    : undefined;
+}
+
 // Going from several control-plane nodes to one gives up the cluster's high availability.
 function controlPlaneCheck(before: Cluster, after: Cluster): Check | undefined {
   return after.controlPlane.desired === 1 && before.controlPlane.desired > 1
@@ -327,6 +336,7 @@ function standingCheck(c: Cluster): Check | undefined {
 export function scaleChecks(before: Cluster, after: Cluster, nodes: NodesRead): Check[] {
   return [
     controlPlaneCheck(before, after),
+    workersCheck(before, after),
     addressCheck(before, after),
     memoryCheck(before, after, nodes),
     volumesCheck(after),

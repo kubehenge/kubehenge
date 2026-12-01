@@ -21,6 +21,10 @@ func (f *recordingAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `[{"namespace":"clusters","name":"web"}]`)
 		return
 	}
+	if strings.HasSuffix(r.URL.Path, "/plan") {
+		_, _ = io.WriteString(w, `{}`)
+		return
+	}
 	f.mu.Lock()
 	f.sent = append(f.sent, r.Method+" "+r.URL.Path+" "+string(body))
 	f.mu.Unlock()

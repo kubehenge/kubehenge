@@ -207,7 +207,7 @@ describe("staged changes", () => {
 
     await user.click(await screen.findByRole("button", { name: "Review plan" }));
     const plan = within(screen.getByRole("dialog", { name: "Review plan" }));
-    await plan.findByText("Fix before upgrading");
+    await plan.findByText("In use. Accept to upgrade");
     expect(plan.getByText("1 problem")).toBeInTheDocument();
     expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
     await user.click(plan.getByRole("checkbox", { name: "Accept the risks" }));

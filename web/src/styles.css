@@ -740,13 +740,6 @@ button.go {
   }
 }
 
-/* Narrower, the page has no room beside it, so the open drawer is a sheet over the whole page, never over part of it. */
-@media (width < 1100px) {
-  .runs {
-    inline-size: 100vi;
-  }
-}
-
 .runs {
   position: fixed;
   z-index: 5;
@@ -761,6 +754,13 @@ button.go {
 
   background: var(--surface);
   box-shadow: var(--shadow);
+}
+
+/* Narrower, the page has no room beside it, so the open drawer is a sheet over the whole page, never over part of it. It follows the rule above, which would otherwise set the width. */
+@media (width < 1100px) {
+  .runs {
+    inline-size: 100vi;
+  }
 }
 
 .runs-head {
@@ -1382,8 +1382,8 @@ body:has(.staged) .toast {
  * Staged changes stay in view while the views scroll, as an editor's unsaved buffer does. The bar
  * floats over the page's foot, so adding a change moves nothing, and the page leaves room beneath.
  */
-body:has(.staged) {
-  padding-block-end: 96px;
+.content:has(.staged) {
+  padding-block-end: 112px;
 }
 
 .staged {

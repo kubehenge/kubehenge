@@ -84,7 +84,9 @@ describe("a cluster's options", () => {
       variables: { monitoring: { enabled: true, hostname: "grafana.example.org" } },
     });
 
-    expect(screen.getByRole("row", { name: /Pod security/u })).toHaveTextContent("Pod securityBaselineEdit");
+    expect(screen.getByRole("row", { name: /Pod security/u })).toHaveTextContent(
+      "Pod securityBaselineWhich pods Kubernetes refuses to runEdit",
+    );
     await user.click(screen.getByRole("button", { name: "Edit pod security" }));
     dialog = screen.getByRole("dialog", { name: "Edit pod security" });
     const admission = within(dialog).getByLabelText("Kubernetes level");
@@ -499,7 +501,7 @@ describe("a cluster's options", () => {
     render(<App />);
 
     await expect(screen.findByRole("row", { name: /Headlamp/u })).resolves.toHaveTextContent(
-      /On, at headlamp\.example\.orgEdit$/u,
+      /On, at headlamp\.example\.orgA web dashboard for the clusterEdit$/u,
     );
     await user.click(screen.getByRole("button", { name: "Edit Headlamp" }));
     let dialog = screen.getByRole("dialog", { name: "Edit Headlamp" });
