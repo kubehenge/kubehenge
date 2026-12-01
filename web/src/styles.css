@@ -4797,12 +4797,14 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   text-align: end;
 }
 
-@media (width < 700px) {
+/* Beside the rail the columns no longer fit: each row stacks, and the cause wraps on a line of its own. */
+@media (width < 1000px) {
   .fault-line {
     flex-wrap: wrap;
   }
 
-  .fault-line > :first-child {
+  .fault-line > :first-child,
+  .fault-cause {
     flex-basis: 100%;
   }
 }
