@@ -629,6 +629,103 @@ func replicas(desired, ready, available, upToDate *int32) replicasView {
 	return replicasView{Desired: get(desired), Ready: get(ready), Available: get(available), UpToDate: get(upToDate)}
 }
 
+// reportsControlPlane tells whether the control plane gives every figure of its machines. The k3s
+// provider gives no available or up-to-date count, and no UpToDate on its Machines.
+func reportsControlPlane(c *clusterv1.Cluster) bool {
+	cp := c.Status.ControlPlane
+	return cp != nil && cp.ReadyReplicas != nil && cp.AvailableReplicas != nil && cp.UpToDateReplicas != nil
+}
+
+// unreportedUpToDate tells whether the Cluster's ControlPlaneMachinesUpToDate is Unknown because no
+// control-plane Machine carries UpToDate, which says nothing of the cluster.
+func unreportedUpToDate(c *clusterv1.Cluster, machines []clusterv1.Machine) bool {
+	cond := meta.FindStatusCondition(c.Status.Conditions, clusterv1.ClusterControlPlaneMachinesUpToDateCondition)
+	if cond == nil || cond.Status != metav1.ConditionUnknown {
+		return false
+	}
+	found := false
+	for i := range machines {
+		if _, cp := machines[i].Labels[clusterv1.MachineControlPlaneLabel]; !cp {
+			continue
+		}
+		if meta.FindStatusCondition(machines[i].Status.Conditions, clusterv1.MachineUpToDateCondition) != nil {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
+// needsMachines tells whether the view of c is to be completed from its Machines.
+func needsMachines(c *clusterv1.Cluster) bool {
+	return !reportsControlPlane(c) || meta.IsStatusConditionPresentAndEqual(c.Status.Conditions, clusterv1.ClusterControlPlaneMachinesUpToDateCondition, metav1.ConditionUnknown)
+}
+
+// fillControlPlane completes v from the cluster's control-plane Machines, which Cluster API gives
+// Ready and Available for every provider: a figure the control plane leaves out is counted from
+// them, and the Unknown of ControlPlaneMachinesUpToDate that only says no Machine reports UpToDate
+// is left out.
+func fillControlPlane(c *clusterv1.Cluster, v *clusterView, machines []clusterv1.Machine) {
+	cp := c.Status.ControlPlane
+	counted := countControlPlane(c.Spec.Topology.Version, machines)
+	ready, available, upToDate := counted.Ready, counted.Available, counted.UpToDate
+	if cp == nil || cp.ReadyReplicas == nil {
+		v.ControlPlane.Ready = ready
+	}
+	if cp == nil || cp.AvailableReplicas == nil {
+		v.ControlPlane.Available = available
+	}
+	if cp == nil || cp.UpToDateReplicas == nil {
+		v.ControlPlane.UpToDate = upToDate
+	}
+	if unreportedUpToDate(c, machines) {
+		v.Conditions = slices.DeleteFunc(v.Conditions, func(x conditionView) bool {
+			return x.Type == clusterv1.ClusterControlPlaneMachinesUpToDateCondition
+		})
+	}
+}
+
+// countControlPlane counts the control-plane Machines that are ready, available and up to date. A
+// Machine with no UpToDate condition is up to date when it runs version.
+func countControlPlane(version string, machines []clusterv1.Machine) replicasView {
+	var n replicasView
+	for i := range machines {
+		m := &machines[i]
+		if _, isCP := m.Labels[clusterv1.MachineControlPlaneLabel]; !isCP || !m.DeletionTimestamp.IsZero() {
+			continue
+		}
+		if meta.IsStatusConditionTrue(m.Status.Conditions, clusterv1.MachineReadyCondition) {
+			n.Ready++
+		}
+		if meta.IsStatusConditionTrue(m.Status.Conditions, clusterv1.MachineAvailableCondition) {
+			n.Available++
+		}
+		if up := meta.FindStatusCondition(m.Status.Conditions, clusterv1.MachineUpToDateCondition); up != nil {
+			if up.Status == metav1.ConditionTrue {
+				n.UpToDate++
+			}
+		} else if m.Spec.Version != "" && m.Spec.Version == version {
+			n.UpToDate++
+		}
+	}
+	return n
+}
+
+// completed is s.view with what the control plane leaves out read from the cluster's Machines.
+func (s *Server) completed(ctx context.Context, u user, c *clusterv1.Cluster, pool string, privs pve.Privileges) clusterView {
+	v := s.view(c, pool, privs, u.namespaces)
+	if !needsMachines(c) {
+		return v
+	}
+	var machines clusterv1.MachineList
+	if err := u.kube.List(ctx, &machines, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {
+		s.Log.ErrorContext(ctx, "listing a cluster's Machines", "cluster", c.Namespace+"/"+c.Name, "error", err)
+		return v
+	}
+	fillControlPlane(c, &v, machines.Items)
+	return v
+}
+
 func (s *Server) listClusters(w http.ResponseWriter, r *http.Request, u user) {
 	var list clusterv1.ClusterList
 	if err := u.kube.List(r.Context(), &list); err != nil {
@@ -710,7 +807,7 @@ func (s *Server) visibleClusters(ctx context.Context, u user, clusters []cluster
 		}
 		if privs, listed := all[pool]; listed || !inheritedHere(all, pool) {
 			if privs.Has(privSee) {
-				results[i] = clusterResult{view: s.view(c, pool, privs, u.namespaces), ok: true}
+				results[i] = clusterResult{view: s.completed(ctx, u, c, pool, privs), ok: true}
 			}
 			continue
 		}
@@ -741,7 +838,7 @@ func (s *Server) askedView(ctx context.Context, u user, c *clusterv1.Cluster, po
 	if !privs.Has(privSee) {
 		return clusterResult{}
 	}
-	return clusterResult{view: s.view(c, pool, privs, u.namespaces), ok: true}
+	return clusterResult{view: s.completed(ctx, u, c, pool, privs), ok: true}
 }
 
 // inheritedHere tells whether path, missing from all, may still hold privileges inherited from
@@ -851,6 +948,7 @@ func (s *Server) getCluster(w http.ResponseWriter, r *http.Request, u user) {
 	if err != nil && !errors.Is(err, pve.ErrForbidden) {
 		s.Log.ErrorContext(r.Context(), "listing a cluster's VMs", "cluster", c.Namespace+"/"+c.Name, "error", err)
 	}
+	fillControlPlane(c, &v, machines.Items)
 	v.Machines = s.machineViews(machines.Items, vms, machineAccess{
 		console: access.held.Has(privConsole),
 		reboot:  access.held.Has(privPower) && u.namespaces.has(c.Namespace),
