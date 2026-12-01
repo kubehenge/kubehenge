@@ -243,7 +243,7 @@ type demoState struct {
 	hosts []string
 }
 
-// demoGuard marks every answer as the demo's, signs in whoever opens it, and refuses every change but the certificate's.
+// demoGuard marks every answer as the demo's, signs in whoever opens it, and refuses every change.
 // Reads that are sent as POSTs pass: free addresses, a change's plan and a dry run of a creation.
 func (s *Server) demoGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -257,11 +257,6 @@ func (s *Server) demoGuard(next http.Handler) http.Handler {
 			}
 		}
 		if r.Method == http.MethodGet || r.Method == http.MethodHead || demoRead(r) {
-			next.ServeHTTP(w, r)
-			return
-		}
-		// The certificate is the one thing the demo lets a visitor change, in memory.
-		if strings.HasPrefix(r.URL.Path, "/api/appliance/certificate") {
 			next.ServeHTTP(w, r)
 			return
 		}

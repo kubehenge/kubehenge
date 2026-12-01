@@ -265,6 +265,8 @@ describe("vM templates", () => {
     const used = inUse.getByRole("button", { name: "Delete kubehenge-rke2-almalinux-10-build-202610110100" });
     expect(used).toHaveAttribute("aria-disabled", "true");
     expect(used).toHaveAccessibleDescription(/^Used by /u);
+    // The reason is on the page, not only in the tooltip.
+    expect(inUse.getByText(/^Used by /u)).toBeVisible();
     const kubeadm = within(screen.getByRole("row", { name: /kubehenge-kubeadm-v1.36.5-rocky-10 \(9002\)/u }));
     expect(kubeadm.getByRole("cell", { name: "Rocky Linux 10" })).toBeInTheDocument();
     expect(kubeadm.getByText("Not recorded")).toBeInTheDocument();

@@ -2,7 +2,17 @@ import { useState, type JSX } from "react";
 
 import { api } from "./api";
 import type { SetupStatus } from "./types";
-import { Dialog, ErrorBox, Field, Info, Status, errorMessage, passphraseMissing, passphraseShort } from "./ui";
+import {
+  Dialog,
+  ErrorBox,
+  Field,
+  Info,
+  Status,
+  errorMessage,
+  minPassphrase,
+  passphraseMissing,
+  passphraseShort,
+} from "./ui";
 
 // RequirePassphrase shows whether a state passphrase is set and the one action that changes it. The
 // passphrase opens the management cluster's state: it is asked for before the admin kubeconfig is
@@ -92,8 +102,24 @@ function SwitchDialog({
       {current && (
         <PasswordField label="State passphrase" value={passphrase} onChange={setPassphrase} auto="current-password" />
       )}
-      {!on && <PasswordField label="New passphrase" value={next} onChange={setNext} auto="new-password" />}
-      {!on && <PasswordField label="Repeat passphrase" value={repeat} onChange={setRepeat} auto="new-password" />}
+      {!on && (
+        <PasswordField
+          label="New passphrase"
+          hint={`At least ${minPassphrase} characters`}
+          value={next}
+          onChange={setNext}
+          auto="new-password"
+        />
+      )}
+      {!on && (
+        <PasswordField
+          label="Repeat passphrase"
+          error={repeat !== "" && repeat !== next ? "Does not match" : undefined}
+          value={repeat}
+          onChange={setRepeat}
+          auto="new-password"
+        />
+      )}
       <ErrorBox message={error} />
     </Dialog>
   );
@@ -101,17 +127,21 @@ function SwitchDialog({
 
 function PasswordField({
   label,
+  hint,
+  error,
   value,
   onChange,
   auto,
 }: {
   label: string;
+  hint?: string;
+  error?: string | undefined;
   value: string;
   onChange: (v: string) => void;
   auto: string;
 }): JSX.Element {
   return (
-    <Field label={label}>
+    <Field label={label} hint={hint} error={error}>
       {(id) => (
         <input id={id} type="password" autoComplete={auto} value={value} onChange={(e) => onChange(e.target.value)} />
       )}

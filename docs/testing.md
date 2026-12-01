@@ -302,8 +302,7 @@ The add-on parts leave out the steps that replace a machine. Those are RKE2's an
 
 ## Demo mode
 
-`kubehenge serve --demo` serves the real interface over sample clusters held in memory, at `http://127.0.0.1:8443`. It signs in an administrator, refuses every change and reaches no Proxmox VE host or cluster. Without `--tls-cert` it serves plain HTTP, on a loopback address only. Changes to the interface's certificate are the one thing it accepts, and keeps in memory.
-
+`kubehenge serve --demo` serves the real interface over sample clusters held in memory, at `http://127.0.0.1:8443`. It signs in an administrator, refuses every change and reaches no Proxmox VE host or cluster. Without `--tls-cert` it serves plain HTTP, on a loopback address only.
 ```sh
 make web && go run ./cmd/kubehenge serve --demo
 make screenshots   # docs/images, from the demo in a headless Chromium

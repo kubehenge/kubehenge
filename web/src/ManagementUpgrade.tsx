@@ -4,7 +4,7 @@ import { api } from "./api";
 import { Reason, blockOf, GateButton } from "./blocked";
 import { ApplyDialog } from "./Setup";
 import type { ManagementAutomatic, ManagementUpgrade, SetupStatus } from "./types";
-import { dateTime, ErrorBox, Field, errorMessage, passphraseShort, useStatePassphrase } from "./ui";
+import { dateTime, ErrorBox, Field, errorMessage, minPassphrase, passphraseShort, useStatePassphrase } from "./ui";
 
 // The module's names for the management cluster's components, in words.
 const componentNames: Record<string, string> = {
@@ -168,7 +168,7 @@ export function AutomaticManagement({
       </Field>
       {m.on && m.imageStorage !== undefined && <p className="muted">Also writes VM templates on {m.imageStorage}.</p>}
       {asking && (
-        <Field label="State passphrase">
+        <Field label="State passphrase" hint={`At least ${minPassphrase} characters`}>
           {(id) => (
             <input
               id={id}

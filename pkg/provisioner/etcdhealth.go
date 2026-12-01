@@ -116,11 +116,20 @@ func RebootBlocker(sets []EtcdSet, node string) string {
 		}
 		total := len(sets[i].Members)
 		if len(names) > 0 && onThis > 0 && healthy < majority(total) {
-			return fmt.Sprintf("%s: stopping %s would leave %d of %d etcd members healthy, and its quorum is %d (%s)",
-				sets[i].Cluster, node, healthy, total, majority(total), strings.Join(names, ", "))
+			return fmt.Sprintf("Stopping %s stops cluster %s: %d of %d control-plane nodes stay up, %d needed.",
+				node, bareName(sets[i].Cluster), healthy, total, majority(total))
 		}
 	}
 	return ""
+}
+
+// bareName is a cluster without its namespace, as every page names it.
+func bareName(cluster string) string {
+	_, name, found := strings.Cut(cluster, "/")
+	if !found {
+		return cluster
+	}
+	return name
 }
 
 // unhealthyMember names the first etcd member of any cluster that is not healthy, or is "".

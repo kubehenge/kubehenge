@@ -1,6 +1,7 @@
 import { useState, type JSX } from "react";
 
 import { api } from "./api";
+import { GateButton } from "./blocked";
 import type { ReleasePin } from "./types";
 import { dateOnly, Dialog, ErrorBox, Field, errorMessage, filled, pollIdle, usePoll, ReadError } from "./ui";
 
@@ -96,9 +97,14 @@ export function ReleasePins(): JSX.Element {
             )}
           </Field>
           <div className="actions">
-            <button type="submit" disabled={busy || !filled(version.trim())}>
+            <GateButton
+              type="submit"
+              disabled={busy}
+              reason={filled(version.trim()) ? undefined : "Enter a release first"}
+            >
               Check release
-            </button>
+            </GateButton>
+            {!filled(version.trim()) && <span className="action-reason">Enter a release first</span>}
           </div>
         </form>
       )}

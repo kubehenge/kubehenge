@@ -450,6 +450,25 @@ const plain = (text: string | undefined): string => (text ?? "").replaceAll("`",
 // stays in the steps.
 const firstSentence = (text: string): string => /^.*?[.!?](?=\s+[A-Z0-9]|$)/su.exec(text)?.[0] ?? text;
 
+/** Copy puts text on the clipboard. */
+export function Copy({ text, label }: { text: string; label: string }): JSX.Element {
+  const [copied, setCopied] = useState(false);
+  const copy = async (): Promise<void> => {
+    await navigator.clipboard.writeText(text);
+    setCopied(true);
+  };
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void copy();
+      }}
+    >
+      {copied ? "Copied" : label}
+    </button>
+  );
+}
+
 function Fault({ p }: { p: Problem }): JSX.Element {
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -485,7 +504,14 @@ function Fault({ p }: { p: Problem }): JSX.Element {
             </div>
           )}
           {filled(p.remedy) && <div className="problem-remedy">{p.remedy}</div>}
-          {p.command !== undefined && <code className="command">{p.command}</code>}
+          {p.command !== undefined && (
+            <>
+              <code className="command">{p.command}</code>
+              <div className="fault-actions">
+                <Copy text={p.command} label="Copy command" />
+              </div>
+            </>
+          )}
           {p.actions !== undefined && <div className="fault-actions">{p.actions}</div>}
         </div>
       )}

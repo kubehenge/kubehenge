@@ -507,7 +507,7 @@ describe("interface certificate", () => {
     expect(screen.getByLabelText("Certificate files")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Remove site.pem" })).toBeDisabled();
     answer.answer({ body: certificate({ fingerprint: fingerprint("CD") }) });
-    await expect(screen.findByRole("button", { name: "Replace" })).resolves.toBeDisabled();
+    await expect(screen.findByRole("button", { name: "Replace" })).resolves.toHaveAttribute("aria-disabled", "true");
     for (const radio of screen.getAllByRole("radio")) {
       expect(radio).toBeEnabled();
     }
@@ -751,6 +751,9 @@ describe("interface certificate", () => {
     await user.type(screen.getByLabelText("Key ID"), "kid-1");
     await user.type(screen.getByLabelText("HMAC key"), "aG1hYw");
     await user.click(screen.getByRole("button", { name: "Use ACME" }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "Use ACME" })).getByRole("button", { name: "Use ACME" }),
+    );
 
     await screen.findByText("Ordering");
     expect(calls.find((c) => c.key === `PUT ${path}/acme`)?.body).toStrictEqual({
@@ -846,6 +849,9 @@ describe("interface certificate", () => {
     await user.type(screen.getByLabelText("Key ID"), "kid-1");
     await user.selectOptions(screen.getByLabelText("ACME server"), "letsencrypt");
     await user.click(screen.getByRole("button", { name: "Use ACME" }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "Use ACME" })).getByRole("button", { name: "Use ACME" }),
+    );
     await waitFor(() =>
       expect(calls.find((c) => c.key === `PUT ${path}/acme`)?.body).toStrictEqual({
         directory: "letsencrypt",

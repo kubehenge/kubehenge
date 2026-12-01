@@ -326,6 +326,14 @@ progress {
   color: var(--dim);
 }
 
+/* In a table row the reason sits under the buttons and wraps. */
+.row-action > .action-reason {
+  display: block;
+  margin-block-start: 4px;
+  font-size: 0.85rem;
+  white-space: normal;
+}
+
 .pad {
   padding: 12px 16px;
 }
@@ -2549,8 +2557,16 @@ fieldset.choices .check:has(+ .info-toggle) {
   color: var(--dim);
 }
 
-.fleet-controls .filter {
+.fleet-controls .filter,
+.filters .filter {
   margin-inline-start: 0;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-block-end: 8px;
 }
 
 .fleet-controls input[type="search"] {
@@ -3172,7 +3188,9 @@ fieldset.choices .check + .info-toggle + .info-text + .hint {
 
 fieldset.choices .check + .info-toggle {
   float: none;
-  margin: 0;
+
+  /* A gap after the info keeps it from reading as part of the next option. */
+  margin: 0 16px 0 0;
   vertical-align: middle;
 }
 
@@ -4446,7 +4464,7 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 }
 
 .fault-cause {
-  flex: 1;
+  flex: 0 1 auto;
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
@@ -4468,7 +4486,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 .fault-button {
   flex: none;
 
-  margin-inline-start: auto;
   padding: 0;
   border: 0;
 

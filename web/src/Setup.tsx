@@ -7,6 +7,7 @@ import { BackupTargets, cleanTargets, targetProblems, targetSummary } from "./Ba
 import { Reason, blockOf, GateButton } from "./blocked";
 import { useFreeAddresses } from "./CreateSteps";
 import { CredentialField } from "./CredentialField";
+import { DiscardDialog, useEditedPrompt } from "./Discard";
 import { FamiliesField } from "./Families";
 import { SameHostWarning } from "./ManagementHealth";
 import { ImportBox, TakeOver } from "./ManagementRecovery";
@@ -2748,6 +2749,8 @@ function SetupWizard({
   const stepsRef = useRef<HTMLElement>(null);
   const headingId = useId();
   useOpenAtTop(step, stepsRef, stepHeadingRef);
+  // Edit settings holds 65 fields, so a tab or a cluster clicked by mistake asks before it drops them.
+  const discard = useEditedPrompt(form, manage);
 
   useEffect(() => {
     async function loadNodes(): Promise<void> {
@@ -2874,6 +2877,7 @@ function SetupWizard({
     setError(undefined);
     try {
       await api.setup(settings(effective), form.passphrase);
+      discard.finish();
       setForm((f) => ({ ...f, passphrase: "" }));
       onStarted();
     } catch (err) {
@@ -3036,6 +3040,7 @@ function SetupWizard({
           setAskingRestore(false);
         }}
       />
+      <DiscardDialog discard={discard} title="Discard changes" />
     </section>
   );
 }

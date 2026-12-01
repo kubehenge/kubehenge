@@ -39,7 +39,7 @@ describe("a fault's step", () => {
 
   it("fetches the Proxmox VE CA in the same command that installs it", () => {
     expect(caFix.command).toBe(
-      "scp root@<node>:/etc/pve/pve-root-ca.pem . && sh install.sh --upgrade --proxmox-ca pve-root-ca.pem",
+      "curl -fsSLO https://github.com/kubehenge/kubehenge/releases/latest/download/install.sh && scp root@<node>:/etc/pve/pve-root-ca.pem . && sh install.sh --upgrade --proxmox-ca pve-root-ca.pem",
     );
   });
 
