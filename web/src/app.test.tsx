@@ -2240,7 +2240,8 @@ describe("create", () => {
     expect(screen.getByLabelText("Gateway")).toHaveValue("");
     expect(screen.getByLabelText("API address")).toHaveValue("");
     // A problem replaces the hint rather than sitting above it.
-    await user.type(screen.getByLabelText("VLAN tag"), "0000");
+    await user.clear(screen.getByLabelText("VLAN tag"));
+    await user.type(screen.getByLabelText("VLAN tag"), "4095");
     expect(screen.getByLabelText("VLAN tag")).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByLabelText("VLAN tag")).not.toHaveAccessibleDescription(/Optional/u);
     await user.clear(screen.getByLabelText("VLAN tag"));
