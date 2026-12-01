@@ -64,14 +64,17 @@ func TestAdmissionAdmitsAFixedVariableWrittenAgain(t *testing.T) {
 func TestFixedVariableLeftUnsetIsTheClassDefault(t *testing.T) {
 	t.Parallel()
 	class := &clusterv1.ClusterClass{Spec: clusterv1.ClusterClassSpec{Variables: []clusterv1.ClusterClassVariable{{
-		Name:   etcdSnapshotsVariable,
-		Schema: clusterv1.VariableSchema{OpenAPIV3Schema: clusterv1.JSONSchemaProps{Type: "object", Default: &apiextensionsv1.JSON{Raw: []byte(`{"enabled":true}`)}}},
+		Name: etcdSnapshotsVariable,
+		Schema: clusterv1.VariableSchema{OpenAPIV3Schema: clusterv1.JSONSchemaProps{
+			Type: "object", Default: &apiextensionsv1.JSON{Raw: []byte(`{"enabled":true}`)},
+			Properties: map[string]clusterv1.JSONSchemaProps{"keep": {Type: "integer", Default: &apiextensionsv1.JSON{Raw: []byte(`14`)}}},
+		}},
 	}}}}
 	old := storedCluster("team-a", "web", "ceph")
-	if errs := validateFixed(old, changedVariable(old, etcdSnapshotsVariable, `{ "enabled": true }`), class); len(errs) > 0 {
+	if errs := validateFixed(old, changedVariable(old, etcdSnapshotsVariable, `{ "enabled": true, "keep": 14 }`), class); len(errs) > 0 {
 		t.Errorf("the class's default stored on a later update was refused: %v", errs)
 	}
-	if errs := validateFixed(old, changedVariable(old, etcdSnapshotsVariable, `{"enabled":false}`), class); len(errs) == 0 {
+	if errs := validateFixed(old, changedVariable(old, etcdSnapshotsVariable, `{"enabled":true,"keep":3}`), class); len(errs) == 0 {
 		t.Error("a value other than the class's default, set on a cluster that had none, was admitted")
 	}
 }

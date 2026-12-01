@@ -49,19 +49,48 @@ func validateFixed(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) fie
 	return errs
 }
 
-// fixedValue is a cluster's value of the variable, or the class's default where the cluster sets none.
+// fixedValue is a cluster's value of the variable with the class's defaults filled in, as the API
+// server stores them once Cluster API has passed the class.
 func fixedValue(c *clusterv1.Cluster, class *clusterv1.ClusterClass, name string) (any, bool, error) {
 	v, set, err := optionalVariable[any](c, name)
-	if err != nil || set || class == nil {
+	if err != nil || class == nil {
 		return v, set, err
 	}
 	i := slices.IndexFunc(class.Spec.Variables, func(cv clusterv1.ClusterClassVariable) bool { return cv.Name == name })
-	if i < 0 || class.Spec.Variables[i].Schema.OpenAPIV3Schema.Default == nil {
-		return nil, false, nil
+	if i < 0 {
+		return v, set, nil
 	}
-	var d any
-	if err := json.Unmarshal(class.Spec.Variables[i].Schema.OpenAPIV3Schema.Default.Raw, &d); err != nil {
-		return nil, false, fmt.Errorf("class %s: default of %s: %w", class.Name, name, err)
+	s := &class.Spec.Variables[i].Schema.OpenAPIV3Schema
+	if !set && s.Default != nil {
+		if err := json.Unmarshal(s.Default.Raw, &v); err != nil {
+			return nil, false, fmt.Errorf("class %s: default of %s: %w", class.Name, name, err)
+		}
+		set = true
 	}
-	return d, true, nil
+	if err := fillDefaults(v, s); err != nil {
+		return nil, false, fmt.Errorf("class %s: defaults of %s: %w", class.Name, name, err)
+	}
+	return v, set, nil
+}
+
+// fillDefaults sets the default of each property an object leaves out, all the way down.
+func fillDefaults(v any, s *clusterv1.JSONSchemaProps) error {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil
+	}
+	for name := range s.Properties {
+		p := s.Properties[name]
+		if _, set := m[name]; !set && p.Default != nil {
+			var d any
+			if err := json.Unmarshal(p.Default.Raw, &d); err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+			m[name] = d
+		}
+		if err := fillDefaults(m[name], &p); err != nil {
+			return err
+		}
+	}
+	return nil
 }
