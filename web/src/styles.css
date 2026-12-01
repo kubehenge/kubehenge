@@ -1035,11 +1035,6 @@ button.go {
 
     clip-path: inset(50%);
   }
-
-  /* Every view stays in sight: a phone's width wraps the tabs to a second row, never cuts them. */
-  .views {
-    flex-wrap: wrap;
-  }
 }
 
 /* State: an icon of its own shape for each, so none relies on colour alone. */
@@ -1441,6 +1436,11 @@ button.go {
 @media (width < 900px) {
   .views a {
     margin-block-end: 0;
+  }
+
+  /* Every view stays in sight: a narrow width wraps the tabs to a second row, never cuts them. */
+  .views {
+    flex-wrap: wrap;
   }
 }
 

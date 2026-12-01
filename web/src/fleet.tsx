@@ -504,7 +504,7 @@ export function ClusterStatus({
   return fleet?.stale === true || fleet?.healthRead.stale === true ? (
     <>
       {badge}
-      <span className="hint-warning stale-mark" title="The last read failed. This is the last answer.">
+      <span className="hint-warning stale-mark" title="Last read failed">
         Stale
       </span>
     </>
