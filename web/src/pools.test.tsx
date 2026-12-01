@@ -227,7 +227,7 @@ describe("the pools", () => {
     await user.clear(memory);
     await user.type(memory, "2");
     expect(memory).toHaveAccessibleDescription(/At least 4 GiB of memory/u);
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.clear(memory);
     await user.type(memory, "16");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
@@ -279,7 +279,7 @@ describe("the pools", () => {
     const dialog = screen.getByRole("dialog", { name: "Add pool to web" });
     await user.type(within(dialog).getByLabelText("Name"), "workers");
     expect(within(dialog).getByLabelText("Name")).toHaveAccessibleDescription("workers is the default pool's name");
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     expect(calls.filter((c) => c.key.startsWith("PATCH"))).toStrictEqual([]);
   });
 
@@ -293,7 +293,7 @@ describe("the pools", () => {
     const key = within(label).getByLabelText("Key");
     await user.type(within(label).getByLabelText("Value"), "x");
     expect(key).not.toHaveAccessibleDescription(/Enter a key/u);
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.click(key);
     await user.tab();
     expect(key).toHaveAccessibleDescription("Enter a key");
@@ -345,7 +345,7 @@ describe("the pools", () => {
     await user.clear(workers);
     await user.type(workers, "9");
     expect(workers).toHaveAccessibleDescription(/Needs \d+ node addresses, but there are 4/u);
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("refuse a name the server would", () => {

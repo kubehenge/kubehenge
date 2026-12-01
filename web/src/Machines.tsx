@@ -25,6 +25,12 @@ import {
   Toast,
 } from "./ui";
 
+// allowedOf is the nodes a cluster may use, none when it is not limited to some.
+function allowedOf(c: Cluster): string[] {
+  const v = c.variables["allowedNodes"];
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+}
+
 // A link to one machine, as from what the cluster's health found, brings its row into view.
 function intoView(row: HTMLTableRowElement | null): void {
   row?.scrollIntoView({ block: "center" });
@@ -358,11 +364,13 @@ interface Host {
 // A node the appliance cannot reach is up, and so are the machines on it.
 const down = (h: Host): boolean => h.online === false && !filled(h.fault);
 
-// hosts are the Proxmox VE nodes with the cluster's machines on them, then the others the user
-// sees, empty, as places a new machine may go. Machines whose node the user may not see last.
-function hosts(machines: Machine[], nodes: PveNode[] | undefined): Host[] {
+// hosts are the Proxmox VE nodes with the cluster's machines on them, then the ones it may use
+// that are empty. Other nodes are no part of it. Machines whose node the user may not see last.
+function hosts(machines: Machine[], nodes: PveNode[] | undefined, allowed: string[]): Host[] {
   const byName = new Map<string, Host>();
-  for (const n of nodes ?? []) {
+  for (const n of (nodes ?? []).filter(
+    (x) => allowed.includes(x.node) || machines.some((m) => m.proxmoxNode === x.node),
+  )) {
     byName.set(n.node, { name: n.node, online: n.online, fault: unreachable(n) ? n.fault : undefined, machines: [] });
   }
   for (const m of machines) {
@@ -418,7 +426,7 @@ export function Placement({ cluster: c, failed = false }: { cluster: Cluster; fa
   // Until the cluster's machines and the nodes are read, no node is known to be empty. Without the
   // nodes, only those running the machines show.
   const nodesPending = nodes === undefined && nodesRead.error === undefined;
-  const list = c.machines === undefined || nodesPending ? [] : hosts(machines, nodes);
+  const list = c.machines === undefined || nodesPending ? [] : hosts(machines, nodes, allowedOf(c));
   let unread: JSX.Element | null = null;
   if (c.machines === undefined) {
     unread = failed ? <p className="muted">Unknown</p> : <Skeleton rows={3} shape="tiles" />;

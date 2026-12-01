@@ -734,12 +734,15 @@ button.go {
   white-space: nowrap;
 }
 
-/* A rail's name wraps rather than being cut, so names that differ at the end stay apart. */
+/* A rail's name stays on one line, cut with an ellipsis. The link's text and the title keep the full name. */
 .rail-name {
+  overflow: hidden;
+
   font-family: var(--mono);
   font-size: 13px;
   font-weight: 600;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rail-name .ns {
@@ -1816,7 +1819,8 @@ h4.subsection {
   background: var(--surface);
 }
 
-.object-view > * + * {
+/* A dialog is centred by the browser, so it keeps its own margins. */
+.object-view > * + *:not(dialog) {
   margin-block-start: 16px;
 }
 
@@ -2301,12 +2305,19 @@ fieldset.choices .check:has(+ .info-toggle) {
 /* A long name wraps rather than being cut, so names that differ at the end stay apart. */
 .fleet-name > span {
   display: block;
-  max-inline-size: 30ch;
+  max-inline-size: 34ch;
   overflow-wrap: anywhere;
 }
 
 .fleet-table td.fleet-name {
   min-inline-size: 16ch;
+}
+
+/* With room, a long name keeps a column of its own and wraps in two lines, not at every hyphen. */
+@container fleet (width >= 1000px) {
+  .fleet-table td.fleet-name {
+    min-inline-size: 26ch;
+  }
 }
 
 .hint,
@@ -3190,13 +3201,6 @@ fieldset.choices .check:has(+ .info-toggle) {
   margin-block: 12px;
 }
 
-.risks {
-  margin: -4px 0 12px 24px;
-  padding: 0;
-  color: var(--dim);
-  list-style: none;
-}
-
 .preflight > div {
   display: contents;
 }
@@ -3446,7 +3450,9 @@ fieldset.choices legend {
   padding: 0;
 }
 
-/* A box's legend sits inside its border. Without a box it starts where the card's fields do. */
+/* A box's legend sits inside its border. Without a box it starts where the fields' labels do. */
+.group.bare > legend,
+.flat > fieldset.group > legend,
 .addon-card > fieldset.group > legend {
   padding: 0;
 }
@@ -3683,6 +3689,13 @@ details.advanced {
   min-inline-size: 0;
   margin: 0;
   padding: 0;
+  border: none;
+}
+
+/* A group inside a dialog's own box is a plain section of it. */
+.flat > fieldset.group {
+  margin-inline: 0;
+  padding-inline: 0;
   border: none;
 }
 
@@ -3930,6 +3943,12 @@ form.box > *,
 .wizard {
   max-inline-size: var(--form-width);
   padding: 14px 16px;
+}
+
+/* The first-run page's cards sit in the middle of the frame. */
+.shell-setup .panel,
+.panel.setup-import {
+  margin-inline: auto;
 }
 
 /* The first-run page closes its frame round the wizard. Every page in the console fills the frame. */
@@ -4815,7 +4834,8 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   font-variant-numeric: tabular-nums;
 }
 
-output.notice.behind {
+output.notice.behind,
+output.notice.callout {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 16px;

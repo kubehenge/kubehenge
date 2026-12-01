@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState, type JSX, type ReactNode } from "react";
 
 import { api } from "./api";
-import { GateButton, Submit } from "./blocked";
+import { Submit } from "./blocked";
 import { autoscales, controlPlaneSizes, mostWorkers, variable } from "./create-form";
 import type { StepProps } from "./CreateSteps";
 import { addressCount, whole } from "./network";
@@ -648,14 +648,9 @@ export function ScaleDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <GateButton
-            type="submit"
-            className="primary"
-            disabled={busy}
-            reason={submitReason(Object.keys(invalid).length > 0, changed)}
-          >
+          <Submit busy={busy} problem={submitReason(Object.keys(invalid).length > 0, changed) ?? false}>
             {stageLabel}
-          </GateButton>
+          </Submit>
         </>
       }
     >

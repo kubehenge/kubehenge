@@ -986,14 +986,25 @@ export function ReadSection<T>({
   );
 }
 
-/** ErrorText is an error's message as a sentence, with its reference set apart under it. */
+// Errors of the cluster's own components that are known, with what to say instead of their raw text.
+const knownErrors: [RegExp, string][] = [
+  [/^etcdserver: request timed out/iu, "The cluster's database is slow to answer. Try again in a moment."],
+];
+
+/** ErrorText is an error's message as a sentence, with its reference set apart under it. A known error says it in our words, the raw text behind it. */
 export function ErrorText({ message }: { message: string }): JSX.Element {
   const at = message.lastIndexOf(referenceMark);
   const text = at === -1 ? message : message.slice(0, at);
   const reference = at === -1 ? "" : message.slice(at + referenceMark.length);
+  const known = knownErrors.find(([pattern]) => pattern.test(text.trim()))?.[1];
   return (
     <>
-      <Said text={sentence(text)} />
+      <Said text={known ?? sentence(text)} />
+      {known !== undefined && (
+        <small className="reference">
+          Detail: <span className="id">{text.trim()}</span>
+        </small>
+      )}
       {reference !== "" && (
         <small className="reference">
           Reference: <span className="id">{reference}</span>

@@ -565,7 +565,7 @@ describe("clusters", () => {
     expect(dialog.getByText("None spare. Choose fewer nodes.")).toBeInTheDocument();
     await waitFor(() => expect(dialog.getByText("2 problems")).toBeInTheDocument());
     expect(dialog.getByRole("link", { name: "Health" })).toHaveAttribute("href", "/clusters/default/web/health");
-    expect(dialog.getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("warns of removed APIs and fail-closed webhooks in the upgrade dialog, and still upgrades", async () => {

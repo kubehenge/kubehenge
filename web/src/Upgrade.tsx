@@ -519,39 +519,21 @@ export function Accept({
   required,
   accepted,
   onChange,
-  risks,
 }: {
   required: boolean;
   accepted: boolean;
   onChange: (accepted: boolean) => void;
-  /** What is accepted, one line each. */
-  risks?: string[];
 }): JSX.Element | null {
   if (!required) {
     return null;
   }
   return (
-    <>
-      <label className="accept">
-        <input type="checkbox" checked={accepted} onChange={(e) => onChange(e.target.checked)} />
-        Accept the risks
-      </label>
-      {risks !== undefined && risks.length > 0 && (
-        <ul className="risks" aria-label="Risks">
-          {risks.map((r) => (
-            <li key={r}>{r}</li>
-          ))}
-        </ul>
-      )}
-    </>
+    <label className="accept">
+      <input type="checkbox" checked={accepted} onChange={(e) => onChange(e.target.checked)} />
+      Accept the risks
+    </label>
   );
 }
-
-/** risksOf names what ticking Accept accepts: each check that found a problem. */
-export const risksOf = (checks: Check[]): string[] =>
-  checks
-    .filter((ch) => (ch.state === "warning" || ch.state === "error") && ch.blocking !== true)
-    .map((ch) => `${ch.what}: ${ch.text}`);
 
 /** ScaleChecks is the Scale dialog's list, the same checks Review plan makes of the cluster as scaled. */
 export function ScaleChecks({

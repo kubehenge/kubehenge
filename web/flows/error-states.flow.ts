@@ -122,11 +122,11 @@ test("edge shows an upgrade under way", async ({ page }) => {
   ).toHaveCount(1);
 });
 
-test("web spreads its control planes over three nodes and shows a node that is not reachable", async ({ page }) => {
+test("web shows only the nodes it uses, not another cluster's node that is not reachable", async ({ page }) => {
   await page.goto("/clusters/clusters/web");
   await expect(page.getByText("1 control plane, 2 workers")).toBeVisible();
   await expect(page.getByText(/control-plane machines, so losing it/u)).toHaveCount(0);
-  await expect(page.getByText("HTTP 596: certificate verify failed")).toBeVisible();
+  await expect(page.getByText("HTTP 596: certificate verify failed")).toHaveCount(0);
 });
 
 test("payments shows backups that are off and no etcd snapshot taken yet", async ({ page }) => {

@@ -1,6 +1,6 @@
 import { useState, type JSX } from "react";
 
-import { blockOf, GateButton, Reason } from "./blocked";
+import { blockOf, GateButton, Reason, Submit } from "./blocked";
 import { machineMinimums } from "./create-form";
 import { MachineFields, sizeOf } from "./MachineFields";
 import { whole } from "./network";
@@ -88,9 +88,9 @@ export function AddPoolDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <GateButton type="submit" className="primary" disabled={busy || !ready || blank} reason={off}>
+          <Submit busy={busy} problem={off ?? !ready}>
             {stageLabel}
-          </GateButton>
+          </Submit>
         </>
       }
     >

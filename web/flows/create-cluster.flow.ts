@@ -94,7 +94,7 @@ test("creates a cluster through each step to the confirmation", async ({ page })
   expect(await written(dryRun)).toEqual(freshCluster);
 
   const summary = page.locator(".wizard-body");
-  await expect(summary.getByText("Valid. Some parts do not run", { exact: true })).toBeVisible();
+  await expect(summary.getByText("Incomplete: key missing", { exact: true })).toBeVisible();
   for (const [label, value] of [
     ["Name", "fresh"],
     ["Distribution", "k3s"],

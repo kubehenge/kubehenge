@@ -244,7 +244,7 @@ function Shell({
   const page = (
     <>
       {upgradedTo !== undefined && (
-        <output className="notice">
+        <output className="notice callout">
           Kubehenge upgraded to {upgradedTo}.{" "}
           <button type="button" onClick={() => window.location.reload()}>
             Reload

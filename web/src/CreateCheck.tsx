@@ -84,7 +84,7 @@ function serverCheck(read: CheckRead | undefined, waits: boolean): Check {
     return { what: "Settings", state: "error", text: read.error ?? "Refused" };
   }
   return waits
-    ? { what: "Settings", state: "warning", text: "Valid. Some parts do not run" }
+    ? { what: "Settings", state: "warning", text: "Incomplete: key missing" }
     : { what: "Settings", state: "ok", text: "Valid" };
 }
 

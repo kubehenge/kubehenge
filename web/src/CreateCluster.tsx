@@ -288,6 +288,14 @@ function CreateButton({
 // is, the box starts off, since registering then asks for a Rancher the user may not have, until ticked.
 const registers = (on: boolean, seen: boolean, chosen: boolean): boolean => on && (seen || chosen);
 
+// firstToFill says which step to fill in while a step before the last is incomplete: the tabs after it are off.
+function FillFirst({ form, cls }: { form: Form; cls: ClusterClass | undefined }): JSX.Element | null {
+  const first = steps.findIndex((p) => problems(p, form, cls).length > 0);
+  return first === -1 || first >= steps.length - 1 ? null : (
+    <p className="action-reason">{`Fill in ${steps[first]} first`}</p>
+  );
+}
+
 export function CreateCluster({
   canTrust,
   namespaces,
@@ -551,6 +559,7 @@ export function CreateCluster({
   const createLabel = createLabelOf(room);
   const refused = Object.keys(capacityProblems("Machines", form, { nodes, storages: usableStorages })).length > 0;
   const shown = (k: FieldKey): string | undefined => (attempted.has(step) || touched.has(k) ? byField[k] : undefined);
+  // The tabs after the first incomplete step are off, and say which step to fill in.
   const wizardRef = useRef<HTMLDivElement>(null);
   const stepsRef = useRef<HTMLElement>(null);
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -662,6 +671,7 @@ export function CreateCluster({
             </button>
           ))}
         </nav>
+        <FillFirst form={form} cls={cls} />
         <h3 ref={stepHeadingRef} tabIndex={-1} className="visually-hidden">
           {step}
         </h3>
