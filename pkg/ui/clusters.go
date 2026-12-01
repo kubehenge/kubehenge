@@ -664,21 +664,22 @@ func needsMachines(c *clusterv1.Cluster) bool {
 // fillControlPlane completes v from the cluster's control-plane Machines, which Cluster API gives
 // Ready and Available for every provider: a figure the control plane leaves out is counted from
 // them, and the Unknown of ControlPlaneMachinesUpToDate that only says no Machine reports UpToDate
-// is left out.
+// is left out. A provider whose Machines report no UpToDate keeps to the older contract, for which
+// Cluster API writes 0 available rather than leaving the figure out, so all three are counted.
 func fillControlPlane(c *clusterv1.Cluster, v *clusterView, machines []clusterv1.Machine) {
 	cp := c.Status.ControlPlane
 	counted := countControlPlane(c.Spec.Topology.Version, machines)
-	ready, available, upToDate := counted.Ready, counted.Available, counted.UpToDate
-	if cp == nil || cp.ReadyReplicas == nil {
-		v.ControlPlane.Ready = ready
+	unreported := unreportedUpToDate(c, machines)
+	if unreported || cp == nil || cp.ReadyReplicas == nil {
+		v.ControlPlane.Ready = counted.Ready
 	}
-	if cp == nil || cp.AvailableReplicas == nil {
-		v.ControlPlane.Available = available
+	if unreported || cp == nil || cp.AvailableReplicas == nil {
+		v.ControlPlane.Available = counted.Available
 	}
-	if cp == nil || cp.UpToDateReplicas == nil {
-		v.ControlPlane.UpToDate = upToDate
+	if unreported || cp == nil || cp.UpToDateReplicas == nil {
+		v.ControlPlane.UpToDate = counted.UpToDate
 	}
-	if unreportedUpToDate(c, machines) {
+	if unreported {
 		v.Conditions = slices.DeleteFunc(v.Conditions, func(x conditionView) bool {
 			return x.Type == clusterv1.ClusterControlPlaneMachinesUpToDateCondition
 		})

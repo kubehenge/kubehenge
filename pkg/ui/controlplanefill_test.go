@@ -24,7 +24,10 @@ func cond(t string, s metav1.ConditionStatus) metav1.Condition {
 func k3sCluster() *clusterv1.Cluster {
 	c := &clusterv1.Cluster{}
 	c.Spec.Topology.Version = "v1.37.2+k3s1"
-	c.Status.ControlPlane = &clusterv1.ClusterControlPlaneStatus{DesiredReplicas: ptr.To[int32](1), ReadyReplicas: ptr.To[int32](1)}
+	// What Cluster API writes for a provider on the older contract: 0 available, as seen on k3s.
+	c.Status.ControlPlane = &clusterv1.ClusterControlPlaneStatus{
+		DesiredReplicas: ptr.To[int32](1), ReadyReplicas: ptr.To[int32](1), AvailableReplicas: ptr.To[int32](0),
+	}
 	c.Status.Conditions = []metav1.Condition{
 		cond(clusterv1.ClusterControlPlaneMachinesUpToDateCondition, metav1.ConditionUnknown),
 		cond(clusterv1.ClusterAvailableCondition, metav1.ConditionTrue),
@@ -83,8 +86,8 @@ func TestFillControlPlaneKeepsAReportingControlPlane(t *testing.T) {
 		DesiredReplicas: ptr.To[int32](3), ReadyReplicas: ptr.To[int32](2), AvailableReplicas: ptr.To[int32](2), UpToDateReplicas: ptr.To[int32](1),
 	}
 	v := viewOfCluster(c)
-	machines := []clusterv1.Machine{cpMachine("v1.37.2+k3s1",
-		cond(clusterv1.MachineReadyCondition, metav1.ConditionTrue), cond(clusterv1.MachineAvailableCondition, metav1.ConditionTrue))}
+	machines := []clusterv1.Machine{cpMachine("v1.37.2+k3s1", cond(clusterv1.MachineReadyCondition, metav1.ConditionTrue),
+		cond(clusterv1.MachineAvailableCondition, metav1.ConditionTrue), cond(clusterv1.MachineUpToDateCondition, metav1.ConditionTrue))}
 	fillControlPlane(c, &v, machines)
 	if got := v.ControlPlane; got.Ready != 2 || got.Available != 2 || got.UpToDate != 1 {
 		t.Fatalf("control plane = %+v, want its own 2, 2 and 1", got)
