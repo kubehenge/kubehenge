@@ -182,7 +182,7 @@ button[data-reason]:is(:hover, :focus-visible)::after {
   inset-inline-end: var(--tip-end, 0);
 
   inline-size: max-content;
-  max-inline-size: min(22rem, calc(100vw - 16px));
+  max-inline-size: min(22rem, calc(100vi - 16px));
   padding: 4px 8px;
   border: 1px solid var(--line-strong);
   border-radius: 4px;
@@ -1708,6 +1708,12 @@ h4.subsection {
   border-block-end: none;
 }
 
+/* Side by side, the boxes have no rule between them and under them, which the first one's would leave
+   as a stray line under half the card. */
+.appliance-grid > .box {
+  border-block-end: none;
+}
+
 .object-view > .box:last-child {
   border-block-end: 1px solid var(--line);
 }
@@ -3168,12 +3174,6 @@ button.info-toggle[aria-expanded="true"] {
 }
 
 /* Both access boxes start on one line: the title row has one height whether or not it holds an info mark. */
-/* Side by side, the boxes have no rule between them and under them, which the first one's would leave
-   as a stray line under half the card. */
-.appliance-grid > .box {
-  border-block-end: none;
-}
-
 .appliance-grid h3 {
   display: flex;
   align-items: center;
@@ -3270,10 +3270,6 @@ fieldset.choices .check + .info-toggle {
   vertical-align: middle;
 }
 
-fieldset.choices .check + .info-toggle + .info-text {
-  margin: 0 0 8px calc(13px + 8px);
-}
-
 /* An option and its help wrap together, never leaving the help alone on a line. */
 fieldset.choices .choice {
   display: inline-flex;
@@ -3283,6 +3279,10 @@ fieldset.choices .choice {
 
 fieldset.choices .choice .info-text {
   flex-basis: 100%;
+}
+
+fieldset.choices .check + .info-toggle + .info-text {
+  margin: 0 0 8px calc(13px + 8px);
 }
 
 fieldset.choices {
