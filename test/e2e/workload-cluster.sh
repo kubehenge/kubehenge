@@ -871,6 +871,29 @@ cluster_condition() {
 }
 until_true 300 "KubehengeReady True" cluster_condition KubehengeReady True Reconciled
 until_true 600 "MachinesStalled False, settled" cluster_condition MachinesStalled False Settled
+# cluster_rolled: whether the Cluster rolls, scales and remediates nothing, its control plane and workers
+# run as many up-to-date, ready replicas as they want, and every Machine is Ready, and that has held for
+# roll_stable seconds. The roll may begin a little after the step before it returns, so a moment of
+# calm alone is not enough.
+roll_stable=60 rolled_since=
+cluster_rolled() {
+    rolled_json=$(kubectl -n "${ns}" get "cluster/${name}" -o json) || return 1
+    rolled_machines=$(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name}" -o json) || return 1
+    seen=$(printf '%s' "${rolled_json}" | jq -r '
+        ([.status.conditions[]? | select(.type | IN("RollingOut", "ScalingUp", "ScalingDown", "Remediating")) | select(.status == "True") | .type] | join(" ")) as $busy |
+        "control plane \(.status.controlPlane.upToDateReplicas // 0)/\(.status.controlPlane.readyReplicas // 0)/\(.status.controlPlane.desiredReplicas // 0), workers \(.status.workers.upToDateReplicas // 0)/\(.status.workers.readyReplicas // 0)/\(.status.workers.desiredReplicas // 0) up to date/ready/desired; busy: \($busy)"')
+    if printf '%s' "${rolled_json}" | jq -e '
+        ([.status.conditions[]? | select(.type | IN("RollingOut", "ScalingUp", "ScalingDown", "Remediating")) | select(.status == "True")] | length == 0) and
+        all(.status.controlPlane, .status.workers; (.desiredReplicas // 0) > 0 and .upToDateReplicas == .desiredReplicas and .readyReplicas == .desiredReplicas)' > /dev/null &&
+        printf '%s' "${rolled_machines}" | jq -e '(.items | length > 0) and all(.items[]; any(.status.conditions[]?; .type == "Ready" and .status == "True"))' > /dev/null; then
+        rolled_now=$(date +%s)
+        [ -n "${rolled_since}" ] || rolled_since=${rolled_now}
+        [ $((rolled_now - rolled_since)) -ge "${roll_stable}" ]
+    else
+        rolled_since=
+        return 1
+    fi
+}
 kubectl -n "${ns}" get "cluster/${name}" -o json |
     jq -r '.status.conditions[] | select(.type == "KubehengeReady" or .type == "MachinesStalled") | "\(.type) \(.status) \(.reason)"'
 
@@ -887,6 +910,11 @@ if [ -n "${KUBEHENGE_E2E_MANAGEMENT_DIR:-}" ]; then
     step "the cluster is reconciled after the management cluster's upgrade"
     until_true 300 "KubehengeReady True" cluster_condition KubehengeReady True Reconciled
     until_true 600 "MachinesStalled False, settled" cluster_condition MachinesStalled False Settled
+    step "the cluster's machines rolled out to the upgraded providers' templates, and stable"
+    # The upgraded Cluster API computes the machine templates afresh and rotates those that differ,
+    # which replaces the machines one at a time. Later steps need the nodes that stay.
+    until_true 1500 "nothing rolling out, every machine up to date and Ready for ${roll_stable}s" cluster_rolled
+    echo "rolled out: ${seen}"
 fi
 
 step "every machine's boot log, read by the controller as the interface asks for it"
