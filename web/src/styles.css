@@ -1269,6 +1269,7 @@ button.go {
   flex-wrap: wrap;
   gap: 4px 12px;
   align-items: center;
+
   font-size: 20px;
 }
 
@@ -1296,10 +1297,11 @@ button.go {
 .page-actions {
   display: flex;
   flex: 0 1 auto;
-  min-inline-size: 0;
   flex-wrap: wrap;
   gap: 6px;
   align-items: center;
+
+  min-inline-size: 0;
 }
 
 /* The menu's button names it and shows that it opens. Its items group by what they do. */
@@ -1399,6 +1401,11 @@ button.go {
 
 .toast-dismiss {
   margin-inline-start: auto;
+}
+
+/* A failed action's panel takes a line of its own under the buttons. */
+.page-actions > .toast {
+  flex: 1 0 100%;
 }
 
 .page-note {
