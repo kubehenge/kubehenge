@@ -4,7 +4,7 @@ import { api } from "./api";
 import { clusterPath } from "./cluster-paths";
 import { useClusterLabel, useFleet } from "./fleet";
 import { Link } from "./router";
-import { TryAgain } from "./RunAgain";
+import { askOf, startOf, TryAgain } from "./RunAgain";
 import { runPath, runTitle, runView } from "./Runs";
 import type { HealthEvent, Job, RunInfo, RunStep } from "./types";
 import {
@@ -109,9 +109,25 @@ export function RunPage({ id }: { id: string }): JSX.Element {
       </div>
       <ErrorBox message={retryError} />
       <PinnedError run={run} />
+      <HalfDone run={run} />
       <RunSteps run={run} />
       <RunLog run={run} />
     </section>
+  );
+}
+
+// HalfDone says how far a failed run got, and what Try again does with it.
+function HalfDone({ run }: { run: RunInfo }): JSX.Element | null {
+  const cluster = useFleet()?.clusters?.find((c) => c.namespace === run.namespace && c.name === run.cluster);
+  if (run.state !== "failed" || run.steps === undefined || run.steps.length === 0) {
+    return null;
+  }
+  const done = run.steps.filter((s) => s.state === "done").length;
+  const again = startOf(run) !== undefined || askOf(run, cluster) !== undefined;
+  return (
+    <p className="muted">
+      {done} of {run.steps.length} steps done.{again && " Try again runs every step again."}
+    </p>
   );
 }
 

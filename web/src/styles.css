@@ -18,8 +18,8 @@
   --accent-text: light-dark(#fff, #062019);
   --selected: light-dark(#e1efec, #1d2a27);
   --hover: light-dark(#edf3f1, #1a2220);
-  --ok: light-dark(#1e7d4b, #5cc08c);
-  --warning: light-dark(#956200, #e4b04c);
+  --ok: light-dark(#1b7546, #5cc08c);
+  --warning: light-dark(#8d5d00, #e4b04c);
   --error: light-dark(#c0392b, #f0725f);
   --run: light-dark(#2c5fc2, #82acf4);
   --danger: light-dark(#c0392b, #f0725f);
@@ -787,7 +787,6 @@ button.go {
 }
 
 .rail-stale .rail-group {
-  opacity: 0.55;
   filter: grayscale(1);
 }
 
@@ -925,8 +924,40 @@ button.go {
 
 /* A phone keeps the logo and the count. The words stay for screen readers. */
 @media (width < 600px) {
+  /* The pages take a row of their own, so the bar holds every control without scrolling at 320 wide. */
+  :root {
+    --top: 84px;
+  }
+
   .topbar {
-    gap: 10px;
+    overflow-x: visible;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    align-content: center;
+
+    padding-block: 4px;
+  }
+
+  .topbar .nav {
+    flex-basis: 100%;
+    order: 10;
+  }
+
+  .brand {
+    inline-size: auto;
+  }
+
+  .topbar .spacer {
+    flex: 1;
+  }
+
+  /* The management mark keeps its icon, which has a shape for each state. The state's word stays for screen readers. */
+  .mgmt-mark .status {
+    font-size: 0;
+  }
+
+  .mgmt-mark .status::before {
+    margin-block-start: 0;
   }
 
   .brand-name,
@@ -946,8 +977,13 @@ button.go {
 
 @media (width < 400px) {
   .topbar {
-    gap: 6px;
-    padding: 0 8px;
+    gap: 4px 6px;
+    padding: 4px 8px;
+  }
+
+  /* The demo strip under the bar says the same, and the bar has no room for both. */
+  .topbar .demo-mark {
+    display: none;
   }
 
   .nav a {
@@ -4136,8 +4172,9 @@ details.advanced > summary {
   box-shadow: var(--shadow);
 }
 
-.palette input:focus {
-  outline: none;
+.palette input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 /* The fixed-value look of the controls above, placed after the palette's field so its rule, of lower specificity, cannot come after this one. */
@@ -4246,7 +4283,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 .status-kept,
 .management-health-stale .summary,
 .management-health-stale .health-short {
-  opacity: 0.55;
   filter: grayscale(1);
 }
 
@@ -4761,12 +4797,14 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   text-align: end;
 }
 
-@media (width < 700px) {
+/* Beside the rail the columns no longer fit: each row stacks, and the cause wraps on a line of its own. */
+@media (width < 1000px) {
   .fault-line {
     flex-wrap: wrap;
   }
 
-  .fault-line > :first-child {
+  .fault-line > :first-child,
+  .fault-cause {
     flex-basis: 100%;
   }
 }

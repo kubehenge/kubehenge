@@ -25,13 +25,11 @@ function unnamed(container: HTMLElement): string[] {
 }
 
 // Rules switched off, each because it cannot work in the test DOM. Every other rule runs, the
-// best-practice and experimental ones included.
+// best-practice and experimental ones included. happy-dom paints no colours and lays out no boxes,
+// so `color-contrast` and `target-size` find little here: the screenshots are checked in a browser.
 const unavailable: Record<string, string> = {
-  // Needs real layout and painted colours, which happy-dom does not compute.
-  "color-contrast": "needs rendered colours and layout",
-  "color-contrast-enhanced": "needs rendered colours and layout",
-  // Every box is 0 by 0 here, so it passes every target while it builds a grid of the whole page.
-  "target-size": "needs layout",
+  // The enhanced level (7:1) is beyond the AA the interface keeps to.
+  "color-contrast-enhanced": "needs AAA, which the interface does not keep to",
 };
 
 // Rules axe leaves off by default (experimental ones) are switched on too.

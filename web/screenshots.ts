@@ -8,7 +8,7 @@
 //
 // The window, the colour scheme and both clocks are fixed, so a run gives the same images as the
 // one before unless the interface or the demo changed.
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -25,6 +25,24 @@ interface Shot {
   clip?: { x: number; y: number; width: number; height: number };
 }
 
+// A screenshot kept as WebP is far smaller than the PNG the browser writes. It is re-encoded in
+// an empty page, as the interface's own page forbids fetching a data address.
+async function toWebp(page: Page, png: Buffer): Promise<Buffer> {
+  const encoded = await page.evaluate(async (data) => {
+    const response = await fetch(`data:image/png;base64,${data}`);
+    const image = await createImageBitmap(await response.blob());
+    const canvas = new OffscreenCanvas(image.width, image.height);
+    canvas.getContext("2d")?.drawImage(image, 0, 0);
+    const blob = await canvas.convertToBlob({ type: "image/webp", quality: 0.92 });
+    let binary = "";
+    for (const byte of new Uint8Array(await blob.arrayBuffer())) {
+      binary += String.fromCodePoint(byte);
+    }
+    return btoa(binary);
+  }, png.toString("base64"));
+  return Buffer.from(encoded, "base64");
+}
+
 const settle = 1500;
 const readyDeadline = 15_000;
 
@@ -33,10 +51,10 @@ const shots: Shot[] = [
   { file: "create-cluster.png", path: "/clusters/new", ready: "Name" },
   { file: "cluster.png", path: "/clusters/clusters/web", ready: "web" },
   { file: "machines.png", path: "/clusters/clusters/web/machines", ready: "web" },
-  { file: "health.png", path: "/clusters/clusters/payments/health", ready: "payments" },
+  { file: "health.webp", path: "/clusters/clusters/payments/health", ready: "payments" },
   { file: "backups.png", path: "/clusters/clusters/web/backups", ready: "before-ingress-change" },
   { file: "options.png", path: "/clusters/clusters/web/options", ready: "web" },
-  { file: "run.png", path: "/runs/change/clusters/edge", ready: "Change Kubernetes version" },
+  { file: "run.png", path: "/runs/change/clusters/edge", ready: "Replace workers" },
   {
     file: "sign-in.png",
     path: "/",
@@ -293,6 +311,7 @@ try {
     timezoneId: "UTC",
   });
   const page = await context.newPage();
+  const blank = await context.newPage();
   await page.clock.setFixedTime(new Date(demoTime));
   for (const state of mode === "states" ? states : []) {
     let answered = false;
@@ -361,12 +380,12 @@ try {
     // The polls that follow the first reads fill in the last figures, such as the VMs' load.
     await page.waitForTimeout(settle);
     await page.evaluate(async () => document.fonts.ready);
-    await page.screenshot({
-      path: join(out, shot.file),
+    const image = await page.screenshot({
       animations: "disabled",
       caret: "hide",
       ...(shot.clip === undefined ? {} : { clip: shot.clip }),
     });
+    writeFileSync(join(out, shot.file), shot.file.endsWith(".webp") ? await toWebp(blank, image) : image);
     console.log(`wrote ${shot.file}`);
   }
 } finally {

@@ -521,6 +521,10 @@ describe("the console", () => {
           started: minutesAgo(9),
           finished: minutesAgo(8),
           error: "the bucket refused the upload: access denied",
+          steps: [
+            { name: "Snapshot volumes", state: "done" },
+            { name: "Upload", state: "failed" },
+          ],
         },
       ],
     };
@@ -528,6 +532,7 @@ describe("the console", () => {
     const user = userEvent.setup({ delay: null });
     renderOpen();
     const again = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.getByText("1 of 2 steps done. Try again runs every step again.")).toBeInTheDocument();
     await user.click(again);
     await expect(screen.findByText("Backing up needs VM.Allocate.")).resolves.toBeInTheDocument();
     expect(window.location.pathname).toBe("/runs/backup/default/web/manual-1");
