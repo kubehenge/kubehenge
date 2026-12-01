@@ -75,6 +75,13 @@ scan_cluster() {
         | [$p + ":" + (.involvedObject.namespace // "-") + "/" + (.involvedObject.kind | ascii_downcase) + "/" + (.involvedObject.name | sub("-[a-z0-9]{5,10}(-[a-z0-9]{5})?$"; "")),
             "event", "\(.reason): \(.message)", (.count // 1), (.firstTimestamp // .eventTime // "")] | @tsv' \
         "${scan_one}/events.json" >> "${scan_dir}/findings" || fail "the events of ${scan_prefix} are not what the log scan reads"
+    # The Add-on Provider for Helm's memory as the kubelet reports it, which no limit holds: a run that
+    # restarts it shows in the findings, and this shows how near it came.
+    for scan_node in $("${scan_getter}" /api/v1/nodes 2> /dev/null | jq -r '.items[].metadata.name' | tr -d '\r' || true); do
+        "${scan_getter}" "/api/v1/nodes/${scan_node}/proxy/stats/summary" 2> /dev/null | jq -r --arg p "${scan_prefix}" '
+            .pods[]? | select(.podRef.namespace == "helm-addon-system") | .containers[]?
+            | "\($p) \(.name): working set \((.memory.workingSetBytes // 0) / 1048576 | floor) MiB, rss \((.memory.rssBytes // 0) / 1048576 | floor) MiB"' || true
+    done
     # Every container's log, and the previous one's where it restarted.
     jq -r '.items[] | . as $pod | (.status.containerStatuses // [])[]
         | [$pod.metadata.namespace, $pod.metadata.name, .name, (.restartCount > 0 | tostring)] | @tsv' "${scan_one}/pods.json" | tr -d '\r' > "${scan_one}/containers"

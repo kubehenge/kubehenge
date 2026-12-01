@@ -83,9 +83,7 @@ Each provider's probes allow 5 s. Its liveness probe tolerates six misses. The k
 Each provider runs its release's own image, by the digest `versions.tf` names, with two exceptions:
 
 - **capmox v0.9.2**, with nine fixes of its own that upstream's release lacks (`capmox_build` in `management-cluster/versions.tf`). Kubehenge's controller, not capmox, writes its VMs' firewall ([VM firewall](#vm-firewall)).
-- **The Add-on Provider for Helm v0.6.6**, with two fixes (`helm_addon_build`):
-  - It pulls or checks each chart by the digest its version carries.
-  - It keeps each pinned chart once downloaded, so a reconcile reads no chart repository index.
+- **The Add-on Provider for Helm v0.6.6**, with one fix (`helm_addon_build`): it pulls or checks each chart by the digest its version carries.
 
 Both are built reproducibly, so the published images can be rebuilt from their sources and compared ([releasing.md](releasing.md)). A release of each that carries its fixes replaces the build.
 
