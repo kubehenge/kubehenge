@@ -26,7 +26,7 @@ function unnamed(container: HTMLElement): string[] {
 
 // Rules switched off, each because it cannot work in the test DOM. Every other rule runs, the
 // best-practice and experimental ones included. happy-dom paints no colours and lays out no boxes,
-// so color-contrast and target-size find little here: the screenshots are checked in a browser.
+// so `color-contrast` and `target-size` find little here: the screenshots are checked in a browser.
 const unavailable: Record<string, string> = {
   // The enhanced level (7:1) is beyond the AA the interface keeps to.
   "color-contrast-enhanced": "needs AAA, which the interface does not keep to",
