@@ -345,6 +345,12 @@ on_machines() {
         guest "${pm_node}" "${pm_vmid}" "$2"
     done
 }
+# worker_calm: whether each worker's CPU pressure over the last 10 seconds is under 10%.
+worker_calm() {
+    worker_machines=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/deployment-name -o jsonpath='{.items[*].metadata.name}')
+    [ -n "${worker_machines}" ] || return 1
+    on_machines "${worker_machines}" "awk '/^some/ { split(\$2, a, \"=\"); exit a[2] >= 10 }' /proc/pressure/cpu"
+}
 b64url() { base64 -w0 | tr '+/' '-_' | tr -d '='; }
 
 step "an OpenID issuer for the cluster to trust"
@@ -4189,6 +4195,19 @@ if [ "${replaces_machines}" = true ]; then
         interface_pid=
     else
         step "scale workers to 2"
+        # The second worker's boot and image pulls take the host's CPUs from the first. Starting it
+        # while the first is still busy with what came before has its probes time out, so it begins
+        # once the first's CPU pressure has settled.
+        calm_until=$(($(date +%s) + 300))
+        # shellcheck disable=SC2310 # a worker that stays busy is said so, and the scale-up goes on.
+        until worker_calm; do
+            calm_now=$(date +%s)
+            if [ "${calm_now}" -ge "${calm_until}" ]; then
+                echo "the worker is still busy, scaling up anyway"
+                break
+            fi
+            sleep 10
+        done
         restart_baseline
         workers 2
         step "scale workers back to 1"
