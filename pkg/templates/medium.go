@@ -190,8 +190,10 @@ func stageTools(ctx context.Context, reg *registry, plan *MediumPlan, dir string
 	return composePackages(files, composeManifest)
 }
 
-// builderTooling is what the builder installs to compose and install the image.
-var builderTooling = []string{"podman", "rpm-ostree", "bootc", "ostree", "skopeo"}
+// builderTooling is what the builder installs to compose and install the image. crun is named since
+// podman runs it by default, while its dependency on a runtime also takes runc, which a kubeadm
+// medium carries for the node.
+var builderTooling = []string{"podman", "crun", "rpm-ostree", "bootc", "ostree", "skopeo"}
 
 // resolvePackages reads the repositories and resolves everything the build installs.
 func (s *Sources) resolvePackages(ctx context.Context, plan *MediumPlan, composed []string) ([]*rpmPackage, error) {

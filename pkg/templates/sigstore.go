@@ -64,7 +64,10 @@ func (s *Sources) verifyImages(ctx context.Context, refs []string) error {
 		return err
 	}
 	for _, ref := range refs {
-		cmd := exec.CommandContext(ctx, cosign, "verify", "--trusted-root", root, "--certificate-identity", releaseIdentity, //nolint:gosec // a pinned binary, checked by its sum
+		// The release's signature is the image's .sig tag. Images promoted since late 2026 also
+		// carry a verification summary as an OCI referrer, signed by another account, and cosign
+		// reads only the referrers once it finds one, so it is told to read the tag.
+		cmd := exec.CommandContext(ctx, cosign, "verify", "--new-bundle-format=false", "--trusted-root", root, "--certificate-identity", releaseIdentity, //nolint:gosec // a pinned binary, checked by its sum
 			"--certificate-oidc-issuer", releaseIssuer, ref)
 		cmd.Env = append(os.Environ(), "HOME="+dir)
 		if out, err := cmd.CombinedOutput(); err != nil {

@@ -73,7 +73,9 @@ images=$(kubeadm config images list --kubernetes-version "${version}")
 for image in ${images}; do
     crictl pull "${image}" > /dev/null
     pulled=$(crictl inspecti --output go-template --template '{{range .status.repoDigests}}{{println .}}{{end}}' "${image}" | grep -m 1 -F "${image%:*}@sha256:")
-    HOME="${work}" "${work}/cosign" verify --trusted-root "${trusted_root}" --certificate-identity krel-trust@k8s-releng-prod.iam.gserviceaccount.com \
+    # The release's signature is the image's .sig tag. cosign reads only the OCI referrers once it
+    # finds one, and newer images carry a verification summary there, signed by another account.
+    HOME="${work}" "${work}/cosign" verify --new-bundle-format=false --trusted-root "${trusted_root}" --certificate-identity krel-trust@k8s-releng-prod.iam.gserviceaccount.com \
         --certificate-oidc-issuer https://accounts.google.com "${pulled}" > /dev/null || {
         crictl rmi "${image}" > /dev/null
         echo "kubehenge-images: ${pulled} has no signature of Kubernetes' release" >&2

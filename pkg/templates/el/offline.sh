@@ -18,7 +18,7 @@ cd "$(dirname "$0")/.."
 mount_medium
 medium_repository /etc/yum.repos.d
 
-dnf -y install --setopt=install_weak_deps=False podman rpm-ostree bootc ostree skopeo
+dnf -y install --setopt=install_weak_deps=False podman crun rpm-ostree bootc ostree skopeo
 
 # bootc-base-imagectl and the manifests it composes from, read from the pinned tools image by the
 # runner, which also wrote the manifest this build composes (kubehenge-node) among them.

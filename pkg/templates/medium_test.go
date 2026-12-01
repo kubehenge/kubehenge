@@ -88,6 +88,7 @@ func TestBuildMedium(t *testing.T) {
 		fixturePackage{name: "bootc", version: "1", release: "1", content: "x"},
 		fixturePackage{name: "ostree", version: "1", release: "1", content: "x"},
 		fixturePackage{name: "skopeo", version: "1", release: "1", content: "x"},
+		fixturePackage{name: "crun", version: "1", release: "1", content: "x"},
 		fixturePackage{name: "kernel", version: "6", release: "1", content: "kernel rpm"},
 		fixturePackage{name: "chrony", version: "4", release: "1", content: "chrony rpm"},
 		fixturePackage{name: "unwanted", version: "1", release: "1", content: "x"},
@@ -173,6 +174,7 @@ func TestBuildMediumFailsOnAnImageWithoutASignature(t *testing.T) {
 		fixturePackage{name: "bootc", version: "1", release: "1", content: "x"},
 		fixturePackage{name: "ostree", version: "1", release: "1", content: "x"},
 		fixturePackage{name: "skopeo", version: "1", release: "1", content: "x"},
+		fixturePackage{name: "crun", version: "1", release: "1", content: "x"},
 		fixturePackage{name: "kernel", version: "6", release: "1", content: "x"},
 	)
 	plan := &MediumPlan{Repos: []*rpmRepo{repo.repo}, Tools: ref.String(), Compose: "include:\n  - minimal/manifest.yaml\n", Kubernetes: "v1.34.0"}

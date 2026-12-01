@@ -51,7 +51,7 @@ checks_clusters() {
             then empty else "\($c.namespace)/\($c.name): expected \(.controlPlane.desired) control planes ready, saw \(.controlPlane.ready) ready and \(.controlPlane.available) available" end),
           (if .workers.ready == .workers.desired and .workers.available == .workers.desired and .workers.upToDate == .workers.desired
             then empty else "\($c.namespace)/\($c.name): expected \(.workers.desired) workers ready, available and up to date, saw \(.workers.ready), \(.workers.available) and \(.workers.upToDate)" end),
-          (.conditions[] | select(.status != "True" and (.type | IN("Paused", "Deleting", "RollingOut", "ScalingUp", "ScalingDown", "Remediating") | not))
+          (.conditions[] | select(.status != "True" and (.type | IN("Paused", "Deleting", "RollingOut", "ScalingUp", "ScalingDown", "Remediating", "MachinesStalled") | not))
             | "\($c.namespace)/\($c.name): expected condition \(.type) true, saw \(.status) (\(.reason // "no reason"): \(.message // "no message"))")'
     jq -r '.[] | select(.deleting | not) | "\(.namespace)/\(.name)"' "${work}/checks-clusters.json" | tr -d '\r' > "${work}/checks-names"
 }

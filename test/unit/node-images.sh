@@ -137,6 +137,7 @@ same "one trust-root fetch" 1 "$(grep -c -e '^trust-root$' "${tmp}/calls" || tru
 same "a verify for each image" 2 "$(grep -c -e '^verify ' "${tmp}/calls" || true)"
 same "each verify names a trusted root" 2 "$(grep -c -e ' --trusted-root ' "${tmp}/calls" || true)"
 mentions "Kubernetes' signer" "--certificate-identity krel-trust@k8s-releng-prod.iam.gserviceaccount.com" "${calls}"
+mentions "the release's .sig tag, not the referrers" "verify --new-bundle-format=false" "${calls}"
 mentions "the pause image is written into containerd's configuration" "sed -i" "${calls}"
 
 STUB_INIT_FAIL=1 run
