@@ -195,6 +195,9 @@ func changing(c *clusterv1.Cluster, now time.Time) (block, bool) {
 	return b, true
 }
 
+// managementUnanswered is the reason every way in gives while the management cluster does not answer.
+const managementUnanswered = "Management cluster not answering"
+
 // createBlock is what keeps a cluster from being created now: the management cluster is being
 // applied, upgraded, restored or removed, it does not answer, or no Proxmox VE node answers. It is
 // the zero block when one can.
@@ -203,7 +206,7 @@ func (s *Server) createBlock(r *http.Request, u user) block {
 		return b
 	}
 	if !s.managementAnswers(r.Context(), u.kube) {
-		return block{Why: "Management cluster not answering", Link: "/administration/management"}
+		return block{Why: managementUnanswered, Link: "/administration/management"}
 	}
 	nodes, err := s.visibleNodes(r, u)
 	if err == nil && !slices.ContainsFunc(nodes, func(n pve.Node) bool { return n.Online }) {
@@ -239,8 +242,17 @@ func (s *Server) refuseUnanswered(w http.ResponseWriter, r *http.Request, kube c
 	if s.managementAnswers(r.Context(), kube) {
 		return false
 	}
-	writeError(w, http.StatusConflict, "Management cluster not answering. Try again once that has cleared")
+	writeError(w, http.StatusConflict, managementUnanswered+". Try again once that has cleared")
 	return true
+}
+
+// whileAnswering runs next only while the management cluster answers.
+func (s *Server) whileAnswering(next func(http.ResponseWriter, *http.Request, user)) func(http.ResponseWriter, *http.Request, user) {
+	return func(w http.ResponseWriter, r *http.Request, u user) {
+		if !s.refuseUnanswered(w, r, u.kube) {
+			next(w, r, u)
+		}
+	}
 }
 
 // refuseWhileChanging answers a request that the cluster's upgrade or change in progress keeps from

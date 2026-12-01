@@ -9,6 +9,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/rest"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // apiDownCluster is a cluster whose kubeconfig names an address nothing listens on, as a new
@@ -55,8 +57,9 @@ func TestWorkloadReadsWaitForTheControlPlane(t *testing.T) {
 func TestAnInitialisedClusterWhoseAPIDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 	r, c := apiDownCluster(t, initialised(storageCluster()))
-	if err := reconcile(t, r, c); err == nil {
-		t.Fatal("no error while the cluster's API does not answer")
+	// The controller looks again later, quietly, and the condition below tells the user.
+	if res, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(c)}); err == nil && res.RequeueAfter == 0 {
+		t.Fatal("neither an error nor a later look while the cluster's API does not answer")
 	}
 	cond := kubehengeReady(t, r.Client, c)
 	want := "the cluster's API at " + net.JoinHostPort("127.0.0.1", strconv.Itoa(int(c.Spec.ControlPlaneEndpoint.Port))) + " does not answer"

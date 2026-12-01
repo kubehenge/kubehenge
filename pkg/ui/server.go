@@ -385,7 +385,7 @@ func (s *Server) applianceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/release-pins", s.signedIn(s.addPin))
 	mux.HandleFunc("DELETE /api/release-pins/{version}", s.signedIn(s.removePin))
 	mux.HandleFunc("GET /api/template-builds", s.managed(s.templateBuilds))
-	mux.HandleFunc("POST /api/template-builds", s.managed(s.requestTemplateBuild))
+	mux.HandleFunc("POST /api/template-builds", s.managed(s.whileAnswering(s.requestTemplateBuild)))
 }
 
 // clusterRoutes are the routes of one cluster.

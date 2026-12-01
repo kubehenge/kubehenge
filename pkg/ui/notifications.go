@@ -377,7 +377,7 @@ func (s *Server) findManagement(ctx context.Context, kube client.Client, namespa
 	if namespaces == nil {
 		found.read[""] = true
 		found.problems = append(found.problems, notify.Notice{
-			Key: "management/answers", Severity: notify.Error, Title: "Management cluster not answering", Link: link,
+			Key: "management/answers", Severity: notify.Error, Title: managementUnanswered, Link: link,
 		})
 		return
 	}
@@ -387,7 +387,7 @@ func (s *Server) findManagement(ctx context.Context, kube client.Client, namespa
 	if err != nil {
 		found.read[""] = true
 		found.problems = append(found.problems, notify.Notice{
-			Key: "management/answers", Severity: notify.Error, Title: "Management cluster not answering", Text: err.Error(), Link: link,
+			Key: "management/answers", Severity: notify.Error, Title: managementUnanswered, Text: err.Error(), Link: link,
 		})
 		return
 	}

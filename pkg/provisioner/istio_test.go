@@ -240,7 +240,7 @@ current-context: web
 	if err := kube.Update(ctx, current); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(c)}); err == nil {
+	if res, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(c)}); err == nil && res.RequeueAfter == 0 {
 		t.Error("an unreachable cluster's workloads count as out of the mesh")
 	}
 	if !exists("web-monitoring") {
