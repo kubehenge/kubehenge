@@ -72,7 +72,7 @@ func newEtcdSnapshotReceiveCommand() *cobra.Command {
 	var out string
 	var need int64
 	cmd := &cobra.Command{
-		Use:   "receive --out FILE --need BYTES",
+		Use:   "receive --file FILE --need BYTES",
 		Short: "Receive a snapshot on a node for a restore, from stdin",
 		Long: `Receive an etcd snapshot the controller streams to stdin, for a restore from the backup volume.
 It runs in a pod on the node restored on. It refuses before reading when the disk holding the file
@@ -82,14 +82,14 @@ has less than --need bytes free, and exits 0 only once the stream's SHA-256 matc
 			return receiveSnapshot(cmd, out, need)
 		},
 	}
-	cmd.Flags().StringVar(&out, "out", "", "file to write the snapshot to")
+	cmd.Flags().StringVarP(&out, "file", "f", "", "file to write the snapshot to")
 	cmd.Flags().Int64Var(&need, "need", 0, "bytes the restore needs free on the file's disk")
 	return cmd
 }
 
 func receiveSnapshot(cmd *cobra.Command, out string, need int64) error {
 	if out == "" {
-		return errors.New("--out is required: the file to write")
+		return errors.New("--file is required: the file to write")
 	}
 	dir := filepath.Dir(out)
 	_, free, err := backupstore.DiskUse(dir)

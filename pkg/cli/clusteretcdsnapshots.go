@@ -63,19 +63,19 @@ func (o *clusterOptions) etcdSnapshotsCommand() *cobra.Command {
 	}
 	var out string
 	download := &cobra.Command{
-		Use:   "download NAME SNAPSHOT --out FILE",
+		Use:   "download NAME SNAPSHOT --file FILE",
 		Short: "Download a snapshot, decrypted, for a restore by hand",
 		Long: `Download a snapshot of the cluster's etcd, decrypted. It holds every Secret of the cluster, so the
 file is written for its owner alone, and an existing file is never overwritten.`,
 		Args: argsSay(cobra.ExactArgs(2), "give the cluster and the snapshot, as list names it"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if out == "" {
-				return errors.New("--out is required: the file to write the snapshot to")
+				return errors.New("--file is required: the file to write the snapshot to")
 			}
 			return o.downloadEtcdSnapshot(cmd.Context(), cmd.OutOrStdout(), args[0], args[1], out)
 		},
 	}
-	download.Flags().StringVar(&out, "out", "", "file to write the decrypted snapshot to")
+	download.Flags().StringVarP(&out, "file", "f", "", "file to write the decrypted snapshot to")
 	var yes bool
 	restore := &cobra.Command{
 		Use:   "restore NAME SNAPSHOT --yes",

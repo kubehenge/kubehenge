@@ -225,7 +225,7 @@ func receiverPod(id, node, image, file string, need int64) *corev1.Pod {
 			Tolerations:                  []corev1.Toleration{{Operator: corev1.TolerationOpExists}},
 			Containers: []corev1.Container{{
 				Name: receiverContainer, Image: image,
-				Args:                     []string{"etcd-snapshot", "receive", "--out", file, "--need", strconv.FormatInt(need, 10)},
+				Args:                     []string{"etcd-snapshot", "receive", "--file", file, "--need", strconv.FormatInt(need, 10)},
 				Stdin:                    true,
 				StdinOnce:                true,
 				TerminationMessagePolicy: corev1.TerminationMessageFallbackToLogsOnError,
