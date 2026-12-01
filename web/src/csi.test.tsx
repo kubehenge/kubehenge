@@ -201,7 +201,7 @@ describe("a cluster's CSI plugin", () => {
 
   it("is not shown where an administrator has not let clusters choose it", async () => {
     openOptions([{ ...k3s, annotations: {} }]);
-    await screen.findByRole("rowheader", { name: "Placement" });
+    await screen.findByRole("rowheader", { name: /^Placement/u });
     await expect(screen.findByRole("rowheader", { name: "CSI plugin" }, { timeout: 200 })).rejects.toThrow(
       /Unable to find/u,
     );

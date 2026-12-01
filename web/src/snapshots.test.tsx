@@ -171,7 +171,7 @@ describe("a cluster's volume snapshots", () => {
 
   it("are not shown for a class without the CSI plugin's variable", async () => {
     openOptions([{ ...k3s, variables: k3s.variables.slice(0, 1) }]);
-    await screen.findByRole("rowheader", { name: "Placement" });
+    await screen.findByRole("rowheader", { name: /^Placement/u });
     await expect(screen.findByRole("rowheader", { name: "Volume snapshots" }, { timeout: 200 })).rejects.toThrow(
       /Unable to find/u,
     );
