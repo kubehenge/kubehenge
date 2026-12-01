@@ -1574,8 +1574,7 @@ export function Dialog({
   );
 }
 
-/** stageLabel is the confirm button of every dialog that only adds its change to the page's plan. */
-export const stageLabel = "Add to plan";
+export { stageLabel } from "./staging-context";
 
 // useChange stages one change on a page that stages them, or else makes it, and closes the dialog
 // once the server accepts it.
@@ -1619,3 +1618,6 @@ export function useOpenAtTop(
     }
   }, [step, tabs, heading]);
 }
+
+/** The demo's strip and its writes turned off, where the pages that use ui reach them. */
+export { DemoNotice } from "./demo";

@@ -321,7 +321,6 @@ function certificatesTile(h: ClusterHealth): Tile {
       label: "Certificates",
       value: "None expire in 60 days",
       state: "ok",
-      detail: "A new machine renews its own",
     };
   }
   return found.what === "Certificates expire"

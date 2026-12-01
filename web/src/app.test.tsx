@@ -694,7 +694,9 @@ describe("clusters", () => {
       ...signedIn,
       "GET /api/clusters/default/web": () => ({ body: going }),
       // A newer version is offered, or Upgrade stays off with nothing to go to.
-      "GET /api/versions/rke2": () => ({ body: { versions: ["v1.37.2+rke2r1", "v1.37.1+rke2r1"], stable: "v1.37.2+rke2r1" } }),
+      "GET /api/versions/rke2": () => ({
+        body: { versions: ["v1.37.2+rke2r1", "v1.37.1+rke2r1"], stable: "v1.37.2+rke2r1" },
+      }),
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);

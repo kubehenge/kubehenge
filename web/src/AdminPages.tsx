@@ -6,6 +6,7 @@ import { AppliancePage } from "./AppliancePage";
 import { reasonOf } from "./blocked";
 import { SharedDNS01 } from "./Certificates";
 import { Credentials } from "./Credentials";
+import { InterfaceCertificate } from "./InterfaceCertificate";
 import { ManagementBackups } from "./ManagementBackups";
 import { ManagementHealthCard } from "./ManagementHealth";
 import { Notifications } from "./Notifications";
@@ -32,12 +33,15 @@ export function AdminPage({
 }): JSX.Element {
   switch (view) {
     case "": {
-      return <AppliancePage status={status} onChanged={onSetupChanged} />;
+      return <AppliancePage status={status} />;
     }
     case "backups": {
       return (
         <section className="panel">
-          <ManagementBackups blocked={status.blocked} />
+          <ManagementBackups
+            blocked={status.blocked}
+            sharedKey={status.ready && (status.settings?.backupTargets ?? []).length > 0}
+          />
         </section>
       );
     }
@@ -45,7 +49,12 @@ export function AdminPage({
       return (
         <section className="panel">
           <RunsProgress kind="template" />
-          <Templates />
+          <Templates
+            status={status}
+            onStarted={() => {
+              void reload();
+            }}
+          />
         </section>
       );
     }
@@ -59,6 +68,7 @@ export function AdminPage({
     case "certificates": {
       return (
         <section className="panel">
+          <InterfaceCertificate onChanged={onSetupChanged} />
           <SharedDNS01 />
         </section>
       );

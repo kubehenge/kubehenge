@@ -99,7 +99,7 @@ export function MachineActions({
         </button>
       )}
       {onBootLog !== undefined && (
-        <button type="button" aria-label={`Boot log of ${name}`} onClick={onBootLog}>
+        <button type="button" data-write aria-label={`Boot log of ${name}`} onClick={onBootLog}>
           Boot log
         </button>
       )}

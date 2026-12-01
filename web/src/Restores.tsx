@@ -48,6 +48,7 @@ export function SpecExport({ cluster: c, children }: { cluster: Cluster; childre
         {children}
         <button
           type="button"
+          data-write
           title="Recreates a deleted cluster"
           onClick={() => {
             void (async () => {

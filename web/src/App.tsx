@@ -8,7 +8,7 @@ import { RoutePage, routeAt } from "./Pages";
 import { Link, usePath } from "./router";
 import { Booting, SignIn } from "./SignIn";
 import type { Session, SetupStatus } from "./types";
-import { dateOnly, ErrorBoundary, Skeleton, StatePassphrase, errorMessage } from "./ui";
+import { dateOnly, DemoNotice, ErrorBoundary, Skeleton, StatePassphrase, errorMessage } from "./ui";
 
 const mibPerGiB = 1024;
 
@@ -294,6 +294,7 @@ function Shell({
         void signOut();
       }}
     >
+      <DemoNotice demo={isDemo()} />
       {page}
     </Console>
   );

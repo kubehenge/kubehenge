@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { cluster, expect, refusal, sent, test, written } from "./fixture.ts";
+import { cluster, expect, expectOff, sent, test, written } from "./fixture.ts";
 
 async function openUpgrade(page: Page): Promise<ReturnType<Page["getByRole"]>> {
   await page.goto("/clusters/clusters/web");
@@ -13,8 +13,7 @@ async function openUpgrade(page: Page): Promise<ReturnType<Page["getByRole"]>> {
   return upgrade;
 }
 
-test("shows the upgrade's checks and applies the waiting add-on changes now", async ({ page, problems }) => {
-  problems.allow("403 POST /api/clusters/clusters/web/addon-changes");
+test("shows the upgrade's checks and applies the waiting add-on changes now", async ({ page }) => {
   const upgrade = await openUpgrade(page);
 
   await expect(upgrade.getByText("Replaces every machine one by one")).toBeVisible();
@@ -37,17 +36,12 @@ test("shows the upgrade's checks and applies the waiting add-on changes now", as
   await expect(page.getByText("Applies at 17 Oct, 00:00, when the upgrade window opens.")).toBeVisible();
 
   const apply = page.getByRole("button", { name: "Apply now" });
-  const post = sent(page, "POST", "/api/clusters/clusters/web/addon-changes");
   await apply.click();
   const ask = page.getByRole("dialog", { name: "Apply add-on changes" });
-  await ask.getByRole("button", { name: "Apply now" }).click();
-  expect(await written(post)).toBeNull();
-  await expect(ask.getByText(refusal)).toBeVisible();
-  await expect(ask.getByRole("button", { name: "Apply now" })).toBeEnabled();
+  await expectOff(ask.getByRole("button", { name: "Apply now" }));
 });
 
-test("upgrades a cluster through Add to plan and Review plan", async ({ page, problems }) => {
-  problems.allow("403 PATCH /api/clusters/clusters/web");
+test("upgrades a cluster through Add to plan and Review plan", async ({ page }) => {
   const upgrade = await openUpgrade(page);
   await upgrade.getByRole("button", { name: "Add to plan" }).click();
   await expect(upgrade).toBeHidden();
@@ -61,11 +55,7 @@ test("upgrades a cluster through Add to plan and Review plan", async ({ page, pr
   // only after the server's checks, so the flow waits for it.
   await review.getByLabel("Accept the risks").check();
 
-  const patch = sent(page, "PATCH", "/api/clusters/clusters/web");
-  await review.getByRole("button", { name: "Apply" }).click();
-  expect(await written(patch, { generation: true })).toEqual({ version: "v1.37.2+rke2r1" });
-  await expect(review.getByText(refusal)).toBeVisible();
-  await expect(review.getByRole("button", { name: "Apply" })).toBeEnabled();
+  await expectOff(review.getByRole("button", { name: "Apply" }));
 
   await review.getByRole("button", { name: "Keep in plan" }).click();
   expect(await cluster(page, "web")).toMatchObject({ version: "v1.37.1+rke2r1" });

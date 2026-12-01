@@ -139,13 +139,13 @@ const progressStates = { running: "Running", stalled: "Stalled", failed: "Failed
 
 /**
  * RunProgress is a run's progress where the work belongs: what it is, how long it has gone, the
- * steps done, current and next, and its first error pinned. The log is one click further.
+ * steps done, current and next, and its first error pinned. The run page is one click further.
  */
 export function RunProgress({ run }: { run: RunInfo }): JSX.Element {
   return (
-    <section className={`run-progress run-progress-${run.state}`} aria-label={`${run.what} progress`}>
+    <section className={`run-progress run-progress-${run.state}`} aria-label={`${runTitle(run)} progress`}>
       <div className="run-progress-head">
-        <strong>{run.what}</strong>
+        <strong>{runTitle(run)}</strong>
         <span className="muted">
           {progressStates[run.state]}
           {run.state === "running" && run.started !== undefined && (
@@ -156,7 +156,7 @@ export function RunProgress({ run }: { run: RunInfo }): JSX.Element {
           )}
         </span>
         <span className="spacer" />
-        <Link to={runPath(run.id)}>Open log</Link>
+        <Link to={runPath(run.id)}>Open run</Link>
       </div>
       <PinnedError run={run} />
       <RunSteps run={run} />
@@ -319,16 +319,16 @@ function RunEvents({
     () => (run.state === "running" ? pollRunning : pollIdle),
   );
   const lines = eventLines(events ?? [], of);
+  // No events is no section: it would only say that nothing is there.
+  if (lines.length === 0) {
+    return null;
+  }
   return (
     <section className="box run-log">
       <h3>Events</h3>
-      {lines.length === 0 ? (
-        <p className="muted">{events === undefined ? "Loading…" : "No events yet"}</p>
-      ) : (
-        <pre className="log" aria-label="Events">
-          {lines.join("\n")}
-        </pre>
-      )}
+      <pre className="log" aria-label="Events">
+        {lines.join("\n")}
+      </pre>
     </section>
   );
 }

@@ -278,7 +278,7 @@ function CreateButton({
   onCreate: () => void;
 }): JSX.Element {
   return (
-    <GateButton className="primary" disabled={blocked} reason={block?.why} onClick={onCreate}>
+    <GateButton className="primary" write disabled={blocked} reason={block?.why} onClick={onCreate}>
       {label}
     </GateButton>
   );

@@ -6,6 +6,7 @@ import { blockOf, GateButton, Reason, reasonOf, Submit } from "./blocked";
 import { SameHostWarning } from "./ManagementHealth";
 import { BackupWarning, RecoverDialog, RecreateDialog } from "./ManagementRecovery";
 import { Link } from "./router";
+import { SharedBackupKey } from "./SharedBackupKey";
 import type { Blocked, EtcdSnapshot, ManagementBackups as Backups, ManagementBackupSettings } from "./types";
 import {
   dateTime,
@@ -80,7 +81,14 @@ const recipientLines = (text: string): string[] =>
 // ManagementBackups snapshots the management cluster's etcd into a backup target on a schedule,
 // lists the snapshots there and restores one. The appliance does all of it through the nodes'
 // Talos API, so a restore works while the management cluster's API is down.
-export function ManagementBackups({ blocked }: { blocked?: Blocked | undefined }): JSX.Element {
+export function ManagementBackups({
+  blocked,
+  sharedKey = false,
+}: {
+  blocked?: Blocked | undefined;
+  /** The backup targets have a key shared by all clusters, shown here. */
+  sharedKey?: boolean;
+}): JSX.Element {
   const read = usePoll(api.managementBackups, (v) => (v?.taking === true ? pollRunning : pollIdle));
   const { data: b, error, reload } = read;
   const noRead = error === undefined ? undefined : "Backups not read.";
@@ -153,6 +161,7 @@ export function ManagementBackups({ blocked }: { blocked?: Blocked | undefined }
         <ReadError read={read} />
       </div>
       {b.settings !== undefined && <Snapshots blocked={blocked} />}
+      {sharedKey && <SharedBackupKey />}
       {editing && (
         <SetUpDialog
           backups={b}

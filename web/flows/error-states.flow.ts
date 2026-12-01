@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, refusal, sent, test, written } from "./fixture.ts";
+import { expect, expectOff, refusal, sent, test, written } from "./fixture.ts";
 
 // Each state the demo can show, as its page renders it. The demo's clusters are in pkg/ui/demo-fleet.json.
 
@@ -81,11 +81,7 @@ test("legacy shows an unsupported version, a pause and expiring certificates", a
   });
 });
 
-test("staging shows a tainted worker, a skipped upgrade and a node that is not reachable", async ({
-  page,
-  problems,
-}) => {
-  problems.allow("403 POST /api/clusters/clusters/staging/upgrade-checks/accept");
+test("staging shows a tainted worker, a skipped upgrade and a node that is not reachable", async ({ page }) => {
   await page.goto("/clusters/clusters/staging/health");
   await needsAttention(page, {
     severity: "Warning",
@@ -105,13 +101,9 @@ test("staging shows a tainted worker, a skipped upgrade and a node that is not r
   await expect(page.getByText("pvecm updatecerts --force")).toBeVisible();
 
   // Accepting the removed APIs is a change, which the demo refuses where the page shows it.
-  const accept = sent(page, "POST", "/api/clusters/clusters/staging/upgrade-checks/accept?version=v1.37.1%2Brke2r1");
   await page.getByRole("button", { name: "Upgrade anyway" }).click();
   const ask = page.getByRole("dialog", { name: /^Upgrade to /u });
-  await ask.getByRole("button", { name: "Upgrade anyway" }).click();
-  expect(await written(accept)).toBeNull();
-  await expect(page.getByText(/the demo changes nothing\. Install Kubehenge to manage clusters/iu)).toBeVisible();
-  await expect(ask.getByRole("button", { name: "Upgrade anyway" })).toBeEnabled();
+  await expectOff(ask.getByRole("button", { name: "Upgrade anyway" }));
 });
 
 test("edge shows an upgrade under way", async ({ page }) => {

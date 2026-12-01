@@ -6,14 +6,15 @@ import { useNotAnswering } from "./fleet";
 import { bridgeLabel, isVLAN, list } from "./network";
 import { choosable, cpuNote, defaultNodeOS, findNodeOS, forDistribution, nodeOSKey, nodeOSLabel } from "./node-os";
 import { ReleasePins } from "./ReleasePins";
-import { Link } from "./router";
 import { loadingReleases, offeredReleases, releaseToMake, talosExample, talosRelease, useTalosReleases } from "./Talos";
+import { ScheduleEdit } from "./TemplateSchedule";
 import type {
   Block,
   Bridge,
   Job,
   NodeOS,
   PveNode,
+  SetupStatus,
   Storage,
   TalosReleases,
   TemplateHardware,
@@ -52,10 +53,10 @@ const unreadTemplates = "Templates not read.";
 
 // Templates lists the VM templates clusters are cloned from and builds them with the signed-in
 // administrator's Proxmox VE session.
-export function Templates(): JSX.Element {
+export function Templates({ status, onStarted }: { status: SetupStatus; onStarted: () => void }): JSX.Element {
   return (
     <>
-      <TemplatesBox />
+      <TemplatesBox status={status} onStarted={onStarted} />
       <ReleasePins />
     </>
   );
@@ -69,7 +70,7 @@ const buildBlock = (d: TemplatesRead | undefined): Block | undefined => blockOf(
 const buildReason = (d: TemplatesRead | undefined, down: string | undefined): string | undefined =>
   buildBlock(d)?.why ?? down;
 
-function TemplatesBox(): JSX.Element {
+function TemplatesBox({ status, onStarted }: { status: SetupStatus; onStarted: () => void }): JSX.Element {
   const read = usePoll(api.templates, templatesPace);
   const { data, reload } = read;
   const [creating, setCreating] = useState(false);
@@ -170,6 +171,8 @@ function TemplatesBox(): JSX.Element {
       {!data && filled(read.error) && <p className="muted">{unreadTemplates}</p>}
       {data && (
         <AutomaticBuilds
+          status={status}
+          onStarted={onStarted}
           refresh={data.refresh}
           why={why}
           onAsked={() => {
@@ -261,10 +264,14 @@ function lastRun(last: NonNullable<TemplateRefresh["last"]>): string {
 // AutomaticBuilds is the weekly build of the node OS templates: when it runs, how its last run went,
 // and Build now.
 function AutomaticBuilds({
+  status,
+  onStarted,
   refresh,
   why,
   onAsked,
 }: {
+  status: SetupStatus;
+  onStarted: () => void;
   refresh?: TemplateRefresh | undefined;
   why: string | undefined;
   onAsked: () => void;
@@ -276,7 +283,10 @@ function AutomaticBuilds({
     return (
       <section aria-label="Automatic builds">
         <h4>Automatic builds</h4>
-        <p className="muted">Off. Switch them on in the management cluster settings.</p>
+        <p className="muted">Off</p>
+        <div className="actions">
+          <ScheduleEdit status={status} onStarted={onStarted} />
+        </div>
       </section>
     );
   }
@@ -305,9 +315,6 @@ function AutomaticBuilds({
         <dt>Schedule</dt>
         <dd>
           Every {weekdayName(refresh.weekday)}, {refresh.time} {refresh.timeZone}
-          <div>
-            <Link to="/administration/management">Change in the management cluster settings</Link>
-          </div>
         </dd>
         {refresh.next !== undefined && (
           <>
@@ -353,6 +360,7 @@ function AutomaticBuilds({
         <GateButton type="button" disabled={busy || asked || running} reason={why} onClick={() => setAsking(true)}>
           Build now…
         </GateButton>
+        <ScheduleEdit status={status} refresh={refresh} onStarted={onStarted} />
       </div>
       {asking && (
         <Dialog
