@@ -109,14 +109,14 @@ describe("the shell", () => {
     expect(
       within(list).queryByText("Create the token again in Proxmox VE, then give it to Kubehenge."),
     ).not.toBeInTheDocument();
-    for (const b of within(list).getAllByRole("button", { name: "Fix" }).slice(0, 1)) {
+    for (const b of within(list).getAllByRole("button", { name: "Details" }).slice(0, 1)) {
       fireEvent.click(b);
     }
     expect(
       within(list).getByText("Create the token again in Proxmox VE, then give it to Kubehenge."),
     ).toBeInTheDocument();
     await user.click(within(list).getByRole("button", { name: "2 more" }));
-    expect(within(list).getAllByRole("button", { name: "Fix" })).toHaveLength(5);
+    expect(within(list).getAllByRole("button", { name: "Details" })).toHaveLength(5);
   });
 });
 

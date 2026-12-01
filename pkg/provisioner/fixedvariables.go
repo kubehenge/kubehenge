@@ -14,7 +14,10 @@ const controlPlaneEndpointVariable = "controlPlaneEndpoint"
 // fixedVariables are the class variables that say where a cluster's disks and API address are. The
 // interface and admission both read this list, so that kubectl and GitOps hold to what the interface
 // does.
-var fixedVariables = []string{storageVariable, controlPlaneEndpointVariable}
+//
+// The etcd snapshot settings and the VM ID range are fixed too: the API has never changed them, so
+// the interface shows them as set at creation, and kubectl gets the same refusal.
+var fixedVariables = []string{storageVariable, controlPlaneEndpointVariable, etcdSnapshotsVariable, VMIDRangeVariable}
 
 // VariableFixed tells whether the variable cannot change once the cluster exists.
 func VariableFixed(name string) bool { return slices.Contains(fixedVariables, name) }

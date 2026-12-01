@@ -139,6 +139,11 @@ const actionWords: Partial<Record<Intent, string>> = {
   delete: "remove destroy",
   kubeconfig: "credentials access",
   ca: "certificate trust",
+  addPool: "worker node group",
+  backUp: "backup velero",
+  etcdSnapshot: "snapshot etcd",
+  restore: "backup recover",
+  review: "plan apply staged changes",
 };
 
 // actionCommands are what the user may start on a cluster, on its page.

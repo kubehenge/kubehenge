@@ -4,3 +4,7 @@
 - etcd snapshots show as fixed at creation, since the API cannot change them afterwards.
 - Delete cluster accepts the name with stray spaces, Download spec confirms with a toast, and a machine tile on the Summary opens Machines with that machine marked.
 - Edit limit and Restore namespaces show their errors inline and keep the button off until the values are valid.
+- Machine sizes have an upper bound in the class and in the forms, and invalid add-on host names and mail settings show field errors instead of being staged.
+- The palette adds a pool, backs up, takes an etcd snapshot, restores and reviews the plan. Add pool keeps labels and taints in its plan row.
+- The VM ID range shows as fixed at creation, the backup key form has one submit that says why it is off, and health faults all use Details.
+- The top bar fits at 768 pixels.

@@ -212,6 +212,8 @@ const defaultMachine: Machine = { cores: 2, memoryMiB: 4096, diskGiB: 30 };
 // counts it in.
 export const minMemoryMiB = 1024;
 export const memoryStepMiB = 8;
+// The most the class lets one machine have, as the chart's schema holds them.
+export const maxMachine: Machine = { cores: 512, memoryMiB: 4_194_304, diskGiB: 131_072 };
 
 const mibPerGiB = 1024;
 const places = 10;
@@ -2353,6 +2355,9 @@ function machineProblem(
   if (!whole(m.cores, min.cores)) {
     return `A whole number of cores, at least ${min.cores}${why(min.cores > plain.cores)}`;
   }
+  if (m.cores > maxMachine.cores) {
+    return `At most ${maxMachine.cores} cores`;
+  }
   if (
     form.rancherInstall &&
     m.cores < rancherMinimumCores &&
@@ -2363,7 +2368,13 @@ function machineProblem(
   if (!whole(m.memoryMiB, min.memoryMiB) || m.memoryMiB % memoryStepMiB !== 0) {
     return `At least ${gibText(min.memoryMiB)} of memory${why(min.memoryMiB > plain.memoryMiB)}`;
   }
-  return whole(m.diskGiB, min.diskGiB) ? undefined : `A whole number of GiB of disk, at least ${min.diskGiB}`;
+  if (m.memoryMiB > maxMachine.memoryMiB) {
+    return `At most ${gibText(maxMachine.memoryMiB)} of memory`;
+  }
+  if (!whole(m.diskGiB, min.diskGiB)) {
+    return `A whole number of GiB of disk, at least ${min.diskGiB}`;
+  }
+  return m.diskGiB > maxMachine.diskGiB ? `At most ${maxMachine.diskGiB} GiB of disk` : undefined;
 }
 
 function machineProblems(form: Form, c: ClusterClass | undefined): Problems {

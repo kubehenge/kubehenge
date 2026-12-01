@@ -130,7 +130,7 @@ describe("a cluster's Proxmox VE HA", () => {
 
   it("is not shown where an administrator has not enabled it", async () => {
     openOptions([{ ...rke2, annotations: {} }]);
-    await screen.findByRole("rowheader", { name: "Placement" });
+    await screen.findByRole("rowheader", { name: /^Placement/u });
     await expect(screen.findByRole("rowheader", { name: "Proxmox VE HA" }, { timeout: 200 })).rejects.toThrow(
       /Unable to find/u,
     );

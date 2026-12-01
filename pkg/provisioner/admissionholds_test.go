@@ -34,6 +34,8 @@ func TestAdmissionRefusesAVariableFixedAtCreationToChange(t *testing.T) {
 	for _, tc := range []struct{ name, was, now string }{
 		{storageVariable, `"ceph"`, `"tank"`},
 		{"controlPlaneEndpoint", `"192.0.2.10"`, `"192.0.2.11"`},
+		{etcdSnapshotsVariable, `{"enabled":true}`, `{"enabled":false}`},
+		{VMIDRangeVariable, `{"start":1000,"end":1999}`, `{"start":2000,"end":2999}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

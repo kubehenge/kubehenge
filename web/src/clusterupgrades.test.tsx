@@ -114,7 +114,7 @@ describe("cluster upgrades", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    const row = within(await screen.findByRole("row", { name: /^Talos release v1\.14\.2/u }));
+    const row = within(await screen.findByRole("row", { name: /^Talos release.*v1\.14\.2/u }));
     await user.click(row.getByRole("button", { name: "Upgrade Talos" }));
     const dialog = within(screen.getByRole("dialog", { name: "Upgrade Talos on web" }));
     expect(dialog.getByText("Reboots the nodes one at a time, control planes first.")).toBeInTheDocument();

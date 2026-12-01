@@ -481,7 +481,7 @@ interface FaultCluster {
   name: string;
 }
 
-// FaultButtons are the buttons behind a fault's Fix: the place it is done, the pod's own and the way to accept it.
+// FaultButtons are the buttons behind a fault's Details: the place it is done, the pod's own and the way to accept it.
 function FaultButtons({
   a,
   fix,

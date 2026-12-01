@@ -2,6 +2,7 @@ import { autoscalerText, poolText } from "./Autoscaling";
 import { backupsRows, everything, optionRows, type OptionRow } from "./ClusterOptions";
 import { etcdSnapshotsRows } from "./EtcdSnapshots";
 import { nodeCustomisationChanges, nodeCustomisationOf } from "./node-customisation";
+import { hasNodeSettings, nodeSettingsText, nodesOf } from "./node-settings";
 import { timeoutsText } from "./NodeTimeouts";
 import { memoryText, poolLabel, poolSize } from "./pool-machine";
 import type { Cluster, ClusterClass, Effect, PlannedChange, WorkerPool } from "./types";
@@ -196,9 +197,11 @@ const machinesText = (n: number): string => `${n} machine${n === 1 ? "" : "s"}`;
 // What a pool the change adds is: its workers and the size of each.
 function newPoolText(c: Cluster, p: WorkerPool): string {
   const size = poolSize(c, p);
+  const nodes = p.nodes === undefined ? undefined : nodesOf(p.nodes);
   return [
     `${p.replicas} worker${p.replicas === 1 ? "" : "s"}`,
     ...(size === undefined ? [] : [`${size.cores} cores`, memoryText(size.memoryMiB), `${size.diskGiB} GiB`]),
+    ...(nodes !== undefined && hasNodeSettings(nodes) ? [nodeSettingsText(nodes)] : []),
   ].join(", ");
 }
 

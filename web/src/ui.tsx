@@ -492,7 +492,7 @@ function Fault({ p }: { p: Problem }): JSX.Element {
             aria-controls={id}
             onClick={() => setOpen(!open)}
           >
-            {p.command !== undefined || p.acts === true ? "Fix" : "Details"}
+            Details
           </button>
         )}
       </div>
@@ -520,7 +520,7 @@ function Fault({ p }: { p: Problem }): JSX.Element {
 }
 
 /**
- * Faults lists what is wrong, a line each: the state, what, a short cause and a Fix button that
+ * Faults lists what is wrong, a line each: the state, what, a short cause and a Details button that
  * opens the steps in place. Past the limit the rest wait behind a button.
  */
 export function Faults({
