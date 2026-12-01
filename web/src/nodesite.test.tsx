@@ -366,12 +366,14 @@ describe("a cluster's site options", () => {
     await user.click(await screen.findByRole("button", { name: "Edit the registry mirrors" }));
     const dialog = screen.getByRole("dialog", { name: "Edit registry mirrors" });
     const save = within(dialog).getByRole("button", { name: "Add to plan" });
-    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute("aria-disabled", "true");
     await user.click(within(dialog).getByRole("button", { name: "Add mirror" }));
+    expect(save).toHaveAttribute("data-reason", "Fill in the empty mirror or remove it");
     await user.type(within(dialog).getByLabelText("Registry"), "docker.io");
     await user.type(within(dialog).getByLabelText("Endpoints"), "mirror.example");
     await user.click(save);
-    expect(within(dialog).getByText(/Mirror 1: endpoints are http/u)).toBeInTheDocument();
+    expect(within(dialog).getByText(/^Use http:\/\/ or https/u)).toBeInTheDocument();
+    expect(save).toHaveAttribute("data-reason", "Fix the mirror errors first");
     expect(calls.filter((c) => c.key === "PATCH /api/clusters/clusters/web")).toHaveLength(0);
     await user.clear(within(dialog).getByLabelText("Endpoints"));
     await user.type(within(dialog).getByLabelText("Endpoints"), "https://mirror.example:5000");

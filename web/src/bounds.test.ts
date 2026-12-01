@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { emailProblems, newAlerting } from "./Alerting";
 import { clusterActions } from "./cluster-paths";
 import { hostnameProblem } from "./network";
+import { hasBlankRow } from "./node-settings";
+import { mirrorRowProblems, mirrorsOff } from "./NodeSite";
 import { sizeProblem } from "./pool-machine";
 import type { Cluster } from "./types";
 
@@ -30,6 +32,29 @@ describe("what the class refuses is refused in the form", () => {
     expect(Object.keys(emailProblems(form))).toStrictEqual(["smarthost", "from", "to"]);
     form.email = { ...form.email, smarthost: "mail.example.com:587", from: "a@example.com", to: "b@example.com" };
     expect(emailProblems(form)).toStrictEqual({});
+  });
+});
+
+describe("what the forms say before they are sent", () => {
+  it("puts a mirror's errors on its own fields and says why an empty mirror stops the button", () => {
+    const row = { registry: "docker.io", endpoints: "mirror.example", caBundle: "" };
+    expect(mirrorRowProblems([row, { registry: "", endpoints: "", caBundle: "" }])).toMatchObject([
+      { endpoints: expect.stringMatching(/^Use http/u) as unknown },
+      {},
+    ]);
+    const good = { ...row, endpoints: "https://mirror.example" };
+    expect(mirrorsOff([good, { registry: "", endpoints: "", caBundle: "" }], true)).toBe(
+      "Fill in the empty mirror or remove it",
+    );
+    expect(mirrorsOff([row], true)).toBe("Fix the mirror errors first");
+    expect(mirrorsOff([good], true)).toBeUndefined();
+  });
+
+  it("finds a label or taint row left empty", () => {
+    expect([
+      hasBlankRow({ labels: [{ key: "", value: "" }], taints: [] }),
+      hasBlankRow({ labels: [{ key: "a", value: "" }], taints: [] }),
+    ]).toStrictEqual([true, false]);
   });
 });
 

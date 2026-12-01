@@ -50,7 +50,7 @@ import { Field, Info, filled, headlampHint, headlampViewHint, headlampViewLabel,
 
 // HeadlampAddOn installs Headlamp, at a host name of its own if one is given, and read-only for
 // everyone if asked.
-function HeadlampAddOn({ form, set }: Pick<StepProps, "form" | "set">): JSX.Element {
+function HeadlampAddOn({ form, set, shown }: Pick<StepProps, "form" | "set" | "shown">): JSX.Element {
   return (
     <>
       <label className="check">
@@ -60,7 +60,7 @@ function HeadlampAddOn({ form, set }: Pick<StepProps, "form" | "set">): JSX.Elem
       <Info about="Headlamp">{headlampHint}</Info>
       {form.headlamp && (
         <fieldset className="group" aria-label="Headlamp settings">
-          <Field label="Host name">
+          <Field label="Host name" error={shown("headlampHostname")}>
             {(id) => (
               <input
                 id={id}
@@ -532,8 +532,9 @@ function PendingSecret({
 function MonitoringAddOn({
   form,
   set,
+  shown,
   canTrust,
-}: Pick<StepProps, "form" | "set"> & { canTrust: boolean | undefined }): JSX.Element {
+}: Pick<StepProps, "form" | "set" | "shown"> & { canTrust: boolean | undefined }): JSX.Element {
   return (
     <>
       <label className="check">
@@ -546,7 +547,7 @@ function MonitoringAddOn({
       </Info>
       {form.monitoring && (
         <>
-          <Field label="Grafana host name">
+          <Field label="Grafana host name" error={shown("grafanaHostname")}>
             {(id) => (
               <input
                 id={id}
@@ -633,10 +634,10 @@ function AddonCards({
   return (
     <div className="addon-cards">
       <AddonCard mib={cost("headlamp")} on={form.headlamp}>
-        <HeadlampAddOn form={form} set={set} />
+        <HeadlampAddOn form={form} set={set} shown={shown} />
       </AddonCard>
       <AddonCard mib={cost("monitoring")} on={form.monitoring}>
-        <MonitoringAddOn form={form} set={set} canTrust={canTrust} />
+        <MonitoringAddOn form={form} set={set} shown={shown} canTrust={canTrust} />
       </AddonCard>
       {variable(cls, "logs") && (
         <AddonCard mib={cost("logs")} on={logsChosen(form)}>

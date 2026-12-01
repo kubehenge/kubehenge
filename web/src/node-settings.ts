@@ -196,6 +196,9 @@ export function nodesVariable(all: NodeSettings): NodesVariable {
   };
 }
 
+/** hasBlankRow tells whether a label or taint row was added and left empty, which saving would drop. */
+export const hasBlankRow = (s: NodeSettings): boolean => s.labels.some(blankRow) || s.taints.some(blankRow);
+
 export const hasNodeSettings = (all: NodeSettings): boolean => {
   const s = withoutBlanks(all);
   return s.labels.length > 0 || s.taints.length > 0;

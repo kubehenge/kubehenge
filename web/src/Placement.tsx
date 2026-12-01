@@ -180,6 +180,9 @@ export function PlacementFields({
     onChange({ ...value, placement, nodes: chosen[placement] });
   };
   const rulesNote = rulesHint(read);
+  // The message is a plain hint until the user has changed a choice, so a form just opened is not red.
+  const [touched, setTouched] = useState(false);
+  const shownProblem = touched ? problem : undefined;
   return (
     <fieldset
       className={framed ? "group" : "bare"}
@@ -212,12 +215,15 @@ export function PlacementFields({
         HA rule nodes
       </label>
       {value.placement === "rule" && (
-        <Field label="HA rule" error={problem}>
+        <Field label="HA rule" error={shownProblem}>
           {(id) => (
             <select
               id={id}
               value={value.haRule}
-              onChange={(e) => onChange({ ...value, haRule: e.target.value, nodes: nodesOf(e.target.value) })}
+              onChange={(e) => {
+                setTouched(true);
+                onChange({ ...value, haRule: e.target.value, nodes: nodesOf(e.target.value) });
+              }}
             >
               <option value="" disabled>
                 Choose…
@@ -243,26 +249,30 @@ export function PlacementFields({
             <label key={node} className="check" title={why}>
               <input
                 type="checkbox"
-                aria-invalid={problem === undefined ? undefined : true}
+                aria-invalid={shownProblem === undefined ? undefined : true}
                 checked={value.nodes.includes(node)}
                 // A node that is down is not newly chosen. One already chosen stays shown, to be unticked.
                 disabled={down === true && !value.nodes.includes(node)}
-                onChange={(e) =>
+                onChange={(e) => {
+                  setTouched(true);
                   onChange({
                     ...value,
                     nodes: e.target.checked ? [...value.nodes, node] : value.nodes.filter((x) => x !== node),
-                  })
-                }
+                  });
+                }}
               />{" "}
               {node}
               {note}
             </label>
           ))}
-          {problem !== undefined && (
-            <p className="field-error" role="alert">
-              {problem}
-            </p>
-          )}
+          {problem !== undefined &&
+            (touched ? (
+              <p className="field-error" role="alert">
+                {problem}
+              </p>
+            ) : (
+              <p className="hint">{problem}</p>
+            ))}
         </fieldset>
       )}
     </fieldset>

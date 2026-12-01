@@ -105,6 +105,7 @@ import {
   isVLAN,
   list,
   maxMTU,
+  hostnameProblem,
   maxQueues,
   minMTU,
   networkOf,
@@ -1974,6 +1975,7 @@ export type FieldKey =
   | "cni"
   | "rancherHostname"
   | "headlampHostname"
+  | "grafanaHostname"
   | "logs"
   | "backupTarget"
   | "backupSchedule"
@@ -2434,8 +2436,20 @@ export function addonRoomProblem(form: Form, c: ClusterClass | undefined): strin
 // complete.
 function addOnProblems(form: Form, c: ClusterClass | undefined): Problems {
   const p: Problems = {};
-  if (form.rancherInstall && !form.rancherHostname) {
-    p.rancherHostname = "Enter a host name";
+  if (form.rancherInstall) {
+    const rancher = form.rancherHostname ? hostnameProblem(form.rancherHostname) : "Enter a host name";
+    if (rancher !== undefined) {
+      p.rancherHostname = rancher;
+    }
+  }
+  for (const [on, key, name] of [
+    [form.headlamp, "headlampHostname", form.headlampHostname],
+    [form.monitoring, "grafanaHostname", form.grafanaHostname],
+  ] as const) {
+    const found = on ? hostnameProblem(name) : undefined;
+    if (found !== undefined) {
+      p[key] = found;
+    }
   }
   const logs = logsChosen(form) ? logsProblem(form.logs) : undefined;
   if (logs !== undefined) {
