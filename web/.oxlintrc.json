@@ -115,7 +115,10 @@
         // The tests import from vitest, which globals: false asks for; the opposite rule is on.
         "vitest/no-importing-vitest-globals": "off",
         // It refuses toHaveBeenCalledOnce(), which the opposite rule, prefer-called-once, asks for.
-        "vitest/prefer-called-times": "off"
+        "vitest/prefer-called-times": "off",
+        // Blank lines between a test's arrange, act and assert statements are left to the author.
+        "vitest/padding-around-all": "off",
+        "vitest/padding-around-expect-groups": "off"
       }
     },
     {
