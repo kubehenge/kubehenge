@@ -1055,7 +1055,7 @@ A machine that has been deleting for 20 minutes gets the condition `MachineDelet
 To release such a machine without waiting for its node, forget it. Its VM stays in Proxmox VE, so remove it there if it is still listed.
 
 - Interface: **Forget…** in the machine's actions, for those who may download the admin kubeconfig.
-- CLI: `kubehenge cluster machine forget CLUSTER MACHINE --yes`.
+- CLI: `kubehenge cluster machine forget NAME MACHINE --yes`.
 - kubectl: `kubectl annotate machine MACHINE kubehenge.dev/forget-machine=MACHINE`. The value must be the machine's own name.
 
 All three set the same annotation. The controller refuses a request in the first 20 minutes of the deletion, and while the VM runs on a node that answers. The refusal is in the annotation `kubehenge.dev/forget-refused` and in an event on the Cluster. A forgotten machine also leaves the ProxmoxCluster's node locations.

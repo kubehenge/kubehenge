@@ -117,7 +117,7 @@ func (o *clusterOptions) removedEtcdSnapshotsCommand() *cobra.Command {
 	list := &cobra.Command{
 		Use:   "list --namespace NAMESPACE",
 		Short: "List the deleted clusters of a namespace whose snapshots the backup volume keeps",
-		Args:  cobra.NoArgs,
+		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return o.listRemovedEtcdSnapshots(cmd.Context(), cmd.OutOrStdout())
 		},

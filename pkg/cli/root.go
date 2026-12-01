@@ -71,11 +71,35 @@ type helpRefusalKey struct{}
 // Execute runs root and returns what failed, a --help after an unknown command included.
 func Execute(ctx context.Context, root *cobra.Command) error {
 	var refused error
-	err := root.ExecuteContext(context.WithValue(ctx, helpRefusalKey{}, &refused))
+	cmd, err := root.ExecuteContextC(context.WithValue(ctx, helpRefusalKey{}, &refused))
 	if err == nil {
 		err = refused
 	}
-	return err
+	return sayRequiredFlags(cmd, err)
+}
+
+// requiredFlags is cobra's refusal of a command run without the flags it needs.
+var requiredFlags = regexp.MustCompile(`^required flag\(s\) (.+) not set$`)
+
+// sayRequiredFlags words cobra's refusal of missing flags as the commands' own refusals read:
+// "--name is required", then where the help is.
+func sayRequiredFlags(cmd *cobra.Command, err error) error {
+	if err == nil || cmd == nil {
+		return err
+	}
+	m := requiredFlags.FindStringSubmatch(err.Error())
+	if m == nil {
+		return err
+	}
+	var names []string
+	for name := range strings.SplitSeq(m[1], ", ") {
+		names = append(names, "--"+strings.Trim(name, `"`))
+	}
+	verb := "is"
+	if len(names) > 1 {
+		verb = "are"
+	}
+	return fmt.Errorf("%s %s required: see \"%s --help\"", joinList(names, "and"), verb, cmd.CommandPath())
 }
 
 // refuseUnknownCommandsInHelp refuses a word that names none of a group's commands when --help

@@ -99,7 +99,7 @@ func (o *clusterOptions) poolCommand() *cobra.Command {
 	var inherit bool
 	size := &machineFlags{}
 	set := &cobra.Command{
-		Use:     "set CLUSTER POOL",
+		Use:     "set NAME POOL",
 		Aliases: []string{"add"},
 		Short:   "Set the labels, taints, workers or machine size of a pool, or add the pool",
 		Long: `Set the labels and taints that the nodes of a worker pool register with. They replace the
@@ -142,7 +142,7 @@ size replaces the pool's nodes, one at a time, and a disk can only grow.`,
 	o.dryRunFlag(set.Flags())
 	var yes bool
 	del := &cobra.Command{
-		Use:   "delete CLUSTER POOL --yes",
+		Use:   "delete NAME POOL --yes",
 		Short: "Delete a worker pool, draining its workers and deleting them with their disks",
 		Args:  argsSay(cobra.ExactArgs(2), "give the cluster's name and the pool's"),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -208,7 +208,7 @@ func (o *clusterOptions) updateCommand() *cobra.Command {
 	var labels, taints []string
 	custom := &nodeCustomFlags{}
 	update := &cobra.Command{
-		Use:   "update NAME [--cis] [--" + graceFlag + " N] [--label KEY=VALUE] [--taint KEY=VALUE:EFFECT] [--node-file ...]",
+		Use:   "update NAME",
 		Short: "Change a cluster's CIS hardening, host outage wait, worker labels and taints, or node customisation",
 		Long: `Change the settings given, and leave the others as the cluster has them.
 

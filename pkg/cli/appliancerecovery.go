@@ -96,7 +96,7 @@ Then restore the management cluster from an etcd snapshot and apply the settings
 
 func (o *applianceOptions) recreateCommand() *cobra.Command {
 	return o.snapshotRunCommand(&snapshotRun{
-		use:   "recreate <snapshot>",
+		use:   "recreate SNAPSHOT",
 		short: "Make the management cluster's VMs again and restore a snapshot into them",
 		long: `Recreate the management cluster after its VMs were lost. It makes the VMs and configures the nodes,
 restores the snapshot into them, then applies the management cluster whole. Clusters changed since the

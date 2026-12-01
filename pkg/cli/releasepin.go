@@ -48,7 +48,7 @@ func newReleasePinCommand() *cobra.Command {
 	var namespace, mirror, mirrorCA string
 	var yes bool
 	cmd := &cobra.Command{
-		Use:   "pin <version>",
+		Use:   "pin VERSION",
 		Short: "Let clusters run an RKE2 or k3s release this Kubehenge does not carry",
 		Long: `Let clusters run an RKE2 or k3s release this Kubehenge does not carry, such as v1.36.6+rke2r1.
 
@@ -174,7 +174,7 @@ func pinChecks(address, caFile string) (*provisioner.ReleaseChecksums, error) {
 func newReleaseUnpinCommand() *cobra.Command {
 	var namespace string
 	cmd := &cobra.Command{
-		Use:   "unpin <version>",
+		Use:   "unpin VERSION",
 		Short: "Withdraw a release pin an administrator added",
 		Long: `Withdraw a release pin added with kubehenge release pin. It is refused while a cluster runs the
 release, and for a release this Kubehenge carries.

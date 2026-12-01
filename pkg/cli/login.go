@@ -39,7 +39,7 @@ const (
 	heldPause    = 10 * time.Millisecond
 	csrfHeader   = "X-Kubehenge-Csrf"
 	clientHeader = "X-Kubehenge-Client"
-	notLoggedIn  = "not signed in: run kubehenge login <url>"
+	notLoggedIn  = "not signed in: run kubehenge login URL"
 )
 
 // login is what `kubehenge login` keeps: where the interface is and how to reach it as one user. A
@@ -107,7 +107,7 @@ func readLogin(ctx context.Context) (*login, error) {
 	}
 	var l login
 	if err := json.Unmarshal(raw, &l); err != nil || l.URL == "" {
-		return nil, errors.New("the login file is damaged: run kubehenge login <url> again")
+		return nil, errors.New("the login file is damaged: run kubehenge login URL again")
 	}
 	return &l, nil
 }
@@ -468,7 +468,7 @@ func (c *interfaceClient) call(ctx context.Context, method, path string, body, o
 func newLoginCommand() *cobra.Command {
 	var caFile, user, passwordFile, tokenFile, totp string
 	cmd := &cobra.Command{
-		Use:   "login <url>",
+		Use:   "login URL",
 		Short: "Sign in to Kubehenge's interface for the appliance and cluster commands",
 		Long: `Sign in to Kubehenge's interface once. The appliance and cluster commands then use the login
 until it ends or kubehenge logout removes it.

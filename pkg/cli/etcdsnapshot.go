@@ -27,7 +27,7 @@ func newEtcdSnapshotCommand() *cobra.Command {
 func newEtcdSnapshotDecryptCommand() *cobra.Command {
 	var identityFile string
 	cmd := &cobra.Command{
-		Use:   "decrypt --identity <file> <snapshot.db.age> <snapshot.db>",
+		Use:   "decrypt --identity FILE SNAPSHOT OUTPUT",
 		Short: "Decrypt a snapshot and check etcd's checksum in it",
 		Long: `Decrypt an etcd snapshot downloaded from a cluster's backup target, and check etcd's own checksum
 at its end. The identity file holds the etcd-snapshot-identity key of the cluster's
@@ -72,7 +72,7 @@ func newEtcdSnapshotReceiveCommand() *cobra.Command {
 	var out string
 	var need int64
 	cmd := &cobra.Command{
-		Use:   "receive --out <file> --need <bytes>",
+		Use:   "receive --out FILE --need BYTES",
 		Short: "Receive a snapshot on a node for a restore, from stdin",
 		Long: `Receive an etcd snapshot the controller streams to stdin, for a restore from the backup volume.
 It runs in a pod on the node restored on. It refuses before reading when the disk holding the file

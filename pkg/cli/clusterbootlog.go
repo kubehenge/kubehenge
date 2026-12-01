@@ -41,7 +41,7 @@ type bootLogSection struct {
 func (o *clusterOptions) bootLogCommand() *cobra.Command {
 	var refresh bool
 	cmd := &cobra.Command{
-		Use:   "boot-log CLUSTER MACHINE",
+		Use:   "boot-log NAME MACHINE",
 		Short: "Show a machine's boot log, as the controller last read it",
 		Long: `Show a machine's boot log: what a node that never joined says about why. The controller reads it
 through the VM's guest agent or its Talos API. --refresh asks it to read the log again and waits for it.`,

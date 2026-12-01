@@ -515,7 +515,7 @@ func TestClusterCommandsSayWhatWentWrong(t *testing.T) {
 		want  string
 	}{
 		{"dev@pve!ci=guess", []string{"list"}, "the login has ended: run kubehenge login " + srv.URL + " again"},
-		{"", []string{"list"}, "not signed in: run kubehenge login <url>"},
+		{"", []string{"list"}, "not signed in: run kubehenge login URL"},
 		{"dev@pve!ci=secret", []string{"get", "gone"}, "no cluster gone"},
 		{"dev@pve!ci=secret", []string{"get", "twin"}, "clusters named twin are in a, b: give --namespace"},
 		{"dev@pve!ci=secret", []string{"scale", "twin", "-n", "b", "--workers", "md-0=1"}, "you need VM.Allocate on pool b"},

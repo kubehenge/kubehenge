@@ -366,7 +366,7 @@ func (o *clusterOptions) machineCommand() *cobra.Command {
 	for _, a := range machineActions {
 		var yes bool
 		sub := &cobra.Command{
-			Use:   a.use + " CLUSTER MACHINE",
+			Use:   a.use + " NAME MACHINE",
 			Short: a.short,
 			Args:  argsSay(cobra.ExactArgs(2), "give the cluster's name and the machine's"),
 			RunE: func(cmd *cobra.Command, args []string) error {

@@ -62,7 +62,7 @@ Run it in the appliance. Every command except health reaches the interface as th
 "kubehenge login" signed in. The user's privileges and the interface's checks apply as on its pages.
 
 Sign in first, in the appliance with
-"kubehenge login https://127.0.0.1 --user root@pam --password-file <file>".`,
+"kubehenge login https://127.0.0.1 --user root@pam --password-file FILE".`,
 	}
 	cmd.AddCommand(o.healthCommand(), o.upgradesCommand(), o.upgradeCommand(), o.etcdBackupsCommand(), o.notificationsCommand(),
 		o.activityCommand(), o.takeOverCommand(), o.cancelCommand(), o.readyForRebootCommand(), o.exportCommand(), o.importCommand(),
@@ -238,7 +238,7 @@ func upgradeLines(st *appliance.UpdateStatus) [][2]string {
 
 func (o *applianceOptions) upgradeCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "upgrade <version>",
+		Use:   "upgrade VERSION",
 		Short: "Upgrade the appliance to a newer signed release",
 		Long: `Upgrade the appliance to a newer signed release. The interface restarts on the new release.
 If it does not come up, the updater puts the old release back. "kubehenge appliance upgrades" shows
@@ -511,7 +511,7 @@ func (s *applianceSession) untilTaken(ctx context.Context, before *appliance.Etc
 
 func (o *applianceOptions) restoreEtcdCommand() *cobra.Command {
 	return o.snapshotRunCommand(&snapshotRun{
-		use:   "restore <snapshot>",
+		use:   "restore SNAPSHOT",
 		short: "Restore the management cluster's etcd from a snapshot, losing every change since",
 		long: `Restore the management cluster's etcd from a snapshot. It wipes etcd on every control-plane
 node and restores the snapshot. Every cluster and every change made since goes back to how it was

@@ -75,7 +75,7 @@ certificate page does.`,
 
 func (o *applianceOptions) certificateAddressCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "address <name>",
+		Use:   "address ADDRESS",
 		Short: "Change the DNS name or IP address users reach the interface at",
 		Long: `Change the DNS name or IP address users reach the interface at, with no restart. A self-signed
 certificate or one from the appliance's CA is made again, and ACME orders a new one. Any other
@@ -140,7 +140,7 @@ func (o *applianceOptions) certificateCACommand() *cobra.Command {
 func (o *applianceOptions) certificateReplaceCommand() *cobra.Command {
 	var passphraseFile string
 	cmd := &cobra.Command{
-		Use:   "replace <file>...",
+		Use:   "replace FILE...",
 		Short: "Serve the certificate in the files given, in any format",
 		Long: `Serve the certificate in the given files, from the next connection on, with no restart. The files
 hold the certificate, its key and any intermediates, as PEM, DER, PKCS#7 or PKCS#12, in any number
