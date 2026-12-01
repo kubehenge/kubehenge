@@ -46,6 +46,7 @@ import {
   useClasses,
   type Poll,
   Skeleton,
+  Toast,
 } from "./ui";
 import { oneOf, quantity, record, records, text, texts } from "./values";
 
@@ -922,7 +923,7 @@ export function BackupsView({
           <Reason block={backUpBlock} />
         </SpecExport>
         {filled(restoredInto) && <RestoredNotice namespace={c.namespace} into={restoredInto} />}
-        <ErrorBox message={actionError} />
+        <Toast what="Back up failed" message={actionError} onDismiss={() => setActionError(undefined)} />
         <ReadError read={read} />
       </div>
 

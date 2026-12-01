@@ -467,7 +467,7 @@ describe("add-on installs of a cluster", () => {
     let dialog = screen.getByRole("dialog", { name: "Edit namespace labels" });
     const text = within(dialog).getByLabelText("Namespace labels");
     expect(text).toHaveValue("team=payments");
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.type(text, "{Enter}env=prod");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
     await applyStaged(user);
@@ -493,6 +493,6 @@ describe("add-on installs of a cluster", () => {
     const dialog = screen.getByRole("dialog", { name: "Edit namespace labels" });
     await user.type(within(dialog).getByLabelText("Namespace labels"), "{Enter}=x");
     expect(within(dialog).getByLabelText("Namespace labels")).toHaveAccessibleDescription(/^Line 2 has no key/u);
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
   });
 });

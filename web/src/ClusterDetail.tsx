@@ -34,6 +34,7 @@ import {
   Detail,
   Dialog,
   ErrorBox,
+  Toast,
   ReadError,
   ReadSection,
   Status,
@@ -481,7 +482,7 @@ export function ClusterDetail({
         <HeldUp cluster={c} />
         <AddonConflict cluster={c} />
         <ReadError read={read} />
-        <Toast message={downloadError} />
+        <Toast what="Download failed" message={downloadError} onDismiss={() => setDownloadError(undefined)} />
         {bundleOutcome !== undefined && (
           <output className="muted toast">{bundleOutcome === "saved" ? "Bundle saved" : "Bundle failed"}</output>
         )}
@@ -1001,7 +1002,7 @@ function ResumeButton({
       >
         Resume
       </GateButton>
-      <Toast message={error} />
+      <Toast what={`Resume ${c.name} failed`} message={error} onDismiss={() => setError(undefined)} />
     </>
   );
 }
@@ -1045,15 +1046,6 @@ function PauseDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () =>
       <p>Acts at once. Nothing upgrades, renews certificates or replaces machines until you resume.</p>
       <ErrorBox message={error} />
     </Dialog>
-  );
-}
-
-// Toast shows a failure over the page, so it never pushes the tabs down.
-function Toast({ message }: { message: string | undefined }): JSX.Element | null {
-  return message === undefined ? null : (
-    <div className="toast">
-      <ErrorBox message={message} />
-    </div>
   );
 }
 

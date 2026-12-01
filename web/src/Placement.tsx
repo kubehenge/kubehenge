@@ -1,6 +1,7 @@
 import { useId, useState, type JSX } from "react";
 
 import { api } from "./api";
+import { Submit } from "./blocked";
 import { nodeCommand } from "./offline-nodes";
 import type { Cluster, ClusterClass, HARule, HARules, PveNode, Storage } from "./types";
 import {
@@ -364,9 +365,9 @@ export function PlacementDialog({ cluster: c, onClose }: { cluster: Cluster; onC
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed || problem !== undefined}>
+          <Submit busy={busy} unchanged={!changed} problem={problem !== undefined}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >

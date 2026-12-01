@@ -5,6 +5,8 @@ import { Dialog } from "./ui";
 
 /** Discard is what a page that holds entries asks before it is left. */
 export interface Discard {
+  /** ask runs go at once while nothing is held, else after the user has agreed to discard. */
+  ask: (go: () => void) => void;
   leaving: (() => void) | undefined;
   stay: () => void;
   finish: () => void;
@@ -31,6 +33,7 @@ export function useDiscardPrompt(held: boolean): Discard {
   }, []);
   useLeaveGuard(held, ask);
   return {
+    ask: (go) => (held ? ask(go) : go()),
     leaving,
     stay: () => setLeaving(undefined),
     finish: () => {

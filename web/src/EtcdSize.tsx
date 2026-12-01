@@ -1,9 +1,9 @@
 import { useState, type JSX } from "react";
 
 import { api } from "./api";
-import { blockOf, GateButton, Reason, reasonOf } from "./blocked";
+import { blockOf, GateButton, Reason, reasonOf, Submit } from "./blocked";
 import type { Cluster, EtcdMember, EtcdSizes } from "./types";
-import { Dialog, ErrorBox, Field, Status, age, bytes, errorMessage, filled, stageLabel, useChange } from "./ui";
+import { Dialog, ErrorBox, Field, Status, age, bytes, errorMessage, filled, stageLabel, useChange, Toast } from "./ui";
 import { quantity, record } from "./values";
 
 /** The bounds and default of the etcd variable's quotaGiB, as the chart's schema has them. */
@@ -51,13 +51,9 @@ export function EtcdDialog({ cluster: c, onClose }: { cluster: Cluster; onClose:
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button
-            type="submit"
-            className="primary"
-            disabled={busy || Number(value) === current || problem !== undefined}
-          >
+          <Submit busy={busy} unchanged={Number(value) === current} problem={problem !== undefined}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >
@@ -184,7 +180,11 @@ export function EtcdSizeView({
           )}
         </>
       )}
-      <ErrorBox message={asking ? undefined : actionError} />
+      <Toast
+        what="Defragment failed"
+        message={asking ? undefined : actionError}
+        onDismiss={() => setActionError(undefined)}
+      />
       <div className="actions">
         <GateButton
           type="button"

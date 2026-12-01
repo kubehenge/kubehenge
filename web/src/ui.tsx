@@ -758,13 +758,67 @@ export function Skeleton({ rows = 3, shape = "rows" }: { rows?: number; shape?: 
  * ErrorBox shows an error, with the reference errorMessage adds under it, which a user quotes to
  * find the request in the appliance's journal.
  */
-export function ErrorBox({ message }: { message?: string | undefined }): JSX.Element | null {
-  if (message === undefined || message === "") {
+export function ErrorBox({
+  message,
+  focus = false,
+}: {
+  message?: string | undefined;
+  focus?: boolean;
+}): JSX.Element | null {
+  const ref = useRef<HTMLDivElement>(null);
+  const shown = message !== undefined && message !== "";
+  // A refusal of the form's own submit comes into view and takes the focus, so it is not left at the
+  // far end of a long page while the cursor sits on a button that no longer does anything.
+  useEffect(() => {
+    if (focus && message !== undefined && message !== "") {
+      ref.current?.scrollIntoView({ block: "center" });
+      ref.current?.focus();
+    }
+  }, [focus, message]);
+  if (!shown) {
     return null;
   }
   return (
-    <div className="error" role="alert">
+    <div className="error" role="alert" ref={ref} tabIndex={focus ? -1 : undefined}>
       <ErrorText message={message} />
+    </div>
+  );
+}
+
+/**
+ * Toast shows a refusal of an action that has no dialog open. It stands in the page's flow, sticky
+ * under the bar, so it covers nothing. An open dialog shows its own refusal and the page stays quiet.
+ */
+export function Toast({
+  message,
+  what,
+  onDismiss,
+}: {
+  message: string | undefined;
+  what?: string | undefined;
+  onDismiss?: () => void;
+}): JSX.Element | null {
+  const ref = useRef<HTMLDivElement>(null);
+  const shown = message !== undefined && message !== "";
+  // The message takes the focus when it appears, so a keyboard user hears it and is not left on the
+  // control that has just been refused.
+  useEffect(() => {
+    if (message !== undefined && message !== "") {
+      ref.current?.focus();
+    }
+  }, [message]);
+  if (!shown) {
+    return null;
+  }
+  return (
+    <div className="toast" ref={ref} tabIndex={-1}>
+      {what !== undefined && <strong className="toast-what">{what}</strong>}
+      <ErrorBox message={message} />
+      {onDismiss !== undefined && (
+        <button type="button" className="toast-dismiss" onClick={onDismiss}>
+          Dismiss
+        </button>
+      )}
     </div>
   );
 }

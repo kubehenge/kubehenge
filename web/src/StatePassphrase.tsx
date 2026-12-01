@@ -1,6 +1,7 @@
 import { useState, type JSX } from "react";
 
 import { api } from "./api";
+import { Submit } from "./blocked";
 import type { SetupStatus } from "./types";
 import {
   Dialog,
@@ -93,9 +94,9 @@ function SwitchDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || invalid}>
+          <Submit busy={busy} problem={invalid}>
             {on ? "Remove" : "Set"}
-          </button>
+          </Submit>
         </>
       }
     >

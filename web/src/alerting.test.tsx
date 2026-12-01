@@ -158,7 +158,7 @@ describe("a cluster's monitoring options", () => {
 
     await user.click(await screen.findByRole("button", { name: "Edit monitoring" }));
     const dialog = screen.getByRole("dialog", { name: "Edit monitoring" });
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.click(within(dialog).getByLabelText("Slack"));
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeEnabled();
     await user.type(within(dialog).getByLabelText("Channel"), "#ops");

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useState, type JSX } from "react";
 
 import { api } from "./api";
+import { Submit } from "./blocked";
 import { Head } from "./NodeSettings";
 import type { ACMEProof, ACMERequest, ACMEView, InterfaceCertificateReplaced as Replaced } from "./types";
 import { dateTime, Dialog, ErrorBox, Field, Status, errorMessage, filled, type Health } from "./ui";
@@ -268,6 +269,14 @@ interface AcmeProps {
  * Acme gets the certificate from Let's Encrypt or another ACME server, proved on port 443, port 80 or
  * by a DNS record, and orders it again on request.
  */
+// offWhy says why the settings cannot be saved: the user's right, or a run that has not ended.
+const offWhy = (waiting: boolean, locked: boolean): string | undefined => {
+  if (locked) {
+    return "You cannot change it.";
+  }
+  return waiting ? "Wait for the running change to end." : undefined;
+};
+
 export function Acme({ view, name, waiting, running, locked, inUse, run }: AcmeProps): JSX.Element {
   const [f, setF] = useState<Form>(() => formOf(view));
   const [error, setError] = useState<string>();
@@ -494,9 +503,7 @@ export function Acme({ view, name, waiting, running, locked, inUse, run }: AcmeP
         </Field>
         <ErrorBox message={error} />
         <div className="actions">
-          <button type="submit" className="primary" disabled={off}>
-            {saveLabel}
-          </button>
+          <Submit problem={offWhy(waiting, locked)}>{saveLabel}</Submit>
           {view !== undefined && (
             <button
               type="button"

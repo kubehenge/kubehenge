@@ -1,5 +1,6 @@
 import { useId, useState, type JSX } from "react";
 
+import { Submit } from "./blocked";
 import { LogOutputsFields } from "./LogOutputs";
 import { outputProblems, outputVariable, outputsOf, type LogOutput } from "./output-model";
 import type { Cluster, ClusterRef } from "./types";
@@ -207,9 +208,9 @@ export function LogsDialog({ cluster: c, onClose }: { cluster: Cluster; onClose:
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed || problem !== undefined}>
+          <Submit busy={busy} unchanged={!changed} problem={problem !== undefined}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >

@@ -18,3 +18,6 @@
 - **Add pool:** an empty label or taint row stops the button with a reason, instead of being dropped.
 - **Notes:** a note keeps room under the page's last row and spans a narrow window, and a failed defragment shows its error once.
 - **Health:** the faults line up in columns.
+- **Refusals:** inside a dialog a refusal shows in that dialog. Elsewhere it shows once, in the page flow, names the action and machine, takes focus, can be dismissed and clears on the next action.
+- **Disabled submits:** Add to plan, Set, Save and the other submits say why they are off.
+- **Edit settings:** Apply asks first, says it takes 10 to 20 minutes, stays off while a field is wrong and scrolls to a refusal. Cancel asks before discarding changes.

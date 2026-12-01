@@ -64,7 +64,7 @@ describe("a cluster's options", () => {
     const install = within(dialog).getByLabelText("Install Headlamp");
     expect(install).toHaveFocus();
     expect(within(dialog).getByRole("button", { name: "About Headlamp" })).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.click(install);
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -91,7 +91,7 @@ describe("a cluster's options", () => {
     dialog = screen.getByRole("dialog", { name: "Edit pod security" });
     const admission = within(dialog).getByLabelText("Kubernetes level");
     expect(admission).toHaveAccessibleDescription(/replaces the control-plane nodes/u);
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     expect(admission).toHaveValue("baseline");
     await user.selectOptions(admission, "privileged");
     await user.selectOptions(within(dialog).getByLabelText("Kyverno"), "restricted");
@@ -114,14 +114,14 @@ describe("a cluster's options", () => {
     dialog = screen.getByRole("dialog", { name: "Edit Rancher" });
     const register = within(dialog).getByLabelText("Register with Rancher");
     expect(register).toHaveAccessibleDescription(/Joins the Rancher/u);
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.click(register);
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeEnabled();
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
     await user.click(screen.getByRole("button", { name: "Edit identity providers" }));
     dialog = screen.getByRole("dialog", { name: "Edit identity providers" });
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("hold pods to restricted under CIS hardening, which cannot change", async () => {
@@ -170,7 +170,7 @@ describe("a cluster's options", () => {
         /Switching this on replaces every node, one at a time, and enforces the restricted level/u,
       ),
     ).toBeVisible();
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await expect(within(dialog).findByText("40 pods checked")).resolves.toBeVisible();
     await user.click(within(dialog).getByText("Pods"));
     const items = within(dialog).getAllByRole("listitem");
@@ -210,7 +210,7 @@ describe("a cluster's options", () => {
     expect(box).toBeChecked();
     expect(box).toBeDisabled();
     expect(box).toHaveAccessibleDescription(/Cannot be switched off/u);
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     expect(within(dialog).queryByText(/Checking pods/u)).not.toBeInTheDocument();
   });
 
@@ -237,12 +237,12 @@ describe("a cluster's options", () => {
     await user.click(screen.getByRole("button", { name: "Edit the load balancer" }));
     const dialog = screen.getByRole("dialog", { name: "Edit load balancer" });
     const save = within(dialog).getByRole("button", { name: "Add to plan" });
-    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute("aria-disabled", "true");
     await user.selectOptions(within(dialog).getByLabelText("Load balancer"), "metallb");
     const addresses = within(dialog).getByLabelText("Load-balancer addresses");
     await user.type(addresses, "10.0.0.15-10.0.0.30");
     expect(addresses).toHaveAccessibleDescription(/10.0.0.15-10.0.0.30 overlaps the node addresses/u);
-    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute("aria-disabled", "true");
     await user.clear(addresses);
     await user.type(addresses, "10.0.0.100-10.0.0.120");
     await user.click(save);
@@ -309,7 +309,7 @@ describe("a cluster's options", () => {
     await user.selectOptions(within(dialog).getByLabelText("Announce protocol"), "bgp");
     // A problem shows only once its field has been touched, and Save waits for it to go.
     expect(within(dialog).getByLabelText("Routers")).not.toHaveAccessibleDescription(/Enter at least one router/u);
-    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute("aria-disabled", "true");
     const asn = within(dialog).getByLabelText("Cluster AS number");
     await user.type(asn, "0");
     expect(asn).toHaveAccessibleDescription(/Enter a number from 1 to 4294967295/u);
@@ -430,7 +430,7 @@ describe("a cluster's options", () => {
     await user.click(screen.getByRole("button", { name: "Edit logs" }));
     const dialog = screen.getByRole("dialog", { name: "Edit logs" });
     const save = within(dialog).getByRole("button", { name: "Add to plan" });
-    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute("aria-disabled", "true");
     const node = within(dialog).getByLabelText("On every node (recommended)");
     expect(node).toBeChecked();
     expect(within(dialog).getByText(/with root rights/u)).toBeInTheDocument();
@@ -441,7 +441,7 @@ describe("a cluster's options", () => {
     await user.clear(size);
     await user.type(size, "5");
     expect(size).toHaveAccessibleDescription(/can't shrink. Enter 10 or more/u);
-    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute("aria-disabled", "true");
     await user.clear(size);
     await user.type(size, "20");
     await user.click(save);
@@ -508,7 +508,7 @@ describe("a cluster's options", () => {
     const view = within(dialog).getByLabelText("Read-only without sign-in");
     expect(view).not.toBeChecked();
     expect(view).toHaveAccessibleDescription(/all but Secrets/u);
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.click(view);
     shown = {
       ...cluster,

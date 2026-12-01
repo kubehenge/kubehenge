@@ -1,6 +1,7 @@
 import { useId, useState, type JSX, type ReactNode } from "react";
 
 import { api } from "./api";
+import { Submit } from "./blocked";
 import { issuesFromCA } from "./cluster-paths";
 import { CredentialField } from "./CredentialField";
 import { list } from "./network";
@@ -895,9 +896,9 @@ export function CertificatesDialog({ cluster: c, onClose }: { cluster: Cluster; 
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed}>
+          <Submit busy={busy} unchanged={!changed}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >

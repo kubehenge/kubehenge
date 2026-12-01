@@ -2,6 +2,7 @@ import { useState, type JSX } from "react";
 
 import { AddPoolButton, AddPoolDialog, fallbackSize } from "./AddPool";
 import { poolText } from "./Autoscaling";
+import { Submit } from "./blocked";
 import { MachineFields, sizeOf } from "./MachineFields";
 import { leastSize, memoryText, poolLabel, poolSize, sizeProblem, useClass } from "./pool-machine";
 import { NodesDialog, NodeTags, poolNodes } from "./PoolNodes";
@@ -273,9 +274,9 @@ function ResizeDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || same || problem !== undefined}>
+          <Submit busy={busy} unchanged={same} problem={problem !== undefined}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >

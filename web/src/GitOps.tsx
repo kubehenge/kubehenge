@@ -1,5 +1,6 @@
 import { useState, type JSX } from "react";
 
+import { Submit } from "./blocked";
 import { CredentialField } from "./CredentialField";
 import { list } from "./network";
 import type { Cluster, GitOpsKeys } from "./types";
@@ -555,13 +556,9 @@ export function GitOpsDialog({ cluster: c, onClose }: { cluster: Cluster; onClos
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button
-            type="submit"
-            className="primary"
-            disabled={busy || !changed || next === undefined || Object.keys(problems).length > 0}
-          >
+          <Submit busy={busy} unchanged={!changed} problem={next === undefined || Object.keys(problems).length > 0}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >

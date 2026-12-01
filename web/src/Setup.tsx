@@ -4,7 +4,7 @@ import { sharedKeyAnchor } from "./admin-views";
 import { api, bridgesOf, dnsOf, timeZoneOf } from "./api";
 import { backupKeys } from "./Backups";
 import { BackupTargets, cleanTargets, targetProblems, targetSummary } from "./BackupTargets";
-import { Reason, blockOf, GateButton } from "./blocked";
+import { Reason, blockOf, GateButton, Submit } from "./blocked";
 import { useFreeAddresses } from "./CreateSteps";
 import { CredentialField } from "./CredentialField";
 import { DiscardDialog, useEditedPrompt } from "./Discard";
@@ -2865,6 +2865,11 @@ function SetupWizard({
     (attempted.has(stepOf(k)) || touched.has(k) ? byField[k] : undefined) ?? (k === "siteCA" ? siteFaults : undefined);
   const blocked = stopsRun(reviewing, findings);
   const blockedId = useId();
+  const applyProblem = applyProblemOf(
+    blocked,
+    setupSteps.some((s) => stepFields[s].some((k) => shown(k) !== undefined)),
+  );
+  const [confirming, setConfirming] = useState(false);
   const missing = {
     images: missingContent(storages, form.nodes, { content: "import", offered: offers.images }),
     isos: missingContent(storages, form.nodes, { content: "iso", offered: offers.isos }),
@@ -2910,7 +2915,11 @@ function SetupWizard({
     }
     const wrong = setupSteps.find((s) => problemsIn(s));
     if (wrong === undefined) {
-      void start();
+      if (manage) {
+        setConfirming(true);
+      } else {
+        void start();
+      }
       return;
     }
     if (stepped) {
@@ -3003,7 +3012,7 @@ function SetupWizard({
           </>
         )}
         <PreflightFindings findings={reviewFindings(reviewing, stepped, findings)} />
-        <ErrorBox message={error} />
+        <ErrorBox message={error} focus />
         {blocked && (
           <p id={blockedId} className="hint">
             Fix the errors above to {manage ? "apply" : "create"}.
@@ -3011,7 +3020,7 @@ function SetupWizard({
         )}
         <div className={stepped ? "actions" : "actions actions-sticky"}>
           {onCancel && (
-            <button type="button" onClick={onCancel}>
+            <button type="button" onClick={() => discard.ask(onCancel)}>
               Cancel
             </button>
           )}
@@ -3020,9 +3029,14 @@ function SetupWizard({
               Back
             </button>
           )}
-          <button type="submit" className="primary" disabled={busy || blocked} aria-describedby={blockedId}>
-            {submitLabel(manage, following === undefined)}
-          </button>
+          <SetupSubmit
+            manage={manage}
+            busy={busy}
+            blocked={blocked}
+            blockedId={blockedId}
+            problem={applyProblem}
+            label={submitLabel(manage, following === undefined)}
+          />
         </div>
       </form>
       <EtcdRestoreConfirm
@@ -3034,6 +3048,29 @@ function SetupWizard({
         }}
       />
       <DiscardDialog discard={discard} title="Discard changes" />
+      {confirming && (
+        <Dialog
+          title="Apply management cluster"
+          onClose={() => setConfirming(false)}
+          onSubmit={() => {
+            setConfirming(false);
+            void start();
+          }}
+          actions={
+            <>
+              <button type="button" onClick={() => setConfirming(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="primary">
+                Apply
+              </button>
+            </>
+          }
+        >
+          <p>Applies the settings and brings the management cluster to them. Clusters keep running.</p>
+          <p className="muted">Takes 10 to 20 minutes.</p>
+        </Dialog>
+      )}
     </section>
   );
 }
@@ -3192,6 +3229,43 @@ export function PreflightFindings({ findings }: { findings: SetupFindings | unde
         </ul>
       )}
     </>
+  );
+}
+
+// Edit settings shows every field, so a problem it shows stops Apply and says so.
+const applyProblemOf = (blocked: boolean, shownProblem: boolean): string | undefined => {
+  if (blocked) {
+    return "Fix the errors above to apply.";
+  }
+  return shownProblem ? "Fix what is marked above." : undefined;
+};
+
+function SetupSubmit({
+  manage,
+  busy,
+  blocked,
+  blockedId,
+  problem,
+  label,
+}: {
+  manage: boolean;
+  busy: boolean;
+  blocked: boolean;
+  blockedId: string;
+  problem: string | undefined;
+  label: string;
+}): JSX.Element {
+  if (manage) {
+    return (
+      <Submit busy={busy} problem={problem}>
+        {label}
+      </Submit>
+    );
+  }
+  return (
+    <button type="submit" className="primary" disabled={busy || blocked} aria-describedby={blockedId}>
+      {label}
+    </button>
   );
 }
 

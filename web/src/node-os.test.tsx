@@ -215,7 +215,7 @@ describe("the node OS", () => {
     );
     expect(choice(/^openSUSE Leap/u)).toBeDisabled();
     expect(choice(/^openSUSE Leap/u)).toHaveAccessibleDescription("Not released yet.");
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
 
     await user.click(choice(/^Rocky Linux 10/u));
     expect(choice(/^Rocky Linux 10/u)).toHaveAccessibleDescription("Needs Proxmox VE nodes with x86-64-v3 CPUs");

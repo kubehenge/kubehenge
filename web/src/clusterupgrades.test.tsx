@@ -191,14 +191,14 @@ describe("cluster upgrades", () => {
     expect(document.title).toBe("web: Options · Kubehenge");
     await user.click(await screen.findByRole("button", { name: "Edit automatic upgrades" }));
     const dialog = screen.getByRole("dialog", { name: "Edit automatic upgrades" });
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.selectOptions(within(dialog).getByLabelText("Upgrade automatically"), "minor");
     await user.click(within(dialog).getByLabelText("Sat"));
     await user.click(within(dialog).getByLabelText("Mon"));
     await user.clear(within(dialog).getByLabelText("Time zone"));
     await user.type(within(dialog).getByLabelText("Time zone"), "Europe/Berlin");
     await user.type(within(dialog).getByLabelText("Days of the month"), "32");
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     expect(within(dialog).getByLabelText("Days of the month")).toHaveAttribute("aria-invalid", "true");
     await user.clear(within(dialog).getByLabelText("Days of the month"));
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));

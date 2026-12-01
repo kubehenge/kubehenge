@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from "react";
 
 import { api } from "./api";
+import { Submit } from "./blocked";
 import type { ClusterRef, StoredCredential } from "./types";
 import { dateOnly, ErrorBox, Field, ReadError, Skeleton, errorMessage, filled, pollIdle, usePoll } from "./ui";
 
@@ -245,9 +246,9 @@ function StoredCredentialField({
             >
               Cancel
             </button>
-            <button type="button" className="primary" disabled={busy || !complete} onClick={save}>
+            <Submit type="button" busy={busy} problem={!complete && "Fill in every field."} onClick={save}>
               Save
-            </button>
+            </Submit>
           </div>
         </>
       )}

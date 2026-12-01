@@ -1,5 +1,6 @@
 import { useState, type JSX } from "react";
 
+import { Submit } from "./blocked";
 import {
   hasNodeSettings,
   labelText,
@@ -68,9 +69,9 @@ export function NodesDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed || problem !== undefined}>
+          <Submit busy={busy} unchanged={!changed} problem={problem !== undefined}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >
