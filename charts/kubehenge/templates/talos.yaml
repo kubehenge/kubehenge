@@ -39,6 +39,12 @@ metadata:
     # used with flannel, with a quarter on top, in steps of 8. Cilium's control plane used 1630 MiB
     # against flannel's 1218.
     kubehenge.dev/cni-control-plane-memory: '{"cilium":520,"calico":384}'
+    # What the pods Calico runs add to a worker in place of flannel, which node-memory's figure
+    # runs: the end-to-end tests' calico-system at 313 MiB and Tigera's operator at 122 MiB, which
+    # grew to 181 MiB as the add-ons started, with a few percent on top, in steps of 8. Talos's
+    # memory-pressure killer took the operator down on a worker sized without it. Cilium's and
+    # flannel's workers stayed within node-memory.
+    kubehenge.dev/cni-memory: '{"calico":520}'
     {{- include "kubehenge.addonCPU" . | nindent 4 }}
     # The CPU, in millicores, a node keeps back or its own pods request besides the add-ons': on a
     # worker the kubelet's 50m reserved for the system, Talos's kube-proxy at 100m, the CNI's agent
