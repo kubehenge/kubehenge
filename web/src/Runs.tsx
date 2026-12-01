@@ -26,6 +26,8 @@ export interface Run {
   started?: string;
   state: Standing["state"];
   to: string;
+  /** What the appliance or a cluster is doing, for a run the server reports. */
+  kind?: RunInfo["kind"];
 }
 
 const runGroups: { group: RunGroup; label: string }[] = [
@@ -132,6 +134,7 @@ function fromServer(r: RunInfo, label: (c: { namespace: string; name: string }) 
     ...(r.state === "running" && r.started !== undefined && { started: r.started }),
     state: stateOf[r.state],
     to: runPath(r.id),
+    kind: r.kind,
   };
 }
 

@@ -15,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
@@ -567,6 +568,29 @@ func TestCreateWaitsForAReachableNode(t *testing.T) {
 	rec := b.do("POST", "/api/clusters", `{"name":"web"}`)
 	expect(t, rec, http.StatusConflict)
 	if !strings.Contains(rec.Body.String(), "No Proxmox VE node reachable") {
+		t.Fatalf("refusal = %s", rec.Body)
+	}
+}
+
+// A management cluster that does not answer keeps a cluster from being created, with the reason the
+// create form shows.
+func TestCreateWaitsForTheManagementClusterToAnswer(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	kube, ok := h.kube.(client.WithWatch)
+	if !ok {
+		t.Fatal("the harness's client does not watch")
+	}
+	h.server.setKube(interceptor.NewClient(kube, interceptor.Funcs{
+		List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {
+			return errors.New("dial tcp 192.0.2.20:6443: connect: connection refused")
+		},
+	}))
+	b := h.browser()
+	b.signIn("admin@pve")
+	rec := b.do("POST", "/api/clusters", `{"name":"web"}`)
+	expect(t, rec, http.StatusConflict)
+	if !strings.Contains(rec.Body.String(), "Management cluster not answering") {
 		t.Fatalf("refusal = %s", rec.Body)
 	}
 }

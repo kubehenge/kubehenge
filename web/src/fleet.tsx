@@ -1,12 +1,15 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 
+import { adminPath } from "./admin-views";
 import { api } from "./api";
+import { GateButton, Reason } from "./blocked";
 import { clusterPath, type View } from "./cluster-paths";
 import { keptCache } from "./kept-state";
 import { useClusterChanges } from "./live";
-import { Link } from "./router";
+import { Link, navigate } from "./router";
 import type { Cluster, FleetHealth, Replicas, RunInfo } from "./types";
 import {
+  age,
   dateTime,
   ReadError,
   Skeleton,
@@ -501,6 +504,48 @@ export function ClusterStatus({
 export const groupLabel = (g: { group: Group; label: string }, failed: boolean): string =>
   g.group === "unknown" && !failed ? "Loading" : g.label;
 
+const notAnswering = "Management cluster not answering";
+
+/** CreateButton opens the create form, or says why it cannot while the management cluster does not answer. */
+export function CreateButton({ refused, title }: { refused: boolean; title: string | undefined }): JSX.Element {
+  const fleet = useFleet();
+  const block = fleet?.error === undefined ? undefined : { why: notAnswering, link: adminPath("management") };
+  return (
+    <>
+      <Reason block={block} />
+      <GateButton
+        className="primary"
+        disabled={refused}
+        reason={block?.why}
+        title={title}
+        onClick={() => navigate("/clusters/new")}
+      >
+        Create cluster
+      </GateButton>
+    </>
+  );
+}
+
+function RailCreate({ refused, onCreate }: { refused: boolean; onCreate: () => void }): JSX.Element {
+  const fleet = useFleet();
+  return (
+    <GateButton
+      className="icon"
+      ariaLabel="Create cluster"
+      title={refused ? "Needs VM.Allocate" : "Create cluster (G N)"}
+      disabled={refused}
+      reason={fleet?.error === undefined ? undefined : notAnswering}
+      onClick={onCreate}
+    >
+      +
+    </GateButton>
+  );
+}
+
+// staleNote is the rail's note on a read that failed, with how old the health it shows is.
+const staleNote = (readAt: string | undefined): string =>
+  readAt === undefined ? "Stale" : `Stale, read ${age(readAt)} ago`;
+
 /** healthReadAt is when the newest health shown was read. */
 export function healthReadAt(health: Map<string, FleetHealth> | undefined): string | undefined {
   const times = [...(health?.values() ?? [])].map((h) => h.read).toSorted();
@@ -587,25 +632,17 @@ export function FleetRail({
   const stale = (fleet?.stale === true || fleet?.healthRead.stale === true) && list !== undefined;
   const kept = fleet?.kept === true && list !== undefined;
   const failed = fleet?.healthRead.error !== undefined;
+  const readAt = healthReadAt(fleet?.health);
   return (
     <nav className={stale || kept ? "rail rail-stale" : "rail"} aria-label="Clusters" aria-busy={kept}>
       <div className="rail-head">
         <h2>Clusters {list !== undefined && <span className="count">{list.length}</span>}</h2>
-        <button
-          type="button"
-          className="icon"
-          aria-label="Create cluster"
-          title={canCreate === false ? "Needs VM.Allocate" : "Create cluster (G N)"}
-          disabled={canCreate === false}
-          onClick={onCreate}
-        >
-          +
-        </button>
+        <RailCreate refused={canCreate === false} onCreate={onCreate} />
       </div>
       {fleet !== null && <RailRead fleet={fleet} listed={list !== undefined} />}
       {stale && (
         <p className="rail-note hint-warning" title={fleet.error ?? fleet.healthRead.error}>
-          Stale
+          {staleNote(readAt)}
         </p>
       )}
       {list?.length === 0 && <p className="rail-note">No clusters yet</p>}

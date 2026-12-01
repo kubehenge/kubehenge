@@ -13,6 +13,34 @@ import { Elapsed } from "./ui";
 const narrowBar = 1100;
 
 /** TopBar is the bar across the top: the brand, the pages, the management cluster's state, the palette, the runs toggle and the account. */
+// runsChip is the runs button's word and dot, which say the same thing: work under way leads, then
+// a failure, then a stall. What else is wrong follows a run under way.
+function runsChip(runs: Run[]): {
+  running: number;
+  chip: { word: string; count: string; dot: string };
+  also: string[];
+  managing: Run | undefined;
+} {
+  const count = (group: Run["group"]): number => runs.filter((r) => r.group === group).length;
+  const running = count("running");
+  const failed = count("failed");
+  const stalled = count("stalled");
+  let chip = { word: "Runs", count: "", dot: worstRun(runs) };
+  if (running > 0) {
+    chip = { word: "Running", count: String(running), dot: "progress" };
+  } else if (failed > 0) {
+    chip = { word: "Failed", count: String(failed), dot: "error" };
+  } else if (stalled > 0) {
+    chip = { word: "Stalled", count: String(stalled), dot: "warning" };
+  }
+  const also =
+    running > 0
+      ? [failed > 0 && `${failed} failed`, stalled > 0 && `${stalled} stalled`].filter((s) => s !== false)
+      : [];
+  const managing = runs.find((r) => r.group === "running" && r.kind === "management-cluster");
+  return { running, chip, also, managing };
+}
+
 export function TopBar({
   user,
   version,
@@ -62,8 +90,7 @@ export function TopBar({
       window.removeEventListener("resize", close);
     };
   }, []);
-  const running = runs.filter((r) => r.group === "running").length;
-  const worst = worstRun(runs);
+  const { running, chip, also, managing } = runsChip(runs);
   // The run named beside the count is the first one under way: what it is, how far, how long.
   const under = runs.filter((r) => r.group === "running");
   const current = under.find((r) => r.started !== undefined) ?? under[0];
@@ -99,7 +126,7 @@ export function TopBar({
               </Link>
             )}
           </nav>
-          {canManage && <ManagementMark />}
+          {canManage && <ManagementMark run={managing} />}
           <button type="button" className="go" onClick={() => onPalette()}>
             <span>Go to or run…</span>
             <kbd aria-hidden="true">Ctrl K</kbd>
@@ -109,19 +136,15 @@ export function TopBar({
       <span className="spacer" />
       {!settingUp && anyRuns && (
         <button type="button" className="runs-toggle" aria-pressed={runsShown} onClick={() => onRuns()}>
-          <span className={`dot dot-${worst}`} aria-hidden="true" /> <span className="runs-word">Running</span>{" "}
-          {running}
-          {current !== undefined && (
-            <span className="runs-now">
-              <span className="runs-now-text">
-                {current.what.toLowerCase().includes(current.title.toLowerCase())
-                  ? current.what
-                  : `${current.title}: ${current.what}`}
-                {current.phase !== undefined && `, ${current.phase}`}
-              </span>
+          <span className={`dot dot-${chip.dot}`} aria-hidden="true" /> <span className="runs-word">{chip.word}</span>{" "}
+          {chip.count}
+          {also.length > 0 && <span className="runs-also"> · {also.join(", ")}</span>}
+          {running > 0 && current !== undefined && (
+            <span className="runs-now" title={`${current.title}: ${current.what}`}>
+              <span className="runs-now-text">{current.title}</span>
               {current.started !== undefined && (
                 <span className="runs-now-clock">
-                  {", "}
+                  {" · "}
                   <Elapsed since={current.started} />
                 </span>
               )}

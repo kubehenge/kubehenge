@@ -265,8 +265,9 @@ describe("vM templates", () => {
     const used = inUse.getByRole("button", { name: "Delete kubehenge-rke2-almalinux-10-build-202610110100" });
     expect(used).toHaveAttribute("aria-disabled", "true");
     expect(used).toHaveAccessibleDescription(/^Used by /u);
-    // The reason is on the page, not only in the tooltip.
-    expect(inUse.getByText(/^Used by /u)).toBeVisible();
+    // The Used by column names the cluster, so the row does not say it again.
+    expect(inUse.getByRole("cell", { name: "default/web" })).toBeVisible();
+    expect(inUse.queryByText(/^Used by /u)).not.toBeInTheDocument();
     const kubeadm = within(screen.getByRole("row", { name: /kubehenge-kubeadm-v1.36.5-rocky-10 \(9002\)/u }));
     expect(kubeadm.getByRole("cell", { name: "Rocky Linux 10" })).toBeInTheDocument();
     expect(kubeadm.getByText("Not recorded")).toBeInTheDocument();
@@ -539,8 +540,9 @@ describe("vM templates", () => {
       "GET /api/release-pins": { body: { pins: [], checks: false } },
     });
     render(<Templates />);
-    await expect(screen.findByText("Older kernel, skipped")).resolves.toBeInTheDocument();
-    expect(screen.getAllByText("Older kernel, skipped")).toHaveLength(1);
+    await expect(screen.findByText("Older kernel")).resolves.toBeInTheDocument();
+    expect(screen.getAllByText("Older kernel")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "About older kernel" })).toBeInTheDocument();
   });
 
   it("shows a release's digests before pinning it, and unpins one no cluster runs", async () => {

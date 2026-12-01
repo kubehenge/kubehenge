@@ -1,7 +1,7 @@
 import { useState, type JSX } from "react";
 
-import { api } from "./api";
-import { ErrorBox, Field, Info, errorMessage, passphraseShort, saveFile, useStatePassphrase } from "./ui";
+import { api, isDemo } from "./api";
+import { ErrorBox, Field, Info, errorMessage, passphraseShort, saveFile, sentence, useStatePassphrase } from "./ui";
 
 // Credentials hands an administrator the management cluster's own admin credentials, for repairs beyond
 // the interface. They come out of the encrypted state, which asks for its passphrase only where one is
@@ -69,7 +69,12 @@ export function Credentials({ running }: { running: boolean }): JSX.Element {
           Download admin talosconfig
         </button>
       </div>
-      <ErrorBox message={error} />
+      {/* The demo refuses every download by design, which is a note and not a fault. */}
+      {isDemo() && error !== undefined ? (
+        <output className="muted">{sentence(error)}</output>
+      ) : (
+        <ErrorBox message={error} />
+      )}
     </form>
   );
 }

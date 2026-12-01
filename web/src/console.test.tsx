@@ -336,7 +336,7 @@ describe("the console", () => {
     routes["GET /api/clusters"] = { status: 502, body: { error: "the management cluster does not answer" } };
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     await waitFor(() => expect(rail).toHaveClass("rail-stale"));
-    expect(within(rail).getByText("Stale")).toHaveAttribute("title", "the management cluster does not answer");
+    expect(within(rail).getByText(/^Stale/u)).toHaveAttribute("title", "the management cluster does not answer");
     expect(within(rail).getAllByRole("link")).toHaveLength(4);
 
     routes["GET /api/clusters"] = { body: fleet };

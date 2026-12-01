@@ -409,6 +409,10 @@ function SetUpDialog({
   const ask = useStatePassphrase();
   const keepKeys = b.keysStored && accessKeyID === "" && secretAccessKey === "";
   const errors = entryErrors({ everyHours, keep, accessKeyID, secretAccessKey, passphrase }, keepKeys);
+  // An empty field says nothing until it has been left, as the passphrase dialog does.
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
+  const touch = (k: string) => (): void => setTouched((t) => new Set([...t, k]));
+  const shown = (k: keyof EntryErrors): string | undefined => (touched.has(k) ? errors[k] : undefined);
   const ready = target !== "" && Object.keys(errors).length === 0 && !passphraseMissing(ask, passphrase);
   const submit = async (): Promise<void> => {
     if (!ready) {
@@ -451,7 +455,7 @@ function SetUpDialog({
       }
     >
       <Field label="Target">{(id) => <Choice id={id} value={target} options={b.targets} onChoose={setTarget} />}</Field>
-      <Field label="Every" hint={`Hours, 1 to ${limits.everyHours}`} error={errors.every}>
+      <Field label="Every" hint={`Hours, 1 to ${limits.everyHours}`} error={shown("every")}>
         {(id) => (
           <input
             id={id}
@@ -460,10 +464,11 @@ function SetUpDialog({
             max={limits.everyHours}
             value={shownNumber(everyHours)}
             onChange={(e) => setEveryHours(typedNumber(e.target.value))}
+            onBlur={touch("every")}
           />
         )}
       </Field>
-      <Field label="Keep" hint={`Newest backups kept, 1 to ${limits.keep}`} error={errors.keep}>
+      <Field label="Keep" hint={`Newest backups kept, 1 to ${limits.keep}`} error={shown("keep")}>
         {(id) => (
           <input
             id={id}
@@ -472,10 +477,11 @@ function SetUpDialog({
             max={limits.keep}
             value={shownNumber(keep)}
             onChange={(e) => setKeep(typedNumber(e.target.value))}
+            onBlur={touch("keep")}
           />
         )}
       </Field>
-      <Field label="Access key ID" error={errors.keyID}>
+      <Field label="Access key ID" error={shown("keyID")}>
         {(id) => (
           <input
             id={id}
@@ -483,10 +489,11 @@ function SetUpDialog({
             placeholder={b.keysStored ? "Stored" : undefined}
             value={accessKeyID}
             onChange={(e) => setAccessKeyID(e.target.value)}
+            onBlur={touch("keyID")}
           />
         )}
       </Field>
-      <Field label="Secret access key" error={errors.secret}>
+      <Field label="Secret access key" hint="Takes etcd snapshots only" error={shown("secret")}>
         {(id) => (
           <input
             id={id}
@@ -495,6 +502,7 @@ function SetUpDialog({
             placeholder={b.keysStored ? "Stored" : undefined}
             value={secretAccessKey}
             onChange={(e) => setSecretAccessKey(e.target.value)}
+            onBlur={touch("secret")}
           />
         )}
       </Field>
@@ -528,7 +536,6 @@ function SetUpDialog({
           />
         )}
       </Field>
-      <p className="warning">The appliance keeps an access key that can only take etcd snapshots.</p>
       <ErrorBox message={error} />
     </Dialog>
   );

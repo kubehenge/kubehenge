@@ -195,7 +195,7 @@ async function lineOf(title: string): Promise<HTMLElement> {
 
 async function fault(user: ReturnType<typeof userEvent.setup>, title: string): Promise<BoundFunctions<typeof queries>> {
   const item = await lineOf(title);
-  await user.click(within(item).getByRole("button", { name: /^(?:Fix|Details)$/u }));
+  await user.click(within(item).getByRole("button", { name: /^(?:Fix|Details)\b/u }));
   return within(item);
 }
 
@@ -416,7 +416,7 @@ describe("health page", () => {
     render(<HealthView cluster={cluster} headlamp={undefined} />);
 
     const item = await lineOf("Something odd");
-    expect(within(item).queryByRole("button", { name: "Fix" })).not.toBeInTheDocument();
+    expect(within(item).queryByRole("button", { name: /^Fix\b/u })).not.toBeInTheDocument();
     expect(within(item).queryByRole("link")).not.toBeInTheDocument();
   });
 

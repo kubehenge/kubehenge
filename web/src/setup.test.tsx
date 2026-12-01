@@ -1016,17 +1016,9 @@ describe("setup", () => {
       workloadBridges: ["vmbr0"],
       bootstrapDatastore: "local",
     });
-    const sections = within(await screen.findByRole("navigation", { name: "Sections" }));
-    expect(sections.getAllByRole("link").map((l) => l.textContent)).toStrictEqual([
-      "Placement",
-      "Network",
-      "Clusters",
-      "Services",
-    ]);
-    expect(sections.getByRole("link", { name: "Services" })).toHaveAttribute(
-      "href",
-      expect.stringMatching(/-Services$/u),
-    );
+    // One level of navigation: the Administration tabs, with the sections as headings under them.
+    await screen.findByRole("heading", { name: "Services" });
+    expect(screen.queryByRole("navigation", { name: "Sections" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Apply" }).parentElement).toHaveClass("actions-sticky");
     // What a proxied or offline site fills first is not folded away.
     expect(screen.getByLabelText("Proxy address")).toBeVisible();

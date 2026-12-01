@@ -1,16 +1,19 @@
 package ui
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 	"unicode"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
@@ -192,17 +195,29 @@ func changing(c *clusterv1.Cluster, now time.Time) (block, bool) {
 }
 
 // createBlock is what keeps a cluster from being created now: the management cluster is being
-// applied, upgraded, restored or removed, or no Proxmox VE node answers. It is the zero block when
-// one can.
+// applied, upgraded, restored or removed, it does not answer, or no Proxmox VE node answers. It is
+// the zero block when one can.
 func (s *Server) createBlock(r *http.Request, u user) block {
 	if b := s.managementHolding(); b.Why != "" {
 		return b
+	}
+	if !s.managementAnswers(r, u) {
+		return block{Why: "Management cluster not answering", Link: "/administration/management"}
 	}
 	nodes, err := s.visibleNodes(r, u)
 	if err == nil && !slices.ContainsFunc(nodes, func(n pve.Node) bool { return n.Online }) {
 		return block{Why: "No Proxmox VE node reachable", Link: "/administration"}
 	}
 	return block{}
+}
+
+// managementAnswers tells whether the management cluster's API server answers. Any reply counts,
+// a refusal included: only a failure to reach it does not.
+func (s *Server) managementAnswers(r *http.Request, u user) bool {
+	var list clusterv1.ClusterClassList
+	err := u.kube.List(r.Context(), &list, client.InNamespace(s.ClassNamespace), client.Limit(1))
+	var status apierrors.APIStatus
+	return err == nil || errors.As(err, &status)
 }
 
 // refuseCreate answers a create that createBlock keeps from starting, and returns true when it did.

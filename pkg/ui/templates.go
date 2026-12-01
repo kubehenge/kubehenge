@@ -79,7 +79,7 @@ func rolloutOf(plan provisioner.RolloutPlan) *rolloutView {
 	v := &rolloutView{Clusters: clusterNames(plan.Move)}
 	switch {
 	case len(plan.Move) == 0:
-		v.Why = "Every cluster on it runs it or a newer build"
+		v.Why = "Nothing to move"
 	case len(plan.Busy) > 0:
 		v.Why = "Busy: " + strings.Join(clusterNames(plan.Busy), ", ")
 	}

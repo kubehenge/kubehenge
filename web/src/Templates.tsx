@@ -133,11 +133,7 @@ function TemplatesBox(): JSX.Element {
                       Delete
                     </GateButton>
                     {/* The reasons show in the row, since a tip is out of reach of touch and keyboard. */}
-                    {[...new Set([t.rollout?.why, deleteWhy(t)].filter((r): r is string => filled(r)))].map((r) => (
-                      <span key={r} className="action-reason">
-                        {r}
-                      </span>
-                    ))}
+                    {filled(t.rollout?.why) && <span className="action-reason">{t.rollout?.why}</span>}
                   </td>
                 </tr>
               ))}
@@ -1113,7 +1109,8 @@ function BuildCell({ t }: { t: VMTemplate }): JSX.Element {
       {t.newest === true && t.older !== true && <span className="muted"> (newest)</span>}
       {t.older === true && (
         <div>
-          <Status state="warning" text="Older kernel, skipped" />
+          <Status state="warning" text="Older kernel" />{" "}
+          <Info about="older kernel">Its kernel is older than the previous build's, so no cluster moves to it.</Info>
         </div>
       )}
     </>
