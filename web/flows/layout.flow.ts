@@ -10,6 +10,8 @@ import { type Finding, inspectPage } from "./layout-scan.ts";
 
 const widths = [1024, 1280, 1440, 1920, 2560];
 const height = 900;
+// The longest view at one width takes under a minute: a hang fails in two.
+const testTimeout = 120_000;
 
 // Pressing every button makes the demo refuse the changes and some reads fail, which the other flows
 // check. This one reads layout only.
@@ -91,37 +93,44 @@ interface Context {
 async function settle(page: Page): Promise<void> {
   await expect(page.locator(".skeleton, .loading")).toHaveCount(0);
   await page.evaluate(async () => document.fonts.ready);
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(100);
+}
+
+// layout adds a view to check. Each view is one test for each width, so that each is short, CI shares
+// them out across runners and a fault ends its own test and no other. They are defined width by width
+// at the end of the file, so that the runners' shares, which Playwright cuts from the list in order,
+// each hold some of every width and every view.
+const views: { title: string; body: (page: Page, width: number) => Promise<void> }[] = [];
+function layout(title: string, body: (page: Page, width: number) => Promise<void>): void {
+  views.push({ title, body });
 }
 
 const key = (f: Finding): string => [f.kind, f.a, f.b ?? ""].join(" | ");
 const show = (f: Finding): string =>
   `${f.kind}: ${f.a}${f.b === undefined ? "" : `\n      and ${f.b}`}${f.detail === undefined ? "" : ` (${f.detail})`}`;
 
-// inspect opens the view at each width, checks it and then every menu, dialog and drawer its buttons
-// open, and returns what it found with the width it found it at.
-async function inspect(page: Page, contexts: Context[]): Promise<string[]> {
+// inspect opens the view at the width, checks it and then every menu, dialog and drawer its buttons
+// open, and returns what it found.
+async function inspect(page: Page, contexts: Context[], width: number): Promise<string[]> {
   const report: string[] = [];
+  await page.setViewportSize({ width, height });
   for (const context of contexts) {
-    for (const width of widths) {
-      await page.setViewportSize({ width, height });
-      await context.open();
-      const found = new Map<string, Finding>();
-      let from = 0;
-      for (let again = true; again;) {
-        const pass = await page.evaluate(inspectPage, { press: true, from });
-        for (const f of [...pass.base, ...pass.opened]) {
-          found.set(key(f), f);
-        }
-        again = pass.next !== undefined;
-        from = pass.next ?? 0;
-        if (again) {
-          await context.open();
-        }
+    await context.open();
+    const found = new Map<string, Finding>();
+    let from = 0;
+    for (let again = true; again;) {
+      const pass = await page.evaluate(inspectPage, { press: true, from });
+      for (const f of [...pass.base, ...pass.opened]) {
+        found.set(key(f), f);
       }
-      for (const f of found.values()) {
-        report.push(`${context.label} at ${width}px, ${show(f)}`);
+      again = pass.next !== undefined;
+      from = pass.next ?? 0;
+      if (again) {
+        await context.open();
       }
+    }
+    for (const f of found.values()) {
+      report.push(`${context.label} at ${width}px, ${show(f)}`);
     }
   }
   return report;
@@ -145,8 +154,7 @@ async function demoClusters(page: Page): Promise<{ namespace: string; name: stri
 
 const clusterTabs = ["", "health", "machines", "backups", "options", "activity"];
 for (const tab of clusterTabs) {
-  test(`layout of a cluster's ${tab === "" ? "summary" : tab}`, async ({ page }) => {
-    test.setTimeout(600_000);
+  layout(`layout of a cluster's ${tab === "" ? "summary" : tab}`, async (page, width) => {
     const contexts = (await demoClusters(page)).map((c) =>
       at(
         page,
@@ -154,12 +162,11 @@ for (const tab of clusterTabs) {
         `/clusters/${c.namespace}/${c.name}${tab === "" ? "" : "/" + tab}`,
       ),
     );
-    expect(await inspect(page, contexts), "what overlaps or is cut off").toEqual([]);
+    expect(await inspect(page, contexts, width), "what overlaps or is cut off").toEqual([]);
   });
 }
 
-test("layout of a cluster's header with a failed action", async ({ page }) => {
-  test.setTimeout(600_000);
+layout("layout of a cluster's header with a failed action", async (page, width) => {
   const context = at(page, "cluster legacy with a failed resume", "/clusters/clusters/legacy");
   const open = context.open;
   context.open = async () => {
@@ -167,11 +174,10 @@ test("layout of a cluster's header with a failed action", async ({ page }) => {
     await page.getByRole("button", { name: "Resume", exact: true }).click();
     await expect(page.getByText("Resume legacy failed")).toBeVisible();
   };
-  expect(await inspect(page, [context]), "what overlaps or is cut off").toEqual([]);
+  expect(await inspect(page, [context], width), "what overlaps or is cut off").toEqual([]);
 });
 
-test("layout of the fleet, the run, the sign-in and a missing page", async ({ page }) => {
-  test.setTimeout(600_000);
+layout("layout of the fleet, the run, the sign-in and a missing page", async (page, width) => {
   const contexts = [
     at(page, "the fleet", "/"),
     at(page, "a run", "/runs/change/clusters/edge"),
@@ -190,7 +196,7 @@ test("layout of the fleet, the run, the sign-in and a missing page", async ({ pa
       },
     },
   ];
-  expect(await inspect(page, contexts), "what overlaps or is cut off").toEqual([]);
+  expect(await inspect(page, contexts, width), "what overlaps or is cut off").toEqual([]);
 });
 
 for (const [label, path] of [
@@ -202,14 +208,15 @@ for (const [label, path] of [
   ["activity", "/administration/activity"],
   ["the appliance outside the appliance", "/administration"],
 ] as const) {
-  test(`layout of administration ${label}`, async ({ page }) => {
-    test.setTimeout(600_000);
-    expect(await inspect(page, [at(page, `administration ${label}`, path)]), "what overlaps or is cut off").toEqual([]);
+  layout(`layout of administration ${label}`, async (page, width) => {
+    expect(
+      await inspect(page, [at(page, `administration ${label}`, path)], width),
+      "what overlaps or is cut off",
+    ).toEqual([]);
   });
 }
 
-test("layout of the appliance's upgrades", async ({ page }) => {
-  test.setTimeout(600_000);
+layout("layout of the appliance's upgrades", async (page, width) => {
   const contexts = Object.entries(applianceStates).map(([label, body]): Context => ({
     label: `the appliance with ${label}`,
     open: async () => {
@@ -225,7 +232,7 @@ test("layout of the appliance's upgrades", async ({ page }) => {
       await settle(page);
     },
   }));
-  expect(await inspect(page, contexts), "what overlaps or is cut off").toEqual([]);
+  expect(await inspect(page, contexts, width), "what overlaps or is cut off").toEqual([]);
 });
 
 // The steps of a stepped page, one after the other, by their buttons in the Steps navigation.
@@ -246,17 +253,15 @@ async function stepContexts(page: Page, label: string, path: string, prepare: ()
   }));
 }
 
-test("layout of the cluster wizard's steps", async ({ page }) => {
-  test.setTimeout(600_000);
+layout("layout of the cluster wizard's steps", async (page, width) => {
   const contexts = await stepContexts(page, "the cluster wizard", "/clusters/new", async () => {
     await page.getByLabel("Start from").selectOption({ label: "ci" });
     await page.getByLabel("Name", { exact: true }).fill("fresh-cluster-with-a-long-name");
   });
-  expect(await inspect(page, contexts), "what overlaps or is cut off").toEqual([]);
+  expect(await inspect(page, contexts, width), "what overlaps or is cut off").toEqual([]);
 });
 
-test("layout of the first set-up's steps", async ({ page }) => {
-  test.setTimeout(600_000);
+layout("layout of the first set-up's steps", async (page, width) => {
   const stub = async (): Promise<void> => {
     await page.unrouteAll();
     await page.route("**/api/setup", async (route) => {
@@ -275,5 +280,14 @@ test("layout of the first set-up's steps", async ({ page }) => {
       await c.open();
     },
   }));
-  expect(await inspect(page, contexts), "what overlaps or is cut off").toEqual([]);
+  expect(await inspect(page, contexts, width), "what overlaps or is cut off").toEqual([]);
 });
+
+for (const width of widths) {
+  for (const { title, body } of views) {
+    test(`${title} at ${width}px`, async ({ page }) => {
+      test.setTimeout(testTimeout);
+      await body(page, width);
+    });
+  }
+}

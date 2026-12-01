@@ -27,6 +27,25 @@ export interface Pass {
 export async function inspectPage({ press, from }: { press: boolean; from: number }): Promise<Pass> {
   const scan = (): Finding[] => {
     const found: Finding[] = [];
+    // The page does not change during a scan, so each element's style and box are read once.
+    const styles = new WeakMap<Element, CSSStyleDeclaration>();
+    const getStyle = (el: Element): CSSStyleDeclaration => {
+      let st = styles.get(el);
+      if (st === undefined) {
+        st = getComputedStyle(el);
+        styles.set(el, st);
+      }
+      return st;
+    };
+    const rects = new WeakMap<Element, DOMRect>();
+    const getRect = (el: Element): DOMRect => {
+      let r = rects.get(el);
+      if (r === undefined) {
+        r = el.getBoundingClientRect();
+        rects.set(el, r);
+      }
+      return r;
+    };
     // A rectangle that overlaps another by a pixel or less is a shared border, not an overlap.
     const slack = 1.5;
     const interactive = "button, a, input, select, textarea, [role=button], [role=tab]";
@@ -61,12 +80,12 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
     }
     const shown = (el: Element, rect: Box, own = false): Box | undefined => {
       let box = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
-      let escaping = getComputedStyle(el).position === "absolute";
-      if (getComputedStyle(el).position === "fixed") {
+      let escaping = getStyle(el).position === "absolute";
+      if (getStyle(el).position === "fixed") {
         return box;
       }
       for (let a: Element | null = own ? el : el.parentElement; a !== null; a = a.parentElement) {
-        const s = getComputedStyle(a);
+        const s = getStyle(a);
         if (escaping) {
           if (s.position === "static") {
             continue;
@@ -76,7 +95,7 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
         if (s.position === "fixed" && a.localName === "dialog") {
           break;
         }
-        const r = a.getBoundingClientRect();
+        const r = getRect(a);
         if (s.overflowX !== "visible") {
           box = {
             ...box,
@@ -121,7 +140,7 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
     // A bar that sticks to the window's edge lies over what scrolls beneath it, on purpose.
     const sticks = (el: Element): boolean => {
       for (let a: Element | null = el; a !== null; a = a.parentElement) {
-        const p = getComputedStyle(a).position;
+        const p = getStyle(a).position;
         if (p === "sticky" || p === "fixed") {
           return true;
         }
@@ -129,13 +148,13 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
       return false;
     };
     const hiddenOnPurpose = (el: Element): boolean => {
-      const s = getComputedStyle(el);
+      const s = getStyle(el);
       return s.clip !== "auto" || s.clipPath !== "none";
     };
 
     const controls: { el: Element; box: Box }[] = [];
     for (const el of root.querySelectorAll(interactive)) {
-      const r = el.getBoundingClientRect();
+      const r = getRect(el);
       if (r.width <= 1 || r.height <= 1 || !isVisible(el) || hiddenOnPurpose(el)) {
         continue;
       }
@@ -199,7 +218,7 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
     // A box that scrolls its content sideways hides some of it, such as the last column's buttons, with
     // nothing to tell the person. Code and logs scroll on purpose.
     for (const el of (root instanceof Document ? document.body : (root as Element)).querySelectorAll("*")) {
-      const s = getComputedStyle(el);
+      const s = getStyle(el);
       if (
         (s.overflowX === "auto" || s.overflowX === "scroll") &&
         !["PRE", "TEXTAREA", "INPUT", "SELECT"].includes(el.tagName) &&
@@ -218,7 +237,7 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
 
     // A box that cuts its content off at the side, other than by an ellipsis, hides what is there.
     for (const el of (root instanceof Document ? document.body : (root as Element)).querySelectorAll("*")) {
-      const s = getComputedStyle(el);
+      const s = getStyle(el);
       // Text hidden for all but screen readers is cut off on purpose.
       const hidden = s.clip !== "auto" || s.clipPath !== "none";
       if (
@@ -259,7 +278,8 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
     return { base, opened, next: undefined };
   }
   const known = new Set(base.map((f) => f.kind + "|" + f.a + "|" + (f.b ?? "")));
-  const pause = async (): Promise<void> => new Promise((r) => setTimeout(r, 40));
+  // A click's handler has run by now and React has flushed it, so one frame is enough for the page to show it.
+  const pause = async (): Promise<void> => new Promise((r) => requestAnimationFrame(() => r()));
   const here = location.pathname;
   const signature = (b: HTMLButtonElement): string =>
     b.className + "|" + (b.getAttribute("aria-label") ?? b.innerText).replace(/\d+/gu, "#").slice(0, 40);
@@ -272,14 +292,23 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
   );
   // Rows of one table have the same buttons, so one of each is pressed.
   const done = new Set<string>();
+  const watch = new MutationObserver(() => undefined);
+  watch.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
   for (const [i, b] of buttons.entries()) {
     if (i < from || done.has(signature(b)) || b.closest("dialog") !== null) {
       continue;
     }
     done.add(signature(b));
+    watch.takeRecords();
     b.click();
     await pause();
-    for (const f of scan()) {
+    // A press that changed nothing in the page and opened nothing leaves the page as it was scanned.
+    const changed =
+      watch.takeRecords().length > 0 ||
+      document.querySelector("dialog[open], aside.runs") !== null ||
+      [...document.querySelectorAll("[popover]")].some((e) => e.matches(":popover-open")) ||
+      location.pathname !== here;
+    for (const f of changed ? scan() : []) {
       const k = f.kind + "|" + f.a + "|" + (f.b ?? "");
       if (!known.has(k)) {
         known.add(k);
@@ -287,10 +316,14 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
       }
     }
     // Back to the page: the dialog's close button, the menu's toggle once more, the drawer's fold.
-    const dialog = document.querySelector("dialog[open]");
+    const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
     const popover = [...document.querySelectorAll("[popover]")].find((e) => e.matches(":popover-open"));
     if (dialog !== null) {
       dialog.querySelector<HTMLButtonElement>(".dialog-close")?.click();
+      // A dialog without that button, such as the command palette, closes as Escape closes it.
+      if (dialog.open) {
+        dialog.close();
+      }
     } else if (popover !== undefined) {
       (popover as HTMLElement).hidePopover();
     } else if (document.querySelector("aside.runs") !== null) {
@@ -298,8 +331,10 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
     }
     await pause();
     if (location.pathname !== here || document.querySelector("dialog[open], aside.runs") !== null) {
+      watch.disconnect();
       return { base, opened, next: i + 1 };
     }
   }
+  watch.disconnect();
   return { base, opened, next: undefined };
 }

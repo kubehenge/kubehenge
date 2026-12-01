@@ -45,7 +45,13 @@ jobs:
           - {name: gopls, target: lint-gopls, cache: lint-gopls}
           - {name: Lint, target: lint-other, cache: lint-other}
           - {name: Unit, target: unit, cache: unit}
-          - {name: Interface flows, target: ui-flows, cache: ui-flows}
+          # The flow tests in six shards: the layout check alone is most of the suite's time.
+          - {name: Interface flows 1 of 6, target: ui-flows, cache: ui-flows, shard: 1/6}
+          - {name: Interface flows 2 of 6, target: ui-flows, cache: ui-flows, shard: 2/6}
+          - {name: Interface flows 3 of 6, target: ui-flows, cache: ui-flows, shard: 3/6}
+          - {name: Interface flows 4 of 6, target: ui-flows, cache: ui-flows, shard: 4/6}
+          - {name: Interface flows 5 of 6, target: ui-flows, cache: ui-flows, shard: 5/6}
+          - {name: Interface flows 6 of 6, target: ui-flows, cache: ui-flows, shard: 6/6}
           - {name: Integration, target: ci-integration, cache: integration}
     env:
       LINT_GO_OS: ${{ matrix.os }}
@@ -97,6 +103,8 @@ jobs:
       - run: echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - env:
           TARGET: ${{ matrix.target }}
+          # Empty outside ui-flows, which runs its share of the tests.
+          SHARD: ${{ matrix.shard }}
         run: make "${TARGET}"
       - if: failure() && matrix.target == 'ui-flows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
