@@ -34,21 +34,23 @@ const (
 	actionManagementSnapshot = "managementSnapshot"
 	actionManagementRestore  = "managementRestore"
 
-	actionScale        = "scale"
-	actionUpgrade      = "upgrade"
-	actionPause        = "pause"
-	actionResume       = "resume"
-	actionDelete       = "delete"
-	actionEtcdSnapshot = "etcdSnapshot"
-	actionEtcdRestore  = "etcdRestore"
-	actionEtcdDefrag   = "etcdDefrag"
-	actionBackUp       = "backUp"
-	actionRestore      = "restore"
-	actionDeleteBackup = "deleteBackup"
-	actionCreate       = "create"
-	actionAddPool      = "addPool"
-	actionOptions      = "options"
-	actionAddonChanges = "addonChanges"
+	actionReplace       = "replace"
+	actionDeleteMachine = "deleteMachine"
+	actionScale         = "scale"
+	actionUpgrade       = "upgrade"
+	actionPause         = "pause"
+	actionResume        = "resume"
+	actionDelete        = "delete"
+	actionEtcdSnapshot  = "etcdSnapshot"
+	actionEtcdRestore   = "etcdRestore"
+	actionEtcdDefrag    = "etcdDefrag"
+	actionBackUp        = "backUp"
+	actionRestore       = "restore"
+	actionDeleteBackup  = "deleteBackup"
+	actionCreate        = "create"
+	actionAddPool       = "addPool"
+	actionOptions       = "options"
+	actionAddonChanges  = "addonChanges"
 )
 
 // block is why an action cannot start now, in a few words, and where the thing in the way can be
@@ -56,6 +58,16 @@ const (
 type block struct {
 	Why  string `json:"why"`
 	Link string `json:"link,omitempty"`
+	// Fix is what to do about it, which only a refusal's sentence says.
+	Fix string `json:"-"`
+}
+
+// refusal is the sentence a write handler answers a blocked action with.
+func (b block) refusal() string {
+	if b.Fix != "" {
+		return b.Why + ". " + b.Fix
+	}
+	return b.Why
 }
 
 const (

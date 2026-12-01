@@ -46,7 +46,17 @@ import { LogsFields, logsHint, logsNeedMonitoring } from "./Logs";
 import { NamespaceLabelsField } from "./NamespaceLabels";
 import { PodSecurityFields, cisHint, cisInfo } from "./PodSecurity";
 import type { ClusterClass } from "./types";
-import { Field, Info, filled, headlampHint, headlampViewHint, headlampViewLabel, istioHint, registerHint } from "./ui";
+import {
+  Field,
+  Info,
+  Status,
+  filled,
+  headlampHint,
+  headlampViewHint,
+  headlampViewLabel,
+  istioHint,
+  registerHint,
+} from "./ui";
 
 // HeadlampAddOn installs Headlamp, at a host name of its own if one is given, and read-only for
 // everyone if asked.
@@ -236,12 +246,10 @@ function AccessKey({
         <p className="hint">Storing it needs Sys.Modify on the workload pool</p>
       ) : (
         <p className="hint">
-          {optional
-            ? (waitText ?? keyHint(optional, waitText, ""))
-            : keyHint(optional, waitText, backupCredentialHint(namespace, form.name, target))}
+          {keyHint(optional, waitText, optional ? "" : backupCredentialHint(namespace, form.name, target))}
         </p>
       )}
-      {waitText !== undefined && !optional && <p className="hint">{waitText}</p>}
+      {waitText !== undefined && <Status state="warning" text={waitText} />}
       {waitText !== undefined && sharedKeyHere && <p className="hint">{sharedKeyLink("Set the shared key")}</p>}
       {own &&
         backupKeys.map((k, i) => (

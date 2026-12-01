@@ -57,9 +57,9 @@ const (
 	// certificateWarnWithin is when a certificate still not renewed is a problem: a replacement
 	// takes minutes, so one this late failed.
 	certificateWarnWithin = 30 * certDay
-	// quorumSafeReplicas is the fewest control-plane machines of which etcd keeps its quorum while
+	// QuorumSafeReplicas is the fewest control-plane machines of which etcd keeps its quorum while
 	// one is replaced by removing it first.
-	quorumSafeReplicas = 3
+	QuorumSafeReplicas = 3
 	// certificateEventFresh is how recent a node's report must be: the monitor of RKE2 and k3s
 	// repeats it every half hour, and stops once a restart renewed them.
 	certificateEventFresh = 2 * time.Hour
@@ -482,7 +482,7 @@ func (w *CertificateWatch) rollK3s(ctx context.Context, c *clusterv1.Cluster, m 
 // remediate has Cluster API's health check replace one RKE2 control-plane machine at a time, which
 // keeps etcd's quorum with three or more. RKE2's control plane has no roll of its own to ask for.
 func (w *CertificateWatch) remediate(ctx context.Context, c *clusterv1.Cluster, m *clusterv1.Machine) (int, error) {
-	if ptr.Deref(c.Spec.Topology.ControlPlane.Replicas, 1) < quorumSafeReplicas {
+	if ptr.Deref(c.Spec.Topology.ControlPlane.Replicas, 1) < QuorumSafeReplicas {
 		return replaceRestart, nil
 	}
 	var all clusterv1.MachineList

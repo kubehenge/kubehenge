@@ -20,7 +20,7 @@ Before the first cluster, the VM templates for its distribution have to exist ([
 A node that stays not ready for five minutes, or does not join within twenty, is replaced. Workers go one at a time.
 
 - `kubectl annotate machine <name> cluster.x-k8s.io/remediate-machine=` has a machine replaced the same way.
-- A control-plane machine is replaced only while etcd keeps its majority.
+- A control-plane machine is replaced only while etcd keeps its majority. The interface and its API refuse to replace a lone control-plane node, and any machine of a paused cluster or one that is upgrading.
 - A machine whose Proxmox VE node is offline or in HA maintenance waits for it, 30 minutes by default. So does one on unavailable storage ([troubleshooting.md](troubleshooting.md#machines-whose-replacement-waits-for-a-host)).
 
 ### Control-plane taint
