@@ -26,6 +26,7 @@ describe("a cluster's address families", () => {
   it("are shown under Options, with nothing to change them", () => {
     expect(familiesRow({ ipFamilies: ["IPv6", "IPv4"] })).toStrictEqual({
       label: "Address families",
+      help: "Which IP versions pods and services use",
       value: "Dual stack, IPv6 primary",
       group: "Network",
       note: "Fixed at creation",

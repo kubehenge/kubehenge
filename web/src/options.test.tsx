@@ -85,7 +85,7 @@ describe("a cluster's options", () => {
     });
 
     expect(screen.getByRole("row", { name: /Pod security/u })).toHaveTextContent(
-      "Pod securityBaselineWhich pods Kubernetes refuses to runEdit",
+      "Pod securityiWhich pods Kubernetes refuses to runBaselineEdit",
     );
     await user.click(screen.getByRole("button", { name: "Edit pod security" }));
     dialog = screen.getByRole("dialog", { name: "Edit pod security" });
@@ -501,7 +501,7 @@ describe("a cluster's options", () => {
     render(<App />);
 
     await expect(screen.findByRole("row", { name: /Headlamp/u })).resolves.toHaveTextContent(
-      /On, at headlamp\.example\.orgA web dashboard for the clusterEdit$/u,
+      /On, at headlamp\.example\.orgEdit$/u,
     );
     await user.click(screen.getByRole("button", { name: "Edit Headlamp" }));
     let dialog = screen.getByRole("dialog", { name: "Edit Headlamp" });

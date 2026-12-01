@@ -755,13 +755,15 @@ function OptionLine<A extends string>({
   const shown = note ?? off;
   return (
     <tr>
-      <th scope="row">{label}</th>
+      <th scope="row">
+        {label}
+        {help !== undefined && <Info about={label}>{help}</Info>}
+      </th>
       <td>
         {read === undefined ? (
           <>
             <RowValue value={value} toggle={toggle} after={after} at={at} />
             {shown !== undefined && <div className="hint">{shown}</div>}
-            {help !== undefined && <div className="hint">{help}</div>}
           </>
         ) : (
           <RowRead read={read} />

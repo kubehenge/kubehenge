@@ -75,6 +75,8 @@ workload-cluster | *:*/pod/* | event: FailedScheduling: (.* nodes are available:
 * | workload:kube-system/proxmox-csi-plugin-controller/csi-attacher | log: .*Failed to remove finalizer | the attacher loses a race with a deleted volume
 * | workload:kube-system/proxmox-csi-plugin-node/* | log: .*Lost connection | the registrar loses the driver socket while the node plugin restarts
 * | workload:kube-system/proxmox-cloud-controller/* | log: .*(resolveInstanceTopology|InstanceMetadata) | the cloud controller sees a node before its VM is labelled
+# metrics-server logs the HTTP status in American spelling.
+# spellchecker:disable-next-line
 * | workload:kube-system/*metrics-server/metrics-server | log: .*(Unauthorized|Post-timeout activity) | metrics-server scrapes a node whose kubelet certificate is not yet trusted
 * | workload:kube-system/rke2-snapshot-controller/* | log: .*Stopped leading | the controller steps down while the node reboots
 * | management:*/machine/* | event: (FailedDrainNode|FailedDeleteNode): .*(failed to get Pods for eviction|Delete ".*/nodes/|connection refused|no route to host|i/o timeout|context deadline) | the node is drained or deleted after its VM is gone and its API no longer answers

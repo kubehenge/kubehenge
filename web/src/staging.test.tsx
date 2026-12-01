@@ -63,7 +63,9 @@ describe("staged changes", () => {
     const bar = within(await screen.findByRole("region", { name: "Plan" }));
     expect(bar.getByText("1 change in the plan")).toBeInTheDocument();
     expect(bar.getByText("Replaces no machine")).toBeInTheDocument();
-    expect(screen.getByRole("row", { name: /^Headlamp/u })).toHaveTextContent(/^HeadlampOffStaged: On/u);
+    expect(screen.getByRole("row", { name: /^Headlamp/u })).toHaveTextContent(
+      /^HeadlampiA web dashboard for the clusterOffStaged: On/u,
+    );
 
     await user.click(screen.getByRole("button", { name: "Edit monitoring" }));
     const monitoring = within(screen.getByRole("dialog", { name: "Edit monitoring" }));

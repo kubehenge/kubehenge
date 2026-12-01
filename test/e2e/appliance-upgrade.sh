@@ -223,7 +223,8 @@ interface_checks
 
 step "upgrade the management cluster to what ${new} carries"
 # The tree under test's controller image is in no release, so the apply names it, as a release
-# would carry its own.
+# would carry its own. The steps since the last read replaced the response the settings come from.
+setup_status
 body=$(jq -c --arg p "${passphrase}" --arg image "${controller_image}" '{passphrase: $p, settings: (.settings + {controllerImage: $image})}' "${work}/body")
 expect 202 "upgrading the management cluster" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup" "${body}"
 until_true 3600 "the management cluster's upgrade to end" job_ended
