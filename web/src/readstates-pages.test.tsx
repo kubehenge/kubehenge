@@ -61,6 +61,19 @@ describe("what a page shows of a failed or pending read", () => {
     expect(main.getByRole("button", { name: "Try now" })).toBeInTheDocument();
   });
 
+  it("marks a cluster's own page stale beside its state once a later read fails", async () => {
+    window.history.replaceState(null, "", "/clusters/default/web");
+    const routes: Record<string, Route> = { ...signedIn, "GET /api/fleet/health": { body: [healthy(web)] } };
+    fakeServer(routes);
+    renderOpen();
+    const main = within(await screen.findByRole("main"));
+    await main.findByRole("heading", { name: /web/u });
+    expect(main.queryByText("Stale")).not.toBeInTheDocument();
+    routes["GET /api/fleet/health"] = unreadable;
+    await readAgain();
+    await expect(main.findByText("Stale")).resolves.toBeInTheDocument();
+  });
+
   it("counts none as needing someone or healthy while the health is not read", async () => {
     window.history.replaceState(null, "", "/");
     fakeServer({ ...signedIn, "GET /api/fleet/health": unreadable });

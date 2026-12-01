@@ -166,7 +166,7 @@ func (s *Server) setPublicAddress(w http.ResponseWriter, r *http.Request, u user
 	host, ok := addressHost(req.Name)
 	if !ok {
 		writeCertificateError(w, http.StatusUnprocessableEntity, "bad-address",
-			fmt.Sprintf("%q is not a DNS name or an IP address. Give one, such as kubehenge.example.org", req.Name), nil)
+			fmt.Sprintf("Not a DNS name or an IP address: %q. Give one, such as kubehenge.example.org", req.Name), nil)
 		return
 	}
 	if !lockChange(w, c) {

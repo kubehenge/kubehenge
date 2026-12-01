@@ -492,12 +492,24 @@ export function ClusterStatus({
   }
   // Without a fleet, as on a page shown on its own, no health has been read.
   const s = standingIn(cluster, fleet?.health, fleet?.healthRead.error !== undefined);
-  return fleet?.kept === true ? (
-    <span className="status-kept" aria-busy="true">
+  const badge =
+    fleet?.kept === true ? (
+      <span className="status-kept" aria-busy="true">
+        <Status state={s.state} text={s.verdict} />
+      </span>
+    ) : (
       <Status state={s.state} text={s.verdict} />
-    </span>
+    );
+  // A figure that is not current says so beside the state, not only in the rail.
+  return fleet?.stale === true || fleet?.healthRead.stale === true ? (
+    <>
+      {badge}
+      <span className="hint-warning stale-mark" title="The last read failed. This is the last answer.">
+        Stale
+      </span>
+    </>
   ) : (
-    <Status state={s.state} text={s.verdict} />
+    badge
   );
 }
 
@@ -602,9 +614,9 @@ function RailRead({ fleet, listed }: { fleet: Fleet; listed: boolean }): JSX.Ele
     return fleet.error === undefined ? (
       <Skeleton rows={4} />
     ) : (
-      <div className="rail-note">
-        <ReadError read={fleet} />
-      </div>
+      <p className="rail-note hint-warning" title={fleet.error}>
+        Not answering
+      </p>
     );
   }
   if (fleet.healthRead.error === undefined) {
@@ -674,8 +686,12 @@ export function FleetRail({
                       current={current?.namespace === c.namespace && current.name === c.name}
                     >
                       <span className={`dot dot-${s.state}`} aria-hidden="true" />
-                      <span className="rail-name">{label(c)}</span>
-                      <span className="rail-why">{s.reason}</span>
+                      <span className="rail-name" title={fleetKey(c)}>
+                        {label(c)}
+                      </span>
+                      <span className="rail-why" title={s.reason}>
+                        {s.reason}
+                      </span>
                       {hasKeptPlan(c) && <span className="rail-plan">Plan staged</span>}
                     </Link>
                   </li>

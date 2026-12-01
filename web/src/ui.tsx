@@ -560,6 +560,25 @@ const secondsPerMinute = 60;
 const secondsPerHour = 3600;
 const secondsPerDay = 86_400;
 
+/**
+ * Folded is what a narrow table drops from its columns, as a line under the row's first cell. Each
+ * value stays whole, and the line shows only where the columns are dropped.
+ */
+export function Folded({ items }: { items: ReactNode[] }): JSX.Element | null {
+  const shown = items.filter((s) => s !== null && s !== undefined && s !== false && s !== "");
+  if (shown.length === 0) {
+    return null;
+  }
+  return (
+    <div className="hint lesser-fold">
+      {shown.map((s, i) => (
+        // oxlint-disable-next-line react/no-array-index-key -- the items have no identity of their own
+        <span key={i}>{s}</span>
+      ))}
+    </div>
+  );
+}
+
 /** RetryIn counts down to the next read of something that failed to answer, and reads it now on request. */
 export function RetryIn({ next, onRetry }: { next: () => number; onRetry: () => void }): JSX.Element {
   const [now, setNow] = useState(Date.now);

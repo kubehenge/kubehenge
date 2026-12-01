@@ -213,17 +213,19 @@ export function LogsDialog({ cluster: c, onClose }: { cluster: Cluster; onClose:
         </>
       }
     >
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={next.enabled}
-          disabled={!monitoring && !next.enabled}
-          aria-describedby={monitoring ? undefined : hint}
-          onChange={(e) => setNext({ ...next, enabled: e.target.checked })}
-        />{" "}
-        Keep logs
-      </label>
-      <Info about="Keep logs">{logsHint} Switching off keeps the volume.</Info>
+      <div className="check-row">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={next.enabled}
+            disabled={!monitoring && !next.enabled}
+            aria-describedby={monitoring ? undefined : hint}
+            onChange={(e) => setNext({ ...next, enabled: e.target.checked })}
+          />{" "}
+          Keep logs
+        </label>
+        <Info about="Keep logs">{logsHint} Switching off keeps the volume.</Info>
+      </div>
       {!monitoring && (
         <p className="hint" id={hint}>
           {logsNeedMonitoring}

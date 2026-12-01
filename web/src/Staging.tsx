@@ -1,9 +1,10 @@
-import { useEffect, useState, type JSX, type ReactNode } from "react";
+import { useContext, useEffect, useState, type JSX, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import { api, ApiError, httpPreconditionFailed } from "./api";
 import { clusterPath } from "./cluster-paths";
 import { changeLines, effects, planRows, settingsOfRow, shownChanges, worstEffect } from "./plan-rows";
-import { navigate, useQuery } from "./router";
+import { DockContext, navigate, useQuery } from "./router";
 import { keep, readKept, StagingContext, useStaging, type Staging } from "./staging-context";
 import type { ChangeRequest, Cluster, ClusterClass } from "./types";
 import { Dialog, ErrorBox, errorMessage } from "./ui";
@@ -167,6 +168,8 @@ export function StagedBar({ cluster: c }: { cluster: Cluster }): JSX.Element | n
   const staging = useStaging();
   const [reviewing, setReviewing] = useState(false);
   const [discarding, setDiscarding] = useState(false);
+  // The console's dock under the page, so the bar never covers what the page scrolls under it.
+  const dock = useContext(DockContext);
   // The palette's Review plan asks for it in the address, and the ask goes once it is met.
   const asked = useQuery("review");
   const closeReview = (): void => {
@@ -182,7 +185,7 @@ export function StagedBar({ cluster: c }: { cluster: Cluster }): JSX.Element | n
   // The bar keeps its height: it names the first lines and counts the rest.
   const lines = [...new Set(changeLines({ before: c, after: staging.staged.plan.cluster }, shownChanges(changes)))];
   const listed = 2;
-  return (
+  const bar = (
     <section className="staged" aria-label="Plan">
       <div className="staged-body">
         <strong>
@@ -233,6 +236,7 @@ export function StagedBar({ cluster: c }: { cluster: Cluster }): JSX.Element | n
       {(reviewing || asked !== null) && <PlanDialog cluster={c} staging={staging} onClose={closeReview} />}
     </section>
   );
+  return dock === null ? bar : createPortal(bar, dock);
 }
 
 function PlanDialog({

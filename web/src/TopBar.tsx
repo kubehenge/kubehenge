@@ -128,6 +128,15 @@ export function TopBar({
           </nav>
           {canManage && <ManagementMark run={managing} />}
           <button type="button" className="go" onClick={() => onPalette()}>
+            <svg className="go-icon" viewBox="0 0 16 16" aria-hidden="true">
+              <path
+                d="M7 12.5a5.5 5.5 0 1 1 0-11 5.5 5.5 0 0 1 0 11zM11 11l3.5 3.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              />
+            </svg>
             <span>Go to or run…</span>
             <kbd aria-hidden="true">Ctrl K</kbd>
           </button>

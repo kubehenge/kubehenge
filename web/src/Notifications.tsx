@@ -118,8 +118,8 @@ export function Notifications(): JSX.Element {
         <button type="button" disabled={testing || noTest !== undefined} title={noTest} onClick={startTest}>
           Send test
         </button>
+        {noTest !== undefined && <span className="action-reason">{noTest}</span>}
       </div>
-      {noTest !== undefined && <p className="muted">{noTest}</p>}
       <ErrorBox message={error} />
       <ReadError read={read} />
     </div>

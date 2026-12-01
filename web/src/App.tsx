@@ -6,7 +6,7 @@ import { Console } from "./Console";
 import { FleetProvider } from "./fleet";
 import { RoutePage, routeAt } from "./Pages";
 import { Link, usePath } from "./router";
-import { SignIn } from "./SignIn";
+import { Booting, SignIn } from "./SignIn";
 import type { Session, SetupStatus } from "./types";
 import { dateOnly, ErrorBoundary, Skeleton, StatePassphrase, errorMessage } from "./ui";
 
@@ -26,7 +26,36 @@ export function App(): JSX.Element {
   const [session, setSession] = useState<Session | null>();
   // Why the sign-in page shows again, when it was not the user's own doing.
   const [notice, setNotice] = useState<string>();
+  // Why the session is not read, while the server does not answer, and when it is asked again.
+  const [unanswered, setUnanswered] = useState<string>();
+  const nextLookup = useRef(0);
+  const lookupTimer = useRef<number>(undefined);
 
+  // lookUp reads the session. A server that does not answer is asked again, so a page opened while
+  // it was down recovers by itself. Any other refusal means no session.
+  const lookUp = useCallback(async function look(): Promise<void> {
+    window.clearTimeout(lookupTimer.current);
+    try {
+      setSession(await api.session());
+      setUnanswered(undefined);
+    } catch (err) {
+      if (err instanceof ApiError && err.status !== 0 && err.status < firstServerError) {
+        setUnanswered(undefined);
+        setSession(null);
+        return;
+      }
+      setUnanswered(errorMessage(err));
+      nextLookup.current = Date.now() + setupRetry;
+      lookupTimer.current = window.setTimeout(() => {
+        void look();
+      }, setupRetry);
+    }
+  }, []);
+
+  const reloadLook = useCallback(() => {
+    void lookUp();
+  }, [lookUp]);
+  const lookFirst = useEffectEvent(reloadLook);
   useEffect(() => {
     setSignedOutHandler(() => {
       setSession((was) => {
@@ -36,15 +65,9 @@ export function App(): JSX.Element {
         return null;
       });
     });
-    async function lookUp(): Promise<void> {
-      try {
-        setSession(await api.session());
-      } catch {
-        // Any failure leads to the sign-in page, which reports the server being unreachable itself.
-        setSession(null);
-      }
-    }
-    void lookUp();
+    // oxlint-disable-next-line react/set-state-in-effect -- the read sets state once the server answers
+    lookFirst();
+    return () => window.clearTimeout(lookupTimer.current);
   }, []);
 
   useEffect(() => {
@@ -54,7 +77,13 @@ export function App(): JSX.Element {
   }, [session]);
 
   if (session === undefined) {
-    return <p className="loading">Loading…</p>;
+    return (
+      <Booting
+        read={
+          unanswered === undefined ? undefined : { error: unanswered, next: () => nextLookup.current, reload: lookUp }
+        }
+      />
+    );
   }
   if (session === null) {
     return (
