@@ -64,7 +64,7 @@ describe("management cluster backups", () => {
     await user.selectOptions(within(dialog).getByLabelText("Target"), "minio");
     await user.type(within(dialog).getByLabelText("Access key ID"), "AKID");
     await user.type(within(dialog).getByLabelText("Secret access key"), "secret");
-    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute("aria-disabled", "true");
     await user.type(within(dialog).getByLabelText("State passphrase"), passphrase);
     routes["GET /api/appliance/etcd-backups"] = { body: on };
     await user.click(save);

@@ -1,5 +1,6 @@
 import { useState, type JSX } from "react";
 
+import { Submit } from "./blocked";
 import { NodeTimeoutFields, entryOf, timeoutProblems, timeoutsOf, type TimeoutEntry } from "./NodeTimeouts";
 import { poolLabel } from "./pool-machine";
 import type { Cluster, ClusterClass, WorkerPool } from "./types";
@@ -36,9 +37,9 @@ export function TimeoutsDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || same || invalid}>
+          <Submit busy={busy} unchanged={same} problem={invalid}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >

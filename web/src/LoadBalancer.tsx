@@ -1,5 +1,6 @@
 import { useState, type JSX, type ReactNode } from "react";
 
+import { Submit } from "./blocked";
 import { CredentialField } from "./CredentialField";
 import {
   addressCountIn,
@@ -503,9 +504,9 @@ export function LoadBalancerDialog({ cluster: c, onClose }: { cluster: Cluster; 
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed || invalid}>
+          <Submit busy={busy} unchanged={!changed} problem={invalid}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >

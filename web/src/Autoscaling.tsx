@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState, type JSX, type ReactNode } from "react";
 
 import { api } from "./api";
-import { GateButton } from "./blocked";
+import { GateButton, Submit } from "./blocked";
 import { autoscales, controlPlaneSizes, mostWorkers, variable } from "./create-form";
 import type { StepProps } from "./CreateSteps";
 import { addressCount, whole } from "./network";
@@ -504,9 +504,9 @@ export function AutoscalerDialog({ cluster: c, onClose }: { cluster: Cluster; on
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed || invalid}>
+          <Submit busy={busy} unchanged={!changed} problem={invalid}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >

@@ -2,7 +2,7 @@ import { useState, type JSX } from "react";
 
 import { adminPath } from "./admin-views";
 import { api } from "./api";
-import { blockOf, GateButton, Reason, reasonOf } from "./blocked";
+import { blockOf, GateButton, Reason, reasonOf, Submit } from "./blocked";
 import { SameHostWarning } from "./ManagementHealth";
 import { BackupWarning, RecoverDialog, RecreateDialog } from "./ManagementRecovery";
 import { Link } from "./router";
@@ -28,6 +28,7 @@ import {
   typedNumber,
   usePoll,
   useStatePassphrase,
+  Toast,
 } from "./ui";
 
 const when = (iso: string | undefined): string => (iso === undefined ? "" : dateTime(iso));
@@ -148,7 +149,7 @@ export function ManagementBackups({ blocked }: { blocked?: Blocked | undefined }
           </>
         )}
         {b.settings !== undefined && noRead !== undefined && <p className="muted">{noRead}</p>}
-        <ErrorBox message={actionError} />
+        <Toast what="Backup action failed" message={actionError} onDismiss={() => setActionError(undefined)} />
         <ReadError read={read} />
       </div>
       {b.settings !== undefined && <Snapshots blocked={blocked} />}
@@ -448,9 +449,9 @@ function SetUpDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !ready}>
+          <Submit busy={busy} problem={!ready}>
             Save
-          </button>
+          </Submit>
         </>
       }
     >

@@ -23,6 +23,7 @@ import type { BackupRun, Cluster, ClusterBackups, RestoreMessages, RestoreResult
 import {
   Dialog,
   ErrorBox,
+  Toast,
   Field,
   ReadError,
   Status,
@@ -65,7 +66,7 @@ export function SpecExport({ cluster: c, children }: { cluster: Cluster; childre
         </button>
       </div>
       {included !== undefined && <output className="muted toast">{`Spec saved. ${included}`}</output>}
-      <ErrorBox message={error} />
+      <Toast what="Download failed" message={error} onDismiss={() => setError(undefined)} />
     </>
   );
 }

@@ -1,5 +1,6 @@
 import { useState, type JSX } from "react";
 
+import { Submit } from "./blocked";
 import type { Cluster, ClusterClass } from "./types";
 import {
   Dialog,
@@ -254,9 +255,9 @@ function UpgradesForm({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed || Object.keys(problems).length > 0}>
+          <Submit busy={busy} unchanged={!changed} problem={Object.keys(problems).length > 0}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >

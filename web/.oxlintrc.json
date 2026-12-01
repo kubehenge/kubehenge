@@ -132,6 +132,7 @@
         "src/AdminPages.tsx",
         "src/Templates.tsx",
         "src/AddPool.tsx",
+        "src/Pools.tsx",
         "src/Autoscaling.tsx",
         "src/fleet.tsx",
         "src/Setup.tsx"

@@ -275,7 +275,7 @@ describe("a cluster's firewall in its options", () => {
     await user.click(screen.getByRole("button", { name: "Edit the firewall" }));
     const dialog = screen.getByRole("dialog", { name: "Edit firewall" });
     const save = within(dialog).getByRole("button", { name: "Add to plan" });
-    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute("aria-disabled", "true");
     await user.click(within(dialog).getByRole("checkbox", { name: "Firewall" }));
     await user.click(save);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -331,7 +331,7 @@ describe("a cluster's firewall in its options", () => {
     const serving = within(dialog).getByRole("checkbox", { name: "Serving ports open" });
     expect(serving).not.toBeChecked();
     const save = within(dialog).getByRole("button", { name: "Add to plan" });
-    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute("aria-disabled", "true");
     await user.click(serving);
     await user.click(save);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

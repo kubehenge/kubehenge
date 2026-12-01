@@ -769,7 +769,7 @@ export function CreateCluster({
 
             <ReadError read={{ error: readError, reload: readAgain }} />
             {/* A refusal of Create belongs to Confirm. The Machines step shows its own part of it. */}
-            <ErrorBox message={step === "Confirm" ? error : networkRefusal} />
+            <ErrorBox message={step === "Confirm" ? error : networkRefusal} focus />
             {step === "Confirm" && reasons.length > 0 && <Detail>{reasons.join(" ")}</Detail>}
             {created === undefined ? (
               <div className="actions">

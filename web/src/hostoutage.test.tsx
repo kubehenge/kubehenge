@@ -93,10 +93,10 @@ describe("the host outage wait", () => {
     const dialog = screen.getByRole("dialog", { name: "Edit wait for node" });
     const field = within(dialog).getByLabelText("Wait for node");
     const save = within(dialog).getByRole("button", { name: "Add to plan" });
-    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute("aria-disabled", "true");
     await user.clear(field);
     await user.type(field, "3");
-    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute("aria-disabled", "true");
     expect(within(dialog).getByText("0, or 5 to 10080")).toBeInTheDocument();
     await user.clear(field);
     await user.type(field, "0");

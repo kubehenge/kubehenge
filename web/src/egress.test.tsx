@@ -243,7 +243,7 @@ describe("a cluster's egress proxy option", () => {
     await user.click(await screen.findByRole("button", { name: "Edit the egress proxy" }));
     const dialog = screen.getByRole("dialog", { name: "Edit egress proxy" });
     const save = within(dialog).getByRole("button", { name: "Add to plan" });
-    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute("aria-disabled", "true");
     await user.click(within(dialog).getByRole("radio", { name: "Own proxy" }));
     expect(within(dialog).queryByText(/without credentials or path/u)).not.toBeInTheDocument();
     await user.click(save);

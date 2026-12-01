@@ -1,5 +1,6 @@
 import { useId, useState, type JSX } from "react";
 
+import { Submit } from "./blocked";
 import { list } from "./network";
 import type { Cluster, ClusterClass } from "./types";
 import { Dialog, ErrorBox, Field, Info, filled, stageLabel, useChange, useClasses } from "./ui";
@@ -229,9 +230,9 @@ export function EgressDialog({ cluster: c, onClose }: { cluster: Cluster; onClos
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed}>
+          <Submit busy={busy} unchanged={!changed}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >

@@ -1,6 +1,7 @@
 import { Fragment, useState, type JSX } from "react";
 
 import { api } from "./api";
+import { Submit } from "./blocked";
 import type { Cluster, MeshPeer } from "./types";
 import { Detail, Dialog, ErrorBox, Info, ReadError, Skeleton, filled, stageLabel, useChange, useOnce } from "./ui";
 import { flag, record, text, texts } from "./values";
@@ -114,9 +115,9 @@ export function ClusterMeshDialog({ cluster: c, onClose }: { cluster: Cluster; o
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed}>
+          <Submit busy={busy} unchanged={!changed}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >

@@ -221,11 +221,11 @@ describe("a cluster's GitOps options", () => {
     await expect(within(dialog).findByRole("button", { name: "Copied" })).resolves.toBeInTheDocument();
 
     const save = within(dialog).getByRole("button", { name: "Add to plan" });
-    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute("aria-disabled", "true");
     await user.clear(within(dialog).getByLabelText("Path"));
     await user.type(within(dialog).getByLabelText("Path"), "clusters/web");
     await user.selectOptions(within(dialog).getByLabelText("Access"), "token");
-    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute("aria-disabled", "true");
     await expect(within(dialog).findByRole("group", { name: "Repository token" })).resolves.toBeInTheDocument();
     await user.selectOptions(within(dialog).getByLabelText("Access"), "deployKey");
     await user.click(save);

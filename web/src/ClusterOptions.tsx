@@ -10,7 +10,7 @@ import {
 } from "./Alerting";
 import { api } from "./api";
 import { backupsOf, backupsText } from "./Backups";
-import { GateButton } from "./blocked";
+import { GateButton, Submit } from "./blocked";
 import { CertificatesDialog, certificatesOf, certificatesText } from "./Certificates";
 import { ClusterMeshDialog, meshText, runsCilium } from "./ClusterMesh";
 import { UpgradesDialog, describe, inZone, refreshesNodes, upgradePolicy } from "./ClusterUpgrades";
@@ -948,13 +948,9 @@ function NodeOSForm({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button
-            type="submit"
-            className="primary"
-            disabled={busy || chosen === running || os === undefined || !movable(os, c)}
-          >
+          <Submit busy={busy} unchanged={chosen === running} problem={os === undefined || !movable(os, c)}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >
@@ -1017,9 +1013,9 @@ function OIDCDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => 
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed || open.length > 0}>
+          <Submit busy={busy} unchanged={!changed} problem={open.length > 0}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >
@@ -1112,9 +1108,9 @@ function CISDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => v
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || cis || !on}>
+          <Submit busy={busy} unchanged={cis || !on}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >
@@ -1165,13 +1161,9 @@ function PodSecurityDialog({ cluster: c, onClose }: { cluster: Cluster; onClose:
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button
-            type="submit"
-            className="primary"
-            disabled={busy || (value.admission === current.admission && value.kyverno === current.kyverno)}
-          >
+          <Submit busy={busy} unchanged={value.admission === current.admission && value.kyverno === current.kyverno}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >
@@ -1326,9 +1318,9 @@ function HostedAddonDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed || invalid}>
+          <Submit busy={busy} unchanged={!changed} problem={invalid}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >
@@ -1420,9 +1412,9 @@ function RancherDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () 
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || register === (current.register !== false)}>
+          <Submit busy={busy} unchanged={register === (current.register !== false)}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >

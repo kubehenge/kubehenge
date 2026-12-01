@@ -24,7 +24,7 @@ describe("requiring a state passphrase", () => {
     expect(screen.queryByLabelText("State passphrase")).not.toBeInTheDocument();
     await user.type(screen.getByLabelText("New passphrase"), "a passphrase only the admin knows");
     await user.type(screen.getByLabelText("Repeat passphrase"), "a passphrase only the admin know");
-    expect(screen.getByRole("button", { name: "Set" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Set" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByLabelText("Repeat passphrase")).toHaveAccessibleDescription("Does not match");
     await user.type(screen.getByLabelText("Repeat passphrase"), "s{Enter}");
     await waitFor(() => expect(changed).toHaveBeenCalledWith());

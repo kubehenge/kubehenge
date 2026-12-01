@@ -33,11 +33,11 @@ describe("credential field", () => {
     await expect(screen.findByText("Not set")).resolves.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Set…" }));
     const store = screen.getByRole("button", { name: "Save" });
-    expect(store).toBeDisabled();
+    expect(store).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByLabelText("Access key ID")).toHaveAttribute("type", "text");
     expect(screen.getByLabelText("Secret access key")).toHaveAttribute("type", "password");
     await user.type(screen.getByLabelText("Access key ID"), "AKIA1");
-    expect(store).toBeDisabled();
+    expect(store).toHaveAttribute("aria-disabled", "true");
     await user.type(screen.getByLabelText("Secret access key"), "s3cr3t{Enter}");
 
     await expect(

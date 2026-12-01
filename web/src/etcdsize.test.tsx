@@ -147,7 +147,7 @@ describe("etcd limit", () => {
     await user.click(screen.getByRole("button", { name: "Edit the etcd database limit" }));
     const dialog = screen.getByRole("dialog", { name: "Edit database limit" });
     const field = within(dialog).getByLabelText("Database limit (GiB)");
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
 
     await user.clear(field);
     await user.type(field, "9");
@@ -160,5 +160,49 @@ describe("etcd limit", () => {
     expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
       variables: { etcd: { quotaGiB: 4 } },
     });
+  });
+});
+
+const refuse = (key: string): Parameters<typeof fakeServer>[0] => ({
+  ...signedIn,
+  "GET /api/clusters/clusters/web": { body: cluster },
+  "GET /api/clusters/clusters/web/backups": {
+    body: { enabled: false, reachable: true, backups: [], restores: [], canBackUp: true, canRestore: true },
+  },
+  "GET /api/clusters/clusters/web/etcd-snapshots": {
+    body: { enabled: true, snapshots: [], restoring: false, requested: false, canSnapshot: true, canRestore: true },
+  },
+  [key]: { status: 409, body: { error: "The cluster is changing" } },
+});
+
+describe("a refusal of an action", () => {
+  it("shows once in the open dialog and nowhere else", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web/backups");
+    fakeServer(refuse("POST /api/clusters/clusters/web/etcd-defrag"));
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: "Defragment now…" }));
+    const ask = screen.getByRole("dialog", { name: "Defragment etcd now" });
+    await user.click(within(ask).getByRole("button", { name: "Defragment now" }));
+    await expect(within(ask).findByRole("alert")).resolves.toHaveTextContent("The cluster is changing");
+    expect(screen.getAllByText(/The cluster is changing/u)).toHaveLength(1);
+    expect(document.querySelector(".toast")).toBeNull();
+  });
+
+  it("shows once as a note in the page when no dialog is open", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web/backups");
+    fakeServer(refuse("POST /api/clusters/clusters/web/etcd-snapshots"));
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: "Take snapshot" }));
+    await waitFor(() => expect(document.querySelector(".toast")).not.toBeNull());
+    expect(screen.getAllByText(/The cluster is changing/u)).toHaveLength(1);
+    expect(document.querySelector(".toast")).toHaveTextContent("The cluster is changing");
+    expect(document.querySelector(".toast")).toHaveTextContent("Snapshot failed");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(document.querySelector(".toast")).toBeNull();
   });
 });

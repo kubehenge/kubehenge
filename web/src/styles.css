@@ -1288,15 +1288,14 @@ button.go {
   border-block-end: 1px solid var(--line);
 }
 
-/* A note on a download sits over the page, so that it does not move the page. It stands above the
-   bar of staged changes, which holds the bottom edge. */
+/* A refusal or a note on an action stands in the page's flow and sticks under the bar while the
+   page scrolls, so it never covers a row or a control, at any width. A dialog holds its own. */
 .toast {
-  position: fixed;
-  z-index: 20;
-  inset-block-end: 96px;
-  inset-inline-end: 16px;
+  position: sticky;
+  z-index: 5;
+  inset-block-start: 8px;
 
-  max-inline-size: 420px;
+  margin-block: 0 12px;
   padding: 8px 12px;
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -1304,21 +1303,27 @@ button.go {
   background: var(--surface);
 }
 
-/* The page keeps room under its last row while a note stands, so that nothing is hidden behind it, and a narrow window gets the note's full width. */
-body:has(.toast) .content {
-  padding-block-end: 160px;
+.toast .error {
+  margin: 0;
 }
 
-@media (width < 1100px) {
-  .toast {
-    inset-inline: 16px;
-    max-inline-size: none;
-  }
+.toast {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
 }
 
-/* The plan's bar holds the foot of the page, so a note rises above it. */
-body:has(.staged) .toast {
-  inset-block-end: 96px;
+.toast-what {
+  flex: 1 0 100%;
+}
+
+.toast .error {
+  flex: 1 1 16rem;
+}
+
+.toast-dismiss {
+  margin-inline-start: auto;
 }
 
 .page-note {

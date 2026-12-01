@@ -59,7 +59,7 @@ export function GateButton({
   disabled?: boolean;
   title?: string | undefined;
   ariaLabel?: string;
-  onClick?: () => void;
+  onClick?: (() => void) | undefined;
   children: ReactNode;
 }): JSX.Element {
   const off = reason !== undefined;
@@ -78,6 +78,47 @@ export function GateButton({
     >
       {children}
     </button>
+  );
+}
+
+/**
+ * Submit is the button that sends a dialog's or a form's entries. While it is off it says why, as a tip
+ * and as one line beside it: a problem's own text, else that nothing has changed. Busy is a send under
+ * way, which needs no reason.
+ */
+export function Submit({
+  busy = false,
+  unchanged = false,
+  problem,
+  className = "primary",
+  children,
+  onClick,
+  type = "submit",
+}: {
+  busy?: boolean;
+  unchanged?: boolean;
+  problem?: string | boolean | undefined;
+  className?: string;
+  children: ReactNode;
+  onClick?: () => void;
+  type?: "button" | "submit";
+}): JSX.Element {
+  let why: string | undefined;
+  if (typeof problem === "string") {
+    why = problem;
+  } else if (problem === true) {
+    why = "Fix what is marked above.";
+  } else if (unchanged) {
+    why = "Nothing has changed yet.";
+  }
+  const reason = busy ? undefined : why;
+  return (
+    <>
+      <GateButton type={type} className={className} disabled={busy} reason={reason} onClick={onClick}>
+        {children}
+      </GateButton>
+      <Reason block={reason === undefined ? undefined : { why: reason }} />
+    </>
   );
 }
 

@@ -239,6 +239,12 @@ const pveStorage = (storage: string, content: string[]): Record<string, unknown>
   usable: true,
 });
 
+// Edit settings asks before it applies, as Apply again does.
+const confirmApply = async (user: UserEvent): Promise<void> => {
+  const ask = await screen.findByRole("dialog", { name: "Apply management cluster" });
+  await user.click(within(ask).getByRole("button", { name: "Apply" }));
+};
+
 describe("setup", () => {
   it("builds the settings", () => {
     expect(settings({ ...form, vlan: "30" })).toStrictEqual({
@@ -1042,6 +1048,38 @@ describe("setup", () => {
       bootstrapDatastore: "local",
     });
     await expect(screen.findByText("Snapshots land on the backup volume")).resolves.toBeInTheDocument();
+  });
+
+  it("holds Apply while a field is wrong, and asks before it applies or discards", async () => {
+    window.history.replaceState(null, "", "/administration/management");
+    await editStored({
+      nodes: ["pve1"],
+      imageDatastore: "local",
+      vmDatastore: "local-lvm",
+      bridge: "vmbr0",
+      nodeAddresses: ["192.0.2.11/24"],
+      apiAddress: "192.0.2.10",
+      gateway: "192.0.2.1",
+      dnsServers: ["192.0.2.1"],
+      workloadDatastores: ["local-lvm"],
+      workloadBridges: ["vmbr0"],
+      bootstrapDatastore: "local",
+    });
+    const user = userEvent.setup({ delay: null });
+    const wizard = within(screen.getByRole("region", { name: "Management cluster" }));
+    const vlan = await wizard.findByLabelText("VLAN tag");
+    await user.type(vlan, "99999");
+    expect(wizard.getByRole("button", { name: "Apply" })).toHaveAttribute("aria-disabled", "true");
+    expect(wizard.getByText("Fix what is marked above.")).toBeInTheDocument();
+
+    await user.click(wizard.getByRole("button", { name: "Cancel" }));
+    const discard = screen.getByRole("dialog", { name: "Discard changes" });
+    await user.click(within(discard).getByRole("button", { name: "Keep editing" }));
+
+    await user.clear(vlan);
+    await user.click(wizard.getByRole("button", { name: "Apply" }));
+    const ask = await screen.findByRole("dialog", { name: "Apply management cluster" });
+    expect(ask).toHaveTextContent("Takes 10 to 20 minutes.");
   });
 
   it("says the site CA reaches the management cluster's downloads", async () => {
@@ -2395,6 +2433,7 @@ describe("setup", () => {
     await user.click(wizard.getByRole("button", { name: "Remove proxy password" }));
     expect(wizard.getByText("Removed when you apply")).toBeInTheDocument();
     await user.click(wizard.getByRole("button", { name: "Apply" }));
+    await confirmApply(user);
     await waitFor(() => expect(calls.find((c) => c.key === "POST /api/setup")).toBeDefined());
     expect(calls.find((c) => c.key === "POST /api/setup")?.body).toMatchObject({
       settings: { proxy: { url: "http://proxy.example:3128", user: "alice", clearPassword: true } },
@@ -2443,6 +2482,7 @@ describe("setup", () => {
     await user.type(mirrors, "=https://charts.example.org/jetstack");
     expect(wizard.queryByText(/is not in the form host=/u)).not.toBeInTheDocument();
     await user.click(wizard.getByRole("button", { name: "Apply" }));
+    await confirmApply(user);
     await waitFor(() => expect(calls.find((c) => c.key === "POST /api/setup")).toBeDefined());
     expect(calls.find((c) => c.key === "POST /api/setup")?.body).toMatchObject({
       settings: {
@@ -2520,6 +2560,7 @@ describe("setup", () => {
     expect(calls.map((c) => c.key)).not.toContain("POST /api/setup");
 
     await user.click(wizard.getByRole("button", { name: "Apply" }));
+    await confirmApply(user);
     await waitFor(() =>
       expect(calls.find((c) => c.key === "POST /api/setup")?.body).toMatchObject({
         settings: { etcdRestore: true },

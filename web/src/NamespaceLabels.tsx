@@ -1,5 +1,6 @@
 import { useState, type JSX } from "react";
 
+import { Submit } from "./blocked";
 import { labelsLines, labelsOf, parseLabels } from "./namespace-labels";
 import type { Cluster } from "./types";
 import { Dialog, ErrorBox, Field, stageLabel, useChange } from "./ui";
@@ -53,13 +54,9 @@ export function NamespaceLabelsDialog({ cluster: c, onClose }: { cluster: Cluste
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button
-            type="submit"
-            className="primary"
-            disabled={busy || parsed.problem !== undefined || value.trim() === kept.trim()}
-          >
+          <Submit busy={busy} unchanged={value.trim() === kept.trim()} problem={parsed.problem !== undefined}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >

@@ -24,6 +24,7 @@ import {
   errorMessage,
   filled,
   type Health,
+  Toast,
 } from "./ui";
 
 // A link to one machine, as from what the cluster's health found, brings its row into view.
@@ -114,7 +115,7 @@ export function Machines({
   const [deleting, setDeleting] = useState<Machine>();
   const [rebooting, setRebooting] = useState<Machine>();
   const [forgetting, setForgetting] = useState<Machine>();
-  const [rowError, setRowError] = useState<string>();
+  const [rowError, setRowError] = useState<{ what: string; message: string }>();
   const nodeOf = new Map((health.data?.nodes.items ?? []).map((n) => [n.machine ?? n.name, n]));
   const offline = offlineOf(nodes);
   const machines = c.machines ?? [];
@@ -122,14 +123,18 @@ export function Machines({
   const autoscaled = new Set(c.workerPools.filter((p) => p.autoscaling !== undefined).map((p) => p.name));
   const crowded = crowding(machines);
   const talos = c.distribution === "talos";
-  const act = async (m: Machine, call: (ns: string, name: string, machine: string) => Promise<void>): Promise<void> => {
+  const act = async (
+    m: Machine,
+    verb: string,
+    call: (ns: string, name: string, machine: string) => Promise<void>,
+  ): Promise<void> => {
     setRowError(undefined);
     try {
       await call(c.namespace, c.name, m.name);
       onChanged();
       await health.reload();
     } catch (err) {
-      setRowError(errorMessage(err));
+      setRowError({ what: `${verb} ${m.node ?? m.name} failed`, message: errorMessage(err) });
     }
   };
   const [bootLog, setBootLog] = useState<Machine>();
@@ -156,7 +161,7 @@ export function Machines({
       </div>
       {bootLog !== undefined && <BootLogDialog cluster={c} machine={bootLog} onClose={() => setBootLog(undefined)} />}
       {crowded !== undefined && <p className="warning">{crowded}</p>}
-      <ErrorBox message={rowError} />
+      <Toast what={rowError?.what} message={rowError?.message} onDismiss={() => setRowError(undefined)} />
       <table className="grid stack-wide">
         <thead>
           <tr>
@@ -220,12 +225,21 @@ export function Machines({
                     why={why}
                     autoscaled={autoscaled.has(m.pool ?? "")}
                     cordoned={node?.unschedulable === true}
-                    onAct={(call) => {
-                      void act(m, call);
+                    onAct={(verb, call) => {
+                      void act(m, verb, call);
                     }}
-                    onReplace={() => setReplacing(m)}
-                    onDelete={() => setDeleting(m)}
-                    onReboot={() => setRebooting(m)}
+                    onReplace={() => {
+                      setRowError(undefined);
+                      setReplacing(m);
+                    }}
+                    onDelete={() => {
+                      setRowError(undefined);
+                      setDeleting(m);
+                    }}
+                    onReboot={() => {
+                      setRowError(undefined);
+                      setRebooting(m);
+                    }}
                     // Forgetting a machine leaves its VM unmanaged, so it goes to those the admin kubeconfig goes to.
                     onForget={c.allowed.kubeconfig && filled(m.stalled) ? () => setForgetting(m) : undefined}
                     // Boot logs carry secrets often enough, so they go to those the admin kubeconfig goes to.
@@ -353,7 +367,7 @@ function MachineActions({
   why: string | undefined;
   autoscaled: boolean;
   cordoned: boolean;
-  onAct: (call: (ns: string, name: string, machine: string) => Promise<void>) => void;
+  onAct: (verb: string, call: (ns: string, name: string, machine: string) => Promise<void>) => void;
   onReplace: () => void;
   onDelete: () => void;
   onReboot: () => void;
@@ -375,7 +389,7 @@ function MachineActions({
           disabled={!can || going}
           title={why}
           aria-label={`${cordoned ? "Allow new pods on" : "Stop new pods on"} ${name}`}
-          onClick={() => onAct(cordoned ? api.uncordonMachine : api.cordonMachine)}
+          onClick={() => onAct(cordoned ? "Uncordon" : "Cordon", cordoned ? api.uncordonMachine : api.cordonMachine)}
         >
           {cordoned ? "Allow new pods" : "Stop new pods"}
         </button>
@@ -401,7 +415,7 @@ function MachineActions({
           disabled={!can}
           title={why}
           aria-label={`Keep ${name}`}
-          onClick={() => onAct(api.keepMachine)}
+          onClick={() => onAct("Keep", api.keepMachine)}
         >
           Keep
         </button>

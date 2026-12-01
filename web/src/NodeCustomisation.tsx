@@ -1,5 +1,6 @@
 import { useId, useState, type JSX, type ReactNode } from "react";
 
+import { Submit } from "./blocked";
 import {
   argListNames,
   argLists,
@@ -556,9 +557,9 @@ export function NodeCustomisationDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || unchanged}>
+          <Submit busy={busy} unchanged={unchanged}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >

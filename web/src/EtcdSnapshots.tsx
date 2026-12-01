@@ -38,6 +38,7 @@ import {
   usePoll,
   Skeleton,
   type Health,
+  Toast,
 } from "./ui";
 import { quantity, record, text } from "./values";
 
@@ -388,7 +389,7 @@ export function EtcdSnapshotsView({ cluster: c }: { cluster: Cluster }): JSX.Ele
             <span className="muted">Off. Snapshots are set up when the cluster is created.</span>
           )}
         </div>
-        <ErrorBox message={actionError} />
+        <Toast what="Snapshot failed" message={actionError} onDismiss={() => setActionError(undefined)} />
         <ReadError read={read} />
         {(v.enabled || v.snapshots.length > 0) && (
           <SnapshotsTable cluster={c} view={v} noRestore={noRestore} onRestore={setRestoring} />

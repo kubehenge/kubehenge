@@ -377,7 +377,7 @@ describe("a cluster's node customisation in its options", () => {
   it("saves the variable, staged with the plan that replaces every machine", async () => {
     const { calls, dialog, user } = await dialogOf(cluster);
     expect(dialog.getByText("Replaces every node, one at a time.")).toBeVisible();
-    expect(dialog.getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.click(dialog.getByRole("button", { name: "Add file" }));
     const file = within(screen.getByRole("group", { name: "File 1" }));
     await user.type(file.getByLabelText("Path"), "/etc/audit/rules.d/50-x.rules");

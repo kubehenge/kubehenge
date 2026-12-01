@@ -1,6 +1,6 @@
 import { useState, type JSX } from "react";
 
-import { GateButton } from "./blocked";
+import { GateButton, Submit } from "./blocked";
 import { list } from "./network";
 import { certificateBundleProblem, sentence } from "./pem";
 import type { Cluster } from "./types";
@@ -427,9 +427,9 @@ function ReleaseMirrorForm({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed}>
+          <Submit busy={busy} unchanged={!changed}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >
@@ -502,9 +502,9 @@ export function TrustedCAsDialog({ cluster: c, onClose }: { cluster: Cluster; on
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed}>
+          <Submit busy={busy} unchanged={!changed}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >

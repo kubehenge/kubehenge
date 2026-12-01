@@ -77,9 +77,9 @@ describe("a cluster's placement", () => {
         "HTTP 596: certificate verify failed. Run pvecm updatecerts --force && systemctl restart pveproxy on pve3.",
       ),
     ).toBeInTheDocument();
-    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute("aria-disabled", "true");
     await user.click(within(dialog).getByLabelText(/^pve9/u));
-    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute("aria-disabled", "true");
     expect(within(dialog).getByRole("alert")).toHaveTextContent("Choose at least one node");
     await user.click(within(dialog).getByLabelText(/^pve1/u));
     await user.click(within(dialog).getByLabelText(/^pve9/u));

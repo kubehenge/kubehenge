@@ -8,7 +8,6 @@ import {
   BreakableText,
   Dialog,
   Elapsed,
-  ErrorBox,
   Field,
   Status,
   browserZone,
@@ -22,6 +21,7 @@ import {
   usePoll,
   Skeleton,
   ReadError,
+  Toast,
 } from "./ui";
 import { oneOf } from "./values";
 
@@ -247,7 +247,7 @@ function ReleaseBox({
       ) : (
         <LastUpgrade upgrades={data} />
       )}
-      <ErrorBox message={actionError} />
+      <Toast what="Upgrade action failed" message={actionError} />
     </div>
   );
 }

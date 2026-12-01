@@ -223,6 +223,6 @@ describe("a cluster's log outputs", () => {
     const dialog = screen.getByRole("dialog", { name: "Edit logs" });
     await user.click(within(dialog).getByText("Log outputs"));
     await user.click(within(dialog).getByRole("button", { name: "Add output" }));
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
   });
 });

@@ -110,7 +110,7 @@ describe("the pools", () => {
     expect(within(dialog).getByLabelText("Drain (minutes)")).toHaveAccessibleDescription(
       "Empty takes 60, 0 for no limit",
     );
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.type(within(dialog).getByLabelText("Drain (minutes)"), "30");
     await user.type(within(dialog).getByLabelText("Node removal (minutes)"), "0");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
@@ -133,7 +133,7 @@ describe("the pools", () => {
     await user.click(screen.getByRole("button", { name: "Edit pool Workers nodes" }));
     const dialog = screen.getByRole("dialog", { name: "Workers labels and taints" });
     expect(within(dialog).queryByText(/replaces this pool's nodes/u)).not.toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.click(within(dialog).getByRole("button", { name: "Add label" }));
     const label = within(dialog).getByRole("group", { name: "Label 1" });
     await user.type(within(label).getByLabelText("Key"), "team");
@@ -169,7 +169,7 @@ describe("the pools", () => {
     const detach = within(dialog).getByLabelText("Volume detach (minutes)");
     await user.type(detach, "5000");
     expect(detach).toHaveAccessibleDescription(/0 to 1440 minutes/u);
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.clear(detach);
     await user.type(detach, "20");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
@@ -195,7 +195,7 @@ describe("the pools", () => {
     expect(key).toHaveAccessibleDescription("Enter a key");
     await user.type(key, "k8s.io/x");
     expect(key).toHaveAccessibleDescription(/The kubelet refuses labels in kubernetes.io and k8s.io/u);
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.click(within(dialog).getByRole("button", { name: "Add label" }));
     const second = within(dialog).getByRole("group", { name: "Label 2" });
     await user.type(within(second).getByLabelText("Key"), "k8s.io/x");

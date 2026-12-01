@@ -1,6 +1,7 @@
 import { useEffect, useState, type JSX } from "react";
 
 import { api } from "./api";
+import { Submit } from "./blocked";
 import { isSecurityGroup, list } from "./network";
 import type { Cluster, DatacenterFirewall } from "./types";
 import { Dialog, ErrorBox, Field, stageLabel, useChange } from "./ui";
@@ -269,9 +270,9 @@ export function FirewallDialog({ cluster: c, onClose }: { cluster: Cluster; onCl
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed}>
+          <Submit busy={busy} unchanged={!changed}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >
