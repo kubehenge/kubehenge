@@ -20,7 +20,7 @@ type PoolAction =
 
 // Staged is what a staged change sets a value to, beside the value as it is.
 function Staged({ now, after }: { now: string; after: string }): JSX.Element | null {
-  return now === after ? null : <span className="staged-value">Staged: {after}</span>;
+  return now === after ? null : <span className="staged-value">In the plan: {after}</span>;
 }
 
 const coresOf = (m: MachineSize | undefined): string => (m === undefined ? "" : String(m.cores));
@@ -162,7 +162,7 @@ export function Pools({
                 </td>
                 <td data-label="Nodes">
                   {poolText(shown)}
-                  {mark !== undefined && <span className="staged-value">Staged: {mark}</span>}
+                  {mark !== undefined && <span className="staged-value">In the plan: {mark}</span>}
                 </td>
                 <SizeCells
                   size={poolSize(was === undefined ? c : current, shown)}

@@ -32,6 +32,7 @@ export const editIntents = [
   ["nodeOS", "Node OS"],
   ["placement", "Placement"],
   ["hostOutage", "Wait for node"],
+  ["vmIDRange", "VM ID range"],
   ["headlamp", "Headlamp"],
   ["monitoring", "Monitoring"],
   ["logs", "Logs"],
@@ -54,6 +55,7 @@ export const editIntents = [
   ["nodeCustomisation", "Node customisation"],
   ["oidc", "Identity providers"],
   ["backups", "Backups"],
+  ["etcdSnapshots", "etcd snapshots"],
   ["autoscaler", "Autoscaler"],
 ] as const;
 

@@ -103,6 +103,15 @@ func TestHealthWarnsOfAFillingEtcdDatabase(t *testing.T) {
 	}
 }
 
+func TestEtcdSnapshotsAndVMIDRangeChangeAfterCreation(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"etcdSnapshots", "vmIDRange"} {
+		if !changeableVariables[name] || provisioner.VariableFixed(name) {
+			t.Errorf("%s cannot change on a cluster", name)
+		}
+	}
+}
+
 func TestEtcdQuotaChangesAfterCreation(t *testing.T) {
 	t.Parallel()
 	if !changeableVariables[etcdVariable] {

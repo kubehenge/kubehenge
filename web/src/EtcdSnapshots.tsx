@@ -2,6 +2,7 @@ import { useId, useState, type JSX } from "react";
 
 import { api, etcdSnapshotURL } from "./api";
 import {
+  classTargets,
   scheduleProblem,
   scheduleText,
   targetProblem,
@@ -10,10 +11,17 @@ import {
   volumeTarget,
   type OfferedTarget,
 } from "./Backups";
-import { GateButton, Reason, reasonOf } from "./blocked";
+import { GateButton, Reason, Submit, reasonOf } from "./blocked";
 import type { OptionRow } from "./ClusterOptions";
 import { RemovedSnapshots } from "./RemovedSnapshots";
-import type { Cluster, ClusterEtcdSnapshots, EtcdRestorePlan, EtcdRestoreStatus, EtcdSnapshot } from "./types";
+import type {
+  Cluster,
+  ClusterClass,
+  ClusterEtcdSnapshots,
+  EtcdRestorePlan,
+  EtcdRestoreStatus,
+  EtcdSnapshot,
+} from "./types";
 import {
   dateTime,
   Detail,
@@ -21,6 +29,7 @@ import {
   ErrorBox,
   Field,
   Info,
+  ReadDialog,
   ReadError,
   Status,
   age,
@@ -35,6 +44,10 @@ import {
   pollRunning,
   Said,
   sentence,
+  stageLabel,
+  siteZone,
+  useChange,
+  useClasses,
   usePoll,
   Skeleton,
   type Health,
@@ -168,7 +181,7 @@ export function etcdSnapshotsText(v: EtcdSnapshotsValue, distribution = ""): str
 }
 
 /** etcdSnapshotsRows is the Options view's row of a cluster's etcd snapshots, where its class offers a target. */
-export function etcdSnapshotsRows(c: Cluster, offered: boolean): OptionRow<never>[] {
+export function etcdSnapshotsRows(c: Cluster, offered: boolean): OptionRow<"etcdSnapshots">[] {
   const v = etcdSnapshotsOf(c.variables["etcdSnapshots"]);
   if (!v.enabled && !offered) {
     return [];
@@ -179,7 +192,8 @@ export function etcdSnapshotsRows(c: Cluster, offered: boolean): OptionRow<never
       help: "Regular copies of the control plane's database",
       value: etcdSnapshotsText(v, c.distribution),
       group: "Maintenance",
-      note: "Fixed at creation",
+      action: "etcdSnapshots",
+      name: "etcd snapshots",
     },
   ];
 }
@@ -198,6 +212,90 @@ export function withEtcdTarget(
   }
   const chosen = backups !== undefined && targets.some((t) => t.name === backups) ? backups : targets[0]?.name;
   return { ...f, target: chosen ?? volumeTarget };
+}
+
+/** EtcdSnapshotsDialog switches a cluster's etcd snapshots on or off and changes how they run. */
+export function EtcdSnapshotsDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
+  const read = useClasses();
+  return (
+    <ReadDialog title="Edit etcd snapshots" read={read} onClose={onClose}>
+      {(classes: ClusterClass[]) => (
+        <EtcdSnapshotsForm
+          cluster={c}
+          zone={siteZone(classes)}
+          targets={classTargets(classes.find((x) => x.name === c.class))}
+          onClose={onClose}
+        />
+      )}
+    </ReadDialog>
+  );
+}
+
+function EtcdSnapshotsForm({
+  cluster: c,
+  zone,
+  targets,
+  onClose,
+}: {
+  cluster: Cluster;
+  zone: { start: string; inEffect: string };
+  targets: OfferedTarget[];
+  onClose: () => void;
+}): JSX.Element {
+  const current = etcdSnapshotsOf(c.variables["etcdSnapshots"]);
+  const backups = record(c.variables["backups"]);
+  const backupsTarget = backups["enabled"] === true ? text(backups["target"]) : undefined;
+  const [enabled, setEnabled] = useState(current.enabled);
+  const [typed, setTyped] = useState<EtcdSnapshotFields>(() => etcdFieldsOf(current, zone.start, zone.inEffect));
+  const { busy, error, send } = useChange(c, onClose);
+  const fields = withEtcdTarget(typed, targets, backupsTarget);
+  const problems = enabled
+    ? etcdProblems(fields, targets, { kept: current.enabled ? current.target : undefined, backups: backupsTarget })
+    : {};
+  const next: EtcdSnapshotsValue = enabled
+    ? etcdSnapshotsVariable({ ...fields, upload: fields.upload && uploadsItself(c.distribution) })
+    : { enabled: false };
+  const before: EtcdSnapshotsValue = current.enabled
+    ? etcdSnapshotsVariable(etcdFieldsOf(current, zone.start, zone.inEffect))
+    : { enabled: false };
+  return (
+    <Dialog
+      title="Edit etcd snapshots"
+      onClose={onClose}
+      onSubmit={() => {
+        void send({ variables: { etcdSnapshots: next } });
+      }}
+      actions={
+        <>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <Submit
+            busy={busy}
+            unchanged={JSON.stringify(next) === JSON.stringify(before)}
+            problem={Object.keys(problems).length > 0}
+          >
+            {stageLabel}
+          </Submit>
+        </>
+      }
+    >
+      <label className="check">
+        <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Take etcd snapshots
+      </label>
+      <Info about="etcd snapshots">{etcdSnapshotsInfo}</Info>
+      {enabled && (
+        <EtcdSnapshotFieldset
+          value={fields}
+          onChange={setTyped}
+          targets={targets}
+          problems={problems}
+          distribution={c.distribution}
+        />
+      )}
+      <ErrorBox message={error} />
+    </Dialog>
+  );
 }
 
 /** EtcdSnapshotFieldset edits a cluster's etcd snapshot settings. problems are those to show. */

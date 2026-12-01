@@ -52,6 +52,7 @@ export function Credentials({ running }: { running: boolean }): JSX.Element {
       <div className="actions">
         <button
           type="button"
+          data-write
           disabled={busy || short || running}
           onClick={() => {
             void download("kubeconfig");
@@ -61,6 +62,7 @@ export function Credentials({ running }: { running: boolean }): JSX.Element {
         </button>
         <button
           type="button"
+          data-write
           disabled={busy || short}
           onClick={() => {
             void download("talosconfig");

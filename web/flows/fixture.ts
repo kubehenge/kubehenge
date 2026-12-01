@@ -2,7 +2,7 @@
 // the demo's, and a log of what each page did wrong.
 import { resolve } from "node:path";
 
-import { test as base, expect, type Page, type Request } from "@playwright/test";
+import { test as base, expect, type Locator, type Page, type Request } from "@playwright/test";
 
 import { demoTime, startDemo } from "./demo.ts";
 
@@ -10,6 +10,12 @@ export { expect } from "@playwright/test";
 
 /** refusal is what the demo answers to every change, as the page shows it. */
 export const refusal = "The demo changes nothing. Install Kubehenge to manage clusters.";
+
+/** expectOff checks that a button is off before it is tried, for the reason the demo gives. */
+export async function expectOff(button: Locator): Promise<void> {
+  await expect(button).toHaveAttribute("aria-disabled", "true");
+  await expect(button).toHaveAttribute("data-reason", "Not in the demo");
+}
 
 /** Problems is what a page logged that the test expected: `allow` names one as `<status> <method> <path>`. */
 interface Problems {

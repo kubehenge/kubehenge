@@ -2257,9 +2257,9 @@ describe("setup", () => {
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     await expect(screen.findByRole("button", { name: "Download admin kubeconfig" })).resolves.toBeInTheDocument();
 
-    window.history.replaceState(null, "", "/administration");
+    window.history.replaceState(null, "", "/administration/certificates");
     const pages = screen.getByRole("navigation", { name: "Administration pages" });
-    await user.click(within(pages).getByRole("link", { name: "Appliance" }));
+    await user.click(within(pages).getByRole("link", { name: "Certificates" }));
     await screen.findByRole("heading", { name: "Interface certificate" });
     expect(screen.queryByRole("button", { name: "Download admin kubeconfig" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /^State passphrase/u })).not.toBeInTheDocument();

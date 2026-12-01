@@ -56,7 +56,7 @@ export function ClusterActions({
         Scale
       </GateButton>
       {c.allowed.kubeconfig && c.available && (
-        <button type="button" onClick={() => onConfig("kubeconfig")}>
+        <button type="button" data-write onClick={() => onConfig("kubeconfig")}>
           Kubeconfig
         </button>
       )}
@@ -76,15 +76,15 @@ export function ClusterActions({
         {c.allowed.kubeconfig && (
           <MenuGroup heading="Download">
             {c.distribution === "talos" && (
-              <button type="button" onClick={() => onConfig("talosconfig")}>
+              <button type="button" data-write onClick={() => onConfig("talosconfig")}>
                 Talosconfig
               </button>
             )}
-            <button type="button" disabled={bundling} onClick={onBundle}>
+            <button type="button" data-write disabled={bundling} onClick={onBundle}>
               {bundling ? "Preparing bundle…" : "Support bundle"}
             </button>
             {issuesFromCA(c) && (
-              <button type="button" onClick={onCA}>
+              <button type="button" data-write onClick={onCA}>
                 CA certificate
               </button>
             )}

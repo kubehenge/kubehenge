@@ -166,7 +166,7 @@ describe("the runs where the user is", () => {
     const block = await screen.findByRole("region", { name: "Restore web progress" });
     expect(within(block).getByText("No backup found")).toBeInTheDocument();
     expect(within(block).getByRole("list", { name: "Steps" })).toBeInTheDocument();
-    expect(within(block).getByRole("link", { name: "Open log" })).toHaveAttribute("href", "/runs/r9");
+    expect(within(block).getByRole("link", { name: "Open run" })).toHaveAttribute("href", "/runs/r9");
   });
 });
 
@@ -313,7 +313,7 @@ describe("the keyboard and the addresses", () => {
     const list = screen.getByRole("listbox", { name: "Matches" });
     for (const [word, found] of [
       ["docs", "Open documentation"],
-      ["renew", "Administration: Appliance"],
+      ["renew", "Administration: Certificates"],
       ["rotate", "Administration: Management cluster"],
       ["logout", "Sign out"],
     ] as const) {

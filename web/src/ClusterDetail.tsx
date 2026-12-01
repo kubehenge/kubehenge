@@ -14,7 +14,7 @@ import { ClusterActions } from "./ClusterActions";
 import { OptionDialog, Options, backupsRows, type OptionAction, type OptionRow } from "./ClusterOptions";
 import { Deleting } from "./Deletion";
 import { EtcdSizeView } from "./EtcdSize";
-import { EtcdSnapshotsView, etcdSnapshotsOf, etcdSnapshotsRows } from "./EtcdSnapshots";
+import { EtcdSnapshotsDialog, EtcdSnapshotsView, etcdSnapshotsOf, etcdSnapshotsRows } from "./EtcdSnapshots";
 import { ClusterStatus, fleetKey, rollingOut, useFleet } from "./fleet";
 import { useClusterChanges } from "./live";
 import { Machines, Placement } from "./Machines";
@@ -24,7 +24,6 @@ import { Pools } from "./Pools";
 import { QuorumLost, RecoveryState, RollStalled } from "./Recovery";
 import { Link, navigate, useQuery } from "./router";
 import { RunsProgress } from "./RunPage";
-import { runPath } from "./Runs";
 import { DroppedNote, StagedBar, StagingProvider } from "./Staging";
 import { useStaging } from "./staging-context";
 import { TalosFailure, TalosRows, runsKubernetes, useTalosReleases } from "./Talos";
@@ -55,7 +54,16 @@ import {
 } from "./ui";
 import { ChecksList, ScaleChecks, useChecks, usePlan } from "./Upgrade";
 
-type Action = "scale" | "upgrade" | "pause" | "delete" | "backups" | "autoscaler" | "addPool" | OptionAction;
+type Action =
+  | "scale"
+  | "upgrade"
+  | "pause"
+  | "delete"
+  | "backups"
+  | "etcdSnapshots"
+  | "autoscaler"
+  | "addPool"
+  | OptionAction;
 
 const saveConfig = async (c: Cluster, kind: "kubeconfig" | "talosconfig"): Promise<void> => {
   const file = kind === "kubeconfig" ? api.kubeconfig(c.namespace, c.name) : api.talosconfig(c.namespace, c.name);
@@ -458,7 +466,7 @@ export function ClusterDetail({
           <div className="page-title">
             <h2>
               <span className="id">{c.name}</span> <ClusterStatus cluster={c} unread={error !== undefined} />{" "}
-              {c.paused === true && <Status state="warning" text="Paused" />} <RunLink cluster={c} />
+              {c.paused === true && <Status state="warning" text="Paused" />}
             </h2>
             <Facts cluster={c} />
           </div>
@@ -640,22 +648,6 @@ export const bundleName = (ns: string, name: string, at = new Date()): string =>
     .replaceAll(/[-:]/gu, "")
     .replace(/\.\d+Z$/u, "Z")}.tar.gz`;
 
-// RunLink goes to the run that carries out a change of the cluster, while one is under way.
-function RunLink({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
-  const run = useFleet()?.runs?.find(
-    (r) =>
-      r.kind === "change" &&
-      r.namespace === c.namespace &&
-      r.cluster === c.name &&
-      (r.state === "running" || r.state === "stalled"),
-  );
-  return run === undefined ? null : (
-    <Link className="run-link" to={runPath(run.id)}>
-      Open run
-    </Link>
-  );
-}
-
 const counted = (n: number, what: string): string => `${n} ${what}${n === 1 ? "" : "s"}`;
 
 // Facts are what a cluster is, in a line under its name.
@@ -712,6 +704,9 @@ function ActionDialog({
   if (action === "backups") {
     return <BackupsDialog cluster={c} onClose={onClose} />;
   }
+  if (action === "etcdSnapshots") {
+    return <EtcdSnapshotsDialog cluster={c} onClose={onClose} />;
+  }
   if (action === "autoscaler") {
     return <AutoscalerDialog cluster={c} onClose={onClose} />;
   }
@@ -736,7 +731,7 @@ function OptionsView({
   const { targets, read: classesRead } = useClassTargets(c.class);
   const offered = targets === undefined || targets.length > 0;
   const staged = useStaging()?.staged?.plan.cluster;
-  const more = (shown: Cluster): OptionRow<"backups" | "autoscaler">[] => [
+  const more = (shown: Cluster): OptionRow<"backups" | "etcdSnapshots" | "autoscaler">[] => [
     ...backupsRows(shown, offered),
     ...etcdSnapshotsRows(shown, offered),
     {

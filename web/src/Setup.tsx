@@ -1,12 +1,9 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from "react";
 
-import { sharedKeyAnchor } from "./admin-views";
 import { api, bridgesOf, dnsOf, timeZoneOf } from "./api";
-import { backupKeys } from "./Backups";
 import { BackupTargets, cleanTargets, targetProblems, targetSummary } from "./BackupTargets";
 import { Reason, blockOf, GateButton, Submit } from "./blocked";
 import { useFreeAddresses } from "./CreateSteps";
-import { CredentialField } from "./CredentialField";
 import { DiscardDialog, useEditedPrompt } from "./Discard";
 import { FamiliesField } from "./Families";
 import { SameHostWarning } from "./ManagementHealth";
@@ -1563,14 +1560,6 @@ function ManagedSummary({
   const applyBlock = blockOf(status.blocked, "apply");
   const applyWhy = applyBlock?.why;
   const groups = summaryGroups(s, undefined);
-  // A link to the shared backup key lands on it, as the key sits at the foot of a long page.
-  const sharedKeyBox = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (window.location.hash === `#${sharedKeyAnchor}`) {
-      sharedKeyBox.current?.scrollIntoView({ block: "center" });
-      sharedKeyBox.current?.querySelector("input")?.focus();
-    }
-  }, []);
   return (
     <section className="panel">
       <div className="box">
@@ -1616,16 +1605,6 @@ function ManagedSummary({
           ))}
         </details>
       </div>
-      {status.ready && (s.backupTargets ?? []).length > 0 && (
-        <div className="box" id={sharedKeyAnchor} ref={sharedKeyBox}>
-          <CredentialField
-            label="Backup target key"
-            purpose="backup"
-            keys={backupKeys}
-            hint="S3 access key for etcd snapshots, kept off clusters"
-          />
-        </div>
-      )}
       {applying && (
         <ApplyDialog
           title="Apply management cluster"
@@ -1647,6 +1626,7 @@ export function ApplyDialog({
   title,
   action,
   settings: s,
+  unchanged = false,
   onClose,
   onStarted,
   children,
@@ -1654,6 +1634,8 @@ export function ApplyDialog({
   title: string;
   action: string;
   settings: ManagementSettings;
+  /** Nothing differs from what is saved, so there is nothing to apply. */
+  unchanged?: boolean;
   onClose: () => void;
   onStarted: () => void;
   children?: ReactNode;
@@ -1689,7 +1671,7 @@ export function ApplyDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || short}>
+          <button type="submit" className="primary" disabled={busy || short || unchanged}>
             {action}
           </button>
         </>
@@ -2344,26 +2326,17 @@ function BootLogsChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element 
 }
 
 function AuditLogChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
-  const hint = useId();
   return (
     <fieldset className="group">
       <legend>kubectl changes</legend>
       <label className="check">
-        <input
-          type="checkbox"
-          checked={form.apiAuditLog}
-          aria-describedby={hint}
-          onChange={(e) => set("apiAuditLog", e.target.checked)}
-        />{" "}
-        List with their user
+        <input type="checkbox" checked={form.apiAuditLog} onChange={(e) => set("apiAuditLog", e.target.checked)} /> List
+        with their user
       </label>
       <Info about="kubectl changes">
-        Changes made with kubectl, GitOps or the CLI show on Activity with who made them. Costs about 1 GiB of log per
-        API server.
+        Lists kubectl, GitOps and CLI changes on Activity with their user. Costs 1 GiB of log per API server, and needs
+        pod log access.
       </Info>
-      <p className="hint" id={hint}>
-        Needs the interface to read pod logs in kube-system.
-      </p>
     </fieldset>
   );
 }

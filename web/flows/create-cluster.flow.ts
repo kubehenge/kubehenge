@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { cluster, expect, refusal, sent, test, written } from "./fixture.ts";
+import { cluster, expect, expectOff, sent, test, written } from "./fixture.ts";
 
 // What each step shows that no other step does.
 const steps = [
@@ -72,8 +72,7 @@ test("is refused a name that is in use on the first step", async ({ page }) => {
   await expect(page.getByText("is in use")).toBeHidden();
 });
 
-test("creates a cluster through each step to the confirmation", async ({ page, problems }) => {
-  problems.allow("403 POST /api/clusters");
+test("creates a cluster through each step to the confirmation", async ({ page }) => {
   await startFromCI(page, "fresh");
   await expect(stepButton(page, "General")).toHaveAttribute("aria-current", "step");
 
@@ -109,11 +108,7 @@ test("creates a cluster through each step to the confirmation", async ({ page, p
   }
 
   // The demo refuses the creation itself, so the page stays on the confirmation and nothing is listed.
-  const create = sent(page, "POST", "/api/clusters");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
-  expect(await written(create)).toEqual(freshCluster);
-  await expect(page.getByText(refusal)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Create", exact: true })).toBeEnabled();
+  await expectOff(page.getByRole("button", { name: "Create", exact: true }));
   await expect(stepButton(page, "Confirm")).toHaveAttribute("aria-current", "step");
   expect(await cluster(page, "fresh")).toBeUndefined();
 });

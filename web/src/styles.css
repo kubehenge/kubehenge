@@ -156,7 +156,8 @@ button:disabled {
   opacity: 0.45;
 }
 
-button[aria-disabled="true"] {
+button[aria-disabled="true"],
+a.button[aria-disabled="true"] {
   cursor: not-allowed;
 
   border: 1px dashed var(--line-strong);
@@ -169,11 +170,11 @@ button[aria-disabled="true"] {
 }
 
 /* The reason of a button that is off shows beside it on hover and on focus. */
-button[data-reason] {
+:is(button, a.button)[data-reason] {
   position: relative;
 }
 
-button[data-reason]:is(:hover, :focus-visible)::after {
+:is(button, a.button)[data-reason]:is(:hover, :focus-visible)::after {
   content: attr(data-reason);
 
   position: fixed;
@@ -526,6 +527,22 @@ output.notice {
   color: var(--warning);
   text-transform: uppercase;
   letter-spacing: 0.06em;
+}
+
+/* The demo's strip stays at the top of the page while it scrolls. */
+.demo-strip {
+  position: sticky;
+  z-index: 5;
+  inset-block-start: -18px;
+
+  margin: -18px -22px 14px;
+  padding: 6px 22px;
+  border-block-end: 1px solid var(--line);
+
+  font-size: 13px;
+  color: var(--dim);
+
+  background: var(--surface);
 }
 
 .user,
@@ -1262,11 +1279,6 @@ button.go {
 
 .page-title h2 .id {
   font-size: 20px;
-}
-
-.page-title h2 .run-link {
-  font-size: 13px;
-  font-weight: 400;
 }
 
 .facts {

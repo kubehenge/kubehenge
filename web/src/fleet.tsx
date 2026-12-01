@@ -692,7 +692,7 @@ export function FleetRail({
                       <span className="rail-why" title={s.reason}>
                         {s.reason}
                       </span>
-                      {hasKeptPlan(c) && <span className="rail-plan">Plan staged</span>}
+                      {hasKeptPlan(c) && <span className="rail-plan">Changes in the plan</span>}
                     </Link>
                   </li>
                 ))}
