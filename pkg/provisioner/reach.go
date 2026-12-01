@@ -76,7 +76,8 @@ const NoWorkersLeft = "Removes every worker. Pods stay pending until one is adde
 // RemovesEveryWorker tells whether a change leaves a cluster that runs workers with none, even at
 // the most its autoscaler may add.
 func RemovesEveryWorker(old, c *clusterv1.Cluster) bool {
-	most := func(cl *clusterv1.Cluster) (total int32) {
+	most := func(cl *clusterv1.Cluster) int32 {
+		var total int32
 		for i := range cl.Spec.Topology.Workers.MachineDeployments {
 			total += workerRange(&cl.Spec.Topology.Workers.MachineDeployments[i]).most
 		}
