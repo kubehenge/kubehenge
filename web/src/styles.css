@@ -924,8 +924,40 @@ button.go {
 
 /* A phone keeps the logo and the count. The words stay for screen readers. */
 @media (width < 600px) {
+  /* The pages take a row of their own, so the bar holds every control without scrolling at 320 wide. */
+  :root {
+    --top: 84px;
+  }
+
   .topbar {
-    gap: 10px;
+    overflow-x: visible;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    align-content: center;
+
+    padding-block: 4px;
+  }
+
+  .topbar .nav {
+    flex-basis: 100%;
+    order: 10;
+  }
+
+  .brand {
+    inline-size: auto;
+  }
+
+  .topbar .spacer {
+    flex: 1;
+  }
+
+  /* The management mark keeps its icon, which has a shape for each state. The state's word stays for screen readers. */
+  .mgmt-mark .status {
+    font-size: 0;
+  }
+
+  .mgmt-mark .status::before {
+    margin-block-start: 0;
   }
 
   .brand-name,
@@ -945,8 +977,13 @@ button.go {
 
 @media (width < 400px) {
   .topbar {
-    gap: 6px;
-    padding: 0 8px;
+    gap: 4px 6px;
+    padding: 4px 8px;
+  }
+
+  /* The demo strip under the bar says the same, and the bar has no room for both. */
+  .topbar .demo-mark {
+    display: none;
   }
 
   .nav a {
