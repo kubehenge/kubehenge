@@ -184,7 +184,7 @@ export function EtcdSizeView({
           )}
         </>
       )}
-      <ErrorBox message={actionError} />
+      <ErrorBox message={asking ? undefined : actionError} />
       <div className="actions">
         <GateButton
           type="button"

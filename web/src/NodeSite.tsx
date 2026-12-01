@@ -1,5 +1,6 @@
 import { useState, type JSX } from "react";
 
+import { GateButton } from "./blocked";
 import { list } from "./network";
 import { certificateBundleProblem, sentence } from "./pem";
 import type { Cluster } from "./types";
@@ -82,30 +83,65 @@ export function certificateProblem(s: string): string | undefined {
   return problem === undefined ? undefined : sentence(problem);
 }
 
-/** mirrorsProblem names the first thing wrong with the rows, or nothing. The server checks the same. */
+/** What is wrong with one mirror row, on the field it belongs to. */
+export interface MirrorRowProblems {
+  registry?: string;
+  endpoints?: string;
+  caBundle?: string;
+}
+
+/** mirrorRowProblems says what is wrong with each row, a blank row having nothing wrong. The server checks the same. */
+export function mirrorRowProblems(rows: MirrorRow[]): MirrorRowProblems[] {
+  const seen = new Set<string>();
+  return rows.map((m) => {
+    if (blank(m)) {
+      return {};
+    }
+    const found: MirrorRowProblems = {};
+    const addresses = list(m.endpoints);
+    const registry = m.registry.trim();
+    if (!registryName.test(registry)) {
+      found.registry = "Enter a lowercase registry host name, or *";
+    } else if (seen.has(registry)) {
+      found.registry = "Each registry once";
+    }
+    seen.add(registry);
+    const endpoints =
+      (addresses.length === 0 && "Add an endpoint") ||
+      (addresses.length > maxEndpoints && `At most ${maxEndpoints} endpoints`) ||
+      (!addresses.every((a) => endpointAddress.test(a)) && "Use http:// or https:// addresses, a path ends in /v2");
+    if (endpoints !== false) {
+      found.endpoints = endpoints;
+    }
+    const ca = bundleProblem(m.caBundle);
+    if (ca !== undefined) {
+      found.caBundle = ca;
+    }
+    return found;
+  });
+}
+
+/** mirrorsProblem names the first thing wrong with the rows, or nothing. */
 export function mirrorsProblem(rows: MirrorRow[]): string | undefined {
-  const set = rows.filter((m) => !blank(m));
-  if (set.length > maxMirrors) {
+  if (rows.filter((m) => !blank(m)).length > maxMirrors) {
     return `At most ${maxMirrors} mirrors`;
   }
-  const seen = new Set<string>();
-  for (const [i, m] of set.entries()) {
-    const at = `Mirror ${i + 1}: `;
-    const addresses = list(m.endpoints);
-    const problem =
-      (!registryName.test(m.registry.trim()) && "enter a lowercase registry host name, or *") ||
-      (seen.has(m.registry.trim()) && "each registry once") ||
-      (addresses.length === 0 && "add an endpoint") ||
-      (addresses.length > maxEndpoints && `at most ${maxEndpoints} endpoints`) ||
-      (!addresses.every((a) => endpointAddress.test(a)) &&
-        "endpoints are http:// or https:// addresses, a path ends in /v2") ||
-      (bundleProblem(m.caBundle) ?? false);
-    if (problem !== false) {
-      return at + problem;
-    }
-    seen.add(m.registry.trim());
+  const all = mirrorRowProblems(rows);
+  const at = all.findIndex((p) => Object.keys(p).length > 0);
+  const first: string | undefined =
+    at === -1 ? undefined : (all[at]?.registry ?? all[at]?.endpoints ?? all[at]?.caBundle);
+  return first === undefined ? undefined : `Mirror ${at + 1}: ${first.charAt(0).toLowerCase()}${first.slice(1)}`;
+}
+
+/** mirrorsOff says why the rows cannot be planned, or nothing. */
+export function mirrorsOff(rows: MirrorRow[], changed: boolean): string | undefined {
+  if (mirrorsProblem(rows) !== undefined) {
+    return "Fix the mirror errors first";
   }
-  return undefined;
+  if (rows.some((m) => blank(m))) {
+    return "Fill in the empty mirror or remove it";
+  }
+  return changed ? undefined : "Nothing changed";
 }
 
 /** MirrorFields edits the registry mirrors of a cluster's nodes. */
@@ -121,6 +157,7 @@ export function MirrorFields({
   const change = (i: number, patch: Partial<MirrorRow>): void => {
     onChange(value.map((m, j) => (j === i ? { ...m, ...patch } : m)));
   };
+  const problems = mirrorRowProblems(value);
   return (
     <fieldset className="group">
       <legend>Registry mirrors</legend>
@@ -129,7 +166,7 @@ export function MirrorFields({
         // oxlint-disable-next-line react/no-array-index-key
         <fieldset key={i} className="group">
           <legend>{`Mirror ${i + 1}`}</legend>
-          <Field label="Registry" hint="Like docker.io, or * for all">
+          <Field label="Registry" hint="Like docker.io, or * for all" error={problems[i]?.registry}>
             {(id) => (
               <input
                 id={id}
@@ -139,7 +176,7 @@ export function MirrorFields({
               />
             )}
           </Field>
-          <Field label="Endpoints" hint="One address per line, tried in order">
+          <Field label="Endpoints" hint="One address per line, tried in order" error={problems[i]?.endpoints}>
             {(id) => (
               <textarea
                 id={id}
@@ -150,7 +187,11 @@ export function MirrorFields({
               />
             )}
           </Field>
-          <Field label="Mirror CA" hint="PEM, only if the usual authorities do not sign it">
+          <Field
+            label="Mirror CA"
+            hint="PEM, only if the usual authorities do not sign it"
+            error={problems[i]?.caBundle}
+          >
             {(id) => (
               <textarea
                 id={id}
@@ -409,20 +450,15 @@ function ReleaseMirrorForm({
 export function MirrorsDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   const current = mirrorsOf(c.variables["registryMirrors"]);
   const [value, setValue] = useState(current);
-  const [attempted, setAttempted] = useState(false);
   const { busy, error, send } = useChange(c, onClose);
-  const found = mirrorsProblem(value);
   const next = mirrorsVariable(value);
   const changed = JSON.stringify(next) !== JSON.stringify(mirrorsVariable(current));
+  const off = mirrorsOff(value, changed);
   return (
     <Dialog
       title="Edit registry mirrors"
       onClose={onClose}
       onSubmit={() => {
-        if (found !== undefined) {
-          setAttempted(true);
-          return;
-        }
         void send({ variables: { registryMirrors: next ?? null } });
       }}
       actions={
@@ -430,13 +466,13 @@ export function MirrorsDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed}>
+          <GateButton type="submit" className="primary" disabled={busy || off !== undefined} reason={off}>
             {stageLabel}
-          </button>
+          </GateButton>
         </>
       }
     >
-      <MirrorFields value={value} onChange={setValue} error={attempted ? found : undefined} />
+      <MirrorFields value={value} onChange={setValue} />
       <ErrorBox message={error} />
     </Dialog>
   );

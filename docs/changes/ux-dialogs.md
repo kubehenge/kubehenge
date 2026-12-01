@@ -12,3 +12,9 @@
 - **Backup key:** the form has one submit, which says why it is off.
 - **Health:** every fault opens with Details.
 - **Top bar:** it fits at 768 pixels wide.
+- **Registry mirrors:** each error shows on its own field, and an empty mirror says why Add to plan is off.
+- **Placement and Node OS:** Placement shows no red error before a choice is changed, and Node OS says when no other OS can be used.
+- **Create wizard:** the Headlamp, Grafana and Rancher host names get the same checks as the hosted add-on dialog.
+- **Add pool:** an empty label or taint row stops the button with a reason, instead of being dropped.
+- **Notes:** a note keeps room under the page's last row and spans a narrow window, and a failed defragment shows its error once.
+- **Health:** the faults line up in columns.

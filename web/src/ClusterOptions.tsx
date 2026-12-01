@@ -933,6 +933,7 @@ function NodeOSForm({
   const { busy, error, send } = useChange(c, onClose);
   const group = useId();
   const os = findNodeOS(oses, chosen);
+  const alternatives = oses.some((o) => nodeOSKey(o) !== running && movable(o, c));
   return (
     <Dialog
       title="Edit node OS"
@@ -957,7 +958,11 @@ function NodeOSForm({
         </>
       }
     >
-      <p className="muted">Replaces every node, one at a time.</p>
+      {alternatives ? (
+        <p className="muted">Replaces every node, one at a time.</p>
+      ) : (
+        <p className="muted">No other node OS can be used</p>
+      )}
       <div role="radiogroup" aria-label="Node OS">
         {oses.map((o, i) => {
           const key = nodeOSKey(o);

@@ -4,7 +4,14 @@ import { GateButton, reasonOf } from "./blocked";
 import { machineMinimums } from "./create-form";
 import { MachineFields, sizeOf } from "./MachineFields";
 import { whole } from "./network";
-import { hasNodeSettings, nodeSettingsProblem, nodesOf, nodesVariable, type NodeSettings } from "./node-settings";
+import {
+  hasBlankRow,
+  hasNodeSettings,
+  nodeSettingsProblem,
+  nodesOf,
+  nodesVariable,
+  type NodeSettings,
+} from "./node-settings";
 import { NodeSettingsFields } from "./NodeSettings";
 import { isDefaultLabel, sizeProblem, useClass } from "./pool-machine";
 import { useNewPoolRoom } from "./pool-room";
@@ -56,6 +63,10 @@ export function AddPoolDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
     addressProblem === undefined &&
     problem === undefined &&
     nodesProblem === undefined;
+  const blank = hasBlankRow(nodes);
+  const off = blank
+    ? "Fill in the empty label or taint, or remove it"
+    : (name === "" && "Name the pool first") || undefined;
   return (
     <Dialog
       title={`Add pool to ${c.name}`}
@@ -77,9 +88,9 @@ export function AddPoolDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !ready}>
+          <GateButton type="submit" className="primary" disabled={busy || !ready || blank} reason={off}>
             {stageLabel}
-          </button>
+          </GateButton>
         </>
       }
     >
