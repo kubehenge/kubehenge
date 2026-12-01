@@ -160,8 +160,8 @@ HADOLINT_SHA256=c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507
 release hadolint hadolint/hadolint "${HADOLINT}" hadolint-linux-x86_64 "${HADOLINT_SHA256}"
 
 # renovate: datasource=github-release-attachments depName=crate-ci/typos
-TYPOS=v1.52.2
-TYPOS_SHA256=3b13d1291281d39d01822e54035636487a7a0f228e70097899b1e33aeb0e7e93
+TYPOS=v1.53.0
+TYPOS_SHA256=e9f7ad767336661a22b4977e929bdb8fef3d3d1ddb630e0cace651058e762681
 release typos crate-ci/typos "${TYPOS}" "typos-${TYPOS}-x86_64-unknown-linux-musl.tar.gz" "${TYPOS_SHA256}" ./typos
 
 # `alloy validate` proves that the Alloy configurations the controller generates parse, and that

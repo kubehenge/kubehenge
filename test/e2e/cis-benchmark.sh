@@ -13,7 +13,7 @@
 # from its main branch at this commit, each file checked against its SHA-256. security-scan carries kube-bench and the RKE2 and k3s
 # benchmarks together.
 # renovate: datasource=docker depName=docker.io/aquasec/kube-bench
-kube_bench_image=docker.io/aquasec/kube-bench:v0.16.0@sha256:75506f222d1eb6ce2a751a5533bdc0a3b54c898e2e49e7751d0ee22cfb862679
+kube_bench_image=docker.io/aquasec/kube-bench:v0.17.0@sha256:6ec44f70a156bc2b622a421c6848b280bfd514fd28ae198d8e78ea1c943984ea
 kube_bench_commit=e278a5915a982f2756026de6e2f9ca77077ef9f9
 kube_bench_sums='f274224ff57a5aa945fffa673224ac1830f0b10ed1c015fa04810c1f85e15374  config.yaml
 f8beefa9c5392e5c25d03e802294ad1852ac094d3bf3053903dad718f599e3b7  cis-2.0/config.yaml
