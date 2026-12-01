@@ -15,6 +15,8 @@ import (
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 // fixturePackage is a package of a fixture repository.
@@ -389,5 +391,22 @@ func TestRpmvercmp(t *testing.T) {
 		if got := rpmvercmp(c.a, c.b); got != c.want {
 			t.Errorf("rpmvercmp(%q, %q) = %d, want %d", c.a, c.b, got, c.want)
 		}
+	}
+}
+
+func TestParsePrimaryReadsZstd(t *testing.T) {
+	t.Parallel()
+	p := fixturePackage{name: "containerd", version: "2", release: "1", content: "x"}
+	plain := `<?xml version="1.0"?><metadata xmlns="http://linux.duke.edu/metadata/common" xmlns:rpm="http://linux.duke.edu/metadata/rpm">` + p.xml(sha256Hex([]byte(p.content))) + "</metadata>"
+	enc, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := parsePrimary(&rpmRepo{id: "epel"}, enc.EncodeAll([]byte(plain), nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].name != "containerd" {
+		t.Errorf("a zstd package list read as %+v", got)
 	}
 }

@@ -17,6 +17,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 // rpmRepo is an RPM repository the medium takes packages from.
@@ -197,14 +199,29 @@ func sha256Hex(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func parsePrimary(repo *rpmRepo, compressed []byte) ([]*rpmPackage, error) {
-	var in io.Reader = bytes.NewReader(compressed)
-	if bytes.HasPrefix(compressed, []byte{0x1f, 0x8b}) {
-		z, err := gzip.NewReader(in)
+// uncompressed reads repository metadata as gzip, zstd, which Fedora's EPEL serves, or plain.
+func uncompressed(b []byte) (io.Reader, error) {
+	switch {
+	case bytes.HasPrefix(b, []byte{0x1f, 0x8b}):
+		z, err := gzip.NewReader(bytes.NewReader(b))
 		if err != nil {
-			return nil, fmt.Errorf("repository %s: primary.xml: %w", repo.id, err)
+			return nil, fmt.Errorf("gzip: %w", err)
 		}
-		in = z
+		return z, nil
+	case bytes.HasPrefix(b, []byte{0x28, 0xb5, 0x2f, 0xfd}):
+		z, err := zstd.NewReader(bytes.NewReader(b), zstd.WithDecoderConcurrency(1))
+		if err != nil {
+			return nil, fmt.Errorf("zstd: %w", err)
+		}
+		return z.IOReadCloser(), nil
+	}
+	return bytes.NewReader(b), nil
+}
+
+func parsePrimary(repo *rpmRepo, compressed []byte) ([]*rpmPackage, error) {
+	in, err := uncompressed(compressed)
+	if err != nil {
+		return nil, fmt.Errorf("repository %s: primary.xml: %w", repo.id, err)
 	}
 	dec := xml.NewDecoder(in)
 	var out []*rpmPackage
@@ -590,13 +607,9 @@ func (s *Sources) readFilelists(ctx context.Context, repo *rpmRepo, wanted map[s
 	if got := sha256Hex(compressed); got != repo.filelistsSum {
 		return nil, fmt.Errorf("repository %s: its file lists are %s, repomd.xml says %s", repo.id, got, repo.filelistsSum)
 	}
-	var in io.Reader = bytes.NewReader(compressed)
-	if bytes.HasPrefix(compressed, []byte{0x1f, 0x8b}) {
-		z, err := gzip.NewReader(in)
-		if err != nil {
-			return nil, fmt.Errorf("repository %s: its file lists: %w", repo.id, err)
-		}
-		in = z
+	in, err := uncompressed(compressed)
+	if err != nil {
+		return nil, fmt.Errorf("repository %s: its file lists: %w", repo.id, err)
 	}
 	dec := xml.NewDecoder(in)
 	out := map[string]string{}
