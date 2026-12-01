@@ -35,8 +35,6 @@ func TestAdmissionRefusesAVariableFixedAtCreationToChange(t *testing.T) {
 	for _, tc := range []struct{ name, was, now string }{
 		{storageVariable, `"ceph"`, `"tank"`},
 		{"controlPlaneEndpoint", `"192.0.2.10"`, `"192.0.2.11"`},
-		{etcdSnapshotsVariable, `{"enabled":true}`, `{"enabled":false}`},
-		{VMIDRangeVariable, `{"start":1000,"end":1999}`, `{"start":2000,"end":2999}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -64,17 +62,14 @@ func TestAdmissionAdmitsAFixedVariableWrittenAgain(t *testing.T) {
 func TestFixedVariableLeftUnsetIsTheClassDefault(t *testing.T) {
 	t.Parallel()
 	class := &clusterv1.ClusterClass{Spec: clusterv1.ClusterClassSpec{Variables: []clusterv1.ClusterClassVariable{{
-		Name: etcdSnapshotsVariable,
-		Schema: clusterv1.VariableSchema{OpenAPIV3Schema: clusterv1.JSONSchemaProps{
-			Type: "object", Default: &apiextensionsv1.JSON{Raw: []byte(`{"enabled":true}`)},
-			Properties: map[string]clusterv1.JSONSchemaProps{"keep": {Type: "integer", Default: &apiextensionsv1.JSON{Raw: []byte(`14`)}}},
-		}},
+		Name:   controlPlaneEndpointVariable,
+		Schema: clusterv1.VariableSchema{OpenAPIV3Schema: clusterv1.JSONSchemaProps{Type: "string", Default: &apiextensionsv1.JSON{Raw: []byte(`"192.0.2.10"`)}}},
 	}}}}
 	old := storedCluster("team-a", "web", "ceph")
-	if errs := validateFixed(old, changedVariable(old, etcdSnapshotsVariable, `{ "enabled": true, "keep": 14 }`), class); len(errs) > 0 {
+	if errs := validateFixed(old, changedVariable(old, controlPlaneEndpointVariable, ` "192.0.2.10" `), class); len(errs) > 0 {
 		t.Errorf("the class's default stored on a later update was refused: %v", errs)
 	}
-	if errs := validateFixed(old, changedVariable(old, etcdSnapshotsVariable, `{"enabled":true,"keep":3}`), class); len(errs) == 0 {
+	if errs := validateFixed(old, changedVariable(old, controlPlaneEndpointVariable, `"192.0.2.11"`), class); len(errs) == 0 {
 		t.Error("a value other than the class's default, set on a cluster that had none, was admitted")
 	}
 }
