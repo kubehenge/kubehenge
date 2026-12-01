@@ -788,7 +788,7 @@ A new cluster sets them under **Node timeouts** in **General**. [upgrading.md](u
 #### Setting them
 
 - With kubectl, set `workerNodes` on the Cluster, or a pool's own value in its `variables.overrides`.
-- With the command line, `kubehenge cluster update NAME --label team=a --taint dedicated=db:NoSchedule` sets the cluster's. `kubehenge cluster pool set NAME POOL` with the same flags sets a pool's, and `--inherit` drops the pool's own. `kubehenge cluster pool delete NAME POOL --yes` removes a pool. A pool may be named as the interface shows it, such as Workers.
+- With the command line, `kubehenge cluster update NAME --label team=a --taint dedicated=db:NoSchedule` sets the cluster's. `kubehenge cluster pool set NAME POOL` with the same flags sets a pool's, and `--inherit` drops the pool's own. `kubehenge cluster pool delete NAME POOL --yes` removes a pool. `kubehenge cluster pool set NAME POOL --cores 4 --memory-gib 8 --disk-gib 80` sets the size of a pool's machines, and `--cluster-size` gives it the cluster's again. `kubehenge cluster addon enable NAME ADDON` and `disable` switch an add-on, `kubehenge cluster backup-schedule NAME --schedule "0 3 * * *"` sets the backup schedule, and `kubehenge cluster machine boot-log NAME MACHINE` shows a machine's boot log. Every command that changes a cluster takes `--dry-run`, which prints the plan the interface shows and changes nothing. A pool may be named as the interface shows it, such as Workers.
 
 ## Autoscaling
 

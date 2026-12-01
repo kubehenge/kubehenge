@@ -65,6 +65,7 @@ It first lists what the upgrade would break, and asks before it goes on. --yes s
 	cmd.Flags().StringVar(&version, versionFlag, "", "the Kubernetes version to upgrade to")
 	cmd.Flags().BoolVar(&yes, "yes", false, "upgrade without asking when the checks list something")
 	o.namespaceFlag(cmd.Flags())
+	o.dryRunFlag(cmd.Flags())
 	return cmd
 }
 
@@ -119,7 +120,9 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 	if err = o.upgradeRule(ctx, path, version); err != nil {
 		return err
 	}
-	o.warnIfPaused(ctx, out, path, name)
+	if !o.dryRun {
+		o.warnIfPaused(ctx, out, path, name)
+	}
 	body, err := o.call(ctx, http.MethodGet, path+"/upgrade-checks?version="+url.QueryEscape(version), nil)
 	if err != nil {
 		return err
@@ -138,9 +141,12 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 		for _, line := range found.Lines {
 			_, _ = fmt.Fprintf(out, "  - %s\n", localDates(line))
 		}
-		if !goOn() {
+		if !o.dryRun && !goOn() {
 			return errors.New("upgrade cancelled: add --yes to go past the list")
 		}
+	}
+	if o.dryRun {
+		return o.showPlan(ctx, out, path, name, map[string]any{versionFlag: version})
 	}
 	if _, err := o.call(ctx, http.MethodPatch, path, map[string]any{versionFlag: version}); err != nil {
 		return err

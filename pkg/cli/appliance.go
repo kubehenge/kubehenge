@@ -786,9 +786,12 @@ func printJSON(cmd *cobra.Command, raw []byte) error {
 	return nil
 }
 
+// none is what a setting that is not set shows as.
+const none = "None"
+
 func orNone(s string) string {
 	if s == "" {
-		return "None"
+		return none
 	}
 	return s
 }

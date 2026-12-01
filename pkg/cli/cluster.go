@@ -30,6 +30,8 @@ import (
 // clusterOptions reach Kubehenge's interface as the user "kubehenge login" signed in.
 type clusterOptions struct {
 	namespace, output, node string
+	// dryRun makes a change command print the interface's plan and change nothing.
+	dryRun bool
 }
 
 func newClusterCommand() *cobra.Command {
@@ -42,8 +44,8 @@ func newClusterCommand() *cobra.Command {
 Every command calls the interface as the user "kubehenge login" signed in. That user's privileges on
 each cluster's pool decide what it may do, as they do for a user signed in to the interface.
 
-The interface alone sets a cluster's add-ons, backup schedule and pool machine sizes, and shows a
-machine's boot log. Use kubectl or "cluster create -f" for those.`,
+--dry-run on a command that changes a cluster prints the plan the interface shows first, its steps and
+warnings, and changes nothing.`,
 		Example: `  kubehenge cluster list --node pve3
   kubehenge cluster upgrade web --version v1.37.2
   kubehenge cluster scale web --workers workers=5`,
@@ -100,6 +102,7 @@ machine's boot log. Use kubectl or "cluster create -f" for those.`,
 	scale.Flags().Int32Var(&controlPlanes, "control-planes", 0, "control-plane nodes: 1, 3, 5 or 7")
 	scale.Flags().StringArrayVar(&workers, "workers", nil, "a pool's workers as POOL=N, such as workers=3 for the default pool, repeated for more pools")
 	o.namespaceFlag(scale.Flags())
+	o.dryRunFlag(scale.Flags())
 
 	var yes bool
 	removal := clusterRemoval{}
@@ -140,6 +143,7 @@ func (o *clusterOptions) pausedCommand(use, short string, paused bool) *cobra.Co
 		},
 	}
 	o.namespaceFlag(cmd.Flags())
+	o.dryRunFlag(cmd.Flags())
 	return cmd
 }
 
@@ -168,6 +172,7 @@ A value left out is the cluster class's.`,
 	cmd.Flags().StringVar(&controlPlanes, "control-planes", "", "the control planes' timeouts as drain=30m,detach=10m,deletion=1m")
 	cmd.Flags().StringArrayVar(&pools, "pool", nil, "a pool's timeouts as POOL=drain=30m,detach=10m, repeated for more pools")
 	o.namespaceFlag(cmd.Flags())
+	o.dryRunFlag(cmd.Flags())
 	return cmd
 }
 
@@ -213,6 +218,7 @@ request the controller defragments large, fragmented members inside the cluster'
 	}
 	set.Flags().IntVar(&quota, "quota-gib", 0, "the most one member's database may reach, in GiB: 2 to 8, lowered only while every member's database stays under 60% of it")
 	_ = set.MarkFlagRequired("quota-gib")
+	o.dryRunFlag(set.Flags())
 	cmd.AddCommand(defrag, set)
 	return cmd
 }
@@ -388,6 +394,7 @@ func (o *clusterOptions) machineCommand() *cobra.Command {
 		}
 		cmd.AddCommand(sub)
 	}
+	cmd.AddCommand(o.bootLogCommand())
 	return cmd
 }
 
@@ -1018,10 +1025,13 @@ func (o *clusterOptions) change(ctx context.Context, out io.Writer, name string,
 	if err = o.available(ctx, path, changeAction(req)); err != nil {
 		return err
 	}
-	if _, resuming := req["paused"]; !resuming {
+	if _, resuming := req["paused"]; !resuming && !o.dryRun {
 		o.warnIfPaused(ctx, out, path, name)
 	}
 	o.renamePools(ctx, path, req)
+	if o.dryRun {
+		return o.showPlan(ctx, out, path, name, req)
+	}
 	o.warnOf(ctx, out, path, req)
 	if _, err := o.call(ctx, http.MethodPatch, path, req); err != nil {
 		return err
@@ -1052,14 +1062,8 @@ func (o *clusterOptions) warnOf(ctx context.Context, out io.Writer, path string,
 	if _, held := req["paused"]; held {
 		return
 	}
-	body, err := o.call(ctx, http.MethodPost, path+"/plan", req)
+	plan, err := o.plan(ctx, path, req)
 	if err != nil {
-		return
-	}
-	var plan struct {
-		Warnings []string `json:"warnings"`
-	}
-	if json.Unmarshal(body, &plan) != nil {
 		return
 	}
 	for _, w := range plan.Warnings {
