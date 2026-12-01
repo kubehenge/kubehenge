@@ -4594,9 +4594,7 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 
 .fault-since {
   flex: none;
-
   inline-size: 3rem;
-
   font-variant-numeric: tabular-nums;
   text-align: end;
 }
@@ -4624,7 +4622,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   flex: none;
 
   margin-inline-start: auto;
-
   padding: 0;
   border: 0;
 
