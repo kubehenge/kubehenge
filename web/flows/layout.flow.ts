@@ -158,6 +158,18 @@ for (const tab of clusterTabs) {
   });
 }
 
+test("layout of a cluster's header with a failed action", async ({ page }) => {
+  test.setTimeout(600_000);
+  const context = at(page, "cluster legacy with a failed resume", "/clusters/clusters/legacy");
+  const open = context.open;
+  context.open = async () => {
+    await open();
+    await page.getByRole("button", { name: "Resume", exact: true }).click();
+    await expect(page.getByText("Resume legacy failed")).toBeVisible();
+  };
+  expect(await inspect(page, [context]), "what overlaps or is cut off").toEqual([]);
+});
+
 test("layout of the fleet, the run, the sign-in and a missing page", async ({ page }) => {
   test.setTimeout(600_000);
   const contexts = [
