@@ -17,6 +17,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 func auditLine(id, verb, user, stage, extra string) string {
@@ -584,6 +585,62 @@ func TestAQuietAuditStreamOpensAgain(t *testing.T) {
 	waitAuditKept(t, r.s, "created configmaps after")
 	if opens := r.api.openedFrom(); len(opens) != 2 || r.warnings("no line") != 1 {
 		t.Errorf("the streams opened from %v, with %d warnings of a quiet stream", opens, r.warnings("no line"))
+	}
+}
+
+// A call to the management cluster that never answers neither holds up the stall check of the
+// streams already open nor runs without a bound under auditQuiet.
+func TestAHungCallDoesNotKeepAQuietAuditStreamOpen(t *testing.T) {
+	t.Parallel()
+	r := newAuditRig(t, apiServerA)
+	r.api.add(apiServerA, 0, "")
+	r.tick(t)
+	r.waitRead(t, apiServerA, 0)
+	var hang atomic.Bool
+	release := make(chan struct{})
+	var bound atomic.Int64
+	inner, ok := r.s.Kube.(client.WithWatch)
+	if !ok {
+		t.Fatal("the fake client does not watch")
+	}
+	r.s.setKube(interceptor.NewClient(inner, interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if dl, ok := ctx.Deadline(); ok {
+				bound.Store(int64(time.Until(dl)))
+			}
+			if hang.Load() {
+				<-release
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+	}))
+	hang.Store(true)
+	r.clock.Add(int64(auditQuiet + auditFollowEvery))
+	round := make(chan error, 1)
+	go func() { round <- r.s.followAuditPods(t.Context(), r.f) }()
+	timeout := time.After(5 * time.Second)
+	for {
+		r.f.mu.Lock()
+		streaming := r.f.pods[apiServerA].streaming()
+		changed := r.f.mu.next()
+		r.f.mu.release()
+		if !streaming {
+			break
+		}
+		select {
+		case <-changed:
+		case <-timeout:
+			close(release)
+			t.Fatal("the quiet stream stayed open while a call to the management cluster hung")
+		}
+	}
+	close(release)
+	if err := <-round; err != nil {
+		t.Fatal(err)
+	}
+	r.wait(t, "the stream to open again", func(*auditFollower) bool { return len(r.api.openedFrom()) == 2 })
+	if b := time.Duration(bound.Load()); b <= 0 || b > auditCallBound {
+		t.Errorf("the call had %v to run, want at most %v", b, auditCallBound)
 	}
 }
 
