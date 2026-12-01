@@ -153,8 +153,14 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return nil
 }
 
-// Reconcile implements reconcile.Reconciler, and records on the Cluster how each reconcile ended.
+// Reconcile implements reconcile.Reconciler. A peer that is not there yet is looked at again, quietly.
 func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	result, err := r.reconcileOnce(ctx, req)
+	return quietWait(ctx, result, err)
+}
+
+// reconcileOnce is Reconcile without the quiet wait. It records on the Cluster how each reconcile ended.
+func (r *Reconciler) reconcileOnce(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	cluster := &clusterv1.Cluster{}
 	if err := r.Client.Get(ctx, req.NamespacedName, cluster); err != nil {
 		if apierrors.IsNotFound(err) {

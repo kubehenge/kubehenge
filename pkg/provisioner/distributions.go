@@ -117,8 +117,14 @@ var usageChanged = predicate.Funcs{
 	GenericFunc: func(event.GenericEvent) bool { return false },
 }
 
-// Reconcile scales one class's providers and applies or removes its templates.
+// Reconcile implements reconcile.Reconciler. A peer that is not there yet is looked at again, quietly.
 func (d *Distributions) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	result, err := d.reconcileOnce(ctx, req)
+	return quietWait(ctx, result, err)
+}
+
+// Reconcile scales one class's providers and applies or removes its templates.
+func (d *Distributions) reconcileOnce(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	namespaces, ok := d.Providers[req.Name]
 	if !ok || req.Namespace != d.ClassNamespace {
 		return ctrl.Result{}, nil

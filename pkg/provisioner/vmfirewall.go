@@ -283,8 +283,14 @@ func vmIDOrStatusChanged(e event.UpdateEvent) bool {
 	return !reflect.DeepEqual(was.Object["spec"], now.Object["spec"]) || !reflect.DeepEqual(was.Object["status"], now.Object["status"])
 }
 
-// Reconcile implements reconcile.Reconciler.
+// Reconcile implements reconcile.Reconciler. A peer that is not there yet is looked at again, quietly.
 func (r *VMFirewall) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	result, err := r.reconcileOnce(ctx, req)
+	return quietWait(ctx, result, err)
+}
+
+// reconcileOnce is Reconcile without the quiet wait.
+func (r *VMFirewall) reconcileOnce(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	cluster, pm, err := r.machineAndCluster(ctx, req.NamespacedName)
 	if cluster == nil || err != nil {
 		return ctrl.Result{}, err
