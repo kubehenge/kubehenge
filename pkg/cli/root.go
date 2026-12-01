@@ -3,6 +3,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -12,6 +13,7 @@ import (
 	"sync"
 	"text/tabwriter"
 
+	"github.com/go-logr/logr"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
@@ -70,6 +72,9 @@ type helpRefusalKey struct{}
 
 // Execute runs root and returns what failed, a --help after an unknown command included.
 func Execute(ctx context.Context, root *cobra.Command) error {
+	// A command that never sets controller-runtime's logger would get its "SetLogger was never
+	// called" notice, with a stack trace, on stderr once the process is 30 seconds old.
+	setControllerLogger(logr.Discard())
 	var refused error
 	cmd, err := root.ExecuteContextC(context.WithValue(ctx, helpRefusalKey{}, &refused))
 	if err == nil {
@@ -204,6 +209,32 @@ func plainFlags(f *pflag.FlagSet) string {
 	}
 	_ = w.Flush()
 	return b.String()
+}
+
+// outputValue is the value of --output: json or yaml, checked as the flag is read.
+type outputValue struct{ target *string }
+
+func (v outputValue) String() string {
+	if v.target == nil {
+		return ""
+	}
+	return *v.target
+}
+
+func (v outputValue) Set(s string) error {
+	if s != outputJSON && s != outputYAML {
+		return errors.New("json or yaml")
+	}
+	*v.target = s
+	return nil
+}
+
+func (outputValue) Type() string { return "string" }
+
+// outputFlag adds -o, --output to a command that prints data. The format is json or yaml, and what
+// target holds before the flag is read is the default, empty for the command's table.
+func outputFlag(f *pflag.FlagSet, target *string, usage string) {
+	f.VarP(outputValue{target}, "output", "o", usage)
 }
 
 // flagGap is the spaces between a flag and its description, as pflag puts them.

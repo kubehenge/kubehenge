@@ -34,7 +34,7 @@ func (o *applianceOptions) statusCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if !o.json {
+				if o.output == "" {
 					switch {
 					case !v.Appliance:
 						return errNoAppliance
@@ -53,19 +53,19 @@ func (o *applianceOptions) statusCommand() *cobra.Command {
 					}
 					management = h.Verdict
 				}
-				if o.json {
-					return printWithHealth(cmd, raw, management)
+				if o.output != "" {
+					return printWithHealth(cmd, raw, management, o.output)
 				}
 				return printStatus(cmd, management, v.Expires, v.SiteCAPlaces, v.SiteFault)
 			})
 		},
 	}
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	return cmd
 }
 
 // printWithHealth prints the setup answer as it is, with the management cluster's verdict added.
-func printWithHealth(cmd *cobra.Command, raw []byte, verdict string) error {
+func printWithHealth(cmd *cobra.Command, raw []byte, verdict, format string) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return fmt.Errorf("reading the answer: %w", err)
@@ -79,7 +79,7 @@ func printWithHealth(cmd *cobra.Command, raw []byte, verdict string) error {
 	if err != nil {
 		return fmt.Errorf("encoding the answer: %w", err)
 	}
-	return printJSON(cmd, out)
+	return printAnswer(cmd, out, format)
 }
 
 func printStatus(cmd *cobra.Command, management string, expires time.Time, places []appliance.SitePlace, fault string) error {

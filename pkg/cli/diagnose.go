@@ -62,7 +62,7 @@ management cluster directly instead, and -n names the cluster's namespace.`,
 			return writeBundle(cmd, o, path+"/support-bundle", output)
 		},
 	}
-	cmd.Flags().StringVarP(&output, "output", "o", "", "file to write, else the name the interface gives it")
+	cmd.Flags().StringVarP(&output, "file", "f", "", "file to write, else the name the interface gives it")
 	f := cmd.Flags()
 	f.StringVar(&kubeconfig, "kubeconfig", "", "the management cluster's kubeconfig, to read it directly in place of the interface")
 	f.StringVar(&classNamespace, "class-namespace", "kubehenge-system", "with --kubeconfig, the namespace of Kubehenge's ClusterClasses and controller")
@@ -85,7 +85,7 @@ func writeBundle(cmd *cobra.Command, o *clusterOptions, path, output string) err
 	}
 	f, err := os.OpenFile(output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, bundleMode) //nolint:gosec // the file the user names to write the bundle to
 	if err != nil {
-		return fmt.Errorf("--output: %w", err)
+		return fmt.Errorf("--file: %w", err)
 	}
 	_, err = io.Copy(f, res.Body)
 	err = errors.Join(err, f.Close())
@@ -134,7 +134,7 @@ func writeDirectBundle(ctx context.Context, cfg *rest.Config, classNamespace, na
 	}
 	f, err := os.OpenFile(output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, bundleMode) //nolint:gosec // the file the user names to write the bundle to
 	if err != nil {
-		return fmt.Errorf("--output: %w", err)
+		return fmt.Errorf("--file: %w", err)
 	}
 	src := &diagnose.Source{Kube: kube, Clientset: cs, ControllerNamespace: classNamespace, Journal: diagnose.ApplianceJournal}
 	err = errors.Join(diagnose.Write(ctx, f, src, namespace, name), f.Close())

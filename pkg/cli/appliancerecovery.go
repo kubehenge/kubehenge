@@ -54,7 +54,7 @@ export passphrase, which you set. A passphrase the appliance requires comes from
 		},
 	}
 	f := cmd.Flags()
-	f.StringVarP(&out, "output", "o", "kubehenge-export.age", "where to save the export")
+	f.StringVarP(&out, "file", "f", "kubehenge-export.age", "where to save the export")
 	f.StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
 	f.StringVar(&exportFile, "export-passphrase-file", "", exportPassphraseUsage)
 	return cmd
@@ -183,6 +183,6 @@ func (o *applianceOptions) dismissWarningCommand() *cobra.Command {
 			})
 		},
 	}
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	return cmd
 }

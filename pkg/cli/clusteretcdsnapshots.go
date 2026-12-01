@@ -41,6 +41,7 @@ func (o *clusterOptions) etcdSnapshotsCommand() *cobra.Command {
 			return o.listEtcdSnapshots(cmd.Context(), cmd.OutOrStdout(), args[0])
 		},
 	}
+	outputFlag(list.Flags(), &o.output, "print the interface's whole answer as json or yaml, else a table")
 	take := &cobra.Command{
 		Use:   "take NAME",
 		Short: "Have the controller take a snapshot of the cluster's etcd now",
@@ -122,6 +123,7 @@ func (o *clusterOptions) removedEtcdSnapshotsCommand() *cobra.Command {
 			return o.listRemovedEtcdSnapshots(cmd.Context(), cmd.OutOrStdout())
 		},
 	}
+	outputFlag(list.Flags(), &o.output, "print the interface's whole answer as json or yaml, else a table")
 	var yes bool
 	del := &cobra.Command{
 		Use:   "delete NAME --namespace NAMESPACE --yes",
@@ -170,6 +172,9 @@ func (o *clusterOptions) listRemovedEtcdSnapshots(ctx context.Context, out io.Wr
 	if err != nil {
 		return err
 	}
+	if o.output != "" {
+		return o.writeBody(out, body)
+	}
 	var removed []provisioner.RemovedCluster
 	if err := json.Unmarshal(body, &removed); err != nil {
 		return fmt.Errorf("reading the interface's answer: %w", err)
@@ -203,6 +208,9 @@ func (o *clusterOptions) listEtcdSnapshots(ctx context.Context, out io.Writer, n
 	body, err := o.call(ctx, http.MethodGet, path+"/etcd-snapshots", nil)
 	if err != nil {
 		return err
+	}
+	if o.output != "" {
+		return o.writeBody(out, body)
 	}
 	var a etcdSnapshotsAnswer
 	if err := json.Unmarshal(body, &a); err != nil {

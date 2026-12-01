@@ -362,9 +362,9 @@ func TestApplianceUpgradesSayARollBackAndWhy(t *testing.T) {
 	if f.signOuts != 0 {
 		t.Errorf("a command signed out, so the login ended with it: %d", f.signOuts)
 	}
-	out, err = f.run(f.args("admin@pve", "upgrades", "--json")...)
+	out, err = f.run(f.args("admin@pve", "upgrades", "-o", "json")...)
 	if err != nil || !json.Valid([]byte(out)) || !strings.Contains(out, `"rolledBack":true`) {
-		t.Errorf("--json: %v\n%s", err, out)
+		t.Errorf("-o json: %v\n%s", err, out)
 	}
 	if _, err := f.run(f.args("admin@pve", "upgrade", "0.2.0")...); err != nil {
 		t.Fatal(err)
@@ -601,14 +601,14 @@ func TestApplianceActivity(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
 	out, err := f.run(f.args("admin@pve", "activity")...)
-	// A table shows the local time as the interface does, and --json keeps the ISO time.
+	// A table shows the local time as the interface does, and -o json keeps the ISO time.
 	if err != nil || strings.Contains(out, "2027-03-01T") || !strings.Contains(out, " Mar, ") ||
 		!strings.Contains(out, "changed cluster") || !strings.Contains(out, "headlamp sign-in (failed)") {
 		t.Errorf("activity: %v\n%q", err, out)
 	}
-	out, err = f.run(f.args("admin@pve", "activity", "--json", "--days", "3")...)
+	out, err = f.run(f.args("admin@pve", "activity", "-o", "json", "--days", "3")...)
 	if err != nil || !strings.Contains(out, `"days":"3"`) {
-		t.Errorf("activity --json --days 3: %v\n%s", err, out)
+		t.Errorf("activity -o json --days 3: %v\n%s", err, out)
 	}
 	out, err = f.run(f.args("user@pve", "activity", "--cluster", "default/web", "--days", "30")...)
 	if err != nil || out != "Nothing done\n" {

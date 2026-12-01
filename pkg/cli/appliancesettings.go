@@ -38,14 +38,14 @@ func (o *applianceOptions) settingsCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if o.json {
-					return printJSON(cmd, raw)
+				if o.output != "" {
+					return printAnswer(cmd, raw, o.output)
 				}
 				return printSettings(cmd, saved)
 			})
 		},
 	}
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	cmd.AddCommand(o.settingsSetCommand(), o.settingsGetCommand(), o.settingsApplyCommand())
 	return cmd
 }

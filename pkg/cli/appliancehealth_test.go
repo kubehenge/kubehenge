@@ -232,7 +232,7 @@ func TestHealthQuietPrintsNothing(t *testing.T) { //nolint:paralleltest // stand
 }
 
 func TestHealthJSONPrintsOneObject(t *testing.T) { //nolint:paralleltest // stands in for the machine's terminal
-	got := runHealth(t, false, answerAfter(1), nil, "--json", "--wait", "10s", "--settle", "2s")
+	got := runHealth(t, false, answerAfter(1), nil, "-o", "json", "--wait", "10s", "--settle", "2s")
 	if got.err != nil {
 		t.Fatal(got.err)
 	}
@@ -244,7 +244,7 @@ func TestHealthJSONPrintsOneObject(t *testing.T) { //nolint:paralleltest // stan
 		t.Errorf("verdict %+v, want %+v", v, want)
 	}
 
-	got = runHealth(t, false, func(int) int { return http.StatusBadGateway }, nil, "--json", "--wait", "4s", "--settle", "2s")
+	got = runHealth(t, false, func(int) int { return http.StatusBadGateway }, nil, "-o", "json", "--wait", "4s", "--settle", "2s")
 	v = healthVerdict{}
 	if err := json.Unmarshal([]byte(got.stdout), &v); err != nil || got.err == nil {
 		t.Fatalf("failure: stdout %q, err %v", got.stdout, got.err)

@@ -21,7 +21,7 @@ import (
 // settingsGetCommand prints the whole settings object as the interface's settings API returns it,
 // with the secrets it masks still masked.
 func (o *applianceOptions) settingsGetCommand() *cobra.Command {
-	var output string
+	output := outputYAML
 	cmd := &cobra.Command{
 		Use:   "get",
 		Short: "Print every management setting as the interface's settings API returns it",
@@ -30,29 +30,16 @@ masks, such as the proxy's password, stays masked. Edit the output and send it b
 "appliance settings apply -f".`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if output != "yaml" && output != "json" {
-				return fmt.Errorf("--output is yaml or json, not %q", output)
-			}
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
 				_, raw, err := savedSettings(ctx, s)
 				if err != nil {
 					return err
 				}
-				if output == "json" {
-					return printJSON(cmd, raw)
-				}
-				out, err := yaml.JSONToYAML(raw)
-				if err != nil {
-					return fmt.Errorf("the interface's settings: %w", err)
-				}
-				if _, err = cmd.OutOrStdout().Write(out); err != nil {
-					return fmt.Errorf("writing the settings: %w", err)
-				}
-				return nil
+				return printAnswer(cmd, raw, output)
 			})
 		},
 	}
-	cmd.Flags().StringVarP(&output, "output", "o", "yaml", "yaml or json")
+	outputFlag(cmd.Flags(), &output, "print as yaml or json")
 	return cmd
 }
 

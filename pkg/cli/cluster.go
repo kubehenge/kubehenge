@@ -59,7 +59,7 @@ warnings, and changes nothing.`,
 			return o.list(cmd.Context(), cmd.OutOrStdout())
 		},
 	}
-	list.Flags().StringVarP(&o.output, "output", "o", "", "json or yaml for the interface's whole answer, or empty for a table")
+	outputFlag(list.Flags(), &o.output, "print the interface's whole answer as json or yaml, else a table")
 	list.Flags().StringVar(&o.node, "node", "", "only the clusters with machines on this Proxmox VE node")
 
 	get := &cobra.Command{
@@ -71,6 +71,7 @@ warnings, and changes nothing.`,
 		},
 	}
 	o.namespaceFlag(get.Flags())
+	outputFlag(get.Flags(), &o.output, "print as json or yaml")
 	kubeconfig := &cobra.Command{
 		Use:   "kubeconfig NAME",
 		Short: "Print a cluster's admin kubeconfig, which needs Sys.Modify on its pool",
@@ -499,23 +500,12 @@ type replicas struct {
 	Ready   int32 `json:"ready"`
 }
 
-// checkOutput refuses an --output the list commands do not write.
-func (o *clusterOptions) checkOutput() error {
-	if o.output != "" && o.output != outputJSON && o.output != outputYAML {
-		return fmt.Errorf("--output is json, yaml or nothing, not %q", o.output)
-	}
-	return nil
-}
-
 const (
 	outputJSON = "json"
 	outputYAML = "yaml"
 )
 
 func (o *clusterOptions) list(ctx context.Context, out io.Writer) error {
-	if err := o.checkOutput(); err != nil {
-		return err
-	}
 	body, err := o.call(ctx, http.MethodGet, "/api/clusters", nil)
 	if err != nil {
 		return err
@@ -633,6 +623,19 @@ func (o *clusterOptions) addVerdicts(ctx context.Context, clusters []listedClust
 }
 
 // raw prints the interface's answer about the cluster named, JSON indented and anything else as it is.
+// writeBody writes the interface's JSON answer indented, or as YAML for --output yaml.
+func (o *clusterOptions) writeBody(out io.Writer, body []byte) error {
+	if o.output == outputYAML {
+		doc, err := yaml.JSONToYAML(body)
+		if err != nil {
+			return fmt.Errorf("writing the answer as YAML: %w", err)
+		}
+		_, err = out.Write(doc)
+		return writeErr(err)
+	}
+	return writeIndented(out, body)
+}
+
 func (o *clusterOptions) raw(ctx context.Context, out io.Writer, method, name, tail string) error {
 	path, err := o.clusterPath(ctx, name)
 	if err != nil {
@@ -643,7 +646,7 @@ func (o *clusterOptions) raw(ctx context.Context, out io.Writer, method, name, t
 		return err
 	}
 	if json.Valid(body) {
-		return writeIndented(out, body)
+		return o.writeBody(out, body)
 	}
 	if _, err := out.Write(body); err != nil {
 		return fmt.Errorf("writing the answer: %w", err)
@@ -661,7 +664,7 @@ func (o *clusterOptions) exportCommand() *cobra.Command {
 			return o.export(cmd.Context(), cmd.OutOrStdout(), args[0], file)
 		},
 	}
-	cmd.Flags().StringVarP(&file, "output", "o", "", "save the spec to this file")
+	cmd.Flags().StringVarP(&file, "file", "f", "", "save the spec to this file")
 	o.namespaceFlag(cmd.Flags())
 	return cmd
 }
