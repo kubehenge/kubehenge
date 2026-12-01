@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 func TestClusterSpecRoundTripsAndKeepsNoSecretValue(t *testing.T) {
@@ -183,7 +185,15 @@ func TestSpecSecretsRecordsTheLabelledSecretsOfEachCluster(t *testing.T) {
 		return &corev1.Secret{Name: name, Namespace: "team-a", Labels: map[string]string{ClusterSpecClusterLabel: cluster}}
 	}
 	kube := fake.NewClientBuilder().WithScheme(scheme).WithObjects(c, labelled("web-b", "web"), labelled("web-a", "web"), labelled("other-a", "other")).Build()
-	record := &SpecSecrets{Client: kube}
+	// The cache of the real manager does not hold ConfigMaps of a cluster's namespace, so the record
+	// is read through the Reader and never the Client.
+	noCache := interceptor.NewClient(kube, interceptor.Funcs{Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+		if _, ok := obj.(*corev1.ConfigMap); ok {
+			return errors.New("unable to get: " + key.String() + " because of unknown namespace for the cache")
+		}
+		return c.Get(ctx, key, obj, opts...)
+	}})
+	record := &SpecSecrets{Client: noCache, Reader: kube}
 	if err := record.RunOnce(t.Context()); err != nil {
 		t.Fatal(err)
 	}

@@ -60,5 +60,10 @@ pods=$(printf '%s' "${pods}" | jq '.items[0].status.containerStatuses[0].restart
 run "a restart" fail
 pods=$(printf '%s' "${pods}" | jq '.items[0].status.containerStatuses[0].restartCount = 0 | .items[0].status.conditions[0].status = "False"')
 run "a pod not ready" fail
+pods=$(printf '%s' "${pods}" | jq '.items[0].status.conditions[0].status = "True"')
+log='2026-01-01T00:00:00Z {"level":"error","ts":1.5,"msg":"Reconciler error","reconcileID":"abc","error":"dial tcp: refused","stacktrace":"x"}'
+run "an alternation in a pattern" pass 'lane.sh | m:* | log: .*(refused|reset) | on purpose'
+run "the error of a controller line, past its fields" fail 'lane.sh | m:* | log: .*dial tcp: reset | on purpose'
+run "the error of a controller line, named" pass 'lane.sh | m:* | log: .*dial tcp: refused | on purpose'
 printf '%d passed, %d failed\n' "${passes}" "${failures}"
 [ "${failures}" -eq 0 ]

@@ -651,6 +651,8 @@ metadata:
   namespace: {{ .Release.Namespace }}
 spec:
   secretName: {{ $tls }}
+  # The issuer is self-signed, so the subject is also the issuer's name, which must not be empty.
+  commonName: {{ $extension }}
   # The controller serves its metrics with it too, which a scraper verifies against its ca.crt.
   dnsNames:
     - {{ $extension }}.{{ .Release.Namespace }}.svc

@@ -36,9 +36,11 @@ func SpecSecretNames(ctx context.Context, kube client.Reader, c *clusterv1.Clust
 	return strings.Fields(cm.Data[specSecretsKey]), nil
 }
 
-// SpecSecrets keeps each cluster's SpecSecretsConfigMap current.
+// SpecSecrets keeps each cluster's SpecSecretsConfigMap current. Reader is uncached: the manager's
+// cache holds ConfigMaps of the class namespace only, and a record lives in the cluster's own.
 type SpecSecrets struct {
 	Client   client.Client
+	Reader   client.Reader
 	Interval time.Duration
 }
 
@@ -94,7 +96,7 @@ func (s *SpecSecrets) RunOnce(ctx context.Context) error {
 func (s *SpecSecrets) record(ctx context.Context, c *clusterv1.Cluster, want string) error {
 	cm := &corev1.ConfigMap{}
 	key := client.ObjectKey{Namespace: c.Namespace, Name: SpecSecretsConfigMap(c.Name)}
-	switch err := s.Client.Get(ctx, key, cm); {
+	switch err := s.Reader.Get(ctx, key, cm); {
 	case apierrors.IsNotFound(err):
 		if want == "" {
 			return nil
