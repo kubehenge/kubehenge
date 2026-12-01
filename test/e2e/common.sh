@@ -659,8 +659,9 @@ keep_management_credentials() {
         [ "${kept_status}" = 200 ] || rm -f "${kept}"
     done
 }
+# kubeconfig_field <field> [file]: a field of a kubeconfig, by default the management cluster's.
 kubeconfig_field() {
-    sed -n "s/^ *$1: *//p" "${work}/management.kubeconfig" | head -n 1
+    sed -n "s/^ *$1: *//p" "${2:-${work}/management.kubeconfig}" | head -n 1
 }
 
 # management_get <path>: a read of the management cluster's API with the admin kubeconfig.

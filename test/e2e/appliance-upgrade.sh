@@ -257,7 +257,14 @@ scan_cluster management scan_get_admin
 # The cluster's own pods, through the kubeconfig the interface gives a user for it.
 curl -sS --fail-with-body --cacert "${ca}" -b "${work}/admin.jar" -o "${work}/cluster.kubeconfig" "${ui}${cluster_path}/kubeconfig" ||
     fail "the interface gave no kubeconfig for the cluster: $(head -c 300 "${work}/cluster.kubeconfig" || true)"
-scan_get_cluster() { kubectl --kubeconfig "${work}/cluster.kubeconfig" get --raw "$1"; }
+# The appliance has no kubectl, so the cluster's API is read with curl and the kubeconfig's own keys.
+kubeconfig_field certificate-authority-data "${work}/cluster.kubeconfig" | base64 -d > "${work}/cluster-ca.crt"
+kubeconfig_field client-certificate-data "${work}/cluster.kubeconfig" | base64 -d > "${work}/cluster.crt"
+kubeconfig_field client-key-data "${work}/cluster.kubeconfig" | base64 -d > "${work}/cluster.key"
+cluster_api=$(kubeconfig_field server "${work}/cluster.kubeconfig")
+scan_get_cluster() {
+    curl -sS --fail --cacert "${work}/cluster-ca.crt" --cert "${work}/cluster.crt" --key "${work}/cluster.key" "${cluster_api}$1"
+}
 scan_cluster cluster scan_get_cluster
 scan_report "$(basename "$0" .sh)"
 
