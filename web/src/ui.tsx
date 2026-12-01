@@ -1217,10 +1217,16 @@ export function RowMenu({
       if (m === null || r === undefined || !("newState" in e) || e.newState !== "open") {
         return;
       }
-      const high = m.getBoundingClientRect().height;
+      const box = m.getBoundingClientRect();
+      const high = box.height;
       if (r.bottom + rowMenuGap + high > window.innerHeight && r.top - rowMenuGap - high >= 0) {
         m.style.top = `${r.top - rowMenuGap - high}px`;
+      } else if (r.bottom + rowMenuGap + high > window.innerHeight) {
+        m.style.top = `${Math.max(rowMenuGap, window.innerHeight - high - rowMenuGap)}px`;
       }
+      // Right edges in line unless that pushes it past the left edge or the right one.
+      const right = Math.min(window.innerWidth - r.right, window.innerWidth - box.width - rowMenuGap);
+      m.style.right = `${Math.max(rowMenuGap, right)}px`;
     };
     const away = (e: Event): void => {
       if (!(e.target instanceof Node && m?.contains(e.target) === true)) {

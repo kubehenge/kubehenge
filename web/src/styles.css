@@ -2364,6 +2364,7 @@ fieldset.choices .check:has(+ .info-toggle) {
    stays inside the card from 1024px. */
 .grid.templates td:first-child {
   min-inline-size: 12ch;
+  overflow-wrap: anywhere;
 }
 
 .grid.templates td[data-label="Node OS"] {
@@ -2548,7 +2549,11 @@ fieldset.choices .check:has(+ .info-toggle) {
   position: fixed;
   inset: auto;
 
+  overflow: auto;
+
   min-inline-size: 160px;
+  max-inline-size: calc(100vi - 16px);
+  max-block-size: calc(100dvb - 16px);
   margin: 0;
   padding: 4px;
   border: 1px solid var(--line);

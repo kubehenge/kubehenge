@@ -20,6 +20,7 @@ import {
   variable,
   versionExamples,
   versionLabel,
+  maxClusterName,
   type FieldKey,
   type Form,
 } from "./create-form";
@@ -38,6 +39,9 @@ import {
   familyFieldLabel,
   familyNames,
   gatewayNetwork,
+  maxMTU,
+  maxQueues,
+  maxVLAN,
   type Family,
   type FamilyChoice,
 } from "./network";
@@ -386,15 +390,14 @@ function NodeOSField({ form, set, shown, cls }: StepProps & { cls: ClusterClass 
         <select id={id} value={nodeOSKey(os)} onChange={(e) => set("nodeOS", e.target.value)}>
           {oses
             .filter((o) => choosable(o) || nodeOSKey(o) === nodeOSKey(os))
-            .map((o) => (
-              <option
-                key={nodeOSKey(o)}
-                value={nodeOSKey(o)}
-                disabled={!choosable(o) || (filled(o.noTemplate) && !canBuild && nodeOSKey(o) !== nodeOSKey(os))}
-              >
-                {nodeOSLabel(o)}
-              </option>
-            ))}
+            .map((o) => {
+              const needsBuilder = filled(o.noTemplate) && !canBuild && nodeOSKey(o) !== nodeOSKey(os);
+              return (
+                <option key={nodeOSKey(o)} value={nodeOSKey(o)} disabled={!choosable(o) || needsBuilder}>
+                  {needsBuilder ? `${o.title} (admin must build)` : nodeOSLabel(o)}
+                </option>
+              );
+            })}
         </select>
       )}
     </Field>
@@ -637,7 +640,14 @@ export function GeneralStep({
         </Field>
       )}
       <Field label="Name" error={shown("name")}>
-        {(id) => <input id={id} value={form.name} onChange={(e) => set("name", e.target.value.trim())} />}
+        {(id) => (
+          <input
+            id={id}
+            value={form.name}
+            maxLength={maxClusterName}
+            onChange={(e) => set("name", e.target.value.trim())}
+          />
+        )}
       </Field>
       <Field label="Distribution" error={shown("class")} info={distributionInfo}>
         {(id) => (
@@ -732,6 +742,7 @@ export function GeneralStep({
               <input
                 id={id}
                 value={form.nodeNamePrefix}
+                maxLength={maxClusterName}
                 placeholder={form.name || undefined}
                 onChange={(e) => set("nodeNamePrefix", e.target.value.trim())}
               />
@@ -841,7 +852,13 @@ function InterfaceFields({
           error={shown("vlan")}
         >
           {(id) => (
-            <input id={id} inputMode="numeric" value={form.vlan} onChange={(e) => set("vlan", e.target.value.trim())} />
+            <input
+              id={id}
+              inputMode="numeric"
+              maxLength={String(maxVLAN).length}
+              value={form.vlan}
+              onChange={(e) => set("vlan", e.target.value.trim())}
+            />
           )}
         </Field>
         {network?.["mtu"] === undefined ? null : (
@@ -851,7 +868,13 @@ function InterfaceFields({
             error={shown("mtu")}
           >
             {(id) => (
-              <input id={id} inputMode="numeric" value={form.mtu} onChange={(e) => set("mtu", e.target.value.trim())} />
+              <input
+                id={id}
+                inputMode="numeric"
+                maxLength={String(maxMTU).length}
+                value={form.mtu}
+                onChange={(e) => set("mtu", e.target.value.trim())}
+              />
             )}
           </Field>
         )}
@@ -865,6 +888,7 @@ function InterfaceFields({
               <input
                 id={id}
                 inputMode="numeric"
+                maxLength={String(maxQueues).length}
                 value={form.queues}
                 onChange={(e) => set("queues", e.target.value.trim())}
               />

@@ -44,6 +44,7 @@ import { EtcdSnapshotFieldset, etcdSnapshotsInfo, toTarget } from "./EtcdSnapsho
 import { GitOpsFields, gitOpsFields, gitOpsTrustHint } from "./GitOps";
 import { LogsFields, logsHint, logsNeedMonitoring } from "./Logs";
 import { NamespaceLabelsField } from "./NamespaceLabels";
+import { maxDNSNameLength } from "./network";
 import { PodSecurityFields, cisHint, cisInfo } from "./PodSecurity";
 import type { ClusterClass } from "./types";
 import {
@@ -75,6 +76,7 @@ function HeadlampAddOn({ form, set, shown }: Pick<StepProps, "form" | "set" | "s
               <input
                 id={id}
                 value={form.headlampHostname}
+                maxLength={maxDNSNameLength}
                 onChange={(e) => set("headlampHostname", e.target.value.trim())}
               />
             )}
@@ -438,6 +440,7 @@ function RancherAddOn({ form, set, shown, canTrust }: StepProps & { canTrust: bo
             <input
               id={id}
               value={form.rancherHostname}
+              maxLength={maxDNSNameLength}
               onChange={(e) => set("rancherHostname", e.target.value.trim())}
             />
           )}
@@ -560,6 +563,7 @@ function MonitoringAddOn({
               <input
                 id={id}
                 value={form.grafanaHostname}
+                maxLength={maxDNSNameLength}
                 onChange={(e) => set("grafanaHostname", e.target.value.trim())}
               />
             )}

@@ -110,7 +110,7 @@ function TemplatesBox(): JSX.Element {
             <tbody>
               {data.templates.map((t) => (
                 <tr key={t.vmid}>
-                  <td>
+                  <td title={`${t.line} (${t.vmid})`}>
                     {t.line} <span className="muted">({t.vmid})</span>
                     <Folded
                       items={[

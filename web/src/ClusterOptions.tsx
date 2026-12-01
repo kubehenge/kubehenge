@@ -25,7 +25,7 @@ import { LoadBalancerDialog, loadBalancerOf, loadBalancerText } from "./LoadBala
 import { LogsDialog, logsOf, logsText } from "./Logs";
 import { labelsOf, labelsText } from "./namespace-labels";
 import { NamespaceLabelsDialog } from "./NamespaceLabels";
-import { choiceOf, familyLabels, hostnameProblem } from "./network";
+import { choiceOf, familyLabels, hostnameProblem, maxDNSNameLength } from "./network";
 import { nodeCustomisationOf, nodeCustomisationText } from "./node-customisation";
 import { choosable, cpuNote, findNodeOS, fipsCNI, nodeOSKey, nodeOSRef } from "./node-os";
 import { NodeCustomisationDialog } from "./NodeCustomisation";
@@ -1330,7 +1330,14 @@ function HostedAddonDialog({
       <Info about={words.name}>{words.info}</Info>
       {enabled && (
         <Field label={words.hostLabel} hint="Optional, through the cluster's ingress" error={hostProblem}>
-          {(id) => <input id={id} value={hostname} onChange={(e) => setHostname(e.target.value.trim())} />}
+          {(id) => (
+            <input
+              id={id}
+              value={hostname}
+              maxLength={maxDNSNameLength}
+              onChange={(e) => setHostname(e.target.value.trim())}
+            />
+          )}
         </Field>
       )}
       {enabled && addon === "headlamp" && (

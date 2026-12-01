@@ -1997,15 +1997,15 @@ export type FieldKey =
 
 type Problems = Partial<Record<FieldKey, string>>;
 
-const maxName = 40;
+export const maxClusterName = 40;
 
 // nameProblem names the first rule a cluster name breaks, so the message says what to change.
 function nameProblem(name: string): string | undefined {
   if (name === "") {
     return "Enter a name";
   }
-  if (name.length > maxName) {
-    return `Name must be ${maxName} characters or fewer`;
+  if (name.length > maxClusterName) {
+    return `Name must be ${maxClusterName} characters or fewer`;
   }
   if (!/^[-a-z0-9]+$/u.test(name)) {
     return "Use only lowercase letters, digits and dashes";

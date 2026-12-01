@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 
-import { gibShown, memoryStepMiB, type Machine } from "./create-form";
+import { gibShown, maxMachine, memoryStepMiB, type Machine } from "./create-form";
 import type { MachineSize } from "./types";
 import { Field, shownNumber, typedNumber } from "./ui";
 import { quantity, record } from "./values";
@@ -55,6 +55,7 @@ export function MachineFields({
             id={id}
             type="number"
             min={min.cores}
+            max={maxMachine.cores}
             value={shownNumber(value.cores)}
             onChange={(e) => onChange({ ...value, cores: typedNumber(e.target.value) })}
           />
@@ -66,6 +67,7 @@ export function MachineFields({
             id={id}
             type="number"
             min={min.memoryMiB / unit}
+            max={maxMachine.memoryMiB / unit}
             step={inGiB ? gibStep : memoryStepMiB}
             value={shownNumber(inGiB ? gibShown(value.memoryMiB) : value.memoryMiB)}
             onChange={(e) => onChange({ ...value, memoryMiB: memoryOf(typedNumber(e.target.value), unit) })}
@@ -78,6 +80,7 @@ export function MachineFields({
             id={id}
             type="number"
             min={min.diskGiB}
+            max={maxMachine.diskGiB}
             value={shownNumber(value.diskGiB)}
             onChange={(e) => onChange({ ...value, diskGiB: typedNumber(e.target.value) })}
           />
