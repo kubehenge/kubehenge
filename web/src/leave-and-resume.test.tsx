@@ -152,6 +152,6 @@ describe("the fleet", () => {
       "GET /api/clusters": { body: [cluster] },
     });
     render(<App />);
-    await expect(screen.findByText("Plan not applied")).resolves.toBeInTheDocument();
+    await expect(screen.findAllByText("Changes in the plan")).resolves.not.toHaveLength(0);
   });
 });

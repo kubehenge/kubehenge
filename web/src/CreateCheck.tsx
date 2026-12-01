@@ -69,7 +69,7 @@ interface Check {
 
 /** sharedKeyLink opens the page where the key stored for every cluster is set, apart from the wizard. */
 export const sharedKeyLink = (text: string): JSX.Element => (
-  <a href={`${adminPath("management")}#${sharedKeyAnchor}`} target="_blank" rel="noreferrer">
+  <a href={`${adminPath("backups")}#${sharedKeyAnchor}`} target="_blank" rel="noreferrer">
     {text}
   </a>
 );

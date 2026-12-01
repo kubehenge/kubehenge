@@ -164,7 +164,7 @@ function rowText(c: Cluster, s: Standing): string {
     s.verdict,
     s.reason,
     c.paused === true ? "Paused" : "",
-    hasKeptPlan(c) ? "Plan not applied" : "",
+    hasKeptPlan(c) ? "Changes in the plan" : "",
     c.endpoint ?? "",
     ...hostsOf(c),
     `${c.controlPlane.ready}/${c.controlPlane.desired} ${c.workers.ready}/${c.workers.desired}`,
@@ -395,7 +395,7 @@ function ClusterTable({
                   <Status state={s.state} text={s.verdict} />
                   {c.paused === true && <Status state="idle" text="Paused" />}
                   {s.group !== "healthy" && s.reason !== s.verdict && <div className="hint">{s.reason}</div>}
-                  {hasKeptPlan(c) && <div className="staged-value">Plan not applied</div>}
+                  {hasKeptPlan(c) && <div className="staged-value">Changes in the plan</div>}
                 </td>
                 <td className="nowrap fleet-dist">
                   {distributionName(c.distribution)}

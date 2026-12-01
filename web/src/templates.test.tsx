@@ -1,8 +1,9 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { fakeServer } from "./fake-server";
+import { minimalSettings } from "./settings-fixture";
 import { Templates, buildProblems, buildRequest } from "./Templates";
 
 const form = {
@@ -124,7 +125,7 @@ describe("vM templates", () => {
       "POST /api/templates": { status: 202 },
     });
     const user = userEvent.setup({ delay: null });
-    render(<Templates />);
+    render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
     // A Talos template is made once, never rebuilt.
     expect(
       within(await screen.findByRole("row", { name: /kubehenge-talos-v1\.14\.4/u })).getByText("Made once"),
@@ -256,7 +257,7 @@ describe("vM templates", () => {
     });
     const sent = (): unknown => calls.find((c) => c.key === "POST /api/templates")?.body;
     const user = userEvent.setup({ delay: null });
-    render(<Templates />);
+    render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
 
     const inUse = within(await screen.findByRole("row", { name: /kubehenge-rke2-almalinux-10 \(9001\)/u }));
     expect(inUse.getByText(/\(newest\)/u)).toBeInTheDocument();
@@ -281,7 +282,7 @@ describe("vM templates", () => {
     expect(screen.getByText("Build by root@pam failed")).toBeInTheDocument();
     expect(screen.getByText("no import storage")).toBeInTheDocument();
     // The weekly build is off on this appliance.
-    expect(within(screen.getByRole("region", { name: "Automatic builds" })).getByText(/^Off\./u)).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Automatic builds" })).getByText("Off")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Build template" }));
     const dialog = screen.getByRole("dialog", { name: "Build template" });
@@ -379,7 +380,7 @@ describe("vM templates", () => {
       "POST /api/templates/9001/rollout": { status: 202, body: { clusters: ["default/web", "dev/api"] } },
     });
     const user = userEvent.setup({ delay: null });
-    render(<Templates />);
+    render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
     const blocked = await screen.findByRole("button", {
       name: "Roll out kubehenge-rke2-almalinux-10-build-202610100100",
     });
@@ -416,7 +417,7 @@ describe("vM templates", () => {
         },
       },
     });
-    render(<Templates />);
+    render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
     const first = "Template kubehenge-rke2-almalinux-10-build-202610150000 is on node pve2, which is down.";
     await waitFor(() => expect(screen.getByText(first)).toBeInTheDocument());
     expect(screen.getByText("Template VM 9006 is on node pve3, which is down.")).toBeInTheDocument();
@@ -431,7 +432,7 @@ describe("vM templates", () => {
       template: { why: "Upgrading management cluster", link: "/runs/management-cluster" },
     };
     fakeServer({ "GET /api/templates": () => ({ body: { templates: [], blocked } }) });
-    render(<Templates />);
+    render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
     const button = await screen.findByRole("button", { name: "Build template" });
     expect(button).toHaveAttribute("aria-disabled", "true");
     expect(button).toHaveAccessibleDescription("Upgrading management cluster");
@@ -471,14 +472,20 @@ describe("vM templates", () => {
       },
     });
     const user = userEvent.setup({ delay: null });
-    render(<Templates />);
+    render(
+      <Templates
+        status={{ appliance: true, ready: true, allowed: true, settings: minimalSettings }}
+        onStarted={vi.fn<() => void>()}
+      />,
+    );
     const builds = within(await screen.findByRole("region", { name: "Automatic builds" }));
     expect(builds.getByText("Every Sunday, 01:00 Europe/Zurich")).toBeInTheDocument();
     expect(builds.getByText(/^After 24 h, in each cluster's upgrade window/u)).toBeInTheDocument();
-    expect(builds.getByRole("link", { name: "Change in the management cluster settings" })).toHaveAttribute(
-      "href",
-      "/administration/management",
-    );
+    await user.click(builds.getByRole("button", { name: "Edit schedule…" }));
+    const edit = within(await screen.findByRole("dialog", { name: "Edit build schedule" }));
+    expect(edit.getByLabelText("Day")).toHaveValue("Sun");
+    expect(edit.getByRole("button", { name: "Apply" })).toBeDisabled();
+    await user.click(edit.getByRole("button", { name: "Cancel" }));
     expect(builds.getByText(/^failed, /u)).toBeInTheDocument();
     expect(builds.getByText("the mirror is down")).toBeInTheDocument();
     await user.click(builds.getByRole("button", { name: "Build now…" }));
@@ -506,7 +513,7 @@ describe("vM templates", () => {
       "GET /api/proxmox/nodes/pve1/bridges": { body: [] },
     });
     const user = userEvent.setup({ delay: null });
-    render(<Templates />);
+    render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
     await user.click(await screen.findByRole("button", { name: "Build template" }));
     const dialog = within(screen.getByRole("dialog", { name: "Build template" }));
     await waitFor(() => expect(dialog.getByText("Not shared, so clones start only on pve1")).toBeInTheDocument());
@@ -540,7 +547,7 @@ describe("vM templates", () => {
       },
       "GET /api/release-pins": { body: { pins: [], checks: false } },
     });
-    render(<Templates />);
+    render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
     await expect(screen.findByText("Older kernel")).resolves.toBeInTheDocument();
     expect(screen.getAllByText("Older kernel")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "About older kernel" })).toBeInTheDocument();
@@ -570,7 +577,7 @@ describe("vM templates", () => {
       "DELETE /api/release-pins/v1.36.4%2Brke2r1": { status: 204 },
     });
     const user = userEvent.setup({ delay: null });
-    render(<Templates />);
+    render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
     await expect(screen.findByRole("button", { name: "Unpin v1.36.5+rke2r1" })).resolves.toBeDisabled();
     await user.type(screen.getByLabelText("Release"), "v1.36.6+k3s1");
     await user.click(screen.getByRole("button", { name: "Check release" }));

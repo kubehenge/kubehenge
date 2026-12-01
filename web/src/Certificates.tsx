@@ -931,6 +931,7 @@ export function CertificatesDialog({ cluster: c, onClose }: { cluster: Cluster; 
         <div className="actions">
           <button
             type="button"
+            data-write
             onClick={() => {
               void downloadCA();
             }}

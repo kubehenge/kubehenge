@@ -186,7 +186,7 @@ function BackupsChoice({
             canTrust={canTrust}
             namespace={namespace}
             target={targets.find((t) => t.name === form.backupFields.target)}
-            waitText={backupsWait(form, cls) ? "Velero waits for the cluster's own key" : undefined}
+            waitText={backupsWait(form, cls) ? "Velero waits for a key" : undefined}
           />
         </>
       )}

@@ -8,6 +8,8 @@ import { App } from "./App";
 import { expectNoViolations } from "./axe";
 import { fakeServer, type Route } from "./fake-server";
 import { ManagementBackups } from "./ManagementBackups";
+import { minimalSettings } from "./settings-fixture";
+import { ScheduleEdit } from "./TemplateSchedule";
 
 // The pages the router loads on first use are transformed by Vite the first time they are imported.
 // On a loaded machine that took longer than a test's wait for its page to leave the Suspense
@@ -988,7 +990,7 @@ const interfaceCertificate = (over: Record<string, unknown> = {}): Record<string
     },
   },
 });
-const certificatePath = "/administration";
+const certificatePath = "/administration/certificates";
 
 const cases: Case[] = [
   {
@@ -1709,6 +1711,18 @@ describe("accessibility", { timeout: 60_000 }, () => {
     await screen.findByRole("dialog", { name: "Restoring etcd" });
     noteDialogs(view.container);
     await expect(expectNoViolations(view.container, "Restoring etcd")).resolves.toBeUndefined();
+  });
+
+  it("editing the template build schedule", async () => {
+    window.history.replaceState(null, "", "/");
+    fakeServer({ ...richAdmin });
+    const user = userEvent.setup({ delay: null });
+    const status = { appliance: true, ready: true, allowed: true, settings: minimalSettings };
+    const view = render(<ScheduleEdit status={status} onStarted={vi.fn<() => void>()} />);
+    await user.click(await screen.findByRole("button", { name: "Switch on…" }));
+    await expect(screen.findByRole("dialog", { name: "Edit build schedule" })).resolves.toBeInTheDocument();
+    noteDialogs(view.container);
+    await expectNoViolations(view.container, "Edit build schedule");
   });
 
   // Runs last: every kind of dialog the interface has was opened by the cases above.

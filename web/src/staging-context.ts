@@ -16,6 +16,9 @@ export interface Staging {
   apply: () => Promise<void>;
 }
 
+/** stageLabel is the confirm button of every dialog that only adds its change to the page's plan. */
+export const stageLabel = "Add to plan";
+
 export const StagingContext = createContext<Staging | null>(null);
 
 /** useStaging is the page's staged changes, or null where a change is made at once. */

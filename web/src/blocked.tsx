@@ -27,7 +27,7 @@ const tipWidth = 352;
 const tipHeight = 96;
 const tipGap = 4;
 const tipMargin = 8;
-function placeReason(e: { currentTarget: HTMLElement }): void {
+export function placeReason(e: { currentTarget: HTMLElement }): void {
   const r = e.currentTarget.getBoundingClientRect();
   const wide = Math.min(tipWidth, window.innerWidth - 2 * tipMargin);
   const right = Math.min(Math.max(r.right, wide + tipMargin), window.innerWidth - tipMargin);
@@ -50,6 +50,7 @@ export function GateButton({
   disabled,
   title,
   ariaLabel,
+  write,
   onClick,
   children,
 }: {
@@ -59,6 +60,8 @@ export function GateButton({
   disabled?: boolean;
   title?: string | undefined;
   ariaLabel?: string;
+  /** write marks a button that changes something, which the demo turns off. */
+  write?: boolean;
   onClick?: (() => void) | undefined;
   children: ReactNode;
 }): JSX.Element {
@@ -72,6 +75,7 @@ export function GateButton({
       data-reason={reason}
       title={reason ?? title}
       aria-label={ariaLabel}
+      data-write={write === true ? "" : undefined}
       onClick={off ? undefined : onClick}
       onMouseEnter={off ? placeReason : undefined}
       onFocus={off ? placeReason : undefined}

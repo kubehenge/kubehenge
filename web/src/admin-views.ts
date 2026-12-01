@@ -3,7 +3,7 @@ export const adminViews = [
   {
     path: "",
     label: "Appliance",
-    words: "appliance version upgrade interface address certificate renew rotate tls ca export backup proxmox",
+    words: "appliance version upgrade export proxmox",
   },
   {
     path: "management",
@@ -11,12 +11,12 @@ export const adminViews = [
     words:
       "management health settings edit apply credentials renew rotate kubeconfig talosconfig passphrase repair remove",
   },
-  { path: "backups", label: "Backups", words: "backups etcd snapshots restore management" },
-  { path: "templates", label: "Templates", words: "templates vm build refresh" },
+  { path: "backups", label: "Backups", words: "backups etcd snapshots restore management key s3 target" },
+  { path: "templates", label: "Templates", words: "templates vm build refresh schedule" },
   {
     path: "certificates",
     label: "Certificates",
-    words: "cluster certificates dns-01 acme token shared credential",
+    words: "certificates interface address tls ca renew rotate cluster dns-01 acme token shared credential",
   },
   { path: "notifications", label: "Notifications", words: "notifications monitoring alerts webhook ntfy email smtp" },
   { path: "activity", label: "Activity", words: "activity audit sign-ins who events" },
@@ -24,7 +24,7 @@ export const adminViews = [
 
 export type AdminView = (typeof adminViews)[number]["path"];
 
-/** The anchor of the key stored for every cluster's etcd snapshots, on the management cluster page. */
+/** The anchor of the key stored for every cluster's etcd snapshots, on the Backups page. */
 export const sharedKeyAnchor = "shared-backup-key";
 
 export const adminPath = (view: AdminView): string => (view === "" ? "/administration" : `/administration/${view}`);

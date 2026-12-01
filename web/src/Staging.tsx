@@ -222,7 +222,7 @@ export function StagedBar({ cluster: c }: { cluster: Cluster }): JSX.Element | n
               <button type="button" onClick={() => setDiscarding(false)}>
                 Cancel
               </button>
-              <button type="submit" className="primary">
+              <button type="submit" className="primary" data-local>
                 Discard plan
               </button>
             </>

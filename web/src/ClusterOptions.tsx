@@ -86,13 +86,14 @@ import {
   useClasses,
 } from "./ui";
 import { flag, record, text, texts } from "./values";
-import { vmIDRangeOf, vmIDRangeText, vmIDVariable } from "./VmidRange";
+import { VMIDRangeDialog, vmIDRangeOf, vmIDRangeText, vmIDVariable } from "./VmidRange";
 
 /** What the Options view changes, each through a dialog of its own. */
 export type OptionAction =
   | "nodeOS"
   | "placement"
   | "hostOutage"
+  | "vmIDRange"
   | "headlamp"
   | "monitoring"
   | "logs"
@@ -186,6 +187,7 @@ export function OptionDialog({
     nodeOS: NodeOSDialog,
     placement: PlacementDialog,
     hostOutage: HostOutageDialog,
+    vmIDRange: VMIDRangeDialog,
     talos: TalosDialog,
     etcd: EtcdDialog,
     nodeCustomisation: NodeCustomisationDialog,
@@ -470,7 +472,8 @@ export function optionRows<A extends string = never>(
       help: "The VM IDs new machines may take",
       value: vmIDRangeText(vmIDRangeOf(c.variables[vmIDVariable]), ""),
       group: "Nodes",
-      note: "Fixed at creation",
+      action: "vmIDRange",
+      name: "the VM ID range",
     },
     ...offeredRows(c, offered),
     {
@@ -884,7 +887,7 @@ function StagedValue({ now, after }: { now: string; after: string | undefined })
   if (after === undefined || after === now) {
     return null;
   }
-  return <span className="staged-value">Staged: {after}</span>;
+  return <span className="staged-value">In the plan: {after}</span>;
 }
 
 // fipsOutOfReach says a node OS in FIPS mode needs a pod network the cluster, fixed at creation, does not run.

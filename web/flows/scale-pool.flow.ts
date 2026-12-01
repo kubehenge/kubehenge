@@ -1,7 +1,6 @@
-import { cluster, expect, refusal, sent, test, written } from "./fixture.ts";
+import { cluster, expect, expectOff, sent, test, written } from "./fixture.ts";
 
-test("scales a worker pool through Add to plan and Review plan", async ({ page, problems }) => {
-  problems.allow("403 PATCH /api/clusters/clusters/web");
+test("scales a worker pool through Add to plan and Review plan", async ({ page }) => {
   await page.goto("/clusters/clusters/web");
 
   await page.getByRole("button", { name: "Scale" }).click();
@@ -22,12 +21,8 @@ test("scales a worker pool through Add to plan and Review plan", async ({ page, 
   await expect(review.getByText("No problems", { exact: true }).first()).toBeVisible();
   await expect(review.getByRole("row", { name: /Workers 4 6/u })).toBeVisible();
 
-  const apply = sent(page, "PATCH", "/api/clusters/clusters/web");
-  await review.getByRole("button", { name: "Apply" }).click();
-  expect(await written(apply, { generation: true })).toEqual({ workerPools: { "md-0": 6 } });
-  await expect(review.getByText(refusal)).toBeVisible();
-  // The plan stays staged and the dialog usable.
-  await expect(review.getByRole("button", { name: "Apply" })).toBeEnabled();
+  // The demo applies nothing, so Apply is off up front. The plan stays staged and the dialog usable.
+  await expectOff(review.getByRole("button", { name: "Apply" }));
   await review.getByRole("button", { name: "Keep in plan" }).click();
   await expect(review).toBeHidden();
   await expect(staged.getByText("1 change in the plan")).toBeVisible();
