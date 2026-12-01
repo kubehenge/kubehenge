@@ -755,7 +755,8 @@ function OptionLine<A extends string>({
   const shown = note ?? off;
   return (
     <tr>
-      <th scope="row">
+      {/* The help button is not part of the row's name: a reader hears the label alone. */}
+      <th scope="row" aria-label={label}>
         {label}
         {help !== undefined && <Info about={label}>{help}</Info>}
       </th>
