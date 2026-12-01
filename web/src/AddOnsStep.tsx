@@ -231,17 +231,18 @@ function AccessKey({
   return (
     <fieldset className="group">
       <legend>Access key</legend>
+      {/* One line: what happens while no key exists, else where the key is limited to. */}
       {canTrust === false ? (
         <p className="hint">Storing it needs Sys.Modify on the workload pool</p>
       ) : (
-        <p className="hint">{keyHint(optional, waitText, backupCredentialHint(namespace, form.name, target))}</p>
+        <p className="hint">
+          {optional
+            ? (waitText ?? keyHint(optional, waitText, ""))
+            : keyHint(optional, waitText, backupCredentialHint(namespace, form.name, target))}
+        </p>
       )}
-      {waitText !== undefined && (
-        <>
-          <p className="hint">{waitText}</p>
-          {sharedKeyHere && <p className="hint">{sharedKeyLink("Set the shared key")}</p>}
-        </>
-      )}
+      {waitText !== undefined && !optional && <p className="hint">{waitText}</p>}
+      {waitText !== undefined && sharedKeyHere && <p className="hint">{sharedKeyLink("Set the shared key")}</p>}
       {own &&
         backupKeys.map((k, i) => (
           <Field key={k.key} label={k.label} error={i === backupKeys.length - 1 ? shown("backupKey") : undefined}>

@@ -151,14 +151,25 @@ function problemsOf(h: ManagementHealth, clusters: readonly Cluster[] | undefine
  * ManagementMark is the management cluster's state in the top bar, a step from its page, so a
  * fault shows on every page and not only on the second tab of Administration.
  */
-export function ManagementMark(): JSX.Element | null {
-  const { data: h } = usePoll(api.managementHealth, pollIdle, managementKept);
+export function ManagementMark({
+  run,
+}: {
+  run?: { phase?: string | undefined; to: string } | undefined;
+}): JSX.Element | null {
+  const { data: h, error } = usePoll(api.managementHealth, pollIdle, managementKept);
   if (!h) {
     return null;
   }
-  const verdict = healthVerdict(h);
+  // A read that fails says the cluster does not answer, whatever the last answer was.
+  let verdict: { state: "ok" | "warning" | "error" | "progress"; text: string } =
+    error === undefined ? healthVerdict(h) : { state: "error", text: "Not answering" };
+  if (run !== undefined) {
+    const [progress] = /\d+ of \d+$/u.exec(run.phase ?? "") ?? [];
+    verdict = { state: "progress", text: progress === undefined ? "Applying" : `Applying ${progress}` };
+  }
+  const to = run?.to ?? adminPath("management");
   return (
-    <Link to={adminPath("management")} className="mgmt-mark">
+    <Link to={to} className="mgmt-mark">
       <span className="mgmt-label">Management</span> <Status state={verdict.state} text={verdict.text} />
     </Link>
   );
@@ -211,12 +222,13 @@ function RebootReady({ ready }: { ready: RebootReadiness }): JSX.Element {
   return (
     <>
       {!ready.ready && filled(ready.blocker) && <p className={noneMayGo ? "warning" : "muted"}>{ready.blocker}</p>}
-      <ul className="health-short" aria-label="Ready for reboot">
+      <ul className="health-short reboot-list" aria-label="Ready for reboot">
         {ready.nodes.map((n) => (
           <li key={`reboot/${n.node ?? ""}`}>
-            <Status state={n.ready ? "ok" : "warning"} text={rebootWord(n)} /> <span className="mono">{n.node}</span>
+            <Status state={n.ready ? "ok" : "warning"} text={rebootWord(n)} />
+            <span className="mono">{n.node}</span>
             {!n.ready && n.unknown !== true && filled(n.blocker) && n.blocker !== ready.blocker && (
-              <span className="muted"> {n.blocker}</span>
+              <span className="muted">{n.blocker}</span>
             )}
           </li>
         ))}

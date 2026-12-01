@@ -490,6 +490,7 @@ function Fault({ p }: { p: Problem }): JSX.Element {
             className="fault-button"
             aria-expanded={open}
             aria-controls={id}
+            aria-label={`${p.command !== undefined || p.acts === true ? "Fix" : "Details"} ${p.title}`}
             onClick={() => setOpen(!open)}
           >
             {p.command !== undefined || p.acts === true ? "Fix" : "Details"}
@@ -795,7 +796,7 @@ export function ReadError({
       <div className="read-error-retry">
         {readAt !== undefined && (
           <span className="hint-warning" title={dateTime(readAt)}>
-            Stale, read at {timeOnly(readAt)}
+            Stale, read {age(readAt)} ago
           </span>
         )}
         {read.next === undefined ? (

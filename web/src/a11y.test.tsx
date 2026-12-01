@@ -1379,7 +1379,7 @@ const cases: Case[] = [
         throw new Error("no fault line");
       }
       const fault = within(item);
-      await user.click(fault.getByRole("button", { name: "Fix" }));
+      await user.click(fault.getByRole("button", { name: /^Fix\b/u }));
       await check("Fault with its steps open");
       await user.click(fault.getByRole("button", { name: "Logs" }));
       const dialog = await screen.findByRole("dialog", { name: "Logs of api-0" });

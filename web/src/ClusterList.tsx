@@ -4,6 +4,7 @@ import { adminPath } from "./admin-views";
 import { clusterPath } from "./cluster-paths";
 import { FirstCluster } from "./FirstCluster";
 import {
+  CreateButton,
   FleetProvider,
   fleetKey,
   groupLabel,
@@ -18,7 +19,7 @@ import {
 } from "./fleet";
 import { FleetNotices } from "./ManagementHealth";
 import { score } from "./Palette";
-import { Link, navigate } from "./router";
+import { Link } from "./router";
 import type { Cluster, FleetHealth } from "./types";
 import { dateTime, ReadError, Skeleton, Status, age, distributionName, filled, shortVersion, unknownCount } from "./ui";
 
@@ -90,16 +91,7 @@ function FleetList({ canCreate, canManage }: { canCreate: boolean | undefined; c
       <div className="toolbar">
         <h2>Clusters</h2>
         <span className="spacer" />
-        <button
-          type="button"
-          className="primary"
-          disabled={refused}
-          title={refused ? createNeeds : undefined}
-          aria-describedby={refused && !first ? "create-needs" : undefined}
-          onClick={() => navigate("/clusters/new")}
-        >
-          Create cluster
-        </button>
+        <CreateButton refused={refused} title={refused ? createNeeds : undefined} />
       </div>
       {canManage && <FleetNotices />}
       {refused && !first && (
@@ -107,7 +99,7 @@ function FleetList({ canCreate, canManage }: { canCreate: boolean | undefined; c
           {createNeeds}
         </p>
       )}
-      {fleet !== null && <ReadError read={fleet} />}
+      {fleet !== null && <ReadError read={fleet} readAt={fleet.stale ? healthReadAt(fleet.health) : undefined} />}
       {body()}
     </section>
   );

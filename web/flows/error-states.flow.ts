@@ -17,7 +17,7 @@ async function needsAttention(page: Page, { severity, what, message }: Attention
   await expect(row).toHaveCount(1);
   await expect(row).toHaveClass(severityClass[severity]);
   // The steps hold the whole cause, which the line shortens to its first sentence.
-  await row.getByRole("button", { name: /^(?:Fix|Details)$/u }).click();
+  await row.getByRole("button", { name: /^(?:Fix|Details)\b/u }).click();
   await expect(row).toContainText(message);
 }
 

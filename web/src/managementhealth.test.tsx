@@ -7,7 +7,7 @@ import type { ManagementHealth } from "./types";
 
 // fix opens the steps of every fault, which a line keeps behind its Fix button.
 function fix(): void {
-  for (const b of screen.getAllByRole("button", { name: /^(?:Fix|Details)$/u })) {
+  for (const b of screen.getAllByRole("button", { name: /^(?:Fix|Details)\b/u })) {
     fireEvent.click(b);
   }
 }
@@ -251,7 +251,7 @@ describe("the management cluster's health", () => {
       within(list)
         .getAllByRole("listitem")
         .map((i) => i.textContent),
-    ).toStrictEqual(["Ready pve1", "Wait pve2 team-a/web: stopping pve2 would leave 1 of 3 etcd members"]);
+    ).toStrictEqual(["Readypve1", "Waitpve2team-a/web: stopping pve2 would leave 1 of 3 etcd members"]);
     // The line above the list agrees with it: not every node may go.
     expect(screen.getByText("Some wait")).toBeInTheDocument();
   });

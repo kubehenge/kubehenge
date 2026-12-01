@@ -2,6 +2,7 @@ import { useEffect, useState, type JSX } from "react";
 
 import { adminPath } from "./admin-views";
 import { api } from "./api";
+import { useNotAnswering } from "./fleet";
 import { Link } from "./router";
 import type { ClusterClass } from "./types";
 import { Status, distributionName } from "./ui";
@@ -50,6 +51,7 @@ export function FirstCluster({
   const classes = useClasses();
   const built = classes === undefined ? undefined : withTemplate(classes);
   const refused = canCreate === false;
+  const down = useNotAnswering();
   return (
     <div className="pad first-cluster">
       <dl className="preflight" aria-label="First cluster">
@@ -65,6 +67,15 @@ export function FirstCluster({
                   {canManage && <Link to={adminPath("templates")}>Build one</Link>}
                 </>
               )}
+            </dd>
+          </div>
+        )}
+        {down !== undefined && (
+          <div>
+            <dt>Management</dt>
+            <dd>
+              <Status state="warning" text="Not answering" />
+              {canManage && <Link to={adminPath("management")}>Details</Link>}
             </dd>
           </div>
         )}

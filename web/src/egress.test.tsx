@@ -276,7 +276,7 @@ describe("a cluster's egress proxy option", () => {
     render(<App />);
 
     await expect(
-      screen.findByRole("cell", { name: "http://proxy.example:3128, 1 exception" }),
+      screen.findByRole("cell", { name: /^http:\/\/proxy\.example:3128, 1 exception/u }),
     ).resolves.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit the egress proxy" }));
     const dialog = screen.getByRole("dialog", { name: "Edit egress proxy" });

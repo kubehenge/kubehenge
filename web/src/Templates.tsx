@@ -2,6 +2,7 @@ import { useEffect, useState, type JSX } from "react";
 
 import { api, bridgesOf } from "./api";
 import { anyBlocked, Reason, blockOf, GateButton } from "./blocked";
+import { useNotAnswering } from "./fleet";
 import { bridgeLabel, isVLAN, list } from "./network";
 import { choosable, cpuNote, defaultNodeOS, findNodeOS, forDistribution, nodeOSKey, nodeOSLabel } from "./node-os";
 import { ReleasePins } from "./ReleasePins";
@@ -64,7 +65,8 @@ const templatesPace = (d: TemplatesRead | undefined): number =>
   d?.job?.state === "running" || refreshBusy(d?.refresh) || anyBlocked(d?.blocked) ? pollRunning : pollIdle;
 
 const buildBlock = (d: TemplatesRead | undefined): Block | undefined => blockOf(d?.blocked, "template");
-const buildReason = (d: TemplatesRead | undefined): string | undefined => buildBlock(d)?.why;
+const buildReason = (d: TemplatesRead | undefined, down: string | undefined): string | undefined =>
+  buildBlock(d)?.why ?? down;
 
 function TemplatesBox(): JSX.Element {
   const read = usePoll(api.templates, templatesPace);
@@ -75,7 +77,8 @@ function TemplatesBox(): JSX.Element {
   const job = data?.job;
   const building = job?.state === "running";
   const block = buildBlock(data);
-  const why = buildReason(data);
+  const down = useNotAnswering();
+  const why = buildReason(data, down);
 
   return (
     <div className="box">
@@ -133,11 +136,7 @@ function TemplatesBox(): JSX.Element {
                       Delete
                     </GateButton>
                     {/* The reasons show in the row, since a tip is out of reach of touch and keyboard. */}
-                    {[...new Set([t.rollout?.why, deleteWhy(t)].filter((r): r is string => filled(r)))].map((r) => (
-                      <span key={r} className="action-reason">
-                        {r}
-                      </span>
-                    ))}
+                    {filled(t.rollout?.why) && <span className="action-reason">{t.rollout?.why}</span>}
                   </td>
                 </tr>
               ))}
@@ -981,11 +980,16 @@ const deleteWhy = (t: VMTemplate): string | undefined => (filled(t.inUse) ? `Use
 // RolloutButton moves the clusters on a template line to the build now, where any clone from it. It
 // says why it cannot before the dialog opens.
 function RolloutButton({ t, onClick }: { t: VMTemplate; onClick: () => void }): JSX.Element | null {
+  const down = useNotAnswering();
   if (t.rollout === undefined) {
     return null;
   }
   return (
-    <GateButton reason={t.rollout.why} ariaLabel={`Roll out ${t.name}`} onClick={onClick}>
+    <GateButton
+      reason={filled(t.rollout.why) ? t.rollout.why : down}
+      ariaLabel={`Roll out ${t.name}`}
+      onClick={onClick}
+    >
       Roll out now
     </GateButton>
   );
@@ -1109,11 +1113,12 @@ function BuildCell({ t }: { t: VMTemplate }): JSX.Element {
     </span>
   ) : (
     <>
-      {dateTime(t.built)}
+      <span className="nowrap">{dateTime(t.built)}</span>
       {t.newest === true && t.older !== true && <span className="muted"> (newest)</span>}
       {t.older === true && (
         <div>
-          <Status state="warning" text="Older kernel, skipped" />
+          <Status state="warning" text="Older kernel" />{" "}
+          <Info about="older kernel">Its kernel is older than the previous build's, so no cluster moves to it.</Info>
         </div>
       )}
     </>

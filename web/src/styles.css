@@ -1015,7 +1015,7 @@ button.go {
 
 @media (width < 1600px) {
   .runs-now-text {
-    max-inline-size: 16ch;
+    max-inline-size: 20ch;
   }
 
   .topbar .version {
@@ -1705,6 +1705,25 @@ h4.subsection {
 
   overflow-wrap: anywhere;
   list-style: none;
+}
+
+/* Each node reads as state, name, then its reason, which wraps within its own column. */
+.reboot-list > li {
+  display: grid;
+  grid-template-columns: 10ch 12ch 1fr;
+  gap: 0 12px;
+  align-items: baseline;
+}
+
+/* On a phone the blocker's sentence takes the row under the state and the node, not a column of its own. */
+@media (width < 700px) {
+  .reboot-list > li {
+    grid-template-columns: 10ch 1fr;
+  }
+
+  .reboot-list > li > :nth-child(3) {
+    grid-column: 1 / -1;
+  }
 }
 
 .token-problem {
@@ -2958,9 +2977,9 @@ fieldset.choices .check:has(+ .info-toggle) {
   align-items: flex-start;
 }
 
-/* A field's "i" keeps to the label column's right edge, level with its control, whatever the label. */
+/* A field's "i" follows its label, not the control beside it. */
 .field-label > .info-toggle {
-  margin-inline-start: auto;
+  margin-inline-start: 0;
 }
 
 .info-text[hidden] {
@@ -3066,6 +3085,12 @@ button.info-toggle {
   background: transparent;
 }
 
+/* In a heading the "i" sits on the heading's line, not 6px under it, where the card clips it. */
+:is(h3, h4) > button.info-toggle {
+  margin-block-start: 0;
+  vertical-align: middle;
+}
+
 button.info-toggle[aria-expanded="true"] {
   border-color: var(--accent);
   color: var(--accent);
@@ -3098,6 +3123,12 @@ button.info-toggle[aria-expanded="true"] {
 }
 
 /* Both access boxes start on one line: the title row has one height whether or not it holds an info mark. */
+/* Side by side, the boxes have no rule between them and under them, which the first one's would leave
+   as a stray line under half the card. */
+.appliance-grid > .box {
+  border-block-end: none;
+}
+
 .appliance-grid h3 {
   display: flex;
   align-items: center;
@@ -3196,6 +3227,17 @@ fieldset.choices .check + .info-toggle {
 
 fieldset.choices .check + .info-toggle + .info-text {
   margin: 0 0 8px calc(13px + 8px);
+}
+
+/* An option and its help wrap together, never leaving the help alone on a line. */
+fieldset.choices .choice {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+fieldset.choices .choice .info-text {
+  flex-basis: 100%;
 }
 
 fieldset.choices {
@@ -3693,8 +3735,8 @@ form.box > *,
   padding: 14px 16px;
 }
 
-/* The frame closes round the wizard, instead of running on empty across the page. */
-.panel:has(> .wizard),
+/* The first-run page closes its frame round the wizard. Every page in the console fills the frame. */
+.shell-setup .panel:has(> .wizard),
 .panel.setup-import {
   max-inline-size: calc(var(--form-width) + 2px);
 }
@@ -3703,8 +3745,8 @@ form.box > *,
   border-block-end: 0;
 }
 
-/* The frame closes round a page of fields too. */
-.panel:has(> .box.fields) {
+/* The first-run page's fields close the frame too. */
+.shell-setup .panel:has(> .box.fields) {
   max-inline-size: calc(var(--form-width) + 36px);
 }
 

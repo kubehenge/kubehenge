@@ -9,7 +9,6 @@ import {
   Dialog,
   Elapsed,
   ErrorBox,
-  ErrorText,
   Field,
   Status,
   browserZone,
@@ -95,9 +94,7 @@ export function ApplianceUpgrades(): JSX.Element {
       <div className="box">
         <h3>Kubehenge</h3>
         {read.errorStatus === httpNotFound ? (
-          <p className="muted">
-            <ErrorText message={error ?? ""} />
-          </p>
+          <Status state="idle" text="Not on an appliance" />
         ) : (
           <ReadError read={read} />
         )}

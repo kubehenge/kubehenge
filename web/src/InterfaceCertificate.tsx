@@ -749,7 +749,7 @@ export function InterfaceCertificate({ onChanged }: { onChanged?: () => void }):
         <fieldset className="choices" disabled={waiting || locked}>
           <legend>New source</legend>
           {ways.map((w) => (
-            <Fragment key={w.id}>
+            <span key={w.id} className="choice">
               <label className="check">
                 <input
                   type="radio"
@@ -761,7 +761,7 @@ export function InterfaceCertificate({ onChanged }: { onChanged?: () => void }):
                 {w.label}
               </label>
               <Info about={w.label}>{w.info}</Info>
-            </Fragment>
+            </span>
           ))}
         </fieldset>
         {current?.body({

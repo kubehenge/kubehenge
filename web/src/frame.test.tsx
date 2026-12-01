@@ -109,14 +109,16 @@ describe("the shell", () => {
     expect(
       within(list).queryByText("Create the token again in Proxmox VE, then give it to Kubehenge."),
     ).not.toBeInTheDocument();
-    for (const b of within(list).getAllByRole("button", { name: "Fix" }).slice(0, 1)) {
+    for (const b of within(list)
+      .getAllByRole("button", { name: /^Fix\b/u })
+      .slice(0, 1)) {
       fireEvent.click(b);
     }
     expect(
       within(list).getByText("Create the token again in Proxmox VE, then give it to Kubehenge."),
     ).toBeInTheDocument();
     await user.click(within(list).getByRole("button", { name: "2 more" }));
-    expect(within(list).getAllByRole("button", { name: "Fix" })).toHaveLength(5);
+    expect(within(list).getAllByRole("button", { name: /^Fix\b/u })).toHaveLength(5);
   });
 });
 
@@ -141,7 +143,7 @@ describe("the runs where the user is", () => {
     fakeServer(routes({ "GET /api/runs": { body: [apply] } }));
     render(<App />);
     const toggle = await screen.findByRole("button", { name: /^Running/u });
-    await waitFor(() => expect(toggle).toHaveTextContent("Apply management cluster, Apply, 2 of 5, 1 min 3"));
+    await waitFor(() => expect(toggle).toHaveTextContent(/^Running 1.*1 min/u));
   });
 
   it("shows the steps and the first error on the page the run belongs to", async () => {

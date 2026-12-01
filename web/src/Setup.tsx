@@ -2994,13 +2994,6 @@ function SetupWizard({
           </>
         ) : (
           <>
-            <nav className="wizard-steps" aria-label="Sections">
-              {setupSteps.map((s) => (
-                <a key={s} className="tab" href={`#${sectionId(headingId, s)}`}>
-                  {s}
-                </a>
-              ))}
-            </nav>
             {setupSteps.map((s) => (
               <section key={s} id={sectionId(headingId, s)} className="setup-section" aria-label={s}>
                 <h4>{s}</h4>

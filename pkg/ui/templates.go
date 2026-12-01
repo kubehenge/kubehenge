@@ -79,7 +79,7 @@ func rolloutOf(plan provisioner.RolloutPlan) *rolloutView {
 	v := &rolloutView{Clusters: clusterNames(plan.Move)}
 	switch {
 	case len(plan.Move) == 0:
-		v.Why = "Every cluster on it runs it or a newer build"
+		v.Why = "Nothing to move"
 	case len(plan.Busy) > 0:
 		v.Why = "Busy: " + strings.Join(clusterNames(plan.Busy), ", ")
 	}
@@ -572,6 +572,9 @@ func (s *Server) rollOutTemplate(w http.ResponseWriter, r *http.Request, u user)
 	vmid, err := strconv.Atoi(r.PathValue("vmid"))
 	if err != nil || vmid <= 0 {
 		writeError(w, http.StatusNotFound, "no such template")
+		return
+	}
+	if s.refuseUnanswered(w, r, s.currentKube()) {
 		return
 	}
 	if !s.templatesReady(w, r, u) {

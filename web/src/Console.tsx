@@ -11,7 +11,7 @@ import {
   type Intent,
   type View,
 } from "./cluster-paths";
-import { FleetRail, clusterLabel, ranked, useFleet } from "./fleet";
+import { FleetRail, clusterLabel, ranked, useFleet, useNotAnswering } from "./fleet";
 import { Palette, ShortcutsDialog, useShortcuts, type Command, type Shortcut } from "./Palette";
 import { navigate } from "./router";
 import { RunsPanel, hasRuns, useRuns } from "./Runs";
@@ -70,14 +70,19 @@ interface Opens {
 
 function shortcutsFor(
   here: Here | undefined,
-  may: { canCreate: boolean | undefined; canManage: boolean },
+  may: { canCreate: boolean | undefined; canManage: boolean; down: string | undefined },
   open: Opens,
 ): Shortcut[] {
-  const { canCreate, canManage } = may;
+  const { canCreate, canManage, down } = may;
   return [
     { keys: "/", what: "Go to or run", run: open.palette },
     { keys: "g c", what: "Clusters", run: () => navigate("/") },
-    { keys: "g n", what: "Create cluster", on: canCreate !== false, run: () => navigate("/clusters/new") },
+    {
+      keys: "g n",
+      what: "Create cluster",
+      on: canCreate !== false && down === undefined,
+      run: () => navigate("/clusters/new"),
+    },
     { keys: "g a", what: "Administration", on: canManage, run: () => navigate("/administration") },
     { keys: "[", what: "Previous cluster", run: () => open.step(-1) },
     { keys: "]", what: "Next cluster", run: () => open.step(1) },
@@ -96,7 +101,7 @@ function shortcutsFor(
   ];
 }
 
-function pageCommands(canCreate: boolean | undefined, canManage: boolean): Command[] {
+function pageCommands(canCreate: boolean | undefined, canManage: boolean, down: string | undefined): Command[] {
   const commands: Command[] = [
     { id: "clusters", label: "Clusters", kind: "Page", keys: "G C", run: () => navigate("/") },
   ];
@@ -107,6 +112,7 @@ function pageCommands(canCreate: boolean | undefined, canManage: boolean): Comma
       kind: "Action",
       keys: "G N",
       words: "create new add",
+      blocked: down,
       run: () => navigate("/clusters/new"),
     });
   }
@@ -228,6 +234,7 @@ export function Console({
   children: ReactNode;
 }): JSX.Element {
   const fleet = useFleet();
+  const down = useNotAnswering();
   const runs = useRuns();
   // A failed runs read shows in the panel, with its retry, even with nothing else to list.
   const anyRuns = hasRuns(runs, fleet);
@@ -251,11 +258,11 @@ export function Console({
       }
     },
   };
-  const shortcuts = shortcutsFor(here, { canCreate, canManage }, open);
+  const shortcuts = shortcutsFor(here, { canCreate, canManage, down }, open);
   useShortcuts(open.palette, settingUp ? [] : shortcuts);
 
   const commands: Command[] = [
-    ...pageCommands(canCreate, canManage),
+    ...pageCommands(canCreate, canManage, down),
     ...clusterCommands(order, here),
     ...(port === undefined
       ? []
