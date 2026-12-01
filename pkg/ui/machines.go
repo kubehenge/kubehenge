@@ -82,12 +82,50 @@ func waitingOn(m *clusterv1.Machine) string {
 	return waiting
 }
 
+// machineBlocks are the actions on one machine that cannot start now. A paused cluster does not
+// replace or delete machines, so those would only queue. A rolling upgrade has its own machine
+// swaps in hand. A lone control-plane node has no second one to keep etcd's majority, and Cluster
+// API refuses to remediate it. Rebooting, keeping and cordoning go through whatever the cluster does.
+func machineBlocks(c *clusterv1.Cluster, role string, now time.Time) map[string]block {
+	b := map[string]block{}
+	moving, rolling := changing(c, now)
+	paused := ptr.Deref(c.Spec.Paused, false)
+	switch {
+	case paused:
+		b[actionReplace] = block{Why: "Cluster paused", Fix: "Resume the cluster first"}
+		b[actionDeleteMachine] = b[actionReplace]
+	case rolling:
+		moving.Fix = "Try again once it has settled"
+		b[actionReplace] = moving
+		b[actionDeleteMachine] = moving
+	}
+	if _, set := b[actionReplace]; !set && role == controlPlaneRole && ptr.Deref(c.Spec.Topology.ControlPlane.Replicas, 1) < provisioner.QuorumSafeReplicas {
+		b[actionReplace] = block{
+			Why: fmt.Sprintf("Needs %d control-plane nodes", provisioner.QuorumSafeReplicas),
+			Fix: "Scale the control plane up first",
+		}
+	}
+	return b
+}
+
 // replaceMachine marks one of a cluster's machines for its health check to replace, as
 // `kubectl annotate machine <name> cluster.x-k8s.io/remediate-machine=` does. Cluster API then
 // replaces it as it would a node that stays not ready: workers one at a time, and a control plane
 // only while etcd keeps its majority.
 func (s *Server) replaceMachine(w http.ResponseWriter, r *http.Request, u user) {
-	s.patchMachine(w, r, u, fmt.Appendf(nil, `{"metadata":{"annotations":{%q:""}}}`, clusterv1.RemediateMachineAnnotation))
+	c, m, ok := s.clusterMachine(w, r, u, privChange)
+	if !ok {
+		return
+	}
+	role := workerRole
+	if _, cp := m.Labels[clusterv1.MachineControlPlaneLabel]; cp {
+		role = controlPlaneRole
+	}
+	if b, blocked := machineBlocks(c, role, s.now())[actionReplace]; blocked {
+		writeError(w, http.StatusConflict, b.refusal())
+		return
+	}
+	s.annotateMachine(w, r, u, c, m, fmt.Appendf(nil, `{"metadata":{"annotations":{%q:""}}}`, clusterv1.RemediateMachineAnnotation))
 }
 
 // keepMachine takes the mark back, for a machine Cluster API has not begun to replace.
@@ -220,6 +258,10 @@ func (s *Server) deleteMachine(w http.ResponseWriter, r *http.Request, u user) {
 	if !ok {
 		return
 	}
+	if b, blocked := machineBlocks(c, workerRole, s.now())[actionDeleteMachine]; blocked {
+		writeError(w, http.StatusConflict, b.refusal())
+		return
+	}
 	pool := m.Labels[clusterv1.ClusterTopologyMachineDeploymentNameLabel]
 	if _, msg := deletablePool(c, pool); msg != "" {
 		writeError(w, http.StatusConflict, msg)
@@ -318,6 +360,11 @@ func (s *Server) patchMachine(w http.ResponseWriter, r *http.Request, u user, pa
 	if !ok {
 		return
 	}
+	s.annotateMachine(w, r, u, c, m, patch)
+}
+
+// annotateMachine applies patch to a machine already read.
+func (s *Server) annotateMachine(w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster, m *clusterv1.Machine, patch []byte) {
 	if err := u.kube.Patch(r.Context(), m, client.RawPatch(types.MergePatchType, patch)); err != nil {
 		s.kubeError(w, r, err)
 		return

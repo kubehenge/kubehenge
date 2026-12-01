@@ -138,7 +138,11 @@ export function CreateChecks({
             what: "etcd snapshots",
             state: "warning" as const,
             text: snapshotsWait,
-            fix: sharedKeyLink("Set the shared key"),
+            fix: (
+              <button type="button" onClick={onKey}>
+                Enter a key
+              </button>
+            ),
           },
         ]),
     ...roomCheck("Memory", room.memory, room.freeMemory),

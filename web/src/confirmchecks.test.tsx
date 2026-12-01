@@ -14,12 +14,19 @@ describe("the checks before creating", () => {
     expect(checks).toHaveTextContent("SettingsChecking");
   });
 
-  it("point the etcd snapshots that wait for a key to where it is set", () => {
-    render(<CreateChecks read={undefined} room={room} snapshotsWait="Snapshots do not run until a key is set" />);
-    expect(screen.getByRole("link", { name: "Set the shared key" })).toHaveAttribute(
-      "href",
-      "/administration/backups#shared-backup-key",
+  it("fix the etcd snapshots that wait for a key the same way as the backups", () => {
+    const onKey = vi.fn<() => void>();
+    render(
+      <CreateChecks
+        read={undefined}
+        room={room}
+        snapshotsWait="Snapshots do not run until a key is set"
+        onKey={onKey}
+      />,
     );
+    fireEvent.click(screen.getByRole("button", { name: "Enter a key" }));
+    expect(onKey).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("take Enter a key to the key field", () => {

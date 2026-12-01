@@ -44,9 +44,20 @@ import { EtcdSnapshotFieldset, etcdSnapshotsInfo, toTarget } from "./EtcdSnapsho
 import { GitOpsFields, gitOpsFields, gitOpsTrustHint } from "./GitOps";
 import { LogsFields, logsHint, logsNeedMonitoring } from "./Logs";
 import { NamespaceLabelsField } from "./NamespaceLabels";
+import { maxDNSNameLength } from "./network";
 import { PodSecurityFields, cisHint, cisInfo } from "./PodSecurity";
 import type { ClusterClass } from "./types";
-import { Field, Info, filled, headlampHint, headlampViewHint, headlampViewLabel, istioHint, registerHint } from "./ui";
+import {
+  Field,
+  Info,
+  Status,
+  filled,
+  headlampHint,
+  headlampViewHint,
+  headlampViewLabel,
+  istioHint,
+  registerHint,
+} from "./ui";
 
 // HeadlampAddOn installs Headlamp, at a host name of its own if one is given, and read-only for
 // everyone if asked.
@@ -65,6 +76,7 @@ function HeadlampAddOn({ form, set, shown }: Pick<StepProps, "form" | "set" | "s
               <input
                 id={id}
                 value={form.headlampHostname}
+                maxLength={maxDNSNameLength}
                 onChange={(e) => set("headlampHostname", e.target.value.trim())}
               />
             )}
@@ -236,12 +248,10 @@ function AccessKey({
         <p className="hint">Storing it needs Sys.Modify on the workload pool</p>
       ) : (
         <p className="hint">
-          {optional
-            ? (waitText ?? keyHint(optional, waitText, ""))
-            : keyHint(optional, waitText, backupCredentialHint(namespace, form.name, target))}
+          {keyHint(optional, waitText, optional ? "" : backupCredentialHint(namespace, form.name, target))}
         </p>
       )}
-      {waitText !== undefined && !optional && <p className="hint">{waitText}</p>}
+      {waitText !== undefined && <Status state="warning" text={waitText} />}
       {waitText !== undefined && sharedKeyHere && <p className="hint">{sharedKeyLink("Set the shared key")}</p>}
       {own &&
         backupKeys.map((k, i) => (
@@ -430,6 +440,7 @@ function RancherAddOn({ form, set, shown, canTrust }: StepProps & { canTrust: bo
             <input
               id={id}
               value={form.rancherHostname}
+              maxLength={maxDNSNameLength}
               onChange={(e) => set("rancherHostname", e.target.value.trim())}
             />
           )}
@@ -552,6 +563,7 @@ function MonitoringAddOn({
               <input
                 id={id}
                 value={form.grafanaHostname}
+                maxLength={maxDNSNameLength}
                 onChange={(e) => set("grafanaHostname", e.target.value.trim())}
               />
             )}

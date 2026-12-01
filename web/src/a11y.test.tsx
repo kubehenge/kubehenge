@@ -130,6 +130,13 @@ const signedIn: Record<string, Route> = {
   "GET /api/appliance/upgrades": { status: 404, body: { error: "upgrades need the appliance" } },
   "GET /api/clusters": { body: [cluster("web")] },
   "GET /api/fleet/health": { body: [] },
+  // The header reads the versions to say whether Upgrade has a target.
+  ...Object.fromEntries(
+    ["kubeadm", "k3s", "rke2", "talos"].map((d): [string, Route] => [
+      `GET /api/versions/${d}`,
+      { body: { versions: ["v1.36.9", "v1.37.1"] } },
+    ]),
+  ),
   "GET /api/setup/health": {
     body: {
       answers: true,

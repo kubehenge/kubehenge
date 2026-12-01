@@ -308,7 +308,10 @@ function pageNote(c: Cluster): Block | undefined {
     return { why };
   }
   const action = headerActions.find((a) => c.blocked?.[a] !== undefined);
-  return action === undefined ? undefined : c.blocked?.[action];
+  if (action === undefined) {
+    return c.paused === true ? { why: "Nothing upgrades or replaces machines while paused" } : undefined;
+  }
+  return c.blocked?.[action];
 }
 
 // The page opens on the cluster as last read, or as the fleet list has it, while it reads it again.
@@ -341,6 +344,7 @@ export function ClusterDetail({
     { cache: clusterCache, key: `${namespace}/${name}`, seed: listed },
   );
   const { data: c, error, errorStatus, reload } = read;
+  const noUpgrade = useNoUpgrade(c);
   useClusterChanges(() => {
     void reload();
   });
@@ -440,6 +444,8 @@ export function ClusterDetail({
   }
   const can = c.allowed.change && !c.deleting;
   const why = whyNot(c);
+  // The header's own view adds what the versions read says, so that Upgrade is off before it opens.
+  const shown: Cluster = noUpgrade === undefined ? c : { ...c, blocked: { ...c.blocked, upgrade: noUpgrade } };
   const inHeadlamp = headlampOf(headlamp, c);
   const close = (): void => {
     setAction(undefined);
@@ -460,11 +466,12 @@ export function ClusterDetail({
           <div className="page-title">
             <h2>
               <span className="id">{c.name}</span> <ClusterStatus cluster={c} unread={error !== undefined} />{" "}
+              {c.paused === true && <Status state="warning" text="Paused" />}
             </h2>
             <Facts cluster={c} />
           </div>
           <ClusterActions
-            cluster={c}
+            cluster={shown}
             can={can}
             why={why}
             headlamp={inHeadlamp}
@@ -480,9 +487,9 @@ export function ClusterDetail({
             }}
           />
         </div>
-        {pageNote(c) !== undefined && (
+        {pageNote(shown) !== undefined && (
           <p className="muted page-note">
-            <Reason block={pageNote(c)} />
+            <Reason block={pageNote(shown)} />
           </p>
         )}
         <RunsProgress cluster={c} />
@@ -654,7 +661,6 @@ function Facts({ cluster: c }: { cluster: Cluster }): JSX.Element {
         {c.running !== undefined && ` to ${shortVersion(c.version)}`}
       </span>
       {c.talos && <span className="id">Talos {c.talos.version}</span>}
-      {c.paused === true && <span>Paused</span>}
       <span>
         {counted(c.controlPlane.desired, "control-plane node")}, {counted(c.workers.desired, "worker")}
       </span>
@@ -687,7 +693,7 @@ function ActionDialog({
     );
   }
   if (action === "upgrade") {
-    return <UpgradeDialog cluster={c} onClose={onClose} />;
+    return <UpgradeDialog cluster={c} live={current} onClose={onClose} />;
   }
   if (action === "pause") {
     return <PauseDialog cluster={c} onClose={onClose} />;
@@ -881,7 +887,56 @@ function offeredOf(read: { data: Versions | undefined; error: string | undefined
 /** The Templates page, where a newer kubeadm version gets its VM template. */
 const templatesPath = adminPath("templates");
 
-function UpgradeDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
+/**
+ * useNoUpgrade says why the upgrade has no version to go to, for the header to show before the dialog
+ * opens. It is undefined while a version is offered, while the read is out, and where another reason
+ * already stands.
+ */
+function useNoUpgrade(c: Cluster | undefined): Block | undefined {
+  const distribution = c?.distribution;
+  const os = c?.distribution === "kubeadm" && c.nodeOS ? nodeOSKey(c.nodeOS) : undefined;
+  const read = usePoll(async () => (distribution === undefined ? undefined : api.versions(distribution, os)), pollIdle);
+  const { reload } = read;
+  // A page that opens before the cluster is read reads the versions once it is.
+  const key = distribution === undefined ? undefined : `${distribution}/${os ?? ""}`;
+  useEffect(() => {
+    if (key !== undefined) {
+      void reload();
+    }
+  }, [key, reload]);
+  if (c === undefined || c.paused === true || rollingOut(c) || reasonOf(c.blocked, "upgrade") !== undefined) {
+    return undefined;
+  }
+  const offered = read.data;
+  if (offered === undefined || offered.error !== undefined || read.error !== undefined) {
+    return undefined;
+  }
+  if (upgradeTargets(c.version, [...offered.versions, ...(offered.older ?? [])]).length > 0) {
+    return undefined;
+  }
+  return c.distribution === "kubeadm"
+    ? { why: "No newer VM template", link: templatesPath }
+    : { why: "No newer version" };
+}
+
+// versionState names the version the plan holds: planned apart from the one running, else as it goes.
+function versionState(c: Cluster, planned: boolean): string {
+  if (planned) {
+    return "planned";
+  }
+  return c.running === undefined ? "running" : "upgrading";
+}
+
+function UpgradeDialog({
+  cluster: c,
+  live,
+  onClose,
+}: {
+  cluster: Cluster;
+  /** The cluster as it runs, where `cluster` is as the plan has it. */
+  live: Cluster;
+  onClose: () => void;
+}): JSX.Element {
   // Until one is chosen, the newest the cluster may move to.
   const [chosen, setChosen] = useState<string>();
   const { busy, error, send } = useChange(c, onClose);
@@ -897,6 +952,8 @@ function UpgradeDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () 
   const read = usePlan(c, version);
   const going = rollingOut(c);
   const changing = version !== c.version && !going;
+  // The plan may already hold a version the cluster does not run yet.
+  const planned = live.version !== c.version;
   const checks = useChecks({ before: c, version, read, change: true, on: changing });
   return (
     <Dialog
@@ -927,8 +984,13 @@ function UpgradeDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () 
           }
           return (
             <select id={id} value={version} disabled={going} onChange={(e) => setChosen(e.target.value)}>
+              {planned && (
+                <option value={live.version} disabled>
+                  {live.version} (running)
+                </option>
+              )}
               <option value={c.version} disabled>
-                {c.version} ({c.running === undefined ? "running" : "upgrading"})
+                {c.version} ({versionState(c, planned)})
               </option>
               {targets.map((v) => (
                 <option key={v} value={v} disabled={held.includes(v)}>
@@ -945,6 +1007,7 @@ function UpgradeDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () 
         error={versionsRead.data?.error}
         empty={versionsRead.data !== undefined && targets.length === 0}
         going={going}
+        planned={planned}
       />
       {c.talos && <TalosNote running={running} held={held} upgrading={filled(c.talos.upgrading)} />}
       {changing && (
@@ -1049,11 +1112,13 @@ function NoTarget({
   error,
   empty,
   going,
+  planned,
 }: {
   c: Cluster;
   error: string | undefined;
   empty: boolean;
   going: boolean;
+  planned: boolean;
 }): JSX.Element | null {
   if (going) {
     return <p className="muted">An upgrade is running.</p>;
@@ -1063,6 +1128,9 @@ function NoTarget({
   }
   if (error !== undefined) {
     return <p className="muted">{error}</p>;
+  }
+  if (planned) {
+    return <p className="muted">Nothing newer than the plan.</p>;
   }
   return (
     <p className="muted">

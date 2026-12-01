@@ -9,7 +9,7 @@ export const ipv4 = /^(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?
 // glibc's resolver reads no more.
 const dnsName = /^(?:[A-Za-z\d](?:[-A-Za-z\d]{0,61}[A-Za-z\d])?\.)*[A-Za-z\d](?:[-A-Za-z\d]{0,61}[A-Za-z\d])?$/u;
 export const maxSearchDomains = 6;
-const maxDNSNameLength = 253;
+export const maxDNSNameLength = 253;
 
 /** isDNSName tells whether text is a domain name without a trailing dot. */
 export const isDNSName = (s: string): boolean => s.length <= maxDNSNameLength && dnsName.test(s);

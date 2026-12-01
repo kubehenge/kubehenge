@@ -111,7 +111,7 @@ function TemplatesBox({ status, onStarted }: { status: SetupStatus; onStarted: (
             <tbody>
               {data.templates.map((t) => (
                 <tr key={t.vmid}>
-                  <td>
+                  <td title={`${t.line} (${t.vmid})`}>
                     {t.line} <span className="muted">({t.vmid})</span>
                     <Folded
                       items={[
@@ -146,6 +146,7 @@ function TemplatesBox({ status, onStarted }: { status: SetupStatus; onStarted: (
                     </GateButton>
                     {/* The reasons show in the row, since a tip is out of reach of touch and keyboard. */}
                     {filled(t.rollout?.why) && <span className="action-reason">{t.rollout?.why}</span>}
+                    {deleteWhy(t) !== undefined && <span className="action-reason">{`Delete: ${deleteWhy(t)}`}</span>}
                   </td>
                 </tr>
               ))}

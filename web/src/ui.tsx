@@ -1175,6 +1175,7 @@ export function Detail({ children }: { children: ReactNode }): JSX.Element {
 }
 
 const rowMenuGap = 4;
+const rowMenuEdge = 16;
 
 /**
  * RowMenu keeps a table row's actions behind one small button, so the row stays as wide as its data.
@@ -1217,10 +1218,17 @@ export function RowMenu({
       if (m === null || r === undefined || !("newState" in e) || e.newState !== "open") {
         return;
       }
-      const high = m.getBoundingClientRect().height;
-      if (r.bottom + rowMenuGap + high > window.innerHeight && r.top - rowMenuGap - high >= 0) {
+      const box = m.getBoundingClientRect();
+      const high = box.height;
+      // It keeps a margin to the window's foot, so its last item is never at the very edge.
+      if (r.bottom + rowMenuGap + high + rowMenuEdge > window.innerHeight && r.top - rowMenuGap - high >= rowMenuEdge) {
         m.style.top = `${r.top - rowMenuGap - high}px`;
+      } else if (r.bottom + rowMenuGap + high + rowMenuEdge > window.innerHeight) {
+        m.style.top = `${Math.max(rowMenuGap, window.innerHeight - high - rowMenuEdge)}px`;
       }
+      // Right edges in line unless that pushes it past the left edge or the right one.
+      const right = Math.min(window.innerWidth - r.right, window.innerWidth - box.width - rowMenuGap);
+      m.style.right = `${Math.max(rowMenuGap, right)}px`;
     };
     const away = (e: Event): void => {
       if (!(e.target instanceof Node && m?.contains(e.target) === true)) {

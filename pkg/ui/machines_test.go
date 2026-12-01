@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,7 +25,9 @@ func clusterMachine(cluster, name string) *clusterv1.Machine {
 func TestMachinesAreMarkedForReplacementAndKept(t *testing.T) {
 	t.Parallel()
 	mine, theirs := clusterMachine("one", "one-cp-1"), clusterMachine("two", "two-cp-1")
-	h := newHarness(t, cluster("default", "one"), cluster("default", "two"), mine, theirs)
+	one := cluster("default", "one")
+	one.Spec.Topology.ControlPlane.Replicas = new(int32(provisioner.QuorumSafeReplicas))
+	h := newHarness(t, one, cluster("default", "two"), mine, theirs)
 	marked := func(m *clusterv1.Machine) bool {
 		t.Helper()
 		got := &clusterv1.Machine{}
@@ -68,6 +71,58 @@ func TestMachinesAreMarkedForReplacementAndKept(t *testing.T) {
 	expect(t, dev.do("PUT", "/api/clusters/default/one/machines/one-cp-9/replacement", ""), http.StatusNotFound)
 	if marked(theirs) {
 		t.Error("another cluster's machine is marked")
+	}
+}
+
+func TestReplacingAndDeletingMachinesIsRefusedWhereItCannotWork(t *testing.T) {
+	t.Parallel()
+	paused := cluster("default", "paused")
+	paused.Spec.Paused = new(true)
+	rolling := cluster("default", "rolling")
+	rolling.Spec.Topology.ControlPlane.Replicas = new(int32(provisioner.QuorumSafeReplicas))
+	rolling.Status.Conditions = []metav1.Condition{{
+		Type: clusterv1.ClusterTopologyReconciledCondition, Status: metav1.ConditionFalse,
+		Reason: clusterv1.ClusterTopologyReconciledClusterUpgradingReason,
+	}}
+	lone := cluster("default", "lone")
+	worker := func(cluster, name string) *clusterv1.Machine {
+		m := clusterMachine(cluster, name)
+		m.Labels = map[string]string{clusterv1.ClusterNameLabel: cluster, clusterv1.ClusterTopologyMachineDeploymentNameLabel: "md-0"}
+		return m
+	}
+	h := newHarness(t, paused, rolling, lone,
+		clusterMachine("paused", "paused-cp-1"), worker("paused", "paused-w-1"),
+		clusterMachine("rolling", "rolling-cp-1"), worker("rolling", "rolling-w-1"),
+		clusterMachine("lone", "lone-cp-1"), worker("lone", "lone-w-1"))
+	dev := h.browser()
+	dev.signIn("dev@pve")
+	refused := func(method, path, want string) {
+		t.Helper()
+		rec := dev.do(method, path, "")
+		expect(t, rec, http.StatusConflict)
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("%s %s answered %s, want %q", method, path, rec.Body.String(), want)
+		}
+	}
+	refused("PUT", "/api/clusters/default/paused/machines/paused-cp-1/replacement", "Resume the cluster first")
+	refused("DELETE", "/api/clusters/default/paused/machines/paused-w-1", "Resume the cluster first")
+	refused("PUT", "/api/clusters/default/rolling/machines/rolling-cp-1/replacement", "Upgrading to")
+	refused("DELETE", "/api/clusters/default/rolling/machines/rolling-w-1", "Upgrading to")
+	refused("PUT", "/api/clusters/default/lone/machines/lone-cp-1/replacement", "Scale the control plane up first")
+	// A worker has no etcd to keep, and a view says what each machine may not do.
+	expect(t, dev.do("PUT", "/api/clusters/default/lone/machines/lone-w-1/replacement", ""), http.StatusNoContent)
+	for name, want := range map[string]string{"paused": actionReplace, "lone": actionReplace} {
+		rec := dev.do("GET", "/api/clusters/default/"+name, "")
+		expect(t, rec, http.StatusOK)
+		var v struct {
+			Machines []machineView `json:"machines"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := v.Machines[0].Blocked[want]; !ok || v.Machines[0].Role != controlPlaneRole {
+			t.Errorf("%s: first machine %+v", name, v.Machines[0])
+		}
 	}
 }
 

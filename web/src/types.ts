@@ -231,6 +231,8 @@ export interface PodSecurityCheck {
 
 export interface Machine {
   name: string;
+  /** What keeps an action on the machine from starting now, by action. */
+  blocked?: Blocked;
   node?: string;
   /** The Proxmox VE node its VM runs on, where the user may see the VM. */
   proxmoxNode?: string;

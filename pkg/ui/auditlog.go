@@ -35,6 +35,9 @@ const (
 	// hangs on a connection that died, or on a log file the kubelet rotated, which a followed
 	// stream does not move on from.
 	auditQuiet = 30 * time.Second
+	// auditCallBound is how long one of the loop's calls to the management cluster may take. It is
+	// well under auditQuiet, so a call on a dead connection does not hold up the next round for long.
+	auditCallBound = 10 * time.Second
 	// auditFirstLook is how far back the first read goes when the activity log holds no change of
 	// the API server's yet.
 	auditFirstLook = 24 * time.Hour
@@ -296,11 +299,16 @@ func (f *auditFollower) attached() bool {
 // A stream reads each line as the API server writes it. The kubelet serves only a log's current
 // file, so lines left unread until it rotates the file are lost.
 func (s *Server) followAuditPods(ctx context.Context, f *auditFollower) error {
+	// Before any call that may hang, so a stream gone quiet ends even while the management cluster
+	// does not answer.
+	s.endQuietStreams(ctx, f)
 	kube := s.currentKube()
 	if kube == nil || s.NewClientset == nil {
 		return nil
 	}
-	on, err := auditLogOn(ctx, kube, s.ClassNamespace)
+	callCtx, cancel := context.WithTimeout(ctx, auditCallBound)
+	defer cancel()
+	on, err := auditLogOn(callCtx, kube, s.ClassNamespace)
 	if err != nil {
 		return err
 	}
@@ -312,7 +320,7 @@ func (s *Server) followAuditPods(ctx context.Context, f *auditFollower) error {
 	if err != nil {
 		return fmt.Errorf("reaching the management cluster: %w", err)
 	}
-	pods, err := cs.CoreV1().Pods(metav1.NamespaceSystem).List(ctx, metav1.ListOptions{LabelSelector: "k8s-app=kube-apiserver"})
+	pods, err := cs.CoreV1().Pods(metav1.NamespaceSystem).List(callCtx, metav1.ListOptions{LabelSelector: "k8s-app=kube-apiserver"})
 	if err != nil {
 		return fmt.Errorf("listing the API servers: %w", err)
 	}
@@ -338,6 +346,18 @@ func (s *Server) followAuditPods(ctx context.Context, f *auditFollower) error {
 	})
 	f.forgetOld()
 	return nil
+}
+
+// endQuietStreams ends the streams that brought no line for auditQuiet. The round opens them again.
+func (s *Server) endQuietStreams(ctx context.Context, f *auditFollower) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for name, p := range f.pods {
+		if p.streaming() && s.now().Sub(p.heard) >= auditQuiet {
+			s.Log.WarnContext(ctx, "the API server's log brought no line for a while, so the interface opens it again", "pod", name, "lastRead", p.last)
+			p.end()
+		}
+	}
 }
 
 // podRun is the pod's UID and its containers' restarts. Each restart starts a new log, and the
@@ -373,7 +393,7 @@ func (s *Server) keepStreaming(ctx context.Context, f *auditFollower, open audit
 	case p.streaming() && s.now().Sub(p.heard) < auditQuiet:
 		return
 	case p.streaming():
-		s.Log.WarnContext(ctx, "the API server's log brought no line for a while, so the interface opens it again", "pod", name, "lastRead", p.last)
+		// endQuietStreams warned of it at the start of the round.
 		p.end()
 	}
 	streamCtx, stop := context.WithCancel(ctx)

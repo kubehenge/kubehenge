@@ -578,7 +578,10 @@ describe("vM templates", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
-    await expect(screen.findByRole("button", { name: "Unpin v1.36.5+rke2r1" })).resolves.toBeDisabled();
+    await expect(screen.findByRole("button", { name: "Unpin v1.36.5+rke2r1" })).resolves.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     await user.type(screen.getByLabelText("Release"), "v1.36.6+k3s1");
     await user.click(screen.getByRole("button", { name: "Check release" }));
     await expect(screen.findByText("a".repeat(64))).resolves.toBeInTheDocument();

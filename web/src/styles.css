@@ -541,6 +541,7 @@ output.notice {
 
   font-size: 13px;
   color: var(--dim);
+
   background: var(--surface);
 }
 
@@ -1051,11 +1052,6 @@ button.go {
 
     clip-path: inset(50%);
   }
-
-  /* Every view stays in sight: a phone's width wraps the tabs to a second row, never cuts them. */
-  .views {
-    flex-wrap: wrap;
-  }
 }
 
 /* State: an icon of its own shape for each, so none relies on colour alone. */
@@ -1452,6 +1448,11 @@ button.go {
 @media (width < 900px) {
   .views a {
     margin-block-end: 0;
+  }
+
+  /* Every view stays in sight: a narrow width wraps the tabs to a second row, never cuts them. */
+  .views {
+    flex-wrap: wrap;
   }
 }
 
@@ -2375,6 +2376,7 @@ fieldset.choices .check:has(+ .info-toggle) {
    stays inside the card from 1024px. */
 .grid.templates td:first-child {
   min-inline-size: 12ch;
+  overflow-wrap: anywhere;
 }
 
 .grid.templates td[data-label="Node OS"] {
@@ -2559,7 +2561,11 @@ fieldset.choices .check:has(+ .info-toggle) {
   position: fixed;
   inset: auto;
 
+  overflow: auto;
+
   min-inline-size: 160px;
+  max-inline-size: calc(100vi - 16px);
+  max-block-size: calc(100dvb - 16px);
   margin: 0;
   padding: 4px;
   border: 1px solid var(--line);

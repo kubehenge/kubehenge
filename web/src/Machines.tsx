@@ -1,9 +1,9 @@
 import { useState, type JSX } from "react";
 
-import { api } from "./api";
 import { BootLogDialog } from "./BootLog";
 import { useClusterHealth } from "./cluster-health";
 import { clusterPath } from "./cluster-paths";
+import { MachineActions, MachineAsk } from "./MachineMenu";
 import { offlineOf, unreachable, unreachableProblem, useProxmoxNodes, useProxmoxNodesRead } from "./offline-nodes";
 import { poolLabel } from "./pool-machine";
 import { Link, useQuery } from "./router";
@@ -12,12 +12,9 @@ import {
   dateTime,
   timeOnly,
   Detail,
-  Dialog,
-  ErrorBox,
   Faults,
   Folded,
   ReadError,
-  RowMenu,
   Said,
   Skeleton,
   Status,
@@ -262,66 +259,52 @@ export function Machines({
         </tbody>
       </table>
       {replacing !== undefined && (
-        <MachineDialog
+        <MachineAsk
           cluster={c}
           machine={replacing}
           verb="Replace"
-          act={api.replaceMachine}
           onClose={() => setReplacing(undefined)}
           onDone={() => {
             setReplacing(undefined);
             onChanged();
           }}
-        >
-          {replacing.role === "control-plane"
-            ? "Deletes the VM and its disks, then adds a new control-plane node. Waits while etcd would lose its majority."
-            : "Drains the node, deletes the VM and its disks, then adds a new worker."}
-        </MachineDialog>
+        />
       )}
       {deleting !== undefined && (
-        <MachineDialog
+        <MachineAsk
           cluster={c}
           machine={deleting}
           verb="Delete"
-          act={api.deleteMachine}
           onClose={() => setDeleting(undefined)}
           onDone={() => {
             setDeleting(undefined);
             onChanged();
           }}
-        >
-          {`Drains the node and deletes the VM and its disks. Pool ${poolLabel(deleting.pool ?? "", c.workerPools)} shrinks by one.`}
-        </MachineDialog>
+        />
       )}
       {rebooting !== undefined && (
-        <MachineDialog
+        <MachineAsk
           cluster={c}
           machine={rebooting}
           verb="Reboot"
-          act={api.rebootMachine}
           onClose={() => setRebooting(undefined)}
           onDone={() => {
             setRebooting(undefined);
             onChanged();
           }}
-        >
-          Shuts the VM down and starts it again. Its pods stop until the node is back.
-        </MachineDialog>
+        />
       )}
       {forgetting !== undefined && (
-        <MachineDialog
+        <MachineAsk
           cluster={c}
           machine={forgetting}
           verb="Forget"
-          act={api.forgetMachine}
           onClose={() => setForgetting(undefined)}
           onDone={() => {
             setForgetting(undefined);
             onChanged();
           }}
-        >
-          Forgets the machine, not its VM. Delete the VM in Proxmox VE yourself if it remains.
-        </MachineDialog>
+        />
       )}
     </section>
   );
@@ -356,159 +339,6 @@ function MachineStatusCell({
       {filled(m.stalled) && <Detail>{m.stalled}</Detail>}
       {filled(m.forgetRefused) && <Detail>{`Not forgotten: ${m.forgetRefused}`}</Detail>}
     </td>
-  );
-}
-
-function MachineActions({
-  machine: m,
-  can,
-  why,
-  autoscaled,
-  cordoned,
-  onAct,
-  onReplace,
-  onDelete,
-  onReboot,
-  onForget,
-  onBootLog,
-}: {
-  machine: Machine;
-  can: boolean;
-  why: string | undefined;
-  autoscaled: boolean;
-  cordoned: boolean;
-  onAct: (verb: string, call: (ns: string, name: string, machine: string) => Promise<void>) => void;
-  onReplace: () => void;
-  onDelete: () => void;
-  onReboot: () => void;
-  onForget: (() => void) | undefined;
-  onBootLog: (() => void) | undefined;
-}): JSX.Element {
-  const name = m.node ?? m.name;
-  const going = m.phase === "Deleting";
-  return (
-    <RowMenu label={`Actions for ${name}`} note="Acts at once">
-      {m.console !== undefined && (
-        <a className="button" href={m.console} target="_blank" rel="noreferrer" aria-label={`Console of ${name}`}>
-          Console
-        </a>
-      )}
-      {m.node !== undefined && (
-        <button
-          type="button"
-          disabled={!can || going}
-          title={why}
-          aria-label={`${cordoned ? "Allow new pods on" : "Stop new pods on"} ${name}`}
-          onClick={() => onAct(cordoned ? "Uncordon" : "Cordon", cordoned ? api.uncordonMachine : api.cordonMachine)}
-        >
-          {cordoned ? "Allow new pods" : "Stop new pods"}
-        </button>
-      )}
-      {onBootLog !== undefined && (
-        <button type="button" data-write aria-label={`Boot log of ${name}`} onClick={onBootLog}>
-          Boot log
-        </button>
-      )}
-      {onForget !== undefined && (
-        <button type="button" className="danger" aria-label={`Forget ${name}`} onClick={onForget}>
-          Forget…
-        </button>
-      )}
-      {m.reboot === true && (
-        <button type="button" disabled={going} aria-label={`Reboot ${name}`} onClick={onReboot}>
-          Reboot…
-        </button>
-      )}
-      {m.replacing === true && !going ? (
-        <button
-          type="button"
-          disabled={!can}
-          title={why}
-          aria-label={`Keep ${name}`}
-          onClick={() => onAct("Keep", api.keepMachine)}
-        >
-          Keep
-        </button>
-      ) : (
-        <button
-          type="button"
-          className="danger"
-          disabled={!can || going}
-          title={why}
-          aria-label={`Replace ${name}`}
-          onClick={onReplace}
-        >
-          Replace…
-        </button>
-      )}
-      {m.role === "worker" && (
-        <button
-          type="button"
-          className="danger"
-          disabled={!can || going || autoscaled}
-          title={autoscaled ? "Autoscaled pool" : why}
-          aria-label={`Delete ${name}`}
-          onClick={onDelete}
-        >
-          Delete…
-        </button>
-      )}
-    </RowMenu>
-  );
-}
-
-// MachineDialog asks before a machine is replaced or deleted, which takes its VM and disks.
-function MachineDialog({
-  cluster: c,
-  machine: m,
-  verb,
-  act,
-  onClose,
-  onDone,
-  children,
-}: {
-  cluster: Cluster;
-  machine: Machine;
-  verb: string;
-  act: (ns: string, name: string, machine: string) => Promise<void>;
-  onClose: () => void;
-  onDone: () => void;
-  children: string;
-}): JSX.Element {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const run = async (): Promise<void> => {
-    setBusy(true);
-    setError(undefined);
-    try {
-      await act(c.namespace, c.name, m.name);
-      onDone();
-    } catch (err) {
-      setError(errorMessage(err));
-      setBusy(false);
-    }
-  };
-  return (
-    <Dialog
-      title={`${verb} ${m.node ?? m.name}`}
-      onClose={onClose}
-      onSubmit={() => {
-        void run();
-      }}
-      actions={
-        <>
-          <button type="button" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="danger" disabled={busy}>
-            {verb}
-          </button>
-        </>
-      }
-    >
-      <p>{children}</p>
-      <ErrorBox message={error} />
-    </Dialog>
   );
 }
 
