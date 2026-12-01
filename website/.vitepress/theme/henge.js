@@ -78,6 +78,11 @@ function paint(rows, ground = true) {
 // A slot with no stone in it, which the page ships so its first paint already has the ground line.
 export const bare = paint(rising(0));
 
+// The finished stone and the dashed place for the next, which the page ships for a reader whose
+// browser runs no script.
+export const built = paint(done);
+export const room = paint(ghost);
+
 // Columns and rows of the painted drawing (one column of margin each side), for the dust.
 const at = { ground: R - 1, joint: 3, feet: [2, 7, 14, 19], ends: [1, W] };
 
@@ -97,7 +102,8 @@ const markup = (html) => policy?.createHTML(html) ?? html;
 
 // Starts the page's motion inside root and returns what stops it, for when the page is left.
 export function start(root) {
-  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Set again when a button is pressed while the stones still rise: the rest then happens at once.
+  let still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const timers = new Set();
   const intervals = new Set();
   const observers = [];
@@ -225,8 +231,9 @@ export function start(root) {
   const queue = [{ name: "web", dist: "k3s", ver: "v1.37.1+k3s1", decos: [] }];
   const order = [];
   const links = [];
-  let busy = true;
+  let busy = false;
   let loading = true;
+  let intro = Promise.resolve();
 
   // The page ships the slots empty (HengeHome.vue), so the ring has its size from the first paint.
   const slots = Array.from(list.children, (li) => {
@@ -572,7 +579,8 @@ export function start(root) {
     const next = queue[0];
     $("code", raiseBtn).textContent =
       free && next ? `kubectl apply -f ${next.name}.yaml` : "the ring is full: topple one first";
-    raiseBtn.disabled = busy || !free || !next;
+    // Until the stones stand, a press finishes them first, so the buttons are open to it.
+    raiseBtn.disabled = busy || (loading ? false : !free || !next);
     const bare = plain();
     if (bare) {
       const d = nextDress(bare);
@@ -580,17 +588,17 @@ export function start(root) {
     } else if (!loading) {
       $("code", decoBtn).textContent = "every stone is dressed";
     }
-    decoBtn.disabled = busy || !bare;
+    decoBtn.disabled = busy || (!loading && !bare);
     const p = pair();
     if (p) $("code", meshBtn).textContent = `cluster mesh: ${p[0].c.name} ↔ ${p[1].c.name}`;
     else if (!loading) $("code", meshBtn).textContent = "every neighbour is joined";
-    meshBtn.disabled = busy || !p;
+    meshBtn.disabled = busy || (!loading && !p);
     const v = victim();
     if (!loading)
       $("code", toppleBtn).textContent = v
         ? `kubehenge cluster delete ${v.c.name} --yes`
         : "nothing left to topple but prod";
-    toppleBtn.disabled = busy || !v;
+    toppleBtn.disabled = busy || (!loading && !v);
   }
 
   async function run(f) {
@@ -598,6 +606,10 @@ export function start(root) {
     busy = true;
     controls();
     try {
+      if (loading) {
+        still = true;
+        await intro;
+      }
       await f();
     } finally {
       busy = false;
@@ -658,7 +670,7 @@ export function start(root) {
     controls();
   } else {
     controls();
-    (async () => {
+    intro = (async () => {
       await wait(450);
       const going = [];
       for (let i = 0; i < initial.length; i++) {
@@ -673,7 +685,7 @@ export function start(root) {
       await wait(400);
       empty(slots[MAX - 1], true);
       anim(slots[MAX - 1].aw, [{ opacity: 0 }, { opacity: 1 }], { duration: 700 });
-      busy = loading = false;
+      loading = false;
       controls();
     })();
   }

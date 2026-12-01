@@ -96,6 +96,8 @@ export default defineConfig({
   // and which scripts/changelog.sh checks the changelog's links against. VitePress's own turn an
   // apostrophe into a hyphen, where GitHub drops it.
   markdown: {
+    // The screenshots sit far down the pages, so they load when a reader gets there.
+    image: { lazyLoad: true },
     anchor: {
       slugify: (heading) =>
         heading
@@ -165,6 +167,13 @@ export default defineConfig({
     if (sheet !== undefined) {
       const faces = readFileSync(join(siteConfig.outDir, sheet), "utf8").match(/@font-face\{[^}]*\}/gu) ?? [];
       html = html.replace("</head>", `<style>${faces.join("")}</style>\n  </head>`);
+    }
+    // Where script does not run, the home page shows the finished henge and no buttons that would
+    // do nothing. Beasties lifts a style out of a noscript, so this goes in after it.
+    if (pageData.relativePath === "index.md") {
+      const still =
+        ".kh .henge .ring-live,.kh .henge .ley,.kh .henge .controls,.kh .copy{display:none}.kh .henge .ring-still{display:flex}";
+      html = html.replace("</head>", `<noscript><style>${still}</style></noscript>\n  </head>`);
     }
     const policy = contentSecurityPolicy(html).replaceAll("&", "&amp;").replaceAll('"', "&quot;");
     return html.replace("<head>", `<head>\n    <meta http-equiv="Content-Security-Policy" content="${policy}">`);

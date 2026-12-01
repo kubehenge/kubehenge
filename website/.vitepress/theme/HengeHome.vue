@@ -2,13 +2,23 @@
 import "./home.css";
 import { onBeforeUnmount, onMounted, useTemplateRef } from "vue";
 
-import { bare, start } from "./henge.js";
+import { bare, built, room, start } from "./henge.js";
 import Logo from "./Logo.vue";
 
 const root = useTemplateRef("root");
 let stop = () => {};
 onMounted(() => (stop = start(root.value)));
 onBeforeUnmount(() => stop());
+
+// What a reader without script sees instead of the animation: the finished henge, unchanged.
+const stones = [
+  { name: "prod", dist: "RKE2", ver: "v1.37.1+rke2r1", decos: ["Rancher"] },
+  { name: "staging", dist: "k3s", ver: "v1.37.1+k3s1", decos: ["Headlamp"] },
+  { name: "ci", dist: "kubeadm", ver: "v1.36.5", decos: ["Monitoring"] },
+  { name: "edge", dist: "Talos", ver: "v1.37.1", decos: [] },
+];
+const label = (c) =>
+  `${c.name}: ${c.dist} ${c.ver}${c.decos.length ? `, with ${c.decos.join(" and ")}` : ""}, Provisioned`;
 </script>
 
 <template>
@@ -50,7 +60,7 @@ onBeforeUnmount(() => stop());
 
           <div class="henge">
             <!-- The five slots ship empty, so the ring has its size before the script draws into them. -->
-            <ul class="ring" data-ring aria-label="The henge: one stone per cluster, sample clusters">
+            <ul class="ring ring-live" data-ring aria-label="The henge: one stone per cluster, sample clusters">
               <li v-for="n in 5" :key="n" class="slot bare">
                 <div class="aw">
                   <pre class="art" aria-hidden="true" v-html="bare"></pre>
@@ -61,6 +71,29 @@ onBeforeUnmount(() => stop());
                   <p class="nm"></p>
                   <p class="ds"></p>
                   <p class="ph"></p>
+                </div>
+              </li>
+            </ul>
+            <!-- Shown only where script does not run (the noscript style in config.mts). -->
+            <ul class="ring ring-still" aria-label="The henge: one stone per cluster, sample clusters">
+              <li v-for="c in stones" :key="c.name" class="slot up" :aria-label="label(c)">
+                <div class="aw">
+                  <pre class="art" aria-hidden="true" v-html="built"></pre>
+                  <div class="decos" aria-hidden="true">
+                    <span v-for="d in c.decos" :key="d" :class="['flag', d.toLowerCase()]"><span>{{ d }}</span></span>
+                  </div>
+                </div>
+                <div class="lab">
+                  <p class="nm">{{ c.name }}</p>
+                  <p class="ds">{{ c.dist }} {{ c.ver }}</p>
+                  <p class="ph ok">Provisioned</p>
+                </div>
+              </li>
+              <li class="slot ghost" aria-label="empty: room for another cluster">
+                <div class="aw"><pre class="art" aria-hidden="true" v-html="room"></pre></div>
+                <div class="lab">
+                  <p class="nm">next</p>
+                  <p class="ds">room for one more</p>
                 </div>
               </li>
             </ul>
