@@ -368,7 +368,7 @@ stringData:
 
 The webhook's key is `url`. The email's are `server`, `from`, `to`, and optionally `username` and `password`.
 
-In the appliance's shell, `kubehenge appliance notifications` shows each target's last sending and `kubehenge appliance notifications test` sends a test.
+In the appliance's shell, `kubehenge appliance notifications` shows each target's last sending and `kubehenge appliance notifications test` sends a test. `notifications list` shows who set each target, `notifications set webhook|ntfy|email` sets one and `notifications delete` removes it. `kubehenge appliance settings` lists every setting of **All settings**, and `kubehenge appliance settings set` changes the scalar, list and on-or-off ones. The identity providers, backup targets, template refresh, mirrors and proxy are set in the interface.
 
 ## Module variables
 

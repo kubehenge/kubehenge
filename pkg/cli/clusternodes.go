@@ -86,8 +86,11 @@ func poolRequest(pool string, workers *int32, labels, taints []string, inherit b
 	if len(change) == 0 {
 		return nil, errors.New("give --label, --taint, --inherit, --workers, a machine size or a mix")
 	}
-	return map[string]any{"pools": map[string]any{pool: change}}, nil
+	return map[string]any{poolsKey: map[string]any{pool: change}}, nil
 }
+
+// poolsKey is the pool changes of a change request.
+const poolsKey = "pools"
 
 func (o *clusterOptions) poolCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "pool", Short: "Change a cluster's worker pools"}
@@ -120,7 +123,7 @@ size replaces the pool's nodes, one at a time, and a disk can only grow.`,
 			var req map[string]any
 			var err error
 			if size.any() && n == nil && len(labels) == 0 && len(taints) == 0 && !inherit {
-				req = map[string]any{"pools": map[string]any{args[1]: map[string]any{}}}
+				req = map[string]any{poolsKey: map[string]any{args[1]: map[string]any{}}}
 			} else if req, err = poolRequest(args[1], n, labels, taints, inherit); err != nil {
 				return err
 			}
@@ -146,7 +149,7 @@ size replaces the pool's nodes, one at a time, and a disk can only grow.`,
 			if !yes && !o.dryRun {
 				return errors.New("deleting a pool deletes its workers and their disks: add --yes")
 			}
-			return o.change(cmd.Context(), cmd.OutOrStdout(), args[0], map[string]any{"pools": map[string]any{args[1]: nil}})
+			return o.change(cmd.Context(), cmd.OutOrStdout(), args[0], map[string]any{poolsKey: map[string]any{args[1]: nil}})
 		},
 	}
 	del.Flags().BoolVar(&yes, "yes", false, "confirm the deletion of the pool's workers and disks")

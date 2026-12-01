@@ -175,6 +175,15 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 		answer(w, http.StatusOK, `[{"kind":"notify-webhook","at":"2027-03-01T12:05:00Z","title":"Kubehenge test"},
 			{"kind":"notify-email","at":"2027-03-01T12:05:00Z","title":"Kubehenge test","error":"signing in: 535 bad credentials"}]`)
 	}))
+	mux.HandleFunc("GET /api/credentials/{purpose}", f.admin(func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("purpose") == "notify-ntfy" {
+			answer(w, http.StatusOK, `{"purpose":"notify-ntfy","set":true,"setBy":"admin@pve","setAt":"2027-03-01T12:00:00Z","canChange":true}`)
+			return
+		}
+		answer(w, http.StatusOK, `{"purpose":"`+r.PathValue("purpose")+`","set":false,"canChange":true}`)
+	}))
+	mux.HandleFunc("PUT /api/credentials/{purpose}", f.admin(func(w http.ResponseWriter, _ *http.Request) { answer(w, http.StatusOK, `{}`) }))
+	mux.HandleFunc("DELETE /api/credentials/{purpose}", f.admin(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 	mux.HandleFunc("GET /api/activity", f.admin(func(w http.ResponseWriter, r *http.Request) {
 		days := "7"
 		if r.URL.Query().Get("days") == "3" {

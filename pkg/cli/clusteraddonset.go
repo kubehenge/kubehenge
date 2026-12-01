@@ -34,7 +34,7 @@ func (o *clusterOptions) variableOf(ctx context.Context, path, name string) (map
 	return held, nil
 }
 
-// addonCommand switches an add-on on or off as the interface's add-on dialogs do. The settings the
+// addonCommand switches an add-on on or off as the interface's add-on forms do. The settings the
 // add-on holds stay as they are, and the checks are the interface's.
 func (o *clusterOptions) addonCommand() *cobra.Command {
 	cmd := &cobra.Command{
@@ -46,44 +46,15 @@ func (o *clusterOptions) addonCommand() *cobra.Command {
 			"target, \"cluster create -f\" or kubectl sets it.",
 	}
 	for _, on := range []bool{true, false} {
-		verb, done := "enable", "enabled"
+		verb := "enable"
 		if !on {
-			verb, done = "disable", "disabled"
+			verb = "disable"
 		}
 		sub := &cobra.Command{
 			Use:   verb + " NAME ADDON",
 			Short: strings.ToUpper(verb[:1]) + verb[1:] + " an add-on of a cluster",
 			Args:  argsSay(cobra.ExactArgs(2), "give the cluster's name and the add-on's: "+strings.Join(switchableAddons, ", ")),
-			RunE: func(cmd *cobra.Command, args []string) error {
-				addon := args[1]
-				if !slices.Contains(switchableAddons, addon) {
-					return fmt.Errorf("no add-on %q: give %s", addon, strings.Join(switchableAddons, ", "))
-				}
-				path, err := o.clusterPath(cmd.Context(), args[0])
-				if err != nil {
-					return err
-				}
-				vars := map[string]any{}
-				held, err := o.variableOf(cmd.Context(), path, addon)
-				if err != nil {
-					return err
-				}
-				held["enabled"] = on
-				vars[addon] = held
-				if addon == "monitoring" && !on {
-					if logs, err := o.variableOf(cmd.Context(), path, "logs"); err == nil && logs["enabled"] == true {
-						logs["enabled"] = false
-						vars["logs"] = logs
-					}
-				}
-				if err = o.change(cmd.Context(), cmd.OutOrStdout(), args[0], map[string]any{variablesKey: vars}); err != nil {
-					return err
-				}
-				if !o.dryRun {
-					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", addon, done)
-				}
-				return nil
-			},
+			RunE:  func(cmd *cobra.Command, args []string) error { return o.switchAddon(cmd, args[0], args[1], verb) },
 		}
 		o.namespaceFlag(sub.Flags())
 		o.dryRunFlag(sub.Flags())
@@ -117,7 +88,7 @@ func (o *clusterOptions) backupScheduleCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if backups["enabled"] != true {
+			if !enabledIn(backups) {
 				return errors.New("backups are not set up for this cluster")
 			}
 			if f.Changed("schedule") {
@@ -138,4 +109,45 @@ func (o *clusterOptions) backupScheduleCommand() *cobra.Command {
 	o.namespaceFlag(cmd.Flags())
 	o.dryRunFlag(cmd.Flags())
 	return cmd
+}
+
+// enabledIn tells whether a variable's enabled switch is on.
+func enabledIn(variable map[string]any) bool {
+	on, ok := variable["enabled"].(bool)
+	return ok && on
+}
+
+func (o *clusterOptions) switchAddon(cmd *cobra.Command, name, addon, verb string) error {
+	ctx := cmd.Context()
+	on := verb == "enable"
+	if !slices.Contains(switchableAddons, addon) {
+		return fmt.Errorf("no add-on %q: give %s", addon, strings.Join(switchableAddons, ", "))
+	}
+	path, err := o.clusterPath(ctx, name)
+	if err != nil {
+		return err
+	}
+	held, err := o.variableOf(ctx, path, addon)
+	if err != nil {
+		return err
+	}
+	held["enabled"] = on
+	vars := map[string]any{addon: held}
+	if addon == "monitoring" && !on {
+		if logs, logsErr := o.variableOf(ctx, path, "logs"); logsErr == nil && enabledIn(logs) {
+			logs["enabled"] = false
+			vars["logs"] = logs
+		}
+	}
+	if err = o.change(ctx, cmd.OutOrStdout(), name, map[string]any{variablesKey: vars}); err != nil {
+		return err
+	}
+	if !o.dryRun {
+		done := "enabled"
+		if !on {
+			done = "disabled"
+		}
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", addon, done)
+	}
+	return nil
 }

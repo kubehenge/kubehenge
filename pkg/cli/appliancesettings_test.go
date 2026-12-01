@@ -27,7 +27,7 @@ func TestApplianceSettingsShowAndChangeTheSiteDefaults(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
 	out, err := f.run(f.args("admin@pve", "settings")...)
-	if err != nil || out != "Site CA     None\nTime zone   Europe/Zurich\nVM ID range None\n" {
+	if err != nil || !strings.Contains(out, "Placement\n  Time zone") || !strings.Contains(out, "VM ID range") || !strings.Contains(out, "Node boot logs") || !strings.Contains(out, "Backup targets") {
 		t.Errorf("show: %v\n%q", err, out)
 	}
 	pem := "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----"
@@ -44,7 +44,7 @@ func TestApplianceSettingsShowAndChangeTheSiteDefaults(t *testing.T) {
 func TestApplianceSettingsRefuseWhatTheInterfaceRefuses(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
-	if _, err := f.run(f.args("admin@pve", "settings", "set")...); err == nil || !strings.Contains(err.Error(), "--site-ca-file, --time-zone or --vm-id-range") {
+	if _, err := f.run(f.args("admin@pve", "settings", "set")...); err == nil || !strings.Contains(err.Error(), "give a setting to change") {
 		t.Errorf("nothing to set: %v", err)
 	}
 	if _, err := f.run(f.args("admin@pve", "settings", "set", "--time-zone", "Mars/Base")...); err == nil || !strings.Contains(err.Error(), "not an IANA time zone") {
@@ -117,5 +117,44 @@ func TestApplianceSettingsSetAndClearTheVMIDRange(t *testing.T) {
 	}
 	if _, ok := savedBody(f)["workloadVMIDRange"]; ok {
 		t.Errorf("the cleared range was sent as %v", savedBody(f)["workloadVMIDRange"])
+	}
+}
+
+func TestApplianceSettingsSetListsAndSwitches(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	if _, err := f.run(f.args("admin@pve", "settings", "set", "--search-domains", "a.example,b.example", "--mtu", "1400", "--proxmox-ha", "--node-boot-logs=false")...); err != nil {
+		t.Fatal(err)
+	}
+	got := savedBody(f)
+	ha, haSet := got["proxmoxHA"].(bool)
+	logs, logsSet := got["nodeBootLogs"].(bool)
+	if d, ok := got["searchDomains"].([]any); !ok || len(d) != 2 || got["mtu"] != float64(1400) || !haSet || !ha || !logsSet || logs {
+		t.Errorf("sent %v", got)
+	}
+}
+
+func TestApplianceNotificationTargetsListSetAndDelete(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	out, err := f.run(f.args("admin@pve", "notifications", "list")...)
+	if err != nil || !strings.Contains(out, "ntfy") || !strings.Contains(out, "set by admin@pve") || !strings.Contains(out, "not set") {
+		t.Errorf("list: %v\n%s", err, out)
+	}
+	if _, err = f.run("appliance", "notifications", "set", "email", "--server", "mail:25", "--from", "a@x.example", "--to", "b@x.example", "--password-file", writeTemp(t, "pw\n")); err != nil {
+		t.Fatal(err)
+	}
+	vals, ok := f.bodies["PUT /api/credentials/notify-email"]["values"].(map[string]any)
+	if !ok {
+		t.Fatal("no values were sent")
+	}
+	if vals["server"] != "mail:25" || vals["password"] != "pw" || vals["token"] != nil || len(vals) != 4 {
+		t.Errorf("sent %v", vals)
+	}
+	if out, err = f.run("appliance", "notifications", "delete", "webhook"); err != nil || !strings.Contains(out, "removed") {
+		t.Errorf("delete: %v %s", err, out)
+	}
+	if _, err = f.run("appliance", "notifications", "set", "pager"); err == nil {
+		t.Error("an unknown target was accepted")
 	}
 }

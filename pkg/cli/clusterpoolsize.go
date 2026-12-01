@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"strings"
 
@@ -25,6 +26,8 @@ func (m *machineFlags) register(f *pflag.FlagSet) {
 	f.BoolVar(&m.inherit, "cluster-size", false, "give the pool the cluster's worker machine size again")
 }
 
+const miBPerGiB = 1024
+
 // sized are the size fields given, by the interface's names and in its units.
 func (m *machineFlags) sized() map[string]any {
 	out := map[string]any{}
@@ -32,7 +35,7 @@ func (m *machineFlags) sized() map[string]any {
 		out["cores"] = m.cores
 	}
 	if m.flags.Changed("memory-gib") {
-		out["memoryMiB"] = m.memoryGiB * 1024
+		out["memoryMiB"] = m.memoryGiB * miBPerGiB
 	}
 	if m.flags.Changed("disk-gib") {
 		out["diskGiB"] = m.diskGiB
@@ -44,6 +47,13 @@ func (m *machineFlags) any() bool { return m.inherit || len(m.sized()) > 0 }
 
 func (m *machineFlags) valid() bool { return !m.inherit || len(m.sized()) == 0 }
 
+// sizedPool is a worker pool as the cluster view gives it, with the machine size it sets itself.
+type sizedPool struct {
+	poolName
+
+	Machine map[string]any `json:"machine"`
+}
+
 // withSize puts the pool's new machine size in a pool change. The size fields left out keep the
 // pool's own, or the cluster's worker machine size where the pool has none, as the interface's form
 // starts from them. The server checks the size against the class's least.
@@ -51,7 +61,11 @@ func (o *clusterOptions) withSize(ctx context.Context, cluster, pool string, m *
 	if !m.any() {
 		return nil
 	}
-	change := req["pools"].(map[string]any)[pool].(map[string]any) //nolint:forcetypeassert // poolRequest built it
+	pools, ok := req[poolsKey].(map[string]any)
+	change, found := pools[pool].(map[string]any)
+	if !ok || !found {
+		return errors.New("no change was built for the pool")
+	}
 	if m.inherit {
 		change["machine"] = nil
 		return nil
@@ -65,11 +79,8 @@ func (o *clusterOptions) withSize(ctx context.Context, cluster, pool string, m *
 		return err
 	}
 	var view struct {
-		WorkerPools []struct {
-			poolName
-			Machine map[string]any `json:"machine"`
-		} `json:"workerPools"`
-		Variables map[string]json.RawMessage `json:"variables"`
+		WorkerPools []sizedPool                `json:"workerPools"`
+		Variables   map[string]json.RawMessage `json:"variables"`
 	}
 	if err = json.Unmarshal(body, &view); err != nil {
 		return errors.New("reading the cluster's pools: " + err.Error())
@@ -86,9 +97,7 @@ func (o *clusterOptions) withSize(ctx context.Context, cluster, pool string, m *
 			break
 		}
 	}
-	for k, v := range m.sized() {
-		size[k] = v
-	}
+	maps.Copy(size, m.sized())
 	change["machine"] = size
 	return nil
 }

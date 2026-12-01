@@ -20,16 +20,21 @@ var (
 
 // bootLog is a machine's boot log as the controller last read it, and whether it is asked to read it again.
 type bootLog struct {
-	Asked bool `json:"asked"`
-	Log   *struct {
-		Read     string `json:"read"`
-		Error    string `json:"error"`
-		Sections []struct {
-			Name  string   `json:"name"`
-			Lines []string `json:"lines"`
-			Error string   `json:"error"`
-		} `json:"sections"`
-	} `json:"log"`
+	Asked bool         `json:"asked"`
+	Log   *bootLogRead `json:"log"`
+}
+
+// bootLogRead is a read of the log: when, why it failed, and what each source held.
+type bootLogRead struct {
+	Read     string           `json:"read"`
+	Error    string           `json:"error"`
+	Sections []bootLogSection `json:"sections"`
+}
+
+type bootLogSection struct {
+	Name  string   `json:"name"`
+	Lines []string `json:"lines"`
+	Error string   `json:"error"`
 }
 
 // bootLogCommand shows a machine's boot log, which says why a node that never joined did not.
@@ -53,7 +58,12 @@ through the VM's guest agent or its Talos API. --refresh asks it to read the log
 					return err
 				}
 			}
-			log, err := o.readBootLog(ctx, path, refresh)
+			var log *bootLog
+			if refresh {
+				log, err = o.awaitBootLog(ctx, path)
+			} else {
+				log, err = o.readBootLog(ctx, path)
+			}
 			if err != nil {
 				return err
 			}
@@ -64,20 +74,25 @@ through the VM's guest agent or its Talos API. --refresh asks it to read the log
 	return cmd
 }
 
-// readBootLog reads the log, and while waiting is set, again until the controller has answered the ask.
-func (o *clusterOptions) readBootLog(ctx context.Context, path string, waiting bool) (*bootLog, error) {
+func (o *clusterOptions) readBootLog(ctx context.Context, path string) (*bootLog, error) {
+	body, err := o.call(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	var log bootLog
+	if err = json.Unmarshal(body, &log); err != nil {
+		return nil, fmt.Errorf("reading the boot log: %w", err)
+	}
+	return &log, nil
+}
+
+// awaitBootLog reads the log again until the controller has answered the ask, or the wait is over.
+func (o *clusterOptions) awaitBootLog(ctx context.Context, path string) (*bootLog, error) {
 	deadline := time.Now().Add(bootLogWait)
 	for {
-		body, err := o.call(ctx, http.MethodGet, path, nil)
-		if err != nil {
-			return nil, err
-		}
-		var log bootLog
-		if err = json.Unmarshal(body, &log); err != nil {
-			return nil, fmt.Errorf("reading the boot log: %w", err)
-		}
-		if !waiting || !log.Asked || time.Now().After(deadline) {
-			return &log, nil
+		log, err := o.readBootLog(ctx, path)
+		if err != nil || !log.Asked || time.Now().After(deadline) {
+			return log, err
 		}
 		select {
 		case <-ctx.Done():
