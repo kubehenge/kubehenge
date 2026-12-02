@@ -2412,6 +2412,18 @@ restarts_since() {
         .items[] | select(.spec.nodeName as $n | $skip | index([$n]) | not) | .metadata as $m | .status.containerStatuses[]? |
         select(.restartCount > 0) | .lastState.terminated // {} |
         "\($m.namespace)/\($m.name): \(.reason // "?") exit \(.exitCode // "?") at \(.finishedAt // "?")"'
+    # A clean exit 0 is a kubelet stop, as after a failed liveness probe: the pod's node, its events
+    # and the ended run's last log lines say which.
+    wl get pods -A -o json | jq -r --arg skip "${2:-}" '($skip | split(" ") | map(select(. != ""))) as $skip |
+        .items[] | select(.spec.nodeName as $n | $skip | index([$n]) | not) | .metadata as $m | .spec.nodeName as $node |
+        .status.containerStatuses[]? | select(.restartCount > 0) | "\($m.namespace) \($m.name) \(.name) \($node)"' |
+        while read -r rns rpod rcontainer rnode; do
+            echo "restarted: ${rns}/${rpod} container ${rcontainer} on ${rnode}; its events:"
+            wl -n "${rns}" get events --field-selector "involvedObject.name=${rpod}" --sort-by=.lastTimestamp \
+                -o custom-columns=LAST:.lastTimestamp,TYPE:.type,REASON:.reason,COUNT:.count,MESSAGE:.message 2>&1 | tail -n 15 || true
+            echo "its previous log's last lines:"
+            wl -n "${rns}" logs "${rpod}" -c "${rcontainer}" --previous --tail=15 2>&1 || true
+        done
     for m in $(kubectl -n "${ns}" get machines -o jsonpath='{.items[*].metadata.name}'); do
         echo "pressure on ${m}:"
         if [ "${distribution}" = talos ]; then
