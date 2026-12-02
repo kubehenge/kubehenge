@@ -5,13 +5,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -668,132 +665,6 @@ type elBake struct {
 
 func (b *elBake) String() string {
 	return fmt.Sprintf("%s %s (build %s), %s", b.family.Title(), b.release.Name, b.release.Build, b.distribution)
-}
-
-// Every package of a bake comes from the minor release of the pinned build: the compose's, the
-// builder's own and node.sh's. Fails a step that reads the family's files as they come, whose
-// $releasever is the major release and so reads whichever minor release is newest.
-func TestTheComposeReadsTheBuildsMinorRelease(t *testing.T) {
-	t.Parallel()
-	for _, b := range elBakes(t) {
-		if b.distribution != Talos {
-			continue
-		}
-		if got := b.files["el/release"]; got != b.minor+"\n" {
-			t.Errorf("%s: el/release is %q, want %q", &b, got, b.minor+"\n")
-		}
-		for name, content := range b.files {
-			if strings.HasPrefix(name, "repos/") && strings.Contains(content, "$releasever") {
-				t.Errorf("%s: %s reads dnf's release:\n%s", &b, name, content)
-			}
-		}
-		if repo, ok := b.files["repos/containerd.repo"]; ok && !strings.Contains(repo, "/"+b.minor+"/") {
-			t.Errorf("%s: containerd comes from another minor release:\n%s", &b, repo)
-		}
-	}
-	// Each pins the files its dnf reads, before its first read of them, fetch_mirrors among them.
-	// node.sh's dnf reads its copies in ${repos}, never the image's own files.
-	for _, s := range []struct{ name, release, pin, read string }{
-		{"el/build.sh", "\nread -r release < el/release\n", "\npin_release /etc/yum.repos.d \"${release}\"\n", "\nuse_metalinks /etc/yum.repos.d\n"},
-	} {
-		content, err := recipeFiles.ReadFile(s.name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		script := string(content)
-		release, pin, read := strings.Index(script, s.release), strings.Index(script, s.pin), strings.Index(script, s.read)
-		if release < 0 || pin < release || read < pin || strings.Count(script, "\npin_release ") != 1 {
-			t.Errorf("%s does not read %q, then pin with %q once, before %q", s.name, s.release, s.pin, s.read)
-		}
-	}
-}
-
-// enabledRepositories are the sections the family's own repository files enable, in testdata as
-// almalinux-repos and rocky-repos 10.2 ship them. Each comes with the folder of its commented
-// baseurl, the part after the release, for x86-64.
-func enabledRepositories(t *testing.T, dir string) [][2]string {
-	t.Helper()
-	repos := os.DirFS(filepath.Join("testdata", dir, "repos"))
-	names, err := fs.Glob(repos, "*.repo")
-	if err != nil || len(names) == 0 {
-		t.Fatalf("no repository files in testdata/%s/repos: %v", dir, err)
-	}
-	baseurl := regexp.MustCompile(`^#\s*baseurl=\S*/\$releasever/(\S+)$`)
-	var enabled [][2]string
-	for _, name := range names {
-		content, err := fs.ReadFile(repos, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var id, folder string
-		for line := range strings.SplitSeq(string(content)+"\n[", "\n") {
-			line = strings.TrimSpace(line)
-			switch {
-			case strings.HasPrefix(line, "["):
-				id, folder = strings.Trim(line, "[]"), ""
-			case baseurl.MatchString(line):
-				folder = strings.ReplaceAll(baseurl.FindStringSubmatch(line)[1], "$basearch", "x86_64")
-			case line == "enabled=1":
-				if folder == "" {
-					t.Fatalf("%s: [%s] is enabled before its baseurl names its folder", name, id)
-				}
-				enabled = append(enabled, [2]string{id, folder})
-			}
-		}
-	}
-	return enabled
-}
-
-// A family moves a minor release to its vault once a newer one replaces it. Rocky Linux's mirror
-// service then still names mirrors that dropped it. Every repository the family's files enable is
-// listed for use_vault (el/mirrors.sh), since dnf fails on any one without a working mirror.
-// use_vault reads the vault only for a folder its own server no longer holds, which
-// test/unit/el-mirrors.sh proves on a server on loopback.
-func TestAVaultedMinorComposesFromTheVault(t *testing.T) {
-	t.Parallel()
-	servers := map[string]struct{ dir, own, vault string }{
-		"AlmaLinux":   {"almalinux-10", "https://repo.almalinux.org/almalinux/", "https://vault.almalinux.org/"},
-		"Rocky Linux": {"rocky-10", "https://dl.rockylinux.org/pub/rocky/", "https://dl.rockylinux.org/vault/rocky/"},
-	}
-	for _, b := range elBakes(t) {
-		if b.distribution != Talos {
-			continue
-		}
-		s := servers[b.family.Title()]
-		var lines []string
-		for _, repo := range enabledRepositories(t, s.dir) {
-			lines = append(lines, fmt.Sprintf("%s %s%s/%s %s%s/%s", repo[0], s.own, b.minor, repo[1], s.vault, b.minor, repo[1]))
-		}
-		got := strings.Split(strings.TrimSuffix(b.files["el/vault"], "\n"), "\n")
-		slices.Sort(got)
-		slices.Sort(lines)
-		if !slices.Equal(got, lines) {
-			t.Errorf("%s: el/vault is\n%s\nwant\n%s", &b, strings.Join(got, "\n"), strings.Join(lines, "\n"))
-		}
-	}
-	content, err := recipeFiles.ReadFile("el/build.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	script := string(content)
-	vault, fetch := strings.Index(script, "\nuse_vault el/vault "), strings.Index(script, "\nfetch_mirrors ")
-	if vault < 0 || vault > fetch {
-		t.Error("el/build.sh does not hand el/vault to use_vault before it fetches the mirror lists")
-	}
-}
-
-// A mirror behind its own server leaves the lists once they are fetched, before a repository reads one.
-func TestTheBuildDropsMirrorsThatAreBehind(t *testing.T) {
-	t.Parallel()
-	content, err := recipeFiles.ReadFile("el/build.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	script := string(content)
-	fetch, stale := strings.Index(script, "\nfetch_mirrors "), strings.Index(script, "\ndrop_stale_mirrors el/vault ")
-	if point := strings.Index(script, "\npoint_at_mirrors "); fetch < 0 || stale < fetch || stale > point {
-		t.Error("el/build.sh does not drop the mirrors that are behind between fetching the lists and pointing the repositories at them")
-	}
 }
 
 // cloud-init's NetworkManager renderer, EL's, brings up no network for a route to "default".

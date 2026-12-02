@@ -910,6 +910,10 @@ func talosBuilder(t *testing.T, h *bakeHost) (*Builder, Template, Resolved) {
 	b := &Builder{
 		Client: h.client(), Sources: sources, Node: "pve1", ImportStorage: "local", Storage: "local-lvm", Pool: testPool, Bridge: "vmbr0",
 		selectableSettle: time.Nanosecond, selectablePoll: time.Millisecond,
+		// The medium holds the imager and its images, which no test has a registry for.
+		buildMedium: func(_ context.Context, _ *MediumPlan, iso string) error {
+			return os.WriteFile(iso, []byte("medium"), 0o600)
+		},
 	}
 	return b, tmpl, image
 }
@@ -926,7 +930,7 @@ func TestCreateMakesATemplateAndRemovesItsDownload(t *testing.T) {
 	if err != nil || vmid != 101 {
 		t.Fatalf("Create gave %d, %v; want VM 101", vmid, err)
 	}
-	const seed = "local:iso/user-data-101.iso"
+	const seed, medium = "local:iso/user-data-101.iso", "local:iso/kubehenge-medium-101.iso"
 	want := []string{
 		"remove " + volume,
 		"download " + volume + " " + sum,
@@ -934,10 +938,11 @@ func TestCreateMakesATemplateAndRemovesItsDownload(t *testing.T) {
 		"config tags=" + kubehengeTag + ";" + buildingTag,
 		// The builder's disk grows, as the builder VM boots from it and the imager works on it.
 		"resize scsi1 20G",
+		"upload " + medium, "config ide3=" + medium + ",media=cdrom",
 		"upload " + seed, "config ide2=" + seed + ",media=cdrom", "start",
 		"run true", "run sh -c " + builtCheck[2],
 		// The image is written and never booted, so there are no facts and no clean-up.
-		"shutdown", "unlink scsi1", "config boot=order=scsi0 delete=ide2,net0", "remove " + seed,
+		"shutdown", "unlink scsi1", "config boot=order=scsi0 delete=ide2,ide3", "remove " + medium, "remove " + seed,
 		"config boot=order=scsi0 cores=1 description=" + Notes(templateDescription, DefaultHardware(DefaultCPUType), nil) + " memory=512 tags=" + strings.Join(tmpl.Tags, ";"),
 		"template",
 		"remove " + volume,

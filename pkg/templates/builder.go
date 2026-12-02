@@ -60,6 +60,8 @@ type Builder struct {
 	// pve.PollLongest.
 	selectableSettle time.Duration
 	selectablePoll   time.Duration
+	// buildMedium stands in for Sources.BuildMedium in tests, which have no publishers to read.
+	buildMedium func(ctx context.Context, plan *MediumPlan, iso string) error
 	// execRetry paces waitForExec. Zero means defaultExecRetry.
 	execRetry time.Duration
 	// isoChosen is the ISO storage the pre-flight found a bake can write to, when ISOStorage is empty.

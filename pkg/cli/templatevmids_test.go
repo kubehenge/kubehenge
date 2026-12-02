@@ -47,11 +47,10 @@ func TestTemplateBuildsTakeTheVMIDRangeOfTheirFlag(t *testing.T) {
 
 func TestNetworkFlagsAreRefusedForBuildsWithoutANetwork(t *testing.T) {
 	t.Parallel()
-	talos := templates.Talos
 	for _, tc := range []struct {
 		d       templates.Distribution
 		refused bool
-	}{{templates.RKE2, true}, {templates.Kubeadm, true}, {talos, false}} {
+	}{{templates.RKE2, true}, {templates.Kubeadm, true}, {templates.Talos, true}} {
 		for _, flag := range []string{"bridge", "vlan", "build-address", "build-gateway", "build-dns"} {
 			b := &builderFlags{}
 			cmd := &cobra.Command{}
