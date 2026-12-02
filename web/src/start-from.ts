@@ -1,4 +1,13 @@
-import { firewallOf, networkFieldsOf, newForm, nodeCustomisationOf, type Form, type Machine } from "./create-form";
+import {
+  firewallOf,
+  networkFieldsOf,
+  newForm,
+  nodeCustomisationOf,
+  storageClassesVariable,
+  type Form,
+  type Machine,
+  type StorageClassRow,
+} from "./create-form";
 import { graceOf, graceVariable } from "./HostOutage";
 import { loadBalancerOf } from "./LoadBalancer";
 import { nodeOSKey } from "./node-os";
@@ -87,6 +96,7 @@ export const startKeys: ReadonlySet<keyof Form> = new Set<keyof Form>([
   "loadBalancerRouterID",
   "loadBalancerAuthenticated",
   "storage",
+  "storageClasses",
   "place",
   "hostOutageGrace",
   "proxmoxHA",
@@ -111,6 +121,12 @@ export const startKeys: ReadonlySet<keyof Form> = new Set<keyof Form>([
   "etcdFields",
   "namespaceLabels",
 ]);
+
+function storageClassesOf(v: unknown): StorageClassRow[] {
+  return Array.isArray(v)
+    ? v.map((row) => ({ name: text(record(row)["name"]) ?? "", storage: text(record(row)["storage"]) ?? "" }))
+    : [];
+}
 
 function machineOf(v: unknown, fallback: Machine): Machine {
   const r = record(v);
@@ -166,6 +182,7 @@ export function fromCluster(
     loadBalancerAuthenticated: lb.authenticated,
     loadBalancerPicked: true,
     storage: text(v["storage"]) ?? "",
+    storageClasses: storageClassesOf(v[storageClassesVariable]),
     place: placeOf(texts(v["allowedNodes"])),
     hostOutageGrace: graceOf(v[graceVariable]),
     proxmoxHA: flag(v["proxmoxHA"]) !== false,

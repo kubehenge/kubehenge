@@ -1140,6 +1140,7 @@ describe("create", () => {
     pods: "",
     services: "",
     storage: "local-lvm",
+    storageClasses: [],
     place: { placement: "any", haRule: "", nodes: [] },
     hostOutageGrace: "30",
     vmIDRange: "",

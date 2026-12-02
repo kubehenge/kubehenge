@@ -656,6 +656,39 @@
           }
         },
         {
+          "name": "storageClasses",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "StorageClasses beside the default one, each on a Proxmox VE storage. Kubehenge keeps them in the cluster.",
+              "items": {
+                "properties": {
+                  "name": {
+                    "maxLength": 253,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "storage": {
+                    "enum": [
+                      "local-lvm",
+                      "ceph"
+                    ],
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "storage"
+                ],
+                "type": "object"
+              },
+              "maxItems": 16,
+              "type": "array"
+            }
+          }
+        },
+        {
           "name": "vmIDRange",
           "required": false,
           "schema": {
@@ -3659,6 +3692,39 @@
               ],
               "minLength": 1,
               "type": "string"
+            }
+          }
+        },
+        {
+          "name": "storageClasses",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "StorageClasses beside the default one, each on a Proxmox VE storage. Kubehenge keeps them in the cluster.",
+              "items": {
+                "properties": {
+                  "name": {
+                    "maxLength": 253,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "storage": {
+                    "enum": [
+                      "local-lvm",
+                      "ceph"
+                    ],
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "storage"
+                ],
+                "type": "object"
+              },
+              "maxItems": 16,
+              "type": "array"
             }
           }
         },
@@ -6679,6 +6745,39 @@
           }
         },
         {
+          "name": "storageClasses",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "StorageClasses beside the default one, each on a Proxmox VE storage. Kubehenge keeps them in the cluster.",
+              "items": {
+                "properties": {
+                  "name": {
+                    "maxLength": 253,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "storage": {
+                    "enum": [
+                      "local-lvm",
+                      "ceph"
+                    ],
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "storage"
+                ],
+                "type": "object"
+              },
+              "maxItems": 16,
+              "type": "array"
+            }
+          }
+        },
+        {
           "name": "vmIDRange",
           "required": false,
           "schema": {
@@ -9646,6 +9745,39 @@
               ],
               "minLength": 1,
               "type": "string"
+            }
+          }
+        },
+        {
+          "name": "storageClasses",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "StorageClasses beside the default one, each on a Proxmox VE storage. Kubehenge keeps them in the cluster.",
+              "items": {
+                "properties": {
+                  "name": {
+                    "maxLength": 253,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "storage": {
+                    "enum": [
+                      "local-lvm",
+                      "ceph"
+                    ],
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "storage"
+                ],
+                "type": "object"
+              },
+              "maxItems": 16,
+              "type": "array"
             }
           }
         },

@@ -183,17 +183,19 @@ type Charts struct {
 
 // Addons are the add-ons a cluster switches on through its variables.
 type Addons struct {
-	Headlamp     Headlamp
-	Rancher      Rancher
-	Monitoring   Monitoring
-	Logs         Logs
-	Backups      Backups
-	PodSecurity  PodSecurity
-	Istio        Istio
-	ClusterMesh  ClusterMesh
-	LoadBalancer LoadBalancer
-	Certificates Certificates
-	GitOps       GitOps
+	// StorageClasses are the cluster's StorageClasses beside the default one.
+	StorageClasses []StorageClassSpec
+	Headlamp       Headlamp
+	Rancher        Rancher
+	Monitoring     Monitoring
+	Logs           Logs
+	Backups        Backups
+	PodSecurity    PodSecurity
+	Istio          Istio
+	ClusterMesh    ClusterMesh
+	LoadBalancer   LoadBalancer
+	Certificates   Certificates
+	GitOps         GitOps
 	// Egress is the cluster's egressProxy variable. egress is the proxy it comes to, with the
 	// management side's as the default.
 	Egress   EgressProxy
@@ -247,6 +249,9 @@ type Addons struct {
 func addonsOf(cluster *clusterv1.Cluster) (Addons, error) {
 	var a Addons
 	var err error
+	if a.StorageClasses, err = storageClassesOf(cluster); err != nil {
+		return a, err
+	}
 	if a.Headlamp, _, err = optionalVariable[Headlamp](cluster, headlampAddon); err != nil {
 		return a, err
 	}
@@ -1067,16 +1072,7 @@ func proxmoxValues(storage string, addons *Addons) (map[string]any, map[string]a
 		"affinity":                controlPlane,
 		tolerationsKey:            controlPlaneTolerations(),
 		"existingConfigSecretKey": csiConfigKey,
-		"storageClass": []any{map[string]any{
-			"name":          defaultStorageClass,
-			"storage":       storage,
-			"reclaimPolicy": string(corev1.PersistentVolumeReclaimDelete),
-			"fstype":        "ext4",
-			// The chart renders only ssd and cache of the drive's options, so discard travels as an
-			// extra parameter beside ssd.
-			"extraParameters": driveParameters(),
-			annotationsKey:    map[string]any{"storageclass.kubernetes.io/is-default-class": strconv.FormatBool(true)},
-		}},
+		"storageClass":            storageClassValues(storage, addons.StorageClasses),
 	}
 	if addons.VolumeSnapshots {
 		snapshotter["enabled"] = true

@@ -261,6 +261,27 @@ node's own memory with every CNI the class offers, so that a cluster of the defa
       {{- with .clusters.storages }}
       enum: {{ toJson . }}
       {{- end }}
+- name: storageClasses
+  required: false
+  schema:
+    openAPIV3Schema:
+      type: array
+      maxItems: 16
+      description: StorageClasses beside the default one, each on a Proxmox VE storage. Kubehenge keeps them in the cluster.
+      items:
+        type: object
+        required: [name, storage]
+        properties:
+          name:
+            type: string
+            minLength: 1
+            maxLength: 253
+          storage:
+            type: string
+            minLength: 1
+            {{- with .clusters.storages }}
+            enum: {{ toJson . }}
+            {{- end }}
 - name: vmIDRange
   required: false
   schema:

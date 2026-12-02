@@ -14,6 +14,7 @@ import {
   memoryNodeWarning,
   mostWorkers,
   nodeNamePrefixVariable,
+  storageClassesVariable,
   setLoadBalancer,
   volumeWorkersWarning,
   templateMissing,
@@ -55,6 +56,7 @@ import { NodeTimeoutFields } from "./NodeTimeouts";
 import { OIDCProviders } from "./OIDCProviders";
 import { HAField, HAGroupsField, PlacementFields, type HARulesRead } from "./Placement";
 import { clusterKey } from "./start-from";
+import { StorageClassesField } from "./StorageClasses";
 import {
   TalosReleaseSelect,
   forRelease,
@@ -1238,6 +1240,14 @@ export function MachinesStep({
           </select>
         )}
       </Field>
+      {variable(cls, storageClassesVariable) !== undefined && (
+        <StorageClassesField
+          rows={form.storageClasses}
+          storages={usableStorages}
+          error={shown("storageClasses")}
+          onChange={(rows) => set("storageClasses", rows)}
+        />
+      )}
       {placed && (
         <PlacementFields
           value={form.place}

@@ -1466,6 +1466,19 @@ The default StorageClass `proxmox` puts volumes on the cluster's storage. They b
 
 Kubehenge offers any storage that allows the content type `images` and that you may allocate space on, whatever its type. Only [volume snapshots](#volume-snapshots) limit the type.
 
+### More StorageClasses
+
+The `storageClasses` variable lists StorageClasses beside `proxmox`, each a `name` and a Proxmox VE `storage`. They get the default class's parameters, apart from the storage, and `proxmox` stays the default. Kubehenge keeps them: it creates them, repairs them and deletes one you remove from the list. A StorageClass you made yourself under another name is never touched.
+
+```yaml
+- name: storageClasses
+  value:
+    - {name: fast, storage: nvme}
+    - {name: slow, storage: tank}
+```
+
+The request is refused where a name is not a valid Kubernetes name, repeats another or is `proxmox`, or where a storage does not exist on the cluster's nodes, does not hold `images` or is not one the cluster may use. The wizard's **Storage classes** row under **Machines** sets the list. With the command line, put the variable in the request file of `kubehenge cluster create -f`.
+
 Kubernetes does not let a StorageClass change its parameters. Where the default class `proxmox` has other parameters than the cluster's storage asks for, the controller deletes it and the CSI plugin's release creates it again. Volumes keep working. Only volumes created after that get `discard` and `ssd`.
 
 ### Volumes on node-local storage
@@ -2240,6 +2253,7 @@ kubectl -n clusters get secret prod-kubeconfig -o jsonpath='{.data.value}' | bas
 | `hostOutageGraceMinutes` | no | Minutes to hold the replacement of machines whose host is offline or in HA maintenance, or whose storage is unavailable ([troubleshooting.md](troubleshooting.md#machines-whose-replacement-waits-for-a-host)). Default 30. 0 waits for the node for ever, otherwise 5 to 10080. A server that needs longer to start than 30 minutes needs more. A host removed from the Proxmox VE cluster ends the wait at once. Set in the wizard's **Machines** step, in **Options**, or with `kubehenge cluster create --host-outage-grace-minutes` and `kubehenge cluster update NAME --host-outage-grace-minutes`. |
 | `ccm` | no | `haGroups` has the cloud controller manager label the nodes with their Proxmox VE HA groups, with `Sys.Audit` on `/` for the cluster's token ([above](#machines)). Default true, unless the management cluster switched the labels off for every cluster. Then it may not be true. |
 | `vmIDRange` | no | The VM IDs the cluster's VMs take, `start` and `end` both included, within 100 to 999999999. Unset, the cluster takes the site's **VM ID range**, else Proxmox VE's next free ID. Changing it replaces every node ([VM ID range](#vm-id-range)). Set in the wizard's **Machines** step or in **Options**. |
+| `storageClasses` | no | StorageClasses beside `proxmox`, each a `name` and a `storage` ([More StorageClasses](#more-storageclasses)). Set in the wizard's **Machines** step. |
 | `nodeNamePrefix` | no | What the names of the VMs and nodes start with in place of the cluster's name ([Node names](#node-names)). Empty by default, which takes the cluster's name. Changing it replaces every node. Set in the wizard's **General** step. |
 | `controlPlaneMachine`, `workerMachine` | no | `cores` (default 2), `memoryMiB` (a multiple of 8, default 4096 for the control plane and 6144 for workers, with the minimums [above](#machines)), `diskGiB` (default 30 for the control plane and 40 for workers, at least 20). A disk only grows. |
 | `cni` | kubeadm only | kubeadm: `cilium` or `calico`. RKE2: `canal` (default), `calico` or `cilium`. k3s and Talos: `flannel` (default), `cilium` or `calico`. The class refuses a change once the cluster exists. |
