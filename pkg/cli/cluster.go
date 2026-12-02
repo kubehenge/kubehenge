@@ -228,10 +228,10 @@ const clusterNameArg = "give the cluster's name"
 
 // createFlags are the values of the create command's flags.
 type createFlags struct {
-	file, from, identity, class, version string
-	withoutSecrets                       bool
-	grace, workers                       int
-	custom                               *nodeCustomFlags
+	file, from, identity, class, version, namespace string
+	withoutSecrets                                  bool
+	grace, workers                                  int
+	custom                                          *nodeCustomFlags
 }
 
 // createNamed builds the request from a NAME and the --class, --version and --workers flags.
@@ -248,13 +248,16 @@ func (o *clusterOptions) createNamed(cmd *cobra.Command, name string, f *createF
 	if cmd.Flags().Changed("workers") {
 		req["workerReplicas"] = f.workers
 	}
+	if f.namespace != "" {
+		req["namespace"] = f.namespace
+	}
 	return o.created(cmd.Context(), cmd.OutOrStdout(), "/api/clusters", req)
 }
 
 // createFromFile creates the cluster a request file (-f) or an exported spec (--from) describes.
 func (o *clusterOptions) createFromFile(cmd *cobra.Command, f *createFlags) error {
-	if f.class != "" || f.version != "" || cmd.Flags().Changed("workers") {
-		return errors.New("--class, --version and --workers go with a NAME")
+	if f.class != "" || f.version != "" || f.namespace != "" || cmd.Flags().Changed("workers") {
+		return errors.New("--class, --version, --namespace and --workers go with a NAME")
 	}
 	if (f.file == "") == (f.from == "") {
 		return errors.New("give a name, the request with -f, or an exported spec with --from")
@@ -284,7 +287,7 @@ func (o *clusterOptions) createCommand() *cobra.Command {
 		Long: `Create a cluster from the interface's create request, in JSON or YAML.
 
 The request is what the interface's wizard sends: name, class, version, controlPlaneReplicas,
-workerReplicas, variables, and namespace where the interface has more than one. It is checked as
+workerReplicas, variables, and namespace: one the interface manages, or a new one, which is made. It is checked as
 the wizard's request is. The variables are the class's own, the ones its ClusterClass lists. The
 wizard's "Copy as YAML" button on the last step writes a complete file to start from. The
 smallest request is: name: web, class: talos, controlPlaneReplicas: 1, workerReplicas: 2.
@@ -305,6 +308,7 @@ opened the command stops and names it. --without-secrets creates the cluster wit
 --identity takes an age identity file that opens the Secrets sealed to one of the extra recipients
 set in the backup settings. It opens them on this machine, so a new appliance needs no recovery key.`,
 		Example: `  kubehenge cluster create web --class talos --workers 2
+  kubehenge cluster create web --class talos --namespace team-a
   kubehenge cluster create -f web.yaml
   kubehenge cluster create -f - --host-outage-grace-minutes 60 < web.yaml
   kubehenge cluster create --from web-export.yaml`,
@@ -320,6 +324,7 @@ set in the backup settings. It opens them on this machine, so a new appliance ne
 	create.Flags().StringVar(&f.class, "class", "", "with a NAME, the distribution: talos, kubeadm, rke2 or k3s")
 	create.Flags().StringVar(&f.version, versionFlag, "", "with a NAME, the Kubernetes version")
 	create.Flags().IntVar(&f.workers, "workers", 0, "with a NAME, the number of workers")
+	create.Flags().StringVar(&f.namespace, "namespace", "", "with a NAME, the namespace the cluster goes to: one the interface manages, or a new one, which is made")
 	create.Flags().IntVar(&f.grace, graceFlag, 0, graceHelp())
 	create.Flags().StringVarP(&f.file, "filename", "f", "", "the create request, or - for standard input")
 	create.Flags().StringVar(&f.from, "from", "", "an exported cluster spec, or - for standard input")

@@ -21,6 +21,8 @@ import {
   versionExamples,
   versionLabel,
   maxClusterName,
+  maxNamespaceName,
+  newNamespaceChoice,
   type FieldKey,
   type Form,
 } from "./create-form";
@@ -600,6 +602,7 @@ export function GeneralStep({
   onChooseClass,
   namespaces,
   onChooseNamespace,
+  onTypeNamespace,
   starts,
   onChooseFrom,
   growthWarning,
@@ -612,6 +615,7 @@ export function GeneralStep({
   onChooseClass: (name: string) => void;
   namespaces: string[];
   onChooseNamespace: (namespace: string) => void;
+  onTypeNamespace: (namespace: string) => void;
   /** The clusters a new one may start from, the newest first. */
   starts: Cluster[];
   onChooseFrom: (key: string) => void;
@@ -626,16 +630,33 @@ export function GeneralStep({
   return (
     <>
       <StartFromField from={form.from} starts={starts} onChoose={onChooseFrom} namespaced={namespaces.length > 1} />
-      {namespaces.length > 1 && (
+      {namespaces.length > 0 && (
         <Field label="Namespace">
           {(id) => (
-            <select id={id} value={form.namespace} onChange={(e) => onChooseNamespace(e.target.value)}>
+            <select
+              id={id}
+              value={form.newNamespace ? newNamespaceChoice : form.namespace}
+              onChange={(e) => onChooseNamespace(e.target.value)}
+            >
               {namespaces.map((ns) => (
                 <option key={ns} value={ns}>
                   {ns}
                 </option>
               ))}
+              <option value={newNamespaceChoice}>New namespace</option>
             </select>
+          )}
+        </Field>
+      )}
+      {form.newNamespace && (
+        <Field label="New namespace name" error={shown("namespace")}>
+          {(id) => (
+            <input
+              id={id}
+              value={form.namespace}
+              maxLength={maxNamespaceName}
+              onChange={(e) => onTypeNamespace(e.target.value.trim())}
+            />
           )}
         </Field>
       )}

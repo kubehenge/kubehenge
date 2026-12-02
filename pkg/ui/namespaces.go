@@ -3,13 +3,18 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
 // interfaceConfigMap is where the chart lists the namespaces it gives the interface rights in,
@@ -37,21 +42,93 @@ func namespacesPhrase(m managedNamespaces) string {
 // namespaces reads the namespaces the chart gives the interface rights in. A chart that lists
 // none, or that does not let the interface read the list, gives it rights in Namespace alone.
 func (s *Server) namespaces(ctx context.Context, kube client.Client) (managedNamespaces, error) {
-	own := managedNamespaces{s.Namespace}
+	listed := managedNamespaces{s.Namespace}
 	if kube == nil {
-		return own, nil
+		return listed, nil
 	}
 	cm := &corev1.ConfigMap{}
 	err := kube.Get(ctx, client.ObjectKey{Namespace: s.ClassNamespace, Name: interfaceConfigMap}, cm)
 	switch {
 	case apierrors.IsNotFound(err) || apierrors.IsForbidden(err):
-		return own, nil
 	case err != nil:
 		return nil, fmt.Errorf("reading the namespaces the interface manages: %w", err)
+	default:
+		listed = nil
+		if jerr := json.Unmarshal([]byte(cm.Data[namespacesKey]), &listed); jerr != nil || len(listed) == 0 || slices.Contains(listed, "") {
+			return nil, fmt.Errorf("ConfigMap %s/%s lists no namespaces under %s", s.ClassNamespace, interfaceConfigMap, namespacesKey)
+		}
 	}
-	var listed managedNamespaces
-	if err := json.Unmarshal([]byte(cm.Data[namespacesKey]), &listed); err != nil || len(listed) == 0 || slices.Contains(listed, "") {
-		return nil, fmt.Errorf("ConfigMap %s/%s lists no namespaces under %s", s.ClassNamespace, interfaceConfigMap, namespacesKey)
+	made, err := s.madeNamespaces(ctx, kube)
+	if err != nil {
+		return nil, err
+	}
+	for _, namespace := range made {
+		if !listed.has(namespace) {
+			listed = append(listed, namespace)
+		}
 	}
 	return listed, nil
+}
+
+// madeNamespaces are the namespaces the controller made on request, in the order of their names.
+func (s *Server) madeNamespaces(ctx context.Context, kube client.Client) ([]string, error) {
+	cm := &corev1.ConfigMap{}
+	err := kube.Get(ctx, client.ObjectKey{Namespace: s.ClassNamespace, Name: provisioner.ManagedNamespacesName}, cm)
+	switch {
+	case apierrors.IsNotFound(err) || apierrors.IsForbidden(err):
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("reading the namespaces made for the interface: %w", err)
+	}
+	var made []string
+	for namespace, answer := range cm.Data {
+		if answer == provisioner.NamespaceReady {
+			made = append(made, namespace)
+		}
+	}
+	slices.Sort(made)
+	return made, nil
+}
+
+// How long a request for a namespace waits for the controller's answer, and how often it looks.
+var (
+	namespaceWait = 20 * time.Second
+	namespacePoll = time.Second
+)
+
+// requestNamespace has the controller make namespace for clusters, with the interface's role in it,
+// and waits for it. The name is checked already. A namespace that is made already is no request. The
+// refusal is the controller's own words.
+func (s *Server) requestNamespace(ctx context.Context, kube client.Client, namespace string) error {
+	made, err := s.madeNamespaces(ctx, kube)
+	if err != nil || slices.Contains(made, namespace) {
+		return err
+	}
+	// A refusal the controller gave before is cleared, so that the answer read is the new one.
+	patch, err := json.Marshal(map[string]any{"data": map[string]*string{provisioner.NamespaceRequestPrefix + namespace: new(string), namespace: nil}})
+	if err != nil {
+		return fmt.Errorf("writing the request: %w", err)
+	}
+	cm := &corev1.ConfigMap{Namespace: s.ClassNamespace, Name: provisioner.ManagedNamespacesName}
+	if err := kube.Patch(ctx, cm, client.RawPatch(types.MergePatchType, patch)); err != nil {
+		return fmt.Errorf("asking for namespace %s: %w", namespace, err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, namespaceWait)
+	defer cancel()
+	for {
+		if err := kube.Get(ctx, client.ObjectKeyFromObject(cm), cm); err != nil {
+			return fmt.Errorf("reading the answer for namespace %s: %w", namespace, err)
+		}
+		switch answer := cm.Data[namespace]; {
+		case answer == provisioner.NamespaceReady:
+			return nil
+		case strings.HasPrefix(answer, provisioner.NamespaceRefusedPrefix):
+			return errors.New(strings.TrimPrefix(answer, provisioner.NamespaceRefusedPrefix))
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the controller did not make namespace %s in time", namespace)
+		case <-time.After(namespacePoll):
+		}
+	}
 }

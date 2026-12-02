@@ -237,6 +237,8 @@ export interface Form {
   from: string;
   /** Empty while the interface creates clusters in one namespace only. */
   namespace: string;
+  /** Whether namespace is a new one to make, typed in, rather than one the interface manages. */
+  newNamespace: boolean;
   name: string;
   /** The names of the clusters in the form's namespace, which a new name may not repeat. */
   taken: string[];
@@ -1044,6 +1046,7 @@ export function withSiteDefaults(f: Form, c: ClusterClass | undefined, kept: (k:
 export const newForm = (): Form => ({
   from: "",
   namespace: "",
+  newNamespace: false,
   taken: [],
   name: "",
   className: "",
@@ -1150,7 +1153,43 @@ export const namespaceOf = (f: Form, namespaces: string[]): string => f.namespac
  * namespace only, so the peers chosen in the one it was in are dropped.
  */
 export function withNamespace(f: Form, namespace: string, current = f.namespace): Form {
-  return { ...f, namespace, meshPeers: namespace === current ? f.meshPeers : [] };
+  return {
+    ...f,
+    namespace,
+    newNamespace: false,
+    meshPeers: namespace === current && !f.newNamespace ? f.meshPeers : [],
+  };
+}
+
+/** newNamespaceChoice is the namespace control's choice of a new namespace. No namespace name holds a "+". */
+export const newNamespaceChoice = "+new";
+
+/** maxNamespaceName is the longest name a namespace has. */
+export const maxNamespaceName = 63;
+
+/** chosenNamespace is the namespace the request names: one typed in, or one chosen where there is a choice. */
+export function chosenNamespace(f: Form, namespaces: string[]): string {
+  if (f.newNamespace) {
+    return f.namespace;
+  }
+  return namespaces.length > 1 ? namespaceOf(f, namespaces) : "";
+}
+
+/** withNewNamespace has the cluster go to a new namespace, whose name is typed in. */
+export const withNewNamespace = (f: Form): Form => ({ ...f, namespace: "", newNamespace: true, meshPeers: [] });
+
+// reservedNamespace is a name the interface refuses for a namespace, as the server does.
+const reservedNamespace = /^(?:default|cert-manager|kube-.*|.*-system)$/u;
+
+/** namespaceProblem says what is wrong with the name of a new namespace, if anything. */
+export function namespaceProblem(name: string): string | undefined {
+  if (name === "") {
+    return "Enter a name";
+  }
+  if (!/^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$/u.test(name)) {
+    return "Lowercase letters, digits and dashes, at most 63";
+  }
+  return reservedNamespace.test(name) ? `${name} is reserved. Enter another name.` : undefined;
 }
 
 /** chosenNodeOS is the node OS a form's nodes run: the one chosen, else the class's default. None for Talos. */
@@ -1928,6 +1967,7 @@ export const rancherMinimumCores = 4;
 // FieldKey names a field of the wizard a problem belongs to.
 export type FieldKey =
   | "name"
+  | "namespace"
   | "class"
   | "nodeOS"
   | "version"
@@ -2021,8 +2061,13 @@ function nameProblem(name: string): string | undefined {
 const nameTaken = (form: Form): string | undefined =>
   form.taken.includes(form.name) ? `${form.name} is in use. Enter another name.` : undefined;
 
+function newNamespaceProblems(form: Form): Problems {
+  const problem = form.newNamespace ? namespaceProblem(form.namespace) : undefined;
+  return problem === undefined ? {} : { namespace: problem };
+}
+
 function generalProblems(form: Form, c: ClusterClass | undefined): Problems {
-  const p: Problems = {};
+  const p: Problems = newNamespaceProblems(form);
   const name = nameProblem(form.name) ?? nameTaken(form);
   if (name !== undefined) {
     p.name = name;

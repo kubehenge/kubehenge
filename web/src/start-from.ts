@@ -125,7 +125,10 @@ function machineOf(v: unknown, fallback: Machine): Machine {
  * fromCluster is a new cluster's form set up as c is, keeping the name and namespace already
  * entered, and the version while the distribution stays: its versions are not offered again.
  */
-export function fromCluster(c: Cluster, entered: Pick<Form, "name" | "namespace" | "className" | "version">): Form {
+export function fromCluster(
+  c: Cluster,
+  entered: Pick<Form, "name" | "namespace" | "className" | "version"> & { newNamespace?: boolean },
+): Form {
   const v = c.variables;
   const base = newForm();
   const lb = loadBalancerOf(v["loadBalancer"]);
@@ -137,6 +140,7 @@ export function fromCluster(c: Cluster, entered: Pick<Form, "name" | "namespace"
     from: clusterKey(c),
     name: entered.name,
     namespace: entered.namespace,
+    newNamespace: entered.newNamespace ?? false,
     className: c.class,
     version: c.version,
     nodeOS: c.nodeOS === undefined ? "" : nodeOSKey(c.nodeOS),

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -289,6 +290,42 @@ func TestClusterCommandsTalkToTheInterfaceAsTheToken(t *testing.T) {
 	}
 	if strings.Join(sent, "\n") != strings.Join(want, "\n") {
 		t.Errorf("sent\n%s\nwant\n%s", strings.Join(sent, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestClusterCreateInANamespace(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var sent []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		if len(body) > 0 {
+			sent = append(sent, string(body))
+		}
+		mu.Unlock()
+		if strings.Contains(string(body), "kube-system") {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = io.WriteString(w, `{"error":"namespace: kube-system holds Kubernetes', the providers' or Kubehenge's own objects"}`)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{"namespace":"team-a","name":"web"}`)
+	}))
+	t.Cleanup(srv.Close)
+	out, err := runCluster(t, srv.URL, "dev@pve!ci=secret", "create", "web", "--class", "talos", "--namespace", "team-a")
+	if err != nil || out != "cluster team-a/web created\n" {
+		t.Errorf("create = %q, %v", out, err)
+	}
+	_, err = runCluster(t, srv.URL, "dev@pve!ci=secret", "create", "web", "--class", "talos", "--namespace", "kube-system")
+	if err == nil || !strings.Contains(err.Error(), "kube-system holds Kubernetes'") {
+		t.Errorf("create in kube-system: %v", err)
+	}
+	want := []string{`{"class":"talos","name":"web","namespace":"team-a"}`, `{"class":"talos","name":"web","namespace":"kube-system"}`}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(sent, want) {
+		t.Errorf("sent %q, want %q", sent, want)
 	}
 }
 
@@ -578,12 +615,12 @@ func TestClusterListChecksItsFormatBeforeAsking(t *testing.T) {
 func TestOnlyTheCommandsFindingAClusterTakeANamespace(t *testing.T) {
 	t.Parallel()
 	cmd := newClusterCommand()
-	for _, path := range [][]string{{"get"}, {"kubeconfig"}, {"update"}, {"scale"}, {"delete"}, {"machine", "reboot"}} {
+	for _, path := range [][]string{{"get"}, {"kubeconfig"}, {"update"}, {"scale"}, {"delete"}, {"machine", "reboot"}, {"create"}} {
 		if sub, _, err := cmd.Find(path); err != nil || sub.Flag("namespace") == nil {
 			t.Errorf("%q has no --namespace: %v", path, err)
 		}
 	}
-	for _, path := range [][]string{{"list"}, {"create"}} {
+	for _, path := range [][]string{{"list"}} {
 		if sub, _, err := cmd.Find(path); err != nil || sub.Flag("namespace") != nil {
 			t.Errorf("%q takes --namespace: %v", path, err)
 		}

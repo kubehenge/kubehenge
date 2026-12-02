@@ -1075,7 +1075,8 @@ A role given to a user on a cluster's own pool replaces, as everywhere in Proxmo
 The interface creates and changes clusters in `clusters`, and in the namespaces an administrator adds beside it (`extra_cluster_namespaces`, the chart's `interface.extraNamespaces`).
 
 - The chart gives the interface's account a Role in each to create, change and delete Clusters and to read and write Secrets. It lists them in the ConfigMap `kubehenge-interface` in `kubehenge-system`, which the interface reads.
-- Taking a namespace off the list takes the Role away and keeps the namespace and its clusters. Everywhere else the account reads only.
+- The Role is a ClusterRole, `kubehenge-interface-clusters`, bound by a RoleBinding in each namespace. A create request that names a new namespace is written by the interface into the ConfigMap `kubehenge-namespaces`. The controller makes the namespace and the same RoleBinding, and answers in the ConfigMap, which the interface reads. The interface's account holds no right to make namespaces or to grant roles.
+- Taking a namespace off the list takes the RoleBinding away and keeps the namespace and its clusters. Everywhere else the account reads only.
 - Nothing else is per namespace. The controller, the credentials policy and the health identities work cluster-wide.
 - A cluster's pool already carries its namespace (`<namespace>.<name>`), and the IP pools are made beside each cluster.
 - The ClusterClasses are referenced from `kubehenge-system`.
