@@ -343,6 +343,12 @@ func TestGivingUpOnACMEShowsOneNotification(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "the order to end", func() bool { return m.View().State == "issued" })
+	// The manager marks the certificate delivered once it is served, which would overwrite the
+	// state written below.
+	waitFor(t, "the certificate to be delivered", func() bool {
+		b, err := os.ReadFile(filepath.Join(c.dir, "acme-state.json"))
+		return err == nil && strings.Contains(string(b), `"delivered":true`)
+	})
 	st := `{"error":"the server refused","givenUp":true}`
 	if err := os.WriteFile(filepath.Join(c.dir, "acme-state.json"), []byte(st), 0o600); err != nil {
 		t.Fatal(err)

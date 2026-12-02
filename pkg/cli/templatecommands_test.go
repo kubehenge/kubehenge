@@ -424,7 +424,7 @@ func TestNodeOSFlag(t *testing.T) {
 
 func TestBuildUsersNeedsTheManagementCluster(t *testing.T) {
 	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "missing"))
-	if _, err := buildUsers(t.Context(), "", refreshNamespace, nil, nil); err == nil || !strings.Contains(err.Error(), "no kubeconfig for the management cluster") {
+	if _, err := buildUsers(t.Context(), "", refreshNamespace, nil, nil); err == nil || !strings.Contains(err.Error(), "set KUBECONFIG to the management cluster's kubeconfig") {
 		t.Errorf("buildUsers gave %v", err)
 	}
 }

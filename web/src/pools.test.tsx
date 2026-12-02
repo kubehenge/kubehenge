@@ -328,7 +328,7 @@ describe("the pools", () => {
   });
 
   it("refuse control-plane as a new pool's name", () => {
-    expect(poolNameProblem(web, "control-plane")).toMatch(/control plane/u);
+    expect(poolNameProblem(web, "control-plane")).toBe("Pool name control-plane is taken.");
   });
 
   it("show the cluster's labels a new pool takes, and refuse more workers than addresses", async () => {
