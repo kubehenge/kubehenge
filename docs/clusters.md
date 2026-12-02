@@ -2069,6 +2069,7 @@ Cluster creators can choose among more namespaces than `clusters`, such as one p
   - The controller makes it and gives the interface its rights there, as in the listed ones. The same checks apply to every way of asking: a namespace name, and none of `default`, `cert-manager`, `kube-*` or `*-system`, nor the namespace of Kubehenge itself. A namespace that exists already and was not made this way is refused.
   - With kubectl or GitOps, make the namespace yourself and an administrator names it in `extra_cluster_namespaces`. Clusters made there are not shown with the interface's rights until then.
   - A namespace stays, empty, if the create that asked for it then fails.
+  - Where the [Headlamp sign-in](install-settings.md#headlamp-sign-in) is on, the shared Headlamp signs users in to a namespace made this way as it does to a listed one.
   - One taken off the list keeps its clusters.
   - The interface then shows them read-only, and they are changed with kubectl.
 - Cluster Mesh links clusters of one namespace only.

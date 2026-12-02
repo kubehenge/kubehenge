@@ -493,6 +493,35 @@ func TestHeadlampIdentities(t *testing.T) {
 
 // checkHeadlampAccess checks the Headlamp identities in the workload cluster: the admin account
 // bound to cluster-admin, the issuer to making its tokens alone, neither token mounted into pods.
+// A namespace the controller made counts as one of the interface's for the sign-in, and one it did
+// not make does not.
+func TestHeadlampIdentitiesInMadeNamespace(t *testing.T) {
+	t.Parallel()
+	clock := time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)
+	c := initialised(storageCluster())
+	f := newIdentities(t, c, &clock)
+	w := f.w
+	w.Reader = f.kube
+	w.HeadlampNamespaces = []string{"elsewhere"}
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: c.Namespace}}
+	if err := f.kube.Create(context.Background(), ns); err != nil {
+		t.Fatal(err)
+	}
+	reconcileIdentities(t, w, c)
+	if got := secretsBeside(t, f.kube, c, IdentityHeadlampIssuer); len(got) != 0 {
+		t.Fatal("the issuer's token in a namespace the controller did not make")
+	}
+	ns.Labels = map[string]string{InterfaceNamespaceLabel: trueText}
+	if err := f.kube.Update(context.Background(), ns); err != nil {
+		t.Fatal(err)
+	}
+	reconcileIdentities(t, w, c)
+	if got := secretsBeside(t, f.kube, c, IdentityHeadlampIssuer); len(got) != 1 {
+		t.Fatal("no issuer's token in a namespace the controller made")
+	}
+	checkHeadlampAccess(t, f.workload)
+}
+
 func checkHeadlampAccess(t *testing.T, workload client.Client) {
 	t.Helper()
 	ctx := context.Background()

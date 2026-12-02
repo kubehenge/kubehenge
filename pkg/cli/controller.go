@@ -809,7 +809,7 @@ func (o *controllerOptions) setUpControllers(mgr manager.Manager, registrar *pro
 		return fmt.Errorf("the kubelet serving certificates: %w", err)
 	}
 	identities := &provisioner.WorkloadIdentities{
-		Client: mgr.GetClient(), ClassNamespace: o.r.ClassNamespace, MountNamespace: o.autoscaler.Namespace, Remotes: registrar.Remotes,
+		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), ClassNamespace: o.r.ClassNamespace, MountNamespace: o.autoscaler.Namespace, Remotes: registrar.Remotes,
 		HeadlampNamespaces: o.headlampSignIn,
 	}
 	if err := identities.SetupWithManager(mgr); err != nil {

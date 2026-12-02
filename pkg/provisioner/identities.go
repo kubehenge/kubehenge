@@ -269,9 +269,20 @@ func autoscalesBeside(_ *WorkloadIdentities, cluster *clusterv1.Cluster) (bool, 
 }
 
 // signsInToHeadlamp says whether the shared Headlamp signs people in to the cluster: one of the
-// interface's, with the sign-in on.
+// interface's, with the sign-in on. The namespaces the controller made for new clusters count as the
+// interface's, as the listed ones do.
 func signsInToHeadlamp(w *WorkloadIdentities, cluster *clusterv1.Cluster) (bool, error) {
-	return slices.Contains(w.HeadlampNamespaces, cluster.Namespace), nil
+	if slices.Contains(w.HeadlampNamespaces, cluster.Namespace) {
+		return true, nil
+	}
+	if len(w.HeadlampNamespaces) == 0 || w.Reader == nil {
+		return false, nil
+	}
+	ns := &corev1.Namespace{}
+	if err := w.Reader.Get(context.Background(), client.ObjectKey{Name: cluster.Namespace}, ns); err != nil {
+		return false, client.IgnoreNotFound(err)
+	}
+	return ns.Labels[InterfaceNamespaceLabel] == trueText, nil
 }
 
 // WorkloadIdentities keeps the identities in every workload cluster that wants them, and
@@ -279,7 +290,9 @@ func signsInToHeadlamp(w *WorkloadIdentities, cluster *clusterv1.Cluster) (bool,
 // the autoscalers mount. A token is made only with the TokenRequest API, never stored in the
 // workload cluster, and lasts an hour.
 type WorkloadIdentities struct {
-	Client         client.Client
+	Client client.Client
+	// Reader reads a cluster's namespace past the cache.
+	Reader         client.Reader
 	ClassNamespace string
 	// MountNamespace holds the Secrets of the mounted identities, beside the pods that mount them:
 	// the autoscalers' namespace.
@@ -287,7 +300,7 @@ type WorkloadIdentities struct {
 	// Remotes reaches the workload clusters.
 	Remotes *Remotes
 	// HeadlampNamespaces are the interface's namespaces, whose clusters the shared Headlamp signs
-	// people in to with IdentityHeadlampIssuer. With none, it signs nobody in, and the identity is
+	// people in to with IdentityHeadlampIssuer, with the namespaces the controller made. With none, it signs nobody in, and the identity is
 	// taken out of every cluster that has it.
 	HeadlampNamespaces []string
 
