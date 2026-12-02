@@ -4338,7 +4338,7 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 /* Each address has its node's number beside it, since the field's label names only the first. */
 .address-row {
   display: grid;
-  grid-template-columns: 5ch 1fr;
+  grid-template-columns: 7ch 1fr;
   gap: 8px;
   align-items: center;
 }
@@ -5040,4 +5040,55 @@ div.check-row > .check + .info-toggle + .info-text {
   margin-inline-start: 8px;
   font-size: 13px;
   font-weight: 600;
+}
+
+/* The run's note and log sit inside the card's padding. */
+.run-note {
+  margin-block: 0;
+  padding-block-end: 0;
+}
+
+/* stylelint-disable no-descending-specificity -- scoped to the log box, so order against the generic rules does not matter */
+details.progress-log {
+  display: block;
+  padding: 12px 16px;
+}
+
+details.progress-log > summary {
+  margin-inline-start: 0;
+}
+
+details.progress-log > .muted {
+  margin-block: 8px 0;
+}
+
+details.progress-log > .actions {
+  justify-content: flex-start;
+  margin-block-start: 8px;
+}
+
+details.progress-log > .log {
+  margin: 8px 0 0;
+}
+
+/* A failed run's log, inside its box. */
+.failure .detail-text .log {
+  margin: 8px 0 0;
+}
+
+.failure .detail-text .actions {
+  justify-content: flex-start;
+  margin-block-start: 8px;
+}
+
+/* stylelint-enable no-descending-specificity */
+
+.address-row > span {
+  white-space: nowrap;
+}
+
+/* Warnings in the review, a box above the button that creates. */
+ul.findings-warnings {
+  margin-block: 16px 0;
+  list-style: none;
 }

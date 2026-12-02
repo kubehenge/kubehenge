@@ -1240,6 +1240,7 @@ const running = (s: SetupStatus): s is SetupStatus & { job: Job } =>
 export function Setup({ onReady }: { onReady?: () => void }): JSX.Element {
   const read = usePoll(api.setupStatus, (s) => (s && running(s) ? pollRunning : pollIdle));
   const { data: status, error, reload } = read;
+  const [editing, setEditing] = useState(false);
   const ready = status?.ready;
   useEffect(() => {
     if (ready === true) {
@@ -1270,22 +1271,54 @@ export function Setup({ onReady }: { onReady?: () => void }): JSX.Element {
   if (running(status)) {
     return <Progress job={status.job} />;
   }
+  const reloaded = (): void => {
+    void reload();
+  };
+  // A first run that failed shows the failure with the way on, not the wizard from its start.
+  if (!editing && status.settings !== undefined && status.job?.state === "failed" && !status.job.stale) {
+    return <FailedSetup status={status} saved={status.settings} onEdit={() => setEditing(true)} onStarted={reloaded} />;
+  }
+  return <SetupWizard status={status} onStarted={reloaded} />;
+}
+
+// FailedSetup is the first run after it failed: Retry runs the saved settings again, Edit settings
+// goes back to the wizard.
+function FailedSetup({
+  status,
+  saved,
+  onEdit,
+  onStarted,
+}: {
+  status: SetupStatus;
+  saved: ManagementSettings;
+  onEdit: () => void;
+  onStarted: () => void;
+}): JSX.Element {
+  const [retrying, setRetrying] = useState(false);
   return (
-    <>
-      <SetupWizard
-        status={status}
-        onStarted={() => {
-          void reload();
-        }}
-      />
-      {status.settings === undefined && (
-        <ImportBox
-          onImported={() => {
-            void reload();
-          }}
+    <section className="panel">
+      <div className="toolbar">
+        <h2>Set up Kubehenge</h2>
+      </div>
+      <div className="pad">
+        <LastRun
+          status={status}
+          manage={false}
+          onTakenOver={onStarted}
+          onRetry={() => setRetrying(true)}
+          onEdit={onEdit}
+        />
+      </div>
+      {retrying && (
+        <ApplyDialog
+          title="Retry setup"
+          action="Retry"
+          settings={saved}
+          onClose={() => setRetrying(false)}
+          onStarted={onStarted}
         />
       )}
-    </>
+    </section>
   );
 }
 
@@ -1342,10 +1375,12 @@ function FailedRun({
   job,
   when,
   onRetry,
+  onEdit,
 }: {
   job: Job;
   when: string;
   onRetry?: (() => void) | undefined;
+  onEdit?: (() => void) | undefined;
 }): JSX.Element {
   const log = job.log ?? [];
   return (
@@ -1358,13 +1393,22 @@ function FailedRun({
             Retry
           </button>
         )}
+        {onEdit !== undefined && (
+          <button type="button" onClick={onEdit}>
+            Edit settings
+          </button>
+        )}
       </div>
       {job.automatic === true && <p>It retries at the next upgrade hour.</p>}
-      {filled(job.error) && <p>{job.error}</p>}
-      {log.length > 0 && (
+      {(filled(job.error) || log.length > 0) && (
         <Detail>
-          <LogActions job={job} />
-          <pre className="log">{log.slice(-logLines).join("\n")}</pre>
+          {filled(job.error) && <p>{job.error}</p>}
+          {log.length > 0 && (
+            <>
+              <LogActions job={job} />
+              <pre className="log">{log.slice(-logLines).join("\n")}</pre>
+            </>
+          )}
         </Detail>
       )}
     </div>
@@ -1376,11 +1420,13 @@ function LastRun({
   manage,
   onTakenOver,
   onRetry,
+  onEdit,
 }: {
   status: SetupStatus;
   manage: boolean;
   onTakenOver: () => void;
   onRetry?: () => void;
+  onEdit?: () => void;
 }) {
   const { job } = status;
   if (!job) {
@@ -1413,7 +1459,7 @@ function LastRun({
           <TakeOver stale={job.stale} onDone={onTakenOver} />
         </div>
       )}
-      {job.state === "failed" && !job.stale && <FailedRun job={job} when={when} onRetry={onRetry} />}
+      {job.state === "failed" && !job.stale && <FailedRun job={job} when={when} onRetry={onRetry} onEdit={onEdit} />}
     </>
   );
 }
@@ -1468,12 +1514,6 @@ function chartMirrorsSummary(s: ManagementSettings): string {
   return mirrors ? formatChartMirrors(mirrors).split("\n").join(", ") : "None";
 }
 
-// basicRows are what the management cluster's placement, addresses and storage come to, as the summary
-// and the first run's review show them.
-function basicRows(s: ManagementSettings): [string, string][] {
-  return [...placementRows(s), ...networkRows(s)];
-}
-
 function placementRows(s: ManagementSettings): [string, string][] {
   return [
     ["Proxmox VE nodes", s.nodes.join(", ")],
@@ -1497,14 +1537,20 @@ const noneOr = (items: string[] | undefined): string => (items && items.length >
 function summaryGroups(s: ManagementSettings, applied: string | undefined): [string, [string, ReactNode][]][] {
   // The groups of the setup form, so that a saved setting is found where it is changed.
   const groups: [string, [string, ReactNode][]][] = [
-    ["Placement", [...placementRows(s), ["Time zone", s.timeZone ?? "UTC"]]],
+    ["Placement", placementRows(s)],
     [
       "Network",
       [
         ...networkRows(s),
+        ["Time zone", s.timeZone ?? "UTC"],
         ["MTU", s.mtu !== undefined && s.mtu > 0 ? String(s.mtu) : "Bridge's"],
         ["Search domains", searchDomainsOf(s)],
         ["Time servers", timeServersOf(s)],
+        ["VM ID range", s.workloadVMIDRange ? vmIDRangeText(vmIDRangeOf(s.workloadVMIDRange), "") : "Next free ID"],
+        ["Registry mirrors", s.registryMirrors ? formatMirrors(s.registryMirrors).split("\n").join(", ") : "None"],
+        ["Chart mirrors", chartMirrorsSummary(s)],
+        ["Release mirror", releaseMirrorSummary(s)],
+        ["Site CA", filled(s.siteCA ?? "") ? "Set" : "None"],
         ["Proxy", proxySummary(s.proxy)],
         ["Pod ranges", s.podSubnets?.join(", ") ?? "Automatic"],
         ["Service ranges", s.serviceSubnets?.join(", ") ?? "Automatic"],
@@ -1515,12 +1561,7 @@ function summaryGroups(s: ManagementSettings, applied: string | undefined): [str
       [
         ["Cluster storages", s.workloadDatastores.join(", ")],
         ["Cluster bridges", s.workloadBridges.join(", ")],
-        ["VM ID range", s.workloadVMIDRange ? vmIDRangeText(vmIDRangeOf(s.workloadVMIDRange), "") : "Next free ID"],
         ["Template refresh", refreshSummary(s)],
-        ["Registry mirrors", s.registryMirrors ? formatMirrors(s.registryMirrors).split("\n").join(", ") : "None"],
-        ["Chart mirrors", chartMirrorsSummary(s)],
-        ["Release mirror", releaseMirrorSummary(s)],
-        ["Site CA", filled(s.siteCA ?? "") ? "Set" : "None"],
       ],
     ],
     [
@@ -1543,6 +1584,55 @@ function summaryGroups(s: ManagementSettings, applied: string | undefined): [str
     groups[0]?.[1].unshift(["Version", `Kubehenge ${applied}`]);
   }
   return groups;
+}
+
+// SummaryGroups lists settings under the setup form's groups, a definition list each.
+function SummaryGroups({ groups }: { groups: [string, [string, ReactNode][]][] }): JSX.Element {
+  return (
+    <>
+      {groups.map(([group, rows]) => (
+        <Fragment key={group}>
+          <h4>{group}</h4>
+          <dl className="summary">
+            {rows.map(([k, v]) => (
+              <Fragment key={k}>
+                <dt>{k}</dt>
+                <dd>{v}</dd>
+              </Fragment>
+            ))}
+          </dl>
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+// ReviewSettings is the first run's last step: every step's settings, grouped by step. What still
+// has the default stays behind a disclosure.
+function ReviewSettings({ settings: s }: { settings: ManagementSettings }): JSX.Element {
+  const base = settings(formOf());
+  const defaults = new Map(
+    summaryGroups(base, undefined).flatMap(([group, rows]) =>
+      rows.map(([k, v]): [string, ReactNode] => [`${group}/${k}`, v]),
+    ),
+  );
+  const chosen: [string, [string, ReactNode][]][] = [];
+  const unchanged: [string, [string, ReactNode][]][] = [];
+  for (const [group, rows] of summaryGroups(s, undefined)) {
+    const own = (changed: boolean): [string, ReactNode][] =>
+      rows.filter(([k, v]) => (v !== defaults.get(`${group}/${k}`)) === changed);
+    chosen.push([group, own(true)]);
+    unchanged.push([group, own(false)]);
+  }
+  return (
+    <>
+      <SummaryGroups groups={chosen.filter(([, rows]) => rows.length > 0)} />
+      <details className="detail settings-fold">
+        <summary>Defaults</summary>
+        <SummaryGroups groups={unchanged.filter(([, rows]) => rows.length > 0)} />
+      </details>
+    </>
+  );
 }
 
 function ManagedSummary({
@@ -1590,19 +1680,7 @@ function ManagedSummary({
         </div>
         <details className="detail settings-fold">
           <summary>All settings</summary>
-          {groups.map(([group, rows]) => (
-            <Fragment key={group}>
-              <h4>{group}</h4>
-              <dl className="summary">
-                {rows.map(([k, v]) => (
-                  <Fragment key={k}>
-                    <dt>{k}</dt>
-                    <dd>{v}</dd>
-                  </Fragment>
-                ))}
-              </dl>
-            </Fragment>
-          ))}
+          <SummaryGroups groups={groups} />
         </details>
       </div>
       {applying && (
@@ -1812,12 +1890,12 @@ function Progress({ job }: { job: Job }): JSX.Element {
         </span>
         <CancelRun job={job} />
       </div>
-      <p className="pad muted">Takes 10 to 20 minutes and keeps running if you close the page.</p>
+      <p className="pad muted run-note">Takes 10 to 20 minutes and keeps running if you close the page.</p>
       <div className="pad" aria-live="polite">
         <RunStages label="Steps" stages={(job.stages ?? []).map((s) => stageOf(s))} />
         {(job.stages ?? []).length === 0 && <p className="muted">Starting…</p>}
       </div>
-      <details className="detail pad">
+      <details className="detail progress-log">
         <summary>Log</summary>
         {job.lines !== undefined && (
           <p className="muted">
@@ -1959,23 +2037,16 @@ function WorkloadChoices({
 }
 
 function HAChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
-  const hint = useId();
   return (
     <fieldset className="group">
       <legend>Proxmox VE HA</legend>
       <label className="check">
-        <input
-          type="checkbox"
-          checked={form.proxmoxHA}
-          aria-describedby={hint}
-          onChange={(e) => set("proxmoxHA", e.target.checked)}
-        />{" "}
-        Spread control-plane VMs
+        <input type="checkbox" checked={form.proxmoxHA} onChange={(e) => set("proxmoxHA", e.target.checked)} /> Spread
+        control-plane VMs
       </label>
-      <Info about="Proxmox VE HA">Needs shared storage. VMs restart on another node if theirs fails.</Info>
-      <p className="hint" id={hint}>
-        Needs Sys.Console on /, root on every node.
-      </p>
+      <Info about="Proxmox VE HA">
+        Needs shared storage and Sys.Console on /. VMs restart on another node if theirs fails.
+      </Info>
     </fieldset>
   );
 }
@@ -2453,8 +2524,24 @@ export function withRoots(siteCA: string, roots: string[]): string {
   return `${[have, ...added].filter((r) => r !== "").join("\n")}\n`;
 }
 
-// SiteFields are what a proxied or offline site fills first: the site's CA and time zone, the mirrors
-// and the proxy.
+// Optional keeps the fields most sites leave empty behind one disclosure. It opens while one of them
+// holds a value or an error, and stays open once the reader has opened it.
+function Optional({ used, children }: { used: boolean; children: ReactNode }): JSX.Element {
+  const [opened, setOpened] = useState(false);
+  return (
+    <details className="advanced" open={opened || used} onToggle={(e) => setOpened(e.currentTarget.open)}>
+      <summary>Optional</summary>
+      {children}
+    </details>
+  );
+}
+
+// anyUsed tells whether any of the fields has a value or shows a problem.
+const anyUsed = (values: string[], shown: FieldsProps["shown"], keys: SetupField[]): boolean =>
+  values.some((v) => v.trim() !== "") || keys.some((k) => shown(k) !== undefined);
+
+// SiteFields are what a proxied or offline site fills first: the site's time zone and CA, the mirrors
+// and the proxy. Each group keeps what most sites leave empty under Optional.
 export function SiteFields({
   form,
   set,
@@ -2464,122 +2551,165 @@ export function SiteFields({
 }: FieldsProps & { siteRoots?: MissingRoot[]; places?: SitePlace[] | undefined }): JSX.Element {
   return (
     <>
-      <Field
-        label="Registry mirrors"
-        hint="One per line, like ghcr.io=https://mirror.example:5000"
-        error={shown("mirrors")}
-      >
-        {(id) => <textarea id={id} rows={2} value={form.mirrors} onChange={(e) => set("mirrors", e.target.value)} />}
-      </Field>
-      <Field
-        label="Chart mirrors"
-        hint="One per line, like ghcr.io=oci://mirror.example/ghcr"
-        info="Registry mirrors do not cover charts. Use oci:// for OCI charts and https:// for chart repositories."
-        error={shown("chartMirrors")}
-      >
-        {(id) => (
-          <textarea id={id} rows={2} value={form.chartMirrors} onChange={(e) => set("chartMirrors", e.target.value)} />
-        )}
-      </Field>
-      <Field
-        label="Chart mirror certificate"
-        hint="PEM, for a mirror with its own authority"
-        error={shown("chartMirrorCA")}
-      >
-        {(id) => (
-          <textarea
-            id={id}
-            rows={3}
-            value={form.chartMirrorCA}
-            onChange={(e) => set("chartMirrorCA", e.target.value)}
-          />
-        )}
-      </Field>
-      <Field
-        label="Site CA"
-        hint={
-          <>
-            PEM, root only.
-            <SiteCARollNote siteCA={form.siteCA} />
-            {siteRoots?.map((root) => (
-              <button key={root.pem} type="button" onClick={() => set("siteCA", withRoots(form.siteCA, [root.pem]))}>
-                Add {root.name}
-              </button>
-            ))}
-          </>
-        }
-        info="Trusted wherever no other CA is set, management cluster included. Proxmox VE does not use it."
-        error={shown("siteCA")}
-      >
-        {(id) => <textarea id={id} rows={3} value={form.siteCA} onChange={(e) => set("siteCA", e.target.value)} />}
-      </Field>
-      {places && places.length > 0 && (
-        <ul className="muted" aria-label="Site CA in force">
-          {places.map((p) => (
-            <li key={p.place}>
-              {p.place}: {p.state}
-            </li>
-          ))}
-        </ul>
-      )}
-      <Field
-        label="Time zone"
-        info="New clusters take their snapshot, backup and upgrade times in this zone. A cluster's own zone wins."
-        error={shown("timeZone")}
-      >
-        {(id) => <input id={id} value={form.timeZone} onChange={(e) => set("timeZone", e.target.value)} />}
-      </Field>
-      <Field
-        label="VM ID range"
-        hint="Like 100000-100999"
-        info="VM IDs for new clusters and VM templates. Keep the range clear of the management VMs, 10000 to 99998 by default."
-        error={shown("vmIDRange")}
-      >
-        {(id) => <input id={id} value={form.vmIDRange} onChange={(e) => set("vmIDRange", e.target.value)} />}
-      </Field>
-      <Field
-        label="Release mirror"
-        hint="Like https://mirror.example/github"
-        info="RKE2 and k3s nodes download releases from it instead of GitHub. It must copy GitHub's paths."
-        error={shown("releaseMirror")}
-      >
-        {(id) => <input id={id} value={form.releaseMirror} onChange={(e) => set("releaseMirror", e.target.value)} />}
-      </Field>
-      <Field
-        label="Release mirror certificate"
-        hint="PEM, for a mirror with its own authority"
-        error={shown("releaseMirrorCA")}
-      >
-        {(id) => (
-          <textarea
-            id={id}
-            rows={3}
-            value={form.releaseMirrorCA}
-            onChange={(e) => set("releaseMirrorCA", e.target.value)}
-          />
-        )}
-      </Field>
-      <Field label="Proxy address" hint="Like http://proxy.example:3128" error={shown("proxyURL")}>
-        {(id) => <input id={id} value={form.proxyURL} onChange={(e) => set("proxyURL", e.target.value)} />}
-      </Field>
-      <Field label="Proxy user" error={shown("proxyUser")}>
-        {(id) => (
-          <input id={id} autoComplete="off" value={form.proxyUser} onChange={(e) => set("proxyUser", e.target.value)} />
-        )}
-      </Field>
-      <ProxyPassword form={form} set={set} shown={shown} />
-      <Field
-        label="Proxy exceptions"
-        hint="Kubehenge adds Proxmox VE, node networks and cluster ranges."
-        error={shown("proxyExceptions")}
-      >
-        {(id) => (
-          <input id={id} value={form.proxyExceptions} onChange={(e) => set("proxyExceptions", e.target.value)} />
-        )}
-      </Field>
-      <Field label="Proxy certificate" hint="PEM, for a proxy that re-signs TLS" error={shown("proxyCA")}>
-        {(id) => <textarea id={id} rows={3} value={form.proxyCA} onChange={(e) => set("proxyCA", e.target.value)} />}
-      </Field>
+      <fieldset className="group">
+        <legend>Site</legend>
+        <Field
+          label="Time zone"
+          info="New clusters take their snapshot, backup and upgrade times in this zone. A cluster's own zone wins."
+          error={shown("timeZone")}
+        >
+          {(id) => <input id={id} value={form.timeZone} onChange={(e) => set("timeZone", e.target.value)} />}
+        </Field>
+        <Field
+          label="VM ID range"
+          hint="Like 100000-100999"
+          info="VM IDs for new clusters and VM templates. Keep the range clear of the management VMs, 10000 to 99998 by default."
+          error={shown("vmIDRange")}
+        >
+          {(id) => <input id={id} value={form.vmIDRange} onChange={(e) => set("vmIDRange", e.target.value)} />}
+        </Field>
+        <Optional used={anyUsed([form.siteCA], shown, ["siteCA"]) || (siteRoots?.length ?? 0) > 0}>
+          <Field
+            label="Site CA"
+            hint={
+              <>
+                PEM, root only.
+                <SiteCARollNote siteCA={form.siteCA} />
+                {siteRoots?.map((root) => (
+                  <button
+                    key={root.pem}
+                    type="button"
+                    onClick={() => set("siteCA", withRoots(form.siteCA, [root.pem]))}
+                  >
+                    Add {root.name}
+                  </button>
+                ))}
+              </>
+            }
+            info="Trusted wherever no other CA is set, management cluster included. Proxmox VE does not use it."
+            error={shown("siteCA")}
+          >
+            {(id) => <textarea id={id} rows={3} value={form.siteCA} onChange={(e) => set("siteCA", e.target.value)} />}
+          </Field>
+          {places && places.length > 0 && (
+            <ul className="muted" aria-label="Site CA in force">
+              {places.map((p) => (
+                <li key={p.place}>
+                  {p.place}: {p.state}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Optional>
+      </fieldset>
+      <fieldset className="group">
+        <legend>Mirrors</legend>
+        <Optional
+          used={anyUsed(
+            [form.mirrors, form.chartMirrors, form.chartMirrorCA, form.releaseMirror, form.releaseMirrorCA],
+            shown,
+            ["mirrors", "chartMirrors", "chartMirrorCA", "releaseMirror", "releaseMirrorCA"],
+          )}
+        >
+          <Field
+            label="Registry mirrors"
+            hint="One per line, like ghcr.io=https://mirror.example:5000"
+            error={shown("mirrors")}
+          >
+            {(id) => (
+              <textarea id={id} rows={2} value={form.mirrors} onChange={(e) => set("mirrors", e.target.value)} />
+            )}
+          </Field>
+          <Field
+            label="Chart mirrors"
+            hint="One per line, like ghcr.io=oci://mirror.example/ghcr"
+            info="Registry mirrors do not cover charts. Use oci:// for OCI charts and https:// for chart repositories."
+            error={shown("chartMirrors")}
+          >
+            {(id) => (
+              <textarea
+                id={id}
+                rows={2}
+                value={form.chartMirrors}
+                onChange={(e) => set("chartMirrors", e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label="Chart mirror certificate" hint="PEM" error={shown("chartMirrorCA")}>
+            {(id) => (
+              <textarea
+                id={id}
+                rows={3}
+                value={form.chartMirrorCA}
+                onChange={(e) => set("chartMirrorCA", e.target.value)}
+              />
+            )}
+          </Field>
+          <Field
+            label="Release mirror"
+            hint="Like https://mirror.example/github"
+            info="RKE2 and k3s nodes download releases from it instead of GitHub. It must copy GitHub's paths."
+            error={shown("releaseMirror")}
+          >
+            {(id) => (
+              <input id={id} value={form.releaseMirror} onChange={(e) => set("releaseMirror", e.target.value)} />
+            )}
+          </Field>
+          <Field label="Release mirror certificate" error={shown("releaseMirrorCA")}>
+            {(id) => (
+              <textarea
+                id={id}
+                rows={3}
+                value={form.releaseMirrorCA}
+                onChange={(e) => set("releaseMirrorCA", e.target.value)}
+              />
+            )}
+          </Field>
+        </Optional>
+      </fieldset>
+      <fieldset className="group">
+        <legend>Proxy</legend>
+        <Optional
+          used={
+            anyUsed([form.proxyURL, form.proxyUser, form.proxyPassword, form.proxyExceptions, form.proxyCA], shown, [
+              "proxyURL",
+              "proxyUser",
+              "proxyPassword",
+              "proxyExceptions",
+              "proxyCA",
+            ]) || form.proxyPasswordSaved
+          }
+        >
+          <Field label="Proxy address" hint="Like http://proxy.example:3128" error={shown("proxyURL")}>
+            {(id) => <input id={id} value={form.proxyURL} onChange={(e) => set("proxyURL", e.target.value)} />}
+          </Field>
+          <Field label="Proxy user" error={shown("proxyUser")}>
+            {(id) => (
+              <input
+                id={id}
+                autoComplete="off"
+                value={form.proxyUser}
+                onChange={(e) => set("proxyUser", e.target.value)}
+              />
+            )}
+          </Field>
+          <ProxyPassword form={form} set={set} shown={shown} />
+          <Field
+            label="Proxy exceptions"
+            hint="Kubehenge adds Proxmox VE, node networks and cluster ranges."
+            error={shown("proxyExceptions")}
+          >
+            {(id) => (
+              <input id={id} value={form.proxyExceptions} onChange={(e) => set("proxyExceptions", e.target.value)} />
+            )}
+          </Field>
+          <Field label="Proxy certificate" error={shown("proxyCA")}>
+            {(id) => (
+              <textarea id={id} rows={3} value={form.proxyCA} onChange={(e) => set("proxyCA", e.target.value)} />
+            )}
+          </Field>
+        </Optional>
+      </fieldset>
     </>
   );
 }
@@ -2636,17 +2766,20 @@ export function AdvancedFields({
 // requires, or one made before the appliance kept the state's key.
 function PassphraseFields({ form, set, shown }: FieldsProps): JSX.Element {
   return (
-    <Field label="State passphrase" error={shown("passphrase")}>
-      {(id) => (
-        <input
-          id={id}
-          type="password"
-          autoComplete="current-password"
-          value={form.passphrase}
-          onChange={(e) => set("passphrase", e.target.value)}
-        />
-      )}
-    </Field>
+    <>
+      <Field label="State passphrase" hint={`At least ${minPassphrase} characters.`} error={shown("passphrase")}>
+        {(id) => (
+          <input
+            id={id}
+            type="password"
+            autoComplete="current-password"
+            value={form.passphrase}
+            onChange={(e) => set("passphrase", e.target.value)}
+          />
+        )}
+      </Field>
+      <p className="muted">Lost, it cannot be recovered. Keep it in a password manager.</p>
+    </>
   );
 }
 
@@ -2678,6 +2811,23 @@ function refreshZoneProblem(f: SetupForm, nodeZone: string, status: SetupStatus)
   const saved = status.settings?.templateRefresh?.timeZone ?? "";
   const known = !f.refresh || [nodeZone, saved, ...timeZones("")].includes(f.refreshTimeZone.trim());
   return known ? {} : { refreshTimeZone: "Choose a time zone from the list." };
+}
+
+// Restore belongs to the first step of a first run, before anything has been saved.
+function RestoreOffer({
+  stepped,
+  step,
+  status,
+  onImported,
+}: {
+  stepped: boolean;
+  step: SetupStep;
+  status: SetupStatus;
+  onImported: () => void;
+}): ReactNode {
+  return stepped && step === "Placement" && status.settings === undefined ? (
+    <ImportBox onImported={onImported} />
+  ) : null;
 }
 
 function SetupWizard({
@@ -2914,7 +3064,7 @@ function SetupWizard({
     dnsOutside: outsideDNS,
     clusterStorages,
     clusterBridges,
-    attempted: attempted.size > 0,
+    attempted: attempted.has("Services"),
     advancedOpen,
     rangeWarnings: rangeWarningsOf(findings),
     storageFaults: {
@@ -2923,7 +3073,7 @@ function SetupWizard({
       bootstrapDatastore: storageFaultsOf(findings, effective.bootstrapDatastore, "iso"),
     },
     sharedNodes: sharedNodesOf(findings),
-    review: basicRows(settings(effective)),
+    review: settings(effective),
     siteRoots: findings?.missingRoots ?? [],
     sitePlaces: status.siteCAPlaces,
     handleAdvanced: setAdvancedOpen,
@@ -2933,117 +3083,121 @@ function SetupWizard({
   });
 
   return (
-    <section className="panel" aria-labelledby={headingId}>
-      {/* On the Administration page it is one section among others, headed as they are. */}
-      {!manage && (
-        <div className="toolbar">
-          <h2 id={headingId}>Set up Kubehenge</h2>
-        </div>
-      )}
-      {/* A form, so that password managers offer to keep the new passphrase. */}
-      <form
-        className={manage ? "box" : "wizard"}
-        ref={wizardRef}
-        noValidate
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit();
-        }}
-      >
-        {manage && <h3 id={headingId}>Management cluster</h3>}
-        <LastRun status={status} manage={manage} onTakenOver={onStarted} />
-        {stepped ? (
-          <>
-            <nav ref={stepsRef} className="wizard-steps" aria-label="Steps">
-              {setupSteps.map((s, i) => (
-                <button
-                  key={s}
-                  type="button"
-                  className={s === step ? "tab active" : "tab"}
-                  aria-current={s === step ? "step" : undefined}
-                  disabled={i > index && setupSteps.slice(0, i).some((p) => problemsIn(p))}
-                  onClick={() => setStep(s)}
-                >
-                  {s}
-                </button>
-              ))}
-            </nav>
-            <h3 ref={stepHeadingRef} tabIndex={-1} className="visually-hidden">
-              {step}
-            </h3>
-            {fields[step]}
-          </>
-        ) : (
-          <>
-            {setupSteps.map((s) => (
-              <section key={s} id={sectionId(headingId, s)} className="setup-section" aria-label={s}>
-                <h4>{s}</h4>
-                {fields[s]}
-              </section>
-            ))}
-          </>
+    <>
+      <section className="panel" aria-labelledby={headingId}>
+        {/* On the Administration page it is one section among others, headed as they are. */}
+        {!manage && (
+          <div className="toolbar">
+            <h2 id={headingId}>Set up Kubehenge</h2>
+          </div>
         )}
-        <PreflightFindings findings={reviewFindings(reviewing, stepped, findings)} />
-        <ErrorBox message={error} focus />
-        {blocked && (
-          <p id={blockedId} className="hint">
-            Fix the errors above to {manage ? "apply" : "create"}.
-          </p>
-        )}
-        <div className={stepped ? "actions" : "actions actions-sticky"}>
-          {onCancel && (
-            <button type="button" onClick={() => discard.ask(onCancel)}>
-              Cancel
-            </button>
-          )}
-          {previous !== undefined && (
-            <button type="button" onClick={() => setStep(previous)}>
-              Back
-            </button>
-          )}
-          <SetupSubmit
-            manage={manage}
-            busy={busy}
-            blocked={blocked}
-            blockedId={blockedId}
-            problem={applyProblem}
-            label={submitLabel(manage, following === undefined)}
-          />
-        </div>
-      </form>
-      <EtcdRestoreConfirm
-        open={askingRestore}
-        onClose={() => setAskingRestore(false)}
-        onConfirm={() => {
-          set("etcdRestore", true);
-          setAskingRestore(false);
-        }}
-      />
-      <DiscardDialog discard={discard} title="Discard changes" />
-      {confirming && (
-        <Dialog
-          title="Apply management cluster"
-          onClose={() => setConfirming(false)}
-          onSubmit={() => {
-            setConfirming(false);
-            void start();
+        {/* A form, so that password managers offer to keep the new passphrase. */}
+        <form
+          className={manage ? "box" : "wizard"}
+          ref={wizardRef}
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
           }}
-          actions={
+        >
+          {manage && <h3 id={headingId}>Management cluster</h3>}
+          <LastRun status={status} manage={manage} onTakenOver={onStarted} />
+          {stepped ? (
             <>
-              <button type="button" onClick={() => setConfirming(false)}>
+              <nav ref={stepsRef} className="wizard-steps" aria-label="Steps">
+                {setupSteps.map((s, i) => (
+                  <button
+                    key={s}
+                    type="button"
+                    className={s === step ? "tab active" : "tab"}
+                    aria-current={s === step ? "step" : undefined}
+                    disabled={i > index && setupSteps.slice(0, i).some((p) => problemsIn(p))}
+                    onClick={() => setStep(s)}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </nav>
+              <h3 ref={stepHeadingRef} tabIndex={-1} className="visually-hidden">
+                {step}
+              </h3>
+              {fields[step]}
+            </>
+          ) : (
+            <>
+              {setupSteps.map((s) => (
+                <section key={s} id={sectionId(headingId, s)} className="setup-section" aria-label={s}>
+                  <h4>{s}</h4>
+                  {fields[s]}
+                </section>
+              ))}
+            </>
+          )}
+          <PreflightFindings findings={reviewFindings(reviewing, stepped, findings)} />
+          <ErrorBox message={error} focus />
+          {blocked && (
+            <p id={blockedId} className="hint">
+              Fix the errors above to {manage ? "apply" : "create"}.
+            </p>
+          )}
+          <div className={stepped ? "actions" : "actions actions-sticky"}>
+            {onCancel && (
+              <button type="button" onClick={() => discard.ask(onCancel)}>
                 Cancel
               </button>
-              <button type="submit" className="primary">
-                Apply
+            )}
+            {previous !== undefined && (
+              <button type="button" onClick={() => setStep(previous)}>
+                Back
               </button>
-            </>
-          }
-        >
-          <p>Applies the settings and brings the management cluster to them. Clusters keep running.</p>
-          <p className="muted">Takes 10 to 20 minutes.</p>
-        </Dialog>
-      )}
-    </section>
+            )}
+            <SetupSubmit
+              manage={manage}
+              busy={busy}
+              blocked={blocked}
+              blockedId={blockedId}
+              problem={applyProblem}
+              label={submitLabel(manage, following === undefined)}
+            />
+          </div>
+        </form>
+        <EtcdRestoreConfirm
+          open={askingRestore}
+          onClose={() => setAskingRestore(false)}
+          onConfirm={() => {
+            set("etcdRestore", true);
+            setAskingRestore(false);
+          }}
+        />
+        <DiscardDialog discard={discard} title="Discard changes" />
+        {confirming && (
+          <Dialog
+            title="Apply management cluster"
+            onClose={() => setConfirming(false)}
+            onSubmit={() => {
+              setConfirming(false);
+              void start();
+            }}
+            actions={
+              <>
+                <button type="button" onClick={() => setConfirming(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="primary">
+                  Apply
+                </button>
+              </>
+            }
+          >
+            <p>Applies the settings and brings the management cluster to them. Clusters keep running.</p>
+            <p className="muted">Takes 10 to 20 minutes.</p>
+          </Dialog>
+        )}
+      </section>
+      {/* Only the first step offers it, and only while nothing is saved. */}
+      <RestoreOffer stepped={stepped} step={step} status={status} onImported={onStarted} />
+    </>
   );
 }
 
@@ -3192,7 +3346,7 @@ export function PreflightFindings({ findings }: { findings: SetupFindings | unde
         </ul>
       )}
       {findings.warnings.length > 0 && (
-        <ul className="health-short findings" aria-label="Warnings">
+        <ul className="warning warning-lines findings-warnings" aria-label="Warnings">
           {findings.warnings.map((m) => (
             <li key={m}>
               <Said text={m} />
@@ -3630,7 +3784,7 @@ function setupFields({
   rangeWarnings: string[];
   storageFaults: Record<"vmDatastore" | "imageDatastore" | "bootstrapDatastore", string | undefined>;
   sharedNodes: string[];
-  review: [string, string][];
+  review: ManagementSettings;
   siteRoots: MissingRoot[];
   sitePlaces: SitePlace[] | undefined;
   handleAdvanced: (open: boolean) => void;
@@ -3683,7 +3837,6 @@ function setupFields({
         </Field>
         <Field
           label="Talos image"
-          hint="Storages with the import content type"
           error={more.missing.images ?? shown("imageDatastore") ?? more.storageFaults.imageDatastore}
         >
           {(id) => (
@@ -3697,7 +3850,6 @@ function setupFields({
         </Field>
         <Field
           label="Cloud-init images"
-          hint="ISO storage that Kubehenge gets full control of"
           error={more.missing.isos ?? shown("bootstrapDatastore") ?? more.storageFaults.bootstrapDatastore}
         >
           {(id) => (
@@ -3713,116 +3865,121 @@ function setupFields({
     ),
     Network: (
       <>
-        <Field label="Bridge" error={shown("bridge")}>
-          {(id) => (
-            <select id={id} value={effective.bridge} onChange={(e) => set("bridge", e.target.value)}>
-              <option value="" disabled>
-                Choose…
-              </option>
-              {effective.bridge !== "" && !more.offers.bridges.includes(effective.bridge) && (
-                <option value={effective.bridge}>{effective.bridge}</option>
-              )}
-              {more.offers.bridges.map((b) => (
-                <option key={b} value={b}>
-                  {more.clusterBridges.find((c) => c.name === b)?.label ?? b}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-        <Field label="VLAN tag" error={shown("vlan")}>
-          {(id) => (
-            <input
-              id={id}
-              inputMode="numeric"
-              placeholder="None"
-              value={form.vlan}
-              onChange={(e) => set("vlan", e.target.value.trim())}
-            />
-          )}
-        </Field>
-        <Field label="MTU" error={shown("mtu")}>
-          {(id) => (
-            <input
-              id={id}
-              inputMode="numeric"
-              placeholder="Bridge default"
-              value={form.mtu}
-              onChange={(e) => set("mtu", e.target.value.trim())}
-            />
-          )}
-        </Field>
-        <FamiliesField
-          value={form.families}
-          hint={fixedHint}
-          fixed={fixed !== undefined}
-          onChoose={(choice) => {
-            set("families", choice);
-          }}
-        />
-        <Field label="Node count">
-          {(id) => (
-            <select id={id} value={more.nodeCount} onChange={(e) => more.onNodeCount(Number(e.target.value))}>
-              {[...nodeCounts].map((n) => (
-                <option key={n} value={n} disabled={n < (fixed?.nodeAddresses.length ?? 0)}>
-                  {n}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-        {familiesOf(form.families).map((family, _, shownFamilies) => (
-          <FamilyAddressFields
-            key={family}
-            count={more.nodeCount}
-            family={family}
-            shownFamilies={shownFamilies.length}
-            form={form}
-            effective={effective}
-            set={set}
-            shown={shown}
-            fixed={fixed !== undefined}
-            network={more.nodeNetworks[family]}
-          />
-        ))}
-        <Field
-          label="API address"
-          hint={fixed ? fixedHint : hintUnlessWrong("A free address in the nodes' network", shown("apiAddress"))}
-          error={shown("apiAddress")}
-        >
-          {(id) => (
-            <input
-              id={id}
-              readOnly={fixed !== undefined}
-              value={form.apiAddress}
-              onChange={(e) => set("apiAddress", e.target.value.trim())}
-            />
-          )}
-        </Field>
-        <Field label="DNS servers" hint="Separated by commas" error={shown("dnsServers")}>
-          {(id) => <input id={id} value={effective.dnsServers} onChange={(e) => set("dnsServers", e.target.value)} />}
-        </Field>
-        {more.dnsOutside.map((w) => (
-          <output key={w} className="field-warning">
-            {w}
-          </output>
-        ))}
-        <Field label="Search domains" hint="Separated by commas" error={shown("searchDomains")}>
-          {(id) => (
-            <input id={id} value={effective.searchDomains} onChange={(e) => set("searchDomains", e.target.value)} />
-          )}
-        </Field>
-        <Field
-          label="Time servers"
-          hint="Commas between servers, empty for Talos defaults"
-          error={shown("timeServers")}
-        >
-          {(id) => <input id={id} value={effective.timeServers} onChange={(e) => set("timeServers", e.target.value)} />}
-        </Field>
         <fieldset className="group">
-          <legend>Site</legend>
-          <SiteFields form={form} set={set} shown={shown} siteRoots={more.siteRoots} places={more.sitePlaces} />
+          <legend>Addresses</legend>
+          <Field label="Bridge" error={shown("bridge")}>
+            {(id) => (
+              <select id={id} value={effective.bridge} onChange={(e) => set("bridge", e.target.value)}>
+                <option value="" disabled>
+                  Choose…
+                </option>
+                {effective.bridge !== "" && !more.offers.bridges.includes(effective.bridge) && (
+                  <option value={effective.bridge}>{effective.bridge}</option>
+                )}
+                {more.offers.bridges.map((b) => (
+                  <option key={b} value={b}>
+                    {more.clusterBridges.find((c) => c.name === b)?.label ?? b}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <FamiliesField
+            value={form.families}
+            hint={fixedHint}
+            fixed={fixed !== undefined}
+            onChoose={(choice) => {
+              set("families", choice);
+            }}
+          />
+          <Field label="Node count">
+            {(id) => (
+              <select id={id} value={more.nodeCount} onChange={(e) => more.onNodeCount(Number(e.target.value))}>
+                {[...nodeCounts].map((n) => (
+                  <option key={n} value={n} disabled={n < (fixed?.nodeAddresses.length ?? 0)}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          {familiesOf(form.families).map((family, _, shownFamilies) => (
+            <FamilyAddressFields
+              key={family}
+              count={more.nodeCount}
+              family={family}
+              shownFamilies={shownFamilies.length}
+              form={form}
+              effective={effective}
+              set={set}
+              shown={shown}
+              fixed={fixed !== undefined}
+              network={more.nodeNetworks[family]}
+            />
+          ))}
+          <Field
+            label="API address"
+            hint={fixed ? fixedHint : hintUnlessWrong("A free address in the nodes' network", shown("apiAddress"))}
+            error={shown("apiAddress")}
+          >
+            {(id) => (
+              <input
+                id={id}
+                readOnly={fixed !== undefined}
+                value={form.apiAddress}
+                onChange={(e) => set("apiAddress", e.target.value.trim())}
+              />
+            )}
+          </Field>
+          <Optional used={anyUsed([form.vlan, form.mtu], shown, ["vlan", "mtu"])}>
+            <Field label="VLAN tag" error={shown("vlan")}>
+              {(id) => (
+                <input
+                  id={id}
+                  inputMode="numeric"
+                  value={form.vlan}
+                  onChange={(e) => set("vlan", e.target.value.trim())}
+                />
+              )}
+            </Field>
+            <Field label="MTU" error={shown("mtu")}>
+              {(id) => (
+                <input
+                  id={id}
+                  inputMode="numeric"
+                  value={form.mtu}
+                  onChange={(e) => set("mtu", e.target.value.trim())}
+                />
+              )}
+            </Field>
+          </Optional>
         </fieldset>
+        <fieldset className="group">
+          <legend>DNS and time</legend>
+          <Field label="DNS servers" hint="Separated by commas" error={shown("dnsServers")}>
+            {(id) => <input id={id} value={effective.dnsServers} onChange={(e) => set("dnsServers", e.target.value)} />}
+          </Field>
+          {more.dnsOutside.map((w) => (
+            <output key={w} className="field-warning">
+              {w}
+            </output>
+          ))}
+          <Optional
+            used={anyUsed([effective.searchDomains, effective.timeServers], shown, ["searchDomains", "timeServers"])}
+          >
+            <Field label="Search domains" error={shown("searchDomains")}>
+              {(id) => (
+                <input id={id} value={effective.searchDomains} onChange={(e) => set("searchDomains", e.target.value)} />
+              )}
+            </Field>
+            <Field label="Time servers" hint="Empty for Talos defaults" error={shown("timeServers")}>
+              {(id) => (
+                <input id={id} value={effective.timeServers} onChange={(e) => set("timeServers", e.target.value)} />
+              )}
+            </Field>
+          </Optional>
+        </fieldset>
+        <SiteFields form={form} set={set} shown={shown} siteRoots={more.siteRoots} places={more.sitePlaces} />
         <AdvancedFields
           form={form}
           set={set}
@@ -3874,16 +4031,7 @@ function setupFields({
       </>
     ),
     Passphrase: <PassphraseFields form={form} set={set} shown={shown} />,
-    Review: (
-      <dl className="summary">
-        {more.review.map(([k, v]) => (
-          <Fragment key={k}>
-            <dt>{k}</dt>
-            <dd>{v}</dd>
-          </Fragment>
-        ))}
-      </dl>
-    ),
+    Review: <ReviewSettings settings={more.review} />,
   };
 }
 

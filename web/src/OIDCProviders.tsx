@@ -8,11 +8,8 @@ export const maxProviders = 8;
 
 // The chart's defaults, which an unset field takes.
 const defaults = {
-  usernameClaim: "email",
   usernamePrefix: "oidc:",
-  groupsClaim: "groups",
   groupsPrefix: "oidc:",
-  scopes: ["email", "profile"],
 };
 
 type ProviderField = "issuerURL" | "clientID" | "usernamePrefix" | "groupsPrefix" | "certificateAuthority";
@@ -217,7 +214,6 @@ export function OIDCProviders({
                   <input
                     id={id}
                     value={x.usernameClaim ?? ""}
-                    placeholder={defaults.usernameClaim}
                     onChange={(e) => update(i, { usernameClaim: e.target.value })}
                   />
                 )}
@@ -236,7 +232,6 @@ export function OIDCProviders({
                   <input
                     id={id}
                     value={x.groupsClaim ?? ""}
-                    placeholder={defaults.groupsClaim}
                     onChange={(e) => update(i, { groupsClaim: e.target.value })}
                   />
                 )}
@@ -251,14 +246,7 @@ export function OIDCProviders({
                 )}
               </Field>
               <Field label="Scopes" hint="Besides openid">
-                {(id) => (
-                  <input
-                    id={id}
-                    value={scopesText}
-                    placeholder={defaults.scopes.join(", ")}
-                    onChange={(e) => updateScopes(i, e.target.value)}
-                  />
-                )}
+                {(id) => <input id={id} value={scopesText} onChange={(e) => updateScopes(i, e.target.value)} />}
               </Field>
               <Field label="CA certificate" hint="PEM, only for a private CA" error={error("certificateAuthority")}>
                 {(id) => (
