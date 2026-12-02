@@ -713,8 +713,22 @@ function sharesHost(storages: Storage[] | undefined, nodes: PveNode[], vmDatasto
 }
 
 // uplink is the bridge a node reaches its gateway through, or else one it has an address on.
-const uplink = (bridges: Bridge[]): Bridge | undefined =>
-  bridges.find((b) => filled(b.gateway)) ?? bridges.find((b) => filled(b.cidr));
+// Two that fit equally are a tie, so none is chosen and the select offers both.
+const sole = (fits: Bridge[]): Bridge | undefined => (fits.length === 1 ? fits[0] : undefined);
+
+function uplink(bridges: Bridge[]): Bridge | undefined {
+  const gated = bridges.filter((b) => filled(b.gateway) || filled(b.gateway6));
+  return gated.length > 0 ? sole(gated) : sole(bridges.filter((b) => filled(b.cidr) || filled(b.cidr6)));
+}
+
+// startFamilies is a first run's address families: IPv6 where the first node's uplink has no IPv4 network.
+const startFamilies =
+  (read: Record<string, Bridge[]>, kept: boolean) =>
+  (f: SetupForm): SetupForm =>
+    !kept && f.families === "ipv4" && v6Only(uplink(read[f.nodes[0] ?? ""] ?? [])) ? { ...f, families: "ipv6" } : f;
+
+// v6Only tells whether a bridge has an IPv6 network and no IPv4 one.
+const v6Only = (b: Bridge | undefined): boolean => b !== undefined && filled(b.cidr6) && !filled(b.cidr);
 
 const orElse = (value: string, otherwise: string): string => (value === "" ? otherwise : value);
 
@@ -2876,6 +2890,8 @@ function SetupWizard({
   // Edit settings holds 65 fields, so a tab or a cluster clicked by mistake asks before it drops them.
   const discard = useEditedPrompt(form, manage);
 
+  const fixed = manage && status.ready ? status.settings : undefined;
+  const kept = fixed !== undefined;
   useEffect(() => {
     async function loadNodes(): Promise<void> {
       try {
@@ -2884,16 +2900,20 @@ function SetupWizard({
         const chosen = n.filter((x) => x.online).map((x) => x.node);
         const preselected = (chosen.length > 0 ? chosen : n.slice(0, 1).map((x) => x.node)).slice(0, failoverNodes);
         setForm((f) => (f.nodes.length > 0 ? f : { ...f, nodes: preselected }));
+        const read: Record<string, Bridge[]> = {};
         await Promise.all(
           n
             .filter((x) => x.online)
             .map(async ({ node }) => {
               const [b, d, z] = await Promise.all([bridgesOf(node), dnsOf(node), timeZoneOf(node)]);
+              read[node] = b;
               setBridgesByNode((all) => ({ ...all, [node]: b }));
               setDNSByNode((all) => ({ ...all, [node]: d }));
               setZoneByNode((all) => ({ ...all, [node]: z }));
             }),
         );
+        // A first run on an IPv6-only network starts on IPv6, as the node's uplink answers.
+        setForm(startFamilies(read, kept));
       } catch (err) {
         setError(errorMessage(err));
       }
@@ -2908,9 +2928,8 @@ function SetupWizard({
     }
     void loadNodes();
     void loadStorages();
-  }, []);
+  }, [kept]);
 
-  const fixed = manage && status.ready ? status.settings : undefined;
   const found: Found = {
     storages,
     bridgesByNode,
@@ -3461,8 +3480,13 @@ function withDefaults(
   const bridgesKnown = reached.every((n) => found.bridgesByNode[n] !== undefined);
   // A management cluster that exists keeps what it was set up with. A choice that no longer fits is
   // marked, never swapped for another.
-  const fit = (value: string, choices: string[]): string =>
-    !known || choices.includes(value) || (fixed !== undefined && value !== "") ? value : (choices[0] ?? "");
+  // Of several that fit equally none is chosen, and the select offers them.
+  const fit = (value: string, choices: string[]): string => {
+    if (!known || choices.includes(value) || (fixed !== undefined && value !== "")) {
+      return value;
+    }
+    return choices.length === 1 ? (choices[0] ?? "") : "";
+  };
   // The preset, Proxmox VE's local storage, gives way to a storage of ISO images alone until chosen.
   const startIso = (value: string): string =>
     fixed === undefined && !touched.has("bootstrapDatastore") && value === "local"

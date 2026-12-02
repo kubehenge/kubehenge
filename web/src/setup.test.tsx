@@ -725,6 +725,49 @@ describe("setup", () => {
     });
   });
 
+  it("starts on IPv6 when the uplink has no IPv4 network, and leaves a tie of uplinks to the user", async () => {
+    const base = {
+      ...administrator,
+      ...oneNode,
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+    };
+    const only6 = {
+      bridge: "vmbr0",
+      node: "pve1",
+      vlanAware: false,
+      usable: true,
+      cidr6: "2001:db8::5/64",
+      gateway6: "2001:db8::1",
+    };
+    fakeServer({ ...base, "GET /api/proxmox/nodes/pve1/bridges": { body: [only6] } });
+    const user = userEvent.setup({ delay: null });
+    const first = render(<App />);
+    await waitFor(() => expect(screen.getByLabelText("VM disks")).toHaveValue("local-lvm"));
+    await next(user);
+    await waitFor(() => expect(screen.getByLabelText("Address families")).toHaveValue("ipv6"));
+    first.unmount();
+
+    const both = [
+      { bridge: "vmbr0", node: "pve1", vlanAware: false, usable: true, cidr: "192.0.2.5/24", gateway: "192.0.2.1" },
+      {
+        bridge: "vmbr1",
+        node: "pve1",
+        vlanAware: false,
+        usable: true,
+        cidr: "198.51.100.5/24",
+        gateway: "198.51.100.1",
+      },
+    ];
+    fakeServer({ ...base, "GET /api/proxmox/nodes/pve1/bridges": { body: both } });
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText("VM disks")).toHaveValue("local-lvm"));
+    await next(user);
+    const bridge = await screen.findByLabelText("Bridge");
+    await waitFor(() => expect(within(bridge).getByRole("option", { name: "vmbr1" })).toBeInTheDocument());
+    expect(bridge).toHaveValue("");
+    expect(screen.getByLabelText("Address families")).toHaveValue("ipv4");
+  });
+
   it("gives a bare node address on a VLAN no prefix from the untagged bridge", async () => {
     fakeServer({
       ...administrator,
