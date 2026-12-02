@@ -1,3 +1,3 @@
 ### Added
 
-- **More StorageClasses:** the `storageClasses` variable of a cluster lists extra StorageClasses, each a name and a Proxmox VE storage, which Kubehenge creates and keeps beside `proxmox`. The wizard's **Storage classes** row and `cluster create -f` set it.
+- **More StorageClasses:** a cluster's `storageClasses` variable adds classes beside `proxmox`, each a name and a Proxmox VE storage. The wizard's **Storage classes** row and `cluster create -f` set them.

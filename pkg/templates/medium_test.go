@@ -198,7 +198,7 @@ func TestCheckRoomRefusesWhatDoesNotFit(t *testing.T) {
 		t.Skip("free space is not known here")
 	}
 	err := checkRoom(t.TempDir(), []bigFile{{name: "x", size: 1 << 60}})
-	if err == nil || !strings.Contains(err.Error(), "free disk space") {
+	if err == nil || !strings.Contains(err.Error(), "MiB free") {
 		t.Errorf("a medium of an exabyte was not refused: %v", err)
 	}
 	if err = checkRoom(t.TempDir(), []bigFile{{name: "x", size: 1 << 20}}); err != nil {
