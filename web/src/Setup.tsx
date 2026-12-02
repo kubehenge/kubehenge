@@ -2524,7 +2524,6 @@ export function SiteFields({
       )}
       <Field
         label="Time zone"
-        hint="For schedules that name none"
         info="New clusters take their snapshot, backup and upgrade times in this zone. A cluster's own zone wins."
         error={shown("timeZone")}
       >
@@ -2563,7 +2562,7 @@ export function SiteFields({
       <Field label="Proxy address" hint="Like http://proxy.example:3128" error={shown("proxyURL")}>
         {(id) => <input id={id} value={form.proxyURL} onChange={(e) => set("proxyURL", e.target.value)} />}
       </Field>
-      <Field label="Proxy user" hint="Only for a proxy that asks" error={shown("proxyUser")}>
+      <Field label="Proxy user" error={shown("proxyUser")}>
         {(id) => (
           <input id={id} autoComplete="off" value={form.proxyUser} onChange={(e) => set("proxyUser", e.target.value)} />
         )}

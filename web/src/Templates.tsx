@@ -888,11 +888,7 @@ function BuildDialog({
       >
         {(id) => <Choice id={id} value={form.storage} options={diskStorages} onChoose={(v) => set("storage", v)} />}
       </Field>
-      <Field
-        label="Downloaded image"
-        info="The storage that holds the OS image the build downloads."
-        error={shown("importStorage")}
-      >
+      <Field label="Downloaded image" info="Storage for the OS image." error={shown("importStorage")}>
         {(id) => (
           <Choice
             id={id}
@@ -902,7 +898,7 @@ function BuildDialog({
           />
         )}
       </Field>
-      <Field label="Cloud-init image" info="The storage that holds the cloud-init ISO the build makes.">
+      <Field label="Cloud-init image" info="Storage for the cloud-init ISO.">
         {(id) => (
           <Choice
             id={id}
