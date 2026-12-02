@@ -178,6 +178,10 @@ The Templates view and `kubehenge template list` show the hardware. A template w
 
 A cluster is placed only on the Proxmox VE nodes whose CPU reaches the level of its templates' CPU type. It is refused when no allowed node does. A model such as `Haswell` counts as the level its CPU needs. `host` and custom models count as none.
 
+### Disk speed
+
+A control plane's etcd needs a disk that syncs its write-ahead log in under 10 ms at the 99th percentile, so local SSD or NVMe storage. Kubehenge raises the `EtcdDiskSlow` warning above 25 ms. See [etcd storage](clusters.md#etcd-storage).
+
 ### Not available yet
 
 GPUs, PCI passthrough, extra disks and huge pages cannot be set. Cluster API's Proxmox VE provider has no fields for them. A VM edited by hand loses the change when its node is replaced.
