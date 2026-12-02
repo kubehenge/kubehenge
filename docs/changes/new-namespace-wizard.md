@@ -1,3 +1,5 @@
 ### Changed
 
-- **New namespace in the wizard:** a name that is taken or reserved is refused at the field with the reason, the same as through kubectl. A name typed for a new namespace is kept when you switch to another and back. Confirm says the namespace is new, Create shows making the namespace and then creating the cluster, and a refusal takes you back to the field. The cluster page and the list show the namespace.
+- **New namespace in the wizard:** a taken or reserved name is refused at the field with the reason, as through kubectl. A typed name is kept when you switch away and back.
+- **Creating in a new namespace:** Confirm marks the namespace as new, and Create shows making the namespace, then creating the cluster. A refusal takes you back to the field.
+- **Namespace shown:** the cluster page and the list show each cluster's namespace.
