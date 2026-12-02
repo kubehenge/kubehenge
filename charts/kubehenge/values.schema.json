@@ -338,11 +338,6 @@
         "importStorage": { "type": "string" },
         "isoStorage": { "type": "string" },
         "pool": { "type": "string", "minLength": 1 },
-        "bridge": { "type": "string", "minLength": 1 },
-        "vlan": { "type": "integer", "minimum": 0, "maximum": 4094 },
-        "address": { "type": "string", "pattern": "^([0-9.]+/[0-9]+)?$" },
-        "gateway": { "type": "string" },
-        "dns": { "type": "array", "items": { "type": "string", "minLength": 1 } },
         "creatorBuilds": { "type": "boolean" },
         "kubeadmPatches": { "type": "boolean" }
       },

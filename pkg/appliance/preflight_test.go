@@ -253,24 +253,20 @@ func TestPreflightTemplateBuildPlace(t *testing.T) {
 		s.TemplateRefresh = &r
 		return s
 	}
-	// pve2 is online but carries no storage and no bridge.
+	// pve2 is online but carries no storage.
 	inv := healthy()
-	inv.Bridges["pve2"] = []pve.Bridge{{Bridge: "vmbr1", Node: "pve2"}}
 	f := build(TemplateRefresh{Node: "pve2"}).Preflight(inv, false)
 	mentions(t, f.Errors, "Storage local-lvm is not enabled on node pve2", "template build storage")
-	mentions(t, f.Warnings, "Node pve2 has no bridge vmbr0", "template build bridge", "Talos")
 
 	inv.Storages = append(inv.Storages, pve.Storage{Storage: "fast", Node: "pve2", Content: []string{"images"}, Active: true, Avail: 200 * gib})
-	f = build(TemplateRefresh{Node: "pve2", Storage: "fast", Bridge: "vmbr9"}).Preflight(inv, false)
-	mentions(t, f.Warnings, "Node pve2 has no bridge vmbr9")
+	f = build(TemplateRefresh{Node: "pve2", Storage: "fast"}).Preflight(inv, false)
 	if len(f.Errors) != 0 {
-		t.Errorf("storage fast is on pve2, and a missing bridge only warns: %v", f.Errors)
+		t.Errorf("storage fast is on pve2: %v", f.Errors)
 	}
 
 	inv = healthy()
 	inv.Storages[0].Content = []string{"rootdir"}
-	inv.Bridges["pve1"] = []pve.Bridge{{Bridge: "vmbr1", Node: "pve1"}}
-	s := build(TemplateRefresh{Storage: "local-lvm", Bridge: "vmbr1"})
+	s := build(TemplateRefresh{Storage: "local-lvm"})
 	f = s.Preflight(inv, false)
 	mentions(t, f.Errors, "Storage local-lvm on node pve1 lacks the images content type")
 
@@ -288,7 +284,6 @@ func TestPreflightTemplateBuildDefaultsAndOff(t *testing.T) {
 	s.TemplateRefresh = &TemplateRefresh{Enabled: true}
 	f := s.Preflight(healthy(), false)
 	mentions(t, f.Errors, "Storage fast is not enabled on node pve1")
-	mentions(t, f.Warnings, "Node pve1 has no bridge vmbr7")
 
 	s.TemplateRefresh = &TemplateRefresh{Enabled: false}
 	if f = s.Preflight(healthy(), false); len(f.Errors) != 0 {

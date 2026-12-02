@@ -133,24 +133,19 @@ func refreshViaInterface(ctx context.Context, c *interfaceClient, out io.Writer)
 
 // interfaceBuild is what the interface takes to build a template.
 type interfaceBuild struct {
-	Distribution      string   `json:"distribution"`
-	KubernetesVersion string   `json:"kubernetesVersion,omitempty"`
-	TalosVersion      string   `json:"talosVersion,omitempty"`
-	NodeOS            string   `json:"nodeOS,omitempty"`
-	Node              string   `json:"node"`
-	Storage           string   `json:"storage"`
-	ImportStorage     string   `json:"importStorage"`
-	ISOStorage        string   `json:"isoStorage,omitempty"`
-	Bridge            string   `json:"bridge,omitempty"`
-	VLAN              int      `json:"vlan,omitempty"`
-	BuildAddress      string   `json:"buildAddress,omitempty"`
-	BuildGateway      string   `json:"buildGateway,omitempty"`
-	BuildDNS          []string `json:"buildDNS,omitempty"`
-	CPUType           string   `json:"cpuType,omitempty"`
-	SSD               *bool    `json:"ssd,omitempty"`
-	Discard           *bool    `json:"discard,omitempty"`
-	IOThread          *bool    `json:"ioThread,omitempty"`
-	NUMA              *bool    `json:"numa,omitempty"`
+	Distribution      string `json:"distribution"`
+	KubernetesVersion string `json:"kubernetesVersion,omitempty"`
+	TalosVersion      string `json:"talosVersion,omitempty"`
+	NodeOS            string `json:"nodeOS,omitempty"`
+	Node              string `json:"node"`
+	Storage           string `json:"storage"`
+	ImportStorage     string `json:"importStorage"`
+	ISOStorage        string `json:"isoStorage,omitempty"`
+	CPUType           string `json:"cpuType,omitempty"`
+	SSD               *bool  `json:"ssd,omitempty"`
+	Discard           *bool  `json:"discard,omitempty"`
+	IOThread          *bool  `json:"ioThread,omitempty"`
+	NUMA              *bool  `json:"numa,omitempty"`
 }
 
 // interfaceStorage picks the storage as the direct build does, from the storages the user sees.

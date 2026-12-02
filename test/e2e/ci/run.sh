@@ -219,8 +219,7 @@ node_os=
 [ -z "${KUBEHENGE_E2E_NODE_OS:-}" ] || node_os="--node-os ${KUBEHENGE_E2E_NODE_OS}"
 # templates.sh restores a template the Actions cache kept, or makes it (made).
 # A template needs only Proxmox VE and the template pool, which the apply makes in its first seconds,
-# so the ones a test needs are made while the management cluster comes up. One at a time: they share
-# the build address.
+# so the ones a test needs are made while the management cluster comes up. One at a time.
 templates=
 # How many of them are kubeadm's, RKE2's or k3s's, each of whose builds proves, through Proxmox VE,
 # that its guest agent hands out the node's boot log. A restored one proved it when it was baked:

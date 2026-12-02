@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -404,9 +403,6 @@ func reportDeleted(cmd *cobra.Command, id any, name string) error {
 // builderFlags are the flags that say where and how templates are built.
 type builderFlags struct {
 	builder templates.Builder
-	address string
-	gateway string
-	dns     []string
 	// vmIDRange is start-end, the VM IDs the builds take.
 	vmIDRange string
 }
@@ -418,12 +414,7 @@ func (b *builderFlags) add(cmd *cobra.Command) {
 	f.StringVar(&b.builder.Storage, "storage", "", "storage for the template's disk (default: the shared storage with the most room that takes disk images). A template on storage that is not shared can be cloned on its own node only")
 	f.StringVar(&b.builder.ISOStorage, "iso-storage", "", "storage for the cloud-init ISO while preparing an image, else the node's first ISO storage")
 	poolFlag(cmd, &b.builder.Pool, "pool the template is put in and looked for in, or empty to look in every pool")
-	f.StringVar(&b.builder.Bridge, "bridge", "vmbr0", "bridge of a build's VM, which no build has now")
-	f.IntVar(&b.builder.VLAN, "vlan", 0, "VLAN tag of a build's VM, which no build has now")
 	f.StringVar(&b.vmIDRange, "vm-id-range", "", "VM IDs the template's VMs take, as start-end, both included (default: Proxmox VE's next free ID)")
-	f.StringVar(&b.address, "build-address", "", "static address with prefix for a build's VM, which no build has now")
-	f.StringVar(&b.gateway, "build-gateway", "", "gateway for --build-address, which no build has now")
-	f.StringSliceVar(&b.dns, "build-dns", nil, "DNS servers for --build-address, which no build has now")
 	f.BoolVar(&b.builder.KeepOnFailure, "keep-on-failure", false, "leave the VM in place when preparing an image fails")
 	f.StringVar(&b.builder.Hardware.CPUType, "cpu-type", "", "QEMU CPU type of the template, which its clones keep. host gives them the node's own CPU (default: the newest build's, else the least its node OS runs on, "+templates.DefaultCPUType+" for most)")
 	for _, o := range b.options() {
@@ -492,20 +483,6 @@ func (b *builderFlags) idRange() error {
 	return nil
 }
 
-// refuseNetwork says why the build network flags do not apply to a build that has no network,
-// instead of ignoring them.
-func refuseNetwork(cmd *cobra.Command, d templates.Distribution, nodeOS templates.NodeOS) error {
-	if !templates.BuildsOffline(d, nodeOS) {
-		return nil
-	}
-	for _, name := range []string{"bridge", "vlan", "build-address", "build-gateway", "build-dns"} {
-		if cmd.Flags().Changed(name) {
-			return fmt.Errorf("--%s sets a build's network. A %s template on %s builds with no network", name, d, nodeOS.Family)
-		}
-	}
-	return nil
-}
-
 // connect signs the builder in, with its log on the command's standard error.
 func (b *builderFlags) connect(cmd *cobra.Command, conn *pve.Config) (*templates.Builder, error) {
 	// Cobra's required check passes --node "", which would reach the API as /nodes//.
@@ -517,15 +494,6 @@ func (b *builderFlags) connect(cmd *cobra.Command, conn *pve.Config) (*templates
 	}
 	if err := b.idRange(); err != nil {
 		return nil, err
-	}
-	var err error
-	switch {
-	case b.address != "":
-		if b.builder.Network, err = parseNetwork(b.address, b.gateway, b.dns); err != nil {
-			return nil, err
-		}
-	case b.gateway != "" || len(b.dns) > 0:
-		return nil, errors.New("--build-gateway and --build-dns need --build-address")
 	}
 	c, err := connect(cmd, conn)
 	if err != nil {
@@ -630,7 +598,7 @@ build to its end. Ending the command leaves the build running there. --pool, --v
 		if args[0] == string(templates.Kubeadm) && req.KubernetesVersion == "" {
 			return errors.New("kubeadm templates need --kubernetes-version")
 		}
-		return refuseNetwork(cmd, templates.Distribution(args[0]), req.NodeOS)
+		return nil
 	}
 	return cmd
 }
@@ -722,27 +690,4 @@ func planSigned(cmd *cobra.Command, req *templates.Request) (templates.Template,
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), note)
 	}
 	return t, nil
-}
-
-// parseNetwork is the static network of the VM that prepares an image.
-func parseNetwork(address, gateway string, dns []string) (*templates.Network, error) {
-	n := &templates.Network{}
-	var err error
-	if n.Address, err = netip.ParsePrefix(address); err != nil {
-		return nil, fmt.Errorf("--build-address %q: give the address with its prefix, such as 192.0.2.50/24", address)
-	}
-	if n.Gateway, err = netip.ParseAddr(gateway); err != nil {
-		return nil, fmt.Errorf("--build-gateway %q is not an IP address", gateway)
-	}
-	if !n.Address.Contains(n.Gateway) {
-		return nil, fmt.Errorf("gateway %s is outside %s", n.Gateway, n.Address)
-	}
-	for _, d := range dns {
-		a, parseErr := netip.ParseAddr(d)
-		if parseErr != nil {
-			return nil, fmt.Errorf("--build-dns %q is not an IP address", d)
-		}
-		n.DNS = append(n.DNS, a)
-	}
-	return n, nil
 }

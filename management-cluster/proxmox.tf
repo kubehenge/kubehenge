@@ -99,7 +99,7 @@ resource "proxmox_user_token" "cluster_api" {
 locals {
   # A bridge reference is a node's bridge by name (zone localnetwork) or an SDN VNet as zone/vnet.
   # Proxmox VE checks SDN.Use on /sdn/zones/<zone>/<vnet>, and a node's bridge names no "/".
-  bridge_parts = { for b in distinct(concat(var.workload_bridges, compact([var.template_refresh.bridge, var.bridge]))) : b => split("/", b) }
+  bridge_parts = { for b in distinct(concat(var.workload_bridges, compact([var.bridge]))) : b => split("/", b) }
   bridges = { for b, p in local.bridge_parts : b => {
     zone = length(p) == 2 ? p[0] : "localnetwork"
     name = p[length(p) - 1]
@@ -370,7 +370,6 @@ locals {
     storage = coalesce(var.template_refresh.storage, var.workload_datastores[0])
     import  = coalesce(var.template_refresh.import_datastore, var.image_datastore)
     iso     = coalesce(var.template_refresh.iso_datastore, var.bootstrap_datastore)
-    bridge  = coalesce(var.template_refresh.bridge, var.workload_bridges[0])
   }
 }
 
@@ -425,7 +424,6 @@ locals {
       { path = "/nodes", role = proxmox_virtual_environment_role.audit.role_id, propagate = true },
       { path = "/nodes/${local.template_builder.node}", role = proxmox_virtual_environment_role.template_builder_network[0].role_id, propagate = false },
       { path = "/pool/${proxmox_virtual_environment_pool.templates.pool_id}", role = proxmox_virtual_environment_role.template_builder_vms[0].role_id, propagate = true },
-      { path = local.bridges[local.template_builder.bridge].acl, role = "PVESDNUser", propagate = true },
     ],
     [for s in distinct([local.template_builder.import, local.template_builder.iso]) : { path = "/storage/${s}", role = proxmox_virtual_environment_role.template_builder_files[0].role_id, propagate = false }],
     # The template disks' storage, also when it is one of those two: Datastore.Allocate there does
