@@ -22,13 +22,13 @@ async function variables(page: Page): Promise<Record<string, unknown>> {
 
 test("turns Istio on and discards the change", async ({ page }) => {
   await page.goto("/clusters/clusters/web/options");
-  const turnOn = page.getByRole("button", { name: "Turn on Istio" });
-  await expect(turnOn).toBeVisible();
+  const istio = page.getByRole("switch", { name: "Istio" });
+  await expect(istio).not.toBeChecked();
 
   const plan = sent(page, "POST", "/api/clusters/clusters/web/plan");
-  await turnOn.click();
+  await istio.click();
   expect(await written(plan)).toEqual({ variables: { istio: { enabled: true } } });
-  await expect(page.getByRole("button", { name: "Turn off Istio" })).toBeVisible();
+  await expect(istio).toBeChecked();
   await expect(staged(page).getByText("1 change in the plan")).toBeVisible();
   await expect(staged(page).getByText("Istio: Off to On, ambient mode")).toBeVisible();
 
@@ -38,14 +38,13 @@ test("turns Istio on and discards the change", async ({ page }) => {
   await staged(page).getByRole("button", { name: "Discard" }).click();
   await page.getByRole("dialog", { name: "Discard plan" }).getByRole("button", { name: "Discard plan" }).click();
   await expect(staged(page)).toBeHidden();
-  await expect(turnOn).toBeVisible();
+  await expect(istio).not.toBeChecked();
 });
 
 test("turns certificates on through Add to plan", async ({ page }) => {
   await page.goto("/clusters/clusters/web/options");
-  await page.getByRole("button", { name: "Edit certificates" }).click();
-  const dialog = page.getByRole("dialog", { name: "Edit certificates" });
-  await dialog.getByLabel("Issue certificates").check();
+  await page.getByRole("switch", { name: "Certificates" }).click();
+  const dialog = page.getByRole("form", { name: "Edit certificates" });
   await dialog.getByLabel("Domain").fill("apps.example.com");
   const plan = sent(page, "POST", "/api/clusters/clusters/web/plan");
   await dialog.getByRole("button", { name: "Add to plan" }).click();
@@ -65,15 +64,11 @@ test("turns certificates on through Add to plan", async ({ page }) => {
   expect(await variables(page)).not.toHaveProperty("certificates");
 });
 
-test("turns Headlamp off through Add to plan", async ({ page }) => {
+test("turns Headlamp off straight into the plan", async ({ page }) => {
   await page.goto("/clusters/clusters/web/options");
-  await page.getByRole("button", { name: "Edit Headlamp" }).click();
-  const dialog = page.getByRole("dialog", { name: "Edit Headlamp" });
-  await dialog.getByLabel("Install Headlamp").uncheck();
   const plan = sent(page, "POST", "/api/clusters/clusters/web/plan");
-  await dialog.getByRole("button", { name: "Add to plan" }).click();
+  await page.getByRole("switch", { name: "Headlamp" }).click();
   expect(await written(plan)).toEqual({ variables: { headlamp: { enabled: false } } });
-  await expect(dialog).toBeHidden();
   await expect(staged(page).getByText("1 change in the plan")).toBeVisible();
 
   await reviewStaged(page);
