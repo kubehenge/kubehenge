@@ -73,8 +73,7 @@ export function ManagementBehind({
     <>
       <output className="notice behind">
         <span>
-          Running {u.applied}, {u.carried} is ready.
-          {failed ? " The automatic upgrade failed." : ""}
+          Running {u.applied}. {failed ? `The automatic upgrade to ${u.carried} failed.` : `${u.carried} is ready.`}
         </span>
         <GateButton type="button" className="primary" reason={block?.why} onClick={() => setOpen(true)}>
           Upgrade…
