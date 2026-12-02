@@ -47,6 +47,29 @@ export interface NotificationSent {
   error?: string;
 }
 
+/** One of the signed-in user's own Proxmox VE API tokens: never its secret. */
+export interface ApiToken {
+  name: string;
+  comment?: string;
+  expires?: string;
+  privsep: boolean;
+}
+
+/** The user's API tokens. readOnly says why they cannot be changed, when they cannot. */
+export interface ApiTokens {
+  user: string;
+  readOnly?: string;
+  tokens: ApiToken[];
+}
+
+/** A token just made: its secret is shown once. */
+export interface CreatedApiToken {
+  id: string;
+  secret: string;
+  privsep: boolean;
+  expires?: string;
+}
+
 /** What the interface tells of a credential it stores: never its values. */
 export interface StoredCredential {
   purpose: string;
@@ -436,6 +459,18 @@ export interface FleetHealth {
 }
 
 /** A piece of work that runs on its own once started, with how far it is or what went wrong. */
+/** ProblemRequest is a failure to report: the step that failed and its error. */
+export interface ProblemRequest {
+  step: string;
+  error: string;
+}
+
+/** ProblemOutcome is the cause Kubehenge found, or else the address of the bug form prefilled. */
+export interface ProblemOutcome {
+  cause?: { what: string; fix: string };
+  url?: string;
+}
+
 export interface RunInfo {
   id: string;
   kind:

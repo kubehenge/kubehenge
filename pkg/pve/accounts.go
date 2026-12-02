@@ -243,6 +243,17 @@ func (a *Accounts) Privileges(ctx context.Context, t *Ticket, path string) (Priv
 	return held(res[path]), nil
 }
 
+// Version is the version of Proxmox VE that answers, such as 9.0.3.
+func (a *Accounts) Version(ctx context.Context, t *Ticket) (string, error) {
+	var res struct {
+		Version string `json:"version"`
+	}
+	if err := a.get(ctx, t, "/version", &res); err != nil {
+		return "", err
+	}
+	return res.Version, nil
+}
+
 // AllPrivileges returns, in one request, the user's privileges on the paths Proxmox VE lists for
 // them: the top-level ones, every path with an ACL entry, and the guests and storages of pools,
 // each only where the user holds a privilege (PVE::RPCEnvironment::get_effective_permissions). A

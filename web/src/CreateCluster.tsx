@@ -24,6 +24,7 @@ import {
   pendingCredentials,
   problems,
   request,
+  rowsByStep,
   steps,
   summary,
   changedRows,
@@ -35,6 +36,7 @@ import {
   nodesNeeded,
   backupsWait,
   snapshotsWait,
+  keyWaitText,
   snapshotsWaitText,
   withBackupChoices,
   withBridgeNetwork,
@@ -60,7 +62,7 @@ import { DiscardDialog, useDiscardPrompt } from "./Discard";
 import { useDatacenterFirewall } from "./Firewall";
 import { useFleet } from "./fleet";
 import { offersHA, offersHAGroups, useHARules } from "./Placement";
-import { navigate, pushQuery, useQuery } from "./router";
+import { navigate, pushQuery, replaceQuery, useQuery } from "./router";
 import { clusterKey, fromCluster, startable, startKeys, withOfferedVersion } from "./start-from";
 import type { Block, Bridge, Cluster, ClusterClass, CreateRequest, NodeDNS, PveNode, Storage, Versions } from "./types";
 import { CopiedFrom, Detail, ErrorBox, ReadError, errorMessage, filled, siteZoneOf, sole, useOpenAtTop } from "./ui";
@@ -120,16 +122,21 @@ function shownStep(query: string | null, form: Form, cls: ClusterClass | undefin
   return complete ? wanted : "General";
 }
 
-// confirmRowsOf is the summary Confirm shows, split into what differs from the defaults and the rest.
+// confirmRowsOf is the summary Confirm shows, by the step that sets each row, and in each step split
+// into what differs from the defaults and the rest.
 function confirmRowsOf(
   of: { form: Form; cls: ClusterClass | undefined; touched: ReadonlySet<string> },
   offered: Parameters<typeof summary>[2],
-): ReturnType<typeof changedRows> | undefined {
+): (ReturnType<typeof changedRows> & { step: Step })[] | undefined {
   const { form, cls, touched } = of;
   if (cls === undefined) {
     return undefined;
   }
-  return changedRows(summary(form, cls, offered), summary(withDefaults(form, cls, touched), cls, offered));
+  const defaults = summary(withDefaults(form, cls, touched), cls, offered);
+  return rowsByStep(summary(form, cls, offered)).map((g) => {
+    const { changed, rest } = changedRows(g.rows, defaults);
+    return { step: g.step, changed, rest };
+  });
 }
 
 // withDefaults is the form with the class's own values where the user, or the cluster started from, chose
@@ -291,6 +298,24 @@ function CreateButton({
 // registers is whether the cluster registers with Rancher. It does where a Rancher is seen. Where none
 // is, the box starts off, since registering then asks for a Rancher the user may not have, until ticked.
 const registers = (on: boolean, seen: boolean, chosen: boolean): boolean => on && (seen || chosen);
+
+type StepState = "current" | "done" | "error" | "todo";
+
+const stepDescription: Record<StepState, string | undefined> = {
+  current: undefined,
+  done: "Done",
+  error: "Needs attention",
+  todo: undefined,
+};
+
+// stepState marks a step before the current one that is complete as done, and one that Next found
+// incomplete as an error.
+function stepState(before: boolean, open: boolean, attempted: boolean): StepState {
+  if (open) {
+    return attempted ? "error" : "todo";
+  }
+  return before ? "done" : "todo";
+}
 
 // firstToFill says which step to fill in while a step before the last is incomplete: the tabs after it are off.
 function FillFirst({ form, cls }: { form: Form; cls: ClusterClass | undefined }): JSX.Element | null {
@@ -581,6 +606,12 @@ export function CreateCluster({
   const copied = copiedContext(form, copiedFrom);
   const step = shownStep(wizardStep, form, cls);
   const index = steps.indexOf(step);
+  // A reload shows the first step, as the form is empty, so the address says so too.
+  useEffect(() => {
+    if (wizardStep !== null && wizardStep !== step.toLowerCase()) {
+      replaceQuery("step", step.toLowerCase());
+    }
+  }, [wizardStep, step]);
   // Confirm leads with what differs from the defaults: what the user set, or copied, and the addresses.
   const confirmRows = confirmRowsOf(
     { form, cls, touched },
@@ -718,20 +749,28 @@ export function CreateCluster({
       <div className="toolbar">
         <h2>Create cluster</h2>
       </div>
-      <div className="wizard">
+      <div className="wizard create">
         <nav className="wizard-steps" aria-label="Steps" ref={stepsRef}>
-          {steps.map((s, i) => (
-            <button
-              key={s}
-              type="button"
-              className={s === step ? "tab active" : "tab"}
-              aria-current={s === step ? "step" : undefined}
-              disabled={i > index && steps.slice(0, i).some((p) => problems(p, form, cls).length > 0)}
-              onClick={() => goTo(s)}
-            >
-              {s}
-            </button>
-          ))}
+          {steps.map((s, i) => {
+            const blocked = problems(s, form, cls).length > 0;
+            // The number or mark is drawn by the style, so the button's name stays the step's.
+            const waits = s === "Add-ons" && (backupsWait(form, cls) || snapshotsWait(form, cls));
+            const state = i === index ? "current" : stepState(i < index, blocked || waits, attempted.has(s) || waits);
+            return (
+              <button
+                key={s}
+                type="button"
+                className={s === step ? "tab active" : "tab"}
+                data-state={state}
+                aria-current={s === step ? "step" : undefined}
+                title={waits && state === "error" ? keyWaitText : stepDescription[state]}
+                disabled={i > index && steps.slice(0, i).some((p) => problems(p, form, cls).length > 0)}
+                onClick={() => goTo(s)}
+              >
+                {s}
+              </button>
+            );
+          })}
         </nav>
         <FillFirst form={form} cls={cls} />
         <h3 ref={stepHeadingRef} tabIndex={-1} className="visually-hidden">
@@ -812,17 +851,17 @@ export function CreateCluster({
               />
             )}
             {step === "Policies" && (
-              <>
-                <PoliciesStep
-                  form={form}
-                  set={set}
-                  shown={shown}
-                  cls={cls}
-                  canTrust={canTrust}
-                  namespace={namespaceOf(form, namespaces)}
-                />
-                <IdentityStep form={form} set={set} canTrust={canTrust} showAll={attempted.has("Policies")} />
-              </>
+              <PoliciesStep
+                form={form}
+                set={set}
+                shown={shown}
+                cls={cls}
+                canTrust={canTrust}
+                namespace={namespaceOf(form, namespaces)}
+                advanced={
+                  <IdentityStep form={form} set={set} canTrust={canTrust} showAll={attempted.has("Policies")} />
+                }
+              />
             )}
             {step === "Confirm" && cls && (
               <ConfirmStep
@@ -837,6 +876,7 @@ export function CreateCluster({
                   );
                 }}
                 summary={confirmRows}
+                onStep={goTo}
               />
             )}
 

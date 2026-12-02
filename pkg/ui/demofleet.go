@@ -1327,6 +1327,16 @@ func (*demoAccounts) Renew(_ context.Context, t *pve.Ticket) (*pve.Ticket, error
 	return demoTicket(t.Username), nil
 }
 
+func (*demoAccounts) ListTokens(context.Context, *pve.Ticket, string) ([]pve.APIToken, error) {
+	return nil, nil
+}
+
+func (*demoAccounts) CreateToken(context.Context, *pve.Ticket, string, string, string, int64, bool) (string, string, error) {
+	return "", "", errDemo
+}
+
+func (*demoAccounts) DeleteToken(context.Context, *pve.Ticket, string, string) error { return errDemo }
+
 func (*demoAccounts) Realms(context.Context) ([]pve.Realm, error) {
 	return []pve.Realm{{Realm: "pve", Type: "pve", Comment: "Proxmox VE authentication server", Default: true}}, nil
 }
@@ -1341,6 +1351,10 @@ func (*demoAccounts) OpenIDLogin(context.Context, string, string, string) (*pve.
 
 func (*demoAccounts) Privileges(context.Context, *pve.Ticket, string) (pve.Privileges, error) {
 	return demoPrivileges, nil
+}
+
+func (*demoAccounts) Version(context.Context, *pve.Ticket) (string, error) {
+	return "9.0.3", nil
 }
 
 func (*demoAccounts) AllPrivileges(context.Context, *pve.Ticket) (map[string]pve.Privileges, error) {
@@ -1436,6 +1450,11 @@ func (*demoAccounts) NodeAffinityRules(context.Context, *pve.Ticket) ([]pve.HARu
 
 func (*demoAccounts) Network(context.Context, *pve.Ticket, string) (pve.Network, error) {
 	return pve.Network{Zone: pve.LocalZone}, nil
+}
+
+// VMMACs knows none: the demo has no addresses that answer.
+func (*demoAccounts) VMMACs(context.Context, *pve.Ticket, string, int) ([]string, error) {
+	return nil, nil
 }
 
 func (a *demoAccounts) PoolMembers(_ context.Context, _ *pve.Ticket, pool string) ([]pve.Member, error) {

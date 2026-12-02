@@ -260,7 +260,7 @@ describe("the nodes' files, commands and flags in the wizard", () => {
 
   it("are left off the step for a class without the variable", () => {
     step(without, vi.fn<StepProps["set"]>());
-    expect(screen.queryByText("Advanced")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Kubelet flags" })).not.toBeInTheDocument();
   });
 
   it("hide on Talos the commands, the Secret source and the audit settings, and say so", () => {

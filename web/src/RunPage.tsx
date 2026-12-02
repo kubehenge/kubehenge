@@ -3,6 +3,7 @@ import { useState, type JSX } from "react";
 import { api } from "./api";
 import { clusterPath } from "./cluster-paths";
 import { useClusterLabel, useFleet } from "./fleet";
+import { ReportProblem } from "./ReportProblem";
 import { Link } from "./router";
 import { askOf, startOf, TryAgain } from "./RunAgain";
 import { runPath, runTitle, runView } from "./Runs";
@@ -255,6 +256,7 @@ function PinnedError({ run }: { run: RunInfo }): JSX.Element | null {
     <div className={stalled ? "pinned-error stalled" : "pinned-error"} role="alert">
       <strong>{stalled ? "Held up by" : "Error"}</strong>
       <p>{run.error}</p>
+      <ReportProblem run={run} />
     </div>
   );
 }

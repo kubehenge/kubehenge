@@ -173,6 +173,7 @@ export function TopBar({
             Headlamp
           </a>
         )}
+        {!settingUp && <Link to="/tokens">API tokens</Link>}
         <ThemeButton />
         {version !== undefined && (
           <span className="version" title="Kubehenge version">

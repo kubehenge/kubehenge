@@ -46,6 +46,13 @@ type Accounts interface {
 	VMIDPool
 	Removals
 	Upgraders
+	APITokens
+	ProxmoxVersion
+}
+
+// ProxmoxVersion is the version of Proxmox VE, which a report of a problem names.
+type ProxmoxVersion interface {
+	Version(ctx context.Context, t *pve.Ticket) (string, error)
 }
 
 // VMIDPool is the range Proxmox VE offers new VMs IDs from, and the IDs in use.
@@ -94,6 +101,7 @@ type Guests interface {
 	ApplianceID(ctx context.Context, t *pve.Ticket, hint int, macs []string) (int, map[string]string, error)
 	NodeTime(ctx context.Context, t *pve.Ticket, node string) (time.Time, error)
 	NodeTimeZone(ctx context.Context, t *pve.Ticket, node string) (string, error)
+	VMMACs(ctx context.Context, t *pve.Ticket, node string, vmid int) ([]string, error)
 }
 
 // Removals are what an administrator's runs remove from Proxmox VE that the management-cluster
@@ -118,6 +126,9 @@ type Server struct {
 	// Probe tells which of the addresses a host answers on, for the addresses a new cluster is
 	// offered. Nil probes them from where the interface runs.
 	Probe func(ctx context.Context, addrs []netip.Addr) map[netip.Addr]bool
+	// Neighbour is the MAC address that answers for an address on the network the interface runs
+	// on, after a probe, or empty when it is not known. Nil reads the system's neighbour table.
+	Neighbour func(addr netip.Addr) string
 	// DNSPort is the port the setup's DNS servers listen on. Empty is 53.
 	DNSPort string
 	// Appliance is set when the interface runs in Kubehenge's appliance, which creates and looks
@@ -289,6 +300,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/session", s.signedIn(s.whoAmI))
 	mux.HandleFunc("DELETE /api/session", s.signedIn(s.signOut))
 
+	mux.HandleFunc("GET /api/tokens", s.signedIn(s.apiTokens))
+	mux.HandleFunc("POST /api/tokens", s.signedIn(s.createAPIToken))
+	mux.HandleFunc("DELETE /api/tokens/{name}", s.signedIn(s.deleteAPIToken))
 	mux.HandleFunc("GET /api/proxmox/storages", s.signedIn(s.storages))
 	mux.HandleFunc("GET /api/proxmox/nodes", s.signedIn(s.nodes))
 	mux.HandleFunc("GET /api/proxmox/nodes/{node}/bridges", s.signedIn(s.bridges))
@@ -353,6 +367,8 @@ func (s *Server) applianceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/setup/take-over", s.signedIn(s.takeOver))
 	mux.HandleFunc("PUT /api/setup/state-passphrase", s.signedIn(s.statePassphrase))
 	mux.HandleFunc("GET /api/setup/health", s.signedIn(s.managementHealth))
+	mux.HandleFunc("POST /api/setup/problem", s.signedIn(s.setupProblem))
+	mux.HandleFunc("GET /api/setup/management-bundle", s.signedIn(s.managementBundle))
 	mux.HandleFunc("GET /api/appliance/certificate", s.signedIn(s.showCertificate))
 	mux.HandleFunc("PUT /api/appliance/certificate", s.signedIn(s.uploadCertificate))
 	mux.HandleFunc("POST /api/appliance/certificate/self-signed", s.signedIn(s.makeSelfSignedCertificate))
@@ -395,6 +411,7 @@ func (s *Server) applianceRoutes(mux *http.ServeMux) {
 
 // clusterRoutes are the routes of one cluster.
 func (s *Server) clusterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/problem", s.managed(s.clusterProblem))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}", s.managed(s.getCluster))
 	mux.HandleFunc("PATCH /api/clusters/{namespace}/{name}", s.managed(s.changeCluster))
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/plan", s.managed(s.planCluster))

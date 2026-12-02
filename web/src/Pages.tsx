@@ -12,6 +12,10 @@ const RunPage = lazy(async () => {
   const m = await import("./RunPage");
   return { default: m.RunPage };
 });
+const ApiTokens = lazy(async () => {
+  const m = await import("./ApiTokens");
+  return { default: m.ApiTokens };
+});
 const Administration = lazy(async () => {
   const m = await import("./Administration");
   return { default: m.Administration };
@@ -36,7 +40,8 @@ export type Route =
   | { page: "loading" | "setup" | "forbidden" | "unread" | "create" | "list" | "none" }
   | { page: "administration"; view: AdminView }
   | { page: "cluster"; namespace: string; name: string; view: View }
-  | { page: "run"; id: string };
+  | { page: "run"; id: string }
+  | { page: "tokens" };
 
 export interface At {
   route: Route;
@@ -95,6 +100,9 @@ export function routeAt(path: string, needsSetup: boolean | undefined, canManage
 
 // guessed leads an address a user would guess to its page: the sign-in and setup have no address of their own.
 function guessed(path: string, canManage: boolean | undefined): At | undefined {
+  if (path === "/tokens") {
+    return { route: { page: "tokens" }, title: "API tokens", key: path };
+  }
   if (["/setup", "/login", "/signin", "/home", "/dashboard"].includes(path)) {
     return { route: { page: "list" }, title: "Clusters", key: "/" };
   }
@@ -171,6 +179,9 @@ export function RoutePage({
     }
     case "run": {
       return <RunPage id={route.id} />;
+    }
+    case "tokens": {
+      return <ApiTokens />;
     }
     case "none": {
       break;

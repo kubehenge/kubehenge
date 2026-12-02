@@ -84,7 +84,7 @@ export const clusterCNI = (chosen: string | undefined, distribution: string): st
 
 // The controller registers a cluster with the Rancher another of its clusters runs, as soon as
 // one does.
-export const registerHint = "Joins the Rancher another Kubehenge cluster runs";
+export const registerHint = "Joins the Rancher that another Kubehenge cluster runs";
 export const registeredWithRancher = "Registered with Rancher";
 
 export const headlampHint = "A cluster web interface, signed in as each user";
@@ -1018,6 +1018,13 @@ export function ErrorText({ message }: { message: string }): JSX.Element {
 // Some browsers read a download's URL only after click returns. Revoking it at once can cancel it.
 const revokeDownloadAfterMs = 60_000;
 
+/** bundleName is what a cluster's support bundle is saved as, the time in UTC as the command line names it. */
+export const bundleName = (ns: string, name: string, at = new Date()): string =>
+  `${ns}-${name}-${at
+    .toISOString()
+    .replaceAll(/[-:]/gu, "")
+    .replace(/\.\d+Z$/u, "Z")}.tar.gz`;
+
 /** saveFile hands a downloaded file to the browser to save under name. */
 export function saveFile(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
@@ -1656,7 +1663,12 @@ export function useOpenAtTop(
   useEffect(() => {
     if (shown.current !== step) {
       shown.current = step;
-      (tabs.current?.closest(".panel, .box") ?? tabs.current)?.scrollIntoView({ block: "start" });
+      const scroller = tabs.current?.closest(".content");
+      if (scroller) {
+        scroller.scrollTop = 0;
+      } else {
+        (tabs.current?.closest(".panel, .box") ?? tabs.current)?.scrollIntoView({ block: "start" });
+      }
       heading.current?.focus({ preventScroll: true });
     }
   }, [step, tabs, heading]);

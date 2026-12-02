@@ -676,7 +676,7 @@ func (s *applianceSession) untilJobEnds(ctx context.Context, out io.Writer) erro
 		case appliance.StateSucceeded:
 			return nil
 		case appliance.StateFailed:
-			return errors.New(v.Job.Error)
+			return fmt.Errorf("%s\nTo report it, write the bundle with: kubehenge diagnose --management", v.Job.Error)
 		}
 		if err := pause(ctx); err != nil {
 			return fmt.Errorf("waiting for the run: %w", err)

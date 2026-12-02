@@ -121,6 +121,17 @@ rules:
   - apiGroups: [apps]
     resources: [deployments]
     verbs: [list]
+  # What the management cluster's support bundle holds beyond the above: the pods and Jobs that
+  # failed and the providers that are not ready, never a Secret.
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [list]
+  - apiGroups: [operator.cluster.x-k8s.io]
+    resources: ["*"]
+    verbs: [list]
   # etcd's request times, from the API server's metrics, for the slow storage warning.
   - nonResourceURLs: [/metrics]
     verbs: [get]

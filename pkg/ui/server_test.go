@@ -56,6 +56,8 @@ type fakeAccounts struct {
 	applianceLookups int
 	renewals         int
 	tokenChecks      int
+	// apiTokens are the users' own tokens, by user ID.
+	apiTokens map[string][]pve.APIToken
 	// tokenGrants are the privileges of tokens with privilege separation, by token ID and path.
 	// Such a token holds only what its user holds as well. revoked are the token IDs Proxmox VE no
 	// longer takes.
@@ -68,6 +70,8 @@ type fakeAccounts struct {
 	nodes []pve.Node
 	// members are every pool's guests. deleted and stopped record the VMs deleted and stopped.
 	members []pve.Member
+	// macs are the MAC addresses of the VMs' network cards, by ID.
+	macs    map[int][]string
 	deleted []int
 	stopped []int
 	// listed, when set, runs after each listing of the templates.
@@ -222,6 +226,10 @@ func (f *fakeAccounts) Privileges(_ context.Context, t *pve.Ticket, path string)
 	defer f.mu.Unlock()
 	f.privilegeCalls++
 	return f.effective(t.Username, path), nil
+}
+
+func (*fakeAccounts) Version(context.Context, *pve.Ticket) (string, error) {
+	return "9.0.3", nil
 }
 
 // AllPrivileges lists, as Proxmox VE does, the top-level paths and every path with an ACL entry,
@@ -397,6 +405,13 @@ func (f *fakeAccounts) PoolMembers(context.Context, *pve.Ticket, string) ([]pve.
 		members[i].Tags = ""
 	}
 	return members, nil
+}
+
+// VMMACs answers the MACs the test set for the VM.
+func (f *fakeAccounts) VMMACs(_ context.Context, _ *pve.Ticket, _ string, vmid int) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.macs[vmid], nil
 }
 
 // VMLoad answers a load of a quarter for every VM.

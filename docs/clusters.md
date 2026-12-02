@@ -37,7 +37,7 @@ Once a worker has joined, the control-plane nodes carry `node-role.kubernetes.io
 
 ![The wizard's General step: distribution, node OS, Kubernetes version, control-plane nodes and workers](images/create-cluster.png)
 
-A field shows what is wrong with it once it has been changed, or when **Next** is pressed with something missing. **Next** then moves to the first such field. A step in the bar above opens only once the steps before it are complete. **Cancel** asks before it discards what was entered.
+A field shows what is wrong with it once it has been changed, or when **Next** is pressed with something missing. **Next** then moves to the first such field. The steps are numbered down the left, or across the top on a narrow window. A tick marks a finished step and an exclamation mark one that needs attention. A step that waits for the storage access key, such as backups or etcd snapshots, is marked at once. A closed **Advanced** group at the end of each step holds the settings few clusters change, and opens by itself on a problem. A finished step can be opened again from the list. A step opens only once the steps before it are complete. **Cancel** asks before it discards what was entered.
 
 Choosing another distribution brings its defaults only into what you have not set yet.
 
@@ -584,6 +584,8 @@ A section at the end of Policies. The OpenID Connect providers whose ID tokens t
 ### Confirm
 
 Checks the cluster before it exists. The API server runs every webhook and admission policy on it without creating it (`POST /api/clusters?dryRun=All`, as `kubectl create --dry-run=server` would). As advice, the most memory and disk its VMs take are weighed against what its storage and the nodes it may use have free.
+
+Every fact is listed under the step that sets it, defaults included. The step's name above each group opens that step.
 
 Under **YAML** is the Cluster as the API server would store it. **Copy as YAML** there copies it for `kubectl apply` or a Git repository. Credentials typed into the wizard are not in it, and are stored once the cluster exists. **Create** is offered once the API server accepts the cluster. It creates the cluster and opens its page.
 
@@ -2126,6 +2128,7 @@ kubehenge cluster delete web --yes
 - A password login ends earlier once Proxmox VE no longer accepts the user. Run `kubehenge login` again when a command says the login has ended.
 - A password login survives an hour and a half in which the interface is stopped or cannot reach Proxmox VE. After a longer break it may have ended.
 - A new `kubehenge login` ends the password login it replaces. A command still running carries on with the new login at the same address.
+- `kubehenge token list`, `create <name>` and `revoke <name>` manage the signed-in user's own API tokens, as the API tokens page in the user menu does. A token is privilege-separated unless `--same-privileges` is given, so it holds nothing until it is granted roles in Proxmox VE. `--expire-days` sets the expiry, 365 days by default and 0 for never. The secret is printed once. A login made with a token cannot manage tokens, since Proxmox VE does not let a token do so.
 - Sign in with a Proxmox VE API token through `--token-file <file>` (or `KUBEHENGE_PROXMOX_TOKEN`), written as `<user>@<realm>!<name>=<secret>`. That login lasts as long as the token.
 - Neither the password nor the token shows in a process list.
 - `--ca <file>` names the CA of the interface's certificate where the system does not trust it. A certificate that either vouches for is trusted. In the appliance the login trusts the served certificate without `--ca`.

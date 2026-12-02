@@ -170,6 +170,14 @@ kubehenge diagnose prod -n clusters
 
 When the interface is down, give the management cluster's kubeconfig ([Admin credentials](#the-management-cluster)). The command then reads the management cluster itself, and `-n` is needed.
 
+### Reporting a problem
+
+A failed run shows **Report a problem** under its error. That covers a management cluster run or upgrade, a cluster's create, upgrade, scale or delete, an add-on and an appliance update. It first checks the known causes: a node address that another machine holds, a name that does not resolve, a full storage and the Site CA. When one is found it names the cause and its fix, and nothing is reported.
+
+Otherwise it offers the redacted support bundle and the bug form, prefilled with the Kubehenge and Proxmox VE versions, the distribution, the failed step and its error. Download the bundle, open the form and attach it. Kubehenge sends nothing itself. The bundle holds no Secret.
+
+For the management cluster the bundle holds the run's log, why the providers are not ready, the warnings and the logs of the controller and the providers. It takes the setup's privileges. `kubehenge diagnose --management` writes it, and with `--kubeconfig` it reads the management cluster directly. A failed run's output names this command.
+
 ```sh
 kubehenge diagnose prod -n clusters --kubeconfig management.kubeconfig
 ```

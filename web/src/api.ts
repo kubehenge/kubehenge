@@ -3,6 +3,8 @@ import { clearPollCaches, keepCache } from "./poll-cache";
 import type {
   ACMERequest,
   Activity,
+  ApiTokens,
+  CreatedApiToken,
   BackupRun,
   BootLog,
   Bridge,
@@ -60,6 +62,8 @@ import type {
   TemplateRefresh,
   TemplateRequest,
   Templates,
+  ProblemOutcome,
+  ProblemRequest,
   UpgradeState,
   Upgrades,
   Versions,
@@ -499,6 +503,13 @@ export interface Api {
   rebootMachine: (ns: string, name: string, machine: string) => Promise<void>;
   /** supportBundle is a cluster's .tar.gz of its objects, events and the logs naming them. */
   supportBundle: (ns: string, name: string) => Promise<Blob>;
+  /** managementBundle is the management cluster's .tar.gz, for a failed run or upgrade. */
+  managementBundle: () => Promise<Blob>;
+  /** reportProblem is the known cause of a failure, else the address of the bug form prefilled. */
+  reportProblem: (
+    scope: { namespace: string; cluster: string } | undefined,
+    failure: ProblemRequest,
+  ) => Promise<ProblemOutcome>;
   bootLog: (ns: string, name: string, machine: string) => Promise<BootLog>;
   /** askBootLog has the controller read a machine's boot log again. */
   askBootLog: (ns: string, name: string, machine: string) => Promise<BootLog>;
@@ -506,6 +517,14 @@ export interface Api {
   storedCredential: (purpose: string, cluster?: ClusterRef) => Promise<StoredCredential>;
   storeCredential: (purpose: string, values: Record<string, string>, cluster?: ClusterRef) => Promise<StoredCredential>;
   removeCredential: (purpose: string, cluster?: ClusterRef) => Promise<void>;
+  apiTokens: () => Promise<ApiTokens>;
+  createApiToken: (req: {
+    name: string;
+    comment: string;
+    expireDays: number;
+    privsep: boolean;
+  }) => Promise<CreatedApiToken>;
+  revokeApiToken: (name: string) => Promise<void>;
   notifications: () => Promise<NotificationSent[]>;
   testNotifications: () => Promise<NotificationSent[]>;
   interfaceCertificate: () => Promise<InterfaceCertificate>;
@@ -707,6 +726,13 @@ export const api: Api = {
   forgetMachine: (ns, name, machine) =>
     act("PUT", `${clusterPath(ns, name)}/machines/${encodeURIComponent(machine)}/forgotten`, { confirm: machine }),
   supportBundle: (ns, name) => download("GET", `${clusterPath(ns, name)}/support-bundle`),
+  managementBundle: () => download("GET", "/api/setup/management-bundle"),
+  reportProblem: (scope, failure) =>
+    request(
+      "POST",
+      scope === undefined ? "/api/setup/problem" : `${clusterPath(scope.namespace, scope.cluster)}/problem`,
+      failure,
+    ),
   bootLog: (ns, name, machine) =>
     request("GET", `${clusterPath(ns, name)}/machines/${encodeURIComponent(machine)}/boot-log`),
   askBootLog: (ns, name, machine) =>
@@ -715,6 +741,9 @@ export const api: Api = {
   storedCredential: (purpose, cluster) => request("GET", credentialPath(purpose, cluster)),
   storeCredential: (purpose, values, cluster) => request("PUT", credentialPath(purpose, cluster), { values }),
   removeCredential: (purpose, cluster) => act("DELETE", credentialPath(purpose, cluster)),
+  apiTokens: () => request("GET", "/api/tokens"),
+  createApiToken: (req) => request("POST", "/api/tokens", req),
+  revokeApiToken: (name) => act("DELETE", `/api/tokens/${encodeURIComponent(name)}`),
   notifications: () => request("GET", "/api/notifications"),
   testNotifications: () => request("POST", "/api/notifications/test"),
   interfaceCertificate: () => request("GET", interfaceCertificatePath),
