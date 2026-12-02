@@ -500,7 +500,7 @@ func refuseNetwork(cmd *cobra.Command, d templates.Distribution, nodeOS template
 	}
 	for _, name := range []string{"bridge", "vlan", "build-address", "build-gateway", "build-dns"} {
 		if cmd.Flags().Changed(name) {
-			return fmt.Errorf("--%s applies to Talos builds only. A %s template on %s builds with no network.", name, d, nodeOS.Family)
+			return fmt.Errorf("--%s applies to Talos builds only. A %s template on %s builds with no network", name, d, nodeOS.Family)
 		}
 	}
 	return nil

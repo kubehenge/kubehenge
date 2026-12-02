@@ -158,7 +158,7 @@ func checkRoom(dir string, big []bigFile) error {
 	}
 	free, known := freeSpace(dir)
 	if known && free < uint64(need) {
-		return fmt.Errorf("%s has %d MiB free and the medium needs %d MiB. Free space or set TMPDIR to a larger disk.", dir, free/mebibyte, need/mebibyte)
+		return fmt.Errorf("%s has %d MiB free and the medium needs %d MiB. Free space or set TMPDIR to a larger disk", dir, free/mebibyte, need/mebibyte)
 	}
 	return nil
 }
