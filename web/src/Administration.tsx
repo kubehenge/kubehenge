@@ -4,7 +4,6 @@ import { adminPath, adminViews, type AdminView } from "./admin-views";
 import { AdminPage } from "./AdminPages";
 import { api } from "./api";
 import { anyBlocked } from "./blocked";
-import { ManagementBehind } from "./ManagementUpgrade";
 import { Link } from "./router";
 import type { Job } from "./types";
 import { Skeleton, Status, pollIdle, pollRunning, usePoll, Views, ReadError } from "./ui";
@@ -68,12 +67,6 @@ export function Administration({ view, onSetupChanged }: { view: AdminView; onSe
     <section className="page">
       <AdminHead view={view} />
       <ReadError read={read} />
-      <ManagementBehind
-        status={status}
-        onStarted={() => {
-          void reload();
-        }}
-      />
       {running && view !== "management" && (
         <output className="notice">
           <Status

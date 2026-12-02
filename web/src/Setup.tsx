@@ -8,6 +8,7 @@ import { DiscardDialog, useEditedPrompt } from "./Discard";
 import { FamiliesField } from "./Families";
 import { SameHostWarning } from "./ManagementHealth";
 import { ImportBox, TakeOver } from "./ManagementRecovery";
+import { ManagementBehind } from "./ManagementUpgrade";
 import {
   bridgeLabel,
   bridgeRef,
@@ -1263,7 +1264,7 @@ export function Setup({ onReady }: { onReady?: () => void }): JSX.Element {
           <h2>Not set up yet</h2>
         </div>
         <p className="pad">
-          Ask a user with the Administrator role on <code>/</code> to set it up.
+          Ask a Proxmox VE user with the Administrator role on the root path <code>/</code> to set it up.
         </p>
       </section>
     );
@@ -1654,6 +1655,7 @@ function ManagedSummary({
     <section className="panel">
       <div className="box">
         <h3>Management cluster</h3>
+        <ManagementBehind status={status} onStarted={onStarted} />
         <LastRun status={status} manage onTakenOver={onStarted} onRetry={() => setApplying(true)} />
         <div className="summary-head">
           <dl className="summary">
@@ -1685,7 +1687,7 @@ function ManagedSummary({
       </div>
       {applying && (
         <ApplyDialog
-          title="Apply management cluster"
+          title="Apply settings again"
           action="Apply"
           settings={s}
           onClose={() => setApplying(false)}

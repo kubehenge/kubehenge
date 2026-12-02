@@ -1582,7 +1582,7 @@ const dialogsExpected = [
   /^(?:Set up|Change) etcd backups$/u,
   /^Upgrade Kubehenge to /u,
   /^Upgrade management cluster/u,
-  /^Apply management cluster$/u,
+  /^Apply settings again$/u,
   /^Cancel the apply\?$/u,
   /^Allow guest agent restores$/u,
   /^Build template$/u,

@@ -22,10 +22,14 @@ describe("requiring a state passphrase", () => {
 
     await user.click(screen.getByRole("button", { name: setIt }));
     expect(screen.queryByLabelText("State passphrase")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Set" })).not.toHaveAttribute("aria-disabled");
     await user.type(screen.getByLabelText("New passphrase"), "a passphrase only the admin knows");
     await user.type(screen.getByLabelText("Repeat passphrase"), "a passphrase only the admin know");
-    expect(screen.getByRole("button", { name: "Set" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByLabelText("Repeat passphrase")).toHaveAccessibleDescription("Does not match");
+    await user.click(screen.getByRole("button", { name: "Set" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("The passphrases do not match.");
+    expect(calls.filter((c) => c.key === route)).toHaveLength(0);
     await user.type(screen.getByLabelText("Repeat passphrase"), "s{Enter}");
     await waitFor(() => expect(changed).toHaveBeenCalledWith());
     expect(calls.filter((c) => c.key === route).map((c) => c.body)).toStrictEqual([

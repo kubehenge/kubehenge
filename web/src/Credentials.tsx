@@ -1,6 +1,7 @@
 import { useState, type JSX } from "react";
 
 import { api, isDemo } from "./api";
+import { GateButton, Reason } from "./blocked";
 import { ErrorBox, Field, Info, errorMessage, passphraseShort, saveFile, sentence, useStatePassphrase } from "./ui";
 
 // Credentials hands an administrator the management cluster's own admin credentials, for repairs beyond
@@ -26,6 +27,9 @@ export function Credentials({ running }: { running: boolean }): JSX.Element {
     }
   };
 
+  const passphraseNeeded = short ? "Enter the state passphrase" : undefined;
+  const kubeReason = running ? "The kubeconfig is available once the run ends" : passphraseNeeded;
+
   // A form, so that password managers fill in the passphrase. It has two actions and no default one.
   return (
     <form className="box" onSubmit={(e) => e.preventDefault()}>
@@ -48,28 +52,28 @@ export function Credentials({ running }: { running: boolean }): JSX.Element {
           )}
         </Field>
       )}
-      {running && <p className="muted">The kubeconfig is available once the run ends</p>}
       <div className="actions">
-        <button
-          type="button"
-          data-write
-          disabled={busy || short || running}
+        <GateButton
+          write
+          disabled={busy}
+          reason={kubeReason}
           onClick={() => {
             void download("kubeconfig");
           }}
         >
           Download admin kubeconfig
-        </button>
-        <button
-          type="button"
-          data-write
-          disabled={busy || short}
+        </GateButton>
+        <GateButton
+          write
+          disabled={busy}
+          reason={passphraseNeeded}
           onClick={() => {
             void download("talosconfig");
           }}
         >
           Download admin talosconfig
-        </button>
+        </GateButton>
+        <Reason block={kubeReason === undefined ? undefined : { why: kubeReason }} />
       </div>
       {/* The demo refuses every download by design, which is a note and not a fault. */}
       {isDemo() && error !== undefined ? (

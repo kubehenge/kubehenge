@@ -3340,7 +3340,7 @@ button.info-toggle[aria-expanded="true"] {
 /* The release, its schedule and access sit in one grid: two columns where they fit, one where not. */
 .appliance-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(520px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(520px, 100%), 1fr));
 }
 
 /* Controls take the width of their values and all start on one column edge. */
@@ -4879,6 +4879,11 @@ output.notice.callout {
   gap: 8px 16px;
   align-items: center;
   justify-content: space-between;
+}
+
+/* Inside a card the notice sits clear of the title and the facts. */
+.box > output.notice.behind {
+  margin-block: 0 16px;
 }
 
 .fleet-faults .problems {
