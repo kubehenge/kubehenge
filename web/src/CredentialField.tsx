@@ -273,7 +273,7 @@ function StoredCredentialField({
             </button>
           )}
           <button type="button" onClick={() => setValues({})}>
-            {stored.set ? "Replace…" : "Set…"}
+            {stored.set ? "Replace" : "Set"}
           </button>
         </div>
       )}

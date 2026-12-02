@@ -39,11 +39,7 @@ export function RequirePassphrase({
       </h3>
       <div className="state-row">
         <Status state={on ? "ok" : "idle"} text={on ? "Set" : "Not set"} />
-        <GateButton
-          className={on ? "" : "primary"}
-          reason={running ? "Available once the run ends" : undefined}
-          onClick={() => setAsking(true)}
-        >
+        <GateButton reason={running ? "Available once the run ends" : undefined} onClick={() => setAsking(true)}>
           {on ? "Remove" : "Set a passphrase"}
         </GateButton>
       </div>

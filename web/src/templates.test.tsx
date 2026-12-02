@@ -127,9 +127,7 @@ describe("vM templates", () => {
     const user = userEvent.setup({ delay: null });
     render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
     // A Talos template is made once, never rebuilt.
-    expect(
-      within(await screen.findByRole("row", { name: /kubehenge-talos-v1\.14\.4/u })).getByText("Made once"),
-    ).toBeInTheDocument();
+    expect(within(await screen.findByRole("row", { name: /9002/u })).getByText("Made once")).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Build template" }));
     const dialog = within(screen.getByRole("dialog", { name: "Build template" }));
     await user.selectOptions(dialog.getByLabelText("Distribution"), "talos");
@@ -259,24 +257,21 @@ describe("vM templates", () => {
     const user = userEvent.setup({ delay: null });
     render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
 
-    const inUse = within(await screen.findByRole("row", { name: /kubehenge-rke2-almalinux-10 \(9001\)/u }));
-    expect(inUse.getByText(/\(newest\)/u)).toBeInTheDocument();
-    expect(inUse.getByRole("cell", { name: "AlmaLinux 10" })).toBeInTheDocument();
-    expect(inUse.getByRole("cell", { name: "x86-64-v2-AES, SSD, discard" })).toBeInTheDocument();
-    const used = inUse.getByRole("button", { name: "Delete kubehenge-rke2-almalinux-10-build-202610110100" });
-    expect(used).toHaveAttribute("aria-disabled", "true");
-    expect(used).toHaveAccessibleDescription(/^Used by /u);
-    // The Used by column names the cluster, so the row does not say it again.
+    const inUse = within(await screen.findByRole("row", { name: /9001/u }));
+    expect(inUse.getByText("Newest")).toBeInTheDocument();
+    expect(screen.getByText("AlmaLinux 10")).toBeInTheDocument();
+    // Every build here has its own hardware, so each row says it.
+    expect(inUse.getByText("x86-64-v2-AES, SSD, discard")).toBeInTheDocument();
+    // A build in use has no Delete, and the Used by column names the cluster.
+    expect(inUse.queryByRole("button", { name: /^Delete/u })).not.toBeInTheDocument();
     expect(inUse.getByRole("cell", { name: "default/web" })).toBeVisible();
-    expect(inUse.queryByText(/^Used by /u)).not.toBeInTheDocument();
-    const kubeadm = within(screen.getByRole("row", { name: /kubehenge-kubeadm-v1.36.5-rocky-10 \(9002\)/u }));
-    expect(kubeadm.getByRole("cell", { name: "Rocky Linux 10" })).toBeInTheDocument();
-    // The hardware shows in its column and, folded under the name, at narrow widths.
-    expect(kubeadm.getAllByText("Not recorded")).toHaveLength(2);
-    const talos = within(screen.getByRole("row", { name: /kubehenge-talos-v1.12.0 \(9003\)/u }));
-    expect(talos.getByRole("cell", { name: "Talos Linux" })).toBeInTheDocument();
-    const old = within(screen.getByRole("row", { name: /kubehenge-rke2-almalinux-10 \(9005\)/u }));
-    expect(old.queryByText("Talos Linux")).not.toBeInTheDocument();
+    const kubeadm = within(screen.getByRole("row", { name: /9002/u }));
+    expect(screen.getByText("Rocky Linux 10")).toBeInTheDocument();
+    expect(kubeadm.getByText("Not recorded")).toBeInTheDocument();
+    const talos = within(screen.getByRole("row", { name: /9003/u }));
+    expect(talos.getByText("Not rebuilt")).toBeInTheDocument();
+    expect(screen.getByText("Talos Linux")).toBeInTheDocument();
+    const old = within(screen.getByRole("row", { name: /9005/u }));
     expect(old.getByText("Old build, not used")).toBeInTheDocument();
     expect(old.getByRole("button", { name: "Delete kubehenge-rke2-almalinux-10" })).toBeEnabled();
     expect(screen.getByText("Build by root@pam failed")).toBeInTheDocument();

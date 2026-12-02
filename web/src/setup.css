@@ -216,6 +216,83 @@
   margin-block-start: 6px;
 }
 
+/* The settings' sections sit beside a list that follows the scroll, each in one column. */
+.setup-body {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: 0 28px;
+  align-items: start;
+}
+
+.section-nav {
+  position: sticky;
+  inset-block-start: 8px;
+
+  display: grid;
+  gap: 2px;
+
+  margin-block-start: 22px;
+}
+
+.section-link {
+  padding: 6px 10px;
+  border: none;
+  border-inline-start: 2px solid var(--line);
+  border-radius: 0;
+
+  color: var(--dim);
+  text-align: start;
+
+  background: none;
+}
+
+.section-link:hover {
+  color: var(--text);
+}
+
+.section-link.active {
+  border-inline-start-color: var(--accent);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.section-link[data-state="error"]::after {
+  content: " •";
+  color: var(--danger);
+}
+
+.setup-manage .setup-section {
+  scroll-margin-block-start: 12px;
+  column-count: 1;
+}
+
+@media (width < 900px) {
+  .setup-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .section-nav {
+    display: none;
+  }
+}
+
+.setup-manage fieldset.node-row {
+  grid-template-columns: 1fr;
+}
+
+.setup-manage .node-row .check {
+  max-inline-size: 28rem;
+}
+
+.setup-manage > h3:focus {
+  outline: none;
+}
+
+.setup-manage .node-row .check .muted {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
 .setup-manage .advanced-group {
   margin-block-start: 8px;
 }

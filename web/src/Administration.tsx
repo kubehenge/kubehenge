@@ -37,7 +37,15 @@ function AdminHead({ view }: { view: AdminView }): JSX.Element {
 // settings and removal, Kubehenge's upgrades and repair access, the management cluster's etcd
 // backups, VM templates, the interface's certificate and the DNS-01 credential for every cluster. One poll of the setup status
 // serves them all, so they agree on whether a run is going on.
-export function Administration({ view, onSetupChanged }: { view: AdminView; onSetupChanged: () => void }): JSX.Element {
+export function Administration({
+  view,
+  editing = false,
+  onSetupChanged,
+}: {
+  view: AdminView;
+  editing?: boolean;
+  onSetupChanged: () => void;
+}): JSX.Element {
   const read = usePoll(api.setupStatus, (s) =>
     s?.job?.state === "running" || anyBlocked(s?.blocked) ? pollRunning : pollIdle,
   );
@@ -76,8 +84,15 @@ export function Administration({ view, onSetupChanged }: { view: AdminView; onSe
           <Link to={adminPath("management")}>View progress</Link>
         </output>
       )}
-      <div className="object-view">
-        <AdminPage view={view} status={status} running={running} reload={reload} onSetupChanged={onSetupChanged} />
+      <div className="object-view admin-view">
+        <AdminPage
+          view={view}
+          editing={editing}
+          status={status}
+          running={running}
+          reload={reload}
+          onSetupChanged={onSetupChanged}
+        />
       </div>
     </section>
   );

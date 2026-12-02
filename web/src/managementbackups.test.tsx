@@ -56,7 +56,7 @@ describe("management cluster backups", () => {
     const user = userEvent.setup({ delay: null });
     render(<ManagementBackups />);
 
-    await user.click(await screen.findByRole("button", { name: "Set up…" }));
+    await user.click(await screen.findByRole("button", { name: "Set up" }));
     const dialog = screen.getByRole("dialog", {
       name: "Set up etcd backups",
     });
@@ -92,7 +92,7 @@ describe("management cluster backups", () => {
     const user = userEvent.setup({ delay: null });
     render(<ManagementBackups />);
 
-    await user.click(await screen.findByRole("button", { name: "Change…" }));
+    await user.click(await screen.findByRole("button", { name: "Change" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByLabelText("Access key ID")).toHaveAttribute("placeholder", "Stored");
     await user.clear(within(dialog).getByLabelText("Keep"));
@@ -118,7 +118,7 @@ describe("management cluster backups", () => {
     const user = userEvent.setup({ delay: null });
     render(<ManagementBackups />);
 
-    await user.click(await screen.findByRole("button", { name: "Change…" }));
+    await user.click(await screen.findByRole("button", { name: "Change" }));
     const recipients = within(screen.getByRole("dialog")).getByLabelText("Extra recipients");
     expect(recipients).toHaveValue(stored);
     await user.type(recipients, "{Enter}  {Enter}age1second");
@@ -166,11 +166,11 @@ describe("management cluster backups", () => {
       body: { targets: [], keysStored: false },
     };
     render(<ManagementBackups />);
-    await expect(screen.findByRole("link", { name: "Management cluster" })).resolves.toHaveAttribute(
+    await expect(screen.findByRole("link", { name: "Management cluster settings" })).resolves.toHaveAttribute(
       "href",
-      "/administration/management",
+      "/administration/management/edit",
     );
-    expect(screen.queryByRole("button", { name: "Set up…" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Set up" })).not.toBeInTheDocument();
   });
 
   it("restores a snapshot with the passphrase, and not during a run", async () => {

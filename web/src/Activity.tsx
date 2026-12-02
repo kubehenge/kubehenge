@@ -152,6 +152,9 @@ function Entries({
   filtered: boolean;
 }): JSX.Element {
   const columns = withCluster ? ["When", "Who", "What", "Cluster"] : ["When", "Who", "What"];
+  if (entries.length === 0) {
+    return <p className="muted">{filtered ? "Nothing matches" : "Nothing done"}</p>;
+  }
   return (
     <table className="grid">
       <thead>
@@ -162,13 +165,6 @@ function Entries({
         </tr>
       </thead>
       <tbody>
-        {entries.length === 0 && (
-          <tr>
-            <td colSpan={columns.length} className="muted">
-              {filtered ? "Nothing matches" : "Nothing done"}
-            </td>
-          </tr>
-        )}
         {entries.map((e) => (
           <tr key={`${e.at}/${e.user}/${e.what}/${e.cluster ?? ""}`} className={refused(e) ? "attention" : ""}>
             <When at={e.at} absolute />
@@ -229,7 +225,7 @@ function ClusterLink({ at }: { at: string }): JSX.Element {
 function Events({ events }: { events: HealthSection<HealthEvent> }): JSX.Element {
   return (
     <div className="box scroll">
-      <h3>Last day&apos;s events</h3>
+      <h3>Cluster events, last day</h3>
       {filled(events.error) && (
         <div className="warning">
           Couldn&apos;t read events
@@ -237,37 +233,33 @@ function Events({ events }: { events: HealthSection<HealthEvent> }): JSX.Element
         </div>
       )}
       {events.truncated === true && <p className="muted">First {events.items.length} shown</p>}
-      <table className="grid events">
-        <thead>
-          <tr>
-            <th>Last</th>
-            <th>Reason</th>
-            <th>Object</th>
-            <th>Message</th>
-            <th>Count</th>
-          </tr>
-        </thead>
-        <tbody>
-          {events.items.length === 0 && (
+      {events.items.length === 0 && <p className="muted">No events</p>}
+      {events.items.length > 0 && (
+        <table className="grid events">
+          <thead>
             <tr>
-              <td colSpan={5} className="muted">
-                No events
-              </td>
+              <th>Last</th>
+              <th>Reason</th>
+              <th>Object</th>
+              <th>Message</th>
+              <th>Count</th>
             </tr>
-          )}
-          {events.items.map((e) => (
-            <tr key={`${e.object}/${e.reason}/${e.message}`} className={e.type === "Warning" ? "attention" : ""}>
-              <When at={e.last} />
-              <td>{e.reason}</td>
-              <td>{e.object}</td>
-              <td className="message">
-                <Said text={e.message} />
-              </td>
-              <td className={e.count > 1 ? "count" : "count once"}>{e.count}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {events.items.map((e) => (
+              <tr key={`${e.object}/${e.reason}/${e.message}`} className={e.type === "Warning" ? "attention" : ""}>
+                <When at={e.last} />
+                <td>{e.reason}</td>
+                <td>{e.object}</td>
+                <td className="message">
+                  <Said text={e.message} />
+                </td>
+                <td className={e.count > 1 ? "count" : "count once"}>{e.count}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   );
 }

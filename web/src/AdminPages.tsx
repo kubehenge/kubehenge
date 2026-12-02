@@ -1,7 +1,7 @@
-import { useState, type JSX } from "react";
+import type { JSX } from "react";
 
 import { ApplianceActivity } from "./Activity";
-import type { AdminView } from "./admin-views";
+import { adminPath, managementEditPath, type AdminView } from "./admin-views";
 import { AppliancePage } from "./AppliancePage";
 import { reasonOf } from "./blocked";
 import { SharedDNS01 } from "./Certificates";
@@ -11,6 +11,7 @@ import { ManagementBackups } from "./ManagementBackups";
 import { ManagementHealthCard } from "./ManagementHealth";
 import { Notifications } from "./Notifications";
 import { DangerZone } from "./RemoveManagement";
+import { navigate } from "./router";
 import { RunsProgress } from "./RunPage";
 import { ManagementCluster } from "./Setup";
 import { RequirePassphrase } from "./StatePassphrase";
@@ -20,12 +21,14 @@ import type { SetupStatus } from "./types";
 /** AdminPage is one page of Administration. */
 export function AdminPage({
   view,
+  editing,
   status,
   running,
   reload,
   onSetupChanged,
 }: {
   view: AdminView;
+  editing: boolean;
   status: SetupStatus;
   running: boolean;
   reload: () => Promise<void>;
@@ -47,7 +50,7 @@ export function AdminPage({
     }
     case "templates": {
       return (
-        <section className="panel">
+        <section className="panel wide">
           <RunsProgress kind="template" />
           <Templates
             status={status}
@@ -60,7 +63,7 @@ export function AdminPage({
     }
     case "activity": {
       return (
-        <section className="panel">
+        <section className="panel wide">
           <ApplianceActivity />
         </section>
       );
@@ -84,23 +87,34 @@ export function AdminPage({
       break;
     }
   }
-  return <ManagementPage status={status} running={running} reload={reload} onSetupChanged={onSetupChanged} />;
+  return (
+    <ManagementPage
+      status={status}
+      editing={editing}
+      running={running}
+      reload={reload}
+      onSetupChanged={onSetupChanged}
+    />
+  );
 }
+
+const setEditing = (on: boolean): void => navigate(on ? managementEditPath : adminPath("management"));
 
 // ManagementPage is the management cluster: its health, its settings, its admin credentials and its removal.
 // Editing the settings is a view of its own, so the form is not under the health.
 function ManagementPage({
   status,
+  editing,
   running,
   reload,
   onSetupChanged,
 }: {
   status: SetupStatus;
+  editing: boolean;
   running: boolean;
   reload: () => Promise<void>;
   onSetupChanged: () => void;
 }): JSX.Element {
-  const [editing, setEditing] = useState(false);
   return (
     <>
       {!running && !editing && <RunsProgress kind="management-cluster" />}
@@ -111,7 +125,7 @@ function ManagementPage({
       )}
       <ManagementCluster status={status} reload={reload} editing={editing} onEditing={setEditing} />
       {!editing && (status.ready || status.settings !== undefined) && (
-        <section className="panel appliance-grid">
+        <section className="panel">
           <Credentials running={running} />
           <RequirePassphrase status={status} running={running} onChanged={onSetupChanged} />
         </section>

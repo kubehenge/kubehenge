@@ -469,9 +469,18 @@ export function Copy({ text, label }: { text: string; label: string }): JSX.Elem
   );
 }
 
-function Fault({ p }: { p: Problem }): JSX.Element {
+const faultButtonClass = (fix: boolean, lead: boolean): string => {
+  if (!fix) {
+    return "fault-button";
+  }
+  return lead ? "fault-fix primary" : "fault-fix";
+};
+
+function Fault({ p, lead = false }: { p: Problem; lead?: boolean }): JSX.Element {
   const [open, setOpen] = useState(false);
   const id = useId();
+  // A step to carry out is a Fix. Only a cause to read is Details.
+  const fix = p.command !== undefined || p.acts === true;
   const steps = filled(p.detail) || filled(p.remedy) || p.command !== undefined || p.actions !== undefined;
   return (
     <li className={`problem problem-${p.severity}`}>
@@ -487,13 +496,13 @@ function Fault({ p }: { p: Problem }): JSX.Element {
         {steps && (
           <button
             type="button"
-            className="fault-button"
+            className={faultButtonClass(fix, lead)}
             aria-expanded={open}
             aria-controls={id}
-            aria-label={`Details ${p.title}`}
+            aria-label={`${fix ? "Fix" : "Details"} ${p.title}`}
             onClick={() => setOpen(!open)}
           >
-            Details
+            {fix ? "Fix" : "Details"}
           </button>
         )}
       </div>
@@ -528,10 +537,13 @@ export function Faults({
   problems,
   limit,
   label = "Problems",
+  lead = false,
 }: {
   problems: Problem[];
   limit?: number;
   label?: string;
+  /** Whether the first fault with a fix has the page's one primary button. */
+  lead?: boolean;
 }): JSX.Element | null {
   const [all, setAll] = useState(false);
   if (problems.length === 0) {
@@ -541,8 +553,12 @@ export function Faults({
   const more = problems.length - shown.length;
   return (
     <ul className="problems" aria-label={label}>
-      {shown.map((p) => (
-        <Fault key={p.key} p={p} />
+      {shown.map((p, i) => (
+        <Fault
+          key={p.key}
+          p={p}
+          lead={lead && i === shown.findIndex((q) => q.command !== undefined || q.acts === true)}
+        />
       ))}
       {more > 0 && (
         <li className="fault-more">

@@ -119,7 +119,7 @@ describe("the shell", () => {
       within(list).queryByText("Create the token again in Proxmox VE, then give it to Kubehenge."),
     ).not.toBeInTheDocument();
     for (const b of within(list)
-      .getAllByRole("button", { name: /^Details\b/u })
+      .getAllByRole("button", { name: /^Fix\b/u })
       .slice(0, 1)) {
       fireEvent.click(b);
     }
@@ -127,7 +127,7 @@ describe("the shell", () => {
       within(list).getByText("Create the token again in Proxmox VE, then give it to Kubehenge."),
     ).toBeInTheDocument();
     await user.click(within(list).getByRole("button", { name: "2 more" }));
-    expect(within(list).getAllByRole("button", { name: /^Details\b/u })).toHaveLength(5);
+    expect(within(list).getAllByRole("button", { name: /^Fix\b/u })).toHaveLength(5);
   });
 });
 

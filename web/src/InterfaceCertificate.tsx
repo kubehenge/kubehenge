@@ -18,7 +18,6 @@ import {
   Dialog,
   ErrorBox,
   Field,
-  Info,
   Skeleton,
   Status,
   bytes,
@@ -687,8 +686,6 @@ export function InterfaceCertificate({ onChanged }: { onChanged?: () => void }):
   const [running, setRunning] = useState<WayId | "address">();
   const [leftOut, setLeftOut] = useState<string[]>([]);
   const [changed, setChanged] = useState(false);
-  const name = useId();
-
   if (!data) {
     return (
       <div className="box">
@@ -746,24 +743,23 @@ export function InterfaceCertificate({ onChanged }: { onChanged?: () => void }):
       <div className="box fields">
         <h3>Change certificate</h3>
         {locked && <p className="muted">This interface cannot keep changes</p>}
-        <fieldset className="choices" disabled={waiting || locked}>
-          <legend>New source</legend>
-          {ways.map((w) => (
-            <span key={w.id} className="choice">
-              <label className="check">
-                <input
-                  type="radio"
-                  name={name}
-                  value={w.id}
-                  checked={way === w.id}
-                  onChange={() => setChosenWay(w.id)}
-                />{" "}
-                {w.label}
-              </label>
-              <Info about={w.label}>{w.info}</Info>
-            </span>
-          ))}
-        </fieldset>
+        <Field label="New source">
+          {(id) => (
+            <select
+              id={id}
+              value={way}
+              disabled={waiting || locked}
+              onChange={(e) => setChosenWay(ways.find((w) => w.id === e.target.value)?.id)}
+            >
+              {ways.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        {current !== undefined && <p className="muted">{current.info}</p>}
         {current?.body({
           waiting,
           running: running === current.id,

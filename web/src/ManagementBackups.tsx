@@ -1,6 +1,6 @@
 import { useState, type JSX } from "react";
 
-import { adminPath } from "./admin-views";
+import { managementEditPath } from "./admin-views";
 import { api } from "./api";
 import { blockOf, GateButton, Reason, reasonOf, Submit } from "./blocked";
 import { SameHostWarning } from "./ManagementHealth";
@@ -44,6 +44,8 @@ interface EntryErrors {
   secret?: string;
   passphrase?: string;
 }
+
+const firstError = (e: EntryErrors): string | undefined => e.every ?? e.keep ?? e.keyID ?? e.secret ?? e.passphrase;
 
 // entryErrors marks each wrong entry on its own field, since Save stays off until all are right.
 function entryErrors(
@@ -142,7 +144,7 @@ export function ManagementBackups({
               </GateButton>
               <Reason block={snapshotBlock} />
               <button type="button" disabled={busy} onClick={() => setEditing(true)}>
-                Change…
+                Change
               </button>
               <button
                 type="button"
@@ -257,7 +259,7 @@ function NotSetUp({ backups: b, onSetUp }: { backups: Backups; onSetUp: () => vo
       <>
         <p className="muted">Off</p>
         <p className="muted">
-          Add a backup target under <Link to={adminPath("management")}>Management cluster</Link>.
+          Add a backup target under <Link to={managementEditPath}>Management cluster settings</Link>.
         </p>
       </>
     );
@@ -267,7 +269,7 @@ function NotSetUp({ backups: b, onSetUp }: { backups: Backups; onSetUp: () => vo
       <p className="muted">Off</p>
       <div className="actions">
         <button type="button" className="primary" onClick={onSetUp}>
-          Set up…
+          Set up
         </button>
       </div>
     </>
@@ -424,6 +426,7 @@ function SetUpDialog({
   const touch = (k: string) => (): void => setTouched((t) => new Set([...t, k]));
   const shown = (k: keyof EntryErrors): string | undefined => (touched.has(k) ? errors[k] : undefined);
   const ready = target !== "" && Object.keys(errors).length === 0 && !passphraseMissing(ask, passphrase);
+  const problem: string | undefined = target === "" ? "Choose a target." : firstError(errors);
   const submit = async (): Promise<void> => {
     if (!ready) {
       return;
@@ -458,7 +461,7 @@ function SetUpDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <Submit busy={busy} problem={!ready}>
+          <Submit busy={busy} problem={ready ? undefined : (problem ?? true)}>
             Save
           </Submit>
         </>

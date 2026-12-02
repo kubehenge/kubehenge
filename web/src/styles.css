@@ -579,6 +579,10 @@ output.notice {
   background: none;
 }
 
+.account > a {
+  white-space: nowrap;
+}
+
 .account-toggle,
 .rail-toggle {
   display: none;
@@ -1804,6 +1808,12 @@ button.go {
   vertical-align: middle;
 }
 
+.templates .group-row th {
+  padding-block: 10px 4px;
+  font-size: 0.8125rem;
+  text-align: start;
+}
+
 .grid.plan tbody th {
   font-size: 13.5px;
   color: var(--text);
@@ -1823,6 +1833,11 @@ h4.subsection {
 
 .object-view {
   min-inline-size: 0;
+}
+
+/* Forms and fact lists keep one measure on every Administration page. Only a table takes the page's width. */
+.admin-view > :not(dialog, .wide) {
+  max-inline-size: 1100px;
 }
 
 .dialog[open] {
@@ -4769,7 +4784,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   flex-wrap: wrap;
   gap: 8px 16px;
   align-items: center;
-  justify-content: space-between;
 }
 
 .problems {
@@ -4845,6 +4859,11 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   align-items: center;
 
   margin-block-start: 6px;
+}
+
+.fault-fix {
+  flex: none;
+  margin-inline-start: auto;
 }
 
 .fault-button {

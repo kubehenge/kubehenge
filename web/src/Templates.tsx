@@ -30,7 +30,6 @@ import {
   Dialog,
   ErrorBox,
   Field,
-  Folded,
   Info,
   Status,
   errorMessage,
@@ -93,66 +92,7 @@ function TemplatesBox({ status, onStarted }: { status: SetupStatus; onStarted: (
       ))}
       {data && data.templates.length === 0 && <p>No templates yet</p>}
       {data && data.templates.length > 0 && (
-        <div className="scroll">
-          <table className="grid stack-wide templates">
-            <thead>
-              <tr>
-                <th>Template</th>
-                <th className="lesser">Node OS</th>
-                <th className="lesser">Hardware</th>
-                <th>Build</th>
-                <th className="lesser">Node</th>
-                <th>Used by</th>
-                <th>
-                  <span className="visually-hidden">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.templates.map((t) => (
-                <tr key={t.vmid}>
-                  <td title={`${t.line} (${t.vmid})`}>
-                    {t.line} <span className="muted">({t.vmid})</span>
-                    <Folded
-                      items={[
-                        t.unused === true ? "Unknown" : (t.nodeOS ?? "Talos Linux"),
-                        hardwareText(t.hardware),
-                        t.node,
-                      ]}
-                    />
-                  </td>
-                  <td data-label="Node OS" className="lesser">
-                    {t.unused === true ? "Unknown" : (t.nodeOS ?? "Talos Linux")}
-                  </td>
-                  <td data-label="Hardware" className="lesser">
-                    {hardwareText(t.hardware)}
-                  </td>
-                  <td data-label="Build">
-                    <BuildCell t={t} />
-                  </td>
-                  <td data-label="Node" className="lesser">
-                    {t.node}
-                  </td>
-                  <td data-label="Used by">{t.inUse ?? "None"}</td>
-                  <td className="row-action">
-                    <RolloutButton t={t} onClick={() => setRolling(t)} />
-                    <GateButton
-                      disabled={building}
-                      reason={deleteWhy(t)}
-                      ariaLabel={`Delete ${t.name}`}
-                      onClick={() => setDeleting(t)}
-                    >
-                      Delete
-                    </GateButton>
-                    {/* The reasons show in the row, since a tip is out of reach of touch and keyboard. */}
-                    {filled(t.rollout?.why) && <span className="action-reason">{t.rollout?.why}</span>}
-                    {deleteWhy(t) !== undefined && <span className="action-reason">{`Delete: ${deleteWhy(t)}`}</span>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <TemplateTable templates={data.templates} building={building} onRollout={setRolling} onDelete={setDeleting} />
       )}
       {job && <BuildJob job={job} />}
       <div className="actions">
@@ -209,6 +149,124 @@ function TemplatesBox({ status, onStarted }: { status: SetupStatus; onStarted: (
         />
       )}
     </div>
+  );
+}
+
+// templateState is the word a build's row carries, from its own facts and what a roll out would do.
+function templateState(t: VMTemplate): { state: "ok" | "warning" | "idle" | "progress"; text: string } {
+  const why = t.rollout?.why ?? "";
+  if (t.unused === true) {
+    return { state: "warning", text: "Old build, not used" };
+  }
+  if (t.older === true) {
+    return { state: "warning", text: "Older kernel" };
+  }
+  if (why.startsWith("Busy")) {
+    return { state: "progress", text: "Rolling out" };
+  }
+  if (t.rollout !== undefined && why === "") {
+    return { state: "warning", text: "Clusters behind" };
+  }
+  if (t.rollout !== undefined) {
+    return { state: "ok", text: "Up to date" };
+  }
+  return { state: t.newest === true ? "ok" : "idle", text: t.newest === true ? "Newest" : "Older build" };
+}
+
+function TemplateStatus({ t }: { t: VMTemplate }): JSX.Element {
+  const { state, text } = templateState(t);
+  return <Status state={state} text={text} />;
+}
+
+// TemplateTable lists the builds under their template, each with its state and the one action it
+// allows: Roll out where clusters are behind, else Delete where none uses it. The hardware shows once
+// while every build has the same.
+function TemplateTable({
+  templates,
+  building,
+  onRollout,
+  onDelete,
+}: {
+  templates: VMTemplate[];
+  building: boolean;
+  onRollout: (t: VMTemplate) => void;
+  onDelete: (t: VMTemplate) => void;
+}): JSX.Element {
+  const down = useNotAnswering();
+  const lines = templates.reduce(
+    (m, t) => m.set(t.line, [...(m.get(t.line) ?? []), t]),
+    new Map<string, VMTemplate[]>(),
+  );
+  const kinds = new Set(templates.map((t) => JSON.stringify(t.hardware ?? null)));
+  const same = kinds.size === 1 ? templates[0]?.hardware : undefined;
+  return (
+    <>
+      {same !== undefined && (
+        <dl className="summary">
+          <dt>Hardware</dt>
+          <dd>{hardwareText(same)}</dd>
+        </dl>
+      )}
+      <div className="scroll">
+        <table className="grid stack-wide templates">
+          <thead>
+            <tr>
+              <th>Build</th>
+              <th>VM</th>
+              <th>State</th>
+              <th>Used by</th>
+              <th>
+                <span className="visually-hidden">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          {[...lines].map(([line, builds]) => (
+            <tbody key={line}>
+              <tr className="group-row">
+                <th colSpan={5} scope="colgroup">
+                  {line}{" "}
+                  <span className="muted">
+                    {builds[0]?.unused === true ? "Unknown" : (builds[0]?.nodeOS ?? "Talos Linux")}
+                  </span>
+                </th>
+              </tr>
+              {builds.map((t) => (
+                <tr key={t.vmid}>
+                  <td data-label="Build">
+                    <BuildCell t={t} />
+                    {same === undefined && <div className="muted">{hardwareText(t.hardware)}</div>}
+                  </td>
+                  <td data-label="VM">
+                    <span className="mono">{t.vmid}</span> <span className="muted">on {t.node}</span>
+                  </td>
+                  <td data-label="State">
+                    <TemplateStatus t={t} />
+                  </td>
+                  <td data-label="Used by">{t.inUse ?? "None"}</td>
+                  <td className="row-action">
+                    {t.rollout !== undefined && t.rollout.why !== "Nothing to move" ? (
+                      <GateButton
+                        ariaLabel={`Roll out ${t.name}`}
+                        reason={filled(t.rollout.why) ? t.rollout.why : down}
+                        onClick={() => onRollout(t)}
+                      >
+                        Roll out
+                      </GateButton>
+                    ) : (
+                      !filled(t.inUse) && (
+                        <GateButton disabled={building} ariaLabel={`Delete ${t.name}`} onClick={() => onDelete(t)}>
+                          Delete
+                        </GateButton>
+                      )
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          ))}
+        </table>
+      </div>
+    </>
   );
 }
 
@@ -988,26 +1046,6 @@ function BuildDialog({
   );
 }
 
-const deleteWhy = (t: VMTemplate): string | undefined => (filled(t.inUse) ? `Used by ${t.inUse}` : undefined);
-
-// RolloutButton moves the clusters on a template line to the build now, where any clone from it. It
-// says why it cannot before the dialog opens.
-function RolloutButton({ t, onClick }: { t: VMTemplate; onClick: () => void }): JSX.Element | null {
-  const down = useNotAnswering();
-  if (t.rollout === undefined) {
-    return null;
-  }
-  return (
-    <GateButton
-      reason={filled(t.rollout.why) ? t.rollout.why : down}
-      ariaLabel={`Roll out ${t.name}`}
-      onClick={onClick}
-    >
-      Roll out now
-    </GateButton>
-  );
-}
-
 // RolloutDialog confirms moving the clusters on a template line to one of its builds now. It names
 // the clusters, which replace their nodes one at a time.
 function RolloutDialog({
@@ -1115,7 +1153,7 @@ function DeleteDialog({
 // BuildCell says when a template was built, or why it has no build time.
 function BuildCell({ t }: { t: VMTemplate }): JSX.Element {
   if (t.unused === true) {
-    return <Status state="warning" text="Old build, not used" />;
+    return <span className="muted">Not built here</span>;
   }
   return t.built === undefined ? (
     <span
@@ -1127,10 +1165,8 @@ function BuildCell({ t }: { t: VMTemplate }): JSX.Element {
   ) : (
     <>
       <span className="nowrap">{dateTime(t.built)}</span>
-      {t.newest === true && t.older !== true && <span className="muted"> (newest)</span>}
       {t.older === true && (
         <div>
-          <Status state="warning" text="Older kernel" />{" "}
           <Info about="older kernel">Its kernel is older than the previous build's, so no cluster moves to it.</Info>
         </div>
       )}

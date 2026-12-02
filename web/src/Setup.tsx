@@ -9,6 +9,7 @@ import {
   useState,
   type JSX,
   type ReactNode,
+  type RefObject,
 } from "react";
 
 import { api, bridgesOf, dnsOf, timeZoneOf } from "./api";
@@ -54,7 +55,7 @@ import { OIDCProviders, cleanProviders, oidcProblems } from "./OIDCProviders";
 import { certificateBundleProblem, sentence } from "./pem";
 import { nodeFault, nodeNote } from "./Placement";
 import { RunStages, type Stage } from "./RunStages";
-import { StepBar, SetupAdvanced, SwitchRow, type StepState } from "./SetupParts";
+import { SectionNav, StepBar, SetupAdvanced, SwitchRow, type StepState } from "./SetupParts";
 import type {
   BackupTarget,
   Bridge,
@@ -1404,19 +1405,13 @@ export function ManagementCluster({
   };
   if (editing || !status.settings) {
     return (
-      <>
-        {status.settings && (
-          <h3 ref={editHeading} tabIndex={-1}>
-            Edit settings
-          </h3>
-        )}
-        <SetupWizard
-          status={status}
-          manage
-          onStarted={started}
-          onCancel={status.settings ? () => setEditing(false) : undefined}
-        />
-      </>
+      <SetupWizard
+        status={status}
+        manage
+        headingRef={editHeading}
+        onStarted={started}
+        onCancel={status.settings ? () => setEditing(false) : undefined}
+      />
     );
   }
   return (
@@ -3012,14 +3007,72 @@ function firstStep(stepped: boolean, status: SetupStatus): SetupStep {
   return stepped && status.settings !== undefined && status.passphrase !== true ? "Review" : "Placement";
 }
 
+function CreateHint({ show, id }: { show: boolean; id: string }): JSX.Element | null {
+  return show ? (
+    <p id={id} className="hint">
+      Fix the errors above to create.
+    </p>
+  ) : null;
+}
+
+function ManageHeading({
+  manage,
+  id,
+  headingRef,
+  status,
+}: {
+  manage: boolean;
+  id: string;
+  headingRef: RefObject<HTMLHeadingElement | null> | undefined;
+  status: SetupStatus;
+}): JSX.Element | null {
+  if (!manage) {
+    return null;
+  }
+  return (
+    <h3 id={id} ref={headingRef} tabIndex={-1}>
+      {status.settings ? "Edit settings" : "Management cluster"}
+    </h3>
+  );
+}
+
+// ManageSections lists every section of the settings on one page, with a nav that follows the scroll.
+function ManageSections({
+  headingId,
+  steps,
+  bad,
+  fields,
+}: {
+  headingId: string;
+  steps: readonly SetupStep[];
+  bad: (s: SetupStep) => boolean;
+  fields: Record<SetupStep, ReactNode>;
+}): JSX.Element {
+  return (
+    <div className="setup-body">
+      <SectionNav sections={steps.map((s) => ({ id: sectionId(headingId, s), label: s, bad: bad(s) }))} />
+      <div className="setup-sections">
+        {steps.map((s) => (
+          <section key={s} id={sectionId(headingId, s)} className="setup-section" aria-label={s}>
+            <h4>{s}</h4>
+            {fields[s]}
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function SetupWizard({
   status,
   manage = false,
+  headingRef,
   onStarted,
   onCancel,
 }: {
   status: SetupStatus;
   manage?: boolean;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
   onStarted: () => void;
   onCancel?: (() => void) | undefined;
 }): JSX.Element {
@@ -3177,7 +3230,7 @@ function SetupWizard({
   const blocked = stopsRun(reviewing, findings);
   const blockedId = useId();
   const applyProblem = applyProblemOf(
-    blocked,
+    blocked ? findings?.errors[0] : undefined,
     setupSteps.some((s) => stepFields[s].some((k) => shown(k) !== undefined)),
   );
   const [confirming, setConfirming] = useState(false);
@@ -3263,6 +3316,7 @@ function SetupWizard({
       bootstrapDatastore: storageFaultsOf(findings, effective.bootstrapDatastore, "iso"),
     },
     sharedNodes: sharedNodesOf(findings),
+    nodeFaults: nodeFaultsOf(stepped, findings),
     review: settings(effective),
     siteRoots: findings?.missingRoots ?? [],
     sitePlaces: status.siteCAPlaces,
@@ -3293,7 +3347,7 @@ function SetupWizard({
           submit();
         }}
       >
-        {manage && <h3 id={headingId}>Management cluster</h3>}
+        <ManageHeading manage={manage} id={headingId} headingRef={headingRef} status={status} />
         <LastRun status={status} manage={manage} onTakenOver={onStarted} />
         {stepped ? (
           <>
@@ -3311,25 +3365,14 @@ function SetupWizard({
             {fields[step]}
           </>
         ) : (
-          <>
-            {setupSteps.map((s) => (
-              <section key={s} id={sectionId(headingId, s)} className="setup-section" aria-label={s}>
-                <h4>{s}</h4>
-                {fields[s]}
-              </section>
-            ))}
-          </>
+          <ManageSections headingId={headingId} steps={setupSteps} bad={problemsIn} fields={fields} />
         )}
         <FindingsAt review={review} inline={false} />
         <ErrorBox message={error} focus />
         <div className={stepped ? "actions" : "actions actions-sticky"}>
-          {blocked && (
-            <p id={blockedId} className="hint">
-              Fix the errors above to {manage ? "apply" : "create"}.
-            </p>
-          )}
+          <CreateHint show={blocked && !manage} id={blockedId} />
           {onCancel && (
-            <button type="button" onClick={() => discard.ask(onCancel)}>
+            <button type="button" onClick={onCancel}>
               Cancel
             </button>
           )}
@@ -3444,10 +3487,30 @@ const siteCAFaultsOf = (findings: SetupFindings | undefined): string | undefined
   return faults.length > 0 ? faults.join("\n") : undefined;
 };
 
+// A node that is up but not reachable through the cluster shows under its own row in Placement.
+const unreachableNode = /^Node (?<node>\S+) is online but not reachable /u;
+
+const nodeFaultsOf = (stepped: boolean, findings: SetupFindings | undefined): Record<string, string> =>
+  stepped ? {} : nodeFaultsIn(findings);
+
+const nodeFaultsIn = (findings: SetupFindings | undefined): Record<string, string> =>
+  Object.fromEntries(
+    (findings?.errors ?? []).flatMap((e) => {
+      const node = unreachableNode.exec(e)?.groups?.["node"];
+      return node === undefined ? [] : [[node, e]];
+    }),
+  );
+
 const withoutSiteCAFaults = (findings: SetupFindings | undefined): SetupFindings | undefined =>
   findings === undefined
     ? undefined
-    : { ...findings, errors: findings.errors.filter((e) => !e.startsWith(siteCAFault)) };
+    : {
+        ...findings,
+        errors: findings.errors.filter((e) => !e.startsWith(siteCAFault) && !unreachableNode.test(e)),
+      };
+
+// firstSentence is a reason up to its first full stop, so the line beside Apply never ends mid-sentence.
+const firstSentence = (text: string): string => /^.*?[.!?](?=\s+[A-Z0-9]|$)/su.exec(text)?.[0] ?? text;
 
 // The stepped setup keeps the Site CA's faults in the list, since its field sits on another step.
 const reviewFindings = (
@@ -3543,9 +3606,9 @@ export function PreflightFindings({ findings }: { findings: SetupFindings | unde
 }
 
 // Edit settings shows every field, so a problem it shows stops Apply and says so.
-const applyProblemOf = (blocked: boolean, shownProblem: boolean): string | undefined => {
-  if (blocked) {
-    return "Fix the errors above to apply.";
+const applyProblemOf = (stop: string | undefined, shownProblem: boolean): string | undefined => {
+  if (stop !== undefined) {
+    return firstSentence(stop ?? "") || "Fix the errors above to apply.";
   }
   return shownProblem ? "Fix what is marked above." : undefined;
 };
@@ -4019,6 +4082,7 @@ function setupFields({
   rangeWarnings: string[];
   storageFaults: Record<"vmDatastore" | "imageDatastore" | "bootstrapDatastore", string | undefined>;
   sharedNodes: string[];
+  nodeFaults: Record<string, string>;
   review: ManagementSettings;
   siteRoots: MissingRoot[];
   sitePlaces: SitePlace[] | undefined;
@@ -4038,16 +4102,23 @@ function setupFields({
         <fieldset className="group node-row">
           <legend>Proxmox VE nodes</legend>
           {nodes.map((n) => (
-            <label key={n.node} className="check" title={nodeFault(n.node, n.fault)}>
-              <input
-                type="checkbox"
-                disabled={!n.online && !form.nodes.includes(n.node)}
-                checked={form.nodes.includes(n.node)}
-                onChange={(e) => toggle("nodes", n.node, e.target.checked)}
-              />{" "}
-              {n.node}
-              {!n.online && <span className="muted">{nodeNote(n)}</span>}
-            </label>
+            <Fragment key={n.node}>
+              <label className="check" title={nodeFault(n.node, n.fault)}>
+                <input
+                  type="checkbox"
+                  disabled={!n.online && !form.nodes.includes(n.node)}
+                  checked={form.nodes.includes(n.node)}
+                  onChange={(e) => toggle("nodes", n.node, e.target.checked)}
+                />{" "}
+                {n.node}
+                {!n.online && <span className="muted">{nodeNote(n)}</span>}
+              </label>
+              {more.nodeFaults[n.node] !== undefined && (
+                <p className="field-error" role="alert">
+                  <Said text={more.nodeFaults[n.node] ?? ""} />
+                </p>
+              )}
+            </Fragment>
           ))}
           <FieldError message={shown("nodes")} />
         </fieldset>

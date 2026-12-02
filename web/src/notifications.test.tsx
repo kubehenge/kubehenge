@@ -41,7 +41,7 @@ describe("notifications", () => {
     expect(within(email).getByText("signing in: 535 bad credentials")).toBeInTheDocument();
 
     const ntfy = screen.getByRole("group", { name: "ntfy" });
-    await user.click(await within(ntfy).findByRole("button", { name: "Set…" }));
+    await user.click(await within(ntfy).findByRole("button", { name: "Set" }));
     await user.type(within(ntfy).getByLabelText("Topic URL"), "https://ntfy.sh/kh");
     await user.click(within(ntfy).getByRole("button", { name: "Save" }));
     await expect(within(ntfy).findByText("Set")).resolves.toBeInTheDocument();

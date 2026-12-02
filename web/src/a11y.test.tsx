@@ -1317,7 +1317,7 @@ const cases: Case[] = [
     routes: { ...admin, ...interfaceCertificate() },
     ready: loaded,
     walk: async (check, user) => {
-      await user.click(await screen.findByRole("radio", { name: "Self-signed" }));
+      await user.selectOptions(await screen.findByLabelText("New source"), "Self-signed");
       await user.click(screen.getByRole("button", { name: "Make self-signed" }));
       await screen.findByRole("dialog", { name: "Make self-signed certificate" });
       await check("self-signed confirmation");
@@ -1326,7 +1326,7 @@ const cases: Case[] = [
           name: "Cancel",
         }),
       );
-      await user.click(screen.getByRole("radio", { name: "Installer certificate" }));
+      await user.selectOptions(await screen.findByLabelText("New source"), "Installer certificate");
       await user.click(screen.getByRole("button", { name: "Use installer's" }));
       await screen.findByRole("dialog", { name: "Use installer's certificate" });
       await check("installer's confirmation");
@@ -1410,7 +1410,7 @@ const cases: Case[] = [
         throw new Error("no fault line");
       }
       const fault = within(item);
-      await user.click(fault.getByRole("button", { name: /^Details\b/u }));
+      await user.click(fault.getByRole("button", { name: /^(?:Details|Fix)\b/u }));
       await check("Fault with its steps open");
       await user.click(fault.getByRole("button", { name: "Logs" }));
       const dialog = await screen.findByRole("dialog", { name: "Logs of api-0" });

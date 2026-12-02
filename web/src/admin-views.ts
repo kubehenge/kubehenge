@@ -28,3 +28,6 @@ export type AdminView = (typeof adminViews)[number]["path"];
 export const sharedKeyAnchor = "shared-backup-key";
 
 export const adminPath = (view: AdminView): string => (view === "" ? "/administration" : `/administration/${view}`);
+
+/** The management cluster's settings form has an address of its own, so Back, reload and a link all hold. */
+export const managementEditPath = `${adminPath("management")}/edit`;

@@ -70,9 +70,12 @@ export function Notifications(): JSX.Element {
 
   return (
     <div className="box fields">
-      <p className="muted">
-        Sent for a cluster problem that stands for 5 minutes, an unanswering management cluster and a failed run.
-      </p>
+      <h3>Notify on</h3>
+      <ul>
+        <li>A cluster problem that stands for 5 minutes</li>
+        <li>An unanswering management cluster</li>
+        <li>A failed run</li>
+      </ul>
       <CredentialField
         label="Webhook"
         purpose="notify-webhook"

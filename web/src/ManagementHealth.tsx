@@ -229,26 +229,29 @@ const rebootWord = (n: RebootAnswer): string => {
   return n.ready ? "Ready" : "Wait";
 };
 
+// A node's reason is its own blocker. The cluster's blocker shows once under the list.
+const rebootReason = (n: RebootAnswer, ready: RebootReadiness): string => {
+  if (n.unknown === true) {
+    return "Not answering";
+  }
+  return filled(n.blocker) && n.blocker !== ready.blocker ? n.blocker : "";
+};
+
 // RebootReady answers, for each Proxmox VE node, whether it may be rebooted now. The controller's
 // own record can be late, which the answer then says once for every node.
 function RebootReady({ ready }: { ready: RebootReadiness }): JSX.Element {
-  // A degraded cluster holds back only the nodes that carry its members, so it is a note while some
-  // node may still go. When none may, the blocker is the reason for them all.
-  const noneMayGo = ready.nodes.every((n) => !n.ready);
   return (
     <>
-      {!ready.ready && filled(ready.blocker) && <p className={noneMayGo ? "warning" : "muted"}>{ready.blocker}</p>}
       <ul className="health-short reboot-list" aria-label="Ready for reboot">
         {ready.nodes.map((n) => (
           <li key={`reboot/${n.node ?? ""}`}>
             <Status state={n.ready ? "ok" : "warning"} text={rebootWord(n)} />
             <span className="mono">{n.node}</span>
-            {!n.ready && n.unknown !== true && filled(n.blocker) && n.blocker !== ready.blocker && (
-              <span className="muted">{n.blocker}</span>
-            )}
+            {rebootReason(n, ready) !== "" && <span className="muted">{rebootReason(n, ready)}</span>}
           </li>
         ))}
       </ul>
+      {!ready.ready && filled(ready.blocker) && <p className="muted">{ready.blocker}</p>}
     </>
   );
 }
@@ -337,15 +340,6 @@ function ProxmoxReach({ proxmox }: { proxmox: NonNullable<ManagementHealth["prox
   );
 }
 
-// RebootStatus is the line over the nodes' own: Ready only when every node may go.
-function RebootStatus({ ready }: { ready: RebootReadiness }): JSX.Element {
-  const may = ready.nodes.filter((n) => n.ready).length;
-  if (ready.ready && may === ready.nodes.length) {
-    return <Status state="ok" text="Ready" />;
-  }
-  return <Status state="warning" text={may > 0 ? "Some wait" : "Wait"} />;
-}
-
 const count = (bad: number, text: string): JSX.Element => <Status state={bad === 0 ? "ok" : "warning"} text={text} />;
 
 function AnsweringHealth({
@@ -363,7 +357,7 @@ function AnsweringHealth({
   const etcd = h.etcd === undefined ? "" : ` · etcd ${h.etcd.healthy} of ${h.etcd.members}`;
   return (
     <>
-      <Faults problems={problems} />
+      <Faults problems={problems} lead />
       {nodesDown > 0 || controllersShort > 0 || (h.etcd !== undefined && h.etcd.healthy < h.etcd.members) ? (
         <p className="health-counts muted">
           {`Nodes ${nodes.length - nodesDown} of ${nodes.length} · Controllers ${controllers.length - controllersShort} of ${controllers.length}${etcd}`}
@@ -411,7 +405,6 @@ function AnsweringHealth({
               </Info>
             </dt>
             <dd>
-              <RebootStatus ready={reboot} />
               <RebootReady ready={reboot} />
             </dd>
           </>
