@@ -419,7 +419,7 @@ export function storageClassProblem(rows: StorageClassRow[]): string | undefined
       return "Name each class in lowercase letters, digits and dashes";
     }
     if (names.has(row.name)) {
-      return `Name ${row.name} is taken`;
+      return `Name ${row.name} is taken. Choose another`;
     }
     names.add(row.name);
     if (row.storage === "") {

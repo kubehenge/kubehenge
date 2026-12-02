@@ -1,6 +1,7 @@
 import type { JSX } from "react";
 
 import type { StorageClassRow } from "./create-form";
+import { Head } from "./NodeSettings";
 import type { Storage } from "./types";
 import { Field } from "./ui";
 
@@ -24,6 +25,7 @@ export function StorageClassesField({
       <Field label="Extra classes" error={error}>
         {() => (
           <div className="node-rows">
+            {rows.length > 0 && <Head parts={["Name", "Storage"]} />}
             {rows.map((row, i) => (
               // oxlint-disable-next-line react/no-array-index-key -- rows are edited in place
               <fieldset key={i} aria-label={`Class ${i + 1}`} className="bare node-row">
@@ -38,7 +40,11 @@ export function StorageClassesField({
                     </option>
                   ))}
                 </select>
-                <button type="button" onClick={() => onChange(rows.filter((_, j) => j !== i))}>
+                <button
+                  type="button"
+                  aria-label={`Remove class ${i + 1}`}
+                  onClick={() => onChange(rows.filter((_, j) => j !== i))}
+                >
                   Remove
                 </button>
               </fieldset>

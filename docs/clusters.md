@@ -1466,6 +1466,8 @@ The default StorageClass `proxmox` puts volumes on the cluster's storage. They b
 
 Kubehenge offers any storage that allows the content type `images` and that you may allocate space on, whatever its type. Only [volume snapshots](#volume-snapshots) limit the type.
 
+Kubernetes does not let a StorageClass change its parameters. Where the default class `proxmox` or an extra class has other parameters than its storage asks for, the controller deletes it and the CSI plugin's release creates it again. Volumes keep working. Only volumes created after that get `discard` and `ssd`.
+
 ### More StorageClasses
 
 The `storageClasses` variable lists StorageClasses beside `proxmox`, each a `name` and a Proxmox VE `storage`. They get the default class's parameters, apart from the storage, and `proxmox` stays the default. Kubehenge keeps them: it creates them, repairs them and deletes one you remove from the list. A StorageClass you made yourself under another name is never touched.
@@ -1478,8 +1480,6 @@ The `storageClasses` variable lists StorageClasses beside `proxmox`, each a `nam
 ```
 
 The request is refused where a name is not a valid Kubernetes name, repeats another or is `proxmox`, or where a storage does not exist on the cluster's nodes, does not hold `images` or is not one the cluster may use. The wizard's **Storage classes** row under **Machines** sets the list. With the command line, put the variable in the request file of `kubehenge cluster create -f`.
-
-Kubernetes does not let a StorageClass change its parameters. Where the default class `proxmox` has other parameters than the cluster's storage asks for, the controller deletes it and the CSI plugin's release creates it again. Volumes keep working. Only volumes created after that get `discard` and `ssd`.
 
 ### Volumes on node-local storage
 

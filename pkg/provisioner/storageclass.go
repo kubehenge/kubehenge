@@ -94,11 +94,11 @@ func checkStorageClasses(c *clusterv1.Cluster) error {
 			return fmt.Errorf("StorageClass name %q is not a valid Kubernetes name: %s", class.Name, problems[0])
 		}
 		if seen[class.Name] {
-			return fmt.Errorf("StorageClass name %s is taken: %s is the default class and each extra class needs a name of its own", class.Name, defaultStorageClass)
+			return fmt.Errorf("StorageClass name %s is taken. Give each class a name of its own", class.Name)
 		}
 		seen[class.Name] = true
 		if class.Storage == "" {
-			return fmt.Errorf("StorageClass %s needs a storage", class.Name)
+			return fmt.Errorf("StorageClass %s needs a storage. Choose one of the cluster's storages", class.Name)
 		}
 	}
 	return nil
@@ -155,7 +155,7 @@ func (r *Reconciler) retireStorageClass(ctx context.Context, cluster *clusterv1.
 	ctrl.LoggerFrom(ctx).Info("deleted the StorageClass so that the CSI plugin creates it with the current parameters", "class", want.Name)
 	if r.Events != nil {
 		r.Events.Eventf(cluster, nil, corev1.EventTypeNormal, "StorageClassRecreated", "RecreateStorageClass",
-			"the StorageClass %s has other parameters than the cluster's storage asks for and is created again", want.Name)
+			"the StorageClass %s has other parameters than its storage asks for and is created again", want.Name)
 	}
 	return true, nil
 }

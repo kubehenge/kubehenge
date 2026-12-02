@@ -30,11 +30,11 @@ describe("the create wizard's storage classes", () => {
   it("are refused for a bad name, a repeat, the default's name or a missing storage", () => {
     expect(storageClassProblem([fast, slow])).toBeUndefined();
     expect(storageClassProblem([{ name: "Fast", storage: "nvme" }])).toBeDefined();
-    expect(storageClassProblem([{ name: "proxmox", storage: "nvme" }])).toBe("Name proxmox is taken");
-    expect(storageClassProblem([fast, fast])).toBe("Name fast is taken");
+    expect(storageClassProblem([{ name: "proxmox", storage: "nvme" }])).toBe("Name proxmox is taken. Choose another");
+    expect(storageClassProblem([fast, fast])).toBe("Name fast is taken. Choose another");
     expect(storageClassProblem([{ name: "fast", storage: "" }])).toBe("Choose a storage for each class");
     const form = { ...newForm(), name: "dev", storageClasses: [{ name: "proxmox", storage: "nvme" }] };
-    expect(fieldProblems("Machines", form, cls).storageClasses).toBe("Name proxmox is taken");
+    expect(fieldProblems("Machines", form, cls).storageClasses).toBe("Name proxmox is taken. Choose another");
   });
 
   it("add and remove rows under Storage classes", async () => {
@@ -43,7 +43,7 @@ describe("the create wizard's storage classes", () => {
     expect(screen.getByText("Storage classes")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Add class" }));
     expect(onChange).toHaveBeenLastCalledWith([fast, { name: "", storage: "" }]);
-    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove class 1" }));
     expect(onChange).toHaveBeenLastCalledWith([]);
   });
 });
