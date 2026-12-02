@@ -13,6 +13,7 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 
 	"github.com/kubehenge/kubehenge/pkg/diagnose"
+	"github.com/kubehenge/kubehenge/pkg/pve"
 	"github.com/kubehenge/kubehenge/pkg/release"
 )
 
@@ -36,10 +37,13 @@ func reportOutcome(t *testing.T, b *browser, path string) diagnose.Outcome {
 	return out
 }
 
-// A node address another machine holds is named, with its fix, in place of a report.
-func TestProblemNamesAnAddressAnotherMachineHolds(t *testing.T) {
-	t.Parallel()
+// answeringProblem asks for the report of a cluster whose node address 10.0.0.22 answers, as the
+// neighbour table says for the MAC given (empty is none), while the cluster's one VM has ownMAC.
+func answeringProblem(t *testing.T, neighbour string) diagnose.Outcome {
+	t.Helper()
 	h := newHarness(t, addressedCluster("one"))
+	h.accounts.members = []pve.Member{{VMID: 301, Node: "pve1", Type: "qemu", Name: "one-cp-0"}}
+	h.accounts.macs = map[int][]string{301: {"BC:24:11:00:00:01"}}
 	h.server.Probe = func(_ context.Context, addrs []netip.Addr) map[netip.Addr]bool {
 		out := map[netip.Addr]bool{}
 		for _, a := range addrs {
@@ -49,10 +53,36 @@ func TestProblemNamesAnAddressAnotherMachineHolds(t *testing.T) {
 		}
 		return out
 	}
+	h.server.Neighbour = func(netip.Addr) string { return neighbour }
 	dev := h.browser()
 	dev.signIn("dev@pve")
-	out := reportOutcome(t, dev, "/api/clusters/default/one/problem")
+	return reportOutcome(t, dev, "/api/clusters/default/one/problem")
+}
+
+// An address that answers with another machine's MAC is named, with its fix, in place of a report.
+func TestProblemNamesAnAddressAnotherMachineHolds(t *testing.T) {
+	t.Parallel()
+	out := answeringProblem(t, "bc:24:11:ff:ff:ff")
 	if out.URL != "" || out.Cause == nil || !strings.Contains(out.Cause.What, "10.0.0.22") || out.Cause.Fix == "" {
+		t.Fatalf("outcome = %+v", out)
+	}
+}
+
+// An address that answers with the MAC of one of the cluster's own VMs is a node that booted and did
+// not join. It is never named as another machine's.
+func TestProblemNamesNoConflictForTheClustersOwnVM(t *testing.T) {
+	t.Parallel()
+	out := answeringProblem(t, "bc:24:11:00:00:01")
+	if out.Cause != nil || out.URL == "" {
+		t.Fatalf("outcome = %+v", out)
+	}
+}
+
+// An address whose MAC is not known, off the appliance's layer 2, names no conflict.
+func TestProblemNamesNoConflictWithoutAMAC(t *testing.T) {
+	t.Parallel()
+	out := answeringProblem(t, "")
+	if out.Cause != nil || out.URL == "" {
 		t.Fatalf("outcome = %+v", out)
 	}
 }

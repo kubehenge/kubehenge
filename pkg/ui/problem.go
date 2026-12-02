@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -94,25 +95,10 @@ func (s *Server) settingsCause(ctx context.Context, u user) *diagnose.Cause {
 // node, the appliance or the management cluster, or a host that answers while no node of the
 // cluster has it.
 func (s *Server) nodeAddressCause(ctx context.Context, u user, c *clusterv1.Cluster) *diagnose.Cause {
-	spans, err := provisioner.NodeAddresses(c)
-	if err != nil {
+	check := nodeAddressList(c)
+	own, ok := ownAddresses(ctx, u, c)
+	if !ok {
 		return nil
-	}
-	var check []netip.Addr
-	for _, span := range spans {
-		for a := span[0]; a.IsValid() && a.Compare(span[1]) <= 0 && len(check) < checkMost; a = a.Next() {
-			check = append(check, a)
-		}
-	}
-	var machines clusterv1.MachineList
-	if err := u.kube.List(ctx, &machines, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {
-		return nil
-	}
-	own := map[string]bool{}
-	for i := range machines.Items {
-		for _, a := range machines.Items[i].Status.Addresses {
-			own[a.Address] = true
-		}
 	}
 	known := s.knownHosts(ctx, u)
 	for _, a := range check {
@@ -126,14 +112,83 @@ func (s *Server) nodeAddressCause(ctx context.Context, u user, c *clusterv1.Clus
 			unclaimed = append(unclaimed, a)
 		}
 	}
-	for a := range s.probe(ctx, unclaimed) {
-		return addressCause(fmt.Sprintf("%s answers, and no node of %s has it. Another machine holds it", a, c.Name))
+	ownMACs, ok := s.clusterMACs(ctx, u, c)
+	if !ok {
+		return nil
+	}
+	for _, a := range slices.SortedFunc(maps.Keys(s.probe(ctx, unclaimed)), netip.Addr.Compare) {
+		// Only a MAC that is not one of the cluster's VMs names another machine. A cluster's own VM
+		// that booted and did not join answers too, and no MAC known, off this layer 2, says nothing.
+		if mac := s.neighbourMAC(a); mac != "" && !slices.Contains(ownMACs, mac) {
+			return addressCause(fmt.Sprintf("%s answers, and no node of %s has it. Another machine holds it", a, c.Name))
+		}
 	}
 	return nil
 }
 
+func (s *Server) neighbourMAC(a netip.Addr) string {
+	if s.Neighbour != nil {
+		return strings.ToLower(s.Neighbour(a))
+	}
+	return appliance.NeighbourMAC(a)
+}
+
+// clusterMACs are the MAC addresses of the cluster's VMs' network cards, read from Proxmox VE. It
+// is not ok when they cannot be read, as then no address can be told from the cluster's own.
+func (s *Server) clusterMACs(ctx context.Context, u user, c *clusterv1.Cluster) ([]string, bool) {
+	pool, err := s.poolPath(c.Namespace, c.Name)
+	if err != nil {
+		return nil, false
+	}
+	members, err := s.Accounts.PoolMembers(ctx, u.ticket, strings.TrimPrefix(pool, "/pool/"))
+	if err != nil {
+		return nil, false
+	}
+	var macs []string
+	for i := range members {
+		found, err := s.Accounts.VMMACs(ctx, u.ticket, members[i].Node, members[i].VMID)
+		if err != nil {
+			return nil, false
+		}
+		for _, mac := range found {
+			macs = append(macs, strings.ToLower(mac))
+		}
+	}
+	return macs, true
+}
+
 func addressCause(what string) *diagnose.Cause {
 	return &diagnose.Cause{What: what, Fix: "Give the cluster's nodes free addresses, or stop the other machine, then create the nodes again."}
+}
+
+// nodeAddressList are the addresses the cluster's nodes are given, as many as a check reads.
+func nodeAddressList(c *clusterv1.Cluster) []netip.Addr {
+	spans, err := provisioner.NodeAddresses(c)
+	if err != nil {
+		return nil
+	}
+	var check []netip.Addr
+	for _, span := range spans {
+		for a := span[0]; a.IsValid() && a.Compare(span[1]) <= 0 && len(check) < checkMost; a = a.Next() {
+			check = append(check, a)
+		}
+	}
+	return check
+}
+
+// ownAddresses are the addresses the cluster's machines report.
+func ownAddresses(ctx context.Context, u user, c *clusterv1.Cluster) (map[string]bool, bool) {
+	var machines clusterv1.MachineList
+	if err := u.kube.List(ctx, &machines, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {
+		return nil, false
+	}
+	own := map[string]bool{}
+	for i := range machines.Items {
+		for _, a := range machines.Items[i].Status.Addresses {
+			own[a.Address] = true
+		}
+	}
+	return own, true
 }
 
 // managementBundle hands out the management cluster's support bundle: the run's log, why the

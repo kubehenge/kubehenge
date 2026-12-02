@@ -101,6 +101,7 @@ type Guests interface {
 	ApplianceID(ctx context.Context, t *pve.Ticket, hint int, macs []string) (int, map[string]string, error)
 	NodeTime(ctx context.Context, t *pve.Ticket, node string) (time.Time, error)
 	NodeTimeZone(ctx context.Context, t *pve.Ticket, node string) (string, error)
+	VMMACs(ctx context.Context, t *pve.Ticket, node string, vmid int) ([]string, error)
 }
 
 // Removals are what an administrator's runs remove from Proxmox VE that the management-cluster
@@ -125,6 +126,9 @@ type Server struct {
 	// Probe tells which of the addresses a host answers on, for the addresses a new cluster is
 	// offered. Nil probes them from where the interface runs.
 	Probe func(ctx context.Context, addrs []netip.Addr) map[netip.Addr]bool
+	// Neighbour is the MAC address that answers for an address on the network the interface runs
+	// on, after a probe, or empty when it is not known. Nil reads the system's neighbour table.
+	Neighbour func(addr netip.Addr) string
 	// DNSPort is the port the setup's DNS servers listen on. Empty is 53.
 	DNSPort string
 	// Appliance is set when the interface runs in Kubehenge's appliance, which creates and looks

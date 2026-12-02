@@ -70,6 +70,8 @@ type fakeAccounts struct {
 	nodes []pve.Node
 	// members are every pool's guests. deleted and stopped record the VMs deleted and stopped.
 	members []pve.Member
+	// macs are the MAC addresses of the VMs' network cards, by ID.
+	macs    map[int][]string
 	deleted []int
 	stopped []int
 	// listed, when set, runs after each listing of the templates.
@@ -403,6 +405,13 @@ func (f *fakeAccounts) PoolMembers(context.Context, *pve.Ticket, string) ([]pve.
 		members[i].Tags = ""
 	}
 	return members, nil
+}
+
+// VMMACs answers the MACs the test set for the VM.
+func (f *fakeAccounts) VMMACs(_ context.Context, _ *pve.Ticket, _ string, vmid int) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.macs[vmid], nil
 }
 
 // VMLoad answers a load of a quarter for every VM.

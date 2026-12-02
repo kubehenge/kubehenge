@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -505,5 +506,14 @@ func TestDeleteVMStopsWaitingWhenItsContextEnds(t *testing.T) {
 	err := a.DeleteVM(ctx, alice, "one", 103)
 	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "waiting for proxmox VE task") {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestCardMACsReadsEveryCard(t *testing.T) {
+	t.Parallel()
+	got := cardMACs(map[string]string{"net0": "virtio=BC:24:11:2E:5D:6A,bridge=vmbr0,firewall=1", "net1": "e1000=bc:24:11:00:00:02,bridge=vmbr1", "name": "x=y"})
+	slices.Sort(got)
+	if want := []string{"bc:24:11:00:00:02", "bc:24:11:2e:5d:6a"}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

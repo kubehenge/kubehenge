@@ -1452,6 +1452,11 @@ func (*demoAccounts) Network(context.Context, *pve.Ticket, string) (pve.Network,
 	return pve.Network{Zone: pve.LocalZone}, nil
 }
 
+// VMMACs knows none: the demo has no addresses that answer.
+func (*demoAccounts) VMMACs(context.Context, *pve.Ticket, string, int) ([]string, error) {
+	return nil, nil
+}
+
 func (a *demoAccounts) PoolMembers(_ context.Context, _ *pve.Ticket, pool string) ([]pve.Member, error) {
 	return a.fleet.members[pool], nil
 }
