@@ -586,15 +586,18 @@ jobs:
             # Each Kubehenge webhook's CA beside the Secret that serves it, to tell a CA that is
             # missing from one that differs.
             {
-              kubectl get validatingwebhookconfiguration/kubehenge mutatingwebhookconfiguration/00-kubehenge \
-                -o json | jq -r '.items[] | .kind + " " + .metadata.name + " " +
-                  ([.webhooks[] | .name + "=" + ((.clientConfig.caBundle // "") | @base64d | @sh)] | join(" "))' |
-                while read -r kind name rest; do
-                  echo "$kind $name $(printf '%s' "$rest" | sha256sum | cut -c1-12)"
-                done
+              for wh in validatingwebhookconfiguration/kubehenge \
+                mutatingwebhookconfiguration/00-kubehenge; do
+                kubectl get "$wh" -o json |
+                  jq -r '.webhooks[] | .name + " " + (.clientConfig.caBundle // "")' |
+                  while read -r name ca; do
+                    echo "$wh $name $(printf '%s' "$ca" | base64 -d | sha256sum | cut -c1-12)"
+                  done
+              done
               for key in ca.crt tls.crt; do
                 echo "secret $key $(kubectl get secret -n kubehenge-system kubehenge-extension-tls \
-                  -o json | jq -r --arg k "$key" '.data[$k] // ""' | base64 -d | sha256sum | cut -c1-12)"
+                  -o json | jq -r --arg k "$key" '.data[$k] // ""' | base64 -d |
+                  sha256sum | cut -c1-12)"
               done
             } > "$out/webhook-ca-hashes.txt" 2>&1 || true
             # A test can fail inside a workload cluster, such as one that never connects to Rancher:

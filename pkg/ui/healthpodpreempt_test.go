@@ -6,11 +6,11 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 )
 
 func TestAPreemptedPodItsControllerReplacesIsNoNews(t *testing.T) {
-	owner := []metav1.OwnerReference{{Kind: "Job", Name: "helm-install", Controller: ptr.To(true)}}
+	t.Parallel()
+	owner := []metav1.OwnerReference{{Kind: "Job", Name: "helm-install", Controller: new(true)}}
 	notController := []metav1.OwnerReference{{Kind: "Job", Name: "helm-install"}}
 	for _, c := range []struct {
 		name   string
@@ -24,8 +24,8 @@ func TestAPreemptedPodItsControllerReplacesIsNoNews(t *testing.T) {
 		{"evicted with a controller", "Evicted", owner, true},
 	} {
 		p := &corev1.Pod{
-			ObjectMeta: metav1.ObjectMeta{Namespace: "kube-system", Name: "helm-install-x", OwnerReferences: c.owners},
-			Status:     corev1.PodStatus{Phase: corev1.PodFailed, Reason: c.reason},
+			Namespace: "kube-system", Name: "helm-install-x", OwnerReferences: c.owners,
+			Status: corev1.PodStatus{Phase: corev1.PodFailed, Reason: c.reason},
 		}
 		if _, listed := podProblem(p, time.Now()); listed != c.listed {
 			t.Errorf("%s: listed = %v, want %v", c.name, listed, c.listed)

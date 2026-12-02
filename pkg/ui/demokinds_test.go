@@ -38,7 +38,8 @@ func TestDemoHealthReadsNeverMissAKind(t *testing.T) {
 	if len(clusters) == 0 {
 		t.Fatal("the demo lists no clusters")
 	}
-	paths := []string{"/api/fleet/health", "/api/setup/health"}
+	paths := make([]string, 0, 2+7*len(clusters))
+	paths = append(paths, "/api/fleet/health", "/api/setup/health")
 	for _, c := range clusters {
 		base := "/api/clusters/" + demoNamespace + "/" + c.Name
 		for _, p := range []string{"", "/health", "/backups", "/etcd-snapshots", "/pod-security-check", "/upgrade-checks", "/activity"} {

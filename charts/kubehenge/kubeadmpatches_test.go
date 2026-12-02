@@ -34,9 +34,12 @@ func TestKubeadmPatchFilesAreAcceptedByEveryOfferedVersion(t *testing.T) {
 		if kind == "KubeadmControlPlaneTemplate" {
 			spec = asMap(t, tpl["kubeadmConfigSpec"])
 		}
-		files, _ := spec["files"].([]any)
+		files, ok := spec["files"].([]any)
+		if !ok {
+			t.Fatalf("%s writes no files", kind)
+		}
 		for _, f := range files {
-			if p, _ := asMap(t, f)["path"].(string); path.Dir(p) == "/etc/kubernetes/patches" {
+			if p, ok := asMap(t, f)["path"].(string); ok && path.Dir(p) == "/etc/kubernetes/patches" {
 				names = append(names, path.Base(p))
 			}
 		}
