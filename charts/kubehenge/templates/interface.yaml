@@ -261,10 +261,12 @@ rules:
     verbs: [get]
 {{- range $namespaces }}
 ---
+# Named after the role, as a RoleBinding's roleRef never changes: the binding to the earlier Role
+# goes with an upgrade and this one comes in its place.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: {{ $name }}
+  name: {{ $name }}-clusters
   namespace: {{ . }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io

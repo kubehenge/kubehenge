@@ -101,7 +101,7 @@ func TestNamespaceRequests(t *testing.T) {
 			t.Errorf("namespace %s: %v %v", ready, err, ns.Labels)
 		}
 		rb := &rbacv1.RoleBinding{}
-		if err := c.Get(t.Context(), client.ObjectKey{Namespace: ready, Name: InterfaceName}, rb); err != nil ||
+		if err := c.Get(t.Context(), client.ObjectKey{Namespace: ready, Name: InterfaceClusterRole}, rb); err != nil ||
 			rb.RoleRef.Kind != "ClusterRole" || rb.RoleRef.Name != InterfaceClusterRole ||
 			len(rb.Subjects) != 1 || rb.Subjects[0].Name != InterfaceName || rb.Subjects[0].Namespace != "kubehenge-system" {
 			t.Errorf("role binding in %s: %v %+v", ready, err, rb)
@@ -114,7 +114,7 @@ func TestNamespaceRequests(t *testing.T) {
 		if !strings.HasPrefix(cm.Data[namespace], NamespaceRefusedPrefix) || !strings.Contains(cm.Data[namespace], why) {
 			t.Errorf("%s: answer %q", namespace, cm.Data[namespace])
 		}
-		if err := c.Get(t.Context(), client.ObjectKey{Namespace: namespace, Name: InterfaceName}, &rbacv1.RoleBinding{}); !apierrors.IsNotFound(err) {
+		if err := c.Get(t.Context(), client.ObjectKey{Namespace: namespace, Name: InterfaceClusterRole}, &rbacv1.RoleBinding{}); !apierrors.IsNotFound(err) {
 			t.Errorf("role binding in %s: %v", namespace, err)
 		}
 	}

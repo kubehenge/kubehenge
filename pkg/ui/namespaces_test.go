@@ -189,7 +189,7 @@ func TestCreateInANewNamespace(t *testing.T) {
 		t.Fatalf("namespace: %v %v", err, ns.Labels)
 	}
 	binding := &rbacv1.RoleBinding{}
-	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "team-c", Name: provisioner.InterfaceName}, binding); err != nil ||
+	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "team-c", Name: provisioner.InterfaceClusterRole}, binding); err != nil ||
 		binding.RoleRef.Name != provisioner.InterfaceClusterRole || binding.Subjects[0].Namespace != "kubehenge-system" {
 		t.Fatalf("role binding: %v %+v", err, binding)
 	}
@@ -223,7 +223,7 @@ func TestCreateInANewNamespaceThatWasDeleted(t *testing.T) {
 	b := h.browser()
 	b.signIn("admin@pve")
 	expect(t, b.do("POST", "/api/clusters", strings.Replace(createBody, `"name"`, `"namespace":"team-c","name"`, 1)), http.StatusCreated)
-	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "team-c", Name: provisioner.InterfaceName}, &rbacv1.RoleBinding{}); err != nil {
+	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "team-c", Name: provisioner.InterfaceClusterRole}, &rbacv1.RoleBinding{}); err != nil {
 		t.Fatalf("role binding: %v", err)
 	}
 	if err := h.kube.Get(t.Context(), client.ObjectKey{Name: "team-c"}, &corev1.Namespace{}); err != nil {
@@ -257,7 +257,7 @@ func TestCreateInARefusedNamespace(t *testing.T) {
 			t.Errorf("namespace %s: %v", namespace, err)
 		}
 	}
-	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "prod", Name: provisioner.InterfaceName}, &rbacv1.RoleBinding{}); !apierrors.IsNotFound(err) {
+	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "prod", Name: provisioner.InterfaceClusterRole}, &rbacv1.RoleBinding{}); !apierrors.IsNotFound(err) {
 		t.Errorf("role binding in prod: %v", err)
 	}
 }

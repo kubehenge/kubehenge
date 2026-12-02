@@ -27,9 +27,10 @@ const (
 	NamespaceRefusedPrefix = "refused: "
 	// NamespaceErrorPrefix starts the answer to a request that kept failing.
 	NamespaceErrorPrefix = "error: "
-	// InterfaceName names the interface's account and its role bindings.
+	// InterfaceName names the interface's account.
 	InterfaceName = "kubehenge-interface"
-	// InterfaceClusterRole is the role the chart gives the interface in every namespace it manages.
+	// InterfaceClusterRole is the role the chart gives the interface in every namespace it manages,
+	// and the name of each RoleBinding that grants it.
 	InterfaceClusterRole = InterfaceName + "-clusters"
 	// InterfaceNamespaceLabel marks a namespace the controller made for the interface's clusters.
 	InterfaceNamespaceLabel = "kubehenge.dev/interface-namespace"
@@ -169,7 +170,7 @@ func (n *NamespaceRequests) provide(ctx context.Context, namespace string) error
 
 func (n *NamespaceRequests) binding(namespace string) *rbacv1.RoleBinding {
 	return &rbacv1.RoleBinding{
-		Name: InterfaceName, Namespace: namespace,
+		Name: InterfaceClusterRole, Namespace: namespace,
 		RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: InterfaceClusterRole},
 		Subjects: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: InterfaceName, Namespace: n.Namespace}},
 	}
