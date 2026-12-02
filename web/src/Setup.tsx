@@ -1738,6 +1738,32 @@ function chosenRanges(row: string, ranges: { pods: string[]; services: string[] 
 
 // ReviewSettings is the first run's last step: what was set, each group named for its step, then the
 // settings that keep their default in one block.
+// From any step but the last one, a valid form jumps to the review, so a site that keeps every
+// pre-filled value reaches Create in two clicks.
+function SkipToReview({
+  stepped,
+  complete,
+  following,
+  steps,
+  onGo,
+}: {
+  stepped: boolean;
+  complete: boolean;
+  following: SetupStep | undefined;
+  steps: readonly SetupStep[];
+  onGo: (step: SetupStep) => void;
+}): ReactNode {
+  const last = steps.at(-1);
+  if (!stepped || !complete || following === undefined || last === undefined || following === last) {
+    return null;
+  }
+  return (
+    <button type="button" onClick={() => onGo(last)}>
+      Skip to review
+    </button>
+  );
+}
+
 function ReviewSettings({
   settings: s,
   ranges,
@@ -2982,6 +3008,10 @@ function RestoreOffer({ status, onImported }: { status: SetupStatus; onImported:
   return status.settings === undefined ? <ImportBox onImported={onImported} /> : null;
 }
 
+function firstStep(stepped: boolean, status: SetupStatus): SetupStep {
+  return stepped && status.settings !== undefined && status.passphrase !== true ? "Review" : "Placement";
+}
+
 function SetupWizard({
   status,
   manage = false,
@@ -3006,9 +3036,7 @@ function SetupWizard({
   // The first run goes step by step. The Administration page shows every step at once.
   const stepped = !manage;
   // A first run that failed has its settings saved, so it opens on the review, not on the first step.
-  const [step, setStep] = useState<SetupStep>(
-    stepped && status.settings !== undefined && status.passphrase !== true ? "Review" : "Placement",
-  );
+  const [step, setStep] = useState<SetupStep>(() => firstStep(stepped, status));
   // A field's problem shows once it has been changed, or after Next or the run was asked for on its
   // step.
   // A saved template build, DHCP included, is never replaced by a suggested address.
@@ -3310,11 +3338,7 @@ function SetupWizard({
               Back
             </button>
           )}
-          {stepped && complete && following !== undefined && setupSteps.indexOf(following) < setupSteps.length - 1 && (
-            <button type="button" onClick={() => setStep(setupSteps[setupSteps.length - 1] ?? step)}>
-              Skip to review
-            </button>
-          )}
+          <SkipToReview stepped={stepped} complete={complete} following={following} steps={setupSteps} onGo={setStep} />
           <SetupSubmit
             manage={manage}
             busy={busy}

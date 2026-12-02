@@ -1350,7 +1350,12 @@ const cases: Case[] = [
   {
     name: "first run",
     path: "/",
-    routes: { "GET /api/setup/vm-id-range": { body: {} }, "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } }, ...nodes, ...storages },
+    routes: {
+      "GET /api/setup/vm-id-range": { body: {} },
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+      ...nodes,
+      ...storages,
+    },
     ready: loaded,
   },
   {
@@ -1498,7 +1503,12 @@ const cases: Case[] = [
   {
     name: "first run walk",
     path: "/",
-    routes: { "GET /api/setup/vm-id-range": { body: {} }, "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } }, ...nodes, ...storages },
+    routes: {
+      "GET /api/setup/vm-id-range": { body: {} },
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+      ...nodes,
+      ...storages,
+    },
     ready: loaded,
     walk: async (check, user) => {
       const disks = await screen.findByLabelText("VM disks");

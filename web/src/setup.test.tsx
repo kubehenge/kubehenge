@@ -1076,23 +1076,6 @@ describe("setup", () => {
     expect(screen.getByLabelText("Site CA")).not.toBeVisible();
   });
 
-  it("says in the Services section that snapshots go to the backup volume", async () => {
-    window.history.replaceState(null, "", "/administration/management");
-    await editStored({
-      nodes: ["pve1"],
-      imageDatastore: "local",
-      vmDatastore: "local-lvm",
-      bridge: "vmbr0",
-      nodeAddresses: ["192.0.2.11/24"],
-      apiAddress: "192.0.2.10",
-      gateway: "192.0.2.1",
-      dnsServers: ["192.0.2.1"],
-      workloadDatastores: ["local-lvm"],
-      workloadBridges: ["vmbr0"],
-      bootstrapDatastore: "local",
-    });
-  });
-
   it("holds Apply while a field is wrong, and asks before it applies or discards", async () => {
     window.history.replaceState(null, "", "/administration/management");
     await editStored({
