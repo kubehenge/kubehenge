@@ -33,7 +33,7 @@ describe("repair access", () => {
     // Only the talosconfig is kept apart from the state, so only it downloads during a run.
     rerender(<Credentials running />);
     expect(screen.getByRole("button", { name: "Download admin kubeconfig" })).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByText("The kubeconfig is available once the run ends")).toBeInTheDocument();
+    expect(screen.getByText("Available once the run ends")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Download admin talosconfig" })).not.toHaveAttribute("aria-disabled");
   });
 

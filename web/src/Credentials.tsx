@@ -28,7 +28,7 @@ export function Credentials({ running }: { running: boolean }): JSX.Element {
   };
 
   const passphraseNeeded = short ? "Enter the state passphrase" : undefined;
-  const kubeReason = running ? "The kubeconfig is available once the run ends" : passphraseNeeded;
+  const kubeReason = running ? "Available once the run ends" : passphraseNeeded;
 
   // A form, so that password managers fill in the passphrase. It has two actions and no default one.
   return (
