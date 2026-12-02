@@ -28,6 +28,8 @@ const managementKept = { cache: managementCache, key: "" };
 const rebootCache = pollCache<RebootReadiness>();
 const rebootKept = { cache: rebootCache, key: "" };
 
+const slowStorageDocs = "https://kubehenge.dev/docs/clusters#storage-slow-for-etcd";
+
 const verdictStates = {
   Healthy: "ok",
   Degraded: "warning",
@@ -108,6 +110,20 @@ function clusterProblems(h: ManagementHealth): Problem[] {
       title: "etcd lost a member",
       detail: `${h.etcd.healthy} of ${h.etcd.members} members are healthy.`,
       remedy: "Bring the control-plane nodes back first.",
+    });
+  }
+  if (h.slowStorage !== undefined) {
+    found.push({
+      key: "slow-storage",
+      severity: "warning",
+      title: "Storage slow for etcd",
+      detail: `${new Intl.NumberFormat("en", { style: "percent" }).format(h.slowStorage.share)} of etcd requests took over 1 s.`,
+      remedy: "Move the management nodes' disks to faster storage.",
+      actions: (
+        <a href={slowStorageDocs} target="_blank" rel="noreferrer">
+          Docs
+        </a>
+      ),
     });
   }
   for (const c of (h.controllers ?? []).filter((x) => x.ready < x.wanted)) {

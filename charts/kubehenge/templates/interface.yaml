@@ -121,6 +121,9 @@ rules:
   - apiGroups: [apps]
     resources: [deployments]
     verbs: [list]
+  # etcd's request times, from the API server's metrics, for the slow storage warning.
+  - nonResourceURLs: [/metrics]
+    verbs: [get]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

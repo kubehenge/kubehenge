@@ -112,6 +112,9 @@ type Server struct {
 	// Proxmox VE privileges have been checked. Nil until the appliance has set the management
 	// cluster up.
 	Kube client.Client
+	// APIMetrics reads the management cluster's API server's /metrics. Nil reads them through
+	// NewClientset.
+	APIMetrics func(ctx context.Context) ([]byte, error)
 	// Probe tells which of the addresses a host answers on, for the addresses a new cluster is
 	// offered. Nil probes them from where the interface runs.
 	Probe func(ctx context.Context, addrs []netip.Addr) map[netip.Addr]bool
@@ -215,6 +218,7 @@ type Server struct {
 	limiter      *limiter
 	tokens       tokenUsers
 	activeKube   atomic.Pointer[client.Client]
+	slow         slowStorageWatch
 	backups      backupCache
 	applianceIDs readCache[int]
 	etags        etagCache

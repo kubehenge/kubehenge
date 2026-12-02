@@ -1429,6 +1429,8 @@ export interface ManagementHealth {
   };
   /** How many of its control-plane nodes' etcd members are healthy. Unset where they cannot be read. */
   etcd?: { healthy: number; members: number };
+  /** Set while etcd's requests on the management cluster are often slower than a second: its storage is too slow. */
+  slowStorage?: { share: number };
   /** VMs in Kubehenge's pools that no cluster owns. Nothing deletes them. */
   unowned?: { checked: string; vms: { vmid: number; name?: string; node?: string; pool: string }[] };
   /** Where the management backups are, when the last ran, and why the last one failed. */
