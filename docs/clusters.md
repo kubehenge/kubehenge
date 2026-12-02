@@ -407,7 +407,7 @@ When a member's 99th percentile is above 25 ms, the cluster's Health shows **etc
 
 ##### Storage slow for etcd
 
-The management cluster's health on the Administration page shows **Storage slow for etcd** when over 1 % of the API server's etcd requests took longer than a second over the last minutes or more. It reads that from the API server's metrics. The interface's account on the management cluster may get `/metrics` for it. Slow requests time out and fail installs and changes. Move the management nodes' disks to faster storage, local SSD or NVMe where you can.
+The management cluster's health on the Administration page shows **Storage slow for etcd** when over 1 % of the API server's etcd requests took longer than a second over at least the last minute. It reads that from the API server's metrics, and the management cluster's verdict turns Degraded. The interface's account on the management cluster may get `/metrics` for it. Slow requests time out and fail installs and changes. Move the management nodes' disks to faster storage, local SSD or NVMe where you can.
 
 ### Add-ons
 

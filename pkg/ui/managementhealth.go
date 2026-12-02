@@ -67,7 +67,8 @@ func (v *managementHealthView) verdictOf() string {
 		slices.ContainsFunc(v.Controllers, func(c managementController) bool { return c.Ready < c.Wanted }) ||
 		v.Proxmox.short() ||
 		(v.Etcd != nil && v.Etcd.Healthy < v.Etcd.Members) ||
-		(v.Backups != nil && v.Backups.Error != "")
+		(v.Backups != nil && v.Backups.Error != "") ||
+		v.SlowStorage != nil
 	if short {
 		return managementDegraded
 	}

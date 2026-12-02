@@ -176,6 +176,7 @@ func TestManagementVerdictIsDegradedByAnyShortfall(t *testing.T) {
 		"an etcd member": {managementHealthView{Answers: true, Nodes: up, Etcd: &etcdMembersView{Healthy: 2, Members: 3}}, managementDegraded},
 		"a token":        {managementHealthView{Answers: true, Nodes: up, Proxmox: &proxmoxReachView{OK: true, Tokens: []tokenProblemView{{Name: "t"}}}}, managementDegraded},
 		"a backup":       {managementHealthView{Answers: true, Nodes: up, Backups: &appliance.BackupSummary{Error: "unreachable"}}, managementDegraded},
+		"slow storage":   {managementHealthView{Answers: true, Nodes: up, SlowStorage: &slowStorageView{Share: 0.05}}, managementDegraded},
 	} {
 		if got := tc.v.verdictOf(); got != tc.want {
 			t.Errorf("%s: %s, want %s", name, got, tc.want)
