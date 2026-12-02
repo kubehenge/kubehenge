@@ -288,15 +288,15 @@ func requestedJob(cron *batchv1.CronJob, requests map[string]string, now time.Ti
 	c := &spec.Template.Spec.Containers[0]
 	c.Args = slices.DeleteFunc(c.Args, func(a string) bool { return strings.HasPrefix(a, "--trigger=") })
 	c.Args = append(append(c.Args, "--trigger="+strings.Join(triggers, "; ")), extra...)
-	controller := true
 	job := &batchv1.Job{
 		Namespace:   cron.Namespace,
 		Name:        cron.Name + "-" + strconv.FormatInt(now.Unix(), 10),
 		Labels:      maps.Clone(tmpl.Labels),
 		Annotations: maps.Clone(tmpl.Annotations),
-		// Owned by the CronJob, as its own runs are, so that they go with it.
+		// Owned by the CronJob so that it goes with it, but not controlled by it: the CronJob controller
+		// warns about every Job it controls that it did not start.
 		OwnerReferences: []metav1.OwnerReference{{
-			APIVersion: "batch/v1", Kind: "CronJob", Name: cron.Name, UID: cron.UID, Controller: &controller,
+			APIVersion: "batch/v1", Kind: "CronJob", Name: cron.Name, UID: cron.UID,
 		}},
 		Spec: *spec,
 	}
