@@ -20,8 +20,11 @@ type createCheck struct {
 // checkCreate has the API server run every check of creating a cluster without creating it.
 func (s *Server) checkCreate(w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster) {
 	if !u.namespaces.has(c.Namespace) {
-		// A new namespace is not made by a dry run, so there is none to try the create in.
-		showCreate(w, c)
+		// A new namespace is not made by a dry run, so there is none to try the create in. The
+		// request for it is tried instead.
+		if s.mayAskForNamespace(w, r, u.kube, c.Namespace) {
+			showCreate(w, c)
+		}
 		return
 	}
 	if err := u.kube.Create(r.Context(), c, client.DryRunAll); err != nil {

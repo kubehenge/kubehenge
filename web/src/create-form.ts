@@ -239,6 +239,10 @@ export interface Form {
   namespace: string;
   /** Whether namespace is a new one to make, typed in, rather than one the interface manages. */
   newNamespace: boolean;
+  /** The new namespace's name as last typed, which the form keeps while another namespace is chosen. */
+  typedNamespace: string;
+  /** Why the server refuses the new namespace's name, from its check. Empty while none is known. */
+  namespaceRefusal: string;
   name: string;
   /** The names of the clusters in the form's namespace, which a new name may not repeat. */
   taken: string[];
@@ -1047,6 +1051,8 @@ export const newForm = (): Form => ({
   from: "",
   namespace: "",
   newNamespace: false,
+  typedNamespace: "",
+  namespaceRefusal: "",
   taken: [],
   name: "",
   className: "",
@@ -1157,6 +1163,7 @@ export function withNamespace(f: Form, namespace: string, current = f.namespace)
     ...f,
     namespace,
     newNamespace: false,
+    typedNamespace: f.newNamespace ? f.namespace : f.typedNamespace,
     meshPeers: namespace === current && !f.newNamespace ? f.meshPeers : [],
   };
 }
@@ -1176,7 +1183,12 @@ export function chosenNamespace(f: Form, namespaces: string[]): string {
 }
 
 /** withNewNamespace has the cluster go to a new namespace, whose name is typed in. */
-export const withNewNamespace = (f: Form): Form => ({ ...f, namespace: "", newNamespace: true, meshPeers: [] });
+export const withNewNamespace = (f: Form): Form => ({
+  ...f,
+  namespace: f.typedNamespace,
+  newNamespace: true,
+  meshPeers: [],
+});
 
 // reservedNamespace is a name the interface refuses for a namespace, as the server does.
 const reservedNamespace = /^(?:default|cert-manager|kube-.*|.*-system)$/u;
@@ -1189,7 +1201,9 @@ export function namespaceProblem(name: string): string | undefined {
   if (!/^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$/u.test(name)) {
     return "Lowercase letters, digits and dashes, at most 63";
   }
-  return reservedNamespace.test(name) ? `${name} is reserved. Enter another name.` : undefined;
+  return reservedNamespace.test(name)
+    ? `${name} is reserved. Avoid default, cert-manager, kube-* and *-system.`
+    : undefined;
 }
 
 /** chosenNodeOS is the node OS a form's nodes run: the one chosen, else the class's default. None for Talos. */
@@ -1786,7 +1800,9 @@ export function summary(form: Form, c: ClusterClass, offered: SummaryOffered = {
   const defined = new Set(c.variables.map((v) => v.name));
   const shownFamilies = familiesOf(form.families).length;
   const rows: [string, string][] = [
-    ...(form.namespace ? [["Namespace", form.namespace] as [string, string]] : []),
+    ...(form.namespace
+      ? [["Namespace", form.newNamespace ? `${form.namespace} (new)` : form.namespace] as [string, string]]
+      : []),
     ["Name", form.name],
     ...releaseRows(form, c, defined),
     ["Control-plane nodes", String(form.controlPlaneReplicas)],
@@ -2062,7 +2078,9 @@ const nameTaken = (form: Form): string | undefined =>
   form.taken.includes(form.name) ? `${form.name} is in use. Enter another name.` : undefined;
 
 function newNamespaceProblems(form: Form): Problems {
-  const problem = form.newNamespace ? namespaceProblem(form.namespace) : undefined;
+  const problem = form.newNamespace
+    ? (namespaceProblem(form.namespace) ?? (form.namespaceRefusal === "" ? undefined : form.namespaceRefusal))
+    : undefined;
   return problem === undefined ? {} : { namespace: problem };
 }
 

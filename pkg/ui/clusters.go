@@ -1067,7 +1067,7 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 		writeError(w, http.StatusUnprocessableEntity, msg)
 		return
 	}
-	fresh, ok := s.createNamespace(ctx, w, &req, u)
+	fresh, ok := s.createNamespace(w, r, &req, u)
 	if !ok {
 		return
 	}
@@ -1119,7 +1119,8 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 // createNamespace fills in the namespace of a create request, the interface's first unless one is
 // named. A namespace the interface does not manage yet is a new one, made once everything else is
 // checked (makeNamespace), so long as its name may be.
-func (s *Server) createNamespace(ctx context.Context, w http.ResponseWriter, req *createRequest, u user) (bool, bool) {
+func (s *Server) createNamespace(w http.ResponseWriter, r *http.Request, req *createRequest, u user) (bool, bool) {
+	ctx := r.Context()
 	// A namespace made on request is asked for again each time, as the controller puts back what was
 	// deleted since. The chart's own are not.
 	made, _ := s.madeNamespaces(ctx, u.kube)
@@ -1129,8 +1130,13 @@ func (s *Server) createNamespace(ctx context.Context, w http.ResponseWriter, req
 	case slices.Contains(made, req.Namespace):
 		return true, true
 	case !u.namespaces.has(req.Namespace):
-		if err := provisioner.ValidNewNamespace(req.Namespace, s.ClassNamespace); err != nil {
-			writeError(w, http.StatusUnprocessableEntity, "namespace: "+err.Error())
+		why, err := s.newNamespaceRefusal(ctx, u.kube, req.Namespace)
+		if err != nil {
+			s.kubeError(w, r, err)
+			return false, false
+		}
+		if why != "" {
+			writeError(w, http.StatusUnprocessableEntity, "namespace: "+why)
 			return false, false
 		}
 		return true, true
@@ -1141,7 +1147,12 @@ func (s *Server) createNamespace(ctx context.Context, w http.ResponseWriter, req
 // makeNamespace has the controller make a new namespace and manages it for the rest of the request.
 func (s *Server) makeNamespace(ctx context.Context, w http.ResponseWriter, u *user, namespace string) bool {
 	if err := s.requestNamespace(ctx, u.kube, namespace); err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "namespace: "+err.Error())
+		// Only a refusal is for the user to fix. The rest is for another try.
+		status := http.StatusBadGateway
+		if errors.As(err, new(namespaceRefusedError)) {
+			status = http.StatusUnprocessableEntity
+		}
+		writeError(w, status, "namespace: "+err.Error())
 		return false
 	}
 	if !u.namespaces.has(namespace) {

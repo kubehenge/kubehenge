@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState, type JSX } from "react";
 
 import { adminPath, sharedKeyAnchor } from "./admin-views";
-import { api } from "./api";
+import { ApiError, api } from "./api";
 import type { Room } from "./create-form";
 import type { CreateCheck, CreateRequest } from "./types";
 import { Status, bytes, errorMessage } from "./ui";
@@ -55,6 +55,52 @@ export function useCreateCheck(
   const refusalOf = (req: CreateRequest): string | undefined =>
     answer?.asked === JSON.stringify(req) ? answer.read.error : undefined;
   return { read, accepted: read?.check !== undefined, refusalOf };
+}
+
+const unprocessable = 422;
+const forbidden = 403;
+const refusedStatus = new Set([unprocessable, forbidden]);
+const namespacePrefix = "namespace: ";
+// How long a name rests before it is asked about.
+const namespaceRest = 300;
+
+/** namespaceRefusal is the server's words for a new namespace it refuses, or undefined for any other error. */
+export function namespaceRefusal(err: unknown): string | undefined {
+  return err instanceof ApiError && refusedStatus.has(err.status) && err.message.startsWith(namespacePrefix)
+    ? err.message.slice(namespacePrefix.length)
+    : undefined;
+}
+
+/**
+ * useNamespaceCheck has the server check the name of a new namespace once it rests, and gives why it
+ * refuses the name, or "" while it does not or has not answered. Undefined asks nothing.
+ */
+export function useNamespaceCheck(name: string | undefined): string {
+  const [answer, setAnswer] = useState<{ name: string; refusal: string }>();
+  useEffect(() => {
+    let live = true;
+    const timer = setTimeout(() => {
+      if (name === undefined) {
+        return;
+      }
+      void (async () => {
+        let refusal = "";
+        try {
+          await api.checkNamespace(name);
+        } catch (err) {
+          refusal = namespaceRefusal(err) ?? "";
+        }
+        if (live) {
+          setAnswer({ name, refusal });
+        }
+      })();
+    }, namespaceRest);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [name]);
+  return answer !== undefined && answer.name === name ? answer.refusal : "";
 }
 
 type CheckState = "ok" | "warning" | "error" | "progress";

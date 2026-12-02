@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -90,6 +92,11 @@ func (s *Server) madeNamespaces(ctx context.Context, kube client.Client) ([]stri
 	return made, nil
 }
 
+// namespaceRefusedError is why the controller refused a namespace, against an error that a later try may get past.
+type namespaceRefusedError string
+
+func (r namespaceRefusedError) Error() string { return string(r) }
+
 // How long a request for a namespace waits for the controller's answer, and how often it looks.
 var (
 	namespaceWait = 20 * time.Second
@@ -132,9 +139,10 @@ func (s *Server) requestNamespace(ctx context.Context, kube client.Client, names
 			case answer == provisioner.NamespaceReady:
 				return nil
 			case strings.HasPrefix(answer, provisioner.NamespaceRefusedPrefix):
-				return errors.New(strings.TrimPrefix(answer, provisioner.NamespaceRefusedPrefix))
+				return namespaceRefusedError(strings.TrimPrefix(answer, provisioner.NamespaceRefusedPrefix))
 			case strings.HasPrefix(answer, provisioner.NamespaceErrorPrefix):
-				return errors.New(strings.TrimPrefix(answer, provisioner.NamespaceErrorPrefix))
+				// The API's own words stay behind the interface's Detail, which finds them after "not made:".
+				return fmt.Errorf("%s not made: %s", namespace, strings.TrimPrefix(answer, provisioner.NamespaceErrorPrefix))
 			}
 		}
 		select {
@@ -146,5 +154,66 @@ func (s *Server) requestNamespace(ctx context.Context, kube client.Client, names
 }
 
 func timedOut(namespace string) error {
-	return fmt.Errorf("the controller did not make namespace %s in time: try again", namespace)
+	return fmt.Errorf("%s is not ready, try again", namespace)
+}
+
+// newNamespaceRefusal says why namespace may not be made, as the controller would answer, or "". An
+// interface that may not read namespaces leaves a namespace that exists to the controller.
+func (s *Server) newNamespaceRefusal(ctx context.Context, kube client.Client, namespace string) (string, error) {
+	why, err := provisioner.NewNamespaceRefusal(ctx, kube, namespace, s.ClassNamespace)
+	if apierrors.IsForbidden(err) {
+		if verr := provisioner.ValidNewNamespace(namespace, s.ClassNamespace); verr != nil {
+			return verr.Error(), nil //nolint:nilerr // the name is refused, and that is the answer
+		}
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("checking namespace %s: %w", namespace, err)
+	}
+	return why, nil
+}
+
+// mayAskForNamespace tries the request for a namespace as a dry run, so that an interface without the
+// right to ask is told so before the cluster is made, and answers the request where it may not.
+func (s *Server) mayAskForNamespace(w http.ResponseWriter, r *http.Request, kube client.Client, namespace string) bool {
+	patch, err := json.Marshal(map[string]any{"data": map[string]string{provisioner.NamespaceRequestPrefix + namespace: ""}})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return false
+	}
+	cm := &corev1.ConfigMap{}
+	cm.Namespace, cm.Name = s.ClassNamespace, provisioner.ManagedNamespacesName
+	switch err = kube.Patch(r.Context(), cm, client.RawPatch(types.MergePatchType, patch), client.DryRunAll); {
+	case err == nil:
+		return true
+	case apierrors.IsForbidden(err):
+		writeError(w, http.StatusForbidden, "namespace: new namespaces are not allowed here")
+	default:
+		s.kubeError(w, r, err)
+	}
+	return false
+}
+
+// newNamespace checks that clusters may go to a new namespace, and unless dryRun is All has the
+// controller make it, so that the wizard can show each stage of creating a cluster in it.
+func (s *Server) newNamespace(w http.ResponseWriter, r *http.Request, u user) {
+	namespace := r.PathValue("namespace")
+	if !u.namespaces.has(namespace) {
+		why, err := s.newNamespaceRefusal(r.Context(), u.kube, namespace)
+		if err != nil {
+			s.kubeError(w, r, err)
+			return
+		}
+		if why != "" {
+			writeError(w, http.StatusUnprocessableEntity, "namespace: "+why)
+			return
+		}
+		if !s.mayAskForNamespace(w, r, u.kube, namespace) {
+			return
+		}
+		if r.URL.Query().Get("dryRun") != metav1.DryRunAll && !s.makeNamespace(r.Context(), w, &u, namespace) {
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, struct{}{})
 }

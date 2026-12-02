@@ -110,6 +110,10 @@ rules:
   - apiGroups: [""]
     resources: [events]
     verbs: [list]
+  # Whether a name asked for as a new namespace is taken, before the cluster is made.
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get]
   # The management cluster's own health on the Administration page.
   - apiGroups: [""]
     resources: [nodes]

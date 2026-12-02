@@ -411,6 +411,10 @@ export interface Api {
   create: (req: CreateRequest) => Promise<Cluster>;
   /** checkCreate has the API server check a cluster without creating it, and gives it as YAML to apply. */
   checkCreate: (req: CreateRequest) => Promise<CreateCheck>;
+  /** checkNamespace asks whether clusters may go to a new namespace of this name, which it does not make. */
+  checkNamespace: (name: string) => Promise<unknown>;
+  /** makeNamespace has the controller make a new namespace for clusters, and waits for it. */
+  makeNamespace: (name: string) => Promise<unknown>;
   /** change is made against the cluster as its user was shown it. A newer generation refuses it. */
   change: (c: ClusterShown, req: ChangeRequest) => Promise<Cluster>;
   plan: (c: ClusterShown, req: ChangeRequest) => Promise<Plan>;
@@ -629,6 +633,8 @@ export const api: Api = {
   cluster: (ns, name) => request("GET", clusterPath(ns, name)),
   create: (req) => request("POST", "/api/clusters", req),
   checkCreate: (req) => request("POST", "/api/clusters?dryRun=All", req),
+  checkNamespace: (name) => request("POST", `/api/namespaces/${encodeURIComponent(name)}?dryRun=All`),
+  makeNamespace: (name) => request("POST", `/api/namespaces/${encodeURIComponent(name)}`),
   change: (c, req) =>
     requestAgainst("PATCH", clusterPath(c.namespace, c.name), { body: req, generation: c.generation }),
   plan: (c, req) =>

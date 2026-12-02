@@ -989,6 +989,7 @@ export function ReadSection<T>({
 // Errors of the cluster's own components that are known, with what to say instead of their raw text.
 const knownErrors: [RegExp, string][] = [
   [/^etcdserver: request timed out/iu, "The cluster's database is slow to answer. Try again in a moment."],
+  [/^namespace: \S+ not made: /iu, "Namespace not made. Try again."],
 ];
 
 /** ErrorText is an error's message as a sentence, with its reference set apart under it. A known error says it in our words, the raw text behind it. */

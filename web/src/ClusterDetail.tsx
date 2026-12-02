@@ -465,7 +465,8 @@ export function ClusterDetail({
         <div className="page-head">
           <div className="page-title">
             <h2>
-              <span className="id">{c.name}</span> <ClusterStatus cluster={c} unread={error !== undefined} />{" "}
+              <span className="id">{c.name}</span> <span className="hint">{c.namespace}</span>{" "}
+              <ClusterStatus cluster={c} unread={error !== undefined} />{" "}
               {c.paused === true && <Status state="warning" text="Paused" />}
             </h2>
             <Facts cluster={c} />

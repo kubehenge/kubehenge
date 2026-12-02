@@ -45,6 +45,27 @@ func ValidNewNamespace(namespace, controllerNamespace string) error {
 	return ValidExtraNamespace(namespace)
 }
 
+// NewNamespaceRefusal says why a namespace may not be made for the interface's clusters, or "" where
+// it may: a name ValidNewNamespace refuses, or a namespace that exists and was not made this way, since
+// asking would otherwise give the interface rights in any. The controller answers by it, and the
+// interface checks a name by it before asking.
+func NewNamespaceRefusal(ctx context.Context, reader client.Reader, namespace, controllerNamespace string) (string, error) {
+	if err := ValidNewNamespace(namespace, controllerNamespace); err != nil {
+		return err.Error(), nil //nolint:nilerr // a name that is refused is an answer, not a failure
+	}
+	ns := &corev1.Namespace{}
+	err := reader.Get(ctx, client.ObjectKey{Name: namespace}, ns)
+	switch {
+	case apierrors.IsNotFound(err):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("reading namespace %s: %w", namespace, err)
+	case ns.Labels[InterfaceNamespaceLabel] != trueText:
+		return namespace + " is taken. Enter another name.", nil
+	}
+	return "", nil
+}
+
 // NamespaceRequests makes the namespaces the interface asks for in ManagedNamespacesName, each with
 // the interface's role binding (InterfaceClusterRole, which the chart defines), so that the
 // interface needs no right to make namespaces or to grant roles.
@@ -144,23 +165,18 @@ func isRefusal(err error) bool {
 }
 
 // provide makes the namespace and the interface's role binding in it. A namespace that exists and was
-// not made this way stays as it is: asking would otherwise give the interface rights in any.
+// not made this way stays as it is (NewNamespaceRefusal).
 func (n *NamespaceRequests) provide(ctx context.Context, namespace string) error {
-	if err := ValidNewNamespace(namespace, n.Namespace); err != nil {
-		return refusal(err.Error())
+	why, err := NewNamespaceRefusal(ctx, n.Reader, namespace, n.Namespace)
+	if err != nil {
+		return err
 	}
-	ns := &corev1.Namespace{}
-	err := n.Reader.Get(ctx, client.ObjectKey{Name: namespace}, ns)
-	switch {
-	case apierrors.IsNotFound(err):
-		ns = &corev1.Namespace{Name: namespace, Labels: map[string]string{InterfaceNamespaceLabel: trueText}}
-		if cerr := n.Client.Create(ctx, ns); cerr != nil && !apierrors.IsAlreadyExists(cerr) {
-			return fmt.Errorf("making namespace %s: %w", namespace, cerr)
-		}
-	case err != nil:
-		return fmt.Errorf("reading namespace %s: %w", namespace, err)
-	case ns.Labels[InterfaceNamespaceLabel] != trueText:
-		return refusal(fmt.Sprintf("namespace %s exists already and Kubehenge did not make it", namespace))
+	if why != "" {
+		return refusal(why)
+	}
+	ns := &corev1.Namespace{Name: namespace, Labels: map[string]string{InterfaceNamespaceLabel: trueText}}
+	if err := n.Client.Create(ctx, ns); err != nil && !apierrors.IsAlreadyExists(err) {
+		return fmt.Errorf("making namespace %s: %w", namespace, err)
 	}
 	if err := n.Client.Create(ctx, n.binding(namespace)); err != nil && !apierrors.IsAlreadyExists(err) {
 		return fmt.Errorf("binding the interface's role in %s: %w", namespace, err)

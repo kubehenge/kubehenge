@@ -43,6 +43,7 @@ import {
   withClass,
   chosenNamespace,
   namespaceOf,
+  namespaceProblem,
   newNamespaceChoice,
   withNamespace,
   withNewNamespace,
@@ -53,7 +54,7 @@ import {
   type Form,
   type Step,
 } from "./create-form";
-import { ConfirmStep, useCreateCheck } from "./CreateCheck";
+import { ConfirmStep, namespaceRefusal, useCreateCheck, useNamespaceCheck } from "./CreateCheck";
 import { GeneralStep, IdentityStep, MachinesStep, NetworkStep, useClassTalos, useFreeAddresses } from "./CreateSteps";
 import { DiscardDialog, useDiscardPrompt } from "./Discard";
 import { useDatacenterFirewall } from "./Firewall";
@@ -299,6 +300,28 @@ function FillFirst({ form, cls }: { form: Form; cls: ClusterClass | undefined })
   );
 }
 
+// The server checks the name of a new namespace once it is well formed and is not one already managed.
+// Create's own refusal of the name holds until the name changes.
+function useNewNamespaceRefusal(
+  entered: Form,
+  namespaces: string[],
+  refused: { name: string; message: string } | undefined,
+): string {
+  const asked =
+    entered.newNamespace &&
+    namespaceProblem(entered.namespace) === undefined &&
+    !namespaces.includes(entered.namespace);
+  const checked = useNamespaceCheck(asked ? entered.namespace : undefined);
+  return checked || (refused?.name === entered.namespace ? refused.message : "");
+}
+
+function createButtonLabel(busy: boolean, making: boolean, idle: string): string {
+  if (!busy) {
+    return idle;
+  }
+  return making ? "Making namespace…" : "Creating…";
+}
+
 export function CreateCluster({
   canTrust,
   namespaces,
@@ -332,6 +355,10 @@ export function CreateCluster({
   // The server's own words for the credentials that were not stored, behind the error's Detail.
   const [reasons, setReasons] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  // Whether the new namespace is being made, ahead of the cluster.
+  const [making, setMaking] = useState(false);
+  // The name of a new namespace that Create found refused, with why.
+  const [refusedNamespace, setRefusedNamespace] = useState<{ name: string; message: string }>();
   // The cluster created, while the page stays to tell what of the rest failed.
   const [created, setCreated] = useState<Cluster>();
   const [entered, setEntered] = useState<Form>(newForm);
@@ -475,12 +502,17 @@ export function CreateCluster({
   // Registering needs a Rancher that one of the clusters runs.
   const rancherExists = clusters.some((x) => record(x.variables["rancher"])["install"] === true);
   const formNamespace = chosenNamespace(entered, namespaces);
+  const newNamespaceRefusal = useNewNamespaceRefusal(entered, namespaces, refusedNamespace);
   const siteStarted = withSiteDefaults(withTalosRelease(entered, talos, offered), cls, kept);
   const chosen: Form = withBackupChoices(
     {
       ...withBridgeNetwork(siteStarted, net, kept),
       namespace: formNamespace,
-      taken: clusters.filter((x) => formNamespace === "" || x.namespace === formNamespace).map((x) => x.name),
+      // A new namespace holds no cluster yet, so no name is in use there.
+      taken: clusters
+        .filter((x) => x.namespace === formNamespace || (formNamespace === "" && !entered.newNamespace))
+        .map((x) => x.name),
+      namespaceRefusal: newNamespaceRefusal,
       rancherExists,
       controlPlaneReplicas: controlPlanesFor(entered, nodes, kept("controlPlaneReplicas")),
       noSharedKey: lacksSharedKey(sharedKeys, namespaceOf(entered, namespaces), sessionNamespace),
@@ -523,7 +555,13 @@ export function CreateCluster({
     // chosen, and held to then.
     setEntered((f) =>
       c === undefined
-        ? { ...newForm(), name: f.name, namespace: f.namespace, newNamespace: f.newNamespace }
+        ? {
+            ...newForm(),
+            name: f.name,
+            namespace: f.namespace,
+            newNamespace: f.newNamespace,
+            typedNamespace: f.typedNamespace,
+          }
         : withOfferedVersion(fromCluster(c, f), c.class === f.className ? offered : undefined),
     );
     setTouched((t) => new Set(["from", ...[...t].filter((k) => k === "name")]));
@@ -616,10 +654,25 @@ export function CreateCluster({
     setReasons([]);
     let c: Cluster;
     try {
+      if (form.newNamespace) {
+        setMaking(true);
+        await api.makeNamespace(form.namespace);
+        setMaking(false);
+      }
       c = await api.create(request(form, cls));
     } catch (err) {
-      setError(errorMessage(err));
+      setMaking(false);
       setBusy(false);
+      const why = namespaceRefusal(err);
+      if (why === undefined) {
+        setError(errorMessage(err));
+        return;
+      }
+      // The namespace field says why, where the name is changed.
+      setRefusedNamespace({ name: form.namespace, message: why });
+      setAttempted((a) => new Set([...a, "General"]));
+      goTo("General");
+      requestAnimationFrame(() => wizardRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
       return;
     }
     fleet?.show(c);
@@ -802,7 +855,7 @@ export function CreateCluster({
                   <CreateButton
                     blocked={[busy, !checked.accepted, refused].some(Boolean)}
                     block={createBlock}
-                    label={createLabel}
+                    label={createButtonLabel(busy, making, createLabel)}
                     onCreate={() => {
                       void create();
                     }}

@@ -127,8 +127,10 @@ function machineOf(v: unknown, fallback: Machine): Machine {
  */
 export function fromCluster(
   c: Cluster,
-  entered: Pick<Form, "name" | "namespace" | "className" | "version"> & { newNamespace?: boolean },
+  given: Pick<Form, "name" | "namespace" | "className" | "version"> &
+    Partial<Pick<Form, "newNamespace" | "typedNamespace">>,
 ): Form {
+  const entered = { newNamespace: false, typedNamespace: "", ...given };
   const v = c.variables;
   const base = newForm();
   const lb = loadBalancerOf(v["loadBalancer"]);
@@ -140,7 +142,8 @@ export function fromCluster(
     from: clusterKey(c),
     name: entered.name,
     namespace: entered.namespace,
-    newNamespace: entered.newNamespace ?? false,
+    newNamespace: entered.newNamespace,
+    typedNamespace: entered.typedNamespace,
     className: c.class,
     version: c.version,
     nodeOS: c.nodeOS === undefined ? "" : nodeOSKey(c.nodeOS),
