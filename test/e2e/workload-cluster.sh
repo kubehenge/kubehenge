@@ -879,19 +879,26 @@ until_true 300 "KubehengeReady True" cluster_condition KubehengeReady True Recon
 until_true 600 "MachinesStalled False, settled" cluster_condition MachinesStalled False Settled
 # cluster_rolled: whether the Cluster rolls, scales and remediates nothing, its control plane and workers
 # run as many up-to-date, ready replicas as they want, and every Machine is Ready, and that has held for
-# roll_stable seconds. The roll may begin a little after the step before it returns, so a moment of
+# roll_stable seconds, and the workload cluster's Nodes are exactly the ones the Machines name, each
+# Ready: a replaced machine's Node can outlive it, NotReady, until the cloud controller deletes it,
+# and a Job that tolerates everything lands on it. The roll may begin a little after the step before it returns, so a moment of
 # calm alone is not enough.
 roll_stable=60 rolled_since=
 cluster_rolled() {
     rolled_json=$(kubectl -n "${ns}" get "cluster/${name}" -o json) || return 1
     rolled_machines=$(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name}" -o json) || return 1
-    seen=$(printf '%s' "${rolled_json}" | jq -r '
+    rolled_nodes=$(KUBECONFIG="${work}/workload" kubectl get nodes -o json) || return 1
+    odd_nodes=$(jq -rn --argjson m "${rolled_machines}" --argjson n "${rolled_nodes}" '
+        ([$m.items[].status.nodeRef.name // empty]) as $named |
+        ([$n.items[] | select(any(.status.conditions[]?; .type == "Ready" and .status == "True") | not) | .metadata.name] + ([$n.items[].metadata.name] - $named) + ($named - [$n.items[].metadata.name])) | unique | join(" ")')
+    seen=$(printf '%s' "${rolled_json}" | jq -r --arg odd "${odd_nodes}" '
         ([.status.conditions[]? | select(.type | IN("RollingOut", "ScalingUp", "ScalingDown", "Remediating")) | select(.status == "True") | .type] | join(" ")) as $busy |
-        "control plane \(.status.controlPlane.upToDateReplicas // 0)/\(.status.controlPlane.readyReplicas // 0)/\(.status.controlPlane.desiredReplicas // 0), workers \(.status.workers.upToDateReplicas // 0)/\(.status.workers.readyReplicas // 0)/\(.status.workers.desiredReplicas // 0) up to date/ready/desired; busy: \($busy)"')
+        "control plane \(.status.controlPlane.upToDateReplicas // 0)/\(.status.controlPlane.readyReplicas // 0)/\(.status.controlPlane.desiredReplicas // 0), workers \(.status.workers.upToDateReplicas // 0)/\(.status.workers.readyReplicas // 0)/\(.status.workers.desiredReplicas // 0) up to date/ready/desired; busy: \($busy)" + (if $odd == "" then "" else "; nodes not matching the machines or not Ready: \($odd)" end)')
     if printf '%s' "${rolled_json}" | jq -e '
         ([.status.conditions[]? | select(.type | IN("RollingOut", "ScalingUp", "ScalingDown", "Remediating")) | select(.status == "True")] | length == 0) and
         all(.status.controlPlane, .status.workers; (.desiredReplicas // 0) > 0 and .upToDateReplicas == .desiredReplicas and .readyReplicas == .desiredReplicas)' > /dev/null &&
-        printf '%s' "${rolled_machines}" | jq -e '(.items | length > 0) and all(.items[]; any(.status.conditions[]?; .type == "Ready" and .status == "True"))' > /dev/null; then
+        printf '%s' "${rolled_machines}" | jq -e '(.items | length > 0) and all(.items[]; any(.status.conditions[]?; .type == "Ready" and .status == "True"))' > /dev/null &&
+        [ -z "${odd_nodes}" ]; then
         rolled_now=$(date +%s)
         [ -n "${rolled_since}" ] || rolled_since=${rolled_now}
         [ $((rolled_now - rolled_since)) -ge "${roll_stable}" ]
