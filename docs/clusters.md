@@ -48,7 +48,7 @@ Without `VM.Allocate` on the workload pool, **Create cluster** is off and says s
 | Field | What it is |
 | --- | --- |
 | Start from | Once there is a cluster: the cluster to copy settings from, or **Defaults**, which is chosen until another is. The later steps say **Copied from** that cluster. It copies the distribution, node OS, node counts and sizes, bridge, VLAN, MTU, queues, prefix length, gateway, DNS servers, load balancer, pod network and storage. It also copies placement, Proxmox VE HA, HA rule labels, Headlamp, monitoring, logs, Pod Security, CIS hardening, Istio, Rancher registration and identity providers. Everything else starts at its default. Choosing another cluster keeps the name and the namespace. It keeps the Kubernetes version too where the distribution stays the same. |
-| Namespace | Only where an administrator has named [more namespaces for clusters](#more-namespaces-for-clusters): the namespace in the management cluster the cluster goes to, `clusters` unless another is chosen. |
+| Namespace | The namespace in the management cluster the cluster goes to, `clusters` unless another is chosen. Beside the [namespaces the interface manages](#more-namespaces-for-clusters) it offers **New namespace**, with a name field, which is made when the cluster is created. |
 | Name | Lowercase letters, digits and dashes, starting with a letter and ending with a letter or digit, at most 40 characters. It also names the cluster's Proxmox VE pool, and starts the names of its VMs and nodes ([below](#node-names)). |
 | Distribution | kubeadm, RKE2, k3s or Talos: one per ClusterClass in the management cluster. A distribution without a VM template in the template pool says so. Its clusters cannot be created until an administrator builds one ([templates.md](templates.md)). Where cluster creators may have missing templates built, **Build template** does it from the wizard. |
 | Node OS | For kubeadm, RKE2 and k3s: the operating system of the nodes, AlmaLinux 10 unless another is chosen ([templates.md](templates.md#node-oses)). One not released yet is shown but cannot be chosen. One without a template on the distribution says so. For RKE2, each node OS is also offered in [FIPS mode](templates.md#fips-mode). A Talos cluster's nodes run Talos, so there is none to choose. |
@@ -2059,12 +2059,16 @@ The interface changes only clusters in its own namespaces. Those are `clusters` 
 
 ### More namespaces for clusters
 
-An administrator can let cluster creators choose among more namespaces than `clusters`, such as one per team. The setting is the module's `extra_cluster_namespaces` ([install.md](install.md)). The cluster list shows each cluster's namespace beside its name. The interface looks after the clusters of every one of them as it does those of `clusters`.
+Cluster creators can choose among more namespaces than `clusters`, such as one per team. An administrator can name them in the module's `extra_cluster_namespaces` ([install.md](install.md)). A creator can also ask for a new one when creating a cluster. The cluster list shows each cluster's namespace beside its name. The interface looks after the clusters of every one of them as it does those of `clusters`.
 
 - A cluster's pool still carries its namespace, `<workload pool>/<namespace>.<name>`.
   - The privileges above therefore work the same in every namespace.
   - Creating a cluster takes `VM.Allocate` on the workload pool, whichever namespace it goes to.
 - A namespace that does not exist yet is created.
+  - A creator asks for one with **New namespace** in the wizard, `kubehenge cluster create NAME --namespace NAME`, or `namespace` in the create request. It takes the same Proxmox VE privilege as creating the cluster.
+  - The controller makes it and gives the interface its rights there, as in the listed ones. The same checks apply to every way of asking: a namespace name, and none of `default`, `cert-manager`, `kube-*` or `*-system`, nor the namespace of Kubehenge itself. A namespace that exists already and was not made this way is refused.
+  - With kubectl or GitOps, make the namespace yourself and an administrator names it in `extra_cluster_namespaces`. Clusters made there are not shown with the interface's rights until then.
+  - A namespace stays, empty, if the create that asked for it then fails.
   - One taken off the list keeps its clusters.
   - The interface then shows them read-only, and they are changed with kubectl.
 - Cluster Mesh links clusters of one namespace only.
@@ -2113,7 +2117,7 @@ kubehenge cluster delete web --yes
 ### Creating a cluster
 
 - `create` takes what the wizard sends, in YAML or JSON. The interface checks it the same way.
-  - The fields are `name`, `class`, `version`, `controlPlaneReplicas`, `workerReplicas` and `variables`, and `namespace` where there are [more namespaces](#more-namespaces-for-clusters).
+  - The fields are `name`, `class`, `version`, `controlPlaneReplicas`, `workerReplicas` and `variables`, and `namespace`: one of the [managed namespaces](#more-namespaces-for-clusters), or a new one, which is made.
   - `controlPlaneTimeouts` and `workerTimeouts` hold the [node timeouts](#node-timeouts) in seconds (the interface takes minutes), as `nodeDrainTimeoutSeconds`, `nodeVolumeDetachTimeoutSeconds` and `nodeDeletionTimeoutSeconds`.
 
 ### Changing a cluster

@@ -57,8 +57,13 @@ rules:
     verbs: [get, create, update, delete]
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [clusterroles]
-    resourceNames: [kubehenge-autoscaler]
+    resourceNames: [kubehenge-autoscaler, kubehenge-interface-clusters]
     verbs: [bind]
+  # A cluster created in a new namespace asks the controller for it, which makes the namespace and
+  # gives the interface its role there. The requests are in the ConfigMap kubehenge-namespaces.
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, create]
   # Each cluster's token and the ClusterResourceSet Secret delivering it live in the cluster's
   # namespace, which can be any. delete: an identity's token goes once the cluster no longer wants
   # the identity, such as the backup ones when backups are switched off.

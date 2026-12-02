@@ -49,6 +49,7 @@ describe("the create wizard's node name prefix", () => {
         onChooseClass={vi.fn<(name: string) => void>()}
         namespaces={[]}
         onChooseNamespace={vi.fn<(namespace: string) => void>()}
+        onTypeNamespace={vi.fn<(namespace: string) => void>()}
         starts={[]}
         onChooseFrom={vi.fn<(key: string) => void>()}
       />,

@@ -66,6 +66,14 @@ metadata:
   name: kubehenge-appliance-addresses
   namespace: {{ .Release.Namespace }}
 ---
+# The namespaces the controller made for clusters created in a new namespace, and the requests for
+# them. The chart holds no data, so an upgrade leaves them as they are.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kubehenge-namespaces
+  namespace: {{ .Release.Namespace }}
+---
 # The release pins administrators add in the interface. The chart holds no data, so an upgrade leaves
 # them as they are. It makes the ConfigMap so that the interface needs no right to create one,
 # which RBAC cannot limit to a name.
@@ -164,6 +172,12 @@ rules:
     resources: [configmaps]
     resourceNames: [kubehenge-release-pins]
     verbs: [get, update]
+  # The namespaces the controller made for clusters created in a new namespace, and the asking for
+  # one, which the controller answers.
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [kubehenge-namespaces]
+    verbs: [get, patch]
   # The appliance's own addresses, which it alone writes, for the clusters' firewalls.
   - apiGroups: [""]
     resources: [configmaps]
@@ -203,13 +217,14 @@ subjects:
   - kind: ServiceAccount
     name: {{ $name }}
     namespace: {{ .Release.Namespace }}
-{{- range $namespaces }}
 ---
+# What the interface may do in each namespace it manages: the ones above, and the ones the controller
+# makes for clusters created in a new namespace, which bind this same role (pkg/provisioner,
+# NamespaceRequests).
 apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
+kind: ClusterRole
 metadata:
-  name: {{ $name }}
-  namespace: {{ . }}
+  name: {{ $name }}-clusters
 rules:
   - apiGroups: [cluster.x-k8s.io]
     resources: [clusters]
@@ -244,6 +259,7 @@ rules:
   - apiGroups: [""]
     resources: [configmaps]
     verbs: [get]
+{{- range $namespaces }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -252,8 +268,8 @@ metadata:
   namespace: {{ . }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: {{ $name }}
+  kind: ClusterRole
+  name: {{ $name }}-clusters
 subjects:
   - kind: ServiceAccount
     name: {{ $name }}

@@ -1067,10 +1067,8 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 		writeError(w, http.StatusUnprocessableEntity, msg)
 		return
 	}
-	if req.Namespace == "" {
-		req.Namespace = u.namespaces[0]
-	} else if !u.namespaces.has(req.Namespace) {
-		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("namespace: clusters can be created in %s only", namespacesPhrase(u.namespaces)))
+	fresh, ok := s.createNamespace(ctx, w, &req, u)
+	if !ok {
 		return
 	}
 	class, ok := s.createClass(w, r, u, &req)
@@ -1092,11 +1090,15 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.machinesFit(w, r, u, class, c) {
 		return
 	}
+	dryRun := r.URL.Query().Get("dryRun") == metav1.DryRunAll
+	if fresh && !dryRun && !s.makeNamespace(ctx, w, &u, c.Namespace) {
+		return
+	}
 	key, ok := s.storeKeyAhead(w, r, u, &req, pool, c)
 	if !ok {
 		return
 	}
-	if r.URL.Query().Get("dryRun") == metav1.DryRunAll {
+	if dryRun {
 		s.checkCreate(w, r, u, c)
 		return
 	}
@@ -1112,6 +1114,40 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 		privs = pve.Privileges{}
 	}
 	writeJSON(w, http.StatusCreated, s.view(c, pool, privs, u.namespaces))
+}
+
+// createNamespace fills in the namespace of a create request, the interface's first unless one is
+// named. A namespace the interface does not manage yet is a new one, made once everything else is
+// checked (makeNamespace), so long as its name may be.
+func (s *Server) createNamespace(ctx context.Context, w http.ResponseWriter, req *createRequest, u user) (bool, bool) {
+	// A namespace made on request is asked for again each time, as the controller puts back what was
+	// deleted since. The chart's own are not.
+	made, _ := s.madeNamespaces(ctx, u.kube)
+	switch {
+	case req.Namespace == "":
+		req.Namespace = u.namespaces[0]
+	case slices.Contains(made, req.Namespace):
+		return true, true
+	case !u.namespaces.has(req.Namespace):
+		if err := provisioner.ValidNewNamespace(req.Namespace, s.ClassNamespace); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, "namespace: "+err.Error())
+			return false, false
+		}
+		return true, true
+	}
+	return false, true
+}
+
+// makeNamespace has the controller make a new namespace and manages it for the rest of the request.
+func (s *Server) makeNamespace(ctx context.Context, w http.ResponseWriter, u *user, namespace string) bool {
+	if err := s.requestNamespace(ctx, u.kube, namespace); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "namespace: "+err.Error())
+		return false
+	}
+	if !u.namespaces.has(namespace) {
+		u.namespaces = append(slices.Clone(u.namespaces), namespace)
+	}
+	return true
 }
 
 // invalid says what is wrong with a create request on its own, before anything is looked up, or

@@ -102,6 +102,9 @@ const (
 	vmInventoryInterval = 24 * time.Hour
 	// templateRequestsInterval is how soon a build asked for in the interface starts.
 	templateRequestsInterval = 15 * time.Second
+	// namespaceRequestsInterval is how soon a namespace asked for in the interface is made: a create
+	// request waits for it.
+	namespaceRequestsInterval = 2 * time.Second
 	// talosUpgradeInterval is how soon a Talos node's upgrade starts after the one before, or after
 	// its node came back.
 	talosUpgradeInterval = 30 * time.Second
@@ -979,6 +982,15 @@ func (o *controllerOptions) addUpgrader(mgr manager.Manager, c *proxmox.Client, 
 	}
 	if err := mgr.Add(talos); err != nil {
 		return fmt.Errorf("the Talos upgrader: %w", err)
+	}
+	namespaces := &provisioner.NamespaceRequests{
+		Client:    mgr.GetClient(),
+		Reader:    mgr.GetAPIReader(),
+		Namespace: o.r.ClassNamespace,
+		Interval:  namespaceRequestsInterval,
+	}
+	if err := mgr.Add(namespaces); err != nil {
+		return fmt.Errorf("the namespace requests: %w", err)
 	}
 	if !o.templateRefresh {
 		return nil

@@ -41,8 +41,11 @@ import {
   withSiteDefaults,
   withFreeAddresses,
   withClass,
+  chosenNamespace,
   namespaceOf,
+  newNamespaceChoice,
   withNamespace,
+  withNewNamespace,
   withRoom,
   withTalosRelease,
   withSiteZone,
@@ -471,7 +474,7 @@ export function CreateCluster({
     : bridgeNetwork(bridge, bridgesByNode, dnsByNode);
   // Registering needs a Rancher that one of the clusters runs.
   const rancherExists = clusters.some((x) => record(x.variables["rancher"])["install"] === true);
-  const formNamespace = namespaces.length > 1 ? namespaceOf(entered, namespaces) : "";
+  const formNamespace = chosenNamespace(entered, namespaces);
   const siteStarted = withSiteDefaults(withTalosRelease(entered, talos, offered), cls, kept);
   const chosen: Form = withBackupChoices(
     {
@@ -520,13 +523,19 @@ export function CreateCluster({
     // chosen, and held to then.
     setEntered((f) =>
       c === undefined
-        ? { ...newForm(), name: f.name, namespace: f.namespace }
+        ? { ...newForm(), name: f.name, namespace: f.namespace, newNamespace: f.newNamespace }
         : withOfferedVersion(fromCluster(c, f), c.class === f.className ? offered : undefined),
     );
     setTouched((t) => new Set(["from", ...[...t].filter((k) => k === "name")]));
   };
   const chooseNamespace = (namespace: string): void => {
-    setEntered((f) => withNamespace(f, namespace, namespaceOf(f, namespaces)));
+    setEntered((f) =>
+      namespace === newNamespaceChoice ? withNewNamespace(f) : withNamespace(f, namespace, namespaceOf(f, namespaces)),
+    );
+  };
+  const typeNamespace = (namespace: string): void => {
+    setEntered((f) => ({ ...f, namespace }));
+    setTouched((t) => new Set([...t, "namespace"]));
   };
 
   const copiedFrom = clusters.find((x) => clusterKey(x) === entered.from);
@@ -700,6 +709,7 @@ export function CreateCluster({
                 onChooseClass={chooseClass}
                 namespaces={namespaces}
                 onChooseNamespace={chooseNamespace}
+                onTypeNamespace={typeNamespace}
                 starts={startable(clusters)}
                 onChooseFrom={chooseFrom}
                 growthWarning={room.growthWarning}
