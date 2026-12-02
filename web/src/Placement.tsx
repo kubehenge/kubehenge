@@ -1,4 +1,4 @@
-import { useId, useState, type JSX } from "react";
+import { useState, type JSX } from "react";
 
 import { api } from "./api";
 import { Submit } from "./blocked";
@@ -322,19 +322,15 @@ export const haText = (on: boolean): string => (on ? "On" : "Off");
  * node stays in view: it restarts the node itself on a loss of quorum.
  */
 export function HAField({ checked, onChange }: { checked: boolean; onChange: (on: boolean) => void }): JSX.Element {
-  const hint = useId();
   return (
     <>
       <label className="check">
-        <input type="checkbox" checked={checked} aria-describedby={hint} onChange={(e) => onChange(e.target.checked)} />{" "}
-        Use Proxmox VE HA
+        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /> Use Proxmox VE HA
       </label>
       <Info about="Proxmox VE HA">
-        Keeps control-plane VMs on separate nodes and restarts them elsewhere when a node fails.
+        Keeps control-plane VMs on separate nodes and restarts them elsewhere when a node fails. Nodes running HA VMs
+        reboot if they lose quorum.
       </Info>
-      <p className="hint" id={hint}>
-        Nodes running HA VMs reboot if they lose quorum
-      </p>
     </>
   );
 }
@@ -419,19 +415,15 @@ export function HAGroupsField({
   checked: boolean;
   onChange: (on: boolean) => void;
 }): JSX.Element {
-  const hint = useId();
   return (
     <>
       <label className="check">
-        <input type="checkbox" checked={checked} aria-describedby={hint} onChange={(e) => onChange(e.target.checked)} />{" "}
-        Add HA rule labels
+        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /> Add HA rule labels
       </label>
       <Info about="HA rule labels">
-        Lets workloads spread across the nodes&apos; HA groups. Reads no guests or storages.
+        Lets workloads spread across the nodes&apos; HA groups. Reads no guests or storages. The token gets Sys.Audit on
+        /: reads the cluster configuration.
       </Info>
-      <p className="hint" id={hint}>
-        The token gets Sys.Audit on /: reads the cluster configuration
-      </p>
     </>
   );
 }

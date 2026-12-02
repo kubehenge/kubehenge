@@ -1522,6 +1522,13 @@ function showFirstError(d: HTMLDialogElement | null): void {
   setTimeout(() => watch.disconnect(), errorWait);
 }
 
+/** Where a dialog's form is shown under its option's row instead of in a window; on is the state the row's switch is set to. */
+const InlineContext = createContext<{ on: boolean } | null>(null);
+export const InlineForm = InlineContext.Provider;
+export const useInline = (): { on: boolean } | null => useContext(InlineContext);
+
+const noCleanup = (): void => undefined;
+
 // Dialog is a modal window. Its body and actions are a form: Enter submits it through onSubmit,
 // which the primary action triggers as the form's submit button. Closing it, by Cancel, Escape or
 // the close button, gives the focus back to what had it before it opened.
@@ -1544,7 +1551,11 @@ export function Dialog({
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const docs = docsLink(title);
+  const inline = useInline() !== null;
   useLayoutEffect(() => {
+    if (inline) {
+      return noCleanup;
+    }
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const d = ref.current;
     if (d && !d.open) {
@@ -1553,7 +1564,23 @@ export function Dialog({
       firstField(d)?.focus();
     }
     return () => giveFocusBack(opener, d);
-  }, []);
+  }, [inline]);
+  if (inline) {
+    return (
+      <form
+        className="inline-form"
+        aria-label={title}
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSubmit?.();
+        }}
+      >
+        <div className="dialog-body">{children}</div>
+        {consequence !== undefined && <output className="warning consequence">{consequence}</output>}
+        <div className="dialog-actions">{actions}</div>
+      </form>
+    );
+  }
   return (
     <dialog
       ref={ref}

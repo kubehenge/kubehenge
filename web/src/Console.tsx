@@ -225,6 +225,7 @@ export function Console({
   path,
   here,
   demo,
+  banner,
   main,
   onSignOut,
   children,
@@ -239,6 +240,8 @@ export function Console({
   path: string;
   here: Here | undefined;
   demo: boolean;
+  /** The notice above the page, as wide as the page area. */
+  banner?: ReactNode;
   main: RefObject<HTMLElement | null>;
   onSignOut: () => void;
   children: ReactNode;
@@ -365,6 +368,7 @@ export function Console({
         />
         {!settingUp && <FleetRail current={here} canCreate={canCreate} onCreate={() => navigate("/clusters/new")} />}
         <main id="content" className="content" ref={main} tabIndex={-1}>
+          {banner}
           <div className="frame">{children}</div>
         </main>
         {!settingUp && <div ref={setDock} className="dock" />}

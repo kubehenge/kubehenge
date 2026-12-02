@@ -4,7 +4,7 @@ import { Submit } from "./blocked";
 import { CredentialField } from "./CredentialField";
 import { list } from "./network";
 import type { Cluster, GitOpsKeys } from "./types";
-import { Dialog, ErrorBox, Field, Info, filled, stageLabel, useChange } from "./ui";
+import { Dialog, ErrorBox, Field, Info, filled, stageLabel, useChange, useInline } from "./ui";
 import { flag, oneOf, record, text, texts } from "./values";
 
 /** The engines a cluster chooses from, by their names in its gitops variable; "" is none. */
@@ -534,7 +534,9 @@ function DeployKey({ keys, auth, url }: { keys: GitOpsKeys | undefined; auth: Re
 export function GitOpsDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   const held = record(c.variables["gitops"]);
   const current = gitOpsOf(held);
-  const [value, setValue] = useState(current);
+  const inline = useInline();
+  const off = inline !== null && !inline.on;
+  const [value, setValue] = useState(off ? gitOpsOf(undefined) : current);
   const { busy, error, send } = useChange(c, onClose);
   const problems = gitOpsProblems(value);
   const next = gitOpsVariable(value, held);
@@ -562,8 +564,8 @@ export function GitOpsDialog({ cluster: c, onClose }: { cluster: Cluster; onClos
         </>
       }
     >
-      <GitOpsFields value={value} onChange={setValue} problems={problems} locked={locked} />
-      {locked && <p className="hint">{gitOpsTrustHint}</p>}
+      {!off && <GitOpsFields value={value} onChange={setValue} problems={problems} locked={locked} />}
+      {locked && !off && <p className="hint">{gitOpsTrustHint}</p>}
       {value.engine !== "" && (value.auth === "deployKey" || value.url.startsWith("ssh://")) && (
         <DeployKey keys={c.gitops} auth={value.auth} url={value.url} />
       )}

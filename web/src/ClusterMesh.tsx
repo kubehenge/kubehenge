@@ -3,7 +3,19 @@ import { Fragment, useState, type JSX } from "react";
 import { api } from "./api";
 import { Submit } from "./blocked";
 import type { Cluster, MeshPeer } from "./types";
-import { Detail, Dialog, ErrorBox, Info, ReadError, Skeleton, filled, stageLabel, useChange, useOnce } from "./ui";
+import {
+  Detail,
+  Dialog,
+  ErrorBox,
+  Info,
+  ReadError,
+  Skeleton,
+  filled,
+  stageLabel,
+  useChange,
+  useInline,
+  useOnce,
+} from "./ui";
 import { flag, record, text, texts } from "./values";
 
 /** A cluster's clusterMesh variable. */
@@ -98,7 +110,8 @@ export function MeshPeersField({
 
 export function ClusterMeshDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   const current = meshOf(c.variables["clusterMesh"]);
-  const [value, setValue] = useState(current);
+  const inline = useInline();
+  const [value, setValue] = useState(inline === null ? current : { ...current, enabled: inline.on });
   const { busy, error, send } = useChange(c, onClose);
   const peers = value.enabled ? value.peers.toSorted() : [];
   const changed =
@@ -121,15 +134,19 @@ export function ClusterMeshDialog({ cluster: c, onClose }: { cluster: Cluster; o
         </>
       }
     >
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={value.enabled}
-          onChange={(e) => setValue({ ...value, enabled: e.target.checked })}
-        />{" "}
-        Join a Cluster Mesh
-      </label>
-      <Info about="Cluster Mesh">{meshInfo}</Info>
+      {inline === null && (
+        <div className="check-row">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={value.enabled}
+              onChange={(e) => setValue({ ...value, enabled: e.target.checked })}
+            />{" "}
+            Join a Cluster Mesh
+          </label>
+          <Info about="Cluster Mesh">{meshInfo}</Info>
+        </div>
+      )}
       {value.enabled && (
         <MeshPeersField
           namespace={c.namespace}

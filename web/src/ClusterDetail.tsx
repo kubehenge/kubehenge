@@ -719,6 +719,29 @@ function ActionDialog({
   return <OptionDialog action={action} cluster={c} onClose={onClose} />;
 }
 
+// ExtraForm is the form of an on or off setting whose dialog lives with a view of its own.
+function ExtraForm({
+  cluster: c,
+  action,
+  onClose,
+}: {
+  cluster: Cluster;
+  action: OptionAction | "backups" | "etcdSnapshots" | "autoscaler";
+  onClose: () => void;
+}): JSX.Element {
+  if (action === "backups") {
+    return <BackupsDialog cluster={c} onClose={onClose} />;
+  }
+  if (action === "etcdSnapshots") {
+    return <EtcdSnapshotsDialog cluster={c} onClose={onClose} />;
+  }
+  if (action === "autoscaler") {
+    // The autoscaler's row has its own button and no form.
+    return <span hidden />;
+  }
+  return <OptionDialog action={action} cluster={c} onClose={onClose} />;
+}
+
 // OptionsView is the Options view, with the rows of the settings whose dialogs live with views of
 // their own, and the autoscaler's, which lives with the Scale dialog's.
 function OptionsView({
@@ -739,6 +762,7 @@ function OptionsView({
     ...etcdSnapshotsRows(shown, offered),
     {
       label: "Autoscaler",
+      help: "Adds and removes nodes in pools that scale",
       value: autoscalerText(shown),
       group: "Nodes",
       action: "autoscaler",
@@ -747,7 +771,7 @@ function OptionsView({
   ];
   return (
     <ReadSection read={classesRead}>
-      {() => <Options cluster={c} staged={staged} can={can} onEdit={onEdit} more={more} />}
+      {() => <Options cluster={c} staged={staged} can={can} onEdit={onEdit} more={more} Form={ExtraForm} />}
     </ReadSection>
   );
 }

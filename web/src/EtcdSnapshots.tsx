@@ -52,6 +52,7 @@ import {
   Skeleton,
   type Health,
   Toast,
+  useInline,
 } from "./ui";
 import { quantity, record, text } from "./values";
 
@@ -192,6 +193,7 @@ export function etcdSnapshotsRows(c: Cluster, offered: boolean): OptionRow<"etcd
       help: "Regular copies of the control plane's database",
       value: etcdSnapshotsText(v, c.distribution),
       group: "Maintenance",
+      form: { on: v.enabled },
       action: "etcdSnapshots",
       name: "etcd snapshots",
     },
@@ -245,7 +247,8 @@ function EtcdSnapshotsForm({
   const current = etcdSnapshotsOf(c.variables["etcdSnapshots"]);
   const backups = record(c.variables["backups"]);
   const backupsTarget = backups["enabled"] === true ? text(backups["target"]) : undefined;
-  const [enabled, setEnabled] = useState(current.enabled);
+  const inline = useInline();
+  const [enabled, setEnabled] = useState(inline?.on ?? current.enabled);
   const [typed, setTyped] = useState<EtcdSnapshotFields>(() => etcdFieldsOf(current, zone.start, zone.inEffect));
   const { busy, error, send } = useChange(c, onClose);
   const fields = withEtcdTarget(typed, targets, backupsTarget);
@@ -280,10 +283,15 @@ function EtcdSnapshotsForm({
         </>
       }
     >
-      <label className="check">
-        <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Take etcd snapshots
-      </label>
-      <Info about="etcd snapshots">{etcdSnapshotsInfo}</Info>
+      {inline === null && (
+        <div className="check-row">
+          <label className="check">
+            <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Take etcd
+            snapshots
+          </label>
+          <Info about="etcd snapshots">{etcdSnapshotsInfo}</Info>
+        </div>
+      )}
       {enabled && (
         <EtcdSnapshotFieldset
           value={fields}

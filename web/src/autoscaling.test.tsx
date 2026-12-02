@@ -307,7 +307,7 @@ describe("the autoscaler's options", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await expect(screen.findByRole("row", { name: /Autoscaler/u })).resolves.toHaveTextContent(
-      "In the management cluster, 1 pool, scales down after 10 min",
+      "Management cluster, 1 pool, down after 10 min",
     );
     await user.click(screen.getByRole("button", { name: "Edit the autoscaler" }));
     const dialog = screen.getByRole("dialog", { name: "Edit autoscaler" });

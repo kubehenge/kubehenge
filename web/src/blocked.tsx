@@ -52,6 +52,7 @@ export function GateButton({
   ariaLabel,
   write,
   switchOn,
+  quiet = false,
   onClick,
   children,
 }: {
@@ -66,6 +67,8 @@ export function GateButton({
   /** A switch says so, with whether it is on. */
   /** Makes the button a switch, on or off. */
   switchOn?: boolean;
+  /** The reason is already written beside the button, so it adds no tip. */
+  quiet?: boolean;
   onClick?: (() => void) | undefined;
   children: ReactNode;
 }): JSX.Element {
@@ -76,15 +79,15 @@ export function GateButton({
       className={className}
       disabled={disabled === true}
       aria-disabled={off ? true : undefined}
-      data-reason={reason}
-      title={reason ?? title}
+      data-reason={quiet ? undefined : reason}
+      title={quiet ? title : (reason ?? title)}
       aria-label={ariaLabel}
       role={switchOn === undefined ? undefined : "switch"}
       aria-checked={switchOn}
       data-write={write === true ? "" : undefined}
       onClick={off ? undefined : onClick}
-      onMouseEnter={off ? placeReason : undefined}
-      onFocus={off ? placeReason : undefined}
+      onMouseEnter={off && !quiet ? placeReason : undefined}
+      onFocus={off && !quiet ? placeReason : undefined}
     >
       {children}
     </button>

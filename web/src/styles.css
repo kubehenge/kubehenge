@@ -37,7 +37,7 @@
 
   /* One content width for every page: the page is centred in what the rail leaves and grows with
      the window up to this, so tables keep their cells on one line. Forms keep --form-width. */
-  --page-width: 100rem;
+  --page-width: 140rem;
 
   /* The state icons are masks, so each takes its colour from the theme. */
   --icon-ok: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill-rule='evenodd' d='M6 0a6 6 0 1 1 0 12A6 6 0 0 1 6 0zm2.9 3.6L5.1 7.4 3.3 5.6l-1 1 2.8 2.8 4.8-4.8z'/%3E%3C/svg%3E");
@@ -5152,7 +5152,7 @@ button.side-link {
 
   .options-side {
     position: sticky;
-    inset-block-start: 0;
+    inset-block-start: calc(var(--strip, 0px) + 8px);
   }
 
   .options-side nav {
@@ -5204,6 +5204,8 @@ button.side-link {
 }
 
 .grid.options .option-text {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
   overflow-wrap: anywhere;
 }
 
@@ -5268,4 +5270,55 @@ button.switch[aria-disabled="true"] {
 fieldset.group > .actions:not(:has(.primary)) {
   justify-content: flex-start;
   margin-block-start: 8px;
+}
+
+/* The Options list: values wrap in their own column, so a button never drops under a long value. */
+.grid.options .option-body > button,
+.grid.options .option-body > .staged-value {
+  flex: none;
+}
+
+.content:has(.demo-strip) {
+  --strip: 34px;
+}
+
+.options-side .filter input {
+  inline-size: 100%;
+}
+
+button.side-link[aria-current="true"],
+button.side-link[aria-current="true"]:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.options-side nav[hidden] {
+  display: none;
+}
+
+.grid.options tr.inline-row > td {
+  padding: 0 14px 16px;
+}
+
+.inline-form {
+  display: grid;
+  gap: 12px;
+
+  max-inline-size: var(--form-width);
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+
+  background: var(--surface);
+}
+
+.inline-form .dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.grid.options th > .info-toggle {
+  margin-inline-start: 8px;
 }

@@ -56,16 +56,18 @@ describe("staged changes", () => {
     render(<App />);
 
     await user.click(await screen.findByRole("switch", { name: "Headlamp" }));
+    await user.click(
+      within(await screen.findByRole("form", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
+    );
     const bar = within(await screen.findByRole("region", { name: "Plan" }));
     expect(bar.getByText("1 change in the plan")).toBeInTheDocument();
     expect(bar.getByText("Replaces no machine")).toBeInTheDocument();
     expect(screen.getByRole("row", { name: /^Headlamp/u })).toHaveTextContent(
-      /^HeadlampiA web dashboard for the clusterOnPlannedUndoEdit/u,
+      /^HeadlampiA web dashboard for the clusterOnPlanned/u,
     );
 
-    await user.click(screen.getByRole("button", { name: "Edit monitoring" }));
-    const monitoring = within(screen.getByRole("dialog", { name: "Edit monitoring" }));
-    await user.click(monitoring.getByLabelText("Install monitoring"));
+    await user.click(screen.getByRole("switch", { name: "Monitoring" }));
+    const monitoring = within(screen.getByRole("form", { name: "Edit monitoring" }));
     await user.click(monitoring.getByRole("button", { name: "Add to plan" }));
     await waitFor(() => expect(bar.getByText("2 changes in the plan")).toBeInTheDocument());
     expect(bar.getByText("Replaces workers one by one")).toBeInTheDocument();
@@ -111,6 +113,9 @@ describe("staged changes", () => {
     render(<App />);
 
     await user.click(await screen.findByRole("switch", { name: "Headlamp" }));
+    await user.click(
+      within(await screen.findByRole("form", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
+    );
     await screen.findByRole("region", { name: "Plan" });
     shown = { ...cluster, generation: 2, variables: { headlamp: { enabled: true } } };
     const reads = calls.filter((c) => c.key === `GET ${path}`).length;
@@ -124,9 +129,8 @@ describe("staged changes", () => {
     await waitFor(() => expect(screen.getByRole("row", { name: /^Headlamp/u })).toHaveTextContent(/On/u));
 
     // What is staged next is made against the cluster as it is now.
-    await user.click(screen.getByRole("button", { name: "Edit monitoring" }));
-    const monitoring = within(screen.getByRole("dialog", { name: "Edit monitoring" }));
-    await user.click(monitoring.getByLabelText("Install monitoring"));
+    await user.click(screen.getByRole("switch", { name: "Monitoring" }));
+    const monitoring = within(screen.getByRole("form", { name: "Edit monitoring" }));
     await user.click(monitoring.getByRole("button", { name: "Add to plan" }));
     await screen.findByRole("region", { name: "Plan" });
     expect(calls.findLast((c) => c.key === `POST ${path}/plan`)?.headers.get("X-Kubehenge-Generation")).toBe("2");
@@ -144,6 +148,9 @@ describe("staged changes", () => {
     render(<App />);
 
     await user.click(await screen.findByRole("switch", { name: "Headlamp" }));
+    await user.click(
+      within(await screen.findByRole("form", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
+    );
     const bar = within(await screen.findByRole("region", { name: "Plan" }));
     await user.click(bar.getByRole("button", { name: "Discard" }));
     const ask = within(screen.getByRole("dialog", { name: "Discard plan" }));

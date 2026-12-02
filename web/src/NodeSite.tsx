@@ -141,7 +141,7 @@ export function mirrorsOff(rows: MirrorRow[], changed: boolean): string | undefi
   if (rows.some((m) => blank(m))) {
     return "Fill in the empty mirror or remove it";
   }
-  return changed ? undefined : "Nothing changed";
+  return changed ? undefined : "Nothing has changed yet.";
 }
 
 /** MirrorFields edits the registry mirrors of a cluster's nodes. */

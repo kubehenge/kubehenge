@@ -217,9 +217,8 @@ describe("a cluster's backups", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await user.click(await screen.findByRole("button", { name: "Edit backups" }));
-    const dialog = screen.getByRole("dialog", { name: "Set up backups" });
-    expect(within(dialog).getByLabelText("Back up with Velero")).toBeChecked();
+    await user.click(await screen.findByRole("switch", { name: "Backups" }));
+    const dialog = screen.getByRole("form", { name: "Set up backups" });
     expect(within(dialog).getByText("Choose a target")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.selectOptions(within(dialog).getByLabelText("Target"), "store");
@@ -239,7 +238,7 @@ describe("a cluster's backups", () => {
     await user.clear(zone);
     await user.type(zone, "UTC");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
     await applyStaged(user);
     expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
       variables: {
@@ -266,8 +265,8 @@ describe("a cluster's backups", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await user.click(await screen.findByRole("button", { name: "Edit backups" }));
-    const dialog = screen.getByRole("dialog", { name: "Set up backups" });
+    await user.click(await screen.findByRole("switch", { name: "Backups" }));
+    const dialog = screen.getByRole("form", { name: "Set up backups" });
     await user.selectOptions(within(dialog).getByLabelText("Target"), "store");
     const add = within(dialog).getByRole("button", { name: "Add to plan" });
     await waitFor(() => expect(add).toHaveAttribute("data-reason", "Store the access key first"));
@@ -307,7 +306,7 @@ describe("a cluster's backups", () => {
     expect(within(dialog).getByText("Enter at least one namespace")).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText("Namespaces"), "shop, web");
     await user.click(within(dialog).getByRole("button", { name: "Restore" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
     expect(calls.findLast((c) => c.key === "POST /api/clusters/clusters/web/restores")?.body).toStrictEqual({
       backup: "velero-scheduled-20261021013000",
       namespaces: ["shop", "web"],
@@ -349,7 +348,7 @@ describe("a cluster's backups", () => {
     await user.click(remove);
     const dialog = screen.getByRole("dialog", { name: `Delete ${scheduledBackup}` });
     await user.click(within(dialog).getByRole("button", { name: "Delete backup" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
     expect(calls.findLast((c) => c.key === deletion)?.body).toStrictEqual({ confirm: scheduledBackup });
   });
 
@@ -462,7 +461,7 @@ describe("a cluster's backups", () => {
     await user.click(within(only).getByLabelText("deployments"));
     await user.type(within(dialog).getByLabelText("Skip namespaces"), "logs");
     await user.click(within(dialog).getByRole("button", { name: "Restore" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
     expect(calls.findLast((c) => c.key === "POST /api/clusters/clusters/dr/restores")?.body).toStrictEqual({
       backup: scheduledBackup,
       excludedNamespaces: ["logs"],

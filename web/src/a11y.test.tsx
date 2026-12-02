@@ -1041,6 +1041,9 @@ const cases: Case[] = [
     ready: loaded,
     walk: async (check, user) => {
       await user.click(await screen.findByRole("switch", { name: "Headlamp" }));
+      await user.click(
+        within(await screen.findByRole("form", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
+      );
       await screen.findByRole("region", { name: "Plan" });
       await check("Staged changes bar");
       await user.click(screen.getByRole("button", { name: "Review plan" }));
@@ -1058,6 +1061,9 @@ const cases: Case[] = [
     walk: async (check, user) => {
       await user.click(await screen.findByRole("button", { name: "Edit node customisation" }));
       const dialog = within(screen.getByRole("dialog", { name: "Edit node customisation" }));
+      for (const name of ["Files", "Commands", "Kubelet flags"]) {
+        await user.selectOptions(dialog.getByLabelText("Add"), name);
+      }
       await user.click(dialog.getByRole("button", { name: "Add file" }));
       await user.click(dialog.getByRole("button", { name: "Add command" }));
       await user.click(
@@ -1545,6 +1551,9 @@ function noteDialogs(container: Element): void {
   for (const d of container.querySelectorAll("dialog[open]")) {
     opened.add(d.querySelector("h2")?.textContent ?? d.getAttribute("aria-label") ?? "untitled");
   }
+  for (const f of container.querySelectorAll("form.inline-form[aria-label]")) {
+    opened.add(f.getAttribute("aria-label") ?? "untitled");
+  }
 }
 
 const dialogsExpected = [
@@ -1659,9 +1668,15 @@ async function sweep(c: Case, routes: Record<string, Route>, user: UserEvent): P
       if (parts.length > 0) {
         await expectNoViolations(container, `${c.name}, after "${label}"`, parts);
       }
+      noteDialogs(container);
+      const form = container.querySelector("form.inline-form");
+      if (form instanceof HTMLElement) {
+        const cancel = within(form).getByRole("button", { name: "Cancel" });
+        await user.click(cancel);
+        await settle(container);
+      }
       const dialog = container.querySelector("dialog[open]");
       if (dialog !== null) {
-        noteDialogs(container);
         const close = dialog.querySelector<HTMLElement>("button[aria-label='Close']");
         if (close === null) {
           break;

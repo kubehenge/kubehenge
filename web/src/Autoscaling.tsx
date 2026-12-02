@@ -443,10 +443,10 @@ function settingsOf(v: unknown): Required<AutoscalerSettings> {
 /** autoscalerText sums up how the cluster autoscaler runs, for the Options view. */
 export function autoscalerText(c: Cluster): string {
   const s = settingsOf(c.variables["autoscaler"]);
-  const where = s.placement === "workload" ? "On the control planes" : "In the management cluster";
+  const where = s.placement === "workload" ? "Control planes" : "Management cluster";
   const pools = c.workerPools.filter((p) => p.autoscaling).length;
   const scaled = pools === 0 ? "no pools" : `${pools} ${pools === 1 ? "pool" : "pools"}`;
-  return `${where}, ${scaled}, scales down after ${s.scaleDownUnneededMinutes} min`;
+  return `${where}, ${scaled}, down after ${s.scaleDownUnneededMinutes} min`;
 }
 
 function MinutesField({
@@ -456,7 +456,7 @@ function MinutesField({
   onChange,
 }: {
   label: string;
-  hint: string;
+  hint?: string;
   value: string;
   onChange: (v: string) => void;
 }): JSX.Element {
@@ -485,6 +485,7 @@ export function AutoscalerDialog({ cluster: c, onClose }: { cluster: Cluster; on
   const [unneeded, setUnneeded] = useState(String(current.scaleDownUnneededMinutes));
   const { busy, error, send } = useChange(c, onClose);
   const inCluster = useAutoscalerInCluster(c);
+  const grows = c.workerPools.some((p) => p.autoscaling);
   const next: Required<AutoscalerSettings> = {
     ...value,
     scaleDownDelayAfterAddMinutes: number(delay),
@@ -536,10 +537,11 @@ export function AutoscalerDialog({ cluster: c, onClose }: { cluster: Cluster; on
           )}
         </Field>
       )}
-      <Field label="Pool that grows">
+      <Field label="Pool that grows" hint={grows ? undefined : "Needs an autoscaled pool"}>
         {(id) => (
           <select
             id={id}
+            disabled={!grows}
             value={value.expander}
             onChange={(e) =>
               setValue({ ...value, expander: expanders.find(([k]) => k === e.target.value)?.[0] ?? "least-waste" })
@@ -553,18 +555,8 @@ export function AutoscalerDialog({ cluster: c, onClose }: { cluster: Cluster; on
           </select>
         )}
       </Field>
-      <MinutesField
-        label="Wait after adding (minutes)"
-        hint="Before removing nodes after a scale-up"
-        value={delay}
-        onChange={setDelay}
-      />
-      <MinutesField
-        label="Unneeded for (minutes)"
-        hint="Before an unneeded node is removed"
-        value={unneeded}
-        onChange={setUnneeded}
-      />
+      <MinutesField label="Wait after adding (minutes)" value={delay} onChange={setDelay} />
+      <MinutesField label="Unneeded for (minutes)" value={unneeded} onChange={setUnneeded} />
       <ErrorBox message={error} />
     </Dialog>
   );

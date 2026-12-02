@@ -289,12 +289,12 @@ function Shell({
       path={path}
       here={route.page === "cluster" ? route : undefined}
       demo={isDemo()}
+      banner={<DemoNotice demo={isDemo()} />}
       main={main}
       onSignOut={() => {
         void signOut();
       }}
     >
-      <DemoNotice demo={isDemo()} />
       {page}
     </Console>
   );

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useState, type JSX } from "react";
+import { Fragment, useEffect, useId, useState, type ComponentType, type JSX } from "react";
 
 import {
   AlertingFields,
@@ -22,7 +22,7 @@ import { clusterFirewallText, firewallOf, FirewallDialog, securityGroupsOf } fro
 import { GitOpsDialog, gitOpsOf, gitOpsText } from "./GitOps";
 import { HostOutageDialog, graceOf, graceText, graceVariable } from "./HostOutage";
 import { LoadBalancerDialog, loadBalancerOf, loadBalancerText } from "./LoadBalancer";
-import { LogsDialog, logsOf, logsText } from "./Logs";
+import { LogsDialog, logsNeedMonitoring, logsOf, logsText } from "./Logs";
 import { labelsOf, labelsText } from "./namespace-labels";
 import { NamespaceLabelsDialog } from "./NamespaceLabels";
 import { choiceOf, familyLabels, hostnameProblem, maxDNSNameLength } from "./network";
@@ -84,6 +84,8 @@ import {
   ReadDialog,
   siteZone,
   useClasses,
+  InlineForm,
+  useInline,
 } from "./ui";
 import { flag, record, text, texts } from "./values";
 import { VMIDRangeDialog, vmIDRangeOf, vmIDRangeText, vmIDVariable } from "./VmidRange";
@@ -136,10 +138,16 @@ export interface OptionRow<A extends string = OptionAction> {
   toggle?: Toggle;
   /** The read the row waits on: shown, loading or failed with a retry, in place of its value. */
   read?: Once<unknown>;
+  /**
+   * A setting that is on or off and needs input when on: its switch opens the dialog's form under
+   * the row. lock is why the switch cannot be flipped from where it stands. edit is false where
+   * nothing is left to edit once it is on.
+   */
+  form?: { on: boolean; lock?: string | undefined; edit?: boolean };
 }
 
 /** The parts of the Options view, in their order. */
-export const optionGroups = ["Nodes", "Network", "Storage", "Add-ons", "Security", "Maintenance"] as const;
+export const optionGroups = ["Nodes", "Network", "Add-ons", "Security", "Maintenance"] as const;
 export type OptionGroup = (typeof optionGroups)[number];
 
 /** Toggle is a setting turned on or off from its row: it stages the change, as a dialog's Save does. */
@@ -327,22 +335,6 @@ const firewallToggle: Toggle = {
     securityGroupsOf(c.variables["securityGroups"]) === "" ? undefined : "Security groups need the firewall on",
 };
 
-const meshToggle: Toggle = {
-  on: (c) => meshOf(c.variables["clusterMesh"]).enabled,
-  request: (c, on) => ({
-    variables: {
-      clusterMesh: on
-        ? { enabled: true, peers: meshOf(c.variables["clusterMesh"]).peers.toSorted() }
-        : { enabled: false },
-    },
-  }),
-};
-
-const headlampToggle: Toggle = {
-  on: (c) => hostedValue(c.variables["headlamp"]).enabled === true,
-  request: (_, on) => ({ variables: { headlamp: { enabled: on } } }),
-};
-
 const istioToggle: Toggle = {
   on: istioOn,
   request: (_, on) => ({ variables: { istio: { enabled: on } } }),
@@ -383,7 +375,7 @@ function offeredRows(c: Cluster, offered: Offered): OptionRow[] {
       label: "CSI plugin",
       help: "Creates volumes on Proxmox VE storage",
       value: csiText(csiOn(c)),
-      group: "Storage",
+      group: "Add-ons",
       toggle: csiToggle(offered.csiProblem),
       ...(offered.csiRead && { read: offered.csiRead }),
     });
@@ -393,7 +385,7 @@ function offeredRows(c: Cluster, offered: Offered): OptionRow[] {
       label: "Volume snapshots",
       help: "Lets pods snapshot their volumes",
       value: snapshotsText(snapshotsOn(c)),
-      group: "Storage",
+      group: "Add-ons",
       toggle: snapshotsToggle(offered.snapshotsProblem),
       ...(offered.snapshotsRead && { read: offered.snapshotsRead }),
     });
@@ -470,6 +462,7 @@ export function optionRows<A extends string = never>(
       help: "Stricter node and pod settings from the CIS benchmark",
       value: cisText(cis),
       group: "Security",
+      form: { on: cis, lock: cis ? "Cannot be switched off" : undefined, edit: false },
       action: "cis",
       name: "CIS hardening",
     },
@@ -511,7 +504,7 @@ export function optionRows<A extends string = never>(
       help: "A web dashboard for the cluster",
       value: headlampText(headlamp.enabled === true, headlamp.hostname, headlamp.access === "view"),
       group: "Add-ons",
-      toggle: headlampToggle,
+      form: { on: headlamp.enabled === true },
       action: "headlamp",
       name: "Headlamp",
     },
@@ -523,6 +516,7 @@ export function optionRows<A extends string = never>(
           ? `On${filled(monitoring.hostname) ? `, Grafana at ${monitoring.hostname}` : ""}${sends === "" ? "" : `, sends to ${sends}`}`
           : "Off",
       group: "Add-ons",
+      form: { on: monitoring.enabled === true },
       action: "monitoring",
       name: "monitoring",
     },
@@ -531,6 +525,10 @@ export function optionRows<A extends string = never>(
       help: "Collects the cluster's logs and keeps them for days",
       value: logsText(logsOf(c.variables["logs"])),
       group: "Add-ons",
+      form: {
+        on: logsOf(c.variables["logs"]).enabled,
+        lock: monitoring.enabled === true || logsOf(c.variables["logs"]).enabled ? undefined : logsNeedMonitoring,
+      },
       action: "logs",
       name: "logs",
     },
@@ -540,6 +538,7 @@ export function optionRows<A extends string = never>(
       help: "Issues TLS certificates for the cluster's services",
       value: certificatesText(certificatesOf(c.variables["certificates"])),
       group: "Add-ons",
+      form: { on: certificatesOf(c.variables["certificates"]).enabled },
       action: "certificates",
       name: "certificates",
     },
@@ -573,7 +572,7 @@ export function optionRows<A extends string = never>(
       help: "Joins this pod network to another cluster's",
       value: meshText(c),
       group: "Network",
-      toggle: meshToggle,
+      form: { on: meshOf(c.variables["clusterMesh"]).enabled },
       action: "clusterMesh",
       name: "Cluster Mesh",
     });
@@ -593,6 +592,7 @@ export function optionRows<A extends string = never>(
       help: "Keeps the cluster in sync with a Git repository",
       value: gitOpsText(gitOpsOf(c.variables["gitops"])),
       group: "Add-ons",
+      form: { on: gitOpsOf(c.variables["gitops"]).engine !== "" },
       action: "gitops",
       name: "GitOps",
     },
@@ -686,6 +686,7 @@ export function backupsRows(c: Cluster, offered: boolean): OptionRow<"backups">[
       help: "Scheduled backups of the cluster and its volumes",
       value: backupsText(b),
       group: "Maintenance",
+      form: { on: b.enabled },
       action: "backups",
       name: "backups",
     },
@@ -704,13 +705,20 @@ export function Options<A extends string = never>({
   can,
   onEdit,
   more,
+  // OptionDialog takes the options only, which is all a view without extra rows ever opens.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  Form = OptionDialog as ComponentType<{ cluster: Cluster; action: OptionAction | A; onClose: () => void }>,
 }: {
   cluster: Cluster;
   staged?: Cluster | undefined;
   can: boolean;
   onEdit: (a: OptionAction | A) => void;
   more?: (c: Cluster) => OptionRow<A>[];
+  /** The dialog of an action, shown under its row for an on or off setting. */
+  Form?: ComponentType<{ cluster: Cluster; action: OptionAction | A; onClose: () => void }>;
 }): JSX.Element {
+  const [active, setActive] = useState<string>();
+  const [open, setOpen] = useState<{ label: string; action: OptionAction | A; on: boolean }>();
   const offered = useOffered(c);
   const talos = useTalosReleases(c.distribution === "talos");
   const nothingNewer =
@@ -739,16 +747,26 @@ export function Options<A extends string = never>({
       <div className="options-side">
         <label className="filter">
           Filter options
-          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} spellCheck={false} />
+          <input
+            type="search"
+            value={query}
+            placeholder="Name or value"
+            onChange={(e) => setQuery(e.target.value)}
+            spellCheck={false}
+          />
         </label>
-        <nav aria-label="Option groups">
+        <nav aria-label="Option groups" hidden={found === 0}>
           {groups.map(({ group, listed }) => (
             <button
               key={group}
               type="button"
               className="side-link"
               disabled={listed.length === 0}
-              onClick={() => document.querySelector(`#options-${group}`)?.scrollIntoView({ block: "start" })}
+              aria-current={active === group ? "true" : undefined}
+              onClick={() => {
+                setActive(group);
+                document.querySelector(`#options-${group}`)?.scrollIntoView({ block: "start" });
+              }}
             >
               {group} <span className="count">{listed.length}</span>
             </button>
@@ -765,12 +783,28 @@ export function Options<A extends string = never>({
                   <caption>{group}</caption>
                   <tbody>
                     {listed.map((row) => (
-                      <OptionLine
-                        key={row.label}
-                        row={row}
-                        after={after.find((r) => r.label === row.label)?.value}
-                        at={{ cluster: c, staged, can, onEdit }}
-                      />
+                      <Fragment key={row.label}>
+                        <OptionLine
+                          row={row}
+                          after={afterOf(after.find((r) => r.label === row.label))}
+                          at={{
+                            cluster: c,
+                            staged,
+                            can,
+                            onEdit,
+                            inline: (a, on) => setOpen({ label: row.label, action: a, on }),
+                          }}
+                        />
+                        {open?.label === row.label && (
+                          <tr className="inline-row">
+                            <td colSpan={3}>
+                              <InlineForm value={{ on: open.on }}>
+                                <Form cluster={c} action={open.action} onClose={() => setOpen(undefined)} />
+                              </InlineForm>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>
@@ -782,12 +816,17 @@ export function Options<A extends string = never>({
   );
 }
 
+const afterOf = (r: OptionRow<string> | undefined): { value: string; on: boolean | undefined } | undefined =>
+  r === undefined ? undefined : { value: r.value, on: r.form?.on };
+
 // Where an option's row is shown: the cluster as it is and as staged, and whether the user may change it.
 interface RowAt<A extends string> {
   cluster: Cluster;
   staged: Cluster | undefined;
   can: boolean;
   onEdit: (a: A) => void;
+  /** Opens the form of an on or off setting under its row, set to on or off. */
+  inline: (a: A, on: boolean) => void;
 }
 
 // RowRead is a row's read while it has not answered: its loading look, or its error with a retry.
@@ -874,14 +913,25 @@ function useSwitch<A extends string>(
   return { on, planned: toggle !== undefined && on !== toggle.on(c), busy, error, flip };
 }
 
+const onDetail = (shown: { word: unknown; rest: string }, whole: string): string =>
+  shown.word === undefined ? whole : shown.rest;
+
 // optionShown is what a row's state and value cells say: the On or Off, and what stands after it.
 function optionShown(
-  toggle: Toggle | undefined,
-  { value, after }: { value: string; after: string | undefined },
+  { toggle, form }: Pick<OptionRow, "toggle" | "form">,
+  { value, after }: { value: string; after: { value: string; on: boolean | undefined } | undefined },
   on: boolean,
 ): { stagedValue: boolean; word: "On" | "Off" | undefined; detail: string } {
-  const stagedValue = toggle === undefined && after !== undefined && after !== value;
-  const shown = stateOf(stagedValue ? after : value);
+  const stagedValue = toggle === undefined && after !== undefined && after.value !== value;
+  const shown = stateOf(stagedValue ? after.value : value);
+  if (form !== undefined) {
+    const formOn = after?.on ?? form.on;
+    return {
+      stagedValue,
+      word: formOn ? "On" : "Off",
+      detail: formOn ? onDetail(shown, stagedValue ? after.value : value) : "",
+    };
+  }
   if (toggle === undefined) {
     return { stagedValue, word: shown.word, detail: shown.rest };
   }
@@ -896,12 +946,12 @@ function OptionLine<A extends string>({
   at,
 }: {
   row: OptionRow<A>;
-  after: string | undefined;
+  after: { value: string; on: boolean | undefined } | undefined;
   at: RowAt<A>;
 }): JSX.Element {
   const { label, help, value, toggle, read } = row;
   const sw = useSwitch(toggle, at);
-  const { stagedValue, word, detail } = optionShown(toggle, { value, after }, sw.on);
+  const { stagedValue, word, detail } = optionShown(row, { value, after }, sw.on);
   return (
     <tr>
       {/* The help button is not part of the row's name: a reader hears the label alone. */}
@@ -924,7 +974,7 @@ function OptionLine<A extends string>({
 }
 
 function OptionState<A extends string>({
-  row: { label, toggle },
+  row: { label, toggle, form, action },
   at,
   sw: { on, busy, flip },
   word,
@@ -935,8 +985,21 @@ function OptionState<A extends string>({
   word: "On" | "Off" | undefined;
 }): JSX.Element {
   const holds = on ? toggle?.holds?.(at.staged ?? at.cluster) : toggle?.problem;
+  const formOn = word === "On";
   return (
     <>
+      {form !== undefined && action !== undefined && (
+        <GateButton
+          className="switch"
+          switchOn={formOn}
+          disabled={!at.can}
+          reason={form.lock ?? at.cluster.blocked?.["options"]?.why}
+          ariaLabel={label}
+          onClick={() => at.inline(action, !formOn)}
+        >
+          <span className="switch-thumb" aria-hidden="true" />
+        </GateButton>
+      )}
       {toggle !== undefined && (
         <GateButton
           className="switch"
@@ -954,8 +1017,39 @@ function OptionState<A extends string>({
   );
 }
 
+// OptionEdit is a row's Edit button: off with its reason beside it when the setting is fixed or blocked.
+function OptionEdit<A extends string>({
+  row: { label, note, off, action, button = "Edit", name = label, toggle, form },
+  at,
+  on,
+}: {
+  row: OptionRow<A>;
+  at: RowAt<A>;
+  on: boolean;
+}): JSX.Element | null {
+  if (action === undefined) {
+    return note !== undefined && form === undefined ? (
+      <GateButton disabled reason={note} quiet ariaLabel={`Edit ${name}`}>
+        Edit
+      </GateButton>
+    ) : null;
+  }
+  const shown = form === undefined ? toggle === undefined || on : form.on && form.edit !== false;
+  return shown ? (
+    <GateButton
+      disabled={!at.can}
+      reason={off ?? at.cluster.blocked?.["options"]?.why}
+      quiet={off !== undefined}
+      ariaLabel={`${button} ${name}`}
+      onClick={() => (form === undefined ? at.onEdit(action) : at.inline(action, true))}
+    >
+      {button}
+    </GateButton>
+  ) : null;
+}
+
 function OptionBody<A extends string>({
-  row: { label, note, off, action, button = "Edit", name = label, toggle },
+  row,
   at,
   sw: { on, planned, busy, error, flip },
   detail,
@@ -967,6 +1061,7 @@ function OptionBody<A extends string>({
   detail: string;
   stagedValue: boolean;
 }): JSX.Element {
+  const { note, off, toggle } = row;
   const hint = note ?? off ?? (toggle && switchNote(toggle, on, toggle.on(at.cluster)));
   return (
     <>
@@ -977,16 +1072,7 @@ function OptionBody<A extends string>({
           Undo
         </button>
       )}
-      {action !== undefined && (toggle === undefined || on) && (
-        <GateButton
-          disabled={!at.can}
-          reason={off ?? at.cluster.blocked?.["options"]?.why}
-          ariaLabel={`${button} ${name}`}
-          onClick={() => at.onEdit(action)}
-        >
-          {button}
-        </GateButton>
-      )}
+      <OptionEdit row={row} at={at} on={on} />
       {hint !== undefined && <div className="hint option-hint">{hint}</div>}
       {error !== undefined && (
         <span className="field-error" role="alert">
@@ -1205,7 +1291,8 @@ function PodSecurityCheckResult({ check }: { check: PodSecurityCheck }): JSX.Ele
 
 function CISDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   const cis = c.variables["cis"] === true;
-  const [on, setOn] = useState(cis);
+  const inline = useInline();
+  const [on, setOn] = useState(cis || inline !== null);
   const { check, error: checkError } = usePodSecurityCheck(c, !cis);
   const { busy, error, send } = useChange(c, onClose);
   return (
@@ -1227,19 +1314,21 @@ function CISDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => v
         </>
       }
     >
-      <div className="check-row">
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={on}
-            disabled={cis}
-            aria-describedby={cis ? "cis-dialog-note" : undefined}
-            onChange={(e) => setOn(e.target.checked)}
-          />{" "}
-          CIS hardening
-        </label>
-        <Info about="CIS hardening">{cisInfo}</Info>
-      </div>
+      {inline === null && (
+        <div className="check-row">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={on}
+              disabled={cis}
+              aria-describedby={cis ? "cis-dialog-note" : undefined}
+              onChange={(e) => setOn(e.target.checked)}
+            />{" "}
+            CIS hardening
+          </label>
+          <Info about="CIS hardening">{cisInfo}</Info>
+        </div>
+      )}
       {cis ? (
         <p className="muted" id="cis-dialog-note">
           Cannot be switched off. Pod Security Admission, seccomp and RKE2's network policies stay until a rebuild.
@@ -1398,7 +1487,8 @@ function HostedAddonDialog({
 }): JSX.Element {
   const words = hostedAddons[addon];
   const current = hostedValue(c.variables[addon]);
-  const [enabled, setEnabled] = useState(current.enabled === true);
+  const inline = useInline();
+  const [enabled, setEnabled] = useState(inline?.on ?? current.enabled === true);
   const [hostname, setHostname] = useState(current.hostname ?? "");
   const [view, setView] = useState(current.access === "view");
   const { busy, error, send } = useChange(c, onClose);
@@ -1409,7 +1499,6 @@ function HostedAddonDialog({
     { ...current, alerting: heldAlerting },
     { enabled, hostname, view, alerting },
   );
-  const viewHint = useId();
   const hostProblem = enabled ? hostnameProblem(hostname) : undefined;
   const invalid =
     hostProblem !== undefined || (enabled && addon === "monitoring" && alertingProblem(alerting) !== undefined);
@@ -1436,14 +1525,16 @@ function HostedAddonDialog({
         </>
       }
     >
-      <div className="check-row">
-        <label className="check">
-          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> {words.install}
-        </label>
-        <Info about={words.name}>{words.info}</Info>
-      </div>
+      {inline === null && (
+        <div className="check-row">
+          <label className="check">
+            <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> {words.install}
+          </label>
+          <Info about={words.name}>{words.info}</Info>
+        </div>
+      )}
       {enabled && (
-        <Field label={words.hostLabel} hint="Optional, through the cluster's ingress" error={hostProblem}>
+        <Field label={`${words.hostLabel} (optional)`} error={hostProblem}>
           {(id) => (
             <input
               id={id}
@@ -1457,17 +1548,9 @@ function HostedAddonDialog({
       {enabled && addon === "headlamp" && (
         <>
           <label className="check">
-            <input
-              type="checkbox"
-              checked={view}
-              aria-describedby={viewHint}
-              onChange={(e) => setView(e.target.checked)}
-            />{" "}
-            {headlampViewLabel}
+            <input type="checkbox" checked={view} onChange={(e) => setView(e.target.checked)} /> {headlampViewLabel}
           </label>
-          <p className="hint" id={viewHint}>
-            {headlampViewHint}
-          </p>
+          <Info about={headlampViewLabel}>{headlampViewHint}</Info>
         </>
       )}
       {addon === "monitoring" && (
@@ -1491,7 +1574,6 @@ function RancherDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () 
   const [register, setRegister] = useState(current.register !== false);
   const [typed, setTyped] = useState("");
   const { busy, error, send } = useChange(c, onClose);
-  const hint = useId();
   if (current.install === true) {
     return (
       <Dialog
@@ -1539,17 +1621,12 @@ function RancherDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () 
         </>
       }
     >
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={register}
-          aria-describedby={hint}
-          onChange={(e) => setRegister(e.target.checked)}
-        />{" "}
-        Register with Rancher
-      </label>
-      <div className="hint" id={hint}>
-        {registerHint}
+      <div className="check-row">
+        <label className="check">
+          <input type="checkbox" checked={register} onChange={(e) => setRegister(e.target.checked)} /> Register with
+          Rancher
+        </label>
+        <Info about="registering">{registerHint}</Info>
       </div>
       <ErrorBox message={error} />
     </Dialog>

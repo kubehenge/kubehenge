@@ -17,7 +17,7 @@ The shared pieces every page builds on. Words follow WRITING.md. Colours, spacin
 
 ## Options list
 
-A cluster's Options tab is a filter and a list of option groups beside one table. Each row is the option, its state (On, Off or the value), then what it is set to, with Edit. A setting that is on or off and needs no further input is a switch in its row, staged like any change and undone with Undo. A setting that is blocked shows disabled with its reason before any form. A dialog says what its change does to the nodes in one line above its buttons (`consequence` on `Dialog`).
+A cluster's Options tab is a filter and a list of option groups beside one table. Each row is the option, its state, then what it is set to. The state column shows on or off one way, a switch, for every setting that has the two states. A setting that needs input opens its fields in a form under its row, with Add to plan and Cancel, and is never also in a dialog. A setting that is blocked shows its switch disabled with the reason as its title, before any form. Long values wrap inside their cell and never push Edit below. A dialog says what its change does to the nodes in one line above its buttons (`consequence` on `Dialog`). Pages with the side rail are up to 140rem wide so tables use a wide screen. Forms keep a readable measure, and the demo banner spans the page.
 
 ## Card
 

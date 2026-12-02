@@ -47,6 +47,7 @@ import {
   type Poll,
   Skeleton,
   Toast,
+  useInline,
 } from "./ui";
 import { oneOf, quantity, record, records, text, texts } from "./values";
 
@@ -654,6 +655,41 @@ function submitReason(s: { enabled: boolean; stored: boolean; keySet: boolean | 
   return s.enabled && !s.stored && s.keySet === false ? "Store the access key first" : undefined;
 }
 
+// BackupsMaster is the switch of backups in their dialog, off while the class offers no target.
+function BackupsMaster({
+  checked,
+  none,
+  onChange,
+}: {
+  checked: boolean;
+  none: boolean;
+  onChange: (on: boolean) => void;
+}): JSX.Element {
+  const hint = useId();
+  return (
+    <>
+      <div className="check-row">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={checked}
+            disabled={none}
+            aria-describedby={none ? hint : undefined}
+            onChange={(e) => onChange(e.target.checked)}
+          />{" "}
+          Back up with Velero
+        </label>
+        <Info about="backups">{backupsHint}</Info>
+      </div>
+      {none && (
+        <p className="hint" id={hint}>
+          {noTargets}
+        </p>
+      )}
+    </>
+  );
+}
+
 function BackupsForm({
   cluster: c,
   zone,
@@ -669,10 +705,10 @@ function BackupsForm({
 }): JSX.Element {
   const current = backupsOf(c.variables["backups"]);
   // Setting up starts with backups ticked where there is a target to send them to.
-  const [enabled, setEnabled] = useState(current.enabled || targets.length > 0);
+  const inline = useInline();
+  const [enabled, setEnabled] = useState(inline?.on ?? (current.enabled || targets.length > 0));
   const [typed, setTyped] = useState<BackupFields>(() => backupFieldsOf(current, zone.start, zone.inEffect));
   const { busy, error, send } = useChange(c, onClose);
-  const hint = useId();
   // Whether the access key is stored, once read. Backups with no key would send nothing.
   const [keySet, setKeySet] = useState<boolean>();
   const fields = withTarget(typed, targets);
@@ -707,24 +743,7 @@ function BackupsForm({
         </>
       }
     >
-      <div className="check-row">
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={enabled}
-            disabled={none}
-            aria-describedby={none ? hint : undefined}
-            onChange={(e) => setEnabled(e.target.checked)}
-          />{" "}
-          Back up with Velero
-        </label>
-        <Info about="backups">{backupsHint}</Info>
-      </div>
-      {none && (
-        <p className="hint" id={hint}>
-          {noTargets}
-        </p>
-      )}
+      {inline === null && <BackupsMaster checked={enabled} none={none} onChange={setEnabled} />}
       {enabled && <BackupFieldset value={fields} onChange={setTyped} targets={targets} problems={problems} />}
       {enabled && filled(fields.target) && (
         <BackupSourcesField

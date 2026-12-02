@@ -6,7 +6,7 @@ import { issuesFromCA } from "./cluster-paths";
 import { CredentialField } from "./CredentialField";
 import { list } from "./network";
 import type { Cluster } from "./types";
-import { Dialog, ErrorBox, Field, Info, errorMessage, filled, saveFile, stageLabel, useChange } from "./ui";
+import { Dialog, ErrorBox, Field, Info, errorMessage, filled, saveFile, stageLabel, useChange, useInline } from "./ui";
 import { flag, oneOf, record, text, texts } from "./values";
 
 export const issuers = ["acme-dns01", "acme-http01", "ca", "external"] as const;
@@ -640,6 +640,7 @@ export function CertificatesFields({
   // How the external account binding's HMAC key is entered, as the DNS credential is.
   renderBinding: (label: string, hint: ReactNode) => ReactNode;
 }): JSX.Element {
+  const inline = useInline();
   const [edited, setEdited] = useState<ReadonlySet<string>>(new Set());
   const sourceName = useId();
   const sharedHint = useId();
@@ -656,10 +657,12 @@ export function CertificatesFields({
   const refused = !mayShare && source !== "shared";
   return (
     <>
-      <label className="check">
-        <input type="checkbox" checked={f.enabled} onChange={(e) => onChange({ ...f, enabled: e.target.checked })} />{" "}
-        Issue certificates
-      </label>
+      {inline === null && (
+        <label className="check">
+          <input type="checkbox" checked={f.enabled} onChange={(e) => onChange({ ...f, enabled: e.target.checked })} />{" "}
+          Issue certificates
+        </label>
+      )}
       {f.enabled && (
         <>
           <Field
@@ -861,7 +864,8 @@ export function CertificatesDialog({ cluster: c, onClose }: { cluster: Cluster; 
   // Switched off, the variable keeps what else it holds, for switching on again.
   const held = record(c.variables["certificates"]);
   const current = certificatesOf(held);
-  const [value, setValue] = useState(current);
+  const inline = useInline();
+  const [value, setValue] = useState(inline === null ? current : { ...current, enabled: inline.on });
   const [attempted, setAttempted] = useState(false);
   const { busy, error, send } = useChange(c, onClose);
   const [caError, setCAError] = useState<string>();
