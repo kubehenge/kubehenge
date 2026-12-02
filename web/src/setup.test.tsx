@@ -1070,7 +1070,7 @@ describe("setup", () => {
     expect(screen.queryByRole("navigation", { name: "Sections" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Apply" }).parentElement).toHaveClass("actions-sticky");
     // What most sites leave empty sits under Optional, which opens while one of its fields has a value.
-    expect(screen.getByLabelText("VM ID range")).toBeVisible();
+    expect(screen.getByLabelText("VM ID range")).not.toBeVisible();
     expect(screen.getByLabelText("Proxy address")).not.toBeVisible();
     expect(screen.getByLabelText("Registry mirrors")).not.toBeVisible();
     expect(screen.getByLabelText("Site CA")).not.toBeVisible();

@@ -286,6 +286,8 @@ On first sign-in, an administrator sees the setup page. It creates the managemen
 
 The page goes through four steps: **Placement**, **Network**, **Clusters** and **Services**. A **Passphrase** step follows only where the state needs [one](#requiring-a-passphrase). A last **Review** step lists the nodes, storages and addresses before **Create management cluster**. Problems the check finds show beside the field that caused them. Administration shows the same settings on one page, with one section per step.
 
+The steps are numbered and show a tick once done. What most sites leave alone sits in a closed **Advanced** group at the end of its step: the Talos and cloud-init image storages, VLAN, MTU, search domains, time servers, the time zone, the VM ID range and the pod and Service ranges. A group opens by itself when one of its fields has a problem. A proxy, a Site CA and mirrors are in one **Company network** group on the Network step. Review lists every value once, with the warnings first, and shows the ranges the check chose where you set none.
+
 ### What the page fills in
 
 The page preselects up to three Proxmox VE nodes that answer, so that the management cluster survives the loss of one. It then fills in what the first chosen node reports about itself, all of which can be changed:

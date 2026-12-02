@@ -43,6 +43,7 @@ import { OIDCProviders, cleanProviders, oidcProblems } from "./OIDCProviders";
 import { certificateBundleProblem, sentence } from "./pem";
 import { nodeFault, nodeNote } from "./Placement";
 import { RunStages, type Stage } from "./RunStages";
+import { StepBar, SetupAdvanced, SetupGroup, SwitchRow, type StepState } from "./SetupParts";
 import type {
   BackupTarget,
   Bridge,
@@ -89,6 +90,8 @@ import {
   useStatePassphrase,
 } from "./ui";
 import { vmIDRangeOf, vmIDRangeProblem, vmIDRangeText, vmIDRangeVariable } from "./VmidRange";
+
+import "./setup.css";
 
 const unique = (xs: string[]): string[] => [...new Set(xs)].toSorted();
 
@@ -683,7 +686,30 @@ const stepFields: Record<SetupStep, SetupField[]> = {
 
 const stepOf = (k: SetupField): SetupStep => allSetupSteps.find((s) => stepFields[s].includes(k)) ?? "Placement";
 
-const advancedFields: SetupField[] = ["podSubnets", "serviceSubnets"];
+// What each step keeps behind its Advanced group: a problem in one opens the group.
+const advancedFields: Record<SetupStep, SetupField[]> = {
+  Placement: ["imageDatastore", "bootstrapDatastore"],
+  Network: ["vlan", "mtu", "searchDomains", "timeServers", "timeZone", "vmIDRange", "podSubnets", "serviceSubnets"],
+  Clusters: ["refreshTimeZone", "refreshVLAN", "refreshAddress", "refreshGateway", "refreshDNS"],
+  Services: [],
+  Passphrase: [],
+  Review: [],
+};
+
+// The fields of the company network group: the proxy, the CA and the mirrors.
+const companyFields: SetupField[] = [
+  "mirrors",
+  "chartMirrors",
+  "chartMirrorCA",
+  "releaseMirror",
+  "releaseMirrorCA",
+  "siteCA",
+  "proxyURL",
+  "proxyUser",
+  "proxyPassword",
+  "proxyExceptions",
+  "proxyCA",
+];
 
 // preferredDisk is the storage for the management cluster's disks a first run starts from: a shared
 // one, which lets its VMs move between nodes, else the one with the most room.
@@ -1622,9 +1648,92 @@ function SummaryGroups({ groups }: { groups: [string, [string, ReactNode][]][] }
   );
 }
 
+// stepStates is how each step shows in the step bar: the one open, one with a problem the person has seen,
+// and one passed with none.
+function stepStates(
+  steps: readonly SetupStep[],
+  index: number,
+  problems: { seen: ReadonlySet<SetupStep>; in: (s: SetupStep) => boolean },
+): StepState[] {
+  return steps.map((s, i): StepState => {
+    if (i === index) {
+      return "current";
+    }
+    if (problems.seen.has(s) && problems.in(s)) {
+      return "error";
+    }
+    return i < index && !problems.in(s) ? "done" : "todo";
+  });
+}
+
+// lockedSteps are the steps out of reach, those after one that has a problem, past the one open.
+const lockedSteps = (steps: readonly SetupStep[], index: number, problemsIn: (s: SetupStep) => boolean): boolean[] =>
+  steps.map((_, i) => i > index && steps.slice(0, i).some((p) => problemsIn(p)));
+
+const stepAt = (steps: readonly SetupStep[], i: number, fallback: SetupStep): SetupStep => steps[i] ?? fallback;
+
+// reviewRanges are the ranges the check chose, shown on the review's rows of a stepped setup.
+const reviewRanges = (
+  on: boolean,
+  findings: SetupFindings | undefined,
+): { pods: string[]; services: string[] } | undefined =>
+  on ? { pods: findings?.podRanges ?? [], services: findings?.serviceRanges ?? [] } : undefined;
+
+// withoutRanges leaves the ranges to the review's rows, so that they show once.
+const withoutRanges = (found: SetupFindings | undefined): SetupFindings | undefined =>
+  found === undefined
+    ? undefined
+    : {
+        errors: found.errors,
+        warnings: found.warnings,
+        ...(found.missingRoots ? { missingRoots: found.missingRoots } : {}),
+      };
+
+// FindingsAt shows the check's findings where reviewLayout puts them: above the review or below the step.
+function FindingsAt({
+  review,
+  inline,
+}: {
+  review: ReturnType<typeof reviewLayout>;
+  inline: boolean;
+}): JSX.Element | null {
+  return review.inline === inline ? <PreflightFindings findings={review.checks} /> : null;
+}
+
+// reviewLayout says where the check's findings show. The stepped setup's review leads with them and
+// shows the ranges once, on their rows, so the findings leave them out.
+function reviewLayout(
+  stepped: boolean,
+  reviewing: boolean,
+  findings: SetupFindings | undefined,
+): { inline: boolean; checks: SetupFindings | undefined; ranges: ReturnType<typeof reviewRanges> } {
+  const listed = reviewFindings(reviewing, stepped, findings);
+  const inline = stepped && reviewing;
+  return {
+    inline,
+    checks: stepped ? withoutRanges(listed) : listed,
+    ranges: reviewRanges(inline, findings),
+  };
+}
+
+// chosenRanges is what the check chose for a row of the review, empty for any other row.
+function chosenRanges(row: string, ranges: { pods: string[]; services: string[] } | undefined): string {
+  if (row === "Pod ranges") {
+    return ranges?.pods.join(", ") ?? "";
+  }
+  return row === "Service ranges" ? (ranges?.services.join(", ") ?? "") : "";
+}
+
 // ReviewSettings is the first run's last step: every step's settings, grouped by step. What still
 // has the default stays behind a disclosure.
-function ReviewSettings({ settings: s }: { settings: ManagementSettings }): JSX.Element {
+function ReviewSettings({
+  settings: s,
+  ranges,
+}: {
+  settings: ManagementSettings;
+  /** The ranges the check chose where none is set, so a row never says only Automatic. */
+  ranges?: { pods: string[]; services: string[] } | undefined;
+}): JSX.Element {
   const base = settings(formOf());
   const defaults = new Map(
     summaryGroups(base, undefined).flatMap(([group, rows]) =>
@@ -1633,7 +1742,11 @@ function ReviewSettings({ settings: s }: { settings: ManagementSettings }): JSX.
   );
   const chosen: [string, [string, ReactNode][]][] = [];
   const unchanged: [string, [string, ReactNode][]][] = [];
-  for (const [group, rows] of summaryGroups(s, undefined)) {
+  for (const [group, listed] of summaryGroups(s, undefined)) {
+    const rows = listed.map(([k, v]): [string, ReactNode] => {
+      const found = chosenRanges(k, ranges);
+      return v === "Automatic" && found !== "" ? [k, found] : [k, v];
+    });
     const own = (changed: boolean): [string, ReactNode][] =>
       rows.filter(([k, v]) => (v !== defaults.get(`${group}/${k}`)) === changed);
     chosen.push([group, own(true)]);
@@ -1642,7 +1755,7 @@ function ReviewSettings({ settings: s }: { settings: ManagementSettings }): JSX.
   return (
     <>
       <SummaryGroups groups={chosen.filter(([, rows]) => rows.length > 0)} />
-      <details className="detail settings-fold">
+      <details className="detail settings-fold" open>
         <summary>Defaults</summary>
         <SummaryGroups groups={unchanged.filter(([, rows]) => rows.length > 0)} />
       </details>
@@ -2007,8 +2120,7 @@ function WorkloadChoices({
 }): JSX.Element {
   const ids = useId();
   return (
-    <fieldset className="group">
-      <legend>Available to clusters</legend>
+    <div className="choice-columns">
       <fieldset className="choices">
         <legend>Storages</legend>
         {storages.map(({ name, note }, i) => (
@@ -2048,138 +2160,87 @@ function WorkloadChoices({
         ))}
       </fieldset>
       <FieldError message={problem} />
-    </fieldset>
+    </div>
   );
 }
 
 function HAChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
   return (
-    <fieldset className="group">
-      <legend>Proxmox VE HA</legend>
-      <label className="check">
-        <input type="checkbox" checked={form.proxmoxHA} onChange={(e) => set("proxmoxHA", e.target.checked)} /> Spread
-        control-plane VMs
-      </label>
-      <Info about="Proxmox VE HA">
-        Needs shared storage and Sys.Console on /. VMs restart on another node if theirs fails.
-      </Info>
-    </fieldset>
+    <SwitchRow
+      checked={form.proxmoxHA}
+      onChange={(on) => set("proxmoxHA", on)}
+      label="Spread control-plane VMs"
+      about="Proxmox VE HA"
+      info="Needs shared storage and Sys.Console on /. VMs restart on another node if theirs fails."
+    />
   );
 }
 
 function HARulesChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
-  const hint = useId();
   return (
-    <fieldset className="group">
-      <legend>HA rule placements</legend>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={form.offerHARules}
-          aria-describedby={hint}
-          onChange={(e) => set("offerHARules", e.target.checked)}
-        />{" "}
-        Offer HA node-affinity rules
-      </label>
-      <p className="hint" id={hint}>
-        Cluster creators see each rule&apos;s name and nodes.
-      </p>
-    </fieldset>
+    <SwitchRow
+      checked={form.offerHARules}
+      onChange={(on) => set("offerHARules", on)}
+      label="Offer HA node-affinity rules"
+      hint="Cluster creators see each rule's name and nodes."
+    />
   );
 }
 
 function HeadlampChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
-  const hint = useId();
   return (
-    <fieldset className="group">
-      <legend>Headlamp sign-in</legend>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={form.headlampSignIn}
-          aria-describedby={hint}
-          onChange={(e) => set("headlampSignIn", e.target.checked)}
-        />{" "}
-        Sign in as cluster-admin
-      </label>
-      <Info about="Headlamp sign-in">Gives full admin on each cluster in Headlamp. Off removes that access.</Info>
-      <p className="hint" id={hint}>
-        Kubeconfig holders open clusters in Headlamp as cluster-admin.
-      </p>
-    </fieldset>
+    <SwitchRow
+      checked={form.headlampSignIn}
+      onChange={(on) => set("headlampSignIn", on)}
+      label="Sign in as cluster-admin"
+      about="Headlamp sign-in"
+      info="Gives full admin on each cluster in Headlamp. Off removes that access."
+      hint="Kubeconfig holders open clusters in Headlamp as cluster-admin."
+    />
   );
 }
 
 function HeadlampActionsChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
-  const hint = useId();
   return (
-    <fieldset className="group">
-      <legend>Headlamp actions</legend>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={form.headlampActions}
-          aria-describedby={hint}
-          onChange={(e) => set("headlampActions", e.target.checked)}
-        />{" "}
-        Helm and Prometheus charts
-      </label>
-      <Info about="Headlamp actions">Only setup administrators add Helm repositories.</Info>
-      <p className="hint" id={hint}>
-        Users manage Helm releases with their own cluster credentials.
-      </p>
-    </fieldset>
+    <SwitchRow
+      checked={form.headlampActions}
+      onChange={(on) => set("headlampActions", on)}
+      label="Helm and Prometheus charts"
+      about="Headlamp actions"
+      info="Only setup administrators add Helm repositories."
+      hint="Users manage Helm releases with their own cluster credentials."
+    />
   );
 }
 
 function EtcdRestoreChoice({ form, set, onAsk }: Omit<FieldsProps, "shown"> & { onAsk: () => void }): JSX.Element {
-  const hint = useId();
   return (
-    <fieldset className="group">
-      <legend>etcd restores</legend>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={form.etcdRestore}
-          aria-describedby={hint}
-          onChange={(e) => {
-            if (e.target.checked) {
-              onAsk();
-            } else {
-              set("etcdRestore", false);
-            }
-          }}
-        />{" "}
-        Restore through guest agent
-      </label>
-      <Info about="etcd restores">
-        Off, the interface shows the restore steps to run by hand. Talos clusters are not affected.
-      </Info>
-      <p className="hint" id={hint}>
-        Grants a root shell in every cluster VM.
-      </p>
-    </fieldset>
+    <SwitchRow
+      checked={form.etcdRestore}
+      onChange={(on) => {
+        if (on) {
+          onAsk();
+        } else {
+          set("etcdRestore", false);
+        }
+      }}
+      label="Restore through guest agent"
+      about="etcd restores"
+      info="Off, the interface shows the restore steps to run by hand. Talos clusters are not affected."
+      hint="Grants a root shell in every cluster VM."
+    />
   );
 }
 
 function DatastoreAllocateChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
-  const hint = useId();
   return (
-    <fieldset className="group">
-      <legend>CSI plugin</legend>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={form.clusterDatastoreAllocate}
-          aria-describedby={hint}
-          onChange={(e) => set("clusterDatastoreAllocate", e.target.checked)}
-        />{" "}
-        Offer newest CSI release
-      </label>
-      <p className="hint" id={hint}>
-        Needs Datastore.Allocate on a storage only that cluster uses.
-      </p>
-    </fieldset>
+    <SwitchRow
+      checked={form.clusterDatastoreAllocate}
+      onChange={(on) => set("clusterDatastoreAllocate", on)}
+      label="Offer newest CSI release"
+      about="CSI plugin"
+      hint="Needs Datastore.Allocate on a storage only that cluster uses."
+    />
   );
 }
 
@@ -2542,8 +2603,11 @@ export function withRoots(siteCA: string, roots: string[]): string {
 
 // Optional keeps the fields most sites leave empty behind one disclosure. It opens while one of them
 // holds a value or an error, and stays open once the reader has opened it.
-function Optional({ used, children }: { used: boolean; children: ReactNode }): JSX.Element {
+function Optional({ used, flat = false, children }: { used: boolean; flat?: boolean; children: ReactNode }): ReactNode {
   const [opened, setOpened] = useState(false);
+  if (flat) {
+    return children;
+  }
   return (
     <details className="advanced" open={opened || used} onToggle={(e) => setOpened(e.currentTarget.open)}>
       <summary>Optional</summary>
@@ -2558,174 +2622,199 @@ const anyUsed = (values: string[], shown: FieldsProps["shown"], keys: SetupField
 
 // SiteFields are what a proxied or offline site fills first: the site's time zone and CA, the mirrors
 // and the proxy. Each group keeps what most sites leave empty under Optional.
+const siteLegend = { all: "Site", site: "Time and IDs", company: "CA" } as const;
+
 export function SiteFields({
   form,
   set,
   shown,
   siteRoots,
   places,
-}: FieldsProps & { siteRoots?: MissingRoot[]; places?: SitePlace[] | undefined }): JSX.Element {
+  part = "all",
+}: FieldsProps & {
+  siteRoots?: MissingRoot[];
+  places?: SitePlace[] | undefined;
+  /** "site" is the time zone and VM IDs, "company" the CA, mirrors and proxy as one flat list. */
+  part?: "all" | "site" | "company";
+}): JSX.Element {
+  const flat = part === "company";
   return (
     <>
       <fieldset className="group">
-        <legend>Site</legend>
-        <Field
-          label="Time zone"
-          info="New clusters take their snapshot, backup and upgrade times in this zone. A cluster's own zone wins."
-          error={shown("timeZone")}
-        >
-          {(id) => <input id={id} value={form.timeZone} onChange={(e) => set("timeZone", e.target.value)} />}
-        </Field>
-        <Field
-          label="VM ID range"
-          hint="Like 100000-100999"
-          info="VM IDs for new clusters and VM templates. Keep the range clear of the management VMs, 10000 to 99998 by default."
-          error={shown("vmIDRange")}
-        >
-          {(id) => <input id={id} value={form.vmIDRange} onChange={(e) => set("vmIDRange", e.target.value)} />}
-        </Field>
-        <Optional used={anyUsed([form.siteCA], shown, ["siteCA"]) || (siteRoots?.length ?? 0) > 0}>
-          <Field
-            label="Site CA"
-            hint={
-              <>
-                PEM, root only.
-                <SiteCARollNote siteCA={form.siteCA} />
-                {siteRoots?.map((root) => (
-                  <button
-                    key={root.pem}
-                    type="button"
-                    onClick={() => set("siteCA", withRoots(form.siteCA, [root.pem]))}
-                  >
-                    Add {root.name}
-                  </button>
+        <legend>{siteLegend[part]}</legend>
+        {part !== "company" && (
+          <>
+            <Field
+              label="Time zone"
+              info="New clusters take their snapshot, backup and upgrade times in this zone. A cluster's own zone wins."
+              error={shown("timeZone")}
+            >
+              {(id) => <input id={id} value={form.timeZone} onChange={(e) => set("timeZone", e.target.value)} />}
+            </Field>
+            <Field
+              label="VM ID range"
+              hint="Like 100000-100999"
+              info="VM IDs for new clusters and VM templates. Keep the range clear of the management VMs, 10000 to 99998 by default."
+              error={shown("vmIDRange")}
+            >
+              {(id) => <input id={id} value={form.vmIDRange} onChange={(e) => set("vmIDRange", e.target.value)} />}
+            </Field>
+          </>
+        )}
+        {part !== "site" && (
+          <Optional flat={flat} used={anyUsed([form.siteCA], shown, ["siteCA"]) || (siteRoots?.length ?? 0) > 0}>
+            <Field
+              label="Site CA"
+              hint={
+                <>
+                  PEM, root only.
+                  <SiteCARollNote siteCA={form.siteCA} />
+                  {siteRoots?.map((root) => (
+                    <button
+                      key={root.pem}
+                      type="button"
+                      onClick={() => set("siteCA", withRoots(form.siteCA, [root.pem]))}
+                    >
+                      Add {root.name}
+                    </button>
+                  ))}
+                </>
+              }
+              info="Trusted wherever no other CA is set, management cluster included. Proxmox VE does not use it."
+              error={shown("siteCA")}
+            >
+              {(id) => (
+                <textarea id={id} rows={3} value={form.siteCA} onChange={(e) => set("siteCA", e.target.value)} />
+              )}
+            </Field>
+            {places && places.length > 0 && (
+              <ul className="muted" aria-label="Site CA in force">
+                {places.map((p) => (
+                  <li key={p.place}>
+                    {p.place}: {p.state}
+                  </li>
                 ))}
-              </>
-            }
-            info="Trusted wherever no other CA is set, management cluster included. Proxmox VE does not use it."
-            error={shown("siteCA")}
-          >
-            {(id) => <textarea id={id} rows={3} value={form.siteCA} onChange={(e) => set("siteCA", e.target.value)} />}
-          </Field>
-          {places && places.length > 0 && (
-            <ul className="muted" aria-label="Site CA in force">
-              {places.map((p) => (
-                <li key={p.place}>
-                  {p.place}: {p.state}
-                </li>
-              ))}
-            </ul>
-          )}
-        </Optional>
+              </ul>
+            )}
+          </Optional>
+        )}
       </fieldset>
-      <fieldset className="group">
-        <legend>Mirrors</legend>
-        <Optional
-          used={anyUsed(
-            [form.mirrors, form.chartMirrors, form.chartMirrorCA, form.releaseMirror, form.releaseMirrorCA],
-            shown,
-            ["mirrors", "chartMirrors", "chartMirrorCA", "releaseMirror", "releaseMirrorCA"],
-          )}
-        >
-          <Field
-            label="Registry mirrors"
-            hint="One per line, like ghcr.io=https://mirror.example:5000"
-            error={shown("mirrors")}
-          >
-            {(id) => (
-              <textarea id={id} rows={2} value={form.mirrors} onChange={(e) => set("mirrors", e.target.value)} />
-            )}
-          </Field>
-          <Field
-            label="Chart mirrors"
-            hint="One per line, like ghcr.io=oci://mirror.example/ghcr"
-            info="Registry mirrors do not cover charts. Use oci:// for OCI charts and https:// for chart repositories."
-            error={shown("chartMirrors")}
-          >
-            {(id) => (
-              <textarea
-                id={id}
-                rows={2}
-                value={form.chartMirrors}
-                onChange={(e) => set("chartMirrors", e.target.value)}
-              />
-            )}
-          </Field>
-          <Field label="Chart mirror certificate" hint="PEM" error={shown("chartMirrorCA")}>
-            {(id) => (
-              <textarea
-                id={id}
-                rows={3}
-                value={form.chartMirrorCA}
-                onChange={(e) => set("chartMirrorCA", e.target.value)}
-              />
-            )}
-          </Field>
-          <Field
-            label="Release mirror"
-            hint="Like https://mirror.example/github"
-            info="RKE2 and k3s nodes download releases from it instead of GitHub. It must copy GitHub's paths."
-            error={shown("releaseMirror")}
-          >
-            {(id) => (
-              <input id={id} value={form.releaseMirror} onChange={(e) => set("releaseMirror", e.target.value)} />
-            )}
-          </Field>
-          <Field label="Release mirror certificate" error={shown("releaseMirrorCA")}>
-            {(id) => (
-              <textarea
-                id={id}
-                rows={3}
-                value={form.releaseMirrorCA}
-                onChange={(e) => set("releaseMirrorCA", e.target.value)}
-              />
-            )}
-          </Field>
-        </Optional>
-      </fieldset>
-      <fieldset className="group">
-        <legend>Proxy</legend>
-        <Optional
-          used={
-            anyUsed([form.proxyURL, form.proxyUser, form.proxyPassword, form.proxyExceptions, form.proxyCA], shown, [
-              "proxyURL",
-              "proxyUser",
-              "proxyPassword",
-              "proxyExceptions",
-              "proxyCA",
-            ]) || form.proxyPasswordSaved
-          }
-        >
-          <Field label="Proxy address" hint="Like http://proxy.example:3128" error={shown("proxyURL")}>
-            {(id) => <input id={id} value={form.proxyURL} onChange={(e) => set("proxyURL", e.target.value)} />}
-          </Field>
-          <Field label="Proxy user" error={shown("proxyUser")}>
-            {(id) => (
-              <input
-                id={id}
-                autoComplete="off"
-                value={form.proxyUser}
-                onChange={(e) => set("proxyUser", e.target.value)}
-              />
-            )}
-          </Field>
-          <ProxyPassword form={form} set={set} shown={shown} />
-          <Field
-            label="Proxy exceptions"
-            hint="Kubehenge adds Proxmox VE, node networks and cluster ranges."
-            error={shown("proxyExceptions")}
-          >
-            {(id) => (
-              <input id={id} value={form.proxyExceptions} onChange={(e) => set("proxyExceptions", e.target.value)} />
-            )}
-          </Field>
-          <Field label="Proxy certificate" error={shown("proxyCA")}>
-            {(id) => (
-              <textarea id={id} rows={3} value={form.proxyCA} onChange={(e) => set("proxyCA", e.target.value)} />
-            )}
-          </Field>
-        </Optional>
-      </fieldset>
+      {part !== "site" && (
+        <>
+          <fieldset className="group">
+            <legend>Mirrors</legend>
+            <Optional
+              flat={flat}
+              used={anyUsed(
+                [form.mirrors, form.chartMirrors, form.chartMirrorCA, form.releaseMirror, form.releaseMirrorCA],
+                shown,
+                ["mirrors", "chartMirrors", "chartMirrorCA", "releaseMirror", "releaseMirrorCA"],
+              )}
+            >
+              <Field
+                label="Registry mirrors"
+                hint="One per line, like ghcr.io=https://mirror.example:5000"
+                error={shown("mirrors")}
+              >
+                {(id) => (
+                  <textarea id={id} rows={2} value={form.mirrors} onChange={(e) => set("mirrors", e.target.value)} />
+                )}
+              </Field>
+              <Field
+                label="Chart mirrors"
+                hint="One per line, like ghcr.io=oci://mirror.example/ghcr"
+                info="Registry mirrors do not cover charts. Use oci:// for OCI charts and https:// for chart repositories."
+                error={shown("chartMirrors")}
+              >
+                {(id) => (
+                  <textarea
+                    id={id}
+                    rows={2}
+                    value={form.chartMirrors}
+                    onChange={(e) => set("chartMirrors", e.target.value)}
+                  />
+                )}
+              </Field>
+              <Field label="Chart mirror certificate" hint="PEM" error={shown("chartMirrorCA")}>
+                {(id) => (
+                  <textarea
+                    id={id}
+                    rows={3}
+                    value={form.chartMirrorCA}
+                    onChange={(e) => set("chartMirrorCA", e.target.value)}
+                  />
+                )}
+              </Field>
+              <Field
+                label="Release mirror"
+                hint="Like https://mirror.example/github"
+                info="RKE2 and k3s nodes download releases from it instead of GitHub. It must copy GitHub's paths."
+                error={shown("releaseMirror")}
+              >
+                {(id) => (
+                  <input id={id} value={form.releaseMirror} onChange={(e) => set("releaseMirror", e.target.value)} />
+                )}
+              </Field>
+              <Field label="Release mirror certificate" error={shown("releaseMirrorCA")}>
+                {(id) => (
+                  <textarea
+                    id={id}
+                    rows={3}
+                    value={form.releaseMirrorCA}
+                    onChange={(e) => set("releaseMirrorCA", e.target.value)}
+                  />
+                )}
+              </Field>
+            </Optional>
+          </fieldset>
+          <fieldset className="group">
+            <legend>Proxy</legend>
+            <Optional
+              flat={flat}
+              used={
+                anyUsed(
+                  [form.proxyURL, form.proxyUser, form.proxyPassword, form.proxyExceptions, form.proxyCA],
+                  shown,
+                  ["proxyURL", "proxyUser", "proxyPassword", "proxyExceptions", "proxyCA"],
+                ) || form.proxyPasswordSaved
+              }
+            >
+              <Field label="Proxy address" hint="Like http://proxy.example:3128" error={shown("proxyURL")}>
+                {(id) => <input id={id} value={form.proxyURL} onChange={(e) => set("proxyURL", e.target.value)} />}
+              </Field>
+              <Field label="Proxy user" error={shown("proxyUser")}>
+                {(id) => (
+                  <input
+                    id={id}
+                    autoComplete="off"
+                    value={form.proxyUser}
+                    onChange={(e) => set("proxyUser", e.target.value)}
+                  />
+                )}
+              </Field>
+              <ProxyPassword form={form} set={set} shown={shown} />
+              <Field
+                label="Proxy exceptions"
+                hint="Kubehenge adds Proxmox VE, node networks and cluster ranges."
+                error={shown("proxyExceptions")}
+              >
+                {(id) => (
+                  <input
+                    id={id}
+                    value={form.proxyExceptions}
+                    onChange={(e) => set("proxyExceptions", e.target.value)}
+                  />
+                )}
+              </Field>
+              <Field label="Proxy certificate" error={shown("proxyCA")}>
+                {(id) => (
+                  <textarea id={id} rows={3} value={form.proxyCA} onChange={(e) => set("proxyCA", e.target.value)} />
+                )}
+              </Field>
+            </Optional>
+          </fieldset>
+        </>
+      )}
     </>
   );
 }
@@ -2739,8 +2828,10 @@ export function AdvancedFields({
   open,
   warnings,
   onOpen,
+  bare = false,
 }: FieldsProps & {
   fixed: boolean;
+  bare?: boolean;
   open: boolean;
   warnings: string[];
   onOpen: (open: boolean) => void;
@@ -2754,9 +2845,8 @@ export function AdvancedFields({
           {w}
         </output>
       ));
-  return (
-    <details className="advanced" open={open} onToggle={(e) => onOpen(e.currentTarget.open)}>
-      <summary>Advanced</summary>
+  const body = (
+    <>
       <Field label="Pod ranges" hint={rangeHint} error={shown("podSubnets")}>
         {(id) => (
           <input id={id} readOnly={fixed} value={form.podSubnets} onChange={(e) => set("podSubnets", e.target.value)} />
@@ -2774,6 +2864,15 @@ export function AdvancedFields({
         )}
       </Field>
       {about("service")}
+    </>
+  );
+  if (bare) {
+    return body;
+  }
+  return (
+    <details className="advanced" open={open} onToggle={(e) => onOpen(e.currentTarget.open)}>
+      <summary>Advanced</summary>
+      {body}
     </details>
   );
 }
@@ -3039,7 +3138,7 @@ function SetupWizard({
   // first once the step shown has been laid out.
   const reveal = (steps: readonly SetupStep[]): void => {
     setAttempted((a) => new Set([...a, ...steps]));
-    if (advancedFields.some((k) => byField[k] !== undefined)) {
+    if (Object.values(advancedFields).some((ks) => ks.some((k) => byField[k] !== undefined))) {
       setAdvancedOpen(true);
     }
     requestAnimationFrame(() => wizardRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
@@ -3070,6 +3169,7 @@ function SetupWizard({
     }
     reveal(setupSteps);
   };
+  const review = reviewLayout(stepped, reviewing, findings);
   const fields = setupFields({
     form: completed,
     effective,
@@ -3101,6 +3201,7 @@ function SetupWizard({
     handleAskRestore: () => setAskingRestore(true),
     missing,
     sameHost: sharesHost(storages, nodes, form.vmDatastore),
+    ranges: review.ranges,
   });
 
   return (
@@ -3114,7 +3215,7 @@ function SetupWizard({
         )}
         {/* A form, so that password managers offer to keep the new passphrase. */}
         <form
-          className={manage ? "box" : "wizard"}
+          className={manage ? "box setup-manage" : "wizard setup"}
           ref={wizardRef}
           noValidate
           onSubmit={(e) => {
@@ -3126,23 +3227,17 @@ function SetupWizard({
           <LastRun status={status} manage={manage} onTakenOver={onStarted} />
           {stepped ? (
             <>
-              <nav ref={stepsRef} className="wizard-steps" aria-label="Steps">
-                {setupSteps.map((s, i) => (
-                  <button
-                    key={s}
-                    type="button"
-                    className={s === step ? "tab active" : "tab"}
-                    aria-current={s === step ? "step" : undefined}
-                    disabled={i > index && setupSteps.slice(0, i).some((p) => problemsIn(p))}
-                    onClick={() => setStep(s)}
-                  >
-                    {s}
-                  </button>
-                ))}
-              </nav>
+              <StepBar
+                steps={setupSteps}
+                navRef={stepsRef}
+                states={stepStates(setupSteps, index, { seen: attempted, in: problemsIn })}
+                locked={lockedSteps(setupSteps, index, problemsIn)}
+                onGo={(i) => setStep(stepAt(setupSteps, i, step))}
+              />
               <h3 ref={stepHeadingRef} tabIndex={-1} className="visually-hidden">
                 {step}
               </h3>
+              <FindingsAt review={review} inline />
               {fields[step]}
             </>
           ) : (
@@ -3155,7 +3250,7 @@ function SetupWizard({
               ))}
             </>
           )}
-          <PreflightFindings findings={reviewFindings(reviewing, stepped, findings)} />
+          <FindingsAt review={review} inline={false} />
           <ErrorBox message={error} focus />
           {blocked && (
             <p id={blockedId} className="hint">
@@ -3784,6 +3879,28 @@ function clusterChoices(
 }
 
 // setupFields lays out the setup's fields by step.
+// companyInUse tells whether the company network group holds a value or a problem, so it opens.
+function companyInUse(form: SetupForm, shown: FieldsProps["shown"], roots: MissingRoot[]): boolean {
+  const values = [
+    form.mirrors,
+    form.chartMirrors,
+    form.chartMirrorCA,
+    form.releaseMirror,
+    form.releaseMirrorCA,
+    form.siteCA,
+    form.proxyURL,
+    form.proxyUser,
+    form.proxyExceptions,
+    form.proxyCA,
+  ];
+  return (
+    companyFields.some((k) => shown(k) !== undefined) ||
+    values.some((v) => v.trim() !== "") ||
+    form.proxyPasswordSaved ||
+    roots.length > 0
+  );
+}
+
 function setupFields({
   form,
   effective,
@@ -3817,8 +3934,11 @@ function setupFields({
   handleAskRestore: () => void;
   missing: { images: string | undefined; isos: string | undefined };
   sameHost: boolean;
+  ranges: { pods: string[]; services: string[] } | undefined;
 }): Record<SetupStep, ReactNode> {
   const { nodes, toggle, fixed } = more;
+  const advancedProblem = (step: SetupStep): boolean => advancedFields[step].some((k) => shown(k) !== undefined);
+  const companyUsed = companyInUse(form, shown, more.siteRoots);
   return {
     Placement: (
       <>
@@ -3861,38 +3981,49 @@ function setupFields({
             )
           }
         </Field>
-        <Field
-          label="Talos image"
-          error={more.missing.images ?? shown("imageDatastore") ?? more.storageFaults.imageDatastore}
+        <SetupAdvanced
+          open={
+            more.advancedOpen ||
+            advancedProblem("Placement") ||
+            more.missing.images !== undefined ||
+            more.missing.isos !== undefined ||
+            more.storageFaults.imageDatastore !== undefined ||
+            more.storageFaults.bootstrapDatastore !== undefined
+          }
+          note="Talos image, cloud-init images"
         >
-          {(id) => (
-            <Choice
-              id={id}
-              value={effective.imageDatastore}
-              options={more.offers.images}
-              onChoose={(v) => set("imageDatastore", v)}
-            />
-          )}
-        </Field>
-        <Field
-          label="Cloud-init images"
-          error={more.missing.isos ?? shown("bootstrapDatastore") ?? more.storageFaults.bootstrapDatastore}
-        >
-          {(id) => (
-            <Choice
-              id={id}
-              value={effective.bootstrapDatastore}
-              options={more.offers.isos}
-              onChoose={(v) => set("bootstrapDatastore", v)}
-            />
-          )}
-        </Field>
+          <Field
+            label="Talos image"
+            error={more.missing.images ?? shown("imageDatastore") ?? more.storageFaults.imageDatastore}
+          >
+            {(id) => (
+              <Choice
+                id={id}
+                value={effective.imageDatastore}
+                options={more.offers.images}
+                onChoose={(v) => set("imageDatastore", v)}
+              />
+            )}
+          </Field>
+          <Field
+            label="Cloud-init images"
+            error={more.missing.isos ?? shown("bootstrapDatastore") ?? more.storageFaults.bootstrapDatastore}
+          >
+            {(id) => (
+              <Choice
+                id={id}
+                value={effective.bootstrapDatastore}
+                options={more.offers.isos}
+                onChoose={(v) => set("bootstrapDatastore", v)}
+              />
+            )}
+          </Field>
+        </SetupAdvanced>
       </>
     ),
     Network: (
       <>
-        <fieldset className="group">
-          <legend>Addresses</legend>
+        <SetupGroup title="Addresses">
           <Field label="Bridge" error={shown("bridge")}>
             {(id) => (
               <select id={id} value={effective.bridge} onChange={(e) => set("bridge", e.target.value)}>
@@ -3957,31 +4088,8 @@ function setupFields({
               />
             )}
           </Field>
-          <Optional used={anyUsed([form.vlan, form.mtu], shown, ["vlan", "mtu"])}>
-            <Field label="VLAN tag" error={shown("vlan")}>
-              {(id) => (
-                <input
-                  id={id}
-                  inputMode="numeric"
-                  value={form.vlan}
-                  onChange={(e) => set("vlan", e.target.value.trim())}
-                />
-              )}
-            </Field>
-            <Field label="MTU" error={shown("mtu")}>
-              {(id) => (
-                <input
-                  id={id}
-                  inputMode="numeric"
-                  value={form.mtu}
-                  onChange={(e) => set("mtu", e.target.value.trim())}
-                />
-              )}
-            </Field>
-          </Optional>
-        </fieldset>
-        <fieldset className="group">
-          <legend>DNS and time</legend>
+        </SetupGroup>
+        <SetupGroup title="DNS">
           <Field label="DNS servers" hint="Separated by commas" error={shown("dnsServers")}>
             {(id) => <input id={id} value={effective.dnsServers} onChange={(e) => set("dnsServers", e.target.value)} />}
           </Field>
@@ -3990,61 +4098,93 @@ function setupFields({
               {w}
             </output>
           ))}
-          <Optional
-            used={anyUsed([effective.searchDomains, effective.timeServers], shown, ["searchDomains", "timeServers"])}
-          >
-            <Field label="Search domains" error={shown("searchDomains")}>
-              {(id) => (
-                <input id={id} value={effective.searchDomains} onChange={(e) => set("searchDomains", e.target.value)} />
-              )}
-            </Field>
-            <Field label="Time servers" hint="Empty for Talos defaults" error={shown("timeServers")}>
-              {(id) => (
-                <input id={id} value={effective.timeServers} onChange={(e) => set("timeServers", e.target.value)} />
-              )}
-            </Field>
-          </Optional>
-        </fieldset>
-        <SiteFields form={form} set={set} shown={shown} siteRoots={more.siteRoots} places={more.sitePlaces} />
-        <AdvancedFields
-          form={form}
-          set={set}
-          shown={shown}
-          fixed={fixed !== undefined}
-          open={more.advancedOpen || more.rangeWarnings.length > 0}
-          warnings={more.rangeWarnings}
+        </SetupGroup>
+        <SetupAdvanced
+          open={more.advancedOpen || more.rangeWarnings.length > 0 || advancedProblem("Network")}
           onOpen={more.handleAdvanced}
-        />
+          note="VLAN, MTU, time, VM IDs, ranges"
+        >
+          <Field label="VLAN tag" error={shown("vlan")}>
+            {(id) => (
+              <input
+                id={id}
+                inputMode="numeric"
+                value={form.vlan}
+                onChange={(e) => set("vlan", e.target.value.trim())}
+              />
+            )}
+          </Field>
+          <Field label="MTU" error={shown("mtu")}>
+            {(id) => (
+              <input id={id} inputMode="numeric" value={form.mtu} onChange={(e) => set("mtu", e.target.value.trim())} />
+            )}
+          </Field>
+          <Field label="Search domains" error={shown("searchDomains")}>
+            {(id) => (
+              <input id={id} value={effective.searchDomains} onChange={(e) => set("searchDomains", e.target.value)} />
+            )}
+          </Field>
+          <Field label="Time servers" hint="Empty for Talos defaults" error={shown("timeServers")}>
+            {(id) => (
+              <input id={id} value={effective.timeServers} onChange={(e) => set("timeServers", e.target.value)} />
+            )}
+          </Field>
+          <SiteFields form={form} set={set} shown={shown} part="site" />
+          <AdvancedFields
+            bare
+            form={form}
+            set={set}
+            shown={shown}
+            fixed={fixed !== undefined}
+            open
+            warnings={more.rangeWarnings}
+            onOpen={more.handleAdvanced}
+          />
+        </SetupAdvanced>
+        <SetupAdvanced title="Company network" open={companyUsed} note="Proxy, CA, mirrors">
+          <SiteFields
+            form={form}
+            set={set}
+            shown={shown}
+            siteRoots={more.siteRoots}
+            places={more.sitePlaces}
+            part="company"
+          />
+        </SetupAdvanced>
       </>
     ),
     Clusters: (
       <>
-        <WorkloadChoices
-          form={effective}
-          storages={more.clusterStorages}
-          bridges={more.clusterBridges}
-          problem={shown("workload")}
-          onToggle={toggle}
-        />
-        <HAChoice form={form} set={set} />
-        <HARulesChoice form={form} set={set} />
-        <DatastoreAllocateChoice form={form} set={set} />
-        <RefreshChoice form={effective} set={set} shown={shown} nodes={nodes.map((n) => n.node)} />
-        <SysAuditChoice form={form} set={set} />
-        <BootLogsChoice form={form} set={set} />
-        <AuditLogChoice form={form} set={set} />
+        <SetupGroup title="Available to clusters">
+          <WorkloadChoices
+            form={effective}
+            storages={more.clusterStorages}
+            bridges={more.clusterBridges}
+            problem={shown("workload")}
+            onToggle={toggle}
+          />
+          <HAChoice form={form} set={set} />
+          <HARulesChoice form={form} set={set} />
+        </SetupGroup>
+        <SetupAdvanced open={advancedProblem("Clusters")} note="Updates, labels, logs">
+          <DatastoreAllocateChoice form={form} set={set} />
+          <RefreshChoice form={effective} set={set} shown={shown} nodes={nodes.map((n) => n.node)} />
+          <SysAuditChoice form={form} set={set} />
+          <BootLogsChoice form={form} set={set} />
+          <AuditLogChoice form={form} set={set} />
+        </SetupAdvanced>
       </>
     ),
     Services: (
       <>
-        <HeadlampChoice form={form} set={set} />
-        <HeadlampActionsChoice form={form} set={set} />
-        <fieldset className="group">
-          <legend>Identity providers</legend>
+        <SetupGroup title="Headlamp">
+          <HeadlampChoice form={form} set={set} />
+          <HeadlampActionsChoice form={form} set={set} />
+        </SetupGroup>
+        <SetupGroup title="Identity providers">
           <OIDCProviders initial={form.clusterOIDC} showAll={more.attempted} onChange={(v) => set("clusterOIDC", v)} />
-        </fieldset>
-        <fieldset className="group">
-          <legend>Backup targets</legend>
+        </SetupGroup>
+        <SetupGroup title="Backup targets">
           <p className="hint">Snapshots land on the backup volume</p>
           <BackupTargets
             initial={form.backupTargets}
@@ -4052,12 +4192,14 @@ function setupFields({
             onChange={(v) => set("backupTargets", v)}
           />
           {more.sameHost && form.backupTargets.length === 0 && <SameHostWarning />}
-        </fieldset>
-        <EtcdRestoreChoice form={form} set={set} onAsk={more.handleAskRestore} />
+        </SetupGroup>
+        <SetupAdvanced note="Etcd restore" open={form.etcdRestore}>
+          <EtcdRestoreChoice form={form} set={set} onAsk={more.handleAskRestore} />
+        </SetupAdvanced>
       </>
     ),
     Passphrase: <PassphraseFields form={form} set={set} shown={shown} />,
-    Review: <ReviewSettings settings={more.review} />,
+    Review: <ReviewSettings settings={more.review} ranges={more.ranges} />,
   };
 }
 

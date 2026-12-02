@@ -1,0 +1,238 @@
+/* First-run setup and the management cluster's settings: numbered steps, headed groups, closed
+   Advanced groups and a bar of buttons flush at the bottom. */
+
+.wizard.setup {
+  counter-reset: step;
+
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+
+  padding: 0;
+}
+
+/* One column at every width: a step reads top to bottom and stays as wide as its fields need. */
+.wizard.setup,
+.wizard.setup > .group {
+  column-count: 1;
+}
+
+.wizard.setup > :not(.wizard-steps, .actions, .setup-head) {
+  max-inline-size: 760px;
+  margin-inline: 20px;
+}
+
+.wizard.setup .wizard-steps {
+  overflow-x: auto;
+  display: flex;
+
+  margin: 0;
+  padding: 0;
+  border-block-end: 1px solid var(--line);
+
+  list-style: none;
+}
+
+.wizard.setup .wizard-steps .tab {
+  counter-increment: step;
+
+  display: flex;
+  flex: 1 1 0;
+  gap: 8px;
+  align-items: center;
+
+  min-inline-size: max-content;
+  padding: 12px 14px;
+  border: 0;
+  border-block-end: 2px solid transparent;
+  border-radius: 0;
+
+  color: var(--dim);
+  white-space: nowrap;
+
+  background: none;
+}
+
+.wizard.setup .wizard-steps .tab::before {
+  content: counter(step);
+
+  display: grid;
+  flex: none;
+  place-items: center;
+
+  inline-size: 20px;
+  block-size: 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+
+  font-size: 0.75rem;
+}
+
+.wizard.setup .wizard-steps .tab[data-state="current"] {
+  border-block-end-color: var(--accent);
+  color: var(--text);
+}
+
+.wizard.setup .wizard-steps .tab[data-state="current"]::before {
+  border-color: var(--accent-fill);
+  color: var(--accent-text);
+  background: var(--accent-fill);
+}
+
+.wizard.setup .wizard-steps .tab[data-state="done"]::before {
+  content: "\2713";
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.wizard.setup .wizard-steps .tab[data-state="error"] {
+  color: var(--error);
+}
+
+.wizard.setup .wizard-steps .tab[data-state="error"]::before {
+  content: "!";
+  border-color: var(--error);
+}
+
+.wizard.setup .wizard-steps .tab:disabled {
+  opacity: 0.5;
+}
+
+.wizard-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.wizard-group > h5,
+.advanced-group > summary h5 {
+  margin: 0;
+
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.advanced-group {
+  padding-block: 10px;
+  border-block-start: 1px solid var(--line);
+}
+
+.advanced-group > summary {
+  cursor: pointer;
+
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+
+  list-style: none;
+}
+
+.advanced-group[open] > summary {
+  margin-block-end: 12px;
+}
+
+.group-value {
+  font-size: 0.8125rem;
+  color: var(--dim);
+}
+
+.advanced-group[open] .group-value {
+  display: none;
+}
+
+.switch-row {
+  display: block;
+}
+
+.switch-row > .check {
+  display: inline-flex;
+  margin: 4px 6px 0 0;
+  padding-inline-end: 0;
+}
+
+.switch-row > .check + .info-toggle {
+  float: none;
+  margin: 0;
+  vertical-align: middle;
+}
+
+.switch-row > .hint,
+.switch-row > .info-text {
+  margin-block: 0;
+  padding-inline-start: 24px;
+}
+
+.switch-row > .info-text {
+  max-inline-size: 60ch;
+}
+
+.wizard.setup .summary {
+  margin-block: 0 6px;
+}
+
+.wizard.setup h4 {
+  margin-block: 14px 4px;
+}
+
+.choice-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+/* The bar of buttons sits flush at the bottom of the card. */
+.wizard.setup > .actions {
+  position: sticky;
+  inset-block-end: 0;
+
+  margin: auto 0 0;
+  padding: 12px 20px;
+  border-block-start: 1px solid var(--line);
+
+  background: var(--surface);
+}
+
+.wizard.setup > .wizard-steps ~ h3 + * {
+  margin-block-start: 6px;
+}
+
+.setup-manage .advanced-group {
+  margin-block-start: 8px;
+}
+
+.advanced-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.advanced-group > summary::before {
+  content: "";
+
+  rotate: -45deg;
+
+  display: inline-block;
+  align-self: center;
+
+  inline-size: 0.5em;
+  block-size: 0.5em;
+  margin-inline-end: 4px;
+  border-block-end: 2px solid var(--dim);
+  border-inline-end: 2px solid var(--dim);
+
+  transition: rotate 0.12s;
+}
+
+.advanced-group[open] > summary::before {
+  rotate: 45deg;
+}
+
+.switch-row > .hint {
+  margin-block-start: 3px;
+  line-height: 1.4;
+}

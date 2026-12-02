@@ -1,0 +1,143 @@
+import { useId, useState, type JSX, type ReactNode, type RefObject } from "react";
+
+import { Info } from "./ui";
+
+/** How a step shows in the step bar. */
+export type StepState = "current" | "done" | "error" | "todo";
+
+const stepTitle: Record<StepState, string> = {
+  current: "Current step",
+  done: "Done",
+  error: "Needs a fix",
+  todo: "Not done yet",
+};
+
+/** StepBar is the numbered row of steps. The number or mark is drawn by the style, so a button's name stays its step's. */
+export function StepBar({
+  steps,
+  states,
+  locked,
+  navRef,
+  onGo,
+}: {
+  steps: readonly string[];
+  states: readonly StepState[];
+  /** Whether a step is out of reach until the ones before it are right. */
+  locked: readonly boolean[];
+  navRef: RefObject<HTMLElement | null>;
+  onGo: (index: number) => void;
+}): JSX.Element {
+  return (
+    <nav ref={navRef} className="wizard-steps" aria-label="Steps">
+      {steps.map((s, i) => {
+        const state = states[i] ?? "todo";
+        return (
+          <button
+            key={s}
+            type="button"
+            className={state === "current" ? "tab active" : "tab"}
+            data-state={state}
+            aria-current={state === "current" ? "step" : undefined}
+            title={stepTitle[state]}
+            disabled={locked[i]}
+            onClick={() => onGo(i)}
+          >
+            {s}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** SetupGroup is a headed section of a step. */
+export function SetupGroup({ title, children }: { title: string; children: ReactNode }): JSX.Element {
+  return (
+    <section className="wizard-group" aria-label={title}>
+      <h5>{title}</h5>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * SetupAdvanced holds the fields of a step that hardly anyone changes, closed while the defaults
+ * hold. It opens by itself on a problem and stays open once opened.
+ */
+export function SetupAdvanced({
+  title = "Advanced",
+  note,
+  open,
+  onOpen,
+  children,
+}: {
+  title?: string;
+  /** What is set inside, shown beside the heading while it is closed. */
+  note?: string | undefined;
+  /** Whether a problem or a value inside asks for it to be open. */
+  open: boolean;
+  onOpen?: (open: boolean) => void;
+  children: ReactNode;
+}): JSX.Element {
+  const [opened, setOpened] = useState(false);
+  return (
+    <details
+      className="wizard-group advanced-group"
+      open={opened || open}
+      onToggle={(e) => {
+        setOpened(e.currentTarget.open);
+        onOpen?.(e.currentTarget.open);
+      }}
+    >
+      <summary>
+        <h5>{title}</h5>
+        {note !== undefined && note !== "" && <span className="group-value">{note}</span>}
+      </summary>
+      {children}
+    </details>
+  );
+}
+
+/**
+ * SwitchRow is one yes or no: its switch, an "i" for the rare explanation and a short hint under it.
+ * Children are settings that only apply while it is on.
+ */
+export function SwitchRow({
+  checked,
+  onChange,
+  label,
+  about,
+  info,
+  hint,
+  children,
+}: {
+  checked: boolean;
+  onChange: (on: boolean) => void;
+  label: string;
+  about?: string;
+  info?: ReactNode;
+  hint?: string;
+  children?: ReactNode;
+}): JSX.Element {
+  const hintId = useId();
+  return (
+    <div className="switch-row">
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={checked}
+          aria-describedby={hint === undefined ? undefined : hintId}
+          onChange={(e) => onChange(e.target.checked)}
+        />{" "}
+        {label}
+      </label>
+      {info !== undefined && <Info about={about ?? label}>{info}</Info>}
+      {hint !== undefined && (
+        <p className="hint" id={hintId}>
+          {hint}
+        </p>
+      )}
+      {children}
+    </div>
+  );
+}
