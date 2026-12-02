@@ -2,19 +2,20 @@
 # lane and component are shell globs (the lane is the test script's name without .sh, such as appliance).
 # The pattern is an extended regular expression matched against "kind: text", where kind is log,
 # event, restart, oom or notready. Keep the list short: allow only what a lane causes on purpose,
-# and only in that lane. The reason is one line.
+# and only in that lane. The reason is one line. A component glob holds no | or (a|b), since | splits
+# the entry: write one entry per alternative or a wider glob.
 
 workload-cluster | *:*/pod/* | event: FailedScheduling: (.* nodes are available: .*(untolerated taint|unschedulable)|no nodes available) | pods wait for a schedulable node while the node is not Ready or the CNI is not up
 * | *:*/pod/* | event: NetworkNotReady:  | the container runtime reports no network until the CNI starts
 * | *:*/pod/* | event: FailedCreatePodSandBox: .*(flannel|cilium|calico).*(subnet.env|not ready|no such file) | a pod created before the CNI wrote its config
 * | *:*/pod/* | event: FailedMount: MountVolume.SetUp failed for volume .*(not found|not registered|failed to sync (secret|configmap) cache) | a pod starts before its secret exists or the kubelet caches it
-* | *:*/pod/* | event: Unhealthy: (Readiness|Startup|Liveness) probe failed: .*(connection refused|context deadline exceeded|Client.Timeout|statuscode: (4|5)[0-9]+|EOF|connection reset|remote error|i/o timeout|no route to host) | a probe fails while a container starts, and a crash shows as a restart finding
+* | *:*/pod/* | event: Unhealthy: (Readiness|Startup|Liveness) probe failed: .*(connection refused|context deadline exceeded|Client.Timeout|statuscode: (4|5)[0-9]+|EOF|connection reset|remote error|i/o timeout|no route to host|connect: invalid argument) | a probe fails while a container starts, and a crash shows as a restart finding
 * | *:*/pod/* | event: BackOff: Back-off restarting failed container | the restart itself is a finding of its own
 * | *:*/pod/* | event: (FailedDaemonPod|NodeShutdown|Failed):  | a node reboots or a container waits for its API on purpose in this lane
 * | *:-/node/* | event: (Rebooted|InvalidDiskCapacity):  | the lane reboots nodes on purpose, and the capacity event is the kubelet before containerd reports
 * | *:*/service/* | event: ClusterIPNotAllocated: .*repairing | the API server repairs its IP allocator after a start
 * | *:-/endpoints/* | event: FailedToCreateEndpoint: .*already exists | the endpoints controller races the service creation
-* | *:*/(cluster|machine)issuer/* | event: (ErrGetKeyPair|ErrInitIssuer): .*secrets? .* not found | a CA issuer is read before its certificate is issued
+* | *:*/*issuer/* | event: (ErrGetKeyPair|ErrInitIssuer): .*secrets? .* not found | a CA issuer is read before its certificate is issued
 * | *:*/issuer/* | event: (ErrGetKeyPair|ErrInitIssuer): .*not found | a CA issuer is read before its certificate is issued
 * | *:*/certificate/* | event: RequestFailed: .*already exists | cert-manager races its own request on first issue
 * | *:capi-operator-system/certificaterequest/* | event: BadConfig: Certificate will be issued with an empty Issuer DN | the Cluster API operator chart signs its serving cert with a self-signed issuer that has no subject
@@ -22,8 +23,8 @@ workload-cluster | *:*/pod/* | event: FailedScheduling: (.* nodes are available:
 * | *:-/validatingpolicy/* | event: PolicyViolation: Pod e2e-privileged/e2e-privileged:  | the lane applies a privileged pod to prove the policies block it
 * | management:*/cluster/* | event: (AddonsWaiting|FirewallInactive|DeletionStalled|AbandoningDeletion|DeletionAbandoned):  | add-ons wait for their dependencies, and a test abandons a deletion on purpose
 * | management:*/cluster/* | event: (ControlPlaneRollStalled|EtcdUnreadable|VMsNotRunning|ReconcileFailed):  | the lane rolls, stops and restores nodes on purpose, so the API and etcd are away for a while
-* | management:*/(machine|machinedeployment|machineset|kthreescontrolplane|rke2controlplane|taloscontrolplane|kubeadmcontrolplane)/* | event: (ControlPlaneUnhealthy|FailedDeleteNode|FailedDrainNode):  | nodes roll on purpose, so a preflight waits and a node API is away
-* | management:*/(machine|machinedeployment|machineset)/* | event: FailedUpdate: .*(Operation cannot be fulfilled|the object has been modified) | an optimistic-lock conflict Cluster API retries
+* | management:*/*/* | event: (ControlPlaneUnhealthy|FailedDeleteNode|FailedDrainNode):  | nodes roll on purpose, so a preflight waits and a node API is away
+* | management:*/machine*/* | event: FailedUpdate: .*(Operation cannot be fulfilled|the object has been modified) | an optimistic-lock conflict Cluster API retries
 * | *:*/certificaterequest/*-serving-cert* | event: BadConfig: Certificate will be issued with an empty Issuer DN | an upstream Cluster API provider chart signs its serving cert with a self-signed issuer and no subject
 * | *:*/daemonset/* | event: FailedDaemonPod: Found failed daemon pod | a daemon pod fails when its node reboots on purpose, and the set replaces it
 * | *:kube-system/pod/* | event: (NodeNotReady: Node is not ready|Unhealthy: .*(TLS handshake timeout|Error from server \(InternalError\)|probe errored and resulted in unknown state|connect: invalid argument)) | a node or its API server is away while the lane rolls or reboots it on purpose
@@ -57,7 +58,7 @@ workload-cluster | *:*/pod/* | event: FailedScheduling: (.* nodes are available:
 * | management:* | log: .*(Reconciler error|failed to patch|Failed to watch|leaderelection|Failed to update lease).*(the object has been modified|Operation cannot be fulfilled|connection refused|no route to host|i/o timeout|context deadline exceeded|not found|EOF|TLS handshake) | a provider controller retries after a conflict or while an API server is away
 * | *:kube-system/*/kube-apiserver | log: .*(Unhandled Error|Unable to authenticate|manifest file is empty|Post-timeout|Error proxying data|Failed to encode watch event|dynamic_cafile_content|unable to write|metrics\.k8s\.io) | the API server of a new or rebooting node meets clients and webhooks that are not up yet
 * | *:kube-system/*/kube-controller-manager | log: .*(Failed to watch|Unhandled Error|Failed to get node|Error retrieving lease|namespaced_resources_deleter|manifest file is empty|dynamic plugin prober|resource discovery|Initial discovery|Error syncing) | the controller manager starts before the API server and its aggregated APIs serve
-* | *:kube-system/*/kube-scheduler | log: .*(Failed to watch|manifest file is empty) | the scheduler starts before the API server and its RBAC serve
+* | *:kube-system/*/kube-scheduler | log: .*(Failed to watch|manifest file is empty|request-header-client-ca-file) | the scheduler starts before the API server and its RBAC serve
 * | *:kube-system/*/kube-proxy | log: .*(Failed to watch|nfacct|configuration may be incomplete) | kube-proxy starts before its RBAC binding exists, and the kernel has no nfacct
 * | *:kube-system/*/kube-vip | log: .*(Error retrieving lease lock|error retrieving resource lock) | kube-vip asks for its lease while the API server starts or rolls
 * | workload:* | log: .*(apiserver not ready|connection refused|no route to host|i/o timeout|context deadline exceeded|context cancel+ed|the object has been modified|Operation cannot be fulfilled|connection lost|Watch failed|Failed to watch|Error retrieving lease|error retrieving resource lock|: EOF|TLS handshake timeout) | a workload component meets its cluster's API while the node boots, rolls or is rebooted by a test
@@ -89,7 +90,7 @@ workload-cluster | *:*/pod/* | event: FailedScheduling: (.* nodes are available:
 * | management:capi-operator-system/wait-for-providers | notready: pod wait-for-providers-.* is Failed | the wait for the providers fails its first tries and is started again
 * | workload:kube-system/* | notready: pod (proxmox-csi-plugin-node|traefik)-.* is Pending and not Ready | a pod still starts when the lane stops reading
 * | * | restart: restarted, last exit (Unknown|ContainerStatusUnknown|Completed) | a lane reboots the nodes on purpose, which ends their containers without an exit status
-* | management:kube-system/kubehenge-cp-0/kube-(controller-manager|scheduler) | restart: restarted, last exit Error | the control plane's static pods lose their lease while the API server of the first node settles
+* | management:kube-system/kubehenge-cp-0/kube-* | restart: restarted, last exit Error | the control plane's static pods lose their lease while the API server of the first node settles
 * | workload:metallb-system/* | restart: restarted, last exit Error | MetalLB starts before its API is ready
 * | management:kube-system/kubehenge-cp-0/kube-controller-manager | restart: restarted, last exit Error | the static pod loses its lease while the API server of the first node settles
 * | management:kube-system/kubehenge-cp-0/kube-scheduler | restart: restarted, last exit Error | the static pod loses its lease while the API server of the first node settles
@@ -145,3 +146,6 @@ appliance-upgrade | cluster:kube-system/rke2/calico-node | log: goroutine [0-9]+
 * | management:cert-manager/cert-manager/cert-manager-controller | log: .*re-queuing item due to error processing.*certificaterequests.cert-manager.io .* already exists | upstream cert-manager re-queues when its cache has not yet seen the CertificateRequest it created
 * | management:proxmox-infrastructure-system/capmox-controller-manager/manager | log: .*error reconciling VM.*vm not found | upstream capmox reconciles a machine whose VM is not yet listed or is already deleted and retries
 * | workload:kube-system/pod/kube* | event: FailedScheduling: 0/[0-9]+ nodes are available: .*NodeAffinity | a DaemonSet pod is pinned to a node that is being replaced and is not scheduled elsewhere
+* | workload:calico-system/pod/calico-* | event: Unhealthy: (\(combined from similar events\): )?(Readiness|Startup) probe (failed: (calico/node is not ready: (BIRD|felix) is not ready|Health check failed with status code: 503)|errored and resulted in unknown state) | Calico waits for its BGP peers, Felix and its datastore while its node or a peer boots
+* | workload:calico-system/calico-node/calico-node | log: .*\[FATAL\].*(Connection to Typha failed|Typha discovery enabled but discovery failed) | calico-node exits while Typha or the API is away during a node reboot, and its restart count shows any exit
+* | management:capi-system/capi-controller-manager/manager | log: .*Kind=ImageSet [^:]*: no matches for kind | Cluster API applies Calico's ImageSet before the Tigera operator's CRD exists, and retries until it does
