@@ -53,7 +53,7 @@ describe("a cluster's etcd snapshots in its options", () => {
     const row = await screen.findByRole("rowheader", { name: /^etcd snapshots/u });
     expect(row.closest("tr")).not.toHaveTextContent("Fixed at creation");
     await user.click(screen.getByRole("button", { name: "Edit etcd snapshots" }));
-    const dialog = await screen.findByRole("dialog", { name: "Edit etcd snapshots" });
+    const dialog = await screen.findByRole("form", { name: "Edit etcd snapshots" });
     const keep = within(dialog).getByLabelText("Snapshots to keep");
     await user.clear(keep);
     await user.type(keep, "9");

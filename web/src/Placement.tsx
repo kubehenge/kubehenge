@@ -421,8 +421,8 @@ export function HAGroupsField({
         <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /> Add HA rule labels
       </label>
       <Info about="HA rule labels">
-        Lets workloads spread across the nodes&apos; HA groups. Reads no guests or storages. The token gets Sys.Audit on
-        /: reads the cluster configuration.
+        Lets workloads spread across the nodes&apos; HA groups. The token gets Sys.Audit on / to read the cluster
+        configuration.
       </Info>
     </>
   );
