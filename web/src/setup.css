@@ -15,6 +15,7 @@
 .wizard.setup,
 .wizard.setup > .group {
   column-count: 1;
+  max-inline-size: none;
 }
 
 .wizard.setup > :not(.wizard-steps, .actions, .setup-head) {
@@ -108,8 +109,8 @@
   border: 0;
 }
 
-.wizard-group > h5,
-.advanced-group > summary h5 {
+.wizard-group > h4,
+.advanced-group > summary h4 {
   margin: 0;
 
   font-size: 0.8125rem;
@@ -118,6 +119,14 @@
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
+
+.advanced-group > summary h4 {
+  font-size: 0.875rem;
+  color: var(--text);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
 
 .advanced-group {
   padding-block: 10px;
@@ -165,7 +174,7 @@
 
 .switch-row > .hint,
 .switch-row > .info-text {
-  margin-block: 0;
+  margin-block: 6px 0;
   padding-inline-start: 24px;
 }
 
@@ -190,7 +199,12 @@
 /* The bar of buttons sits flush at the bottom of the card. */
 .wizard.setup > .actions {
   position: sticky;
-  inset-block-end: 0;
+  z-index: 1;
+
+  /* The page's own bottom padding is 40px, which the bar covers. */
+  inset-block-end: -40px;
+
+  align-items: center;
 
   margin: auto 0 0;
   padding: 12px 20px;
@@ -238,9 +252,6 @@
 }
 
 /* A review row that keeps its default reads quieter than the ones chosen. */
-.wizard.setup .summary .kept {
-  color: var(--dim);
-}
 
 .toolbar h2 + button {
   margin-inline-start: auto;
@@ -276,4 +287,56 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 20px;
+}
+
+/* The first run's card is as wide as its form, at every screen width, running or not. */
+.shell-setup .panel.setup-run,
+.shell-setup .panel:has(> .wizard.setup) {
+  max-inline-size: 880px;
+  margin-inline: auto;
+}
+
+/* The actions' reason sits beside the button it explains. */
+.wizard.setup > .actions .hint {
+  margin: 0 auto 0 0;
+}
+
+.wizard.setup .summary-link {
+  padding: 0;
+  border: 0;
+
+  font: inherit;
+  color: var(--accent);
+  text-transform: inherit;
+
+  background: none;
+}
+
+.wizard.setup .summary-link:hover {
+  text-decoration: underline;
+}
+
+/* The defaults run as one block of pairs. */
+.wizard.setup .summary.dense {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 20px;
+
+  color: var(--dim);
+}
+
+.wizard.setup .summary.dense > div {
+  display: flex;
+  gap: 6px;
+}
+
+/* Restore is a rare action, so it reads as a link beside the title. */
+.shell-setup .toolbar h2 + button {
+  border-color: transparent;
+  color: var(--dim);
+  background: none;
+}
+
+.wizard.setup .switch-row > .hint {
+  margin-block-start: 6px;
 }

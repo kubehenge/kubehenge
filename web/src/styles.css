@@ -5050,12 +5050,6 @@ div.check-row > .check + .info-toggle + .info-text {
   font-weight: 600;
 }
 
-/* The run's note and log sit inside the card's padding. */
-.run-note {
-  margin-block: 0;
-  padding-block-end: 0;
-}
-
 /* stylelint-disable no-descending-specificity -- scoped to the log box, so order against the generic rules does not matter */
 details.progress-log {
   display: block;

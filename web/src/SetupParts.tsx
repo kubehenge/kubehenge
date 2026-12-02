@@ -50,16 +50,6 @@ export function StepBar({
   );
 }
 
-/** SetupGroup is a headed section of a step. */
-export function SetupGroup({ title, children }: { title: string; children: ReactNode }): JSX.Element {
-  return (
-    <section className="wizard-group" aria-label={title}>
-      <h5>{title}</h5>
-      {children}
-    </section>
-  );
-}
-
 /**
  * SetupAdvanced holds the fields of a step that hardly anyone changes, closed while the defaults
  * hold. It opens by itself on a problem and stays open once opened.
@@ -90,7 +80,7 @@ export function SetupAdvanced({
       }}
     >
       <summary>
-        <h5>{title}</h5>
+        <h4>{title}</h4>
         {note !== undefined && note !== "" && <span className="group-value">{note}</span>}
       </summary>
       {children}

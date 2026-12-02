@@ -54,7 +54,7 @@ import { OIDCProviders, cleanProviders, oidcProblems } from "./OIDCProviders";
 import { certificateBundleProblem, sentence } from "./pem";
 import { nodeFault, nodeNote } from "./Placement";
 import { RunStages, type Stage } from "./RunStages";
-import { StepBar, SetupAdvanced, SetupGroup, SwitchRow, type StepState } from "./SetupParts";
+import { StepBar, SetupAdvanced, SwitchRow, type StepState } from "./SetupParts";
 import type {
   BackupTarget,
   Bridge,
@@ -101,6 +101,7 @@ import {
   useStatePassphrase,
 } from "./ui";
 import { vmIDRangeOf, vmIDRangeProblem, vmIDRangeText, vmIDRangeVariable } from "./VmidRange";
+import { WizardGroup } from "./WizardGroup";
 
 import "./setup.css";
 
@@ -1348,7 +1349,7 @@ function FailedSetup({
 }): JSX.Element {
   const [retrying, setRetrying] = useState(false);
   return (
-    <section className="panel">
+    <section className="panel setup-run">
       <div className="toolbar">
         <h2>Set up Kubehenge</h2>
       </div>
@@ -1735,15 +1736,17 @@ function chosenRanges(row: string, ranges: { pods: string[]; services: string[] 
   return row === "Service ranges" ? (ranges?.services.join(", ") ?? "") : "";
 }
 
-// ReviewSettings is the first run's last step: every step's settings, grouped by step. What still
-// has the default stays behind a disclosure.
+// ReviewSettings is the first run's last step: what was set, each group named for its step, then the
+// settings that keep their default in one block.
 function ReviewSettings({
   settings: s,
   ranges,
+  onGo,
 }: {
   settings: ManagementSettings;
   /** The ranges the check chose where none is set, so a row never says only Automatic. */
   ranges?: { pods: string[]; services: string[] } | undefined;
+  onGo: (step: SetupStep) => void;
 }): JSX.Element {
   const base = settings(formOf());
   const defaults = new Map(
@@ -1751,30 +1754,61 @@ function ReviewSettings({
       rows.map(([k, v]): [string, ReactNode] => [`${group}/${k}`, v]),
     ),
   );
-  const groups = summaryGroups(s, undefined).map(([group, listed]) => ({
+  const all = summaryGroups(s, undefined);
+  // A setting that follows another one shows once, under the one it follows.
+  const follows: Record<string, string> = { "Cluster storages": "VM disks", "Cluster bridges": "Bridge" };
+  const shownBefore = new Map(all.flatMap(([, rows]) => rows.map(([k, v]): [string, ReactNode] => [k, v])));
+  const groups = all.map(([group, listed]) => ({
     group,
-    rows: listed.map(([k, v]) => {
-      const found = chosenRanges(k, ranges);
-      const shown = v === "Automatic" && found !== "" ? found : v;
-      return { k, shown, kept: v === defaults.get(`${group}/${k}`) };
-    }),
+    rows: listed
+      .filter(([k, v]) => follows[k] === undefined || shownBefore.get(follows[k]) !== v)
+      .map(([k, v]) => {
+        const found = chosenRanges(k, ranges);
+        const shown = v === "Automatic" && found !== "" ? found : v;
+        return { k, shown, kept: v === defaults.get(`${group}/${k}`) };
+      }),
   }));
+  const kept = groups.flatMap(({ rows }) => rows.filter((r) => r.kept));
   return (
     <>
-      {groups.map(({ group, rows }) => (
-        <Fragment key={group}>
-          <h4>{group}</h4>
-          <dl className="summary">
-            {rows.map(({ k, shown, kept }) => (
-              <Fragment key={k}>
-                <dt className={kept ? "kept" : undefined}>{k}</dt>
-                <dd className={kept ? "kept" : undefined}>{shown}</dd>
-              </Fragment>
+      {groups.map(({ group, rows }) => {
+        const own = rows.filter((r) => !r.kept);
+        const step = allSetupSteps.find((x) => x === group);
+        return own.length === 0 ? null : (
+          <Fragment key={group}>
+            <h4>
+              {step === undefined ? (
+                group
+              ) : (
+                <button type="button" className="summary-link" onClick={() => onGo(step)}>
+                  {group}
+                </button>
+              )}
+            </h4>
+            <dl className="summary">
+              {own.map(({ k, shown }) => (
+                <Fragment key={k}>
+                  <dt>{k}</dt>
+                  <dd>{shown}</dd>
+                </Fragment>
+              ))}
+            </dl>
+          </Fragment>
+        );
+      })}
+      {kept.length > 0 && (
+        <>
+          <h4>Defaults</h4>
+          <dl className="summary dense">
+            {kept.map(({ k, shown }) => (
+              <div key={k}>
+                <dt>{k}</dt>
+                <dd>{shown}</dd>
+              </div>
             ))}
           </dl>
-        </Fragment>
-      ))}
-      <p className="hint">Greyed rows keep their default.</p>
+        </>
+      )}
     </>
   );
 }
@@ -2026,7 +2060,7 @@ function Progress({ job }: { job: Job }): JSX.Element {
     }
   });
   return (
-    <section className="panel">
+    <section className="panel setup-run">
       <div className="toolbar">
         <h2>{job.kind === "remove" ? "Removing the management cluster" : "Applying the management cluster"}</h2>
         <span className="spacer" />
@@ -2035,7 +2069,6 @@ function Progress({ job }: { job: Job }): JSX.Element {
         </span>
         <CancelRun job={job} />
       </div>
-      <p className="pad muted run-note">Takes 10 to 20 minutes and keeps running if you close the page.</p>
       <div className="pad" aria-live="polite">
         <RunStages label="Steps" stages={(job.stages ?? []).map((s) => stageOf(s))} />
         {(job.stages ?? []).length === 0 && <p className="muted">Starting…</p>}
@@ -2972,7 +3005,10 @@ function SetupWizard({
   const [form, setForm] = useState<SetupForm>(() => formOf(status.settings));
   // The first run goes step by step. The Administration page shows every step at once.
   const stepped = !manage;
-  const [step, setStep] = useState<SetupStep>("Placement");
+  // A first run that failed has its settings saved, so it opens on the review, not on the first step.
+  const [step, setStep] = useState<SetupStep>(
+    stepped && status.settings !== undefined && status.passphrase !== true ? "Review" : "Placement",
+  );
   // A field's problem shows once it has been changed, or after Next or the run was asked for on its
   // step.
   // A saved template build, DHCP included, is never replaced by a suggested address.
@@ -3203,6 +3239,7 @@ function SetupWizard({
     siteRoots: findings?.missingRoots ?? [],
     sitePlaces: status.siteCAPlaces,
     handleAdvanced: setAdvancedOpen,
+    handleGo: setStep,
     handleAskRestore: () => setAskingRestore(true),
     missing,
     sameHost: sharesHost(storages, nodes, form.vmDatastore),
@@ -3257,12 +3294,12 @@ function SetupWizard({
         )}
         <FindingsAt review={review} inline={false} />
         <ErrorBox message={error} focus />
-        {blocked && (
-          <p id={blockedId} className="hint">
-            Fix the errors above to {manage ? "apply" : "create"}.
-          </p>
-        )}
         <div className={stepped ? "actions" : "actions actions-sticky"}>
+          {blocked && (
+            <p id={blockedId} className="hint">
+              Fix the errors above to {manage ? "apply" : "create"}.
+            </p>
+          )}
           {onCancel && (
             <button type="button" onClick={() => discard.ask(onCancel)}>
               Cancel
@@ -3271,6 +3308,11 @@ function SetupWizard({
           {previous !== undefined && (
             <button type="button" onClick={() => setStep(previous)}>
               Back
+            </button>
+          )}
+          {stepped && complete && following !== undefined && setupSteps.indexOf(following) < setupSteps.length - 1 && (
+            <button type="button" onClick={() => setStep(setupSteps[setupSteps.length - 1] ?? step)}>
+              Skip to review
             </button>
           )}
           <SetupSubmit
@@ -3957,6 +3999,7 @@ function setupFields({
   siteRoots: MissingRoot[];
   sitePlaces: SitePlace[] | undefined;
   handleAdvanced: (open: boolean) => void;
+  handleGo: (step: SetupStep) => void;
   handleAskRestore: () => void;
   missing: { images: string | undefined; isos: string | undefined };
   sameHost: boolean;
@@ -4049,7 +4092,7 @@ function setupFields({
     ),
     Network: (
       <>
-        <SetupGroup title="Addresses">
+        <WizardGroup title="Addresses">
           <Field label="Bridge" error={shown("bridge")}>
             {(id) => (
               <select id={id} value={effective.bridge} onChange={(e) => set("bridge", e.target.value)}>
@@ -4075,7 +4118,7 @@ function setupFields({
               set("families", choice);
             }}
           />
-          <Field label="Node count">
+          <Field label="Node count" hint="One address per node">
             {(id) => (
               <select id={id} value={more.nodeCount} onChange={(e) => more.onNodeCount(Number(e.target.value))}>
                 {[...nodeCounts].map((n) => (
@@ -4114,8 +4157,8 @@ function setupFields({
               />
             )}
           </Field>
-        </SetupGroup>
-        <SetupGroup title="DNS">
+        </WizardGroup>
+        <WizardGroup title="DNS">
           <Field label="DNS servers" hint="Separated by commas" error={shown("dnsServers")}>
             {(id) => <input id={id} value={effective.dnsServers} onChange={(e) => set("dnsServers", e.target.value)} />}
           </Field>
@@ -4124,7 +4167,7 @@ function setupFields({
               {w}
             </output>
           ))}
-        </SetupGroup>
+        </WizardGroup>
         <SetupAdvanced
           open={more.advancedOpen || more.rangeWarnings.length > 0 || advancedProblem("Network")}
           onOpen={more.handleAdvanced}
@@ -4181,7 +4224,7 @@ function setupFields({
     ),
     Clusters: (
       <>
-        <SetupGroup title="Available to clusters">
+        <WizardGroup title="Available to clusters">
           <WorkloadChoices
             form={effective}
             storages={more.clusterStorages}
@@ -4191,7 +4234,7 @@ function setupFields({
           />
           <HAChoice form={form} set={set} />
           <HARulesChoice form={form} set={set} />
-        </SetupGroup>
+        </WizardGroup>
         <SetupAdvanced open={advancedProblem("Clusters")} note="Updates, labels, logs">
           <DatastoreAllocateChoice form={form} set={set} />
           <RefreshChoice form={effective} set={set} shown={shown} nodes={nodes.map((n) => n.node)} />
@@ -4203,29 +4246,28 @@ function setupFields({
     ),
     Services: (
       <>
-        <SetupGroup title="Headlamp">
+        <WizardGroup title="Headlamp">
           <HeadlampChoice form={form} set={set} />
           <HeadlampActionsChoice form={form} set={set} />
-        </SetupGroup>
-        <SetupGroup title="Identity providers">
+        </WizardGroup>
+        <WizardGroup title="Identity providers">
           <OIDCProviders initial={form.clusterOIDC} showAll={more.attempted} onChange={(v) => set("clusterOIDC", v)} />
-        </SetupGroup>
-        <SetupGroup title="Backup targets">
-          <p className="hint">Snapshots land on the backup volume</p>
+        </WizardGroup>
+        <WizardGroup title="Backup targets">
           <BackupTargets
             initial={form.backupTargets}
             showAll={more.attempted}
             onChange={(v) => set("backupTargets", v)}
           />
           {more.sameHost && form.backupTargets.length === 0 && <SameHostWarning />}
-        </SetupGroup>
+        </WizardGroup>
         <SetupAdvanced note="Etcd restore" open={form.etcdRestore}>
           <EtcdRestoreChoice form={form} set={set} onAsk={more.handleAskRestore} />
         </SetupAdvanced>
       </>
     ),
     Passphrase: <PassphraseFields form={form} set={set} shown={shown} />,
-    Review: <ReviewSettings settings={more.review} ranges={more.ranges} />,
+    Review: <ReviewSettings settings={more.review} ranges={more.ranges} onGo={more.handleGo} />,
   };
 }
 
