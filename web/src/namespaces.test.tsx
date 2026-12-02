@@ -44,7 +44,9 @@ describe("the namespace of a new cluster", () => {
     await user.selectOptions(namespace, "New namespace");
     const name = await screen.findByLabelText("New namespace name");
     await user.type(name, "kube-system");
-    expect(name).toHaveAccessibleDescription("kube-system is reserved. Enter another name.");
+    expect(name).toHaveAccessibleDescription(
+      "kube-system is reserved. Avoid default, cert-manager, kube-* and *-system.",
+    );
     await user.clear(name);
     await user.type(name, "team-c");
     expect(name).not.toHaveAccessibleDescription();
@@ -73,6 +75,7 @@ describe("the namespace of a new cluster", () => {
     const chosen = { ...form, namespace: "team-a" };
     expect(request(chosen, rke2)).toHaveProperty("namespace", "team-a");
     expect(summary(chosen, rke2)[0]).toStrictEqual(["Namespace", "team-a"]);
+    expect(summary({ ...chosen, newNamespace: true }, rke2)[0]).toStrictEqual(["Namespace", "team-a (new)"]);
   });
 
   it("sends a new namespace's name as the namespace", () => {
@@ -81,7 +84,9 @@ describe("the namespace of a new cluster", () => {
     const named = { ...form, namespace: "team-c" };
     expect(namespaceProblem(named.namespace)).toBeUndefined();
     expect(namespaceProblem("Team_C")).toBe("Lowercase letters, digits and dashes, at most 63");
-    expect(namespaceProblem("team-system")).toBe("team-system is reserved. Enter another name.");
+    expect(namespaceProblem("team-system")).toBe(
+      "team-system is reserved. Avoid default, cert-manager, kube-* and *-system.",
+    );
     expect(request(named, rke2)).toHaveProperty("namespace", "team-c");
     expect(withNamespace(named, "team-a", "team-c")).toMatchObject({ namespace: "team-a", newNamespace: false });
   });

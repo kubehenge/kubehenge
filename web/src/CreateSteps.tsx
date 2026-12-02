@@ -643,6 +643,7 @@ export function GeneralStep({
                   {ns}
                 </option>
               ))}
+              <hr />
               <option value={newNamespaceChoice}>New namespace</option>
             </select>
           )}

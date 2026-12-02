@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
@@ -241,7 +243,7 @@ func TestCreateInARefusedNamespace(t *testing.T) {
 		"kube-system":      "holds Kubernetes', the providers' or Kubehenge's own objects",
 		"kubehenge-system": "holds Kubernetes', the providers' or Kubehenge's own objects",
 		"Team_A":           "is not a namespace name",
-		"prod":             "exists already and Kubehenge did not make it",
+		"prod":             "prod is taken. Enter another name.",
 	} {
 		rec := b.do("POST", "/api/clusters", strings.Replace(createBody, `"name"`, `"namespace":"`+namespace+`","name"`, 1))
 		expect(t, rec, http.StatusUnprocessableEntity)
@@ -260,4 +262,78 @@ func TestCreateInARefusedNamespace(t *testing.T) {
 	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "prod", Name: provisioner.InterfaceClusterRole}, &rbacv1.RoleBinding{}); !apierrors.IsNotFound(err) {
 		t.Errorf("role binding in prod: %v", err)
 	}
+}
+
+// A new namespace's name is checked ahead of the cluster, by what the controller would answer.
+func TestCheckNewNamespace(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, namespacesConfigMap(), &corev1.Namespace{Name: "prod"},
+		&corev1.Namespace{Name: "ours", Labels: map[string]string{provisioner.InterfaceNamespaceLabel: "true"}})
+	b := h.browser()
+	b.signIn("admin@pve")
+	for namespace, want := range map[string]string{
+		"kube-system":      "holds Kubernetes', the providers' or Kubehenge's own objects",
+		"kubehenge-system": "holds Kubernetes', the providers' or Kubehenge's own objects",
+		"Team_A":           "is not a namespace name",
+		"prod":             "prod is taken. Enter another name.",
+	} {
+		rec := b.do("POST", "/api/namespaces/"+namespace+"?dryRun=All", "")
+		expect(t, rec, http.StatusUnprocessableEntity)
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("%s: refusal = %s", namespace, rec.Body)
+		}
+		// The check on Confirm says the same.
+		rec = b.do("POST", "/api/clusters?dryRun=All", strings.Replace(createBody, `"name"`, `"namespace":"`+namespace+`","name"`, 1))
+		expect(t, rec, http.StatusUnprocessableEntity)
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("%s: confirm refusal = %s", namespace, rec.Body)
+		}
+	}
+	for _, namespace := range []string{"team-c", "ours"} {
+		expect(t, b.do("POST", "/api/namespaces/"+namespace+"?dryRun=All", ""), http.StatusOK)
+		expect(t, b.do("POST", "/api/clusters?dryRun=All", strings.Replace(createBody, `"name"`, `"namespace":"`+namespace+`","name"`, 1)), http.StatusOK)
+	}
+	if err := h.kube.Get(t.Context(), client.ObjectKey{Name: "team-c"}, &corev1.Namespace{}); !apierrors.IsNotFound(err) {
+		t.Errorf("namespace after a check: %v", err)
+	}
+}
+
+func TestCheckNewNamespaceNeedsTheRightToAsk(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, namespacesConfigMap())
+	kube, ok := h.kube.(client.WithWatch)
+	if !ok {
+		t.Fatal("the harness's client does not watch")
+	}
+	h.server.setKube(interceptor.NewClient(kube, interceptor.Funcs{
+		Patch: func(context.Context, client.WithWatch, client.Object, client.Patch, ...client.PatchOption) error {
+			return apierrors.NewForbidden(corev1.Resource("configmaps"), provisioner.ManagedNamespacesName, errors.New("no patch for you"))
+		},
+	}))
+	b := h.browser()
+	b.signIn("admin@pve")
+	for _, path := range []string{"/api/namespaces/team-c?dryRun=All", "/api/clusters?dryRun=All"} {
+		body := ""
+		if strings.Contains(path, "clusters") {
+			body = strings.Replace(createBody, `"name"`, `"namespace":"team-c","name"`, 1)
+		}
+		rec := b.do("POST", path, body)
+		expect(t, rec, http.StatusForbidden)
+		if strings.Contains(rec.Body.String(), "no patch") || !strings.Contains(rec.Body.String(), "namespace: new namespaces are not allowed here") {
+			t.Errorf("%s: answer = %s", path, rec.Body)
+		}
+	}
+}
+
+func TestNewNamespaceIsMadeAheadOfTheCluster(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, namespacesConfigMap())
+	answerNamespaceRequests(t, h)
+	b := h.browser()
+	b.signIn("admin@pve")
+	expect(t, b.do("POST", "/api/namespaces/team-c", ""), http.StatusOK)
+	if err := h.kube.Get(t.Context(), client.ObjectKey{Name: "team-c"}, &corev1.Namespace{}); err != nil {
+		t.Fatalf("namespace: %v", err)
+	}
+	expect(t, b.do("POST", "/api/clusters", strings.Replace(createBody, `"name"`, `"namespace":"team-c","name"`, 1)), http.StatusCreated)
 }

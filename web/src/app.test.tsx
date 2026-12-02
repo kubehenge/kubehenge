@@ -1090,6 +1090,8 @@ describe("create", () => {
   const form: Form = {
     from: "",
     newNamespace: false,
+    typedNamespace: "",
+    namespaceRefusal: "",
     versionNote: "",
     namespace: "",
     name: "web",

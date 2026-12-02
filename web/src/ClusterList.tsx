@@ -362,6 +362,8 @@ function ClusterTable({
 }): JSX.Element {
   const { drawn, more, end } = useTablePages(rows.length);
   const label = useClusterLabel();
+  // Where clusters live in more than one namespace, each row says which.
+  const namespaced = new Set(rows.map((r) => r.cluster.namespace)).size > 1;
   const left = rows.length - drawn;
   return (
     <div className="fleet-table">
@@ -385,11 +387,11 @@ function ClusterTable({
             const shown = label(c);
             return (
               <tr key={id}>
-                {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the link holds the cluster's name */}
                 <td className="id fleet-name">
                   <span title={id}>
                     <Link to={clusterPath(c.namespace, c.name)}>{shown}</Link>
                   </span>
+                  {namespaced && shown === c.name && <div className="hint">{c.namespace}</div>}
                 </td>
                 <td className="state fleet-status">
                   <Status state={s.state} text={s.verdict} />

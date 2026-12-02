@@ -109,7 +109,7 @@ func TestNamespaceRequests(t *testing.T) {
 	}
 	for namespace, why := range map[string]string{
 		"kube-system": "holds Kubernetes'", "kubehenge-system": "holds Kubernetes'", "BAD": "is not a namespace name",
-		"prod": "exists already and Kubehenge did not make it",
+		"prod": "prod is taken. Enter another name.",
 	} {
 		if !strings.HasPrefix(cm.Data[namespace], NamespaceRefusedPrefix) || !strings.Contains(cm.Data[namespace], why) {
 			t.Errorf("%s: answer %q", namespace, cm.Data[namespace])
