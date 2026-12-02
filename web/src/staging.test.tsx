@@ -55,16 +55,12 @@ describe("staged changes", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await user.click(await screen.findByRole("button", { name: "Edit Headlamp" }));
-    await user.click(within(screen.getByRole("dialog", { name: "Edit Headlamp" })).getByLabelText("Install Headlamp"));
-    await user.click(
-      within(screen.getByRole("dialog", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
-    );
+    await user.click(await screen.findByRole("switch", { name: "Headlamp" }));
     const bar = within(await screen.findByRole("region", { name: "Plan" }));
     expect(bar.getByText("1 change in the plan")).toBeInTheDocument();
     expect(bar.getByText("Replaces no machine")).toBeInTheDocument();
     expect(screen.getByRole("row", { name: /^Headlamp/u })).toHaveTextContent(
-      /^HeadlampiA web dashboard for the clusterOffIn the plan: On/u,
+      /^HeadlampiA web dashboard for the clusterOnPlannedUndoEdit/u,
     );
 
     await user.click(screen.getByRole("button", { name: "Edit monitoring" }));
@@ -114,11 +110,7 @@ describe("staged changes", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await user.click(await screen.findByRole("button", { name: "Edit Headlamp" }));
-    await user.click(within(screen.getByRole("dialog", { name: "Edit Headlamp" })).getByLabelText("Install Headlamp"));
-    await user.click(
-      within(screen.getByRole("dialog", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
-    );
+    await user.click(await screen.findByRole("switch", { name: "Headlamp" }));
     await screen.findByRole("region", { name: "Plan" });
     shown = { ...cluster, generation: 2, variables: { headlamp: { enabled: true } } };
     const reads = calls.filter((c) => c.key === `GET ${path}`).length;
@@ -151,11 +143,7 @@ describe("staged changes", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await user.click(await screen.findByRole("button", { name: "Edit Headlamp" }));
-    await user.click(within(screen.getByRole("dialog", { name: "Edit Headlamp" })).getByLabelText("Install Headlamp"));
-    await user.click(
-      within(screen.getByRole("dialog", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
-    );
+    await user.click(await screen.findByRole("switch", { name: "Headlamp" }));
     const bar = within(await screen.findByRole("region", { name: "Plan" }));
     await user.click(bar.getByRole("button", { name: "Discard" }));
     const ask = within(screen.getByRole("dialog", { name: "Discard plan" }));

@@ -813,7 +813,12 @@ const tal = cluster("tal", {
   recovery: { snapshot: "snap-1", by: "root@pam", requestedAt: when, phase: "Failed", message: "etcd refused" },
   mesh: [{ cluster: "default/web", state: "Connected" }],
   gitops: { public: "ssh-ed25519 AAAA", fingerprint: "SHA256:abc" },
-  variables: { cni: "cilium", rancher: { install: true, hostname: "r.example.test" }, certificates: { enabled: true } },
+  variables: {
+    cni: "cilium",
+    clusterMesh: { enabled: true },
+    rancher: { install: true, hostname: "r.example.test" },
+    certificates: { enabled: true },
+  },
 });
 
 // gone is a cluster whose deletion waits on something.
@@ -829,8 +834,20 @@ const gone = cluster("gone", {
   },
 });
 
+// A Talos class that offers a second node OS, so the node OS row has something to change to.
+const talosClass = {
+  ...kubeadmClass,
+  name: "kubehenge-talos",
+  distribution: "talos",
+  nodeOSes: [
+    { family: "talos", release: "1", title: "Talos", cpuType: "x86-64-v2-AES", mac: "enforcing" },
+    { family: "talos", release: "2", title: "Talos 2", cpuType: "x86-64-v2-AES", mac: "enforcing" },
+  ],
+};
+
 const richer: Record<string, Route> = {
   ...richDetail,
+  "GET /api/classes": { body: [kubeadmClass, talosClass] },
   "GET /api/clusters": { body: [cluster("web"), db, tal, gone] },
   "GET /api/clusters/default/tal": { body: tal },
   "GET /api/clusters/default/tal/health": { body: health },
@@ -1023,13 +1040,7 @@ const cases: Case[] = [
     routes: { ...detail, "PATCH /api/clusters/default/web": { body: cluster("web") } },
     ready: loaded,
     walk: async (check, user) => {
-      await user.click(await screen.findByRole("button", { name: "Edit Headlamp" }));
-      await user.click(
-        within(screen.getByRole("dialog", { name: "Edit Headlamp" })).getByLabelText("Install Headlamp"),
-      );
-      await user.click(
-        within(screen.getByRole("dialog", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
-      );
+      await user.click(await screen.findByRole("switch", { name: "Headlamp" }));
       await screen.findByRole("region", { name: "Plan" });
       await check("Staged changes bar");
       await user.click(screen.getByRole("button", { name: "Review plan" }));

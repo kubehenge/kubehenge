@@ -562,8 +562,8 @@ export function NodeCustomisationDialog({
           </Submit>
         </>
       }
+      consequence="Replaces every node, one at a time."
     >
-      <p className="muted">Replaces every node, one at a time.</p>
       <NodeCustomisationFields value={value} onChange={setValue} talos={talos} showAll={attempted} refusal={error} />
     </Dialog>
   );

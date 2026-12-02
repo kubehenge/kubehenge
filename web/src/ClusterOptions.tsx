@@ -12,13 +12,13 @@ import { api } from "./api";
 import { backupsOf, backupsText } from "./Backups";
 import { GateButton, Submit } from "./blocked";
 import { CertificatesDialog, certificatesOf, certificatesText } from "./Certificates";
-import { ClusterMeshDialog, meshText, runsCilium } from "./ClusterMesh";
+import { ClusterMeshDialog, meshOf, meshText, runsCilium } from "./ClusterMesh";
 import { UpgradesDialog, describe, inZone, refreshesNodes, upgradePolicy } from "./ClusterUpgrades";
 import { CredentialField } from "./CredentialField";
 import { csiOn, csiWith, snapshotsOn, useCSIOffer, useSnapshotsOffer } from "./CsiPlugin";
 import { EgressDialog, egressOf, egressText, hasManagementProxy } from "./EgressProxy";
 import { EtcdDialog, etcdQuotaOf, etcdText } from "./EtcdSize";
-import { clusterFirewallText, FirewallDialog } from "./Firewall";
+import { clusterFirewallText, firewallOf, FirewallDialog, securityGroupsOf } from "./Firewall";
 import { GitOpsDialog, gitOpsOf, gitOpsText } from "./GitOps";
 import { HostOutageDialog, graceOf, graceText, graceVariable } from "./HostOutage";
 import { LoadBalancerDialog, loadBalancerOf, loadBalancerText } from "./LoadBalancer";
@@ -132,7 +132,7 @@ export interface OptionRow<A extends string = OptionAction> {
   note?: string;
   /** Why the row's button is off, shown beside it, such as no newer release to move to. */
   off?: string;
-  /** A setting that is on or off, turned on or off from its row instead of through a dialog. */
+  /** A setting that is on or off, turned on or off from its row. With an action too, the action edits its other fields once it is on. */
   toggle?: Toggle;
   /** The read the row waits on: shown, loading or failed with a retry, in place of its value. */
   read?: Once<unknown>;
@@ -149,6 +149,8 @@ export interface Toggle {
   request: (c: Cluster, on: boolean) => ChangeRequest;
   /** What keeps it from being switched on, when it is off. */
   problem?: string | undefined;
+  /** What keeps it from being switched off, when it is on. */
+  holds?: (c: Cluster) => string | undefined;
   /** What switching it on brings, shown while that is staged. */
   consequence?: string;
 }
@@ -234,7 +236,7 @@ function rancherText(r: RancherValue): string {
 }
 
 // nodeOSRows is the node OS's row, for every cluster but a Talos one, whose nodes run Talos.
-const nodeOSRows = (c: Cluster): OptionRow[] =>
+const nodeOSRows = (c: Cluster, offered: Offered): OptionRow[] =>
   c.nodeOS
     ? [
         {
@@ -244,6 +246,7 @@ const nodeOSRows = (c: Cluster): OptionRow[] =>
           group: "Nodes",
           action: "nodeOS",
           name: "the node OS",
+          ...(offered.nodeOSChoice === false && { off: "No other node OS" }),
         },
       ]
     : [];
@@ -263,6 +266,8 @@ export interface Offered {
   releaseMirror?: string | undefined;
   /** The zone an upgrade window naming none runs in, UTC while unknown. */
   zone?: string | undefined;
+  /** Whether the cluster's class has another node OS to move to, undefined while unknown. */
+  nodeOSChoice?: boolean | undefined;
   /** The reads a row waits on while they have not answered, so that it shows them instead of dropping. */
   haRead?: Once<unknown> | undefined;
   csiRead?: Once<unknown> | undefined;
@@ -285,6 +290,8 @@ export function useOffered(c: Cluster): Offered {
   const classes = useClasses().data;
   return {
     zone: classes === undefined ? undefined : siteZone(classes).inEffect,
+    nodeOSChoice:
+      classes === undefined ? undefined : movableOSes(classes.find((k) => k.name === c.class)?.nodeOSes ?? [], c),
     ha: ha.offered,
     haRead: ha.unread,
     csiRead: csi.unread,
@@ -311,6 +318,29 @@ const haGroupsToggle: Toggle = {
   on: haGroupsOn,
   request: (_, on) => ({ variables: { ccm: { haGroups: on } } }),
   consequence: "The token gets Sys.Audit on /",
+};
+
+const firewallToggle: Toggle = {
+  on: (c) => firewallOf(c.variables["firewall"]).on,
+  request: (_, on) => ({ variables: { firewall: { enabled: on } } }),
+  holds: (c) =>
+    securityGroupsOf(c.variables["securityGroups"]) === "" ? undefined : "Security groups need the firewall on",
+};
+
+const meshToggle: Toggle = {
+  on: (c) => meshOf(c.variables["clusterMesh"]).enabled,
+  request: (c, on) => ({
+    variables: {
+      clusterMesh: on
+        ? { enabled: true, peers: meshOf(c.variables["clusterMesh"]).peers.toSorted() }
+        : { enabled: false },
+    },
+  }),
+};
+
+const headlampToggle: Toggle = {
+  on: (c) => hostedValue(c.variables["headlamp"]).enabled === true,
+  request: (_, on) => ({ variables: { headlamp: { enabled: on } } }),
 };
 
 const istioToggle: Toggle = {
@@ -411,7 +441,7 @@ export function optionRows<A extends string = never>(
         ]
       : [];
   const rows: OptionRow<OptionAction | A>[] = [
-    ...nodeOSRows(c),
+    ...nodeOSRows(c, offered),
     ...talos,
     {
       label: "Address families",
@@ -481,6 +511,7 @@ export function optionRows<A extends string = never>(
       help: "A web dashboard for the cluster",
       value: headlampText(headlamp.enabled === true, headlamp.hostname, headlamp.access === "view"),
       group: "Add-ons",
+      toggle: headlampToggle,
       action: "headlamp",
       name: "Headlamp",
     },
@@ -542,6 +573,7 @@ export function optionRows<A extends string = never>(
       help: "Joins this pod network to another cluster's",
       value: meshText(c),
       group: "Network",
+      toggle: meshToggle,
       action: "clusterMesh",
       name: "Cluster Mesh",
     });
@@ -605,6 +637,7 @@ export function optionRows<A extends string = never>(
       help: "Proxmox VE firewall rules for the cluster's VMs",
       value: clusterFirewallText(c),
       group: "Network",
+      toggle: firewallToggle,
       action: "firewall",
       name: "the firewall",
     },
@@ -660,9 +693,10 @@ export function backupsRows(c: Cluster, offered: boolean): OptionRow<"backups">[
 }
 
 /**
- * Options lists what can be set on a cluster after it was created, each with its Edit button, and
- * what a staged change sets each to. more makes the rows of the settings whose dialogs live
- * elsewhere, for the cluster as it is and as staged.
+ * Options lists what can be set on a cluster after it was created: a section list and a filter
+ * beside the settings, each with its switch or its Edit button, and what a staged change sets it to.
+ * more makes the rows of the settings whose dialogs live elsewhere, for the cluster as it is and as
+ * staged.
  */
 export function Options<A extends string = never>({
   cluster: c,
@@ -687,30 +721,63 @@ export function Options<A extends string = never>({
     talosRow.off = "No newer release";
   }
   const after = staged === undefined ? [] : optionRows(staged, offered, more?.(staged));
+  const [query, setQuery] = useState("");
+  const wanted = query.trim().toLowerCase();
+  const groups = optionGroups
+    .map((group) => ({
+      group,
+      listed: rows.filter(
+        (r) =>
+          r.group === group &&
+          (wanted === "" || [r.label, r.help ?? "", r.value].some((t) => t.toLowerCase().includes(wanted))),
+      ),
+    }))
+    .filter((g) => rows.some((r) => r.group === g.group));
+  const found = groups.reduce((n, g) => n + g.listed.length, 0);
   return (
-    <div className="option-groups">
-      {optionGroups.map((group) => {
-        const listed = rows.filter((r) => r.group === group);
-        return (
-          listed.length > 0 && (
-            <div key={group} className="box scroll">
-              <table className="grid options">
-                <caption>{group}</caption>
-                <tbody>
-                  {listed.map((row) => (
-                    <OptionLine
-                      key={row.label}
-                      row={row}
-                      after={after.find((r) => r.label === row.label)?.value}
-                      at={{ cluster: c, staged, can, onEdit }}
-                    />
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )
-        );
-      })}
+    <div className="options-view">
+      <div className="options-side">
+        <label className="filter">
+          Filter options
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} spellCheck={false} />
+        </label>
+        <nav aria-label="Option groups">
+          {groups.map(({ group, listed }) => (
+            <button
+              key={group}
+              type="button"
+              className="side-link"
+              disabled={listed.length === 0}
+              onClick={() => document.querySelector(`#options-${group}`)?.scrollIntoView({ block: "start" })}
+            >
+              {group} <span className="count">{listed.length}</span>
+            </button>
+          ))}
+        </nav>
+      </div>
+      <div className="option-groups">
+        {found === 0 && <p className="muted">No option matches</p>}
+        {groups.map(
+          ({ group, listed }) =>
+            listed.length > 0 && (
+              <div key={group} id={`options-${group}`} className="box scroll">
+                <table className="grid options">
+                  <caption>{group}</caption>
+                  <tbody>
+                    {listed.map((row) => (
+                      <OptionLine
+                        key={row.label}
+                        row={row}
+                        after={after.find((r) => r.label === row.label)?.value}
+                        at={{ cluster: c, staged, can, onEdit }}
+                      />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ),
+        )}
+      </div>
     </div>
   );
 }
@@ -728,70 +795,14 @@ function RowRead({ read }: { read: Once<unknown> }): JSX.Element {
   return read.error === undefined ? <Skeleton rows={1} /> : <ReadError read={read} />;
 }
 
-// RowValue is a row's value, with what a staged change sets it to and what keeps a toggle from turning on.
-function RowValue<A extends string>({
-  value,
-  toggle,
-  after,
-  at,
-}: {
-  value: string;
-  toggle: Toggle | undefined;
-  after: string | undefined;
-  at: RowAt<A>;
-}): JSX.Element {
-  const note = toggle && switchNote(toggle, toggle.on(at.staged ?? at.cluster), toggle.on(at.cluster));
-  return (
-    <>
-      {value}
-      <StagedValue now={value} after={after} />
-      {note !== undefined && <div className="hint">{note}</div>}
-    </>
-  );
-}
-
-function OptionLine<A extends string>({
-  row: { label, help, value, note, off, action, button = "Edit", name = label, toggle, read },
-  after,
-  at,
-}: {
-  row: OptionRow<A>;
-  after: string | undefined;
-  at: RowAt<A>;
-}): JSX.Element {
-  const shown = note ?? off;
-  return (
-    <tr>
-      {/* The help button is not part of the row's name: a reader hears the label alone. */}
-      <th scope="row" aria-label={label}>
-        {label}
-        {help !== undefined && <Info about={label}>{help}</Info>}
-      </th>
-      <td>
-        {read === undefined ? (
-          <>
-            <RowValue value={value} toggle={toggle} after={after} at={at} />
-            {shown !== undefined && <div className="hint">{shown}</div>}
-          </>
-        ) : (
-          <RowRead read={read} />
-        )}
-      </td>
-      <td className="row-action">
-        {read === undefined && toggle !== undefined && <ToggleButton toggle={toggle} label={label} at={at} />}
-        {read === undefined && action !== undefined && (
-          <GateButton
-            disabled={!at.can}
-            reason={off ?? at.cluster.blocked?.["options"]?.why}
-            ariaLabel={`${button} ${name}`}
-            onClick={() => at.onEdit(action)}
-          >
-            {button}
-          </GateButton>
-        )}
-      </td>
-    </tr>
-  );
+// stateOf splits the On or Off a value starts with from what follows it.
+function stateOf(value: string): { word: "On" | "Off" | undefined; rest: string } {
+  const m = /^(?<word>On|Off)(?:,\s*(?<rest>.*))?$/u.exec(value);
+  if (m?.groups?.["word"] === undefined) {
+    return { word: undefined, rest: value };
+  }
+  const rest = m.groups["rest"] ?? "";
+  return { word: m.groups["word"] === "On" ? "On" : "Off", rest: rest.charAt(0).toUpperCase() + rest.slice(1) };
 }
 
 const stay = (): void => {
@@ -832,47 +843,151 @@ function sameSwitches(a: unknown, b: unknown): boolean {
   return JSON.stringify(lit(left)) === JSON.stringify(lit(right));
 }
 
-// ToggleButton turns a setting on or off, staged with the page's other changes.
-function ToggleButton<A extends string>({
-  toggle,
-  label,
-  at: { cluster: c, staged, can },
-}: {
-  toggle: Toggle;
-  label: string;
-  at: RowAt<A>;
-}): JSX.Element {
+// useSwitch stages a toggle's change with the page's other changes. Switched back to what the
+// cluster runs, the setting leaves the plan.
+function useSwitch<A extends string>(
+  toggle: Toggle | undefined,
+  { cluster: c, staged }: RowAt<A>,
+): { on: boolean; planned: boolean; busy: boolean; error: string | undefined; flip: () => void } {
   const { busy, error, send } = useChange(c, stay);
   const staging = useStaging();
   const from = staged ?? c;
-  const on = toggle.on(from);
-  const refused = toggle.problem !== undefined && !on;
-  const verb = on ? "Turn off" : "Turn on";
+  const on = toggle?.on(from) ?? false;
+  const flip = (): void => {
+    if (toggle === undefined) {
+      return;
+    }
+    const req = toggle.request(from, !on);
+    const [name] = Object.keys(req.variables ?? {});
+    if (staging !== null && name !== undefined && sameSwitches(req.variables?.[name], c.variables[name])) {
+      void (async () => {
+        try {
+          await staging.remove(name);
+        } catch {
+          // The bar shows its own error.
+        }
+      })();
+      return;
+    }
+    void send(req);
+  };
+  return { on, planned: toggle !== undefined && on !== toggle.on(c), busy, error, flip };
+}
+
+// optionShown is what a row's state and value cells say: the On or Off, and what stands after it.
+function optionShown(
+  toggle: Toggle | undefined,
+  { value, after }: { value: string; after: string | undefined },
+  on: boolean,
+): { stagedValue: boolean; word: "On" | "Off" | undefined; detail: string } {
+  const stagedValue = toggle === undefined && after !== undefined && after !== value;
+  const shown = stateOf(stagedValue ? after : value);
+  if (toggle === undefined) {
+    return { stagedValue, word: shown.word, detail: shown.rest };
+  }
+  return { stagedValue, word: on ? "On" : "Off", detail: shown.word === undefined ? value : shown.rest };
+}
+
+type Switch = ReturnType<typeof useSwitch>;
+
+function OptionLine<A extends string>({
+  row,
+  after,
+  at,
+}: {
+  row: OptionRow<A>;
+  after: string | undefined;
+  at: RowAt<A>;
+}): JSX.Element {
+  const { label, help, value, toggle, read } = row;
+  const sw = useSwitch(toggle, at);
+  const { stagedValue, word, detail } = optionShown(toggle, { value, after }, sw.on);
+  return (
+    <tr>
+      {/* The help button is not part of the row's name: a reader hears the label alone. */}
+      <th scope="row" aria-label={label}>
+        {label}
+        {help !== undefined && <Info about={label}>{help}</Info>}
+      </th>
+      <td className="option-state">{read === undefined && <OptionState row={row} at={at} sw={sw} word={word} />}</td>
+      <td className="option-value">
+        <div className="option-body">
+          {read === undefined ? (
+            <OptionBody row={row} at={at} sw={sw} detail={detail} stagedValue={stagedValue} />
+          ) : (
+            <RowRead read={read} />
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+function OptionState<A extends string>({
+  row: { label, toggle },
+  at,
+  sw: { on, busy, flip },
+  word,
+}: {
+  row: OptionRow<A>;
+  at: RowAt<A>;
+  sw: Switch;
+  word: "On" | "Off" | undefined;
+}): JSX.Element {
+  const holds = on ? toggle?.holds?.(at.staged ?? at.cluster) : toggle?.problem;
   return (
     <>
-      <GateButton
-        disabled={!can || busy}
-        reason={refused ? toggle.problem : c.blocked?.["options"]?.why}
-        ariaLabel={`${verb} ${label}`}
-        onClick={() => {
-          const req = toggle.request(from, !on);
-          const [name] = Object.keys(req.variables ?? {});
-          // Back at what the cluster runs, the setting leaves the plan.
-          if (staging !== null && name !== undefined && sameSwitches(req.variables?.[name], c.variables[name])) {
-            void (async () => {
-              try {
-                await staging.remove(name);
-              } catch {
-                // The bar shows its own error.
-              }
-            })();
-            return;
-          }
-          void send(req);
-        }}
-      >
-        {verb}
-      </GateButton>
+      {toggle !== undefined && (
+        <GateButton
+          className="switch"
+          switchOn={on}
+          disabled={!at.can || busy}
+          reason={holds ?? at.cluster.blocked?.["options"]?.why}
+          ariaLabel={label}
+          onClick={flip}
+        >
+          <span className="switch-thumb" aria-hidden="true" />
+        </GateButton>
+      )}
+      {word !== undefined && <span className={`state state-${word.toLowerCase()}`}>{word}</span>}
+    </>
+  );
+}
+
+function OptionBody<A extends string>({
+  row: { label, note, off, action, button = "Edit", name = label, toggle },
+  at,
+  sw: { on, planned, busy, error, flip },
+  detail,
+  stagedValue,
+}: {
+  row: OptionRow<A>;
+  at: RowAt<A>;
+  sw: Switch;
+  detail: string;
+  stagedValue: boolean;
+}): JSX.Element {
+  const hint = note ?? off ?? (toggle && switchNote(toggle, on, toggle.on(at.cluster)));
+  return (
+    <>
+      <span className="option-text">{detail}</span>
+      {(planned || stagedValue) && <span className="staged-value">Planned</span>}
+      {planned && (
+        <button type="button" disabled={!at.can || busy} onClick={flip}>
+          Undo
+        </button>
+      )}
+      {action !== undefined && (toggle === undefined || on) && (
+        <GateButton
+          disabled={!at.can}
+          reason={off ?? at.cluster.blocked?.["options"]?.why}
+          ariaLabel={`${button} ${name}`}
+          onClick={() => at.onEdit(action)}
+        >
+          {button}
+        </GateButton>
+      )}
+      {hint !== undefined && <div className="hint option-hint">{hint}</div>}
       {error !== undefined && (
         <span className="field-error" role="alert">
           {error}
@@ -882,18 +997,16 @@ function ToggleButton<A extends string>({
   );
 }
 
-// StagedValue is what a staged change sets a setting to, where it sets it anew.
-function StagedValue({ now, after }: { now: string; after: string | undefined }): JSX.Element | null {
-  if (after === undefined || after === now) {
-    return null;
-  }
-  return <span className="staged-value">In the plan: {after}</span>;
-}
-
 // fipsOutOfReach says a node OS in FIPS mode needs a pod network the cluster, fixed at creation, does not run.
 const fipsOutOfReach = (o: NodeOSChoice, c: Cluster): boolean => {
   const { cni } = c.variables;
   return o.fips === true && typeof cni === "string" && cni !== fipsCNI;
+};
+
+// movableOSes tells whether a node OS other than the running one can be moved to.
+const movableOSes = (oses: NodeOSChoice[], c: Cluster): boolean => {
+  const running = c.nodeOS === undefined ? "" : nodeOSKey(c.nodeOS);
+  return oses.some((o) => nodeOSKey(o) !== running && movable(o, c));
 };
 
 // A node OS the cluster can move to: released, with a template of it built, and in FIPS mode only on Canal.
@@ -936,7 +1049,7 @@ function NodeOSForm({
   const { busy, error, send } = useChange(c, onClose);
   const group = useId();
   const os = findNodeOS(oses, chosen);
-  const alternatives = oses.some((o) => nodeOSKey(o) !== running && movable(o, c));
+  const alternatives = movableOSes(oses, c);
   return (
     <Dialog
       title="Edit node OS"
@@ -956,12 +1069,8 @@ function NodeOSForm({
           </Submit>
         </>
       }
+      consequence={alternatives ? "Replaces every node, one at a time." : undefined}
     >
-      {alternatives ? (
-        <p className="muted">Replaces every node, one at a time.</p>
-      ) : (
-        <p className="muted">No other node OS is available</p>
-      )}
       <div role="radiogroup" aria-label="Node OS">
         {oses.map((o, i) => {
           const key = nodeOSKey(o);
@@ -1021,8 +1130,8 @@ function OIDCDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => 
           </Submit>
         </>
       }
+      consequence="Replaces the control-plane nodes, one at a time."
     >
-      <p className="muted">Replaces the control-plane nodes, one at a time.</p>
       <OIDCProviders initial={value} fixed={!c.allowed.kubeconfig} onChange={setValue} />
       <ErrorBox message={error} />
     </Dialog>
@@ -1073,7 +1182,7 @@ function PodSecurityCheckResult({ check }: { check: PodSecurityCheck }): JSX.Ele
         <p>No running pod would be refused.</p>
       ) : (
         <>
-          <p>
+          <p className="warning">
             {`${check.refused.length} running ${check.refused.length === 1 ? "pod" : "pods"} would be refused at the restricted level and could not start again.`}
           </p>
           <details>
@@ -1102,6 +1211,7 @@ function CISDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => v
   return (
     <Dialog
       title="Edit CIS hardening"
+      consequence={cis ? undefined : "Replaces every node, one at a time, and enforces the restricted level."}
       onClose={onClose}
       onSubmit={() => {
         void send({ variables: { cis: true } });
@@ -1117,26 +1227,25 @@ function CISDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => v
         </>
       }
     >
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={on}
-          disabled={cis}
-          aria-describedby="cis-dialog-note"
-          onChange={(e) => setOn(e.target.checked)}
-        />{" "}
-        CIS hardening
-      </label>
-      <Info about="CIS hardening">{cisInfo}</Info>
+      <div className="check-row">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={on}
+            disabled={cis}
+            aria-describedby={cis ? "cis-dialog-note" : undefined}
+            onChange={(e) => setOn(e.target.checked)}
+          />{" "}
+          CIS hardening
+        </label>
+        <Info about="CIS hardening">{cisInfo}</Info>
+      </div>
       {cis ? (
         <p className="muted" id="cis-dialog-note">
           Cannot be switched off. Pod Security Admission, seccomp and RKE2's network policies stay until a rebuild.
         </p>
       ) : (
         <>
-          <p className="muted" id="cis-dialog-note">
-            Switching this on replaces every node, one at a time, and enforces the restricted level.
-          </p>
           {check === undefined && checkError === undefined && <p className="muted">Checking pods…</p>}
           {check !== undefined && <PodSecurityCheckResult check={check} />}
           <ErrorBox message={checkError} />
@@ -1327,10 +1436,12 @@ function HostedAddonDialog({
         </>
       }
     >
-      <label className="check">
-        <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> {words.install}
-      </label>
-      <Info about={words.name}>{words.info}</Info>
+      <div className="check-row">
+        <label className="check">
+          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> {words.install}
+        </label>
+        <Info about={words.name}>{words.info}</Info>
+      </div>
       {enabled && (
         <Field label={words.hostLabel} hint="Optional, through the cluster's ingress" error={hostProblem}>
           {(id) => (

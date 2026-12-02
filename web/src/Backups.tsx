@@ -707,17 +707,19 @@ function BackupsForm({
         </>
       }
     >
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={enabled}
-          disabled={none}
-          aria-describedby={none ? hint : undefined}
-          onChange={(e) => setEnabled(e.target.checked)}
-        />{" "}
-        Back up with Velero
-      </label>
-      <Info about="backups">{backupsHint}</Info>
+      <div className="check-row">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={enabled}
+            disabled={none}
+            aria-describedby={none ? hint : undefined}
+            onChange={(e) => setEnabled(e.target.checked)}
+          />{" "}
+          Back up with Velero
+        </label>
+        <Info about="backups">{backupsHint}</Info>
+      </div>
       {none && (
         <p className="hint" id={hint}>
           {noTargets}

@@ -131,6 +131,7 @@ export function VMIDRangeDialog({ cluster: c, onClose }: { cluster: Cluster; onC
   return (
     <Dialog
       title="Edit VM ID range"
+      consequence="Replaces every node, one at a time."
       onClose={onClose}
       onSubmit={() => {
         // An empty field drops the variable, as kubectl can, and the cluster takes the next free ID.
@@ -153,7 +154,6 @@ export function VMIDRangeDialog({ cluster: c, onClose }: { cluster: Cluster; onC
         problem={problem}
         hint="Like 100000-100999, empty for the next free ID"
       />
-      <p className="warning">Replaces every node, one at a time.</p>
       <ErrorBox message={error} />
     </Dialog>
   );

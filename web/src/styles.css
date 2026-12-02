@@ -35,9 +35,9 @@
      whole screen. */
   --form-width: 820px;
 
-  /* One content width for every page: the page is centred in what the rail leaves, and a wider
-     window gives it margins, not longer rows. */
-  --page-width: 80rem;
+  /* One content width for every page: the page is centred in what the rail leaves and grows with
+     the window up to this, so tables keep their cells on one line. Forms keep --form-width. */
+  --page-width: 100rem;
 
   /* The state icons are masks, so each takes its colour from the theme. */
   --icon-ok: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill-rule='evenodd' d='M6 0a6 6 0 1 1 0 12A6 6 0 0 1 6 0zm2.9 3.6L5.1 7.4 3.3 5.6l-1 1 2.8 2.8 4.8-4.8z'/%3E%3C/svg%3E");
@@ -3193,6 +3193,11 @@ fieldset.choices .check:has(+ .info-toggle) {
   min-inline-size: 0;
 }
 
+/* A number is a few digits, so its box is no wider than they need. */
+.field-control > input[type="number"] {
+  inline-size: 12ch;
+}
+
 /* A card that opens on a choice has the cost on its head row too, so the choice leaves room for it. */
 .addon-card.corner > .field:first-of-type .field-control {
   padding-inline-end: calc(7ch + 28px);
@@ -4162,6 +4167,12 @@ details.advanced > summary {
   border-block-start: 1px solid var(--line);
 }
 
+/* What keeps the primary off is read at the footer's start, so the buttons stand at the same place in every dialog. */
+.dialog-actions > .action-reason {
+  order: -1;
+  margin-inline-end: auto;
+}
+
 /* The palette: a field over a short list, at the top of the screen where the eye already is. */
 
 .palette {
@@ -5101,4 +5112,160 @@ details.progress-log > .log {
 ul.findings-warnings {
   margin-block: 16px 0;
   list-style: none;
+}
+
+/* The sections and a filter stand beside the settings where there is room, and above them where
+   there is not. */
+.options-view {
+  display: grid;
+  gap: 14px;
+}
+
+.options-side {
+  display: grid;
+  gap: 10px;
+}
+
+.options-side .filter {
+  flex-direction: column;
+  align-items: stretch;
+  margin-inline-start: 0;
+}
+
+.options-side nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+button.side-link {
+  gap: 6px;
+  justify-content: space-between;
+}
+
+@media (width >= 1280px) {
+  .options-view {
+    grid-template-columns: 11rem minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+
+  .options-side {
+    position: sticky;
+    inset-block-start: 0;
+  }
+
+  .options-side nav {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  button.side-link:not(:hover, :disabled) {
+    border-color: transparent;
+    background: transparent;
+  }
+
+  button.side-link:disabled {
+    opacity: 0.4;
+  }
+}
+
+.grid.options .option-state {
+  inline-size: 7.5rem;
+  white-space: nowrap;
+}
+
+.state {
+  margin-inline-start: 8px;
+
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  vertical-align: middle;
+}
+
+.state-on {
+  color: var(--ok);
+}
+
+/* The value, its mark and its buttons run on in one line, so an action stays beside what it changes. */
+.grid.options .option-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+}
+
+.grid.options .option-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.grid.options .option-text {
+  overflow-wrap: anywhere;
+}
+
+.grid.options .option-body > .staged-value {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+button.switch {
+  position: relative;
+
+  inline-size: 34px;
+  block-size: 20px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+
+  vertical-align: middle;
+
+  background: var(--input-bg);
+}
+
+button.switch .switch-thumb {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-start: 2px;
+
+  inline-size: 14px;
+  block-size: 14px;
+  border-radius: 50%;
+
+  background: var(--dim);
+
+  transition: translate 0.12s;
+}
+
+button.switch[aria-checked="true"],
+button.switch[aria-checked="true"]:hover:not(:disabled, [aria-disabled="true"]) {
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
+}
+
+button.switch[aria-checked="true"] .switch-thumb {
+  translate: 14px 0;
+  background: var(--accent-text);
+}
+
+button.switch[aria-disabled="true"] {
+  opacity: 0.55;
+}
+
+/* The one bar for what a dialog's change does to the nodes, joined to the footer. */
+.dialog .warning.consequence {
+  margin: 0;
+  border-inline-width: 0;
+  border-inline-start-width: 3px;
+  border-radius: 0;
+}
+
+/* A stored credential's own buttons stand under its line, not at the far end of the form. */
+fieldset.group > .actions:not(:has(.primary)) {
+  justify-content: flex-start;
+  margin-block-start: 8px;
 }

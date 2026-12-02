@@ -59,22 +59,16 @@ describe("a cluster's options", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await user.click(await screen.findByRole("button", { name: "Edit Headlamp" }));
-    let dialog = screen.getByRole("dialog", { name: "Edit Headlamp" });
-    const install = within(dialog).getByLabelText("Install Headlamp");
-    expect(install).toHaveFocus();
-    expect(within(dialog).getByRole("button", { name: "About Headlamp" })).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
-    await user.click(install);
-    await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const headlamp = await screen.findByRole("switch", { name: "Headlamp" });
+    expect(headlamp).not.toBeChecked();
+    await user.click(headlamp);
     await applyStaged(user);
     expect(calls.find((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
       variables: { headlamp: { enabled: true } },
     });
 
     await user.click(screen.getByRole("button", { name: "Edit monitoring" }));
-    dialog = screen.getByRole("dialog", { name: "Edit monitoring" });
+    let dialog = screen.getByRole("dialog", { name: "Edit monitoring" });
     await user.click(within(dialog).getByLabelText("Install monitoring"));
     await user.type(within(dialog).getByLabelText("Grafana host name"), "grafana.example.org");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
@@ -102,7 +96,7 @@ describe("a cluster's options", () => {
       variables: { podSecurity: { admission: "privileged", kyverno: "restricted" } },
     });
 
-    const istio = screen.getByRole("button", { name: "Turn on Istio" });
+    const istio = screen.getByRole("switch", { name: "Istio" });
     expect(istio.closest("tr")).toHaveTextContent("Off");
     await user.click(istio);
     await applyStaged(user);
@@ -166,9 +160,7 @@ describe("a cluster's options", () => {
     expect(box).not.toBeChecked();
     expect(box).toBeEnabled();
     expect(
-      within(dialog).getByText(
-        /Switching this on replaces every node, one at a time, and enforces the restricted level/u,
-      ),
+      within(dialog).getByText(/Replaces every node, one at a time, and enforces the restricted level/u),
     ).toBeVisible();
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await expect(within(dialog).findByText("40 pods checked")).resolves.toBeVisible();
@@ -425,7 +417,7 @@ describe("a cluster's options", () => {
     render(<App />);
 
     await expect(screen.findByRole("row", { name: /Logs/u })).resolves.toHaveTextContent(
-      "On, every node, 7 days, 10 GiB",
+      "OnEvery node, 7 days, 10 GiB",
     );
     await user.click(screen.getByRole("button", { name: "Edit logs" }));
     const dialog = screen.getByRole("dialog", { name: "Edit logs" });
@@ -501,7 +493,7 @@ describe("a cluster's options", () => {
     render(<App />);
 
     await expect(screen.findByRole("row", { name: /Headlamp/u })).resolves.toHaveTextContent(
-      /On, at headlamp\.example\.orgEdit$/u,
+      /OnAt headlamp\.example\.orgEdit$/u,
     );
     await user.click(screen.getByRole("button", { name: "Edit Headlamp" }));
     let dialog = screen.getByRole("dialog", { name: "Edit Headlamp" });
@@ -522,7 +514,7 @@ describe("a cluster's options", () => {
     });
     await waitFor(() =>
       expect(screen.getByRole("row", { name: /Headlamp/u })).toHaveTextContent(
-        "On, at headlamp.example.org, read-only for everyone",
+        "At headlamp.example.org, read-only for everyone",
       ),
     );
 

@@ -1530,12 +1530,15 @@ export function Dialog({
   onClose,
   onSubmit,
   children,
+  consequence,
   actions,
 }: {
   title: string;
   onClose: () => void;
   onSubmit?: () => void;
   children: ReactNode;
+  /** What the change does to the nodes, in one bar directly above the buttons. */
+  consequence?: ReactNode;
   actions: ReactNode;
 }): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
@@ -1580,6 +1583,7 @@ export function Dialog({
         }}
       >
         <div className="dialog-body">{children}</div>
+        {consequence !== undefined && <output className="warning consequence">{consequence}</output>}
         <div className="dialog-actions">{actions}</div>
       </form>
     </dialog>

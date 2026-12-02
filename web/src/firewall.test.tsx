@@ -240,9 +240,9 @@ describe("a cluster's firewall in its options", () => {
   });
 
   it.each([
-    { status: "True", says: "On, serving ports open. Inactive, datacenter firewall off" },
-    { status: "Unknown", says: "On, serving ports open. State unknown" },
-    { status: "False", says: "On, serving ports open" },
+    { status: "True", says: "Serving ports open. Inactive, datacenter firewall off" },
+    { status: "Unknown", says: "Serving ports open. State unknown" },
+    { status: "False", says: "Serving ports open" },
   ])("says what the controller found of it, $status", async ({ status, says }) => {
     window.history.replaceState(null, "", "/clusters/clusters/web/options");
     const found = {
@@ -254,7 +254,7 @@ describe("a cluster's firewall in its options", () => {
       "GET /api/clusters/clusters/web": { body: found },
     });
     render(<App />);
-    await expect(screen.findByRole("cell", { name: says })).resolves.toBeInTheDocument();
+    await expect(screen.findByText(says)).resolves.toBeInTheDocument();
   });
 
   it("switches off, which drops the groups", async () => {
@@ -269,9 +269,7 @@ describe("a cluster's firewall in its options", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await expect(
-      screen.findByRole("cell", { name: "On, serving ports open, security groups k8s" }),
-    ).resolves.toBeInTheDocument();
+    await expect(screen.findByText("Serving ports open, security groups k8s")).resolves.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit the firewall" }));
     const dialog = screen.getByRole("dialog", { name: "Edit firewall" });
     const save = within(dialog).getByRole("button", { name: "Add to plan" });
@@ -296,16 +294,11 @@ describe("a cluster's firewall in its options", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await user.click(await screen.findByRole("button", { name: "Edit the firewall" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit firewall" });
-    await user.click(within(dialog).getByRole("checkbox", { name: "Firewall" }));
-    expect(within(dialog).getByRole("checkbox", { name: "Serving ports open" })).toBeChecked();
-    await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await user.click(await screen.findByRole("switch", { name: "Firewall" }));
     await applyStaged(user);
     // The class defaults servingPorts to true, so the variable without it opens them.
     expect(calls.find((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
-      variables: { firewall: { enabled: true }, securityGroups: null },
+      variables: { firewall: { enabled: true } },
     });
   });
 
@@ -323,9 +316,7 @@ describe("a cluster's firewall in its options", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await expect(
-      screen.findByRole("cell", { name: "On, serving ports closed, security groups k8s" }),
-    ).resolves.toBeInTheDocument();
+    await expect(screen.findByText("Serving ports closed, security groups k8s")).resolves.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit the firewall" }));
     const dialog = screen.getByRole("dialog", { name: "Edit firewall" });
     const serving = within(dialog).getByRole("checkbox", { name: "Serving ports open" });

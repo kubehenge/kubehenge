@@ -121,7 +121,7 @@ describe("a cluster's Proxmox VE HA", () => {
   it("is switched off and on under Options", async () => {
     const sent = openOptions([rke2]);
     const user = userEvent.setup({ delay: null });
-    const ha = await screen.findByRole("button", { name: "Turn off Proxmox VE HA" });
+    const ha = await screen.findByRole("switch", { name: "Proxmox VE HA" });
     expect(ha.closest("tr")).toHaveTextContent("On");
     await user.click(ha);
     await applyStaged(user);

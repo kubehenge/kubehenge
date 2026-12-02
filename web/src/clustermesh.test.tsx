@@ -60,7 +60,7 @@ describe("a Cluster Mesh", () => {
     render(<App />);
 
     const row = await screen.findByRole("row", { name: /Cluster Mesh/u });
-    expect(row).toHaveTextContent("On, waiting for db");
+    expect(row).toHaveTextContent("Waiting for db");
     await user.click(screen.getByRole("button", { name: "Edit Cluster Mesh" }));
     const dialog = screen.getByRole("dialog", { name: "Edit Cluster Mesh" });
     await user.click(within(dialog).getByRole("button", { name: "About Cluster Mesh" }));
@@ -81,8 +81,8 @@ describe("a Cluster Mesh", () => {
   });
 
   it.each([
-    [[], "On, no peers"],
-    [[{ name: "db" }, { name: "api", refused: "it is off" }], "On, linked with db, waiting for api"],
+    [[], "OnNo peers"],
+    [[{ name: "db" }, { name: "api", refused: "it is off" }], "OnLinked with db, waiting for api"],
   ])("says in a line what a cluster is linked with", async (mesh, line) => {
     const on: Cluster = { ...cluster("clusters", "web", { cni: "cilium", clusterMesh: { enabled: true } }), mesh };
     window.history.replaceState(null, "", "/clusters/clusters/web/options");

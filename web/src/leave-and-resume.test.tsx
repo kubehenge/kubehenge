@@ -88,10 +88,7 @@ describe("a cluster page", () => {
     });
     const user = userEvent.setup({ delay: null });
     const first = render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Edit Headlamp" }));
-    const dialog = within(screen.getByRole("dialog", { name: "Edit Headlamp" }));
-    await user.click(dialog.getByLabelText("Install Headlamp"));
-    await user.click(dialog.getByRole("button", { name: "Add to plan" }));
+    await user.click(await screen.findByRole("switch", { name: "Headlamp" }));
     await screen.findByText("1 change in the plan");
     first.unmount();
 

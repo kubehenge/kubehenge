@@ -13,7 +13,11 @@ The shared pieces every page builds on. Words follow WRITING.md. Colours, spacin
 
 ## Content width
 
-`.frame` is the one centred column. `--page-width` (80rem) is its maximum, the same on every page and tab, and the shell wraps every page in it. A page never sets its own maximum width. Tables inside it cap their columns and give spare width to columns that carry facts.
+`.frame` is the one centred column. `--page-width` (100rem) is its maximum, the same on every page and tab, and the shell wraps every page in it. A page never sets its own maximum width. Tables inside it cap their columns and give spare width to columns that carry facts.
+
+## Options list
+
+A cluster's Options tab is a filter and a list of option groups beside one table. Each row is the option, its state (On, Off or the value), then what it is set to, with Edit. A setting that is on or off and needs no further input is a switch in its row, staged like any change and undone with Undo. A setting that is blocked shows disabled with its reason before any form. A dialog says what its change does to the nodes in one line above its buttons (`consequence` on `Dialog`).
 
 ## Card
 
