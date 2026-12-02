@@ -2433,6 +2433,11 @@ restarts_since() {
             # shellcheck disable=SC2310 # a node that cannot be read is said so, not fatal here.
             talos_read "${pressure_address}" /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io ||
                 echo "  cannot read it"
+            # Talos's OOM controller ends a container with exit 137 and no OOMKilled reason, and says
+            # so only in the node's kernel log: the cgroup of the pod it killed and when.
+            echo "the OOM controller's kills on ${m}:"
+            # shellcheck disable=SC2310 # diagnostics only: a failed read must not end the lane.
+            talos_api "${pressure_address}" dmesg 2>&1 | grep -E 'OOMController|OOM controller' | tail -n 10 || true
         else
             # shellcheck disable=SC2310 # a node that cannot be read is said so, not fatal here.
             on_machines "${m}" "grep -H . /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io" ||
