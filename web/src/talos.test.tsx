@@ -322,7 +322,8 @@ describe("talos clusters", () => {
     render(<App />);
     const upgrade = await screen.findByRole("button", { name: "Upgrade Talos" });
     await waitFor(() => expect(upgrade).toHaveAttribute("aria-disabled", "true"));
-    expect(upgrade).toHaveAttribute("data-reason", "No newer release");
+    // The reason shows on the row itself, so the button carries no second copy of it.
+    expect(upgrade).not.toHaveAttribute("data-reason");
     expect(upgrade.closest("tr")).toHaveTextContent("No newer release");
   });
 
