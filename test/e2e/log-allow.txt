@@ -143,3 +143,5 @@ appliance-upgrade | cluster:kube-system/rke2/calico-node | log: goroutine [0-9]+
 * | workload:kube-system/pod/helm-install-* | event: FailedKillPod: .*calico.*failed .delete. | upstream Calico cannot reach the API server while the node's control plane rolls, so the kubelet retries the pod's removal
 * | workload:kube-system/*/kube-scheduler | restart: restarted, last exit Error 1 | the scheduler starts before the API server serves its RBAC on a new control plane and exits once
 * | management:cert-manager/cert-manager/cert-manager-controller | log: .*re-queuing item due to error processing.*certificaterequests.cert-manager.io .* already exists | upstream cert-manager re-queues when its cache has not yet seen the CertificateRequest it created
+* | management:proxmox-infrastructure-system/capmox-controller-manager/manager | log: .*error reconciling VM.*vm not found | upstream capmox reconciles a machine whose VM is not yet listed or is already deleted and retries
+* | workload:kube-system/pod/kube* | event: FailedScheduling: 0/[0-9]+ nodes are available: .*NodeAffinity | a DaemonSet pod is pinned to a node that is being replaced and is not scheduled elsewhere
