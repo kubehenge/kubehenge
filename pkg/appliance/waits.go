@@ -8,8 +8,12 @@ import (
 	"strings"
 	"time"
 
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
 )
@@ -17,6 +21,13 @@ import (
 // waitsTimeout bounds the look at the management cluster after a failed run, which may find its
 // API server down.
 const waitsTimeout = 30 * time.Second
+
+// explainTimeout bounds the whole look after a failed run, and requestTimeout each request of it, so
+// that an API server that is down costs seconds.
+const (
+	explainTimeout = 20 * time.Second
+	requestTimeout = 5 * time.Second
+)
 
 // maxWaits is how many pods a failed run's log names, so that a cluster that does not start at all
 // does not bury the run's own lines.
@@ -28,39 +39,235 @@ const maxWaitMessage = 300
 // logTail is how many of a failed container's last log lines the run's log carries, and logBytes
 // the most read to find them.
 const (
-	logTail  = 20
+	logTail  = 50
 	logBytes = 64 << 10
 )
 
-// explainWaits adds to the job's log what keeps the management cluster's pods from running, after a
-// run that failed. Helm, waiting for a release, says only that its time ran out. The admin
-// kubeconfig is in the state once the cluster exists, also after a failed run, and stays in memory.
-// It returns the last line of the first failed container's log, which is the reason a hook gave
-// for failing, or "" where there is none.
+// explainWaits adds to the job's log why a run failed, after it did: what keeps the management
+// cluster's pods from running, the logs of its hook Jobs, the Cluster API providers that are not
+// ready, and the latest warnings. Helm, waiting for a release, says only that its time ran out. The
+// admin kubeconfig is in the state once the cluster exists, also after a failed run, and stays in
+// memory. It returns the reason a hook gave for failing, which names what it still waited for, or ""
+// where there is none. It reads and changes nothing.
 func (a *Appliance) explainWaits(ctx context.Context, j *Job, env []string) string {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), waitsTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), explainTimeout)
 	defer cancel()
+	const unanswered = "The management cluster's API does not answer, so the log has no more detail."
 	admin, err := a.output(ctx, env, "kubeconfig")
 	if err != nil {
+		j.Add(unanswered)
 		return ""
 	}
 	cfg, err := clientcmd.RESTConfigFromKubeConfig([]byte(admin))
 	if err != nil {
+		j.Add(unanswered)
 		return ""
 	}
+	cfg.Timeout = requestTimeout
 	kube, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
+		j.Add(unanswered)
 		return ""
 	}
-	waits, reason := waitingPods(ctx, kube)
-	if len(waits) == 0 {
+	dyn, err := dynamic.NewForConfig(cfg)
+	if err != nil {
+		j.Add(unanswered)
 		return ""
 	}
-	j.Add("What the management cluster's pods wait for:")
-	for _, w := range waits {
-		j.Add(w)
+	if _, err = kube.Discovery().ServerVersion(); err != nil {
+		j.Add(unanswered)
+		return ""
+	}
+	lines, reason := explainFailure(ctx, kube, dyn)
+	for _, l := range lines {
+		j.Add(l)
 	}
 	return reason
+}
+
+// explainFailure is the lines of the why section, and the reason: the last log line of the first
+// hook Job that failed, and the first provider that is not ready.
+func explainFailure(ctx context.Context, kube kubernetes.Interface, dyn dynamic.Interface) ([]string, string) {
+	var out []string
+	waits, _ := waitingPods(ctx, kube)
+	if len(waits) > 0 {
+		out = append(out, "What the management cluster's pods wait for:")
+		out = append(out, waits...)
+	}
+	jobs, jobReason, jobSpaces := hookJobs(ctx, kube)
+	if len(jobs) > 0 {
+		out = append(out, "The hook Jobs:")
+		out = append(out, jobs...)
+	}
+	providers, providerReason, providerSpaces := providersNotReady(ctx, dyn)
+	if len(providers) > 0 {
+		out = append(out, "The providers that are not ready:")
+		out = append(out, providers...)
+	}
+	if events := latestWarnings(ctx, kube, slices.Concat(jobSpaces, providerSpaces)); len(events) > 0 {
+		out = append(out, "The latest warnings:")
+		out = append(out, events...)
+	}
+	return out, strings.TrimSpace(jobReason + " " + providerReason)
+}
+
+// hookJobs says, for each Job that failed or still runs, the end of the log of its latest pod. The
+// reason is the last line of the first failed Job's log. The namespaces are those of the Jobs.
+func hookJobs(ctx context.Context, kube kubernetes.Interface) ([]string, string, []string) {
+	jobs, err := kube.BatchV1().Jobs("").List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, "", nil
+	}
+	var out, spaces []string
+	var reason string
+	for i := range jobs.Items {
+		job := &jobs.Items[i]
+		state := jobState(job)
+		if state == "" {
+			continue
+		}
+		if len(spaces) == maxWaits {
+			out = append(out, "and more")
+			break
+		}
+		spaces = append(spaces, job.Namespace)
+		out = append(out, "Job "+job.Namespace+"/"+job.Name+" "+state)
+		pods, err := kube.CoreV1().Pods(job.Namespace).List(ctx, metav1.ListOptions{LabelSelector: "job-name=" + job.Name})
+		if err != nil || len(pods.Items) == 0 {
+			continue
+		}
+		latest := slices.MaxFunc(pods.Items, func(x, y corev1.Pod) int { return x.CreationTimestamp.Compare(y.CreationTimestamp.Time) })
+		containers := slices.Concat(latest.Spec.InitContainers, latest.Spec.Containers)
+		for k := range containers {
+			name := containers[k].Name
+			lines := containerLog(ctx, kube, &latest, name)
+			for _, l := range lines {
+				out = append(out, "  "+name+": "+l)
+			}
+			if reason == "" && state == "failed" && len(lines) > 0 {
+				reason = strings.TrimPrefix(lines[len(lines)-1], "Error: ")
+			}
+		}
+	}
+	return out, reason, spaces
+}
+
+// jobState is "failed" or "runs" for a Job that has, and "" for one that is done or not started.
+func jobState(job *batchv1.Job) string {
+	for _, c := range job.Status.Conditions {
+		if c.Type == batchv1.JobFailed && c.Status == corev1.ConditionTrue {
+			return "failed"
+		}
+	}
+	if job.Status.Active > 0 {
+		return "runs"
+	}
+	return ""
+}
+
+// providerKinds are the Cluster API operator's provider objects.
+var providerKinds = []struct{ kind, resource string }{
+	{"CoreProvider", "coreproviders"},
+	{"BootstrapProvider", "bootstrapproviders"},
+	{"ControlPlaneProvider", "controlplaneproviders"},
+	{"InfrastructureProvider", "infrastructureproviders"},
+	{"IPAMProvider", "ipamproviders"},
+	{"AddonProvider", "addonproviders"},
+}
+
+// providersNotReady says, for each provider object that is not Ready, its name, version and the
+// messages of its conditions that are not true. The reason is the first provider's line.
+func providersNotReady(ctx context.Context, dyn dynamic.Interface) ([]string, string, []string) {
+	var out, spaces []string
+	var reason string
+	for _, k := range providerKinds {
+		gvr := schema.GroupVersionResource{Group: "operator.cluster.x-k8s.io", Version: "v1alpha2", Resource: k.resource}
+		list, err := dyn.Resource(gvr).Namespace("").List(ctx, metav1.ListOptions{})
+		if err != nil {
+			continue
+		}
+		for i := range list.Items {
+			p := &list.Items[i]
+			say, ready := providerSay(p)
+			if ready {
+				continue
+			}
+			if len(out) == maxWaits {
+				return append(out, "and more"), reason, spaces
+			}
+			line := k.kind + " " + p.GetNamespace() + "/" + p.GetName() + say
+			out = append(out, line)
+			spaces = append(spaces, p.GetNamespace())
+			if reason == "" {
+				reason = line
+			}
+		}
+	}
+	return out, reason, spaces
+}
+
+// providerSay is the version and the conditions that are not true of a provider object, and whether
+// it is Ready.
+func providerSay(p *unstructured.Unstructured) (string, bool) {
+	version, _, _ := unstructured.NestedString(p.Object, "spec", "version")
+	conditions, _, _ := unstructured.NestedSlice(p.Object, "status", "conditions")
+	var say []string
+	ready := false
+	for _, c := range conditions {
+		m, ok := c.(map[string]any)
+		if !ok {
+			continue
+		}
+		typ, _, _ := unstructured.NestedString(m, "type")
+		status, _, _ := unstructured.NestedString(m, "status")
+		message, _, _ := unstructured.NestedString(m, "message")
+		if typ == "Ready" && status == "True" {
+			ready = true
+		}
+		if status == "True" {
+			continue
+		}
+		s := typ + " is " + status
+		if message != "" {
+			s += " (" + short(message) + ")"
+		}
+		say = append(say, s)
+	}
+	return " " + version + ": " + strings.Join(say, "; "), ready
+}
+
+// latestWarnings is the last Warning events of the namespaces, oldest first.
+func latestWarnings(ctx context.Context, kube kubernetes.Interface, spaces []string) []string {
+	var events []corev1.Event
+	for _, ns := range slices.Compact(slices.Sorted(slices.Values(spaces))) {
+		list, err := kube.CoreV1().Events(ns).List(ctx, metav1.ListOptions{FieldSelector: "type=Warning"})
+		if err != nil {
+			continue
+		}
+		for i := range list.Items {
+			if list.Items[i].Type == corev1.EventTypeWarning {
+				events = append(events, list.Items[i])
+			}
+		}
+	}
+	slices.SortStableFunc(events, func(x, y corev1.Event) int { return eventTime(&x).Compare(eventTime(&y)) })
+	events = events[max(0, len(events)-maxWaits):]
+	out := make([]string, 0, len(events))
+	for i := range events {
+		e := &events[i]
+		out = append(out, fmt.Sprintf("%s/%s %s: %s", e.Namespace, e.InvolvedObject.Name, e.Reason, short(e.Message)))
+	}
+	return out
+}
+
+func eventTime(e *corev1.Event) time.Time {
+	if !e.LastTimestamp.IsZero() {
+		return e.LastTimestamp.Time
+	}
+	if !e.EventTime.IsZero() {
+		return e.EventTime.Time
+	}
+	return e.CreationTimestamp.Time
 }
 
 // waitingPods says, one line per pod, why pods of the cluster do not run or are not ready, and under
@@ -86,19 +293,36 @@ func waitingPods(ctx context.Context, kube kubernetes.Interface) ([]string, stri
 		}
 		named++
 		out = append(out, "Pod "+p.Namespace+"/"+p.Name+" "+why)
-		statuses := slices.Concat(p.Status.InitContainerStatuses, p.Status.ContainerStatuses)
-		for j := range statuses {
-			c := &statuses[j]
-			if t := c.State.Terminated; t == nil || t.ExitCode == 0 {
-				continue
-			}
-			lines := containerLog(ctx, kube, p, c.Name)
-			for _, l := range lines {
-				out = append(out, "  "+c.Name+": "+l)
-			}
-			if reason == "" && len(lines) > 0 {
-				reason = strings.TrimPrefix(lines[len(lines)-1], "Error: ")
-			}
+		// A Job's pod is read with its Job.
+		if _, ok := p.Labels["job-name"]; ok {
+			continue
+		}
+		logs, last := failedLogs(ctx, kube, p)
+		out = append(out, logs...)
+		if reason == "" {
+			reason = last
+		}
+	}
+	return out, reason
+}
+
+// failedLogs is the lines under a pod of the end of the log of each container that exited non-zero,
+// and the last line of the first.
+func failedLogs(ctx context.Context, kube kubernetes.Interface, p *corev1.Pod) ([]string, string) {
+	var out []string
+	var reason string
+	statuses := slices.Concat(p.Status.InitContainerStatuses, p.Status.ContainerStatuses)
+	for i := range statuses {
+		c := &statuses[i]
+		if t := c.State.Terminated; t == nil || t.ExitCode == 0 {
+			continue
+		}
+		lines := containerLog(ctx, kube, p, c.Name)
+		for _, l := range lines {
+			out = append(out, "  "+c.Name+": "+l)
+		}
+		if reason == "" && len(lines) > 0 {
+			reason = strings.TrimPrefix(lines[len(lines)-1], "Error: ")
 		}
 	}
 	return out, reason
