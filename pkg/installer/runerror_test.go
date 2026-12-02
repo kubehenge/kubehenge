@@ -24,4 +24,15 @@ func TestLogRunError(t *testing.T) {
 	logRunError(&fakeExecForLog{}, errors.New("x"))
 }
 
+// The run notes why it gave up in the log, which the removal of the container then follows.
+func TestRunnerLogsGivingUp(t *testing.T) {
+	t.Parallel()
+	var log bytes.Buffer
+	r := &Runner{Exec: &OSExec{Log: &log}}
+	r.logGaveUp("start", errors.New("container 100 did not start"))
+	if got := log.String(); got != "gave up at step start: container 100 did not start\n" {
+		t.Fatalf("log %q", got)
+	}
+}
+
 type fakeExecForLog struct{ Exec }
