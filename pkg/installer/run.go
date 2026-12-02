@@ -328,27 +328,6 @@ func (r *Runner) Protect(ctx context.Context) error {
 	return nil
 }
 
-// logGaveUp writes into the install log why the run stopped at a step. It comes before any removal
-// of the container, so the log reads as cause, then cleanup.
-func (r *Runner) logGaveUp(step string, err error) {
-	if oe, ok := r.Exec.(*OSExec); ok {
-		oe.logf("gave up at step %s: %v\n", step, err)
-	}
-}
-
-// journalTail is the end of the interface service's journal, for a run that is about to remove
-// its container. It is empty before the software is installed, and when the container does not answer.
-func (r *Runner) journalTail(ctx context.Context) string {
-	r.mu.Lock()
-	ok := r.created && r.done["install"]
-	r.mu.Unlock()
-	if !ok {
-		return ""
-	}
-	out, _ := r.inCT(ctx, "journalctl", "-u", "kubehenge", "--no-pager", "-n", "50")
-	return strings.TrimSpace(out)
-}
-
 // Made reports whether the run holds a container of its own that Cleanup would remove.
 func (r *Runner) Made() bool {
 	r.mu.Lock()
@@ -476,6 +455,27 @@ func (r *Runner) Cleanup(ctx context.Context) {
 	for _, s := range []string{"create", "start", "address", "network", "certificate", "install", "service", "updates", "entry"} {
 		delete(r.done, s)
 	}
+}
+
+// logGaveUp writes into the install log why the run stopped at a step. It comes before any removal
+// of the container, so the log reads as cause, then cleanup.
+func (r *Runner) logGaveUp(step string, err error) {
+	if oe, ok := r.Exec.(*OSExec); ok {
+		oe.logf("gave up at step %s: %v\n", step, err)
+	}
+}
+
+// journalTail is the end of the interface service's journal, for a run that is about to remove
+// its container. It is empty before the software is installed, and when the container does not answer.
+func (r *Runner) journalTail(ctx context.Context) string {
+	r.mu.Lock()
+	ok := r.created && r.done["install"]
+	r.mu.Unlock()
+	if !ok {
+		return ""
+	}
+	out, _ := r.inCT(ctx, "journalctl", "-u", "kubehenge", "--no-pager", "-n", "50")
+	return strings.TrimSpace(out)
 }
 
 // unprotectedText is Left with mu held.
