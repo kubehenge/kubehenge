@@ -56,6 +56,8 @@ type fakeAccounts struct {
 	applianceLookups int
 	renewals         int
 	tokenChecks      int
+	// apiTokens are the users' own tokens, by user ID.
+	apiTokens map[string][]pve.APIToken
 	// tokenGrants are the privileges of tokens with privilege separation, by token ID and path.
 	// Such a token holds only what its user holds as well. revoked are the token IDs Proxmox VE no
 	// longer takes.

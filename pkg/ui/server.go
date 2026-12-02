@@ -46,6 +46,7 @@ type Accounts interface {
 	VMIDPool
 	Removals
 	Upgraders
+	APITokens
 }
 
 // VMIDPool is the range Proxmox VE offers new VMs IDs from, and the IDs in use.
@@ -289,6 +290,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/session", s.signedIn(s.whoAmI))
 	mux.HandleFunc("DELETE /api/session", s.signedIn(s.signOut))
 
+	mux.HandleFunc("GET /api/tokens", s.signedIn(s.apiTokens))
+	mux.HandleFunc("POST /api/tokens", s.signedIn(s.createAPIToken))
+	mux.HandleFunc("DELETE /api/tokens/{name}", s.signedIn(s.deleteAPIToken))
 	mux.HandleFunc("GET /api/proxmox/storages", s.signedIn(s.storages))
 	mux.HandleFunc("GET /api/proxmox/nodes", s.signedIn(s.nodes))
 	mux.HandleFunc("GET /api/proxmox/nodes/{node}/bridges", s.signedIn(s.bridges))

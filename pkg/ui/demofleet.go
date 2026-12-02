@@ -1327,6 +1327,16 @@ func (*demoAccounts) Renew(_ context.Context, t *pve.Ticket) (*pve.Ticket, error
 	return demoTicket(t.Username), nil
 }
 
+func (*demoAccounts) ListTokens(context.Context, *pve.Ticket, string) ([]pve.APIToken, error) {
+	return nil, nil
+}
+
+func (*demoAccounts) CreateToken(context.Context, *pve.Ticket, string, string, string, int64, bool) (string, string, error) {
+	return "", "", errDemo
+}
+
+func (*demoAccounts) DeleteToken(context.Context, *pve.Ticket, string, string) error { return errDemo }
+
 func (*demoAccounts) Realms(context.Context) ([]pve.Realm, error) {
 	return []pve.Realm{{Realm: "pve", Type: "pve", Comment: "Proxmox VE authentication server", Default: true}}, nil
 }

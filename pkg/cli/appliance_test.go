@@ -84,6 +84,15 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 	mux.HandleFunc("GET /api/clusters", f.signedIn(func(w http.ResponseWriter, _ *http.Request) {
 		answer(w, http.StatusOK, `{"clusters":[]}`)
 	}))
+	mux.HandleFunc("GET /api/tokens", f.signedIn(func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, http.StatusOK, `{"user":"dev@pve","tokens":[{"name":"ci","comment":"pipeline","expires":"2027-12-02T10:00:00Z","privsep":true},{"name":"all","privsep":false}]}`)
+	}))
+	mux.HandleFunc("POST /api/tokens", f.signedIn(func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, http.StatusCreated, `{"id":"dev@pve!ci","secret":"0f1e2d3c","privsep":true}`)
+	}))
+	mux.HandleFunc("DELETE /api/tokens/{name}", f.signedIn(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
 	mux.HandleFunc("GET /api/appliance/upgrades", f.admin(func(w http.ResponseWriter, _ *http.Request) {
 		answer(w, http.StatusOK, `{"version":"0.1.0","available":["0.2.0"],"status":{"state":"failed","from":"0.1.0","to":"0.2.0",
 			"time":"2027-03-01T12:00:00Z","rolledBack":true,
