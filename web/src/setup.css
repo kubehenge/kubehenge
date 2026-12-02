@@ -236,3 +236,44 @@
   margin-block-start: 3px;
   line-height: 1.4;
 }
+
+/* A review row that keeps its default reads quieter than the ones chosen. */
+.wizard.setup .summary .kept {
+  color: var(--dim);
+}
+
+.toolbar h2 + button {
+  margin-inline-start: auto;
+}
+
+.target-list {
+  display: grid;
+  gap: 6px;
+
+  margin: 0 0 10px;
+  padding: 0;
+
+  list-style: none;
+}
+
+.target-list li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.target-list li > span {
+  flex: 1;
+}
+
+.row-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* Nodes sit side by side, so a single node or a few take one line. */
+.wizard.setup .node-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+}

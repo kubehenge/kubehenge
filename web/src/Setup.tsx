@@ -1,4 +1,15 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  type Dispatch,
+  type SetStateAction,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+} from "react";
 
 import { api, bridgesOf, dnsOf, timeZoneOf } from "./api";
 import { BackupTargets, cleanTargets, targetProblems, targetSummary } from "./BackupTargets";
@@ -1740,25 +1751,30 @@ function ReviewSettings({
       rows.map(([k, v]): [string, ReactNode] => [`${group}/${k}`, v]),
     ),
   );
-  const chosen: [string, [string, ReactNode][]][] = [];
-  const unchanged: [string, [string, ReactNode][]][] = [];
-  for (const [group, listed] of summaryGroups(s, undefined)) {
-    const rows = listed.map(([k, v]): [string, ReactNode] => {
+  const groups = summaryGroups(s, undefined).map(([group, listed]) => ({
+    group,
+    rows: listed.map(([k, v]) => {
       const found = chosenRanges(k, ranges);
-      return v === "Automatic" && found !== "" ? [k, found] : [k, v];
-    });
-    const own = (changed: boolean): [string, ReactNode][] =>
-      rows.filter(([k, v]) => (v !== defaults.get(`${group}/${k}`)) === changed);
-    chosen.push([group, own(true)]);
-    unchanged.push([group, own(false)]);
-  }
+      const shown = v === "Automatic" && found !== "" ? found : v;
+      return { k, shown, kept: v === defaults.get(`${group}/${k}`) };
+    }),
+  }));
   return (
     <>
-      <SummaryGroups groups={chosen.filter(([, rows]) => rows.length > 0)} />
-      <details className="detail settings-fold" open>
-        <summary>Defaults</summary>
-        <SummaryGroups groups={unchanged.filter(([, rows]) => rows.length > 0)} />
-      </details>
+      {groups.map(({ group, rows }) => (
+        <Fragment key={group}>
+          <h4>{group}</h4>
+          <dl className="summary">
+            {rows.map(({ k, shown, kept }) => (
+              <Fragment key={k}>
+                <dt className={kept ? "kept" : undefined}>{k}</dt>
+                <dd className={kept ? "kept" : undefined}>{shown}</dd>
+              </Fragment>
+            ))}
+          </dl>
+        </Fragment>
+      ))}
+      <p className="hint">Greyed rows keep their default.</p>
     </>
   );
 }
@@ -2928,21 +2944,9 @@ function refreshZoneProblem(f: SetupForm, nodeZone: string, status: SetupStatus)
   return known ? {} : { refreshTimeZone: "Choose a time zone from the list." };
 }
 
-// Restore belongs to the first step of a first run, before anything has been saved.
-function RestoreOffer({
-  stepped,
-  step,
-  status,
-  onImported,
-}: {
-  stepped: boolean;
-  step: SetupStep;
-  status: SetupStatus;
-  onImported: () => void;
-}): ReactNode {
-  return stepped && step === "Placement" && status.settings === undefined ? (
-    <ImportBox onImported={onImported} />
-  ) : null;
+// Restore is offered in the panel's head of a first run, while nothing has been saved.
+function RestoreOffer({ status, onImported }: { status: SetupStatus; onImported: () => void }): ReactNode {
+  return status.settings === undefined ? <ImportBox onImported={onImported} /> : null;
 }
 
 function SetupWizard({
@@ -2981,6 +2985,7 @@ function SetupWizard({
     setForm((f) => ({ ...f, [k]: v }));
     touch(k);
   };
+  useSuggestedVMIDRange(stepped, setForm);
   const wizardRef = useRef<HTMLFormElement>(null);
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const stepsRef = useRef<HTMLElement>(null);
@@ -3205,115 +3210,112 @@ function SetupWizard({
   });
 
   return (
-    <>
-      <section className="panel" aria-labelledby={headingId}>
-        {/* On the Administration page it is one section among others, headed as they are. */}
-        {!manage && (
-          <div className="toolbar">
-            <h2 id={headingId}>Set up Kubehenge</h2>
-          </div>
+    <section className="panel" aria-labelledby={headingId}>
+      {/* On the Administration page it is one section among others, headed as they are. */}
+      {!manage && (
+        <div className="toolbar">
+          <h2 id={headingId}>Set up Kubehenge</h2>
+          <RestoreOffer status={status} onImported={onStarted} />
+        </div>
+      )}
+      {/* A form, so that password managers offer to keep the new passphrase. */}
+      <form
+        className={manage ? "box setup-manage" : "wizard setup"}
+        ref={wizardRef}
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        {manage && <h3 id={headingId}>Management cluster</h3>}
+        <LastRun status={status} manage={manage} onTakenOver={onStarted} />
+        {stepped ? (
+          <>
+            <StepBar
+              steps={setupSteps}
+              navRef={stepsRef}
+              states={stepStates(setupSteps, index, { seen: attempted, in: problemsIn })}
+              locked={lockedSteps(setupSteps, index, problemsIn)}
+              onGo={(i) => setStep(stepAt(setupSteps, i, step))}
+            />
+            <h3 ref={stepHeadingRef} tabIndex={-1} className="visually-hidden">
+              {step}
+            </h3>
+            <FindingsAt review={review} inline />
+            {fields[step]}
+          </>
+        ) : (
+          <>
+            {setupSteps.map((s) => (
+              <section key={s} id={sectionId(headingId, s)} className="setup-section" aria-label={s}>
+                <h4>{s}</h4>
+                {fields[s]}
+              </section>
+            ))}
+          </>
         )}
-        {/* A form, so that password managers offer to keep the new passphrase. */}
-        <form
-          className={manage ? "box setup-manage" : "wizard setup"}
-          ref={wizardRef}
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            submit();
+        <FindingsAt review={review} inline={false} />
+        <ErrorBox message={error} focus />
+        {blocked && (
+          <p id={blockedId} className="hint">
+            Fix the errors above to {manage ? "apply" : "create"}.
+          </p>
+        )}
+        <div className={stepped ? "actions" : "actions actions-sticky"}>
+          {onCancel && (
+            <button type="button" onClick={() => discard.ask(onCancel)}>
+              Cancel
+            </button>
+          )}
+          {previous !== undefined && (
+            <button type="button" onClick={() => setStep(previous)}>
+              Back
+            </button>
+          )}
+          <SetupSubmit
+            manage={manage}
+            busy={busy}
+            blocked={blocked}
+            blockedId={blockedId}
+            problem={applyProblem}
+            label={submitLabel(manage, following === undefined)}
+          />
+        </div>
+      </form>
+      <EtcdRestoreConfirm
+        open={askingRestore}
+        onClose={() => setAskingRestore(false)}
+        onConfirm={() => {
+          set("etcdRestore", true);
+          setAskingRestore(false);
+        }}
+      />
+      <DiscardDialog discard={discard} title="Discard changes" />
+      {confirming && (
+        <Dialog
+          title="Apply management cluster"
+          onClose={() => setConfirming(false)}
+          onSubmit={() => {
+            setConfirming(false);
+            void start();
           }}
-        >
-          {manage && <h3 id={headingId}>Management cluster</h3>}
-          <LastRun status={status} manage={manage} onTakenOver={onStarted} />
-          {stepped ? (
+          actions={
             <>
-              <StepBar
-                steps={setupSteps}
-                navRef={stepsRef}
-                states={stepStates(setupSteps, index, { seen: attempted, in: problemsIn })}
-                locked={lockedSteps(setupSteps, index, problemsIn)}
-                onGo={(i) => setStep(stepAt(setupSteps, i, step))}
-              />
-              <h3 ref={stepHeadingRef} tabIndex={-1} className="visually-hidden">
-                {step}
-              </h3>
-              <FindingsAt review={review} inline />
-              {fields[step]}
-            </>
-          ) : (
-            <>
-              {setupSteps.map((s) => (
-                <section key={s} id={sectionId(headingId, s)} className="setup-section" aria-label={s}>
-                  <h4>{s}</h4>
-                  {fields[s]}
-                </section>
-              ))}
-            </>
-          )}
-          <FindingsAt review={review} inline={false} />
-          <ErrorBox message={error} focus />
-          {blocked && (
-            <p id={blockedId} className="hint">
-              Fix the errors above to {manage ? "apply" : "create"}.
-            </p>
-          )}
-          <div className={stepped ? "actions" : "actions actions-sticky"}>
-            {onCancel && (
-              <button type="button" onClick={() => discard.ask(onCancel)}>
+              <button type="button" onClick={() => setConfirming(false)}>
                 Cancel
               </button>
-            )}
-            {previous !== undefined && (
-              <button type="button" onClick={() => setStep(previous)}>
-                Back
+              <button type="submit" className="primary">
+                Apply
               </button>
-            )}
-            <SetupSubmit
-              manage={manage}
-              busy={busy}
-              blocked={blocked}
-              blockedId={blockedId}
-              problem={applyProblem}
-              label={submitLabel(manage, following === undefined)}
-            />
-          </div>
-        </form>
-        <EtcdRestoreConfirm
-          open={askingRestore}
-          onClose={() => setAskingRestore(false)}
-          onConfirm={() => {
-            set("etcdRestore", true);
-            setAskingRestore(false);
-          }}
-        />
-        <DiscardDialog discard={discard} title="Discard changes" />
-        {confirming && (
-          <Dialog
-            title="Apply management cluster"
-            onClose={() => setConfirming(false)}
-            onSubmit={() => {
-              setConfirming(false);
-              void start();
-            }}
-            actions={
-              <>
-                <button type="button" onClick={() => setConfirming(false)}>
-                  Cancel
-                </button>
-                <button type="submit" className="primary">
-                  Apply
-                </button>
-              </>
-            }
-          >
-            <p>Applies the settings and brings the management cluster to them. Clusters keep running.</p>
-            <p className="muted">Takes 10 to 20 minutes.</p>
-          </Dialog>
-        )}
-      </section>
-      {/* Only the first step offers it, and only while nothing is saved. */}
-      <RestoreOffer stepped={stepped} step={step} status={status} onImported={onStarted} />
-    </>
+            </>
+          }
+        >
+          <p>Applies the settings and brings the management cluster to them. Clusters keep running.</p>
+          <p className="muted">Takes 10 to 20 minutes.</p>
+        </Dialog>
+      )}
+    </section>
   );
 }
 
@@ -3740,6 +3742,30 @@ type Suggested =
   | "refreshGateway"
   | "refreshDNS";
 
+// useSuggestedVMIDRange offers a first run a block of VM IDs that no guest holds, since empty means
+// no range, and clusters' VMs then take IDs among everyone else's. The block is an editable default.
+function useSuggestedVMIDRange(on: boolean, setForm: Dispatch<SetStateAction<SetupForm>>): void {
+  useEffect(() => {
+    let current = on;
+    async function ask(): Promise<void> {
+      try {
+        const { range } = await api.vmIDRangeSuggestion();
+        if (current && range !== undefined) {
+          setForm((f) => (f.vmIDRange === "" ? { ...f, vmIDRange: range } : f));
+        }
+      } catch {
+        // No range is offered, and the field stays empty.
+      }
+    }
+    if (on) {
+      void ask();
+    }
+    return () => {
+      current = false;
+    };
+  }, [on, setForm]);
+}
+
 // withFreeAddresses fills what was not typed from what Proxmox VE and the earlier answers offer: the
 // node addresses, the API address and the template build's address from those found free on the
 // gateway's network, the build's gateway and DNS servers from the network's, and the time zone, the
@@ -3942,7 +3968,7 @@ function setupFields({
   return {
     Placement: (
       <>
-        <fieldset className="group">
+        <fieldset className="group node-row">
           <legend>Proxmox VE nodes</legend>
           {nodes.map((n) => (
             <label key={n.node} className="check" title={nodeFault(n.node, n.fault)}>

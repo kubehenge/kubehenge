@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type JSX } from "react";
+import { useRef, useState, type JSX } from "react";
 
 import { adminPath } from "./admin-views";
 import { api } from "./api";
@@ -167,30 +167,24 @@ function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element {
   );
 }
 
-/** ImportBox is the appliance's setup offering to restore from an export. */
+/** ImportBox is the appliance's setup offering to restore from an export, as a button for the panel's head. */
 export function ImportBox({ onImported }: { onImported: () => void }): JSX.Element {
   const [open, setOpen] = useState(false);
-  const headingId = useId();
   return (
-    <section className="panel setup-import" aria-labelledby={headingId}>
-      <div className="box">
-        <h3 id={headingId}>Restore from an export</h3>
-        <div className="actions">
-          <button type="button" onClick={() => setOpen(true)}>
-            Restore…
-          </button>
-        </div>
-        {open && (
-          <ImportDialog
-            onClose={() => setOpen(false)}
-            onImported={() => {
-              setOpen(false);
-              onImported();
-            }}
-          />
-        )}
-      </div>
-    </section>
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Restore export…
+      </button>
+      {open && (
+        <ImportDialog
+          onClose={() => setOpen(false)}
+          onImported={() => {
+            setOpen(false);
+            onImported();
+          }}
+        />
+      )}
+    </>
   );
 }
 
