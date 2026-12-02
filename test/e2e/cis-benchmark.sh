@@ -124,6 +124,21 @@ spec:
 EOF
 }
 
+# cis_job_done <job>: whether the Job completed. A Job that failed ends the lane at once, with its
+# pods' status and events, instead of leaving the wait to run out.
+cis_job_done() {
+    wl -n e2e-cis get "job/$1" -o json |
+        jq -e 'any(.status.conditions[]?; .type == "Complete" and .status == "True")' > /dev/null && return 0
+    if wl -n e2e-cis get "job/$1" -o json |
+        jq -e 'any(.status.conditions[]?; .type == "Failed" and .status == "True")' > /dev/null; then
+        wl -n e2e-cis get pods -l "job-name=$1" -o wide >&2 || true
+        wl -n e2e-cis describe pods -l "job-name=$1" >&2 || true
+        wl -n e2e-cis get events --sort-by=.lastTimestamp >&2 || true
+        fail "kube-bench's job $1 failed"
+    fi
+    return 1
+}
+
 cis_benchmark() {
     new_namespace wl e2e-cis
     # kube-bench reads the host's processes and files, which only Pod Security's privileged level allows.
@@ -144,10 +159,7 @@ cis_benchmark() {
     wl apply -f "${work}/cis-control-plane.yaml" -f "${work}/cis-worker.yaml"
     exceptions=$(cis_exceptions)
     for job in cis-control-plane cis-worker; do
-        if ! wl -n e2e-cis wait --for=condition=Complete "job/${job}" --timeout=10m; then
-            wl -n e2e-cis logs "job/${job}" >&2
-            fail "kube-bench did not finish on the ${job#cis-}"
-        fi
+        until_true 600 "kube-bench's ${job} job complete" cis_job_done "${job}"
         # kube-bench writes its report as one JSON line, its own log lines beside it.
         wl -n e2e-cis logs "job/${job}" | grep '^{' > "${work}/${job}.json" ||
             fail "kube-bench reported nothing on the ${job#cis-}"
