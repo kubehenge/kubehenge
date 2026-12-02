@@ -33,7 +33,7 @@ func newTemplateCommand(conn *pve.Config) *cobra.Command {
 		Long: `Manage the VM templates clusters are cloned from.
 
 Signed in with "kubehenge login", every command but one goes through the interface, as its pages
-do, so its rights and checks apply and no token or kubeconfig is needed. Without a login, or with a
+do, so its rights and checks apply and no token or kubeconfig is needed. If you are not signed in, or with a
 flag the interface has no counterpart for (named in each command's help), a command reaches the
 Proxmox VE API with a token from --token-file or KUBEHENGE_PROXMOX_TOKEN, written as
 user@realm!name=secret, and reads the management cluster from KUBECONFIG. Use that where the
@@ -500,7 +500,7 @@ func refuseNetwork(cmd *cobra.Command, d templates.Distribution, nodeOS template
 	}
 	for _, name := range []string{"bridge", "vlan", "build-address", "build-gateway", "build-dns"} {
 		if cmd.Flags().Changed(name) {
-			return fmt.Errorf("--%s sets the network of a build, and a %s template on %s builds with no network: the runner downloads what it needs and attaches it as a medium. Only Talos builds use a network", name, d, nodeOS.Family)
+			return fmt.Errorf("--%s applies to Talos builds only. A %s template on %s builds with no network.", name, d, nodeOS.Family)
 		}
 	}
 	return nil

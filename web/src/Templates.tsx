@@ -328,8 +328,8 @@ function AutomaticBuilds({
         <dd>
           After {refresh.soakHours} h, in each cluster's upgrade window{" "}
           <Info about="rollout">
-            A build reaches a cluster once it has stood {refresh.soakHours} h, in its upgrade window. One with an older
-            kernel than the previous build is skipped.
+            A build reaches a cluster after {refresh.soakHours} h, in its upgrade window. One with an older kernel than
+            the previous build is skipped.
           </Info>
         </dd>
         <dt>Kept</dt>

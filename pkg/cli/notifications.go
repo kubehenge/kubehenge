@@ -146,7 +146,7 @@ optionally --token-file. Email takes --server, --from and --to, and optionally -
 func (o *applianceOptions) notificationDeleteCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "delete TARGET",
-		Short: "Remove a notification target",
+		Short: "Delete a notification target",
 		Args:  targetArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			purpose, err := targetPurpose(args[0])
@@ -157,7 +157,7 @@ func (o *applianceOptions) notificationDeleteCommand() *cobra.Command {
 				if _, err := s.call(ctx, http.MethodDelete, "/api/credentials/"+purpose, nil, nil); err != nil {
 					return err
 				}
-				return say(cmd, notificationTargets[purpose]+" is removed")
+				return say(cmd, notificationTargets[purpose]+" is deleted")
 			})
 		},
 	}

@@ -28,16 +28,16 @@ func directOf(cmd *cobra.Command) directWay { return directWay(cmd.Annotations[d
 
 func (d directWay) noToken() string {
 	if d == "" {
-		return "not signed in and no Proxmox VE API token: run kubehenge login URL, or give a token, user@realm!name=secret, in --token-file or KUBEHENGE_PROXMOX_TOKEN"
+		return "Not signed in. Run kubehenge login URL, or give a Proxmox VE API token in --token-file or KUBEHENGE_PROXMOX_TOKEN."
 	}
-	return "--" + string(d) + " takes the direct way even when signed in, and that needs a Proxmox VE API token: give one, user@realm!name=secret, in --token-file or KUBEHENGE_PROXMOX_TOKEN, or leave out --" + string(d) + " to go through the interface"
+	return "--" + string(d) + " needs a Proxmox VE API token. Give one in --token-file or KUBEHENGE_PROXMOX_TOKEN, or leave out --" + string(d) + "."
 }
 
 func (d directWay) noKubeconfig() string {
 	if d == "" {
-		return "not signed in and no kubeconfig for the management cluster: run kubehenge login URL, or set KUBECONFIG to its file, then run this again"
+		return "Not signed in. Run kubehenge login URL, or set KUBECONFIG to the management cluster's kubeconfig."
 	}
-	return "--" + string(d) + " takes the direct way even when signed in, and that needs a kubeconfig for the management cluster: set KUBECONFIG to its file, or leave out --" + string(d) + " to go through the interface"
+	return "--" + string(d) + " needs a kubeconfig. Set KUBECONFIG to the management cluster's kubeconfig, or leave out --" + string(d) + "."
 }
 
 // viaLogin returns the client for the login on file when the command is to go through the

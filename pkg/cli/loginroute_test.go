@@ -180,7 +180,7 @@ func TestTemplateAndReleaseCommandsWithoutALoginNameIt(t *testing.T) {
 		root.SetErr(io.Discard)
 		root.SetArgs(args)
 		err := Execute(loggedIn(t, "", ""), root)
-		if err == nil || !strings.HasPrefix(err.Error(), "not signed in") || !strings.Contains(err.Error(), "kubehenge login") {
+		if err == nil || !strings.HasPrefix(err.Error(), "Not signed in") || !strings.Contains(err.Error(), "kubehenge login") {
 			t.Errorf("%v gave %v, want an error naming kubehenge login", args, err)
 		}
 	}
@@ -194,7 +194,7 @@ func TestADirectFlagWhileSignedInIsNamedWhenTheDirectWayHasNoToken(t *testing.T)
 	_, url, _ := newLoginRecorder(t)
 	for args, flag := range map[string]string{"template list --pool other": "--pool", "release unpin v1.36.6+rke2r1 --namespace other": "--namespace"} {
 		_, err := runSignedIn(t, url, strings.Fields(args)...)
-		if err == nil || !strings.HasPrefix(err.Error(), flag+" takes the direct way even when signed in") || strings.Contains(err.Error(), "run kubehenge login") {
+		if err == nil || !strings.HasPrefix(err.Error(), flag+" needs a ") || strings.Contains(err.Error(), "run kubehenge login") {
 			t.Errorf("%s gave %v", args, err)
 		}
 	}

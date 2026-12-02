@@ -107,11 +107,11 @@ func printSettings(cmd *cobra.Command, s *appliance.Settings) error {
 			{"etcd restores", on(s.EtcdRestore)},
 			{"Headlamp sign-in", on(s.HeadlampSignIn)},
 			{"Headlamp actions", on(s.HeadlampActions)},
-			{"Offer HA rules", on(s.OfferHARules)},
-			{"Datastore allocation", on(s.ClusterDatastoreAllocate)},
-			{"Cluster Sys.Audit", onByDefault(s.ClusterSysAudit)},
-			{"Node boot logs", onByDefault(s.NodeBootLogs)},
-			{"API audit log", onByDefault(s.APIAuditLog)},
+			{"HA rule placements", on(s.OfferHARules)},
+			{"CSI plugin", on(s.ClusterDatastoreAllocate)},
+			{"HA rule labels", onByDefault(s.ClusterSysAudit)},
+			{"Nodes' boot logs", onByDefault(s.NodeBootLogs)},
+			{"kubectl changes", onByDefault(s.APIAuditLog)},
 			{"Identity providers", list(oidc, none)},
 			{"Backup targets", list(targets, none)},
 		}},
@@ -180,7 +180,7 @@ type settingsChange struct {
 	addRoots bool
 }
 
-// missingRootsError is a save the interface refused over roots the hosts presented and the site CA
+// missingRootsError is a save the interface refused over roots the Proxmox VE nodes presented and the site CA
 // lacks.
 type missingRootsError struct {
 	message string
@@ -353,7 +353,7 @@ out keeps its value. --site-ca-file names a PEM file of certificates. An empty f
 clusters and the VM templates. Lists are comma-separated, and an on-or-off setting is --name=false to
 switch it off. The nested settings, such as the identity providers, backup targets, mirrors and proxy, are
 changed with "settings get" and "settings apply". The checks are Setup's. A new site CA replaces the nodes of the clusters that inherit
-it, a few at a time and inside their upgrade windows. Where the hosts present a root the site CA lacks,
+it, a few at a time and inside their upgrade windows. Where the Proxmox VE nodes present a root the site CA lacks,
 --add-missing-roots adds it, as Setup's buttons do. A passphrase the appliance requires comes from
 --passphrase-file or KUBEHENGE_PASSPHRASE.`,
 		Args: noArgs,
@@ -384,6 +384,6 @@ it, a few at a time and inside their upgrade windows. Where the hosts present a 
 		f.BoolVar(&v.onOff[i], b.flag, false, b.usage)
 	}
 	f.StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
-	f.BoolVar(&addRoots, "add-missing-roots", false, "add the roots the hosts present that the site CA lacks, and apply again")
+	f.BoolVar(&addRoots, "add-missing-roots", false, "add the roots the Proxmox VE nodes present that the site CA lacks, and apply again")
 	return cmd
 }

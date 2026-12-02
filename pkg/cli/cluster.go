@@ -287,8 +287,8 @@ func (o *clusterOptions) createCommand() *cobra.Command {
 		Long: `Create a cluster from the interface's create request, in JSON or YAML.
 
 The request is what the interface's wizard sends: name, class, version, controlPlaneReplicas,
-workerReplicas, variables, and namespace: one the interface manages, or a new one, which is made. It is checked as
-the wizard's request is. The variables are the class's own, the ones its ClusterClass lists. The
+workerReplicas, variables and namespace. The namespace is one the interface manages, or a new one, which is made.
+The request is checked as the wizard's request is. The variables are the class's own, the ones its ClusterClass lists. The
 wizard's "Copy as YAML" button on the last step writes a complete file to start from. The
 smallest request is: name: web, class: talos, controlPlaneReplicas: 1, workerReplicas: 2.
 

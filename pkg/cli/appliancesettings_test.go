@@ -27,7 +27,7 @@ func TestApplianceSettingsShowAndChangeTheSiteDefaults(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
 	out, err := f.run(f.args("admin@pve", "settings")...)
-	if err != nil || !strings.Contains(out, "Placement\n  Time zone") || !strings.Contains(out, "VM ID range") || !strings.Contains(out, "Node boot logs") || !strings.Contains(out, "Backup targets") {
+	if err != nil || !strings.Contains(out, "Placement\n  Time zone") || !strings.Contains(out, "VM ID range") || !strings.Contains(out, "Nodes' boot logs") || !strings.Contains(out, "Backup targets") {
 		t.Errorf("show: %v\n%q", err, out)
 	}
 	pem := "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----"
@@ -151,7 +151,7 @@ func TestApplianceNotificationTargetsListSetAndDelete(t *testing.T) {
 	if vals["server"] != "mail:25" || vals["password"] != "pw" || vals["token"] != nil || len(vals) != 4 {
 		t.Errorf("sent %v", vals)
 	}
-	if out, err = f.run("appliance", "notifications", "delete", "webhook"); err != nil || !strings.Contains(out, "removed") {
+	if out, err = f.run("appliance", "notifications", "delete", "webhook"); err != nil || !strings.Contains(out, "deleted") {
 		t.Errorf("delete: %v %s", err, out)
 	}
 	if _, err = f.run("appliance", "notifications", "set", "pager"); err == nil {

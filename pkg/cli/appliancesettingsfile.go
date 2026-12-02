@@ -84,7 +84,7 @@ appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE.`,
 	f.StringVarP(&file, "file", "f", "", "the settings file, - for standard input")
 	f.BoolVar(&dryRun, "dry-run", false, "print which fields differ from the saved settings and change nothing")
 	f.StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
-	f.BoolVar(&addRoots, "add-missing-roots", false, "add the roots the hosts present that the site CA lacks, and apply again")
+	f.BoolVar(&addRoots, "add-missing-roots", false, "add the roots the Proxmox VE nodes present that the site CA lacks, and apply again")
 	return cmd
 }
 
@@ -103,7 +103,7 @@ func applySettingsFile(ctx context.Context, cmd *cobra.Command, s *applianceSess
 	case len(diff) == 0:
 		return say(cmd, "No changes")
 	case dryRun:
-		return say(cmd, "Would change, nothing is changed:\n"+strings.Join(diff, "\n"))
+		return say(cmd, "Would change. Nothing is changed.\n"+strings.Join(diff, "\n"))
 	}
 	return change.applyAndSay(ctx, cmd, s)
 }

@@ -33,7 +33,7 @@ the build. Only clusters that run an older build move, and clusters with node im
 stay. It is refused while a cluster on the line is busy. The build is the tag kubehenge template
 list shows, such as build-202610181200.
 
-Signed in, the interface asks for the move, as its Templates page does. Without a login, the
+Signed in, the interface asks for the move, as its Templates page does. If you are not signed in, the
 clusters are read from the management cluster KUBECONFIG points at. Without this command, annotate
 each cluster with kubehenge.dev/node-image-rollout=<tag>.`,
 		Args:      argsSay(cobra.ExactArgs(1), distributionArg),

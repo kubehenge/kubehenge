@@ -141,7 +141,7 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 		reason := a.explainWaits(ctx, j, env)
 		// The run page pins this error, and Helm's alone says only that a hook's Job gave up.
 		if reason != "" && strings.Contains(err.Error(), "BackoffLimitExceeded") {
-			err = fmt.Errorf("%w (the hook said: %s)", err, reason)
+			err = fmt.Errorf("%w. The hook said: %s", err, reason)
 		}
 		a.explainBlockedNetwork(ctx, j, s, ticket, err)
 		return nil, a.explainCertificates(ctx, j, env, s, err)

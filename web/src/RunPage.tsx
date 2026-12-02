@@ -126,7 +126,7 @@ function HalfDone({ run }: { run: RunInfo }): JSX.Element | null {
   const again = startOf(run) !== undefined || askOf(run, cluster) !== undefined;
   return (
     <p className="muted">
-      {done} of {run.steps.length} steps done.{again && " Try again runs every step again."}
+      {done} of {run.steps.length} steps done.{again && " Try again starts over."}
     </p>
   );
 }

@@ -63,9 +63,7 @@ describe("the management cluster behind the appliance", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await expect(
-      screen.findByText("The management cluster runs 0.1.0. 0.2.0 is ready.", { exact: false }),
-    ).resolves.toBeInTheDocument();
+    await expect(screen.findByText("Running 0.1.0, 0.2.0 is ready.", { exact: false })).resolves.toBeInTheDocument();
     expect(screen.getByText("Kubehenge 0.1.0")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Upgrade…" }));
     const dialog = within(screen.getByRole("dialog", { name: "Upgrade management cluster" }));
@@ -122,9 +120,7 @@ describe("the management cluster behind the appliance", () => {
     expect(alert).toHaveTextContent(/Automatic upgrade failed.*It retries at the next upgrade hour\./u);
     expect(alert).toHaveTextContent("tofu apply: exit status 1");
     // The notice at the top of the page says so too.
-    expect(
-      screen.getByText(/The management cluster runs 0\.1\.0\. 0\.2\.0 is ready\. The automatic upgrade failed\./u),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Running 0\.1\.0, 0\.2\.0 is ready\. The automatic upgrade failed\./u)).toBeInTheDocument();
     // Upgrading by hand stays open meanwhile.
     expect(screen.getByRole("button", { name: "Upgrade…" })).toBeInTheDocument();
   });

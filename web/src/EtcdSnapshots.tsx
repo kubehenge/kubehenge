@@ -484,7 +484,7 @@ export function EtcdSnapshotsView({ cluster: c }: { cluster: Cluster }): JSX.Ele
               <Reason block={snapshotWhy === undefined ? undefined : { why: snapshotWhy }} />
             </>
           ) : (
-            <span className="muted">Off. Snapshots are set up when the cluster is created.</span>
+            <span className="muted">Off</span>
           )}
         </div>
         <Toast what="Snapshot failed" message={actionError} onDismiss={() => setActionError(undefined)} />

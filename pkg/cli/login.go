@@ -107,7 +107,7 @@ func readLogin(ctx context.Context) (*login, error) {
 	}
 	var l login
 	if err := json.Unmarshal(raw, &l); err != nil || l.URL == "" {
-		return nil, errors.New("the login file is damaged: run kubehenge login URL again")
+		return nil, errors.New("the sign-in file is damaged: run kubehenge login URL again")
 	}
 	return &l, nil
 }

@@ -45,7 +45,7 @@ type planView struct {
 
 // PausedWarning is said of a change to a paused cluster, which Cluster API leaves undone until it is
 // resumed. The CLI says it too.
-const PausedWarning = "The cluster is paused. Nothing in this change is carried out until it is resumed."
+const PausedWarning = "The cluster is paused. This change waits until you resume it."
 
 // planWarnings are the warnings of a change to a cluster as it would be after it.
 func planWarnings(after *clusterv1.Cluster, changes []plannedChange) []string {

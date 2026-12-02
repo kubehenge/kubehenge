@@ -1144,7 +1144,7 @@ func (u *Upgrader) markPaused(ctx context.Context, c *clusterv1.Cluster, channel
 	}
 	if to := ch.Target(c.Spec.Topology.Version, mode); to != "" {
 		u.markSkipped(ctx, c, to, AutoUpgradeSkippedPaused,
-			skippedPrefix+to+" waits. The cluster is paused, so nothing is carried out. Resume it to upgrade.")
+			skippedPrefix+to+" waits. The cluster is paused. Resume it to upgrade.")
 	}
 	return nil
 }

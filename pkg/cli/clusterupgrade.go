@@ -41,7 +41,7 @@ type upgradeChecks struct {
 
 // needVersion is the refusal of an upgrade command given no version, with the command that works.
 func needVersion(name, command string) error {
-	return fmt.Errorf("no version given: run kubehenge cluster %s %s --version v1.37.2, for the version you want", command, name)
+	return fmt.Errorf("no version given. Run kubehenge cluster %s %s --version v1.37.2", command, name)
 }
 
 func (o *clusterOptions) upgradeCommand() *cobra.Command {

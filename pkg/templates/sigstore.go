@@ -160,9 +160,9 @@ func sigstoreRoot(ctx context.Context, s *Sources, cosign, dir string) (string, 
 func tufError(err error, attempts int, out string) error {
 	out = strings.TrimSpace(out)
 	if attempts == 0 {
-		return fmt.Errorf("release metadata (TUF) from %s refused: %w: %s", sigstoreTUF, err, out)
+		return fmt.Errorf("release metadata from %s refused: %w: %s", sigstoreTUF, err, out)
 	}
-	return fmt.Errorf("release metadata (TUF) from %s unreachable after %d tries: %s", sigstoreTUF, attempts, out)
+	return fmt.Errorf("release metadata from %s unreachable after %d tries: %s", sigstoreTUF, attempts, out)
 }
 
 // findTrustedRoot copies the trusted root cosign keeps below a folder named for the mirror to one

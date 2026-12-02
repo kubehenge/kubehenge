@@ -76,6 +76,6 @@ func (h *Hooks) memoryShort(ctx context.Context, reads *pveReads, old, c *cluste
 	if len(online) == 0 || added <= free {
 		return nil
 	}
-	return admission.Warnings{fmt.Sprintf("The machines this adds need %.1f GiB of memory and the Proxmox VE nodes have %.1f GiB free. They start only once there is room",
+	return admission.Warnings{fmt.Sprintf("These machines need %.1f GiB and the Proxmox VE nodes have %.1f GiB free. They start once there is room.",
 		float64(added)/mibPerGiB, float64(free)/mibPerGiB)}
 }

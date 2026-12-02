@@ -117,7 +117,7 @@ func TestClusterUpgradeRefusesAMalformedVersion(t *testing.T) {
 func TestClusterUpgradeNeedsAVersion(t *testing.T) {
 	t.Parallel()
 	_, err := runUpgrade(t, &fakeClusterAPI{}, "")
-	if err == nil || !strings.Contains(err.Error(), "no version given: run kubehenge cluster upgrade web --version") {
+	if err == nil || !strings.Contains(err.Error(), "no version given. Run kubehenge cluster upgrade web --version") {
 		t.Errorf("an upgrade without --version: %v", err)
 	}
 }

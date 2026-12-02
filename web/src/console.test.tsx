@@ -532,7 +532,7 @@ describe("the console", () => {
     const user = userEvent.setup({ delay: null });
     renderOpen();
     const again = await screen.findByRole("button", { name: "Try again" });
-    expect(screen.getByText("1 of 2 steps done. Try again runs every step again.")).toBeInTheDocument();
+    expect(screen.getByText("1 of 2 steps done. Try again starts over.")).toBeInTheDocument();
     await user.click(again);
     await expect(screen.findByText("Backing up needs VM.Allocate.")).resolves.toBeInTheDocument();
     expect(window.location.pathname).toBe("/runs/backup/default/web/manual-1");

@@ -960,7 +960,7 @@ function NodeOSForm({
       {alternatives ? (
         <p className="muted">Replaces every node, one at a time.</p>
       ) : (
-        <p className="muted">No other node OS can be used</p>
+        <p className="muted">No other node OS is available</p>
       )}
       <div role="radiogroup" aria-label="Node OS">
         {oses.map((o, i) => {

@@ -38,11 +38,11 @@ func TestAdmissionWarnsOfMachinesBeyondTheFreeMemory(t *testing.T) {
 	}{
 		// The class's machines are 4096 MiB.
 		"a new pool that fits":        {[]int64{8192}, []int32{1, 1}, ""},
-		"a new pool beyond the room":  {[]int64{4096}, []int32{1, 2}, "The machines this adds need 8.0 GiB of memory and the Proxmox VE nodes have 4.0 GiB free"},
+		"a new pool beyond the room":  {[]int64{4096}, []int32{1, 2}, "These machines need 8.0 GiB and the Proxmox VE nodes have 4.0 GiB free"},
 		"free memory adds up":         {[]int64{4096, 4096}, []int32{1, 2}, ""},
 		"workers removed":             {[]int64{0}, []int32{0}, ""},
 		"workers moved, none added":   {[]int64{0}, []int32{1}, ""},
-		"more workers than there fit": {[]int64{4096}, []int32{3}, "The machines this adds need 8.0 GiB"},
+		"more workers than there fit": {[]int64{4096}, []int32{3}, "These machines need 8.0 GiB"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

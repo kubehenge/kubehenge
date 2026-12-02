@@ -309,7 +309,9 @@ function pageNote(c: Cluster): Block | undefined {
   }
   const action = headerActions.find((a) => c.blocked?.[a] !== undefined);
   if (action === undefined) {
-    return c.paused === true ? { why: "Nothing upgrades or replaces machines while paused" } : undefined;
+    return c.paused === true
+      ? { why: "Nothing upgrades, renews certificates or replaces machines while paused" }
+      : undefined;
   }
   return c.blocked?.[action];
 }

@@ -32,7 +32,7 @@ export function poolNameProblem(c: Cluster, name: string): string | undefined {
     return `At most ${maxPoolNames - c.name.length} characters for this cluster`;
   }
   if (name === "control-plane") {
-    return "The control plane's machines carry this name";
+    return "Pool name control-plane is taken.";
   }
   if (c.workerPools.some((p) => p.name === name)) {
     return "A pool has this name";

@@ -73,7 +73,7 @@ export function ManagementBehind({
     <>
       <output className="notice behind">
         <span>
-          The management cluster runs {u.applied}. {u.carried} is ready.
+          Running {u.applied}, {u.carried} is ready.
           {failed ? " The automatic upgrade failed." : ""}
         </span>
         <GateButton type="button" className="primary" reason={block?.why} onClick={() => setOpen(true)}>

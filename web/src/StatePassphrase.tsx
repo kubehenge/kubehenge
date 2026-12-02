@@ -34,7 +34,7 @@ export function RequirePassphrase({
       <h3>
         State passphrase{" "}
         <Info about="state passphrase">
-          Asked for before the admin kubeconfig is given out or a snapshot is restored.
+          Asked for before you download credentials, change backups or restore the management cluster.
         </Info>
       </h3>
       <div className="state-row">
