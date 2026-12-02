@@ -2274,14 +2274,14 @@ describe("create", () => {
     await user.click(screen.getByRole("button", { name: "Next" }));
     // The add-ons' memory shows as they are chosen. Rancher's agent counts while the cluster registers.
     expect(screen.getByText(/^Each worker needs at least 4 GiB/u)).toBeInTheDocument();
-    expect(screen.getByText("Add-ons use about 0.5 GiB of memory: Rancher's agent.")).toBeInTheDocument();
+    expect(screen.getByText(/Add-ons use about 0\.5 GiB of memory: Rancher's agent\.$/u)).toBeInTheDocument();
     // Rancher raises the machines to the cores it needs, and they stay raised once it is unticked.
     expect(screen.getByText(/Needs 4 cores per node\.$/u)).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: /Install Rancher/u }));
     expect(
-      screen.getByText("Add-ons use about 2.2 GiB of memory and 10 millicores of CPU: cert-manager, Rancher."),
+      screen.getByText(/Add-ons use about 2\.2 GiB of memory and 10 millicores of CPU: cert-manager, Rancher\.$/u),
     ).toBeInTheDocument();
-    expect(screen.getByText(/^Each worker needs at least [\d.]+ GiB and 4 cores$/u)).toBeInTheDocument();
+    expect(screen.getByText(/^Each worker needs at least [\d.]+ GiB and 4 cores\./u)).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: /Install Rancher/u }));
     await user.click(screen.getByRole("button", { name: "Machines" }));
     expect(within(screen.getByRole("group", { name: "Control plane" })).getByLabelText("Cores")).toHaveValue(4);

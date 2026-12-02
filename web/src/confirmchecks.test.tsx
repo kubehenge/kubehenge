@@ -16,14 +16,7 @@ describe("the checks before creating", () => {
 
   it("fix the etcd snapshots that wait for a key the same way as the backups", () => {
     const onKey = vi.fn<() => void>();
-    render(
-      <CreateChecks
-        read={undefined}
-        room={room}
-        snapshotsWait="Snapshots do not run until a key is set"
-        onKey={onKey}
-      />,
-    );
+    render(<CreateChecks read={undefined} room={room} snapshotsWait="Needs a storage access key" onKey={onKey} />);
     fireEvent.click(screen.getByRole("button", { name: "Enter a key" }));
     expect(onKey).toHaveBeenCalledOnce();
     expect(screen.queryByRole("link")).toBeNull();
@@ -38,8 +31,6 @@ describe("the checks before creating", () => {
 
   it("warn once that no backups run while a key is missing", () => {
     render(<CreateChecks read={undefined} room={room} backupsWait />);
-    expect(screen.getByLabelText("Before creating")).toHaveTextContent(
-      "BackupsDoes not run until the cluster has a key Enter a key",
-    );
+    expect(screen.getByLabelText("Before creating")).toHaveTextContent("BackupsNeeds a storage access key Enter a key");
   });
 });

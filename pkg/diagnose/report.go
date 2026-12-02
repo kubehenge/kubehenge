@@ -1,6 +1,7 @@
 package diagnose
 
 import (
+	"fmt"
 	"net/url"
 	"strings"
 )
@@ -59,7 +60,7 @@ func (r *Report) URL() string {
 
 func (r *Report) build() string {
 	var what strings.Builder
-	what.WriteString("Failed step: " + r.Step + "\n\nError:\n```\n" + r.Error + "\n```\n\n")
+	fmt.Fprintf(&what, "Failed step: %s\n\nError:\n```\n%s\n```\n\n", r.Step, r.Error)
 	what.WriteString("The support bundle is attached.")
 	dist, ok := distributionOptions[strings.ToLower(r.Distribution)]
 	if !ok {
