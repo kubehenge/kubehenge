@@ -279,8 +279,8 @@ func signsInToHeadlamp(w *WorkloadIdentities, cluster *clusterv1.Cluster) (bool,
 		return false, nil
 	}
 	ns := &corev1.Namespace{}
-	if err := w.Reader.Get(context.Background(), client.ObjectKey{Name: cluster.Namespace}, ns); err != nil {
-		return false, client.IgnoreNotFound(err)
+	if err := client.IgnoreNotFound(w.Reader.Get(context.Background(), client.ObjectKey{Name: cluster.Namespace}, ns)); err != nil {
+		return false, fmt.Errorf("reading namespace %s: %w", cluster.Namespace, err)
 	}
 	return ns.Labels[InterfaceNamespaceLabel] == trueText, nil
 }

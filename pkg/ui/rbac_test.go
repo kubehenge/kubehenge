@@ -141,7 +141,7 @@ func renderInterfaceRights(t *testing.T) *interfaceRights {
 				t.Fatal(err)
 			}
 			if subject(b.Subjects) {
-				bindings = append(bindings, binding{b.Namespace, b.RoleRef.Name, "Role"})
+				bindings = append(bindings, binding{b.Namespace, b.RoleRef.Name, b.RoleRef.Kind})
 			}
 		case "ClusterRoleBinding":
 			var b rbacv1.ClusterRoleBinding
@@ -155,9 +155,12 @@ func renderInterfaceRights(t *testing.T) *interfaceRights {
 	}
 	rights := &interfaceRights{namespaced: map[string][]rbacv1.PolicyRule{}}
 	for _, b := range bindings {
-		switch b.kind {
-		case "ClusterRole":
+		switch {
+		case b.namespace == "":
 			rights.clusterRules = append(rights.clusterRules, clusterRoles[b.role]...)
+		case b.kind == "ClusterRole":
+			// A RoleBinding to a ClusterRole grants its rules in the binding's namespace only.
+			rights.namespaced[b.namespace] = append(rights.namespaced[b.namespace], clusterRoles[b.role]...)
 		default:
 			rights.namespaced[b.namespace] = append(rights.namespaced[b.namespace], roles[b.namespace+"/"+b.role]...)
 		}

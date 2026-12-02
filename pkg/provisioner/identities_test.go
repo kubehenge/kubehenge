@@ -503,7 +503,7 @@ func TestHeadlampIdentitiesInMadeNamespace(t *testing.T) {
 	w := f.w
 	w.Reader = f.kube
 	w.HeadlampNamespaces = []string{"elsewhere"}
-	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: c.Namespace}}
+	ns := &corev1.Namespace{Name: c.Namespace}
 	if err := f.kube.Create(context.Background(), ns); err != nil {
 		t.Fatal(err)
 	}
