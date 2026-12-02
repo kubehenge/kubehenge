@@ -190,12 +190,14 @@ func (r *Runner) Run(ctx context.Context) (*Result, error) {
 		r.emit(Event{Step: st.ID, State: StepRunning})
 		if err := do[st.ID](ctx); err != nil {
 			r.emit(Event{Step: st.ID, State: StepFailed, Detail: err.Error()})
+			r.logGaveUp(st.ID, err)
 			return nil, err
 		}
 		r.done[st.ID] = true
 		if st.ID == "updates" {
 			if err := r.Protect(ctx); err != nil {
 				id := r.S.Cfg.CTID
+				r.logGaveUp(st.ID, err)
 				return nil, userErr("the appliance is installed in container "+id+" but could not be protected against deletion",
 					"Protect it with: pct set "+id+" --protection 1, or remove it with: pct destroy "+id+" --purge")
 			}
@@ -324,6 +326,27 @@ func (r *Runner) Protect(ctx context.Context) error {
 	r.unprotected = false
 	r.mu.Unlock()
 	return nil
+}
+
+// logGaveUp writes into the install log why the run stopped at a step. It comes before any removal
+// of the container, so the log reads as cause, then cleanup.
+func (r *Runner) logGaveUp(step string, err error) {
+	if oe, ok := r.Exec.(*OSExec); ok {
+		oe.logf("gave up at step %s: %v\n", step, err)
+	}
+}
+
+// journalTail is the end of the interface service's journal, for a run that is about to remove
+// its container. It is empty before the software is installed, and when the container does not answer.
+func (r *Runner) journalTail(ctx context.Context) string {
+	r.mu.Lock()
+	ok := r.created && r.done["install"]
+	r.mu.Unlock()
+	if !ok {
+		return ""
+	}
+	out, _ := r.inCT(ctx, "journalctl", "-u", "kubehenge", "--no-pager", "-n", "50")
+	return strings.TrimSpace(out)
 }
 
 // Made reports whether the run holds a container of its own that Cleanup would remove.

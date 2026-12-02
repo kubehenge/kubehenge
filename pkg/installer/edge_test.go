@@ -751,6 +751,20 @@ func TestPlainSaysWhatItRemoves(t *testing.T) {
 	}
 }
 
+// A failed run prints the end of the service's journal before it removes the container, and logs why
+// it gave up before the removal.
+func TestPlainPrintsJournalBeforeRemoval(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, opts{})
+	h.exec.fail("pct exec 100 -- systemctl is-active", 1)
+	h.exec.on("pct exec 100 -- journalctl", "kubehenge[1]: listen failed\n")
+	out, err := plainOn(t, h, Config{IP: "192.0.2.40/24", Gateway: "192.0.2.1", PVEEntry: "no"})
+	j, rm := strings.Index(out, "listen failed"), strings.Index(out, "removing container 100")
+	if err == nil || j < 0 || rm < 0 || j > rm || !strings.Contains(h.exec.last("pct exec 100 -- journalctl"), "-n 50") {
+		t.Errorf("err %v, journal at %d, removal at %d: %q", err, j, rm, out)
+	}
+}
+
 // An API that serves its leaf alone leaves nothing to trust but that leaf, which a renewal ends.
 func TestServedLeafAloneIsPinned(t *testing.T) {
 	t.Parallel()

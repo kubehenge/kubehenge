@@ -30,6 +30,7 @@ const (
 	cosignAddress      = "https://github.com/sigstore/cosign/releases/download/" + cosignVersion + "/cosign-linux-amd64"
 	releaseIdentity    = "krel-trust@k8s-releng-prod.iam.gserviceaccount.com"
 	releaseIssuer      = "https://accounts.google.com"
+	sigstoreTUF        = "https://tuf-repo-cdn.sigstore.dev"
 	sigstoreAttempts   = 5
 	sigstoreFetchLimit = 60 * time.Second
 	sigstoreWait       = 5 * time.Second
@@ -143,15 +144,25 @@ func sigstoreRoot(ctx context.Context, s *Sources, cosign, dir string) (string, 
 		}
 		retry := timedOut || sigstoreNetwork.Match(out.Bytes())
 		if !retry {
-			return "", fmt.Errorf("cosign refused Sigstore's trusted root: %w: %s", err, strings.TrimSpace(out.String()))
+			return "", tufError(err, 0, out.String())
 		}
 		if attempt >= sigstoreAttempts {
-			return "", fmt.Errorf("Sigstore is unreachable: no trusted root after %d attempts: %s", attempt, strings.TrimSpace(out.String())) //nolint:staticcheck // a name
+			return "", tufError(err, attempt, out.String())
 		}
 		if err = s.sleep(ctx, sigstoreWait); err != nil {
 			return "", err
 		}
 	}
+}
+
+// tufError names the failed fetch of the release metadata and its address, ahead of cosign's own
+// words. attempts is 0 where the metadata was refused, not missed.
+func tufError(err error, attempts int, out string) error {
+	out = strings.TrimSpace(out)
+	if attempts == 0 {
+		return fmt.Errorf("release metadata (TUF) from %s refused: %w: %s", sigstoreTUF, err, out)
+	}
+	return fmt.Errorf("release metadata (TUF) from %s unreachable after %d tries: %s", sigstoreTUF, attempts, out)
 }
 
 // findTrustedRoot copies the trusted root cosign keeps below a folder named for the mirror to one
