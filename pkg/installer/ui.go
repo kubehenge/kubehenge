@@ -387,7 +387,7 @@ func (m *Model) updateForm(msg tea.Msg) tea.Cmd {
 }
 
 // formWidth is the terminal's width less its margin, so a long list row does not wrap on a wide
-// terminal. The 80 columns of the default terminal give 76.
+// terminal. The 80 columns of the default terminal give 78.
 func (m *Model) formWidth() int { return m.width - formMargin }
 
 func (m *Model) startForm(groups ...*huh.Group) tea.Cmd {
