@@ -1554,6 +1554,8 @@ The **Backups** view says whether Velero reaches the target and when it last bac
 | **Results** | `VM.Audit` | Beside a finished restore. Lists Velero's errors and warnings for it, up to 500 of each, the cluster-wide ones and those of each namespace. Kubehenge reads them from the target with the cluster's SSE-C key. |
 | **Delete** | `VM.Allocate` | Beside a finished backup. Has Velero delete it before it runs out, from the target too, with the volume data no other backup shares. The backup's name has to be typed to confirm it, which the server checks too. The backup shows as deleting until Velero is done, and why Velero did not delete it, if it did not. |
 
+Each cluster writes under its own prefix, but an access key that several clusters share may delete any of their backups. Give each cluster its own key, limited to its prefix, where the store allows it.
+
 ### Restoring a backup
 
 **Restore…**, beside a finished backup, brings back the whole backup or part of it. The restores show what each brings back and how far it has come.
