@@ -7,7 +7,7 @@ const steps = [
   ["Network", "Bridge"],
   ["Machines", "Storage"],
   ["Add-ons", "Install Headlamp"],
-  ["Policies", "Pod security"],
+  ["Policies", "Upgrade automatically"],
 ] as const;
 
 // What the wizard sends for a copy of ci named fresh: the name, the version and the 3 workers the

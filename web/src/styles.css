@@ -5155,6 +5155,11 @@ ul.findings-warnings {
   padding-block-end: 0;
 }
 
+/* The floated "i" of a switch keeps clear of the hint under it. */
+.wizard.create .check + .info-toggle ~ .hint {
+  padding-inline-end: 32px;
+}
+
 .wizard.create button.info-toggle {
   inline-size: 24px;
   block-size: 24px;

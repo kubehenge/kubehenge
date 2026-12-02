@@ -793,7 +793,7 @@ export function PoliciesStep(props: AddOnsProps & { advanced?: ReactNode }): JSX
         </>
       )}
       <AdvancedGroup problem={shown("namespaceLabels") !== undefined}>
-        <>
+        <div role="group" aria-label="Pod security">
           {variable(cls, "podSecurity") && (
             <PodSecurityFields
               value={form.podSecurity}
@@ -808,7 +808,7 @@ export function PoliciesStep(props: AddOnsProps & { advanced?: ReactNode }): JSX
               error={shown("namespaceLabels")}
             />
           )}
-        </>
+        </div>
         {advanced}
       </AdvancedGroup>
     </>
