@@ -453,6 +453,16 @@ func (s *Session) mtuError(ctx context.Context, bridge, mtu string) error {
 	if err != nil || bridge == "" {
 		return nil //nolint:nilerr // an empty or malformed MTU fails its own check.
 	}
+	have := s.bridgeMTUOf(ctx, bridge)
+	if have == 0 || want <= have {
+		return nil
+	}
+	return userErr(fmt.Sprintf("MTU %d is above the MTU %d of %s", want, have, bridge),
+		fmt.Sprintf("Give an MTU of %d or less, or raise the MTU of %s in the node's network settings", have, bridge))
+}
+
+// bridgeMTUOf is the MTU of the bridge, read once, 0 where it cannot be read.
+func (s *Session) bridgeMTUOf(ctx context.Context, bridge string) int {
 	have, read := s.bridgeMTUs[bridge]
 	if !read {
 		have = s.Node.bridgeMTU(ctx, bridge)
@@ -461,11 +471,19 @@ func (s *Session) mtuError(ctx context.Context, bridge, mtu string) error {
 		}
 		s.bridgeMTUs[bridge] = have
 	}
-	if have == 0 || want <= have {
-		return nil
+	return have
+}
+
+// containerMTU is the MTU Proxmox VE gives the container's interface: the one asked for, else the
+// bridge's. It is 0 where neither is known.
+func (s *Session) containerMTU(ctx context.Context) int {
+	if mtu, err := strconv.Atoi(s.Cfg.MTU); err == nil {
+		return mtu
 	}
-	return userErr(fmt.Sprintf("MTU %d is above the MTU %d of %s", want, have, bridge),
-		fmt.Sprintf("Give an MTU of %d or less, or raise the MTU of %s in the node's network settings", have, bridge))
+	if s.Cfg.Bridge == "" {
+		return 0
+	}
+	return s.bridgeMTUOf(ctx, s.Cfg.Bridge)
 }
 
 func (s *Session) noticef(format string, args ...any) {
