@@ -769,6 +769,9 @@ func (u *Upgrader) next(ctx context.Context, c *clusterv1.Cluster, channels map[
 		u.clearSkipped(ctx, c)
 		return "", err
 	}
+	if paused(c) {
+		return "", u.markPaused(ctx, c, channels, policy.Mode)
+	}
 	if !settled(c) {
 		return "", nil
 	}
@@ -1126,10 +1129,30 @@ func OlderBuilds(ctx context.Context, r client.Reader, namespace string) (NodeIm
 	return ParseNodeImageBuilds(recorded)
 }
 
+// paused tells whether Cluster API leaves the cluster alone, by spec.paused or the paused annotation.
+func paused(c *clusterv1.Cluster) bool {
+	_, annotated := c.Annotations[clusterv1.PausedAnnotation]
+	return ptr.Deref(c.Spec.Paused, false) || annotated
+}
+
+// markPaused says on a paused cluster that an automatic upgrade it is due waits until it is
+// resumed. An upgrade already under way is never touched.
+func (u *Upgrader) markPaused(ctx context.Context, c *clusterv1.Cluster, channels map[string]Channels, mode string) error {
+	ch, err := u.channelsOf(ctx, c, channels)
+	if err != nil {
+		return err
+	}
+	if to := ch.Target(c.Spec.Topology.Version, mode); to != "" {
+		u.markSkipped(ctx, c, to, AutoUpgradeSkippedPaused,
+			skippedPrefix+to+" waits. The cluster is paused, so nothing is carried out. Resume it to upgrade.")
+	}
+	return nil
+}
+
 // settled tells whether a cluster is available with nothing rolling out, so an upgrade starts
 // from a known good state and never stacks on another, nor on a restore.
 func settled(c *clusterv1.Cluster) bool {
-	if RestoreInProgress(c) || ptr.Deref(c.Spec.Paused, false) ||
+	if RestoreInProgress(c) || paused(c) ||
 		!meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.AvailableCondition) ||
 		!meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.ClusterTopologyReconciledCondition) ||
 		c.Status.ObservedGeneration != c.Generation {

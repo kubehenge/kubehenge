@@ -430,6 +430,28 @@ func TestEachSignOfAnUnsettledClusterHoldsAnUpgradeBack(t *testing.T) {
 	}
 }
 
+// A paused cluster starts no automatic upgrade and says in its status that it is Paused.
+func TestPausedClusterStartsNoUpgradeAndSaysSo(t *testing.T) {
+	t.Parallel()
+	policy := map[string]string{"upgrades": `{"mode":"patch"}`}
+	for name, pause := range map[string]func(*clusterv1.Cluster){
+		"spec":       func(c *clusterv1.Cluster) { c.Spec.Paused = &[]bool{true}[0] },
+		"annotation": func(c *clusterv1.Cluster) { c.Annotations = map[string]string{clusterv1.PausedAnnotation: ""} },
+	} {
+		c := settledCluster("c", "v1.36.2+rke2r1", policy)
+		pause(c)
+		u := &Upgrader{Releases: fixedReleases{"rke2": channels(36, "v1.36.5+rke2r1")}}
+		got := clusterAfter(t, upgradeRound(t, u, c), "c")
+		if got.Spec.Topology.Version != "v1.36.2+rke2r1" {
+			t.Errorf("%s: upgraded to %s", name, got.Spec.Topology.Version)
+		}
+		cond := meta.FindStatusCondition(got.Status.Conditions, AutoUpgradeSkippedCondition)
+		if cond == nil || cond.Reason != "Paused" {
+			t.Errorf("%s: note %+v, want the reason Paused", name, cond)
+		}
+	}
+}
+
 type osReleases map[string]Channels
 
 func (f osReleases) Channels(_ context.Context, _ string, os templates.NodeOS) (Channels, error) {
