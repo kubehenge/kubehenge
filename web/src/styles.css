@@ -2944,8 +2944,13 @@ fieldset.choices .check:has(+ .info-toggle) {
   display: none;
 }
 
+/* Its two-word header may wrap, so that the narrow table keeps the column. */
 .fleet-table .fleet-hosts {
   inline-size: 1%;
+}
+
+.fleet-table th.fleet-hosts {
+  white-space: normal;
 }
 
 @container fleet (width < 1000px) {
