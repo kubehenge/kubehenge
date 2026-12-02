@@ -92,6 +92,7 @@ const (
 	vlanMax         = 4094
 	ctidMin         = 100
 	ctidMax         = 999999999
+	defaultMTU      = 1500
 	mtuMin          = 576
 	mtuMax          = 65535
 	eventBuffer     = 256

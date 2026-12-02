@@ -3,6 +3,7 @@ package installer
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -92,6 +93,39 @@ func TestIPv4OnlyContainerSwitchesIPv6Off(t *testing.T) {
 	r := h.runner(h.session(Config{CTID: "100", IP: "dhcp"}), nil)
 	if err := r.stepStart(context.Background()); err == nil || !strings.Contains(err.Error(), "would not switch IPv6 off") {
 		t.Fatalf("want the failed switch named, got %v", err)
+	}
+}
+
+// A container whose MTU is not 1500 has it set again from a hook of its own, since the container's
+// ifupdown2 resets it. The MTU is the one asked for, else the bridge's, and nothing is run for 1500.
+func TestContainerKeepsItsMTU(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		link, mtu string
+		want      int
+	}{
+		"the bridge's":      {"5: vmbr0: <UP> mtu 9000 qdisc noqueue\n", "", 9000},
+		"the one asked for": {"5: vmbr0: <UP> mtu 9000 qdisc noqueue\n", "1450", 1450},
+		"the default":       {"5: vmbr0: <UP> mtu 1500 qdisc noqueue\n", "", 0},
+		"an unreadable one": {"", "", 0},
+	} {
+		h := newHarness(t, opts{})
+		h.exec.on("ip -o link show dev vmbr0", c.link)
+		r := h.runner(h.session(Config{CTID: "100", Bridge: "vmbr0", MTU: c.mtu, IP: "dhcp", IP6: optAuto}), nil)
+		if err := r.stepStart(context.Background()); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		hook := "pct exec 100 -- sh -c " + fmt.Sprintf(mtuScript, c.want)
+		if n := h.exec.count(hook); (n == 1) != (c.want != 0) || (c.want == 0 && h.exec.count("pct exec 100 -- sh -c") != 0) {
+			t.Errorf("%s: the MTU hook ran %d times for MTU %d", name, n, c.want)
+		}
+	}
+	h := newHarness(t, opts{})
+	h.exec.on("ip -o link show dev vmbr0", "5: vmbr0: <UP> mtu 9000 qdisc noqueue\n")
+	h.exec.fail("pct exec 100 -- sh -c", 1)
+	r := h.runner(h.session(Config{CTID: "100", Bridge: "vmbr0", IP: "dhcp", IP6: optAuto}), nil)
+	if err := r.stepStart(context.Background()); err == nil || !strings.Contains(err.Error(), "would not take MTU 9000") {
+		t.Fatalf("want the failed MTU named, got %v", err)
 	}
 }
 

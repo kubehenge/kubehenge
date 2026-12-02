@@ -715,6 +715,16 @@ for scope in all default eth0; do
 done
 `
 
+// mtuScript keeps the MTU Proxmox VE gives the interface. The container's ifupdown2 sets eth0 back
+// to 1500 when it brings the interface up, and Proxmox VE writes no MTU into the container's files, so
+// a hook of its own sets it again at every boot.
+const mtuScript = `
+set -e
+printf '#!/bin/sh\n[ "$IFACE" = eth0 ] && ip link set dev eth0 mtu %[1]d\nexit 0\n' > /etc/network/if-up.d/kubehenge-mtu
+chmod 755 /etc/network/if-up.d/kubehenge-mtu
+ip link set dev eth0 mtu %[1]d
+`
+
 func (r *Runner) stepStart(ctx context.Context) error {
 	c := &r.S.Cfg
 	if _, err := r.pct(ctx, "start", c.CTID); err != nil {
@@ -731,6 +741,11 @@ func (r *Runner) stepStart(ctx context.Context) error {
 			return userErr("container "+c.CTID+" would not switch IPv6 on", "See "+r.LogPath+" for the command's message")
 		}
 		r.ipv4Only = false
+	}
+	if mtu := r.S.containerMTU(ctx); mtu != 0 && mtu != defaultMTU {
+		if _, err := r.inCT(ctx, "sh", "-c", fmt.Sprintf(mtuScript, mtu)); err != nil {
+			return userErr("container "+c.CTID+" would not take MTU "+strconv.Itoa(mtu), "See "+r.LogPath+" for the command's message")
+		}
 	}
 	r.finish("start", "")
 	return nil
