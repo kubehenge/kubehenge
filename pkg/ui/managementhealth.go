@@ -39,6 +39,8 @@ type managementHealthView struct {
 	BackupWarning *appliance.EtcdBackupWarning `json:"backupWarning,omitempty"`
 	// Backups is where the management backups are, when the last ran, and why one failed.
 	Backups *appliance.BackupSummary `json:"backups,omitempty"`
+	// SlowStorage stands while etcd's requests on the management cluster are often slower than a second.
+	SlowStorage *slowStorageView `json:"slowStorage,omitempty"`
 	// Verdict is the one word for the whole: Healthy, Degraded, Down or Not answering. The interface
 	// and the CLI both show it, so they never disagree.
 	Verdict string `json:"verdict"`
@@ -113,6 +115,7 @@ func (s *Server) managementHealth(w http.ResponseWriter, r *http.Request, u user
 		v.Proxmox = s.proxmoxReach(ctx, kube)
 		v.Etcd = s.managementMembers(ctx, kube)
 		v.Unowned = s.unownedVMs(ctx, kube)
+		v.SlowStorage = s.slowStorage(ctx)
 	}
 	if s.Appliance != nil {
 		st := s.Appliance.EtcdBackups()

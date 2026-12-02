@@ -405,6 +405,10 @@ Every 5 minutes Kubehenge reads each etcd member's sync times. On Talos it reads
 
 When a member's 99th percentile is above 25 ms, the cluster's Health shows **etcd disk slow**. `kubectl describe cluster` shows the `EtcdDiskSlow` condition. The figure covers the member's whole life. It clears slowly once the disk is fast again. A member with under 100 syncs is not judged.
 
+##### Storage slow for etcd
+
+The management cluster's health on the Administration page shows **Storage slow for etcd** when over 1 % of the API server's etcd requests took longer than a second over the last minutes or more. It reads that from the API server's metrics. The interface's account on the management cluster may get `/metrics` for it. Slow requests time out and fail installs and changes. Move the management nodes' disks to faster storage, local SSD or NVMe where you can.
+
 ### Add-ons
 
 Each add-on the class offers is a card with the memory its pods take by the class's figures. It opens on its settings once chosen. Under the cards is the least memory and cores each node that carries them needs.

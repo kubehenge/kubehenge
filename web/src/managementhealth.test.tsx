@@ -26,6 +26,22 @@ const deployment = (namespace: string, name: string, readyCount = 1) => ({
 });
 
 describe("the management cluster's health", () => {
+  it("says when the storage is too slow for etcd, with a link to the docs", async () => {
+    show({
+      answers: true,
+      verdict: "Healthy",
+      nodes: [ready("mgmt-1")],
+      slowStorage: { share: 0.12 },
+    });
+    await expect(screen.findByText("Storage slow for etcd")).resolves.toBeInTheDocument();
+    fix();
+    expect(screen.getByText("12% of etcd requests took over 1 s.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Docs" })).toHaveAttribute(
+      "href",
+      "https://kubehenge.dev/docs/clusters#storage-slow-for-etcd",
+    );
+  });
+
   it("counts ready nodes and controllers and lists nothing more when all are", async () => {
     show({
       answers: true,
