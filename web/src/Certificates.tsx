@@ -708,10 +708,7 @@ export function CertificatesFields({
           )}
           {f.issuer === "acme-dns01" && (
             <>
-              <Field
-                label="DNS provider"
-                info="Delegating the challenge record to ACME-DNS or an RFC 2136 zone limits what a leaked key can change."
-              >
+              <Field label="DNS provider" info="Delegating the challenge record limits what a leaked key can change.">
                 {(id) => (
                   <select
                     id={id}
