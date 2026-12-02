@@ -376,7 +376,7 @@ function ClusterTable({
             <SortHeader label="Kubernetes" by="version" sort={sort} onSort={onSort} />
             <th className="number nowrap">Control plane</th>
             <th className="number">Workers</th>
-            <th className="fleet-hosts">Hosts</th>
+            <th className="fleet-hosts">Proxmox VE nodes</th>
             <th className="fleet-endpoint">Endpoint</th>
             <SortHeader label="Age" by="age" sort={sort} onSort={onSort} className="fleet-age" />
           </tr>

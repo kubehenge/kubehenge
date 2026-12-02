@@ -381,7 +381,7 @@ function AutomaticBuilds({
           }
         >
           <p>
-            Rebuilds every template line with its updates, as the weekly build does. It takes a Proxmox VE host's time.
+            Rebuilds every template line with its updates, as the weekly build does. It takes a Proxmox VE node's time.
           </p>
           <ErrorBox message={error} />
         </Dialog>
