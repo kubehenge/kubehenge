@@ -374,9 +374,9 @@ func TestExtraStorageClassStoragesMustExistAndHoldImages(t *testing.T) {
 	t.Parallel()
 	nodes := []Node{{Name: "pve1", CPULevel: 3}}
 	s := &Sites{Storages: map[string]StorageSite{
-		"local-lvm": {Nodes: []string{"pve1"}, Active: []string{"pve1"}, Content: []string{"images"}},
-		"nvme":      {Nodes: []string{"pve1"}, Active: []string{"pve1"}, Content: []string{"images", "rootdir"}},
-		"backups":   {Nodes: []string{"pve1"}, Active: []string{"pve1"}, Content: []string{"backup"}},
+		"local-lvm": {Nodes: []string{"pve1"}, Active: []string{"pve1"}},
+		"nvme":      {Nodes: []string{"pve1"}, Active: []string{"pve1"}},
+		"backups":   {Nodes: []string{"pve1"}, Active: []string{"pve1"}, NoImages: true},
 	}}
 	for storage, want := range map[string]string{"nvme": "", "gone": "does not exist", "backups": "does not hold disk images"} {
 		c := cluster(clusterVariable(t, "storage", "local-lvm"), clusterVariable(t, StorageClassesVariable, []StorageClassSpec{{"fast", storage}}))

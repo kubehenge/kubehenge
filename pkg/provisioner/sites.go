@@ -21,8 +21,8 @@ type StorageSite struct {
 	Shared bool
 	// Nodes are the nodes the storage is configured on, and Active those where it is available.
 	Nodes, Active []string
-	// Content are the kinds of content the storage holds, as Proxmox VE lists them. Empty where it did not say.
-	Content []string
+	// NoImages is set where Proxmox VE lists the storage's content and it has no disk images.
+	NoImages bool
 }
 
 // TemplateSite is where one template's disks are, and how its clones are configured.
@@ -84,11 +84,8 @@ func (p *Proxmox) Sites(ctx context.Context) (*Sites, error) {
 		site := s.Storages[u.Storage]
 		site.Shared = site.Shared || u.Shared != 0
 		site.Nodes = append(site.Nodes, u.Node)
-		for _, kind := range strings.Split(u.Content, ",") {
-			if kind != "" && !slices.Contains(site.Content, kind) {
-				site.Content = append(site.Content, kind)
-			}
-		}
+		// Only a content list that is there and leaves out images counts, as the token may not see it.
+		site.NoImages = u.Content != "" && !slices.Contains(strings.Split(u.Content, ","), "images")
 		if u.Status == "available" {
 			site.Active = append(site.Active, u.Node)
 		}
@@ -414,7 +411,7 @@ func storageRefusal(s *Sites, c *clusterv1.Cluster, names []string) error {
 		if err = storageRefusalOf(s, class.Storage, names); err != nil {
 			return fmt.Errorf("StorageClass %s: %w", class.Name, err)
 		}
-		if site := s.Storages[class.Storage]; len(site.Content) > 0 && !slices.Contains(site.Content, "images") {
+		if site := s.Storages[class.Storage]; site.NoImages {
 			return fmt.Errorf("StorageClass %s: storage %s does not hold disk images. Choose another storage", class.Name, class.Storage)
 		}
 	}

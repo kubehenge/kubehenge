@@ -64,7 +64,8 @@ func storageClassValue(name, storage string) map[string]any {
 func storageClassValues(storage string, extra []StorageClassSpec) []any {
 	def := storageClassValue(defaultStorageClass, storage)
 	def[annotationsKey] = map[string]any{"storageclass.kubernetes.io/is-default-class": strconv.FormatBool(true)}
-	classes := []any{def}
+	classes := make([]any, 0, len(extra)+1)
+	classes = append(classes, def)
 	for _, c := range extra {
 		classes = append(classes, storageClassValue(c.Name, c.Storage))
 	}
