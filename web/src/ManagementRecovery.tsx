@@ -175,7 +175,6 @@ export function ImportBox({ onImported }: { onImported: () => void }): JSX.Eleme
     <section className="panel setup-import" aria-labelledby={headingId}>
       <div className="box">
         <h3 id={headingId}>Restore from an export</h3>
-        <p className="muted">For a new appliance whose management cluster still runs.</p>
         <div className="actions">
           <button type="button" onClick={() => setOpen(true)}>
             Restore…

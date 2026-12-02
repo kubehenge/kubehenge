@@ -1026,10 +1026,11 @@ describe("setup", () => {
     await screen.findByRole("heading", { name: "Services" });
     expect(screen.queryByRole("navigation", { name: "Sections" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Apply" }).parentElement).toHaveClass("actions-sticky");
-    // What a proxied or offline site fills first is not folded away.
-    expect(screen.getByLabelText("Proxy address")).toBeVisible();
-    expect(screen.getByLabelText("Registry mirrors")).toBeVisible();
-    expect(screen.getByLabelText("Site CA")).toBeVisible();
+    // What most sites leave empty sits under Optional, which opens while one of its fields has a value.
+    expect(screen.getByLabelText("VM ID range")).toBeVisible();
+    expect(screen.getByLabelText("Proxy address")).not.toBeVisible();
+    expect(screen.getByLabelText("Registry mirrors")).not.toBeVisible();
+    expect(screen.getByLabelText("Site CA")).not.toBeVisible();
   });
 
   it("says in the Services section that snapshots go to the backup volume", async () => {
@@ -1583,7 +1584,8 @@ describe("setup", () => {
     await next(user);
     expect(screen.getByRole("button", { name: "Review" })).toHaveAttribute("aria-current", "step");
     expect(screen.getByText("192.0.2.10")).toBeInTheDocument();
-    expect(screen.getByText("local-lvm")).toBeInTheDocument();
+    expect(screen.getAllByText("local-lvm").length).toBeGreaterThan(0);
+    expect(screen.getByRole("heading", { name: "Services" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create management cluster" })).toBeInTheDocument();
   });
 
@@ -2629,13 +2631,42 @@ describe("setup", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    // The earlier run's settings are whole, so every step is open.
+    // The failed run shows its way on first. Its settings are whole, so every step is open.
+    await user.click(await screen.findByRole("button", { name: "Edit settings" }));
     const step = await screen.findByRole("button", { name: "Passphrase" });
     await waitFor(() => expect(step).toBeEnabled());
     await user.click(step);
     const passphrase = screen.getByLabelText("State passphrase");
     expect(passphrase).toHaveAttribute("autocomplete", "current-password");
     expect(screen.queryByLabelText("Repeat passphrase")).not.toBeInTheDocument();
+  });
+
+  it("shows a failed first run with Retry and Edit settings, its message behind Details", async () => {
+    fakeServer({
+      ...administrator,
+      ...oneNode,
+      "GET /api/setup": {
+        body: {
+          appliance: true,
+          ready: false,
+          allowed: true,
+          settings: settings(form),
+          job: {
+            user: "root@pam",
+            kind: "apply",
+            started: new Date().toISOString(),
+            state: "failed",
+            error: "tofu apply: timeout",
+            log: [],
+          },
+        },
+      },
+    });
+    render(<App />);
+    await expect(screen.findByRole("button", { name: "Retry" })).resolves.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit settings" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
+    expect(screen.getByText("tofu apply: timeout")).not.toBeVisible();
   });
 
   it("offers the setup again once the management cluster has been removed", async () => {
