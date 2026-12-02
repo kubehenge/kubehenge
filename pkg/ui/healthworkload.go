@@ -333,6 +333,10 @@ func phaseProblem(p *corev1.Pod, statuses []corev1.ContainerStatus, v *podView, 
 		}
 		return now.Sub(v.Since) >= startupGrace
 	case corev1.PodFailed:
+		// A pod the kubelet turned away to admit a critical one is replaced by its controller, so it is no news.
+		if p.Status.Reason == "Preempting" && metav1.GetControllerOf(p) != nil {
+			return false
+		}
 		v.Severity, v.Reason, v.Message = severityWarning, cmp.Or(p.Status.Reason, "Failed"), p.Status.Message
 		for i := range statuses {
 			if t := statuses[i].State.Terminated; t != nil && t.FinishedAt.After(v.Since) {
