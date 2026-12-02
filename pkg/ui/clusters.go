@@ -1067,7 +1067,7 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 		writeError(w, http.StatusUnprocessableEntity, msg)
 		return
 	}
-	fresh, ok := s.createNamespace(w, &req, u)
+	fresh, ok := s.createNamespace(ctx, w, &req, u)
 	if !ok {
 		return
 	}
@@ -1119,10 +1119,15 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 // createNamespace fills in the namespace of a create request, the interface's first unless one is
 // named. A namespace the interface does not manage yet is a new one, made once everything else is
 // checked (makeNamespace), so long as its name may be.
-func (s *Server) createNamespace(w http.ResponseWriter, req *createRequest, u user) (bool, bool) {
+func (s *Server) createNamespace(ctx context.Context, w http.ResponseWriter, req *createRequest, u user) (bool, bool) {
+	// A namespace made on request is asked for again each time, as the controller puts back what was
+	// deleted since. The chart's own are not.
+	made, _ := s.madeNamespaces(ctx, u.kube)
 	switch {
 	case req.Namespace == "":
 		req.Namespace = u.namespaces[0]
+	case slices.Contains(made, req.Namespace):
+		return true, true
 	case !u.namespaces.has(req.Namespace):
 		if err := provisioner.ValidNewNamespace(req.Namespace, s.ClassNamespace); err != nil {
 			writeError(w, http.StatusUnprocessableEntity, "namespace: "+err.Error())
@@ -1139,7 +1144,9 @@ func (s *Server) makeNamespace(ctx context.Context, w http.ResponseWriter, u *us
 		writeError(w, http.StatusUnprocessableEntity, "namespace: "+err.Error())
 		return false
 	}
-	u.namespaces = append(slices.Clone(u.namespaces), namespace)
+	if !u.namespaces.has(namespace) {
+		u.namespaces = append(slices.Clone(u.namespaces), namespace)
+	}
 	return true
 }
 

@@ -213,6 +213,24 @@ func TestCreateInANewNamespace(t *testing.T) {
 	expect(t, b.do("POST", "/api/clusters", strings.Replace(body, `"web"`, `"api"`, 1)), http.StatusCreated)
 }
 
+// A namespace or role binding deleted since the controller made them is made again.
+func TestCreateInANewNamespaceThatWasDeleted(t *testing.T) {
+	t.Parallel()
+	cm := namespacesConfigMap()
+	cm.Data = map[string]string{"team-c": provisioner.NamespaceReady}
+	h := newHarness(t, cm)
+	answerNamespaceRequests(t, h)
+	b := h.browser()
+	b.signIn("admin@pve")
+	expect(t, b.do("POST", "/api/clusters", strings.Replace(createBody, `"name"`, `"namespace":"team-c","name"`, 1)), http.StatusCreated)
+	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "team-c", Name: provisioner.InterfaceName}, &rbacv1.RoleBinding{}); err != nil {
+		t.Fatalf("role binding: %v", err)
+	}
+	if err := h.kube.Get(t.Context(), client.ObjectKey{Name: "team-c"}, &corev1.Namespace{}); err != nil {
+		t.Fatalf("namespace: %v", err)
+	}
+}
+
 func TestCreateInARefusedNamespace(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, namespacesConfigMap(), &corev1.Namespace{Name: "prod"})

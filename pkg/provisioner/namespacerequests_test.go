@@ -1,6 +1,8 @@
 package provisioner
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -10,7 +12,55 @@ import (
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
+
+// One request that keeps failing holds up no other, and is answered after a few tries.
+func TestNamespaceRequestThatKeepsFailing(t *testing.T) {
+	t.Parallel()
+	asked := &corev1.ConfigMap{
+		Namespace: "kubehenge-system", Name: ManagedNamespacesName,
+		Data: map[string]string{NamespaceRequestPrefix + "stuck": "", NamespaceRequestPrefix + "fine": ""},
+	}
+	c := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).WithObjects(asked).WithInterceptorFuncs(interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if _, ok := obj.(*corev1.Namespace); ok && key.Name == "stuck" {
+				return errors.New("namespace is terminating")
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+	}).Build()
+	n := &NamespaceRequests{Client: c, Reader: c, Namespace: "kubehenge-system"}
+	read := func() map[string]string {
+		cm := &corev1.ConfigMap{}
+		if err := c.Get(t.Context(), client.ObjectKeyFromObject(asked), cm); err != nil {
+			t.Fatal(err)
+		}
+		return cm.Data
+	}
+	for try := 1; try < namespaceTries; try++ {
+		if err := n.Reconcile(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		data := read()
+		if data["fine"] != NamespaceReady {
+			t.Fatalf("try %d: fine = %q", try, data["fine"])
+		}
+		if _, waiting := data[NamespaceRequestPrefix+"stuck"]; !waiting || data["stuck"] != "" {
+			t.Fatalf("try %d: stuck = %v", try, data)
+		}
+	}
+	if err := n.Reconcile(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	data := read()
+	if !strings.HasPrefix(data["stuck"], NamespaceErrorPrefix+"reading namespace stuck") {
+		t.Fatalf("stuck = %q", data["stuck"])
+	}
+	if _, waiting := data[NamespaceRequestPrefix+"stuck"]; waiting {
+		t.Fatal("request not taken")
+	}
+}
 
 func TestNamespaceRequests(t *testing.T) {
 	t.Parallel()

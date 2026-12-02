@@ -25,6 +25,8 @@ const (
 	NamespaceReady = "ready"
 	// NamespaceRefusedPrefix starts the answer to a request that the controller refused.
 	NamespaceRefusedPrefix = "refused: "
+	// NamespaceErrorPrefix starts the answer to a request that kept failing.
+	NamespaceErrorPrefix = "error: "
 	// InterfaceName names the interface's account and its role bindings.
 	InterfaceName = "kubehenge-interface"
 	// InterfaceClusterRole is the role the chart gives the interface in every namespace it manages.
@@ -51,7 +53,13 @@ type NamespaceRequests struct {
 	Reader    client.Reader
 	Namespace string
 	Interval  time.Duration
+
+	// failures counts the tries that failed for each request, so that one that keeps failing is answered.
+	failures map[string]int
 }
+
+// namespaceTries is how often a request may fail before it is answered with the error.
+const namespaceTries = 3
 
 // NeedLeaderElection implements manager.LeaderElectionRunnable.
 func (*NamespaceRequests) NeedLeaderElection() bool { return true }
@@ -88,20 +96,34 @@ func (n *NamespaceRequests) Reconcile(ctx context.Context) error {
 			asked = append(asked, namespace)
 		}
 	}
-	if len(asked) == 0 {
-		return nil
+	if n.failures == nil {
+		n.failures = map[string]int{}
 	}
+	log := ctrl.LoggerFrom(ctx).WithName("namespace-requests")
+	answered := false
 	for _, namespace := range asked {
 		answer := NamespaceReady
 		if err := n.provide(ctx, namespace); err != nil {
-			if !isRefusal(err) {
-				return err
+			switch {
+			case isRefusal(err):
+				answer = NamespaceRefusedPrefix + err.Error()
+			case n.failures[namespace]+1 < namespaceTries:
+				// One failing request holds up none of the others. It is tried again.
+				n.failures[namespace]++
+				log.Error(err, "making a requested namespace", "namespace", namespace)
+				continue
+			default:
+				answer = NamespaceErrorPrefix + err.Error()
 			}
-			answer = NamespaceRefusedPrefix + err.Error()
 		}
+		delete(n.failures, namespace)
 		delete(cm.Data, NamespaceRequestPrefix+namespace)
 		cm.Data[namespace] = answer
-		ctrl.LoggerFrom(ctx).WithName("namespace-requests").Info("answered a namespace request", "namespace", namespace, "answer", answer)
+		answered = true
+		log.Info("answered a namespace request", "namespace", namespace, "answer", answer)
+	}
+	if !answered {
+		return nil
 	}
 	if err := n.Client.Update(ctx, cm); err != nil {
 		return fmt.Errorf("answering the namespace requests: %w", err)

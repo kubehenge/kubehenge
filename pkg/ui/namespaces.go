@@ -97,38 +97,54 @@ var (
 )
 
 // requestNamespace has the controller make namespace for clusters, with the interface's role in it,
-// and waits for it. The name is checked already. A namespace that is made already is no request. The
-// refusal is the controller's own words.
+// and waits for it. The name is checked already. The request is always written, since the controller
+// puts back what was deleted since, and the answer is read once the request is gone. A refusal is the
+// controller's own words.
 func (s *Server) requestNamespace(ctx context.Context, kube client.Client, namespace string) error {
-	made, err := s.madeNamespaces(ctx, kube)
-	if err != nil || slices.Contains(made, namespace) {
-		return err
+	cm := &corev1.ConfigMap{}
+	key := client.ObjectKey{Namespace: s.ClassNamespace, Name: provisioner.ManagedNamespacesName}
+	if err := kube.Get(ctx, key, cm); err != nil {
+		return fmt.Errorf("asking for namespace %s: %w", namespace, err)
 	}
-	// A refusal the controller gave before is cleared, so that the answer read is the new one.
-	patch, err := json.Marshal(map[string]any{"data": map[string]*string{provisioner.NamespaceRequestPrefix + namespace: new(string), namespace: nil}})
+	data := map[string]*string{provisioner.NamespaceRequestPrefix + namespace: new(string)}
+	// A ready answer stays, so that the namespace is listed throughout. Any other is stale.
+	if answer, ok := cm.Data[namespace]; ok && answer != provisioner.NamespaceReady {
+		data[namespace] = nil
+	}
+	patch, err := json.Marshal(map[string]any{"data": data})
 	if err != nil {
 		return fmt.Errorf("writing the request: %w", err)
 	}
-	cm := &corev1.ConfigMap{Namespace: s.ClassNamespace, Name: provisioner.ManagedNamespacesName}
 	if err := kube.Patch(ctx, cm, client.RawPatch(types.MergePatchType, patch)); err != nil {
 		return fmt.Errorf("asking for namespace %s: %w", namespace, err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, namespaceWait)
 	defer cancel()
 	for {
-		if err := kube.Get(ctx, client.ObjectKeyFromObject(cm), cm); err != nil {
+		if err := kube.Get(ctx, key, cm); err != nil {
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return timedOut(namespace)
+			}
 			return fmt.Errorf("reading the answer for namespace %s: %w", namespace, err)
 		}
-		switch answer := cm.Data[namespace]; {
-		case answer == provisioner.NamespaceReady:
-			return nil
-		case strings.HasPrefix(answer, provisioner.NamespaceRefusedPrefix):
-			return errors.New(strings.TrimPrefix(answer, provisioner.NamespaceRefusedPrefix))
+		if _, waiting := cm.Data[provisioner.NamespaceRequestPrefix+namespace]; !waiting {
+			switch answer := cm.Data[namespace]; {
+			case answer == provisioner.NamespaceReady:
+				return nil
+			case strings.HasPrefix(answer, provisioner.NamespaceRefusedPrefix):
+				return errors.New(strings.TrimPrefix(answer, provisioner.NamespaceRefusedPrefix))
+			case strings.HasPrefix(answer, provisioner.NamespaceErrorPrefix):
+				return errors.New(strings.TrimPrefix(answer, provisioner.NamespaceErrorPrefix))
+			}
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("the controller did not make namespace %s in time", namespace)
+			return timedOut(namespace)
 		case <-time.After(namespacePoll):
 		}
 	}
+}
+
+func timedOut(namespace string) error {
+	return fmt.Errorf("the controller did not make namespace %s in time, it may still appear, try again", namespace)
 }
