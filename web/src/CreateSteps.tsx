@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX, type ReactNode } from "react";
+import { useEffect, useState, type JSX } from "react";
 
 import { api } from "./api";
 import { WorkerFields } from "./Autoscaling";
@@ -24,6 +24,8 @@ import {
   maxClusterName,
   maxNamespaceName,
   newNamespaceChoice,
+  csiProblems,
+  snapshotsProblems,
   type FieldKey,
   type Form,
 } from "./create-form";
@@ -42,7 +44,6 @@ import {
   familyFieldLabel,
   familyNames,
   gatewayNetwork,
-  list,
   maxMTU,
   maxQueues,
   maxVLAN,
@@ -95,6 +96,7 @@ import {
   typedNumber,
 } from "./ui";
 import { VMIDRangeStep } from "./VmidRange";
+import { AdvancedGroup, WizardGroup } from "./WizardGroup.tsx";
 
 const kubeadmVersion = /^v1\.\d+\.\d+$/u;
 
@@ -832,7 +834,7 @@ function FamilyFields({
         {(id) => <textarea id={id} rows={3} value={form[addresses]} onChange={(e) => set(addresses, e.target.value)} />}
       </Field>
       <div className="field-row">
-        <Field label={label("Prefix length")} hint={`Bits, 1 to ${bitsOf(family)}`} error={shown(prefix)}>
+        <Field label={label("Prefix length")} error={shown(prefix)}>
           {(id) => (
             <input
               id={id}
@@ -946,60 +948,13 @@ function InterfaceFields({
   );
 }
 
-/**
- * WizardGroup is a headed section of a step. With a `value`, the section folds: it stays closed
- * while the defaults hold and opens by itself on a problem, and its heading carries the value.
- */
-function WizardGroup({
-  title,
-  value,
-  problem = false,
-  children,
-}: {
-  title: string;
-  value?: string | undefined;
-  problem?: boolean;
-  children: ReactNode;
-}): JSX.Element {
-  const [opened, setOpened] = useState(false);
-  if (value === undefined) {
-    return (
-      <section className="wizard-group" aria-label={title}>
-        <h4>{title}</h4>
-        {children}
-      </section>
-    );
-  }
-  return (
-    <details
-      className="wizard-group"
-      open={opened || problem ? true : undefined}
-      onToggle={(e) => setOpened(e.currentTarget.open)}
-    >
-      <summary>
-        <h4>{title}</h4>
-        <span className="group-value">{value}</span>
-      </summary>
-      {children}
-    </details>
-  );
-}
-
-function shownAny(shown: StepProps["shown"], keys: FieldKey[]): boolean {
-  return keys.some((k) => shown(k) !== undefined);
-}
-
 function RegistryGroup({ form, set, shown, cls }: StepProps & { cls: ClusterClass | undefined }): JSX.Element | null {
   const offered = ["registryMirrors", "trustedCAs", "releaseMirror"].some((k) => variable(cls, k) !== undefined);
   if (!offered) {
     return null;
   }
   return (
-    <WizardGroup
-      title="Registries and trust"
-      value="Optional"
-      problem={shownAny(shown, ["registryMirrors", "trustedCAs", "releaseMirror", "releaseMirrorCA"])}
-    >
+    <>
       {variable(cls, "registryMirrors") && (
         <MirrorFields
           value={form.registryMirrors}
@@ -1030,7 +985,7 @@ function RegistryGroup({ form, set, shown, cls }: StepProps & { cls: ClusterClas
           errors={{ url: shown("releaseMirror"), caBundle: shown("releaseMirrorCA") }}
         />
       )}
-    </WizardGroup>
+    </>
   );
 }
 
@@ -1076,7 +1031,7 @@ export function NetworkStep({
   const fold = (...keys: FieldKey[]): boolean => keys.some((k) => shown(k) !== undefined);
   return (
     <>
-      <WizardGroup title="Bridge and addresses">
+      <WizardGroup title="Addresses">
         <Field label="Bridge" error={shown("bridge")}>
           {(id) =>
             bridgeOptions.length > 0 ? (
@@ -1101,16 +1056,6 @@ export function NetworkStep({
             )
           }
         </Field>
-        <VlanField form={form} set={set} shown={shown} />
-        {offersFamilies && (
-          <FamiliesField
-            value={form.families}
-            hint="Fixed once the cluster exists"
-            onChoose={(choice) => {
-              set("families", choice);
-            }}
-          />
-        )}
         <Field
           label="API address"
           hint={endpointInUse ?? "A free address outside the node addresses"}
@@ -1185,13 +1130,36 @@ export function NetworkStep({
             }
           />
         )}
-        <RangeFields form={form} set={set} shown={shown} cls={cls} />
       </WizardGroup>
-      <WizardGroup
-        title="Name resolution"
-        value={list(form.dnsServers).join(", ") || "None"}
-        problem={fold("dnsServers", "searchDomains", "ntpServers")}
+      <AdvancedGroup
+        problem={fold(
+          "vlan",
+          "mtu",
+          "queues",
+          "firewallPorts",
+          "securityGroups",
+          "dnsServers",
+          "searchDomains",
+          "ntpServers",
+          "pods",
+          "services",
+          "registryMirrors",
+          "trustedCAs",
+          "releaseMirror",
+          "releaseMirrorCA",
+        )}
       >
+        <VlanField form={form} set={set} shown={shown} />
+        {offersFamilies && (
+          <FamiliesField
+            value={form.families}
+            hint="Fixed once the cluster exists"
+            onChoose={(choice) => {
+              set("families", choice);
+            }}
+          />
+        )}
+        <RangeFields form={form} set={set} shown={shown} cls={cls} />
         <Field label="DNS servers" error={shown("dnsServers")}>
           {(id) => <input id={id} value={form.dnsServers} onChange={(e) => set("dnsServers", e.target.value)} />}
         </Field>
@@ -1201,15 +1169,9 @@ export function NetworkStep({
         <Field label="Time servers" hint="Optional, separated by commas" error={shown("ntpServers")}>
           {(id) => <input id={id} value={form.ntpServers} onChange={(e) => set("ntpServers", e.target.value)} />}
         </Field>
-      </WizardGroup>
-      <WizardGroup
-        title="Interface and firewall"
-        value={form.firewall ? "Firewall on" : "Firewall off"}
-        problem={fold("vlan", "mtu", "queues", "firewallPorts", "securityGroups")}
-      >
         <InterfaceFields form={form} set={set} shown={shown} cls={cls} datacenter={datacenter} />
-      </WizardGroup>
-      <RegistryGroup form={form} set={set} shown={shown} cls={cls} />
+        <RegistryGroup form={form} set={set} shown={shown} cls={cls} />
+      </AdvancedGroup>
     </>
   );
 }
@@ -1244,11 +1206,7 @@ function RangeFields({ form, set, shown, cls }: StepProps & { cls: ClusterClass 
   const rangeHint =
     form.cni === "cilium" ? "Leave empty to choose one clear of other clusters" : "Leave empty to choose a free one";
   return (
-    <details
-      className="advanced"
-      open={shown("pods") !== undefined || shown("services") !== undefined ? true : undefined}
-    >
-      <summary>Pod and service ranges</summary>
+    <>
       <Field label={dual ? "Pod ranges" : "Pod range"} hint={rangeHint} error={shown("pods")}>
         {(id) => (
           <input
@@ -1269,26 +1227,13 @@ function RangeFields({ form, set, shown, cls }: StepProps & { cls: ClusterClass 
           />
         )}
       </Field>
-    </details>
+    </>
   );
 }
 
-export function MachinesStep({
-  form,
-  set,
-  shown,
-  cls,
-  usableStorages,
-  placed,
-  haOffered,
-  csi,
-  snapshots,
-  haGroups,
-  nodes,
-  rules,
-  attempted = false,
-  refusal,
-}: StepProps & {
+const machineAdvancedKeys: FieldKey[] = ["storageClasses", "hostOutageGrace", "vmIDRange", "etcdQuotaGiB"];
+
+type MachinesProps = StepProps & {
   /** Next was pressed on the step: every row's problem shows. */
   attempted?: boolean;
   /** The server's refusal of the node customisation, shown with it. */
@@ -1302,44 +1247,39 @@ export function MachinesStep({
   haGroups: boolean;
   nodes: PveNode[];
   rules: HARulesRead;
-}): JSX.Element {
+};
+
+// MachinesAdvanced holds what few clusters change on the machines step.
+function MachinesAdvanced({ props }: { props: MachinesProps }): JSX.Element {
+  const {
+    form,
+    set,
+    shown,
+    cls,
+    usableStorages,
+    haOffered,
+    csi,
+    snapshots,
+    haGroups,
+    attempted = false,
+    refusal,
+  } = props;
   return (
-    <>
-      <Field
-        label="Storage"
-        error={shown("storage")}
-        hint={createRoom(form, nodes, usableStorages).diskWarning ?? volumeWorkersWarning(form, nodes, usableStorages)}
-      >
-        {(id) => (
-          <select id={id} value={form.storage} onChange={(e) => set("storage", e.target.value)}>
-            <option value="" disabled>
-              Choose…
-            </option>
-            {usableStorages.map((s) => (
-              <option key={s.storage} value={s.storage}>
-                {s.storage}
-                {s.total > 0 ? ` (${bytes(s.avail)} free${s.shared ? ", shared" : ""})` : ""}
-              </option>
-            ))}
-          </select>
-        )}
-      </Field>
+    <AdvancedGroup
+      problem={
+        machineAdvancedKeys.some((k) => shown(k) !== undefined) ||
+        csiProblems("Machines", form, csi).datastoreAllocate !== undefined ||
+        snapshotsProblems("Machines", form, snapshots).volumeSnapshots !== undefined ||
+        refusal !== undefined ||
+        (attempted && shown("nodeCustomisation") !== undefined)
+      }
+    >
       {variable(cls, storageClassesVariable) !== undefined && (
         <StorageClassesField
           rows={form.storageClasses}
           storages={usableStorages}
           error={shown("storageClasses")}
           onChange={(rows) => set("storageClasses", rows)}
-        />
-      )}
-      {placed && (
-        <PlacementFields
-          value={form.place}
-          onChange={(p) => set("place", p)}
-          problem={shown("placement")}
-          warning={memoryNodeWarning(form, nodes)}
-          nodes={nodes}
-          rules={rules}
         />
       )}
       {variable(cls, graceVariable) !== undefined && (
@@ -1372,45 +1312,24 @@ export function MachinesStep({
         />
       )}
       {haGroups && <HAGroupsField checked={form.haGroups} onChange={(on) => set("haGroups", on)} />}
-      <MachineFields
-        label="Control plane"
-        value={form.controlPlaneMachine}
-        min={machineLeast(form, cls, "controlPlaneMachine")}
-        error={shown("controlPlaneMachine")}
-        onChange={(m) => set("controlPlaneMachine", m)}
-        note={addonRaise(form, cls, "controlPlaneMachine")}
-        inGiB
-      />
-      <MachineFields
-        label="Workers"
-        value={form.workerMachine}
-        min={machineLeast(form, cls, "workerMachine")}
-        error={shown("workerMachine")}
-        onChange={(m) => set("workerMachine", m)}
-        note={addonRaise(form, cls, "workerMachine")}
-        inGiB
-      />
       {variable(cls, "etcd") !== undefined && (
-        <details className="advanced" open={shown("etcdQuotaGiB") === undefined ? undefined : true}>
-          <summary>etcd</summary>
-          <Field
-            label="Database limit (GiB)"
-            hint="Lowering it later needs every database under 60% of it."
-            error={shown("etcdQuotaGiB")}
-          >
-            {(id) => (
-              <input
-                id={id}
-                type="number"
-                min={minEtcdQuotaGiB}
-                max={maxEtcdQuotaGiB}
-                step={1}
-                value={shownNumber(form.etcdQuotaGiB)}
-                onChange={(e) => set("etcdQuotaGiB", typedNumber(e.target.value))}
-              />
-            )}
-          </Field>
-        </details>
+        <Field
+          label="Database limit (GiB)"
+          hint="Lowering it later needs every database under 60% of it."
+          error={shown("etcdQuotaGiB")}
+        >
+          {(id) => (
+            <input
+              id={id}
+              type="number"
+              min={minEtcdQuotaGiB}
+              max={maxEtcdQuotaGiB}
+              step={1}
+              value={shownNumber(form.etcdQuotaGiB)}
+              onChange={(e) => set("etcdQuotaGiB", typedNumber(e.target.value))}
+            />
+          )}
+        </Field>
       )}
       {variable(cls, "workerNodes") !== undefined && mostWorkers(form) > 0 && (
         <NodeSettingsFields
@@ -1421,20 +1340,72 @@ export function MachinesStep({
         />
       )}
       {variable(cls, "nodeCustomisation") !== undefined && (
-        <details
-          className="advanced"
-          open={(attempted && shown("nodeCustomisation") !== undefined) || refusal !== undefined ? true : undefined}
-        >
-          <summary>Advanced</summary>
-          <NodeCustomisationFields
-            value={form.nodeCustomisation}
-            onChange={(v) => set("nodeCustomisation", v)}
-            talos={cls?.distribution === "talos"}
-            showAll={attempted}
-            refusal={refusal}
-          />
-        </details>
+        <NodeCustomisationFields
+          value={form.nodeCustomisation}
+          onChange={(v) => set("nodeCustomisation", v)}
+          talos={cls?.distribution === "talos"}
+          showAll={attempted}
+          refusal={refusal}
+        />
       )}
+    </AdvancedGroup>
+  );
+}
+
+export function MachinesStep(props: MachinesProps): JSX.Element {
+  const { form, set, shown, cls, usableStorages, placed, nodes, rules } = props;
+  return (
+    <>
+      <Field
+        label="Storage"
+        error={shown("storage")}
+        hint={createRoom(form, nodes, usableStorages).diskWarning ?? volumeWorkersWarning(form, nodes, usableStorages)}
+      >
+        {(id) => (
+          <select id={id} value={form.storage} onChange={(e) => set("storage", e.target.value)}>
+            <option value="" disabled>
+              Choose…
+            </option>
+            {usableStorages.map((s) => (
+              <option key={s.storage} value={s.storage}>
+                {s.storage}
+                {s.total > 0 ? ` (${bytes(s.avail)} free${s.shared ? ", shared" : ""})` : ""}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      {placed && (
+        <PlacementFields
+          value={form.place}
+          onChange={(p) => set("place", p)}
+          problem={shown("placement")}
+          warning={memoryNodeWarning(form, nodes)}
+          nodes={nodes}
+          rules={rules}
+        />
+      )}
+      <div className="machine-row">
+        <MachineFields
+          label="Control plane"
+          value={form.controlPlaneMachine}
+          min={machineLeast(form, cls, "controlPlaneMachine")}
+          error={shown("controlPlaneMachine")}
+          onChange={(m) => set("controlPlaneMachine", m)}
+          note={addonRaise(form, cls, "controlPlaneMachine")}
+          inGiB
+        />
+        <MachineFields
+          label="Workers"
+          value={form.workerMachine}
+          min={machineLeast(form, cls, "workerMachine")}
+          error={shown("workerMachine")}
+          onChange={(m) => set("workerMachine", m)}
+          note={addonRaise(form, cls, "workerMachine")}
+          inGiB
+        />
+      </div>
+      <MachinesAdvanced props={props} />
     </>
   );
 }

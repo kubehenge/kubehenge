@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 
-import { AddOnsStep, AddonRoom, PoliciesStep } from "./AddOnsStep";
+import { AddOnsStep, PoliciesStep } from "./AddOnsStep";
 import { api, bridgesOf, dnsOf } from "./api";
 import { blockOf, GateButton, Reason } from "./blocked";
 import { clusterPath } from "./cluster-paths";
@@ -36,6 +36,7 @@ import {
   nodesNeeded,
   backupsWait,
   snapshotsWait,
+  keyWaitText,
   snapshotsWaitText,
   withBackupChoices,
   withBridgeNetwork,
@@ -61,7 +62,7 @@ import { DiscardDialog, useDiscardPrompt } from "./Discard";
 import { useDatacenterFirewall } from "./Firewall";
 import { useFleet } from "./fleet";
 import { offersHA, offersHAGroups, useHARules } from "./Placement";
-import { navigate, pushQuery, useQuery } from "./router";
+import { navigate, pushQuery, replaceQuery, useQuery } from "./router";
 import { clusterKey, fromCluster, startable, startKeys, withOfferedVersion } from "./start-from";
 import type { Block, Bridge, Cluster, ClusterClass, CreateRequest, NodeDNS, PveNode, Storage, Versions } from "./types";
 import { CopiedFrom, Detail, ErrorBox, ReadError, errorMessage, filled, siteZoneOf, sole, useOpenAtTop } from "./ui";
@@ -605,6 +606,12 @@ export function CreateCluster({
   const copied = copiedContext(form, copiedFrom);
   const step = shownStep(wizardStep, form, cls);
   const index = steps.indexOf(step);
+  // A reload shows the first step, as the form is empty, so the address says so too.
+  useEffect(() => {
+    if (wizardStep !== null && wizardStep !== step.toLowerCase()) {
+      replaceQuery("step", step.toLowerCase());
+    }
+  }, [wizardStep, step]);
   // Confirm leads with what differs from the defaults: what the user set, or copied, and the addresses.
   const confirmRows = confirmRowsOf(
     { form, cls, touched },
@@ -747,7 +754,8 @@ export function CreateCluster({
           {steps.map((s, i) => {
             const blocked = problems(s, form, cls).length > 0;
             // The number or mark is drawn by the style, so the button's name stays the step's.
-            const state = i === index ? "current" : stepState(i < index, blocked, attempted.has(s));
+            const waits = s === "Add-ons" && (backupsWait(form, cls) || snapshotsWait(form, cls));
+            const state = i === index ? "current" : stepState(i < index, blocked || waits, attempted.has(s) || waits);
             return (
               <button
                 key={s}
@@ -755,7 +763,7 @@ export function CreateCluster({
                 className={s === step ? "tab active" : "tab"}
                 data-state={state}
                 aria-current={s === step ? "step" : undefined}
-                title={stepDescription[state]}
+                title={waits && state === "error" ? keyWaitText : stepDescription[state]}
                 disabled={i > index && steps.slice(0, i).some((p) => problems(p, form, cls).length > 0)}
                 onClick={() => goTo(s)}
               >
@@ -840,21 +848,20 @@ export function CreateCluster({
                 canTrust={canTrust}
                 namespace={namespaceOf(form, namespaces)}
                 showAll={attempted.has("Add-ons")}
-                room={false}
               />
             )}
             {step === "Policies" && (
-              <>
-                <PoliciesStep
-                  form={form}
-                  set={set}
-                  shown={shown}
-                  cls={cls}
-                  canTrust={canTrust}
-                  namespace={namespaceOf(form, namespaces)}
-                />
-                <IdentityStep form={form} set={set} canTrust={canTrust} showAll={attempted.has("Policies")} />
-              </>
+              <PoliciesStep
+                form={form}
+                set={set}
+                shown={shown}
+                cls={cls}
+                canTrust={canTrust}
+                namespace={namespaceOf(form, namespaces)}
+                advanced={
+                  <IdentityStep form={form} set={set} canTrust={canTrust} showAll={attempted.has("Policies")} />
+                }
+              />
             )}
             {step === "Confirm" && cls && (
               <ConfirmStep
@@ -882,7 +889,6 @@ export function CreateCluster({
                 <button type="button" onClick={() => navigate("/")}>
                   Cancel
                 </button>
-                {step === "Add-ons" && <AddonRoom form={form} cls={cls} />}
                 <span className="spacer" />
                 <BackButton previous={previous} onBack={goTo} />
                 {step === "Confirm" ? (

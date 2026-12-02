@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState, type JSX } from "react";
 
 import { adminPath, sharedKeyAnchor } from "./admin-views";
 import { ApiError, api } from "./api";
-import type { Room, Step } from "./create-form";
+import { keyWaitText, type Room, type Step } from "./create-form";
 import type { CreateCheck, CreateRequest } from "./types";
 import { Status, bytes, errorMessage } from "./ui";
 
@@ -168,7 +168,7 @@ export function CreateChecks({
           {
             what: "Backups",
             state: "warning" as const,
-            text: "Does not run until the cluster has a key",
+            text: keyWaitText,
             fix: (
               <button type="button" onClick={onKey}>
                 Enter a key
@@ -245,13 +245,7 @@ export function ConfirmStep({
               {g.step}
             </button>
           </h4>
-          <SummaryList label={`${g.step} summary`} rows={g.changed} />
-          {g.rest.length > 0 && (
-            <details className="advanced">
-              <summary>{`Defaults (${g.rest.length})`}</summary>
-              <SummaryList label={`${g.step} defaults`} rows={g.rest} />
-            </details>
-          )}
+          <SummaryList label={`${g.step} summary`} rows={[...g.changed, ...g.rest]} />
         </section>
       ))}
       <CreateChecks read={read} room={room} backupsWait={backupsWait} snapshotsWait={snapshotsWait} onKey={onKey} />

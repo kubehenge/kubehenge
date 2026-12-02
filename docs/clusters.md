@@ -37,7 +37,7 @@ Once a worker has joined, the control-plane nodes carry `node-role.kubernetes.io
 
 ![The wizard's General step: distribution, node OS, Kubernetes version, control-plane nodes and workers](images/create-cluster.png)
 
-A field shows what is wrong with it once it has been changed, or when **Next** is pressed with something missing. **Next** then moves to the first such field. The steps are numbered down the left, or across the top on a narrow window. A tick marks a finished step and an exclamation mark one that needs attention. A finished step can be opened again from the list. A step opens only once the steps before it are complete. **Cancel** asks before it discards what was entered.
+A field shows what is wrong with it once it has been changed, or when **Next** is pressed with something missing. **Next** then moves to the first such field. The steps are numbered down the left, or across the top on a narrow window. A tick marks a finished step and an exclamation mark one that needs attention. A step that waits for the storage access key, such as backups or etcd snapshots, is marked at once. A closed **Advanced** group at the end of each step holds the settings few clusters change, and opens by itself on a problem. A finished step can be opened again from the list. A step opens only once the steps before it are complete. **Cancel** asks before it discards what was entered.
 
 Choosing another distribution brings its defaults only into what you have not set yet.
 
@@ -585,7 +585,7 @@ A section at the end of Policies. The OpenID Connect providers whose ID tokens t
 
 Checks the cluster before it exists. The API server runs every webhook and admission policy on it without creating it (`POST /api/clusters?dryRun=All`, as `kubectl create --dry-run=server` would). As advice, the most memory and disk its VMs take are weighed against what its storage and the nodes it may use have free.
 
-The facts are grouped by the step that sets them, with what you changed shown and each step's defaults folded away. The step's name beside each group opens that step.
+Every fact is listed under the step that sets it, defaults included. The step's name above each group opens that step.
 
 Under **YAML** is the Cluster as the API server would store it. **Copy as YAML** there copies it for `kubectl apply` or a Git repository. Credentials typed into the wizard are not in it, and are stored once the cluster exists. **Create** is offered once the API server accepts the cluster. It creates the cluster and opens its page.
 
