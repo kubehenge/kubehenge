@@ -355,13 +355,19 @@ func healthz(w http.ResponseWriter, _ *http.Request) {
 	_, _ = io.WriteString(w, "ok\n")
 }
 
+// setupAdviceRoutes are the setup form's questions, which change nothing.
+func (s *Server) setupAdviceRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/setup/site-ca-roll", s.signedIn(s.siteCARollPreview))
+	mux.HandleFunc("POST /api/setup/time-zone", s.signedIn(s.timeZoneCheck))
+	mux.HandleFunc("GET /api/setup/vm-id-range", s.signedIn(s.vmIDRangeSuggestion))
+}
+
 // applianceRoutes are the routes of the appliance, its management cluster and its templates.
 func (s *Server) applianceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/setup", s.signedIn(s.setupStatus))
 	mux.HandleFunc("POST /api/setup", s.signedIn(s.setup))
 	mux.HandleFunc("POST /api/setup/check", s.signedIn(s.setupCheck))
-	mux.HandleFunc("POST /api/setup/site-ca-roll", s.signedIn(s.siteCARollPreview))
-	mux.HandleFunc("POST /api/setup/time-zone", s.signedIn(s.timeZoneCheck))
+	s.setupAdviceRoutes(mux)
 	mux.HandleFunc("POST /api/setup/credential", s.signedIn(s.credential))
 	mux.HandleFunc("POST /api/setup/remove", s.signedIn(s.remove))
 	mux.HandleFunc("POST /api/setup/take-over", s.signedIn(s.takeOver))

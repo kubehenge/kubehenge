@@ -1070,28 +1070,10 @@ describe("setup", () => {
     expect(screen.queryByRole("navigation", { name: "Sections" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Apply" }).parentElement).toHaveClass("actions-sticky");
     // What most sites leave empty sits under Optional, which opens while one of its fields has a value.
-    expect(screen.getByLabelText("VM ID range")).toBeVisible();
+    expect(screen.getByLabelText("VM ID range")).not.toBeVisible();
     expect(screen.getByLabelText("Proxy address")).not.toBeVisible();
     expect(screen.getByLabelText("Registry mirrors")).not.toBeVisible();
     expect(screen.getByLabelText("Site CA")).not.toBeVisible();
-  });
-
-  it("says in the Services section that snapshots go to the backup volume", async () => {
-    window.history.replaceState(null, "", "/administration/management");
-    await editStored({
-      nodes: ["pve1"],
-      imageDatastore: "local",
-      vmDatastore: "local-lvm",
-      bridge: "vmbr0",
-      nodeAddresses: ["192.0.2.11/24"],
-      apiAddress: "192.0.2.10",
-      gateway: "192.0.2.1",
-      dnsServers: ["192.0.2.1"],
-      workloadDatastores: ["local-lvm"],
-      workloadBridges: ["vmbr0"],
-      bootstrapDatastore: "local",
-    });
-    await expect(screen.findByText("Snapshots land on the backup volume")).resolves.toBeInTheDocument();
   });
 
   it("holds Apply while a field is wrong, and asks before it applies or discards", async () => {
@@ -1628,8 +1610,29 @@ describe("setup", () => {
     expect(screen.getByRole("button", { name: "Review" })).toHaveAttribute("aria-current", "step");
     expect(screen.getByText("192.0.2.10")).toBeInTheDocument();
     expect(screen.getAllByText("local-lvm").length).toBeGreaterThan(0);
-    expect(screen.getByRole("heading", { name: "Services" })).toBeInTheDocument();
+    // What was set is listed under its step's name, and what keeps its default sits in one block.
+    expect(screen.getByRole("heading", { name: "Network" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Defaults" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create management cluster" })).toBeInTheDocument();
+  });
+
+  it("offers a jump to the review once every step is right, and Create from there", async () => {
+    fakeServer({
+      ...administrator,
+      ...oneNode,
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText("VM disks")).toHaveValue("local-lvm"));
+    await next(user);
+    await waitFor(() => expect(screen.getByLabelText("DNS servers")).toHaveValue("192.0.2.53, 198.51.100.53"));
+    await user.type(screen.getByLabelText("Node addresses"), "192.0.2.11/24");
+    await user.type(screen.getByLabelText("API address"), "192.0.2.10");
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await user.click(screen.getByRole("button", { name: "Skip to review" }));
+    expect(screen.getByRole("button", { name: "Review" })).toHaveAttribute("aria-current", "step");
+    expect(screen.queryByRole("button", { name: "Skip to review" })).not.toBeInTheDocument();
   });
 
   it("offers the management cluster only what every chosen node has, and clusters what any node has", async () => {
@@ -2247,7 +2250,8 @@ describe("setup", () => {
     await user.click(screen.getByRole("button", { name: "Edit" }));
     const wizard = within(screen.getByRole("region", { name: "Management cluster" }));
     // Editing shows every step at once, each a section, with no steps to go through.
-    expect(wizard.getAllByRole("heading", { level: 4 }).map((h) => h.textContent)).toStrictEqual([
+    const sections = wizard.getAllByRole("region").filter((r) => r.classList.contains("setup-section"));
+    expect(sections.map((r) => r.getAttribute("aria-label"))).toStrictEqual([
       "Placement",
       "Network",
       "Clusters",

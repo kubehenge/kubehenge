@@ -4011,19 +4011,13 @@ form.box > *,
 }
 
 /* The first-run page's cards sit in the middle of the frame. */
-.shell-setup .panel,
-.panel.setup-import {
+.shell-setup .panel {
   margin-inline: auto;
 }
 
 /* The first-run page closes its frame round the wizard. Every page in the console fills the frame. */
-.shell-setup .panel:has(> .wizard),
-.panel.setup-import {
+.shell-setup .panel:has(> .wizard) {
   max-inline-size: calc(var(--form-width) + 2px);
-}
-
-.panel.setup-import > .box {
-  border-block-end: 0;
 }
 
 /* The first-run page's fields close the frame too. */
@@ -5080,12 +5074,6 @@ div.check-row > .check + .info-toggle + .info-text {
   margin-inline-start: 8px;
   font-size: 13px;
   font-weight: 600;
-}
-
-/* The run's note and log sit inside the card's padding. */
-.run-note {
-  margin-block: 0;
-  padding-block-end: 0;
 }
 
 /* stylelint-disable no-descending-specificity -- scoped to the log box, so order against the generic rules does not matter */

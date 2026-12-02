@@ -466,6 +466,8 @@ export interface Api {
   siteCARoll: (siteCA: string) => Promise<SiteCARoll>;
   /** timeZoneCheck refuses a time zone name the server's time zone database does not know. */
   timeZoneCheck: (timeZone: string) => Promise<unknown>;
+  /** vmIDRangeSuggestion is a block of VM IDs no guest holds, for new clusters. None is empty. */
+  vmIDRangeSuggestion: () => Promise<{ range?: string }>;
 
   health: (ns: string, name: string) => Promise<ClusterHealth>;
   /** upgradeChecks reads the removed APIs in use and the fail-closed webhooks an upgrade to version would meet. */
@@ -691,6 +693,7 @@ export const api: Api = {
   setupCheck: (settings) => request("POST", "/api/setup/check", { settings }),
   siteCARoll: (siteCA) => request("POST", "/api/setup/site-ca-roll", { siteCA }),
   timeZoneCheck: (timeZone) => request("POST", "/api/setup/time-zone", { timeZone }),
+  vmIDRangeSuggestion: () => request("GET", "/api/setup/vm-id-range"),
 
   health: (ns, name) => request("GET", `${clusterPath(ns, name)}/health`),
   upgradeChecks: (ns, name, version) =>
