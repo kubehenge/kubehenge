@@ -90,6 +90,9 @@ func (m *Model) render() string {
 	if m.stage == stSummary {
 		return m.summaryScreen()
 	}
+	if m.stage == stEnd {
+		return m.endScreen()
+	}
 	var b strings.Builder
 	b.WriteString(m.header())
 	b.WriteString("\n")
@@ -104,8 +107,6 @@ func (m *Model) render() string {
 		b.WriteString(m.foundView())
 	case stRun:
 		b.WriteString(m.runView())
-	case stEnd:
-		b.WriteString(m.endView())
 	case stFail:
 		b.WriteString(m.failView())
 		b.WriteString(m.formView())
@@ -114,7 +115,7 @@ func (m *Model) render() string {
 			b.WriteString(m.noteView())
 		}
 		b.WriteString(m.formView())
-	case stSummary:
+	case stSummary, stEnd:
 	}
 	return b.String()
 }
@@ -344,18 +345,44 @@ func (m *Model) runView() string {
 	return b.String()
 }
 
-func (m *Model) endView() string {
+// endLeanLevel is the last way the end screen is thinned for a short terminal.
+const endLeanLevel = 2
+
+// endScreen draws the end screen. One too tall for the screen loses first the logo and the blank
+// lines, then the rows that only repeat what the log holds, so the address and how to sign in stay
+// in view.
+func (m *Model) endScreen() string {
+	var out string
+	for level := 0; level <= endLeanLevel; level++ {
+		out = m.endAt(level)
+		if strings.Count(strings.TrimRight(out, "\n"), "\n")+1 <= m.height {
+			break
+		}
+	}
+	return out
+}
+
+func (m *Model) endAt(level int) string {
 	r := m.res
+	sep, head := "\n", m.header()
+	if level > 0 {
+		sep, head = "", m.compactHeader()
+	}
 	var b strings.Builder
+	b.WriteString(head)
+	b.WriteString(sep)
 	b.WriteString("  ")
 	b.WriteString(goodS.Bold(true).Render("Kubehenge is running"))
-	b.WriteString("\n\n")
+	b.WriteString("\n")
+	b.WriteString(sep)
 	b.WriteString(m.row("Open", accentS.Underline(true).Render(r.URL)))
 	b.WriteString(m.row("Sign in", "a Proxmox VE administrator"))
-	b.WriteString(m.row("Container", r.CTID+", version "+r.Version))
-	b.WriteString(m.row("Certificate", "valid until "+r.ValidUntil.UTC().Format(time.DateOnly)))
+	if level < endLeanLevel {
+		b.WriteString(m.row("Container", r.CTID+", version "+r.Version))
+		b.WriteString(m.row("Certificate", "valid until "+r.ValidUntil.UTC().Format(time.DateOnly)))
+	}
 	b.WriteString(m.row(crypto.SHA256.String(), fingerprintLines(r.Fingerprint)))
-	if r.MadeHere {
+	if r.MadeHere && level < endLeanLevel {
 		b.WriteString(m.row("Browsers", madeTrust))
 	}
 	if r.Name != "" {
@@ -366,14 +393,14 @@ func (m *Model) endView() string {
 	}
 	b.WriteString(m.row("Log", r.LogPath))
 	for _, w := range r.Warnings {
-		b.WriteString("\n")
+		b.WriteString(sep)
 		for _, l := range wrap(w, m.width-summaryMargin-1) {
 			b.WriteString("  ")
 			b.WriteString(badS.Render(l))
 			b.WriteString("\n")
 		}
 	}
-	b.WriteString("\n")
+	b.WriteString(sep)
 	b.WriteString(dim.Render("  any key closes"))
 	b.WriteString("\n")
 	return b.String()
