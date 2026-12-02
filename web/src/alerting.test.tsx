@@ -157,7 +157,7 @@ describe("a cluster's monitoring options", () => {
     render(<App />);
 
     await user.click(await screen.findByRole("button", { name: "Edit monitoring" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit monitoring" });
+    const dialog = screen.getByRole("form", { name: "Edit monitoring" });
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.click(within(dialog).getByLabelText("Slack"));
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeEnabled();
@@ -190,19 +190,17 @@ describe("a cluster's monitoring options", () => {
     expect(JSON.stringify(body)).not.toContain("secret");
   });
 
-  it("say what stays when monitoring goes", async () => {
+  it("stage monitoring off at once without a form", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web/options");
-    fakeServer({
+    const calls = fakeServer({
       "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
       "GET /api/clusters/clusters/web": { body: cluster },
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await user.click(await screen.findByRole("button", { name: "Edit monitoring" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit monitoring" });
-    expect(within(dialog).queryByRole("status")).not.toBeInTheDocument();
-    await user.click(within(dialog).getByLabelText("Install monitoring"));
-    expect(within(dialog).getByRole("status")).toHaveTextContent("The volumes of Prometheus and Alertmanager stay.");
+    await user.click(await screen.findByRole("switch", { name: "Monitoring" }));
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    await waitFor(() => expect(calls.filter((c) => c.key === "POST /api/clusters/clusters/web/plan")).toHaveLength(1));
   });
 });

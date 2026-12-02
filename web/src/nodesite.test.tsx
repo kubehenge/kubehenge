@@ -396,7 +396,7 @@ describe("a cluster's site options", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await expect(screen.findByRole("cell", { name: "1 certificate" })).resolves.toBeInTheDocument();
+    await expect(screen.findByRole("cell", { name: /^1 certificate/u })).resolves.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit the trusted CAs" }));
     const dialog = screen.getByRole("dialog", { name: "Edit trusted CAs" });
     const field = within(dialog).getByLabelText("Trusted CAs");
@@ -432,7 +432,7 @@ describe("a cluster's site options", () => {
     render(<App />);
 
     await expect(
-      screen.findByRole("cell", { name: "Default: https://mirror.example/github" }),
+      screen.findByRole("cell", { name: /^Default: https:\/\/mirror.example\/github/u }),
     ).resolves.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit the release mirror" }));
     const dialog = screen.getByRole("dialog", { name: "Edit release mirror" });
@@ -464,7 +464,7 @@ describe("a cluster's site options", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await expect(screen.findByRole("cell", { name: "https://site.example/gh" })).resolves.toBeInTheDocument();
+    await expect(screen.findByRole("cell", { name: /^https:\/\/site.example\/gh/u })).resolves.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit the release mirror" }));
     const dialog = screen.getByRole("dialog", { name: "Edit release mirror" });
     await user.clear(within(dialog).getByLabelText("Release mirror"));

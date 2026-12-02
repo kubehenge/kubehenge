@@ -1580,7 +1580,6 @@ const dialogsExpected = [
   /^Edit Headlamp$/u,
   /^Edit monitoring$/u,
   /^Edit logs$/u,
-  /^Edit Rancher$/u,
   /^Uninstall Rancher$/u,
   /^Edit GitOps$/u,
   /^Edit egress proxy$/u,

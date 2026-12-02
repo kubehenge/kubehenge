@@ -3230,6 +3230,21 @@ fieldset.choices .check:has(+ .info-toggle) {
   display: none;
 }
 
+/* An explanation opens over what follows it, so nothing moves. */
+.info-text:not([hidden]) {
+  position: absolute;
+  z-index: 30;
+
+  inline-size: max-content;
+  max-inline-size: min(48ch, 80vi);
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
 .preflight {
   display: grid;
   grid-template-columns: max-content 1fr;
@@ -5321,4 +5336,24 @@ button.side-link[aria-current="true"]:hover:not(:disabled) {
 
 .grid.options th > .info-toggle {
   margin-inline-start: 8px;
+}
+
+.mirror-list {
+  display: grid;
+  gap: 0.75rem;
+
+  margin: 0;
+  padding: 0;
+
+  list-style: none;
+}
+
+.mirror-list > li:not(.muted) {
+  padding-block-end: 0.75rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.add-row {
+  display: flex;
+  margin-block-start: 0.75rem;
 }

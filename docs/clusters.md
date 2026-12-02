@@ -714,7 +714,7 @@ When one Proxmox VE node runs more than one control-plane VM, the page warns and
 ### Other views
 
 - **Backups:** the cluster's backups and restores, with **Back up now** and **Restore…** ([Back up and restore](#back-up-and-restore)).
-- **Options:** every setting that can change once the cluster exists, grouped, with a filter. Settings that are on or off switch in their row. One that needs input, such as a host name, opens its fields under the row. Each is listed with what changing it does [below](#change-settings).
+- **Options:** every setting that can change once the cluster exists, grouped, with a filter. Settings that are on or off switch in their row. One that needs input, such as a host name, opens its fields under the row when switched on, and stages at once when switched off. Each is listed with what changing it does [below](#change-settings).
   - Each has **Edit** (**Upgrade** for the Talos release, **Uninstall** for Rancher on the cluster that runs it). It is disabled for those who may not change the cluster.
   - The pod network and CIS hardening are fixed, so they have none.
 - **Activity:** who did what to the cluster, newest first ([architecture.md](architecture.md#activity)). Below it are the management cluster's events of its objects over the last day.
@@ -1127,7 +1127,7 @@ New machines, from scaling up or a repair, clone the template of the release the
 
 ![The Options view: node, network, storage and add-on settings, each with its value and Edit](images/options.png)
 
-A setting that is only on or off has a switch in its row. These are Proxmox VE HA, HA rule labels, the CSI plugin's newest release, volume snapshots and Istio. The switch says what switching it on brings, or why it cannot be. The rest have **Edit**.
+A setting that is only on or off has a switch in its row. These are Proxmox VE HA, HA rule labels, the CSI plugin's newest release, volume snapshots, Istio and registering with Rancher. The switch says what switching it on brings, or why it cannot be. The rest have **Edit**.
 
 | Group | Setting | Shown | Changing it |
 | --- | --- | --- | --- |

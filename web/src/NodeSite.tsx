@@ -161,55 +161,62 @@ export function MirrorFields({
   return (
     <fieldset className="group">
       <legend>Registry mirrors</legend>
-      {value.map((m, i) => (
-        // Rows are edited in place and have no identity of their own.
-        // oxlint-disable-next-line react/no-array-index-key
-        <fieldset key={i} className="group">
-          <legend>{`Mirror ${i + 1}`}</legend>
-          <Field label="Registry" hint="Like docker.io, or * for all" error={problems[i]?.registry}>
-            {(id) => (
-              <input
-                id={id}
-                spellCheck={false}
-                value={m.registry}
-                onChange={(ev) => change(i, { registry: ev.target.value })}
-              />
-            )}
-          </Field>
-          <Field label="Endpoints" hint="One address per line, tried in order" error={problems[i]?.endpoints}>
-            {(id) => (
-              <textarea
-                id={id}
-                rows={2}
-                spellCheck={false}
-                value={m.endpoints}
-                onChange={(ev) => change(i, { endpoints: ev.target.value })}
-              />
-            )}
-          </Field>
-          <Field
-            label="Mirror CA"
-            hint="PEM, only if the usual authorities do not sign it"
-            error={problems[i]?.caBundle}
-          >
-            {(id) => (
-              <textarea
-                id={id}
-                rows={3}
-                spellCheck={false}
-                value={m.caBundle}
-                onChange={(ev) => change(i, { caBundle: ev.target.value })}
-              />
-            )}
-          </Field>
-          <button type="button" onClick={() => onChange(value.filter((_, j) => j !== i))}>
-            {`Remove mirror ${i + 1}`}
-          </button>
-        </fieldset>
-      ))}
-      <button type="button" onClick={() => onChange([...value, newMirror()])}>
-        Add mirror
-      </button>
+      <ul className="mirror-list">
+        {value.length === 0 && <li className="muted">No mirror yet</li>}
+        {value.map((m, i) => (
+          // Rows are edited in place and have no identity of their own.
+          // oxlint-disable-next-line react/no-array-index-key
+          <li key={i}>
+            <fieldset className="group">
+              <legend>{`Mirror ${i + 1}`}</legend>
+              <Field label="Registry" hint="Like docker.io, or * for all" error={problems[i]?.registry}>
+                {(id) => (
+                  <input
+                    id={id}
+                    spellCheck={false}
+                    value={m.registry}
+                    onChange={(ev) => change(i, { registry: ev.target.value })}
+                  />
+                )}
+              </Field>
+              <Field label="Endpoints" hint="One address per line, tried in order" error={problems[i]?.endpoints}>
+                {(id) => (
+                  <textarea
+                    id={id}
+                    rows={2}
+                    spellCheck={false}
+                    value={m.endpoints}
+                    onChange={(ev) => change(i, { endpoints: ev.target.value })}
+                  />
+                )}
+              </Field>
+              <Field
+                label="Mirror CA"
+                hint="PEM, only if the usual authorities do not sign it"
+                error={problems[i]?.caBundle}
+              >
+                {(id) => (
+                  <textarea
+                    id={id}
+                    rows={3}
+                    spellCheck={false}
+                    value={m.caBundle}
+                    onChange={(ev) => change(i, { caBundle: ev.target.value })}
+                  />
+                )}
+              </Field>
+              <button type="button" onClick={() => onChange(value.filter((_, j) => j !== i))}>
+                {`Remove mirror ${i + 1}`}
+              </button>
+            </fieldset>
+          </li>
+        ))}
+      </ul>
+      <div className="add-row">
+        <button type="button" onClick={() => onChange([...value, newMirror()])}>
+          Add mirror
+        </button>
+      </div>
       <ErrorBox message={error} />
     </fieldset>
   );

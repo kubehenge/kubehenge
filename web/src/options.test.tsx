@@ -106,13 +106,11 @@ describe("a cluster's options", () => {
       variables: { istio: { enabled: true } },
     });
 
-    await user.click(screen.getByRole("button", { name: "Edit Rancher" }));
-    dialog = screen.getByRole("dialog", { name: "Edit Rancher" });
-    const register = within(dialog).getByLabelText("Register with Rancher");
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
-    await user.click(register);
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeEnabled();
-    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("switch", { name: "Rancher" }));
+    await applyStaged(user);
+    expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
+      variables: { rancher: { register: false } },
+    });
 
     await user.click(screen.getByRole("button", { name: "Edit identity providers" }));
     dialog = screen.getByRole("dialog", { name: "Edit identity providers" });
@@ -462,10 +460,7 @@ describe("a cluster's options", () => {
     render(<App />);
 
     await user.click(await screen.findByRole("switch", { name: "Monitoring" }));
-    const dialog = screen.getByRole("form", { name: "Edit monitoring" });
-    expect(within(dialog).getByRole("status")).toHaveTextContent(/Logs switch off too/u);
-    await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
-    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
     await applyStaged(user);
     expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
       variables: {

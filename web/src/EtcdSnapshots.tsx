@@ -193,7 +193,7 @@ export function etcdSnapshotsRows(c: Cluster, offered: boolean): OptionRow<"etcd
       help: "Regular copies of the control plane's database",
       value: etcdSnapshotsText(v, c.distribution),
       group: "Maintenance",
-      form: { on: v.enabled },
+      form: { on: v.enabled, off: { variables: { etcdSnapshots: { enabled: false } } } },
       action: "etcdSnapshots",
       name: "etcd snapshots",
     },

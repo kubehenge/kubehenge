@@ -148,12 +148,7 @@ export function VMIDRangeDialog({ cluster: c, onClose }: { cluster: Cluster; onC
         </>
       }
     >
-      <VMIDRangeField
-        value={value}
-        onChange={setValue}
-        problem={problem}
-        hint="Like 100000-100999, empty for the next free ID"
-      />
+      <VMIDRangeField value={value} onChange={setValue} problem={problem} hint="Like 100000-100999" />
       <ErrorBox message={error} />
     </Dialog>
   );

@@ -371,7 +371,7 @@ export function PlacementDialog({ cluster: c, onClose }: { cluster: Cluster; onC
         value={value}
         onChange={setValue}
         problem={problem}
-        hint="New VMs follow it, running VMs stay where they are"
+        hint="Applies to new VMs"
         nodes={nodes}
         kept={kept}
         rules={rules}

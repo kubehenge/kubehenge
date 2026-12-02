@@ -74,7 +74,6 @@ import {
   headlampViewLabel,
   istioHint,
   istioText,
-  registerHint,
   registeredWithRancher,
   csiText,
   haGroupsText,
@@ -143,7 +142,7 @@ export interface OptionRow<A extends string = OptionAction> {
    * the row. lock is why the switch cannot be flipped from where it stands. edit is false where
    * nothing is left to edit once it is on.
    */
-  form?: { on: boolean; lock?: string | undefined; edit?: boolean };
+  form?: { on: boolean; lock?: string | undefined; edit?: boolean; off?: ChangeRequest };
 }
 
 /** The parts of the Options view, in their order. */
@@ -161,6 +160,8 @@ export interface Toggle {
   holds?: (c: Cluster) => string | undefined;
   /** What switching it on brings, shown while that is staged. */
   consequence?: string;
+  /** Set where a staged off differs from the cluster's own setting even when it reads as false. */
+  exact?: boolean;
 }
 
 export function OptionDialog({
@@ -235,6 +236,14 @@ function rancherValue(v: unknown): RancherValue {
   const r = record(v);
   return { install: flag(r["install"]), hostname: text(r["hostname"]), register: flag(r["register"]) };
 }
+
+/** rancherToggle registers the cluster with the Rancher another Kubehenge cluster runs, or stops. */
+const rancherToggle: Toggle = {
+  // Register is on when left out, so a staged false is never the same as the cluster's own setting.
+  exact: true,
+  on: (c) => rancherValue(c.variables["rancher"]).register !== false,
+  request: (c, on) => ({ variables: { rancher: { ...record(c.variables["rancher"]), register: on } } }),
+};
 
 function rancherText(r: RancherValue): string {
   if (r.install === true) {
@@ -504,7 +513,7 @@ export function optionRows<A extends string = never>(
       help: "A web dashboard for the cluster",
       value: headlampText(headlamp.enabled === true, headlamp.hostname, headlamp.access === "view"),
       group: "Add-ons",
-      form: { on: headlamp.enabled === true },
+      form: { on: headlamp.enabled === true, off: { variables: { headlamp: { enabled: false } } } },
       action: "headlamp",
       name: "Headlamp",
     },
@@ -516,7 +525,18 @@ export function optionRows<A extends string = never>(
           ? `On${filled(monitoring.hostname) ? `, Grafana at ${monitoring.hostname}` : ""}${sends === "" ? "" : `, sends to ${sends}`}`
           : "Off",
       group: "Add-ons",
-      form: { on: monitoring.enabled === true },
+      form: {
+        on: monitoring.enabled === true,
+        // Logs are read in monitoring's Grafana, so they go with it.
+        off: {
+          variables: {
+            monitoring: { enabled: false },
+            ...(logsOf(c.variables["logs"]).enabled
+              ? { logs: { ...record(c.variables["logs"]), enabled: false } }
+              : {}),
+          },
+        },
+      },
       action: "monitoring",
       name: "monitoring",
     },
@@ -528,6 +548,7 @@ export function optionRows<A extends string = never>(
       form: {
         on: logsOf(c.variables["logs"]).enabled,
         lock: monitoring.enabled === true || logsOf(c.variables["logs"]).enabled ? undefined : logsNeedMonitoring,
+        off: { variables: { logs: { ...record(c.variables["logs"]), enabled: false } } },
       },
       action: "logs",
       name: "logs",
@@ -538,7 +559,10 @@ export function optionRows<A extends string = never>(
       help: "Issues TLS certificates for the cluster's services",
       value: certificatesText(certificatesOf(c.variables["certificates"])),
       group: "Add-ons",
-      form: { on: certificatesOf(c.variables["certificates"]).enabled },
+      form: {
+        on: certificatesOf(c.variables["certificates"]).enabled,
+        off: { variables: { certificates: { ...record(c.variables["certificates"]), enabled: false } } },
+      },
       action: "certificates",
       name: "certificates",
     },
@@ -572,7 +596,7 @@ export function optionRows<A extends string = never>(
       help: "Joins this pod network to another cluster's",
       value: meshText(c),
       group: "Network",
-      form: { on: meshOf(c.variables["clusterMesh"]).enabled },
+      form: { on: meshOf(c.variables["clusterMesh"]).enabled, off: { variables: { clusterMesh: { enabled: false } } } },
       action: "clusterMesh",
       name: "Cluster Mesh",
     });
@@ -583,16 +607,19 @@ export function optionRows<A extends string = never>(
       help: "The Rancher console, installed in the cluster",
       value: rancherText(rancher),
       group: "Add-ons",
-      action: "rancher",
-      button: rancher.install === true ? "Uninstall" : "Edit",
-      name: "Rancher",
+      toggle: rancherToggle,
+      // Installed by the wizard, it can only be uninstalled.
+      ...(rancher.install === true ? { action: "rancher" as const, button: "Uninstall", name: "Rancher" } : {}),
     },
     {
       label: "GitOps",
       help: "Keeps the cluster in sync with a Git repository",
       value: gitOpsText(gitOpsOf(c.variables["gitops"])),
       group: "Add-ons",
-      form: { on: gitOpsOf(c.variables["gitops"]).engine !== "" },
+      form: {
+        on: gitOpsOf(c.variables["gitops"]).engine !== "",
+        off: { variables: { gitops: { ...record(c.variables["gitops"]), enabled: false } } },
+      },
       action: "gitops",
       name: "GitOps",
     },
@@ -686,7 +713,7 @@ export function backupsRows(c: Cluster, offered: boolean): OptionRow<"backups">[
       help: "Scheduled backups of the cluster and its volumes",
       value: backupsText(b),
       group: "Maintenance",
-      form: { on: b.enabled },
+      form: { on: b.enabled, off: { variables: { backups: { ...b, enabled: false } } } },
       action: "backups",
       name: "backups",
     },
@@ -816,8 +843,8 @@ export function Options<A extends string = never>({
   );
 }
 
-const afterOf = (r: OptionRow<string> | undefined): { value: string; on: boolean | undefined } | undefined =>
-  r === undefined ? undefined : { value: r.value, on: r.form?.on };
+const afterOf = (r: OptionRow<string> | undefined): After | undefined =>
+  r === undefined ? undefined : { value: r.value, on: r.form?.on, off: r.form?.off };
 
 // Where an option's row is shown: the cluster as it is and as staged, and whether the user may change it.
 interface RowAt<A extends string> {
@@ -882,6 +909,45 @@ function sameSwitches(a: unknown, b: unknown): boolean {
   return JSON.stringify(lit(left)) === JSON.stringify(lit(right));
 }
 
+// useFormSwitch is the switch of a setting that needs input when on. Switched off, it stages the
+// change at once. A change staged from the row's own state undoes by switching back.
+function useFormSwitch<A extends string>(
+  { form, action }: OptionRow<A>,
+  after: After | undefined,
+  at: RowAt<A>,
+): { flip: (stagedOn: boolean) => void; undo: (() => void) | undefined } {
+  const { send } = useChange(at.cluster, stay);
+  const staging = useStaging();
+  const names = Object.keys(form?.off?.variables ?? {});
+  const undo = (): void => {
+    void (async () => {
+      try {
+        await Promise.all(names.map(async (name) => staging?.remove(name)));
+      } catch {
+        // The bar shows its own error.
+      }
+    })();
+  };
+  const flip = (stagedOn: boolean): void => {
+    if (form === undefined || action === undefined) {
+      return;
+    }
+    if (stagedOn) {
+      const off = form.on ? (after?.off ?? form.off) : undefined;
+      if (off === undefined) {
+        undo();
+      } else {
+        void send(off);
+      }
+    } else if (form.on) {
+      undo();
+    } else {
+      at.inline(action, true);
+    }
+  };
+  return { flip, undo: names.length > 0 ? undo : undefined };
+}
+
 // useSwitch stages a toggle's change with the page's other changes. Switched back to what the
 // cluster runs, the setting leaves the plan.
 function useSwitch<A extends string>(
@@ -898,7 +964,11 @@ function useSwitch<A extends string>(
     }
     const req = toggle.request(from, !on);
     const [name] = Object.keys(req.variables ?? {});
-    if (staging !== null && name !== undefined && sameSwitches(req.variables?.[name], c.variables[name])) {
+    if (name === undefined) {
+      return;
+    }
+    const back = toggle.exact === true ? on !== toggle.on(c) : sameSwitches(req.variables?.[name], c.variables[name]);
+    if (staging !== null && back) {
       void (async () => {
         try {
           await staging.remove(name);
@@ -919,7 +989,7 @@ const onDetail = (shown: { word: unknown; rest: string }, whole: string): string
 // optionShown is what a row's state and value cells say: the On or Off, and what stands after it.
 function optionShown(
   { toggle, form }: Pick<OptionRow, "toggle" | "form">,
-  { value, after }: { value: string; after: { value: string; on: boolean | undefined } | undefined },
+  { value, after }: { value: string; after: After | undefined },
   on: boolean,
 ): { stagedValue: boolean; word: "On" | "Off" | undefined; detail: string } {
   const stagedValue = toggle === undefined && after !== undefined && after.value !== value;
@@ -940,17 +1010,25 @@ function optionShown(
 
 type Switch = ReturnType<typeof useSwitch>;
 
+/** A row as staged: what it reads, whether it is on, and the change that would switch it off. */
+interface After {
+  value: string;
+  on: boolean | undefined;
+  off: ChangeRequest | undefined;
+}
+
 function OptionLine<A extends string>({
   row,
   after,
   at,
 }: {
   row: OptionRow<A>;
-  after: { value: string; on: boolean | undefined } | undefined;
+  after: After | undefined;
   at: RowAt<A>;
 }): JSX.Element {
   const { label, help, value, toggle, read } = row;
   const sw = useSwitch(toggle, at);
+  const formSwitch = useFormSwitch(row, after, at);
   const { stagedValue, word, detail } = optionShown(row, { value, after }, sw.on);
   return (
     <tr>
@@ -959,11 +1037,20 @@ function OptionLine<A extends string>({
         {label}
         {help !== undefined && <Info about={label}>{help}</Info>}
       </th>
-      <td className="option-state">{read === undefined && <OptionState row={row} at={at} sw={sw} word={word} />}</td>
+      <td className="option-state">
+        {read === undefined && <OptionState row={row} at={at} sw={sw} word={word} formFlip={formSwitch.flip} />}
+      </td>
       <td className="option-value">
         <div className="option-body">
           {read === undefined ? (
-            <OptionBody row={row} at={at} sw={sw} detail={detail} stagedValue={stagedValue} />
+            <OptionBody
+              row={row}
+              at={at}
+              sw={sw}
+              detail={detail}
+              stagedValue={stagedValue}
+              undoForm={formSwitch.undo}
+            />
           ) : (
             <RowRead read={read} />
           )}
@@ -978,11 +1065,13 @@ function OptionState<A extends string>({
   at,
   sw: { on, busy, flip },
   word,
+  formFlip,
 }: {
   row: OptionRow<A>;
   at: RowAt<A>;
   sw: Switch;
   word: "On" | "Off" | undefined;
+  formFlip: (on: boolean) => void;
 }): JSX.Element {
   const holds = on ? toggle?.holds?.(at.staged ?? at.cluster) : toggle?.problem;
   const formOn = word === "On";
@@ -995,7 +1084,7 @@ function OptionState<A extends string>({
           disabled={!at.can}
           reason={form.lock ?? at.cluster.blocked?.["options"]?.why}
           ariaLabel={label}
-          onClick={() => at.inline(action, !formOn)}
+          onClick={() => formFlip(formOn)}
         >
           <span className="switch-thumb" aria-hidden="true" />
         </GateButton>
@@ -1054,12 +1143,14 @@ function OptionBody<A extends string>({
   sw: { on, planned, busy, error, flip },
   detail,
   stagedValue,
+  undoForm,
 }: {
   row: OptionRow<A>;
   at: RowAt<A>;
   sw: Switch;
   detail: string;
   stagedValue: boolean;
+  undoForm: (() => void) | undefined;
 }): JSX.Element {
   const { note, off, toggle } = row;
   const hint = note ?? off ?? (toggle && switchNote(toggle, on, toggle.on(at.cluster)));
@@ -1067,8 +1158,8 @@ function OptionBody<A extends string>({
     <>
       <span className="option-text">{detail}</span>
       {(planned || stagedValue) && <span className="staged-value">Planned</span>}
-      {planned && (
-        <button type="button" disabled={!at.can || busy} onClick={flip}>
+      {(planned || (stagedValue && undoForm !== undefined)) && (
+        <button type="button" disabled={!at.can || busy} onClick={planned ? flip : undoForm}>
           Undo
         </button>
       )}
@@ -1546,12 +1637,12 @@ function HostedAddonDialog({
         </Field>
       )}
       {enabled && addon === "headlamp" && (
-        <>
+        <div className="check-row">
           <label className="check">
             <input type="checkbox" checked={view} onChange={(e) => setView(e.target.checked)} /> {headlampViewLabel}
           </label>
           <Info about={headlampViewLabel}>{headlampViewHint}</Info>
-        </>
+        </div>
       )}
       {addon === "monitoring" && (
         <MonitoringExtras
@@ -1567,11 +1658,10 @@ function HostedAddonDialog({
   );
 }
 
-function RancherDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
+function RancherDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element | null {
   // Changed as a whole, with whatever else the variable holds kept as it is.
   const held = record(c.variables["rancher"]);
   const current = rancherValue(held);
-  const [register, setRegister] = useState(current.register !== false);
   const [typed, setTyped] = useState("");
   const { busy, error, send } = useChange(c, onClose);
   if (current.install === true) {
@@ -1603,32 +1693,5 @@ function RancherDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () 
       </Dialog>
     );
   }
-  return (
-    <Dialog
-      title="Edit Rancher"
-      onClose={onClose}
-      onSubmit={() => {
-        void send({ variables: { rancher: { ...held, register } } });
-      }}
-      actions={
-        <>
-          <button type="button" onClick={onClose}>
-            Cancel
-          </button>
-          <Submit busy={busy} unchanged={register === (current.register !== false)}>
-            {stageLabel}
-          </Submit>
-        </>
-      }
-    >
-      <div className="check-row">
-        <label className="check">
-          <input type="checkbox" checked={register} onChange={(e) => setRegister(e.target.checked)} /> Register with
-          Rancher
-        </label>
-        <Info about="registering">{registerHint}</Info>
-      </div>
-      <ErrorBox message={error} />
-    </Dialog>
-  );
+  return null;
 }
