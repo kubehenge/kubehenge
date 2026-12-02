@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -41,11 +39,7 @@ type Builder struct {
 	// FirstVMID and LastVMID, when LastVMID is set, are the VM IDs a build takes, both included. Unset,
 	// it takes Proxmox VE's next free ID.
 	FirstVMID, LastVMID int
-	// Bridge, VLAN and Network connect a VM being baked, which needs to reach package mirrors.
-	Bridge  string
-	VLAN    int
-	Network *Network
-	Log     func(format string, args ...any)
+	Log                 func(format string, args ...any)
 	// KeepOnFailure leaves a failed bake's VM in place for inspection.
 	KeepOnFailure bool
 	// Hardware is the VM options the template's clones keep. What it leaves open is that of the
@@ -66,13 +60,6 @@ type Builder struct {
 	execRetry time.Duration
 	// isoChosen is the ISO storage the pre-flight found a bake can write to, when ISOStorage is empty.
 	isoChosen string
-}
-
-// Network is a static address for a VM being baked. Without it the VM asks DHCP.
-type Network struct {
-	Address netip.Prefix
-	Gateway netip.Addr
-	DNS     []netip.Addr
 }
 
 // ErrNoTemplate is Find's answer when no template carries the tags.
@@ -1121,14 +1108,6 @@ func (b *Builder) createVM(ctx context.Context, node *proxmox.Node, vmid int, t 
 	if b.Pool != "" {
 		options = append(options, proxmox.VirtualMachineOption{Name: "pool", Value: b.Pool})
 	}
-	// A bake with a medium has no network device: its VM installs from the medium alone.
-	if recipe != nil && recipe.Medium == nil {
-		net := "virtio,bridge=" + b.Bridge
-		if b.VLAN > 0 {
-			net += fmt.Sprintf(",tag=%d", b.VLAN)
-		}
-		options = append(options, proxmox.VirtualMachineOption{Name: "net0", Value: net})
-	}
 	task, err := node.NewVirtualMachine(ctx, vmid, options...)
 	return waitTask(ctx, task, err, transferTimeout)
 }
@@ -1262,13 +1241,6 @@ func growDisk(ctx context.Context, vm *proxmox.VirtualMachine, recipe *Recipe) e
 func (b *Builder) boot(ctx context.Context, node *proxmox.Node, vm *proxmox.VirtualMachine, isoStorage, stage, userData string) error {
 	metaData := fmt.Sprintf("instance-id: kubehenge-%s-%d\nlocal-hostname: kubehenge-%s-%d\n", stage, vm.VMID, stage, vm.VMID)
 	seed := map[string]string{"user-data": userData, "meta-data": metaData, "network-config": noNetwork}
-	if net0, ok := vm.VirtualMachineConfig.Nets["net0"]; ok {
-		mac, err := macAddress(net0)
-		if err != nil {
-			return err
-		}
-		seed["network-config"] = NetworkConfig(mac, b.Network)
-	}
 	if err := attachSeed(ctx, node, isoStorage, vm, bakeDevice, seed); err != nil {
 		return err
 	}
@@ -1615,39 +1587,4 @@ func waitTask(ctx context.Context, task *proxmox.Task, err error, timeout time.D
 		case <-time.After(interval):
 		}
 	}
-}
-
-var macRE = regexp.MustCompile(`(?i)=([0-9a-f]{2}(:[0-9a-f]{2}){5})`)
-
-func macAddress(net0 string) (string, error) {
-	m := macRE.FindStringSubmatch(net0)
-	if m == nil {
-		return "", fmt.Errorf("no MAC address in net0 %q", net0)
-	}
-	return strings.ToLower(m[1]), nil
-}
-
-// NetworkConfig renders the NoCloud network-config (version 2) for a VM being baked.
-func NetworkConfig(mac string, n *Network) string {
-	var sb strings.Builder
-	fmt.Fprintf(&sb, "version: 2\nethernets:\n  bake0:\n    match:\n      macaddress: %q\n", mac)
-	if n == nil {
-		sb.WriteString("    dhcp4: true\n")
-		return sb.String()
-	}
-	// The default route as a prefix: cloud-init's NetworkManager renderer, the one on EL, refuses
-	// the word default and brings up no network at all.
-	anywhere := netip.PrefixFrom(netip.IPv4Unspecified(), 0)
-	if n.Gateway.Is6() {
-		anywhere = netip.PrefixFrom(netip.IPv6Unspecified(), 0)
-	}
-	fmt.Fprintf(&sb, "    addresses: [%q]\n    routes:\n      - to: %s\n        via: %s\n", n.Address.String(), anywhere, n.Gateway)
-	if len(n.DNS) > 0 {
-		dns := make([]string, len(n.DNS))
-		for i, d := range n.DNS {
-			dns[i] = d.String()
-		}
-		fmt.Fprintf(&sb, "    nameservers:\n      addresses: [%s]\n", strings.Join(dns, ", "))
-	}
-	return sb.String()
 }
