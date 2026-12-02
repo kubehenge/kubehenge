@@ -123,6 +123,15 @@ export function pushQuery(name: string, value: string): void {
   announce();
 }
 
+/** replaceQuery sets one parameter of the address's query without a history step of its own. */
+export function replaceQuery(name: string, value: string): void {
+  const params = new URLSearchParams(window.location.search);
+  params.set(name, value);
+  window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
+  lastHref = window.location.href;
+  announce();
+}
+
 export function usePath(): string {
   return useSyncExternalStore(subscribe, () => window.location.pathname);
 }

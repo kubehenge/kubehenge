@@ -5095,6 +5095,40 @@ details.progress-log > .log {
   margin-block-start: 8px;
 }
 
+.wizard.create details.advanced-group {
+  margin-block-start: 16px;
+}
+
+.wizard.create details.advanced-group > summary::after {
+  content: "▸";
+  color: var(--dim);
+}
+
+.wizard.create details.advanced-group[open] > summary::after {
+  content: "▾";
+}
+
+.wizard.create .addon-card.corner {
+  padding-inline-end: 15ch;
+}
+
+.wizard.create .field-row {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  gap: 0 16px;
+}
+
+.wizard.create .machine-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+
+@media (width <= 1100px) {
+  .wizard.create .machine-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 /* stylelint-enable no-descending-specificity */
 
 .address-row > span {
@@ -5106,3 +5140,468 @@ ul.findings-warnings {
   margin-block: 16px 0;
   list-style: none;
 }
+
+/* stylelint-disable no-descending-specificity -- scoped to the create wizard, so order against the generic rules does not matter */
+
+/* The create wizard: a numbered rail of steps beside one column of headed groups. */
+.panel:has(> .wizard.create) {
+  max-inline-size: 1000px;
+  margin-inline: auto;
+  padding-block-end: 0;
+}
+
+/* The bar below rests on the bottom edge, with nothing showing under it. */
+.content:has(.wizard.create) {
+  padding-block-end: 0;
+}
+
+.wizard.create button.info-toggle {
+  inline-size: 24px;
+  block-size: 24px;
+  font-size: 13px;
+}
+
+.wizard.create {
+  display: block;
+  column-count: auto;
+  max-inline-size: none;
+  padding: 18px 22px 0;
+}
+
+.wizard.create .wizard-body > * {
+  max-inline-size: none;
+}
+
+.wizard.create .wizard-steps {
+  counter-reset: step;
+
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+
+  margin-block-end: 20px;
+  padding-block-end: 14px;
+  border-block-end: 1px solid var(--line);
+}
+
+.wizard.create .wizard-steps .tab {
+  counter-increment: step;
+
+  display: flex;
+  gap: 8px;
+  align-items: center;
+
+  margin: 0;
+  padding: 4px 0;
+  border: none;
+
+  font-weight: 600;
+  color: var(--dim);
+}
+
+.wizard.create .wizard-steps .tab::before {
+  content: counter(step);
+
+  display: grid;
+  flex: none;
+  place-items: center;
+
+  inline-size: 24px;
+  block-size: 24px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.wizard.create .wizard-steps .tab[data-state="current"] {
+  color: var(--text);
+}
+
+.wizard.create .wizard-steps .tab[data-state="current"]::before {
+  border-color: var(--accent-fill);
+  color: var(--accent-text);
+  background: var(--accent-fill);
+}
+
+.wizard.create .wizard-steps .tab[data-state="done"]::before {
+  content: "\2713";
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.wizard.create .wizard-steps .tab[data-state="error"] {
+  color: var(--error);
+}
+
+.wizard.create .wizard-steps .tab[data-state="error"]::before {
+  content: "!";
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.wizard.create .wizard-steps .tab:disabled {
+  opacity: 0.55;
+}
+
+@media (width >= 1280px) {
+  .wizard.create {
+    display: grid;
+    grid-template-columns: 9.5rem minmax(0, 1fr);
+    gap: 0 36px;
+  }
+
+  .wizard.create > * {
+    grid-column: 2;
+  }
+
+  .wizard.create .wizard-steps {
+    position: sticky;
+    inset-block-start: 8px;
+
+    grid-column: 1;
+    grid-row: 1 / span 4;
+    flex-flow: column nowrap;
+    gap: 2px;
+    align-self: start;
+
+    margin: 0;
+    padding: 0;
+    border: none;
+  }
+
+  .wizard.create .wizard-steps .tab {
+    position: relative;
+    padding: 7px 0;
+  }
+
+  /* A line joins the numbers of the rail. */
+  .wizard.create .wizard-steps .tab:not(:last-child)::after {
+    content: "";
+
+    position: absolute;
+    inset-block-start: 100%;
+    inset-inline-start: 11px;
+
+    block-size: 4px;
+    border-inline-start: 1.5px solid var(--line-strong);
+  }
+}
+
+/* Groups of a step, each under its own heading. */
+.wizard.create .wizard-group {
+  margin: 0 0 22px;
+  padding: 0;
+  border: none;
+}
+
+.wizard.create .wizard-group h4,
+.wizard.create .confirm-group h4 {
+  margin: 0 0 10px;
+  padding-block-end: 6px;
+  border-block-end: 1px solid var(--line);
+
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.wizard.create details.wizard-group > summary {
+  cursor: pointer;
+
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  justify-content: space-between;
+
+  margin-block-end: 10px;
+  padding-block-end: 6px;
+  border-block-end: 1px solid var(--line);
+}
+
+.wizard.create details.wizard-group > summary h4 {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.wizard.create details.wizard-group:not([open]) > summary {
+  margin-block-end: 0;
+}
+
+.wizard.create .group-value {
+  overflow: hidden;
+
+  min-inline-size: 0;
+
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wizard.create details.wizard-group[open] .group-value {
+  display: none;
+}
+
+.wizard.create .field input[type="number"] {
+  inline-size: 10ch;
+}
+
+/* A choice of two or three plain options is one segmented control. */
+.wizard.create fieldset.choices:not(:has(.check ~ .hint, .check + .info-toggle)) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  align-items: center;
+}
+
+.wizard.create fieldset.choices:not(:has(.check ~ .hint, .check + .info-toggle)) > legend {
+  float: inline-start;
+  margin-inline-end: 16px;
+}
+
+.wizard.create fieldset.choices:not(:has(.check ~ .hint, .check + .info-toggle)) > .check {
+  cursor: pointer;
+
+  position: relative;
+
+  margin: 0;
+  padding: 5px 14px;
+  border: 1px solid var(--line-strong);
+}
+
+.wizard.create fieldset.choices:not(:has(.check ~ .hint, .check + .info-toggle)) > .check:first-of-type {
+  border-start-start-radius: 6px;
+  border-end-start-radius: 6px;
+}
+
+.wizard.create fieldset.choices:not(:has(.check ~ .hint, .check + .info-toggle)) > .check:last-of-type {
+  border-start-end-radius: 6px;
+  border-end-end-radius: 6px;
+}
+
+.wizard.create fieldset.choices:not(:has(.check ~ .hint, .check + .info-toggle)) > .check + .check {
+  margin-inline-start: -1px;
+}
+
+.wizard.create fieldset.choices:not(:has(.check ~ .hint, .check + .info-toggle)) > .check > input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+.wizard.create fieldset.choices:not(:has(.check ~ .hint, .check + .info-toggle)) > .check:has(input:checked) {
+  z-index: 1;
+  border-color: var(--accent-fill);
+  color: var(--accent-text);
+  background: var(--accent-fill);
+}
+
+.wizard.create fieldset.choices:not(:has(.check ~ .hint, .check + .info-toggle)) > .check:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* A box to tick is a switch. */
+.wizard.create .check > input[type="checkbox"] {
+  cursor: pointer;
+
+  position: relative;
+
+  flex: none;
+
+  inline-size: 30px;
+  block-size: 18px;
+  margin: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+
+  appearance: none;
+  background: var(--input-bg);
+}
+
+.wizard.create .check > input[type="checkbox"]::after {
+  content: "";
+
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-start: 2px;
+
+  inline-size: 12px;
+  block-size: 12px;
+  border-radius: 50%;
+
+  background: var(--dim);
+
+  transition: transform 0.12s;
+}
+
+.wizard.create .check > input[type="checkbox"]:checked {
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
+}
+
+.wizard.create .check > input[type="checkbox"]:checked::after {
+  transform: translateX(12px);
+  background: var(--accent-text);
+}
+
+.wizard.create .check > input[type="checkbox"]:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.wizard.create .check > input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* A switch's "i" follows its label, whatever the width of the form. */
+.wizard.create .check:has(+ .info-toggle) {
+  display: inline-flex;
+  margin-inline-end: 6px;
+  padding-inline-end: 0;
+}
+
+.wizard.create .check + .info-toggle {
+  float: none;
+  margin: 0;
+  vertical-align: middle;
+}
+
+.wizard.create .check + .info-toggle + .info-text:not([hidden]) {
+  display: block;
+  margin: 2px 0 8px 38px;
+}
+
+/* An add-on is a row: its switch, its cost in a column at the right edge, its settings under it. */
+.wizard.create .addon-cards {
+  display: block;
+  margin: 0 0 8px;
+}
+
+.wizard.create .addon-card {
+  padding: 6px 0 8px;
+  border: none;
+  border-block-end: 1px solid var(--line);
+  border-radius: 0;
+
+  background: none;
+}
+
+.wizard.create .addon-card:last-child {
+  border-block-end: none;
+}
+
+.wizard.create .addon-card .check {
+  margin: 4px 0;
+}
+
+.wizard.create .addon-card > .check:first-of-type,
+.wizard.create .addon-card > fieldset.group > .check:first-of-type {
+  padding-inline-end: 0;
+}
+
+.wizard.create .addon-cost {
+  inset-block-start: 10px;
+  inset-inline-end: 0;
+  min-inline-size: 14ch;
+  text-align: end;
+}
+
+.wizard.create .addon-card.corner .addon-cost {
+  inset-block-start: 10px;
+  inset-inline-end: 0;
+}
+
+.wizard.create .addon-card.corner > .field:first-of-type .field-control {
+  padding-inline-end: calc(7ch + 12px);
+}
+
+.wizard.create .addon-card.chosen {
+  padding-inline-start: 14px;
+  box-shadow: inset 3px 0 0 var(--accent-fill);
+}
+
+.wizard.create .addon-card > :not(.check, .info-toggle, .info-text, .addon-cost) {
+  margin-inline-start: 0;
+}
+
+/* Lists of labels and taints are a row to add to, not a frame round an empty line. */
+.wizard.create fieldset.node-settings {
+  margin: 4px 0 10px;
+  padding: 0;
+  border: none;
+}
+
+.wizard.create fieldset.node-settings > legend {
+  padding: 0;
+  color: var(--dim);
+}
+
+/* Confirm: the facts under the step that sets them. */
+.wizard.create .confirm-group {
+  margin: 0 0 18px;
+}
+
+.wizard.create .confirm-group h4 {
+  display: flex;
+}
+
+.wizard.create .confirm-group h4 button {
+  padding: 0;
+  border: none;
+
+  font: inherit;
+  color: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+
+  background: none;
+}
+
+.wizard.create .confirm-group h4 button::after {
+  content: "\2192";
+  margin-inline-start: 6px;
+}
+
+.wizard.create .confirm-group h4 button:hover {
+  color: var(--accent);
+  background: none;
+}
+
+.wizard.create .confirm-group .summary {
+  grid-template-columns: 9rem minmax(0, 1fr) 9rem minmax(0, 1fr);
+  gap: 2px 16px;
+}
+
+/* Back, Next and the add-ons' total stay in reach while a step scrolls. */
+.wizard.create .actions {
+  position: sticky;
+  z-index: 1;
+  inset-block-end: 0;
+
+  align-items: center;
+
+  margin: 16px -22px 0;
+  padding: 10px 22px;
+  border-block-start: 1px solid var(--line);
+
+  background: var(--surface);
+}
+
+.wizard.create .actions .spacer {
+  flex: 1;
+}
+
+.wizard.create .actions .hint,
+.wizard.create .actions .field-error {
+  margin: 0;
+}
+/* stylelint-enable no-descending-specificity */
