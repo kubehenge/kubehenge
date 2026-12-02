@@ -5122,7 +5122,8 @@ details.progress-log > .log {
   content: "▾";
 }
 
-.wizard.create .addon-card.corner {
+.wizard.create .addon-card.corner,
+.wizard.create .addon-card.chosen {
   padding-inline-end: 15ch;
 }
 
@@ -5138,7 +5139,7 @@ details.progress-log > .log {
   gap: 0 16px;
 }
 
-@media (width <= 1100px) {
+@media (width <= 1300px) {
   .wizard.create .machine-row {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -5396,6 +5397,18 @@ button.side-link[aria-current="true"]:hover:not(:disabled) {
 /* The bar below rests on the bottom edge, with nothing showing under it. */
 .content:has(.wizard.create) {
   padding-block-end: 0;
+}
+
+fieldset.plain {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+/* The "i" of a switch is taller here, so the hint under it starts below it. */
+.wizard.create .check + .info-toggle ~ .hint {
+  margin-block-start: 4px;
 }
 
 .wizard.create button.info-toggle {

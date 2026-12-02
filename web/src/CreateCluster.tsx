@@ -763,6 +763,7 @@ export function CreateCluster({
                 className={s === step ? "tab active" : "tab"}
                 data-state={state}
                 aria-current={s === step ? "step" : undefined}
+                aria-label={s}
                 title={waits && state === "error" ? keyWaitText : stepDescription[state]}
                 disabled={i > index && steps.slice(0, i).some((p) => problems(p, form, cls).length > 0)}
                 onClick={() => goTo(s)}
