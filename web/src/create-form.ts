@@ -1827,6 +1827,45 @@ export function changedRows(
   return { changed, rest };
 }
 
+// stepOfLabel is the step a summary row's setting is set on, for the labels that do not belong to the
+// step before them in the summary's order.
+const stepOfLabel = new Map<string, Step>(
+  (
+    [
+      ["Network", ["Bridge", "MTU", "Multiqueue", "Firewall", "Address families", "API address", "DNS servers"]],
+      ["Network", ["Search domains", "Time servers", "Load balancer", "BGP password", "Pod range", "Service range"]],
+      ["Network", ["Pod network", "Registry mirrors", "Trusted CAs", "Release mirror"]],
+      ["Machines", ["Storage", "Placement", "Wait for node", "Proxmox VE HA", "CSI plugin", "Volume snapshots"]],
+      ["Machines", ["HA rule labels", "VM ID range", "Control-plane machines", "Worker machines", "etcd"]],
+      ["Machines", ["Worker labels and taints", "Node customisation"]],
+      ["Add-ons", ["Headlamp", "Monitoring", "Logs", "Istio", "Cluster Mesh", "Rancher", "Backups", "etcd snapshots"]],
+      ["Add-ons", ["Certificates", "GitOps"]],
+      ["Policies", ["CIS hardening", "Pod security", "Egress proxy", "Namespace labels", "Automatic upgrades"]],
+      ["Policies", ["Identity providers"]],
+    ] as [Step, string[]][]
+  ).flatMap(([step, labels]) => labels.map((l): [string, Step] => [l, step])),
+);
+
+/**
+ * rowsByStep groups summary rows under the step that sets them, in the order of the steps. A row
+ * whose label no step claims, such as a credential, goes with the row before it.
+ */
+export function rowsByStep(rows: [string, string][]): { step: Step; rows: [string, string][] }[] {
+  const groups = new Map<Step, [string, string][]>();
+  let step: Step = "General";
+  for (const row of rows) {
+    const [label] = row;
+    step =
+      stepOfLabel.get(label) ??
+      (label.startsWith("Node addresses") || label.startsWith("Prefix length") ? "Network" : step);
+    groups.set(step, [...(groups.get(step) ?? []), row]);
+  }
+  return steps.flatMap((s) => {
+    const found = groups.get(s);
+    return found === undefined ? [] : [{ step: s, rows: found }];
+  });
+}
+
 // summary is what the Confirm step shows: each setting by its name, as the user chose it. Proxmox
 // VE HA, the CSI plugin's release and the HA rule labels only where they can be chosen.
 export function summary(form: Form, c: ClusterClass, offered: SummaryOffered = {}): [string, string][] {

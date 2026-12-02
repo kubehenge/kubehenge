@@ -467,7 +467,13 @@ function RancherAddOn({ form, set, shown, canTrust }: StepProps & { canTrust: bo
  * AddonRoom says what keeps the add-ons chosen from running, or else how much memory and CPU they
  * take from the machines that carry them.
  */
-function AddonRoom({ form, cls }: { form: StepProps["form"]; cls: ClusterClass | undefined }): JSX.Element | null {
+export function AddonRoom({
+  form,
+  cls,
+}: {
+  form: StepProps["form"];
+  cls: ClusterClass | undefined;
+}): JSX.Element | null {
   const stranded = addonsProblem(form, cls) ?? addonRoomProblem(form, cls);
   if (stranded !== undefined) {
     return (
@@ -707,11 +713,12 @@ function AddonCards({
   );
 }
 
-export function AddOnsStep(props: AddOnsProps): JSX.Element {
+export function AddOnsStep(props: AddOnsProps & { room?: boolean }): JSX.Element {
+  const { room = true, ...step } = props;
   return (
     <>
-      <AddonCards step={props} />
-      <AddonRoom form={props.form} cls={props.cls} />
+      <AddonCards step={step} />
+      {room && <AddonRoom form={step.form} cls={step.cls} />}
     </>
   );
 }

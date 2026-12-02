@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState, type JSX } from "react";
 
 import { adminPath, sharedKeyAnchor } from "./admin-views";
 import { ApiError, api } from "./api";
-import type { Room } from "./create-form";
+import type { Room, Step } from "./create-form";
 import type { CreateCheck, CreateRequest } from "./types";
 import { Status, bytes, errorMessage } from "./ui";
 
@@ -223,26 +223,38 @@ export function ConfirmStep({
   backupsWait,
   snapshotsWait,
   onKey,
+  onStep,
 }: {
   read: CheckRead | undefined;
   room: Room;
-  /** What differs from the defaults and the addresses, and the rest. */
-  summary: { changed: [string, string][]; rest: [string, string][] } | undefined;
+  /** By step: what differs from the defaults and the addresses, and the rest. */
+  summary: { step: Step; changed: [string, string][]; rest: [string, string][] }[] | undefined;
   backupsWait?: boolean | undefined;
   snapshotsWait?: string | undefined;
   onKey?: (() => void) | undefined;
+  /** Goes back to a step. */
+  onStep: (step: Step) => void;
 }): JSX.Element {
   const manifest = read?.check?.manifest;
   return (
     <>
+      {(summary ?? []).map((g) => (
+        <section key={g.step} className="confirm-group">
+          <h4>
+            <button type="button" className="link" aria-label={`Edit ${g.step}`} onClick={() => onStep(g.step)}>
+              {g.step}
+            </button>
+          </h4>
+          <SummaryList label={`${g.step} summary`} rows={g.changed} />
+          {g.rest.length > 0 && (
+            <details className="advanced">
+              <summary>{`Defaults (${g.rest.length})`}</summary>
+              <SummaryList label={`${g.step} defaults`} rows={g.rest} />
+            </details>
+          )}
+        </section>
+      ))}
       <CreateChecks read={read} room={room} backupsWait={backupsWait} snapshotsWait={snapshotsWait} onKey={onKey} />
-      <SummaryList label="Summary" rows={summary?.changed ?? []} />
-      {summary !== undefined && summary.rest.length > 0 && (
-        <details className="advanced">
-          <summary>{`Defaults (${summary.rest.length})`}</summary>
-          <SummaryList label="Defaults" rows={summary.rest} />
-        </details>
-      )}
       <details className="advanced">
         <summary>YAML</summary>
         <div className="actions">

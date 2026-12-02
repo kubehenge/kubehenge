@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 
-import { AddOnsStep, PoliciesStep } from "./AddOnsStep";
+import { AddOnsStep, AddonRoom, PoliciesStep } from "./AddOnsStep";
 import { api, bridgesOf, dnsOf } from "./api";
 import { blockOf, GateButton, Reason } from "./blocked";
 import { clusterPath } from "./cluster-paths";
@@ -24,6 +24,7 @@ import {
   pendingCredentials,
   problems,
   request,
+  rowsByStep,
   steps,
   summary,
   changedRows,
@@ -120,16 +121,21 @@ function shownStep(query: string | null, form: Form, cls: ClusterClass | undefin
   return complete ? wanted : "General";
 }
 
-// confirmRowsOf is the summary Confirm shows, split into what differs from the defaults and the rest.
+// confirmRowsOf is the summary Confirm shows, by the step that sets each row, and in each step split
+// into what differs from the defaults and the rest.
 function confirmRowsOf(
   of: { form: Form; cls: ClusterClass | undefined; touched: ReadonlySet<string> },
   offered: Parameters<typeof summary>[2],
-): ReturnType<typeof changedRows> | undefined {
+): (ReturnType<typeof changedRows> & { step: Step })[] | undefined {
   const { form, cls, touched } = of;
   if (cls === undefined) {
     return undefined;
   }
-  return changedRows(summary(form, cls, offered), summary(withDefaults(form, cls, touched), cls, offered));
+  const defaults = summary(withDefaults(form, cls, touched), cls, offered);
+  return rowsByStep(summary(form, cls, offered)).map((g) => {
+    const { changed, rest } = changedRows(g.rows, defaults);
+    return { step: g.step, changed, rest };
+  });
 }
 
 // withDefaults is the form with the class's own values where the user, or the cluster started from, chose
@@ -291,6 +297,24 @@ function CreateButton({
 // registers is whether the cluster registers with Rancher. It does where a Rancher is seen. Where none
 // is, the box starts off, since registering then asks for a Rancher the user may not have, until ticked.
 const registers = (on: boolean, seen: boolean, chosen: boolean): boolean => on && (seen || chosen);
+
+type StepState = "current" | "done" | "error" | "todo";
+
+const stepDescription: Record<StepState, string | undefined> = {
+  current: undefined,
+  done: "Done",
+  error: "Needs attention",
+  todo: undefined,
+};
+
+// stepState marks a step before the current one that is complete as done, and one that Next found
+// incomplete as an error.
+function stepState(before: boolean, open: boolean, attempted: boolean): StepState {
+  if (open) {
+    return attempted ? "error" : "todo";
+  }
+  return before ? "done" : "todo";
+}
 
 // firstToFill says which step to fill in while a step before the last is incomplete: the tabs after it are off.
 function FillFirst({ form, cls }: { form: Form; cls: ClusterClass | undefined }): JSX.Element | null {
@@ -718,20 +742,27 @@ export function CreateCluster({
       <div className="toolbar">
         <h2>Create cluster</h2>
       </div>
-      <div className="wizard">
+      <div className="wizard create">
         <nav className="wizard-steps" aria-label="Steps" ref={stepsRef}>
-          {steps.map((s, i) => (
-            <button
-              key={s}
-              type="button"
-              className={s === step ? "tab active" : "tab"}
-              aria-current={s === step ? "step" : undefined}
-              disabled={i > index && steps.slice(0, i).some((p) => problems(p, form, cls).length > 0)}
-              onClick={() => goTo(s)}
-            >
-              {s}
-            </button>
-          ))}
+          {steps.map((s, i) => {
+            const blocked = problems(s, form, cls).length > 0;
+            // The number or mark is drawn by the style, so the button's name stays the step's.
+            const state = i === index ? "current" : stepState(i < index, blocked, attempted.has(s));
+            return (
+              <button
+                key={s}
+                type="button"
+                className={s === step ? "tab active" : "tab"}
+                data-state={state}
+                aria-current={s === step ? "step" : undefined}
+                title={stepDescription[state]}
+                disabled={i > index && steps.slice(0, i).some((p) => problems(p, form, cls).length > 0)}
+                onClick={() => goTo(s)}
+              >
+                {s}
+              </button>
+            );
+          })}
         </nav>
         <FillFirst form={form} cls={cls} />
         <h3 ref={stepHeadingRef} tabIndex={-1} className="visually-hidden">
@@ -809,6 +840,7 @@ export function CreateCluster({
                 canTrust={canTrust}
                 namespace={namespaceOf(form, namespaces)}
                 showAll={attempted.has("Add-ons")}
+                room={false}
               />
             )}
             {step === "Policies" && (
@@ -837,6 +869,7 @@ export function CreateCluster({
                   );
                 }}
                 summary={confirmRows}
+                onStep={goTo}
               />
             )}
 
@@ -849,6 +882,7 @@ export function CreateCluster({
                 <button type="button" onClick={() => navigate("/")}>
                   Cancel
                 </button>
+                {step === "Add-ons" && <AddonRoom form={form} cls={cls} />}
                 <span className="spacer" />
                 <BackButton previous={previous} onBack={goTo} />
                 {step === "Confirm" ? (

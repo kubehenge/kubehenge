@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX } from "react";
+import { useEffect, useState, type JSX, type ReactNode } from "react";
 
 import { api } from "./api";
 import { WorkerFields } from "./Autoscaling";
@@ -42,6 +42,7 @@ import {
   familyFieldLabel,
   familyNames,
   gatewayNetwork,
+  list,
   maxMTU,
   maxQueues,
   maxVLAN,
@@ -858,7 +859,28 @@ function optionalRange(unit: string, s: Schema | undefined): string {
     : `Optional. ${unit}`;
 }
 
-/** InterfaceFields are the options of the nodes' interface the class offers. */
+/** VlanField is the VLAN the nodes' interface is tagged with. */
+function VlanField({ form, set, shown }: StepProps): JSX.Element {
+  return (
+    <Field
+      label="VLAN tag"
+      hint={shown("vlan") === undefined ? "Optional, 1 to 4094" : undefined}
+      error={shown("vlan")}
+    >
+      {(id) => (
+        <input
+          id={id}
+          inputMode="numeric"
+          maxLength={String(maxVLAN).length}
+          value={form.vlan}
+          onChange={(e) => set("vlan", e.target.value.trim())}
+        />
+      )}
+    </Field>
+  );
+}
+
+/** InterfaceFields are the options of the nodes' interface the class offers, apart from the VLAN. */
 function InterfaceFields({
   form,
   set,
@@ -870,21 +892,6 @@ function InterfaceFields({
   return (
     <>
       <div className="field-row">
-        <Field
-          label="VLAN tag"
-          hint={shown("vlan") === undefined ? "Optional, 1 to 4094" : undefined}
-          error={shown("vlan")}
-        >
-          {(id) => (
-            <input
-              id={id}
-              inputMode="numeric"
-              maxLength={String(maxVLAN).length}
-              value={form.vlan}
-              onChange={(e) => set("vlan", e.target.value.trim())}
-            />
-          )}
-        </Field>
         {network?.["mtu"] === undefined ? null : (
           <Field
             label="MTU"
@@ -939,6 +946,94 @@ function InterfaceFields({
   );
 }
 
+/**
+ * WizardGroup is a headed section of a step. With a `value`, the section folds: it stays closed
+ * while the defaults hold and opens by itself on a problem, and its heading carries the value.
+ */
+function WizardGroup({
+  title,
+  value,
+  problem = false,
+  children,
+}: {
+  title: string;
+  value?: string | undefined;
+  problem?: boolean;
+  children: ReactNode;
+}): JSX.Element {
+  const [opened, setOpened] = useState(false);
+  if (value === undefined) {
+    return (
+      <section className="wizard-group" aria-label={title}>
+        <h4>{title}</h4>
+        {children}
+      </section>
+    );
+  }
+  return (
+    <details
+      className="wizard-group"
+      open={opened || problem ? true : undefined}
+      onToggle={(e) => setOpened(e.currentTarget.open)}
+    >
+      <summary>
+        <h4>{title}</h4>
+        <span className="group-value">{value}</span>
+      </summary>
+      {children}
+    </details>
+  );
+}
+
+function shownAny(shown: StepProps["shown"], keys: FieldKey[]): boolean {
+  return keys.some((k) => shown(k) !== undefined);
+}
+
+function RegistryGroup({ form, set, shown, cls }: StepProps & { cls: ClusterClass | undefined }): JSX.Element | null {
+  const offered = ["registryMirrors", "trustedCAs", "releaseMirror"].some((k) => variable(cls, k) !== undefined);
+  if (!offered) {
+    return null;
+  }
+  return (
+    <WizardGroup
+      title="Registries and trust"
+      value="Optional"
+      problem={shownAny(shown, ["registryMirrors", "trustedCAs", "releaseMirror", "releaseMirrorCA"])}
+    >
+      {variable(cls, "registryMirrors") && (
+        <MirrorFields
+          value={form.registryMirrors}
+          onChange={(rows) => set("registryMirrors", rows)}
+          error={shown("registryMirrors")}
+        />
+      )}
+      {variable(cls, "trustedCAs") && (
+        <TrustedCAField
+          value={form.trustedCAs}
+          onChange={(s) => set("trustedCAs", s)}
+          error={shown("trustedCAs")}
+          siteCA={cls?.siteCA}
+        />
+      )}
+      {variable(cls, "releaseMirror") && (
+        <ReleaseMirrorFields
+          value={formReleaseMirror(form)}
+          onChange={(m) => {
+            if (m.url !== form.releaseMirror) {
+              set("releaseMirror", m.url);
+            }
+            if (m.caBundle !== form.releaseMirrorCA) {
+              set("releaseMirrorCA", m.caBundle);
+            }
+          }}
+          fallback={cls === undefined ? undefined : (cls.releaseMirror ?? "")}
+          errors={{ url: shown("releaseMirror"), caBundle: shown("releaseMirrorCA") }}
+        />
+      )}
+    </WizardGroup>
+  );
+}
+
 export function NetworkStep({
   form,
   set,
@@ -978,154 +1073,143 @@ export function NetworkStep({
   const sample = (family: Family, offset: number): string => exampleAddress(family, offset, examples[family]);
   const [primary = "IPv4"] = families;
   const offersFamilies = variable(cls, "network")?.properties?.["ipFamilies"] !== undefined;
+  const fold = (...keys: FieldKey[]): boolean => keys.some((k) => shown(k) !== undefined);
   return (
     <>
-      <Field label="Bridge" error={shown("bridge")}>
-        {(id) =>
-          bridgeOptions.length > 0 ? (
-            <select id={id} value={form.bridge} onChange={(e) => set("bridge", e.target.value)}>
-              <option value="" disabled>
-                Choose…
-              </option>
-              {bridgeOptions.map((b) => (
-                <option key={b.bridge} value={b.bridge} disabled={!b.usable}>
-                  {bridgeLabel(b)}
-                  {b.usable ? "" : " (no SDN.Use)"}
+      <WizardGroup title="Bridge and addresses">
+        <Field label="Bridge" error={shown("bridge")}>
+          {(id) =>
+            bridgeOptions.length > 0 ? (
+              <select id={id} value={form.bridge} onChange={(e) => set("bridge", e.target.value)}>
+                <option value="" disabled>
+                  Choose…
                 </option>
-              ))}
-            </select>
-          ) : (
-            <input
-              id={id}
-              value={form.bridge}
-              onChange={(e) => set("bridge", e.target.value.trim())}
-              placeholder="vmbr0"
-            />
-          )
-        }
-      </Field>
-      <InterfaceFields form={form} set={set} shown={shown} cls={cls} datacenter={datacenter} />
-      {offersFamilies && (
-        <FamiliesField
-          value={form.families}
-          hint="Fixed once the cluster exists"
-          onChoose={(choice) => {
-            set("families", choice);
-          }}
-        />
-      )}
-      <Field
-        label="API address"
-        hint={endpointInUse ?? "A free address outside the node addresses"}
-        error={shown("endpoint")}
-      >
-        {(id) => <input id={id} value={form.endpoint} onChange={(e) => set("endpoint", e.target.value.trim())} />}
-      </Field>
-      {families.map((family) => (
-        <FamilyFields
-          key={family}
-          family={family}
-          shownFamilies={families.length}
-          form={form}
-          set={set}
-          shown={shown}
-          inUse={nodesInUse}
-          full={fullIn(family)}
-          first={sample(family, exampleFirst)}
-          last={sample(family, exampleLast)}
-        />
-      ))}
-      <Field label="DNS servers" error={shown("dnsServers")}>
-        {(id) => <input id={id} value={form.dnsServers} onChange={(e) => set("dnsServers", e.target.value)} />}
-      </Field>
-      <Field label="Search domains" error={shown("searchDomains")}>
-        {(id) => <input id={id} value={form.searchDomains} onChange={(e) => set("searchDomains", e.target.value)} />}
-      </Field>
-      <Field label="Time servers" hint="Optional, separated by commas" error={shown("ntpServers")}>
-        {(id) => <input id={id} value={form.ntpServers} onChange={(e) => set("ntpServers", e.target.value)} />}
-      </Field>
-      {variable(cls, "registryMirrors") && (
-        <MirrorFields
-          value={form.registryMirrors}
-          onChange={(rows) => set("registryMirrors", rows)}
-          error={shown("registryMirrors")}
-        />
-      )}
-      {variable(cls, "trustedCAs") && (
-        <TrustedCAField
-          value={form.trustedCAs}
-          onChange={(s) => set("trustedCAs", s)}
-          error={shown("trustedCAs")}
-          siteCA={cls?.siteCA}
-        />
-      )}
-      {variable(cls, "releaseMirror") && (
-        <ReleaseMirrorFields
-          value={formReleaseMirror(form)}
-          onChange={(m) => {
-            if (m.url !== form.releaseMirror) {
-              set("releaseMirror", m.url);
-            }
-            if (m.caBundle !== form.releaseMirrorCA) {
-              set("releaseMirrorCA", m.caBundle);
-            }
-          }}
-          fallback={cls === undefined ? undefined : (cls.releaseMirror ?? "")}
-          errors={{ url: shown("releaseMirror"), caBundle: shown("releaseMirrorCA") }}
-        />
-      )}
-      {variable(cls, "loadBalancer") && (
-        <LoadBalancerFields
-          distribution={cls?.distribution}
-          rangeOffered={!form.loadBalancerPicked}
-          example={`${sample(primary, exampleRangeFirst)}-${sample(primary, exampleRangeLast)}`}
-          families={form.families}
-          value={formLoadBalancerValue(form)}
-          errors={{
-            addresses: shown("loadBalancerAddresses"),
-            asn: shown("loadBalancerAsn"),
-            peers: shown("loadBalancerPeers"),
-            routerID: shown("loadBalancerRouterID"),
-          }}
-          onChange={(patch) => {
-            setLoadBalancer(set, patch, form.loadBalancerPicked);
-          }}
-          password={
-            <Field label={passwordLabel} hint={passwordInfo} error={shown("loadBalancerPassword")}>
-              {(id) => (
-                <input
-                  id={id}
-                  type="password"
-                  autoComplete="new-password"
-                  spellCheck={false}
-                  value={form.loadBalancerPassword}
-                  onChange={(e) => set("loadBalancerPassword", e.target.value)}
-                />
-              )}
-            </Field>
+                {bridgeOptions.map((b) => (
+                  <option key={b.bridge} value={b.bridge} disabled={!b.usable}>
+                    {bridgeLabel(b)}
+                    {b.usable ? "" : " (no SDN.Use)"}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                id={id}
+                value={form.bridge}
+                onChange={(e) => set("bridge", e.target.value.trim())}
+                placeholder="vmbr0"
+              />
+            )
           }
-        />
-      )}
-      {cni && (
-        <Field label="Pod network" hint="Fixed once the cluster exists" error={shown("cni")}>
-          {(id) => (
-            <select id={id} value={form.cni} onChange={(e) => set("cni", e.target.value)}>
-              <option value="" disabled>
-                Choose…
-              </option>
-              {(cni.enum ?? []).map((v) => (
-                <option key={String(v)} value={String(v)} disabled={fips && v !== fipsCNI}>
-                  {cniName(String(v))}
-                  {v === ownNetworks[cls?.distribution ?? ""]
-                    ? ` (${distributionName(cls?.distribution ?? "")}'s own)`
-                    : ""}
-                </option>
-              ))}
-            </select>
-          )}
         </Field>
-      )}
-      <RangeFields form={form} set={set} shown={shown} cls={cls} />
+        <VlanField form={form} set={set} shown={shown} />
+        {offersFamilies && (
+          <FamiliesField
+            value={form.families}
+            hint="Fixed once the cluster exists"
+            onChoose={(choice) => {
+              set("families", choice);
+            }}
+          />
+        )}
+        <Field
+          label="API address"
+          hint={endpointInUse ?? "A free address outside the node addresses"}
+          error={shown("endpoint")}
+        >
+          {(id) => <input id={id} value={form.endpoint} onChange={(e) => set("endpoint", e.target.value.trim())} />}
+        </Field>
+        {families.map((family) => (
+          <FamilyFields
+            key={family}
+            family={family}
+            shownFamilies={families.length}
+            form={form}
+            set={set}
+            shown={shown}
+            inUse={nodesInUse}
+            full={fullIn(family)}
+            first={sample(family, exampleFirst)}
+            last={sample(family, exampleLast)}
+          />
+        ))}
+      </WizardGroup>
+      <WizardGroup title="Cluster network">
+        {cni && (
+          <Field label="Pod network" hint="Fixed once the cluster exists" error={shown("cni")}>
+            {(id) => (
+              <select id={id} value={form.cni} onChange={(e) => set("cni", e.target.value)}>
+                <option value="" disabled>
+                  Choose…
+                </option>
+                {(cni.enum ?? []).map((v) => (
+                  <option key={String(v)} value={String(v)} disabled={fips && v !== fipsCNI}>
+                    {cniName(String(v))}
+                    {v === ownNetworks[cls?.distribution ?? ""]
+                      ? ` (${distributionName(cls?.distribution ?? "")}'s own)`
+                      : ""}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        )}
+        {variable(cls, "loadBalancer") && (
+          <LoadBalancerFields
+            distribution={cls?.distribution}
+            rangeOffered={!form.loadBalancerPicked}
+            example={`${sample(primary, exampleRangeFirst)}-${sample(primary, exampleRangeLast)}`}
+            families={form.families}
+            value={formLoadBalancerValue(form)}
+            errors={{
+              addresses: shown("loadBalancerAddresses"),
+              asn: shown("loadBalancerAsn"),
+              peers: shown("loadBalancerPeers"),
+              routerID: shown("loadBalancerRouterID"),
+            }}
+            onChange={(patch) => {
+              setLoadBalancer(set, patch, form.loadBalancerPicked);
+            }}
+            password={
+              <Field label={passwordLabel} hint={passwordInfo} error={shown("loadBalancerPassword")}>
+                {(id) => (
+                  <input
+                    id={id}
+                    type="password"
+                    autoComplete="new-password"
+                    spellCheck={false}
+                    value={form.loadBalancerPassword}
+                    onChange={(e) => set("loadBalancerPassword", e.target.value)}
+                  />
+                )}
+              </Field>
+            }
+          />
+        )}
+        <RangeFields form={form} set={set} shown={shown} cls={cls} />
+      </WizardGroup>
+      <WizardGroup
+        title="Name resolution"
+        value={list(form.dnsServers).join(", ") || "None"}
+        problem={fold("dnsServers", "searchDomains", "ntpServers")}
+      >
+        <Field label="DNS servers" error={shown("dnsServers")}>
+          {(id) => <input id={id} value={form.dnsServers} onChange={(e) => set("dnsServers", e.target.value)} />}
+        </Field>
+        <Field label="Search domains" error={shown("searchDomains")}>
+          {(id) => <input id={id} value={form.searchDomains} onChange={(e) => set("searchDomains", e.target.value)} />}
+        </Field>
+        <Field label="Time servers" hint="Optional, separated by commas" error={shown("ntpServers")}>
+          {(id) => <input id={id} value={form.ntpServers} onChange={(e) => set("ntpServers", e.target.value)} />}
+        </Field>
+      </WizardGroup>
+      <WizardGroup
+        title="Interface and firewall"
+        value={form.firewall ? "Firewall on" : "Firewall off"}
+        problem={fold("vlan", "mtu", "queues", "firewallPorts", "securityGroups")}
+      >
+        <InterfaceFields form={form} set={set} shown={shown} cls={cls} datacenter={datacenter} />
+      </WizardGroup>
+      <RegistryGroup form={form} set={set} shown={shown} cls={cls} />
     </>
   );
 }
