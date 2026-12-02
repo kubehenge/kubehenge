@@ -47,6 +47,12 @@ type Accounts interface {
 	Removals
 	Upgraders
 	APITokens
+	ProxmoxVersion
+}
+
+// ProxmoxVersion is the version of Proxmox VE, which a report of a problem names.
+type ProxmoxVersion interface {
+	Version(ctx context.Context, t *pve.Ticket) (string, error)
 }
 
 // VMIDPool is the range Proxmox VE offers new VMs IDs from, and the IDs in use.
@@ -357,6 +363,8 @@ func (s *Server) applianceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/setup/take-over", s.signedIn(s.takeOver))
 	mux.HandleFunc("PUT /api/setup/state-passphrase", s.signedIn(s.statePassphrase))
 	mux.HandleFunc("GET /api/setup/health", s.signedIn(s.managementHealth))
+	mux.HandleFunc("POST /api/setup/problem", s.signedIn(s.setupProblem))
+	mux.HandleFunc("GET /api/setup/management-bundle", s.signedIn(s.managementBundle))
 	mux.HandleFunc("GET /api/appliance/certificate", s.signedIn(s.showCertificate))
 	mux.HandleFunc("PUT /api/appliance/certificate", s.signedIn(s.uploadCertificate))
 	mux.HandleFunc("POST /api/appliance/certificate/self-signed", s.signedIn(s.makeSelfSignedCertificate))
@@ -399,6 +407,7 @@ func (s *Server) applianceRoutes(mux *http.ServeMux) {
 
 // clusterRoutes are the routes of one cluster.
 func (s *Server) clusterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/problem", s.managed(s.clusterProblem))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}", s.managed(s.getCluster))
 	mux.HandleFunc("PATCH /api/clusters/{namespace}/{name}", s.managed(s.changeCluster))
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/plan", s.managed(s.planCluster))

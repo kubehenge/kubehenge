@@ -226,6 +226,10 @@ func (f *fakeAccounts) Privileges(_ context.Context, t *pve.Ticket, path string)
 	return f.effective(t.Username, path), nil
 }
 
+func (*fakeAccounts) Version(context.Context, *pve.Ticket) (string, error) {
+	return "9.0.3", nil
+}
+
 // AllPrivileges lists, as Proxmox VE does, the top-level paths and every path with an ACL entry,
 // anyone's, each where the user holds a privilege.
 func (f *fakeAccounts) AllPrivileges(_ context.Context, t *pve.Ticket) (map[string]pve.Privileges, error) {

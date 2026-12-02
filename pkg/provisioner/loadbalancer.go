@@ -776,6 +776,19 @@ func TakenAddresses(clusters []clusterv1.Cluster, bridge string, vlan int) [][2]
 	return taken
 }
 
+// NodeAddresses are the addresses the cluster's nodes are given, each a first and last address.
+func NodeAddresses(c *clusterv1.Cluster) ([][2]netip.Addr, error) {
+	a, err := addressesOf(c)
+	if err != nil {
+		return nil, err
+	}
+	spans := make([][2]netip.Addr, 0, len(a.machines))
+	for _, s := range a.machines {
+		spans = append(spans, [2]netip.Addr{s.first, s.last})
+	}
+	return spans, nil
+}
+
 // addressesChanged reports whether an update changes what the cluster holds on its nodes' network.
 func addressesChanged(old, c *clusterv1.Cluster) bool {
 	if old == nil {

@@ -44,6 +44,7 @@ import {
   filled,
   pollCache,
   pollIdle,
+  bundleName,
   saveFile,
   settled,
   stageLabel,
@@ -643,13 +644,6 @@ function HeldUp({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
     </>
   );
 }
-
-/** bundleName is what a cluster's support bundle is saved as, the time in UTC as the command line names it. */
-export const bundleName = (ns: string, name: string, at = new Date()): string =>
-  `${ns}-${name}-${at
-    .toISOString()
-    .replaceAll(/[-:]/gu, "")
-    .replace(/\.\d+Z$/u, "Z")}.tar.gz`;
 
 const counted = (n: number, what: string): string => `${n} ${what}${n === 1 ? "" : "s"}`;
 

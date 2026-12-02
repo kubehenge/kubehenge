@@ -39,7 +39,7 @@ body:
     id: distribution
     attributes:
       label: Distribution of the affected cluster
-      options: [kubeadm, RKE2, k3s, not about a workload cluster]
+      options: [kubeadm, RKE2, k3s, Talos, not about a workload cluster]
   - type: textarea
     id: logs
     attributes:

@@ -3,10 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
-import { bundleName } from "./ClusterDetail";
 import { fakeServer, reads, type Route } from "./fake-server";
 import { Machines } from "./Machines";
 import type { Cluster } from "./types";
+import { bundleName } from "./ui";
 
 const web: Cluster = {
   namespace: "clusters",

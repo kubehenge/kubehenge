@@ -1353,6 +1353,10 @@ func (*demoAccounts) Privileges(context.Context, *pve.Ticket, string) (pve.Privi
 	return demoPrivileges, nil
 }
 
+func (*demoAccounts) Version(context.Context, *pve.Ticket) (string, error) {
+	return "9.0.3", nil
+}
+
 func (*demoAccounts) AllPrivileges(context.Context, *pve.Ticket) (map[string]pve.Privileges, error) {
 	return map[string]pve.Privileges{"/": demoPrivileges}, nil
 }

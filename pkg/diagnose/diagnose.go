@@ -58,6 +58,10 @@ type Source struct {
 	// Journal reads the journals of Kubehenge's units on the appliance. A nil value, or ErrNotAppliance,
 	// leaves them out.
 	Journal func(ctx context.Context) ([]byte, error)
+	// RunLog is the log of the management cluster's last run, and Explain why its pods, hook Jobs
+	// and providers are not ready now. Only a management bundle holds them.
+	RunLog  func() []string
+	Explain func(ctx context.Context) []string
 	Now     func() time.Time
 }
 
@@ -75,6 +79,70 @@ var providerLogs = []logSource{
 // Name is the file a bundle of a cluster is saved as, at a time.
 func Name(namespace, cluster string, at time.Time) string {
 	return fmt.Sprintf("%s-%s-%s.tar.gz", namespace, cluster, at.UTC().Format("20060102T150405Z"))
+}
+
+// ManagementName is the file a bundle of the management cluster is saved as, at a time.
+func ManagementName(at time.Time) string {
+	return "management-" + at.UTC().Format("20060102T150405Z") + ".tar.gz"
+}
+
+// maxManagementEvents is how many of the management cluster's latest warnings its bundle holds.
+const maxManagementEvents = 200
+
+// WriteManagement writes the support bundle of the management cluster as a gzipped tar: the log of
+// its last run, why its pods, hook Jobs and providers are not ready, its latest warnings, and the
+// logs of the controller, the providers and the appliance.
+func WriteManagement(ctx context.Context, w io.Writer, src *Source) error {
+	now := time.Now
+	if src.Now != nil {
+		now = src.Now
+	}
+	b := &bundle{src: src, at: now().UTC(), dir: "management", names: map[string]bool{}, all: true}
+	gz := gzip.NewWriter(w)
+	b.tar = tar.NewWriter(gz)
+	b.lines("run-log.txt", src.RunLog)
+	if src.Explain != nil {
+		b.file("failure.txt", []byte(redactLines(src.Explain(ctx))))
+	}
+	b.events(ctx)
+	b.logs(ctx)
+	b.journal(ctx)
+	b.manifest()
+	return errors.Join(b.err, b.tar.Close(), gz.Close())
+}
+
+func redactLines(lines []string) string {
+	var s strings.Builder
+	for _, l := range lines {
+		s.WriteString(redact.Line(l))
+		s.WriteByte('\n')
+	}
+	return s.String()
+}
+
+type bundle struct {
+	src       *Source
+	namespace string
+	cluster   string
+	at        time.Time
+	dir       string
+	tar       *tar.Writer
+	// names are those of the objects collected, by which the logs' lines are chosen.
+	names map[string]bool
+	// collected and failed are what the manifest lists.
+	collected, failed []string
+	// err is the first write that failed, after which the archive is broken.
+	err error
+	// all is a management bundle: the logs and events of the management cluster are kept whole, not
+	// by the names of one cluster's objects.
+	all bool
+}
+
+// lines writes the lines a source gives, if it gives any, with their secrets taken out.
+func (b *bundle) lines(name string, get func() []string) {
+	if get != nil {
+		b.file(name, []byte(redactLines(get())))
+	}
 }
 
 // Write writes the support bundle of a cluster as a gzipped tar. It fails before writing anything
@@ -103,21 +171,6 @@ func Write(ctx context.Context, w io.Writer, src *Source, namespace, name string
 	b.journal(ctx)
 	b.manifest()
 	return errors.Join(b.err, b.tar.Close(), gz.Close())
-}
-
-type bundle struct {
-	src       *Source
-	namespace string
-	cluster   string
-	at        time.Time
-	dir       string
-	tar       *tar.Writer
-	// names are those of the objects collected, by which the logs' lines are chosen.
-	names map[string]bool
-	// collected and failed are what the manifest lists.
-	collected, failed []string
-	// err is the first write that failed, after which the archive is broken.
-	err error
 }
 
 func (b *bundle) file(name string, data []byte) {
@@ -263,7 +316,7 @@ func (b *bundle) events(ctx context.Context) {
 	var out []event
 	for i := range list.Items {
 		e := &list.Items[i]
-		if !b.names[e.InvolvedObject.Name] {
+		if b.all && e.Type != corev1.EventTypeWarning || !b.all && !b.names[e.InvolvedObject.Name] {
 			continue
 		}
 		last := e.LastTimestamp.Time
@@ -283,6 +336,9 @@ func (b *bundle) events(ctx context.Context) {
 		})
 	}
 	slices.SortStableFunc(out, func(x, y event) int { return x.Last.Compare(y.Last) })
+	if b.all {
+		out = out[max(0, len(out)-maxManagementEvents):]
+	}
 	raw, err := yaml.Marshal(out)
 	if err != nil {
 		b.fail("the events", err)
@@ -363,7 +419,7 @@ func (b *bundle) filter(r io.Reader) ([]byte, error) {
 	scan := bufio.NewScanner(r)
 	scan.Buffer(make([]byte, 0, bufio.MaxScanTokenSize), logBytes)
 	for scan.Scan() {
-		if line := scan.Text(); b.mentions(line) {
+		if line := scan.Text(); b.all || b.mentions(line) {
 			out.WriteString(redact.Line(line))
 			out.WriteByte('\n')
 		}
@@ -391,9 +447,16 @@ func (b *bundle) mentions(line string) bool {
 // manifest writes what the bundle holds and what it could not read.
 func (b *bundle) manifest() {
 	var s strings.Builder
-	fmt.Fprintf(&s, "Support bundle of cluster %s/%s, written %s.\n\n", b.namespace, b.cluster, b.at.Format(time.RFC3339))
+	if b.all {
+		fmt.Fprintf(&s, "Support bundle of the management cluster, written %s.\n\n", b.at.Format(time.RFC3339))
+	} else {
+		fmt.Fprintf(&s, "Support bundle of cluster %s/%s, written %s.\n\n", b.namespace, b.cluster, b.at.Format(time.RFC3339))
+	}
 	s.WriteString("It holds no Secret, and secrets in what it holds are replaced by " + redact.Mark + ".\n")
-	s.WriteString("The logs hold only the lines that name one of the objects under objects/.\n\n")
+	if !b.all {
+		s.WriteString("The logs hold only the lines that name one of the objects under objects/.\n")
+	}
+	s.WriteString("\n")
 	s.WriteString("Collected:\n")
 	for _, c := range b.collected {
 		s.WriteString("  ")

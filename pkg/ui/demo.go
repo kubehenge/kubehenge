@@ -279,7 +279,9 @@ func demoRead(r *http.Request) bool {
 		return r.URL.Query().Get("dryRun") == "All"
 	case strings.HasPrefix(p, "/api/proxmox/nodes/") && strings.HasSuffix(p, "/free"):
 		return true
-	case strings.HasPrefix(p, "/api/clusters/") && strings.HasSuffix(p, "/plan"):
+	case strings.HasPrefix(p, "/api/clusters/") && (strings.HasSuffix(p, "/plan") || strings.HasSuffix(p, "/problem")):
+		return true
+	case p == "/api/setup/problem":
 		return true
 	}
 	return false

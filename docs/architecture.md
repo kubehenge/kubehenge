@@ -1173,6 +1173,8 @@ A cluster's support bundle is written by one package (`pkg/diagnose`) for `kubeh
 - Secrets are never read for it. Fields and lines that look like tokens, passwords, keys or a talosconfig are replaced (`pkg/redact`).
 - For it the interface's account may get and list every Cluster API object in its namespaces. It may list pods and read their logs in `kubehenge-system`, `proxmox-infrastructure-system` and `helm-addon-system`.
 - A bundle takes `Sys.Modify` on the cluster's pool, as logs do.
+- The management cluster's own bundle (`WriteManagement`) holds the run's log, the failure section the appliance adds to a failed run's log (`appliance.ExplainFailure`), the warnings of every namespace and the logs of the same pods whole. It takes the setup's privileges, and the interface's account may list pods, Jobs and the operator's provider kinds for it.
+- `POST /api/setup/problem` and `POST /api/clusters/{namespace}/{name}/problem` answer a failure with a known cause, from the setup's own checks or the cluster's node addresses, or else with the bug form prefilled (`diagnose.Report`). The error is cut to keep the address under 7000 bytes, never the versions. Nothing is sent.
 
 #### Boot logs
 
