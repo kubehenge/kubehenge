@@ -14,6 +14,7 @@ import {
 } from "./Alerting";
 import { App } from "./App";
 import { applyStaged, fakeServer } from "./fake-server";
+import { record } from "./values";
 
 const everything = {
   ...newAlerting(),
@@ -190,17 +191,27 @@ describe("a cluster's monitoring options", () => {
     expect(JSON.stringify(body)).not.toContain("secret");
   });
 
-  it("stage monitoring off at once without a form", async () => {
+  it("stage monitoring off at once and say what stays", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web/options");
-    const calls = fakeServer({
+    fakeServer({
       "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
       "GET /api/clusters/clusters/web": { body: cluster },
+      "POST /api/clusters/clusters/web/plan": (body) => {
+        const variables = record(record(body)["variables"]);
+        return {
+          body: {
+            cluster: { ...cluster, variables: { ...cluster.variables, ...variables } },
+            changes: Object.keys(variables).map((setting) => ({ setting, effect: "none" })),
+          },
+        };
+      },
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
     await user.click(await screen.findByRole("switch", { name: "Monitoring" }));
     expect(screen.queryByRole("form")).not.toBeInTheDocument();
-    await waitFor(() => expect(calls.filter((c) => c.key === "POST /api/clusters/clusters/web/plan")).toHaveLength(1));
+    const row = screen.getByRole("row", { name: /^Monitoring/u });
+    await waitFor(() => expect(row).toHaveTextContent("The volumes of Prometheus and Alertmanager stay."));
   });
 });

@@ -142,7 +142,7 @@ export interface OptionRow<A extends string = OptionAction> {
    * the row. lock is why the switch cannot be flipped from where it stands. edit is false where
    * nothing is left to edit once it is on.
    */
-  form?: { on: boolean; lock?: string | undefined; edit?: boolean; off?: ChangeRequest };
+  form?: { on: boolean; lock?: string | undefined; edit?: boolean; off?: ChangeRequest; offNote?: string };
 }
 
 /** The parts of the Options view, in their order. */
@@ -527,6 +527,9 @@ export function optionRows<A extends string = never>(
       group: "Add-ons",
       form: {
         on: monitoring.enabled === true,
+        offNote: logsOf(c.variables["logs"]).enabled
+          ? "Logs switch off too. The volumes of Loki, Prometheus and Alertmanager stay."
+          : "The volumes of Prometheus and Alertmanager stay.",
         // Logs are read in monitoring's Grafana, so they go with it.
         off: {
           variables: {
@@ -713,7 +716,11 @@ export function backupsRows(c: Cluster, offered: boolean): OptionRow<"backups">[
       help: "Scheduled backups of the cluster and its volumes",
       value: backupsText(b),
       group: "Maintenance",
-      form: { on: b.enabled, off: { variables: { backups: { ...b, enabled: false } } } },
+      form: {
+        on: b.enabled,
+        offNote: "Removes Velero. Backups stay in the target.",
+        off: { variables: { backups: { ...b, enabled: false } } },
+      },
       action: "backups",
       name: "backups",
     },
@@ -1050,6 +1057,7 @@ function OptionLine<A extends string>({
               detail={detail}
               stagedValue={stagedValue}
               undoForm={formSwitch.undo}
+              offNote={after?.on === false ? row.form?.offNote : undefined}
             />
           ) : (
             <RowRead read={read} />
@@ -1144,6 +1152,7 @@ function OptionBody<A extends string>({
   detail,
   stagedValue,
   undoForm,
+  offNote,
 }: {
   row: OptionRow<A>;
   at: RowAt<A>;
@@ -1151,9 +1160,10 @@ function OptionBody<A extends string>({
   detail: string;
   stagedValue: boolean;
   undoForm: (() => void) | undefined;
+  offNote: string | undefined;
 }): JSX.Element {
   const { note, off, toggle } = row;
-  const hint = note ?? off ?? (toggle && switchNote(toggle, on, toggle.on(at.cluster)));
+  const hint = note ?? off ?? offNote ?? (toggle && switchNote(toggle, on, toggle.on(at.cluster)));
   return (
     <>
       <span className="option-text">{detail}</span>
