@@ -43,9 +43,9 @@ permissions:
 env:
   GOTOOLCHAIN: local
   GOPROXY: https://proxy.golang.org|direct
-  # The log scan (test/e2e/log-scan.sh) only warns until test/e2e/log-allow.txt is filled from real
-  # runs. Set to fail to make a finding fail the lane, in the lane and after it.
-  KUBEHENGE_E2E_LOG_SCAN: warn
+  # A finding of the log scan (test/e2e/log-scan.sh) that test/e2e/log-allow.txt does not name fails
+  # the lane, in the lane and after it.
+  KUBEHENGE_E2E_LOG_SCAN: fail
 
 jobs:
   # Proxmox VE runs in a container on the runner (test/e2e/pve) and starts the clusters' VMs on the
