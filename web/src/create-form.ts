@@ -314,6 +314,8 @@ export interface Form {
   pods: string;
   services: string;
   storage: string;
+  /** StorageClasses beside the default one, each a name and a storage. */
+  storageClasses: StorageClassRow[];
   place: Place;
   /** Minutes machines of an away host wait before replacement, as text. */
   hostOutageGrace: string;
@@ -399,6 +401,33 @@ export const versionExamples: Record<string, string> = {
 };
 
 export { hasManagementProxy } from "./EgressProxy";
+
+/** One of a cluster's StorageClasses beside the default one. */
+export interface StorageClassRow {
+  name: string;
+  storage: string;
+}
+
+/** storageClassesVariable lists the StorageClasses beside the default one. */
+export const storageClassesVariable = "storageClasses";
+
+/** storageClassProblem says what is wrong with the extra StorageClasses, or gives undefined. */
+export function storageClassProblem(rows: StorageClassRow[]): string | undefined {
+  const names = new Set(["proxmox"]);
+  for (const row of rows) {
+    if (!/^[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?$/u.test(row.name)) {
+      return "Name each class in lowercase letters, digits and dashes";
+    }
+    if (names.has(row.name)) {
+      return `Name ${row.name} is taken`;
+    }
+    names.add(row.name);
+    if (row.storage === "") {
+      return "Choose a storage for each class";
+    }
+  }
+  return undefined;
+}
 
 // nodeNamePrefixVariable names the cluster's VMs and nodes in place of its name.
 export const nodeNamePrefixVariable = "nodeNamePrefix";
@@ -1101,6 +1130,7 @@ export const newForm = (): Form => ({
   pods: "",
   services: "",
   storage: "",
+  storageClasses: [],
   place: anyNode,
   hostOutageGrace: defaultGrace,
   vmIDRange: "",
@@ -1540,6 +1570,9 @@ function proxmoxVariables(form: Form, defined: ReadonlySet<string>): Record<stri
   }
   if (form.nodeNamePrefix !== "") {
     variables[nodeNamePrefixVariable] = form.nodeNamePrefix;
+  }
+  if (defined.has(storageClassesVariable) && form.storageClasses.length > 0) {
+    variables[storageClassesVariable] = form.storageClasses;
   }
   const nodes = allowedNodes(form.place);
   if (nodes !== undefined) {
@@ -2018,6 +2051,7 @@ export type FieldKey =
   | "pods"
   | "services"
   | "storage"
+  | "storageClasses"
   | "datastoreAllocate"
   | "volumeSnapshots"
   | "placement"
@@ -2446,6 +2480,10 @@ function machineProblems(form: Form, c: ClusterClass | undefined): Problems {
   const p: Problems = {};
   if (!form.storage) {
     p.storage = "Choose a storage";
+  }
+  const classes = storageClassProblem(form.storageClasses);
+  if (classes !== undefined) {
+    p.storageClasses = classes;
   }
   const placement = variable(c, "allowedNodes") ? placeProblem(form.place) : undefined;
   if (placement !== undefined) {

@@ -2,13 +2,16 @@ package provisioner
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	storagev1 "k8s.io/api/storage/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/events"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -279,5 +282,118 @@ func TestAbandonLeavesSentence(t *testing.T) {
 	}
 	if got := abandonLeaves([]string{"a", "b"}); got != ". Abandoning leaves behind: a, b" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func extraClasses(t *testing.T, storage string) *clusterv1.Cluster {
+	t.Helper()
+	return cluster(clusterVariable(t, "storage", storage),
+		clusterVariable(t, StorageClassesVariable, []StorageClassSpec{{Name: "fast", Storage: "nvme"}, {Name: "slow", Storage: "tank"}}))
+}
+
+func TestExtraStorageClassesKeepTheDefaultsParametersOnTheirOwnStorage(t *testing.T) {
+	t.Parallel()
+	addons, err := addonsOf(extraClasses(t, "local-lvm"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, csi := proxmoxValues("local-lvm", &addons)
+	classes := lookup[[]any](t, csi, "storageClass")
+	if len(classes) != 3 {
+		t.Fatalf("%d StorageClasses; want the default and two", len(classes))
+	}
+	def := lookup[map[string]any](t, csi, "storageClass", 0)
+	for i, storage := range map[int]string{1: "nvme", 2: "tank"} {
+		class := lookup[map[string]any](t, csi, "storageClass", i)
+		if class["storage"] != storage {
+			t.Errorf("class %d is on %v; want %s", i, class["storage"], storage)
+		}
+		if _, isDefault := class[annotationsKey]; isDefault {
+			t.Errorf("class %v is marked the default", class["name"])
+		}
+		for _, k := range []string{"reclaimPolicy", "fstype", "extraParameters"} {
+			if !reflect.DeepEqual(class[k], def[k]) {
+				t.Errorf("class %v has %s %v; want the default's %v", class["name"], k, class[k], def[k])
+			}
+		}
+	}
+	// Removed from the spec, the class leaves the chart's list, which deletes it.
+	without := cluster(clusterVariable(t, "storage", "local-lvm"))
+	addons, _ = addonsOf(without)
+	_, csi = proxmoxValues("local-lvm", &addons)
+	if got := lookup[[]any](t, csi, "storageClass"); len(got) != 1 {
+		t.Errorf("%d StorageClasses without the extras; want the default alone", len(got))
+	}
+}
+
+func TestStaleExtraStorageClassIsDeletedAndOthersAreLeftAlone(t *testing.T) {
+	t.Parallel()
+	c := extraClasses(t, "local-lvm")
+	current := func(name, storage string) *storagev1.StorageClass {
+		return &storagev1.StorageClass{Name: name, UID: "u-" + types.UID(name), Parameters: defaultStorageClassParameters(storage)}
+	}
+	workload := fake.NewClientBuilder().WithScheme(remoteScheme).WithObjects(
+		current(defaultStorageClass, "local-lvm"), current("fast", "ceph"), current("slow", "tank"), current("mine", "ceph"),
+	).Build()
+	r := &Reconciler{Remotes: &Remotes{byCluster: map[string]remote{remoteKey(c): {client: workload, until: time.Now().Add(time.Hour)}}}}
+	waiting, err := r.retireStaleStorageClass(context.Background(), c)
+	if err != nil || !waiting {
+		t.Fatalf("waiting %v, %v; want the stale class deleted", waiting, err)
+	}
+	for name, deleted := range map[string]bool{defaultStorageClass: false, "fast": true, "slow": false, "mine": false} {
+		gone := apierrors.IsNotFound(workload.Get(context.Background(), client.ObjectKey{Name: name}, &storagev1.StorageClass{}))
+		if gone != deleted {
+			t.Errorf("class %s deleted %v; want %v", name, gone, deleted)
+		}
+	}
+}
+
+func TestStorageClassesAreRefusedWhenInvalid(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		classes []StorageClassSpec
+		want    string
+	}{
+		"fine":            {[]StorageClassSpec{{"fast", "nvme"}, {"slow", "tank"}}, ""},
+		"not a name":      {[]StorageClassSpec{{"Fast_1", "nvme"}}, "not a valid Kubernetes name"},
+		"duplicate":       {[]StorageClassSpec{{"fast", "nvme"}, {"fast", "tank"}}, "is taken"},
+		"the default":     {[]StorageClassSpec{{"proxmox", "nvme"}}, "is taken"},
+		"without storage": {[]StorageClassSpec{{"fast", ""}}, "needs a storage"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			err := checkStorageClasses(cluster(clusterVariable(t, "storage", "local-lvm"), clusterVariable(t, StorageClassesVariable, tc.classes)))
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Errorf("error %v; want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestExtraStorageClassStoragesMustExistAndHoldImages(t *testing.T) {
+	t.Parallel()
+	nodes := []Node{{Name: "pve1", CPULevel: 3}}
+	s := &Sites{Storages: map[string]StorageSite{
+		"local-lvm": {Nodes: []string{"pve1"}, Active: []string{"pve1"}, Content: []string{"images"}},
+		"nvme":      {Nodes: []string{"pve1"}, Active: []string{"pve1"}, Content: []string{"images", "rootdir"}},
+		"backups":   {Nodes: []string{"pve1"}, Active: []string{"pve1"}, Content: []string{"backup"}},
+	}}
+	for storage, want := range map[string]string{"nvme": "", "gone": "does not exist", "backups": "does not hold disk images"} {
+		c := cluster(clusterVariable(t, "storage", "local-lvm"), clusterVariable(t, StorageClassesVariable, []StorageClassSpec{{"fast", storage}}))
+		err := s.Refusal(c, nodes)
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("storage %s: %v; want %q", storage, err, want)
+		}
+	}
+}
+
+func TestExtraStorageClassStorageMustBeListed(t *testing.T) {
+	t.Parallel()
+	class := &clusterv1.ClusterClass{Spec: clusterv1.ClusterClassSpec{Variables: []clusterv1.ClusterClassVariable{{Name: "storage", Schema: clusterv1.VariableSchema{
+		OpenAPIV3Schema: clusterv1.JSONSchemaProps{Enum: []apiextensionsv1.JSON{{Raw: []byte(`"local-lvm"`)}}},
+	}}}}}
+	c := cluster(clusterVariable(t, "storage", "local-lvm"), clusterVariable(t, StorageClassesVariable, []StorageClassSpec{{"fast", "nvme"}}))
+	if err := checkStorageListed(c, class); err == nil || !strings.Contains(err.Error(), "nvme") {
+		t.Errorf("error %v; want the unlisted storage nvme refused", err)
 	}
 }

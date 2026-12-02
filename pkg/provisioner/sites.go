@@ -21,6 +21,8 @@ type StorageSite struct {
 	Shared bool
 	// Nodes are the nodes the storage is configured on, and Active those where it is available.
 	Nodes, Active []string
+	// Content are the kinds of content the storage holds, as Proxmox VE lists them. Empty where it did not say.
+	Content []string
 }
 
 // TemplateSite is where one template's disks are, and how its clones are configured.
@@ -82,6 +84,11 @@ func (p *Proxmox) Sites(ctx context.Context) (*Sites, error) {
 		site := s.Storages[u.Storage]
 		site.Shared = site.Shared || u.Shared != 0
 		site.Nodes = append(site.Nodes, u.Node)
+		for _, kind := range strings.Split(u.Content, ",") {
+			if kind != "" && !slices.Contains(site.Content, kind) {
+				site.Content = append(site.Content, kind)
+			}
+		}
 		if u.Status == "available" {
 			site.Active = append(site.Active, u.Node)
 		}
@@ -389,10 +396,34 @@ func templateNUMA(s *Sites, c *clusterv1.Cluster) bool {
 	return false
 }
 
+// storageRefusal refuses the cluster's storage, and the storages of its extra StorageClasses, which
+// must also hold disk images, where they are not available on the nodes it may use.
 func storageRefusal(s *Sites, c *clusterv1.Cluster, names []string) error {
 	storage, _, err := optionalVariable[string](c, "storage")
-	if err != nil || storage == "" || len(s.Storages) == 0 {
+	if err != nil {
 		return err
+	}
+	if err = storageRefusalOf(s, storage, names); err != nil {
+		return err
+	}
+	extra, err := storageClassesOf(c)
+	if err != nil {
+		return err
+	}
+	for _, class := range extra {
+		if err = storageRefusalOf(s, class.Storage, names); err != nil {
+			return fmt.Errorf("StorageClass %s: %w", class.Name, err)
+		}
+		if site := s.Storages[class.Storage]; len(site.Content) > 0 && !slices.Contains(site.Content, "images") {
+			return fmt.Errorf("StorageClass %s: storage %s does not hold disk images. Choose another storage", class.Name, class.Storage)
+		}
+	}
+	return nil
+}
+
+func storageRefusalOf(s *Sites, storage string, names []string) error {
+	if storage == "" || len(s.Storages) == 0 {
+		return nil
 	}
 	site, ok := s.Storages[storage]
 	switch {

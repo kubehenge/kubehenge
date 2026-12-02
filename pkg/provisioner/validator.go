@@ -258,12 +258,17 @@ func (v *ClusterValidator) validateSettings(ctx context.Context, reads *pveReads
 func (v *ClusterValidator) validatePlacement(ctx context.Context, reads *pveReads, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) field.ErrorList {
 	variables := field.NewPath("spec", "topology", "variables")
 	var errs field.ErrorList
-	if old == nil || variableChanged(old, c, "storage") {
+	if old == nil || variableChanged(old, c, "storage") || variableChanged(old, c, StorageClassesVariable) {
 		if err := checkStorageListed(c, class); err != nil {
 			errs = append(errs, field.Forbidden(variables.Key("storage"), err.Error()))
 		}
 	}
-	if old != nil && !slices.ContainsFunc([]string{"storage", allowedNodesVariable, NodeOSVariable, networkVariable}, func(name string) bool { return variableChanged(old, c, name) }) {
+	if old == nil || variableChanged(old, c, StorageClassesVariable) {
+		if err := checkStorageClasses(c); err != nil {
+			errs = append(errs, field.Forbidden(variables.Key(StorageClassesVariable), err.Error()))
+		}
+	}
+	if old != nil && !slices.ContainsFunc([]string{"storage", StorageClassesVariable, allowedNodesVariable, NodeOSVariable, networkVariable}, func(name string) bool { return variableChanged(old, c, name) }) {
 		return errs
 	}
 	if err := admitOnReadFailure(ctx, v.Hooks.checkPlacement(ctx, reads, c)); err != nil {

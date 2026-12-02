@@ -1264,6 +1264,7 @@ func requestNodeOS(raw json.RawMessage, dist string) (templates.NodeOS, error) {
 func (s *Server) mayCreate(w http.ResponseWriter, r *http.Request, u user, class *clusterv1.ClusterClass, req *createRequest) bool {
 	if !s.require(w, r, u, s.workloadPoolPath(), privChange) ||
 		!s.mayUseStorage(w, r, u, class, req.Variables["storage"]) ||
+		!s.mayUseClassStorages(w, r, u, class, req.Variables[provisioner.StorageClassesVariable]) ||
 		!s.mayUseNetwork(w, r, u, class, req.Variables["network"]) ||
 		!s.mayPlace(w, r, u, req.Variables[allowedNodesVariable], nil) ||
 		!s.mayPlaceAutoscaler(w, r, u, req.Variables[autoscalerVariable], nil) {
@@ -1293,6 +1294,21 @@ func (s *Server) mayCreate(w http.ResponseWriter, r *http.Request, u user, class
 		return false
 	}
 	return !ok || checkOIDC(w, u, class, s.workloadPoolPath(), held, raw, nil)
+}
+
+// mayUseClassStorages holds the storages of a cluster's extra StorageClasses to the rules of its own.
+func (s *Server) mayUseClassStorages(w http.ResponseWriter, r *http.Request, u user, class *clusterv1.ClusterClass, raw json.RawMessage) bool {
+	var classes []provisioner.StorageClassSpec
+	if json.Unmarshal(raw, &classes) != nil {
+		return true
+	}
+	for _, c := range classes {
+		quoted, err := json.Marshal(c.Storage)
+		if err != nil || !s.mayUseStorage(w, r, u, class, quoted) {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Server) mayUseStorage(w http.ResponseWriter, r *http.Request, u user, class *clusterv1.ClusterClass, raw json.RawMessage) bool {
