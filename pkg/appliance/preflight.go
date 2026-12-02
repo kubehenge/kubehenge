@@ -415,31 +415,28 @@ func checkBridgeOn(inv *Inventory, f *Findings, ref, node, fix string) {
 	}
 }
 
-// buildPlace is where the weekly template build runs: the node, the storage for the template
-// disks and the bridge, each defaulting as the module has it.
+// buildPlace is where the weekly template build runs: the node and the storage for the template
+// disks, each defaulting as the module has it.
 func (s *Settings) buildPlace() buildSite {
 	r := s.TemplateRefresh
 	if r == nil {
 		r = &TemplateRefresh{}
 	}
-	site := buildSite{node: r.Node, storage: r.Storage, bridge: r.Bridge}
+	site := buildSite{node: r.Node, storage: r.Storage}
 	if site.node == "" && len(s.Nodes) > 0 {
 		site.node = s.Nodes[0]
 	}
 	if site.storage == "" && len(s.WorkloadDatastores) > 0 {
 		site.storage = s.WorkloadDatastores[0]
 	}
-	if site.bridge == "" && len(s.WorkloadBridges) > 0 {
-		site.bridge = s.WorkloadBridges[0]
-	}
 	return site
 }
 
-// buildSite is a node with the storage and bridge the template build uses on it.
-type buildSite struct{ node, storage, bridge string }
+// buildSite is a node with the storage the template build uses on it.
+type buildSite struct{ node, storage string }
 
 // checkBuildPlace checks that the build node exists and is online, and that it carries the build
-// storage and bridge. The VM that builds a node image gets no disk or network otherwise.
+// storage. The VM that builds a node image gets no disk otherwise.
 func (s *Settings) checkBuildPlace(inv *Inventory, f *Findings) {
 	if !s.RefreshesTemplates() {
 		return
@@ -453,15 +450,6 @@ func (s *Settings) checkBuildPlace(inv *Inventory, f *Findings) {
 	}
 	if inv.Storages != nil && site.storage != "" {
 		checkStorageOn(inv, f, site.storage, "images", site.node, "set another template build storage or node")
-	}
-	if site.bridge != "" {
-		// Only a Talos template's build has a network device. The others are built from a medium and
-		// need no bridge, so a missing one is a warning.
-		var bridge Findings
-		checkBridgeOn(inv, &bridge, site.bridge, site.node, "set another template build bridge or node")
-		for _, e := range bridge.Errors {
-			f.Warnings = append(f.Warnings, e+" Only the build of a Talos template uses it.")
-		}
 	}
 }
 

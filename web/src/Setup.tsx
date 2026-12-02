@@ -184,13 +184,6 @@ export interface SetupForm {
   refreshStorage: string;
   // Empty: the first management node.
   refreshNode: string;
-  // Empty: the first cluster bridge.
-  refreshBridge: string;
-  // Empty: untagged.
-  refreshVLAN: string;
-  refreshAddress: string;
-  refreshGateway: string;
-  refreshDNS: string;
   creatorBuilds: boolean;
   kubeadmPatches: boolean;
   clusterSysAudit: boolean;
@@ -221,19 +214,6 @@ function refreshSettings(f: SetupForm): NonNullable<ManagementSettings["template
   }
   if (f.refreshNode) {
     r.node = f.refreshNode;
-  }
-  if (f.refreshBridge) {
-    r.bridge = f.refreshBridge;
-  }
-  if (f.refreshVLAN) {
-    r.vlan = Number(f.refreshVLAN);
-  }
-  if (f.refreshAddress) {
-    r.address = f.refreshAddress;
-    r.gateway = f.refreshGateway;
-    if (list(f.refreshDNS).length > 0) {
-      r.dns = list(f.refreshDNS);
-    }
   }
   if (f.creatorBuilds) {
     r.creatorBuilds = true;
@@ -490,11 +470,6 @@ type RefreshFields = Pick<
   | "refreshTimeZone"
   | "refreshStorage"
   | "refreshNode"
-  | "refreshBridge"
-  | "refreshVLAN"
-  | "refreshAddress"
-  | "refreshGateway"
-  | "refreshDNS"
   | "creatorBuilds"
   | "kubeadmPatches"
 >;
@@ -508,22 +483,9 @@ function refreshFields(r: ManagementSettings["templateRefresh"]): RefreshFields 
     refreshTime: r?.time ?? refreshDefaults.time,
     refreshTimeZone: r?.timeZone ?? "",
     refreshStorage: r?.storage ?? "",
-    ...refreshPlacementFields(r),
-    refreshAddress: r?.address ?? "",
-    refreshGateway: r?.gateway ?? "",
-    refreshDNS: (r?.dns ?? []).join(", "),
+    refreshNode: r?.node ?? "",
     creatorBuilds: r?.creatorBuilds === true,
     kubeadmPatches: r?.kubeadmPatches !== false,
-  };
-}
-
-function refreshPlacementFields(
-  r: ManagementSettings["templateRefresh"],
-): Pick<SetupForm, "refreshNode" | "refreshBridge" | "refreshVLAN"> {
-  return {
-    refreshNode: r?.node ?? "",
-    refreshBridge: r?.bridge ?? "",
-    refreshVLAN: r?.vlan !== undefined && r.vlan > 0 ? String(r.vlan) : "",
   };
 }
 
@@ -650,10 +612,6 @@ export type SetupField =
   | "podSubnets"
   | "serviceSubnets"
   | "refreshTimeZone"
-  | "refreshVLAN"
-  | "refreshAddress"
-  | "refreshGateway"
-  | "refreshDNS"
   | "passphrase";
 
 // The first run's steps, in order. The Administration page shows them all at once, each a section.
@@ -690,7 +648,7 @@ const stepFields: Record<SetupStep, SetupField[]> = {
     "proxyExceptions",
     "proxyCA",
   ],
-  Clusters: ["workload", "refreshTimeZone", "refreshVLAN", "refreshAddress", "refreshGateway", "refreshDNS"],
+  Clusters: ["workload", "refreshTimeZone"],
   Services: ["clusterOIDC", "backupTargets"],
   Passphrase: ["passphrase"],
   Review: [],
@@ -702,7 +660,7 @@ const stepOf = (k: SetupField): SetupStep => allSetupSteps.find((s) => stepField
 const advancedFields: Record<SetupStep, SetupField[]> = {
   Placement: ["imageDatastore", "bootstrapDatastore"],
   Network: ["vlan", "mtu", "searchDomains", "timeServers", "timeZone", "vmIDRange", "podSubnets", "serviceSubnets"],
-  Clusters: ["refreshTimeZone", "refreshVLAN", "refreshAddress", "refreshGateway", "refreshDNS"],
+  Clusters: ["refreshTimeZone"],
   Services: [],
   Passphrase: [],
   Review: [],
@@ -849,7 +807,6 @@ export function setupFieldProblems(
     ...placementProblems(f),
     ...networkProblems(f, was),
     ...offerProblems(f),
-    ...refreshProblems(f),
   };
   if (asks && f.passphrase === "") {
     p.passphrase = "Enter the state passphrase.";
@@ -1247,37 +1204,6 @@ function offerProblems(f: SetupForm): SetupProblems {
   return p;
 }
 
-// refreshProblems are those of the static network of the VM that prepares a template's image.
-function refreshProblems(f: SetupForm): SetupProblems {
-  const p: SetupProblems = {};
-  if (!f.refresh) {
-    return p;
-  }
-  if (f.refreshVLAN && !isVLAN(f.refreshVLAN)) {
-    p.refreshVLAN = "A whole number from 1 to 4094.";
-  }
-  const dns = list(f.refreshDNS);
-  if (!f.refreshAddress) {
-    if (f.refreshGateway || dns.length > 0) {
-      p.refreshAddress = "Enter an address, or clear gateway and DNS for DHCP.";
-    }
-    return p;
-  }
-  const build = parseCidr(f.refreshAddress);
-  if (build === undefined) {
-    p.refreshAddress = "Enter an address like 192.0.2.50/24 or 2001:db8::50/64.";
-    return p;
-  }
-  const gateway = parseAddress(f.refreshGateway);
-  if (gateway === undefined || !gatewayReaches(build.address, build.bits, gateway)) {
-    p.refreshGateway = "Enter a gateway in the build address's network.";
-  }
-  if (dns.some((d) => !isIP(d))) {
-    p.refreshDNS = "Enter IP addresses only.";
-  }
-  return p;
-}
-
 export function setupProblems(f: SetupForm, asks = false): string[] {
   return Object.values(setupFieldProblems(f, asks));
 }
@@ -1527,7 +1453,6 @@ function refreshSummary(s: ManagementSettings): string {
   const parts = [
     `${weekdayName(f.refreshWeekday)} ${f.refreshTime} ${filled(f.refreshTimeZone) ? f.refreshTimeZone : (s.timeZone ?? "UTC")}`,
     `on ${disks}`,
-    filled(f.refreshAddress) ? f.refreshAddress : "DHCP",
   ];
   if (f.creatorBuilds) {
     parts.push("creators may request builds");
@@ -2324,13 +2249,6 @@ function DatastoreAllocateChoice({ form, set }: Omit<FieldsProps, "shown">): JSX
 const offeredRefreshStorage = (f: SetupForm): string =>
   f.workloadDatastores.includes(f.refreshStorage) ? f.refreshStorage : "";
 
-// refreshBridges are the bridges the build VM may attach to: the clusters' and the management VMs'.
-const refreshBridges = (f: SetupForm): string[] => unique([...f.workloadBridges, ...(f.bridge ? [f.bridge] : [])]);
-
-// offeredRefreshBridge sends a build bridge that is no longer offered back to the first cluster bridge.
-const offeredRefreshBridge = (f: SetupForm): string =>
-  refreshBridges(f).includes(f.refreshBridge) ? f.refreshBridge : "";
-
 function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: string[] }): JSX.Element {
   const buildNodes = unique([...form.nodes, ...nodes, ...(form.refreshNode ? [form.refreshNode] : [])]);
   const zonesId = useId();
@@ -2421,55 +2339,6 @@ function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: strin
               </select>
             )}
           </Field>
-          <Field label="Build bridge">
-            {(id) => (
-              <select id={id} value={form.refreshBridge} onChange={(e) => set("refreshBridge", e.target.value)}>
-                <option value="">{form.workloadBridges[0] ?? "First cluster bridge"}</option>
-                {refreshBridges(form)
-                  .filter((b) => b !== form.workloadBridges[0])
-                  .map((b) => (
-                    <option key={b} value={b}>
-                      {b}
-                    </option>
-                  ))}
-              </select>
-            )}
-          </Field>
-          <Field label="Build VLAN" error={shown("refreshVLAN")}>
-            {(id) => (
-              <input
-                id={id}
-                inputMode="numeric"
-                value={form.refreshVLAN}
-                onChange={(e) => set("refreshVLAN", e.target.value.trim())}
-              />
-            )}
-          </Field>
-          <Field label="Build address" hint="Empty for DHCP, or like 192.0.2.50/24" error={shown("refreshAddress")}>
-            {(id) => (
-              <input
-                id={id}
-                value={form.refreshAddress}
-                onChange={(e) => set("refreshAddress", e.target.value.trim())}
-              />
-            )}
-          </Field>
-          {form.refreshAddress && (
-            <>
-              <Field label="Build gateway" error={shown("refreshGateway")}>
-                {(id) => (
-                  <input
-                    id={id}
-                    value={form.refreshGateway}
-                    onChange={(e) => set("refreshGateway", e.target.value.trim())}
-                  />
-                )}
-              </Field>
-              <Field label="Build DNS servers" error={shown("refreshDNS")}>
-                {(id) => <input id={id} value={form.refreshDNS} onChange={(e) => set("refreshDNS", e.target.value)} />}
-              </Field>
-            </>
-          )}
           <label className="check">
             <input
               type="checkbox"
@@ -2979,11 +2848,6 @@ function savedNodeCount(saved: ManagementSettings | undefined): number | undefin
   return count !== undefined && nodeCounts.has(count) ? count : undefined;
 }
 
-// savedTouched are the fields a saved setup has answered, which no default replaces: a saved template
-// build, DHCP included, is never given a suggested address.
-const savedTouched = (saved: ManagementSettings | undefined): string[] =>
-  saved?.templateRefresh === undefined ? [] : ["refreshAddress"];
-
 // nodeCountOf is the node count chosen, else what the Proxmox VE nodes chosen suit.
 const nodeCountOf = (chosen: number | undefined, pveNodes: number): number =>
   chosen ?? addressesFor(Math.max(1, pveNodes));
@@ -2992,8 +2856,8 @@ const nodeCountOf = (chosen: number | undefined, pveNodes: number): number =>
 const zoneOf = (zones: Record<string, string>, chosen: string[]): string => zones[chosen[0] ?? ""] ?? "";
 
 // addressesToFind is how many free addresses the setup asks for: none on the Administration page, else
-// the nodes' and one more for the template build.
-const addressesToFind = (manage: boolean, count: number): number => (manage ? 0 : count + 1);
+// the nodes'.
+const addressesToFind = (manage: boolean, count: number): number => (manage ? 0 : count);
 
 // refreshZoneProblem is the template refresh's time zone when it is none the browser lists or one of
 // the extra ones, which it may not list: the node's and the saved one.
@@ -3039,8 +2903,7 @@ function SetupWizard({
   const [step, setStep] = useState<SetupStep>(() => firstStep(stepped, status));
   // A field's problem shows once it has been changed, or after Next or the run was asked for on its
   // step.
-  // A saved template build, DHCP included, is never replaced by a suggested address.
-  const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set(savedTouched(status.settings)));
+  const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
   const [attempted, setAttempted] = useState<ReadonlySet<SetupStep>>(new Set());
   const [askingRestore, setAskingRestore] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -3123,7 +2986,6 @@ function SetupWizard({
       gateway6: before.effective.gateway6,
       prefix6: prefixOf(before.nodeNetworks.IPv6),
     },
-    // One more than the nodes take, for the template build's address.
     addressesToFind(manage, want),
     [],
   );
@@ -3133,8 +2995,6 @@ function SetupWizard({
     touched,
     count: want,
     zone: zoneOf(zoneByNode, form.nodes),
-    network: before.effective,
-    networks: before.nodeNetworks,
   });
   const { effective, offers, nodeNetworks, dnsOutside: outsideDNS, gone } = withDefaults(completed, touched, found);
   const toggle: Toggle = (k, v, on) => {
@@ -3695,7 +3555,6 @@ function withDefaults(
       workloadDatastores: untouchedNone("workloadDatastores", vmDatastore),
       workloadBridges: untouchedNone("workloadBridges", bridge),
       refreshStorage: offeredRefreshStorage(form),
-      refreshBridge: offeredRefreshBridge(form),
     },
     offers,
     nodeNetworks,
@@ -3798,15 +3657,7 @@ function resize(text: string, count: number): string {
 
 const freeRun = (range: string | undefined): string[] => list(expandRange(range));
 
-type Suggested =
-  | "nodeAddresses"
-  | "nodeAddresses6"
-  | "apiAddress"
-  | "timeZone"
-  | "refreshTimeZone"
-  | "refreshAddress"
-  | "refreshGateway"
-  | "refreshDNS";
+type Suggested = "nodeAddresses" | "nodeAddresses6" | "apiAddress" | "timeZone" | "refreshTimeZone";
 
 // useSuggestedVMIDRange offers a first run a block of VM IDs that no guest holds, since empty means
 // no range, and clusters' VMs then take IDs among everyone else's. The block is an editable default.
@@ -3833,18 +3684,14 @@ function useSuggestedVMIDRange(on: boolean, setForm: Dispatch<SetStateAction<Set
 }
 
 // withFreeAddresses fills what was not typed from what Proxmox VE and the earlier answers offer: the
-// node addresses, the API address and the template build's address from those found free on the
-// gateway's network, the build's gateway and DNS servers from the network's, and the time zone, the
-// build's too, from the first node's. Only the addresses left over are asked for. The range found has one address more
-// than the nodes take, which is the build's.
+// node addresses and the API address from those found free on the gateway's network, and the time
+// zone, the template refresh's too, from the first node's.
 function withFreeAddresses(o: {
   form: SetupForm;
   free: FreeAddresses | undefined;
   touched: ReadonlySet<string>;
   count: number;
   zone: string;
-  network: SetupForm;
-  networks: Record<Family, string | undefined>;
 }): SetupForm {
   const { form: f, free, touched } = o;
   const fill = (k: Suggested, found: string | undefined): string =>
@@ -3852,17 +3699,7 @@ function withFreeAddresses(o: {
   const primary: Family = familiesOf(f.families)[0] ?? "IPv4";
   const primary6 = primary === "IPv6";
   const taken = (range: string | undefined): string => freeRun(range).slice(0, o.count).join("\n");
-  const { gateway, gateway6 } = o.network;
-  const buildFree = freeRun(primary6 ? free?.addresses6 : free?.addresses)[o.count];
-  const refreshAddress = fill(
-    "refreshAddress",
-    buildFree === undefined || (primary6 ? gateway6 : gateway) === ""
-      ? undefined
-      : withPrefix(buildFree, o.networks[primary]),
-  );
-  const build = refreshAddress !== "";
   const timeZone = fill("timeZone", o.zone);
-  const buildGateway = parseCidr(refreshAddress)?.address.family === "IPv6" ? gateway6 : gateway;
   return {
     ...f,
     nodeAddresses: resize(fill("nodeAddresses", taken(free?.addresses)), o.count),
@@ -3870,9 +3707,6 @@ function withFreeAddresses(o: {
     apiAddress: fill("apiAddress", primary6 ? free?.endpoint6 : free?.endpoint),
     timeZone,
     refreshTimeZone: fill("refreshTimeZone", timeZone || "UTC"),
-    refreshAddress,
-    refreshGateway: build ? fill("refreshGateway", buildGateway) : f.refreshGateway,
-    refreshDNS: build ? fill("refreshDNS", o.network.dnsServers) : f.refreshDNS,
   };
 }
 

@@ -140,38 +140,6 @@ func TestIPv6SettingsAreRefused(t *testing.T) {
 	}
 }
 
-func TestTemplateRefreshTakesAnIPv6Address(t *testing.T) {
-	t.Parallel()
-	s := settings("pve1")
-	s.TemplateRefresh = &TemplateRefresh{Enabled: true, Address: "fd00:1::50/64", Gateway: "fd00:1::1", DNS: []string{"fd00:1::53"}}
-	if err := s.Validate(); err != nil {
-		t.Errorf("an IPv6 build network: %v", err)
-	}
-	s.TemplateRefresh.Gateway = "fe80::1"
-	if err := s.Validate(); err != nil {
-		t.Errorf("an IPv6 build network with a link-local gateway: %v", err)
-	}
-	for name, c := range map[string]struct {
-		refresh TemplateRefresh
-		want    string
-	}{
-		"no prefix":               {TemplateRefresh{Address: "fd00:1::50", Gateway: "fd00:1::1"}, "Template build address: an IPv4 address with prefix, such as 192.0.2.50/24, or an IPv6 one such as 2001:db8::50/64"},
-		"gateway elsewhere":       {TemplateRefresh{Address: "fd00:1::50/64", Gateway: "fd00:2::1"}, "Template build gateway: an address in fd00:1::/64"},
-		"gateway of the other":    {TemplateRefresh{Address: "fd00:1::50/64", Gateway: "10.0.0.1"}, "Template build gateway: an address in fd00:1::/64"},
-		"IPv4 with IPv6 gateway":  {TemplateRefresh{Address: "10.0.0.50/24", Gateway: "fe80::1"}, "Template build gateway: an address in 10.0.0.0/24"},
-		"IPv4-mapped address":     {TemplateRefresh{Address: "::ffff:10.0.0.50/120", Gateway: "::ffff:10.0.0.1"}, "Template build address: an IPv4 address with prefix"},
-		"DNS server not an addr":  {TemplateRefresh{Address: "fd00:1::50/64", Gateway: "fd00:1::1", DNS: []string{"dns"}}, "Template build DNS servers"},
-		"IPv6 gateway with no IP": {TemplateRefresh{Gateway: "fd00:1::1"}, "Template build address: needed"},
-	} {
-		s := settings("pve1")
-		c.refresh.Enabled = true
-		s.TemplateRefresh = &c.refresh
-		if err := s.Validate(); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: %v, want %q", name, err, c.want)
-		}
-	}
-}
-
 func TestRangesFollowTheFamilies(t *testing.T) {
 	t.Parallel()
 	r, err := ipv6Settings().ranges()

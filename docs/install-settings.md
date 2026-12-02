@@ -144,13 +144,9 @@ The management cluster's VMs get random VM IDs, because Proxmox VE offers the sa
 
 ## Where the template builds run
 
-Three settings of `template_refresh` place the VM that builds a node image:
+The `node` setting of `template_refresh` is the Proxmox VE node the VM that builds a node image runs on. Empty takes the first management node. The VM has no network.
 
-- **`node`** is the Proxmox VE node it runs on. Empty takes the first management node.
-- **`bridge`** is its bridge, a VNet written `zone/vnet`. Empty takes the first cluster bridge.
-- **`vlan`** is its VLAN tag. 0 or empty sends it untagged.
-
-The setup checks that the node is online and carries the template disks' storage and the bridge.
+The setup checks that the node is online and carries the template disks' storage.
 
 ## HA rule labels
 
@@ -440,8 +436,6 @@ The management cluster's module, `management-cluster/`, takes these variables. T
 | `node` | the first of `proxmox_nodes` | The node the builds run on. |
 | `storage` | the first of `workload_datastores` | The template disks' storage. |
 | `import_datastore`, `iso_datastore` | `image_datastore`, `bootstrap_datastore` | Storages for the downloaded image and the cloud-init ISO. |
-| `bridge`, `vlan` | the first of `workload_bridges`, `0` (none) | Where the VM that writes a Talos image attaches, the only build VM with a network. The bridge takes `zone/vnet` too. |
-| `address`, `gateway`, `dns` | DHCP | A static address with prefix, gateway and DNS servers for that Talos VM. |
 | `creator_builds` | `false` | Lets those who may create clusters have a missing template built. |
 | `kubeadm_patches` | `true` | Also builds the kubeadm template of the newest patch release of each Kubernetes minor version a kubeadm cluster runs, and of the next minor version. |
 

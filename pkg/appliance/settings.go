@@ -155,14 +155,6 @@ type TemplateRefresh struct {
 	Storage string `json:"storage,omitempty"`
 	// Node is the Proxmox VE node the build VM runs on. Empty takes the first management node.
 	Node string `json:"node,omitempty"`
-	// Bridge is the build VM's bridge, a VNet written zone/vnet. Empty takes the first cluster bridge.
-	Bridge string `json:"bridge,omitempty"`
-	// VLAN tags the build VM's network. 0 or empty sends it untagged.
-	VLAN int `json:"vlan,omitempty"`
-	// Address, Gateway and DNS are the static network of the VM that prepares an image.
-	Address string   `json:"address,omitempty"`
-	Gateway string   `json:"gateway,omitempty"`
-	DNS     []string `json:"dns,omitempty"`
 	// CreatorBuilds lets those who may create clusters have a missing template built.
 	CreatorBuilds bool `json:"creatorBuilds,omitempty"`
 	// KubeadmPatches has the weekly build also make the kubeadm template of the newest patch
@@ -221,38 +213,6 @@ func (r *TemplateRefresh) check(p *problems, workloadDatastores []string) {
 	if r.Node != "" && !provisioner.ValidHostName(r.Node) {
 		p.addf("Template build node: a Proxmox VE node name")
 	}
-	if r.Bridge != "" && !bridgeRef.MatchString(r.Bridge) {
-		p.addf("Template build bridge: a bridge, or a VNet written zone/vnet")
-	}
-	if r.VLAN < 0 || r.VLAN > maxVLAN {
-		p.addf("Template build VLAN: 0 to %d", maxVLAN)
-	}
-	r.checkNetwork(p)
-}
-
-// checkNetwork adds what is wrong with the build VM's static network.
-func (r *TemplateRefresh) checkNetwork(p *problems) {
-	if r.Address == "" {
-		if r.Gateway != "" || len(r.DNS) > 0 {
-			p.addf("Template build address: needed for its gateway and DNS servers")
-		}
-		return
-	}
-	address, err := netip.ParsePrefix(r.Address)
-	if err != nil || address.Addr().Is4In6() {
-		p.addf("Template build address: an IPv4 address with prefix, such as 192.0.2.50/24, or an IPv6 one such as 2001:db8::50/64")
-		return
-	}
-	gateway, err := netip.ParseAddr(r.Gateway)
-	if err != nil || !gatewayReaches(address, gateway) {
-		p.addf("Template build gateway: an address in %s", address.Masked())
-	}
-	for _, d := range r.DNS {
-		if _, err := netip.ParseAddr(d); err != nil {
-			p.addf("Template build DNS servers: IP addresses")
-			break
-		}
-	}
 }
 
 // moduleTemplateRefresh is the module's template_refresh for the settings: an empty object takes
@@ -273,18 +233,11 @@ func moduleTemplateRefresh(r *TemplateRefresh, siteZone string) map[string]any {
 	}
 	for key, value := range map[string]string{
 		"weekday": r.Weekday, "time": r.Time, "time_zone": r.TimeZone, "storage": r.Storage,
-		"address": r.Address, "gateway": r.Gateway,
-		"node": r.Node, "bridge": r.Bridge,
+		"node": r.Node,
 	} {
 		if value != "" {
 			out[key] = value
 		}
-	}
-	if r.VLAN > 0 {
-		out["vlan"] = r.VLAN
-	}
-	if len(r.DNS) > 0 {
-		out["dns"] = r.DNS
 	}
 	return out
 }
