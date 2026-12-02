@@ -1,16 +1,14 @@
 import { useEffect, useState, type JSX } from "react";
 
-import { api, bridgesOf } from "./api";
+import { api } from "./api";
 import { anyBlocked, Reason, blockOf, GateButton } from "./blocked";
 import { useNotAnswering } from "./fleet";
-import { bridgeLabel, isVLAN, list } from "./network";
 import { choosable, cpuNote, defaultNodeOS, findNodeOS, forDistribution, nodeOSKey, nodeOSLabel } from "./node-os";
 import { ReleasePins } from "./ReleasePins";
 import { loadingReleases, offeredReleases, releaseToMake, talosExample, talosRelease, useTalosReleases } from "./Talos";
 import { ScheduleEdit } from "./TemplateSchedule";
 import type {
   Block,
-  Bridge,
   Job,
   NodeOS,
   PveNode,
@@ -414,11 +412,6 @@ interface BuildForm {
   storage: string;
   importStorage: string;
   isoStorage: string;
-  bridge: string;
-  vlan: string;
-  buildAddress: string;
-  buildGateway: string;
-  buildDNS: string;
   /** The QEMU CPU type. Empty keeps the newest build's. */
   cpuType: string;
   ssd: HardwareChoice;
@@ -449,18 +442,6 @@ export function buildRequest(f: BuildForm): TemplateRequest {
     storage: f.storage,
     importStorage: f.importStorage,
   };
-  // Only a Talos build has a network. The others are built offline.
-  if (f.distribution === "talos") {
-    req.bridge = f.bridge;
-    if (f.vlan) {
-      req.vlan = Number(f.vlan);
-    }
-    if (f.buildAddress.trim()) {
-      req.buildAddress = f.buildAddress.trim();
-      req.buildGateway = f.buildGateway.trim();
-      req.buildDNS = list(f.buildDNS);
-    }
-  }
   if (f.cpuType.trim()) {
     req.cpuType = f.cpuType.trim();
   }
@@ -502,20 +483,8 @@ export function buildProblems(f: BuildForm): Partial<Record<keyof BuildForm, str
   if (!f.importStorage) {
     p.importStorage = "Choose a storage";
   }
-  if (f.distribution === "talos" && !f.bridge) {
-    p.bridge = "Choose a bridge";
-  }
   if (f.cpuType.trim() && !cpuTypePattern.test(f.cpuType.trim())) {
     p.cpuType = "Enter a CPU type such as host or x86-64-v3";
-  }
-  if (f.distribution !== "talos") {
-    return p;
-  }
-  if (f.vlan && !isVLAN(f.vlan)) {
-    p.vlan = "A whole number from 1 to 4094";
-  }
-  if (f.buildAddress.trim() && (!f.buildAddress.includes("/") || !f.buildGateway.trim() || !f.buildDNS.trim())) {
-    p.buildAddress = "Enter the prefix length, a gateway and a DNS server";
   }
   return p;
 }
@@ -622,7 +591,6 @@ function withChoices(
     kubernetesVersion: string;
     diskStorages: string[];
     importStorages: string[];
-    bridges: string[];
   },
 ): BuildForm {
   return {
@@ -635,7 +603,6 @@ function withChoices(
     kubernetesVersion: filled(entered.kubernetesVersion) ? entered.kubernetesVersion : o.kubernetesVersion,
     storage: typedOrSole(entered.storage, o.diskStorages),
     importStorage: typedOrSole(entered.importStorage, o.importStorages),
-    bridge: typedOrSole(entered.bridge, o.bridges),
   };
 }
 
@@ -678,7 +645,6 @@ function BuildDialog({
 }): JSX.Element {
   const [nodes, setNodes] = useState<PveNode[]>([]);
   const [storages, setStorages] = useState<Storage[]>([]);
-  const [bridges, setBridges] = useState<Bridge[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [touched, setTouched] = useState<ReadonlySet<keyof BuildForm>>(new Set());
@@ -692,11 +658,6 @@ function BuildDialog({
     storage: "",
     importStorage: "",
     isoStorage: "",
-    bridge: "",
-    vlan: "",
-    buildAddress: "",
-    buildGateway: "",
-    buildDNS: "",
     cpuType: "",
     ssd: "",
     discard: "",
@@ -732,16 +693,6 @@ function BuildDialog({
     void loadStorages();
   }, []);
 
-  useEffect(() => {
-    if (!entered.node) {
-      return;
-    }
-    async function loadBridges(node: string): Promise<void> {
-      setBridges(await bridgesOf(node));
-    }
-    void loadBridges(entered.node);
-  }, [entered.node]);
-
   const onNode = (content: string): string[] =>
     storages.filter((s) => s.node === entered.node && s.content.includes(content)).map((s) => s.storage);
   // Shared storage first: clones of a template on it start on any node.
@@ -750,8 +701,6 @@ function BuildDialog({
     .toSorted((a, b) => Number(b.shared) - Number(a.shared))
     .map((s) => s.storage);
   const offline = nodes.filter((n) => !n.online).map((n) => n.node);
-  const bridgeNames = bridges.map((b) => b.bridge);
-  const bridgeLabels = Object.fromEntries(bridges.map((b) => [b.bridge, bridgeLabel(b)]));
   const talos = entered.distribution === "talos";
   const releases = useTalosReleases(talos);
   const kubernetesVersions = useKubeadmVersions(entered.distribution === "kubeadm", entered.nodeOS);
@@ -763,7 +712,6 @@ function BuildDialog({
     kubernetesVersion: touched.has("kubernetesVersion") ? "" : (kubernetesVersions[0] ?? ""),
     diskStorages,
     importStorages: onNode("import"),
-    bridges: bridgeNames,
   });
   const unshared = storages.some((s) => s.storage === form.storage && s.node === form.node && !s.shared);
   const problems = buildProblems(form);
@@ -872,7 +820,6 @@ function BuildDialog({
                 storage: "",
                 importStorage: "",
                 isoStorage: "",
-                bridge: "",
               }));
               setTouched((t) => new Set([...t, "node"]));
             }}
@@ -909,31 +856,6 @@ function BuildDialog({
           />
         )}
       </Field>
-      {form.distribution === "talos" && (
-        <>
-          <Field label="Bridge" hint="Needs to reach the registries" error={shown("bridge")}>
-            {(id) => (
-              <Choice
-                id={id}
-                value={form.bridge}
-                options={bridgeNames}
-                labels={bridgeLabels}
-                onChoose={(v) => set("bridge", v)}
-              />
-            )}
-          </Field>
-          <Field label="VLAN tag" error={shown("vlan")}>
-            {(id) => (
-              <input
-                id={id}
-                inputMode="numeric"
-                value={form.vlan}
-                onChange={(e) => set("vlan", e.target.value.trim())}
-              />
-            )}
-          </Field>
-        </>
-      )}
       <details className="advanced">
         <summary>Hardware</summary>
         <Field label="CPU type" error={shown("cpuType")}>
@@ -969,20 +891,6 @@ function BuildDialog({
           </Field>
         ))}
       </details>
-      {form.distribution === "talos" && (
-        <details className="advanced">
-          <summary>Static address</summary>
-          <Field label="Address" hint="Such as 192.0.2.50/24" error={shown("buildAddress")}>
-            {(id) => <input id={id} value={form.buildAddress} onChange={(e) => set("buildAddress", e.target.value)} />}
-          </Field>
-          <Field label="Gateway">
-            {(id) => <input id={id} value={form.buildGateway} onChange={(e) => set("buildGateway", e.target.value)} />}
-          </Field>
-          <Field label="DNS servers" hint="Separated by commas">
-            {(id) => <input id={id} value={form.buildDNS} onChange={(e) => set("buildDNS", e.target.value)} />}
-          </Field>
-        </details>
-      )}
       <ErrorBox message={error} />
     </Dialog>
   );

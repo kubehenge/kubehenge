@@ -37,7 +37,11 @@ func (b *Builder) makeMedium(ctx context.Context, recipe *Recipe) (func(), error
 	done := func() { _ = os.RemoveAll(dir) }
 	iso := filepath.Join(dir, "medium.iso")
 	b.logf("making the medium the VM installs from")
-	if err = b.Sources.BuildMedium(withLog(ctx, b.logf), recipe.Medium, iso); err != nil {
+	build := b.Sources.BuildMedium
+	if b.buildMedium != nil {
+		build = b.buildMedium
+	}
+	if err = build(withLog(ctx, b.logf), recipe.Medium, iso); err != nil {
 		done()
 		return nil, fmt.Errorf("making the medium: %w", err)
 	}
