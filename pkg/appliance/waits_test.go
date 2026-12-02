@@ -194,7 +194,7 @@ func TestExplainFailureReadsHookJobsProvidersAndWarnings(t *testing.T) {
 		{Group: "operator.cluster.x-k8s.io", Version: "v1alpha2", Resource: "ipamproviders"}:           "IPAMProviderList",
 		{Group: "operator.cluster.x-k8s.io", Version: "v1alpha2", Resource: "addonproviders"}:          "AddonProviderList",
 	}, core, ready)
-	lines, reason := explainFailure(t.Context(), kube, dyn)
+	lines, reason := whyFailed(t.Context(), kube, dynamicProviders(dyn))
 	got := strings.Join(lines, "\n")
 	// The fake clientset serves the text "fake logs" for every log.
 	for _, want := range []string{

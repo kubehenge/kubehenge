@@ -62,6 +62,8 @@ import type {
   TemplateRefresh,
   TemplateRequest,
   Templates,
+  ProblemOutcome,
+  ProblemRequest,
   UpgradeState,
   Upgrades,
   Versions,
@@ -501,6 +503,13 @@ export interface Api {
   rebootMachine: (ns: string, name: string, machine: string) => Promise<void>;
   /** supportBundle is a cluster's .tar.gz of its objects, events and the logs naming them. */
   supportBundle: (ns: string, name: string) => Promise<Blob>;
+  /** managementBundle is the management cluster's .tar.gz, for a failed run or upgrade. */
+  managementBundle: () => Promise<Blob>;
+  /** reportProblem is the known cause of a failure, else the address of the bug form prefilled. */
+  reportProblem: (
+    scope: { namespace: string; cluster: string } | undefined,
+    failure: ProblemRequest,
+  ) => Promise<ProblemOutcome>;
   bootLog: (ns: string, name: string, machine: string) => Promise<BootLog>;
   /** askBootLog has the controller read a machine's boot log again. */
   askBootLog: (ns: string, name: string, machine: string) => Promise<BootLog>;
@@ -717,6 +726,13 @@ export const api: Api = {
   forgetMachine: (ns, name, machine) =>
     act("PUT", `${clusterPath(ns, name)}/machines/${encodeURIComponent(machine)}/forgotten`, { confirm: machine }),
   supportBundle: (ns, name) => download("GET", `${clusterPath(ns, name)}/support-bundle`),
+  managementBundle: () => download("GET", "/api/setup/management-bundle"),
+  reportProblem: (scope, failure) =>
+    request(
+      "POST",
+      scope === undefined ? "/api/setup/problem" : `${clusterPath(scope.namespace, scope.cluster)}/problem`,
+      failure,
+    ),
   bootLog: (ns, name, machine) =>
     request("GET", `${clusterPath(ns, name)}/machines/${encodeURIComponent(machine)}/boot-log`),
   askBootLog: (ns, name, machine) =>

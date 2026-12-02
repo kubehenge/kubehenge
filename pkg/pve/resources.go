@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -955,6 +956,34 @@ func (a *Accounts) PoolMembers(ctx context.Context, t *Ticket, pool string) ([]M
 		}
 	}
 	return vms, nil
+}
+
+// VMMACs are the MAC addresses of a VM's network cards, from its configuration.
+func (a *Accounts) VMMACs(ctx context.Context, t *Ticket, node string, vmid int) ([]string, error) {
+	var config map[string]any
+	if err := a.get(ctx, t, "/nodes/"+url.PathEscape(node)+"/qemu/"+strconv.Itoa(vmid)+"/config", &config); err != nil {
+		return nil, err
+	}
+	return cardMACs(textEntries(config)), nil
+}
+
+// cardMACs are the MAC addresses in the net entries of a VM's configuration, which read
+// "virtio=BC:24:11:2E:5D:6A,bridge=vmbr0".
+func cardMACs(entries map[string]string) []string {
+	var macs []string
+	for key, s := range entries {
+		if !strings.HasPrefix(key, "net") {
+			continue
+		}
+		for part := range strings.SplitSeq(s, ",") {
+			if _, v, ok := strings.Cut(part, "="); ok {
+				if hw, err := net.ParseMAC(v); err == nil {
+					macs = append(macs, hw.String())
+				}
+			}
+		}
+	}
+	return macs
 }
 
 // DeleteVM destroys a VM with its disks and waits for Proxmox VE to finish.

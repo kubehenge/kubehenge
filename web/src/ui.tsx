@@ -1018,6 +1018,13 @@ export function ErrorText({ message }: { message: string }): JSX.Element {
 // Some browsers read a download's URL only after click returns. Revoking it at once can cancel it.
 const revokeDownloadAfterMs = 60_000;
 
+/** bundleName is what a cluster's support bundle is saved as, the time in UTC as the command line names it. */
+export const bundleName = (ns: string, name: string, at = new Date()): string =>
+  `${ns}-${name}-${at
+    .toISOString()
+    .replaceAll(/[-:]/gu, "")
+    .replace(/\.\d+Z$/u, "Z")}.tar.gz`;
+
 /** saveFile hands a downloaded file to the browser to save under name. */
 export function saveFile(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);

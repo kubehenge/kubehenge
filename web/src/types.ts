@@ -459,6 +459,18 @@ export interface FleetHealth {
 }
 
 /** A piece of work that runs on its own once started, with how far it is or what went wrong. */
+/** ProblemRequest is a failure to report: the step that failed and its error. */
+export interface ProblemRequest {
+  step: string;
+  error: string;
+}
+
+/** ProblemOutcome is the cause Kubehenge found, or else the address of the bug form prefilled. */
+export interface ProblemOutcome {
+  cause?: { what: string; fix: string };
+  url?: string;
+}
+
 export interface RunInfo {
   id: string;
   kind:

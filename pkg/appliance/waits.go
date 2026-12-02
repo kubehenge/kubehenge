@@ -16,6 +16,7 @@ import (
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // waitsTimeout bounds the look at the management cluster after a failed run, which may find its
@@ -78,16 +79,46 @@ func (a *Appliance) explainWaits(ctx context.Context, j *Job, env []string) stri
 		j.Add(unanswered)
 		return ""
 	}
-	lines, reason := explainFailure(ctx, kube, dyn)
+	lines, reason := whyFailed(ctx, kube, dynamicProviders(dyn))
 	for _, l := range lines {
 		j.Add(l)
 	}
 	return reason
 }
 
-// explainFailure is the lines of the why section, and the reason: the last log line of the first
+// ExplainFailure is the lines explainWaits adds to a failed run's log, read from the management
+// cluster now. A management bundle carries them.
+func ExplainFailure(ctx context.Context, kube kubernetes.Interface, c client.Client) []string {
+	ctx, cancel := context.WithTimeout(ctx, explainTimeout)
+	defer cancel()
+	lines, _ := whyFailed(ctx, kube, func(ctx context.Context, kind, _ string) ([]unstructured.Unstructured, error) {
+		list := &unstructured.UnstructuredList{}
+		list.SetGroupVersionKind(schema.GroupVersionKind{Group: operatorGroup, Version: operatorVersion, Kind: kind + "List"})
+		if err := c.List(ctx, list); err != nil {
+			return nil, err //nolint:wrapcheck // the caller skips a kind it cannot list
+		}
+		return list.Items, nil
+	})
+	return lines
+}
+
+// providerLister lists the provider objects of one kind in every namespace.
+type providerLister func(ctx context.Context, kind, resource string) ([]unstructured.Unstructured, error)
+
+func dynamicProviders(dyn dynamic.Interface) providerLister {
+	return func(ctx context.Context, _, resource string) ([]unstructured.Unstructured, error) {
+		gvr := schema.GroupVersionResource{Group: operatorGroup, Version: operatorVersion, Resource: resource}
+		list, err := dyn.Resource(gvr).Namespace("").List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return nil, err //nolint:wrapcheck // the caller skips a kind it cannot list
+		}
+		return list.Items, nil
+	}
+}
+
+// whyFailed is the lines of the why section, and the reason: the last log line of the first
 // hook Job that failed, and the first provider that is not ready.
-func explainFailure(ctx context.Context, kube kubernetes.Interface, dyn dynamic.Interface) ([]string, string) {
+func whyFailed(ctx context.Context, kube kubernetes.Interface, providerList providerLister) ([]string, string) {
 	var out []string
 	waits, _ := waitingPods(ctx, kube)
 	if len(waits) > 0 {
@@ -99,7 +130,7 @@ func explainFailure(ctx context.Context, kube kubernetes.Interface, dyn dynamic.
 		out = append(out, "The hook Jobs:")
 		out = append(out, jobs...)
 	}
-	providers, providerReason, providerSpaces := providersNotReady(ctx, dyn)
+	providers, providerReason, providerSpaces := providersNotReady(ctx, providerList)
 	if len(providers) > 0 {
 		out = append(out, "The providers that are not ready:")
 		out = append(out, providers...)
@@ -165,6 +196,12 @@ func jobState(job *batchv1.Job) string {
 	return ""
 }
 
+// The Cluster API operator's group and version.
+const (
+	operatorGroup   = "operator.cluster.x-k8s.io"
+	operatorVersion = "v1alpha2"
+)
+
 // providerKinds are the Cluster API operator's provider objects.
 var providerKinds = []struct{ kind, resource string }{
 	{"CoreProvider", "coreproviders"},
@@ -177,17 +214,16 @@ var providerKinds = []struct{ kind, resource string }{
 
 // providersNotReady says, for each provider object that is not Ready, its name, version and the
 // messages of its conditions that are not true. The reason is the first provider's line.
-func providersNotReady(ctx context.Context, dyn dynamic.Interface) ([]string, string, []string) {
+func providersNotReady(ctx context.Context, list providerLister) ([]string, string, []string) {
 	var out, spaces []string
 	var reason string
 	for _, k := range providerKinds {
-		gvr := schema.GroupVersionResource{Group: "operator.cluster.x-k8s.io", Version: "v1alpha2", Resource: k.resource}
-		list, err := dyn.Resource(gvr).Namespace("").List(ctx, metav1.ListOptions{})
+		items, err := list(ctx, k.kind, k.resource)
 		if err != nil {
 			continue
 		}
-		for i := range list.Items {
-			p := &list.Items[i]
+		for i := range items {
+			p := &items[i]
 			say, ready := providerSay(p)
 			if ready {
 				continue
