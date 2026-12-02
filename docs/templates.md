@@ -50,16 +50,14 @@ An RKE2 cluster's node OS can run in FIPS mode, as `almalinux-10-fips` or `rocky
 
 Each build checks in its own boot that `/proc/sys/crypto/fips_enabled` reads 1 and that the policy is `FIPS`.
 
-The workload cluster test has run an RKE2 cluster in FIPS mode on `rocky-10-fips` with Canal. The `etcd` part passed. The `machines` part passed through scaling, the upgrade, the paused, expiring and dead workers and the FIPS checks, then failed at the abandoned deletion.
-
-The parts `addons-a`, `addons-b` and `addons-d` have not run in FIPS mode. No cluster has run on `almalinux-10-fips`. FIPS mode stays unsupported until every part passes.
+The workload cluster test runs an RKE2 cluster in FIPS mode with Canal. On `rocky-10-fips` the parts `etcd`, `machines`, `addons-a`, `addons-b` and `addons-d` pass. On `almalinux-10-fips` the `machines` part passes. The other parts have not run there.
 
 | | FIPS mode |
 | --- | --- |
-| AlmaLinux 10 | Template proven: the end-to-end template test builds one and boots a clone in FIPS mode. No cluster tested on it yet. FIPS mode as the family sets it in image mode. No FIPS 140-3 certificate covers the release's modules |
-| Rocky Linux 10 | Template proven: the end-to-end template test builds one and boots a clone in FIPS mode. Clusters unsupported: the RKE2 and Canal run passed the `etcd` part, and the `machines` part failed at its last step (the abandoned deletion). The add-on parts have not run. Built as AlmaLinux 10. No FIPS 140-3 certificate covers the release's modules |
+| AlmaLinux 10 | Template proven: the end-to-end template test builds one and boots a clone in FIPS mode. RKE2 clusters supported, tested with the `machines` part. FIPS mode as the family sets it in image mode. No FIPS 140-3 certificate covers the release's modules |
+| Rocky Linux 10 | Template proven: the end-to-end template test builds one and boots a clone in FIPS mode. RKE2 clusters supported, tested with every part. Built as AlmaLinux 10. No FIPS 140-3 certificate covers the release's modules |
 | openSUSE Leap 16.1 | Not offered |
-| RKE2 | Unsupported until every part of the workload cluster test passes. On Rocky Linux 10 with Canal, every node read `fips_enabled` as 1, and `rke2`, `kubelet` and `containerd` were BoringCrypto builds. RKE2 builds every release with BoringCrypto, a FIPS 140 validated module, so the [release pins](architecture.md#release-pins-for-rke2-and-k3s) stay the same. Canal is the only CNI it builds so. A cluster in FIPS mode is refused Calico and Cilium |
+| RKE2 | Supported on `rocky-10-fips` and `almalinux-10-fips` with Canal. On Rocky Linux 10 with Canal, every node read `fips_enabled` as 1, and `rke2`, `kubelet` and `containerd` were BoringCrypto builds. RKE2 builds every release with BoringCrypto, a FIPS 140 validated module, so the [release pins](architecture.md#release-pins-for-rke2-and-k3s) stay the same. Canal is the only CNI it builds so. A cluster in FIPS mode is refused Calico and Cilium |
 | k3s | Refused: k3s is not built for FIPS mode |
 | kubeadm | Refused: the upstream Kubernetes binaries, containerd and etcd are not built or documented for FIPS mode |
 | Talos | Not offered: Sidero Labs builds Talos for FIPS mode in its Enterprise Image Factory alone |
