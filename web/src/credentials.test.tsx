@@ -14,7 +14,7 @@ describe("repair access", () => {
     const { rerender } = render(<Credentials running={false} />);
 
     const button = screen.getByRole("button", { name: "Download admin kubeconfig" });
-    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
     await user.type(screen.getByLabelText("State passphrase"), "correct horse battery staple");
     await user.click(button);
     await waitFor(() => expect(click).toHaveBeenCalledWith());
@@ -32,8 +32,9 @@ describe("repair access", () => {
 
     // Only the talosconfig is kept apart from the state, so only it downloads during a run.
     rerender(<Credentials running />);
-    expect(screen.getByRole("button", { name: "Download admin kubeconfig" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Download admin talosconfig" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Download admin kubeconfig" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByText("The kubeconfig is available once the run ends")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download admin talosconfig" })).not.toHaveAttribute("aria-disabled");
   });
 
   it("downloads nothing on Enter, which names neither credential", async () => {

@@ -113,7 +113,7 @@ function ManagementPage({
       {!editing && (status.ready || status.settings !== undefined) && (
         <section className="panel appliance-grid">
           <Credentials running={running} />
-          <RequirePassphrase status={status} onChanged={onSetupChanged} />
+          <RequirePassphrase status={status} running={running} onChanged={onSetupChanged} />
         </section>
       )}
       {!editing && (

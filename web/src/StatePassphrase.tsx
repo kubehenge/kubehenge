@@ -1,7 +1,7 @@
 import { useState, type JSX } from "react";
 
 import { api } from "./api";
-import { Submit } from "./blocked";
+import { GateButton } from "./blocked";
 import type { SetupStatus } from "./types";
 import {
   Dialog,
@@ -18,7 +18,15 @@ import {
 // RequirePassphrase shows whether a state passphrase is set and the one action that changes it. The
 // passphrase opens the management cluster's state: it is asked for before the admin kubeconfig is
 // given out or an etcd snapshot is restored.
-export function RequirePassphrase({ status, onChanged }: { status: SetupStatus; onChanged: () => void }): JSX.Element {
+export function RequirePassphrase({
+  status,
+  running = false,
+  onChanged,
+}: {
+  status: SetupStatus;
+  running?: boolean;
+  onChanged: () => void;
+}): JSX.Element {
   const [asking, setAsking] = useState(false);
   const on = status.passphraseRequired === true;
   return (
@@ -31,9 +39,13 @@ export function RequirePassphrase({ status, onChanged }: { status: SetupStatus; 
       </h3>
       <div className="state-row">
         <Status state={on ? "ok" : "idle"} text={on ? "Set" : "Not set"} />
-        <button type="button" className={on ? undefined : "primary"} onClick={() => setAsking(true)}>
+        <GateButton
+          className={on ? "" : "primary"}
+          reason={running ? "Available once the run ends" : undefined}
+          onClick={() => setAsking(true)}
+        >
           {on ? "Remove" : "Set a passphrase"}
-        </button>
+        </GateButton>
       </div>
       {asking && (
         <SwitchDialog
@@ -67,9 +79,18 @@ function SwitchDialog({
   const [repeat, setRepeat] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const invalid = passphraseMissing(current, passphrase) || (!on && (passphraseShort(next) || next !== repeat));
+  // Nothing is marked until the form is sent, then the first thing wrong is said.
+  let problem: string | undefined;
+  if (passphraseMissing(current, passphrase)) {
+    problem = "Enter the state passphrase.";
+  } else if (!on && passphraseShort(next)) {
+    problem = `The new passphrase needs at least ${minPassphrase} characters.`;
+  } else if (!on && next !== repeat) {
+    problem = "The passphrases do not match.";
+  }
   const submit = async (): Promise<void> => {
-    if (invalid) {
+    if (problem !== undefined) {
+      setError(problem);
       return;
     }
     setBusy(true);
@@ -94,9 +115,9 @@ function SwitchDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <Submit busy={busy} problem={invalid}>
+          <button type="submit" className="primary" disabled={busy}>
             {on ? "Remove" : "Set"}
-          </Submit>
+          </button>
         </>
       }
     >

@@ -1,4 +1,4 @@
-import { lazy, useEffect, type JSX } from "react";
+import { lazy, useEffect, type JSX, type ReactNode } from "react";
 
 import { adminPath, adminViews, type AdminView } from "./admin-views";
 import { clusterPath, views, type View } from "./cluster-paths";
@@ -154,7 +154,11 @@ export function RoutePage({
       );
     }
     case "forbidden": {
-      return <NoPage title="Administrators only">Needs the Administrator role on / in Proxmox VE.</NoPage>;
+      return (
+        <NoPage title="Administrators only">
+          Needs the Administrator role on the root path <code>/</code> in Proxmox VE.
+        </NoPage>
+      );
     }
     case "create": {
       return <CreateCluster canTrust={canTrust} namespaces={namespaces} />;
@@ -177,7 +181,7 @@ export function RoutePage({
 
 const notFound = "Page not found";
 
-function NoPage({ title = notFound, children }: { title?: string; children?: string }): JSX.Element {
+function NoPage({ title = notFound, children }: { title?: string; children?: ReactNode }): JSX.Element {
   const path = usePath();
   return (
     <section className="panel">

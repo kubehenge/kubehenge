@@ -2190,7 +2190,7 @@ describe("setup", () => {
     expect(screen.getByText("192.0.2.11/24")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Apply again…" }));
-    const dialog = screen.getByRole("dialog", { name: "Apply management cluster" });
+    const dialog = screen.getByRole("dialog", { name: "Apply settings again" });
     await user.click(within(dialog).getByRole("button", { name: "Apply" }));
     await waitFor(() =>
       expect(calls.find((c) => c.key === "POST /api/setup")?.body).toStrictEqual({
