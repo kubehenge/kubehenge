@@ -236,7 +236,12 @@ func TestDistributionWaitsForTheOperatorsUpgrade(t *testing.T) {
 	upgrading.SetGeneration(2)
 	setProviderUpgraded := func(status metav1.ConditionStatus) {
 		t.Helper()
+		// ProviderInstalled keeps the failure of the operator's load from before the upgrade, which an
+		// appliance stuck by the old release still shows.
 		err := unstructured.SetNestedSlice(upgrading.Object, []any{map[string]any{
+			"type": "ProviderInstalled", "status": "False", "observedGeneration": int64(2),
+			"reason": "x", "message": "no ConfigMaps found with selector", "lastTransitionTime": "2026-12-01T00:00:00Z",
+		}, map[string]any{
 			"type": "ProviderUpgraded", "status": string(status), "observedGeneration": int64(2),
 			"reason": "x", "message": "x", "lastTransitionTime": "2026-12-01T00:00:00Z",
 		}}, "status", "conditions")
