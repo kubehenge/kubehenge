@@ -107,7 +107,7 @@ if [ "${test}" = two-nodes ]; then
     TF_VAR_proxmox_nodes=$(printf '%s' "${KUBEHENGE_E2E_NODES}" | jq -Rc 'split(",")')
     export TF_VAR_proxmox_nodes TF_VAR_datastore="${KUBEHENGE_E2E_SHARED_STORAGE}"
 fi
-: "${KUBEHENGE_PROXMOX_URL:?}" "${KUBEHENGE_PROXMOX_TOKEN:?}" "${KUBEHENGE_PROXMOX_CA:?}" "${KUBEHENGE_E2E_NODE:?}" "${KUBEHENGE_E2E_ADDRESS:?}"
+: "${KUBEHENGE_PROXMOX_URL:?}" "${KUBEHENGE_PROXMOX_TOKEN:?}" "${KUBEHENGE_PROXMOX_CA:?}" "${KUBEHENGE_E2E_NODE:?}"
 : "${KUBEHENGE_E2E_GATEWAY:?}" "${KUBEHENGE_E2E_DNS:?}" "${KUBEHENGE_E2E_REGISTRY:?}"
 
 # A lane behind TLS inspection or a proxy (test/e2e/ci/egress.sh) has its rules and its proxy for the
@@ -492,7 +492,7 @@ case "${test}" in
         exec docker exec -e KUBEHENGE_E2E_LOG_SCAN -e KUBEHENGE_E2E_APPLIANCE_ID=900 -e KUBEHENGE_E2E_APPLIANCE_ADDRESS=172.20.99.40/24 \
             -e KUBEHENGE_E2E_GATEWAY="${KUBEHENGE_E2E_GATEWAY}" -e KUBEHENGE_E2E_DNS="${KUBEHENGE_E2E_DNS}" \
             -e KUBEHENGE_E2E_STORAGE=local -e KUBEHENGE_E2E_CONTROLLER_IMAGE="${TF_VAR_controller_image}" \
-            -e KUBEHENGE_E2E_NODE -e KUBEHENGE_E2E_BRIDGE -e KUBEHENGE_E2E_ADDRESS -e KUBEHENGE_E2E_ENDPOINT \
+            -e KUBEHENGE_E2E_NODE -e KUBEHENGE_E2E_BRIDGE -e KUBEHENGE_E2E_ENDPOINT \
             -e KUBEHENGE_E2E_ADDRESSES -e KUBEHENGE_E2E_PREFIX -e KUBEHENGE_E2E_FROM \
             "${pve}" sh /root/kubehenge/test/e2e/appliance-upgrade.sh /root/kubehenge/published-install.sh \
             "/root/kubehenge/kubehenge_${published}_linux_amd64.tar.gz" "/root/kubehenge/kubehenge_${next}_linux_amd64.tar.gz" \
@@ -734,13 +734,7 @@ case "${test}" in
     *) ;;
 esac
 
-# What the lane's guests did behind the proxy: the management cluster's nodes, the workload cluster's
-# and the template build's.
+# What the lane's guests did behind the proxy: the management cluster's nodes and the workload cluster's.
 if [ -n "${egress}" ]; then
-    set -- '172\.20\.99\.1[1-3]' '172\.20\.99\.2[1-9]'
-    case "${test}" in
-        talos*) ;;
-        *) set -- "$@" '172\.20\.99\.50' ;;
-    esac
-    sh "${repo}/test/e2e/ci/egress.sh" check "${work}" "${egress}" "$@"
+    sh "${repo}/test/e2e/ci/egress.sh" check "${work}" "${egress}" '172\.20\.99\.1[1-3]' '172\.20\.99\.2[1-9]'
 fi

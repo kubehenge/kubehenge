@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"path"
 	"regexp"
 	"slices"
@@ -665,22 +664,6 @@ type elBake struct {
 
 func (b *elBake) String() string {
 	return fmt.Sprintf("%s %s (build %s), %s", b.family.Title(), b.release.Name, b.release.Build, b.distribution)
-}
-
-// cloud-init's NetworkManager renderer, EL's, brings up no network for a route to "default".
-func TestNetworkConfigRoutesByPrefix(t *testing.T) {
-	t.Parallel()
-	for gateway, want := range map[string]string{"10.0.0.1": "      - to: 0.0.0.0/0\n        via: 10.0.0.1\n", "fd00::1": "      - to: ::/0\n        via: fd00::1\n"} {
-		gw := netip.MustParseAddr(gateway)
-		prefix := "10.0.0.20/24"
-		if gw.Is6() {
-			prefix = "fd00::20/64"
-		}
-		got := NetworkConfig("bc:24:11:00:00:01", &Network{Address: netip.MustParsePrefix(prefix), Gateway: gw})
-		if !strings.Contains(got, want) || strings.Contains(got, "default") {
-			t.Errorf("got\n%s\nwant a route\n%s", got, want)
-		}
-	}
 }
 
 // guestAgent answers guest-exec as an EL cloud image's agent does until the bake's first boot
