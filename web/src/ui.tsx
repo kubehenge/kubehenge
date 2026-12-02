@@ -1522,7 +1522,7 @@ function showFirstError(d: HTMLDialogElement | null): void {
   setTimeout(() => watch.disconnect(), errorWait);
 }
 
-/** Where a dialog's form is shown under its option's row instead of in a window; on is the state the row's switch is set to. */
+/** Where a dialog's form is shown under its option's row instead of in a window. on is the state the row's switch is set to. */
 const InlineContext = createContext<{ on: boolean } | null>(null);
 export const InlineForm = InlineContext.Provider;
 export const useInline = (): { on: boolean } | null => useContext(InlineContext);
