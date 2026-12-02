@@ -3,6 +3,8 @@ import { clearPollCaches, keepCache } from "./poll-cache";
 import type {
   ACMERequest,
   Activity,
+  ApiTokens,
+  CreatedApiToken,
   BackupRun,
   BootLog,
   Bridge,
@@ -506,6 +508,14 @@ export interface Api {
   storedCredential: (purpose: string, cluster?: ClusterRef) => Promise<StoredCredential>;
   storeCredential: (purpose: string, values: Record<string, string>, cluster?: ClusterRef) => Promise<StoredCredential>;
   removeCredential: (purpose: string, cluster?: ClusterRef) => Promise<void>;
+  apiTokens: () => Promise<ApiTokens>;
+  createApiToken: (req: {
+    name: string;
+    comment: string;
+    expireDays: number;
+    privsep: boolean;
+  }) => Promise<CreatedApiToken>;
+  revokeApiToken: (name: string) => Promise<void>;
   notifications: () => Promise<NotificationSent[]>;
   testNotifications: () => Promise<NotificationSent[]>;
   interfaceCertificate: () => Promise<InterfaceCertificate>;
@@ -715,6 +725,9 @@ export const api: Api = {
   storedCredential: (purpose, cluster) => request("GET", credentialPath(purpose, cluster)),
   storeCredential: (purpose, values, cluster) => request("PUT", credentialPath(purpose, cluster), { values }),
   removeCredential: (purpose, cluster) => act("DELETE", credentialPath(purpose, cluster)),
+  apiTokens: () => request("GET", "/api/tokens"),
+  createApiToken: (req) => request("POST", "/api/tokens", req),
+  revokeApiToken: (name) => act("DELETE", `/api/tokens/${encodeURIComponent(name)}`),
   notifications: () => request("GET", "/api/notifications"),
   testNotifications: () => request("POST", "/api/notifications/test"),
   interfaceCertificate: () => request("GET", interfaceCertificatePath),

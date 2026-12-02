@@ -47,6 +47,29 @@ export interface NotificationSent {
   error?: string;
 }
 
+/** One of the signed-in user's own Proxmox VE API tokens: never its secret. */
+export interface ApiToken {
+  name: string;
+  comment?: string;
+  expires?: string;
+  privsep: boolean;
+}
+
+/** The user's API tokens. readOnly says why they cannot be changed, when they cannot. */
+export interface ApiTokens {
+  user: string;
+  readOnly?: string;
+  tokens: ApiToken[];
+}
+
+/** A token just made: its secret is shown once. */
+export interface CreatedApiToken {
+  id: string;
+  secret: string;
+  privsep: boolean;
+  expires?: string;
+}
+
 /** What the interface tells of a credential it stores: never its values. */
 export interface StoredCredential {
   purpose: string;

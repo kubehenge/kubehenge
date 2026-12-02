@@ -1,0 +1,61 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+
+import { ApiTokens } from "./ApiTokens";
+import { fakeServer, type Route } from "./fake-server";
+
+const list = {
+  user: "dev@pve",
+  tokens: [
+    { name: "ci", comment: "pipeline", privsep: true },
+    { name: "all", privsep: false },
+  ],
+};
+
+describe("api tokens", () => {
+  it("lists tokens, creates one with its secret shown once, and revokes one", async () => {
+    const routes: Record<string, Route> = {
+      "GET /api/tokens": { body: list },
+      "POST /api/tokens": { body: { id: "dev@pve!new", secret: "s3cret", privsep: true } },
+      "DELETE /api/tokens/ci": { status: 204 },
+    };
+    const calls = fakeServer(routes);
+    const user = userEvent.setup({ delay: null });
+    render(<ApiTokens />);
+
+    await expect(screen.findByText("pipeline")).resolves.toBeInTheDocument();
+    expect(screen.getByText("Same as user")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Create token…" }));
+    const create = screen.getByRole("dialog");
+    expect(within(create).getByText("Holds none until granted in Proxmox VE.")).toBeInTheDocument();
+    await user.type(within(create).getByLabelText("Name"), "new");
+    await user.click(within(create).getByRole("button", { name: "Create" }));
+    const secret = await screen.findByRole("dialog", { name: "Token dev@pve!new" });
+    expect(within(secret).getAllByText("s3cret").length).toBeGreaterThan(0);
+    expect(calls.find((c) => c.key === "POST /api/tokens")?.body).toMatchObject({
+      name: "new",
+      expireDays: 365,
+      privsep: true,
+    });
+    await user.click(within(secret).getByRole("button", { name: "Done" }));
+
+    await user.click(screen.getByRole("button", { name: "Revoke ci" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Revoke" }));
+    await expect(screen.findByRole("button", { name: "Revoke ci" })).resolves.toBeInTheDocument();
+    expect(calls.map((c) => c.key)).toContain("DELETE /api/tokens/ci");
+  });
+
+  it("is read-only for a token session, with the reason", async () => {
+    fakeServer({
+      "GET /api/tokens": {
+        body: { ...list, readOnly: "Signed in with a token. Sign in with a password to manage tokens." },
+      },
+    });
+    render(<ApiTokens />);
+    await expect(screen.findByText(/Sign in with a password/u)).resolves.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create token…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Revoke ci" })).toBeDisabled();
+  });
+});
