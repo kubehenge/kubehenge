@@ -2419,9 +2419,11 @@ restarts_since() {
         .status.containerStatuses[]? | select(.restartCount > 0) | "\($m.namespace) \($m.name) \(.name) \($node)"' |
         while read -r rns rpod rcontainer rnode; do
             echo "restarted: ${rns}/${rpod} container ${rcontainer} on ${rnode}; its events:"
+            # shellcheck disable=SC2310 # diagnostics only: a failed read must not end the lane.
             wl -n "${rns}" get events --field-selector "involvedObject.name=${rpod}" --sort-by=.lastTimestamp \
                 -o custom-columns=LAST:.lastTimestamp,TYPE:.type,REASON:.reason,COUNT:.count,MESSAGE:.message 2>&1 | tail -n 15 || true
             echo "its previous log's last lines:"
+            # shellcheck disable=SC2310 # as above
             wl -n "${rns}" logs "${rpod}" -c "${rcontainer}" --previous --tail=15 2>&1 || true
         done
     for m in $(kubectl -n "${ns}" get machines -o jsonpath='{.items[*].metadata.name}'); do
