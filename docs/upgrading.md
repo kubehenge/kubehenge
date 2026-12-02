@@ -291,7 +291,7 @@ Changing a cluster's node OS (its `nodeOS` variable, under **Options**) replaces
 
 The last move shows in the cluster's **Summary** as **Last node refresh**, recorded in the annotation `kubehenge.dev/node-image-refreshed`.
 
-The **Next node refresh** names the build the move will take when the window opens. While a newer build waits for the window, the annotation `kubehenge.dev/node-image-held` names the build and when the window opens, such as `build-202610180100 at 2026-10-24T00:00:00Z`. The **Summary** shows it as **Next node refresh**. It is gone once the move starts.
+While a newer build waits for the window, the annotation `kubehenge.dev/node-image-held` names the build and when the window opens, such as `build-202610180100 at 2026-10-24T00:00:00Z`. The **Summary** shows it as **Next node refresh**, which names the build the move takes when the window opens. It is gone once the move starts.
 
 #### Rolling a build out now
 

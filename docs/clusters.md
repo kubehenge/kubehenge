@@ -20,7 +20,7 @@ Before the first cluster, the VM templates for its distribution have to exist ([
 A node that stays not ready for five minutes, or does not join within twenty, is replaced. Workers go one at a time.
 
 - `kubectl annotate machine <name> cluster.x-k8s.io/remediate-machine=` has a machine replaced the same way.
-- A control-plane machine is replaced only while etcd keeps its majority. The interface and its API refuse to replace a lone control-plane node, and any machine of a paused cluster or one that is upgrading.
+- A control-plane machine is replaced only while etcd keeps its majority. The interface and its API refuse to replace a machine of a paused or upgrading cluster, and a control-plane node of a cluster with fewer than 3.
 - A machine whose Proxmox VE node is offline or in HA maintenance waits for it, 30 minutes by default. So does one on unavailable storage ([troubleshooting.md](troubleshooting.md#machines-whose-replacement-waits-for-a-host)).
 
 ### Control-plane taint
@@ -698,7 +698,7 @@ When one Proxmox VE node runs more than one control-plane VM, the page warns and
 
 | Action | Privilege on the cluster's pool | What it does |
 | --- | --- | --- |
-| **Replace** | `VM.Allocate` | Sets the annotation `cluster.x-k8s.io/remediate-machine`. While the replacement waits, as for a control plane that cannot lose a member, the machine says why. Refused while the cluster is paused or upgrading, and for a control-plane node with fewer than 3 control-plane nodes. |
+| **Replace** | `VM.Allocate` | Sets the annotation `cluster.x-k8s.io/remediate-machine`. While the replacement waits, as for a control plane that cannot lose a member, the machine says why. Refused while the cluster is paused or upgrading, and for a control-plane node when the cluster has fewer than 3. |
 | **Keep** | `VM.Allocate` | Takes the annotation back before the replacement starts. |
 | **Delete** | `VM.Allocate` | Workers only. Drains the machine, deletes its VM and disks and shrinks its pool by one. As with kubectl, it marks the machine with `cluster.x-k8s.io/delete-machine=` and lowers the pool's `replicas` in the Cluster, so Cluster API deletes that machine first. An autoscaled pool's workers are the autoscaler's to delete. Refused while the cluster is paused or upgrading. |
 | **Stop new pods**, **Allow new pods** | `VM.Allocate` | Keeps new pods off the node or lets them on again, as `kubectl cordon` and `kubectl uncordon` do. The node shows as cordoned. |

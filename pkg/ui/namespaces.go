@@ -146,5 +146,5 @@ func (s *Server) requestNamespace(ctx context.Context, kube client.Client, names
 }
 
 func timedOut(namespace string) error {
-	return fmt.Errorf("the controller did not make namespace %s in time, it may still appear, try again", namespace)
+	return fmt.Errorf("the controller did not make namespace %s in time: try again", namespace)
 }
