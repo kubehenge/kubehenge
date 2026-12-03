@@ -2354,11 +2354,13 @@ case ${part}-${distribution} in
 esac
 
 # restarts [nodes]: each pod's container restarts, by namespace/name, leaving out the pods on the
-# nodes named.
+# nodes named and on nodes since removed, whose probes can fail while their node shuts down.
 restarts() {
+    restarts_nodes=$(wl get nodes -o jsonpath='{.items[*].metadata.name}')
     wl get pods -A -o json |
-        jq -c --arg skip "${1:-}" '($skip | split(" ") | map(select(. != ""))) as $skip |
-            [.items[] | select(.spec.nodeName as $n | $skip | index([$n]) | not) |
+        jq -c --arg skip "${1:-}" --arg nodes "${restarts_nodes}" '($skip | split(" ") | map(select(. != ""))) as $skip |
+            ($nodes | split(" ")) as $nodes |
+            [.items[] | select(.spec.nodeName as $n | ($skip | index([$n]) | not) and ($nodes | index([$n]) != null)) |
             {key: "\(.metadata.namespace)/\(.metadata.name)", value: ([.status.containerStatuses[]?.restartCount] | add // 0)}] | from_entries'
 }
 # server_restarts: how often systemd has restarted the control planes' distribution service. k3s runs
