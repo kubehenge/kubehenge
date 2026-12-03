@@ -4786,6 +4786,23 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   align-items: center;
 }
 
+/* A value with its state and next run on one line, each fact beside the last. */
+.state-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  align-items: center;
+
+  margin: 0 0 10px;
+}
+
+/* A value turned into its field in place. */
+.inline-edit {
+  display: grid;
+  gap: 10px;
+  max-inline-size: 520px;
+}
+
 .problems {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

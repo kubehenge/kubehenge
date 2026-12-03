@@ -89,10 +89,10 @@ describe("credential field", () => {
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Delete…" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
     await user.click(screen.getByRole("button", { name: "Keep" }));
     expect(calls.filter((c) => c.key === "DELETE /api/credentials/backup")).toHaveLength(0);
-    await user.click(screen.getByRole("button", { name: "Delete…" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
     await user.click(screen.getByRole("button", { name: "Delete" }));
     await expect(screen.findByText("Not set")).resolves.toBeInTheDocument();
     expect(calls.at(-1)?.key).toBe("DELETE /api/credentials/backup");

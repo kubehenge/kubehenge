@@ -20,6 +20,7 @@ export const adminViews = [
   },
   { path: "notifications", label: "Notifications", words: "notifications monitoring alerts webhook ntfy email smtp" },
   { path: "activity", label: "Activity", words: "activity audit sign-ins who events" },
+  { path: "tokens", label: "API tokens", words: "api tokens create revoke secret login command line" },
 ] as const;
 
 export type AdminView = (typeof adminViews)[number]["path"];

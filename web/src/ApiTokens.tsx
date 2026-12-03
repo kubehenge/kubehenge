@@ -1,4 +1,4 @@
-import { useState, type JSX } from "react";
+import { Fragment, useState, type JSX, type ReactNode } from "react";
 
 import { api } from "./api";
 import type { ApiToken, CreatedApiToken } from "./types";
@@ -25,18 +25,14 @@ export const loginLine = (token: CreatedApiToken): string =>
   `KUBEHENGE_PROXMOX_TOKEN='${token.id}=${token.secret}' kubehenge login ${window.location.origin}`;
 
 /** ApiTokens lists the signed-in user's own Proxmox VE API tokens, makes new ones and revokes them. */
-export function ApiTokens(): JSX.Element {
+export function ApiTokens({ embedded = false }: { embedded?: boolean }): JSX.Element {
   const read = usePoll(api.apiTokens, pollIdle);
   const [creating, setCreating] = useState(false);
   const [made, setMade] = useState<CreatedApiToken>();
   const [revoking, setRevoking] = useState<ApiToken>();
+  const Frame = embedded ? Fragment : PageFrame;
   return (
-    <section className="page">
-      <div className="page-head">
-        <div className="page-title">
-          <h2>API tokens</h2>
-        </div>
-      </div>
+    <Frame>
       <section className="panel">
         <div className="box">
           <ReadSection read={read}>
@@ -117,6 +113,20 @@ export function ApiTokens(): JSX.Element {
           }}
         />
       )}
+    </Frame>
+  );
+}
+
+/** PageFrame is the page of API tokens for a user who has no Administration. */
+function PageFrame({ children }: { children: ReactNode }): JSX.Element {
+  return (
+    <section className="page">
+      <div className="page-head">
+        <div className="page-title">
+          <h2>API tokens</h2>
+        </div>
+      </div>
+      {children}
     </section>
   );
 }

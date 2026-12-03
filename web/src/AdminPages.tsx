@@ -2,6 +2,7 @@ import type { JSX } from "react";
 
 import { ApplianceActivity } from "./Activity";
 import { adminPath, managementEditPath, type AdminView } from "./admin-views";
+import { ApiTokens } from "./ApiTokens";
 import { AppliancePage } from "./AppliancePage";
 import { reasonOf } from "./blocked";
 import { SharedDNS01 } from "./Certificates";
@@ -13,6 +14,7 @@ import { Notifications } from "./Notifications";
 import { DangerZone } from "./RemoveManagement";
 import { navigate } from "./router";
 import { RunsProgress } from "./RunPage";
+import { BackupTargetsSection, IdentityProvidersSection } from "./SettingsLists";
 import { ManagementCluster } from "./Setup";
 import { RequirePassphrase } from "./StatePassphrase";
 import { Templates } from "./Templates";
@@ -43,7 +45,14 @@ export function AdminPage({
         <section className="panel">
           <ManagementBackups
             blocked={status.blocked}
-            targets={status.settings?.backupTargets ?? []}
+            targetsEditor={
+              <BackupTargetsSection
+                status={status}
+                onStarted={() => {
+                  void reload();
+                }}
+              />
+            }
             sharedKey={status.ready && (status.settings?.backupTargets ?? []).length > 0}
           />
         </section>
@@ -76,6 +85,9 @@ export function AdminPage({
           <SharedDNS01 />
         </section>
       );
+    }
+    case "tokens": {
+      return <ApiTokens embedded />;
     }
     case "notifications": {
       return (
@@ -129,6 +141,16 @@ function ManagementPage({
         <section className="panel">
           <Credentials running={running} />
           <RequirePassphrase status={status} running={running} onChanged={onSetupChanged} />
+        </section>
+      )}
+      {!editing && status.settings !== undefined && (
+        <section className="panel">
+          <IdentityProvidersSection
+            status={status}
+            onStarted={() => {
+              void reload();
+            }}
+          />
         </section>
       )}
       {!editing && (

@@ -1760,11 +1760,13 @@ describe("accessibility", { timeout: 60_000 }, () => {
     fakeServer({ ...richAdmin });
     const user = userEvent.setup({ delay: null });
     const status = { appliance: true, ready: true, allowed: true, settings: minimalSettings };
-    const view = render(<ScheduleEdit status={status} onStarted={vi.fn<() => void>()} />);
-    await user.click(await screen.findByRole("button", { name: "Switch on…" }));
-    await expect(screen.findByRole("dialog", { name: "Edit build schedule" })).resolves.toBeInTheDocument();
-    noteDialogs(view.container);
-    await expectNoViolations(view.container, "Edit build schedule");
+    const view = render(
+      <ScheduleEdit status={status} onStarted={vi.fn<() => void>()}>
+        Every Sunday
+      </ScheduleEdit>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Switch on" }));
+    await expect(expectNoViolations(view.container, "Edit build schedule")).resolves.toBeUndefined();
   });
 
   // Runs last: every kind of dialog the interface has was opened by the cases above.

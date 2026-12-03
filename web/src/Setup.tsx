@@ -3315,6 +3315,7 @@ function SetupWizard({
     clusterStorages,
     clusterBridges,
     attempted: attempted.has("Services"),
+    manage,
     advancedOpen,
     rangeWarnings: rangeWarningsOf(findings),
     storageFaults: {
@@ -4085,6 +4086,8 @@ function setupFields({
   clusterStorages: Offered[];
   clusterBridges: Offered[];
   attempted: boolean;
+  /** The settings of a management cluster that exists, whose lists are edited on their own pages. */
+  manage: boolean;
   advancedOpen: boolean;
   rangeWarnings: string[];
   storageFaults: Record<"vmDatastore" | "imageDatastore" | "bootstrapDatastore", string | undefined>;
@@ -4352,17 +4355,25 @@ function setupFields({
           <HeadlampChoice form={form} set={set} />
           <HeadlampActionsChoice form={form} set={set} />
         </WizardGroup>
-        <WizardGroup title="Identity providers" id="identity-providers">
-          <OIDCProviders initial={form.clusterOIDC} showAll={more.attempted} onChange={(v) => set("clusterOIDC", v)} />
-        </WizardGroup>
-        <WizardGroup title="Backup targets" id="backup-targets">
-          <BackupTargets
-            initial={form.backupTargets}
-            showAll={more.attempted}
-            onChange={(v) => set("backupTargets", v)}
-          />
-          {more.sameHost && form.backupTargets.length === 0 && <SameHostWarning />}
-        </WizardGroup>
+        {!more.manage && (
+          <>
+            <WizardGroup title="Identity providers" id="identity-providers">
+              <OIDCProviders
+                initial={form.clusterOIDC}
+                showAll={more.attempted}
+                onChange={(v) => set("clusterOIDC", v)}
+              />
+            </WizardGroup>
+            <WizardGroup title="Backup targets" id="backup-targets">
+              <BackupTargets
+                initial={form.backupTargets}
+                showAll={more.attempted}
+                onChange={(v) => set("backupTargets", v)}
+              />
+              {more.sameHost && form.backupTargets.length === 0 && <SameHostWarning />}
+            </WizardGroup>
+          </>
+        )}
         <SetupAdvanced note="Etcd restore" open={form.etcdRestore}>
           <EtcdRestoreChoice form={form} set={set} onAsk={more.handleAskRestore} />
         </SetupAdvanced>

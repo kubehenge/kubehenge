@@ -19,6 +19,8 @@ export interface CredentialKey {
   hint?: string;
 }
 
+const opened = (open: boolean | undefined): Record<string, string> | undefined => (open === true ? {} : undefined);
+
 const isAddress = (v: string): boolean => /^https?:\/\/[^\s/]+/u.test(v.trim());
 
 /** setText tells when and by whom a credential was stored, or that none is. */
@@ -60,6 +62,8 @@ export function CredentialField({
   hint,
   status,
   onRead,
+  startOpen,
+  onCancel,
 }: CredentialFieldProps): JSX.Element {
   return (
     <StoredCredentialField
@@ -71,6 +75,8 @@ export function CredentialField({
       hint={hint}
       status={status}
       onRead={onRead}
+      startOpen={startOpen}
+      onCancel={onCancel}
     />
   );
 }
@@ -85,6 +91,10 @@ interface CredentialFieldProps {
   status?: ReactNode;
   /** Told whether the stored credential was read, and whether one is set, for actions that need it. */
   onRead?: ((read: boolean, set: boolean) => void) | undefined;
+  /** Opens with the values to type, as a target being added does. */
+  startOpen?: boolean | undefined;
+  /** Called when typing is cancelled, so a field that was only being added can go. */
+  onCancel?: (() => void) | undefined;
 }
 
 /** ValueInput is a value being typed. A masked one has a button that shows what was typed. */
@@ -140,13 +150,15 @@ function StoredCredentialField({
   hint,
   status,
   onRead,
+  startOpen,
+  onCancel,
 }: CredentialFieldProps): JSX.Element {
   const namespace = cluster?.namespace;
   const name = cluster?.name;
   const read = usePoll(async () => api.storedCredential(purpose, refOf(namespace, name)), pollIdle);
   const { data: stored, error: readError, put } = read;
   // The values being typed. None while the field only shows what is stored.
-  const [values, setValues] = useState<Record<string, string>>();
+  const [values, setValues] = useState<Record<string, string> | undefined>(opened(startOpen));
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -193,6 +205,12 @@ function StoredCredentialField({
     }
   };
 
+  const cancel = (): void => {
+    setValues(undefined);
+    setError(undefined);
+    onCancel?.();
+  };
+
   const remove = (): void => {
     void run(async () => {
       await api.removeCredential(purpose, refOf(namespace, name));
@@ -209,8 +227,7 @@ function StoredCredentialField({
     } else if (e.key === "Escape") {
       // A dialog around the field would close on Escape too, so it is taken here.
       e.preventDefault();
-      setValues(undefined);
-      setError(undefined);
+      cancel();
     }
   };
 
@@ -246,13 +263,7 @@ function StoredCredentialField({
             </Field>
           ))}
           <div className="actions">
-            <button
-              type="button"
-              onClick={() => {
-                setValues(undefined);
-                setError(undefined);
-              }}
-            >
+            <button type="button" onClick={cancel}>
               Cancel
             </button>
             <Submit
@@ -283,7 +294,7 @@ function StoredCredentialField({
         <div className="actions">
           {stored.set && (
             <button type="button" onClick={() => setConfirming(true)}>
-              Delete…
+              Delete
             </button>
           )}
           <button type="button" onClick={() => setValues({})}>

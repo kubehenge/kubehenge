@@ -33,15 +33,16 @@ describe("notifications", () => {
     const user = userEvent.setup({ delay: null });
     render(<Notifications />);
 
-    const webhook = screen.getByRole("group", { name: "Webhook" });
+    const webhook = await screen.findByRole("group", { name: "Webhook" });
     await expect(within(webhook).findByText("Sent 3m ago")).resolves.toBeInTheDocument();
     expect(within(webhook).getByText("web: VM paused")).toBeInTheDocument();
-    const email = screen.getByRole("group", { name: "Email" });
+    const email = await screen.findByRole("group", { name: "Email" });
     expect(within(email).getByText("Failed 5m ago")).toBeInTheDocument();
     expect(within(email).getByText("signing in: 535 bad credentials")).toBeInTheDocument();
 
+    await user.selectOptions(await screen.findByLabelText("Target type"), "ntfy");
+    await user.click(screen.getByRole("button", { name: "Add target" }));
     const ntfy = screen.getByRole("group", { name: "ntfy" });
-    await user.click(await within(ntfy).findByRole("button", { name: "Set" }));
     await user.type(within(ntfy).getByLabelText("Topic URL"), "https://ntfy.sh/kh");
     await user.click(within(ntfy).getByRole("button", { name: "Save" }));
     await expect(within(ntfy).findByText("Set")).resolves.toBeInTheDocument();

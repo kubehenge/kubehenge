@@ -45,6 +45,9 @@ function runsChip(runs: Run[]): {
 const markShown = (canManage: boolean, path: string, managing: Run | undefined): boolean =>
   canManage && (!path.startsWith("/administration") || managing !== undefined);
 
+// An administrator has the tokens in Administration, so the account area links them only for others.
+const tokensLinked = (settingUp: boolean, canManage: boolean): boolean => !settingUp && !canManage;
+
 export function TopBar({
   user,
   version,
@@ -177,7 +180,7 @@ export function TopBar({
             Headlamp
           </a>
         )}
-        {!settingUp && <Link to="/tokens">API tokens</Link>}
+        {tokensLinked(settingUp, canManage) && <Link to="/tokens">API tokens</Link>}
         <ThemeButton />
         {version !== undefined && (
           <span className="version" title="Kubehenge version">

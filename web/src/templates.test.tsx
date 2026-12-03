@@ -476,21 +476,20 @@ describe("vM templates", () => {
     const builds = within(await screen.findByRole("region", { name: "Automatic builds" }));
     expect(builds.getByText("Every Sunday, 01:00 Europe/Zurich")).toBeInTheDocument();
     expect(builds.getByText(/^After 24 h, in each cluster's upgrade window/u)).toBeInTheDocument();
-    await user.click(builds.getByRole("button", { name: "Edit schedule…" }));
-    const edit = within(await screen.findByRole("dialog", { name: "Edit build schedule" }));
-    expect(edit.getByLabelText("Day")).toHaveValue("Sun");
-    expect(edit.getByRole("button", { name: "Apply" })).toBeDisabled();
-    await user.click(edit.getByRole("button", { name: "Cancel" }));
+    await user.click(builds.getByRole("button", { name: "Edit" }));
+    expect(builds.getByLabelText("Day")).toHaveValue("Sun");
+    expect(builds.getByRole("button", { name: "Save" })).toHaveAttribute("aria-disabled", "true");
+    await user.click(builds.getByRole("button", { name: "Cancel" }));
     expect(builds.getByText(/^failed, /u)).toBeInTheDocument();
     expect(builds.getByText("the mirror is down")).toBeInTheDocument();
-    await user.click(builds.getByRole("button", { name: "Build now…" }));
+    await user.click(builds.getByRole("button", { name: "Build now" }));
     expect(calls.filter((c) => c.key === "POST /api/templates/refresh")).toHaveLength(0);
     await user.click(
-      within(await screen.findByRole("dialog", { name: "Build the templates now" })).getByRole("button", {
+      within(await screen.findByRole("dialog", { name: "Build now" })).getByRole("button", {
         name: "Build now",
       }),
     );
-    await waitFor(() => expect(builds.getByRole("button", { name: "Build now…" })).toBeDisabled());
+    await waitFor(() => expect(builds.getByRole("button", { name: "Build now" })).toBeDisabled());
     expect(builds.getByText("Starting within a minute")).toBeInTheDocument();
     expect(calls.filter((c) => c.key === "POST /api/templates/refresh")).toHaveLength(1);
   });
@@ -548,7 +547,7 @@ describe("vM templates", () => {
     expect(screen.getByRole("button", { name: "About older kernel" })).toBeInTheDocument();
   });
 
-  it("shows a release's digests before pinning it, and unpins one no cluster runs", async () => {
+  it("checks a release's digests, pins it and shows them, and unpins one no cluster runs", async () => {
     const digests = { version: "v1.36.6+k3s1", file: "a".repeat(64), script: "b".repeat(64) };
     const calls = fakeServer({
       "GET /api/templates": { body: { templates: [] } },
@@ -577,12 +576,10 @@ describe("vM templates", () => {
       "aria-disabled",
       "true",
     );
-    await user.type(screen.getByLabelText("Release"), "v1.36.6+k3s1");
-    await user.click(screen.getByRole("button", { name: "Check release" }));
+    await user.type(screen.getByLabelText("Pin release"), "v1.36.6+k3s1");
+    await user.click(screen.getByRole("button", { name: "Pin" }));
     await expect(screen.findByText("a".repeat(64))).resolves.toBeInTheDocument();
     expect(screen.getByText("b".repeat(64))).toBeInTheDocument();
-    expect(calls.map((c) => c.key)).not.toContain("POST /api/release-pins");
-    await user.click(screen.getByRole("button", { name: "Pin v1.36.6+k3s1" }));
     await waitFor(() =>
       expect(calls.find((c) => c.key === "POST /api/release-pins")?.body).toStrictEqual({
         version: "v1.36.6+k3s1",

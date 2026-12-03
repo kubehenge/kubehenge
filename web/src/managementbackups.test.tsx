@@ -79,7 +79,7 @@ describe("management cluster backups", () => {
       passphrase,
       specRecipients: [],
     });
-    await expect(screen.findByText("Every 6 h, newest 28 kept")).resolves.toBeInTheDocument();
+    await expect(screen.findByText(/^Every 6 h, newest 28 kept/u)).resolves.toBeInTheDocument();
     await expect(screen.findAllByRole("button", { name: /^Restore from /u })).resolves.toHaveLength(2);
   });
 
@@ -167,10 +167,7 @@ describe("management cluster backups", () => {
       body: { targets: [], keysStored: false },
     };
     render(<ManagementBackups />);
-    await expect(screen.findByRole("link", { name: "Management cluster settings" })).resolves.toHaveAttribute(
-      "href",
-      "/administration/management/edit#backup-targets",
-    );
+    await expect(screen.findByText("Add a backup target below.")).resolves.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Set up" })).not.toBeInTheDocument();
   });
 

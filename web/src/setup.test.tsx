@@ -1,13 +1,4 @@
-import {
-  act,
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-  type BoundFunctions,
-  type queries,
-} from "@testing-library/react";
+import { act, render, screen, waitFor, within, type BoundFunctions, type queries } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -2410,9 +2401,9 @@ describe("setup", () => {
     expect(withRoots(a.trim(), [b])).toBe(`${a}${b}`);
   });
 
-  it("warns that one host's loss can take every backup until a bucket target is set", async () => {
+  it("edits the backup targets and identity providers where they are shown, not in the settings", async () => {
     window.history.replaceState(null, "", "/administration/management");
-    const saved = {
+    await editStored({
       nodes: ["pve1"],
       imageDatastore: "local",
       vmDatastore: "local-lvm",
@@ -2424,19 +2415,10 @@ describe("setup", () => {
       workloadDatastores: ["local-lvm"],
       workloadBridges: ["vmbr0"],
       bootstrapDatastore: "local",
-    };
-    const lostWithHost = /Losing one Proxmox VE node can lose every backup/u;
-    await editStored(saved);
-    await expect(screen.findByText(lostWithHost)).resolves.toBeVisible();
-    cleanup();
-    window.history.replaceState(null, "", "/administration/management");
-
-    await editStored({
-      ...saved,
-      backupTargets: [{ name: "store", bucket: "backups", endpoint: "https://s3.example.org" }],
     });
     await screen.findByRole("heading", { name: "Services" });
-    expect(screen.queryByText(lostWithHost)).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Backup targets" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Identity providers" })).not.toBeInTheDocument();
   });
 
   it("shows a saved proxy password as set, and replaces or removes it without ever holding it", async () => {

@@ -122,13 +122,11 @@ describe("interface certificate", () => {
     await expect(screen.findByText("Expires in 10 days")).resolves.toBeInTheDocument();
     expect(screen.getByText("Chain incomplete: missing CN=Example Root CA")).toBeInTheDocument();
     expect(screen.getByText("Self-signed, so browsers warn")).toBeInTheDocument();
-    expect(
-      screen.getByText("Browsers warn unless they trust Proxmox Virtual Environment. Install that CA in them."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Browsers must trust Proxmox Virtual Environment")).toBeInTheDocument();
     expect(screen.getByText("kubehenge.example.org does not resolve to this appliance")).toBeInTheDocument();
     expect(screen.getByText("Stored certificate not served: the file holds no key")).toBeInTheDocument();
     expect(document.querySelectorAll(".warning")).toHaveLength(1);
-    expect(document.querySelectorAll(".warning p")).toHaveLength(6);
+    expect(document.querySelectorAll(".warning p")).toHaveLength(5);
     unmount();
 
     const over = inDays(-3);
@@ -375,7 +373,7 @@ describe("interface certificate", () => {
     vi.unstubAllGlobals();
   });
 
-  it("15: changes the public address in a dialog, shows a refusal at its field and warns when the certificate misses it", async () => {
+  it("15: changes the public address in place, shows a refusal at its field and warns when the certificate misses it", async () => {
     const moved = "https://moved.example.org";
     const calls = fakeServer({
       ...read(),
@@ -386,23 +384,23 @@ describe("interface certificate", () => {
     });
     const user = userEvent.setup({ delay: null });
     const { container } = render(<InterfaceCertificate />);
-    await user.click(await screen.findByRole("button", { name: "Change address" }));
-    const dialog = within(screen.getByRole("dialog", { name: "Change public address" }));
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const dialog = screen;
     const field = dialog.getByRole("textbox", { name: "Name or address" });
     expect(field).toHaveValue("kubehenge.example.org");
     await user.clear(field);
-    expect(dialog.getByRole("button", { name: "Change address" })).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Save" })).toHaveAttribute("aria-disabled", "true");
     await user.type(field, "bank example");
-    await user.click(dialog.getByRole("button", { name: "Change address" }));
+    await user.click(dialog.getByRole("button", { name: "Save" }));
     await expect(dialog.findByText('"bank example" is not a DNS name or an IP address')).resolves.toBeInTheDocument();
     expect(field).toHaveAccessibleDescription('"bank example" is not a DNS name or an IP address');
     await expectNoViolations(container, "interface certificate, address refused");
 
     await user.clear(field);
     await user.type(field, " moved.example.org ");
-    await user.click(dialog.getByRole("button", { name: "Change address" }));
+    await user.click(dialog.getByRole("button", { name: "Save" }));
     await expect(screen.findByText(moved)).resolves.toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Name or address" })).not.toBeInTheDocument();
     expect(screen.getByText("Not valid for moved.example.org, so browsers warn")).toBeInTheDocument();
     expect(calls.filter((c) => c.key === `PUT ${path}/address`).map((c) => c.body)).toStrictEqual([
       { name: "bank example" },
@@ -434,10 +432,10 @@ describe("interface certificate", () => {
     );
     const user = userEvent.setup({ delay: null });
     render(<InterfaceCertificate />);
-    await user.click(await screen.findByRole("button", { name: "Change address" }));
-    const dialog = within(screen.getByRole("dialog", { name: "Change public address" }));
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const dialog = screen;
     const field = dialog.getByRole("textbox", { name: "Name or address" });
-    expect(dialog.queryByRole("list")).not.toBeInTheDocument();
+    expect(document.querySelector(".effects")).toBeNull();
     await user.clear(field);
     await user.type(field, "https://a.kubehenge.example.org/");
     expect(dialog.getByText("The appliance CA signs a certificate for the new address.")).toBeInTheDocument();
@@ -465,9 +463,10 @@ describe("interface certificate", () => {
   it("9: disables the actions with a reason when nothing can change, and keeps the form on busy", async () => {
     fakeServer(read({ changeable: false }));
     const { unmount } = render(<InterfaceCertificate />);
-    await expect(screen.findByText("This interface cannot keep changes")).resolves.toBeInTheDocument();
+    await expect(screen.findAllByText("This interface cannot keep changes")).resolves.not.toHaveLength(0);
     expect(screen.getByLabelText("Certificate files")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Replace" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Edit" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByLabelText("New source")).toBeDisabled();
     expect(screen.getByText("Uploaded", { selector: "dd" })).toBeInTheDocument();
     unmount();
@@ -580,14 +579,17 @@ describe("interface certificate", () => {
     await screen.findByText("Source");
     await expectNoViolations(container, "interface certificate, warnings");
 
-    // Tab order: the copy button, the link to the public address, the address change, the source
-    // (one stop), the file picker's button.
-    await user.tab();
-    expect(screen.getByRole("button", { name: "Copy fingerprint" })).toHaveFocus();
+    // Tab order: the link to the public address, the address edit, the source (one stop), the
+    // file picker's button.
     await user.tab();
     expect(screen.getByRole("link", { name: "Open" })).toHaveFocus();
     await user.tab();
-    expect(screen.getByRole("button", { name: "Change address" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Edit" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByText("Fingerprint and chain")).toHaveFocus();
+    // jsdom lets the tab reach the folded copy button, which a browser skips.
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Copy fingerprint" })).toHaveFocus();
     await user.tab();
     expect(screen.getByLabelText("New source")).toHaveFocus();
     await user.tab();

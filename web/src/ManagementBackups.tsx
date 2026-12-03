@@ -1,19 +1,12 @@
-import { useState, type JSX } from "react";
+import { useState, type JSX, type ReactNode } from "react";
 
 import { api } from "./api";
-import { TargetList, targetsPath } from "./BackupTargetList";
 import { blockOf, GateButton, Reason, reasonOf, Submit } from "./blocked";
 import { SameHostWarning } from "./ManagementHealth";
 import { BackupWarning, RecoverDialog, RecreateDialog } from "./ManagementRecovery";
 import { Link } from "./router";
 import { SharedBackupKey } from "./SharedBackupKey";
-import type {
-  BackupTarget,
-  Blocked,
-  EtcdSnapshot,
-  ManagementBackups as Backups,
-  ManagementBackupSettings,
-} from "./types";
+import type { Blocked, EtcdSnapshot, ManagementBackups as Backups, ManagementBackupSettings } from "./types";
 import {
   dateTime,
   Choice,
@@ -97,12 +90,12 @@ const recipientLines = (text: string): string[] =>
 // Talos API, so a restore works while the management cluster's API is down.
 export function ManagementBackups({
   blocked,
-  targets,
+  targetsEditor,
   sharedKey = false,
 }: {
   blocked?: Blocked | undefined;
-  /** The settings' backup targets, listed here though a change of them is an apply of the settings. */
-  targets?: BackupTarget[] | undefined;
+  /** The backup targets, which are edited where they are listed. */
+  targetsEditor?: ReactNode;
   /** The backup targets have a key shared by all clusters, shown here. */
   sharedKey?: boolean;
 }): JSX.Element {
@@ -143,7 +136,7 @@ export function ManagementBackups({
           <NotSetUp backups={b} onSetUp={() => setEditing(true)} />
         ) : (
           <>
-            <Summary backups={b} settings={b.settings} unread={noRead !== undefined} />
+            <StateLine backups={b} settings={b.settings} unread={noRead !== undefined} />
             <div className="actions">
               <GateButton
                 type="button"
@@ -178,7 +171,7 @@ export function ManagementBackups({
         <ReadError read={read} />
       </div>
       {b.settings !== undefined && <Snapshots blocked={blocked} />}
-      {targets !== undefined && targets.length > 0 && <TargetList targets={targets} />}
+      {targetsEditor}
       {sharedKey && <SharedBackupKey />}
       {editing && (
         <SetUpDialog
@@ -274,9 +267,7 @@ function NotSetUp({ backups: b, onSetUp }: { backups: Backups; onSetUp: () => vo
     return (
       <>
         <Status state="idle" text="Off" />
-        <p className="muted">
-          Add a backup target under <Link to={targetsPath}>Management cluster settings</Link>.
-        </p>
+        <p className="muted">Add a backup target below.</p>
       </>
     );
   }
@@ -290,7 +281,7 @@ function NotSetUp({ backups: b, onSetUp }: { backups: Backups; onSetUp: () => vo
   );
 }
 
-function Summary({
+function StateLine({
   backups: b,
   settings: s,
   unread,
@@ -301,40 +292,34 @@ function Summary({
   unread: boolean;
 }): JSX.Element {
   const failed = b.error !== undefined && b.error !== "";
-  let last = <Status state="idle" text={unread ? "Unknown" : "None yet"} />;
-  if (b.taking === true) {
-    last = <Status state="progress" text="Taking" />;
+  let state = <Status state="ok" text="On" />;
+  if (unread) {
+    state = <Status state="idle" text="Unknown" />;
+  } else if (b.taking === true) {
+    state = <Status state="progress" text="Taking" />;
   } else if (failed) {
-    last = <Status state="error" text="Failed" />;
-  } else if (b.last !== undefined) {
-    last = <Status state="ok" text="Taken" />;
+    state = <Status state="error" text="Failed" />;
   }
   return (
-    <dl className="summary">
-      <dt>Target</dt>
-      <dd>{s.target}</dd>
-      <dt>Schedule</dt>
-      <dd>
-        Every {s.everyHours} h, newest {s.keep} kept
-      </dd>
-      <dt>Last snapshot</dt>
-      <dd>
-        {last}
-        {b.last !== undefined && (
-          <span className="muted">
-            {" "}
-            {when(b.last.time)} ({age(b.last.time)} ago)
-          </span>
-        )}
-        {failed && <div className="hint message">{sentence(b.error ?? "")}</div>}
-      </dd>
-      {b.next !== undefined && b.taking !== true && (
-        <>
-          <dt>Next</dt>
-          <dd>{when(b.next)}</dd>
-        </>
-      )}
-    </dl>
+    <>
+      <p className="state-line">
+        {state}
+        <span>
+          Every {s.everyHours} h, newest {s.keep} kept to {s.target}
+        </span>
+        <span>
+          Last snapshot {unread && <span className="muted">unknown</span>}
+          {!unread && b.last === undefined && <span className="muted">none yet</span>}
+          {!unread && b.last !== undefined && (
+            <>
+              {when(b.last.time)} <span className="muted">({age(b.last.time)} ago)</span>
+            </>
+          )}
+        </span>
+        {b.next !== undefined && b.taking !== true && <span>Next {when(b.next)}</span>}
+      </p>
+      {failed && <div className="hint message">{sentence(b.error ?? "")}</div>}
+    </>
   );
 }
 
@@ -545,9 +530,7 @@ function SetUpDialog({
         </>
       }
     >
-      <Field label="Target" hint={<Link to={targetsPath}>Add target</Link>}>
-        {(id) => <Choice id={id} value={target} options={b.targets} onChoose={setTarget} />}
-      </Field>
+      <Field label="Target">{(id) => <Choice id={id} value={target} options={b.targets} onChoose={setTarget} />}</Field>
       <Field label="Every" hint={`Hours, 1 to ${limits.everyHours}`} error={shown("every")}>
         {(id) => (
           <input

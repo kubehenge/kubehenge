@@ -6,7 +6,7 @@ import type { ReleasePin } from "./types";
 import { dateOnly, Dialog, ErrorBox, Field, errorMessage, filled, pollIdle, usePoll, ReadError } from "./ui";
 
 // ReleasePins lists the RKE2 and k3s releases an administrator pinned beside the ones this Kubehenge
-// carries. A release is pinned only after its digests are shown.
+// carries. Pinning checks the release's digests first and shows them.
 export function ReleasePins(): JSX.Element {
   const read = usePoll(api.releasePins, () => pollIdle);
   const { data, reload } = read;
@@ -62,7 +62,7 @@ export function ReleasePins(): JSX.Element {
                     ariaLabel={`Unpin ${p.version}`}
                     onClick={() => setUnpinning(p.version)}
                   >
-                    Unpin…
+                    Unpin
                   </GateButton>
                 </td>
               </tr>
@@ -75,14 +75,19 @@ export function ReleasePins(): JSX.Element {
           onSubmit={(e) => {
             e.preventDefault();
             void run(async () => {
-              setShown(await api.checkReleasePin(version.trim()));
+              // The digests are checked first, and shown once the release is pinned.
+              const checked = await api.checkReleasePin(version.trim());
+              await api.addReleasePin(checked);
+              setShown(checked);
+              setVersion("");
+              await reload();
             });
           }}
         >
           <Field
-            label="Release"
+            label="Pin release"
             hint="Such as v1.36.6+rke2r1"
-            info="Lets clusters run an RKE2 or k3s release this Kubehenge does not carry."
+            info="Lets clusters run an RKE2 or k3s release this Kubehenge does not carry. Its digests are checked first."
           >
             {(id) => (
               <input
@@ -98,45 +103,29 @@ export function ReleasePins(): JSX.Element {
           <div className="actions">
             <GateButton
               type="submit"
+              className="primary"
               disabled={busy}
               reason={filled(version.trim()) ? undefined : "Enter a release first"}
             >
-              Check release
+              Pin
             </GateButton>
             {!filled(version.trim()) && <span className="action-reason">Enter a release first</span>}
           </div>
         </form>
       )}
       {shown && (
-        <>
-          <dl className="summary" aria-label="Digests">
-            <dt>Checksum file</dt>
-            <dd>
-              <code>{shown.file}</code>
-            </dd>
-            <dt>Install script</dt>
-            <dd>
-              <code>{shown.script}</code>
-            </dd>
-          </dl>
-          <div className="actions">
-            <button
-              type="button"
-              className="primary"
-              disabled={busy}
-              onClick={() => {
-                void run(async () => {
-                  await api.addReleasePin(shown);
-                  setShown(undefined);
-                  setVersion("");
-                  await reload();
-                });
-              }}
-            >
-              Pin {shown.version}
-            </button>
-          </div>
-        </>
+        <dl className="summary" aria-label="Digests">
+          <dt>Pinned</dt>
+          <dd>{shown.version}</dd>
+          <dt>Checksum file</dt>
+          <dd>
+            <code>{shown.file}</code>
+          </dd>
+          <dt>Install script</dt>
+          <dd>
+            <code>{shown.script}</code>
+          </dd>
+        </dl>
       )}
       {filled(problem) && <ErrorBox message={problem} />}
       {unpinning !== undefined && (

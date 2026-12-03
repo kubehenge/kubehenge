@@ -341,10 +341,9 @@ function AutomaticBuilds({
     return (
       <section aria-label="Automatic builds">
         <h4>Automatic builds</h4>
-        <p className="muted">Off</p>
-        <div className="actions">
-          <ScheduleEdit status={status} onStarted={onStarted} />
-        </div>
+        <ScheduleEdit status={status} onStarted={onStarted}>
+          <span className="muted">Off</span>
+        </ScheduleEdit>
       </section>
     );
   }
@@ -372,7 +371,9 @@ function AutomaticBuilds({
       <dl className="summary">
         <dt>Schedule</dt>
         <dd>
-          Every {weekdayName(refresh.weekday)}, {refresh.time} {refresh.timeZone}
+          <ScheduleEdit status={status} refresh={refresh} onStarted={onStarted}>
+            Every {weekdayName(refresh.weekday)}, {refresh.time} {refresh.timeZone}
+          </ScheduleEdit>
         </dd>
         {refresh.next !== undefined && (
           <>
@@ -416,13 +417,12 @@ function AutomaticBuilds({
       <ErrorBox message={error} />
       <div className="actions">
         <GateButton type="button" disabled={busy || asked || running} reason={why} onClick={() => setAsking(true)}>
-          Build now…
+          Build now
         </GateButton>
-        <ScheduleEdit status={status} refresh={refresh} onStarted={onStarted} />
       </div>
       {asking && (
         <Dialog
-          title="Build the templates now"
+          title="Build now"
           onClose={() => setAsking(false)}
           onSubmit={() => {
             void buildNow();
