@@ -351,12 +351,12 @@ func phaseProblem(p *corev1.Pod, statuses []corev1.ContainerStatus, v *podView, 
 	return false
 }
 
-// failedProblem fills in a failed pod. A pod the kubelet turned away to admit a critical one, or a
-// critical pod it turned away when it found nothing to preempt, is replaced by its controller, so it
-// is no news.
+// failedProblem fills in a failed pod. A pod the kubelet turned away to admit a critical one, a
+// critical pod it turned away when it found nothing to preempt, or a pod deleted that exited with an
+// error on its way out is replaced by its controller, so it is no news.
 func failedProblem(p *corev1.Pod, statuses []corev1.ContainerStatus, v *podView) bool {
-	turnedAway := p.Status.Reason == "Preempting" || p.Status.Reason == "UnexpectedAdmissionError"
-	if turnedAway && metav1.GetControllerOf(p) != nil {
+	replaced := p.Status.Reason == "Preempting" || p.Status.Reason == "UnexpectedAdmissionError" || !p.DeletionTimestamp.IsZero()
+	if replaced && metav1.GetControllerOf(p) != nil {
 		return false
 	}
 	v.Severity, v.Reason, v.Message = severityWarning, cmp.Or(p.Status.Reason, "Failed"), p.Status.Message

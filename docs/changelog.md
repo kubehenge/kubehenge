@@ -238,7 +238,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 - **Machines:** a resize shows the memory in GiB as the form asks for it.
 - **Health:** the dates in the conditions and events read as local dates.
-- **Health:** a critical pod the kubelet turned away at start-up, which its controller replaced, no longer needs attention.
+- **Health:** a pod its controller replaced no longer needs attention when the kubelet turned it away at start-up or it failed while being deleted.
 - **Node OS templates after 0.5.9:** clusters made before 0.5.9 could not scale, upgrade or replace machines, as their templates need new tags. The controller now builds a missing template line itself.
 - **Template healing:** it builds one line at a time, with the settings of the pool's newest build, and retries a failed build later.
 - **Cluster Health:** it says when machine changes wait for a template, and whether that build runs or failed and why.
