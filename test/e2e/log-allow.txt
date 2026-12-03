@@ -88,7 +88,7 @@ workload-cluster | *:*/pod/* | event: FailedScheduling: (.* nodes are available:
 * | workload:kube-system/service/*traefik | event: FailedToUpdateEndpointSlices: .*skipping Pod | a terminating Pod is skipped while the endpoints update
 * | workload:-/validatingpolicy/* | event: PolicyViolation: DaemonSet istio-node/(ztunnel|istio-cni-node): | Istio's node components must be privileged, and the policies report them in audit
 * | management:capi-operator-system/wait-for-providers | notready: pod wait-for-providers-.* is Failed | the wait for the providers fails its first tries and is started again
-* | workload:kube-system/* | notready: pod (proxmox-csi-plugin-node|traefik)-.* is Pending and not Ready | a pod still starts when the lane stops reading
+* | workload:kube-system/* | notready: pod (proxmox-csi-plugin-node|traefik)-.* is (Pending|Running) and not Ready | a pod still starts when the lane stops reading
 * | * | restart: restarted, last exit (Unknown|ContainerStatusUnknown|Completed) | a lane reboots the nodes on purpose, which ends their containers without an exit status
 * | management:kube-system/kubehenge-cp-0/kube-* | restart: restarted, last exit Error | the control plane's static pods lose their lease while the API server of the first node settles
 * | workload:metallb-system/* | restart: restarted, last exit Error | MetalLB starts before its API is ready
