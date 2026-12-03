@@ -3,7 +3,16 @@ import { useState, type JSX, type ReactNode } from "react";
 import { api } from "./api";
 import { GateButton, Reason, Submit, blockOf } from "./blocked";
 import type { SetupStatus, TemplateRefresh } from "./types";
-import { ErrorBox, Field, errorMessage, passphraseMissing, useStatePassphrase, weekdayName, weekdays } from "./ui";
+import {
+  ErrorBox,
+  Field,
+  errorMessage,
+  revealed,
+  passphraseMissing,
+  useStatePassphrase,
+  weekdayName,
+  weekdays,
+} from "./ui";
 
 // When the build runs unless the settings say otherwise, as the module has it.
 const defaultDay = "Sun";
@@ -47,6 +56,7 @@ function ScheduleForm({
   };
   return (
     <form
+      ref={revealed}
       className="inline-edit"
       onSubmit={(e) => {
         e.preventDefault();
@@ -85,9 +95,11 @@ function ScheduleForm({
         <button type="button" onClick={onClose}>
           Cancel
         </button>
-        <Submit busy={busy} problem={problem} unchanged={unchanged}>
-          Save
-        </Submit>
+        {!unchanged && (
+          <Submit busy={busy} problem={problem}>
+            Save
+          </Submit>
+        )}
       </div>
     </form>
   );

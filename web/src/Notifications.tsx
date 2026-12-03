@@ -142,12 +142,11 @@ export function Notifications(): JSX.Element {
 
   return (
     <div className="box fields">
-      <h3>Notify on</h3>
-      <ul>
-        <li>A cluster problem that stands for 5 minutes</li>
-        <li>A management cluster not answering</li>
-        <li>A failed run</li>
-      </ul>
+      <h3>Notifications</h3>
+      <p className="muted">
+        {noTest === "No target set." ? "Nothing is sent yet. " : ""}A target gets a cluster problem that stands for 5
+        minutes, a management cluster not answering and a failed run.
+      </p>
       {listed("notify-webhook") && (
         <CredentialField
           label="Webhook"

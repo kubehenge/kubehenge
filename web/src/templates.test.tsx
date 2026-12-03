@@ -478,7 +478,9 @@ describe("vM templates", () => {
     expect(builds.getByText(/^After 24 h, in each cluster's upgrade window/u)).toBeInTheDocument();
     await user.click(builds.getByRole("button", { name: "Edit" }));
     expect(builds.getByLabelText("Day")).toHaveValue("Sun");
-    expect(builds.getByRole("button", { name: "Save" })).toHaveAttribute("aria-disabled", "true");
+    expect(builds.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    await user.selectOptions(builds.getByLabelText("Day"), "Mon");
+    expect(builds.getByRole("button", { name: "Save" })).toBeEnabled();
     await user.click(builds.getByRole("button", { name: "Cancel" }));
     expect(builds.getByText(/^failed, /u)).toBeInTheDocument();
     expect(builds.getByText("the mirror is down")).toBeInTheDocument();

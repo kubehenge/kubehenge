@@ -3921,6 +3921,16 @@ form.box > *,
   grid-template-columns: 100px 1fr;
 }
 
+/* The label sits above its box, so it reads as the field's and not as a second column of the row. */
+.inline-edit > .field {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+.inline-edit > .field label {
+  padding-block-start: 0;
+}
+
 /* A box's fields inside a disclosure line up with the box's other fields. */
 .group > details.advanced > .field {
   grid-template-columns: calc(190px - 12px - 1px) 1fr;
@@ -4426,13 +4436,11 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   align-items: center;
 }
 
+/* A section outranks the groups inside it, which keep the small capitals. */
 .setup-section > h4 {
   margin: 10px 0 12px;
-
-  font-size: 11.5px;
-  color: var(--dim);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: 16px;
+  color: var(--text);
 }
 
 .section-head {
@@ -5937,3 +5945,19 @@ fieldset.plain {
   margin: 0;
 }
 /* stylelint-enable no-descending-specificity */
+
+/* A card on these pages is one frame: what is inside runs to its edge and has no frame of its own,
+   so every action column ends where the card's content does. */
+.admin-view :is(.box.fields, form.box) {
+  column-count: 1;
+}
+
+.admin-view :is(.box.fields, form.box) > *,
+.admin-view .box .group {
+  max-inline-size: none;
+}
+
+.admin-view .box .group:not(.node-row) {
+  padding-inline: 0;
+  border: none;
+}

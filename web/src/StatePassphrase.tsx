@@ -3,7 +3,17 @@ import { useState, type JSX } from "react";
 import { api } from "./api";
 import { GateButton } from "./blocked";
 import type { SetupStatus } from "./types";
-import { ErrorBox, Field, Info, Status, errorMessage, minPassphrase, passphraseMissing, passphraseShort } from "./ui";
+import {
+  ErrorBox,
+  Field,
+  Info,
+  Status,
+  errorMessage,
+  revealed,
+  minPassphrase,
+  passphraseMissing,
+  passphraseShort,
+} from "./ui";
 
 // RequirePassphrase shows whether a state passphrase is set and the one action that changes it. The
 // passphrase opens the management cluster's state: it is asked for before the admin kubeconfig
@@ -92,6 +102,7 @@ function SwitchForm({
   };
   return (
     <form
+      ref={revealed}
       className="inline-edit"
       onSubmit={(e) => {
         e.preventDefault();

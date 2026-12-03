@@ -1178,9 +1178,10 @@ function BuildCell({ t }: { t: VMTemplate }): JSX.Element {
     <>
       <span className="nowrap">{dateTime(t.built)}</span>
       {t.older === true && (
-        <div>
+        <>
+          {" "}
           <Info about="older kernel">Its kernel is older than the previous build's, so no cluster moves to it.</Info>
-        </div>
+        </>
       )}
     </>
   );

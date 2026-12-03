@@ -1,7 +1,7 @@
 import { useId, useState, type JSX } from "react";
 
 import type { OIDCProvider } from "./types";
-import { Field, filled } from "./ui";
+import { Field, filled, revealed } from "./ui";
 import { records, text, texts } from "./values";
 
 export const maxProviders = 8;
@@ -185,7 +185,7 @@ export function OIDCProviders({
           return found !== undefined && (showAll || edited.has(`${key}.${k}`)) ? found : undefined;
         };
         return (
-          <fieldset key={key} className="group">
+          <fieldset key={key} ref={key === added ? revealed : undefined} className="group">
             <legend>
               Identity provider {i + 1}
               {i === 0 && value.length > 1 ? ", for Headlamp and kubectl" : ""}

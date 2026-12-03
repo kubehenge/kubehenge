@@ -64,6 +64,13 @@ const tokenFix: Record<string, Pick<Problem, "remedy" | "command" | "acts">> = {
   },
 };
 
+const tokenSubject: Record<string, string> = {
+  Refused: "token",
+  Privileges: "privileges",
+  Certificate: "certificate",
+  Unreachable: "access",
+};
+
 // proxmoxProblems are what is wrong with the controller's access to Proxmox VE.
 function proxmoxProblems(h: ManagementHealth, clusters: readonly Cluster[] | undefined): Problem[] {
   const found: Problem[] = [];
@@ -85,6 +92,7 @@ function proxmoxProblems(h: ManagementHealth, clusters: readonly Cluster[] | und
       key: `token/${t.name}`,
       severity: "error",
       title: t.problem,
+      subject: tokenSubject[t.problem] ?? "token",
       detail: t.message === undefined ? undefined : withoutGrant(withoutInstall(t.message)),
       ...tokenFix[t.problem],
     });
@@ -108,6 +116,7 @@ function clusterProblems(h: ManagementHealth): Problem[] {
       key: `node/${n.name}`,
       severity: "error",
       title: `${n.name} not ready`,
+      subject: n.name,
       detail: n.message,
       remedy: "Check that its VM runs in Proxmox VE.",
     });
@@ -117,6 +126,7 @@ function clusterProblems(h: ManagementHealth): Problem[] {
       key: "etcd",
       severity: "warning",
       title: "etcd lost a member",
+      subject: "etcd",
       detail: `${h.etcd.healthy} of ${h.etcd.members} members are healthy.`,
       remedy: "Bring the control-plane nodes back first.",
     });
@@ -140,6 +150,7 @@ function clusterProblems(h: ManagementHealth): Problem[] {
       key: `deploy/${c.namespace}/${c.name}`,
       severity: "warning",
       title: `${c.namespace}/${c.name} ${c.ready} of ${c.wanted}`,
+      subject: c.name,
       remedy: "Wait a few minutes. If it stays short, look at its pods:",
       command: `kubectl --kubeconfig management.kubeconfig -n ${c.namespace} get pods`,
     });
@@ -280,7 +291,9 @@ function RebootReady({ ready }: { ready: RebootReadiness }): JSX.Element {
           </li>
         ))}
       </ul>
-      {!ready.ready && filled(ready.blocker) && <p className="muted">{ready.blocker}</p>}
+      {!ready.ready && filled(ready.blocker) && !ready.nodes.some((n) => n.unknown === true) && (
+        <p className="muted">{ready.blocker}</p>
+      )}
     </>
   );
 }

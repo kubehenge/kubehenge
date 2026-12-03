@@ -25,3 +25,7 @@
 - The two S3 keys on Backups are named apart, and the set-up dialog's fields carry their units in the label.
 - The demo says it once beside the admin credential downloads.
 - Disclosures such as All settings and Fingerprint and chain show a marker.
+- Fix buttons on Management health are named by what they fix, such as Fix pve3 or Fix etcd. A node that does not answer is shown once.
+- The Pod and Service ranges no longer hang below the edit form. The form drops its "fixed after creation" hints, names its advanced groups (Images, Network details, Cluster options, Restore) and sets each section heading above its groups. The Apply reason is short.
+- Notifications is one sentence instead of a list. The schedule form shows Save only once something changed.
+- A form that opens in place scrolls into view. Cards on these pages run to one edge, so every action column ends together.

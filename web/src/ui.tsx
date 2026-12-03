@@ -431,6 +431,8 @@ export interface Problem {
   key: string;
   severity: "error" | "warning" | "progress";
   title: string;
+  /** What a Fix button names, so that several Fix buttons differ. */
+  subject?: string;
   detail?: string | undefined;
   remedy?: string | undefined;
   command?: string | undefined;
@@ -449,6 +451,11 @@ const plain = (text: string | undefined): string => (text ?? "").replaceAll("`",
 // firstSentence is a cause up to its first full stop, so a line never ends mid-sentence. The rest
 // stays in the steps.
 const firstSentence = (text: string): string => /^.*?[.!?](?=\s+[A-Z0-9]|$)/su.exec(text)?.[0] ?? text;
+
+/** revealed is a ref for a form that opens low on a page: it scrolls so that the form shows whole. */
+export const revealed = (el: HTMLElement | null): void => {
+  el?.scrollIntoView?.({ block: "nearest" });
+};
 
 /** Copy puts text on the clipboard. */
 export function Copy({ text, label }: { text: string; label: string }): JSX.Element {
@@ -499,10 +506,10 @@ function Fault({ p, lead = false }: { p: Problem; lead?: boolean }): JSX.Element
             className={faultButtonClass(fix, lead)}
             aria-expanded={open}
             aria-controls={id}
-            aria-label={`${fix ? "Fix" : "Details"} ${p.title}`}
+            aria-label={p.subject === undefined ? `${fix ? "Fix" : "Details"} ${p.title}` : undefined}
             onClick={() => setOpen(!open)}
           >
-            {fix ? "Fix" : "Details"}
+            {fix ? `Fix${p.subject === undefined ? "" : ` ${p.subject}`}` : "Details"}
           </button>
         )}
       </div>

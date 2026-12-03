@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 
 import type { BackupTarget } from "./types";
-import { Field, filled, sentence } from "./ui";
+import { Field, filled, revealed, sentence } from "./ui";
 
 export const maxTargets = 16;
 
@@ -186,7 +186,7 @@ export function BackupTargets({
         </ul>
       )}
       {draft !== undefined && (
-        <fieldset className="group">
+        <fieldset ref={revealed} className="group">
           <legend>New backup target</legend>
           <Field label="Name" error={error("name")}>
             {(id) => (
