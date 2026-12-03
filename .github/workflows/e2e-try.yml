@@ -465,6 +465,8 @@ jobs:
         run: |
           out="$RUNNER_TEMP/artifacts" && mkdir -p "$out"
           cp "$RUNNER_TEMP/test.log" "$out/test.log" || true
+          # The release mirror's server, which the guests install their distribution from (run.sh).
+          cp "$RUNNER_TEMP/e2e/mirror.log" "$out/mirror.log" 2>/dev/null || true
           free -m > "$out/memory.txt"; sudo dmesg | tee "$out/dmesg.txt" >/dev/null || true
           pve() { docker exec kubehenge-e2e-pve "$@"; }
           pve journalctl -b --no-pager > "$out/proxmox-journal.txt" || true
