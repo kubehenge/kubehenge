@@ -47,10 +47,7 @@ export function ReleasePins(): JSX.Element {
           <tbody>
             {data.pins.map((p) => (
               <tr key={p.version}>
-                <td>
-                  {p.version}
-                  {filled(p.inUse) && <div className="muted">In use by {p.inUse}</div>}
-                </td>
+                <td>{p.version}</td>
                 <td data-label="Pinned by">
                   {p.by ?? "Unknown"}
                   {filled(p.at) && <div className="muted">{dateOnly(p.at)}</div>}
@@ -64,6 +61,7 @@ export function ReleasePins(): JSX.Element {
                   >
                     Unpin
                   </GateButton>
+                  {filled(p.inUse) && <div className="muted">In use by {p.inUse}</div>}
                 </td>
               </tr>
             ))}

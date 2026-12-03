@@ -445,7 +445,7 @@ function KeyFields({
           />
         )}
       </Field>
-      <Field label="Secret access key" hint="Takes etcd snapshots only" error={errors.secret}>
+      <Field label="Secret access key" hint="Used for management cluster etcd only" error={errors.secret}>
         {(id) => (
           <input
             id={id}
@@ -531,7 +531,7 @@ function SetUpDialog({
       }
     >
       <Field label="Target">{(id) => <Choice id={id} value={target} options={b.targets} onChoose={setTarget} />}</Field>
-      <Field label="Every" hint={`Hours, 1 to ${limits.everyHours}`} error={shown("every")}>
+      <Field label="Every, hours" error={shown("every")}>
         {(id) => (
           <input
             id={id}
@@ -544,7 +544,7 @@ function SetUpDialog({
           />
         )}
       </Field>
-      <Field label="Keep" hint={`Newest backups kept, 1 to ${limits.keep}`} error={shown("keep")}>
+      <Field label="Keep, newest backups" error={shown("keep")}>
         {(id) => (
           <input
             id={id}
@@ -584,7 +584,7 @@ function SetUpDialog({
           )}
         </Field>
       )}
-      <Field label="Extra recipients" info="Age public keys, one per line. Each key can also decrypt the backups.">
+      <Field label="Extra age keys" info="Age public keys, one per line. Each key can also decrypt the backups.">
         {(id) => (
           <textarea
             id={id}

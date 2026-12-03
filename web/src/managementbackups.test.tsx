@@ -96,8 +96,8 @@ describe("management cluster backups", () => {
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).queryByLabelText("Access key ID")).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Replace" })).toBeInTheDocument();
-    await user.clear(within(dialog).getByLabelText("Keep"));
-    await user.type(within(dialog).getByLabelText("Keep"), "10");
+    await user.clear(within(dialog).getByLabelText("Keep, newest backups"));
+    await user.type(within(dialog).getByLabelText("Keep, newest backups"), "10");
     await user.type(within(dialog).getByLabelText("State passphrase"), `${passphrase}{Enter}`);
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("PUT /api/appliance/etcd-backups"));
     expect(calls.find((c) => c.key === "PUT /api/appliance/etcd-backups")?.body).toMatchObject({
@@ -120,7 +120,7 @@ describe("management cluster backups", () => {
     render(<ManagementBackups />);
 
     await user.click(await screen.findByRole("button", { name: "Change" }));
-    const recipients = within(screen.getByRole("dialog")).getByLabelText("Extra recipients");
+    const recipients = within(screen.getByRole("dialog")).getByLabelText("Extra age keys");
     expect(recipients).toHaveValue(stored);
     await user.type(recipients, "{Enter}  {Enter}age1second");
     await user.type(within(screen.getByRole("dialog")).getByLabelText("State passphrase"), `${passphrase}{Enter}`);

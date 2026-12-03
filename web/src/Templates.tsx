@@ -85,16 +85,6 @@ function TemplatesBox({ status, onStarted }: { status: SetupStatus; onStarted: (
     <div className="box">
       <h3>VM templates</h3>
       <ReadError read={read} />
-      {data?.down?.map((d) => (
-        <p className="warning" key={d.vmid}>
-          Template {d.name ?? `VM ${d.vmid}`} is on node {d.node}, which is down.
-        </p>
-      ))}
-      {data && data.templates.length === 0 && <p>No templates yet</p>}
-      {data && data.templates.length > 0 && (
-        <TemplateTable templates={data.templates} building={building} onRollout={setRolling} onDelete={setDeleting} />
-      )}
-      {job && <BuildJob job={job} />}
       <div className="actions">
         <GateButton
           type="button"
@@ -108,6 +98,16 @@ function TemplatesBox({ status, onStarted }: { status: SetupStatus; onStarted: (
         </GateButton>
         <Reason block={block} />
       </div>
+      {data?.down?.map((d) => (
+        <p className="warning" key={d.vmid}>
+          Template {d.name ?? `VM ${d.vmid}`} is on node {d.node}, which is down.
+        </p>
+      ))}
+      {data && data.templates.length === 0 && <p>No templates yet</p>}
+      {data && data.templates.length > 0 && (
+        <TemplateTable templates={data.templates} building={building} onRollout={setRolling} onDelete={setDeleting} />
+      )}
+      {job && <BuildJob job={job} />}
       {!data && filled(read.error) && <p className="muted">{unreadTemplates}</p>}
       {data && (
         <AutomaticBuilds
@@ -245,13 +245,16 @@ function TemplateTable({
                   <td data-label="Used by">{t.inUse ?? "None"}</td>
                   <td className="row-action">
                     {t.rollout !== undefined && t.rollout.why !== "Nothing to move" ? (
-                      <GateButton
-                        ariaLabel={`Roll out ${t.name}`}
-                        reason={filled(t.rollout.why) ? t.rollout.why : down}
-                        onClick={() => onRollout(t)}
-                      >
-                        Roll out
-                      </GateButton>
+                      <>
+                        <GateButton
+                          ariaLabel={`Roll out ${t.name}`}
+                          reason={filled(t.rollout.why) ? t.rollout.why : down}
+                          onClick={() => onRollout(t)}
+                        >
+                          Roll out
+                        </GateButton>
+                        {filled(t.rollout.why) && <div className="muted">{t.rollout.why}</div>}
+                      </>
                     ) : (
                       !filled(t.inUse) && (
                         <GateButton disabled={building} ariaLabel={`Delete ${t.name}`} onClick={() => onDelete(t)}>
@@ -366,7 +369,7 @@ function AutomaticBuilds({
     <section aria-label="Automatic builds">
       <h4>
         Automatic builds{" "}
-        <Info about="automatic builds">Rebuilds every template line weekly. Build now does that at once.</Info>
+        <Info about="automatic builds">Rebuilds every node OS template weekly. Build now does that at once.</Info>
       </h4>
       <dl className="summary">
         <dt>Schedule</dt>
@@ -439,7 +442,8 @@ function AutomaticBuilds({
           }
         >
           <p>
-            Rebuilds every template line with its updates, as the weekly build does. It takes a Proxmox VE node's time.
+            Rebuilds every node OS template with its updates, as the weekly build does. It occupies a Proxmox VE node
+            until it is done.
           </p>
           <ErrorBox message={error} />
         </Dialog>

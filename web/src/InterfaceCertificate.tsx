@@ -348,7 +348,7 @@ function Facts({ c, address }: { c: Certificate; address: ReactNode }): JSX.Elem
         <dd>{c.issuer}</dd>
       </dl>
       <CAStatus c={c} />
-      <details className="detail">
+      <details className="detail fold">
         <summary>Fingerprint and chain</summary>
         <dl className="summary">
           <dt>SHA-256 fingerprint</dt>

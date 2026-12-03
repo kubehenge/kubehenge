@@ -1169,14 +1169,11 @@ button.go {
   .runs-now-text {
     max-inline-size: 20ch;
   }
-
-  .topbar .version {
-    display: none;
-  }
 }
 
 @media (width < 1300px) {
-  .runs-now {
+  .runs-now,
+  .topbar .version {
     display: none;
   }
 }
@@ -1836,8 +1833,24 @@ h4.subsection {
 }
 
 /* Forms and fact lists keep one measure on every Administration page. Only a table takes the page's width. */
-.admin-view > :not(dialog, .wide) {
+.admin-view > :not(dialog) {
+  inline-size: 100%;
   max-inline-size: 1100px;
+  margin-inline: auto;
+}
+
+/* One box width for every value in a form: none is longer than a name or an address needs. */
+.admin-view .field-control > :is(input:not([type="checkbox"], [type="radio"]), select) {
+  max-inline-size: 36ch;
+}
+
+.admin-view .field-control > textarea {
+  max-inline-size: 60ch;
+}
+
+/* The wrapper of a screen reader's text is the page's anchor, so it never adds height. */
+.admin-view {
+  position: relative;
 }
 
 .dialog[open] {
@@ -3420,13 +3433,39 @@ details.detail > summary {
 
   margin-inline-start: 8px;
 
-  font-size: 12.5px;
-  color: var(--dim);
-  text-decoration: underline dotted;
+  font-size: 13px;
+  color: var(--text);
 }
 
-details.settings-fold > summary {
+details.detail > summary::before {
+  content: "▸";
+
+  display: inline-block;
+
+  margin-inline-end: 6px;
+
+  color: var(--dim);
+
+  transition: none;
+}
+
+details.detail[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+details.settings-fold > summary,
+details.fold > summary {
   margin-inline-start: 0;
+}
+
+/* A fold that holds a fact list is a block of its own, with room under its summary. */
+details.fold {
+  display: block;
+  margin-block-start: 12px;
+}
+
+details.detail > dl {
+  margin-block-start: 10px;
 }
 
 .upgrading-panel .detail-text {
@@ -4929,6 +4968,7 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 }
 
 .settings-fold {
+  display: block;
   margin-block-start: 12px;
 }
 

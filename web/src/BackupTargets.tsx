@@ -262,6 +262,7 @@ export function BackupTargets({
             <button type="button" disabled={!complete} onClick={add}>
               Add target
             </button>
+            {!complete && <span className="action-reason">Enter a name and a bucket</span>}
             <button type="button" onClick={() => setDraft(undefined)}>
               Discard
             </button>

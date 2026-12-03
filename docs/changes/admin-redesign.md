@@ -17,3 +17,11 @@
 - **Notifications:** targets are listed once set and added from one Add target list with a type select.
 - **Dialogs:** the state passphrase and deleting a credential are edited in place.
 - **API tokens:** an Administration tab for administrators. Other users keep the link in the account menu.
+- Administration pages share one centred width, and a form's boxes keep one readable length on every screen.
+- The version stays in the top bar from 1300 px wide.
+- The Templates page opens with Build template, and a blocked Roll out or Unpin shows its reason beside the button.
+- A list of backup targets or identity providers shows Apply only once it has changed. Adding a target says what is missing.
+- Apply again names the Proxmox VE node that is not reachable, as the edit form does, and that form shows only the cure under the node.
+- The two S3 keys on Backups are named apart, and the set-up dialog's fields carry their units in the label.
+- The demo says it once beside the admin credential downloads.
+- Disclosures such as All settings and Fingerprint and chain show a marker.

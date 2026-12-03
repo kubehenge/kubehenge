@@ -51,6 +51,7 @@ import {
   type Family,
   type FamilyChoice,
 } from "./network";
+import { unreachable, useProxmoxNodes } from "./offline-nodes";
 import { OIDCProviders, cleanProviders, oidcProblems } from "./OIDCProviders";
 import { certificateBundleProblem, sentence } from "./pem";
 import { nodeFault, nodeNote } from "./Placement";
@@ -1849,6 +1850,9 @@ function ManagedSummary({
   const applyBlock = blockOf(status.blocked, "apply");
   const applyWhy = applyBlock?.why;
   const groups = summaryGroups(s, undefined);
+  const cut = (useProxmoxNodes() ?? []).filter((n) => s.nodes.includes(n.node) && unreachable(n));
+  const nodeWhy = cut.length === 0 ? undefined : `${cut.map((n) => n.node).join(", ")} not reachable`;
+  const againWhy = applyWhy ?? nodeWhy;
   return (
     <section className="panel">
       <div className="box">
@@ -1863,6 +1867,8 @@ function ManagedSummary({
                 <dd>Kubehenge {status.upgrade.applied}</dd>
               </>
             )}
+            <dt>Nodes</dt>
+            <dd>{s.nodes.join(", ")}</dd>
             <dt>API address</dt>
             <dd>{s.apiAddress}</dd>
             <dt>Cluster storages</dt>
@@ -1872,13 +1878,13 @@ function ManagedSummary({
             <GateButton type="button" reason={applyWhy} onClick={onEdit}>
               Edit
             </GateButton>
-            <GateButton type="button" reason={applyWhy} onClick={() => setApplying(true)}>
+            <GateButton type="button" reason={againWhy} onClick={() => setApplying(true)}>
               Apply again…
             </GateButton>
-            <Reason block={applyBlock} />
+            <Reason block={applyBlock ?? (nodeWhy === undefined ? undefined : { why: nodeWhy })} />
           </div>
         </div>
-        <details className="detail settings-fold">
+        <details className="detail settings-fold fold">
           <summary>All settings</summary>
           <SummaryGroups groups={groups} />
         </details>
@@ -3520,6 +3526,9 @@ const withoutSiteCAFaults = (findings: SetupFindings | undefined): SetupFindings
 // firstSentence is a reason up to its first full stop, so the line beside Apply never ends mid-sentence.
 const firstSentence = (text: string): string => /^.*?[.!?](?=\s+[A-Z0-9]|$)/su.exec(text)?.[0] ?? text;
 
+// nodeCure is a node fault without its first sentence, which the line beside Apply already says.
+const nodeCure = (text: string): string => text.slice(firstSentence(text).length).trim() || text;
+
 // The stepped setup keeps the Site CA's faults in the list, since its field sits on another step.
 const reviewFindings = (
   reviewing: boolean,
@@ -4121,11 +4130,11 @@ function setupFields({
                   onChange={(e) => toggle("nodes", n.node, e.target.checked)}
                 />{" "}
                 {n.node}
-                {!n.online && <span className="muted">{nodeNote(n)}</span>}
+                {!n.online && more.nodeFaults[n.node] === undefined && <span className="muted">{nodeNote(n)}</span>}
               </label>
               {more.nodeFaults[n.node] !== undefined && (
                 <p className="field-error" role="alert">
-                  <Said text={more.nodeFaults[n.node] ?? ""} />
+                  <Said text={nodeCure(more.nodeFaults[n.node] ?? "")} />
                 </p>
               )}
             </Fragment>

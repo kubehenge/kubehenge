@@ -191,7 +191,7 @@ export function OIDCProviders({
               {i === 0 && value.length > 1 ? ", for Headlamp and kubectl" : ""}
             </legend>
             <fieldset className="bare" disabled={fixed}>
-              <Field label="Issuer URL" hint="Exactly as in the tokens' iss claim" error={error("issuerURL")}>
+              <Field label="Issuer URL" error={error("issuerURL")}>
                 {(id) => (
                   <input
                     id={id}
@@ -206,7 +206,7 @@ export function OIDCProviders({
                   />
                 )}
               </Field>
-              <Field label="Client ID" hint="A public client with PKCE" error={error("clientID")}>
+              <Field label="Client ID" error={error("clientID")}>
                 {(id) => <input id={id} value={x.clientID} onChange={(e) => update(i, { clientID: e.target.value })} />}
               </Field>
               <Field label="User name claim">
@@ -218,7 +218,7 @@ export function OIDCProviders({
                   />
                 )}
               </Field>
-              <Field label="User name prefix" hint="Empty: no prefix" error={error("usernamePrefix")}>
+              <Field label="User name prefix" error={error("usernamePrefix")}>
                 {(id) => (
                   <input
                     id={id}
@@ -236,7 +236,7 @@ export function OIDCProviders({
                   />
                 )}
               </Field>
-              <Field label="Groups prefix" hint="Empty: no prefix" error={error("groupsPrefix")}>
+              <Field label="Groups prefix" error={error("groupsPrefix")}>
                 {(id) => (
                   <input
                     id={id}

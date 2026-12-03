@@ -39,19 +39,19 @@ function ListSection({
   let why = block;
   if (problem !== undefined) {
     why = { why: problem };
-  } else if (unchanged) {
-    why = { why: "Nothing has changed yet." };
   }
   return (
     <div className="box" id={id}>
       <h3>{title}</h3>
       {children}
-      <div className="actions">
-        <GateButton type="button" className="primary" reason={why?.why} onClick={() => setApplying(true)}>
-          Apply
-        </GateButton>
-        <Reason block={why} />
-      </div>
+      {!unchanged && (
+        <div className="actions">
+          <GateButton type="button" className="primary" reason={why?.why} onClick={() => setApplying(true)}>
+            Apply
+          </GateButton>
+          <Reason block={why} />
+        </div>
+      )}
       {applying && (
         <ApplyDialog
           title={`Apply ${title.toLowerCase()}`}
