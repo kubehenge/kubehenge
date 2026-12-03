@@ -38,21 +38,30 @@ const verdictStates = {
 } as const;
 
 /** healthVerdict shows the server's verdict, the one the CLI prints too. */
-export function healthVerdict(h: ManagementHealth): { state: "ok" | "warning" | "error"; text: string } {
+export function healthVerdict(h: ManagementHealth): {
+  state: "ok" | "warning" | "error";
+  text: string;
+} {
   return { state: verdictStates[h.verdict], text: h.verdict };
 }
 
 // tokenFix is the cure for each way a token fails. Only a refused token is made again. A privilege is
 // granted in Proxmox VE, and the CA comes from any of its nodes.
 const tokenFix: Record<string, Pick<Problem, "remedy" | "command" | "acts">> = {
-  Refused: { remedy: "Create the token again in Proxmox VE, then give it to Kubehenge.", acts: true },
+  Refused: {
+    remedy: "Create the token again in Proxmox VE, then give it to Kubehenge.",
+    acts: true,
+  },
   Privileges: {
     remedy:
       "In Proxmox VE, grant the token's user the privilege under Datacenter, Permissions. Or apply the management cluster again.",
     acts: true,
   },
   Certificate: caFix,
-  Unreachable: { remedy: "Check that the Proxmox VE API answers from the management cluster's nodes.", acts: true },
+  Unreachable: {
+    remedy: "Check that the Proxmox VE API answers from the management cluster's nodes.",
+    acts: true,
+  },
 };
 
 // proxmoxProblems are what is wrong with the controller's access to Proxmox VE.
@@ -167,21 +176,41 @@ function problemsOf(h: ManagementHealth, clusters: readonly Cluster[] | undefine
  * ManagementMark is the management cluster's state in the top bar, a step from its page, so a
  * fault shows on every page and not only on the second tab of Administration.
  */
+interface Verdict {
+  state: "ok" | "warning" | "error" | "progress";
+  text: string;
+}
+
+function useManagementVerdict(run: { phase?: string | undefined } | undefined): Verdict | undefined {
+  const { data: h, error } = usePoll(api.managementHealth, pollIdle, managementKept);
+  if (!h) {
+    return undefined;
+  }
+  // A read that fails says the cluster does not answer, whatever the last answer was.
+  if (run !== undefined) {
+    const [progress] = /\d+ of \d+$/u.exec(run.phase ?? "") ?? [];
+    return {
+      state: "progress",
+      text: progress === undefined ? "Applying" : `Applying ${progress}`,
+    };
+  }
+  return error === undefined ? healthVerdict(h) : { state: "error", text: "Not answering" };
+}
+
+/** ManagementTabState is the management cluster's state beside its tab's name in Administration. */
+export function ManagementTabState(): JSX.Element | null {
+  const verdict = useManagementVerdict(undefined);
+  return verdict === undefined ? null : <Status state={verdict.state} text={verdict.text} />;
+}
+
 export function ManagementMark({
   run,
 }: {
   run?: { phase?: string | undefined; to: string } | undefined;
 }): JSX.Element | null {
-  const { data: h, error } = usePoll(api.managementHealth, pollIdle, managementKept);
-  if (!h) {
+  const verdict = useManagementVerdict(run);
+  if (verdict === undefined) {
     return null;
-  }
-  // A read that fails says the cluster does not answer, whatever the last answer was.
-  let verdict: { state: "ok" | "warning" | "error" | "progress"; text: string } =
-    error === undefined ? healthVerdict(h) : { state: "error", text: "Not answering" };
-  if (run !== undefined) {
-    const [progress] = /\d+ of \d+$/u.exec(run.phase ?? "") ?? [];
-    verdict = { state: "progress", text: progress === undefined ? "Applying" : `Applying ${progress}` };
   }
   const to = run?.to ?? adminPath("management");
   return (

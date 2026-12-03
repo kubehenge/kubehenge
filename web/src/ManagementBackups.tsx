@@ -1,13 +1,19 @@
 import { useState, type JSX } from "react";
 
-import { managementEditPath } from "./admin-views";
 import { api } from "./api";
+import { TargetList, targetsPath } from "./BackupTargetList";
 import { blockOf, GateButton, Reason, reasonOf, Submit } from "./blocked";
 import { SameHostWarning } from "./ManagementHealth";
 import { BackupWarning, RecoverDialog, RecreateDialog } from "./ManagementRecovery";
 import { Link } from "./router";
 import { SharedBackupKey } from "./SharedBackupKey";
-import type { Blocked, EtcdSnapshot, ManagementBackups as Backups, ManagementBackupSettings } from "./types";
+import type {
+  BackupTarget,
+  Blocked,
+  EtcdSnapshot,
+  ManagementBackups as Backups,
+  ManagementBackupSettings,
+} from "./types";
 import {
   dateTime,
   Choice,
@@ -49,7 +55,13 @@ const firstError = (e: EntryErrors): string | undefined => e.every ?? e.keep ?? 
 
 // entryErrors marks each wrong entry on its own field, since Save stays off until all are right.
 function entryErrors(
-  e: { everyHours: number; keep: number; accessKeyID: string; secretAccessKey: string; passphrase: string },
+  e: {
+    everyHours: number;
+    keep: number;
+    accessKeyID: string;
+    secretAccessKey: string;
+    passphrase: string;
+  },
   keysSet: boolean,
 ): EntryErrors {
   const out: EntryErrors = {};
@@ -85,9 +97,12 @@ const recipientLines = (text: string): string[] =>
 // Talos API, so a restore works while the management cluster's API is down.
 export function ManagementBackups({
   blocked,
+  targets,
   sharedKey = false,
 }: {
   blocked?: Blocked | undefined;
+  /** The settings' backup targets, listed here though a change of them is an apply of the settings. */
+  targets?: BackupTarget[] | undefined;
   /** The backup targets have a key shared by all clusters, shown here. */
   sharedKey?: boolean;
 }): JSX.Element {
@@ -163,6 +178,7 @@ export function ManagementBackups({
         <ReadError read={read} />
       </div>
       {b.settings !== undefined && <Snapshots blocked={blocked} />}
+      {targets !== undefined && targets.length > 0 && <TargetList targets={targets} />}
       {sharedKey && <SharedBackupKey />}
       {editing && (
         <SetUpDialog
@@ -257,22 +273,20 @@ function NotSetUp({ backups: b, onSetUp }: { backups: Backups; onSetUp: () => vo
   if (b.targets.length === 0) {
     return (
       <>
-        <p className="muted">Off</p>
+        <Status state="idle" text="Off" />
         <p className="muted">
-          Add a backup target under <Link to={managementEditPath}>Management cluster settings</Link>.
+          Add a backup target under <Link to={targetsPath}>Management cluster settings</Link>.
         </p>
       </>
     );
   }
   return (
-    <>
-      <p className="muted">Off</p>
-      <div className="actions">
-        <button type="button" className="primary" onClick={onSetUp}>
-          Set up
-        </button>
-      </div>
-    </>
+    <div className="state-row">
+      <Status state="idle" text="Off" />
+      <button type="button" className="primary" onClick={onSetUp}>
+        Set up
+      </button>
+    </div>
   );
 }
 
@@ -399,6 +413,70 @@ function Snapshots({ blocked }: { blocked: Blocked | undefined }): JSX.Element {
   );
 }
 
+// KeyFields asks for the S3 key, or says it is stored: the one key every backup of the appliance uses.
+function KeyFields({
+  stored,
+  accessKeyID,
+  secretAccessKey,
+  errors,
+  onID,
+  onSecret,
+  onTouch,
+}: {
+  stored: boolean;
+  accessKeyID: string;
+  secretAccessKey: string;
+  errors: { keyID: string | undefined; secret: string | undefined };
+  onID: (v: string) => void;
+  onSecret: (v: string) => void;
+  onTouch: (k: string) => () => void;
+}): JSX.Element {
+  const [replacing, setReplacing] = useState(false);
+  if (stored && !replacing) {
+    return (
+      <Field label="Access key">
+        {() => (
+          <span className="state-row">
+            <span className="muted">Stored</span>
+            <button type="button" onClick={() => setReplacing(true)}>
+              Replace
+            </button>
+          </span>
+        )}
+      </Field>
+    );
+  }
+  return (
+    <>
+      <Field label="Access key ID" error={errors.keyID}>
+        {(id) => (
+          <input
+            id={id}
+            autoComplete="off"
+            placeholder={stored ? "Stored" : undefined}
+            value={accessKeyID}
+            onChange={(e) => onID(e.target.value)}
+            onBlur={onTouch("keyID")}
+          />
+        )}
+      </Field>
+      <Field label="Secret access key" hint="Takes etcd snapshots only" error={errors.secret}>
+        {(id) => (
+          <input
+            id={id}
+            type="password"
+            autoComplete="off"
+            placeholder={stored ? "Stored" : undefined}
+            value={secretAccessKey}
+            onChange={(e) => onSecret(e.target.value)}
+            onBlur={onTouch("secret")}
+          />
+        )}
+      </Field>
+    </>
+  );
+}
+
 function SetUpDialog({
   backups: b,
   onClose,
@@ -467,7 +545,9 @@ function SetUpDialog({
         </>
       }
     >
-      <Field label="Target">{(id) => <Choice id={id} value={target} options={b.targets} onChoose={setTarget} />}</Field>
+      <Field label="Target" hint={<Link to={targetsPath}>Add target</Link>}>
+        {(id) => <Choice id={id} value={target} options={b.targets} onChoose={setTarget} />}
+      </Field>
       <Field label="Every" hint={`Hours, 1 to ${limits.everyHours}`} error={shown("every")}>
         {(id) => (
           <input
@@ -494,31 +574,15 @@ function SetUpDialog({
           />
         )}
       </Field>
-      <Field label="Access key ID" error={shown("keyID")}>
-        {(id) => (
-          <input
-            id={id}
-            autoComplete="off"
-            placeholder={b.keysStored ? "Stored" : undefined}
-            value={accessKeyID}
-            onChange={(e) => setAccessKeyID(e.target.value)}
-            onBlur={touch("keyID")}
-          />
-        )}
-      </Field>
-      <Field label="Secret access key" hint="Takes etcd snapshots only" error={shown("secret")}>
-        {(id) => (
-          <input
-            id={id}
-            type="password"
-            autoComplete="off"
-            placeholder={b.keysStored ? "Stored" : undefined}
-            value={secretAccessKey}
-            onChange={(e) => setSecretAccessKey(e.target.value)}
-            onBlur={touch("secret")}
-          />
-        )}
-      </Field>
+      <KeyFields
+        stored={b.keysStored}
+        accessKeyID={accessKeyID}
+        secretAccessKey={secretAccessKey}
+        errors={{ keyID: shown("keyID"), secret: shown("secret") }}
+        onID={setAccessKeyID}
+        onSecret={setSecretAccessKey}
+        onTouch={touch}
+      />
       {ask && (
         <Field
           label="State passphrase"

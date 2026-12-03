@@ -1113,7 +1113,12 @@ function DeleteDialog({
 }): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [typed, setTyped] = useState("");
+  const confirmed = typed.trim() === String(t.vmid);
   const remove = async (): Promise<void> => {
+    if (!confirmed) {
+      return;
+    }
     setBusy(true);
     setError(undefined);
     try {
@@ -1136,7 +1141,7 @@ function DeleteDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="danger" disabled={busy}>
+          <button type="submit" className="danger" disabled={busy || !confirmed}>
             Delete
           </button>
         </>
@@ -1145,6 +1150,9 @@ function DeleteDialog({
       <p>
         Deletes VM {t.vmid} on {t.node}. This can&apos;t be undone.
       </p>
+      <Field label={`Type ${t.vmid} to confirm`}>
+        {(id) => <input id={id} autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />}
+      </Field>
       <ErrorBox message={error} />
     </Dialog>
   );

@@ -3048,6 +3048,13 @@ function ManageSections({
   bad: (s: SetupStep) => boolean;
   fields: Record<SetupStep, ReactNode>;
 }): JSX.Element {
+  // A link from another page may name a group inside a section.
+  useEffect(() => {
+    const at = window.location.hash.slice(1);
+    if (at !== "") {
+      document.querySelector(`#${CSS.escape(at)}`)?.scrollIntoView({ block: "start" });
+    }
+  }, []);
   return (
     <div className="setup-body">
       <SectionNav sections={steps.map((s) => ({ id: sectionId(headingId, s), label: s, bad: bad(s) }))} />
@@ -4345,10 +4352,10 @@ function setupFields({
           <HeadlampChoice form={form} set={set} />
           <HeadlampActionsChoice form={form} set={set} />
         </WizardGroup>
-        <WizardGroup title="Identity providers">
+        <WizardGroup title="Identity providers" id="identity-providers">
           <OIDCProviders initial={form.clusterOIDC} showAll={more.attempted} onChange={(v) => set("clusterOIDC", v)} />
         </WizardGroup>
-        <WizardGroup title="Backup targets">
+        <WizardGroup title="Backup targets" id="backup-targets">
           <BackupTargets
             initial={form.backupTargets}
             showAll={more.attempted}

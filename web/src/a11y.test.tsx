@@ -127,7 +127,7 @@ const signedIn: Record<string, Route> = {
   ...nodes,
   "GET /api/session": { body: { user: "root@pam", csrf: "c1", canCreate: true, canTrust: true } },
   "GET /api/setup": { body: { appliance: true, ready: true, allowed: true, backup: true } },
-  "GET /api/appliance/upgrades": { status: 404, body: { error: "upgrades need the appliance" } },
+  "GET /api/appliance/upgrades": { body: { appliance: true, version: "v0.1.0", available: [], steps: [] } },
   "GET /api/clusters": { body: [cluster("web")] },
   "GET /api/fleet/health": { body: [] },
   // The header reads the versions to say whether Upgrade has a target.

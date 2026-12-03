@@ -94,7 +94,8 @@ describe("management cluster backups", () => {
 
     await user.click(await screen.findByRole("button", { name: "Change" }));
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByLabelText("Access key ID")).toHaveAttribute("placeholder", "Stored");
+    expect(within(dialog).queryByLabelText("Access key ID")).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Replace" })).toBeInTheDocument();
     await user.clear(within(dialog).getByLabelText("Keep"));
     await user.type(within(dialog).getByLabelText("Keep"), "10");
     await user.type(within(dialog).getByLabelText("State passphrase"), `${passphrase}{Enter}`);
@@ -168,7 +169,7 @@ describe("management cluster backups", () => {
     render(<ManagementBackups />);
     await expect(screen.findByRole("link", { name: "Management cluster settings" })).resolves.toHaveAttribute(
       "href",
-      "/administration/management/edit",
+      "/administration/management/edit#backup-targets",
     );
     expect(screen.queryByRole("button", { name: "Set up" })).not.toBeInTheDocument();
   });

@@ -63,7 +63,9 @@ describe("a retry under every failed read", () => {
   });
 
   it("offers no retry of the appliance upgrades where Kubehenge runs outside the appliance", async () => {
-    fakeServer({ "GET /api/appliance/upgrades": { status: 404, body: { error: "upgrades need the appliance" } } });
+    fakeServer({
+      "GET /api/appliance/upgrades": { body: { appliance: false, version: "", available: [], steps: [] } },
+    });
     render(<ApplianceUpgrades />);
     await expect(screen.findByText("Not on an appliance")).resolves.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Try now" })).not.toBeInTheDocument();

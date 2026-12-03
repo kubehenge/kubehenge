@@ -8,3 +8,7 @@
 - **Backups:** a disabled Save names the first problem. Buttons that open a form no longer end in dots.
 - **Notifications:** the page lists the events it notifies on.
 - **Activity:** empty lists say so in one line.
+- **Administration tabs:** the Management tab shows the cluster's state, and the Appliance tab is hidden off an appliance. The side rail is compact on these pages.
+- **Backups:** the page lists the backup targets with an Edit targets link that opens them in the settings. A stored key shows Replace instead of empty fields.
+- **Settings:** options that switch something on are switches. A disabled Save names the first field to fill in.
+- **Templates:** deleting a template needs its VM ID typed.

@@ -34,6 +34,20 @@ export function setText(c: StoredCredential): string {
 const refOf = (namespace?: string, name?: string): ClusterRef | undefined =>
   namespace === undefined || name === undefined ? undefined : { namespace, name };
 
+// firstUnfinished is the first field that is empty, or holds no address where one is due.
+const firstUnfinished = (
+  keys: CredentialKey[],
+  values: Record<string, string> | undefined,
+): CredentialKey | undefined =>
+  values &&
+  keys.find(
+    (k) =>
+      !(
+        (k.optional === true && !filled(values[k.key])) ||
+        (filled(values[k.key]) && (k.address !== true || isAddress(values[k.key] ?? "")))
+      ),
+  );
+
 /**
  * CredentialField is the field of one credential. A field whose purpose or cluster changes, as an
  * output's does while its name is typed, is another credential's, so it reads that one at once.
@@ -154,13 +168,8 @@ function StoredCredentialField({
     }
   }, [stored, readError, onRead]);
 
-  const complete =
-    values !== undefined &&
-    keys.every(
-      (k) =>
-        (k.optional === true && !filled(values[k.key])) ||
-        (filled(values[k.key]) && (k.address !== true || isAddress(values[k.key] ?? ""))),
-    );
+  const unfinished = firstUnfinished(keys, values);
+  const complete = values !== undefined && unfinished === undefined;
 
   const run = async (step: () => Promise<StoredCredential>): Promise<void> => {
     setBusy(true);
@@ -246,7 +255,12 @@ function StoredCredentialField({
             >
               Cancel
             </button>
-            <Submit type="button" busy={busy} problem={!complete && "Fill in every field."} onClick={save}>
+            <Submit
+              type="button"
+              busy={busy}
+              problem={unfinished !== undefined && `Fill in ${unfinished.label}.`}
+              onClick={save}
+            >
               Save
             </Submit>
           </div>

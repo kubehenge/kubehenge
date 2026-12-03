@@ -1,9 +1,18 @@
 import { useState, type JSX, type ReactNode } from "react";
 
 /** WizardGroup is a headed section of a step. */
-export function WizardGroup({ title, children }: { title: string; children: ReactNode }): JSX.Element {
+export function WizardGroup({
+  title,
+  id,
+  children,
+}: {
+  title: string;
+  /** The anchor a link from another page lands on. */
+  id?: string;
+  children: ReactNode;
+}): JSX.Element {
   return (
-    <section className="wizard-group" aria-label={title}>
+    <section className="wizard-group" id={id} aria-label={title}>
       <h4>{title}</h4>
       {children}
     </section>
