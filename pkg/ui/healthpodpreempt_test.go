@@ -21,6 +21,8 @@ func TestAPreemptedPodItsControllerReplacesIsNoNews(t *testing.T) {
 		{"preempted with a controller", "Preempting", owner, false},
 		{"preempted without an owner", "Preempting", nil, true},
 		{"preempted with an owner that is no controller", "Preempting", notController, true},
+		{"rejected at admission with a controller", "UnexpectedAdmissionError", owner, false},
+		{"rejected at admission without an owner", "UnexpectedAdmissionError", nil, true},
 		{"evicted with a controller", "Evicted", owner, true},
 	} {
 		p := &corev1.Pod{

@@ -199,8 +199,9 @@ pool_name=$(jq -r '.workerPools[0].name // "md-0"' "${work}/body")
 until_true 1800 "the cluster to run its machines" workers_ready 1
 export KUBEHENGE_E2E_ACTIVITY=created
 # The published release's interface still lists a pod the kubelet turned away at admission, which
-# its Job replaced. Only that one case is allowed, and only here.
-KUBEHENGE_E2E_ATTENTION_OK='Preempting Preempted in order to admit critical pod' interface_checks
+# its Job replaced: preempted for a critical pod, or a critical pod with nothing to preempt. Only
+# those two cases are allowed, and only here, since the new release no longer lists them.
+KUBEHENGE_E2E_ATTENTION_OK='Preempting Preempted in order to admit critical pod|UnexpectedAdmissionError Pod was rejected: Unexpected error while attempting to recover from admission failure: preemption: ' interface_checks
 
 step "upgrade the appliance to ${new} with install.sh --upgrade, under the running management cluster"
 upgrade "${release}"
