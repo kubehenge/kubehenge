@@ -66,7 +66,9 @@ scan_cluster() {
             | [$p + ":" + $c + "/" + .name, (if .lastState.terminated.reason == "OOMKilled" then "oom" else "restart" end),
                 "restarted, last exit \(.lastState.terminated.reason // "none") \(.lastState.terminated.exitCode // "") \(.lastState.terminated.message // "")",
                 .restartCount, (.lastState.terminated.finishedAt // "")]),
-          (select(.status.phase == "Pending" or .status.phase == "Failed"
+          # A pod its controller deletes, as in a rollout, may end Failed or not Ready on its way out.
+          (select(.metadata.deletionTimestamp == null or all(.metadata.ownerReferences[]?; .controller != true))
+            | select(.status.phase == "Pending" or .status.phase == "Failed"
                   or (.status.phase == "Running" and any(.status.conditions[]?; .type == "Ready" and .status != "True")))
             | [$p + ":" + $c, "notready", "pod \(.metadata.name) is \(.status.phase) and not Ready", 1, .metadata.creationTimestamp])
         | @tsv' "${scan_one}/pods.json" >> "${scan_dir}/findings" || fail "the pods of ${scan_prefix} are not what the log scan reads"
