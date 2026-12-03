@@ -72,7 +72,7 @@ scan_cluster() {
         | @tsv' "${scan_one}/pods.json" >> "${scan_dir}/findings" || fail "the pods of ${scan_prefix} are not what the log scan reads"
     # shellcheck disable=SC2016 # jq's variables.
     jq -r --arg p "${scan_prefix}" '.items[] | select(.type == "Warning")
-        | [$p + ":" + (.involvedObject.namespace // "-") + "/" + (.involvedObject.kind | ascii_downcase) + "/" + (.involvedObject.name | sub("-[a-z0-9]{5,10}(-[a-z0-9]{5})?$"; "")),
+        | [$p + ":" + (.involvedObject.namespace // "-") + "/" + (.involvedObject.kind // "-" | ascii_downcase) + "/" + (.involvedObject.name // "-" | sub("-[a-z0-9]{5,10}(-[a-z0-9]{5})?$"; "")),
             "event", "\(.reason): \(.message)", (.count // 1), (.firstTimestamp // .eventTime // "")] | @tsv' \
         "${scan_one}/events.json" >> "${scan_dir}/findings" || fail "the events of ${scan_prefix} are not what the log scan reads"
     # The Add-on Provider for Helm's memory as the kubelet reports it, which no limit holds: a run that
