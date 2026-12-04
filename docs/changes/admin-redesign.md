@@ -1,7 +1,7 @@
 ### Changed
 
 - **Administration layout:** every tab keeps forms and facts at one width with the action beside the value. Only tables use the full width.
-- **Management settings:** Edit settings is its own page at `/administration/management/edit`, with a section list and the Apply button always in view. A node that does not answer is named under that node.
+- **Management settings:** Edit settings is its own page at `/administration/management/edit`, with a section list and Apply always in view. A node that does not answer is named under that node.
 - **Management health:** the first fault has a primary Fix button. A reboot blocker shows once instead of on every node.
 - **Templates:** builds are grouped by distribution and node OS, with their state, the clusters using them and one action per row.
 - **Certificates:** the new source is one select with its description beneath.
