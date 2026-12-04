@@ -1439,6 +1439,18 @@ gateway_api_chart_holds() {
         }
     done
 }
+# gateway_api_chart_job: the chart's install Job and the logs of its pods, which tell why a release
+# that is not deployed failed or why its Job never ran.
+gateway_api_chart_job() {
+    printf '\n%s:\n' "helm-install-${gateway_api_chart}"
+    wl -n kube-system get job "helm-install-${gateway_api_chart}" -o yaml 2>&1 || true
+    for job_pod in $(wl -n kube-system get pods -l "job-name=helm-install-${gateway_api_chart}" -o name 2> /dev/null); do
+        printf '\n%s:\n' "${job_pod}"
+        wl -n kube-system logs "${job_pod}" 2>&1 || true
+        printf '\n%s, previous:\n' "${job_pod}"
+        wl -n kube-system logs "${job_pod}" --previous 2>&1 || true
+    done
+}
 gateway_programmed() {
     wl -n kube-system get gateway traefik-gateway -o json 2> /dev/null |
         jq -e --arg ip "${endpoint}" 'any(.status.conditions[]?; .type == "Programmed" and .status == "True") and any(.status.addresses[]?; .value == $ip)' > /dev/null
@@ -4353,7 +4365,10 @@ if [ "${replaces_machines}" = true ]; then
     # The distribution's own Gateway API chart takes over what its Traefik CRD chart shipped before
     # and brings its own policy, without Kubehenge applying anything beside it.
     if [ -n "${gateway_api_chart}" ]; then
-        until_true 300 "${gateway_api_chart} holds the Gateway API after the upgrade" gateway_api_chart_holds
+        (until_true 300 "${gateway_api_chart} holds the Gateway API after the upgrade" gateway_api_chart_holds) || {
+            gateway_api_chart_job >&2
+            exit 1
+        }
     fi
     until_true 300 "the Gateway API's objects after the upgrade, each held once" gateway_api_held
     until_true 300 "Traefik's Gateway is programmed after the upgrade" gateway_programmed
