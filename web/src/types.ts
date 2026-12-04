@@ -179,6 +179,8 @@ export interface AddonChanges {
 export interface Condition {
   type: string;
   status: string;
+  /** A change under way explains it, so it is no fault. */
+  expected?: boolean;
   reason?: string;
   message?: string;
   since: string;
@@ -334,6 +336,13 @@ export interface HealthVM {
   load?: (number | null)[];
 }
 
+/** A node's memory in use and where the figure comes from. */
+export interface MemoryUse {
+  used: number;
+  max: number;
+  source: string;
+}
+
 export interface HealthNode {
   name: string;
   machine?: string;
@@ -341,6 +350,7 @@ export interface HealthNode {
   pool?: string;
   /** Whether the node was read inside the cluster. The fields up to pods need it. */
   joined: boolean;
+  memoryUse?: MemoryUse;
   ready: boolean;
   /** Not ready for longer than starting or rebooting takes: a fault, not work under way. */
   down?: boolean;
@@ -350,6 +360,8 @@ export interface HealthNode {
   message?: string;
   pressure?: string[];
   unschedulable?: boolean;
+  /** Its machine is being deleted, so its cordon and going down are expected. */
+  leaving?: boolean;
   taints?: string[];
   kubelet?: string;
   /** Millicores the pods on it ask for, of what it offers. */
@@ -456,6 +468,8 @@ export interface FleetHealth {
   attention: Attention[];
   /** How many more there are. */
   more?: number;
+  /** How many warnings and errors there are in all. */
+  problems?: number;
 }
 
 /** A piece of work that runs on its own once started, with how far it is or what went wrong. */
@@ -545,6 +559,7 @@ export interface ClusterHealth {
   volumes: HealthSection<PendingVolume>;
   addons: HealthSection<AddonRelease>;
   pools: HealthSection<PoolState>;
+  clusterConditions: Condition[];
   controlPlane: { kind?: string; conditions: Condition[]; error?: string };
   healthChecks: HealthSection<HealthCheck>;
   events: HealthSection<HealthEvent>;

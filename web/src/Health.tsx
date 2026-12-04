@@ -171,6 +171,9 @@ function etcdNote(h: ClusterHealth): { detail: string; healthy: boolean } | unde
   if (etcd.status === "True") {
     return { detail: "etcd healthy", healthy: true };
   }
+  if (etcd.expected === true) {
+    return { detail: "etcd changing", healthy: true };
+  }
   return { detail: "etcd unhealthy", healthy: false };
 }
 
@@ -186,12 +189,14 @@ function controlPlaneTile(h: ClusterHealth): Tile {
       detail: etcd?.detail,
     };
   }
-  const ready = nodes.filter((n) => n.ready).length;
-  const state = etcd?.healthy === false ? "error" : readyState(ready, nodes.length);
+  const leaving = nodes.filter((n) => n.leaving === true).length;
+  const staying = nodes.filter((n) => n.leaving !== true);
+  const ready = staying.filter((n) => n.ready).length;
+  const state = etcd?.healthy === false ? "error" : readyState(ready, staying.length);
   return {
     section: "nodes",
     label: "Control plane",
-    value: `${ready} of ${nodes.length} ready`,
+    value: `${ready} of ${staying.length} ready${leaving > 0 ? `, ${leaving} leaving` : ""}`,
     state,
     detail: etcd?.detail,
   };
@@ -230,7 +235,9 @@ function pressureTile(h: ClusterHealth): Tile {
   if (joined.length === 0) {
     return { section: "nodes", label: "Node pressure", ...notRead };
   }
-  const pressed = joined.filter((n) => (n.pressure ?? []).length > 0 || n.unschedulable === true);
+  const pressed = joined.filter(
+    (n) => (n.pressure ?? []).length > 0 || (n.unschedulable === true && n.leaving !== true),
+  );
   if (pressed.length === 0) {
     return {
       section: "nodes",
@@ -632,14 +639,15 @@ function CPUCell({ node: n, vm }: { node: HealthNode; vm: HealthVM | undefined }
   );
 }
 
-function MemoryCell({ node: n, vm }: { node: HealthNode; vm: HealthVM | undefined }): JSX.Element {
+function MemoryCell({ node: n }: { node: HealthNode }): JSX.Element {
+  const use = n.memoryUse;
   return (
     <td data-label="Memory">
-      {vm !== undefined && vm.status === "running" && vm.maxMemory > 0 && (
-        <div className="use">
-          <meter className="bar" min={0} max={vm.maxMemory} value={vm.memory} aria-label={`${n.name}'s memory use`} />
+      {use !== undefined && (
+        <div className="use" title={`From ${use.source}`}>
+          <meter className="bar" min={0} max={use.max} value={use.used} aria-label={`${n.name}'s memory use`} />
           <span className="use-figure">
-            {bytes(vm.memory)} of {bytes(vm.maxMemory)}
+            {bytes(use.used)} of {bytes(use.max)}
           </span>
         </div>
       )}
@@ -671,6 +679,9 @@ function nodeStatus(n: HealthNode, inside: boolean): { state: State; text: strin
       text: n.silent === true ? "Not reporting" : "Not ready",
     };
   }
+  if (n.leaving === true) {
+    return { state: (n.pressure ?? []).length === 0 ? "progress" : "warning", text: "Leaving" };
+  }
   if ((n.pressure ?? []).length > 0 || n.unschedulable === true) {
     return { state: "warning", text: "Ready" };
   }
@@ -687,7 +698,15 @@ const pressureText: Record<string, string> = {
 
 // nodeNotes lists what keeps work off a node: its pressures and a cordon.
 function nodeNotes(n: HealthNode): string[] {
-  return [...(n.pressure ?? []).map((p) => pressureText[p] ?? p), ...(n.unschedulable === true ? ["Cordoned"] : [])];
+  const notes = (n.pressure ?? []).map((p) => pressureText[p] ?? p);
+  if (n.leaving === true) {
+    if (!n.joined || !n.ready) {
+      notes.push("Leaving");
+    }
+  } else if (n.unschedulable === true) {
+    notes.push("Cordoned");
+  }
+  return notes;
 }
 
 function NodeRow({
@@ -734,7 +753,7 @@ function NodeRow({
         ))}
       </td>
       <CPUCell node={n} vm={vm} />
-      <MemoryCell node={n} vm={vm} />
+      <MemoryCell node={n} />
       <td data-label="Pods" className="nowrap">
         {n.joined ? n.pods : ""}
       </td>
@@ -1002,7 +1021,7 @@ function ConditionTable({ conditions, empty }: { conditions: Condition[]; empty:
           </tr>
         )}
         {conditions.map((x) => {
-          const attention = abnormal(x.type, x.status);
+          const attention = abnormal(x.type, x.status) && x.expected !== true;
           return (
             <tr key={x.type} className={attention ? "attention" : ""}>
               <td className="nowrap">
@@ -1228,7 +1247,7 @@ export function HealthView({ cluster: c, headlamp }: { cluster: Cluster; headlam
               look.
             </Info>
           </h4>
-          <ConditionTable conditions={c.conditions} empty="No conditions yet" />
+          <ConditionTable conditions={h.clusterConditions} empty="No conditions yet" />
         </div>
       </details>
       {logsOf !== undefined && <LogsDialog cluster={ref} pod={logsOf} onClose={() => setLogsOf(undefined)} />}
