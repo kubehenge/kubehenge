@@ -637,19 +637,39 @@ func eventsSection(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, no
 	s.Error = strings.Join(problems, ", ")
 	ours := clusterObject(c, m)
 	from := now.Add(-eventWindow)
-	merged := eventMerge{}
+	settle := newSettlingNodes(m, wl, now)
+	merged, groups := eventMerge{}, map[string]*settledGroup{}
+	add := func(source string, e *corev1.Event) {
+		last := eventTime(e)
+		if last.Before(from) {
+			return
+		}
+		e = settle.plain(source, e)
+		node, folded := settle.fold(source, e, last)
+		if !folded {
+			merged.add(source, e, from)
+			return
+		}
+		if groups[node.name] == nil {
+			groups[node.name] = &settledGroup{node: node, events: eventMerge{}}
+		}
+		groups[node.name].events.add(source, e, from)
+	}
 	for i := range m.events {
 		if ours(m.events[i].InvolvedObject) {
-			merged.add(sourceManagement, &m.events[i], from)
+			add(sourceManagement, &m.events[i])
 		}
 	}
 	for i := range wl.events {
 		if wl.events[i].Type == corev1.EventTypeWarning {
-			merged.add(sourceWorkload, &wl.events[i], from)
+			add(sourceWorkload, &wl.events[i])
 		}
 	}
 	for _, e := range merged {
 		s.Items = append(s.Items, *e)
+	}
+	for _, g := range groups {
+		s.Items = append(s.Items, g.view())
 	}
 	slices.SortFunc(s.Items, func(x, y eventView) int { return cmp.Or(y.Last.Compare(x.Last), strings.Compare(x.Object, y.Object)) })
 	if len(s.Items) > eventsShown {

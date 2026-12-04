@@ -1,4 +1,4 @@
-import { useState, type JSX } from "react";
+import { Fragment, useState, type JSX } from "react";
 
 import { api } from "./api";
 import { useClusterHealth, pollUnwell } from "./cluster-health";
@@ -1057,12 +1057,53 @@ const sources: { value: Source; label: string }[] = [
   { value: "management", label: "Cluster API" },
 ];
 
+const sourceNames = { workload: "In the cluster", management: "Cluster API", mixed: "" };
+
+const eventKey = (e: HealthEvent): string => `${e.source}/${e.object}/${e.reason}/${e.message}`;
+
+function EventRow({
+  e,
+  nested,
+  open,
+  onToggle,
+}: {
+  e: HealthEvent;
+  nested?: boolean;
+  open?: boolean;
+  onToggle?: (() => void) | undefined;
+}): JSX.Element {
+  const classes = [e.type === "Warning" ? "attention" : "", nested === true ? "nested" : ""].filter(Boolean).join(" ");
+  return (
+    <tr className={classes}>
+      <Since at={e.last} />
+      <td>
+        {e.reason}
+        <div className="hint">{sourceNames[e.source]}</div>
+      </td>
+      <td>{e.object}</td>
+      <td className="message">
+        {onToggle === undefined ? (
+          <Said text={localDates(e.message)} />
+        ) : (
+          <button type="button" className="link" aria-expanded={open} onClick={onToggle}>
+            {e.message}
+          </button>
+        )}
+      </td>
+      <td className={e.count > 1 ? "count" : "count once"}>{e.count}</td>
+    </tr>
+  );
+}
+
 function Events({ events }: { events: HealthSection<HealthEvent> }): JSX.Element | null {
   const [source, setSource] = useState<Source>("");
+  const [open, setOpen] = useState<readonly string[]>([]);
+  const toggle = (key: string): void =>
+    setOpen((was) => (was.includes(key) ? was.filter((k) => k !== key) : [...was, key]));
   if (events.items.length === 0 && !filled(events.error)) {
     return null;
   }
-  const shown = events.items.filter((e) => source === "" || e.source === source);
+  const shown = events.items.filter((e) => source === "" || e.source === source || e.source === "mixed");
   return (
     <div className="box scroll" id={anchor("events")}>
       <div className="section-head">
@@ -1101,23 +1142,17 @@ function Events({ events }: { events: HealthSection<HealthEvent> }): JSX.Element
               </td>
             </tr>
           )}
-          {shown.map((e) => (
-            <tr
-              key={`${e.source}/${e.object}/${e.reason}/${e.message}`}
-              className={e.type === "Warning" ? "attention" : ""}
-            >
-              <Since at={e.last} />
-              <td>
-                {e.reason}
-                <div className="hint">{e.source === "workload" ? "In the cluster" : "Cluster API"}</div>
-              </td>
-              <td>{e.object}</td>
-              <td className="message">
-                <Said text={localDates(e.message)} />
-              </td>
-              <td className={e.count > 1 ? "count" : "count once"}>{e.count}</td>
-            </tr>
-          ))}
+          {shown.map((e) => {
+            const key = eventKey(e);
+            const folded = e.folded ?? [];
+            const isOpen = open.includes(key);
+            return (
+              <Fragment key={key}>
+                <EventRow e={e} open={isOpen} onToggle={folded.length > 0 ? () => toggle(key) : undefined} />
+                {isOpen && folded.map((f) => <EventRow key={eventKey(f)} e={f} nested />)}
+              </Fragment>
+            );
+          })}
         </tbody>
       </table>
     </div>

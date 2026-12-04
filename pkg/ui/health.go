@@ -252,6 +252,8 @@ type eventView struct {
 	Last    time.Time `json:"last"`
 	// Action is what the reporter was doing, as Kubehenge's controller names its runs.
 	Action string `json:"action,omitempty"`
+	// Folded are the events of a node settling that one line stands for, newest first.
+	Folded []eventView `json:"folded,omitempty"`
 }
 
 // The events' sources.
