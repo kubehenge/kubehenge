@@ -2634,6 +2634,7 @@ fieldset.choices .check:has(+ .info-toggle) {
   border-radius: 8px;
 
   color: inherit;
+  text-align: start;
 
   background: var(--surface);
   box-shadow: var(--shadow);
