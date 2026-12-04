@@ -102,6 +102,9 @@ type healthView struct {
 	VMs string `json:"vms,omitempty"`
 	// Logs tells whether the user may read the pods' logs on the page.
 	Logs bool `json:"logs"`
+
+	// unreachable is kept for the verdict that silences recompute.
+	unreachable bool
 }
 
 type attentionView struct {
@@ -122,6 +125,8 @@ type attentionView struct {
 	Docs string `json:"docs,omitempty"`
 	// Command is a command the fix runs, shown apart from the message.
 	Command string `json:"command,omitempty"`
+	// Silenced is set for an item about a silenced cluster or node, which counts for nothing.
+	Silenced *silenceView `json:"silenced,omitempty"`
 }
 
 type podRef struct {
@@ -158,6 +163,8 @@ type nodeView struct {
 	vmName string
 	// Leaving tells its machine is being deleted, so its going down and cordon are expected.
 	Leaving bool `json:"leaving,omitempty"`
+	// Silenced is set while the node's alerts and warnings are silenced.
+	Silenced *silenceView `json:"silenced,omitempty"`
 	// folded tells a rollout's own item already says it is leaving.
 	folded bool
 }
@@ -355,6 +362,7 @@ func (s *Server) clusterHealth(w http.ResponseWriter, r *http.Request, u user) {
 	s.addOfflineNodes(r.Context(), u, access.path, &v)
 	s.addCrowding(r.Context(), u, c, access.path, &v)
 	s.addNodeClocks(r.Context(), u, access.path, &v)
+	readSilences(r.Context(), u.kube, c, s.now()).apply(c, &v)
 	v.Logs = u.namespaces.has(c.Namespace) && access.held.Has(privKubeconfig) && v.Workload == ""
 	writeJSON(w, http.StatusOK, v)
 }
@@ -400,7 +408,8 @@ func assemble(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now tim
 	etcdAttention(c, &a)
 	pausedAttention(c, now, &a)
 	v.Attention = a.sorted()
-	v.Verdict = verdict(c, wl.unreachable(), v.Attention)
+	v.unreachable = wl.unreachable()
+	v.Verdict = verdict(c, v.unreachable, v.Attention)
 	return v
 }
 

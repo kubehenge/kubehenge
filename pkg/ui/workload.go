@@ -24,8 +24,8 @@ type Workload struct {
 	Dynamic dynamic.Interface
 	// Readyz answers the API server's verbose readiness check, with any failed checks.
 	Readyz func(ctx context.Context) (string, error)
-	// Alerts answers what fires in the monitoring add-on's Alertmanager and is neither silenced nor
-	// inhibited, as its API's JSON.
+	// Alerts answers what fires in the monitoring add-on's Alertmanager, silenced alerts included but
+	// not inhibited ones, as its API's JSON.
 	Alerts func(ctx context.Context) ([]byte, error)
 	// Metrics opens the API server's /metrics, for the deprecated APIs in use. It may be nil.
 	Metrics provisioner.MetricsSource
@@ -75,7 +75,7 @@ func connectWorkload(server string, ca []byte, token string) (*Workload, error) 
 		Alerts: func(ctx context.Context) ([]byte, error) {
 			body, err := kube.CoreV1().RESTClient().Get().
 				AbsPath("/api/v1/namespaces", provisioner.MonitoringNamespace, "services", provisioner.AlertmanagerProxyName, "proxy/api/v2/alerts").
-				Param("active", "true").Param("silenced", "false").Param("inhibited", "false").
+				Param("active", "true").Param("silenced", "true").Param("inhibited", "false").
 				DoRaw(ctx)
 			if err != nil {
 				return nil, fmt.Errorf("asking Alertmanager: %w", err)

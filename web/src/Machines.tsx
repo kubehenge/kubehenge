@@ -3,7 +3,7 @@ import { useState, type JSX } from "react";
 import { BootLogDialog } from "./BootLog";
 import { useClusterHealth } from "./cluster-health";
 import { clusterPath } from "./cluster-paths";
-import { MachineActions, MachineAsk } from "./MachineMenu";
+import { MachineActions, MachineAsk, MachineSilence } from "./MachineMenu";
 import { offlineOf, unreachable, unreachableProblem, useProxmoxNodes, useProxmoxNodesRead } from "./offline-nodes";
 import { poolLabel } from "./pool-machine";
 import { Link, useQuery } from "./router";
@@ -21,6 +21,7 @@ import {
   age,
   errorMessage,
   filled,
+  silenceText,
   type Health,
   Toast,
 } from "./ui";
@@ -232,6 +233,16 @@ export function Machines({
                   {age(m.created)}
                 </td>
                 <td className="row-action">
+                  <MachineSilence
+                    cluster={c}
+                    machine={m}
+                    can={can}
+                    why={why}
+                    onDone={() => {
+                      onChanged();
+                      void health.reload();
+                    }}
+                  />
                   <MachineActions
                     machine={m}
                     can={can}
@@ -335,6 +346,7 @@ function MachineStatusCell({
     <td data-label="Status" className="nowrap">
       <Status state={s.state} text={s.text} />
       {node?.unschedulable === true && <div className="hint">Cordoned</div>}
+      {m.silenced !== undefined && <div className="hint silenced">{silenceText(m.silenced)}</div>}
       {node?.down === true && filled(node.message) && (
         <Detail>
           <Said text={node.message} />

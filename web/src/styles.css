@@ -5869,3 +5869,15 @@ fieldset.plain {
   margin: 0;
 }
 /* stylelint-enable no-descending-specificity */
+
+.silenced,
+.problem.silenced .fault-line,
+.silence-line {
+  color: var(--dim);
+}
+
+.silence-line {
+  display: flex;
+  gap: 0.5em;
+  align-items: center;
+}

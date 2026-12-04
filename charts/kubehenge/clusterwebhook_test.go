@@ -23,6 +23,12 @@ type webhookConfiguration struct {
 // clusterWebhook renders the chart and finds the webhook that checks Kubehenge's clusters.
 func clusterWebhook(t *testing.T) webhook {
 	t.Helper()
+	return webhookNamed(t, "clusters.kubehenge.dev")
+}
+
+// webhookNamed renders the chart and finds a validating webhook by name.
+func webhookNamed(t *testing.T, name string) webhook {
+	t.Helper()
 	for _, doc := range controllerDocuments(t) {
 		var c webhookConfiguration
 		if err := yaml.Unmarshal([]byte(doc), &c); err != nil {
@@ -32,12 +38,12 @@ func clusterWebhook(t *testing.T) webhook {
 			continue
 		}
 		for _, w := range c.Webhooks {
-			if w.Name == "clusters.kubehenge.dev" {
+			if w.Name == name {
 				return w
 			}
 		}
 	}
-	t.Fatal("the chart has no clusters.kubehenge.dev webhook")
+	t.Fatalf("the chart has no %s webhook", name)
 	return webhook{}
 }
 

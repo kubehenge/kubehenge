@@ -320,6 +320,10 @@ type clusterView struct {
 	// Blocked are the actions that cannot start now, each with why (clusterBlocks).
 	Blocked  map[string]block `json:"blocked,omitempty"`
 	Machines []machineView    `json:"machines,omitempty"`
+	// Silenced is set while the cluster is silenced as a whole.
+	Silenced *silenceView `json:"silenced,omitempty"`
+	// Changing tells a change run is under way, which a silence may last for.
+	Changing bool `json:"changing,omitempty"`
 	// Hosts are the Proxmox VE nodes the cluster's VMs run on now, for the fleet list.
 	Hosts []string `json:"hosts,omitempty"`
 	// VolumeNodes are the Proxmox VE nodes that hold the cluster's volumes on storage local to each
@@ -457,7 +461,9 @@ type machineView struct {
 	Name string `json:"name"`
 	// Blocked holds the actions on the machine that cannot start now, each with its reason.
 	Blocked map[string]block `json:"blocked,omitempty"`
-	Node    string           `json:"node,omitempty"`
+	// Silenced is set while the machine's node is silenced, by itself or with its cluster.
+	Silenced *silenceView `json:"silenced,omitempty"`
+	Node     string       `json:"node,omitempty"`
 	// ProxmoxNode is the Proxmox VE node its VM runs on, where the user may see the VM.
 	ProxmoxNode string `json:"proxmoxNode,omitempty"`
 	// VM is the state Proxmox VE gives the VM (running, stopped), where the user may see it.
@@ -957,8 +963,11 @@ func (s *Server) getCluster(w http.ResponseWriter, r *http.Request, u user) {
 		reboot:  access.held.Has(privPower) && u.namespaces.has(c.Namespace),
 		talos:   v.Talos != nil,
 	})
+	sil := silencesOf(c, machines.Items, s.now())
+	v.Silenced, v.Changing = sil.cluster, provisioner.ChangeRunning(machines.Items, s.now())
 	for i := range v.Machines {
 		v.Machines[i].Blocked = machineBlocks(c, v.Machines[i].Role, s.now())
+		v.Machines[i].Silenced = sil.machines[v.Machines[i].Name]
 	}
 	slices.SortFunc(v.Machines, func(a, b machineView) int {
 		switch a.Role {

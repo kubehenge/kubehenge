@@ -256,6 +256,7 @@ export interface PodSecurityCheck {
 
 export interface Machine {
   name: string;
+  silenced?: Silence;
   /** What keeps an action on the machine from starting now, by action. */
   blocked?: Blocked;
   node?: string;
@@ -303,8 +304,17 @@ export interface HealthSection<T> {
 
 export type Severity = "error" | "warning" | "progress";
 
+/** A silence on a cluster or node: its end time, or for the change run under way. */
+export interface Silence {
+  until?: string;
+  change?: boolean;
+  auto?: boolean;
+}
+
 export interface Attention {
   severity: Severity;
+  /** Set when the item is about a silenced cluster or node, so it counts for nothing. */
+  silenced?: Silence;
   /** The part of the page with the details. */
   section: string;
   what: string;
@@ -338,6 +348,7 @@ export interface HealthVM {
 
 export interface HealthNode {
   name: string;
+  silenced?: Silence;
   machine?: string;
   role: "control-plane" | "worker";
   pool?: string;
@@ -460,6 +471,7 @@ export interface FleetHealth {
   workload?: string;
   /** The worst few items needing attention, the worst first. */
   attention: Attention[];
+  silenced?: Silence;
   /** How many more there are. */
   more?: number;
 }
@@ -538,6 +550,8 @@ export interface FiringAlert {
   namespace?: string;
   summary?: string;
   since: string;
+  /** Alertmanager holds it back under a silence, whoever made it. */
+  silenced?: boolean;
 }
 
 export interface ClusterHealth {
@@ -607,6 +621,10 @@ export interface Cluster {
   generation: number;
   /** Cluster API has stopped reconciling it: nothing upgrades, renews certificates or replaces machines. */
   paused?: boolean;
+  /** Set while the whole cluster is silenced. */
+  silenced?: Silence;
+  /** A change run is under way, which a silence may last for. */
+  changing?: boolean;
   created: string;
   createdBy?: string;
   autoUpgraded?: string;

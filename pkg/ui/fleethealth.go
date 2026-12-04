@@ -24,6 +24,8 @@ type fleetHealthView struct {
 	Attention []attentionView `json:"attention"`
 	// More counts the items needing attention past those carried.
 	More int `json:"more,omitempty"`
+	// Silenced is set while the whole cluster is silenced.
+	Silenced *silenceView `json:"silenced,omitempty"`
 }
 
 // fleetHealth answers with the verdict and the worst items needing attention of every cluster the
@@ -53,7 +55,10 @@ func (s *Server) fleetHealth(w http.ResponseWriter, r *http.Request, u user) {
 			s.addCrowding(ctx, u, c, pool, &v)
 			s.addNodeClocks(ctx, u, pool, &v)
 		}
+		sil := readSilences(ctx, u.kube, c, s.now())
+		sil.apply(c, &v)
 		out[i] = summed(c, &v)
+		out[i].Silenced = sil.cluster
 	})
 
 	// A cluster whose read the user did not wait for is left out, and shows again once read.
@@ -74,7 +79,7 @@ func (s *Server) fleetHealth(w http.ResponseWriter, r *http.Request, u user) {
 
 // summed is a cluster's health page cut down to what the fleet shows of it.
 func summed(c *clusterv1.Cluster, v *healthView) *fleetHealthView {
-	items := v.Attention
+	items := slices.DeleteFunc(slices.Clone(v.Attention), func(a attentionView) bool { return a.Silenced != nil })
 	more := 0
 	if len(items) > fleetHealthItems {
 		more = len(items) - fleetHealthItems

@@ -3,8 +3,37 @@ import { useState, type JSX } from "react";
 import { api } from "./api";
 import { blockOf, GateButton, Reason } from "./blocked";
 import { poolLabel } from "./pool-machine";
+import { SilenceMenu } from "./silence";
 import type { Block, Cluster, Machine } from "./types";
 import { Dialog, ErrorBox, RowMenu, errorMessage } from "./ui";
+
+/** MachineSilence is a machine row's Silence menu. */
+export function MachineSilence({
+  cluster: c,
+  machine: m,
+  can,
+  why,
+  onDone,
+}: {
+  cluster: Cluster;
+  machine: Machine;
+  can: boolean;
+  why: string | undefined;
+  onDone: () => void;
+}): JSX.Element {
+  return (
+    <SilenceMenu
+      namespace={c.namespace}
+      name={c.name}
+      machine={m.name}
+      silenced={m.silenced}
+      changing={c.changing === true}
+      can={can}
+      why={why}
+      onDone={onDone}
+    />
+  );
+}
 
 const asks: Record<string, (ns: string, name: string, machine: string) => Promise<void>> = {
   Replace: api.replaceMachine,
