@@ -346,6 +346,13 @@ export interface HealthVM {
   load?: (number | null)[];
 }
 
+/** A node's memory in use and where the figure comes from. */
+export interface MemoryUse {
+  used: number;
+  max: number;
+  source: string;
+}
+
 export interface HealthNode {
   name: string;
   silenced?: Silence;
@@ -354,6 +361,7 @@ export interface HealthNode {
   pool?: string;
   /** Whether the node was read inside the cluster. The fields up to pods need it. */
   joined: boolean;
+  memoryUse?: MemoryUse;
   ready: boolean;
   /** Not ready for longer than starting or rebooting takes: a fault, not work under way. */
   down?: boolean;
@@ -474,6 +482,8 @@ export interface FleetHealth {
   silenced?: Silence;
   /** How many more there are. */
   more?: number;
+  /** How many warnings and errors there are in all. */
+  problems?: number;
 }
 
 /** A piece of work that runs on its own once started, with how far it is or what went wrong. */
@@ -565,6 +575,7 @@ export interface ClusterHealth {
   volumes: HealthSection<PendingVolume>;
   addons: HealthSection<AddonRelease>;
   pools: HealthSection<PoolState>;
+  clusterConditions: Condition[];
   controlPlane: { kind?: string; conditions: Condition[]; error?: string };
   healthChecks: HealthSection<HealthCheck>;
   events: HealthSection<HealthEvent>;

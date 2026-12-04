@@ -7,6 +7,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -150,6 +151,63 @@ func TestControlPlaneConditionsOfAChangeAreExpected(t *testing.T) {
 		if want := cond.Type != "Paused"; cond.Expected != want {
 			t.Errorf("%s expected = %t, want %t", cond.Type, cond.Expected, want)
 		}
+	}
+}
+
+func TestClusterConditionsOfAChangeAreExpected(t *testing.T) {
+	t.Parallel()
+	conditions := func(extra ...metav1.Condition) *clusterv1.Cluster {
+		c := &clusterv1.Cluster{}
+		c.Status.Conditions = append([]metav1.Condition{{Type: "RollingOut", Status: metav1.ConditionTrue}, {Type: "ScalingDown", Status: metav1.ConditionTrue}}, extra...)
+		return c
+	}
+	machines := []clusterv1.Machine{rolloutMachine("a", metav1.ConditionTrue), deletedMachine("b", metav1.ConditionFalse)}
+	m, err := controlPlaneRead(machines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	notReady := metav1.Condition{Type: "ControlPlaneMachinesReady", Status: metav1.ConditionFalse}
+	outdated := metav1.Condition{Type: "ControlPlaneMachinesUpToDate", Status: metav1.ConditionFalse}
+	available := metav1.Condition{Type: "Available", Status: metav1.ConditionFalse}
+	for _, cond := range clusterConditions(conditions(notReady, outdated, available), m, rolloutNow) {
+		if want := cond.Type != "Available"; cond.Expected != want {
+			t.Errorf("%s expected = %t, want %t", cond.Type, cond.Expected, want)
+		}
+	}
+	quiet, err := controlPlaneRead([]clusterv1.Machine{rolloutMachine("a", metav1.ConditionTrue)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cond := range clusterConditions(&clusterv1.Cluster{Status: clusterv1.ClusterStatus{Conditions: []metav1.Condition{notReady, outdated}}}, quiet, rolloutNow) {
+		if cond.Expected {
+			t.Errorf("%s is expected with no change under way", cond.Type)
+		}
+	}
+}
+
+func TestMemoryBarSource(t *testing.T) {
+	t.Parallel()
+	const gib = int64(1) << 30
+	vm := &vmView{Status: "running", Memory: 8 * gib * 95 / 100, MaxMem: 8 * gib}
+	used := nodeMemoryUsed([]byte(`{"items":[{"metadata":{"name":"a"},"usage":{"cpu":"90m","memory":"2Gi"}}]}`))
+	node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "a"}}
+	node.Status.Capacity = corev1.ResourceList{corev1.ResourceMemory: *resource.NewQuantity(8*gib, resource.BinarySI)}
+
+	var joined nodeView
+	fillNode(&joined, node, podSums{}, used)
+	if got := memoryOf(joined.MemoryUse, vm); got == nil || got.Used != 2*gib || got.Max != 8*gib || got.Source != memoryFromCluster {
+		t.Errorf("a node with metrics shows %+v, want 2 of 8 GiB from the cluster", got)
+	}
+	var unmetered nodeView
+	fillNode(&unmetered, node, podSums{}, nil)
+	if got := memoryOf(unmetered.MemoryUse, vm); got == nil || got.Used != vm.Memory || got.Source != memoryFromVM {
+		t.Errorf("a cluster without metrics shows %+v, want the VM's figure", got)
+	}
+	if got := memoryOf(nil, vm); got == nil || got.Source != memoryFromVM {
+		t.Errorf("a node not joined shows %+v, want the VM's figure", got)
+	}
+	if got := memoryOf(nil, &vmView{Status: "stopped", MaxMem: gib}); got != nil {
+		t.Errorf("a stopped VM shows %+v, want no bar", got)
 	}
 }
 

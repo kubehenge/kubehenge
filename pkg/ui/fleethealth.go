@@ -26,6 +26,8 @@ type fleetHealthView struct {
 	More int `json:"more,omitempty"`
 	// Silenced is set while the whole cluster is silenced.
 	Silenced *silenceView `json:"silenced,omitempty"`
+	// Problems counts all the warnings and errors, which the tab's badge shows. Progress is no problem.
+	Problems int `json:"problems,omitempty"`
 }
 
 // fleetHealth answers with the verdict and the worst items needing attention of every cluster the
@@ -80,6 +82,12 @@ func (s *Server) fleetHealth(w http.ResponseWriter, r *http.Request, u user) {
 // summed is a cluster's health page cut down to what the fleet shows of it.
 func summed(c *clusterv1.Cluster, v *healthView) *fleetHealthView {
 	items := slices.DeleteFunc(slices.Clone(v.Attention), func(a attentionView) bool { return a.Silenced != nil })
+	problems := 0
+	for i := range items {
+		if items[i].Severity != severityProgress {
+			problems++
+		}
+	}
 	more := 0
 	if len(items) > fleetHealthItems {
 		more = len(items) - fleetHealthItems
@@ -93,6 +101,7 @@ func summed(c *clusterv1.Cluster, v *healthView) *fleetHealthView {
 		Workload:  v.Workload,
 		Attention: slices.Clone(items),
 		More:      more,
+		Problems:  problems,
 	}
 }
 

@@ -128,7 +128,7 @@ describe("the fleet", () => {
     expect(standing({ ...base, workers: { ...steady, upToDate: 1 } })).toMatchObject({
       group: "running",
       state: "progress",
-      reason: "Workers: 1 of 2 updated",
+      reason: "Workers: 1 of 2 replaced",
       verdict: "Updating",
     });
     expect(
@@ -973,6 +973,7 @@ describe("the console", () => {
             { severity: "progress", section: "addons", what: "Add-on x installing" },
           ],
           more: 1,
+          problems: 2,
         },
       ],
     };
