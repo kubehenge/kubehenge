@@ -481,6 +481,9 @@ case "${test}" in
             workloadDatastores: ["local"], workloadBridges: ["vmbr0"],
             registryMirrors: {"ghcr.io": ["http://172.21.99.3:5000"]}
         }' > "${work}/appliance-settings.json"
+        # The cluster's nodes give memory back only under pressure, down to rke2-machines's floors:
+        # at full size, its two workers and the management node do not fit the runner.
+        printf 'e2e-upgrade-md-* 1536\ne2e-upgrade-* 3312\n' > "${KUBEHENGE_E2E_BALLOON_FILE}"
         pve=kubehenge-e2e-pve
         docker exec "${pve}" sh -c 'rm -rf /root/kubehenge && mkdir -p /root/kubehenge/test /root/kubehenge/scripts'
         docker cp "${repo}/test/e2e" "${pve}:/root/kubehenge/test/e2e"
