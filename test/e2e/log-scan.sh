@@ -10,8 +10,9 @@
 #
 # A getter prints what a GET of the Kubernetes API path it is given answers: kubectl get --raw on
 # the runner, management_get in the appliance's lanes. KUBEHENGE_E2E_LOG_SCAN is fail or warn
-# (default warn: the findings are shown and the run goes on). The whole scan goes to
-# KUBEHENGE_E2E_SCAN_FILE, which the workflow keeps with the lane's artefacts.
+# (default fail; warn shows the findings and the job summary and the run goes on). The whole scan goes to
+# KUBEHENGE_E2E_SCAN_FILE, which the workflow keeps with the lane's artefacts, and the grouped findings
+# beside it (<scan file without .txt>.grouped) for test/e2e/ci/rescan.sh.
 #
 # Each finding is a line of component, kind, text, count and first occurrence. The allow-list
 # (test/e2e/log-allow.txt) has one entry per line, "lane | component | pattern | reason", where lane
@@ -70,8 +71,10 @@ scan_cluster() {
                 .restartCount, (.lastState.terminated.finishedAt // "")]),
           # A pod its controller deletes, as in a rollout, may end Failed or not Ready on its way out.
           # A pod on a node a rollout removed waits for the pod collector, as DaemonSet pods do.
+          # A pod of a Job still starting, such as a token Job made a moment ago, is not a fault.
           (select(.metadata.deletionTimestamp == null or all(.metadata.ownerReferences[]?; .controller != true))
             | select(.spec.nodeName == null or (.spec.nodeName as $n | $live | index([$n]) != null))
+            | select(.metadata.ownerReferences[0].kind != "Job" or now - ((.metadata.creationTimestamp // "1970-01-01T00:00:00Z") | fromdate) > 60)
             | select(.status.phase == "Pending" or .status.phase == "Failed"
                   or (.status.phase == "Running" and any(.status.conditions[]?; .type == "Ready" and .status != "True")))
             | [$p + ":" + $c, "notready", "pod \(.metadata.name) is \(.status.phase) and not Ready", 1, .metadata.creationTimestamp])
@@ -113,6 +116,47 @@ scan_get_admin() {
     curl -sS --fail --cacert "${work}/management-ca.crt" --cert "${work}/management.crt" --key "${work}/management.key" "${management_api}$1"
 }
 
+# scan_judge <lane> <grouped> <allow-list> <unallowed out>: prints each grouped finding, marked allowed or
+# FINDING, and writes the findings the allow-list does not name to <unallowed out>.
+scan_judge() {
+    scan_dir
+    # The allow-list as lane, component, pattern and reason with tabs between. The pattern may hold a | of
+    # its own, so the reason is what follows the last |.
+    awk -F '|' 'BEGIN { OFS = "\t" } function trim(s) { gsub(/^ +| +$/, "", s); return s }
+        /^ *(#|$)/ { next }
+        { p = $3; for (i = 4; i < NF; i++) p = p "|" $i; print trim($1), trim($2), trim(p), trim($NF) }' "$3" > "${scan_dir}/allow"
+    : > "$4"
+    while IFS="$(printf '\t')" read -r scan_c scan_k scan_t scan_n scan_f; do
+        scan_hit=
+        while IFS="$(printf '\t')" read -r scan_al scan_ac scan_ap scan_ar; do
+            # shellcheck disable=SC2254 # the lane and component are globs.
+            case "$1" in ${scan_al}) ;; *) continue ;; esac
+            # shellcheck disable=SC2254
+            case "${scan_c}" in ${scan_ac}) ;; *) continue ;; esac
+            if printf '%s: %s\n' "${scan_k}" "${scan_t}" | grep -Eq -- "${scan_ap}"; then
+                scan_hit=${scan_ar}
+                break
+            fi
+        done < "${scan_dir}/allow"
+        if [ -n "${scan_hit}" ]; then
+            printf 'allowed (%s): ' "${scan_hit}"
+        else
+            printf 'FINDING: '
+            printf '%s\t%s\t%s\t%s\t%s\n' "${scan_c}" "${scan_k}" "${scan_t}" "${scan_n}" "${scan_f}" >> "$4"
+        fi
+        printf '%s | %s | %s | x%s | first %s\n' "${scan_c}" "${scan_k}" "${scan_t}" "${scan_n}" "${scan_f}"
+    done < "$2"
+}
+
+# scan_summary <lane> <unallowed>: the findings in the job summary, where GitHub gives one.
+scan_summary() {
+    [ -n "${GITHUB_STEP_SUMMARY:-}" ] || return 0
+    {
+        printf '### Log scan findings in %s (advisory, not failing this run)\n\n' "$1"
+        awk -F '\t' -v q='`' '{ printf "- %s%s: %s: %s%s (x%s, first %s)\n", q, $1, $2, $3, q, $4, $5 }' "$2"
+    } >> "${GITHUB_STEP_SUMMARY}"
+}
+
 # scan_report <lane>: groups the findings, marks those the allow-list names, writes the whole scan
 # to KUBEHENGE_E2E_SCAN_FILE and fails (or warns) on the rest.
 scan_report() {
@@ -129,34 +173,10 @@ scan_report() {
         n[key] += $4
         if ($5 != "" && (first[key] == "" || $5 < first[key])) first[key] = $5
     } END { for (i = 1; i <= m; i++) print order[i], n[order[i]], first[order[i]] }' "${scan_dir}/findings" > "${scan_dir}/grouped"
-    # The allow-list as lane, component, pattern and reason with tabs between. The pattern may hold a | of
-    # its own, so the reason is what follows the last |.
-    awk -F '|' 'BEGIN { OFS = "\t" } function trim(s) { gsub(/^ +| +$/, "", s); return s }
-        /^ *(#|$)/ { next }
-        { p = $3; for (i = 4; i < NF; i++) p = p "|" $i; print trim($1), trim($2), trim(p), trim($NF) }' "${scan_allow}" > "${scan_dir}/allow"
-    : > "${scan_dir}/unallowed"
+    cp "${scan_dir}/grouped" "${scan_out%.txt}.grouped"
     {
         printf 'log scan of %s: component, kind, text, count, first occurrence\n' "${scan_lane}"
-        while IFS="$(printf '\t')" read -r scan_c scan_k scan_t scan_n scan_f; do
-            scan_hit=
-            while IFS="$(printf '\t')" read -r scan_al scan_ac scan_ap scan_ar; do
-                # shellcheck disable=SC2254 # the lane and component are globs.
-                case "${scan_lane}" in ${scan_al}) ;; *) continue ;; esac
-                # shellcheck disable=SC2254
-                case "${scan_c}" in ${scan_ac}) ;; *) continue ;; esac
-                if printf '%s: %s\n' "${scan_k}" "${scan_t}" | grep -Eq -- "${scan_ap}"; then
-                    scan_hit=${scan_ar}
-                    break
-                fi
-            done < "${scan_dir}/allow"
-            if [ -n "${scan_hit}" ]; then
-                printf 'allowed (%s): ' "${scan_hit}"
-            else
-                printf 'FINDING: '
-                printf '%s\t%s\t%s\t%s\t%s\n' "${scan_c}" "${scan_k}" "${scan_t}" "${scan_n}" "${scan_f}" >> "${scan_dir}/unallowed"
-            fi
-            printf '%s | %s | %s | x%s | first %s\n' "${scan_c}" "${scan_k}" "${scan_t}" "${scan_n}" "${scan_f}"
-        done < "${scan_dir}/grouped"
+        scan_judge "${scan_lane}" "${scan_dir}/grouped" "${scan_allow}" "${scan_dir}/unallowed"
     } > "${scan_out}"
     # The whole scan, the logs too, for the lane's artefacts.
     for scan_all in "${scan_dir}"/*/all.log; do
@@ -168,9 +188,10 @@ scan_report() {
         scan_count=$(wc -l < "${scan_dir}/unallowed")
         printf '%s findings in the logs of %s that the allow-list does not name:\n' "${scan_count}" "${scan_lane}" >&2
         awk -F '\t' '{ printf "  %s: %s: %s (x%s, first %s)\n", $1, $2, $3, $4, $5 }' "${scan_dir}/unallowed" >&2
-        if [ "${KUBEHENGE_E2E_LOG_SCAN:-warn}" = fail ]; then
+        if [ "${KUBEHENGE_E2E_LOG_SCAN:-fail}" = fail ]; then
             fail "the logs of ${scan_lane} hold ${scan_count} findings not in test/e2e/log-allow.txt, listed above (the whole scan: ${scan_out})"
         fi
         printf 'WARNING: the log scan only warns (KUBEHENGE_E2E_LOG_SCAN=warn), so the lane goes on\n' >&2
+        scan_summary "${scan_lane}" "${scan_dir}/unallowed"
     fi
 }
