@@ -178,6 +178,26 @@ const degraded: ClusterHealth = {
         count: 1,
         last: minutesAgo(40),
       },
+      {
+        source: "mixed",
+        type: "Normal",
+        reason: "Start-up",
+        message: "23 start-up events, settled",
+        object: "Node web-md-0-b",
+        count: 23,
+        last: minutesAgo(9),
+        folded: [
+          {
+            source: "workload",
+            type: "Warning",
+            reason: "NetworkNotReady",
+            message: "cni plugin not initialized",
+            object: "Node web-md-0-b",
+            count: 23,
+            last: minutesAgo(9),
+          },
+        ],
+      },
     ],
   },
   logs: true,
@@ -829,5 +849,19 @@ describe("health page", () => {
     await user.click(screen.getByRole("button", { name: "Cluster API" }));
     expect(screen.queryByText("Back-off restarting failed container api")).not.toBeInTheDocument();
     expect(screen.getByText("Created machine web-md-0-a")).toBeInTheDocument();
+  });
+
+  it("folds a settling node's events into one line that opens", async () => {
+    fakeServer({ [healthPath]: { body: degraded } });
+    const user = userEvent.setup({ delay: null });
+    render(<HealthView cluster={cluster} />);
+
+    const line = await screen.findByRole("button", { name: "23 start-up events, settled" });
+    expect(line).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("cni plugin not initialized")).not.toBeInTheDocument();
+    await user.click(line);
+    expect(screen.getByText("cni plugin not initialized")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cluster API" }));
+    expect(screen.getByRole("button", { name: "23 start-up events, settled" })).toBeInTheDocument();
   });
 });

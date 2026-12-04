@@ -1,0 +1,191 @@
+package ui
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+)
+
+var settleNow = time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+
+func ago(d time.Duration) metav1.Time { return metav1.NewTime(settleNow.Add(-d)) }
+
+func settleCluster() *clusterv1.Cluster {
+	c := &clusterv1.Cluster{}
+	c.Name, c.Namespace = "dev", "default"
+	c.Spec.ControlPlaneRef.Name = "dev-cp"
+	return c
+}
+
+// settleNode is a node created at born, Ready since ready, or not Ready when ready is zero.
+func settleNode(name string, born, ready time.Duration) corev1.Node {
+	n := corev1.Node{}
+	n.Name, n.CreationTimestamp = name, ago(born)
+	cond := corev1.NodeCondition{Type: corev1.NodeReady, Status: corev1.ConditionFalse, LastTransitionTime: ago(born)}
+	if ready > 0 {
+		cond.Status, cond.LastTransitionTime = corev1.ConditionTrue, ago(ready)
+	}
+	n.Status.Conditions = []corev1.NodeCondition{cond}
+	return n
+}
+
+func settlePod(name, node string, labels map[string]string) corev1.Pod {
+	p := corev1.Pod{}
+	p.Namespace, p.Name, p.Labels, p.Spec.NodeName = "kube-system", name, labels, node
+	return p
+}
+
+func settleEvent(kind, name, reason, message string, last time.Duration, count int32) corev1.Event {
+	e := corev1.Event{Type: corev1.EventTypeWarning, Reason: reason, Message: message, Count: count, LastTimestamp: ago(last)}
+	e.InvolvedObject = corev1.ObjectReference{Kind: kind, Namespace: "kube-system", Name: name}
+	return e
+}
+
+// settleItems are the lines the events section shows, as "object: message".
+func settleItems(m *managementRead, wl *workloadRead) ([]string, section[eventView]) {
+	s := eventsSection(settleCluster(), m, wl, settleNow)
+	lines := make([]string, 0, len(s.Items))
+	for i := range s.Items {
+		lines = append(lines, s.Items[i].Object+": "+s.Items[i].Message)
+	}
+	return lines, s
+}
+
+func TestEventsOfANodeThatStoppedFoldIntoOneLine(t *testing.T) {
+	t.Parallel()
+	nodes := []corev1.Node{settleNode("dev-md-0-x", 10*time.Minute, 8*time.Minute)}
+	pods := []corev1.Pod{settlePod("calico-node-x", "dev-md-0-x", nil)}
+	events := []corev1.Event{
+		settleEvent("Pod", "calico-node-x", "FailedCreatePodSandBox", "plugin type=calico failed (add): stat /var/lib/calico/nodename: no such file", 9*time.Minute, 20),
+		settleEvent("Node", "dev-md-0-x", "NetworkNotReady", "cni plugin not ready", 9*time.Minute, 3),
+	}
+	lines, s := settleItems(&managementRead{}, &workloadRead{nodes: nodes, pods: pods, events: events})
+	if !slices.Equal(lines, []string{"Node dev-md-0-x: 23 start-up events, settled"}) {
+		t.Fatalf("lines = %q", lines)
+	}
+	if got := s.Items[0]; len(got.Folded) != 2 || got.Count != 23 || got.Source != sourceWorkload {
+		t.Errorf("folded = %+v", got)
+	}
+}
+
+func TestEventsStillRepeatingAfterTheNodeSettledStaySeparate(t *testing.T) {
+	t.Parallel()
+	nodes := []corev1.Node{settleNode("dev-md-0-x", 10*time.Minute, 8*time.Minute)}
+	pods := []corev1.Pod{settlePod("calico-node-x", "dev-md-0-x", nil)}
+	events := []corev1.Event{
+		settleEvent("Pod", "calico-node-x", "FailedCreatePodSandBox", "plugin type=calico failed", 1*time.Minute, 90),
+		settleEvent("Node", "dev-md-0-x", "NetworkNotReady", "cni plugin not ready", 9*time.Minute, 3),
+	}
+	lines, _ := settleItems(&managementRead{}, &workloadRead{nodes: nodes, pods: pods, events: events})
+	want := []string{"Pod kube-system/calico-node-x: plugin type=calico failed", "Node dev-md-0-x: 3 start-up events, settled"}
+	if !slices.Equal(lines, want) {
+		t.Errorf("lines = %q, want %q", lines, want)
+	}
+}
+
+func TestAWarningOnAnOldNodeStays(t *testing.T) {
+	t.Parallel()
+	nodes := []corev1.Node{settleNode("dev-cp-old", 72*time.Hour, 72*time.Hour), settleNode("dev-md-0-x", 10*time.Minute, 8*time.Minute)}
+	pods := []corev1.Pod{settlePod("web", "dev-cp-old", nil)}
+	events := []corev1.Event{
+		settleEvent("Pod", "web", "Unhealthy", "Readiness probe failed", 20*time.Minute, 4),
+		settleEvent("Node", "dev-cp-old", "NodeNotReady", "Node dev-cp-old status is now: NodeNotReady", 9*time.Minute, 1),
+	}
+	lines, _ := settleItems(&managementRead{}, &workloadRead{nodes: nodes, pods: pods, events: events})
+	if len(lines) != 2 || strings.Contains(strings.Join(lines, "|"), "start-up") {
+		t.Errorf("lines = %q", lines)
+	}
+}
+
+func TestAStartedNodeStillComingUpFoldsOnlyWhatStopped(t *testing.T) {
+	t.Parallel()
+	nodes := []corev1.Node{settleNode("dev-md-0-x", 4*time.Minute, 0)}
+	events := []corev1.Event{
+		settleEvent("Node", "dev-md-0-x", "NetworkNotReady", "cni plugin not ready", 3*time.Minute, 5),
+		settleEvent("Node", "dev-md-0-x", "InvalidDiskCapacity", "invalid capacity 0 on image filesystem", 10*time.Second, 1),
+	}
+	lines, _ := settleItems(&managementRead{}, &workloadRead{nodes: nodes, events: events})
+	want := []string{"Node kube-system/dev-md-0-x: invalid capacity 0 on image filesystem", "Node dev-md-0-x: 5 start-up events, joining"}
+	if !slices.Equal(lines, want) {
+		t.Errorf("lines = %q, want %q", lines, want)
+	}
+}
+
+func TestEndpointSliceEventsOfADeletedNodeFold(t *testing.T) {
+	t.Parallel()
+	nodes := []corev1.Node{settleNode("dev-cp-old", 72*time.Hour, 72*time.Hour)}
+	gone := settleEvent("Service", "web", "FailedToUpdateEndpointSlices", "Error updating Endpoint Slices: Node dev-md-0-y Not Found", 5*time.Minute, 6)
+	again := settleEvent("Service", "api", "FailedToUpdateEndpointSlices", "Error updating Endpoint Slices: Node dev-md-0-y Not Found", 10*time.Second, 2)
+	lines, _ := settleItems(&managementRead{}, &workloadRead{nodes: nodes, events: []corev1.Event{gone, again}})
+	want := []string{"Service kube-system/api: Error updating Endpoint Slices: Node dev-md-0-y Not Found", "Node dev-md-0-y: 6 events, node removed"}
+	if !slices.Equal(lines, want) {
+		t.Errorf("lines = %q, want %q", lines, want)
+	}
+	// Nodes that could not be read say nothing about which are gone.
+	lines, _ = settleItems(&managementRead{}, &workloadRead{connectErr: errors.New("unreachable"), events: []corev1.Event{gone}})
+	if len(lines) != 1 || strings.Contains(lines[0], "removed") {
+		t.Errorf("unreadable nodes: lines = %q", lines)
+	}
+}
+
+func TestAMachineLeavingFoldsItsStoppedEvents(t *testing.T) {
+	t.Parallel()
+	mc := clusterv1.Machine{}
+	mc.Name, mc.DeletionTimestamp = "dev-md-0-z", &metav1.Time{Time: settleNow.Add(-5 * time.Minute)}
+	mc.Status.NodeRef.Name = "dev-md-0-z"
+	nodes := []corev1.Node{settleNode("dev-md-0-z", 72*time.Hour, 72*time.Hour)}
+	pods := []corev1.Pod{settlePod("web", "dev-md-0-z", nil)}
+	events := []corev1.Event{settleEvent("Pod", "web", "FailedMount", "object not registered", 3*time.Minute, 2)}
+	lines, _ := settleItems(&managementRead{machines: []clusterv1.Machine{mc}}, &workloadRead{nodes: nodes, pods: pods, events: events})
+	if !slices.Equal(lines, []string{"Node dev-md-0-z: 2 events, node leaving"}) {
+		t.Errorf("lines = %q", lines)
+	}
+}
+
+func TestMetricsEventsFoldWithTheNodeOfTheMetricsServer(t *testing.T) {
+	t.Parallel()
+	nodes := []corev1.Node{settleNode("dev-md-0-x", 10*time.Minute, 8*time.Minute)}
+	pods := []corev1.Pod{settlePod("metrics-server-1", "dev-md-0-x", map[string]string{"k8s-app": "metrics-server"})}
+	events := []corev1.Event{settleEvent("HorizontalPodAutoscaler", "web", "FailedGetResourceMetric", "no metrics returned from resource metrics API", 7*time.Minute, 30)}
+	lines, _ := settleItems(&managementRead{}, &workloadRead{nodes: nodes, pods: pods, events: events})
+	if !slices.Equal(lines, []string{"Node dev-md-0-x: 30 start-up events, settled"}) {
+		t.Errorf("lines = %q", lines)
+	}
+	// With the metrics server on an old node, the same warning is a real one.
+	nodes = []corev1.Node{settleNode("dev-cp-old", 72*time.Hour, 72*time.Hour)}
+	pods = []corev1.Pod{settlePod("metrics-server-1", "dev-cp-old", map[string]string{"k8s-app": "metrics-server"})}
+	lines, _ = settleItems(&managementRead{}, &workloadRead{nodes: nodes, pods: pods, events: events})
+	if len(lines) != 1 || strings.Contains(lines[0], "start-up") {
+		t.Errorf("old node: lines = %q", lines)
+	}
+}
+
+func TestClusterAPIEventsReadPlainAndPreflightWaitsFoldWithTheMachine(t *testing.T) {
+	t.Parallel()
+	joining := clusterv1.Machine{}
+	joining.Name, joining.CreationTimestamp = "dev-cp-new", ago(5*time.Minute)
+	other := clusterv1.Machine{}
+	other.Name, other.CreationTimestamp = "dev-cp-new2", ago(72*time.Hour)
+	other.Status.NodeRef.Name = "dev-cp-new2"
+	link := settleEvent("Machine", "dev-cp-new2", nodeRefReason, "dev-cp-new2", 30*time.Minute, 1)
+	link.Type = corev1.EventTypeNormal
+	wait := settleEvent("RKE2ControlPlane", "dev-cp", preflightReason,
+		"Waiting for control plane to pass preflight checks to continue reconciliation: [machine dev-cp-new does not have a node, condition is unknown (Waiting for node to be provisioned)]", 5*time.Second, 25)
+	unrelated := settleEvent("RKE2ControlPlane", "dev-cp", preflightReason, "Waiting for control plane to pass preflight checks: [machine dev-cp-other is not ready]", 5*time.Second, 2)
+	m := &managementRead{machines: []clusterv1.Machine{joining, other}, events: []corev1.Event{link, wait, unrelated}}
+	lines, _ := settleItems(m, &workloadRead{skipped: "not up"})
+	want := []string{
+		"Node dev-cp-new: 25 start-up events, joining",
+		"RKE2ControlPlane dev-cp: Waiting for control plane to pass preflight checks: [machine dev-cp-other is not ready]",
+		"Machine dev-cp-new2: Node linked",
+	}
+	if !slices.Equal(lines, want) {
+		t.Errorf("lines = %q, want %q", lines, want)
+	}
+}
