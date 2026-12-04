@@ -364,7 +364,9 @@ func phaseProblem(p *corev1.Pod, statuses []corev1.ContainerStatus, v *podView, 
 		return failedProblem(p, statuses, v)
 	case corev1.PodRunning:
 		ready := podCondition(p, corev1.PodReady)
-		if ready == nil || ready.Status == corev1.ConditionTrue || now.Sub(ready.LastTransitionTime.Time) < settling {
+		// A pod inside its startup grace is still starting, however long its readiness has been false.
+		young := now.Sub(p.CreationTimestamp.Time) < startupGrace
+		if ready == nil || ready.Status == corev1.ConditionTrue || young || now.Sub(ready.LastTransitionTime.Time) < settling {
 			return false
 		}
 		v.Severity, v.Reason, v.Since = severityWarning, "NotReady", ready.LastTransitionTime.Time

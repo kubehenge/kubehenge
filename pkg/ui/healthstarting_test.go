@@ -30,6 +30,7 @@ func TestAPodStillStartingIsProgress(t *testing.T) {
 		listed bool
 	}{
 		{"running, not ready, a minute old", startingPod(time.Minute, now, corev1.PodRunning, corev1.ConditionFalse), true},
+		{"running, not ready, four minutes old", startingPod(4*time.Minute, now, corev1.PodRunning, corev1.ConditionFalse), true},
 		{"pending, a minute old", startingPod(time.Minute, now, corev1.PodPending, corev1.ConditionFalse), true},
 		{"ready", startingPod(time.Minute, now, corev1.PodRunning, corev1.ConditionTrue), false},
 		{"succeeded", startingPod(time.Minute, now, corev1.PodSucceeded, corev1.ConditionFalse), false},
@@ -57,6 +58,10 @@ func TestAPodPastItsStartupGraceIsJudgedAsBefore(t *testing.T) {
 	v, listed := podProblem(startingPod(6*time.Minute, now, corev1.PodPending, corev1.ConditionFalse), now)
 	if !listed || v.Severity != severityWarning || v.Reason != "Pending" {
 		t.Errorf("pending: %v %s %s", listed, v.Severity, v.Reason)
+	}
+	v, listed = podProblem(startingPod(6*time.Minute, now, corev1.PodRunning, corev1.ConditionFalse), now)
+	if !listed || v.Severity != severityWarning || v.Reason != "NotReady" {
+		t.Errorf("not ready: %v %s %s", listed, v.Severity, v.Reason)
 	}
 }
 
