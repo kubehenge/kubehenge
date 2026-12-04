@@ -182,7 +182,7 @@ rke2_from=$(pinned rke2 "${from}")
 rke2_to=$(pinned rke2 "${to}")
 k3s_from=$(pinned k3s "${from}")
 k3s_to=$(pinned k3s "${to}")
-if [ "${test%-addons-?}" = talos ]; then
+if [ "${test%-addons-?}" = talos ] || [ "${mix_distribution:-}" = talos ]; then
     talos_to=$(sed -n 's/^\(const \)\{0,1\}[[:space:]]*DefaultTalosVersion = "\(v[^"]*\)".*/\2/p' "${repo}/pkg/templates/plan.go")
     [ -n "${talos_to}" ] || {
         echo "pkg/templates/plan.go names no DefaultTalosVersion" >&2
