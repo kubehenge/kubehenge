@@ -13,7 +13,7 @@
 # from its main branch at this commit, each file checked against its SHA-256. security-scan carries kube-bench and the RKE2 and k3s
 # benchmarks together.
 # renovate: datasource=docker depName=docker.io/aquasec/kube-bench
-kube_bench_image=docker.io/aquasec/kube-bench:v0.16.0@sha256:75506f222d1eb6ce2a751a5533bdc0a3b54c898e2e49e7751d0ee22cfb862679
+kube_bench_image=docker.io/aquasec/kube-bench:v0.17.0@sha256:6ec44f70a156bc2b622a421c6848b280bfd514fd28ae198d8e78ea1c943984ea
 kube_bench_commit=e278a5915a982f2756026de6e2f9ca77077ef9f9
 kube_bench_sums='f274224ff57a5aa945fffa673224ac1830f0b10ed1c015fa04810c1f85e15374  config.yaml
 f8beefa9c5392e5c25d03e802294ad1852ac094d3bf3053903dad718f599e3b7  cis-2.0/config.yaml
@@ -124,6 +124,21 @@ spec:
 EOF
 }
 
+# cis_job_done <job>: whether the Job completed. A Job that failed ends the lane at once, with its
+# pods' status and events, instead of leaving the wait to run out.
+cis_job_done() {
+    wl -n e2e-cis get "job/$1" -o json |
+        jq -e 'any(.status.conditions[]?; .type == "Complete" and .status == "True")' > /dev/null && return 0
+    if wl -n e2e-cis get "job/$1" -o json |
+        jq -e 'any(.status.conditions[]?; .type == "Failed" and .status == "True")' > /dev/null; then
+        wl -n e2e-cis get pods -l "job-name=$1" -o wide >&2 || true
+        wl -n e2e-cis describe pods -l "job-name=$1" >&2 || true
+        wl -n e2e-cis get events --sort-by=.lastTimestamp >&2 || true
+        fail "kube-bench's job $1 failed"
+    fi
+    return 1
+}
+
 cis_benchmark() {
     new_namespace wl e2e-cis
     # kube-bench reads the host's processes and files, which only Pod Security's privileged level allows.
@@ -144,10 +159,7 @@ cis_benchmark() {
     wl apply -f "${work}/cis-control-plane.yaml" -f "${work}/cis-worker.yaml"
     exceptions=$(cis_exceptions)
     for job in cis-control-plane cis-worker; do
-        if ! wl -n e2e-cis wait --for=condition=Complete "job/${job}" --timeout=10m; then
-            wl -n e2e-cis logs "job/${job}" >&2
-            fail "kube-bench did not finish on the ${job#cis-}"
-        fi
+        until_true 600 "kube-bench's ${job} job complete" cis_job_done "${job}"
         # kube-bench writes its report as one JSON line, its own log lines beside it.
         wl -n e2e-cis logs "job/${job}" | grep '^{' > "${work}/${job}.json" ||
             fail "kube-bench reported nothing on the ${job#cis-}"

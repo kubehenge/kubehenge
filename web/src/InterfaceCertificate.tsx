@@ -1,7 +1,9 @@
 import { Fragment, useEffect, useId, useRef, useState, type ChangeEvent, type JSX, type ReactNode } from "react";
 
 import { ApiError, api } from "./api";
+import { GateButton } from "./blocked";
 import { daysLeft, runsOutSoon } from "./certificate-expiry";
+import { fetchInstaller } from "./fault-steps";
 import { Acme } from "./InterfaceAcme";
 import type {
   ACMEView,
@@ -11,10 +13,12 @@ import type {
   InterfaceCertificateSource,
 } from "./types";
 import {
+  Copy,
   dateOnly,
   Dialog,
   ErrorBox,
   Field,
+  Info,
   Skeleton,
   Status,
   bytes,
@@ -97,25 +101,6 @@ function Warnings({ c }: { c: Certificate }): JSX.Element | null {
         <p key={l}>{l}</p>
       ))}
     </div>
-  );
-}
-
-/** Copy puts text on the clipboard. */
-function Copy({ text, label }: { text: string; label: string }): JSX.Element {
-  const [copied, setCopied] = useState(false);
-  const copy = async (): Promise<void> => {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-  };
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        void copy();
-      }}
-    >
-      {copied ? "Copied" : label}
-    </button>
   );
 }
 
@@ -380,11 +365,11 @@ interface WayProps {
  * never leaves the node.
  */
 function OnNode(): JSX.Element {
-  const command = "sh install.sh --certificate";
+  const command = `${fetchInstaller} && sh install.sh --certificate`;
   return (
     <>
       <p>
-        Run this in the folder of the installer on the Proxmox VE node that runs the appliance:{" "}
+        On the Proxmox VE node that runs the appliance, download the installer and run it:{" "}
         <code className="said">{command}</code>
       </p>
       <div className="actions">
@@ -498,13 +483,15 @@ function Upload({ way: { waiting, running, locked, run } }: { way: WayProps }): 
       <ErrorBox message={problem ?? error} />
       {names.length > 0 && <p className="muted">Covers: {names.join(", ")}</p>}
       <div className="actions">
-        <button
+        <GateButton
           type="submit"
           className="primary"
-          disabled={waiting || locked || files.length === 0 || problem !== undefined}
+          disabled={waiting || locked || problem !== undefined}
+          reason={files.length === 0 ? "Choose files first" : undefined}
         >
           {running ? "Replacing…" : "Replace"}
-        </button>
+        </GateButton>
+        {files.length === 0 && !waiting && !locked && <span className="action-reason">Choose files first</span>}
       </div>
     </form>
   );
@@ -598,19 +585,39 @@ type WayId = "upload" | "acme" | "cluster-ca" | "appliance-ca" | "self-signed" |
 const acmeRemoved = "The ACME setting and its DNS credentials are removed.";
 
 // The ways to change the certificate. A further way is one more entry here.
-const ways: { id: WayId; label: string; body: (p: WayProps) => JSX.Element }[] = [
-  { id: "upload", label: "Upload files", body: (p) => <Upload way={p} /> },
+const ways: { id: WayId; label: string; info: string; body: (p: WayProps) => JSX.Element }[] = [
+  {
+    id: "upload",
+    label: "Upload files",
+    info: "Use a certificate and key you already have, from your own CA or a public one.",
+    body: (p) => <Upload way={p} />,
+  },
   {
     id: "acme",
     label: "ACME",
+    info: "Gets and renews a certificate from an ACME service, such as Let's Encrypt.",
     body: (p) => (
-      <Acme view={p.acme} name={p.name} waiting={p.waiting} running={p.running} locked={p.locked} run={p.run} />
+      <Acme
+        view={p.acme}
+        name={p.name}
+        waiting={p.waiting}
+        running={p.running}
+        locked={p.locked}
+        inUse={p.source === "acme"}
+        run={p.run}
+      />
     ),
   },
-  { id: "cluster-ca", label: "Proxmox VE CA", body: () => <OnNode /> },
+  {
+    id: "cluster-ca",
+    label: "Proxmox VE CA",
+    info: "Signs with the Proxmox VE cluster's CA, which your browsers may already trust.",
+    body: () => <OnNode />,
+  },
   {
     id: "appliance-ca",
     label: "Appliance CA",
+    info: "Signs with a CA that only this appliance holds. Browsers accept it once they trust that CA.",
     body: (p) => (
       <Confirmed
         way={p}
@@ -629,6 +636,7 @@ const ways: { id: WayId; label: string; body: (p: WayProps) => JSX.Element }[] =
   {
     id: "self-signed",
     label: "Self-signed",
+    info: "The appliance signs its own certificate. Browsers warn until you trust it.",
     body: (p) => (
       <Confirmed
         way={p}
@@ -647,6 +655,7 @@ const ways: { id: WayId; label: string; body: (p: WayProps) => JSX.Element }[] =
   {
     id: "installer",
     label: "Installer certificate",
+    info: "Goes back to the certificate the installer made.",
     body: (p) => (
       <Confirmed
         way={p}
@@ -677,6 +686,7 @@ export function InterfaceCertificate({ onChanged }: { onChanged?: () => void }):
   const [chosenWay, setChosenWay] = useState<WayId>();
   const [running, setRunning] = useState<WayId | "address">();
   const [leftOut, setLeftOut] = useState<string[]>([]);
+  const [changed, setChanged] = useState(false);
   const name = useId();
 
   if (!data) {
@@ -699,6 +709,7 @@ export function InterfaceCertificate({ onChanged }: { onChanged?: () => void }):
       try {
         const { leftOut: left = [], ...view } = await call();
         setLeftOut(left);
+        setChanged(true);
         put(() => view);
         onChanged?.();
         return undefined;
@@ -725,6 +736,9 @@ export function InterfaceCertificate({ onChanged }: { onChanged?: () => void }):
             />
           }
         />
+        {changed && (
+          <output className="muted">Changed. A browser that does not trust the new certificate asks again.</output>
+        )}
         {leftOut.length > 0 && <p className="muted">Left out: {leftOut.join(", ")}</p>}
         <ReadError read={read} />
       </div>
@@ -735,10 +749,19 @@ export function InterfaceCertificate({ onChanged }: { onChanged?: () => void }):
         <fieldset className="choices" disabled={waiting || locked}>
           <legend>New source</legend>
           {ways.map((w) => (
-            <label key={w.id} className="check">
-              <input type="radio" name={name} value={w.id} checked={way === w.id} onChange={() => setChosenWay(w.id)} />{" "}
-              {w.label}
-            </label>
+            <span key={w.id} className="choice">
+              <label className="check">
+                <input
+                  type="radio"
+                  name={name}
+                  value={w.id}
+                  checked={way === w.id}
+                  onChange={() => setChosenWay(w.id)}
+                />{" "}
+                {w.label}
+              </label>
+              <Info about={w.label}>{w.info}</Info>
+            </span>
           ))}
         </fieldset>
         {current?.body({

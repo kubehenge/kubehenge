@@ -87,6 +87,25 @@ export function alertingOf(monitoring: unknown): AlertingForm {
   return a;
 }
 
+const minFromLength = 3;
+const smarthostPattern = /^[^\s:]+:\d{1,5}$/u;
+
+/** emailProblems say what the class would refuse in the email receiver, by field. None while it is off. */
+export function emailProblems(a: AlertingForm): { smarthost?: string; from?: string; to?: string } {
+  const { email } = a;
+  if (!email.on) {
+    return {};
+  }
+  return {
+    ...(smarthostPattern.test(email.smarthost) ? {} : { smarthost: "Enter host:port, such as mail.example.com:587" }),
+    ...(email.from.length >= minFromLength ? {} : { from: "Enter the sender's address" }),
+    ...(list(email.to).length > 0 ? {} : { to: "Enter at least one address" }),
+  };
+}
+
+/** alertingProblem is the first reason the alerting settings cannot be sent, if any. */
+export const alertingProblem = (a: AlertingForm): string | undefined => Object.values(emailProblems(a))[0];
+
 function receivers(a: AlertingForm): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
   if (a.email.on) {
@@ -260,6 +279,7 @@ export function AlertingFields({
   const credential = (purpose: AlertingPurpose): ReactNode =>
     renderCredential(purpose, credentials[purpose].label, [...credentials[purpose].keys]);
   const { email } = value;
+  const problems = emailProblems(value);
   const anySet =
     email.on || value.webhook || value.slack.on || value.teams || value.remoteWrite.on || value.external.on;
   return (
@@ -277,7 +297,7 @@ export function AlertingFields({
         </label>
         {email.on && (
           <>
-            <Field label="Mail server" hint="host:port">
+            <Field label="Mail server" hint="host:port" error={problems.smarthost}>
               {(id) => (
                 <input
                   id={id}
@@ -286,7 +306,7 @@ export function AlertingFields({
                 />
               )}
             </Field>
-            <Field label="From">
+            <Field label="From" error={problems.from}>
               {(id) => (
                 <input
                   id={id}
@@ -295,7 +315,7 @@ export function AlertingFields({
                 />
               )}
             </Field>
-            <Field label="To" hint="Addresses, separated by commas">
+            <Field label="To" hint="Addresses, separated by commas" error={problems.to}>
               {(id) => (
                 <input
                   id={id}

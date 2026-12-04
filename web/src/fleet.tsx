@@ -1,12 +1,16 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 
+import { adminPath } from "./admin-views";
 import { api } from "./api";
+import { GateButton, Reason } from "./blocked";
 import { clusterPath, type View } from "./cluster-paths";
 import { keptCache } from "./kept-state";
 import { useClusterChanges } from "./live";
-import { Link } from "./router";
+import { Link, navigate } from "./router";
+import { hasKeptPlan } from "./staging-context";
 import type { Cluster, FleetHealth, Replicas, RunInfo } from "./types";
 import {
+  age,
   dateTime,
   ReadError,
   Skeleton,
@@ -250,6 +254,7 @@ export function standing(c: Cluster, found?: FleetHealth, now = Date.now()): Sta
   }
   return (
     failure(c) ??
+    templateWait(c) ??
     (c.available ? underWay(c) : comingUp(c, now)) ??
     finding(found) ?? {
       group: "healthy",
@@ -295,6 +300,32 @@ function failure(c: Cluster): Standing | undefined {
   return undefined;
 }
 
+// templateWait is a cluster whose machines wait for a template line the controller builds. Its nodes
+// are fine, so it is no more than waiting, unless the build failed.
+function templateWait(c: Cluster): Standing | undefined {
+  const cond = c.conditions.find((x) => x.type === "TemplateMissing" && x.status === "True");
+  if (cond === undefined) {
+    return undefined;
+  }
+  if (cond.reason === "Failed") {
+    return {
+      group: "needs",
+      state: "warning",
+      reason: "Template build failed",
+      view: "health",
+      verdict: "Template failed",
+    };
+  }
+  const building = cond.reason === "Building";
+  return {
+    group: "running",
+    state: "progress",
+    reason: building ? "Template building" : "Template waits to build",
+    view: "health",
+    verdict: building ? "Building" : "Waiting",
+  };
+}
+
 // comingUp is how far a cluster that is not available yet is, or why it stopped coming up.
 function comingUp(c: Cluster, now: number): Standing {
   if (c.conditions.some((x) => x.type === "TopologyReconciled" && x.reason === "ClusterClassNotReconciled")) {
@@ -310,11 +341,10 @@ function comingUp(c: Cluster, now: number): Standing {
       verdict: "Creating",
     };
   }
-  const why = c.conditions.find((x) => x.type === "Available" && x.status !== "True");
   return {
     group: "needs",
     state: "error",
-    reason: filled(why?.reason) ? `Not available: ${why.reason}` : "Not available",
+    reason: "Not available",
     view: "health",
     verdict: "Not available",
   };
@@ -462,18 +492,77 @@ export function ClusterStatus({
   }
   // Without a fleet, as on a page shown on its own, no health has been read.
   const s = standingIn(cluster, fleet?.health, fleet?.healthRead.error !== undefined);
-  return fleet?.kept === true ? (
-    <span className="status-kept" aria-busy="true">
+  const badge =
+    fleet?.kept === true ? (
+      <span className="status-kept" aria-busy="true">
+        <Status state={s.state} text={s.verdict} />
+      </span>
+    ) : (
       <Status state={s.state} text={s.verdict} />
-    </span>
+    );
+  // A figure that is not current says so beside the state, not only in the rail.
+  return fleet?.stale === true || fleet?.healthRead.stale === true ? (
+    <>
+      {badge}
+      <span className="hint-warning stale-mark" title="Last read failed">
+        Stale
+      </span>
+    </>
   ) : (
-    <Status state={s.state} text={s.verdict} />
+    badge
   );
 }
 
 /** groupLabel names a group: the unknown one says Loading while the health is still being read. */
 export const groupLabel = (g: { group: Group; label: string }, failed: boolean): string =>
   g.group === "unknown" && !failed ? "Loading" : g.label;
+
+const notAnswering = "Management cluster not answering";
+
+/** useNotAnswering is the reason to hold back what starts work on the management cluster, while its read fails. */
+export function useNotAnswering(): string | undefined {
+  return useFleet()?.error === undefined ? undefined : notAnswering;
+}
+
+/** CreateButton opens the create form, or says why it cannot while the management cluster does not answer. */
+export function CreateButton({ refused, title }: { refused: boolean; title: string | undefined }): JSX.Element {
+  const fleet = useFleet();
+  const block = fleet?.error === undefined ? undefined : { why: notAnswering, link: adminPath("management") };
+  return (
+    <>
+      <Reason block={block} />
+      <GateButton
+        className="primary"
+        disabled={refused}
+        reason={block?.why}
+        title={title}
+        onClick={() => navigate("/clusters/new")}
+      >
+        Create cluster
+      </GateButton>
+    </>
+  );
+}
+
+function RailCreate({ refused, onCreate }: { refused: boolean; onCreate: () => void }): JSX.Element {
+  const fleet = useFleet();
+  return (
+    <GateButton
+      className="icon"
+      ariaLabel="Create cluster"
+      title={refused ? "Needs VM.Allocate" : "Create cluster (G N)"}
+      disabled={refused}
+      reason={fleet?.error === undefined ? undefined : notAnswering}
+      onClick={onCreate}
+    >
+      +
+    </GateButton>
+  );
+}
+
+// staleNote is the rail's note on a read that failed, with how old the health it shows is.
+const staleNote = (readAt: string | undefined): string =>
+  readAt === undefined ? "Stale" : `Stale, read ${age(readAt)} ago`;
 
 /** healthReadAt is when the newest health shown was read. */
 export function healthReadAt(health: Map<string, FleetHealth> | undefined): string | undefined {
@@ -525,9 +614,9 @@ function RailRead({ fleet, listed }: { fleet: Fleet; listed: boolean }): JSX.Ele
     return fleet.error === undefined ? (
       <Skeleton rows={4} />
     ) : (
-      <div className="rail-note">
-        <ReadError read={fleet} />
-      </div>
+      <p className="rail-note hint-warning" title={fleet.error}>
+        Not answering
+      </p>
     );
   }
   if (fleet.healthRead.error === undefined) {
@@ -561,25 +650,17 @@ export function FleetRail({
   const stale = (fleet?.stale === true || fleet?.healthRead.stale === true) && list !== undefined;
   const kept = fleet?.kept === true && list !== undefined;
   const failed = fleet?.healthRead.error !== undefined;
+  const readAt = healthReadAt(fleet?.health);
   return (
     <nav className={stale || kept ? "rail rail-stale" : "rail"} aria-label="Clusters" aria-busy={kept}>
       <div className="rail-head">
         <h2>Clusters {list !== undefined && <span className="count">{list.length}</span>}</h2>
-        <button
-          type="button"
-          className="icon"
-          aria-label="New cluster"
-          title={canCreate === false ? "Needs VM.Allocate" : "New cluster (G N)"}
-          disabled={canCreate === false}
-          onClick={onCreate}
-        >
-          +
-        </button>
+        <RailCreate refused={canCreate === false} onCreate={onCreate} />
       </div>
       {fleet !== null && <RailRead fleet={fleet} listed={list !== undefined} />}
       {stale && (
         <p className="rail-note hint-warning" title={fleet.error ?? fleet.healthRead.error}>
-          Stale
+          {staleNote(readAt)}
         </p>
       )}
       {list?.length === 0 && <p className="rail-note">No clusters yet</p>}
@@ -605,8 +686,13 @@ export function FleetRail({
                       current={current?.namespace === c.namespace && current.name === c.name}
                     >
                       <span className={`dot dot-${s.state}`} aria-hidden="true" />
-                      <span className="rail-name">{label(c)}</span>
-                      <span className="rail-why">{s.reason}</span>
+                      <span className="rail-name" title={fleetKey(c)}>
+                        {label(c)}
+                      </span>
+                      <span className="rail-why" title={s.reason}>
+                        {s.reason}
+                      </span>
+                      {hasKeptPlan(c) && <span className="rail-plan">Changes in the plan</span>}
                     </Link>
                   </li>
                 ))}

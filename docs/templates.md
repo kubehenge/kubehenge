@@ -50,16 +50,14 @@ An RKE2 cluster's node OS can run in FIPS mode, as `almalinux-10-fips` or `rocky
 
 Each build checks in its own boot that `/proc/sys/crypto/fips_enabled` reads 1 and that the policy is `FIPS`.
 
-The workload cluster test has run an RKE2 cluster in FIPS mode on `rocky-10-fips` with Canal. The `etcd` part passed. The `machines` part passed through scaling, the upgrade, the paused, expiring and dead workers and the FIPS checks, then failed at the abandoned deletion.
-
-The parts `addons-a`, `addons-b` and `addons-d` have not run in FIPS mode. No cluster has run on `almalinux-10-fips`. FIPS mode stays unsupported until every part passes.
+The workload cluster test runs an RKE2 cluster in FIPS mode with Canal. On `rocky-10-fips` the parts `etcd`, `machines`, `addons-a`, `addons-b` and `addons-d` pass. On `almalinux-10-fips` the `machines` part passes. The other parts have not run there.
 
 | | FIPS mode |
 | --- | --- |
-| AlmaLinux 10 | Template proven: the end-to-end template test builds one and boots a clone in FIPS mode. No cluster tested on it yet. FIPS mode as the family sets it in image mode. No FIPS 140-3 certificate covers the release's modules |
-| Rocky Linux 10 | Template proven: the end-to-end template test builds one and boots a clone in FIPS mode. Clusters unsupported: the RKE2 and Canal run passed the `etcd` part, and the `machines` part failed at its last step (the abandoned deletion). The add-on parts have not run. Built as AlmaLinux 10. No FIPS 140-3 certificate covers the release's modules |
+| AlmaLinux 10 | Template proven: the end-to-end template test builds one and boots a clone in FIPS mode. RKE2 clusters supported, tested with the `machines` part. FIPS mode as the family sets it in image mode. No FIPS 140-3 certificate covers the release's modules |
+| Rocky Linux 10 | Template proven: the end-to-end template test builds one and boots a clone in FIPS mode. RKE2 clusters supported, tested with every part. Built as AlmaLinux 10. No FIPS 140-3 certificate covers the release's modules |
 | openSUSE Leap 16.1 | Not offered |
-| RKE2 | Unsupported until every part of the workload cluster test passes. On Rocky Linux 10 with Canal, every node read `fips_enabled` as 1, and `rke2`, `kubelet` and `containerd` were BoringCrypto builds. RKE2 builds every release with BoringCrypto, a FIPS 140 validated module, so the [release pins](architecture.md#release-pins-for-rke2-and-k3s) stay the same. Canal is the only CNI it builds so. A cluster in FIPS mode is refused Calico and Cilium |
+| RKE2 | Supported on `rocky-10-fips` and `almalinux-10-fips` with Canal. On Rocky Linux 10 with Canal, every node read `fips_enabled` as 1, and `rke2`, `kubelet` and `containerd` were BoringCrypto builds. RKE2 builds every release with BoringCrypto, a FIPS 140 validated module, so the [release pins](architecture.md#release-pins-for-rke2-and-k3s) stay the same. Canal is the only CNI it builds so. A cluster in FIPS mode is refused Calico and Cilium |
 | k3s | Refused: k3s is not built for FIPS mode |
 | kubeadm | Refused: the upstream Kubernetes binaries, containerd and etcd are not built or documented for FIPS mode |
 | Talos | Not offered: Sidero Labs builds Talos for FIPS mode in its Enterprise Image Factory alone |
@@ -98,6 +96,8 @@ An image-mode build takes `bootc-base-imagectl`, which composes the minimal syst
 
 ## Create
 
+Signed in with [`kubehenge login`](clusters.md#from-the-command-line), every `kubehenge template` command goes through the interface, as the Administration page does, with the login's rights and the page's checks. It needs no Proxmox VE token and no `KUBECONFIG`. `create` follows the build the interface runs to its end, and ending the command leaves it running there. Without a login the commands reach Proxmox VE with an API token, as below. That is how the appliance and automation use them. The flags the interface has no counterpart for (`--pool`, `--vm-id-range`, `--keep-on-failure`, several nodes in `--node`, `delete --roll-clusters`) take that way too. `kubehenge logout` goes back to it.
+
 ```sh
 export KUBEHENGE_PROXMOX_URL=https://pve.example.org:8006
 export KUBEHENGE_PROXMOX_TOKEN='root@pam!kubehenge=...'   # or --token-file <file>
@@ -109,11 +109,11 @@ kubehenge template create kubeadm --kubernetes-version v1.36.5 --node pve1
 
 `--node-os` chooses the node OS, `almalinux-10` unless set. For RKE2, `almalinux-10-fips` or `rocky-10-fips` builds it in [FIPS mode](#fips-mode). A Talos template takes none.
 
-A node OS template is built by a VM of its own, which boots the family's cloud image. In image mode the VM composes the node image from the family's packages and checks it with `bootc container lint`. It installs the image onto the template's disk, then boots it once on its own. A transactional node OS installs what a node needs as a new snapshot and reboots into it.
+A node OS template is built by a VM of its own, which boots the family's cloud image. That VM has no network card. The command or the appliance downloads every package, key and image the build needs, checks each against its publisher's signature, checksum or digest, and gives the VM one read-only disk of its own that holds them. In image mode the VM composes the node image from those packages and checks it with `bootc container lint`. It installs the image onto the template's disk, then boots it once on its own. A transactional node OS installs what a node needs as a new snapshot and reboots into it.
 
 A Talos template is baked by the same kind of VM. It runs Sidero's pinned imager and writes the disk the imager makes onto the template's own. That disk is never booted. Baking takes about 2 to 4 minutes.
 
-That VM reaches the package repositories by DHCP on `--bridge`. It can use a static address instead, given with `--build-address`, `--build-gateway` and `--build-dns`. For a Talos template it also reaches `ghcr.io` and `pkg-containers.githubusercontent.com`, where `ghcr.io` redirects its downloads.
+The machine that runs the command, or the appliance, reaches the package repositories and registries, through the proxy given to it. The disk that holds them is written once, straight from the downloads, and removed afterwards, and so is a half-made one if the build fails. An RKE2 template on AlmaLinux needs about 0.4 GiB of free space where the runner works, a kubeadm one about 0.7 GiB. The build checks the room first and refuses with the figure it needs. `--bridge`, `--vlan` and the `--build-*` flags are refused for a build with no network. A Talos template's VM is the exception: it has a network card on `--bridge`, with DHCP or the static address given with `--build-address`, `--build-gateway` and `--build-dns`. It reaches `ghcr.io` and `pkg-containers.githubusercontent.com`, where `ghcr.io` redirects its downloads.
 
 Behind a proxy or TLS inspection, set `HTTPS_PROXY` and `NO_PROXY`, and point `KUBEHENGE_PROXY_CA_FILE` at a PEM file with the root CA you give the appliance. The command adds the copy of the root that Go-based tools such as podman need, as the appliance does.
 
@@ -129,7 +129,7 @@ A failed run removes what it made. `--keep-on-failure` leaves the VM for inspect
 
 Each template carries at most three Proxmox VE tags: `kubehenge`, its line and, for a node OS template, its build. A line names the distribution and node OS, such as `rke2-almalinux-10`, `rke2-almalinux-10-fips` in FIPS mode, `kubeadm-v1.36.5-rocky-10` or `talos-v1.14.5`. Cluster API's Proxmox VE provider selects the one template that carries all of a machine's tags. A tag you add to a template changes nothing, as long as no second template carries the same Kubehenge tags.
 
-The template has no network card, one core and 512 MiB. Each clone gets the network, size and disk its machine asks for. A clone keeps its template's tags. Its notes name its cluster, its role and its pool.
+A template has no network card, one core and 512 MiB. Each clone gets the network, size and disk its machine asks for. A clone keeps its template's tags. Its notes name its cluster, its role and its pool.
 
 ### Builds
 
@@ -143,7 +143,7 @@ Talos templates have no builds. Talos nodes take their updates by upgrading Talo
 
 A build records its kernel and a hash of its packages in the template's notes when it ends. The refresh compares each build with the previous one of its line. An older kernel means the mirror was one sync behind ([where packages come from](#where-packages-come-from)).
 
-Such a build is kept out of the builds clusters move to. The Administration page marks it "Older than the previous build". The controller asks for another build an hour later, up to 3 times. After the third, the build stays out until a newer one arrives. A build from before this check is never older.
+Such a build is kept out of the builds clusters move to. The Administration page marks it "Older kernel". The controller asks for another build an hour later, up to 3 times. After the third, the build stays out until a newer one arrives. A build from before this check is never older.
 
 ### Hardware of clones
 
@@ -177,6 +177,10 @@ Each template records its hardware in its notes, on a line such as `kubehenge-ha
 The Templates view and `kubehenge template list` show the hardware. A template without that line was made before Kubehenge recorded it.
 
 A cluster is placed only on the Proxmox VE nodes whose CPU reaches the level of its templates' CPU type. It is refused when no allowed node does. A model such as `Haswell` counts as the level its CPU needs. `host` and custom models count as none.
+
+### Disk speed
+
+A control plane's etcd needs a disk that syncs its write-ahead log in under 10 ms at the 99th percentile, so local SSD or NVMe storage. Kubehenge raises the `EtcdDiskSlow` warning above 25 ms. See [etcd storage](clusters.md#etcd-storage).
 
 ### Not available yet
 
@@ -256,6 +260,6 @@ kubehenge template delete rke2 --build build-202610110100
 
 Both work in the template pool, `--pool` as for create. `--pool ''` covers every pool. Delete takes every build of a node OS template, `--node-os` as for create, or the one `--build` names.
 
-Delete refuses a build a cluster's machines are cloned from, as the Administration page does. It names the clusters. It reads which clusters those are from the management cluster `KUBECONFIG` points at (`--class-namespace` if Kubehenge is not in `kubehenge-system`).
+Delete refuses a build a cluster's machines are cloned from, as the Administration page does. It names the clusters. Signed in, the interface decides. Without a login it reads which clusters those are from the management cluster `KUBECONFIG` points at (`--class-namespace` if Kubehenge is not in `kubehenge-system`).
 
-`--roll-clusters` deletes such a build anyway, for one found broken. The clusters that run it have their nodes replaced at once, outside their upgrade windows, with clones of the build before it. The last build of a template is never deleted while a cluster runs it.
+A build a cluster does not run yet is moved to by [`kubehenge template rollout`](upgrading.md#rolling-a-build-out-now). `--roll-clusters` deletes such a build anyway, for one found broken. The clusters that run it have their nodes replaced at once, outside their upgrade windows, with clones of the build before it. The last build of a template is never deleted while a cluster runs it.

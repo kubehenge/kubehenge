@@ -122,7 +122,6 @@ describe("a cluster's Proxmox VE HA", () => {
     const sent = openOptions([rke2]);
     const user = userEvent.setup({ delay: null });
     const ha = await screen.findByRole("switch", { name: "Proxmox VE HA" });
-    expect(ha).toBeChecked();
     expect(ha.closest("tr")).toHaveTextContent("On");
     await user.click(ha);
     await applyStaged(user);
@@ -131,7 +130,7 @@ describe("a cluster's Proxmox VE HA", () => {
 
   it("is not shown where an administrator has not enabled it", async () => {
     openOptions([{ ...rke2, annotations: {} }]);
-    await screen.findByRole("rowheader", { name: "Placement" });
+    await screen.findByRole("rowheader", { name: /^Placement/u });
     await expect(screen.findByRole("rowheader", { name: "Proxmox VE HA" }, { timeout: 200 })).rejects.toThrow(
       /Unable to find/u,
     );

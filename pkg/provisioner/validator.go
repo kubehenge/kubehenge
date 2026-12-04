@@ -67,6 +67,9 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	if !c.DeletionTimestamp.IsZero() {
 		return nil, validateDeleting(ctx, old, c, classOf)
 	}
+	if err := validateRolloutRequest(ctx, old, c, classOf); err != nil {
+		return nil, err
+	}
 	// The spec checks read the clock, Proxmox VE and the class, so a cluster can fall short of them
 	// without a change. Annotations, labels and finalizers must still go through: deleting a cluster
 	// starts with an annotation. Pausing or unpausing is no change to check either, and it must work
@@ -86,8 +89,12 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	if rollsOnlyControlPlane(old, c, class) {
 		warnings = append(warnings, SingleControlPlaneRoll)
 	}
+	if RemovesEveryWorker(old, c) {
+		warnings = append(warnings, NoWorkersLeft)
+	}
 	warnings = append(warnings, upgradeWarnings(old, c)...)
-	return warnings, v.check(ctx, old, c, class, r)
+	more, err := v.check(ctx, old, c, class, r)
+	return append(warnings, more...), err
 }
 
 // specWithPaused is spec with its paused field set to paused.
@@ -98,7 +105,8 @@ func specWithPaused(spec *clusterv1.ClusterSpec, paused *bool) clusterv1.Cluster
 }
 
 // check holds a cluster to every rule it can be checked against at admission.
-func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass, r Rancher) error {
+// It returns, as warnings, what it judges without refusing.
+func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass, r Rancher) (admission.Warnings, error) {
 	var errs field.ErrorList
 	topology := field.NewPath("spec", "topology")
 	errs = append(errs, validateTopology(old, c)...)
@@ -111,6 +119,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	errs = append(errs, v.validateFirewall(pveCtx, old, c)...)
 	errs = append(errs, v.validateNodeOS(pveCtx, reads, old, c)...)
 	errs = append(errs, v.validateNUMA(pveCtx, reads, old, c, class)...)
+	warnings := v.Hooks.memoryShort(pveCtx, reads, old, c, class)
 	errs = append(errs, v.validateSettings(pveCtx, reads, old, c, class)...)
 	if err := checkControlPlaneSize(old, c, class); err != nil {
 		errs = append(errs, field.Forbidden(topology, err.Error()))
@@ -160,7 +169,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 		}
 	}
 	errs = append(errs, v.validateGrants(ctx, old, c, class)...)
-	return invalid(c, errs)
+	return warnings, invalid(c, errs)
 }
 
 // invalid is Invalid, not the plain denial a validator's error becomes, so that the interface shows
@@ -237,7 +246,7 @@ func (v *ClusterValidator) validateNodeOS(ctx context.Context, reads *pveReads, 
 // validateSettings holds a cluster's placement, and the settings that say where its VMs and API
 // address are, to the rules the interface holds them to.
 func (v *ClusterValidator) validateSettings(ctx context.Context, reads *pveReads, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) field.ErrorList {
-	errs := validateFixed(old, c)
+	errs := validateFixed(old, c, class)
 	errs = append(errs, v.validatePlacement(ctx, reads, old, c, class)...)
 	errs = append(errs, v.validateAllowedNodes(ctx, reads, old, c)...)
 	return append(errs, v.validateVLAN(ctx, reads, old, c)...)
@@ -249,12 +258,17 @@ func (v *ClusterValidator) validateSettings(ctx context.Context, reads *pveReads
 func (v *ClusterValidator) validatePlacement(ctx context.Context, reads *pveReads, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) field.ErrorList {
 	variables := field.NewPath("spec", "topology", "variables")
 	var errs field.ErrorList
-	if old == nil || variableChanged(old, c, "storage") {
+	if old == nil || variableChanged(old, c, "storage") || variableChanged(old, c, StorageClassesVariable) {
 		if err := checkStorageListed(c, class); err != nil {
 			errs = append(errs, field.Forbidden(variables.Key("storage"), err.Error()))
 		}
 	}
-	if old != nil && !slices.ContainsFunc([]string{"storage", allowedNodesVariable, NodeOSVariable, networkVariable}, func(name string) bool { return variableChanged(old, c, name) }) {
+	if old == nil || variableChanged(old, c, StorageClassesVariable) {
+		if err := checkStorageClasses(c); err != nil {
+			errs = append(errs, field.Forbidden(variables.Key(StorageClassesVariable), err.Error()))
+		}
+	}
+	if old != nil && !slices.ContainsFunc([]string{"storage", StorageClassesVariable, allowedNodesVariable, NodeOSVariable, networkVariable}, func(name string) bool { return variableChanged(old, c, name) }) {
 		return errs
 	}
 	if err := admitOnReadFailure(ctx, v.Hooks.checkPlacement(ctx, reads, c)); err != nil {

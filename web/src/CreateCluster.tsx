@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type JSX } from "react";
+import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 
 import { AddOnsStep, PoliciesStep } from "./AddOnsStep";
 import { api, bridgesOf, dnsOf } from "./api";
+import { blockOf, GateButton, Reason } from "./blocked";
 import { clusterPath } from "./cluster-paths";
 import {
   bridgeMtuProblems,
@@ -23,8 +24,10 @@ import {
   pendingCredentials,
   problems,
   request,
+  rowsByStep,
   steps,
   summary,
+  changedRows,
   variable,
   versionsNodeOS,
   addressesOf,
@@ -33,14 +36,19 @@ import {
   nodesNeeded,
   backupsWait,
   snapshotsWait,
+  keyWaitText,
   snapshotsWaitText,
   withBackupChoices,
   withBridgeNetwork,
   withSiteDefaults,
   withFreeAddresses,
   withClass,
+  chosenNamespace,
   namespaceOf,
+  namespaceProblem,
+  newNamespaceChoice,
   withNamespace,
+  withNewNamespace,
   withRoom,
   withTalosRelease,
   withSiteZone,
@@ -48,26 +56,16 @@ import {
   type Form,
   type Step,
 } from "./create-form";
-import { ConfirmStep, useCreateCheck } from "./CreateCheck";
+import { ConfirmStep, namespaceRefusal, useCreateCheck, useNamespaceCheck } from "./CreateCheck";
 import { GeneralStep, IdentityStep, MachinesStep, NetworkStep, useClassTalos, useFreeAddresses } from "./CreateSteps";
+import { DiscardDialog, useDiscardPrompt } from "./Discard";
 import { useDatacenterFirewall } from "./Firewall";
 import { useFleet } from "./fleet";
 import { offersHA, offersHAGroups, useHARules } from "./Placement";
-import { navigate, useLeaveGuard } from "./router";
+import { navigate, pushQuery, replaceQuery, useQuery } from "./router";
 import { clusterKey, fromCluster, startable, startKeys, withOfferedVersion } from "./start-from";
-import type { Bridge, Cluster, ClusterClass, NodeDNS, PveNode, Storage, Versions } from "./types";
-import {
-  CopiedFrom,
-  Detail,
-  Dialog,
-  ErrorBox,
-  ReadError,
-  errorMessage,
-  filled,
-  siteZoneOf,
-  sole,
-  useOpenAtTop,
-} from "./ui";
+import type { Block, Bridge, Cluster, ClusterClass, CreateRequest, NodeDNS, PveNode, Storage, Versions } from "./types";
+import { CopiedFrom, Detail, ErrorBox, ReadError, errorMessage, filled, siteZoneOf, sole, useOpenAtTop } from "./ui";
 import { record } from "./values";
 
 // customisationRefusal is the server's error where it names the node customisation, which then shows with it.
@@ -82,6 +80,77 @@ const checkRefusal = (
   of: { form: Parameters<typeof request>[0]; cls: Parameters<typeof request>[1] | undefined },
 ): string | undefined =>
   customisationRefusal(error ?? (of.cls ? checked.refusalOf(request(of.form, of.cls)) : undefined));
+
+// enterMovesOn is Enter in a field that takes no Enter of its own: not a button, a checkbox, a text
+// area, a list that is open, or a dialog's field.
+function enterMovesOn(e: KeyboardEvent<HTMLElement>): boolean {
+  const t = e.target;
+  return (
+    e.key === "Enter" &&
+    !e.shiftKey &&
+    t instanceof HTMLInputElement &&
+    !["checkbox", "radio", "button", "submit", "file"].includes(t.type) &&
+    t.getAttribute("role") !== "combobox" &&
+    t.closest("dialog") === null
+  );
+}
+
+const isFormKey = (k: string, f: Form): k is keyof Form => k in f;
+
+const requestOf = (form: Form, cls: ClusterClass | undefined): CreateRequest | undefined =>
+  cls ? request(form, cls) : undefined;
+
+// networkRefusalOf is the refusal of the request as it stands now, on the Network step it was made on.
+function networkRefusalOf(
+  step: Step,
+  refusal: { asked: string; message: string } | undefined,
+  key: string,
+): string | undefined {
+  return step === "Network" && refusal?.asked === key ? refusal.message : undefined;
+}
+
+// goTo shows a step, which the browser's Back returns from.
+const goTo = (s: Step): void => {
+  pushQuery("step", s.toLowerCase());
+};
+
+// shownStep is the step the address names, where every step before it is complete, as the tabs hold
+// to. Otherwise it is the first.
+function shownStep(query: string | null, form: Form, cls: ClusterClass | undefined): Step {
+  const wanted = steps.find((s) => s.toLowerCase() === query) ?? "General";
+  const complete = steps.slice(0, steps.indexOf(wanted)).every((p) => problems(p, form, cls).length === 0);
+  return complete ? wanted : "General";
+}
+
+// confirmRowsOf is the summary Confirm shows, by the step that sets each row, and in each step split
+// into what differs from the defaults and the rest.
+function confirmRowsOf(
+  of: { form: Form; cls: ClusterClass | undefined; touched: ReadonlySet<string> },
+  offered: Parameters<typeof summary>[2],
+): (ReturnType<typeof changedRows> & { step: Step })[] | undefined {
+  const { form, cls, touched } = of;
+  if (cls === undefined) {
+    return undefined;
+  }
+  const defaults = summary(withDefaults(form, cls, touched), cls, offered);
+  return rowsByStep(summary(form, cls, offered)).map((g) => {
+    const { changed, rest } = changedRows(g.rows, defaults);
+    return { step: g.step, changed, rest };
+  });
+}
+
+// withDefaults is the form with the class's own values where the user, or the cluster started from, chose
+// one: what the summary is compared with.
+function withDefaults(form: Form, cls: ClusterClass, touched: ReadonlySet<string>): Form {
+  const fresh = withClass(newForm(), cls, () => false);
+  const base: Form = { ...form };
+  for (const k of new Set<string>([...touched, ...(filled(form.from) ? startKeys : [])])) {
+    if (isFormKey(k, fresh)) {
+      Object.assign(base, { [k]: fresh[k] });
+    }
+  }
+  return base;
+}
 
 // versionsKey is where the versions offered are kept: a distribution's, kubeadm's per node OS.
 const versionsKey = (distribution: string, nodeOS: string | undefined): string =>
@@ -185,21 +254,44 @@ function controlPlanesFor(entered: Form, nodes: PveNode[], kept: boolean): numbe
   return haControlPlanes;
 }
 
+// createBlockOf is what keeps a cluster of the class from being created now.
+// With no class chosen yet, it is the reason every class has, so that the page says so before the first field.
+function createBlockOf(cls: ClusterClass | undefined, all: readonly ClusterClass[]): Block | undefined {
+  if (cls !== undefined) {
+    return blockOf(cls.blocked, "create");
+  }
+  if (all.every((c) => blockOf(c.blocked, "create") !== undefined)) {
+    return blockOf(all[0]?.blocked, "create");
+  }
+  return undefined;
+}
+
+// CreateNotice says before any field why no cluster can be created, and leads to what clears it.
+function CreateNotice({ block }: { block: Block | undefined }): JSX.Element | null {
+  return block === undefined ? null : (
+    <p className="warning">
+      <Reason block={block} />
+    </p>
+  );
+}
+
 // CreateButton is Confirm's primary button. It says so when the cluster waits for memory, or when
 // its disks exceed the free space of storage that may take them.
 function CreateButton({
   blocked,
+  block,
   label,
   onCreate,
 }: {
   blocked: boolean;
+  block: Block | undefined;
   label: string;
   onCreate: () => void;
 }): JSX.Element {
   return (
-    <button type="button" className="primary" disabled={blocked} onClick={onCreate}>
+    <GateButton className="primary" write disabled={blocked} reason={block?.why} onClick={onCreate}>
       {label}
-    </button>
+    </GateButton>
   );
 }
 
@@ -207,52 +299,52 @@ function CreateButton({
 // is, the box starts off, since registering then asks for a Rancher the user may not have, until ticked.
 const registers = (on: boolean, seen: boolean, chosen: boolean): boolean => on && (seen || chosen);
 
-// useDiscardPrompt asks before the page is left while held is set: leaving holds the way on, until
-// the user stays or takes it. finish is called once the cluster exists, which leaves nothing to discard.
-function useDiscardPrompt(held: boolean): { leaving: (() => void) | undefined; stay: () => void; finish: () => void } {
-  const [leaving, setLeaving] = useState<() => void>();
-  const finished = useRef(false);
-  const ask = useCallback((go: () => void): void => {
-    if (finished.current) {
-      go();
-    } else {
-      setLeaving(() => go);
-    }
-  }, []);
-  useLeaveGuard(held, ask);
-  return {
-    leaving,
-    stay: () => setLeaving(undefined),
-    finish: () => {
-      finished.current = true;
-    },
-  };
+type StepState = "current" | "done" | "error" | "todo";
+
+const stepDescription: Record<StepState, string | undefined> = {
+  current: undefined,
+  done: "Done",
+  error: "Needs attention",
+  todo: undefined,
+};
+
+// stepState marks a step before the current one that is complete as done, and one that Next found
+// incomplete as an error.
+function stepState(before: boolean, open: boolean, attempted: boolean): StepState {
+  if (open) {
+    return attempted ? "error" : "todo";
+  }
+  return before ? "done" : "todo";
 }
 
-function DiscardDialog({ discard }: { discard: ReturnType<typeof useDiscardPrompt> }): JSX.Element | null {
-  const go = discard.leaving;
-  if (go === undefined) {
-    return null;
-  }
-  return (
-    <Dialog
-      title="Discard new cluster"
-      onClose={() => discard.stay()}
-      onSubmit={() => go()}
-      actions={
-        <>
-          <button type="button" onClick={() => discard.stay()}>
-            Keep editing
-          </button>
-          <button type="submit" className="danger">
-            Discard
-          </button>
-        </>
-      }
-    >
-      <p>Everything entered so far is lost.</p>
-    </Dialog>
+// firstToFill says which step to fill in while a step before the last is incomplete: the tabs after it are off.
+function FillFirst({ form, cls }: { form: Form; cls: ClusterClass | undefined }): JSX.Element | null {
+  const first = steps.findIndex((p) => problems(p, form, cls).length > 0);
+  return first === -1 || first >= steps.length - 1 ? null : (
+    <p className="action-reason">{`Fill in ${steps[first]} first`}</p>
   );
+}
+
+// The server checks the name of a new namespace once it is well formed and is not one already managed.
+// Create's own refusal of the name holds until the name changes.
+function useNewNamespaceRefusal(
+  entered: Form,
+  namespaces: string[],
+  refused: { name: string; message: string } | undefined,
+): string {
+  const asked =
+    entered.newNamespace &&
+    namespaceProblem(entered.namespace) === undefined &&
+    !namespaces.includes(entered.namespace);
+  const checked = useNamespaceCheck(asked ? entered.namespace : undefined);
+  return checked || (refused?.name === entered.namespace ? refused.message : "");
+}
+
+function createButtonLabel(busy: boolean, making: boolean, idle: string): string {
+  if (!busy) {
+    return idle;
+  }
+  return making ? "Making namespace…" : "Creating…";
 }
 
 export function CreateCluster({
@@ -274,7 +366,7 @@ export function CreateCluster({
   const [sessionNamespace, setSessionNamespace] = useState<string>();
   const rules = useHARules();
   const datacenterFirewall = useDatacenterFirewall();
-  const [step, setStep] = useState<Step>("General");
+  const wizardStep = useQuery("step");
   const [error, setError] = useState<string>();
   // The error of the last read the wizard builds its steps from, and the reads that failed, to try again.
   const [readError, setReadError] = useState<string>();
@@ -288,6 +380,10 @@ export function CreateCluster({
   // The server's own words for the credentials that were not stored, behind the error's Detail.
   const [reasons, setReasons] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  // Whether the new namespace is being made, ahead of the cluster.
+  const [making, setMaking] = useState(false);
+  // The name of a new namespace that Create found refused, with why.
+  const [refusedNamespace, setRefusedNamespace] = useState<{ name: string; message: string }>();
   // The cluster created, while the page stays to tell what of the rest failed.
   const [created, setCreated] = useState<Cluster>();
   const [entered, setEntered] = useState<Form>(newForm);
@@ -296,6 +392,7 @@ export function CreateCluster({
   const [attempted, setAttempted] = useState<ReadonlySet<Step>>(new Set());
   const discard = useDiscardPrompt(touched.size > 0 && created === undefined);
   const cls = classes.find((c) => c.name === entered.className);
+  const createBlock = createBlockOf(cls, classes);
   // What the user set, and what the cluster started from set, stays when a default would replace it.
   const kept = (k: keyof Form): boolean => touched.has(k) || (filled(entered.from) && startKeys.has(k));
   // The gateway the free addresses were looked for on before the user typed their own, so that a
@@ -429,13 +526,18 @@ export function CreateCluster({
     : bridgeNetwork(bridge, bridgesByNode, dnsByNode);
   // Registering needs a Rancher that one of the clusters runs.
   const rancherExists = clusters.some((x) => record(x.variables["rancher"])["install"] === true);
-  const formNamespace = namespaces.length > 1 ? namespaceOf(entered, namespaces) : "";
+  const formNamespace = chosenNamespace(entered, namespaces);
+  const newNamespaceRefusal = useNewNamespaceRefusal(entered, namespaces, refusedNamespace);
   const siteStarted = withSiteDefaults(withTalosRelease(entered, talos, offered), cls, kept);
   const chosen: Form = withBackupChoices(
     {
       ...withBridgeNetwork(siteStarted, net, kept),
       namespace: formNamespace,
-      taken: clusters.filter((x) => formNamespace === "" || x.namespace === formNamespace).map((x) => x.name),
+      // A new namespace holds no cluster yet, so no name is in use there.
+      taken: clusters
+        .filter((x) => x.namespace === formNamespace || (formNamespace === "" && !entered.newNamespace))
+        .map((x) => x.name),
+      namespaceRefusal: newNamespaceRefusal,
       rancherExists,
       controlPlaneReplicas: controlPlanesFor(entered, nodes, kept("controlPlaneReplicas")),
       noSharedKey: lacksSharedKey(sharedKeys, namespaceOf(entered, namespaces), sessionNamespace),
@@ -478,19 +580,43 @@ export function CreateCluster({
     // chosen, and held to then.
     setEntered((f) =>
       c === undefined
-        ? { ...newForm(), name: f.name, namespace: f.namespace }
+        ? {
+            ...newForm(),
+            name: f.name,
+            namespace: f.namespace,
+            newNamespace: f.newNamespace,
+            typedNamespace: f.typedNamespace,
+          }
         : withOfferedVersion(fromCluster(c, f), c.class === f.className ? offered : undefined),
     );
     setTouched((t) => new Set(["from", ...[...t].filter((k) => k === "name")]));
   };
   const chooseNamespace = (namespace: string): void => {
-    setEntered((f) => withNamespace(f, namespace, namespaceOf(f, namespaces)));
+    setEntered((f) =>
+      namespace === newNamespaceChoice ? withNewNamespace(f) : withNamespace(f, namespace, namespaceOf(f, namespaces)),
+    );
+  };
+  const typeNamespace = (namespace: string): void => {
+    setEntered((f) => ({ ...f, namespace }));
+    setTouched((t) => new Set([...t, "namespace"]));
   };
 
   const copiedFrom = clusters.find((x) => clusterKey(x) === entered.from);
   // React Compiler keeps the context's value while its inputs stay.
   const copied = copiedContext(form, copiedFrom);
+  const step = shownStep(wizardStep, form, cls);
   const index = steps.indexOf(step);
+  // A reload shows the first step, as the form is empty, so the address says so too.
+  useEffect(() => {
+    if (wizardStep !== null && wizardStep !== step.toLowerCase()) {
+      replaceQuery("step", step.toLowerCase());
+    }
+  }, [wizardStep, step]);
+  // Confirm leads with what differs from the defaults: what the user set, or copied, and the addresses.
+  const confirmRows = confirmRowsOf(
+    { form, cls, touched },
+    { ha: haOffered, csi: csi.offered, snapshots: snapshots.offered, haGroups, datacenterFirewall },
+  );
   const previous = steps[index - 1];
   const following = steps[index + 1];
   const byField = {
@@ -511,25 +637,38 @@ export function CreateCluster({
   const createLabel = createLabelOf(room);
   const refused = Object.keys(capacityProblems("Machines", form, { nodes, storages: usableStorages })).length > 0;
   const shown = (k: FieldKey): string | undefined => (attempted.has(step) || touched.has(k) ? byField[k] : undefined);
+  // The tabs after the first incomplete step are off, and say which step to fill in.
   const wizardRef = useRef<HTMLDivElement>(null);
   const stepsRef = useRef<HTMLElement>(null);
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   useOpenAtTop(step, stepsRef, stepHeadingRef);
 
-  // Confirm has the API server check the cluster each time it opens: nothing on it changes the form.
-  const checked = useCreateCheck();
-  const go = (s: Step): void => {
-    setStep(s);
-    if (s === "Confirm" && cls) {
-      checked.run(request(form, cls));
+  // Confirm has the API server check the cluster as it is now, and again when what it holds changes.
+  const checkedRequest = requestOf(form, cls);
+  const checked = useCreateCheck(checkedRequest, step === "Confirm");
+  const checkedKey = JSON.stringify(checkedRequest);
+
+  const [stepRefusal, setStepRefusal] = useState<{ asked: string; message: string }>();
+  const askNetwork = async (req: CreateRequest, to: Step): Promise<void> => {
+    try {
+      await api.checkCreate(req);
+      goTo(to);
+    } catch (err) {
+      setStepRefusal({ asked: JSON.stringify(req), message: errorMessage(err) });
     }
   };
 
   // Next on an incomplete step shows every problem of it and puts the cursor on the first.
+  const networkRefusal = networkRefusalOf(step, stepRefusal, checkedKey);
   const next = (): void => {
     if (open.length === 0) {
+      // What the API server refuses of the network, it says here rather than first on Confirm.
+      if (step === "Network" && following !== undefined && checkedRequest !== undefined) {
+        void askNetwork(checkedRequest, following);
+        return;
+      }
       if (following !== undefined) {
-        go(following);
+        goTo(following);
       }
       return;
     }
@@ -546,10 +685,25 @@ export function CreateCluster({
     setReasons([]);
     let c: Cluster;
     try {
+      if (form.newNamespace) {
+        setMaking(true);
+        await api.makeNamespace(form.namespace);
+        setMaking(false);
+      }
       c = await api.create(request(form, cls));
     } catch (err) {
-      setError(errorMessage(err));
+      setMaking(false);
       setBusy(false);
+      const why = namespaceRefusal(err);
+      if (why === undefined) {
+        setError(errorMessage(err));
+        return;
+      }
+      // The namespace field says why, where the name is changed.
+      setRefusedNamespace({ name: form.namespace, message: why });
+      setAttempted((a) => new Set([...a, "General"]));
+      goTo("General");
+      requestAnimationFrame(() => wizardRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
       return;
     }
     fleet?.show(c);
@@ -595,25 +749,46 @@ export function CreateCluster({
       <div className="toolbar">
         <h2>Create cluster</h2>
       </div>
-      <div className="wizard">
+      <div className="wizard create">
         <nav className="wizard-steps" aria-label="Steps" ref={stepsRef}>
-          {steps.map((s, i) => (
-            <button
-              key={s}
-              type="button"
-              className={s === step ? "tab active" : "tab"}
-              aria-current={s === step ? "step" : undefined}
-              disabled={i > index && steps.slice(0, i).some((p) => problems(p, form, cls).length > 0)}
-              onClick={() => go(s)}
-            >
-              {s}
-            </button>
-          ))}
+          {steps.map((s, i) => {
+            const blocked = problems(s, form, cls).length > 0;
+            // The number or mark is drawn by the style, so the button's name stays the step's.
+            const waits = s === "Add-ons" && (backupsWait(form, cls) || snapshotsWait(form, cls));
+            const state = i === index ? "current" : stepState(i < index, blocked || waits, attempted.has(s) || waits);
+            return (
+              <button
+                key={s}
+                type="button"
+                className={s === step ? "tab active" : "tab"}
+                data-state={state}
+                aria-current={s === step ? "step" : undefined}
+                aria-label={s}
+                title={waits && state === "error" ? keyWaitText : stepDescription[state]}
+                disabled={i > index && steps.slice(0, i).some((p) => problems(p, form, cls).length > 0)}
+                onClick={() => goTo(s)}
+              >
+                {s}
+              </button>
+            );
+          })}
         </nav>
+        <FillFirst form={form} cls={cls} />
         <h3 ref={stepHeadingRef} tabIndex={-1} className="visually-hidden">
           {step}
         </h3>
-        <div className="wizard-body" ref={wizardRef}>
+        <div
+          className="wizard-body"
+          role="presentation"
+          ref={wizardRef}
+          onKeyDown={(e) => {
+            if (enterMovesOn(e) && step !== "Confirm") {
+              e.preventDefault();
+              next();
+            }
+          }}
+        >
+          <CreateNotice block={createBlock} />
           <CopiedFrom.Provider value={copied}>
             {step === "General" && (
               <GeneralStep
@@ -627,6 +802,7 @@ export function CreateCluster({
                 onChooseClass={chooseClass}
                 namespaces={namespaces}
                 onChooseNamespace={chooseNamespace}
+                onTypeNamespace={typeNamespace}
                 starts={startable(clusters)}
                 onChooseFrom={chooseFrom}
                 growthWarning={room.growthWarning}
@@ -676,17 +852,17 @@ export function CreateCluster({
               />
             )}
             {step === "Policies" && (
-              <>
-                <PoliciesStep
-                  form={form}
-                  set={set}
-                  shown={shown}
-                  cls={cls}
-                  canTrust={canTrust}
-                  namespace={namespaceOf(form, namespaces)}
-                />
-                <IdentityStep form={form} set={set} canTrust={canTrust} showAll={attempted.has("Policies")} />
-              </>
+              <PoliciesStep
+                form={form}
+                set={set}
+                shown={shown}
+                cls={cls}
+                canTrust={canTrust}
+                namespace={namespaceOf(form, namespaces)}
+                advanced={
+                  <IdentityStep form={form} set={set} canTrust={canTrust} showAll={attempted.has("Policies")} />
+                }
+              />
             )}
             {step === "Confirm" && cls && (
               <ConfirmStep
@@ -695,24 +871,19 @@ export function CreateCluster({
                 backupsWait={backupsWait(form, cls)}
                 snapshotsWait={snapshotsWait(form, cls) ? snapshotsWaitText() : undefined}
                 onKey={() => {
-                  go("Add-ons");
+                  goTo("Add-ons");
                   requestAnimationFrame(() =>
                     wizardRef.current?.querySelector<HTMLElement>("[data-first-key]")?.focus(),
                   );
                 }}
-                summary={summary(form, cls, {
-                  ha: haOffered,
-                  csi: csi.offered,
-                  snapshots: snapshots.offered,
-                  haGroups,
-                  datacenterFirewall,
-                })}
+                summary={confirmRows}
+                onStep={goTo}
               />
             )}
 
             <ReadError read={{ error: readError, reload: readAgain }} />
             {/* A refusal of Create belongs to Confirm. The Machines step shows its own part of it. */}
-            <ErrorBox message={step === "Confirm" ? error : undefined} />
+            <ErrorBox message={step === "Confirm" ? error : networkRefusal} focus />
             {step === "Confirm" && reasons.length > 0 && <Detail>{reasons.join(" ")}</Detail>}
             {created === undefined ? (
               <div className="actions">
@@ -720,21 +891,12 @@ export function CreateCluster({
                   Cancel
                 </button>
                 <span className="spacer" />
-                <button
-                  type="button"
-                  disabled={previous === undefined}
-                  onClick={() => {
-                    if (previous !== undefined) {
-                      setStep(previous);
-                    }
-                  }}
-                >
-                  Back
-                </button>
+                <BackButton previous={previous} onBack={goTo} />
                 {step === "Confirm" ? (
                   <CreateButton
                     blocked={[busy, !checked.accepted, refused].some(Boolean)}
-                    label={createLabel}
+                    block={createBlock}
+                    label={createButtonLabel(busy, making, createLabel)}
                     onCreate={() => {
                       void create();
                     }}
@@ -759,7 +921,25 @@ export function CreateCluster({
           </CopiedFrom.Provider>
         </div>
       </div>
-      <DiscardDialog discard={discard} />
+      <DiscardDialog discard={discard} title="Discard new cluster" />
     </section>
+  );
+}
+
+/** BackButton returns to the step before, and is not there on the first. */
+function BackButton({
+  previous,
+  onBack,
+}: {
+  previous: Step | undefined;
+  onBack: (step: Step) => void;
+}): JSX.Element | null {
+  if (previous === undefined) {
+    return null;
+  }
+  return (
+    <button type="button" onClick={() => onBack(previous)}>
+      Back
+    </button>
   );
 }

@@ -43,6 +43,9 @@ permissions:
 env:
   GOTOOLCHAIN: local
   GOPROXY: https://proxy.golang.org|direct
+  # A finding of the log scan (test/e2e/log-scan.sh) that test/e2e/log-allow.txt does not name fails
+  # the lane, in the lane and after it.
+  KUBEHENGE_E2E_LOG_SCAN: fail
 
 jobs:
   # Proxmox VE runs in a container on the runner (test/e2e/pve) and starts the clusters' VMs on the
@@ -332,6 +335,22 @@ jobs:
         run: >-
           test/e2e/ci/guard.sh run "$RUNNER_TEMP/test.pid" "$RUNNER_TEMP/guard.txt"
           test/e2e/ci/run.sh "$RUNNER_TEMP/e2e" "$TEST" 2>&1 | tee "$RUNNER_TEMP/test.log"
+      # What the run's logs and events hold that a healthy run does not (test/e2e/log-scan.sh). It
+      # does for what a lane leaves, the journals above all. The lanes scan their clusters
+      # themselves before their teardown. KUBEHENGE_E2E_LOG_SCAN (the workflow's env) is the switch.
+      - name: The log scan
+        if: ${{ !cancelled() && env.E2E_RUN == 'true' }}
+        env:
+          TEST: ${{ inputs.test }}
+          KUBEHENGE_E2E_WORKLOAD_KUBECONFIG: ${{ runner.temp }}/workload.kubeconfig
+        run: test/e2e/ci/scan.sh "$TEST" "$RUNNER_TEMP/e2e" "$RUNNER_TEMP/scan"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && env.E2E_RUN == 'true' }}
+        with:
+          name: e2e-log-scan-${{ inputs.test }}
+          path: ${{ runner.temp }}/scan
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Stop the beacon
         if: ${{ always() && env.E2E_RUN == 'true' }}
         run: |
@@ -446,6 +465,8 @@ jobs:
         run: |
           out="$RUNNER_TEMP/artifacts" && mkdir -p "$out"
           cp "$RUNNER_TEMP/test.log" "$out/test.log" || true
+          # The release mirror's server, which the guests install their distribution from (run.sh).
+          cp "$RUNNER_TEMP/e2e/mirror.log" "$out/mirror.log" 2>/dev/null || true
           free -m > "$out/memory.txt"; sudo dmesg | tee "$out/dmesg.txt" >/dev/null || true
           pve() { docker exec kubehenge-e2e-pve "$@"; }
           pve journalctl -b --no-pager > "$out/proxmox-journal.txt" || true
@@ -564,6 +585,23 @@ jobs:
                 ([.webhooks[]? | if (.clientConfig.caBundle // "") == "" then "none" else "set" end]
                   | join(","))' \
               > "$out/webhook-cas.txt" 2>&1 || true
+            # Each Kubehenge webhook's CA beside the Secret that serves it, to tell a CA that is
+            # missing from one that differs.
+            {
+              for wh in validatingwebhookconfiguration/kubehenge \
+                mutatingwebhookconfiguration/00-kubehenge; do
+                kubectl get "$wh" -o json |
+                  jq -r '.webhooks[] | .name + " " + (.clientConfig.caBundle // "")' |
+                  while read -r name ca; do
+                    echo "$wh $name $(printf '%s' "$ca" | base64 -d | sha256sum | cut -c1-12)"
+                  done
+              done
+              for key in ca.crt tls.crt; do
+                echo "secret $key $(kubectl get secret -n kubehenge-system kubehenge-extension-tls \
+                  -o json | jq -r --arg k "$key" '.data[$k] // ""' | base64 -d |
+                  sha256sum | cut -c1-12)"
+              done
+            } > "$out/webhook-ca-hashes.txt" 2>&1 || true
             # A test can fail inside a workload cluster, such as one that never connects to Rancher:
             # each cluster still standing, with the logs of Rancher's pods and of every pod that is
             # not running or has restarted. RKE2's provider leaves its kubeconfig Secrets untyped,

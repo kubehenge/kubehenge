@@ -43,14 +43,15 @@ type planView struct {
 	Warnings []string `json:"warnings,omitempty"`
 }
 
-// pausedPlanWarning is said of a change to a paused cluster, which Cluster API leaves undone until it is resumed.
-const pausedPlanWarning = "The cluster is paused. Nothing in this plan is carried out until it is resumed."
+// PausedWarning is said of a change to a paused cluster, which Cluster API leaves undone until it is
+// resumed. The CLI says it too.
+const PausedWarning = "The cluster is paused. This change waits until you resume it."
 
 // planWarnings are the warnings of a change to a cluster as it would be after it.
 func planWarnings(after *clusterv1.Cluster, changes []plannedChange) []string {
 	var out []string
 	if ptr.Deref(after.Spec.Paused, false) {
-		out = append(out, pausedPlanWarning)
+		out = append(out, PausedWarning)
 	}
 	if slices.ContainsFunc(changes, func(c plannedChange) bool { return c.Setting == provisioner.NodeCustomisationVariable }) {
 		if n, _, err := provisioner.NodeCustomisationOf(after); err == nil {
@@ -82,8 +83,12 @@ func (s *Server) planCluster(w http.ResponseWriter, r *http.Request, u user) {
 		s.kubeError(w, r, err)
 		return
 	}
+	warnings := planWarnings(ch.c, changes)
+	if provisioner.RemovesEveryWorker(ch.before, ch.c) {
+		warnings = append(warnings, provisioner.NoWorkersLeft)
+	}
 	writeJSON(w, http.StatusOK, planView{
-		Cluster: s.view(ch.c, ch.access.path, ch.access.held, u.namespaces), Changes: changes, Warnings: planWarnings(ch.c, changes),
+		Cluster: s.view(ch.c, ch.access.path, ch.access.held, u.namespaces), Changes: changes, Warnings: warnings,
 	})
 }
 

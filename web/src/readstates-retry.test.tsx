@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { ApplianceActivity, ClusterActivity } from "./Activity";
 import { ApplianceUpgrades } from "./ApplianceUpgrades";
@@ -33,13 +33,13 @@ describe("a retry under every failed read", () => {
 
   it("offers a retry when the VM templates fail", async () => {
     fakeServer({ "GET /api/templates": unreadable, "GET /api/release-pins": held().route });
-    render(<Templates />);
+    render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
     await expect(tryNow()).resolves.toBeInTheDocument();
   });
 
   it("offers a retry when the release pins fail", async () => {
     fakeServer({ "GET /api/templates": held().route, "GET /api/release-pins": unreadable });
-    render(<Templates />);
+    render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
     await expect(tryNow()).resolves.toBeInTheDocument();
   });
 
@@ -57,7 +57,7 @@ describe("a retry under every failed read", () => {
 
   it("says why no template is built while the templates are not read", async () => {
     fakeServer({ "GET /api/templates": unreadable, "GET /api/release-pins": held().route });
-    render(<Templates />);
+    render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
     await expect(screen.findByText("Templates not read.")).resolves.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Build template" })).toBeDisabled();
   });
@@ -65,7 +65,7 @@ describe("a retry under every failed read", () => {
   it("offers no retry of the appliance upgrades where Kubehenge runs outside the appliance", async () => {
     fakeServer({ "GET /api/appliance/upgrades": { status: 404, body: { error: "upgrades need the appliance" } } });
     render(<ApplianceUpgrades />);
-    await expect(screen.findByText(/need the appliance/u)).resolves.toBeInTheDocument();
+    await expect(screen.findByText("Not on an appliance")).resolves.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Try now" })).not.toBeInTheDocument();
   });
 });

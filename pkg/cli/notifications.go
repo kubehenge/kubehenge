@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -38,9 +41,126 @@ as the Secrets kubehenge-notify-webhook, kubehenge-notify-ntfy and kubehenge-not
 			})
 		},
 	}
-	o.jsonFlag(cmd)
-	cmd.AddCommand(o.testNotificationsCommand())
+	o.outputFlag(cmd)
+	cmd.AddCommand(o.testNotificationsCommand(), o.notificationTargetsCommand(), o.notificationSetCommand(), o.notificationDeleteCommand())
 	return cmd
+}
+
+// targetPurpose is the credential purpose of a target named as the interface names it.
+func targetPurpose(name string) (string, error) {
+	purpose := "notify-" + strings.ToLower(name)
+	if _, ok := notificationTargets[purpose]; !ok {
+		return "", fmt.Errorf("%q is not a notification target. Give webhook, ntfy or email", name)
+	}
+	return purpose, nil
+}
+
+var targetArg = argsSay(cobra.ExactArgs(1), "give the target: webhook, ntfy or email")
+
+func (o *applianceOptions) notificationTargetsCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "list",
+		Short: "List the notification targets and who set each",
+		Args:  noArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
+				views := map[string]json.RawMessage{}
+				t := table(cmd)
+				for _, purpose := range slices.Sorted(maps.Keys(notificationTargets)) {
+					var v struct {
+						Set   bool      `json:"set"`
+						SetBy string    `json:"setBy"`
+						SetAt time.Time `json:"setAt"`
+					}
+					raw, err := s.call(ctx, http.MethodGet, "/api/credentials/"+purpose, nil, &v)
+					if err != nil {
+						return err
+					}
+					views[purpose] = raw
+					if !v.Set {
+						row(t, notificationTargets[purpose], "not set")
+						continue
+					}
+					row(t, notificationTargets[purpose], fmt.Sprintf("set by %s %s", v.SetBy, v.SetAt.UTC().Format(time.RFC3339)))
+				}
+				if o.output != "" {
+					raw, err := json.Marshal(views)
+					if err != nil {
+						return fmt.Errorf("the targets: %w", err)
+					}
+					return printAnswer(cmd, raw, o.output)
+				}
+				return flush(t)
+			})
+		},
+	}
+	o.outputFlag(cmd)
+	return cmd
+}
+
+func (o *applianceOptions) notificationSetCommand() *cobra.Command {
+	var url, server, from, to, username, tokenFile, passwordFile string
+	cmd := &cobra.Command{
+		Use:   "set TARGET",
+		Short: "Set a notification target: webhook, ntfy or email",
+		Long: `Set or replace a notification target as a whole. A webhook takes --url. ntfy takes --url and
+optionally --token-file. Email takes --server, --from and --to, and optionally --username and
+--password-file. The interface checks the values.`,
+		Args: targetArg,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			purpose, err := targetPurpose(args[0])
+			if err != nil {
+				return err
+			}
+			values := map[string]string{"url": url, "server": server, "from": from, "to": to, "username": username}
+			for key, file := range map[string]string{"token": tokenFile, "password": passwordFile} {
+				if file == "" {
+					continue
+				}
+				raw, err := readNamedFile(file)
+				if err != nil {
+					return err
+				}
+				values[key] = string(trimNewline(raw))
+			}
+			maps.DeleteFunc(values, func(_, v string) bool { return v == "" })
+			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
+				if _, err := s.call(ctx, http.MethodPut, "/api/credentials/"+purpose, map[string]any{"values": values}, nil); err != nil {
+					return err
+				}
+				return say(cmd, notificationTargets[purpose]+" is set")
+			})
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&url, "url", "", "the webhook's or ntfy topic's address")
+	f.StringVar(&tokenFile, "token-file", "", "file holding the ntfy access token")
+	f.StringVar(&server, "server", "", "the mail server, as host:port")
+	f.StringVar(&from, "from", "", "the sender's address")
+	f.StringVar(&to, "to", "", "the recipient's address")
+	f.StringVar(&username, "username", "", "the mail server's user name")
+	f.StringVar(&passwordFile, "password-file", "", "file holding the mail server's password")
+	return cmd
+}
+
+func (o *applianceOptions) notificationDeleteCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "delete TARGET",
+		Short: "Delete a notification target",
+		Args:  targetArg,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			purpose, err := targetPurpose(args[0])
+			if err != nil {
+				return err
+			}
+			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
+				if _, err := s.call(ctx, http.MethodDelete, "/api/credentials/"+purpose, nil, nil); err != nil {
+					return err
+				}
+				return say(cmd, notificationTargets[purpose]+" is deleted")
+			})
+		},
+	}
 }
 
 func (o *applianceOptions) testNotificationsCommand() *cobra.Command {
@@ -54,8 +174,8 @@ func (o *applianceOptions) testNotificationsCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if o.json {
-					return printJSON(cmd, raw)
+				if o.output != "" {
+					return printAnswer(cmd, raw, o.output)
 				}
 				var v []notificationSent
 				if err := json.Unmarshal(raw, &v); err != nil {
@@ -73,7 +193,7 @@ func (o *applianceOptions) testNotificationsCommand() *cobra.Command {
 			})
 		},
 	}
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	return cmd
 }
 

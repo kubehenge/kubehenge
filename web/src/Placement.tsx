@@ -1,6 +1,8 @@
-import { useId, useState, type JSX } from "react";
+import { useState, type JSX } from "react";
 
 import { api } from "./api";
+import { Submit } from "./blocked";
+import { nodeCommand } from "./offline-nodes";
 import type { Cluster, ClusterClass, HARule, HARules, PveNode, Storage } from "./types";
 import {
   Detail,
@@ -127,7 +129,7 @@ export const nodeNote = (n: PveNode): string => {
  */
 export const nodeAdvice = (node: string, reason: string): string =>
   reason.includes("certificate verify failed")
-    ? `Run pvecm updatecerts --force on ${node}, then restart pveproxy.`
+    ? `Run ${nodeCommand} on ${node}.`
     : `Check that ${node} answers the other nodes.`;
 
 export const nodeFault = (node: string, reason: string | undefined): string | undefined =>
@@ -179,6 +181,9 @@ export function PlacementFields({
     onChange({ ...value, placement, nodes: chosen[placement] });
   };
   const rulesNote = rulesHint(read);
+  // The message is a plain hint until the user has changed a choice, so a form just opened is not red.
+  const [touched, setTouched] = useState(false);
+  const shownProblem = touched ? problem : undefined;
   return (
     <fieldset
       className={framed ? "group" : "bare"}
@@ -211,12 +216,15 @@ export function PlacementFields({
         HA rule nodes
       </label>
       {value.placement === "rule" && (
-        <Field label="HA rule" error={problem}>
+        <Field label="HA rule" error={shownProblem}>
           {(id) => (
             <select
               id={id}
               value={value.haRule}
-              onChange={(e) => onChange({ ...value, haRule: e.target.value, nodes: nodesOf(e.target.value) })}
+              onChange={(e) => {
+                setTouched(true);
+                onChange({ ...value, haRule: e.target.value, nodes: nodesOf(e.target.value) });
+              }}
             >
               <option value="" disabled>
                 Choose…
@@ -242,26 +250,30 @@ export function PlacementFields({
             <label key={node} className="check" title={why}>
               <input
                 type="checkbox"
-                aria-invalid={problem === undefined ? undefined : true}
+                aria-invalid={shownProblem === undefined ? undefined : true}
                 checked={value.nodes.includes(node)}
                 // A node that is down is not newly chosen. One already chosen stays shown, to be unticked.
                 disabled={down === true && !value.nodes.includes(node)}
-                onChange={(e) =>
+                onChange={(e) => {
+                  setTouched(true);
                   onChange({
                     ...value,
                     nodes: e.target.checked ? [...value.nodes, node] : value.nodes.filter((x) => x !== node),
-                  })
-                }
+                  });
+                }}
               />{" "}
               {node}
               {note}
             </label>
           ))}
-          {problem !== undefined && (
-            <p className="field-error" role="alert">
-              {problem}
-            </p>
-          )}
+          {problem !== undefined &&
+            (touched ? (
+              <p className="field-error" role="alert">
+                {problem}
+              </p>
+            ) : (
+              <p className="hint">{problem}</p>
+            ))}
         </fieldset>
       )}
     </fieldset>
@@ -310,19 +322,15 @@ export const haText = (on: boolean): string => (on ? "On" : "Off");
  * node stays in view: it restarts the node itself on a loss of quorum.
  */
 export function HAField({ checked, onChange }: { checked: boolean; onChange: (on: boolean) => void }): JSX.Element {
-  const hint = useId();
   return (
     <>
       <label className="check">
-        <input type="checkbox" checked={checked} aria-describedby={hint} onChange={(e) => onChange(e.target.checked)} />{" "}
-        Use Proxmox VE HA
+        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /> Use Proxmox VE HA
       </label>
       <Info about="Proxmox VE HA">
-        Keeps control-plane VMs on separate nodes and restarts them elsewhere when a node fails.
+        Keeps control-plane VMs on separate nodes and restarts them elsewhere when a node fails. Nodes running HA VMs
+        reboot if they lose quorum.
       </Info>
-      <p className="hint" id={hint}>
-        Nodes running HA VMs reboot if they lose quorum
-      </p>
     </>
   );
 }
@@ -353,9 +361,9 @@ export function PlacementDialog({ cluster: c, onClose }: { cluster: Cluster; onC
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed || problem !== undefined}>
+          <Submit busy={busy} unchanged={!changed} problem={problem !== undefined}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >
@@ -363,7 +371,7 @@ export function PlacementDialog({ cluster: c, onClose }: { cluster: Cluster; onC
         value={value}
         onChange={setValue}
         problem={problem}
-        hint="New VMs follow it, running VMs stay where they are"
+        hint="Applies to new VMs"
         nodes={nodes}
         kept={kept}
         rules={rules}
@@ -407,19 +415,15 @@ export function HAGroupsField({
   checked: boolean;
   onChange: (on: boolean) => void;
 }): JSX.Element {
-  const hint = useId();
   return (
     <>
       <label className="check">
-        <input type="checkbox" checked={checked} aria-describedby={hint} onChange={(e) => onChange(e.target.checked)} />{" "}
-        Add HA rule labels
+        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /> Add HA rule labels
       </label>
       <Info about="HA rule labels">
-        Lets workloads spread across the nodes&apos; HA groups. Reads no guests or storages.
+        Lets workloads spread across the nodes&apos; HA groups. The token gets Sys.Audit on / to read the cluster
+        configuration.
       </Info>
-      <p className="hint" id={hint}>
-        The token gets Sys.Audit on /: reads the cluster configuration
-      </p>
     </>
   );
 }

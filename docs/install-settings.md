@@ -90,7 +90,7 @@ A restore opens the state with the appliance's kept key, or asks for the passphr
 
 ### Export for a new appliance
 
-The state, the settings and the target's access key live only in the appliance. **Export…** under **Administration, Backups**, or `kubehenge appliance export`, saves them in one file. The file is encrypted with an export passphrase you set, with [age](https://age-encryption.org). It holds the admin talosconfig, OpenTofu's state and its key, the applied settings, and the target with its access key. The key is sealed where a passphrase is required.
+The state, the settings and the target's access key live only in the appliance. **Export…** under **Administration, Appliance**, or `kubehenge appliance export`, saves them in one file. The file is encrypted with an export passphrase you set, with [age](https://age-encryption.org). It holds the admin talosconfig, OpenTofu's state and its key, the applied settings, and the target with its access key. The key is sealed where a passphrase is required.
 
 ### Restore from an export
 
@@ -368,7 +368,7 @@ stringData:
 
 The webhook's key is `url`. The email's are `server`, `from`, `to`, and optionally `username` and `password`.
 
-In the appliance's shell, `kubehenge appliance notifications` shows each target's last sending and `kubehenge appliance notifications test` sends a test.
+In the appliance's shell, `kubehenge appliance notifications` shows each target's last sending and `kubehenge appliance notifications test` sends a test. `notifications list` shows who set each target, `notifications set webhook|ntfy|email` sets one and `notifications delete` removes it. `kubehenge appliance settings` lists every setting of **All settings**, and `kubehenge appliance settings set` changes the scalar, list and on-or-off ones. `kubehenge appliance settings get -o yaml` prints the whole settings object, nested settings included, with masked secrets still masked. `kubehenge appliance settings apply -f FILE` saves an edited copy through the same checks as the interface, and `--dry-run` lists the fields that would change and sends nothing. That is how the identity providers, backup targets, template refresh, mirrors and proxy are set from the command line.
 
 ## Module variables
 
@@ -440,8 +440,8 @@ The management cluster's module, `management-cluster/`, takes these variables. T
 | `node` | the first of `proxmox_nodes` | The node the builds run on. |
 | `storage` | the first of `workload_datastores` | The template disks' storage. |
 | `import_datastore`, `iso_datastore` | `image_datastore`, `bootstrap_datastore` | Storages for the downloaded image and the cloud-init ISO. |
-| `bridge`, `vlan` | the first of `workload_bridges`, `0` (none) | Where the VM that prepares an image attaches. The bridge takes `zone/vnet` too. |
-| `address`, `gateway`, `dns` | DHCP | A static address with prefix, gateway and DNS servers for that VM. |
+| `bridge`, `vlan` | the first of `workload_bridges`, `0` (none) | Where the VM that writes a Talos image attaches, the only build VM with a network. The bridge takes `zone/vnet` too. |
+| `address`, `gateway`, `dns` | DHCP | A static address with prefix, gateway and DNS servers for that Talos VM. |
 | `creator_builds` | `false` | Lets those who may create clusters have a missing template built. |
 | `kubeadm_patches` | `true` | Also builds the kubeadm template of the newest patch release of each Kubernetes minor version a kubeadm cluster runs, and of the next minor version. |
 

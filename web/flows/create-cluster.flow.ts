@@ -1,13 +1,13 @@
 import type { Page } from "@playwright/test";
 
-import { cluster, expect, refusal, sent, test, written } from "./fixture.ts";
+import { cluster, expect, expectOff, sent, test, written } from "./fixture.ts";
 
 // What each step shows that no other step does.
 const steps = [
   ["Network", "Bridge"],
   ["Machines", "Storage"],
   ["Add-ons", "Install Headlamp"],
-  ["Policies", "Pod security"],
+  ["Policies", "Upgrade automatically"],
 ] as const;
 
 // What the wizard sends for a copy of ci named fresh: the name, the version and the 3 workers the
@@ -15,7 +15,7 @@ const steps = [
 const freshCluster = {
   name: "fresh",
   class: "kubehenge-k3s",
-  version: "v1.36.6+k3s1",
+  version: "v1.37.2+k3s1",
   controlPlaneReplicas: 1,
   workerReplicas: 3,
   variables: {
@@ -72,8 +72,7 @@ test("is refused a name that is in use on the first step", async ({ page }) => {
   await expect(page.getByText("is in use")).toBeHidden();
 });
 
-test("creates a cluster through each step to the confirmation", async ({ page, problems }) => {
-  problems.allow("403 POST /api/clusters");
+test("creates a cluster through each step to the confirmation", async ({ page }) => {
   await startFromCI(page, "fresh");
   await expect(stepButton(page, "General")).toHaveAttribute("aria-current", "step");
 
@@ -95,11 +94,11 @@ test("creates a cluster through each step to the confirmation", async ({ page, p
   expect(await written(dryRun)).toEqual(freshCluster);
 
   const summary = page.locator(".wizard-body");
-  await expect(summary.getByText("Valid", { exact: true })).toBeVisible();
+  await expect(summary.getByText("Incomplete: key missing", { exact: true })).toBeVisible();
   for (const [label, value] of [
     ["Name", "fresh"],
     ["Distribution", "k3s"],
-    ["Kubernetes version", "v1.36.6+k3s1"],
+    ["Kubernetes version", "v1.37.2+k3s1"],
     ["Workers", "3"],
     ["API address", "10.20.70.61"],
     ["Pod network", "Cilium"],
@@ -109,11 +108,7 @@ test("creates a cluster through each step to the confirmation", async ({ page, p
   }
 
   // The demo refuses the creation itself, so the page stays on the confirmation and nothing is listed.
-  const create = sent(page, "POST", "/api/clusters");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
-  expect(await written(create)).toEqual(freshCluster);
-  await expect(page.getByText(refusal)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Create", exact: true })).toBeEnabled();
+  await expectOff(page.getByRole("button", { name: "Create", exact: true }));
   await expect(stepButton(page, "Confirm")).toHaveAttribute("aria-current", "step");
   expect(await cluster(page, "fresh")).toBeUndefined();
 });

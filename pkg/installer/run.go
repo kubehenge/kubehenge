@@ -190,12 +190,14 @@ func (r *Runner) Run(ctx context.Context) (*Result, error) {
 		r.emit(Event{Step: st.ID, State: StepRunning})
 		if err := do[st.ID](ctx); err != nil {
 			r.emit(Event{Step: st.ID, State: StepFailed, Detail: err.Error()})
+			r.logGaveUp(st.ID, err)
 			return nil, err
 		}
 		r.done[st.ID] = true
 		if st.ID == "updates" {
 			if err := r.Protect(ctx); err != nil {
 				id := r.S.Cfg.CTID
+				r.logGaveUp(st.ID, err)
 				return nil, userErr("the appliance is installed in container "+id+" but could not be protected against deletion",
 					"Protect it with: pct set "+id+" --protection 1, or remove it with: pct destroy "+id+" --purge")
 			}
@@ -455,6 +457,27 @@ func (r *Runner) Cleanup(ctx context.Context) {
 	}
 }
 
+// logGaveUp writes into the install log why the run stopped at a step. It comes before any removal
+// of the container, so the log reads as cause, then cleanup.
+func (r *Runner) logGaveUp(step string, err error) {
+	if oe, ok := r.Exec.(*OSExec); ok {
+		oe.logf("gave up at step %s: %v\n", step, err)
+	}
+}
+
+// journalTail is the end of the interface service's journal, for a run that is about to remove
+// its container. It is empty before the software is installed, and when the container does not answer.
+func (r *Runner) journalTail(ctx context.Context) string {
+	r.mu.Lock()
+	ok := r.created && r.done["install"]
+	r.mu.Unlock()
+	if !ok {
+		return ""
+	}
+	out, _ := r.inCT(ctx, "journalctl", "-u", "kubehenge", "--no-pager", "-n", "50")
+	return strings.TrimSpace(out)
+}
+
 // unprotectedText is Left with mu held.
 func (r *Runner) unprotectedText() string {
 	if !r.unprotected {
@@ -692,6 +715,16 @@ for scope in all default eth0; do
 done
 `
 
+// mtuScript keeps the MTU Proxmox VE gives the interface. The container's ifupdown2 sets eth0 back
+// to 1500 when it brings the interface up, and Proxmox VE writes no MTU into the container's files, so
+// a hook of its own sets it again at every boot.
+const mtuScript = `
+set -e
+printf '#!/bin/sh\n[ "$IFACE" = eth0 ] && ip link set dev eth0 mtu %[1]d\nexit 0\n' > /etc/network/if-up.d/kubehenge-mtu
+chmod 755 /etc/network/if-up.d/kubehenge-mtu
+ip link set dev eth0 mtu %[1]d
+`
+
 func (r *Runner) stepStart(ctx context.Context) error {
 	c := &r.S.Cfg
 	if _, err := r.pct(ctx, "start", c.CTID); err != nil {
@@ -708,6 +741,11 @@ func (r *Runner) stepStart(ctx context.Context) error {
 			return userErr("container "+c.CTID+" would not switch IPv6 on", "See "+r.LogPath+" for the command's message")
 		}
 		r.ipv4Only = false
+	}
+	if mtu := r.S.containerMTU(ctx); mtu != 0 && mtu != defaultMTU {
+		if _, err := r.inCT(ctx, "sh", "-c", fmt.Sprintf(mtuScript, mtu)); err != nil {
+			return userErr("container "+c.CTID+" would not take MTU "+strconv.Itoa(mtu), "See "+r.LogPath+" for the command's message")
+		}
 	}
 	r.finish("start", "")
 	return nil

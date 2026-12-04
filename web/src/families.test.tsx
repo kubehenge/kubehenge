@@ -28,6 +28,7 @@ describe("a cluster's address families", () => {
       label: "Address families",
       value: "Dual stack, IPv6 primary",
       group: "Network",
+      help: "Which IP versions pods and services use",
       note: "Fixed at creation",
     });
     expect(familiesRow({ ipFamilies: ["IPv6"] })?.value).toBe("IPv6");

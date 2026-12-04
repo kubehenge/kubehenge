@@ -1,8 +1,9 @@
 import { useState, type JSX } from "react";
 
 import { api } from "./api";
+import { GateButton } from "./blocked";
 import type { ReleasePin } from "./types";
-import { dateOnly, ErrorBox, Field, errorMessage, filled, pollIdle, usePoll, ReadError } from "./ui";
+import { dateOnly, Dialog, ErrorBox, Field, errorMessage, filled, pollIdle, usePoll, ReadError } from "./ui";
 
 // ReleasePins lists the RKE2 and k3s releases an administrator pinned beside the ones this Kubehenge
 // carries. A release is pinned only after its digests are shown.
@@ -13,6 +14,7 @@ export function ReleasePins(): JSX.Element {
   const [shown, setShown] = useState<ReleasePin>();
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
+  const [unpinning, setUnpinning] = useState<string>();
 
   async function run(step: () => Promise<void>): Promise<void> {
     setBusy(true);
@@ -54,20 +56,14 @@ export function ReleasePins(): JSX.Element {
                   {filled(p.at) && <div className="muted">{dateOnly(p.at)}</div>}
                 </td>
                 <td className="row-action">
-                  <button
-                    type="button"
-                    disabled={filled(p.inUse) || busy}
-                    aria-label={`Unpin ${p.version}`}
-                    title={filled(p.inUse) ? `In use by ${p.inUse}` : undefined}
-                    onClick={() => {
-                      void run(async () => {
-                        await api.removeReleasePin(p.version);
-                        await reload();
-                      });
-                    }}
+                  <GateButton
+                    disabled={busy}
+                    reason={filled(p.inUse) ? `In use by ${p.inUse}` : undefined}
+                    ariaLabel={`Unpin ${p.version}`}
+                    onClick={() => setUnpinning(p.version)}
                   >
-                    Unpin
-                  </button>
+                    Unpin…
+                  </GateButton>
                 </td>
               </tr>
             ))}
@@ -100,9 +96,14 @@ export function ReleasePins(): JSX.Element {
             )}
           </Field>
           <div className="actions">
-            <button type="submit" disabled={busy || !filled(version.trim())}>
+            <GateButton
+              type="submit"
+              disabled={busy}
+              reason={filled(version.trim()) ? undefined : "Enter a release first"}
+            >
               Check release
-            </button>
+            </GateButton>
+            {!filled(version.trim()) && <span className="action-reason">Enter a release first</span>}
           </div>
         </form>
       )}
@@ -138,6 +139,32 @@ export function ReleasePins(): JSX.Element {
         </>
       )}
       {filled(problem) && <ErrorBox message={problem} />}
+      {unpinning !== undefined && (
+        <Dialog
+          title={`Unpin ${unpinning}`}
+          onClose={() => setUnpinning(undefined)}
+          onSubmit={() => {
+            const pinned = unpinning;
+            setUnpinning(undefined);
+            void run(async () => {
+              await api.removeReleasePin(pinned);
+              await reload();
+            });
+          }}
+          actions={
+            <>
+              <button type="button" onClick={() => setUnpinning(undefined)}>
+                Cancel
+              </button>
+              <button type="submit" className="danger" disabled={busy}>
+                Unpin
+              </button>
+            </>
+          }
+        >
+          <p>Clusters can no longer use this release until it is pinned again.</p>
+        </Dialog>
+      )}
     </div>
   );
 }

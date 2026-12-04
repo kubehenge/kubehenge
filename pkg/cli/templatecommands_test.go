@@ -121,7 +121,7 @@ func (p *templatePool) lineBuilds(t *testing.T, line *templates.Template, first 
 
 func connected(t *testing.T, conn *pve.Config) *templates.Builder {
 	t.Helper()
-	b, err := connect(conn)
+	b, err := connect(&cobra.Command{}, conn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,13 +288,13 @@ func TestTheTemplateCommandsListAndDeleteInThePool(t *testing.T) {
 
 func TestConnectNeedsATokenAndAnAPI(t *testing.T) {
 	t.Parallel()
-	if _, err := connect(&pve.Config{URL: "https://pve.example.test:8006"}); err == nil || !strings.Contains(err.Error(), "KUBEHENGE_PROXMOX_TOKEN") {
+	if _, err := connect(&cobra.Command{}, &pve.Config{URL: "https://pve.example.test:8006"}); err == nil || !strings.Contains(err.Error(), "KUBEHENGE_PROXMOX_TOKEN") {
 		t.Errorf("connect without a token: %v", err)
 	}
-	if _, err := connect(&pve.Config{URL: "http://pve.example.test:8006", Token: testToken}); err == nil || !strings.Contains(err.Error(), "connecting to Proxmox VE") {
+	if _, err := connect(&cobra.Command{}, &pve.Config{URL: "http://pve.example.test:8006", Token: testToken}); err == nil || !strings.Contains(err.Error(), "connecting to Proxmox VE") {
 		t.Errorf("connect over HTTP: %v", err)
 	}
-	b, err := connect(&pve.Config{URL: "https://pve.example.test:8006", Token: testToken})
+	b, err := connect(&cobra.Command{}, &pve.Config{URL: "https://pve.example.test:8006", Token: testToken})
 	if err != nil || b.Client == nil || b.Sources == nil || b.Sources.TalosFactoryURL != templates.DefaultSources(nil).TalosFactoryURL {
 		t.Errorf("connect gave %+v, %v", b, err)
 	}
@@ -335,7 +335,7 @@ func TestConnectTrustsTheProxyAuthorities(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(templates.CAFileEnv, ca)
-	b, err := connect(&pve.Config{URL: "https://pve.example.test:8006", Token: testToken})
+	b, err := connect(&cobra.Command{}, &pve.Config{URL: "https://pve.example.test:8006", Token: testToken})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +352,7 @@ func TestConnectTrustsTheProxyAuthorities(t *testing.T) {
 	if err = os.WriteFile(ca, []byte("not PEM"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = connect(&pve.Config{URL: "https://pve.example.test:8006", Token: testToken}); err == nil || !strings.Contains(err.Error(), templates.CAFileEnv) {
+	if _, err = connect(&cobra.Command{}, &pve.Config{URL: "https://pve.example.test:8006", Token: testToken}); err == nil || !strings.Contains(err.Error(), templates.CAFileEnv) {
 		t.Errorf("an authority file without a certificate: %v", err)
 	}
 }
@@ -424,7 +424,7 @@ func TestNodeOSFlag(t *testing.T) {
 
 func TestBuildUsersNeedsTheManagementCluster(t *testing.T) {
 	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "missing"))
-	if _, err := buildUsers(t.Context(), refreshNamespace, nil, nil); err == nil || !strings.Contains(err.Error(), "needs the management cluster's API (KUBECONFIG)") {
+	if _, err := buildUsers(t.Context(), "", refreshNamespace, nil, nil); err == nil || !strings.Contains(err.Error(), "set KUBECONFIG to the management cluster's kubeconfig") {
 		t.Errorf("buildUsers gave %v", err)
 	}
 }
@@ -468,5 +468,20 @@ func TestTemplateCommandsTakeTheTokenFromAFile(t *testing.T) {
 	_, err = run(t, "template", "list", "--proxmox-url", "http://pve.example.test:8006", "--token-file", file+"-gone")
 	if err == nil || !strings.Contains(err.Error(), "does not exist") {
 		t.Errorf("list with a missing token file: %v", err)
+	}
+}
+
+// A build that does not exist is an error naming it, so that a script does not read it as a delete.
+func TestTemplateDeleteOfAnUnknownBuildFails(t *testing.T) {
+	t.Parallel()
+	tmpl := &templates.Template{LineName: "kubehenge-rke2-almalinux-10", Tags: []string{"kubehenge", "rke2-almalinux-10"}}
+	cmd := &cobra.Command{}
+	var out bytes.Buffer
+	cmd.SetErr(&out)
+	if err := reportNoneDeleted(cmd, tmpl, "nope", 0, nil); err == nil || !strings.Contains(err.Error(), "has no build nope") {
+		t.Errorf("an unknown build: %v", err)
+	}
+	if err := reportNoneDeleted(cmd, tmpl, "", 0, nil); err != nil || !strings.Contains(out.String(), "no template carries the tags") {
+		t.Errorf("no build asked for: %v %q", err, out.String())
 	}
 }

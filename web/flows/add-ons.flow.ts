@@ -1,21 +1,15 @@
 import type { Locator, Page } from "@playwright/test";
 
-import { cluster, expect, isRecord, refusal, sent, test, written } from "./fixture.ts";
+import { cluster, expect, expectOff, isRecord, sent, test, written } from "./fixture.ts";
 
 const staged = (page: Page): Locator => page.getByRole("region", { name: "Plan" });
 
-// Applies what the page has staged, which the demo refuses, and returns the request's body.
-async function applyStaged(page: Page, problems: { allow: (entry: string) => void }): Promise<unknown> {
-  problems.allow("403 PATCH /api/clusters/clusters/web");
+// Opens the plan, where Apply is off in the demo, and keeps the plan.
+async function reviewStaged(page: Page): Promise<void> {
   await staged(page).getByRole("button", { name: "Review plan" }).click();
   const review = page.getByRole("dialog", { name: "Review plan" });
-  const patch = sent(page, "PATCH", "/api/clusters/clusters/web");
-  await review.getByRole("button", { name: "Apply" }).click();
-  const body = await written(patch, { generation: true });
-  await expect(review.getByText(refusal)).toBeVisible();
-  await expect(review.getByRole("button", { name: "Apply" })).toBeEnabled();
+  await expectOff(review.getByRole("button", { name: "Apply" }));
   await review.getByRole("button", { name: "Keep in plan" }).click();
-  return body;
 }
 
 async function variables(page: Page): Promise<Record<string, unknown>> {
@@ -26,7 +20,7 @@ async function variables(page: Page): Promise<Record<string, unknown>> {
   return found;
 }
 
-test("turns Istio on and discards the change", async ({ page, problems }) => {
+test("turns Istio on and discards the change", async ({ page }) => {
   await page.goto("/clusters/clusters/web/options");
   const istio = page.getByRole("switch", { name: "Istio" });
   await expect(istio).not.toBeChecked();
@@ -34,28 +28,27 @@ test("turns Istio on and discards the change", async ({ page, problems }) => {
   const plan = sent(page, "POST", "/api/clusters/clusters/web/plan");
   await istio.click();
   expect(await written(plan)).toEqual({ variables: { istio: { enabled: true } } });
+  await expect(istio).toBeChecked();
   await expect(staged(page).getByText("1 change in the plan")).toBeVisible();
   await expect(staged(page).getByText("Istio: Off to On, ambient mode")).toBeVisible();
 
-  expect(await applyStaged(page, problems)).toEqual({ variables: { istio: { enabled: true } } });
+  await reviewStaged(page);
   expect(await variables(page)).not.toHaveProperty("istio");
 
   await staged(page).getByRole("button", { name: "Discard" }).click();
+  await page.getByRole("dialog", { name: "Discard plan" }).getByRole("button", { name: "Discard plan" }).click();
   await expect(staged(page)).toBeHidden();
   await expect(istio).not.toBeChecked();
 });
 
-test("turns certificates on through Add to plan", async ({ page, problems }) => {
+test("turns certificates on through Add to plan", async ({ page }) => {
   await page.goto("/clusters/clusters/web/options");
-  await page.getByRole("button", { name: "Edit certificates" }).click();
-  const dialog = page.getByRole("dialog", { name: "Edit certificates" });
-  await dialog.getByLabel("Issue certificates").check();
+  await page.getByRole("switch", { name: "Certificates" }).click();
+  const dialog = page.getByRole("form", { name: "Edit certificates" });
   await dialog.getByLabel("Domain").fill("apps.example.com");
+  const plan = sent(page, "POST", "/api/clusters/clusters/web/plan");
   await dialog.getByRole("button", { name: "Add to plan" }).click();
-  await expect(dialog).toBeHidden();
-  await expect(staged(page).getByText("1 change in the plan")).toBeVisible();
-
-  expect(await applyStaged(page, problems)).toEqual({
+  expect(await written(plan)).toEqual({
     variables: {
       certificates: {
         enabled: true,
@@ -65,18 +58,19 @@ test("turns certificates on through Add to plan", async ({ page, problems }) => 
       },
     },
   });
+  await expect(dialog).toBeHidden();
+  await expect(staged(page).getByText("1 change in the plan")).toBeVisible();
+  await reviewStaged(page);
   expect(await variables(page)).not.toHaveProperty("certificates");
 });
 
-test("turns Headlamp off through Add to plan", async ({ page, problems }) => {
+test("turns Headlamp off straight into the plan", async ({ page }) => {
   await page.goto("/clusters/clusters/web/options");
-  await page.getByRole("button", { name: "Edit Headlamp" }).click();
-  const dialog = page.getByRole("dialog", { name: "Edit Headlamp" });
-  await dialog.getByLabel("Install Headlamp").uncheck();
-  await dialog.getByRole("button", { name: "Add to plan" }).click();
-  await expect(dialog).toBeHidden();
+  const plan = sent(page, "POST", "/api/clusters/clusters/web/plan");
+  await page.getByRole("switch", { name: "Headlamp" }).click();
+  expect(await written(plan)).toEqual({ variables: { headlamp: { enabled: false } } });
   await expect(staged(page).getByText("1 change in the plan")).toBeVisible();
 
-  expect(await applyStaged(page, problems)).toEqual({ variables: { headlamp: { enabled: false } } });
+  await reviewStaged(page);
   expect(await variables(page)).toMatchObject({ headlamp: { enabled: true } });
 });

@@ -4,6 +4,7 @@ import { adminPath } from "./admin-views";
 import { clusterPath } from "./cluster-paths";
 import { FirstCluster } from "./FirstCluster";
 import {
+  CreateButton,
   FleetProvider,
   fleetKey,
   groupLabel,
@@ -16,9 +17,9 @@ import {
   type Group,
   type Standing,
 } from "./fleet";
-import { FleetBackupWarning } from "./ManagementRecovery";
+import { FleetNotices } from "./ManagementHealth";
 import { score } from "./Palette";
-import { Link, navigate } from "./router";
+import { Link } from "./router";
 import type { Cluster, FleetHealth } from "./types";
 import { dateTime, ReadError, Skeleton, Status, age, distributionName, filled, shortVersion, unknownCount } from "./ui";
 
@@ -77,7 +78,7 @@ function FleetList({ canCreate, canManage }: { canCreate: boolean | undefined; c
     if (error !== undefined) {
       return canManage ? (
         <div className="pad unread">
-          <Link to={adminPath("")}>Management cluster</Link>
+          <Link to={adminPath("management")}>Management cluster</Link>
         </div>
       ) : null;
     }
@@ -90,24 +91,15 @@ function FleetList({ canCreate, canManage }: { canCreate: boolean | undefined; c
       <div className="toolbar">
         <h2>Clusters</h2>
         <span className="spacer" />
-        <button
-          type="button"
-          className="primary"
-          disabled={refused}
-          title={refused ? createNeeds : undefined}
-          aria-describedby={refused && !first ? "create-needs" : undefined}
-          onClick={() => navigate("/clusters/new")}
-        >
-          Create cluster
-        </button>
+        <CreateButton refused={refused} title={refused ? createNeeds : undefined} />
       </div>
-      {canManage && <FleetBackupWarning />}
+      {canManage && <FleetNotices />}
       {refused && !first && (
         <p className="muted pad" id="create-needs">
           {createNeeds}
         </p>
       )}
-      {fleet !== null && <ReadError read={fleet} />}
+      {fleet !== null && <ReadError read={fleet} readAt={fleet.stale ? healthReadAt(fleet.health) : undefined} />}
       {body()}
     </section>
   );
@@ -147,6 +139,54 @@ function writeView(query: string, show: Group | "", sort: Sort): void {
 }
 
 const byVersion = new Intl.Collator(undefined, { numeric: true });
+
+// hostsOf is the Proxmox VE hosts a cluster's VMs run on, by name.
+function hostsOf(c: Cluster): string[] {
+  return (c.hosts ?? []).toSorted((a, b) => byVersion.compare(a, b));
+}
+
+const hostsShown = 2;
+
+// shownHosts puts the hosts the filter matches first, so that a match is never hidden behind "+N".
+function shownHosts(hosts: string[], query: string): { names: string[]; more: number } {
+  const hit = (h: string): boolean => query !== "" && score(query, h) >= 0;
+  const ordered = [...hosts.filter((h) => hit(h)), ...hosts.filter((h) => !hit(h))];
+  return { names: ordered.slice(0, hostsShown), more: Math.max(0, ordered.length - hostsShown) };
+}
+
+// rowText is what the filter searches: only words the row shows, so that a match can always be seen.
+function rowText(c: Cluster, s: Standing): string {
+  return [
+    `${c.namespace}/${c.name}`,
+    shortVersion(c.running ?? c.version),
+    distributionName(c.distribution),
+    c.talos ? `Talos ${c.talos.version}` : "",
+    s.verdict,
+    s.reason,
+    c.paused === true ? "Paused" : "",
+    hasKeptPlan(c) ? "Changes in the plan" : "",
+    c.endpoint ?? "",
+    ...hostsOf(c),
+    `${c.controlPlane.ready}/${c.controlPlane.desired} ${c.workers.ready}/${c.workers.desired}`,
+  ].join(" ");
+}
+
+function matches(query: string, r: { cluster: Cluster; standing: Standing }): boolean {
+  return score(query, rowText(r.cluster, r.standing)) >= 0;
+}
+
+function Hosts({ hosts, query }: { hosts: string[]; query: string }): JSX.Element | null {
+  const { names, more } = shownHosts(hosts, query);
+  if (names.length === 0) {
+    return null;
+  }
+  return (
+    <>
+      <span className="id">{names.join(", ")}</span>
+      {more > 0 && <span className="muted"> +{more}</span>}
+    </>
+  );
+}
 
 function SortHeader({
   label,
@@ -196,12 +236,7 @@ function Clusters({
     const counts = new Map<Group, number>(
       groups.map((g) => [g.group, all.filter((r) => r.standing.group === g.group).length]),
     );
-    const shown = all
-      .filter((r) => show === "" || r.standing.group === show)
-      .filter((r) => {
-        const c = r.cluster;
-        return score(query, `${c.namespace}/${c.name} ${c.version} ${distributionName(c.distribution)}`) >= 0;
-      });
+    const shown = all.filter((r) => show === "" || r.standing.group === show).filter((r) => matches(query, r));
     const orders: Record<SortKey, (a: Cluster, b: Cluster) => number> = {
       name: (a, b) => fleetKey(a).localeCompare(fleetKey(b)),
       version: (a, b) => byVersion.compare(a.version, b.version),
@@ -222,7 +257,8 @@ function Clusters({
     <>
       <div className="fleet-controls">
         <label className="filter">
-          Filter <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} spellCheck={false} />
+          Name, state, host{" "}
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} spellCheck={false} />
         </label>
         <fieldset className="segments">
           <legend className="visually-hidden">Show</legend>
@@ -257,7 +293,7 @@ function Clusters({
           </button>
         </div>
       ) : (
-        <ClusterTable rows={rows.shown} sort={sort} onSort={setSort} />
+        <ClusterTable rows={rows.shown} query={query} sort={sort} onSort={setSort} />
       )}
       {narrowed && rows.shown.length > 0 && (
         <p className="muted pad fleet-shown">
@@ -315,15 +351,19 @@ function useTablePages(total: number): {
 
 function ClusterTable({
   rows,
+  query,
   sort,
   onSort,
 }: {
   rows: { cluster: Cluster; standing: Standing }[];
+  query: string;
   sort: Sort;
   onSort: (s: Sort) => void;
 }): JSX.Element {
   const { drawn, more, end } = useTablePages(rows.length);
   const label = useClusterLabel();
+  // Where clusters live in more than one namespace, each row says which.
+  const namespaced = new Set(rows.map((r) => r.cluster.namespace)).size > 1;
   const left = rows.length - drawn;
   return (
     <div className="fleet-table">
@@ -332,9 +372,11 @@ function ClusterTable({
           <tr>
             <SortHeader label="Cluster" by="name" sort={sort} onSort={onSort} />
             <SortHeader label="Status" by="status" sort={sort} onSort={onSort} />
+            <th className="fleet-dist">Distribution</th>
             <SortHeader label="Kubernetes" by="version" sort={sort} onSort={onSort} />
             <th className="number nowrap">Control plane</th>
             <th className="number">Workers</th>
+            <th className="fleet-hosts">Proxmox VE nodes</th>
             <th className="fleet-endpoint">Endpoint</th>
             <SortHeader label="Age" by="age" sort={sort} onSort={onSort} className="fleet-age" />
           </tr>
@@ -345,29 +387,34 @@ function ClusterTable({
             const shown = label(c);
             return (
               <tr key={id}>
-                {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the link holds the cluster's name */}
                 <td className="id fleet-name">
                   <span title={id}>
                     <Link to={clusterPath(c.namespace, c.name)}>{shown}</Link>
                   </span>
+                  {namespaced && shown === c.name && <div className="hint">{c.namespace}</div>}
                 </td>
                 <td className="state fleet-status">
                   <Status state={s.state} text={s.verdict} />
+                  {c.paused === true && <Status state="idle" text="Paused" />}
                   {s.group !== "healthy" && s.reason !== s.verdict && <div className="hint">{s.reason}</div>}
-                  {hasKeptPlan(c) && <div className="hint">Plan not applied</div>}
+                  {hasKeptPlan(c) && <div className="staged-value">Changes in the plan</div>}
+                </td>
+                <td className="nowrap fleet-dist">
+                  {distributionName(c.distribution)}
+                  {c.talos && <div className="hint">Talos {c.talos.version}</div>}
                 </td>
                 <td className="nowrap fleet-version">
                   <span className="id">{shortVersion(c.running ?? c.version)}</span>
-                  <div className="hint">
-                    {distributionName(c.distribution)}
-                    {c.talos && ` ${c.talos.version}`}
-                  </div>
+                  <div className="hint fleet-dist-fold">{distributionName(c.distribution)}</div>
                 </td>
                 <td className="number" data-label="Control plane">
                   {c.controlPlane.ready}/{c.controlPlane.desired}
                 </td>
                 <td className="number" data-label="Workers">
                   {c.workers.ready}/{c.workers.desired}
+                </td>
+                <td className="nowrap fleet-hosts" title={hostsOf(c).join(", ")}>
+                  <Hosts hosts={hostsOf(c)} query={query} />
                 </td>
                 <td className="id nowrap fleet-endpoint">{c.endpoint ?? ""}</td>
                 <td

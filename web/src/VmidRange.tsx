@@ -1,5 +1,6 @@
 import { useState, type JSX } from "react";
 
+import { Submit } from "./blocked";
 import type { Cluster, ClusterClass } from "./types";
 import { Dialog, ErrorBox, Field, stageLabel, useChange } from "./ui";
 import { quantity, record } from "./values";
@@ -127,10 +128,10 @@ export function VMIDRangeDialog({ cluster: c, onClose }: { cluster: Cluster; onC
   const [value, setValue] = useState(initial);
   const { busy, error, send } = useChange(c, onClose);
   const problem = vmIDRangeProblem(value, vmIDDemand(c));
-  const unusable = problem !== undefined;
   return (
     <Dialog
       title="Edit VM ID range"
+      consequence="Replaces every node, one at a time."
       onClose={onClose}
       onSubmit={() => {
         // An empty field drops the variable, as kubectl can, and the cluster takes the next free ID.
@@ -141,19 +142,13 @@ export function VMIDRangeDialog({ cluster: c, onClose }: { cluster: Cluster; onC
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || value === initial || unusable}>
+          <Submit busy={busy} unchanged={value === initial} problem={problem !== undefined}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >
-      <VMIDRangeField
-        value={value}
-        onChange={setValue}
-        problem={problem}
-        hint="Like 100000-100999, empty for the next free ID"
-      />
-      <p className="muted">Replaces every node, one at a time.</p>
+      <VMIDRangeField value={value} onChange={setValue} problem={problem} hint="Like 100000-100999" />
       <ErrorBox message={error} />
     </Dialog>
   );

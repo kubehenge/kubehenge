@@ -60,20 +60,18 @@ describe("a Cluster Mesh", () => {
     render(<App />);
 
     const row = await screen.findByRole("row", { name: /Cluster Mesh/u });
-    expect(row).toHaveTextContent("On, waiting for db");
+    expect(row).toHaveTextContent("Waiting for db");
     await user.click(screen.getByRole("button", { name: "Edit Cluster Mesh" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit Cluster Mesh" });
-    await user.click(within(dialog).getByRole("button", { name: "About Cluster Mesh" }));
-    expect(within(dialog).getByText(/list each other/u)).toBeVisible();
+    const dialog = screen.getByRole("form", { name: "Edit Cluster Mesh" });
     const db = await within(dialog).findByRole("checkbox", { name: /^db/u });
     expect(db).toBeChecked();
     expect(within(dialog).getByText("(Not linked)")).toBeInTheDocument();
     expect(within(dialog).getByText("it does not list this cluster")).toBeInTheDocument();
     expect(within(dialog).queryByRole("checkbox", { name: /legacy|far|web/u })).not.toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.click(within(dialog).getByRole("checkbox", { name: "api" }));
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
     await applyStaged(user);
     expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
       variables: { clusterMesh: { enabled: true, peers: ["api", "db"] } },
@@ -81,8 +79,8 @@ describe("a Cluster Mesh", () => {
   });
 
   it.each([
-    [[], "On, no peers"],
-    [[{ name: "db" }, { name: "api", refused: "it is off" }], "On, linked with db, waiting for api"],
+    [[], "OnNo peers"],
+    [[{ name: "db" }, { name: "api", refused: "it is off" }], "OnLinked with db, waiting for api"],
   ])("says in a line what a cluster is linked with", async (mesh, line) => {
     const on: Cluster = { ...cluster("clusters", "web", { cni: "cilium", clusterMesh: { enabled: true } }), mesh };
     window.history.replaceState(null, "", "/clusters/clusters/web/options");

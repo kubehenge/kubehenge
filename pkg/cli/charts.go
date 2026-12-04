@@ -29,7 +29,7 @@ With --mirror, each line also shows the address the chart is then fetched from.`
 			return listCharts(cmd.OutOrStdout(), cmd.InOrStdin(), args[0], mirrors)
 		},
 	}
-	cmd.Flags().StringArrayVar(&mirrors, "mirror", nil, "a mirror of a chart repository, as <host>=<address>, to show where each chart then comes from (repeatable)")
+	cmd.Flags().StringArrayVar(&mirrors, "mirror", nil, "a mirror of a chart repository, as HOST=ADDRESS, to show where each chart then comes from (repeatable)")
 	return cmd
 }
 

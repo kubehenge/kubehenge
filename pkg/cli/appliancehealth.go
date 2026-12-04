@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"os"
 	"strings"
@@ -91,7 +92,7 @@ func span(d time.Duration) string {
 	return fmt.Sprintf("%d min %d s", secs/secondsPerMinute, secs%secondsPerMinute)
 }
 
-// healthVerdict is what --json prints.
+// healthVerdict is what --output prints.
 type healthVerdict struct {
 	Healthy              bool    `json:"healthy"`
 	Address              string  `json:"address"`
@@ -125,6 +126,9 @@ func nextStep(err error) string {
 // verdict on standard output.
 func (o *applianceOptions) runHealth(cmd *cobra.Command) error {
 	check := o.check
+	if _, err := os.Stat(check.CertFile); errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%s does not exist: run this in the appliance, or name the interface's certificate with --cert", check.CertFile)
+	}
 	var verdict healthVerdict
 	var reporter *healthReporter
 	if !o.quiet {
@@ -153,8 +157,8 @@ func (o *applianceOptions) runHealth(cmd *cobra.Command) error {
 		}
 		failure := &healthError{err: err, next: nextStep(err)}
 		verdict.Error, verdict.Next = err.Error(), failure.next
-		if o.json {
-			if jerr := printVerdict(cmd, &verdict); jerr != nil {
+		if o.output != "" {
+			if jerr := printVerdict(cmd, &verdict, o.output); jerr != nil {
 				return jerr
 			}
 		}
@@ -164,16 +168,16 @@ func (o *applianceOptions) runHealth(cmd *cobra.Command) error {
 	switch {
 	case o.quiet:
 		return nil
-	case o.json:
-		return printVerdict(cmd, &verdict)
+	case o.output != "":
+		return printVerdict(cmd, &verdict, o.output)
 	}
 	return say(cmd, fmt.Sprintf("Healthy: Kubehenge %s answers on %s", release.Version, check.Address))
 }
 
-func printVerdict(cmd *cobra.Command, v *healthVerdict) error {
+func printVerdict(cmd *cobra.Command, v *healthVerdict, format string) error {
 	raw, err := json.Marshal(v)
 	if err != nil {
 		return fmt.Errorf("encoding the verdict: %w", err)
 	}
-	return printJSON(cmd, raw)
+	return printAnswer(cmd, raw, format)
 }

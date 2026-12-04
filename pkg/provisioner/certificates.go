@@ -80,8 +80,9 @@ const (
 	traefikValuesKey    = "values.yaml"
 
 	certManagerGroup = "cert-manager.io"
-	traefikGateway   = "traefik-gateway"
-	certificateKind  = "Certificate"
+	// traefikIngressClass is the IngressClass Traefik creates, in every cluster that runs it.
+	traefikIngressClass = "traefik"
+	certificateKind     = "Certificate"
 	// webListener is the HTTP listener of Traefik's Gateway.
 	webListener = "web"
 	// issuerAnnotation asks cert-manager's ingress-shim for an Ingress's certificate.
@@ -273,8 +274,7 @@ func CertificatesOf(cluster *clusterv1.Cluster) (Certificates, error) {
 }
 
 // certManagerValues are cert-manager's, for whichever add-ons need it. It serves the Gateway API, so
-// that an HTTP-01 challenge is answered through Traefik's Gateway and a Gateway's listeners can ask
-// for certificates. The controller holds the chart back until the Gateway API is there, since
+// that a Gateway's listeners can ask for certificates. The controller holds the chart back until the Gateway API is there, since
 // cert-manager looks for it only as it starts. With the add-on on, an Ingress that asks for a
 // certificate without naming an issuer gets one from the cluster's, and DNS-01's records are looked
 // up where the cluster says, for a domain whose public answers differ from those inside.
@@ -849,13 +849,13 @@ func acmeServer(a ACME) string {
 	return letsEncrypt
 }
 
-// acmeSolver answers the ACME server's challenge: HTTP-01 through Traefik's Gateway, whose HTTP
-// listener takes the solver's route in any namespace, or DNS-01 through the provider's API.
+// acmeSolver answers the ACME server's challenge: HTTP-01 through a temporary Ingress of Traefik's
+// class, whose rule for the challenge's path is longer than any application's and so wins over it
+// (a Gateway route would not, since Traefik 3.8 ranks it below an Ingress), or DNS-01 through the
+// provider's API.
 func acmeSolver(c *Certificates) (map[string]any, error) {
 	if c.issuer() == IssuerACMEHTTP01 {
-		return map[string]any{"http01": map[string]any{"gatewayHTTPRoute": map[string]any{"parentRefs": []any{map[string]any{
-			"kind": "Gateway", "name": traefikGateway, "namespace": metav1.NamespaceSystem, "sectionName": webListener,
-		}}}}}, nil
+		return map[string]any{"http01": map[string]any{"ingress": map[string]any{"ingressClassName": traefikIngressClass}}}, nil
 	}
 	d := c.DNS01
 	secret := d.ExistingSecret

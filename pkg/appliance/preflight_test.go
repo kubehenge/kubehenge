@@ -258,13 +258,13 @@ func TestPreflightTemplateBuildPlace(t *testing.T) {
 	inv.Bridges["pve2"] = []pve.Bridge{{Bridge: "vmbr1", Node: "pve2"}}
 	f := build(TemplateRefresh{Node: "pve2"}).Preflight(inv, false)
 	mentions(t, f.Errors, "Storage local-lvm is not enabled on node pve2", "template build storage")
-	mentions(t, f.Errors, "Node pve2 has no bridge vmbr0", "template build bridge")
+	mentions(t, f.Warnings, "Node pve2 has no bridge vmbr0", "template build bridge", "Talos")
 
 	inv.Storages = append(inv.Storages, pve.Storage{Storage: "fast", Node: "pve2", Content: []string{"images"}, Active: true, Avail: 200 * gib})
 	f = build(TemplateRefresh{Node: "pve2", Storage: "fast", Bridge: "vmbr9"}).Preflight(inv, false)
-	mentions(t, f.Errors, "Node pve2 has no bridge vmbr9")
-	if len(f.Errors) != 1 {
-		t.Errorf("storage fast is on pve2: %v", f.Errors)
+	mentions(t, f.Warnings, "Node pve2 has no bridge vmbr9")
+	if len(f.Errors) != 0 {
+		t.Errorf("storage fast is on pve2, and a missing bridge only warns: %v", f.Errors)
 	}
 
 	inv = healthy()
@@ -288,7 +288,7 @@ func TestPreflightTemplateBuildDefaultsAndOff(t *testing.T) {
 	s.TemplateRefresh = &TemplateRefresh{Enabled: true}
 	f := s.Preflight(healthy(), false)
 	mentions(t, f.Errors, "Storage fast is not enabled on node pve1")
-	mentions(t, f.Errors, "Node pve1 has no bridge vmbr7")
+	mentions(t, f.Warnings, "Node pve1 has no bridge vmbr7")
 
 	s.TemplateRefresh = &TemplateRefresh{Enabled: false}
 	if f = s.Preflight(healthy(), false); len(f.Errors) != 0 {

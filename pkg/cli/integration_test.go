@@ -60,7 +60,18 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	// A test that sets no login of its own must not find the developer's.
+	none, err := os.MkdirTemp("", "kubehenge-no-login")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err = os.Setenv(loginFileEnv, filepath.Join(none, "login.json")); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	m.Run()
+	_ = os.RemoveAll(none)
 }
 
 // startManagementCluster starts an API server with the providers' chart and Kubehenge's installed,
@@ -479,7 +490,7 @@ func TestIntegrationTemplateRefreshRunsUnderItsLease(t *testing.T) { //nolint:pa
 		t.Errorf("the status of a run without its token is %v", s)
 	}
 
-	users, err := buildUsers(ctx, ns, nil, nil)
+	users, err := buildUsers(ctx, "", ns, nil, nil)
 	if err != nil || len(users) != 0 {
 		t.Errorf("buildUsers gave %v, %v; want no builds in use", users, err)
 	}

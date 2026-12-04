@@ -261,11 +261,17 @@ func (r *GatewayAPIReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return nil
 }
 
-// Reconcile implements reconcile.Reconciler. A workload cluster is reached once its control plane
+// Reconcile implements reconcile.Reconciler. A peer that is not there yet is looked at again, quietly.
+func (r *GatewayAPIReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	result, err := r.reconcileOnce(ctx, req)
+	return quietWait(ctx, result, err)
+}
+
+// reconcileOnce is Reconcile without the quiet wait. A workload cluster is reached once its control plane
 // is initialised, so that a cluster still being built returns no errors. Each look sets the
 // cluster's GatewayAPIReadyCondition to what it found: what it waits for, what failed, or the
 // release recorded.
-func (r *GatewayAPIReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+func (r *GatewayAPIReconciler) reconcileOnce(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	cluster := &clusterv1.Cluster{}
 	if err := r.Client.Get(ctx, req.NamespacedName, cluster); err != nil {
 		if apierrors.IsNotFound(err) {

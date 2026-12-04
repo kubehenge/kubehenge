@@ -39,7 +39,7 @@ const (
 	heldPause    = 10 * time.Millisecond
 	csrfHeader   = "X-Kubehenge-Csrf"
 	clientHeader = "X-Kubehenge-Client"
-	notLoggedIn  = "not signed in: run kubehenge login <url>"
+	notLoggedIn  = "not signed in: run kubehenge login URL"
 )
 
 // login is what `kubehenge login` keeps: where the interface is and how to reach it as one user. A
@@ -54,6 +54,18 @@ type login struct {
 	Cookie string `json:"cookie,omitempty"`
 	Value  string `json:"value,omitempty"`
 	CSRF   string `json:"csrf,omitempty"`
+}
+
+// signedInAs is " as USER" for the user named or, for a token, its ID, which is all before the
+// secret.
+func signedInAs(user, token string) string {
+	if user == "" {
+		user, _, _ = strings.Cut(token, "=")
+	}
+	if user == "" {
+		return ""
+	}
+	return " as " + user
 }
 
 // loginFileKey carries a login file's path in a context, for a caller that runs commands side by
@@ -88,14 +100,14 @@ func readLogin(ctx context.Context) (*login, error) {
 		return nil
 	})
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, errors.New(notLoggedIn)
+		return nil, errNotLoggedIn
 	}
 	if err != nil {
 		return nil, err
 	}
 	var l login
 	if err := json.Unmarshal(raw, &l); err != nil || l.URL == "" {
-		return nil, errors.New("the login file is damaged: run kubehenge login <url> again")
+		return nil, errors.New("the sign-in file is damaged: run kubehenge login URL again")
 	}
 	return &l, nil
 }
@@ -456,7 +468,7 @@ func (c *interfaceClient) call(ctx context.Context, method, path string, body, o
 func newLoginCommand() *cobra.Command {
 	var caFile, user, passwordFile, tokenFile, totp string
 	cmd := &cobra.Command{
-		Use:   "login <url>",
+		Use:   "login URL",
 		Short: "Sign in to Kubehenge's interface for the appliance and cluster commands",
 		Long: `Sign in to Kubehenge's interface once. The appliance and cluster commands then use the login
 until it ends or kubehenge logout removes it.
@@ -509,7 +521,7 @@ you alone. It holds the session or the token. Set ` + loginFileEnv + ` to keep i
 			if saveErr != nil {
 				return saveErr
 			}
-			return say(cmd, "Signed in to "+l.URL)
+			return say(cmd, "Signed in to "+l.URL+signedInAs(user, l.Token))
 		},
 	}
 	f := cmd.Flags()

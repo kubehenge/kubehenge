@@ -71,7 +71,6 @@ describe("interface certificate", () => {
     const views = await screen.findByRole("navigation", { name: "Administration pages" });
     expect(within(views).getByRole("link", { name: "Certificates" })).toHaveAttribute("aria-current", "page");
     await expect(screen.findByRole("heading", { name: "Interface certificate" })).resolves.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Cluster certificates" })).toBeInTheDocument();
     unmount();
 
     fakeServer({
@@ -507,7 +506,7 @@ describe("interface certificate", () => {
     expect(screen.getByLabelText("Certificate files")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Remove site.pem" })).toBeDisabled();
     answer.answer({ body: certificate({ fingerprint: fingerprint("CD") }) });
-    await expect(screen.findByRole("button", { name: "Replace" })).resolves.toBeDisabled();
+    await expect(screen.findByRole("button", { name: "Replace" })).resolves.toHaveAttribute("aria-disabled", "true");
     for (const radio of screen.getAllByRole("radio")) {
       expect(radio).toBeEnabled();
     }
@@ -532,8 +531,8 @@ describe("interface certificate", () => {
     });
     render(<App />);
     await screen.findByText(/certificate expires on/u);
-    const link = screen.getByRole("link", { name: "Certificates" });
-    expect(link).toHaveAttribute("href", "/administration/certificates");
+    const link = screen.getByRole("link", { name: "Appliance" });
+    expect(link).toHaveAttribute("href", "/administration");
     expect(link.closest("p")).toHaveTextContent(/certificate expires on/u);
   });
 
@@ -597,6 +596,12 @@ describe("interface certificate", () => {
     expect(screen.getByRole("button", { name: "Change address" })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("radio", { name: "Upload files" })).toHaveFocus();
+    // Each source has its own explanation behind a button.
+    const explanations = within(screen.getByRole("group", { name: "New source" })).getAllByRole("button", {
+      name: /^About /u,
+    });
+    await user.keyboard("{Tab}".repeat(explanations.length));
+    expect(explanations.at(-1)).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("button", { name: "Choose files" })).toHaveFocus();
     await user.upload(screen.getByLabelText("Certificate files"), pem("host.pfx"));
@@ -629,6 +634,12 @@ describe("interface certificate", () => {
     expect(screen.getByRole("radio", { name: "Appliance CA" })).toBeChecked();
     await user.keyboard("{ArrowDown}");
     expect(screen.getByRole("radio", { name: "Self-signed" })).toBeChecked();
+    const selfSigned = screen.getByRole("radio", { name: "Self-signed" });
+    const after = within(screen.getByRole("group", { name: "New source" }))
+      .getAllByRole("button", { name: /^About /u })
+      .filter((b) => selfSigned.compareDocumentPosition(b) === Node.DOCUMENT_POSITION_FOLLOWING);
+    await user.keyboard("{Tab}".repeat(after.length));
+    expect(after.at(-1)).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("button", { name: "Make self-signed" })).toHaveFocus();
     await user.keyboard("{Enter}");
@@ -687,7 +698,7 @@ describe("interface certificate", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await user.click(await screen.findByRole("radio", { name: "Proxmox VE CA" }));
-    expect(screen.getByText("sh install.sh --certificate", { selector: "code" })).toBeInTheDocument();
+    expect(screen.getByText(/&& sh install\.sh --certificate$/u, { selector: "code" })).toBeInTheDocument();
     expect(calls.filter((c) => !c.key.startsWith("GET "))).toHaveLength(0);
   });
 
@@ -739,6 +750,9 @@ describe("interface certificate", () => {
     await user.type(screen.getByLabelText("Key ID"), "kid-1");
     await user.type(screen.getByLabelText("HMAC key"), "aG1hYw");
     await user.click(screen.getByRole("button", { name: "Use ACME" }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "Use ACME" })).getByRole("button", { name: "Use ACME" }),
+    );
 
     await screen.findByText("Ordering");
     expect(calls.find((c) => c.key === `PUT ${path}/acme`)?.body).toStrictEqual({
@@ -834,6 +848,9 @@ describe("interface certificate", () => {
     await user.type(screen.getByLabelText("Key ID"), "kid-1");
     await user.selectOptions(screen.getByLabelText("ACME server"), "letsencrypt");
     await user.click(screen.getByRole("button", { name: "Use ACME" }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "Use ACME" })).getByRole("button", { name: "Use ACME" }),
+    );
     await waitFor(() =>
       expect(calls.find((c) => c.key === `PUT ${path}/acme`)?.body).toStrictEqual({
         directory: "letsencrypt",

@@ -46,14 +46,23 @@ func cloudFailure(c *clusterv1.Cluster) string {
 // on another fails with a permission error.
 func checkStorageListed(c *clusterv1.Cluster, class *clusterv1.ClusterClass) error {
 	storage, _, err := optionalVariable[string](c, "storage")
-	if err != nil || storage == "" {
+	if err != nil {
+		return err
+	}
+	extra, err := storageClassesOf(c)
+	if err != nil {
 		return err
 	}
 	allowed := StorageChoices(class)
-	if allowed == nil || slices.Contains(allowed, storage) {
+	if allowed == nil {
 		return nil
 	}
-	return errors.New(StorageNotListed(storage, allowed))
+	for _, s := range append([]string{storage}, storagesOf(extra)...) {
+		if s != "" && !slices.Contains(allowed, s) {
+			return errors.New(StorageNotListed(s, allowed))
+		}
+	}
+	return nil
 }
 
 // StorageNotListed is the refusal for a storage the management cluster gives its clusters no

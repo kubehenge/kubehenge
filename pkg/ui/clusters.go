@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -72,6 +73,8 @@ var changeableVariables = map[string]bool{
 	"headlamp": true, "monitoring": true, "logs": true, "backups": true, "rancher": true, "podSecurity": true, "istio": true, meshVariable: true, "loadBalancer": true, "upgrades": true, oidcVariable: true, allowedNodesVariable: true, "proxmoxHA": true, provisioner.HostOutageGraceVariable: true, csiVariable: true, ccmVariable: true,
 	certificatesVariable: true, gitopsVariable: true, autoscalerVariable: true, egressVariable: true, "namespaceLabels": true,
 	etcdVariable: true,
+	// A new snapshot schedule or target is read at the next one. A new VM ID range replaces the nodes, one at a time.
+	"etcdSnapshots": true, "vmIDRange": true,
 	// A new firewall or new security groups reach the running nodes' VM firewalls in place.
 	provisioner.SecurityGroupsVariable: true, provisioner.FirewallVariable: true,
 	// A new node OS rolls every node onto its template, as a node image refresh does. A new size
@@ -122,6 +125,8 @@ type classView struct {
 	SearchDomains   []string     `json:"searchDomains,omitempty"`
 	RegistryMirrors []siteMirror `json:"registryMirrors,omitempty"`
 	SiteCA          bool         `json:"siteCA,omitempty"`
+	// Blocked says that no cluster of the class can be created now (templateBlock).
+	Blocked map[string]block `json:"blocked,omitempty"`
 }
 
 // siteMirror is a registry mirror of the appliance's settings, as a cluster's registryMirrors variable holds it.
@@ -181,11 +186,16 @@ func (s *Server) classes(w http.ResponseWriter, r *http.Request, u user) {
 		s.kubeError(w, r, err)
 		return
 	}
+	created := s.createBlock(r, u)
 	views := []classView{}
 	for i := range list.Items {
 		c := &list.Items[i]
 		if dist, ok := distribution(c.Name); ok {
-			views = append(views, s.classView(r.Context(), c, dist))
+			v := s.classView(r.Context(), c, dist)
+			if created.Why != "" {
+				v.Blocked = map[string]block{actionCreate: created}
+			}
+			views = append(views, v)
 		}
 	}
 	slices.SortFunc(views, func(a, b classView) int { return strings.Compare(a.Name, b.Name) })
@@ -215,6 +225,9 @@ func (s *Server) classView(ctx context.Context, c *clusterv1.ClusterClass, dist 
 		}
 	}
 	s.siteDefaults(&v)
+	if why := noUsableTemplate(&v); why != "" {
+		v.Blocked = map[string]block{actionCreate: {Why: why, Link: "/administration/templates"}}
+	}
 	for k, val := range c.Annotations {
 		// A site time zone the controller cannot read leaves schedules in UTC, so the interface is not
 		// given it either.
@@ -229,6 +242,21 @@ func (s *Server) classView(ctx context.Context, c *clusterv1.ClusterClass, dist 
 		}
 	}
 	return v
+}
+
+// noUsableTemplate is why no cluster of a class can be built yet: none of the node OSes it offers, or
+// the class itself, has a VM template. It is empty when one has.
+func noUsableTemplate(v *classView) string {
+	if len(v.NodeOSes) == 0 {
+		if v.NoTemplate != "" {
+			return "No VM template yet"
+		}
+		return ""
+	}
+	if slices.ContainsFunc(v.NodeOSes, func(o nodeOSChoice) bool { return o.NoTemplate == "" }) {
+		return ""
+	}
+	return "No VM template yet"
 }
 
 // siteDefaults gives the class view the appliance's search domains, and the registry mirrors and site
@@ -289,7 +317,11 @@ type clusterView struct {
 	Variables    map[string]json.RawMessage `json:"variables"`
 	Pool         string                     `json:"pool"`
 	Allowed      allowedView                `json:"allowed"`
-	Machines     []machineView              `json:"machines,omitempty"`
+	// Blocked are the actions that cannot start now, each with why (clusterBlocks).
+	Blocked  map[string]block `json:"blocked,omitempty"`
+	Machines []machineView    `json:"machines,omitempty"`
+	// Hosts are the Proxmox VE nodes the cluster's VMs run on now, for the fleet list.
+	Hosts []string `json:"hosts,omitempty"`
 	// VolumeNodes are the Proxmox VE nodes that hold the cluster's volumes on storage local to each
 	// node, each of which needs a worker for its volumes' pods to start.
 	VolumeNodes []string `json:"volumeNodes,omitempty"`
@@ -421,7 +453,9 @@ const (
 
 type machineView struct {
 	Name string `json:"name"`
-	Node string `json:"node,omitempty"`
+	// Blocked holds the actions on the machine that cannot start now, each with its reason.
+	Blocked map[string]block `json:"blocked,omitempty"`
+	Node    string           `json:"node,omitempty"`
 	// ProxmoxNode is the Proxmox VE node its VM runs on, where the user may see the VM.
 	ProxmoxNode string `json:"proxmoxNode,omitempty"`
 	// VM is the state Proxmox VE gives the VM (running, stopped), where the user may see it.
@@ -491,6 +525,7 @@ func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, m
 		Pool:         pool,
 		Pods:         c.Spec.ClusterNetwork.Pods.CIDRBlocks,
 		Services:     c.Spec.ClusterNetwork.Services.CIDRBlocks,
+		Blocked:      clusterBlocks(c, s.now()),
 		Allowed:      allowedView{Change: ours && privs.Has(privChange), Kubeconfig: ours && privs.Has(privKubeconfig)},
 	}
 	if nodes := c.Annotations[provisioner.VolumeNodesAnnotation]; nodes != "" {
@@ -594,6 +629,104 @@ func replicas(desired, ready, available, upToDate *int32) replicasView {
 	return replicasView{Desired: get(desired), Ready: get(ready), Available: get(available), UpToDate: get(upToDate)}
 }
 
+// reportsControlPlane tells whether the control plane gives every figure of its machines. The k3s
+// provider gives no available or up-to-date count, and no UpToDate on its Machines.
+func reportsControlPlane(c *clusterv1.Cluster) bool {
+	cp := c.Status.ControlPlane
+	return cp != nil && cp.ReadyReplicas != nil && cp.AvailableReplicas != nil && cp.UpToDateReplicas != nil
+}
+
+// unreportedUpToDate tells whether the Cluster's ControlPlaneMachinesUpToDate is Unknown because no
+// control-plane Machine carries UpToDate, which says nothing of the cluster.
+func unreportedUpToDate(c *clusterv1.Cluster, machines []clusterv1.Machine) bool {
+	cond := meta.FindStatusCondition(c.Status.Conditions, clusterv1.ClusterControlPlaneMachinesUpToDateCondition)
+	if cond == nil || cond.Status != metav1.ConditionUnknown {
+		return false
+	}
+	found := false
+	for i := range machines {
+		if _, cp := machines[i].Labels[clusterv1.MachineControlPlaneLabel]; !cp {
+			continue
+		}
+		if meta.FindStatusCondition(machines[i].Status.Conditions, clusterv1.MachineUpToDateCondition) != nil {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
+// needsMachines tells whether the view of c is to be completed from its Machines.
+func needsMachines(c *clusterv1.Cluster) bool {
+	return !reportsControlPlane(c) || meta.IsStatusConditionPresentAndEqual(c.Status.Conditions, clusterv1.ClusterControlPlaneMachinesUpToDateCondition, metav1.ConditionUnknown)
+}
+
+// fillControlPlane completes v from the cluster's control-plane Machines, which Cluster API gives
+// Ready and Available for every provider: a figure the control plane leaves out is counted from
+// them, and the Unknown of ControlPlaneMachinesUpToDate that only says no Machine reports UpToDate
+// is left out. A provider whose Machines report no UpToDate keeps to the older contract, for which
+// Cluster API writes 0 available rather than leaving the figure out, so all three are counted.
+func fillControlPlane(c *clusterv1.Cluster, v *clusterView, machines []clusterv1.Machine) {
+	cp := c.Status.ControlPlane
+	counted := countControlPlane(c.Spec.Topology.Version, machines)
+	unreported := unreportedUpToDate(c, machines)
+	if unreported || cp == nil || cp.ReadyReplicas == nil {
+		v.ControlPlane.Ready = counted.Ready
+	}
+	if unreported || cp == nil || cp.AvailableReplicas == nil {
+		v.ControlPlane.Available = counted.Available
+	}
+	if unreported || cp == nil || cp.UpToDateReplicas == nil {
+		v.ControlPlane.UpToDate = counted.UpToDate
+	}
+	if unreported {
+		v.Conditions = slices.DeleteFunc(v.Conditions, func(x conditionView) bool {
+			return x.Type == clusterv1.ClusterControlPlaneMachinesUpToDateCondition
+		})
+	}
+}
+
+// countControlPlane counts the control-plane Machines that are ready, available and up to date. A
+// Machine with no UpToDate condition is up to date when it runs version.
+func countControlPlane(version string, machines []clusterv1.Machine) replicasView {
+	var n replicasView
+	for i := range machines {
+		m := &machines[i]
+		if _, isCP := m.Labels[clusterv1.MachineControlPlaneLabel]; !isCP || !m.DeletionTimestamp.IsZero() {
+			continue
+		}
+		if meta.IsStatusConditionTrue(m.Status.Conditions, clusterv1.MachineReadyCondition) {
+			n.Ready++
+		}
+		if meta.IsStatusConditionTrue(m.Status.Conditions, clusterv1.MachineAvailableCondition) {
+			n.Available++
+		}
+		if up := meta.FindStatusCondition(m.Status.Conditions, clusterv1.MachineUpToDateCondition); up != nil {
+			if up.Status == metav1.ConditionTrue {
+				n.UpToDate++
+			}
+		} else if m.Spec.Version != "" && m.Spec.Version == version {
+			n.UpToDate++
+		}
+	}
+	return n
+}
+
+// completed is s.view with what the control plane leaves out read from the cluster's Machines.
+func (s *Server) completed(ctx context.Context, u user, c *clusterv1.Cluster, pool string, privs pve.Privileges) clusterView {
+	v := s.view(c, pool, privs, u.namespaces)
+	if !needsMachines(c) {
+		return v
+	}
+	var machines clusterv1.MachineList
+	if err := u.kube.List(ctx, &machines, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {
+		s.Log.ErrorContext(ctx, "listing a cluster's Machines", "cluster", c.Namespace+"/"+c.Name, "error", err)
+		return v
+	}
+	fillControlPlane(c, &v, machines.Items)
+	return v
+}
+
 func (s *Server) listClusters(w http.ResponseWriter, r *http.Request, u user) {
 	var list clusterv1.ClusterList
 	if err := u.kube.List(r.Context(), &list); err != nil {
@@ -616,10 +749,37 @@ func (s *Server) listClusters(w http.ResponseWriter, r *http.Request, u user) {
 	if err := s.addMesh(r.Context(), u, list.Items, views, visibleKeys(views)); err != nil {
 		s.Log.ErrorContext(r.Context(), "reading the clusters' Cluster Mesh peers", "error", err)
 	}
+	s.addHosts(r.Context(), u, views)
 	slices.SortFunc(views, func(a, b clusterView) int {
 		return cmp.Or(strings.Compare(a.Namespace, b.Namespace), strings.Compare(a.Name, b.Name))
 	})
 	writeJSON(w, http.StatusOK, views)
+}
+
+// addHosts tells, on each view, the Proxmox VE nodes its pool's VMs run on. It is an addition, so a
+// cluster whose pool cannot be read shows without hosts.
+func (s *Server) addHosts(ctx context.Context, u user, views []clusterView) {
+	sem := make(chan struct{}, privilegeAsks)
+	var wg sync.WaitGroup
+	for i := range views {
+		v := &views[i]
+		wg.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			members, err := s.Accounts.PoolMembers(ctx, u.ticket, strings.TrimPrefix(v.Pool, "/pool/"))
+			if err != nil {
+				s.Log.WarnContext(ctx, "listing a cluster's hosts", "cluster", v.Namespace+"/"+v.Name, "error", err)
+				return
+			}
+			for i := range members {
+				if node := members[i].Node; node != "" && !slices.Contains(v.Hosts, node) {
+					v.Hosts = append(v.Hosts, node)
+				}
+			}
+			slices.Sort(v.Hosts)
+		})
+	}
+	wg.Wait()
 }
 
 // privilegeAsks is how many pools' privileges are asked about at once.
@@ -648,7 +808,7 @@ func (s *Server) visibleClusters(ctx context.Context, u user, clusters []cluster
 		}
 		if privs, listed := all[pool]; listed || !inheritedHere(all, pool) {
 			if privs.Has(privSee) {
-				results[i] = clusterResult{view: s.view(c, pool, privs, u.namespaces), ok: true}
+				results[i] = clusterResult{view: s.completed(ctx, u, c, pool, privs), ok: true}
 			}
 			continue
 		}
@@ -679,7 +839,7 @@ func (s *Server) askedView(ctx context.Context, u user, c *clusterv1.Cluster, po
 	if !privs.Has(privSee) {
 		return clusterResult{}
 	}
-	return clusterResult{view: s.view(c, pool, privs, u.namespaces), ok: true}
+	return clusterResult{view: s.completed(ctx, u, c, pool, privs), ok: true}
 }
 
 // inheritedHere tells whether path, missing from all, may still hold privileges inherited from
@@ -789,11 +949,15 @@ func (s *Server) getCluster(w http.ResponseWriter, r *http.Request, u user) {
 	if err != nil && !errors.Is(err, pve.ErrForbidden) {
 		s.Log.ErrorContext(r.Context(), "listing a cluster's VMs", "cluster", c.Namespace+"/"+c.Name, "error", err)
 	}
+	fillControlPlane(c, &v, machines.Items)
 	v.Machines = s.machineViews(machines.Items, vms, machineAccess{
 		console: access.held.Has(privConsole),
 		reboot:  access.held.Has(privPower) && u.namespaces.has(c.Namespace),
 		talos:   v.Talos != nil,
 	})
+	for i := range v.Machines {
+		v.Machines[i].Blocked = machineBlocks(c, v.Machines[i].Role, s.now())
+	}
 	slices.SortFunc(v.Machines, func(a, b machineView) int {
 		switch a.Role {
 		case b.Role:
@@ -892,6 +1056,9 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 	defer cancel()
 	ctx = context.WithValue(ctx, nodesReadKey{}, &nodesRead{})
 	r = r.WithContext(ctx)
+	if s.refuseCreate(w, r, u) {
+		return
+	}
 	var req createRequest
 	if !readJSON(w, r, &req) {
 		return
@@ -900,10 +1067,8 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 		writeError(w, http.StatusUnprocessableEntity, msg)
 		return
 	}
-	if req.Namespace == "" {
-		req.Namespace = u.namespaces[0]
-	} else if !u.namespaces.has(req.Namespace) {
-		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("namespace: clusters can be created in %s only", namespacesPhrase(u.namespaces)))
+	fresh, ok := s.createNamespace(w, r, &req, u)
+	if !ok {
 		return
 	}
 	class, ok := s.createClass(w, r, u, &req)
@@ -925,11 +1090,15 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.machinesFit(w, r, u, class, c) {
 		return
 	}
+	dryRun := r.URL.Query().Get("dryRun") == metav1.DryRunAll
+	if fresh && !dryRun && !s.makeNamespace(ctx, w, &u, c.Namespace) {
+		return
+	}
 	key, ok := s.storeKeyAhead(w, r, u, &req, pool, c)
 	if !ok {
 		return
 	}
-	if r.URL.Query().Get("dryRun") == metav1.DryRunAll {
+	if dryRun {
 		s.checkCreate(w, r, u, c)
 		return
 	}
@@ -945,6 +1114,51 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 		privs = pve.Privileges{}
 	}
 	writeJSON(w, http.StatusCreated, s.view(c, pool, privs, u.namespaces))
+}
+
+// createNamespace fills in the namespace of a create request, the interface's first unless one is
+// named. A namespace the interface does not manage yet is a new one, made once everything else is
+// checked (makeNamespace), so long as its name may be.
+func (s *Server) createNamespace(w http.ResponseWriter, r *http.Request, req *createRequest, u user) (bool, bool) {
+	ctx := r.Context()
+	// A namespace made on request is asked for again each time, as the controller puts back what was
+	// deleted since. The chart's own are not.
+	made, _ := s.madeNamespaces(ctx, u.kube)
+	switch {
+	case req.Namespace == "":
+		req.Namespace = u.namespaces[0]
+	case slices.Contains(made, req.Namespace):
+		return true, true
+	case !u.namespaces.has(req.Namespace):
+		why, err := s.newNamespaceRefusal(ctx, u.kube, req.Namespace)
+		if err != nil {
+			s.kubeError(w, r, err)
+			return false, false
+		}
+		if why != "" {
+			writeError(w, http.StatusUnprocessableEntity, "namespace: "+why)
+			return false, false
+		}
+		return true, true
+	}
+	return false, true
+}
+
+// makeNamespace has the controller make a new namespace and manages it for the rest of the request.
+func (s *Server) makeNamespace(ctx context.Context, w http.ResponseWriter, u *user, namespace string) bool {
+	if err := s.requestNamespace(ctx, u.kube, namespace); err != nil {
+		// Only a refusal is for the user to fix. The rest is for another try.
+		status := http.StatusBadGateway
+		if errors.As(err, new(namespaceRefusedError)) {
+			status = http.StatusUnprocessableEntity
+		}
+		writeError(w, status, "namespace: "+err.Error())
+		return false
+	}
+	if !u.namespaces.has(namespace) {
+		u.namespaces = append(slices.Clone(u.namespaces), namespace)
+	}
+	return true
 }
 
 // invalid says what is wrong with a create request on its own, before anything is looked up, or
@@ -1050,6 +1264,7 @@ func requestNodeOS(raw json.RawMessage, dist string) (templates.NodeOS, error) {
 func (s *Server) mayCreate(w http.ResponseWriter, r *http.Request, u user, class *clusterv1.ClusterClass, req *createRequest) bool {
 	if !s.require(w, r, u, s.workloadPoolPath(), privChange) ||
 		!s.mayUseStorage(w, r, u, class, req.Variables["storage"]) ||
+		!s.mayUseClassStorages(w, r, u, class, req.Variables[provisioner.StorageClassesVariable]) ||
 		!s.mayUseNetwork(w, r, u, class, req.Variables["network"]) ||
 		!s.mayPlace(w, r, u, req.Variables[allowedNodesVariable], nil) ||
 		!s.mayPlaceAutoscaler(w, r, u, req.Variables[autoscalerVariable], nil) {
@@ -1079,6 +1294,21 @@ func (s *Server) mayCreate(w http.ResponseWriter, r *http.Request, u user, class
 		return false
 	}
 	return !ok || checkOIDC(w, u, class, s.workloadPoolPath(), held, raw, nil)
+}
+
+// mayUseClassStorages holds the storages of a cluster's extra StorageClasses to the rules of its own.
+func (s *Server) mayUseClassStorages(w http.ResponseWriter, r *http.Request, u user, class *clusterv1.ClusterClass, raw json.RawMessage) bool {
+	var classes []provisioner.StorageClassSpec
+	if json.Unmarshal(raw, &classes) != nil {
+		return true
+	}
+	for _, c := range classes {
+		quoted, err := json.Marshal(c.Storage)
+		if err != nil || !s.mayUseStorage(w, r, u, class, quoted) {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Server) mayUseStorage(w http.ResponseWriter, r *http.Request, u user, class *clusterv1.ClusterClass, raw json.RawMessage) bool {
@@ -1368,6 +1598,10 @@ func (s *Server) prepareChange(w http.ResponseWriter, r *http.Request, u user, r
 	if !unchangedSince(w, r, c) {
 		return nil, false
 	}
+	// Pausing is how a cluster that is rolling out is stopped, so it is the one change that waits for nothing.
+	if !onlyPauses(req) && s.refuseWhileChanging(w, c) {
+		return nil, false
+	}
 	before := c.DeepCopy()
 	// The names stand for the pools of this read, which a retry after a conflict reads afresh.
 	named := *req
@@ -1457,6 +1691,13 @@ func (s *Server) changeCluster(w http.ResponseWriter, r *http.Request, u user) {
 	c, access := ch.c, ch.access
 	s.Log.InfoContext(r.Context(), "changed cluster", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "settings", strings.Join(settings, ", "))
 	writeJSON(w, http.StatusOK, s.view(c, access.path, access.held, u.namespaces))
+}
+
+// onlyPauses tells whether a change asks for nothing but pausing or resuming.
+func onlyPauses(req *changeRequest) bool {
+	rest := *req
+	rest.Paused = nil
+	return reflect.DeepEqual(rest, changeRequest{})
 }
 
 // applyTopology sets the version and the replicas a change asks for, or says what is wrong with
@@ -1645,6 +1886,9 @@ func (s *Server) deleteCluster(w http.ResponseWriter, r *http.Request, u user) {
 	if !ok {
 		return
 	}
+	if s.refuseWhileChanging(w, c) {
+		return
+	}
 	var req confirmRequest
 	if !readJSON(w, r, &req) || !confirmed(w, c, req.Confirm) {
 		return
@@ -1748,6 +1992,9 @@ func addonChangesOf(c *clusterv1.Cluster) *provisioner.AddonChangesStatus {
 func (s *Server) applyAddonChanges(w http.ResponseWriter, r *http.Request, u user) {
 	c, _, ok := s.cluster(w, r, u, privChange)
 	if !ok {
+		return
+	}
+	if s.refuseWhileChanging(w, c) {
 		return
 	}
 	patch := fmt.Appendf(nil, `{"metadata":{"annotations":{%q:%q}}}`, provisioner.ApplyAddonChangesAnnotation, s.now().UTC().Format(time.RFC3339))

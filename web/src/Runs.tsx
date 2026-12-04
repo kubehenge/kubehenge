@@ -1,4 +1,4 @@
-import type { JSX } from "react";
+import { useEffect, type JSX } from "react";
 
 import { adminPath, type AdminView } from "./admin-views";
 import { clusterPath, type View } from "./cluster-paths";
@@ -22,8 +22,12 @@ export interface Run {
   what: string;
   /** How far a running run is, when it says. */
   phase?: string;
+  /** When it began, for the clock beside it. */
+  started?: string;
   state: Standing["state"];
   to: string;
+  /** What the appliance or a cluster is doing, for a run the server reports. */
+  kind?: RunInfo["kind"];
 }
 
 const runGroups: { group: RunGroup; label: string }[] = [
@@ -54,7 +58,7 @@ const places: Partial<Record<RunInfo["kind"], string>> = {
 const adminPlaces: Partial<Record<RunInfo["kind"], { view: AdminView; place: string }>> = {
   template: { view: "templates", place: "Open templates" },
   "template-refresh": { view: "templates", place: "Open templates" },
-  "appliance-upgrade": { view: "appliance", place: "Open upgrades" },
+  "appliance-upgrade": { view: "", place: "Open upgrades" },
 };
 
 /** runPath is the address of a run's page. */
@@ -76,7 +80,7 @@ export function runView(r: RunInfo): { to: string; place: string } {
   if (r.cluster === undefined) {
     const admin = adminPlaces[r.kind];
     return admin === undefined
-      ? { to: adminPath(""), place: "Open Administration" }
+      ? { to: adminPath("management"), place: "Open Administration" }
       : { to: adminPath(admin.view), place: admin.place };
   }
   return {
@@ -127,8 +131,10 @@ function fromServer(r: RunInfo, label: (c: { namespace: string; name: string }) 
     title: onCluster ? label({ namespace: ns, name: cluster }) : (applianceTitles[r.kind] ?? "Appliance"),
     what: described(r),
     ...(r.state === "running" && r.phase !== undefined && { phase: r.phase }),
+    ...(r.state === "running" && r.started !== undefined && { started: r.started }),
     state: stateOf[r.state],
     to: runPath(r.id),
+    kind: r.kind,
   };
 }
 
@@ -166,6 +172,17 @@ export function useRuns(): Run[] {
   return [...changes, ...runs.map((r) => fromServer(r, label))];
 }
 
+/** worstRun is the status dot's state for the runs: a failure over a stall over work under way. */
+export function worstRun(runs: Run[]): "error" | "warning" | "progress" | "idle" {
+  if (runs.some((r) => r.group === "failed")) {
+    return "error";
+  }
+  if (runs.some((r) => r.group === "stalled")) {
+    return "warning";
+  }
+  return runs.some((r) => r.group === "running") ? "progress" : "idle";
+}
+
 /** hasRuns tells whether the runs panel has anything to show: runs, or why they were not read. */
 export function hasRuns(runs: Run[], fleet: Fleet | null): boolean {
   return runs.length > 0 || fleet?.runsRead.error !== undefined;
@@ -182,14 +199,26 @@ export function RunsPanel({ runs, onFold }: { runs: Run[]; onFold: () => void })
   if (unread) {
     count = fleet?.runsRead.error === undefined ? "Loading…" : unknownCount;
   }
+  // Escape folds the drawer and gives the focus back to the button that opens it, unless a dialog or menu above it takes the key.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open], :popover-open") !== null) {
+        return;
+      }
+      onFold();
+      document.querySelector<HTMLElement>(".runs-toggle")?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onFold]);
   return (
     <aside className="runs" aria-label="Runs">
       <div className="runs-head">
         <h2>
           Runs <span className="count">{count}</span>
         </h2>
-        <button type="button" className="icon" aria-label="Hide runs" title="Hide runs (T R)" onClick={onFold}>
-          ›
+        <button type="button" aria-label="Hide runs" title="Hide runs (T R)" onClick={onFold}>
+          Hide
         </button>
       </div>
       {fleet !== null && <ReadError read={fleet.runsRead} />}

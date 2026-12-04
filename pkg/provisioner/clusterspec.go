@@ -89,7 +89,10 @@ func ClusterSpecYAML(c *clusterv1.Cluster, referenced []client.Object, seal Secr
 	case secrets > 0:
 		state = SpecSecretsOmitted
 	}
-	head := fmt.Sprintf("%s%s, %d\n", specSecretsPrefix, state, secrets)
+	head := specSecretsPrefix + state + "\n"
+	if secrets > 0 {
+		head = fmt.Sprintf("%s%s, %d\n", specSecretsPrefix, state, secrets)
+	}
 	return append([]byte(head), bytes.Join(docs, []byte("---\n"))...), nil
 }
 

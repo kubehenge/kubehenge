@@ -84,6 +84,15 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 	mux.HandleFunc("GET /api/clusters", f.signedIn(func(w http.ResponseWriter, _ *http.Request) {
 		answer(w, http.StatusOK, `{"clusters":[]}`)
 	}))
+	mux.HandleFunc("GET /api/tokens", f.signedIn(func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, http.StatusOK, `{"user":"dev@pve","tokens":[{"name":"ci","comment":"pipeline","expires":"2027-12-02T10:00:00Z","privsep":true},{"name":"all","privsep":false}]}`)
+	}))
+	mux.HandleFunc("POST /api/tokens", f.signedIn(func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, http.StatusCreated, `{"id":"dev@pve!ci","secret":"0f1e2d3c","privsep":true}`)
+	}))
+	mux.HandleFunc("DELETE /api/tokens/{name}", f.signedIn(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
 	mux.HandleFunc("GET /api/appliance/upgrades", f.admin(func(w http.ResponseWriter, _ *http.Request) {
 		answer(w, http.StatusOK, `{"version":"0.1.0","available":["0.2.0"],"status":{"state":"failed","from":"0.1.0","to":"0.2.0",
 			"time":"2027-03-01T12:00:00Z","rolledBack":true,
@@ -175,6 +184,15 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 		answer(w, http.StatusOK, `[{"kind":"notify-webhook","at":"2027-03-01T12:05:00Z","title":"Kubehenge test"},
 			{"kind":"notify-email","at":"2027-03-01T12:05:00Z","title":"Kubehenge test","error":"signing in: 535 bad credentials"}]`)
 	}))
+	mux.HandleFunc("GET /api/credentials/{purpose}", f.admin(func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("purpose") == "notify-ntfy" {
+			answer(w, http.StatusOK, `{"purpose":"notify-ntfy","set":true,"setBy":"admin@pve","setAt":"2027-03-01T12:00:00Z","canChange":true}`)
+			return
+		}
+		answer(w, http.StatusOK, `{"purpose":"`+r.PathValue("purpose")+`","set":false,"canChange":true}`)
+	}))
+	mux.HandleFunc("PUT /api/credentials/{purpose}", f.admin(func(w http.ResponseWriter, _ *http.Request) { answer(w, http.StatusOK, `{}`) }))
+	mux.HandleFunc("DELETE /api/credentials/{purpose}", f.admin(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 	mux.HandleFunc("GET /api/activity", f.admin(func(w http.ResponseWriter, r *http.Request) {
 		days := "7"
 		if r.URL.Query().Get("days") == "3" {
@@ -192,7 +210,7 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 		}
 		answer(w, http.StatusOK, `{"entries":[]}`)
 	}))
-	const saved = `"appliance":true,"allowed":true,"settings":{"bridge":"vmbr0","timeZone":"Europe/Zurich","siteBundle":"stale"}`
+	const saved = `"appliance":true,"allowed":true,"settings":{"bridge":"vmbr0","timeZone":"Europe/Zurich","siteBundle":"stale","proxy":{"url":"http://p.example:3128","user":"u","passwordSet":true}}`
 	mux.HandleFunc("GET /api/setup", f.admin(func(w http.ResponseWriter, _ *http.Request) {
 		f.setups++
 		if f.setups == 1 {
@@ -353,9 +371,9 @@ func TestApplianceUpgradesSayARollBackAndWhy(t *testing.T) {
 	if f.signOuts != 0 {
 		t.Errorf("a command signed out, so the login ended with it: %d", f.signOuts)
 	}
-	out, err = f.run(f.args("admin@pve", "upgrades", "--json")...)
+	out, err = f.run(f.args("admin@pve", "upgrades", "-o", "json")...)
 	if err != nil || !json.Valid([]byte(out)) || !strings.Contains(out, `"rolledBack":true`) {
-		t.Errorf("--json: %v\n%s", err, out)
+		t.Errorf("-o json: %v\n%s", err, out)
 	}
 	if _, err := f.run(f.args("admin@pve", "upgrade", "0.2.0")...); err != nil {
 		t.Fatal(err)
@@ -592,15 +610,14 @@ func TestApplianceActivity(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
 	out, err := f.run(f.args("admin@pve", "activity")...)
-	want := "2027-03-01T12:00:00Z  admin@pve    changed cluster            default/web  \n" +
-		"2027-03-01T11:00:00Z  mallory@pve  sign-in refused                         address 10.0.0.9\n" +
-		"2027-03-01T10:00:00Z  bob@pve      headlamp sign-in (failed)               \n"
-	if err != nil || out != want {
-		t.Errorf("activity: %v\n%q\nwant %q", err, out, want)
+	// A table shows the local time as the interface does, and -o json keeps the ISO time.
+	if err != nil || strings.Contains(out, "2027-03-01T") || !strings.Contains(out, " Mar, ") ||
+		!strings.Contains(out, "changed cluster") || !strings.Contains(out, "headlamp sign-in (failed)") {
+		t.Errorf("activity: %v\n%q", err, out)
 	}
-	out, err = f.run(f.args("admin@pve", "activity", "--json", "--days", "3")...)
+	out, err = f.run(f.args("admin@pve", "activity", "-o", "json", "--days", "3")...)
 	if err != nil || !strings.Contains(out, `"days":"3"`) {
-		t.Errorf("activity --json --days 3: %v\n%s", err, out)
+		t.Errorf("activity -o json --days 3: %v\n%s", err, out)
 	}
 	out, err = f.run(f.args("user@pve", "activity", "--cluster", "default/web", "--days", "30")...)
 	if err != nil || out != "Nothing done\n" {
@@ -633,5 +650,39 @@ func TestBackupStatusWarnsWhenTheVolumeSharesAHost(t *testing.T) {
 	v.Where = v.Summary()
 	if err := printBackups(cmd, v); err != nil || !strings.Contains(out.String(), appliance.SameHostWarning) {
 		t.Errorf("status %v:\n%s", err, &out)
+	}
+}
+
+func TestPrintRebootNodesCallsANodeThatDoesNotAnswerUnknown(t *testing.T) {
+	t.Parallel()
+	cmd := &cobra.Command{}
+	var out testWriter
+	cmd.SetOut(&out)
+	silent := provisioner.RebootAnswer{Node: "pve3", Blocker: "It does not answer.", Unknown: true}
+	if err := printRebootNodes(cmd, []provisioner.RebootAnswer{silent}, provisioner.RebootAnswer{Ready: true}); !errors.Is(err, errNotReadyForReboot) {
+		t.Errorf("a node that does not answer: %v", err)
+	}
+	if want := "NODE  STATE    DETAIL\npve3  Unknown  It does not answer.\n"; string(out) != want {
+		t.Errorf("got %q\nwant %q", out, want)
+	}
+}
+
+func TestPrintRebootNodesListsEachNodeAndFailsWhileOneWaits(t *testing.T) {
+	t.Parallel()
+	ready := provisioner.RebootAnswer{Node: "pve2", Ready: true}
+	waits := provisioner.RebootAnswer{Node: "pve1", Blocker: "clusters/edge: stopping pve1 would leave 0 of 1 etcd members healthy"}
+	cmd := &cobra.Command{}
+	var out testWriter
+	cmd.SetOut(&out)
+	err := printRebootNodes(cmd, []provisioner.RebootAnswer{waits, ready}, provisioner.RebootAnswer{Ready: true})
+	if !errors.Is(err, errNotReadyForReboot) || err.Error() != "not ready for a node reboot: pve1 must wait" {
+		t.Errorf("a node that waits: %v", err)
+	}
+	want := "NODE  STATE  DETAIL\npve1  Wait   clusters/edge: stopping pve1 would leave 0 of 1 etcd members healthy\npve2  Ready  -\n"
+	if string(out) != want {
+		t.Errorf("got %q\nwant %q", out, want)
+	}
+	if err = printRebootNodes(&cobra.Command{}, []provisioner.RebootAnswer{ready}, provisioner.RebootAnswer{Ready: true}); err != nil {
+		t.Errorf("every node ready: %v", err)
 	}
 }

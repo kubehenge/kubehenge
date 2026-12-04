@@ -84,32 +84,50 @@ func poolRequest(pool string, workers *int32, labels, taints []string, inherit b
 		change["replicas"] = *workers
 	}
 	if len(change) == 0 {
-		return nil, errors.New("give --label, --taint, --inherit, --workers or a mix")
+		return nil, errors.New("give --label, --taint, --inherit, --workers, a machine size or a mix")
 	}
-	return map[string]any{"pools": map[string]any{pool: change}}, nil
+	return map[string]any{poolsKey: map[string]any{pool: change}}, nil
 }
+
+// poolsKey is the pool changes of a change request.
+const poolsKey = "pools"
 
 func (o *clusterOptions) poolCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "pool", Short: "Change a cluster's worker pools"}
 	var workers int32
 	var labels, taints []string
 	var inherit bool
+	size := &machineFlags{}
 	set := &cobra.Command{
-		Use:   "set CLUSTER POOL",
-		Short: "Set the labels and taints of a pool's nodes, or add the pool",
+		Use:     "set NAME POOL",
+		Aliases: []string{"add"},
+		Short:   "Set the labels, taints, workers or machine size of a pool, or add the pool",
 		Long: `Set the labels and taints that the nodes of a worker pool register with. They replace the
 pool's own labels and taints, so give them all, and a node keeps them when it is replaced.
 
 Changing them replaces the pool's nodes, one at a time. A pool the cluster lacks is added, and
-needs --workers.`,
+needs --workers.
+
+--cores, --memory-gib and --disk-gib set the size of the pool's machines, and a size left out stays
+as the pool has it. --cluster-size gives the pool the cluster's worker machine size again. A new
+size replaces the pool's nodes, one at a time, and a disk can only grow.`,
 		Args: argsSay(cobra.ExactArgs(2), "give the cluster's name and the pool's"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var n *int32
 			if cmd.Flags().Changed("workers") {
 				n = &workers
 			}
-			req, err := poolRequest(args[1], n, labels, taints, inherit)
-			if err != nil {
+			if !size.valid() {
+				return errors.New("--cluster-size cannot go with --cores, --memory-gib or --disk-gib")
+			}
+			var req map[string]any
+			var err error
+			if size.any() && n == nil && len(labels) == 0 && len(taints) == 0 && !inherit {
+				req = map[string]any{poolsKey: map[string]any{args[1]: map[string]any{}}}
+			} else if req, err = poolRequest(args[1], n, labels, taints, inherit); err != nil {
+				return err
+			}
+			if err = o.withSize(cmd.Context(), args[0], args[1], size, req); err != nil {
 				return err
 			}
 			return o.change(cmd.Context(), cmd.OutOrStdout(), args[0], req)
@@ -119,16 +137,24 @@ needs --workers.`,
 	set.Flags().StringArrayVar(&taints, "taint", nil, "a node taint as KEY=VALUE:EFFECT or KEY:EFFECT, such as dedicated=db:NoSchedule, repeated for more")
 	set.Flags().BoolVar(&inherit, "inherit", false, "drop the pool's own labels and taints, so that it takes the cluster's")
 	set.Flags().Int32Var(&workers, "workers", 0, "the pool's workers")
+	size.register(set.Flags())
 	o.namespaceFlag(set.Flags())
+	o.dryRunFlag(set.Flags())
+	var yes bool
 	del := &cobra.Command{
-		Use:   "delete CLUSTER POOL",
+		Use:   "delete NAME POOL --yes",
 		Short: "Delete a worker pool, draining its workers and deleting them with their disks",
 		Args:  argsSay(cobra.ExactArgs(2), "give the cluster's name and the pool's"),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.change(cmd.Context(), cmd.OutOrStdout(), args[0], map[string]any{"pools": map[string]any{args[1]: nil}})
+			if !yes && !o.dryRun {
+				return errors.New("deleting a pool deletes its workers and their disks: add --yes")
+			}
+			return o.change(cmd.Context(), cmd.OutOrStdout(), args[0], map[string]any{poolsKey: map[string]any{args[1]: nil}})
 		},
 	}
+	del.Flags().BoolVar(&yes, "yes", false, "confirm the deletion of the pool's workers and disks")
 	o.namespaceFlag(del.Flags())
+	o.dryRunFlag(del.Flags())
 	cmd.AddCommand(set, del)
 	return cmd
 }
@@ -182,7 +208,7 @@ func (o *clusterOptions) updateCommand() *cobra.Command {
 	var labels, taints []string
 	custom := &nodeCustomFlags{}
 	update := &cobra.Command{
-		Use:   "update NAME [--cis] [--" + graceFlag + " N] [--label KEY=VALUE] [--taint KEY=VALUE:EFFECT] [--node-file ...]",
+		Use:   "update NAME",
 		Short: "Change a cluster's CIS hardening, host outage wait, worker labels and taints, or node customisation",
 		Long: `Change the settings given, and leave the others as the cluster has them.
 
@@ -222,5 +248,6 @@ file, command and flag the cluster should keep. The nodes it reaches are replace
 	update.Flags().StringArrayVar(&taints, "taint", nil, "a worker taint as KEY=VALUE:EFFECT or KEY:EFFECT, such as dedicated=db:NoSchedule, repeated for more")
 	custom.register(update.Flags())
 	o.namespaceFlag(update.Flags())
+	o.dryRunFlag(update.Flags())
 	return update
 }

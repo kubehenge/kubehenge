@@ -1,8 +1,9 @@
 import { useState, type JSX } from "react";
 
 import { api } from "./api";
+import { blockOf, GateButton, Reason, reasonOf, Submit } from "./blocked";
 import type { Cluster, EtcdMember, EtcdSizes } from "./types";
-import { Dialog, ErrorBox, Field, Status, age, bytes, errorMessage, filled, stageLabel, useChange } from "./ui";
+import { Dialog, ErrorBox, Field, Status, age, bytes, errorMessage, filled, stageLabel, useChange, Toast } from "./ui";
 import { quantity, record } from "./values";
 
 /** The bounds and default of the etcd variable's quotaGiB, as the chart's schema has them. */
@@ -33,16 +34,13 @@ export function etcdQuotaProblem(value: string): string | undefined {
 export function EtcdDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   const current = etcdQuotaOf(c.variables["etcd"]);
   const [value, setValue] = useState(String(current));
-  const [touched, setTouched] = useState(false);
   const { busy, error, send } = useChange(c, onClose);
   const problem = etcdQuotaProblem(value);
-  const shown = touched ? problem : undefined;
   return (
     <Dialog
       title="Edit database limit"
       onClose={onClose}
       onSubmit={() => {
-        setTouched(true);
         if (problem !== undefined) {
           return;
         }
@@ -53,16 +51,16 @@ export function EtcdDialog({ cluster: c, onClose }: { cluster: Cluster; onClose:
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || Number(value) === current}>
+          <Submit busy={busy} unchanged={Number(value) === current} problem={problem !== undefined}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >
       <Field
         label="Database limit (GiB)"
         hint="Lowering needs every database under 60% of the new limit."
-        error={shown}
+        error={problem}
       >
         {(id) => (
           <input
@@ -74,7 +72,6 @@ export function EtcdDialog({ cluster: c, onClose }: { cluster: Cluster; onClose:
             value={value}
             onChange={(e) => {
               setValue(e.target.value);
-              setTouched(true);
             }}
           />
         )}
@@ -111,6 +108,7 @@ export function EtcdSizeView({
   onChanged: () => void;
 }): JSX.Element | null {
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [actionError, setActionError] = useState<string>();
   const sizes: EtcdSizes | undefined = c.etcd;
   const defragment = async (): Promise<void> => {
@@ -118,6 +116,7 @@ export function EtcdSizeView({
     setActionError(undefined);
     try {
       await api.defragmentEtcd(c.namespace, c.name);
+      setAsking(false);
       onChanged();
     } catch (err) {
       setActionError(errorMessage(err));
@@ -181,22 +180,48 @@ export function EtcdSizeView({
           )}
         </>
       )}
-      <ErrorBox message={actionError} />
+      <Toast
+        what="Defragment failed"
+        message={asking ? undefined : actionError}
+        onDismiss={() => setActionError(undefined)}
+      />
       <div className="actions">
-        <button
+        <GateButton
           type="button"
           disabled={busy || !can || sizes === undefined || sizes.requested === true}
           title={can ? undefined : "You cannot change it"}
-          onClick={() => {
+          reason={reasonOf(c.blocked, "etcdDefrag")}
+          onClick={() => setAsking(true)}
+        >
+          {sizes?.requested === true ? "Defragmenting…" : "Defragment now…"}
+        </GateButton>
+        <GateButton disabled={!can} reason={reasonOf(c.blocked, "options")} onClick={() => onEdit("etcd")}>
+          Edit limit…
+        </GateButton>
+        <Reason block={blockOf(c.blocked, "options")} />
+      </div>
+      {asking && (
+        <Dialog
+          title="Defragment etcd now"
+          onClose={() => setAsking(false)}
+          onSubmit={() => {
             void defragment();
           }}
+          actions={
+            <>
+              <button type="button" onClick={() => setAsking(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="primary" disabled={busy}>
+                Defragment now
+              </button>
+            </>
+          }
         >
-          {sizes?.requested === true ? "Defragmenting…" : "Defragment now"}
-        </button>
-        <button type="button" disabled={!can} onClick={() => onEdit("etcd")}>
-          Edit limit…
-        </button>
-      </div>
+          <p>Defragments each etcd member in turn. A member answers nothing while it is defragmented.</p>
+          <ErrorBox message={actionError} />
+        </Dialog>
+      )}
     </div>
   );
 }

@@ -60,7 +60,7 @@ func TestIntegrationDiagnoseWritesANewBundle(t *testing.T) { //nolint:parallelte
 	dir := t.TempDir()
 	bundle := filepath.Join(dir, "web.tar.gz")
 
-	out, err := run(t, "diagnose", "web", "-n", "team-a", "--kubeconfig", kubeconfig, "-o", bundle)
+	out, err := run(t, "diagnose", "web", "-n", "team-a", "--kubeconfig", kubeconfig, "-f", bundle)
 	if err != nil || out != bundle+"\n" {
 		t.Fatalf("diagnose: %v\n%s", err, out)
 	}
@@ -76,7 +76,7 @@ func TestIntegrationDiagnoseWritesANewBundle(t *testing.T) { //nolint:parallelte
 		t.Errorf("the bundle's mode is %v", info.Mode().Perm())
 	}
 
-	if _, err = run(t, "diagnose", "web", "-n", "team-a", "--kubeconfig", kubeconfig, "-o", bundle); err == nil || !strings.Contains(err.Error(), "--output") {
+	if _, err = run(t, "diagnose", "web", "-n", "team-a", "--kubeconfig", kubeconfig, "-f", bundle); err == nil || !strings.Contains(err.Error(), "--file") {
 		t.Errorf("a second bundle to the same file: %v", err)
 	}
 	if again, statErr := os.Stat(bundle); statErr != nil || again.Size() != info.Size() {
@@ -84,7 +84,7 @@ func TestIntegrationDiagnoseWritesANewBundle(t *testing.T) { //nolint:parallelte
 	}
 
 	missing := filepath.Join(dir, "gone.tar.gz")
-	if _, err = run(t, "diagnose", "gone", "-n", "team-a", "--kubeconfig", kubeconfig, "-o", missing); err == nil || !strings.Contains(err.Error(), "team-a/gone") {
+	if _, err = run(t, "diagnose", "gone", "-n", "team-a", "--kubeconfig", kubeconfig, "-f", missing); err == nil || !strings.Contains(err.Error(), "team-a/gone") {
 		t.Errorf("a bundle of a cluster not there: %v", err)
 	}
 	if _, err = os.Stat(missing); !errors.Is(err, os.ErrNotExist) {

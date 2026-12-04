@@ -746,6 +746,7 @@ func (u *Upgrader) watch(ctx context.Context, wake chan<- struct{}) error {
 // upgrades variable changed, or it settled. The upgrader's own annotations change neither.
 func upgradeInputChanged(before, after *clusterv1.Cluster) bool {
 	return !settled(before) && settled(after) ||
+		before.Annotations[NodeImageRolloutAnnotation] != after.Annotations[NodeImageRolloutAnnotation] ||
 		!bytes.Equal(variableValue(before, "upgrades"), variableValue(after, "upgrades"))
 }
 
@@ -767,6 +768,9 @@ func (u *Upgrader) next(ctx context.Context, c *clusterv1.Cluster, channels map[
 	if err != nil || !set || (policy.Mode != upgradePatch && policy.Mode != upgradeMinor) {
 		u.clearSkipped(ctx, c)
 		return "", err
+	}
+	if paused(c) {
+		return "", u.markPaused(ctx, c, channels, policy.Mode)
 	}
 	if !settled(c) {
 		return "", nil
@@ -859,24 +863,33 @@ func (u *Upgrader) refresh(ctx context.Context, c *clusterv1.Cluster) error {
 		return err
 	}
 	now := u.Now().UTC().Truncate(time.Second)
+	rollout := c.Annotations[NodeImageRolloutAnnotation]
 	var w waiting
-	if policy.RefreshesNodeImages() {
-		if w, err = u.waitingBuild(ctx, c, now); err != nil {
-			return err
-		}
+	switch {
+	case rollout != "":
+		w, err = u.rolloutBuild(ctx, c, rollout, now)
+	case policy.RefreshesNodeImages():
+		w, err = u.waitingBuild(ctx, c, now)
+	}
+	if err != nil {
+		return err
 	}
 	if err = u.markNodeImageHeld(ctx, c, w.blocked); err != nil {
 		return err
 	}
 	from, to := w.from, w.to
 	if to.IsZero() {
+		if err = u.forgetRollout(ctx, c); err != nil {
+			return err
+		}
 		return u.hold(ctx, c, "")
 	}
+	// A rollout asked for is not held for the window.
 	open, err := policy.Window.Open(now)
 	if err != nil {
 		return err
 	}
-	if !open {
+	if !open && rollout == "" {
 		opens, err := policy.Window.Next(now)
 		if err != nil {
 			return err
@@ -893,6 +906,7 @@ func (u *Upgrader) refresh(ctx context.Context, c *clusterv1.Cluster) error {
 	c.Annotations[NodeImageAnnotation] = w.at.Format(time.RFC3339)
 	c.Annotations[NodeImageRefreshedAnnotation] = fmt.Sprintf("%s to %s at %s", templates.BuildTag(from), templates.BuildTag(to), now.Format(time.RFC3339))
 	delete(c.Annotations, NodeImageHeldAnnotation)
+	delete(c.Annotations, NodeImageRolloutAnnotation)
 	if err := u.Client.Patch(ctx, c, base); err != nil {
 		return fmt.Errorf("moving the node image time: %w", err)
 	}
@@ -1013,6 +1027,35 @@ func (u *Upgrader) waitingBuild(ctx context.Context, c *clusterv1.Cluster, now t
 	return held, nil
 }
 
+// rolloutBuild is the move a cluster's rollout request makes. A build on a down node is not moved to,
+// as on schedule.
+func (u *Upgrader) rolloutBuild(ctx context.Context, c *clusterv1.Cluster, tag string, now time.Time) (waiting, error) {
+	builds, down, err := classBuildsAndDown(ctx, u.Client, c)
+	if errors.Is(err, errNoBuildsRecorded) {
+		return waiting{}, nil
+	}
+	if err != nil {
+		return waiting{}, err
+	}
+	return rolloutMove(builds.without(down), c, tag, now, u.Soak)
+}
+
+// forgetRollout takes a rollout request off a cluster that has nothing to move: its nodes run the
+// build or a newer one, or the build is gone.
+func (u *Upgrader) forgetRollout(ctx context.Context, c *clusterv1.Cluster) error {
+	if _, asked := c.Annotations[NodeImageRolloutAnnotation]; !asked {
+		return nil
+	}
+	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{annotationsKey: map[string]any{NodeImageRolloutAnnotation: nil}}})
+	if err != nil {
+		return fmt.Errorf("forgetting the rollout request: %w", err)
+	}
+	if err := u.Client.Patch(ctx, c, client.RawPatch(types.MergePatchType, patch)); err != nil {
+		return fmt.Errorf("forgetting the rollout request: %w", err)
+	}
+	return nil
+}
+
 // hold records on the cluster which build it is held from and until when, or with "" that it is
 // held from none. It writes only a change.
 func (u *Upgrader) hold(ctx context.Context, c *clusterv1.Cluster, held string) error {
@@ -1086,10 +1129,30 @@ func OlderBuilds(ctx context.Context, r client.Reader, namespace string) (NodeIm
 	return ParseNodeImageBuilds(recorded)
 }
 
+// paused tells whether Cluster API leaves the cluster alone, by spec.paused or the paused annotation.
+func paused(c *clusterv1.Cluster) bool {
+	_, annotated := c.Annotations[clusterv1.PausedAnnotation]
+	return ptr.Deref(c.Spec.Paused, false) || annotated
+}
+
+// markPaused says on a paused cluster that an automatic upgrade it is due waits until it is
+// resumed. An upgrade already under way is never touched.
+func (u *Upgrader) markPaused(ctx context.Context, c *clusterv1.Cluster, channels map[string]Channels, mode string) error {
+	ch, err := u.channelsOf(ctx, c, channels)
+	if err != nil {
+		return err
+	}
+	if to := ch.Target(c.Spec.Topology.Version, mode); to != "" {
+		u.markSkipped(ctx, c, to, AutoUpgradeSkippedPaused,
+			skippedPrefix+to+" waits. The cluster is paused. Resume it to upgrade.")
+	}
+	return nil
+}
+
 // settled tells whether a cluster is available with nothing rolling out, so an upgrade starts
 // from a known good state and never stacks on another, nor on a restore.
 func settled(c *clusterv1.Cluster) bool {
-	if RestoreInProgress(c) || ptr.Deref(c.Spec.Paused, false) ||
+	if RestoreInProgress(c) || paused(c) ||
 		!meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.AvailableCondition) ||
 		!meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.ClusterTopologyReconciledCondition) ||
 		c.Status.ObservedGeneration != c.Generation {

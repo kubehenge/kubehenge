@@ -1,23 +1,27 @@
-import { useState, type JSX } from "react";
+import { useEffect, useRef, useState, type JSX } from "react";
 
 import { api } from "./api";
 import { AutomaticManagement } from "./ManagementUpgrade";
+import { RunStages, type Stage } from "./RunStages";
 import type { UpgradePolicy, Upgrades } from "./types";
 import {
-  dateTime,
-  Detail,
+  BreakableText,
   Dialog,
-  ErrorBox,
-  ErrorText,
+  Elapsed,
   Field,
+  Status,
   browserZone,
+  dateTime,
   errorMessage,
   filled,
   pollRunning,
+  readableDurations,
+  timeOnly,
   timeZones,
   usePoll,
   Skeleton,
   ReadError,
+  Toast,
 } from "./ui";
 import { oneOf } from "./values";
 
@@ -40,29 +44,57 @@ function series(version: string, policy: "patch" | "minor"): string {
   return policy === "patch" ? ` (${major}.${minor}.x)` : ` (${major}.x)`;
 }
 
-// ApplianceUpgrades upgrades Kubehenge itself: the appliance's software, not the clusters. Only
+// upgradeStages names the updater's steps with where the upgrade stands: those before its step are
+// done, and those after wait. The step is the last one the updater wrote, which stays while the
+// interface is away for its restart.
+function upgradeStages(steps: string[], step: string | undefined, away: boolean): Stage[] {
+  const at = Math.max(0, steps.indexOf(step ?? ""));
+  return steps.map((name, i) => {
+    if (i < at) {
+      return { name, state: "done" };
+    }
+    if (i === at) {
+      return away ? { name, state: "running", note: "Waiting for the interface" } : { name, state: "running" };
+    }
+    return { name, state: "waiting" };
+  });
+}
+
+// useReloadOnNewVersion loads the page again once the interface answers as another version than the
+// one this page first saw, so the top bar and everything else on it are the new release's.
+function useReloadOnNewVersion(version: string | undefined): void {
+  const seen = useRef<string>(undefined);
+  useEffect(() => {
+    if (version === undefined) {
+      return;
+    }
+    seen.current ??= version;
+    if (seen.current !== version) {
+      window.location.reload();
+    }
+  }, [version]);
+}
+
+// ApplianceUpgrades is the appliance's own release: the installed version, whether a newer one is
+// out with the action to install it beside them, and the settings that install it by itself. Only
 // releases signed by Kubehenge's release key are offered, and never an older one.
 export function ApplianceUpgrades(): JSX.Element {
-  // The release asked for, until the updater reports on it.
-  const [asked, setAsked] = useState<string>();
+  // The release asked for, and when, until the updater reports on it.
+  const [asked, setAsked] = useState<Asked>();
   // An upgrade under way is followed closely.
   const read = usePoll(api.upgrades, (d) =>
-    d?.status?.state === "updating" || (asked !== undefined && d?.version !== asked) ? pollRunning : pollReleases,
+    d?.status?.state === "updating" || (asked !== undefined && d?.version !== asked.version)
+      ? pollRunning
+      : pollReleases,
   );
-  const { data, error, reload } = read;
-  const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState<string>();
-  const [saved, setSaved] = useState(false);
-  const [confirming, setConfirming] = useState<string>();
-
+  const { data, error } = read;
+  useReloadOnNewVersion(data?.version);
   if (!data) {
     return (
       <div className="box">
         <h3>Kubehenge</h3>
         {read.errorStatus === httpNotFound ? (
-          <p className="muted">
-            <ErrorText message={error ?? ""} />
-          </p>
+          <Status state="idle" text="Not on an appliance" />
         ) : (
           <ReadError read={read} />
         )}
@@ -70,9 +102,35 @@ export function ApplianceUpgrades(): JSX.Element {
       </div>
     );
   }
-  const newest = data.available.at(-1);
+  return <Release data={data} away={error !== undefined} asked={asked} onAsked={setAsked} reload={read.reload} />;
+}
+
+interface Asked {
+  version: string;
+  at: string;
+}
+
+function Release({
+  data,
+  away,
+  asked,
+  onAsked,
+  reload,
+}: {
+  data: Upgrades;
+  away: boolean;
+  asked: Asked | undefined;
+  onAsked: (a: Asked) => void;
+  reload: () => Promise<void>;
+}): JSX.Element {
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string>();
+  const [saved, setSaved] = useState(false);
+  const [confirming, setConfirming] = useState<string>();
   const updating = data.status?.state === "updating";
-  const waiting = asked !== undefined && !updating && data.status?.to !== asked && data.version !== asked;
+  const waiting =
+    asked !== undefined && !updating && data.status?.to !== asked.version && data.version !== asked.version;
+  const upgrading = updating || waiting;
 
   const run = async (f: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true);
@@ -92,103 +150,254 @@ export function ApplianceUpgrades(): JSX.Element {
   const save = async (settings: Upgrades["settings"]): Promise<void> => {
     setSaved(await run(() => api.upgradeSettings(settings)));
   };
-  const upgrade = async (version: string): Promise<void> => {
-    if (await run(() => api.upgrade(version))) {
-      setAsked(version);
+  const upgrade = async (to: string): Promise<void> => {
+    if (await run(() => api.upgrade(to))) {
+      onAsked({ version: to, at: new Date().toISOString() });
     }
   };
 
   return (
-    <div className="box">
-      <h3>Kubehenge</h3>
-      <Releases upgrades={data} />
-      {newest !== undefined && (
-        <div className="actions">
-          <button
-            type="button"
-            className="primary"
-            disabled={busy || updating || waiting}
-            onClick={() => setConfirming(newest)}
-          >
-            {updating || waiting ? "Upgrading…" : `Upgrade to ${newest}`}
-          </button>
-        </div>
-      )}
-      <AutomaticUpgrades
-        version={data.version}
-        settings={data.settings}
-        management={data.management}
+    <>
+      <ReleaseBox
+        data={data}
+        away={away}
+        asked={asked}
+        upgrading={upgrading}
         busy={busy}
-        onSave={(settings) => {
-          void save(settings);
+        actionError={actionError}
+        onCheck={() => {
+          void run(() => Promise.resolve());
         }}
-        onManagementChanged={reload}
+        onUpgrade={setConfirming}
       />
-      <output className="muted notice">{saved ? "Saved" : ""}</output>
-      <ErrorBox message={actionError} />
+      <div className="box">
+        <h3>
+          Automatic upgrades <output className="saved">{saved ? "Saved" : ""}</output>
+        </h3>
+        <AutomaticUpgrades
+          version={data.version}
+          settings={data.settings}
+          management={data.management}
+          busy={busy}
+          onSave={(settings) => {
+            void save(settings);
+          }}
+          onManagementChanged={reload}
+        />
+      </div>
       {confirming !== undefined && (
-        <Dialog
-          title={`Upgrade Kubehenge to ${confirming}`}
+        <UpgradeConfirm
+          version={confirming}
           onClose={() => setConfirming(undefined)}
-          onSubmit={() => {
+          onConfirm={() => {
             setConfirming(undefined);
             void upgrade(confirming);
           }}
-          actions={
-            <>
-              <button type="button" onClick={() => setConfirming(undefined)}>
-                Cancel
-              </button>
-              <button type="submit" className="primary">
-                Upgrade
-              </button>
-            </>
-          }
-        >
-          <p>The interface is away for about a minute, then needs a reload. Clusters keep running.</p>
-        </Dialog>
+        />
       )}
+    </>
+  );
+}
+
+function ReleaseBox({
+  data,
+  away,
+  asked,
+  upgrading,
+  busy,
+  actionError,
+  onCheck,
+  onUpgrade,
+}: {
+  data: Upgrades;
+  away: boolean;
+  asked: Asked | undefined;
+  upgrading: boolean;
+  busy: boolean;
+  actionError: string | undefined;
+  onCheck: () => void;
+  onUpgrade: (version: string) => void;
+}): JSX.Element {
+  const newest = data.available.at(-1);
+  const updating = data.status?.state === "updating";
+  return (
+    <div className="box release">
+      <h3>Kubehenge</h3>
+      <div className="release-head">
+        <div className="release-version">
+          <span className="release-label">Installed</span>
+          <span className="release-number">{data.version}</span>
+        </div>
+        <div className="release-state">
+          <ReleaseState upgrades={data} upgrading={upgrading} busy={busy} onCheck={onCheck} />
+        </div>
+        {newest !== undefined && !upgrading && (
+          <button type="button" className="primary" disabled={busy} onClick={() => onUpgrade(newest)}>
+            {data.status?.state === "failed" && data.status.to === newest ? "Try again" : `Upgrade to ${newest}`}
+          </button>
+        )}
+      </div>
+      {upgrading ? (
+        <UpgradeRun
+          upgrades={data}
+          to={asked?.version ?? data.status?.to ?? newest}
+          since={updating && data.status ? data.status.time : (asked?.at ?? data.status?.time ?? "")}
+          away={away}
+        />
+      ) : (
+        <LastUpgrade upgrades={data} />
+      )}
+      <Toast what="Upgrade action failed" message={actionError} />
     </div>
   );
 }
 
-const upgradeStates = { current: "Up to date", updating: "Upgrading", failed: "Failed" } as const;
-
-function lastUpgrade(s: NonNullable<Upgrades["status"]>): string {
-  if (s.state === "succeeded") {
-    return `${s.from} to ${s.to}`;
-  }
-  return s.state === "failed" && s.rolledBack === true ? `Rolled back to ${s.from ?? ""}` : upgradeStates[s.state];
+function UpgradeConfirm({
+  version,
+  onClose,
+  onConfirm,
+}: {
+  version: string;
+  onClose: () => void;
+  onConfirm: () => void;
+}): JSX.Element {
+  return (
+    <Dialog
+      title={`Upgrade Kubehenge to ${version}`}
+      onClose={onClose}
+      onSubmit={onConfirm}
+      actions={
+        <>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="primary">
+            Upgrade
+          </button>
+        </>
+      }
+    >
+      <p>The interface restarts for about a minute, then reloads itself. Clusters keep running.</p>
+    </Dialog>
+  );
 }
 
-function Releases({ upgrades: u }: { upgrades: Upgrades }): JSX.Element {
-  const s = u.status;
+// ReleaseState says what the release check found: a fault when it failed, with when it last looked
+// and a way to look again.
+function ReleaseState({
+  upgrades: u,
+  upgrading,
+  busy,
+  onCheck,
+}: {
+  upgrades: Upgrades;
+  upgrading: boolean;
+  busy: boolean;
+  onCheck: () => void;
+}): JSX.Element | null {
+  if (upgrading) {
+    return null;
+  }
+  const checked = filled(u.checked) ? <span className="muted release-time">Checked {timeOnly(u.checked)}</span> : null;
+  if (filled(u.error)) {
+    return (
+      <>
+        <Status state="error" text="Check failed" />
+        {checked}
+        <button type="button" disabled={busy} onClick={onCheck}>
+          Check again
+        </button>
+        <div className="release-reason">
+          <BreakableText text={u.error} />
+        </div>
+      </>
+    );
+  }
+  const newest = u.available.at(-1);
+  if (newest === undefined) {
+    return (
+      <>
+        <Status state="ok" text="Up to date" />
+        {checked}
+      </>
+    );
+  }
   return (
-    <dl className="summary">
-      <dt>Installed</dt>
-      <dd>{u.version}</dd>
-      <dt>Newer releases</dt>
-      <dd>
-        {filled(u.error) ? (
-          <>
-            Couldn&apos;t check <Detail>{u.error}</Detail>
-          </>
-        ) : (
-          (u.available.length > 0 && u.available.join(", ")) || "None"
-        )}
-      </dd>
-      {s && (
-        <>
-          <dt>Last upgrade</dt>
-          <dd>
-            {lastUpgrade(s)} <span className="muted">{dateTime(s.time)}</span>
-            {s.state === "failed" && filled(s.error) && (
-              <Detail>{s.error.replace(/; rolled back to [^;]*$/u, "")}</Detail>
-            )}
-          </dd>
-        </>
+    <>
+      <strong className="release-new">{newest} available</strong>
+      {checked}
+      {u.available.length > 1 && (
+        <details className="detail release-list">
+          <summary>All {u.available.length} newer</summary>
+          <ul>
+            {u.available.toReversed().map((v) => (
+              <li key={v}>{v}</li>
+            ))}
+          </ul>
+        </details>
       )}
-    </dl>
+    </>
+  );
+}
+
+// UpgradeRun follows an upgrade step by step, as long as it takes.
+function UpgradeRun({
+  upgrades: u,
+  to,
+  since,
+  away,
+}: {
+  upgrades: Upgrades;
+  to: string | undefined;
+  since: string;
+  away: boolean;
+}): JSX.Element {
+  return (
+    <div className="upgrade-run">
+      <div className="run-head">
+        <Status state="progress" text={to === undefined ? "Upgrading" : `Upgrading to ${to}`} />
+        {filled(since) && <Elapsed since={since} />}
+      </div>
+      <RunStages label="Upgrade steps" stages={upgradeStages(u.steps ?? [], u.status?.step, away)} />
+    </div>
+  );
+}
+
+// LastUpgrade is how the last upgrade ended: in the result when it worked, and as a failure with
+// the step it failed in and the release that serves again when it did not.
+function LastUpgrade({ upgrades: u }: { upgrades: Upgrades }): JSX.Element | null {
+  const s = u.status;
+  if (s?.state === "succeeded") {
+    return (
+      <p className="last-upgrade">
+        <Status state="ok" text={`Upgraded from ${s.from ?? "an earlier release"}`} />{" "}
+        <span className="muted release-time">{dateTime(s.time)}</span>
+      </p>
+    );
+  }
+  if (s?.state !== "failed") {
+    return null;
+  }
+  const reason = filled(s.error) ? readableDurations(s.error.replace(/; rolled back to [^;]*$/u, "")) : undefined;
+  return (
+    <div className="error failure" role="alert">
+      <div className="failure-head">
+        <Status state="error" text={filled(s.to) ? `Upgrade to ${s.to} failed` : "Upgrade failed"} />
+        <span className="release-time">{dateTime(s.time)}</span>
+      </div>
+      <p>
+        {s.rolledBack === true ? `Rolled back to ${s.from ?? "the earlier release"}.` : null}
+        {filled(s.step) ? ` Failed at: ${s.step}` : null}
+      </p>
+      {reason !== undefined && (
+        <details className="detail">
+          <summary>Details</summary>
+          <div className="detail-text">
+            <BreakableText text={reason} />
+          </div>
+        </details>
+      )}
+    </div>
   );
 }
 
@@ -212,8 +421,8 @@ function AutomaticUpgrades({
   // Switched on from nothing timed, the hour starts out in the browser's time zone.
   const timeZone = (): string => (timed ? settings.timeZone : browserZone());
   return (
-    <>
-      <Field label="Automatic upgrades" info="Installs once a day at the chosen hour. The interface restarts briefly.">
+    <div className="settings-rows">
+      <Field label="Kubehenge" info="Installs once a day at the chosen hour. The interface restarts briefly.">
         {(id) => (
           <select
             id={id}
@@ -234,40 +443,40 @@ function AutomaticUpgrades({
         )}
       </Field>
       {timed && (
-        <Field label="Hour">
-          {(id) => (
-            <select
-              id={id}
-              value={settings.hour}
-              disabled={busy}
-              onChange={(e) => onSave({ ...settings, hour: Number(e.target.value) })}
-            >
-              {Array.from({ length: hoursPerDay }, (_, h) => (
-                <option key={h} value={h}>
-                  {String(h).padStart(2, "0")}:00
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-      )}
-      {timed && (
-        <Field label="Time zone">
-          {(id) => (
-            <select
-              id={id}
-              value={settings.timeZone}
-              disabled={busy}
-              onChange={(e) => onSave({ ...settings, timeZone: e.target.value })}
-            >
-              {timeZones(settings.timeZone).map((z) => (
-                <option key={z} value={z}>
-                  {z}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
+        <>
+          <Field label="Hour">
+            {(id) => (
+              <select
+                id={id}
+                value={settings.hour}
+                disabled={busy}
+                onChange={(e) => onSave({ ...settings, hour: Number(e.target.value) })}
+              >
+                {Array.from({ length: hoursPerDay }, (_, h) => (
+                  <option key={h} value={h}>
+                    {String(h).padStart(2, "0")}:00
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <Field label="Time zone">
+            {(id) => (
+              <select
+                id={id}
+                value={settings.timeZone}
+                disabled={busy}
+                onChange={(e) => onSave({ ...settings, timeZone: e.target.value })}
+              >
+                {timeZones(settings.timeZone).map((z) => (
+                  <option key={z} value={z}>
+                    {z}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        </>
       )}
       {management && (
         <AutomaticManagement
@@ -282,6 +491,6 @@ function AutomaticUpgrades({
           }}
         />
       )}
-    </>
+    </div>
   );
 }

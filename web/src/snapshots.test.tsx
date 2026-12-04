@@ -138,9 +138,8 @@ describe("a cluster's volume snapshots", () => {
     const sent = openOptions([k3s]);
     const user = userEvent.setup({ delay: null });
     const snapshots = await screen.findByRole("switch", { name: "Volume snapshots" });
-    expect(snapshots).not.toBeChecked();
     expect(snapshots.closest("tr")).toHaveTextContent("Off");
-    await waitFor(() => expect(snapshots).toBeEnabled());
+    await waitFor(() => expect(snapshots).not.toHaveAttribute("aria-disabled"));
     await user.click(snapshots);
     await applyStaged(user);
     await waitFor(() =>
@@ -151,8 +150,10 @@ describe("a cluster's volume snapshots", () => {
   it("cannot be switched on where the cluster's storage is shared", async () => {
     openOptions([k3s], { ...cluster, variables: { storage: "ceph", csi: { datastoreAllocate: true } } });
     const snapshots = await screen.findByRole("switch", { name: "Volume snapshots" });
-    await waitFor(() => expect(snapshots).toHaveAccessibleDescription(/Unavailable on ceph/u));
-    expect(snapshots).toBeDisabled();
+    await waitFor(() =>
+      expect(snapshots).toHaveAttribute("data-reason", expect.stringMatching(/Unavailable on ceph/u)),
+    );
+    expect(snapshots).toHaveAttribute("aria-disabled", "true");
   });
 
   it("stay switchable off where the storage no longer takes them", async () => {
@@ -162,7 +163,7 @@ describe("a cluster's volume snapshots", () => {
     });
     const user = userEvent.setup({ delay: null });
     const snapshots = await screen.findByRole("switch", { name: "Volume snapshots" });
-    expect(snapshots.closest("tr")).toHaveTextContent("On, with the cluster's token");
+    expect(snapshots.closest("tr")).toHaveTextContent("OnWith the cluster's token");
     await user.click(snapshots);
     await applyStaged(user);
     await waitFor(() => expect(sent()).toStrictEqual({ variables: { csi: { volumeSnapshots: false } } }));
@@ -170,7 +171,7 @@ describe("a cluster's volume snapshots", () => {
 
   it("are not shown for a class without the CSI plugin's variable", async () => {
     openOptions([{ ...k3s, variables: k3s.variables.slice(0, 1) }]);
-    await screen.findByRole("rowheader", { name: "Placement" });
+    await screen.findByRole("rowheader", { name: /^Placement/u });
     await expect(screen.findByRole("rowheader", { name: "Volume snapshots" }, { timeout: 200 })).rejects.toThrow(
       /Unable to find/u,
     );

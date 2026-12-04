@@ -4,7 +4,7 @@
     "kind": "ClusterClass",
     "metadata": {
       "annotations": {
-        "kubehenge.dev/addon-control-plane-memory": "{\"monitoring\":616,\"backups\":24,\"kyverno\":520,\"istio\":504,\"rancher\":512,\"argocd\":360}",
+        "kubehenge.dev/addon-control-plane-memory": "{\"headlamp\":24,\"monitoring\":616,\"logs\":192,\"backups\":24,\"kyverno\":880,\"istio\":520,\"loadBalancer\":96,\"rancher\":512,\"argocd\":360}",
         "kubehenge.dev/addon-cpu": "{\"headlamp\":10,\"monitoring\":300,\"logs\":75,\"backups\":70,\"kyverno\":500,\"istio\":400,\"clusterMesh\":30,\"loadBalancer\":60,\"loadBalancerBGP\":45,\"certManager\":30,\"rancher\":120,\"rancherAgent\":30,\"argocd\":90,\"flux\":50}",
         "kubehenge.dev/addon-memory": "{\"headlamp\":64,\"monitoring\":1536,\"logs\":512,\"backups\":384,\"kyverno\":640,\"istio\":488,\"clusterMesh\":128,\"loadBalancer\":128,\"loadBalancerBGP\":176,\"certManager\":192,\"rancher\":2048,\"rancherAgent\":512,\"argocd\":512,\"flux\":384}",
         "kubehenge.dev/addon-memory-requests": "{\"headlamp\":64,\"monitoring\":752,\"logs\":464,\"backups\":192,\"kyverno\":448,\"istio\":484,\"clusterMesh\":128,\"loadBalancer\":128,\"loadBalancerBGP\":176,\"certManager\":160,\"rancher\":640,\"rancherAgent\":192,\"argocd\":352,\"flux\":320}",
@@ -656,6 +656,39 @@
           }
         },
         {
+          "name": "storageClasses",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "StorageClasses beside the default one, each on a Proxmox VE storage. Kubehenge keeps them in the cluster.",
+              "items": {
+                "properties": {
+                  "name": {
+                    "maxLength": 253,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "storage": {
+                    "enum": [
+                      "local-lvm",
+                      "ceph"
+                    ],
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "storage"
+                ],
+                "type": "object"
+              },
+              "maxItems": 16,
+              "type": "array"
+            }
+          }
+        },
+        {
           "name": "vmIDRange",
           "required": false,
           "schema": {
@@ -796,17 +829,20 @@
               "properties": {
                 "cores": {
                   "default": 2,
+                  "maximum": 512,
                   "minimum": 2,
                   "type": "integer"
                 },
                 "diskGiB": {
                   "default": 30,
                   "description": "Size of the boot disk. A disk only grows, so it is never below the template's.",
+                  "maximum": 131072,
                   "minimum": 20,
                   "type": "integer"
                 },
                 "memoryMiB": {
                   "default": 4096,
+                  "maximum": 4194304,
                   "minimum": 4096,
                   "multipleOf": 8,
                   "type": "integer"
@@ -829,17 +865,20 @@
               "properties": {
                 "cores": {
                   "default": 2,
+                  "maximum": 512,
                   "minimum": 1,
                   "type": "integer"
                 },
                 "diskGiB": {
                   "default": 40,
                   "description": "Size of the boot disk. A disk only grows, so it is never below the template's.",
+                  "maximum": 131072,
                   "minimum": 20,
                   "type": "integer"
                 },
                 "memoryMiB": {
                   "default": 6144,
+                  "maximum": 4194304,
                   "minimum": 1024,
                   "multipleOf": 8,
                   "type": "integer"
@@ -3057,7 +3096,7 @@
     "kind": "ClusterClass",
     "metadata": {
       "annotations": {
-        "kubehenge.dev/addon-control-plane-memory": "{\"headlamp\":8,\"monitoring\":32,\"logs\":56,\"backups\":184,\"kyverno\":552,\"istio\":288,\"certManager\":48,\"rancher\":512,\"argocd\":432}",
+        "kubehenge.dev/addon-control-plane-memory": "{\"headlamp\":24,\"monitoring\":480,\"logs\":192,\"backups\":184,\"kyverno\":880,\"istio\":520,\"loadBalancer\":96,\"certManager\":48,\"rancher\":512,\"argocd\":432}",
         "kubehenge.dev/addon-cpu": "{\"headlamp\":10,\"monitoring\":300,\"logs\":75,\"backups\":70,\"kyverno\":500,\"istio\":400,\"clusterMesh\":30,\"loadBalancer\":60,\"loadBalancerBGP\":45,\"certManager\":30,\"rancher\":120,\"rancherAgent\":30,\"argocd\":90,\"flux\":50}",
         "kubehenge.dev/addon-memory": "{\"headlamp\":64,\"monitoring\":1536,\"logs\":512,\"backups\":384,\"kyverno\":640,\"istio\":488,\"clusterMesh\":128,\"loadBalancer\":128,\"loadBalancerBGP\":176,\"certManager\":192,\"rancher\":2048,\"rancherAgent\":512,\"argocd\":512,\"flux\":384}",
         "kubehenge.dev/addon-memory-requests": "{\"headlamp\":64,\"monitoring\":752,\"logs\":464,\"backups\":192,\"kyverno\":448,\"istio\":484,\"clusterMesh\":128,\"loadBalancer\":128,\"loadBalancerBGP\":176,\"certManager\":160,\"rancher\":640,\"rancherAgent\":192,\"argocd\":352,\"flux\":320}",
@@ -3657,6 +3696,39 @@
           }
         },
         {
+          "name": "storageClasses",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "StorageClasses beside the default one, each on a Proxmox VE storage. Kubehenge keeps them in the cluster.",
+              "items": {
+                "properties": {
+                  "name": {
+                    "maxLength": 253,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "storage": {
+                    "enum": [
+                      "local-lvm",
+                      "ceph"
+                    ],
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "storage"
+                ],
+                "type": "object"
+              },
+              "maxItems": 16,
+              "type": "array"
+            }
+          }
+        },
+        {
           "name": "vmIDRange",
           "required": false,
           "schema": {
@@ -3792,22 +3864,25 @@
               "default": {
                 "cores": 2,
                 "diskGiB": 30,
-                "memoryMiB": 4800
+                "memoryMiB": 5120
               },
               "properties": {
                 "cores": {
                   "default": 2,
+                  "maximum": 512,
                   "minimum": 2,
                   "type": "integer"
                 },
                 "diskGiB": {
                   "default": 30,
                   "description": "Size of the boot disk. A disk only grows, so it is never below the template's.",
+                  "maximum": 131072,
                   "minimum": 20,
                   "type": "integer"
                 },
                 "memoryMiB": {
-                  "default": 4800,
+                  "default": 5120,
+                  "maximum": 4194304,
                   "minimum": 4096,
                   "multipleOf": 8,
                   "type": "integer"
@@ -3830,17 +3905,20 @@
               "properties": {
                 "cores": {
                   "default": 2,
+                  "maximum": 512,
                   "minimum": 1,
                   "type": "integer"
                 },
                 "diskGiB": {
                   "default": 40,
                   "description": "Size of the boot disk. A disk only grows, so it is never below the template's.",
+                  "maximum": 131072,
                   "minimum": 20,
                   "type": "integer"
                 },
                 "memoryMiB": {
                   "default": 6144,
+                  "maximum": 4194304,
                   "minimum": 2048,
                   "multipleOf": 8,
                   "type": "integer"
@@ -6022,7 +6100,7 @@
     "kind": "ClusterClass",
     "metadata": {
       "annotations": {
-        "kubehenge.dev/addon-control-plane-memory": "{\"headlamp\":8,\"monitoring\":32,\"logs\":56,\"backups\":184,\"kyverno\":552,\"istio\":288,\"certManager\":48,\"rancher\":512,\"argocd\":432}",
+        "kubehenge.dev/addon-control-plane-memory": "{\"headlamp\":24,\"monitoring\":480,\"logs\":192,\"backups\":184,\"kyverno\":880,\"istio\":520,\"loadBalancer\":96,\"certManager\":48,\"rancher\":512,\"argocd\":432}",
         "kubehenge.dev/addon-cpu": "{\"headlamp\":10,\"monitoring\":300,\"logs\":75,\"backups\":70,\"kyverno\":500,\"istio\":400,\"clusterMesh\":30,\"loadBalancer\":60,\"loadBalancerBGP\":45,\"certManager\":30,\"rancher\":120,\"rancherAgent\":30,\"argocd\":90,\"flux\":50}",
         "kubehenge.dev/addon-memory": "{\"headlamp\":64,\"monitoring\":1536,\"logs\":512,\"backups\":384,\"kyverno\":640,\"istio\":488,\"clusterMesh\":128,\"loadBalancer\":128,\"loadBalancerBGP\":176,\"certManager\":192,\"rancher\":2048,\"rancherAgent\":512,\"argocd\":512,\"flux\":384}",
         "kubehenge.dev/addon-memory-requests": "{\"headlamp\":64,\"monitoring\":752,\"logs\":464,\"backups\":192,\"kyverno\":448,\"istio\":484,\"clusterMesh\":128,\"loadBalancer\":128,\"loadBalancerBGP\":176,\"certManager\":160,\"rancher\":640,\"rancherAgent\":192,\"argocd\":352,\"flux\":320}",
@@ -6667,6 +6745,39 @@
           }
         },
         {
+          "name": "storageClasses",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "StorageClasses beside the default one, each on a Proxmox VE storage. Kubehenge keeps them in the cluster.",
+              "items": {
+                "properties": {
+                  "name": {
+                    "maxLength": 253,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "storage": {
+                    "enum": [
+                      "local-lvm",
+                      "ceph"
+                    ],
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "storage"
+                ],
+                "type": "object"
+              },
+              "maxItems": 16,
+              "type": "array"
+            }
+          }
+        },
+        {
           "name": "vmIDRange",
           "required": false,
           "schema": {
@@ -6807,17 +6918,20 @@
               "properties": {
                 "cores": {
                   "default": 2,
+                  "maximum": 512,
                   "minimum": 2,
                   "type": "integer"
                 },
                 "diskGiB": {
                   "default": 30,
                   "description": "Size of the boot disk. A disk only grows, so it is never below the template's.",
+                  "maximum": 131072,
                   "minimum": 20,
                   "type": "integer"
                 },
                 "memoryMiB": {
                   "default": 4096,
+                  "maximum": 4194304,
                   "minimum": 4096,
                   "multipleOf": 8,
                   "type": "integer"
@@ -6840,17 +6954,20 @@
               "properties": {
                 "cores": {
                   "default": 2,
+                  "maximum": 512,
                   "minimum": 2,
                   "type": "integer"
                 },
                 "diskGiB": {
                   "default": 40,
                   "description": "Size of the boot disk. A disk only grows, so it is never below the template's.",
+                  "maximum": 131072,
                   "minimum": 20,
                   "type": "integer"
                 },
                 "memoryMiB": {
                   "default": 6144,
+                  "maximum": 4194304,
                   "minimum": 4096,
                   "multipleOf": 8,
                   "type": "integer"
@@ -9064,13 +9181,14 @@
     "kind": "ClusterClass",
     "metadata": {
       "annotations": {
-        "kubehenge.dev/addon-control-plane-memory": "{\"headlamp\":8,\"monitoring\":32,\"logs\":56,\"backups\":184,\"kyverno\":552,\"istio\":288,\"certManager\":48,\"rancher\":512,\"argocd\":432}",
+        "kubehenge.dev/addon-control-plane-memory": "{\"headlamp\":24,\"monitoring\":480,\"logs\":192,\"backups\":184,\"kyverno\":880,\"istio\":520,\"loadBalancer\":96,\"certManager\":48,\"rancher\":512,\"argocd\":432}",
         "kubehenge.dev/addon-cpu": "{\"headlamp\":10,\"monitoring\":300,\"logs\":75,\"backups\":70,\"kyverno\":500,\"istio\":400,\"clusterMesh\":30,\"loadBalancer\":60,\"loadBalancerBGP\":45,\"certManager\":30,\"rancher\":120,\"rancherAgent\":30,\"argocd\":90,\"flux\":50}",
         "kubehenge.dev/addon-memory": "{\"headlamp\":64,\"monitoring\":1536,\"logs\":512,\"backups\":384,\"kyverno\":640,\"istio\":488,\"clusterMesh\":128,\"loadBalancer\":128,\"loadBalancerBGP\":176,\"certManager\":192,\"rancher\":2048,\"rancherAgent\":512,\"argocd\":512,\"flux\":384}",
         "kubehenge.dev/addon-memory-requests": "{\"headlamp\":64,\"monitoring\":752,\"logs\":464,\"backups\":192,\"kyverno\":448,\"istio\":484,\"clusterMesh\":128,\"loadBalancer\":128,\"loadBalancerBGP\":176,\"certManager\":160,\"rancher\":640,\"rancherAgent\":192,\"argocd\":352,\"flux\":320}",
         "kubehenge.dev/backup-targets": "[]",
         "kubehenge.dev/cni": "cilium,calico",
         "kubehenge.dev/cni-control-plane-memory": "{\"cilium\":520,\"calico\":384}",
+        "kubehenge.dev/cni-memory": "{\"calico\":520}",
         "kubehenge.dev/cni-memory-requests": "{\"cilium\":64,\"calico\":256}",
         "kubehenge.dev/control-plane-sizes": "[{\"workers\":0,\"cores\":2,\"memoryMiB\":4096},{\"workers\":226,\"cores\":4,\"memoryMiB\":8192},{\"workers\":451,\"cores\":8,\"memoryMiB\":16384},{\"workers\":1301,\"cores\":16,\"memoryMiB\":32768}]",
         "kubehenge.dev/default-pods": "10.244.0.0/16",
@@ -9631,6 +9749,39 @@
           }
         },
         {
+          "name": "storageClasses",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "StorageClasses beside the default one, each on a Proxmox VE storage. Kubehenge keeps them in the cluster.",
+              "items": {
+                "properties": {
+                  "name": {
+                    "maxLength": 253,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "storage": {
+                    "enum": [
+                      "local-lvm",
+                      "ceph"
+                    ],
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "storage"
+                ],
+                "type": "object"
+              },
+              "maxItems": 16,
+              "type": "array"
+            }
+          }
+        },
+        {
           "name": "vmIDRange",
           "required": false,
           "schema": {
@@ -9771,17 +9922,20 @@
               "properties": {
                 "cores": {
                   "default": 2,
+                  "maximum": 512,
                   "minimum": 2,
                   "type": "integer"
                 },
                 "diskGiB": {
                   "default": 30,
                   "description": "Size of the boot disk. A disk only grows, so it is never below the template's.",
+                  "maximum": 131072,
                   "minimum": 20,
                   "type": "integer"
                 },
                 "memoryMiB": {
                   "default": 4096,
+                  "maximum": 4194304,
                   "minimum": 4096,
                   "multipleOf": 8,
                   "type": "integer"
@@ -9804,17 +9958,20 @@
               "properties": {
                 "cores": {
                   "default": 2,
+                  "maximum": 512,
                   "minimum": 1,
                   "type": "integer"
                 },
                 "diskGiB": {
                   "default": 40,
                   "description": "Size of the boot disk. A disk only grows, so it is never below the template's.",
+                  "maximum": 131072,
                   "minimum": 20,
                   "type": "integer"
                 },
                 "memoryMiB": {
                   "default": 6144,
+                  "maximum": 4194304,
                   "minimum": 1024,
                   "multipleOf": 8,
                   "type": "integer"

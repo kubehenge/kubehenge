@@ -1,0 +1,262 @@
+import { useState, type JSX } from "react";
+
+import { api } from "./api";
+import type { ApiToken, CreatedApiToken } from "./types";
+import {
+  Copy,
+  Dialog,
+  ErrorBox,
+  Field,
+  ReadSection,
+  dateOnly,
+  errorMessage,
+  filled,
+  pollIdle,
+  typedNumber,
+  usePoll,
+} from "./ui";
+
+// What Proxmox VE accepts of a token's name, and the longest expiry the interface sets.
+const namePattern = /^[A-Za-z][A-Za-z0-9._-]+$/u;
+const maxDays = 3650;
+
+/** The line that signs the kubehenge command in with a token. */
+export const loginLine = (token: CreatedApiToken): string =>
+  `KUBEHENGE_PROXMOX_TOKEN='${token.id}=${token.secret}' kubehenge login ${window.location.origin}`;
+
+/** ApiTokens lists the signed-in user's own Proxmox VE API tokens, makes new ones and revokes them. */
+export function ApiTokens(): JSX.Element {
+  const read = usePoll(api.apiTokens, pollIdle);
+  const [creating, setCreating] = useState(false);
+  const [made, setMade] = useState<CreatedApiToken>();
+  const [revoking, setRevoking] = useState<ApiToken>();
+  return (
+    <section className="page">
+      <div className="page-head">
+        <div className="page-title">
+          <h2>API tokens</h2>
+        </div>
+      </div>
+      <section className="panel">
+        <div className="box">
+          <ReadSection read={read}>
+            {(data) => (
+              <>
+                {data.tokens.length === 0 && <p>No tokens yet</p>}
+                {data.tokens.length > 0 && (
+                  <div className="scroll">
+                    <table className="grid stack-wide">
+                      <thead>
+                        <tr>
+                          <th>Name</th>
+                          <th>Comment</th>
+                          <th>Expires</th>
+                          <th>Privileges</th>
+                          <th>
+                            <span className="visually-hidden">Actions</span>
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.tokens.map((t) => (
+                          <tr key={t.name}>
+                            <td>{t.name}</td>
+                            <td data-label="Comment">{t.comment ?? ""}</td>
+                            <td data-label="Expires">{filled(t.expires) ? dateOnly(t.expires) : "Never"}</td>
+                            <td data-label="Privileges">{t.privsep ? "Separate" : "Same as user"}</td>
+                            <td className="row-action">
+                              <button
+                                type="button"
+                                aria-label={`Revoke ${t.name}`}
+                                disabled={filled(data.readOnly)}
+                                onClick={() => setRevoking(t)}
+                              >
+                                Revoke
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={filled(data.readOnly)}
+                    onClick={() => setCreating(true)}
+                  >
+                    Create token…
+                  </button>
+                  {filled(data.readOnly) && <span className="action-reason">{data.readOnly}</span>}
+                </div>
+              </>
+            )}
+          </ReadSection>
+        </div>
+      </section>
+      {creating && (
+        <CreateDialog
+          onClose={() => setCreating(false)}
+          onMade={(t) => {
+            setCreating(false);
+            setMade(t);
+            void read.reload();
+          }}
+        />
+      )}
+      {made !== undefined && <SecretDialog token={made} onClose={() => setMade(undefined)} />}
+      {revoking !== undefined && (
+        <RevokeDialog
+          token={revoking}
+          onClose={() => setRevoking(undefined)}
+          onRevoked={() => {
+            setRevoking(undefined);
+            void read.reload();
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+function CreateDialog({ onClose, onMade }: { onClose: () => void; onMade: (t: CreatedApiToken) => void }): JSX.Element {
+  const [name, setName] = useState("");
+  const [days, setDays] = useState("365");
+  const [comment, setComment] = useState("");
+  const [separate, setSeparate] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const expire = days.trim() === "" ? 0 : typedNumber(days);
+  const problems = {
+    name: name !== "" && (name.length < 2 || !namePattern.test(name)) ? "Letters, digits, dots, dashes" : undefined,
+    days: Number.isInteger(expire) && expire >= 0 && expire <= maxDays ? undefined : `0 to ${maxDays}`,
+  };
+  const make = async (): Promise<void> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      onMade(await api.createApiToken({ name, comment: comment.trim(), expireDays: expire, privsep: separate }));
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      title="Create API token"
+      onClose={onClose}
+      onSubmit={() => {
+        void make();
+      }}
+      actions={
+        <>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="submit"
+            className="primary"
+            disabled={busy || name === "" || problems.name !== undefined || problems.days !== undefined}
+          >
+            Create
+          </button>
+        </>
+      }
+    >
+      <Field label="Name" error={problems.name}>
+        {(id) => <input id={id} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />}
+      </Field>
+      <Field label="Expires in days" hint="Empty for never" error={problems.days}>
+        {(id) => <input id={id} inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />}
+      </Field>
+      <Field label="Comment">
+        {(id) => <input id={id} value={comment} onChange={(e) => setComment(e.target.value)} />}
+      </Field>
+      <label className="check">
+        <input type="checkbox" checked={separate} onChange={(e) => setSeparate(e.target.checked)} /> Separate privileges
+      </label>
+      {separate && <p className="muted">Holds none until granted in Proxmox VE.</p>}
+      <ErrorBox message={error} />
+    </Dialog>
+  );
+}
+
+// SecretDialog shows the secret once, with what uses it.
+function SecretDialog({ token, onClose }: { token: CreatedApiToken; onClose: () => void }): JSX.Element {
+  const line = loginLine(token);
+  return (
+    <Dialog
+      title={`Token ${token.id}`}
+      onClose={onClose}
+      actions={
+        <button type="button" className="primary" onClick={onClose}>
+          Done
+        </button>
+      }
+    >
+      <p>The secret shows once.</p>
+      <code className="command">{token.secret}</code>
+      <div className="fault-actions">
+        <Copy text={token.secret} label="Copy secret" />
+      </div>
+      <p>Sign in the command line with</p>
+      <code className="command">{line}</code>
+      <div className="fault-actions">
+        <Copy text={line} label="Copy command" />
+      </div>
+      {token.privsep && (
+        <p>
+          Grant it roles under Datacenter, Permissions, API Token Permissions in Proxmox VE. Grant only what you hold.
+        </p>
+      )}
+    </Dialog>
+  );
+}
+
+function RevokeDialog({
+  token,
+  onClose,
+  onRevoked,
+}: {
+  token: ApiToken;
+  onClose: () => void;
+  onRevoked: () => void;
+}): JSX.Element {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const revoke = async (): Promise<void> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.revokeApiToken(token.name);
+      onRevoked();
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      title={`Revoke token ${token.name}`}
+      onClose={onClose}
+      onSubmit={() => {
+        void revoke();
+      }}
+      actions={
+        <>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="danger" disabled={busy}>
+            Revoke
+          </button>
+        </>
+      }
+    >
+      <p>Whatever signs in with it stops working.</p>
+      <ErrorBox message={error} />
+    </Dialog>
+  );
+}

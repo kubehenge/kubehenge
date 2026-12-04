@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
 import { EtcdSnapshotsView } from "./EtcdSnapshots";
@@ -130,12 +130,14 @@ describe("a read that failed or has not answered", () => {
     };
     const routes: Record<string, Route> = { "GET /api/clusters/default/web/etcd-snapshots": { body: view } };
     fakeServer(routes);
-    render(<EtcdSnapshotsView cluster={web} can onEdit={vi.fn<() => void>()} />);
+    render(<EtcdSnapshotsView cluster={web} />);
     const take = await screen.findByRole("button", { name: "Take snapshot" });
-    expect(take).toBeEnabled();
+    expect(take).not.toHaveAttribute("aria-disabled");
     routes["GET /api/clusters/default/web/etcd-snapshots"] = unreadable;
     await readAgain();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Take snapshot" })).toBeDisabled());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Take snapshot" })).toHaveAttribute("aria-disabled", "true"),
+    );
     expect(screen.getByText("Snapshots not read.")).toBeInTheDocument();
   });
 
@@ -151,7 +153,7 @@ describe("a read that failed or has not answered", () => {
       "GET /api/appliance/etcd-backups/snapshots": unreadable,
     };
     fakeServer(routes);
-    render(<ManagementBackups running={false} />);
+    render(<ManagementBackups />);
     await expect(screen.findByRole("button", { name: "Take snapshot" })).resolves.toBeEnabled();
     await expect(screen.findByText("Unknown")).resolves.toBeInTheDocument();
     routes["GET /api/appliance/etcd-backups"] = unreadable;

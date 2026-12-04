@@ -160,7 +160,7 @@ func TestIntegrationChartInterfaceNamespaces(t *testing.T) {
 		var listed []string
 		for _, o := range integration.RenderChart(t, "kubehenge", "../../charts/kubehenge", classNamespace, append([]string{"testdata/integration-values.yaml"}, values...)...) {
 			switch {
-			case o.GetKind() == "RoleBinding" && o.GetName() == "kubehenge-interface":
+			case o.GetKind() == "RoleBinding" && (o.GetName() == "kubehenge-interface" || o.GetName() == InterfaceClusterRole):
 				bound[o.GetNamespace()] = true
 			case o.GetKind() == "Namespace":
 				made[o.GetName()] = o.GetAnnotations()["helm.sh/resource-policy"] == "keep"

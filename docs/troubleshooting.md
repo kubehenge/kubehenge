@@ -51,12 +51,12 @@ For more in the journal, add `KUBEHENGE_LOG_LEVEL=debug` to `/etc/kubehenge/appl
   Healthy: Kubehenge 0.5.7 answers on 127.0.0.1:443
   ```
 
-  A failure names the cause and one step, such as `not healthy: the interface at 127.0.0.1:443 did not answer within 2 min: ...`. `--quiet` prints nothing, for scripts, and `--json` prints the verdict as one object. The exit status is 0 only when the interface is healthy.
+  A failure names the cause and one step, such as `not healthy: the interface at 127.0.0.1:443 did not answer within 2 min: ...`. `--quiet` prints nothing, for scripts, and `-o json` or `-o yaml` prints the verdict as one document. The exit status is 0 only when the interface is healthy.
 - **For a monitor.** `https://<appliance>/healthz` answers `ok` without a sign-in.
 
 ### The management cluster
 
-**Repair access**, under **Administration**, **Appliance**, hands administrators the management cluster's own credentials, for what the interface cannot do. It needs the [setup privileges](install.md#who-may-set-it-up), and the state passphrase only where one is [required](install.md#requiring-a-passphrase). It is refused while a run is going on. Every download is logged.
+**Admin credentials**, under **Administration**, **Management cluster**, hands administrators the management cluster's own credentials, for what the interface cannot do. It needs the [setup privileges](install.md#who-may-set-it-up), and the state passphrase only where one is [required](install.md#requiring-a-passphrase). It is refused while a run is going on. Every download is logged.
 
 - **Download admin kubeconfig** saves `management.kubeconfig`, for kubectl.
 - **Download admin talosconfig** saves `management.talosconfig`, for `talosctl`.
@@ -132,7 +132,7 @@ The Cluster's conditions, also on the cluster's page, say what holds it up. Kube
 
 The cluster's **Health** view is the first place to look. When it says Kubehenge's read-only access is not set up or has run out, the controller has not reached the cluster's API server. The controller's log names the cluster and the reason, under the controller `workload-identities`.
 
-![A degraded cluster's Health view: a crash-looping pod, the alert it fires, and each node's load](images/health.png)
+![A degraded cluster's Health view: a crash-looping pod, the alert it fires, and each node's load](images/health.webp)
 
 With the cluster's admin kubeconfig ([clusters.md](clusters.md#download-a-kubeconfig)), look at the cloud controller manager and the CSI plugin's controller. They run in `kube-system`, on the control-plane nodes.
 
@@ -168,7 +168,15 @@ A support bundle is one `.tar.gz` of a cluster's objects, events and logs, for f
 kubehenge diagnose prod -n clusters
 ```
 
-When the interface is down, give the management cluster's kubeconfig ([Repair access](#the-management-cluster)). The command then reads the management cluster itself, and `-n` is needed.
+When the interface is down, give the management cluster's kubeconfig ([Admin credentials](#the-management-cluster)). The command then reads the management cluster itself, and `-n` is needed.
+
+### Reporting a problem
+
+A failed run shows **Report a problem** under its error. That covers a management cluster run or upgrade, a cluster's create, upgrade, scale or delete, an add-on and an appliance update. It first checks the known causes: a node address that another machine holds, a name that does not resolve, a full storage and the Site CA. When one is found it names the cause and its fix, and nothing is reported.
+
+Otherwise it offers the redacted support bundle and the bug form, prefilled with the Kubehenge and Proxmox VE versions, the distribution, the failed step and its error. Download the bundle, open the form and attach it. Kubehenge sends nothing itself. The bundle holds no Secret.
+
+For the management cluster the bundle holds the run's log, why the providers are not ready, the warnings and the logs of the controller and the providers. It takes the setup's privileges. `kubehenge diagnose --management` writes it, and with `--kubeconfig` it reads the management cluster directly. A failed run's output names this command.
 
 ```sh
 kubehenge diagnose prod -n clusters --kubeconfig management.kubeconfig
@@ -181,7 +189,7 @@ kubehenge diagnose prod -n clusters --kubeconfig management.kubeconfig
 - `boot-logs.yaml` holds the boot logs read for its machines, if any were asked for.
 - `logs/` holds the recent log lines of Kubehenge's controller, capmox and the Add-on Provider for Helm that name one of its objects.
   - A bundle written on the appliance, as the interface's is, also holds the interface journal's.
-  - From the node's shell, run `pct exec <ctid> -- kubehenge diagnose prod -n clusters --kubeconfig /var/lib/kubehenge/interface.kubeconfig -o /root/prod.tar.gz`.
+  - From the node's shell, run `pct exec <ctid> -- kubehenge diagnose prod -n clusters --kubeconfig /var/lib/kubehenge/interface.kubeconfig -f /root/prod.tar.gz`.
 - `manifest.txt` says what the bundle holds, and what could not be read and why.
 
 Fields and lines that hold tokens, passwords, keys or a talosconfig are replaced by `[REDACTED]`. The bundle holds nothing about other clusters. Read it before you share it.
@@ -233,7 +241,7 @@ The task log shows what each Kubehenge account did. In an appliance's management
 | "Sign-in failed" with a right password | Proxmox VE gives one answer to a wrong password, an unknown or disabled user, and a realm that requires a second factor the user lacks. Ask an administrator to set up the factor. |
 | "Wrong code, a locked factor or a cluster without quorum" | Eight wrong TOTP codes lock TOTP until a recovery key is used. Proxmox VE says nothing of it. Sign in with a recovery key. Without one, an administrator resets the user's factors. A cluster without quorum refuses every code, a right one too, because Proxmox VE records each use in its cluster files. Sign in on a node's console until quorum returns. |
 | "Wrong recovery key, or the cluster has no quorum" | A recovery key is written to Proxmox VE's cluster files, which a cluster without quorum cannot change. Sign in on a node's console until quorum returns. |
-| `"Session ended. Sign in again."` | Proxmox VE no longer accepts the session. A session lasts eight hours at most. |
+| `"Session ended. Sign in again."` | Proxmox VE no longer accepts the session. A browser session lasts 8 h at most, and a `kubehenge login` password sign-in 7 days. |
 | Sign-in refused after several tries | Five failures within 15 minutes lock a user out from that address until the 15 minutes are up. Twenty failures from one address, whichever users they name, lock the address out. |
 | Everyone is locked out after one person's typos | Behind a reverse proxy, every sign-in counts under the proxy's address. List the proxy with `--trusted-proxy` ([architecture.md](architecture.md#behind-a-reverse-proxy)). |
 | "Security keys work only in Proxmox VE" | A WebAuthn key answers only on Proxmox VE's own page. Choose **Use API token** and give one of that user's Proxmox VE API tokens. |
@@ -268,9 +276,9 @@ A run needs these:
 | "Node … refused …'s certificate" | A node's log holds an `x509` error for that host. "Add its root" names, with its fingerprint, the self-signed root the host presents that none of the public roots, the Site CA or the proxy's CA holds. "Signed by a new …" names a root that no longer signs, as after the device made its root again. Paste the new one. "Check the Site CA" means the appliance found no root to add. The node may meet another chain than the one the appliance reads, or lack the saved Site CA. A line without Site CA advice gives Go's reason, such as an expired certificate. Apply again once it is fixed. |
 | "Node …: no route to host on port 50000", "… no answer on port 50000 …", "Node … refused a connection on port 50000" | After a run failed to reach a node, the appliance tried each node's Talos port once. "Refused" means the host answers and Talos is not up yet, or the port is blocked. "No route to host" means nothing answers on the appliance's network, or a router says so. "No answer" means traffic is dropped on the way. "Nothing answers ARP … the network between guests seems to block it" means the VM runs but its address is silent on the appliance's own network. Check the switch or firewall for isolation between VMs, such as a private VLAN. |
 | "Bridge … has MTU …" | The MTU is above the bridge's. Its larger frames never pass. Use the bridge's MTU or less, or raise the bridge's under System, Network. |
-| "context deadline exceeded" for a `helm_release` | The release's pods did not get ready in time. Under "What the management cluster's pods wait for", the log names each pod and why, such as too little memory on the nodes. |
+| "context deadline exceeded" for a `helm_release` | The release's pods did not get ready in time. After a failed run, the log ends with why, when the management cluster's API answers: "What the management cluster's pods wait for" names each pod and why, such as too little memory on the nodes. "The hook Jobs" gives the last 50 log lines of each Job that failed or still runs, "The providers that are not ready" gives each Cluster API provider's version and conditions, and "The latest warnings" the newest Warning events of those namespaces. The error line names the provider or condition that held the run up. When the API does not answer within a few seconds, the log says so in one line and adds nothing else. |
 | "The management cluster is being applied or removed" or "the appliance is being upgraded" | A run is going on. Wait for that to finish. |
-| A wrong passphrase, where one is required | An apply cannot read the state. Repair access and removal answer "the passphrase does not open the management cluster's state". The passphrase has to be the one set when it was required. After five wrong ones within 15 minutes, repair access refuses further tries until those 15 minutes are up. A lost passphrase cannot be recovered ([what still works, and how to start over](install.md#losing-the-passphrase)). |
+| A wrong passphrase, where one is required | An apply cannot read the state. The admin credentials and removal answer "the passphrase does not open the management cluster's state". The passphrase has to be the one set when it was required. After five wrong ones within 15 minutes, the admin credentials refuse further tries until those 15 minutes are up. A lost passphrase cannot be recovered ([what still works, and how to start over](install.md#losing-the-passphrase)). |
 | "The appliance stopped during the run" | The appliance restarted while a run was going on. Apply again. |
 | "got no worker upid - start worker failed" | Proxmox VE did not start a task, as happens when another task ends at that moment. A download runs again by itself, up to three runs. For a VM, remove the VM it left locked with `qm destroy <id>`, then apply again. |
 | `failed calling webhook` with `no route to host` or `connection refused` | The webhook's pod was not serving yet, as after a node restart. The apply runs again by itself, up to three runs. If the last one fails the same way, `kubectl get pods -A` shows which pod does not get ready. |
@@ -342,7 +350,7 @@ The Templates list on the Administration page names each such template (`Templat
 
 ### A build is shown as older
 
-**Older than the previous build** means the build installed an older kernel than the one before, as from a mirror one sync behind. No cluster moves to it. The controller asks for another build an hour later, 3 times at most. Its log line names the build.
+**Older kernel** means the build installed an older kernel than the one before, as from a mirror one sync behind. No cluster moves to it. The controller asks for another build an hour later, 3 times at most. Its log line names the build.
 
 If the mirror stays behind, the build stays out until a newer one arrives. **Build now** makes another. `kubehenge template list` shows the builds. Each template's description holds `kubehenge-build: kernel=… packages=…`.
 
@@ -371,7 +379,7 @@ A build from the interface or the weekly build is tried three times, 2 and then 
 | "not signed by …'s key", "… serves a key other than …" or "… is not listed in its checksum file" | The publisher's checksum file, or a package repository's key, is not the one Kubehenge knows by its fingerprint. Nothing was imported. Check that nothing between the appliance and the publisher changes downloads, and try again later. A publisher that moved to a new key needs a Kubehenge release that carries it. |
 | "… lists … with the SHA-256 …, not the pinned …" | The publisher's signed checksum for the node OS's cloud image is not the one this Kubehenge release pins. Nothing was imported. Update Kubehenge. If the newest release fails the same way, report it. |
 | "the publisher keeps … in none of its folders" | Neither the publisher's mirror nor its vault holds the cloud image this Kubehenge release pins ([templates.md](templates.md#image-checks)). Check that the appliance reaches both, then try again. If they answer and the image is gone, update Kubehenge. |
-| A command in the build VM failed, such as the package manager, with the end of the build's log below the error | The VM has to reach its node OS's package mirrors and the other addresses the build needs ([architecture.md](architecture.md#hosts-each-part-reaches)). It gets its address by DHCP on its bridge, or the static address given for it. A package whose signature does not check out stops the build the same way. |
+| A command in the build VM failed, such as the package manager, with the end of the build's log below the error | The VM has no network. Its packages come from the disk the appliance made, so a package that is missing there names the dependency the appliance could not resolve. A package whose signature does not check out stops the build the same way. A Talos build's VM has to reach the addresses the build needs ([architecture.md](architecture.md#hosts-each-part-reaches)), by DHCP on its bridge or its static address. |
 
 ### Node addresses run out
 
@@ -1055,7 +1063,7 @@ A machine that has been deleting for 20 minutes gets the condition `MachineDelet
 To release such a machine without waiting for its node, forget it. Its VM stays in Proxmox VE, so remove it there if it is still listed.
 
 - Interface: **Forget…** in the machine's actions, for those who may download the admin kubeconfig.
-- CLI: `kubehenge cluster machine forget CLUSTER MACHINE --yes`.
+- CLI: `kubehenge cluster machine forget NAME MACHINE --yes`.
 - kubectl: `kubectl annotate machine MACHINE kubehenge.dev/forget-machine=MACHINE`. The value must be the machine's own name.
 
 All three set the same annotation. The controller refuses a request in the first 20 minutes of the deletion, and while the VM runs on a node that answers. The refusal is in the annotation `kubehenge.dev/forget-refused` and in an event on the Cluster. A forgotten machine also leaves the ProxmoxCluster's node locations.
@@ -1146,7 +1154,7 @@ kubectl -n <namespace> get events --field-selector reason=LeftBehind
 Its run's log on Administration says at which node and step.
 
 - "Leaving … out" names a node whose Talos API did not answer, which keeps the etcd from before.
-  - Once it runs, wipe that with `talosctl -n <address> reset --system-labels-to-wipe EPHEMERAL --reboot --graceful=false` and the admin talosconfig (**Appliance**, repair access). It then joins the restored one.
+  - Once it runs, wipe that with `talosctl -n <address> reset --system-labels-to-wipe EPHEMERAL --reboot --graceful=false` and the admin talosconfig (**Management cluster**, **Admin credentials**). It then joins the restored one.
 - "no control-plane node answers on its Talos API" means you should start the management cluster's VMs in Proxmox VE first. If they are gone, [recreate the management cluster](#the-management-clusters-vms-are-lost).
 - "snapshot … does not match its checksum" means the object in the target is damaged. Restore another snapshot.
 
@@ -1206,7 +1214,7 @@ The appliance, the management cluster and every cluster check the Proxmox VE API
   - Ask for the upgrade again, or run `install.sh --upgrade` again.
 - **The browser says the certificate expired.** Renew it with `install.sh --certificate` ([upgrading.md](upgrading.md#the-interfaces-certificate)). The interface warns administrators 30 days ahead.
 - The interface keeps working while the management cluster is unwell. Pages that need it say the management cluster did not answer.
-  - Use **Repair access**, or apply the management cluster again from the Administration page.
+  - Use **Admin credentials**, or apply the management cluster again from the Administration page.
 
 ## Reporting a problem
 

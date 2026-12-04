@@ -1,8 +1,9 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { fakeServer } from "./fake-server";
+import { minimalSettings } from "./settings-fixture";
 import { Templates, buildProblems, buildRequest } from "./Templates";
 
 const form = {
@@ -32,9 +33,8 @@ describe("vM templates", () => {
     expect(buildProblems({ ...form, kubernetesVersion: "1.37" })).toStrictEqual({
       kubernetesVersion: "Enter a version such as v1.36.5",
     });
-    expect(buildProblems({ ...form, buildAddress: "192.0.2.50/24" })).toStrictEqual({
-      buildAddress: "Enter the prefix length, a gateway and a DNS server",
-    });
+    // Only a Talos build has a network, so the others are not asked about one.
+    expect(buildProblems({ ...form, bridge: "", vlan: "70000", buildAddress: "192.0.2.50/24" })).toStrictEqual({});
     // Hardware left open is not sent, so the newest build's stands.
     expect(buildRequest(form)).not.toHaveProperty("cpuType");
     expect(buildRequest(form)).not.toHaveProperty("ssd");
@@ -50,22 +50,16 @@ describe("vM templates", () => {
       node: "pve1",
       storage: "ceph",
       importStorage: "local",
-      bridge: "vmbr0",
-      vlan: 30,
     });
-    expect(
-      buildRequest({
-        ...form,
-        buildAddress: "192.0.2.50/24",
-        buildGateway: "192.0.2.1",
-        buildDNS: "192.0.2.1, 192.0.2.2",
-      }),
-    ).toMatchObject({
-      kubernetesVersion: "v1.37.1",
+    const kubeadm = buildRequest({
+      ...form,
       buildAddress: "192.0.2.50/24",
       buildGateway: "192.0.2.1",
-      buildDNS: ["192.0.2.1", "192.0.2.2"],
+      buildDNS: "192.0.2.1",
     });
+    expect(kubeadm).toMatchObject({ kubernetesVersion: "v1.37.1" });
+    expect(kubeadm).not.toHaveProperty("buildAddress");
+    expect(kubeadm).not.toHaveProperty("bridge");
     // A Talos template has a build VM but no node OS of its own.
     const talos = { ...form, distribution: "talos" as const, nodeOS: "almalinux-10", talosVersion: "v1.14" };
     expect(buildProblems(talos)).toStrictEqual({ talosVersion: "Enter a release such as v1.14.4" });
@@ -131,7 +125,7 @@ describe("vM templates", () => {
       "POST /api/templates": { status: 202 },
     });
     const user = userEvent.setup({ delay: null });
-    render(<Templates />);
+    render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
     // A Talos template is made once, never rebuilt.
     expect(
       within(await screen.findByRole("row", { name: /kubehenge-talos-v1\.14\.4/u })).getByText("Made once"),
@@ -193,6 +187,14 @@ describe("vM templates", () => {
               nodeOS: "Rocky Linux 10",
             },
             { vmid: 9003, node: "pve1", name: "kubehenge-talos-v1.12.0", line: "kubehenge-talos-v1.12.0", tags: [] },
+            {
+              vmid: 9005,
+              node: "pve1",
+              name: "kubehenge-rke2-almalinux-10",
+              line: "kubehenge-rke2-almalinux-10",
+              tags: ["kubehenge", "rke2", "os-almalinux-10"],
+              unused: true,
+            },
           ],
           nodeOSes: [
             {
@@ -250,26 +252,37 @@ describe("vM templates", () => {
       "GET /api/proxmox/nodes/pve1/bridges": {
         body: [{ bridge: "vmbr0", node: "pve1", vlanAware: false, usable: true }],
       },
+      "GET /api/versions/kubeadm?nodeOS=rocky-10": { body: { versions: ["v1.37.1", "v1.36.5"] } },
       "POST /api/templates": { status: 202 },
     });
     const sent = (): unknown => calls.find((c) => c.key === "POST /api/templates")?.body;
     const user = userEvent.setup({ delay: null });
-    render(<Templates />);
+    render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
 
     const inUse = within(await screen.findByRole("row", { name: /kubehenge-rke2-almalinux-10 \(9001\)/u }));
     expect(inUse.getByText(/\(newest\)/u)).toBeInTheDocument();
     expect(inUse.getByRole("cell", { name: "AlmaLinux 10" })).toBeInTheDocument();
     expect(inUse.getByRole("cell", { name: "x86-64-v2-AES, SSD, discard" })).toBeInTheDocument();
-    expect(inUse.getByRole("button", { name: "Delete kubehenge-rke2-almalinux-10-build-202610110100" })).toBeDisabled();
+    const used = inUse.getByRole("button", { name: "Delete kubehenge-rke2-almalinux-10-build-202610110100" });
+    expect(used).toHaveAttribute("aria-disabled", "true");
+    expect(used).toHaveAccessibleDescription(/^Used by /u);
+    // The Used by column names the cluster, so the row does not say it again.
+    expect(inUse.getByRole("cell", { name: "default/web" })).toBeVisible();
+    expect(inUse.queryByText(/^Used by /u)).not.toBeInTheDocument();
     const kubeadm = within(screen.getByRole("row", { name: /kubehenge-kubeadm-v1.36.5-rocky-10 \(9002\)/u }));
     expect(kubeadm.getByRole("cell", { name: "Rocky Linux 10" })).toBeInTheDocument();
-    expect(kubeadm.getByText("Not recorded")).toBeInTheDocument();
+    // The hardware shows in its column and, folded under the name, at narrow widths.
+    expect(kubeadm.getAllByText("Not recorded")).toHaveLength(2);
     const talos = within(screen.getByRole("row", { name: /kubehenge-talos-v1.12.0 \(9003\)/u }));
     expect(talos.getByRole("cell", { name: "Talos Linux" })).toBeInTheDocument();
+    const old = within(screen.getByRole("row", { name: /kubehenge-rke2-almalinux-10 \(9005\)/u }));
+    expect(old.queryByText("Talos Linux")).not.toBeInTheDocument();
+    expect(old.getByText("Old build, not used")).toBeInTheDocument();
+    expect(old.getByRole("button", { name: "Delete kubehenge-rke2-almalinux-10" })).toBeEnabled();
     expect(screen.getByText("Build by root@pam failed")).toBeInTheDocument();
     expect(screen.getByText("no import storage")).toBeInTheDocument();
     // The weekly build is off on this appliance.
-    expect(within(screen.getByRole("region", { name: "Automatic builds" })).getByText(/^Off\./u)).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Automatic builds" })).getByText("Off")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Build template" }));
     const dialog = screen.getByRole("dialog", { name: "Build template" });
@@ -296,7 +309,12 @@ describe("vM templates", () => {
     expect(within(dialog).queryByLabelText("Node OS")).not.toBeInTheDocument();
     await user.selectOptions(within(dialog).getByLabelText("Distribution"), "kubeadm");
     expect(within(dialog).getByLabelText("Node OS")).toHaveValue("rocky-10");
-    await user.type(within(dialog).getByLabelText("Kubernetes version"), "v1.37.1");
+    // The versions kubeadm templates exist of are offered, the newest taken, and any other typed.
+    const version = within(dialog).getByLabelText("Kubernetes version");
+    await waitFor(() => expect(version).toHaveValue("v1.37.1"));
+    await user.selectOptions(version, "v1.36.5");
+    await user.selectOptions(version, "Other…");
+    await user.type(within(dialog).getByLabelText("Kubernetes version, other"), "v1.37.1");
     await waitFor(() => expect(within(dialog).getByRole("option", { name: "ceph" })).toBeInTheDocument());
     // Shared storage comes first.
     const disks = within(within(dialog).getByLabelText("Template disk"))
@@ -305,12 +323,12 @@ describe("vM templates", () => {
     expect(disks).toStrictEqual(["Choose…", "ceph", "local-lvm"]);
     await user.selectOptions(within(dialog).getByLabelText("Template disk"), "ceph");
     await user.selectOptions(within(dialog).getByLabelText("Downloaded image"), "local");
-    await waitFor(() => expect(within(dialog).getByRole("option", { name: "vmbr0" })).toBeInTheDocument());
-    // The node's only bridge is chosen, and nothing untouched is flagged.
-    expect(within(dialog).getByLabelText("Bridge")).toHaveValue("vmbr0");
-    expect(within(dialog).getByLabelText("Bridge")).not.toHaveAttribute("aria-invalid");
+    // The build has no network, so it asks for no bridge, VLAN or address.
+    expect(within(dialog).queryByLabelText("Bridge")).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText("VLAN tag")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("Static address")).not.toBeInTheDocument();
     // Hardware keeps the newest build's unless set.
-    await user.type(within(dialog).getByLabelText("CPU type"), "host");
+    await user.selectOptions(within(dialog).getByLabelText("CPU type"), "host");
     await user.selectOptions(within(dialog).getByLabelText("NUMA"), "on");
     expect(within(dialog).getByLabelText("SSD")).toHaveValue("");
     await user.click(within(dialog).getByRole("button", { name: "Build" }));
@@ -322,11 +340,60 @@ describe("vM templates", () => {
         node: "pve1",
         storage: "ceph",
         importStorage: "local",
-        bridge: "vmbr0",
         cpuType: "host",
         numa: true,
       }),
     );
+  });
+
+  it("rolls a build out to the clusters on its line, or says why it cannot", async () => {
+    const template = {
+      node: "pve1",
+      line: "kubehenge-rke2-almalinux-10",
+      built: "2026-10-11T01:00:00Z",
+      newest: true,
+      tags: ["kubehenge", "rke2-almalinux-10"],
+    };
+    const calls = fakeServer({
+      "GET /api/release-pins": { body: { pins: [], checks: false } },
+      "GET /api/templates": {
+        body: {
+          templates: [
+            {
+              ...template,
+              vmid: 9001,
+              name: "kubehenge-rke2-almalinux-10-build-202610110100",
+              build: "build-202610110100",
+              rollout: { clusters: ["default/web", "dev/api"] },
+            },
+            {
+              ...template,
+              vmid: 9002,
+              name: "kubehenge-rke2-almalinux-10-build-202610100100",
+              build: "build-202610100100",
+              rollout: { clusters: ["default/web"], why: "Busy: default/web" },
+            },
+            { ...template, vmid: 9003, name: "kubehenge-talos-v1.14.4", line: "kubehenge-talos-v1.14.4" },
+          ],
+        },
+      },
+      "POST /api/templates/9001/rollout": { status: 202, body: { clusters: ["default/web", "dev/api"] } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
+    const blocked = await screen.findByRole("button", {
+      name: "Roll out kubehenge-rke2-almalinux-10-build-202610100100",
+    });
+    expect(blocked).toHaveAttribute("aria-disabled", "true");
+    expect(blocked).toHaveAccessibleDescription("Busy: default/web");
+    expect(screen.queryByRole("button", { name: /Roll out kubehenge-talos/u })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Roll out kubehenge-rke2-almalinux-10-build-202610110100" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("default/web")).toBeInTheDocument();
+    expect(dialog.getByText("dev/api")).toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Roll out" }));
+    await waitFor(() => expect(calls.map((c) => c.key)).toContain("POST /api/templates/9001/rollout"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("says which templates are on a node that is down and lists the others", async () => {
@@ -350,7 +417,7 @@ describe("vM templates", () => {
         },
       },
     });
-    render(<Templates />);
+    render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
     const first = "Template kubehenge-rke2-almalinux-10-build-202610150000 is on node pve2, which is down.";
     await waitFor(() => expect(screen.getByText(first)).toBeInTheDocument());
     expect(screen.getByText("Template VM 9006 is on node pve3, which is down.")).toBeInTheDocument();
@@ -359,6 +426,25 @@ describe("vM templates", () => {
     // On a phone the table scrolls inside its card. Outside a scroller it widens the whole page.
     expect(screen.getByRole("table").closest(".scroll")).not.toBeNull();
   });
+
+  it("marks the build as off, with why, before the form opens, and brings it back", async () => {
+    let blocked: Record<string, { why: string; link: string }> | undefined = {
+      template: { why: "Upgrading management cluster", link: "/runs/management-cluster" },
+    };
+    fakeServer({ "GET /api/templates": () => ({ body: { templates: [], blocked } }) });
+    render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
+    const button = await screen.findByRole("button", { name: "Build template" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAccessibleDescription("Upgrading management cluster");
+    expect(screen.getByRole("link", { name: "Upgrading management cluster" })).toHaveAttribute(
+      "href",
+      "/runs/management-cluster",
+    );
+    blocked = undefined;
+    await waitFor(() => expect(screen.getByRole("button", { name: "Build template" })).toBeEnabled(), {
+      timeout: 8000,
+    });
+  }, 10_000);
 
   it("shows the weekly build and runs it now", async () => {
     const refresh = {
@@ -386,14 +472,30 @@ describe("vM templates", () => {
       },
     });
     const user = userEvent.setup({ delay: null });
-    render(<Templates />);
+    render(
+      <Templates
+        status={{ appliance: true, ready: true, allowed: true, settings: minimalSettings }}
+        onStarted={vi.fn<() => void>()}
+      />,
+    );
     const builds = within(await screen.findByRole("region", { name: "Automatic builds" }));
     expect(builds.getByText("Every Sunday, 01:00 Europe/Zurich")).toBeInTheDocument();
-    expect(builds.getByText("After 24 h, in upgrade windows")).toBeInTheDocument();
-    expect(builds.getByText(/^Last run failed, /u)).toBeInTheDocument();
+    expect(builds.getByText(/^After 24 h, in each cluster's upgrade window/u)).toBeInTheDocument();
+    await user.click(builds.getByRole("button", { name: "Edit schedule…" }));
+    const edit = within(await screen.findByRole("dialog", { name: "Edit build schedule" }));
+    expect(edit.getByLabelText("Day")).toHaveValue("Sun");
+    expect(edit.getByRole("button", { name: "Apply" })).toBeDisabled();
+    await user.click(edit.getByRole("button", { name: "Cancel" }));
+    expect(builds.getByText(/^failed, /u)).toBeInTheDocument();
     expect(builds.getByText("the mirror is down")).toBeInTheDocument();
-    await user.click(builds.getByRole("button", { name: "Build now" }));
-    await waitFor(() => expect(builds.getByRole("button", { name: "Build now" })).toBeDisabled());
+    await user.click(builds.getByRole("button", { name: "Build now…" }));
+    expect(calls.filter((c) => c.key === "POST /api/templates/refresh")).toHaveLength(0);
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "Build the templates now" })).getByRole("button", {
+        name: "Build now",
+      }),
+    );
+    await waitFor(() => expect(builds.getByRole("button", { name: "Build now…" })).toBeDisabled());
     expect(builds.getByText("Starting within a minute")).toBeInTheDocument();
     expect(calls.filter((c) => c.key === "POST /api/templates/refresh")).toHaveLength(1);
   });
@@ -411,7 +513,7 @@ describe("vM templates", () => {
       "GET /api/proxmox/nodes/pve1/bridges": { body: [] },
     });
     const user = userEvent.setup({ delay: null });
-    render(<Templates />);
+    render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
     await user.click(await screen.findByRole("button", { name: "Build template" }));
     const dialog = within(screen.getByRole("dialog", { name: "Build template" }));
     await waitFor(() => expect(dialog.getByText("Not shared, so clones start only on pve1")).toBeInTheDocument());
@@ -445,9 +547,10 @@ describe("vM templates", () => {
       },
       "GET /api/release-pins": { body: { pins: [], checks: false } },
     });
-    render(<Templates />);
-    await expect(screen.findByText("Older than the previous build")).resolves.toBeInTheDocument();
-    expect(screen.getAllByText("Older than the previous build")).toHaveLength(1);
+    render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
+    await expect(screen.findByText("Older kernel")).resolves.toBeInTheDocument();
+    expect(screen.getAllByText("Older kernel")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "About older kernel" })).toBeInTheDocument();
   });
 
   it("shows a release's digests before pinning it, and unpins one no cluster runs", async () => {
@@ -474,8 +577,11 @@ describe("vM templates", () => {
       "DELETE /api/release-pins/v1.36.4%2Brke2r1": { status: 204 },
     });
     const user = userEvent.setup({ delay: null });
-    render(<Templates />);
-    await expect(screen.findByRole("button", { name: "Unpin v1.36.5+rke2r1" })).resolves.toBeDisabled();
+    render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
+    await expect(screen.findByRole("button", { name: "Unpin v1.36.5+rke2r1" })).resolves.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     await user.type(screen.getByLabelText("Release"), "v1.36.6+k3s1");
     await user.click(screen.getByRole("button", { name: "Check release" }));
     await expect(screen.findByText("a".repeat(64))).resolves.toBeInTheDocument();
@@ -490,6 +596,12 @@ describe("vM templates", () => {
       }),
     );
     await user.click(screen.getByRole("button", { name: "Unpin v1.36.4+rke2r1" }));
+    expect(calls.map((c) => c.key)).not.toContain("DELETE /api/release-pins/v1.36.4%2Brke2r1");
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "Unpin v1.36.4+rke2r1" })).getByRole("button", {
+        name: "Unpin",
+      }),
+    );
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("DELETE /api/release-pins/v1.36.4%2Brke2r1"));
   });
 });

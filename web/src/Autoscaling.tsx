@@ -1,6 +1,7 @@
-import { useEffect, useState, type JSX, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type JSX, type ReactNode } from "react";
 
 import { api } from "./api";
+import { Submit } from "./blocked";
 import { autoscales, controlPlaneSizes, mostWorkers, variable } from "./create-form";
 import type { StepProps } from "./CreateSteps";
 import { addressCount, whole } from "./network";
@@ -178,25 +179,29 @@ interface Scaling {
 function entryProblem(s: Scaling, e: PoolEntry, kept: boolean): PoolProblem | undefined {
   const least = entryLeast(e);
   if (!whole(least, 0, maxWorkers)) {
-    return { least: `A whole number from 0 to ${maxWorkers}` };
+    return {
+      least:
+        (e.autoscale ? e.min : e.replicas).trim() === "" ? "Enter a number" : `A whole number from 0 to ${maxWorkers}`,
+    };
   }
-  if (!e.autoscale) {
-    return undefined;
-  }
-  if (!whole(number(e.max), Math.max(least, 1), maxWorkers)) {
-    return { most: `A whole number from ${Math.max(least, 1)} to ${maxWorkers}` };
-  }
-  if (!kept && runsAddons(s.c)) {
-    return { least: "Keep at least 1 for the add-ons" };
+  if (e.autoscale) {
+    if (!whole(number(e.max), Math.max(least, 1), maxWorkers)) {
+      return {
+        most: e.max.trim() === "" ? "Enter a number" : `A whole number from ${Math.max(least, 1)} to ${maxWorkers}`,
+      };
+    }
+    if (!kept && runsAddons(s.c)) {
+      return { least: "Keep at least 1 for the add-ons" };
+    }
   }
   const need = s.controlPlane + 1 + Object.values(s.entries).reduce((n, x) => n + entryMost(x), 0);
   const wasNeed = (s.c.controlPlane.desired || 1) + 1 + s.c.workerPools.reduce((n, p) => n + poolMost(p), 0);
   const have = addressRoom(s.c);
   // As the server: a change may keep a shortage the cluster has, but not make it worse.
   if (have !== undefined && need > have && need > wasNeed) {
-    return {
-      most: `Needs ${need} node addresses, but there are ${have}. Enter a lower number.`,
-    };
+    const why = `Needs ${need} node addresses, but there are ${have}. Enter a lower number.`;
+    // A fixed pool has one field, which holds the workers.
+    return e.autoscale ? { most: why } : { least: why };
   }
   return undefined;
 }
@@ -438,10 +443,10 @@ function settingsOf(v: unknown): Required<AutoscalerSettings> {
 /** autoscalerText sums up how the cluster autoscaler runs, for the Options view. */
 export function autoscalerText(c: Cluster): string {
   const s = settingsOf(c.variables["autoscaler"]);
-  const where = s.placement === "workload" ? "On the control planes" : "In the management cluster";
+  const where = s.placement === "workload" ? "Control planes" : "Management cluster";
   const pools = c.workerPools.filter((p) => p.autoscaling).length;
   const scaled = pools === 0 ? "no pools" : `${pools} ${pools === 1 ? "pool" : "pools"}`;
-  return `${where}, ${scaled}, scales down after ${s.scaleDownUnneededMinutes} min`;
+  return `${where}, ${scaled}, down after ${s.scaleDownUnneededMinutes} min`;
 }
 
 function MinutesField({
@@ -451,7 +456,7 @@ function MinutesField({
   onChange,
 }: {
   label: string;
-  hint: string;
+  hint?: string;
   value: string;
   onChange: (v: string) => void;
 }): JSX.Element {
@@ -480,6 +485,7 @@ export function AutoscalerDialog({ cluster: c, onClose }: { cluster: Cluster; on
   const [unneeded, setUnneeded] = useState(String(current.scaleDownUnneededMinutes));
   const { busy, error, send } = useChange(c, onClose);
   const inCluster = useAutoscalerInCluster(c);
+  const grows = c.workerPools.some((p) => p.autoscaling);
   const next: Required<AutoscalerSettings> = {
     ...value,
     scaleDownDelayAfterAddMinutes: number(delay),
@@ -499,40 +505,43 @@ export function AutoscalerDialog({ cluster: c, onClose }: { cluster: Cluster; on
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed || invalid}>
+          <Submit busy={busy} unchanged={!changed} problem={invalid}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >
-      <Field
-        label="Runs"
-        hint={value.placement === "workload" ? "Its token reads the machines of the namespace's clusters" : undefined}
-        info={
-          value.placement === "workload"
-            ? "Needs VM.Audit on the workload pool and the management cluster's API reachable."
-            : undefined
-        }
-      >
+      {(inCluster || current.placement === "workload") && (
+        <Field
+          label="Runs"
+          hint={value.placement === "workload" ? "Its token reads the machines of the namespace's clusters" : undefined}
+          info={
+            value.placement === "workload"
+              ? "Needs VM.Audit on the workload pool and the management cluster's API reachable."
+              : undefined
+          }
+        >
+          {(id) => (
+            <select
+              id={id}
+              value={value.placement}
+              onChange={(e) =>
+                setValue({ ...value, placement: e.target.value === "workload" ? "workload" : "management" })
+              }
+            >
+              <option value="management">Management cluster (recommended)</option>
+              {(inCluster || current.placement === "workload") && (
+                <option value="workload">Cluster&apos;s control planes</option>
+              )}
+            </select>
+          )}
+        </Field>
+      )}
+      <Field label="Pool that grows" hint={grows ? undefined : "Needs an autoscaled pool"}>
         {(id) => (
           <select
             id={id}
-            value={value.placement}
-            onChange={(e) =>
-              setValue({ ...value, placement: e.target.value === "workload" ? "workload" : "management" })
-            }
-          >
-            <option value="management">Management cluster (recommended)</option>
-            {(inCluster || current.placement === "workload") && (
-              <option value="workload">Cluster&apos;s control planes</option>
-            )}
-          </select>
-        )}
-      </Field>
-      <Field label="Pool that grows">
-        {(id) => (
-          <select
-            id={id}
+            disabled={!grows}
             value={value.expander}
             onChange={(e) =>
               setValue({ ...value, expander: expanders.find(([k]) => k === e.target.value)?.[0] ?? "least-waste" })
@@ -546,18 +555,8 @@ export function AutoscalerDialog({ cluster: c, onClose }: { cluster: Cluster; on
           </select>
         )}
       </Field>
-      <MinutesField
-        label="Wait after adding (minutes)"
-        hint="Before removing nodes after a scale-up"
-        value={delay}
-        onChange={setDelay}
-      />
-      <MinutesField
-        label="Unneeded for (minutes)"
-        hint="Before an unneeded node is removed"
-        value={unneeded}
-        onChange={setUnneeded}
-      />
+      <MinutesField label="Wait after adding (minutes)" value={delay} onChange={setDelay} />
+      <MinutesField label="Unneeded for (minutes)" value={unneeded} onChange={setUnneeded} />
       <ErrorBox message={error} />
     </Dialog>
   );
@@ -585,16 +584,35 @@ export function scaledCluster(c: Cluster, controlPlane: number, entries: Record<
   };
 }
 
+function submitReason(invalid: boolean, changed: boolean): string | undefined {
+  if (invalid) {
+    return "Fix the numbers first";
+  }
+  return changed ? undefined : "Change a number first";
+}
+
+// StagedNote marks a value a staged change has already set, beside the value as it is.
+function StagedNote({ now, staged }: { now: string; staged: string }): JSX.Element | null {
+  return now === staged ? null : (
+    <p className="staged-value">
+      Now {now}, staged {staged}
+    </p>
+  );
+}
+
 /** ScaleDialog sets a cluster's control-plane nodes and, for each worker pool, its workers or its autoscaling bounds. */
 export function ScaleDialog({
   cluster: c,
   onClose,
   renderChecks,
+  live = c,
 }: {
   cluster: Cluster;
   onClose: () => void;
   /** The checks of the cluster as the entries would leave it, as Review plan lists them. */
   renderChecks: (after: Cluster) => ReactNode;
+  /** The cluster as it is, where the dialog starts from a staged change of it. */
+  live?: Cluster;
 }): JSX.Element {
   const current = c.controlPlane.desired || 1;
   const [controlPlane, setControlPlane] = useState(current);
@@ -622,9 +640,9 @@ export function ScaleDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed || Object.keys(invalid).length > 0}>
+          <Submit busy={busy} problem={submitReason(Object.keys(invalid).length > 0, changed) ?? false}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >
@@ -641,22 +659,26 @@ export function ScaleDialog({
           </select>
         )}
       </Field>
+      <StagedNote now={String(live.controlPlane.desired || 1)} staged={String(current)} />
       {c.workerPools.map((p) => {
         const entry = pools[p.name] ?? poolEntry(p);
+        const was = live.workerPools.find((x) => x.name === p.name);
         return (
-          <PoolFields
-            key={p.name}
-            pool={p}
-            pools={c.workerPools}
-            entry={entry}
-            problem={invalid[p.name]}
-            warning={roomWarning({ before: c, after }, p.name, nodes)}
-            room={room[p.name]}
-            onChange={(e) => setPools({ ...pools, [p.name]: e })}
-          />
+          <Fragment key={p.name}>
+            <PoolFields
+              pool={p}
+              pools={c.workerPools}
+              entry={entry}
+              problem={invalid[p.name]}
+              warning={roomWarning({ before: c, after }, p.name, nodes)}
+              room={room[p.name]}
+              onChange={(e) => setPools({ ...pools, [p.name]: e })}
+            />
+            {was !== undefined && <StagedNote now={poolText(was)} staged={poolText(p)} />}
+          </Fragment>
         );
       })}
-      {changed && renderChecks(after)}
+      {(changed || c.paused === true) && Object.keys(invalid).length === 0 && renderChecks(after)}
       <ErrorBox message={error} />
     </Dialog>
   );

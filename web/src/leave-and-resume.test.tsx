@@ -88,10 +88,10 @@ describe("a cluster page", () => {
     });
     const user = userEvent.setup({ delay: null });
     const first = render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Edit Headlamp" }));
-    const dialog = within(screen.getByRole("dialog", { name: "Edit Headlamp" }));
-    await user.click(dialog.getByLabelText("Install Headlamp"));
-    await user.click(dialog.getByRole("button", { name: "Add to plan" }));
+    await user.click(await screen.findByRole("switch", { name: "Headlamp" }));
+    await user.click(
+      within(await screen.findByRole("form", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
+    );
     await screen.findByText("1 change in the plan");
     first.unmount();
 
@@ -124,7 +124,12 @@ describe("pausing", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Pause" }));
+    await user.click(await screen.findByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("button", { name: "Pause" }));
+    const dialog = await screen.findByRole("dialog", { name: "Pause cluster web" });
+    expect(dialog).toHaveTextContent("Acts at once.");
+    expect(calls.map((c) => c.key)).not.toContain(`PATCH ${path}`);
+    await user.click(within(dialog).getByRole("button", { name: "Pause cluster" }));
     await waitFor(() => expect(calls.map((c) => c.key)).toContain(`PATCH ${path}`));
     expect(calls.find((c) => c.key === `PATCH ${path}`)?.body).toMatchObject({ paused: true });
   });
@@ -147,6 +152,6 @@ describe("the fleet", () => {
       "GET /api/clusters": { body: [cluster] },
     });
     render(<App />);
-    await expect(screen.findByText("Plan not applied")).resolves.toBeInTheDocument();
+    await expect(screen.findAllByText("Changes in the plan")).resolves.not.toHaveLength(0);
   });
 });

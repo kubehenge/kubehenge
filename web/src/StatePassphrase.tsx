@@ -1,22 +1,52 @@
 import { useState, type JSX } from "react";
 
 import { api } from "./api";
+import { GateButton } from "./blocked";
 import type { SetupStatus } from "./types";
-import { Dialog, ErrorBox, Field, Info, errorMessage, passphraseMissing, passphraseShort } from "./ui";
+import {
+  Dialog,
+  ErrorBox,
+  Field,
+  Info,
+  Status,
+  errorMessage,
+  minPassphrase,
+  passphraseMissing,
+  passphraseShort,
+} from "./ui";
 
-// RequirePassphrase switches the passphrase that opens the management cluster's state on or off.
-export function RequirePassphrase({ status, onChanged }: { status: SetupStatus; onChanged: () => void }): JSX.Element {
+// RequirePassphrase shows whether a state passphrase is set and the one action that changes it. The
+// passphrase opens the management cluster's state: it is asked for before the admin kubeconfig is
+// given out or an etcd snapshot is restored.
+export function RequirePassphrase({
+  status,
+  running = false,
+  onChanged,
+}: {
+  status: SetupStatus;
+  running?: boolean;
+  onChanged: () => void;
+}): JSX.Element {
   const [asking, setAsking] = useState(false);
   const on = status.passphraseRequired === true;
   return (
     <div className="box">
-      <h3>Passphrase</h3>
-      <label className="check">
-        <input type="checkbox" checked={on} onChange={() => setAsking(true)} /> Require a passphrase
-      </label>
-      <Info about="Passphrase">
-        Asked for before the admin kubeconfig is given out or an etcd snapshot is restored.
-      </Info>
+      <h3>
+        State passphrase{" "}
+        <Info about="state passphrase">
+          Asked for before you download credentials, change backups or restore the management cluster.
+        </Info>
+      </h3>
+      <div className="state-row">
+        <Status state={on ? "ok" : "idle"} text={on ? "Set" : "Not set"} />
+        <GateButton
+          className={on ? "" : "primary"}
+          reason={running ? "Available once the run ends" : undefined}
+          onClick={() => setAsking(true)}
+        >
+          {on ? "Remove" : "Set a passphrase"}
+        </GateButton>
+      </div>
       {asking && (
         <SwitchDialog
           on={on}
@@ -49,9 +79,18 @@ function SwitchDialog({
   const [repeat, setRepeat] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const invalid = passphraseMissing(current, passphrase) || (!on && (passphraseShort(next) || next !== repeat));
+  // Nothing is marked until the form is sent, then the first thing wrong is said.
+  let problem: string | undefined;
+  if (passphraseMissing(current, passphrase)) {
+    problem = "Enter the state passphrase.";
+  } else if (!on && passphraseShort(next)) {
+    problem = `The new passphrase needs at least ${minPassphrase} characters.`;
+  } else if (!on && next !== repeat) {
+    problem = "The passphrases do not match.";
+  }
   const submit = async (): Promise<void> => {
-    if (invalid) {
+    if (problem !== undefined) {
+      setError(problem);
       return;
     }
     setBusy(true);
@@ -66,7 +105,7 @@ function SwitchDialog({
   };
   return (
     <Dialog
-      title={on ? "Stop requiring a passphrase" : "Require a passphrase"}
+      title={on ? "Remove the state passphrase" : "Set a state passphrase"}
       onClose={onClose}
       onSubmit={() => {
         void submit();
@@ -76,8 +115,8 @@ function SwitchDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || invalid}>
-            {on ? "Stop requiring" : "Require"}
+          <button type="submit" className="primary" disabled={busy}>
+            {on ? "Remove" : "Set"}
           </button>
         </>
       }
@@ -85,8 +124,24 @@ function SwitchDialog({
       {current && (
         <PasswordField label="State passphrase" value={passphrase} onChange={setPassphrase} auto="current-password" />
       )}
-      {!on && <PasswordField label="New passphrase" value={next} onChange={setNext} auto="new-password" />}
-      {!on && <PasswordField label="Repeat passphrase" value={repeat} onChange={setRepeat} auto="new-password" />}
+      {!on && (
+        <PasswordField
+          label="New passphrase"
+          hint={`At least ${minPassphrase} characters`}
+          value={next}
+          onChange={setNext}
+          auto="new-password"
+        />
+      )}
+      {!on && (
+        <PasswordField
+          label="Repeat passphrase"
+          error={repeat !== "" && repeat !== next ? "Does not match" : undefined}
+          value={repeat}
+          onChange={setRepeat}
+          auto="new-password"
+        />
+      )}
       <ErrorBox message={error} />
     </Dialog>
   );
@@ -94,17 +149,21 @@ function SwitchDialog({
 
 function PasswordField({
   label,
+  hint,
+  error,
   value,
   onChange,
   auto,
 }: {
   label: string;
+  hint?: string;
+  error?: string | undefined;
   value: string;
   onChange: (v: string) => void;
   auto: string;
 }): JSX.Element {
   return (
-    <Field label={label}>
+    <Field label={label} hint={hint} error={error}>
       {(id) => (
         <input id={id} type="password" autoComplete={auto} value={value} onChange={(e) => onChange(e.target.value)} />
       )}

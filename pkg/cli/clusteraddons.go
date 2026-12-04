@@ -62,7 +62,8 @@ cluster whose admission policy requires labels or reads Pod Security levels from
 	namespaceLabels.Flags().StringArrayVar(&labels, "label", nil, "a label as KEY=VALUE, repeated for more")
 	namespaceLabels.Flags().BoolVar(&clearLabels, "clear", false, "take every label off")
 	o.namespaceFlag(namespaceLabels.Flags())
-	return []*cobra.Command{apply, namespaceLabels}
+	o.dryRunFlag(namespaceLabels.Flags())
+	return []*cobra.Command{apply, namespaceLabels, o.addonCommand(), o.backupScheduleCommand()}
 }
 
 // parseLabels reads namespace-labels' --label flags, at least one.

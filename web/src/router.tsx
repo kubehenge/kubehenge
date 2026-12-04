@@ -1,4 +1,12 @@
-import { useEffect, useId, useSyncExternalStore, type JSX, type MouseEvent, type ReactNode } from "react";
+import {
+  createContext,
+  useEffect,
+  useId,
+  useSyncExternalStore,
+  type JSX,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { flushSync } from "react-dom";
 
 // A few routes need no router library: the path lives in the history API and every change is
@@ -25,10 +33,15 @@ function announce(): void {
 // reload. The blocker is given the way on, to take once the user says so.
 let blocker: ((go: () => void) => void) | undefined;
 
+// The address the page is at, which the guard puts back when Back is refused.
+let lastHref = window.location.href;
+window.addEventListener("popstate", () => {
+  lastHref = window.location.href;
+});
+
 /** useLeaveGuard has ask called, with the way on, before a page that holds entries is left. */
 export function useLeaveGuard(held: boolean, ask: (go: () => void) => void): void {
   useEffect(() => {
-    const here = window.location.href;
     const mine = (go: () => void): void => {
       ask(go);
     };
@@ -40,7 +53,12 @@ export function useLeaveGuard(held: boolean, ask: (go: () => void) => void): voi
       e.preventDefault();
     };
     // Back has left already: the page's address is put back, and the router never hears of it.
+    // Back between a page's own steps, which differ in the query only, leaves nothing behind.
     const back = (e: PopStateEvent): void => {
+      const here = lastHref;
+      if (window.location.pathname === new URL(here).pathname) {
+        return;
+      }
       const target = window.location.pathname + window.location.search;
       e.stopImmediatePropagation();
       window.history.pushState(null, "", here);
@@ -77,10 +95,12 @@ export function navigate(path: string, replace = false): void {
   }
   if (replace) {
     window.history.replaceState(null, "", path);
+    lastHref = window.location.href;
     announce();
     return;
   }
   window.history.pushState(null, "", path);
+  lastHref = window.location.href;
   if (typeof document.startViewTransition === "function") {
     document.startViewTransition(() => {
       flushSync(announce);
@@ -88,6 +108,28 @@ export function navigate(path: string, replace = false): void {
   } else {
     announce();
   }
+}
+
+/**
+ * pushQuery puts one parameter of the address's query into the history as a step of its own, so
+ * that the browser's Back goes back to what it was. A page leaves nothing behind by it, so the
+ * guard does not ask.
+ */
+export function pushQuery(name: string, value: string): void {
+  const params = new URLSearchParams(window.location.search);
+  params.set(name, value);
+  window.history.pushState(null, "", `${window.location.pathname}?${params.toString()}`);
+  lastHref = window.location.href;
+  announce();
+}
+
+/** replaceQuery sets one parameter of the address's query without a history step of its own. */
+export function replaceQuery(name: string, value: string): void {
+  const params = new URLSearchParams(window.location.search);
+  params.set(name, value);
+  window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
+  lastHref = window.location.href;
+  announce();
 }
 
 export function usePath(): string {
@@ -168,3 +210,6 @@ export function Link({
     </a>
   );
 }
+
+/** DockContext is the element under the page that the plan bar is placed in, when the console has one. */
+export const DockContext = createContext<HTMLElement | null>(null);

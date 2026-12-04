@@ -9,6 +9,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv1 "k8s.io/api/autoscaling/v1"
@@ -42,7 +43,13 @@ const (
 	providerLabel = "cluster.x-k8s.io/provider"
 	// templatesKey holds a ConfigMap's templates, as YAML documents.
 	templatesKey = "templates.yaml"
+	// operatorRecheck is how often providers held for the Cluster API operator are looked at again.
+	// The operator's status changes wake nothing here.
+	operatorRecheck = 15 * time.Second
 )
+
+// distributionProviderKinds are the operator's objects for the providers a distribution brings.
+var distributionProviderKinds = []string{"BootstrapProvider", controlPlaneProviderKind}
 
 // Distributions runs the Cluster API providers of a ClusterClass's distribution only while a
 // Cluster uses them, which on a management cluster with one distribution in use leaves the others'
@@ -110,8 +117,14 @@ var usageChanged = predicate.Funcs{
 	GenericFunc: func(event.GenericEvent) bool { return false },
 }
 
-// Reconcile scales one class's providers and applies or removes its templates.
+// Reconcile implements reconcile.Reconciler. A peer that is not there yet is looked at again, quietly.
 func (d *Distributions) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	result, err := d.reconcileOnce(ctx, req)
+	return quietWait(ctx, result, err)
+}
+
+// Reconcile scales one class's providers and applies or removes its templates.
+func (d *Distributions) reconcileOnce(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	namespaces, ok := d.Providers[req.Name]
 	if !ok || req.Namespace != d.ClassNamespace {
 		return ctrl.Result{}, nil
@@ -124,22 +137,19 @@ func (d *Distributions) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	var deployments []appsv1.Deployment
-	for _, ns := range namespaces {
-		list := &appsv1.DeploymentList{}
-		if err := d.Client.List(ctx, list, client.InNamespace(ns), client.HasLabels{providerLabel}); err != nil {
-			return ctrl.Result{}, fmt.Errorf("listing the provider Deployments in %s: %w", ns, err)
-		}
-		deployments = append(deployments, list.Items...)
+	deployments, err := d.deployments(ctx, namespaces)
+	if err != nil {
+		return ctrl.Result{}, err
 	}
 	if !used {
-		if err := d.removeTemplates(ctx, req.Name, templates, ""); err != nil {
-			return ctrl.Result{}, err
-		}
-		if err := d.markClass(ctx, req.Name, ""); err != nil {
-			return ctrl.Result{}, err
-		}
-		return ctrl.Result{}, d.scale(ctx, deployments, 0)
+		return ctrl.Result{}, d.stop(ctx, req.Name, templates, deployments)
+	}
+	held, err := d.heldByOperator(ctx, namespaces, deployments)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if held {
+		return ctrl.Result{RequeueAfter: operatorRecheck}, nil
 	}
 	if err := d.scale(ctx, deployments, 1); err != nil {
 		return ctrl.Result{}, err
@@ -159,6 +169,31 @@ func (d *Distributions) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 		return ctrl.Result{}, err
 	}
 	return ctrl.Result{}, d.markClass(ctx, req.Name, hash)
+}
+
+// deployments lists the provider Deployments in namespaces.
+func (d *Distributions) deployments(ctx context.Context, namespaces []string) ([]appsv1.Deployment, error) {
+	var out []appsv1.Deployment
+	for _, ns := range namespaces {
+		list := &appsv1.DeploymentList{}
+		if err := d.Client.List(ctx, list, client.InNamespace(ns), client.HasLabels{providerLabel}); err != nil {
+			return nil, fmt.Errorf("listing the provider Deployments in %s: %w", ns, err)
+		}
+		out = append(out, list.Items...)
+	}
+	return out, nil
+}
+
+// stop removes an unused class's templates, while the webhooks still answer, then scales its
+// providers to none.
+func (d *Distributions) stop(ctx context.Context, class string, templates []*unstructured.Unstructured, deployments []appsv1.Deployment) error {
+	if err := d.removeTemplates(ctx, class, templates, ""); err != nil {
+		return err
+	}
+	if err := d.markClass(ctx, class, ""); err != nil {
+		return err
+	}
+	return d.scale(ctx, deployments, 0)
 }
 
 // every asks for each class: a Cluster may use any, by its class or by its control plane.
@@ -345,6 +380,36 @@ func (d *Distributions) scale(ctx context.Context, deployments []appsv1.Deployme
 		ctrl.LoggerFrom(ctx).Info("scaled a distribution's provider", "deployment", dep.Namespace+"/"+dep.Name, "replicas", replicas)
 	}
 	return nil
+}
+
+// heldByOperator reports whether a provider Deployment at none must stay there because the Cluster
+// API operator has not applied its provider's current spec yet. An upgrade scales the provider's
+// Deployments to none and waits for their pods to go. Scaling one up meanwhile holds the upgrade
+// until it fails.
+func (d *Distributions) heldByOperator(ctx context.Context, namespaces []string, deployments []appsv1.Deployment) (bool, error) {
+	if !slices.ContainsFunc(deployments, func(dep appsv1.Deployment) bool { return wantedReplicas(&dep) == 0 }) {
+		return false, nil
+	}
+	for _, ns := range namespaces {
+		for _, kind := range distributionProviderKinds {
+			list := &unstructured.UnstructuredList{}
+			list.SetGroupVersionKind(operatorAPI.WithKind(kind + "List"))
+			err := d.Client.List(ctx, list, client.InNamespace(ns))
+			if meta.IsNoMatchError(err) {
+				continue
+			}
+			if err != nil {
+				return false, fmt.Errorf("listing the %ss in %s: %w", kind, ns, err)
+			}
+			for i := range list.Items {
+				if why := notApplied(&list.Items[i]); why != "" {
+					ctrl.LoggerFrom(ctx).Info("holding a distribution's providers while the operator applies them", "provider", kind+" "+ns+"/"+list.Items[i].GetName(), "reason", why)
+					return true, nil
+				}
+			}
+		}
+	}
+	return false, nil
 }
 
 // serving reports whether a Deployment runs and its current pods are all available.

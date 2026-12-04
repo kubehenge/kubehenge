@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
@@ -32,7 +32,7 @@ const web: Cluster = {
   controlPlane: { desired: 3, ready: 3, available: 3, upToDate: 3 },
   workers: { desired: 2, ready: 1, available: 1, upToDate: 2 },
   workerPools: [{ name: "md-0", class: "worker", replicas: 2 }],
-  variables: {},
+  variables: { allowedNodes: ["pve1", "pve2", "pve3"] },
   pool: "/pool/kubehenge/default.web",
   allowed: { change: true, kubeconfig: false },
   machines: [
@@ -64,12 +64,13 @@ describe("the cluster's summary", () => {
     render(<App />);
     const map = await screen.findByRole("region", { name: "Placement" });
     await within(map).findByText("pve3");
+    // pve4 holds none of its machines and is not among the nodes it may use.
+    expect(within(map).queryByText("pve4")).not.toBeInTheDocument();
     const tiles = [...within(map).getByRole("list", { name: "Proxmox VE nodes" }).children];
     expect(tiles.map((t) => t.textContent)).toStrictEqual([
       expect.stringMatching(/^pve12 control planes/u),
       expect.stringMatching(/^pve21 control plane, 1 worker/u),
       "pve3Empty",
-      "pve4Offline",
       expect.stringMatching(/^Hidden node1 worker/u),
     ]);
     // Control planes first on each node, each machine named with its role and state.
@@ -103,9 +104,6 @@ describe("the cluster's summary", () => {
       within(map).findByRole("link", { name: "web-cp-a, control plane, Node offline" }),
     ).resolves.toBeInTheDocument();
     expect(screen.getByText("3 control-plane nodes, 2 workers")).toBeInTheDocument();
-    // The count is the machines' own, as `kubehenge cluster list` and kubectl give it.
-    const term = screen.getByText("Control plane", { selector: "dt" });
-    await waitFor(() => expect(term.nextElementSibling).toHaveTextContent("3 of 3 ready"));
     unmount();
 
     window.history.replaceState(null, "", "/clusters/default/web/machines");

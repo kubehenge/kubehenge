@@ -38,19 +38,21 @@ worker_fixtures() {
     fi
 }
 
-# worker_need_for <class JSON> <add-ons JSON array> <gitops: true|false>: what a worker uses itself
-# with those add-ons on and the test's own pods, by Kubehenge's figures, in MiB.
+# worker_need_for <class JSON> <add-ons JSON array> <gitops: true|false> [CNI]: what a worker uses
+# itself with those add-ons and the CNI's pods on, and the test's own pods, by Kubehenge's figures,
+# in MiB.
 worker_need_for() {
     worker_fixtures "$3"
-    printf '%s' "$1" | jq -r --argjson on "$2" --argjson fixtures "${worker_memory_fixtures}" '
+    printf '%s' "$1" | jq -r --argjson on "$2" --argjson fixtures "${worker_memory_fixtures}" --arg cni "${4:-}" '
         (.metadata.annotations["kubehenge.dev/addon-memory"] | fromjson) as $addon
         | (.metadata.annotations["kubehenge.dev/node-memory"] | fromjson) as $node
-        | $node.worker + ([$on[] | $addon[.]] | add) + $fixtures'
+        | (.metadata.annotations["kubehenge.dev/cni-memory"] // "{}" | fromjson) as $cnis
+        | $node.worker + ($cnis[$cni] // 0) + ([$on[] | $addon[.]] | add) + $fixtures'
 }
 
 # worker_memory_for <class JSON> <add-ons JSON array> <gitops: true|false> [CNI]: the least memory in
 # MiB a worker may have for a class with those add-ons on. It is the largest of the class's own
-# minimum, what a worker and the add-ons use, and what the scheduler needs for the requests of a
+# minimum, what a worker, the CNI's pods and the add-ons use, and what the scheduler needs for the requests of a
 # worker's own pods, the pods the CNI runs once per cluster, the add-ons' pods and, with GitOps, the
 # test's own pods, to a multiple of 8.
 worker_memory_for() {
@@ -61,15 +63,16 @@ worker_memory_for() {
         | (.metadata.annotations["kubehenge.dev/addon-memory-requests"] | fromjson) as $requests
         | (.metadata.annotations["kubehenge.dev/node-memory-requests"] | fromjson) as $requested
         | (.metadata.annotations["kubehenge.dev/cni-memory-requests"] // "{}" | fromjson) as $cnis
+        | (.metadata.annotations["kubehenge.dev/cni-memory"] // "{}" | fromjson) as $cnis_use
         | [(.spec.variables[] | select(.name == "workerMachine") | .schema.openAPIV3Schema.properties.memoryMiB.minimum),
-            $node.worker + ([$on[] | $addon[.]] | add) + $fixtures,
+            $node.worker + ($cnis_use[$cni] // 0) + ([$on[] | $addon[.]] | add) + $fixtures,
             (($requested.worker + ($requested.workers // 0) + ($cnis[$cni] // 0) + ([$on[] | if . == "argocd" then ([$requests.argocd, $requests.flux] | max) else $requests[.] end] | add) + $fixtures) / 8 | ceil) * 8]
         | max'
 }
 # The S3 store the backup tests write to.
 # renovate: datasource=github-release-attachments depName=seaweedfs/seaweedfs
-SEAWEEDFS_VERSION=4.55
-SEAWEEDFS_SHA256=f156c609eeaf9e5fcfeea33fd70411222005f83760aa95893c9d58eff006b45c
+SEAWEEDFS_VERSION=4.56
+SEAWEEDFS_SHA256=a8e88eddf8d3d11bcc1ed9da13f005a62f30d2c960d0f33e1ad1c34642223a77
 
 # Each step shows the time since the test started, which is how a slow run shows where it lost it.
 e2e_started=$(date +%s)
@@ -95,6 +98,36 @@ until_true() {
         sleep "${pause}"
         pause=$((pause < 8 ? pause * 2 : 10))
     done
+}
+
+# set_variable <cluster> <name> <JSON value>: sets one of the topology variables of a Cluster in
+# ${ns}. Both steps are tried again for a while, since a management cluster short of memory can
+# time out a request, and an empty read would otherwise become a patch that sets nothing.
+set_variable() {
+    until_true 120 "cluster/$1 read" read_cluster "$1"
+    vars=$(printf '%s' "${cluster_json}" |
+        jq -c --arg n "$2" --argjson v "$3" '[.spec.topology.variables[] | select(.name != $n)] + [{name: $n, value: $v}]')
+    until_true 120 "cluster/$1 patched" kubectl -n "${ns}" patch "cluster/$1" --type=merge -p "{\"spec\":{\"topology\":{\"variables\":${vars}}}}"
+}
+read_cluster() { cluster_json=$(kubectl -n "${ns}" get "cluster/$1" -o json); }
+
+# check_restricted_pods <kubeconfig> [namespace...]: no pod of the cluster falls short of Pod Security's
+# restricted level. The server's dry run of that level on every namespace warns once for each
+# namespace whose pods fall short, naming a pod and the fields. A namespace labelled with an enforce
+# level of its own below restricted may fall short, and so may those listed, the ones the cluster
+# exempts. The failure holds the warnings of every other.
+check_restricted_pods() {
+    kubeconfig=$1
+    shift
+    allowed=$(kubectl --kubeconfig "${kubeconfig}" get namespaces \
+        -l 'pod-security.kubernetes.io/enforce,pod-security.kubernetes.io/enforce!=restricted' -o jsonpath='{.items[*].metadata.name}')
+    warnings=$(kubectl --kubeconfig "${kubeconfig}" label --dry-run=server --overwrite namespaces --all \
+        pod-security.kubernetes.io/enforce=restricted 2>&1 > /dev/null)
+    falling_short=$(printf '%s\n' "${warnings}" | awk -v allowed=" ${allowed} $* " '
+        /^Warning: existing pods in namespace "/ { split($0, q, "\""); ns = q[2]; skip = index(allowed, " " ns " ") > 0; if (!skip) print "namespace " ns; next }
+        /^Warning: / && ns != "" && !skip { sub(/^Warning: /, "  pod "); print }')
+    [ -z "${falling_short}" ] || fail "pods short of Pod Security's restricted level (a namespace is labelled below it only where a pod needs more):
+${falling_short}"
 }
 
 # webhook_retried <command...>: runs a write to the API, again with until_true's pauses for up to
@@ -435,7 +468,8 @@ request() {
     curl -sS --cacert "${ca}" -b "${jar}" -c "${jar}" -o "${work}/body" -w '%{http_code}' "$@" > "${work}/status"
 }
 
-# post <cookie jar> <CSRF token> <URL> <JSON>, and put and delete the same
+# post <cookie jar> <CSRF token> <URL> <JSON>, and put and delete the same. A delete's JSON is
+# optional.
 post() {
     request "$1" -H 'Content-Type: application/json' -H "X-Kubehenge-CSRF: $2" -d "$4" "$3"
 }
@@ -443,7 +477,11 @@ put() {
     request "$1" -X PUT -H 'Content-Type: application/json' -H "X-Kubehenge-CSRF: $2" -d "$4" "$3"
 }
 delete() {
-    request "$1" -X DELETE -H "X-Kubehenge-CSRF: $2" "$3"
+    if [ $# -ge 4 ]; then
+        request "$1" -X DELETE -H 'Content-Type: application/json' -H "X-Kubehenge-CSRF: $2" -d "$4" "$3"
+    else
+        request "$1" -X DELETE -H "X-Kubehenge-CSRF: $2" "$3"
+    fi
 }
 
 # expect <status> <what> <command...>: runs a request and checks the status it got.
@@ -629,8 +667,9 @@ keep_management_credentials() {
         [ "${kept_status}" = 200 ] || rm -f "${kept}"
     done
 }
+# kubeconfig_field <field> [file]: a field of a kubeconfig, by default the management cluster's.
 kubeconfig_field() {
-    sed -n "s/^ *$1: *//p" "${work}/management.kubeconfig" | head -n 1
+    sed -n "s/^ *$1: *//p" "${2:-${work}/management.kubeconfig}" | head -n 1
 }
 
 # management_get <path>: a read of the management cluster's API with the admin kubeconfig.

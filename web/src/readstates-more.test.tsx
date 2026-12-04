@@ -64,7 +64,7 @@ describe("what a page shows of a failed or pending read, once more", () => {
     routes["GET /api/clusters/default/web/backups"] = unreadable;
     await readAgain();
     await expect(screen.findByText("Backups not read.")).resolves.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Back up now" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Back up now" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.queryByText("Reachable")).not.toBeInTheDocument();
   });
 
@@ -164,7 +164,7 @@ describe("what a page shows of a failed or pending read, once more", () => {
       },
       "GET /api/appliance/etcd-backups/snapshots": unreadable,
     });
-    render(<ManagementBackups running={false} />);
+    render(<ManagementBackups />);
     await expect(tryNow(screen)).resolves.toBeInTheDocument();
   });
 

@@ -199,7 +199,13 @@
           "type": "CertificatesExpiring",
           "reason": "Paused",
           "agoHours": 24,
-          "message": "Certificates run out: machine legacy-cp-0 on 2026-11-20. To renew them, resume the cluster. The machines holding them are not replaced while it is paused."
+          "message": "Certificates run out: machine {machine} on {soon}. To renew them, resume the cluster. The machines holding them are not replaced while it is paused."
+        },
+        {
+          "type": "ProxmoxAccessRefused",
+          "reason": "Certificate",
+          "agoHours": 1,
+          "message": "Cluster clusters/legacy token cannot verify the API's certificate. On the Proxmox VE node, run sh install.sh --upgrade --proxmox-ca <file>."
         }
       ]
     }
@@ -207,7 +213,7 @@
   "kubeadmTemplates": ["v1.37.1", "v1.36.5", "v1.35.9"],
   "management": {
     "nodes": ["pve1", "pve2", "pve3"],
-    "imageDatastore": "local-lvm",
+    "imageDatastore": "local",
     "vmDatastore": "local-lvm",
     "bridge": "vmbr0",
     "nodeAddresses": ["10.20.1.11/24", "10.20.1.12/24", "10.20.1.13/24"],
@@ -218,8 +224,8 @@
     "timeZone": "Europe/Zurich",
     "workloadDatastores": ["local-lvm"],
     "workloadBridges": ["vmbr0"],
-    "bootstrapDatastore": "local-lvm",
-    "templateRefresh": { "enabled": true, "weekday": "Sun", "time": "01:00", "timeZone": "UTC", "kubeadmPatches": true }
+    "bootstrapDatastore": "local",
+    "templateRefresh": { "enabled": true, "weekday": "Sun", "time": "01:00", "timeZone": "Europe/Zurich", "kubeadmPatches": true }
   },
   "templateBuilds": [
     { "distribution": "rke2", "builds": [{ "agoDays": 0, "older": true }, { "agoDays": 7 }, { "agoDays": 14 }] },

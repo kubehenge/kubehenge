@@ -66,6 +66,14 @@ metadata:
   name: kubehenge-appliance-addresses
   namespace: {{ .Release.Namespace }}
 ---
+# The namespaces the controller made for clusters created in a new namespace, and the requests for
+# them. The chart holds no data, so an upgrade leaves them as they are.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kubehenge-namespaces
+  namespace: {{ .Release.Namespace }}
+---
 # The release pins administrators add in the interface. The chart holds no data, so an upgrade leaves
 # them as they are. It makes the ConfigMap so that the interface needs no right to create one,
 # which RBAC cannot limit to a name.
@@ -102,6 +110,10 @@ rules:
   - apiGroups: [""]
     resources: [events]
     verbs: [list]
+  # Whether a name asked for as a new namespace is taken, before the cluster is made.
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get]
   # The management cluster's own health on the Administration page.
   - apiGroups: [""]
     resources: [nodes]
@@ -109,6 +121,20 @@ rules:
   - apiGroups: [apps]
     resources: [deployments]
     verbs: [list]
+  # What the management cluster's support bundle holds beyond the above: the pods and Jobs that
+  # failed and the providers that are not ready, never a Secret.
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [list]
+  - apiGroups: [operator.cluster.x-k8s.io]
+    resources: ["*"]
+    verbs: [list]
+  # etcd's request times, from the API server's metrics, for the slow storage warning.
+  - nonResourceURLs: [/metrics]
+    verbs: [get]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -164,6 +190,12 @@ rules:
     resources: [configmaps]
     resourceNames: [kubehenge-release-pins]
     verbs: [get, update]
+  # The namespaces the controller made for clusters created in a new namespace, and the asking for
+  # one, which the controller answers.
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [kubehenge-namespaces]
+    verbs: [get, patch]
   # The appliance's own addresses, which it alone writes, for the clusters' firewalls.
   - apiGroups: [""]
     resources: [configmaps]
@@ -203,13 +235,14 @@ subjects:
   - kind: ServiceAccount
     name: {{ $name }}
     namespace: {{ .Release.Namespace }}
-{{- range $namespaces }}
 ---
+# What the interface may do in each namespace it manages: the ones above, and the ones the controller
+# makes for clusters created in a new namespace, which bind this same role (pkg/provisioner,
+# NamespaceRequests).
 apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
+kind: ClusterRole
 metadata:
-  name: {{ $name }}
-  namespace: {{ . }}
+  name: {{ $name }}-clusters
 rules:
   - apiGroups: [cluster.x-k8s.io]
     resources: [clusters]
@@ -244,16 +277,19 @@ rules:
   - apiGroups: [""]
     resources: [configmaps]
     verbs: [get]
+{{- range $namespaces }}
 ---
+# Named after the role, as a RoleBinding's roleRef never changes: the binding to the earlier Role
+# goes with an upgrade and this one comes in its place.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: {{ $name }}
+  name: {{ $name }}-clusters
   namespace: {{ . }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: {{ $name }}
+  kind: ClusterRole
+  name: {{ $name }}-clusters
 subjects:
   - kind: ServiceAccount
     name: {{ $name }}

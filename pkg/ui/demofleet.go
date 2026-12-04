@@ -190,6 +190,9 @@ type demoNote struct {
 	AgoHours int    `json:"agoHours"`
 }
 
+// demoCertificateDays is how soon the demo's expiring certificates run out.
+const demoCertificateDays = 12
+
 // demoUnsyncedAddress is the address of the node whose clock the demo's Talos API reports as not
 // synced.
 const demoUnsyncedAddress = "192.0.2.250"
@@ -357,6 +360,49 @@ func (f *demoFleet) etcdHealth() ([]client.Object, error) {
 	}), nil
 }
 
+// addHealthChecks adds one machine health check for the control plane and one for the workers, each
+// counting its own machines.
+func (f *demoFleet) addHealthChecks(d *demoCluster) {
+	for _, check := range []struct {
+		role  string
+		count int32
+	}{{controlPlaneRole, d.ControlPlanes}, {workerPool, d.Workers}} {
+		if check.count == 0 {
+			continue
+		}
+		f.objects = append(f.objects, &clusterv1.MachineHealthCheck{
+			Namespace: demoNamespace, Name: d.Name + "-" + check.role, Labels: map[string]string{clusterv1.ClusterNameLabel: d.Name},
+			Status: clusterv1.MachineHealthCheckStatus{ExpectedMachines: new(check.count), CurrentHealthy: new(check.count)},
+		})
+	}
+}
+
+// demoEtcdLook is how often the demo's controller looks at the clusters' etcd members, as the real
+// one does, so that the record stays fresh and a host reboot waits on a real answer.
+const demoEtcdLook = provisioner.EtcdHealthStale / 3
+
+// refreshEtcdHealth dates the controller's record of the clusters' etcd members now.
+func refreshEtcdHealth(ctx context.Context, kube client.Client, now time.Time) error {
+	cm := &corev1.ConfigMap{}
+	if err := kube.Get(ctx, client.ObjectKey{Namespace: demoClassNamespace, Name: provisioner.EtcdHealthName}, cm); err != nil {
+		return fmt.Errorf("the demo's etcd health: %w", err)
+	}
+	record, err := provisioner.ParseEtcdHealth(cm)
+	if err != nil {
+		return fmt.Errorf("the demo's etcd health: %w", err)
+	}
+	record.Checked = now
+	raw, err := json.Marshal(record)
+	if err != nil {
+		return fmt.Errorf("the demo's etcd health: %w", err)
+	}
+	cm.Data[provisioner.EtcdHealthKey] = string(raw)
+	if err = kube.Update(ctx, cm); err != nil {
+		return fmt.Errorf("the demo's etcd health: %w", err)
+	}
+	return nil
+}
+
 // managementHosts are the Proxmox VE nodes the management cluster runs on, one control-plane VM each,
 // as its saved settings name them. The fleet's other hosts carry the workload clusters only.
 func (f *demoFleet) managementHosts() []string {
@@ -384,8 +430,9 @@ func (f *demoFleet) proxmoxReach() (*corev1.ConfigMap, error) {
 		{Name: "Controller", Problem: provisioner.TokenPrivileges, Missing: []provisioner.Need{{Path: "/access/realm/pve", Privilege: provisioner.PrivRealmAllocateUser}}},
 		{Name: "Template builder", OK: true},
 	}
-	if len(f.data.Clusters) > 0 {
-		name := f.data.Clusters[0].Name
+	// The token of legacy, which is already in trouble, so that the fleet keeps its healthy clusters.
+	if i := slices.IndexFunc(f.data.Clusters, func(d demoCluster) bool { return d.Name == "legacy" }); i >= 0 {
+		name := f.data.Clusters[i].Name
 		tokens = append(tokens, provisioner.TokenState{
 			Name: "Cluster " + demoNamespace + "/" + name, Cluster: demoNamespace + "/" + name,
 			Problem: provisioner.TokenCertificate, Error: "x509: certificate signed by unknown authority",
@@ -572,11 +619,7 @@ func (f *demoFleet) add(d *demoCluster, vmid *int) error {
 	for i := range d.Workers {
 		machines = append(machines, f.machine(d, workerPool, int(i), created))
 	}
-	machineCount := new(d.ControlPlanes + d.Workers)
-	f.objects = append(f.objects, &clusterv1.MachineHealthCheck{
-		Namespace: demoNamespace, Name: d.Name + "-" + workerPool, Labels: map[string]string{clusterv1.ClusterNameLabel: d.Name},
-		Status: clusterv1.MachineHealthCheckStatus{ExpectedMachines: machineCount, CurrentHealthy: machineCount},
-	})
+	f.addHealthChecks(d)
 	server := fmt.Sprintf("https://10.20.%d.10:6443", d.Subnet)
 	for _, id := range []provisioner.Identity{provisioner.IdentityHealth, provisioner.IdentityLogs, provisioner.IdentityAlerts, provisioner.IdentityBackups} {
 		f.objects = append(f.objects, f.identity(d.Name, id, server))
@@ -594,6 +637,15 @@ func (f *demoFleet) add(d *demoCluster, vmid *int) error {
 	})
 	for _, a := range d.AddOns {
 		f.objects = append(f.objects, demoAddOn(d, a, f.data.AddOns[a], created))
+	}
+	if slices.Contains(d.AddOns, "backups") {
+		// The access key of a cluster whose backups run, so that its Options show it as set.
+		f.objects = append(f.objects, &corev1.Secret{
+			Namespace: demoNamespace, Name: provisioner.CredentialName(d.Name, "backup"), Type: provisioner.CredentialType,
+			Labels:      map[string]string{provisioner.CredentialLabel: "backup"},
+			Annotations: map[string]string{provisioner.CredentialSetBy: "demo@pve", provisioner.CredentialSetAt: created.Format(time.RFC3339)},
+			Data:        map[string][]byte{"value": []byte("demo")},
+		})
 	}
 	if d.NodeCustomisation != nil {
 		var n provisioner.NodeCustomisation
@@ -688,9 +740,15 @@ func (f *demoFleet) heldConditions(d *demoCluster) []metav1.Condition {
 				since.Add(30*time.Minute).UTC().Format("15:04 MST")),
 		})
 	}
+	// A note names the cluster's first control-plane machine as {machine} and a day soon after the
+	// demo's now as {soon}, so that its sample text matches the Machines list and the date.
+	sample := strings.NewReplacer(
+		"{machine}", fmt.Sprintf("%s-%s-%s", d.Name, controlPlaneRole, demoSuffix(d.Name, controlPlaneRole, 0)),
+		"{soon}", f.now.AddDate(0, 0, demoCertificateDays).UTC().Format(time.DateOnly),
+	)
 	for _, n := range d.Conditions {
 		out = append(out, metav1.Condition{
-			Type: n.Type, Status: metav1.ConditionTrue, Reason: n.Reason, Message: n.Message,
+			Type: n.Type, Status: metav1.ConditionTrue, Reason: n.Reason, Message: sample.Replace(n.Message),
 			LastTransitionTime: metav1.NewTime(f.now.Add(-time.Duration(n.AgoHours) * time.Hour)),
 		})
 	}
@@ -811,7 +869,7 @@ func (f *demoFleet) etcdTrouble(c *clusterv1.Cluster, d *demoCluster, since meta
 		members := make([]provisioner.MemberFsync, 0, d.ControlPlanes)
 		for i := range d.ControlPlanes {
 			members = append(members, provisioner.MemberFsync{
-				Member: fmt.Sprintf("etcd-%s-control-plane-%d", d.Name, i+1), P99: time.Duration(d.EtcdFsyncMs) * time.Millisecond, Syncs: demoFsyncs,
+				Member: fmt.Sprintf("%s-%s-%s", d.Name, controlPlaneRole, demoSuffix(d.Name, controlPlaneRole, int(i))), P99: time.Duration(d.EtcdFsyncMs) * time.Millisecond, Syncs: demoFsyncs,
 			})
 		}
 		if cond := provisioner.EtcdLatencyConditionOf(members); cond != nil {
@@ -1269,6 +1327,16 @@ func (*demoAccounts) Renew(_ context.Context, t *pve.Ticket) (*pve.Ticket, error
 	return demoTicket(t.Username), nil
 }
 
+func (*demoAccounts) ListTokens(context.Context, *pve.Ticket, string) ([]pve.APIToken, error) {
+	return nil, nil
+}
+
+func (*demoAccounts) CreateToken(context.Context, *pve.Ticket, string, string, string, int64, bool) (string, string, error) {
+	return "", "", errDemo
+}
+
+func (*demoAccounts) DeleteToken(context.Context, *pve.Ticket, string, string) error { return errDemo }
+
 func (*demoAccounts) Realms(context.Context) ([]pve.Realm, error) {
 	return []pve.Realm{{Realm: "pve", Type: "pve", Comment: "Proxmox VE authentication server", Default: true}}, nil
 }
@@ -1285,6 +1353,10 @@ func (*demoAccounts) Privileges(context.Context, *pve.Ticket, string) (pve.Privi
 	return demoPrivileges, nil
 }
 
+func (*demoAccounts) Version(context.Context, *pve.Ticket) (string, error) {
+	return "9.0.3", nil
+}
+
 func (*demoAccounts) AllPrivileges(context.Context, *pve.Ticket) (map[string]pve.Privileges, error) {
 	return map[string]pve.Privileges{"/": demoPrivileges}, nil
 }
@@ -1294,8 +1366,8 @@ func (a *demoAccounts) Storages(context.Context, *pve.Ticket) ([]pve.Storage, er
 	list := make([]pve.Storage, 0, 2*len(nodes))
 	for i, node := range nodes {
 		list = append(list,
-			pve.Storage{Storage: "local-lvm", Node: node, Content: []string{"images", "rootdir"}, Avail: int64(610+40*i) * demoGiB, Total: 900 * demoGiB},
-			pve.Storage{Storage: "local", Node: node, Content: []string{"iso", "import", "vztmpl"}, Avail: 80 * demoGiB, Total: 100 * demoGiB},
+			pve.Storage{Storage: "local-lvm", Node: node, Content: []string{"images", "rootdir"}, Active: true, Avail: int64(610+40*i) * demoGiB, Total: 900 * demoGiB},
+			pve.Storage{Storage: "local", Node: node, Content: []string{"iso", "import", "vztmpl"}, Active: true, Avail: 80 * demoGiB, Total: 100 * demoGiB},
 		)
 	}
 	return list, nil
@@ -1378,6 +1450,11 @@ func (*demoAccounts) NodeAffinityRules(context.Context, *pve.Ticket) ([]pve.HARu
 
 func (*demoAccounts) Network(context.Context, *pve.Ticket, string) (pve.Network, error) {
 	return pve.Network{Zone: pve.LocalZone}, nil
+}
+
+// VMMACs knows none: the demo has no addresses that answer.
+func (*demoAccounts) VMMACs(context.Context, *pve.Ticket, string, int) ([]string, error) {
+	return nil, nil
 }
 
 func (a *demoAccounts) PoolMembers(_ context.Context, _ *pve.Ticket, pool string) ([]pve.Member, error) {

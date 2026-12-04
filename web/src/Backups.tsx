@@ -2,11 +2,20 @@ import { useEffect, useId, useState, type JSX } from "react";
 
 import { api } from "./api";
 import { ago, backupTitle, deletable, outcome, phaseStatus, restorable, running, when } from "./backup-runs";
-import type { OptionRow } from "./ClusterOptions";
+import { GateButton, Reason, Submit, reasonOf } from "./blocked";
 import { CredentialField, type CredentialKey } from "./CredentialField";
 import { useFleet } from "./fleet";
 import { RestoreDialog, RestoredNotice, RestoresTable, ResultsDialog, SpecExport } from "./Restores";
-import type { BackupRun, BackupSource, Cluster, ClusterBackups, ClusterClass, RestoreRun } from "./types";
+import type {
+  BackupRun,
+  BackupSource,
+  Block,
+  Blocked,
+  Cluster,
+  ClusterBackups,
+  ClusterClass,
+  RestoreRun,
+} from "./types";
 import {
   dateOnly,
   Detail,
@@ -29,13 +38,16 @@ import {
   Said,
   sentence,
   sole,
-  timeZones,
+  ZoneField,
+  zoneProblem,
   stageLabel,
   useChange,
   usePoll,
   useClasses,
   type Poll,
   Skeleton,
+  Toast,
+  useInline,
 } from "./ui";
 import { oneOf, quantity, record, records, text, texts } from "./values";
 
@@ -283,10 +295,6 @@ export const withTarget = (f: BackupFields, targets: OfferedTarget[]): BackupFie
 
 export type BackupField = "target" | "schedule" | "timeZone" | "retention";
 
-/** zoneProblem is what is wrong with a time zone typed in, which only a name from the list is. */
-export const zoneProblem = (zone: string): string | undefined =>
-  timeZones("").includes(zone.trim()) ? undefined : "Choose a time zone from the list";
-
 /**
  * backupProblems says, by field, what Kubehenge would refuse. A target an administrator has since
  * taken away stays allowed for the cluster that names it, as the controller allows it.
@@ -403,16 +411,15 @@ export function BackupSourcesField({
   const names = [...new Set([...offered, ...value])].toSorted();
   const full = value.length >= maxBackupSources;
   return (
-    <fieldset className="group">
-      <legend>Restore from other clusters</legend>
-      <p className="hint">
-        Needs Sys.Modify on each one&apos;s pool{" "}
+    <fieldset className="group bare">
+      <legend>
+        Restore from other clusters{" "}
         <Info about="restoring from other clusters">
           {creating
-            ? "Lets this cluster read their backups. Volume data comes back for the first one picked."
-            : "Lets this cluster read their backups. Volume data comes back only with a shared repository key."}
+            ? "Needs Sys.Modify on each one's pool. Volume data comes back for the first one picked."
+            : "Needs Sys.Modify on each one's pool. Volume data comes back only with a shared repository key."}
         </Info>
-      </p>
+      </legend>
       {clusters === undefined && !filled(error) && <p className="muted">Loading…</p>}
       {clusters !== undefined && names.length === 0 && (
         <p className="muted">No other cluster here backs up to {filled(target) ? target : "this target"}</p>
@@ -442,11 +449,20 @@ export function BackupSourcesField({
 
 // schedulePresets are the schedules most clusters need. Any other is typed as cron.
 const schedulePresets: [string, string][] = [
-  [defaultSchedule, "Daily at 02:00"],
   ["0 */12 * * *", "Every 12 hours"],
   ["0 2 * * 0", "Weekly, Sunday at 02:00"],
 ];
 const customPreset = "custom";
+const dailyPreset = "daily";
+
+/** dailyTime is the HH:MM of a schedule that runs once a day, or undefined for any other. */
+export function dailyTime(schedule: string): string | undefined {
+  const at = /^(?<m>\d{1,2}) (?<h>\d{1,2}) \* \* \*$/u.exec(schedule.trim().replaceAll(/\s+/gu, " "))?.groups;
+  if (at === undefined || Number(at["m"]) > lastMinute || Number(at["h"]) > lastHour) {
+    return undefined;
+  }
+  return `${twoDigits(Number(at["h"]))}:${twoDigits(Number(at["m"]))}`;
+}
 
 interface ScheduledTarget {
   target: string;
@@ -481,8 +497,14 @@ export function TargetScheduleFields({
 }): JSX.Element {
   const listed = targets.some((t) => t.name === value.target) || (volume && value.target === volumeTarget);
   // A schedule that is no preset shows its cron field, and so does one chosen as Custom.
-  const [custom, setCustom] = useState(!schedulePresets.some(([cron]) => cron === value.schedule));
-  const zonesId = useId();
+  const daily = dailyTime(value.schedule);
+  const [custom, setCustom] = useState(
+    daily === undefined && !schedulePresets.some(([cron]) => cron === value.schedule),
+  );
+  let scheduleChoice = daily === undefined ? value.schedule : dailyPreset;
+  if (custom) {
+    scheduleChoice = customPreset;
+  }
   return (
     <>
       <Field label="Target" error={problems.target}>
@@ -507,14 +529,17 @@ export function TargetScheduleFields({
         {(id) => (
           <select
             id={id}
-            value={custom ? customPreset : value.schedule}
+            value={scheduleChoice}
             onChange={(e) => {
               setCustom(e.target.value === customPreset);
-              if (e.target.value !== customPreset) {
+              if (e.target.value === dailyPreset) {
+                update({ schedule: daily ?? defaultSchedule });
+              } else if (e.target.value !== customPreset) {
                 update({ schedule: e.target.value });
               }
             }}
           >
+            <option value={dailyPreset}>Daily</option>
             {schedulePresets.map(([cron, name]) => (
               <option key={cron} value={cron}>
                 {name}
@@ -524,6 +549,23 @@ export function TargetScheduleFields({
           </select>
         )}
       </Field>
+      {!custom && daily !== undefined && (
+        <Field label="Time">
+          {(id) => (
+            <input
+              id={id}
+              type="time"
+              value={daily}
+              onChange={(e) => {
+                const [h, m] = e.target.value.split(":").map(Number);
+                if (h !== undefined && m !== undefined) {
+                  update({ schedule: `${m} ${h} * * *` });
+                }
+              }}
+            />
+          )}
+        </Field>
+      )}
       {custom && (
         <Field label="Cron schedule" hint={scheduleHint(value.schedule)} error={problems.schedule}>
           {(id) => (
@@ -536,25 +578,7 @@ export function TargetScheduleFields({
           )}
         </Field>
       )}
-      <Field label="Time zone" error={problems.timeZone ?? zoneProblem(value.timeZone)}>
-        {(id) => (
-          <input
-            id={id}
-            list={zonesId}
-            autoComplete="off"
-            spellCheck={false}
-            value={value.timeZone}
-            onChange={(e) => update({ timeZone: e.target.value })}
-          />
-        )}
-      </Field>
-      <datalist id={zonesId}>
-        {timeZones(value.timeZone).map((z) => (
-          <option key={z} value={z}>
-            {z}
-          </option>
-        ))}
-      </datalist>
+      <ZoneField value={value.timeZone} error={problems.timeZone} onChange={(timeZone) => update({ timeZone })} />
     </>
   );
 }
@@ -587,12 +611,7 @@ export function BackupFieldset({
           />
         )}
       </Field>
-      <Field
-        label="Volumes"
-        hint={
-          value.volumes === "annotated" ? "Listed in a pod's backup.velero.io/backup-volumes annotation" : undefined
-        }
-      >
+      <Field label="Volumes">
         {(id) => (
           <select
             id={id}
@@ -604,22 +623,13 @@ export function BackupFieldset({
               }
             }}
           >
-            <option value="all">All but emptyDir</option>
-            <option value="annotated">Annotated only</option>
+            <option value="all">All except temporary</option>
+            <option value="annotated">Only volumes you mark</option>
           </select>
         )}
       </Field>
     </>
   );
-}
-
-/** backupsRows is the Options view's row of a cluster's backups, where its class offers them. */
-export function backupsRows(c: Cluster, offered: boolean): OptionRow<"backups">[] {
-  const b = backupsOf(c.variables["backups"]);
-  if (!b.enabled && !offered) {
-    return [];
-  }
-  return [{ label: "Backups", value: backupsText(b), group: "Maintenance", action: "backups", name: "backups" }];
 }
 
 /** BackupsDialog switches a cluster's backups on or off and changes how they run. */
@@ -640,6 +650,46 @@ export function BackupsDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
   );
 }
 
+// Backups with no stored access key would send nothing, so the form waits for the key.
+function submitReason(s: { enabled: boolean; stored: boolean; keySet: boolean | undefined }): string | undefined {
+  return s.enabled && !s.stored && s.keySet === false ? "Store the access key first" : undefined;
+}
+
+// BackupsMaster is the switch of backups in their dialog, off while the class offers no target.
+function BackupsMaster({
+  checked,
+  none,
+  onChange,
+}: {
+  checked: boolean;
+  none: boolean;
+  onChange: (on: boolean) => void;
+}): JSX.Element {
+  const hint = useId();
+  return (
+    <>
+      <div className="check-row">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={checked}
+            disabled={none}
+            aria-describedby={none ? hint : undefined}
+            onChange={(e) => onChange(e.target.checked)}
+          />{" "}
+          Back up with Velero
+        </label>
+        <Info about="backups">{backupsHint}</Info>
+      </div>
+      {none && (
+        <p className="hint" id={hint}>
+          {noTargets}
+        </p>
+      )}
+    </>
+  );
+}
+
 function BackupsForm({
   cluster: c,
   zone,
@@ -654,10 +704,13 @@ function BackupsForm({
   onClose: () => void;
 }): JSX.Element {
   const current = backupsOf(c.variables["backups"]);
-  const [enabled, setEnabled] = useState(current.enabled);
+  // Setting up starts with backups ticked where there is a target to send them to.
+  const inline = useInline();
+  const [enabled, setEnabled] = useState(inline?.on ?? (current.enabled || targets.length > 0));
   const [typed, setTyped] = useState<BackupFields>(() => backupFieldsOf(current, zone.start, zone.inEffect));
   const { busy, error, send } = useChange(c, onClose);
-  const hint = useId();
+  // Whether the access key is stored, once read. Backups with no key would send nothing.
+  const [keySet, setKeySet] = useState<boolean>();
   const fields = withTarget(typed, targets);
   const kept = current.enabled ? current.target : undefined;
   // The etcd snapshots share the access key, so they share the store. A cluster already on two
@@ -671,9 +724,10 @@ function BackupsForm({
     : current;
   const changed = JSON.stringify(next) !== JSON.stringify(before);
   const none = targets.length === 0 && !current.enabled;
+  const gateReason = submitReason({ enabled, stored: filled(current.existingSecret), keySet });
   return (
     <Dialog
-      title="Edit backups"
+      title={current.enabled ? "Edit backups" : "Set up backups"}
       onClose={onClose}
       onSubmit={() => {
         void send({ variables: { backups: next } });
@@ -683,28 +737,13 @@ function BackupsForm({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed || Object.keys(problems).length > 0}>
+          <Submit busy={busy} unchanged={!changed} problem={gateReason ?? Object.keys(problems).length > 0}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={enabled}
-          disabled={none}
-          aria-describedby={none ? hint : undefined}
-          onChange={(e) => setEnabled(e.target.checked)}
-        />{" "}
-        Back up with Velero
-      </label>
-      <Info about="backups">{backupsHint}</Info>
-      {none && (
-        <p className="hint" id={hint}>
-          {noTargets}
-        </p>
-      )}
+      {inline === null && <BackupsMaster checked={enabled} none={none} onChange={setEnabled} />}
       {enabled && <BackupFieldset value={fields} onChange={setTyped} targets={targets} problems={problems} />}
       {enabled && filled(fields.target) && (
         <BackupSourcesField
@@ -721,6 +760,7 @@ function BackupsForm({
           cluster={c}
           existingSecret={current.existingSecret}
           target={targets.find((t) => t.name === fields.target)}
+          onRead={(read, set) => setKeySet(read ? set : undefined)}
         />
       )}
       {current.enabled && !enabled && <p className="warning">Removes Velero. Backups stay in the target.</p>}
@@ -736,21 +776,26 @@ function BackupKey({
   cluster: c,
   existingSecret,
   target,
+  onRead,
 }: {
   cluster: Cluster;
   existingSecret: string | undefined;
   target: OfferedTarget | undefined;
+  onRead: (read: boolean, set: boolean) => void;
 }): JSX.Element {
   return filled(existingSecret) ? (
     <p className="hint">Access key: Secret {existingSecret} in velero</p>
   ) : (
-    <CredentialField
-      label="Access key"
-      purpose="backup"
-      cluster={c}
-      keys={backupKeys}
-      hint={backupCredentialHint(c.namespace, c.name, target)}
-    />
+    <div className="flat">
+      <CredentialField
+        label="Access key"
+        purpose="backup"
+        cluster={c}
+        keys={backupKeys}
+        hint={backupCredentialHint(c.namespace, c.name, target)}
+        onRead={onRead}
+      />
+    </div>
   );
 }
 
@@ -767,8 +812,38 @@ function readersOf(c: Cluster, clusters: Cluster[] | null | undefined): string[]
     .toSorted();
 }
 
+// gate is the server's block on an action, else a reason of the user's own, as a block.
+const gate = (block: Block | undefined, why: string | undefined): Block | undefined =>
+  block ?? (why === undefined ? undefined : { why });
+
 // unreadBackups is why nothing is done with the backups while their read fails.
 const unreadBackups = "Backups not read.";
+
+// BackupsOff is the view of a cluster without backups: how to set them up, where its class offers a
+// target to send them to, and its spec.
+function BackupsOff({
+  cluster: c,
+  can,
+  onEdit,
+}: {
+  cluster: Cluster;
+  can: boolean;
+  onEdit: (a: "backups") => void;
+}): JSX.Element {
+  const { targets } = useClassTargets(c.class);
+  const why = targets?.length === 0 ? noTargets : reasonOf(c.blocked, "options");
+  return (
+    <div className="box">
+      <p>Backups are off</p>
+      <SpecExport cluster={c}>
+        <GateButton disabled={!can} reason={why} onClick={() => onEdit("backups")}>
+          Set up backups…
+        </GateButton>
+        <Reason block={why === undefined ? undefined : { why }} />
+      </SpecExport>
+    </div>
+  );
+}
 
 /** BackupsView lists a cluster's backups and restores, and starts either. */
 export function BackupsView({
@@ -804,26 +879,19 @@ export function BackupsView({
     );
   }
   if (!v.enabled) {
-    return (
-      <>
-        <div className="box">
-          <p>Backups are off</p>
-          <div className="actions">
-            <button type="button" disabled={!can} onClick={() => onEdit("backups")}>
-              Set up backups…
-            </button>
-          </div>
-        </div>
-        <SpecExport cluster={c} />
-      </>
-    );
+    return <BackupsOff cluster={c} can={can} onEdit={onEdit} />;
   }
 
-  const refused = refusals(v, poolName(c.pool));
+  // What waits on the cluster, then on Velero's answering.
+  const waits = { ...v.blocked, ...c.blocked };
+  const refused = refusals(v, poolName(c.pool), waits);
   const { noRestore, noDelete } = refused;
-  const noBackUp = error === undefined ? refused.noBackUp : unreadBackups;
-  // One refusal at a time, the first that applies, so the reasons do not stack.
-  const refusal = [noBackUp, noRestore, noDelete].find((why) => filled(why));
+  const noBackUp = waits["backUp"]?.why ?? (error === undefined ? refused.noBackUp : unreadBackups);
+  const backUpBlock = gate(waits["backUp"], noBackUp ?? (v.reachable ? undefined : "Waiting for Velero"));
+  const restoreBlock = gate(waits["restore"], noRestore);
+  const deleteBlock = gate(waits["deleteBackup"], noDelete);
+  // What Velero's message says beyond the reason the actions show.
+  const more = filled(v.message) && v.message.replace(/\.$/u, "") !== backUpBlock?.why;
   const backUp = async (): Promise<void> => {
     setBusy(true);
     setActionError(undefined);
@@ -848,32 +916,30 @@ export function BackupsView({
           </p>
         ))}
         <BackupsSummary view={v} settings={settings} readers={readers} unread={error !== undefined} />
-        {filled(v.message) && <p className="warning">{v.message}</p>}
-        <div className="actions">
-          <button
-            type="button"
-            disabled={busy || !v.canBackUp || !v.reachable || error !== undefined}
-            title={noBackUp}
+        {more && <p className="warning">{v.message}</p>}
+        <SpecExport cluster={c}>
+          <GateButton
+            disabled={busy}
+            reason={backUpBlock?.why}
             onClick={() => {
               void backUp();
             }}
           >
             Back up now
-          </button>
-        </div>
-        {refusal !== undefined && <p className="muted">{refusal}</p>}
+          </GateButton>
+          <Reason block={backUpBlock} />
+        </SpecExport>
         {filled(restoredInto) && <RestoredNotice namespace={c.namespace} into={restoredInto} />}
-        <ErrorBox message={actionError} />
+        <Toast what="Back up failed" message={actionError} onDismiss={() => setActionError(undefined)} />
         <ReadError read={read} />
       </div>
-      <SpecExport cluster={c} />
 
       <BackupsTable
         title="Backups"
         view={v}
         backups={own}
-        noRestore={noRestore}
-        noDelete={noDelete}
+        restoreBlock={restoreBlock}
+        deleteBlock={deleteBlock}
         unread={error !== undefined}
         onRestore={setRestoring}
         onDelete={setDeleting}
@@ -884,7 +950,7 @@ export function BackupsView({
           title={`Backups of ${s.cluster}`}
           view={v}
           backups={v.backups.filter((b) => b.from === s.cluster)}
-          noRestore={noRestore}
+          restoreBlock={restoreBlock}
           unread={error !== undefined}
           onRestore={setRestoring}
         />
@@ -925,11 +991,14 @@ export function BackupsView({
 function refusals(
   v: ClusterBackups,
   pool: string,
+  blocked: Blocked | undefined,
 ): { noBackUp: string | undefined; noRestore: string | undefined; noDelete: string | undefined } {
   return {
     noBackUp: v.canBackUp ? undefined : `Backing up needs VM.Allocate on pool ${pool}.`,
-    noRestore: v.canRestore ? undefined : `Restoring needs Sys.Modify on pool ${pool}.`,
-    noDelete: v.canDelete ? undefined : `Deleting a backup needs VM.Allocate on pool ${pool}.`,
+    noRestore: blocked?.["restore"]?.why ?? (v.canRestore ? undefined : `Restoring needs Sys.Modify on pool ${pool}.`),
+    noDelete:
+      blocked?.["deleteBackup"]?.why ??
+      (v.canDelete ? undefined : `Deleting a backup needs VM.Allocate on pool ${pool}.`),
   };
 }
 
@@ -1018,8 +1087,8 @@ function BackupsTable({
   title,
   view: v,
   backups,
-  noRestore,
-  noDelete,
+  restoreBlock,
+  deleteBlock,
   unread,
   onRestore,
   onDelete,
@@ -1027,8 +1096,8 @@ function BackupsTable({
   title: string;
   view: ClusterBackups;
   backups: BackupRun[];
-  noRestore: string | undefined;
-  noDelete?: string | undefined;
+  restoreBlock: Block | undefined;
+  deleteBlock?: Block | undefined;
   /** The list's last read failed, so what it shows may be gone: none of it is restored or deleted. */
   unread: boolean;
   onRestore: (backup: BackupRun) => void;
@@ -1036,12 +1105,20 @@ function BackupsTable({
   onDelete?: (backup: BackupRun) => void;
 }): JSX.Element {
   // why says why a backup's button is off: the list unread, the cluster's refusal, or the backup unfinished.
-  const why = (refusal: string | undefined, done: boolean): string | undefined =>
-    unread ? unreadBackups : (refusal ?? (done ? undefined : "Backup not finished"));
+  const why = (refusal: Block | undefined, done: boolean): string | undefined =>
+    unread ? unreadBackups : (refusal?.why ?? (done ? undefined : "Backup not finished"));
+  // Once, beside the buttons, what keeps them all off.
+  const standing = unread ? undefined : (restoreBlock ?? deleteBlock);
   return (
     <div className="box scroll">
       <h3>{title}</h3>
-      <table className="grid stack-wide">
+      <p className="muted">Restore brings back workloads and volumes.</p>
+      {standing !== undefined && (
+        <p>
+          <Reason block={standing} />
+        </p>
+      )}
+      <table className="grid stack-wide backups">
         <thead>
           <tr>
             <th>Name</th>
@@ -1064,7 +1141,6 @@ function BackupsTable({
           {backups.map((b) => {
             const s = b.deleting === true ? phaseStatus("Deleting") : phaseStatus(b.phase);
             const said = outcome(b);
-            const mayDelete = v.canDelete && deletable(b);
             return (
               <tr key={b.name}>
                 <td className="nowrap">
@@ -1095,30 +1171,24 @@ function BackupsTable({
                   {b.expires === undefined ? "" : dateOnly(b.expires)}
                 </td>
                 <td className="row-action">
-                  <button
-                    type="button"
-                    disabled={unread || !v.canRestore || !restorable(b) || b.deleting === true}
-                    title={why(noRestore, restorable(b))}
-                    aria-label={`Restore ${b.name}`}
+                  <GateButton
+                    reason={why(restoreBlock, restorable(b) && b.deleting !== true)}
+                    ariaLabel={`Restore ${b.name}`}
                     onClick={() => onRestore(b)}
                   >
                     Restore…
-                  </button>
+                  </GateButton>
                   {onDelete !== undefined && (
                     <>
                       {" "}
-                      <button
-                        type="button"
+                      <GateButton
                         className="danger"
-                        disabled={unread || !mayDelete}
-                        title={
-                          unread ? unreadBackups : (noDelete ?? (deletable(b) ? undefined : "Backup not finished"))
-                        }
-                        aria-label={`Delete ${b.name}`}
+                        reason={why(deleteBlock, deletable(b))}
+                        ariaLabel={`Delete ${b.name}`}
                         onClick={() => onDelete(b)}
                       >
                         Delete…
-                      </button>
+                      </GateButton>
                     </>
                   )}
                 </td>
@@ -1131,8 +1201,8 @@ function BackupsTable({
   );
 }
 
-// DeleteBackupDialog has Velero delete one of the cluster's backups, from the target too, once its
-// name is typed: the server asks the same of everyone.
+// DeleteBackupDialog has Velero delete one of the cluster's backups, from the target too, once it is
+// confirmed. The server asks everyone for the backup's name, which this sends for the one chosen.
 function DeleteBackupDialog({
   cluster: c,
   backup: b,
@@ -1144,15 +1214,13 @@ function DeleteBackupDialog({
   onClose: () => void;
   onDone: () => void;
 }): JSX.Element {
-  const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const confirmed = typed === b.name;
   const remove = async (): Promise<void> => {
     setBusy(true);
     setError(undefined);
     try {
-      await api.deleteBackup(c.namespace, c.name, { backup: b.name, confirm: typed });
+      await api.deleteBackup(c.namespace, c.name, { backup: b.name, confirm: b.name });
       onDone();
     } catch (err) {
       setError(errorMessage(err));
@@ -1164,33 +1232,20 @@ function DeleteBackupDialog({
       title={`Delete ${b.name}`}
       onClose={onClose}
       onSubmit={() => {
-        if (confirmed) {
-          void remove();
-        }
+        void remove();
       }}
       actions={
         <>
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="danger" disabled={busy || !confirmed}>
+          <button type="submit" className="danger" disabled={busy}>
             Delete backup
           </button>
         </>
       }
     >
       <p>Deletes the backup and its volume data from the target. It cannot be restored afterwards.</p>
-      <Field label="Confirm name" hint={`Type ${b.name}.`}>
-        {(id) => (
-          <input
-            id={id}
-            value={typed}
-            spellCheck={false}
-            autoComplete="off"
-            onChange={(e) => setTyped(e.target.value)}
-          />
-        )}
-      </Field>
       <ErrorBox message={error} />
     </Dialog>
   );

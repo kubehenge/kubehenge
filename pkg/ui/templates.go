@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -44,9 +45,58 @@ type templateView struct {
 	// NodeOS is the operating system its machines run, such as AlmaLinux 10. A Talos template has
 	// none.
 	NodeOS string `json:"nodeOS,omitempty"`
+	// Unused says its tags name no template line, as an old build's do: no new machine is cloned
+	// from it. Only a Talos template has no node OS and is used.
+	Unused bool `json:"unused,omitempty"`
 	// Hardware is what its clones carry over from it. A template made before Kubehenge recorded
 	// it has none.
 	Hardware *hardwareView `json:"hardware,omitempty"`
+	// Rollout is what Roll out now does, for a build clusters clone from a line of. It is absent
+	// where no cluster does.
+	Rollout *rolloutView `json:"rollout,omitempty"`
+}
+
+// rolloutView is the clusters a roll out of a build moves, and why it cannot start now.
+type rolloutView struct {
+	// Clusters are those that move, as namespace/name.
+	Clusters []string `json:"clusters"`
+	// Why is set while the rollout cannot start.
+	Why string `json:"why,omitempty"`
+}
+
+func clusterNames(keys []client.ObjectKey) []string {
+	names := make([]string, len(keys))
+	for i, k := range keys {
+		names[i] = k.String()
+	}
+	return names
+}
+
+func rolloutOf(plan provisioner.RolloutPlan) *rolloutView {
+	if len(plan.Using) == 0 {
+		return nil
+	}
+	v := &rolloutView{Clusters: clusterNames(plan.Move)}
+	switch {
+	case len(plan.Move) == 0:
+		v.Why = "Nothing to move"
+	case len(plan.Busy) > 0:
+		v.Why = "Busy: " + strings.Join(clusterNames(plan.Busy), ", ")
+	}
+	return v
+}
+
+// rolloutPlan reads what rolling out the build of template t does, for a build clusters may be
+// moved to: one that is made, not older and has a template line.
+func (s *Server) rolloutPlan(ctx context.Context, t *templateView, soak time.Duration) (provisioner.RolloutPlan, error) {
+	if t.Built == nil || t.Older || t.Unused {
+		return provisioner.RolloutPlan{}, nil
+	}
+	plan, err := provisioner.PlanRollout(ctx, s.currentKube(), s.ClassNamespace, t.Tags, t.Build, soak, s.now())
+	if err != nil {
+		return provisioner.RolloutPlan{}, fmt.Errorf("finding the clusters that clone from %s: %w", t.Line, err)
+	}
+	return plan, nil
 }
 
 // hardwareView is a template's recorded hardware, which the build dialog sets.
@@ -72,6 +122,8 @@ type templatesView struct {
 	// Down are the templates left out of Templates because their node is down.
 	Down []downTemplateView `json:"down"`
 	Job  *appliance.JobView `json:"job,omitempty"`
+	// Blocked are the actions that cannot start now, each with why (applianceBlocks).
+	Blocked map[string]block `json:"blocked,omitempty"`
 	// Refresh is the weekly build, when it is on.
 	Refresh *refreshView `json:"refresh,omitempty"`
 	// NodeOSes are those templates can be built of, and those not released yet.
@@ -134,8 +186,14 @@ func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request, u user) {
 	}
 	for i := range list {
 		list[i].InUse = needs.of(list[i].Tags)
+		plan, err := s.rolloutPlan(r.Context(), &list[i], state.soak())
+		if err != nil {
+			s.kubeError(w, r, err)
+			return
+		}
+		list[i].Rollout = rolloutOf(plan)
 	}
-	writeJSON(w, http.StatusOK, templatesView{Templates: list, Down: down, Job: job, Refresh: state.view(s.now()), NodeOSes: templates.NodeOSes()})
+	writeJSON(w, http.StatusOK, templatesView{Templates: list, Down: down, Job: job, Blocked: s.applianceBlocks(true), Refresh: state.view(s.now()), NodeOSes: templates.NodeOSes()})
 }
 
 // templates lists the VM templates in the template pool, each build beside its line's others,
@@ -156,6 +214,8 @@ func (s *Server) templates(ctx context.Context, t *pve.Ticket) ([]templateView, 
 		v := templateView{VMID: m.VMID, Node: m.Node, Name: m.Name, Tags: templates.ParseTags(m.Tags), Line: m.Name}
 		if o, ok := templates.NodeOSOf(v.Tags); ok {
 			v.NodeOS = nodeOSTitle(o)
+		} else if !slices.ContainsFunc(v.Tags, func(tag string) bool { return strings.HasPrefix(tag, "talos-") }) {
+			v.Unused = true
 		}
 		if hw, ok := templates.HardwareOfNotes(m.Notes); ok {
 			v.Hardware = &hardwareView{CPUType: hw.CPUType, SSD: hw.SSD, Discard: hw.Discard, IOThread: hw.IOThread, NUMA: hw.NUMA}
@@ -292,10 +352,11 @@ type templateRequest struct {
 
 var proxmoxName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-func (req *templateRequest) builder() (templates.Builder, templates.Template, error) {
+// placementProblems are what is wrong with where the build runs and the network it has.
+func (req *templateRequest) placementProblems() []string {
 	var problems []string
 	for _, f := range [...]struct{ label, value string }{
-		{"Node", req.Node}, {"Template disk", req.Storage}, {"Downloaded image", req.ImportStorage}, {"Bridge", req.Bridge},
+		{"Node", req.Node}, {"Template disk", req.Storage}, {"Downloaded image", req.ImportStorage},
 	} {
 		if !proxmoxName.MatchString(f.value) {
 			problems = append(problems, f.label+": choose one")
@@ -304,9 +365,24 @@ func (req *templateRequest) builder() (templates.Builder, templates.Template, er
 	if req.ISOStorage != "" && !proxmoxName.MatchString(req.ISOStorage) {
 		problems = append(problems, "Cloud-init image: choose a storage")
 	}
-	if req.VLAN < 0 || req.VLAN > 4094 {
-		problems = append(problems, "VLAN tag: 1 to 4094")
+	// Only a Talos build has a network. The others build offline, from what the appliance downloaded.
+	if req.Distribution == string(templates.Talos) {
+		if !proxmoxName.MatchString(req.Bridge) {
+			problems = append(problems, "Bridge: choose one")
+		}
+		if req.VLAN < 0 || req.VLAN > 4094 {
+			problems = append(problems, "VLAN tag: 1 to 4094")
+		}
+	} else if req.Bridge != "" || req.VLAN != 0 || req.BuildAddress != "" || req.BuildGateway != "" || len(req.BuildDNS) > 0 {
+		problems = append(problems, "Network: only a Talos build has one")
 	}
+	return problems
+}
+
+// planRequest is the template's plan for the distribution and node OS asked for, and what is wrong
+// with them.
+func (req *templateRequest) planRequest() (templates.Request, []string) {
+	var problems []string
 	plan := templates.Request{NodeOS: templates.DefaultNodeOS}
 	switch req.Distribution {
 	case string(templates.RKE2), string(templates.K3s):
@@ -331,6 +407,13 @@ func (req *templateRequest) builder() (templates.Builder, templates.Template, er
 		}
 		plan.NodeOS = o
 	}
+	return plan, problems
+}
+
+func (req *templateRequest) builder() (templates.Builder, templates.Template, error) {
+	problems := req.placementProblems()
+	plan, planProblems := req.planRequest()
+	problems = append(problems, planProblems...)
 	network, problem := buildNetwork(req.BuildAddress, req.BuildGateway, req.BuildDNS)
 	if problem != "" {
 		problems = append(problems, problem)
@@ -455,6 +538,7 @@ func (s *Server) createTemplate(w http.ResponseWriter, r *http.Request, u user) 
 			return fmt.Errorf("building template %s: %w", t.Name, buildErr)
 		}
 		j.Add(fmt.Sprintf("Template %s is VM %d", t.Name, vmid))
+		s.offerTemplates(ctx, ticket, t.Name)
 		return nil
 	})
 	switch {
@@ -467,6 +551,85 @@ func (s *Server) createTemplate(w http.ResponseWriter, r *http.Request, u user) 
 	}
 	s.Log.InfoContext(r.Context(), "template build started", "user", u.ticket.Username, "template", t.Name, "node", b.Node)
 	writeJSON(w, http.StatusAccepted, s.Appliance.TemplateJob())
+}
+
+// offerTemplates records the pool's templates on the classes right after a build, which the
+// controller would do within its next look. A failure leaves the build done and is logged once.
+func (s *Server) offerTemplates(ctx context.Context, ticket *pve.Ticket, name string) {
+	kube := s.currentKube()
+	if kube == nil || s.OfferTemplates == nil {
+		return
+	}
+	if err := s.OfferTemplates(ctx, kube, ticket); err != nil {
+		s.Log.WarnContext(ctx, "template not offered yet, the controller will offer it", "template", name, "error", err)
+	}
+}
+
+// rollOutTemplate moves the clusters that clone from a build's line and run an older build to it
+// now, as the scheduled refresh does inside their windows: it asks the upgrader, which moves each
+// once it is settled.
+func (s *Server) rollOutTemplate(w http.ResponseWriter, r *http.Request, u user) {
+	vmid, err := strconv.Atoi(r.PathValue("vmid"))
+	if err != nil || vmid <= 0 {
+		writeError(w, http.StatusNotFound, "no such template")
+		return
+	}
+	if s.refuseUnanswered(w, r, s.currentKube()) {
+		return
+	}
+	if !s.templatesReady(w, r, u) {
+		return
+	}
+	list, _, err := s.templates(r.Context(), u.ticket)
+	if err != nil {
+		s.proxmoxError(w, r, err)
+		return
+	}
+	i := slices.IndexFunc(list, func(t templateView) bool { return t.VMID == vmid })
+	if i < 0 {
+		writeError(w, http.StatusNotFound, "no such template")
+		return
+	}
+	state, err := s.refreshState(r.Context(), s.currentKube())
+	if err != nil {
+		s.kubeError(w, r, err)
+		return
+	}
+	// Whether the build is older is the controller's record, which listTemplates reads too.
+	older, err := provisioner.OlderBuilds(r.Context(), s.currentKube(), s.ClassNamespace)
+	if err != nil {
+		s.kubeError(w, r, err)
+		return
+	}
+	t := &list[i]
+	t.Older = t.Built != nil && slices.ContainsFunc(older[templates.LineKey(t.Tags)], t.Built.Equal)
+	if t.Built == nil || t.Older || t.Unused {
+		writeError(w, http.StatusConflict, "no cluster moves to "+t.Name)
+		return
+	}
+	plan, err := s.rolloutPlan(r.Context(), t, state.soak())
+	if err != nil {
+		s.kubeError(w, r, err)
+		return
+	}
+	view := rolloutOf(plan)
+	if view == nil || view.Why != "" {
+		writeError(w, http.StatusConflict, cmp.Or(rolloutWhy(view), "no cluster clones from "+t.Line))
+		return
+	}
+	if err := provisioner.RequestRollout(r.Context(), s.currentKube(), plan.Move, t.Build); err != nil {
+		s.kubeError(w, r, err)
+		return
+	}
+	s.Log.InfoContext(r.Context(), "template rolled out", "user", u.ticket.Username, "template", t.Name, "clusters", view.Clusters)
+	writeJSON(w, http.StatusAccepted, view)
+}
+
+func rolloutWhy(v *rolloutView) string {
+	if v == nil {
+		return ""
+	}
+	return v.Why
 }
 
 func (s *Server) deleteTemplate(w http.ResponseWriter, r *http.Request, u user) {

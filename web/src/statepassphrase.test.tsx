@@ -10,7 +10,7 @@ import { StatePassphrase } from "./ui";
 
 const route = "PUT /api/setup/state-passphrase";
 const base: SetupStatus = { appliance: true, ready: true, allowed: true };
-const toggle = "Require a passphrase";
+const setIt = "Set a passphrase";
 
 describe("requiring a state passphrase", () => {
   it("requires a new passphrase typed twice", async () => {
@@ -20,11 +20,16 @@ describe("requiring a state passphrase", () => {
     const user = userEvent.setup({ delay: null });
     render(<RequirePassphrase status={base} onChanged={changed} />);
 
-    await user.click(screen.getByRole("checkbox", { name: toggle }));
+    await user.click(screen.getByRole("button", { name: setIt }));
     expect(screen.queryByLabelText("State passphrase")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Set" })).not.toHaveAttribute("aria-disabled");
     await user.type(screen.getByLabelText("New passphrase"), "a passphrase only the admin knows");
     await user.type(screen.getByLabelText("Repeat passphrase"), "a passphrase only the admin know");
-    expect(screen.getByRole("button", { name: "Require" })).toBeDisabled();
+    expect(screen.getByLabelText("Repeat passphrase")).toHaveAccessibleDescription("Does not match");
+    await user.click(screen.getByRole("button", { name: "Set" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("The passphrases do not match.");
+    expect(calls.filter((c) => c.key === route)).toHaveLength(0);
     await user.type(screen.getByLabelText("Repeat passphrase"), "s{Enter}");
     await waitFor(() => expect(changed).toHaveBeenCalledWith());
     expect(calls.filter((c) => c.key === route).map((c) => c.body)).toStrictEqual([
@@ -38,8 +43,8 @@ describe("requiring a state passphrase", () => {
     const user = userEvent.setup({ delay: null });
     render(<RequirePassphrase status={{ ...base, passphrase: true, passphraseRequired: true }} onChanged={changed} />);
 
-    expect(screen.getByRole("checkbox", { name: toggle })).toBeChecked();
-    await user.click(screen.getByRole("checkbox", { name: toggle }));
+    expect(screen.getByText("Set")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(screen.queryByLabelText("New passphrase")).not.toBeInTheDocument();
     await user.type(screen.getByLabelText("State passphrase"), "a passphrase only the admin knows{Enter}");
     await waitFor(() => expect(changed).toHaveBeenCalledWith());

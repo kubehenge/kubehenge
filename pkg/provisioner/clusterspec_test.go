@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 func TestClusterSpecRoundTripsAndKeepsNoSecretValue(t *testing.T) {
@@ -183,7 +185,15 @@ func TestSpecSecretsRecordsTheLabelledSecretsOfEachCluster(t *testing.T) {
 		return &corev1.Secret{Name: name, Namespace: "team-a", Labels: map[string]string{ClusterSpecClusterLabel: cluster}}
 	}
 	kube := fake.NewClientBuilder().WithScheme(scheme).WithObjects(c, labelled("web-b", "web"), labelled("web-a", "web"), labelled("other-a", "other")).Build()
-	record := &SpecSecrets{Client: kube}
+	// The cache of the real manager does not hold ConfigMaps of a cluster's namespace, so the record
+	// is read through the Reader and never the Client.
+	noCache := interceptor.NewClient(kube, interceptor.Funcs{Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+		if _, ok := obj.(*corev1.ConfigMap); ok {
+			return errors.New("unable to get: " + key.String() + " because of unknown namespace for the cache")
+		}
+		return c.Get(ctx, key, obj, opts...)
+	}})
+	record := &SpecSecrets{Client: noCache, Reader: kube}
 	if err := record.RunOnce(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -203,5 +213,19 @@ func TestSpecSecretsRecordsTheLabelledSecretsOfEachCluster(t *testing.T) {
 	}
 	if names, err = SpecSecretNames(t.Context(), kube, c); err != nil || len(names) != 0 {
 		t.Fatalf("recorded %q after the Secrets went, %v", names, err)
+	}
+}
+
+func TestClusterSpecWithoutSecretsSaysOnlyNone(t *testing.T) {
+	t.Parallel()
+	raw, err := ClusterSpecYAML(cluster(variableOf("storage", `"local-lvm"`)), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(raw), "# Secrets: none\n") {
+		t.Errorf("the first line is %q", strings.SplitN(string(raw), "\n", 2)[0])
+	}
+	if state, n := SpecSecretsState(raw); state != SpecSecretsNone || n != 0 {
+		t.Errorf("read back as %q, %d", state, n)
 	}
 }

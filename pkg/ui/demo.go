@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	_ "embed" // the demo's ClusterClasses
 	"encoding/json"
@@ -92,6 +93,18 @@ func demoFrom(ctx context.Context, s *Server, clock func() time.Time, raw []byte
 	if s.Certificate != nil && s.Certificate.acme != nil {
 		running.Go(func() { s.Certificate.acme.Run(ctx) })
 	}
+	running.Go(func() {
+		tick := time.NewTicker(demoEtcdLook)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				_ = refreshEtcdHealth(ctx, s.Kube, clock())
+			}
+		}
+	})
 	return cleanup, nil
 }
 
@@ -167,7 +180,7 @@ func withDemoWebhook(c client.WithWatch) client.WithWatch {
 		if !ok {
 			return nil
 		}
-		return provisioner.ValidateNodeCustomisation(ctx, c, old, cluster)
+		return cmp.Or(provisioner.ValidateNodeCustomisation(ctx, c, old, cluster), provisioner.ValidateAddresses(ctx, c, old, cluster))
 	}
 	return &demoKube{WithWatch: interceptor.NewClient(c, interceptor.Funcs{
 		Create: func(ctx context.Context, kube client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
@@ -230,7 +243,7 @@ type demoState struct {
 	hosts []string
 }
 
-// demoGuard marks every answer as the demo's, signs in whoever opens it, and refuses every change but the certificate's.
+// demoGuard marks every answer as the demo's, signs in whoever opens it, and refuses every change.
 // Reads that are sent as POSTs pass: free addresses, a change's plan and a dry run of a creation.
 func (s *Server) demoGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -244,11 +257,6 @@ func (s *Server) demoGuard(next http.Handler) http.Handler {
 			}
 		}
 		if r.Method == http.MethodGet || r.Method == http.MethodHead || demoRead(r) {
-			next.ServeHTTP(w, r)
-			return
-		}
-		// The certificate is the one thing the demo lets a visitor change, in memory.
-		if strings.HasPrefix(r.URL.Path, "/api/appliance/certificate") {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -271,7 +279,9 @@ func demoRead(r *http.Request) bool {
 		return r.URL.Query().Get("dryRun") == "All"
 	case strings.HasPrefix(p, "/api/proxmox/nodes/") && strings.HasSuffix(p, "/free"):
 		return true
-	case strings.HasPrefix(p, "/api/clusters/") && strings.HasSuffix(p, "/plan"):
+	case strings.HasPrefix(p, "/api/clusters/") && (strings.HasSuffix(p, "/plan") || strings.HasSuffix(p, "/problem")):
+		return true
+	case p == "/api/setup/problem":
 		return true
 	}
 	return false

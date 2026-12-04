@@ -94,7 +94,7 @@ func TestEtcdLatencyConditionThreshold(t *testing.T) {
 	if cond == nil || !strings.Contains(cond.Message, "etcd-b 90 ms") || !strings.Contains(cond.Message, "Ceph and NFS") {
 		t.Fatalf("message %+v", cond)
 	}
-	if summary := EtcdLatencySummary(cond.Message); strings.Contains(summary, "Ceph") || !strings.HasSuffix(summary, "etcd-b 90 ms.") {
+	if summary := EtcdLatencySummary(cond.Message); strings.Contains(summary, "Ceph") || !strings.Contains(summary, "etcd-b 90 ms.") || !strings.Contains(summary, "local SSD or NVMe") {
 		t.Errorf("summary %q", summary)
 	}
 }

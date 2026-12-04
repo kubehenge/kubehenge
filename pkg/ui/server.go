@@ -46,6 +46,13 @@ type Accounts interface {
 	VMIDPool
 	Removals
 	Upgraders
+	APITokens
+	ProxmoxVersion
+}
+
+// ProxmoxVersion is the version of Proxmox VE, which a report of a problem names.
+type ProxmoxVersion interface {
+	Version(ctx context.Context, t *pve.Ticket) (string, error)
 }
 
 // VMIDPool is the range Proxmox VE offers new VMs IDs from, and the IDs in use.
@@ -94,6 +101,7 @@ type Guests interface {
 	ApplianceID(ctx context.Context, t *pve.Ticket, hint int, macs []string) (int, map[string]string, error)
 	NodeTime(ctx context.Context, t *pve.Ticket, node string) (time.Time, error)
 	NodeTimeZone(ctx context.Context, t *pve.Ticket, node string) (string, error)
+	VMMACs(ctx context.Context, t *pve.Ticket, node string, vmid int) ([]string, error)
 }
 
 // Removals are what an administrator's runs remove from Proxmox VE that the management-cluster
@@ -112,9 +120,15 @@ type Server struct {
 	// Proxmox VE privileges have been checked. Nil until the appliance has set the management
 	// cluster up.
 	Kube client.Client
+	// APIMetrics reads the management cluster's API server's /metrics. Nil reads them through
+	// NewClientset.
+	APIMetrics func(ctx context.Context) ([]byte, error)
 	// Probe tells which of the addresses a host answers on, for the addresses a new cluster is
 	// offered. Nil probes them from where the interface runs.
 	Probe func(ctx context.Context, addrs []netip.Addr) map[netip.Addr]bool
+	// Neighbour is the MAC address that answers for an address on the network the interface runs
+	// on, after a probe, or empty when it is not known. Nil reads the system's neighbour table.
+	Neighbour func(addr netip.Addr) string
 	// DNSPort is the port the setup's DNS servers listen on. Empty is 53.
 	DNSPort string
 	// Appliance is set when the interface runs in Kubehenge's appliance, which creates and looks
@@ -148,6 +162,10 @@ type Server struct {
 	Upgrades *Upgrades
 	// MakeTemplate builds VM templates in the appliance with an administrator's session.
 	MakeTemplate MakeTemplate
+	// OfferTemplates records the templates in the template pool on the ClusterClasses, with the
+	// administrator's session, so a build that succeeded is offered to new clusters at once. Nil
+	// leaves that to the controller's next look.
+	OfferTemplates func(ctx context.Context, kube client.Client, t *pve.Ticket) error
 	// Releases are the Kubernetes versions RKE2 and k3s publish, the same channels the
 	// controller's automatic upgrades read. Nil leaves their version to be typed in.
 	Releases     provisioner.Releases
@@ -211,6 +229,7 @@ type Server struct {
 	limiter      *limiter
 	tokens       tokenUsers
 	activeKube   atomic.Pointer[client.Client]
+	slow         slowStorageWatch
 	backups      backupCache
 	applianceIDs readCache[int]
 	etags        etagCache
@@ -252,6 +271,7 @@ func (s *Server) Run(ctx context.Context) {
 	s.init()
 	var wg sync.WaitGroup
 	wg.Go(func() { s.autoUpgrade(ctx) })
+	wg.Go(func() { s.watchUpgrade(ctx) })
 	wg.Go(func() { s.watchChanges(ctx) })
 	wg.Go(func() { s.backUpManagementEtcd(ctx) })
 	wg.Go(func() { s.storeClusterSpecs(ctx) })
@@ -270,6 +290,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	// The appliance's updater asks it whether the interface serves on the software it installed.
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	mux.HandleFunc("GET /api/upgrade", s.upgradeState)
 	mux.HandleFunc("GET /api/realms", s.realms)
 	mux.HandleFunc("POST /api/session", s.signIn)
 	mux.HandleFunc("POST /api/session/second-factor", s.secondFactor)
@@ -279,6 +300,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/session", s.signedIn(s.whoAmI))
 	mux.HandleFunc("DELETE /api/session", s.signedIn(s.signOut))
 
+	mux.HandleFunc("GET /api/tokens", s.signedIn(s.apiTokens))
+	mux.HandleFunc("POST /api/tokens", s.signedIn(s.createAPIToken))
+	mux.HandleFunc("DELETE /api/tokens/{name}", s.signedIn(s.deleteAPIToken))
 	mux.HandleFunc("GET /api/proxmox/storages", s.signedIn(s.storages))
 	mux.HandleFunc("GET /api/proxmox/nodes", s.signedIn(s.nodes))
 	mux.HandleFunc("GET /api/proxmox/nodes/{node}/bridges", s.signedIn(s.bridges))
@@ -302,7 +326,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/events", s.managed(s.changeStream))
 	mux.HandleFunc("POST /api/clusters", s.managed(s.createCluster))
 	mux.HandleFunc("POST /api/cluster-specs", s.managed(s.createFromSpec))
+	mux.HandleFunc("POST /api/namespaces/{namespace}", s.managed(s.newNamespace))
 	s.clusterRoutes(mux)
+	mux.HandleFunc("GET /api/removed-etcd-snapshots/{namespace}", s.managed(s.removedEtcdSnapshots))
+	mux.HandleFunc("DELETE /api/removed-etcd-snapshots/{namespace}/{name}", s.managed(s.deleteRemovedEtcdSnapshots))
 	mux.HandleFunc("GET /api/credentials/{purpose}", s.managed(s.applianceCredential))
 	mux.HandleFunc("PUT /api/credentials/{purpose}", s.managed(s.storeApplianceCredential))
 	mux.HandleFunc("DELETE /api/credentials/{purpose}", s.managed(s.removeApplianceCredential))
@@ -328,18 +355,26 @@ func healthz(w http.ResponseWriter, _ *http.Request) {
 	_, _ = io.WriteString(w, "ok\n")
 }
 
+// setupAdviceRoutes are the setup form's questions, which change nothing.
+func (s *Server) setupAdviceRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/setup/site-ca-roll", s.signedIn(s.siteCARollPreview))
+	mux.HandleFunc("POST /api/setup/time-zone", s.signedIn(s.timeZoneCheck))
+	mux.HandleFunc("GET /api/setup/vm-id-range", s.signedIn(s.vmIDRangeSuggestion))
+}
+
 // applianceRoutes are the routes of the appliance, its management cluster and its templates.
 func (s *Server) applianceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/setup", s.signedIn(s.setupStatus))
 	mux.HandleFunc("POST /api/setup", s.signedIn(s.setup))
 	mux.HandleFunc("POST /api/setup/check", s.signedIn(s.setupCheck))
-	mux.HandleFunc("POST /api/setup/site-ca-roll", s.signedIn(s.siteCARollPreview))
-	mux.HandleFunc("POST /api/setup/time-zone", s.signedIn(s.timeZoneCheck))
+	s.setupAdviceRoutes(mux)
 	mux.HandleFunc("POST /api/setup/credential", s.signedIn(s.credential))
 	mux.HandleFunc("POST /api/setup/remove", s.signedIn(s.remove))
 	mux.HandleFunc("POST /api/setup/take-over", s.signedIn(s.takeOver))
 	mux.HandleFunc("PUT /api/setup/state-passphrase", s.signedIn(s.statePassphrase))
 	mux.HandleFunc("GET /api/setup/health", s.signedIn(s.managementHealth))
+	mux.HandleFunc("POST /api/setup/problem", s.signedIn(s.setupProblem))
+	mux.HandleFunc("GET /api/setup/management-bundle", s.signedIn(s.managementBundle))
 	mux.HandleFunc("GET /api/appliance/certificate", s.signedIn(s.showCertificate))
 	mux.HandleFunc("PUT /api/appliance/certificate", s.signedIn(s.uploadCertificate))
 	mux.HandleFunc("POST /api/appliance/certificate/self-signed", s.signedIn(s.makeSelfSignedCertificate))
@@ -370,17 +405,19 @@ func (s *Server) applianceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/templates", s.signedIn(s.listTemplates))
 	mux.HandleFunc("POST /api/templates", s.signedIn(s.createTemplate))
 	mux.HandleFunc("DELETE /api/templates/{vmid}", s.signedIn(s.deleteTemplate))
+	mux.HandleFunc("POST /api/templates/{vmid}/rollout", s.signedIn(s.rollOutTemplate))
 	mux.HandleFunc("POST /api/templates/refresh", s.signedIn(s.refreshNow))
 	mux.HandleFunc("GET /api/release-pins", s.signedIn(s.listPins))
 	mux.HandleFunc("POST /api/release-pins/check", s.signedIn(s.checkPin))
 	mux.HandleFunc("POST /api/release-pins", s.signedIn(s.addPin))
 	mux.HandleFunc("DELETE /api/release-pins/{version}", s.signedIn(s.removePin))
 	mux.HandleFunc("GET /api/template-builds", s.managed(s.templateBuilds))
-	mux.HandleFunc("POST /api/template-builds", s.managed(s.requestTemplateBuild))
+	mux.HandleFunc("POST /api/template-builds", s.managed(s.whileAnswering(s.requestTemplateBuild)))
 }
 
 // clusterRoutes are the routes of one cluster.
 func (s *Server) clusterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/problem", s.managed(s.clusterProblem))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}", s.managed(s.getCluster))
 	mux.HandleFunc("PATCH /api/clusters/{namespace}/{name}", s.managed(s.changeCluster))
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/plan", s.managed(s.planCluster))
@@ -415,8 +452,6 @@ func (s *Server) clusterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/restores/{restore}/log", s.managed(s.showRestoreLog))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/backups/{backup}/log", s.managed(s.showBackupLog))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/certificates/ca", s.managed(s.ingressCA))
-	mux.HandleFunc("GET /api/removed-etcd-snapshots/{namespace}", s.managed(s.removedEtcdSnapshots))
-	mux.HandleFunc("DELETE /api/removed-etcd-snapshots/{namespace}/{name}", s.managed(s.deleteRemovedEtcdSnapshots))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/etcd-snapshots", s.managed(s.etcdSnapshots))
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/etcd-snapshots", s.managed(s.takeEtcdSnapshot))
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/etcd-defrag", s.managed(s.defragEtcd))
@@ -669,6 +704,10 @@ func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request, user)) h
 				w.Header().Set(versionHeader, release.Version)
 				next(w, r, user{ticket: ticket})
 			}
+			return
+		}
+		if s.upgrading() {
+			writeError(w, http.StatusUnauthorized, "Kubehenge is upgrading. Sign in once it finishes")
 			return
 		}
 		sess := s.sessions.lookup(r)

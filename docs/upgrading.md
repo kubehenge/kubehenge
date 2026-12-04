@@ -87,7 +87,7 @@ pct exec <ctid> -- kubehenge appliance upgrades
 pct exec <ctid> -- kubehenge appliance upgrade 0.2.0
 ```
 
-`upgrades` shows the installed release, the newer ones and the last upgrade, with the reason when it failed or was rolled back. `--json` prints the interface's answer as it is. `upgrade` asks the updater for a release, as **Upgrade to** does. `kubehenge appliance health` runs the check the updater and `install.sh` use, without signing in. It shows its stages as it goes ([troubleshooting.md](troubleshooting.md#the-appliance)).
+`upgrades` shows the installed release, the newer ones and the last upgrade, with the reason when it failed or was rolled back. `-o json` or `-o yaml` prints the interface's answer as it is. `upgrade` asks the updater for a release, as **Upgrade to** does. `kubehenge appliance health` runs the check the updater and `install.sh` use, without signing in. It shows its stages as it goes ([troubleshooting.md](troubleshooting.md#the-appliance)).
 
 ## The management cluster
 
@@ -256,6 +256,8 @@ Cluster API then rolls the nodes as for any upgrade. A rollout that has started 
 
 RKE2 and k3s nodes install only releases whose checksum file and install script Kubehenge pins, and the API server refuses any other. The newest releases are in the build. For a release that is not, an administrator adds a pin from **Administration**, **Templates**, **Release pins**, or with `kubehenge release pin <version>`.
 
+Signed in with `kubehenge login`, both commands go through the interface with the login's rights, and need no `KUBECONFIG`. Without a login they use the management cluster's `KUBECONFIG`, as on the appliance and in automation.
+
 Both fetch the release's checksum file from the distribution's release page and show its SHA-256 digests before saving. A version that does not exist or has no checksum file is refused. Each pin records who added it. A pin is removed with **Unpin** or `kubehenge release unpin <version>`, and only while no cluster runs that release. The pins built into Kubehenge stay.
 
 Talos releases are pinned too. A Talos patch reaches clusters with the Kubehenge release that pins it.
@@ -289,7 +291,20 @@ Changing a cluster's node OS (its `nodeOS` variable, under **Options**) replaces
 
 The last move shows in the cluster's **Summary** as **Last node refresh**, recorded in the annotation `kubehenge.dev/node-image-refreshed`.
 
-While a newer build waits for the window, the annotation `kubehenge.dev/node-image-held` names the build and when the window opens, such as `build-202610180100 at 2026-10-24T00:00:00Z`. The **Summary** shows it as **Next node refresh**. It is gone once the move starts.
+While a newer build waits for the window, the annotation `kubehenge.dev/node-image-held` names the build and when the window opens, such as `build-202610180100 at 2026-10-24T00:00:00Z`. The **Summary** shows it as **Next node refresh**, which names the build the move takes when the window opens. It is gone once the move starts.
+
+#### Rolling a build out now
+
+Administration, **VM templates**, **Roll out now** on a build moves the clusters on its line to it at once, outside their windows and before the day's wait. Its dialog names the clusters. It is off while any cluster on the line is busy, and says which. Clusters with `nodeImages` off stay.
+
+```sh
+kubehenge template rollout rke2 --build build-202610180100
+kubectl annotate cluster my-cluster kubehenge.dev/node-image-rollout=build-202610180100
+```
+
+Signed in with `kubehenge login`, the command asks the interface, which needs no `KUBECONFIG`.
+
+All three ask the controller for the move the schedule makes, which it makes once the cluster is settled. The request is checked when it is written. It is refused for a build the cluster's lines do not have, and for a Talos cluster. The controller removes it when the nodes have moved or already run that build.
 
 #### Holding and deleting builds
 
@@ -391,7 +406,7 @@ It restarts the interface and the shared Headlamp, then prints the new fingerpri
 
 ### From the interface
 
-Administrators change the certificate with no shell and no restart, under Administration, Certificates, Change certificate. Open sessions and Headlamp keep working through a change.
+Administrators change the certificate with no shell and no restart, under Administration, Appliance, Change certificate. Open sessions and Headlamp keep working through a change.
 
 - **Upload files** takes the files [`--cert` takes](#certificate-files), with the same checks. The certificate must be valid for the [public address](#the-public-address).
 - **ACME** orders one, as [below](#acme).

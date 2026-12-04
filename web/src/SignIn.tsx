@@ -1,9 +1,19 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type SubmitEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+  type SubmitEvent,
+} from "react";
 
 import { api, isDemo } from "./api";
 import logo from "./logo.svg";
 import type { Realm, SecondFactor, Session } from "./types";
-import { ErrorBox, Field, errorMessage, filled } from "./ui";
+import { ErrorBox, Field, ReadError, Skeleton, errorMessage, filled } from "./ui";
 
 // The realm last signed in with is the next sign-in's choice, as in Proxmox VE's own dialog: on a
 // host whose people sign in with pve, the realm marked default (or else pam) would otherwise have to
@@ -29,6 +39,9 @@ function rememberedRealm(): string | null {
 // emptyMessage is what a field says once a sign-in was tried with it empty.
 const emptyMessage = (tried: boolean, value: string, what: string): string | undefined =>
   tried && value === "" ? `Enter a ${what}` : undefined;
+
+// A realms read that failed is made again after this long.
+const realmsRetry = 5000;
 
 const ready = (username: string, password: string): boolean => username.trim() !== "" && password !== "";
 
@@ -73,24 +86,44 @@ export function SignIn({
     first.current?.focus();
   }, []);
 
-  useEffect(() => {
-    if (window.location.search.includes("signin-error")) {
-      window.history.replaceState(null, "", "/");
-    }
-    async function loadRealms(): Promise<void> {
+  // The realms are read again while the server does not answer, so the form recovers by itself.
+  const [realmsError, setRealmsError] = useState<string>();
+  const realmsNext = useRef(0);
+  const realmsTimer = useRef<number>(undefined);
+  const loadRealms = useCallback(
+    async function load(): Promise<void> {
+      window.clearTimeout(realmsTimer.current);
       try {
         const r = await api.realms();
         setRealms(r);
+        setRealmsError(undefined);
         const passwords = r.filter((x) => x.type !== "openid");
         const initial =
           passwords.find((x) => x.realm === last) ?? passwords.find((x) => x.default === true) ?? passwords[0];
         setRealm((current) => (current === "" ? (initial?.realm ?? "") : current));
       } catch (err) {
-        setError(errorMessage(err));
+        setRealmsError(errorMessage(err));
+        realmsNext.current = Date.now() + realmsRetry;
+        realmsTimer.current = window.setTimeout(() => {
+          void load();
+        }, realmsRetry);
       }
-    }
+    },
+    [last],
+  );
+
+  const reloadRealms = useCallback(() => {
     void loadRealms();
-  }, [last]);
+  }, [loadRealms]);
+  const loadFirst = useEffectEvent(reloadRealms);
+  useEffect(() => {
+    if (window.location.search.includes("signin-error")) {
+      window.history.replaceState(null, "", "/");
+    }
+    // oxlint-disable-next-line react/set-state-in-effect -- the read sets state once the server answers
+    loadFirst();
+    return () => window.clearTimeout(realmsTimer.current);
+  }, []);
 
   const submit = async (): Promise<void> => {
     setBusy(true);
@@ -156,7 +189,11 @@ export function SignIn({
             )}
             {passwordForm && (
               <>
-                <Field label="User name" error={emptyMessage(tried, username.trim(), "user name")}>
+                <Field
+                  label="User name"
+                  hint={isDemo() ? "Any user and password work" : undefined}
+                  error={emptyMessage(tried, username.trim(), "user name")}
+                >
                   {(id) => (
                     <input
                       id={id}
@@ -199,12 +236,17 @@ export function SignIn({
               </>
             )}
             <ErrorBox message={error} />
+            <ReadError read={{ error: realmsError, next: () => realmsNext.current, reload: loadRealms }} />
             <div className="actions">
               <button type="button" onClick={() => setByToken(true)}>
                 Use API token
               </button>
               {passwordForm && (
-                <button type="submit" className={lastWasSSO ? undefined : "primary"} disabled={busy}>
+                <button
+                  type="submit"
+                  className={lastWasSSO ? undefined : "primary"}
+                  disabled={busy || realms.length === 0}
+                >
                   {busy ? "Signing in…" : "Sign in"}
                 </button>
               )}
@@ -254,7 +296,11 @@ function TokenForm({ onSignedIn, onCancel }: { onSignedIn: (s: Session) => void;
       }}
     >
       <p className="muted">Sign in with an API token</p>
-      <Field label="Token ID" hint="user@realm!name" error={emptyMessage(tried, tokenId.trim(), "token ID")}>
+      <Field
+        label="Token ID"
+        hint="user@realm!name, made in Proxmox VE under API Tokens"
+        error={emptyMessage(tried, tokenId.trim(), "token ID")}
+      >
         {(id) => (
           <input
             id={id}
@@ -396,5 +442,33 @@ function SecondFactorForm({
         </button>
       </div>
     </form>
+  );
+}
+
+/**
+ * Booting is the console's frame while the session is read: the bar and the rail's place, and the
+ * page's skeleton, or the reason the server does not answer.
+ */
+export function Booting({
+  read,
+}: {
+  read: { error: string; next: () => number; reload: () => Promise<void> } | undefined;
+}): JSX.Element {
+  return (
+    <div className="shell">
+      {/* Plain divs, so the page's landmarks appear once the console is there. */}
+      <div className="topbar">
+        <span className="brand">
+          <img src={logo} alt="" />
+          <span className="brand-name">Kubehenge</span>
+        </span>
+      </div>
+      <div className="rail">
+        <Skeleton rows={4} />
+      </div>
+      <div className="content">
+        <div className="frame">{read === undefined ? <Skeleton rows={6} /> : <ReadError read={read} />}</div>
+      </div>
+    </div>
   );
 }

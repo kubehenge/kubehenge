@@ -69,6 +69,23 @@ func patchVariables(template string) []string {
 // plane, in the interface's plan and as the admission webhook's warning to kubectl.
 const SingleControlPlaneRoll = "Replaces the only control plane. The API stops if the old or new node fails mid-roll."
 
+// NoWorkersLeft is the warning given before a change leaves a cluster that has workers with none, in
+// the interface's plan and as the admission webhook's warning to kubectl.
+const NoWorkersLeft = "Removes every worker. Pods stay pending until one is added."
+
+// RemovesEveryWorker tells whether a change leaves a cluster that runs workers with none, even at
+// the most its autoscaler may add.
+func RemovesEveryWorker(old, c *clusterv1.Cluster) bool {
+	most := func(cl *clusterv1.Cluster) int32 {
+		var total int32
+		for i := range cl.Spec.Topology.Workers.MachineDeployments {
+			total += workerRange(&cl.Spec.Topology.Workers.MachineDeployments[i]).most
+		}
+		return total
+	}
+	return old != nil && most(old) > 0 && most(c) == 0
+}
+
 // rollsOnlyControlPlane tells whether a change replaces the only control plane of a cluster that
 // keeps one: a new version, or a new value of a variable its class feeds into the control plane.
 func rollsOnlyControlPlane(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) bool {

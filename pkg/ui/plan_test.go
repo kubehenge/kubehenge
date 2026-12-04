@@ -17,7 +17,7 @@ func TestPlanWarnsOfAPausedCluster(t *testing.T) {
 	t.Parallel()
 	paused := &clusterv1.Cluster{}
 	paused.Spec.Paused = new(true)
-	if got := planWarnings(paused, nil); !slices.Equal(got, []string{pausedPlanWarning}) {
+	if got := planWarnings(paused, nil); !slices.Equal(got, []string{PausedWarning}) {
 		t.Errorf("warnings = %q, want the paused cluster's", got)
 	}
 	if got := planWarnings(&clusterv1.Cluster{}, nil); len(got) != 0 {

@@ -1,0 +1,113 @@
+import type { JSX, ReactNode } from "react";
+
+import { GateButton, reasonOf } from "./blocked";
+import { issuesFromCA } from "./cluster-paths";
+import type { Cluster } from "./types";
+import { MenuGroup, RowMenu } from "./ui";
+
+type HeaderAction = "upgrade" | "scale" | "pause" | "delete";
+
+/**
+ * ClusterActions is the row of actions in a cluster's header: one primary action, at most two
+ * neutral ones, and one menu that holds the rest, the downloads grouped.
+ */
+export function ClusterActions({
+  cluster: c,
+  can,
+  why,
+  headlamp,
+  bundling,
+  resume,
+  onAction,
+  onConfig,
+  onBundle,
+  onCA,
+}: {
+  cluster: Cluster;
+  can: boolean;
+  why: string | undefined;
+  headlamp: string | undefined;
+  bundling: boolean;
+  resume: ReactNode;
+  onAction: (action: HeaderAction) => void;
+  onConfig: (kind: "kubeconfig" | "talosconfig") => void;
+  onBundle: () => void;
+  onCA: () => void;
+}): JSX.Element {
+  const paused = c.paused === true;
+  // Why an action cannot start: the server's reason for it, else why the cluster's actions are off.
+  const offReason = (action: string): string | undefined => reasonOf(c.blocked, action) ?? (can ? undefined : why);
+  return (
+    <div className="page-actions">
+      {paused ? (
+        resume
+      ) : (
+        <GateButton
+          type="button"
+          className="primary"
+          reason={offReason("upgrade")}
+          disabled={!can}
+          onClick={() => onAction("upgrade")}
+        >
+          Upgrade
+        </GateButton>
+      )}
+      <GateButton type="button" reason={offReason("scale")} disabled={!can} onClick={() => onAction("scale")}>
+        Scale
+      </GateButton>
+      {c.allowed.kubeconfig && c.available && (
+        <button type="button" data-write onClick={() => onConfig("kubeconfig")}>
+          Kubeconfig
+        </button>
+      )}
+      <RowMenu label="More actions" text="More">
+        {can && (
+          <MenuGroup heading="Change">
+            <GateButton
+              type="button"
+              reason={offReason(paused ? "upgrade" : "pause")}
+              disabled={!can}
+              onClick={() => onAction(paused ? "upgrade" : "pause")}
+            >
+              {paused ? "Upgrade" : "Pause"}
+            </GateButton>
+          </MenuGroup>
+        )}
+        {c.allowed.kubeconfig && (
+          <MenuGroup heading="Download">
+            {c.distribution === "talos" && (
+              <button type="button" data-write onClick={() => onConfig("talosconfig")}>
+                Talosconfig
+              </button>
+            )}
+            <button type="button" data-write disabled={bundling} onClick={onBundle}>
+              {bundling ? "Preparing bundle…" : "Support bundle"}
+            </button>
+            {issuesFromCA(c) && (
+              <button type="button" data-write onClick={onCA}>
+                CA certificate
+              </button>
+            )}
+          </MenuGroup>
+        )}
+        {headlamp !== undefined && (
+          <MenuGroup heading="Open">
+            <a className="button" href={headlamp} target="_blank" rel="noopener noreferrer">
+              Headlamp
+            </a>
+          </MenuGroup>
+        )}
+        <hr className="menu-rule" />
+        <GateButton
+          type="button"
+          className="danger"
+          reason={offReason("delete")}
+          disabled={!can}
+          onClick={() => onAction("delete")}
+        >
+          Delete
+        </GateButton>
+      </RowMenu>
+    </div>
+  );
+}

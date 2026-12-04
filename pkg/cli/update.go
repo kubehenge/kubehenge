@@ -99,7 +99,7 @@ request. kubehenge.service runs it so before the interface starts.`,
 func newReleaseCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "release",
-		Short: "Pin RKE2, k3s and Talos releases",
+		Short: "Pin RKE2 and k3s releases",
 	}
 	keys := release.PublicKeys()
 	maintainer := []*cobra.Command{newPinsCommand(), newKeygenCommand(), newSignCommand(keys), newIndexCommand(keys), newRenewCommand(keys)}
@@ -124,7 +124,7 @@ var pinsSources = struct{ api, github, raw, registry string }{
 func newPinsCommand() *cobra.Command {
 	var check bool
 	cmd := &cobra.Command{
-		Use:   "pins <releasepins.txt>",
+		Use:   "pins FILE",
 		Short: "Pin the RKE2, k3s and Talos releases a pins file lacks, or check its Talos pins' content",
 		Long: `Add to a pins file every RKE2, k3s and Talos release it lacks,
 for each minor version a new cluster may start on and the one before. An RKE2 or k3s pin is the
@@ -180,7 +180,7 @@ no signature.`,
 
 func newKeygenCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "keygen <private key file>",
+		Use:   "keygen FILE",
 		Short: "Make a release key pair and print the public key, as a line for pkg/release/release.pub",
 		Args:  argsSay(cobra.ExactArgs(1), "give the file to write the private key to"),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -214,7 +214,7 @@ func newKeygenCommand() *cobra.Command {
 // either take the index. A build without release keys signs with any key.
 func newSignCommand(trusted []ed25519.PublicKey) *cobra.Command {
 	return &cobra.Command{
-		Use:   "sign <private key file>... <index.json>",
+		Use:   "sign KEY... INDEX",
 		Short: "Check an index and write its signatures to <index.json>.sig",
 		Args:  argsSay(cobra.MinimumNArgs(2), "give one or more private key files, then the index"),
 		RunE: func(_ *cobra.Command, args []string) error {
@@ -274,7 +274,7 @@ func readReleaseKey(path string, trusted []ed25519.PublicKey) (ed25519.PrivateKe
 // it lists stay as they are, checked against this build's release keys.
 func newRenewCommand(keys []ed25519.PublicKey) *cobra.Command {
 	return &cobra.Command{
-		Use:   "renew <index.json>",
+		Use:   "renew INDEX",
 		Short: "Write a published index again, expiring two weeks from now",
 		Long: `Write the published index at <index.json> again to standard output, expiring two weeks from now.
 It is checked against this build's release keys, with its signatures beside it as <index.json>.sig,

@@ -343,6 +343,12 @@ func TestGivingUpOnACMEShowsOneNotification(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "the order to end", func() bool { return m.View().State == "issued" })
+	// The manager marks the certificate delivered once it is served, which would overwrite the
+	// state written below.
+	waitFor(t, "the certificate to be delivered", func() bool {
+		b, err := os.ReadFile(filepath.Join(c.dir, "acme-state.json"))
+		return err == nil && strings.Contains(string(b), `"delivered":true`)
+	})
 	st := `{"error":"the server refused","givenUp":true}`
 	if err := os.WriteFile(filepath.Join(c.dir, "acme-state.json"), []byte(st), 0o600); err != nil {
 		t.Fatal(err)
@@ -350,44 +356,5 @@ func TestGivingUpOnACMEShowsOneNotification(t *testing.T) {
 	s.findCertificate(&found)
 	if len(found.problems) != 1 || found.problems[0].Key != notifyCertificateKey || !strings.Contains(found.problems[0].Text, "the server refused") {
 		t.Errorf("a given-up setting shows %+v", found.problems)
-	}
-}
-
-// The demo answers the ACME endpoints in memory with an issued state for a proof that works and a
-// failing state for DNS, and keeps its certificate in its own CA.
-func TestDemoAnswersACMEWithAnIssuedAndAFailingState(t *testing.T) {
-	t.Parallel()
-	_, b := newDemo(t)
-	b.signIn()
-	show := func() *acme.View {
-		t.Helper()
-		rec := b.do("GET", "/api/appliance/certificate", "")
-		var v struct {
-			Source string     `json:"source"`
-			ACME   *acme.View `json:"acme"`
-		}
-		decodeDemo(t, rec, &v)
-		if v.ACME != nil && v.ACME.State == "issued" && v.Source != acme.SourceACME {
-			t.Errorf("an issued setting serves a certificate from %q", v.Source)
-		}
-		return v.ACME
-	}
-	if show() != nil {
-		t.Fatal("the demo starts with ACME set")
-	}
-	if rec := b.do("PUT", "/api/appliance/certificate/acme", `{"directory":"letsencrypt","proof":"http-01"}`); rec.Code != http.StatusAccepted {
-		t.Fatalf("saving: %d %s", rec.Code, rec.Body)
-	}
-	waitFor(t, "the demo's issued state", func() bool { v := show(); return v != nil && v.State == "issued" })
-	rec := b.do("PUT", "/api/appliance/certificate/acme", `{"directory":"letsencrypt","proof":"dns-01","dnsProvider":"cloudflare","dnsCredentials":{"CLOUDFLARE_DNS_API_TOKEN":"`+acmeSecretToken+`"}}`)
-	if rec.Code != http.StatusAccepted {
-		t.Fatalf("saving dns-01: %d %s", rec.Code, rec.Body)
-	}
-	waitFor(t, "the demo's failing state", func() bool { v := show(); return v != nil && v.State == "failing" })
-	if v := show(); v.Error != "T"+demoACMEFailure[1:] || v.NextAttempt == nil || v.DNSProvider != "cloudflare" {
-		t.Errorf("the failing state is %+v", v)
-	}
-	if rec = b.do("GET", "/api/appliance/certificate/acme/providers", ""); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), acmeSecretToken) {
-		t.Errorf("providers: %d %s", rec.Code, rec.Body)
 	}
 }

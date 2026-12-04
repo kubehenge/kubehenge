@@ -54,10 +54,16 @@ func (a *ServingCertApprover) SetupWithManager(mgr ctrl.Manager) error {
 	return nil
 }
 
+// Reconcile implements reconcile.Reconciler. A peer that is not there yet is looked at again, quietly.
+func (a *ServingCertApprover) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	result, err := a.reconcileOnce(ctx, req)
+	return quietWait(ctx, result, err)
+}
+
 // Reconcile implements reconcile.Reconciler. Requests are looked for again every waitInterval, as
 // the workload cluster is not watched: until its certificate comes, a kubelet serves nothing, and
 // the API server reaches it for logs, exec and Cluster API's etcd checks.
-func (a *ServingCertApprover) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+func (a *ServingCertApprover) reconcileOnce(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	cluster := &clusterv1.Cluster{}
 	if err := a.Client.Get(ctx, req.NamespacedName, cluster); err != nil {
 		if apierrors.IsNotFound(err) {

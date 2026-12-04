@@ -533,7 +533,7 @@ func TestFleetHealthCountsWhatThePageListsForANodeThatIsNotReachable(t *testing.
 		t.Fatalf("fleet %+v lacks cluster two", fleet)
 	}
 	listed := slices.ContainsFunc(page.Attention, func(a attentionView) bool {
-		return a.What == "Proxmox VE node not reachable" && a.Command == "pvecm updatecerts --force" && !strings.Contains(a.Message, "`")
+		return a.What == "Proxmox VE node not reachable" && a.Command == notReachableCommand && !strings.Contains(a.Message, "`")
 	})
 	if !listed {
 		t.Errorf("the page lacks the not-reachable item: %+v", page.Attention)

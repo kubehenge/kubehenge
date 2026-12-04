@@ -94,20 +94,20 @@ func TestEtcdSnapshotReceive(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "received.enc")
-	if got, err := receive(t, stream.Bytes(), "--out", out, "--need", "1"); err != nil || !strings.Contains(got, "received 15000 bytes") {
+	if got, err := receive(t, stream.Bytes(), "--file", out, "--need", "1"); err != nil || !strings.Contains(got, "received 15000 bytes") {
 		t.Fatalf("receive: %v\n%s", err, got)
 	}
 	if written, err := os.ReadFile(out); err != nil || !bytes.Equal(written, body) { //nolint:gosec // the test's own temporary file
 		t.Errorf("wrote %d bytes: %v", len(written), err)
 	}
 	cut := filepath.Join(dir, "cut.enc")
-	if _, err := receive(t, stream.Bytes()[:stream.Len()-10], "--out", cut); err == nil || !strings.Contains(err.Error(), "cut short") {
+	if _, err := receive(t, stream.Bytes()[:stream.Len()-10], "--file", cut); err == nil || !strings.Contains(err.Error(), "cut short") {
 		t.Errorf("a stream cut short: %v", err)
 	}
 	if _, err := os.Stat(cut); !os.IsNotExist(err) {
 		t.Errorf("left a cut file behind: %v", err)
 	}
-	if _, err := receive(t, stream.Bytes(), "--out", filepath.Join(dir, "big.enc"), "--need", "9000000000000000000"); err == nil || !strings.Contains(err.Error(), "free at "+dir) {
+	if _, err := receive(t, stream.Bytes(), "--file", filepath.Join(dir, "big.enc"), "--need", "9000000000000000000"); err == nil || !strings.Contains(err.Error(), "free at "+dir) {
 		t.Errorf("a disk too small: %v", err)
 	}
 }

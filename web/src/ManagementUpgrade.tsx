@@ -1,9 +1,10 @@
 import { useState, type JSX } from "react";
 
 import { api } from "./api";
+import { Reason, blockOf, GateButton } from "./blocked";
 import { ApplyDialog } from "./Setup";
 import type { ManagementAutomatic, ManagementUpgrade, SetupStatus } from "./types";
-import { dateTime, ErrorBox, Field, errorMessage, passphraseShort, useStatePassphrase } from "./ui";
+import { dateTime, ErrorBox, Field, errorMessage, minPassphrase, passphraseShort, useStatePassphrase } from "./ui";
 
 // The module's names for the management cluster's components, in words.
 const componentNames: Record<string, string> = {
@@ -34,8 +35,8 @@ function Changes({ upgrade: u }: { upgrade: ManagementUpgrade }): JSX.Element {
       <thead>
         <tr>
           <th scope="col">Component</th>
-          <th scope="col">{u.applied}</th>
-          <th scope="col">{u.carried}</th>
+          <th scope="col">Now</th>
+          <th scope="col">After</th>
         </tr>
       </thead>
       <tbody>
@@ -62,6 +63,7 @@ export function ManagementBehind({
 }): JSX.Element | null {
   const [open, setOpen] = useState(false);
   const { upgrade: u, settings } = status;
+  const block = blockOf(status.blocked, "managementUpgrade");
   if (u?.behind !== true || !settings || status.job?.state === "running") {
     return null;
   }
@@ -69,12 +71,14 @@ export function ManagementBehind({
   const failed = status.job?.automatic === true && status.job.state === "failed";
   return (
     <>
-      <output className="warning notice">
-        Management cluster upgrade: {u.applied} to {u.carried}
-        {failed ? ". Automatic upgrade failed. " : " "}
-        <button type="button" className="primary" onClick={() => setOpen(true)}>
+      <output className="notice behind">
+        <span>
+          Running {u.applied}. {failed ? `The automatic upgrade to ${u.carried} failed.` : `${u.carried} is ready.`}
+        </span>
+        <GateButton type="button" className="primary" reason={block?.why} onClick={() => setOpen(true)}>
           Upgrade…
-        </button>
+        </GateButton>
+        <Reason block={block} />
       </output>
       {open && (
         <ApplyDialog
@@ -88,7 +92,7 @@ export function ManagementBehind({
           }}
         >
           <Changes upgrade={u} />
-          <p>Upgrades the nodes one at a time. Clusters keep running.</p>
+          <p className="muted">One node at a time. Clusters keep running.</p>
         </ApplyDialog>
       )}
     </>
@@ -136,8 +140,7 @@ export function AutomaticManagement({
     <>
       <Field
         label="Management cluster"
-        hint={m.on ? `Switched on ${since} by ${m.by ?? ""}` : undefined}
-        info={m.on ? `Upgrades at ${when}, as ${m.user}, after each Kubehenge upgrade.` : undefined}
+        hint={m.on ? `On since ${since} by ${m.by ?? ""}, upgrading at ${when} as ${m.user}` : undefined}
       >
         {(id) => (
           <select
@@ -157,14 +160,14 @@ export function AutomaticManagement({
               }
             }}
           >
-            <option value="off">Upgrade by hand</option>
-            <option value="on">Upgrade automatically</option>
+            <option value="off">By hand</option>
+            <option value="on">After each Kubehenge upgrade</option>
           </select>
         )}
       </Field>
-      {m.on && m.imageStorage !== undefined && <p>Also writes VM templates on storage {m.imageStorage}</p>}
+      {m.on && m.imageStorage !== undefined && <p className="muted">Also writes VM templates on {m.imageStorage}.</p>}
       {asking && (
-        <Field label="State passphrase">
+        <Field label="State passphrase" hint={`At least ${minPassphrase} characters`}>
           {(id) => (
             <input
               id={id}
@@ -187,7 +190,9 @@ export function AutomaticManagement({
           Switch on
         </button>
       )}
-      <ErrorBox message={error ?? (m.keyLost === true ? "Its key is gone, as after a restore. Renew it." : m.failed)} />
+      <ErrorBox
+        message={error ?? (m.keyLost === true ? "Its key is gone, as after a restore. Renew the key." : m.failed)}
+      />
       {m.on && m.keyLost === true && !asking && (
         <button
           type="button"

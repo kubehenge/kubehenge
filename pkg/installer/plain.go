@@ -243,6 +243,9 @@ func plainFailed(ctx context.Context, s *Session, runner *Runner, out io.Writer)
 		runner.Keep()
 		_, _ = fmt.Fprintf(out, "kubehenge: keeping container %s. Inspect it with: pct enter %s\n", id, id)
 	case runner.Made():
+		if j := runner.journalTail(cleanCtx); j != "" {
+			_, _ = fmt.Fprintf(out, "kubehenge: the service's journal, last 50 lines:\n%s\n", j)
+		}
 		_, _ = fmt.Fprintf(out, "kubehenge: removing container %s after the failure\n", id)
 	}
 	runner.Cleanup(cleanCtx)

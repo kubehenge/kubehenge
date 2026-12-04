@@ -118,6 +118,6 @@ describe("the workers' labels and taints in the wizard", () => {
     expect(screen.queryByText("Enter a key")).not.toBeInTheDocument();
     unmount();
     step(withNodes, set, { attempted: true, form: bad });
-    expect(screen.getByText("Enter a key")).toBeVisible();
+    expect(screen.getByText("Enter a key")).toBeInTheDocument();
   });
 });

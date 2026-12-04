@@ -85,7 +85,13 @@ export function Notifications(): JSX.Element {
         purpose="notify-ntfy"
         onRead={handleNtfyRead}
         keys={[
-          { key: "url", label: "Topic URL", plain: true, address: true, hint: "Such as https://ntfy.sh/your-topic" },
+          {
+            key: "url",
+            label: "Topic URL",
+            plain: true,
+            address: true,
+            hint: "Push service topic, such as https://ntfy.sh/your-topic",
+          },
           { key: "token", label: "Access token", optional: true },
         ]}
         status={<SentLine sent={sent["notify-ntfy"]} />}
@@ -112,8 +118,8 @@ export function Notifications(): JSX.Element {
         <button type="button" disabled={testing || noTest !== undefined} title={noTest} onClick={startTest}>
           Send test
         </button>
+        {noTest !== undefined && <span className="action-reason">{noTest}</span>}
       </div>
-      {noTest !== undefined && <p className="muted">{noTest}</p>}
       <ErrorBox message={error} />
       <ReadError read={read} />
     </div>

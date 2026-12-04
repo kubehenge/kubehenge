@@ -50,6 +50,8 @@ extend-ignore-re = [
   "U\\+[0-9A-Fa-f?-]+",
   # The Linux security module.
   "AppArmor",
+  # Go's TLS alert for a server name the server has no certificate for.
+  "tls: unrecognized name",
   # HTML's colour scheme meta name, Playwright's option for it, Chromium's and OpenTofu's flags,
   # and axe's contrast rules.
   "color-scheme|colorScheme|--force-color-profile|-no-color\\b|color-contrast(-enhanced)?",
@@ -86,6 +88,7 @@ extend-ignore-identifiers-re = [
   "^(Marshal|Parse)AuthorizedKey$",
   "^ReadArmoredKeyRing$",
   "^CheckArmoredDetachedSignature$",
+  "^ArmoredDetachSign$",
   "^Canceled$",
   "^armor$",
   "^Serialize$",

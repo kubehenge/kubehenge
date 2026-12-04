@@ -55,19 +55,19 @@ describe("staged changes", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await user.click(await screen.findByRole("button", { name: "Edit Headlamp" }));
-    await user.click(within(screen.getByRole("dialog", { name: "Edit Headlamp" })).getByLabelText("Install Headlamp"));
+    await user.click(await screen.findByRole("switch", { name: "Headlamp" }));
     await user.click(
-      within(screen.getByRole("dialog", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
+      within(await screen.findByRole("form", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
     );
     const bar = within(await screen.findByRole("region", { name: "Plan" }));
     expect(bar.getByText("1 change in the plan")).toBeInTheDocument();
     expect(bar.getByText("Replaces no machine")).toBeInTheDocument();
-    expect(screen.getByRole("row", { name: /^Headlamp/u })).toHaveTextContent(/^HeadlampOffStaged: On/u);
+    expect(screen.getByRole("row", { name: /^Headlamp/u })).toHaveTextContent(
+      /^HeadlampiA web dashboard for the clusterOnPlanned/u,
+    );
 
-    await user.click(screen.getByRole("button", { name: "Edit monitoring" }));
-    const monitoring = within(screen.getByRole("dialog", { name: "Edit monitoring" }));
-    await user.click(monitoring.getByLabelText("Install monitoring"));
+    await user.click(screen.getByRole("switch", { name: "Monitoring" }));
+    const monitoring = within(screen.getByRole("form", { name: "Edit monitoring" }));
     await user.click(monitoring.getByRole("button", { name: "Add to plan" }));
     await waitFor(() => expect(bar.getByText("2 changes in the plan")).toBeInTheDocument());
     expect(bar.getByText("Replaces workers one by one")).toBeInTheDocument();
@@ -112,10 +112,9 @@ describe("staged changes", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await user.click(await screen.findByRole("button", { name: "Edit Headlamp" }));
-    await user.click(within(screen.getByRole("dialog", { name: "Edit Headlamp" })).getByLabelText("Install Headlamp"));
+    await user.click(await screen.findByRole("switch", { name: "Headlamp" }));
     await user.click(
-      within(screen.getByRole("dialog", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
+      within(await screen.findByRole("form", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
     );
     await screen.findByRole("region", { name: "Plan" });
     shown = { ...cluster, generation: 2, variables: { headlamp: { enabled: true } } };
@@ -130,9 +129,8 @@ describe("staged changes", () => {
     await waitFor(() => expect(screen.getByRole("row", { name: /^Headlamp/u })).toHaveTextContent(/On/u));
 
     // What is staged next is made against the cluster as it is now.
-    await user.click(screen.getByRole("button", { name: "Edit monitoring" }));
-    const monitoring = within(screen.getByRole("dialog", { name: "Edit monitoring" }));
-    await user.click(monitoring.getByLabelText("Install monitoring"));
+    await user.click(screen.getByRole("switch", { name: "Monitoring" }));
+    const monitoring = within(screen.getByRole("form", { name: "Edit monitoring" }));
     await user.click(monitoring.getByRole("button", { name: "Add to plan" }));
     await screen.findByRole("region", { name: "Plan" });
     expect(calls.findLast((c) => c.key === `POST ${path}/plan`)?.headers.get("X-Kubehenge-Generation")).toBe("2");
@@ -149,13 +147,19 @@ describe("staged changes", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await user.click(await screen.findByRole("button", { name: "Edit Headlamp" }));
-    await user.click(within(screen.getByRole("dialog", { name: "Edit Headlamp" })).getByLabelText("Install Headlamp"));
+    await user.click(await screen.findByRole("switch", { name: "Headlamp" }));
     await user.click(
-      within(screen.getByRole("dialog", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
+      within(await screen.findByRole("form", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
     );
     const bar = within(await screen.findByRole("region", { name: "Plan" }));
     await user.click(bar.getByRole("button", { name: "Discard" }));
+    const ask = within(screen.getByRole("dialog", { name: "Discard plan" }));
+    await user.click(ask.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("region", { name: "Plan" })).toBeInTheDocument();
+    await user.click(within(screen.getByRole("region", { name: "Plan" })).getByRole("button", { name: "Discard" }));
+    await user.click(
+      within(screen.getByRole("dialog", { name: "Discard plan" })).getByRole("button", { name: "Discard plan" }),
+    );
     expect(screen.queryByRole("region", { name: "Plan" })).not.toBeInTheDocument();
     expect(screen.getByRole("row", { name: /^Headlamp/u })).not.toHaveTextContent(/Staged/u);
     expect(calls.map((c) => c.key)).not.toContain(`PATCH ${path}`);
@@ -192,15 +196,14 @@ describe("staged changes", () => {
 
     await user.click(await screen.findByRole("button", { name: "Upgrade" }));
     const dialog = within(screen.getByRole("dialog", { name: "Upgrade web" }));
-    const change = await dialog.findByText("Replaces every node, one at a time");
-    expect(change).toHaveClass("status-idle");
+    const change = await dialog.findByText("Replaces every machine one by one");
     expect(change).not.toHaveClass("status-ok");
     await dialog.findByText("1 problem");
     await user.click(dialog.getByRole("button", { name: "Add to plan" }));
 
     await user.click(await screen.findByRole("button", { name: "Review plan" }));
     const plan = within(screen.getByRole("dialog", { name: "Review plan" }));
-    await plan.findByText("Fix before upgrading");
+    await plan.findByText("In use. Accept to upgrade");
     expect(plan.getByText("1 problem")).toBeInTheDocument();
     expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
     await user.click(plan.getByRole("checkbox", { name: "Accept the risks" }));

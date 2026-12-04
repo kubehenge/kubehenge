@@ -33,11 +33,11 @@ describe("credential field", () => {
     await expect(screen.findByText("Not set")).resolves.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Set…" }));
     const store = screen.getByRole("button", { name: "Save" });
-    expect(store).toBeDisabled();
+    expect(store).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByLabelText("Access key ID")).toHaveAttribute("type", "text");
     expect(screen.getByLabelText("Secret access key")).toHaveAttribute("type", "password");
     await user.type(screen.getByLabelText("Access key ID"), "AKIA1");
-    expect(store).toBeDisabled();
+    expect(store).toHaveAttribute("aria-disabled", "true");
     await user.type(screen.getByLabelText("Secret access key"), "s3cr3t{Enter}");
 
     await expect(
@@ -50,6 +50,24 @@ describe("credential field", () => {
     // The values do not linger in the page once the server has them.
     expect(screen.queryByLabelText("Secret access key")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Replace…" })).toBeInTheDocument();
+  });
+
+  it("cancels the form on Escape, and puts the cursor in it on opening", async () => {
+    fakeServer({ [`GET ${path}`]: { body: { purpose: "backup", set: false, canChange: true } } });
+    const user = userEvent.setup({ delay: null });
+    render(
+      <CredentialField
+        label="Backup target keys"
+        purpose="backup"
+        cluster={{ namespace: "clusters", name: "one" }}
+        keys={s3}
+      />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Set…" }));
+    expect(screen.getByLabelText("Access key ID")).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByLabelText("Access key ID")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Set…" })).toBeInTheDocument();
   });
 
   it("replaces and removes, and shows a refusal", async () => {

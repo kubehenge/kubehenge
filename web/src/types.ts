@@ -47,6 +47,29 @@ export interface NotificationSent {
   error?: string;
 }
 
+/** One of the signed-in user's own Proxmox VE API tokens: never its secret. */
+export interface ApiToken {
+  name: string;
+  comment?: string;
+  expires?: string;
+  privsep: boolean;
+}
+
+/** The user's API tokens. readOnly says why they cannot be changed, when they cannot. */
+export interface ApiTokens {
+  user: string;
+  readOnly?: string;
+  tokens: ApiToken[];
+}
+
+/** A token just made: its secret is shown once. */
+export interface CreatedApiToken {
+  id: string;
+  secret: string;
+  privsep: boolean;
+  expires?: string;
+}
+
 /** What the interface tells of a credential it stores: never its values. */
 export interface StoredCredential {
   purpose: string;
@@ -85,6 +108,8 @@ export interface ClusterClass {
   versionFormat: { pattern: string };
   /** Why no cluster of the class on its default node OS can be built yet: the template its machines clone is missing. */
   noTemplate?: string;
+  /** What keeps a cluster of the class from being created now, by action. */
+  blocked?: Blocked;
   /** The operating systems the class's nodes may run, in the order to offer them. Absent for Talos. */
   nodeOSes?: NodeOSChoice[];
   /** The waits the class gives a removed machine's node, for the control planes and for the workers. */
@@ -229,6 +254,8 @@ export interface PodSecurityCheck {
 
 export interface Machine {
   name: string;
+  /** What keeps an action on the machine from starting now, by action. */
+  blocked?: Blocked;
   node?: string;
   /** The Proxmox VE node its VM runs on, where the user may see the VM. */
   proxmoxNode?: string;
@@ -432,6 +459,18 @@ export interface FleetHealth {
 }
 
 /** A piece of work that runs on its own once started, with how far it is or what went wrong. */
+/** ProblemRequest is a failure to report: the step that failed and its error. */
+export interface ProblemRequest {
+  step: string;
+  error: string;
+}
+
+/** ProblemOutcome is the cause Kubehenge found, or else the address of the bug form prefilled. */
+export interface ProblemOutcome {
+  cause?: { what: string; fix: string };
+  url?: string;
+}
+
 export interface RunInfo {
   id: string;
   kind:
@@ -584,7 +623,11 @@ export interface Cluster {
   variables: Record<string, unknown>;
   pool: string;
   allowed: { change: boolean; kubeconfig: boolean };
+  /** The actions that cannot start now, each with why in a few words. See blocked.ts. */
+  blocked?: Blocked;
   machines?: Machine[];
+  /** The Proxmox VE nodes the cluster's VMs run on, in the fleet list. */
+  hosts?: string[];
   /** The Proxmox VE nodes holding the cluster's volumes on node-local storage. Each needs a worker. */
   volumeNodes?: string[];
   /** The cluster's name in the shared Headlamp. */
@@ -1017,6 +1060,8 @@ export interface ClusterBackups {
   /** False while Velero cannot be read, with the reason in message. */
   reachable: boolean;
   message?: string;
+  /** The actions Velero's not answering keeps from starting now. */
+  blocked?: Blocked;
   /** The backup location's phase: Available once Velero reaches the target. */
   location?: string;
   locationMessage?: string;
@@ -1239,6 +1284,16 @@ export interface Job {
   log?: string[] | null;
   /** How many lines the whole log has, when log holds only the last of them. */
   lines?: number;
+  /** The named parts of an apply or a removal and where each stands. Other runs have none. */
+  stages?: JobStage[];
+}
+
+/** One named part of a run. For the part that changes resources, done of total have changed. */
+export interface JobStage {
+  name: string;
+  state: "done" | "running" | "waiting" | "failed";
+  done?: number;
+  total?: number;
 }
 
 /** Where the interface's certificate came from. */
@@ -1343,6 +1398,8 @@ export interface SetupStatus {
   ready: boolean;
   allowed: boolean;
   job?: Job;
+  /** The appliance's actions that cannot start now, each with why. */
+  blocked?: Blocked;
   settings?: ManagementSettings;
   /** Whether a Proxmox VE backup job includes the appliance. Absent when not known. */
   backup?: boolean;
@@ -1388,6 +1445,8 @@ export interface SitePlace {
 export interface ManagementHealth {
   /** Whether its API answered. error says why not. */
   answers: boolean;
+  /** The overall verdict, worked out by the server so that the CLI reads the same. */
+  verdict: "Healthy" | "Degraded" | "Down" | "Not answering";
   error?: string;
   nodes?: { name: string; ready: boolean; message?: string; kubelet?: string }[];
   /** Its deployments: Cluster API's providers, Kubehenge's controller and the cluster's own. */
@@ -1405,6 +1464,8 @@ export interface ManagementHealth {
   };
   /** How many of its control-plane nodes' etcd members are healthy. Unset where they cannot be read. */
   etcd?: { healthy: number; members: number };
+  /** Set while etcd's requests on the management cluster are often slower than a second: its storage is too slow. */
+  slowStorage?: { share: number };
   /** VMs in Kubehenge's pools that no cluster owns. Nothing deletes them. */
   unowned?: { checked: string; vms: { vmid: number; name?: string; node?: string; pool: string }[] };
   /** Where the management backups are, when the last ran, and why the last one failed. */
@@ -1426,6 +1487,8 @@ export interface RebootAnswer {
   blocker?: string;
   /** A degraded cluster that does not hold this node back. */
   note?: string;
+  /** The node does not answer, so nothing is known of what its reboot would break. */
+  unknown?: boolean;
 }
 
 /** Whether Proxmox VE nodes may be rebooted: the whole, and each node by itself. */
@@ -1528,12 +1591,23 @@ export interface VMTemplate {
   newest?: boolean;
   /** Its kernel is older than the previous build's, so no cluster moves to it. */
   older?: boolean;
+  /** A template whose tags name no line: no new machine is cloned from it. */
+  unused?: boolean;
   /** The cluster that clones from it, which keeps it from being deleted. */
   inUse?: string;
   /** The operating system its machines run, such as AlmaLinux 10. Absent for a Talos template. */
   nodeOS?: string;
   /** What its clones carry over from it. Absent for a template made before this was recorded. */
   hardware?: TemplateHardware;
+  /** What Roll out now does. Absent where no cluster clones from the line. */
+  rollout?: TemplateRollout;
+}
+
+/** The clusters Roll out now moves to a build, and why it cannot start yet. */
+export interface TemplateRollout {
+  /** The clusters that move, as namespace/name. */
+  clusters: string[];
+  why?: string;
 }
 
 /** The VM options a template's clones keep. */
@@ -1579,6 +1653,8 @@ export interface Templates {
   down?: DownTemplate[];
   /** The last template build. */
   job?: Job;
+  /** The appliance's actions that cannot start now, each with why. */
+  blocked?: Blocked;
   /** The weekly build, when it is on. */
   refresh?: TemplateRefresh;
   /** The node OSes templates can be built of, and those not released yet. */
@@ -1633,7 +1709,8 @@ export interface TemplateRequest {
   storage: string;
   importStorage: string;
   isoStorage?: string;
-  bridge: string;
+  /** Only a Talos build has a network: bridge, VLAN and the static address. */
+  bridge?: string;
   vlan?: number;
   buildAddress?: string;
   buildGateway?: string;
@@ -1646,10 +1723,28 @@ export interface TemplateRequest {
   numa?: boolean;
 }
 
+/** What anyone is told of an upgrade, signed in or not. */
+export interface UpgradeState {
+  /** The release the server runs. */
+  version: string;
+  state: "idle" | "updating" | "failed";
+  /** The release being upgraded to, when known. */
+  to?: string;
+  /** The updater's step, one of Upgrades.steps. */
+  step?: string;
+  /** Why a failed upgrade failed, and whether the release before it was put back. */
+  error?: string;
+  rolledBack?: boolean;
+}
+
 export interface Upgrades {
   version: string;
   available: string[];
   error?: string;
+  /** When the releases were last looked for, whether that worked or not. */
+  checked?: string;
+  /** The parts of an upgrade in order. status.step is one of them. */
+  steps: string[];
   /** The hour is in timeZone, an IANA time zone. */
   settings: { policy: UpgradePolicy; hour: number; timeZone: string };
   status?: {
@@ -1660,6 +1755,8 @@ export interface Upgrades {
     error?: string;
     /** A failed upgrade put the release before back. */
     rolledBack?: boolean;
+    /** The step the upgrade is in, or failed in. */
+    step?: string;
   };
   /** Absent outside the appliance. */
   management?: ManagementAutomatic;
@@ -1737,4 +1834,13 @@ export interface AutoscalerSettings {
   expander?: "least-waste" | "most-pods" | "random";
   scaleDownDelayAfterAddMinutes?: number;
   scaleDownUnneededMinutes?: number;
+}
+
+/** Blocked holds the actions that cannot start now, by name, each with why in a few words. The server decides. */
+export type Blocked = Readonly<Record<string, Block>>;
+
+/** Block is why one action cannot start now, and the page that shows what is in the way, when there is one. */
+export interface Block {
+  why: string;
+  link?: string;
 }

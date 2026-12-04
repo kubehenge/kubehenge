@@ -1,4 +1,13 @@
-import { firewallOf, networkFieldsOf, newForm, nodeCustomisationOf, type Form, type Machine } from "./create-form";
+import {
+  firewallOf,
+  networkFieldsOf,
+  newForm,
+  nodeCustomisationOf,
+  storageClassesVariable,
+  type Form,
+  type Machine,
+  type StorageClassRow,
+} from "./create-form";
 import { graceOf, graceVariable } from "./HostOutage";
 import { loadBalancerOf } from "./LoadBalancer";
 import { nodeOSKey } from "./node-os";
@@ -12,9 +21,26 @@ import { flag, quantity, record, text, texts } from "./values";
 /** clusterKey names a cluster across namespaces. */
 export const clusterKey = (c: Pick<Cluster, "namespace" | "name">): string => `${c.namespace}/${c.name}`;
 
+// numbersOf are the numbers a version is made of, in order: v1.37.1+rke2r1 is 1, 37, 1, 2, 1.
+const numbersOf = (v: string): number[] => (v.match(/\d+/gu) ?? []).map(Number);
+
+// compareVersions orders two versions by their numbers.
+function compareVersions(a: string, b: string): number {
+  const x = numbersOf(a);
+  const y = numbersOf(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0);
+    if (d !== 0) {
+      return d;
+    }
+  }
+  return 0;
+}
+
 /**
- * withOfferedVersion lets a copied version the wizard no longer offers give way to the stable one,
- * with a note saying so. It leaves a form that copies nothing, or offers no list, as it is.
+ * withOfferedVersion lets a copied version the wizard no longer offers give way to the nearest
+ * newer one offered, or else the stable one, with a note saying so. It leaves a form that copies
+ * nothing, or offers no list, as it is.
  */
 export function withOfferedVersion(f: Form, offered: Versions | undefined): Form {
   const stable = offered?.stable ?? offered?.versions[0];
@@ -22,7 +48,9 @@ export function withOfferedVersion(f: Form, offered: Versions | undefined): Form
     return f;
   }
   const name = f.from.split("/").at(-1) ?? f.from;
-  return { ...f, version: stable, versionNote: `${name}'s ${f.version} is not offered. Using ${stable}` };
+  const newer = offered?.versions.filter((v) => compareVersions(v, f.version) > 0).toSorted(compareVersions)[0];
+  const use = newer ?? stable;
+  return { ...f, version: use, versionNote: `${name}'s ${f.version} is not offered. Using ${use}` };
 }
 
 /** startable are the clusters a new one may start from, the newest first. */
@@ -68,6 +96,7 @@ export const startKeys: ReadonlySet<keyof Form> = new Set<keyof Form>([
   "loadBalancerRouterID",
   "loadBalancerAuthenticated",
   "storage",
+  "storageClasses",
   "place",
   "hostOutageGrace",
   "proxmoxHA",
@@ -93,6 +122,12 @@ export const startKeys: ReadonlySet<keyof Form> = new Set<keyof Form>([
   "namespaceLabels",
 ]);
 
+function storageClassesOf(v: unknown): StorageClassRow[] {
+  return Array.isArray(v)
+    ? v.map((row) => ({ name: text(record(row)["name"]) ?? "", storage: text(record(row)["storage"]) ?? "" }))
+    : [];
+}
+
 function machineOf(v: unknown, fallback: Machine): Machine {
   const r = record(v);
   return {
@@ -106,7 +141,12 @@ function machineOf(v: unknown, fallback: Machine): Machine {
  * fromCluster is a new cluster's form set up as c is, keeping the name and namespace already
  * entered, and the version while the distribution stays: its versions are not offered again.
  */
-export function fromCluster(c: Cluster, entered: Pick<Form, "name" | "namespace" | "className" | "version">): Form {
+export function fromCluster(
+  c: Cluster,
+  given: Pick<Form, "name" | "namespace" | "className" | "version"> &
+    Partial<Pick<Form, "newNamespace" | "typedNamespace">>,
+): Form {
+  const entered = { newNamespace: false, typedNamespace: "", ...given };
   const v = c.variables;
   const base = newForm();
   const lb = loadBalancerOf(v["loadBalancer"]);
@@ -118,6 +158,8 @@ export function fromCluster(c: Cluster, entered: Pick<Form, "name" | "namespace"
     from: clusterKey(c),
     name: entered.name,
     namespace: entered.namespace,
+    newNamespace: entered.newNamespace,
+    typedNamespace: entered.typedNamespace,
     className: c.class,
     version: c.version,
     nodeOS: c.nodeOS === undefined ? "" : nodeOSKey(c.nodeOS),
@@ -140,6 +182,7 @@ export function fromCluster(c: Cluster, entered: Pick<Form, "name" | "namespace"
     loadBalancerAuthenticated: lb.authenticated,
     loadBalancerPicked: true,
     storage: text(v["storage"]) ?? "",
+    storageClasses: storageClassesOf(v[storageClassesVariable]),
     place: placeOf(texts(v["allowedNodes"])),
     hostOutageGrace: graceOf(v[graceVariable]),
     proxmoxHA: flag(v["proxmoxHA"]) !== false,

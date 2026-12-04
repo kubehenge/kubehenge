@@ -226,8 +226,24 @@ async function editStored(stored: object): Promise<void> {
   });
   const user = userEvent.setup({ delay: null });
   render(<App />);
-  await user.click(await screen.findByRole("button", { name: "Edit settings" }));
+  await user.click(await screen.findByRole("button", { name: "Edit" }));
 }
+
+const pveStorage = (storage: string, content: string[]): Record<string, unknown> => ({
+  storage,
+  node: "pve1",
+  shared: false,
+  content,
+  avail: 90,
+  total: 100,
+  usable: true,
+});
+
+// Edit settings asks before it applies, as Apply again does.
+const confirmApply = async (user: UserEvent): Promise<void> => {
+  const ask = await screen.findByRole("dialog", { name: "Apply management cluster" });
+  await user.click(within(ask).getByRole("button", { name: "Apply" }));
+};
 
 describe("setup", () => {
   it("builds the settings", () => {
@@ -709,6 +725,49 @@ describe("setup", () => {
     });
   });
 
+  it("starts on IPv6 when the uplink has no IPv4 network, and leaves a tie of uplinks to the user", async () => {
+    const base = {
+      ...administrator,
+      ...oneNode,
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+    };
+    const only6 = {
+      bridge: "vmbr0",
+      node: "pve1",
+      vlanAware: false,
+      usable: true,
+      cidr6: "2001:db8::5/64",
+      gateway6: "2001:db8::1",
+    };
+    fakeServer({ ...base, "GET /api/proxmox/nodes/pve1/bridges": { body: [only6] } });
+    const user = userEvent.setup({ delay: null });
+    const first = render(<App />);
+    await waitFor(() => expect(screen.getByLabelText("VM disks")).toHaveValue("local-lvm"));
+    await next(user);
+    await waitFor(() => expect(screen.getByLabelText("Address families")).toHaveValue("ipv6"));
+    first.unmount();
+
+    const both = [
+      { bridge: "vmbr0", node: "pve1", vlanAware: false, usable: true, cidr: "192.0.2.5/24", gateway: "192.0.2.1" },
+      {
+        bridge: "vmbr1",
+        node: "pve1",
+        vlanAware: false,
+        usable: true,
+        cidr: "198.51.100.5/24",
+        gateway: "198.51.100.1",
+      },
+    ];
+    fakeServer({ ...base, "GET /api/proxmox/nodes/pve1/bridges": { body: both } });
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText("VM disks")).toHaveValue("local-lvm"));
+    await next(user);
+    const bridge = await screen.findByLabelText("Bridge");
+    await waitFor(() => expect(within(bridge).getByRole("option", { name: "vmbr1" })).toBeInTheDocument());
+    expect(bridge).toHaveValue("");
+    expect(screen.getByLabelText("Address families")).toHaveValue("ipv4");
+  });
+
   it("gives a bare node address on a VLAN no prefix from the untagged bridge", async () => {
     fakeServer({
       ...administrator,
@@ -791,6 +850,25 @@ describe("setup", () => {
         workloadBridges: ["lan0"],
       },
     });
+  });
+
+  it("starts the cloud-init images on a storage that allows nothing else", async () => {
+    fakeServer({
+      ...administrator,
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+      "GET /api/proxmox/nodes": { body: [{ node: "pve1", online: true }] },
+      "GET /api/proxmox/storages": {
+        body: [pveStorage("local", ["iso", "import", "images"]), pveStorage("kubehenge-iso", ["iso"])],
+      },
+      "GET /api/proxmox/nodes/pve1/bridges": {
+        body: [{ bridge: "lan0", node: "pve1", vlanAware: true, usable: true }],
+      },
+      "GET /api/proxmox/nodes/pve1/dns": { body: { servers: [], search: "" } },
+    });
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByLabelText("Cloud-init images")).toHaveValue("kubehenge-iso"));
+    expect(screen.getByLabelText("Talos image")).toHaveValue("local");
   });
 
   it("preselects up to three Proxmox VE nodes that answer", async () => {
@@ -927,7 +1005,7 @@ describe("setup", () => {
   });
 
   it("shows a stored management cluster as it is saved, past a node that does not answer", async () => {
-    window.history.replaceState(null, "", "/administration");
+    window.history.replaceState(null, "", "/administration/management");
     fakeServer({
       ...administrator,
       ...administration,
@@ -961,7 +1039,7 @@ describe("setup", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Edit settings" }));
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
     const wizard = within(screen.getByRole("region", { name: "Management cluster" }));
     await waitFor(() => expect(wizard.getByLabelText("Bridge")).toHaveValue("vmbr0"));
     // The saved Talos image stays, and Apply says it is no longer offered.
@@ -973,7 +1051,7 @@ describe("setup", () => {
   });
 
   it("reaches Apply and every section from anywhere on the Administration page", async () => {
-    window.history.replaceState(null, "", "/administration");
+    window.history.replaceState(null, "", "/administration/management");
     await editStored({
       nodes: ["pve1"],
       imageDatastore: "local",
@@ -987,26 +1065,19 @@ describe("setup", () => {
       workloadBridges: ["vmbr0"],
       bootstrapDatastore: "local",
     });
-    const sections = within(await screen.findByRole("navigation", { name: "Sections" }));
-    expect(sections.getAllByRole("link").map((l) => l.textContent)).toStrictEqual([
-      "Placement",
-      "Network",
-      "Clusters",
-      "Services",
-    ]);
-    expect(sections.getByRole("link", { name: "Services" })).toHaveAttribute(
-      "href",
-      expect.stringMatching(/-Services$/u),
-    );
+    // One level of navigation: the Administration tabs, with the sections as headings under them.
+    await screen.findByRole("heading", { name: "Services" });
+    expect(screen.queryByRole("navigation", { name: "Sections" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Apply" }).parentElement).toHaveClass("actions-sticky");
-    // What a proxied or offline site fills first is not folded away.
-    expect(screen.getByLabelText("Proxy address")).toBeVisible();
-    expect(screen.getByLabelText("Registry mirrors")).toBeVisible();
-    expect(screen.getByLabelText("Site CA")).toBeVisible();
+    // What most sites leave empty sits under Optional, which opens while one of its fields has a value.
+    expect(screen.getByLabelText("VM ID range")).not.toBeVisible();
+    expect(screen.getByLabelText("Proxy address")).not.toBeVisible();
+    expect(screen.getByLabelText("Registry mirrors")).not.toBeVisible();
+    expect(screen.getByLabelText("Site CA")).not.toBeVisible();
   });
 
-  it("says in the Services section that snapshots go to the backup volume", async () => {
-    window.history.replaceState(null, "", "/administration");
+  it("holds Apply while a field is wrong, and asks before it applies or discards", async () => {
+    window.history.replaceState(null, "", "/administration/management");
     await editStored({
       nodes: ["pve1"],
       imageDatastore: "local",
@@ -1020,11 +1091,25 @@ describe("setup", () => {
       workloadBridges: ["vmbr0"],
       bootstrapDatastore: "local",
     });
-    await expect(screen.findByText("Snapshots land on the backup volume")).resolves.toBeInTheDocument();
+    const user = userEvent.setup({ delay: null });
+    const wizard = within(screen.getByRole("region", { name: "Management cluster" }));
+    const vlan = await wizard.findByLabelText("VLAN tag");
+    await user.type(vlan, "99999");
+    expect(wizard.getByRole("button", { name: "Apply" })).toHaveAttribute("aria-disabled", "true");
+    expect(wizard.getByText("Fix what is marked above.")).toBeInTheDocument();
+
+    await user.click(wizard.getByRole("button", { name: "Cancel" }));
+    const discard = screen.getByRole("dialog", { name: "Discard changes" });
+    await user.click(within(discard).getByRole("button", { name: "Keep editing" }));
+
+    await user.clear(vlan);
+    await user.click(wizard.getByRole("button", { name: "Apply" }));
+    const ask = await screen.findByRole("dialog", { name: "Apply management cluster" });
+    expect(ask).toHaveTextContent("Takes 10 to 20 minutes.");
   });
 
   it("says the site CA reaches the management cluster's downloads", async () => {
-    window.history.replaceState(null, "", "/administration");
+    window.history.replaceState(null, "", "/administration/management");
     await editStored({
       nodes: ["pve1"],
       imageDatastore: "local",
@@ -1043,7 +1128,7 @@ describe("setup", () => {
   });
 
   it("says where the site CA is in force and which node refused a certificate", async () => {
-    window.history.replaceState(null, "", "/administration");
+    window.history.replaceState(null, "", "/administration/management");
     fakeServer({
       ...administrator,
       ...administration,
@@ -1077,7 +1162,7 @@ describe("setup", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Edit settings" }));
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
     const places = within(await screen.findByRole("list", { name: "Site CA in force" })).getAllByRole("listitem");
     expect(places.map((p) => p.textContent)).toStrictEqual([
       "Appliance: In use",
@@ -1087,7 +1172,7 @@ describe("setup", () => {
   });
 
   it("shows no places without a site CA", async () => {
-    window.history.replaceState(null, "", "/administration");
+    window.history.replaceState(null, "", "/administration/management");
     await editStored({
       nodes: ["pve1"],
       imageDatastore: "local",
@@ -1196,7 +1281,7 @@ describe("setup", () => {
     await expect(
       screen.findByRole("heading", { name: "Applying the management cluster" }),
     ).resolves.toBeInTheDocument();
-    expect(screen.getByText("Now: Applying the management cluster")).toBeInTheDocument();
+    expect(screen.getByText("Starting…")).toBeInTheDocument();
     expect(calls.find((c) => c.key === "POST /api/setup")?.body).toMatchObject({
       passphrase: "",
       settings: {
@@ -1244,7 +1329,7 @@ describe("setup", () => {
     await next(user);
     await user.click(screen.getByRole("button", { name: "Create management cluster" }));
 
-    await screen.findByText("Now: Applying");
+    await screen.findByText("Starting…");
     expect(calls.find((c) => c.key === "POST /api/setup")?.body).toMatchObject({ settings: { mtu: 1450 } });
   });
 
@@ -1313,7 +1398,7 @@ describe("setup", () => {
     await next(user);
     await user.click(screen.getByRole("button", { name: "Create management cluster" }));
 
-    await screen.findByText("Now: Applying");
+    await screen.findByText("Starting…");
     expect(calls.find((c) => c.key === "POST /api/setup")?.body).toMatchObject({
       settings: { templateRefresh: { enabled: true, node: "pve2", bridge: "vmbr1", vlan: 120 } },
     });
@@ -1407,7 +1492,7 @@ describe("setup", () => {
     await next(user);
     await user.click(screen.getByRole("button", { name: "Create management cluster" }));
 
-    await screen.findByText("Now: Applying");
+    await screen.findByText("Starting…");
     expect(calls.find((c) => c.key === "POST /api/setup")?.body).toMatchObject({
       settings: { bridge: "evpn1/web", workloadBridges: ["evpn1/web"] },
     });
@@ -1524,8 +1609,30 @@ describe("setup", () => {
     await next(user);
     expect(screen.getByRole("button", { name: "Review" })).toHaveAttribute("aria-current", "step");
     expect(screen.getByText("192.0.2.10")).toBeInTheDocument();
-    expect(screen.getByText("local-lvm")).toBeInTheDocument();
+    expect(screen.getAllByText("local-lvm").length).toBeGreaterThan(0);
+    // What was set is listed under its step's name, and what keeps its default sits in one block.
+    expect(screen.getByRole("heading", { name: "Network" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Defaults" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create management cluster" })).toBeInTheDocument();
+  });
+
+  it("offers a jump to the review once every step is right, and Create from there", async () => {
+    fakeServer({
+      ...administrator,
+      ...oneNode,
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText("VM disks")).toHaveValue("local-lvm"));
+    await next(user);
+    await waitFor(() => expect(screen.getByLabelText("DNS servers")).toHaveValue("192.0.2.53, 198.51.100.53"));
+    await user.type(screen.getByLabelText("Node addresses"), "192.0.2.11/24");
+    await user.type(screen.getByLabelText("API address"), "192.0.2.10");
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await user.click(screen.getByRole("button", { name: "Skip to review" }));
+    expect(screen.getByRole("button", { name: "Review" })).toHaveAttribute("aria-current", "step");
+    expect(screen.queryByRole("button", { name: "Skip to review" })).not.toBeInTheDocument();
   });
 
   it("offers the management cluster only what every chosen node has, and clusters what any node has", async () => {
@@ -1909,11 +2016,37 @@ describe("setup", () => {
       log: ["Cancelled by root@pam"],
     });
     render(<App />);
-    await expect(screen.findByText("Last run failed")).resolves.toHaveTextContent("was cancelled");
+    const label = await screen.findByText("Last run failed");
+    const failed = label.closest("[role=alert]");
+    expect(failed).toHaveTextContent("was cancelled");
     expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
     await userEvent.setup({ delay: null }).click(screen.getByText("Details"));
     expect(screen.getByRole("button", { name: "Copy log" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Download log" })).toBeInTheDocument();
+  });
+
+  it("names the stages of a run under way, with the count of what the apply has changed", async () => {
+    withJob({
+      user: "root@pam",
+      kind: "apply",
+      started: new Date().toISOString(),
+      state: "running",
+      log: ["module.talos: Creating..."],
+      stages: [
+        { name: "Prepare", state: "done" },
+        { name: "Plan", state: "done" },
+        { name: "Apply", state: "running", done: 2, total: 14 },
+        { name: "Finish", state: "waiting" },
+      ],
+    });
+    render(<App />);
+    const steps = await screen.findByRole("list", { name: "Steps" });
+    expect(
+      within(steps)
+        .getAllByRole("listitem")
+        .map((s) => s.className),
+    ).toStrictEqual(["stage stage-done", "stage stage-done", "stage stage-running", "stage stage-waiting"]);
+    expect(within(steps).getByText("2 of 14")).toBeInTheDocument();
   });
 
   it("shows a failed run without a log", async () => {
@@ -1926,7 +2059,8 @@ describe("setup", () => {
       log: null,
     });
     render(<App />);
-    const alert = await screen.findByText("Last run failed");
+    const label = await screen.findByText("Last run failed");
+    const alert = label.closest("[role=alert]");
     expect(alert).toHaveTextContent("wrong passphrase");
   });
 
@@ -1952,7 +2086,7 @@ describe("setup", () => {
     certificateIn(10);
     const { unmount } = render(<App />);
     await expect(screen.findByText(/certificate expires on/u)).resolves.toBeInTheDocument();
-    expect(screen.getByText("sh install.sh --certificate")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Appliance" })).toBeInTheDocument();
     unmount();
 
     certificateIn(300);
@@ -1977,7 +2111,7 @@ describe("setup", () => {
     });
     render(<App />);
     const alert = await screen.findByText(/Appliance address moved from 192\.0\.2\.40 to 192\.0\.2\.41\./u);
-    expect(within(alert).getByText("sh install.sh --certificate")).toBeInTheDocument();
+    expect(within(alert).getByRole("link", { name: "Appliance" })).toBeInTheDocument();
   });
 
   it("warns administrators that the appliance's disk fills up", async () => {
@@ -2018,7 +2152,7 @@ describe("setup", () => {
   });
 
   it("shows administrators that the Proxmox VE API's certificate goes unverified, and nothing when it is checked", async () => {
-    window.history.replaceState(null, "", "/administration");
+    window.history.replaceState(null, "", "/administration/management");
     const routes: Record<string, Route> = {
       ...administrator,
       ...administration,
@@ -2032,19 +2166,20 @@ describe("setup", () => {
     const pages = await screen.findByRole("navigation", { name: "Administration pages" });
     await user.click(within(pages).getByRole("link", { name: "Appliance" }));
     await expect(screen.findByRole("heading", { name: "Proxmox VE API" })).resolves.toBeInTheDocument();
-    expect(window.location.pathname).toBe("/administration/appliance");
+    expect(window.location.pathname).toBe("/administration");
     expect(screen.getByText("Certificate check").nextElementSibling).toHaveTextContent("Off");
     expect(screen.getByText("sh install.sh --upgrade --proxmox-ca <file>")).toBeInTheDocument();
     unmount();
 
     routes["GET /api/setup"] = { body: { appliance: true, ready: true, allowed: true } };
+    window.history.replaceState(null, "", "/administration/management");
     render(<App />);
-    await expect(screen.findByRole("heading", { name: "Repair access" })).resolves.toBeInTheDocument();
+    await expect(screen.findByRole("heading", { name: /^Admin credentials/u })).resolves.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Proxmox VE API" })).not.toBeInTheDocument();
   });
 
   it("asks about the setup every few seconds only while a run goes on", async () => {
-    window.history.replaceState(null, "", "/administration");
+    window.history.replaceState(null, "", "/administration/management");
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const routes: Record<string, Route> = {
       ...administrator,
@@ -2072,7 +2207,7 @@ describe("setup", () => {
   });
 
   it("shows the management cluster's settings and applies them again with the passphrase alone", async () => {
-    window.history.replaceState(null, "", "/administration");
+    window.history.replaceState(null, "", "/administration/management");
     const saved = {
       nodes: ["pve1"],
       imageDatastore: "local",
@@ -2099,11 +2234,11 @@ describe("setup", () => {
     render(<App />);
     await expect(screen.findByRole("heading", { name: "Management cluster" })).resolves.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Administration" })).toHaveAttribute("aria-current", "page");
-    expect(document.title).toBe("Administration · Kubehenge");
+    expect(document.title).toBe("Administration: Management cluster · Kubehenge");
     expect(screen.getByText("192.0.2.11/24")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Apply again…" }));
-    const dialog = screen.getByRole("dialog", { name: "Apply management cluster" });
+    const dialog = screen.getByRole("dialog", { name: "Apply settings again" });
     await user.click(within(dialog).getByRole("button", { name: "Apply" }));
     await waitFor(() =>
       expect(calls.find((c) => c.key === "POST /api/setup")?.body).toStrictEqual({
@@ -2112,10 +2247,11 @@ describe("setup", () => {
       }),
     );
 
-    await user.click(screen.getByRole("button", { name: "Edit settings" }));
+    await user.click(screen.getByRole("button", { name: "Edit" }));
     const wizard = within(screen.getByRole("region", { name: "Management cluster" }));
     // Editing shows every step at once, each a section, with no steps to go through.
-    expect(wizard.getAllByRole("heading", { level: 4 }).map((h) => h.textContent)).toStrictEqual([
+    const sections = wizard.getAllByRole("region").filter((r) => r.classList.contains("setup-section"));
+    expect(sections.map((r) => r.getAttribute("aria-label"))).toStrictEqual([
       "Placement",
       "Network",
       "Clusters",
@@ -2129,8 +2265,57 @@ describe("setup", () => {
     expect(screen.getByRole("button", { name: "Apply again…" })).toBeInTheDocument();
   });
 
+  it("keeps the admin credentials with the management cluster, and edits the settings on a view of their own", async () => {
+    fakeServer({
+      ...administrator,
+      ...administration,
+      ...oneNode,
+      "GET /api/setup": {
+        body: {
+          appliance: true,
+          ready: true,
+          allowed: true,
+          settings: {
+            nodes: ["pve1"],
+            imageDatastore: "local",
+            vmDatastore: "local-lvm",
+            bridge: "vmbr0",
+            nodeAddresses: ["192.0.2.11/24"],
+            apiAddress: "192.0.2.10",
+            gateway: "192.0.2.1",
+            dnsServers: ["192.0.2.1"],
+            workloadDatastores: ["local-lvm"],
+            workloadBridges: ["vmbr0"],
+            bootstrapDatastore: "local",
+          },
+        },
+      },
+    });
+    window.history.replaceState(null, "", "/administration/management");
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await screen.findByRole("button", { name: "Download admin kubeconfig" });
+    expect(screen.getByRole("button", { name: "Download admin talosconfig" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /^State passphrase/u })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Danger zone" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await screen.findByRole("heading", { name: "Edit settings" });
+    expect(screen.queryByRole("heading", { name: "Health" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download admin kubeconfig" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Danger zone" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await expect(screen.findByRole("button", { name: "Download admin kubeconfig" })).resolves.toBeInTheDocument();
+
+    window.history.replaceState(null, "", "/administration/certificates");
+    const pages = screen.getByRole("navigation", { name: "Administration pages" });
+    await user.click(within(pages).getByRole("link", { name: "Certificates" }));
+    await screen.findByRole("heading", { name: "Interface certificate" });
+    expect(screen.queryByRole("button", { name: "Download admin kubeconfig" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /^State passphrase/u })).not.toBeInTheDocument();
+  });
+
   it("shows the faults of the hosts' chains beside the Site CA field", async () => {
-    window.history.replaceState(null, "", "/administration");
+    window.history.replaceState(null, "", "/administration/management");
     const saved = {
       nodes: ["pve1"],
       imageDatastore: "local",
@@ -2157,7 +2342,7 @@ describe("setup", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Edit settings" }));
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
     const wizard = within(screen.getByRole("region", { name: "Management cluster" }));
     const field = wizard.getByLabelText("Site CA");
     await waitFor(() => {
@@ -2169,7 +2354,7 @@ describe("setup", () => {
   });
 
   it("adds each root a host presented to the Site CA with its own button", async () => {
-    window.history.replaceState(null, "", "/administration");
+    window.history.replaceState(null, "", "/administration/management");
     const root = "-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----\n";
     const second = "-----BEGIN CERTIFICATE-----\nR0hJ\n-----END CERTIFICATE-----\n";
     const own = "-----BEGIN CERTIFICATE-----\nREVG\n-----END CERTIFICATE-----\n";
@@ -2208,7 +2393,7 @@ describe("setup", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Edit settings" }));
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
     const wizard = within(screen.getByRole("region", { name: "Management cluster" }));
     await user.click(await wizard.findByRole("button", { name: "Add Internal-R2" }));
     const field = wizard.getByLabelText("Site CA");
@@ -2226,7 +2411,7 @@ describe("setup", () => {
   });
 
   it("warns that one host's loss can take every backup until a bucket target is set", async () => {
-    window.history.replaceState(null, "", "/administration");
+    window.history.replaceState(null, "", "/administration/management");
     const saved = {
       nodes: ["pve1"],
       imageDatastore: "local",
@@ -2254,7 +2439,7 @@ describe("setup", () => {
   });
 
   it("shows a saved proxy password as set, and replaces or removes it without ever holding it", async () => {
-    window.history.replaceState(null, "", "/administration");
+    window.history.replaceState(null, "", "/administration/management");
     const saved = {
       nodes: ["pve1"],
       imageDatastore: "local",
@@ -2284,7 +2469,7 @@ describe("setup", () => {
     await screen.findByRole("heading", { name: "Management cluster" });
     expect(screen.getByText("http://proxy.example:3128, user alice, password set")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Edit settings" }));
+    await user.click(screen.getByRole("button", { name: "Edit" }));
     const wizard = within(screen.getByRole("region", { name: "Management cluster" }));
     expect(wizard.getByLabelText("Proxy user")).toBeVisible();
     expect(wizard.getByLabelText("Proxy user")).toHaveValue("alice");
@@ -2297,6 +2482,7 @@ describe("setup", () => {
     await user.click(wizard.getByRole("button", { name: "Remove proxy password" }));
     expect(wizard.getByText("Removed when you apply")).toBeInTheDocument();
     await user.click(wizard.getByRole("button", { name: "Apply" }));
+    await confirmApply(user);
     await waitFor(() => expect(calls.find((c) => c.key === "POST /api/setup")).toBeDefined());
     expect(calls.find((c) => c.key === "POST /api/setup")?.body).toMatchObject({
       settings: { proxy: { url: "http://proxy.example:3128", user: "alice", clearPassword: true } },
@@ -2304,7 +2490,7 @@ describe("setup", () => {
   });
 
   it("loads saved chart mirrors into the form and sends them back", async () => {
-    window.history.replaceState(null, "", "/administration");
+    window.history.replaceState(null, "", "/administration/management");
     const pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
     const saved = {
       nodes: ["pve1"],
@@ -2335,7 +2521,7 @@ describe("setup", () => {
     await screen.findByRole("heading", { name: "Management cluster" });
     expect(screen.getByText("ghcr.io=oci://registry.example.org/ghcr")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Edit settings" }));
+    await user.click(screen.getByRole("button", { name: "Edit" }));
     const wizard = within(screen.getByRole("region", { name: "Management cluster" }));
     const mirrors = wizard.getByLabelText("Chart mirrors");
     expect(mirrors).toHaveValue("ghcr.io=oci://registry.example.org/ghcr");
@@ -2345,6 +2531,7 @@ describe("setup", () => {
     await user.type(mirrors, "=https://charts.example.org/jetstack");
     expect(wizard.queryByText(/is not in the form host=/u)).not.toBeInTheDocument();
     await user.click(wizard.getByRole("button", { name: "Apply" }));
+    await confirmApply(user);
     await waitFor(() => expect(calls.find((c) => c.key === "POST /api/setup")).toBeDefined());
     expect(calls.find((c) => c.key === "POST /api/setup")?.body).toMatchObject({
       settings: {
@@ -2360,7 +2547,7 @@ describe("setup", () => {
   });
 
   it("switches restores through the guest agent on only once what they grant is confirmed", async () => {
-    window.history.replaceState(null, "", "/administration");
+    window.history.replaceState(null, "", "/administration/management");
     const saved = {
       nodes: ["pve1"],
       imageDatastore: "local",
@@ -2404,7 +2591,7 @@ describe("setup", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await expect(screen.findByText("By hand")).resolves.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Edit settings" }));
+    await user.click(screen.getByRole("button", { name: "Edit" }));
     const wizard = within(screen.getByRole("region", { name: "Management cluster" }));
     const choice = wizard.getByLabelText("Restore through guest agent");
 
@@ -2422,6 +2609,7 @@ describe("setup", () => {
     expect(calls.map((c) => c.key)).not.toContain("POST /api/setup");
 
     await user.click(wizard.getByRole("button", { name: "Apply" }));
+    await confirmApply(user);
     await waitFor(() =>
       expect(calls.find((c) => c.key === "POST /api/setup")?.body).toMatchObject({
         settings: { etcdRestore: true },
@@ -2443,7 +2631,7 @@ describe("setup", () => {
     );
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await expect(screen.findByRole("heading", { name: "No such page" })).resolves.toBeInTheDocument();
+    await expect(screen.findByRole("heading", { name: "Page not found" })).resolves.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Administration" })).not.toBeInTheDocument();
     headers["X-Kubehenge-Version"] = "0.2.0";
     await user.click(screen.getByRole("link", { name: "Go to clusters" }));
@@ -2490,13 +2678,42 @@ describe("setup", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    // The earlier run's settings are whole, so every step is open.
+    // The failed run shows its way on first. Its settings are whole, so every step is open.
+    await user.click(await screen.findByRole("button", { name: "Edit settings" }));
     const step = await screen.findByRole("button", { name: "Passphrase" });
     await waitFor(() => expect(step).toBeEnabled());
     await user.click(step);
     const passphrase = screen.getByLabelText("State passphrase");
     expect(passphrase).toHaveAttribute("autocomplete", "current-password");
     expect(screen.queryByLabelText("Repeat passphrase")).not.toBeInTheDocument();
+  });
+
+  it("shows a failed first run with Retry and Edit settings, its message behind Details", async () => {
+    fakeServer({
+      ...administrator,
+      ...oneNode,
+      "GET /api/setup": {
+        body: {
+          appliance: true,
+          ready: false,
+          allowed: true,
+          settings: settings(form),
+          job: {
+            user: "root@pam",
+            kind: "apply",
+            started: new Date().toISOString(),
+            state: "failed",
+            error: "tofu apply: timeout",
+            log: [],
+          },
+        },
+      },
+    });
+    render(<App />);
+    await expect(screen.findByRole("button", { name: "Retry" })).resolves.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit settings" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
+    expect(screen.getByText("tofu apply: timeout")).not.toBeVisible();
   });
 
   it("offers the setup again once the management cluster has been removed", async () => {

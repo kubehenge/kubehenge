@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type JSX } from "react";
+import { useEffect, useId, useState, type JSX, type ReactNode } from "react";
 
 import { api } from "./api";
 import {
@@ -12,6 +12,7 @@ import {
   restoreRequest,
   restoreScope,
   runningPhases,
+  splitNames,
   when,
   type RestoreField,
   type RestoreFields,
@@ -22,6 +23,7 @@ import type { BackupRun, Cluster, ClusterBackups, RestoreMessages, RestoreResult
 import {
   Dialog,
   ErrorBox,
+  Toast,
   Field,
   ReadError,
   Status,
@@ -33,17 +35,21 @@ import {
   useOnce,
 } from "./ui";
 
-/** SpecExport downloads a cluster's spec, which is also kept in the management backups' target. */
-export function SpecExport({ cluster: c }: { cluster: Cluster }): JSX.Element {
+/**
+ * SpecExport is the row of a cluster's backup actions with its spec download, which recreates the
+ * cluster if it is deleted. The actions beside it are children.
+ */
+export function SpecExport({ cluster: c, children }: { cluster: Cluster; children?: ReactNode }): JSX.Element {
   const [error, setError] = useState<string>();
   const [included, setIncluded] = useState<string>();
   return (
-    <div className="box">
-      <h3>Spec</h3>
-      <p className="muted">Saved to the backup target on every change. Secrets are sealed.</p>
+    <>
       <div className="actions">
+        {children}
         <button
           type="button"
+          data-write
+          title="Recreates a deleted cluster"
           onClick={() => {
             void (async () => {
               try {
@@ -60,9 +66,9 @@ export function SpecExport({ cluster: c }: { cluster: Cluster }): JSX.Element {
           Download spec
         </button>
       </div>
-      {included !== undefined && <p className="muted">{included}</p>}
-      <ErrorBox message={error} />
-    </div>
+      {included !== undefined && <output className="muted toast">{`Spec saved. ${included}`}</output>}
+      <Toast what="Download failed" message={error} onDismiss={() => setError(undefined)} />
+    </>
   );
 }
 
@@ -302,6 +308,56 @@ function dataText(target: RestoreTarget | undefined, data: boolean): string {
   return data ? "Pods wait until their volume data is back." : empty;
 }
 
+// restoreKinds are the kinds worth bringing back or leaving out by themselves, by plural name.
+const restoreKinds = [
+  "deployments",
+  "statefulsets",
+  "daemonsets",
+  "cronjobs",
+  "jobs",
+  "services",
+  "ingresses",
+  "configmaps",
+  "secrets",
+  "persistentvolumeclaims",
+  "serviceaccounts",
+  "roles",
+  "rolebindings",
+];
+
+// KindsField picks the kinds of a restore from a list, as a Field's error shows.
+function KindsField({
+  label,
+  error,
+  value,
+  onChange,
+}: {
+  label: string;
+  error: string | undefined;
+  value: string;
+  onChange: (typed: string) => void;
+}): JSX.Element {
+  const chosen = splitNames(value);
+  return (
+    <fieldset className="group kinds">
+      <legend>{label}</legend>
+      {restoreKinds.map((kind) => (
+        <label key={kind} className="check">
+          <input
+            type="checkbox"
+            checked={chosen.includes(kind)}
+            onChange={(e) =>
+              onChange((e.target.checked ? [...chosen, kind] : chosen.filter((k) => k !== kind)).join(", "))
+            }
+          />{" "}
+          {kind}
+        </label>
+      ))}
+      {error !== undefined && <p className="field-error">{error}</p>}
+    </fieldset>
+  );
+}
+
 // NamesField is a field of names typed with commas or spaces between them.
 function NamesField({
   label,
@@ -343,7 +399,6 @@ export function RestoreDialog({
 }): JSX.Element {
   const [into, setInto] = useState(c.name);
   const [typed, setTyped] = useState<RestoreFields>(newRestoreFields);
-  const [edited, setEdited] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const dataHint = useId();
@@ -354,12 +409,10 @@ export function RestoreDialog({
   const problems = restoreProblems(fields);
   const update = (patch: Partial<RestoreFields>): void => {
     setTyped({ ...typed, ...patch });
-    setEdited(true);
   };
 
   const restore = async (): Promise<void> => {
     if (Object.keys(problems).length > 0) {
-      setEdited(true);
       return;
     }
     setBusy(true);
@@ -372,7 +425,7 @@ export function RestoreDialog({
       setBusy(false);
     }
   };
-  const shown = (f: RestoreField): string | undefined => (edited ? problems[f] : undefined);
+  const shown = (f: RestoreField): string | undefined => problems[f];
   return (
     <Dialog
       title={`Restore ${backup.name}`}
@@ -385,7 +438,11 @@ export function RestoreDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || target === undefined || filled(target.waiting)}>
+          <button
+            type="submit"
+            className="primary"
+            disabled={busy || target === undefined || filled(target.waiting) || Object.keys(problems).length > 0}
+          >
             Restore
           </button>
         </>
@@ -393,7 +450,7 @@ export function RestoreDialog({
     >
       <p>
         {filled(backup.from) && `Backup of ${backup.from}. `}
-        Resources that already exist are kept. To replace a namespace, delete it first.
+        What the cluster already has stays. To replace a namespace, delete it first.
       </p>
       {readers.length > 0 && (
         <Field label="Into" hint="Writes everything the backup holds, Secrets included">
@@ -429,12 +486,12 @@ export function RestoreDialog({
             checked={!fields.whole}
             onChange={() => setTyped({ ...typed, whole: false })}
           />{" "}
-          Chosen namespaces
+          Only some namespaces
         </label>
         {fields.whole ? (
           <NamesField
-            label="Leave out"
-            hint="Optional, separate with commas or spaces"
+            label="Skip namespaces"
+            hint="Optional, separated by commas"
             error={shown("excludedNamespaces")}
             value={fields.excludedNamespaces}
             onChange={(excludedNamespaces) => update({ excludedNamespaces })}
@@ -442,7 +499,7 @@ export function RestoreDialog({
         ) : (
           <NamesField
             label="Namespaces"
-            hint="Separate with commas or spaces"
+            hint="Separated by commas"
             error={shown("namespaces")}
             value={fields.namespaces}
             onChange={(namespaces) => update({ namespaces })}
@@ -450,17 +507,15 @@ export function RestoreDialog({
         )}
       </fieldset>
       <details className="advanced">
-        <summary>Kinds of resources</summary>
-        <NamesField
-          label="Only these kinds"
-          hint="Plural names, empty for all"
+        <summary>Limit by type</summary>
+        <KindsField
+          label="Only these types"
           error={shown("resources")}
           value={fields.resources}
           onChange={(resources) => update({ resources })}
         />
-        <NamesField
-          label="Leave out these kinds"
-          hint="Optional, plural names"
+        <KindsField
+          label="Skip these types"
           error={shown("excludedResources")}
           value={fields.excludedResources}
           onChange={(excludedResources) => update({ excludedResources })}

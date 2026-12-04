@@ -1,10 +1,12 @@
 import { useId, useState, type JSX, type ReactNode } from "react";
 
 import { api } from "./api";
+import { Submit } from "./blocked";
+import { issuesFromCA } from "./cluster-paths";
 import { CredentialField } from "./CredentialField";
 import { list } from "./network";
 import type { Cluster } from "./types";
-import { Dialog, ErrorBox, Field, Info, errorMessage, filled, saveFile, stageLabel, useChange } from "./ui";
+import { Dialog, ErrorBox, Field, Info, errorMessage, filled, saveFile, stageLabel, useChange, useInline } from "./ui";
 import { flag, oneOf, record, text, texts } from "./values";
 
 export const issuers = ["acme-dns01", "acme-http01", "ca", "external"] as const;
@@ -638,6 +640,7 @@ export function CertificatesFields({
   // How the external account binding's HMAC key is entered, as the DNS credential is.
   renderBinding: (label: string, hint: ReactNode) => ReactNode;
 }): JSX.Element {
+  const inline = useInline();
   const [edited, setEdited] = useState<ReadonlySet<string>>(new Set());
   const sourceName = useId();
   const sharedHint = useId();
@@ -654,10 +657,12 @@ export function CertificatesFields({
   const refused = !mayShare && source !== "shared";
   return (
     <>
-      <label className="check">
-        <input type="checkbox" checked={f.enabled} onChange={(e) => onChange({ ...f, enabled: e.target.checked })} />{" "}
-        Issue certificates
-      </label>
+      {inline === null && (
+        <label className="check">
+          <input type="checkbox" checked={f.enabled} onChange={(e) => onChange({ ...f, enabled: e.target.checked })} />{" "}
+          Issue certificates
+        </label>
+      )}
       {f.enabled && (
         <>
           <Field
@@ -706,10 +711,7 @@ export function CertificatesFields({
           )}
           {f.issuer === "acme-dns01" && (
             <>
-              <Field
-                label="DNS provider"
-                info="Delegating the challenge record to ACME-DNS or an RFC 2136 zone limits what a leaked key can change."
-              >
+              <Field label="DNS provider" info="Delegating the challenge record limits what a leaked key can change.">
                 {(id) => (
                   <select
                     id={id}
@@ -853,12 +855,6 @@ export function CertificatesFields({
   );
 }
 
-/** issuesFromCA tells whether a cluster's certificates come from its own CA, which it hands out. */
-export function issuesFromCA(c: Cluster): boolean {
-  const f = certificatesOf(c.variables["certificates"]);
-  return f.enabled && f.issuer === "ca";
-}
-
 /** saveCA fetches a cluster's CA certificate and saves it. */
 export async function saveCA(c: Cluster): Promise<void> {
   saveFile(await api.ingressCA(c.namespace, c.name), `${c.name}-ca.crt`);
@@ -868,7 +864,8 @@ export function CertificatesDialog({ cluster: c, onClose }: { cluster: Cluster; 
   // Switched off, the variable keeps what else it holds, for switching on again.
   const held = record(c.variables["certificates"]);
   const current = certificatesOf(held);
-  const [value, setValue] = useState(current);
+  const inline = useInline();
+  const [value, setValue] = useState(inline === null ? current : { ...current, enabled: inline.on });
   const [attempted, setAttempted] = useState(false);
   const { busy, error, send } = useChange(c, onClose);
   const [caError, setCAError] = useState<string>();
@@ -900,9 +897,9 @@ export function CertificatesDialog({ cluster: c, onClose }: { cluster: Cluster; 
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed}>
+          <Submit busy={busy} unchanged={!changed}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >
@@ -935,6 +932,7 @@ export function CertificatesDialog({ cluster: c, onClose }: { cluster: Cluster; 
         <div className="actions">
           <button
             type="button"
+            data-write
             onClick={() => {
               void downloadCA();
             }}
@@ -960,7 +958,7 @@ export function SharedDNS01(): JSX.Element {
         keys={[{ key: "token", label: "Credential" }]}
         hint={
           <>
-            Writes records for every cluster that chooses it{" "}
+            Proves DNS names for every cluster that chooses it{" "}
             <Info about="the shared credential">
               Only someone with Sys.Modify on a cluster&apos;s pool can give it to that cluster.
             </Info>

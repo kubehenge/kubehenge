@@ -1,5 +1,6 @@
 import { useEffectEvent, useId, useLayoutEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 
+import { giveFocusBack } from "./focus";
 import { Dialog } from "./ui";
 
 /** Something the palette can do: go to a page, or start an action. */
@@ -12,6 +13,8 @@ export interface Command {
   keys?: string;
   /** Further words it is found by. */
   words?: string;
+  /** Why it cannot start now. It stays listed, off, with the reason. */
+  blocked?: string | undefined;
   run: () => void;
 }
 
@@ -56,9 +59,14 @@ export function score(query: string, text: string): number {
 const kindOrder: Readonly<Record<string, number>> = { Cluster: 0, Action: 1 };
 const doesFirst = (c: Command): number => kindOrder[c.kind] ?? 2;
 
+const isBlocked = (c: Command): number => (c.blocked === undefined ? 0 : 1);
+
+// Without a query, blocked entries stay listed after those that can run. With one, rank decides and
+// the open cluster's entries come first among equals, so a blocked one is never passed over for the
+// same action of another cluster.
 function matches(commands: Command[], query: string): Command[] {
   if (query.trim() === "") {
-    return commands;
+    return commands.toSorted((a, b) => isBlocked(a) - isBlocked(b));
   }
   return commands
     .map((c) => ({ c, s: score(query, `${c.label} ${c.words ?? ""}`) }))
@@ -85,11 +93,11 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
       d.querySelector("input")?.focus();
     }
     // A command that leads to another page moves the focus there itself, after this.
-    return () => opener?.focus();
+    return () => giveFocusBack(opener, d);
   }, []);
 
   const run = (c: Command | undefined): void => {
-    if (c === undefined) {
+    if (c === undefined || c.blocked !== undefined) {
       return;
     }
     onClose();
@@ -147,6 +155,7 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
             role="option"
             tabIndex={-1}
             aria-selected={c === chosen}
+            aria-disabled={c.blocked === undefined ? undefined : true}
             className="palette-option"
             onMouseMove={() => setActive(shown.indexOf(c))}
             onClick={() => run(c)}
@@ -157,6 +166,7 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
             }}
           >
             <span className="palette-label">{c.label}</span>
+            {c.blocked !== undefined && <span className="palette-reason">{c.blocked}</span>}
             <span className="palette-kind">{c.kind}</span>
             {c.keys !== undefined && (
               <span className="palette-keys" aria-hidden="true">
@@ -215,8 +225,9 @@ export function useShortcuts(openPalette: () => void, shortcuts: Shortcut[]): vo
   const pending = useRef<{ key: string; at: number }>(undefined);
   const onKey = useEffectEvent((e: globalThis.KeyboardEvent) => {
     if (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
-      e.preventDefault();
+      // A dialog holds its entries, so the key is left to the browser there.
       if (document.querySelector("dialog[open]") === null) {
+        e.preventDefault();
         openPalette();
       }
       return;

@@ -1,11 +1,20 @@
 import { useState, type JSX } from "react";
 
+import { blockOf, GateButton, Reason, Submit } from "./blocked";
 import { machineMinimums } from "./create-form";
 import { MachineFields, sizeOf } from "./MachineFields";
 import { whole } from "./network";
-import { hasNodeSettings, nodeSettingsProblem, nodesVariable, type NodeSettings } from "./node-settings";
+import {
+  hasBlankRow,
+  hasNodeSettings,
+  nodeSettingsProblem,
+  nodesOf,
+  nodesVariable,
+  type NodeSettings,
+} from "./node-settings";
 import { NodeSettingsFields } from "./NodeSettings";
 import { isDefaultLabel, sizeProblem, useClass } from "./pool-machine";
+import { useNewPoolRoom } from "./pool-room";
 import type { Cluster, MachineSize } from "./types";
 import { Dialog, ErrorBox, Field, maxWorkers, shownNumber, typedNumber, stageLabel, useChange } from "./ui";
 
@@ -21,6 +30,9 @@ export function poolNameProblem(c: Cluster, name: string): string | undefined {
   }
   if (c.name.length + name.length > maxPoolNames) {
     return `At most ${maxPoolNames - c.name.length} characters for this cluster`;
+  }
+  if (name === "control-plane") {
+    return "Pool name control-plane is taken.";
   }
   if (c.workerPools.some((p) => p.name === name)) {
     return "A pool has this name";
@@ -41,14 +53,20 @@ export function AddPoolDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
   const min = machineMinimums(cls, "workerMachine");
   const nameProblem = name === "" ? undefined : poolNameProblem(c, name);
   const workersProblem = whole(workers, 0, maxWorkers) ? undefined : `A whole number from 0 to ${maxWorkers}`;
+  const { room, addresses: addressProblem, memory: memoryShort } = useNewPoolRoom(c, workers, size);
   const problem = sizeProblem(size, min);
   const nodesProblem = nodeSettingsProblem(nodes);
   const ready =
     name !== "" &&
     nameProblem === undefined &&
     workersProblem === undefined &&
+    addressProblem === undefined &&
     problem === undefined &&
     nodesProblem === undefined;
+  const blank = hasBlankRow(nodes);
+  const off = blank
+    ? "Fill in the empty label or taint, or remove it"
+    : (name === "" && "Name the pool first") || undefined;
   return (
     <Dialog
       title={`Add pool to ${c.name}`}
@@ -70,16 +88,20 @@ export function AddPoolDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !ready}>
+          <Submit busy={busy} problem={off ?? !ready}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >
       <Field label="Name" error={nameProblem}>
         {(id) => <input id={id} value={name} autoComplete="off" onChange={(e) => setName(e.target.value.trim())} />}
       </Field>
-      <Field label="Workers" error={workersProblem}>
+      <Field
+        label="Workers"
+        error={workersProblem ?? addressProblem}
+        hint={memoryShort ?? (room === undefined ? undefined : `Addresses leave room for ${room}`)}
+      >
         {(id) => (
           <input
             id={id}
@@ -92,8 +114,31 @@ export function AddPoolDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
         )}
       </Field>
       <MachineFields label="Each worker" value={size} min={min} error={problem} onChange={setSize} inGiB />
-      <NodeSettingsFields value={nodes} onChange={setNodes} />
+      <NodeSettingsFields value={nodes} onChange={setNodes} inherited={nodesOf(c.variables["workerNodes"])} />
       <ErrorBox message={error} />
     </Dialog>
+  );
+}
+
+/** AddPoolButton opens the add-pool dialog, and says why it cannot while the cluster is not open to it. */
+export function AddPoolButton({
+  cluster: c,
+  can,
+  why,
+  onClick,
+}: {
+  cluster: Cluster;
+  can: boolean;
+  why: string | undefined;
+  onClick: () => void;
+}): JSX.Element {
+  const block = blockOf(c.blocked, "addPool") ?? (why === undefined ? undefined : { why });
+  return (
+    <>
+      <GateButton className="primary" disabled={!can} reason={block?.why} onClick={onClick}>
+        Add pool…
+      </GateButton>
+      <Reason block={block} />
+    </>
   );
 }

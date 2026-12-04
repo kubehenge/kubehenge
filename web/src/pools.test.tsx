@@ -107,12 +107,12 @@ describe("the pools", () => {
     const { calls, user } = await machinesView();
     await user.click(screen.getByRole("button", { name: "Control plane timeouts" }));
     const dialog = screen.getByRole("dialog", { name: "Control plane timeouts" });
-    expect(within(dialog).getByLabelText("Drain, minutes")).toHaveAccessibleDescription(
+    expect(within(dialog).getByLabelText("Drain (minutes)")).toHaveAccessibleDescription(
       "Empty takes 60, 0 for no limit",
     );
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
-    await user.type(within(dialog).getByLabelText("Drain, minutes"), "30");
-    await user.type(within(dialog).getByLabelText("Node removal, minutes"), "0");
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
+    await user.type(within(dialog).getByLabelText("Drain (minutes)"), "30");
+    await user.type(within(dialog).getByLabelText("Node removal (minutes)"), "0");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
     await applyStaged(user);
     await waitFor(() =>
@@ -133,7 +133,7 @@ describe("the pools", () => {
     await user.click(screen.getByRole("button", { name: "Edit pool Workers nodes" }));
     const dialog = screen.getByRole("dialog", { name: "Workers labels and taints" });
     expect(within(dialog).queryByText(/replaces this pool's nodes/u)).not.toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.click(within(dialog).getByRole("button", { name: "Add label" }));
     const label = within(dialog).getByRole("group", { name: "Label 1" });
     await user.type(within(label).getByLabelText("Key"), "team");
@@ -166,10 +166,10 @@ describe("the pools", () => {
     const { calls, user } = await machinesView();
     await user.click(screen.getByRole("button", { name: "Pool Workers timeouts" }));
     const dialog = screen.getByRole("dialog", { name: "Pool Workers timeouts" });
-    const detach = within(dialog).getByLabelText("Volume detach, minutes");
+    const detach = within(dialog).getByLabelText("Volume detach (minutes)");
     await user.type(detach, "5000");
     expect(detach).toHaveAccessibleDescription(/0 to 1440 minutes/u);
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.clear(detach);
     await user.type(detach, "20");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
@@ -195,7 +195,7 @@ describe("the pools", () => {
     expect(key).toHaveAccessibleDescription("Enter a key");
     await user.type(key, "k8s.io/x");
     expect(key).toHaveAccessibleDescription(/The kubelet refuses labels in kubernetes.io and k8s.io/u);
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.click(within(dialog).getByRole("button", { name: "Add label" }));
     const second = within(dialog).getByRole("group", { name: "Label 2" });
     await user.type(within(second).getByLabelText("Key"), "k8s.io/x");
@@ -227,7 +227,7 @@ describe("the pools", () => {
     await user.clear(memory);
     await user.type(memory, "2");
     expect(memory).toHaveAccessibleDescription(/At least 4 GiB of memory/u);
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.clear(memory);
     await user.type(memory, "16");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
@@ -279,7 +279,7 @@ describe("the pools", () => {
     const dialog = screen.getByRole("dialog", { name: "Add pool to web" });
     await user.type(within(dialog).getByLabelText("Name"), "workers");
     expect(within(dialog).getByLabelText("Name")).toHaveAccessibleDescription("workers is the default pool's name");
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     expect(calls.filter((c) => c.key.startsWith("PATCH"))).toStrictEqual([]);
   });
 
@@ -293,7 +293,7 @@ describe("the pools", () => {
     const key = within(label).getByLabelText("Key");
     await user.type(within(label).getByLabelText("Value"), "x");
     expect(key).not.toHaveAccessibleDescription(/Enter a key/u);
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.click(key);
     await user.tab();
     expect(key).toHaveAccessibleDescription("Enter a key");
@@ -325,6 +325,27 @@ describe("the pools", () => {
     );
     await applyStaged(user);
     await waitFor(() => expect(sent(calls)).toStrictEqual({ pools: { "md-0": null } }));
+  });
+
+  it("refuse control-plane as a new pool's name", () => {
+    expect(poolNameProblem(web, "control-plane")).toBe("Pool name control-plane is taken.");
+  });
+
+  it("show the cluster's labels a new pool takes, and refuse more workers than addresses", async () => {
+    const network = { addresses: ["10.0.0.21-10.0.0.24"], prefix: 24, gateway: "10.0.0.1" };
+    const { user } = await machinesView({
+      ...tagged,
+      variables: { ...tagged.variables, network },
+    });
+    await user.click(screen.getByRole("button", { name: "Add pool…" }));
+    const dialog = screen.getByRole("dialog", { name: "Add pool to web" });
+    await user.type(within(dialog).getByLabelText("Name"), "gpu");
+    expect(within(dialog).getByText("From the cluster: team=cluster")).toBeInTheDocument();
+    const workers = within(dialog).getByLabelText("Workers");
+    await user.clear(workers);
+    await user.type(workers, "9");
+    expect(workers).toHaveAccessibleDescription(/Needs \d+ node addresses, but there are 4/u);
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("refuse a name the server would", () => {

@@ -14,6 +14,7 @@ import {
 } from "./Alerting";
 import { App } from "./App";
 import { applyStaged, fakeServer } from "./fake-server";
+import { record } from "./values";
 
 const everything = {
   ...newAlerting(),
@@ -157,8 +158,8 @@ describe("a cluster's monitoring options", () => {
     render(<App />);
 
     await user.click(await screen.findByRole("button", { name: "Edit monitoring" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit monitoring" });
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    const dialog = screen.getByRole("form", { name: "Edit monitoring" });
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.click(within(dialog).getByLabelText("Slack"));
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeEnabled();
     await user.type(within(dialog).getByLabelText("Channel"), "#ops");
@@ -190,19 +191,27 @@ describe("a cluster's monitoring options", () => {
     expect(JSON.stringify(body)).not.toContain("secret");
   });
 
-  it("say what stays when monitoring goes", async () => {
+  it("stage monitoring off at once and say what stays", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web/options");
     fakeServer({
       "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
       "GET /api/clusters/clusters/web": { body: cluster },
+      "POST /api/clusters/clusters/web/plan": (body) => {
+        const variables = record(record(body)["variables"]);
+        return {
+          body: {
+            cluster: { ...cluster, variables: { ...cluster.variables, ...variables } },
+            changes: Object.keys(variables).map((setting) => ({ setting, effect: "none" })),
+          },
+        };
+      },
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await user.click(await screen.findByRole("button", { name: "Edit monitoring" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit monitoring" });
-    expect(within(dialog).queryByRole("status")).not.toBeInTheDocument();
-    await user.click(within(dialog).getByLabelText("Install monitoring"));
-    expect(within(dialog).getByRole("status")).toHaveTextContent("The volumes of Prometheus and Alertmanager stay.");
+    await user.click(await screen.findByRole("switch", { name: "Monitoring" }));
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    const row = screen.getByRole("row", { name: /^Monitoring/u });
+    await waitFor(() => expect(row).toHaveTextContent("The volumes of Prometheus and Alertmanager stay."));
   });
 });

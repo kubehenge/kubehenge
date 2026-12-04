@@ -17,6 +17,8 @@ import {
 } from "react";
 
 import { ApiError, api, referenceMark } from "./api";
+import { docsLink } from "./docs";
+import { giveFocusBack } from "./focus";
 import { keepCache } from "./poll-cache";
 import { useStaging } from "./staging-context";
 import type { ChangeRequest, Cluster, ClusterClass } from "./types";
@@ -82,7 +84,7 @@ export const clusterCNI = (chosen: string | undefined, distribution: string): st
 
 // The controller registers a cluster with the Rancher another of its clusters runs, as soon as
 // one does.
-export const registerHint = "Joins the Rancher another Kubehenge cluster runs";
+export const registerHint = "Joins the Rancher that another Kubehenge cluster runs";
 export const registeredWithRancher = "Registered with Rancher";
 
 export const headlampHint = "A cluster web interface, signed in as each user";
@@ -379,6 +381,7 @@ const negativePolarity = new Set([
   "VMsMissing",
   "StorageNearlyFull",
   "TemplateNodeDown",
+  "TemplateMissing",
   "NodeImageHeld",
   "NodesSkipped",
   "NodesLackMemory",
@@ -396,11 +399,11 @@ export function abnormal(type: string, status: string): boolean {
 }
 
 /**
- * BreakableText is a label or taint that may wrap after each `=`, `:` and `/` and nowhere else, so a
+ * BreakableText is a label, taint or version that may wrap after each `=`, `:`, `/` and `+` and nowhere else, so a
  * narrow cell breaks "dedicated:PreferNoSchedule" at the colon and not in the middle of a word.
  */
 export function BreakableText({ text }: { text: string }): JSX.Element {
-  const parts = text.split(/(?<=[=:/])/u);
+  const parts = text.split(/(?<=[=:/+])/u);
   return (
     <>
       {parts.map((part, i) => (
@@ -420,10 +423,161 @@ export function Status({ state, text }: { state: Health | "idle" | "warning"; te
   return <span className={`status status-${state}`}>{text}</span>;
 }
 
+/**
+ * Problem is one thing wrong: how bad, what, a short cause and the steps to take. A command goes on
+ * a line of its own, to copy. Actions are the buttons and links that go with the steps.
+ */
+export interface Problem {
+  key: string;
+  severity: "error" | "warning" | "progress";
+  title: string;
+  detail?: string | undefined;
+  remedy?: string | undefined;
+  command?: string | undefined;
+  actions?: ReactNode;
+  /** Whether the steps hold a button or a link that does the fix. A command always does. */
+  acts?: boolean;
+  /** What the fault touches, in its line: the clusters on a host that fails. */
+  scope?: ReactNode;
+  /** When it began, as a time. */
+  since?: string | undefined;
+}
+
+// plain drops the backticks that mark a command in the server's text, for a line that cannot show code.
+const plain = (text: string | undefined): string => (text ?? "").replaceAll("`", "");
+
+// firstSentence is a cause up to its first full stop, so a line never ends mid-sentence. The rest
+// stays in the steps.
+const firstSentence = (text: string): string => /^.*?[.!?](?=\s+[A-Z0-9]|$)/su.exec(text)?.[0] ?? text;
+
+/** Copy puts text on the clipboard. */
+export function Copy({ text, label }: { text: string; label: string }): JSX.Element {
+  const [copied, setCopied] = useState(false);
+  const copy = async (): Promise<void> => {
+    await navigator.clipboard.writeText(text);
+    setCopied(true);
+  };
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void copy();
+      }}
+    >
+      {copied ? "Copied" : label}
+    </button>
+  );
+}
+
+function Fault({ p }: { p: Problem }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const steps = filled(p.detail) || filled(p.remedy) || p.command !== undefined || p.actions !== undefined;
+  return (
+    <li className={`problem problem-${p.severity}`}>
+      <div className="fault-line">
+        <Status state={p.severity} text={p.title} />
+        {p.scope}
+        {filled(p.detail) && !open && <span className="fault-cause muted">{firstSentence(plain(p.detail))}</span>}
+        {filled(p.since) && (
+          <span className="fault-since muted" title={dateTime(p.since)}>
+            {age(p.since)}
+          </span>
+        )}
+        {steps && (
+          <button
+            type="button"
+            className="fault-button"
+            aria-expanded={open}
+            aria-controls={id}
+            aria-label={`Details ${p.title}`}
+            onClick={() => setOpen(!open)}
+          >
+            Details
+          </button>
+        )}
+      </div>
+      {open && (
+        <div id={id} className="fault-steps">
+          {filled(p.detail) && (
+            <div className="problem-detail muted">
+              <Said text={p.detail ?? ""} />
+            </div>
+          )}
+          {filled(p.remedy) && <div className="problem-remedy">{p.remedy}</div>}
+          {p.command !== undefined && (
+            <>
+              <code className="command">{p.command}</code>
+              <div className="fault-actions">
+                <Copy text={p.command} label="Copy command" />
+              </div>
+            </>
+          )}
+          {p.actions !== undefined && <div className="fault-actions">{p.actions}</div>}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/**
+ * Faults lists what is wrong, a line each: the state, what, a short cause and a Details button that
+ * opens the steps in place. Past the limit the rest wait behind a button.
+ */
+export function Faults({
+  problems,
+  limit,
+  label = "Problems",
+}: {
+  problems: Problem[];
+  limit?: number;
+  label?: string;
+}): JSX.Element | null {
+  const [all, setAll] = useState(false);
+  if (problems.length === 0) {
+    return null;
+  }
+  const shown = all || limit === undefined ? problems : problems.slice(0, limit);
+  const more = problems.length - shown.length;
+  return (
+    <ul className="problems" aria-label={label}>
+      {shown.map((p) => (
+        <Fault key={p.key} p={p} />
+      ))}
+      {more > 0 && (
+        <li className="fault-more">
+          <button type="button" className="fault-button" onClick={() => setAll(true)}>
+            {more} more
+          </button>
+        </li>
+      )}
+    </ul>
+  );
+}
+
 const msPerSecond = 1000;
 const secondsPerMinute = 60;
 const secondsPerHour = 3600;
 const secondsPerDay = 86_400;
+
+/**
+ * Folded is what a narrow table drops from its columns, as a line under the row's first cell. Each
+ * value stays whole, and the line shows only where the columns are dropped.
+ */
+export function Folded({ items }: { items: ReactNode[] }): JSX.Element | null {
+  const shown = items.filter((s) => s !== null && s !== undefined && s !== false && s !== "");
+  if (shown.length === 0) {
+    return null;
+  }
+  return (
+    <div className="hint lesser-fold">
+      {shown.map((s, i) => (
+        // oxlint-disable-next-line react/no-array-index-key -- the items have no identity of their own
+        <span key={i}>{s}</span>
+      ))}
+    </div>
+  );
+}
 
 /** RetryIn counts down to the next read of something that failed to answer, and reads it now on request. */
 export function RetryIn({ next, onRetry }: { next: () => number; onRetry: () => void }): JSX.Element {
@@ -441,6 +595,56 @@ export function RetryIn({ next, onRetry }: { next: () => number; onRetry: () => 
       </button>
     </span>
   );
+}
+
+const minutesPerHour = 60;
+const hoursPerDay = 24;
+
+/** duration writes a span of milliseconds the way a person reads a clock: "45 s", "2 min 5 s", "3 h 4 min", "2 d 5 h". */
+export function duration(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / msPerSecond));
+  const minutes = Math.floor(total / secondsPerMinute);
+  const seconds = total % secondsPerMinute;
+  const hours = Math.floor(minutes / minutesPerHour);
+  const days = Math.floor(hours / hoursPerDay);
+  if (days > 0) {
+    return pair([days, "d"], [hours % hoursPerDay, "h"]);
+  }
+  if (hours > 0) {
+    return pair([hours, "h"], [minutes % minutesPerHour, "min"]);
+  }
+  if (minutes > 0) {
+    return pair([minutes, "min"], [seconds, "s"]);
+  }
+  return `${seconds} s`;
+}
+
+// pair writes the larger unit, and the smaller only when it is not zero.
+const pair = ([big, bigUnit]: [number, string], [small, smallUnit]: [number, string]): string =>
+  small === 0 ? `${big} ${bigUnit}` : `${big} ${bigUnit} ${small} ${smallUnit}`;
+
+/** Elapsed counts up from when something began, every second. */
+export function Elapsed({ since }: { since: string }): JSX.Element {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), msPerSecond);
+    return () => window.clearInterval(t);
+  }, []);
+  return <span className="elapsed">{duration(now - new Date(since).getTime())}</span>;
+}
+
+// A Go duration such as 1m0s in a server's message, which no one reads as it is.
+const goDuration = /\b(?:(?<h>\d+)h)?(?:(?<m>\d+)m)?(?<s>\d+(?:\.\d+)?)s\b/u;
+const goDurations = new RegExp(goDuration.source, "gu");
+
+/** readableDurations rewrites the Go durations in a server's text ("1m0s") as "1 min". */
+export function readableDurations(text: string): string {
+  return text.replaceAll(goDurations, (found) => {
+    const g = goDuration.exec(found)?.groups ?? {};
+    const seconds =
+      (Number(g["h"] ?? 0) * secondsPerMinute + Number(g["m"] ?? 0)) * secondsPerMinute + Number(g["s"] ?? 0);
+    return duration(seconds * msPerSecond);
+  });
 }
 
 const isoDate = /\d{4}-\d{2}-\d{2}/gu;
@@ -573,13 +777,67 @@ export function Skeleton({ rows = 3, shape = "rows" }: { rows?: number; shape?: 
  * ErrorBox shows an error, with the reference errorMessage adds under it, which a user quotes to
  * find the request in the appliance's journal.
  */
-export function ErrorBox({ message }: { message?: string | undefined }): JSX.Element | null {
-  if (message === undefined || message === "") {
+export function ErrorBox({
+  message,
+  focus = false,
+}: {
+  message?: string | undefined;
+  focus?: boolean;
+}): JSX.Element | null {
+  const ref = useRef<HTMLDivElement>(null);
+  const shown = message !== undefined && message !== "";
+  // A refusal of the form's own submit comes into view and takes the focus, so it is not left at the
+  // far end of a long page while the cursor sits on a button that no longer does anything.
+  useEffect(() => {
+    if (focus && message !== undefined && message !== "") {
+      ref.current?.scrollIntoView({ block: "center" });
+      ref.current?.focus();
+    }
+  }, [focus, message]);
+  if (!shown) {
     return null;
   }
   return (
-    <div className="error" role="alert">
+    <div className="error" role="alert" ref={ref} tabIndex={focus ? -1 : undefined}>
       <ErrorText message={message} />
+    </div>
+  );
+}
+
+/**
+ * Toast shows a refusal of an action that has no dialog open. It stands in the page's flow, sticky
+ * under the bar, so it covers nothing. An open dialog shows its own refusal and the page stays quiet.
+ */
+export function Toast({
+  message,
+  what,
+  onDismiss,
+}: {
+  message: string | undefined;
+  what?: string | undefined;
+  onDismiss?: () => void;
+}): JSX.Element | null {
+  const ref = useRef<HTMLDivElement>(null);
+  const shown = message !== undefined && message !== "";
+  // The message takes the focus when it appears, so a keyboard user hears it and is not left on the
+  // control that has just been refused.
+  useEffect(() => {
+    if (message !== undefined && message !== "") {
+      ref.current?.focus();
+    }
+  }, [message]);
+  if (!shown) {
+    return null;
+  }
+  return (
+    <div className="toast" ref={ref} tabIndex={-1}>
+      {what !== undefined && <strong className="toast-what">{what}</strong>}
+      <ErrorBox message={message} />
+      {onDismiss !== undefined && (
+        <button type="button" className="toast-dismiss" onClick={onDismiss}>
+          Dismiss
+        </button>
+      )}
     </div>
   );
 }
@@ -611,7 +869,7 @@ export function ReadError({
       <div className="read-error-retry">
         {readAt !== undefined && (
           <span className="hint-warning" title={dateTime(readAt)}>
-            Stale, read at {timeOnly(readAt)}
+            Stale, read {age(readAt)} ago
           </span>
         )}
         {read.next === undefined ? (
@@ -728,14 +986,26 @@ export function ReadSection<T>({
   );
 }
 
-/** ErrorText is an error's message as a sentence, with its reference set apart under it. */
+// Errors of the cluster's own components that are known, with what to say instead of their raw text.
+const knownErrors: [RegExp, string][] = [
+  [/^etcdserver: request timed out/iu, "The cluster's database is slow to answer. Try again in a moment."],
+  [/^namespace: \S+ not made: /iu, "Namespace not made. Try again."],
+];
+
+/** ErrorText is an error's message as a sentence, with its reference set apart under it. A known error says it in our words, the raw text behind it. */
 export function ErrorText({ message }: { message: string }): JSX.Element {
   const at = message.lastIndexOf(referenceMark);
   const text = at === -1 ? message : message.slice(0, at);
   const reference = at === -1 ? "" : message.slice(at + referenceMark.length);
+  const known = knownErrors.find(([pattern]) => pattern.test(text.trim()))?.[1];
   return (
     <>
-      <Said text={sentence(text)} />
+      <Said text={known ?? sentence(text)} />
+      {known !== undefined && (
+        <small className="reference">
+          Detail: <span className="id">{text.trim()}</span>
+        </small>
+      )}
       {reference !== "" && (
         <small className="reference">
           Reference: <span className="id">{reference}</span>
@@ -747,6 +1017,13 @@ export function ErrorText({ message }: { message: string }): JSX.Element {
 
 // Some browsers read a download's URL only after click returns. Revoking it at once can cancel it.
 const revokeDownloadAfterMs = 60_000;
+
+/** bundleName is what a cluster's support bundle is saved as, the time in UTC as the command line names it. */
+export const bundleName = (ns: string, name: string, at = new Date()): string =>
+  `${ns}-${name}-${at
+    .toISOString()
+    .replaceAll(/[-:]/gu, "")
+    .replace(/\.\d+Z$/u, "Z")}.tar.gz`;
 
 /** saveFile hands a downloaded file to the browser to save under name. */
 export function saveFile(blob: Blob, name: string): void {
@@ -784,6 +1061,46 @@ export function siteZone(classes: ClusterClass[]): SiteZone {
 /** timeZones lists the IANA time zones, with UTC and the current one, which the browser may not list. */
 export function timeZones(current: string): string[] {
   return [...new Set(["UTC", current, ...Intl.supportedValuesOf("timeZone")])];
+}
+
+/** zoneProblem is what is wrong with a time zone typed in, which only a name from the list is. */
+export const zoneProblem = (zone: string): string | undefined =>
+  timeZones("").includes(zone.trim()) ? undefined : "Choose a time zone from the list";
+
+/** ZoneField is the one time zone control: type to search the list, and only a name from it is accepted. */
+export function ZoneField({
+  value,
+  onChange,
+  error,
+}: {
+  value: string;
+  onChange: (zone: string) => void;
+  error?: string | undefined;
+}): JSX.Element {
+  const listId = useId();
+  return (
+    <>
+      <Field label="Time zone" error={error ?? zoneProblem(value)}>
+        {(id) => (
+          <input
+            id={id}
+            list={listId}
+            autoComplete="off"
+            spellCheck={false}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+          />
+        )}
+      </Field>
+      <datalist id={listId}>
+        {timeZones(value).map((z) => (
+          <option key={z} value={z}>
+            {z}
+          </option>
+        ))}
+      </datalist>
+    </>
+  );
 }
 
 const weekdayNames: Record<string, string> = {
@@ -877,6 +1194,7 @@ export function Detail({ children }: { children: ReactNode }): JSX.Element {
 }
 
 const rowMenuGap = 4;
+const rowMenuEdge = 16;
 
 /**
  * RowMenu keeps a table row's actions behind one small button, so the row stays as wide as its data.
@@ -885,11 +1203,14 @@ const rowMenuGap = 4;
 export function RowMenu({
   label,
   note,
+  text,
   children,
 }: {
   label: string;
   /** Says what the items do: act at once or go to the plan. */
   note?: string;
+  /** A word on the button in place of the dots: the page's own menu. */
+  text?: string;
   children: ReactNode;
 }): JSX.Element {
   const id = useId();
@@ -910,6 +1231,24 @@ export function RowMenu({
         m.style.right = `${window.innerWidth - r.right}px`;
       }
     };
+    // Once shown it has a height: above its button when the window lacks room below and has it above.
+    const flip = (e: Event): void => {
+      const r = toggle.current?.getBoundingClientRect();
+      if (m === null || r === undefined || !("newState" in e) || e.newState !== "open") {
+        return;
+      }
+      const box = m.getBoundingClientRect();
+      const high = box.height;
+      // It keeps a margin to the window's foot, so its last item is never at the very edge.
+      if (r.bottom + rowMenuGap + high + rowMenuEdge > window.innerHeight && r.top - rowMenuGap - high >= rowMenuEdge) {
+        m.style.top = `${r.top - rowMenuGap - high}px`;
+      } else if (r.bottom + rowMenuGap + high + rowMenuEdge > window.innerHeight) {
+        m.style.top = `${Math.max(rowMenuGap, window.innerHeight - high - rowMenuEdge)}px`;
+      }
+      // Right edges in line unless that pushes it past the left edge or the right one.
+      const right = Math.min(window.innerWidth - r.right, window.innerWidth - box.width - rowMenuGap);
+      m.style.right = `${Math.max(rowMenuGap, right)}px`;
+    };
     const away = (e: Event): void => {
       if (!(e.target instanceof Node && m?.contains(e.target) === true)) {
         hide();
@@ -920,12 +1259,51 @@ export function RowMenu({
         hide();
       }
     };
+    // Arrow keys walk the items, Home and End go to the ends. On the button, Down and Up open the
+    // menu at its first or last item. A menu closes when focus moves on, so it never stays open over the page.
+    const walk = (e: KeyboardEvent): void => {
+      const items = [...(m?.querySelectorAll<HTMLElement>("button:not(:disabled), a[href]") ?? [])];
+      const fromButton = e.currentTarget === toggle.current;
+      const at = fromButton ? -1 : items.findIndex((i) => i.matches(":focus"));
+      const to = {
+        ArrowDown: at + 1,
+        ArrowUp: fromButton ? items.length - 1 : at - 1,
+        Home: 0,
+        End: items.length - 1,
+      }[e.key];
+      if (to === undefined || items.length === 0 || (fromButton && e.key !== "ArrowDown" && e.key !== "ArrowUp")) {
+        return;
+      }
+      e.preventDefault();
+      if (fromButton && m !== null && !m.matches(":popover-open")) {
+        m.showPopover();
+      }
+      items[(to + items.length) % items.length]?.focus();
+    };
+    const left = (e: FocusEvent): void => {
+      if (
+        e.relatedTarget instanceof Node &&
+        m?.contains(e.relatedTarget) === false &&
+        e.relatedTarget !== toggle.current
+      ) {
+        hide();
+      }
+    };
+    const button = toggle.current;
+    m?.addEventListener("keydown", walk);
+    button?.addEventListener("keydown", walk);
+    m?.addEventListener("focusout", left);
     m?.addEventListener("beforetoggle", place);
+    m?.addEventListener("toggle", flip);
     m?.addEventListener("click", chosen);
     window.addEventListener("scroll", away, true);
     window.addEventListener("resize", hide);
     return () => {
+      m?.removeEventListener("keydown", walk);
+      button?.removeEventListener("keydown", walk);
+      m?.removeEventListener("focusout", left);
       m?.removeEventListener("beforetoggle", place);
+      m?.removeEventListener("toggle", flip);
       m?.removeEventListener("click", chosen);
       window.removeEventListener("scroll", away, true);
       window.removeEventListener("resize", hide);
@@ -933,18 +1311,43 @@ export function RowMenu({
   }, []);
   return (
     <>
-      <button ref={toggle} type="button" className="icon row-menu-toggle" popoverTarget={id} aria-label={label}>
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <circle cx="3" cy="8" r="1.4" fill="currentColor" />
-          <circle cx="8" cy="8" r="1.4" fill="currentColor" />
-          <circle cx="13" cy="8" r="1.4" fill="currentColor" />
-        </svg>
+      <button
+        ref={toggle}
+        type="button"
+        className={text === undefined ? "icon row-menu-toggle" : "row-menu-toggle row-menu-text"}
+        popoverTarget={id}
+        aria-label={label}
+      >
+        {text === undefined ? (
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="3" cy="8" r="1.4" fill="currentColor" />
+            <circle cx="8" cy="8" r="1.4" fill="currentColor" />
+            <circle cx="13" cy="8" r="1.4" fill="currentColor" />
+          </svg>
+        ) : (
+          <>
+            {text}
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            </svg>
+          </>
+        )}
       </button>
       <div ref={menu} id={id} className="row-menu" popover="auto">
         {note !== undefined && <div className="row-menu-note">{note}</div>}
         {children}
       </div>
     </>
+  );
+}
+
+/** MenuGroup sets a heading over some of a menu's items, with a rule above it unless it comes first. */
+export function MenuGroup({ heading, children }: { heading: string; children: ReactNode }): JSX.Element {
+  return (
+    <fieldset className="menu-group">
+      <legend className="menu-heading">{heading}</legend>
+      {children}
+    </fieldset>
   );
 }
 
@@ -1094,6 +1497,45 @@ function firstField(d: HTMLDialogElement): HTMLElement | null {
   return first;
 }
 
+// showFirstError takes the dialog's first error into view once one shows, since the body scrolls and
+// a submit that finds a fault further down would otherwise seem to do nothing. It looks for a moment
+// after the submit, as the fault may come from the server.
+const errorWait = 4000;
+function showFirstError(d: HTMLDialogElement | null): void {
+  if (d === null) {
+    return;
+  }
+  const find = (): boolean => {
+    const bad = d.querySelector<HTMLElement>("[aria-invalid='true']");
+    const box = bad ?? d.querySelector<HTMLElement>(".dialog-body .error[role='alert'], .dialog-body .status-error");
+    if (box === null) {
+      return false;
+    }
+    box.scrollIntoView({ block: "center" });
+    if (bad !== null) {
+      bad.focus({ preventScroll: true });
+    }
+    return true;
+  };
+  if (find()) {
+    return;
+  }
+  const watch = new MutationObserver(() => {
+    if (find()) {
+      watch.disconnect();
+    }
+  });
+  watch.observe(d, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-invalid"] });
+  setTimeout(() => watch.disconnect(), errorWait);
+}
+
+/** Where a dialog's form is shown under its option's row instead of in a window. on is the state the row's switch is set to. */
+const InlineContext = createContext<{ on: boolean } | null>(null);
+export const InlineForm = InlineContext.Provider;
+export const useInline = (): { on: boolean } | null => useContext(InlineContext);
+
+const noCleanup = (): void => undefined;
+
 // Dialog is a modal window. Its body and actions are a form: Enter submits it through onSubmit,
 // which the primary action triggers as the form's submit button. Closing it, by Cancel, Escape or
 // the close button, gives the focus back to what had it before it opened.
@@ -1102,17 +1544,25 @@ export function Dialog({
   onClose,
   onSubmit,
   children,
+  consequence,
   actions,
 }: {
   title: string;
   onClose: () => void;
   onSubmit?: () => void;
   children: ReactNode;
+  /** What the change does to the nodes, in one bar directly above the buttons. */
+  consequence?: ReactNode;
   actions: ReactNode;
 }): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const docs = docsLink(title);
+  const inline = useInline() !== null;
   useLayoutEffect(() => {
+    if (inline) {
+      return noCleanup;
+    }
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const d = ref.current;
     if (d && !d.open) {
@@ -1120,8 +1570,24 @@ export function Dialog({
       // showModal focuses the header's close button, the first control. The work starts at the body's.
       firstField(d)?.focus();
     }
-    return () => opener?.focus();
-  }, []);
+    return () => giveFocusBack(opener, d);
+  }, [inline]);
+  if (inline) {
+    return (
+      <form
+        className="inline-form"
+        aria-label={title}
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSubmit?.();
+        }}
+      >
+        <div className="dialog-body">{children}</div>
+        {consequence !== undefined && <output className="warning consequence">{consequence}</output>}
+        <div className="dialog-actions">{actions}</div>
+      </form>
+    );
+  }
   return (
     <dialog
       ref={ref}
@@ -1134,6 +1600,11 @@ export function Dialog({
     >
       <div className="dialog-title">
         <h2 id={titleId}>{title}</h2>
+        {docs !== undefined && (
+          <a className="dialog-docs" href={docs} target="_blank" rel="noreferrer">
+            Docs
+          </a>
+        )}
         <button type="button" className="dialog-close" aria-label="Close" onClick={onClose}>
           ×
         </button>
@@ -1142,17 +1613,18 @@ export function Dialog({
         onSubmit={(e) => {
           e.preventDefault();
           onSubmit?.();
+          showFirstError(ref.current);
         }}
       >
         <div className="dialog-body">{children}</div>
+        {consequence !== undefined && <output className="warning consequence">{consequence}</output>}
         <div className="dialog-actions">{actions}</div>
       </form>
     </dialog>
   );
 }
 
-/** stageLabel is the confirm button of every dialog that only adds its change to the page's plan. */
-export const stageLabel = "Add to plan";
+export { stageLabel } from "./staging-context";
 
 // useChange stages one change on a page that stages them, or else makes it, and closes the dialog
 // once the server accepts it.
@@ -1191,8 +1663,16 @@ export function useOpenAtTop(
   useEffect(() => {
     if (shown.current !== step) {
       shown.current = step;
-      (tabs.current?.closest(".panel, .box") ?? tabs.current)?.scrollIntoView({ block: "start" });
+      const scroller = tabs.current?.closest(".content");
+      if (scroller) {
+        scroller.scrollTop = 0;
+      } else {
+        (tabs.current?.closest(".panel, .box") ?? tabs.current)?.scrollIntoView({ block: "start" });
+      }
       heading.current?.focus({ preventScroll: true });
     }
   }, [step, tabs, heading]);
 }
+
+/** The demo's strip and its writes turned off, where the pages that use ui reach them. */
+export { DemoNotice } from "./demo";

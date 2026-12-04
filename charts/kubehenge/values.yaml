@@ -336,7 +336,7 @@ addons:
   rancher:
     repository: https://releases.rancher.com/server-charts/stable
     chart: rancher
-    version: 2.15.3@sha256:343888c66421a9f5666b562cdfeca751d63da994edbe7b1b36752f8ffcf5ecd4
+    version: 2.16.0@sha256:d4d2f0cb4e6bdf1a797dfa416a375830594fa31eea04283a764a9a9ce3c849b7
     # Kubernetes minor versions this Rancher release runs on (its chart's kubeVersion and support
     # matrix); the cluster that installs it is held within them.
     kubernetes: 34-36
@@ -344,16 +344,19 @@ addons:
     # the Cluster API controller it runs: those of the rancher-turtles chart named in
     # CATTLE_RANCHER_TURTLES_VERSION below. Kubehenge's controller hands them to Rancher.
     turtles:
-      image: docker.io/rancher/turtles:v0.27.4@sha256:df1701aaa49a0b40eb5243e7c1c21a18bb6db77f4891f61054af8ff2ead8966e
-      clusterAPI: docker.io/rancher/cluster-api-controller:v1.13.3@sha256:80f8775553807ddba520dcbfd84da42fbfdfbd36036fc2f9238b1ad423649309
+      image: docker.io/rancher/turtles:v0.28.0@sha256:a9b0179da37f9b914cc10df810335e8565d7f72f77cb122c72db2eb706efcea5
+      clusterAPI: docker.io/rancher/cluster-api-controller:v1.14.4_turtles.3@sha256:2a32810364b6e8395bc29a0b806be71a4a0aa40905e5a1d1e88966053039887a
     values:
       image:
-        # renovate: datasource=docker depName=docker.io/rancher/rancher
-        tag: v2.15.3@sha256:3f3a50c6e49c1cf5b4673bef236e0f260f36055de4d073438e38c441dc97aa9b
+        # renovate: datasource=docker depName=docker.io/rancher/rancher-server
+        tag: v2.16.0@sha256:ae86dc8a452b95e96cf4c9eddac995d81d4a744212b08740074f9622340dd628
       # The charts Rancher installs itself come from the copy of its chart repository inside its
       # image, which the digest above fixes. Otherwise Rancher fetches the repository's release
       # branch from Git at whatever commit it has reached.
       useBundledSystemChart: true
+      # The image those charts are copied from, which Rancher names as defaultAssetsImage.
+      assetsImage:
+        tag: v2.16-20261126T1714Z@sha256:f9921347734bbd46cd118a80f545b2438486767f941d9661d4a6fd49ca4ea750
       # Rancher reads a setting from CATTLE_<NAME> before its own object, and starts the agent and
       # shell images exactly as named here. Imported-cluster version management would upgrade RKE2
       # and k3s beside Cluster API, with images it names by tag alone. The chart versions of
@@ -363,45 +366,45 @@ addons:
         - name: CATTLE_IMPORTED_CLUSTER_VERSION_MANAGEMENT
           value: "false"
         - name: CATTLE_RANCHER_TURTLES_VERSION
-          value: 110.0.4+up0.27.4
+          value: 111.0.0+up0.28.0
         - name: CATTLE_RANCHER_WEBHOOK_VERSION
-          value: 110.0.4+up0.11.4
+          value: 111.0.1+up0.12.1
         - name: CATTLE_FLEET_VERSION
-          value: 110.0.3+up0.16.3
+          value: 111.0.1+up0.17.0
         - name: CATTLE_AGENT_IMAGE
           # renovate: datasource=docker depName=docker.io/rancher/rancher-agent
-          value: rancher/rancher-agent:v2.15.3@sha256:4cf966019a4400a49b113025e490f66c271f93983948d67050a7ef34ca19fc3d
+          value: rancher/rancher-agent:v2.16.0@sha256:c40cf8d08b89b01f716c20ab412c64da45550d846f357ebd68686463a4e24e64
         - name: CATTLE_SHELL_IMAGE
-          value: rancher/shell:v0.8.3@sha256:abb0804d239cae9c137347b0c1175e745ab791d60023ae619f6aa6465fb2da7c
+          value: rancher/shell:v0.9.1@sha256:de7753c4d782269fab13a70c639d78bdcfeae0d8732dac1a4830542d843d2f76
       # The webhook's and Fleet's charts, which Rancher installs itself, read these from its
       # rancher-config ConfigMap. From here on, and the shell image above, each is the one this
       # Rancher release names, so they move with Rancher.
       webhook:
         image:
           repository: rancher/rancher-webhook
-          tag: v0.11.4@sha256:4f20823ddc604c9d07248c88f2631ed32606945bf4871a740c855d5d73e5cfb7
+          tag: v0.12.1@sha256:260378e718254ce96f2f7cf288bd8a3ccebbaac40836a6be50c0e8f8d264ba02
       fleet:
         image:
           repository: rancher/fleet
-          tag: v0.16.3@sha256:a1696682faa60a6b76e9a79963ec20fc2b0bacd82b0c64d3159d9e869a79b8e8
+          tag: v0.17.0@sha256:d28ac6c017f4dfde072454d0b8b00c482b503d03817bcf91aee447180326ec89
         agentImage:
           repository: rancher/fleet-agent
-          tag: v0.16.3@sha256:a657a2a3a93ae55499b2082c9143d19e7ecbbb64268d758782f7393ade54e02d
+          tag: v0.17.0@sha256:58ff2c4b5c7fe53f0d2ca5ce87bac22e339a0ce8ba26f4eca6dfb218071decf8
       preUpgrade:
         image:
-          tag: v0.8.3@sha256:abb0804d239cae9c137347b0c1175e745ab791d60023ae619f6aa6465fb2da7c
+          tag: v0.9.1@sha256:de7753c4d782269fab13a70c639d78bdcfeae0d8732dac1a4830542d843d2f76
       postDelete:
         image:
-          tag: v0.8.3@sha256:abb0804d239cae9c137347b0c1175e745ab791d60023ae619f6aa6465fb2da7c
+          tag: v0.9.1@sha256:de7753c4d782269fab13a70c639d78bdcfeae0d8732dac1a4830542d843d2f76
       auditLog:
         image:
-          tag: 16.0-15.11@sha256:c05817e6ec52af611e2d1e2e901b4c0c8e57ad49e516e2faca25d046d8deff89
+          tag: 16.0-23.2@sha256:9d3a6aae794a1dd50feb1a315dfe3054ce43ce12ea154d1fc098930af84128ae
   # Prometheus, Alertmanager and Grafana, for clusters that switch monitoring on.
   monitoring:
     repository: oci://ghcr.io/prometheus-community/charts
     chart: kube-prometheus-stack
     # renovate: datasource=docker depName=ghcr.io/prometheus-community/charts/kube-prometheus-stack
-    version: 94.2.2@sha256:7aa8ea5df43747e21f92b565d0a57ec35e70b0b971212d7e3d08a274dd9b5864
+    version: 94.3.0@sha256:8fab77cad6462b9e4d37938b0727e6ca5c6d20011fd5928af92b68d4a74500d8
     # In front of the metrics etcd, kube-proxy and node-exporter serve without authentication.
     # renovate: datasource=docker depName=ghcr.io/kube-rbac-proxy/kube-rbac-proxy
     kubeRBACProxy: ghcr.io/kube-rbac-proxy/kube-rbac-proxy:v0.23.1@sha256:f723251bdd90a806b5331b6e9f9287cc2832d3dd9f9479378cdbbddb9856724f
@@ -705,13 +708,13 @@ addons:
     repository: oci://ghcr.io/sergelogvinov/charts
     chart: proxmox-csi-plugin
     # renovate: datasource=docker depName=ghcr.io/sergelogvinov/charts/proxmox-csi-plugin
-    version: 0.5.16@sha256:affb62f57515bf4602ffa847cf0ede867d3f3f0cb4028f54c46d894469e36fe5
+    version: 0.5.17@sha256:3bec3459e1aae65df3449094282c83bff850f06a57e27b8d5ae6c8bc74cd7e48
     values:
       controller:
         plugin:
           image:
             # renovate: datasource=docker depName=ghcr.io/sergelogvinov/proxmox-csi-controller
-            tag: v0.22.1@sha256:1ecb4310985abe3ef92ab1c31c4c9b34bb6f199aaa459db866b23e8f110fb1fb
+            tag: v0.23.0@sha256:11dcf6c087015b3df5db17fe47bd7a6e499a15471cdbbfdfd53ab52dab83399b
         attacher:
           image:
             # renovate: datasource=docker depName=registry.k8s.io/sig-storage/csi-attacher
@@ -732,7 +735,7 @@ addons:
         plugin:
           image:
             # renovate: datasource=docker depName=ghcr.io/sergelogvinov/proxmox-csi-node
-            tag: v0.22.1@sha256:216923842bf11d212a5e07d2d013884c5341fcda39af37c0f8ce55dffc76354e
+            tag: v0.23.0@sha256:923d079346c411c8f6f64225941638be45a59f61071df9dffadebf97b728fb1b
         driverRegistrar:
           image:
             # yamllint disable-line rule:line-length
@@ -804,11 +807,11 @@ addons:
     repository: oci://ghcr.io/traefik/helm
     chart: traefik
     # renovate: datasource=docker depName=ghcr.io/traefik/helm/traefik
-    version: 42.4.1@sha256:50098cedd13beccdaae2bda8f17091b3eebede130ce73a7b2fc97bb72955e59f
+    version: 43.0.0@sha256:304dd81e4a9b6a942ad64ea0171579f4caff61d93cf91a722a248291777be8d7
     values:
       image:
         # renovate: datasource=docker depName=docker.io/library/traefik
-        tag: v3.7.19@sha256:aa942a00bce033c909bf1f7e861d93761be4b31a035f10d2410d33e38a8f41cf
+        tag: v3.8.0@sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17
   # The load balancers a cluster chooses from for its Services of type LoadBalancer: MetalLB, or
   # kube-vip with its cloud provider, which hands out the addresses. kube-vip runs the image above.
   metallb:
@@ -852,7 +855,7 @@ addons:
     repository: oci://ghcr.io/argoproj/argo-helm
     chart: argo-cd
     # renovate: datasource=docker depName=ghcr.io/argoproj/argo-helm/argo-cd
-    version: 10.20.0@sha256:c3af2fe30ca6ed4a27d0c590e91e04f99b8bb4237527cc80f0b721f70ee3263a
+    version: 10.20.2@sha256:60b836e40d33ca7294c991ff9190db9b2ce7fc8df445a7eec8f118a8b46af83f
     values:
       global:
         image:

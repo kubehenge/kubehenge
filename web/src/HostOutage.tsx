@@ -1,5 +1,6 @@
 import { useState, type JSX } from "react";
 
+import { Submit } from "./blocked";
 import type { Cluster } from "./types";
 import { Dialog, ErrorBox, Field, stageLabel, useChange } from "./ui";
 import { quantity } from "./values";
@@ -68,9 +69,9 @@ export function HostOutageDialog({ cluster: c, onClose }: { cluster: Cluster; on
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || value === initial || problem !== undefined}>
+          <Submit busy={busy} unchanged={value === initial} problem={problem !== undefined}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >

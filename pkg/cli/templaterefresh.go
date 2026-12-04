@@ -71,13 +71,28 @@ older one that a cluster, or a machine being created, still clones from.
 One run goes at a time, held by a Lease in --namespace. How the run went is written to the
 ConfigMap kubehenge-template-refresh there, which the interface shows.
 
-The API token is read from --token-file or KUBEHENGE_PROXMOX_TOKEN.`,
+The API token is read from --token-file or KUBEHENGE_PROXMOX_TOKEN.
+
+Signed in and given no flag, it asks the interface for a refresh now, as its Build now does, and the
+controller runs it. With a flag, or when not signed in, it runs the refresh itself, as the CronJob does.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if !flagGiven(cmd) {
+				c, err := viaLogin(cmd)
+				if err != nil {
+					return err
+				}
+				if c != nil {
+					return refreshViaInterface(cmd.Context(), c, cmd.OutOrStdout())
+				}
+			}
 			return o.run(cmd, conn)
 		},
 	}
 	o.flags.add(cmd)
+	// Signed in, the refresh is asked of the interface, which needs no node. The run itself still
+	// refuses an empty one.
+	cmd.Flag("node").Annotations = nil
 	f := cmd.Flags()
 	f.StringVar(&o.namespace, "namespace", os.Getenv("POD_NAMESPACE"), "namespace of the refresh's Lease and status (env POD_NAMESPACE)")
 	f.StringVar(&o.classNamespace, "class-namespace", os.Getenv("POD_NAMESPACE"), "namespace of Kubehenge's ClusterClasses (env POD_NAMESPACE)")

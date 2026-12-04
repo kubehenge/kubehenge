@@ -24,6 +24,8 @@ import {
   addonsProblem,
   backupsChosen,
   backupsWait,
+  keyWaitText,
+  type FieldKey,
   coresText,
   etcdOffered,
   hasManagementProxy,
@@ -44,13 +46,25 @@ import { EtcdSnapshotFieldset, etcdSnapshotsInfo, toTarget } from "./EtcdSnapsho
 import { GitOpsFields, gitOpsFields, gitOpsTrustHint } from "./GitOps";
 import { LogsFields, logsHint, logsNeedMonitoring } from "./Logs";
 import { NamespaceLabelsField } from "./NamespaceLabels";
-import { PodSecurityFields, cisHint, cisInfo } from "./PodSecurity";
+import { maxDNSNameLength } from "./network";
+import { PodSecurityFields, cisInfo } from "./PodSecurity";
 import type { ClusterClass } from "./types";
-import { Field, Info, filled, headlampHint, headlampViewHint, headlampViewLabel, istioHint, registerHint } from "./ui";
+import {
+  Field,
+  Info,
+  Status,
+  filled,
+  headlampHint,
+  headlampViewHint,
+  headlampViewLabel,
+  istioHint,
+  registerHint,
+} from "./ui";
+import { AdvancedGroup } from "./WizardGroup.tsx";
 
 // HeadlampAddOn installs Headlamp, at a host name of its own if one is given, and read-only for
 // everyone if asked.
-function HeadlampAddOn({ form, set }: Pick<StepProps, "form" | "set">): JSX.Element {
+function HeadlampAddOn({ form, set, shown }: Pick<StepProps, "form" | "set" | "shown">): JSX.Element {
   return (
     <>
       <label className="check">
@@ -60,11 +74,12 @@ function HeadlampAddOn({ form, set }: Pick<StepProps, "form" | "set">): JSX.Elem
       <Info about="Headlamp">{headlampHint}</Info>
       {form.headlamp && (
         <fieldset className="group" aria-label="Headlamp settings">
-          <Field label="Host name">
+          <Field label="Host name" error={shown("headlampHostname")}>
             {(id) => (
               <input
                 id={id}
                 value={form.headlampHostname}
+                maxLength={maxDNSNameLength}
                 onChange={(e) => set("headlampHostname", e.target.value.trim())}
               />
             )}
@@ -151,6 +166,7 @@ function BackupsChoice({
         Back up with Velero
       </label>
       <Info about="backups">{backupsHint}</Info>
+      {on && backupsWait(form, cls) && <Status state="warning" text={keyWaitText} />}
       {none && (
         <p className="hint" id="backups-hint">
           {noTargets}
@@ -158,27 +174,6 @@ function BackupsChoice({
       )}
       {on && (
         <>
-          <BackupFieldset
-            value={form.backupFields}
-            onChange={(f) => set("backupFields", f)}
-            targets={targets}
-            problems={{
-              target: shown("backupTarget"),
-              schedule: shown("backupSchedule"),
-              timeZone: shown("backupTimeZone"),
-              retention: shown("backupRetention"),
-            }}
-          />
-          {namespace !== undefined && filled(form.backupFields.target) && (
-            <BackupSourcesField
-              namespace={namespace}
-              self={form.name}
-              target={form.backupFields.target}
-              value={form.backupFields.readFrom}
-              creating
-              onChange={(readFrom) => set("backupFields", { ...form.backupFields, readFrom })}
-            />
-          )}
           <AccessKey
             form={form}
             set={set}
@@ -186,13 +181,40 @@ function BackupsChoice({
             canTrust={canTrust}
             namespace={namespace}
             target={targets.find((t) => t.name === form.backupFields.target)}
-            waitText={backupsWait(form, cls) ? "Velero waits for the cluster's own key" : undefined}
+            waitText={backupsWait(form, cls) ? keyWaitText : undefined}
           />
+          <details className="advanced" open={backupFieldKeys.some((k) => shown(k) !== undefined) ? true : undefined}>
+            <summary>Schedule and retention</summary>
+            <BackupFieldset
+              value={form.backupFields}
+              onChange={(f) => set("backupFields", f)}
+              targets={targets}
+              problems={{
+                target: shown("backupTarget"),
+                schedule: shown("backupSchedule"),
+                timeZone: shown("backupTimeZone"),
+                retention: shown("backupRetention"),
+              }}
+            />
+            {namespace !== undefined && filled(form.backupFields.target) && (
+              <BackupSourcesField
+                namespace={namespace}
+                self={form.name}
+                target={form.backupFields.target}
+                value={form.backupFields.readFrom}
+                creating
+                onChange={(readFrom) => set("backupFields", { ...form.backupFields, readFrom })}
+              />
+            )}
+          </details>
         </>
       )}
     </>
   );
 }
+
+const backupFieldKeys: FieldKey[] = ["backupTarget", "backupSchedule", "backupTimeZone", "backupRetention"];
+const etcdFieldKeys: FieldKey[] = ["etcdTarget", "etcdSchedule", "etcdKeep"];
 
 // keyHint is the access key's hint: where an own key is optional, what leaving it empty does, and
 // otherwise the folder to limit it to.
@@ -231,17 +253,15 @@ function AccessKey({
   return (
     <fieldset className="group">
       <legend>Access key</legend>
+      {/* One line: what happens while no key exists, else where the key is limited to. */}
       {canTrust === false ? (
         <p className="hint">Storing it needs Sys.Modify on the workload pool</p>
       ) : (
-        <p className="hint">{keyHint(optional, waitText, backupCredentialHint(namespace, form.name, target))}</p>
+        <p className="hint">
+          {keyHint(optional, waitText, optional ? "" : backupCredentialHint(namespace, form.name, target))}
+        </p>
       )}
-      {waitText !== undefined && (
-        <>
-          <p className="hint">{waitText}</p>
-          {sharedKeyHere && <p className="hint">{sharedKeyLink("Set the shared key")}</p>}
-        </>
-      )}
+      {waitText !== undefined && sharedKeyHere && <p className="hint">{sharedKeyLink("Set the shared key")}</p>}
       {own &&
         backupKeys.map((k, i) => (
           <Field key={k.key} label={k.label} error={i === backupKeys.length - 1 ? shown("backupKey") : undefined}>
@@ -283,15 +303,9 @@ function EtcdSnapshotsChoice({
         Take etcd snapshots
       </label>
       <Info about="etcd snapshots">{etcdSnapshotsInfo}</Info>
+      {form.etcdSnapshots && snapshotsWait(form, cls) && <Status state="warning" text={keyWaitText} />}
       {form.etcdSnapshots && (
         <>
-          <EtcdSnapshotFieldset
-            value={form.etcdFields}
-            onChange={(f) => set("etcdFields", f)}
-            targets={classTargets(cls)}
-            problems={{ target: shown("etcdTarget"), schedule: shown("etcdSchedule"), keep: shown("etcdKeep") }}
-            distribution={cls?.distribution ?? ""}
-          />
           {!backupsChosen(form, cls) && toTarget(form.etcdFields.target) && (
             <AccessKey
               form={form}
@@ -305,6 +319,16 @@ function EtcdSnapshotsChoice({
               sharedKeyHere
             />
           )}
+          <details className="advanced" open={etcdFieldKeys.some((k) => shown(k) !== undefined) ? true : undefined}>
+            <summary>Schedule and retention</summary>
+            <EtcdSnapshotFieldset
+              value={form.etcdFields}
+              onChange={(f) => set("etcdFields", f)}
+              targets={classTargets(cls)}
+              problems={{ target: shown("etcdTarget"), schedule: shown("etcdSchedule"), keep: shown("etcdKeep") }}
+              distribution={cls?.distribution ?? ""}
+            />
+          </details>
         </>
       )}
     </>
@@ -429,6 +453,7 @@ function RancherAddOn({ form, set, shown, canTrust }: StepProps & { canTrust: bo
             <input
               id={id}
               value={form.rancherHostname}
+              maxLength={maxDNSNameLength}
               onChange={(e) => set("rancherHostname", e.target.value.trim())}
             />
           )}
@@ -455,7 +480,13 @@ function RancherAddOn({ form, set, shown, canTrust }: StepProps & { canTrust: bo
  * AddonRoom says what keeps the add-ons chosen from running, or else how much memory and CPU they
  * take from the machines that carry them.
  */
-function AddonRoom({ form, cls }: { form: StepProps["form"]; cls: ClusterClass | undefined }): JSX.Element | null {
+export function AddonRoom({
+  form,
+  cls,
+}: {
+  form: StepProps["form"];
+  cls: ClusterClass | undefined;
+}): JSX.Element | null {
   const stranded = addonsProblem(form, cls) ?? addonRoomProblem(form, cls);
   if (stranded !== undefined) {
     return (
@@ -479,8 +510,8 @@ function AddonRoom({ form, cls }: { form: StepProps["form"]; cls: ClusterClass |
   const names = [...new Set([...used.names, ...requested.names])];
   return (
     <p className="hint" id="addon-room">
-      {`Each ${node} needs at least ${gibText(least.memoryMiB)} and ${coresText(cores)}`}
-      <Info about="add-on resources">{`Add-ons use about ${amounts.join(" and ")}: ${names.join(", ")}.`}</Info>
+      {`Add-ons use ${gibText(used.mib)} of memory in all`}
+      <Info about="add-on resources">{`Each ${node} needs at least ${gibText(least.memoryMiB)} and ${coresText(cores)}. Add-ons use about ${amounts.join(" and ")}: ${names.join(", ")}.`}</Info>
     </p>
   );
 }
@@ -531,8 +562,9 @@ function PendingSecret({
 function MonitoringAddOn({
   form,
   set,
+  shown,
   canTrust,
-}: Pick<StepProps, "form" | "set"> & { canTrust: boolean | undefined }): JSX.Element {
+}: Pick<StepProps, "form" | "set" | "shown"> & { canTrust: boolean | undefined }): JSX.Element {
   return (
     <>
       <label className="check">
@@ -545,11 +577,12 @@ function MonitoringAddOn({
       </Info>
       {form.monitoring && (
         <>
-          <Field label="Grafana host name">
+          <Field label="Grafana host name" error={shown("grafanaHostname")}>
             {(id) => (
               <input
                 id={id}
                 value={form.grafanaHostname}
+                maxLength={maxDNSNameLength}
                 onChange={(e) => set("grafanaHostname", e.target.value.trim())}
               />
             )}
@@ -609,7 +642,7 @@ function AddonCard({
 }): JSX.Element {
   return (
     <div className={["addon-card", on && "chosen", corner && "corner"].filter(Boolean).join(" ")}>
-      {mib > 0 && <span className="addon-cost">{`+${memoryText(mib)}`}</span>}
+      {mib > 0 && <span className="addon-cost">{`+${memoryText(mib)} memory`}</span>}
       {children}
     </div>
   );
@@ -632,28 +665,14 @@ function AddonCards({
   return (
     <div className="addon-cards">
       <AddonCard mib={cost("headlamp")} on={form.headlamp}>
-        <HeadlampAddOn form={form} set={set} />
+        <HeadlampAddOn form={form} set={set} shown={shown} />
       </AddonCard>
       <AddonCard mib={cost("monitoring")} on={form.monitoring}>
-        <MonitoringAddOn form={form} set={set} canTrust={canTrust} />
+        <MonitoringAddOn form={form} set={set} shown={shown} canTrust={canTrust} />
       </AddonCard>
       {variable(cls, "logs") && (
         <AddonCard mib={cost("logs")} on={logsChosen(form)}>
           <LogsAddOn form={form} set={set} showAll={showAll} />
-        </AddonCard>
-      )}
-      {variable(cls, "istio") && (
-        <AddonCard mib={cost("istio")} on={form.istio}>
-          <label className="check">
-            <input type="checkbox" checked={form.istio} onChange={(e) => set("istio", e.target.checked)} /> Install
-            Istio
-          </label>
-          <Info about="Istio">{istioHint}</Info>
-        </AddonCard>
-      )}
-      {offersMesh(form, cls) && (
-        <AddonCard mib={cost("clusterMesh")} on={form.clusterMesh}>
-          <MeshAddOn form={form} set={set} namespace={namespace} />
         </AddonCard>
       )}
       <AddonCard
@@ -693,18 +712,49 @@ function AddonCards({
   );
 }
 
-export function AddOnsStep(props: AddOnsProps): JSX.Element {
+// AdvancedAddons are the add-ons few clusters want.
+function AdvancedAddons({ step: { form, set, cls, namespace } }: { step: AddOnsProps }): JSX.Element | null {
+  const cost = (key: AddonKey): number => addonCostMiB(cls, [key]);
+  const istio = variable(cls, "istio") !== undefined;
+  const mesh = offersMesh(form, cls);
+  if (!istio && !mesh) {
+    return null;
+  }
+  return (
+    <AdvancedGroup>
+      <div className="addon-cards">
+        {variable(cls, "istio") && (
+          <AddonCard mib={cost("istio")} on={form.istio}>
+            <label className="check">
+              <input type="checkbox" checked={form.istio} onChange={(e) => set("istio", e.target.checked)} /> Install
+              Istio
+            </label>
+            <Info about="Istio">{istioHint}</Info>
+          </AddonCard>
+        )}
+        {offersMesh(form, cls) && (
+          <AddonCard mib={cost("clusterMesh")} on={form.clusterMesh}>
+            <MeshAddOn form={form} set={set} namespace={namespace} />
+          </AddonCard>
+        )}
+      </div>
+    </AdvancedGroup>
+  );
+}
+
+export function AddOnsStep(step: AddOnsProps): JSX.Element {
   return (
     <>
-      <AddonCards step={props} />
-      <AddonRoom form={props.form} cls={props.cls} />
+      <AddonCards step={step} />
+      <AdvancedAddons step={step} />
+      <AddonRoom form={step.form} cls={step.cls} />
     </>
   );
 }
 
 /** PoliciesStep holds what every node and workload of the cluster is held to: the proxy, hardening, pod security and upgrades. */
-export function PoliciesStep(props: AddOnsProps): JSX.Element {
-  const { form, set, cls, shown } = props;
+export function PoliciesStep(props: AddOnsProps & { advanced?: ReactNode }): JSX.Element {
+  const { form, set, cls, shown, advanced } = props;
   return (
     <>
       {variable(cls, "egressProxy") && (
@@ -718,38 +768,10 @@ export function PoliciesStep(props: AddOnsProps): JSX.Element {
       {variable(cls, "cis") && (
         <>
           <label className="check">
-            <input
-              type="checkbox"
-              checked={form.cis}
-              aria-describedby="cis-hint"
-              onChange={(e) => set("cis", e.target.checked)}
-            />{" "}
-            CIS hardening
+            <input type="checkbox" checked={form.cis} onChange={(e) => set("cis", e.target.checked)} /> CIS hardening
           </label>
           <Info about="CIS hardening">{cisInfo}</Info>
-          <p className="hint" id="cis-hint">
-            {cisHint}
-          </p>
         </>
-      )}
-      {(variable(cls, "podSecurity") !== undefined || variable(cls, "namespaceLabels") !== undefined) && (
-        <fieldset className="group">
-          <legend>Pod security</legend>
-          {variable(cls, "podSecurity") && (
-            <PodSecurityFields
-              value={form.podSecurity}
-              onChange={(p) => set("podSecurity", p)}
-              cis={form.cis && variable(cls, "cis") !== undefined}
-            />
-          )}
-          {variable(cls, "namespaceLabels") && (
-            <NamespaceLabelsField
-              value={form.namespaceLabels}
-              onChange={(v) => set("namespaceLabels", v)}
-              error={shown("namespaceLabels")}
-            />
-          )}
-        </fieldset>
       )}
       {variable(cls, "upgrades") && (
         <>
@@ -770,6 +792,25 @@ export function PoliciesStep(props: AddOnsProps): JSX.Element {
           )}
         </>
       )}
+      <AdvancedGroup problem={shown("namespaceLabels") !== undefined}>
+        <fieldset className="plain" aria-label="Pod security">
+          {variable(cls, "podSecurity") && (
+            <PodSecurityFields
+              value={form.podSecurity}
+              onChange={(p) => set("podSecurity", p)}
+              cis={form.cis && variable(cls, "cis") !== undefined}
+            />
+          )}
+          {variable(cls, "namespaceLabels") && (
+            <NamespaceLabelsField
+              value={form.namespaceLabels}
+              onChange={(v) => set("namespaceLabels", v)}
+              error={shown("namespaceLabels")}
+            />
+          )}
+        </fieldset>
+        {advanced}
+      </AdvancedGroup>
     </>
   );
 }

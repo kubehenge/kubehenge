@@ -28,6 +28,9 @@ set -eu
 
 work=$(readlink -f "${1:?usage: $0 <work directory> <test>}")
 test=${2:?usage: $0 <work directory> <test>}
+# Where the lanes that run on the runner leave the log scan they make before their teardown.
+KUBEHENGE_E2E_SCAN_DIR=${work}/scan-in-lane
+export KUBEHENGE_E2E_SCAN_DIR
 # lane_clear: no workload cluster and no VM of one is left, so the lane's next test has the runner's
 # memory to itself. The management cluster and the templates stay for it.
 lane_clear() {
@@ -87,6 +90,7 @@ case "${test}" in
     k3s-addons-a | k3s-addons-b | talos-addons-a | talos-addons-b | talos-addons-c) ;;
     rancher | cluster-mesh | node-image-refresh | autoscaler) ;;
     control-plane-ha | two-nodes) ;;
+    offline-templates) ;;
     *)
         echo "unknown test ${test}" >&2
         exit 2
@@ -181,6 +185,12 @@ if [ "${test%-addons-?}" = talos ]; then
         echo "pkg/provisioner/releasepins.txt pins no Talos release before ${talos_to}" >&2
         exit 1
     }
+fi
+
+# Every template line in a VM with no network device needs Proxmox VE alone, no management cluster.
+if [ "${test}" = offline-templates ]; then
+    [ "${built}" = true ] || make -s -C "${repo}" build
+    exec sh "${repo}/test/e2e/ci/offline.sh" "${work}"
 fi
 
 mkdir -p "${work}/mgmt"
@@ -308,11 +318,11 @@ if [ "${built}" != true ]; then
 fi
 
 # The management node's memory is the module's default, but where the test's name gives another.
-# kubeadm-addons-a and k3s-addons-b with Calico and rke2-addons-b with Cilium take 3584 MiB, as
+# kubeadm-addons-a, k3s-addons-b and talos-addons-a with Calico and rke2-addons-b with Cilium take 3584 MiB, as
 # with 4096 their guests outgrow 12 GiB (docs/testing.md). two-nodes takes it too: while its
 # machines move from the second node to the first, both nodes' guests run on this machine at once.
 case "${test}+${KUBEHENGE_E2E_CNI:-}" in
-    kubeadm-addons-a+calico | k3s-addons-b+calico | rke2-addons-b+cilium | two-nodes+*) : "${KUBEHENGE_E2E_MANAGEMENT_MEMORY:=3584}" ;;
+    kubeadm-addons-a+calico | k3s-addons-b+calico | talos-addons-a+calico | rke2-addons-b+cilium | two-nodes+*) : "${KUBEHENGE_E2E_MANAGEMENT_MEMORY:=3584}" ;;
     *) ;;
 esac
 if [ -n "${KUBEHENGE_E2E_MANAGEMENT_MEMORY:-}" ]; then
@@ -418,7 +428,7 @@ case "${test}" in
         docker cp "${work}/appliance-settings.json" "${pve}:/root/kubehenge/settings.json"
         docker cp "${work}/release.key" "${pve}:/root/kubehenge/release.key"
         appliance_status=0
-        docker exec -e KUBEHENGE_E2E_APPLIANCE_ID=900 -e KUBEHENGE_E2E_APPLIANCE_ADDRESS=172.20.99.40/24 \
+        docker exec -e KUBEHENGE_E2E_LOG_SCAN -e KUBEHENGE_E2E_APPLIANCE_ID=900 -e KUBEHENGE_E2E_APPLIANCE_ADDRESS=172.20.99.40/24 \
             -e KUBEHENGE_E2E_GATEWAY="${KUBEHENGE_E2E_GATEWAY}" -e KUBEHENGE_E2E_DNS="${KUBEHENGE_E2E_DNS}" \
             -e KUBEHENGE_E2E_STORAGE=local -e KUBEHENGE_E2E_S3_ADDRESS=172.20.99.1 \
             -e KUBEHENGE_E2E_RECREATE="${KUBEHENGE_E2E_RECREATE:-}" \
@@ -480,9 +490,11 @@ case "${test}" in
         docker cp "${work}/published/kubehenge_${published}_linux_amd64.tar.gz" "${pve}:/root/kubehenge/"
         docker cp "${repo}/dist/kubehenge_${next}_linux_amd64.tar.gz" "${pve}:/root/kubehenge/"
         docker cp "${work}/appliance-settings.json" "${pve}:/root/kubehenge/settings.json"
-        exec docker exec -e KUBEHENGE_E2E_APPLIANCE_ID=900 -e KUBEHENGE_E2E_APPLIANCE_ADDRESS=172.20.99.40/24 \
+        exec docker exec -e KUBEHENGE_E2E_LOG_SCAN -e KUBEHENGE_E2E_APPLIANCE_ID=900 -e KUBEHENGE_E2E_APPLIANCE_ADDRESS=172.20.99.40/24 \
             -e KUBEHENGE_E2E_GATEWAY="${KUBEHENGE_E2E_GATEWAY}" -e KUBEHENGE_E2E_DNS="${KUBEHENGE_E2E_DNS}" \
             -e KUBEHENGE_E2E_STORAGE=local -e KUBEHENGE_E2E_CONTROLLER_IMAGE="${TF_VAR_controller_image}" \
+            -e KUBEHENGE_E2E_NODE -e KUBEHENGE_E2E_BRIDGE -e KUBEHENGE_E2E_ADDRESS -e KUBEHENGE_E2E_ENDPOINT \
+            -e KUBEHENGE_E2E_ADDRESSES -e KUBEHENGE_E2E_PREFIX -e KUBEHENGE_E2E_FROM \
             "${pve}" sh /root/kubehenge/test/e2e/appliance-upgrade.sh /root/kubehenge/published-install.sh \
             "/root/kubehenge/kubehenge_${published}_linux_amd64.tar.gz" "/root/kubehenge/kubehenge_${next}_linux_amd64.tar.gz" \
             /root/kubehenge/settings.json
@@ -583,6 +595,22 @@ s.serve_forever()' "${work}/releases" 8944 "${mirror}/tls.crt" "${mirror}/tls.ke
             ;;
     esac
 fi
+
+# The lane of each distribution's lifecycle test applies its management cluster with the providers
+# held back, as an upgrade of a management cluster with a cluster running finds them, and the test
+# upgrades it once its cluster is reconciled (test/e2e/providers-behind.sh, workload-cluster.sh).
+# These lanes apply their own management cluster and share it with no other test.
+case "${test}" in
+    rke2 | rke2-machines | k3s | k3s-machines | kubeadm | talos)
+        # shellcheck source=../providers-behind.sh
+        . "${repo}/test/e2e/providers-behind.sh"
+        echo "== the management cluster applied with the providers held back: ${behind_names_lane}"
+        behind_lane
+        KUBEHENGE_E2E_MANAGEMENT_DIR="${work}/mgmt"
+        export KUBEHENGE_E2E_MANAGEMENT_DIR
+        ;;
+    *) ;;
+esac
 
 tofu -chdir="${work}/mgmt" init -input=false -lockfile=readonly > /dev/null
 # Proxmox VE can fail to start a download's task when another of its tasks ends at that moment. The

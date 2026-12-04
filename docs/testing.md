@@ -48,6 +48,8 @@ Every `tofu` the `Makefile` and the end-to-end tests run installs the module's p
 
 `make e2e-workload-cluster` also checks every class's VMs for the serving-port rules, with tcp/50000 on Talos alone.
 
+The lanes of each distribution's lifecycle test (`rke2-machines`, `k3s-machines`, `kubeadm` and `talos`, each of which applies a management cluster of its own and shares it with no other test) start that management cluster on the providers one release behind: Cluster API with the kubeadm providers, rke2, k3s and the in-cluster IPAM provider. Kubehenge's builds of capmox and the Add-on Provider for Helm stay at the tested set, as their fixes apply only there. Once the lane's cluster is reconciled, `workload-cluster.sh` checks every held-back provider is at its old version, applies the tested set to the management cluster while the cluster runs, and checks that each provider is at its new version, the ones its cluster uses and the ones scaled to zero alike, that each got there within 3 minutes of its manifests ConfigMap being stored, and that the cluster is reconciled again. The steps are "the management cluster runs the held-back providers", "the management cluster upgraded to the tested set with the cluster running" and "the cluster is reconciled after the management cluster's upgrade". The versions and digests held back are in `test/e2e/providers-behind.sh`, which `make e2e-management-cluster-upgrade` shares.
+
 `make e2e-control-plane-ha` runs its cluster behind the class's default firewall and a security group that lets in SSH. It checks that:
 
 - The runner reaches the API and a NodePort, and the kubelet's port is dropped for it.
@@ -122,6 +124,14 @@ Cluster API's Cluster and ClusterClass webhooks and ClusterClass controller run 
 6. Check the same VM IDs hold the same UUIDs and MAC addresses, with every node and Cluster API provider ready.
 7. Remove the management cluster and the appliance. Proxmox VE is left exactly as it was.
 
+### What every lane checks after its steps
+
+Each lane that makes a cluster ends with the shared checks of `test/e2e/interface-checks.sh`, read as a signed-in user from the interface's API. Each names what it expected and what it saw: the clusters' verdicts and conditions, Needs-attention, add-ons deployed, Health checks, Templates (node OS, line, used by, hardware), Administration (version, release check without error, management health), Backups and Activity. The workload lanes read the standalone interface, so they skip Templates and Administration. `test/unit/interface-checks.sh` proves each check fails on the fault it names.
+
+Right before it tears its clusters down, each lane (`test/e2e/log-scan.sh`) scans the logs of the clusters it holds (every pod's current and previous containers) and their Warning events, so a passing lane is scanned as fully as a failing one. `test/e2e/ci/scan.sh` then scans what the lane leaves, the appliance's journal and the node journals, and any clusters still up for errors, panics, restarts, OOM kills, failed probes and pods not Ready. A finding not in `test/e2e/log-allow.txt` (lane, component, pattern and a one-line reason) fails the lane when `KUBEHENGE_E2E_LOG_SCAN` is `fail`, as it is in `e2e-try.yml`. The whole scan is uploaded as `e2e-log-scan-<lane>`. `test/unit/log-scan.sh` tests it.
+
+The appliance upgrade test also creates an RKE2 cluster on the published release, upgrades the appliance, grows the cluster by a worker, and runs the checks. The website build asserts that `releases/index.json` verifies with the release key and names the newest release.
+
 ### The management grow test
 
 `make e2e-management-grow` takes these steps, in the nightly run only. Each node has 3584 MiB (`TF_VAR_node_memory_mb`), so three nodes are its peak, 3 x 3584 = 10752 MiB.
@@ -134,7 +144,7 @@ Cluster API's Cluster and ClusterClass webhooks and ClusterClass controller run 
 
 The workload and Rancher tests print each node's and namespace's memory and the CPU requested of what each node offers. They print it before the add-ons and with every add-on on. The workload test also prints the control plane's memory after each add-on.
 
-The classes' memory figures come from these prints. They cover the add-ons, what a CNI other than the class's own adds to a control plane and the nodes (`kubehenge.dev/addon-memory`, `kubehenge.dev/addon-control-plane-memory`, `kubehenge.dev/cni-control-plane-memory` and `kubehenge.dev/node-memory`, [clusters.md](clusters.md#machines)). The workload test gives its nodes the least the figures allow. A figure a new add-on or release outgrows is raised in `charts/kubehenge/templates`.
+The classes' memory figures come from these prints. They cover the add-ons, what a CNI other than the class's own adds to a control plane and the nodes (`kubehenge.dev/addon-memory`, `kubehenge.dev/addon-control-plane-memory`, `kubehenge.dev/cni-control-plane-memory`, `kubehenge.dev/cni-memory` (Calico's pods on a Talos worker) and `kubehenge.dev/node-memory`, [clusters.md](clusters.md#machines)). The workload test gives its nodes the least the figures allow. A figure a new add-on or release outgrows is raised in `charts/kubehenge/templates`.
 
 The CPU and requested memory figures are the requests of the pinned charts and distributions and move with them. They are `kubehenge.dev/addon-cpu`, `kubehenge.dev/node-cpu`, `kubehenge.dev/addon-memory-requests`, `kubehenge.dev/node-memory-requests` and `kubehenge.dev/cni-memory-requests`. A figure that falls behind shows in the requests the tests print. The test's worker then leaves a pod pending.
 
@@ -230,7 +240,7 @@ The CPU and requested memory figures are the requests of the pinned charts and d
 11. Then take certificates from an ACME server the test runs in the cluster (Pebble, with BIND answering for its challenges).
     - Over DNS-01 it uses the cluster's own DNS credential, an RFC 2136 TSIG key copied into the workload cluster. cert-manager checks its records at BIND alone.
     - The default certificate is issued again from the ACME server. Headlamp at a name it does not cover gets its own, while Grafana at a name it covers gets none.
-    - Over HTTP-01 it goes through the Gateway at names the test gives the virtual IP in the cluster's DNS and BIND. Nothing outside the cluster resolves them.
+    - Over HTTP-01 it goes through Traefik's Ingress at names the test gives the virtual IP in the cluster's DNS and BIND. Nothing outside the cluster resolves them.
     - The default certificate, its Secret, the DNS credential and the HTTPS listener are then gone. An Ingress with ingress-shim's default issuer and Headlamp are each served with their own.
 12. Switch certificates off. The issuer, the Cluster's `kubehenge.dev/certificates` annotation and cert-manager (once nothing needs it) are gone, with the cluster's CA kept.
 13. Switch GitOps on with Flux. It syncs a new commit of a private repository on a Git server inside the cluster, through the deploy key Kubehenge made.
@@ -292,7 +302,7 @@ The add-on parts leave out the steps that replace a machine. Those are RKE2's an
 
 ## Demo mode
 
-`kubehenge serve --demo` serves the real interface over sample clusters held in memory, at `http://127.0.0.1:8443`. It signs in an administrator, refuses every change and reaches no Proxmox VE host or cluster. Without `--tls-cert` it serves plain HTTP, on a loopback address only. Changes to the interface's certificate are the one thing it accepts, and keeps in memory.
+`kubehenge serve --demo` serves the real interface over sample clusters held in memory, at `http://127.0.0.1:8443`. It signs in an administrator, refuses every change and reaches no Proxmox VE host or cluster. Without `--tls-cert` it serves plain HTTP, on a loopback address only.
 
 ```sh
 make web && go run ./cmd/kubehenge serve --demo
@@ -305,7 +315,7 @@ The sample fleet is in `pkg/ui/demo-fleet.json`. Its ClusterClasses are the char
 
 `make ui-flows` runs the flow tests in `web/flows` against the demo, in CI's fast tier. Each spec follows one flow a user takes. A flow that changes something runs to its last click. The spec then checks the request the page sent and how the page shows the demo's refusal. It also fails on a console error or a failed request it did not expect.
 
-`FLOWS=flows/sign-in.flow.ts make ui-flows` runs one spec. A failed CI run uploads Playwright's report as `ui-flows-report`.
+`FLOWS=flows/sign-in.flow.ts make ui-flows` runs one spec. CI runs the tests in six shards, each on its own runner (`SHARD=1/6 make ui-flows` runs the first). A failed CI run uploads Playwright's report as `ui-flows-report`.
 
 ## End to end without a Proxmox VE host
 
@@ -333,7 +343,8 @@ CI runs the end-to-end tier with Proxmox VE in a container (`.github/workflows/e
   - the upgrade from the latest published appliance
   - `appliance+recreate-bucket`, which deletes every management VM and recreates the cluster from the bucket's snapshot
   - `appliance+recreate-volume`, which does the same from the backup volume
-  - the four lanes [behind TLS inspection and proxies](#behind-tls-inspection-and-proxies).
+  - the four lanes [behind TLS inspection and proxies](#behind-tls-inspection-and-proxies)
+  - `offline-templates`, which builds every RKE2, k3s and kubeadm template on each node OS, FIPS mode included, and fails if any VM had a network device while it baked or a template lacks its line, node OS, build or hardware in the listing. Name it in a dispatch's `tests` to run it alone. The other lanes' templates are built the same way (no network device), Talos's aside.
 - It runs kubeadm's test on IPv4 and IPv6 too, as `kubeadm+calico+dual-stack`.
 - It runs every part of each workload distribution's test once more on another CNI of its class and another node OS. The run drops CIS hardening every other night and rotates the combination.
 - In that rotation, RKE2's and k3s's nodes download their releases from GitHub (`+github-releases`). Every other lane serves them from the runner as a release mirror (`test/e2e/ci/releases.sh`).
@@ -463,7 +474,7 @@ Swap is no room for guests, since one read back from swap stalls until its own c
 
 Every node is at the least Kubehenge allows for what its test switches on. With GitOps the worker also holds the memory its Git server and test pods request, 208 MiB (`gitea_request_mib`, `gitops_agnhost_pods` and `agnhost_request_mib` in `common.sh`). A worker is sized for the larger of what its pods use and what they request. The management node has the module's default 4 GiB.
 
-A CNI other than the class's default grows the control plane ([clusters.md](clusters.md#machines)). Its pods that run once per cluster can grow the worker too, as Calico's grow `talos-addons-c`'s to 2720 MiB. The worker column is the default CNI's. The guests of each add-on part together, per CNI, in MiB:
+A CNI other than the class's default grows the control plane ([clusters.md](clusters.md#machines)). Its pods that run once per cluster can grow the worker too, as Calico's grow `talos-addons-c`'s to 3072 MiB, with the 520 MiB that its pods use on a Talos worker (`kubehenge.dev/cni-memory`). The worker column is the default CNI's. The guests of each add-on part together, per CNI, in MiB:
 
 | Test | Worker | Default CNI | Cilium | Calico |
 | --- | --- | --- | --- | --- |
@@ -476,13 +487,13 @@ A CNI other than the class's default grows the control plane ([clusters.md](clus
 | `rke2-addons-d` | 4096 | 12288 | 12288 | 12288 |
 | `k3s-addons-a` | 3392 | 11584 | 11584 | 11760 |
 | `k3s-addons-b` | 3320 | 11512 | 11832 | 12480 |
-| `talos-addons-a` | 3648 | 11840 | 11840 | 11840 |
-| `talos-addons-b` | 2368 | 10560 | 10560 | 10560 |
-| `talos-addons-c` | 2552 | 10744 | 10744 | 10912 |
+| `talos-addons-a` | 3648 | 11840 | 11840 | 12360 |
+| `talos-addons-b` | 2368 | 10560 | 10560 | 11080 |
+| `talos-addons-c` | 2552 | 10744 | 10744 | 11264 |
 
 #### Tests above 12 GiB
 
-`kubeadm-addons-a` and `k3s-addons-b` with Calico and `rke2-addons-b` with Cilium outgrow 12 GiB with that management node. They run one of 3584 MiB (`run.sh`), which brings them to 12176, 11968 and 11856 MiB. `two-nodes` runs one of 3584 MiB too, as both its nodes' guests run at once while its machines move between them. The guard's samples show what the management node uses in every run (below).
+`kubeadm-addons-a`, `k3s-addons-b` and `talos-addons-a` with Calico and `rke2-addons-b` with Cilium outgrow 12 GiB with that management node. They run one of 3584 MiB (`run.sh`), which brings them to 12176, 11968, 11848 and 11856 MiB. `two-nodes` runs one of 3584 MiB too, as both its nodes' guests run at once while its machines move between them. The guard's samples show what the management node uses in every run (below).
 
 These tests outgrow 12 GiB as well. Only the RKE2 ones read back from swap past the guard's line, 570 to 1220 MiB in a minute:
 

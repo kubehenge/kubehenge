@@ -1,29 +1,28 @@
 import type { JSX } from "react";
 
+import { api } from "./api";
 import { ApplianceUpgrades } from "./ApplianceUpgrades";
-import { Credentials } from "./Credentials";
-import { RequirePassphrase } from "./StatePassphrase";
+import { ExportBox } from "./ManagementRecovery";
 import type { SetupStatus } from "./types";
+import { ReadError, pollIdle, usePoll } from "./ui";
 
-/** AppliancePage is Administration's page of the appliance itself. */
-export function AppliancePage({
-  status,
-  running,
-  onChanged,
-}: {
-  status: SetupStatus;
-  running: boolean;
-  onChanged: () => void;
-}): JSX.Element {
+// ApplianceExport is the appliance's own backup: its state, saved in one file.
+function ApplianceExport(): JSX.Element | null {
+  const read = usePoll(api.managementBackups, pollIdle);
+  if (read.data?.settings === undefined) {
+    return read.error === undefined ? null : <ReadError read={read} />;
+  }
+  return <ExportBox backups={read.data} />;
+}
+
+/** AppliancePage is Administration's page of the appliance itself: its release and its export. */
+export function AppliancePage({ status }: { status: SetupStatus }): JSX.Element {
   return (
-    <>
-      <section className="panel columns">
-        <ApplianceUpgrades />
-        <Credentials running={running} />
-        <RequirePassphrase status={status} onChanged={onChanged} />
-      </section>
+    <section className="panel appliance-grid">
+      <ApplianceUpgrades />
+      <ApplianceExport />
       {status.proxmoxInsecure === true && (
-        <section className="panel">
+        <div className="box">
           <h3>Proxmox VE API</h3>
           <dl className="summary">
             <dt>Certificate check</dt>
@@ -33,8 +32,8 @@ export function AppliancePage({
           <p>
             <code>sh install.sh --upgrade --proxmox-ca &lt;file&gt;</code>
           </p>
-        </section>
+        </div>
       )}
-    </>
+    </section>
   );
 }

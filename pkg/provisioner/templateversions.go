@@ -78,6 +78,31 @@ func (p *TemplateVersions) Start(ctx context.Context) error {
 	}
 }
 
+// PublishOffered records at once the templates the interface offers new clusters (the kubeadm
+// versions, the node OSes of RKE2 and k3s, the Talos releases), so a template just built is offered
+// without waiting for the next look. It is made for a caller with its own Proxmox VE session and
+// leaves the rest of a look to the controller.
+func (p *TemplateVersions) PublishOffered(ctx context.Context) error {
+	seen, err := listPoolTemplates(ctx, p.Proxmox)
+	if err != nil {
+		return err
+	}
+	return p.offer(ctx, &seen)
+}
+
+func (p *TemplateVersions) offer(ctx context.Context, seen *poolTemplates) error {
+	kubeadm, err := encodeKubeadmVersions(seen.kubeadm)
+	if err != nil {
+		return err
+	}
+	return errors.Join(
+		p.annotate(ctx, "kubeadm", KubeadmVersionsAnnotation, kubeadm),
+		p.annotate(ctx, "rke2", NodeOSTemplatesAnnotation, joinNodeOSes(seen.nodeOSes[templates.RKE2])),
+		p.annotate(ctx, "k3s", NodeOSTemplatesAnnotation, joinNodeOSes(seen.nodeOSes[templates.K3s])),
+		p.annotate(ctx, "talos", TalosTemplatesAnnotation, strings.Join(seen.talos, ",")),
+	)
+}
+
 func (p *TemplateVersions) publish(ctx context.Context) error {
 	return errors.Join(p.publishTemplates(ctx), p.publishSnapshotStorages(ctx))
 }
@@ -98,10 +123,6 @@ func (p *TemplateVersions) publishSnapshotStorages(ctx context.Context) error {
 
 func (p *TemplateVersions) publishTemplates(ctx context.Context) error {
 	seen, err := listPoolTemplates(ctx, p.Proxmox)
-	if err != nil {
-		return err
-	}
-	kubeadm, err := encodeKubeadmVersions(seen.kubeadm)
 	if err != nil {
 		return err
 	}
@@ -131,18 +152,16 @@ func (p *TemplateVersions) publishTemplates(ctx context.Context) error {
 	}
 	err = errors.Join(
 		p.retryOlder(ctx, &seen),
+		p.healMissing(ctx, &seen),
 		p.annotate(ctx, "kubeadm", TemplatesDownAnnotation, down),
 		p.annotate(ctx, "rke2", TemplatesDownAnnotation, down),
 		p.annotate(ctx, "k3s", TemplatesDownAnnotation, down),
 		p.annotate(ctx, "talos", TemplatesDownAnnotation, down),
-		p.annotate(ctx, "kubeadm", KubeadmVersionsAnnotation, kubeadm),
-		p.annotate(ctx, "rke2", NodeOSTemplatesAnnotation, joinNodeOSes(seen.nodeOSes[templates.RKE2])),
-		p.annotate(ctx, "k3s", NodeOSTemplatesAnnotation, joinNodeOSes(seen.nodeOSes[templates.K3s])),
+		p.offer(ctx, &seen),
 		p.annotate(ctx, "kubeadm", TemplateStoragesAnnotation, storages),
 		p.annotate(ctx, "rke2", TemplateStoragesAnnotation, storages),
 		p.annotate(ctx, "k3s", TemplateStoragesAnnotation, storages),
 		p.annotate(ctx, "talos", TemplateStoragesAnnotation, storages),
-		p.annotate(ctx, "talos", TalosTemplatesAnnotation, strings.Join(seen.talos, ",")),
 		p.annotate(ctx, "kubeadm", NodeImageBuildsAnnotation, builds),
 		p.annotate(ctx, "rke2", NodeImageBuildsAnnotation, builds),
 		p.annotate(ctx, "k3s", NodeImageBuildsAnnotation, builds),

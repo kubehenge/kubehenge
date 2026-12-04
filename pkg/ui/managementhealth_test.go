@@ -14,6 +14,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
@@ -70,6 +71,7 @@ func TestManagementHealthListsNodesAndControllers(t *testing.T) {
 			{Namespace: "capi-system", Name: "capi-controller-manager", Ready: 1, Wanted: 1},
 			{Namespace: "capmox-system", Name: "capmox-controller-manager", Ready: 0, Wanted: 1},
 		},
+		Verdict: managementDegraded,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("health %+v, want %+v", got, want)
@@ -156,5 +158,28 @@ func TestManagementHealthSaysWhenTheClusterDoesNotAnswer(t *testing.T) {
 	got := readHealth(t, h, "admin@pve", http.StatusOK)
 	if got.Answers || got.Error != "listing the nodes: dial tcp 192.0.2.20:6443: connect: connection refused" {
 		t.Fatalf("health %+v, want the error and not answering", got)
+	}
+}
+
+func TestManagementVerdictIsDegradedByAnyShortfall(t *testing.T) {
+	t.Parallel()
+	up := []managementNode{{Name: "a", Ready: true}}
+	for name, tc := range map[string]struct {
+		v    managementHealthView
+		want string
+	}{
+		"not answering":  {managementHealthView{}, managementNotAnswering},
+		"healthy":        {managementHealthView{Answers: true, Nodes: up}, managementHealthy},
+		"all nodes down": {managementHealthView{Answers: true, Nodes: []managementNode{{Name: "a"}}}, managementDown},
+		"a node down":    {managementHealthView{Answers: true, Nodes: append([]managementNode{{Name: "b"}}, up...)}, managementDegraded},
+		"a controller":   {managementHealthView{Answers: true, Nodes: up, Controllers: []managementController{{Ready: 0, Wanted: 1}}}, managementDegraded},
+		"an etcd member": {managementHealthView{Answers: true, Nodes: up, Etcd: &etcdMembersView{Healthy: 2, Members: 3}}, managementDegraded},
+		"a token":        {managementHealthView{Answers: true, Nodes: up, Proxmox: &proxmoxReachView{OK: true, Tokens: []tokenProblemView{{Name: "t"}}}}, managementDegraded},
+		"a backup":       {managementHealthView{Answers: true, Nodes: up, Backups: &appliance.BackupSummary{Error: "unreachable"}}, managementDegraded},
+		"slow storage":   {managementHealthView{Answers: true, Nodes: up, SlowStorage: &slowStorageView{Share: 0.05}}, managementDegraded},
+	} {
+		if got := tc.v.verdictOf(); got != tc.want {
+			t.Errorf("%s: %s, want %s", name, got, tc.want)
+		}
 	}
 }

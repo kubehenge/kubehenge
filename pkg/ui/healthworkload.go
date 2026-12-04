@@ -333,13 +333,7 @@ func phaseProblem(p *corev1.Pod, statuses []corev1.ContainerStatus, v *podView, 
 		}
 		return now.Sub(v.Since) >= startupGrace
 	case corev1.PodFailed:
-		v.Severity, v.Reason, v.Message = severityWarning, cmp.Or(p.Status.Reason, "Failed"), p.Status.Message
-		for i := range statuses {
-			if t := statuses[i].State.Terminated; t != nil && t.FinishedAt.After(v.Since) {
-				v.Since = t.FinishedAt.Time
-			}
-		}
-		return true
+		return failedProblem(p, statuses, v)
 	case corev1.PodRunning:
 		ready := podCondition(p, corev1.PodReady)
 		if ready == nil || ready.Status == corev1.ConditionTrue || now.Sub(ready.LastTransitionTime.Time) < settling {
@@ -355,6 +349,23 @@ func phaseProblem(p *corev1.Pod, statuses []corev1.ContainerStatus, v *podView, 
 		return false
 	}
 	return false
+}
+
+// failedProblem fills in a failed pod. A pod the kubelet turned away to admit a critical one, a
+// critical pod it turned away when it found nothing to preempt, or a pod deleted that exited with an
+// error on its way out is replaced by its controller, so it is no news.
+func failedProblem(p *corev1.Pod, statuses []corev1.ContainerStatus, v *podView) bool {
+	replaced := p.Status.Reason == "Preempting" || p.Status.Reason == "UnexpectedAdmissionError" || !p.DeletionTimestamp.IsZero()
+	if replaced && metav1.GetControllerOf(p) != nil {
+		return false
+	}
+	v.Severity, v.Reason, v.Message = severityWarning, cmp.Or(p.Status.Reason, "Failed"), p.Status.Message
+	for i := range statuses {
+		if t := statuses[i].State.Terminated; t != nil && t.FinishedAt.After(v.Since) {
+			v.Since = t.FinishedAt.Time
+		}
+	}
+	return true
 }
 
 func podCondition(p *corev1.Pod, kind corev1.PodConditionType) *corev1.PodCondition {

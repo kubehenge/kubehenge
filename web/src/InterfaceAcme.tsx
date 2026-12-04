@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useId, useState, type JSX } from "react";
 
 import { api } from "./api";
+import { Submit } from "./blocked";
 import { Head } from "./NodeSettings";
 import type { ACMEProof, ACMERequest, ACMEView, InterfaceCertificateReplaced as Replaced } from "./types";
-import { dateTime, ErrorBox, Field, Status, errorMessage, filled, type Health } from "./ui";
+import { dateTime, Dialog, ErrorBox, Field, Status, errorMessage, filled, type Health } from "./ui";
 import { oneOf } from "./values";
 
 const letsEncrypt = "letsencrypt";
@@ -259,6 +260,8 @@ interface AcmeProps {
   waiting: boolean;
   running: boolean;
   locked: boolean;
+  /** Whether the certificate served now comes from ACME, which needs no question before a save. */
+  inUse: boolean;
   run: (call: () => Promise<Replaced>) => Promise<unknown>;
 }
 
@@ -266,10 +269,19 @@ interface AcmeProps {
  * Acme gets the certificate from Let's Encrypt or another ACME server, proved on port 443, port 80 or
  * by a DNS record, and orders it again on request.
  */
-export function Acme({ view, name, waiting, running, locked, run }: AcmeProps): JSX.Element {
+// offWhy says why the settings cannot be saved: the user's right, or a run that has not ended.
+const offWhy = (waiting: boolean, locked: boolean): string | undefined => {
+  if (locked) {
+    return "You cannot change it.";
+  }
+  return waiting ? "Wait for the running change to end." : undefined;
+};
+
+export function Acme({ view, name, waiting, running, locked, inUse, run }: AcmeProps): JSX.Element {
   const [f, setF] = useState<Form>(() => formOf(view));
   const [error, setError] = useState<string>();
   const [ordering, setOrdering] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const listId = useId();
   const providers = useProviders(f.proof === "dns-01");
   const edit = (over: Partial<Form>): void => setF((was) => ({ ...was, ...over }));
@@ -308,199 +320,246 @@ export function Acme({ view, name, waiting, running, locked, run }: AcmeProps): 
   const hmacSaved = view?.externalAccountBinding?.hmacKeySet === true && f.hmacKey === "";
 
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        void save();
-      }}
-    >
-      {view !== undefined && <AcmeState v={view} />}
-      <Field label="ACME server">
-        {(id) => (
-          <select
-            id={id}
-            value={f.server}
-            disabled={off}
-            onChange={(e) => {
-              setError(undefined);
-              edit({ server: e.target.value });
-            }}
-          >
-            <option value={letsEncrypt}>Let&apos;s Encrypt</option>
-            <option value={staging}>Let&apos;s Encrypt staging</option>
-            <option value={otherServer}>Other</option>
-          </select>
+    <>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (inUse) {
+            void save();
+          } else {
+            setConfirming(true);
+          }
+        }}
+      >
+        {view !== undefined && <AcmeState v={view} />}
+        <Field label="ACME server">
+          {(id) => (
+            <select
+              id={id}
+              value={f.server}
+              disabled={off}
+              onChange={(e) => {
+                setError(undefined);
+                edit({ server: e.target.value });
+              }}
+            >
+              <option value={letsEncrypt}>Let&apos;s Encrypt</option>
+              <option value={staging}>Let&apos;s Encrypt staging</option>
+              <option value={otherServer}>Other</option>
+            </select>
+          )}
+        </Field>
+        {f.server === otherServer && (
+          <>
+            <Field label="Directory URL" hint="https://ca.example.org/acme/directory">
+              {(id) => (
+                <input
+                  id={id}
+                  type="url"
+                  value={f.url}
+                  disabled={off}
+                  spellCheck={false}
+                  onChange={(e) => edit({ url: e.target.value })}
+                />
+              )}
+            </Field>
+            <Field
+              label="Server CA"
+              hint={caSaved ? "Saved, kept while empty" : "PEM, if the server's certificate is not publicly trusted"}
+            >
+              {(id) => (
+                <textarea
+                  id={id}
+                  rows={4}
+                  value={f.ca}
+                  disabled={off}
+                  spellCheck={false}
+                  onChange={(e) => edit({ ca: e.target.value })}
+                />
+              )}
+            </Field>
+            <Field label="Key ID" hint="Where the server asks for account binding">
+              {(id) => (
+                <input
+                  id={id}
+                  value={f.keyID}
+                  disabled={off}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(e) => edit({ keyID: e.target.value })}
+                />
+              )}
+            </Field>
+            <Field label="HMAC key" hint={hmacSaved ? "Saved, kept while empty" : "The HMAC key the server gave you"}>
+              {(id) => (
+                <input
+                  id={id}
+                  type="password"
+                  value={f.hmacKey}
+                  disabled={off}
+                  autoComplete="off"
+                  onChange={(e) => edit({ hmacKey: e.target.value })}
+                />
+              )}
+            </Field>
+          </>
         )}
-      </Field>
-      {f.server === otherServer && (
-        <>
-          <Field label="Directory URL" hint="https://ca.example.org/acme/directory">
-            {(id) => (
-              <input
-                id={id}
-                type="url"
-                value={f.url}
-                disabled={off}
-                spellCheck={false}
-                onChange={(e) => edit({ url: e.target.value })}
-              />
-            )}
-          </Field>
-          <Field
-            label="Server CA"
-            hint={caSaved ? "Saved, kept while empty" : "PEM, if the server's certificate is not publicly trusted"}
-          >
-            {(id) => (
-              <textarea
-                id={id}
-                rows={4}
-                value={f.ca}
-                disabled={off}
-                spellCheck={false}
-                onChange={(e) => edit({ ca: e.target.value })}
-              />
-            )}
-          </Field>
-          <Field label="Key ID" hint="Where the server asks for account binding">
-            {(id) => (
-              <input
-                id={id}
-                value={f.keyID}
-                disabled={off}
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(e) => edit({ keyID: e.target.value })}
-              />
-            )}
-          </Field>
-          <Field label="HMAC key" hint={hmacSaved ? "Saved, kept while empty" : "The HMAC key the server gave you"}>
-            {(id) => (
-              <input
-                id={id}
-                type="password"
-                value={f.hmacKey}
-                disabled={off}
-                autoComplete="off"
-                onChange={(e) => edit({ hmacKey: e.target.value })}
-              />
-            )}
-          </Field>
-        </>
-      )}
-      <Field label="Contact email">
-        {(id) => (
-          <input
-            id={id}
-            type="email"
-            value={f.email}
-            disabled={off}
-            autoComplete="email"
-            onChange={(e) => edit({ email: e.target.value })}
-          />
-        )}
-      </Field>
-      <Field label="Proof" hint={proofNote(f.server, f.proof, name)}>
-        {(id) => (
-          <select
-            id={id}
-            value={f.proof}
-            disabled={off}
-            onChange={(e) => {
-              if (oneOf(proofIds, e.target.value)) {
-                edit({ proof: e.target.value });
+        <Field label="Contact email">
+          {(id) => (
+            <input
+              id={id}
+              type="email"
+              value={f.email}
+              disabled={off}
+              autoComplete="email"
+              onChange={(e) => edit({ email: e.target.value })}
+            />
+          )}
+        </Field>
+        <Field label="Proof" hint={proofNote(f.server, f.proof, name)}>
+          {(id) => (
+            <select
+              id={id}
+              value={f.proof}
+              disabled={off}
+              onChange={(e) => {
+                if (oneOf(proofIds, e.target.value)) {
+                  edit({ proof: e.target.value });
+                }
+              }}
+            >
+              {proofs.map((p) => (
+                <option key={p.value} value={p.value}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        {f.proof === "dns-01" && (
+          <>
+            <Field
+              label="DNS provider"
+              hint={
+                providers.includes(provider) ? (
+                  <a
+                    href={`https://go-acme.github.io/lego/dns/${encodeURIComponent(provider)}/`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Its variables
+                  </a>
+                ) : undefined
               }
-            }}
-          >
-            {proofs.map((p) => (
-              <option key={p.value} value={p.value}>
-                {p.label}
-              </option>
-            ))}
-          </select>
+            >
+              {(id) => (
+                <input
+                  id={id}
+                  list={listId}
+                  value={f.provider}
+                  disabled={off}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(e) => edit({ provider: e.target.value })}
+                />
+              )}
+            </Field>
+            <datalist id={listId}>
+              {providers.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </datalist>
+            <Credentials
+              rows={f.credentials}
+              saved={view?.dnsProvider === provider ? view.dnsCredentialsSet : []}
+              disabled={off}
+              onChange={(credentials) => edit({ credentials })}
+            />
+            <Field label="DNS resolvers" hint="192.0.2.53:53, comma-separated">
+              {(id) => (
+                <input
+                  id={id}
+                  value={f.resolvers}
+                  disabled={off}
+                  spellCheck={false}
+                  onChange={(e) => edit({ resolvers: e.target.value })}
+                />
+              )}
+            </Field>
+          </>
         )}
-      </Field>
-      {f.proof === "dns-01" && (
+        <Field label="Profile" hint="Optional, such as shortlived">
+          {(id) => (
+            <input
+              id={id}
+              value={f.profile}
+              disabled={off}
+              spellCheck={false}
+              onChange={(e) => edit({ profile: e.target.value })}
+            />
+          )}
+        </Field>
+        <ErrorBox message={error} />
+        <div className="actions">
+          <Submit problem={offWhy(waiting, locked)}>{saveLabel}</Submit>
+          {view !== undefined && (
+            <button
+              type="button"
+              disabled={off}
+              onClick={() => {
+                void orderNow();
+              }}
+            >
+              {ordering ? "Ordering…" : "Order now"}
+            </button>
+          )}
+        </div>
+      </form>
+      <UseAcmeDialog
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        onConfirm={() => {
+          setConfirming(false);
+          void save();
+        }}
+      />
+    </>
+  );
+}
+
+// UseAcmeDialog asks before ACME replaces the certificate in use. It sits beside the form, as a form
+// does not nest in another.
+function UseAcmeDialog({
+  open,
+  onClose,
+  onConfirm,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}): JSX.Element | null {
+  if (!open) {
+    return null;
+  }
+  return (
+    <Dialog
+      title="Use ACME"
+      onClose={onClose}
+      onSubmit={onConfirm}
+      actions={
         <>
-          <Field
-            label="DNS provider"
-            hint={
-              providers.includes(provider) ? (
-                <a
-                  href={`https://go-acme.github.io/lego/dns/${encodeURIComponent(provider)}/`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Its variables
-                </a>
-              ) : undefined
-            }
-          >
-            {(id) => (
-              <input
-                id={id}
-                list={listId}
-                value={f.provider}
-                disabled={off}
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(e) => edit({ provider: e.target.value })}
-              />
-            )}
-          </Field>
-          <datalist id={listId}>
-            {providers.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </datalist>
-          <Credentials
-            rows={f.credentials}
-            saved={view?.dnsProvider === provider ? view.dnsCredentialsSet : []}
-            disabled={off}
-            onChange={(credentials) => edit({ credentials })}
-          />
-          <Field label="DNS resolvers" hint="192.0.2.53:53, comma-separated">
-            {(id) => (
-              <input
-                id={id}
-                value={f.resolvers}
-                disabled={off}
-                spellCheck={false}
-                onChange={(e) => edit({ resolvers: e.target.value })}
-              />
-            )}
-          </Field>
-        </>
-      )}
-      <Field label="Profile" hint="Optional, such as shortlived">
-        {(id) => (
-          <input
-            id={id}
-            value={f.profile}
-            disabled={off}
-            spellCheck={false}
-            onChange={(e) => edit({ profile: e.target.value })}
-          />
-        )}
-      </Field>
-      <ErrorBox message={error} />
-      <div className="actions">
-        <button type="submit" className="primary" disabled={off}>
-          {saveLabel}
-        </button>
-        {view !== undefined && (
-          <button
-            type="button"
-            disabled={off}
-            onClick={() => {
-              void orderNow();
-            }}
-          >
-            {ordering ? "Ordering…" : "Order now"}
+          <button type="button" onClick={onClose}>
+            Cancel
           </button>
-        )}
-      </div>
-    </form>
+          <button type="submit" className="primary">
+            Use ACME
+          </button>
+        </>
+      }
+    >
+      <p>Gets the certificate from the ACME server, which replaces the current one.</p>
+    </Dialog>
   );
 }

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -141,6 +142,13 @@ func TestTheAddressTakesNamesAndAddressesOnly(t *testing.T) {
 	}
 	if got := h.server.PublicAddress(); got != "https://moved.example.org:8006" || c.address.Load() == nil {
 		t.Errorf("a refusal changed the address to %s", got)
+	}
+	var said certificateRefusal
+	if err := json.Unmarshal(a.do("PUT", "/api/appliance/certificate/address", `{"name":"bank example"}`).Body.Bytes(), &said); err != nil {
+		t.Fatal(err)
+	}
+	if said.Error == "" || said.Error[0] < 'A' || said.Error[0] > 'Z' {
+		t.Errorf("the refusal %q does not start with a capital", said.Error)
 	}
 }
 

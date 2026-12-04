@@ -121,3 +121,36 @@ func TestKubeadmTemplateVersionsRecordedOnTheClass(t *testing.T) {
 		t.Errorf("RKE2's templates recorded as %q once gone", got)
 	}
 }
+
+func TestBuiltTemplateIsOfferedAtOnce(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var data any = []any{}
+		if r.URL.Path == "/api2/json/cluster/resources" {
+			data = []map[string]any{{"vmid": 9000, "type": "qemu", "node": "pve1", "template": 1, "tags": "build-202610010000;kubehenge;rke2-rocky-10"}}
+		} else if strings.HasPrefix(r.URL.Path, "/api2/json/nodes/pve1/qemu/") && strings.HasSuffix(r.URL.Path, "/config") {
+			data = map[string]any{"template": 1, "scsi0": "ceph:base-9000-disk-0,size=30G", "ide2": "none,media=cdrom"}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	}))
+	t.Cleanup(srv.Close)
+	scheme := runtime.NewScheme()
+	if err := clusterv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	rke2 := &clusterv1.ClusterClass{}
+	rke2.Namespace, rke2.Name = "kubehenge-system", ClassPrefix+"rke2"
+	kube := fake.NewClientBuilder().WithScheme(scheme).WithObjects(rke2).Build()
+	p := &TemplateVersions{Client: kube, ClassNamespace: "kubehenge-system", Proxmox: proxmox.NewClient(srv.URL + "/api2/json")}
+	ctx := context.Background()
+	if err := p.PublishOffered(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := &clusterv1.ClusterClass{}
+	if err := kube.Get(ctx, client.ObjectKeyFromObject(rke2), got); err != nil {
+		t.Fatal(err)
+	}
+	if v := got.Annotations[NodeOSTemplatesAnnotation]; v != "rocky-10" {
+		t.Errorf("offered %q, want rocky-10", v)
+	}
+}

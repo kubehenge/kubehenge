@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"sigs.k8s.io/yaml"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
@@ -40,7 +41,8 @@ const (
 // interface and ask it what its pages ask, so that its checks and refusals hold for both.
 type applianceOptions struct {
 	check appliance.ServiceCheck
-	json  bool
+	// output is --output: json or yaml for what the interface answers, empty for the table.
+	output string
 	// quiet is health's --quiet.
 	quiet bool
 }
@@ -62,7 +64,7 @@ Run it in the appliance. Every command except health reaches the interface as th
 "kubehenge login" signed in. The user's privileges and the interface's checks apply as on its pages.
 
 Sign in first, in the appliance with
-"kubehenge login https://127.0.0.1 --user root@pam --password-file <file>".`,
+"kubehenge login https://127.0.0.1 --user root@pam --password-file FILE".`,
 	}
 	cmd.AddCommand(o.healthCommand(), o.upgradesCommand(), o.upgradeCommand(), o.etcdBackupsCommand(), o.notificationsCommand(),
 		o.activityCommand(), o.takeOverCommand(), o.cancelCommand(), o.readyForRebootCommand(), o.exportCommand(), o.importCommand(),
@@ -79,8 +81,8 @@ func (o *applianceOptions) readyForRebootCommand() *cobra.Command {
 		Use:   "ready-for-reboot",
 		Short: "Exit 0 only when a Proxmox VE node may be rebooted",
 		Long: `Exit 0 only when every etcd member of the management cluster and of every workload cluster is
-healthy. With --node, the guests of that Proxmox VE node must also be able to go away without costing
-any etcd its quorum. Otherwise the first blocker is printed and the exit status is 1.
+healthy. It lists each Proxmox VE node and what it waits for, and the exit status is 1 while any must
+wait. With --node, only that node's guests must be able to go away without costing any etcd its quorum.
 
 Patch the nodes one at a time. Run it, reboot one node, wait for it to pass again, then do the next.`,
 		Args: noArgs,
@@ -91,18 +93,19 @@ Patch the nodes one at a time. Run it, reboot one node, wait for it to pass agai
 					path += "?node=" + url.QueryEscape(node)
 				}
 				var v struct {
-					Answer provisioner.RebootAnswer `json:"answer"`
+					Answer provisioner.RebootAnswer   `json:"answer"`
+					Nodes  []provisioner.RebootAnswer `json:"nodes"`
 				}
 				if _, err := s.call(ctx, http.MethodGet, path, nil, &v); err != nil {
 					return err
 				}
-				if !v.Answer.Ready {
-					return fmt.Errorf("%w: %s", errNotReadyForReboot, v.Answer.Blocker)
-				}
 				if node != "" {
+					if !v.Answer.Ready {
+						return fmt.Errorf("%w: %s", errNotReadyForReboot, v.Answer.Blocker)
+					}
 					return say(cmd, "Ready to reboot "+node)
 				}
-				return say(cmd, "Ready for a node reboot")
+				return printRebootNodes(cmd, v.Nodes, v.Answer)
 			})
 		},
 	}
@@ -110,9 +113,43 @@ Patch the nodes one at a time. Run it, reboot one node, wait for it to pass agai
 	return cmd
 }
 
-// jsonFlag adds --json to a command that prints what the interface answers.
-func (o *applianceOptions) jsonFlag(cmd *cobra.Command) {
-	cmd.Flags().BoolVar(&o.json, "json", false, "print the interface's answer as JSON")
+// printRebootNodes lists each node and what it waits for, and fails while any node, or the clusters'
+// etcd, must wait.
+func printRebootNodes(cmd *cobra.Command, nodes []provisioner.RebootAnswer, fleet provisioner.RebootAnswer) error {
+	var waiting []string
+	if len(nodes) > 0 {
+		t := table(cmd)
+		row(t, "NODE", "STATE", "DETAIL")
+		for _, n := range nodes {
+			state, detail := "Ready", n.Note
+			if !n.Ready {
+				state, detail = "Wait", n.Blocker
+				if n.Unknown {
+					// Nothing is known of a node that does not answer, which the interface says too.
+					state = "Unknown"
+				}
+				waiting = append(waiting, n.Node)
+			}
+			row(t, n.Node, state, cmp.Or(detail, "-"))
+		}
+		if err := flush(t); err != nil {
+			return err
+		}
+	}
+	switch {
+	case !fleet.Ready:
+		return fmt.Errorf("%w: %s", errNotReadyForReboot, fleet.Blocker)
+	case len(waiting) > 0:
+		return fmt.Errorf("%w: %s must wait", errNotReadyForReboot, joinList(waiting, "and"))
+	case len(nodes) == 0:
+		return say(cmd, "Ready for a node reboot")
+	}
+	return nil
+}
+
+// outputFlag adds --output to a command that prints what the interface answers.
+func (o *applianceOptions) outputFlag(cmd *cobra.Command) {
+	outputFlag(cmd.Flags(), &o.output, "print the interface's answer as json or yaml")
 }
 
 func (o *applianceOptions) healthCommand() *cobra.Command {
@@ -125,7 +162,7 @@ func (o *applianceOptions) healthCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&o.quiet, "quiet", false, "print nothing, for scripts: the exit status is the answer")
-	cmd.Flags().BoolVar(&o.json, "json", false, "print the verdict as one JSON object")
+	outputFlag(cmd.Flags(), &o.output, "print the verdict as json or yaml")
 	cmd.Flags().StringVar(&o.check.CertFile, "cert", appliance.InstallerCertificatePath, "certificate the interface must present")
 	cmd.Flags().StringVar(&o.check.StoredFile, "stored-cert", appliance.InterfaceCertificatePath, "certificate an administrator gave the interface, which it must present instead while the file reads cleanly")
 	cmd.Flags().StringVar(&o.check.Address, "address", "127.0.0.1:443", "where the interface listens")
@@ -173,7 +210,7 @@ func (o *applianceOptions) upgradesCommand() *cobra.Command {
 			})
 		},
 	}
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	return cmd
 }
 
@@ -203,7 +240,7 @@ func upgradeLines(st *appliance.UpdateStatus) [][2]string {
 
 func (o *applianceOptions) upgradeCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "upgrade <version>",
+		Use:   "upgrade VERSION",
 		Short: "Upgrade the appliance to a newer signed release",
 		Long: `Upgrade the appliance to a newer signed release. The interface restarts on the new release.
 If it does not come up, the updater puts the old release back. "kubehenge appliance upgrades" shows
@@ -236,7 +273,7 @@ func (o *applianceOptions) etcdBackupsCommand() *cobra.Command {
 			})
 		},
 	}
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	cmd.AddCommand(o.setUpBackupsCommand(), o.backupsOffCommand(), o.snapshotsCommand(), o.takeSnapshotCommand(), o.restoreEtcdCommand(),
 		o.recreateCommand(), o.recoverCommand(), o.dismissWarningCommand())
 	return cmd
@@ -357,15 +394,15 @@ appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE. The tar
 	f.StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
 	f.StringArrayVar(&req.SpecRecipients, "spec-recipient", nil, "an age public key (age1...) that every cluster spec's Secrets are also sealed to, repeatable")
 	_ = cmd.MarkFlagRequired("target")
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	return cmd
 }
 
 const passphraseFileUsage = "file holding the state passphrase, where the appliance requires one, else KUBEHENGE_PASSPHRASE holds it"
 
 func (o *applianceOptions) printBackupsAnswer(cmd *cobra.Command, raw []byte) error {
-	if o.json {
-		return printJSON(cmd, raw)
+	if o.output != "" {
+		return printAnswer(cmd, raw, o.output)
 	}
 	var v appliance.EtcdBackupStatus
 	if err := json.Unmarshal(raw, &v); err != nil {
@@ -418,7 +455,7 @@ func (o *applianceOptions) snapshotsCommand() *cobra.Command {
 			})
 		},
 	}
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	return cmd
 }
 
@@ -476,7 +513,7 @@ func (s *applianceSession) untilTaken(ctx context.Context, before *appliance.Etc
 
 func (o *applianceOptions) restoreEtcdCommand() *cobra.Command {
 	return o.snapshotRunCommand(&snapshotRun{
-		use:   "restore <snapshot>",
+		use:   "restore SNAPSHOT",
 		short: "Restore the management cluster's etcd from a snapshot, losing every change since",
 		long: `Restore the management cluster's etcd from a snapshot. It wipes etcd on every control-plane
 node and restores the snapshot. Every cluster and every change made since goes back to how it was
@@ -639,7 +676,7 @@ func (s *applianceSession) untilJobEnds(ctx context.Context, out io.Writer) erro
 		case appliance.StateSucceeded:
 			return nil
 		case appliance.StateFailed:
-			return errors.New(v.Job.Error)
+			return fmt.Errorf("%s\nTo report it, write the bundle with: kubehenge diagnose --management", v.Job.Error)
 		}
 		if err := pause(ctx); err != nil {
 			return fmt.Errorf("waiting for the run: %w", err)
@@ -670,14 +707,14 @@ func (*applianceOptions) signedIn(cmd *cobra.Command, do func(context.Context, *
 	return err
 }
 
-// get reads path into v, or prints the answer as it is with --json and returns errSkipPrint.
+// get reads path into v, or prints the answer as it is with --output and returns errSkipPrint.
 func (o *applianceOptions) get(ctx context.Context, cmd *cobra.Command, s *applianceSession, path string, v any) error {
 	raw, err := s.call(ctx, http.MethodGet, path, nil, v)
 	if err != nil {
 		return err
 	}
-	if o.json {
-		if err := printJSON(cmd, raw); err != nil {
+	if o.output != "" {
+		if err := printAnswer(cmd, raw, o.output); err != nil {
 			return err
 		}
 		return errSkipPrint
@@ -744,16 +781,27 @@ func say(cmd *cobra.Command, line string) error {
 	return nil
 }
 
-func printJSON(cmd *cobra.Command, raw []byte) error {
-	if _, err := cmd.OutOrStdout().Write(append(bytes.TrimSpace(raw), '\n')); err != nil {
+// printAnswer writes the interface's JSON answer as it is, or as YAML for --output yaml.
+func printAnswer(cmd *cobra.Command, raw []byte, format string) error {
+	out := append(bytes.TrimSpace(raw), '\n')
+	if format == outputYAML {
+		var err error
+		if out, err = yaml.JSONToYAML(raw); err != nil {
+			return fmt.Errorf("writing the answer as YAML: %w", err)
+		}
+	}
+	if _, err := cmd.OutOrStdout().Write(out); err != nil {
 		return fmt.Errorf("writing the answer: %w", err)
 	}
 	return nil
 }
 
+// none is what a setting that is not set shows as.
+const none = "None"
+
 func orNone(s string) string {
 	if s == "" {
-		return "None"
+		return none
 	}
 	return s
 }

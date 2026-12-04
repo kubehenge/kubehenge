@@ -1,13 +1,23 @@
-import { useEffect, useRef, useState, type JSX, type ReactNode, type RefObject } from "react";
+import { useEffect, useState, type JSX, type ReactNode, type RefObject } from "react";
 
 import { adminPath, adminViews } from "./admin-views";
-import { clusterActions, clusterPath, headlampURL, intentPath, views, type View } from "./cluster-paths";
-import { FleetRail, clusterLabel, ranked, useFleet } from "./fleet";
-import logo from "./logo.svg";
+import {
+  clusterActions,
+  clusterPath,
+  docsHome,
+  headlampURL,
+  intentPath,
+  isEdit,
+  views,
+  type Intent,
+  type View,
+} from "./cluster-paths";
+import { FleetRail, clusterLabel, ranked, useFleet, useNotAnswering } from "./fleet";
 import { Palette, ShortcutsDialog, useShortcuts, type Command, type Shortcut } from "./Palette";
-import { Link, navigate } from "./router";
+import { DockContext, navigate } from "./router";
 import { RunsPanel, hasRuns, useRuns } from "./Runs";
-import { setTheme, themes, useTheme, type Theme } from "./theme";
+import { setTheme, themes } from "./theme";
+import { TopBar } from "./TopBar";
 import type { Cluster } from "./types";
 
 /** The cluster whose page is open, and which of its views. */
@@ -20,10 +30,28 @@ export interface Here {
 // The views of a cluster's page, by the digit that opens each.
 const viewKeys = views.map((v, i) => ({ view: v, key: String(i + 1) }));
 
-// From this window width on the running work shows beside the page, unless folded away.
-const wide = "(min-width: 1280px)";
-// Below this width the account controls move into a menu (styles.css, the 900px media query).
-const narrowBar = 900;
+// The running work is a drawer over the page's right edge. Whether it is open is kept across reloads.
+const runsKey = "kubehenge-runs";
+
+function useRunsShown(): [boolean, () => void] {
+  const [shown, setShown] = useState(() => {
+    try {
+      return localStorage.getItem(runsKey) === "shown";
+    } catch {
+      return false;
+    }
+  });
+  const toggle = (): void => {
+    const next = !shown;
+    setShown(next);
+    try {
+      localStorage.setItem(runsKey, next ? "shown" : "folded");
+    } catch {
+      // A browser that keeps nothing still opens and folds the drawer.
+    }
+  };
+  return [shown, toggle];
+}
 
 // nextCluster is the cluster `by` places on from the open one in the rail's order. It goes round.
 function nextCluster(order: Cluster[], here: Here | undefined, by: number): Cluster | undefined {
@@ -43,14 +71,19 @@ interface Opens {
 
 function shortcutsFor(
   here: Here | undefined,
-  may: { canCreate: boolean | undefined; canManage: boolean },
+  may: { canCreate: boolean | undefined; canManage: boolean; down: string | undefined },
   open: Opens,
 ): Shortcut[] {
-  const { canCreate, canManage } = may;
+  const { canCreate, canManage, down } = may;
   return [
     { keys: "/", what: "Go to or run", run: open.palette },
     { keys: "g c", what: "Clusters", run: () => navigate("/") },
-    { keys: "g n", what: "New cluster", on: canCreate !== false, run: () => navigate("/clusters/new") },
+    {
+      keys: "g n",
+      what: "Create cluster",
+      on: canCreate !== false && down === undefined,
+      run: () => navigate("/clusters/new"),
+    },
     { keys: "g a", what: "Administration", on: canManage, run: () => navigate("/administration") },
     { keys: "[", what: "Previous cluster", run: () => open.step(-1) },
     { keys: "]", what: "Next cluster", run: () => open.step(1) },
@@ -69,17 +102,18 @@ function shortcutsFor(
   ];
 }
 
-function pageCommands(canCreate: boolean | undefined, canManage: boolean): Command[] {
+function pageCommands(canCreate: boolean | undefined, canManage: boolean, down: string | undefined): Command[] {
   const commands: Command[] = [
     { id: "clusters", label: "Clusters", kind: "Page", keys: "G C", run: () => navigate("/") },
   ];
   if (canCreate !== false) {
     commands.push({
       id: "new",
-      label: "New cluster",
+      label: "Create cluster",
       kind: "Action",
       keys: "G N",
-      words: "create",
+      words: "create new add",
+      blocked: down,
       run: () => navigate("/clusters/new"),
     });
   }
@@ -104,14 +138,33 @@ function pageCommands(canCreate: boolean | undefined, canManage: boolean): Comma
   return commands;
 }
 
+// The everyday words a user types for an action, which its label does not hold.
+const actionWords: Partial<Record<Intent, string>> = {
+  upgrade: "update",
+  scale: "resize grow shrink",
+  delete: "remove destroy",
+  kubeconfig: "credentials access",
+  ca: "certificate trust",
+  addPool: "worker node group",
+  backUp: "backup velero",
+  etcdSnapshot: "snapshot etcd",
+  restore: "backup recover",
+  review: "plan apply staged changes",
+};
+
 // actionCommands are what the user may start on a cluster, on its page.
-const actionCommands = (c: Cluster, id: string, shown: string): Command[] =>
-  clusterActions(c).map((a) => ({
-    id: `${id}-${a.intent}`,
-    label: `${shown}: ${a.label}`,
-    kind: "Action",
-    run: () => navigate(intentPath(c, a.intent)),
-  }));
+// Changing a setting is offered for the open cluster only, so that the other clusters' entries stay few.
+const actionCommands = (c: Cluster, label: { id: string; shown: string; settings?: boolean }): Command[] =>
+  clusterActions(c)
+    .filter((a) => label.settings === true || !isEdit(a.intent))
+    .map((a) => ({
+      id: `${label.id}-${a.intent}`,
+      label: `${label.shown}: ${a.label}`,
+      kind: "Action",
+      blocked: a.blocked?.why,
+      words: isEdit(a.intent) ? "settings options change" : (actionWords[a.intent] ?? ""),
+      run: () => navigate(intentPath(c, a.intent)),
+    }));
 
 // clusterCommands are the open cluster's views and actions first, then every cluster, then every
 // cluster's views and actions.
@@ -134,7 +187,9 @@ function clusterCommands(order: Cluster[], here: Here | undefined): Command[] {
     words: `${c.distribution} ${c.version}`,
     run: () => navigate(clusterPath(c.namespace, c.name)),
   }));
-  const everyView = order.flatMap((c) =>
+  // The open cluster's views and actions are listed first, once.
+  const others = order.filter((c) => c !== open);
+  const everyView = others.flatMap((c) =>
     views
       .filter((v) => v.path !== "")
       .map((v) => ({
@@ -144,9 +199,15 @@ function clusterCommands(order: Cluster[], here: Here | undefined): Command[] {
         run: () => navigate(clusterPath(c.namespace, c.name, v.path)),
       })),
   );
-  const hereActions = open === undefined ? [] : actionCommands(open, "here-do", shown(open));
-  const everyAction = order.flatMap((c) => actionCommands(c, `do-${c.namespace}/${c.name}`, shown(c)));
+  const hereActions =
+    open === undefined ? [] : actionCommands(open, { id: "here-do", shown: shown(open), settings: true });
+  const everyAction = others.flatMap((c) => actionCommands(c, { id: `do-${c.namespace}/${c.name}`, shown: shown(c) }));
   return [...hereViews, ...hereActions, ...clusters, ...everyView, ...everyAction];
+}
+
+// shellClass picks the shell's grid: the first-run page has no rail.
+function shellClass(settingUp: boolean): string {
+  return settingUp ? "shell shell-setup" : "shell";
 }
 
 /**
@@ -164,6 +225,7 @@ export function Console({
   path,
   here,
   demo,
+  banner,
   main,
   onSignOut,
   children,
@@ -178,25 +240,32 @@ export function Console({
   path: string;
   here: Here | undefined;
   demo: boolean;
+  /** The notice above the page, as wide as the page area. */
+  banner?: ReactNode;
   main: RefObject<HTMLElement | null>;
   onSignOut: () => void;
   children: ReactNode;
 }): JSX.Element {
   const fleet = useFleet();
+  const down = useNotAnswering();
   const runs = useRuns();
   // A failed runs read shows in the panel, with its retry, even with nothing else to list.
   const anyRuns = hasRuns(runs, fleet);
   const [palette, setPalette] = useState(false);
+  // The element the plan bar is placed in, under the page.
+  const [dock, setDock] = useState<HTMLElement | null>(null);
   const [keys, setKeys] = useState(false);
-  // undefined follows the window's width. true or false is the user's own choice.
-  const [runsShown, setRunsShown] = useState<boolean>();
+  // Under 900px the rail is a drawer. Going to a page puts it away.
+  const [railAt, setRailAt] = useState<string>();
+  const railOpen = railAt === path;
+  const [runsShown, toggleRuns] = useRunsShown();
   const order = fleet?.clusters === undefined ? [] : ranked(fleet.clusters, fleet.health).map((r) => r.cluster);
   const port = headlamp !== undefined && headlamp > 0 && !settingUp ? headlamp : undefined;
 
   const open: Opens = {
     palette: () => setPalette(true),
     keys: () => setKeys(true),
-    runs: () => setRunsShown((was) => !(was ?? window.matchMedia(wide).matches)),
+    runs: toggleRuns,
     step: (by) => {
       const next = nextCluster(order, here, by);
       if (next) {
@@ -204,11 +273,11 @@ export function Console({
       }
     },
   };
-  const shortcuts = shortcutsFor(here, { canCreate, canManage }, open);
+  const shortcuts = shortcutsFor(here, { canCreate, canManage, down }, open);
   useShortcuts(open.palette, settingUp ? [] : shortcuts);
 
   const commands: Command[] = [
-    ...pageCommands(canCreate, canManage),
+    ...pageCommands(canCreate, canManage, down),
     ...clusterCommands(order, here),
     ...(port === undefined
       ? []
@@ -226,201 +295,87 @@ export function Console({
       kind: "Action",
       run: () => setTheme(t.theme),
     })),
-    { id: "keys", label: "Keyboard shortcuts", kind: "Help", keys: "?", run: open.keys },
-    { id: "sign-out", label: "Sign out", kind: "Action", run: onSignOut },
+    ...(anyRuns && !settingUp
+      ? [{ id: "runs", label: runsShown ? "Hide runs" : "Show runs", kind: "Action", keys: "T R", run: open.runs }]
+      : []),
+    {
+      id: "docs",
+      label: "Open documentation",
+      kind: "Link",
+      words: "docs help guide manual",
+      run: () => {
+        window.open(docsHome, "_blank", "noopener");
+      },
+    },
+    { id: "keys", label: "Keyboard shortcuts", kind: "Help", keys: "?", words: "help keys", run: open.keys },
+    { id: "sign-out", label: "Sign out", kind: "Action", words: "logout log out", run: onSignOut },
   ];
 
-  const classes = ["shell"];
-  if (settingUp) {
-    classes.push("shell-setup");
-  }
-  const home = path === "/" || path === "/clusters";
-  if (home && !settingUp) {
-    classes.push("shell-home");
-  }
-  if (runsShown !== undefined) {
-    classes.push(runsShown ? "runs-shown" : "runs-folded");
-  }
-  return (
-    <div className={classes.join(" ")}>
-      <TopBar
-        user={user}
-        version={version}
-        newer={newer}
-        headlamp={port}
-        canManage={canManage}
-        settingUp={settingUp}
-        path={path}
-        demo={demo}
-        running={runs.filter((r) => r.group === "running").length}
-        anyRuns={anyRuns}
-        runsShown={runsShown}
-        open={open}
-        onSignOut={onSignOut}
-      />
-      {!settingUp && !home && (
-        <FleetRail current={here} canCreate={canCreate} onCreate={() => navigate("/clusters/new")} />
-      )}
-      <main className="content" ref={main} tabIndex={-1}>
-        {children}
-      </main>
-      {!settingUp && anyRuns && <RunsPanel runs={runs} onFold={() => setRunsShown(false)} />}
-      {palette && <Palette commands={commands} onClose={() => setPalette(false)} />}
-      {keys && <ShortcutsDialog shortcuts={shortcuts} onClose={() => setKeys(false)} />}
-    </div>
-  );
-}
-
-function TopBar({
-  user,
-  version,
-  newer,
-  headlamp,
-  canManage,
-  settingUp,
-  path,
-  demo,
-  running,
-  anyRuns,
-  runsShown,
-  open,
-  onSignOut,
-}: {
-  user: string;
-  version: string | undefined;
-  newer: string | undefined;
-  headlamp: number | undefined;
-  canManage: boolean;
-  settingUp: boolean;
-  path: string;
-  demo: boolean;
-  running: number;
-  anyRuns: boolean;
-  runsShown: boolean | undefined;
-  open: Opens;
-  onSignOut: () => void;
-}): JSX.Element {
-  const account = useRef<HTMLDivElement>(null);
-  // An account menu left open while the window widens would float over the bar it now sits in.
+  // The drawer closes on Esc and on a press outside it, as a menu does.
   useEffect(() => {
-    const close = (): void => {
-      const menu = account.current;
-      if (window.innerWidth >= narrowBar && menu !== null && "hidePopover" in menu) {
-        menu.hidePopover();
+    const close = (): void => setRailAt(undefined);
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") {
+        close();
       }
     };
-    window.addEventListener("resize", close);
-    return () => {
-      window.removeEventListener("resize", close);
+    const onPress = (e: PointerEvent): void => {
+      if (e.target instanceof Element && e.target.closest(".rail, .rail-toggle") === null) {
+        close();
+      }
     };
-  }, []);
+    if (railOpen) {
+      document.addEventListener("keydown", onKey);
+      document.addEventListener("pointerdown", onPress);
+    }
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPress);
+    };
+  }, [railOpen]);
+
+  const runsOpen = !settingUp && anyRuns && runsShown;
   return (
-    <header className="topbar">
-      <Link to="/" className="brand">
-        <img src={logo} alt="" />
-        <span className="brand-name">Kubehenge</span>
-        {demo && <span className="demo-mark">Demo</span>}
-      </Link>
-      {!settingUp && (
-        <>
-          <nav className="nav" aria-label="Pages">
-            <Link to="/" current={path === "/" || path === "/clusters" || path.startsWith("/clusters/")}>
-              Clusters
-            </Link>
-            {canManage && (
-              <Link to="/administration" current={path === "/administration" || path.startsWith("/administration/")}>
-                Administration
-              </Link>
-            )}
-          </nav>
-          <button type="button" className="go" onClick={() => open.palette()}>
-            <span>Go to or run…</span>
-            <kbd aria-hidden="true">Ctrl K</kbd>
-          </button>
-        </>
-      )}
-      <span className="spacer" />
-      {!settingUp && anyRuns && (
-        <button type="button" className="runs-toggle" aria-pressed={runsShown} onClick={() => open.runs()}>
-          <span className={`dot dot-${running > 0 ? "progress" : "idle"}`} aria-hidden="true" />{" "}
-          <span className="runs-word">Running</span> {running}
-        </button>
-      )}
-      <button type="button" className="account-toggle icon" popoverTarget="account" aria-label="Account">
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-        </svg>
-      </button>
-      {/* One set of controls: in the bar on wide screens, in a popover behind the button above on narrow ones. */}
-      <div id="account" ref={account} className="account" popover="auto">
-        {headlamp !== undefined && (
-          <a href={headlampURL(headlamp)} target="_blank" rel="noopener noreferrer">
-            Headlamp
-          </a>
-        )}
-        <ThemeButton />
-        {version !== undefined && (
-          <span className="version" title="Kubehenge version">
-            Version {version}
-          </span>
-        )}
-        {newer !== undefined && (
-          <Link to={adminPath("appliance")} className="version-new">
-            {newer} available
-          </Link>
-        )}
-        <span className="user">{user}</span>
-        <button type="button" onClick={onSignOut}>
-          Sign out
-        </button>
+    <DockContext value={dock}>
+      <div className={`${shellClass(settingUp)}${runsOpen ? " shell-runs" : ""}${railOpen ? " shell-rail" : ""}`}>
+        <a
+          className="skip-link"
+          href="#content"
+          onClick={(e) => {
+            e.preventDefault();
+            main.current?.focus();
+          }}
+        >
+          Skip to content
+        </a>
+        <TopBar
+          user={user}
+          version={version}
+          newer={newer}
+          headlamp={port}
+          settingUp={settingUp}
+          path={path}
+          demo={demo}
+          runs={runs}
+          canManage={canManage}
+          anyRuns={anyRuns}
+          runsShown={runsShown}
+          onPalette={() => open.palette()}
+          onRuns={() => open.runs()}
+          railOpen={railOpen}
+          onRail={() => setRailAt((at) => (at === path ? undefined : path))}
+          onSignOut={onSignOut}
+        />
+        {!settingUp && <FleetRail current={here} canCreate={canCreate} onCreate={() => navigate("/clusters/new")} />}
+        <main id="content" className="content" ref={main} tabIndex={-1}>
+          {banner}
+          <div className="frame">{children}</div>
+        </main>
+        {!settingUp && <div ref={setDock} className="dock" />}
+        {runsOpen && <RunsPanel runs={runs} onFold={toggleRuns} />}
+        {palette && <Palette commands={commands} onClose={() => setPalette(false)} />}
+        {keys && <ShortcutsDialog shortcuts={shortcuts} onClose={() => setKeys(false)} />}
       </div>
-    </header>
-  );
-}
-
-const themeIcons: Record<Theme, JSX.Element> = {
-  system: (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M8 2a6 6 0 0 1 0 12z" fill="currentColor" />
-    </svg>
-  ),
-  light: (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <circle cx="8" cy="8" r="3" fill="currentColor" />
-      <path
-        d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6 13 13M3 13l1.4-1.4M11.6 4.4 13 3"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  ),
-  dark: (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M13.5 10.2A6 6 0 0 1 5.8 2.5a6 6 0 1 0 7.7 7.7z" fill="currentColor" />
-    </svg>
-  ),
-};
-
-// ThemeButton goes round the themes: the system's, light, dark.
-function ThemeButton(): JSX.Element {
-  const theme = useTheme();
-  const at = themes.findIndex((t) => t.theme === theme);
-  const next = themes[(at + 1) % themes.length] ?? themes[0];
-  const label = `Theme: ${themes[at]?.label ?? "System"}`;
-  return (
-    <button
-      type="button"
-      className="theme-toggle"
-      aria-label={label}
-      title={label}
-      onClick={() => next && setTheme(next.theme)}
-    >
-      {themeIcons[theme]}
-      <span className="theme-label" aria-hidden="true">
-        {label}
-      </span>
-    </button>
+    </DockContext>
   );
 }

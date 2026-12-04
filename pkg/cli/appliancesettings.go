@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
-	"os"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
@@ -19,7 +22,7 @@ var (
 	errNoAppliance     = errors.New("this interface does not manage its management cluster")
 	errSetupNotAllowed = errors.New("the user may not change the management settings")
 	errNotSetUp        = errors.New("the management cluster is not set up yet")
-	errNothingToSet    = errors.New("give --site-ca-file, --time-zone or --vm-id-range")
+	errNothingToSet    = errors.New("give a setting to change: see kubehenge appliance settings set --help")
 )
 
 // settingsCommand shows and changes the management settings the interface's Setup and
@@ -27,7 +30,7 @@ var (
 func (o *applianceOptions) settingsCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "settings",
-		Short: "Show the site CA, time zone and VM ID range every cluster inherits",
+		Short: "Show every management setting the interface's All settings shows",
 		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
@@ -35,22 +38,97 @@ func (o *applianceOptions) settingsCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if o.json {
-					return printJSON(cmd, raw)
+				if o.output != "" {
+					return printAnswer(cmd, raw, o.output)
 				}
-				if err := say(cmd, "Site CA     "+siteCASummary(saved.SiteCA)); err != nil {
-					return err
-				}
-				if err := say(cmd, "Time zone   "+orNone(saved.TimeZone)); err != nil {
-					return err
-				}
-				return say(cmd, "VM ID range "+vmIDRangeSummary(saved.WorkloadVMIDRange))
+				return printSettings(cmd, saved)
 			})
 		},
 	}
-	o.jsonFlag(cmd)
-	cmd.AddCommand(o.settingsSetCommand())
+	o.outputFlag(cmd)
+	cmd.AddCommand(o.settingsSetCommand(), o.settingsGetCommand(), o.settingsApplyCommand())
 	return cmd
+}
+
+// printSettings lists the settings in the interface's groups, under its labels.
+func printSettings(cmd *cobra.Command, s *appliance.Settings) error {
+	list := func(v []string, none string) string {
+		if len(v) == 0 {
+			return none
+		}
+		return strings.Join(v, ", ")
+	}
+	on := func(b bool) string {
+		if b {
+			return "On"
+		}
+		return "Off"
+	}
+	onByDefault := func(b *bool) string { return on(b == nil || *b) }
+	mtu := "Bridge's"
+	if s.MTU > 0 {
+		mtu = strconv.Itoa(s.MTU)
+	}
+	proxy := none
+	if s.Proxy != nil {
+		proxy = s.Proxy.URL
+	}
+	oidc := make([]string, 0, len(s.ClusterOIDC))
+	for _, p := range s.ClusterOIDC {
+		oidc = append(oidc, p.IssuerURL)
+	}
+	targets := make([]string, 0, len(s.BackupTargets))
+	for _, t := range s.BackupTargets {
+		targets = append(targets, t.Name)
+	}
+	groups := []struct {
+		name string
+		rows [][2]string
+	}{
+		{"Placement", [][2]string{{"Time zone", orNone(s.TimeZone)}}},
+		{"Network", [][2]string{
+			{"MTU", mtu},
+			{"Search domains", list(s.SearchDomains, none)},
+			{"Time servers", list(s.TimeServers, "Talos's")},
+			{"Proxy", proxy},
+			{"Pod ranges", list(s.PodSubnets, "Automatic")},
+			{"Service ranges", list(s.ServiceSubnets, "Automatic")},
+		}},
+		{"Clusters", [][2]string{
+			{"Cluster storages", list(s.WorkloadDatastores, none)},
+			{"Cluster bridges", list(s.WorkloadBridges, none)},
+			{"VM ID range", vmIDRangeSummary(s.WorkloadVMIDRange)},
+			{"Registry mirrors", orNone(strings.Join(slices.Sorted(maps.Keys(s.RegistryMirrors)), ", "))},
+			{"Site CA", siteCASummary(s.SiteCA)},
+			{"Extra namespaces", list(s.ExtraClusterNamespaces, none)},
+		}},
+		{"Services", [][2]string{
+			{"Proxmox VE HA", on(s.ProxmoxHA)},
+			{"etcd restores", on(s.EtcdRestore)},
+			{"Headlamp sign-in", on(s.HeadlampSignIn)},
+			{"Headlamp actions", on(s.HeadlampActions)},
+			{"HA rule placements", on(s.OfferHARules)},
+			{"CSI plugin", on(s.ClusterDatastoreAllocate)},
+			{"HA rule labels", onByDefault(s.ClusterSysAudit)},
+			{"Nodes' boot logs", onByDefault(s.NodeBootLogs)},
+			{"kubectl changes", onByDefault(s.APIAuditLog)},
+			{"Identity providers", list(oidc, none)},
+			{"Backup targets", list(targets, none)},
+		}},
+	}
+	for _, g := range groups {
+		if err := say(cmd, g.name); err != nil {
+			return err
+		}
+		t := table(cmd)
+		for _, r := range g.rows {
+			row(t, "  "+r[0], r[1])
+		}
+		if err := flush(t); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func vmIDRangeSummary(r *provisioner.VMIDRange) string {
@@ -62,7 +140,7 @@ func vmIDRangeSummary(r *provisioner.VMIDRange) string {
 
 func siteCASummary(pem string) string {
 	if pem == "" {
-		return "None"
+		return none
 	}
 	return fmt.Sprintf("%d bytes of PEM", len(pem))
 }
@@ -70,9 +148,9 @@ func siteCASummary(pem string) string {
 // savedSettings reads the settings of the last apply as the interface shows them.
 func savedSettings(ctx context.Context, s *applianceSession) (*appliance.Settings, []byte, error) {
 	var view struct {
-		Appliance bool                `json:"appliance"`
-		Allowed   bool                `json:"allowed"`
-		Settings  *appliance.Settings `json:"settings"`
+		Appliance bool            `json:"appliance"`
+		Allowed   bool            `json:"allowed"`
+		Settings  json.RawMessage `json:"settings"`
 	}
 	if _, err := s.call(ctx, http.MethodGet, "/api/setup", nil, &view); err != nil {
 		return nil, nil, err
@@ -82,29 +160,27 @@ func savedSettings(ctx context.Context, s *applianceSession) (*appliance.Setting
 		return nil, nil, errNoAppliance
 	case !view.Allowed:
 		return nil, nil, errSetupNotAllowed
-	case view.Settings == nil:
+	case len(view.Settings) == 0 || string(view.Settings) == "null":
 		return nil, nil, errNotSetUp
 	}
-	settings, err := json.Marshal(view.Settings)
-	if err != nil {
+	var settings appliance.Settings
+	if err := json.Unmarshal(view.Settings, &settings); err != nil {
 		return nil, nil, fmt.Errorf("the interface's settings: %w", err)
 	}
-	return view.Settings, settings, nil
+	return &settings, view.Settings, nil
 }
 
 // settingsChange is what settings set changes in the saved settings. A setting it does not set keeps
 // its value.
 type settingsChange struct {
-	setCA, setZone, setRange bool
-	siteCA, zone             string
-	vmIDRange                *provisioner.VMIDRange
-	passphrase               string
+	edits      []func(*appliance.Settings)
+	passphrase string
 	// addRoots adds the roots a refusal names as presented by the hosts and lacking from the site CA,
 	// and applies again.
 	addRoots bool
 }
 
-// missingRootsError is a save the interface refused over roots the hosts presented and the site CA
+// missingRootsError is a save the interface refused over roots the Proxmox VE nodes presented and the site CA
 // lacks.
 type missingRootsError struct {
 	message string
@@ -129,15 +205,8 @@ func (c *settingsChange) apply(ctx context.Context, s *applianceSession) ([]appl
 	if err != nil {
 		return nil, err
 	}
-	if c.setCA {
-		// The interface derives the bundle from the pasted authority on every save.
-		settings.SiteCA, settings.SiteBundle = c.siteCA, ""
-	}
-	if c.setZone {
-		settings.TimeZone = c.zone
-	}
-	if c.setRange {
-		settings.WorkloadVMIDRange = c.vmIDRange
+	for _, edit := range c.edits {
+		edit(settings)
 	}
 	save := func() error {
 		_, saveErr := s.call(ctx, http.MethodPost, "/api/setup", map[string]any{"settings": settings, "passphrase": c.passphrase}, nil)
@@ -172,52 +241,149 @@ func (c *settingsChange) applyAndSay(ctx context.Context, cmd *cobra.Command, s 
 	return say(cmd, "Applying the settings")
 }
 
+// listFlags are the settings that are lists, by flag, each with its label and where it lives.
+var listFlags = []struct {
+	flag, usage string
+	field       func(*appliance.Settings) *[]string
+}{
+	{"search-domains", "search domains appended to names without dots", func(s *appliance.Settings) *[]string { return &s.SearchDomains }},
+	{"time-servers", "NTP servers the nodes keep their clocks with", func(s *appliance.Settings) *[]string { return &s.TimeServers }},
+	{"pod-ranges", "the management cluster's pod ranges", func(s *appliance.Settings) *[]string { return &s.PodSubnets }},
+	{"service-ranges", "the management cluster's service ranges", func(s *appliance.Settings) *[]string { return &s.ServiceSubnets }},
+	{"cluster-storages", "Proxmox VE storages clusters may use", func(s *appliance.Settings) *[]string { return &s.WorkloadDatastores }},
+	{"cluster-bridges", "bridges clusters may use", func(s *appliance.Settings) *[]string { return &s.WorkloadBridges }},
+	{"extra-namespaces", "more namespaces clusters are managed in", func(s *appliance.Settings) *[]string { return &s.ExtraClusterNamespaces }},
+}
+
+// onOffFlags are the settings that are on or off, by flag. The three that are on unless set are
+// pointers.
+var onOffFlags = []struct {
+	flag, usage string
+	field       func(*appliance.Settings) any
+}{
+	{"proxmox-ha", "keep control-plane VMs on separate nodes through Proxmox VE HA", func(s *appliance.Settings) any { return &s.ProxmoxHA }},
+	{"etcd-restore", "restore etcd through the VMs' guest agents", func(s *appliance.Settings) any { return &s.EtcdRestore }},
+	{"headlamp-sign-in", "sign those who may download an admin kubeconfig in to Headlamp as cluster-admin", func(s *appliance.Settings) any { return &s.HeadlampSignIn }},
+	{"headlamp-actions", "offer Headlamp's Helm app catalog and Prometheus charts", func(s *appliance.Settings) any { return &s.HeadlampActions }},
+	{"offer-ha-rules", "offer Proxmox VE's HA rules to those without Sys.Audit", func(s *appliance.Settings) any { return &s.OfferHARules }},
+	{"datastore-allocate", "let clusters choose the CSI plugin's newest release", func(s *appliance.Settings) any { return &s.ClusterDatastoreAllocate }},
+	{"cluster-sys-audit", "give clusters the HA group labels (on unless set)", func(s *appliance.Settings) any { return &s.ClusterSysAudit }},
+	{"node-boot-logs", "read nodes' boot logs through their guest agents (on unless set)", func(s *appliance.Settings) any { return &s.NodeBootLogs }},
+	{"api-audit-log", "log people's changes in the API server for the activity page (on unless set)", func(s *appliance.Settings) any { return &s.APIAuditLog }},
+}
+
+// settingsFlags are the values of settings set's flags.
+type settingsFlags struct {
+	caFile, zone, vmIDs string
+	mtu                 int
+	lists               [][]string
+	onOff               []bool
+}
+
+// edits are the changes the flags that were given make to the saved settings.
+func (v *settingsFlags) edits(f *pflag.FlagSet) ([]func(*appliance.Settings), error) {
+	edits, err := v.scalarEdits(f)
+	if err != nil {
+		return nil, err
+	}
+	for i, l := range listFlags {
+		if f.Changed(l.flag) {
+			edits = append(edits, func(s *appliance.Settings) { *l.field(s) = v.lists[i] })
+		}
+	}
+	for i, b := range onOffFlags {
+		if f.Changed(b.flag) {
+			edits = append(edits, func(s *appliance.Settings) {
+				switch p := b.field(s).(type) {
+				case *bool:
+					*p = v.onOff[i]
+				case **bool:
+					*p = &v.onOff[i]
+				}
+			})
+		}
+	}
+	return edits, nil
+}
+
+func (v *settingsFlags) scalarEdits(f *pflag.FlagSet) ([]func(*appliance.Settings), error) {
+	var edits []func(*appliance.Settings)
+	if f.Changed("site-ca-file") {
+		var pem string
+		if v.caFile != "" {
+			raw, err := readNamedFile(v.caFile)
+			if err != nil {
+				return nil, err
+			}
+			pem = string(raw)
+		}
+		// The interface derives the bundle from the pasted authority on every save.
+		edits = append(edits, func(s *appliance.Settings) { s.SiteCA, s.SiteBundle = pem, "" })
+	}
+	if f.Changed("time-zone") {
+		edits = append(edits, func(s *appliance.Settings) { s.TimeZone = v.zone })
+	}
+	if f.Changed("mtu") {
+		edits = append(edits, func(s *appliance.Settings) { s.MTU = v.mtu })
+	}
+	if f.Changed("vm-id-range") {
+		var r *provisioner.VMIDRange
+		if v.vmIDs != "" {
+			parsed, err := provisioner.ParseVMIDRange(v.vmIDs)
+			if err != nil {
+				return nil, fmt.Errorf("--vm-id-range: %w", err)
+			}
+			r = &parsed
+		}
+		edits = append(edits, func(s *appliance.Settings) { s.WorkloadVMIDRange = r })
+	}
+	return edits, nil
+}
+
 func (o *applianceOptions) settingsSetCommand() *cobra.Command {
-	var caFile, passphraseFile, zone, vmIDs string
+	var passphraseFile string
 	var addRoots bool
+	v := &settingsFlags{lists: make([][]string, len(listFlags)), onOff: make([]bool, len(onOffFlags))}
 	cmd := &cobra.Command{
 		Use:   "set",
-		Short: "Change the site CA, time zone or VM ID range and apply it to the management cluster",
-		Long: `Change the site CA, the site time zone or the site VM ID range and apply the settings to the
-management cluster, as Setup does. A setting left out keeps its value. --site-ca-file names a PEM file of
-certificates. An empty file, --time-zone "" or --vm-id-range "" clears that setting. --vm-id-range is
-start-end, both included, for the VMs of new clusters and the VM templates. The checks are Setup's. A new
-site CA replaces the nodes of the clusters that inherit it, a few at a time and inside their upgrade
-windows. Where the hosts present a root the site CA lacks, --add-missing-roots adds it, as Setup's
-buttons do. A passphrase the appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE.`,
+		Short: "Change management settings and apply them to the management cluster",
+		Long: `Change management settings and apply them to the management cluster, as Setup does. A setting left
+out keeps its value. --site-ca-file names a PEM file of certificates. An empty file, an empty value or
+--vm-id-range "" clears that setting. --vm-id-range is start-end, both included, for the VMs of new
+clusters and the VM templates. Lists are comma-separated, and an on-or-off setting is --name=false to
+switch it off. The nested settings, such as the identity providers, backup targets, mirrors and proxy, are
+changed with "settings get" and "settings apply". The checks are Setup's. A new site CA replaces the nodes of the clusters that inherit
+it, a few at a time and inside their upgrade windows. Where the Proxmox VE nodes present a root the site CA lacks,
+--add-missing-roots adds it, as Setup's buttons do. A passphrase the appliance requires comes from
+--passphrase-file or KUBEHENGE_PASSPHRASE.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			f := cmd.Flags()
-			change := settingsChange{setCA: f.Changed("site-ca-file"), setZone: f.Changed("time-zone"), setRange: f.Changed("vm-id-range"), zone: zone, addRoots: addRoots}
-			if !change.setCA && !change.setZone && !change.setRange {
-				return errNothingToSet
-			}
-			if change.setRange && vmIDs != "" {
-				r, err := provisioner.ParseVMIDRange(vmIDs)
-				if err != nil {
-					return fmt.Errorf("--vm-id-range: %w", err)
-				}
-				change.vmIDRange = &r
-			}
-			var err error
-			if change.passphrase, err = secretFrom(passphraseFile, "KUBEHENGE_PASSPHRASE"); err != nil {
+			edits, err := v.edits(cmd.Flags())
+			if err != nil {
 				return err
 			}
-			if change.setCA && caFile != "" {
-				raw, err := os.ReadFile(caFile) //nolint:gosec // the file the person running the command named
-				if err != nil {
-					return fmt.Errorf("reading %s: %w", caFile, err)
-				}
-				change.siteCA = string(raw)
+			if len(edits) == 0 {
+				return errNothingToSet
+			}
+			change := settingsChange{addRoots: addRoots, edits: edits}
+			if change.passphrase, err = secretFrom(passphraseFile, "KUBEHENGE_PASSPHRASE"); err != nil {
+				return err
 			}
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error { return change.applyAndSay(ctx, cmd, s) })
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&caFile, "site-ca-file", "", "file of PEM certificates every cluster, mirror, backup target and identity provider trusts, empty to clear")
-	f.StringVar(&zone, "time-zone", "", "IANA time zone schedules use unless they name their own, empty to clear")
-	f.StringVar(&vmIDs, "vm-id-range", "", "VM IDs of new clusters' VMs and the VM templates, as start-end, empty to clear")
+	f.StringVar(&v.caFile, "site-ca-file", "", "file of PEM certificates every cluster, mirror, backup target and identity provider trusts, empty to clear")
+	f.StringVar(&v.zone, "time-zone", "", "IANA time zone schedules use unless they name their own, empty to clear")
+	f.StringVar(&v.vmIDs, "vm-id-range", "", "VM IDs of new clusters' VMs and the VM templates, as start-end, empty to clear")
+	f.IntVar(&v.mtu, "mtu", 0, "MTU of the management VMs' network interface, 0 for the bridge's")
+	for i, l := range listFlags {
+		f.StringSliceVar(&v.lists[i], l.flag, nil, l.usage+", empty to clear")
+	}
+	for i, b := range onOffFlags {
+		f.BoolVar(&v.onOff[i], b.flag, false, b.usage)
+	}
 	f.StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
-	f.BoolVar(&addRoots, "add-missing-roots", false, "add the roots the hosts present that the site CA lacks, and apply again")
+	f.BoolVar(&addRoots, "add-missing-roots", false, "add the roots the Proxmox VE nodes present that the site CA lacks, and apply again")
 	return cmd
 }

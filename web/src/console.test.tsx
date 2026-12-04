@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -9,6 +9,12 @@ import { ranked, standing, upgradeHeldCondition } from "./fleet";
 import { score } from "./Palette";
 import { runView } from "./Runs";
 import type { Cluster, FleetHealth, RunInfo } from "./types";
+
+// The runs drawer starts folded. These tests read it, so they render with it open.
+const renderOpen = (): ReturnType<typeof render> => {
+  localStorage.setItem("kubehenge-runs", "shown");
+  return render(<App />);
+};
 
 const minutesAgo = (n: number): string => new Date(Date.now() - n * 60_000).toISOString();
 
@@ -213,7 +219,10 @@ describe("the fleet", () => {
       to: "/administration/templates",
       place: "Open templates",
     });
-    expect(runView(run("management-cluster"))).toStrictEqual({ to: "/administration", place: "Open Administration" });
+    expect(runView(run("management-cluster"))).toStrictEqual({
+      to: "/administration/management",
+      place: "Open Administration",
+    });
     expect(runView({ ...run("restore"), namespace: "default", cluster: "web" })).toStrictEqual({
       to: "/clusters/default/web/backups",
       place: "Open backups",
@@ -269,7 +278,7 @@ describe("the console", () => {
     window.history.replaceState(null, "", "/");
     const routes = serve();
     routes["GET /api/session"] = { body: { user: "alice@pve", csrf: "c1", version: "0.5.9" } };
-    render(<App />);
+    renderOpen();
     await expect(screen.findByText("Version 0.5.9")).resolves.toBeInTheDocument();
     expect(screen.queryByText(/available$/u)).not.toBeInTheDocument();
   });
@@ -282,40 +291,66 @@ describe("the console", () => {
     routes["GET /api/appliance/upgrades"] = {
       body: { version: "0.5.9", available: ["0.6.0", "0.6.1"], settings: { policy: "off", hour: 3, timeZone: "UTC" } },
     };
-    render(<App />);
+    renderOpen();
     const note = await screen.findByRole("link", { name: "0.6.1 available" });
-    expect(note).toHaveAttribute("href", "/administration/appliance");
+    expect(note).toHaveAttribute("href", "/administration");
     expect(screen.getByText("Version 0.5.9")).toBeInTheDocument();
   });
 
-  it("keeps the fleet rail off the home page, where the list is the fleet, and on every other", async () => {
+  it("shows the fleet rail on every page, the home page included, with a toggle for a narrow screen", async () => {
     window.history.replaceState(null, "", "/");
     serve();
-    render(<App />);
+    renderOpen();
     const main = within(await screen.findByRole("main"));
     await expect(main.findByRole("row", { name: /^web/u })).resolves.toBeInTheDocument();
-    expect(screen.queryByRole("navigation", { name: "Clusters" })).not.toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Clusters" })).toBeInTheDocument();
+    const toggle = screen.getByRole("button", { name: "Fleet" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
 
     window.history.pushState(null, "", "/clusters/default/web");
     window.dispatchEvent(new PopStateEvent("popstate"));
     await expect(screen.findByRole("navigation", { name: "Clusters" })).resolves.toBeInTheDocument();
   });
 
-  it("says in the rail that the fleet was not read, with a retry", async () => {
+  it("says in the rail, shortly, that the fleet was not read", async () => {
     window.history.replaceState(null, "", "/clusters/default/web");
     const routes = serve();
     routes["GET /api/clusters"] = { status: 502, body: { error: "the management cluster did not answer" } };
-    render(<App />);
+    renderOpen();
     const rail = within(await screen.findByRole("navigation", { name: "Clusters" }));
-    await expect(rail.findByRole("alert")).resolves.toHaveTextContent("The management cluster did not answer.");
-    expect(rail.getByRole("button", { name: "Try now" })).toBeInTheDocument();
+    await expect(rail.findByText("Not answering")).resolves.toHaveAttribute(
+      "title",
+      "the management cluster did not answer",
+    );
+    expect(rail.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("holds back creating a cluster, in the rail and the palette, while the management cluster does not answer", async () => {
+    window.history.replaceState(null, "", "/clusters/default/web");
+    const routes = serve();
+    routes["GET /api/clusters"] = { status: 502, body: { error: "the management cluster did not answer" } };
+    renderOpen();
+    const rail = within(await screen.findByRole("navigation", { name: "Clusters" }));
+    await rail.findByText("Not answering");
+    const add = rail.getByRole("button", { name: "Create cluster" });
+    expect(add).toHaveAttribute("aria-disabled", "true");
+    expect(add).toHaveAccessibleDescription("Management cluster not answering");
+    const user = userEvent.setup({ delay: null });
+    await user.keyboard("{Control>}k{/Control}");
+    const palette = screen.getByRole("dialog", { name: "Go to or run" });
+    await user.type(within(palette).getByRole("combobox"), "create");
+    const row = await within(palette).findByRole("option", { name: /Create cluster/u });
+    expect(row).toHaveAttribute("aria-disabled", "true");
+    expect(row).toHaveTextContent("Management cluster not answering");
   });
 
   it("greys the fleet out while reading it again fails, until a read succeeds", async () => {
     window.history.replaceState(null, "", "/clusters/default/web");
     const routes = serve();
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    render(<App />);
+    renderOpen();
     const rail = await screen.findByRole("navigation", { name: "Clusters" });
     await waitFor(() => expect(within(rail).getAllByRole("link")).toHaveLength(4));
     expect(rail).not.toHaveClass("rail-stale");
@@ -323,7 +358,7 @@ describe("the console", () => {
     routes["GET /api/clusters"] = { status: 502, body: { error: "the management cluster does not answer" } };
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     await waitFor(() => expect(rail).toHaveClass("rail-stale"));
-    expect(within(rail).getByText("Stale")).toHaveAttribute("title", "the management cluster does not answer");
+    expect(within(rail).getByText(/^Stale/u)).toHaveAttribute("title", "the management cluster does not answer");
     expect(within(rail).getAllByRole("link")).toHaveLength(4);
 
     routes["GET /api/clusters"] = { body: fleet };
@@ -336,7 +371,7 @@ describe("the console", () => {
     window.history.replaceState(null, "", "/clusters/default/web");
     const routes = serve();
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    render(<App />);
+    renderOpen();
     const rail = await screen.findByRole("navigation", { name: "Clusters" });
     await waitFor(() => expect(within(rail).getAllByRole("link")).toHaveLength(4));
 
@@ -355,7 +390,7 @@ describe("the console", () => {
     window.history.replaceState(null, "", "/clusters/default/web");
     const routes = serve();
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    render(<App />);
+    renderOpen();
     const rail = await screen.findByRole("navigation", { name: "Clusters" });
     await waitFor(() => expect(within(rail).getAllByRole("link")).toHaveLength(4));
 
@@ -381,7 +416,7 @@ describe("the console", () => {
     const routes = serve();
     routes["GET /api/clusters"] = { status: 502, body: { error: "the management cluster did not answer" } };
     const user = userEvent.setup({ delay: null });
-    render(<App />);
+    renderOpen();
     const main = within(await screen.findByRole("main"));
     await expect(main.findByText("The management cluster did not answer.")).resolves.toBeInTheDocument();
     expect(main.getByText(/^Trying again in \d+ s$/u)).toBeInTheDocument();
@@ -396,7 +431,7 @@ describe("the console", () => {
   it("lists the fleet by where each cluster stands, with why, and follows the running work", async () => {
     window.history.replaceState(null, "", "/clusters/default/web");
     serve();
-    render(<App />);
+    renderOpen();
     const rail = await screen.findByRole("navigation", { name: "Clusters" });
     await waitFor(() => expect(within(rail).getAllByRole("link")).toHaveLength(4));
     const needs = within(rail).getByRole("region", { name: "Needs you" });
@@ -447,7 +482,7 @@ describe("the console", () => {
         },
       ],
     };
-    render(<App />);
+    renderOpen();
     const runs = await screen.findByRole("complementary", { name: "Runs" });
     const running = await within(runs).findByRole("link", { name: /^web Scheduled backup/u });
     expect(running).toHaveAttribute("href", "/runs/backup/default/web/daily-1");
@@ -459,14 +494,14 @@ describe("the console", () => {
     expect(within(within(runs).getByRole("region", { name: "Runs done" })).getByRole("link")).toHaveTextContent(
       "dbTake etcd snapshot, 12m ago",
     );
-    expect(screen.getByRole("button", { name: "Running 3" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Running 3/u })).toBeInTheDocument();
     expect(within(runs).getByRole("button", { name: "Hide runs" })).toHaveAttribute("title", "Hide runs (T R)");
 
     const user = userEvent.setup({ delay: null });
     await user.click(failed);
     await expect(screen.findByRole("heading", { name: /^Upgrade appliance to 0\.3\.1/u })).resolves.toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Errorthe release's checksum does not match");
-    expect(screen.getByRole("link", { name: "Open upgrades" })).toHaveAttribute("href", "/administration/appliance");
+    expect(screen.getByRole("link", { name: "Open upgrades" })).toHaveAttribute("href", "/administration");
     // The run does not say which release it was for, so it cannot be started again.
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
@@ -486,13 +521,18 @@ describe("the console", () => {
           started: minutesAgo(9),
           finished: minutesAgo(8),
           error: "the bucket refused the upload: access denied",
+          steps: [
+            { name: "Snapshot volumes", state: "done" },
+            { name: "Upload", state: "failed" },
+          ],
         },
       ],
     };
     routes["POST /api/clusters/default/web/backups"] = { status: 403, body: { error: "backing up needs VM.Allocate" } };
     const user = userEvent.setup({ delay: null });
-    render(<App />);
+    renderOpen();
     const again = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.getByText("1 of 2 steps done. Try again starts over.")).toBeInTheDocument();
     await user.click(again);
     await expect(screen.findByText("Backing up needs VM.Allocate.")).resolves.toBeInTheDocument();
     expect(window.location.pathname).toBe("/runs/backup/default/web/manual-1");
@@ -533,7 +573,7 @@ describe("the console", () => {
       return { status: 201, body: { name: "daily-1-b", backup: "daily-1", phase: "New" } };
     };
     const user = userEvent.setup({ delay: null });
-    render(<App />);
+    renderOpen();
     await user.click(await screen.findByRole("button", { name: "Try again" }));
     await waitFor(() => expect(window.location.pathname).toBe("/clusters/default/web/backups"));
     expect(sent).toStrictEqual([choices]);
@@ -579,7 +619,7 @@ describe("the console", () => {
       return { status: 202 };
     };
     const user = userEvent.setup({ delay: null });
-    render(<App />);
+    renderOpen();
     await user.click(await screen.findByRole("button", { name: "Try again" }));
     await waitFor(() => expect(sent).toStrictEqual([choices]));
     expect(window.location.pathname).toBe("/runs/template");
@@ -608,7 +648,7 @@ describe("the console", () => {
       ],
     };
     const user = userEvent.setup({ delay: null });
-    render(<App />);
+    renderOpen();
     const again = await screen.findByRole("button", { name: "Try again" });
     const settings = { nodes: ["pve1"], namespaces: ["default"] };
     routes["GET /api/setup"] = { body: { settings } };
@@ -645,7 +685,7 @@ describe("the console", () => {
       body: { snapshots: [{ name: "mgmt-20261031.db.age", time: minutesAgo(60) }] },
     };
     const user = userEvent.setup({ delay: null });
-    render(<App />);
+    renderOpen();
     await user.click(await screen.findByRole("button", { name: "Try again" }));
     await expect(screen.findByText("Snapshot mgmt-20261030.db.age is no longer there.")).resolves.toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -671,7 +711,7 @@ describe("the console", () => {
       snapshot: "s1.db.age",
     };
     routes["GET /api/runs"] = { body: [failedRestore] };
-    render(<App />);
+    renderOpen();
     await expect(screen.findByRole("heading", { name: /^Restore etcd from s1/u })).resolves.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
@@ -709,7 +749,7 @@ describe("the console", () => {
       return { status: 202 };
     };
     const user = userEvent.setup({ delay: null });
-    render(<App />);
+    renderOpen();
     await user.click(await screen.findByRole("button", { name: "Try again" }));
     const dialog = await screen.findByRole("dialog", { name: /^Restore etcd from/u });
     const restore = within(dialog).getByRole("button", { name: "Restore" });
@@ -757,7 +797,7 @@ describe("the console", () => {
         event(2, "restore from s1.db.age: stopping etcd", "RestoreEtcd"),
       ],
     };
-    render(<App />);
+    renderOpen();
     const log = await screen.findByLabelText("Events");
     const text = log.textContent;
     expect(text).toMatch(
@@ -786,7 +826,7 @@ describe("the console", () => {
     routes["GET /api/clusters/default/web/restores/daily-1-a/log"] = {
       body: { lines: ['level=info msg="restoring shop"', 'level=error msg="widgets.example.org: no such kind"'] },
     };
-    const { unmount } = render(<App />);
+    const { unmount } = renderOpen();
     await expect(screen.findByRole("heading", { name: /^Restore from daily-1/u })).resolves.toBeInTheDocument();
     expect(screen.queryByLabelText("Log")).not.toBeInTheDocument();
     unmount();
@@ -794,7 +834,7 @@ describe("the console", () => {
     routes["GET /api/clusters"] = {
       body: [{ ...base, allowed: { change: true, kubeconfig: true } }, ...fleet.slice(1)],
     };
-    render(<App />);
+    renderOpen();
     await expect(screen.findByLabelText("Log")).resolves.toHaveTextContent(
       'level=info msg="restoring shop" level=error msg="widgets.example.org: no such kind"',
     );
@@ -825,7 +865,7 @@ describe("the console", () => {
       ],
     };
     const user = userEvent.setup({ delay: null });
-    render(<App />);
+    renderOpen();
     const runs = within(await screen.findByRole("complementary", { name: "Runs" }));
     const change = await runs.findByRole("link", { name: /^db Change/u });
     expect(change).toHaveTextContent(
@@ -850,7 +890,7 @@ describe("the console", () => {
     window.history.replaceState(null, "", "/");
     serve();
     const user = userEvent.setup({ delay: null });
-    render(<App />);
+    renderOpen();
     await waitFor(() => expect(names()).toStrictEqual(["edge", "ci", "db", "web"]));
 
     await user.click(screen.getByRole("button", { name: "Cluster" }));
@@ -865,10 +905,13 @@ describe("the console", () => {
     expect(names()).toStrictEqual(["db", "ci"]);
 
     await user.click(show.getByRole("button", { name: "All 4" }));
-    await user.type(screen.getByLabelText("Filter"), "dge");
+    await user.type(screen.getByLabelText("Name, state, host"), "upgrading");
+    expect(names()).toStrictEqual(["db"]);
+    await user.clear(screen.getByLabelText("Name, state, host"));
+    await user.type(screen.getByLabelText("Name, state, host"), "dge");
     expect(names()).toStrictEqual(["edge"]);
     expect(screen.getByText("1 of 4")).toBeInTheDocument();
-    await user.type(screen.getByLabelText("Filter"), "zz");
+    await user.type(screen.getByLabelText("Name, state, host"), "zz");
     expect(screen.getByText("No clusters match")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Clear filter" }));
     expect(names()).toHaveLength(4);
@@ -881,7 +924,7 @@ describe("the console", () => {
     const many = Array.from({ length: 250 }, (_, i) => ({ ...base, name: `c${String(i).padStart(3, "0")}` }));
     routes["GET /api/clusters"] = { body: many };
     const user = userEvent.setup({ delay: null });
-    render(<App />);
+    renderOpen();
     const table = await screen.findByRole("table");
     await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(101));
     await user.click(screen.getByRole("button", { name: "Show 100 more" }));
@@ -933,14 +976,14 @@ describe("the console", () => {
         },
       ],
     };
-    render(<App />);
+    renderOpen();
     const tabs = within(await screen.findByRole("navigation", { name: "web's views" }));
     await waitFor(() => expect(tabs.getByRole("link", { name: "Health" })).toHaveAccessibleDescription("2 to look at"));
     expect(tabs.getByRole("link", { name: "Machines" })).toHaveAccessibleDescription("1 failed");
     expect(tabs.getByRole("link", { name: "Summary" })).not.toHaveAttribute("aria-describedby");
-    // The key hint leads the name and the count ends the tab, so the two numbers never sit together.
+    // Only the count shows on a tab, so a shortcut key never reads as a second count.
     const health = tabs.getByRole("link", { name: "Health" });
-    expect(health.firstElementChild?.tagName).toBe("KBD");
+    expect(health.querySelector("kbd")).toBeNull();
     expect(health.lastElementChild).toHaveTextContent("2");
     expect(health.lastElementChild?.tagName).toBe("SPAN");
 
@@ -971,7 +1014,7 @@ describe("the console", () => {
       { severity: "error", section: "nodes", what: "Worker web-w-2 failed health check", machine: "web-w-2" },
     ]);
     const user = userEvent.setup({ delay: null });
-    const { unmount } = render(<App />);
+    const { unmount } = renderOpen();
     const strip = within(await screen.findByRole("region", { name: "Needs attention" }));
     expect(strip.queryByRole("link", { name: "Health" })).not.toBeInTheDocument();
     await user.click(strip.getByRole("link", { name: "Machine" }));
@@ -983,7 +1026,7 @@ describe("the console", () => {
 
     window.history.replaceState(null, "", "/clusters/default/web");
     routes["GET /api/fleet/health"] = found([{ severity: "error", section: "backups", what: "Last backup failed" }]);
-    render(<App />);
+    renderOpen();
     // The page shows the health the tab kept first, then this read's.
     await waitFor(() =>
       expect(
@@ -1009,7 +1052,7 @@ describe("the console", () => {
         },
       ],
     };
-    render(<App />);
+    renderOpen();
     const strip = within(await screen.findByRole("region", { name: "Needs attention" }));
     expect(strip.getByText("Unreachable")).toHaveClass("status-error");
     expect(strip.getByText("The API server does not answer.")).toBeInTheDocument();
@@ -1040,7 +1083,7 @@ describe("the console", () => {
       ],
     };
     const user = userEvent.setup({ delay: null });
-    render(<App />);
+    renderOpen();
     const runs = within(await screen.findByRole("complementary", { name: "Runs" }));
     const stalledRuns = within(await runs.findByRole("region", { name: "Runs stalled" }));
     await waitFor(() => expect(stalledRuns.getAllByRole("link")).toHaveLength(2));
@@ -1064,7 +1107,7 @@ describe("the console", () => {
         stalled: "web-w-3: no IP address",
       },
     };
-    render(<App />);
+    renderOpen();
     const failing = await screen.findByText("Controller error");
     expect(failing.closest(".error")).toHaveTextContent("creating the cluster's Proxmox VE objects: no space");
     const stuck = screen.getByText("Machines stuck for 20 minutes").closest(".warning");
@@ -1075,7 +1118,7 @@ describe("the console", () => {
     window.history.replaceState(null, "", "/");
     const routes = serve();
     routes["GET /api/clusters"] = { body: [base, { ...creating, stalled: "ci-cp-1: no IP address" }] };
-    render(<App />);
+    renderOpen();
     const runs = await screen.findByRole("complementary", { name: "Runs" });
     await waitFor(() =>
       expect(within(runs).getByRole("heading", { level: 2 })).toHaveTextContent("Runs 0 running, 1 stalled"),
@@ -1096,7 +1139,7 @@ describe("the console", () => {
         },
       ],
     };
-    render(<App />);
+    renderOpen();
     const rail = await screen.findByRole("navigation", { name: "Clusters" });
     await waitFor(() =>
       expect(within(within(rail).getByRole("region", { name: "Needs you" })).getAllByRole("link")).toHaveLength(2),
@@ -1122,7 +1165,7 @@ describe("the console", () => {
     routes["GET /api/clusters"] = {
       body: [{ ...base, controllerError: "Proxmox VE task UPID:pve1 failed: no space" }, rolling],
     };
-    render(<App />);
+    renderOpen();
     const main = await screen.findByRole("main");
     const web = await within(main).findByRole("row", { name: /^web/u });
     expect(within(web).getByText("Error")).toBeInTheDocument();
@@ -1136,7 +1179,7 @@ describe("the console", () => {
     window.history.replaceState(null, "", "/");
     serve();
     const user = userEvent.setup({ delay: null });
-    render(<App />);
+    renderOpen();
     await screen.findAllByRole("link", { name: /^db/u });
 
     await user.keyboard("{Control>}k{/Control}");
@@ -1155,7 +1198,7 @@ describe("the console", () => {
     window.history.replaceState(null, "", "/clusters/default/web");
     serve();
     const user = userEvent.setup({ delay: null });
-    render(<App />);
+    renderOpen();
     await screen.findAllByRole("link", { name: /^db/u });
 
     await user.keyboard("{Control>}k{/Control}");
@@ -1180,12 +1223,37 @@ describe("the console", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("lists each palette entry once, ranked by match, with the actions that are off shown with their reason", async () => {
+    window.history.replaceState(null, "", "/clusters/default/web");
+    const routes = serve();
+    const blocked = { scale: { why: "Template build under way", link: "/runs/template" } };
+    routes["GET /api/clusters"] = { body: fleet.map((c) => ({ ...c, blocked })) };
+    for (const c of fleet) {
+      routes[`GET /api/clusters/default/${c.name}`] = { body: { ...c, blocked } };
+    }
+    const user = userEvent.setup({ delay: null });
+    renderOpen();
+    await screen.findAllByRole("link", { name: /^db/u });
+
+    await user.keyboard("{Control>}k{/Control}");
+    const palette = screen.getByRole("dialog", { name: "Go to or run" });
+    await user.type(within(palette).getByRole("combobox"), "web");
+    const options = within(palette).getAllByRole("option");
+    const labels = options.map((o) => o.textContent);
+    expect(new Set(labels).size).toBe(labels.length);
+    const off = options.map((o) => o.getAttribute("aria-disabled") === "true");
+    expect(off).toContain(true);
+    // With a query the entries rank by match, so the open cluster's come first even when they are off.
+    expect(labels[0]).toMatch(/^web/u);
+    expect(within(palette).getAllByText("Template build under way").length).toBeGreaterThan(0);
+  });
+
   it("opens each of Administration's pages from the palette, for those who may set Kubehenge up", async () => {
     window.history.replaceState(null, "", "/");
     const routes = serve();
     routes["GET /api/setup"] = { body: { appliance: true, ready: true, allowed: true } };
     const user = userEvent.setup({ delay: null });
-    render(<App />);
+    renderOpen();
     await screen.findByRole("link", { name: "Administration" });
 
     await user.keyboard("{Control>}k{/Control}");
@@ -1201,7 +1269,7 @@ describe("the console", () => {
     window.history.replaceState(null, "", "/clusters/default/web");
     serve();
     const user = userEvent.setup({ delay: null });
-    render(<App />);
+    renderOpen();
     await screen.findByRole("heading", { name: /web/u });
     await waitFor(() =>
       expect(within(screen.getByRole("navigation", { name: "Clusters" })).getAllByRole("link")).toHaveLength(4),
@@ -1237,7 +1305,7 @@ describe("the console", () => {
     window.history.replaceState(null, "", "/clusters/default/web");
     serve();
     const user = userEvent.setup({ delay: null });
-    render(<App />);
+    renderOpen();
     await screen.findByRole("heading", { name: /web/u });
     await user.keyboard("c");
     expect(window.location.pathname).toBe("/clusters/default/web");

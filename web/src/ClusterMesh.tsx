@@ -1,8 +1,21 @@
 import { Fragment, useState, type JSX } from "react";
 
 import { api } from "./api";
+import { Submit } from "./blocked";
 import type { Cluster, MeshPeer } from "./types";
-import { Detail, Dialog, ErrorBox, Info, ReadError, Skeleton, filled, stageLabel, useChange, useOnce } from "./ui";
+import {
+  Detail,
+  Dialog,
+  ErrorBox,
+  Info,
+  ReadError,
+  Skeleton,
+  filled,
+  stageLabel,
+  useChange,
+  useInline,
+  useOnce,
+} from "./ui";
 import { flag, record, text, texts } from "./values";
 
 /** A cluster's clusterMesh variable. */
@@ -28,15 +41,19 @@ export function meshText(c: Cluster): string {
   if (!meshOf(c.variables["clusterMesh"]).enabled) {
     return "Off";
   }
-  const peers = c.mesh ?? [];
-  const linked = peers.filter((p) => !filled(p.refused)).map((p) => p.name);
-  const waiting = peers.filter((p) => filled(p.refused)).map((p) => p.name);
-  if (peers.length === 0) {
+  // The peers a change chose show before the controller has read them, so they stand beside those it has.
+  const chosen = meshOf(c.variables["clusterMesh"]).peers;
+  const standing = (c.mesh ?? []).filter((p) => chosen.length === 0 || chosen.includes(p.name));
+  const linked = standing.filter((p) => !filled(p.refused)).map((p) => p.name);
+  const waiting = standing.filter((p) => filled(p.refused)).map((p) => p.name);
+  const unread = chosen.filter((n) => !standing.some((p) => p.name === n));
+  if (standing.length === 0 && unread.length === 0) {
     return "On, no peers";
   }
   const parts = [
     ...(linked.length > 0 ? [`linked with ${linked.join(", ")}`] : []),
     ...(waiting.length > 0 ? [`waiting for ${waiting.join(", ")}`] : []),
+    ...(unread.length > 0 ? [`peers ${unread.join(", ")}`] : []),
   ];
   return `On, ${parts.join(", ")}`;
 }
@@ -93,7 +110,8 @@ export function MeshPeersField({
 
 export function ClusterMeshDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   const current = meshOf(c.variables["clusterMesh"]);
-  const [value, setValue] = useState(current);
+  const inline = useInline();
+  const [value, setValue] = useState(inline === null ? current : { ...current, enabled: inline.on });
   const { busy, error, send } = useChange(c, onClose);
   const peers = value.enabled ? value.peers.toSorted() : [];
   const changed =
@@ -110,21 +128,25 @@ export function ClusterMeshDialog({ cluster: c, onClose }: { cluster: Cluster; o
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed}>
+          <Submit busy={busy} unchanged={!changed}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={value.enabled}
-          onChange={(e) => setValue({ ...value, enabled: e.target.checked })}
-        />{" "}
-        Join a Cluster Mesh
-      </label>
-      <Info about="Cluster Mesh">{meshInfo}</Info>
+      {inline === null && (
+        <div className="check-row">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={value.enabled}
+              onChange={(e) => setValue({ ...value, enabled: e.target.checked })}
+            />{" "}
+            Join a Cluster Mesh
+          </label>
+          <Info about="Cluster Mesh">{meshInfo}</Info>
+        </div>
+      )}
       {value.enabled && (
         <MeshPeersField
           namespace={c.namespace}

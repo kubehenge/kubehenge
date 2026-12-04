@@ -29,6 +29,13 @@ describe("error references", () => {
     expect(box).toHaveTextContent("Reference: 0a1b2c");
   });
 
+  it("says a known cluster error in our words, the raw text under Detail", () => {
+    render(<ErrorBox message="etcdserver: request timed out" />);
+    const box = screen.getByRole("alert");
+    expect(box).toHaveTextContent("The cluster's database is slow to answer. Try again in a moment.");
+    expect(box).toHaveTextContent("Detail: etcdserver: request timed out");
+  });
+
   it("takes the id from the header when the body has none", async () => {
     render(<ErrorBox message={await failure({ error: "not found" }, { "X-Request-Id": "ffee01" })} />);
     expect(screen.getByRole("alert")).toHaveTextContent("Reference: ffee01");

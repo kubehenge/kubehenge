@@ -59,7 +59,7 @@ const signedIn = { "GET /api/session": () => ({ body: { user: "alice@pve", csrf:
 describe("the Scale dialog", () => {
   it("switches a pool to the autoscaler", async () => {
     window.history.replaceState(null, "", "/clusters/default/web");
-    const nodes: PveNode[] = [{ node: "pve1", online: true, memory: 60 * gib, maxMemory: 64 * gib }];
+    const nodes: PveNode[] = [{ node: "pve1", online: true, memory: 4 * gib, maxMemory: 64 * gib }];
     const calls = fakeServer({
       ...signedIn,
       "GET /api/clusters/default/web": { body: web },
@@ -74,12 +74,10 @@ describe("the Scale dialog", () => {
     const most = within(dialog).getByLabelText("Most workers");
     expect(most).toHaveValue(4);
     expect(most).toHaveAccessibleDescription("Node addresses leave room for 6");
-    // Two more workers of 8 GiB, and the node has 4 GiB free.
-    await within(dialog).findByText(/^2 more workers need 16\.0 GiB, the nodes have/u);
     await user.clear(most);
     await user.type(most, "7");
     expect(most).toHaveAccessibleDescription(/Needs 9 node addresses, but there are 8/u);
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.clear(most);
     await user.type(most, "4");
     const fewest = within(dialog).getByLabelText("Fewest workers");
@@ -112,7 +110,52 @@ describe("the Scale dialog", () => {
     await user.type(workers, "4");
     // Eight addresses, a control plane and four workers leave three. Two more workers of 8 GiB need 16 GiB of 4 free.
     await expect(dialog.findByText("3 spare")).resolves.toHaveClass("status-ok");
-    expect(dialog.getByText(/^Needs 16\.0 GiB/u)).toHaveClass("status-warning");
+    expect(dialog.getByText(/^Needs 16\.0 GiB/u)).toHaveClass("status-error");
+  });
+
+  it("lists no workers left as a risk that Apply needs accepted", async () => {
+    window.history.replaceState(null, "", "/clusters/default/web");
+    fakeServer({
+      ...signedIn,
+      "GET /api/clusters/default/web": { body: web },
+      "GET /api/proxmox/nodes": { body: [{ node: "pve1", online: true }] },
+      // The plan is the cluster as the change leaves it.
+      "PATCH /api/clusters/default/web": { body: { ...web, workerPools: [{ ...fixedPool, replicas: 0 }] } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Scale" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Scale web" }));
+    const workers = dialog.getByLabelText("Workers");
+    await user.clear(workers);
+    await user.type(workers, "0");
+    await expect(dialog.findByText("None left")).resolves.toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Add to plan" }));
+    await user.click(await screen.findByRole("button", { name: "Review plan" }));
+    const review = within(screen.getByRole("dialog", { name: "Review plan" }));
+    await expect(review.findByText("None left")).resolves.toBeInTheDocument();
+    expect(review.getByRole("button", { name: "Apply" })).toBeDisabled();
+    await user.click(review.getByLabelText("Accept the risks"));
+    expect(review.getByRole("button", { name: "Apply" })).toBeEnabled();
+  });
+
+  it("warns when an autoscaled pool may need more memory than is free", async () => {
+    window.history.replaceState(null, "", "/clusters/default/web");
+    const nodes: PveNode[] = [{ node: "pve1", online: true, memory: 60 * gib, maxMemory: 64 * gib }];
+    fakeServer({
+      ...signedIn,
+      "GET /api/clusters/default/web": { body: web },
+      "GET /api/proxmox/nodes": { body: nodes },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Scale" }));
+    const dialog = screen.getByRole("dialog", { name: "Scale web" });
+    await user.selectOptions(within(dialog).getByLabelText("Scaling"), "autoscaled");
+    // Two more workers of 8 GiB, and the node has 4 GiB free.
+    await expect(
+      within(dialog).findByText(/^2 more workers need 16\.0 GiB, the nodes have/u),
+    ).resolves.toBeInTheDocument();
   });
 
   it("switches it off at the workers it runs", async () => {
@@ -227,7 +270,8 @@ describe("the autoscaler's options", () => {
     const dialog = screen.getByRole("dialog", { name: "Edit autoscaler" });
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("GET /api/classes"));
     expect(within(dialog).queryByRole("option", { name: "Cluster's control planes" })).not.toBeInTheDocument();
-    expect(within(dialog).getByRole("option", { name: "Management cluster (recommended)" })).toBeInTheDocument();
+    // One place to run it is no choice to show.
+    expect(within(dialog).queryByLabelText("Runs")).not.toBeInTheDocument();
   });
 
   it("keeps the placement in the cluster for a cluster already there", async () => {
@@ -263,11 +307,11 @@ describe("the autoscaler's options", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await expect(screen.findByRole("row", { name: /Autoscaler/u })).resolves.toHaveTextContent(
-      "In the management cluster, 1 pool, scales down after 10 min",
+      "Management cluster, 1 pool, down after 10 min",
     );
     await user.click(screen.getByRole("button", { name: "Edit the autoscaler" }));
     const dialog = screen.getByRole("dialog", { name: "Edit autoscaler" });
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     const runs = within(dialog).getByLabelText("Runs");
     await expect(
       within(dialog).findByRole("option", { name: "Cluster's control planes" }),
@@ -276,7 +320,7 @@ describe("the autoscaler's options", () => {
     expect(runs).toHaveAccessibleDescription("Its token reads the machines of the namespace's clusters");
     const unneeded = within(dialog).getByLabelText("Unneeded for (minutes)");
     await user.clear(unneeded);
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.type(unneeded, "5");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
     await applyStaged(user);

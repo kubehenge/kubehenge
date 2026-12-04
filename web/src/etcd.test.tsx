@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
 import { when } from "./backup-runs";
-import { scheduleText, volumeName, volumeTarget } from "./Backups";
+import { scheduleText, volumeTarget } from "./Backups";
 import {
   etcdFieldsOf,
   etcdProblems,
@@ -13,22 +13,9 @@ import {
   restoreProblem,
   withEtcdTarget,
 } from "./EtcdSnapshots";
-import { applyStaged, fakeServer } from "./fake-server";
-import type { Cluster, ClusterClass, ClusterEtcdSnapshots, EtcdRestorePlan } from "./types";
+import { fakeServer } from "./fake-server";
+import type { Cluster, ClusterEtcdSnapshots, EtcdRestorePlan } from "./types";
 import { browserZone } from "./ui";
-
-const targets = JSON.stringify([
-  { name: "store", endpoint: "https://s3.example.org:8333", bucket: "backups" },
-  { name: "aws", bucket: "aws-backups", region: "eu-central-2" },
-]);
-
-const rke2: ClusterClass = {
-  name: "kubehenge-rke2",
-  distribution: "rke2",
-  versionFormat: { pattern: String.raw`^v1\.\d+\.\d+\+rke2r\d+$` },
-  annotations: { "kubehenge.dev/backup-targets": targets },
-  variables: [{ name: "etcdSnapshots", required: false, schema: { type: "object" } }],
-};
 
 const cluster: Cluster = {
   namespace: "clusters",
@@ -169,50 +156,6 @@ describe("etcd snapshot settings", () => {
     expect(etcdSnapshotsVariable({ ...volume, target: "store" }).target).toBe("store");
   });
 
-  it.each([
-    {
-      from: "store",
-      to: volumeName,
-      etcdSnapshots: { enabled: true, target: "store" },
-      shown: /^store:/u,
-      pick: volumeTarget,
-      sent: { enabled: true, keep: 14, schedule: "0 */12 * * *", timeZone: "UTC" },
-    },
-    {
-      from: volumeName,
-      to: "store",
-      etcdSnapshots: { enabled: true },
-      shown: volumeName,
-      pick: "store",
-      sent: { enabled: true, keep: 14, schedule: "0 */12 * * *", target: "store", timeZone: "UTC" },
-    },
-  ])("move from $from to $to in a cluster's options", async ({ etcdSnapshots, shown, pick, sent }) => {
-    window.history.replaceState(null, "", "/clusters/clusters/web/options");
-    const calls = fakeServer({
-      ...signedIn,
-      "GET /api/clusters/clusters/web": { body: { ...cluster, variables: { ...cluster.variables, etcdSnapshots } } },
-      "GET /api/classes": { body: [rke2] },
-      "GET /api/clusters/clusters/web/credentials/backup": {
-        body: { purpose: "backup", set: true, canChange: true },
-      },
-      "PATCH /api/clusters/clusters/web": { body: snapshotting },
-    });
-    const user = userEvent.setup({ delay: null });
-    render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Edit etcd snapshots" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit etcd snapshots" });
-    const target = within(dialog).getByLabelText("Target");
-    // The class's targets load once the dialog opens.
-    await within(target).findByRole("option", { name: /^store:/u });
-    expect(target).toHaveDisplayValue(shown);
-    await user.selectOptions(target, pick);
-    await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await applyStaged(user);
-    const body = calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body;
-    expect(body).toHaveProperty("variables.etcdSnapshots", sent);
-  });
-
   it("allow a restore only from a snapshot of the cluster's distribution and Kubernetes minor", () => {
     const c: Cluster = snapshotting;
     expect(restoreProblem(c, snapshot)).toBeUndefined();
@@ -220,36 +163,6 @@ describe("etcd snapshot settings", () => {
       "Snapshot is of Kubernetes 1.35, not 1.36",
     );
     expect(restoreProblem(c, { ...snapshot, distribution: "k3s" })).toBe("Snapshot is of k3s, not RKE2");
-  });
-
-  it("are switched on in a cluster's options", async () => {
-    window.history.replaceState(null, "", "/clusters/clusters/web/options");
-    const calls = fakeServer({
-      ...signedIn,
-      "GET /api/clusters/clusters/web": { body: cluster },
-      "GET /api/classes": { body: [rke2] },
-      "GET /api/clusters/clusters/web/credentials/backup": { body: { purpose: "backup", set: true, canChange: true } },
-      "PATCH /api/clusters/clusters/web": { body: snapshotting },
-    });
-    const user = userEvent.setup({ delay: null });
-    render(<App />);
-
-    await user.click(await screen.findByRole("button", { name: "Edit etcd snapshots" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit etcd snapshots" });
-    await user.click(within(dialog).getByLabelText("Take etcd snapshots"));
-    // The first target offered is chosen until the user picks another.
-    expect(within(dialog).getByLabelText("Target")).toHaveValue("store");
-    await user.selectOptions(within(dialog).getByLabelText("Target"), "aws");
-    await user.selectOptions(within(dialog).getByLabelText("Target"), "store");
-    expect(within(dialog).getByLabelText("Schedule")).toHaveValue("0 */12 * * *");
-    await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await applyStaged(user);
-    expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
-      variables: {
-        etcdSnapshots: { enabled: true, target: "store", schedule: "0 */12 * * *", timeZone: browserZone(), keep: 14 },
-      },
-    });
   });
 
   it("start in the browser's time zone once, and keep the zone a cluster saved", () => {
@@ -268,84 +181,6 @@ describe("etcd snapshot settings", () => {
     expect(etcdProblems(fields, offered, { backups: "aws" })).toStrictEqual({ target: "Use the backups' target" });
     expect(etcdProblems(fields, offered, { backups: "store" })).toStrictEqual({});
     expect(etcdProblems(fields, offered, {})).toStrictEqual({});
-  });
-
-  it("offer RKE2's and k3s's own upload, saying what it grants, and drop it with the snapshots", async () => {
-    expect(etcdSnapshotsText({ enabled: true, target: "store", distributionUpload: true }, "k3s")).toBe(
-      "Every 12 hours from 00:00 (UTC), keeps 14, to store, plus k3s's own",
-    );
-    window.history.replaceState(null, "", "/clusters/clusters/web/options");
-    let now = snapshotting;
-    const calls = fakeServer({
-      ...signedIn,
-      "GET /api/clusters/clusters/web": () => ({ body: now }),
-      "GET /api/classes": { body: [rke2] },
-      "GET /api/clusters/clusters/web/credentials/backup": { body: { purpose: "backup", set: true, canChange: true } },
-      "PATCH /api/clusters/clusters/web": () => {
-        now = uploading;
-        return { body: now };
-      },
-    });
-    const user = userEvent.setup({ delay: null });
-    render(<App />);
-
-    await user.click(await screen.findByRole("button", { name: "Edit etcd snapshots" }));
-    let dialog = screen.getByRole("dialog", { name: "Edit etcd snapshots" });
-    const upload = within(dialog).getByLabelText("Also take RKE2 snapshots");
-    expect(upload).not.toBeChecked();
-    expect(upload).toHaveAccessibleDescription("Cluster admins can read the cluster's own access key");
-    await user.click(within(dialog).getByRole("button", { name: "About RKE2 snapshots" }));
-    expect(within(dialog).getByText(/RKE2 snapshots are unencrypted, restored by hand/u)).toBeVisible();
-    await user.click(upload);
-    await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await applyStaged(user);
-    expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
-      variables: {
-        etcdSnapshots: {
-          enabled: true,
-          target: "store",
-          schedule: "0 */6 * * *",
-          timeZone: "UTC",
-          keep: 10,
-          distributionUpload: true,
-        },
-      },
-    });
-
-    await expect(screen.findByText(/, plus RKE2's own$/u)).resolves.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Edit etcd snapshots" }));
-    dialog = screen.getByRole("dialog", { name: "Edit etcd snapshots" });
-    expect(within(dialog).getByLabelText("Also take RKE2 snapshots")).toBeChecked();
-    await user.click(within(dialog).getByLabelText("Take etcd snapshots"));
-    await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await applyStaged(user);
-    expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
-      variables: {
-        etcdSnapshots: { enabled: false, target: "store", schedule: "0 */6 * * *", timeZone: "UTC", keep: 10 },
-      },
-    });
-  });
-
-  it("offer no upload of its own on kubeadm", async () => {
-    window.history.replaceState(null, "", "/clusters/clusters/web/options");
-    const kubeadm: ClusterClass = { ...rke2, name: "kubehenge-kubeadm", distribution: "kubeadm" };
-    fakeServer({
-      ...signedIn,
-      "GET /api/clusters/clusters/web": {
-        body: { ...snapshotting, class: "kubehenge-kubeadm", distribution: "kubeadm", version: "v1.36.5" },
-      },
-      "GET /api/classes": { body: [kubeadm] },
-      "GET /api/clusters/clusters/web/credentials/backup": { body: { purpose: "backup", set: true, canChange: true } },
-    });
-    const user = userEvent.setup({ delay: null });
-    render(<App />);
-
-    await user.click(await screen.findByRole("button", { name: "Edit etcd snapshots" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit etcd snapshots" });
-    expect(within(dialog).getByLabelText("Snapshots to keep")).toBeInTheDocument();
-    expect(within(dialog).queryByLabelText(/^Also take/u)).not.toBeInTheDocument();
   });
 });
 
@@ -511,7 +346,7 @@ describe("a cluster's etcd snapshots", () => {
     expect(screen.getByText("Reaching etcd: etcdserver: no leader.")).toBeInTheDocument();
   });
 
-  it("offer to be set up where they are off", async () => {
+  it("say they are set up at creation where they are off", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web/backups");
     fakeServer({
       ...base,
@@ -530,6 +365,6 @@ describe("a cluster's etcd snapshots", () => {
     });
     render(<App />);
     await expect(screen.findByText("etcd snapshots are off")).resolves.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Set up snapshots…" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Set up snapshots…" })).not.toBeInTheDocument();
   });
 });

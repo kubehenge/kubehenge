@@ -327,7 +327,7 @@ func fillNode(v *nodeView, n *corev1.Node, sums podSums) {
 		if t.Key == controlPlaneTaint || strings.HasPrefix(t.Key, "node.kubernetes.io/") {
 			continue
 		}
-		v.Taints = append(v.Taints, t.Key+":"+string(t.Effect))
+		v.Taints = append(v.Taints, taintText(t))
 	}
 	v.CPU = &resourceUse{Requested: sums.cpu, Allocatable: n.Status.Allocatable.Cpu().MilliValue()}
 	v.Memory = &resourceUse{Requested: sums.memory, Allocatable: n.Status.Allocatable.Memory().Value()}

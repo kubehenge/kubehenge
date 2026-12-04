@@ -2,10 +2,12 @@ import { useState, type JSX } from "react";
 
 import { adminPath } from "./admin-views";
 import { api } from "./api";
+import { blockOf, GateButton, Reason, reasonOf, Submit } from "./blocked";
 import { SameHostWarning } from "./ManagementHealth";
-import { BackupWarning, ExportBox, RecoverDialog, RecreateDialog } from "./ManagementRecovery";
+import { BackupWarning, RecoverDialog, RecreateDialog } from "./ManagementRecovery";
 import { Link } from "./router";
-import type { EtcdSnapshot, ManagementBackups as Backups, ManagementBackupSettings } from "./types";
+import { SharedBackupKey } from "./SharedBackupKey";
+import type { Blocked, EtcdSnapshot, ManagementBackups as Backups, ManagementBackupSettings } from "./types";
 import {
   dateTime,
   Choice,
@@ -17,6 +19,7 @@ import {
   age,
   bytes,
   errorMessage,
+  minPassphrase,
   passphraseMissing,
   passphraseShort,
   pollIdle,
@@ -26,11 +29,45 @@ import {
   typedNumber,
   usePoll,
   useStatePassphrase,
+  Toast,
 } from "./ui";
 
 const when = (iso: string | undefined): string => (iso === undefined ? "" : dateTime(iso));
 
 const defaults = { everyHours: 6, keep: 28 };
+const limits = { everyHours: 168, keep: 500 };
+
+interface EntryErrors {
+  every?: string;
+  keep?: string;
+  keyID?: string;
+  secret?: string;
+  passphrase?: string;
+}
+
+// entryErrors marks each wrong entry on its own field, since Save stays off until all are right.
+function entryErrors(
+  e: { everyHours: number; keep: number; accessKeyID: string; secretAccessKey: string; passphrase: string },
+  keysSet: boolean,
+): EntryErrors {
+  const out: EntryErrors = {};
+  if (e.everyHours < 1 || e.everyHours > limits.everyHours) {
+    out.every = `Use 1 to ${limits.everyHours}`;
+  }
+  if (e.keep < 1 || e.keep > limits.keep) {
+    out.keep = `Use 1 to ${limits.keep}`;
+  }
+  if (!keysSet && e.accessKeyID === "") {
+    out.keyID = "Enter the key ID";
+  }
+  if (!keysSet && e.secretAccessKey === "") {
+    out.secret = "Enter the secret key";
+  }
+  if (e.passphrase !== "" && passphraseShort(e.passphrase)) {
+    out.passphrase = `Use at least ${minPassphrase} characters`;
+  }
+  return out;
+}
 
 const recipientText = (s: ManagementBackupSettings | undefined): string => (s?.specRecipients ?? []).join("\n");
 
@@ -44,10 +81,18 @@ const recipientLines = (text: string): string[] =>
 // ManagementBackups snapshots the management cluster's etcd into a backup target on a schedule,
 // lists the snapshots there and restores one. The appliance does all of it through the nodes'
 // Talos API, so a restore works while the management cluster's API is down.
-export function ManagementBackups({ running }: { running: boolean }): JSX.Element {
+export function ManagementBackups({
+  blocked,
+  sharedKey = false,
+}: {
+  blocked?: Blocked | undefined;
+  /** The backup targets have a key shared by all clusters, shown here. */
+  sharedKey?: boolean;
+}): JSX.Element {
   const read = usePoll(api.managementBackups, (v) => (v?.taking === true ? pollRunning : pollIdle));
   const { data: b, error, reload } = read;
   const noRead = error === undefined ? undefined : "Backups not read.";
+  const snapshotBlock = blockOf(blocked, "managementSnapshot");
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string>();
@@ -83,17 +128,19 @@ export function ManagementBackups({ running }: { running: boolean }): JSX.Elemen
           <>
             <Summary backups={b} settings={b.settings} unread={noRead !== undefined} />
             <div className="actions">
-              <button
+              <GateButton
                 type="button"
                 className="primary"
                 disabled={busy || b.taking === true || noRead !== undefined}
                 title={noRead}
+                reason={snapshotBlock?.why}
                 onClick={() => {
                   void act(api.takeManagementSnapshot);
                 }}
               >
                 Take snapshot
-              </button>
+              </GateButton>
+              <Reason block={snapshotBlock} />
               <button type="button" disabled={busy} onClick={() => setEditing(true)}>
                 Change…
               </button>
@@ -110,11 +157,11 @@ export function ManagementBackups({ running }: { running: boolean }): JSX.Elemen
           </>
         )}
         {b.settings !== undefined && noRead !== undefined && <p className="muted">{noRead}</p>}
-        <ErrorBox message={actionError} />
+        <Toast what="Backup action failed" message={actionError} onDismiss={() => setActionError(undefined)} />
         <ReadError read={read} />
       </div>
-      {b.settings !== undefined && <ExportBox backups={b} />}
-      {b.settings !== undefined && <Snapshots running={running} />}
+      {b.settings !== undefined && <Snapshots blocked={blocked} />}
+      {sharedKey && <SharedBackupKey />}
       {editing && (
         <SetUpDialog
           backups={b}
@@ -210,7 +257,7 @@ function NotSetUp({ backups: b, onSetUp }: { backups: Backups; onSetUp: () => vo
       <>
         <p className="muted">Off</p>
         <p className="muted">
-          Add a backup target under <Link to={adminPath("")}>Management cluster</Link>.
+          Add a backup target under <Link to={adminPath("management")}>Management cluster</Link>.
         </p>
       </>
     );
@@ -275,7 +322,8 @@ function Summary({
   );
 }
 
-function Snapshots({ running }: { running: boolean }): JSX.Element {
+function Snapshots({ blocked }: { blocked: Blocked | undefined }): JSX.Element {
+  const restoreWhy = reasonOf(blocked, "managementRestore");
   const read = usePoll(api.managementSnapshots, pollIdle);
   const { data: v, error } = read;
   const [restoring, setRestoring] = useState<EtcdSnapshot>();
@@ -320,8 +368,8 @@ function Snapshots({ running }: { running: boolean }): JSX.Element {
               <td className="row-action">
                 <button
                   type="button"
-                  disabled={running}
-                  title={running ? "Run under way" : undefined}
+                  disabled={restoreWhy !== undefined}
+                  title={restoreWhy}
                   aria-label={`Restore from ${s.name}`}
                   onClick={() => setRestoring(s)}
                 >
@@ -329,8 +377,8 @@ function Snapshots({ running }: { running: boolean }): JSX.Element {
                 </button>
                 <button
                   type="button"
-                  disabled={running}
-                  title={running ? "Run under way" : undefined}
+                  disabled={restoreWhy !== undefined}
+                  title={restoreWhy}
                   aria-label={`Recreate from ${s.name}`}
                   onClick={() => setRecreating(s)}
                 >
@@ -370,12 +418,12 @@ function SetUpDialog({
   const [error, setError] = useState<string>();
   const ask = useStatePassphrase();
   const keepKeys = b.keysStored && accessKeyID === "" && secretAccessKey === "";
-  const ready =
-    target !== "" &&
-    everyHours >= 1 &&
-    keep >= 1 &&
-    (keepKeys || (accessKeyID !== "" && secretAccessKey !== "")) &&
-    !passphraseMissing(ask, passphrase);
+  const errors = entryErrors({ everyHours, keep, accessKeyID, secretAccessKey, passphrase }, keepKeys);
+  // An empty field says nothing until it has been left, as the passphrase dialog does.
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
+  const touch = (k: string) => (): void => setTouched((t) => new Set([...t, k]));
+  const shown = (k: keyof EntryErrors): string | undefined => (touched.has(k) ? errors[k] : undefined);
+  const ready = target !== "" && Object.keys(errors).length === 0 && !passphraseMissing(ask, passphrase);
   const submit = async (): Promise<void> => {
     if (!ready) {
       return;
@@ -410,38 +458,40 @@ function SetUpDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !ready}>
+          <Submit busy={busy} problem={!ready}>
             Save
-          </button>
+          </Submit>
         </>
       }
     >
       <Field label="Target">{(id) => <Choice id={id} value={target} options={b.targets} onChoose={setTarget} />}</Field>
-      <Field label="Every (hours)">
+      <Field label="Every" hint={`Hours, 1 to ${limits.everyHours}`} error={shown("every")}>
         {(id) => (
           <input
             id={id}
             type="number"
             min={1}
-            max={168}
+            max={limits.everyHours}
             value={shownNumber(everyHours)}
             onChange={(e) => setEveryHours(typedNumber(e.target.value))}
+            onBlur={touch("every")}
           />
         )}
       </Field>
-      <Field label="Keep">
+      <Field label="Keep" hint={`Newest backups kept, 1 to ${limits.keep}`} error={shown("keep")}>
         {(id) => (
           <input
             id={id}
             type="number"
             min={1}
-            max={500}
+            max={limits.keep}
             value={shownNumber(keep)}
             onChange={(e) => setKeep(typedNumber(e.target.value))}
+            onBlur={touch("keep")}
           />
         )}
       </Field>
-      <Field label="Access key ID">
+      <Field label="Access key ID" error={shown("keyID")}>
         {(id) => (
           <input
             id={id}
@@ -449,10 +499,11 @@ function SetUpDialog({
             placeholder={b.keysStored ? "Stored" : undefined}
             value={accessKeyID}
             onChange={(e) => setAccessKeyID(e.target.value)}
+            onBlur={touch("keyID")}
           />
         )}
       </Field>
-      <Field label="Secret access key">
+      <Field label="Secret access key" hint="Takes etcd snapshots only" error={shown("secret")}>
         {(id) => (
           <input
             id={id}
@@ -461,11 +512,17 @@ function SetUpDialog({
             placeholder={b.keysStored ? "Stored" : undefined}
             value={secretAccessKey}
             onChange={(e) => setSecretAccessKey(e.target.value)}
+            onBlur={touch("secret")}
           />
         )}
       </Field>
       {ask && (
-        <Field label="State passphrase">
+        <Field
+          label="State passphrase"
+          error={
+            passphrase !== "" && passphraseShort(passphrase) ? `Use at least ${minPassphrase} characters` : undefined
+          }
+        >
           {(id) => (
             <input
               id={id}
@@ -477,7 +534,7 @@ function SetUpDialog({
           )}
         </Field>
       )}
-      <Field label="Extra recipients">
+      <Field label="Extra recipients" info="Age public keys, one per line. Each key can also decrypt the backups.">
         {(id) => (
           <textarea
             id={id}
@@ -489,8 +546,6 @@ function SetUpDialog({
           />
         )}
       </Field>
-      <p className="muted">One age public key per line.</p>
-      <p className="warning">The appliance keeps an access key that can only take etcd snapshots.</p>
       <ErrorBox message={error} />
     </Dialog>
   );

@@ -232,6 +232,18 @@ func TestDemoHoldsTheTalosUpgradeOfPlatform(t *testing.T) {
 	}
 }
 
+// A cluster whose backups run has its access key stored, so Options never reads "Not set" for it.
+func TestDemoStoresTheAccessKeyOfAClusterThatBacksUp(t *testing.T) {
+	t.Parallel()
+	_, b := newDemo(t)
+	b.signIn()
+	var key credentialView
+	decodeDemo(t, b.do("GET", "/api/clusters/"+demoNamespace+"/web/credentials/backup", ""), &key)
+	if !key.Set || key.SetBy == "" || key.SetAt == nil {
+		t.Errorf("web's backup key %+v", key)
+	}
+}
+
 func TestDemoHasANodeThatIsOnlineAndNotReachable(t *testing.T) {
 	t.Parallel()
 	_, b := newDemo(t)
@@ -262,6 +274,10 @@ func TestDemoHasANodeThatIsOnlineAndNotReachable(t *testing.T) {
 		on := slices.ContainsFunc(detail.Machines, func(m machineView) bool { return m.ProxmoxNode == nodes[faulty].Node })
 		if on != (clusters[i].Name == "staging") {
 			t.Errorf("cluster %s has machines on %s: %v, want only staging's there", clusters[i].Name, nodes[faulty].Node, on)
+		}
+		// The fleet list names the hosts, so an operator can search a failed node's clusters.
+		if listed := slices.Contains(clusters[i].Hosts, nodes[faulty].Node); listed != on {
+			t.Errorf("cluster %s lists hosts %v, want %s there: %v", clusters[i].Name, clusters[i].Hosts, nodes[faulty].Node, on)
 		}
 	}
 }

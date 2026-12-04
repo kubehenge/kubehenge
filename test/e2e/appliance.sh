@@ -33,6 +33,11 @@ release_key=${KUBEHENGE_E2E_RELEASE_KEY:?}
 here=$(dirname "$0")
 # shellcheck source=common.sh
 . "${here}/common.sh"
+# shellcheck source=interface-checks.sh
+. "${here}/interface-checks.sh"
+# shellcheck source=log-scan.sh
+. "${here}/log-scan.sh"
+checks_fetch() { checks_fetch_appliance "$@"; }
 ctid=${KUBEHENGE_E2E_APPLIANCE_ID:?} address=${KUBEHENGE_E2E_APPLIANCE_ADDRESS:?}
 : "${KUBEHENGE_E2E_GATEWAY:?}" "${KUBEHENGE_E2E_DNS:?}"
 s3_endpoint=https://${KUBEHENGE_E2E_S3_ADDRESS:?}:8333 s3_pid=
@@ -753,7 +758,7 @@ expect 403 "the etcd backups for a user without privileges" request "${work}/use
 refusal=$(jq -r .error "${work}/body")
 cli "${user}" etcd-backups
 cli_says false "${refusal}" "the shell showed the backups to a user without privileges, or not in the interface's words"
-cli "${admin}" etcd-backups --json
+cli "${admin}" etcd-backups -o json
 cli_says true '"target":"e2e"' "the shell does not show the backups as set up"
 cli "${admin}" etcd-backups snapshots
 cli_says true "${second}" "the shell does not list ${second}"
@@ -915,6 +920,13 @@ esac
 # through the module. The others keep it, which takes it out of the module's state.
 remove_backups=false
 [ -z "${KUBEHENGE_E2E_RECREATE:-}" ] || remove_backups=true
+
+sign_in "${work}/admin.jar" "${admin}"
+admin_csrf=${csrf}
+interface_checks
+# Before anything is torn down, so a lane that passes is scanned as fully as one that fails.
+scan_cluster management scan_get_admin
+scan_report "$(basename "$0" .sh)"
 
 step "remove the management cluster from the interface"
 body=$(jq -n --arg p "${passphrase}" '{passphrase: $p, confirm: "delete"}')

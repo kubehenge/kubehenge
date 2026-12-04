@@ -188,3 +188,18 @@ func TestHooksRefuseManagementAddresses(t *testing.T) {
 		}
 	}
 }
+
+// ValidateAddresses gives a client with no webhook the webhook's refusal of another cluster's addresses.
+func TestValidateAddressesRefusesAnotherClustersAddresses(t *testing.T) {
+	t.Parallel()
+	kube := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(lbCluster("db", 0, "10.0.0.50-10.0.0.60", "10.0.0.49", "")).Build()
+	clash := lbCluster("web", 0, "10.0.0.50-10.0.0.60", "10.0.0.10", "")
+	err := ValidateAddresses(t.Context(), kube, nil, clash)
+	if err == nil || !strings.Contains(err.Error(), "of cluster team-a/db") {
+		t.Errorf("got %v", err)
+	}
+	free := lbCluster("web", 0, "10.0.0.11-10.0.0.19", "10.0.0.10", "")
+	if err := ValidateAddresses(t.Context(), kube, nil, free); err != nil {
+		t.Errorf("free addresses refused: %v", err)
+	}
+}

@@ -8,6 +8,8 @@ import { App } from "./App";
 import { expectNoViolations } from "./axe";
 import { fakeServer, type Route } from "./fake-server";
 import { ManagementBackups } from "./ManagementBackups";
+import { minimalSettings } from "./settings-fixture";
+import { ScheduleEdit } from "./TemplateSchedule";
 
 // The pages the router loads on first use are transformed by Vite the first time they are imported.
 // On a loaded machine that took longer than a test's wait for its page to leave the Suspense
@@ -128,6 +130,22 @@ const signedIn: Record<string, Route> = {
   "GET /api/appliance/upgrades": { status: 404, body: { error: "upgrades need the appliance" } },
   "GET /api/clusters": { body: [cluster("web")] },
   "GET /api/fleet/health": { body: [] },
+  // The header reads the versions to say whether Upgrade has a target.
+  ...Object.fromEntries(
+    ["kubeadm", "k3s", "rke2", "talos"].map((d): [string, Route] => [
+      `GET /api/versions/${d}`,
+      { body: { versions: ["v1.36.9", "v1.37.1"] } },
+    ]),
+  ),
+  "GET /api/setup/health": {
+    body: {
+      answers: true,
+      verdict: "Healthy",
+      nodes: [{ name: "mgmt-1", ready: true }],
+      controllers: [],
+      etcd: { healthy: 3, members: 3 },
+    },
+  },
   "GET /api/runs": { body: [] },
   "GET /api/clusters/default/web/pod-security-check": {
     body: {
@@ -240,6 +258,7 @@ const admin: Record<string, Route> = {
   "GET /api/setup/health": {
     body: {
       answers: true,
+      verdict: "Healthy",
       nodes: [{ name: "mgmt-1", ready: true }],
       controllers: [],
       etcd: { healthy: 3, members: 3 },
@@ -683,6 +702,7 @@ const richAdmin: Record<string, Route> = {
   "GET /api/setup/health": {
     body: {
       answers: true,
+      verdict: "Degraded",
       nodes: [{ name: "mgmt-1", ready: false, message: "down", kubelet: "v1.36.1" }],
       controllers: [{ namespace: "kubehenge", name: "controller", ready: 0, wanted: 1 }],
       etcd: { healthy: 2, members: 3 },
@@ -793,7 +813,12 @@ const tal = cluster("tal", {
   recovery: { snapshot: "snap-1", by: "root@pam", requestedAt: when, phase: "Failed", message: "etcd refused" },
   mesh: [{ cluster: "default/web", state: "Connected" }],
   gitops: { public: "ssh-ed25519 AAAA", fingerprint: "SHA256:abc" },
-  variables: { cni: "cilium", rancher: { install: true, hostname: "r.example.test" }, certificates: { enabled: true } },
+  variables: {
+    cni: "cilium",
+    clusterMesh: { enabled: true },
+    rancher: { install: true, hostname: "r.example.test" },
+    certificates: { enabled: true },
+  },
 });
 
 // gone is a cluster whose deletion waits on something.
@@ -809,8 +834,20 @@ const gone = cluster("gone", {
   },
 });
 
+// A Talos class that offers a second node OS, so the node OS row has something to change to.
+const talosClass = {
+  ...kubeadmClass,
+  name: "kubehenge-talos",
+  distribution: "talos",
+  nodeOSes: [
+    { family: "talos", release: "1", title: "Talos", cpuType: "x86-64-v2-AES", mac: "enforcing" },
+    { family: "talos", release: "2", title: "Talos 2", cpuType: "x86-64-v2-AES", mac: "enforcing" },
+  ],
+};
+
 const richer: Record<string, Route> = {
   ...richDetail,
+  "GET /api/classes": { body: [kubeadmClass, talosClass] },
   "GET /api/clusters": { body: [cluster("web"), db, tal, gone] },
   "GET /api/clusters/default/tal": { body: tal },
   "GET /api/clusters/default/tal/health": { body: health },
@@ -824,10 +861,10 @@ const richer: Record<string, Route> = {
   "GET /api/clusters/default/gone/activity?days=7": { body: activity },
   "GET /api/talos/releases": {
     body: {
-      templates: ["v1.12.0", "v1.11.0"],
-      releases: ["v1.12.0", "v1.11.0"],
+      templates: ["v1.13.0", "v1.12.0", "v1.11.0"],
+      releases: ["v1.13.0", "v1.12.0", "v1.11.0"],
       default: "v1.11.0",
-      kubernetes: { "v1.12.0": ["1.35", "1.36"], "v1.11.0": ["1.34", "1.35", "1.36"] },
+      kubernetes: { "v1.13.0": ["1.36"], "v1.12.0": ["1.35", "1.36"], "v1.11.0": ["1.34", "1.35", "1.36"] },
     },
   },
   "GET /api/versions/talos": { body: { versions: ["v1.36.1"], stable: "v1.36.1" } },
@@ -1003,12 +1040,9 @@ const cases: Case[] = [
     routes: { ...detail, "PATCH /api/clusters/default/web": { body: cluster("web") } },
     ready: loaded,
     walk: async (check, user) => {
-      await user.click(await screen.findByRole("button", { name: "Edit Headlamp" }));
+      await user.click(await screen.findByRole("switch", { name: "Headlamp" }));
       await user.click(
-        within(screen.getByRole("dialog", { name: "Edit Headlamp" })).getByLabelText("Install Headlamp"),
-      );
-      await user.click(
-        within(screen.getByRole("dialog", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
+        within(await screen.findByRole("form", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
       );
       await screen.findByRole("region", { name: "Plan" });
       await check("Staged changes bar");
@@ -1027,6 +1061,9 @@ const cases: Case[] = [
     walk: async (check, user) => {
       await user.click(await screen.findByRole("button", { name: "Edit node customisation" }));
       const dialog = within(screen.getByRole("dialog", { name: "Edit node customisation" }));
+      for (const name of ["Files", "Commands", "Kubelet flags"]) {
+        await user.selectOptions(dialog.getByLabelText("Add"), name);
+      }
       await user.click(dialog.getByRole("button", { name: "Add file" }));
       await user.click(dialog.getByRole("button", { name: "Add command" }));
       await user.click(
@@ -1052,7 +1089,7 @@ const cases: Case[] = [
     routes: waitingRoutes,
     ready: loaded,
     walk: async (check, user) => {
-      await screen.findByRole("group", { name: "Add-on changes" });
+      await screen.findByRole("region", { name: "Add-on changes" });
       await user.click(screen.getByRole("button", { name: "Upgrade" }));
       const dialog = await screen.findByRole("dialog", { name: "Upgrade waiting" });
       await check("Upgrade dialog with add-on changes");
@@ -1074,11 +1111,11 @@ const cases: Case[] = [
   },
   {
     name: "guest agent restores",
-    path: "/administration",
+    path: "/administration/management",
     routes: admin,
     ready: loaded,
     walk: async (check, user) => {
-      await user.click(await screen.findByRole("button", { name: "Edit settings" }));
+      await user.click(await screen.findByRole("button", { name: "Edit" }));
       await user.click(await screen.findByLabelText("Restore through guest agent"));
       await screen.findByRole("dialog", { name: "Allow guest agent restores" });
       await check("Allow guest agent restores");
@@ -1098,7 +1135,7 @@ const cases: Case[] = [
   // Removing Kubehenge is offered only once no cluster is left, so its dialog opens here.
   {
     name: "management cluster without clusters",
-    path: "/administration",
+    path: "/administration/management",
     routes: { ...admin, "GET /api/clusters": { body: [] } },
     ready: loaded,
   },
@@ -1135,14 +1172,14 @@ const cases: Case[] = [
   },
   {
     name: "error: management",
-    path: "/administration",
+    path: "/administration/management",
     routes: { ...admin, ...failing("GET /api/setup/health") },
     ready: shown,
   },
   {
     name: "error: appliance",
-    path: "/administration/appliance",
-    routes: { ...admin, ...failing("GET /api/appliance/upgrades") },
+    path: "/administration",
+    routes: { ...admin, ...interfaceCertificate(), ...failing("GET /api/appliance/upgrades") },
     ready: shown,
   },
   {
@@ -1179,7 +1216,11 @@ const cases: Case[] = [
   {
     name: "error: sign in",
     path: "/",
-    routes: { "GET /api/session": { status: 401, body: { error: "not signed in" } }, ...failing("GET /api/realms") },
+    routes: {
+      "GET /api/session": { status: 401, body: { error: "not signed in" } },
+      "GET /api/upgrade": { body: { version: "0.1.0", state: "idle" } },
+      ...failing("GET /api/realms"),
+    },
     ready: heading(/Kubehenge/u),
   },
   { name: "talos cluster summary", path: "/clusters/default/tal", routes: richer, ready: loaded },
@@ -1195,8 +1236,13 @@ const cases: Case[] = [
   { name: "run, failed apply", path: "/runs/mgmt-1", routes: richAdmin, ready: loaded },
   { name: "run, running template", path: "/runs/tmpl-1", routes: richAdmin, ready: loaded },
   { name: "run, finished upgrade", path: "/runs/up-1", routes: richAdmin, ready: loaded },
-  { name: "management, failed", path: "/administration", routes: richAdmin, ready: loaded },
-  { name: "appliance, failed upgrade", path: "/administration/appliance", routes: richAdmin, ready: loaded },
+  { name: "management, failed", path: "/administration/management", routes: richAdmin, ready: loaded },
+  {
+    name: "appliance, failed upgrade",
+    path: "/administration",
+    routes: { ...richAdmin, ...interfaceCertificate() },
+    ready: loaded,
+  },
   { name: "backups, snapshots", path: "/administration/backups", routes: richAdmin, ready: loaded },
   { name: "templates, built", path: "/administration/templates", routes: richAdmin, ready: loaded },
   {
@@ -1308,6 +1354,7 @@ const cases: Case[] = [
     path: "/",
     routes: {
       "GET /api/session": { status: 401, body: { error: "not signed in" } },
+      "GET /api/upgrade": { body: { version: "0.1.0", state: "idle" } },
       "GET /api/realms": {
         body: [
           { realm: "pve", type: "pve", default: true },
@@ -1320,7 +1367,12 @@ const cases: Case[] = [
   {
     name: "first run",
     path: "/",
-    routes: { "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } }, ...nodes, ...storages },
+    routes: {
+      "GET /api/setup/vm-id-range": { body: {} },
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+      ...nodes,
+      ...storages,
+    },
     ready: loaded,
   },
   {
@@ -1346,7 +1398,27 @@ const cases: Case[] = [
   },
   { name: "clusters, with faults and a deletion", path: "/", routes: richDetail, ready: text("db") },
   { name: "rich cluster summary", path: "/clusters/default/db", routes: richDetail, ready: loaded },
-  { name: "rich cluster health", path: "/clusters/default/db/health", routes: richDetail, ready: loaded },
+  {
+    name: "rich cluster health",
+    path: "/clusters/default/db/health",
+    routes: richDetail,
+    ready: loaded,
+    walk: async (check, user) => {
+      const title = await screen.findByText("Pod api restarting");
+      const item = title.closest("li");
+      if (item === null) {
+        throw new Error("no fault line");
+      }
+      const fault = within(item);
+      await user.click(fault.getByRole("button", { name: /^Details\b/u }));
+      await check("Fault with its steps open");
+      await user.click(fault.getByRole("button", { name: "Logs" }));
+      const dialog = await screen.findByRole("dialog", { name: "Logs of api-0" });
+      await check("Pod logs dialog");
+      await user.keyboard("{Escape}");
+      expect(dialog).toBeDefined();
+    },
+  },
   { name: "rich cluster machines", path: "/clusters/default/db/machines", routes: richDetail, ready: loaded },
   { name: "rich cluster backups", path: "/clusters/default/db/backups", routes: richDetail, ready: text("b-1") },
   { name: "rich cluster options", path: "/clusters/default/db/options", routes: richDetail, ready: loaded },
@@ -1356,16 +1428,21 @@ const cases: Case[] = [
     name: "clusters, empty",
     path: "/",
     routes: { "GET /api/clusters": { body: [] }, "GET /api/classes": { body: [] } },
-    ready: heading(/Clusters/u),
+    ready: async () => within(await screen.findByRole("main")).findByRole("heading", { name: /Clusters/u }),
   },
   { name: "cluster summary", path: "/clusters/default/web", routes: detail, ready: heading(/web/u) },
   { name: "cluster health", path: "/clusters/default/web/health", routes: detail, ready: loaded },
   { name: "cluster backups", path: "/clusters/default/web/backups", routes: detail, ready: loaded },
   { name: "cluster activity", path: "/clusters/default/web/activity", routes: detail, ready: loaded },
-  { name: "no such page", path: "/nothing", ready: heading("No such page") },
+  { name: "no such page", path: "/nothing", ready: heading("Page not found") },
   { name: "run", path: "/runs/r1", ready: loaded },
-  { name: "administration, management", path: "/administration", routes: admin, ready: loaded },
-  { name: "administration, appliance", path: "/administration/appliance", routes: admin, ready: loaded },
+  { name: "administration, management", path: "/administration/management", routes: admin, ready: loaded },
+  {
+    name: "administration, appliance",
+    path: "/administration",
+    routes: { ...admin, ...interfaceCertificate() },
+    ready: loaded,
+  },
   { name: "administration, backups", path: "/administration/backups", routes: admin, ready: loaded },
   { name: "administration, templates", path: "/administration/templates", routes: admin, ready: loaded },
   {
@@ -1443,7 +1520,12 @@ const cases: Case[] = [
   {
     name: "first run walk",
     path: "/",
-    routes: { "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } }, ...nodes, ...storages },
+    routes: {
+      "GET /api/setup/vm-id-range": { body: {} },
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+      ...nodes,
+      ...storages,
+    },
     ready: loaded,
     walk: async (check, user) => {
       const disks = await screen.findByLabelText("VM disks");
@@ -1479,6 +1561,9 @@ function noteDialogs(container: Element): void {
   for (const d of container.querySelectorAll("dialog[open]")) {
     opened.add(d.querySelector("h2")?.textContent ?? d.getAttribute("aria-label") ?? "untitled");
   }
+  for (const f of container.querySelectorAll("form.inline-form[aria-label]")) {
+    opened.add(f.getAttribute("aria-label") ?? "untitled");
+  }
 }
 
 const dialogsExpected = [
@@ -1505,7 +1590,6 @@ const dialogsExpected = [
   /^Edit Headlamp$/u,
   /^Edit monitoring$/u,
   /^Edit logs$/u,
-  /^Edit Rancher$/u,
   /^Uninstall Rancher$/u,
   /^Edit GitOps$/u,
   /^Edit egress proxy$/u,
@@ -1515,8 +1599,7 @@ const dialogsExpected = [
   /^Edit autoscaler$/u,
   /^Edit node OS$/u,
   /^Edit Cluster Mesh$/u,
-  /^Edit etcd snapshots$/u,
-  /^Edit backups$/u,
+  /^(?:Edit|Set up) backups$/u,
   /^Upgrade Talos on /u,
   /^Recover .* control plane$/u,
   /^Restore b-1$/u,
@@ -1528,7 +1611,7 @@ const dialogsExpected = [
   /^(?:Set up|Change) etcd backups$/u,
   /^Upgrade Kubehenge to /u,
   /^Upgrade management cluster/u,
-  /^Apply management cluster$/u,
+  /^Apply settings again$/u,
   /^Cancel the apply\?$/u,
   /^Allow guest agent restores$/u,
   /^Build template$/u,
@@ -1594,9 +1677,15 @@ async function sweep(c: Case, routes: Record<string, Route>, user: UserEvent): P
       if (parts.length > 0) {
         await expectNoViolations(container, `${c.name}, after "${label}"`, parts);
       }
+      noteDialogs(container);
+      const form = container.querySelector("form.inline-form");
+      if (form instanceof HTMLElement) {
+        const cancel = within(form).getByRole("button", { name: "Cancel" });
+        await user.click(cancel);
+        await settle(container);
+      }
       const dialog = container.querySelector("dialog[open]");
       if (dialog !== null) {
-        noteDialogs(container);
         const close = dialog.querySelector<HTMLElement>("button[aria-label='Close']");
         if (close === null) {
           break;
@@ -1654,7 +1743,7 @@ describe("accessibility", { timeout: 60_000 }, () => {
       },
     });
     const user = userEvent.setup({ delay: null });
-    const view = render(<ManagementBackups running={false} />);
+    const view = render(<ManagementBackups />);
     await user.click(await screen.findByRole("button", { name: "Restore from snap-1" }));
     const dialog = await screen.findByRole("dialog", { name: "Restore etcd snapshot" });
     noteDialogs(view.container);
@@ -1664,6 +1753,18 @@ describe("accessibility", { timeout: 60_000 }, () => {
     await screen.findByRole("dialog", { name: "Restoring etcd" });
     noteDialogs(view.container);
     await expect(expectNoViolations(view.container, "Restoring etcd")).resolves.toBeUndefined();
+  });
+
+  it("editing the template build schedule", async () => {
+    window.history.replaceState(null, "", "/");
+    fakeServer({ ...richAdmin });
+    const user = userEvent.setup({ delay: null });
+    const status = { appliance: true, ready: true, allowed: true, settings: minimalSettings };
+    const view = render(<ScheduleEdit status={status} onStarted={vi.fn<() => void>()} />);
+    await user.click(await screen.findByRole("button", { name: "Switch on…" }));
+    await expect(screen.findByRole("dialog", { name: "Edit build schedule" })).resolves.toBeInTheDocument();
+    noteDialogs(view.container);
+    await expectNoViolations(view.container, "Edit build schedule");
   });
 
   // Runs last: every kind of dialog the interface has was opened by the cases above.

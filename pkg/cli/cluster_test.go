@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +20,7 @@ import (
 	"filippo.io/age"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
+	"github.com/kubehenge/kubehenge/pkg/ui"
 )
 
 // A firewall that filters nothing is said beside the phase and what holds the cluster, never in
@@ -31,6 +34,7 @@ func TestClusterListSaysTheFirewallIsInactive(t *testing.T) {
 	}{
 		{conditions: []listedCondition{inactive}, want: "Available, firewall inactive (datacenter firewall off)"},
 		{conditions: []listedCondition{inactive, {Type: provisioner.TemplateNodeDownCondition, Status: "True"}}, want: "Available, template node down, firewall inactive (datacenter firewall off)"},
+		{conditions: []listedCondition{{Type: provisioner.TemplateMissingCondition, Status: "True", Reason: provisioner.HealBuilding}}, want: "Available, machine changes wait for template (building)"},
 		{conditions: []listedCondition{{Type: provisioner.FirewallInactiveCondition, Status: "Unknown"}}, want: "Available, firewall state unknown"},
 		{conditions: []listedCondition{{Type: provisioner.FirewallInactiveCondition, Status: "False"}}, want: "Available"},
 	} {
@@ -76,6 +80,8 @@ func TestClusterListShowsTheRunningVersionOfAnUpgrade(t *testing.T) {
 type fakeClusterAPI struct {
 	mu   sync.Mutex
 	sent []string
+	// paused makes the cluster web a paused one.
+	paused bool
 }
 
 func (f *fakeClusterAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -85,6 +91,15 @@ func (f *fakeClusterAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body, _ := io.ReadAll(r.Body)
+	// The plan is a dry run: it changes nothing, so it is not one of the changes sent.
+	if r.URL.Path == "/api/clusters/clusters/web/plan" {
+		if strings.Contains(string(body), `"md-0":0`) {
+			_, _ = io.WriteString(w, `{"warnings":["Removes every worker. Pods stay pending until one is added."]}`)
+		} else {
+			_, _ = io.WriteString(w, `{}`)
+		}
+		return
+	}
 	if len(body) > 0 {
 		f.mu.Lock()
 		f.sent = append(f.sent, r.Method+" "+r.URL.Path+" "+string(body))
@@ -101,7 +116,7 @@ func (f *fakeClusterAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /api/clusters":
 		_, _ = io.WriteString(w, `[
 			{"namespace":"clusters","name":"web","distribution":"talos","version":"v1.34.1","phase":"Provisioned",
-			 "controlPlane":{"desired":3,"ready":3},"workers":{"desired":2,"ready":1}},
+			 "controlPlane":{"desired":3,"ready":3},"workers":{"desired":2,"ready":1},"hosts":["pve1","pve2"]},
 			{"namespace":"a","name":"twin","phase":"Provisioned","conditions":[
 			 {"type":"UpgradeHeld","status":"True","reason":"RancherKubernetes","message":"for Rancher, choose Kubernetes 1.34 to 1.36, not v1.37.1+k3s1"}]},
 			{"namespace":"b","name":"twin","phase":"Provisioned","conditions":[
@@ -111,7 +126,7 @@ func (f *fakeClusterAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /api/fleet/health":
 		_, _ = io.WriteString(w, `[{"namespace":"clusters","name":"web","verdict":"degraded"}]`)
 	case "GET /api/clusters/clusters/web":
-		_, _ = io.WriteString(w, `{"namespace":"clusters","name":"web"}`)
+		_, _ = fmt.Fprintf(w, `{"namespace":"clusters","name":"web","paused":%t}`, f.paused)
 	case "GET /api/clusters/clusters/web/upgrade-checks":
 		if r.URL.Query().Get("version") == "v1.35.1" {
 			_, _ = io.WriteString(w, `{"removedAPIs":[],"webhooks":[],"unchecked":[],"lines":[
@@ -171,6 +186,17 @@ func runCluster(t *testing.T, url, token string, args ...string) (string, error)
 	cmd.SetArgs(args)
 	err := cmd.ExecuteContext(loggedIn(t, url, token))
 	return out.String(), err
+}
+
+// Scaling every pool away says what the plan warns of, as kubectl gets it from the webhook, before the change.
+func TestClusterScaleToNoWorkersWarns(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(&fakeClusterAPI{})
+	t.Cleanup(srv.Close)
+	out, err := runCluster(t, srv.URL, "dev@pve!ci=secret", "scale", "web", "--workers", "md-0=0")
+	if err != nil || !strings.HasPrefix(out, "warning: Removes every worker.") || !strings.Contains(out, "cluster web changed") {
+		t.Errorf("scale to none = %q, %v", out, err)
+	}
 }
 
 func TestClusterCommandsTalkToTheInterfaceAsTheToken(t *testing.T) {
@@ -264,6 +290,42 @@ func TestClusterCommandsTalkToTheInterfaceAsTheToken(t *testing.T) {
 	}
 	if strings.Join(sent, "\n") != strings.Join(want, "\n") {
 		t.Errorf("sent\n%s\nwant\n%s", strings.Join(sent, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestClusterCreateInANamespace(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var sent []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		if len(body) > 0 {
+			sent = append(sent, string(body))
+		}
+		mu.Unlock()
+		if strings.Contains(string(body), "kube-system") {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = io.WriteString(w, `{"error":"namespace: kube-system holds Kubernetes', the providers' or Kubehenge's own objects"}`)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{"namespace":"team-a","name":"web"}`)
+	}))
+	t.Cleanup(srv.Close)
+	out, err := runCluster(t, srv.URL, "dev@pve!ci=secret", "create", "web", "--class", "talos", "--namespace", "team-a")
+	if err != nil || out != "cluster team-a/web created\n" {
+		t.Errorf("create = %q, %v", out, err)
+	}
+	_, err = runCluster(t, srv.URL, "dev@pve!ci=secret", "create", "web", "--class", "talos", "--namespace", "kube-system")
+	if err == nil || !strings.Contains(err.Error(), "kube-system holds Kubernetes'") {
+		t.Errorf("create in kube-system: %v", err)
+	}
+	want := []string{`{"class":"talos","name":"web","namespace":"team-a"}`, `{"class":"talos","name":"web","namespace":"kube-system"}`}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(sent, want) {
+		t.Errorf("sent %q, want %q", sent, want)
 	}
 }
 
@@ -396,7 +458,7 @@ func TestClusterExportSavesTheSpecAndCreateFromRecreatesIt(t *testing.T) {
 		t.Fatalf("export = %q, %v", out, err)
 	}
 	file := filepath.Join(t.TempDir(), "web.yaml")
-	if out, err = runCluster(t, srv.URL, token, "export", "web", "-n", "clusters", "-o", file); err != nil ||
+	if out, err = runCluster(t, srv.URL, token, "export", "web", "-n", "clusters", "-f", file); err != nil ||
 		!strings.Contains(out, file) || !strings.Contains(out, "2 Secrets are included, sealed") {
 		t.Fatalf("export -o = %q, %v", out, err)
 	}
@@ -490,7 +552,7 @@ func TestClusterCommandsSayWhatWentWrong(t *testing.T) {
 		want  string
 	}{
 		{"dev@pve!ci=guess", []string{"list"}, "the login has ended: run kubehenge login " + srv.URL + " again"},
-		{"", []string{"list"}, "not signed in: run kubehenge login <url>"},
+		{"", []string{"list"}, "not signed in: run kubehenge login URL"},
 		{"dev@pve!ci=secret", []string{"get", "gone"}, "no cluster gone"},
 		{"dev@pve!ci=secret", []string{"get", "twin"}, "clusters named twin are in a, b: give --namespace"},
 		{"dev@pve!ci=secret", []string{"scale", "twin", "-n", "b", "--workers", "md-0=1"}, "you need VM.Allocate on pool b"},
@@ -501,7 +563,7 @@ func TestClusterCommandsSayWhatWentWrong(t *testing.T) {
 		{"dev@pve!ci=secret", []string{"timeouts", "web", "--control-planes", "drain=soon"}, `"soon" is not a duration such as 30m`},
 		{"dev@pve!ci=secret", []string{"timeouts", "web", "--control-planes", "wait=5m"}, "give drain, detach or deletion"},
 		{"dev@pve!ci=secret", []string{"timeouts", "web", "--control-planes", "drain=-5m"}, "is not a duration"},
-		{"dev@pve!ci=secret", []string{"list", "-o", "yaml"}, `--output is json or nothing, not "yaml"`},
+		{"dev@pve!ci=secret", []string{"list", "-o", "xml"}, `invalid argument "xml" for "-o, --output" flag: json or yaml`},
 	} {
 		_, err := runCluster(t, srv.URL, c.token, c.args...)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
@@ -510,6 +572,24 @@ func TestClusterCommandsSayWhatWentWrong(t *testing.T) {
 	}
 	if out, err := runCluster(t, srv.URL, "dev@pve!ci=secret", "list", "-o", "json"); err != nil || !json.Valid([]byte(out)) {
 		t.Errorf("list -o json = %q, %v", out, err)
+	}
+}
+
+func TestClusterListShowsTheNodesAndFiltersByOne(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(&fakeClusterAPI{})
+	t.Cleanup(srv.Close)
+	const token = "dev@pve!ci=secret" //nolint:gosec // the fake interface's own
+	out, err := runCluster(t, srv.URL, token, "list", "--node", "pve2")
+	if err != nil || !strings.Contains(out, "pve1,pve2") || strings.Contains(out, "twin") {
+		t.Errorf("--node pve2: %v\n%s", err, out)
+	}
+	if _, err = runCluster(t, srv.URL, token, "list", "--node", "pve9"); err == nil || !strings.Contains(err.Error(), "no cluster has machines on Proxmox VE node pve9") {
+		t.Errorf("--node pve9: %v", err)
+	}
+	out, err = runCluster(t, srv.URL, token, "list", "--node", "pve1", "-o", "yaml")
+	if err != nil || !strings.Contains(out, "name: web") || strings.Contains(out, "twin") || strings.HasPrefix(out, "[") {
+		t.Errorf("-o yaml: %v\n%s", err, out)
 	}
 }
 
@@ -522,8 +602,8 @@ func TestClusterListChecksItsFormatBeforeAsking(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	for _, token := range []string{"dev@pve!ci=secret", ""} {
-		_, err := runCluster(t, srv.URL, token, "list", "-o", "yaml")
-		if err == nil || err.Error() != `--output is json or nothing, not "yaml"` {
+		_, err := runCluster(t, srv.URL, token, "list", "-o", "xml")
+		if err == nil || err.Error() != `invalid argument "xml" for "-o, --output" flag: json or yaml` {
 			t.Errorf("token %q: err = %v", token, err)
 		}
 	}
@@ -535,14 +615,29 @@ func TestClusterListChecksItsFormatBeforeAsking(t *testing.T) {
 func TestOnlyTheCommandsFindingAClusterTakeANamespace(t *testing.T) {
 	t.Parallel()
 	cmd := newClusterCommand()
-	for _, path := range [][]string{{"get"}, {"kubeconfig"}, {"update"}, {"scale"}, {"delete"}, {"machine", "reboot"}} {
+	for _, path := range [][]string{{"get"}, {"kubeconfig"}, {"update"}, {"scale"}, {"delete"}, {"machine", "reboot"}, {"create"}} {
 		if sub, _, err := cmd.Find(path); err != nil || sub.Flag("namespace") == nil {
 			t.Errorf("%q has no --namespace: %v", path, err)
 		}
 	}
-	for _, path := range [][]string{{"list"}, {"create"}} {
+	for _, path := range [][]string{{"list"}} {
 		if sub, _, err := cmd.Find(path); err != nil || sub.Flag("namespace") != nil {
 			t.Errorf("%q takes --namespace: %v", path, err)
 		}
+	}
+}
+
+// A change to a paused cluster says so, and a resume does not.
+func TestClusterScaleSaysTheClusterIsPaused(t *testing.T) {
+	t.Parallel()
+	fake := &fakeClusterAPI{paused: true}
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+	out, err := runCluster(t, srv.URL, "dev@pve!ci=secret", "scale", "web", "--workers", "md-0=4")
+	if err != nil || !strings.Contains(out, ui.PausedWarning) {
+		t.Errorf("scale: %q, %v", out, err)
+	}
+	if out, err = runCluster(t, srv.URL, "dev@pve!ci=secret", "resume", "web"); err != nil || strings.Contains(out, "paused") {
+		t.Errorf("resume: %q, %v", out, err)
 	}
 }

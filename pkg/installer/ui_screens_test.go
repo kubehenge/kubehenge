@@ -235,6 +235,27 @@ func TestUINetworkListNamesEachNetwork(t *testing.T) {
 	}
 }
 
+// A row wraps only past the terminal's width: at 80 columns a label that fills them stays one line.
+func TestUINetworkListWrapsOnlyPastTheTerminalWidth(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, opts{})
+	manyNetworks(h, 2)
+	h.exec.on("pvesh get /cluster/sdn/vnets", `[{"vnet":"vnet01","zone":"zone1","tag":"20","alias":"servers-a"}]`)
+	h.exec.on("pvesh get /cluster/sdn/vnets/vnet01/subnets", `[{"cidr":"198.51.100.0/24","gateway":"198.51.100.1"}]`)
+	u := startUIWith(t, h, Config{PVEEntry: "no"}, 80, 24, func(*Session) {})
+	u.waitFor("Node")
+	u.answer("IP version")
+	u.answer("(this node)")
+	want := "vnet01, VNet, zone zone1, tag 20, subnet 198.51.100.0/24, alias servers-a"
+	if !strings.Contains(u.rec.screen(), want) {
+		t.Errorf("the row wraps inside 80 columns:\n%s", u.rec.screen())
+	}
+	u.press(tea.KeyPressMsg{Code: tea.KeyEscape})
+	u.press(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	u.press(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	u.finish()
+}
+
 // With more networks than the screen has lines the list is filtered by typing, and what matches
 // fits the 80 by 24 screen.
 func TestUINetworkListFiltersAtEightyByTwentyFour(t *testing.T) {

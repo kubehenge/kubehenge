@@ -489,13 +489,13 @@ describe("clusters", () => {
     expect(deletion?.body).toStrictEqual({ confirm: "web", deleteEtcdSnapshots: true });
   });
 
-  it("says what runs the workloads of a cluster without workers", async () => {
+  it("says a cluster has no workers in its header, with no row for them", async () => {
     window.history.replaceState(null, "", "/clusters/default/web");
     const alone: Cluster = { ...web, workers: { desired: 0, ready: 0, available: 0, upToDate: 0 } };
     fakeServer({ ...signedIn, "GET /api/clusters/default/web": () => ({ body: alone }) });
     render(<App />);
-    const term = await screen.findByText("Workers", { selector: "dt" });
-    expect(term.nextElementSibling).toHaveTextContent(/^None$/u);
+    await expect(screen.findByText(/0 workers/u)).resolves.toBeInTheDocument();
+    expect(screen.queryByText("Workers", { selector: "dt" })).not.toBeInTheDocument();
   });
 
   it("scales a worker pool", async () => {
@@ -565,7 +565,7 @@ describe("clusters", () => {
     expect(dialog.getByText("None spare. Choose fewer nodes.")).toBeInTheDocument();
     await waitFor(() => expect(dialog.getByText("2 problems")).toBeInTheDocument());
     expect(dialog.getByRole("link", { name: "Health" })).toHaveAttribute("href", "/clusters/default/web/health");
-    expect(dialog.getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("warns of removed APIs and fail-closed webhooks in the upgrade dialog, and still upgrades", async () => {
@@ -591,7 +591,7 @@ describe("clusters", () => {
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Upgrade" }));
     const dialog = within(screen.getByRole("dialog"));
-    await waitFor(() => expect(dialog.getByText("Fix before upgrading")).toBeInTheDocument());
+    await waitFor(() => expect(dialog.getByText("In use. Accept to upgrade")).toBeInTheDocument());
     expect(dialog.getByText("Check before upgrading")).toBeInTheDocument();
     // What each means and the first step sit behind its "i".
     expect(dialog.getByRole("button", { name: "About Removed APIs" })).toHaveAttribute("aria-expanded", "false");
@@ -638,7 +638,13 @@ describe("clusters", () => {
     await expect(
       screen.findByText(`The automatic upgrade to v1.37.1+rke2r1 waits, last requested ${day}.`),
     ).resolves.toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: /^Details\b/u }));
     await user.click(await screen.findByRole("button", { name: "Upgrade anyway" }));
+    const dialog = await screen.findByRole("dialog", { name: "Upgrade to v1.37.1+rke2r1" });
+    expect(calls.filter((c) => c.key.startsWith("POST /api/clusters/default/web/upgrade-checks/accept"))).toHaveLength(
+      0,
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Upgrade anyway" }));
     await expect(screen.findByText(/Accepted/u)).resolves.toBeInTheDocument();
     expect(calls.filter((c) => c.key.startsWith("POST /api/clusters/default/web/upgrade-checks/accept"))).toHaveLength(
       1,
@@ -687,7 +693,10 @@ describe("clusters", () => {
     fakeServer({
       ...signedIn,
       "GET /api/clusters/default/web": () => ({ body: going }),
-      "GET /api/versions/rke2": () => ({ body: { versions: ["v1.37.1+rke2r1"], stable: "v1.37.1+rke2r1" } }),
+      // A newer version is offered, or Upgrade stays off with nothing to go to.
+      "GET /api/versions/rke2": () => ({
+        body: { versions: ["v1.37.2+rke2r1", "v1.37.1+rke2r1"], stable: "v1.37.2+rke2r1" },
+      }),
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
@@ -1080,6 +1089,9 @@ async function openNetwork(user: UserEvent): Promise<HTMLElement> {
 describe("create", () => {
   const form: Form = {
     from: "",
+    newNamespace: false,
+    typedNamespace: "",
+    namespaceRefusal: "",
     versionNote: "",
     namespace: "",
     name: "web",
@@ -1128,6 +1140,7 @@ describe("create", () => {
     pods: "",
     services: "",
     storage: "local-lvm",
+    storageClasses: [],
     place: { placement: "any", haRule: "", nodes: [] },
     hostOutageGrace: "30",
     vmIDRange: "",
@@ -1977,7 +1990,7 @@ describe("create", () => {
     };
     fakeServer(routes);
     const { unmount } = render(<App />);
-    const create = await screen.findByRole("button", { name: "Create cluster" });
+    const create = await within(await screen.findByRole("main")).findByRole("button", { name: "Create cluster" });
     expect(create).toBeDisabled();
     expect(create).toHaveAccessibleDescription(/VM.Allocate/u);
     unmount();
@@ -1992,6 +2005,44 @@ describe("create", () => {
     routes["GET /api/clusters"] = { status: 401, body: { error: "not signed in" } };
     render(<App />);
     await expect(screen.findByText(/Session ended/u)).resolves.toBeInTheDocument();
+  });
+
+  it("keeps the frame and counts down while the session read fails, then recovers by itself", async () => {
+    window.history.replaceState(null, "", "/");
+    const routes: Record<string, Route> = {
+      "GET /api/session": { status: 502, body: { error: "the server did not answer" } },
+      "GET /api/clusters": { body: [] },
+    };
+    fakeServer(routes);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<App />);
+    await screen.findByRole("alert");
+    expect(screen.getByRole("button", { name: "Try now" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
+    routes["GET /api/session"] = { body: { user: "alice@pve", csrf: "c", canCreate: true } };
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+    await expect(
+      within(await screen.findByRole("main")).findByRole("heading", { name: /Clusters/u }),
+    ).resolves.toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
+  it("keeps Sign in off until the realms load, and reads them again by itself", async () => {
+    window.history.replaceState(null, "", "/");
+    const routes: Record<string, Route> = {
+      "GET /api/session": { status: 401, body: { error: "not signed in" } },
+      "GET /api/realms": { status: 502, body: { error: "the server did not answer" } },
+    };
+    fakeServer(routes);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<App />);
+    await screen.findByRole("alert");
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeDisabled();
+    routes["GET /api/realms"] = { body: [{ realm: "pve", type: "pve", default: true }] };
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    vi.useRealTimers();
   });
 
   it("shows a field's problem under it once touched or after Next, and focuses the first", async () => {
@@ -2196,7 +2247,8 @@ describe("create", () => {
     expect(screen.getByLabelText("Gateway")).toHaveValue("");
     expect(screen.getByLabelText("API address")).toHaveValue("");
     // A problem replaces the hint rather than sitting above it.
-    await user.type(screen.getByLabelText("VLAN tag"), "0000");
+    await user.clear(screen.getByLabelText("VLAN tag"));
+    await user.type(screen.getByLabelText("VLAN tag"), "4095");
     expect(screen.getByLabelText("VLAN tag")).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByLabelText("VLAN tag")).not.toHaveAccessibleDescription(/Optional/u);
     await user.clear(screen.getByLabelText("VLAN tag"));
@@ -2204,6 +2256,7 @@ describe("create", () => {
     await waitFor(() => expect(screen.getByLabelText("API address")).toHaveValue("10.0.0.30"));
     expect(screen.getByLabelText("Pod network")).toHaveValue("canal");
     await user.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByRole("group", { name: "Workers" });
 
     expect(screen.queryByRole("option", { name: /tank/u })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Storage")).toHaveValue("local-lvm");
@@ -2221,14 +2274,14 @@ describe("create", () => {
     await user.click(screen.getByRole("button", { name: "Next" }));
     // The add-ons' memory shows as they are chosen. Rancher's agent counts while the cluster registers.
     expect(screen.getByText(/^Each worker needs at least 4 GiB/u)).toBeInTheDocument();
-    expect(screen.getByText("Add-ons use about 0.5 GiB of memory: Rancher's agent.")).toBeInTheDocument();
+    expect(screen.getByText(/Add-ons use about 0\.5 GiB of memory: Rancher's agent\.$/u)).toBeInTheDocument();
     // Rancher raises the machines to the cores it needs, and they stay raised once it is unticked.
     expect(screen.getByText(/Needs 4 cores per node\.$/u)).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: /Install Rancher/u }));
     expect(
-      screen.getByText("Add-ons use about 2.2 GiB of memory and 10 millicores of CPU: cert-manager, Rancher."),
+      screen.getByText(/Add-ons use about 2\.2 GiB of memory and 10 millicores of CPU: cert-manager, Rancher\.$/u),
     ).toBeInTheDocument();
-    expect(screen.getByText(/^Each worker needs at least [\d.]+ GiB and 4 cores$/u)).toBeInTheDocument();
+    expect(screen.getByText(/^Each worker needs at least [\d.]+ GiB and 4 cores\./u)).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: /Install Rancher/u }));
     await user.click(screen.getByRole("button", { name: "Machines" }));
     expect(within(screen.getByRole("group", { name: "Control plane" })).getByLabelText("Cores")).toHaveValue(4);
@@ -2261,7 +2314,7 @@ describe("create", () => {
     await waitFor(() => expect(window.location.pathname).toBe("/clusters/default/lab"));
     expect(calls.map((c) => c.key)).toContain("GET /api/clusters/default/lab");
     const created = calls.find((c) => c.key === "POST /api/clusters");
-    expect(calls.find((c) => c.key === "POST /api/clusters?dryRun=All")?.body).toStrictEqual(created?.body);
+    expect(calls.findLast((c) => c.key === "POST /api/clusters?dryRun=All")?.body).toStrictEqual(created?.body);
     expect(created?.headers.get("X-Kubehenge-CSRF")).toBe("c1");
     expect(created?.body).toMatchObject({
       name: "lab",
@@ -2312,6 +2365,7 @@ describe("create", () => {
       }),
       "GET /api/proxmox/nodes": () => ({ body: [] }),
       "GET /api/clusters": () => ({ body: [] }),
+      "POST /api/clusters?dryRun=All": () => ({ body: {} }),
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
@@ -2328,6 +2382,7 @@ describe("create", () => {
     await user.type(screen.getByLabelText("Time servers"), "ntp.example.org");
     await user.selectOptions(screen.getByLabelText("Pod network"), "cilium");
     await user.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByRole("group", { name: "Workers" });
     await user.clear(workerCores());
     await user.type(workerCores(), "6");
 

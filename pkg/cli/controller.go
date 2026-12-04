@@ -102,6 +102,9 @@ const (
 	vmInventoryInterval = 24 * time.Hour
 	// templateRequestsInterval is how soon a build asked for in the interface starts.
 	templateRequestsInterval = 15 * time.Second
+	// namespaceRequestsInterval is how soon a namespace asked for in the interface is made: a create
+	// request waits for it.
+	namespaceRequestsInterval = 2 * time.Second
 	// talosUpgradeInterval is how soon a Talos node's upgrade starts after the one before, or after
 	// its node came back.
 	talosUpgradeInterval = 30 * time.Second
@@ -227,11 +230,11 @@ chart's PodTemplate, the only pod that mounts that token.`,
 	o.addonFlags(f)
 	o.addAutoscalerFlags(f)
 	f.StringVar(&o.podSecurityExempt, "pod-security-exempt", "{}", "namespaces exempt from pod security, in Kyverno's policies and the ClusterClasses' Pod Security Admission alike, as a JSON object of lists keyed by what runs there: always, calico, monitoring, logs, backups, istio, metallb, rancher, rancherAgent")
-	f.StringArrayVar(&o.classProviders, "class-providers", nil, "namespaces of the Cluster API providers that only one ClusterClass's clusters use, as <class>=<namespace>,<namespace>. They run only while such a cluster exists (repeatable)")
+	f.StringArrayVar(&o.classProviders, "class-providers", nil, "namespaces of the Cluster API providers that only one ClusterClass's clusters use, as CLASS=NAMESPACE,NAMESPACE. They run only while such a cluster exists (repeatable)")
 	f.BoolVar(&o.offerHARules, "offer-ha-rules", false, "offer Proxmox VE's HA node-affinity rules, their names and nodes only, to those who may create a cluster but not read the rules, through the ConfigMap "+provisioner.HARulesName)
 	f.StringVar(&o.managementBridge, "management-bridge", "", "the bridge the management cluster's nodes are on, as the network variable names it. With it, no cluster's addresses on that bridge and VLAN may be the management cluster's, its API's or the appliance's")
 	f.IntVar(&o.managementVLAN, "management-vlan", 0, "the VLAN tag of the management cluster's nodes, 0 for none")
-	f.StringToStringVar(&o.managementNodes, "management-nodes", nil, "the management cluster's nodes' names by address, as <address>=<name>, for the refusal of an address one of them holds (comma-separated)")
+	f.StringToStringVar(&o.managementNodes, "management-nodes", nil, "the management cluster's nodes' names by address, as ADDRESS=NAME, for the refusal of an address one of them holds (comma-separated)")
 	f.StringSliceVar(&o.managementAddrs, "management-addresses", nil, "the management cluster's node addresses, which the firewall of every firewalled cluster accepts beside the appliance's (comma-separated)")
 	f.StringSliceVar(&o.headlampSignIn, "headlamp-sign-in-namespaces", nil, "the interface's namespaces whose clusters the appliance's shared Headlamp signs users in to as cluster-admin, if they may download the admin kubeconfig (comma-separated). Empty signs nobody in and removes the identities")
 	f.DurationVar(&o.upgradeInterval, "upgrade-interval", defaultUpgradeInterval, "how often clusters are checked for an automatic upgrade due in their window")
@@ -240,8 +243,8 @@ chart's PodTemplate, the only pod that mounts that token.`,
 	f.BoolVar(&o.templateRefresh, "template-refresh", false, "start the template refresh CronJob's Job for the builds asked for in the interface")
 	f.BoolVar(&o.proxmoxHA, "proxmox-ha", false, "keep clusters' control-plane VMs on separate nodes with Proxmox VE HA, writing HA through Jobs of the PodTemplate "+provisioner.HAJobTemplate)
 	f.BoolVar(&o.etcdRestore, "etcd-restore", false, "restore clusters' etcd through the VMs' guest agents, through Jobs of the PodTemplate "+provisioner.GuestJobTemplate)
-	f.StringVar(&o.probeCapmox, "test-capmox-token", "", "<namespace>/<name> of the Secret with the token of Cluster API's Proxmox VE provider, to test it for the privileges it needs. Empty, it is not tested")
-	f.StringVar(&o.probeBuilder, "test-template-builder-token", "", "<namespace>/<name> of the Secret with the template builder's token, to test it for the privileges it needs. Empty, it is not tested")
+	f.StringVar(&o.probeCapmox, "test-capmox-token", "", "NAMESPACE/NAME of the Secret with the token of Cluster API's Proxmox VE provider, to test it for the privileges it needs. Empty, it is not tested")
+	f.StringVar(&o.probeBuilder, "test-template-builder-token", "", "NAMESPACE/NAME of the Secret with the template builder's token, to test it for the privileges it needs. Empty, it is not tested")
 	f.StringVar(&o.tokenPlaces, "token-places", "{}", `the places the tokens are tested on, as a JSON object: "templatePool", "storages" (the clusters' storages) and "builder" with "node", "storage", "import" and "iso". The workload pool, the clusters' group and boot logs come from their own flags`)
 	f.IntVar(&o.port, "extension-port", defaultExtensionPort, "port of the Runtime Extension server")
 	f.StringVar(&o.extensionConfig, "extension-config", "kubehenge", "ExtensionConfig through which Cluster API calls this controller's hooks")
@@ -257,48 +260,48 @@ chart's PodTemplate, the only pod that mounts that token.`,
 // addonFlags names the charts and images Kubehenge installs into clusters, and the values beneath
 // them. Every chart and image is required, so that a controller installs only what its release pins.
 func (o *controllerOptions) addonFlags(f *pflag.FlagSet) {
-	f.StringVar(&o.ccmChart, "ccm-chart", "", "cloud controller manager chart, as <repository>/<name>:<version>@sha256:<digest>")
-	f.StringVar(&o.csiChart, "csi-chart", "", "CSI plugin chart, as <repository>/<name>:<version>@sha256:<digest>")
+	f.StringVar(&o.ccmChart, "ccm-chart", "", "cloud controller manager chart, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
+	f.StringVar(&o.csiChart, "csi-chart", "", "CSI plugin chart, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	o.grantFlags(f)
-	f.StringVar(&o.ciliumChart, "cilium-chart", "", "Cilium chart, for distributions without a CNI of their own, as <repository>/<name>:<version>@sha256:<digest>")
-	f.StringVar(&o.calicoChart, "calico-chart", "", "Calico's operator chart, for distributions without a CNI of their own, as <repository>/<name>:<version>@sha256:<digest>")
-	f.StringVar(&o.headlampChart, "headlamp-chart", "", "Headlamp chart, for clusters that switch it on, as <repository>/<name>:<version>@sha256:<digest>")
-	f.StringSliceVar(&o.calicoImages, "calico-images", nil, "the images the Tigera operator runs Calico from, all at its release, as <registry>/<repository>:<tag>@sha256:<digest> (comma-separated)")
+	f.StringVar(&o.ciliumChart, "cilium-chart", "", "Cilium chart, for distributions without a CNI of their own, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
+	f.StringVar(&o.calicoChart, "calico-chart", "", "Calico's operator chart, for distributions without a CNI of their own, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
+	f.StringVar(&o.headlampChart, "headlamp-chart", "", "Headlamp chart, for clusters that switch it on, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
+	f.StringSliceVar(&o.calicoImages, "calico-images", nil, "the images the Tigera operator runs Calico from, all at its release, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST (comma-separated)")
 	f.StringVar(&o.chartValues, "chart-values", "{}", "Helm values for each chart, beneath Kubehenge's own and naming its images by digest, as a JSON object keyed by the chart flag's name without -chart, such as {\"cert-manager\":{...}}")
-	f.StringArrayVar(&o.chartMirrors, "chart-mirror", nil, "a mirror of a chart repository, as <host>=<address>, such as ghcr.io=oci://registry.example.org/ghcr or docs.tigera.io=https://charts.example.org/tigera. It serves the same charts under the same digests (repeatable)")
-	f.StringVar(&o.releaseMirror.URL, "release-mirror", "", "a mirror of the RKE2 and k3s releases, such as https://mirror.example.org/github, which serves them on GitHub's paths beneath it: <mirror>/<repository>/releases/download/<version>/<file> and <mirror>/<repository>/raw/<version>/install.sh. Nodes download from it in place of GitHub, and still install only the pinned files")
+	f.StringArrayVar(&o.chartMirrors, "chart-mirror", nil, "a mirror of a chart repository, as HOST=ADDRESS, such as ghcr.io=oci://registry.example.org/ghcr or docs.tigera.io=https://charts.example.org/tigera. It serves the same charts under the same digests (repeatable)")
+	f.StringVar(&o.releaseMirror.URL, "release-mirror", "", "a mirror of the RKE2 and k3s releases, such as https://mirror.example.org/github, which serves them on GitHub's paths beneath it: MIRROR/REPOSITORY/releases/download/VERSION/FILE and MIRROR/REPOSITORY/raw/VERSION/install.sh. Nodes download from it in place of GitHub, and still install only the pinned files")
 	f.StringVar(&o.releaseMirrorCA, "release-mirror-ca", "", "a PEM file with the authority of a --release-mirror the usual authorities do not sign, which the nodes trust for their download")
 	f.StringVar(&o.siteCAFile, "site-ca", "", "a PEM file with the site CA. Nodes of clusters without their own trustedCAs trust it, and so does an https release mirror without its own authority")
 	f.StringVar(&o.timeZone, "time-zone", provisioner.DefaultTimeZone, "the IANA time zone that schedules without one of their own run in, such as a cluster's etcd snapshots")
 	f.StringVar(&o.egressProxy, "egress-proxy", os.Getenv("HTTPS_PROXY"), "the proxy the add-ons of clusters that set none of their own go through (env HTTPS_PROXY). An address with credentials is not passed on")
 	f.StringVar(&o.egressNoProxy, "egress-no-proxy", os.Getenv("NO_PROXY"), "the exceptions to --egress-proxy, comma-separated (env NO_PROXY)")
-	f.StringVar(&o.certManagerChart, "cert-manager-chart", "", "cert-manager chart, installed with Rancher, monitoring, logs and certificates, as <repository>/<name>:<version>@sha256:<digest>")
-	f.StringVar(&o.rancherChart, "rancher-chart", "", "Rancher chart, for the cluster that installs it, as <repository>/<name>:<version>@sha256:<digest>")
-	f.StringVar(&o.rancherKubernetes, "rancher-kubernetes", "", "Kubernetes minor versions the Rancher chart runs on, as <min>-<max>, such as 34-36")
-	f.StringVar(&o.turtlesImage, "rancher-turtles-image", "", "the image of the Turtles release Rancher installs, as <registry>/<repository>:<tag>@sha256:<digest>")
-	f.StringVar(&o.turtlesCAPIImage, "rancher-cluster-api-image", "", "the Cluster API controller image that Turtles runs, as <registry>/<repository>:<tag>@sha256:<digest>")
-	f.StringVar(&o.monitoringChart, "monitoring-chart", "", "kube-prometheus-stack chart, for clusters that switch monitoring on, as <repository>/<name>:<version>@sha256:<digest>")
-	f.StringVar(&o.kubeRBACProxy, "kube-rbac-proxy-image", "", "kube-rbac-proxy image, in front of the metrics monitoring scrapes and of Loki, as <registry>/<repository>:<tag>@sha256:<digest>")
-	f.StringVar(&o.lokiChart, "loki-chart", "", "Loki chart, for clusters that switch logs on, as <repository>/<name>:<version>@sha256:<digest>")
-	f.StringVar(&o.alloyChart, "alloy-chart", "", "Grafana Alloy chart, which collects the logs of clusters that switch logs on, as <repository>/<name>:<version>@sha256:<digest>")
-	f.StringVar(&o.alloyImage, "alloy-image", "", "Grafana Alloy image, as <registry>/<repository>:<tag>@sha256:<digest>")
-	f.StringVar(&o.veleroChart, "velero-chart", "", "Velero chart, for clusters that switch backups on, as <repository>/<name>:<version>@sha256:<digest>")
-	f.StringVar(&o.veleroImage, "velero-image", "", "Velero image, as <registry>/<repository>:<tag>@sha256:<digest>")
-	f.StringVar(&o.veleroPlugin, "velero-plugin-image", "", "image of Velero's plugin for S3, as <registry>/<repository>:<tag>@sha256:<digest>")
-	f.StringVar(&o.kyvernoChart, "kyverno-chart", "", "Kyverno chart, for clusters that have Kyverno enforce pod security, as <repository>/<name>:<version>@sha256:<digest>")
-	f.StringVar(&o.kyvernoPolicies, "kyverno-policies-chart", "", "Kyverno's Pod Security Standards policies chart, as <repository>/<name>:<version>@sha256:<digest>")
-	f.StringVar(&o.istioChart, "istio-chart", "", "Istio's istiod chart, for clusters that switch Istio on, as <repository>/<name>:<version>@sha256:<digest>")
-	f.StringVar(&o.istioBaseChart, "istio-base-chart", "", "Istio's base chart, with its CRDs, at istiod's version, as <repository>/<name>:<version>@sha256:<digest>")
-	f.StringVar(&o.istioCNIChart, "istio-cni-chart", "", "Istio's cni chart at istiod's version, as <repository>/<name>:<version>@sha256:<digest>")
-	f.StringVar(&o.istioZtunnelChart, "istio-ztunnel-chart", "", "Istio's ztunnel chart at istiod's version, as <repository>/<name>:<version>@sha256:<digest>")
-	f.StringVar(&o.traefikChart, "traefik-chart", "", "Traefik chart, the ingress controller of distributions without one of their own, as <repository>/<name>:<version>@sha256:<digest>")
-	f.StringVar(&o.metalLBChart, "metallb-chart", "", "MetalLB chart, for clusters whose load balancer is MetalLB, as <repository>/<name>:<version>@sha256:<digest>")
-	f.StringVar(&o.kubeVipChart, "kube-vip-chart", "", "kube-vip chart, for clusters whose load balancer is kube-vip, as <repository>/<name>:<version>@sha256:<digest>")
-	f.StringVar(&o.kubeVipImage, "kube-vip-image", "", "kube-vip image, as <registry>/<repository>:<tag>@sha256:<digest>")
-	f.StringVar(&o.kubeVipCloudChart, "kube-vip-cloud-provider-chart", "", "kube-vip's cloud provider chart, which hands kube-vip's Services their addresses, as <repository>/<name>:<version>@sha256:<digest>")
-	f.StringVar(&o.argoCDChart, "argocd-chart", "", "Argo CD chart, for clusters whose GitOps engine is Argo CD, as <repository>/<name>:<version>@sha256:<digest>")
-	f.StringVar(&o.fluxOperatorChart, "flux-operator-chart", "", "Flux Operator chart, for clusters whose GitOps engine is Flux, as <repository>/<name>:<version>@sha256:<digest>")
-	f.StringVar(&o.r.Charts.FluxVersion, "flux-version", "", "Flux release the Flux Operator installs from its own image, as <major>.<minor>.<patch>")
+	f.StringVar(&o.certManagerChart, "cert-manager-chart", "", "cert-manager chart, installed with Rancher, monitoring, logs and certificates, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
+	f.StringVar(&o.rancherChart, "rancher-chart", "", "Rancher chart, for the cluster that installs it, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
+	f.StringVar(&o.rancherKubernetes, "rancher-kubernetes", "", "Kubernetes minor versions the Rancher chart runs on, as MIN-MAX, such as 34-36")
+	f.StringVar(&o.turtlesImage, "rancher-turtles-image", "", "the image of the Turtles release Rancher installs, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST")
+	f.StringVar(&o.turtlesCAPIImage, "rancher-cluster-api-image", "", "the Cluster API controller image that Turtles runs, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST")
+	f.StringVar(&o.monitoringChart, "monitoring-chart", "", "kube-prometheus-stack chart, for clusters that switch monitoring on, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
+	f.StringVar(&o.kubeRBACProxy, "kube-rbac-proxy-image", "", "kube-rbac-proxy image, in front of the metrics monitoring scrapes and of Loki, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST")
+	f.StringVar(&o.lokiChart, "loki-chart", "", "Loki chart, for clusters that switch logs on, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
+	f.StringVar(&o.alloyChart, "alloy-chart", "", "Grafana Alloy chart, which collects the logs of clusters that switch logs on, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
+	f.StringVar(&o.alloyImage, "alloy-image", "", "Grafana Alloy image, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST")
+	f.StringVar(&o.veleroChart, "velero-chart", "", "Velero chart, for clusters that switch backups on, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
+	f.StringVar(&o.veleroImage, "velero-image", "", "Velero image, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST")
+	f.StringVar(&o.veleroPlugin, "velero-plugin-image", "", "image of Velero's plugin for S3, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST")
+	f.StringVar(&o.kyvernoChart, "kyverno-chart", "", "Kyverno chart, for clusters that have Kyverno enforce pod security, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
+	f.StringVar(&o.kyvernoPolicies, "kyverno-policies-chart", "", "Kyverno's Pod Security Standards policies chart, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
+	f.StringVar(&o.istioChart, "istio-chart", "", "Istio's istiod chart, for clusters that switch Istio on, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
+	f.StringVar(&o.istioBaseChart, "istio-base-chart", "", "Istio's base chart, with its CRDs, at istiod's version, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
+	f.StringVar(&o.istioCNIChart, "istio-cni-chart", "", "Istio's cni chart at istiod's version, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
+	f.StringVar(&o.istioZtunnelChart, "istio-ztunnel-chart", "", "Istio's ztunnel chart at istiod's version, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
+	f.StringVar(&o.traefikChart, "traefik-chart", "", "Traefik chart, the ingress controller of distributions without one of their own, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
+	f.StringVar(&o.metalLBChart, "metallb-chart", "", "MetalLB chart, for clusters whose load balancer is MetalLB, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
+	f.StringVar(&o.kubeVipChart, "kube-vip-chart", "", "kube-vip chart, for clusters whose load balancer is kube-vip, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
+	f.StringVar(&o.kubeVipImage, "kube-vip-image", "", "kube-vip image, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST")
+	f.StringVar(&o.kubeVipCloudChart, "kube-vip-cloud-provider-chart", "", "kube-vip's cloud provider chart, which hands kube-vip's Services their addresses, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
+	f.StringVar(&o.argoCDChart, "argocd-chart", "", "Argo CD chart, for clusters whose GitOps engine is Argo CD, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
+	f.StringVar(&o.fluxOperatorChart, "flux-operator-chart", "", "Flux Operator chart, for clusters whose GitOps engine is Flux, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
+	f.StringVar(&o.r.Charts.FluxVersion, "flux-version", "", "Flux release the Flux Operator installs from its own image, as MAJOR.MINOR.PATCH")
 	for _, flag := range []string{"ccm-chart", "csi-chart", "csi-newest-chart", "snapshot-controller-chart", "cilium-chart", "calico-chart", "calico-images", "headlamp-chart", "cert-manager-chart", "rancher-chart", "rancher-kubernetes", "rancher-turtles-image", "rancher-cluster-api-image", "monitoring-chart", "kube-rbac-proxy-image", "loki-chart", "alloy-chart", "alloy-image", "velero-chart", "velero-image", "velero-plugin-image", "kyverno-chart", "kyverno-policies-chart", "istio-chart", "istio-base-chart", "istio-cni-chart", "istio-ztunnel-chart", "traefik-chart", "metallb-chart", "kube-vip-chart", "kube-vip-image", "kube-vip-cloud-provider-chart", "argocd-chart", "flux-operator-chart", "flux-version"} {
 		_ = cobra.MarkFlagRequired(f, flag)
 	}
@@ -308,10 +311,10 @@ func (o *controllerOptions) addonFlags(f *pflag.FlagSet) {
 // for the CSI plugin's newest release, Sys.Audit on / for the cloud controller manager's HA group
 // labels, and the proxy that copies the volumes of clusters taking volume snapshots.
 func (o *controllerOptions) grantFlags(f *pflag.FlagSet) {
-	f.StringVar(&o.image, "image", "", "Kubehenge's own image, as <repository>@sha256:<digest>. Volume snapshots need it, and so do etcd restores from the backup volume on kubeadm, RKE2 and k3s")
-	f.StringVar(&o.snapshotChart, "snapshot-controller-chart", "", "the volume snapshot controller's chart, with its CRDs and the VolumeSnapshotClass, for clusters that take volume snapshots, as <repository>/<name>:<version>@sha256:<digest>")
+	f.StringVar(&o.image, "image", "", "Kubehenge's own image, as REPOSITORY@sha256:DIGEST. Volume snapshots need it, and so do etcd restores from the backup volume on kubeadm, RKE2 and k3s")
+	f.StringVar(&o.snapshotChart, "snapshot-controller-chart", "", "the volume snapshot controller's chart, with its CRDs and the VolumeSnapshotClass, for clusters that take volume snapshots, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.settings.SysAuditGroup, "sys-audit-group", "", "Proxmox VE group holding Sys.Audit on /, joined by the user of each cluster that asks for the cloud controller manager's HA rule labels. Empty, no cluster joins it")
-	f.StringVar(&o.csiNewestChart, "csi-newest-chart", "", "the CSI plugin's newest release, for clusters whose token holds Datastore.Allocate on their storage, as <repository>/<name>:<version>@sha256:<digest>")
+	f.StringVar(&o.csiNewestChart, "csi-newest-chart", "", "the CSI plugin's newest release, for clusters whose token holds Datastore.Allocate on their storage, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.settings.DatastoreRole, "datastore-allocate-role", "", "Proxmox VE role holding Datastore.Allocate, given on its storage to each cluster that asks for it. Empty, no cluster holds it")
 	f.StringSliceVar(&o.r.DatastoreAllocate.Management, "management-storages", nil, "storages the management cluster uses, on which no cluster may hold Datastore.Allocate (comma-separated)")
 }
@@ -320,7 +323,7 @@ func (o *controllerOptions) grantFlags(f *pflag.FlagSet) {
 // are required, as the add-ons' are.
 func (o *controllerOptions) addAutoscalerFlags(f *pflag.FlagSet) {
 	f.StringVar(&o.autoscaler.Namespace, "autoscaler-namespace", "kubehenge-autoscaler", "namespace of the cluster autoscalers that run in the management cluster, with their accounts, tokens and the admission policy's ConfigMap")
-	f.StringSliceVar(&o.autoscalerImages, "autoscaler-images", nil, "the cluster autoscaler's images, one for each Kubernetes minor version, as <registry>/<repository>:v1.<minor>.<patch>@sha256:<digest> (comma-separated)")
+	f.StringSliceVar(&o.autoscalerImages, "autoscaler-images", nil, "the cluster autoscaler's images, one for each Kubernetes minor version, as REGISTRY/REPOSITORY:v1.MINOR.PATCH@sha256:DIGEST (comma-separated)")
 	f.StringVar(&o.autoscaler.Management.Server, "management-endpoint", "", "the management cluster's API as workload clusters reach it, such as https://192.0.2.10:6443. Autoscalers that run inside their cluster need it")
 	_ = cobra.MarkFlagRequired(f, "autoscaler-images")
 }
@@ -806,7 +809,7 @@ func (o *controllerOptions) setUpControllers(mgr manager.Manager, registrar *pro
 		return fmt.Errorf("the kubelet serving certificates: %w", err)
 	}
 	identities := &provisioner.WorkloadIdentities{
-		Client: mgr.GetClient(), ClassNamespace: o.r.ClassNamespace, MountNamespace: o.autoscaler.Namespace, Remotes: registrar.Remotes,
+		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), ClassNamespace: o.r.ClassNamespace, MountNamespace: o.autoscaler.Namespace, Remotes: registrar.Remotes,
 		HeadlampNamespaces: o.headlampSignIn,
 	}
 	if err := identities.SetupWithManager(mgr); err != nil {
@@ -838,7 +841,7 @@ func (o *controllerOptions) setUpControllers(mgr manager.Manager, registrar *pro
 	if err = mgr.Add(&provisioner.CredentialOrphans{Client: mgr.GetClient(), Interval: credentialOrphansInterval, Grace: credentialOrphansGrace}); err != nil {
 		return fmt.Errorf("the credentials stored ahead of their clusters: %w", err)
 	}
-	if err = mgr.Add(&provisioner.SpecSecrets{Client: mgr.GetClient(), Interval: specSecretsInterval}); err != nil {
+	if err = mgr.Add(&provisioner.SpecSecrets{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Interval: specSecretsInterval}); err != nil {
 		return fmt.Errorf("the record of the Secrets labelled for clusters: %w", err)
 	}
 	if err = o.addAutoscalers(mgr, registrar.Remotes); err != nil {
@@ -979,6 +982,15 @@ func (o *controllerOptions) addUpgrader(mgr manager.Manager, c *proxmox.Client, 
 	}
 	if err := mgr.Add(talos); err != nil {
 		return fmt.Errorf("the Talos upgrader: %w", err)
+	}
+	namespaces := &provisioner.NamespaceRequests{
+		Client:    mgr.GetClient(),
+		Reader:    mgr.GetAPIReader(),
+		Namespace: o.r.ClassNamespace,
+		Interval:  namespaceRequestsInterval,
+	}
+	if err := mgr.Add(namespaces); err != nil {
+		return fmt.Errorf("the namespace requests: %w", err)
 	}
 	if !o.templateRefresh {
 		return nil

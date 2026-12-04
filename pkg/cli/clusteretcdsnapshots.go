@@ -41,6 +41,7 @@ func (o *clusterOptions) etcdSnapshotsCommand() *cobra.Command {
 			return o.listEtcdSnapshots(cmd.Context(), cmd.OutOrStdout(), args[0])
 		},
 	}
+	outputFlag(list.Flags(), &o.output, "print the interface's whole answer as json or yaml, else a table")
 	take := &cobra.Command{
 		Use:   "take NAME",
 		Short: "Have the controller take a snapshot of the cluster's etcd now",
@@ -48,6 +49,9 @@ func (o *clusterOptions) etcdSnapshotsCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path, err := o.clusterPath(cmd.Context(), args[0])
 			if err != nil {
+				return err
+			}
+			if err = o.available(cmd.Context(), path, "etcdSnapshot"); err != nil {
 				return err
 			}
 			if _, err := o.call(cmd.Context(), http.MethodPost, path+"/etcd-snapshots", nil); err != nil {
@@ -59,19 +63,19 @@ func (o *clusterOptions) etcdSnapshotsCommand() *cobra.Command {
 	}
 	var out string
 	download := &cobra.Command{
-		Use:   "download NAME SNAPSHOT --out FILE",
+		Use:   "download NAME SNAPSHOT --file FILE",
 		Short: "Download a snapshot, decrypted, for a restore by hand",
 		Long: `Download a snapshot of the cluster's etcd, decrypted. It holds every Secret of the cluster, so the
 file is written for its owner alone, and an existing file is never overwritten.`,
 		Args: argsSay(cobra.ExactArgs(2), "give the cluster and the snapshot, as list names it"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if out == "" {
-				return errors.New("--out is required: the file to write the snapshot to")
+				return errors.New("--file is required: the file to write the snapshot to")
 			}
 			return o.downloadEtcdSnapshot(cmd.Context(), cmd.OutOrStdout(), args[0], args[1], out)
 		},
 	}
-	download.Flags().StringVar(&out, "out", "", "file to write the decrypted snapshot to")
+	download.Flags().StringVarP(&out, "file", "f", "", "file to write the decrypted snapshot to")
 	var yes bool
 	restore := &cobra.Command{
 		Use:   "restore NAME SNAPSHOT --yes",
@@ -88,6 +92,9 @@ to what the snapshot holds, and what changed since is lost.`,
 				return err
 			}
 			req := map[string]string{"snapshot": args[1], "confirm": args[0]}
+			if err = o.available(cmd.Context(), path, "etcdRestore"); err != nil {
+				return err
+			}
 			if _, err := o.call(cmd.Context(), http.MethodPost, path+"/etcd-restores", req); err != nil {
 				return err
 			}
@@ -111,11 +118,12 @@ func (o *clusterOptions) removedEtcdSnapshotsCommand() *cobra.Command {
 	list := &cobra.Command{
 		Use:   "list --namespace NAMESPACE",
 		Short: "List the deleted clusters of a namespace whose snapshots the backup volume keeps",
-		Args:  cobra.NoArgs,
+		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return o.listRemovedEtcdSnapshots(cmd.Context(), cmd.OutOrStdout())
 		},
 	}
+	outputFlag(list.Flags(), &o.output, "print the interface's whole answer as json or yaml, else a table")
 	var yes bool
 	del := &cobra.Command{
 		Use:   "delete NAME --namespace NAMESPACE --yes",
@@ -164,6 +172,9 @@ func (o *clusterOptions) listRemovedEtcdSnapshots(ctx context.Context, out io.Wr
 	if err != nil {
 		return err
 	}
+	if o.output != "" {
+		return o.writeBody(out, body)
+	}
 	var removed []provisioner.RemovedCluster
 	if err := json.Unmarshal(body, &removed); err != nil {
 		return fmt.Errorf("reading the interface's answer: %w", err)
@@ -197,6 +208,9 @@ func (o *clusterOptions) listEtcdSnapshots(ctx context.Context, out io.Writer, n
 	body, err := o.call(ctx, http.MethodGet, path+"/etcd-snapshots", nil)
 	if err != nil {
 		return err
+	}
+	if o.output != "" {
+		return o.writeBody(out, body)
 	}
 	var a etcdSnapshotsAnswer
 	if err := json.Unmarshal(body, &a); err != nil {

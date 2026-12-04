@@ -83,9 +83,7 @@ Each provider's probes allow 5 s. Its liveness probe tolerates six misses. The k
 Each provider runs its release's own image, by the digest `versions.tf` names, with two exceptions:
 
 - **capmox v0.9.2**, with nine fixes of its own that upstream's release lacks (`capmox_build` in `management-cluster/versions.tf`). Kubehenge's controller, not capmox, writes its VMs' firewall ([VM firewall](#vm-firewall)).
-- **The Add-on Provider for Helm v0.6.6**, with two fixes (`helm_addon_build`):
-  - It pulls or checks each chart by the digest its version carries.
-  - It keeps each pinned chart once downloaded, so a reconcile reads no chart repository index.
+- **The Add-on Provider for Helm v0.6.6**, with one fix (`helm_addon_build`): it pulls or checks each chart by the digest its version carries.
 
 Both are built reproducibly, so the published images can be rebuilt from their sources and compared ([releasing.md](releasing.md)). A release of each that carries its fixes replaces the build.
 
@@ -398,7 +396,7 @@ The operating system under RKE2, k3s and kubeadm is the node OS, chosen per clus
 
 Each node OS is a family in `pkg/templates`, which holds its image source, signature check, signing keys, template recipe, lowest CPU type and enforcement. Every family enforces SELinux.
 
-- **Image mode** (AlmaLinux, Rocky Linux). The build VM composes a minimal root file system from the family's signed repositories with `bootc-base-imagectl`.
+- **Image mode** (AlmaLinux, Rocky Linux). The runner downloads the family's signed packages, the tools image's compose files and the node's images, checks them and packs them into one read-only disk. The build VM has no network device. It composes a minimal root file system from that disk with `bootc-base-imagectl`.
   - A container build adds what the distribution needs, checked with `bootc container lint`. `bootc install` puts it on the template's disk, which boots once for its checks.
   - The node's `/usr` is read-only and its automatic updates are off. A new template build replaces the nodes instead.
 - **Transactional** (openSUSE Leap Immutable). The build VM installs what a node needs as one `transactional-update` snapshot, with automatic updates and reboots off.
@@ -733,7 +731,7 @@ Certificates (`certificates: {enabled: true, issuer: …, domain: …}`) install
 
 The issuer is the ClusterIssuer `kubehenge-ingress`: ACME, a CA, or none with the issuer `external`. Every certificate and the default issuer of Kubehenge's cert-manager name the one the owner gave. An Ingress annotated `kubernetes.io/tls-acme: "true"` gets its certificate from it.
 
-- ACME answers DNS-01 through one of cert-manager's DNS providers, or HTTP-01 through an HTTPRoute on Traefik's Gateway.
+- ACME answers DNS-01 through one of cert-manager's DNS providers, or HTTP-01 through a temporary Ingress of Traefik's class.
 - An external account binding reads its HMAC key from the Secret `kubehenge-acme-eab` in `cert-manager`, copied from the `acme-eab` credential. Without it the issuer is left out.
 
 The annotation `kubehenge.dev/certificates` marks a cluster while the workload cluster may hold these objects. Switched off, the controller deletes them and lifts the mark. cert-manager goes when neither monitoring nor Rancher needs it.
@@ -1077,7 +1075,8 @@ A role given to a user on a cluster's own pool replaces, as everywhere in Proxmo
 The interface creates and changes clusters in `clusters`, and in the namespaces an administrator adds beside it (`extra_cluster_namespaces`, the chart's `interface.extraNamespaces`).
 
 - The chart gives the interface's account a Role in each to create, change and delete Clusters and to read and write Secrets. It lists them in the ConfigMap `kubehenge-interface` in `kubehenge-system`, which the interface reads.
-- Taking a namespace off the list takes the Role away and keeps the namespace and its clusters. Everywhere else the account reads only.
+- The Role is a ClusterRole, `kubehenge-interface-clusters`, bound by a RoleBinding in each namespace. A create request that names a new namespace is written by the interface into the ConfigMap `kubehenge-namespaces`. The controller makes the namespace and the same RoleBinding, and answers in the ConfigMap, which the interface reads. The interface's account holds no right to make namespaces or to grant roles.
+- Taking a namespace off the list takes the RoleBinding away and keeps the namespace and its clusters. Everywhere else the account reads only.
 - Nothing else is per namespace. The controller, the credentials policy and the health identities work cluster-wide.
 - A cluster's pool already carries its namespace (`<namespace>.<name>`), and the IP pools are made beside each cluster.
 - The ClusterClasses are referenced from `kubehenge-system`.
@@ -1174,6 +1173,8 @@ A cluster's support bundle is written by one package (`pkg/diagnose`) for `kubeh
 - Secrets are never read for it. Fields and lines that look like tokens, passwords, keys or a talosconfig are replaced (`pkg/redact`).
 - For it the interface's account may get and list every Cluster API object in its namespaces. It may list pods and read their logs in `kubehenge-system`, `proxmox-infrastructure-system` and `helm-addon-system`.
 - A bundle takes `Sys.Modify` on the cluster's pool, as logs do.
+- The management cluster's own bundle (`WriteManagement`) holds the run's log, the failure section the appliance adds to a failed run's log (`appliance.ExplainFailure`), the warnings of every namespace and the logs of the same pods whole. It takes the setup's privileges, and the interface's account may list pods, Jobs and the operator's provider kinds for it.
+- `POST /api/setup/problem` and `POST /api/clusters/{namespace}/{name}/problem` answer a failure with a known cause, from the setup's own checks or the cluster's node addresses, or else with the bug form prefilled (`diagnose.Report`). The error is cut to keep the address under 7000 bytes, never the versions. Nothing is sent.
 
 #### Boot logs
 

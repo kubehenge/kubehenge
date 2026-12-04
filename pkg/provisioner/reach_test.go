@@ -79,3 +79,40 @@ func TestClusterValidatorWarnsOfASingleControlPlaneRoll(t *testing.T) {
 		t.Errorf("warnings %q for no change", warnings)
 	}
 }
+
+func TestRemovesEveryWorker(t *testing.T) {
+	t.Parallel()
+	pools := func(replicas ...int32) *clusterv1.Cluster {
+		c := cluster()
+		for _, n := range replicas {
+			c.Spec.Topology.Workers.MachineDeployments = append(c.Spec.Topology.Workers.MachineDeployments,
+				clusterv1.MachineDeploymentTopology{Replicas: new(n)})
+		}
+		return c
+	}
+	autoscaledTo := func(least, most string) *clusterv1.Cluster {
+		c := pools(0)
+		c.Spec.Topology.Workers.MachineDeployments[0].Metadata.Annotations = map[string]string{
+			AutoscalerMinAnnotation: least, AutoscalerMaxAnnotation: most,
+		}
+		return c
+	}
+	for _, tc := range []struct {
+		name     string
+		old, now *clusterv1.Cluster
+		want     bool
+	}{
+		{"four to none", pools(4), pools(0), true},
+		{"every pool emptied", pools(2, 1), pools(0, 0), true},
+		{"every pool deleted", pools(2), pools(), true},
+		{"four to one", pools(4), pools(1), false},
+		{"one pool emptied of two", pools(2, 1), pools(0, 1), false},
+		{"autoscaled from none to some", pools(0), autoscaledTo("0", "3"), false},
+		{"no workers before", pools(0), pools(0), false},
+		{"a new cluster", nil, pools(0), false},
+	} {
+		if got := RemovesEveryWorker(tc.old, tc.now); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

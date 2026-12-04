@@ -54,6 +54,7 @@ func (e *OSExec) Run(ctx context.Context, name string, args ...string) (string, 
 	// worker running with the guest locked, so it comes only after commandStopWait.
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = commandStopWait
+	ownGroup(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

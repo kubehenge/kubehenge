@@ -9,9 +9,10 @@ import { hostResolverRule, viewport } from "./flows/demo.ts";
 export default defineConfig({
   testDir: "flows",
   testMatch: "*.flow.ts",
-  // One server and one browser, the tests one after the other.
+  // One server and one browser, the tests one after the other. CI splits them across runners with
+  // --shard, which needs each test to be its own unit.
   workers: 1,
-  fullyParallel: false,
+  fullyParallel: true,
   // A test that passes only on a second try is a flake to fix.
   retries: 0,
   forbidOnly: true,

@@ -18,8 +18,8 @@
   --accent-text: light-dark(#fff, #062019);
   --selected: light-dark(#e1efec, #1d2a27);
   --hover: light-dark(#edf3f1, #1a2220);
-  --ok: light-dark(#1e7d4b, #5cc08c);
-  --warning: light-dark(#956200, #e4b04c);
+  --ok: light-dark(#1b7546, #5cc08c);
+  --warning: light-dark(#8d5d00, #e4b04c);
   --error: light-dark(#c0392b, #f0725f);
   --run: light-dark(#2c5fc2, #82acf4);
   --danger: light-dark(#c0392b, #f0725f);
@@ -28,12 +28,16 @@
   --sans: "Atkinson Hyperlegible Next", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
   --rail: 264px;
-  --runs: 296px;
+  --runs: 320px;
   --top: 48px;
 
   /* A form reads down one column this wide, however wide the page: no control runs on for a
      whole screen. */
   --form-width: 820px;
+
+  /* One content width for every page: the page is centred in what the rail leaves and grows with
+     the window up to this, so tables keep their cells on one line. Forms keep --form-width. */
+  --page-width: 140rem;
 
   /* The state icons are masks, so each takes its colour from the theme. */
   --icon-ok: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill-rule='evenodd' d='M6 0a6 6 0 1 1 0 12A6 6 0 0 1 6 0zm2.9 3.6L5.1 7.4 3.3 5.6l-1 1 2.8 2.8 4.8-4.8z'/%3E%3C/svg%3E");
@@ -144,9 +148,52 @@ button,
   background: var(--surface);
 }
 
+/* A button that is off is faded. One that is off for a reason it states (its title) is flat and dashed in
+   every variant, never a faded fill, so it reads as off beside one that is on, and the reason stays
+   readable. The variants below style enabled buttons only. */
 button:disabled {
   cursor: default;
   opacity: 0.45;
+}
+
+button[aria-disabled="true"],
+a.button[aria-disabled="true"] {
+  cursor: not-allowed;
+
+  border: 1px dashed var(--line-strong);
+
+  font-weight: 400;
+  color: var(--dim);
+
+  opacity: 1;
+  background: transparent;
+}
+
+/* The reason of a button that is off shows beside it on hover and on focus. */
+:is(button, a.button)[data-reason] {
+  position: relative;
+}
+
+:is(button, a.button)[data-reason]:is(:hover, :focus-visible)::after {
+  content: attr(data-reason);
+
+  position: fixed;
+  z-index: 20;
+  inset-block: var(--tip-top, auto) var(--tip-bottom, auto);
+  inset-inline-end: var(--tip-end, 0);
+
+  inline-size: max-content;
+  max-inline-size: min(22rem, calc(100vi - 16px));
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+
+  font-size: 0.85rem;
+  color: var(--text);
+  white-space: normal;
+
+  background: var(--panel);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
 }
 
 input,
@@ -206,14 +253,14 @@ a:focus-visible {
   border-inline-start: 1px solid var(--line);
 }
 
-button:hover:not(:disabled),
+button:hover:not(:disabled, [aria-disabled="true"]),
 .button:hover {
   border-color: var(--dim);
   text-decoration: none;
   background: var(--hover);
 }
 
-button.primary,
+button.primary:not(:disabled, [aria-disabled="true"]),
 .button.primary {
   border-color: var(--accent-fill);
   font-weight: 600;
@@ -221,21 +268,21 @@ button.primary,
   background: var(--accent-fill);
 }
 
-button.primary:hover:not(:disabled),
+button.primary:hover:not(:disabled, [aria-disabled="true"]),
 .button.primary:hover {
   border-color: var(--text);
   background: var(--accent-fill);
 }
 
-button.danger {
+button.danger:not(:disabled, [aria-disabled="true"]) {
   color: var(--danger);
 }
 
-.row-menu button.danger {
+.row-menu button.danger:not(:disabled, [aria-disabled="true"]) {
   color: var(--danger);
 }
 
-button.danger:hover:not(:disabled) {
+button.danger:hover:not(:disabled, [aria-disabled="true"]) {
   border-color: var(--danger);
 }
 
@@ -273,6 +320,19 @@ progress {
 
 .muted {
   color: var(--dim);
+}
+
+.action-reason {
+  align-self: center;
+  color: var(--dim);
+}
+
+/* In a table row the reason sits under the buttons and wraps. */
+.row-action > .action-reason {
+  display: block;
+  margin-block-start: 4px;
+  font-size: 0.85rem;
+  white-space: normal;
 }
 
 .pad {
@@ -397,23 +457,17 @@ output.notice {
   color: var(--dim);
 }
 
-/* The console: the top bar over the fleet rail, the page and the running work. */
+/* The console: the top bar over the fleet rail and the page. The running work is a drawer over
+   the page's edge, outside the frame. */
 
 .shell {
   display: grid;
   grid-template:
-    "top top top" var(--top)
-    "rail main runs" 1fr
-    / var(--rail) minmax(0, 1fr) auto;
+    "top top" var(--top)
+    "rail main" 1fr
+    "rail dock" auto
+    / var(--rail) minmax(0, 1fr);
   block-size: 100vb;
-}
-
-/* The home page's list is the cluster list, so the rail would show it twice. */
-.shell-home {
-  grid-template:
-    "top top top" var(--top)
-    "main main runs" 1fr
-    / var(--rail) minmax(0, 1fr) auto;
 }
 
 .shell-setup {
@@ -421,6 +475,16 @@ output.notice {
     "top" var(--top)
     "main" 1fr
     / minmax(0, 1fr);
+}
+
+/* The plan's bar sits under the page, outside what scrolls. */
+.dock {
+  grid-area: dock;
+  padding: 0 22px 14px;
+}
+
+.dock:empty {
+  display: none;
 }
 
 .topbar {
@@ -465,11 +529,28 @@ output.notice {
   letter-spacing: 0.06em;
 }
 
+/* The demo's strip stays at the top of the page while it scrolls. */
+.demo-strip {
+  position: sticky;
+  z-index: 5;
+  inset-block-start: -18px;
+
+  margin: -18px -22px 14px;
+  padding: 6px 22px;
+  border-block-end: 1px solid var(--line);
+
+  font-size: 13px;
+  color: var(--dim);
+
+  background: var(--surface);
+}
+
 .user,
 .version {
   font-family: var(--mono);
   font-size: 12px;
   color: var(--dim);
+  white-space: nowrap;
 }
 
 .version-new {
@@ -499,15 +580,16 @@ output.notice {
 }
 
 .account-toggle,
-.theme-label {
+.rail-toggle {
   display: none;
 }
 
-.account:popover-open .theme-label {
-  display: inline;
+.theme-label {
+  font-size: 12px;
 }
 
-.account-toggle svg {
+.account-toggle svg,
+.rail-toggle svg {
   inline-size: 16px;
   block-size: 16px;
 }
@@ -536,6 +618,12 @@ output.notice {
   color: var(--dim);
 }
 
+.go-icon {
+  display: none;
+  inline-size: 16px;
+  block-size: 16px;
+}
+
 /* The palette's button reads as a field to type in, which it opens. */
 button.go {
   justify-content: space-between;
@@ -552,6 +640,11 @@ button.go {
 .rail,
 .runs {
   scrollbar-width: thin;
+}
+
+.frame {
+  max-inline-size: var(--page-width);
+  margin-inline: auto;
 }
 
 .content {
@@ -631,8 +724,18 @@ button.go {
   background: var(--selected);
 }
 
-.rail-name,
 .run-title {
+  overflow: hidden;
+
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A rail's name stays on one line, cut with an ellipsis. The link's text and the title keep the full name. */
+.rail-name {
   overflow: hidden;
 
   font-family: var(--mono);
@@ -658,6 +761,13 @@ button.go {
   white-space: nowrap;
 }
 
+.rail-plan {
+  grid-column: 2;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--warning);
+}
+
 .rail-needs .rail-why {
   color: var(--text);
 }
@@ -677,22 +787,38 @@ button.go {
 }
 
 .rail-stale .rail-group {
-  opacity: 0.55;
   filter: grayscale(1);
 }
 
-/* The running work: beside the page on a wide screen, over it on a narrower one when asked for,
-   and folded away when nothing runs or the user folds it. */
+/* The running work: a drawer over the page's right edge, opened from the top bar. An open drawer takes room on a wide screen, so the page is not cut under it. */
+
+@media (width >= 1100px) {
+  .shell-runs :is(.content, .dock) {
+    margin-inline-end: var(--runs);
+  }
+}
 
 .runs {
-  overflow-y: auto;
-  grid-area: runs;
+  position: fixed;
+  z-index: 5;
+  inset-block: var(--top) 0;
+  inset-inline-end: 0;
 
-  inline-size: var(--runs);
+  overflow-y: auto;
+
+  inline-size: min(var(--runs), 100vi);
   padding: 10px 0 24px;
   border-inline-start: 1px solid var(--line);
 
   background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+/* Narrower, the page has no room beside it, so the open drawer is a sheet over the whole page, never over part of it. It follows the rule above, which would otherwise set the width. */
+@media (width < 1100px) {
+  .runs {
+    inline-size: 100vi;
+  }
 }
 
 .runs-head {
@@ -735,47 +861,60 @@ button.go {
   color: var(--dim);
 }
 
-.shell.runs-folded .runs {
-  display: none;
-}
-
-@media (width < 1280px) {
-  .shell:not(.runs-shown) .runs {
-    display: none;
-  }
-
-  .shell.runs-shown .runs {
-    position: fixed;
-    z-index: 5;
-    inset-block: var(--top) 0;
-    inset-inline-end: 0;
-
-    box-shadow: var(--shadow);
-  }
-}
-
-@media (width >= 1280px) {
-  .shell:not(.runs-folded) .runs-toggle {
-    display: none;
-  }
-}
-
 @media (width < 900px) {
   .shell {
     grid-template:
       "top" var(--top)
       "main" 1fr
+      "dock" auto
       / minmax(0, 1fr);
   }
 
-  .rail,
-  .brand ~ .go,
-  .account:not(:popover-open) {
+  .rail {
     display: none;
+  }
+
+  /* The bar must hold the account button too: the management mark keeps its state, and its word stays for screen readers. */
+  .mgmt-label {
+    position: absolute;
+
+    overflow: hidden;
+
+    inline-size: 1px;
+    block-size: 1px;
+
+    white-space: nowrap;
+
+    clip-path: inset(50%);
+  }
+
+  /* The rail is a drawer over the page, opened from the top bar. */
+  .shell-rail .rail {
+    position: fixed;
+    z-index: 5;
+    inset-block: var(--top) 0;
+    inset-inline-start: 0;
+
+    display: block;
+
+    inline-size: min(var(--rail), 100vi);
+
+    box-shadow: var(--shadow);
   }
 
   .brand {
     inline-size: auto;
+  }
+
+  .rail-toggle {
+    display: inline-flex;
+  }
+}
+
+/* Beside the rail a bar of 1024px has no room for the account controls, so they fold early. */
+@media (width < 1100px) {
+  .account:not(:popover-open) {
+    display: none;
   }
 
   .account-toggle {
@@ -785,8 +924,40 @@ button.go {
 
 /* A phone keeps the logo and the count. The words stay for screen readers. */
 @media (width < 600px) {
+  /* The pages take a row of their own, so the bar holds every control without scrolling at 320 wide. */
+  :root {
+    --top: 84px;
+  }
+
   .topbar {
-    gap: 10px;
+    overflow-x: visible;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    align-content: center;
+
+    padding-block: 4px;
+  }
+
+  .topbar .nav {
+    flex-basis: 100%;
+    order: 10;
+  }
+
+  .brand {
+    inline-size: auto;
+  }
+
+  .topbar .spacer {
+    flex: 1;
+  }
+
+  /* The management mark keeps its icon, which has a shape for each state. The state's word stays for screen readers. */
+  .mgmt-mark .status {
+    font-size: 0;
+  }
+
+  .mgmt-mark .status::before {
+    margin-block-start: 0;
   }
 
   .brand-name,
@@ -806,12 +977,36 @@ button.go {
 
 @media (width < 400px) {
   .topbar {
-    gap: 6px;
-    padding: 0 8px;
+    gap: 4px 6px;
+    padding: 4px 8px;
+  }
+
+  /* The demo strip under the bar says the same, and the bar has no room for both. */
+  .topbar .demo-mark {
+    display: none;
   }
 
   .nav a {
     padding: 4px 6px;
+  }
+}
+
+@media (width < 1100px) {
+  .account:popover-open {
+    position: fixed;
+    inset: calc(var(--top) + 4px) 8px auto auto;
+
+    display: grid;
+    gap: 10px;
+    justify-items: start;
+
+    min-inline-size: 200px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+
+    background: var(--surface);
+    box-shadow: var(--shadow);
   }
 }
 
@@ -832,8 +1027,10 @@ button.go {
     background: var(--surface);
     box-shadow: var(--shadow);
   }
+}
 
-  /* The bar's links and buttons outgrow a phone's width: they scroll sideways rather than widen the page. */
+@media (width < 900px) {
+  /* The bar always fits: the brand's name, the run's name and the palette's words give way to icons and counts. */
   .topbar {
     scrollbar-width: none;
     overflow-x: auto;
@@ -842,14 +1039,57 @@ button.go {
   .topbar > * {
     flex-shrink: 0;
   }
+}
 
-  /* Every view stays in sight: a phone's width wraps the tabs to a second row, never cuts them. */
-  .views {
-    flex-wrap: wrap;
+/* Beside the rail the bar has no room for the brand's name or the run's name. */
+@media (width < 1000px) {
+  .brand-name,
+  .runs-now,
+  .runs-also,
+  .go > span,
+  .go > kbd {
+    position: absolute;
+
+    overflow: hidden;
+
+    inline-size: 1px;
+    block-size: 1px;
+
+    white-space: nowrap;
+
+    clip-path: inset(50%);
   }
 
-  .views kbd {
-    display: none;
+  button.go {
+    inline-size: auto;
+    padding: 5px;
+  }
+
+  .go-icon {
+    display: block;
+  }
+}
+
+@media (width < 700px) {
+  .topbar {
+    gap: 10px;
+  }
+
+  .nav a {
+    padding: 4px 8px;
+  }
+
+  .runs-word {
+    position: absolute;
+
+    overflow: hidden;
+
+    inline-size: 1px;
+    block-size: 1px;
+
+    white-space: nowrap;
+
+    clip-path: inset(50%);
   }
 }
 
@@ -887,6 +1127,54 @@ button.go {
 .dot {
   inline-size: 11px;
   block-size: 11px;
+}
+
+.runs-now {
+  display: inline-flex;
+
+  margin-inline-start: 8px;
+
+  font-weight: 400;
+  color: var(--dim);
+  vertical-align: bottom;
+}
+
+.runs-now-text {
+  overflow: hidden;
+  max-inline-size: 24ch;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.runs-now-clock {
+  white-space: pre;
+}
+
+.run-progress {
+  margin-block-end: 16px;
+}
+
+.run-progress-head {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  margin-block-end: 8px;
+}
+
+@media (width < 1600px) {
+  .runs-now-text {
+    max-inline-size: 20ch;
+  }
+
+  .topbar .version {
+    display: none;
+  }
+}
+
+@media (width < 1300px) {
+  .runs-now {
+    display: none;
+  }
 }
 
 .runs-toggle .dot {
@@ -1005,6 +1293,7 @@ button.go {
   flex-wrap: wrap;
   gap: 12px 24px;
   align-items: flex-start;
+  justify-content: space-between;
 
   margin-block-end: 14px;
 }
@@ -1016,8 +1305,10 @@ button.go {
 
 .page-title h2 {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 4px 12px;
   align-items: center;
+
   font-size: 20px;
 }
 
@@ -1041,25 +1332,119 @@ button.go {
   color: var(--dim);
 }
 
+/* One primary, two neutral buttons and the menu: a single row beside the title. */
 .page-actions {
   display: flex;
+  flex: 0 1 auto;
   flex-wrap: wrap;
   gap: 6px;
+  align-items: center;
+
+  min-inline-size: 0;
 }
 
-/* A note on a download sits over the page, so that it does not move the page. */
-.toast {
-  position: fixed;
-  z-index: 20;
-  inset-block-end: 16px;
-  inset-inline-end: 16px;
+/* The menu's button names it and shows that it opens. Its items group by what they do. */
+.row-menu-text {
+  gap: 4px;
+}
 
-  max-inline-size: 420px;
+.row-menu-text svg {
+  inline-size: 14px;
+  block-size: 14px;
+}
+
+/* Floated, so that the legend sits in the group's content box and the group's padding keeps it off the rule. */
+.menu-heading {
+  float: inline-start;
+
+  box-sizing: border-box;
+  inline-size: 100%;
+  padding: 6px 8px 2px;
+
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+
+.menu-group {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* A rule drawn as a background, since a fieldset's own border runs behind its legend. */
+.menu-group + .menu-group {
+  margin-block-start: 4px;
+  padding-block-start: 4px;
+  background: linear-gradient(var(--line), var(--line)) top / 100% 1px no-repeat;
+}
+
+.menu-rule {
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
+  border-block-start: 1px solid var(--line);
+}
+
+/* The management cluster's state, beside the pages it is a step from. */
+.mgmt-mark {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+
+  padding: 4px 8px;
+  border-radius: 6px;
+
+  font-size: 12px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.mgmt-mark:hover {
+  text-decoration: none;
+  background: var(--hover);
+}
+
+/* What is wrong with the management cluster stands over the fleet it keeps. */
+.fleet-faults {
+  padding: 6px 14px;
+  border-block-end: 1px solid var(--line);
+}
+
+/* A refusal or a note on an action stands in the page's flow and sticks under the bar while the
+   page scrolls, so it never covers a row or a control, at any width. A dialog holds its own. */
+.toast {
+  position: sticky;
+  z-index: 5;
+  inset-block-start: 8px;
+
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+
+  margin-block: 0 12px;
   padding: 8px 12px;
   border: 1px solid var(--line);
   border-radius: 6px;
 
   background: var(--surface);
+}
+
+.toast-what {
+  flex: 1 0 100%;
+}
+
+.toast-dismiss {
+  margin-inline-start: auto;
+}
+
+/* A failed action's panel takes a line of its own under the buttons. */
+.page-actions > .toast {
+  flex: 1 0 100%;
 }
 
 .page-note {
@@ -1112,6 +1497,16 @@ button.go {
   .views a {
     margin-block-end: 0;
   }
+
+  /* Every view stays in sight: a narrow width wraps the tabs to a second row, never cuts them. */
+  .views {
+    flex-wrap: wrap;
+  }
+}
+
+/* Health is a label of the list, like the others, that also leads to the page. */
+.preflight dt a {
+  color: inherit;
 }
 
 /* The ways on sit together at the end of the strip. */
@@ -1140,10 +1535,6 @@ button.go {
   color: var(--text);
 }
 
-.views kbd {
-  opacity: 0.8;
-}
-
 .tab-badge {
   min-inline-size: 18px;
   padding: 0 5px;
@@ -1164,18 +1555,22 @@ button.go {
   background: var(--warning);
 }
 
-/* Staged changes stay in view while the views scroll, as an editor's unsaved buffer does. */
+/*
+ * Staged changes stay in view while the views scroll, as an editor's unsaved buffer does. The bar
+ * is the page's last element and holds the foot of the content column, so it never covers the
+ * page's end, and it keeps its height whatever the plan holds.
+ */
 .staged {
   position: sticky;
   z-index: 2;
-  inset-block-start: 0;
+  inset-block-end: 16px;
 
   display: flex;
   gap: 12px;
   align-items: center;
   justify-content: space-between;
 
-  margin-block-end: 16px;
+  margin-block-start: 16px;
   padding: 8px 8px 8px 14px;
   border: 1px solid var(--warning);
   border-inline-start-width: 4px;
@@ -1185,13 +1580,22 @@ button.go {
   box-shadow: 0 2px 8px rgb(16 24 20 / 8%);
 }
 
-/* The buttons stay at the right, however many lines the plan has. */
+/* In the dock the bar is a row of the shell, under the page's own scroll. */
+.dock .staged {
+  position: static;
+  max-inline-size: var(--page-width);
+  margin: 0 auto;
+}
+
+/* The buttons stay at the right, and the lines are cut to one each. */
 .staged-body {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto 1fr;
   flex: 1;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
+  gap: 2px 12px;
+  align-items: baseline;
+
+  min-inline-size: 0;
 }
 
 .staged-actions {
@@ -1205,15 +1609,42 @@ button.go {
 }
 
 .staged-lines {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 4px 16px;
+
+  min-inline-size: 0;
   margin: 0;
   padding: 0;
+
   list-style: none;
+}
+
+/* Where the bar is narrow its lines stack, so that none is cut to a few words. */
+@media (width < 900px) {
+  .staged-lines {
+    flex-direction: column;
+    gap: 2px;
+  }
+}
+
+.staged-lines li {
+  overflow: hidden;
+  min-inline-size: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.staged-more {
+  flex: none;
+  color: var(--dim);
 }
 
 .staged-value {
   display: block;
   font-weight: 600;
   color: var(--warning);
+  white-space: nowrap;
 }
 
 /* A run's first error stays above its steps, where it is read before anything else. */
@@ -1244,7 +1675,11 @@ button.go {
   color: var(--warning);
 }
 
-.pinned-error p {
+.pinned-error > .report-problem {
+  margin-block-start: 8px;
+}
+
+.pinned-error > p {
   margin: 4px 0 0;
   font-family: var(--mono);
   font-size: 13px;
@@ -1424,7 +1859,8 @@ h4.subsection {
   background: var(--surface);
 }
 
-.object-view > * + * {
+/* A dialog is centred by the browser, so it keeps its own margins. */
+.object-view > * + *:not(dialog) {
   margin-block-start: 16px;
 }
 
@@ -1438,6 +1874,12 @@ h4.subsection {
 }
 
 .box:last-child {
+  border-block-end: none;
+}
+
+/* Side by side, the boxes have no rule between them and under them, which the first one's would leave
+   as a stray line under half the card. */
+.appliance-grid > .box {
   border-block-end: none;
 }
 
@@ -1474,6 +1916,25 @@ h4.subsection {
 
   overflow-wrap: anywhere;
   list-style: none;
+}
+
+/* Each node reads as state, name, then its reason, which wraps within its own column. */
+.reboot-list > li {
+  display: grid;
+  grid-template-columns: 10ch 12ch 1fr;
+  gap: 0 12px;
+  align-items: baseline;
+}
+
+/* On a phone the blocker's sentence takes the row under the state and the node, not a column of its own. */
+@media (width < 700px) {
+  .reboot-list > li {
+    grid-template-columns: 10ch 1fr;
+  }
+
+  .reboot-list > li > :nth-child(3) {
+    grid-column: 1 / -1;
+  }
 }
 
 .token-problem {
@@ -1751,6 +2212,11 @@ h4.subsection {
   min-inline-size: 120px;
 }
 
+/* A date stays on one line, so the audit log's rows are as tall as their text. */
+.grid td.when {
+  white-space: nowrap;
+}
+
 .grid td.id .muted {
   font-weight: 400;
 }
@@ -1825,7 +2291,22 @@ fieldset.choices .check {
   margin: 3px 0;
 }
 
-.addon-card > .check:first-of-type,
+/* The grid's gap spaces the rows, so the labels add no margin of their own, as in choices. */
+fieldset.kinds .check {
+  margin: 0;
+}
+
+.addon-card > .check:first-of-type {
+  padding-inline-end: calc(26px + 7ch);
+}
+
+/* A choice's help sits right after its label, not at the far edge of the row. */
+fieldset.choices .check:has(+ .info-toggle) {
+  display: inline-flex;
+  margin-inline-end: 6px;
+  padding-inline-end: 0;
+}
+
 .addon-card > fieldset.group > .check:first-of-type {
   padding-inline-end: calc(26px + 7ch);
 }
@@ -1861,81 +2342,22 @@ fieldset.choices .check {
   }
 }
 
-/* A switch reads as one: the track carries the state, the words beside it what that state is. */
-.switch {
-  cursor: pointer;
-  display: inline-flex;
-  gap: 10px;
-  align-items: center;
-}
-
-.switch input[role="switch"] {
-  cursor: inherit;
-
-  position: relative;
-
-  inline-size: 34px;
-  block-size: 20px;
-  border-radius: 10px;
-
-  appearance: none;
-  background: var(--line-strong);
-
-  transition: background 120ms ease;
-}
-
-.switch input[role="switch"]::before {
-  content: "";
-
-  position: absolute;
-  inset-block-start: 2px;
-  inset-inline-start: 2px;
-
-  inline-size: 16px;
-  block-size: 16px;
-  border-radius: 50%;
-
-  background: var(--surface);
-
-  transition: transform 120ms ease;
-}
-
-.switch input[role="switch"]:checked {
-  background: var(--accent-fill);
-}
-
-.switch input[role="switch"]:checked::before {
-  transform: translateX(14px);
-}
-
-.switch input[role="switch"]:focus-visible {
-  outline: 2px solid var(--accent-fill);
-  outline-offset: 2px;
-}
-
+/* A long name wraps rather than being cut, so names that differ at the end stay apart. */
 .fleet-name > span {
-  overflow: hidden;
   display: block;
-
-  max-inline-size: 30ch;
-
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  max-inline-size: 34ch;
+  overflow-wrap: anywhere;
 }
 
-/* Staged, not applied: in the colour the staged values of the other rows take. */
-.switch.switch-staged > span {
-  font-weight: 600;
-  color: var(--warning);
+.fleet-table td.fleet-name {
+  min-inline-size: 16ch;
 }
 
-.switch:has(> input:disabled) {
-  cursor: default;
-  color: var(--dim);
-}
-
-.switch input[role="switch"]:disabled {
-  opacity: 0.5;
+/* With room, a long name keeps a column of its own and wraps in two lines, not at every hyphen. */
+@container fleet (width >= 1000px) {
+  .fleet-table td.fleet-name {
+    min-inline-size: 26ch;
+  }
 }
 
 .hint,
@@ -1994,21 +2416,8 @@ fieldset.choices .check {
   margin-block-start: 16px;
 }
 
-.switch ~ .hint,
-.switch ~ .field-error {
-  display: block;
-  margin: 2px 0 0 calc(34px + 10px);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .switch input[role="switch"],
-  .switch input[role="switch"]::before {
-    transition: none;
-  }
-}
-
 .grid .row-action {
-  inline-size: 1%;
+  inline-size: 3.5rem;
   text-align: end;
   white-space: nowrap;
 }
@@ -2023,13 +2432,15 @@ fieldset.choices .check {
   vertical-align: middle;
 }
 
-/* A template's name and id stay on two lines at most. */
+/* A template's name and id stay on two lines at most. The other columns wrap, so the Delete column
+   stays inside the card from 1024px. */
 .grid.templates td:first-child {
-  min-inline-size: 24ch;
+  min-inline-size: 12ch;
+  overflow-wrap: anywhere;
 }
 
-.grid.templates td[data-label="Build"] {
-  min-inline-size: 16ch;
+.grid.templates td[data-label="Node OS"] {
+  min-inline-size: 9ch;
 }
 
 /* A masked value with the button that shows it. */
@@ -2210,7 +2621,11 @@ fieldset.choices .check {
   position: fixed;
   inset: auto;
 
+  overflow: auto;
+
   min-inline-size: 160px;
+  max-inline-size: calc(100vi - 16px);
+  max-block-size: calc(100dvb - 16px);
   margin: 0;
   padding: 4px;
   border: 1px solid var(--line);
@@ -2226,10 +2641,15 @@ fieldset.choices .check {
   display: grid;
 }
 
+/* A section label, as the More menu's headings are. */
 .row-menu-note {
-  padding: 4px 8px;
-  font-size: 0.85em;
+  padding: 6px 8px 2px;
+
+  font-size: 11px;
+  font-weight: 700;
   color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
 }
 
 .row-menu .button {
@@ -2282,7 +2702,7 @@ fieldset.choices .check {
   padding-block-end: 10px;
 }
 
-.row-menu button:not(:disabled):hover,
+.row-menu button:not(:disabled, [aria-disabled="true"]):hover,
 .row-menu .button:hover {
   border-color: transparent;
   background: var(--hover);
@@ -2390,8 +2810,16 @@ fieldset.choices .check {
   color: var(--dim);
 }
 
-.fleet-controls .filter {
+.fleet-controls .filter,
+.filters .filter {
   margin-inline-start: 0;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-block-end: 8px;
 }
 
 .fleet-controls input[type="search"] {
@@ -2511,8 +2939,53 @@ fieldset.choices .check {
   z-index: 1;
 }
 
+/* The status column takes what the facts leave. The rest is as wide as its figures. */
+.fleet-table .fleet-status {
+  inline-size: 38%;
+}
+
+.fleet-table .fleet-dist-fold {
+  display: none;
+}
+
+/* Its two-word header may wrap, so that the narrow table keeps the column. */
+.fleet-table .fleet-hosts {
+  inline-size: 1%;
+}
+
+.fleet-table th.fleet-hosts {
+  white-space: normal;
+}
+
 @container fleet (width < 1000px) {
   .fleet-table .fleet-endpoint {
+    display: none;
+  }
+}
+
+/* Beside the rail the table has about 700px at 1024: the distribution folds away, the Kubernetes
+   column keeping the version. Under 640px each row is a grid and shows everything. */
+@container fleet (640px <= width < 1000px) {
+  .fleet-table .fleet-dist {
+    display: none;
+  }
+
+  .fleet-table .fleet-dist-fold {
+    display: block;
+  }
+
+  .fleet-table :is(th, td) {
+    padding-inline: 6px;
+  }
+
+  .fleet-table td.state {
+    min-inline-size: 150px;
+  }
+}
+
+/* With the runs drawer open beside the rail the table has about 650px: the hosts give way, as the endpoint does. */
+@container fleet (640px <= width < 680px) {
+  .fleet-table :is(th, td).fleet-hosts {
     display: none;
   }
 }
@@ -2538,8 +3011,9 @@ fieldset.choices .check {
     grid-template:
       "name name age" auto
       "status status status" auto
-      "version version version" auto
+      "dist version version" auto
       "plane workers workers" auto
+      "hosts hosts hosts" auto
       / max-content minmax(0, 1fr) auto;
     gap: 6px 16px;
 
@@ -2579,13 +3053,25 @@ fieldset.choices .check {
     grid-area: status;
   }
 
+  .fleet-dist {
+    grid-area: dist;
+  }
+
+  .fleet-dist .hint {
+    display: inline;
+    margin-inline-start: 8px;
+  }
+
   .fleet-version {
     grid-area: version;
   }
 
-  .fleet-version .hint {
-    display: inline;
-    margin-inline-start: 8px;
+  .fleet-hosts {
+    grid-area: hosts;
+  }
+
+  .fleet-hosts:empty {
+    display: none;
   }
 
   .fleet-table td[data-label] {
@@ -2694,7 +3180,7 @@ fieldset.choices .check {
 
 .field {
   display: grid;
-  grid-template-columns: 190px 1fr;
+  grid-template-columns: var(--label, 190px) 1fr;
   gap: 10px;
   align-items: start;
 
@@ -2709,6 +3195,11 @@ fieldset.choices .check {
 /* A control as narrow as its column allows, never wider than the form around it. */
 .field-control {
   min-inline-size: 0;
+}
+
+/* A number is a few digits, so its box is no wider than they need. */
+.field-control > input[type="number"] {
+  inline-size: 12ch;
 }
 
 /* A card that opens on a choice has the cost on its head row too, so the choice leaves room for it. */
@@ -2734,13 +3225,28 @@ fieldset.choices .check {
   align-items: flex-start;
 }
 
-/* A field's "i" keeps to the label column's right edge, level with its control, whatever the label. */
+/* A field's "i" follows its label, not the control beside it. */
 .field-label > .info-toggle {
-  margin-inline-start: auto;
+  margin-inline-start: 0;
 }
 
 .info-text[hidden] {
   display: none;
+}
+
+/* An explanation opens over what follows it, so nothing moves. */
+.info-text:not([hidden]) {
+  position: absolute;
+  z-index: 30;
+
+  inline-size: max-content;
+  max-inline-size: min(48ch, 80vi);
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 
 .preflight {
@@ -2760,13 +3266,6 @@ fieldset.choices .check {
   margin-block: 12px;
 }
 
-.risks {
-  margin: -4px 0 12px 24px;
-  padding: 0;
-  color: var(--dim);
-  list-style: none;
-}
-
 .preflight > div {
   display: contents;
 }
@@ -2775,8 +3274,17 @@ fieldset.choices .check {
   color: var(--dim);
 }
 
+.grid.plan {
+  margin-block-start: 16px;
+}
+
 .preflight dd {
   margin: 0;
+}
+
+.finding-list {
+  margin: 6px 0 0;
+  padding-inline-start: 18px;
 }
 
 .first-cluster .preflight {
@@ -2837,6 +3345,12 @@ button.info-toggle {
   background: transparent;
 }
 
+/* In a heading the "i" sits on the heading's line, not 6px under it, where the card clips it. */
+:is(h3, h4) > button.info-toggle {
+  margin-block-start: 0;
+  vertical-align: middle;
+}
+
 button.info-toggle[aria-expanded="true"] {
   border-color: var(--accent);
   color: var(--accent);
@@ -2850,6 +3364,34 @@ button.info-toggle[aria-expanded="true"] {
 
 .check + .info-toggle + .info-text {
   margin: -4px 0 8px calc(13px + 8px);
+}
+
+/* The release, its schedule and access sit in one grid: two columns where they fit, one where not. */
+.appliance-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(520px, 100%), 1fr));
+}
+
+/* Controls take the width of their values and all start on one column edge. */
+.settings-rows select {
+  inline-size: auto;
+  max-inline-size: 100%;
+}
+
+.settings-rows {
+  --label: 140px;
+}
+
+/* Both access boxes start on one line: the title row has one height whether or not it holds an info mark. */
+.appliance-grid h3 {
+  display: flex;
+  align-items: center;
+  min-block-size: 24px;
+}
+
+.appliance-grid form.box > .actions {
+  justify-content: flex-start;
+  margin-block-start: 0;
 }
 
 details.detail {
@@ -2866,6 +3408,15 @@ details.detail > summary {
   font-size: 12.5px;
   color: var(--dim);
   text-decoration: underline dotted;
+}
+
+details.settings-fold > summary {
+  margin-inline-start: 0;
+}
+
+.upgrading-panel .detail-text {
+  text-align: start;
+  overflow-wrap: anywhere;
 }
 
 details.detail[open] > .detail-text {
@@ -2920,6 +3471,34 @@ fieldset.choices .check + .info-toggle + .info-text + .hint {
   margin-block-start: 0;
 }
 
+/* A check's info button keeps clear of its words. */
+.preflight dd > .info-toggle {
+  margin-inline-start: 8px;
+}
+
+fieldset.choices .check + .info-toggle {
+  float: none;
+
+  /* A gap after the info keeps it from reading as part of the next option. */
+  margin: 0 16px 0 0;
+  vertical-align: middle;
+}
+
+/* An option and its help wrap together, never leaving the help alone on a line. */
+fieldset.choices .choice {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+fieldset.choices .choice .info-text {
+  flex-basis: 100%;
+}
+
+fieldset.choices .check + .info-toggle + .info-text {
+  margin: 0 0 8px calc(13px + 8px);
+}
+
 fieldset.choices {
   margin: 0 0 10px;
   padding: 0;
@@ -2936,7 +3515,9 @@ fieldset.choices legend {
   padding: 0;
 }
 
-/* A box's legend sits inside its border. Without a box it starts where the card's fields do. */
+/* A box's legend sits inside its border. Without a box it starts where the fields' labels do. */
+.group.bare > legend,
+.flat > fieldset.group > legend,
 .addon-card > fieldset.group > legend {
   padding: 0;
 }
@@ -2974,6 +3555,11 @@ fieldset.choices legend {
   white-space: pre-wrap;
 
   background: color-mix(in srgb, var(--error) 7%, var(--surface));
+}
+
+.toast .error {
+  flex: 1 1 16rem;
+  margin: 0;
 }
 
 .reference {
@@ -3171,6 +3757,13 @@ details.advanced {
   border: none;
 }
 
+/* A group inside a dialog's own box is a plain section of it. */
+.flat > fieldset.group {
+  margin-inline: 0;
+  padding-inline: 0;
+  border: none;
+}
+
 /* Whatever opens a box, a note or a checkbox, starts where a field would, at the box's padding. */
 .group > legend + * {
   margin-block-start: 0;
@@ -3181,6 +3774,25 @@ details.advanced {
 form.box > *,
 .box.fields > * {
   max-inline-size: var(--form-width);
+}
+
+/* Fields that belong together sit side by side while there is room, each with its label above. */
+.field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  column-gap: 16px;
+  align-items: start;
+
+  max-inline-size: var(--form-width);
+}
+
+.field-row > .field {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+.field-row > .field label {
+  padding-block-start: 0;
 }
 
 /* A box's fields start their controls where the fields around the box do: its label column gives
@@ -3293,6 +3905,70 @@ form.box > *,
   border-block-start: 1px solid var(--line);
 }
 
+/* Upgrade in progress */
+
+.upgrading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+
+  min-block-size: 100vb;
+  padding: 16px;
+  padding-block-start: 16vb;
+}
+
+.upgrading-panel {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+
+  inline-size: 480px;
+  max-inline-size: 100%;
+  padding: 28px 24px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+
+  text-align: center;
+
+  background: var(--surface);
+}
+
+.upgrading-panel img {
+  inline-size: 40px;
+  block-size: 40px;
+}
+
+.upgrading-panel h1 {
+  margin: 4px 0 0;
+  font-size: 18px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.upgrading-now {
+  font-weight: 600;
+}
+
+.upgrading-time,
+.upgrading-versions,
+.upgrading-reason {
+  margin: 0;
+  color: var(--dim);
+}
+
+.upgrading-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.upgrading-reason {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.upgrading-panel .detail {
+  inline-size: 100%;
+}
+
 .tabs,
 .wizard-steps {
   display: flex;
@@ -3334,18 +4010,18 @@ form.box > *,
   padding: 14px 16px;
 }
 
-/* The frame closes round the wizard, instead of running on empty across the page. */
-.panel:has(> .wizard),
-.panel.setup-import {
+/* The first-run page's cards sit in the middle of the frame. */
+.shell-setup .panel {
+  margin-inline: auto;
+}
+
+/* The first-run page closes its frame round the wizard. Every page in the console fills the frame. */
+.shell-setup .panel:has(> .wizard) {
   max-inline-size: calc(var(--form-width) + 2px);
 }
 
-.panel.setup-import > .box {
-  border-block-end: 0;
-}
-
-/* The frame closes round a page of fields too. */
-.panel:has(> .box.fields) {
+/* The first-run page's fields close the frame too. */
+.shell-setup .panel:has(> .box.fields) {
   max-inline-size: calc(var(--form-width) + 36px);
 }
 
@@ -3363,7 +4039,6 @@ form.box > *,
   }
 
   .wizard,
-  .wizard-body,
   .box.fields,
   .setup-section,
   .wizard > .group,
@@ -3372,13 +4047,17 @@ form.box > *,
     column-gap: 32px;
   }
 
+  /* A step reads down in one column, in the order its fields come, as wide as on a narrower screen. */
+  .wizard-body > * {
+    max-inline-size: 820px;
+  }
+
   /* The first-run page has no rails, so the frame sits in the middle of it. */
   .shell-setup .panel {
     margin-inline: auto;
   }
 
   .wizard > .field,
-  .wizard-body > .field,
   .group > .field,
   .setup-section > .field,
   .box.fields > .field {
@@ -3386,7 +4065,6 @@ form.box > *,
   }
 
   .wizard > :not(.field),
-  .wizard-body > :not(.field),
   .setup-section > :not(.field),
   .box.fields > :not(.field),
   .group > :not(.field, legend) {
@@ -3467,6 +4145,11 @@ details.advanced > summary {
   flex: 1;
 }
 
+.dialog-docs {
+  margin-inline-end: 8px;
+  font-size: 13px;
+}
+
 .dialog-close {
   padding: 2px 8px;
   border: none;
@@ -3497,6 +4180,12 @@ details.advanced > summary {
   border-block-start: 1px solid var(--line);
 }
 
+/* What keeps the primary off is read at the footer's start, so the buttons stand at the same place in every dialog. */
+.dialog-actions > .action-reason {
+  order: -1;
+  margin-inline-end: auto;
+}
+
 /* The palette: a field over a short list, at the top of the screen where the eye already is. */
 
 .palette {
@@ -3512,8 +4201,9 @@ details.advanced > summary {
   box-shadow: var(--shadow);
 }
 
-.palette input:focus {
-  outline: none;
+.palette input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 /* The fixed-value look of the controls above, placed after the palette's field so its rule, of lower specificity, cannot come after this one. */
@@ -3556,6 +4246,15 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 
 .palette-kind {
   font-size: 12px;
+  color: var(--dim);
+}
+
+.palette-reason {
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.palette-option[aria-disabled="true"] .palette-label {
   color: var(--dim);
 }
 
@@ -3613,7 +4312,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 .status-kept,
 .management-health-stale .summary,
 .management-health-stale .health-short {
-  opacity: 0.55;
   filter: grayscale(1);
 }
 
@@ -3666,6 +4364,14 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   gap: 6px;
 }
 
+/* Each address has its node's number beside it, since the field's label names only the first. */
+.address-row {
+  display: grid;
+  grid-template-columns: 7ch 1fr;
+  gap: 8px;
+  align-items: center;
+}
+
 .setup-section > h4 {
   margin: 10px 0 12px;
 
@@ -3687,6 +4393,12 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   white-space: nowrap;
 }
 
+/* A backup's name is long and wraps at its dashes, so the table fits its card. */
+.grid.stack-wide.backups td.nowrap:first-child {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 /* Between a phone and a wide window the tables of many columns give up some padding, so every column and the row's menu stay in sight. */
 @container grid (481px <= width <= 920px) {
   .grid.stack-wide :is(td, th) {
@@ -3697,6 +4409,42 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   .grid.stack-wide .use + .hint {
     white-space: nowrap;
   }
+
+  /* A backup's outcome and the nodes' requests wrap under their figures, so every column stays in the card. */
+  .grid.stack-wide.backups td > .hint,
+  .grid.stack-wide.nodes-table td > .hint,
+  .grid.stack-wide.nodes-table .use + .hint {
+    white-space: normal;
+  }
+}
+
+/* Between a phone and a wide window the columns that only add detail drop out, so the table fits its card and keeps the name, the state and the row's menu. Each is on the card of a phone. */
+@container grid (481px <= width < 1000px) {
+  .grid.stack-wide :is(th, td).lesser {
+    display: none;
+  }
+}
+
+/* What a narrow table drops from its columns is a line under the row's first cell. */
+.lesser-fold {
+  display: none;
+}
+
+@container grid (481px <= width < 1000px) {
+  .grid.stack-wide .lesser-fold {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+  }
+
+  .lesser-fold span {
+    white-space: nowrap;
+  }
+}
+
+/* A figure with its unit stays whole. */
+.grid td.num {
+  white-space: nowrap;
 }
 
 /* A VM's use beside its figure: a line for the last hour's CPU, a bar for memory. The figure drops
@@ -3924,3 +4672,1192 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 .node-tags .taint {
   border-color: var(--warning);
 }
+
+.release-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  align-items: center;
+}
+
+.release-version {
+  display: grid;
+}
+
+.release-label {
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.release-number {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.release-state {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+
+  min-inline-size: 220px;
+}
+
+.release-time {
+  font-size: 13px;
+  color: var(--dim);
+}
+
+.release-reason {
+  flex-basis: 100%;
+  font-size: 13px;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+
+.upgrade-run,
+.failure {
+  margin-block-start: 14px;
+}
+
+.run-head,
+.failure-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+}
+
+.elapsed {
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+
+.stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+
+  margin: 10px 0 0;
+  padding: 0;
+
+  list-style: none;
+}
+
+.stage-waiting {
+  color: var(--dim);
+}
+
+.upgrading-panel .stages {
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+  margin-block: 8px;
+}
+
+.stage-note {
+  margin-inline-start: 6px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+
+.state-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.problems {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+
+  margin: 0 0 14px;
+  padding: 0;
+
+  list-style: none;
+}
+
+.problem {
+  min-inline-size: 0;
+  padding: 8px 12px;
+  border-inline-start: 3px solid var(--line);
+}
+
+.problem-error {
+  border-inline-start-color: var(--error);
+}
+
+.problem-warning {
+  border-inline-start-color: var(--warning);
+}
+
+.problem-progress {
+  border-inline-start-color: var(--run);
+}
+
+.fault-line {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-inline-size: 0;
+}
+
+/* The state, cause, age and button each keep a column, so that the rows of a list line up. */
+.fault-line > :first-child {
+  flex: 0 0 14rem;
+}
+
+.fault-cause {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.fault-since {
+  flex: none;
+  inline-size: 3rem;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+/* Beside the rail the columns no longer fit: each row stacks, and the cause wraps on a line of its own. */
+@media (width < 1000px) {
+  .fault-line {
+    flex-wrap: wrap;
+  }
+
+  .fault-line > :first-child,
+  .fault-cause {
+    flex-basis: 100%;
+  }
+}
+
+.fault-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+
+  margin-block-start: 6px;
+}
+
+.fault-button {
+  flex: none;
+
+  margin-inline-start: auto;
+  padding: 0;
+  border: 0;
+
+  color: var(--accent);
+  text-decoration: underline;
+
+  background: none;
+}
+
+.fault-steps {
+  margin-block-start: 4px;
+}
+
+.problem-detail {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.problem-remedy {
+  margin-block-start: 2px;
+}
+
+.command {
+  user-select: all;
+
+  display: block;
+
+  margin-block-start: 4px;
+  padding: 6px 10px;
+
+  overflow-wrap: anywhere;
+}
+
+.summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.settings-fold {
+  margin-block-start: 12px;
+}
+
+.health-counts {
+  margin: 0 0 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+output.notice.behind,
+output.notice.callout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* Inside a card the notice sits clear of the title and the facts. */
+.box > output.notice.behind {
+  margin-block: 0 16px;
+}
+
+.fleet-faults .problems {
+  gap: 2px;
+  margin: 0;
+}
+
+.fleet-faults .problem {
+  padding-block: 4px;
+}
+
+.fleet-status .status + .status {
+  margin-inline-start: 6px;
+}
+
+/* A cluster's Summary: its facts in columns where the page is wide, and add-on changes as a card of their own. */
+
+/* Each fact is a term and a value, so the tracks repeat as pairs and a wide page fits several. */
+.summary-columns {
+  grid-template-columns: repeat(auto-fill, 9rem minmax(0, 17rem));
+  gap: 8px 16px;
+  justify-content: start;
+}
+
+@media (width < 720px) {
+  .summary-columns {
+    grid-template-columns: 9rem minmax(0, 1fr);
+  }
+}
+
+.addon-changes {
+  display: flex;
+  gap: 12px 24px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.addon-changes-text {
+  min-inline-size: 0;
+}
+
+.addon-changes ul {
+  padding-inline-start: 18px;
+}
+
+/* Health: what is wrong first, the rest of the cluster's state in one line, and the support detail folded away. */
+
+.glance {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+
+  margin: 12px 0 0;
+  padding: 0;
+
+  list-style: none;
+}
+
+.glance-item {
+  display: inline-flex;
+  gap: 6px;
+  align-items: baseline;
+
+  color: inherit;
+  text-decoration: none;
+}
+
+.glance-item:hover {
+  text-decoration: underline;
+}
+
+.glance-stale {
+  opacity: 0.7;
+}
+
+.segmented {
+  display: inline-flex;
+  gap: 4px;
+
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+details.support > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.support[open] > summary {
+  margin-block-end: 12px;
+}
+
+.support > .scroll + .scroll {
+  margin-block-start: 20px;
+}
+
+.run-progress .steps,
+.run-progress .pinned-error {
+  margin-block-end: 8px;
+}
+
+/* The first stop for the keyboard: out of sight until it has focus. */
+.skip-link {
+  position: absolute;
+  z-index: 100;
+  inset-block-start: 8px;
+  inset-inline-start: 8px;
+  transform: translateY(-200%);
+
+  padding: 8px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+
+  color: var(--text);
+
+  background: var(--panel);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+/* A restore's kinds to pick from: a few to a line, wrapping with the dialog. */
+fieldset.kinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 4px 12px;
+}
+
+fieldset.kinds > .field-error {
+  grid-column: 1 / -1;
+}
+
+/* A checkbox's info button sits beside its words, with its text under them. */
+.check-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+div.check-row > .check + .info-toggle {
+  float: none;
+  margin: 0;
+}
+
+div.check-row > .check + .info-toggle + .info-text {
+  flex-basis: 100%;
+  margin: -4px 0 8px calc(13px + 8px);
+}
+
+.actions > .action-reason {
+  margin-inline-start: 4px;
+}
+
+/* A figure that is not current says so beside the state it qualifies. */
+.stale-mark {
+  margin-inline-start: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* stylelint-disable no-descending-specificity -- scoped to the log box, so order against the generic rules does not matter */
+details.progress-log {
+  display: block;
+  padding: 12px 16px;
+}
+
+details.progress-log > summary {
+  margin-inline-start: 0;
+}
+
+details.progress-log > .muted {
+  margin-block: 8px 0;
+}
+
+details.progress-log > .actions {
+  justify-content: flex-start;
+  margin-block-start: 8px;
+}
+
+details.progress-log > .log {
+  margin: 8px 0 0;
+}
+
+/* A failed run's log, inside its box. */
+.failure .detail-text .log {
+  margin: 8px 0 0;
+}
+
+.failure .detail-text .actions {
+  justify-content: flex-start;
+  margin-block-start: 8px;
+}
+
+.wizard.create details.advanced-group {
+  margin-block-start: 16px;
+}
+
+.wizard.create details.advanced-group > summary::after {
+  content: "▸";
+  color: var(--dim);
+}
+
+.wizard.create details.advanced-group[open] > summary::after {
+  content: "▾";
+}
+
+.wizard.create .addon-card.corner,
+.wizard.create .addon-card.chosen {
+  padding-inline-end: 15ch;
+}
+
+.wizard.create .field-row {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  gap: 0 16px;
+}
+
+.wizard.create .machine-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+
+@media (width <= 1300px) {
+  .wizard.create .machine-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* stylelint-enable no-descending-specificity */
+
+.address-row > span {
+  white-space: nowrap;
+}
+
+/* Warnings in the review, a box above the button that creates. */
+ul.findings-warnings {
+  margin-block: 16px 0;
+  list-style: none;
+}
+
+/* The sections and a filter stand beside the settings where there is room, and above them where
+   there is not. */
+.options-view {
+  display: grid;
+  gap: 14px;
+}
+
+.options-side {
+  display: grid;
+  gap: 10px;
+}
+
+.options-side .filter {
+  flex-direction: column;
+  align-items: stretch;
+  margin-inline-start: 0;
+}
+
+.options-side nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+button.side-link {
+  gap: 6px;
+  justify-content: space-between;
+}
+
+@media (width >= 1280px) {
+  .options-view {
+    grid-template-columns: 11rem minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+
+  .options-side {
+    position: sticky;
+    inset-block-start: calc(var(--strip, 0px) + 8px);
+  }
+
+  .options-side nav {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  button.side-link:not(:hover, :disabled) {
+    border-color: transparent;
+    background: transparent;
+  }
+
+  button.side-link:disabled {
+    opacity: 0.4;
+  }
+}
+
+.grid.options .option-state {
+  inline-size: 7.5rem;
+  white-space: nowrap;
+}
+
+.state {
+  margin-inline-start: 8px;
+
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  vertical-align: middle;
+}
+
+.state-on {
+  color: var(--ok);
+}
+
+/* The value, its mark and its buttons run on in one line, so an action stays beside what it changes. */
+.grid.options .option-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+}
+
+.grid.options .option-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.grid.options .option-text {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.grid.options .option-body > .staged-value {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+button.switch {
+  position: relative;
+
+  inline-size: 34px;
+  block-size: 20px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+
+  vertical-align: middle;
+
+  background: var(--input-bg);
+}
+
+button.switch .switch-thumb {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-start: 2px;
+
+  inline-size: 14px;
+  block-size: 14px;
+  border-radius: 50%;
+
+  background: var(--dim);
+
+  transition: translate 0.12s;
+}
+
+button.switch[aria-checked="true"],
+button.switch[aria-checked="true"]:hover:not(:disabled, [aria-disabled="true"]) {
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
+}
+
+button.switch[aria-checked="true"] .switch-thumb {
+  translate: 14px 0;
+  background: var(--accent-text);
+}
+
+button.switch[aria-disabled="true"] {
+  opacity: 0.55;
+}
+
+/* The one bar for what a dialog's change does to the nodes, joined to the footer. */
+.dialog .warning.consequence {
+  margin: 0;
+  border-inline-width: 0;
+  border-inline-start-width: 3px;
+  border-radius: 0;
+}
+
+/* A stored credential's own buttons stand under its line, not at the far end of the form. */
+fieldset.group > .actions:not(:has(.primary)) {
+  justify-content: flex-start;
+  margin-block-start: 8px;
+}
+
+/* The Options list: values wrap in their own column, so a button never drops under a long value. */
+.grid.options .option-body > button,
+.grid.options .option-body > .staged-value {
+  flex: none;
+}
+
+.content:has(.demo-strip) {
+  --strip: 34px;
+}
+
+.options-side .filter input {
+  inline-size: 100%;
+}
+
+button.side-link[aria-current="true"],
+button.side-link[aria-current="true"]:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.options-side nav[hidden] {
+  display: none;
+}
+
+.grid.options tr.inline-row > td {
+  padding: 0 14px 16px;
+}
+
+.inline-form {
+  display: grid;
+  gap: 12px;
+
+  max-inline-size: var(--form-width);
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+
+  background: var(--surface);
+}
+
+.inline-form .dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.grid.options th > .info-toggle {
+  margin-inline-start: 8px;
+}
+
+.mirror-list {
+  display: grid;
+  gap: 0.75rem;
+
+  margin: 0;
+  padding: 0;
+
+  list-style: none;
+}
+
+.mirror-list > li:not(.muted) {
+  padding-block-end: 0.75rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.add-row {
+  display: flex;
+  margin-block-start: 0.75rem;
+}
+
+/* stylelint-disable no-descending-specificity -- scoped to the create wizard, so order against the generic rules does not matter */
+
+/* The create wizard: a numbered rail of steps beside one column of headed groups. */
+.panel:has(> .wizard.create) {
+  max-inline-size: 1000px;
+  margin-inline: auto;
+  padding-block-end: 0;
+}
+
+/* The bar below rests on the bottom edge, with nothing showing under it. */
+.content:has(.wizard.create) {
+  padding-block-end: 0;
+}
+
+fieldset.plain {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+/* The "i" of a switch is taller here, so the hint under it starts below it. */
+.wizard.create .check + .info-toggle ~ .hint {
+  margin-block-start: 4px;
+}
+
+.wizard.create button.info-toggle {
+  inline-size: 24px;
+  block-size: 24px;
+  font-size: 13px;
+}
+
+.wizard.create {
+  display: block;
+  column-count: auto;
+  max-inline-size: none;
+  padding: 18px 22px 0;
+}
+
+.wizard.create .wizard-body > * {
+  max-inline-size: none;
+}
+
+.wizard.create .wizard-steps {
+  counter-reset: step;
+
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+
+  margin-block-end: 20px;
+  padding-block-end: 14px;
+  border-block-end: 1px solid var(--line);
+}
+
+.wizard.create .wizard-steps .tab {
+  counter-increment: step;
+
+  display: flex;
+  gap: 8px;
+  align-items: center;
+
+  margin: 0;
+  padding: 4px 0;
+  border: none;
+
+  font-weight: 600;
+  color: var(--dim);
+}
+
+.wizard.create .wizard-steps .tab::before {
+  content: counter(step);
+
+  display: grid;
+  flex: none;
+  place-items: center;
+
+  inline-size: 24px;
+  block-size: 24px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.wizard.create .wizard-steps .tab[data-state="current"] {
+  color: var(--text);
+}
+
+.wizard.create .wizard-steps .tab[data-state="current"]::before {
+  border-color: var(--accent-fill);
+  color: var(--accent-text);
+  background: var(--accent-fill);
+}
+
+.wizard.create .wizard-steps .tab[data-state="done"]::before {
+  content: "\2713";
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.wizard.create .wizard-steps .tab[data-state="error"] {
+  color: var(--error);
+}
+
+.wizard.create .wizard-steps .tab[data-state="error"]::before {
+  content: "!";
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.wizard.create .wizard-steps .tab:disabled {
+  opacity: 0.55;
+}
+
+@media (width >= 1280px) {
+  .wizard.create {
+    display: grid;
+    grid-template-columns: 9.5rem minmax(0, 1fr);
+    gap: 0 36px;
+  }
+
+  .wizard.create > * {
+    grid-column: 2;
+  }
+
+  .wizard.create .wizard-steps {
+    position: sticky;
+    inset-block-start: 8px;
+
+    grid-column: 1;
+    grid-row: 1 / span 4;
+    flex-flow: column nowrap;
+    gap: 2px;
+    align-self: start;
+
+    margin: 0;
+    padding: 0;
+    border: none;
+  }
+
+  .wizard.create .wizard-steps .tab {
+    position: relative;
+    padding: 7px 0;
+  }
+
+  /* A line joins the numbers of the rail. */
+  .wizard.create .wizard-steps .tab:not(:last-child)::after {
+    content: "";
+
+    position: absolute;
+    inset-block-start: 100%;
+    inset-inline-start: 11px;
+
+    block-size: 4px;
+    border-inline-start: 1.5px solid var(--line-strong);
+  }
+}
+
+/* Groups of a step, each under its own heading. */
+.wizard.create .wizard-group {
+  margin: 0 0 22px;
+  padding: 0;
+  border: none;
+}
+
+.wizard.create .wizard-group h4,
+.wizard.create .confirm-group h4 {
+  margin: 0 0 10px;
+  padding-block-end: 6px;
+  border-block-end: 1px solid var(--line);
+
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.wizard.create details.wizard-group > summary {
+  cursor: pointer;
+
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  justify-content: space-between;
+
+  margin-block-end: 10px;
+  padding-block-end: 6px;
+  border-block-end: 1px solid var(--line);
+}
+
+.wizard.create details.wizard-group > summary h4 {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.wizard.create details.wizard-group:not([open]) > summary {
+  margin-block-end: 0;
+}
+
+.wizard.create .group-value {
+  overflow: hidden;
+
+  min-inline-size: 0;
+
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wizard.create details.wizard-group[open] .group-value {
+  display: none;
+}
+
+.wizard.create .field input[type="number"] {
+  inline-size: 10ch;
+}
+
+/* A choice of two or three plain options is one segmented control. */
+.wizard.create fieldset.choices:not(:has(.check ~ .hint, .check + .info-toggle)) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  align-items: center;
+}
+
+.wizard.create fieldset.choices:not(:has(.check ~ .hint, .check + .info-toggle)) > legend {
+  float: inline-start;
+  margin-inline-end: 16px;
+}
+
+.wizard.create fieldset.choices:not(:has(.check ~ .hint, .check + .info-toggle)) > .check {
+  cursor: pointer;
+
+  position: relative;
+
+  margin: 0;
+  padding: 5px 14px;
+  border: 1px solid var(--line-strong);
+}
+
+.wizard.create fieldset.choices:not(:has(.check ~ .hint, .check + .info-toggle)) > .check:first-of-type {
+  border-start-start-radius: 6px;
+  border-end-start-radius: 6px;
+}
+
+.wizard.create fieldset.choices:not(:has(.check ~ .hint, .check + .info-toggle)) > .check:last-of-type {
+  border-start-end-radius: 6px;
+  border-end-end-radius: 6px;
+}
+
+.wizard.create fieldset.choices:not(:has(.check ~ .hint, .check + .info-toggle)) > .check + .check {
+  margin-inline-start: -1px;
+}
+
+.wizard.create fieldset.choices:not(:has(.check ~ .hint, .check + .info-toggle)) > .check > input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+.wizard.create fieldset.choices:not(:has(.check ~ .hint, .check + .info-toggle)) > .check:has(input:checked) {
+  z-index: 1;
+  border-color: var(--accent-fill);
+  color: var(--accent-text);
+  background: var(--accent-fill);
+}
+
+.wizard.create fieldset.choices:not(:has(.check ~ .hint, .check + .info-toggle)) > .check:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* A box to tick is a switch. */
+.wizard.create .check > input[type="checkbox"] {
+  cursor: pointer;
+
+  position: relative;
+
+  flex: none;
+
+  inline-size: 30px;
+  block-size: 18px;
+  margin: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+
+  appearance: none;
+  background: var(--input-bg);
+}
+
+.wizard.create .check > input[type="checkbox"]::after {
+  content: "";
+
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-start: 2px;
+
+  inline-size: 12px;
+  block-size: 12px;
+  border-radius: 50%;
+
+  background: var(--dim);
+
+  transition: transform 0.12s;
+}
+
+.wizard.create .check > input[type="checkbox"]:checked {
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
+}
+
+.wizard.create .check > input[type="checkbox"]:checked::after {
+  transform: translateX(12px);
+  background: var(--accent-text);
+}
+
+.wizard.create .check > input[type="checkbox"]:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.wizard.create .check > input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* A switch's "i" follows its label, whatever the width of the form. */
+.wizard.create .check:has(+ .info-toggle) {
+  display: inline-flex;
+  margin-inline-end: 6px;
+  padding-inline-end: 0;
+}
+
+.wizard.create .check + .info-toggle {
+  float: none;
+  margin: 0;
+  vertical-align: middle;
+}
+
+.wizard.create .check + .info-toggle + .info-text:not([hidden]) {
+  display: block;
+  margin: 2px 0 8px 38px;
+}
+
+/* An add-on is a row: its switch, its cost in a column at the right edge, its settings under it. */
+.wizard.create .addon-cards {
+  display: block;
+  margin: 0 0 8px;
+}
+
+.wizard.create .addon-card {
+  padding: 6px 0 8px;
+  border: none;
+  border-block-end: 1px solid var(--line);
+  border-radius: 0;
+
+  background: none;
+}
+
+.wizard.create .addon-card:last-child {
+  border-block-end: none;
+}
+
+.wizard.create .addon-card .check {
+  margin: 4px 0;
+}
+
+.wizard.create .addon-card > .check:first-of-type,
+.wizard.create .addon-card > fieldset.group > .check:first-of-type {
+  padding-inline-end: 0;
+}
+
+.wizard.create .addon-cost {
+  inset-block-start: 10px;
+  inset-inline-end: 0;
+  min-inline-size: 14ch;
+  text-align: end;
+}
+
+.wizard.create .addon-card.corner .addon-cost {
+  inset-block-start: 10px;
+  inset-inline-end: 0;
+}
+
+.wizard.create .addon-card.corner > .field:first-of-type .field-control {
+  padding-inline-end: calc(7ch + 12px);
+}
+
+.wizard.create .addon-card.chosen {
+  padding-inline-start: 14px;
+  box-shadow: inset 3px 0 0 var(--accent-fill);
+}
+
+.wizard.create .addon-card > :not(.check, .info-toggle, .info-text, .addon-cost) {
+  margin-inline-start: 0;
+}
+
+/* Lists of labels and taints are a row to add to, not a frame round an empty line. */
+.wizard.create fieldset.node-settings {
+  margin: 4px 0 10px;
+  padding: 0;
+  border: none;
+}
+
+.wizard.create fieldset.node-settings > legend {
+  padding: 0;
+  color: var(--dim);
+}
+
+/* Confirm: the facts under the step that sets them. */
+.wizard.create .confirm-group {
+  margin: 0 0 18px;
+}
+
+.wizard.create .confirm-group h4 {
+  display: flex;
+}
+
+.wizard.create .confirm-group h4 button {
+  padding: 0;
+  border: none;
+
+  font: inherit;
+  color: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+
+  background: none;
+}
+
+.wizard.create .confirm-group h4 button::after {
+  content: "\2192";
+  margin-inline-start: 6px;
+}
+
+.wizard.create .confirm-group h4 button:hover {
+  color: var(--accent);
+  background: none;
+}
+
+.wizard.create .confirm-group .summary {
+  grid-template-columns: 9rem minmax(0, 1fr) 9rem minmax(0, 1fr);
+  gap: 2px 16px;
+}
+
+/* Back, Next and the add-ons' total stay in reach while a step scrolls. */
+.wizard.create .actions {
+  position: sticky;
+  z-index: 1;
+  inset-block-end: 0;
+
+  align-items: center;
+
+  margin: 16px -22px 0;
+  padding: 10px 22px;
+  border-block-start: 1px solid var(--line);
+
+  background: var(--surface);
+}
+
+.wizard.create .actions .spacer {
+  flex: 1;
+}
+
+.wizard.create .actions .hint,
+.wizard.create .actions .field-error {
+  margin: 0;
+}
+/* stylelint-enable no-descending-specificity */

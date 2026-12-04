@@ -46,10 +46,12 @@ describe("activity", () => {
     expect(row.getByRole("link", { name: "web" })).toHaveAttribute("href", "/clusters/default/web");
     expect(row.queryByText(/ab12/u)).toBeNull();
     // The entry says changed once.
-    expect(row.getByText("settings control plane replicas")).toBeInTheDocument();
+    expect(row.getByText("settings: control plane replicas")).toBeInTheDocument();
     expect(row.queryByText("Failed")).toBeNull();
     expect(within(screen.getByRole("row", { name: /Headlamp sign-in/u })).getByText("Failed")).toBeInTheDocument();
-    expect(screen.getByText("address 10.0.0.9")).toBeInTheDocument();
+    // A long value breaks inside the card, as a certificate fingerprint does.
+    expect(screen.getByText("address: 10.0.0.9")).toHaveClass("message");
+    expect(screen.getByText("address: 10.0.0.9")).toBeInTheDocument();
     expect(screen.getByText("no space left")).toBeInTheDocument();
   });
 
@@ -65,5 +67,26 @@ describe("activity", () => {
     await userEvent.selectOptions(screen.getByLabelText(/Show/u), "Last 30 days");
     await expect(screen.findByText("Changed cluster")).resolves.toBeInTheDocument();
     expect(calls.map((c) => c.key)).toContain("GET /api/clusters/default/web/activity?days=30");
+  });
+
+  it("filters by text, person and cluster", async () => {
+    fakeServer({ "GET /api/activity?days=7": { body: appliance } });
+    render(<ApplianceActivity />);
+    await screen.findByRole("row", { name: /Changed cluster/u });
+
+    await userEvent.type(screen.getByLabelText("Search"), "10.0.0.9");
+    expect(screen.queryByRole("row", { name: /Changed cluster/u })).toBeNull();
+    expect(screen.getByRole("row", { name: /Sign-in refused/u })).toBeInTheDocument();
+
+    await userEvent.clear(screen.getByLabelText("Search"));
+    await userEvent.selectOptions(screen.getByLabelText("Person"), "bob@pve");
+    expect(screen.getByRole("row", { name: /Headlamp sign-in/u })).toBeInTheDocument();
+    expect(screen.queryByRole("row", { name: /Sign-in refused/u })).toBeNull();
+
+    await userEvent.selectOptions(screen.getByLabelText("Person"), "");
+    await userEvent.selectOptions(screen.getByLabelText("Cluster"), "web");
+    expect(screen.queryByRole("row", { name: /Sign-in refused/u })).toBeNull();
+    await userEvent.type(screen.getByLabelText("Search"), "nothing like it");
+    expect(screen.getByText("Nothing matches")).toBeInTheDocument();
   });
 });

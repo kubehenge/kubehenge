@@ -27,7 +27,7 @@ func TestApplianceSettingsShowAndChangeTheSiteDefaults(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
 	out, err := f.run(f.args("admin@pve", "settings")...)
-	if err != nil || out != "Site CA     None\nTime zone   Europe/Zurich\nVM ID range None\n" {
+	if err != nil || !strings.Contains(out, "Placement\n  Time zone") || !strings.Contains(out, "VM ID range") || !strings.Contains(out, "Nodes' boot logs") || !strings.Contains(out, "Backup targets") {
 		t.Errorf("show: %v\n%q", err, out)
 	}
 	pem := "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----"
@@ -44,7 +44,7 @@ func TestApplianceSettingsShowAndChangeTheSiteDefaults(t *testing.T) {
 func TestApplianceSettingsRefuseWhatTheInterfaceRefuses(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
-	if _, err := f.run(f.args("admin@pve", "settings", "set")...); err == nil || !strings.Contains(err.Error(), "--site-ca-file, --time-zone or --vm-id-range") {
+	if _, err := f.run(f.args("admin@pve", "settings", "set")...); err == nil || !strings.Contains(err.Error(), "give a setting to change") {
 		t.Errorf("nothing to set: %v", err)
 	}
 	if _, err := f.run(f.args("admin@pve", "settings", "set", "--time-zone", "Mars/Base")...); err == nil || !strings.Contains(err.Error(), "not an IANA time zone") {
@@ -117,5 +117,85 @@ func TestApplianceSettingsSetAndClearTheVMIDRange(t *testing.T) {
 	}
 	if _, ok := savedBody(f)["workloadVMIDRange"]; ok {
 		t.Errorf("the cleared range was sent as %v", savedBody(f)["workloadVMIDRange"])
+	}
+}
+
+func TestApplianceSettingsSetListsAndSwitches(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	if _, err := f.run(f.args("admin@pve", "settings", "set", "--search-domains", "a.example,b.example", "--mtu", "1400", "--proxmox-ha", "--node-boot-logs=false")...); err != nil {
+		t.Fatal(err)
+	}
+	got := savedBody(f)
+	ha, haSet := got["proxmoxHA"].(bool)
+	logs, logsSet := got["nodeBootLogs"].(bool)
+	if d, ok := got["searchDomains"].([]any); !ok || len(d) != 2 || got["mtu"] != float64(1400) || !haSet || !ha || !logsSet || logs {
+		t.Errorf("sent %v", got)
+	}
+}
+
+func TestApplianceNotificationTargetsListSetAndDelete(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	out, err := f.run(f.args("admin@pve", "notifications", "list")...)
+	if err != nil || !strings.Contains(out, "ntfy") || !strings.Contains(out, "set by admin@pve") || !strings.Contains(out, "not set") {
+		t.Errorf("list: %v\n%s", err, out)
+	}
+	if _, err = f.run("appliance", "notifications", "set", "email", "--server", "mail:25", "--from", "a@x.example", "--to", "b@x.example", "--password-file", writeTemp(t, "pw\n")); err != nil {
+		t.Fatal(err)
+	}
+	vals, ok := f.bodies["PUT /api/credentials/notify-email"]["values"].(map[string]any)
+	if !ok {
+		t.Fatal("no values were sent")
+	}
+	if vals["server"] != "mail:25" || vals["password"] != "pw" || vals["token"] != nil || len(vals) != 4 {
+		t.Errorf("sent %v", vals)
+	}
+	if out, err = f.run("appliance", "notifications", "delete", "webhook"); err != nil || !strings.Contains(out, "deleted") {
+		t.Errorf("delete: %v %s", err, out)
+	}
+	if _, err = f.run("appliance", "notifications", "set", "pager"); err == nil {
+		t.Error("an unknown target was accepted")
+	}
+}
+
+func TestApplianceSettingsGetAndApplyRoundTrip(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	out, err := f.run(f.args("admin@pve", "settings", "get")...)
+	if err != nil || !strings.Contains(out, "passwordSet: true") || strings.Contains(out, "password:") {
+		t.Fatalf("get: %v\n%s", err, out)
+	}
+	asJSON, err := f.run("appliance", "settings", "get", "--output", "json")
+	if err != nil || !strings.Contains(asJSON, `"passwordSet":true`) {
+		t.Fatalf("get json: %v\n%s", err, asJSON)
+	}
+	// An unchanged file, in either format, sends nothing.
+	for _, text := range []string{out, asJSON} {
+		got, applyErr := f.run("appliance", "settings", "apply", "-f", writeTemp(t, text))
+		if applyErr != nil || !strings.Contains(got, "No changes") {
+			t.Fatalf("apply unchanged: %v\n%s", applyErr, got)
+		}
+	}
+	if sent := f.bodies["POST /api/setup"]; sent != nil {
+		t.Fatalf("an unchanged file sent %v", sent)
+	}
+	changed := strings.Replace(out, "p.example", "q.example", 1)
+	dry, err := f.run("appliance", "settings", "apply", "-f", writeTemp(t, changed), "--dry-run")
+	if err != nil || !strings.Contains(dry, "proxy.url:") || !strings.Contains(dry, "q.example") {
+		t.Fatalf("dry run: %v\n%s", err, dry)
+	}
+	if sent := f.bodies["POST /api/setup"]; sent != nil {
+		t.Fatalf("--dry-run sent %v", sent)
+	}
+	if _, err = f.run("appliance", "settings", "apply", "-f", writeTemp(t, changed)); err != nil {
+		t.Fatal(err)
+	}
+	proxy, ok := savedBody(f)["proxy"].(map[string]any)
+	if !ok || proxy["url"] != "http://q.example:3128" || proxy["user"] != "u" || proxy["password"] != nil {
+		t.Errorf("the proxy was sent as %v, want the new address with the password still masked", savedBody(f)["proxy"])
+	}
+	if _, err = f.run("appliance", "settings", "apply", "-f", writeTemp(t, "nonsense: 1\n")); err == nil {
+		t.Error("a field the settings lack was accepted")
 	}
 }

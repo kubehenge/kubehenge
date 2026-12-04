@@ -177,7 +177,7 @@ describe("a cluster's log outputs", () => {
     render(<App />);
 
     await user.click(await screen.findByRole("button", { name: "Edit logs" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit logs" });
+    const dialog = screen.getByRole("form", { name: "Edit logs" });
     await user.click(within(dialog).getByText("Log outputs"));
     await user.click(within(dialog).getByRole("button", { name: "Add output" }));
     const first = within(dialog).getByRole("group", { name: "Output 1" });
@@ -188,7 +188,7 @@ describe("a cluster's log outputs", () => {
     await user.click(within(first).getByLabelText("Audit"));
     await expect(within(first).findByText("Not set")).resolves.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
     await applyStaged(user);
     expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
       variables: {
@@ -220,9 +220,9 @@ describe("a cluster's log outputs", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Edit logs" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit logs" });
+    const dialog = screen.getByRole("form", { name: "Edit logs" });
     await user.click(within(dialog).getByText("Log outputs"));
     await user.click(within(dialog).getByRole("button", { name: "Add output" }));
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
   });
 });

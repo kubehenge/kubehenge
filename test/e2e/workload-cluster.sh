@@ -101,6 +101,10 @@
 # the steps that read a node from inside read it through Talos's API, with talosctl and the
 # cluster's talosconfig, or are left out. The datacenter firewall is on while talosctl reads the nodes
 # after they start and after their upgrade, so the class's default firewall is what lets it in.
+# KUBEHENGE_E2E_MANAGEMENT_DIR, when set, is the root configuration the management cluster was applied
+# from, with the providers held back (providers-behind.sh): once the cluster is reconciled, the test
+# applies the tested set there, with the cluster running, and checks that the providers are at it
+# and that the cluster is reconciled still. Its environment is the one the first apply ran in.
 # KUBEHENGE_E2E_PART runs part of the test, for a machine whose memory holds the guests of only one:
 # lifecycle sizes the nodes at the least the class lets them have with the add-ons a cluster starts
 # with, and switches on no other; addons-a, addons-b, addons-c but on k3s and addons-d on RKE2 each
@@ -132,12 +136,18 @@ ETCD_SHA256=a0d47d07d081c12611fe69dc81a16ae8dd758401c0fe3a83d508823a1dac558e
 
 # shellcheck source=common.sh
 . "$(dirname "$0")/common.sh"
+# shellcheck source=providers-behind.sh
+. "$(dirname "$0")/providers-behind.sh"
 # shellcheck source=ci/room.sh
 . "$(dirname "$0")/ci/room.sh"
 # shellcheck source=cis-benchmark.sh
 . "$(dirname "$0")/cis-benchmark.sh"
 # shellcheck source=backups.sh
 . "$(dirname "$0")/backups.sh"
+# shellcheck source=interface-checks.sh
+. "$(dirname "$0")/interface-checks.sh"
+# shellcheck source=log-scan.sh
+. "$(dirname "$0")/log-scan.sh"
 
 cis=${KUBEHENGE_E2E_CIS:-true}
 case ${cis} in
@@ -334,6 +344,12 @@ on_machines() {
         pm_vmid=$(kubectl -n "${ns}" get proxmoxmachine "${pm}" -o jsonpath='{.spec.virtualMachineID}')
         guest "${pm_node}" "${pm_vmid}" "$2"
     done
+}
+# worker_calm: whether each worker's CPU pressure over the last 10 seconds is under 10%.
+worker_calm() {
+    worker_machines=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/deployment-name -o jsonpath='{.items[*].metadata.name}')
+    [ -n "${worker_machines}" ] || return 1
+    on_machines "${worker_machines}" "awk '/^some/ { split(\$2, a, \"=\"); exit a[2] >= 10 }' /proc/pressure/cpu"
 }
 b64url() { base64 -w0 | tr '+/' '-_' | tr -d '='; }
 
@@ -563,7 +579,7 @@ fi
 # are seen to fit in it (worker_memory_for, common.sh). worker_need is what a worker uses itself,
 # which the balloon below keeps.
 release_mirror=$(release_mirror_variable)
-worker_need=$(worker_need_for "${class_json}" "${sized_for}" "${sized_gitops}")
+worker_need=$(worker_need_for "${class_json}" "${sized_for}" "${sized_gitops}" "${KUBEHENGE_E2E_CNI:-}")
 worker_memory=${KUBEHENGE_E2E_WORKER_MEMORY:-$(worker_memory_for "${class_json}" "${sized_for}" "${sized_gitops}" "${KUBEHENGE_E2E_CNI:-}")}
 # Its cores likewise, for the CPU a worker's own pods, what the cluster runs once and each add-on's
 # request, the GitOps engine that asks for more of the two.
@@ -861,8 +877,58 @@ cluster_condition() {
 }
 until_true 300 "KubehengeReady True" cluster_condition KubehengeReady True Reconciled
 until_true 600 "MachinesStalled False, settled" cluster_condition MachinesStalled False Settled
+# cluster_rolled: whether the Cluster rolls, scales and remediates nothing, its control plane and workers
+# run as many up-to-date, ready replicas as they want, and every Machine is Ready, and that has held for
+# roll_stable seconds, and the workload cluster's Nodes are exactly the ones the Machines name, each
+# Ready: a replaced machine's Node can outlive it, NotReady, until the cloud controller deletes it,
+# and a Job that tolerates everything lands on it. The roll may begin a little after the step before it returns, so a moment of
+# calm alone is not enough.
+roll_stable=60 rolled_since=
+cluster_rolled() {
+    rolled_json=$(kubectl -n "${ns}" get "cluster/${name}" -o json) || return 1
+    rolled_machines=$(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name}" -o json) || return 1
+    rolled_nodes=$(KUBECONFIG="${work}/workload" kubectl get nodes -o json) || return 1
+    odd_nodes=$(jq -rn --argjson m "${rolled_machines}" --argjson n "${rolled_nodes}" '
+        ([$m.items[].status.nodeRef.name // empty]) as $named |
+        ([$n.items[] | select(any(.status.conditions[]?; .type == "Ready" and .status == "True") | not) | .metadata.name] + ([$n.items[].metadata.name] - $named) + ($named - [$n.items[].metadata.name])) | unique | join(" ")')
+    seen=$(printf '%s' "${rolled_json}" | jq -r --arg odd "${odd_nodes}" '
+        ([.status.conditions[]? | select(.type | IN("RollingOut", "ScalingUp", "ScalingDown", "Remediating")) | select(.status == "True") | .type] | join(" ")) as $busy |
+        "control plane \(.status.controlPlane.upToDateReplicas // 0)/\(.status.controlPlane.readyReplicas // 0)/\(.status.controlPlane.desiredReplicas // 0), workers \(.status.workers.upToDateReplicas // 0)/\(.status.workers.readyReplicas // 0)/\(.status.workers.desiredReplicas // 0) up to date/ready/desired; busy: \($busy)" + (if $odd == "" then "" else "; nodes not matching the machines or not Ready: \($odd)" end)')
+    if printf '%s' "${rolled_json}" | jq -e '
+        ([.status.conditions[]? | select(.type | IN("RollingOut", "ScalingUp", "ScalingDown", "Remediating")) | select(.status == "True")] | length == 0) and
+        all(.status.controlPlane, .status.workers; (.desiredReplicas // 0) > 0 and .upToDateReplicas == .desiredReplicas and .readyReplicas == .desiredReplicas)' > /dev/null &&
+        printf '%s' "${rolled_machines}" | jq -e '(.items | length > 0) and all(.items[]; any(.status.conditions[]?; .type == "Ready" and .status == "True"))' > /dev/null &&
+        [ -z "${odd_nodes}" ]; then
+        rolled_now=$(date +%s)
+        [ -n "${rolled_since}" ] || rolled_since=${rolled_now}
+        [ $((rolled_now - rolled_since)) -ge "${roll_stable}" ]
+    else
+        rolled_since=
+        return 1
+    fi
+}
 kubectl -n "${ns}" get "cluster/${name}" -o json |
     jq -r '.status.conditions[] | select(.type == "KubehengeReady" or .type == "MachinesStalled") | "\(.type) \(.status) \(.reason)"'
+
+if [ -n "${KUBEHENGE_E2E_MANAGEMENT_DIR:-}" ]; then
+    step "the management cluster runs the held-back providers, and every provider is ready"
+    until_true 300 "every provider ready at its version" providers_ready
+    # shellcheck disable=SC2086 # one provider per word
+    check_providers_behind ${behind_names_lane}
+    step "the management cluster upgraded to the tested set with ${ns}/${name} running"
+    upgrade_management_to_tested "${KUBEHENGE_E2E_MANAGEMENT_DIR}"
+    until_true 900 "every provider ready at its version" providers_ready
+    # shellcheck disable=SC2086 # one provider per word
+    check_providers_upgraded ${behind_names_lane}
+    step "the cluster is reconciled after the management cluster's upgrade"
+    until_true 300 "KubehengeReady True" cluster_condition KubehengeReady True Reconciled
+    until_true 600 "MachinesStalled False, settled" cluster_condition MachinesStalled False Settled
+    step "the cluster's machines rolled out to the upgraded providers' templates, and stable"
+    # The upgraded Cluster API computes the machine templates afresh and rotates those that differ,
+    # which replaces the machines one at a time. Later steps need the nodes that stay.
+    until_true 1500 "nothing rolling out, every machine up to date and Ready for ${roll_stable}s" cluster_rolled
+    echo "rolled out: ${seen}"
+fi
 
 step "every machine's boot log, read by the controller as the interface asks for it"
 control_planes=$(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name},cluster.x-k8s.io/control-plane" -o jsonpath='{.items[*].metadata.name}')
@@ -960,7 +1026,7 @@ EOF
 
 step "the cluster's support bundle: the Cluster, its boot logs, no Secret and no secret"
 bundle=${work}/bundle.tar.gz
-"${kubehenge}" diagnose "${name}" -n "${ns}" --kubeconfig "${KUBECONFIG}" --output "${bundle}"
+"${kubehenge}" diagnose "${name}" -n "${ns}" --kubeconfig "${KUBECONFIG}" --file "${bundle}"
 mkdir "${work}/bundle"
 tar -xzf "${bundle}" -C "${work}/bundle"
 bundled=${work}/bundle/${ns}-${name}
@@ -1364,7 +1430,11 @@ gateway_api_chart_holds() {
     for gateway_api_object in ${gateway_api_objects}; do
         printf '%s\n' "${gateway_api_shipping}" | awk -v r="kube-system/${gateway_api_chart}" -v k="${gateway_api_object%%/*}" -v n="${gateway_api_object#*/}" \
             '$1 == r && $2 == k && $3 == n { found = 1 } END { exit !found }' || {
-            gateway_api_say "the latest revision of ${gateway_api_chart} is not deployed, or does not ship ${gateway_api_object}"
+            # The release's revisions and their status tell a job that never ran from a chart without the object.
+            # shellcheck disable=SC2310 # polled with set -e off, so a failed read only leaves the note empty.
+            gateway_api_revisions=$(wl -n kube-system get secret -l "owner=helm,name=${gateway_api_chart}" -o json 2> /dev/null |
+                jq -r '[.items[].metadata.labels] | sort_by(.version | tonumber) | map("v\(.version) \(.status)") | join(", ")' 2> /dev/null) || gateway_api_revisions=
+            gateway_api_say "the latest revision of ${gateway_api_chart} is not deployed, or does not ship ${gateway_api_object} (revisions: ${gateway_api_revisions:-none read})"
             return 1
         }
     done
@@ -2225,6 +2295,10 @@ if [ "${restores_etcd}" = true ]; then
     webhook_retried kubectl -n "${ns}" annotate cluster "${name}" --overwrite \
         "kubehenge.dev/etcd-restore={\"snapshot\":\"${volume_snapshot}\",\"by\":\"e2e\",\"at\":\"${now}\"}"
     until_true 2400 "etcd restored from the backup volume" etcd_restored
+    if [ "${distribution}" = talos ]; then
+        # Each control plane that joins the restored etcd again takes the API server away a moment.
+        until_true 900 "every control plane a member of the etcd restored from the volume" etcd_rejoined
+    fi
     until_true 1200 "cluster ${name} available after the restore from the volume" available_or_failed
     wl wait --for=condition=Ready nodes --all --timeout=10m
     until_true 300 "the ConfigMap made before the volume snapshot back" wl -n default get configmap e2e-before-volume-snapshot
@@ -2280,11 +2354,13 @@ case ${part}-${distribution} in
 esac
 
 # restarts [nodes]: each pod's container restarts, by namespace/name, leaving out the pods on the
-# nodes named.
+# nodes named and on nodes since removed, whose probes can fail while their node shuts down.
 restarts() {
+    restarts_nodes=$(wl get nodes -o jsonpath='{.items[*].metadata.name}')
     wl get pods -A -o json |
-        jq -c --arg skip "${1:-}" '($skip | split(" ") | map(select(. != ""))) as $skip |
-            [.items[] | select(.spec.nodeName as $n | $skip | index([$n]) | not) |
+        jq -c --arg skip "${1:-}" --arg nodes "${restarts_nodes}" '($skip | split(" ") | map(select(. != ""))) as $skip |
+            ($nodes | split(" ")) as $nodes |
+            [.items[] | select(.spec.nodeName as $n | ($skip | index([$n]) | not) and ($nodes | index([$n]) != null)) |
             {key: "\(.metadata.namespace)/\(.metadata.name)", value: ([.status.containerStatuses[]?.restartCount] | add // 0)}] | from_entries'
 }
 # server_restarts: how often systemd has restarted the control planes' distribution service. k3s runs
@@ -2345,6 +2421,20 @@ restarts_since() {
         .items[] | select(.spec.nodeName as $n | $skip | index([$n]) | not) | .metadata as $m | .status.containerStatuses[]? |
         select(.restartCount > 0) | .lastState.terminated // {} |
         "\($m.namespace)/\($m.name): \(.reason // "?") exit \(.exitCode // "?") at \(.finishedAt // "?")"'
+    # A clean exit 0 is a kubelet stop, as after a failed liveness probe: the pod's node, its events
+    # and the ended run's last log lines say which.
+    wl get pods -A -o json | jq -r --arg skip "${2:-}" '($skip | split(" ") | map(select(. != ""))) as $skip |
+        .items[] | select(.spec.nodeName as $n | $skip | index([$n]) | not) | .metadata as $m | .spec.nodeName as $node |
+        .status.containerStatuses[]? | select(.restartCount > 0) | "\($m.namespace) \($m.name) \(.name) \($node)"' |
+        while read -r rns rpod rcontainer rnode; do
+            echo "restarted: ${rns}/${rpod} container ${rcontainer} on ${rnode}; its events:"
+            # shellcheck disable=SC2310 # diagnostics only: a failed read must not end the lane.
+            wl -n "${rns}" get events --field-selector "involvedObject.name=${rpod}" --sort-by=.lastTimestamp \
+                -o custom-columns=LAST:.lastTimestamp,TYPE:.type,REASON:.reason,COUNT:.count,MESSAGE:.message 2>&1 | tail -n 15 || true
+            echo "its previous log's last lines:"
+            # shellcheck disable=SC2310 # as above
+            wl -n "${rns}" logs "${rpod}" -c "${rcontainer}" --previous --tail=15 2>&1 || true
+        done
     for m in $(kubectl -n "${ns}" get machines -o jsonpath='{.items[*].metadata.name}'); do
         echo "pressure on ${m}:"
         if [ "${distribution}" = talos ]; then
@@ -2352,6 +2442,11 @@ restarts_since() {
             # shellcheck disable=SC2310 # a node that cannot be read is said so, not fatal here.
             talos_read "${pressure_address}" /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io ||
                 echo "  cannot read it"
+            # Talos's OOM controller ends a container with exit 137 and no OOMKilled reason, and says
+            # so only in the node's kernel log: the cgroup of the pod it killed and when.
+            echo "the OOM controller's kills on ${m}:"
+            # shellcheck disable=SC2310 # diagnostics only: a failed read must not end the lane.
+            talos_api "${pressure_address}" dmesg 2>&1 | grep -E 'OOMController|OOM controller' | tail -n 10 || true
         else
             # shellcheck disable=SC2310 # a node that cannot be read is said so, not fatal here.
             on_machines "${m}" "grep -H . /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io" ||
@@ -3503,7 +3598,7 @@ EOF
         printf '%s' "${grafana_tls}" | jq -e 'length == 1 and .[0].issuer == null' > /dev/null ||
             fail "Grafana's Ingress asks for a certificate of its own, which the default one makes needless: ${grafana_tls}"
 
-        step "certificates over ACME's HTTP-01 challenge, through the Gateway"
+        step "certificates over ACME's HTTP-01 challenge, through Traefik's Ingress"
         # Headless and without a selector, a Service resolves to the endpoints written for it.
         for http01_service in http01 headlamp; do
             wl -n e2e-certs apply -f - << EOF
@@ -3792,6 +3887,12 @@ EOF
         (.spec.template.spec.initContainers // [])[], .spec.template.spec.containers[] | "kube-system/\($m.name) \(.image)"')
     unpinned=$(printf '%s\n%s\n' "${images}" "${system_images}" | grep -v -e '@sha256:[0-9a-f]\{64\}$' -e '^$' | sort -u)
     [ -z "${unpinned}" ] || fail "images named without a digest (pod, image): ${unpinned}"
+
+    step "no pod of the add-ons falls short of Pod Security's restricted level"
+    # The namespaces the cluster exempts from its level are the chart's list.
+    exempt=$(sed -n '/^podSecurityExempt:/,/^$/s/^  [a-zA-Z0-9]*: \[\(.*\)\]$/\1/p' "$(dirname "$0")/../../charts/kubehenge/values.yaml" | tr -d ',')
+    # shellcheck disable=SC2086 # one argument per namespace.
+    check_restricted_pods "${work}/workload" ${exempt}
 fi
 
 if [ "${distribution}" = talos ]; then
@@ -4110,10 +4211,31 @@ if [ "${replaces_machines}" = true ]; then
         workers_ready 1
         replicas=$(kubectl -n "${ns}" get "cluster/${name}" -o jsonpath='{.spec.topology.workers.machineDeployments[0].replicas}')
         [ "${replicas}" = 1 ] || fail "the pool asks for ${replicas} workers after the deletion, not 1"
+        # What the interface shows of the cluster now, as the token's user reads it: the standalone
+        # interface has no Templates or Administration pages.
+        step "the interface's pages for the cluster, as the token's user reads them"
+        token=$(jq -r .token "${KUBEHENGE_LOGIN_FILE}")
+        checks_fetch() {
+            curl -sS --fail-with-body --cacert "${work}/interface.crt" -H "Authorization: PVEAPIToken=${token}" "https://127.0.0.1:18443$1"
+        }
+        KUBEHENGE_E2E_APPLIANCE_PAGES=false interface_checks
         kill "${interface_pid}" 2> /dev/null || true
         interface_pid=
     else
         step "scale workers to 2"
+        # The second worker's boot and image pulls take the host's CPUs from the first. Starting it
+        # while the first is still busy with what came before has its probes time out, so it begins
+        # once the first's CPU pressure has settled.
+        calm_until=$(($(date +%s) + 300))
+        # shellcheck disable=SC2310 # a worker that stays busy is said so, and the scale-up goes on.
+        until worker_calm; do
+            calm_now=$(date +%s)
+            if [ "${calm_now}" -ge "${calm_until}" ]; then
+                echo "the worker is still busy, scaling up anyway"
+                break
+            fi
+            sleep 10
+        done
         restart_baseline
         workers 2
         step "scale workers back to 1"
@@ -4385,6 +4507,13 @@ EOF
     until_true 1800 "machine ${machine} replaced" absent kubectl -n "${ns}" get machine "${machine}"
     workers 1
 fi
+
+step "the logs and events of both clusters hold nothing a healthy run does not"
+scan_get_management() { kubectl get --raw "$1"; }
+scan_get_workload() { wl get --raw "$1"; }
+scan_cluster management scan_get_management
+scan_cluster workload scan_get_workload
+scan_report "$(basename "$0" .sh)"
 
 step "delete, held up by a worker, reported stalled and abandoned"
 # A finalizer of the test's own holds a worker Machine, as a drain that never ends would. Cluster

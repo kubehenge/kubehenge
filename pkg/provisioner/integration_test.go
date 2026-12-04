@@ -135,8 +135,32 @@ func startProviders(ctx context.Context, t *testing.T, c client.Client, class st
 			t.Fatal(err)
 		}
 		out = append(out, client.ObjectKeyFromObject(dep))
+		markInstalled(ctx, t, c, ns)
 	}
 	return out
+}
+
+// markInstalled reports the operator's providers in ns installed, as the operator would. envtest
+// runs none, and the controller holds providers the operator has not applied yet.
+func markInstalled(ctx context.Context, t *testing.T, c client.Client, ns string) {
+	t.Helper()
+	for _, kind := range distributionProviderKinds {
+		list := &unstructured.UnstructuredList{}
+		list.SetGroupVersionKind(operatorAPI.WithKind(kind + "List"))
+		if err := c.List(ctx, list, client.InNamespace(ns)); err != nil {
+			t.Fatal(err)
+		}
+		for i := range list.Items {
+			p := &list.Items[i]
+			installed := map[string]any{"type": "ProviderInstalled", "status": "True", "reason": "Installed", "message": "", "observedGeneration": p.GetGeneration(), "lastTransitionTime": metav1.Now().UTC().Format(time.RFC3339)}
+			if err := unstructured.SetNestedSlice(p.Object, []any{installed}, "status", "conditions"); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.Status().Update(ctx, p); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 }
 
 // markServing reports a Deployment's pods up, as its controller would. envtest runs none.

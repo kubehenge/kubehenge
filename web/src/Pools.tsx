@@ -1,18 +1,15 @@
 import { useState, type JSX } from "react";
 
-import { AddPoolDialog, fallbackSize } from "./AddPool";
+import { AddPoolButton, AddPoolDialog, fallbackSize } from "./AddPool";
 import { poolText } from "./Autoscaling";
+import { Submit } from "./blocked";
 import { MachineFields, sizeOf } from "./MachineFields";
-import { leastSize, poolLabel, poolSize, sizeProblem, useClass } from "./pool-machine";
+import { leastSize, memoryText, poolLabel, poolSize, sizeProblem, useClass } from "./pool-machine";
 import { NodesDialog, NodeTags, poolNodes } from "./PoolNodes";
 import { TimeoutsDialog } from "./PoolTimeouts";
 import { useStaging } from "./staging-context";
 import type { Cluster, MachineSize, WorkerPool } from "./types";
-import { Dialog, ErrorBox, RowMenu, stageLabel, useChange } from "./ui";
-
-const mibPerGiB = 1024;
-
-const memoryText = (mib: number): string => (mib % mibPerGiB === 0 ? `${mib / mibPerGiB} GiB` : `${mib} MiB`);
+import { Dialog, ErrorBox, Info, RowMenu, stageLabel, useChange } from "./ui";
 
 type PoolAction =
   | { kind: "add" }
@@ -21,20 +18,55 @@ type PoolAction =
   | { kind: "nodes"; pool: WorkerPool }
   | { kind: "delete"; pool: WorkerPool };
 
-function SizeCells({ size }: { size: MachineSize | undefined }): JSX.Element {
+// Staged is what a staged change sets a value to, beside the value as it is.
+function Staged({ now, after }: { now: string; after: string }): JSX.Element | null {
+  return now === after ? null : <span className="staged-value">In the plan: {after}</span>;
+}
+
+const coresOf = (m: MachineSize | undefined): string => (m === undefined ? "" : String(m.cores));
+const memoryOf = (m: MachineSize | undefined): string => (m === undefined ? "" : memoryText(m.memoryMiB));
+const diskOf = (m: MachineSize | undefined): string => (m === undefined ? "" : `${m.diskGiB} GiB`);
+
+// SizeCells are a machine size as it is, with what a staged change sets each part to.
+function SizeCells({
+  size,
+  staged = size,
+}: {
+  size: MachineSize | undefined;
+  staged?: MachineSize | undefined;
+}): JSX.Element {
   return (
     <>
       <td className="num" data-label="Cores">
-        {size?.cores ?? ""}
+        {coresOf(size)}
+        <Staged now={coresOf(size)} after={coresOf(staged)} />
       </td>
       <td className="num" data-label="Memory">
-        {size === undefined ? "" : memoryText(size.memoryMiB)}
+        {memoryOf(size)}
+        <Staged now={memoryOf(size)} after={memoryOf(staged)} />
       </td>
       <td className="num" data-label="Disk">
-        {size === undefined ? "" : `${size.diskGiB} GiB`}
+        {diskOf(size)}
+        <Staged now={diskOf(size)} after={diskOf(staged)} />
       </td>
     </>
   );
+}
+
+// The pools as the table lists them: those as they are, then those only a staged change adds.
+function listedPools(current: Cluster, staged: Cluster): string[] {
+  return [...new Set([...current.workerPools, ...staged.workerPools].map((p) => p.name))];
+}
+
+// What a staged change does to a pool's workers: where it is a new pool or a deleted one, and the count it sets.
+function stagedNodes(was: WorkerPool | undefined, is: WorkerPool | undefined): string | undefined {
+  if (was === undefined) {
+    return "new pool";
+  }
+  if (is === undefined) {
+    return "delete";
+  }
+  return poolText(is) === poolText(was) ? undefined : poolText(is);
 }
 
 /**
@@ -52,15 +84,23 @@ export function Pools({
   why: string | undefined;
 }): JSX.Element {
   const c = useStaging()?.staged?.plan.cluster ?? current;
+  // The table shows the cluster as it is, and beside each value what the staged changes set it to.
+  const standing = (name: string): WorkerPool | undefined => current.workerPools.find((p) => p.name === name);
+  // A pool menu stays shut for the reason a mid-upgrade cluster gives, as Add pool does, so no form opens to refuse.
+  const gate = current.blocked?.["addPool"]?.why ?? why;
   const [action, setAction] = useState<PoolAction>();
   const close = (): void => setAction(undefined);
   return (
     <section className="box scroll" aria-label="Pools">
       <div className="section-head">
-        <h3>Pools</h3>
-        <button type="button" disabled={!can} title={why} onClick={() => setAction({ kind: "add" })}>
-          Add pool…
-        </button>
+        <h3>
+          Pools{" "}
+          <Info about="taints">
+            A taint reads key=value:effect. NoSchedule keeps new pods off, NoExecute also evicts running ones, and only
+            pods tolerating the key stay.
+          </Info>
+        </h3>
+        <AddPoolButton cluster={c} can={can} why={why} onClick={() => setAction({ kind: "add" })} />
       </div>
       <table className="grid stack pools">
         <thead>
@@ -78,14 +118,20 @@ export function Pools({
         <tbody>
           <tr>
             <td className="id">Control plane</td>
-            <td data-label="Nodes">{c.controlPlane.desired}</td>
-            <SizeCells size={sizeOf(c.variables["controlPlaneMachine"])} />
+            <td data-label="Nodes">
+              {current.controlPlane.desired}
+              <Staged now={String(current.controlPlane.desired)} after={String(c.controlPlane.desired)} />
+            </td>
+            <SizeCells
+              size={sizeOf(current.variables["controlPlaneMachine"])}
+              staged={sizeOf(c.variables["controlPlaneMachine"])}
+            />
             <td className="row-action">
-              <RowMenu label="Control-plane actions" note="Added to the plan">
+              <RowMenu label="Control-plane actions" note={gate ?? "Added to the plan"}>
                 <button
                   type="button"
-                  disabled={!can}
-                  title={why}
+                  disabled={!can || gate !== undefined}
+                  title={gate}
                   aria-label="Resize the control plane"
                   onClick={() => setAction({ kind: "resize" })}
                 >
@@ -93,8 +139,8 @@ export function Pools({
                 </button>
                 <button
                   type="button"
-                  disabled={!can}
-                  title={why}
+                  disabled={!can || gate !== undefined}
+                  title={gate}
                   aria-label="Control plane timeouts"
                   onClick={() => setAction({ kind: "timeouts" })}
                 >
@@ -103,57 +149,74 @@ export function Pools({
               </RowMenu>
             </td>
           </tr>
-          {c.workerPools.map((p) => (
-            <tr key={p.name}>
-              <td className="id">
-                {poolLabel(p.name, c.workerPools)}
-                <NodeTags nodes={poolNodes(c, p)} />
-              </td>
-              <td data-label="Nodes">{poolText(p)}</td>
-              <SizeCells size={poolSize(c, p)} />
-              <td className="row-action">
-                <RowMenu label={`Actions for pool ${poolLabel(p.name, c.workerPools)}`} note="Added to the plan">
-                  <button
-                    type="button"
-                    disabled={!can}
-                    title={why}
-                    aria-label={`Resize pool ${poolLabel(p.name, c.workerPools)}`}
-                    onClick={() => setAction({ kind: "resize", pool: p })}
-                  >
-                    Resize…
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!can}
-                    title={why}
-                    aria-label={`Pool ${poolLabel(p.name, c.workerPools)} timeouts`}
-                    onClick={() => setAction({ kind: "timeouts", pool: p })}
-                  >
-                    Timeouts…
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!can}
-                    title={why}
-                    aria-label={`Edit pool ${poolLabel(p.name, c.workerPools)} nodes`}
-                    onClick={() => setAction({ kind: "nodes", pool: p })}
-                  >
-                    Labels and taints…
-                  </button>
-                  <button
-                    type="button"
-                    className="danger"
-                    disabled={!can}
-                    title={why}
-                    aria-label={`Delete pool ${poolLabel(p.name, c.workerPools)}`}
-                    onClick={() => setAction({ kind: "delete", pool: p })}
-                  >
-                    Delete…
-                  </button>
-                </RowMenu>
-              </td>
-            </tr>
-          ))}
+          {listedPools(current, c).map((name) => {
+            const was = standing(name);
+            const p = c.workerPools.find((x) => x.name === name);
+            const shown = was ?? p;
+            const mark = stagedNodes(was, p);
+            return shown === undefined ? null : (
+              <tr key={name}>
+                <td className="id">
+                  {poolLabel(name, [...current.workerPools, ...c.workerPools])}
+                  <NodeTags nodes={poolNodes(p === undefined ? current : c, p ?? shown)} />
+                </td>
+                <td data-label="Nodes">
+                  {poolText(shown)}
+                  {mark !== undefined && <span className="staged-value">In the plan: {mark}</span>}
+                </td>
+                <SizeCells
+                  size={poolSize(was === undefined ? c : current, shown)}
+                  staged={p === undefined ? undefined : poolSize(c, p)}
+                />
+                <td className="row-action">
+                  {p !== undefined && (
+                    <RowMenu
+                      label={`Actions for pool ${poolLabel(p.name, c.workerPools)}`}
+                      note={gate ?? "Added to the plan"}
+                    >
+                      <button
+                        type="button"
+                        disabled={!can || gate !== undefined}
+                        title={gate}
+                        aria-label={`Resize pool ${poolLabel(p.name, c.workerPools)}`}
+                        onClick={() => setAction({ kind: "resize", pool: p })}
+                      >
+                        Resize…
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!can || gate !== undefined}
+                        title={gate}
+                        aria-label={`Pool ${poolLabel(p.name, c.workerPools)} timeouts`}
+                        onClick={() => setAction({ kind: "timeouts", pool: p })}
+                      >
+                        Timeouts…
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!can || gate !== undefined}
+                        title={gate}
+                        aria-label={`Edit pool ${poolLabel(p.name, c.workerPools)} nodes`}
+                        onClick={() => setAction({ kind: "nodes", pool: p })}
+                      >
+                        Labels and taints…
+                      </button>
+                      <button
+                        type="button"
+                        className="danger"
+                        disabled={!can || gate !== undefined}
+                        title={gate}
+                        aria-label={`Delete pool ${poolLabel(p.name, c.workerPools)}`}
+                        onClick={() => setAction({ kind: "delete", pool: p })}
+                      >
+                        Delete…
+                      </button>
+                    </RowMenu>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
       {action?.kind === "add" && <AddPoolDialog cluster={c} onClose={close} />}
@@ -211,9 +274,9 @@ function ResizeDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || same || problem !== undefined}>
+          <Submit busy={busy} unchanged={same} problem={problem !== undefined}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >
@@ -241,6 +304,7 @@ function DeletePoolDialog({
   onClose: () => void;
 }): JSX.Element {
   const { busy, error, send } = useChange(c, onClose);
+  const none = c.workerPools.every((p) => p.name === pool.name);
   return (
     <Dialog
       title={`Delete pool ${poolLabel(pool.name, c.workerPools)}`}
@@ -260,6 +324,7 @@ function DeletePoolDialog({
       }
     >
       <p>Once applied, drains and deletes its workers and their disks.</p>
+      {none && <p className="warning">No worker left. Pods stay pending until a worker is added.</p>}
       <ErrorBox message={error} />
     </Dialog>
   );

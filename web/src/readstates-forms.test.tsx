@@ -5,7 +5,6 @@ import { App } from "./App";
 import { BackupsDialog } from "./Backups";
 import { OptionDialog } from "./ClusterOptions";
 import { CredentialField } from "./CredentialField";
-import { EtcdSnapshotsDialog } from "./EtcdSnapshots";
 import { fakeServer, held } from "./fake-server";
 import { signedIn, unreadable, web } from "./readstates-fixtures";
 import type { Cluster } from "./types";
@@ -48,13 +47,6 @@ describe("a form made from a read that failed or has not answered", () => {
     const dialog = within(await screen.findByRole("dialog", { name: "Edit backups" }));
     expect(dialog.queryByRole("button", { name: "Add to plan" })).not.toBeInTheDocument();
     expect(dialog.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
-  });
-
-  it("shows the etcd snapshots dialog's failed classes read in place of its form", async () => {
-    fakeServer({ "GET /api/classes": unreadable });
-    render(<EtcdSnapshotsDialog cluster={web} onClose={noop} />);
-    const dialog = await unreadForm("Edit etcd snapshots");
-    expect(within(dialog).queryByRole("button", { name: "Add to plan" })).not.toBeInTheDocument();
   });
 
   it("shows the upgrades dialog's failed classes read in place of its form", async () => {

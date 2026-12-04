@@ -79,7 +79,7 @@ describe("waiting add-on changes", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    const block = await screen.findByRole("group", { name: "Add-on changes" });
+    const block = await screen.findByRole("region", { name: "Add-on changes" });
     expect(within(block).getByText("monitoring: kube-prometheus-stack 70.0.0 to 71.0.0")).toBeInTheDocument();
     expect(within(block).getByText("headlamp: new values")).toBeInTheDocument();
     expect(
@@ -88,6 +88,10 @@ describe("waiting add-on changes", () => {
     expect(within(block).queryByText(/Otherwise/u)).not.toBeInTheDocument();
     const before = reads(calls, "GET /api/clusters/default/web");
     await user.click(within(block).getByRole("button", { name: "Apply now" }));
+    const dialog = await screen.findByRole("dialog", { name: "Apply add-on changes" });
+    expect(within(dialog).getByText("headlamp: new values")).toBeInTheDocument();
+    expect(calls.map((c) => c.key)).not.toContain(`POST ${applyPath}`);
+    await user.click(within(dialog).getByRole("button", { name: "Apply now" }));
     await waitFor(() => expect(calls.map((c) => c.key)).toContain(`POST ${applyPath}`));
     await waitFor(() => expect(reads(calls, "GET /api/clusters/default/web")).toBeGreaterThan(before));
   });
@@ -102,6 +106,8 @@ describe("waiting add-on changes", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Apply now" }));
+    const dialog = await screen.findByRole("dialog", { name: "Apply add-on changes" });
+    await user.click(within(dialog).getByRole("button", { name: "Apply now" }));
     await expect(screen.findByText("The cluster is changing. Try again later.")).resolves.toBeInTheDocument();
   });
 
@@ -110,7 +116,7 @@ describe("waiting add-on changes", () => {
     fakeServer({ ...session, "GET /api/clusters/default/web": () => ({ body: web }) });
     render(<App />);
     await screen.findByText("Namespace");
-    expect(screen.queryByRole("group", { name: "Add-on changes" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Add-on changes" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Apply now" })).not.toBeInTheDocument();
   });
 
@@ -121,7 +127,7 @@ describe("waiting add-on changes", () => {
       "GET /api/clusters/default/web": () => ({ body: { ...waiting, allowed: { change: false, kubeconfig: true } } }),
     });
     render(<App />);
-    const block = await screen.findByRole("group", { name: "Add-on changes" });
+    const block = await screen.findByRole("region", { name: "Add-on changes" });
     expect(within(block).getByText("headlamp: new values")).toBeInTheDocument();
     expect(within(block).queryByRole("button", { name: "Apply now" })).not.toBeInTheDocument();
   });
@@ -138,7 +144,7 @@ describe("waiting add-on changes", () => {
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Upgrade" }));
     const dialog = await screen.findByRole("dialog", { name: "Upgrade web" });
-    expect(within(dialog).queryByRole("group", { name: "Add-on changes" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("region", { name: "Add-on changes" })).not.toBeInTheDocument();
     expect(calls.map((c) => c.key)).not.toContain(`POST ${applyPath}`);
   });
 
@@ -153,7 +159,7 @@ describe("waiting add-on changes", () => {
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Upgrade" }));
     const dialog = await screen.findByRole("dialog", { name: "Upgrade web" });
-    expect(within(dialog).queryByRole("group", { name: "Add-on changes" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("region", { name: "Add-on changes" })).not.toBeInTheDocument();
   });
 
   it("names a conflict and keeps its message behind Details", async () => {
@@ -180,6 +186,11 @@ describe("waiting add-on changes", () => {
 const withCondition = (type: string, status = "True"): Cluster => ({
   ...web,
   conditions: [{ type, status, since: opens }],
+});
+
+const wait = (reason: string): Cluster => ({
+  ...web,
+  conditions: [{ type: "TemplateMissing", status: "True", reason, since: opens }],
 });
 
 describe("the add-on conditions", () => {
@@ -215,6 +226,16 @@ describe("the add-on conditions", () => {
     expect(reason).toMatch(/^Add-ons update \S/u);
     expect(reason).not.toContain(opens.slice(0, 4));
     expect(reason).not.toMatch(/\d:\d{2}:\d{2}/u);
+  });
+
+  it("stands for a template the controller builds as a wait, and a failed build as a need", () => {
+    expect(standing(wait("Building"))).toMatchObject({
+      group: "running",
+      reason: "Template building",
+      verdict: "Building",
+    });
+    expect(standing(wait("Waiting"))).toMatchObject({ group: "running", reason: "Template waits to build" });
+    expect(standing(wait("Failed"))).toMatchObject({ group: "needs", reason: "Template build failed" });
   });
 
   it("stands for neither once they are false", () => {
@@ -446,7 +467,7 @@ describe("add-on installs of a cluster", () => {
     let dialog = screen.getByRole("dialog", { name: "Edit namespace labels" });
     const text = within(dialog).getByLabelText("Namespace labels");
     expect(text).toHaveValue("team=payments");
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.type(text, "{Enter}env=prod");
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
     await applyStaged(user);
@@ -472,6 +493,6 @@ describe("add-on installs of a cluster", () => {
     const dialog = screen.getByRole("dialog", { name: "Edit namespace labels" });
     await user.type(within(dialog).getByLabelText("Namespace labels"), "{Enter}=x");
     expect(within(dialog).getByLabelText("Namespace labels")).toHaveAccessibleDescription(/^Line 2 has no key/u);
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
   });
 });

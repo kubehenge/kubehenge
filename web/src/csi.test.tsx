@@ -181,12 +181,11 @@ describe("a cluster's CSI plugin", () => {
     const sent = openOptions([k3s]);
     const user = userEvent.setup({ delay: null });
     const plugin = await screen.findByRole("switch", { name: "CSI plugin" });
-    expect(plugin).not.toBeChecked();
     expect(plugin.closest("tr")).toHaveTextContent("Without Datastore.Allocate");
-    await waitFor(() => expect(plugin).toBeEnabled());
+    await waitFor(() => expect(plugin).not.toHaveAttribute("aria-disabled"));
     await user.click(plugin);
-    await waitFor(() => expect(plugin).toBeChecked());
-    expect(plugin).toHaveAccessibleDescription("The token gets Datastore.Allocate on the storage");
+    await screen.findByRole("switch", { name: "CSI plugin" });
+    expect(plugin.closest("tr")).toHaveTextContent("The token gets Datastore.Allocate on the storage");
     await applyStaged(user);
     await waitFor(() => expect(sent()).toStrictEqual({ variables: { csi: { datastoreAllocate: true } } }));
   });
@@ -194,13 +193,15 @@ describe("a cluster's CSI plugin", () => {
   it("says why it cannot be switched on beside another cluster on the storage", async () => {
     openOptions([k3s], [cluster, { ...cluster, namespace: "team-b", name: "api" }]);
     const plugin = await screen.findByRole("switch", { name: "CSI plugin" });
-    await waitFor(() => expect(plugin).toHaveAccessibleDescription(/which cluster team-b\/api uses too/u));
-    expect(plugin).toBeDisabled();
+    await waitFor(() =>
+      expect(plugin).toHaveAttribute("data-reason", expect.stringMatching(/which cluster team-b\/api uses too/u)),
+    );
+    expect(plugin).toHaveAttribute("aria-disabled", "true");
   });
 
   it("is not shown where an administrator has not let clusters choose it", async () => {
     openOptions([{ ...k3s, annotations: {} }]);
-    await screen.findByRole("rowheader", { name: "Placement" });
+    await screen.findByRole("rowheader", { name: /^Placement/u });
     await expect(screen.findByRole("rowheader", { name: "CSI plugin" }, { timeout: 200 })).rejects.toThrow(
       /Unable to find/u,
     );

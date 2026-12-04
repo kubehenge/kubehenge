@@ -1,6 +1,7 @@
 import { useEffect, useState, type JSX } from "react";
 
 import { api } from "./api";
+import { Submit } from "./blocked";
 import { isSecurityGroup, list } from "./network";
 import type { Cluster, DatacenterFirewall } from "./types";
 import { Dialog, ErrorBox, Field, stageLabel, useChange } from "./ui";
@@ -253,6 +254,7 @@ export function FirewallDialog({ cluster: c, onClose }: { cluster: Cluster; onCl
   return (
     <Dialog
       title="Edit firewall"
+      consequence="Applies to the running nodes at once."
       onClose={onClose}
       onSubmit={() => {
         if (portsFound !== undefined || groupsFound !== undefined) {
@@ -269,9 +271,9 @@ export function FirewallDialog({ cluster: c, onClose }: { cluster: Cluster; onCl
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !changed}>
+          <Submit busy={busy} unchanged={!changed}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >
@@ -283,7 +285,6 @@ export function FirewallDialog({ cluster: c, onClose }: { cluster: Cluster; onCl
         portsError={attempted ? portsFound : undefined}
         groupsError={attempted ? groupsFound : undefined}
       />
-      <p className="muted">Applies to the running nodes at once.</p>
       <ErrorBox message={error} />
     </Dialog>
   );

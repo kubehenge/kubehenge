@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"k8s.io/client-go/tools/clientcmd"
+
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
@@ -119,5 +121,13 @@ func TestPinsKeepsThePinsWhenGitHubFails(t *testing.T) { //nolint:paralleltest /
 	}
 	if string(written) != before.Format(header) {
 		t.Errorf("the pins file was not written again before the error:\n%s", written)
+	}
+}
+
+func TestManagementConfigErrorDropsClientGoAdvice(t *testing.T) {
+	t.Parallel()
+	err := managementConfigError("", clientcmd.ErrEmptyConfig)
+	if err == nil || strings.Contains(err.Error(), "KUBERNETES_MASTER") || !strings.Contains(err.Error(), "set KUBECONFIG") {
+		t.Errorf("err = %v", err)
 	}
 }

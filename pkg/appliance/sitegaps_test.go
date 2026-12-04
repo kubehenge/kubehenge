@@ -325,3 +325,31 @@ func TestAChainUnderAPublicRootIsNamedByItsFaultAtOnce(t *testing.T) {
 		}
 	}
 }
+
+// TestAFailedRunLineNamesARegistryAndTheImageFactory names the host of an image pull the same way as
+// Sigstore's, and finds nothing in a log that holds no certificate refusal.
+func TestAFailedRunLineNamesARegistryAndTheImageFactory(t *testing.T) {
+	t.Parallel()
+	const refusal = "tls: failed to verify certificate: x509: certificate signed by unknown authority"
+	for name, tc := range map[string]struct{ line, want string }{
+		"a registry": {
+			`[talos] pull failed: failed to do request: Head "https://registry.k8s.io/v2/pause/manifests/3.10": ` + refusal,
+			"Node 10.0.0.11 refused registry.k8s.io's certificate: certificate signed by unknown authority. Check the Site CA.",
+		},
+		"the image factory": {
+			`[talos] image verification failed: Get "https://factory.talos.dev/oci/v2/": ` + refusal,
+			"Node 10.0.0.11 refused factory.talos.dev's certificate: certificate signed by unknown authority. Check the Site CA.",
+		},
+	} {
+		r, found := rejectedCertificate([]string{"[talos] booted", tc.line})
+		if !found {
+			t.Fatalf("%s: no rejection found", name)
+		}
+		if got := (&Appliance{}).refusalLine(t.Context(), &Settings{}, "10.0.0.11", r); got != tc.want {
+			t.Errorf("%s:\n got %q\nwant %q", name, got, tc.want)
+		}
+	}
+	if r, found := rejectedCertificate([]string{"[talos] booted", `[talos] pull failed: Get "https://registry.k8s.io/v2/": dial tcp: i/o timeout`}); found {
+		t.Errorf("a timeout was read as a certificate refusal: %+v", r)
+	}
+}

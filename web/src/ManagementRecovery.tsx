@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type JSX } from "react";
+import { useRef, useState, type JSX } from "react";
 
 import { adminPath } from "./admin-views";
 import { api } from "./api";
@@ -104,7 +104,7 @@ export function ExportBox({ backups: b }: { backups: ManagementBackups }): JSX.E
   const [open, setOpen] = useState(false);
   return (
     <div className="box">
-      <h3>Export</h3>
+      <h3>Appliance export</h3>
       {b.exportDue === true && (
         <p className="warning">
           No export since the settings or the recovery key changed. Stored Secrets open only with this appliance&apos;s
@@ -167,31 +167,24 @@ function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element {
   );
 }
 
-/** ImportBox is the appliance's setup offering to restore from an export. */
+/** ImportBox is the appliance's setup offering to restore from an export, as a button for the panel's head. */
 export function ImportBox({ onImported }: { onImported: () => void }): JSX.Element {
   const [open, setOpen] = useState(false);
-  const headingId = useId();
   return (
-    <section className="panel setup-import" aria-labelledby={headingId}>
-      <div className="box">
-        <h3 id={headingId}>Restore from an export</h3>
-        <p className="muted">For a new appliance whose management cluster still runs.</p>
-        <div className="actions">
-          <button type="button" onClick={() => setOpen(true)}>
-            Restore…
-          </button>
-        </div>
-        {open && (
-          <ImportDialog
-            onClose={() => setOpen(false)}
-            onImported={() => {
-              setOpen(false);
-              onImported();
-            }}
-          />
-        )}
-      </div>
-    </section>
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Restore export…
+      </button>
+      {open && (
+        <ImportDialog
+          onClose={() => setOpen(false)}
+          onImported={() => {
+            setOpen(false);
+            onImported();
+          }}
+        />
+      )}
+    </>
   );
 }
 

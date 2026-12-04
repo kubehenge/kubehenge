@@ -3,10 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
-import { bundleName } from "./ClusterDetail";
 import { fakeServer, reads, type Route } from "./fake-server";
 import { Machines } from "./Machines";
 import type { Cluster } from "./types";
+import { bundleName } from "./ui";
 
 const web: Cluster = {
   namespace: "clusters",
@@ -61,6 +61,23 @@ describe("diagnosing a cluster", () => {
     await user.click(await screen.findByRole("button", { name: "Support bundle" }));
     await waitFor(() => expect(click).toHaveBeenCalledWith());
     expect(reads(calls, "GET /api/clusters/clusters/web/support-bundle")).toBe(1);
+  });
+
+  it("says that a saved kubeconfig gives admin access", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web");
+    fakeServer({
+      "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
+      "GET /api/clusters/clusters/web": { body: { ...web, available: true } },
+      "GET /api/clusters/clusters/web/kubeconfig": { text: "apiVersion: v1" },
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockReturnValue(undefined);
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Kubeconfig" }));
+    const dialog = await screen.findByRole("dialog", { name: "Download kubeconfig" });
+    expect(within(dialog).getByText(/full admin access/u)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Download" }));
+    await expect(screen.findByText("Kubeconfig saved. It gives admin access.")).resolves.toBeInTheDocument();
   });
 
   it("offers neither the bundle nor boot logs to those who may not take the kubeconfig", async () => {

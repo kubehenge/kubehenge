@@ -83,9 +83,10 @@ $(PROVIDERS)/tofu.tfrc: management-cluster/.terraform.lock.hcl scripts/providers
 .PHONY: providers
 providers: $(PROVIDERS)/tofu.tfrc
 
-# The frontend's packages, installed again only when the lockfile changes.
+# The frontend's packages, installed again only when the lockfile changes. npm does not retry a
+# registry connection that goes idle, so a second install covers one.
 web/node_modules/.package-lock.json: web/package-lock.json
-	cd web && npm ci --no-fund --no-audit
+	cd web && (npm ci --no-fund --no-audit || npm ci --no-fund --no-audit)
 	touch $@
 
 # The web interface's frontend, built into pkg/ui/dist, which the binary embeds, and built again only
@@ -145,12 +146,13 @@ screenshots: web gateway-api
 
 # The interface's flow tests (web/flows): `kubehenge serve --demo` in a headless Chromium, the one
 # Playwright pins in web/package-lock.json. FLOWS names the specs to run, such as
-# FLOWS=flows/sign-in.flow.ts. A failed run leaves its report and traces in dist/ui-flows.
+# FLOWS=flows/sign-in.flow.ts. SHARD=2/6 runs the second of six shares of the tests, as CI does.
+# A failed run leaves its report and traces in dist/ui-flows.
 .PHONY: ui-flows
 ui-flows: web gateway-api
 	CGO_ENABLED=0 go build -trimpath -o dist/ui-flows/kubehenge$(shell go env GOEXE) ./cmd/kubehenge
 	cd web && npm exec --no -- playwright install --only-shell chromium
-	cd web && KUBEHENGE_BIN=../dist/ui-flows/kubehenge$(shell go env GOEXE) npm exec --no -- playwright test $(FLOWS)
+	cd web && KUBEHENGE_BIN=../dist/ui-flows/kubehenge$(shell go env GOEXE) npm exec --no -- playwright test $(FLOWS) $(if $(SHARD),--shard=$(SHARD))
 
 # The appliance's release archive, which appliance/install.sh installs: the binary, the
 # management-cluster module with the charts it installs, the shared Headlamp (its server and

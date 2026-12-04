@@ -73,7 +73,7 @@ describe("the fleet list before the first cluster", () => {
     render(<ClusterList canManage />);
     await expect(screen.findByRole("link", { name: "Management cluster" })).resolves.toHaveAttribute(
       "href",
-      "/administration",
+      "/administration/management",
     );
     expect(screen.getByRole("button", { name: "Try now" })).toBeInTheDocument();
   });

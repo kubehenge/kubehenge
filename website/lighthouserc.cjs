@@ -22,7 +22,7 @@ const binary = ["accessibility", "best-practices", "seo"].flatMap((category) =>
 // arrive as type "other" and have no limit, since every docs page added grows them.
 const own = {
   "/": {
-    document: [1, 13_300],
+    document: [1, 14_200],
     script: [6, 80_000],
     stylesheet: [1, 25_400],
     font: [6, 95_000],

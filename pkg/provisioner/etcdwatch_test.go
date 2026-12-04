@@ -338,15 +338,15 @@ func TestRebootBlocker(t *testing.T) {
 		{"all healthy", []EtcdSet{management, web}, "", ""},
 		{"all healthy, one node", []EtcdSet{management, web}, "pve1", ""},
 		{"a member is down", []EtcdSet{management, sick, web}, "", "team-a/db: etcd member db-cp-1 on pve2 is not healthy: its VM is stopped"},
-		{"a member of a cluster already one down", []EtcdSet{management, sick}, "pve1", "team-a/db: stopping pve1 would leave 1 of 3 etcd members healthy"},
+		{"a member of a cluster already one down", []EtcdSet{management, sick}, "pve1", "Stopping pve1 stops cluster db: 1 of 3 control-plane nodes stay up, 2 needed."},
 		{"the down member's own node", []EtcdSet{management, sick}, "pve2", ""},
 		{"a degraded cluster without a member on the node", []EtcdSet{management, etcdSet("team-a/two", member("two-cp-0", "pve1"), stopped("two-cp-1"))}, "pve3", ""},
 		{"the management cluster first", []EtcdSet{etcdSet(ManagementEtcdName, stopped("kubehenge-cp-1")), sick}, "", "management: etcd member kubehenge-cp-1 on pve2"},
-		{"a single control plane on the node", []EtcdSet{management, web, one}, "pve2", "team-a/one: stopping pve2 would leave 0 of 1 etcd members healthy, and its quorum is 1 (one-cp-0)"},
+		{"a single control plane on the node", []EtcdSet{management, web, one}, "pve2", "Stopping pve2 stops cluster one: 0 of 1 control-plane nodes stay up, 1 needed."},
 		{
 			"two members on the node",
 			[]EtcdSet{etcdSet("team-a/dense", member("dense-cp-0", "pve1"), member("dense-cp-1", "pve1"), member("dense-cp-2", "pve2"))},
-			"pve1", "team-a/dense: stopping pve1 would leave 1 of 3 etcd members healthy, and its quorum is 2 (dense-cp-0, dense-cp-1)",
+			"pve1", "Stopping pve1 stops cluster dense: 1 of 3 control-plane nodes stay up, 2 needed.",
 		},
 		{"a node without members", []EtcdSet{management, web}, "pve4", ""},
 	} {
@@ -444,5 +444,20 @@ func TestManagementEtcd(t *testing.T) {
 		if m := got.Members[i]; m.Node != want.node || m.Reason != want.reason {
 			t.Errorf("member %d %+v, want node %s, reason %q", i, m, want.node, want.reason)
 		}
+	}
+}
+
+func TestUnansweringNodeIsNeverReady(t *testing.T) {
+	t.Parallel()
+	r := RebootReadiness{Ready: true, Nodes: []RebootAnswer{{Node: "pve1", Ready: true}, {Node: "pve3", Ready: true}}}
+	r.Unanswering([]string{"pve3"})
+	if r.Ready || r.Blocker == "" {
+		t.Errorf("the whole is %+v, want it held back by pve3", r)
+	}
+	if got := r.For("pve3"); got.Ready || !got.Unknown || got.Blocker == "" {
+		t.Errorf("pve3 is %+v, want unknown and not ready", got)
+	}
+	if got := r.For("pve1"); !got.Ready || got.Unknown {
+		t.Errorf("pve1 is %+v, want it untouched", got)
 	}
 }

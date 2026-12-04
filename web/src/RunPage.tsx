@@ -3,14 +3,16 @@ import { useState, type JSX } from "react";
 import { api } from "./api";
 import { clusterPath } from "./cluster-paths";
 import { useClusterLabel, useFleet } from "./fleet";
+import { ReportProblem } from "./ReportProblem";
 import { Link } from "./router";
-import { TryAgain } from "./RunAgain";
-import { runTitle, runView } from "./Runs";
+import { askOf, startOf, TryAgain } from "./RunAgain";
+import { runPath, runTitle, runView } from "./Runs";
 import type { HealthEvent, Job, RunInfo, RunStep } from "./types";
 import {
   dateTime,
   timeOnly,
   age,
+  Elapsed,
   ErrorBox,
   logLines,
   pollIdle,
@@ -108,22 +110,103 @@ export function RunPage({ id }: { id: string }): JSX.Element {
       </div>
       <ErrorBox message={retryError} />
       <PinnedError run={run} />
-      {run.steps !== undefined && run.steps.length > 0 && (
-        <ol className="steps" aria-label="Steps">
-          {run.steps.map((s, i) => (
-            <li key={s.name} className={`step step-${s.state}`}>
-              <span className={`dot dot-${stepDots[s.state]}`} aria-hidden="true" />
-              <span className="step-name">{s.name}</span>
-              <span className="step-state">{stepStates[s.state]}</span>
-              {s.at !== undefined && <span className="step-detail">{stepTime(run, i)}</span>}
-              {s.detail !== undefined && <span className="step-detail">{s.detail}</span>}
-            </li>
-          ))}
-        </ol>
-      )}
-      {run.steps === undefined && run.phase !== undefined && <p className="muted">{run.phase}</p>}
+      <HalfDone run={run} />
+      <RunSteps run={run} />
       <RunLog run={run} />
     </section>
+  );
+}
+
+// HalfDone says how far a failed run got, and what Try again does with it.
+function HalfDone({ run }: { run: RunInfo }): JSX.Element | null {
+  const cluster = useFleet()?.clusters?.find((c) => c.namespace === run.namespace && c.name === run.cluster);
+  if (run.state !== "failed" || run.steps === undefined || run.steps.length === 0) {
+    return null;
+  }
+  const done = run.steps.filter((s) => s.state === "done").length;
+  const again = startOf(run) !== undefined || askOf(run, cluster) !== undefined;
+  return (
+    <p className="muted">
+      {done} of {run.steps.length} steps done.{again && " Try again starts over."}
+    </p>
+  );
+}
+
+/** RunSteps lists the steps a run takes with where each stands, or the phase where it reports no steps. */
+export function RunSteps({ run }: { run: RunInfo }): JSX.Element | null {
+  if (run.steps !== undefined && run.steps.length > 0) {
+    return (
+      <ol className="steps" aria-label="Steps">
+        {run.steps.map((s, i) => (
+          <li key={s.name} className={`step step-${s.state}`}>
+            <span className={`dot dot-${stepDots[s.state]}`} aria-hidden="true" />
+            <span className="step-name">{s.name}</span>
+            <span className="step-state">{stepStates[s.state]}</span>
+            {s.at !== undefined && <span className="step-detail">{stepTime(run, i)}</span>}
+            {s.detail !== undefined && <span className="step-detail">{s.detail}</span>}
+          </li>
+        ))}
+      </ol>
+    );
+  }
+  return run.phase === undefined ? null : <p className="muted">{run.phase}</p>;
+}
+
+const progressStates = { running: "Running", stalled: "Stalled", failed: "Failed", succeeded: "Done" } as const;
+
+/**
+ * RunProgress is a run's progress where the work belongs: what it is, how long it has gone, the
+ * steps done, current and next, and its first error pinned. The run page is one click further.
+ */
+export function RunProgress({ run }: { run: RunInfo }): JSX.Element {
+  return (
+    <section className={`run-progress run-progress-${run.state}`} aria-label={`${runTitle(run)} progress`}>
+      <div className="run-progress-head">
+        <strong>{runTitle(run)}</strong>
+        <span className="muted">
+          {progressStates[run.state]}
+          {run.state === "running" && run.started !== undefined && (
+            <>
+              {" "}
+              <Elapsed since={run.started} />
+            </>
+          )}
+        </span>
+        <span className="spacer" />
+        <Link to={runPath(run.id)}>Open run</Link>
+      </div>
+      <PinnedError run={run} />
+      <RunSteps run={run} />
+    </section>
+  );
+}
+
+/**
+ * RunsProgress is the progress of each run, under way, held up or failed, of one cluster or of one
+ * kind, on the page that run belongs to.
+ */
+export function RunsProgress({
+  cluster,
+  kind,
+}: {
+  cluster?: { namespace: string; name: string };
+  kind?: RunInfo["kind"];
+}): JSX.Element | null {
+  const runs = useFleet()?.runs?.filter(
+    (r) =>
+      r.state !== "succeeded" &&
+      (kind === undefined || r.kind === kind) &&
+      (cluster === undefined || (r.namespace === cluster.namespace && r.cluster === cluster.name)),
+  );
+  if (runs === undefined || runs.length === 0) {
+    return null;
+  }
+  return (
+    <div className="run-progresses">
+      {runs.map((r) => (
+        <RunProgress key={r.id} run={r} />
+      ))}
+    </div>
   );
 }
 
@@ -173,6 +256,7 @@ function PinnedError({ run }: { run: RunInfo }): JSX.Element | null {
     <div className={stalled ? "pinned-error stalled" : "pinned-error"} role="alert">
       <strong>{stalled ? "Held up by" : "Error"}</strong>
       <p>{run.error}</p>
+      <ReportProblem run={run} />
     </div>
   );
 }
@@ -253,6 +337,7 @@ function RunEvents({
     () => (run.state === "running" ? pollRunning : pollIdle),
   );
   const lines = eventLines(events ?? [], of);
+  // No events is no section: it would only say that nothing is there.
   if (lines.length === 0) {
     return null;
   }
@@ -273,15 +358,16 @@ function JobLog({ run }: { run: RunInfo }): JSX.Element | null {
     (shown) => (shown?.state === "running" ? pollRunning : pollIdle),
   );
   const log = job?.log ?? [];
-  if (log.length === 0) {
-    return null;
-  }
   return (
     <section className="box run-log">
       <h3>Log</h3>
-      <pre className="log" aria-label="Log">
-        {log.slice(-logLines).join("\n")}
-      </pre>
+      {log.length === 0 ? (
+        <p className="muted">{job === undefined ? "Loading…" : "No log yet"}</p>
+      ) : (
+        <pre className="log" aria-label="Log">
+          {log.slice(-logLines).join("\n")}
+        </pre>
+      )}
     </section>
   );
 }

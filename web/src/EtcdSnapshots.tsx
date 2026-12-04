@@ -2,20 +2,17 @@ import { useId, useState, type JSX } from "react";
 
 import { api, etcdSnapshotURL } from "./api";
 import {
-  backupCredentialHint,
-  backupKeys,
-  backupsOf,
+  classTargets,
   scheduleProblem,
   scheduleText,
   targetProblem,
   TargetScheduleFields,
-  classTargets,
   volumeName,
   volumeTarget,
   type OfferedTarget,
 } from "./Backups";
+import { GateButton, Reason, Submit, reasonOf } from "./blocked";
 import type { OptionRow } from "./ClusterOptions";
-import { CredentialField } from "./CredentialField";
 import { RemovedSnapshots } from "./RemovedSnapshots";
 import type {
   Cluster,
@@ -32,16 +29,12 @@ import {
   ErrorBox,
   Field,
   Info,
+  ReadDialog,
   ReadError,
   Status,
   age,
   browserZone,
-  type SiteZone,
-  siteZone,
-  ReadDialog,
-  useClasses,
   useOnce,
-  type Poll,
   bytes,
   distributionName,
   errorMessage,
@@ -52,10 +45,14 @@ import {
   Said,
   sentence,
   stageLabel,
+  siteZone,
   useChange,
+  useClasses,
   usePoll,
   Skeleton,
   type Health,
+  Toast,
+  useInline,
 } from "./ui";
 import { quantity, record, text } from "./values";
 
@@ -193,8 +190,10 @@ export function etcdSnapshotsRows(c: Cluster, offered: boolean): OptionRow<"etcd
   return [
     {
       label: "etcd snapshots",
+      help: "Regular copies of the control plane's database",
       value: etcdSnapshotsText(v, c.distribution),
       group: "Maintenance",
+      form: { on: v.enabled, off: { variables: { etcdSnapshots: { enabled: false } } } },
       action: "etcdSnapshots",
       name: "etcd snapshots",
     },
@@ -215,6 +214,96 @@ export function withEtcdTarget(
   }
   const chosen = backups !== undefined && targets.some((t) => t.name === backups) ? backups : targets[0]?.name;
   return { ...f, target: chosen ?? volumeTarget };
+}
+
+/** EtcdSnapshotsDialog switches a cluster's etcd snapshots on or off and changes how they run. */
+export function EtcdSnapshotsDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
+  const read = useClasses();
+  return (
+    <ReadDialog title="Edit etcd snapshots" read={read} onClose={onClose}>
+      {(classes: ClusterClass[]) => (
+        <EtcdSnapshotsForm
+          cluster={c}
+          zone={siteZone(classes)}
+          targets={classTargets(classes.find((x) => x.name === c.class))}
+          onClose={onClose}
+        />
+      )}
+    </ReadDialog>
+  );
+}
+
+function EtcdSnapshotsForm({
+  cluster: c,
+  zone,
+  targets,
+  onClose,
+}: {
+  cluster: Cluster;
+  zone: { start: string; inEffect: string };
+  targets: OfferedTarget[];
+  onClose: () => void;
+}): JSX.Element {
+  const current = etcdSnapshotsOf(c.variables["etcdSnapshots"]);
+  const backups = record(c.variables["backups"]);
+  const backupsTarget = backups["enabled"] === true ? text(backups["target"]) : undefined;
+  const inline = useInline();
+  const [enabled, setEnabled] = useState(inline?.on ?? current.enabled);
+  const [typed, setTyped] = useState<EtcdSnapshotFields>(() => etcdFieldsOf(current, zone.start, zone.inEffect));
+  const { busy, error, send } = useChange(c, onClose);
+  const fields = withEtcdTarget(typed, targets, backupsTarget);
+  const problems = enabled
+    ? etcdProblems(fields, targets, { kept: current.enabled ? current.target : undefined, backups: backupsTarget })
+    : {};
+  const next: EtcdSnapshotsValue = enabled
+    ? etcdSnapshotsVariable({ ...fields, upload: fields.upload && uploadsItself(c.distribution) })
+    : { enabled: false };
+  const before: EtcdSnapshotsValue = current.enabled
+    ? etcdSnapshotsVariable(etcdFieldsOf(current, zone.start, zone.inEffect))
+    : { enabled: false };
+  return (
+    <Dialog
+      title="Edit etcd snapshots"
+      onClose={onClose}
+      onSubmit={() => {
+        void send({ variables: { etcdSnapshots: next } });
+      }}
+      actions={
+        <>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <Submit
+            busy={busy}
+            unchanged={JSON.stringify(next) === JSON.stringify(before)}
+            problem={Object.keys(problems).length > 0}
+          >
+            {stageLabel}
+          </Submit>
+        </>
+      }
+    >
+      {inline === null && (
+        <div className="check-row">
+          <label className="check">
+            <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Take etcd
+            snapshots
+          </label>
+          <Info about="etcd snapshots">{etcdSnapshotsInfo}</Info>
+        </div>
+      )}
+      {enabled && (
+        <EtcdSnapshotFieldset
+          value={fields}
+          onChange={setTyped}
+          targets={targets}
+          problems={problems}
+          distribution={c.distribution}
+        />
+      )}
+      <ErrorBox message={error} />
+    </Dialog>
+  );
 }
 
 /** EtcdSnapshotFieldset edits a cluster's etcd snapshot settings. problems are those to show. */
@@ -269,105 +358,6 @@ export function EtcdSnapshotFieldset({
         </>
       )}
     </>
-  );
-}
-
-/** EtcdSnapshotsDialog switches a cluster's etcd snapshots on or off and changes how they run. */
-export function EtcdSnapshotsDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
-  const read = useClasses();
-  return (
-    <ReadDialog title="Edit etcd snapshots" read={read} onClose={onClose}>
-      {(classes) => (
-        <EtcdSnapshotsForm
-          cluster={c}
-          zone={siteZone(classes)}
-          targets={classTargets(classes.find((x) => x.name === c.class))}
-          classesRead={read}
-          onClose={onClose}
-        />
-      )}
-    </ReadDialog>
-  );
-}
-
-function EtcdSnapshotsForm({
-  cluster: c,
-  zone,
-  targets,
-  classesRead,
-  onClose,
-}: {
-  cluster: Cluster;
-  zone: SiteZone;
-  targets: OfferedTarget[];
-  classesRead: Poll<ClusterClass[]>;
-  onClose: () => void;
-}): JSX.Element {
-  const current = etcdSnapshotsOf(c.variables["etcdSnapshots"]);
-  const [enabled, setEnabled] = useState(current.enabled);
-  const [typed, setTyped] = useState<EtcdSnapshotFields>(() => etcdFieldsOf(current, zone.start, zone.inEffect));
-  const { busy, error, send } = useChange(c, onClose);
-  const backups = backupsOf(c.variables["backups"]);
-  const fields = withEtcdTarget(typed, targets, backups.enabled ? backups.target : undefined);
-  const kept = current.enabled ? current.target : undefined;
-  // A cluster already on two targets is refused only once it changes one of them.
-  const shared = backups.enabled && fields.target !== kept ? backups.target : undefined;
-  const problems = enabled ? etcdProblems(fields, targets, { kept, backups: shared }) : {};
-  // The distribution's upload shares the snapshots' settings, so it goes off with them.
-  const { distributionUpload: _, ...rest } = current;
-  const next: EtcdSnapshotsValue = enabled ? etcdSnapshotsVariable(fields) : { ...rest, enabled: false };
-  const before: EtcdSnapshotsValue = current.enabled ? etcdSnapshotsVariable(etcdFieldsOf(current)) : current;
-  const changed = JSON.stringify(next) !== JSON.stringify(before);
-  return (
-    <Dialog
-      title="Edit etcd snapshots"
-      onClose={onClose}
-      onSubmit={() => {
-        void send({ variables: { etcdSnapshots: next } });
-      }}
-      actions={
-        <>
-          <button type="button" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="primary" disabled={busy || !changed || Object.keys(problems).length > 0}>
-            {stageLabel}
-          </button>
-        </>
-      }
-    >
-      <label className="check">
-        <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Take etcd snapshots
-      </label>
-      <Info about="etcd snapshots">{etcdSnapshotsInfo}</Info>
-      {enabled && (
-        <>
-          <EtcdSnapshotFieldset
-            value={fields}
-            onChange={setTyped}
-            targets={targets}
-            problems={problems}
-            distribution={c.distribution}
-          />
-          <CredentialField
-            label="Access key"
-            purpose="backup"
-            cluster={c}
-            keys={backupKeys}
-            hint={backupCredentialHint(
-              c.namespace,
-              c.name,
-              targets.find((t) => t.name === fields.target),
-            )}
-          />
-        </>
-      )}
-      {current.enabled && !enabled && (
-        <p className="warning">Stops snapshots. Existing ones stay and can be restored.</p>
-      )}
-      <ReadError read={classesRead} />
-      <ErrorBox message={error} />
-    </Dialog>
   );
 }
 
@@ -440,15 +430,7 @@ function snapshotState(v: ClusterEtcdSnapshots, unread: boolean): { state: Healt
 }
 
 /** EtcdSnapshotsView lists a cluster's etcd snapshots, takes one and restores from one. */
-export function EtcdSnapshotsView({
-  cluster: c,
-  can,
-  onEdit,
-}: {
-  cluster: Cluster;
-  can: boolean;
-  onEdit: (a: "etcdSnapshots") => void;
-}): JSX.Element {
+export function EtcdSnapshotsView({ cluster: c }: { cluster: Cluster }): JSX.Element {
   const read = usePoll(
     () => api.etcdSnapshots(c.namespace, c.name),
     (d) => (d !== undefined && (d.requested || d.restoring) ? pollRunning : pollIdle),
@@ -473,6 +455,7 @@ export function EtcdSnapshotsView({
   const noRead = error === undefined ? undefined : "Snapshots not read.";
   const noSnapshot = noRead ?? (v.canSnapshot ? undefined : `Taking snapshots needs VM.Allocate on pool ${pool}.`);
   const noRestore = v.canRestore ? undefined : `Download and restore need Sys.Modify on pool ${pool}.`;
+  const snapshotWhy = reasonOf(c.blocked, "etcdSnapshot") ?? noSnapshot;
   const take = async (): Promise<void> => {
     setBusy(true);
     setActionError(undefined);
@@ -489,35 +472,35 @@ export function EtcdSnapshotsView({
     <>
       <div className="box">
         <h3>etcd snapshots</h3>
+        <p className="muted">Restores the cluster's state, not its volumes.</p>
         <SnapshotsSummary cluster={c} view={v} unread={error !== undefined} />
         {v.restore !== undefined && <RestoreState restore={v.restore} snapshots={v.snapshots} />}
         {filled(v.message) && <p className="warning">{v.message}</p>}
         <div className="actions">
           {v.enabled ? (
-            <button
-              type="button"
-              disabled={busy || !v.canSnapshot || v.requested || v.restoring || noRead !== undefined}
-              title={noSnapshot}
-              onClick={() => {
-                void take();
-              }}
-            >
-              {v.requested ? "Taking snapshot…" : "Take snapshot"}
-            </button>
+            <>
+              <GateButton
+                type="button"
+                disabled={busy || v.requested || v.restoring}
+                reason={snapshotWhy}
+                onClick={() => {
+                  void take();
+                }}
+              >
+                {v.requested ? "Taking snapshot…" : "Take snapshot"}
+              </GateButton>
+              <Reason block={snapshotWhy === undefined ? undefined : { why: snapshotWhy }} />
+            </>
           ) : (
-            <button type="button" disabled={!can} onClick={() => onEdit("etcdSnapshots")}>
-              Set up snapshots…
-            </button>
+            <span className="muted">Off</span>
           )}
         </div>
-        {v.enabled && noSnapshot !== undefined && <p className="muted">{noSnapshot}</p>}
-        <ErrorBox message={actionError} />
+        <Toast what="Snapshot failed" message={actionError} onDismiss={() => setActionError(undefined)} />
         <ReadError read={read} />
+        {(v.enabled || v.snapshots.length > 0) && (
+          <SnapshotsTable cluster={c} view={v} noRestore={noRestore} onRestore={setRestoring} />
+        )}
       </div>
-
-      {(v.enabled || v.snapshots.length > 0) && (
-        <SnapshotsTable cluster={c} view={v} noRestore={noRestore} onRestore={setRestoring} />
-      )}
 
       <RemovedSnapshots namespace={c.namespace} />
 
@@ -640,8 +623,7 @@ function SnapshotsTable({
   onRestore: (s: EtcdSnapshot) => void;
 }): JSX.Element {
   return (
-    <div className="box scroll">
-      <h3>Snapshots</h3>
+    <div className="scroll">
       <table className="grid stack">
         <thead>
           <tr>
@@ -687,15 +669,16 @@ function SnapshotsTable({
                       Download
                     </button>
                   )}{" "}
-                  <button
+                  <GateButton
                     type="button"
                     disabled={!v.canRestore || v.restoring || problem !== undefined}
                     title={noRestore ?? problem ?? (v.restoring ? "Restore running" : undefined)}
-                    aria-label={`Restore from ${s.name}`}
+                    ariaLabel={`Restore from ${s.name}`}
+                    reason={reasonOf(c.blocked, "etcdRestore")}
                     onClick={() => onRestore(s)}
                   >
                     Restore…
-                  </button>
+                  </GateButton>
                 </td>
               </tr>
             );

@@ -3,6 +3,8 @@ import { clearPollCaches, keepCache } from "./poll-cache";
 import type {
   ACMERequest,
   Activity,
+  ApiTokens,
+  CreatedApiToken,
   BackupRun,
   BootLog,
   Bridge,
@@ -60,6 +62,9 @@ import type {
   TemplateRefresh,
   TemplateRequest,
   Templates,
+  ProblemOutcome,
+  ProblemRequest,
+  UpgradeState,
   Upgrades,
   Versions,
 } from "./types";
@@ -104,6 +109,37 @@ let onSignedOut: (() => void) | undefined;
 
 export function setSignedOutHandler(handler: () => void): void {
   onSignedOut = handler;
+}
+
+// Called once an upgrade has started, with the release it goes to.
+let onUpgrading: ((to: string | undefined, from: string | undefined) => void) | undefined;
+
+export function setUpgradingHandler(handler: (to: string | undefined, from: string | undefined) => void): void {
+  onUpgrading = handler;
+}
+
+// lostSession acts on the server refusing a session: the upgrade screen when one is under way, else
+// the sign-in page. A refused sign-in is neither.
+async function lostSession(method: string, path: string): Promise<void> {
+  const signIn = path.startsWith("/api/session");
+  // A wrong password is no news of an upgrade.
+  const upgrading = (method === "GET" || !signIn) && (await upgradeUnderway());
+  if (!upgrading && !signIn) {
+    onSignedOut?.();
+  }
+}
+
+// upgradeUnderway tells whether the appliance is upgrading, and if so shows the upgrade screen.
+async function upgradeUnderway(): Promise<boolean> {
+  try {
+    const s = await request<UpgradeState>("GET", "/api/upgrade");
+    if (s.state === "updating") {
+      onUpgrading?.(s.to, s.version);
+    }
+    return s.state === "updating";
+  } catch {
+    return false;
+  }
 }
 
 // The release that served the first answer. A different one later means the appliance was
@@ -267,8 +303,9 @@ async function send(
   noteDemo(res);
   if (!res.ok) {
     const { message, requestId, code, names } = await errorOf(res);
-    if (res.status === httpUnauthorised && !path.startsWith("/api/session")) {
-      onSignedOut?.();
+    // A session ends in an upgrade, which the server refuses sessions during.
+    if (res.status === httpUnauthorised) {
+      await lostSession(method, path);
     }
     if (res.status === httpForbidden && message === csrfRefused) {
       await followSession();
@@ -378,6 +415,10 @@ export interface Api {
   create: (req: CreateRequest) => Promise<Cluster>;
   /** checkCreate has the API server check a cluster without creating it, and gives it as YAML to apply. */
   checkCreate: (req: CreateRequest) => Promise<CreateCheck>;
+  /** checkNamespace asks whether clusters may go to a new namespace of this name, which it does not make. */
+  checkNamespace: (name: string) => Promise<unknown>;
+  /** makeNamespace has the controller make a new namespace for clusters, and waits for it. */
+  makeNamespace: (name: string) => Promise<unknown>;
   /** change is made against the cluster as its user was shown it. A newer generation refuses it. */
   change: (c: ClusterShown, req: ChangeRequest) => Promise<Cluster>;
   plan: (c: ClusterShown, req: ChangeRequest) => Promise<Plan>;
@@ -425,6 +466,8 @@ export interface Api {
   siteCARoll: (siteCA: string) => Promise<SiteCARoll>;
   /** timeZoneCheck refuses a time zone name the server's time zone database does not know. */
   timeZoneCheck: (timeZone: string) => Promise<unknown>;
+  /** vmIDRangeSuggestion is a block of VM IDs no guest holds, for new clusters. None is empty. */
+  vmIDRangeSuggestion: () => Promise<{ range?: string }>;
 
   health: (ns: string, name: string) => Promise<ClusterHealth>;
   /** upgradeChecks reads the removed APIs in use and the fail-closed webhooks an upgrade to version would meet. */
@@ -462,6 +505,13 @@ export interface Api {
   rebootMachine: (ns: string, name: string, machine: string) => Promise<void>;
   /** supportBundle is a cluster's .tar.gz of its objects, events and the logs naming them. */
   supportBundle: (ns: string, name: string) => Promise<Blob>;
+  /** managementBundle is the management cluster's .tar.gz, for a failed run or upgrade. */
+  managementBundle: () => Promise<Blob>;
+  /** reportProblem is the known cause of a failure, else the address of the bug form prefilled. */
+  reportProblem: (
+    scope: { namespace: string; cluster: string } | undefined,
+    failure: ProblemRequest,
+  ) => Promise<ProblemOutcome>;
   bootLog: (ns: string, name: string, machine: string) => Promise<BootLog>;
   /** askBootLog has the controller read a machine's boot log again. */
   askBootLog: (ns: string, name: string, machine: string) => Promise<BootLog>;
@@ -469,6 +519,14 @@ export interface Api {
   storedCredential: (purpose: string, cluster?: ClusterRef) => Promise<StoredCredential>;
   storeCredential: (purpose: string, values: Record<string, string>, cluster?: ClusterRef) => Promise<StoredCredential>;
   removeCredential: (purpose: string, cluster?: ClusterRef) => Promise<void>;
+  apiTokens: () => Promise<ApiTokens>;
+  createApiToken: (req: {
+    name: string;
+    comment: string;
+    expireDays: number;
+    privsep: boolean;
+  }) => Promise<CreatedApiToken>;
+  revokeApiToken: (name: string) => Promise<void>;
   notifications: () => Promise<NotificationSent[]>;
   testNotifications: () => Promise<NotificationSent[]>;
   interfaceCertificate: () => Promise<InterfaceCertificate>;
@@ -512,7 +570,10 @@ export interface Api {
   /** clusterSpec downloads the cluster's spec as the backup target keeps it. */
   clusterSpec: (ns: string, name: string) => Promise<Blob>;
   upgrades: () => Promise<Upgrades>;
+  /** upgrade asks the updater for version. The server ends every session at once, so the interface shows the upgrade screen. */
   upgrade: (version: string) => Promise<void>;
+  /** upgradeState tells, signed in or not, which release runs and whether an upgrade is under way. */
+  upgradeState: () => Promise<UpgradeState>;
   /** nodeOS, such as almalinux-10, narrows kubeadm's versions to those with a template on it. */
   versions: (distribution: string, nodeOS?: string) => Promise<Versions>;
   talosReleases: () => Promise<TalosReleases>;
@@ -521,6 +582,7 @@ export interface Api {
   deleteTemplate: (vmid: number) => Promise<void>;
   /** Has the weekly template build run now. */
   refreshTemplates: () => Promise<TemplateRefresh>;
+  rolloutTemplate: (vmid: number) => Promise<void>;
   releasePins: () => Promise<ReleasePins>;
   /** Reads a release's checksum file and install script, to show their digests. */
   checkReleasePin: (version: string) => Promise<ReleasePin>;
@@ -592,6 +654,8 @@ export const api: Api = {
   cluster: (ns, name) => request("GET", clusterPath(ns, name)),
   create: (req) => request("POST", "/api/clusters", req),
   checkCreate: (req) => request("POST", "/api/clusters?dryRun=All", req),
+  checkNamespace: (name) => request("POST", `/api/namespaces/${encodeURIComponent(name)}?dryRun=All`),
+  makeNamespace: (name) => request("POST", `/api/namespaces/${encodeURIComponent(name)}`),
   change: (c, req) =>
     requestAgainst("PATCH", clusterPath(c.namespace, c.name), { body: req, generation: c.generation }),
   plan: (c, req) =>
@@ -629,6 +693,7 @@ export const api: Api = {
   setupCheck: (settings) => request("POST", "/api/setup/check", { settings }),
   siteCARoll: (siteCA) => request("POST", "/api/setup/site-ca-roll", { siteCA }),
   timeZoneCheck: (timeZone) => request("POST", "/api/setup/time-zone", { timeZone }),
+  vmIDRangeSuggestion: () => request("GET", "/api/setup/vm-id-range"),
 
   health: (ns, name) => request("GET", `${clusterPath(ns, name)}/health`),
   upgradeChecks: (ns, name, version) =>
@@ -664,6 +729,13 @@ export const api: Api = {
   forgetMachine: (ns, name, machine) =>
     act("PUT", `${clusterPath(ns, name)}/machines/${encodeURIComponent(machine)}/forgotten`, { confirm: machine }),
   supportBundle: (ns, name) => download("GET", `${clusterPath(ns, name)}/support-bundle`),
+  managementBundle: () => download("GET", "/api/setup/management-bundle"),
+  reportProblem: (scope, failure) =>
+    request(
+      "POST",
+      scope === undefined ? "/api/setup/problem" : `${clusterPath(scope.namespace, scope.cluster)}/problem`,
+      failure,
+    ),
   bootLog: (ns, name, machine) =>
     request("GET", `${clusterPath(ns, name)}/machines/${encodeURIComponent(machine)}/boot-log`),
   askBootLog: (ns, name, machine) =>
@@ -672,6 +744,9 @@ export const api: Api = {
   storedCredential: (purpose, cluster) => request("GET", credentialPath(purpose, cluster)),
   storeCredential: (purpose, values, cluster) => request("PUT", credentialPath(purpose, cluster), { values }),
   removeCredential: (purpose, cluster) => act("DELETE", credentialPath(purpose, cluster)),
+  apiTokens: () => request("GET", "/api/tokens"),
+  createApiToken: (req) => request("POST", "/api/tokens", req),
+  revokeApiToken: (name) => act("DELETE", `/api/tokens/${encodeURIComponent(name)}`),
   notifications: () => request("GET", "/api/notifications"),
   testNotifications: () => request("POST", "/api/notifications/test"),
   interfaceCertificate: () => request("GET", interfaceCertificatePath),
@@ -718,7 +793,11 @@ export const api: Api = {
     request("POST", "/api/appliance/import", { bundle, exportPassphrase }),
   clusterSpec: (ns, name) => download("GET", `${clusterPath(ns, name)}/spec`),
   upgrades: () => request("GET", "/api/appliance/upgrades"),
-  upgrade: (version) => act("POST", "/api/appliance/upgrades", { version }),
+  upgrade: async (version) => {
+    await act("POST", "/api/appliance/upgrades", { version });
+    onUpgrading?.(version, release || undefined);
+  },
+  upgradeState: () => request("GET", "/api/upgrade"),
   versions: (distribution, nodeOS) =>
     request(
       "GET",
@@ -729,6 +808,7 @@ export const api: Api = {
   createTemplate: (req) => request("POST", "/api/templates", req),
   deleteTemplate: (vmid) => act("DELETE", `/api/templates/${vmid}`),
   refreshTemplates: () => request("POST", "/api/templates/refresh"),
+  rolloutTemplate: (vmid) => act("POST", `/api/templates/${vmid}/rollout`),
   releasePins: () => request("GET", "/api/release-pins"),
   checkReleasePin: (version) => request("POST", "/api/release-pins/check", { version }),
   addReleasePin: (pin) =>

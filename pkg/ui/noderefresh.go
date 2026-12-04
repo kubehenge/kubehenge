@@ -387,9 +387,9 @@ func statusVersions(c *clusterv1.Cluster) []string {
 // after it is offered, or else to the one the next scheduled run makes.
 func nextRefresh(builds provisioner.NodeImageBuilds, state *refreshState, window *provisioner.Window, line []string, current, now time.Time, soak time.Duration) *nodeRefreshView {
 	var offered time.Time
-	build := ""
+	named := false
 	if newer, ok := builds.Newer(line, current); ok {
-		offered, build = newer.Add(soak), templates.BuildTag(newer)
+		offered, named = newer.Add(soak), true
 	} else if state.schedule != nil {
 		run, err := state.schedule.Next(now)
 		if err != nil {
@@ -402,6 +402,12 @@ func nextRefresh(builds provisioner.NodeImageBuilds, state *refreshState, window
 	due, err := window.Next(maxTime(offered, now))
 	if err != nil {
 		return nil
+	}
+	// The move takes the newest build offered when the window opens, which can be a later one than
+	// the first made after the current build.
+	build := ""
+	if at, ok := builds.Pick(line, due, soak); named && ok {
+		build = templates.BuildTag(at)
 	}
 	return &nodeRefreshView{Build: build, Due: due}
 }

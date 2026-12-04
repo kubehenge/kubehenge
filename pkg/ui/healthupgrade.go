@@ -11,6 +11,13 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
+// proxmoxCertificateDocs is the troubleshooting entry for a Proxmox VE certificate or CA that changed.
+const proxmoxCertificateDocs = "https://kubehenge.dev/troubleshooting#the-proxmox-ve-certificate-or-ca-changed"
+
+// notReachableCommand cures a node's own certificate error. The interface words the same command
+// wherever it names this fault.
+const notReachableCommand = "pvecm updatecerts --force && systemctl restart pveproxy"
+
 // notReachableDocs is the troubleshooting entry for a node that is online and does not answer.
 const notReachableDocs = "https://kubehenge.dev/troubleshooting#a-node-is-online-but-not-reachable"
 
@@ -40,8 +47,14 @@ func upgradeAttention(c *clusterv1.Cluster, a *attention) {
 	if cond := trueCondition(c, provisioner.NodesSkippedCondition); cond != nil {
 		*a = append(*a, attentionView{
 			Severity: severityWarning, Section: sectionNodes, What: "Proxmox VE node not reachable",
-			Message: cond.Message + ". Run this on that node, then restart pveproxy:",
-			Since:   cond.LastTransitionTime.Time, Docs: notReachableDocs, Command: "pvecm updatecerts --force",
+			Message: cond.Message + ".",
+			Since:   cond.LastTransitionTime.Time, Docs: notReachableDocs, Command: notReachableCommand,
+		})
+	}
+	if cond := trueCondition(c, provisioner.ProxmoxAccessRefusedCondition); cond != nil {
+		*a = append(*a, attentionView{
+			Severity: severityWarning, Section: sectionNodes, What: "Proxmox VE access refused",
+			Message: cond.Message, Since: cond.LastTransitionTime.Time, Docs: proxmoxCertificateDocs,
 		})
 	}
 	if cond := trueCondition(c, provisioner.HARulesPendingCondition); cond != nil {

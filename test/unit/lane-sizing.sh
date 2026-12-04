@@ -82,7 +82,14 @@ expect "a CNI without a figure adds nothing" 1504 "${synthetic}"
 # The Talos lane with Calico has room for what Calico runs once beside the load balancer and Rancher's agent.
 talos_class=$(cat "${root}/talos.json")
 synthetic=$(worker_memory_for "${talos_class}" '["loadBalancer","rancherAgent"]' false calico)
-expect "the Talos lane with Calico" 1680 "${synthetic}"
+expect "the Talos lane with Calico" 1864 "${synthetic}"
+# Calico's pods use memory on a Talos worker beside what the add-ons use, which sizes the lane and its balloon floor.
+synthetic=$(worker_memory_for "${talos_class}" '["istio","argocd","loadBalancer","rancherAgent"]' true calico)
+expect "Talos with Calico and the add-ons of talos-addons-c" 3072 "${synthetic}"
+synthetic=$(worker_need_for "${talos_class}" '["istio","argocd","loadBalancer","rancherAgent"]' true calico)
+expect "the balloon floor counts Calico's pods" 3072 "${synthetic}"
+synthetic=$(worker_need_for "${talos_class}" '["istio","argocd","loadBalancer","rancherAgent"]' true cilium)
+expect "a CNI without a use figure adds none" 2552 "${synthetic}"
 synthetic=$(worker_memory_for "${class}" '["a"]' true)
 expect "the fixtures add to the requests" 1712 "${synthetic}"
 # The balloon's floor is what the worker and the add-ons use, and the fixtures' requests.

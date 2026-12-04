@@ -260,7 +260,7 @@ describe("the nodes' files, commands and flags in the wizard", () => {
 
   it("are left off the step for a class without the variable", () => {
     step(without, vi.fn<StepProps["set"]>());
-    expect(screen.queryByText("Advanced")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Kubelet flags" })).not.toBeInTheDocument();
   });
 
   it("hide on Talos the commands, the Secret source and the audit settings, and say so", () => {
@@ -376,22 +376,27 @@ describe("a cluster's node customisation in its options", () => {
 
   it("saves the variable, staged with the plan that replaces every machine", async () => {
     const { calls, dialog, user } = await dialogOf(cluster);
-    expect(dialog.getByText("Replaces every node, one at a time.")).toBeVisible();
-    expect(dialog.getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(dialog.queryByText("Replaces every node, one at a time.")).not.toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
+    await user.selectOptions(screen.getByRole("combobox", { name: /^Add/u }), "Files");
     await user.click(dialog.getByRole("button", { name: "Add file" }));
     const file = within(screen.getByRole("group", { name: "File 1" }));
     await user.type(file.getByLabelText("Path"), "/etc/audit/rules.d/50-x.rules");
     await user.type(file.getByLabelText("File 1 text"), "-w /etc/passwd");
     await user.selectOptions(file.getByLabelText("File 1 mode"), "0640");
     await user.selectOptions(file.getByLabelText("Nodes"), "controlPlane");
+    await user.selectOptions(screen.getByRole("combobox", { name: /^Add/u }), "Commands");
     await user.click(dialog.getByRole("button", { name: "Add command" }));
     await user.type(screen.getByLabelText("Command"), "augenrules --load");
+    await user.selectOptions(screen.getByRole("combobox", { name: /^Add/u }), "Kubelet flags");
     await user.click(
       within(dialog.getByRole("group", { name: "Kubelet flags" })).getByRole("button", { name: "Add flag" }),
     );
     await user.type(screen.getByLabelText("Name"), "event-qps");
     await user.type(screen.getByLabelText("Value"), "50");
+    await user.selectOptions(screen.getByRole("combobox", { name: /^Add/u }), "Audit");
     await user.type(dialog.getByLabelText("Policy ConfigMap"), "audit");
+    expect(dialog.getByText("Replaces every node, one at a time.")).toBeVisible();
     await user.click(dialog.getByRole("button", { name: "Add to plan" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
@@ -425,6 +430,7 @@ describe("a cluster's node customisation in its options", () => {
 
   it("refuses to save a file with a relative path, and shows why", async () => {
     const { calls, dialog, user } = await dialogOf(cluster);
+    await user.selectOptions(screen.getByRole("combobox", { name: /^Add/u }), "Files");
     await user.click(dialog.getByRole("button", { name: "Add file" }));
     await user.type(screen.getByLabelText("Path"), "etc/x");
     await user.type(screen.getByLabelText("File 1 text"), "a");
@@ -439,6 +445,7 @@ describe("a cluster's node customisation in its options", () => {
       status: 422,
       body: { error: "The file /etc/kubernetes/x is protected" },
     });
+    await user.selectOptions(screen.getByRole("combobox", { name: /^Add/u }), "Files");
     await user.click(dialog.getByRole("button", { name: "Add file" }));
     await user.type(screen.getByLabelText("Path"), "/etc/kubernetes/x");
     await user.type(screen.getByLabelText("File 1 text"), "a");
@@ -476,6 +483,7 @@ describe("a cluster's node customisation in its options", () => {
     expect(dialog.queryByLabelText("Policy ConfigMap")).not.toBeInTheDocument();
     expect(dialog.queryByLabelText("Webhook Secret")).not.toBeInTheDocument();
     expect(dialog.getByText("Talos takes inline files and flags only.")).toBeVisible();
+    await user.selectOptions(screen.getByRole("combobox", { name: /^Add/u }), "Kubelet flags");
     await user.click(
       within(dialog.getByRole("group", { name: "Kubelet flags" })).getByRole("button", { name: "Add flag" }),
     );

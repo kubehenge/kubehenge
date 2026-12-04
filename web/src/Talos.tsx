@@ -1,6 +1,7 @@
 import { useEffect, useState, type JSX } from "react";
 
 import { api } from "./api";
+import { Submit } from "./blocked";
 import type { Cluster, TalosReleases, TalosStatus, Versions } from "./types";
 import {
   dateTime,
@@ -196,8 +197,6 @@ export function failedText(s: string): { state: string; detail: string } {
 export function TalosRows({ talos }: { talos: TalosStatus }): JSX.Element {
   return (
     <>
-      <dt>Talos release</dt>
-      <dd>{talos.version}</dd>
       {filled(talos.image) && talos.image !== talos.version && (
         <>
           <dt>New nodes boot</dt>
@@ -356,13 +355,9 @@ export function TalosDialog({ cluster: c, onClose }: { cluster: Cluster; onClose
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button
-            type="submit"
-            className="primary"
-            disabled={busy || version === current || !talosRelease.test(version)}
-          >
+          <Submit busy={busy} unchanged={version === current} problem={!talosRelease.test(version)}>
             {stageLabel}
-          </button>
+          </Submit>
         </>
       }
     >

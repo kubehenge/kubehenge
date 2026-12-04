@@ -218,7 +218,8 @@ describe("talos clusters", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await waitFor(() => expect(term("Talos release")).toHaveTextContent("v1.15.1"));
+    await expect(screen.findByText("Talos v1.15.1")).resolves.toBeInTheDocument();
+    await expect(screen.findByText("New nodes boot", { selector: "dt" })).resolves.toBeInTheDocument();
     expect(term("New nodes boot")).toHaveTextContent("v1.14.4, then v1.15.1");
     expect(term("Talos upgrade")).toHaveTextContent(`web-cp-abc to v1.15.1, since ${shown("2026-10-23T10:00:00Z")}`);
     expect(term("Upgrade waits")).toHaveTextContent("web-cp-abc waits: web-cp-xyz is a learner in etcd's member list");
@@ -236,6 +237,11 @@ describe("talos clusters", () => {
     await waitFor(() => expect(reads(calls, "GET /api/clusters/clusters/web")).toBeGreaterThan(before));
 
     await user.click(screen.getByRole("button", { name: "Talosconfig" }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "Download talosconfig" })).getByRole("button", {
+        name: "Download",
+      }),
+    );
     await waitFor(() => expect(click).toHaveBeenCalledWith());
     expect(reads(calls, "GET /api/clusters/clusters/web/talosconfig")).toBe(1);
 
@@ -306,20 +312,19 @@ describe("talos clusters", () => {
     expect(dialog.queryByText("Such as v1.14.4")).not.toBeInTheDocument();
   });
 
-  it("shuts the Talos release box when nothing newer is on offer, with no example to downgrade to", async () => {
+  it("disables the Talos upgrade, with the reason, when nothing newer is on offer", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web/options");
     fakeServer({
       "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
       "GET /api/clusters/clusters/web": { body: web },
       "GET /api/talos/releases": { body: { templates: [], releases: [], kubernetes: {} } },
     });
-    const user = userEvent.setup({ delay: null });
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Upgrade Talos" }));
-    const dialog = within(screen.getByRole("dialog", { name: "Upgrade Talos on web" }));
-    await expect(dialog.findByText("No newer release")).resolves.toBeInTheDocument();
-    expect(dialog.getByRole("textbox", { name: "Talos release" })).toBeDisabled();
-    expect(dialog.queryByText(/^Such as/u)).not.toBeInTheDocument();
+    const upgrade = await screen.findByRole("button", { name: "Upgrade Talos" });
+    await waitFor(() => expect(upgrade).toHaveAttribute("aria-disabled", "true"));
+    // The reason shows on the row itself, so the button carries no second copy of it.
+    expect(upgrade).not.toHaveAttribute("data-reason");
+    expect(upgrade.closest("tr")).toHaveTextContent("No newer release");
   });
 
   it("restores a Talos cluster's etcd through its Talos API", async () => {

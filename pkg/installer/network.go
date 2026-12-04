@@ -86,9 +86,12 @@ func (n *Node) networks(ctx context.Context) []Network {
 			list = append(list, net)
 		}
 	}
+	var vlanDevices []string
 	if hostErr == nil {
 		for _, m := range jsonList(hostOut) {
 			switch str(m, "type") {
+			case "vlan":
+				vlanDevices = append(vlanDevices, str(m, "iface"))
 			case "bridge":
 				aware, _ := flagOn(m["bridge_vlan_aware"])
 				add(Network{Name: str(m, "iface"), Kind: kindBridge, Subnet: n.bridgeAddress4(ctx, str(m, "iface")).Masked(), VLANAware: aware})
@@ -105,8 +108,29 @@ func (n *Node) networks(ctx context.Context) []Network {
 			add(Network{Name: str(m, "vnet"), Kind: kindVNet, Zone: str(m, "zone"), Tag: str(m, "tag"), Alias: str(m, "alias"), Subnet: subnet.Masked(), VLANAware: aware})
 		}
 	}
+	n.vlanSubnets(ctx, list, vlanDevices)
 	slices.SortFunc(list, func(a, b Network) int { return strings.Compare(a.Name, b.Name) })
 	return list
+}
+
+// vlanSubnets gives a bridge with no address of its own the subnet of the VLAN device the node's
+// address sits on, such as vmbr1.20 on vmbr1.
+func (n *Node) vlanSubnets(ctx context.Context, list []Network, vlanDevices []string) {
+	slices.Sort(vlanDevices)
+	for i, net := range list {
+		if net.Kind != kindBridge || net.Subnet.IsValid() {
+			continue
+		}
+		for _, dev := range vlanDevices {
+			if bridge, _ := vlanOfDevice([]string{net.Name}, dev); bridge == "" {
+				continue
+			}
+			if p := n.bridgeAddress4(ctx, dev); p.IsValid() {
+				list[i].Subnet = p.Masked()
+				break
+			}
+		}
+	}
 }
 
 // network returns the named network.

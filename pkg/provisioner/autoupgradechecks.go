@@ -33,6 +33,8 @@ const (
 	// AutoUpgradeSkippedTalosRelease: the cluster's Talos release does not run the version. The
 	// Talos release moves first, by hand.
 	AutoUpgradeSkippedTalosRelease = "TalosRelease"
+	// AutoUpgradeSkippedPaused: the cluster is paused, so Cluster API would carry out nothing.
+	AutoUpgradeSkippedPaused = "Paused"
 )
 
 // KubernetesOutOfSupportCondition on a Cluster says that its Kubernetes minor version is older

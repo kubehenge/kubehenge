@@ -65,6 +65,20 @@ function Read({
 }): JSX.Element {
   const read = usePoll(load, pollIdle);
   const { data, error } = read;
+  const [text, setText] = useState("");
+  const [person, setPerson] = useState("");
+  const [cluster, setCluster] = useState("");
+  const label = useClusterLabel();
+  const all = data?.entries ?? [];
+  const people = [...new Set(all.map((e) => e.user))].toSorted();
+  const clusters = [...new Set(all.map((e) => e.cluster ?? "").filter((c) => c !== ""))].toSorted();
+  const needle = text.trim().toLowerCase();
+  const entries = all.filter(
+    (e) =>
+      (person === "" || e.user === person) &&
+      (cluster === "" || e.cluster === cluster) &&
+      (needle === "" || entryText(e).toLowerCase().includes(needle)),
+  );
   return (
     <>
       <div className="box scroll">
@@ -72,10 +86,44 @@ function Read({
           <h3>Who did what</h3>
           {choice}
         </div>
+        {all.length > 0 && (
+          <div className="filters">
+            <label className="filter">
+              Search <input type="search" value={text} onChange={(e) => setText(e.target.value)} />
+            </label>
+            <label className="filter">
+              Person{" "}
+              <select value={person} onChange={(e) => setPerson(e.target.value)}>
+                <option value="">All</option>
+                {people.map((u) => (
+                  <option key={u} value={u}>
+                    {u}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {withCluster && clusters.length > 0 && (
+              <label className="filter">
+                Cluster{" "}
+                <select value={cluster} onChange={(e) => setCluster(e.target.value)}>
+                  <option value="">All</option>
+                  {clusters.map((c) => {
+                    const [namespace = "", name = ""] = c.split("/");
+                    return (
+                      <option key={c} value={c}>
+                        {label({ namespace, name })}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            )}
+          </div>
+        )}
         <ReadError read={read} />
         {!data && error === undefined && <Skeleton rows={6} />}
         {data && <ErrorBox message={data.error} />}
-        {data && <Entries entries={data.entries} withCluster={withCluster} />}
+        {data && <Entries entries={entries} withCluster={withCluster} filtered={entries.length !== all.length} />}
       </div>
       {data && <Events events={data.events} />}
     </>
@@ -85,10 +133,24 @@ function Read({
 // When shows the time as a date for the audit log, and as an age for the events of the last day.
 function When({ at, absolute = false }: { at: string; absolute?: boolean }): JSX.Element {
   const date = dateTime(at);
-  return absolute ? <td title={`${age(at)} ago`}>{date}</td> : <td title={date}>{age(at)}</td>;
+  return absolute ? (
+    <td className="when" title={`${age(at)} ago`}>
+      {date}
+    </td>
+  ) : (
+    <td title={date}>{age(at)}</td>
+  );
 }
 
-function Entries({ entries, withCluster }: { entries: ActivityEntry[]; withCluster: boolean }): JSX.Element {
+function Entries({
+  entries,
+  withCluster,
+  filtered,
+}: {
+  entries: ActivityEntry[];
+  withCluster: boolean;
+  filtered: boolean;
+}): JSX.Element {
   const columns = withCluster ? ["When", "Who", "What", "Cluster"] : ["When", "Who", "What"];
   return (
     <table className="grid">
@@ -103,7 +165,7 @@ function Entries({ entries, withCluster }: { entries: ActivityEntry[]; withClust
         {entries.length === 0 && (
           <tr>
             <td colSpan={columns.length} className="muted">
-              Nothing done
+              {filtered ? "Nothing matches" : "Nothing done"}
             </td>
           </tr>
         )}
@@ -136,15 +198,26 @@ const refused = (e: ActivityEntry): boolean =>
 // detailText names a detail for an administrator: a cluster's class is its distribution. Its entry
 // already says "changed", so the settings changed are not given a verb again.
 function detailText(key: string, value: string): string {
-  return key === "class" ? `distribution ${value.replace(/^kubehenge-/u, "")}` : `${key} ${value}`;
+  return key === "class" ? `distribution ${value.replace(/^kubehenge-/u, "")}` : `${key}: ${value}`;
 }
+
+// entryText is what the search reads: the entry as the table shows it.
+const entryText = (e: ActivityEntry): string =>
+  [
+    e.user,
+    e.what,
+    e.cluster ?? "",
+    ...Object.entries(e.details ?? {})
+      .filter(([k]) => !hiddenDetails.has(k))
+      .map(([k, v]) => detailText(k, v)),
+  ].join(" ");
 
 function Details({ details }: { details: Record<string, string> | undefined }): JSX.Element | null {
   const shown = Object.entries(details ?? {}).filter(([k]) => !hiddenDetails.has(k));
   if (shown.length === 0) {
     return null;
   }
-  return <div className="hint">{shown.map(([k, v]) => detailText(k, v)).join(", ")}</div>;
+  return <div className="hint message">{shown.map(([k, v]) => detailText(k, v)).join(", ")}</div>;
 }
 
 function ClusterLink({ at }: { at: string }): JSX.Element {

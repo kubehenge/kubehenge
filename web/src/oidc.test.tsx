@@ -15,7 +15,7 @@ describe("identity providers", () => {
     render(<OIDCProviders initial={[{ issuerURL: "https://sso.example", clientID: "k8s" }]} onChange={onChange} />);
     const scopes = screen.getByLabelText("Scopes");
     expect(scopes).toHaveValue("");
-    expect(scopes).toHaveAttribute("placeholder", "email, profile");
+    expect(scopes).not.toHaveAttribute("placeholder");
     await user.type(scopes, "email, groups");
     expect(scopes).toHaveValue("email, groups");
     expect(changes.at(-1)?.[0]?.scopes).toStrictEqual(["email", "groups"]);

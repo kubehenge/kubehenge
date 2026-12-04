@@ -1,20 +1,26 @@
 import { useEffect, useState, type JSX } from "react";
 
 import { api, bridgesOf } from "./api";
+import { anyBlocked, Reason, blockOf, GateButton } from "./blocked";
+import { useNotAnswering } from "./fleet";
 import { bridgeLabel, isVLAN, list } from "./network";
 import { choosable, cpuNote, defaultNodeOS, findNodeOS, forDistribution, nodeOSKey, nodeOSLabel } from "./node-os";
 import { ReleasePins } from "./ReleasePins";
 import { loadingReleases, offeredReleases, releaseToMake, talosExample, talosRelease, useTalosReleases } from "./Talos";
+import { ScheduleEdit } from "./TemplateSchedule";
 import type {
+  Block,
   Bridge,
   Job,
   NodeOS,
   PveNode,
+  SetupStatus,
   Storage,
   TalosReleases,
   TemplateHardware,
   TemplateRefresh,
   TemplateRequest,
+  Templates as TemplatesRead,
   VMTemplate,
 } from "./types";
 import {
@@ -24,6 +30,7 @@ import {
   Dialog,
   ErrorBox,
   Field,
+  Folded,
   Info,
   Status,
   errorMessage,
@@ -46,24 +53,34 @@ const unreadTemplates = "Templates not read.";
 
 // Templates lists the VM templates clusters are cloned from and builds them with the signed-in
 // administrator's Proxmox VE session.
-export function Templates(): JSX.Element {
+export function Templates({ status, onStarted }: { status: SetupStatus; onStarted: () => void }): JSX.Element {
   return (
     <>
-      <TemplatesBox />
+      <TemplatesBox status={status} onStarted={onStarted} />
       <ReleasePins />
     </>
   );
 }
 
-function TemplatesBox(): JSX.Element {
-  const read = usePoll(api.templates, (d) =>
-    d?.job?.state === "running" || refreshBusy(d?.refresh) ? pollRunning : pollIdle,
-  );
+// A running job, a refresh or a blocked action is looked at again soon.
+const templatesPace = (d: TemplatesRead | undefined): number =>
+  d?.job?.state === "running" || refreshBusy(d?.refresh) || anyBlocked(d?.blocked) ? pollRunning : pollIdle;
+
+const buildBlock = (d: TemplatesRead | undefined): Block | undefined => blockOf(d?.blocked, "template");
+const buildReason = (d: TemplatesRead | undefined, down: string | undefined): string | undefined =>
+  buildBlock(d)?.why ?? down;
+
+function TemplatesBox({ status, onStarted }: { status: SetupStatus; onStarted: () => void }): JSX.Element {
+  const read = usePoll(api.templates, templatesPace);
   const { data, reload } = read;
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<VMTemplate>();
+  const [rolling, setRolling] = useState<VMTemplate>();
   const job = data?.job;
   const building = job?.state === "running";
+  const block = buildBlock(data);
+  const down = useNotAnswering();
+  const why = buildReason(data, down);
 
   return (
     <div className="box">
@@ -77,14 +94,14 @@ function TemplatesBox(): JSX.Element {
       {data && data.templates.length === 0 && <p>No templates yet</p>}
       {data && data.templates.length > 0 && (
         <div className="scroll">
-          <table className="grid stack templates">
+          <table className="grid stack-wide templates">
             <thead>
               <tr>
                 <th>Template</th>
-                <th>Node OS</th>
-                <th>Hardware</th>
+                <th className="lesser">Node OS</th>
+                <th className="lesser">Hardware</th>
                 <th>Build</th>
-                <th>Node</th>
+                <th className="lesser">Node</th>
                 <th>Used by</th>
                 <th>
                   <span className="visually-hidden">Actions</span>
@@ -94,45 +111,42 @@ function TemplatesBox(): JSX.Element {
             <tbody>
               {data.templates.map((t) => (
                 <tr key={t.vmid}>
-                  <td>
+                  <td title={`${t.line} (${t.vmid})`}>
                     {t.line} <span className="muted">({t.vmid})</span>
+                    <Folded
+                      items={[
+                        t.unused === true ? "Unknown" : (t.nodeOS ?? "Talos Linux"),
+                        hardwareText(t.hardware),
+                        t.node,
+                      ]}
+                    />
                   </td>
-                  <td data-label="Node OS">{t.nodeOS ?? "Talos Linux"}</td>
-                  <td data-label="Hardware">{hardwareText(t.hardware)}</td>
+                  <td data-label="Node OS" className="lesser">
+                    {t.unused === true ? "Unknown" : (t.nodeOS ?? "Talos Linux")}
+                  </td>
+                  <td data-label="Hardware" className="lesser">
+                    {hardwareText(t.hardware)}
+                  </td>
                   <td data-label="Build">
-                    {t.built === undefined ? (
-                      <span
-                        className="muted"
-                        title={
-                          t.tags.some((tag) => tag.startsWith("talos-")) ? "Made at setup, kept" : "Pinned to a release"
-                        }
-                      >
-                        {t.tags.some((tag) => tag.startsWith("talos-")) ? "Made once" : "Not rebuilt"}
-                      </span>
-                    ) : (
-                      <>
-                        {dateTime(t.built)}
-                        {t.newest === true && t.older !== true && <span className="muted"> (newest)</span>}
-                        {t.older === true && (
-                          <div>
-                            <Status state="warning" text="Older than the previous build" />
-                          </div>
-                        )}
-                      </>
-                    )}
+                    <BuildCell t={t} />
                   </td>
-                  <td data-label="Node">{t.node}</td>
+                  <td data-label="Node" className="lesser">
+                    {t.node}
+                  </td>
                   <td data-label="Used by">{t.inUse ?? "None"}</td>
                   <td className="row-action">
-                    <button
-                      type="button"
-                      disabled={filled(t.inUse) || building}
-                      aria-label={`Delete ${t.name}`}
-                      title={filled(t.inUse) ? `In use by ${t.inUse}` : undefined}
+                    <RolloutButton t={t} onClick={() => setRolling(t)} />
+                    <GateButton
+                      disabled={building}
+                      reason={deleteWhy(t)}
+                      ariaLabel={`Delete ${t.name}`}
                       onClick={() => setDeleting(t)}
                     >
                       Delete
-                    </button>
+                    </GateButton>
+                    {/* The reasons show in the row, since a tip is out of reach of touch and keyboard. */}
+                    {filled(t.rollout?.why) && <span className="action-reason">{t.rollout?.why}</span>}
+                    {deleteWhy(t) !== undefined && <span className="action-reason">{`Delete: ${deleteWhy(t)}`}</span>}
                   </td>
                 </tr>
               ))}
@@ -142,20 +156,25 @@ function TemplatesBox(): JSX.Element {
       )}
       {job && <BuildJob job={job} />}
       <div className="actions">
-        <button
+        <GateButton
           type="button"
           className="primary"
           disabled={!data || building}
           title={!data && filled(read.error) ? unreadTemplates : undefined}
+          reason={why}
           onClick={() => setCreating(true)}
         >
           Build template
-        </button>
+        </GateButton>
+        <Reason block={block} />
       </div>
       {!data && filled(read.error) && <p className="muted">{unreadTemplates}</p>}
       {data && (
         <AutomaticBuilds
+          status={status}
+          onStarted={onStarted}
           refresh={data.refresh}
+          why={why}
           onAsked={() => {
             void reload();
           }}
@@ -171,6 +190,14 @@ function TemplatesBox(): JSX.Element {
           }}
         />
       )}
+      <RolloutDialog
+        template={rolling}
+        onClose={() => setRolling(undefined)}
+        onDone={() => {
+          setRolling(undefined);
+          void reload();
+        }}
+      />
       {deleting && (
         <DeleteDialog
           template={deleting}
@@ -231,25 +258,35 @@ function lastRun(last: NonNullable<TemplateRefresh["last"]>): string {
   if (last.state === "running") {
     return `Building ${last.lines.length > 0 ? last.lines.join(", ") : "the templates"}${by}…`;
   }
-  return `Last run${by} ${last.state}${at}`;
+  return `${last.state}${by}${at}`;
 }
 
 // AutomaticBuilds is the weekly build of the node OS templates: when it runs, how its last run went,
 // and Build now.
 function AutomaticBuilds({
+  status,
+  onStarted,
   refresh,
+  why,
   onAsked,
 }: {
+  status: SetupStatus;
+  onStarted: () => void;
   refresh?: TemplateRefresh | undefined;
+  why: string | undefined;
   onAsked: () => void;
 }): JSX.Element {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
   if (refresh === undefined) {
     return (
       <section aria-label="Automatic builds">
         <h4>Automatic builds</h4>
-        <p className="muted">Off. Switch them on in the management cluster settings.</p>
+        <p className="muted">Off</p>
+        <div className="actions">
+          <ScheduleEdit status={status} onStarted={onStarted} />
+        </div>
       </section>
     );
   }
@@ -260,6 +297,7 @@ function AutomaticBuilds({
     setError(undefined);
     try {
       await api.refreshTemplates();
+      setAsking(false);
       onAsked();
     } catch (err) {
       setError(errorMessage(err));
@@ -287,41 +325,67 @@ function AutomaticBuilds({
           </>
         )}
         <dt>Rollout</dt>
-        <dd>After {refresh.soakHours} h, in upgrade windows</dd>
+        <dd>
+          After {refresh.soakHours} h, in each cluster's upgrade window{" "}
+          <Info about="rollout">
+            A build reaches a cluster after {refresh.soakHours} h, in its upgrade window. One with an older kernel than
+            the previous build is skipped.
+          </Info>
+        </dd>
         <dt>Kept</dt>
         <dd>2 newest builds, and any in use</dd>
+        {refresh.last && (
+          <>
+            <dt>Last run</dt>
+            <dd aria-live="polite" className={refresh.last.state === "failed" ? "error" : "muted"}>
+              {lastRun(refresh.last)}
+              {refresh.last.state === "failed" && filled(refresh.last.error) && <Detail>{refresh.last.error}</Detail>}
+            </dd>
+          </>
+        )}
       </dl>
       <div aria-live="polite">
         {asked && !running && <p className="muted">Starting within a minute</p>}
-        {refresh.last && (
-          <>
-            <div className={refresh.last.state === "failed" ? "error" : "muted"}>
-              {lastRun(refresh.last)}
-              {refresh.last.state === "failed" && filled(refresh.last.error) && <Detail>{refresh.last.error}</Detail>}
-            </div>
-            {refresh.last.log.length > 0 && (
-              <details open={running}>
-                <summary>Log</summary>
-                <pre className="log" aria-label="Automatic build log">
-                  {refresh.last.log.slice(-logLines).join("\n")}
-                </pre>
-              </details>
-            )}
-          </>
+        {refresh.last && refresh.last.log.length > 0 && (
+          <details open={running}>
+            <summary>Log</summary>
+            <pre className="log" aria-label="Automatic build log">
+              {refresh.last.log.slice(-logLines).join("\n")}
+            </pre>
+          </details>
         )}
       </div>
       <ErrorBox message={error} />
       <div className="actions">
-        <button
-          type="button"
-          disabled={busy || asked || running}
-          onClick={() => {
+        <GateButton type="button" disabled={busy || asked || running} reason={why} onClick={() => setAsking(true)}>
+          Build now…
+        </GateButton>
+        <ScheduleEdit status={status} refresh={refresh} onStarted={onStarted} />
+      </div>
+      {asking && (
+        <Dialog
+          title="Build the templates now"
+          onClose={() => setAsking(false)}
+          onSubmit={() => {
             void buildNow();
           }}
+          actions={
+            <>
+              <button type="button" onClick={() => setAsking(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="primary" disabled={busy}>
+                Build now
+              </button>
+            </>
+          }
         >
-          Build now
-        </button>
-      </div>
+          <p>
+            Rebuilds every template line with its updates, as the weekly build does. It takes a Proxmox VE node's time.
+          </p>
+          <ErrorBox message={error} />
+        </Dialog>
+      )}
     </section>
   );
 }
@@ -375,14 +439,28 @@ const hardwareOptions = [
 
 const cpuTypePattern = /^[\w.-]+$/u;
 
+// The CPU types Proxmox VE ships, offered beside any custom model typed.
+const cpuTypes = ["host", "max", "kvm64", "x86-64-v2-AES", "x86-64-v3", "x86-64-v4"];
+
 export function buildRequest(f: BuildForm): TemplateRequest {
   const req: TemplateRequest = {
     distribution: f.distribution,
     node: f.node,
     storage: f.storage,
     importStorage: f.importStorage,
-    bridge: f.bridge,
   };
+  // Only a Talos build has a network. The others are built offline.
+  if (f.distribution === "talos") {
+    req.bridge = f.bridge;
+    if (f.vlan) {
+      req.vlan = Number(f.vlan);
+    }
+    if (f.buildAddress.trim()) {
+      req.buildAddress = f.buildAddress.trim();
+      req.buildGateway = f.buildGateway.trim();
+      req.buildDNS = list(f.buildDNS);
+    }
+  }
   if (f.cpuType.trim()) {
     req.cpuType = f.cpuType.trim();
   }
@@ -400,16 +478,8 @@ export function buildRequest(f: BuildForm): TemplateRequest {
   } else if (f.nodeOS) {
     req.nodeOS = f.nodeOS;
   }
-  if (f.vlan) {
-    req.vlan = Number(f.vlan);
-  }
   if (f.isoStorage) {
     req.isoStorage = f.isoStorage;
-  }
-  if (f.buildAddress.trim()) {
-    req.buildAddress = f.buildAddress.trim();
-    req.buildGateway = f.buildGateway.trim();
-    req.buildDNS = list(f.buildDNS);
   }
   return req;
 }
@@ -432,11 +502,14 @@ export function buildProblems(f: BuildForm): Partial<Record<keyof BuildForm, str
   if (!f.importStorage) {
     p.importStorage = "Choose a storage";
   }
-  if (!f.bridge) {
+  if (f.distribution === "talos" && !f.bridge) {
     p.bridge = "Choose a bridge";
   }
   if (f.cpuType.trim() && !cpuTypePattern.test(f.cpuType.trim())) {
     p.cpuType = "Enter a CPU type such as host or x86-64-v3";
+  }
+  if (f.distribution !== "talos") {
+    return p;
   }
   if (f.vlan && !isVLAN(f.vlan)) {
     p.vlan = "A whole number from 1 to 4094";
@@ -476,6 +549,63 @@ function NodeOSField({
   );
 }
 
+const other = "__other__";
+
+// OtherChoice is a choice of the values offered, with Other to type one that is not. Without any
+// offered, it is the input alone.
+function OtherChoice({
+  id,
+  label,
+  value,
+  options,
+  optional,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  options: string[];
+  optional?: string;
+  onChange: (v: string) => void;
+}): JSX.Element {
+  const [typing, setTyping] = useState(false);
+  const typed = typing || (value !== "" && !options.includes(value));
+  if (options.length === 0) {
+    return <input id={id} autoComplete="off" value={value} onChange={(e) => onChange(e.target.value.trim())} />;
+  }
+  return (
+    <>
+      <select
+        id={id}
+        value={typed ? other : value}
+        onChange={(e) => {
+          const choice = e.target.value;
+          setTyping(choice === other);
+          onChange(choice === other ? "" : choice);
+        }}
+      >
+        <option value="" disabled={optional === undefined}>
+          {optional ?? "Choose…"}
+        </option>
+        {options.map((o) => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+        <option value={other}>Other…</option>
+      </select>
+      {typed && (
+        <input
+          aria-label={`${label}, other`}
+          autoComplete="off"
+          value={value}
+          onChange={(e) => onChange(e.target.value.trim())}
+        />
+      )}
+    </>
+  );
+}
+
 const typedOrSole = (typed: string, offered: string[]): string => (filled(typed) ? typed : (sole(offered) ?? ""));
 
 /**
@@ -489,6 +619,7 @@ function withChoices(
     osOffered: NodeOS[];
     usual: NodeOS | undefined;
     release: string;
+    kubernetesVersion: string;
     diskStorages: string[];
     importStorages: string[];
     bridges: string[];
@@ -501,10 +632,39 @@ function withChoices(
         ? nodeOSKey(o.usual)
         : entered.nodeOS,
     talosVersion: filled(entered.talosVersion) ? entered.talosVersion : o.release,
+    kubernetesVersion: filled(entered.kubernetesVersion) ? entered.kubernetesVersion : o.kubernetesVersion,
     storage: typedOrSole(entered.storage, o.diskStorages),
     importStorage: typedOrSole(entered.importStorage, o.importStorages),
     bridge: typedOrSole(entered.bridge, o.bridges),
   };
+}
+
+// useKubeadmVersions are the Kubernetes versions kubeadm templates exist of on the node OS, the list
+// the create wizard offers, newest first. None while it is not read, or when it cannot be.
+function useKubeadmVersions(kubeadm: boolean, nodeOS: string): string[] {
+  const [read, setRead] = useState<{ nodeOS: string; versions: string[] }>();
+  useEffect(() => {
+    let current = true;
+    async function load(): Promise<void> {
+      if (!kubeadm) {
+        return;
+      }
+      let versions: string[] = [];
+      try {
+        ({ versions } = await api.versions("kubeadm", nodeOS === "" ? undefined : nodeOS));
+      } catch {
+        // The version is typed in instead.
+      }
+      if (current) {
+        setRead({ nodeOS, versions });
+      }
+    }
+    void load();
+    return () => {
+      current = false;
+    };
+  }, [kubeadm, nodeOS]);
+  return kubeadm && read?.nodeOS === nodeOS ? read.versions : [];
 }
 
 function BuildDialog({
@@ -594,11 +754,13 @@ function BuildDialog({
   const bridgeLabels = Object.fromEntries(bridges.map((b) => [b.bridge, bridgeLabel(b)]));
   const talos = entered.distribution === "talos";
   const releases = useTalosReleases(talos);
+  const kubernetesVersions = useKubeadmVersions(entered.distribution === "kubeadm", entered.nodeOS);
   const osOffered = forDistribution(nodeOSes, entered.distribution);
   const form = withChoices(entered, {
     osOffered,
     usual,
     release: releases ? releaseToMake(releases) : "",
+    kubernetesVersion: touched.has("kubernetesVersion") ? "" : (kubernetesVersions[0] ?? ""),
     diskStorages,
     importStorages: onNode("import"),
     bridges: bridgeNames,
@@ -681,9 +843,15 @@ function BuildDialog({
         </Field>
       )}
       {form.distribution === "kubeadm" && (
-        <Field label="Kubernetes version" hint="Such as v1.36.5" error={shown("kubernetesVersion")}>
+        <Field label="Kubernetes version" error={shown("kubernetesVersion")}>
           {(id) => (
-            <input id={id} value={form.kubernetesVersion} onChange={(e) => set("kubernetesVersion", e.target.value)} />
+            <OtherChoice
+              id={id}
+              label="Kubernetes version"
+              value={form.kubernetesVersion}
+              options={kubernetesVersions}
+              onChange={(v) => set("kubernetesVersion", v)}
+            />
           )}
         </Field>
       )}
@@ -698,7 +866,14 @@ function BuildDialog({
             value={form.node}
             options={nodes.filter((n) => n.online).map((n) => n.node)}
             onChoose={(v) => {
-              setEntered((f) => ({ ...f, node: v, storage: "", importStorage: "", isoStorage: "", bridge: "" }));
+              setEntered((f) => ({
+                ...f,
+                node: v,
+                storage: "",
+                importStorage: "",
+                isoStorage: "",
+                bridge: "",
+              }));
               setTouched((t) => new Set([...t, "node"]));
             }}
           />
@@ -713,11 +888,7 @@ function BuildDialog({
       >
         {(id) => <Choice id={id} value={form.storage} options={diskStorages} onChoose={(v) => set("storage", v)} />}
       </Field>
-      <Field
-        label="Downloaded image"
-        info="The storage that holds the OS image the build downloads."
-        error={shown("importStorage")}
-      >
+      <Field label="Downloaded image" info="Storage for the OS image." error={shown("importStorage")}>
         {(id) => (
           <Choice
             id={id}
@@ -727,7 +898,7 @@ function BuildDialog({
           />
         )}
       </Field>
-      <Field label="Cloud-init image" info="The storage that holds the cloud-init ISO the build makes.">
+      <Field label="Cloud-init image" info="Storage for the cloud-init ISO.">
         {(id) => (
           <Choice
             id={id}
@@ -738,26 +909,44 @@ function BuildDialog({
           />
         )}
       </Field>
-      <Field label="Bridge" hint="Needs to reach the package repositories" error={shown("bridge")}>
-        {(id) => (
-          <Choice
-            id={id}
-            value={form.bridge}
-            options={bridgeNames}
-            labels={bridgeLabels}
-            onChoose={(v) => set("bridge", v)}
-          />
-        )}
-      </Field>
-      <Field label="VLAN tag" error={shown("vlan")}>
-        {(id) => (
-          <input id={id} inputMode="numeric" value={form.vlan} onChange={(e) => set("vlan", e.target.value.trim())} />
-        )}
-      </Field>
+      {form.distribution === "talos" && (
+        <>
+          <Field label="Bridge" hint="Needs to reach the registries" error={shown("bridge")}>
+            {(id) => (
+              <Choice
+                id={id}
+                value={form.bridge}
+                options={bridgeNames}
+                labels={bridgeLabels}
+                onChoose={(v) => set("bridge", v)}
+              />
+            )}
+          </Field>
+          <Field label="VLAN tag" error={shown("vlan")}>
+            {(id) => (
+              <input
+                id={id}
+                inputMode="numeric"
+                value={form.vlan}
+                onChange={(e) => set("vlan", e.target.value.trim())}
+              />
+            )}
+          </Field>
+        </>
+      )}
       <details className="advanced">
         <summary>Hardware</summary>
-        <Field label="CPU type" hint="Empty keeps the newest build's" error={shown("cpuType")}>
-          {(id) => <input id={id} value={form.cpuType} onChange={(e) => set("cpuType", e.target.value.trim())} />}
+        <Field label="CPU type" error={shown("cpuType")}>
+          {(id) => (
+            <OtherChoice
+              id={id}
+              label="CPU type"
+              value={form.cpuType}
+              options={cpuTypes}
+              optional="Keep newest build's"
+              onChange={(v) => set("cpuType", v)}
+            />
+          )}
         </Field>
         {hardwareOptions.map(({ key, label }) => (
           <Field key={key} label={label}>
@@ -780,18 +969,96 @@ function BuildDialog({
           </Field>
         ))}
       </details>
-      <details className="advanced">
-        <summary>Static address</summary>
-        <Field label="Address" hint="Such as 192.0.2.50/24" error={shown("buildAddress")}>
-          {(id) => <input id={id} value={form.buildAddress} onChange={(e) => set("buildAddress", e.target.value)} />}
-        </Field>
-        <Field label="Gateway">
-          {(id) => <input id={id} value={form.buildGateway} onChange={(e) => set("buildGateway", e.target.value)} />}
-        </Field>
-        <Field label="DNS servers" hint="Separated by commas">
-          {(id) => <input id={id} value={form.buildDNS} onChange={(e) => set("buildDNS", e.target.value)} />}
-        </Field>
-      </details>
+      {form.distribution === "talos" && (
+        <details className="advanced">
+          <summary>Static address</summary>
+          <Field label="Address" hint="Such as 192.0.2.50/24" error={shown("buildAddress")}>
+            {(id) => <input id={id} value={form.buildAddress} onChange={(e) => set("buildAddress", e.target.value)} />}
+          </Field>
+          <Field label="Gateway">
+            {(id) => <input id={id} value={form.buildGateway} onChange={(e) => set("buildGateway", e.target.value)} />}
+          </Field>
+          <Field label="DNS servers" hint="Separated by commas">
+            {(id) => <input id={id} value={form.buildDNS} onChange={(e) => set("buildDNS", e.target.value)} />}
+          </Field>
+        </details>
+      )}
+      <ErrorBox message={error} />
+    </Dialog>
+  );
+}
+
+const deleteWhy = (t: VMTemplate): string | undefined => (filled(t.inUse) ? `Used by ${t.inUse}` : undefined);
+
+// RolloutButton moves the clusters on a template line to the build now, where any clone from it. It
+// says why it cannot before the dialog opens.
+function RolloutButton({ t, onClick }: { t: VMTemplate; onClick: () => void }): JSX.Element | null {
+  const down = useNotAnswering();
+  if (t.rollout === undefined) {
+    return null;
+  }
+  return (
+    <GateButton
+      reason={filled(t.rollout.why) ? t.rollout.why : down}
+      ariaLabel={`Roll out ${t.name}`}
+      onClick={onClick}
+    >
+      Roll out now
+    </GateButton>
+  );
+}
+
+// RolloutDialog confirms moving the clusters on a template line to one of its builds now. It names
+// the clusters, which replace their nodes one at a time.
+function RolloutDialog({
+  template: t,
+  onClose,
+  onDone,
+}: {
+  template: VMTemplate | undefined;
+  onClose: () => void;
+  onDone: () => void;
+}): JSX.Element | null {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  if (t === undefined) {
+    return null;
+  }
+  const start = async (): Promise<void> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.rolloutTemplate(t.vmid);
+      onDone();
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      title={`Roll out ${t.line} (${t.vmid})`}
+      onClose={onClose}
+      onSubmit={() => {
+        void start();
+      }}
+      actions={
+        <>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={busy}>
+            Roll out
+          </button>
+        </>
+      }
+    >
+      <p>Moves these clusters to {t.build ?? t.name} now. Each replaces its nodes one at a time.</p>
+      <ul>
+        {(t.rollout?.clusters ?? []).map((c) => (
+          <li key={c}>{c}</li>
+        ))}
+      </ul>
       <ErrorBox message={error} />
     </Dialog>
   );
@@ -842,5 +1109,31 @@ function DeleteDialog({
       </p>
       <ErrorBox message={error} />
     </Dialog>
+  );
+}
+
+// BuildCell says when a template was built, or why it has no build time.
+function BuildCell({ t }: { t: VMTemplate }): JSX.Element {
+  if (t.unused === true) {
+    return <Status state="warning" text="Old build, not used" />;
+  }
+  return t.built === undefined ? (
+    <span
+      className="muted"
+      title={t.tags.some((tag) => tag.startsWith("talos-")) ? "Made at setup, kept" : "Pinned to a release"}
+    >
+      {t.tags.some((tag) => tag.startsWith("talos-")) ? "Made once" : "Not rebuilt"}
+    </span>
+  ) : (
+    <>
+      <span className="nowrap">{dateTime(t.built)}</span>
+      {t.newest === true && t.older !== true && <span className="muted"> (newest)</span>}
+      {t.older === true && (
+        <div>
+          <Status state="warning" text="Older kernel" />{" "}
+          <Info about="older kernel">Its kernel is older than the previous build's, so no cluster moves to it.</Info>
+        </div>
+      )}
+    </>
   );
 }

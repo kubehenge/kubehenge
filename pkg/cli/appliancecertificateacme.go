@@ -54,7 +54,7 @@ reset) removes the setting.`,
 	fl.StringVar(&f.DNSProvider, "dns-provider", "", "with dns-01, the name of the DNS provider (see the providers command)")
 	fl.StringVar(&f.DNSCredentialsFile, "dns-credentials-file", "", "with dns-01, file of NAME=value lines with the variables the DNS provider reads")
 	fl.StringSliceVar(&f.Resolvers, "resolver", nil, "with dns-01, a DNS server to check the record against, as address:port, repeatable")
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	cmd.AddCommand(o.certificateACMEOrderCommand(), o.certificateACMEProvidersCommand())
 	return cmd
 }
@@ -70,7 +70,7 @@ func (o *applianceOptions) certificateACMEOrderCommand() *cobra.Command {
 			})
 		},
 	}
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	return cmd
 }
 
@@ -88,8 +88,8 @@ func (o *applianceOptions) certificateACMEProvidersCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if o.json {
-					return printJSON(cmd, raw)
+				if o.output != "" {
+					return printAnswer(cmd, raw, o.output)
 				}
 				for _, name := range v.Providers {
 					if err = say(cmd, name); err != nil {
@@ -100,7 +100,7 @@ func (o *applianceOptions) certificateACMEProvidersCommand() *cobra.Command {
 			})
 		},
 	}
-	o.jsonFlag(cmd)
+	o.outputFlag(cmd)
 	return cmd
 }
 

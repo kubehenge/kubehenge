@@ -24,6 +24,7 @@ describe("the theme", () => {
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Theme: System" }));
     expect(document.documentElement.dataset["theme"]).toBe("light");
+    expect(screen.getByRole("button", { name: "Theme: Light" })).toHaveTextContent("Light");
     await user.click(screen.getByRole("button", { name: "Theme: Light" }));
     expect(document.documentElement.dataset["theme"]).toBe("dark");
     expect(readTheme()).toBe("dark");

@@ -115,7 +115,10 @@
         // The tests import from vitest, which globals: false asks for; the opposite rule is on.
         "vitest/no-importing-vitest-globals": "off",
         // It refuses toHaveBeenCalledOnce(), which the opposite rule, prefer-called-once, asks for.
-        "vitest/prefer-called-times": "off"
+        "vitest/prefer-called-times": "off",
+        // Blank lines between a test's arrange, act and assert statements are left to the author.
+        "vitest/padding-around-all": "off",
+        "vitest/padding-around-expect-groups": "off"
       }
     },
     {
@@ -130,6 +133,11 @@
         "src/ClusterOptions.tsx",
         "src/ClusterDetail.tsx",
         "src/AdminPages.tsx",
+        "src/Templates.tsx",
+        "src/AddPool.tsx",
+        "src/Pools.tsx",
+        "src/Autoscaling.tsx",
+        "src/fleet.tsx",
         "src/Setup.tsx"
       ],
       "rules": {
@@ -139,7 +147,7 @@
     {
       // The build's own configuration, the check of the interface's words and the check of the
       // stylesheet's phone layout read files, so they run in Node.
-      "files": ["vite.config.ts", "src/writing.ts", "src/viewtabs.test.ts"],
+      "files": ["vite.config.ts", "src/writing.ts", "src/viewtabs.test.ts", "src/layout.test.ts", "src/docs.test.tsx"],
       "rules": {
         "import/no-nodejs-modules": "off"
       }

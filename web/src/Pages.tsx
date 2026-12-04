@@ -1,9 +1,9 @@
-import { lazy, useEffect, type JSX } from "react";
+import { lazy, useEffect, type JSX, type ReactNode } from "react";
 
 import { adminPath, adminViews, type AdminView } from "./admin-views";
 import { clusterPath, views, type View } from "./cluster-paths";
 import { ClusterList } from "./ClusterList";
-import { Link, match } from "./router";
+import { Link, match, usePath } from "./router";
 import { ReadError, Skeleton } from "./ui";
 
 // Pages only some people open, now and then, load when first opened: whoever only looks at clusters
@@ -11,6 +11,10 @@ import { ReadError, Skeleton } from "./ui";
 const RunPage = lazy(async () => {
   const m = await import("./RunPage");
   return { default: m.RunPage };
+});
+const ApiTokens = lazy(async () => {
+  const m = await import("./ApiTokens");
+  return { default: m.ApiTokens };
 });
 const Administration = lazy(async () => {
   const m = await import("./Administration");
@@ -36,7 +40,8 @@ export type Route =
   | { page: "loading" | "setup" | "forbidden" | "unread" | "create" | "list" | "none" }
   | { page: "administration"; view: AdminView }
   | { page: "cluster"; namespace: string; name: string; view: View }
-  | { page: "run"; id: string };
+  | { page: "run"; id: string }
+  | { page: "tokens" };
 
 export interface At {
   route: Route;
@@ -65,6 +70,10 @@ export function routeAt(path: string, needsSetup: boolean | undefined, canManage
       key: "/administration",
     };
   }
+  const guess = guessed(path, canManage);
+  if (guess !== undefined) {
+    return guess;
+  }
   if (path === "/clusters/new") {
     return { route: { page: "create" }, title: "Create cluster", key: path };
   }
@@ -86,7 +95,25 @@ export function routeAt(path: string, needsSetup: boolean | undefined, canManage
   if (path.startsWith("/runs/") && path.length > "/runs/".length) {
     return { route: { page: "run", id: path.slice("/runs/".length) }, title: "Run", key: path };
   }
-  return { route: { page: "none" }, title: "No such page", key: path };
+  return { route: { page: "none" }, title: notFound, key: path };
+}
+
+// guessed leads an address a user would guess to its page: the sign-in and setup have no address of their own.
+function guessed(path: string, canManage: boolean | undefined): At | undefined {
+  if (path === "/tokens") {
+    return { route: { page: "tokens" }, title: "API tokens", key: path };
+  }
+  if (["/setup", "/login", "/signin", "/home", "/dashboard"].includes(path)) {
+    return { route: { page: "list" }, title: "Clusters", key: "/" };
+  }
+  if (path.startsWith("/administration/")) {
+    return {
+      route: canManage === true ? { page: "administration", view: "" } : { page: "forbidden" },
+      title: "Administration",
+      key: "/administration",
+    };
+  }
+  return undefined;
 }
 
 /** RoutePage is the page a route names. */
@@ -135,7 +162,11 @@ export function RoutePage({
       );
     }
     case "forbidden": {
-      return <NoPage title="Administrators only">Needs the Administrator role on / in Proxmox VE.</NoPage>;
+      return (
+        <NoPage title="Administrators only">
+          Needs the Administrator role on the root path <code>/</code> in Proxmox VE.
+        </NoPage>
+      );
     }
     case "create": {
       return <CreateCluster canTrust={canTrust} namespaces={namespaces} />;
@@ -149,6 +180,9 @@ export function RoutePage({
     case "run": {
       return <RunPage id={route.id} />;
     }
+    case "tokens": {
+      return <ApiTokens />;
+    }
     case "none": {
       break;
     }
@@ -156,14 +190,23 @@ export function RoutePage({
   return <NoPage />;
 }
 
-function NoPage({ title = "No such page", children }: { title?: string; children?: string }): JSX.Element {
+const notFound = "Page not found";
+
+function NoPage({ title = notFound, children }: { title?: string; children?: ReactNode }): JSX.Element {
+  const path = usePath();
   return (
     <section className="panel">
       <div className="toolbar">
         <h2>{title}</h2>
       </div>
       <p className="pad">
-        {children !== undefined && `${children} `}
+        {children ?? (
+          <>
+            Nothing at <code>{path}</code>.
+          </>
+        )}
+      </p>
+      <p className="pad">
         <Link to="/">Go to clusters</Link>
       </p>
     </section>

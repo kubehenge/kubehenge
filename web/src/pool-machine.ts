@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 
 import { api } from "./api";
-import { coresText, machineMinimums, memoryStepMiB } from "./create-form";
+import { coresText, machineMinimums, maxMachine, memoryStepMiB } from "./create-form";
 import { sizeOf } from "./MachineFields";
 import { whole } from "./network";
 import type { Cluster, ClusterClass, MachineSize, WorkerPool } from "./types";
 
 const mibPerGiB = 1024;
+
+/** memoryText is a machine's memory, in GiB where it is a whole number of them. */
+export const memoryText = (mib: number): string => (mib % mibPerGiB === 0 ? `${mib / mibPerGiB} GiB` : `${mib} MiB`);
 
 // The name Cluster API gives the pool every cluster starts with. It is no name the user chose.
 const defaultPool = "md-0";
@@ -54,7 +57,13 @@ export function sizeProblem(m: MachineSize, min: MachineSize): string | undefine
   if (!whole(m.diskGiB, min.diskGiB)) {
     return `At least ${min.diskGiB} GiB of disk`;
   }
-  return undefined;
+  if (m.cores > maxMachine.cores) {
+    return `At most ${maxMachine.cores} cores`;
+  }
+  if (m.memoryMiB > maxMachine.memoryMiB) {
+    return `At most ${memoryText(maxMachine.memoryMiB)} of memory`;
+  }
+  return m.diskGiB > maxMachine.diskGiB ? `At most ${maxMachine.diskGiB} GiB of disk` : undefined;
 }
 
 /** useClass reads the cluster's class, for the least size its machines may have. */

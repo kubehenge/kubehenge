@@ -265,6 +265,17 @@ func (a *Appliance) TemplateJob() *JobView {
 // Busy tells whether a run of the module or a template build is going on.
 func (a *Appliance) Busy() bool { return a.Idle() != nil }
 
+// Holding says in a few words that the appliance is stopping, which keeps a job from starting
+// now, or "" when it is not. The runs say which job holds the slot.
+func (a *Appliance) Holding() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.stopping {
+		return "Appliance stopping"
+	}
+	return ""
+}
+
 // Idle is nil while no job runs, else ErrBusy for a run of the module or ErrTemplateBusy for a
 // template build.
 func (a *Appliance) Idle() error {

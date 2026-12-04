@@ -1,19 +1,24 @@
 import type { Page } from "@playwright/test";
 
-import { expect, refusal, sent, test, written } from "./fixture.ts";
+import { expect, expectOff, refusal, sent, test, written } from "./fixture.ts";
 
 // Each state the demo can show, as its page renders it. The demo's clusters are in pkg/ui/demo-fleet.json.
 
+const severityClass = { Error: /problem-error/u, Warning: /problem-warning/u, "In progress": /problem-progress/u };
+
 interface Attention {
-  severity: string;
+  severity: keyof typeof severityClass;
   what: string;
   message: string;
 }
 
 async function needsAttention(page: Page, { severity, what, message }: Attention): Promise<void> {
-  const row = page.getByRole("row").filter({ hasText: what }).filter({ hasText: message });
+  const row = page.getByRole("list", { name: "Needs attention" }).getByRole("listitem").filter({ hasText: what });
   await expect(row).toHaveCount(1);
-  await expect(row).toContainText(severity);
+  await expect(row).toHaveClass(severityClass[severity]);
+  // The steps hold the whole cause, which the line shortens to its first sentence.
+  await row.getByRole("button", { name: /^(?:Fix|Details)\b/u }).click();
+  await expect(row).toContainText(message);
 }
 
 test("the fleet sorts the clusters by what needs the owner", async ({ page }) => {
@@ -24,8 +29,8 @@ test("the fleet sorts the clusters by what needs the owner", async ({ page }) =>
   await expect(page.getByRole("button", { name: "Needs you 3" })).toBeVisible();
   await expect(page.getByRole("button", { name: "In progress 1" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Healthy 4" })).toBeVisible();
-  await expect(row("payments")).toContainText("etcd disk slow and 2 more");
-  await expect(row("legacy")).toContainText("Kubernetes out of support and 3 more");
+  await expect(row("payments")).toContainText("etcd disk slow and 1 more");
+  await expect(row("legacy")).toContainText("Kubernetes out of support and 4 more");
   await expect(row("staging")).toContainText("Worker staging-md-0-2trfn: taints differ from pool Workers and 3 more");
   await expect(row("edge")).toContainText("Upgrading to v1.37.1");
 
@@ -51,11 +56,6 @@ test("payments shows a crash-looping pod, a slow etcd disk and a firing alert", 
   });
   await needsAttention(page, {
     severity: "Warning",
-    what: "Pod crash looping in billing",
-    message: "DetailsPod billing/invoice-worker-p5h6r is crash looping.",
-  });
-  await needsAttention(page, {
-    severity: "Warning",
     what: "Proxmox VE node pve2 clock is off by 1m35s",
     message: "sign-ins fail when nodes differ by over 5 minutes",
   });
@@ -77,15 +77,11 @@ test("legacy shows an unsupported version, a pause and expiring certificates", a
   await needsAttention(page, {
     severity: "Warning",
     what: "Certificates expire",
-    message: "machine legacy-cp-0 on 20 Nov",
+    message: "To renew them, resume the cluster.",
   });
 });
 
-test("staging shows a tainted worker, a skipped upgrade and a node that is not reachable", async ({
-  page,
-  problems,
-}) => {
-  problems.allow("403 POST /api/clusters/clusters/staging/upgrade-checks/accept");
+test("staging shows a tainted worker, a skipped upgrade and a node that is not reachable", async ({ page }) => {
   await page.goto("/clusters/clusters/staging/health");
   await needsAttention(page, {
     severity: "Warning",
@@ -105,21 +101,19 @@ test("staging shows a tainted worker, a skipped upgrade and a node that is not r
   await expect(page.getByText("pvecm updatecerts --force")).toBeVisible();
 
   // Accepting the removed APIs is a change, which the demo refuses where the page shows it.
-  const accept = sent(page, "POST", "/api/clusters/clusters/staging/upgrade-checks/accept?version=v1.37.1%2Brke2r1");
   await page.getByRole("button", { name: "Upgrade anyway" }).click();
-  expect(await written(accept)).toBeNull();
-  await expect(page.getByText(/the demo changes nothing\. Install Kubehenge to manage clusters/iu)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Upgrade anyway" })).toBeEnabled();
+  const ask = page.getByRole("dialog", { name: /^Upgrade to /u });
+  await expectOff(ask.getByRole("button", { name: "Upgrade anyway" }));
 });
 
 test("edge shows an upgrade under way", async ({ page }) => {
   await page.goto("/clusters/clusters/edge/health");
-  await page.locator("#health-conditions").getByText("Details").click();
   await needsAttention(page, {
     severity: "In progress",
     what: "Pool Workers rolling out: 1 of 2 up to date",
     message: "Rolling out 1 of 2 workers",
   });
+  await page.getByText("For support", { exact: true }).click();
   await expect(
     page
       .getByRole("row")
@@ -128,11 +122,11 @@ test("edge shows an upgrade under way", async ({ page }) => {
   ).toHaveCount(1);
 });
 
-test("web spreads its control planes over three nodes and shows a node that is not reachable", async ({ page }) => {
+test("web shows only the nodes it uses, not another cluster's node that is not reachable", async ({ page }) => {
   await page.goto("/clusters/clusters/web");
   await expect(page.getByText("1 control plane, 2 workers")).toBeVisible();
   await expect(page.getByText(/control-plane machines, so losing it/u)).toHaveCount(0);
-  await expect(page.getByText("HTTP 596: certificate verify failed")).toBeVisible();
+  await expect(page.getByText("HTTP 596: certificate verify failed")).toHaveCount(0);
 });
 
 test("payments shows backups that are off and no etcd snapshot taken yet", async ({ page }) => {

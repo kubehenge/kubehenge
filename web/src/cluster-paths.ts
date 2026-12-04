@@ -1,12 +1,74 @@
-import type { Attention, Cluster } from "./types";
+import { hasKeptPlan } from "./staging-context";
+import type { Attention, Block, Cluster } from "./types";
 import { filled } from "./ui";
+import { flag, record, text } from "./values";
+
+/** issuesFromCA tells whether a cluster's certificates come from its own CA, which it hands out. */
+export function issuesFromCA(c: Cluster): boolean {
+  const v = record(c.variables["certificates"]);
+  return flag(v["enabled"]) === true && text(v["issuer"]) === "ca";
+}
 
 /** Intent is what a cluster's address asks its page to start, in its do parameter. */
-export type Intent = "scale" | "upgrade" | "kubeconfig" | "talosconfig" | "delete" | "pause" | "resume";
+export type Intent =
+  | "scale"
+  | "upgrade"
+  | "kubeconfig"
+  | "talosconfig"
+  | "delete"
+  | "pause"
+  | "resume"
+  | "bundle"
+  | "ca"
+  | "addPool"
+  | "backUp"
+  | "etcdSnapshot"
+  | "restore"
+  | "review"
+  | EditIntent;
+
+/** The settings of the Options view and its neighbours, each opened by its dialog from the palette. */
+export const editIntents = [
+  ["nodeOS", "Node OS"],
+  ["placement", "Placement"],
+  ["hostOutage", "Wait for node"],
+  ["vmIDRange", "VM ID range"],
+  ["headlamp", "Headlamp"],
+  ["monitoring", "Monitoring"],
+  ["logs", "Logs"],
+  ["podSecurity", "Pod security"],
+  ["cis", "CIS hardening"],
+  ["clusterMesh", "Cluster Mesh"],
+  ["loadBalancer", "Load balancer"],
+  ["rancher", "Rancher"],
+  ["gitops", "GitOps"],
+  ["egressProxy", "Egress proxy"],
+  ["registryMirrors", "Registry mirrors"],
+  ["trustedCAs", "Trusted CAs"],
+  ["releaseMirror", "Release mirror"],
+  ["firewall", "Firewall"],
+  ["upgrades", "Automatic upgrades"],
+  ["certificates", "Certificates"],
+  ["namespaceLabels", "Namespace labels"],
+  ["talos", "Talos release"],
+  ["etcd", "etcd size"],
+  ["nodeCustomisation", "Node customisation"],
+  ["oidc", "Identity providers"],
+  ["backups", "Backups"],
+  ["etcdSnapshots", "etcd snapshots"],
+  ["autoscaler", "Autoscaler"],
+] as const;
+
+export type EditIntent = (typeof editIntents)[number][0];
+
+/** isEdit tells whether an action is one of the settings' dialogs, listed for the open cluster only. */
+export const isEdit = (intent: Intent): intent is EditIntent => editIntents.some(([i]) => i === intent);
 
 export interface ClusterAction {
   intent: Intent;
   label: string;
+  /** Why it cannot start now, from the server. The action is still listed, shown off. */
+  blocked?: Block | undefined;
 }
 
 /** clusterActions are what the user may start on a cluster from anywhere, as its page offers them. */
@@ -18,7 +80,17 @@ export function clusterActions(c: Cluster): ClusterAction[] {
       { intent: "scale", label: "Scale" },
       { intent: "upgrade", label: "Upgrade" },
       c.paused === true ? { intent: "resume", label: "Resume" } : { intent: "pause", label: "Pause" },
+      { intent: "addPool", label: "Add pool" },
     );
+    if (flag(record(c.variables["backups"])["enabled"]) === true) {
+      actions.push({ intent: "backUp", label: "Back up now" }, { intent: "restore", label: "Restore from backup" });
+    }
+    if (flag(record(c.variables["etcdSnapshots"])["enabled"]) === true) {
+      actions.push({ intent: "etcdSnapshot", label: "Take etcd snapshot" });
+    }
+    if (hasKeptPlan(c)) {
+      actions.push({ intent: "review", label: "Review plan" });
+    }
   }
   if (c.allowed.kubeconfig && c.available) {
     actions.push({ intent: "kubeconfig", label: "Download kubeconfig" });
@@ -26,10 +98,21 @@ export function clusterActions(c: Cluster): ClusterAction[] {
   if (c.allowed.kubeconfig && c.distribution === "talos") {
     actions.push({ intent: "talosconfig", label: "Download talosconfig" });
   }
+  if (c.allowed.kubeconfig) {
+    actions.push({ intent: "bundle", label: "Download support bundle" });
+  }
+  if (c.allowed.kubeconfig && issuesFromCA(c)) {
+    actions.push({ intent: "ca", label: "Download CA certificate" });
+  }
   if (can) {
     actions.push({ intent: "delete", label: "Delete" });
+    for (const [intent, label] of editIntents) {
+      if (intent !== "talos" || c.distribution === "talos") {
+        actions.push({ intent, label: `Edit ${label}` });
+      }
+    }
   }
-  return actions;
+  return actions.map((a) => ({ intent: a.intent, label: a.label, blocked: c.blocked?.[a.intent] }));
 }
 
 /** The views of a cluster's page, as the last part of its address. The summary has none. */
@@ -67,6 +150,9 @@ export function attentionFix(
 
 /** intentPath is a cluster's page asked to start an action. */
 export const intentPath = (c: Cluster, intent: Intent): string => `${clusterPath(c.namespace, c.name)}?do=${intent}`;
+
+/** docsHome is the documentation's first page. */
+export const docsHome = "https://kubehenge.dev/docs";
 
 /**
  * headlampURL is a cluster's page in the shared Headlamp, served on its own port of this host.

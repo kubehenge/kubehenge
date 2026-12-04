@@ -1044,6 +1044,45 @@ run "template_refresh_on_one_storage" {
   }
 }
 
+run "no_local_storage_leaves_nothing_naming_it" {
+  command = plan
+
+  variables {
+    image_datastore     = "images"
+    vm_datastore        = "fast"
+    bootstrap_datastore = "seeds"
+    workload_datastores = ["fast", "tank"]
+    template_refresh = {
+      storage          = "fast"
+      import_datastore = "images"
+      iso_datastore    = "seeds"
+    }
+  }
+
+  assert {
+    condition = alltrue([
+      for acls in [
+        proxmox_acl.cluster_api, proxmox_acl.clusters, proxmox_acl.provisioner, proxmox_acl.template_builder,
+        proxmox_acl.management_csi, proxmox_acl.management_csi_backups,
+      ] : alltrue([for k, a in acls : !can(regex("^/storage/local( |-lvm )", k))])
+    ])
+    error_message = "with the storages named, no permission is granted on a storage called local or local-lvm"
+  }
+
+  assert {
+    condition = !can(regex("\"local(-lvm)?\"", jsonencode([
+      yamldecode(helm_release.kubehenge.values[0]),
+      yamldecode(helm_release.cluster_api_providers.values[0]),
+    ])))
+    error_message = "with the storages named, no chart value names a storage called local or local-lvm"
+  }
+
+  assert {
+    condition     = alltrue([for d in proxmox_download_file.talos : d.datastore_id == "images"]) && yamldecode(helm_release.kubehenge.values[0]).proxmox.datastoreAllocate.managementStorages == ["fast", "images", "seeds"]
+    error_message = "the disk image goes to the named image storage, and the management storages are the named ones alone"
+  }
+}
+
 run "vnets_are_granted_in_their_zones" {
   command = plan
 

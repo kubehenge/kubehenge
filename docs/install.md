@@ -27,7 +27,7 @@ Then [create clusters](clusters.md).
 | The container template | `vztmpl` | Debian's standard container template. The installer uses it where it already is, or downloads it to a storage chosen like the disk's (`--template-storage`). |
 | The Talos disk image, and the images VM templates start from | `import` | Proxmox VE's `local` storage does not allow `import` until you add it (Datacenter, Storage, Edit, Content). |
 | The management cluster's disks | `images` | 32 GB per node. |
-| Cloud-init images | `iso` | Cluster API keeps each new cluster VM's cloud-init ISO here and gets full control of the storage. Give it a storage of its own with the content type `ISO image` alone. On one node that is a directory storage (Datacenter, Storage, Add, Directory), in the shell `pvesm add dir kubehenge-iso --path /var/lib/kubehenge-iso --content iso`. With several nodes or HA and the disks on shared storage, choose a shared storage instead, since a VM that restarts on another node cannot find its ISO. The setup warns about a node-local one. Choose it as **Cloud-init images** in the setup. |
+| Cloud-init images | `iso` | Cluster API keeps each new cluster VM's cloud-init ISO here and gets full control of the storage. Give it a storage of its own with the content type `ISO image` alone, which the setup starts from where there is one. On one node that is a directory storage (Datacenter, Storage, Add, Directory), in the shell `pvesm add dir kubehenge-iso --path /var/lib/kubehenge-iso --content iso`. With several nodes or HA and the disks on shared storage, choose a shared storage instead, since a VM that restarts on another node cannot find its ISO. The setup warns about a node-local one. Choose it as **Cloud-init images** in the setup. |
 | Clusters' disks and persistent volumes | `images` | One or more storages, chosen when the management cluster is set up. |
 | VM templates | `images` | Shared storage in a Proxmox VE cluster, so that clones can start on any node. |
 
@@ -67,7 +67,7 @@ A site that blocks them sets up a [proxy](clusters.md#behind-a-proxy), registry 
 | --- | --- | --- | --- |
 | The appliance | 2 | 1 GiB, and 512 MiB swap | 8 GB |
 | Each management cluster node (one, three or five) | 4 | 4 GiB | 32 GB |
-| A cluster's control-plane node, by default | 2 | 4 GiB (kubeadm: 4800 MiB) | 30 GiB |
+| A cluster's control-plane node, by default | 2 | 4 GiB (kubeadm: 5 GiB) | 30 GiB |
 | A cluster's worker, by default | 2 | 6 GiB | 40 GiB |
 
 The appliance, a one-node management cluster and a cluster at the create wizard's defaults (one control plane, one worker) take about 110 GB of disk. They take 10 vCPUs and 15 GiB of memory, beside the appliance's swap. Three management cluster nodes add 8 vCPUs, 8 GiB and 64 GB. Add-ons raise a cluster's machines to what they need ([clusters.md](clusters.md#machines)).
@@ -286,6 +286,8 @@ On first sign-in, an administrator sees the setup page. It creates the managemen
 
 The page goes through four steps: **Placement**, **Network**, **Clusters** and **Services**. A **Passphrase** step follows only where the state needs [one](#requiring-a-passphrase). A last **Review** step lists the nodes, storages and addresses before **Create management cluster**. Problems the check finds show beside the field that caused them. Administration shows the same settings on one page, with one section per step.
 
+The steps are numbered and show a tick once done. What most sites leave alone sits in a closed **Advanced** group at the end of its step: the Talos and cloud-init image storages, VLAN, MTU, search domains, time servers, the time zone, the VM ID range and the pod and Service ranges. A group opens by itself when one of its fields has a problem. A proxy, a Site CA and mirrors are in one **Company network** group on the Network step. Review lists the values you set under their step names, which link back to the step, and the defaults as one block, with the warnings first. Where every step is valid, **Skip to review** jumps there. After a failed run the page opens on Review with the settings kept.
+
 ### What the page fills in
 
 The page preselects up to three Proxmox VE nodes that answer, so that the management cluster survives the loss of one. It then fills in what the first chosen node reports about itself, all of which can be changed:
@@ -314,11 +316,11 @@ The one exception is automatic upgrades of the management cluster, off by defaul
 
 The same privileges open Administration later, in seven pages:
 
-- **Management cluster**, its settings (applying them again or changing them) and its removal.
-- **Appliance**, Kubehenge's upgrades and repair access.
+- **Appliance**, Kubehenge's own release and upgrades, the interface's address and certificate, and the export of its state.
+- **Management cluster**, its health, its settings (applying them again or changing them), its admin credentials and state passphrase, and its removal.
 - **Backups**, the [management cluster's etcd snapshots](install-settings.md#back-up-the-management-clusters-etcd).
 - **Templates**, the VM templates and their weekly build.
-- **Certificates**, the interface's certificate and the DNS-01 credential for every cluster.
+- **Certificates**, the DNS-01 credential for every cluster.
 - **Notifications**, the [targets that are told](install-settings.md#notifications).
 - **Activity**, [who did what](architecture.md#activity).
 
@@ -354,7 +356,7 @@ They also bring the warnings about the [backup](install-settings.md#back-up-the-
 | Site: Chart mirrors, Chart mirror certificate | `host=address`, one per line, such as `ghcr.io=oci://registry.example.org/ghcr`. Clusters fetch that host's charts from the address, and trust the certificate authority (PEM) for it. See [Mirroring the charts](clusters.md#mirroring-the-charts). |
 | Site: Site CA | PEM certificates. The management cluster's nodes and downloads (OpenTofu, providers, charts, template builds) trust it, with or without a proxy. Other clusters' nodes, the release mirror, backup targets and identity providers trust it unless they name another. Proxmox VE downloads the Talos image and the templates' base images with each node's own trust store, so add the CA to every Proxmox VE node. Paste the root of an inspection device. Setup and save read the chain each host presents and name any certificate that breaks it. The hosts are the Talos image factory, the registries (or their https mirrors), Sigstore's TUF repository and an https release mirror with no CA of its own. A chain counts as public only when one of the public roots Talos ships signs it. The appliance container's own trust store does not count, so a root your organisation installed there still has to be in the Site CA. The message names the root the chain ends at with its SHA-256 fingerprint, and Setup adds a presented root to the field on one click. The nodes also get a copy of the root and of any intermediate under the name the certificate gives it, so clients that compare names byte by byte accept the chain. A copy of an intermediate expires with the root. The saved Site CA stays as pasted. The proxy's certificate gets the same check. Under the row, Setup lists where the saved Site CA is in force (the appliance, the management nodes and the workload clusters), each "In use" or waiting for the next apply or roll. It also names a management node that refused a host's certificate in the last failed run. `kubehenge appliance status` prints the same. |
 | Site: Time zone | An IANA time zone, such as `Europe/Berlin`. Schedules and upgrade windows that name none use it. It starts as the first Proxmox VE node's time zone. Empty leaves them in UTC. |
-| Site: VM ID range | Such as `100000-100999`. New clusters' VMs and the VM templates take their IDs from it. Empty takes Proxmox VE's next free ID. Keep it clear of the management VMs' IDs ([details](install-settings.md#management-cluster-vm-ids)). |
+| Site: VM ID range | Such as `100000-100999`. New clusters' VMs and the VM templates take their IDs from it. The first run fills a free block of 1000 IDs from 100000 up, which no guest holds, and which you may change. Empty takes Proxmox VE's next free ID. Keep it clear of the management VMs' IDs ([details](install-settings.md#management-cluster-vm-ids)). |
 | Site: Release mirror, Release mirror certificate | An `https://` or `http://` address, such as `https://mirror.example.org/github`. RKE2 and k3s nodes download their release from it in place of GitHub, and trust the certificate authority (PEM) for it. See [Mirroring the releases](clusters.md#mirroring-the-releases). |
 | Site: Proxy address, Proxy user, Proxy password, Proxy exceptions, Proxy certificate | The proxy every download goes through. The address has no credentials, so write `http://proxy.example:3128` and put the user and password in their fields. A saved password shows as set, and the page can replace or remove it but never shows it. See [Behind a proxy](clusters.md#behind-a-proxy). |
 | Advanced: Pod ranges, Service ranges | The management cluster's own, one per family. When empty, `10.244.0.0/16` and `10.96.0.0/12`, and `fd5e:4b1c:9a20::/56` and `fd5e:4b1c:9a21::/112` for IPv6. Where those overlap the nodes' network, the API address or the gateway, the first clear one of a few other private ranges. |
@@ -370,7 +372,7 @@ They also bring the warnings about the [backup](install-settings.md#back-up-the-
 | Template refresh | On by default. The node OS VM templates are built again every week with their node OS's updates. Clusters' nodes move to each build in their upgrade windows once it is a day old ([templates.md](templates.md#the-weekly-build), [details](install-settings.md#what-the-template-builds-may-do)). |
 | Day, Time, Time zone | When the build runs. Sunday at 01:00 UTC unless changed. |
 | Template disks | The storage for clusters the builds go to. The first one by default. |
-| Build address, Build gateway, Build DNS servers | A static address for the VM that prepares an image. They start as a free address in the nodes' network and its gateway and DNS servers. Empty, that VM takes DHCP on the first bridge for clusters. |
+| Build address, Build gateway, Build DNS servers | A static address for the VM that writes a Talos image, the only build VM with a network. They start as a free address in the nodes' network and its gateway and DNS servers. Empty, that VM takes DHCP on the first bridge for clusters. |
 | Let creators request builds | Off by default, recommended. When on, anyone with `VM.Allocate` on the workload pool may ask the create wizard for a missing RKE2, k3s or kubeadm template of their node OS. The build runs with the refresh's token, never theirs. |
 | HA rule labels | On by default. Each cluster's nodes are labelled with Proxmox VE's HA groups or node-affinity rules unless the cluster switches them off. Its token then reads the Proxmox VE cluster's configuration. Untick it to give no cluster that read ([details](install-settings.md#ha-rule-labels)). |
 | Nodes' boot logs | On by default. The controller reads kubeadm, RKE2 and k3s nodes' boot logs through their guest agents (files only). A node that never joins then shows why. Untick it to take that privilege away ([details](install-settings.md#nodes-boot-logs)). |
@@ -405,17 +407,17 @@ The appliance keeps the module's other settings at their defaults:
 
 ### The state's key
 
-The management cluster's state holds its secrets, among them its admin kubeconfig and talosconfig. The appliance encrypts it with a random key it makes at setup. It keeps the key beside the state, readable by root alone, so the appliance's own backups hold it too. Every apply, repair access and removal opens the state with it. Proxmox VE privileges are then the only check.
+The management cluster's state holds its secrets, among them its admin kubeconfig and talosconfig. The appliance encrypts it with a random key it makes at setup. It keeps the key beside the state, readable by root alone, so the appliance's own backups hold it too. Every apply, admin credentials download and removal opens the state with it. Proxmox VE privileges are then the only check.
 
 An appliance set up by an earlier release asks for its passphrase once more. It then keeps that passphrase as the state's key and asks for none.
 
 #### Requiring a passphrase
 
-Under **Administration**, **Appliance**, **Passphrase**, **Require a passphrase** seals the key with a passphrase of at least 16 printable characters and deletes the kept copy. In the appliance's shell, run `kubehenge appliance state-passphrase --require`. Every apply, repair access, restore and removal then asks for the passphrase, and a wrong one is refused. Automatic upgrades of the management cluster then store it. An export holds the sealed key. Switching it off asks for the passphrase once and keeps the key again.
+Under **Administration**, **Management cluster**, **State passphrase**, **Set a passphrase** seals the key with a passphrase of at least 16 printable characters and deletes the kept copy. In the appliance's shell, run `kubehenge appliance state-passphrase --require`. Every apply, admin credentials download, restore and removal then asks for the passphrase, and a wrong one is refused. Automatic upgrades of the management cluster then store it. An export holds the sealed key. Switching it off asks for the passphrase once and keeps the key again.
 
 #### Losing the passphrase
 
-A lost passphrase cannot be recovered. The management cluster and every cluster keep running. The interface still creates, changes and deletes clusters. What is lost is applying the management cluster again (it stays at the versions it has), repair access, and removal from the page. [Starting over](uninstalling.md#starting-over) lists what to delete.
+A lost passphrase cannot be recovered. The management cluster and every cluster keep running. The interface still creates, changes and deletes clusters. What is lost is applying the management cluster again (it stays at the versions it has), the admin credentials, and removal from the page. [Starting over](uninstalling.md#starting-over) lists what to delete.
 
 ### The management cluster's credentials
 
@@ -457,8 +459,8 @@ Under **Administration**, **Templates**, **VM templates** lists them, each with 
 | Template disk | Where the template's disk goes. Shared storage, listed first, lets clones start on any node of a Proxmox VE cluster. |
 | Downloaded image | A storage with the `import` content type, for the node OS's downloaded cloud image, or Talos's. |
 | Cloud-init image | A storage with the `iso` content type, used while the image is prepared. The node's first one when left empty. |
-| Bridge, VLAN tag | Where the VM that prepares the image attaches. It needs to reach the package repositories ([hosts](architecture.md#hosts-each-part-reaches)). |
-| Static address | Optional: an address with prefix length, a gateway and DNS servers for that VM, instead of DHCP. |
+| Bridge, VLAN tag | Only for Talos: where the VM that writes the image attaches. The other builds have no network. |
+| Static address | Only for Talos, optional: an address with prefix length, a gateway and DNS servers for that VM, instead of DHCP. |
 
 A build takes about twenty minutes, most of it composing the node image from the node OS's packages. The page follows its log. Only one runs at a time, never during a run of the management cluster or an upgrade of the appliance.
 

@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
 // versionFlag is the flag and the API field that carry the Kubernetes version.
@@ -37,6 +39,11 @@ type upgradeChecks struct {
 	Lines []string `json:"lines"`
 }
 
+// needVersion is the refusal of an upgrade command given no version, with the command that works.
+func needVersion(name, command string) error {
+	return fmt.Errorf("no version given. Run kubehenge cluster %s %s --version v1.37.2", command, name)
+}
+
 func (o *clusterOptions) upgradeCommand() *cobra.Command {
 	var version string
 	var yes bool
@@ -48,14 +55,17 @@ func (o *clusterOptions) upgradeCommand() *cobra.Command {
 It first lists what the upgrade would break, and asks before it goes on. --yes skips the question.`,
 		Args: argsSay(cobra.ExactArgs(1), clusterNameArg),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if version == "" {
+				return needVersion(args[0], "upgrade")
+			}
 			in, out := cmd.InOrStdin(), cmd.OutOrStdout()
 			return o.upgrade(cmd.Context(), out, args[0], version, func() bool { return yes || confirmed(in, out) })
 		},
 	}
 	cmd.Flags().StringVar(&version, versionFlag, "", "the Kubernetes version to upgrade to")
 	cmd.Flags().BoolVar(&yes, "yes", false, "upgrade without asking when the checks list something")
-	_ = cmd.MarkFlagRequired(versionFlag)
 	o.namespaceFlag(cmd.Flags())
+	o.dryRunFlag(cmd.Flags())
 	return cmd
 }
 
@@ -70,6 +80,9 @@ kubehenge.dev/acknowledged-upgrade-findings, which kubectl can set too. An API i
 listed holds the automatic upgrade again.`,
 		Args: argsSay(cobra.ExactArgs(1), clusterNameArg),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if version == "" {
+				return needVersion(args[0], "accept-upgrade")
+			}
 			path, err := o.clusterPath(cmd.Context(), args[0])
 			if err != nil {
 				return err
@@ -91,7 +104,6 @@ listed holds the automatic upgrade again.`,
 		},
 	}
 	cmd.Flags().StringVar(&version, versionFlag, "", "the Kubernetes version the automatic upgrade goes to")
-	_ = cmd.MarkFlagRequired(versionFlag)
 	o.namespaceFlag(cmd.Flags())
 	return cmd
 }
@@ -101,6 +113,15 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 	path, err := o.clusterPath(ctx, name)
 	if err != nil {
 		return err
+	}
+	if err = o.available(ctx, path, "upgrade"); err != nil {
+		return err
+	}
+	if err = o.upgradeRule(ctx, path, version); err != nil {
+		return err
+	}
+	if !o.dryRun {
+		o.warnIfPaused(ctx, out, path, name)
 	}
 	body, err := o.call(ctx, http.MethodGet, path+"/upgrade-checks?version="+url.QueryEscape(version), nil)
 	if err != nil {
@@ -120,9 +141,12 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 		for _, line := range found.Lines {
 			_, _ = fmt.Fprintf(out, "  - %s\n", localDates(line))
 		}
-		if !goOn() {
+		if !o.dryRun && !goOn() {
 			return errors.New("upgrade cancelled: add --yes to go past the list")
 		}
+	}
+	if o.dryRun {
+		return o.showPlan(ctx, out, path, name, map[string]any{versionFlag: version})
 	}
 	if _, err := o.call(ctx, http.MethodPatch, path, map[string]any{versionFlag: version}); err != nil {
 		return err
@@ -131,10 +155,38 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 	return nil
 }
 
+// upgradeRule refuses a version the cluster cannot go to, before the checks and the question, as the
+// interface's webhook would after them.
+func (o *clusterOptions) upgradeRule(ctx context.Context, path, version string) error {
+	body, err := o.call(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return err
+	}
+	var running struct {
+		Version string `json:"version"`
+	}
+	if json.Unmarshal(body, &running) != nil {
+		return nil //nolint:nilerr // the interface checks the version again when it changes it.
+	}
+	if msg := provisioner.UpgradeRule(running.Version, version); msg != "" {
+		return errors.New(msg)
+	}
+	return nil
+}
+
 // confirmed asks whether to go on and reads the answer, no for anything but y or yes.
 func confirmed(in io.Reader, out io.Writer) bool {
-	_, _ = fmt.Fprint(out, "Upgrade anyway? [y/N] ")
-	answer, _ := bufio.NewReader(in).ReadString('\n')
+	return confirmedWith(in, out, "Upgrade anyway? [y/N] ")
+}
+
+// confirmedWith is confirmed with its own question.
+func confirmedWith(in io.Reader, out io.Writer, question string) bool {
+	_, _ = fmt.Fprint(out, question)
+	answer, err := bufio.NewReader(in).ReadString('\n')
+	if err != nil {
+		// No terminal echoed the answer's line break, so the error would share the prompt's line.
+		_, _ = fmt.Fprintln(out)
+	}
 	switch strings.ToLower(strings.TrimSpace(answer)) {
 	case "y", "yes":
 		return true

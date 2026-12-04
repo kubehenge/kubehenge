@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
 import { namespaceProblem, newRestoreFields, restoreProblems, restoreRequest, restoreScope } from "./backup-runs";
-import { backupsText, scheduleProblem, scheduleText } from "./Backups";
+import { backupsText, dailyTime, scheduleProblem, scheduleText } from "./Backups";
 import { fieldProblems, newForm, pendingCredentials, request, summary, withBackupChoices } from "./create-form";
 import { applyStaged, fakeServer } from "./fake-server";
 import type { ClusterBackups, ClusterClass, RestoreRun } from "./types";
@@ -211,19 +211,19 @@ describe("a cluster's backups", () => {
       ...signedIn,
       "GET /api/clusters/clusters/web": { body: cluster },
       "GET /api/classes": { body: [k3s] },
-      "GET /api/clusters/clusters/web/credentials/backup": { body: { purpose: "backup", set: false, canChange: true } },
+      "GET /api/clusters/clusters/web/credentials/backup": { body: { purpose: "backup", set: true, canChange: true } },
       "PATCH /api/clusters/clusters/web": { body: backingUp },
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await user.click(await screen.findByRole("button", { name: "Edit backups" }));
-    const dialog = screen.getByRole("dialog", { name: "Edit backups" });
-    await user.click(within(dialog).getByLabelText("Back up with Velero"));
+    await user.click(await screen.findByRole("switch", { name: "Backups" }));
+    const dialog = screen.getByRole("form", { name: "Set up backups" });
     expect(within(dialog).getByText("Choose a target")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
     await user.selectOptions(within(dialog).getByLabelText("Target"), "store");
-    expect(within(dialog).getByLabelText("Schedule")).toHaveValue("0 2 * * *");
+    expect(within(dialog).getByLabelText("Schedule")).toHaveValue("daily");
+    expect(within(dialog).getByLabelText("Time")).toHaveValue("02:00");
     expect(within(dialog).queryByLabelText("Cron schedule")).not.toBeInTheDocument();
     await user.selectOptions(within(dialog).getByLabelText("Schedule"), "Custom");
     const schedule = within(dialog).getByLabelText("Cron schedule");
@@ -237,9 +237,8 @@ describe("a cluster's backups", () => {
     expect(within(dialog).getByText("Choose a time zone from the list")).toBeInTheDocument();
     await user.clear(zone);
     await user.type(zone, "UTC");
-    expect(within(dialog).getByText("Not set")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Add to plan" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
     await applyStaged(user);
     expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
       variables: {
@@ -253,6 +252,26 @@ describe("a cluster's backups", () => {
         },
       },
     });
+  });
+
+  it("cannot be planned while no access key is stored", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web/options");
+    fakeServer({
+      ...signedIn,
+      "GET /api/clusters/clusters/web": { body: cluster },
+      "GET /api/classes": { body: [k3s] },
+      "GET /api/clusters/clusters/web/credentials/backup": { body: { purpose: "backup", set: false, canChange: true } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+
+    await user.click(await screen.findByRole("switch", { name: "Backups" }));
+    const dialog = screen.getByRole("form", { name: "Set up backups" });
+    await user.selectOptions(within(dialog).getByLabelText("Target"), "store");
+    const add = within(dialog).getByRole("button", { name: "Add to plan" });
+    await waitFor(() => expect(add).toHaveAttribute("data-reason", "Store the access key first"));
+    expect(add).toHaveAttribute("aria-disabled", "true");
+    expect(within(dialog).getByText("Store the access key first")).toBeVisible();
   });
 
   it("are listed, made at once and restored", async () => {
@@ -274,7 +293,7 @@ describe("a cluster's backups", () => {
     const scheduled = screen.getByRole("row", { name: /^velero-scheduled-\d+ Scheduled, .*By the schedule/u });
     expect(scheduled).toHaveTextContent("By the schedule");
     expect(scheduled).toHaveTextContent("2 warnings.");
-    expect(screen.getByRole("button", { name: "Restore kubehenge-abcde" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Restore kubehenge-abcde" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByText("1 of 2 volumes, 1.0 KiB of 4.0 KiB")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Back up now" }));
@@ -282,12 +301,12 @@ describe("a cluster's backups", () => {
 
     await user.click(screen.getByRole("button", { name: "Restore velero-scheduled-20261021013000" }));
     const dialog = screen.getByRole("dialog", { name: "Restore velero-scheduled-20261021013000" });
-    await user.click(within(dialog).getByLabelText("Chosen namespaces"));
+    await user.click(within(dialog).getByLabelText("Only some namespaces"));
     await user.click(within(dialog).getByRole("button", { name: "Restore" }));
     expect(within(dialog).getByText("Enter at least one namespace")).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText("Namespaces"), "shop, web");
     await user.click(within(dialog).getByRole("button", { name: "Restore" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
     expect(calls.findLast((c) => c.key === "POST /api/clusters/clusters/web/restores")?.body).toStrictEqual({
       backup: "velero-scheduled-20261021013000",
       namespaces: ["shop", "web"],
@@ -308,10 +327,10 @@ describe("a cluster's backups", () => {
       screen.findByText(/Restoring needs Sys.Modify on pool kubehenge\/clusters.web/u),
     ).resolves.toBeInTheDocument();
     expect(screen.getByText("Setting up Velero.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Back up now" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Back up now" })).toHaveAttribute("aria-disabled", "true");
   });
 
-  it("are deleted once the backup's name is typed", async () => {
+  it("are deleted once confirmed", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web/backups");
     const deletion = `DELETE /api/clusters/clusters/web/backups/${scheduledBackup}`;
     const calls = fakeServer({
@@ -325,16 +344,11 @@ describe("a cluster's backups", () => {
 
     const remove = await screen.findByRole("button", { name: `Delete ${scheduledBackup}` });
     // One still running is Velero's to finish first.
-    expect(screen.getByRole("button", { name: "Delete kubehenge-abcde" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete kubehenge-abcde" })).toHaveAttribute("aria-disabled", "true");
     await user.click(remove);
     const dialog = screen.getByRole("dialog", { name: `Delete ${scheduledBackup}` });
-    const confirm = within(dialog).getByRole("button", { name: "Delete backup" });
-    expect(confirm).toBeDisabled();
-    await user.type(within(dialog).getByLabelText("Confirm name"), scheduledBackup.slice(0, -1));
-    expect(confirm).toBeDisabled();
-    await user.type(within(dialog).getByLabelText("Confirm name"), "0");
-    await user.click(confirm);
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await user.click(within(dialog).getByRole("button", { name: "Delete backup" }));
+    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
     expect(calls.findLast((c) => c.key === deletion)?.body).toStrictEqual({ confirm: scheduledBackup });
   });
 
@@ -390,7 +404,10 @@ describe("a cluster's backups", () => {
     const deleting = screen.getByRole("row", { name: /^velero-scheduled-\d+ Scheduled, .*Deleting/u });
     expect(deleting).toHaveTextContent("Deleting");
     expect(deleting).toHaveTextContent("Not deleted: the target refused.");
-    expect(within(deleting).getByRole("button", { name: `Delete ${scheduledBackup}` })).toBeDisabled();
+    expect(within(deleting).getByRole("button", { name: `Delete ${scheduledBackup}` })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
 
     const restore = screen.getByRole("row", { name: /^velero-scheduled-20261021013000 shop/u });
     expect(restore).toHaveTextContent("shop; without volume data");
@@ -437,14 +454,14 @@ describe("a cluster's backups", () => {
     expect(data).toHaveAccessibleDescription(/cannot read this backup's volume data/u);
 
     // Without the data the pods stay out, which the server would refuse to restore.
-    await user.click(within(dialog).getByText("Kinds of resources"));
-    await user.type(within(dialog).getByLabelText("Only these kinds"), "deployments pods");
+    await user.click(within(dialog).getByText("Limit by type"));
+    const only = within(dialog).getByRole("group", { name: "Only these types" });
+    await user.click(within(only).getByLabelText("deployments"));
+    expect(within(only).getByLabelText("deployments")).toBeChecked();
+    await user.click(within(only).getByLabelText("deployments"));
+    await user.type(within(dialog).getByLabelText("Skip namespaces"), "logs");
     await user.click(within(dialog).getByRole("button", { name: "Restore" }));
-    expect(within(dialog).getByText("Without the volumes' data, the pods stay out.")).toBeInTheDocument();
-    await user.clear(within(dialog).getByLabelText("Only these kinds"));
-    await user.type(within(dialog).getByLabelText("Leave out"), "logs");
-    await user.click(within(dialog).getByRole("button", { name: "Restore" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
     expect(calls.findLast((c) => c.key === "POST /api/clusters/clusters/dr/restores")?.body).toStrictEqual({
       backup: scheduledBackup,
       excludedNamespaces: ["logs"],
@@ -497,5 +514,16 @@ describe("a restore's choices", () => {
         volumeData: true,
       }),
     ).toBe("Every namespace but logs; only deployments; without secrets");
+  });
+});
+
+describe("a daily backup's time", () => {
+  it("is read from a cron line that runs once a day", () => {
+    expect(dailyTime("0 2 * * *")).toBe("02:00");
+    expect(dailyTime("30 14 * * *")).toBe("14:30");
+    expect(dailyTime("0 */12 * * *")).toBeUndefined();
+    expect(dailyTime("0 2 * * 0")).toBeUndefined();
+    expect(dailyTime("61 2 * * *")).toBeUndefined();
+    expect(dailyTime("0 24 * * *")).toBeUndefined();
   });
 });

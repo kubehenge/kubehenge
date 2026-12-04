@@ -232,7 +232,7 @@ func TestHealthQuietPrintsNothing(t *testing.T) { //nolint:paralleltest // stand
 }
 
 func TestHealthJSONPrintsOneObject(t *testing.T) { //nolint:paralleltest // stands in for the machine's terminal
-	got := runHealth(t, false, answerAfter(1), nil, "--json", "--wait", "10s", "--settle", "2s")
+	got := runHealth(t, false, answerAfter(1), nil, "-o", "json", "--wait", "10s", "--settle", "2s")
 	if got.err != nil {
 		t.Fatal(got.err)
 	}
@@ -244,12 +244,25 @@ func TestHealthJSONPrintsOneObject(t *testing.T) { //nolint:paralleltest // stan
 		t.Errorf("verdict %+v, want %+v", v, want)
 	}
 
-	got = runHealth(t, false, func(int) int { return http.StatusBadGateway }, nil, "--json", "--wait", "4s", "--settle", "2s")
+	got = runHealth(t, false, func(int) int { return http.StatusBadGateway }, nil, "-o", "json", "--wait", "4s", "--settle", "2s")
 	v = healthVerdict{}
 	if err := json.Unmarshal([]byte(got.stdout), &v); err != nil || got.err == nil {
 		t.Fatalf("failure: stdout %q, err %v", got.stdout, got.err)
 	}
 	if v.Healthy || !strings.Contains(v.Error, "did not answer within 4s") || !strings.Contains(v.Next, "journalctl") {
 		t.Errorf("failed verdict %+v", v)
+	}
+}
+
+func TestHealthOffTheApplianceSaysWhere(t *testing.T) {
+	t.Parallel()
+	o := &applianceOptions{}
+	cmd := o.healthCommand()
+	cmd.SilenceErrors, cmd.SilenceUsage = true, true
+	cmd.SetContext(t.Context())
+	cmd.SetArgs([]string{"--cert", filepath.Join(t.TempDir(), "none.crt")})
+	err := cmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "run this in the appliance") {
+		t.Errorf("err = %v", err)
 	}
 }

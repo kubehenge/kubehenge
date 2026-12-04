@@ -3,10 +3,34 @@
 # keeping each only once Kubernetes' release signature for the digest pulled checks out, and has
 # containerd run kubeadm's pause image rather than pulling its own by tag on a node's first pod:
 #
-#   kubehenge-images <Kubernetes version>
+#   kubehenge-images <Kubernetes version> [medium]
+#
+# With `medium` the images are the bake's medium's instead, which its runner downloaded and checked
+# against the digests of the release's registry. This only imports them into containerd, and refuses
+# a node whose kubeadm wants an image the medium lacks, as a pull would find out on the first boot.
 set -eu
 
 version=$1
+if [ "${2:-}" = medium ]; then
+    medium=/run/medium
+    mkdir -p "${medium}"
+    mountpoint -q "${medium}" || mount -o ro,context=system_u:object_r:container_file_t:s0 -L kubemedium "${medium}"
+    trap 'umount "${medium}"' EXIT
+    for archive in "${medium}"/images/*.tar; do
+        ctr --namespace k8s.io images import "${archive}" > /dev/null
+    done
+    images=$(kubeadm config images list --kubernetes-version "${version}")
+    for image in ${images}; do
+        crictl inspecti "${image}" > /dev/null || {
+            echo "kubehenge-images: the medium holds no ${image}" >&2
+            exit 1
+        }
+    done
+    pause=$(printf '%s\n' "${images}" | grep -m 1 /pause:)
+    sed -i "s#registry.k8s.io/pause:[^\"']*#${pause}#" /etc/containerd/config.toml
+    systemctl restart containerd
+    exit 0
+fi
 # Not v3.1.6: it verifies only signatures of cosign's own predicate type, so it refuses the ones
 # Kubernetes' release signs its images with.
 # renovate: datasource=github-release-attachments depName=sigstore/cosign
@@ -49,7 +73,9 @@ images=$(kubeadm config images list --kubernetes-version "${version}")
 for image in ${images}; do
     crictl pull "${image}" > /dev/null
     pulled=$(crictl inspecti --output go-template --template '{{range .status.repoDigests}}{{println .}}{{end}}' "${image}" | grep -m 1 -F "${image%:*}@sha256:")
-    HOME="${work}" "${work}/cosign" verify --trusted-root "${trusted_root}" --certificate-identity krel-trust@k8s-releng-prod.iam.gserviceaccount.com \
+    # The release's signature is the image's .sig tag. cosign reads only the OCI referrers once it
+    # finds one, and newer images carry a verification summary there, signed by another account.
+    HOME="${work}" "${work}/cosign" verify --new-bundle-format=false --trusted-root "${trusted_root}" --certificate-identity krel-trust@k8s-releng-prod.iam.gserviceaccount.com \
         --certificate-oidc-issuer https://accounts.google.com "${pulled}" > /dev/null || {
         crictl rmi "${image}" > /dev/null
         echo "kubehenge-images: ${pulled} has no signature of Kubernetes' release" >&2

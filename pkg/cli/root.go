@@ -3,6 +3,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -12,6 +13,7 @@ import (
 	"sync"
 	"text/tabwriter"
 
+	"github.com/go-logr/logr"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
@@ -27,6 +29,11 @@ func NewRoot() *cobra.Command {
 		Short: "Kubernetes for Proxmox VE",
 		Long: `Kubernetes for Proxmox VE: create, scale, upgrade and delete clusters from a web interface or this command.
 
+Sign-ins: "cluster", "appliance", "diagnose", "template" and "release" use that sign-in, so one
+"kubehenge login" covers every command the web interface offers. If you are not signed in, "template" takes
+a Proxmox VE API token and "release" and "template delete" take KUBECONFIG, as on the appliance and
+in automation.
+
 Start here: run "kubehenge install" as root on a Proxmox VE node to install the appliance, then
 "kubehenge login" to sign in to its interface and "kubehenge cluster" to look after clusters.`,
 		Example: `  kubehenge install
@@ -37,13 +44,16 @@ Start here: run "kubehenge install" as root on a Proxmox VE node to install the 
 		SilenceErrors: true,
 	}
 	root.SetVersionTemplate("{{.Version}}\n")
+	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
+		return fmt.Errorf("%w: see \"%s --help\"", err, cmd.CommandPath())
+	})
 	// The token comes only from the environment, so it never shows in process listings.
 	conn.Token = os.Getenv("KUBEHENGE_PROXMOX_TOKEN")
 
 	root.AddGroup(&cobra.Group{ID: startGroup, Title: "Start here:"}, &cobra.Group{ID: manageGroup, Title: "Look after Kubehenge:"})
 	root.AddCommand(newTemplateCommand(&conn), newControllerCommand(&conn), newServeCommand(&conn),
 		newUpdateCommand(), newReleaseCommand(), newWaitCommand(), newManifestsCommand(), newEtcdSnapshotCommand(),
-		newApplianceCommand(), newDiagnoseCommand(), newTokenJobCommand(&conn), newCSIProxyCommand(&conn), newBackupStoreCommand(), newClusterCommand(), newLoginCommand(), newLogoutCommand(), newChartsCommand(), newInstallCommand())
+		newApplianceCommand(), newTokenCommand(), newDiagnoseCommand(), newTokenJobCommand(&conn), newCSIProxyCommand(&conn), newBackupStoreCommand(), newClusterCommand(), newLoginCommand(), newLogoutCommand(), newChartsCommand(), newInstallCommand())
 	hideInternalCommands(root)
 	groupCommands(root)
 	root.AddCommand(newVersionCommand())
@@ -62,12 +72,39 @@ type helpRefusalKey struct{}
 
 // Execute runs root and returns what failed, a --help after an unknown command included.
 func Execute(ctx context.Context, root *cobra.Command) error {
+	// A command that never sets controller-runtime's logger would get its "SetLogger was never
+	// called" notice, with a stack trace, on stderr once the process is 30 seconds old.
+	setControllerLogger(logr.Discard())
 	var refused error
-	err := root.ExecuteContext(context.WithValue(ctx, helpRefusalKey{}, &refused))
+	cmd, err := root.ExecuteContextC(context.WithValue(ctx, helpRefusalKey{}, &refused))
 	if err == nil {
 		err = refused
 	}
-	return err
+	return sayRequiredFlags(cmd, err)
+}
+
+// requiredFlags is cobra's refusal of a command run without the flags it needs.
+var requiredFlags = regexp.MustCompile(`^required flag\(s\) (.+) not set$`)
+
+// sayRequiredFlags words cobra's refusal of missing flags as the commands' own refusals read:
+// "--name is required", then where the help is.
+func sayRequiredFlags(cmd *cobra.Command, err error) error {
+	if err == nil || cmd == nil {
+		return err
+	}
+	m := requiredFlags.FindStringSubmatch(err.Error())
+	if m == nil {
+		return err
+	}
+	var names []string
+	for name := range strings.SplitSeq(m[1], ", ") {
+		names = append(names, "--"+strings.Trim(name, `"`))
+	}
+	verb := "is"
+	if len(names) > 1 {
+		verb = "are"
+	}
+	return fmt.Errorf("%s %s required: see \"%s --help\"", joinList(names, "and"), verb, cmd.CommandPath())
 }
 
 // refuseUnknownCommandsInHelp refuses a word that names none of a group's commands when --help
@@ -102,7 +139,7 @@ func groupCommands(root *cobra.Command) {
 		switch sub.Name() {
 		case "install", "login", "cluster":
 			sub.GroupID = startGroup
-		case "appliance", "template", "serve", "diagnose", "logout", "etcd-snapshot", "release", "charts":
+		case "appliance", tokenCommandName, "template", "serve", "diagnose", "logout", "etcd-snapshot", "release", "charts":
 			sub.GroupID = manageGroup
 		}
 	}
@@ -172,6 +209,32 @@ func plainFlags(f *pflag.FlagSet) string {
 	}
 	_ = w.Flush()
 	return b.String()
+}
+
+// outputValue is the value of --output: json or yaml, checked as the flag is read.
+type outputValue struct{ target *string }
+
+func (v outputValue) String() string {
+	if v.target == nil {
+		return ""
+	}
+	return *v.target
+}
+
+func (v outputValue) Set(s string) error {
+	if s != outputJSON && s != outputYAML {
+		return errors.New("json or yaml")
+	}
+	*v.target = s
+	return nil
+}
+
+func (outputValue) Type() string { return "string" }
+
+// outputFlag adds -o, --output to a command that prints data. The format is json or yaml, and what
+// target holds before the flag is read is the default, empty for the command's table.
+func outputFlag(f *pflag.FlagSet, target *string, usage string) {
+	f.VarP(outputValue{target}, "output", "o", usage)
 }
 
 // flagGap is the spaces between a flag and its description, as pflag puts them.

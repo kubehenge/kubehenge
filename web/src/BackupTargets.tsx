@@ -1,4 +1,4 @@
-import { useState, type JSX } from "react";
+import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 
 import type { BackupTarget } from "./types";
 import { Field, filled, sentence } from "./ui";
@@ -102,18 +102,13 @@ export function targetSummary(t: BackupTarget): string {
   return `${t.name} (${t.bucket}${filled(t.prefix) ? `/${t.prefix}` : ""} at ${where})`;
 }
 
-interface Entry {
-  key: number;
-  target: BackupTarget;
-}
-
-let nextKey = 0;
-const entry = (target: BackupTarget): Entry => ({ key: nextKey++, target });
+const blank = (): BackupTarget => ({ name: "", bucket: "" });
 
 /**
- * BackupTargets edits the list of S3 stores clusters back up to. It starts from initial. Each entry
- * keeps its key while those before it are removed, so its inputs keep their contents and focus. A
- * field shows its problem once it was edited, or every field once the user tried to go on.
+ * BackupTargets edits the list of S3 stores clusters back up to. It starts from initial. The list
+ * holds complete targets only: a new one is typed into a draft that joins the list once nothing in
+ * it would be refused, so an empty or half-typed target never reaches the settings. A field of the
+ * draft shows its problem once it was edited, or every field once the user tried to go on.
  */
 export function BackupTargets({
   initial,
@@ -124,106 +119,157 @@ export function BackupTargets({
   showAll?: boolean;
   onChange: (v: BackupTarget[]) => void;
 }): JSX.Element {
-  const [entries, setEntries] = useState<Entry[]>(() => initial.map((t) => entry(t)));
+  const [targets, setTargets] = useState<BackupTarget[]>(initial);
+  const [draft, setDraft] = useState<BackupTarget>();
   const [edited, setEdited] = useState<ReadonlySet<string>>(new Set());
-  // The target just added, whose first field takes the focus.
-  const [added, setAdded] = useState<number>();
-  const change = (next: Entry[]) => {
-    setEntries(next);
-    onChange(next.map((e) => e.target));
+  const change = (next: BackupTarget[]) => {
+    setTargets(next);
+    onChange(next);
   };
-  const update = (i: number, patch: Partial<BackupTarget>) => {
-    const key = entries[i]?.key;
-    setEdited((s) => new Set([...s, ...Object.keys(patch).map((k) => `${key}.${k}`)]));
-    change(entries.map((e, j) => (j === i ? { ...e, target: { ...e.target, ...patch } } : e)));
+  const update = (patch: Partial<BackupTarget>) => {
+    setEdited((s) => new Set([...s, ...Object.keys(patch)]));
+    setDraft((d) => ({ ...(d ?? blank()), ...patch }));
   };
-  const remove = (i: number) => change(entries.filter((_, j) => j !== i));
-  const value = entries.map((e) => e.target);
-  const problems = fieldProblemsOf(value);
+  const open = (target: BackupTarget) => {
+    setEdited(new Set());
+    setDraft(target);
+  };
+  const found = draft === undefined ? {} : (fieldProblemsOf([...targets, draft])[targets.length] ?? {});
+  const complete = draft !== undefined && Object.keys(found).length === 0;
+  const add = () => {
+    if (draft !== undefined && complete) {
+      change([...targets, draft]);
+      setDraft(undefined);
+    }
+  };
+  // Enter in a field adds the target, not the whole setup's next step.
+  const enter = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      add();
+    }
+  };
+  const nameRef = useRef<HTMLInputElement>(null);
+  const opened = draft !== undefined;
+  useEffect(() => {
+    if (opened) {
+      nameRef.current?.focus();
+    }
+  }, [opened]);
+  const error = (k: TargetField): string | undefined => {
+    const problem = found[k];
+    return problem !== undefined && (showAll || edited.has(k)) ? sentence(problem) : undefined;
+  };
   return (
     <div className="providers">
-      {value.length === 0 && <p className="muted">No backup targets</p>}
-      {entries.map(({ key, target: t }, i) => {
-        const error = (k: TargetField): string | undefined => {
-          const found = problems[i]?.[k];
-          return found !== undefined && (showAll || edited.has(`${key}.${k}`)) ? sentence(found) : undefined;
-        };
-        return (
-          <fieldset key={key} className="group">
-            <legend>Backup target {i + 1}</legend>
-            <Field label="Name" error={error("name")}>
-              {(id) => (
-                <input
-                  id={id}
-                  value={t.name}
-                  ref={(el) => {
-                    if (el && key === added) {
-                      el.focus();
-                      setAdded(undefined);
-                    }
-                  }}
-                  onChange={(e) => update(i, { name: e.target.value.trim() })}
-                />
-              )}
-            </Field>
-            <Field label="Endpoint" hint="An https:// URL, or empty for AWS S3" error={error("endpoint")}>
-              {(id) => (
-                <input
-                  id={id}
-                  value={t.endpoint ?? ""}
-                  onChange={(e) => update(i, { endpoint: e.target.value.trim() })}
-                />
-              )}
-            </Field>
-            <Field label="Bucket" error={error("bucket")}>
-              {(id) => (
-                <input id={id} value={t.bucket} onChange={(e) => update(i, { bucket: e.target.value.trim() })} />
-              )}
-            </Field>
-            <Field label="Region" hint="Empty for us-east-1" error={error("region")}>
-              {(id) => (
-                <input id={id} value={t.region ?? ""} onChange={(e) => update(i, { region: e.target.value.trim() })} />
-              )}
-            </Field>
-            <Field label="Prefix" error={error("prefix")}>
-              {(id) => (
-                <input id={id} value={t.prefix ?? ""} onChange={(e) => update(i, { prefix: e.target.value.trim() })} />
-              )}
-            </Field>
-            <Field label="CA certificate" hint="PEM, for a private CA only" error={error("caCertificate")}>
-              {(id) => (
-                <textarea
-                  id={id}
-                  rows={3}
-                  value={t.caCertificate ?? ""}
-                  onChange={(e) => update(i, { caCertificate: e.target.value })}
-                />
-              )}
-            </Field>
-            <label className="check">
+      {targets.length === 0 && draft === undefined && <p className="muted">No backup targets</p>}
+      {targets.length > 0 && (
+        <ul className="target-list">
+          {targets.map((target, i) => (
+            <li key={target.name}>
+              <span>{targetSummary(target)}</span>
+              <button
+                type="button"
+
+                onClick={() => {
+                  change(targets.filter((_, j) => j !== i));
+                  open(target);
+                }}
+              >
+                Edit {target.name}
+              </button>
+              <button type="button" onClick={() => change(targets.filter((_, j) => j !== i))}>
+                Remove {target.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {draft !== undefined && (
+        <fieldset className="group">
+          <legend>New backup target</legend>
+          <Field label="Name" error={error("name")}>
+            {(id) => (
               <input
-                type="checkbox"
-                checked={t.noChecksums !== true}
-                onChange={(e) => update(i, { noChecksums: !e.target.checked })}
-              />{" "}
-              Send checksums
-            </label>
-            <p className="hint">Switch off if the store refuses checksums.</p>
-            <button type="button" onClick={() => remove(i)}>
-              Remove target {i + 1}
+                id={id}
+                ref={nameRef}
+                onKeyDown={enter}
+                value={draft.name}
+                onChange={(e) => update({ name: e.target.value.trim() })}
+              />
+            )}
+          </Field>
+          <Field label="Endpoint" hint="An https:// URL, or empty for AWS S3" error={error("endpoint")}>
+            {(id) => (
+              <input
+                id={id}
+                onKeyDown={enter}
+                value={draft.endpoint ?? ""}
+                onChange={(e) => update({ endpoint: e.target.value.trim() })}
+              />
+            )}
+          </Field>
+          <Field label="Bucket" error={error("bucket")}>
+            {(id) => (
+              <input
+                id={id}
+                onKeyDown={enter}
+                value={draft.bucket}
+                onChange={(e) => update({ bucket: e.target.value.trim() })}
+              />
+            )}
+          </Field>
+          <Field label="Region" hint="Empty for us-east-1" error={error("region")}>
+            {(id) => (
+              <input
+                id={id}
+                onKeyDown={enter}
+                value={draft.region ?? ""}
+                onChange={(e) => update({ region: e.target.value.trim() })}
+              />
+            )}
+          </Field>
+          <Field label="Prefix" error={error("prefix")}>
+            {(id) => (
+              <input
+                id={id}
+                onKeyDown={enter}
+                value={draft.prefix ?? ""}
+                onChange={(e) => update({ prefix: e.target.value.trim() })}
+              />
+            )}
+          </Field>
+          <Field label="CA certificate" hint="PEM, for a private CA only" error={error("caCertificate")}>
+            {(id) => (
+              <textarea
+                id={id}
+                rows={3}
+                value={draft.caCertificate ?? ""}
+                onChange={(e) => update({ caCertificate: e.target.value })}
+              />
+            )}
+          </Field>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={draft.noChecksums !== true}
+              onChange={(e) => update({ noChecksums: !e.target.checked })}
+            />{" "}
+            Send checksums
+          </label>
+          <p className="hint">Switch off if the store refuses checksums.</p>
+          <div className="row-actions">
+            <button type="button" disabled={!complete} onClick={add}>
+              Add target
             </button>
-          </fieldset>
-        );
-      })}
-      {value.length < maxTargets && (
-        <button
-          type="button"
-          onClick={() => {
-            const fresh = entry({ name: "", bucket: "" });
-            setAdded(fresh.key);
-            change([...entries, fresh]);
-          }}
-        >
+            <button type="button" onClick={() => setDraft(undefined)}>
+              Discard
+            </button>
+          </div>
+        </fieldset>
+      )}
+      {draft === undefined && targets.length < maxTargets && (
+        <button type="button" onClick={() => open(blank())}>
           Add backup target
         </button>
       )}

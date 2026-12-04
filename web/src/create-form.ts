@@ -105,6 +105,7 @@ import {
   isVLAN,
   list,
   maxMTU,
+  hostnameProblem,
   maxQueues,
   minMTU,
   networkOf,
@@ -212,6 +213,8 @@ const defaultMachine: Machine = { cores: 2, memoryMiB: 4096, diskGiB: 30 };
 // counts it in.
 export const minMemoryMiB = 1024;
 export const memoryStepMiB = 8;
+// The most the class lets one machine have, as the chart's schema holds them.
+export const maxMachine: Machine = { cores: 512, memoryMiB: 4_194_304, diskGiB: 131_072 };
 
 const mibPerGiB = 1024;
 const places = 10;
@@ -234,6 +237,12 @@ export interface Form {
   from: string;
   /** Empty while the interface creates clusters in one namespace only. */
   namespace: string;
+  /** Whether namespace is a new one to make, typed in, rather than one the interface manages. */
+  newNamespace: boolean;
+  /** The new namespace's name as last typed, which the form keeps while another namespace is chosen. */
+  typedNamespace: string;
+  /** Why the server refuses the new namespace's name, from its check. Empty while none is known. */
+  namespaceRefusal: string;
   name: string;
   /** The names of the clusters in the form's namespace, which a new name may not repeat. */
   taken: string[];
@@ -305,6 +314,8 @@ export interface Form {
   pods: string;
   services: string;
   storage: string;
+  /** StorageClasses beside the default one, each a name and a storage. */
+  storageClasses: StorageClassRow[];
   place: Place;
   /** Minutes machines of an away host wait before replacement, as text. */
   hostOutageGrace: string;
@@ -390,6 +401,33 @@ export const versionExamples: Record<string, string> = {
 };
 
 export { hasManagementProxy } from "./EgressProxy";
+
+/** One of a cluster's StorageClasses beside the default one. */
+export interface StorageClassRow {
+  name: string;
+  storage: string;
+}
+
+/** storageClassesVariable lists the StorageClasses beside the default one. */
+export const storageClassesVariable = "storageClasses";
+
+/** storageClassProblem says what is wrong with the extra StorageClasses, or gives undefined. */
+export function storageClassProblem(rows: StorageClassRow[]): string | undefined {
+  const names = new Set(["proxmox"]);
+  for (const row of rows) {
+    if (!/^[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?$/u.test(row.name)) {
+      return "Name each class in lowercase letters, digits and dashes";
+    }
+    if (names.has(row.name)) {
+      return `Name ${row.name} is taken. Choose another`;
+    }
+    names.add(row.name);
+    if (row.storage === "") {
+      return "Choose a storage for each class";
+    }
+  }
+  return undefined;
+}
 
 // nodeNamePrefixVariable names the cluster's VMs and nodes in place of its name.
 export const nodeNamePrefixVariable = "nodeNamePrefix";
@@ -845,7 +883,10 @@ export const snapshotsWait = (f: Form, c: ClusterClass | undefined): boolean =>
   etcdToTarget(f, c) && f.noSharedKey && !keyTyped(f);
 
 /** snapshotsWaitText is what the snapshot step and Confirm say of snapshots that wait for a key. */
-export const snapshotsWaitText = (): string => "Snapshots do not run until a key is set";
+export const snapshotsWaitText = (): string => keyWaitText;
+
+/** keyWaitText is the one wording for what waits on the storage access key, wherever it shows. */
+export const keyWaitText = "Needs a storage access key";
 
 /**
  * withBackupChoices takes the first backup target a class offers until another is chosen, the backups'
@@ -1041,6 +1082,9 @@ export function withSiteDefaults(f: Form, c: ClusterClass | undefined, kept: (k:
 export const newForm = (): Form => ({
   from: "",
   namespace: "",
+  newNamespace: false,
+  typedNamespace: "",
+  namespaceRefusal: "",
   taken: [],
   name: "",
   className: "",
@@ -1089,6 +1133,7 @@ export const newForm = (): Form => ({
   pods: "",
   services: "",
   storage: "",
+  storageClasses: [],
   place: anyNode,
   hostOutageGrace: defaultGrace,
   vmIDRange: "",
@@ -1147,7 +1192,51 @@ export const namespaceOf = (f: Form, namespaces: string[]): string => f.namespac
  * namespace only, so the peers chosen in the one it was in are dropped.
  */
 export function withNamespace(f: Form, namespace: string, current = f.namespace): Form {
-  return { ...f, namespace, meshPeers: namespace === current ? f.meshPeers : [] };
+  return {
+    ...f,
+    namespace,
+    newNamespace: false,
+    typedNamespace: f.newNamespace ? f.namespace : f.typedNamespace,
+    meshPeers: namespace === current && !f.newNamespace ? f.meshPeers : [],
+  };
+}
+
+/** newNamespaceChoice is the namespace control's choice of a new namespace. No namespace name holds a "+". */
+export const newNamespaceChoice = "+new";
+
+/** maxNamespaceName is the longest name a namespace has. */
+export const maxNamespaceName = 63;
+
+/** chosenNamespace is the namespace the request names: one typed in, or one chosen where there is a choice. */
+export function chosenNamespace(f: Form, namespaces: string[]): string {
+  if (f.newNamespace) {
+    return f.namespace;
+  }
+  return namespaces.length > 1 ? namespaceOf(f, namespaces) : "";
+}
+
+/** withNewNamespace has the cluster go to a new namespace, whose name is typed in. */
+export const withNewNamespace = (f: Form): Form => ({
+  ...f,
+  namespace: f.typedNamespace,
+  newNamespace: true,
+  meshPeers: [],
+});
+
+// reservedNamespace is a name the interface refuses for a namespace, as the server does.
+const reservedNamespace = /^(?:default|cert-manager|kube-.*|.*-system)$/u;
+
+/** namespaceProblem says what is wrong with the name of a new namespace, if anything. */
+export function namespaceProblem(name: string): string | undefined {
+  if (name === "") {
+    return "Enter a name";
+  }
+  if (!/^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$/u.test(name)) {
+    return "Lowercase letters, digits and dashes, at most 63";
+  }
+  return reservedNamespace.test(name)
+    ? `${name} is reserved. Avoid default, cert-manager, kube-* and *-system.`
+    : undefined;
 }
 
 /** chosenNodeOS is the node OS a form's nodes run: the one chosen, else the class's default. None for Talos. */
@@ -1485,6 +1574,9 @@ function proxmoxVariables(form: Form, defined: ReadonlySet<string>): Record<stri
   if (form.nodeNamePrefix !== "") {
     variables[nodeNamePrefixVariable] = form.nodeNamePrefix;
   }
+  if (defined.has(storageClassesVariable) && form.storageClasses.length > 0) {
+    variables[storageClassesVariable] = form.storageClasses;
+  }
   const nodes = allowedNodes(form.place);
   if (nodes !== undefined) {
     variables["allowedNodes"] = nodes;
@@ -1708,13 +1800,84 @@ function proxmoxRows(form: Form, defined: ReadonlySet<string>, offered: SummaryO
   return rows;
 }
 
+/** alwaysShown are the rows of the summary that Confirm shows whether or not they differ from the defaults. */
+const alwaysShown = new Set([
+  "Namespace",
+  "Name",
+  "Distribution",
+  "Kubernetes version",
+  "Control-plane nodes",
+  "Workers",
+  "API address",
+]);
+
+/**
+ * changedRows splits the summary's rows into those Confirm shows first, that differ from the
+ * defaults' or are always shown, and the rest, which the defaults gave.
+ */
+export function changedRows(
+  rows: [string, string][],
+  defaults: [string, string][],
+): { changed: [string, string][]; rest: [string, string][] } {
+  const was = new Map(defaults);
+  const changed: [string, string][] = [];
+  const rest: [string, string][] = [];
+  for (const row of rows) {
+    const [label, value] = row;
+    const shown = alwaysShown.has(label) || label.startsWith("Node addresses") || was.get(label) !== value;
+    (shown ? changed : rest).push(row);
+  }
+  return { changed, rest };
+}
+
+// stepOfLabel is the step a summary row's setting is set on, for the labels that do not belong to the
+// step before them in the summary's order.
+const stepOfLabel = new Map<string, Step>(
+  (
+    [
+      ["Network", ["Bridge", "MTU", "Multiqueue", "Firewall", "Address families", "API address", "DNS servers"]],
+      ["Network", ["Search domains", "Time servers", "Load balancer", "BGP password", "Pod range", "Service range"]],
+      ["Network", ["Pod network", "Registry mirrors", "Trusted CAs", "Release mirror"]],
+      ["Machines", ["Storage", "Placement", "Wait for node", "Proxmox VE HA", "CSI plugin", "Volume snapshots"]],
+      ["Machines", ["HA rule labels", "VM ID range", "Control-plane machines", "Worker machines", "etcd"]],
+      ["Machines", ["Worker labels and taints", "Node customisation"]],
+      ["Add-ons", ["Headlamp", "Monitoring", "Logs", "Istio", "Cluster Mesh", "Rancher", "Backups", "etcd snapshots"]],
+      ["Add-ons", ["Certificates", "GitOps"]],
+      ["Policies", ["CIS hardening", "Pod security", "Egress proxy", "Namespace labels", "Automatic upgrades"]],
+      ["Policies", ["Identity providers"]],
+    ] as [Step, string[]][]
+  ).flatMap(([step, labels]) => labels.map((l): [string, Step] => [l, step])),
+);
+
+/**
+ * rowsByStep groups summary rows under the step that sets them, in the order of the steps. A row
+ * whose label no step claims, such as a credential, goes with the row before it.
+ */
+export function rowsByStep(rows: [string, string][]): { step: Step; rows: [string, string][] }[] {
+  const groups = new Map<Step, [string, string][]>();
+  let step: Step = "General";
+  for (const row of rows) {
+    const [label] = row;
+    step =
+      stepOfLabel.get(label) ??
+      (label.startsWith("Node addresses") || label.startsWith("Prefix length") ? "Network" : step);
+    groups.set(step, [...(groups.get(step) ?? []), row]);
+  }
+  return steps.flatMap((s) => {
+    const found = groups.get(s);
+    return found === undefined ? [] : [{ step: s, rows: found }];
+  });
+}
+
 // summary is what the Confirm step shows: each setting by its name, as the user chose it. Proxmox
 // VE HA, the CSI plugin's release and the HA rule labels only where they can be chosen.
 export function summary(form: Form, c: ClusterClass, offered: SummaryOffered = {}): [string, string][] {
   const defined = new Set(c.variables.map((v) => v.name));
   const shownFamilies = familiesOf(form.families).length;
   const rows: [string, string][] = [
-    ...(form.namespace ? [["Namespace", form.namespace] as [string, string]] : []),
+    ...(form.namespace
+      ? [["Namespace", form.newNamespace ? `${form.namespace} (new)` : form.namespace] as [string, string]]
+      : []),
     ["Name", form.name],
     ...releaseRows(form, c, defined),
     ["Control-plane nodes", String(form.controlPlaneReplicas)],
@@ -1895,6 +2058,7 @@ export const rancherMinimumCores = 4;
 // FieldKey names a field of the wizard a problem belongs to.
 export type FieldKey =
   | "name"
+  | "namespace"
   | "class"
   | "nodeOS"
   | "version"
@@ -1929,6 +2093,7 @@ export type FieldKey =
   | "pods"
   | "services"
   | "storage"
+  | "storageClasses"
   | "datastoreAllocate"
   | "volumeSnapshots"
   | "placement"
@@ -1942,6 +2107,7 @@ export type FieldKey =
   | "cni"
   | "rancherHostname"
   | "headlampHostname"
+  | "grafanaHostname"
   | "logs"
   | "backupTarget"
   | "backupSchedule"
@@ -1963,15 +2129,15 @@ export type FieldKey =
 
 type Problems = Partial<Record<FieldKey, string>>;
 
-const maxName = 40;
+export const maxClusterName = 40;
 
 // nameProblem names the first rule a cluster name breaks, so the message says what to change.
 function nameProblem(name: string): string | undefined {
   if (name === "") {
     return "Enter a name";
   }
-  if (name.length > maxName) {
-    return `Name must be ${maxName} characters or fewer`;
+  if (name.length > maxClusterName) {
+    return `Name must be ${maxClusterName} characters or fewer`;
   }
   if (!/^[-a-z0-9]+$/u.test(name)) {
     return "Use only lowercase letters, digits and dashes";
@@ -1987,8 +2153,15 @@ function nameProblem(name: string): string | undefined {
 const nameTaken = (form: Form): string | undefined =>
   form.taken.includes(form.name) ? `${form.name} is in use. Enter another name.` : undefined;
 
+function newNamespaceProblems(form: Form): Problems {
+  const problem = form.newNamespace
+    ? (namespaceProblem(form.namespace) ?? (form.namespaceRefusal === "" ? undefined : form.namespaceRefusal))
+    : undefined;
+  return problem === undefined ? {} : { namespace: problem };
+}
+
 function generalProblems(form: Form, c: ClusterClass | undefined): Problems {
-  const p: Problems = {};
+  const p: Problems = newNamespaceProblems(form);
   const name = nameProblem(form.name) ?? nameTaken(form);
   if (name !== undefined) {
     p.name = name;
@@ -2323,6 +2496,9 @@ function machineProblem(
   if (!whole(m.cores, min.cores)) {
     return `A whole number of cores, at least ${min.cores}${why(min.cores > plain.cores)}`;
   }
+  if (m.cores > maxMachine.cores) {
+    return `At most ${maxMachine.cores} cores`;
+  }
   if (
     form.rancherInstall &&
     m.cores < rancherMinimumCores &&
@@ -2333,13 +2509,23 @@ function machineProblem(
   if (!whole(m.memoryMiB, min.memoryMiB) || m.memoryMiB % memoryStepMiB !== 0) {
     return `At least ${gibText(min.memoryMiB)} of memory${why(min.memoryMiB > plain.memoryMiB)}`;
   }
-  return whole(m.diskGiB, min.diskGiB) ? undefined : `A whole number of GiB of disk, at least ${min.diskGiB}`;
+  if (m.memoryMiB > maxMachine.memoryMiB) {
+    return `At most ${gibText(maxMachine.memoryMiB)} of memory`;
+  }
+  if (!whole(m.diskGiB, min.diskGiB)) {
+    return `A whole number of GiB of disk, at least ${min.diskGiB}`;
+  }
+  return m.diskGiB > maxMachine.diskGiB ? `At most ${maxMachine.diskGiB} GiB of disk` : undefined;
 }
 
 function machineProblems(form: Form, c: ClusterClass | undefined): Problems {
   const p: Problems = {};
   if (!form.storage) {
     p.storage = "Choose a storage";
+  }
+  const classes = storageClassProblem(form.storageClasses);
+  if (classes !== undefined) {
+    p.storageClasses = classes;
   }
   const placement = variable(c, "allowedNodes") ? placeProblem(form.place) : undefined;
   if (placement !== undefined) {
@@ -2393,8 +2579,20 @@ export function addonRoomProblem(form: Form, c: ClusterClass | undefined): strin
 // complete.
 function addOnProblems(form: Form, c: ClusterClass | undefined): Problems {
   const p: Problems = {};
-  if (form.rancherInstall && !form.rancherHostname) {
-    p.rancherHostname = "Enter a host name";
+  if (form.rancherInstall) {
+    const rancher = form.rancherHostname ? hostnameProblem(form.rancherHostname) : "Enter a host name";
+    if (rancher !== undefined) {
+      p.rancherHostname = rancher;
+    }
+  }
+  for (const [on, key, name] of [
+    [form.headlamp, "headlampHostname", form.headlampHostname],
+    [form.monitoring, "grafanaHostname", form.grafanaHostname],
+  ] as const) {
+    const found = on ? hostnameProblem(name) : undefined;
+    if (found !== undefined) {
+      p[key] = found;
+    }
   }
   const logs = logsChosen(form) ? logsProblem(form.logs) : undefined;
   if (logs !== undefined) {
