@@ -368,6 +368,8 @@ vm_cpuunits() {
     fi
     [ -f "${work}/cpuunits" ] || return 0
     while read -r pm_node pm_vmid before; do
+        # shellcheck disable=SC2310 # the scale-down may remove this worker, not the new one.
+        pve_get "nodes/${pm_node}/qemu/${pm_vmid}/config" > /dev/null 2>&1 || continue
         if [ -n "${before}" ]; then
             pve -X PUT -d "cpuunits=${before}" "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${pm_node}/qemu/${pm_vmid}/config" > /dev/null
         else
