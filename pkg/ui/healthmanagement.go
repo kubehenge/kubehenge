@@ -563,12 +563,19 @@ func machinesComingAndGoing(m *managementRead, now time.Time) comingAndGoing {
 		if machineRole(mc) != controlPlaneRole {
 			continue
 		}
+		// Joining as machineAttention words it: no node yet, or not ready for less than settling.
+		ready := meta.FindStatusCondition(mc.Status.Conditions, clusterv1.MachineReadyCondition)
+		since := mc.CreationTimestamp.Time
+		if ready != nil {
+			since = ready.LastTransitionTime.Time
+		}
 		switch {
 		case !mc.DeletionTimestamp.IsZero() || mc.Status.Phase == string(clusterv1.MachinePhaseDeleting):
 			out.draining = append(out.draining, mc.Name)
-		case mc.Status.NodeRef.Name == "" && now.Sub(mc.CreationTimestamp.Time) < settling:
+		case ready != nil && ready.Status == metav1.ConditionTrue:
+		case mc.Status.NodeRef.Name == "" || now.Sub(since) < settling:
 			out.joining = append(out.joining, mc.Name)
-		case !meta.IsStatusConditionTrue(mc.Status.Conditions, clusterv1.MachineReadyCondition):
+		default:
 			out.othersReady = false
 		}
 	}

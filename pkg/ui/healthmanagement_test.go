@@ -119,6 +119,16 @@ func TestControlPlaneFalseBecauseAMachineIsLeavingIsProgress(t *testing.T) {
 	if got := whatsOf(controlPlaneItems(t, []clusterv1.Machine{rolloutMachine("a", metav1.ConditionTrue), joining}, etcd)); len(got) != 0 {
 		t.Errorf("a machine joining gives %q, want nothing", got)
 	}
+	// A new machine with its node, not ready yet, is still joining until settling has passed.
+	joined := rolloutMachine("c", metav1.ConditionFalse)
+	joined.Status.Conditions[0].LastTransitionTime = metav1.NewTime(rolloutNow.Add(-time.Minute))
+	if got := whatsOf(controlPlaneItems(t, []clusterv1.Machine{rolloutMachine("a", metav1.ConditionTrue), deletedMachine("b", metav1.ConditionTrue), joined}, etcd)); len(got) != 0 {
+		t.Errorf("a machine with its node joining gives %q, want nothing", got)
+	}
+	joined.Status.Conditions[0].LastTransitionTime = metav1.NewTime(rolloutNow.Add(-10 * time.Minute))
+	if got := whatsOf(controlPlaneItems(t, []clusterv1.Machine{rolloutMachine("a", metav1.ConditionTrue), deletedMachine("b", metav1.ConditionTrue), joined}, etcd)); len(got) != 1 {
+		t.Errorf("a machine not ready for 10 minutes gives %q, want the warning", got)
+	}
 	if got := whatsOf(controlPlaneItems(t, []clusterv1.Machine{rolloutMachine("a", metav1.ConditionTrue)}, etcd)); len(got) != 1 {
 		t.Errorf("no machine coming or going gives %q, want the warning", got)
 	}
@@ -190,7 +200,7 @@ func TestMemoryBarSource(t *testing.T) {
 	const gib = int64(1) << 30
 	vm := &vmView{Status: "running", Memory: 8 * gib * 95 / 100, MaxMem: 8 * gib}
 	used := nodeMemoryUsed([]byte(`{"items":[{"metadata":{"name":"a"},"usage":{"cpu":"90m","memory":"2Gi"}}]}`))
-	node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "a"}}
+	node := &corev1.Node{Name: "a"}
 	node.Status.Capacity = corev1.ResourceList{corev1.ResourceMemory: *resource.NewQuantity(8*gib, resource.BinarySI)}
 
 	var joined nodeView
