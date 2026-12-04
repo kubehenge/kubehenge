@@ -681,6 +681,29 @@ func TestVMFirewallJudgesNoVMMidClone(t *testing.T) {
 	}
 }
 
+// The warning names the Machine the user sees, not the ProxmoxMachine behind it.
+func TestVMFirewallWarningNamesTheMachine(t *testing.T) {
+	t.Parallel()
+	fx := newFWFixture(t)
+	if err := fx.kube.Create(t.Context(), &clusterv1.Machine{Namespace: "team-a", Name: "web-control-plane-abcde-fghij"}); err != nil {
+		t.Fatal(err)
+	}
+	pm := proxmoxMachineObject()
+	if err := fx.kube.Get(t.Context(), client.ObjectKey{Namespace: "team-a", Name: "web-cp-x7k2p"}, pm); err != nil {
+		t.Fatal(err)
+	}
+	pm.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: clusterv1.GroupVersion.String(), Kind: "Machine", Name: "web-control-plane-abcde-fghij", UID: "m2"}})
+	if err := fx.kube.Update(t.Context(), pm); err != nil {
+		t.Fatal(err)
+	}
+	fx.vm().guest.Name = "someone-elses"
+	fx.mustRun()
+	got := fx.recorded()
+	if len(got) != 1 || !strings.HasPrefix(got[0], "Warning "+FirewallNotWrittenCondition+" Machine web-control-plane-abcde-fghij: ") {
+		t.Errorf("events %q, want one warning naming the Machine", got)
+	}
+}
+
 // A VM ID that another pool or a VM of another name holds now is never written. The machine says
 // so at once, with one warning for the cause, and the condition goes when the VM is the machine's.
 func TestVMFirewallNeverWritesAnotherVM(t *testing.T) {
