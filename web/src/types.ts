@@ -336,6 +336,13 @@ export interface HealthVM {
   load?: (number | null)[];
 }
 
+/** A node's memory in use and where the figure comes from. */
+export interface MemoryUse {
+  used: number;
+  max: number;
+  source: string;
+}
+
 export interface HealthNode {
   name: string;
   machine?: string;
@@ -343,6 +350,7 @@ export interface HealthNode {
   pool?: string;
   /** Whether the node was read inside the cluster. The fields up to pods need it. */
   joined: boolean;
+  memoryUse?: MemoryUse;
   ready: boolean;
   /** Not ready for longer than starting or rebooting takes: a fault, not work under way. */
   down?: boolean;

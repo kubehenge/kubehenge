@@ -156,12 +156,38 @@ type nodeView struct {
 	Pods          int          `json:"pods"`
 	// VM is the node's VM as the user sees it in Proxmox VE.
 	VM *vmView `json:"vm,omitempty"`
+	// MemoryUse is the memory in use, from the cluster's metrics where it has them and from the VM
+	// where not, since the guest's page cache makes the VM's figure read full.
+	MemoryUse *memoryUse `json:"memoryUse,omitempty"`
 
 	vmName string
 	// Leaving tells its machine is being deleted, so its going down and cordon are expected.
 	Leaving bool `json:"leaving,omitempty"`
 	// folded tells a rollout's own item already says it is leaving.
 	folded bool
+}
+
+type memoryUse struct {
+	Used   int64  `json:"used"`
+	Max    int64  `json:"max"`
+	Source string `json:"source"`
+}
+
+const (
+	memoryFromCluster = "Kubernetes metrics"
+	memoryFromVM      = "Proxmox VE"
+)
+
+// memoryOf chooses the figure a node's memory bar shows: the cluster's when it has one, else the
+// running VM's.
+func memoryOf(cluster *memoryUse, vm *vmView) *memoryUse {
+	switch {
+	case cluster != nil:
+		return cluster
+	case vm != nil && vm.Status == "running" && vm.MaxMem > 0:
+		return &memoryUse{Used: vm.Memory, Max: vm.MaxMem, Source: memoryFromVM}
+	}
+	return nil
 }
 
 // resourceUse is what the pods on a node ask for of what it offers them: millicores of CPU, bytes
@@ -443,6 +469,7 @@ func (s *Server) addVMs(ctx context.Context, u user, c *clusterv1.Cluster, poolP
 		m := &found
 		vm := &vmView{ID: m.VMID, Node: m.Node, Status: m.Status, CPU: m.CPU, Cores: m.Cores, Memory: m.Memory, MaxMem: m.MaxMem, Uptime: m.Uptime}
 		nodes[i].VM = vm
+		nodes[i].MemoryUse = memoryOf(nodes[i].MemoryUse, vm)
 		if m.Status != "running" {
 			continue
 		}

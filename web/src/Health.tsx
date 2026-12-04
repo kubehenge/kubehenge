@@ -639,14 +639,15 @@ function CPUCell({ node: n, vm }: { node: HealthNode; vm: HealthVM | undefined }
   );
 }
 
-function MemoryCell({ node: n, vm }: { node: HealthNode; vm: HealthVM | undefined }): JSX.Element {
+function MemoryCell({ node: n }: { node: HealthNode }): JSX.Element {
+  const use = n.memoryUse;
   return (
     <td data-label="Memory">
-      {vm !== undefined && vm.status === "running" && vm.maxMemory > 0 && (
-        <div className="use">
-          <meter className="bar" min={0} max={vm.maxMemory} value={vm.memory} aria-label={`${n.name}'s memory use`} />
+      {use !== undefined && (
+        <div className="use" title={`From ${use.source}`}>
+          <meter className="bar" min={0} max={use.max} value={use.used} aria-label={`${n.name}'s memory use`} />
           <span className="use-figure">
-            {bytes(vm.memory)} of {bytes(vm.maxMemory)}
+            {bytes(use.used)} of {bytes(use.max)}
           </span>
         </div>
       )}
@@ -752,7 +753,7 @@ function NodeRow({
         ))}
       </td>
       <CPUCell node={n} vm={vm} />
-      <MemoryCell node={n} vm={vm} />
+      <MemoryCell node={n} />
       <td data-label="Pods" className="nowrap">
         {n.joined ? n.pods : ""}
       </td>

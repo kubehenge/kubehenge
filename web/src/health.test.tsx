@@ -85,6 +85,7 @@ const degraded: ClusterHealth = {
         cpu: { requested: 950, allocatable: 2000 },
         memory: { requested: 1_073_741_824, allocatable: 4_294_967_296 },
         pods: 14,
+        memoryUse: { used: 2_147_483_648, max: 4_294_967_296, source: "Proxmox VE" },
         vm: {
           id: 101,
           node: "pve1",
@@ -270,6 +271,7 @@ describe("health page", () => {
     expect(pod.getByText("Read its log for why it keeps exiting.")).toBeInTheDocument();
     expect(screen.getByText("Memory pressure")).toBeInTheDocument();
     expect(screen.getByLabelText("web-cp-a's memory use")).toHaveAttribute("value", "2147483648");
+    expect(screen.getByTitle("From Proxmox VE")).toBeInTheDocument();
     expect(pod.getByRole("link", { name: "Headlamp" })).toHaveAttribute(
       "href",
       "https://pve.home.arpa:8444/c/default.web/pods/shop/api-7d9f",
@@ -564,6 +566,18 @@ describe("health page", () => {
     ).toBeInTheDocument();
     expect(glance.getByRole("link", { name: /Node pressure\s*None/u })).toBeInTheDocument();
     expect(screen.queryByText("Needs attention:")).not.toBeInTheDocument();
+  });
+
+  it("names the cluster's metrics as the source of a node's memory bar", async () => {
+    const [first, ...rest] = degraded.nodes.items;
+    const node = { ...first, memoryUse: { used: 2_147_483_648, max: 8_589_934_592, source: "Kubernetes metrics" } };
+    fakeServer({ [healthPath]: { body: { ...degraded, nodes: { items: [node, ...rest] } } } });
+    render(<HealthView cluster={cluster} />);
+
+    const bar = await screen.findByLabelText("web-cp-a's memory use");
+    expect(bar).toHaveAttribute("value", "2147483648");
+    expect(bar).toHaveAttribute("max", "8589934592");
+    expect(screen.getByTitle("From Kubernetes metrics")).toBeInTheDocument();
   });
 
   it("reads no node's readiness off a cluster that does not answer", async () => {

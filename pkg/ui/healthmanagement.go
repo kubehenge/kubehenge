@@ -216,7 +216,7 @@ func nodesSection(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now
 		}
 		n := nodes[mc.Status.NodeRef.Name]
 		if n != nil {
-			fillNode(&v, n, sums[n.Name])
+			fillNode(&v, n, sums[n.Name], wl.memoryUsed)
 			seen[n.Name] = true
 			leaving[n.Name] = !mc.DeletionTimestamp.IsZero()
 		}
@@ -238,7 +238,7 @@ func nodesSection(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now
 		if _, cp := n.Labels["node-role.kubernetes.io/control-plane"]; cp {
 			v.Role = controlPlaneRole
 		}
-		fillNode(&v, n, sums[n.Name])
+		fillNode(&v, n, sums[n.Name], wl.memoryUsed)
 		s.Items = append(s.Items, v)
 	}
 	for i := range s.Items {
@@ -321,7 +321,7 @@ func pressureWord(condition corev1.NodeConditionType) (string, bool) {
 // is normal and not worth listing.
 const controlPlaneTaint = "node-role.kubernetes.io/control-plane"
 
-func fillNode(v *nodeView, n *corev1.Node, sums podSums) {
+func fillNode(v *nodeView, n *corev1.Node, sums podSums, memoryUsed map[string]int64) {
 	v.Joined = true
 	v.Kubelet = n.Status.NodeInfo.KubeletVersion
 	v.Unschedulable = n.Spec.Unschedulable
@@ -348,6 +348,11 @@ func fillNode(v *nodeView, n *corev1.Node, sums podSums) {
 	v.CPU = &resourceUse{Requested: sums.cpu, Allocatable: n.Status.Allocatable.Cpu().MilliValue()}
 	v.Memory = &resourceUse{Requested: sums.memory, Allocatable: n.Status.Allocatable.Memory().Value()}
 	v.Pods = sums.pods
+	if used, ok := memoryUsed[n.Name]; ok {
+		if total := cmp.Or(n.Status.Capacity.Memory().Value(), n.Status.Allocatable.Memory().Value()); total > 0 {
+			v.MemoryUse = &memoryUse{Used: used, Max: total, Source: memoryFromCluster}
+		}
+	}
 }
 
 func nodeAttention(a *attention, v *nodeView, now time.Time) {
