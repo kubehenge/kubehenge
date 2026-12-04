@@ -91,9 +91,10 @@ kubectl --kubeconfig "${creator_config}" config use-context interface > /dev/nul
 creator() { kubectl --kubeconfig "${creator_config}" "$@"; }
 
 class_json=$(kubectl -n kubehenge-system get clusterclass "${class}" -o json)
-# The nodes are sized for the add-ons this run switches on, and for Rancher's agent, which every
-# cluster starts with.
-sized_for=$(printf '%s\n' "${changes}" | tr ' ' '\n' | sed -n 's/^addon-//p' | jq -Rsc 'split("\n") | map(select(. != "")) + ["rancherAgent"]')
+# The nodes are sized for the add-ons this run switches on, the cert-manager monitoring brings, and
+# Rancher's agent, which every cluster starts with.
+sized_for=$(printf '%s\n' "${changes}" | tr ' ' '\n' | sed -n 's/^addon-//p' |
+    jq -Rsc 'split("\n") | map(select(. != "")) | . + (if index("monitoring") then ["certManager"] else [] end) + ["rancherAgent"]')
 cni=
 [ "${distribution}" != kubeadm ] || cni=cilium
 worker_memory=$(worker_memory_for "${class_json}" "${sized_for}" false "${cni}")
@@ -257,6 +258,7 @@ settle() {
     settle_limit=$((settle_start + $2))
     : > "${work}/seen-${settle_label}"
     : > "${work}/events-${settle_label}"
+    stage="the controllers to notice the change"
     while :; do
         # shellcheck disable=SC2310 # a failed sample is no record.
         if sample; then record "${settle_label}"; fi
