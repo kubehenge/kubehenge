@@ -137,6 +137,7 @@ describe("the cluster's summary", () => {
       volumes: { items: [] },
       addons: { items: [] },
       pools: { items: [] },
+      clusterConditions: [],
       controlPlane: { conditions: [] },
       healthChecks: { items: [] },
       events: { items: [] },

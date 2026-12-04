@@ -189,12 +189,14 @@ function controlPlaneTile(h: ClusterHealth): Tile {
       detail: etcd?.detail,
     };
   }
-  const ready = nodes.filter((n) => n.ready).length;
-  const state = etcd?.healthy === false ? "error" : readyState(ready, nodes.length);
+  const leaving = nodes.filter((n) => n.leaving === true).length;
+  const staying = nodes.filter((n) => n.leaving !== true);
+  const ready = staying.filter((n) => n.ready).length;
+  const state = etcd?.healthy === false ? "error" : readyState(ready, staying.length);
   return {
     section: "nodes",
     label: "Control plane",
-    value: `${ready} of ${nodes.length} ready`,
+    value: `${ready} of ${staying.length} ready${leaving > 0 ? `, ${leaving} leaving` : ""}`,
     state,
     detail: etcd?.detail,
   };
@@ -676,8 +678,8 @@ function nodeStatus(n: HealthNode, inside: boolean): { state: State; text: strin
       text: n.silent === true ? "Not reporting" : "Not ready",
     };
   }
-  if (n.leaving === true && (n.pressure ?? []).length === 0) {
-    return { state: "progress", text: "Leaving" };
+  if (n.leaving === true) {
+    return { state: (n.pressure ?? []).length === 0 ? "progress" : "warning", text: "Leaving" };
   }
   if ((n.pressure ?? []).length > 0 || n.unschedulable === true) {
     return { state: "warning", text: "Ready" };
@@ -697,7 +699,9 @@ const pressureText: Record<string, string> = {
 function nodeNotes(n: HealthNode): string[] {
   const notes = (n.pressure ?? []).map((p) => pressureText[p] ?? p);
   if (n.leaving === true) {
-    notes.push("Leaving");
+    if (!n.joined || !n.ready) {
+      notes.push("Leaving");
+    }
   } else if (n.unschedulable === true) {
     notes.push("Cordoned");
   }
@@ -1242,7 +1246,7 @@ export function HealthView({ cluster: c, headlamp }: { cluster: Cluster; headlam
               look.
             </Info>
           </h4>
-          <ConditionTable conditions={c.conditions} empty="No conditions yet" />
+          <ConditionTable conditions={h.clusterConditions} empty="No conditions yet" />
         </div>
       </details>
       {logsOf !== undefined && <LogsDialog cluster={ref} pod={logsOf} onClose={() => setLogsOf(undefined)} />}

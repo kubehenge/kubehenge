@@ -460,6 +460,8 @@ export interface FleetHealth {
   attention: Attention[];
   /** How many more there are. */
   more?: number;
+  /** How many warnings and errors there are in all. */
+  problems?: number;
 }
 
 /** A piece of work that runs on its own once started, with how far it is or what went wrong. */
@@ -549,6 +551,7 @@ export interface ClusterHealth {
   volumes: HealthSection<PendingVolume>;
   addons: HealthSection<AddonRelease>;
   pools: HealthSection<PoolState>;
+  clusterConditions: Condition[];
   controlPlane: { kind?: string; conditions: Condition[]; error?: string };
   healthChecks: HealthSection<HealthCheck>;
   events: HealthSection<HealthEvent>;

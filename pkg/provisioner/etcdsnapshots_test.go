@@ -343,7 +343,7 @@ func TestEtcdSnapshotterTakesEncryptsAndPrunes(t *testing.T) {
 	if _, requested := c.Annotations[EtcdSnapshotRequestAnnotation]; requested {
 		t.Error("the request is still there")
 	}
-	if cond := meta.FindStatusCondition(c.Status.Conditions, EtcdSnapshotCondition); cond == nil || cond.Status != metav1.ConditionTrue {
+	if cond := meta.FindStatusCondition(c.Status.Conditions, EtcdSnapshotCondition); cond == nil || cond.Status != metav1.ConditionTrue || !strings.Contains(cond.Message, " at "+etcdNow.UTC().Format(time.RFC3339)) {
 		t.Errorf("condition %+v", cond)
 	}
 	if res.RequeueAfter < 11*time.Hour || res.RequeueAfter > 12*time.Hour+etcdSnapshotJitter {

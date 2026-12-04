@@ -440,7 +440,7 @@ func addonsSection(c *clusterv1.Cluster, m *managementRead, a *attention) sectio
 		s.Items = append(s.Items, v)
 	}
 	slices.SortFunc(s.Items, func(x, y addonView) int {
-		return cmp.Or(strings.Compare(x.Name, y.Name), strings.Compare(x.Release, y.Release))
+		return cmp.Or(strings.Compare(x.Release, y.Release), strings.Compare(x.Name, y.Name))
 	})
 	return s
 }
@@ -582,6 +582,38 @@ func explainedByChange(status string, changing bool, c comingAndGoing) bool {
 		return moving && c.othersReady
 	}
 	return false
+}
+
+// rolloutMachines are the Cluster's conditions on its machines being ready and current, which a
+// change under way leaves False.
+var rolloutMachines = map[string]bool{
+	"ControlPlaneMachinesReady": true, "WorkerMachinesReady": true,
+	"ControlPlaneMachinesUpToDate": true, "WorkerMachinesUpToDate": true,
+}
+
+// clusterConditions are the Cluster's own, with those that only its change under way explains marked
+// expected.
+func clusterConditions(c *clusterv1.Cluster, m *managementRead, now time.Time) []conditionView {
+	out := make([]conditionView, 0, len(c.Status.Conditions))
+	for _, cond := range c.Status.Conditions {
+		out = append(out, conditionView{
+			Type: cond.Type, Status: string(cond.Status), Reason: cond.Reason, Message: cond.Message, Since: cond.LastTransitionTime.Time,
+		})
+	}
+	_, changing := controlPlaneChange(out)
+	coming := machinesComingAndGoing(m, now)
+	for i := range out {
+		cond := &out[i]
+		switch {
+		case !abnormal(cond):
+		case changeConditions[cond.Type]:
+			cond.Expected = true
+		case rolloutMachines[cond.Type]:
+			outdated := changing && cond.Status == string(metav1.ConditionFalse) && strings.HasSuffix(cond.Type, "UpToDate")
+			cond.Expected = outdated || explainedByChange(cond.Status, changing, coming)
+		}
+	}
+	return out
 }
 
 func controlPlaneSection(c *clusterv1.Cluster, m *managementRead, now time.Time, a *attention) controlPlaneView {

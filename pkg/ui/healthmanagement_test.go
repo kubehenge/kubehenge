@@ -153,6 +153,37 @@ func TestControlPlaneConditionsOfAChangeAreExpected(t *testing.T) {
 	}
 }
 
+func TestClusterConditionsOfAChangeAreExpected(t *testing.T) {
+	t.Parallel()
+	conditions := func(extra ...metav1.Condition) *clusterv1.Cluster {
+		c := &clusterv1.Cluster{}
+		c.Status.Conditions = append([]metav1.Condition{{Type: "RollingOut", Status: metav1.ConditionTrue}, {Type: "ScalingDown", Status: metav1.ConditionTrue}}, extra...)
+		return c
+	}
+	machines := []clusterv1.Machine{rolloutMachine("a", metav1.ConditionTrue), deletedMachine("b", metav1.ConditionFalse)}
+	m, err := controlPlaneRead(machines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	notReady := metav1.Condition{Type: "ControlPlaneMachinesReady", Status: metav1.ConditionFalse}
+	outdated := metav1.Condition{Type: "ControlPlaneMachinesUpToDate", Status: metav1.ConditionFalse}
+	available := metav1.Condition{Type: "Available", Status: metav1.ConditionFalse}
+	for _, cond := range clusterConditions(conditions(notReady, outdated, available), m, rolloutNow) {
+		if want := cond.Type != "Available"; cond.Expected != want {
+			t.Errorf("%s expected = %t, want %t", cond.Type, cond.Expected, want)
+		}
+	}
+	quiet, err := controlPlaneRead([]clusterv1.Machine{rolloutMachine("a", metav1.ConditionTrue)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cond := range clusterConditions(&clusterv1.Cluster{Status: clusterv1.ClusterStatus{Conditions: []metav1.Condition{notReady, outdated}}}, quiet, rolloutNow) {
+		if cond.Expected {
+			t.Errorf("%s is expected with no change under way", cond.Type)
+		}
+	}
+}
+
 func TestARolloutFoldsItsMachinesIntoOneItem(t *testing.T) {
 	t.Parallel()
 	m, err := controlPlaneRead([]clusterv1.Machine{rolloutMachine("a", metav1.ConditionTrue), deletedMachine("b", metav1.ConditionFalse)}, map[string]any{"type": "RollingOut", "status": "True"})

@@ -85,6 +85,7 @@ const health = {
   volumes: section(),
   addons: section(),
   pools: section([{ name: "default-worker", desired: 1, ready: 1, available: 1, upToDate: 1, rollingOut: false }]),
+  clusterConditions: [],
   controlPlane: { conditions: [] },
   healthChecks: section(),
   events: section(),
@@ -482,6 +483,7 @@ const richHealth = {
     { name: "a", desired: 1, ready: 0, available: 0, upToDate: 0, rollingOut: true, message: "rolling" },
     { name: "b", desired: 1, ready: 1, available: 1, upToDate: 1, rollingOut: false, autoscaling: { min: 1, max: 3 } },
   ]),
+  clusterConditions: [],
   controlPlane: {
     kind: "KubeadmControlPlane",
     conditions: [{ type: "Ready", status: "False", reason: "Waiting", message: "waiting", since: when }],

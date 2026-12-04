@@ -151,6 +151,7 @@ const degraded: ClusterHealth = {
       },
     ],
   },
+  clusterConditions: [],
   controlPlane: {
     kind: "KubeadmControlPlane",
     conditions: [{ type: "EtcdClusterHealthy", status: "True", since: minutesAgo(80) }],
@@ -544,6 +545,7 @@ describe("health page", () => {
           },
           pods: { items: [] },
           attention: [],
+          clusterConditions: [{ type: "RollingOut", status: "True", since: minutesAgo(1), expected: true }],
           controlPlane: {
             kind: "KubeadmControlPlane",
             conditions: [
@@ -557,7 +559,9 @@ describe("health page", () => {
     render(<HealthView cluster={cluster} headlamp={undefined} />);
 
     const glance = within(await screen.findByRole("list", { name: "At a glance" }));
-    expect(glance.getByRole("link", { name: /Control plane\s*2 of 2 ready\s*etcd changing/u })).toBeInTheDocument();
+    expect(
+      glance.getByRole("link", { name: /Control plane\s*1 of 1 ready, 1 leaving\s*etcd changing/u }),
+    ).toBeInTheDocument();
     expect(glance.getByRole("link", { name: /Node pressure\s*None/u })).toBeInTheDocument();
     expect(screen.queryByText("Needs attention:")).not.toBeInTheDocument();
   });
@@ -660,13 +664,13 @@ describe("health page", () => {
   });
 
   it("writes the dates of the raw conditions as the warning above them does", async () => {
-    fakeServer({ [healthPath]: { body: degraded } });
     const message = "Certificates run out on 2026-11-20, last requested 2026-10-12.";
-    render(
-      <HealthView
-        cluster={{ ...cluster, conditions: [{ type: "Paused", status: "True", message, since: minutesAgo(80) }] }}
-      />,
-    );
+    fakeServer({
+      [healthPath]: {
+        body: { ...degraded, clusterConditions: [{ type: "Paused", status: "True", message, since: minutesAgo(80) }] },
+      },
+    });
+    render(<HealthView cluster={cluster} />);
     await screen.findByRole("list", { name: "At a glance" });
     expect(screen.getByText(localDates(message))).toBeInTheDocument();
     expect(screen.queryByText(/2026-11-20/u)).not.toBeInTheDocument();

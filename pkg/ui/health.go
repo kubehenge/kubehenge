@@ -87,15 +87,17 @@ type healthView struct {
 	Verdict   string          `json:"verdict"`
 	Attention []attentionView `json:"attention"`
 	// Workload says why nothing from inside the cluster shows, when nothing does.
-	Workload     string                   `json:"workload,omitempty"`
-	Nodes        section[nodeView]        `json:"nodes"`
-	Pods         section[podView]         `json:"pods"`
-	Volumes      section[volumeView]      `json:"volumes"`
-	Addons       section[addonView]       `json:"addons"`
-	Pools        section[poolView]        `json:"pools"`
-	ControlPlane controlPlaneView         `json:"controlPlane"`
-	HealthChecks section[healthCheckView] `json:"healthChecks"`
-	Events       section[eventView]       `json:"events"`
+	Workload     string              `json:"workload,omitempty"`
+	Nodes        section[nodeView]   `json:"nodes"`
+	Pods         section[podView]    `json:"pods"`
+	Volumes      section[volumeView] `json:"volumes"`
+	Addons       section[addonView]  `json:"addons"`
+	Pools        section[poolView]   `json:"pools"`
+	ControlPlane controlPlaneView    `json:"controlPlane"`
+	// ClusterConditions are the Cluster's own, with those a change under way explains marked.
+	ClusterConditions []conditionView          `json:"clusterConditions"`
+	HealthChecks      section[healthCheckView] `json:"healthChecks"`
+	Events            section[eventView]       `json:"events"`
 	// Alerts are those firing in the cluster, for a cluster with the monitoring add-on.
 	Alerts *section[alertView] `json:"alerts,omitempty"`
 	// VMs says why the nodes show no figures from Proxmox VE, when they show none.
@@ -375,16 +377,17 @@ func (s *Server) readHealth(ctx context.Context, kube client.Client, c *clusterv
 func assemble(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now time.Time) healthView {
 	var a attention
 	v := healthView{
-		Read:         now,
-		Workload:     wl.why(),
-		Nodes:        nodesSection(c, m, wl, now, &a),
-		Pods:         podsSection(wl, now, &a),
-		Volumes:      volumesSection(wl, now, &a),
-		Addons:       addonsSection(c, m, &a),
-		Pools:        poolsSection(m, &a),
-		ControlPlane: controlPlaneSection(c, m, now, &a),
-		HealthChecks: healthChecksSection(c, m, &a),
-		Events:       eventsSection(c, m, wl, now),
+		Read:              now,
+		Workload:          wl.why(),
+		Nodes:             nodesSection(c, m, wl, now, &a),
+		Pods:              podsSection(wl, now, &a),
+		Volumes:           volumesSection(wl, now, &a),
+		Addons:            addonsSection(c, m, &a),
+		Pools:             poolsSection(m, &a),
+		ControlPlane:      controlPlaneSection(c, m, now, &a),
+		ClusterConditions: clusterConditions(c, m, now),
+		HealthChecks:      healthChecksSection(c, m, &a),
+		Events:            eventsSection(c, m, wl, now),
 	}
 	readinessAttention(wl, &a)
 	if wl.monitored {
