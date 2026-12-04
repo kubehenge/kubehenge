@@ -659,6 +659,28 @@ func TestVMFirewallLeavesAbsentVMsAlone(t *testing.T) {
 	}
 }
 
+// A clone reserves its VM ID with only a lock, so Proxmox VE lists the VM as "VM <id>" until the
+// clone ends. That VM is not judged, and the machine says nothing.
+func TestVMFirewallJudgesNoVMMidClone(t *testing.T) {
+	t.Parallel()
+	fx := newFWFixture(t)
+	fx.vm().guest.Name, fx.vm().guest.Lock = "VM 100", "clone"
+	if res, err := fx.run(); err != nil || res.RequeueAfter != firewallUnsettled || len(fx.pve.written()) != 0 {
+		t.Errorf("mid-clone: %+v, %v, writes %v", res, err, fx.pve.written())
+	}
+	if got := fx.condition(); got != nil {
+		t.Errorf("condition %+v, want none", got)
+	}
+	if got := fx.recorded(); len(got) != 0 {
+		t.Errorf("events %q, want none", got)
+	}
+	fx.vm().guest.Name, fx.vm().guest.Lock = "web-cp-x7k2p", ""
+	fx.mustRun()
+	if len(fx.pve.written()) == 0 || fx.condition() != nil {
+		t.Errorf("after the clone: writes %v, condition %+v", fx.pve.written(), fx.condition())
+	}
+}
+
 // A VM ID that another pool or a VM of another name holds now is never written. The machine says
 // so at once, with one warning for the cause, and the condition goes when the VM is the machine's.
 func TestVMFirewallNeverWritesAnotherVM(t *testing.T) {

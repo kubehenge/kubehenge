@@ -356,7 +356,8 @@ func (r *VMFirewall) machineAndCluster(ctx context.Context, key types.Namespaced
 }
 
 // machinesVM finds the VM of a ProxmoxMachine in Proxmox VE's list. It returns no VM where the
-// reconcile ends, with the result. A VM that another pool or name holds now is never written.
+// reconcile ends, with the result. A VM that another pool or name holds now is never written. A locked
+// VM is not judged: a clone holds the lock while Proxmox VE still lists the VM under its default name.
 func (r *VMFirewall) machinesVM(ctx context.Context, cluster *clusterv1.Cluster, pm *unstructured.Unstructured, vmid int64) (*pveGuest, ctrl.Result, error) {
 	names, err := NamesFor(r.WorkloadPool, cluster.Namespace, cluster.Name)
 	if err != nil {
@@ -371,13 +372,13 @@ func (r *VMFirewall) machinesVM(ctx context.Context, cluster *clusterv1.Cluster,
 		return nil, ctrl.Result{}, nil
 	}
 	guest := &guests[i]
+	if guest.Lock != "" {
+		return nil, ctrl.Result{RequeueAfter: firewallUnsettled}, nil
+	}
 	if name := vmNameOf(pm, cluster.Name); guest.Pool != names.Pool || guest.Name != name {
 		merr := fmt.Errorf("VM %d is named %q in pool %q, not the machine's %q in pool %q", vmid, guest.Name, guest.Pool, name, names.Pool)
 		r.mark(ctx, cluster, pm, firewallNotMachines, merr)
 		return nil, ctrl.Result{RequeueAfter: firewallSettled}, nil
-	}
-	if guest.Lock != "" {
-		return nil, ctrl.Result{RequeueAfter: firewallUnsettled}, nil
 	}
 	return guest, ctrl.Result{}, nil
 }
