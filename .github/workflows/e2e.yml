@@ -159,8 +159,11 @@ jobs:
     name: e2e (${{ matrix.test }})
     needs: [scope, build]
     if: needs.scope.outputs.tests != '[]'
+    # Each try holds a hosted runner for its whole run, and the account runs 20 jobs at once. A pull
+    # request's or a dispatch's lanes leave the rest to other pull requests' checks.
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.event_name == 'schedule' && 20 || 8 }}
       matrix:
         test: ${{ fromJSON(needs.scope.outputs.tests) }}
     uses: ./.github/workflows/e2e-lane.yml # zizmor: ignore[self-repository]
