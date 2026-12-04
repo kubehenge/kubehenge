@@ -19,6 +19,8 @@ export interface CredentialKey {
   hint?: string;
 }
 
+const opened = (open: boolean | undefined): Record<string, string> | undefined => (open === true ? {} : undefined);
+
 const isAddress = (v: string): boolean => /^https?:\/\/[^\s/]+/u.test(v.trim());
 
 /** setText tells when and by whom a credential was stored, or that none is. */
@@ -34,6 +36,20 @@ export function setText(c: StoredCredential): string {
 const refOf = (namespace?: string, name?: string): ClusterRef | undefined =>
   namespace === undefined || name === undefined ? undefined : { namespace, name };
 
+// firstUnfinished is the first field that is empty, or holds no address where one is due.
+const firstUnfinished = (
+  keys: CredentialKey[],
+  values: Record<string, string> | undefined,
+): CredentialKey | undefined =>
+  values &&
+  keys.find(
+    (k) =>
+      !(
+        (k.optional === true && !filled(values[k.key])) ||
+        (filled(values[k.key]) && (k.address !== true || isAddress(values[k.key] ?? "")))
+      ),
+  );
+
 /**
  * CredentialField is the field of one credential. A field whose purpose or cluster changes, as an
  * output's does while its name is typed, is another credential's, so it reads that one at once.
@@ -46,6 +62,8 @@ export function CredentialField({
   hint,
   status,
   onRead,
+  startOpen,
+  onCancel,
 }: CredentialFieldProps): JSX.Element {
   return (
     <StoredCredentialField
@@ -57,6 +75,8 @@ export function CredentialField({
       hint={hint}
       status={status}
       onRead={onRead}
+      startOpen={startOpen}
+      onCancel={onCancel}
     />
   );
 }
@@ -71,6 +91,10 @@ interface CredentialFieldProps {
   status?: ReactNode;
   /** Told whether the stored credential was read, and whether one is set, for actions that need it. */
   onRead?: ((read: boolean, set: boolean) => void) | undefined;
+  /** Opens with the values to type, as a target being added does. */
+  startOpen?: boolean | undefined;
+  /** Called when typing is cancelled, so a field that was only being added can go. */
+  onCancel?: (() => void) | undefined;
 }
 
 /** ValueInput is a value being typed. A masked one has a button that shows what was typed. */
@@ -126,13 +150,15 @@ function StoredCredentialField({
   hint,
   status,
   onRead,
+  startOpen,
+  onCancel,
 }: CredentialFieldProps): JSX.Element {
   const namespace = cluster?.namespace;
   const name = cluster?.name;
   const read = usePoll(async () => api.storedCredential(purpose, refOf(namespace, name)), pollIdle);
   const { data: stored, error: readError, put } = read;
   // The values being typed. None while the field only shows what is stored.
-  const [values, setValues] = useState<Record<string, string>>();
+  const [values, setValues] = useState<Record<string, string> | undefined>(opened(startOpen));
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -154,13 +180,8 @@ function StoredCredentialField({
     }
   }, [stored, readError, onRead]);
 
-  const complete =
-    values !== undefined &&
-    keys.every(
-      (k) =>
-        (k.optional === true && !filled(values[k.key])) ||
-        (filled(values[k.key]) && (k.address !== true || isAddress(values[k.key] ?? ""))),
-    );
+  const unfinished = firstUnfinished(keys, values);
+  const complete = values !== undefined && unfinished === undefined;
 
   const run = async (step: () => Promise<StoredCredential>): Promise<void> => {
     setBusy(true);
@@ -184,6 +205,12 @@ function StoredCredentialField({
     }
   };
 
+  const cancel = (): void => {
+    setValues(undefined);
+    setError(undefined);
+    onCancel?.();
+  };
+
   const remove = (): void => {
     void run(async () => {
       await api.removeCredential(purpose, refOf(namespace, name));
@@ -200,13 +227,12 @@ function StoredCredentialField({
     } else if (e.key === "Escape") {
       // A dialog around the field would close on Escape too, so it is taken here.
       e.preventDefault();
-      setValues(undefined);
-      setError(undefined);
+      cancel();
     }
   };
 
   return (
-    <fieldset className="group" ref={group}>
+    <fieldset className="group bare" ref={group}>
       <legend>{label}</legend>
       {hint !== undefined && <p className="hint">{hint}</p>}
       {stored === undefined && !filled(readError) && <Skeleton rows={1} />}
@@ -237,16 +263,15 @@ function StoredCredentialField({
             </Field>
           ))}
           <div className="actions">
-            <button
-              type="button"
-              onClick={() => {
-                setValues(undefined);
-                setError(undefined);
-              }}
-            >
+            <button type="button" onClick={cancel}>
               Cancel
             </button>
-            <Submit type="button" busy={busy} problem={!complete && "Fill in every field."} onClick={save}>
+            <Submit
+              type="button"
+              busy={busy}
+              problem={unfinished !== undefined && `Fill in ${unfinished.label}.`}
+              onClick={save}
+            >
               Save
             </Submit>
           </div>
@@ -269,11 +294,11 @@ function StoredCredentialField({
         <div className="actions">
           {stored.set && (
             <button type="button" onClick={() => setConfirming(true)}>
-              Delete…
+              Delete
             </button>
           )}
           <button type="button" onClick={() => setValues({})}>
-            {stored.set ? "Replace…" : "Set…"}
+            {stored.set ? "Replace" : "Set"}
           </button>
         </div>
       )}

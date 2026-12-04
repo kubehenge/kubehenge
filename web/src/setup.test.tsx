@@ -1,13 +1,4 @@
-import {
-  act,
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-  type BoundFunctions,
-  type queries,
-} from "@testing-library/react";
+import { act, render, screen, waitFor, within, type BoundFunctions, type queries } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -1040,7 +1031,7 @@ describe("setup", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Edit" }));
-    const wizard = within(screen.getByRole("region", { name: "Management cluster" }));
+    const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
     await waitFor(() => expect(wizard.getByLabelText("Bridge")).toHaveValue("vmbr0"));
     // The saved Talos image stays, and Apply says it is no longer offered.
     expect(wizard.getByLabelText("Talos image")).toHaveValue("local-lvm");
@@ -1065,9 +1056,9 @@ describe("setup", () => {
       workloadBridges: ["vmbr0"],
       bootstrapDatastore: "local",
     });
-    // One level of navigation: the Administration tabs, with the sections as headings under them.
+    // The sections list beside the form, and each is a heading of its own.
     await screen.findByRole("heading", { name: "Services" });
-    expect(screen.queryByRole("navigation", { name: "Sections" })).not.toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Sections" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Apply" }).parentElement).toHaveClass("actions-sticky");
     // What most sites leave empty sits under Optional, which opens while one of its fields has a value.
     expect(screen.getByLabelText("VM ID range")).not.toBeVisible();
@@ -1092,7 +1083,7 @@ describe("setup", () => {
       bootstrapDatastore: "local",
     });
     const user = userEvent.setup({ delay: null });
-    const wizard = within(screen.getByRole("region", { name: "Management cluster" }));
+    const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
     const vlan = await wizard.findByLabelText("VLAN tag");
     await user.type(vlan, "99999");
     expect(wizard.getByRole("button", { name: "Apply" })).toHaveAttribute("aria-disabled", "true");
@@ -2248,7 +2239,7 @@ describe("setup", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "Edit" }));
-    const wizard = within(screen.getByRole("region", { name: "Management cluster" }));
+    const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
     // Editing shows every step at once, each a section, with no steps to go through.
     const sections = wizard.getAllByRole("region").filter((r) => r.classList.contains("setup-section"));
     expect(sections.map((r) => r.getAttribute("aria-label"))).toStrictEqual([
@@ -2343,7 +2334,7 @@ describe("setup", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Edit" }));
-    const wizard = within(screen.getByRole("region", { name: "Management cluster" }));
+    const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
     const field = wizard.getByLabelText("Site CA");
     await waitFor(() => {
       expect(field.closest(".field")?.querySelector(".field-error")?.textContent).toBe(faults.join("\n"));
@@ -2394,7 +2385,7 @@ describe("setup", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Edit" }));
-    const wizard = within(screen.getByRole("region", { name: "Management cluster" }));
+    const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
     await user.click(await wizard.findByRole("button", { name: "Add Internal-R2" }));
     const field = wizard.getByLabelText("Site CA");
     expect(field).toHaveValue(`${own}${second}`);
@@ -2410,9 +2401,9 @@ describe("setup", () => {
     expect(withRoots(a.trim(), [b])).toBe(`${a}${b}`);
   });
 
-  it("warns that one host's loss can take every backup until a bucket target is set", async () => {
+  it("edits the backup targets and identity providers where they are shown, not in the settings", async () => {
     window.history.replaceState(null, "", "/administration/management");
-    const saved = {
+    await editStored({
       nodes: ["pve1"],
       imageDatastore: "local",
       vmDatastore: "local-lvm",
@@ -2424,18 +2415,10 @@ describe("setup", () => {
       workloadDatastores: ["local-lvm"],
       workloadBridges: ["vmbr0"],
       bootstrapDatastore: "local",
-    };
-    const lostWithHost = /Losing one Proxmox VE node can lose every backup/u;
-    await editStored(saved);
-    await expect(screen.findByText(lostWithHost)).resolves.toBeVisible();
-    cleanup();
-
-    await editStored({
-      ...saved,
-      backupTargets: [{ name: "store", bucket: "backups", endpoint: "https://s3.example.org" }],
     });
     await screen.findByRole("heading", { name: "Services" });
-    expect(screen.queryByText(lostWithHost)).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Backup targets" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Identity providers" })).not.toBeInTheDocument();
   });
 
   it("shows a saved proxy password as set, and replaces or removes it without ever holding it", async () => {
@@ -2470,7 +2453,7 @@ describe("setup", () => {
     expect(screen.getByText("http://proxy.example:3128, user alice, password set")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Edit" }));
-    const wizard = within(screen.getByRole("region", { name: "Management cluster" }));
+    const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
     expect(wizard.getByLabelText("Proxy user")).toBeVisible();
     expect(wizard.getByLabelText("Proxy user")).toHaveValue("alice");
     expect(wizard.getByLabelText("Proxy password")).not.toHaveAttribute("type", "password");
@@ -2522,7 +2505,7 @@ describe("setup", () => {
     expect(screen.getByText("ghcr.io=oci://registry.example.org/ghcr")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Edit" }));
-    const wizard = within(screen.getByRole("region", { name: "Management cluster" }));
+    const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
     const mirrors = wizard.getByLabelText("Chart mirrors");
     expect(mirrors).toHaveValue("ghcr.io=oci://registry.example.org/ghcr");
     expect(wizard.getByLabelText("Chart mirror certificate")).toHaveValue(pem);
@@ -2592,7 +2575,7 @@ describe("setup", () => {
     render(<App />);
     await expect(screen.findByText("By hand")).resolves.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit" }));
-    const wizard = within(screen.getByRole("region", { name: "Management cluster" }));
+    const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
     const choice = wizard.getByLabelText("Restore through guest agent");
 
     await user.click(choice);

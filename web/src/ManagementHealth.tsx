@@ -38,21 +38,37 @@ const verdictStates = {
 } as const;
 
 /** healthVerdict shows the server's verdict, the one the CLI prints too. */
-export function healthVerdict(h: ManagementHealth): { state: "ok" | "warning" | "error"; text: string } {
+export function healthVerdict(h: ManagementHealth): {
+  state: "ok" | "warning" | "error";
+  text: string;
+} {
   return { state: verdictStates[h.verdict], text: h.verdict };
 }
 
 // tokenFix is the cure for each way a token fails. Only a refused token is made again. A privilege is
 // granted in Proxmox VE, and the CA comes from any of its nodes.
 const tokenFix: Record<string, Pick<Problem, "remedy" | "command" | "acts">> = {
-  Refused: { remedy: "Create the token again in Proxmox VE, then give it to Kubehenge.", acts: true },
+  Refused: {
+    remedy: "Create the token again in Proxmox VE, then give it to Kubehenge.",
+    acts: true,
+  },
   Privileges: {
     remedy:
       "In Proxmox VE, grant the token's user the privilege under Datacenter, Permissions. Or apply the management cluster again.",
     acts: true,
   },
   Certificate: caFix,
-  Unreachable: { remedy: "Check that the Proxmox VE API answers from the management cluster's nodes.", acts: true },
+  Unreachable: {
+    remedy: "Check that the Proxmox VE API answers from the management cluster's nodes.",
+    acts: true,
+  },
+};
+
+const tokenSubject: Record<string, string> = {
+  Refused: "token",
+  Privileges: "privileges",
+  Certificate: "certificate",
+  Unreachable: "access",
 };
 
 // proxmoxProblems are what is wrong with the controller's access to Proxmox VE.
@@ -76,6 +92,7 @@ function proxmoxProblems(h: ManagementHealth, clusters: readonly Cluster[] | und
       key: `token/${t.name}`,
       severity: "error",
       title: t.problem,
+      subject: tokenSubject[t.problem] ?? "token",
       detail: t.message === undefined ? undefined : withoutGrant(withoutInstall(t.message)),
       ...tokenFix[t.problem],
     });
@@ -99,6 +116,7 @@ function clusterProblems(h: ManagementHealth): Problem[] {
       key: `node/${n.name}`,
       severity: "error",
       title: `${n.name} not ready`,
+      subject: n.name,
       detail: n.message,
       remedy: "Check that its VM runs in Proxmox VE.",
     });
@@ -108,6 +126,7 @@ function clusterProblems(h: ManagementHealth): Problem[] {
       key: "etcd",
       severity: "warning",
       title: "etcd lost a member",
+      subject: "etcd",
       detail: `${h.etcd.healthy} of ${h.etcd.members} members are healthy.`,
       remedy: "Bring the control-plane nodes back first.",
     });
@@ -131,6 +150,7 @@ function clusterProblems(h: ManagementHealth): Problem[] {
       key: `deploy/${c.namespace}/${c.name}`,
       severity: "warning",
       title: `${c.namespace}/${c.name} ${c.ready} of ${c.wanted}`,
+      subject: c.name,
       remedy: "Wait a few minutes. If it stays short, look at its pods:",
       command: `kubectl --kubeconfig management.kubeconfig -n ${c.namespace} get pods`,
     });
@@ -167,21 +187,41 @@ function problemsOf(h: ManagementHealth, clusters: readonly Cluster[] | undefine
  * ManagementMark is the management cluster's state in the top bar, a step from its page, so a
  * fault shows on every page and not only on the second tab of Administration.
  */
+interface Verdict {
+  state: "ok" | "warning" | "error" | "progress";
+  text: string;
+}
+
+function useManagementVerdict(run: { phase?: string | undefined } | undefined): Verdict | undefined {
+  const { data: h, error } = usePoll(api.managementHealth, pollIdle, managementKept);
+  if (!h) {
+    return undefined;
+  }
+  // A read that fails says the cluster does not answer, whatever the last answer was.
+  if (run !== undefined) {
+    const [progress] = /\d+ of \d+$/u.exec(run.phase ?? "") ?? [];
+    return {
+      state: "progress",
+      text: progress === undefined ? "Applying" : `Applying ${progress}`,
+    };
+  }
+  return error === undefined ? healthVerdict(h) : { state: "error", text: "Not answering" };
+}
+
+/** ManagementTabState is the management cluster's state beside its tab's name in Administration. */
+export function ManagementTabState(): JSX.Element | null {
+  const verdict = useManagementVerdict(undefined);
+  return verdict === undefined ? null : <Status state={verdict.state} text={verdict.text} />;
+}
+
 export function ManagementMark({
   run,
 }: {
   run?: { phase?: string | undefined; to: string } | undefined;
 }): JSX.Element | null {
-  const { data: h, error } = usePoll(api.managementHealth, pollIdle, managementKept);
-  if (!h) {
+  const verdict = useManagementVerdict(run);
+  if (verdict === undefined) {
     return null;
-  }
-  // A read that fails says the cluster does not answer, whatever the last answer was.
-  let verdict: { state: "ok" | "warning" | "error" | "progress"; text: string } =
-    error === undefined ? healthVerdict(h) : { state: "error", text: "Not answering" };
-  if (run !== undefined) {
-    const [progress] = /\d+ of \d+$/u.exec(run.phase ?? "") ?? [];
-    verdict = { state: "progress", text: progress === undefined ? "Applying" : `Applying ${progress}` };
   }
   const to = run?.to ?? adminPath("management");
   return (
@@ -229,26 +269,31 @@ const rebootWord = (n: RebootAnswer): string => {
   return n.ready ? "Ready" : "Wait";
 };
 
+// A node's reason is its own blocker. The cluster's blocker shows once under the list.
+const rebootReason = (n: RebootAnswer, ready: RebootReadiness): string => {
+  if (n.unknown === true) {
+    return "Not answering";
+  }
+  return filled(n.blocker) && n.blocker !== ready.blocker ? n.blocker : "";
+};
+
 // RebootReady answers, for each Proxmox VE node, whether it may be rebooted now. The controller's
 // own record can be late, which the answer then says once for every node.
 function RebootReady({ ready }: { ready: RebootReadiness }): JSX.Element {
-  // A degraded cluster holds back only the nodes that carry its members, so it is a note while some
-  // node may still go. When none may, the blocker is the reason for them all.
-  const noneMayGo = ready.nodes.every((n) => !n.ready);
   return (
     <>
-      {!ready.ready && filled(ready.blocker) && <p className={noneMayGo ? "warning" : "muted"}>{ready.blocker}</p>}
       <ul className="health-short reboot-list" aria-label="Ready for reboot">
         {ready.nodes.map((n) => (
           <li key={`reboot/${n.node ?? ""}`}>
             <Status state={n.ready ? "ok" : "warning"} text={rebootWord(n)} />
             <span className="mono">{n.node}</span>
-            {!n.ready && n.unknown !== true && filled(n.blocker) && n.blocker !== ready.blocker && (
-              <span className="muted">{n.blocker}</span>
-            )}
+            {rebootReason(n, ready) !== "" && <span className="muted">{rebootReason(n, ready)}</span>}
           </li>
         ))}
       </ul>
+      {!ready.ready && filled(ready.blocker) && !ready.nodes.some((n) => n.unknown === true) && (
+        <p className="muted">{ready.blocker}</p>
+      )}
     </>
   );
 }
@@ -337,15 +382,6 @@ function ProxmoxReach({ proxmox }: { proxmox: NonNullable<ManagementHealth["prox
   );
 }
 
-// RebootStatus is the line over the nodes' own: Ready only when every node may go.
-function RebootStatus({ ready }: { ready: RebootReadiness }): JSX.Element {
-  const may = ready.nodes.filter((n) => n.ready).length;
-  if (ready.ready && may === ready.nodes.length) {
-    return <Status state="ok" text="Ready" />;
-  }
-  return <Status state="warning" text={may > 0 ? "Some wait" : "Wait"} />;
-}
-
 const count = (bad: number, text: string): JSX.Element => <Status state={bad === 0 ? "ok" : "warning"} text={text} />;
 
 function AnsweringHealth({
@@ -363,7 +399,7 @@ function AnsweringHealth({
   const etcd = h.etcd === undefined ? "" : ` · etcd ${h.etcd.healthy} of ${h.etcd.members}`;
   return (
     <>
-      <Faults problems={problems} />
+      <Faults problems={problems} lead />
       {nodesDown > 0 || controllersShort > 0 || (h.etcd !== undefined && h.etcd.healthy < h.etcd.members) ? (
         <p className="health-counts muted">
           {`Nodes ${nodes.length - nodesDown} of ${nodes.length} · Controllers ${controllers.length - controllersShort} of ${controllers.length}${etcd}`}
@@ -411,7 +447,6 @@ function AnsweringHealth({
               </Info>
             </dt>
             <dd>
-              <RebootStatus ready={reboot} />
               <RebootReady ready={reboot} />
             </dd>
           </>

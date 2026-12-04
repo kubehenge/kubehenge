@@ -1,6 +1,5 @@
-import { useState, type JSX } from "react";
+import { useState, type JSX, type ReactNode } from "react";
 
-import { adminPath } from "./admin-views";
 import { api } from "./api";
 import { blockOf, GateButton, Reason, reasonOf, Submit } from "./blocked";
 import { SameHostWarning } from "./ManagementHealth";
@@ -45,9 +44,17 @@ interface EntryErrors {
   passphrase?: string;
 }
 
+const firstError = (e: EntryErrors): string | undefined => e.every ?? e.keep ?? e.keyID ?? e.secret ?? e.passphrase;
+
 // entryErrors marks each wrong entry on its own field, since Save stays off until all are right.
 function entryErrors(
-  e: { everyHours: number; keep: number; accessKeyID: string; secretAccessKey: string; passphrase: string },
+  e: {
+    everyHours: number;
+    keep: number;
+    accessKeyID: string;
+    secretAccessKey: string;
+    passphrase: string;
+  },
   keysSet: boolean,
 ): EntryErrors {
   const out: EntryErrors = {};
@@ -83,9 +90,12 @@ const recipientLines = (text: string): string[] =>
 // Talos API, so a restore works while the management cluster's API is down.
 export function ManagementBackups({
   blocked,
+  targetsEditor,
   sharedKey = false,
 }: {
   blocked?: Blocked | undefined;
+  /** The backup targets, which are edited where they are listed. */
+  targetsEditor?: ReactNode;
   /** The backup targets have a key shared by all clusters, shown here. */
   sharedKey?: boolean;
 }): JSX.Element {
@@ -126,7 +136,7 @@ export function ManagementBackups({
           <NotSetUp backups={b} onSetUp={() => setEditing(true)} />
         ) : (
           <>
-            <Summary backups={b} settings={b.settings} unread={noRead !== undefined} />
+            <StateLine backups={b} settings={b.settings} unread={noRead !== undefined} />
             <div className="actions">
               <GateButton
                 type="button"
@@ -142,7 +152,7 @@ export function ManagementBackups({
               </GateButton>
               <Reason block={snapshotBlock} />
               <button type="button" disabled={busy} onClick={() => setEditing(true)}>
-                Change…
+                Change
               </button>
               <button
                 type="button"
@@ -161,6 +171,7 @@ export function ManagementBackups({
         <ReadError read={read} />
       </div>
       {b.settings !== undefined && <Snapshots blocked={blocked} />}
+      {targetsEditor}
       {sharedKey && <SharedBackupKey />}
       {editing && (
         <SetUpDialog
@@ -255,26 +266,22 @@ function NotSetUp({ backups: b, onSetUp }: { backups: Backups; onSetUp: () => vo
   if (b.targets.length === 0) {
     return (
       <>
-        <p className="muted">Off</p>
-        <p className="muted">
-          Add a backup target under <Link to={adminPath("management")}>Management cluster</Link>.
-        </p>
+        <Status state="idle" text="Off" />
+        <p className="muted">Add a backup target below.</p>
       </>
     );
   }
   return (
-    <>
-      <p className="muted">Off</p>
-      <div className="actions">
-        <button type="button" className="primary" onClick={onSetUp}>
-          Set up…
-        </button>
-      </div>
-    </>
+    <div className="state-row">
+      <Status state="idle" text="Off" />
+      <button type="button" className="primary" onClick={onSetUp}>
+        Set up
+      </button>
+    </div>
   );
 }
 
-function Summary({
+function StateLine({
   backups: b,
   settings: s,
   unread,
@@ -285,40 +292,34 @@ function Summary({
   unread: boolean;
 }): JSX.Element {
   const failed = b.error !== undefined && b.error !== "";
-  let last = <Status state="idle" text={unread ? "Unknown" : "None yet"} />;
-  if (b.taking === true) {
-    last = <Status state="progress" text="Taking" />;
+  let state = <Status state="ok" text="On" />;
+  if (unread) {
+    state = <Status state="idle" text="Unknown" />;
+  } else if (b.taking === true) {
+    state = <Status state="progress" text="Taking" />;
   } else if (failed) {
-    last = <Status state="error" text="Failed" />;
-  } else if (b.last !== undefined) {
-    last = <Status state="ok" text="Taken" />;
+    state = <Status state="error" text="Failed" />;
   }
   return (
-    <dl className="summary">
-      <dt>Target</dt>
-      <dd>{s.target}</dd>
-      <dt>Schedule</dt>
-      <dd>
-        Every {s.everyHours} h, newest {s.keep} kept
-      </dd>
-      <dt>Last snapshot</dt>
-      <dd>
-        {last}
-        {b.last !== undefined && (
-          <span className="muted">
-            {" "}
-            {when(b.last.time)} ({age(b.last.time)} ago)
-          </span>
-        )}
-        {failed && <div className="hint message">{sentence(b.error ?? "")}</div>}
-      </dd>
-      {b.next !== undefined && b.taking !== true && (
-        <>
-          <dt>Next</dt>
-          <dd>{when(b.next)}</dd>
-        </>
-      )}
-    </dl>
+    <>
+      <p className="state-line">
+        {state}
+        <span>
+          Every {s.everyHours} h, newest {s.keep} kept to {s.target}
+        </span>
+        <span>
+          Last snapshot {unread && <span className="muted">unknown</span>}
+          {!unread && b.last === undefined && <span className="muted">none yet</span>}
+          {!unread && b.last !== undefined && (
+            <>
+              {when(b.last.time)} <span className="muted">({age(b.last.time)} ago)</span>
+            </>
+          )}
+        </span>
+        {b.next !== undefined && b.taking !== true && <span>Next {when(b.next)}</span>}
+      </p>
+      {failed && <div className="hint message">{sentence(b.error ?? "")}</div>}
+    </>
   );
 }
 
@@ -397,6 +398,70 @@ function Snapshots({ blocked }: { blocked: Blocked | undefined }): JSX.Element {
   );
 }
 
+// KeyFields asks for the S3 key, or says it is stored: the one key every backup of the appliance uses.
+function KeyFields({
+  stored,
+  accessKeyID,
+  secretAccessKey,
+  errors,
+  onID,
+  onSecret,
+  onTouch,
+}: {
+  stored: boolean;
+  accessKeyID: string;
+  secretAccessKey: string;
+  errors: { keyID: string | undefined; secret: string | undefined };
+  onID: (v: string) => void;
+  onSecret: (v: string) => void;
+  onTouch: (k: string) => () => void;
+}): JSX.Element {
+  const [replacing, setReplacing] = useState(false);
+  if (stored && !replacing) {
+    return (
+      <Field label="Access key">
+        {() => (
+          <span className="state-row">
+            <span className="muted">Stored</span>
+            <button type="button" onClick={() => setReplacing(true)}>
+              Replace
+            </button>
+          </span>
+        )}
+      </Field>
+    );
+  }
+  return (
+    <>
+      <Field label="Access key ID" error={errors.keyID}>
+        {(id) => (
+          <input
+            id={id}
+            autoComplete="off"
+            placeholder={stored ? "Stored" : undefined}
+            value={accessKeyID}
+            onChange={(e) => onID(e.target.value)}
+            onBlur={onTouch("keyID")}
+          />
+        )}
+      </Field>
+      <Field label="Secret access key" hint="Used for management cluster etcd only" error={errors.secret}>
+        {(id) => (
+          <input
+            id={id}
+            type="password"
+            autoComplete="off"
+            placeholder={stored ? "Stored" : undefined}
+            value={secretAccessKey}
+            onChange={(e) => onSecret(e.target.value)}
+            onBlur={onTouch("secret")}
+          />
+        )}
+      </Field>
+    </>
+  );
+}
+
 function SetUpDialog({
   backups: b,
   onClose,
@@ -424,6 +489,7 @@ function SetUpDialog({
   const touch = (k: string) => (): void => setTouched((t) => new Set([...t, k]));
   const shown = (k: keyof EntryErrors): string | undefined => (touched.has(k) ? errors[k] : undefined);
   const ready = target !== "" && Object.keys(errors).length === 0 && !passphraseMissing(ask, passphrase);
+  const problem: string | undefined = target === "" ? "Choose a target." : firstError(errors);
   const submit = async (): Promise<void> => {
     if (!ready) {
       return;
@@ -458,14 +524,14 @@ function SetUpDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <Submit busy={busy} problem={!ready}>
+          <Submit busy={busy} problem={ready ? undefined : (problem ?? true)}>
             Save
           </Submit>
         </>
       }
     >
       <Field label="Target">{(id) => <Choice id={id} value={target} options={b.targets} onChoose={setTarget} />}</Field>
-      <Field label="Every" hint={`Hours, 1 to ${limits.everyHours}`} error={shown("every")}>
+      <Field label="Every, hours" error={shown("every")}>
         {(id) => (
           <input
             id={id}
@@ -478,7 +544,7 @@ function SetUpDialog({
           />
         )}
       </Field>
-      <Field label="Keep" hint={`Newest backups kept, 1 to ${limits.keep}`} error={shown("keep")}>
+      <Field label="Keep, newest backups" error={shown("keep")}>
         {(id) => (
           <input
             id={id}
@@ -491,31 +557,15 @@ function SetUpDialog({
           />
         )}
       </Field>
-      <Field label="Access key ID" error={shown("keyID")}>
-        {(id) => (
-          <input
-            id={id}
-            autoComplete="off"
-            placeholder={b.keysStored ? "Stored" : undefined}
-            value={accessKeyID}
-            onChange={(e) => setAccessKeyID(e.target.value)}
-            onBlur={touch("keyID")}
-          />
-        )}
-      </Field>
-      <Field label="Secret access key" hint="Takes etcd snapshots only" error={shown("secret")}>
-        {(id) => (
-          <input
-            id={id}
-            type="password"
-            autoComplete="off"
-            placeholder={b.keysStored ? "Stored" : undefined}
-            value={secretAccessKey}
-            onChange={(e) => setSecretAccessKey(e.target.value)}
-            onBlur={touch("secret")}
-          />
-        )}
-      </Field>
+      <KeyFields
+        stored={b.keysStored}
+        accessKeyID={accessKeyID}
+        secretAccessKey={secretAccessKey}
+        errors={{ keyID: shown("keyID"), secret: shown("secret") }}
+        onID={setAccessKeyID}
+        onSecret={setSecretAccessKey}
+        onTouch={touch}
+      />
       {ask && (
         <Field
           label="State passphrase"
@@ -534,7 +584,7 @@ function SetUpDialog({
           )}
         </Field>
       )}
-      <Field label="Extra recipients" info="Age public keys, one per line. Each key can also decrypt the backups.">
+      <Field label="Extra age keys" info="Age public keys, one per line. Each key can also decrypt the backups.">
         {(id) => (
           <textarea
             id={id}

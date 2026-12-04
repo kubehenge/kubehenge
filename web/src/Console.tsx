@@ -296,7 +296,15 @@ export function Console({
       run: () => setTheme(t.theme),
     })),
     ...(anyRuns && !settingUp
-      ? [{ id: "runs", label: runsShown ? "Hide runs" : "Show runs", kind: "Action", keys: "T R", run: open.runs }]
+      ? [
+          {
+            id: "runs",
+            label: runsShown ? "Hide runs" : "Show runs",
+            kind: "Action",
+            keys: "T R",
+            run: open.runs,
+          },
+        ]
       : []),
     {
       id: "docs",
@@ -307,7 +315,14 @@ export function Console({
         window.open(docsHome, "_blank", "noopener");
       },
     },
-    { id: "keys", label: "Keyboard shortcuts", kind: "Help", keys: "?", words: "help keys", run: open.keys },
+    {
+      id: "keys",
+      label: "Keyboard shortcuts",
+      kind: "Help",
+      keys: "?",
+      words: "help keys",
+      run: open.keys,
+    },
     { id: "sign-out", label: "Sign out", kind: "Action", words: "logout log out", run: onSignOut },
   ];
 
@@ -366,7 +381,14 @@ export function Console({
           onRail={() => setRailAt((at) => (at === path ? undefined : path))}
           onSignOut={onSignOut}
         />
-        {!settingUp && <FleetRail current={here} canCreate={canCreate} onCreate={() => navigate("/clusters/new")} />}
+        {!settingUp && (
+          <FleetRail
+            current={here}
+            canCreate={canCreate}
+            compact={path.startsWith("/administration")}
+            onCreate={() => navigate("/clusters/new")}
+          />
+        )}
         <main id="content" className="content" ref={main} tabIndex={-1}>
           {banner}
           <div className="frame">{children}</div>

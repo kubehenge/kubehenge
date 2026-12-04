@@ -431,6 +431,8 @@ export interface Problem {
   key: string;
   severity: "error" | "warning" | "progress";
   title: string;
+  /** What a Fix button names, so that several Fix buttons differ. */
+  subject?: string;
   detail?: string | undefined;
   remedy?: string | undefined;
   command?: string | undefined;
@@ -449,6 +451,11 @@ const plain = (text: string | undefined): string => (text ?? "").replaceAll("`",
 // firstSentence is a cause up to its first full stop, so a line never ends mid-sentence. The rest
 // stays in the steps.
 const firstSentence = (text: string): string => /^.*?[.!?](?=\s+[A-Z0-9]|$)/su.exec(text)?.[0] ?? text;
+
+/** revealed is a ref for a form that opens low on a page: it scrolls so that the form shows whole. */
+export const revealed = (el: HTMLElement | null): void => {
+  el?.scrollIntoView?.({ block: "nearest" });
+};
 
 /** Copy puts text on the clipboard. */
 export function Copy({ text, label }: { text: string; label: string }): JSX.Element {
@@ -469,9 +476,18 @@ export function Copy({ text, label }: { text: string; label: string }): JSX.Elem
   );
 }
 
-function Fault({ p }: { p: Problem }): JSX.Element {
+const faultButtonClass = (fix: boolean, lead: boolean): string => {
+  if (!fix) {
+    return "fault-button";
+  }
+  return lead ? "fault-fix primary" : "fault-fix";
+};
+
+function Fault({ p, lead = false }: { p: Problem; lead?: boolean }): JSX.Element {
   const [open, setOpen] = useState(false);
   const id = useId();
+  // A step to carry out is a Fix. Only a cause to read is Details.
+  const fix = p.command !== undefined || p.acts === true;
   const steps = filled(p.detail) || filled(p.remedy) || p.command !== undefined || p.actions !== undefined;
   return (
     <li className={`problem problem-${p.severity}`}>
@@ -487,13 +503,13 @@ function Fault({ p }: { p: Problem }): JSX.Element {
         {steps && (
           <button
             type="button"
-            className="fault-button"
+            className={faultButtonClass(fix, lead)}
             aria-expanded={open}
             aria-controls={id}
-            aria-label={`Details ${p.title}`}
+            aria-label={p.subject === undefined ? `${fix ? "Fix" : "Details"} ${p.title}` : undefined}
             onClick={() => setOpen(!open)}
           >
-            Details
+            {fix ? `Fix${p.subject === undefined ? "" : ` ${p.subject}`}` : "Details"}
           </button>
         )}
       </div>
@@ -528,10 +544,13 @@ export function Faults({
   problems,
   limit,
   label = "Problems",
+  lead = false,
 }: {
   problems: Problem[];
   limit?: number;
   label?: string;
+  /** Whether the first fault with a fix has the page's one primary button. */
+  lead?: boolean;
 }): JSX.Element | null {
   const [all, setAll] = useState(false);
   if (problems.length === 0) {
@@ -541,8 +560,12 @@ export function Faults({
   const more = problems.length - shown.length;
   return (
     <ul className="problems" aria-label={label}>
-      {shown.map((p) => (
-        <Fault key={p.key} p={p} />
+      {shown.map((p, i) => (
+        <Fault
+          key={p.key}
+          p={p}
+          lead={lead && i === shown.findIndex((q) => q.command !== undefined || q.acts === true)}
+        />
       ))}
       {more > 0 && (
         <li className="fault-more">
