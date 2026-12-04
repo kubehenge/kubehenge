@@ -179,6 +179,8 @@ export interface AddonChanges {
 export interface Condition {
   type: string;
   status: string;
+  /** A change under way explains it, so it is no fault. */
+  expected?: boolean;
   reason?: string;
   message?: string;
   since: string;
@@ -350,6 +352,8 @@ export interface HealthNode {
   message?: string;
   pressure?: string[];
   unschedulable?: boolean;
+  /** Its machine is being deleted, so its cordon and going down are expected. */
+  leaving?: boolean;
   taints?: string[];
   kubelet?: string;
   /** Millicores the pods on it ask for, of what it offers. */

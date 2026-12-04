@@ -171,6 +171,9 @@ function etcdNote(h: ClusterHealth): { detail: string; healthy: boolean } | unde
   if (etcd.status === "True") {
     return { detail: "etcd healthy", healthy: true };
   }
+  if (etcd.expected === true) {
+    return { detail: "etcd changing", healthy: true };
+  }
   return { detail: "etcd unhealthy", healthy: false };
 }
 
@@ -230,7 +233,9 @@ function pressureTile(h: ClusterHealth): Tile {
   if (joined.length === 0) {
     return { section: "nodes", label: "Node pressure", ...notRead };
   }
-  const pressed = joined.filter((n) => (n.pressure ?? []).length > 0 || n.unschedulable === true);
+  const pressed = joined.filter(
+    (n) => (n.pressure ?? []).length > 0 || (n.unschedulable === true && n.leaving !== true),
+  );
   if (pressed.length === 0) {
     return {
       section: "nodes",
@@ -671,6 +676,9 @@ function nodeStatus(n: HealthNode, inside: boolean): { state: State; text: strin
       text: n.silent === true ? "Not reporting" : "Not ready",
     };
   }
+  if (n.leaving === true && (n.pressure ?? []).length === 0) {
+    return { state: "progress", text: "Leaving" };
+  }
   if ((n.pressure ?? []).length > 0 || n.unschedulable === true) {
     return { state: "warning", text: "Ready" };
   }
@@ -687,7 +695,13 @@ const pressureText: Record<string, string> = {
 
 // nodeNotes lists what keeps work off a node: its pressures and a cordon.
 function nodeNotes(n: HealthNode): string[] {
-  return [...(n.pressure ?? []).map((p) => pressureText[p] ?? p), ...(n.unschedulable === true ? ["Cordoned"] : [])];
+  const notes = (n.pressure ?? []).map((p) => pressureText[p] ?? p);
+  if (n.leaving === true) {
+    notes.push("Leaving");
+  } else if (n.unschedulable === true) {
+    notes.push("Cordoned");
+  }
+  return notes;
 }
 
 function NodeRow({
@@ -1002,7 +1016,7 @@ function ConditionTable({ conditions, empty }: { conditions: Condition[]; empty:
           </tr>
         )}
         {conditions.map((x) => {
-          const attention = abnormal(x.type, x.status);
+          const attention = abnormal(x.type, x.status) && x.expected !== true;
           return (
             <tr key={x.type} className={attention ? "attention" : ""}>
               <td className="nowrap">

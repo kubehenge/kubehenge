@@ -281,7 +281,7 @@ func TestHealthSaysWhatIsWrong(t *testing.T) {
 		"error: API server check etcd failing",
 		"warning: Pod web/big: Unschedulable",
 		"warning: Worker one-md-0-a: memory pressure",
-		"warning: Control plane: EtcdClusterHealthy is False",
+		"warning: Control plane: etcd cluster healthy is false",
 		"progress: Pool Workers rolling out: 1 of 2 up to date",
 	} {
 		if !slices.Contains(whats, want) {

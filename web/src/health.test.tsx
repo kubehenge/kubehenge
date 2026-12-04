@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fakeServer, held, reads, type Route } from "./fake-server";
 import { standing } from "./fleet";
 import { HealthView } from "./Health";
-import type { Cluster, ClusterHealth, FleetHealth, UnwellPod } from "./types";
+import type { Cluster, ClusterHealth, FleetHealth, HealthNode, UnwellPod } from "./types";
 import { localDates } from "./ui";
 
 const minutesAgo = (n: number): string => new Date(Date.now() - n * 60_000).toISOString();
@@ -216,6 +216,16 @@ const machineOnly = (name: string, role: "control-plane" | "worker") => ({
   role,
   joined: false,
   ready: false,
+});
+
+const controlPlaneNode = (name: string, extra: object): HealthNode => ({
+  name,
+  machine: name,
+  role: "control-plane",
+  joined: true,
+  ready: true,
+  pods: 1,
+  ...extra,
 });
 
 describe("health page", () => {
@@ -518,6 +528,38 @@ describe("health page", () => {
 
     await expect(screen.findByRole("list", { name: "At a glance" })).resolves.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Alerts" })).not.toBeInTheDocument();
+  });
+
+  it("counts a change under way as no fault in the tiles and the conditions", async () => {
+    fakeServer({
+      [healthPath]: {
+        body: {
+          ...degraded,
+          verdict: "changing",
+          nodes: {
+            items: [
+              controlPlaneNode("web-cp-a", {}),
+              controlPlaneNode("web-cp-b", { unschedulable: true, leaving: true }),
+            ],
+          },
+          pods: { items: [] },
+          attention: [],
+          controlPlane: {
+            kind: "KubeadmControlPlane",
+            conditions: [
+              { type: "EtcdClusterHealthy", status: "False", since: minutesAgo(1), expected: true },
+              { type: "ScalingDown", status: "True", since: minutesAgo(1), expected: true },
+            ],
+          },
+        },
+      },
+    });
+    render(<HealthView cluster={cluster} headlamp={undefined} />);
+
+    const glance = within(await screen.findByRole("list", { name: "At a glance" }));
+    expect(glance.getByRole("link", { name: /Control plane\s*2 of 2 ready\s*etcd changing/u })).toBeInTheDocument();
+    expect(glance.getByRole("link", { name: /Node pressure\s*None/u })).toBeInTheDocument();
+    expect(screen.queryByText("Needs attention:")).not.toBeInTheDocument();
   });
 
   it("reads no node's readiness off a cluster that does not answer", async () => {

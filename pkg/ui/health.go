@@ -156,8 +156,10 @@ type nodeView struct {
 	VM *vmView `json:"vm,omitempty"`
 
 	vmName string
-	// leaving tells its machine is being deleted, so its going down is expected.
-	leaving bool
+	// Leaving tells its machine is being deleted, so its going down and cordon are expected.
+	Leaving bool `json:"leaving,omitempty"`
+	// folded tells a rollout's own item already says it is leaving.
+	folded bool
 }
 
 // resourceUse is what the pods on a node ask for of what it offers them: millicores of CPU, bytes
@@ -380,7 +382,7 @@ func assemble(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now tim
 		Volumes:      volumesSection(wl, now, &a),
 		Addons:       addonsSection(c, m, &a),
 		Pools:        poolsSection(m, &a),
-		ControlPlane: controlPlaneSection(c, m, &a),
+		ControlPlane: controlPlaneSection(c, m, now, &a),
 		HealthChecks: healthChecksSection(c, m, &a),
 		Events:       eventsSection(c, m, wl, now),
 	}
