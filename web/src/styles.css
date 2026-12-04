@@ -1369,6 +1369,8 @@ button.go {
 }
 
 .menu-group {
+  display: grid;
+
   min-inline-size: 0;
   margin: 0;
   padding: 0;
@@ -5873,6 +5875,11 @@ fieldset.plain {
 .silenced,
 .problem.silenced .fault-line,
 .silence-line {
+  color: var(--dim);
+}
+
+.problem.silenced {
+  border-inline-start-color: var(--line);
   color: var(--dim);
 }
 

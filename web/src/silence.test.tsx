@@ -1,54 +1,62 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { api } from "./api";
 import { SilenceLine, SilenceMenu } from "./silence";
+import type { Silence } from "./types";
 import { silenceText } from "./ui";
 
-afterEach(() => {
-  vi.restoreAllMocks();
-});
+interface Over {
+  machine?: string;
+  silenced?: Silence;
+  changing?: boolean;
+  can?: boolean;
+  why?: string;
+  onDone?: () => void;
+}
 
-const menu = (over: Partial<Parameters<typeof SilenceMenu>[0]> = {}): ReturnType<typeof render> =>
+const menu = (over: Over = {}): ReturnType<typeof render> =>
   render(
     <SilenceMenu
       namespace="default"
       name="web"
-      silenced={undefined}
-      changing={false}
-      can
-      why={undefined}
-      onDone={() => undefined}
-      {...over}
+      machine={over.machine}
+      silenced={over.silenced}
+      changing={over.changing === true}
+      can={over.can !== false}
+      why={over.why}
+      onDone={
+        over.onDone ??
+        ((): void => {
+          /* nothing follows */
+        })
+      }
     />,
   );
 
-describe("silence text", () => {
+describe("silence", () => {
   it("names the end time or the change", () => {
     const now = new Date(2026, 9, 13, 9, 0);
     expect(silenceText({ change: true }, now)).toBe("Silenced for the change");
     expect(silenceText({ until: new Date(2026, 9, 13, 10, 30).toISOString() }, now)).toMatch(/^Silenced until .*30/u);
     expect(silenceText({ until: new Date(2026, 9, 14, 10, 30).toISOString() }, now)).toMatch(/^Silenced until \S+ /u);
   });
-});
 
-describe("the silence menu", () => {
   it("silences for an hour, and offers the change only while one runs", async () => {
     const call = vi.spyOn(api, "silence").mockResolvedValue();
-    const done = vi.fn();
-    const { rerender } = menu({ onDone: done });
+    const done = vi.fn<() => void>();
+    const first = menu({ onDone: done });
     expect(screen.queryByRole("button", { name: /until the change ends/iu, hidden: true })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Silence web 1 hour", hidden: true }));
     expect(call).toHaveBeenCalledOnce();
-    const ask = call.mock.calls[0]?.[2];
-    expect(Date.parse(ask?.until ?? "") - Date.now()).toBeGreaterThan(59 * 60_000);
-    expect(done).toHaveBeenCalled();
-    rerender(
-      <SilenceMenu namespace="default" name="web" silenced={undefined} changing can why={undefined} onDone={done} />,
-    );
+    expect(Date.parse(String(call.mock.calls[0]?.[2]?.until)) - Date.now()).toBeGreaterThan(59 * 60_000);
+    expect(done).toHaveBeenCalledWith();
+    first.unmount();
+    menu({ changing: true, onDone: done });
     await userEvent.click(screen.getByRole("button", { name: "Silence web until the change ends", hidden: true }));
-    expect(call.mock.calls[1]?.[2]).toEqual({ change: true });
+    expect(call.mock.calls[1]?.[2]).toStrictEqual({ change: true });
+    call.mockRestore();
   });
 
   it("silences one machine and unsilences it", async () => {
@@ -59,6 +67,8 @@ describe("the silence menu", () => {
     expect(call.mock.calls[0]?.[2]?.machine).toBe("web-w-1");
     await userEvent.click(screen.getByRole("button", { name: "Unsilence web-w-1", hidden: true }));
     expect(off).toHaveBeenCalledWith("default", "web", "web-w-1");
+    call.mockRestore();
+    off.mockRestore();
   });
 
   it("is off with the reason for a user who may not change the cluster", () => {
@@ -70,23 +80,23 @@ describe("the silence menu", () => {
   });
 
   it("says why a silence failed", async () => {
-    vi.spyOn(api, "silence").mockRejectedValue(new Error("Too far ahead"));
+    const call = vi.spyOn(api, "silence").mockRejectedValue(new Error("Too far ahead"));
     menu();
     await userEvent.click(screen.getByRole("button", { name: "Silence web 1 hour", hidden: true }));
-    expect(await screen.findByText("Too far ahead.")).toBeTruthy();
+    await expect(screen.findByText("Too far ahead.")).resolves.toBeInstanceOf(HTMLElement);
+    call.mockRestore();
   });
-});
 
-describe("the silence line", () => {
-  it("shows the end and ends the silence", async () => {
+  it("shows the end on the cluster's line and ends the silence", async () => {
     const off = vi.spyOn(api, "unsilence").mockResolvedValue();
-    const done = vi.fn();
+    const done = vi.fn<() => void>();
     render(
       <SilenceLine namespace="default" name="web" silenced={{ change: true }} can why={undefined} onDone={done} />,
     );
-    expect(screen.getByText("Silenced for the change")).toBeTruthy();
+    expect(screen.getByText("Silenced for the change")).toBeInstanceOf(HTMLElement);
     await userEvent.click(screen.getByRole("button", { name: "Unsilence web" }));
     expect(off).toHaveBeenCalledWith("default", "web");
-    expect(done).toHaveBeenCalled();
+    expect(done).toHaveBeenCalledWith();
+    off.mockRestore();
   });
 });

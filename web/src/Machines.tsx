@@ -233,17 +233,22 @@ export function Machines({
                   {age(m.created)}
                 </td>
                 <td className="row-action">
-                  <MachineSilence
-                    cluster={c}
-                    machine={m}
-                    can={can}
-                    why={why}
-                    onDone={() => {
-                      onChanged();
-                      void health.reload();
-                    }}
-                  />
                   <MachineActions
+                    silence={
+                      <MachineSilence
+                        cluster={c}
+                        machine={m}
+                        can={can}
+                        why={why}
+                        onDone={() => {
+                          onChanged();
+                          void health.reload();
+                        }}
+                        onError={(message) => {
+                          setRowError(message === undefined ? undefined : { what: `Silence ${m.name}`, message });
+                        }}
+                      />
+                    }
                     machine={m}
                     can={can}
                     why={why}

@@ -43,11 +43,20 @@ function useAttempt(onDone: () => void): { error: string | undefined; run: (call
   return { error, run };
 }
 
-/**
- * SilenceMenu silences a cluster, or one machine when named, for a while, and ends a silence. A user
- * who may not change the cluster sees every item off, with why.
- */
-export function SilenceMenu({
+interface ItemProps {
+  namespace: string;
+  name: string;
+  machine?: string | undefined;
+  silenced: Silence | undefined;
+  changing: boolean;
+  can: boolean;
+  why: string | undefined;
+  onDone: () => void;
+  onError: (message: string | undefined) => void;
+}
+
+/** SilenceItems are the menu items that silence a cluster, or one machine when named, and end a silence. */
+export function SilenceItems({
   namespace,
   name,
   machine,
@@ -56,17 +65,19 @@ export function SilenceMenu({
   can,
   why,
   onDone,
-}: {
-  namespace: string;
-  name: string;
-  machine?: string;
-  silenced: Silence | undefined;
-  changing: boolean;
-  can: boolean;
-  why: string | undefined;
-  onDone: () => void;
-}): JSX.Element {
-  const { error, run } = useAttempt(onDone);
+  onError,
+}: ItemProps): JSX.Element {
+  const run = (call: () => Promise<void>): void => {
+    onError(undefined);
+    void (async () => {
+      try {
+        await call();
+        onDone();
+      } catch (err) {
+        onError(errorMessage(err));
+      }
+    })();
+  };
   const subject = machine ?? name;
   const choices: Choice[] = [
     "1 hour",
@@ -76,36 +87,65 @@ export function SilenceMenu({
   ];
   return (
     <>
-      <RowMenu label={`Silence ${subject}`} text="Silence" note="Acts at once">
-        {choices.map((c) => (
-          <GateButton
-            key={c}
-            reason={can ? undefined : why}
-            ariaLabel={`Silence ${subject} ${c.toLowerCase()}`}
-            onClick={() => {
-              run(async () =>
-                api.silence(namespace, name, {
-                  ...askFor(c, new Date()),
-                  ...(machine === undefined ? {} : { machine }),
-                }),
-              );
-            }}
-          >
-            {c}
-          </GateButton>
-        ))}
-        {!can && why !== undefined && <Reason block={{ why }} />}
-        {silenced !== undefined && (
-          <GateButton
-            reason={can ? undefined : why}
-            ariaLabel={`Unsilence ${subject}`}
-            onClick={() => {
-              run(async () => api.unsilence(namespace, name, machine));
-            }}
-          >
-            Unsilence
-          </GateButton>
-        )}
+      {choices.map((c) => (
+        <GateButton
+          key={c}
+          reason={can ? undefined : why}
+          ariaLabel={`Silence ${subject} ${c.toLowerCase()}`}
+          onClick={() => {
+            run(async () =>
+              api.silence(namespace, name, {
+                ...askFor(c, new Date()),
+                ...(machine === undefined ? {} : { machine }),
+              }),
+            );
+          }}
+        >
+          {c}
+        </GateButton>
+      ))}
+      {!can && why !== undefined && <Reason block={{ why }} />}
+      {silenced !== undefined && (
+        <GateButton
+          reason={can ? undefined : why}
+          ariaLabel={`Unsilence ${subject}`}
+          onClick={() => {
+            run(async () => api.unsilence(namespace, name, machine));
+          }}
+        >
+          Unsilence
+        </GateButton>
+      )}
+    </>
+  );
+}
+
+/** SilenceMenu is the cluster page's Silence menu. A user who may not change the cluster sees every item off, with why. */
+export function SilenceMenu({
+  namespace,
+  name,
+  machine,
+  silenced,
+  changing,
+  can,
+  why,
+  onDone,
+}: Omit<ItemProps, "onError">): JSX.Element {
+  const [error, setError] = useState<string>();
+  return (
+    <>
+      <RowMenu label={`Silence ${machine ?? name}`} text="Silence">
+        <SilenceItems
+          namespace={namespace}
+          name={name}
+          machine={machine}
+          silenced={silenced}
+          changing={changing}
+          can={can}
+          why={why}
+          onDone={onDone}
+          onError={setError}
+        />
       </RowMenu>
       <ErrorBox message={error} />
     </>
