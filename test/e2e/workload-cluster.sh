@@ -4603,7 +4603,9 @@ if [ -n "${KUBEHENGE_E2E_NAMESPACE:-}" ]; then
     # which carry no label of the cluster. A failed request is not an empty list.
     secrets_gone() {
         secrets=$(kubectl -n "${ns}" get secrets -o json) || return 1
-        printf '%s' "${secrets}" | jq -e --arg n "${name}" '[.items[] | select(.metadata.name | startswith($n + "-"))] | length == 0' > /dev/null
+        # until_true's timeout names what stayed, with its owners' kinds.
+        seen=$(printf '%s' "${secrets}" | jq -r --arg n "${name}" '[.items[] | select(.metadata.name | startswith($n + "-")) | .metadata.name + " (owners: " + ([.metadata.ownerReferences[]?.kind] | join(",")) + ")"] | join(", ")')
+        [ -z "${seen}" ]
     }
     until_true 300 "the cluster's Secrets in ${ns} removed" secrets_gone
 fi
