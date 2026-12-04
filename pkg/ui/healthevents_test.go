@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -187,5 +188,103 @@ func TestClusterAPIEventsReadPlainAndPreflightWaitsFoldWithTheMachine(t *testing
 	}
 	if !slices.Equal(lines, want) {
 		t.Errorf("lines = %q, want %q", lines, want)
+	}
+}
+
+func TestPodWarningsInsideAChangeFoldAndALaterRepeatStays(t *testing.T) {
+	t.Parallel()
+	old := settleNode("dev-cp-old", 72*time.Hour, 72*time.Hour)
+	pods := []corev1.Pod{settlePod("loki-0", "dev-cp-old", nil), settlePod("web", "dev-cp-old", nil)}
+	probe := settleEvent("Pod", "loki-0", "Unhealthy", "Readiness probe failed: 503", 2*time.Minute, 2)
+	attach := settleEvent("Pod", "loki-0", "FailedAttachVolume", "CSINode dev-md-0-x does not contain driver", 3*time.Minute, 13)
+	nodeFault := settleEvent("Node", "dev-cp-old", "NodeNotReady", "Node dev-cp-old status is now: NodeNotReady", 2*time.Minute, 1)
+	// The worker turned Ready 4 minutes ago, so its settle period has not passed.
+	nodes := []corev1.Node{old, settleNode("dev-md-0-x", 6*time.Minute, 4*time.Minute)}
+	lines, _ := settleItems(&managementRead{}, &workloadRead{nodes: nodes, pods: pods, events: []corev1.Event{probe, attach, nodeFault}})
+	want := []string{"Cluster: 15 events, settling", "Node kube-system/dev-cp-old: Node dev-cp-old status is now: NodeNotReady"}
+	if !slices.Equal(lines, want) {
+		t.Errorf("during: lines = %q, want %q", lines, want)
+	}
+	// Once the settle period has passed, a probe that keeps failing shows as itself.
+	nodes = []corev1.Node{old, settleNode("dev-md-0-x", 20*time.Minute, 15*time.Minute)}
+	lines, _ = settleItems(&managementRead{}, &workloadRead{nodes: nodes, pods: pods, events: []corev1.Event{probe}})
+	if !slices.Equal(lines, []string{"Pod kube-system/loki-0: Readiness probe failed: 503"}) {
+		t.Errorf("after: lines = %q", lines)
+	}
+}
+
+func TestAGroupIsSettlingUntilTheSettlePeriodHasPassed(t *testing.T) {
+	t.Parallel()
+	pods := []corev1.Pod{settlePod("calico-node-x", "dev-md-0-x", nil)}
+	events := []corev1.Event{settleEvent("Pod", "calico-node-x", "FailedCreatePodSandBox", "plugin failed", 3*time.Minute, 2)}
+	for ready, want := range map[time.Duration]string{4 * time.Minute: "settling", 6 * time.Minute: "settled"} {
+		nodes := []corev1.Node{settleNode("dev-md-0-x", 10*time.Minute, ready)}
+		lines, _ := settleItems(&managementRead{}, &workloadRead{nodes: nodes, pods: pods, events: events})
+		if !slices.Equal(lines, []string{"Node dev-md-0-x: 2 start-up events, " + want}) {
+			t.Errorf("ready %v ago: lines = %q", ready, lines)
+		}
+	}
+}
+
+func TestMetricsEventsFoldWithEachDistributionsMetricsServer(t *testing.T) {
+	t.Parallel()
+	for name, labels := range map[string]map[string]string{
+		"rke2":    {"app": "rke2-metrics-server"},
+		"k3s":     {"k8s-app": "metrics-server"},
+		"kubeadm": {"app.kubernetes.io/name": "metrics-server"},
+		"talos":   {"k8s-app": "metrics-server"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			nodes := []corev1.Node{settleNode("dev-md-0-x", 10*time.Minute, 8*time.Minute)}
+			pods := []corev1.Pod{settlePod("metrics-server-1", "dev-md-0-x", labels)}
+			events := []corev1.Event{settleEvent("HorizontalPodAutoscaler", "web", "FailedGetResourceMetric", "no metrics returned", 7*time.Minute, 3)}
+			lines, _ := settleItems(&managementRead{}, &workloadRead{nodes: nodes, pods: pods, events: events})
+			if !slices.Equal(lines, []string{"Node dev-md-0-x: 3 start-up events, settled"}) {
+				t.Errorf("lines = %q", lines)
+			}
+		})
+	}
+}
+
+func TestClusterAPIProgressReadsPlainAndFoldsDuringAChange(t *testing.T) {
+	t.Parallel()
+	drained := settleEvent("Machine", "dev-md-0-z", volumesDetachedReason, "success waiting for node volumes detaching Machine's node \"dev-md-0-z\"", 5*time.Minute, 1)
+	rotated := settleEvent("Cluster", "dev", topologyCreateReason, "Created ProxmoxMachineTemplate \"clusters/b\" as a replacement for \"a\" (template rotation)", 8*time.Minute, 1)
+	created := settleEvent("Cluster", "dev", topologyCreateReason, "Created InfrastructureCluster \"clusters/dev\"", 8*time.Minute, 1)
+	for _, e := range []*corev1.Event{&drained, &rotated, &created} {
+		e.Type = corev1.EventTypeNormal
+	}
+	c := settleCluster()
+	rec := changeRecord{By: "u", At: settleNow.Add(-9 * time.Minute)}
+	raw, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Annotations = map[string]string{changeAnnotation: string(raw)}
+	events := []corev1.Event{drained, rotated, created}
+	mc := clusterv1.Machine{}
+	mc.Name, mc.CreationTimestamp = "dev-md-0-z", ago(72*time.Hour)
+	mc.Status.NodeRef.Name = "dev-md-0-z"
+	// With nothing settling the events stay, in plain words.
+	got := eventsSection(c, &managementRead{machines: []clusterv1.Machine{mc}, events: events}, &workloadRead{skipped: "not up"}, settleNow)
+	var lines []string
+	for _, it := range got.Items {
+		lines = append(lines, it.Message)
+	}
+	slices.Sort(lines)
+	if want := []string{"Created InfrastructureCluster \"clusters/dev\"", "Template replaced", "Volumes detached"}; !slices.Equal(lines, want) {
+		t.Errorf("outside: lines = %q, want %q", lines, want)
+	}
+	// While a machine is joining they fold into the change's line.
+	joining := clusterv1.Machine{}
+	joining.Name, joining.CreationTimestamp = "dev-md-0-x", ago(6*time.Minute)
+	got = eventsSection(c, &managementRead{machines: []clusterv1.Machine{mc, joining}, events: events}, &workloadRead{skipped: "not up"}, settleNow)
+	lines = nil
+	for _, it := range got.Items {
+		lines = append(lines, it.Object+": "+it.Message)
+	}
+	if !slices.Equal(lines, []string{"Cluster: 3 events, settling"}) {
+		t.Errorf("during: lines = %q", lines)
 	}
 }
