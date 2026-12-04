@@ -278,9 +278,9 @@ warnings_clear() {
     items=$(jq -r '(.attention // [])[] | select(.severity == "warning" or .severity == "error") | "\(.severity) \(.what): \(.message // "")"' "${work}/health.json")
     [ -z "${items}" ]
 }
-# warning_counts: the Warning events of the last sample, as {k: reason and object, c: count}.
+# warning_counts: the Warning events of the last sample, as {k: reason, object and message, c: count}.
 warning_counts() {
-    jq -c '[(.events.items // [])[] | select(.type == "Warning") | {k: "\(.reason) on \(.object)", c: .count}]' "${work}/health.json"
+    jq -c '[(.events.items // [])[] | select(.type == "Warning") | {k: "\(.reason) on \(.object): \(.message)", c: .count}]' "${work}/health.json"
 }
 
 # check <label>: the three checks of a settled change.
@@ -309,7 +309,7 @@ check() {
     record "${1}"
     after=$(warning_counts)
     again=$(jq -nr --argjson a "${before}" --argjson b "${after}" \
-        '[$b[] | . as $e | select((($a | map(select(.k == $e.k)) | first | .c) // 0) < $e.c) | .k] | unique | join(", ")')
+        '[$b[] | . as $e | (($a | map(select(.k == $e.k)) | first | .c) // 0) as $was | select($was < $e.c) | "\($e.k) (\($was) then \($e.c))"] | unique | join("; ")')
     [ -z "${again}" ] || fail "after ${1} settled, these Warning events fired again: ${again}"
 }
 
