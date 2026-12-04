@@ -36,6 +36,10 @@ type runStep struct {
 	At     *time.Time `json:"at,omitempty"`
 	State  string     `json:"state"`
 	Detail string     `json:"detail,omitempty"`
+	// How says in what order the step takes its machines.
+	How string `json:"how,omitempty"`
+	// Machines are those the step concerns, where it works on machines.
+	Machines []runMachine `json:"machines,omitempty"`
 }
 
 type changeRecord struct {
@@ -98,7 +102,7 @@ func (r replaced) step(name string) runStep {
 
 // changeRun is a cluster's last change as a run: accepted, then the machines it replaces or adds,
 // then the cluster settling on it.
-func changeRun(c *clusterv1.Cluster, machines []clusterv1.Machine, rec *changeRecord) runView {
+func changeRun(c *clusterv1.Cluster, machines []clusterv1.Machine, rec *changeRecord, where placer) runView {
 	v := runView{
 		ID: "change/" + clusterKey(c.Namespace, c.Name), Kind: runChange, Namespace: c.Namespace, Cluster: c.Name,
 		What: "Change cluster", By: rec.By, Started: &rec.At, EventsSince: &rec.At,
@@ -113,13 +117,19 @@ func changeRun(c *clusterv1.Cluster, machines []clusterv1.Machine, rec *changeRe
 	last := rec.At
 	steps := []runStep{{Name: "Accepted", State: stepDone, At: &rec.At}}
 	if rec.does(effectControlPlane, effectAll) {
-		steps = append(steps, controlPlane.step("Replace control planes"))
+		list := runMachinesOf(machines, rec.At, where, func(m *clusterv1.Machine, _ bool) bool { return isControlPlane(m) })
+		step := controlPlane.step("Replace control planes")
+		steps = append(steps, withMachines(&step, list, controlPlaneHow))
 	}
 	if rec.does(effectWorkers, effectAll) {
-		steps = append(steps, workers.step("Replace workers"))
+		list := runMachinesOf(machines, rec.At, where, func(m *clusterv1.Machine, _ bool) bool { return !isControlPlane(m) })
+		step := workers.step("Replace workers")
+		steps = append(steps, withMachines(&step, list, workersHow))
 	}
 	if rec.does(effectScales) {
-		steps = append(steps, scaled(c, machines))
+		list := runMachinesOf(machines, rec.At, where, func(m *clusterv1.Machine, fresh bool) bool { return fresh || !m.DeletionTimestamp.IsZero() })
+		step := scaled(c, machines)
+		steps = append(steps, withMachines(&step, list, ""))
 	}
 	for i := range machines {
 		if t := machines[i].CreationTimestamp.Time; t.After(last) {

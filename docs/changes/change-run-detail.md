@@ -1,0 +1,7 @@
+### Added
+
+- **Machines of a change:** each machine step of a run's page lists its machines with node, state, reason and age, with their events, and the info says in what order they are replaced.
+
+### Changed
+
+- **A run's events:** they stand in the order they were first seen. A repeat updates its own line instead of jumping to the end.
