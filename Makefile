@@ -532,6 +532,11 @@ e2e-autoscaler:
 e2e-control-plane-ha:
 	test/e2e/control-plane-ha.sh
 
+# Against the management cluster in KUBECONFIG; settings in test/e2e/change-mix.sh.
+.PHONY: e2e-change-mix
+e2e-change-mix:
+	test/e2e/change-mix.sh
+
 # Against the management cluster in KUBECONFIG on a Proxmox VE cluster of two nodes; settings in
 # test/e2e/two-nodes.sh.
 .PHONY: e2e-two-nodes

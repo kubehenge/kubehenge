@@ -30,6 +30,18 @@ templates_of() {
         rke2*) echo "rke2 ${node_os}" ;;
         k3s*) echo "k3s ${node_os}" ;;
         rancher | cluster-mesh | autoscaler | control-plane-ha | two-nodes) echo k3s ;;
+        # One distribution, drawn from the seed, which the cluster starts on and keeps.
+        change-mix)
+            # shellcheck source=change-mix-draw.sh
+            command -v change_mix_draw > /dev/null || . "$(dirname "$0")/change-mix-draw.sh"
+            change_mix_seed
+            change_mix_draw "${mix_seed}"
+            case "${mix_distribution}" in
+                kubeadm) echo "kubeadm --kubernetes-version ${from} ${node_os}" ;;
+                talos) echo "talos --talos-version ${talos_from}" ;;
+                *) echo "${mix_distribution} ${node_os}" ;;
+            esac
+            ;;
         # The test moves its cluster to another node OS than the default.
         node-image-refresh)
             echo k3s
