@@ -14,6 +14,7 @@ workload-cluster | *:*/pod/* | event: FailedScheduling: (.* nodes are available:
 * | *:*/pod/* | event: (FailedDaemonPod|NodeShutdown|Failed):  | a node reboots or a container waits for its API on purpose in this lane
 * | *:-/node/* | event: (Rebooted|InvalidDiskCapacity):  | the lane reboots nodes on purpose, and the capacity event is the kubelet before containerd reports
 * | *:*/service/* | event: ClusterIPNotAllocated: .*repairing | the API server repairs its IP allocator after a start
+* | *:-/servicecidr/- | event: KubernetesDefaultServiceCIDRInconsistent: The default ServiceCIDR \[\] does not match | a new API server compares the default ServiceCIDR before it has written its ranges, and an empty list is only that
 * | *:-/endpoints/* | event: FailedToCreateEndpoint: .*already exists | the endpoints controller races the service creation
 * | *:*/*issuer/* | event: (ErrGetKeyPair|ErrInitIssuer): .*secrets? .* not found | a CA issuer is read before its certificate is issued
 * | *:*/issuer/* | event: (ErrGetKeyPair|ErrInitIssuer): .*not found | a CA issuer is read before its certificate is issued
