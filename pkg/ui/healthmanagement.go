@@ -795,7 +795,7 @@ func eventsSection(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, no
 	s.Error = strings.Join(problems, ", ")
 	ours := clusterObject(c, m)
 	from := now.Add(-eventWindow)
-	settle := newSettlingNodes(m, wl, now)
+	settle := newSettlingNodes(c, m, wl, now)
 	merged, groups := eventMerge{}, map[string]*settledGroup{}
 	add := func(source string, e *corev1.Event) {
 		last := eventTime(e)
@@ -827,7 +827,7 @@ func eventsSection(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, no
 		s.Items = append(s.Items, *e)
 	}
 	for _, g := range groups {
-		s.Items = append(s.Items, g.view())
+		s.Items = append(s.Items, g.view(now))
 	}
 	slices.SortFunc(s.Items, func(x, y eventView) int { return cmp.Or(y.Last.Compare(x.Last), strings.Compare(x.Object, y.Object)) })
 	if len(s.Items) > eventsShown {

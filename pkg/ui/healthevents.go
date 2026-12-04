@@ -12,13 +12,19 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
+// changeSettling is how long after a node turns Ready its workloads keep failing probes and
+// attaching volumes while they move to it and restart.
+const changeSettling = 5 * time.Minute
+
 // settlingQuiet is how long the events of a node that is not Ready yet, or is going, must have
 // stopped before they fold. A Ready node folds what stopped within settling of its becoming Ready.
 const settlingQuiet = time.Minute
 
 const (
-	// metricsServer is what the metrics server's pods are labelled with.
-	metricsServer = "metrics-server"
+	// metricsServer is what the metrics server's pods are labelled with, as k3s, kubeadm and Talos
+	// have it. RKE2 ships it as rke2MetricsServer.
+	metricsServer     = "metrics-server"
+	rke2MetricsServer = "rke2-metrics-server"
 	// sourceMixed is a folded line made of events from both clusters.
 	sourceMixed = "mixed"
 	// preflightReason is Cluster API's wait for a joining machine, which it repeats until the
@@ -26,7 +32,17 @@ const (
 	preflightReason = "ControlPlaneUnhealthy"
 	// nodeRefReason is Cluster API's event whose message is only the node's name.
 	nodeRefReason = "SuccessfulSetNodeRef"
+	// volumesDetachedReason and topologyCreateReason are Cluster API's progress while a change
+	// replaces machines and their templates.
+	volumesDetachedReason = "NodeVolumesDetached"
+	topologyCreateReason  = "TopologyCreate"
 )
+
+// metricsServerLabels are the labels a distribution's metrics server pods carry their name in.
+var metricsServerLabels = []string{"k8s-app", "app", "app.kubernetes.io/name"}
+
+// changeReasons are the Cluster API events that fold into a change's line while it runs.
+var changeReasons = []string{nodeRefReason, volumesDetachedReason, topologyCreateReason}
 
 // metricsReasons are the events of a HorizontalPodAutoscaler that cannot read metrics. No object
 // ties one to a node, so they fold with the node of the metrics server's pod.
@@ -42,15 +58,21 @@ type settlingNode struct {
 	// settledAt is when the node has been Ready for settling. Zero while it is not Ready.
 	settledAt        time.Time
 	leaving, removed bool
+	// since is when the node or its machine began coming or going.
+	since time.Time
+	// change marks the line of the whole change, not of one node.
+	change bool
 }
 
 // state is how a folded line says where the node stands.
-func (n *settlingNode) state() string {
+func (n *settlingNode) state(now time.Time) string {
 	switch {
 	case n.removed:
 		return "node removed"
 	case n.leaving:
 		return "node leaving"
+	case n.settledAt.After(now):
+		return "settling"
 	case !n.settledAt.IsZero():
 		return "settled"
 	default:
@@ -81,6 +103,9 @@ type settlingNodes struct {
 	read       bool
 	podNode    map[string]string
 	metricNode []string
+	// change is the stretch from the first node coming or going to the last one settling, nil
+	// when no node is.
+	change *settlingNode
 	// nodeRefNames are the names a node reference event only repeats.
 	nodeRefNames map[string]bool
 	machines     []string
@@ -91,16 +116,16 @@ func newcomer(n *corev1.Node, now time.Time) *settlingNode {
 	if n.CreationTimestamp.Time.Before(now.Add(-eventWindow)) {
 		return nil
 	}
-	sn := &settlingNode{name: n.Name}
+	sn := &settlingNode{name: n.Name, since: n.CreationTimestamp.Time}
 	for _, c := range n.Status.Conditions {
 		if c.Type == corev1.NodeReady && c.Status == corev1.ConditionTrue {
-			sn.settledAt = cmp.Or(c.LastTransitionTime.Time, n.CreationTimestamp.Time).Add(settling)
+			sn.settledAt = cmp.Or(c.LastTransitionTime.Time, n.CreationTimestamp.Time).Add(changeSettling)
 		}
 	}
 	return sn
 }
 
-func newSettlingNodes(m *managementRead, wl *workloadRead, now time.Time) *settlingNodes {
+func newSettlingNodes(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now time.Time) *settlingNodes {
 	s := &settlingNodes{
 		now: now, byName: map[string]*settlingNode{}, live: map[string]bool{}, podNode: map[string]string{},
 		nodeRefNames: map[string]bool{}, read: wl.skipped == "" && wl.connectErr == nil && wl.nodesErr == nil,
@@ -113,8 +138,11 @@ func newSettlingNodes(m *managementRead, wl *workloadRead, now time.Time) *settl
 	for i := range wl.pods {
 		p := &wl.pods[i]
 		s.podNode[p.Namespace+"/"+p.Name] = p.Spec.NodeName
-		if p.Labels["k8s-app"] == metricsServer || p.Labels["app.kubernetes.io/name"] == metricsServer {
-			s.metricNode = append(s.metricNode, p.Spec.NodeName)
+		for _, key := range metricsServerLabels {
+			if v := p.Labels[key]; v == metricsServer || v == rke2MetricsServer {
+				s.metricNode = append(s.metricNode, p.Spec.NodeName)
+				break
+			}
 		}
 	}
 	for i := range m.machines {
@@ -124,11 +152,14 @@ func newSettlingNodes(m *managementRead, wl *workloadRead, now time.Time) *settl
 		var sn *settlingNode
 		switch {
 		case !mc.DeletionTimestamp.IsZero() || mc.Status.Phase == string(clusterv1.MachinePhaseDeleting):
-			sn = &settlingNode{leaving: true}
+			sn = &settlingNode{leaving: true, since: now}
+			if mc.DeletionTimestamp != nil {
+				sn.since = mc.DeletionTimestamp.Time
+			}
 		case nodes[name] != nil:
 			sn = newcomer(nodes[name], now)
 		case mc.Status.NodeRef.Name == "" && !mc.CreationTimestamp.Time.Before(now.Add(-eventWindow)):
-			sn = &settlingNode{}
+			sn = &settlingNode{since: mc.CreationTimestamp.Time}
 		}
 		if sn != nil {
 			sn.name = name
@@ -143,7 +174,35 @@ func newSettlingNodes(m *managementRead, wl *workloadRead, now time.Time) *settl
 			}
 		}
 	}
+	s.findChange(c)
 	return s
+}
+
+// findChange finds the stretch the settling nodes make, from the change the user made when there
+// was one. It runs until now while a node is not
+// settled, and for changeSettling after the last one turned Ready.
+func (s *settlingNodes) findChange(c *clusterv1.Cluster) {
+	var since, until time.Time
+	open := false
+	for _, n := range s.byName {
+		if since.IsZero() || n.since.Before(since) {
+			since = n.since
+		}
+		open = open || n.settledAt.IsZero()
+		if n.settledAt.After(until) {
+			until = n.settledAt
+		}
+	}
+	if since.IsZero() {
+		return
+	}
+	if rec, ok := recentChange(c, s.now); ok && rec.At.Before(since) {
+		since = rec.At
+	}
+	if open {
+		until = s.now.Add(changeSettling)
+	}
+	s.change = &settlingNode{change: true, since: since, settledAt: until}
 }
 
 // lookup is the node of a name, a removed one when the cluster has no such node any more.
@@ -204,7 +263,16 @@ func nameByte(b byte) bool {
 	return b == '-' || b == '.' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
 }
 
-// fold finds the node an event that last happened at last is the noise of.
+// ofChange tells whether an event is a pod's warning or Cluster API's progress, which a change
+// causes anywhere in the cluster.
+func ofChange(source string, e *corev1.Event) bool {
+	if source == sourceManagement {
+		return slices.Contains(changeReasons, e.Reason)
+	}
+	return e.InvolvedObject.Kind == "Pod"
+}
+
+// fold finds the node, or the change, an event that last happened at last is the noise of.
 func (s *settlingNodes) fold(source string, e *corev1.Event, last time.Time) (*settlingNode, bool) {
 	progress := source == sourceManagement && e.Reason == preflightReason
 	for _, name := range s.concerned(source, e) {
@@ -212,16 +280,31 @@ func (s *settlingNodes) fold(source string, e *corev1.Event, last time.Time) (*s
 			return n, true
 		}
 	}
+	if c := s.change; c != nil && ofChange(source, e) && !last.Before(c.since) && !last.After(c.settledAt) {
+		return c, true
+	}
 	return nil, false
 }
 
-// plain says an event whose message only repeats a name in a phrase.
+// plain gives Cluster API's controller wording a short label.
 func (s *settlingNodes) plain(source string, e *corev1.Event) *corev1.Event {
-	if source != sourceManagement || e.Reason != nodeRefReason || !s.nodeRefNames[strings.TrimSpace(e.Message)] {
+	label := ""
+	switch {
+	case source != sourceManagement:
+	case e.Reason == nodeRefReason && s.nodeRefNames[strings.TrimSpace(e.Message)]:
+		label = "Node linked"
+	case e.Reason == volumesDetachedReason:
+		label = "Volumes detached"
+	case e.Reason == topologyCreateReason && strings.HasSuffix(e.Message, "(template rotation)"):
+		label = "Template replaced"
+	default:
+		return e
+	}
+	if label == "" {
 		return e
 	}
 	plain := *e
-	plain.Message = "Node linked"
+	plain.Message = label
 	return &plain
 }
 
@@ -232,9 +315,12 @@ type settledGroup struct {
 }
 
 // view is the folded line, with the events it holds newest first.
-func (g *settledGroup) view() eventView {
+func (g *settledGroup) view(now time.Time) eventView {
 	v := eventView{Type: corev1.EventTypeNormal, Reason: "Start-up", Object: "Node " + g.node.name}
-	if g.node.leaving || g.node.removed {
+	switch {
+	case g.node.change:
+		v.Reason, v.Object = "Change", "Cluster"
+	case g.node.leaving || g.node.removed:
 		v.Reason = "Removal"
 	}
 	for _, e := range g.events {
@@ -251,13 +337,13 @@ func (g *settledGroup) view() eventView {
 		}
 	}
 	slices.SortFunc(v.Folded, func(x, y eventView) int { return cmp.Or(y.Last.Compare(x.Last), strings.Compare(x.Object, y.Object)) })
-	what := "start-up events"
-	if v.Reason == "Removal" {
-		what = "events"
+	what := "events"
+	if v.Reason == "Start-up" {
+		what = "start-up events"
 	}
 	if v.Count == 1 {
 		what = strings.TrimSuffix(what, "s")
 	}
-	v.Message = fmt.Sprintf("%d %s, %s", v.Count, what, g.node.state())
+	v.Message = fmt.Sprintf("%d %s, %s", v.Count, what, g.node.state(now))
 	return v
 }
