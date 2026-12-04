@@ -244,6 +244,9 @@ func podsSection(wl *workloadRead, now time.Time, a *attention) section[podView]
 			break
 		}
 		what := "Pod " + v.Namespace + "/" + v.Name + ": " + v.Reason
+		if v.Reason == "Starting" {
+			what = "Pod " + v.Namespace + "/" + v.Name + " starting"
+		}
 		if v.Restarts > 0 {
 			what += fmt.Sprintf(", %d restarts", v.Restarts)
 		}
@@ -269,7 +272,11 @@ func podProblem(p *corev1.Pod, now time.Time) (podView, bool) {
 		}
 	}
 	if unwell == "" && !phaseProblem(p, statuses, &v, now) {
-		return podView{}, false
+		if !starting(p, now) {
+			return podView{}, false
+		}
+		// phaseProblem may have filled in a warning it then withheld.
+		v.Severity, v.Reason, v.Message = severityProgress, "Starting", ""
 	}
 	// Only a container that has run has a log, so one still waiting for its image or a node offers none.
 	ran := map[string]bool{}
@@ -289,6 +296,27 @@ func podProblem(p *corev1.Pod, now time.Time) (podView, bool) {
 		}
 	}
 	return v, true
+}
+
+// starting tells a pod that is not ready yet and still has its startup grace. A Job's pod runs to
+// completion and often has no readiness, so it never counts.
+func starting(p *corev1.Pod, now time.Time) bool {
+	if !p.DeletionTimestamp.IsZero() || now.Sub(p.CreationTimestamp.Time) >= startupGrace {
+		return false
+	}
+	if owner := metav1.GetControllerOf(p); owner != nil && owner.Kind == "Job" {
+		return false
+	}
+	switch p.Status.Phase {
+	case corev1.PodPending:
+		return true
+	case corev1.PodRunning:
+		ready := podCondition(p, corev1.PodReady)
+		return ready != nil && ready.Status != corev1.ConditionTrue
+	case corev1.PodSucceeded, corev1.PodFailed, corev1.PodUnknown:
+		return false
+	}
+	return false
 }
 
 // containerProblem fills in what keeps a container from running, or what stopped it lately.
@@ -336,7 +364,9 @@ func phaseProblem(p *corev1.Pod, statuses []corev1.ContainerStatus, v *podView, 
 		return failedProblem(p, statuses, v)
 	case corev1.PodRunning:
 		ready := podCondition(p, corev1.PodReady)
-		if ready == nil || ready.Status == corev1.ConditionTrue || now.Sub(ready.LastTransitionTime.Time) < settling {
+		// A pod inside its startup grace is still starting, however long its readiness has been false.
+		young := now.Sub(p.CreationTimestamp.Time) < startupGrace
+		if ready == nil || ready.Status == corev1.ConditionTrue || young || now.Sub(ready.LastTransitionTime.Time) < settling {
 			return false
 		}
 		v.Severity, v.Reason, v.Since = severityWarning, "NotReady", ready.LastTransitionTime.Time

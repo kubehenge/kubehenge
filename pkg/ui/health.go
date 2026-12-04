@@ -288,8 +288,9 @@ func (a *attention) sorted() []attentionView {
 func verdict(c *clusterv1.Cluster, unreachable bool, items []attentionView) string {
 	worst := len(severities)
 	for i := range items {
-		// A workload's pod is listed for the user, and says nothing of the cluster it runs in.
-		if items[i].Section != sectionPods {
+		// A workload's pod is listed for the user, and says nothing of the cluster it runs in,
+		// except that one still starting is a change under way.
+		if items[i].Section != sectionPods || items[i].Severity == severityProgress {
 			worst = min(worst, severityRank(items[i].Severity))
 		}
 	}
