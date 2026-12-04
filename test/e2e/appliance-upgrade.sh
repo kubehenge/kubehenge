@@ -38,7 +38,7 @@ ctid=${KUBEHENGE_E2E_APPLIANCE_ID:?} address=${KUBEHENGE_E2E_APPLIANCE_ADDRESS:?
 : "${KUBEHENGE_E2E_GATEWAY:?}" "${KUBEHENGE_E2E_DNS:?}"
 controller_image=${KUBEHENGE_E2E_CONTROLLER_IMAGE:?}
 # The cluster a user has running across the upgrade, on the network the lanes' clusters use.
-: "${KUBEHENGE_E2E_NODE:?}" "${KUBEHENGE_E2E_ADDRESS:?}" "${KUBEHENGE_E2E_ENDPOINT:?}" "${KUBEHENGE_E2E_ADDRESSES:?}" "${KUBEHENGE_E2E_PREFIX:?}"
+: "${KUBEHENGE_E2E_NODE:?}" "${KUBEHENGE_E2E_ENDPOINT:?}" "${KUBEHENGE_E2E_ADDRESSES:?}" "${KUBEHENGE_E2E_PREFIX:?}"
 cluster_name=e2e-upgrade
 # The RKE2 class takes RKE2's own form of the version.
 cluster_version=${KUBEHENGE_E2E_FROM:-v1.36.5}+rke2r1
@@ -176,10 +176,8 @@ awk '{print $2}' "${work}/vms-before" > "${work}/management-ids"
 step "a ${cluster_name} cluster of the published release's template, built through its interface"
 # The user's steps: a template of the line, then a cluster of it. The upgrade changes the template
 # tags of a line, and this cluster must still be able to grow after it.
-body=$(jq -n --arg n "${KUBEHENGE_E2E_NODE}" --arg s "${KUBEHENGE_E2E_STORAGE:-local}" --arg b "${KUBEHENGE_E2E_BRIDGE:-vmbr0}" \
-    --arg a "${KUBEHENGE_E2E_ADDRESS}" --arg g "${KUBEHENGE_E2E_GATEWAY}" --arg d "${KUBEHENGE_E2E_DNS}" \
-    '{distribution: "rke2", node: $n, storage: $s, importStorage: $s, bridge: $b, cpuType: "host",
-        buildAddress: $a, buildGateway: $g, buildDNS: ($d | split(","))}')
+body=$(jq -n --arg n "${KUBEHENGE_E2E_NODE}" --arg s "${KUBEHENGE_E2E_STORAGE:-local}" \
+    '{distribution: "rke2", node: $n, storage: $s, importStorage: $s, cpuType: "host"}')
 expect 202 "building the RKE2 template" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/templates" "${body}"
 until_true 3600 "the template build to end" templates_built
 body_is '.job.state == "succeeded" and (.templates | length) > 0' "the template build did not succeed"

@@ -963,13 +963,6 @@ export interface TemplateRefreshSettings {
   storage?: string;
   /** The Proxmox VE node the build VM runs on. Empty: the first management node. */
   node?: string;
-  /** The build VM's bridge, a VNet as zone/vnet. Empty: the first cluster bridge. */
-  bridge?: string;
-  /** The build VM's VLAN tag. Absent: untagged. */
-  vlan?: number;
-  address?: string;
-  gateway?: string;
-  dns?: string[];
   creatorBuilds?: boolean;
   /** Unset is on. */
   kubeadmPatches?: boolean;
@@ -1709,12 +1702,6 @@ export interface TemplateRequest {
   storage: string;
   importStorage: string;
   isoStorage?: string;
-  /** Only a Talos build has a network: bridge, VLAN and the static address. */
-  bridge?: string;
-  vlan?: number;
-  buildAddress?: string;
-  buildGateway?: string;
-  buildDNS?: string[];
   /** The hardware the clones keep. Absent, the line's newest build's, else the default. */
   cpuType?: string;
   ssd?: boolean;

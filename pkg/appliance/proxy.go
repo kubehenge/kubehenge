@@ -188,7 +188,7 @@ func checkProxyExceptions(p *Proxy, pr *problems) {
 }
 
 // NoProxyList is everything that bypasses the proxy: the machine and the cluster's own names, the
-// Proxmox VE API host, the management nodes' network, the build VM's network, the management
+// Proxmox VE API host, the management nodes' network, the management
 // cluster's pod and service ranges, and then the administrator's own entries. Workload clusters'
 // node networks are not known here, so the administrator lists those.
 func (s *Settings) NoProxyList(proxmoxURL string) []string {
@@ -201,11 +201,6 @@ func (s *Settings) NoProxyList(proxmoxURL string) []string {
 	}
 	for _, a := range slices.Concat(s.NodeAddresses, s.NodeAddressesIPv6) {
 		if prefix, err := netip.ParsePrefix(a); err == nil {
-			list = append(list, prefix.Masked().String())
-		}
-	}
-	if s.TemplateRefresh != nil && s.TemplateRefresh.Address != "" {
-		if prefix, err := netip.ParsePrefix(s.TemplateRefresh.Address); err == nil {
 			list = append(list, prefix.Masked().String())
 		}
 	}

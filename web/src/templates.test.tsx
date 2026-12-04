@@ -15,11 +15,6 @@ const form = {
   storage: "ceph",
   importStorage: "local",
   isoStorage: "",
-  bridge: "vmbr0",
-  vlan: "",
-  buildAddress: "",
-  buildGateway: "",
-  buildDNS: "",
   cpuType: "",
   ssd: "" as const,
   discard: "" as const,
@@ -33,8 +28,6 @@ describe("vM templates", () => {
     expect(buildProblems({ ...form, kubernetesVersion: "1.37" })).toStrictEqual({
       kubernetesVersion: "Enter a version such as v1.36.5",
     });
-    // Only a Talos build has a network, so the others are not asked about one.
-    expect(buildProblems({ ...form, bridge: "", vlan: "70000", buildAddress: "192.0.2.50/24" })).toStrictEqual({});
     // Hardware left open is not sent, so the newest build's stands.
     expect(buildRequest(form)).not.toHaveProperty("cpuType");
     expect(buildRequest(form)).not.toHaveProperty("ssd");
@@ -44,53 +37,25 @@ describe("vM templates", () => {
     expect(buildProblems({ ...form, cpuType: "x86 64" })).toStrictEqual({
       cpuType: "Enter a CPU type such as host or x86-64-v3",
     });
-    expect(buildRequest({ ...form, distribution: "k3s", nodeOS: "rocky-10", vlan: "30" })).toStrictEqual({
+    expect(buildRequest({ ...form, distribution: "k3s", nodeOS: "rocky-10" })).toStrictEqual({
       distribution: "k3s",
       nodeOS: "rocky-10",
       node: "pve1",
       storage: "ceph",
       importStorage: "local",
     });
-    const kubeadm = buildRequest({
-      ...form,
-      buildAddress: "192.0.2.50/24",
-      buildGateway: "192.0.2.1",
-      buildDNS: "192.0.2.1",
-    });
-    expect(kubeadm).toMatchObject({ kubernetesVersion: "v1.37.1" });
-    expect(kubeadm).not.toHaveProperty("buildAddress");
-    expect(kubeadm).not.toHaveProperty("bridge");
-    // A Talos template has a build VM but no node OS of its own.
+    expect(buildRequest(form)).toMatchObject({ kubernetesVersion: "v1.37.1" });
+    // A Talos template has no node OS of its own.
     const talos = { ...form, distribution: "talos" as const, nodeOS: "almalinux-10", talosVersion: "v1.14" };
     expect(buildProblems(talos)).toStrictEqual({ talosVersion: "Enter a release such as v1.14.4" });
-    expect(
-      buildProblems({ ...talos, talosVersion: "v1.14.4", vlan: "70000", buildAddress: "192.0.2.50" }),
-    ).toStrictEqual({
-      vlan: "A whole number from 1 to 4094",
-      buildAddress: "Enter the prefix length, a gateway and a DNS server",
-    });
-    expect(
-      buildRequest({
-        ...talos,
-        talosVersion: "v1.14.4",
-        vlan: "30",
-        isoStorage: "local",
-        buildAddress: "192.0.2.50/24",
-        buildGateway: "192.0.2.1",
-        buildDNS: "192.0.2.1",
-      }),
-    ).toStrictEqual({
+    expect(buildProblems({ ...talos, talosVersion: "v1.14.4" })).toStrictEqual({});
+    expect(buildRequest({ ...talos, talosVersion: "v1.14.4", isoStorage: "local" })).toStrictEqual({
       distribution: "talos",
       talosVersion: "v1.14.4",
       node: "pve1",
       storage: "ceph",
       importStorage: "local",
-      bridge: "vmbr0",
-      vlan: 30,
       isoStorage: "local",
-      buildAddress: "192.0.2.50/24",
-      buildGateway: "192.0.2.1",
-      buildDNS: ["192.0.2.1"],
     });
   });
 
@@ -119,9 +84,6 @@ describe("vM templates", () => {
           { storage: "ceph", node: "pve1", shared: true, content: ["images"], avail: 0, total: 0, usable: true },
         ],
       },
-      "GET /api/proxmox/nodes/pve1/bridges": {
-        body: [{ bridge: "vmbr0", node: "pve1", vlanAware: false, usable: true }],
-      },
       "POST /api/templates": { status: 202 },
     });
     const user = userEvent.setup({ delay: null });
@@ -140,11 +102,11 @@ describe("vM templates", () => {
         .getAllByRole("option")
         .map((o) => o.textContent),
     ).toStrictEqual(["v1.15.1", "v1.14.4 (default, has a template)"]);
-    // A Talos template has a build VM, so the fields that VM takes are there.
+    // The build has no network, so it asks for no bridge, VLAN or address.
     expect(dialog.getByLabelText("Cloud-init image")).toBeInTheDocument();
-    expect(dialog.getByLabelText("VLAN tag")).toBeInTheDocument();
-    expect(dialog.getByText("Static address")).toBeInTheDocument();
-    await waitFor(() => expect(dialog.getByLabelText("Bridge")).toHaveValue("vmbr0"));
+    expect(dialog.queryByLabelText("Bridge")).not.toBeInTheDocument();
+    expect(dialog.queryByLabelText("VLAN tag")).not.toBeInTheDocument();
+    expect(dialog.queryByText("Static address")).not.toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "Build" }));
     await waitFor(() =>
       expect(calls.find((c) => c.key === "POST /api/templates")?.body).toStrictEqual({
@@ -153,7 +115,6 @@ describe("vM templates", () => {
         node: "pve1",
         storage: "ceph",
         importStorage: "local",
-        bridge: "vmbr0",
       }),
     );
   });
@@ -248,9 +209,6 @@ describe("vM templates", () => {
           { storage: "local-lvm", node: "pve1", shared: false, content: ["images"], avail: 0, total: 0, usable: true },
           { storage: "ceph", node: "pve1", shared: true, content: ["images"], avail: 0, total: 0, usable: true },
         ],
-      },
-      "GET /api/proxmox/nodes/pve1/bridges": {
-        body: [{ bridge: "vmbr0", node: "pve1", vlanAware: false, usable: true }],
       },
       "GET /api/versions/kubeadm?nodeOS=rocky-10": { body: { versions: ["v1.37.1", "v1.36.5"] } },
       "POST /api/templates": { status: 202 },
@@ -510,7 +468,6 @@ describe("vM templates", () => {
           { storage: "local-lvm", node: "pve1", shared: false, content: ["images"], avail: 0, total: 0, usable: true },
         ],
       },
-      "GET /api/proxmox/nodes/pve1/bridges": { body: [] },
     });
     const user = userEvent.setup({ delay: null });
     render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);

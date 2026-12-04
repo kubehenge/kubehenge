@@ -340,28 +340,6 @@ func TestChartValuesGoToTheirCharts(t *testing.T) {
 	}
 }
 
-func TestParseNetwork(t *testing.T) {
-	t.Parallel()
-	n, err := parseNetwork("192.0.2.50/24", "192.0.2.1", []string{"192.0.2.1", "198.51.100.53"})
-	if err != nil || n.Address.String() != "192.0.2.50/24" || n.Gateway.String() != "192.0.2.1" || len(n.DNS) != 2 {
-		t.Fatalf("network = %+v, %v", n, err)
-	}
-	for name, c := range map[string]struct {
-		address, gateway string
-		dns              []string
-		want             string
-	}{
-		"address":         {"192.0.2.50", "192.0.2.1", nil, "--build-address"},
-		"gateway":         {"192.0.2.50/24", "gateway", nil, "--build-gateway"},
-		"gateway outside": {"192.0.2.50/24", "198.51.100.1", nil, "outside"},
-		"dns":             {"192.0.2.50/24", "192.0.2.1", []string{"dns.example.org"}, "--build-dns"},
-	} {
-		if _, err = parseNetwork(c.address, c.gateway, c.dns); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: err = %v, want %q", name, err, c.want)
-		}
-	}
-}
-
 func TestListenPort(t *testing.T) {
 	t.Parallel()
 	for addr, want := range map[string]int{":8443": 8443, "127.0.0.1:443": 443, "[::1]:": defaultHTTPSPort} {

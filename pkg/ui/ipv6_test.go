@@ -379,35 +379,6 @@ func TestSetupAddressesByFamily(t *testing.T) {
 	}
 }
 
-func TestBuildNetworkTakesEitherFamily(t *testing.T) {
-	t.Parallel()
-	for name, c := range map[string]struct {
-		address, gateway string
-		dns              []string
-		problem          string
-	}{
-		"IPv4":                 {address: "192.0.2.50/24", gateway: "192.0.2.1", dns: []string{"192.0.2.2"}},
-		"IPv6":                 {address: "2001:db8::50/64", gateway: "2001:db8::1", dns: []string{"2001:db8::2"}},
-		"IPv6 with IPv4 DNS":   {address: "2001:db8::50/64", gateway: "2001:db8::1", dns: []string{"192.0.2.2"}},
-		"gateway of the other": {address: "2001:db8::50/64", gateway: "192.0.2.1", dns: []string{"192.0.2.2"}, problem: "Gateway: an address in the same network"},
-		"gateway off network":  {address: "2001:db8::50/64", gateway: "2001:db9::1", dns: []string{"2001:db8::2"}, problem: "Gateway: an address in the same network"},
-		"mapped address":       {address: "::ffff:192.0.2.50/120", gateway: "::ffff:192.0.2.1", dns: []string{"192.0.2.2"}, problem: "Address: an IPv4 or IPv6 address"},
-		"no prefix":            {address: "2001:db8::50", gateway: "2001:db8::1", dns: []string{"2001:db8::2"}, problem: "Address: an IPv4 or IPv6 address"},
-		"gateway without addr": {gateway: "2001:db8::1", problem: "Gateway and DNS servers need an address"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			n, problem := buildNetwork(c.address, c.gateway, c.dns)
-			if !strings.HasPrefix(problem, c.problem) || (c.problem == "") != (problem == "") {
-				t.Fatalf("problem = %q, want %q", problem, c.problem)
-			}
-			if c.problem == "" && (n == nil || n.Address.String() != c.address) {
-				t.Fatalf("network = %+v", n)
-			}
-		})
-	}
-}
-
 func TestOwnAddressByFamily(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {

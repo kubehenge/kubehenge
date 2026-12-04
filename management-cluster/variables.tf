@@ -531,7 +531,7 @@ variable "cluster_datastore_allocate" {
 
 variable "template_refresh" {
   description = <<-EOT
-    Build the node OS VM templates again every week, with the updates each node OS published since, and move each cluster's nodes to the new build inside its upgrade window once the build is soak_hours old. The two newest builds of each template stay, and any older one a cluster still clones from. The builds run in the management cluster with an API token of their own, which may create and delete VMs in the template pool, download to import_datastore and write to iso_datastore; it gets full control of those two storages (Proxmox VE deletes a file there only for Datastore.Allocate), so dedicated ones are best. The node defaults to the first of proxmox_nodes, storage to the first of workload_datastores, import_datastore to image_datastore and iso_datastore to bootstrap_datastore. The VM that builds a node image attaches to bridge (default the first of workload_bridges, a VNet written zone/vnet as there) and takes address (with prefix, gateway and dns), or DHCP when address is null. creator_builds lets those who may create clusters have a missing template built, such as for a Kubernetes version no kubeadm template exists for yet. kubeadm_patches also builds the kubeadm template of the newest patch release of each Kubernetes minor version a kubeadm cluster runs, and of the next minor version, so that patch releases reach kubeadm clusters; false switches that off.
+    Build the node OS VM templates again every week, with the updates each node OS published since, and move each cluster's nodes to the new build inside its upgrade window once the build is soak_hours old. The two newest builds of each template stay, and any older one a cluster still clones from. The builds run in the management cluster with an API token of their own, which may create and delete VMs in the template pool, download to import_datastore and write to iso_datastore; it gets full control of those two storages (Proxmox VE deletes a file there only for Datastore.Allocate), so dedicated ones are best. The node defaults to the first of proxmox_nodes, storage to the first of workload_datastores, import_datastore to image_datastore and iso_datastore to bootstrap_datastore. The VMs that build a node image have no network. creator_builds lets those who may create clusters have a missing template built, such as for a Kubernetes version no kubeadm template exists for yet. kubeadm_patches also builds the kubeadm template of the newest patch release of each Kubernetes minor version a kubeadm cluster runs, and of the next minor version, so that patch releases reach kubeadm clusters; false switches that off.
   EOT
   type = object({
     enabled          = optional(bool, true)
@@ -543,11 +543,6 @@ variable "template_refresh" {
     storage          = optional(string)
     import_datastore = optional(string)
     iso_datastore    = optional(string)
-    bridge           = optional(string)
-    vlan             = optional(number, 0)
-    address          = optional(string)
-    gateway          = optional(string)
-    dns              = optional(list(string), [])
     creator_builds   = optional(bool, false)
     kubeadm_patches  = optional(bool, true)
   })
@@ -565,18 +560,6 @@ variable "template_refresh" {
   validation {
     condition     = var.template_refresh.soak_hours >= 0 && var.template_refresh.soak_hours <= 720 && floor(var.template_refresh.soak_hours) == var.template_refresh.soak_hours
     error_message = "template_refresh.soak_hours is a whole number of hours from 0 to 720."
-  }
-  validation {
-    condition     = var.template_refresh.vlan >= 0 && var.template_refresh.vlan <= 4094
-    error_message = "template_refresh.vlan is 0 for none, or a VLAN tag up to 4094."
-  }
-  validation {
-    condition     = var.template_refresh.address == null ? var.template_refresh.gateway == null : can(cidrhost(var.template_refresh.address, 0)) && var.template_refresh.gateway != null
-    error_message = "template_refresh.address is an address with prefix, such as 192.0.2.50/24, and needs a gateway; without it, the VM takes DHCP and gateway stays null."
-  }
-  validation {
-    condition     = var.template_refresh.bridge == null || can(regex("^([A-Za-z][A-Za-z0-9-]*/)?[A-Za-z0-9][A-Za-z0-9._-]*$", var.template_refresh.bridge))
-    error_message = "template_refresh.bridge is a node's bridge, such as vmbr0, or a VNet as zone/vnet, such as evpn1/web."
   }
 }
 

@@ -187,11 +187,6 @@ func (h *bakeHost) create(r *http.Request) string {
 		h.t.Errorf("a VM created without a VM ID: %v", params)
 	}
 	vmid := int(id)
-	// Proxmox VE gives a new network device a MAC address of its own.
-	if net, ok := params["net0"].(string); ok {
-		model, rest, _ := strings.Cut(net, ",")
-		params["net0"] = model + "=BC:24:11:0A:0B:0C," + rest
-	}
 	delete(params, "vmid")
 	h.vms[vmid] = params
 	h.changes = append(h.changes, fmt.Sprintf("create %d", vmid))
@@ -458,7 +453,7 @@ func bakeVM(ctx context.Context, t *testing.T, h *bakeHost, recipe *Recipe) *bak
 		t.Fatal(err)
 	}
 	b := &Builder{
-		Client: h.client(), Node: "pve1", Storage: "local-lvm", Pool: testPool, Bridge: "vmbr0",
+		Client: h.client(), Node: "pve1", Storage: "local-lvm", Pool: testPool,
 		selectableSettle: time.Nanosecond, selectablePoll: time.Millisecond,
 	}
 	node, err := b.Client.Node(ctx, "pve1")
@@ -553,8 +548,8 @@ func TestFinishBakesAnImageModeBuildStepByStep(t *testing.T) {
 		if meta := seedFile(t, h.uploads[i], "meta-data"); !strings.Contains(meta, "instance-id: kubehenge-"+stage+"-101\n") {
 			t.Errorf("seed %d's meta-data %q is not the %s boot's", i, meta, stage)
 		}
-		if network := seedFile(t, h.uploads[i], "network-config"); !strings.Contains(network, `macaddress: "bc:24:11:0a:0b:0c"`) {
-			t.Errorf("seed %d's network-config %q does not match the VM's MAC address", i, network)
+		if network := seedFile(t, h.uploads[i], "network-config"); network != noNetwork {
+			t.Errorf("seed %d's network-config %q, want the network off", i, network)
 		}
 	}
 	if user := seedFile(t, h.uploads[1], "user-data"); user != recipe.Image.UserData {
@@ -808,23 +803,6 @@ func TestISOStorage(t *testing.T) {
 	}
 }
 
-func TestMACAddress(t *testing.T) {
-	t.Parallel()
-	for net0, want := range map[string]string{
-		"virtio=BC:24:11:0A:0B:0C,bridge=vmbr0":       "bc:24:11:0a:0b:0c",
-		"e1000=bc:24:11:0a:0b:0c,bridge=vmbr0,tag=12": "bc:24:11:0a:0b:0c",
-	} {
-		if got, err := macAddress(net0); err != nil || got != want {
-			t.Errorf("macAddress(%q) = %q, %v; want %q", net0, got, err, want)
-		}
-	}
-	for _, net0 := range []string{"", "virtio,bridge=vmbr0", "virtio=BC:24:11:0A:0B,bridge=vmbr0"} {
-		if got, err := macAddress(net0); err == nil {
-			t.Errorf("macAddress(%q) = %q; want no MAC address found", net0, got)
-		}
-	}
-}
-
 func nodeOSTemplate(t *testing.T, d Distribution, nodeOS, kubernetes string) Template {
 	t.Helper()
 	o, err := ParseNodeOS(nodeOS)
@@ -908,8 +886,12 @@ func talosBuilder(t *testing.T, h *bakeHost) (*Builder, Template, Resolved) {
 		t.Fatal(err)
 	}
 	b := &Builder{
-		Client: h.client(), Sources: sources, Node: "pve1", ImportStorage: "local", Storage: "local-lvm", Pool: testPool, Bridge: "vmbr0",
+		Client: h.client(), Sources: sources, Node: "pve1", ImportStorage: "local", Storage: "local-lvm", Pool: testPool,
 		selectableSettle: time.Nanosecond, selectablePoll: time.Millisecond,
+		// The medium holds the imager and its images, which no test has a registry for.
+		buildMedium: func(_ context.Context, _ *MediumPlan, iso string) error {
+			return os.WriteFile(iso, []byte("medium"), 0o600)
+		},
 	}
 	return b, tmpl, image
 }
@@ -926,7 +908,7 @@ func TestCreateMakesATemplateAndRemovesItsDownload(t *testing.T) {
 	if err != nil || vmid != 101 {
 		t.Fatalf("Create gave %d, %v; want VM 101", vmid, err)
 	}
-	const seed = "local:iso/user-data-101.iso"
+	const seed, medium = "local:iso/user-data-101.iso", "local:iso/kubehenge-medium-101.iso"
 	want := []string{
 		"remove " + volume,
 		"download " + volume + " " + sum,
@@ -934,10 +916,11 @@ func TestCreateMakesATemplateAndRemovesItsDownload(t *testing.T) {
 		"config tags=" + kubehengeTag + ";" + buildingTag,
 		// The builder's disk grows, as the builder VM boots from it and the imager works on it.
 		"resize scsi1 20G",
+		"upload " + medium, "config ide3=" + medium + ",media=cdrom",
 		"upload " + seed, "config ide2=" + seed + ",media=cdrom", "start",
 		"run true", "run sh -c " + builtCheck[2],
 		// The image is written and never booted, so there are no facts and no clean-up.
-		"shutdown", "unlink scsi1", "config boot=order=scsi0 delete=ide2,net0", "remove " + seed,
+		"shutdown", "unlink scsi1", "config boot=order=scsi0 delete=ide2,ide3", "remove " + medium, "remove " + seed,
 		"config boot=order=scsi0 cores=1 description=" + Notes(templateDescription, DefaultHardware(DefaultCPUType), nil) + " memory=512 tags=" + strings.Join(tmpl.Tags, ";"),
 		"template",
 		"remove " + volume,

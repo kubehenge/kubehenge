@@ -225,7 +225,6 @@ func TestNoProxyListHoldsWhatTheClustersNeed(t *testing.T) {
 	t.Parallel()
 	s := settings("pve1")
 	s.Proxy = &Proxy{URL: "http://proxy.example.com:3128", NoProxy: []string{".corp.example", "localhost", "10.244.0.0/16"}}
-	s.TemplateRefresh = &TemplateRefresh{Enabled: true, Address: "192.0.2.50/24", Gateway: "192.0.2.1"}
 	got := s.NoProxyList("https://pve.example.org:8006")
 	ranges, err := s.ranges()
 	if err != nil {
@@ -233,7 +232,7 @@ func TestNoProxyListHoldsWhatTheClustersNeed(t *testing.T) {
 	}
 	want := slices.Concat(
 		[]string{"localhost", "127.0.0.1", ".svc", ".cluster.local", "pve.example.org"},
-		[]string{"10.0.0.0/24", "192.0.2.0/24"}, ranges.pods, ranges.services, []string{".corp.example"},
+		[]string{"10.0.0.0/24"}, ranges.pods, ranges.services, []string{".corp.example"},
 	)
 	if !slices.Equal(got, want) {
 		t.Errorf("list = %v\nwant   %v", got, want)

@@ -1,7 +1,9 @@
 #!/bin/sh
-# Writes a Talos release's nocloud disk onto the template's disk with Sidero's own imager, pinned by
-# digest (talos-imager beside this script), from the profile the bake wrote beside it
-# (talos-profile.yaml). The bake's files are in the directory above this script's, where it works:
+# Writes a Talos release's nocloud disk onto the template's disk with Sidero's own imager, from the
+# profile the bake wrote beside this script (talos-profile.yaml). The VM has no network: the
+# medium's images folder holds the imager, which podman loads under the name in talos-imager, then
+# the installer base and the guest agent, which the imager reads as OCI layouts. The bake's files
+# are in the directory above this script's, where it works:
 #
 #   talos.sh <target disk>
 set -eu
@@ -12,24 +14,24 @@ cd "${here}/.."
 
 imager=$(cat "${here}/talos-imager")
 out=${PWD}/talos-out
-certs=${PWD}/talos-ca
-rm -rf "${out}" "${certs}"
+layouts=${PWD}/talos-oci
+rm -rf "${out}" "${layouts}"
 mkdir "${out}"
 
-# The imager pulls the installer base and its extensions itself. With SSL_CERT_FILE and
-# SSL_CERT_DIR set, Go reads only those, so a copy the container cannot read fails every pull
-# rather than falling back to the image's own roots. The bundle is copied because /etc/pki is
-# cert_t, which a container reads only with container_read_certs. ':Z' relabels the copy, never the
-# builder's own trust store. The bundle holds the proxy's CA when the bake has a proxy (up.sh).
-install -D -m 0644 /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem "${certs}/ca.pem"
+# The runner pinned and checked the images. They are OCI layout tars in the order the profile reads
+# them: the imager, the installer base and the guest agent.
+# shellcheck source=pkg/templates/el/medium.sh
+. el/medium.sh
+mount_medium
+podman load --input "${medium}/images/00.tar"
+mkdir -p "${layouts}/installer-base" "${layouts}/guest-agent"
+tar -xf "${medium}/images/01.tar" -C "${layouts}/installer-base"
+tar -xf "${medium}/images/02.tar" -C "${layouts}/guest-agent"
 
-podman pull "${imager}"
-
-set -- --rm -i --network=host \
-    -e HTTP_PROXY -e HTTPS_PROXY -e NO_PROXY \
+# No network of any kind: the imager has nothing to pull.
+set -- --rm -i --network=none \
     -e SOURCE_DATE_EPOCH=1559424892 -e DETERMINISTIC_SEED=1 \
-    -e SSL_CERT_FILE=/etc/imager-trust/ca.pem -e SSL_CERT_DIR=/etc/imager-trust \
-    --volume "${certs}:/etc/imager-trust:ro,Z" \
+    --volume "${layouts}:/oci:ro,Z" \
     --volume "${out}:/out:Z"
 if [ -e "${here}/talos-privileged" ]; then
     # Imagers before v1.13 attach a loop device. This VM is thrown away after the bake.

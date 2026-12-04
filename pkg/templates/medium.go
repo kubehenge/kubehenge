@@ -48,13 +48,24 @@ type MediumPlan struct {
 	// those that must be one.
 	Packages []string
 	Pins     map[string]string
+	// Tooling are the packages the builder installs to run the build, whose dependencies the
+	// medium holds too. None means builderTooling.
+	Tooling []string
 	// Tools is the pinned image of bootc-base-imagectl and its manifests, and Compose the manifest
-	// the root file system is composed from, whose packages the medium holds too.
+	// the root file system is composed from, whose packages the medium holds too. A plan with no
+	// Tools composes nothing.
 	Tools   string
 	Compose string
+	// Images are pinned images the builder runs or reads, each as an OCI layout tar in the
+	// medium's images folder, numbered in this order.
+	Images []MediumImage
 	// Kubernetes, if set, is the release whose control-plane images the medium carries.
 	Kubernetes string
 }
+
+// MediumImage is an image of the medium: Ref is its address with a digest, and Name the name a
+// builder that loads the layout gives it.
+type MediumImage struct{ Ref, Name string }
 
 // composeManifest is the generated manifest's name below composeDir.
 const composeManifest = "kubehenge-node.yaml"
@@ -80,9 +91,11 @@ func (s *Sources) BuildMedium(ctx context.Context, plan *MediumPlan, iso string)
 		}
 	}()
 	reg := &registry{http: s.HTTP}
-	tools, err := stageTools(ctx, reg, plan, filepath.Join(work, mediumToolsDir))
-	if err != nil {
-		return err
+	var tools []string
+	if plan.Tools != "" {
+		if tools, err = stageTools(ctx, reg, plan, filepath.Join(work, mediumToolsDir)); err != nil {
+			return err
+		}
 	}
 	packages, err := s.resolvePackages(ctx, plan, tools)
 	if err != nil {
@@ -102,6 +115,13 @@ func (s *Sources) BuildMedium(ctx context.Context, plan *MediumPlan, iso string)
 		return err
 	}
 	big := s.packageFiles(packages)
+	for i, im := range plan.Images {
+		f, ierr := pinnedImageFile(ctx, reg, im, i)
+		if ierr != nil {
+			return ierr
+		}
+		big = append(big, f)
+	}
 	if plan.Kubernetes != "" {
 		images, ierr := s.imageFiles(ctx, reg, plan.Kubernetes, work)
 		if ierr != nil {
@@ -190,6 +210,30 @@ func stageTools(ctx context.Context, reg *registry, plan *MediumPlan, dir string
 	return composePackages(files, composeManifest)
 }
 
+// pinnedImageFile plans the image as the i-th layout tar of the medium. The registry must serve
+// the digest the image's address names.
+func pinnedImageFile(ctx context.Context, reg *registry, im MediumImage, i int) (bigFile, error) {
+	ref, err := parseImageRef(im.Ref)
+	if err != nil {
+		return bigFile{}, err
+	}
+	if ref.digest == "" {
+		return bigFile{}, fmt.Errorf("image %s: the medium takes only an image by its digest", im.Ref)
+	}
+	img, err := reg.image(ctx, ref)
+	if err != nil {
+		return bigFile{}, err
+	}
+	size, err := ociLayoutSize(img, im.Name)
+	if err != nil {
+		return bigFile{}, err
+	}
+	return bigFile{
+		name: path.Join(mediumImagesDir, fmt.Sprintf("%02d.tar", i)), size: size,
+		fill: func(ctx context.Context, w *placeWriter) error { return writeOCILayout(ctx, reg, img, im.Name, w) },
+	}, nil
+}
+
 // builderTooling is what the builder installs to compose and install the image. crun is named since
 // podman runs it by default, while its dependency on a runtime also takes runc, which a kubeadm
 // medium carries for the node.
@@ -205,7 +249,11 @@ func (s *Sources) resolvePackages(ctx context.Context, plan *MediumPlan, compose
 		}
 		all = append(all, pkgs...)
 	}
-	wanted := slices.Concat(builderTooling, composed, plan.Packages)
+	tooling := plan.Tooling
+	if tooling == nil {
+		tooling = builderTooling
+	}
+	wanted := slices.Concat(tooling, composed, plan.Packages)
 	slices.Sort(wanted)
 	return newPool(all).resolve(slices.Compact(wanted), plan.Pins)
 }
@@ -290,6 +338,8 @@ func ociIndex(img *image, name string) ([]byte, error) {
 		"schemaVersion": ociSchemaVersion,
 		"manifests": []map[string]any{{
 			"mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": img.digest, "size": len(img.manifest),
+			// The imager picks the image of its architecture from a layout by this.
+			"platform":    map[string]string{"os": "linux", "architecture": "amd64"},
 			"annotations": map[string]string{"io.containerd.image.name": name, "org.opencontainers.image.ref.name": name},
 		}},
 	})
