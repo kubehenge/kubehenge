@@ -125,7 +125,7 @@ jobs:
             echo E2E_RUN=false >> "$GITHUB_ENV"
             echo handed-back=true >> "$GITHUB_OUTPUT"
           fi
-      # Go's and npm's caches as the nightly run's build job saved them (e2e.yml), for the lanes that
+      # Go's and npm's caches as the nightly build job saved them (e2e.yml), for the lanes that
       # still run Go here: the appliance's releases, the management cluster's volumes test, the
       # templates' test and the egress helpers. The others use the build job's binary. After the
       # image, whose load time can hand the try back: this restore takes up to a minute.
