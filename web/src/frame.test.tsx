@@ -283,6 +283,12 @@ describe("the keyboard and the addresses", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await screen.findByRole("button", { name: "Upgrade" });
+    // The page can show an earlier read of the cluster first, whose menu has no item to go to.
+    const firstItem = (): HTMLElement | undefined => {
+      const shownMenu = menuOf(screen.getByRole("button", { name: "More actions" }));
+      return within(shownMenu).getAllByRole("button")[0];
+    };
+    await waitFor(() => expect(firstItem()).toBeEnabled());
     const more = screen.getByRole("button", { name: "More actions" });
     const menu = menuOf(more);
     // The test browser has no popovers, so this one keeps the state that a real one has.

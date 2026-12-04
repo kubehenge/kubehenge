@@ -83,9 +83,10 @@ $(PROVIDERS)/tofu.tfrc: management-cluster/.terraform.lock.hcl scripts/providers
 .PHONY: providers
 providers: $(PROVIDERS)/tofu.tfrc
 
-# The frontend's packages, installed again only when the lockfile changes.
+# The frontend's packages, installed again only when the lockfile changes. npm does not retry a
+# registry connection that goes idle, so a second install covers one.
 web/node_modules/.package-lock.json: web/package-lock.json
-	cd web && npm ci --no-fund --no-audit
+	cd web && (npm ci --no-fund --no-audit || npm ci --no-fund --no-audit)
 	touch $@
 
 # The web interface's frontend, built into pkg/ui/dist, which the binary embeds, and built again only

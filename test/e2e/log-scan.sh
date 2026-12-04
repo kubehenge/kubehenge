@@ -66,13 +66,15 @@ scan_cluster() {
             | [$p + ":" + $c + "/" + .name, (if .lastState.terminated.reason == "OOMKilled" then "oom" else "restart" end),
                 "restarted, last exit \(.lastState.terminated.reason // "none") \(.lastState.terminated.exitCode // "") \(.lastState.terminated.message // "")",
                 .restartCount, (.lastState.terminated.finishedAt // "")]),
-          (select(.status.phase == "Pending" or .status.phase == "Failed"
+          # A pod its controller deletes, as in a rollout, may end Failed or not Ready on its way out.
+          (select(.metadata.deletionTimestamp == null or all(.metadata.ownerReferences[]?; .controller != true))
+            | select(.status.phase == "Pending" or .status.phase == "Failed"
                   or (.status.phase == "Running" and any(.status.conditions[]?; .type == "Ready" and .status != "True")))
             | [$p + ":" + $c, "notready", "pod \(.metadata.name) is \(.status.phase) and not Ready", 1, .metadata.creationTimestamp])
         | @tsv' "${scan_one}/pods.json" >> "${scan_dir}/findings" || fail "the pods of ${scan_prefix} are not what the log scan reads"
     # shellcheck disable=SC2016 # jq's variables.
     jq -r --arg p "${scan_prefix}" '.items[] | select(.type == "Warning")
-        | [$p + ":" + (.involvedObject.namespace // "-") + "/" + (.involvedObject.kind | ascii_downcase) + "/" + (.involvedObject.name | sub("-[a-z0-9]{5,10}(-[a-z0-9]{5})?$"; "")),
+        | [$p + ":" + (.involvedObject.namespace // "-") + "/" + (.involvedObject.kind // "-" | ascii_downcase) + "/" + (.involvedObject.name // "-" | sub("-[a-z0-9]{5,10}(-[a-z0-9]{5})?$"; "")),
             "event", "\(.reason): \(.message)", (.count // 1), (.firstTimestamp // .eventTime // "")] | @tsv' \
         "${scan_one}/events.json" >> "${scan_dir}/findings" || fail "the events of ${scan_prefix} are not what the log scan reads"
     # The Add-on Provider for Helm's memory as the kubelet reports it, which no limit holds: a run that
