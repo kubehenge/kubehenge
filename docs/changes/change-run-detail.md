@@ -4,4 +4,6 @@
 
 ### Changed
 
+- **A run before its machines:** a change shows a "Start rollout" step between Accepted and the machine steps. It names what the cluster waits for until its topology carries the change.
+
 - **A run's events:** they stand in the order they were first seen. A repeat updates its own line instead of jumping to the end.

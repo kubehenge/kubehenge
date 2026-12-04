@@ -160,7 +160,7 @@ func TestAChangeRunShowsVMsOnlyWhereTheUserMaySeeThem(t *testing.T) {
 		if i < 0 {
 			t.Fatalf("no change in the runs: %+v", runs)
 		}
-		return runs[i].Steps[1].Machines
+		return runs[i].Steps[2].Machines
 	}
 	admin := machinesOf("admin@pve")
 	if len(admin) != 2 || admin[0].ProxmoxNode != "pve2" || admin[0].VMID != 201 || admin[0].Console == "" || admin[1].ProxmoxNode != "" || admin[1].VMID != 0 || admin[1].Console != "" {

@@ -115,7 +115,8 @@ func changeRun(c *clusterv1.Cluster, machines []clusterv1.Machine, rec *changeRe
 	}
 	controlPlane, workers := rolesSince(c, machines, rec.At)
 	last := rec.At
-	steps := []runStep{{Name: "Accepted", State: stepDone, At: &rec.At}}
+	pickup := pickedUp(c, machines, rec.At)
+	steps := []runStep{{Name: "Accepted", State: stepDone, At: &rec.At}, pickup}
 	if rec.does(effectControlPlane, effectAll) {
 		list := runMachinesOf(machines, rec.At, where, func(m *clusterv1.Machine, _ bool) bool { return isControlPlane(m) })
 		step := controlPlane.step("Replace control planes")
@@ -130,6 +131,13 @@ func changeRun(c *clusterv1.Cluster, machines []clusterv1.Machine, rec *changeRe
 		list := runMachinesOf(machines, rec.At, where, func(m *clusterv1.Machine, fresh bool) bool { return fresh || !m.DeletionTimestamp.IsZero() })
 		step := scaled(c, machines)
 		steps = append(steps, withMachines(&step, list, ""))
+	}
+	if pickup.State != stepDone {
+		for i := 1; i < len(steps); i++ {
+			if steps[i].State == stepRunning && steps[i].Name != pickup.Name {
+				steps[i].State = stepWaiting
+			}
+		}
 	}
 	for i := range machines {
 		if t := machines[i].CreationTimestamp.Time; t.After(last) {
@@ -150,6 +158,28 @@ func changeRun(c *clusterv1.Cluster, machines []clusterv1.Machine, rec *changeRe
 		v.State, v.Error = runStalled, stalled(c)
 	}
 	return v
+}
+
+// pickedUp is the step between a change being accepted and the cluster's topology carrying it,
+// after which its machines start to roll. It is done once the topology is reconciled at the
+// cluster's current generation, or a machine made since the change shows the rollout began.
+func pickedUp(c *clusterv1.Cluster, machines []clusterv1.Machine, at time.Time) runStep {
+	step := runStep{Name: "Start rollout", State: stepDone}
+	if slices.ContainsFunc(machines, func(m clusterv1.Machine) bool { return m.CreationTimestamp.After(at) }) {
+		return step
+	}
+	reconciled := meta.FindStatusCondition(c.Status.Conditions, clusterv1.ClusterTopologyReconciledCondition)
+	if c.Status.ObservedGeneration >= c.Generation && reconciled != nil && reconciled.Status == metav1.ConditionTrue {
+		if t := reconciled.LastTransitionTime.Time; t.After(at) {
+			step.At = &t
+		}
+		return step
+	}
+	step.State, step.Detail = stepRunning, "Waiting for the cluster to take the change"
+	if reconciled != nil && reconciled.Status != metav1.ConditionTrue && reconciled.Message != "" {
+		step.Detail = reconciled.Message
+	}
+	return step
 }
 
 // settleStep waits for the steps before it, then for the cluster's topology to take the change in
