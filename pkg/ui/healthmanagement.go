@@ -112,9 +112,11 @@ func readControlPlane(ctx context.Context, kube client.Client, c *clusterv1.Clus
 	return u, nil
 }
 
+const rollingOutType = "RollingOut"
+
 // Cluster API conditions that are normal when False. While True, something is under way.
 var negativePolarity = map[string]string{
-	"Paused": "paused", "Deleting": "being deleted", "RollingOut": "rolling out", "Remediating": "replacing a machine",
+	"Paused": "paused", "Deleting": "being deleted", rollingOutType: "rolling out", "Remediating": "replacing a machine",
 	"ScalingUp": "scaling up", "ScalingDown": "scaling down",
 }
 
@@ -198,7 +200,13 @@ func nodesSection(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now
 	}
 	sums := podRequests(wl.pods)
 	leaving := map[string]bool{}
+	folded := map[string]bool{}
 	seen := map[string]bool{}
+	cpRolling, _ := controlPlaneChange(unstructuredConditionsOf(m.controlPlane))
+	rollingPools := map[string]bool{}
+	for i := range m.deployments {
+		rollingPools[m.deployments[i].Name] = poolRollingOut(&m.deployments[i])
+	}
 	for i := range m.machines {
 		mc := &m.machines[i]
 		v := nodeView{
@@ -208,11 +216,17 @@ func nodesSection(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now
 		}
 		n := nodes[mc.Status.NodeRef.Name]
 		if n != nil {
-			fillNode(&v, n, sums[n.Name])
+			fillNode(&v, n, sums[n.Name], wl.memoryUsed)
 			seen[n.Name] = true
 			leaving[n.Name] = !mc.DeletionTimestamp.IsZero()
 		}
-		machineAttention(a, mc, n != nil, now)
+		// A rollout's own item says which machines come and go.
+		fold := cpRolling
+		if machineRole(mc) == workerRole {
+			fold = rollingPools[mc.Labels[clusterv1.MachineDeploymentNameLabel]]
+		}
+		folded[mc.Name] = fold
+		machineAttention(a, mc, n != nil, fold, now)
 		s.Items = append(s.Items, v)
 	}
 	for i := range wl.nodes {
@@ -224,14 +238,15 @@ func nodesSection(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now
 		if _, cp := n.Labels["node-role.kubernetes.io/control-plane"]; cp {
 			v.Role = controlPlaneRole
 		}
-		fillNode(&v, n, sums[n.Name])
+		fillNode(&v, n, sums[n.Name], wl.memoryUsed)
 		s.Items = append(s.Items, v)
 	}
 	for i := range s.Items {
 		if s.Items[i].Joined {
-			s.Items[i].leaving = leaving[s.Items[i].Name]
+			s.Items[i].Leaving = leaving[s.Items[i].Name]
+			s.Items[i].folded = folded[s.Items[i].Machine]
 			nodeAttention(a, &s.Items[i], now)
-			if n := nodes[s.Items[i].Name]; n != nil && !s.Items[i].leaving {
+			if n := nodes[s.Items[i].Name]; n != nil && !s.Items[i].Leaving {
 				taintDriftAttention(a, c, &s.Items[i], n)
 				clockSkewAttention(a, &s.Items[i], wl.leases[n.Name], now)
 				clockSyncAttention(a, &s.Items[i], wl.unsynced)
@@ -253,7 +268,7 @@ func roleOrder(role string) int {
 
 // machineAttention says what holds a machine up. Once its node is read, the node says it is not
 // ready, with the kubelet's own words.
-func machineAttention(a *attention, m *clusterv1.Machine, nodeRead bool, now time.Time) {
+func machineAttention(a *attention, m *clusterv1.Machine, nodeRead, fold bool, now time.Time) {
 	ready := meta.FindStatusCondition(m.Status.Conditions, clusterv1.MachineReadyCondition)
 	if ready != nil && ready.Status == metav1.ConditionTrue {
 		return
@@ -268,6 +283,7 @@ func machineAttention(a *attention, m *clusterv1.Machine, nodeRead bool, now tim
 		return
 	}
 	switch {
+	case fold && (!m.DeletionTimestamp.IsZero() || m.Status.NodeRef.Name == "" || !nodeRead && now.Sub(since) < settling):
 	case !m.DeletionTimestamp.IsZero() || m.Status.Phase == string(clusterv1.MachinePhaseDeleting):
 		a.addMachine(m.Name, severityProgress, who+" being deleted", message, since)
 	case m.Status.NodeRef.Name == "":
@@ -305,7 +321,7 @@ func pressureWord(condition corev1.NodeConditionType) (string, bool) {
 // is normal and not worth listing.
 const controlPlaneTaint = "node-role.kubernetes.io/control-plane"
 
-func fillNode(v *nodeView, n *corev1.Node, sums podSums) {
+func fillNode(v *nodeView, n *corev1.Node, sums podSums, memoryUsed map[string]int64) {
 	v.Joined = true
 	v.Kubelet = n.Status.NodeInfo.KubeletVersion
 	v.Unschedulable = n.Spec.Unschedulable
@@ -332,17 +348,24 @@ func fillNode(v *nodeView, n *corev1.Node, sums podSums) {
 	v.CPU = &resourceUse{Requested: sums.cpu, Allocatable: n.Status.Allocatable.Cpu().MilliValue()}
 	v.Memory = &resourceUse{Requested: sums.memory, Allocatable: n.Status.Allocatable.Memory().Value()}
 	v.Pods = sums.pods
+	if used, ok := memoryUsed[n.Name]; ok {
+		if total := cmp.Or(n.Status.Capacity.Memory().Value(), n.Status.Allocatable.Memory().Value()); total > 0 {
+			v.MemoryUse = &memoryUse{Used: used, Max: total, Source: memoryFromCluster}
+		}
+	}
 }
 
 func nodeAttention(a *attention, v *nodeView, now time.Time) {
 	who := roleWord(v.Role) + " " + v.Name
 	if !v.Ready {
 		severity := severityError
-		if v.leaving || now.Sub(v.Since) < settling {
+		if v.Leaving || now.Sub(v.Since) < settling {
 			severity = severityProgress
 		}
 		v.Down = severity == severityError
-		a.addMachine(v.Machine, severity, who+" not ready", v.Message, v.Since)
+		if !v.folded || !v.Leaving {
+			a.addMachine(v.Machine, severity, who+" not ready", v.Message, v.Since)
+		}
 	}
 	if len(v.Pressure) > 0 {
 		words := make([]string, 0, len(v.Pressure))
@@ -352,7 +375,7 @@ func nodeAttention(a *attention, v *nodeView, now time.Time) {
 		}
 		a.addMachine(v.Machine, severityWarning, who+": "+strings.Join(words, ", "), "", time.Time{})
 	}
-	if v.Unschedulable && !v.leaving {
+	if v.Unschedulable && !v.Leaving {
 		a.addMachine(v.Machine, severityWarning, who+" cordoned", "", time.Time{})
 	}
 }
@@ -422,7 +445,7 @@ func addonsSection(c *clusterv1.Cluster, m *managementRead, a *attention) sectio
 		s.Items = append(s.Items, v)
 	}
 	slices.SortFunc(s.Items, func(x, y addonView) int {
-		return cmp.Or(strings.Compare(x.Name, y.Name), strings.Compare(x.Release, y.Release))
+		return cmp.Or(strings.Compare(x.Release, y.Release), strings.Compare(x.Name, y.Name))
 	})
 	return s
 }
@@ -447,6 +470,12 @@ func addonName(c *clusterv1.Cluster, u *unstructured.Unstructured) string {
 	return cmp.Or(release, u.GetName())
 }
 
+// poolRollingOut tells whether a pool is replacing its machines.
+func poolRollingOut(md *clusterv1.MachineDeployment) bool {
+	rolling := meta.FindStatusCondition(md.Status.Conditions, clusterv1.MachineDeploymentRollingOutCondition)
+	return rolling != nil && rolling.Status == metav1.ConditionTrue || deref(md.Status.UpToDateReplicas) < deref(md.Spec.Replicas)
+}
+
 // poolsSection lists the cluster's worker pools, as their MachineDeployments stand.
 func poolsSection(m *managementRead, a *attention) section[poolView] {
 	s := section[poolView]{Items: []poolView{}}
@@ -468,7 +497,7 @@ func poolsSection(m *managementRead, a *attention) section[poolView] {
 		}
 		conds := md.Status.Conditions
 		rolling := meta.FindStatusCondition(conds, clusterv1.MachineDeploymentRollingOutCondition)
-		v.RollingOut = rolling != nil && rolling.Status == metav1.ConditionTrue || v.UpToDate < v.Desired
+		v.RollingOut = poolRollingOut(md)
 		scaling := meta.FindStatusCondition(conds, clusterv1.MachineDeploymentScalingUpCondition)
 		if scaling == nil || scaling.Status != metav1.ConditionTrue {
 			scaling = meta.FindStatusCondition(conds, clusterv1.MachineDeploymentScalingDownCondition)
@@ -496,7 +525,103 @@ func poolsSection(m *managementRead, a *attention) section[poolView] {
 // Control-plane conditions that sum up the machines, whose own entries say more.
 var machineSummaries = map[string]bool{"Ready": true, "MachinesReady": true, "MachinesUpToDate": true, "Paused": true, "Deleting": true}
 
-func controlPlaneSection(c *clusterv1.Cluster, m *managementRead, a *attention) controlPlaneView {
+// unstructuredConditionsOf is the conditions of a control plane, none for one not read.
+func unstructuredConditionsOf(u *unstructured.Unstructured) []conditionView {
+	if u == nil {
+		return nil
+	}
+	return unstructuredConditions(u)
+}
+
+// controlPlaneChange tells from a control plane's conditions whether it is replacing its machines,
+// and whether it is replacing, scaling or remediating at all.
+func controlPlaneChange(conds []conditionView) (bool, bool) {
+	rolling, changing := false, false
+	for i := range conds {
+		if conds[i].Status == string(metav1.ConditionTrue) && changeConditions[conds[i].Type] {
+			changing = true
+			rolling = rolling || conds[i].Type == rollingOutType
+		}
+	}
+	return rolling, changing
+}
+
+// changeConditions are the control-plane conditions that say machines are being replaced, added or removed.
+var changeConditions = map[string]bool{rollingOutType: true, "ScalingUp": true, "ScalingDown": true, "Remediating": true}
+
+// comingAndGoing are the control-plane machines being deleted and those still joining, and whether
+// every other one is ready, so that these are all there is to blame for a condition.
+type comingAndGoing struct {
+	draining, joining []string
+	othersReady       bool
+}
+
+func machinesComingAndGoing(m *managementRead, now time.Time) comingAndGoing {
+	out := comingAndGoing{othersReady: true}
+	for i := range m.machines {
+		mc := &m.machines[i]
+		if machineRole(mc) != controlPlaneRole {
+			continue
+		}
+		switch {
+		case !mc.DeletionTimestamp.IsZero() || mc.Status.Phase == string(clusterv1.MachinePhaseDeleting):
+			out.draining = append(out.draining, mc.Name)
+		case mc.Status.NodeRef.Name == "" && now.Sub(mc.CreationTimestamp.Time) < settling:
+			out.joining = append(out.joining, mc.Name)
+		case !meta.IsStatusConditionTrue(mc.Status.Conditions, clusterv1.MachineReadyCondition):
+			out.othersReady = false
+		}
+	}
+	return out
+}
+
+// explainedByChange tells whether a control-plane condition that is not True is what a change under
+// way leaves behind: components not read on a new machine, or etcd and the agents missing a machine
+// being deleted, with every other machine ready.
+func explainedByChange(status string, changing bool, c comingAndGoing) bool {
+	moving := len(c.draining)+len(c.joining) > 0
+	switch status {
+	case string(metav1.ConditionUnknown):
+		return changing || moving
+	case string(metav1.ConditionFalse):
+		return moving && c.othersReady
+	}
+	return false
+}
+
+// rolloutMachines are the Cluster's conditions on its machines being ready and current, which a
+// change under way leaves False.
+var rolloutMachines = map[string]bool{
+	"ControlPlaneMachinesReady": true, "WorkerMachinesReady": true,
+	"ControlPlaneMachinesUpToDate": true, "WorkerMachinesUpToDate": true,
+}
+
+// clusterConditions are the Cluster's own, with those that only its change under way explains marked
+// expected.
+func clusterConditions(c *clusterv1.Cluster, m *managementRead, now time.Time) []conditionView {
+	out := make([]conditionView, 0, len(c.Status.Conditions))
+	for _, cond := range c.Status.Conditions {
+		out = append(out, conditionView{
+			Type: cond.Type, Status: string(cond.Status), Reason: cond.Reason, Message: cond.Message, Since: cond.LastTransitionTime.Time,
+		})
+	}
+	_, changing := controlPlaneChange(out)
+	coming := machinesComingAndGoing(m, now)
+	for i := range out {
+		cond := &out[i]
+		switch {
+		case !abnormal(cond):
+		case changeConditions[cond.Type]:
+			cond.Expected = true
+		case rolloutMachines[cond.Type]:
+			outdated := changing && cond.Status == string(metav1.ConditionFalse) && strings.HasSuffix(cond.Type, "UpToDate")
+			cond.Expected = outdated || explainedByChange(cond.Status, changing, coming)
+		}
+	}
+	return out
+}
+
+func controlPlaneSection(c *clusterv1.Cluster, m *managementRead, now time.Time, a *attention) controlPlaneView {
 	v := controlPlaneView{Kind: c.Spec.ControlPlaneRef.Kind, Conditions: []conditionView{}}
 	if m.controlPlaneErr != nil {
 		v.Error = problem(m.controlPlaneErr)
@@ -506,18 +631,51 @@ func controlPlaneSection(c *clusterv1.Cluster, m *managementRead, a *attention) 
 		return v
 	}
 	v.Conditions = unstructuredConditions(m.controlPlane)
+	rolling, changing := controlPlaneChange(v.Conditions)
+	coming := machinesComingAndGoing(m, now)
 	for i := range v.Conditions {
 		cond := &v.Conditions[i]
 		if machineSummaries[cond.Type] || !abnormal(cond) {
 			continue
 		}
 		if doing, ok := negativePolarity[cond.Type]; ok {
-			a.add(severityProgress, sectionControlPlane, "Control plane "+doing, cond.Message, cond.Since)
+			cond.Expected = changeConditions[cond.Type]
+			// One rollout is one item, whatever it is made of.
+			if rolling && cond.Type != rollingOutType && cond.Expected {
+				continue
+			}
+			message := cond.Message
+			if cond.Type == rollingOutType {
+				message = rolloutMessage(c, coming, message)
+			}
+			a.add(severityProgress, sectionControlPlane, "Control plane "+doing, message, cond.Since)
 			continue
 		}
-		a.add(severityWarning, sectionControlPlane, "Control plane: "+cond.Type+" is "+cond.Status, cond.Message, cond.Since)
+		// What a machine coming or going leaves unread or unhealthy is part of the change.
+		cond.Expected = explainedByChange(cond.Status, changing, coming)
+		if cond.Expected {
+			continue
+		}
+		a.add(severityWarning, sectionControlPlane, "Control plane: "+camelWords(cond.Type)+" is "+strings.ToLower(cond.Status), cond.Message, cond.Since)
 	}
 	return v
+}
+
+// rolloutMessage says how far a control plane's rollout is and which machines come and go, or
+// falls back to the provider's own words.
+func rolloutMessage(c *clusterv1.Cluster, coming comingAndGoing, fallback string) string {
+	cp := c.Status.ControlPlane
+	if cp == nil || cp.DesiredReplicas == nil {
+		return fallback
+	}
+	parts := []string{fmt.Sprintf("%d of %d replaced", deref(cp.UpToDateReplicas), deref(cp.DesiredReplicas))}
+	if len(coming.draining) > 0 {
+		parts = append(parts, strings.Join(coming.draining, ", ")+" draining")
+	}
+	if len(coming.joining) > 0 {
+		parts = append(parts, strings.Join(coming.joining, ", ")+" joining")
+	}
+	return strings.Join(parts, ", ")
 }
 
 func healthChecksSection(c *clusterv1.Cluster, m *managementRead, a *attention) section[healthCheckView] {
@@ -637,19 +795,39 @@ func eventsSection(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, no
 	s.Error = strings.Join(problems, ", ")
 	ours := clusterObject(c, m)
 	from := now.Add(-eventWindow)
-	merged := eventMerge{}
+	settle := newSettlingNodes(c, m, wl, now)
+	merged, groups := eventMerge{}, map[string]*settledGroup{}
+	add := func(source string, e *corev1.Event) {
+		last := eventTime(e)
+		if last.Before(from) {
+			return
+		}
+		e = settle.plain(source, e)
+		node, folded := settle.fold(source, e, last)
+		if !folded {
+			merged.add(source, e, from)
+			return
+		}
+		if groups[node.name] == nil {
+			groups[node.name] = &settledGroup{node: node, events: eventMerge{}}
+		}
+		groups[node.name].events.add(source, e, from)
+	}
 	for i := range m.events {
 		if ours(m.events[i].InvolvedObject) {
-			merged.add(sourceManagement, &m.events[i], from)
+			add(sourceManagement, &m.events[i])
 		}
 	}
 	for i := range wl.events {
 		if wl.events[i].Type == corev1.EventTypeWarning {
-			merged.add(sourceWorkload, &wl.events[i], from)
+			add(sourceWorkload, &wl.events[i])
 		}
 	}
 	for _, e := range merged {
 		s.Items = append(s.Items, *e)
+	}
+	for _, g := range groups {
+		s.Items = append(s.Items, g.view(now))
 	}
 	slices.SortFunc(s.Items, func(x, y eventView) int { return cmp.Or(y.Last.Compare(x.Last), strings.Compare(x.Object, y.Object)) })
 	if len(s.Items) > eventsShown {

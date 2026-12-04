@@ -21,7 +21,7 @@ import { docsLink } from "./docs";
 import { giveFocusBack } from "./focus";
 import { keepCache } from "./poll-cache";
 import { useStaging } from "./staging-context";
-import type { ChangeRequest, Cluster, ClusterClass } from "./types";
+import type { ChangeRequest, Cluster, ClusterClass, Silence } from "./types";
 
 // minPassphrase is the fewest characters the appliance takes for the state passphrase.
 export const minPassphrase = 16;
@@ -423,6 +423,18 @@ export function Status({ state, text }: { state: Health | "idle" | "warning"; te
   return <span className={`status status-${state}`}>{text}</span>;
 }
 
+const clockOf = (d: Date): string => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+/** silenceText says how long a silence lasts: "Silenced until 10:30", with the day when it is not today. */
+export function silenceText(s: Silence, now: Date = new Date()): string {
+  if (s.change === true || s.until === undefined) {
+    return "Silenced for the change";
+  }
+  const end = new Date(s.until);
+  const day = end.toDateString() === now.toDateString() ? "" : `${end.toLocaleDateString([], { weekday: "short" })} `;
+  return `Silenced until ${day}${clockOf(end)}`;
+}
+
 /**
  * Problem is one thing wrong: how bad, what, a short cause and the steps to take. A command goes on
  * a line of its own, to copy. Actions are the buttons and links that go with the steps.
@@ -441,6 +453,8 @@ export interface Problem {
   scope?: ReactNode;
   /** When it began, as a time. */
   since?: string | undefined;
+  /** What its silence says, for an item that counts for nothing. */
+  silenced?: string | undefined;
 }
 
 // plain drops the backticks that mark a command in the server's text, for a line that cannot show code.
@@ -474,9 +488,10 @@ function Fault({ p }: { p: Problem }): JSX.Element {
   const id = useId();
   const steps = filled(p.detail) || filled(p.remedy) || p.command !== undefined || p.actions !== undefined;
   return (
-    <li className={`problem problem-${p.severity}`}>
+    <li className={`problem problem-${p.severity}${p.silenced === undefined ? "" : " silenced"}`}>
       <div className="fault-line">
-        <Status state={p.severity} text={p.title} />
+        <Status state={p.silenced === undefined ? p.severity : "idle"} text={p.title} />
+        {p.silenced !== undefined && <span className="muted">{p.silenced}</span>}
         {p.scope}
         {filled(p.detail) && !open && <span className="fault-cause muted">{firstSentence(plain(p.detail))}</span>}
         {filled(p.since) && (

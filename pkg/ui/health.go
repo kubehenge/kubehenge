@@ -87,21 +87,26 @@ type healthView struct {
 	Verdict   string          `json:"verdict"`
 	Attention []attentionView `json:"attention"`
 	// Workload says why nothing from inside the cluster shows, when nothing does.
-	Workload     string                   `json:"workload,omitempty"`
-	Nodes        section[nodeView]        `json:"nodes"`
-	Pods         section[podView]         `json:"pods"`
-	Volumes      section[volumeView]      `json:"volumes"`
-	Addons       section[addonView]       `json:"addons"`
-	Pools        section[poolView]        `json:"pools"`
-	ControlPlane controlPlaneView         `json:"controlPlane"`
-	HealthChecks section[healthCheckView] `json:"healthChecks"`
-	Events       section[eventView]       `json:"events"`
+	Workload     string              `json:"workload,omitempty"`
+	Nodes        section[nodeView]   `json:"nodes"`
+	Pods         section[podView]    `json:"pods"`
+	Volumes      section[volumeView] `json:"volumes"`
+	Addons       section[addonView]  `json:"addons"`
+	Pools        section[poolView]   `json:"pools"`
+	ControlPlane controlPlaneView    `json:"controlPlane"`
+	// ClusterConditions are the Cluster's own, with those a change under way explains marked.
+	ClusterConditions []conditionView          `json:"clusterConditions"`
+	HealthChecks      section[healthCheckView] `json:"healthChecks"`
+	Events            section[eventView]       `json:"events"`
 	// Alerts are those firing in the cluster, for a cluster with the monitoring add-on.
 	Alerts *section[alertView] `json:"alerts,omitempty"`
 	// VMs says why the nodes show no figures from Proxmox VE, when they show none.
 	VMs string `json:"vms,omitempty"`
 	// Logs tells whether the user may read the pods' logs on the page.
 	Logs bool `json:"logs"`
+
+	// unreachable is kept for the verdict that silences recompute.
+	unreachable bool
 }
 
 type attentionView struct {
@@ -122,6 +127,8 @@ type attentionView struct {
 	Docs string `json:"docs,omitempty"`
 	// Command is a command the fix runs, shown apart from the message.
 	Command string `json:"command,omitempty"`
+	// Silenced is set for an item about a silenced cluster or node, which counts for nothing.
+	Silenced *silenceView `json:"silenced,omitempty"`
 }
 
 type podRef struct {
@@ -154,10 +161,40 @@ type nodeView struct {
 	Pods          int          `json:"pods"`
 	// VM is the node's VM as the user sees it in Proxmox VE.
 	VM *vmView `json:"vm,omitempty"`
+	// MemoryUse is the memory in use, from the cluster's metrics where it has them and from the VM
+	// where not, since the guest's page cache makes the VM's figure read full.
+	MemoryUse *memoryUse `json:"memoryUse,omitempty"`
 
 	vmName string
-	// leaving tells its machine is being deleted, so its going down is expected.
-	leaving bool
+	// Leaving tells its machine is being deleted, so its going down and cordon are expected.
+	Leaving bool `json:"leaving,omitempty"`
+	// Silenced is set while the node's alerts and warnings are silenced.
+	Silenced *silenceView `json:"silenced,omitempty"`
+	// folded tells a rollout's own item already says it is leaving.
+	folded bool
+}
+
+type memoryUse struct {
+	Used   int64  `json:"used"`
+	Max    int64  `json:"max"`
+	Source string `json:"source"`
+}
+
+const (
+	memoryFromCluster = "Kubernetes metrics"
+	memoryFromVM      = "Proxmox VE"
+)
+
+// memoryOf chooses the figure a node's memory bar shows: the cluster's when it has one, else the
+// running VM's.
+func memoryOf(cluster *memoryUse, vm *vmView) *memoryUse {
+	switch {
+	case cluster != nil:
+		return cluster
+	case vm != nil && vm.Status == "running" && vm.MaxMem > 0:
+		return &memoryUse{Used: vm.Memory, Max: vm.MaxMem, Source: memoryFromVM}
+	}
+	return nil
 }
 
 // resourceUse is what the pods on a node ask for of what it offers them: millicores of CPU, bytes
@@ -252,6 +289,8 @@ type eventView struct {
 	Last    time.Time `json:"last"`
 	// Action is what the reporter was doing, as Kubehenge's controller names its runs.
 	Action string `json:"action,omitempty"`
+	// Folded are the events of a node settling that one line stands for, newest first.
+	Folded []eventView `json:"folded,omitempty"`
 }
 
 // The events' sources.
@@ -351,6 +390,7 @@ func (s *Server) clusterHealth(w http.ResponseWriter, r *http.Request, u user) {
 	s.addOfflineNodes(r.Context(), u, access.path, &v)
 	s.addCrowding(r.Context(), u, c, access.path, &v)
 	s.addNodeClocks(r.Context(), u, access.path, &v)
+	readSilences(r.Context(), u.kube, c, s.now()).apply(c, &v)
 	v.Logs = u.namespaces.has(c.Namespace) && access.held.Has(privKubeconfig) && v.Workload == ""
 	writeJSON(w, http.StatusOK, v)
 }
@@ -373,16 +413,17 @@ func (s *Server) readHealth(ctx context.Context, kube client.Client, c *clusterv
 func assemble(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now time.Time) healthView {
 	var a attention
 	v := healthView{
-		Read:         now,
-		Workload:     wl.why(),
-		Nodes:        nodesSection(c, m, wl, now, &a),
-		Pods:         podsSection(wl, now, &a),
-		Volumes:      volumesSection(wl, now, &a),
-		Addons:       addonsSection(c, m, &a),
-		Pools:        poolsSection(m, &a),
-		ControlPlane: controlPlaneSection(c, m, &a),
-		HealthChecks: healthChecksSection(c, m, &a),
-		Events:       eventsSection(c, m, wl, now),
+		Read:              now,
+		Workload:          wl.why(),
+		Nodes:             nodesSection(c, m, wl, now, &a),
+		Pods:              podsSection(wl, now, &a),
+		Volumes:           volumesSection(wl, now, &a),
+		Addons:            addonsSection(c, m, &a),
+		Pools:             poolsSection(m, &a),
+		ControlPlane:      controlPlaneSection(c, m, now, &a),
+		ClusterConditions: clusterConditions(c, m, now),
+		HealthChecks:      healthChecksSection(c, m, &a),
+		Events:            eventsSection(c, m, wl, now),
 	}
 	readinessAttention(wl, &a)
 	if wl.monitored {
@@ -396,7 +437,8 @@ func assemble(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now tim
 	etcdAttention(c, &a)
 	pausedAttention(c, now, &a)
 	v.Attention = a.sorted()
-	v.Verdict = verdict(c, wl.unreachable(), v.Attention)
+	v.unreachable = wl.unreachable()
+	v.Verdict = verdict(c, v.unreachable, v.Attention)
 	return v
 }
 
@@ -438,6 +480,7 @@ func (s *Server) addVMs(ctx context.Context, u user, c *clusterv1.Cluster, poolP
 		m := &found
 		vm := &vmView{ID: m.VMID, Node: m.Node, Status: m.Status, CPU: m.CPU, Cores: m.Cores, Memory: m.Memory, MaxMem: m.MaxMem, Uptime: m.Uptime}
 		nodes[i].VM = vm
+		nodes[i].MemoryUse = memoryOf(nodes[i].MemoryUse, vm)
 		if m.Status != "running" {
 			continue
 		}

@@ -1,4 +1,4 @@
-import { useState, type JSX } from "react";
+import { Fragment, useState, type JSX } from "react";
 
 import { api } from "./api";
 import { useClusterHealth, pollUnwell } from "./cluster-health";
@@ -45,6 +45,7 @@ import {
   localDates,
   Said,
   sentence,
+  silenceText,
   usePoll,
   Skeleton,
   type Problem,
@@ -171,6 +172,9 @@ function etcdNote(h: ClusterHealth): { detail: string; healthy: boolean } | unde
   if (etcd.status === "True") {
     return { detail: "etcd healthy", healthy: true };
   }
+  if (etcd.expected === true) {
+    return { detail: "etcd changing", healthy: true };
+  }
   return { detail: "etcd unhealthy", healthy: false };
 }
 
@@ -186,12 +190,14 @@ function controlPlaneTile(h: ClusterHealth): Tile {
       detail: etcd?.detail,
     };
   }
-  const ready = nodes.filter((n) => n.ready).length;
-  const state = etcd?.healthy === false ? "error" : readyState(ready, nodes.length);
+  const leaving = nodes.filter((n) => n.leaving === true).length;
+  const staying = nodes.filter((n) => n.leaving !== true);
+  const ready = staying.filter((n) => n.ready).length;
+  const state = etcd?.healthy === false ? "error" : readyState(ready, staying.length);
   return {
     section: "nodes",
     label: "Control plane",
-    value: `${ready} of ${nodes.length} ready`,
+    value: `${ready} of ${staying.length} ready${leaving > 0 ? `, ${leaving} leaving` : ""}`,
     state,
     detail: etcd?.detail,
   };
@@ -230,7 +236,9 @@ function pressureTile(h: ClusterHealth): Tile {
   if (joined.length === 0) {
     return { section: "nodes", label: "Node pressure", ...notRead };
   }
-  const pressed = joined.filter((n) => (n.pressure ?? []).length > 0 || n.unschedulable === true);
+  const pressed = joined.filter(
+    (n) => (n.pressure ?? []).length > 0 || (n.unschedulable === true && n.leaving !== true),
+  );
   if (pressed.length === 0) {
     return {
       section: "nodes",
@@ -332,14 +340,15 @@ function alertsTile(alerts: HealthSection<FiringAlert>): Tile {
   if (filled(alerts.error)) {
     return { section: "faults", label: "Alerts", ...notRead };
   }
-  if (alerts.items.length === 0) {
+  const firing = alerts.items.filter((a) => a.silenced !== true);
+  if (firing.length === 0) {
     return { section: "faults", label: "Alerts", value: "None", state: "ok" };
   }
   return {
     section: "faults",
     label: "Alerts",
-    value: `${alerts.items.length}${alerts.truncated === true ? "+" : ""} firing`,
-    state: worst(alerts.items.map((a) => a.severity)),
+    value: `${firing.length}${alerts.truncated === true ? "+" : ""} firing`,
+    state: worst(firing.map((a) => a.severity)),
   };
 }
 
@@ -544,6 +553,7 @@ function faultProblem(
         <FaultButtons a={a} fix={fix} step={step} podActions={podActions} cluster={cluster} />
       ) : undefined,
     since: a.since,
+    silenced: a.silenced === undefined ? undefined : silenceText(a.silenced),
   };
 }
 
@@ -565,6 +575,26 @@ function HealthFaults({
     <div id={anchor("faults")}>
       <Faults problems={problems} label="Needs attention" />
     </div>
+  );
+}
+
+// SilencedAlerts lists the alerts a silence holds back, greyed, so that nothing is hidden.
+function SilencedAlerts({ alerts }: { alerts: FiringAlert[] }): JSX.Element | null {
+  const held = alerts.filter((a) => a.silenced === true);
+  if (held.length === 0) {
+    return null;
+  }
+  return (
+    <ul className="problems silenced-alerts" aria-label="Silenced alerts">
+      {held.map((a) => (
+        <li key={`${a.name}/${a.namespace ?? ""}`} className="problem silenced">
+          <div className="fault-line">
+            <Status state="idle" text={a.title} />
+            <span className="muted">Silenced</span>
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -632,14 +662,15 @@ function CPUCell({ node: n, vm }: { node: HealthNode; vm: HealthVM | undefined }
   );
 }
 
-function MemoryCell({ node: n, vm }: { node: HealthNode; vm: HealthVM | undefined }): JSX.Element {
+function MemoryCell({ node: n }: { node: HealthNode }): JSX.Element {
+  const use = n.memoryUse;
   return (
     <td data-label="Memory">
-      {vm !== undefined && vm.status === "running" && vm.maxMemory > 0 && (
-        <div className="use">
-          <meter className="bar" min={0} max={vm.maxMemory} value={vm.memory} aria-label={`${n.name}'s memory use`} />
+      {use !== undefined && (
+        <div className="use" title={`From ${use.source}`}>
+          <meter className="bar" min={0} max={use.max} value={use.used} aria-label={`${n.name}'s memory use`} />
           <span className="use-figure">
-            {bytes(vm.memory)} of {bytes(vm.maxMemory)}
+            {bytes(use.used)} of {bytes(use.max)}
           </span>
         </div>
       )}
@@ -671,6 +702,9 @@ function nodeStatus(n: HealthNode, inside: boolean): { state: State; text: strin
       text: n.silent === true ? "Not reporting" : "Not ready",
     };
   }
+  if (n.leaving === true) {
+    return { state: (n.pressure ?? []).length === 0 ? "progress" : "warning", text: "Leaving" };
+  }
   if ((n.pressure ?? []).length > 0 || n.unschedulable === true) {
     return { state: "warning", text: "Ready" };
   }
@@ -687,7 +721,22 @@ const pressureText: Record<string, string> = {
 
 // nodeNotes lists what keeps work off a node: its pressures and a cordon.
 function nodeNotes(n: HealthNode): string[] {
-  return [...(n.pressure ?? []).map((p) => pressureText[p] ?? p), ...(n.unschedulable === true ? ["Cordoned"] : [])];
+  const notes = (n.pressure ?? []).map((p) => pressureText[p] ?? p);
+  if (n.leaving === true) {
+    if (!n.joined || !n.ready) {
+      notes.push("Leaving");
+    }
+  } else if (n.unschedulable === true) {
+    notes.push("Cordoned");
+  }
+  return notes;
+}
+
+function rowClass(n: HealthNode, state: string): string {
+  if (n.silenced !== undefined) {
+    return "silenced";
+  }
+  return state === "ok" ? "" : "attention";
 }
 
 function NodeRow({
@@ -702,9 +751,10 @@ function NodeRow({
   const s = nodeStatus(n, inside);
   const { vm } = n;
   return (
-    <tr className={s.state === "ok" ? "" : "attention"}>
+    <tr className={rowClass(n, s.state)}>
       <td className="nowrap">
         {n.name}
+        {n.silenced !== undefined && <div className="hint">{silenceText(n.silenced)}</div>}
         <div className="hint">
           {n.role === "control-plane"
             ? "Control plane"
@@ -734,7 +784,7 @@ function NodeRow({
         ))}
       </td>
       <CPUCell node={n} vm={vm} />
-      <MemoryCell node={n} vm={vm} />
+      <MemoryCell node={n} />
       <td data-label="Pods" className="nowrap">
         {n.joined ? n.pods : ""}
       </td>
@@ -1002,7 +1052,7 @@ function ConditionTable({ conditions, empty }: { conditions: Condition[]; empty:
           </tr>
         )}
         {conditions.map((x) => {
-          const attention = abnormal(x.type, x.status);
+          const attention = abnormal(x.type, x.status) && x.expected !== true;
           return (
             <tr key={x.type} className={attention ? "attention" : ""}>
               <td className="nowrap">
@@ -1057,12 +1107,53 @@ const sources: { value: Source; label: string }[] = [
   { value: "management", label: "Cluster API" },
 ];
 
+const sourceNames = { workload: "In the cluster", management: "Cluster API", mixed: "" };
+
+const eventKey = (e: HealthEvent): string => `${e.source}/${e.object}/${e.reason}/${e.message}`;
+
+function EventRow({
+  e,
+  nested,
+  open,
+  onToggle,
+}: {
+  e: HealthEvent;
+  nested?: boolean;
+  open?: boolean;
+  onToggle?: (() => void) | undefined;
+}): JSX.Element {
+  const classes = [e.type === "Warning" ? "attention" : "", nested === true ? "nested" : ""].filter(Boolean).join(" ");
+  return (
+    <tr className={classes}>
+      <Since at={e.last} />
+      <td>
+        {e.reason}
+        <div className="hint">{sourceNames[e.source]}</div>
+      </td>
+      <td>{e.object}</td>
+      <td className="message">
+        {onToggle === undefined ? (
+          <Said text={localDates(e.message)} />
+        ) : (
+          <button type="button" className="link" aria-expanded={open} onClick={onToggle}>
+            {e.message}
+          </button>
+        )}
+      </td>
+      <td className={e.count > 1 ? "count" : "count once"}>{e.count}</td>
+    </tr>
+  );
+}
+
 function Events({ events }: { events: HealthSection<HealthEvent> }): JSX.Element | null {
   const [source, setSource] = useState<Source>("");
+  const [open, setOpen] = useState<readonly string[]>([]);
+  const toggle = (key: string): void =>
+    setOpen((was) => (was.includes(key) ? was.filter((k) => k !== key) : [...was, key]));
   if (events.items.length === 0 && !filled(events.error)) {
     return null;
   }
-  const shown = events.items.filter((e) => source === "" || e.source === source);
+  const shown = events.items.filter((e) => source === "" || e.source === source || e.source === "mixed");
   return (
     <div className="box scroll" id={anchor("events")}>
       <div className="section-head">
@@ -1101,23 +1192,17 @@ function Events({ events }: { events: HealthSection<HealthEvent> }): JSX.Element
               </td>
             </tr>
           )}
-          {shown.map((e) => (
-            <tr
-              key={`${e.source}/${e.object}/${e.reason}/${e.message}`}
-              className={e.type === "Warning" ? "attention" : ""}
-            >
-              <Since at={e.last} />
-              <td>
-                {e.reason}
-                <div className="hint">{e.source === "workload" ? "In the cluster" : "Cluster API"}</div>
-              </td>
-              <td>{e.object}</td>
-              <td className="message">
-                <Said text={localDates(e.message)} />
-              </td>
-              <td className={e.count > 1 ? "count" : "count once"}>{e.count}</td>
-            </tr>
-          ))}
+          {shown.map((e) => {
+            const key = eventKey(e);
+            const folded = e.folded ?? [];
+            const isOpen = open.includes(key);
+            return (
+              <Fragment key={key}>
+                <EventRow e={e} open={isOpen} onToggle={folded.length > 0 ? () => toggle(key) : undefined} />
+                {isOpen && folded.map((f) => <EventRow key={eventKey(f)} e={f} nested />)}
+              </Fragment>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -1213,6 +1298,7 @@ export function HealthView({ cluster: c, headlamp }: { cluster: Cluster; headlam
         <ReadNote section={h.pods} what="pods" />
         <ReadNote section={h.volumes} what="volume claims" />
         {h.alerts !== undefined && <ReadNote section={h.alerts} what="alerts" />}
+        <SilencedAlerts alerts={h.alerts?.items ?? []} />
       </div>
       <Nodes health={h} />
       <Events events={h.events} />
@@ -1228,7 +1314,7 @@ export function HealthView({ cluster: c, headlamp }: { cluster: Cluster; headlam
               look.
             </Info>
           </h4>
-          <ConditionTable conditions={c.conditions} empty="No conditions yet" />
+          <ConditionTable conditions={h.clusterConditions} empty="No conditions yet" />
         </div>
       </details>
       {logsOf !== undefined && <LogsDialog cluster={ref} pod={logsOf} onClose={() => setLogsOf(undefined)} />}
