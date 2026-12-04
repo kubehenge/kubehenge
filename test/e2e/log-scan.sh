@@ -56,9 +56,11 @@ scan_cluster() {
     mkdir -p "${scan_one}"
     "${scan_getter}" /api/v1/pods > "${scan_one}/pods.json" || fail "reading the pods of ${scan_prefix} for the log scan failed"
     "${scan_getter}" /api/v1/events > "${scan_one}/events.json" || fail "reading the events of ${scan_prefix} for the log scan failed"
+    "${scan_getter}" /api/v1/nodes > "${scan_one}/nodes.json" || fail "reading the nodes of ${scan_prefix} for the log scan failed"
     # shellcheck disable=SC2016 # jq's variables.
-    jq -r --arg p "${scan_prefix}" '
-        def comp: .metadata.namespace + "/" + (if .metadata.ownerReferences[0].kind == "ReplicaSet"
+    jq -r --arg p "${scan_prefix}" --slurpfile nodes "${scan_one}/nodes.json" '
+        ($nodes[0].items | map(.metadata.name)) as $live
+        | def comp: .metadata.namespace + "/" + (if .metadata.ownerReferences[0].kind == "ReplicaSet"
             then (.metadata.ownerReferences[0].name | sub("-[a-z0-9]+$"; ""))
             else (.metadata.ownerReferences[0].name // .metadata.name) end);
         .items[] | . as $pod | comp as $c
@@ -67,7 +69,9 @@ scan_cluster() {
                 "restarted, last exit \(.lastState.terminated.reason // "none") \(.lastState.terminated.exitCode // "") \(.lastState.terminated.message // "")",
                 .restartCount, (.lastState.terminated.finishedAt // "")]),
           # A pod its controller deletes, as in a rollout, may end Failed or not Ready on its way out.
+          # A pod on a node a rollout removed waits for the pod collector, as DaemonSet pods do.
           (select(.metadata.deletionTimestamp == null or all(.metadata.ownerReferences[]?; .controller != true))
+            | select(.spec.nodeName == null or (.spec.nodeName as $n | $live | index([$n]) != null))
             | select(.status.phase == "Pending" or .status.phase == "Failed"
                   or (.status.phase == "Running" and any(.status.conditions[]?; .type == "Ready" and .status != "True")))
             | [$p + ":" + $c, "notready", "pod \(.metadata.name) is \(.status.phase) and not Ready", 1, .metadata.creationTimestamp])
