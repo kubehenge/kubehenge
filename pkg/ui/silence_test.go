@@ -132,8 +132,8 @@ func TestSilencedItemsStayButCountForNothing(t *testing.T) {
 		t.Errorf("nodes %+v", v.Nodes.Items)
 	}
 	fleet := summed(c, &v)
-	if len(fleet.Attention) != 1 || fleet.More != 0 {
-		t.Errorf("the fleet carries %+v, more %d", fleet.Attention, fleet.More)
+	if len(fleet.Attention) != 1 || fleet.More != 0 || fleet.Problems != 1 {
+		t.Errorf("the fleet carries %+v, more %d, problems %d", fleet.Attention, fleet.More, fleet.Problems)
 	}
 
 	// Only the silenced node is unwell: the cluster is healthy.
