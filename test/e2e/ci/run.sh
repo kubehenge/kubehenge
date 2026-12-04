@@ -13,7 +13,8 @@
 # k3s, talos, the halves of rke2 and k3s rke2-etcd, rke2-machines, k3s-etcd and k3s-machines, their
 # add-on parts kubeadm-addons-a, -b and -c, rke2-addons-a to -d, k3s-addons-a and -b and
 # talos-addons-a, -b and -c, rancher,
-# cluster-mesh, node-image-refresh, autoscaler, control-plane-ha or two-nodes (which first joins a
+# cluster-mesh, node-image-refresh, autoscaler, control-plane-ha, change-mix (which draws its
+# distribution and changes from KUBEHENGE_E2E_CHANGE_SEED or the day, change-mix-draw.sh) or two-nodes (which first joins a
 # second Proxmox VE node, test/e2e/ci/second-node.sh), which first apply the management cluster and
 # create the templates they need, and leave it up. The workload tests and their add-on halves take
 # options after their name, each after a +: the cluster's CNI, its node OS, or cis-off
@@ -89,7 +90,7 @@ case "${test}" in
     rke2-addons-a | rke2-addons-b | rke2-addons-c | rke2-addons-d) ;;
     k3s-addons-a | k3s-addons-b | talos-addons-a | talos-addons-b | talos-addons-c) ;;
     rancher | cluster-mesh | node-image-refresh | autoscaler) ;;
-    control-plane-ha | two-nodes) ;;
+    control-plane-ha | two-nodes | change-mix) ;;
     offline-templates) ;;
     *)
         echo "unknown test ${test}" >&2
@@ -147,6 +148,17 @@ fi
 # shellcheck source=templates.sh
 . "${repo}/test/e2e/ci/templates.sh"
 kubernetes_versions "${repo}"
+# shellcheck source=change-mix-draw.sh
+. "${repo}/test/e2e/ci/change-mix-draw.sh"
+# The lane reads the seed back, so that it draws what the templates and releases were made for
+# when the run crosses midnight.
+if [ "${test}" = change-mix ]; then
+    change_mix_seed
+    change_mix_draw "${mix_seed}"
+    KUBEHENGE_E2E_CHANGE_SEED=${mix_seed}
+    export KUBEHENGE_E2E_CHANGE_SEED
+    echo "change-mix: seed ${mix_seed}, ${mix_distribution}, changes: ${mix_changes}"
+fi
 # What test/e2e/ci/build.sh built for the run, when it ran: the binary, and the images up.sh's
 # registry already serves.
 built=false
@@ -228,6 +240,9 @@ templates=
 case "${test}" in
     talos | talos-addons-?) boot_log_builds=0 ;;
     kubeadm) boot_log_builds=2 ;;
+    change-mix)
+        if [ "${mix_distribution}" = talos ]; then boot_log_builds=0; else boot_log_builds=1; fi
+        ;;
     *) boot_log_builds=1 ;;
 esac
 # node-image-refresh's test makes its Rocky Linux template, its second, only once the refresh's runs
@@ -236,7 +251,7 @@ if [ "${test}" = node-image-refresh ]; then
     export KUBEHENGE_E2E_ROCKY_TEMPLATE="sh '${repo}/test/e2e/ci/templates.sh' made '${work}' 2 k3s --node-os rocky-10"
 fi
 case "${test}" in
-    rke2* | k3s* | kubeadm* | talos* | rancher | cluster-mesh | node-image-refresh | autoscaler | control-plane-ha | two-nodes)
+    rke2* | k3s* | kubeadm* | talos* | rancher | cluster-mesh | node-image-refresh | autoscaler | control-plane-ha | two-nodes | change-mix)
         [ "${built}" = true ] || make -s -C "${repo}" build
         {
             waited=0
@@ -722,6 +737,17 @@ case "${test}" in
     control-plane-ha)
         export KUBEHENGE_E2E_VERSION="${from}+k3s1"
         e2e e2e-control-plane-ha
+        ;;
+    change-mix)
+        # In one of main.tf's extra_cluster_namespaces, created with the interface's own account.
+        export KUBEHENGE_E2E_NAMESPACE=e2e-team
+        case "${mix_distribution}" in
+            rke2) export KUBEHENGE_E2E_VERSION="${rke2_from}" ;;
+            k3s) export KUBEHENGE_E2E_VERSION="${k3s_from}" ;;
+            kubeadm) export KUBEHENGE_E2E_VERSION="${from}" ;;
+            *) export KUBEHENGE_E2E_VERSION="${from}" KUBEHENGE_E2E_TALOS_VERSION="${talos_from}" ;;
+        esac
+        e2e e2e-change-mix
         ;;
     two-nodes)
         export KUBEHENGE_E2E_VERSION="${from}+k3s1"

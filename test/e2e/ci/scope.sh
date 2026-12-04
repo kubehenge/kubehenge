@@ -55,7 +55,7 @@ chart_users='management-cluster appliance'
 # Tests the nightly run adds to --all. tls-inspection is the appliance's test behind TLS inspection,
 # for the code that handles a proxy or a Site CA: one lane more than --all's, which waits for a runner
 # behind the others. The nightly run adds its workload half (nightly.sh).
-nightly='management-cluster-upgrade rancher control-plane-ha two-nodes appliance-upgrade management-grow tls-inspection offline-templates'
+nightly='management-cluster-upgrade rancher control-plane-ha two-nodes appliance-upgrade management-grow tls-inspection offline-templates change-mix'
 tls_lane='appliance+tls-inspection'
 # Tests that share a lane, one after the other on its runner, which keeps a pull request at 20 lanes,
 # as many as a run's jobs at once. Each pair ends within the longest lane, and the first test leaves
@@ -139,6 +139,8 @@ need=
         charts/kubehenge/templates/talos.yaml) need="${need} ${chart_users} ${talos}" ;;
         # Only `make unit` runs the unit tests, and only this script and the nightly list choose lanes.
         test/e2e/ci/nightly.sh | test/e2e/ci/scope.sh | test/unit/*) ;;
+        # Nightly only: the draw takes a different distribution each night.
+        test/e2e/change-mix.sh | test/e2e/change-mix-allow.txt | test/e2e/ci/change-mix-draw.sh) ;;
         test/e2e/ci/offline.sh) need="${need} offline-templates" ;;
         test/e2e/management-cluster-upgrade.sh) need="${need} management-cluster-upgrade" ;;
         # The providers held back, which the upgrade test starts on, as does each distribution's lifecycle lane.
