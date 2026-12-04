@@ -288,3 +288,15 @@ func TestClusterAPIProgressReadsPlainAndFoldsDuringAChange(t *testing.T) {
 		t.Errorf("during: lines = %q", lines)
 	}
 }
+
+func TestCapiRolloutEventsFoldIntoTheChange(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []string{"SuccessfulCreate", "SuccessfulDelete", "SuccessfulScale", "SuccessfulDrainNode", "TopologyUpdate"} {
+		if !ofChange(sourceManagement, &corev1.Event{Reason: reason}) {
+			t.Errorf("%s does not fold into the change", reason)
+		}
+	}
+	if ofChange(sourceManagement, &corev1.Event{Reason: "FailedCreate"}) {
+		t.Error("a failure folds into the change")
+	}
+}

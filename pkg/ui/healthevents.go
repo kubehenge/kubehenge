@@ -42,7 +42,10 @@ const (
 var metricsServerLabels = []string{"k8s-app", "app", "app.kubernetes.io/name"}
 
 // changeReasons are the Cluster API events that fold into a change's line while it runs.
-var changeReasons = []string{nodeRefReason, volumesDetachedReason, topologyCreateReason}
+var changeReasons = []string{
+	nodeRefReason, volumesDetachedReason, topologyCreateReason,
+	"TopologyUpdate", "SuccessfulCreate", "SuccessfulDelete", "SuccessfulScale", "SuccessfulDrainNode",
+}
 
 // metricsReasons are the events of a HorizontalPodAutoscaler that cannot read metrics. No object
 // ties one to a node, so they fold with the node of the metrics server's pod.
