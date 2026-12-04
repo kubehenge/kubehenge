@@ -43,9 +43,9 @@ permissions:
 env:
   GOTOOLCHAIN: local
   GOPROXY: https://proxy.golang.org|direct
-  # A finding of the log scan (test/e2e/log-scan.sh) that test/e2e/log-allow.txt does not name fails
-  # the lane, in the lane and after it. In a pull request it is listed in the log and the job summary
-  # so the lane goes on, so a new harmless line costs no round.
+  # A log scan finding (test/e2e/log-scan.sh) that test/e2e/log-allow.txt does not name fails the
+  # lane. In a pull request it only goes to the log and the job summary, so a harmless new line
+  # costs no round.
   KUBEHENGE_E2E_LOG_SCAN: ${{ github.event_name == 'pull_request' && 'warn' || 'fail' }}
 
 jobs:
