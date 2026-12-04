@@ -278,9 +278,10 @@ warnings_clear() {
     items=$(jq -r '(.attention // [])[] | select(.severity == "warning" or .severity == "error") | "\(.severity) \(.what): \(.message // "")"' "${work}/health.json")
     [ -z "${items}" ]
 }
-# warning_counts: the Warning events of the last sample, as {k: reason, object and message, c: count}.
-warning_counts() {
-    jq -c '[(.events.items // [])[] | select(.type == "Warning") | {k: "\(.reason) on \(.object): \(.message)", c: .count}]' "${work}/health.json"
+# warning_times: the Warning events of the last sample, as {k: reason, object and message, t: when it last
+# happened}. A count can grow after the fact, when the reporter flushes an event series late.
+warning_times() {
+    jq -c '[(.events.items // [])[] | select(.type == "Warning") | {k: "\(.reason) on \(.object): \(.message)", t: (.last | sub("\\.[0-9]+"; "") | fromdate)}]' "${work}/health.json"
 }
 
 # check <label>: the three checks of a settled change.
@@ -302,14 +303,15 @@ check() {
     step "${1} settled: the health holds no warning or error"
     until_true 300 "no warning or error in the health" warnings_clear
     step "${1} settled: no Warning event keeps firing"
-    before=$(warning_counts)
+    before=$(warning_times)
+    calm_from=$(date +%s)
     sleep 90
     # shellcheck disable=SC2310 # polled; a failed sample is no answer.
     sample || fail "the interface gave no health to look for events in"
     record "${1}"
-    after=$(warning_counts)
-    again=$(jq -nr --argjson a "${before}" --argjson b "${after}" \
-        '[$b[] | . as $e | (($a | map(select(.k == $e.k)) | first | .c) // 0) as $was | select($was < $e.c) | "\($e.k) (\($was) then \($e.c))"] | unique | join("; ")')
+    after=$(warning_times)
+    again=$(jq -nr --argjson a "${before}" --argjson b "${after}" --argjson from "${calm_from}" \
+        '[$b[] | . as $e | ([$from, ($a[] | select(.k == $e.k) | .t)] | max) as $was | select($e.t > $was) | "\($e.k) (at \($e.t | todate))"] | unique | join("; ")')
     [ -z "${again}" ] || fail "after ${1} settled, these Warning events fired again: ${again}"
 }
 
