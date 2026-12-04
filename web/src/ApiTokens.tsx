@@ -38,7 +38,6 @@ export function ApiTokens({ embedded = false }: { embedded?: boolean }): JSX.Ele
           <ReadSection read={read}>
             {(data) => (
               <>
-                {data.tokens.length === 0 && <p>No tokens yet</p>}
                 {data.tokens.length > 0 && (
                   <div className="scroll">
                     <table className="grid stack-wide">
@@ -76,7 +75,8 @@ export function ApiTokens({ embedded = false }: { embedded?: boolean }): JSX.Ele
                     </table>
                   </div>
                 )}
-                <div className="actions">
+                <div className={data.tokens.length === 0 ? "state-row" : "actions"}>
+                  {data.tokens.length === 0 && <span>No tokens yet</span>}
                   <button
                     type="button"
                     className="primary"

@@ -1881,6 +1881,9 @@ function ManagedSummary({
             <GateButton type="button" reason={againWhy} onClick={() => setApplying(true)}>
               Apply again…
             </GateButton>
+            <Info about="Apply again">
+              Runs the saved settings again and brings the management cluster to this release.
+            </Info>
             <Reason block={applyBlock ?? (nodeWhy === undefined ? undefined : { why: nodeWhy })} />
           </div>
         </div>

@@ -202,7 +202,7 @@ function TemplateTable({
   return (
     <>
       {same !== undefined && (
-        <dl className="summary">
+        <dl className="summary hardware">
           <dt>Hardware</dt>
           <dd>{hardwareText(same)}</dd>
         </dl>
@@ -442,8 +442,7 @@ function AutomaticBuilds({
           }
         >
           <p>
-            Rebuilds every node OS template with its updates, as the weekly build does. It occupies a Proxmox VE node
-            until it is done.
+            Rebuilds every node OS template with its updates, as the weekly build does. It occupies a Proxmox VE node.
           </p>
           <ErrorBox message={error} />
         </Dialog>

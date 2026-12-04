@@ -2300,7 +2300,7 @@ describe("create", () => {
     await user.click(screen.getByRole("button", { name: "Next" }));
     // Next stays on the step, marks every problem and puts the cursor on the first.
     await waitFor(() => expect(added.getByLabelText("Issuer URL")).toHaveFocus());
-    expect(added.getByLabelText("Client ID")).toHaveAccessibleDescription(/^Enter a client ID /u);
+    expect(added.getByLabelText("Client ID")).toHaveAccessibleDescription(/^Enter a client ID/u);
     expect(screen.getByRole("button", { name: "Add identity provider" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Remove identity provider 2" }));
     await user.click(screen.getByRole("button", { name: "Next" }));

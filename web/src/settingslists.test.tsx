@@ -26,7 +26,7 @@ describe("backup targets section", () => {
       <BackupTargetsSection status={statusOf({ ...minimalSettings, backupTargets: [offsite] })} onStarted={none} />,
     );
     expect(screen.queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Remove offsite" }));
+    await user.click(screen.getByRole("button", { name: "Delete offsite" }));
     expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled();
   });
 
@@ -38,7 +38,7 @@ describe("backup targets section", () => {
         onStarted={none}
       />,
     );
-    await user.click(screen.getByRole("button", { name: "Remove offsite" }));
+    await user.click(screen.getByRole("button", { name: "Delete offsite" }));
     expect(screen.getByRole("button", { name: "Apply" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByText("A run is going on.")).toBeVisible();
   });

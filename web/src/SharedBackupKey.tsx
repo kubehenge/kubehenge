@@ -19,7 +19,7 @@ export function SharedBackupKey(): JSX.Element {
         label="Cluster backup key"
         purpose="backup"
         keys={backupKeys}
-        hint="S3 key for the clusters' etcd snapshots. Not the one above."
+        hint="S3 key for etcd snapshots, not the one above"
       />
     </div>
   );

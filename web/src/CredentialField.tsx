@@ -232,7 +232,7 @@ function StoredCredentialField({
   };
 
   return (
-    <fieldset className="group" ref={group}>
+    <fieldset className="group bare" ref={group}>
       <legend>{label}</legend>
       {hint !== undefined && <p className="hint">{hint}</p>}
       {stored === undefined && !filled(readError) && <Skeleton rows={1} />}

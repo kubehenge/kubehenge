@@ -99,7 +99,7 @@ export function targetSummary(t: BackupTarget): string {
   if (filled(t.endpoint)) {
     where = URL.canParse(t.endpoint) ? new URL(t.endpoint).host : t.endpoint;
   }
-  return `${t.name} (${t.bucket}${filled(t.prefix) ? `/${t.prefix}` : ""} at ${where})`;
+  return `${t.name}: ${t.bucket}${filled(t.prefix) ? `/${t.prefix}` : ""} at ${where}`;
 }
 
 const blank = (): BackupTarget => ({ name: "", bucket: "" });
@@ -179,7 +179,7 @@ export function BackupTargets({
                 Edit {target.name}
               </button>
               <button type="button" onClick={() => change(targets.filter((_, j) => j !== i))}>
-                Remove {target.name}
+                Delete {target.name}
               </button>
             </li>
           ))}

@@ -1999,11 +1999,17 @@ h4.subsection {
   display: grid;
   grid-template-columns: 190px 1fr;
   gap: 6px 12px;
+  align-items: baseline;
+
   margin: 0;
 }
 
 .summary dt {
   color: var(--dim);
+}
+
+.summary.hardware {
+  margin-block: 14px;
 }
 
 .summary dd {

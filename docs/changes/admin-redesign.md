@@ -28,4 +28,8 @@
 - Fix buttons on Management health are named by what they fix, such as Fix pve3 or Fix etcd. A node that does not answer is shown once.
 - The Pod and Service ranges no longer hang below the edit form. The form drops its "fixed after creation" hints, names its advanced groups (Images, Network details, Cluster options, Restore) and sets each section heading above its groups. The Apply reason is short.
 - Notifications is one sentence instead of a list. The schedule form shows Save only once something changed.
+- Apply again has an info mark that says what it does. A backup target reads "name: bucket at host" and its button says Delete.
+- Fact labels sit on the baseline of their values, and the Templates hardware row has even room.
+- Changing the public address shows Save only once the address differs. A certificate source's description sits behind its info mark.
+- The activity period joins the other filters. An empty API tokens list sits beside Create token.
 - A form that opens in place scrolls into view. Cards on these pages run to one edge, so every action column ends together.

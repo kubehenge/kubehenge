@@ -84,7 +84,7 @@ function Read({
       <div className="box scroll">
         <div className="section-head">
           <h3>Who did what</h3>
-          {choice}
+          {all.length === 0 && choice}
         </div>
         {all.length > 0 && (
           <div className="filters">
@@ -118,6 +118,7 @@ function Read({
                 </select>
               </label>
             )}
+            {choice}
           </div>
         )}
         <ReadError read={read} />

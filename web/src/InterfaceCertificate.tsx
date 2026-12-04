@@ -272,13 +272,11 @@ function PublicAddress({
         <button type="button" onClick={close}>
           Cancel
         </button>
-        <Submit
-          busy={running}
-          problem={typed === "" ? "Enter a name or address." : undefined}
-          unchanged={typed === current}
-        >
-          Save
-        </Submit>
+        {typed !== current && (
+          <Submit busy={running} problem={typed === "" ? "Enter a name or address." : undefined}>
+            Save
+          </Submit>
+        )}
       </div>
     </form>
   );
@@ -786,7 +784,7 @@ export function InterfaceCertificate({ onChanged }: { onChanged?: () => void }):
       <div className="box fields">
         <h3>Change certificate</h3>
         {locked && <p className="muted">This interface cannot keep changes</p>}
-        <Field label="New source">
+        <Field label="New source" info={current?.info}>
           {(id) => (
             <select
               id={id}
@@ -802,7 +800,6 @@ export function InterfaceCertificate({ onChanged }: { onChanged?: () => void }):
             </select>
           )}
         </Field>
-        {current !== undefined && <p className="muted">{current.info}</p>}
         {current?.body({
           waiting,
           running: running === current.id,
