@@ -5,8 +5,9 @@
 #   test/e2e/ci/run.sh <work directory> <test>
 #   test/e2e/ci/run.sh <work directory> <test>,<test>     # a lane of two, one after the other
 #
-# <test> is management-cluster (applies the management cluster, runs the templates and volumes tests
-# while it is up, and destroys it), management-cluster-upgrade (applies and destroys it), appliance
+# <test> is management-cluster (applies the management cluster, runs the volumes test while it is
+# up, and destroys it), templates-talos, templates-os-a and templates-os-b (the templates test's
+# parts, on Proxmox VE alone), management-cluster-upgrade (applies and destroys it), appliance
 # (installs the appliance, which sets the management cluster up and removes it), appliance-upgrade
 # (installs the latest published release and upgrades it to the tree under test), management-grow
 # (applies the management cluster with one node, then three, and destroys it), or kubeadm, rke2,
@@ -90,7 +91,7 @@ case "${test}" in
     k3s-addons-a | k3s-addons-b | talos-addons-a | talos-addons-b | talos-addons-c) ;;
     rancher | cluster-mesh | node-image-refresh | autoscaler) ;;
     control-plane-ha | two-nodes) ;;
-    offline-templates) ;;
+    offline-templates | templates-talos | templates-os-a | templates-os-b) ;;
     *)
         echo "unknown test ${test}" >&2
         exit 2
@@ -192,6 +193,17 @@ if [ "${test}" = offline-templates ]; then
     [ "${built}" = true ] || make -s -C "${repo}" build
     exec sh "${repo}/test/e2e/ci/offline.sh" "${work}"
 fi
+
+# The templates test needs Proxmox VE and the pool the module would make, no management cluster.
+case "${test}" in
+    templates-*)
+        # shellcheck disable=SC2310 # the pool may exist already.
+        pve pvesh create /pools --poolid kubehenge-templates > /dev/null 2>&1 || true
+        export KUBEHENGE_E2E_POOL=kubehenge-templates KUBEHENGE_E2E_TEMPLATES_PART="${test#templates-}"
+        exec make -C "${repo}" OUTPUT_SYNC=none e2e-templates
+        ;;
+    *) ;;
+esac
 
 mkdir -p "${work}/mgmt"
 # The module installs the Cluster API operator from the chart archive beside it, which no checkout
@@ -352,14 +364,12 @@ e2e() { make -C "${repo}" OUTPUT_SYNC=none "$@"; }
 
 case "${test}" in
     management-cluster)
-        # The templates test needs the pool the module makes, and the volumes test the controller's
-        # API token, so both run while the management cluster is up.
-        export KUBEHENGE_E2E_POOL=kubehenge-templates KUBEHENGE_E2E_LOCAL_STORAGE=local
+        # The volumes test needs the controller's API token, so it runs while the management cluster is up.
+        export KUBEHENGE_E2E_LOCAL_STORAGE=local
         exec sh "${repo}/test/e2e/management-cluster.sh" "${work}/mgmt" sh -ec '
             KUBEHENGE_E2E_CONTROLLER_TOKEN=$(kubectl -n kubehenge-system get secret kubehenge-proxmox \
                 -o jsonpath="{.data.token}" | base64 -d)
             export KUBEHENGE_E2E_CONTROLLER_TOKEN
-            make -C "$1" OUTPUT_SYNC=none e2e-templates
             make -C "$1" OUTPUT_SYNC=none e2e-volumes' sh "${repo}"
         ;;
     management-cluster-upgrade | management-grow)

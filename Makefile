@@ -544,7 +544,8 @@ e2e-control-plane-ha:
 e2e-two-nodes:
 	test/e2e/two-nodes.sh
 
-# Settings come from KUBEHENGE_PROXMOX_* and KUBEHENGE_E2E_*; see pkg/templates/e2e_test.go.
+# Settings come from KUBEHENGE_PROXMOX_* and KUBEHENGE_E2E_* (KUBEHENGE_E2E_TEMPLATES_PART picks a part);
+# see pkg/templates/e2e_test.go.
 .PHONY: e2e-templates
 e2e-templates:
 	go test -tags e2e -timeout 3h -count=1 -v -run TestTemplatesEndToEnd ./pkg/templates/
