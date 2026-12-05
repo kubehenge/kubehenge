@@ -5,7 +5,7 @@ terraform {
   required_providers {
     proxmox = {
       source  = "bpg/proxmox"
-      version = "~> 0.124"
+      version = "~> 0.125"
     }
     talos = {
       source  = "siderolabs/talos"
@@ -32,7 +32,7 @@ locals {
     # renovate: datasource=github-releases depName=ionos-cloud/cluster-api-provider-proxmox
     capmox = "v0.9.2"
     # renovate: datasource=github-releases depName=rancher/cluster-api-provider-rke2
-    rke2 = "v0.27.3"
+    rke2 = "v0.27.4"
     # renovate: datasource=github-releases depName=k3s-io/cluster-api-k3s
     k3s = "v0.5.1"
     # renovate: datasource=github-releases depName=kubernetes-sigs/cluster-api-ipam-provider-in-cluster
@@ -103,11 +103,11 @@ locals {
     # renovate: datasource=github-release-attachments depName=kubernetes-sigs/cluster-api
     "kubernetes-sigs/cluster-api/releases/download/v1.14.4/control-plane-components.yaml" = "7fecb41843dcff7e05ab539dbe497c050a9aa7c888d4fb68be12d3c1805be438"
     # renovate: datasource=github-release-attachments depName=rancher/cluster-api-provider-rke2
-    "rancher/cluster-api-provider-rke2/releases/download/v0.27.3/metadata.yaml" = "dc75670ce2d929e00c1b6cf1f2f91e0ad7c0e9b4637df101b2bb884ef8c74e0d"
+    "rancher/cluster-api-provider-rke2/releases/download/v0.27.4/metadata.yaml" = "dc75670ce2d929e00c1b6cf1f2f91e0ad7c0e9b4637df101b2bb884ef8c74e0d"
     # renovate: datasource=github-release-attachments depName=rancher/cluster-api-provider-rke2
-    "rancher/cluster-api-provider-rke2/releases/download/v0.27.3/bootstrap-components.yaml" = "2c4fb4246826cbf77d331f28138a8ece92b240fa58c53fb77ae292a6bc80641e"
+    "rancher/cluster-api-provider-rke2/releases/download/v0.27.4/bootstrap-components.yaml" = "813ab545174c8340afb89ee4dc99a89494771f57c2fca210bb03c95f13e7c6ae"
     # renovate: datasource=github-release-attachments depName=rancher/cluster-api-provider-rke2
-    "rancher/cluster-api-provider-rke2/releases/download/v0.27.3/control-plane-components.yaml" = "718c02311b08166a545a043f249a22f8476ff4a6904abd9e91a4cdfe498e0145"
+    "rancher/cluster-api-provider-rke2/releases/download/v0.27.4/control-plane-components.yaml" = "e9886366036adc66a4ddb84b0b40724e256769d42de445e7359ad0bc4607abf7"
     # renovate: datasource=github-release-attachments depName=k3s-io/cluster-api-k3s
     "k3s-io/cluster-api-k3s/releases/download/v0.5.1/metadata.yaml" = "c53705b9d79ab9fc70c95b19cd4104bc07a65305e4c8f752ca42153c84225cb6"
     # renovate: datasource=github-release-attachments depName=k3s-io/cluster-api-k3s
@@ -145,13 +145,13 @@ locals {
     # renovate: datasource=docker depName=registry.k8s.io/cluster-api/kubeadm-bootstrap-controller
     "BootstrapProvider/kubeadm" = "registry.k8s.io/cluster-api/kubeadm-bootstrap-controller:v1.14.4@sha256:674dd5e666d209c7bdb72525dd3bb40a670c068bd12d610b596b532a84463e62"
     # renovate: datasource=docker depName=ghcr.io/rancher/cluster-api-provider-rke2-bootstrap
-    "BootstrapProvider/rke2" = "ghcr.io/rancher/cluster-api-provider-rke2-bootstrap:v0.27.3@sha256:8f361e8e158a1463b41cbd48989203d52cecd2fa19f3f79260a7e76b292fe36e"
+    "BootstrapProvider/rke2" = "ghcr.io/rancher/cluster-api-provider-rke2-bootstrap:v0.27.4@sha256:2d3e972dfa253f48a759c40d2fc5e6597c8d7d1ace77c40f73995cc5f1299dd9"
     # renovate: datasource=docker depName=ghcr.io/k3s-io/cluster-api-k3s/bootstrap-controller
     "BootstrapProvider/k3s" = "ghcr.io/k3s-io/cluster-api-k3s/bootstrap-controller:v0.5.1@sha256:6d561d932221751c6e714f87c062ac370dea4e3779be0759634d7c7fcfd29e34"
     # renovate: datasource=docker depName=registry.k8s.io/cluster-api/kubeadm-control-plane-controller
     "ControlPlaneProvider/kubeadm" = "registry.k8s.io/cluster-api/kubeadm-control-plane-controller:v1.14.4@sha256:49f5cc1a0f9b3f909434e1cccf87d5d868e85e5c9ce849e8ae65ff409458befc"
     # renovate: datasource=docker depName=ghcr.io/rancher/cluster-api-provider-rke2-controlplane
-    "ControlPlaneProvider/rke2" = "ghcr.io/rancher/cluster-api-provider-rke2-controlplane:v0.27.3@sha256:351616aef6b7e1681c323cedbfc7991a4d548e2e1108ee5b5c92928a967d1d2e"
+    "ControlPlaneProvider/rke2" = "ghcr.io/rancher/cluster-api-provider-rke2-controlplane:v0.27.4@sha256:394615b689481220389b5068d8ccc86bca0106a09dfe655be3ad7bc5d0e8c66d"
     # renovate: datasource=docker depName=ghcr.io/k3s-io/cluster-api-k3s/controlplane-controller
     "ControlPlaneProvider/k3s" = "ghcr.io/k3s-io/cluster-api-k3s/controlplane-controller:v0.5.1@sha256:181196bce741cfb1ed212860df5ebced152454602e0863f456dfacfe5f22b3aa"
     # renovate: datasource=docker depName=ghcr.io/ionos-cloud/cluster-api-provider-proxmox

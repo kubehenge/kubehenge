@@ -13,7 +13,7 @@
     "@lhci/cli": "0.16.1",
     "beasties": "0.5.7",
     "oxc-parser": "0.161.0",
-    "playwright": "1.65.1",
+    "playwright": "1.65.2",
     "vitepress": "2.0.0-alpha.21"
   },
   "overrides": {
