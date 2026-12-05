@@ -85,7 +85,7 @@ workload-cluster | *:*/pod/* | event: FailedScheduling: (.* nodes are available:
 # spellchecker:disable-next-line
 * | workload:kube-system/*metrics-server/metrics-server | log: .*(Unauthorized|Post-timeout activity) | metrics-server scrapes a node whose kubelet certificate is not yet trusted
 * | workload:kube-system/rke2-snapshot-controller/* | log: .*Stopped leading | the controller steps down while the node reboots
-* | management:*/machine/* | event: (FailedDrainNode|FailedDeleteNode): .*(failed to get Pods for eviction|Delete ".*/nodes/|connection refused|no route to host|i/o timeout|context deadline) | the node is drained or deleted after its VM is gone and its API no longer answers
+* | management:*/machine/* | event: (FailedDrainNode|FailedDeleteNode|FailedWaitForVolumeDetach): .*(failed to get Pods for eviction|failed to list VolumeAttachments|Delete ".*/nodes/|connection refused|no route to host|i/o timeout|context deadline) | the node is drained, detached or deleted while its cluster's API is gone or slow
 * | management:*/*controlplane/* | event: ControlPlaneUnhealthy: Waiting for (the )?control plane to pass (the )?preflight checks | the control plane reports itself unhealthy while a member joins, rolls or is replaced
 * | management:*/machinedeployment/* | event: FailedUpdate: Failed to update MachineSet .*Operation cannot be fulfilled | the MachineSet changed while the deployment applied it, and the deployment retries
 * | management:*/cluster/* | event: FirewallNotWritten: .*VM [0-9]+ is named | the firewall waits until Proxmox VE reports the new VM under its final name, and is then written
@@ -147,7 +147,7 @@ appliance-upgrade | cluster:kube-system/rke2/calico-node | log: goroutine [0-9]+
 * | management:in-cluster-ipam-system/capi-ipam-in-cluster-controller-manager* | (restart|notready): | upstream Cluster API IPAM in-cluster provider exits once while the management cluster's API server and webhooks are still settling
 * | *:kube-system/*/kube-controller-manager | (restart: restarted, last exit Error 1|log: .*unable to load configmap based request-header-client-ca-file.*forbidden) | the controller manager starts before the API server serves its RBAC on a new control plane and exits once
 * | workload:kube-system/etcd-*/etcd | log: .*Health check error.*(leader changed|no leader) | etcd answers the readiness probe with an error while its leader changes during a control plane roll
-* | workload:kube-system/kube-apiserver-*/kube-apiserver | log: .*cacher .*unexpected ListAndWatch error.*etcdserver: leader changed | the API server re-lists from etcd after etcd changes leader
+* | workload:kube-system/kube-apiserver-*/kube-apiserver | log: .*(cacher .*unexpected ListAndWatch error|failed to sync with latest state).*etcdserver: leader changed | the API server re-lists or re-syncs from etcd after etcd changes leader
 * | workload:kube-system/pod/helm-install-* | event: FailedKillPod: .*calico.*failed .delete. | upstream Calico cannot reach the API server while the node's control plane rolls, so the kubelet retries the pod's removal
 * | workload:kube-system/*/kube-scheduler | restart: restarted, last exit Error 1 | the scheduler starts before the API server serves its RBAC on a new control plane and exits once
 * | management:cert-manager/cert-manager/cert-manager-controller | log: .*re-queuing item due to error processing.*certificaterequests.cert-manager.io .* already exists | upstream cert-manager re-queues when its cache has not yet seen the CertificateRequest it created
