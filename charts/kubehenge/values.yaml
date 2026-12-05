@@ -316,7 +316,7 @@ autoscaler:
 # The proxy on k3s control planes through which Cluster API reaches each node's etcd; the k3s
 # provider would otherwise pull it by tag alone.
 # renovate: datasource=docker depName=docker.io/alpine/socat
-etcdProxy: docker.io/alpine/socat:1.8.1.3@sha256:c95c67c1b4860a195bb2ea1351cb8388e1ec1bf4636633ccac7e0d19661ed5fe
+etcdProxy: docker.io/alpine/socat:1.8.1.3@sha256:0e7fa20211dba39c1759e602901c4b0121a17ab626cdce7f2c001ad73a5f6771
 
 # Installed into clusters: the Proxmox VE cloud controller manager and CSI plugin into every one,
 # the CNI chosen for a cluster whose distribution has none of its own (kubeadm), and the add-ons a
@@ -404,7 +404,7 @@ addons:
     repository: oci://ghcr.io/prometheus-community/charts
     chart: kube-prometheus-stack
     # renovate: datasource=docker depName=ghcr.io/prometheus-community/charts/kube-prometheus-stack
-    version: 94.3.0@sha256:8fab77cad6462b9e4d37938b0727e6ca5c6d20011fd5928af92b68d4a74500d8
+    version: 94.5.0@sha256:611ba5d72fc0f2b83c1e2401c857d4da6262c5740612cb86712c12dd63fa2948
     # In front of the metrics etcd, kube-proxy and node-exporter serve without authentication.
     # renovate: datasource=docker depName=ghcr.io/kube-rbac-proxy/kube-rbac-proxy
     kubeRBACProxy: ghcr.io/kube-rbac-proxy/kube-rbac-proxy:v0.23.1@sha256:f723251bdd90a806b5331b6e9f9287cc2832d3dd9f9479378cdbbddb9856724f
@@ -437,7 +437,7 @@ addons:
           patch:
             image:
               # renovate: datasource=docker depName=ghcr.io/jkroepke/kube-webhook-certgen
-              tag: 1.11.1@sha256:8009b04f9873f7279b5adee37fdd03b6a9aa7b6751d4f69fde2683010e41cd1f
+              tag: 1.11.2@sha256:37829ee2ea964422ab07eaac6b33d81245918173e69f0db9396724f48895672d
         thanosImage:
           # renovate: datasource=docker depName=quay.io/thanos/thanos
           tag: v0.42.5@sha256:0a546b98a8dd47735456ab389983675ee363d68127e334937a9fceeea10da5e7
@@ -497,7 +497,7 @@ addons:
     repository: oci://ghcr.io/grafana-community/helm-charts
     chart: loki
     # renovate: datasource=docker depName=ghcr.io/grafana-community/helm-charts/loki
-    version: 21.6.4@sha256:8e0d4ff180c05d599dc4f4c5637d0ea80d56e23f9a688c8bc99d89242c3f129e
+    version: 21.6.6@sha256:839f7f607c0748f320cfc92af1e222b1bd2bd512b6e2e12b66899de373cf7c57
     values:
       loki:
         image:
@@ -575,22 +575,22 @@ addons:
     repository: oci://ghcr.io/istio/release/charts
     chart: istiod
     # renovate: datasource=docker depName=ghcr.io/istio/release/charts/istiod
-    version: 1.32.0@sha256:b4592be44343646cd1192bd019f479ed2c41dc235e73cd656f1ff39b83f80f8d
+    version: 1.32.1@sha256:9ff6144cf22f5d0da77a9c05daba036a0d7e92594eaaac438935d23433c929e4
     # Istio's charts take an image with a slash in its name as the whole reference.
     values:
       # renovate: datasource=docker depName=docker.io/istio/pilot
-      image: docker.io/istio/pilot:1.32.0@sha256:5383df363d976589a51ab438831f82e9b5303dfc42128f2fb1f493b3f6acca78
+      image: docker.io/istio/pilot:1.32.1@sha256:7ab71cdb23ece0dfb2af6a517e370f1d78499c28325248131e72dbd009cc636f
       global:
         # The proxies istiod injects into waypoints and gateways.
         proxy:
           # renovate: datasource=docker depName=docker.io/istio/proxyv2
-          image: docker.io/istio/proxyv2:1.32.0@sha256:b8d47c6d8d6e4b3fee7ae1e6f44339ec13091c24dc07f113a35efb0141a688d0
+          image: docker.io/istio/proxyv2:1.32.1@sha256:1fff279f1949f8739496a194dd7ea73745303f6d20d0abff5d7fdb7ce5411384
         proxy_init:
           # renovate: datasource=docker depName=docker.io/istio/proxyv2
-          image: docker.io/istio/proxyv2:1.32.0@sha256:b8d47c6d8d6e4b3fee7ae1e6f44339ec13091c24dc07f113a35efb0141a688d0
+          image: docker.io/istio/proxyv2:1.32.1@sha256:1fff279f1949f8739496a194dd7ea73745303f6d20d0abff5d7fdb7ce5411384
         agentgateway:
           # renovate: datasource=docker depName=docker.io/istio/agentgateway
-          image: docker.io/istio/agentgateway:1.32.0@sha256:97482f163b6ace139f12b195e531185c73c886aa5a4f19c35b2dce51f1eebee4
+          image: docker.io/istio/agentgateway:1.32.1@sha256:97482f163b6ace139f12b195e531185c73c886aa5a4f19c35b2dce51f1eebee4
       sidecarInjectorWebhook:
         templates:
           # Proxyless gRPC sidecars, which ambient mode never injects, from a template that names
@@ -600,23 +600,23 @@ addons:
     repository: oci://ghcr.io/istio/release/charts
     chart: base
     # renovate: datasource=docker depName=ghcr.io/istio/release/charts/base
-    version: 1.32.0@sha256:c43b7f57c75f8ba1957ffd91fc9cb88a3ec407bbf0095ad4be2376d1cdc7de67
+    version: 1.32.1@sha256:89e2e42ca40fefa95df59053b8fbf3658b08b825bd93be8f035e89be759ea831
   istioCNI:
     repository: oci://ghcr.io/istio/release/charts
     chart: cni
     # renovate: datasource=docker depName=ghcr.io/istio/release/charts/cni
-    version: 1.32.0@sha256:ec5eb8a6980dd18ebb28842453b9f081a8cd2aa969305dd95ca89e15e18699e2
+    version: 1.32.1@sha256:c15f7c0f5e5f129b302548783768212c6df929ec18257814100235671a2a0904
     values:
       # renovate: datasource=docker depName=docker.io/istio/install-cni
-      image: docker.io/istio/install-cni:1.32.0@sha256:e37743a29f5cc2e37e823bbeaef3a2a62bbdf758e4db5d3ab2101450652f09ed
+      image: docker.io/istio/install-cni:1.32.1@sha256:b2f8f37f7ace812cd6848e03f63735e5da77e72456778fbb8dc6a427d7928d6f
   istioZtunnel:
     repository: oci://ghcr.io/istio/release/charts
     chart: ztunnel
     # renovate: datasource=docker depName=ghcr.io/istio/release/charts/ztunnel
-    version: 1.32.0@sha256:3c7e140fae16365e053ccabb041453d075d802dfeeb1966985fe4723fcf3daa0
+    version: 1.32.1@sha256:aec9ad95334573dc72630ef81551fadf75ddd8864a5089602574a560a9308e6b
     values:
       # renovate: datasource=docker depName=docker.io/istio/ztunnel
-      image: docker.io/istio/ztunnel:1.32.0@sha256:9d7bdca90124e3680317c29b1e19a94335a15dba3ca51b8676c027b333869f69
+      image: docker.io/istio/ztunnel:1.32.1@sha256:3198862415adf48452464d5516b6ca47cf0a7f6cbe3ea384d4b9367635ebcab8
   # Installed with Rancher, which makes its CA and certificate through it, and with monitoring,
   # whose metrics proxies and Prometheus it gives their certificates.
   certManager:
@@ -807,7 +807,7 @@ addons:
     repository: oci://ghcr.io/traefik/helm
     chart: traefik
     # renovate: datasource=docker depName=ghcr.io/traefik/helm/traefik
-    version: 43.0.0@sha256:304dd81e4a9b6a942ad64ea0171579f4caff61d93cf91a722a248291777be8d7
+    version: 43.1.0@sha256:d7379651650a56289b52f3eaaed781e07349175312719e5b3fa260a6f6856a35
     values:
       image:
         # renovate: datasource=docker depName=docker.io/library/traefik
@@ -855,19 +855,19 @@ addons:
     repository: oci://ghcr.io/argoproj/argo-helm
     chart: argo-cd
     # renovate: datasource=docker depName=ghcr.io/argoproj/argo-helm/argo-cd
-    version: 10.20.2@sha256:60b836e40d33ca7294c991ff9190db9b2ce7fc8df445a7eec8f118a8b46af83f
+    version: 10.20.4@sha256:12fbff3308f221659e91eb73465446b8afb5cc028b0a5bce58819c01973d7007
     values:
       global:
         image:
           # renovate: datasource=docker depName=quay.io/argoproj/argocd
-          tag: v3.6.3@sha256:f2e45010dbd6aeff01b845d212b436b2d8e7f44d90d437274906c2ab21e59e0d
+          tag: v3.6.4@sha256:49f36ec5292e8009ef43e6404bdc123d59c0d52f992f9a6c9ec85e011a735121
       redis:
         image:
           # The same image as the chart's ECR Public copy, whose anonymous data quota per address
           # refuses pulls from busy shared egress.
           repository: docker.io/library/redis
           # renovate: datasource=docker depName=docker.io/library/redis
-          tag: 8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
+          tag: 8.12.1-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
   fluxOperator:
     repository: oci://ghcr.io/controlplaneio-fluxcd/charts
     chart: flux-operator
