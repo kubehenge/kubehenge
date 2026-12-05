@@ -748,13 +748,8 @@ case "${test}" in
     *) ;;
 esac
 
-# What the lane's guests did behind the proxy: the management cluster's nodes, the workload cluster's
-# and the template build's.
+# What the lane's guests did behind the proxy: the management cluster's nodes and the workload
+# cluster's. The template build has no network, it bakes from packages the runner fetched.
 if [ -n "${egress}" ]; then
-    set -- '172\.20\.99\.1[1-3]' '172\.20\.99\.2[1-9]'
-    case "${test}" in
-        talos*) ;;
-        *) set -- "$@" '172\.20\.99\.50' ;;
-    esac
-    sh "${repo}/test/e2e/ci/egress.sh" check "${work}" "${egress}" "$@"
+    sh "${repo}/test/e2e/ci/egress.sh" check "${work}" "${egress}" '172\.20\.99\.1[1-3]' '172\.20\.99\.2[1-9]'
 fi
