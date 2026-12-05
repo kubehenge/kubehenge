@@ -351,6 +351,33 @@ worker_calm() {
     [ -n "${worker_machines}" ] || return 1
     on_machines "${worker_machines}" "awk '/^some/ { split(\$2, a, \"=\"); exit a[2] >= 10 }' /proc/pressure/cpu"
 }
+# vm_cpuunits <set|restore>: sets each of the cluster's VMs to the highest CPU weight, keeping its
+# earlier one in a file ("node vmid weight" lines, weight empty when unset), or puts that back.
+vm_cpuunits() {
+    if [ "$1" = set ]; then
+        for m in $(kubectl -n "${ns}" get machines -o jsonpath='{.items[*].metadata.name}'); do
+            pm=$(kubectl -n "${ns}" get machine "${m}" -o jsonpath='{.spec.infrastructureRef.name}')
+            pm_node=$(kubectl -n "${ns}" get proxmoxmachine "${pm}" -o jsonpath='{.status.proxmoxNode}')
+            pm_vmid=$(kubectl -n "${ns}" get proxmoxmachine "${pm}" -o jsonpath='{.spec.virtualMachineID}')
+            [ -n "${pm_node}" ] && [ -n "${pm_vmid}" ] || fail "Machine ${m} has no VM to weigh"
+            before=$(pve_get "nodes/${pm_node}/qemu/${pm_vmid}/config" | jq -r '.data.cpuunits // ""')
+            printf '%s %s %s\n' "${pm_node}" "${pm_vmid}" "${before}" >> "${work}/cpuunits"
+            pve -X PUT -d cpuunits=10000 "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${pm_node}/qemu/${pm_vmid}/config" > /dev/null
+        done
+        return 0
+    fi
+    [ -f "${work}/cpuunits" ] || return 0
+    while read -r pm_node pm_vmid before; do
+        # shellcheck disable=SC2310 # the scale-down may remove this worker, not the new one.
+        pve_get "nodes/${pm_node}/qemu/${pm_vmid}/config" > /dev/null 2>&1 || continue
+        if [ -n "${before}" ]; then
+            pve -X PUT -d "cpuunits=${before}" "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${pm_node}/qemu/${pm_vmid}/config" > /dev/null
+        else
+            pve -X PUT -d delete=cpuunits "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${pm_node}/qemu/${pm_vmid}/config" > /dev/null
+        fi
+    done < "${work}/cpuunits"
+    rm "${work}/cpuunits"
+}
 b64url() { base64 -w0 | tr '+/' '-_' | tr -d '='; }
 
 step "an OpenID issuer for the cluster to trust"
@@ -4223,9 +4250,9 @@ if [ "${replaces_machines}" = true ]; then
         interface_pid=
     else
         step "scale workers to 2"
-        # The second worker's boot and image pulls take the host's CPUs from the first. Starting it
-        # while the first is still busy with what came before has its probes time out, so it begins
-        # once the first's CPU pressure has settled.
+        # The second worker's boot and image pulls take the host's CPUs from the first. Its probes time
+        # out if the first is still busy, so it begins once that CPU pressure has settled, and the
+        # existing VMs get the top CPU weight (10000 of 1 to 10000) for as long as it boots.
         calm_until=$(($(date +%s) + 300))
         # shellcheck disable=SC2310 # a worker that stays busy is said so, and the scale-up goes on.
         until worker_calm; do
@@ -4236,6 +4263,7 @@ if [ "${replaces_machines}" = true ]; then
             fi
             sleep 10
         done
+        vm_cpuunits set
         restart_baseline
         workers 2
         step "scale workers back to 1"
@@ -4253,6 +4281,7 @@ if [ "${replaces_machines}" = true ]; then
             .message | capture("^node (?<node>[^ ]+) installed").node] | unique | join(" ")')
     fi
     restarts_since "while workers were added and removed" "${upgraded_in_place}"
+    vm_cpuunits restore
 
     step "upgrade to ${upgrade}"
     if [ "${distribution}" = talos ]; then
@@ -4586,13 +4615,13 @@ if [ -n "${KUBEHENGE_E2E_NAMESPACE:-}" ]; then
         left=$(left_of_cluster) || left='(no answer)'
         fail "still in ${ns}: ${left}"
     fi
-    # The controller makes them for the first backup or etcd snapshot, which the machines part takes
-    # none of.
+    # The controller makes them for the first backup or etcd snapshot. The machines part takes none
+    # itself, but a scheduled snapshot may fall inside it.
     if [ "${restores_etcd}" = true ]; then
         kubectl -n "${ns}" get "${keys}" > /dev/null || fail "${name}'s backup keys went with it"
-        # A test cluster's keys guard backups of nothing, and the namespace outlives the test.
-        kubectl -n "${ns}" delete "${keys}" > /dev/null
     fi
+    # A test cluster's keys guard backups of nothing, and the namespace outlives the test.
+    kubectl -n "${ns}" delete "${keys}" --ignore-not-found > /dev/null
 elif ! kubectl delete namespace "${ns}" --wait --timeout=5m; then
     # Its conditions say what is left in it and whose finalizers hold that.
     left=$(kubectl get namespace "${ns}" -o jsonpath='{range .status.conditions[?(@.status=="True")]}{.message}; {end}' || true)
