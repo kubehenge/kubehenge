@@ -18,11 +18,13 @@ fail() {
 pods='{"items":[{"metadata":{"namespace":"ns","name":"app-abcde-fghij","ownerReferences":[{"kind":"ReplicaSet","name":"app-abcde"}]},
   "status":{"phase":"Running","conditions":[{"type":"Ready","status":"True"}],"containerStatuses":[{"name":"c","restartCount":0}]}}]}'
 events='{"items":[]}'
+nodes='{"items":[{"metadata":{"name":"n1"}}]}'
 log='2026-01-01T00:00:00Z started'
 getter() {
     case "$1" in
         /api/v1/pods) printf '%s' "${pods}" ;;
         /api/v1/events) printf '%s' "${events}" ;;
+        /api/v1/nodes) printf '%s' "${nodes}" ;;
         *) printf '%s\n' "${log}" ;;
     esac
 }
@@ -60,6 +62,11 @@ pods=$(printf '%s' "${pods}" | jq '.items[0].status.containerStatuses[0].restart
 run "a restart" fail
 pods=$(printf '%s' "${pods}" | jq '.items[0].status.containerStatuses[0].restartCount = 0 | .items[0].status.conditions[0].status = "False"')
 run "a pod not ready" fail
+pods=$(printf '%s' "${pods}" | jq '.items[0].spec.nodeName = "n1"')
+run "a pod not ready on a node" fail
+pods=$(printf '%s' "${pods}" | jq '.items[0].spec.nodeName = "gone"')
+run "a pod not ready on a node that is gone" pass
+pods=$(printf '%s' "${pods}" | jq 'del(.items[0].spec)')
 pods=$(printf '%s' "${pods}" | jq '.items[0].status.conditions[0].status = "True"')
 log='2026-01-01T00:00:00Z {"level":"error","ts":1.5,"msg":"Reconciler error","reconcileID":"abc","error":"dial tcp: refused","stacktrace":"x"}'
 run "an alternation in a pattern" pass 'lane.sh | m:* | log: .*(refused|reset) | on purpose'
