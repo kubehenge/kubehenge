@@ -105,6 +105,12 @@ web: pkg/ui/dist/index.html
 website:
 	cd website && npm ci --no-audit --no-fund && npm run build
 
+# The allow-list matching of a finished e2e run's saved log scans against the current allow-list:
+# make rescan RUN=123456789
+.PHONY: rescan
+rescan:
+	sh test/e2e/ci/rescan.sh $(if $(filter command line,$(origin RUN)),$(RUN),$(error RUN is not set: make rescan RUN=123456789))
+
 # Folds the changelog fragments of docs/changes/ into the release's section of docs/changelog.md:
 # make changelog VERSION=0.4.3
 .PHONY: changelog
