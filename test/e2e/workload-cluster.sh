@@ -4615,13 +4615,13 @@ if [ -n "${KUBEHENGE_E2E_NAMESPACE:-}" ]; then
         left=$(left_of_cluster) || left='(no answer)'
         fail "still in ${ns}: ${left}"
     fi
-    # The controller makes them for the first backup or etcd snapshot, which the machines part takes
-    # none of.
+    # The controller makes them for the first backup or etcd snapshot. The machines part takes none
+    # itself, but a scheduled snapshot may fall inside it.
     if [ "${restores_etcd}" = true ]; then
         kubectl -n "${ns}" get "${keys}" > /dev/null || fail "${name}'s backup keys went with it"
-        # A test cluster's keys guard backups of nothing, and the namespace outlives the test.
-        kubectl -n "${ns}" delete "${keys}" > /dev/null
     fi
+    # A test cluster's keys guard backups of nothing, and the namespace outlives the test.
+    kubectl -n "${ns}" delete "${keys}" --ignore-not-found > /dev/null
 elif ! kubectl delete namespace "${ns}" --wait --timeout=5m; then
     # Its conditions say what is left in it and whose finalizers hold that.
     left=$(kubectl get namespace "${ns}" -o jsonpath='{range .status.conditions[?(@.status=="True")]}{.message}; {end}' || true)
