@@ -1,3 +1,3 @@
 ### Fixed
 
-- **Headlamp:** it starts when there is no cluster to show, instead of restarting every 5 seconds until one exists.
+- **Shared Headlamp:** it starts on an appliance with no cluster yet. It no longer restarts every 5 seconds until the first cluster exists.
