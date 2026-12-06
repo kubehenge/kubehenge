@@ -15,7 +15,7 @@ func TestAddonLinksOf(t *testing.T) {
 		"none":               {nil, nil},
 		"headlamp no host":   {map[string]string{"headlamp": `{"enabled":true}`}, nil},
 		"headlamp off":       {map[string]string{"headlamp": `{"enabled":false,"hostname":"h.example.org"}`}, nil},
-		"headlamp":           {map[string]string{"headlamp": `{"enabled":true,"hostname":"h.example.org"}`}, []webLink{{"Headlamp", "https://h.example.org"}}},
+		"headlamp":           {map[string]string{"headlamp": `{"enabled":true,"hostname":"h.example.org"}`}, []webLink{{"Headlamp at h.example.org", "https://h.example.org"}}},
 		"grafana":            {map[string]string{"monitoring": `{"enabled":true,"hostname":"g.example.org"}`}, []webLink{{"Grafana", "https://g.example.org"}}},
 		"grafana no host":    {map[string]string{"monitoring": `{"enabled":true}`}, nil},
 		"rancher installed":  {map[string]string{"rancher": `{"install":true,"hostname":"r.example.org"}`}, []webLink{{"Rancher", "https://r.example.org"}}},

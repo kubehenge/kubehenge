@@ -772,6 +772,35 @@ describe("clusters", () => {
     }
   });
 
+  it("links a cluster to its add-ons' web interfaces", async () => {
+    window.history.replaceState(null, "", "/clusters/default/web");
+    const webInterfaces = [
+      { name: "Grafana", url: "https://grafana.example.org" },
+      { name: "Argo CD", url: "https://argo.example.org" },
+    ];
+    fakeServer({
+      ...signedIn,
+      "GET /api/clusters/default/web": () => ({ body: { ...web, webInterfaces } }),
+    });
+    render(<App />);
+    await screen.findByRole("button", { name: "Scale" });
+    for (const { name, url } of webInterfaces) {
+      const a = screen.getByRole("link", { name });
+      expect(a).toHaveAttribute("href", url);
+      expect(a).toHaveAttribute("target", "_blank");
+      expect(a).toHaveAttribute("rel", "noopener noreferrer");
+    }
+  });
+
+  it("shows no web interface links for a cluster without any", async () => {
+    window.history.replaceState(null, "", "/clusters/default/web");
+    fakeServer({ ...signedIn, "GET /api/clusters/default/web": () => ({ body: web }) });
+    render(<App />);
+    await screen.findByRole("button", { name: "Scale" });
+    expect(screen.queryByRole("link", { name: "Grafana" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Argo CD" })).toBeNull();
+  });
+
   it("shows machines in their own view, and says when the cluster is gone", async () => {
     window.history.replaceState(null, "", "/clusters/default/web/machines");
     const routes: Record<string, Route> = {
