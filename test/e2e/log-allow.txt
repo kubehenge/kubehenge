@@ -7,9 +7,9 @@
 
 workload-cluster | *:*/pod/* | event: FailedScheduling: (.* nodes are available: .*(untolerated taint|unschedulable)|no nodes available) | pods wait for a schedulable node while the node is not Ready or the CNI is not up
 * | *:*/pod/* | event: NetworkNotReady:  | the container runtime reports no network until the CNI starts
-* | *:*/pod/* | event: FailedCreatePodSandBox: .*(flannel|cilium|calico).*(subnet.env|not ready|no such file) | a pod created before the CNI wrote its config
+* | *:*/pod/* | event: FailedCreatePodSandBox: .*(flannel|cilium|calico).*(subnet.env|not ready|no such file|unable to connect to Cilium agent) | a pod created before the CNI wrote its config or its agent started
 * | *:*/pod/* | event: FailedMount: MountVolume.SetUp failed for volume .*(not found|not registered|failed to sync (secret|configmap) cache) | a pod starts before its secret exists or the kubelet caches it
-* | *:*/pod/* | event: Unhealthy: (Readiness|Startup|Liveness) probe failed: .*(connection refused|context deadline exceeded|Client.Timeout|statuscode: (4|5)[0-9]+|EOF|connection reset|remote error|i/o timeout|no route to host|connect: invalid argument) | a probe fails while a container starts, and a crash shows as a restart finding
+* | *:*/pod/* | event: Unhealthy: (\(combined from similar events\): )?(Readiness|Startup|Liveness) probe failed: .*(command timed out|connection refused|context deadline exceeded|Client.Timeout|statuscode: (4|5)[0-9]+|EOF|connection reset|remote error|i/o timeout|no route to host|connect: invalid argument) | a probe fails while a container starts, and a crash shows as a restart finding
 * | *:*/pod/* | event: BackOff: Back-off restarting failed container | the restart itself is a finding of its own
 * | *:*/pod/* | event: (FailedDaemonPod|NodeShutdown|Failed):  | a node reboots or a container waits for its API on purpose in this lane
 * | *:-/node/* | event: (Rebooted|InvalidDiskCapacity):  | the lane reboots nodes on purpose, and the capacity event is the kubelet before containerd reports
@@ -216,3 +216,4 @@ workload-cluster | workload:kube-system/kube-proxy | notready: pod kube-proxy-[a
 * | *:calico-system/calico-node/calico-node | log: goroutine [0-9]+ \[running\]: | upstream Calico's node agent can crash once at start-up on a race in its token refresher, and the restart checks catch any later exit
 * | workload:*/horizontalpodautoscaler/* | event: FailedUpdateStatus: horizontalpodautoscalers\.autoscaling "[^"]+" not found | an add-on's removal deletes its autoscaler while the controller writes its status
 * | workload:*/pod/* | event: FailedCreatePodSandBox: .*plugin type="istio-cni" name="istio-cni" failed \(add\): Unauthori.ed | Istio's node agent is replaced or removed while its plugin answers a sandbox, and the kubelet creates it again
+* | workload:*/challenge/* | event: PresentError: Error presenting challenge: .*context cancel+ed | cert-manager cancels a challenge's request when its controller restarts, and presents it again
