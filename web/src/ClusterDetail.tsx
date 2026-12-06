@@ -803,6 +803,21 @@ function Summary({
         <dd>{(c.pods ?? []).join(", ") || "Default"}</dd>
         <dt>Service range</dt>
         <dd>{(c.services ?? []).join(", ") || "Default"}</dd>
+        {(c.webInterfaces?.length ?? 0) > 0 && (
+          <>
+            <dt>Web interfaces</dt>
+            <dd>
+              {c.webInterfaces?.map((w) => (
+                <div key={w.name}>
+                  <a href={w.url} target="_blank" rel="noopener noreferrer">
+                    {w.name}
+                  </a>{" "}
+                  <span className="muted">{new URL(w.url).host}</span>
+                </div>
+              ))}
+            </dd>
+          </>
+        )}
         {short(c.controlPlane) && (
           <>
             <dt>Control plane</dt>
