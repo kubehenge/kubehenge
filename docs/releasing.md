@@ -27,7 +27,7 @@ A pushed tag starts `.github/workflows/release.yml`. It calls `.github/workflows
    - the tag is annotated, carries a signature GitHub verifies and matches the chart's `appVersion`
    - it names a commit of main with a verified signature
    - the pull request that landed that commit passed every check main's ruleset requires, on a head with the commit's tree
-   - the newest finished nightly run of the end-to-end tests on main passed, on the tagged commit or on an earlier one. The commits between may change only `charts/kubehenge/Chart.yaml`, `docs/changelog.md` and `docs/changes/`. Only scheduled runs count.
+   - the newest finished full run of the end-to-end tests on main passed, on the tagged commit or on an earlier one. The commits between may change only `charts/kubehenge/Chart.yaml`, `docs/changelog.md` and `docs/changes/`. A scheduled run counts, and so does one dispatched by hand that ran the same lanes.
    - `docs/changelog.md` has a section for the version and `pkg/release/release.pub` is there.
 2. `test` stops the release on a vulnerability published since the merge, in a Go module or an action (`make advisories`). The pull request ran every other test on this tree.
 3. `build` pushes the three images and builds the archive, `install.sh` and `index.json`. The index is the previous release's signed index, checked against the release keys, with this release added.
