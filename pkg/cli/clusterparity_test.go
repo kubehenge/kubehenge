@@ -29,7 +29,7 @@ func (p *parityAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `[{"namespace":"clusters","name":"web"}]`)
 	case "GET /api/clusters/clusters/web":
 		_, _ = io.WriteString(w, `{"version":"v1.37.1","workerPools":[{"name":"md-0","label":"Workers"},{"name":"gpu","label":"gpu","machine":{"cores":4,"memoryMiB":8192,"diskGiB":50}}],
-			"variables":{"workerMachine":{"cores":2,"memoryMiB":4096,"diskGiB":40},"headlamp":{"enabled":false,"hostname":"h.example"},
+			"variables":{"cis":true,"workerMachine":{"cores":2,"memoryMiB":4096,"diskGiB":40},"headlamp":{"enabled":false,"hostname":"h.example"},
 			"monitoring":{"enabled":true},"logs":{"enabled":true},"backups":{"enabled":true,"target":"s3","schedule":"0 1 * * *"}}}`)
 	case "POST /api/clusters/clusters/web/plan":
 		_, _ = io.WriteString(w, `{"changes":[{"setting":"workerPools","effect":"scales"},{"setting":"cis","effect":"all"}],"warnings":["Rolls the only control plane."]}`)
