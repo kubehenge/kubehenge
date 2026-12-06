@@ -1444,14 +1444,23 @@ case ${distribution} in
     k3s) gateway_api_chart=gateway-api-crd ;;
     *) gateway_api_chart= ;;
 esac
-# gateway_api_install_log: the tail of the log of the chart's install job, which names the Helm error
-# of a release that failed. Said once per reason, as gateway_api_say is, and its absence tolerated.
+# gateway_api_install_log: the tail of the log of the chart's install job and the error each revision of
+# its release recorded, which name the Helm error of a release that failed. Said once per reason, as gateway_api_say is, and its absence tolerated.
 gateway_api_install_log() {
     [ "${gateway_api_reason:-}" != "${gateway_api_logged:-}" ] || return 0
     gateway_api_logged=${gateway_api_reason:-}
     printf 'the Gateway API: the log of job/helm-install-%s:\n' "${gateway_api_chart}" >&2
     # shellcheck disable=SC2310 # polled with set -e off, so a failed read only leaves the note.
     wl -n kube-system logs "job/helm-install-${gateway_api_chart}" --tail 40 >&2 || printf '(no log read)\n' >&2
+    # Helm records each failed revision's error in the release: gzipped, in base64 within the Secret's own base64.
+    printf 'the Gateway API: what Helm recorded in each revision of %s:\n' "${gateway_api_chart}" >&2
+    wl -n kube-system get secret -l "owner=helm,name=${gateway_api_chart}" -o json 2> /dev/null |
+        jq -r '.items | sort_by(.metadata.labels.version | tonumber)[] | "\(.metadata.labels.version) \(.data.release)"' 2> /dev/null |
+        while read -r gateway_api_version_no gateway_api_release; do
+            printf '  v%s: ' "${gateway_api_version_no}" >&2
+            printf '%s' "${gateway_api_release}" | base64 -d 2> /dev/null | base64 -d 2> /dev/null | gunzip 2> /dev/null |
+                jq -r '"\(.info.status): \(.info.description)"' >&2 2> /dev/null || printf '(unreadable)\n' >&2
+        done
 }
 # gateway_api_chart_holds: the distribution's own Gateway API chart is installed and ships every
 # object of the Gateway API.
