@@ -164,7 +164,8 @@ jobs:
       # main that qualifies must have passed, on the tagged commit or on an earlier one that the
       # release commit changes only by its version, changelog and fragments. A run the schedule
       # started qualifies. A run dispatched by hand qualifies only if it ran the lanes of the newest
-      # scheduled run, so a late nightly cannot hold a release but a partial run cannot pass for one.
+      # scheduled run, so a late nightly cannot hold a release but a partial run cannot pass for
+      # one.
       - name: Nightly run
         env:
           GH_TOKEN: ${{ github.token }}
@@ -190,7 +191,8 @@ jobs:
           done <<< "$runs"
           [ -n "$found" ] || fail "no full end-to-end run has finished on main"
           [ "$conclusion" = success ] ||
-            fail "the newest full end-to-end run, $url, ended as $conclusion: fix it, then tag a later commit"
+            fail "the newest full end-to-end run, $url, ended as $conclusion:" \
+              "fix it, then tag a later commit"
           read -r status files <<< "$(api "compare/${nightly}...${GITHUB_SHA}" \
             '"\(.status) \([.files[].filename] | join(" "))"')"
           case $status in
