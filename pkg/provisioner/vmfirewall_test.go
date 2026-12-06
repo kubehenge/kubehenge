@@ -659,6 +659,51 @@ func TestVMFirewallLeavesAbsentVMsAlone(t *testing.T) {
 	}
 }
 
+// A clone reserves its VM ID with only a lock, so Proxmox VE lists the VM as "VM <id>" until the
+// clone ends. That VM is not judged, and the machine says nothing.
+func TestVMFirewallJudgesNoVMMidClone(t *testing.T) {
+	t.Parallel()
+	fx := newFWFixture(t)
+	fx.vm().guest.Name, fx.vm().guest.Lock = "VM 100", "clone"
+	if res, err := fx.run(); err != nil || res.RequeueAfter != firewallUnsettled || len(fx.pve.written()) != 0 {
+		t.Errorf("mid-clone: %+v, %v, writes %v", res, err, fx.pve.written())
+	}
+	if got := fx.condition(); got != nil {
+		t.Errorf("condition %+v, want none", got)
+	}
+	if got := fx.recorded(); len(got) != 0 {
+		t.Errorf("events %q, want none", got)
+	}
+	fx.vm().guest.Name, fx.vm().guest.Lock = "web-cp-x7k2p", ""
+	fx.mustRun()
+	if len(fx.pve.written()) == 0 || fx.condition() != nil {
+		t.Errorf("after the clone: writes %v, condition %+v", fx.pve.written(), fx.condition())
+	}
+}
+
+// The warning names the Machine the user sees, not the ProxmoxMachine behind it.
+func TestVMFirewallWarningNamesTheMachine(t *testing.T) {
+	t.Parallel()
+	fx := newFWFixture(t)
+	if err := fx.kube.Create(t.Context(), &clusterv1.Machine{Namespace: "team-a", Name: "web-control-plane-abcde-fghij"}); err != nil {
+		t.Fatal(err)
+	}
+	pm := proxmoxMachineObject()
+	if err := fx.kube.Get(t.Context(), client.ObjectKey{Namespace: "team-a", Name: "web-cp-x7k2p"}, pm); err != nil {
+		t.Fatal(err)
+	}
+	pm.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: clusterv1.GroupVersion.String(), Kind: "Machine", Name: "web-control-plane-abcde-fghij", UID: "m2"}})
+	if err := fx.kube.Update(t.Context(), pm); err != nil {
+		t.Fatal(err)
+	}
+	fx.vm().guest.Name = "someone-elses"
+	fx.mustRun()
+	got := fx.recorded()
+	if len(got) != 1 || !strings.HasPrefix(got[0], "Warning "+FirewallNotWrittenCondition+" Machine web-control-plane-abcde-fghij: ") {
+		t.Errorf("events %q, want one warning naming the Machine", got)
+	}
+}
+
 // A VM ID that another pool or a VM of another name holds now is never written. The machine says
 // so at once, with one warning for the cause, and the condition goes when the VM is the machine's.
 func TestVMFirewallNeverWritesAnotherVM(t *testing.T) {

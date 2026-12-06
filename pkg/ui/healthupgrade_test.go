@@ -67,3 +67,27 @@ func TestHealthListsAProxmoxVEUpgradeUnderWay(t *testing.T) {
 		t.Errorf("rows %+v for a cluster in no upgrade", a)
 	}
 }
+
+func TestHealthWarnsOfAFirewallThatDoesNothingWhileTheConditionIsTrue(t *testing.T) {
+	t.Parallel()
+	c := &clusterv1.Cluster{Name: "web", Status: clusterv1.ClusterStatus{Conditions: []metav1.Condition{{
+		Type: provisioner.FirewallInactiveCondition, Status: metav1.ConditionTrue, Reason: "DatacenterFirewallOff",
+		Message: provisioner.FirewallInactiveMessage,
+	}}}}
+	var a attention
+	watchAttention(c, &a)
+	if len(a) != 1 || a[0].Severity != severityWarning || a[0].What != "Firewall inactive" || a[0].Message != provisioner.FirewallInactiveMessage {
+		t.Fatalf("rows %+v, want one Firewall inactive warning with the condition's message", a)
+	}
+	c.Status.Conditions[0].Status = metav1.ConditionFalse
+	a = nil
+	watchAttention(c, &a)
+	if len(a) != 0 {
+		t.Errorf("rows %+v with the condition False", a)
+	}
+	c.Status.Conditions = nil
+	watchAttention(c, &a)
+	if len(a) != 0 {
+		t.Errorf("rows %+v with no condition", a)
+	}
+}
