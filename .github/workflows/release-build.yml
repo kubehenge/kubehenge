@@ -188,6 +188,7 @@ jobs:
           while [ -z "$found" ] && read -r id event conclusion nightly url; do
             if [ "$event" = schedule ] || [ "$(lanes "$id")" = "$want" ]; then found=1; fi
           done <<< "$runs"
+          [ -n "$found" ] || fail "no full end-to-end run has finished on main"
           [ "$conclusion" = success ] ||
             fail "the newest full end-to-end run, $url, ended as $conclusion: fix it, then tag a later commit"
           read -r status files <<< "$(api "compare/${nightly}...${GITHUB_SHA}" \
