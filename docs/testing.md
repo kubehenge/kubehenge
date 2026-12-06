@@ -315,7 +315,7 @@ The sample fleet is in `pkg/ui/demo-fleet.json`. Its ClusterClasses are the char
 
 `make ui-flows` runs the flow tests in `web/flows` against the demo, in CI's fast tier. Each spec follows one flow a user takes. A flow that changes something runs to its last click. The spec then checks the request the page sent and how the page shows the demo's refusal. It also fails on a console error or a failed request it did not expect.
 
-`FLOWS=flows/sign-in.flow.ts make ui-flows` runs one spec. CI runs the tests in six shards, each on its own runner (`SHARD=1/6 make ui-flows` runs the first). A failed CI run uploads Playwright's report as `ui-flows-report`.
+`FLOWS=flows/sign-in.flow.ts make ui-flows` runs one spec. CI runs the tests in three shards, each on its own runner (`SHARD=1/3 make ui-flows` runs the first). A failed CI run uploads Playwright's report as `ui-flows-report`.
 
 ## End to end without a Proxmox VE host
 
