@@ -142,3 +142,19 @@ func TestAutomaticManagementUpgradeStartsAtOnce(t *testing.T) {
 		t.Fatal("pending after the start")
 	}
 }
+
+// A script's API token request starts nothing: only a person signing in does.
+func TestManagementUpgradeIsNotFollowedForAToken(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	before := a.Current().Started
+	released(t, a)
+	script := &browser{h: h, token: "admin@pve!ci=secret"} //nolint:gosec // the fake accounts' own
+	expect(t, script.do("GET", "/api/setup", ""), 200)
+	time.Sleep(50 * time.Millisecond)
+	if a.Followed() != "" || !a.Current().Started.Equal(before) {
+		t.Fatalf("a token request started it: %q, %+v", a.Followed(), a.Current())
+	}
+}

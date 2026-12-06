@@ -703,7 +703,6 @@ func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request, user)) h
 		if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), tokenPrefix); ok {
 			if ticket := s.tokenUser(w, r, token); ticket != nil {
 				w.Header().Set(versionHeader, release.Version)
-				s.followUpgrade(r, user{ticket: ticket})
 				next(w, r, user{ticket: ticket})
 			}
 			return
