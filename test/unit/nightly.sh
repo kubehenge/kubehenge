@@ -63,7 +63,7 @@ dual_stack=kubeadm+calico+dual-stack
 recreates='appliance+recreate-bucket appliance+recreate-volume'
 # The lanes behind TLS inspection and behind proxies, as test/e2e/ci/egress.sh sets them up: the
 # option is on each test of a lane, and the test after the first is one a pull request runs too.
-egress_lanes='appliance+tls-inspection,k3s-addons-a+tls-inspection appliance+tls-inspection-recovery appliance+proxy,k3s-addons-a+proxy appliance+proxy-inspecting,k3s-addons-a+proxy-inspecting'
+egress_lanes='appliance+tls-inspection k3s-addons-a+tls-inspection appliance+tls-inspection-recovery appliance+proxy k3s-addons-a+proxy appliance+proxy-inspecting k3s-addons-a+proxy-inspecting'
 queue=" ${lanes} management-cluster-upgrade rancher control-plane-ha two-nodes appliance-upgrade management-grow offline-templates "
 all_lanes=" ${lanes_and_parts#*|}"
 node_oses=" $(jq -j '.available[] | . + " "' "${chart}/files/node-oses.json")"
@@ -110,7 +110,7 @@ while [ "${night}" -lt "${nights}" ]; do
     for lane in ${tests}; do
         case ${lane} in
             "${dual_stack}" | appliance+recreate-*) continue ;;
-            appliance+tls-inspection* | appliance+proxy*) continue ;;
+            appliance+tls-inspection* | appliance+proxy* | k3s-addons-a+tls-inspection | k3s-addons-a+proxy*) continue ;;
             *+*) ;;
             *) continue ;;
         esac
