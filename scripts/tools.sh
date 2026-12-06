@@ -144,8 +144,8 @@ release actionlint rhysd/actionlint "${ACTIONLINT}" \
 
 # The distribution's ShellCheck is older, and every release adds optional checks.
 # renovate: datasource=github-release-attachments depName=koalaman/shellcheck
-SHELLCHECK=v0.11.0
-SHELLCHECK_SHA256=b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6
+SHELLCHECK=v0.12.0
+SHELLCHECK_SHA256=11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e
 release shellcheck koalaman/shellcheck "${SHELLCHECK}" \
     "shellcheck-${SHELLCHECK}.linux.x86_64.tar.gz" "${SHELLCHECK_SHA256}" "shellcheck-${SHELLCHECK}/shellcheck"
 
