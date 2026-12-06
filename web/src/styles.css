@@ -1369,6 +1369,8 @@ button.go {
 }
 
 .menu-group {
+  display: grid;
+
   min-inline-size: 0;
   margin: 0;
   padding: 0;
@@ -2632,6 +2634,7 @@ fieldset.choices .check:has(+ .info-toggle) {
   border-radius: 8px;
 
   color: inherit;
+  text-align: start;
 
   background: var(--surface);
   box-shadow: var(--shadow);
@@ -2719,6 +2722,14 @@ fieldset.choices .check:has(+ .info-toggle) {
 
 .grid tr.focused {
   background: var(--hover);
+}
+
+.grid tr.nested {
+  background: var(--hover);
+}
+
+.grid tr.nested td:first-child {
+  padding-inline-start: 24px;
 }
 
 .grid td.message,
@@ -5861,3 +5872,20 @@ fieldset.plain {
   margin: 0;
 }
 /* stylelint-enable no-descending-specificity */
+
+.silenced,
+.problem.silenced .fault-line,
+.silence-line {
+  color: var(--dim);
+}
+
+.problem.silenced {
+  border-inline-start-color: var(--line);
+  color: var(--dim);
+}
+
+.silence-line {
+  display: flex;
+  gap: 0.5em;
+  align-items: center;
+}

@@ -802,6 +802,10 @@ func (o *controllerOptions) setUpControllers(mgr manager.Manager, registrar *pro
 	if err := tainter.SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("the control-plane taints: %w", err)
 	}
+	silencer := &provisioner.SilenceReconciler{Client: mgr.GetClient(), ClassNamespace: o.r.ClassNamespace, Alertmanagers: registrar.Remotes.Alertmanager}
+	if err := silencer.SetupWithManager(mgr); err != nil {
+		return fmt.Errorf("the silences: %w", err)
+	}
 	approver := &provisioner.ServingCertApprover{
 		Client: mgr.GetClient(), ClassNamespace: o.r.ClassNamespace, Remotes: registrar.Remotes, Events: mgr.GetEventRecorder("kubehenge"),
 	}

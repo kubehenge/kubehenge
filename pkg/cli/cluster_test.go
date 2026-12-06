@@ -105,7 +105,7 @@ func (f *fakeClusterAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.sent = append(f.sent, r.Method+" "+r.URL.Path+" "+string(body))
 		f.mu.Unlock()
 	}
-	if strings.HasPrefix(r.URL.Path, "/api/clusters/clusters/web/machines/") {
+	if strings.HasPrefix(r.URL.Path, "/api/clusters/clusters/web/machines/") || r.URL.Path == "/api/clusters/clusters/web/silence" {
 		f.mu.Lock()
 		f.sent = append(f.sent, r.Method+" "+r.URL.Path)
 		f.mu.Unlock()

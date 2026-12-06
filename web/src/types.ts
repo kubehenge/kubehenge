@@ -179,6 +179,8 @@ export interface AddonChanges {
 export interface Condition {
   type: string;
   status: string;
+  /** A change under way explains it, so it is no fault. */
+  expected?: boolean;
   reason?: string;
   message?: string;
   since: string;
@@ -254,6 +256,7 @@ export interface PodSecurityCheck {
 
 export interface Machine {
   name: string;
+  silenced?: Silence;
   /** What keeps an action on the machine from starting now, by action. */
   blocked?: Blocked;
   node?: string;
@@ -301,8 +304,17 @@ export interface HealthSection<T> {
 
 export type Severity = "error" | "warning" | "progress";
 
+/** A silence on a cluster or node: its end time, or for the change run under way. */
+export interface Silence {
+  until?: string;
+  change?: boolean;
+  auto?: boolean;
+}
+
 export interface Attention {
   severity: Severity;
+  /** Set when the item is about a silenced cluster or node, so it counts for nothing. */
+  silenced?: Silence;
   /** The part of the page with the details. */
   section: string;
   what: string;
@@ -334,13 +346,22 @@ export interface HealthVM {
   load?: (number | null)[];
 }
 
+/** A node's memory in use and where the figure comes from. */
+export interface MemoryUse {
+  used: number;
+  max: number;
+  source: string;
+}
+
 export interface HealthNode {
   name: string;
+  silenced?: Silence;
   machine?: string;
   role: "control-plane" | "worker";
   pool?: string;
   /** Whether the node was read inside the cluster. The fields up to pods need it. */
   joined: boolean;
+  memoryUse?: MemoryUse;
   ready: boolean;
   /** Not ready for longer than starting or rebooting takes: a fault, not work under way. */
   down?: boolean;
@@ -350,6 +371,8 @@ export interface HealthNode {
   message?: string;
   pressure?: string[];
   unschedulable?: boolean;
+  /** Its machine is being deleted, so its cordon and going down are expected. */
+  leaving?: boolean;
   taints?: string[];
   kubelet?: string;
   /** Millicores the pods on it ask for, of what it offers. */
@@ -415,7 +438,7 @@ export interface HealthCheck {
 }
 
 export interface HealthEvent {
-  source: "workload" | "management";
+  source: "workload" | "management" | "mixed";
   type: string;
   reason: string;
   message: string;
@@ -424,6 +447,8 @@ export interface HealthEvent {
   last: string;
   /** What the reporter was doing, as Kubehenge's controller names its runs. */
   action?: string;
+  /** The events of a settling node that this line stands for, newest first. */
+  folded?: HealthEvent[];
 }
 
 /** One thing a user did, or tried, through the interface. */
@@ -454,8 +479,11 @@ export interface FleetHealth {
   workload?: string;
   /** The worst few items needing attention, the worst first. */
   attention: Attention[];
+  silenced?: Silence;
   /** How many more there are. */
   more?: number;
+  /** How many warnings and errors there are in all. */
+  problems?: number;
 }
 
 /** A piece of work that runs on its own once started, with how far it is or what went wrong. */
@@ -532,6 +560,8 @@ export interface FiringAlert {
   namespace?: string;
   summary?: string;
   since: string;
+  /** Alertmanager holds it back under a silence, whoever made it. */
+  silenced?: boolean;
 }
 
 export interface ClusterHealth {
@@ -545,6 +575,7 @@ export interface ClusterHealth {
   volumes: HealthSection<PendingVolume>;
   addons: HealthSection<AddonRelease>;
   pools: HealthSection<PoolState>;
+  clusterConditions: Condition[];
   controlPlane: { kind?: string; conditions: Condition[]; error?: string };
   healthChecks: HealthSection<HealthCheck>;
   events: HealthSection<HealthEvent>;
@@ -601,6 +632,10 @@ export interface Cluster {
   generation: number;
   /** Cluster API has stopped reconciling it: nothing upgrades, renews certificates or replaces machines. */
   paused?: boolean;
+  /** Set while the whole cluster is silenced. */
+  silenced?: Silence;
+  /** A change run is under way, which a silence may last for. */
+  changing?: boolean;
   created: string;
   createdBy?: string;
   autoUpgraded?: string;

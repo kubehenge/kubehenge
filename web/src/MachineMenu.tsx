@@ -1,10 +1,44 @@
-import { useState, type JSX } from "react";
+import { useState, type JSX, type ReactNode } from "react";
 
 import { api } from "./api";
 import { blockOf, GateButton, Reason } from "./blocked";
 import { poolLabel } from "./pool-machine";
+import { SilenceItems } from "./silence";
 import type { Block, Cluster, Machine } from "./types";
-import { Dialog, ErrorBox, RowMenu, errorMessage } from "./ui";
+import { Dialog, ErrorBox, MenuGroup, RowMenu, errorMessage } from "./ui";
+
+/** MachineSilence is the Silence group of a machine row's menu. */
+export function MachineSilence({
+  cluster: c,
+  machine: m,
+  can,
+  why,
+  onDone,
+  onError,
+}: {
+  cluster: Cluster;
+  machine: Machine;
+  can: boolean;
+  why: string | undefined;
+  onDone: () => void;
+  onError: (message: string | undefined) => void;
+}): JSX.Element {
+  return (
+    <MenuGroup heading="Silence">
+      <SilenceItems
+        namespace={c.namespace}
+        name={c.name}
+        machine={m.name}
+        silenced={m.silenced}
+        changing={c.changing === true}
+        can={can}
+        why={why}
+        onDone={onDone}
+        onError={onError}
+      />
+    </MenuGroup>
+  );
+}
 
 const asks: Record<string, (ns: string, name: string, machine: string) => Promise<void>> = {
   Replace: api.replaceMachine,
@@ -64,7 +98,9 @@ export function MachineActions({
   onReboot,
   onForget,
   onBootLog,
+  silence,
 }: {
+  silence: ReactNode;
   machine: Machine;
   can: boolean;
   why: string | undefined;
@@ -147,6 +183,7 @@ export function MachineActions({
       {notes.map((b) => (
         <Reason key={b.why} block={b} />
       ))}
+      {silence}
     </RowMenu>
   );
 }

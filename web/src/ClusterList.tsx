@@ -251,6 +251,8 @@ function Clusters({
     };
   }, [clusters, found, failed, query, show, sort]);
 
+  const silenced = new Set([...(found?.entries() ?? [])].filter(([, h]) => h.silenced !== undefined).map(([k]) => k));
+
   // The group's own button counts what it shows. A typed filter needs the count said.
   const narrowed = query !== "";
   return (
@@ -293,7 +295,7 @@ function Clusters({
           </button>
         </div>
       ) : (
-        <ClusterTable rows={rows.shown} query={query} sort={sort} onSort={setSort} />
+        <ClusterTable rows={rows.shown} silenced={silenced} query={query} sort={sort} onSort={setSort} />
       )}
       {narrowed && rows.shown.length > 0 && (
         <p className="muted pad fleet-shown">
@@ -351,11 +353,13 @@ function useTablePages(total: number): {
 
 function ClusterTable({
   rows,
+  silenced,
   query,
   sort,
   onSort,
 }: {
   rows: { cluster: Cluster; standing: Standing }[];
+  silenced: ReadonlySet<string>;
   query: string;
   sort: Sort;
   onSort: (s: Sort) => void;
@@ -396,6 +400,7 @@ function ClusterTable({
                 <td className="state fleet-status">
                   <Status state={s.state} text={s.verdict} />
                   {c.paused === true && <Status state="idle" text="Paused" />}
+                  {silenced.has(id) && <Status state="idle" text="Silenced" />}
                   {s.group !== "healthy" && s.reason !== s.verdict && <div className="hint">{s.reason}</div>}
                   {hasKeptPlan(c) && <div className="staged-value">Changes in the plan</div>}
                 </td>
