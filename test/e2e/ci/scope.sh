@@ -147,6 +147,8 @@ need=
         charts/kubehenge/templates/talos.yaml) need="${need} ${chart_users} ${talos}" ;;
         # Only `make unit` runs the unit tests, and only this script and the nightly list choose lanes.
         test/e2e/ci/nightly.sh | test/e2e/ci/scope.sh | test/unit/*) ;;
+        # The log scan judges only the nightly run, and `make rescan` judges a changed list on saved logs.
+        test/e2e/log-allow.txt) ;;
         test/e2e/ci/offline.sh) need="${need} offline-templates" ;;
         test/e2e/management-cluster-upgrade.sh) need="${need} management-cluster-upgrade" ;;
         # The providers held back, which the upgrade test starts on, as does each distribution's lifecycle lane.
