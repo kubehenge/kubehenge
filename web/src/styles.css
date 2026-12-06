@@ -1724,6 +1724,19 @@ button.go {
   color: var(--dim);
 }
 
+.step-machines {
+  grid-column: 2 / -1;
+  min-inline-size: 0;
+  font-size: 12.5px;
+}
+
+.machine-events {
+  margin: 0;
+  padding-inline-start: 16px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
 .step-detail {
   grid-column: 2 / -1;
   font-size: 12.5px;
@@ -4125,6 +4138,11 @@ details.advanced > summary {
   white-space: pre-wrap;
 
   background: var(--surface-2);
+}
+
+.log.log-follow {
+  overflow-y: auto;
+  max-block-size: 24rem;
 }
 
 /* Dark enough, and blurred, that the page behind reads as under the dialog in both colour schemes. */

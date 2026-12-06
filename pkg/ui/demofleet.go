@@ -688,8 +688,35 @@ func (f *demoFleet) add(d *demoCluster, vmid *int) error {
 			LastTimestamp: metav1.NewTime(f.now.Add(-time.Duration(h.SinceMinutes-1) * time.Minute)),
 		})
 	}
+	f.rolloutEvents(d, c, machines)
 	f.workloads[server] = f.workload(d, machines)
 	return nil
+}
+
+// rolloutEvents are what Cluster API reported of the two workers midRollout puts mid-change.
+func (f *demoFleet) rolloutEvents(d *demoCluster, c *clusterv1.Cluster, machines []*clusterv1.Machine) {
+	if d.Upgrade == nil {
+		return
+	}
+	var workers []*clusterv1.Machine
+	for _, m := range machines {
+		if !isControlPlane(m) {
+			workers = append(workers, m)
+		}
+	}
+	if len(workers) < 2 {
+		return
+	}
+	event := func(m *clusterv1.Machine, reason, message string, count int32, first, last time.Duration) {
+		f.objects = append(f.objects, &corev1.Event{
+			Namespace: c.Namespace, Name: m.Name + "." + strings.ToLower(reason),
+			InvolvedObject: corev1.ObjectReference{Kind: "Machine", Namespace: c.Namespace, Name: m.Name},
+			Type:           corev1.EventTypeNormal, Reason: reason, Message: message, Count: count,
+			FirstTimestamp: metav1.NewTime(f.now.Add(-first)), LastTimestamp: metav1.NewTime(f.now.Add(-last)),
+		})
+	}
+	event(workers[0], "WaitingForNode", "Waiting for the node to join", 6, 100*time.Second, 10*time.Second)
+	event(workers[1], "DrainingNode", "Draining the node before deleting it", 3, 2*time.Minute, 20*time.Second)
 }
 
 func isControlPlane(m *clusterv1.Machine) bool {
@@ -988,7 +1015,7 @@ func (f *demoFleet) machine(d *demoCluster, role string, i int, created time.Tim
 	if d.Distribution == templates.Talos {
 		nodeInfo = &corev1.NodeSystemInfo{OSImage: "Talos (" + templates.DefaultTalosVersion + ")"}
 	}
-	return &clusterv1.Machine{
+	m := &clusterv1.Machine{
 		Namespace: demoNamespace, Name: name, Labels: labels, CreationTimestamp: metav1.NewTime(born),
 		Spec: clusterv1.MachineSpec{
 			ClusterName: d.Name, Version: version,
@@ -1003,6 +1030,33 @@ func (f *demoFleet) machine(d *demoCluster, role string, i int, created time.Tim
 				Type: clusterv1.MachineReadyCondition, Status: metav1.ConditionTrue, Reason: clusterv1.MachineReadyReason, LastTransitionTime: metav1.NewTime(born.Add(4 * time.Minute)),
 			}},
 		},
+	}
+	if d.Upgrade != nil && !controlPlane {
+		f.midRollout(m, i)
+	}
+	return m
+}
+
+// midRollout puts a worker of an upgrading demo cluster where a rollout has it: the first still
+// booting, the second, left from before, being drained.
+func (f *demoFleet) midRollout(m *clusterv1.Machine, i int) {
+	switch i {
+	case 0:
+		m.CreationTimestamp = metav1.NewTime(f.now.Add(-2 * time.Minute))
+		m.Status.Phase, m.Status.NodeRef = string(clusterv1.MachinePhaseProvisioned), clusterv1.MachineNodeReference{}
+		m.Status.Conditions = []metav1.Condition{
+			{Type: clusterv1.MachineReadyCondition, Status: metav1.ConditionFalse, Reason: "NotReady", Message: "Waiting for the node to join", LastTransitionTime: m.CreationTimestamp},
+			{Type: clusterv1.MachineInfrastructureReadyCondition, Status: metav1.ConditionTrue, Reason: clusterv1.ReadyReason, LastTransitionTime: metav1.NewTime(f.now.Add(-time.Minute))},
+		}
+	case 1:
+		m.Finalizers = []string{clusterv1.MachineFinalizer}
+		m.DeletionTimestamp = new(metav1.NewTime(f.now.Add(-3 * time.Minute)))
+		m.Status.Phase = string(clusterv1.MachinePhaseDeleting)
+		m.Status.Deletion = &clusterv1.MachineDeletionStatus{NodeDrainStartTime: metav1.NewTime(f.now.Add(-2 * time.Minute))}
+		m.Status.Conditions = append(m.Status.Conditions, metav1.Condition{
+			Type: clusterv1.MachineDeletingCondition, Status: metav1.ConditionTrue, Reason: clusterv1.MachineDeletingDrainingNodeReason,
+			Message: "Drain not completed yet: 2 pods are waiting to be evicted", LastTransitionTime: *m.DeletionTimestamp,
+		})
 	}
 }
 

@@ -243,13 +243,15 @@ type healthCheckView struct {
 
 type eventView struct {
 	// Source is the cluster the event happened in: workload, or the management cluster.
-	Source  string    `json:"source"`
-	Type    string    `json:"type"`
-	Reason  string    `json:"reason"`
-	Message string    `json:"message"`
-	Object  string    `json:"object"`
-	Count   int32     `json:"count"`
-	Last    time.Time `json:"last"`
+	Source  string `json:"source"`
+	Type    string `json:"type"`
+	Reason  string `json:"reason"`
+	Message string `json:"message"`
+	Object  string `json:"object"`
+	Count   int32  `json:"count"`
+	// First is when the event was first seen, Last when it last happened.
+	First time.Time `json:"first,omitzero"`
+	Last  time.Time `json:"last"`
 	// Action is what the reporter was doing, as Kubehenge's controller names its runs.
 	Action string `json:"action,omitempty"`
 }
