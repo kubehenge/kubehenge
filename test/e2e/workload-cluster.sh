@@ -1444,6 +1444,15 @@ case ${distribution} in
     k3s) gateway_api_chart=gateway-api-crd ;;
     *) gateway_api_chart= ;;
 esac
+# gateway_api_install_log: the tail of the log of the chart's install job, which names the Helm error
+# of a release that failed. Said once per reason, as gateway_api_say is, and its absence tolerated.
+gateway_api_install_log() {
+    [ "${gateway_api_reason:-}" != "${gateway_api_logged:-}" ] || return 0
+    gateway_api_logged=${gateway_api_reason:-}
+    printf 'the Gateway API: the log of job/helm-install-%s:\n' "${gateway_api_chart}" >&2
+    # shellcheck disable=SC2310 # polled with set -e off, so a failed read only leaves the note.
+    wl -n kube-system logs "job/helm-install-${gateway_api_chart}" --tail 40 >&2 || printf '(no log read)\n' >&2
+}
 # gateway_api_chart_holds: the distribution's own Gateway API chart is installed and ships every
 # object of the Gateway API.
 gateway_api_chart_holds() {
@@ -1462,6 +1471,7 @@ gateway_api_chart_holds() {
             gateway_api_revisions=$(wl -n kube-system get secret -l "owner=helm,name=${gateway_api_chart}" -o json 2> /dev/null |
                 jq -r '[.items[].metadata.labels] | sort_by(.version | tonumber) | map("v\(.version) \(.status)") | join(", ")' 2> /dev/null) || gateway_api_revisions=
             gateway_api_say "the latest revision of ${gateway_api_chart} is not deployed, or does not ship ${gateway_api_object} (revisions: ${gateway_api_revisions:-none read})"
+            gateway_api_install_log
             return 1
         }
     done
