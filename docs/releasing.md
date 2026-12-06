@@ -26,7 +26,8 @@ A pushed tag starts `.github/workflows/release.yml`. It calls `.github/workflows
 1. `gate` refuses to go on unless:
    - the tag is annotated, carries a signature GitHub verifies and matches the chart's `appVersion`
    - it names a commit of main with a verified signature
-   - the pull request that landed that commit passed every check main's ruleset requires, the end-to-end tests among them, on a head with the commit's tree
+   - the pull request that landed that commit passed every check main's ruleset requires, on a head with the commit's tree
+   - the newest finished nightly run of the end-to-end tests on main passed, on the tagged commit or on an earlier one. The commits between may change only `charts/kubehenge/Chart.yaml`, `docs/changelog.md` and `docs/changes/`. Only scheduled runs count.
    - `docs/changelog.md` has a section for the version and `pkg/release/release.pub` is there.
 2. `test` stops the release on a vulnerability published since the merge, in a Go module or an action (`make advisories`). The pull request ran every other test on this tree.
 3. `build` pushes the three images and builds the archive, `install.sh` and `index.json`. The index is the previous release's signed index, checked against the release keys, with this release added.
@@ -83,7 +84,7 @@ Its `Release index` job downloads the latest release's index, archive and proven
    - Replace its marker under `### Highlights` with one to five bullets on what matters most to users. `make test` refuses the section until then.
    - Read the section as one text. Merge bullets that repeat each other, and fold a fix to something this release adds into that thing's line.
    - The section becomes the release's notes, after the alpha warning. The release build refuses a tag while fragments remain.
-2. Once it is merged and main's checks have finished, tag main's commit and push the tag:
+2. The release pull request runs no end-to-end test. Once it is merged, main's checks have finished and the last nightly run on main has passed, tag main's commit and push the tag:
 
    ```sh
    git tag -s v<version> -m "Kubehenge <version>"
