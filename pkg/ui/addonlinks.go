@@ -27,8 +27,7 @@ func addonLinksOf(vars map[string]json.RawMessage) []webLink {
 			links = append(links, webLink{Name: n, URL: "https://" + s.Hostname})
 		}
 	}
-	// The shared Headlamp has the plain name, so this one says where it is.
-	add("headlamp", func(s settings) string { return pick(s.Enabled, "Headlamp at "+s.Hostname) })
+	add("headlamp", func(s settings) string { return pick(s.Enabled, "Headlamp") })
 	add("monitoring", func(s settings) string { return pick(s.Enabled, "Grafana") })
 	add("rancher", func(s settings) string { return pick(s.Install, "Rancher") })
 	add(gitopsVariable, func(s settings) string {

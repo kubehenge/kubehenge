@@ -90,18 +90,11 @@ export function ClusterActions({
             )}
           </MenuGroup>
         )}
-        {(headlamp !== undefined || (c.webInterfaces?.length ?? 0) > 0) && (
+        {headlamp !== undefined && (
           <MenuGroup heading="Open">
-            {headlamp !== undefined && (
-              <a className="button" href={headlamp} target="_blank" rel="noopener noreferrer">
-                Headlamp
-              </a>
-            )}
-            {c.webInterfaces?.map((w) => (
-              <a key={w.name} className="button" href={w.url} target="_blank" rel="noopener noreferrer">
-                {w.name}
-              </a>
-            ))}
+            <a className="button" href={headlamp} target="_blank" rel="noopener noreferrer">
+              Headlamp
+            </a>
           </MenuGroup>
         )}
         <hr className="menu-rule" />

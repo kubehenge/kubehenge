@@ -784,8 +784,10 @@ describe("clusters", () => {
     });
     render(<App />);
     await screen.findByRole("button", { name: "Scale" });
+    expect(screen.getByText("Web interfaces")).toBeInTheDocument();
     for (const { name, url } of webInterfaces) {
       const a = screen.getByRole("link", { name });
+      expect(screen.getByText(new URL(url).host)).toBeInTheDocument();
       expect(a).toHaveAttribute("href", url);
       expect(a).toHaveAttribute("target", "_blank");
       expect(a).toHaveAttribute("rel", "noopener noreferrer");
@@ -797,6 +799,7 @@ describe("clusters", () => {
     fakeServer({ ...signedIn, "GET /api/clusters/default/web": () => ({ body: web }) });
     render(<App />);
     await screen.findByRole("button", { name: "Scale" });
+    expect(screen.queryByText("Web interfaces")).toBeNull();
     expect(screen.queryByRole("link", { name: "Grafana" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Argo CD" })).toBeNull();
   });
