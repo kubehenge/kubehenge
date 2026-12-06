@@ -59,8 +59,8 @@ env:
 
 jobs:
   # Nothing is built until the commit has shown it is one to release: a signed tag on a signed
-  # commit of main that passed every check main requires, including the end-to-end tests, which
-  # nothing here runs again.
+  # commit of main that passed every check main requires, and whose tree the newest nightly run
+  # passed, end-to-end tests included, which nothing here runs again.
   gate:
     name: gate
     if: github.repository == 'kubehenge/kubehenge'
@@ -69,6 +69,7 @@ jobs:
     permissions:
       contents: read # Reads the tagged source, the tag, and the signatures GitHub verified.
       checks: read # Reads the checks the release commit's pull request passed.
+      actions: read # Reads the nightly end-to-end run.
       pull-requests: read # Finds the pull request that landed the release commit.
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -158,6 +159,51 @@ jobs:
             esac
           done < "${RUNNER_TEMP}/required"
           [ "${missing}" = 0 ] || fail "${head} has not passed every check main requires"
+
+      # The release pull request runs no end-to-end lane. The newest finished run of e2e.yml on
+      # main that qualifies must have passed, on the tagged commit or on an earlier one that the
+      # release commit changes only by its version, changelog and fragments. A run the schedule
+      # started qualifies. A run dispatched by hand qualifies only if it ran the lanes of the newest
+      # scheduled run, so a late nightly cannot hold a release but a partial run cannot pass for one.
+      - name: Nightly run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          fail() { echo "::error::$*"; exit 1; }
+          api() { gh api "repos/${GITHUB_REPOSITORY}/$1" --jq "$2"; }
+          # A run has more jobs than one page holds.
+          lanes() {
+            gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/$1/jobs?per_page=100" \
+              --jq '.jobs[].name | select(test("^e2e \\(.*\\) / result$"))' | sort | paste -sd, -
+          }
+          runs=$(api 'actions/workflows/e2e.yml/runs?branch=main&status=completed&per_page=50' \
+            '.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch")
+              | "\(.id) \(.event) \(.conclusion) \(.head_sha) \(.html_url)"')
+          scheduled=$(echo "$runs" | awk '$2 == "schedule" { print $1; exit }')
+          [ -n "$scheduled" ] || fail "no nightly end-to-end run has finished on main"
+          want=$(lanes "$scheduled")
+          [ -n "$want" ] || fail "the newest nightly run ran no end-to-end lane"
+          found=
+          while [ -z "$found" ] && read -r id event conclusion nightly url; do
+            if [ "$event" = schedule ] || [ "$(lanes "$id")" = "$want" ]; then found=1; fi
+          done <<< "$runs"
+          [ -n "$found" ] || fail "no full end-to-end run has finished on main"
+          [ "$conclusion" = success ] ||
+            fail "the newest full end-to-end run, $url, ended as $conclusion: fix it, then tag a later commit"
+          read -r status files <<< "$(api "compare/${nightly}...${GITHUB_SHA}" \
+            '"\(.status) \([.files[].filename] | join(" "))"')"
+          case $status in
+            identical | ahead) ;;
+            *) fail "the nightly run $url tested $nightly, which ${GITHUB_SHA} does not contain" ;;
+          esac
+          for path in ${files:-}; do
+            case $path in
+              charts/kubehenge/Chart.yaml | docs/changelog.md | docs/changes/*) ;;
+              *) fail "${GITHUB_SHA} changes $path since the nightly run $url on $nightly" ;;
+            esac
+          done
+          echo "nightly run $url passed on $nightly"
 
       - name: Version
         id: version
