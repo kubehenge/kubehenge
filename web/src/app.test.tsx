@@ -151,6 +151,7 @@ const quietHealth: ClusterHealth = {
   volumes: { items: [] },
   addons: { items: [] },
   pools: { items: [] },
+  clusterConditions: [],
   controlPlane: { conditions: [] },
   healthChecks: { items: [] },
   events: { items: [] },
@@ -782,7 +783,12 @@ describe("clusters", () => {
           conditions: [{ type: "ControlPlaneAvailable", status: "False", since: new Date().toISOString() }],
         },
       },
-      "GET /api/clusters/default/web/health": { body: quietHealth },
+      "GET /api/clusters/default/web/health": {
+        body: {
+          ...quietHealth,
+          clusterConditions: [{ type: "ControlPlaneAvailable", status: "False", since: new Date().toISOString() }],
+        },
+      },
     };
     fakeServer(routes);
     vi.useFakeTimers({ shouldAdvanceTime: true });
