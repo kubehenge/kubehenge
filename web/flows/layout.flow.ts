@@ -206,6 +206,7 @@ for (const [label, path] of [
   ["certificates", "/administration/certificates"],
   ["notifications", "/administration/notifications"],
   ["activity", "/administration/activity"],
+  ["API tokens", "/administration/tokens"],
   ["the appliance outside the appliance", "/administration"],
 ] as const) {
   layout(`layout of administration ${label}`, async (page, width) => {

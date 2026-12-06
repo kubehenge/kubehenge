@@ -1,15 +1,24 @@
-import { useState, type JSX } from "react";
+import { useState, type JSX, type ReactNode } from "react";
 
-import { GateButton, Reason, blockOf } from "./blocked";
-import { ApplyDialog } from "./Setup";
+import { api } from "./api";
+import { GateButton, Reason, Submit, blockOf } from "./blocked";
 import type { SetupStatus, TemplateRefresh } from "./types";
-import { Field, weekdayName, weekdays } from "./ui";
+import {
+  ErrorBox,
+  Field,
+  errorMessage,
+  revealed,
+  passphraseMissing,
+  useStatePassphrase,
+  weekdayName,
+  weekdays,
+} from "./ui";
 
 // When the build runs unless the settings say otherwise, as the module has it.
 const defaultDay = "Sun";
 const defaultTime = "01:00";
 
-function ScheduleDialog({
+function ScheduleForm({
   status,
   refresh,
   onClose,
@@ -23,20 +32,36 @@ function ScheduleDialog({
   const saved = status.settings?.templateRefresh;
   const [day, setDay] = useState(saved?.weekday ?? refresh?.weekday ?? defaultDay);
   const [time, setTime] = useState(saved?.time ?? refresh?.time ?? defaultTime);
+  const [passphrase, setPassphrase] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const ask = useStatePassphrase();
   if (status.settings === undefined) {
     return null;
   }
   // The schedule is a setting of the management cluster, so it is saved and applied as the rest are.
   const settings = { ...status.settings, templateRefresh: { ...saved, enabled: true, weekday: day, time } };
   const unchanged = refresh !== undefined && day === refresh.weekday && time === refresh.time;
+  const problem = passphraseMissing(ask, passphrase) ? "Enter the state passphrase." : undefined;
+  const save = async (): Promise<void> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.setup(settings, passphrase);
+      onStarted();
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  };
   return (
-    <ApplyDialog
-      title="Edit build schedule"
-      action="Apply"
-      settings={settings}
-      unchanged={unchanged}
-      onClose={onClose}
-      onStarted={onStarted}
+    <form
+      ref={revealed}
+      className="inline-edit"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
     >
       <Field label="Day">
         {(id) => (
@@ -52,42 +77,74 @@ function ScheduleDialog({
       <Field label="Time">
         {(id) => <input id={id} type="time" value={time} onChange={(e) => setTime(e.target.value || defaultTime)} />}
       </Field>
-    </ApplyDialog>
+      {ask && (
+        <Field label="State passphrase">
+          {(id) => (
+            <input
+              id={id}
+              type="password"
+              autoComplete="current-password"
+              value={passphrase}
+              onChange={(e) => setPassphrase(e.target.value)}
+            />
+          )}
+        </Field>
+      )}
+      <ErrorBox message={error} />
+      <div className="actions">
+        <button type="button" onClick={onClose}>
+          Cancel
+        </button>
+        {!unchanged && (
+          <Submit busy={busy} problem={problem}>
+            Save
+          </Submit>
+        )}
+      </div>
+    </form>
   );
 }
 
-/** ScheduleEdit changes when the automatic builds run, or switches them on. It applies the management cluster. */
+/**
+ * ScheduleEdit shows when the automatic builds run, as children, and turns it into its fields in
+ * place to change it or switch the builds on. It applies the management cluster.
+ */
 export function ScheduleEdit({
   status,
   refresh,
   onStarted,
+  children,
 }: {
   status: SetupStatus;
   refresh?: TemplateRefresh | undefined;
   onStarted: () => void;
-}): JSX.Element | null {
+  children: ReactNode;
+}): JSX.Element {
   const [open, setOpen] = useState(false);
+  if (open) {
+    return (
+      <ScheduleForm
+        status={status}
+        refresh={refresh}
+        onClose={() => setOpen(false)}
+        onStarted={() => {
+          setOpen(false);
+          onStarted();
+        }}
+      />
+    );
+  }
   if (status.settings === undefined) {
-    return null;
+    return <span>{children}</span>;
   }
   const block = blockOf(status.blocked, "apply");
   return (
-    <>
+    <span className="state-row">
+      {children}
       <GateButton type="button" reason={block?.why} onClick={() => setOpen(true)}>
-        {refresh === undefined ? "Switch on…" : "Edit schedule…"}
+        {refresh === undefined ? "Switch on" : "Edit"}
       </GateButton>
       <Reason block={block} />
-      {open && (
-        <ScheduleDialog
-          status={status}
-          refresh={refresh}
-          onClose={() => setOpen(false)}
-          onStarted={() => {
-            setOpen(false);
-            onStarted();
-          }}
-        />
-      )}
-    </>
+    </span>
   );
 }

@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useRef, useState, type ChangeEvent, type JSX, type ReactNode } from "react";
 
 import { ApiError, api } from "./api";
-import { GateButton } from "./blocked";
+import { GateButton, Reason, Submit } from "./blocked";
 import { daysLeft, runsOutSoon } from "./certificate-expiry";
 import { fetchInstaller } from "./fault-steps";
 import { Acme } from "./InterfaceAcme";
@@ -18,7 +18,6 @@ import {
   Dialog,
   ErrorBox,
   Field,
-  Info,
   Skeleton,
   Status,
   bytes,
@@ -87,7 +86,6 @@ function Warnings({ c }: { c: Certificate }): JSX.Element | null {
       (days < 0 ? `Expired on ${dateOf(c.notAfter)}` : `Expires in ${days === 0 ? "under a day" : `${days} days`}`),
     c.incomplete && `Chain incomplete: missing ${c.missingIssuer ?? "an issuer"}`,
     c.selfSigned && "Self-signed, so browsers warn",
-    filled(c.trustedBy) && `Browsers warn unless they trust ${commonName(c.trustedBy)}. Install that CA in them.`,
     c.publicNameResolves === false && `${hostOf(c.publicURL ?? "")} does not resolve to this appliance`,
     c.publicNameCovered === false && `Not valid for ${hostOf(c.publicURL ?? "")}, so browsers warn`,
     filled(c.notServed) && `Stored certificate not served: ${c.notServed}`,
@@ -171,15 +169,26 @@ const typedAddress = (typed: string): string =>
     .replace(/\.$/u, "")
     .replace(/^\[(?<v6>.*)\]$/u, "$<v6>");
 
-/** ChangeAddress sets the name or address users reach the interface at. */
-function ChangeAddress({
+const addressReason = (locked: boolean, waiting: boolean): string | undefined => {
+  if (locked) {
+    return "This interface cannot keep changes";
+  }
+  return waiting ? "A change is under way" : undefined;
+};
+
+/**
+ * PublicAddress shows the name or address users reach the interface at, with Open and whether it
+ * resolves. Edit turns it into the field in place.
+ */
+function PublicAddress({
   c,
-  disabled,
+  reason,
   running,
   run,
 }: {
   c: Certificate;
-  disabled: boolean;
+  /** Why the address cannot change now, if it cannot. */
+  reason: string | undefined;
   running: boolean;
   run: (call: () => Promise<Replaced>) => Promise<unknown>;
 }): JSX.Element {
@@ -187,6 +196,16 @@ function ChangeAddress({
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(current);
   const [error, setError] = useState<string>();
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (open) {
+      field.current?.focus();
+    }
+  }, [open]);
+  const close = (): void => {
+    setOpen(false);
+    setError(undefined);
+  };
   const submit = async (): Promise<void> => {
     setError(undefined);
     const failed = await run(() => api.setInterfaceAddress(name.trim()));
@@ -196,60 +215,70 @@ function ChangeAddress({
       setError(errorMessage(failed));
     }
   };
-  return (
-    <>
-      <div>
-        <button
-          type="button"
-          disabled={disabled}
+  if (!open) {
+    return (
+      <span className="state-row">
+        <span>
+          {c.publicURL} {window.location.hostname !== hostOf(c.publicURL ?? "") && <a href={c.publicURL}>Open</a>}{" "}
+          {c.publicNameResolves !== undefined && (
+            <Status
+              state={c.publicNameResolves ? "ok" : "warning"}
+              text={c.publicNameResolves ? "Resolves" : "Does not resolve"}
+            />
+          )}
+        </span>
+        <GateButton
+          reason={reason}
           onClick={() => {
             setName(current);
-            setError(undefined);
             setOpen(true);
           }}
         >
-          {running ? "Changing…" : "Change address"}
-        </button>
-      </div>
-      {open && (
-        <Dialog
-          title="Change public address"
-          onClose={() => setOpen(false)}
-          onSubmit={() => {
-            void submit();
-          }}
-          actions={
-            <>
-              <button type="button" onClick={() => setOpen(false)}>
-                Cancel
-              </button>
-              <button type="submit" className="primary" disabled={running || name.trim() === ""}>
-                {running ? "Changing…" : "Change address"}
-              </button>
-            </>
-          }
-        >
-          <Field label="Name or address" error={error}>
-            {(id) => (
-              <input
-                id={id}
-                value={name}
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(e) => setName(e.target.value)}
-              />
-            )}
-          </Field>
-          {typedAddress(name) !== "" && typedAddress(name) !== current && (
-            <ul className="effects">
-              {addressEffects(c, typedAddress(name)).map((e) => (
-                <li key={e}>{e}</li>
-              ))}
-            </ul>
-          )}
-        </Dialog>
+          Edit
+        </GateButton>
+        <Reason block={reason === undefined ? undefined : { why: reason }} />
+      </span>
+    );
+  }
+  const typed = typedAddress(name);
+  return (
+    <form
+      className="inline-edit"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <Field label="Name or address" error={error}>
+        {(id) => (
+          <input
+            id={id}
+            ref={field}
+            value={name}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(e) => setName(e.target.value)}
+          />
+        )}
+      </Field>
+      {typed !== "" && typed !== current && (
+        <ul className="effects">
+          {addressEffects(c, typed).map((e) => (
+            <li key={e}>{e}</li>
+          ))}
+        </ul>
       )}
-    </>
+      <div className="actions">
+        <button type="button" onClick={close}>
+          Cancel
+        </button>
+        {typed !== current && (
+          <Submit busy={running} problem={typed === "" ? "Enter a name or address." : undefined}>
+            Save
+          </Submit>
+        )}
+      </div>
+    </form>
   );
 }
 
@@ -281,50 +310,61 @@ function OwnCA({ ca }: { ca: ApplianceCA }): JSX.Element {
   );
 }
 
-/** Facts is what the interface serves: where it came from, whom it covers and how long it holds. */
-function Facts({ c, changeAddress }: { c: Certificate; changeAddress: ReactNode }): JSX.Element {
+/** CAStatus is the one line on the CA that browsers have to trust, shown only while they would warn. */
+function CAStatus({ c }: { c: Certificate }): JSX.Element | null {
+  if (!filled(c.trustedBy)) {
+    return null;
+  }
+  return (
+    <p>
+      <Status state="warning" text={`Browsers must trust ${commonName(c.trustedBy)}`} />
+    </p>
+  );
+}
+
+/** Facts is what the interface serves: how long it holds, whom it covers and where it is reached. */
+function Facts({ c, address }: { c: Certificate; address: ReactNode }): JSX.Element {
   const covers = [...(c.dnsNames ?? []), ...(c.ipAddresses ?? [])];
   return (
-    <dl className="summary">
-      <dt>Source</dt>
-      <dd>{sources[c.source]}</dd>
-      <dt>Covers</dt>
-      <dd>{covers.join(", ")}</dd>
-      <dt>Issuer</dt>
-      <dd>{c.issuer}</dd>
-      <dt>Valid until</dt>
-      <dd>
-        {dateOf(c.notAfter)} <span className="muted">{daysText(c.notAfter)}</span>
-      </dd>
-      <dt>SHA-256 fingerprint</dt>
-      <dd>
-        <Fingerprint value={c.fingerprint} />
-      </dd>
-      <dt>Chain</dt>
-      <dd>
-        <ol className="chain">
-          {c.chain.map((subject, i) => (
-            // A subject can repeat, as when a root is cross-signed, so its turn is part of the key.
-            <li key={`${subject}#${c.chain.slice(0, i).filter((s) => s === subject).length}`}>{subject}</li>
-          ))}
-        </ol>
-      </dd>
-      {filled(c.publicURL) && (
-        <>
-          <dt>Public address</dt>
+    <>
+      <dl className="summary">
+        <dt>Valid until</dt>
+        <dd>
+          {dateOf(c.notAfter)} <span className="muted">{daysText(c.notAfter)}</span>
+        </dd>
+        <dt>Covers</dt>
+        <dd>{covers.join(", ")}</dd>
+        {filled(c.publicURL) && (
+          <>
+            <dt>Public address</dt>
+            <dd>{address}</dd>
+          </>
+        )}
+        <dt>Source</dt>
+        <dd>{sources[c.source]}</dd>
+        <dt>Issuer</dt>
+        <dd>{c.issuer}</dd>
+      </dl>
+      <CAStatus c={c} />
+      <details className="detail fold">
+        <summary>Fingerprint and chain</summary>
+        <dl className="summary">
+          <dt>SHA-256 fingerprint</dt>
           <dd>
-            {c.publicURL} {window.location.hostname !== hostOf(c.publicURL ?? "") && <a href={c.publicURL}>Open</a>}{" "}
-            {c.publicNameResolves !== undefined && (
-              <Status
-                state={c.publicNameResolves ? "ok" : "warning"}
-                text={c.publicNameResolves ? "Resolves" : "Does not resolve"}
-              />
-            )}
-            {changeAddress}
+            <Fingerprint value={c.fingerprint} />
           </dd>
-        </>
-      )}
-    </dl>
+          <dt>Chain</dt>
+          <dd>
+            <ol className="chain">
+              {c.chain.map((subject, i) => (
+                // A subject can repeat, as when a root is cross-signed, so its turn is part of the key.
+                <li key={`${subject}#${c.chain.slice(0, i).filter((s) => s === subject).length}`}>{subject}</li>
+              ))}
+            </ol>
+          </dd>
+        </dl>
+      </details>
+    </>
   );
 }
 
@@ -687,8 +727,6 @@ export function InterfaceCertificate({ onChanged }: { onChanged?: () => void }):
   const [running, setRunning] = useState<WayId | "address">();
   const [leftOut, setLeftOut] = useState<string[]>([]);
   const [changed, setChanged] = useState(false);
-  const name = useId();
-
   if (!data) {
     return (
       <div className="box">
@@ -727,10 +765,10 @@ export function InterfaceCertificate({ onChanged }: { onChanged?: () => void }):
         <Warnings c={data} />
         <Facts
           c={data}
-          changeAddress={
-            <ChangeAddress
+          address={
+            <PublicAddress
               c={data}
-              disabled={waiting || locked}
+              reason={addressReason(locked, waiting)}
               running={running === "address"}
               run={runFor("address")}
             />
@@ -746,24 +784,22 @@ export function InterfaceCertificate({ onChanged }: { onChanged?: () => void }):
       <div className="box fields">
         <h3>Change certificate</h3>
         {locked && <p className="muted">This interface cannot keep changes</p>}
-        <fieldset className="choices" disabled={waiting || locked}>
-          <legend>New source</legend>
-          {ways.map((w) => (
-            <span key={w.id} className="choice">
-              <label className="check">
-                <input
-                  type="radio"
-                  name={name}
-                  value={w.id}
-                  checked={way === w.id}
-                  onChange={() => setChosenWay(w.id)}
-                />{" "}
-                {w.label}
-              </label>
-              <Info about={w.label}>{w.info}</Info>
-            </span>
-          ))}
-        </fieldset>
+        <Field label="New source" info={current?.info}>
+          {(id) => (
+            <select
+              id={id}
+              value={way}
+              disabled={waiting || locked}
+              onChange={(e) => setChosenWay(ways.find((w) => w.id === e.target.value)?.id)}
+            >
+              {ways.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
         {current?.body({
           waiting,
           running: running === current.id,

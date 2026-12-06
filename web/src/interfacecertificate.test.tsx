@@ -122,13 +122,11 @@ describe("interface certificate", () => {
     await expect(screen.findByText("Expires in 10 days")).resolves.toBeInTheDocument();
     expect(screen.getByText("Chain incomplete: missing CN=Example Root CA")).toBeInTheDocument();
     expect(screen.getByText("Self-signed, so browsers warn")).toBeInTheDocument();
-    expect(
-      screen.getByText("Browsers warn unless they trust Proxmox Virtual Environment. Install that CA in them."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Browsers must trust Proxmox Virtual Environment")).toBeInTheDocument();
     expect(screen.getByText("kubehenge.example.org does not resolve to this appliance")).toBeInTheDocument();
     expect(screen.getByText("Stored certificate not served: the file holds no key")).toBeInTheDocument();
     expect(document.querySelectorAll(".warning")).toHaveLength(1);
-    expect(document.querySelectorAll(".warning p")).toHaveLength(6);
+    expect(document.querySelectorAll(".warning p")).toHaveLength(5);
     unmount();
 
     const over = inDays(-3);
@@ -295,7 +293,7 @@ describe("interface certificate", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<InterfaceCertificate />);
-    await user.click(await screen.findByRole("radio", { name: "Self-signed" }));
+    await user.selectOptions(await screen.findByLabelText("New source"), "Self-signed");
     await user.click(screen.getByRole("button", { name: "Make self-signed" }));
     const dialog = within(screen.getByRole("dialog", { name: "Make self-signed certificate" }));
     expect(
@@ -314,7 +312,7 @@ describe("interface certificate", () => {
     expect(screen.getAllByText("Self-signed", { selector: "dd" })).toHaveLength(1);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("radio", { name: "Installer certificate" }));
+    await user.selectOptions(await screen.findByLabelText("New source"), "Installer certificate");
     await user.click(screen.getByRole("button", { name: "Use installer's" }));
     const back = within(screen.getByRole("dialog", { name: "Use installer's certificate" }));
     expect(
@@ -352,7 +350,7 @@ describe("interface certificate", () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockReturnValue();
     const user = userEvent.setup({ delay: null });
     render(<InterfaceCertificate />);
-    await user.click(await screen.findByRole("radio", { name: "Appliance CA" }));
+    await user.selectOptions(await screen.findByLabelText("New source"), "Appliance CA");
     expect(screen.queryByRole("heading", { name: "Appliance CA" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Use appliance CA" }));
     const dialog = within(screen.getByRole("dialog", { name: "Use appliance CA" }));
@@ -375,7 +373,7 @@ describe("interface certificate", () => {
     vi.unstubAllGlobals();
   });
 
-  it("15: changes the public address in a dialog, shows a refusal at its field and warns when the certificate misses it", async () => {
+  it("15: changes the public address in place, shows a refusal at its field and warns when the certificate misses it", async () => {
     const moved = "https://moved.example.org";
     const calls = fakeServer({
       ...read(),
@@ -386,23 +384,23 @@ describe("interface certificate", () => {
     });
     const user = userEvent.setup({ delay: null });
     const { container } = render(<InterfaceCertificate />);
-    await user.click(await screen.findByRole("button", { name: "Change address" }));
-    const dialog = within(screen.getByRole("dialog", { name: "Change public address" }));
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const dialog = screen;
     const field = dialog.getByRole("textbox", { name: "Name or address" });
     expect(field).toHaveValue("kubehenge.example.org");
     await user.clear(field);
-    expect(dialog.getByRole("button", { name: "Change address" })).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Save" })).toHaveAttribute("aria-disabled", "true");
     await user.type(field, "bank example");
-    await user.click(dialog.getByRole("button", { name: "Change address" }));
+    await user.click(dialog.getByRole("button", { name: "Save" }));
     await expect(dialog.findByText('"bank example" is not a DNS name or an IP address')).resolves.toBeInTheDocument();
     expect(field).toHaveAccessibleDescription('"bank example" is not a DNS name or an IP address');
     await expectNoViolations(container, "interface certificate, address refused");
 
     await user.clear(field);
     await user.type(field, " moved.example.org ");
-    await user.click(dialog.getByRole("button", { name: "Change address" }));
+    await user.click(dialog.getByRole("button", { name: "Save" }));
     await expect(screen.findByText(moved)).resolves.toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Name or address" })).not.toBeInTheDocument();
     expect(screen.getByText("Not valid for moved.example.org, so browsers warn")).toBeInTheDocument();
     expect(calls.filter((c) => c.key === `PUT ${path}/address`).map((c) => c.body)).toStrictEqual([
       { name: "bank example" },
@@ -434,10 +432,10 @@ describe("interface certificate", () => {
     );
     const user = userEvent.setup({ delay: null });
     render(<InterfaceCertificate />);
-    await user.click(await screen.findByRole("button", { name: "Change address" }));
-    const dialog = within(screen.getByRole("dialog", { name: "Change public address" }));
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const dialog = screen;
     const field = dialog.getByRole("textbox", { name: "Name or address" });
-    expect(dialog.queryByRole("list")).not.toBeInTheDocument();
+    expect(document.querySelector(".effects")).toBeNull();
     await user.clear(field);
     await user.type(field, "https://a.kubehenge.example.org/");
     expect(dialog.getByText("The appliance CA signs a certificate for the new address.")).toBeInTheDocument();
@@ -449,28 +447,27 @@ describe("interface certificate", () => {
     expect(dialog.getByText("The Proxmox VE interface entry keeps the old address.")).toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "Cancel" }));
 
-    await user.click(screen.getByRole("radio", { name: "Appliance CA" }));
+    await user.selectOptions(await screen.findByLabelText("New source"), "Appliance CA");
     expect(screen.getByRole("button", { name: "In use" })).toBeDisabled();
-    await user.click(screen.getByRole("radio", { name: "Installer certificate" }));
+    await user.selectOptions(await screen.findByLabelText("New source"), "Installer certificate");
     await user.click(screen.getByRole("button", { name: "Use installer's" }));
     const confirm = within(screen.getByRole("dialog", { name: "Use installer's certificate" }));
     expect(confirm.getByText("The appliance CA and its key are deleted.")).toBeInTheDocument();
     expect(confirm.getByText("The ACME setting and its DNS credentials are removed.")).toBeInTheDocument();
     await user.click(confirm.getByRole("button", { name: "Cancel" }));
 
-    await user.click(screen.getByRole("radio", { name: "Proxmox VE CA" }));
+    await user.selectOptions(await screen.findByLabelText("New source"), "Proxmox VE CA");
     expect(screen.getByRole("button", { name: "Copy command" })).toBeInTheDocument();
   });
 
   it("9: disables the actions with a reason when nothing can change, and keeps the form on busy", async () => {
     fakeServer(read({ changeable: false }));
     const { unmount } = render(<InterfaceCertificate />);
-    await expect(screen.findByText("This interface cannot keep changes")).resolves.toBeInTheDocument();
+    await expect(screen.findAllByText("This interface cannot keep changes")).resolves.not.toHaveLength(0);
     expect(screen.getByLabelText("Certificate files")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Replace" })).toBeDisabled();
-    for (const radio of screen.getAllByRole("radio")) {
-      expect(radio).toBeDisabled();
-    }
+    expect(screen.getByRole("button", { name: "Edit" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByLabelText("New source")).toBeDisabled();
     expect(screen.getByText("Uploaded", { selector: "dd" })).toBeInTheDocument();
     unmount();
 
@@ -500,16 +497,12 @@ describe("interface certificate", () => {
     await user.upload(await screen.findByLabelText("Certificate files"), pem("site.pem"));
     await user.click(screen.getByRole("button", { name: "Replace" }));
     await expect(screen.findByRole("button", { name: "Replacing…" })).resolves.toBeDisabled();
-    for (const radio of screen.getAllByRole("radio")) {
-      expect(radio).toBeDisabled();
-    }
+    expect(screen.getByLabelText("New source")).toBeDisabled();
     expect(screen.getByLabelText("Certificate files")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Remove site.pem" })).toBeDisabled();
     answer.answer({ body: certificate({ fingerprint: fingerprint("CD") }) });
     await expect(screen.findByRole("button", { name: "Replace" })).resolves.toHaveAttribute("aria-disabled", "true");
-    for (const radio of screen.getAllByRole("radio")) {
-      expect(radio).toBeEnabled();
-    }
+    expect(screen.getByLabelText("New source")).toBeEnabled();
   });
 
   it("11: links the setup page's expiry warning to the page", async () => {
@@ -565,7 +558,7 @@ describe("interface certificate", () => {
     expect(screen.getByText("Resolves")).toBeInTheDocument();
     expect(document.querySelector(".warning")).toBeNull();
     expect(screen.getByLabelText("Certificate files")).toBeEnabled();
-    expect(screen.getAllByRole("radio")).toHaveLength(6);
+    expect(within(screen.getByLabelText("New source")).getAllByRole("option")).toHaveLength(6);
   });
 
   it("12: passes the accessibility checks in each state and is reached by keyboard alone", async () => {
@@ -586,22 +579,21 @@ describe("interface certificate", () => {
     await screen.findByText("Source");
     await expectNoViolations(container, "interface certificate, warnings");
 
-    // Tab order: the copy button, the link to the public address, the address change, the radios
-    // (one stop), the file picker's button.
-    await user.tab();
-    expect(screen.getByRole("button", { name: "Copy fingerprint" })).toHaveFocus();
+    // Tab order: the link to the public address, the address edit, the source (one stop), the
+    // file picker's button.
     await user.tab();
     expect(screen.getByRole("link", { name: "Open" })).toHaveFocus();
     await user.tab();
-    expect(screen.getByRole("button", { name: "Change address" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Edit" })).toHaveFocus();
     await user.tab();
-    expect(screen.getByRole("radio", { name: "Upload files" })).toHaveFocus();
-    // Each source has its own explanation behind a button.
-    const explanations = within(screen.getByRole("group", { name: "New source" })).getAllByRole("button", {
-      name: /^About /u,
-    });
-    await user.keyboard("{Tab}".repeat(explanations.length));
-    expect(explanations.at(-1)).toHaveFocus();
+    expect(screen.getByText("Fingerprint and chain")).toHaveFocus();
+    // jsdom lets the tab reach the folded copy button, which a browser skips.
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Copy fingerprint" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "About New source" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByLabelText("New source")).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("button", { name: "Choose files" })).toHaveFocus();
     await user.upload(screen.getByLabelText("Certificate files"), pem("host.pfx"));
@@ -619,27 +611,16 @@ describe("interface certificate", () => {
     await screen.findByText("Covers: a.example.org");
     await expectNoViolations(container, "interface certificate, refusal");
 
-    screen.getByRole("radio", { name: "Upload files" }).focus();
-    await user.keyboard("{ArrowDown}");
-    expect(screen.getByRole("radio", { name: "ACME" })).toBeChecked();
+    const source = screen.getByLabelText("New source");
+    await user.selectOptions(source, "ACME");
     await user.selectOptions(screen.getByLabelText("Proof"), "dns-01");
     await screen.findByRole("group", { name: "Provider variables" });
     await expectNoViolations(container, "interface certificate, ACME");
-    screen.getByRole("radio", { name: "ACME" }).focus();
-    await user.keyboard("{ArrowDown}");
-    expect(screen.getByRole("radio", { name: "Proxmox VE CA" })).toBeChecked();
+    await user.selectOptions(source, "Proxmox VE CA");
     expect(screen.getByText(/sh install\.sh --certificate/u, { selector: "code" })).toBeInTheDocument();
     await expectNoViolations(container, "interface certificate, cluster CA");
-    await user.keyboard("{ArrowDown}");
-    expect(screen.getByRole("radio", { name: "Appliance CA" })).toBeChecked();
-    await user.keyboard("{ArrowDown}");
-    expect(screen.getByRole("radio", { name: "Self-signed" })).toBeChecked();
-    const selfSigned = screen.getByRole("radio", { name: "Self-signed" });
-    const after = within(screen.getByRole("group", { name: "New source" }))
-      .getAllByRole("button", { name: /^About /u })
-      .filter((b) => selfSigned.compareDocumentPosition(b) === Node.DOCUMENT_POSITION_FOLLOWING);
-    await user.keyboard("{Tab}".repeat(after.length));
-    expect(after.at(-1)).toHaveFocus();
+    await user.selectOptions(source, "Appliance CA");
+    await user.selectOptions(source, "Self-signed");
     await user.tab();
     expect(screen.getByRole("button", { name: "Make self-signed" })).toHaveFocus();
     await user.keyboard("{Enter}");
@@ -697,7 +678,7 @@ describe("interface certificate", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await user.click(await screen.findByRole("radio", { name: "Proxmox VE CA" }));
+    await user.selectOptions(await screen.findByLabelText("New source"), "Proxmox VE CA");
     expect(screen.getByText(/&& sh install\.sh --certificate$/u, { selector: "code" })).toBeInTheDocument();
     expect(calls.filter((c) => !c.key.startsWith("GET "))).toHaveLength(0);
   });
@@ -724,7 +705,7 @@ describe("interface certificate", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<InterfaceCertificate />);
-    await user.click(await screen.findByRole("radio", { name: "ACME" }));
+    await user.selectOptions(await screen.findByLabelText("New source"), "ACME");
     await user.selectOptions(screen.getByLabelText("ACME server"), "other");
     await user.type(screen.getByLabelText("Directory URL"), view.directory);
     await user.type(screen.getByLabelText("Server CA"), "-----BEGIN CERTIFICATE-----");
@@ -800,7 +781,7 @@ describe("interface certificate", () => {
     });
     const user = userEvent.setup({ delay: null });
     const { container } = render(<InterfaceCertificate />);
-    await expect(screen.findByRole("radio", { name: "ACME" })).resolves.toBeChecked();
+    await expect(screen.findByLabelText("New source")).resolves.toHaveDisplayValue("ACME");
     expect(screen.getByText("ACME", { selector: "dd" })).toBeInTheDocument();
     expect(screen.getByText("Stopped after a day")).toBeInTheDocument();
     expect(screen.getByText("The DNS record was not found")).toBeInTheDocument();
@@ -832,7 +813,7 @@ describe("interface certificate", () => {
     });
     const user = userEvent.setup({ delay: null });
     const { unmount } = render(<InterfaceCertificate />);
-    await user.click(await screen.findByRole("radio", { name: "ACME" }));
+    await user.selectOptions(await screen.findByLabelText("New source"), "ACME");
     const proof = screen.getByLabelText("Proof");
     expect(proof).toHaveAccessibleDescription(
       "Let's Encrypt checks kubehenge.example.org from the internet on port 443.",
@@ -862,12 +843,12 @@ describe("interface certificate", () => {
     // An IPv4 and an IPv6 address are not names ACME can prove.
     fakeServer(read({ publicURL: "https://192.0.2.10" }));
     const { unmount: v4done } = render(<InterfaceCertificate />);
-    await user.click(await screen.findByRole("radio", { name: "ACME" }));
+    await user.selectOptions(await screen.findByLabelText("New source"), "ACME");
     expect(screen.getByLabelText("Proof")).toHaveAccessibleDescription("ACME needs a DNS name as the public address.");
     v4done();
     fakeServer(read({ publicURL: "https://[2001:db8::10]:8443" }));
     render(<InterfaceCertificate />);
-    await user.click(await screen.findByRole("radio", { name: "ACME" }));
+    await user.selectOptions(await screen.findByLabelText("New source"), "ACME");
     expect(screen.getByLabelText("Proof")).toHaveAccessibleDescription("ACME needs a DNS name as the public address.");
   });
 });

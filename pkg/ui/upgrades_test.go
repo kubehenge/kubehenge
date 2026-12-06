@@ -89,7 +89,7 @@ func TestApplianceUpgrades(t *testing.T) {
 	rec := a.do("GET", "/api/appliance/upgrades", "")
 	expect(t, rec, http.StatusOK)
 	var v upgradesView
-	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || strings.Join(v.Available, ",") != "0.1.4,0.2.0,0.3.0" || v.Settings.Policy != release.PolicyOff {
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || !v.Appliance || strings.Join(v.Available, ",") != "0.1.4,0.2.0,0.3.0" || v.Settings.Policy != release.PolicyOff {
 		t.Fatalf("view = %s", rec.Body)
 	}
 	if !v.Checked.Equal(h.clock) || len(v.Steps) != len(appliance.UpdateSteps) {
@@ -245,7 +245,11 @@ func TestSetupOutsideTheAppliance(t *testing.T) {
 		t.Fatalf("setup = %s", rec.Body)
 	}
 	expect(t, a.do("POST", "/api/setup", `{"settings":{},"passphrase":""}`), http.StatusNotFound)
-	expect(t, a.do("GET", "/api/appliance/upgrades", ""), http.StatusNotFound)
+	rec = a.do("GET", "/api/appliance/upgrades", "")
+	expect(t, rec, http.StatusOK)
+	if !strings.Contains(rec.Body.String(), `"appliance":false`) {
+		t.Fatalf("upgrades off an appliance = %s", rec.Body)
+	}
 }
 
 func TestSetupNeedsAnAdministrator(t *testing.T) {

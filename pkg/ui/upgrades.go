@@ -114,6 +114,8 @@ func (u *Upgrades) index(ctx context.Context, maxAge time.Duration) (*release.In
 }
 
 type upgradesView struct {
+	// Appliance is false where nothing upgrades Kubehenge, and then the rest is empty.
+	Appliance bool     `json:"appliance"`
 	Version   string   `json:"version"`
 	Available []string `json:"available"`
 	Error     string   `json:"error,omitempty"`
@@ -142,14 +144,14 @@ func aboutRelease(st *appliance.UpdateStatus, current string) *appliance.UpdateS
 func (s *Server) upgradesStatus(w http.ResponseWriter, r *http.Request, u user) {
 	up := s.Upgrades
 	if up == nil {
-		writeError(w, http.StatusNotFound, "Kubehenge upgrades itself only on the appliance, and this is not running on one.")
+		writeJSON(w, http.StatusOK, upgradesView{Available: []string{}, Steps: []string{}})
 		return
 	}
 	if !s.require(w, r, u, "/", setupPrivileges...) {
 		return
 	}
 	v := upgradesView{
-		Version: up.Current, Available: []string{}, Steps: appliance.UpdateSteps, Settings: up.settings(), Status: aboutRelease(up.Spool.Status(), up.Current),
+		Appliance: true, Version: up.Current, Available: []string{}, Steps: appliance.UpdateSteps, Settings: up.settings(), Status: aboutRelease(up.Spool.Status(), up.Current),
 		Management: s.managementAutomatic(),
 	}
 	ix, errText := up.index(r.Context(), shownIndexAge)

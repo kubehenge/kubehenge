@@ -127,9 +127,7 @@ describe("vM templates", () => {
     const user = userEvent.setup({ delay: null });
     render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
     // A Talos template is made once, never rebuilt.
-    expect(
-      within(await screen.findByRole("row", { name: /kubehenge-talos-v1\.14\.4/u })).getByText("Made once"),
-    ).toBeInTheDocument();
+    expect(within(await screen.findByRole("row", { name: /9002/u })).getByText("Made once")).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Build template" }));
     const dialog = within(screen.getByRole("dialog", { name: "Build template" }));
     await user.selectOptions(dialog.getByLabelText("Distribution"), "talos");
@@ -259,24 +257,21 @@ describe("vM templates", () => {
     const user = userEvent.setup({ delay: null });
     render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
 
-    const inUse = within(await screen.findByRole("row", { name: /kubehenge-rke2-almalinux-10 \(9001\)/u }));
-    expect(inUse.getByText(/\(newest\)/u)).toBeInTheDocument();
-    expect(inUse.getByRole("cell", { name: "AlmaLinux 10" })).toBeInTheDocument();
-    expect(inUse.getByRole("cell", { name: "x86-64-v2-AES, SSD, discard" })).toBeInTheDocument();
-    const used = inUse.getByRole("button", { name: "Delete kubehenge-rke2-almalinux-10-build-202610110100" });
-    expect(used).toHaveAttribute("aria-disabled", "true");
-    expect(used).toHaveAccessibleDescription(/^Used by /u);
-    // The Used by column names the cluster, so the row does not say it again.
+    const inUse = within(await screen.findByRole("row", { name: /9001/u }));
+    expect(inUse.getByText("Newest")).toBeInTheDocument();
+    expect(screen.getByText("AlmaLinux 10")).toBeInTheDocument();
+    // Every build here has its own hardware, so each row says it.
+    expect(inUse.getByText("x86-64-v2-AES, SSD, discard")).toBeInTheDocument();
+    // A build in use has no Delete, and the Used by column names the cluster.
+    expect(inUse.queryByRole("button", { name: /^Delete/u })).not.toBeInTheDocument();
     expect(inUse.getByRole("cell", { name: "default/web" })).toBeVisible();
-    expect(inUse.queryByText(/^Used by /u)).not.toBeInTheDocument();
-    const kubeadm = within(screen.getByRole("row", { name: /kubehenge-kubeadm-v1.36.5-rocky-10 \(9002\)/u }));
-    expect(kubeadm.getByRole("cell", { name: "Rocky Linux 10" })).toBeInTheDocument();
-    // The hardware shows in its column and, folded under the name, at narrow widths.
-    expect(kubeadm.getAllByText("Not recorded")).toHaveLength(2);
-    const talos = within(screen.getByRole("row", { name: /kubehenge-talos-v1.12.0 \(9003\)/u }));
-    expect(talos.getByRole("cell", { name: "Talos Linux" })).toBeInTheDocument();
-    const old = within(screen.getByRole("row", { name: /kubehenge-rke2-almalinux-10 \(9005\)/u }));
-    expect(old.queryByText("Talos Linux")).not.toBeInTheDocument();
+    const kubeadm = within(screen.getByRole("row", { name: /9002/u }));
+    expect(screen.getByText("Rocky Linux 10")).toBeInTheDocument();
+    expect(kubeadm.getByText("Not recorded")).toBeInTheDocument();
+    const talos = within(screen.getByRole("row", { name: /9003/u }));
+    expect(talos.getByText("Not rebuilt")).toBeInTheDocument();
+    expect(screen.getByText("Talos Linux")).toBeInTheDocument();
+    const old = within(screen.getByRole("row", { name: /9005/u }));
     expect(old.getByText("Old build, not used")).toBeInTheDocument();
     expect(old.getByRole("button", { name: "Delete kubehenge-rke2-almalinux-10" })).toBeEnabled();
     expect(screen.getByText("Build by root@pam failed")).toBeInTheDocument();
@@ -481,21 +476,22 @@ describe("vM templates", () => {
     const builds = within(await screen.findByRole("region", { name: "Automatic builds" }));
     expect(builds.getByText("Every Sunday, 01:00 Europe/Zurich")).toBeInTheDocument();
     expect(builds.getByText(/^After 24 h, in each cluster's upgrade window/u)).toBeInTheDocument();
-    await user.click(builds.getByRole("button", { name: "Edit schedule…" }));
-    const edit = within(await screen.findByRole("dialog", { name: "Edit build schedule" }));
-    expect(edit.getByLabelText("Day")).toHaveValue("Sun");
-    expect(edit.getByRole("button", { name: "Apply" })).toBeDisabled();
-    await user.click(edit.getByRole("button", { name: "Cancel" }));
+    await user.click(builds.getByRole("button", { name: "Edit" }));
+    expect(builds.getByLabelText("Day")).toHaveValue("Sun");
+    expect(builds.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    await user.selectOptions(builds.getByLabelText("Day"), "Mon");
+    expect(builds.getByRole("button", { name: "Save" })).toBeEnabled();
+    await user.click(builds.getByRole("button", { name: "Cancel" }));
     expect(builds.getByText(/^failed, /u)).toBeInTheDocument();
     expect(builds.getByText("the mirror is down")).toBeInTheDocument();
-    await user.click(builds.getByRole("button", { name: "Build now…" }));
+    await user.click(builds.getByRole("button", { name: "Build now" }));
     expect(calls.filter((c) => c.key === "POST /api/templates/refresh")).toHaveLength(0);
     await user.click(
-      within(await screen.findByRole("dialog", { name: "Build the templates now" })).getByRole("button", {
+      within(await screen.findByRole("dialog", { name: "Build now" })).getByRole("button", {
         name: "Build now",
       }),
     );
-    await waitFor(() => expect(builds.getByRole("button", { name: "Build now…" })).toBeDisabled());
+    await waitFor(() => expect(builds.getByRole("button", { name: "Build now" })).toBeDisabled());
     expect(builds.getByText("Starting within a minute")).toBeInTheDocument();
     expect(calls.filter((c) => c.key === "POST /api/templates/refresh")).toHaveLength(1);
   });
@@ -553,7 +549,7 @@ describe("vM templates", () => {
     expect(screen.getByRole("button", { name: "About older kernel" })).toBeInTheDocument();
   });
 
-  it("shows a release's digests before pinning it, and unpins one no cluster runs", async () => {
+  it("checks a release's digests, pins it and shows them, and unpins one no cluster runs", async () => {
     const digests = { version: "v1.36.6+k3s1", file: "a".repeat(64), script: "b".repeat(64) };
     const calls = fakeServer({
       "GET /api/templates": { body: { templates: [] } },
@@ -582,12 +578,10 @@ describe("vM templates", () => {
       "aria-disabled",
       "true",
     );
-    await user.type(screen.getByLabelText("Release"), "v1.36.6+k3s1");
-    await user.click(screen.getByRole("button", { name: "Check release" }));
+    await user.type(screen.getByLabelText("Pin release"), "v1.36.6+k3s1");
+    await user.click(screen.getByRole("button", { name: "Pin" }));
     await expect(screen.findByText("a".repeat(64))).resolves.toBeInTheDocument();
     expect(screen.getByText("b".repeat(64))).toBeInTheDocument();
-    expect(calls.map((c) => c.key)).not.toContain("POST /api/release-pins");
-    await user.click(screen.getByRole("button", { name: "Pin v1.36.6+k3s1" }));
     await waitFor(() =>
       expect(calls.find((c) => c.key === "POST /api/release-pins")?.body).toStrictEqual({
         version: "v1.36.6+k3s1",

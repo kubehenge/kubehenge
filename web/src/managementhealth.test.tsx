@@ -268,8 +268,6 @@ describe("the management cluster's health", () => {
         .getAllByRole("listitem")
         .map((i) => i.textContent),
     ).toStrictEqual(["Readypve1", "Waitpve2team-a/web: stopping pve2 would leave 1 of 3 etcd members"]);
-    // The line above the list agrees with it: not every node may go.
-    expect(screen.getByText("Some wait")).toBeInTheDocument();
   });
 
   it("says once why no node may reboot while a member is down", async () => {
@@ -294,7 +292,7 @@ describe("the management cluster's health", () => {
     render(<ManagementHealthCard />);
     await expect(screen.findByText(blocker)).resolves.toBeInTheDocument();
     expect(screen.getAllByText(blocker)).toHaveLength(1);
-    expect(screen.getAllByText("Wait")).toHaveLength(3);
+    expect(screen.getAllByText("Wait")).toHaveLength(2);
   });
 
   it("lets a node go that holds no member of the degraded cluster, with the cluster as a note", async () => {

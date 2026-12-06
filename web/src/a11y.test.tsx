@@ -127,7 +127,7 @@ const signedIn: Record<string, Route> = {
   ...nodes,
   "GET /api/session": { body: { user: "root@pam", csrf: "c1", canCreate: true, canTrust: true } },
   "GET /api/setup": { body: { appliance: true, ready: true, allowed: true, backup: true } },
-  "GET /api/appliance/upgrades": { status: 404, body: { error: "upgrades need the appliance" } },
+  "GET /api/appliance/upgrades": { body: { appliance: true, version: "v0.1.0", available: [], steps: [] } },
   "GET /api/clusters": { body: [cluster("web")] },
   "GET /api/fleet/health": { body: [] },
   // The header reads the versions to say whether Upgrade has a target.
@@ -1317,7 +1317,7 @@ const cases: Case[] = [
     routes: { ...admin, ...interfaceCertificate() },
     ready: loaded,
     walk: async (check, user) => {
-      await user.click(await screen.findByRole("radio", { name: "Self-signed" }));
+      await user.selectOptions(await screen.findByLabelText("New source"), "Self-signed");
       await user.click(screen.getByRole("button", { name: "Make self-signed" }));
       await screen.findByRole("dialog", { name: "Make self-signed certificate" });
       await check("self-signed confirmation");
@@ -1326,7 +1326,7 @@ const cases: Case[] = [
           name: "Cancel",
         }),
       );
-      await user.click(screen.getByRole("radio", { name: "Installer certificate" }));
+      await user.selectOptions(await screen.findByLabelText("New source"), "Installer certificate");
       await user.click(screen.getByRole("button", { name: "Use installer's" }));
       await screen.findByRole("dialog", { name: "Use installer's certificate" });
       await check("installer's confirmation");
@@ -1410,7 +1410,7 @@ const cases: Case[] = [
         throw new Error("no fault line");
       }
       const fault = within(item);
-      await user.click(fault.getByRole("button", { name: /^Details\b/u }));
+      await user.click(fault.getByRole("button", { name: /^(?:Details|Fix)\b/u }));
       await check("Fault with its steps open");
       await user.click(fault.getByRole("button", { name: "Logs" }));
       const dialog = await screen.findByRole("dialog", { name: "Logs of api-0" });
@@ -1775,11 +1775,13 @@ describe("accessibility", { timeout: 120_000 }, () => {
     fakeServer({ ...richAdmin });
     const user = userEvent.setup({ delay: null });
     const status = { appliance: true, ready: true, allowed: true, settings: minimalSettings };
-    const view = render(<ScheduleEdit status={status} onStarted={vi.fn<() => void>()} />);
-    await user.click(await screen.findByRole("button", { name: "Switch on…" }));
-    await expect(screen.findByRole("dialog", { name: "Edit build schedule" })).resolves.toBeInTheDocument();
-    noteDialogs(view.container);
-    await expectNoViolations(view.container, "Edit build schedule");
+    const view = render(
+      <ScheduleEdit status={status} onStarted={vi.fn<() => void>()}>
+        Every Sunday
+      </ScheduleEdit>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Switch on" }));
+    await expect(expectNoViolations(view.container, "Edit build schedule")).resolves.toBeUndefined();
   });
 
   // Runs last: every kind of dialog the interface has was opened by the cases above.

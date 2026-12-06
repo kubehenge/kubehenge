@@ -216,6 +216,88 @@
   margin-block-start: 6px;
 }
 
+/* The settings' sections sit beside a list that follows the scroll, each in one column. */
+.setup-body {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: 0 28px;
+  align-items: start;
+}
+
+.section-nav {
+  position: sticky;
+  inset-block-start: 8px;
+
+  display: grid;
+  gap: 2px;
+
+  margin-block-start: 22px;
+}
+
+.section-link {
+  padding: 6px 10px;
+  border: none;
+  border-inline-start: 2px solid var(--line);
+  border-radius: 0;
+
+  color: var(--dim);
+  text-align: start;
+
+  background: none;
+}
+
+.section-link:hover {
+  color: var(--text);
+}
+
+.section-link.active {
+  border-inline-start-color: var(--accent);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.section-link[data-state="error"]::after {
+  content: " •";
+  color: var(--danger);
+}
+
+.setup-manage .setup-section {
+  scroll-margin-block-start: 12px;
+  column-count: 1;
+}
+
+@media (width < 900px) {
+  .setup-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .section-nav {
+    display: none;
+  }
+}
+
+.setup-manage fieldset.node-row {
+  grid-template-columns: 1fr;
+  gap: 4px;
+}
+
+.setup-manage .node-row .check {
+  max-inline-size: 28rem;
+}
+
+.setup-manage > h3:focus {
+  outline: none;
+}
+
+.setup-manage .node-row .check .muted {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.setup-manage .wizard-group + .wizard-group {
+  margin-block-start: 12px;
+}
+
 .setup-manage .advanced-group {
   margin-block-start: 8px;
 }
@@ -335,6 +417,68 @@
   background: none;
 }
 
-.wizard.setup .switch-row > .hint {
-  margin-block-start: 6px;
+:is(.wizard.setup, .setup-manage) .switch-row > .hint {
+  margin-block-start: 8px;
+  padding-inline-start: 38px;
+}
+
+/* A box to tick is a switch, as in the create form. The node list stays a list of boxes. */
+:is(.wizard.setup, .setup-manage) :is(.switch-row, fieldset.group:not(.node-row)) > .check > input[type="checkbox"] {
+  cursor: pointer;
+
+  position: relative;
+
+  flex: none;
+
+  inline-size: 30px;
+  block-size: 18px;
+  margin: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+
+  appearance: none;
+  background: var(--input-bg);
+}
+
+:is(.wizard.setup, .setup-manage)
+  :is(.switch-row, fieldset.group:not(.node-row))
+  > .check
+  > input[type="checkbox"]::after {
+  content: "";
+
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-start: 2px;
+
+  inline-size: 12px;
+  block-size: 12px;
+  border-radius: 50%;
+
+  background: var(--dim);
+
+  transition: transform 0.12s;
+}
+
+:is(.wizard.setup, .setup-manage)
+  :is(.switch-row, fieldset.group:not(.node-row))
+  > .check
+  > input[type="checkbox"]:checked {
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
+}
+
+:is(.wizard.setup, .setup-manage)
+  :is(.switch-row, fieldset.group:not(.node-row))
+  > .check
+  > input[type="checkbox"]:checked::after {
+  transform: translateX(12px);
+  background: var(--accent-text);
+}
+
+:is(.wizard.setup, .setup-manage)
+  :is(.switch-row, fieldset.group:not(.node-row))
+  > .check
+  > input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
