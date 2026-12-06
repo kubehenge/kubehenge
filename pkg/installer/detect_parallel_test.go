@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -11,17 +12,23 @@ import (
 func TestDetectRunsIndependentCommandsAtOnce(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
-	slow := 150 * time.Millisecond
+	var mu sync.Mutex
+	running, peak := 0, 0
 	h.exec.hook = func(cmd string) {
 		if strings.HasPrefix(cmd, "pvesh") || strings.HasPrefix(cmd, "pvesm") || strings.HasPrefix(cmd, "pvecm") {
-			time.Sleep(slow)
+			mu.Lock()
+			running++
+			peak = max(peak, running)
+			mu.Unlock()
+			time.Sleep(150 * time.Millisecond)
+			mu.Lock()
+			running--
+			mu.Unlock()
 		}
 	}
-	start := time.Now()
 	if _, err := h.node.Detect(context.Background(), &Config{}); err != nil {
 		t.Fatal(err)
 	}
-	took := time.Since(start)
 	h.exec.mu.Lock()
 	slowCalls := 0
 	for _, c := range h.exec.calls {
@@ -33,9 +40,11 @@ func TestDetectRunsIndependentCommandsAtOnce(t *testing.T) {
 	if slowCalls < 8 {
 		t.Fatalf("only %d slow commands ran", slowCalls)
 	}
-	// In series the slow commands alone take slowCalls * slow. Three rounds is a generous bound.
-	if limit := 4 * slow; took > limit {
-		t.Errorf("detection took %v for %d slow commands, over %v", took, slowCalls, limit)
+	// A wall-clock bound fails on a loaded runner, while the overlap itself does not depend on load.
+	mu.Lock()
+	defer mu.Unlock()
+	if peak < 3 {
+		t.Errorf("at most %d of %d slow commands ran at once", peak, slowCalls)
 	}
 }
 
