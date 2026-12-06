@@ -172,9 +172,10 @@ jobs:
           set -eu
           fail() { echo "::error::$*"; exit 1; }
           api() { gh api "repos/${GITHUB_REPOSITORY}/$1" --jq "$2"; }
+          # A run has more jobs than one page holds.
           lanes() {
-            api "actions/runs/$1/jobs?per_page=100" \
-              '[.jobs[].name | select(test("^e2e \\(.*\\) / result$"))] | sort | join(",")'
+            gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/$1/jobs?per_page=100" \
+              --jq '.jobs[].name | select(test("^e2e \\(.*\\) / result$"))' | sort | paste -sd, -
           }
           runs=$(api 'actions/workflows/e2e.yml/runs?branch=main&status=completed&per_page=50' \
             '.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch")
