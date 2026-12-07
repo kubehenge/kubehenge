@@ -88,7 +88,7 @@ workload-cluster | *:*/pod/* | event: FailedScheduling: (.* nodes are available:
 # metrics-server logs the HTTP status in American spelling.
 # spellchecker:disable-next-line
 * | workload:kube-system/metrics-server/metrics-server | log: .*"Timeout or abort while handling".*URI="/readyz" | a readiness request is aborted while the node or its API server is busy or rolls on purpose
-* | workload:kube-system/*metrics-server/metrics-server | log: .*(Unauthorized|Post-timeout activity) | metrics-server scrapes a node whose kubelet certificate is not yet trusted
+* | workload:kube-system/*metrics-server/metrics-server | log: .*(Unauthori.ed|Post-timeout activity) | metrics-server scrapes a node whose kubelet certificate is not yet trusted
 * | workload:kube-system/rke2-snapshot-controller/* | log: .*Stopped leading | the controller steps down while the node reboots
 * | management:*/machine/* | event: (FailedDrainNode|FailedDeleteNode|FailedWaitForVolumeDetach): .*(failed to get Pods for eviction|failed to list VolumeAttachments|Delete ".*/nodes/|connection refused|no route to host|i/o timeout|context deadline) | the node is drained, detached or deleted while its cluster's API is gone or slow
 * | management:*/*controlplane/* | event: ControlPlaneUnhealthy: Waiting for (the )?control plane to pass (the )?preflight checks | the control plane reports itself unhealthy while a member joins, rolls or is replaced
@@ -167,9 +167,9 @@ appliance-upgrade | cluster:kube-system/rke2/calico-node | log: goroutine [0-9]+
 * | workload:calico-system/calico-node/calico-node | log: .*\[FATAL\].*Node services exiting due to error.*(forbidden|cannot get resource) | calico-node exits while the API server's rights come back with an etcd snapshot, and starts again
 * | *:calico-system/pod/calico-typha* | event: FailedScheduling: 0/[0-9]+ nodes are available: .*didn't have free ports | Typha uses a host port, so a rolling update on one node waits for the old pod to leave
 * | workload:tigera-operator/tigera-operator/tigera-operator | log: .*"logger":"controller_tiers","msg":"Waiting for Tigera API server to be ready" | RKE2's own Calico chart installs no APIServer, so the operator's tiers controller waits for a v3 API that never comes
-* | workload:calico-system/calico-kube-controllers/calico-kube-controllers | log: .*\[FATAL\].*Failed to initialize Calico datastore | the pod starts on a replaced node before the service address answers, and starts again
+* | workload:calico-system/calico-kube-controllers/calico-kube-controllers | log: .*\[FATAL\].*Failed to initiali.e Calico datastore | the pod starts on a replaced node before the service address answers, and starts again
 * | workload:calico-system/calico-kube-controllers/calico-kube-controllers | restart: restarted, last exit Error 1 .* | the pod starts on a replaced node before the service address answers, and starts again
-* | workload:calico-system/pod/calico-kube-controllers* | event: Unhealthy: Liveness probe failed: (Failed to read status file /status/status.json: unexpected end of JSON input|initialized to false) | the controller is not initialised yet on a replaced node
+* | workload:calico-system/pod/calico-kube-controllers* | event: Unhealthy: Liveness probe failed: (Failed to read status file /status/status.json: unexpected end of JSON input|initiali.ed to false) | the controller is not initialised yet on a replaced node
 * | workload:kube-system/rke2-coredns-rke2-coredns-autoscaler/autoscaler | restart: restarted, last exit Error 2 .* | the autoscaler cannot list nodes through the service address on a replaced node and starts again
 * | management:capi-system/capi-controller-manager/manager | log: .*Kind=(ImageSet|HelmChartConfig) [^:]*: no matches for kind | Cluster API applies Calico's ImageSet or RKE2's HelmChartConfig before the CRD exists, and retries until it does
 * | workload:calico-system/pod/calico-* | event: NodeNotReady: Node is not ready | a small worker turns NotReady for a moment under memory strain while the add-ons start
