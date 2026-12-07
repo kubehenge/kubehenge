@@ -8,8 +8,8 @@ async function openUpgrade(page: Page): Promise<ReturnType<Page["getByRole"]>> {
   const plan = sent(page, "POST", "/api/clusters/clusters/web/plan");
   await page.getByRole("button", { name: "Upgrade", exact: true }).click();
   const upgrade = page.getByRole("dialog", { name: "Upgrade web" });
-  expect(await written(plan)).toEqual({ version: "v1.37.2+rke2r1" });
-  await expect(upgrade.getByLabel("Kubernetes version")).toHaveValue("v1.37.2+rke2r1");
+  expect(await written(plan)).toEqual({ version: "v1.37.3+rke2r1" });
+  await expect(upgrade.getByLabel("Kubernetes version")).toHaveValue("v1.37.3+rke2r1");
   return upgrade;
 }
 
@@ -50,7 +50,7 @@ test("upgrades a cluster through Add to plan and Review plan", async ({ page }) 
   await expect(staged.getByText("1 change in the plan")).toBeVisible();
   await staged.getByRole("button", { name: "Review plan" }).click();
   const review = page.getByRole("dialog", { name: "Review plan" });
-  await expect(review.getByRole("row", { name: /Kubernetes version v1.37.1\+rke2r1 v1.37.2\+rke2r1/u })).toBeVisible();
+  await expect(review.getByRole("row", { name: /Kubernetes version v1.37.1\+rke2r1 v1.37.3\+rke2r1/u })).toBeVisible();
   // The demo's webhook is a risk, and the upgrade goes ahead once the admin accepts it. The box shows
   // only after the server's checks, so the flow waits for it.
   await review.getByLabel("Accept the risks").check();
