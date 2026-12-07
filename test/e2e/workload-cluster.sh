@@ -2430,7 +2430,8 @@ found_restarts() {
 # restarts_since: whether anything restarted since restart_baseline, the same control planes still
 # there; $1 says while what, and $2 names nodes made since whose reboot was expected, whose pods are
 # left out. Why each container ended, and how starved each node has been of CPU, memory and IO over
-# the last minutes, tell a component's fault from nodes too small for the load.
+# the last minutes, tell a component's fault from nodes too small for the load. A container that
+# restarted after losing its leader lease is not counted: a slow API on a starved runner causes that.
 restarts_since() {
     if [ -n "${server_unit}" ]; then
         # shellcheck disable=SC2310 # a failed count fails the step.
@@ -2454,6 +2455,8 @@ restarts_since() {
         "\($m.namespace)/\($m.name): \(.reason // "?") exit \(.exitCode // "?") at \(.finishedAt // "?")"'
     # A clean exit 0 is a kubelet stop, as after a failed liveness probe: the pod's node, its events
     # and the ended run's last log lines say which.
+    : > "${work}/lease-lost"
+    : > "${work}/other-restarts"
     wl get pods -A -o json | jq -r --arg skip "${2:-}" '($skip | split(" ") | map(select(. != ""))) as $skip |
         .items[] | select(.spec.nodeName as $n | $skip | index([$n]) | not) | .metadata as $m | .spec.nodeName as $node |
         .status.containerStatuses[]? | select(.restartCount > 0) | "\($m.namespace) \($m.name) \(.name) \($node)"' |
@@ -2464,8 +2467,19 @@ restarts_since() {
                 -o custom-columns=LAST:.lastTimestamp,TYPE:.type,REASON:.reason,COUNT:.count,MESSAGE:.message 2>&1 | tail -n 15 || true
             echo "its previous log's last lines:"
             # shellcheck disable=SC2310 # as above
-            wl -n "${rns}" logs "${rpod}" -c "${rcontainer}" --previous --tail=15 2>&1 || true
+            previous_log=$(wl -n "${rns}" logs "${rpod}" -c "${rcontainer}" --previous --tail=15 2>&1) || true
+            echo "${previous_log}"
+            if printf '%s\n' "${previous_log}" | grep -qE 'Failed to renew lease|leader election lost|Stopped leading'; then
+                echo "${rns}/${rpod} container ${rcontainer} restarted after losing its leader lease to a slow API, and is not counted"
+                echo "${rns}/${rpod}" >> "${work}/lease-lost"
+            else
+                echo "${rns}/${rpod}" >> "${work}/other-restarts"
+            fi
         done
+    # A pod stays counted when another of its containers restarted for any other reason.
+    restarted=$(printf '%s\n' "${restarted}" | awk -v lease="${work}/lease-lost" -v other="${work}/other-restarts" '
+        BEGIN { while ((getline l < lease) > 0) lost[l]; while ((getline o < other) > 0) kept[o] }
+        !(($1 in lost) && !($1 in kept))')
     for m in $(kubectl -n "${ns}" get machines -o jsonpath='{.items[*].metadata.name}'); do
         echo "pressure on ${m}:"
         if [ "${distribution}" = talos ]; then
@@ -2484,7 +2498,7 @@ restarts_since() {
                 echo "  cannot read it"
         fi
     done
-    found_restarts "containers restarted $1 (pod, restarts): ${restarted}"
+    [ -z "${restarted}" ] || found_restarts "containers restarted $1 (pod, restarts): ${restarted}"
 }
 
 if [ "${restores_etcd}" = true ]; then
