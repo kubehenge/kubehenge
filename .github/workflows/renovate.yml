@@ -139,7 +139,8 @@ jobs:
           # pull request's own runs sit in other concurrency groups than these dispatches, and a
           # dispatch never cancels another (e2e.yml).
           gh run list --branch "$BRANCH" --limit 50 --json databaseId,status,workflowName \
-            --jq '.[] | select(.status != "completed" and .workflowName != "renovate") | .databaseId' |
+            --jq '.[] | select(.status != "completed" and .workflowName != "renovate")
+              | .databaseId' |
             while read -r run; do gh run cancel "$run" || true; done
           # The workflows of the ruleset's required checks (Test and Dependencies, CodeQL's, e2e),
           # and the pull request's other checks.
