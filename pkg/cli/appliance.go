@@ -196,7 +196,7 @@ func (o *applianceOptions) upgradesCommand() *cobra.Command {
 					return err
 				}
 				if !v.Appliance {
-					return errors.New("Kubehenge upgrades itself only on the appliance, and this is not running on one")
+					return errors.New("this is not the appliance, and Kubehenge upgrades itself only there")
 				}
 				t := table(cmd)
 				row(t, "Installed", v.Version)

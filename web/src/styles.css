@@ -1475,7 +1475,9 @@ button.go {
 
 .views {
   display: flex;
+  flex-wrap: wrap;
   gap: 2px;
+
   margin-block-end: 16px;
   border-block-end: 1px solid var(--line);
 }
@@ -1497,11 +1499,6 @@ button.go {
 @media (width < 900px) {
   .views a {
     margin-block-end: 0;
-  }
-
-  /* Every view stays in sight: a narrow width wraps the tabs to a second row, never cuts them. */
-  .views {
-    flex-wrap: wrap;
   }
 }
 
