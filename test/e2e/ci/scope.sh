@@ -42,7 +42,15 @@ rke2='rke2-etcd rke2-machines rke2-addons-a rke2-addons-b rke2-addons-c rke2-add
 k3s='k3s-etcd k3s-machines k3s-addons-a k3s-addons-b'
 talos='talos talos-addons-a talos-addons-b talos-addons-c'
 workload="${kubeadm} ${rke2} ${k3s} ${talos}"
-all="management-cluster appliance ${workload} cluster-mesh node-image-refresh autoscaler"
+# The templates test, split by family so that no lane of it runs long (run.sh). It ran in the
+# management-cluster test, so each change that brings that test brings these.
+templates='templates-talos templates-os-a templates-os-b'
+# A lane starts when the lanes before it in this list have, and a run runs a limited number at once,
+# so the longest lanes come first, as one run measured them.
+all="appliance management-cluster node-image-refresh k3s-etcd cluster-mesh k3s-addons-b autoscaler"
+all="${all} kubeadm-addons-a talos-addons-a rke2-machines rke2-addons-c kubeadm talos-addons-c k3s-machines"
+all="${all} rke2-etcd rke2-addons-a talos rke2-addons-d talos-addons-b kubeadm-addons-b k3s-addons-a"
+all="${all} rke2-addons-b kubeadm-addons-c ${templates}"
 # The tests that make a cluster of kubehenge-k3s themselves, beside the workload tests of k3s. The
 # nightly run's own four do too, and join a pull request only for their own code.
 k3s_users='cluster-mesh node-image-refresh autoscaler'
@@ -57,8 +65,7 @@ chart_users='management-cluster appliance'
 # behind the others. The nightly run adds its workload half (nightly.sh).
 nightly='management-cluster-upgrade rancher control-plane-ha two-nodes appliance-upgrade management-grow tls-inspection offline-templates'
 tls_lane='appliance+tls-inspection'
-# Tests that share a lane, one after the other on its runner, which keeps a pull request at 20 lanes,
-# as many as a run's jobs at once. Each pair ends within the longest lane, and the first test leaves
+# Tests that share a lane, one after the other on its runner, which keeps a pull request at 23 lanes. Each pair ends within the longest lane, and the first test leaves
 # no guest behind (docs/testing.md).
 pairs='appliance,management-cluster k3s-etcd,cluster-mesh k3s-addons-b,autoscaler'
 # lane_of <test>: sets lane to the lane the test runs in, its pair or itself. It sets a variable
@@ -101,6 +108,7 @@ need=
         web/flows/* | web/playwright.config.ts) ;;
         # The Go tests that run against a Proxmox VE host are the tests' own, as `make e2e-*` runs them.
         pkg/appliance/e2e_test.go) need="${need} appliance" ;;
+        pkg/templates/e2e_test.go) need="${need} ${templates}" ;;
         *e2e_test.go) need="${need} management-cluster" ;;
         # They hold the Rancher and Turtles pins to what Rancher's test proved.
         pkg/provisioner/rancher*_test.go | pkg/provisioner/turtles*_test.go | charts/kubehenge/rancher_test.go)
@@ -139,6 +147,8 @@ need=
         charts/kubehenge/templates/talos.yaml) need="${need} ${chart_users} ${talos}" ;;
         # Only `make unit` runs the unit tests, and only this script and the nightly list choose lanes.
         test/e2e/ci/nightly.sh | test/e2e/ci/scope.sh | test/unit/*) ;;
+        # The log scan judges only the nightly run, and `make rescan` judges a changed list on saved logs.
+        test/e2e/log-allow.txt) ;;
         test/e2e/ci/offline.sh) need="${need} offline-templates" ;;
         test/e2e/management-cluster-upgrade.sh) need="${need} management-cluster-upgrade" ;;
         # The providers held back, which the upgrade test starts on, as does each distribution's lifecycle lane.
@@ -165,13 +175,17 @@ need=
             ;;
         pkg/provisioner/rancher*.go | pkg/provisioner/turtles*.go | pkg/provisioner/hooks.go | pkg/provisioner/upgradehold.go) need="${need} ${all} rancher" ;;
         pkg/provisioner/placement.go | pkg/provisioner/ha*.go) need="${need} ${all} two-nodes" ;;
-        # A release tag is accepted only on a commit whose pull request passed, and the release reruns no
-        # lane, so the release pull request (appVersion) runs them all.
-        charts/kubehenge/Chart.yaml) need="${need} ${all}" ;;
+        # A release is a tag on a commit whose nightly run passed (release-build.yml), so a version bump runs no lane.
+        charts/kubehenge/Chart.yaml) ;;
         charts/kubehenge/files/kube-vip-credentials.sh) need="${need} ${all} control-plane-ha" ;;
         *) need="${need} ${all}" ;;
     esac
 done
+
+case " ${need} " in
+    *" management-cluster "*) need="${need} ${templates}" ;;
+    *) ;;
+esac
 
 # A rule that names a test the nightly run does not have would leave a lane out for good.
 for t in ${need}; do
