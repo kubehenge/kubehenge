@@ -100,6 +100,15 @@ for balloon_test in ${balloon_tests}; do
             fits "${balloon_test}, a control plane replaced" 2 1
             fits "${balloon_test}, two workers" 1 2
             ;;
+        appliance-upgrade)
+            fits "${balloon_test}, two workers" 1 2
+            if grep -qF "printf 'e2e-upgrade-md-* ${worker_floor}\\ne2e-upgrade-* ${control_plane_floor}\\n'" "${repo}/test/e2e/ci/run.sh"; then
+                passes=$((passes + 1))
+            else
+                echo "FAIL: run.sh's floors for appliance-upgrade are not ${worker_floor} and ${control_plane_floor}"
+                failures=$((failures + 1))
+            fi
+            ;;
         *)
             echo "FAIL: ${balloon_test} is in balloon_tests, and this test does not know its peak"
             failures=$((failures + 1))

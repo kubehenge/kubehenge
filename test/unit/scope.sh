@@ -210,6 +210,7 @@ expect_lanes scripts/changelog.sh '[]'
 expect_lanes scripts/subjects.sh '[]'
 expect_lanes .github/workflows/subjects.yml '[]'
 expect_lanes docs/changes/node-identity.md '[]'
+expect_lanes test/e2e/log-allow.txt '[]'
 expect_lanes test/unit/guests-trim.sh '[]'
 expect_lanes test/e2e/ci/scope.sh '[]'
 expect_lanes web/stylelint.config.mjs '[]'
@@ -227,8 +228,8 @@ for path in pkg/cli/appliance.go pkg/cli/activity.go pkg/cli/notifications.go pk
     expect_lanes "${path}" "[${appliance_lane}]"
 done
 # The Go tests that need a Proxmox VE host run in the lane of what they test.
-expect_lanes pkg/templates/e2e_test.go "[${appliance_lane}]"
-expect_lanes pkg/provisioner/e2e_test.go "[${appliance_lane}]"
+expect_lanes pkg/templates/e2e_test.go '["templates-talos","templates-os-a","templates-os-b"]'
+expect_lanes pkg/provisioner/e2e_test.go "[${appliance_lane},\"templates-talos\",\"templates-os-a\",\"templates-os-b\"]"
 # The support bundle comes from every workload test, and from the interface.
 for path in pkg/diagnose/diagnose.go pkg/cli/diagnose.go; do
     # shellcheck disable=SC2086 # one test per word
@@ -265,8 +266,8 @@ expect_all pkg/csiproxy/proxy.go
 expect_all charts/kubehenge/templates/_helpers.tpl
 expect_all charts/kubehenge/templates/controller.yaml
 expect_all charts/kubehenge/templates/autoscaler.yaml
-expect_all charts/kubehenge/Chart.yaml
-expect_all "charts/kubehenge/Chart.yaml${nl}docs/changelog.md"
+expect_lanes charts/kubehenge/Chart.yaml '[]'
+expect_lanes "charts/kubehenge/Chart.yaml${nl}docs/changelog.md" '[]'
 expect_all go.mod
 expect_all Makefile
 expect_all .github/workflows/e2e.yml
@@ -323,15 +324,15 @@ expect_each "${diffed}" yes talos talos-addons-a
 
 # Every test a rule names is one the nightly run has: scope.sh refuses an unknown name, and the
 # nightly run holds all of them. The same list holds the checks of --all, which stays a pull
-# request's set without the nightly run's own. It holds 20 lanes at most, as many as a run's jobs
-# at once, with every pair, and each test in one lane only.
+# request's set without the nightly run's own. It holds 23 lanes at most, with every pair, and each
+# test in one lane only.
 nightly_tests=$(sh "${ci}/nightly.sh" 20000 | jq -j '.[] | split(",")[] | split("+")[0] | . + " "')
 checks=$(
     printf '%s' "${all}" | jq -j '
       (if type == "array" then "" else "not-a-list " end),
       (if index("rancher") == null then "" else "rancher " end),
       (if index("appliance-upgrade") == null then "" else "appliance-upgrade " end),
-      (if length <= 20 then "" else "over-20 " end),
+      (if length <= 23 then "" else "over-23 " end),
       (["appliance,management-cluster", "k3s-etcd,cluster-mesh", "k3s-addons-b,autoscaler"][] as $p
         | if index($p) == null then "no-lane:\($p) " else "" end),
       (if [.[] | split(",")[]] | length == (unique | length) then "" else "twice " end),
@@ -411,7 +412,7 @@ for problem in ${problems}; do
     case ${problem} in
         rancher) echo 'FAIL: --all lists rancher' ;;
         appliance-upgrade) echo 'FAIL: --all lists appliance-upgrade' ;;
-        over-20) printf 'FAIL: --all has over 20 lanes: %s\n' "${all}" ;;
+        over-23) printf 'FAIL: --all has over 23 lanes: %s\n' "${all}" ;;
         no-lane:*) printf 'FAIL: --all has no lane %s: %s\n' "${problem#no-lane:}" "${all}" ;;
         twice) printf 'FAIL: --all runs a test in two lanes: %s\n' "${all}" ;;
         *) printf 'FAIL: --all is not a list of lanes: %s\n' "${all}" ;;

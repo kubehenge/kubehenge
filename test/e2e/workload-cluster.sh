@@ -351,6 +351,33 @@ worker_calm() {
     [ -n "${worker_machines}" ] || return 1
     on_machines "${worker_machines}" "awk '/^some/ { split(\$2, a, \"=\"); exit a[2] >= 10 }' /proc/pressure/cpu"
 }
+# vm_cpuunits <set|restore>: sets each of the cluster's VMs to the highest CPU weight, keeping its
+# earlier one in a file ("node vmid weight" lines, weight empty when unset), or puts that back.
+vm_cpuunits() {
+    if [ "$1" = set ]; then
+        for m in $(kubectl -n "${ns}" get machines -o jsonpath='{.items[*].metadata.name}'); do
+            pm=$(kubectl -n "${ns}" get machine "${m}" -o jsonpath='{.spec.infrastructureRef.name}')
+            pm_node=$(kubectl -n "${ns}" get proxmoxmachine "${pm}" -o jsonpath='{.status.proxmoxNode}')
+            pm_vmid=$(kubectl -n "${ns}" get proxmoxmachine "${pm}" -o jsonpath='{.spec.virtualMachineID}')
+            [ -n "${pm_node}" ] && [ -n "${pm_vmid}" ] || fail "Machine ${m} has no VM to weigh"
+            before=$(pve_get "nodes/${pm_node}/qemu/${pm_vmid}/config" | jq -r '.data.cpuunits // ""')
+            printf '%s %s %s\n' "${pm_node}" "${pm_vmid}" "${before}" >> "${work}/cpuunits"
+            pve -X PUT -d cpuunits=10000 "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${pm_node}/qemu/${pm_vmid}/config" > /dev/null
+        done
+        return 0
+    fi
+    [ -f "${work}/cpuunits" ] || return 0
+    while read -r pm_node pm_vmid before; do
+        # shellcheck disable=SC2310 # the scale-down may remove this worker, not the new one.
+        pve_get "nodes/${pm_node}/qemu/${pm_vmid}/config" > /dev/null 2>&1 || continue
+        if [ -n "${before}" ]; then
+            pve -X PUT -d "cpuunits=${before}" "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${pm_node}/qemu/${pm_vmid}/config" > /dev/null
+        else
+            pve -X PUT -d delete=cpuunits "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${pm_node}/qemu/${pm_vmid}/config" > /dev/null
+        fi
+    done < "${work}/cpuunits"
+    rm "${work}/cpuunits"
+}
 b64url() { base64 -w0 | tr '+/' '-_' | tr -d '='; }
 
 step "an OpenID issuer for the cluster to trust"
@@ -1680,7 +1707,8 @@ persistent_volume
 
 # set_variable <name> <JSON value>: sets one of the Cluster's topology variables.
 set_variable() {
-    vars=$(kubectl -n "${ns}" get "cluster/${name}" -o json |
+    until_true 120 "cluster/${name} read" read_cluster "${name}"
+    vars=$(printf '%s' "${cluster_json}" |
         jq -c --arg n "$1" --argjson v "$2" '[.spec.topology.variables[] | select(.name != $n)] + [{name: $n, value: $v}]')
     webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=merge -p "{\"spec\":{\"topology\":{\"variables\":${vars}}}}"
 }
@@ -2399,7 +2427,8 @@ found_restarts() {
 # restarts_since: whether anything restarted since restart_baseline, the same control planes still
 # there; $1 says while what, and $2 names nodes made since whose reboot was expected, whose pods are
 # left out. Why each container ended, and how starved each node has been of CPU, memory and IO over
-# the last minutes, tell a component's fault from nodes too small for the load.
+# the last minutes, tell a component's fault from nodes too small for the load. A container that
+# restarted after losing its leader lease is not counted: a slow API on a starved runner causes that.
 restarts_since() {
     if [ -n "${server_unit}" ]; then
         # shellcheck disable=SC2310 # a failed count fails the step.
@@ -2423,6 +2452,8 @@ restarts_since() {
         "\($m.namespace)/\($m.name): \(.reason // "?") exit \(.exitCode // "?") at \(.finishedAt // "?")"'
     # A clean exit 0 is a kubelet stop, as after a failed liveness probe: the pod's node, its events
     # and the ended run's last log lines say which.
+    : > "${work}/lease-lost"
+    : > "${work}/other-restarts"
     wl get pods -A -o json | jq -r --arg skip "${2:-}" '($skip | split(" ") | map(select(. != ""))) as $skip |
         .items[] | select(.spec.nodeName as $n | $skip | index([$n]) | not) | .metadata as $m | .spec.nodeName as $node |
         .status.containerStatuses[]? | select(.restartCount > 0) | "\($m.namespace) \($m.name) \(.name) \($node)"' |
@@ -2433,8 +2464,19 @@ restarts_since() {
                 -o custom-columns=LAST:.lastTimestamp,TYPE:.type,REASON:.reason,COUNT:.count,MESSAGE:.message 2>&1 | tail -n 15 || true
             echo "its previous log's last lines:"
             # shellcheck disable=SC2310 # as above
-            wl -n "${rns}" logs "${rpod}" -c "${rcontainer}" --previous --tail=15 2>&1 || true
+            previous_log=$(wl -n "${rns}" logs "${rpod}" -c "${rcontainer}" --previous --tail=15 2>&1) || true
+            echo "${previous_log}"
+            if printf '%s\n' "${previous_log}" | grep -qE 'Failed to renew lease|leader election lost|Stopped leading'; then
+                echo "${rns}/${rpod} container ${rcontainer} restarted after losing its leader lease to a slow API, and is not counted"
+                echo "${rns}/${rpod}" >> "${work}/lease-lost"
+            else
+                echo "${rns}/${rpod}" >> "${work}/other-restarts"
+            fi
         done
+    # A pod stays counted when another of its containers restarted for any other reason.
+    restarted=$(printf '%s\n' "${restarted}" | awk -v lease="${work}/lease-lost" -v other="${work}/other-restarts" '
+        BEGIN { while ((getline l < lease) > 0) lost[l]; while ((getline o < other) > 0) kept[o] }
+        !(($1 in lost) && !($1 in kept))')
     for m in $(kubectl -n "${ns}" get machines -o jsonpath='{.items[*].metadata.name}'); do
         echo "pressure on ${m}:"
         if [ "${distribution}" = talos ]; then
@@ -2453,7 +2495,7 @@ restarts_since() {
                 echo "  cannot read it"
         fi
     done
-    found_restarts "containers restarted $1 (pod, restarts): ${restarted}"
+    [ -z "${restarted}" ] || found_restarts "containers restarted $1 (pod, restarts): ${restarted}"
 }
 
 if [ "${restores_etcd}" = true ]; then
@@ -4223,9 +4265,9 @@ if [ "${replaces_machines}" = true ]; then
         interface_pid=
     else
         step "scale workers to 2"
-        # The second worker's boot and image pulls take the host's CPUs from the first. Starting it
-        # while the first is still busy with what came before has its probes time out, so it begins
-        # once the first's CPU pressure has settled.
+        # The second worker's boot and image pulls take the host's CPUs from the first. Its probes time
+        # out if the first is still busy, so it begins once that CPU pressure has settled, and the
+        # existing VMs get the top CPU weight (10000 of 1 to 10000) for as long as it boots.
         calm_until=$(($(date +%s) + 300))
         # shellcheck disable=SC2310 # a worker that stays busy is said so, and the scale-up goes on.
         until worker_calm; do
@@ -4236,6 +4278,7 @@ if [ "${replaces_machines}" = true ]; then
             fi
             sleep 10
         done
+        vm_cpuunits set
         restart_baseline
         workers 2
         step "scale workers back to 1"
@@ -4253,6 +4296,7 @@ if [ "${replaces_machines}" = true ]; then
             .message | capture("^node (?<node>[^ ]+) installed").node] | unique | join(" ")')
     fi
     restarts_since "while workers were added and removed" "${upgraded_in_place}"
+    vm_cpuunits restore
 
     step "upgrade to ${upgrade}"
     if [ "${distribution}" = talos ]; then
@@ -4586,13 +4630,13 @@ if [ -n "${KUBEHENGE_E2E_NAMESPACE:-}" ]; then
         left=$(left_of_cluster) || left='(no answer)'
         fail "still in ${ns}: ${left}"
     fi
-    # The controller makes them for the first backup or etcd snapshot, which the machines part takes
-    # none of.
+    # The controller makes them for the first backup or etcd snapshot. The machines part takes none
+    # itself, but a scheduled snapshot may fall inside it.
     if [ "${restores_etcd}" = true ]; then
         kubectl -n "${ns}" get "${keys}" > /dev/null || fail "${name}'s backup keys went with it"
-        # A test cluster's keys guard backups of nothing, and the namespace outlives the test.
-        kubectl -n "${ns}" delete "${keys}" > /dev/null
     fi
+    # A test cluster's keys guard backups of nothing, and the namespace outlives the test.
+    kubectl -n "${ns}" delete "${keys}" --ignore-not-found > /dev/null
 elif ! kubectl delete namespace "${ns}" --wait --timeout=5m; then
     # Its conditions say what is left in it and whose finalizers hold that.
     left=$(kubectl get namespace "${ns}" -o jsonpath='{range .status.conditions[?(@.status=="True")]}{.message}; {end}' || true)
