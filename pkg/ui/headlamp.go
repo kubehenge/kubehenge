@@ -511,7 +511,7 @@ func navigateOn(resp *http.Response) error {
 // writeHeadlampKubeconfig writes every cluster of the namespaces the interface manages with its
 // API address and CA, taken from the cluster's admin kubeconfig. Its credentials are left behind:
 // Headlamp would use them for every visitor who has not signed in to the cluster. Without a
-// management cluster the file lists none, so Headlamp still starts.
+// cluster it lists none, as an empty list: Headlamp refuses a file whose contexts are not a list.
 func (s *Server) writeHeadlampKubeconfig(ctx context.Context, kube client.Client) error {
 	clusters, err := s.managedClusters(ctx, kube)
 	if err != nil {
@@ -557,6 +557,9 @@ func (s *Server) writeHeadlampKubeconfig(ctx context.Context, kube client.Client
 	raw, err := clientcmd.Write(*out)
 	if err != nil {
 		return fmt.Errorf("headlamp's kubeconfig: %w", err)
+	}
+	if len(out.Contexts) == 0 {
+		raw = bytes.Replace(raw, []byte("contexts: null"), []byte("contexts: []"), 1)
 	}
 	s.Headlamp.mu.Lock()
 	s.Headlamp.uids = uids

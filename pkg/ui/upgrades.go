@@ -381,9 +381,9 @@ func (s *Server) applying() bool {
 }
 
 // autoUpgrade asks the updater, once a day at the chosen hour, for the newest release the policy
-// allows. The updater decides whether there is one. In the same hour, once the appliance runs a
-// newer release than the one that applied the management cluster, it applies that too where an
-// administrator switched that on. It sleeps until that hour, then looks once a minute within it, as
+// allows. The updater decides whether there is one. Once the appliance runs a newer
+// release than the one that applied the management cluster, it applies that too where an
+// administrator switched that on, at once for each release, later tries in the hour. It sleeps until that hour, then looks once a minute within it, as
 // an apply going on holds the upgrade back, and an upgrade of the appliance the apply. With both
 // off it sleeps until the settings change.
 func (s *Server) autoUpgrade(ctx context.Context) {
@@ -393,7 +393,7 @@ func (s *Server) autoUpgrade(ctx context.Context) {
 	}
 	for {
 		wait, on := up.untilHour(up.Now(), s.unattendedOn())
-		if on && wait == 0 {
+		if on && (wait == 0 || s.followPending()) {
 			// The management cluster waits for an upgrade asked for now, which brings what it moves to.
 			if !s.requestDueUpgrade() {
 				s.applyDueManagement() //nolint:contextcheck // the run outlives the loop's wait on purpose, as one a request starts does
@@ -433,6 +433,17 @@ func (s *Server) requestDueUpgrade() bool {
 	}
 	s.Log.Info("automatic upgrade requested", "policy", req.Policy)
 	return true
+}
+
+// followPending tells whether the upgrader owes the management cluster its first start for this
+// release, which does not wait for the hour.
+func (s *Server) followPending() bool {
+	a := s.Appliance
+	if a == nil || !s.unattendedOn() || a.Followed() == a.Release {
+		return false
+	}
+	mu := s.managementUpgrade()
+	return mu != nil && mu.Behind
 }
 
 // unattendedOn tells whether the management cluster follows the appliance's upgrades on its own.
