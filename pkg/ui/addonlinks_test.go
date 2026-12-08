@@ -8,6 +8,7 @@ import (
 )
 
 func TestAddonLinksOf(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		vars map[string]string
 		want []webLink
@@ -27,6 +28,7 @@ func TestAddonLinksOf(t *testing.T) {
 		"gitops off":         {map[string]string{"gitops": `{"enabled":false,"hostname":"a.example.org"}`}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			vars := map[string]json.RawMessage{}
 			for k, v := range tc.vars {
 				vars[k] = json.RawMessage(v)

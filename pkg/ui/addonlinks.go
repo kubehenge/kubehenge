@@ -18,34 +18,17 @@ func addonLinksOf(vars map[string]json.RawMessage) []webLink {
 		Hostname string `json:"hostname"`
 	}
 	var links []webLink
-	add := func(variable string, name func(settings) string) {
+	add := func(variable, name string, on func(settings) bool) {
 		var s settings
-		if json.Unmarshal(vars[variable], &s) != nil || s.Hostname == "" {
+		if json.Unmarshal(vars[variable], &s) != nil || s.Hostname == "" || !on(s) {
 			return
 		}
-		if n := name(s); n != "" {
-			links = append(links, webLink{Name: n, URL: "https://" + s.Hostname})
-		}
+		links = append(links, webLink{Name: name, URL: "https://" + s.Hostname})
 	}
-	add("headlamp", func(s settings) string { return pick(s.Enabled, "Headlamp") })
-	add("monitoring", func(s settings) string { return pick(s.Enabled, "Grafana") })
-	add("rancher", func(s settings) string { return pick(s.Install, "Rancher") })
-	add(gitopsVariable, func(s settings) string {
-		switch {
-		case !s.Enabled:
-			return ""
-		case s.Engine == "flux":
-			return pick(s.UI, "Flux")
-		default:
-			return "Argo CD"
-		}
-	})
+	add("headlamp", "Headlamp", func(s settings) bool { return s.Enabled })
+	add("monitoring", "Grafana", func(s settings) bool { return s.Enabled })
+	add("rancher", "Rancher", func(s settings) bool { return s.Install })
+	add(gitopsVariable, "Flux", func(s settings) bool { return s.Enabled && s.Engine == "flux" && s.UI })
+	add(gitopsVariable, "Argo CD", func(s settings) bool { return s.Enabled && s.Engine != "flux" })
 	return links
-}
-
-func pick(on bool, name string) string {
-	if on {
-		return name
-	}
-	return ""
 }
