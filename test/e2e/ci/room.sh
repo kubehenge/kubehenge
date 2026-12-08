@@ -18,7 +18,7 @@ guest_reserve_mib=192
 
 # The tests whose workload nodes get balloon floors: those whose peak leaves the runner no room
 # with every node at its size (docs/testing.md).
-export balloon_tests='rke2-etcd rke2-machines'
+export balloon_tests='rke2-etcd rke2-machines appliance-upgrade'
 
 # balloon_floor <need> <memory>: sets floor to the least MiB a node of <memory> MiB may be ballooned
 # down to, in steps of 8: its need and the guest's reserve, or <memory> where that is not less.

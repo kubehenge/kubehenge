@@ -342,6 +342,9 @@ template:
       {{- include "kubehenge.imagePullFile" "/var/lib/rancher/rke2" | nindent 6 }}
       {{- include "kubehenge.clockFile" . | nindent 6 }}
       {{- include "kubehenge.removedServerFile" (dict "distribution" "rke2") | nindent 6 }}
+      {{- range $chart := list "rke2-gateway-api-crd" "rke2-runtimeclasses" }}
+      {{- include "kubehenge.forceConflictsFile" (dict "dir" "/var/lib/rancher/rke2" "chart" $chart) | nindent 6 }}
+      {{- end }}
       {{- include "kubehenge.auditPolicyFile" (dict "root" . "path" "/etc/rancher/rke2/audit-policy.yaml") | nindent 6 }}
       # Given a policy, RKE2 audits the API server and keeps a month of the log.
       - path: /etc/rancher/rke2/config.yaml.d/50-kubehenge-audit.yaml

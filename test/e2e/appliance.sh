@@ -7,7 +7,7 @@
 # after both from the appliance's shell, switch automatic upgrades of the management cluster on and
 # off, upgrade the appliance under the running management cluster through its own updater and
 # through install.sh, each rolling back a release whose interface does not start first, and then
-# the management cluster to what it carries, remove the management cluster from the interface and
+# see the management cluster follow on its own, remove the management cluster from the interface and
 # then the appliance, and check that Proxmox VE is left as it was.
 #
 #   test/e2e/appliance.sh <release> <newer release> <newest release> <settings>
@@ -853,19 +853,22 @@ admin_csrf=${csrf}
 until_true 120 "the interface to find the management cluster again" ready_again
 upgrade_refused "${release}" 'newer than'
 
-step "upgrade the management cluster to what the newest release carries"
-old=${first_version}
-setup_status
-# shellcheck disable=SC2016 # jq's variables, not the shell's.
-body_has "the interface does not say the management cluster runs what ${old} applied" \
-    --arg old "${old}" --arg new "${version}" '.upgrade.behind and .upgrade.applied == $old and .upgrade.carried == $new'
-body=$(jq -c --arg p "${passphrase}" '{passphrase: $p, settings: .settings}' "${work}/body")
-expect 202 "upgrading the management cluster" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup" "${body}"
-until_true 3600 "the management cluster's upgrade to end" job_ended
+step "the management cluster's upgrade follows the appliance's on its own"
+# followed <release>: whether the management cluster's upgrade to <release> has ended, failing at once
+# when an automatic one failed.
+followed() {
+    setup_status
+    if jq -e '.job.kind == "apply" and .job.automatic and .job.state == "failed"' "${work}/body" > /dev/null; then
+        job_was apply succeeded true
+    fi
+    jq -e --arg new "$1" '.job.state != "running" and .upgrade.applied == $new' "${work}/body" > /dev/null
+}
+# Automatic upgrades are on, so the upgrader starts it once the appliance's checks end. An earlier
+# follow to an intermediate release may still run, which the wait outlasts.
+until_true 3600 "the management cluster to follow to ${version}" followed "${version}"
 job_was apply succeeded true
 # shellcheck disable=SC2016 # jq's variables, not the shell's.
-body_has "the management cluster is not recorded as applied by ${version}" \
-    --arg new "${version}" '(.upgrade.behind | not) and .upgrade.applied == $new'
+body_has "the upgrader did not start the management cluster's upgrade" --arg u "${upgrader}" '.job.automatic and .job.user == $u'
 # The apply made the snapshots' talosconfig again, which takes one still. It is the snapshot the
 # recreation below starts from, since the target keeps only the newest two and the steps since
 # second took more.
