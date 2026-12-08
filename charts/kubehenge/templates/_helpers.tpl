@@ -1803,6 +1803,27 @@ directory, after their own defaults. The kubelet refuses a drop-in without its k
 {{- end -}}
 
 {{/*
+The HelmChartConfig that keeps helm-controller from forcing conflicts on a chart whose release was
+installed client-side, called with the distribution's data directory and the chart. The klipper-helm
+of k3s and RKE2 v1.35.11, v1.36.7 and v1.37.3 passes force-conflicts then, which Helm 4 refuses.
+Remove it once k3s and RKE2 ship klipper-helm with the corrected check. An older helm-controller
+ignores the field.
+*/}}
+{{- define "kubehenge.forceConflictsFile" -}}
+- path: {{ .dir }}/server/manifests/{{ .chart }}-force-conflicts.yaml
+  owner: root:root
+  permissions: "0600"
+  content: |
+    apiVersion: helm.cattle.io/v1
+    kind: HelmChartConfig
+    metadata:
+      name: {{ .chart }}
+      namespace: kube-system
+    spec:
+      forceConflicts: false
+{{- end -}}
+
+{{/*
 The kernel settings every node runs with. The kubelet checks them and refuses to start when they
 differ (protect-kernel-defaults), rather than change the host behind its back: the four the CIS
 hardening guides set, and the two the kubelet itself would. A node whose kernel panics or oopses

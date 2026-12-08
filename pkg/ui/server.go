@@ -227,6 +227,7 @@ type Server struct {
 	prepared     sync.Once
 	sessions     *sessions
 	limiter      *limiter
+	followMu     sync.Mutex
 	tokens       tokenUsers
 	activeKube   atomic.Pointer[client.Client]
 	slow         slowStorageWatch
@@ -727,6 +728,7 @@ func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request, user)) h
 		// A page loaded before an upgrade learns from this that it is out of date. Only those signed
 		// in see the version, so it tells no one else what to attack.
 		w.Header().Set(versionHeader, release.Version)
+		s.followUpgrade(r, user{session: sess, ticket: ticket})
 		next(w, r, user{session: sess, ticket: ticket})
 	}
 }

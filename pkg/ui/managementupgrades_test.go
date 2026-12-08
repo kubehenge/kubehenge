@@ -118,8 +118,18 @@ func jobEnded(t *testing.T, a *appliance.Appliance) *appliance.JobView {
 	}
 }
 
-// upgraded has the appliance run a newer release, 0.2.0, which carries Talos v1.15.0.
+// upgraded has the appliance run a newer release, 0.2.0, which carries Talos v1.15.0, as one whose
+// management cluster the interface has already tried to follow.
 func upgraded(t *testing.T, a *appliance.Appliance) {
+	t.Helper()
+	released(t, a)
+	if err := a.RecordFollowed("0.2.0"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// released is upgraded for a release no start has been tried for.
+func released(t *testing.T, a *appliance.Appliance) {
 	t.Helper()
 	a.Release = "0.2.0"
 	moduleVersions(t, a.Module, "v1.15.0")
