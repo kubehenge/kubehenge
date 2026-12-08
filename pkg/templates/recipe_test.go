@@ -630,42 +630,6 @@ include:
 	}
 }
 
-// elBakes are a bake of each distribution of every EL family's releases, with their recipe's files.
-func elBakes(t *testing.T) []elBake {
-	t.Helper()
-	var bakes []elBake
-	for _, f := range []Family{almaLinux{}, rocky{}} {
-		for _, r := range f.Releases() {
-			for _, d := range []Distribution{RKE2, K3s, Kubeadm, Talos} {
-				b := Bake{Distribution: d, NodeOS: NodeOS{Family: f.Name(), Release: r.Name}, KubernetesVersion: "v1.37.1"}
-				if d == Talos {
-					b = Bake{Distribution: Talos, NodeOS: b.NodeOS, TalosVersion: "v1.14.5", Talos: testTalosPin}
-				}
-				recipe, err := f.Recipe(&r, &b, fakeKeys(f.Keys(&r, &b)))
-				if err != nil {
-					t.Fatal(err)
-				}
-				_, files := parseCloudConfig(t, recipe.UserData)
-				minor, _, _ := strings.Cut(r.Build, "-")
-				bakes = append(bakes, elBake{f, r, d, minor, files})
-			}
-		}
-	}
-	return bakes
-}
-
-type elBake struct {
-	family       Family
-	release      Release
-	distribution Distribution
-	minor        string
-	files        map[string]string
-}
-
-func (b *elBake) String() string {
-	return fmt.Sprintf("%s %s (build %s), %s", b.family.Title(), b.release.Name, b.release.Build, b.distribution)
-}
-
 // guestAgent answers guest-exec as an EL cloud image's agent does until the bake's first boot
 // allows it: refused a number of times, then run.
 type guestAgent struct {

@@ -1182,7 +1182,7 @@ func (b *Builder) install(ctx context.Context, node *proxmox.Node, vm *proxmox.V
 	if err := attachMedium(ctx, node, vm, isoStorage, recipe); err != nil {
 		return err
 	}
-	if err := b.boot(ctx, node, vm, isoStorage, "bake", recipe.UserData); err != nil {
+	if err := boot(ctx, node, vm, isoStorage, "bake", recipe.UserData); err != nil {
 		return err
 	}
 	b.logf("VM %d is building the node; waiting for its guest agent", vm.VMID)
@@ -1238,7 +1238,7 @@ func growDisk(ctx context.Context, vm *proxmox.VirtualMachine, recipe *Recipe) e
 
 // boot gives the VM a cloud-init seed with the user data, as a first boot named after the stage,
 // and starts it.
-func (b *Builder) boot(ctx context.Context, node *proxmox.Node, vm *proxmox.VirtualMachine, isoStorage, stage, userData string) error {
+func boot(ctx context.Context, node *proxmox.Node, vm *proxmox.VirtualMachine, isoStorage, stage, userData string) error {
 	metaData := fmt.Sprintf("instance-id: kubehenge-%s-%d\nlocal-hostname: kubehenge-%s-%d\n", stage, vm.VMID, stage, vm.VMID)
 	seed := map[string]string{"user-data": userData, "meta-data": metaData, "network-config": noNetwork}
 	if err := attachSeed(ctx, node, isoStorage, vm, bakeDevice, seed); err != nil {
@@ -1269,7 +1269,7 @@ func (b *Builder) bootNodeImage(ctx context.Context, node *proxmox.Node, vm *pro
 		return err
 	}
 	b.removeSeed(ctx, node, vm, isoStorage)
-	return b.boot(ctx, node, vm, isoStorage, "node", image.UserData)
+	return boot(ctx, node, vm, isoStorage, "node", image.UserData)
 }
 
 // removeSeed deletes the cloud-init ISO from its storage.

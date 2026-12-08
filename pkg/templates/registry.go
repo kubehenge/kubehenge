@@ -24,6 +24,12 @@ type registry struct {
 	tokens map[string]string
 }
 
+// platformOS and platformArch are the one platform the templates are built for.
+const (
+	platformOS   = "linux"
+	platformArch = "amd64"
+)
+
 // imageRef is an image's address: registry/repository, a tag, a digest, or both.
 type imageRef struct {
 	registry, repository, tag, digest string
@@ -118,7 +124,7 @@ func (g *registry) image(ctx context.Context, ref imageRef) (*image, error) {
 	}
 	if len(m.Manifests) > 0 {
 		for _, d := range m.Manifests {
-			if d.Platform != nil && d.Platform.OS == "linux" && d.Platform.Architecture == "amd64" {
+			if d.Platform != nil && d.Platform.OS == platformOS && d.Platform.Architecture == platformArch {
 				one := ref
 				one.tag, one.digest = "", d.Digest
 				return g.image(ctx, one)

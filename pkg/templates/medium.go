@@ -339,7 +339,7 @@ func ociIndex(img *image, name string) ([]byte, error) {
 		"manifests": []map[string]any{{
 			"mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": img.digest, "size": len(img.manifest),
 			// The imager picks the image of its architecture from a layout by this.
-			"platform":    map[string]string{"os": "linux", "architecture": "amd64"},
+			"platform":    map[string]string{"os": platformOS, "architecture": platformArch},
 			"annotations": map[string]string{"io.containerd.image.name": name, "org.opencontainers.image.ref.name": name},
 		}},
 	})
