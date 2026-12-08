@@ -5,7 +5,7 @@
 #
 #   test/e2e/ci/scan.sh <lane> <e2e dir> <out dir>
 #
-# KUBEHENGE_E2E_LOG_SCAN is warn or fail (the workflow's switch).
+# KUBEHENGE_E2E_LOG_SCAN is warn or fail (the workflow's switch, fail when unset).
 set -eu
 
 lane=${1:?the lane}
@@ -47,3 +47,10 @@ done
 scan_report "${lane}"
 # What the lane itself scanned before its teardown, for the same artefact.
 cp "${e2e}"/scan-in-lane/* "${out}/" 2> /dev/null || true
+# The lanes inside the Proxmox VE container see no job summary, so their findings go there from here.
+if [ "${KUBEHENGE_E2E_LOG_SCAN:-fail}" = warn ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    {
+        printf '### Log scan findings of the lane itself (advisory, not failing this run)\n\n'
+        grep -h '^FINDING: ' "${e2e}"/scan-in-lane/log-scan-*.txt 2> /dev/null | sed 's/^FINDING: /- /' || true
+    } >> "${GITHUB_STEP_SUMMARY}"
+fi

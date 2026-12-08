@@ -2,7 +2,7 @@
 /* oxlint-disable no-await-in-loop, vitest/no-conditional-in-test */
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { App } from "./App";
 import { expectNoViolations } from "./axe";
@@ -1636,9 +1636,13 @@ const sweepable = (container: Element, c: Case): HTMLButtonElement[] =>
 function changedParts(records: readonly MutationRecord[], container: Element): Element[] {
   const touched = new Set<Element>();
   for (const r of records) {
-    const element = r.target instanceof Element ? r.target : r.target.parentElement;
-    if (element?.isConnected === true && container.contains(element)) {
-      touched.add(element);
+    // Inserted nodes are what changed: their parent is often the whole page.
+    const added = [...r.addedNodes].filter((n): n is Element => n instanceof Element);
+    const elements = added.length > 0 ? added : [r.target instanceof Element ? r.target : r.target.parentElement];
+    for (const element of elements) {
+      if (element?.isConnected === true && container.contains(element)) {
+        touched.add(element);
+      }
     }
   }
   return [...touched].filter((e) => ![...touched].some((o) => o !== e && o.contains(e)));
@@ -1646,9 +1650,14 @@ function changedParts(records: readonly MutationRecord[], container: Element): E
 
 // sweep clicks every button of the page in turn. What opens, a dialog or another state, is checked
 // and put away again. A click that leaves the page, or changes its buttons, starts the page afresh.
-async function sweep(c: Case, routes: Record<string, Route>, user: UserEvent): Promise<void> {
+async function sweep(
+  c: Case,
+  { routes, user, signal }: { routes: Record<string, Route>; user: UserEvent; signal: AbortSignal },
+): Promise<void> {
   let at = 0;
   for (;;) {
+    // A case that timed out keeps running, so stop it here before it renders over the next case.
+    signal.throwIfAborted();
     window.history.replaceState(null, "", c.path);
     fakeServer(routes);
     const { container, unmount } = render(<App />);
@@ -1656,6 +1665,7 @@ async function sweep(c: Case, routes: Record<string, Route>, user: UserEvent): P
     await settle(container);
     const count = sweepable(container, c).length;
     while (at < count) {
+      signal.throwIfAborted();
       const buttons = sweepable(container, c);
       const button = buttons[at];
       at += 1;
@@ -1705,10 +1715,15 @@ async function sweep(c: Case, routes: Record<string, Route>, user: UserEvent): P
 }
 
 // A case clicks every button of its page and runs every axe rule on what each click changed: about
-// 20 runs of 150 ms on the slowest page here, 5 s to 6 s on this machine. A hosted CI runner takes
-// three to four times as long, so the global 20 s leaves the slowest cases with no headroom.
-describe("accessibility", { timeout: 60_000 }, () => {
+// 60 runs on the slowest page here, 13 s on this machine. A hosted CI runner takes three to four
+// times as long, so the slowest case gets a limit well over that.
+describe("accessibility", { timeout: 120_000 }, () => {
   it.each(cases)("$name", async (c) => {
+    // Aborted when the case ends or times out, so a case still running stops.
+    const abort = new AbortController();
+    onTestFinished(() => {
+      abort.abort();
+    });
     // Download log saves a file through a link, which happy-dom follows as a navigation away from the
     // page, and the cases after it share this window.
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockReturnValue();
@@ -1730,7 +1745,7 @@ describe("accessibility", { timeout: 60_000 }, () => {
     const user = userEvent.setup({ delay: null });
     await c.walk?.(check, user);
     view.unmount();
-    await expect(sweep(c, routes, user)).resolves.toBeUndefined();
+    await expect(sweep(c, { routes, user, signal: abort.signal })).resolves.toBeUndefined();
   });
 
   it("restoring etcd without a run page to follow", async () => {

@@ -43,9 +43,10 @@ permissions:
 env:
   GOTOOLCHAIN: local
   GOPROXY: https://proxy.golang.org|direct
-  # A finding of the log scan (test/e2e/log-scan.sh) that test/e2e/log-allow.txt does not name fails
-  # the lane, in the lane and after it.
-  KUBEHENGE_E2E_LOG_SCAN: fail
+  # A log scan finding (test/e2e/log-scan.sh) that test/e2e/log-allow.txt does not name fails the
+  # lane. In a pull request it only goes to the log and the job summary, so a harmless new line
+  # costs no round.
+  KUBEHENGE_E2E_LOG_SCAN: ${{ github.event_name == 'pull_request' && 'warn' || 'fail' }}
 
 jobs:
   # Proxmox VE runs in a container on the runner (test/e2e/pve) and starts the clusters' VMs on the
@@ -125,12 +126,15 @@ jobs:
             echo E2E_RUN=false >> "$GITHUB_ENV"
             echo handed-back=true >> "$GITHUB_OUTPUT"
           fi
-      # Go's and npm's caches as the nightly run's build job saved them (e2e.yml), for what still
-      # reads Go here: the appliance's releases, the management cluster's tests and the templates'
-      # keys. After the image, whose load time can hand the try back: this restore takes up to a
-      # minute.
+      # Go's and npm's caches as the nightly build job saved them (e2e.yml), for the lanes that
+      # still run Go here: the appliance's releases, the management cluster's volumes test, the
+      # templates' test and the egress helpers. The others use the build job's binary. After the
+      # image, whose load time can hand the try back: this restore takes up to a minute.
       - id: go-cache
-        if: env.E2E_RUN == 'true'
+        if: >-
+          env.E2E_RUN == 'true' && (contains(inputs.test, 'appliance')
+          || contains(inputs.test, 'management-cluster') || contains(inputs.test, 'templates-')
+          || contains(inputs.test, 'tls-inspection') || contains(inputs.test, 'proxy'))
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
