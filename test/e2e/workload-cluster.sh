@@ -4173,8 +4173,10 @@ if [ "${replaces_machines}" = true ]; then
     fi
     wl delete namespace e2e-lb --wait --timeout=5m
 
+    # A worker being removed still holds its VM's memory, so the count includes Machines being deleted:
+    # the next step's second control plane must not boot beside it.
     workers_ready() {
-        until_true 1800 "$1 worker nodes ready" sh -c "[ \"\$(KUBECONFIG=${work}/workload kubectl get nodes -l '!node-role.kubernetes.io/control-plane' -o json | jq '[.items[] | select(any(.status.conditions[]; .type == \"Ready\" and .status == \"True\"))] | length')\" = $1 ] && [ \"\$(kubectl -n ${ns} get machines -l cluster.x-k8s.io/deployment-name -o json | jq '[.items[] | select(.metadata.deletionTimestamp == null)] | length')\" = $1 ]"
+        until_true 1800 "$1 worker nodes ready" sh -c "[ \"\$(KUBECONFIG=${work}/workload kubectl get nodes -l '!node-role.kubernetes.io/control-plane' -o json | jq '[.items[] | select(any(.status.conditions[]; .type == \"Ready\" and .status == \"True\"))] | length')\" = $1 ] && [ \"\$(kubectl -n ${ns} get machines -l cluster.x-k8s.io/deployment-name -o json | jq '.items | length')\" = $1 ]"
     }
     workers() {
         webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json \
