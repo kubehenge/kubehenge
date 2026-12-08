@@ -1,1 +1,4 @@
-The warning that a machine's VM firewall is not written no longer shows while a new node's VM is being cloned, and it names the machine as the rest of the interface does. The Health page now lists "Firewall inactive" as a warning when Proxmox VE's datacenter firewall is off, so a firewalled cluster that is not protected no longer hides in the conditions table.
+### Fixed
+
+- **Health:** the "VM firewall not written" warning no longer shows while a new node's VM is being cloned, and it names the machine as the rest of the interface does.
+- **Health:** "Firewall inactive" is now a warning when the datacenter firewall is off, so an unprotected firewalled cluster no longer hides in the conditions table.
