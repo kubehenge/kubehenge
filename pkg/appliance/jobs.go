@@ -132,9 +132,9 @@ const shownLines = 500
 // ErrBusy is a job already running.
 var ErrBusy = errors.New("the management cluster is being applied or removed. Try again once that has finished")
 
-// ErrUpgrading is the appliance's software being replaced, which restarts the interface and would
-// cut a run off.
-var ErrUpgrading = errors.New("the appliance is being upgraded. Try again once it is back")
+// ErrUpgrading is the appliance's software being replaced or checked, which restarts the interface
+// and would cut a run off.
+var ErrUpgrading = errors.New("the appliance upgrade is finishing its checks. Try again in a minute or two")
 
 // ErrTemplateBusy is a VM template being built, which holds the same lock as runs of the module.
 var ErrTemplateBusy = errors.New("a VM template is being built. Try again once that has finished")

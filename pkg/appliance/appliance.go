@@ -273,6 +273,16 @@ func (a *Appliance) Holding() string {
 	if a.stopping {
 		return "Appliance stopping"
 	}
+	// A job of this process holds the lock itself, and the runs name it.
+	if a.running() == nil {
+		unlock, err := tryLock(a.Dir)
+		if errors.Is(err, errLocked) {
+			return "Appliance upgrade finishing its checks"
+		}
+		if err == nil {
+			unlock()
+		}
+	}
 	return ""
 }
 
