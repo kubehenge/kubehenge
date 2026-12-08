@@ -161,6 +161,10 @@ jobs:
     if: needs.scope.outputs.tests != '[]'
     strategy:
       fail-fast: false
+      # A run's jobs at once are capped at 20. A lane holds one of its places while a try waits for
+      # its runner, so four stay free for the tries that hand a lane to a fresh runner. The matrix
+      # starts its lanes in the order scope.sh lists them, the longest first.
+      max-parallel: 16
       matrix:
         test: ${{ fromJSON(needs.scope.outputs.tests) }}
     uses: ./.github/workflows/e2e-lane.yml # zizmor: ignore[self-repository]

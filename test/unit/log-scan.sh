@@ -18,11 +18,13 @@ fail() {
 pods='{"items":[{"metadata":{"namespace":"ns","name":"app-abcde-fghij","ownerReferences":[{"kind":"ReplicaSet","name":"app-abcde"}]},
   "status":{"phase":"Running","conditions":[{"type":"Ready","status":"True"}],"containerStatuses":[{"name":"c","restartCount":0}]}}]}'
 events='{"items":[]}'
+nodes='{"items":[{"metadata":{"name":"n1"}}]}'
 log='2026-01-01T00:00:00Z started'
 getter() {
     case "$1" in
         /api/v1/pods) printf '%s' "${pods}" ;;
         /api/v1/events) printf '%s' "${events}" ;;
+        /api/v1/nodes) printf '%s' "${nodes}" ;;
         *) printf '%s\n' "${log}" ;;
     esac
 }
@@ -60,10 +62,44 @@ pods=$(printf '%s' "${pods}" | jq '.items[0].status.containerStatuses[0].restart
 run "a restart" fail
 pods=$(printf '%s' "${pods}" | jq '.items[0].status.containerStatuses[0].restartCount = 0 | .items[0].status.conditions[0].status = "False"')
 run "a pod not ready" fail
+pods=$(printf '%s' "${pods}" | jq '.items[0].spec.nodeName = "n1"')
+run "a pod not ready on a node" fail
+pods=$(printf '%s' "${pods}" | jq '.items[0].spec.nodeName = "gone"')
+run "a pod not ready on a node that is gone" pass
+pods=$(printf '%s' "${pods}" | jq 'del(.items[0].spec)')
 pods=$(printf '%s' "${pods}" | jq '.items[0].status.conditions[0].status = "True"')
 log='2026-01-01T00:00:00Z {"level":"error","ts":1.5,"msg":"Reconciler error","reconcileID":"abc","error":"dial tcp: refused","stacktrace":"x"}'
 run "an alternation in a pattern" pass 'lane.sh | m:* | log: .*(refused|reset) | on purpose'
 run "the error of a controller line, past its fields" fail 'lane.sh | m:* | log: .*dial tcp: reset | on purpose'
 run "the error of a controller line, named" pass 'lane.sh | m:* | log: .*dial tcp: refused | on purpose'
+# A pod of a Job made a moment ago may be Pending, an old one may not.
+log=ok
+now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+pods=$(printf '%s' "${pods}" | jq --arg t "${now}" '.items[0].metadata.ownerReferences = [{"kind":"Job","name":"j"}] | .items[0].metadata.creationTimestamp = $t | .items[0].status.phase = "Pending"')
+run "a Job's pod pending just after its creation" pass
+pods=$(printf '%s' "${pods}" | jq '.items[0].metadata.creationTimestamp = "2020-01-01T00:00:00Z"')
+run "a Job's pod pending for long" fail
+# The mode: warn lists the findings and passes, and an unset switch fails.
+log='2026-01-01T00:00:00Z panic: boom'
+work=$(mktemp -d -p "${base}")
+printf '# none\n' > "${work}/allow"
+(
+    KUBEHENGE_E2E_LOG_ALLOW=${work}/allow KUBEHENGE_E2E_LOG_SCAN=warn GITHUB_STEP_SUMMARY=${work}/summary
+    export KUBEHENGE_E2E_LOG_ALLOW KUBEHENGE_E2E_LOG_SCAN GITHUB_STEP_SUMMARY
+    # shellcheck disable=SC2310
+    scan_cluster m getter
+    # shellcheck disable=SC2310
+    scan_report lane.sh
+) > /dev/null 2>&1 || fail "warn mode failed the lane"
+grep -q 'panic: boom' "${work}/summary" || fail "warn mode left the finding out of the job summary"
+(
+    KUBEHENGE_E2E_LOG_ALLOW=${work}/allow
+    export KUBEHENGE_E2E_LOG_ALLOW
+    unset KUBEHENGE_E2E_LOG_SCAN
+    # shellcheck disable=SC2310
+    scan_cluster m getter
+    # shellcheck disable=SC2310
+    scan_report lane.sh
+) > /dev/null 2>&1 && fail "an unset switch passed a finding"
 printf '%d passed, %d failed\n' "${passes}" "${failures}"
 [ "${failures}" -eq 0 ]
