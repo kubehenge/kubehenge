@@ -27,9 +27,13 @@ on:
 permissions:
   contents: read
 
-# A dispatch is a run someone asked for, so a later one on the same branch never cancels it.
+# A dispatch is a run someone asked for, so a later one on the same branch never cancels it. A
+# draft's run tests nothing, and the push that comes with marking a pull request ready can start it
+# after the ready run, so it has a group of its own.
 concurrency:
-  group: e2e-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  group: >-
+    e2e-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}${{
+    github.event.pull_request.draft && '-draft' || '' }}
   cancel-in-progress: true
 
 jobs:
