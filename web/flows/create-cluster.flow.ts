@@ -15,7 +15,7 @@ const steps = [
 const freshCluster = {
   name: "fresh",
   class: "kubehenge-k3s",
-  version: "v1.37.2+k3s1",
+  version: "v1.37.3+k3s1",
   controlPlaneReplicas: 1,
   workerReplicas: 3,
   variables: {
@@ -98,7 +98,7 @@ test("creates a cluster through each step to the confirmation", async ({ page })
   for (const [label, value] of [
     ["Name", "fresh"],
     ["Distribution", "k3s"],
-    ["Kubernetes version", "v1.37.2+k3s1"],
+    ["Kubernetes version", "v1.37.3+k3s1"],
     ["Workers", "3"],
     ["API address", "10.20.70.61"],
     ["Pod network", "Cilium"],
