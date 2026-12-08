@@ -14,12 +14,15 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/clientcmd"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/yaml"
 )
 
 func adminKubeconfig(namespace, name, server string) *corev1.Secret {
@@ -262,6 +265,34 @@ func TestHeadlampKubeconfigReadsAClustersSecretOnce(t *testing.T) {
 	}
 	if raw, err := os.ReadFile(h.server.Headlamp.Kubeconfig); err != nil || !strings.Contains(string(raw), "https://10.0.0.20:6443") {
 		t.Fatalf("kubeconfig: %v\n%s", err, raw)
+	}
+}
+
+// Headlamp exits at start unless the file's contexts are a list, empty or not.
+func TestHeadlampKubeconfigWithoutAClusterHasAnEmptyContextList(t *testing.T) {
+	t.Parallel()
+	going := cluster("default", "one")
+	going.Finalizers = []string{"kubehenge.dev/test"}
+	going.DeletionTimestamp = &metav1.Time{Time: time.Date(2026, 10, 13, 8, 0, 0, 0, time.UTC)}
+	for name, h := range map[string]*harness{
+		"none":  newHarness(t),
+		"going": newHarness(t, going, adminKubeconfig("default", "one", "https://10.0.0.20:6443")),
+	} {
+		withHeadlamp(t, h)
+		if err := h.server.writeHeadlampKubeconfig(t.Context(), h.kube); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(h.server.Headlamp.Kubeconfig)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cfg map[string]any
+		if err := yaml.Unmarshal(raw, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if contexts, ok := cfg["contexts"].([]any); !ok || len(contexts) != 0 {
+			t.Errorf("%s: contexts = %#v\n%s", name, cfg["contexts"], raw)
+		}
 	}
 }
 

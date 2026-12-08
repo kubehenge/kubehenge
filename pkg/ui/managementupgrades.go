@@ -418,9 +418,9 @@ func (s *Server) dropUpgrader(ctx context.Context, t *pve.Ticket, j *appliance.J
 }
 
 // applyDueManagement starts an automatic apply of the management cluster when it is due: switched
-// on, behind the appliance's release, in the upgrade hour, once a day, never beside another job or
-// an upgrade of the appliance asked for and not yet begun. A run that fails is tried again the next
-// day, not before.
+// on, behind the appliance's release, never beside another job or an upgrade of the appliance asked
+// for and not yet begun. The first for a release starts at once, later ones in the upgrade hour,
+// once a day. A run that fails is tried again the next day, not before.
 func (s *Server) applyDueManagement() {
 	a, up := s.Appliance, s.Upgrades
 	if a == nil || up == nil {
@@ -431,8 +431,16 @@ func (s *Server) applyDueManagement() {
 		return
 	}
 	mu := s.managementUpgrade()
-	if mu == nil || !mu.Behind || up.Spool.Pending() || !up.managementDue(s.applying()) {
+	first := a.Followed() != a.Release
+	due := first && !s.applying() || up.managementDue(s.applying())
+	if mu == nil || !mu.Behind || up.Spool.Pending() || !due {
 		return
+	}
+	if first {
+		if err := a.RecordFollowed(a.Release); err != nil {
+			s.Log.Error("recording the automatic management-cluster upgrade", "error", err)
+			return
+		}
 	}
 	err := a.ApplyUnattended(func(ctx context.Context, kubeconfig []byte) error {
 		if err := s.useKubeconfig(kubeconfig); err != nil {
@@ -443,7 +451,13 @@ func (s *Server) applyDueManagement() {
 	})
 	switch {
 	case jobConflict(err):
-		// Another job took the appliance meanwhile. The next minute looks again.
+		// Another job took the appliance meanwhile, or the appliance's upgrade is still checking. The
+		// next minute looks again.
+		if first {
+			if forgetErr := a.ForgetFollowed(); forgetErr != nil {
+				s.Log.Error("undoing the record of the automatic management-cluster upgrade", "error", forgetErr)
+			}
+		}
 		return
 	case err != nil:
 		s.Log.Error("automatic management-cluster upgrade", "error", err)
