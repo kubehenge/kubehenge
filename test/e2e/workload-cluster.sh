@@ -1707,7 +1707,8 @@ persistent_volume
 
 # set_variable <name> <JSON value>: sets one of the Cluster's topology variables.
 set_variable() {
-    vars=$(kubectl -n "${ns}" get "cluster/${name}" -o json |
+    until_true 120 "cluster/${name} read" read_cluster "${name}"
+    vars=$(printf '%s' "${cluster_json}" |
         jq -c --arg n "$1" --argjson v "$2" '[.spec.topology.variables[] | select(.name != $n)] + [{name: $n, value: $v}]')
     webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=merge -p "{\"spec\":{\"topology\":{\"variables\":${vars}}}}"
 }
