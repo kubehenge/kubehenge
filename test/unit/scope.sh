@@ -266,8 +266,8 @@ expect_all pkg/csiproxy/proxy.go
 expect_all charts/kubehenge/templates/_helpers.tpl
 expect_all charts/kubehenge/templates/controller.yaml
 expect_all charts/kubehenge/templates/autoscaler.yaml
-expect_all charts/kubehenge/Chart.yaml
-expect_all "charts/kubehenge/Chart.yaml${nl}docs/changelog.md"
+expect_lanes charts/kubehenge/Chart.yaml '[]'
+expect_lanes "charts/kubehenge/Chart.yaml${nl}docs/changelog.md" '[]'
 expect_all go.mod
 expect_all Makefile
 expect_all .github/workflows/e2e.yml
