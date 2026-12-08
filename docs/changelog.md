@@ -4,6 +4,18 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-06
+
+### Highlights
+
+- **Shared Headlamp on a new appliance:** it starts before the first cluster exists, instead of restarting every 5 seconds.
+- **CLI on a cluster with CIS hardening:** `cluster addon` and `cluster backup-schedule` work on it again.
+
+### Fixed
+
+- **Shared Headlamp:** it starts on an appliance with no cluster yet. It no longer restarts every 5 seconds until the first cluster exists.
+- **CLI:** `cluster addon` and `cluster backup-schedule` read a cluster that sets a single value or a list, such as CIS hardening or allowed nodes, instead of failing.
+
 ## [0.6.0] - 2026-12-03
 
 ### Highlights
