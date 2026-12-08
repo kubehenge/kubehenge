@@ -163,8 +163,9 @@ jobs:
     # request's or a dispatch's lanes leave the rest to other pull requests' checks.
     strategy:
       fail-fast: false
-      # The nightly run leaves four of its 20 places free, since a lane holds one while a try waits for
-      # its runner. The matrix starts its lanes in the order scope.sh lists them, the longest first.
+      # The nightly run leaves four of its 20 places free, since a lane holds one while a try
+      # waits for its runner. The matrix starts its lanes in the order scope.sh lists them, the
+      # longest first.
       max-parallel: ${{ github.event_name == 'schedule' && 16 || 8 }}
       matrix:
         test: ${{ fromJSON(needs.scope.outputs.tests) }}
