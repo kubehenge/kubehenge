@@ -105,6 +105,12 @@ web: pkg/ui/dist/index.html
 website:
 	cd website && npm ci --no-audit --no-fund && npm run build
 
+# The allow-list matching of a finished e2e run's saved log scans against the current allow-list:
+# make rescan RUN=123456789
+.PHONY: rescan
+rescan:
+	sh test/e2e/ci/rescan.sh $(if $(filter command line,$(origin RUN)),$(RUN),$(error RUN is not set: make rescan RUN=123456789))
+
 # Folds the changelog fragments of docs/changes/ into the release's section of docs/changelog.md:
 # make changelog VERSION=0.4.3
 .PHONY: changelog
@@ -538,7 +544,8 @@ e2e-control-plane-ha:
 e2e-two-nodes:
 	test/e2e/two-nodes.sh
 
-# Settings come from KUBEHENGE_PROXMOX_* and KUBEHENGE_E2E_*; see pkg/templates/e2e_test.go.
+# Settings come from KUBEHENGE_PROXMOX_* and KUBEHENGE_E2E_* (KUBEHENGE_E2E_TEMPLATES_PART picks a part);
+# see pkg/templates/e2e_test.go.
 .PHONY: e2e-templates
 e2e-templates:
 	go test -tags e2e -timeout 3h -count=1 -v -run TestTemplatesEndToEnd ./pkg/templates/
