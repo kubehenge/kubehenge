@@ -75,7 +75,7 @@ run() {
     rm -f "${root}/asked" "${root}/rounds" "${root}/guests.txt" "${root}/guests.txt.trims"
     command=$2
     shift 2
-    env PATH="${bin}:${PATH}" KUBEHENGE_E2E_GUESTS_PROC="${root}/proc" "$@" \
+    env PATH="${bin}:${PATH}" KUBEHENGE_E2E_GUESTS_PROC="${root}/proc" KUBEHENGE_E2E_BALLOON_FILE="${root}/no-balloons" "$@" \
         sh "${guests}" "${command}" "${root}/guests.txt" > /dev/null 2>&1 || true
 }
 # Sets asks to the number of asks, first_ask to the first and trims to what was noted.
@@ -106,6 +106,14 @@ same "only the guest that dropped it is noted, with the MiB available" "00:01:00
 run 4096 trim
 read_back
 same "with memory to spare, no guest is asked" 0 "${asks}"
+
+printf 'cp 1536\n' > "${root}/balloons"
+run 3000 trim KUBEHENGE_E2E_BALLOON_FILE="${root}/balloons"
+read_back
+same "guests with balloons are asked from 4 GiB" 2 "${asks}"
+run 3000 trim
+read_back
+same "guests without balloons are not asked at 3 GiB" 0 "${asks}"
 
 run 1500 trim KUBEHENGE_E2E_TRIM_BELOW=0
 read_back

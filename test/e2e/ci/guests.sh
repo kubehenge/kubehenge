@@ -100,8 +100,10 @@ sample() {
 # A guest keeps all the memory it was given resident, mostly page cache of what it read once, so
 # the machine swaps guest memory out while the guests hold little they need. A guest dropping its
 # page cache frees only clean pages no process maps, and free page reporting hands them back:
-# 2 GiB of one guest's within 20 s on Proxmox VE. 0 turns it off.
-trim_below=${KUBEHENGE_E2E_TRIM_BELOW:-2048}
+# 2 GiB of one guest's within 20 s on Proxmox VE. 0 turns it off. Where the guests have balloons
+# (the tests in balloon_tests) memory drops by over 1 GiB in a minute while they boot or roll, so
+# the line is 4 GiB there.
+trim_below=${KUBEHENGE_E2E_TRIM_BELOW:-}
 # Seconds before the same guest is asked again, as its page cache fills again from what it reads.
 trim_every=120
 
@@ -110,9 +112,16 @@ trim_every=120
 # had available. A guest whose agent runs no commands, such as Talos's or one still booting, is
 # asked again in trim_every seconds.
 trim() {
-    [ "${trim_below}" -gt 0 ] || return 0
+    below=${trim_below}
+    if [ -z "${below}" ]; then
+        below=2048
+        if [ -s "${KUBEHENGE_E2E_BALLOON_FILE:-${RUNNER_TEMP:-/tmp}/balloon.txt}" ]; then
+            below=4096
+        fi
+    fi
+    [ "${below}" -gt 0 ] || return 0
     available=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' "${proc}/meminfo")
-    [ "${available}" -lt "${trim_below}" ] || return 0
+    [ "${available}" -lt "${below}" ] || return 0
     now=$(date +%s)
     for pid in $(pgrep -x kvm || true); do
         vmid=$(qemu_arg "${pid}" -id 2> /dev/null)
