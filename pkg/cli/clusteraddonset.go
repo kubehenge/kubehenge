@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -23,14 +22,19 @@ func (o *clusterOptions) variableOf(ctx context.Context, path, name string) (map
 	if err != nil {
 		return nil, err
 	}
+	// Some variables are plain values, such as cis, so only the one asked for is read as an object.
 	var view struct {
-		Variables map[string]map[string]any `json:"variables"`
+		Variables map[string]json.RawMessage `json:"variables"`
 	}
 	if err = json.Unmarshal(body, &view); err != nil {
 		return nil, fmt.Errorf("reading the cluster: %w", err)
 	}
 	held := map[string]any{}
-	maps.Copy(held, view.Variables[name])
+	if raw, ok := view.Variables[name]; ok {
+		if err = json.Unmarshal(raw, &held); err != nil {
+			return nil, fmt.Errorf("reading the cluster's %s: %w", name, err)
+		}
+	}
 	return held, nil
 }
 

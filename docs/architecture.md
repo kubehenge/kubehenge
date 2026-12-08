@@ -1428,7 +1428,9 @@ With automatic upgrades of the management cluster on, the appliance keeps the pa
 
 Both are in a file only the interface's user and root can read. They are sealed with a key on a volume of the container that Proxmox VE's backups leave out, so no backup holds what opens them.
 
-The interface then applies the saved settings in Kubehenge's upgrade hour, at most once a day. It does so once the appliance runs a newer release than the last apply did.
+The interface then applies the saved settings at once when the appliance runs a newer release than the last apply did, never waiting for Kubehenge's upgrade hour. A run that fails is tried again in the upgrade hour of a later day, at most once a day.
+
+With automatic upgrades off, the next request of a signed-in user who may apply the management cluster starts that upgrade with the user's session, once per release. A refusal or a failure leaves the Upgrade button, and the upgrade is not started again on its own. It waits while the appliance's own upgrade still runs its final checks.
 
 Switching it off, or removing the management cluster, deletes the file, then the user.
 

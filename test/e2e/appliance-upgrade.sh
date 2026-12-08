@@ -175,7 +175,8 @@ awk '{print $2}' "${work}/vms-before" > "${work}/management-ids"
 
 step "a ${cluster_name} cluster of the published release's template, built through its interface"
 # The user's steps: a template of the line, then a cluster of it. The upgrade changes the template
-# tags of a line, and this cluster must still be able to grow after it.
+# tags of a line, and this cluster must still be able to grow after it. An RKE2 build runs offline and
+# takes no network.
 body=$(jq -n --arg n "${KUBEHENGE_E2E_NODE}" --arg s "${KUBEHENGE_E2E_STORAGE:-local}" \
     '{distribution: "rke2", node: $n, storage: $s, importStorage: $s, cpuType: "host"}')
 expect 202 "building the RKE2 template" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/templates" "${body}"

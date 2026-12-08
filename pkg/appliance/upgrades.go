@@ -35,6 +35,26 @@ type Applied struct {
 
 func (a *Appliance) appliedPath() string { return filepath.Join(a.workdir(), "applied.json") }
 
+func (a *Appliance) followedPath() string { return filepath.Join(a.workdir(), "followed") }
+
+// Followed is the release whose upgrade of the management cluster was started on its own, or tried,
+// "" before any. It is recorded before the start, so that no failure or restart tries it twice.
+func (a *Appliance) Followed() string {
+	raw, _ := os.ReadFile(a.followedPath())
+	return strings.TrimSpace(string(raw))
+}
+
+// RecordFollowed records the release an upgrade of the management cluster is being started for.
+func (a *Appliance) RecordFollowed(release string) error {
+	if err := os.MkdirAll(a.workdir(), privateDir); err != nil {
+		return fmt.Errorf("recording the automatic start: %w", err)
+	}
+	return writeFileAtomic(a.followedPath(), []byte(release))
+}
+
+// ForgetFollowed undoes RecordFollowed for a start that was refused before anything began.
+func (a *Appliance) ForgetFollowed() error { return removeFile(a.followedPath()) }
+
 // LastApplied returns what the last successful apply ran, or nil before any.
 func (a *Appliance) LastApplied() *Applied {
 	raw, err := os.ReadFile(a.appliedPath())

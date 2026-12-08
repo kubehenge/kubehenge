@@ -13,7 +13,8 @@
 // Talos is baked for the newest pinned release of each minor version, and kubeadm, whose template
 // carries the most, on every node OS available. One whose CPU level no node of the host reaches
 // is skipped, and the test says so. RKE2's and k3s's templates are made and booted by the
-// workload cluster tests.
+// workload cluster tests. KUBEHENGE_E2E_TEMPLATES_PART runs one part, for CI's lanes: talos, os-a or
+// os-b, the first or second half of the node OSes. Unset, it runs all.
 
 package templates
 
@@ -83,6 +84,17 @@ func TestTemplatesEndToEnd(t *testing.T) {
 	talos := NewestOfEachMinor(slices.Collect(maps.Keys(TalosPinsForE2E)))
 	if len(talos) == 0 {
 		t.Fatal("TalosPinsForE2E holds no pins")
+	}
+	switch part := os.Getenv("KUBEHENGE_E2E_TEMPLATES_PART"); part {
+	case "":
+	case "talos":
+		nodeOSes = nil
+	case "os-a":
+		talos, nodeOSes = nil, nodeOSes[:(len(nodeOSes)+1)/2]
+	case "os-b":
+		talos, nodeOSes = nil, nodeOSes[(len(nodeOSes)+1)/2:]
+	default:
+		t.Fatalf("KUBEHENGE_E2E_TEMPLATES_PART %q is none of talos, os-a and os-b", part)
 	}
 	requests := make([]Request, 0, len(talos)+len(nodeOSes))
 	for _, release := range talos {
