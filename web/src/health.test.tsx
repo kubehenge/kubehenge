@@ -1,4 +1,4 @@
-import { act, render, screen, within, type BoundFunctions, type queries } from "@testing-library/react";
+import { act, render, screen, waitFor, within, type BoundFunctions, type queries } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -467,8 +467,8 @@ describe("health page", () => {
 
     fakeServer({ [healthPath]: { body: { ...degraded, verdict: "healthy", attention: [] } } });
     render(<HealthView cluster={cluster} headlamp={undefined} />);
-    await screen.findByRole("list", { name: "At a glance" });
-    expect(screen.queryByText("Proxmox VE node not reachable")).not.toBeInTheDocument();
+    // The page first shows the cached answer, so the fault drops only once the new one arrives.
+    await waitFor(() => expect(screen.queryByText("Proxmox VE node not reachable")).not.toBeInTheDocument());
     expect(standing(cluster, fleet("healthy", []))).toMatchObject({ group: "healthy", verdict: "Available" });
   });
 

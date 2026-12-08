@@ -460,6 +460,7 @@ template:
         {{- include "kubehenge.imagePullFile" "/var/lib/rancher/k3s" | nindent 8 }}
         {{- include "kubehenge.clockFile" . | nindent 8 }}
         {{- include "kubehenge.removedServerFile" (dict "distribution" "k3s") | nindent 8 }}
+        {{- include "kubehenge.forceConflictsFile" (dict "dir" "/var/lib/rancher/k3s" "chart" "gateway-api-crd") | nindent 8 }}
         {{- include "kubehenge.auditPolicyFile" (dict "root" . "path" "/etc/rancher/k3s/audit-policy.yaml") | nindent 8 }}
         # The k3s provider has no setting for secrets encryption; k3s keeps the key in its
         # datastore, so every server holds the same one. The API server's arguments are here, in
