@@ -432,7 +432,7 @@ The guests' vCPUs outnumber the runner's CPUs and compete for them. The manageme
 
 Under pressure the machine keeps its page cache rather than the guests' memory (`vm.swappiness=10`) and starts reclaiming earlier (`vm.watermark_scale_factor=200`). Cloning a template then evicts cached disk blocks instead of a running control plane.
 
-While the machine has under 2 GiB available (4 GiB for the tests with balloons), the recorder asks each guest through its agent to drop its page cache (`KUBEHENGE_E2E_TRIM_BELOW`, 0 turns it off). It asks each guest at most every 2 minutes, and free page reporting hands the freed memory back. Talos guests run no commands, so they keep theirs. "The guests' load" lists each guest that dropped its cache.
+While the machine has under 2 GiB available, the recorder asks each guest through its agent to drop its page cache (`KUBEHENGE_E2E_TRIM_BELOW`, 0 turns it off). It asks each guest at most every 2 minutes, and free page reporting hands the freed memory back. Talos guests run no commands, so they keep theirs. "The guests' load" lists each guest that dropped its cache.
 
 #### Balloon minimums
 
