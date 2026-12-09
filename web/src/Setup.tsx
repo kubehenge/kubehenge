@@ -3656,7 +3656,9 @@ function withDefaults(
     if (fixed !== undefined || touched.has("bootstrapDatastore") || value !== "local") {
       return value;
     }
-    const shared = onEveryNode("iso").filter((name) => all.some((s) => s.storage === name && s.shared));
+    const shared = onEveryNode("iso").filter((name) =>
+      reached.every((n) => all.some((s) => s.node === n && s.storage === name && s.shared && s.active)),
+    );
     return (shared.length === 1 ? shared[0] : isoOnly(all, onEveryNode("iso"))) ?? value;
   };
   const offers = {
