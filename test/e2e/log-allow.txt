@@ -49,6 +49,7 @@ workload-cluster | *:*/pod/* | event: FailedScheduling: (.* nodes are available:
 * | management:capi-operator-system/cluster-api-operator/manager | log: .*(Operation cannot be fulfilled|the object has been modified|failed to patch .* not found|not found, failed to patch|is invalid: metadata\.finalizers) | an optimistic-lock conflict, or an object deleted while it is patched, which the controller retries
 * | management:proxmox-infrastructure-system/*/manager | log: .*(cannot (find|delete) vm with id [0-9]+: .*not authorized to access endpoint|unable to find (vm|VM) with ID|VM [0-9]+ is running - destroy failed|error waiting for agent|unable to wait for agent exec: the operation has timed out) | Proxmox VE answers not authorised for a VM that is gone, and a new VM has no agent yet or answers it late
 * | management:capi-system/capi-controller-manager/manager | log: .*(ClusterClass is not successfully reconciled|Could not find external object|error creating watch|error reading the ClusterClass|failed to reconcile ExtensionConfig|failed calling webhook|Unable to retrieve Node status) | Cluster API reads a ClusterClass or its extension before the objects and webhooks it names are ready
+* | management:capi-system/capi-controller-manager/manager | log: .*"Failed to fetch Cluster for MachineHealthCheck" err="failed to get Cluster .*not found | the lane deletes its Cluster while the machine health check is still queued, and the check finds it gone
 * | management:kubehenge-system/kubehenge-controller/controller | log: .*("announcing the extension's hooks"|"logger":"(placer|volume-reclaimer|etcd-latency-watch|events)") | the extension is announced before Cluster API's webhook is up, and the volume and etcd readers meet an API that is away
 * | management:cert-manager/cert-manager-cainjector/* | log: .*unable to fetch associated (secret|certificate) | the CA injector reads a webhook certificate's Secret before cert-manager issues it
 * | management:cert-manager/cert-manager/* | log: .*re-queuing item due to error processing.*not found | cert-manager reads an issued Secret before it is written
@@ -88,7 +89,7 @@ workload-cluster | *:*/pod/* | event: FailedScheduling: (.* nodes are available:
 * | workload:kube-system/proxmox-cloud-controller/* | log: .*(resolveInstanceTopology|InstanceMetadata) | the cloud controller sees a node before its VM is labelled
 # metrics-server logs the HTTP status in American spelling.
 # spellchecker:disable-next-line
-* | workload:kube-system/metrics-server/metrics-server | log: .*"Timeout or abort while handling".*URI="/readyz" | a readiness request is aborted while the node or its API server is busy or rolls on purpose
+* | workload:kube-system/*metrics-server/metrics-server | log: .*"Timeout or abort while handling".*URI="/readyz" | a readiness request is aborted while the node or its API server is busy or rolls on purpose
 * | workload:kube-system/*metrics-server/metrics-server | log: .*(Unauthori.ed|Post-timeout activity) | metrics-server scrapes a node whose kubelet certificate is not yet trusted
 * | workload:kube-system/rke2-snapshot-controller/* | log: .*Stopped leading | the controller steps down while the node reboots
 * | management:*/machine/* | event: (FailedDrainNode|FailedDeleteNode|FailedWaitForVolumeDetach): .*(failed to get Pods for eviction|failed to list VolumeAttachments|Delete ".*/nodes/|connection refused|no route to host|i/o timeout|context deadline) | the node is drained, detached or deleted while its cluster's API is gone or slow
@@ -113,6 +114,7 @@ workload-cluster | *:*/pod/* | event: FailedScheduling: (.* nodes are available:
 appliance | management:*/*/* | restart: restarted, last exit Error [12] | the lane deletes the management VM and makes it again, and its controllers start before the API server answers
 appliance | management:*/pod/* | event: FailedScheduling: .* nodes are available: .*untolerated taint | the lane's VM rebuild and etcd restore leave the node not Ready for a moment
 * | management:kube-system/*csi-plugin-controller/csi-provisioner | log: .*update CSIStorageCapacity.*the object has been modified | the provisioner retries a capacity update that met a newer copy
+* | management:kube-system/*csi-plugin-controller/* | log: .*("GetCapacity: failed to get storage status"|"GRPC error").*context canceled | the provisioner cancels its capacity request while the management API server answers late
 
 # Found in the nightly and batch runs of 2026-12-01 and 2026-12-02.
 * | management:kube-system/proxmox-csi-proxmox-csi-plugin-node/* | restart: restarted, last exit Error (1|255) | the plugin exits until the appliance sets the node's zone label after the first apply, and its registrar waits for the plugin's socket
