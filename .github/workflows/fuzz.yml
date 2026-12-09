@@ -10,8 +10,9 @@ name: fuzz
 # package's testdata/fuzz, where it stays a seed.
 on:
   # Every pull request that changes Go code, whatever it targets, so that one stacked on another is
-  # checked too.
+  # checked too, once it is ready for review.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - '**.go'
       - go.mod
@@ -39,6 +40,7 @@ jobs:
   # Every fuzz test in the repository, so that a new one is fuzzed without a line here.
   targets:
     name: targets
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:

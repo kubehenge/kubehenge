@@ -3,6 +3,7 @@ name: ci
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   # renovate.yml starts it on Renovate's branch after it pushes there with GITHUB_TOKEN, whose
@@ -23,8 +24,8 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# A draft pull request runs only these fast checks on every push, and e2e.yml waits for it to be
-# ready for review.
+# A draft pull request runs none of these: they start when it is marked ready for review, so drafts
+# leave the runners to the pull requests that can merge.
 jobs:
   # Lint, unit and integration tiers: Go, the frontend, the OpenTofu module against mocked
   # providers, the Helm charts, the shell scripts, and the chart and controllers against a real API
@@ -34,6 +35,7 @@ jobs:
   # cache, and a pull request's runs always start cold.
   checks:
     name: ${{ matrix.name }}
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
@@ -126,7 +128,7 @@ jobs:
   # The one check the ruleset requires, passing only when every tier passed.
   test:
     name: Test
-    if: always()
+    if: ${{ always() && !github.event.pull_request.draft }}
     needs: checks
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -139,7 +141,7 @@ jobs:
   # .github/dependency-review-config.yml.
   dependencies:
     name: Dependencies
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
