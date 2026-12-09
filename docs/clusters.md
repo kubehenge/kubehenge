@@ -1492,7 +1492,7 @@ Kubehenge keeps a worker on every node that holds the cluster's bound volumes. I
 - **Replacements:** in an upgrade, a node image refresh or a health-check repair, a new worker goes to a node whose volumes would be left without a worker. That is usually its predecessor's node.
 - **More workers:** when a pool grows, new workers go to the nodes with volumes and no worker first.
 - **A node that goes offline** before such a worker's VM is made loses the worker to another node.
-- **No workers:** a cluster that asks for no workers runs its pods on its control planes, which count instead.
+- **No workers:** a cluster that asks for no workers runs its pods on its control planes, which count instead, and a new control plane goes to a node with volumes first.
 - **Shared storage** has no such limit.
 
 When a volume's node has no worker, the cluster's `VolumesWithoutWorker` condition names the volumes and the fix. `kubectl describe cluster` shows it.

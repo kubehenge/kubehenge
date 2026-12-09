@@ -826,3 +826,57 @@ func TestPlacerSaysNothingOfAClusterDeletedDuringItsRead(t *testing.T) {
 		t.Errorf("logged %v", errs)
 	}
 }
+
+// noWorkerCluster is placedCluster without workers.
+func noWorkerCluster(t *testing.T, volumeNodes string) *clusterv1.Cluster {
+	t.Helper()
+	web := placedCluster(t, volumeNodes)
+	web.Spec.Topology.Workers.MachineDeployments = nil
+	return web
+}
+
+func newControlPlane(name string) *unstructured.Unstructured {
+	pm := controlPlaneVM(name, "")
+	unstructured.RemoveNestedField(pm.Object, "status")
+	pm.Object["spec"] = map[string]any{"sourceNode": "pve1", "templateID": int64(100)}
+	return pm
+}
+
+// In a cluster without workers a control plane's successor goes to a node with volumes and no
+// control plane, the old machine out of date, and a cluster with workers is left alone.
+func TestWorkerPlacementSendsAControlPlaneSuccessorToItsVolumes(t *testing.T) {
+	t.Parallel()
+	outdated := testCondition(clusterv1.MachineUpToDateCondition, metav1.ConditionFalse)
+	old := controlPlaneVM("web-cp-old", "pve2")
+	other := controlPlaneVM("web-cp-b", "pve1")
+	objs := []client.Object{old, machineOf(old, outdated), other}
+	if got := placeWorker(t, noWorkerCluster(t, "pve2,pve1"), newControlPlane("web-cp-new"), objs...); !slices.Equal(got, []string{"pve2"}) {
+		t.Errorf("the successor is kept to %v, want pve2, which holds the most volumes", got)
+	}
+	// Volumes on two nodes, a control plane on each: nothing is left to cover.
+	both := []client.Object{controlPlaneVM("web-cp-a", "pve1"), old}
+	if got := placeWorker(t, noWorkerCluster(t, "pve2,pve1"), newControlPlane("web-cp-new"), both...); got != nil {
+		t.Errorf("with every volume node covered the successor is kept to %v", got)
+	}
+	if got := placeWorker(t, placedCluster(t, "pve2"), newControlPlane("web-cp-new"), objs...); got != nil {
+		t.Errorf("a cluster with workers kept a control plane to %v", got)
+	}
+}
+
+// A node that holds a volume but is down takes no pin, so the roll goes on, and the condition says why.
+func TestControlPlaneRollGoesOnWhereTheVolumeNodeIsDown(t *testing.T) {
+	t.Parallel()
+	web := noWorkerCluster(t, "pve2")
+	web.Annotations[OnlineNodesAnnotation] = "pve1,pve3"
+	if got := placeWorker(t, web, newControlPlane("web-cp-new"), controlPlaneVM("web-cp-a", "pve1")); got != nil {
+		t.Errorf("the successor is kept to %v, a node that is down", got)
+	}
+	web = volumeCluster(t)
+	web.Spec.Topology.Workers.MachineDeployments = nil
+	p, c, _ := volumePlacer(t, []client.Object{web}, StorageSite{}, &fakeNodes{online: []string{"pve1", "pve3"}},
+		[]client.Object{localVolume("data-0", "pve2", "local-lvm")}, controlPlaneVM("web-cp-a", "pve1"))
+	placeRound(t, p)
+	if cond := volumesCondition(t, c); cond == nil || cond.Reason != reasonNodeOffline {
+		t.Errorf("the condition is %+v, want %s", cond, reasonNodeOffline)
+	}
+}
