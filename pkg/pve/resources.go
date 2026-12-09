@@ -43,6 +43,9 @@ type Storage struct {
 	Active bool `json:"active"`
 	// Type is the storage plugin, such as lvm, lvmthin, zfspool, rbd, dir or nfs.
 	Type string `json:"type,omitempty"`
+	// Backing is the LVM volume group or ZFS pool the storage sits on. Empty for other types, and
+	// where the user may not read the storage configuration.
+	Backing string `json:"backing,omitempty"`
 	// Sparse tells whether a ZFS pool allocates a disk's space on write. Nil where Proxmox VE did not
 	// say, which the user's privileges can cause.
 	Sparse *bool `json:"sparse,omitempty"`
@@ -311,6 +314,8 @@ type StorageResource struct {
 // cluster's resources leave out.
 type StorageConfig struct {
 	Storage       string `json:"storage"`
+	VGName        string `json:"vgname"`
+	Pool          string `json:"pool"`
 	Sparse        any    `json:"sparse"`
 	Preallocation string `json:"preallocation"`
 }
@@ -342,6 +347,12 @@ func StoragesOf(res []StorageResource, configs []StorageConfig) []Storage {
 		s := Storage{Storage: r.Storage, Node: r.Node, Shared: r.Shared != 0, Content: strings.Split(r.Content, ","), Type: r.Type}
 		if c, ok := byName[r.Storage]; ok {
 			s.Preallocation = c.Preallocation
+			switch r.Type {
+			case "lvm", "lvmthin":
+				s.Backing = c.VGName
+			case "zfspool":
+				s.Backing, _, _ = strings.Cut(c.Pool, "/")
+			}
 			if isZFS(r.Type) {
 				sparse := c.sparse()
 				s.Sparse = &sparse

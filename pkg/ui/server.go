@@ -84,6 +84,7 @@ type Resources interface {
 	NodeAddresses(ctx context.Context, t *pve.Ticket) (map[string]string, error)
 	NodeAffinityRules(ctx context.Context, t *pve.Ticket) ([]pve.HARule, error)
 	Network(ctx context.Context, t *pve.Ticket, bridge string) (pve.Network, error)
+	OnHDD(ctx context.Context, t *pve.Ticket, node string, st pve.Storage) bool
 }
 
 // Firewalls are the Proxmox VE firewalls a signed-in user may read.

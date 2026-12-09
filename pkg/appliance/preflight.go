@@ -39,6 +39,9 @@ type Inventory struct {
 	Networks map[string]pve.Network
 	// Pools, Roles, Users and Groups are the IDs that exist.
 	Pools, Roles, Users, Groups map[string]bool
+	// HDDOnly are the storages, by node, whose physical disks are all hard disks. A storage whose
+	// disks could not be read or are not all known is missing.
+	HDDOnly map[string]map[string]bool
 	// NodeAddresses are the Proxmox VE nodes' own addresses, by node.
 	NodeAddresses map[string][]netip.Addr
 	// Answering are the addresses a host answers on by ping or TCP.
@@ -145,6 +148,7 @@ func (s *Settings) Preflight(inv *Inventory, owned bool) Findings { //nolint:rev
 	s.checkISOStorageShared(inv, &f)
 	s.warnPlacement(inv, &f)
 	warnBackupsShareHost(s, inv, &f)
+	s.warnHDD(inv, &f)
 	s.warnRanges(inv, &f)
 	// One storage holds several of the three choices, and each says the same of it.
 	f.Errors, f.Warnings = uniqueLines(f.Errors), uniqueLines(f.Warnings)
@@ -299,6 +303,21 @@ func warnBackupsShareHost(s *Settings, inv *Inventory, f *Findings) {
 	}
 	if len(inv.Nodes) < 2 || !slices.ContainsFunc(inv.Storages, func(x pve.Storage) bool { return x.Storage == s.VMDatastore && x.Shared }) {
 		f.Warnings = append(f.Warnings, SameHostWarning)
+	}
+}
+
+// warnHDD warns when the management VMs' datastore sits on hard disks alone on a node that carries
+// one, since etcd times out there.
+func (s *Settings) warnHDD(inv *Inventory, f *Findings) {
+	var nodes []string
+	carrying := s.vmsOn()
+	for _, n := range s.Nodes {
+		if carrying[n] > 0 && inv.HDDOnly[n][s.VMDatastore] {
+			nodes = append(nodes, n)
+		}
+	}
+	if len(nodes) > 0 {
+		f.Warnings = append(f.Warnings, fmt.Sprintf("Datastore %s sits on hard disks on %s. etcd needs SSD or NVMe, so installs may time out. Choose an SSD-backed datastore.", s.VMDatastore, strings.Join(nodes, ", ")))
 	}
 }
 
