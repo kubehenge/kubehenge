@@ -871,6 +871,28 @@ describe("setup", () => {
     expect(screen.getByLabelText("Talos image")).toHaveValue("local");
   });
 
+  it("starts the cloud-init images on the one shared storage that holds ISOs", async () => {
+    fakeServer({
+      ...administrator,
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+      "GET /api/proxmox/nodes": { body: [{ node: "pve1", online: true }] },
+      "GET /api/proxmox/storages": {
+        body: [
+          pveStorage("local", ["iso", "import", "images"]),
+          pveStorage("kubehenge-iso", ["iso"]),
+          { ...pveStorage("nas", ["iso", "images"]), shared: true },
+        ],
+      },
+      "GET /api/proxmox/nodes/pve1/bridges": {
+        body: [{ bridge: "lan0", node: "pve1", vlanAware: true, usable: true }],
+      },
+      "GET /api/proxmox/nodes/pve1/dns": { body: { servers: [], search: "" } },
+    });
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByLabelText("Cloud-init images")).toHaveValue("nas"));
+  });
+
   it("preselects up to three Proxmox VE nodes that answer", async () => {
     const others = ["pve2", "pve3", "pve4"];
     const routes: Record<string, Route> = {
