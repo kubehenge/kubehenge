@@ -746,8 +746,8 @@ jobs:
           LAST: ${{ inputs.last }}
           FAILED: ${{ steps.failed.outputs.test }}
         # A test that failed on a runner the guard saw starved of memory says nothing of the
-        # product, so the next try runs it again, as after a lost runner. The failed try stays a failed job
-        # with its own log, so every failure can still be root-caused.
+        # product, so the next try runs it again, as after a lost runner. The failed try stays a
+        # failed job with its own log, so every failure can still be root-caused.
         run: |
           if [ "$LAST" != true ] && [ -n "$FAILED" ] &&
             why=$(test/e2e/ci/guard.sh starved "$RUNNER_TEMP/guard.txt"); then
