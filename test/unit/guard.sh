@@ -151,6 +151,8 @@ holds "swap-ins counted from the watch's start, in MiB" "swapped_in=10" "${last}
 truth "no test, nothing ended" [ ! -e "${record}.fail" ]
 
 peaks=$(sh "${guard}" peaks "${record}")
+printf '%s\n' '12:00:00 available=900 swap_free=0 ksm_saved=40' '12:00:05 available=800 swap_free=0 ksm_saved=300' > "${root}/ksm"
+holds "the peaks give the most memory KSM saved" "most memory saved by KSM: 300 MiB at 12:00:05" "$(sh "${guard}" peaks "${root}/ksm")"
 holds "the peaks give the least room" "least memory and swap left: 500 MiB (100 available, 400 of swap)" "${peaks}"
 holds "and the least memory alone, beside the floor without swap" "least memory available: 100 MiB at " "${peaks}"
 holds "and the least page cache" "least page cache: 1000 MiB at " "${peaks}"

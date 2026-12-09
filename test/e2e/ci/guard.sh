@@ -6,6 +6,9 @@
 #       the runner's own processes, its agent's ancestors and the services its connection needs, out
 #       of the OOM killer's choice, and its agent's memory out of reclaim, so that pressure ends a
 #       guest, which the test reports, and never the runner
+#   test/e2e/ci/guard.sh ksm
+#       starts the kernel's page merging at once rather than at 80 % memory use, so that the guests'
+#       identical pages are held once
 #   test/e2e/ci/guard.sh watch <pid file> <record> [<vmstat record>] [<path>...]
 #       every KUBEHENGE_E2E_GUARD_INTERVAL seconds (5) until stopped: the machine's memory, page
 #       cache, swap and pressure, what of the swap zswap holds in memory and the free space of each
@@ -44,6 +47,7 @@ interval=${KUBEHENGE_E2E_GUARD_INTERVAL:-5}
 report_every=${KUBEHENGE_E2E_GUARD_REPORT:-60}
 # Seconds the management node has to answer each read.
 talos_timeout=4
+ksm=${KUBEHENGE_E2E_GUARD_KSM:-/sys/kernel/mm/ksm}
 management_record=''
 
 # MiB of memory and swap together. Below it the kernel is about to choose a process to end, and
@@ -87,6 +91,8 @@ sample() {
         /^Zswap:/ { p = $2 } /^Zswapped:/ { z = $2; zswap = 1 }
         END { printf "available=%d cache=%d swap_free=%d", a / 1024, (c - m) / 1024, s / 1024
             if (zswap) printf " zswapped=%d zswap_pool=%d", z / 1024, p / 1024 }' "${proc}/meminfo")"
+    # Pages of 4 KiB that guests share through KSM, in MiB saved.
+    [ ! -r "${ksm}/pages_sharing" ] || line="${line} ksm_saved=$(($(cat "${ksm}/pages_sharing") / 256))"
     for kind in memory io cpu; do
         [ -r "${proc}/pressure/${kind}" ] || continue
         line="${line} $(awk -v kind="${kind}" '{ for (i = 2; i <= NF; i++) {
@@ -357,6 +363,7 @@ peaks() {
             kills = v["oom_kills"] + 0
             swapped = v["swapped_in"] + 0
             if (("zswapped" in v) && (zswappedat == "" || v["zswapped"] + 0 > zswapped)) { zswapped = v["zswapped"] + 0; pool = v["zswap_pool"] + 0; zswappedat = $1 }
+            if (("ksm_saved" in v) && (ksmat == "" || v["ksm_saved"] + 0 > ksmsaved)) { ksmsaved = v["ksm_saved"] + 0; ksmat = $1 }
             if (("mgmt_used" in v) && (mgmtusedat == "" || v["mgmt_used"] + 0 > mgmtused)) { mgmtused = v["mgmt_used"] + 0; mgmtusedat = $1 }
             if (("mgmt_available" in v) && (mgmtlowat == "" || v["mgmt_available"] + 0 < mgmtlow)) { mgmtlow = v["mgmt_available"] + 0; mgmtlowat = $1 }
             n++
@@ -368,6 +375,7 @@ peaks() {
             if (cacheat != "") printf "least page cache: %d MiB at %s\n", lowcache, cacheat
             printf "read back from swap: %d MiB\n", swapped
             if (zswappedat != "") printf "most swap held in memory by zswap: %d MiB, compressed to %d MiB, at %s\n", zswapped, pool, zswappedat
+            if (ksmat != "") printf "most memory saved by KSM: %d MiB at %s\n", ksmsaved, ksmat
             for (k in most) {
                 name = k; where = ""
                 if (name ~ /^mgmt_/) { name = substr(name, 6); where = " on the management node" }
@@ -382,6 +390,18 @@ peaks() {
         NR == 1 { first = $1 }' "$1"
     short "$1"
     strained "$1"
+}
+
+# ksmtuned (Proxmox VE's) merges only above 80 % memory use: with a threshold of all memory it merges
+# from the start. Without it the kernel's own merging is started.
+start_ksm() {
+    if [ -f /etc/ksmtuned.conf ]; then
+        sudo sed -i '/^KSM_THRES_COEF=/d' /etc/ksmtuned.conf
+        echo 'KSM_THRES_COEF=100' | sudo tee -a /etc/ksmtuned.conf > /dev/null
+        sudo systemctl restart ksmtuned 2> /dev/null || true
+    fi
+    echo 1 | sudo tee "${ksm}/run" > /dev/null 2>&1 || echo "page merging could not be started"
+    grep -H . "${ksm}"/run "${ksm}"/pages_to_scan "${ksm}"/sleep_millisecs 2> /dev/null || true
 }
 
 protect() {
@@ -423,11 +443,12 @@ protect() {
     done
 }
 
-usage="usage: $0 protect | watch <pid file> <record> [<vmstat record>] [<path>...] | run <pid file> <record> <command>... | peaks <record> | crossed <sample> | short <record> | strained <record>"
+usage="usage: $0 protect | ksm | watch <pid file> <record> [<vmstat record>] [<path>...] | run <pid file> <record> <command>... | peaks <record> | crossed <sample> | short <record> | strained <record>"
 command=${1:-}
 [ "$#" -eq 0 ] || shift
 case ${command} in
     protect) protect ;;
+    ksm) start_ksm ;;
     watch)
         [ "$#" -ge 2 ] || {
             echo "${usage}" >&2
