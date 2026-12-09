@@ -34,6 +34,7 @@
   /* A form reads down one column this wide, however wide the page: no control runs on for a
      whole screen. */
   --form-width: 820px;
+  --wide-form-width: 1240px;
 
   /* One content width for every page: the page is centred in what the rail leaves and grows with
      the window up to this, so tables keep their cells on one line. Forms keep --form-width. */
@@ -559,6 +560,10 @@ output.notice {
 }
 
 /* The account controls sit in the bar. Only on narrow screens are they a popover. */
+.topbar a {
+  white-space: nowrap;
+}
+
 .account {
   position: static;
   inset: auto;
@@ -4029,7 +4034,7 @@ form.box > *,
    box of fields or a row of buttons takes the whole width. */
 @media (width >= 1600px) {
   :root {
-    --form-width: 1240px;
+    --form-width: var(--wide-form-width);
   }
 
   /* The wizard runs to the right edge the other pages' content does. */
@@ -4070,6 +4075,12 @@ form.box > *,
   .group > :not(.field, legend) {
     column-span: all;
   }
+}
+
+/* An Administration page is as wide as a wide form: its border, banners and boxes share one width. */
+.page:has(> nav[aria-label="Administration pages"]) {
+  max-inline-size: var(--wide-form-width);
+  margin-inline: auto;
 }
 
 /* A notification target's last sending, inside its box. */
@@ -5069,6 +5080,11 @@ div.check-row > .check + .info-toggle + .info-text {
   margin-inline-start: 4px;
 }
 
+/* The templates' actions column sizes to its longest reason, which stays on one line. */
+.grid.templates .row-action > .action-reason {
+  white-space: nowrap;
+}
+
 /* A figure that is not current says so beside the state it qualifies. */
 .stale-mark {
   margin-inline-start: 8px;
@@ -5389,7 +5405,7 @@ button.side-link[aria-current="true"]:hover:not(:disabled) {
 
 /* The create wizard: a numbered rail of steps beside one column of headed groups. */
 .panel:has(> .wizard.create) {
-  max-inline-size: 1000px;
+  max-inline-size: var(--form-width);
   margin-inline: auto;
   padding-block-end: 0;
 }
@@ -5607,6 +5623,13 @@ fieldset.plain {
 
 .wizard.create .field input[type="number"] {
   inline-size: 10ch;
+}
+
+/* A field with a short number keeps its label beside it, not a label column across the card. */
+@media (width >= 1600px) {
+  .wizard.create .field:has(input[type="number"]) {
+    grid-template-columns: 9rem max-content;
+  }
 }
 
 /* A choice of two or three plain options is one segmented control. */
