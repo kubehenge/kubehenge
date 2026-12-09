@@ -484,16 +484,18 @@ func (*ManagementTalos) holdsEtcdData(ctx context.Context, admin []byte, address
 	if errors.Is(err, io.EOF) {
 		return false, nil
 	}
+	msg := info.GetError()
 	if err != nil {
-		return false, fmt.Errorf("%s: listing etcd's data: %w", address, err)
+		// Talos reports a missing root as the stream's error, not as an entry's.
+		msg = err.Error()
 	}
-	if msg := info.GetError(); msg != "" {
-		if strings.Contains(msg, "no such file") {
-			return false, nil
-		}
-		return false, fmt.Errorf("%s: listing etcd's data: %s", address, msg)
+	if msg == "" {
+		return true, nil
 	}
-	return true, nil
+	if strings.Contains(msg, "no such file") {
+		return false, nil
+	}
+	return false, fmt.Errorf("%s: listing etcd's data: %s", address, msg)
 }
 
 func (*ManagementTalos) client(ctx context.Context, raw []byte, address string) (*talosclient.Client, error) {
