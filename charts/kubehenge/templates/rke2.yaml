@@ -378,21 +378,6 @@ template:
                     cpu: 10m
                     memory: 32Mi
       {{- end }}
-      # The metrics server's liveness probe waits 1 second for an answer, which a busy host does not
-      # give, and the kubelet then restarts a healthy pod.
-      - path: /var/lib/rancher/rke2/server/manifests/rke2-metrics-server-config.yaml
-        owner: root:root
-        permissions: "0600"
-        content: |
-          apiVersion: helm.cattle.io/v1
-          kind: HelmChartConfig
-          metadata:
-            name: rke2-metrics-server
-            namespace: kube-system
-          spec:
-            valuesContent: |-
-              livenessProbe:
-                timeoutSeconds: 5
     serverConfig:
       # The Proxmox VE cloud controller manager initialises the nodes instead of RKE2's own.
       cloudProviderName: external
