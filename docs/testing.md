@@ -319,7 +319,7 @@ The sample fleet is in `pkg/ui/demo-fleet.json`. Its ClusterClasses are the char
 
 ## End to end without a Proxmox VE host
 
-CI runs the end-to-end tier with Proxmox VE in a container (`.github/workflows/e2e.yml`), one lane per machine. A lane is one test, or two short ones run one after the other ([below](#lanes-of-two)). A draft pull request runs only the other tiers. Marking it ready for review starts this one, and each later push reruns it. The `e2e` check stays pending while the pull request is a draft, so auto-merge waits for it.
+CI runs the end-to-end tier with Proxmox VE in a container (`.github/workflows/e2e.yml`), one lane per machine. A lane is one test, or two short ones run one after the other ([below](#lanes-of-two)). A draft pull request runs no tier. Marking it ready for review starts them all, and each later push reruns them. A lane passes when its last try passed, even after an earlier try lost its runner. The `e2e` check stays pending while the pull request is a draft, so auto-merge waits for it.
 
 ### What a pull request runs
 
