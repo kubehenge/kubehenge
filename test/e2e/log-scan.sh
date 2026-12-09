@@ -34,7 +34,7 @@ scan_lines() {
         # A controller-runtime error line ends in "error" and a stack, after fields that differ on every
         # line, so drop those or the cut below leaves the error out and one finding looks like another.
         sub(/,"stacktrace":.*$/, "", text); gsub(/"(ts|reconcileID)":("[^"]*"|[0-9.]+),?/, "", text)
-        print c, k, substr(text, 1, 500), 1, first
+        print c, k, substr(text, 1, 1000), 1, first
     }' >> "${scan_dir}/findings"
 }
 
