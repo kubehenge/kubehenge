@@ -282,7 +282,6 @@ jobs:
         if: env.E2E_RUN == 'true'
         run: |
           test/e2e/ci/guard.sh protect
-          test/e2e/ci/guard.sh ksm
           KUBEHENGE_E2E_GUARD_TALOSCONFIG="$RUNNER_TEMP/e2e/mgmt/talosconfig" \
             nohup test/e2e/ci/guard.sh watch "$RUNNER_TEMP/test.pid" "$RUNNER_TEMP/guard.txt" \
             "$RUNNER_TEMP/vmstat.txt" / /mnt "$RUNNER_TEMP" > "$RUNNER_TEMP/guard.log" 2>&1 &
