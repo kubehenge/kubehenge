@@ -33,6 +33,9 @@ on:
       ended:
         description: Whether the try ran its last step, which a try that lost its runner never does.
         value: ${{ jobs.test.outputs.ended }}
+      starved:
+        description: Whether the try failed on a starved runner, so the next try runs the test.
+        value: ${{ jobs.test.outputs.starved }}
 
 permissions:
   contents: read
@@ -65,6 +68,7 @@ jobs:
       handed-back: ${{ steps.host.outputs.handed-back || steps.load.outputs.handed-back }}
       failed: ${{ steps.failed.outputs.test }}
       ended: ${{ steps.ended.outputs.ended }}
+      starved: ${{ steps.ended.outputs.starved }}
     steps:
       - name: Host
         id: host
@@ -738,4 +742,17 @@ jobs:
       - name: The try's end
         id: ended
         if: always()
-        run: echo ended=true >> "$GITHUB_OUTPUT"
+        env:
+          LAST: ${{ inputs.last }}
+          FAILED: ${{ steps.failed.outputs.test }}
+        # A test that failed on a runner the guard saw starved of memory says nothing of the
+        # product, so the next try runs it again, as after a lost runner. The failed try stays a failed job
+        # with its own log, so every failure can still be root-caused.
+        run: |
+          if [ "$LAST" != true ] && [ -n "$FAILED" ] &&
+            why=$(test/e2e/ci/guard.sh starved "$RUNNER_TEMP/guard.txt"); then
+            echo "::warning title=The runner starved::the try hands the lane on, starved: $why"
+            echo starved=true >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo ended=true >> "$GITHUB_OUTPUT"
