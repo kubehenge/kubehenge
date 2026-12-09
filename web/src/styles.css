@@ -4052,6 +4052,13 @@ form.box > *,
     column-gap: 32px;
   }
 
+  /* A short value, an address, a number or a choice, stays a short box however wide the card is. */
+  .field > :is(select, input:not([type="checkbox"], [type="radio"])),
+  .field-control > :is(select, input:not([type="checkbox"], [type="radio"])),
+  .address-row > input {
+    max-inline-size: 28rem;
+  }
+
   /* A step reads down in one column, in the order its fields come, as wide as on a narrower screen. */
   .wizard-body > * {
     max-inline-size: 820px;
@@ -5330,6 +5337,18 @@ fieldset.group > .actions:not(:has(.primary)) {
   margin-block-start: 8px;
 }
 
+/* A page's buttons sit with the row they act on, not at the far edge of a wide box. */
+.page:has(> nav[aria-label="Administration pages"]) .actions:not(.actions-sticky, dialog *) {
+  justify-content: flex-start;
+}
+
+/* In a form of labelled fields they start under the controls, where the row they act on is. */
+@media (width > 600px) {
+  .page:has(> nav[aria-label="Administration pages"]) form:has(> .field) > .actions:not(.actions-sticky, dialog *) {
+    padding-inline-start: 200px;
+  }
+}
+
 /* The Options list: values wrap in their own column, so a button never drops under a long value. */
 .grid.options .option-body > button,
 .grid.options .option-body > .staged-value {
@@ -5625,13 +5644,6 @@ fieldset.plain {
   inline-size: 10ch;
 }
 
-/* A field with a short number keeps its label beside it, not a label column across the card. */
-@media (width >= 1600px) {
-  .wizard.create .field:has(input[type="number"]) {
-    grid-template-columns: 9rem max-content;
-  }
-}
-
 /* A choice of two or three plain options is one segmented control. */
 .wizard.create fieldset.choices:not(:has(.check ~ .hint, .check + .info-toggle)) {
   display: flex;
@@ -5762,11 +5774,12 @@ fieldset.plain {
 /* An add-on is a row: its switch, its cost in a column at the right edge, its settings under it. */
 .wizard.create .addon-cards {
   display: block;
+  max-inline-size: 52rem;
   margin: 0 0 8px;
 }
 
 .wizard.create .addon-card {
-  padding: 6px 0 8px;
+  padding: 6px 0 8px 14px;
   border: none;
   border-block-end: 1px solid var(--line);
   border-radius: 0;
@@ -5804,7 +5817,6 @@ fieldset.plain {
 }
 
 .wizard.create .addon-card.chosen {
-  padding-inline-start: 14px;
   box-shadow: inset 3px 0 0 var(--accent-fill);
 }
 

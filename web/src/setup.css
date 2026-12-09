@@ -272,10 +272,6 @@
   align-items: center;
 }
 
-.target-list li > span {
-  flex: 1;
-}
-
 .row-actions {
   display: flex;
   gap: 8px;
@@ -292,6 +288,11 @@
 .shell-setup .panel.setup-run {
   max-inline-size: 880px;
   margin-inline: auto;
+}
+
+/* The management cluster's settings dialog spaces its groups as the setup steps do. */
+.setup-section > .wizard-group + .wizard-group {
+  margin-block-start: 18px;
 }
 
 /* The nodes are checkboxes in a grid of fixed columns, so their boxes and names line up.
@@ -353,6 +354,19 @@
 .wizard.setup .summary.dense > div {
   display: flex;
   gap: 6px;
+}
+
+/* From 1600px the pairs are the same two columns as the rows above, two pairs to a line. */
+@media (width >= 1600px) {
+  .wizard.setup .summary.dense {
+    display: grid;
+    grid-template-columns: repeat(2, 12rem minmax(0, 1fr));
+    gap: 2px 20px;
+  }
+
+  .wizard.setup .summary.dense > div {
+    display: contents;
+  }
 }
 
 /* Restore is a rare action, so it reads as a link beside the title. */
