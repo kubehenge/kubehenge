@@ -444,6 +444,41 @@ func TestTemplateRequestsStartOneRunAtATime(t *testing.T) {
 	}
 }
 
+func TestTemplateRequestsDropUnreadableKeys(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		data map[string]string
+		jobs int
+	}{
+		"beside a good one": {map[string]string{"rke2-almalinux-10": request(t, "dev@pve"), "rke2-plan9-4": request(t, "dev@pve"), "rke2-rocky-10": "yes"}, 1},
+		"alone":             {map[string]string{"flatcar-v4230.2.1": request(t, "dev@pve"), "rke2-almalinux-10": "{"}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			requests := &corev1.ConfigMap{Namespace: "kubehenge-system", Name: TemplateRequestsName, Data: tc.data}
+			kube := refreshKube(t, requests, refreshCronJob())
+			r := &TemplateRequests{Client: kube, Reader: kube, Namespace: "kubehenge-system", Now: func() time.Time { return day(20) }}
+			ctx := context.Background()
+			if err := r.runOnce(ctx); err != nil {
+				t.Fatal(err)
+			}
+			jobs := &batchv1.JobList{}
+			if err := kube.List(ctx, jobs); err != nil || len(jobs.Items) != tc.jobs {
+				t.Fatalf("jobs %v, %v", jobs.Items, err)
+			}
+			if tc.jobs == 1 {
+				if args := jobs.Items[0].Spec.Template.Spec.Containers[0].Args; !slices.Contains(args, "--missing=rke2-almalinux-10") || slices.Contains(args, "--missing=rke2-plan9-4") {
+					t.Errorf("args %v", args)
+				}
+			}
+			left := &corev1.ConfigMap{}
+			if err := kube.Get(ctx, client.ObjectKeyFromObject(requests), left); err != nil || len(left.Data) != 0 {
+				t.Fatalf("requests left %v, %v", left.Data, err)
+			}
+		})
+	}
+}
+
 // A machine waiting for its VM keeps its one match: the template of its release, though that
 // release is past keep and no cluster runs it.
 func TestTemplateRefreshKeepsAWaitingMachinesOnlyMatch(t *testing.T) {
