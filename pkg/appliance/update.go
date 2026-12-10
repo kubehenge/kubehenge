@@ -348,18 +348,25 @@ func (u *Updater) checkSpace() error {
 	}
 	free := u.FreeSpace
 	if free == nil {
-		free = func(p string) (uint64, error) {
-			_, f, err := backupstore.DiskUse(p)
-			return f, err //nolint:wrapcheck // DiskUse names the path
-		}
+		free = diskFree
 	}
-	have, err := free(filepath.Dir(u.share()))
+	return checkRoom(free, filepath.Dir(u.share()), upgradeCopies*installed+spareSpace, "the upgrade")
+}
+
+func diskFree(p string) (uint64, error) {
+	_, f, err := backupstore.DiskUse(p)
+	return f, err //nolint:wrapcheck // DiskUse names the path
+}
+
+// checkRoom refuses what needs more bytes than are free where dir is. Where the free space is not
+// known, a full disk still stops the work, only later.
+func checkRoom(free func(string) (uint64, error), dir string, need uint64, what string) error {
+	have, err := free(dir)
 	if err != nil {
-		// Where the free space is not known, a full disk still stops the upgrade, only later.
 		return nil //nolint:nilerr // the check is a forewarning, not the only guard
 	}
-	if need := upgradeCopies*installed + spareSpace; have < need {
-		return fmt.Errorf("the appliance has %d MiB free and the upgrade needs %d MiB. Free space in it, or grow its disk with: pct resize <ctid> rootfs +4G", have/mebibyte, need/mebibyte)
+	if have < need {
+		return fmt.Errorf("the appliance has %d MiB free and %s needs %d MiB. Free space in it, or grow its disk with: pct resize <ctid> rootfs +4G", have/mebibyte, what, need/mebibyte)
 	}
 	return nil
 }
