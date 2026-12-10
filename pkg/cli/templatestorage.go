@@ -25,13 +25,12 @@ func (s *storageResource) takes(content string) bool {
 	return slices.Contains(strings.Split(s.Content, ","), content)
 }
 
-// defaultTemplateStorage is the shared storage with the most room that takes disk images on one of
-// the nodes. Without one, the template could be cloned on its own node only, so the build asks for
-// a storage to be named.
-func defaultTemplateStorage(list []storageResource, nodes []string) (string, error) {
+// mostRoom is the storage with the most room that takes disk images on one of the nodes, among
+// the ones the filter keeps.
+func mostRoom(list []storageResource, nodes []string, keep func(storageResource) bool) string {
 	free := map[string]int64{}
 	for _, s := range list {
-		if s.Shared == 0 || s.Status != "available" || !s.takes("images") || !slices.Contains(nodes, s.Node) {
+		if !keep(s) || s.Status != "available" || !s.takes("images") || !slices.Contains(nodes, s.Node) {
 			continue
 		}
 		free[s.Storage] = max(free[s.Storage], s.MaxDisk-s.Disk)
@@ -42,11 +41,27 @@ func defaultTemplateStorage(list []storageResource, nodes []string) (string, err
 			best, room = name, f
 		}
 	}
-	if best == "" {
-		return "", errors.New("no shared storage takes disk images on " + strings.Join(nodes, ", ") +
-			". Name the storage with --storage, and keep in mind that a template on node-local storage can be cloned on its own node only")
+	return best
+}
+
+// defaultTemplateStorage is the shared storage with the most room that takes disk images on one of
+// the nodes. Without one, a template on a one-node cluster takes that node's own storage with the
+// most room, since it is cloned there only. Otherwise the build asks for a storage to be named.
+func defaultTemplateStorage(list []storageResource, nodes []string) (string, error) {
+	if best := mostRoom(list, nodes, func(s storageResource) bool { return s.Shared != 0 }); best != "" {
+		return best, nil
 	}
-	return best, nil
+	clusterNodes := map[string]bool{}
+	for _, s := range list {
+		clusterNodes[s.Node] = true
+	}
+	if len(nodes) == 1 && len(clusterNodes) <= 1 {
+		if best := mostRoom(list, nodes, func(s storageResource) bool { return s.Shared == 0 }); best != "" {
+			return best, nil
+		}
+	}
+	return "", errors.New("no shared storage takes disk images on " + strings.Join(nodes, ", ") +
+		". Name the storage with --storage, and keep in mind that a template on node-local storage can be cloned on its own node only")
 }
 
 // sharedNote says, for a storage that is not shared, what that means for the template, or "".
