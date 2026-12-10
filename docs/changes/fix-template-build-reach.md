@@ -1,3 +1,3 @@
 ### Fixed
 
-- **Templates on node-local storage:** the host choice and the volume report now judge the template build that machines are cloned from, not the newest one, so a scale-out no longer stalls at clone on a node that lacks the picked build. The weekly template build skips nodes where the build storage is not active with disk images, and says which.
+- **Templates on node-local storage:** host choice now judges the build machines clone from, so a scale-out no longer stalls. The weekly build skips nodes with inactive storage.
