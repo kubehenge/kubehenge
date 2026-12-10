@@ -395,6 +395,9 @@ func TestReadyForReboot(t *testing.T) {
 	if r = ReadyForReboot(record, true, &management, EtcdHealthStale+time.Second); r.Ready || !strings.Contains(r.Blocker, "last checked") || r.For("pve4").Ready || r.For("pve1").Ready {
 		t.Errorf("a stale record: %+v", r)
 	}
+	if r = ReadyForReboot(record, true, &management, EtcdHealthUnseen); r.Ready || !strings.Contains(r.Blocker, "Waiting for a fresh check") || strings.Contains(r.Blocker, "ago") || r.For("pve1").Ready {
+		t.Errorf("a record not yet seen to change: %+v", r)
+	}
 	if r = ReadyForReboot(EtcdHealth{}, false, &management, 0); r.Ready || !strings.Contains(r.Blocker, "not recorded") {
 		t.Errorf("no record: %+v", r)
 	}
@@ -469,11 +472,11 @@ func TestEtcdHealthSeenAgesTheRecordOnTheReadersClock(t *testing.T) {
 	now := etcdNow
 	behind := EtcdHealth{Checked: now.Add(-time.Hour)}
 	ahead := EtcdHealth{Checked: now.Add(time.Hour)}
-	if got := seen.Age(behind, now); got <= EtcdHealthStale {
-		t.Errorf("a record first seen: age %s, want over %s", got, EtcdHealthStale)
+	if got := seen.Age(behind, now); got != EtcdHealthUnseen {
+		t.Errorf("a record first seen: age %s, want unseen", got)
 	}
-	if got := seen.Age(behind, now.Add(time.Minute)); got <= EtcdHealthStale {
-		t.Errorf("a record first seen, read again unchanged: age %s, want over %s", got, EtcdHealthStale)
+	if got := seen.Age(behind, now.Add(time.Minute)); got != EtcdHealthUnseen {
+		t.Errorf("a record first seen, read again unchanged: age %s, want unseen", got)
 	}
 	newer := EtcdHealth{Checked: behind.Checked.Add(30 * time.Second)}
 	if got := seen.Age(newer, now.Add(EtcdHealthStale+time.Minute)); got != 0 {

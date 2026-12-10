@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -90,6 +91,9 @@ func ReadEtcdHealth(ctx context.Context, r client.Reader, namespace string) (Etc
 // the watch's looks.
 const EtcdHealthStale = 3 * time.Minute
 
+// EtcdHealthUnseen is the age of a record the reader has not yet seen change: unknown, so never fresh.
+const EtcdHealthUnseen = time.Duration(math.MaxInt64)
+
 // EtcdHealthSeen ages the record on the reader's own clock. The record's time is the writer's, and
 // the two hosts' clocks may differ by more than EtcdHealthStale, so the age counts from when the
 // reader saw the time in it change. A record the reader has not yet seen change may be a dead
@@ -102,8 +106,8 @@ type EtcdHealthSeen struct {
 	changed bool
 }
 
-// Age is how long the record has stood unchanged, as of now. Until a change is seen it is over
-// EtcdHealthStale.
+// Age is how long the record has stood unchanged, as of now. Until a change is seen it is
+// EtcdHealthUnseen.
 func (s *EtcdHealthSeen) Age(record EtcdHealth, now time.Time) time.Duration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -112,7 +116,7 @@ func (s *EtcdHealthSeen) Age(record EtcdHealth, now time.Time) time.Duration {
 		s.checked, s.seen = record.Checked, now
 	}
 	if !s.changed {
-		return EtcdHealthStale + time.Second
+		return EtcdHealthUnseen
 	}
 	return max(now.Sub(s.seen), 0)
 }
@@ -221,6 +225,8 @@ func ReadyForReboot(record EtcdHealth, haveRecord bool, management *EtcdSet, age
 	switch {
 	case !haveRecord:
 		unknown = "The clusters' etcd members are not recorded yet."
+	case age == EtcdHealthUnseen:
+		unknown = "Waiting for a fresh check of the etcd members."
 	case age > EtcdHealthStale:
 		unknown = "The clusters' etcd members were last checked " + ageWords(age) + " ago. Rebooting waits for a fresh check."
 	}

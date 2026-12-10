@@ -104,14 +104,14 @@ func TestDemoKeepsTheEtcdRecordFresh(t *testing.T) {
 	}
 	now = demoAt.Add(time.Hour)
 	before, err := s.rebootReadiness(t.Context(), s.Kube)
-	if err != nil || !strings.Contains(before.Blocker, "last checked") {
+	if err != nil || !strings.Contains(before.Blocker, "Waiting for a fresh check") {
 		t.Fatalf("an hour on, readiness %+v (%v), want the record to be late", before, err)
 	}
 	if err = refreshEtcdHealth(t.Context(), s.Kube, now); err != nil {
 		t.Fatal(err)
 	}
 	after, err := s.rebootReadiness(t.Context(), s.Kube)
-	if err != nil || strings.Contains(after.Blocker, "last checked") || !after.Checked.Equal(now) {
+	if err != nil || strings.Contains(after.Blocker, "Waiting for a fresh check") || !after.Checked.Equal(now) {
 		t.Errorf("readiness %+v (%v), want a record made now", after, err)
 	}
 	_ = provisioner.EtcdHealthName
