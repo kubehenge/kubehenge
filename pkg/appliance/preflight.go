@@ -32,6 +32,9 @@ var modulePools = []string{"kubehenge-management", "kubehenge", "kubehenge-templ
 type Inventory struct {
 	Storages []pve.Storage
 	Nodes    []pve.Node
+	// NodeVersions are the online nodes' pve-manager versions, by node. A node missing from it has
+	// no version known.
+	NodeVersions map[string]string
 	// Bridges are by node.
 	Bridges map[string][]pve.Bridge
 	// Networks are where Proxmox VE has each bridge the settings name, by its name. A bridge whose
@@ -220,8 +223,9 @@ func (s *Settings) checkAPIReach(inv *Inventory, f *Findings) {
 // version is unknown is not judged.
 func checkNodeVersions(inv *Inventory, f *Findings) {
 	for _, n := range inv.Nodes {
-		if major := pve.MajorOf(n.Version); n.Online && major > 0 && major < pve.MinMajor {
-			f.Errors = append(f.Errors, fmt.Sprintf("Node %s runs Proxmox VE %s. Upgrade it to Proxmox VE %d first.", n.Node, n.Version, pve.MinMajor))
+		have := inv.NodeVersions[n.Node]
+		if major := pve.MajorOf(have); n.Online && major > 0 && major < pve.MinMajor {
+			f.Errors = append(f.Errors, fmt.Sprintf("Node %s runs Proxmox VE %s. Upgrade it to Proxmox VE %d first.", n.Node, have, pve.MinMajor))
 		}
 	}
 }

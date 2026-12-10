@@ -289,6 +289,10 @@ func (f *fakeAccounts) Storages(context.Context, *pve.Ticket) ([]pve.Storage, er
 	}, nil
 }
 
+func (*fakeAccounts) NodeVersions(context.Context, *pve.Ticket, []pve.Node) map[string]string {
+	return nil
+}
+
 func (f *fakeAccounts) Nodes(context.Context, *pve.Ticket) ([]pve.Node, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

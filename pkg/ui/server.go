@@ -73,11 +73,12 @@ type SignIns interface {
 }
 
 // Resources are what a signed-in user holds and sees in Proxmox VE.
-type Resources interface {
+type Resources interface { //nolint:interfacebloat // one method per Proxmox VE read the server makes, and a test double each.
 	Privileges(ctx context.Context, t *pve.Ticket, aclPath string) (pve.Privileges, error)
 	AllPrivileges(ctx context.Context, t *pve.Ticket) (map[string]pve.Privileges, error)
 	Storages(ctx context.Context, t *pve.Ticket) ([]pve.Storage, error)
 	Nodes(ctx context.Context, t *pve.Ticket) ([]pve.Node, error)
+	NodeVersions(ctx context.Context, t *pve.Ticket, nodes []pve.Node) map[string]string
 	Bridges(ctx context.Context, t *pve.Ticket, node string) ([]pve.Bridge, error)
 	DNS(ctx context.Context, t *pve.Ticket, node string) (pve.NodeDNS, error)
 	AccessNames(ctx context.Context, t *pve.Ticket) (pve.Names, error)

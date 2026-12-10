@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -205,8 +206,9 @@ func TestNodesTellOnlineFromOffline(t *testing.T) {
 	}
 }
 
-func TestNodesCarryTheVersionOfEachOnlineNode(t *testing.T) {
+func TestNodesMakeNoVersionRequestAndNodeVersionsReadsTheOnlineOnes(t *testing.T) {
 	t.Parallel()
+	var versionReads atomic.Int32
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api2/json/cluster/resources", func(w http.ResponseWriter, _ *http.Request) {
 		replyData(t, w, []map[string]any{
@@ -215,18 +217,23 @@ func TestNodesCarryTheVersionOfEachOnlineNode(t *testing.T) {
 	})
 	mux.HandleFunc("GET /api2/json/nodes/{node}/status", func(w http.ResponseWriter, _ *http.Request) { replyData(t, w, map[string]any{}) })
 	mux.HandleFunc("GET /api2/json/nodes/{node}/version", func(w http.ResponseWriter, r *http.Request) {
+		versionReads.Add(1)
 		if r.PathValue("node") != "one" {
 			t.Errorf("version asked for on %s", r.PathValue("node"))
 		}
 		replyData(t, w, map[string]any{"version": "8.4.1"})
 	})
-	nodes, err := serveAPI(t, mux).Nodes(context.Background(), alice)
+	a := serveAPI(t, mux)
+	nodes, err := a.Nodes(context.Background(), alice)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Node{{Node: "one", Online: true, Version: "8.4.1"}, {Node: "two"}}
-	if !reflect.DeepEqual(nodes, want) {
-		t.Errorf("nodes %+v, want %+v", nodes, want)
+	if n := versionReads.Load(); n != 0 {
+		t.Errorf("Nodes made %d version requests, want none", n)
+	}
+	want := map[string]string{"one": "8.4.1"}
+	if got := a.NodeVersions(context.Background(), alice, nodes); !reflect.DeepEqual(got, want) {
+		t.Errorf("versions %v, want %v", got, want)
 	}
 }
 
