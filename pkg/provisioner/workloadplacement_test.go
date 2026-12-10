@@ -263,6 +263,9 @@ func TestHooksRefuseABridgeNoAllowedNodeHas(t *testing.T) {
 		{"a VNet applied on another node", &Sites{Bridges: bridges, VNets: map[string]string{"v1": "z1"}, ZoneNodes: map[string][]string{"z1": {"pve3"}}}, "v1", `["pve1","pve2"]`, "VNet v1 is on pve3, not on the nodes this cluster may use (pve1, pve2)"},
 		{"a VNet applied nowhere", &Sites{VNets: map[string]string{"v1": "z1"}, ZoneNodes: map[string][]string{"z1": nil}}, "v1", `["pve1"]`, "VNet v1 is on no node"},
 		{"a bridge on one allowed node", &Sites{Bridges: bridges}, "vmbr1", `["pve1","pve3"]`, ""},
+		{"a simple VNet on two allowed nodes", &Sites{VNets: map[string]string{"v1": "z1"}, SimpleVNets: map[string]bool{"v1": true}, ZoneNodes: map[string][]string{"z1": {"pve1", "pve2", "pve3"}}}, "v1", `["pve1","pve2"]`, "VNet v1 is in a simple zone, which does not connect nodes"},
+		{"a simple VNet on one allowed node", &Sites{VNets: map[string]string{"v1": "z1"}, SimpleVNets: map[string]bool{"v1": true}, ZoneNodes: map[string][]string{"z1": {"pve1", "pve2", "pve3"}}}, "v1", `["pve2"]`, ""},
+		{"a VXLAN VNet on two allowed nodes", &Sites{VNets: map[string]string{"v1": "z1"}, ZoneNodes: map[string][]string{"z1": {"pve1", "pve2", "pve3"}}}, "v1", `["pve1","pve2"]`, ""},
 		{"a bridge on every node", &Sites{Bridges: bridges}, "vmbr0", `["pve1","pve2"]`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -465,6 +468,9 @@ func TestSitesReadTheBridgesAndTheZonesTheTokenSees(t *testing.T) {
 	}
 	if !maps.Equal(s.TaggingVNets, map[string]bool{"v1": true}) {
 		t.Errorf("tagging VNets = %v, want v1 alone: aware is VLAN-aware and flat is in a simple zone", s.TaggingVNets)
+	}
+	if !maps.Equal(s.SimpleVNets, map[string]bool{"flat": true}) {
+		t.Errorf("simple VNets = %v, want flat alone", s.SimpleVNets)
 	}
 	if !slices.Equal(s.Nodes, []string{"pve1", "pve2", "pve3"}) {
 		t.Errorf("nodes = %v, want every node Proxmox VE lists, the offline one too", s.Nodes)
