@@ -737,6 +737,26 @@ func TestGitOpsWebInterfacesNeedAProvider(t *testing.T) {
 	}
 }
 
+func TestGitOpsRefusesTheNamesItKeeps(t *testing.T) {
+	t.Parallel()
+	const repo = `"repository":{"url":"https://g.example.org/a"}`
+	for _, tc := range []struct {
+		name, gitops string
+		refused      bool
+	}{
+		{"repository Secret", `{"enabled":true,"auth":"existingSecret","existingSecret":"kubehenge-repository",` + repo + `}`, true},
+		{"Flux pull Secret", `{"enabled":true,"engine":"flux","auth":"existingSecret","existingSecret":"kubehenge-gitops",` + repo + `}`, true},
+		{"another name", `{"enabled":true,"auth":"existingSecret","existingSecret":"git-token",` + repo + `}`, false},
+		{"client Secret", `{"enabled":true,` + repo + `,"signIn":{"clientSecret":"existingSecret","existingSecret":"kubehenge-oidc-client"}}`, true},
+		{"Flux web Secret", `{"enabled":true,"engine":"flux",` + repo + `,"signIn":{"clientSecret":"existingSecret","existingSecret":"kubehenge-flux-web"}}`, true},
+		{"another client name", `{"enabled":true,` + repo + `,"signIn":{"clientSecret":"existingSecret","existingSecret":"argocd-sso"}}`, false},
+	} {
+		if errs := validateGitOps(withAddons(cluster(), map[string]string{gitopsVariable: tc.gitops})); (len(errs) > 0) != tc.refused {
+			t.Errorf("%s: %v", tc.name, errs)
+		}
+	}
+}
+
 func TestGitOpsEnginesCountTheirMemory(t *testing.T) {
 	t.Parallel()
 	for engine, want := range map[string]string{argoCD: argoCD, flux: flux} {
