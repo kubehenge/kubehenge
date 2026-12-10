@@ -573,7 +573,7 @@ Kubehenge keeps Rancher's cluster within the Kubernetes versions Rancher's relea
 
 #### Automatic upgrades
 
-**Upgrade automatically** is off, patch releases, or patch and minor releases, inside a window. The window is every day from 02:00 for four hours in your browser's time zone. The cluster's **Options** change it later ([upgrading.md](upgrading.md#automatically-inside-a-window)).
+**Upgrade automatically** is off, patch releases, or patch and minor releases, inside a window. The window is every day from 02:00 for four hours in the site time zone, else your browser's. The cluster's **Options** change it later ([upgrading.md](upgrading.md#automatically-inside-a-window)).
 
 The nodes of a kubeadm, RKE2 or k3s cluster move to new builds of their VM template in the same window whatever this says, unless **Update node images** is unticked ([below](#node-image-refresh)).
 
@@ -1125,7 +1125,7 @@ New machines, from scaling up or a repair, clone the template of the release the
 
 ## Change settings
 
-**Options** lists every setting that can change once the cluster exists, grouped into Nodes, Network, Storage, Add-ons, Security and Maintenance. Some show only where the cluster or the management cluster offers them.
+**Options** lists every setting that can change once the cluster exists, grouped into Nodes, Network, Add-ons, Security and Maintenance. Some show only where the cluster or the management cluster offers them.
 
 ![The Options view: node, network, storage and add-on settings, each with its value and Edit](images/options.png)
 
@@ -1140,14 +1140,14 @@ A setting that is only on or off has a switch in its row. These are Proxmox VE H
 | Nodes | Proxmox VE HA | where the management cluster has Proxmox VE HA and the storage is shared | Takes the control-plane VMs into HA or out of it ([Machines](#machines)). |
 | Nodes | HA rule labels | unless the management cluster switched them off for every cluster, or while they are on | [Machines](#machines). |
 | Nodes | Autoscaler | always | Its expander, its timing and where it runs ([Autoscaling](#autoscaling)). |
-| Nodes | Registry mirrors, Trusted CAs, Release mirror | always, the release mirror on RKE2 and k3s | Replaces every node, one at a time. A cluster without its own Trusted CAs takes the management cluster's site CA, a few clusters at a time and inside their upgrade windows. A cluster frees its place once its rollout is complete and it is Available, and shows as slow after an hour ([below](#sites-with-limited-access)). |
+| Network | Registry mirrors, Trusted CAs, Release mirror | always, the release mirror on RKE2 and k3s | Replaces every node, one at a time. A cluster without its own Trusted CAs takes the management cluster's site CA, a few clusters at a time and inside their upgrade windows. A cluster frees its place once its rollout is complete and it is Available, and shows as slow after an hour ([below](#sites-with-limited-access)). |
 | Network | Bridge, VLAN, address families | always | Fixed for the cluster's life. |
 | Network | Pod network | always | Fixed for the cluster's life ([Pod network](#pod-network)). |
 | Network | Load balancer | always | See the list below. |
 | Network | Cluster Mesh | on a cluster that runs Cilium | See the list below. |
 | Network | Firewall | always | On or off, the serving ports open or closed, further ports and security groups. Reaches the running nodes in place ([Firewall](#firewall)). |
-| Storage | CSI plugin | where the management cluster lets clusters choose its newest release, or while the cluster runs it | [Persistent volumes](#persistent-volumes). |
-| Storage | Volume snapshots | where the management cluster lets clusters take them, or while they are on | [Volume snapshots](#volume-snapshots). |
+| Add-ons | CSI plugin | where the management cluster lets clusters choose its newest release, or while the cluster runs it | [Persistent volumes](#persistent-volumes). |
+| Add-ons | Volume snapshots | where the management cluster lets clusters take them, or while they are on | [Volume snapshots](#volume-snapshots). |
 | Add-ons | Headlamp, Monitoring, Logs, Certificates, Istio, Rancher, GitOps | always | See the list below. |
 | Security | CIS hardening | always | Off to on only, which replaces every node ([Add-ons](#add-ons)). |
 | Security | Pod security, Identity providers | always | See the list below. |
@@ -1580,7 +1580,7 @@ Each cluster writes under its own prefix, but an access key that several cluster
 **Restore…**, beside a finished backup, brings back the whole backup or part of it. The restores show what each brings back and how far it has come.
 
 - Choose the namespaces named, or every one but those left out.
-- Under **Kinds of resources**, choose only some kinds or all but some, by their plural names as kubectl lists them (`deployments`, `certificates.cert-manager.io`).
+- Under **Limit by type**, tick the kinds to bring back (**Only these types**) or to leave out (**Skip these types**), by their plural names as kubectl lists them (`deployments`, `secrets`).
 - Choose the volumes' data, or not.
   - Without it the restore leaves the pods out. Their Deployments and StatefulSets start them again on new, empty volumes.
 - What the cluster still has is left as it is.
@@ -1801,7 +1801,7 @@ The snapshot is written with the same access key as Velero's backups. RKE2 and k
 
 ### Using snapshots
 
-The **Backups** view's etcd snapshots section says when the last snapshot was taken and what went wrong with the last try. It lists the snapshots in the target. Snapshots are switched on when the cluster is created, under Options or from **Set up snapshots…**. The target, schedule, time zone and number kept are chosen there too.
+The **Backups** view's etcd snapshots section says when the last snapshot was taken and what went wrong with the last try. It lists the snapshots in the target. Snapshots are switched on when the cluster is created (**Take etcd snapshots**) or later in the **etcd snapshots** row of Options. The target, schedule, time zone and number kept are chosen there too.
 
 | Action | Privilege on the cluster's pool | What it does |
 | --- | --- | --- |

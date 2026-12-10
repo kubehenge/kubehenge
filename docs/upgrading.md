@@ -32,7 +32,7 @@ Before 1.0.0, any release may change behaviour, a patch release included. Read i
 
 **Hour** picks the hour of the day (03:00 by default), in the **Time zone** below it. The zone starts out as the browser's when automatic upgrades are switched on. The interface checks once a day in that hour, never during a run of the management cluster or a template build.
 
-Only Kubehenge's own software is upgraded, never the workload clusters. The management cluster follows only where its own automatic upgrades are on ([below](#automatically-after-kubehenge)).
+Only Kubehenge's own software is upgraded, never the workload clusters. The management cluster follows an appliance upgrade at once, with the automatic upgrader or the next session of a user who may set it up ([below](#automatically-after-kubehenge)).
 
 ### The release index
 
@@ -132,14 +132,14 @@ The [changelog](changelog.md) says which classes a release changes. Apply such a
 
 **Management cluster**, under the automatic upgrades in the Kubehenge box, is **Upgrade automatically** from the first successful apply of the interface. The appliance then applies the management cluster again once it runs a newer Kubehenge release than the one that last applied it. The run happens:
 
-- in the hour Kubehenge's own upgrades use (**Hour**, **Time zone**), whether or not those are on
+- at once for the first run after an appliance upgrade, and in the hour Kubehenge's own upgrades use (**Hour**, **Time zone**), whether or not those are on, for any later one
 - at most once a day, never during another run or a template build
 - only after any Kubehenge upgrade asked for in the same hour has begun, so the run applies the newer release
 - as an ordinary run, marked on the page as started automatically
 
 A run that fails stays on the page with its error and log. It is tried again in the next day's hour, not before. **Upgrade…** runs it at once.
 
-Set to **Upgrade by hand**, it stays off through later applies. `kubehenge appliance management-upgrades --on` or `--off` does the same.
+Set to **Upgrade by hand**, it stays off through later applies. After an appliance upgrade the next signed-in user with the [setup privileges](install.md#who-may-set-it-up) starts the run with their own session instead, unless the state's passphrase is required. **Upgrade…** then runs it. `kubehenge appliance management-upgrades --on` or `--off` does the same.
 
 #### What the appliance keeps
 
