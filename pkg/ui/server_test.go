@@ -299,7 +299,7 @@ func (f *fakeAccounts) Nodes(context.Context, *pve.Ticket) ([]pve.Node, error) {
 	return []pve.Node{{Node: "pve1", Online: true, MaxMemory: 64 << 30}, {Node: "pve2", Online: true, MaxMemory: 64 << 30}}, nil
 }
 
-func (*fakeAccounts) OnHDD(context.Context, *pve.Ticket, string, pve.Storage) bool { return false }
+func (*fakeAccounts) OnHDD(context.Context, *pve.Ticket, string, string, string) bool { return false }
 
 func (f *fakeAccounts) AccessNames(context.Context, *pve.Ticket) (pve.Names, error) {
 	f.mu.Lock()

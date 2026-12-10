@@ -41,6 +41,7 @@ import (
 type Accounts interface {
 	SignIns
 	Resources
+	Disks
 	Firewalls
 	Guests
 	VMIDPool
@@ -84,7 +85,11 @@ type Resources interface {
 	NodeAddresses(ctx context.Context, t *pve.Ticket) (map[string]string, error)
 	NodeAffinityRules(ctx context.Context, t *pve.Ticket) ([]pve.HARule, error)
 	Network(ctx context.Context, t *pve.Ticket, bridge string) (pve.Network, error)
-	OnHDD(ctx context.Context, t *pve.Ticket, node string, st pve.Storage) bool
+}
+
+// Disks tells what kind of disks a storage sits on.
+type Disks interface {
+	OnHDD(ctx context.Context, t *pve.Ticket, node, storageType, backing string) bool
 }
 
 // Firewalls are the Proxmox VE firewalls a signed-in user may read.

@@ -14,7 +14,7 @@ type askedHDD struct {
 	asked []string
 }
 
-func (a *askedHDD) OnHDD(_ context.Context, _ *pve.Ticket, node string, _ pve.Storage) bool {
+func (a *askedHDD) OnHDD(_ context.Context, _ *pve.Ticket, node, _, _ string) bool {
 	a.asked = append(a.asked, node)
 	return true
 }

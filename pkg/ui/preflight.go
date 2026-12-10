@@ -90,7 +90,7 @@ func (s *Server) readHDDs(ctx context.Context, u user, settings *appliance.Setti
 		}
 		for i := range inv.Storages {
 			st := inv.Storages[i]
-			if st.Storage != settings.VMDatastore || st.Node != node || !st.Active || !s.Accounts.OnHDD(ctx, u.ticket, node, st) {
+			if st.Storage != settings.VMDatastore || st.Node != node || !st.Active || !s.Accounts.OnHDD(ctx, u.ticket, node, st.Type, st.Backing) {
 				continue
 			}
 			if inv.HDDOnly == nil {

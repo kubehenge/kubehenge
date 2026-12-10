@@ -86,7 +86,7 @@ func TestOnHDD(t *testing.T) {
 		"nfs":                 {"pve1", Storage{Type: "nfs"}, false},
 		"a refused read":      {"pve2", Storage{Type: "lvmthin", Backing: "hddvg"}, false},
 	} {
-		if got := a.OnHDD(t.Context(), alice, c.node, c.st); got != c.want {
+		if got := a.OnHDD(t.Context(), alice, c.node, c.st.Type, c.st.Backing); got != c.want {
 			t.Errorf("%s: %v", name, got)
 		}
 	}

@@ -33,20 +33,21 @@ var (
 	partSuffix    = regexp.MustCompile(`^(/dev/(?:nvme\d+n\d+|mmcblk\d+))p\d+$|^(/dev/(?:[shv]d|xvd)[a-z]+)\d+$`)
 )
 
-// OnHDD tells whether every physical disk under a storage on a node is a hard disk. It needs Sys.Audit
-// on /, and is false for a storage type it does not cover, for a read Proxmox VE refuses and for a
-// device it cannot match to a disk.
-func (a *Accounts) OnHDD(ctx context.Context, t *Ticket, node string, st Storage) bool {
-	if st.Backing == "" {
+// OnHDD tells whether every physical disk under a storage on a node is a hard disk. The storage is
+// given by its plugin type and its backing LVM volume group or ZFS pool. It needs Sys.Audit on /,
+// and is false for a storage type it does not cover, for a read Proxmox VE refuses and for a device
+// it cannot match to a disk.
+func (a *Accounts) OnHDD(ctx context.Context, t *Ticket, node, storageType, backing string) bool {
+	if backing == "" {
 		return false
 	}
 	var root deviceTree
 	var from string
-	switch st.Type {
-	case "lvm", "lvmthin":
+	switch storageType {
+	case storageLVM, storageLVMThin:
 		from = "lvm"
-	case "zfspool":
-		from = "zfs/" + url.PathEscape(st.Backing)
+	case storageZFSPool:
+		from = "zfs/" + url.PathEscape(backing)
 	default:
 		return false
 	}
@@ -54,7 +55,14 @@ func (a *Accounts) OnHDD(ctx context.Context, t *Ticket, node string, st Storage
 	if err := a.get(ctx, t, base+from, &root); err != nil {
 		return false
 	}
-	devices := leafDevices(&root, st.Type != "zfspool", st.Backing)
+	tree := &root
+	if from == "lvm" {
+		tree = volumeGroup(&root, backing)
+	}
+	var devices []string
+	if tree != nil {
+		devices = leafDevices(tree)
+	}
 	var disks []diskEntry
 	if len(devices) == 0 || a.get(ctx, t, base+"list?include-partitions=1&skipsmart=1", &disks) != nil {
 		return false
@@ -67,25 +75,24 @@ func (a *Accounts) OnHDD(ctx context.Context, t *Ticket, node string, st Storage
 	return true
 }
 
-// leafDevices are the /dev paths under the volume group vg, or under the whole tree of a ZFS pool.
-func leafDevices(root *deviceTree, lvm bool, vg string) []string {
-	var out []string
-	var walk func(n *deviceTree)
-	walk = func(n *deviceTree) {
-		if len(n.Children) == 0 && n.Name != root.Name {
-			out = append(out, n.Name)
-		}
-		for i := range n.Children {
-			walk(&n.Children[i])
-		}
-	}
-	if !lvm {
-		walk(root)
-		return out
-	}
+func volumeGroup(root *deviceTree, vg string) *deviceTree {
 	for i := range root.Children {
 		if root.Children[i].Name == vg {
-			walk(&root.Children[i])
+			return &root.Children[i]
+		}
+	}
+	return nil
+}
+
+// leafDevices are the devices under n: the nodes below it that have no children.
+func leafDevices(n *deviceTree) []string {
+	var out []string
+	for i := range n.Children {
+		c := &n.Children[i]
+		if len(c.Children) == 0 {
+			out = append(out, c.Name)
+		} else {
+			out = append(out, leafDevices(c)...)
 		}
 	}
 	return out

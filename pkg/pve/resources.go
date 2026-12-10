@@ -264,9 +264,16 @@ func (a *Accounts) Realms(ctx context.Context) ([]Realm, error) {
 	return realms, nil
 }
 
+// The storage plugins that sit on local disks.
+const (
+	storageLVM     = "lvm"
+	storageLVMThin = "lvmthin"
+	storageZFSPool = "zfspool"
+)
+
 // isZFS is a storage plugin that makes a ZFS volume per disk, which holds its space back unless the
 // storage is sparse.
-func isZFS(plugin string) bool { return plugin == "zfspool" || plugin == "zfs" }
+func isZFS(plugin string) bool { return plugin == storageZFSPool || plugin == "zfs" }
 
 // AllocatesOnWrite tells whether a disk takes its space as the guest writes, which Proxmox VE lets
 // exceed the free space. LVM-thin and Ceph RBD always do. A ZFS volume does when the storage is
@@ -276,14 +283,14 @@ func isZFS(plugin string) bool { return plugin == "zfspool" || plugin == "zfs" }
 // ZFS storage is sparse, and the first is then meaningless.
 func (s *Storage) AllocatesOnWrite() (bool, bool) {
 	switch {
-	case s.Type == "lvmthin" || s.Type == "rbd":
+	case s.Type == storageLVMThin || s.Type == "rbd":
 		return true, true
 	case isZFS(s.Type):
 		if s.Sparse == nil {
 			return false, false
 		}
 		return *s.Sparse, true
-	case s.Type == "lvm":
+	case s.Type == storageLVM:
 		return false, true
 	case s.Type == "":
 		return false, false
@@ -348,9 +355,9 @@ func StoragesOf(res []StorageResource, configs []StorageConfig) []Storage {
 		if c, ok := byName[r.Storage]; ok {
 			s.Preallocation = c.Preallocation
 			switch r.Type {
-			case "lvm", "lvmthin":
+			case storageLVM, storageLVMThin:
 				s.Backing = c.VGName
-			case "zfspool":
+			case storageZFSPool:
 				s.Backing, _, _ = strings.Cut(c.Pool, "/")
 			}
 			if isZFS(r.Type) {
