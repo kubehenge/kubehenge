@@ -27,8 +27,9 @@ const (
 // since a whole apply waits out the health read on nodes whose etcd is lost. It then restores the
 // newest snapshot of the volume and the appliance's copy, says which in the log and why, and
 // applies the module whole. The volume is read through the management cluster's own store, so it
-// answers only where etcd survived. With every VM lost the appliance's copy is restored, and the
-// whole apply brings the volume back to the new nodes. ready is called as for Apply.
+// answers only where etcd survived. With every VM lost no node holds etcd's data, the wait for the
+// volume is skipped and the appliance's copy is restored, and the whole apply brings the volume back
+// to the new nodes. ready is called as for Apply.
 func (a *Appliance) RecoverManagement(passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
 	if a.Talos == nil {
 		return errors.New("this appliance does not reach Talos nodes")
@@ -90,7 +91,7 @@ func (a *Appliance) RecoverManagement(passphrase string, ticket *pve.Ticket, rea
 // restoreNewest restores the newest snapshot of the volume and the appliance's copy onto the nodes
 // the talosconfig admin reaches.
 func (a *Appliance) restoreNewest(ctx context.Context, j *Job, identity *age.X25519Identity, passphrase string, admin []byte, nodes []string) error {
-	read, err := a.newestBackup(ctx, j, identity, passphrase)
+	read, err := a.newestBackup(ctx, j, identity, passphrase, admin, nodes)
 	if err != nil {
 		return err
 	}
@@ -123,10 +124,20 @@ type readBackup struct {
 
 // newestBackup decrypts the newest snapshot of the backup volume and the appliance's copy into a
 // file, and says which it read and why. It waits for the volume's store first, so that a store not
-// started yet never hands the restore to an older copy.
-func (a *Appliance) newestBackup(ctx context.Context, j *Job, identity *age.X25519Identity, passphrase string) (readBackup, error) {
+// started yet never hands the restore to an older copy. Only where every node answers that it holds
+// no etcd data is the wait skipped, since the store then cannot start.
+func (a *Appliance) newestBackup(ctx context.Context, j *Job, identity *age.X25519Identity, passphrase string, admin []byte, nodes []string) (readBackup, error) {
 	folder := provisioner.ManagementEtcdFolder("")
-	store, onVolume, volErr := a.waitForVolume(ctx, j, folder)
+	var (
+		store    provisioner.ObjectStore
+		onVolume *provisioner.EtcdSnapshot
+		volErr   error
+	)
+	if held, err := a.Talos.EtcdData(ctx, admin, nodes); err == nil && !held {
+		volErr = errors.New("no node holds etcd data, so the volume's store cannot start")
+	} else {
+		store, onVolume, volErr = a.waitForVolume(ctx, j, folder)
+	}
 	copied := a.applianceCopy()
 	var inCopy *provisioner.EtcdSnapshot
 	copyErr := a.checkCopyOwner(ctx, identity.Recipient().String())
