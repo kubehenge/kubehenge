@@ -64,6 +64,9 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	if errs := validateDeleteSnapshots(c); len(errs) > 0 {
 		return nil, invalid(c, errs)
 	}
+	if errs := validateRestoreRequest(old, c); len(errs) > 0 {
+		return nil, invalid(c, errs)
+	}
 	if !c.DeletionTimestamp.IsZero() {
 		return nil, validateDeleting(ctx, old, c, classOf)
 	}
@@ -95,6 +98,17 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	warnings = append(warnings, upgradeWarnings(old, c)...)
 	more, err := v.check(ctx, old, c, class, r)
 	return append(warnings, more...), err
+}
+
+// validateRestoreRequest refuses a different etcd restore request while one is unfinished, as the
+// interface does: the controller would start the new one with a fresh status and lose what the
+// first one paused. Taking the request away, as the controller does at the end, is no new request.
+func validateRestoreRequest(old, c *clusterv1.Cluster) field.ErrorList {
+	next := c.Annotations[EtcdRestoreAnnotation]
+	if old == nil || next == "" || next == old.Annotations[EtcdRestoreAnnotation] || !RestoreInProgress(old) {
+		return nil
+	}
+	return field.ErrorList{field.Forbidden(field.NewPath("metadata", "annotations").Key(EtcdRestoreAnnotation), "an etcd restore is already running")}
 }
 
 // specWithPaused is spec with its paused field set to paused.
