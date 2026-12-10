@@ -40,7 +40,7 @@ The updater accepts the release index, `https://kubehenge.dev/releases/index.jso
 
 - The public keys are built into each release and cannot be configured.
 - The index expires two weeks after it was signed and is signed again every week ([releasing.md](releasing.md#the-index-appliances-read)).
-- A mirror of the index and its signatures can be named with `KUBEHENGE_RELEASE_INDEX=<URL>` in the appliance's `/etc/kubehenge/appliance.env`. The same checks apply to it, so a mirror has to copy the index at least weekly.
+- A mirror of the index and its signatures can be named with `KUBEHENGE_RELEASE_INDEX=<URL>` in the appliance's `/etc/kubehenge/appliance.env`. The same checks apply to it, so a mirror has to copy the index at least weekly. The archives still come from the addresses the index names, so the appliance has to reach those too, directly or through the saved proxy.
 
 ### What is installed
 
