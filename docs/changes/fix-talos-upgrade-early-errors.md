@@ -1,3 +1,3 @@
 ### Fixed
 
-- **Talos upgrades:** an upgrade that cannot reach Image Factory, or read or use the cluster's talosconfig, is now tried four times and then reported as failed with its reason, instead of showing "Upgrading" for ever.
+- **Talos upgrades:** an upgrade that cannot reach Image Factory or use the talosconfig is tried four times, then reported as failed with its reason, instead of showing "Upgrading" for ever.
