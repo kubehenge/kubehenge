@@ -58,6 +58,8 @@ type fakeInterface struct {
 	ca bool
 	// acme is each request to the ACME routes, as method and path.
 	acme []string
+	// failPolls is how many reads of the backup status fail with a 502 once a snapshot was asked for.
+	failPolls int
 }
 
 func newFakeInterface(t *testing.T) *fakeInterface {
@@ -114,6 +116,11 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	mux.HandleFunc("GET /api/appliance/etcd-backups", f.admin(func(w http.ResponseWriter, _ *http.Request) {
+		if f.failPolls > 0 && f.bodies["POST /api/appliance/etcd-backups/snapshots"] != nil {
+			f.failPolls--
+			answer(w, http.StatusBadGateway, `{"error":"bad gateway"}`)
+			return
+		}
 		last := "20270301T120000Z-v1.37.1.db.age"
 		if f.bodies["POST /api/appliance/etcd-backups/snapshots"] != nil {
 			last = "20270301T130000Z-v1.37.1.db.age"
@@ -426,6 +433,26 @@ func TestApplianceReadyForReboot(t *testing.T) {
 	}
 	if _, err = f.run(f.args("user@pve", "ready-for-reboot")...); err == nil || err.Error() != "user@pve needs Sys.Modify on /" {
 		t.Errorf("a user without privileges: %v", err)
+	}
+}
+
+func TestApplianceEtcdBackupsTakeAsksAgainAfterAFailedPoll(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	f.failPolls = 2
+	out, err := f.run(f.args("admin@pve", "etcd-backups", "take")...)
+	if err != nil || out != "Taken: 20270301T130000Z-v1.37.1.db.age\n" {
+		t.Errorf("take: %v\n%s", err, out)
+	}
+}
+
+func TestApplianceEtcdBackupsTakeSaysTheSnapshotGoesOn(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	f.failPolls = 100
+	_, err := f.run(f.args("admin@pve", "etcd-backups", "take")...)
+	if err == nil || !strings.Contains(err.Error(), "goes on in the appliance") {
+		t.Errorf("take = %v, want it to say the snapshot goes on", err)
 	}
 }
 

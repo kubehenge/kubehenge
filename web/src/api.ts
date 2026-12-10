@@ -68,6 +68,7 @@ import type {
   Upgrades,
   Versions,
 } from "./types";
+import { tracked } from "./writes";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -180,12 +181,15 @@ function noteDemo(res: Response): void {
 /** The message for a request that got no answer at all, such as while the appliance restarts. */
 export const noAnswer = "No answer from Kubehenge. Check the connection.";
 
+/** The same for a write, which may have gone through before the answer was lost. */
+export const noAnswerToWrite = "No answer from Kubehenge. The request may still be running, so check before you retry.";
+
 async function fetchAnswer(path: string, init: RequestInit): Promise<Response> {
   try {
     return await fetch(path, init);
   } catch {
     // The browser's own text ("Failed to fetch", "NetworkError when…") tells users nothing.
-    throw new ApiError(0, noAnswer);
+    throw new ApiError(0, init.method === undefined || init.method === "GET" ? noAnswer : noAnswerToWrite);
   }
 }
 
@@ -275,9 +279,14 @@ interface Sent {
   signal?: AbortSignal;
 }
 
-// send makes one call of the API and returns its answer when it is a success. Otherwise it throws
+// send is sendOnce, with a write counted as in flight until it settles, which keeps its dialog open.
+async function send(method: string, path: string, sent: Sent = {}): Promise<Response> {
+  return method === "GET" ? sendOnce(method, path, sent) : tracked(async () => sendOnce(method, path, sent));
+}
+
+// sendOnce makes one call of the API and returns its answer when it is a success. Otherwise it throws
 // the API's own message, and a lost session returns the interface to sign-in.
-async function send(
+async function sendOnce(
   method: string,
   path: string,
   { body, form, headers: extra = {}, signal }: Sent = {},

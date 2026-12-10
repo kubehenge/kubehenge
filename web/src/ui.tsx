@@ -22,6 +22,7 @@ import { giveFocusBack } from "./focus";
 import { keepCache } from "./poll-cache";
 import { useStaging } from "./staging-context";
 import type { ChangeRequest, Cluster, ClusterClass } from "./types";
+import { useWriteSinceMount } from "./writes";
 
 // minPassphrase is the fewest characters the appliance takes for the state passphrase.
 export const minPassphrase = 16;
@@ -1538,7 +1539,8 @@ const noCleanup = (): void => undefined;
 
 // Dialog is a modal window. Its body and actions are a form: Enter submits it through onSubmit,
 // which the primary action triggers as the form's submit button. Closing it, by Cancel, Escape or
-// the close button, gives the focus back to what had it before it opened.
+// the close button, gives the focus back to what had it before it opened. While a write made from it
+// runs, none of those closes it.
 export function Dialog({
   title,
   onClose,
@@ -1559,6 +1561,23 @@ export function Dialog({
   const titleId = useId();
   const docs = docsLink(title);
   const inline = useInline() !== null;
+  const busy = useWriteSinceMount();
+  useEffect(() => {
+    if (!busy) {
+      return noCleanup;
+    }
+    const held = [
+      ...(ref.current?.querySelectorAll<HTMLButtonElement>(".dialog-actions button[type=button]") ?? []),
+    ].filter((b) => !b.disabled);
+    for (const b of held) {
+      b.disabled = true;
+    }
+    return () => {
+      for (const b of held) {
+        b.disabled = false;
+      }
+    };
+  }, [busy]);
   useLayoutEffect(() => {
     if (inline) {
       return noCleanup;
@@ -1595,7 +1614,9 @@ export function Dialog({
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
-        onClose();
+        if (!busy) {
+          onClose();
+        }
       }}
     >
       <div className="dialog-title">
@@ -1605,7 +1626,7 @@ export function Dialog({
             Docs
           </a>
         )}
-        <button type="button" className="dialog-close" aria-label="Close" onClick={onClose}>
+        <button type="button" className="dialog-close" aria-label="Close" disabled={busy} onClick={onClose}>
           ×
         </button>
       </div>
