@@ -437,6 +437,8 @@ type taskAPI struct {
 	mu      sync.Mutex
 	deletes []string
 	polls   int
+	// failFirst is how many of the first delete requests Proxmox VE refuses, as with a broken storage.
+	failFirst int
 }
 
 func (f *taskAPI) accounts(t *testing.T) *Accounts {
@@ -450,6 +452,10 @@ func (f *taskAPI) accounts(t *testing.T) *Accounts {
 		f.mu.Lock()
 		f.deletes = append(f.deletes, r.PathValue("vmid")+"?"+r.URL.RawQuery)
 		f.mu.Unlock()
+		if len(f.deletes) <= f.failFirst {
+			http.Error(w, "storage 'broken' is not online", http.StatusInternalServerError)
+			return
+		}
 		if r.PathValue("vmid") == "102" {
 			http.Error(w, "Permission check failed (/vms/102, VM.Allocate)", http.StatusForbidden)
 			return
@@ -491,6 +497,34 @@ func TestDeleteVMWaitsForItsTaskToEnd(t *testing.T) {
 	}
 	if f.polls != 2 {
 		t.Errorf("%d task polls, want 2", f.polls)
+	}
+}
+
+func TestDeleteVMRetriesOnceWithoutTheStorageSearch(t *testing.T) {
+	t.Parallel()
+	const search, plain = "100?purge=1&destroy-unreferenced-disks=1", "100?purge=1"
+	for _, tc := range []struct {
+		name    string
+		fail    int
+		queries []string
+		failed  bool
+	}{
+		{"first try fails", 1, []string{search, plain}, false},
+		{"both fail", 2, []string{search, plain}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := &taskAPI{failFirst: tc.fail}
+			err := f.accounts(t).DeleteVM(context.Background(), alice, "one", 100)
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if (err != nil) != tc.failed || !slices.Equal(f.deletes, tc.queries) {
+				t.Errorf("got %v with requests %v, want failure %v with %v", err, f.deletes, tc.failed, tc.queries)
+			}
+			if tc.failed && !strings.Contains(err.Error(), "may leave some of VM 100") {
+				t.Errorf("the error does not say disks may be left: %v", err)
+			}
+		})
 	}
 }
 

@@ -449,7 +449,15 @@ func (r *Runner) Cleanup(ctx context.Context) {
 	if r.address != "" {
 		conf, _ = r.pct(ctx, "config", id)
 	}
+	// A create cut off half way can leave a disk the config does not list, so the first try looks for
+	// one. That scan fails on one broken storage, so the retry leaves it out.
 	_, err := r.pct(ctx, "destroy", id, "--purge", "--destroy-unreferenced-disks", "1")
+	if err != nil && ctx.Err() == nil {
+		if oe, ok := r.Exec.(*OSExec); ok {
+			oe.logf("destroying container %s failed: %v. Retrying without the search for unreferenced disks, which may leave some of container %s\n", id, err, id)
+		}
+		_, err = r.pct(ctx, "destroy", id, "--purge")
+	}
 	r.forgetNeighbour(ctx, conf)
 	// A cancelled create is removed by Proxmox VE itself, so the destroy finds nothing. A fresh read
 	// decides whether anything is left. Its empty /var/lib/lxc/<id>/rootfs is Proxmox VE's own, and a

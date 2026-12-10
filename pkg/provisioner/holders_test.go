@@ -28,6 +28,10 @@ type fakeHolders struct {
 	next     int
 	// created are the VMs created, as "<vmid>@<node>"; deleted those destroyed, with their query.
 	created, deleted []string
+	// failDeletes is how many of the first delete requests Proxmox VE refuses, as with a broken storage.
+	failDeletes int
+	// deleteQueries holds the query of every delete request, refused or not.
+	deleteQueries []string
 }
 
 type fakeVM struct {
@@ -91,6 +95,11 @@ func (f *fakeHolders) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		switch {
 		case r.Method == http.MethodDelete && len(path) == 4:
+			f.deleteQueries = append(f.deleteQueries, fmt.Sprintf("%d %s", vmid, r.URL.RawQuery))
+			if len(f.deleteQueries) <= f.failDeletes {
+				http.Error(w, "storage 'broken' is not online", http.StatusInternalServerError)
+				return
+			}
 			delete(f.vms, vmid)
 			f.deleted = append(f.deleted, fmt.Sprintf("%d %s", vmid, r.URL.RawQuery))
 			reply("UPID:destroy")
@@ -183,12 +192,48 @@ func TestRemoveVolumeHoldersDestroysTheirCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	slices.Sort(f.deleted)
-	want := []string{"100 destroy-unreferenced-disks=1&purge=1", "101 destroy-unreferenced-disks=1&purge=1"}
+	want := []string{"100 purge=1&destroy-unreferenced-disks=1", "101 purge=1&destroy-unreferenced-disks=1"}
 	if !slices.Equal(f.deleted, want) {
 		t.Errorf("deleted %v, want %v", f.deleted, want)
 	}
 	if _, ok := f.vms[4242]; !ok {
 		t.Error("the volume owner went with the holders")
+	}
+}
+
+// A destroy searches for unreferenced disks first. One failure is retried with purge alone, and a
+// second is returned.
+func TestDestroyVMRetriesOnceWithoutTheStorageSearch(t *testing.T) {
+	t.Parallel()
+	const search, plain = "100 purge=1&destroy-unreferenced-disks=1", "100 purge=1"
+	for _, tc := range []struct {
+		name    string
+		fail    int
+		queries []string
+		failed  bool
+	}{
+		{"first try succeeds", 0, []string{search}, false},
+		{"first try fails", 1, []string{search, plain}, false},
+		{"both fail", 2, []string{search, plain}, true},
+	} {
+		for _, site := range []string{"holders", "volume owner"} {
+			t.Run(tc.name+", "+site, func(t *testing.T) {
+				t.Parallel()
+				f := newFakeHolders(webNames)
+				f.holder(100, "pve1", 0, webNames)
+				f.failDeletes = tc.fail
+				p := holdersProxmox(t, f)
+				var err error
+				if site == "holders" {
+					err = p.destroyVolumeHolders(context.Background(), []holderVM{{node: "pve1", vmid: 100}})
+				} else {
+					err = p.destroyVM(context.Background(), "pve1", 100)
+				}
+				if (err != nil) != tc.failed || !slices.Equal(f.deleteQueries, tc.queries) {
+					t.Errorf("got %v with requests %v, want failure %v with %v", err, f.deleteQueries, tc.failed, tc.queries)
+				}
+			})
+		}
 	}
 }
 

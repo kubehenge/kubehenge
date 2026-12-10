@@ -1058,9 +1058,23 @@ func cardMACs(entries map[string]string) []string {
 	return macs
 }
 
-// DeleteVM destroys a VM with its disks and waits for Proxmox VE to finish.
+// DeleteVM destroys a VM with its disks and waits for Proxmox VE to finish. It searches the storages
+// for disks the config does not list. That search fails on one broken storage, so a failed destroy is
+// retried once without it.
 func (a *Accounts) DeleteVM(ctx context.Context, t *Ticket, node string, vmid int) error {
-	path := fmt.Sprintf("/nodes/%s/qemu/%d?purge=1&destroy-unreferenced-disks=1", url.PathEscape(node), vmid)
+	err := a.destroyVM(ctx, t, node, vmid, "purge=1&destroy-unreferenced-disks=1")
+	var answered *APIError
+	if err == nil || ctx.Err() != nil || (errors.As(err, &answered) && strings.HasPrefix(answered.Status, "404")) {
+		return err
+	}
+	if err = a.destroyVM(ctx, t, node, vmid, "purge=1"); err != nil {
+		return fmt.Errorf("%w (retried without the search for unreferenced disks, which may leave some of VM %d)", err, vmid)
+	}
+	return nil
+}
+
+func (a *Accounts) destroyVM(ctx context.Context, t *Ticket, node string, vmid int, query string) error {
+	path := fmt.Sprintf("/nodes/%s/qemu/%d?%s", url.PathEscape(node), vmid, query)
 	req, err := a.newRequest(ctx, http.MethodDelete, path, http.NoBody)
 	if err != nil {
 		return err
