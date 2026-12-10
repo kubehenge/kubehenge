@@ -29,9 +29,21 @@ type Grant struct {
 }
 
 // CreateUpgrader makes the upgrader's user and token and returns the token as
-// user@realm!name=secret. A user of that ID left from before is deleted first, with any token it
-// had. Proxmox VE shows the secret once, here.
+// user@realm!name=secret. A user of that ID that Kubehenge made, left from before, is deleted
+// first, with any token it had. One with another comment is refused. Proxmox VE shows the secret
+// once, here.
 func (a *Accounts) CreateUpgrader(ctx context.Context, t *Ticket, u *Upgrader) (string, error) {
+	var existing struct {
+		Comment string `json:"comment"`
+	}
+	readErr := a.send(ctx, t, http.MethodGet, "/access/users/"+url.PathEscape(u.User), nil, &existing)
+	switch {
+	case IsNoSuchUser(readErr):
+	case readErr != nil:
+		return "", fmt.Errorf("reading the user %s: %w", u.User, readErr)
+	case existing.Comment != u.Comment:
+		return "", fmt.Errorf("user %s exists and is not Kubehenge's. Remove or rename it", u.User)
+	}
 	if err := a.DeleteUser(ctx, t, u.User); err != nil {
 		return "", err
 	}
@@ -230,14 +242,20 @@ func (a *Accounts) CreateOwnToken(ctx context.Context, userid, password, name, c
 // that does not exist is no error.
 func (a *Accounts) DeleteUser(ctx context.Context, t *Ticket, userid string) error {
 	err := a.send(ctx, t, http.MethodDelete, "/access/users/"+url.PathEscape(userid), nil, nil)
-	// Proxmox VE names a missing user its own way.
-	if apiErr, ok := errors.AsType[*APIError](err); ok && strings.Contains(apiErr.Status, "no such user") {
+	if IsNoSuchUser(err) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("deleting the user %s: %w", userid, err)
 	}
 	return nil
+}
+
+// IsNoSuchUser tells whether err is Proxmox VE saying the user does not exist, which it words its
+// own way.
+func IsNoSuchUser(err error) bool {
+	apiErr, ok := errors.AsType[*APIError](err)
+	return ok && strings.Contains(apiErr.Status, "no such user")
 }
 
 // send makes a change Proxmox VE answers at once, without a task, with the form as its body. out,

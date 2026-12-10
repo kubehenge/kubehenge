@@ -163,8 +163,8 @@ func (s *Server) managementAutomatic() *managementAutomatic {
 // keeps its token, and the passphrase where the state requires one. It does nothing before every
 // node of Proxmox VE has a libpve-access-control that keeps a group's user-modifiers from making
 // tokens that act as its members. A user kept already is given
-// the upgrader's grants alone, as one made with Administrator on / needs. One whose key is lost is
-// made anew.
+// the upgrader's grants alone, as one made with Administrator on / needs. One that is gone, or
+// whose key is lost, is made anew. Any other failure leaves the user and its token as they are.
 func (s *Server) switchOnUpgrades(ctx context.Context, t *pve.Ticket, passphrase string) error {
 	a := s.Appliance
 	saved := a.SavedSettings()
@@ -177,17 +177,13 @@ func (s *Server) switchOnUpgrades(ctx context.Context, t *pve.Ticket, passphrase
 	spec := upgraderOf(saved)
 	if kept := a.UnattendedOn(); kept != nil && !kept.KeyLost {
 		err := s.Accounts.GrantUpgrader(ctx, t, spec)
-		if err == nil && kept.Narrow {
-			return nil
+		switch {
+		case err == nil:
+			return s.markNarrow(kept)
+		case !pve.IsNoSuchUser(err):
+			return fmt.Errorf("giving %s its grants: %w", upgraderUser, err)
 		}
-		if err == nil {
-			if markErr := a.MarkUnattendedNarrow(); markErr != nil {
-				return fmt.Errorf("recording the narrowed upgrader: %w", markErr)
-			}
-			return nil
-		}
-		// The user is gone or refuses, so it is made anew.
-		s.Log.WarnContext(ctx, "the automatic upgrades' Proxmox VE user is made anew", "error", err)
+		s.Log.WarnContext(ctx, "the automatic upgrades' Proxmox VE user is gone and is made anew", "error", err)
 	}
 	token, err := s.Accounts.CreateUpgrader(ctx, t, spec)
 	if err != nil {
@@ -196,6 +192,17 @@ func (s *Server) switchOnUpgrades(ctx context.Context, t *pve.Ticket, passphrase
 	err = a.KeepUnattended(appliance.Unattended{Passphrase: passphrase, Token: token, By: t.Username, Since: s.now(), Narrow: true})
 	if err != nil {
 		return errors.Join(err, s.Accounts.DeleteUser(ctx, t, upgraderUser))
+	}
+	return nil
+}
+
+// markNarrow records that the kept user holds the upgrader's grants alone.
+func (s *Server) markNarrow(kept *appliance.UnattendedInfo) error {
+	if kept.Narrow {
+		return nil
+	}
+	if err := s.Appliance.MarkUnattendedNarrow(); err != nil {
+		return fmt.Errorf("recording the narrowed upgrader: %w", err)
 	}
 	return nil
 }
