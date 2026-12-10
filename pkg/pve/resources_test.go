@@ -338,6 +338,8 @@ func TestVLANZoneVNetsTagTheirTraffic(t *testing.T) {
 		{Zone: "z", ZoneType: "simple"}:                false,
 		{Zone: "z"}:                                    false,
 		{Zone: "z", ZoneType: "vlan", VLANAware: true}: false,
+		{Zone: "z", ZoneType: "qinq"}:                  true,
+		{Zone: "z", ZoneType: "qinq", VLANAware: true}: false,
 	} {
 		if got := n.TagsTraffic(); got != want {
 			t.Errorf("%+v tags traffic: %v", n, got)

@@ -96,6 +96,13 @@ func TestPreflightRefusesStoragesTheBuildCannotUseBeforeDownloading(t *testing.T
 			"storage local-lvm does not take images content",
 		},
 		{
+			"a disk storage that is not active",
+			[]map[string]any{storageOf("local", "import,iso"), {"storage": "local-lvm", "content": "images", "enabled": 1, "active": 0}},
+			writable,
+			Builder{},
+			"storage local-lvm is not active on node pve1",
+		},
+		{
 			"an import storage the token cannot write",
 			[]map[string]any{storageOf("local", "import,iso"), storageOf("local-lvm", "images")},
 			nil,

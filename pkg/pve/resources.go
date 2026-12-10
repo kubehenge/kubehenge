@@ -134,8 +134,11 @@ type Network struct {
 }
 
 // TagsTraffic tells whether the network puts every frame in a VLAN of its own, so that a VLAN tag on
-// a VM's device would add a second one. A VLAN-aware VNet leaves the tag to the device.
-func (n Network) TagsTraffic() bool { return n.ZoneType == "vlan" && !n.VLANAware }
+// a VM's device would add a second one. A VLAN-aware VNet leaves the tag to the device. A QinQ
+// zone tags like a VLAN zone.
+func (n Network) TagsTraffic() bool {
+	return (n.ZoneType == "vlan" || n.ZoneType == "qinq") && !n.VLANAware
+}
 
 // VLANOnTaggedNetwork is the refusal of a VLAN tag on a VNet whose zone tags its traffic already.
 func VLANOnTaggedNetwork(vnet string) string {

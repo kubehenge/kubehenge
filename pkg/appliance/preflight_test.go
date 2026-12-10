@@ -100,6 +100,18 @@ func TestPreflightNamesAStorageOnceThatTwoChoicesShare(t *testing.T) {
 	}
 }
 
+func TestPreflightWorkloadStoragesMustExistAndTakeImages(t *testing.T) {
+	t.Parallel()
+	s := settings("pve1")
+	s.WorkloadDatastores = []string{"local-lvm", "gone", "local"}
+	f := s.Preflight(healthy(), false)
+	mentions(t, f.Errors, "Workload storage gone does not exist")
+	mentions(t, f.Errors, "Workload storage local lacks the images content type")
+	if len(f.Errors) != 2 {
+		t.Errorf("only the two bad storages are findings: %+v", f.Errors)
+	}
+}
+
 func TestPreflightSharedStorageHoldsEveryNodesDisks(t *testing.T) {
 	t.Parallel()
 	s := settings("pve1")
@@ -280,18 +292,35 @@ func TestPreflightTemplateBuildPlace(t *testing.T) {
 	mentions(t, build(TemplateRefresh{Node: "pve9"}).Preflight(healthy(), false).Errors, "Node pve9 is not in the Proxmox VE cluster", "template build node")
 }
 
+func TestPreflightWarnsOfABuildVLANOnATaggingVNet(t *testing.T) {
+	t.Parallel()
+	inv := healthy()
+	inv.Networks = map[string]pve.Network{"corp": {Zone: "qz", ZoneType: "qinq"}}
+	s := settings("pve1")
+	s.TemplateRefresh = &TemplateRefresh{Enabled: true, Bridge: "qz/corp", VLAN: 20}
+	mentions(t, s.Preflight(inv, false).Warnings, "Template build: VNet corp is in a VLAN zone and tags already")
+	s.TemplateRefresh.VLAN = 0
+	for _, e := range s.Preflight(inv, false).Warnings {
+		if strings.Contains(e, "tags already") {
+			t.Errorf("an untagged build: %s", e)
+		}
+	}
+}
+
 func TestPreflightTemplateBuildDefaultsAndOff(t *testing.T) {
 	t.Parallel()
 	// Unset, the build takes the first management node, workload storage and workload bridge.
 	s := settings("pve1")
 	s.WorkloadDatastores, s.WorkloadBridges = []string{"fast", "local-lvm"}, []string{"vmbr7", "vmbr0"}
 	s.TemplateRefresh = &TemplateRefresh{Enabled: true}
-	f := s.Preflight(healthy(), false)
+	withFast := healthy()
+	withFast.Storages = append(withFast.Storages, pve.Storage{Storage: "fast", Node: "pve2", Content: []string{"images"}, Active: true, Avail: 200 * gib})
+	f := s.Preflight(withFast, false)
 	mentions(t, f.Errors, "Storage fast is not enabled on node pve1")
 	mentions(t, f.Warnings, "Node pve1 has no bridge vmbr7")
 
 	s.TemplateRefresh = &TemplateRefresh{Enabled: false}
-	if f = s.Preflight(healthy(), false); len(f.Errors) != 0 {
+	if f = s.Preflight(withFast, false); len(f.Errors) != 0 {
 		t.Errorf("refresh off must not check the build place: %v", f.Errors)
 	}
 

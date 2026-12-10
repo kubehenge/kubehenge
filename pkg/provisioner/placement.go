@@ -178,7 +178,9 @@ func (p *Placer) place(ctx context.Context, c *clusterv1.Cluster, online []Node,
 	narrowedWhy(online, offered, fitted, hosts, why)
 	p.markShort(ctx, c, short)
 	if sites != nil {
-		p.markDisks(ctx, c, sites.Space, nodeNames(usable, chosen))
+		// Only the nodes that can run the cluster's VMs, which its templates reach, hold its disks.
+		reachable := slices.DeleteFunc(nodeNames(usable, chosen), func(n string) bool { return !slices.Contains(offered, n) })
+		p.markDisks(ctx, c, sites.Space, reachable)
 	}
 	if newer {
 		p.sayNewer(c, online)

@@ -257,6 +257,22 @@ func (s *Settings) checkStorages(inv *Inventory, f *Findings) {
 			checkStorageOn(inv, f, c.name, c.content, node, "choose another storage")
 		}
 	}
+	// The clusters' nodes are not the settings' nodes, so a workload storage need only exist
+	// somewhere and take disk images.
+	for _, name := range s.WorkloadDatastores {
+		var found, takes bool
+		for i := range inv.Storages {
+			if st := &inv.Storages[i]; st.Storage == name {
+				found, takes = true, takes || slices.Contains(st.Content, "images")
+			}
+		}
+		switch {
+		case !found:
+			f.Errors = append(f.Errors, fmt.Sprintf("Workload storage %s does not exist on any node, or you may not see it. Choose another storage under What clusters may use.", name))
+		case !takes:
+			f.Errors = append(f.Errors, fmt.Sprintf("Workload storage %s lacks the images content type. Add it under Datacenter, Storage, Edit, Content, or choose another storage.", name))
+		}
+	}
 }
 
 // checkISOStorageShared warns when the clusters' VM disks can sit on shared storage that a VM can
@@ -461,6 +477,9 @@ func (s *Settings) checkBuildPlace(inv *Inventory, f *Findings) {
 		checkBridgeOn(inv, &bridge, site.bridge, site.node, "set another template build bridge or node")
 		for _, e := range bridge.Errors {
 			f.Warnings = append(f.Warnings, e+" Only the build of a Talos template uses it.")
+		}
+		if _, n := pve.SplitBridge(site.bridge); s.TemplateRefresh != nil && s.TemplateRefresh.VLAN > 0 && inv.Networks[n].TagsTraffic() {
+			f.Warnings = append(f.Warnings, "Template build: "+pve.VLANOnTaggedNetwork(n)+" Only the build of a Talos template uses it.")
 		}
 	}
 }

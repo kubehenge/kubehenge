@@ -219,6 +219,35 @@ func TestCheckRangesRefusesRangesThatAreNoNetworksOrOverlap(t *testing.T) {
 	}
 }
 
+func TestRangesKeepClearOfEndpointLoadBalancerAndDNSAddresses(t *testing.T) {
+	t.Parallel()
+	hooks, _ := hooksFor(t)
+	class := rke2Class(t)
+	network := strings.Replace(ipv4Network, `"dnsServers":["10.0.0.1"]`, `"dnsServers":["10.0.0.1","172.30.1.53"]`, 1)
+	c := familyCluster(network, "10.96.0.10")
+	c.Spec.Topology.Variables = append(c.Spec.Topology.Variables,
+		clusterv1.ClusterVariable{Name: loadBalancerVariable, Value: apiextensionsv1.JSON{Raw: []byte(`{"enabled":true,"addresses":["172.31.4.0/24"]}`)}})
+	c.Spec.ClusterNetwork.Pods.CIDRBlocks, c.Spec.ClusterNetwork.Services.CIDRBlocks = []string{"172.30.0.0/16"}, []string{"10.96.0.0/12"}
+	err := checkRanges(c, class)
+	for _, want := range []string{"pod range 172.30.0.0/16 overlaps the DNS server 172.30.1.53", "service range 10.96.0.0/12 overlaps the control-plane endpoint 10.96.0.10"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("got %v, want %q", err, want)
+		}
+	}
+	c.Spec.ClusterNetwork.Pods.CIDRBlocks, c.Spec.ClusterNetwork.Services.CIDRBlocks = []string{"172.31.0.0/16"}, []string{"10.97.0.0/16"}
+	if err = checkRanges(c, class); err == nil || !strings.Contains(err.Error(), "pod range 172.31.0.0/16 overlaps the load-balancer addresses 172.31.4.0-172.31.4.255") {
+		t.Errorf("load-balancer addresses: %v", err)
+	}
+	// The defaulter's own picks keep clear too: RKE2's 10.42 pods hold the DNS server.
+	picked := familyCluster(strings.Replace(ipv4Network, `"dnsServers":["10.0.0.1"]`, `"dnsServers":["10.42.0.53"]`, 1), "10.0.0.5")
+	if err = (&ClusterDefaulter{Hooks: hooks}).Default(context.Background(), picked); err != nil {
+		t.Fatal(err)
+	}
+	if got := picked.Spec.ClusterNetwork.Pods.CIDRBlocks; len(got) != 1 || got[0] == "10.42.0.0/16" {
+		t.Errorf("pods = %v, want a range clear of the DNS server", got)
+	}
+}
+
 func TestValidatorChecksTheRangesOfNewClusters(t *testing.T) {
 	t.Parallel()
 	hooks, _ := hooksFor(t)

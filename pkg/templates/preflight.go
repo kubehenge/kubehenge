@@ -146,6 +146,8 @@ func (b *Builder) preflight(ctx context.Context, t *Template) ([]nodeStorage, er
 			return nil, lasting(fmt.Errorf("storage %s is not on node %s or not visible to the builder's token", check.name, b.Node))
 		case !s.takes(check.content):
 			return nil, wrongContent(check.name, check.content)
+		case s.Active == 0 || s.Enabled == 0:
+			return nil, lasting(fmt.Errorf("storage %s is not active on node %s. In Proxmox VE check that it is enabled and online, or choose another storage", check.name, b.Node))
 		}
 	}
 	if !holds(ctx, b.Client, "/storage/"+b.ImportStorage, privAllocateTemplate) {
