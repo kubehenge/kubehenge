@@ -122,8 +122,9 @@ type exportRecord struct {
 func (a *Appliance) exportFile() string { return a.etcdBackupFile("export.json") }
 
 // exportFingerprint identifies the settings an export carries and an import restores: the target,
-// its access key, the schedule's target and the snapshots' recipient.
-func exportFingerprint(b *exportBackups) string {
+// its access key, the schedule's target, the snapshots' recipient and the applied settings, whose
+// bytes are the settings.json the export carries.
+func exportFingerprint(b *exportBackups, applied []byte) string {
 	raw, err := json.Marshal(struct {
 		Schedule        string       `json:"schedule"`
 		AccessKeyID     string       `json:"accessKeyId"`
@@ -132,7 +133,8 @@ func exportFingerprint(b *exportBackups) string {
 		Target          BackupTarget `json:"target"`
 		SpecKey         string       `json:"specKey"`
 		SpecRecipients  []string     `json:"specRecipients"`
-	}{b.Settings.Target, b.Keys.AccessKeyID, b.Keys.SecretAccessKey, b.Keys.Recipient, b.Target, b.SpecKey, b.Settings.SpecRecipients})
+		Applied         []byte       `json:"applied"`
+	}{b.Settings.Target, b.Keys.AccessKeyID, b.Keys.SecretAccessKey, b.Keys.Recipient, b.Target, b.SpecKey, b.Settings.SpecRecipients, applied})
 	if err != nil {
 		// Strings and plain structs always marshal. Distinct input still gives a distinct value.
 		raw = fmt.Appendf(nil, "%+v", b)
@@ -180,7 +182,11 @@ func (a *Appliance) exportDue(st *EtcdBackupStatus) (bool, *time.Time) {
 	if err != nil {
 		return false, at
 	}
-	stale := rec == nil || rec.Fingerprint != exportFingerprint(now)
+	applied, err := os.ReadFile(filepath.Join(a.workdir(), "settings.json"))
+	if err != nil {
+		return false, at
+	}
+	stale := rec == nil || rec.Fingerprint != exportFingerprint(now, applied)
 	if now.SpecKey != "" {
 		return stale, at
 	}
@@ -237,7 +243,7 @@ func (a *Appliance) ExportState(ctx context.Context, statePassphrase, exportPass
 	if err != nil {
 		return nil, err
 	}
-	rec := exportRecord{At: a.now().UTC(), Fingerprint: exportFingerprint(backups)}
+	rec := exportRecord{At: a.now().UTC(), Fingerprint: exportFingerprint(backups, settings)}
 	if err := writeJSONFile(a.exportFile(), rec); err != nil {
 		return nil, err
 	}
@@ -335,7 +341,7 @@ func (a *Appliance) ImportState(ctx context.Context, sealed []byte, exportPassph
 	if err := a.importStateKey(b); err != nil {
 		return err
 	}
-	if err := writeJSONFile(a.exportFile(), exportRecord{At: b.Created, Fingerprint: exportFingerprint(&b.Backups)}); err != nil {
+	if err := writeJSONFile(a.exportFile(), exportRecord{At: b.Created, Fingerprint: exportFingerprint(&b.Backups, b.Settings)}); err != nil {
 		return err
 	}
 	// The snapshots' talosconfig is made again when the nodes answer. Until then a restore, which

@@ -103,7 +103,7 @@ After the appliance is lost:
 
 An import is refused where a management cluster is already set up. A wrong passphrase and a changed file are refused before anything is written.
 
-After a snapshot succeeds, the appliance warns when no export was taken since the target, its access key or the snapshots' key last changed. Keep the file and both passphrases apart from the appliance.
+After a snapshot succeeds, the appliance warns when no export was taken since the applied settings, the target, its access key or the snapshots' key last changed. Keep the file and both passphrases apart from the appliance.
 
 ## What the template builds may do
 
