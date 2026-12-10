@@ -24,8 +24,13 @@ func (s *Server) followUpgrade(r *http.Request, u user) {
 	if mu := s.managementUpgrade(); mu == nil || !mu.Behind || a.Holding() != "" || a.Busy() {
 		return
 	}
+	// The same list s.setup demands when it gets the saved settings.
+	saved := a.SavedSettings()
+	if saved == nil {
+		return
+	}
 	privs, err := s.Accounts.Privileges(r.Context(), u.ticket, "/")
-	if err != nil || !privs.Has(setupPrivileges...) {
+	if err != nil || !privs.Has(runPrivileges(saved.ProxmoxHA || a.ReleasesHA(saved), saved.EtcdRestore)...) {
 		return
 	}
 	s.followMu.Lock()
