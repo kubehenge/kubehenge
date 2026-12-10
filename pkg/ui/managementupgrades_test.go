@@ -17,6 +17,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/kubernetes"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -104,9 +105,69 @@ func withManagementCluster(t *testing.T, h *harness) *appliance.Appliance {
 	}
 	management := k8sfake.NewClientset()
 	a.ManagementClient = func([]byte) (kubernetes.Interface, error) { return management, nil }
+	controlPlane(t, h.kube, "")
 	h.server.Appliance = a
 	h.server.NewKube = func([]byte) (client.Client, error) { return h.kube, nil }
 	return a
+}
+
+// controlPlane puts three control-plane nodes in the management cluster, each with a ready
+// kube-apiserver pod, except that the node named down is not ready.
+func controlPlane(t *testing.T, kube client.Client, down string) {
+	t.Helper()
+	for _, name := range []string{"kubehenge-cp-0", "kubehenge-cp-1", "kubehenge-cp-2"} {
+		ready := corev1.ConditionTrue
+		if name == down {
+			ready = corev1.ConditionFalse
+		}
+		node := &corev1.Node{Name: name, Labels: map[string]string{"node-role.kubernetes.io/control-plane": ""}}
+		pod := &corev1.Pod{
+			Name: "kube-apiserver-" + name, Namespace: "kube-system", Spec: corev1.PodSpec{NodeName: name},
+			Status: corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}},
+		}
+		ctx := context.Background()
+		if err := kube.Create(ctx, node); err != nil && !apierrors.IsAlreadyExists(err) {
+			t.Fatal(err)
+		}
+		node.Status.Conditions = []corev1.NodeCondition{{Type: corev1.NodeReady, Status: ready}}
+		if err := kube.Status().Update(ctx, node); err != nil {
+			t.Fatal(err)
+		}
+		if err := kube.Create(ctx, pod); err != nil && !apierrors.IsAlreadyExists(err) {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A node of the management cluster that does not answer holds the automatic run back, without
+// recording the release as followed. Once every node answers, the same release starts.
+func TestAutomaticManagementUpgradeWaitsForNodes(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	released(t, a)
+	if err := a.KeepUnattended(appliance.Unattended{Passphrase: statePassphrase, Token: upgraderUser + "!apply=5ec2e7", By: "admin@pve"}); err != nil {
+		t.Fatal(err)
+	}
+	manual := a.Current().Started
+	controlPlane(t, h.kube, "kubehenge-cp-1")
+	h.server.applyDueManagement()
+	if j := a.Current(); j.Automatic || !j.Started.Equal(manual) || a.Followed() == a.Release || !h.server.followPending() {
+		t.Fatalf("started with a node down: %+v, followed %q", j, a.Followed())
+	}
+	if got, want := h.server.managementAutomatic().Waiting, "Waits until every management node answers: kubehenge-cp-1 does not."; got != want {
+		t.Fatalf("waiting = %q, want %q", got, want)
+	}
+
+	controlPlane(t, h.kube, "")
+	h.server.applyDueManagement()
+	if j := jobEnded(t, a); !j.Automatic || j.State != "succeeded" || a.Followed() != "0.2.0" {
+		t.Fatalf("the automatic run: %+v, followed %q", j, a.Followed())
+	}
+	if got := h.server.managementAutomatic().Waiting; got != "" {
+		t.Fatalf("still waiting: %q", got)
+	}
 }
 
 func jobEnded(t *testing.T, a *appliance.Appliance) *appliance.JobView {

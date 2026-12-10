@@ -166,6 +166,7 @@ export function AutomaticManagement({
         )}
       </Field>
       {m.on && m.imageStorage !== undefined && <p className="muted">Also writes VM templates on {m.imageStorage}.</p>}
+      {m.on && m.waiting !== undefined && <p className="muted">{m.waiting}</p>}
       {asking && (
         <Field label="State passphrase" hint={`At least ${minPassphrase} characters`}>
           {(id) => (
