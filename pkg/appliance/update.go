@@ -193,6 +193,14 @@ func (u *Updater) Recover(ctx context.Context) error {
 	return fmt.Errorf("the upgrade to %s was cut off in the middle and is %w, so the interface starts again on %s", p.To, ErrRecovered, p.From)
 }
 
+// RecoverAfterStop is what the updater's own unit runs once it ends, as it does however it ends.
+// An upgrade that died without recording its end, by a kill or an out-of-memory stop, is undone or
+// recorded as failed, and the interface restarted on the software put back. A run that ended
+// itself left nothing to do. It does nothing while another upgrade holds the job lock.
+func (u *Updater) RecoverAfterStop(ctx context.Context) error {
+	return u.recoverRestarting(ctx)
+}
+
 // take reads and removes the request. A symbolic link or anything but a small regular file is
 // refused: the interface's user owns the directory, not the files root acts on.
 func (u *Updater) take() (UpdateRequest, bool, error) {

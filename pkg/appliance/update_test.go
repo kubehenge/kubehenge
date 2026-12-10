@@ -472,6 +472,88 @@ func TestRecoverRecordsAnUpgradeCutOffBeforeTheSwap(t *testing.T) {
 	installedIs(t, u, "0.1.0", "")
 }
 
+// The updater's unit runs RecoverAfterStop after every end of the run. A run killed before it
+// replaced anything leaves "updating", which becomes failed.
+func TestRecoverAfterStopRecordsAKilledRun(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	u, restarts := newUpdater(t, rs)
+	u.write(&UpdateStatus{State: StateUpdating, From: "0.1.0", Step: StepDownload})
+	if err := u.RecoverAfterStop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if st := u.Spool.Status(); st == nil || st.State != StateFailed || st.RolledBack {
+		t.Errorf("status = %+v", st)
+	}
+	if *restarts != 0 {
+		t.Errorf("%d restarts with nothing put back", *restarts)
+	}
+}
+
+// A run killed in the middle of the swap is undone and the interface restarted on the old release.
+func TestRecoverAfterStopUndoesAKilledSwap(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	u, restarts := newUpdater(t, rs)
+	halfUpgraded(t, u)
+	unlock, err := LockJobs(u.ApplianceDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = u.RecoverAfterStop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, u.binary("kubehenge")); got != "binary 0.2.0" || *restarts != 0 {
+		t.Fatalf("undid an upgrade under way: binary %q, %d restarts", got, *restarts)
+	}
+	unlock()
+	if err = u.RecoverAfterStop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	installedIs(t, u, "0.1.0", "")
+	if *restarts != 1 {
+		t.Errorf("%d restarts, want 1", *restarts)
+	}
+	if st := u.Spool.Status(); st == nil || st.State != StateFailed || !st.RolledBack || st.To != "0.2.0" {
+		t.Errorf("status = %+v", st)
+	}
+}
+
+// After a run that ended itself, the stop changes nothing.
+func TestRecoverAfterStopLeavesAFinishedRun(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	u, restarts := newUpdater(t, rs)
+	if err := u.Spool.Request(UpdateRequest{Version: "0.2.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	before, after := *restarts, *u.Spool.Status()
+	if err := u.RecoverAfterStop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := *u.Spool.Status(); got != after || *restarts != before {
+		t.Errorf("status %+v, want %+v, and %d restarts, want %d", got, after, *restarts, before)
+	}
+	installedIs(t, u, "0.2.0", "tofu 1.14.0")
+
+	if err := u.Spool.Request(UpdateRequest{Version: "0.2.5"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Run(context.Background()); err == nil {
+		t.Fatal("the upgrade to 0.2.5 did not fail")
+	}
+	failed := *u.Spool.Status()
+	if err := u.RecoverAfterStop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := *u.Spool.Status(); got != failed {
+		t.Errorf("a failed run's status changed: %+v, was %+v", got, failed)
+	}
+}
+
 // The next request first puts back what an upgrade cut off in the middle set aside, instead of
 // setting the half-new software aside over it.
 func TestUpdateUndoesAnUpgradeCutOffFirst(t *testing.T) {

@@ -12,6 +12,10 @@ Type=oneshot
 # is checked against the release keys built into the binary wherever it comes from.
 EnvironmentFile=/etc/kubehenge/appliance.env
 ExecStart=/usr/local/bin/kubehenge update --spool /var/lib/kubehenge-update
+# Runs after every end of the run, a kill included, and undoes an upgrade it left cut off. It has
+# to outlast the wait for the interface to serve again, which the stop timeout bounds.
+ExecStopPost=/usr/local/bin/kubehenge update --after-stop --spool /var/lib/kubehenge-update
+TimeoutStopSec=5min
 # The download, then up to twice the wait for the interface to serve: once on the new release and,
 # should it not, once more on the old one put back.
 TimeoutStartSec=20min
