@@ -10,6 +10,7 @@ import (
 
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/pve"
 	"github.com/kubehenge/kubehenge/pkg/templates"
@@ -65,6 +66,8 @@ type Sites struct {
 	// SimpleVNets are the VNets in a simple zone, a separate bridge on each node with no link
 	// between them. A VNet whose zone the token cannot read is not listed.
 	SimpleVNets map[string]bool
+	// pick is the build of a line the cluster being judged is cloned from. Unset, it is the newest.
+	pick func(line []string) (time.Time, bool)
 }
 
 // SiteSource looks at the storages and templates; *Proxmox is the real one.
@@ -290,6 +293,26 @@ func (s *Sites) Refusal(c *clusterv1.Cluster, allowed []Node) error {
 	return nil
 }
 
+// forCluster is the sites as the cluster's machines see its templates: the build that
+// NodeImageBuilds.Pick selects for it, as nodeImages patches it in, in place of the newest.
+// Where that cannot be told, such as for a Talos cluster, the newest build stands.
+func (s *Sites) forCluster(ctx context.Context, r client.Reader, soak time.Duration, c *clusterv1.Cluster) *Sites {
+	if s == nil || r == nil || !RefreshesNodes(c) {
+		return s
+	}
+	t, err := NodeImageTime(c)
+	if err != nil {
+		return s
+	}
+	builds, err := ClassBuilds(ctx, r, c)
+	if err != nil {
+		return s
+	}
+	picked := *s
+	picked.pick = func(line []string) (time.Time, bool) { return builds.Pick(line, t, soak) }
+	return &picked
+}
+
 // templateLines are the template lines a cluster's machines are cloned from. A cluster whose lines
 // cannot be worked out is judged by other checks, which report why.
 func templateLines(c *clusterv1.Cluster) [][]string {
@@ -311,16 +334,25 @@ func templateLines(c *clusterv1.Cluster) [][]string {
 	return lines
 }
 
-// newest are the templates of the newest build of a line.
+// newest are the templates of the build of a line that the cluster is cloned from, the newest
+// unless the sites were judged for a cluster.
 func newest(s *Sites, line []string) []TemplateSite {
 	key := templates.LineKey(line)
 	var out []TemplateSite
+	picked, byPick := time.Time{}, false
+	if s.pick != nil {
+		picked, byPick = s.pick(line)
+	}
 	for i := range s.Templates {
 		t := &s.Templates[i]
 		if templates.LineKey(t.Tags) != key {
 			continue
 		}
 		switch {
+		case byPick:
+			if t.Built.Equal(picked) {
+				out = append(out, *t)
+			}
 		case len(out) == 0 || t.Built.After(out[0].Built):
 			out = append(out[:0], *t)
 		case t.Built.Equal(out[0].Built):

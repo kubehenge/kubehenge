@@ -898,6 +898,7 @@ func (o *controllerOptions) addPlacement(mgr manager.Manager, extensions *server
 		Interval:       placementInterval,
 		Events:         mgr.GetEventRecorder("kubehenge"),
 		WorkloadPool:   o.r.WorkloadPool,
+		Soak:           o.nodeImageSoak,
 	}
 	if hooks.Registrar != nil {
 		placer.Workload = hooks.Registrar.Remotes.Workload

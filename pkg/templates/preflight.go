@@ -19,8 +19,9 @@ type listedNode struct {
 	Status string `json:"status"`
 }
 
-// pickNode sets Node to the first of Candidates that is online and whose CPU runs the template's
-// node OS, so that a node in maintenance costs no build.
+// pickNode sets Node to the first of Candidates that is online, whose CPU runs the template's
+// node OS and where the build storage is active with disk images, so that a node in maintenance
+// or one outside a node-limited storage costs no build.
 func (b *Builder) pickNode(ctx context.Context, t *Template) error {
 	if len(b.Candidates) == 0 {
 		return nil
@@ -49,6 +50,13 @@ func (b *Builder) pickNode(ctx context.Context, t *Template) error {
 			why = append(why, fmt.Sprintf("%s reaches only x86-64-v%d", name, have))
 			continue
 		}
+		if b.Storage != "" {
+			if reason := b.storageFault(ctx, name); reason != "" {
+				b.logf("skipping node %s: %s", name, reason)
+				why = append(why, name+" "+reason)
+				continue
+			}
+		}
 		if name != b.Node {
 			b.logf("building on node %s", name)
 		}
@@ -56,6 +64,24 @@ func (b *Builder) pickNode(ctx context.Context, t *Template) error {
 		return nil
 	}
 	return fmt.Errorf("none of the nodes %s can build %s: %s", strings.Join(b.Candidates, ", "), t.LineName, strings.Join(why, ", "))
+}
+
+// storageFault says why the build storage cannot hold the template's disk on the node, or "".
+func (b *Builder) storageFault(ctx context.Context, node string) string {
+	list, err := listNodeStorages(ctx, b.Client, node)
+	if err != nil {
+		return "cannot list its storages (" + pve.Reason(err) + ")"
+	}
+	i := slices.IndexFunc(list, func(s nodeStorage) bool { return s.Storage == b.Storage })
+	switch {
+	case i < 0:
+		return "does not have storage " + b.Storage
+	case list[i].Active == 0 || list[i].Enabled == 0:
+		return "has storage " + b.Storage + " inactive"
+	case !list[i].takes("images"):
+		return "has storage " + b.Storage + " without disk images content"
+	}
+	return ""
 }
 
 const (
