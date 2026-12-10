@@ -337,6 +337,11 @@ func (a *Appliance) unattended() (*Unattended, error) {
 	return &Unattended{Passphrase: s.Passphrase, Token: s.Token, By: f.By, Since: f.Since, Narrow: f.Narrow}, nil
 }
 
+// unattendedRunLimit stops a hung automatic run. The token never expires, so the limit follows the
+// run's own longest timeouts, about 130 minutes in all (the Talos update 40, the read 15, five Helm
+// releases of 15 each), twice over.
+const unattendedRunLimit = 4 * time.Hour
+
 // ApplyUnattended starts applying the saved settings again with what KeepUnattended kept, as an
 // automatic run, and returns at once. It fails with ErrNotUnattended while nothing is kept. What
 // keeps the run from going ahead once it has started fails it, so that its record says why. ready
@@ -347,8 +352,7 @@ func (a *Appliance) ApplyUnattended(ready func(ctx context.Context, kubeconfig [
 		return err
 	}
 	user, _, _ := strings.Cut(u.Token, "!")
-	// As long as a run on an administrator's session may take.
-	by := runner{user: user, automatic: true, until: time.Now().Add(pve.TicketLifetime)}
+	by := runner{user: user, automatic: true, until: time.Now().Add(unattendedRunLimit)}
 	return a.startIn(&a.job, by, "apply", nil, func(ctx context.Context, j *Job) error {
 		ctx = frozenFor(ctx, u)
 		s := a.SavedSettings()

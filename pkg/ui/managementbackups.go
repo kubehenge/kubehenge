@@ -188,8 +188,15 @@ func (s *Server) restoreManagementEtcd(w http.ResponseWriter, r *http.Request, u
 	if !ok {
 		return
 	}
+	// The run takes the ticket's whole life, so it starts on a renewed one.
+	ticket, err := s.Accounts.Renew(r.Context(), u.ticket)
+	if err != nil {
+		done(false)
+		s.proxmoxError(w, r, err)
+		return
+	}
 	name := r.PathValue("name")
-	err := s.Appliance.RestoreEtcd(r.Context(), name, req.Passphrase, u.ticket)
+	err = s.Appliance.RestoreEtcd(r.Context(), name, req.Passphrase, ticket)
 	if jobConflict(err) {
 		done(false)
 		writeError(w, http.StatusConflict, err.Error())
