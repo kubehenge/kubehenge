@@ -143,6 +143,8 @@ func templateAttention(c *clusterv1.Cluster, a *attention) {
 			what = "Template waits to build"
 		case provisioner.HealFailed:
 			severity, what = severityWarning, "Template build failed"
+		case provisioner.HealOff:
+			severity, what = severityWarning, "Template refresh off"
 		}
 		a.add(severity, sectionNodes, what, cond.Message, cond.LastTransitionTime.Time)
 	}
