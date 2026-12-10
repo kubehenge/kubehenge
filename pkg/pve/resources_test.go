@@ -467,7 +467,7 @@ func TestDeleteVMWaitsForItsTaskToEnd(t *testing.T) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if want := []string{"100?purge=1&destroy-unreferenced-disks=1"}; !reflect.DeepEqual(f.deletes, want) {
+	if want := []string{"100?purge=1"}; !reflect.DeepEqual(f.deletes, want) {
 		t.Errorf("deletes %v, want %v", f.deletes, want)
 	}
 	if f.polls != 2 {

@@ -988,7 +988,7 @@ func cardMACs(entries map[string]string) []string {
 
 // DeleteVM destroys a VM with its disks and waits for Proxmox VE to finish.
 func (a *Accounts) DeleteVM(ctx context.Context, t *Ticket, node string, vmid int) error {
-	path := fmt.Sprintf("/nodes/%s/qemu/%d?purge=1&destroy-unreferenced-disks=1", url.PathEscape(node), vmid)
+	path := fmt.Sprintf("/nodes/%s/qemu/%d?purge=1", url.PathEscape(node), vmid)
 	req, err := a.newRequest(ctx, http.MethodDelete, path, http.NoBody)
 	if err != nil {
 		return err

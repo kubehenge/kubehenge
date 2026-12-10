@@ -230,8 +230,8 @@ func (p *Proxmox) removeVolumeOwner(ctx context.Context, vmid int, created strin
 		return err
 	}
 	var upid string
-	params := url.Values{"destroy-unreferenced-disks": {"1"}, "purge": {"1"}}
-	if err := p.Client.Delete(ctx, fmt.Sprintf("/nodes/%s/qemu/%d?%s", node, vmid, params.Encode()), &upid); err != nil {
+	// Every disk is in the config by now. Scanning storages for others would fail on one broken storage.
+	if err := p.Client.Delete(ctx, fmt.Sprintf("/nodes/%s/qemu/%d?purge=1", node, vmid), &upid); err != nil {
 		return fmt.Errorf("deleting volume owner VM %d: %w", vmid, err)
 	}
 	if err := p.waitTask(ctx, node, upid, deleteTaskTimeout); err != nil {

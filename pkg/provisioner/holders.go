@@ -219,8 +219,7 @@ func (p *Proxmox) removeVolumeHolders(ctx context.Context, n Names) error {
 func (p *Proxmox) destroyVolumeHolders(ctx context.Context, holders []holderVM) error {
 	for _, h := range holders {
 		var upid string
-		params := url.Values{"destroy-unreferenced-disks": {"1"}, "purge": {"1"}}
-		err := p.Client.Delete(ctx, fmt.Sprintf("/nodes/%s/qemu/%d?%s", url.PathEscape(h.node), h.vmid, params.Encode()), &upid)
+		err := p.Client.Delete(ctx, fmt.Sprintf("/nodes/%s/qemu/%d?purge=1", url.PathEscape(h.node), h.vmid), &upid)
 		if isMissing(err) {
 			continue
 		}

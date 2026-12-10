@@ -35,8 +35,12 @@ type fakeCluster struct {
 	configs map[int]map[string]any
 	served  []time.Time // when each answer of the resource view was given
 	deleted []int
-	created []map[string]any // the parameters of each VM created, in turn
-	nextIDs []int            // what /cluster/nextid answers, in turn
+	// deleteQueries holds the query of each delete, and failDeletes how many of the first ones the
+	// task of which fails.
+	deleteQueries []string
+	failDeletes   int
+	created       []map[string]any // the parameters of each VM created, in turn
+	nextIDs       []int            // what /cluster/nextid answers, in turn
 	// unstarted are VM IDs whose create task Proxmox VE kills before it runs, leaving the VM
 	// locked for creation.
 	unstarted map[int]bool
@@ -74,7 +78,7 @@ func (f *fakeCluster) deletedVMs() []int {
 
 func (f *fakeCluster) client() *proxmox.Client {
 	f.t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(f.serve))
+	srv := httptest.NewServer(http.HandlerFunc(f.handle))
 	f.t.Cleanup(srv.Close)
 	return proxmox.NewClient(srv.URL+"/api2/json", proxmox.WithHTTPClient(&http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
 		resp, err := http.DefaultTransport.RoundTrip(r)
@@ -92,7 +96,7 @@ func (f *fakeCluster) client() *proxmox.Client {
 func (f *fakeCluster) memoryClient() *proxmox.Client {
 	return proxmox.NewClient("http://fake/api2/json", proxmox.WithHTTPClient(&http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
 		w := httptest.NewRecorder()
-		f.serve(w, r)
+		f.handle(w, r)
 		return w.Result(), nil
 	})}))
 }
@@ -100,6 +104,22 @@ func (f *fakeCluster) memoryClient() *proxmox.Client {
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (rt roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return rt(r) }
+
+// handle records each delete's query, and refuses the first failDeletes of them as Proxmox VE does
+// when a storage is offline.
+func (f *fakeCluster) handle(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodDelete {
+		f.mu.Lock()
+		f.deleteQueries = append(f.deleteQueries, r.URL.RawQuery)
+		refused := len(f.deleteQueries) <= f.failDeletes
+		f.mu.Unlock()
+		if refused {
+			f.refuse(w, "storage 'broken' is not online")
+			return
+		}
+	}
+	f.serve(w, r)
+}
 
 func (f *fakeCluster) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
@@ -556,8 +576,53 @@ func TestDeleteBuildDeletesOnlyTheTemplateListed(t *testing.T) {
 			f := &fakeCluster{t: t, views: [][]map[string]any{{tc.now}}, configs: configsOf(tc.now)}
 			b := &Builder{Client: f.client(), Storage: "local-lvm", Pool: testPool}
 			err := b.DeleteBuild(t.Context(), listed)
+			if tc.deleted && !slices.Equal(f.deleteQueries, []string{"purge=1"}) {
+				t.Errorf("delete queries %v, want purge alone", f.deleteQueries)
+			}
 			if deleted := slices.Contains(f.deletedVMs(), 100); deleted != tc.deleted || (err == nil) != tc.deleted {
 				t.Errorf("DeleteBuild gave %v, deleted %v; want deleted %v", err, deleted, tc.deleted)
+			}
+		})
+	}
+}
+
+func TestDiscardRetriesOnceWithPurgeAlone(t *testing.T) {
+	t.Parallel()
+	_, tags := rke2(t)
+	for _, tc := range []struct {
+		name    string
+		fail    int
+		queries []string
+		deleted bool
+		logged  bool
+	}{
+		{"first try succeeds", 0, []string{"destroy-unreferenced-disks=1&purge=1"}, true, false},
+		{"first try fails", 1, []string{"destroy-unreferenced-disks=1&purge=1", "purge=1"}, true, true},
+		{"both fail", 2, []string{"destroy-unreferenced-disks=1&purge=1", "purge=1"}, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			vm := template(100, "kubehenge-rke2-build-1", tags, testPool)
+			f := &fakeCluster{t: t, views: [][]map[string]any{{vm}}, configs: configsOf(vm), failDeletes: tc.fail}
+			var logged []string
+			b := &Builder{Client: f.client(), Storage: "local-lvm", Pool: testPool, Log: func(format string, args ...any) {
+				logged = append(logged, fmt.Sprintf(format, args...))
+			}}
+			ctx := t.Context()
+			node, err := f.client().Node(ctx, "pve1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			machine, err := node.VirtualMachine(ctx, 100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.discard(ctx, node, machine)
+			if !slices.Equal(f.deleteQueries, tc.queries) || slices.Contains(f.deletedVMs(), 100) != tc.deleted {
+				t.Errorf("logged %q; delete queries %v, deleted %v; want %v, %v", logged, f.deleteQueries, f.deletedVMs(), tc.queries, tc.deleted)
+			}
+			if said := slices.ContainsFunc(logged, func(l string) bool { return strings.Contains(l, "may leave some of VM 100") }); said != tc.logged {
+				t.Errorf("logged %q, want the retry noted: %v", logged, tc.logged)
 			}
 		})
 	}

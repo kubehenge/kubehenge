@@ -183,7 +183,7 @@ func TestRemoveVolumeHoldersDestroysTheirCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	slices.Sort(f.deleted)
-	want := []string{"100 destroy-unreferenced-disks=1&purge=1", "101 destroy-unreferenced-disks=1&purge=1"}
+	want := []string{"100 purge=1", "101 purge=1"}
 	if !slices.Equal(f.deleted, want) {
 		t.Errorf("deleted %v, want %v", f.deleted, want)
 	}
