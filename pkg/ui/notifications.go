@@ -362,7 +362,7 @@ func (s *Server) findBackupGaps(found *notifyFound) {
 	if st.ExportDue {
 		found.problems = append(found.problems, notify.Notice{
 			Key: notifyExportKey, Severity: notify.Warning, Title: "Export the appliance's state",
-			Text: "The backup settings changed since the last export. A new appliance cannot restore without it.", Link: link,
+			Text: "The appliance's settings changed since the last export. A new appliance cannot restore without it.", Link: link,
 		})
 	}
 }

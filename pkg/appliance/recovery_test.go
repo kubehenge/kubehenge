@@ -139,6 +139,33 @@ func TestExportIsDueUntilTakenAndAfterEachChange(t *testing.T) {
 	}
 }
 
+func TestExportIsDueAfterAnAppliedSettingsChange(t *testing.T) {
+	t.Parallel()
+	a, _, now := backedUp(t)
+	ctx := context.Background()
+	configure(t, a, *now)
+	if _, err := a.TakeEtcdSnapshot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ExportState(ctx, passphrase, exportPassphrase); err != nil {
+		t.Fatal(err)
+	}
+	saved := a.SavedSettings()
+	if err := writeJSONFile(filepath.Join(a.workdir(), "settings.json"), saved); err != nil {
+		t.Fatal(err)
+	}
+	if a.EtcdBackups().ExportDue {
+		t.Fatal("an apply with unchanged settings makes the export due")
+	}
+	saved.Nodes = append(saved.Nodes, "pve2")
+	if err := writeJSONFile(filepath.Join(a.workdir(), "settings.json"), saved); err != nil {
+		t.Fatal(err)
+	}
+	if !a.EtcdBackups().ExportDue {
+		t.Fatal("a changed applied setting leaves the export current")
+	}
+}
+
 func TestExportIsDueAtOnceWhenTheRecoveryKeyIsMade(t *testing.T) {
 	t.Parallel()
 	a, _, now := backedUp(t)
