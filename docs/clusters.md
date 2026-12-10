@@ -542,7 +542,7 @@ Over SSH, give the server's host keys as `known_hosts` lines, from the forge's p
 
 ##### Argo CD and Flux interfaces
 
-Argo CD signs in through the cluster's first identity provider, its local admin disabled. The provider's groups listed as admins administer it. Nobody else has any rights in it. With a host name it is served through the ingress controller. Without one, reach it with `kubectl -n argocd port-forward svc/argocd-server 8080:80`.
+Argo CD signs in through the cluster's first identity provider, its local admin disabled. The provider's groups listed as admins administer it. List them as the provider sends them, without the prefix. Nobody else has any rights in it. With a host name it is served through the ingress controller. Without one, reach it with `kubectl -n argocd port-forward svc/argocd-server 8080:80`.
 
 Flux's web interface is off by default. Switched on, it shows every Flux object and the workloads they deployed at its host name. Those signed in can reconcile, suspend and resume them, with their RBAC rights. It signs in with a client secret.
 
@@ -1277,7 +1277,7 @@ A cluster's `oidc` setting lists up to eight OpenID Connect providers whose ID t
 | User name prefix | `oidc:` | Put before every user name, so none passes for a user of another kind. It may not start with `system:`. |
 | Groups claim | `groups` | The claim the groups come from. |
 | Groups prefix | `oidc:` | Put before every group. It may not start with `system:`. |
-| Scopes | `email`, `profile` | Asked for by sign-in tools besides `openid`. |
+| Scopes | `email`, `profile` | Asked for by sign-in tools besides `openid`. Dex and Okta send groups only when `groups` is among them. |
 | CA certificate | none | PEM, when a public CA does not sign the provider's certificate. |
 
 The API server refuses any token whose user name or a group starts with `system:`, whatever the prefixes.
@@ -1288,7 +1288,11 @@ A token gives no rights by itself. Bind the prefixed names with RBAC in the clus
 kubectl create clusterrolebinding platform-admins --clusterrole=cluster-admin --group=oidc:platform-admins
 ```
 
+Providers with the same prefix share names: a group `admins` from either becomes `oidc:admins`. Give each provider its own prefixes when different people run them.
+
 Headlamp signs in with the first provider. kubectl does so through an OpenID Connect credential plugin, such as kubelogin, set to the provider's issuer and client ID.
+
+On kubeadm the API server reaches the providers directly, even when the cluster has a proxy. Its nodes need a route to each issuer.
 
 **Providers for every cluster** are set on the Administration page (**Edit settings** in the Management cluster section, Identity providers), or as `cluster_oidc` with Terraform/OpenTofu. Every new cluster trusts them unless it sets its own list, and a change applies to clusters created afterwards. Whoever runs a provider can issue a token for any name. So adding any other provider needs `Sys.Modify` on the pool, as the admin kubeconfig does. A cluster may keep or drop these with no further privilege.
 
