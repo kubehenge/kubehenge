@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -223,6 +224,37 @@ func TestBridgeMTUsFollowThePortsOfABridgeThatListsNone(t *testing.T) {
 	want := map[string]int{"own": 1450, "onbond": 9000, "mixed": 1500, "portnone": 1500, "noports": 1500, "none": 1500, "ovs": 1500}
 	if got := BridgeMTUs(ifaces); !reflect.DeepEqual(got, want) {
 		t.Errorf("MTUs %v, want %v", got, want)
+	}
+}
+
+func TestNodesMakeNoVersionRequestAndNodeVersionsReadsTheOnlineOnes(t *testing.T) {
+	t.Parallel()
+	var versionReads atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api2/json/cluster/resources", func(w http.ResponseWriter, _ *http.Request) {
+		replyData(t, w, []map[string]any{
+			{"node": "one", "status": "online"}, {"node": "two", "status": "offline"},
+		})
+	})
+	mux.HandleFunc("GET /api2/json/nodes/{node}/status", func(w http.ResponseWriter, _ *http.Request) { replyData(t, w, map[string]any{}) })
+	mux.HandleFunc("GET /api2/json/nodes/{node}/version", func(w http.ResponseWriter, r *http.Request) {
+		versionReads.Add(1)
+		if r.PathValue("node") != "one" {
+			t.Errorf("version asked for on %s", r.PathValue("node"))
+		}
+		replyData(t, w, map[string]any{"version": "8.4.1"})
+	})
+	a := serveAPI(t, mux)
+	nodes, err := a.Nodes(context.Background(), alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := versionReads.Load(); n != 0 {
+		t.Errorf("Nodes made %d version requests, want none", n)
+	}
+	want := map[string]string{"one": "8.4.1"}
+	if got := a.NodeVersions(context.Background(), alice, nodes); !reflect.DeepEqual(got, want) {
+		t.Errorf("versions %v, want %v", got, want)
 	}
 }
 

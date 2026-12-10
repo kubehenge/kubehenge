@@ -485,6 +485,34 @@ func (a *Accounts) Nodes(ctx context.Context, t *Ticket) ([]Node, error) {
 	return nodes, nil
 }
 
+// NodeVersions reads the pve-manager version of each online node, by node. It is a call of its own,
+// one request per node, for the checks that need it: Nodes is polled and stays without it. A node
+// that is not online, or whose version cannot be read, is missing.
+func (a *Accounts) NodeVersions(ctx context.Context, t *Ticket, nodes []Node) map[string]string {
+	var mu sync.Mutex
+	versions := map[string]string{}
+	var wg sync.WaitGroup
+	for _, n := range nodes {
+		if !n.Online {
+			continue
+		}
+		wg.Go(func() {
+			probe, cancel := context.WithTimeout(ctx, cmp.Or(a.probeTimeout, nodeProbeTimeout))
+			defer cancel()
+			var res struct {
+				Version string `json:"version"`
+			}
+			if err := a.get(probe, t, "/nodes/"+url.PathEscape(n.Node)+"/version", &res); err == nil && res.Version != "" {
+				mu.Lock()
+				versions[n.Node] = res.Version
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	return versions
+}
+
 // nodeProbeTimeout bounds the call that tells whether a node answers, so that a node that hangs
 // costs the list this long and no more.
 const nodeProbeTimeout = 10 * time.Second

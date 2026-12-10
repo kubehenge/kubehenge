@@ -42,6 +42,7 @@ func (s *Server) inventory(ctx context.Context, u user, settings *appliance.Sett
 	if inv.Nodes, err = s.Accounts.Nodes(ctx, u.ticket); err != nil {
 		return nil, fmt.Errorf("reading the nodes: %w", err)
 	}
+	inv.NodeVersions = s.Accounts.NodeVersions(ctx, u.ticket, inv.Nodes)
 	names, err := s.Accounts.AccessNames(ctx, u.ticket)
 	if err != nil {
 		return nil, fmt.Errorf("reading the pools, roles, users and groups: %w", err)

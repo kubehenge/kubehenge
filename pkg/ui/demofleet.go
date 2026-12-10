@@ -1374,6 +1374,10 @@ func (a *demoAccounts) Storages(context.Context, *pve.Ticket) ([]pve.Storage, er
 	return list, nil
 }
 
+func (*demoAccounts) NodeVersions(context.Context, *pve.Ticket, []pve.Node) map[string]string {
+	return nil
+}
+
 func (a *demoAccounts) Nodes(context.Context, *pve.Ticket) ([]pve.Node, error) {
 	nodes := a.fleet.data.ProxmoxNodes
 	list := make([]pve.Node, 0, len(nodes))

@@ -12,6 +12,8 @@ import (
 
 	"github.com/luthermonson/go-proxmox"
 	ctrl "sigs.k8s.io/controller-runtime"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // versionFresh is how long a node's Proxmox VE version is kept. A node changes major version only
@@ -60,7 +62,7 @@ func (v *versionCache) read(ctx context.Context, c *proxmox.Client, node string)
 		ctrl.LoggerFrom(ctx).Error(err, "reading a node's Proxmox VE version", "node", node)
 		return have.version, have.major
 	}
-	got := versionRead{version: res.Version, major: majorOf(res.Version), at: now()}
+	got := versionRead{version: res.Version, major: pve.MajorOf(res.Version), at: now()}
 	v.mu.Lock()
 	if v.seen == nil {
 		v.seen = map[string]versionRead{}
@@ -79,16 +81,6 @@ func (v *versionCache) keep(names []string) {
 			delete(v.seen, n)
 		}
 	}
-}
-
-// majorOf is the major version of a pve-manager version such as 9.0.3, and 0 for text that is none.
-func majorOf(version string) int {
-	major, _, _ := strings.Cut(version, ".")
-	n, err := strconv.Atoi(major)
-	if err != nil || n < 0 {
-		return 0
-	}
-	return n
 }
 
 // oldestMajor splits the nodes into those on the oldest major version and those on a newer one.

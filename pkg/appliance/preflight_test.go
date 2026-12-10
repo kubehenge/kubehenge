@@ -50,6 +50,26 @@ func mentions(t *testing.T, messages []string, parts ...string) {
 	t.Errorf("no message holds all of %q in %q", parts, messages)
 }
 
+func TestPreflightRefusesAnOnlineNodeBelowTheSupportedVersion(t *testing.T) {
+	t.Parallel()
+	inv := healthy()
+	inv.NodeVersions = map[string]string{"pve1": "9.0.3", "pve2": "8.4.1"}
+	f := bucketed("pve1").Preflight(inv, false)
+	mentions(t, f.Errors, "Node pve2 runs Proxmox VE 8.4.1", "Upgrade it to Proxmox VE 9 first")
+	if len(f.Errors) != 1 {
+		t.Errorf("errors = %q, want only the version of pve2", f.Errors)
+	}
+}
+
+func TestPreflightSkipsAnOfflineNodeBelowTheSupportedVersion(t *testing.T) {
+	t.Parallel()
+	inv := healthy()
+	inv.NodeVersions, inv.Nodes[1].Online = map[string]string{"pve1": "9.0.3", "pve2": "8.4.1"}, false
+	if f := bucketed("pve1").Preflight(inv, false); len(f.Errors) != 0 {
+		t.Errorf("errors = %q, want none", f.Errors)
+	}
+}
+
 func TestPreflightPassesAHealthyCluster(t *testing.T) {
 	t.Parallel()
 	f := bucketed("pve1").Preflight(healthy(), false)

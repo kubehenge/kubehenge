@@ -32,6 +32,9 @@ var modulePools = []string{"kubehenge-management", "kubehenge", "kubehenge-templ
 type Inventory struct {
 	Storages []pve.Storage
 	Nodes    []pve.Node
+	// NodeVersions are the online nodes' pve-manager versions, by node. A node missing from it has
+	// no version known.
+	NodeVersions map[string]string
 	// Bridges are by node.
 	Bridges map[string][]pve.Bridge
 	// Networks are where Proxmox VE has each bridge the settings name, by its name. A bridge whose
@@ -130,6 +133,7 @@ func (s *Settings) vmsOn() map[string]int {
 func (s *Settings) Preflight(inv *Inventory, owned bool) Findings { //nolint:revive // owned picks which checks apply, not a mode of one
 	f := Findings{Errors: []string{}, Warnings: []string{}}
 	s.checkNodesExist(inv, &f)
+	checkNodeVersions(inv, &f)
 	s.checkStorages(inv, &f)
 	s.checkBridge(inv, &f)
 	s.checkBuildPlace(inv, &f)
@@ -216,6 +220,17 @@ func (s *Settings) checkAPIReach(inv *Inventory, f *Findings) {
 	}
 	if msg := pve.UnsureMessage(r.Unsure); msg != "" {
 		f.Warnings = append(f.Warnings, msg)
+	}
+}
+
+// checkNodeVersions refuses an online node below the supported Proxmox VE major version. A node whose
+// version is unknown is not judged.
+func checkNodeVersions(inv *Inventory, f *Findings) {
+	for _, n := range inv.Nodes {
+		have := inv.NodeVersions[n.Node]
+		if major := pve.MajorOf(have); n.Online && major > 0 && major < pve.MinMajor {
+			f.Errors = append(f.Errors, fmt.Sprintf("Node %s runs Proxmox VE %s. Upgrade it to Proxmox VE %d first.", n.Node, have, pve.MinMajor))
+		}
 	}
 }
 
