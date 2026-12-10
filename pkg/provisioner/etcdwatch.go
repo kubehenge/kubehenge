@@ -120,25 +120,6 @@ type pveLook struct {
 	nodes  []string
 }
 
-// managementNodes is where the VMs named like the management cluster's run. A name two VMs share
-// is left out, since either could be the node's.
-func (l *pveLook) managementNodes() map[string]string {
-	out := map[string]string{}
-	seen := map[string]bool{}
-	for _, g := range l.guests {
-		if !managementNameIndex.MatchString(g.Name) {
-			continue
-		}
-		if seen[g.Name] {
-			delete(out, g.Name)
-			continue
-		}
-		seen[g.Name] = true
-		out[g.Name] = g.Node
-	}
-	return out
-}
-
 func (w *EtcdWatch) readProxmox(ctx context.Context) (*pveLook, error) {
 	ctx, cancel := context.WithTimeout(ctx, watchReadTimeout)
 	defer cancel()
@@ -169,7 +150,7 @@ func (w *EtcdWatch) round(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	record := EtcdHealth{Checked: w.now().UTC(), Nodes: look.nodes, Management: look.managementNodes(), Clusters: []EtcdSet{}}
+	record := EtcdHealth{Checked: w.now().UTC(), Nodes: look.nodes, Clusters: []EtcdSet{}}
 	eachCluster(ctx, w.Client, w.ClassNamespace, "etcd-watch", func(ctx context.Context, c *clusterv1.Cluster) error {
 		members, err := w.watch(ctx, c, look)
 		if len(members) > 0 {

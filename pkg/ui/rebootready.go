@@ -7,6 +7,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // rebootReadyView says whether Proxmox VE hosts may be rebooted, as `kubehenge appliance
@@ -31,7 +32,7 @@ func (s *Server) rebootReady(w http.ResponseWriter, r *http.Request, u user) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), managementHealthTimeout)
 	defer cancel()
-	readiness, err := s.rebootReadiness(ctx, kube)
+	readiness, err := s.rebootReadiness(ctx, kube, u.ticket)
 	if err != nil {
 		s.Log.Warn("reading whether Proxmox VE hosts may reboot", "error", err)
 		writeError(w, http.StatusBadGateway, "the management cluster does not answer: "+err.Error())
@@ -42,16 +43,20 @@ func (s *Server) rebootReady(w http.ResponseWriter, r *http.Request, u user) {
 
 // rebootReadiness joins the management cluster's etcd members, read now, with the record the
 // controller keeps of the workload clusters'.
-func (s *Server) rebootReadiness(ctx context.Context, kube client.Client) (provisioner.RebootReadiness, error) {
+func (s *Server) rebootReadiness(ctx context.Context, kube client.Client, ticket *pve.Ticket) (provisioner.RebootReadiness, error) {
 	record, found, err := provisioner.ReadEtcdHealth(ctx, kube, s.ClassNamespace)
 	if err != nil {
 		return provisioner.RebootReadiness{}, err //nolint:wrapcheck // names what it read
 	}
-	management, err := provisioner.ManagementEtcd(ctx, kube, record.Management)
+	placed, placeErr := s.managementPlaces(ctx, ticket)
+	management, err := provisioner.ManagementEtcd(ctx, kube, placed)
 	if err != nil {
 		return provisioner.RebootReadiness{}, err //nolint:wrapcheck // names what it read
 	}
 	readiness := provisioner.ReadyForReboot(&record, found, &management, s.now())
+	if placeErr != nil {
+		readiness.Refuse("Proxmox VE would not say where the management VMs run, so the user may not see them: " + placeErr.Error())
+	}
 	if reach := s.proxmoxReach(ctx, kube); reach != nil {
 		silent := make([]string, len(reach.Unreachable))
 		for i, n := range reach.Unreachable {
@@ -60,4 +65,29 @@ func (s *Server) rebootReadiness(ctx context.Context, kube client.Client) (provi
 		readiness.Unanswering(silent)
 	}
 	return readiness, nil
+}
+
+// managementPlaces is the Proxmox VE node each VM of the management pool runs on, by VM name, as
+// the signed-in user sees them. The controller's token cannot see that pool. A name two VMs share
+// is left out, since either could be the node's.
+func (s *Server) managementPlaces(ctx context.Context, ticket *pve.Ticket) (map[string]string, error) {
+	members, err := s.Accounts.PoolMembers(ctx, ticket, managementPool)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // names what it read
+	}
+	placed := map[string]string{}
+	seen := map[string]bool{}
+	for i := range members {
+		m := &members[i]
+		if m.Template != 0 || m.Name == "" {
+			continue
+		}
+		if seen[m.Name] {
+			delete(placed, m.Name)
+			continue
+		}
+		seen[m.Name] = true
+		placed[m.Name] = m.Node
+	}
+	return placed, nil
 }

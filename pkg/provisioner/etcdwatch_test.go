@@ -3,7 +3,6 @@ package provisioner
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -414,24 +413,8 @@ func TestReadyForRebootNeedsManagementPlaces(t *testing.T) {
 	management := etcdSet(ManagementEtcdName, member("kubehenge-cp-0", "pve1"), member("kubehenge-cp-1", ""), member("kubehenge-cp-2", "pve3"))
 	record := EtcdHealth{Checked: etcdNow.Add(-time.Minute), Nodes: []string{"pve1", "pve2", "pve3"}}
 	r := ReadyForReboot(&record, true, &management, etcdNow)
-	if r.Ready || !strings.Contains(r.Blocker, "where each management") || r.For("pve1").Ready {
+	if r.Ready || !strings.Contains(r.Blocker, "does not list every management") || r.For("pve1").Ready {
 		t.Errorf("readiness %+v", r)
-	}
-}
-
-// The watch records where the management VMs run, and leaves out a name two VMs share.
-func TestEtcdWatchRecordsManagementPlaces(t *testing.T) {
-	t.Parallel()
-	look := &pveLook{guests: map[int64]pveGuest{
-		100: {VMID: 100, Name: "kubehenge-cp-0", Node: "pve1"},
-		101: {VMID: 101, Name: "kubehenge-cp-1", Node: "pve1"},
-		102: {VMID: 102, Name: "kubehenge-cp-2", Node: "pve2"},
-		103: {VMID: 103, Name: "kubehenge-cp-2", Node: "pve3"},
-		104: {VMID: 104, Name: "web-abc12", Node: "pve3"},
-	}}
-	want := map[string]string{"kubehenge-cp-0": "pve1", "kubehenge-cp-1": "pve1"}
-	if got := look.managementNodes(); !maps.Equal(got, want) {
-		t.Errorf("places %v, want %v", got, want)
 	}
 }
 

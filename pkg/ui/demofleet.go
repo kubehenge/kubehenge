@@ -330,14 +330,12 @@ func (f *demoFleet) etcdHealth() ([]client.Object, error) {
 			Spec:   clusterv1.MachineSpec{Version: "v1.37.1"},
 			Status: clusterv1.MachineStatus{NodeRef: clusterv1.MachineNodeReference{Name: name}},
 		})
+		f.members[managementPool] = append(f.members[managementPool], pve.Member{VMID: 100 + i, Node: hosts[i], Type: memberQEMU, Name: name})
 		pod := demoPod(metav1.NamespaceSystem, "kube-apiserver-"+name, name, f.now.AddDate(0, 0, -30), "250m", "512Mi")
 		objects = append(objects, node, pod)
 	}
 	objects = append(objects, demoControllers()...)
-	record := provisioner.EtcdHealth{Checked: f.now, Nodes: hosts, Management: map[string]string{}, Clusters: []provisioner.EtcdSet{}}
-	for i, host := range hosts {
-		record.Management["kubehenge-cp-"+strconv.Itoa(i)] = host
-	}
+	record := provisioner.EtcdHealth{Checked: f.now, Nodes: hosts, Clusters: []provisioner.EtcdSet{}}
 	for i := range f.data.Clusters {
 		d := &f.data.Clusters[i]
 		set := provisioner.EtcdSet{Cluster: clusterKey(demoNamespace, d.Name)}
