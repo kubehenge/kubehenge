@@ -16,6 +16,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/client-go/tools/events"
+	"k8s.io/client-go/util/retry"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
@@ -359,7 +360,7 @@ func (m *EtcdMaintainer) maintain(ctx context.Context, c *clusterv1.Cluster, set
 		status.Error = readErr.Error()
 	}
 	defrag := m.defragment(ctx, c, &status, trigger)
-	if err := m.record(ctx, c, &status, defrag, trigger); err != nil {
+	if err := m.record(ctx, c, &status, defrag, c.Annotations[EtcdDefragRequestAnnotation], trigger); err != nil {
 		return ctrl.Result{}, err
 	}
 	if w := status.Warning(); w != "" && w != previous.Warning() {
@@ -489,25 +490,39 @@ func (m *EtcdMaintainer) afterDefrag(ctx context.Context, c *clusterv1.Cluster, 
 	}
 }
 
-// record writes the status, the defragmentation if there was one, and takes a request away.
-func (m *EtcdMaintainer) record(ctx context.Context, c *clusterv1.Cluster, status *EtcdStatus, defrag *EtcdDefrag, trigger defragTrigger) error {
+// record writes the status, the defragmentation if there was one, and takes the request this run
+// answered away. A request made while it ran stays for the next run.
+func (m *EtcdMaintainer) record(ctx context.Context, c *clusterv1.Cluster, status *EtcdStatus, defrag *EtcdDefrag, answered string, trigger defragTrigger) error {
 	raw, err := json.Marshal(status)
 	if err != nil {
 		return fmt.Errorf("recording the etcd status: %w", err)
 	}
-	patch := client.MergeFrom(c.DeepCopy())
-	metav1.SetMetaDataAnnotation(&c.ObjectMeta, EtcdStatusAnnotation, string(raw))
+	var rawDefrag []byte
 	if defrag != nil {
-		rawDefrag, err := json.Marshal(defrag)
-		if err != nil {
+		if rawDefrag, err = json.Marshal(defrag); err != nil {
 			return fmt.Errorf("recording the defragmentation: %w", err)
 		}
-		metav1.SetMetaDataAnnotation(&c.ObjectMeta, EtcdDefragAnnotation, string(rawDefrag))
 	}
-	if trigger == defragRequested {
-		delete(c.Annotations, EtcdDefragRequestAnnotation)
-	}
-	if err := m.Client.Patch(ctx, c, patch); err != nil {
+	err = retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		fresh := &clusterv1.Cluster{}
+		if getErr := m.Reader.Get(ctx, client.ObjectKeyFromObject(c), fresh); getErr != nil {
+			return fmt.Errorf("reading the cluster: %w", getErr)
+		}
+		patch := client.MergeFromWithOptions(fresh.DeepCopy(), client.MergeFromWithOptimisticLock{})
+		metav1.SetMetaDataAnnotation(&fresh.ObjectMeta, EtcdStatusAnnotation, string(raw))
+		if defrag != nil {
+			metav1.SetMetaDataAnnotation(&fresh.ObjectMeta, EtcdDefragAnnotation, string(rawDefrag))
+		}
+		if trigger == defragRequested && fresh.Annotations[EtcdDefragRequestAnnotation] == answered {
+			delete(fresh.Annotations, EtcdDefragRequestAnnotation)
+		}
+		if patchErr := m.Client.Patch(ctx, fresh, patch); patchErr != nil {
+			return fmt.Errorf("patching the cluster: %w", patchErr)
+		}
+		fresh.DeepCopyInto(c)
+		return nil
+	})
+	if err != nil {
 		return fmt.Errorf("recording the etcd status: %w", err)
 	}
 	return nil

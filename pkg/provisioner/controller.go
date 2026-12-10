@@ -358,7 +358,7 @@ func (r *Reconciler) addFinalizer(ctx context.Context, cluster *clusterv1.Cluste
 	if controllerutil.ContainsFinalizer(cluster, Finalizer) {
 		return nil
 	}
-	patch := client.MergeFrom(cluster.DeepCopy())
+	patch := client.MergeFromWithOptions(cluster.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	controllerutil.AddFinalizer(cluster, Finalizer)
 	if err := r.Client.Patch(ctx, cluster, patch); err != nil {
 		return fmt.Errorf("adding the finalizer: %w", err)
@@ -517,7 +517,7 @@ func (r *Reconciler) removeProxmox(ctx context.Context, cluster *clusterv1.Clust
 		return false, fmt.Errorf("removing the cluster's Proxmox VE objects: %w", err)
 	}
 	log.Info("removed the cluster's Proxmox VE objects", "pool", names.Pool)
-	patch := client.MergeFrom(cluster.DeepCopy())
+	patch := client.MergeFromWithOptions(cluster.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	controllerutil.RemoveFinalizer(cluster, Finalizer)
 	if err := r.Client.Patch(ctx, cluster, patch); err != nil {
 		return false, fmt.Errorf("removing the finalizer: %w", err)
