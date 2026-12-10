@@ -306,6 +306,11 @@ func TestSiteBundleNamesAnExpiredIntermediate(t *testing.T) {
 }
 
 // fakeChains answers each host with its chain, or fails it where the chain is nil.
+// withoutReach drops the warnings of hosts that did not answer, which the fakes leave out on purpose.
+func withoutReach(warnings []string) []string {
+	return slices.DeleteFunc(slices.Clone(warnings), func(w string) bool { return strings.Contains(w, " did not answer.") })
+}
+
 func fakeChains(chains map[string][]*x509.Certificate) SiteChains {
 	return func(_ context.Context, _ *Settings, host string) ([]*x509.Certificate, error) {
 		if chain := chains[host]; chain != nil {
@@ -324,7 +329,7 @@ func TestSiteCheckListsAHostThatDoesNotAnswerAndKeepsTheOthers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"factory.talos.dev", "registry.k8s.io", "quay.io", "docker.io", "tuf-repo-cdn.sigstore.dev"}; !slices.Equal(unchecked, want) {
+	if want := []string{"factory.talos.dev", "github.com", "registry.k8s.io", "quay.io", "docker.io", "tuf-repo-cdn.sigstore.dev"}; !slices.Equal(unchecked, want) {
 		t.Errorf("unchecked %v, want %v", unchecked, want)
 	}
 	if s.SiteBundle == "" || goTrusts(certs(c.leaf, c.intermediate), s.siteTrust()) != nil {
@@ -341,7 +346,7 @@ func TestSiteCheckAddsNothingForAChainThatAPublicAuthoritySigns(t *testing.T) {
 	pool.AddCert(public.cert)
 	inspection := newTestRoot(t, "Inspect Root")
 	chain := certs(leaf, issuer)
-	a := &Appliance{sitePublic: pool, SiteChains: fakeChains(map[string][]*x509.Certificate{"factory.talos.dev": chain, "ghcr.io": chain, "registry.k8s.io": chain, "quay.io": chain, "docker.io": chain, "tuf-repo-cdn.sigstore.dev": chain})}
+	a := &Appliance{sitePublic: pool, SiteChains: fakeChains(map[string][]*x509.Certificate{"factory.talos.dev": chain, "github.com": chain, "ghcr.io": chain, "registry.k8s.io": chain, "quay.io": chain, "docker.io": chain, "tuf-repo-cdn.sigstore.dev": chain})}
 	s := &Settings{SiteCA: inspection.pem()}
 	unchecked, err := a.ResolveSite(t.Context(), s)
 	if err != nil || len(unchecked) != 0 || s.SiteBundle != "" || s.siteTrust() != s.SiteCA {
@@ -1105,7 +1110,7 @@ func TestASaveThatKeepsTheSiteCAGoesOnPastAChainFault(t *testing.T) {
 	again := settings("pve1")
 	again.SiteCA, again.TimeZone = c.root.pem(), "Europe/Zurich"
 	fault := `Site CA: registry.k8s.io. "CN=Inspect Old" expired on ` + old.cert.NotAfter.UTC().Format(time.DateOnly) + ". Renew it on the device."
-	if got := a.CheckSite(t.Context(), again); len(got.Errors) != 0 || !slices.Equal(got.Warnings, []string{fault}) {
+	if got := a.CheckSite(t.Context(), again); len(got.Errors) != 0 || !slices.Equal(withoutReach(got.Warnings), []string{fault}) {
 		t.Errorf("the live check gave errors %q and warnings %q, want the warning %q", got.Errors, got.Warnings, fault)
 	}
 	j := apply(again)
@@ -1219,7 +1224,7 @@ func TestSiteCheckNamesThePresentedRootTheSiteCALacksAndPassesOnceItIsAdded(t *t
 		"the root alone":            inspection.pem(),
 		"several roots, one right":  other.pem() + newTestRoot(t, "Internal-R3").pem() + inspection.pem(),
 	} {
-		if again := a.CheckSite(t.Context(), &Settings{SiteCA: siteCA}); len(again.Errors) != 0 || len(again.Warnings) != 0 || len(again.MissingRoots) != 0 {
+		if again := a.CheckSite(t.Context(), &Settings{SiteCA: siteCA}); len(again.Errors) != 0 || len(withoutReach(again.Warnings)) != 0 || len(again.MissingRoots) != 0 {
 			t.Errorf("%s: %+v", name, again)
 		}
 	}
@@ -1390,7 +1395,7 @@ func TestSiteCheckHandsOverTheMissingRootWithAWarning(t *testing.T) {
 	again := settings("pve1")
 	again.SiteCA = c.root.pem()
 	got := a.CheckSite(t.Context(), again)
-	if len(got.Errors) != 0 || !slices.Equal(got.Warnings, []string{presentedRootFault("registry.k8s.io", other)}) || !slices.Equal(got.MissingRoots, []MissingRoot{{Name: "Internal-R1", PEM: other.pem()}}) {
+	if len(got.Errors) != 0 || !slices.Equal(withoutReach(got.Warnings), []string{presentedRootFault("registry.k8s.io", other)}) || !slices.Equal(got.MissingRoots, []MissingRoot{{Name: "Internal-R1", PEM: other.pem()}}) {
 		t.Errorf("got %+v, want the warning and the root", got)
 	}
 }
