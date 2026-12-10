@@ -43,15 +43,15 @@ func (s *Server) rebootReady(w http.ResponseWriter, r *http.Request, u user) {
 // rebootReadiness joins the management cluster's etcd members, read now, with the record the
 // controller keeps of the workload clusters'.
 func (s *Server) rebootReadiness(ctx context.Context, kube client.Client) (provisioner.RebootReadiness, error) {
-	management, err := provisioner.ManagementEtcd(ctx, kube, s.managementHosts())
-	if err != nil {
-		return provisioner.RebootReadiness{}, err //nolint:wrapcheck // names what it read
-	}
 	record, found, err := provisioner.ReadEtcdHealth(ctx, kube, s.ClassNamespace)
 	if err != nil {
 		return provisioner.RebootReadiness{}, err //nolint:wrapcheck // names what it read
 	}
-	readiness := provisioner.ReadyForReboot(record, found, &management, s.now())
+	management, err := provisioner.ManagementEtcd(ctx, kube, record.Management)
+	if err != nil {
+		return provisioner.RebootReadiness{}, err //nolint:wrapcheck // names what it read
+	}
+	readiness := provisioner.ReadyForReboot(&record, found, &management, s.now())
 	if reach := s.proxmoxReach(ctx, kube); reach != nil {
 		silent := make([]string, len(reach.Unreachable))
 		for i, n := range reach.Unreachable {
@@ -60,17 +60,4 @@ func (s *Server) rebootReadiness(ctx context.Context, kube client.Client) (provi
 		readiness.Unanswering(silent)
 	}
 	return readiness, nil
-}
-
-// managementHosts are the Proxmox VE nodes the management cluster's VMs take in turn.
-func (s *Server) managementHosts() []string {
-	if s.Appliance != nil {
-		if saved := s.Appliance.SavedSettings(); saved != nil {
-			return saved.Nodes
-		}
-	}
-	if s.demo != nil {
-		return s.demo.hosts
-	}
-	return nil
 }

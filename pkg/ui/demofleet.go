@@ -334,7 +334,10 @@ func (f *demoFleet) etcdHealth() ([]client.Object, error) {
 		objects = append(objects, node, pod)
 	}
 	objects = append(objects, demoControllers()...)
-	record := provisioner.EtcdHealth{Checked: f.now, Nodes: hosts, Clusters: []provisioner.EtcdSet{}}
+	record := provisioner.EtcdHealth{Checked: f.now, Nodes: hosts, Management: map[string]string{}, Clusters: []provisioner.EtcdSet{}}
+	for i, host := range hosts {
+		record.Management["kubehenge-cp-"+strconv.Itoa(i)] = host
+	}
 	for i := range f.data.Clusters {
 		d := &f.data.Clusters[i]
 		set := provisioner.EtcdSet{Cluster: clusterKey(demoNamespace, d.Name)}

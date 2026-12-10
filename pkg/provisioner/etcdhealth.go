@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -60,6 +59,8 @@ type EtcdHealth struct {
 	// Nodes are the Proxmox VE nodes of the cluster.
 	Nodes    []string  `json:"nodes,omitempty"`
 	Clusters []EtcdSet `json:"clusters"`
+	// Management is the Proxmox VE node each management control-plane VM runs on, by VM name.
+	Management map[string]string `json:"management,omitempty"`
 }
 
 // ParseEtcdHealth reads the record out of the ConfigMap.
@@ -175,7 +176,7 @@ type RebootReadiness struct {
 // ReadyForReboot answers, from the workload clusters' record and the management cluster's members,
 // whether a host reboot may begin. It is the one answer the CLI, the interface and its guard share.
 // A record older than EtcdHealthStale, or none, blocks every node.
-func ReadyForReboot(record EtcdHealth, haveRecord bool, management *EtcdSet, now time.Time) RebootReadiness {
+func ReadyForReboot(record *EtcdHealth, haveRecord bool, management *EtcdSet, now time.Time) RebootReadiness {
 	r := RebootReadiness{Checked: record.Checked}
 	nodes := slices.Clone(record.Nodes)
 	sets := slices.Clone(record.Clusters)
@@ -194,6 +195,9 @@ func ReadyForReboot(record EtcdHealth, haveRecord bool, management *EtcdSet, now
 		unknown = "The clusters' etcd members are not recorded yet."
 	case now.Sub(record.Checked) > EtcdHealthStale:
 		unknown = "The clusters' etcd members were last checked " + ageWords(now.Sub(record.Checked)) + " ago. Rebooting waits for a fresh check."
+	}
+	if unknown == "" && management != nil && slices.ContainsFunc(management.Members, func(m EtcdMemberHealth) bool { return m.Node == "" }) {
+		unknown = "Proxmox VE does not say where each management control-plane VM runs."
 	}
 	fleet := unknown
 	if fleet == "" {
@@ -257,15 +261,16 @@ func (r *RebootReadiness) For(node string) RebootAnswer {
 	return r.Nodes[i]
 }
 
-// managementNameIndex reads the number a management node's name ends in: the module names its VMs
-// <cluster>-cp-<i>, and puts VM i on the i-th of its Proxmox VE nodes, taken in turn.
+// managementNameIndex matches the names of the management cluster's VMs, which the module names
+// <cluster>-cp-<i>.
 var managementNameIndex = regexp.MustCompile(`-cp-(\d+)$`)
 
 // ManagementEtcd reads the management cluster's etcd members from its control-plane nodes. Talos
 // runs etcd as a service, so a member counts as healthy when its node is Ready and its kube-apiserver
 // pod is Ready, whose readiness probe includes the etcd check of the member that apiserver is
-// connected to. pveNodes are the Proxmox VE nodes the module's VMs take in turn.
-func ManagementEtcd(ctx context.Context, r client.Reader, pveNodes []string) (EtcdSet, error) {
+// connected to. placed says where each VM runs, by name, as EtcdHealth.Management records it. A
+// member whose VM it lacks has no node.
+func ManagementEtcd(ctx context.Context, r client.Reader, placed map[string]string) (EtcdSet, error) {
 	var nodes corev1.NodeList
 	if err := r.List(ctx, &nodes, client.HasLabels{"node-role.kubernetes.io/control-plane"}); err != nil {
 		return EtcdSet{}, fmt.Errorf("listing the management cluster's control-plane nodes: %w", err)
@@ -279,11 +284,7 @@ func ManagementEtcd(ctx context.Context, r client.Reader, pveNodes []string) (Et
 	set := EtcdSet{Cluster: ManagementEtcdName}
 	for i := range nodes.Items {
 		n := &nodes.Items[i]
-		m := EtcdMemberHealth{Machine: n.Name}
-		if at := managementNameIndex.FindStringSubmatch(n.Name); at != nil && len(pveNodes) > 0 {
-			index, _ := strconv.Atoi(at[1])
-			m.Node = pveNodes[index%len(pveNodes)]
-		}
+		m := EtcdMemberHealth{Machine: n.Name, Node: placed[n.Name]}
 		m.Healthy, m.Reason = managementMemberHealth(n, pods.Items)
 		set.Members = append(set.Members, m)
 	}

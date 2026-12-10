@@ -132,7 +132,7 @@ func (s *Server) managementHealth(w http.ResponseWriter, r *http.Request, u user
 // managementMembers counts the management cluster's healthy etcd members. It is nil where they
 // cannot be read, so the card shows nothing rather than a wrong figure.
 func (s *Server) managementMembers(ctx context.Context, kube client.Client) *etcdMembersView {
-	set, err := provisioner.ManagementEtcd(ctx, kube, s.managementHosts())
+	set, err := provisioner.ManagementEtcd(ctx, kube, nil)
 	if err != nil {
 		s.Log.WarnContext(ctx, "reading the management cluster's etcd members", "error", err)
 		return nil

@@ -31,7 +31,13 @@ func controlPlaneNode(name string, status corev1.ConditionStatus) []client.Objec
 // etcdRecord is the controller's record, taken at checked, with the clusters' members.
 func etcdRecord(t *testing.T, checked time.Time, clusters ...provisioner.EtcdSet) *corev1.ConfigMap {
 	t.Helper()
-	raw, err := json.Marshal(provisioner.EtcdHealth{Checked: checked, Nodes: []string{"pve1", "pve2", "pve3"}, Clusters: clusters})
+	return etcdRecordPlaced(t, checked, map[string]string{"kubehenge-cp-0": "pve1", "kubehenge-cp-1": "pve2", "kubehenge-cp-2": "pve3"}, clusters...)
+}
+
+// etcdRecordPlaced is etcdRecord with the nodes the management VMs run on.
+func etcdRecordPlaced(t *testing.T, checked time.Time, placed map[string]string, clusters ...provisioner.EtcdSet) *corev1.ConfigMap {
+	t.Helper()
+	raw, err := json.Marshal(provisioner.EtcdHealth{Checked: checked, Nodes: []string{"pve1", "pve2", "pve3"}, Management: placed, Clusters: clusters})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +106,7 @@ func TestRebootReady(t *testing.T) {
 		{
 			"a management member is down",
 			append(managementNodes(true, false, true), etcdRecord(t, fresh, webMembers(true, true, true))), "", false,
-			"management: etcd member kubehenge-cp-1 is not healthy",
+			"management: etcd member kubehenge-cp-1 on pve2 is not healthy",
 		},
 		{
 			"a degraded cluster with no member on the node",
@@ -154,6 +160,20 @@ func TestRebootReadyAnswersEachNode(t *testing.T) {
 	}
 	if !slices.Equal(blocked, []string{"pve3"}) {
 		t.Errorf("blocked %v, want pve3 alone: %+v", blocked, v.Nodes)
+	}
+}
+
+// A management VM that Proxmox VE moved is counted on the node it runs on now, not the one its name
+// suggests.
+func TestRebootReadyFollowsMovedManagementVMs(t *testing.T) {
+	t.Parallel()
+	moved := map[string]string{"kubehenge-cp-0": "pve1", "kubehenge-cp-1": "pve1", "kubehenge-cp-2": "pve3"}
+	h := newHarness(t, append(managementNodes(true, true, true), etcdRecordPlaced(t, time.Date(2026, 10, 13, 8, 59, 0, 0, time.UTC), moved))...)
+	if v, _ := readRebootReady(t, h, "admin@pve", "?node=pve1"); v.Answer.Ready || !strings.Contains(v.Answer.Blocker, "Stopping pve1 stops cluster management") {
+		t.Errorf("pve1 holds two of three members: %+v", v.Answer)
+	}
+	if v, _ := readRebootReady(t, h, "admin@pve", "?node=pve2"); !v.Answer.Ready {
+		t.Errorf("pve2 holds none: %+v", v.Answer)
 	}
 }
 
