@@ -326,11 +326,11 @@ CI runs the end-to-end tier with Proxmox VE in a container (`.github/workflows/e
 - A ready pull request runs the tests its changes need (`test/e2e/ci/scope.sh`) on its merge ref. The branch must be up to date with main, so that tree is the one that lands.
 - The script picks none for documentation alone and all of them for a change it cannot place.
 - A path with a rule picks only the tests that run its code. Several paths pick the union.
-- A release pull request changes `Chart.yaml`, which picks every test.
+- A release pull request changes `Chart.yaml`, which picks no test. The release waits for a green nightly run instead ([releasing.md](releasing.md#how-it-is-built-and-signed)).
 - The web interface and the appliance's commands pick the appliance test. The interface's Go code adds the k3s machines part.
 - One distribution's ClusterClass picks its own tests and those that install the chart.
-- Every test a rule names must be in the list of `nightly.sh`.
-- The nightly run's five extra tests join a pull request only for their own scripts and the code only they exercise (`scope.sh` names it). Rancher's also joins for a change to the chart's `addons.rancher` values.
+- Every test a rule names must be in the lists of `scope.sh`, which the nightly run starts from.
+- The nightly run's six extra tests join a pull request only for their own scripts and the code only they exercise (`scope.sh` names it). Rancher's also joins for a change to the chart's `addons.rancher` values.
 - The lane behind TLS inspection (`appliance+tls-inspection`) joins for the code that reads the proxy and the Site CA and for `egress.sh`, beside the lanes the path brings. It adds one lane to the run and waits for a runner. The nightly run pairs it with `k3s-addons-a+tls-inspection`, as it pairs `appliance+proxy-inspecting` with `k3s-addons-a+proxy-inspecting`.
 
 ### The nightly run
@@ -341,6 +341,7 @@ CI runs the end-to-end tier with Proxmox VE in a container (`.github/workflows/e
   - a control plane of three servers
   - a two-node Proxmox VE cluster
   - the upgrade from the latest published appliance
+  - the management cluster growing from one node to three
   - `appliance+recreate-bucket`, which deletes every management VM and recreates the cluster from the bucket's snapshot
   - `appliance+recreate-volume`, which does the same from the backup volume
   - the four lanes [behind TLS inspection and proxies](#behind-tls-inspection-and-proxies)

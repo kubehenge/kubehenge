@@ -30,7 +30,7 @@ A pushed tag starts `.github/workflows/release.yml`. It calls `.github/workflows
    - the newest finished full run of the end-to-end tests on main passed, on the tagged commit or on an earlier one. The commits between may change only `charts/kubehenge/Chart.yaml`, `docs/changelog.md` and `docs/changes/`. A scheduled run counts, and so does one dispatched by hand that ran the same lanes.
    - `docs/changelog.md` has a section for the version and `pkg/release/release.pub` is there.
 2. `test` stops the release on a vulnerability published since the merge, in a Go module or an action (`make advisories`). The pull request ran every other test on this tree.
-3. `build` pushes the three images and builds the archive, `install.sh` and `index.json`. The index is the previous release's signed index, checked against the release keys, with this release added.
+3. `build` pushes the four images and builds the archive, `install.sh` and `index.json`. The index is the previous release's signed index, checked against the release keys, with this release added.
 4. `sign` signs `index.json` into `index.json.sig` with the archive's `kubehenge` binary, which accepts only the keys it was built to trust. The release's only job that holds the key (the `release` environment's `RELEASE_KEY` secret), it checks out nothing and checks the archive against its checksum.
 5. `sbom` writes the SPDX SBOMs of the archive and of each image with syft (`scripts/sbom.sh`, `scripts/syft.yaml`) and checks each lists what ships. For the archive that is everything the table above names, for an image its program's Go module and the base image's packages.
 6. `attest` signs the images with Sigstore (keyless) and attests build provenance and the SBOMs ([below](#what-is-attested)). It alone holds the OpenID Connect token Sigstore signs against and runs no code but cosign (installed by its checksum) and the attest action.
@@ -57,7 +57,7 @@ Its `Release index` job downloads the latest release's index, archive and proven
 | --- | --- | --- |
 | The archive | build provenance (SLSA v1), SBOM (SPDX 2.3) | on the repository, and in `kubehenge_<version>.intoto.jsonl` |
 | `kubehenge_<version>_SHA256SUMS`, `install.sh`, `index.json`, `index.json.sig`, the archive's SBOM | build provenance | on the repository, and in `kubehenge_<version>.intoto.jsonl` |
-| Each of the three images | build provenance, SBOM, cosign signature | on the repository, and beside the image in ghcr.io |
+| Each of the four images | build provenance, SBOM, cosign signature | on the repository, and beside the image in ghcr.io |
 | `index.json` | the release key's signature, `index.json.sig` | the release, and signed again on kubehenge.dev |
 
 ## Once, before the first release
