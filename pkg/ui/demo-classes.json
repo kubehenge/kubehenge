@@ -1610,7 +1610,7 @@
                       "type": "string"
                     },
                     "email": {
-                      "description": "The ACME account's contact, told of certificates about to expire.",
+                      "description": "The ACME account's contact, for the certificate authority's notices about the account.",
                       "format": "email",
                       "type": "string"
                     },
@@ -4650,7 +4650,7 @@
                       "type": "string"
                     },
                     "email": {
-                      "description": "The ACME account's contact, told of certificates about to expire.",
+                      "description": "The ACME account's contact, for the certificate authority's notices about the account.",
                       "format": "email",
                       "type": "string"
                     },
@@ -7699,7 +7699,7 @@
                       "type": "string"
                     },
                     "email": {
-                      "description": "The ACME account's contact, told of certificates about to expire.",
+                      "description": "The ACME account's contact, for the certificate authority's notices about the account.",
                       "format": "email",
                       "type": "string"
                     },
@@ -10703,7 +10703,7 @@
                       "type": "string"
                     },
                     "email": {
-                      "description": "The ACME account's contact, told of certificates about to expire.",
+                      "description": "The ACME account's contact, for the certificate authority's notices about the account.",
                       "format": "email",
                       "type": "string"
                     },

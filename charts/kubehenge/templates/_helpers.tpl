@@ -1215,7 +1215,7 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
             email:
               type: string
               format: email
-              description: The ACME account's contact, told of certificates about to expire.
+              description: The ACME account's contact, for the certificate authority's notices about the account.
             server:
               type: string
               pattern: "^https://"
