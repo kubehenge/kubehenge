@@ -1,3 +1,3 @@
 ### Fixed
 
-- **Notifications:** the management cluster's admin credentials running out within 30 days, or having, are told as a warning, then an error, until an apply renews them, and `kubehenge appliance status` shows when they expire.
+- **Notifications:** the management cluster's admin credentials warn within 30 days of expiry, then error once expired, until an apply renews them. `kubehenge appliance status` shows the expiry date.
