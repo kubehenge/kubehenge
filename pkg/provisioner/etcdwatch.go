@@ -21,6 +21,8 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // QuorumLostCondition on a Cluster says that its API has not answered for DefaultQuorumSilence and
@@ -124,7 +126,7 @@ func (w *EtcdWatch) readProxmox(ctx context.Context) (*pveLook, error) {
 	ctx, cancel := context.WithTimeout(ctx, watchReadTimeout)
 	defer cancel()
 	var guests []pveGuest
-	if err := w.Proxmox.Get(ctx, "/cluster/resources?type=vm", &guests); err != nil {
+	if err := pve.ListVMs(ctx, w.Proxmox, &guests); err != nil {
 		return nil, fmt.Errorf("listing the VMs: %w", err)
 	}
 	var nodes []pveNodeUse

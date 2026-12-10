@@ -17,6 +17,8 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // VMsCondition is true on a Cluster while a VM of one of its machines does not run although its
@@ -201,7 +203,7 @@ func (w *VMWatch) read(ctx context.Context) (*vmLook, error) {
 	ctx, cancel := context.WithTimeout(ctx, watchReadTimeout)
 	defer cancel()
 	var guests []pveGuest
-	if err := w.Proxmox.Get(ctx, "/cluster/resources?type=vm", &guests); err != nil {
+	if err := pve.ListVMsUncached(ctx, w.Proxmox, &guests); err != nil {
 		return nil, fmt.Errorf("listing the VMs: %w", err)
 	}
 	look := &vmLook{guests: map[int64]pveGuest{}, down: map[int64]string{}}

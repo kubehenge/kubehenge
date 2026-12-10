@@ -24,6 +24,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // HAHook holds a control-plane Machine's deletion until its VM is out of Proxmox VE HA: Proxmox VE
@@ -297,7 +299,7 @@ func (r *HAReconciler) read(ctx context.Context) (*haState, error) {
 		VMID int64  `json:"vmid"`
 		Node string `json:"node"`
 	}
-	if err := r.Proxmox.Get(ctx, "/cluster/resources?type=vm", &vms); err != nil {
+	if err := pve.ListVMsUncached(ctx, r.Proxmox, &vms); err != nil {
 		return nil, fmt.Errorf("listing the VMs: %w", err)
 	}
 	for _, vm := range vms {

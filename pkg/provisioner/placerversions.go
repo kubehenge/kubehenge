@@ -5,16 +5,20 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // vmMTUs is implemented by a Nodes that can tell the interface size a pool's VMs run with.
@@ -146,7 +150,7 @@ func (p *Proxmox) NodeMTUs(ctx context.Context, pool string, online []Node) (map
 		Type     string    `json:"type"`
 		Template pveNumber `json:"template"`
 	}
-	if err := p.Client.Get(ctx, "/cluster/resources?type=vm", &vms); err != nil {
+	if err := pve.ListVMs(ctx, p.Client, &vms); err != nil {
 		return nil, fmt.Errorf("listing the VMs: %w", err)
 	}
 	major := map[string]int{}
@@ -155,32 +159,80 @@ func (p *Proxmox) NodeMTUs(ctx context.Context, pool string, online []Node) (map
 	}
 	bridges := map[string]int{}
 	out := map[string]int{}
+	now := p.now()
+	p.dropOldMTUs(now)
 	for _, vm := range vms {
 		if vm.Pool != pool || vm.Type != "qemu" || vm.Template != 0 {
 			continue
 		}
-		var config map[string]any
-		path := "/nodes/" + url.PathEscape(vm.Node) + "/qemu/" + strconv.FormatInt(vm.VMID, 10) + "/config"
-		if err := p.Client.Get(ctx, path, &config); err != nil {
-			continue
-		}
-		net0, ok := config["net0"].(string)
+		mtu, ok := p.keptMTU(vm.VMID, vm.Node)
 		if !ok {
-			continue
-		}
-		bridge, set := net0Settings(net0)
-		mtu := set
-		if mtu <= 1 {
-			mtu = defaultBridgeMTU
-			if set == 1 || major[vm.Node] >= newestBridgeMTUMajor {
-				mtu = p.cachedBridgeMTU(ctx, bridges, vm.Node, bridge)
+			if mtu, ok = p.readMTU(ctx, vm.Node, vm.VMID, major[vm.Node], bridges); !ok {
+				continue
 			}
+			p.keepMTU(vm.VMID, vm.Node, mtu, now)
 		}
 		if have, ok := out[vm.Node]; !ok || mtu < have {
 			out[vm.Node] = mtu
 		}
 	}
 	return out, nil
+}
+
+// vmMTUFresh bounds how long a VM's MTU is kept. It changes only through a configuration edit, which
+// nothing here sees, so a VM whose MTU was edited shows the old one for this long.
+const vmMTUFresh = 10 * time.Minute
+
+type vmMTU struct {
+	node string
+	mtu  int
+	read time.Time
+}
+
+// keptMTU gives a VM's MTU as read on the node, while it is fresh.
+func (p *Proxmox) keptMTU(vmid int64, node string) (int, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	k, ok := p.mtus[vmid]
+	return k.mtu, ok && k.node == node
+}
+
+func (p *Proxmox) keepMTU(vmid int64, node string, mtu int, now time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.mtus == nil {
+		p.mtus = map[int64]vmMTU{}
+	}
+	p.mtus[vmid] = vmMTU{node: node, mtu: mtu, read: now}
+}
+
+// dropOldMTUs forgets the sizes read vmMTUFresh ago or more, which also drops the VMs that are gone.
+func (p *Proxmox) dropOldMTUs(now time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	maps.DeleteFunc(p.mtus, func(_ int64, k vmMTU) bool { return now.Sub(k.read) >= vmMTUFresh })
+}
+
+// readMTU reads a VM's configuration and works out the MTU of its first interface.
+func (p *Proxmox) readMTU(ctx context.Context, node string, vmid int64, major int, bridges map[string]int) (int, bool) {
+	var config map[string]any
+	path := "/nodes/" + url.PathEscape(node) + "/qemu/" + strconv.FormatInt(vmid, 10) + "/config"
+	if err := p.Client.Get(ctx, path, &config); err != nil {
+		return 0, false
+	}
+	net0, ok := config["net0"].(string)
+	if !ok {
+		return 0, false
+	}
+	bridge, set := net0Settings(net0)
+	mtu := set
+	if mtu <= 1 {
+		mtu = defaultBridgeMTU
+		if set == 1 || major >= newestBridgeMTUMajor {
+			mtu = p.cachedBridgeMTU(ctx, bridges, node, bridge)
+		}
+	}
+	return mtu, true
 }
 
 // newestBridgeMTUMajor is the first Proxmox VE major version whose unset interface MTU follows the

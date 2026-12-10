@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/luthermonson/go-proxmox"
 )
@@ -166,5 +167,37 @@ func TestConnectedClientFailsOnEveryErrorStatus(t *testing.T) {
 	}
 	if err := c.Delete(ctx, "/missing", nil); err == nil || !strings.HasPrefix(err.Error(), "500") {
 		t.Errorf("a 500 gave %v, want go-proxmox's status line", err)
+	}
+}
+
+// Not parallel: it shortens the read timeout that every client made meanwhile would take.
+//
+//nolint:paralleltest // it changes a package variable
+func TestReadsEndAtTheReadTimeoutAndWritesDoNot(t *testing.T) {
+	was := readRequestTimeout
+	readRequestTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { readRequestTimeout = was })
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(400 * time.Millisecond):
+		case <-r.Context().Done():
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":null}`))
+	}))
+	t.Cleanup(srv.Close)
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Connect(Config{URL: srv.URL, Token: "kubehenge@pve!controller=s3cret", CAFile: ca}) //nolint:gosec // test data
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(context.Background(), "/slow", nil); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a read that hangs gave %v, want its deadline", err)
+	}
+	if err := c.Put(context.Background(), "/slow", map[string]any{}, nil); err != nil {
+		t.Errorf("a write slower than the read timeout gave %v, want it to wait", err)
 	}
 }

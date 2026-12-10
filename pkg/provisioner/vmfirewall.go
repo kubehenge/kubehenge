@@ -363,7 +363,7 @@ func (r *VMFirewall) machinesVM(ctx context.Context, cluster *clusterv1.Cluster,
 		return nil, ctrl.Result{}, err
 	}
 	var guests []pveGuest
-	if lerr := r.Proxmox.Get(ctx, "/cluster/resources?type=vm", &guests); lerr != nil {
+	if lerr := pve.ListVMs(ctx, r.Proxmox, &guests); lerr != nil {
 		return nil, ctrl.Result{}, r.failed(ctx, cluster, pm, firewallWriteFailed, fmt.Errorf("listing the VMs: %w", lerr))
 	}
 	i := slices.IndexFunc(guests, func(g pveGuest) bool { return g.VMID == vmid && g.Type == qemuType })
@@ -447,7 +447,7 @@ func (r *VMFirewall) desired(ctx context.Context, c *clusterv1.Cluster) (vmFirew
 // exists tells whether Proxmox VE still lists a VM.
 func (r *VMFirewall) exists(ctx context.Context, vmid int64) (bool, error) {
 	var guests []pveGuest
-	if err := r.Proxmox.Get(ctx, "/cluster/resources?type=vm", &guests); err != nil {
+	if err := pve.ListVMsUncached(ctx, r.Proxmox, &guests); err != nil {
 		return false, fmt.Errorf("listing the VMs: %w", err)
 	}
 	return slices.ContainsFunc(guests, func(g pveGuest) bool { return g.VMID == vmid }), nil

@@ -328,7 +328,8 @@ type resourceVM struct {
 	Pool string `json:"pool"`
 }
 
-// listedVM looks a VM up in Proxmox VE's resource list, and reports whether it is there.
+// listedVM looks a VM up in Proxmox VE's resource list, and reports whether it is there. It reads
+// the list fresh, never through pve.ListVMs, as removing a volume owner acts on the answer.
 func listedVM(ctx context.Context, pve *proxmox.Client, vmid int) (resourceVM, bool, error) {
 	var vms []resourceVM
 	if err := pve.Get(ctx, "/cluster/resources?type=vm", &vms); err != nil {
