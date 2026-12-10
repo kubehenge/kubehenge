@@ -152,7 +152,7 @@ screenshots: web gateway-api
 
 # The interface's flow tests (web/flows): `kubehenge serve --demo` in a headless Chromium, the one
 # Playwright pins in web/package-lock.json. FLOWS names the specs to run, such as
-# FLOWS=flows/sign-in.flow.ts. SHARD=2/6 runs the second of six shares of the tests, as CI does.
+# FLOWS=flows/sign-in.flow.ts. SHARD=2/3 runs the second of three shares of the tests, as CI does.
 # A failed run leaves its report and traces in dist/ui-flows.
 .PHONY: ui-flows
 ui-flows: web gateway-api
