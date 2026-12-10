@@ -155,6 +155,13 @@ func (u *Updater) Run(ctx context.Context) error {
 	if exists(filepath.Join(u.aside(), "shell-pending")) {
 		return errors.New("an upgrade by install.sh was cut off in the middle. Run install.sh --upgrade again, which undoes it first")
 	}
+	// A request queued during an upgrade is taken after it. Finding nothing newer, it leaves the
+	// record of the upgrade that happened.
+	prev := u.Spool.Status()
+	done := prev != nil && prev.State == StateSucceeded && prev.To == u.Current
+	if done && u.notNewer(req.Version) {
+		return nil
+	}
 	st := UpdateStatus{State: StateUpdating, From: u.Current, Time: time.Now()}
 	u.status = &st
 	defer func() { u.status = nil }()
@@ -165,6 +172,10 @@ func (u *Updater) Run(ctx context.Context) error {
 	case err != nil:
 		st.State, st.Error, st.RolledBack = StateFailed, err.Error(), errors.Is(err, ErrRolledBack)
 	case to == "":
+		if done {
+			u.write(prev)
+			return nil
+		}
 		st.State = StateCurrent
 	default:
 		st.State = StateSucceeded
@@ -191,6 +202,16 @@ func (u *Updater) Recover(ctx context.Context) error {
 		return err
 	}
 	return fmt.Errorf("the upgrade to %s was cut off in the middle and is %w, so the interface starts again on %s", p.To, ErrRecovered, p.From)
+}
+
+// notNewer tells whether version names the installed release or an older one.
+func (u *Updater) notNewer(version string) bool {
+	want, err := release.ParseVersion(version)
+	if err != nil {
+		return false
+	}
+	cur, err := release.ParseVersion(u.Current)
+	return err == nil && !cur.Less(want)
 }
 
 // take reads and removes the request. A symbolic link or anything but a small regular file is
