@@ -112,7 +112,7 @@ type notifier struct {
 }
 
 // notifyTargetsAt reads the targets' credentials in the interface's first namespace.
-func notifyTargetsAt(ctx context.Context, kube client.Client, namespace string) ([]notify.Target, []error) {
+func notifyTargetsAt(ctx context.Context, kube client.Client, namespace string, hc *http.Client) ([]notify.Target, []error) {
 	return notify.Targets(func(purpose string) (map[string][]byte, bool, error) {
 		var secret corev1.Secret
 		err := kube.Get(ctx, client.ObjectKey{Namespace: namespace, Name: provisioner.CredentialName("", purpose)}, &secret)
@@ -123,7 +123,7 @@ func notifyTargetsAt(ctx context.Context, kube client.Client, namespace string) 
 			return nil, false, fmt.Errorf("reading its credential: %w", err)
 		}
 		return secret.Data, true, nil
-	}, nil)
+	}, hc)
 }
 
 // notifyLoop looks every notifyEvery until ctx ends.
@@ -155,7 +155,7 @@ func (s *Server) notifyOnce(ctx context.Context) {
 		if namespaces, err = s.namespaces(ctx, kube); err == nil && len(namespaces) > 0 {
 			// The targets last read stay while the management cluster does not answer, which is
 			// when they are needed most.
-			targets, errs := notifyTargetsAt(ctx, kube, namespaces[0])
+			targets, errs := notifyTargetsAt(ctx, kube, namespaces[0], s.NotifyClient)
 			for _, err := range errs {
 				s.Log.Warn("a notification target is not usable", "error", err)
 			}
@@ -649,7 +649,7 @@ func (s *Server) testNotifications(w http.ResponseWriter, r *http.Request, u use
 	if !s.require(w, r, u, "/", setupPrivileges...) {
 		return
 	}
-	targets, errs := notifyTargetsAt(r.Context(), u.kube, u.namespaces[0])
+	targets, errs := notifyTargetsAt(r.Context(), u.kube, u.namespaces[0], s.NotifyClient)
 	out := []notificationView{}
 	for _, err := range errs {
 		kind, _, _ := strings.Cut(err.Error(), ":")
