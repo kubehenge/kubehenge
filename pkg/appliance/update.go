@@ -890,6 +890,7 @@ func fetch(ctx context.Context, client *http.Client, url string) (*http.Response
 	if !strings.HasPrefix(url, "https://") {
 		return nil, fmt.Errorf("%s is not https", url)
 	}
+	parent := ctx
 	ctx, stop := context.WithCancelCause(ctx)
 	timer := time.AfterFunc(stallTimeout, func() { stop(errStalled) })
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
@@ -905,7 +906,7 @@ func fetch(ctx context.Context, client *http.Client, url string) (*http.Response
 			err = errStalled
 		}
 		stop(nil)
-		return nil, templates.Transient(fmt.Errorf("downloading %s: %w", url, err)) //nolint:wrapcheck // Transient marks the error it is given
+		return nil, templates.Passing(parent, fmt.Errorf("downloading %s: %w", url, err)) //nolint:wrapcheck // Passing marks the error it is given
 	}
 	resp.Body = &watchedBody{ReadCloser: resp.Body, cause: func() error { return context.Cause(ctx) }, timer: timer, stop: stop}
 	if resp.StatusCode != http.StatusOK {
@@ -913,6 +914,9 @@ func fetch(ctx context.Context, client *http.Client, url string) (*http.Response
 		err = fmt.Errorf("GET %s: %s", url, resp.Status)
 		if templates.TransientStatus(resp.StatusCode) {
 			return nil, templates.Transient(err) //nolint:wrapcheck // Transient marks the error it is given
+		}
+		if resp.StatusCode == http.StatusProxyAuthRequired {
+			return nil, templates.ProxyRefusal(err) //nolint:wrapcheck // ProxyRefusal marks the error it is given
 		}
 		return nil, err
 	}

@@ -358,6 +358,17 @@ func (a *Appliance) env(passphrase string, auth []string) ([]string, error) {
 		"TF_ENCRYPTION=" + encryption(passphrase),
 	}
 	env = append(env, auth...)
+	out, err := a.OutboundEnv()
+	if err != nil {
+		return nil, err
+	}
+	return append(env, out...), nil
+}
+
+// OutboundEnv is the proxy and the Site CA of the saved settings as environment variables, for the
+// tools the appliance runs that reach the internet.
+func (a *Appliance) OutboundEnv() ([]string, error) {
+	var env []string
 	// The setting wins over the service's own environment, which only the installer sets.
 	saved := a.SavedSettings()
 	if saved != nil && saved.Proxy.Enabled() {

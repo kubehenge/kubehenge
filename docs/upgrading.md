@@ -38,6 +38,7 @@ Only Kubehenge's own software is upgraded, never the workload clusters. The mana
 
 The updater accepts the release index, `https://kubehenge.dev/releases/index.json`, only if one of Kubehenge's release keys signed it and it has not expired.
 
+- An upgrade from the interface downloads its archives from the URLs the index names, so a site without GitHub or a proxy upgrades from the shell instead ([below](#from-the-proxmox-ve-shell)).
 - The public keys are built into each release and cannot be configured.
 - The index expires two weeks after it was signed and is signed again every week ([releasing.md](releasing.md#the-index-appliances-read)).
 - A mirror of the index and its signatures can be named with `KUBEHENGE_RELEASE_INDEX=<URL>` in the appliance's `/etc/kubehenge/appliance.env`. The same checks apply to it, so a mirror has to copy the index at least weekly.

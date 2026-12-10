@@ -75,6 +75,9 @@ type Sources struct {
 	// VerifyImages checks the signatures of the control-plane images a medium holds, which are
 	// given by digest. The runner's pinned cosign when nil. A test stands in for it.
 	VerifyImages func(ctx context.Context, refs []string) error
+	// Outbound gives cosign's proxy and CA variables from the saved settings, as the service has
+	// none of its own. Nil keeps the process environment alone.
+	Outbound func() ([]string, error)
 	// clock is the time and waits of every retry. The real clock when nil.
 	clock clock
 }
@@ -451,6 +454,8 @@ func (s *Sources) once(ctx context.Context, method, address string, body []byte)
 			err = Transient(err)
 		case resp.StatusCode == http.StatusNotFound:
 			err = absentError{err}
+		case resp.StatusCode == http.StatusProxyAuthRequired:
+			err = ProxyRefusal(err)
 		}
 		return nil, err
 	}
@@ -461,6 +466,9 @@ func (s *Sources) once(ctx context.Context, method, address string, body []byte)
 func passing(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return err
+	}
+	if EgressFailure(err) {
+		return ProxyRefusal(err)
 	}
 	return Transient(err)
 }

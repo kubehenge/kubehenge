@@ -121,6 +121,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	errs = append(errs, v.validateNodeOS(pveCtx, reads, old, c)...)
 	errs = append(errs, v.validateNUMA(pveCtx, reads, old, c, class)...)
 	warnings := v.Hooks.memoryShort(pveCtx, reads, old, c, class)
+	warnings = append(warnings, v.Hooks.sshSkipsProxy(c)...)
 	errs = append(errs, v.validateSettings(pveCtx, reads, old, c, class)...)
 	if err := checkControlPlaneSize(old, c, class); err != nil {
 		errs = append(errs, field.Forbidden(topology, err.Error()))
@@ -388,6 +389,26 @@ func validateEgress(c *clusterv1.Cluster) field.ErrorList {
 		return field.ErrorList{field.Invalid(path, nil, err.Error())}
 	}
 	return nil
+}
+
+// SSHSkipsProxy warns that Git over SSH goes direct, as an HTTP proxy does not carry it.
+const SSHSkipsProxy = "the GitOps repository is read over SSH, which does not go through the proxy the cluster's add-ons use, so the forge has to be reachable directly"
+
+// sshSkipsProxy warns, without refusing, when a proxy applies to the cluster and its GitOps
+// repository is an ssh:// one.
+func (h *Hooks) sshSkipsProxy(c *clusterv1.Cluster) admission.Warnings {
+	g, _, err := optionalVariable[GitOps](c, gitopsVariable)
+	if err != nil || !g.Enabled || !g.sshURL() {
+		return nil
+	}
+	proxy, _, err := optionalVariable[EgressProxy](c, egressVariable)
+	if err != nil {
+		return nil
+	}
+	if env, _ := h.Egress.resolve(c, &proxy); !env.on() {
+		return nil
+	}
+	return admission.Warnings{SSHSkipsProxy}
 }
 
 // validateGitOps holds a cluster's GitOps to the host keys of its repository, which a repository

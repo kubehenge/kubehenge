@@ -2870,7 +2870,7 @@ export function SiteFields({
               <ProxyPassword form={form} set={set} shown={shown} />
               <Field
                 label="Proxy exceptions"
-                hint="Kubehenge adds Proxmox VE, node networks and cluster ranges."
+                hint="Kubehenge adds Proxmox VE and the management nodes' network."
                 error={shown("proxyExceptions")}
               >
                 {(id) => (

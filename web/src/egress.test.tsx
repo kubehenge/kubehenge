@@ -173,6 +173,22 @@ describe("the egress proxy without a management proxy", () => {
   });
 });
 
+describe("the egress proxy's CA", () => {
+  it("is said not to reach the add-ons, for the management proxy only", () => {
+    const text = "Add-ons do not trust the proxy's CA";
+    const changes: EgressChoice[] = [];
+    const record = (e: EgressChoice): void => {
+      changes.push(e);
+    };
+    const { rerender } = render(<EgressFields value={newEgress()} onChange={record} managementProxyCA />);
+    expect(screen.getByText(text)).toBeInTheDocument();
+    rerender(<EgressFields value={newEgress()} onChange={record} />);
+    expect(screen.queryByText(text)).not.toBeInTheDocument();
+    rerender(<EgressFields value={own()} onChange={record} managementProxyCA />);
+    expect(screen.queryByText(text)).not.toBeInTheDocument();
+  });
+});
+
 describe("the egress proxy fields", () => {
   it("choose between three proxies and ask for the address and exceptions of an own one", async () => {
     const changes: EgressChoice[] = [];

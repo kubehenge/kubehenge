@@ -29,6 +29,7 @@ import {
   coresText,
   etcdOffered,
   hasManagementProxy,
+  hasManagementProxyCA,
   keyRequired,
   logsChosen,
   machineLeast,
@@ -761,6 +762,7 @@ export function PoliciesStep(props: AddOnsProps & { advanced?: ReactNode }): JSX
         <EgressFields
           value={form.egress}
           managementProxy={hasManagementProxy(cls)}
+          managementProxyCA={hasManagementProxyCA(cls)}
           onChange={(e) => set("egress", e)}
           problems={Object.fromEntries(egressFields.map((f) => [f, shown(`egress.${f}`)]))}
         />
