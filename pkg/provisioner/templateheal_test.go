@@ -197,7 +197,7 @@ func TestHealMissingARestartNeitherAsksTwiceNorForgets(t *testing.T) {
 	}
 }
 
-func TestHealMissingWithTheRefreshOffNamesTheCommand(t *testing.T) {
+func TestHealMissingWithTheRefreshOffSaysWhoBuildsIt(t *testing.T) {
 	t.Parallel()
 	c := healCluster("a")
 	c.Spec.Topology.ClassRef.Name = "kubehenge-kubeadm"
@@ -208,7 +208,7 @@ func TestHealMissingWithTheRefreshOffNamesTheCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	cond := healState(t, kube, "a")
-	const want = "The template refresh is off. Build it with: kubehenge template refresh --missing kubeadm-v1.36.5-almalinux-10 --missing-only --node <node>"
+	const want = "Machine changes wait for template kubeadm-v1.36.5-almalinux-10. The template refresh is off. An administrator builds it in Administration"
 	if cond == nil || cond.Reason != HealOff || !strings.Contains(cond.Message, want) {
 		t.Fatalf("%+v", cond)
 	}

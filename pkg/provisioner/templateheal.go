@@ -252,8 +252,7 @@ func (p *TemplateVersions) markWaiting(ctx context.Context, list *clusterv1.Clus
 			case HealFailed:
 				msg += ". Build failed: " + v.why
 			case HealOff:
-				msg += ". The template refresh is off. Build it with: kubehenge template refresh --missing " +
-					strings.Join(lines, " --missing ") + " --missing-only --node <node>"
+				msg += ". The template refresh is off. An administrator builds it in Administration"
 			default:
 				msg += ". The build starts soon"
 			}
