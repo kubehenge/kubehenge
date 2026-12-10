@@ -154,6 +154,17 @@ func (f *flag) UnmarshalJSON(b []byte) error {
 // defaultBridgeMTU is what a Linux bridge has where Proxmox VE lists no MTU.
 const defaultBridgeMTU = 1500
 
+// vxlanZoneMTU is what a VXLAN or EVPN zone gives its VNets where it sets no MTU.
+const vxlanZoneMTU = 1450
+
+// ZoneMTU is the MTU a VNet has in a zone of this kind that sets mtu, or 0 where it is not known.
+func ZoneMTU(kind string, mtu int) int {
+	if mtu == 0 && (kind == "vxlan" || kind == "evpn") {
+		return vxlanZoneMTU
+	}
+	return mtu
+}
+
 // number reads a number Proxmox VE sends as a string or as a number.
 type number int
 
@@ -512,7 +523,7 @@ func (a *Accounts) vnets(ctx context.Context, t *Ticket, node string) []Bridge {
 			continue
 		}
 		bridges = append(bridges, Bridge{
-			Bridge: v.VNet, Node: node, VLANAware: bool(v.VLANAware), Zone: v.Zone, ZoneType: z.kind, MTU: z.mtu,
+			Bridge: v.VNet, Node: node, VLANAware: bool(v.VLANAware), Zone: v.Zone, ZoneType: z.kind, MTU: ZoneMTU(z.kind, z.mtu),
 			Alias: strings.TrimSpace(v.Alias),
 		})
 	}

@@ -1,7 +1,6 @@
 package provisioner
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -207,16 +206,11 @@ func (p *Proxmox) cachedBridgeMTU(ctx context.Context, known map[string]int, nod
 	if m, ok := known[key]; ok {
 		return m
 	}
-	var ifaces []struct {
-		Iface string    `json:"iface"`
-		MTU   pveNumber `json:"mtu"`
-	}
 	m := defaultBridgeMTU
-	if err := p.Client.Get(ctx, "/nodes/"+url.PathEscape(node)+"/network?type=any_bridge", &ifaces); err == nil {
-		for _, i := range ifaces {
-			if i.Iface == bridge {
-				m = cmp.Or(int(i.MTU), defaultBridgeMTU)
-			}
+	if mtu, vnet, listed := p.listedBridge(ctx, node, bridge); listed {
+		m = mtu
+		if z, ok := p.vnetMTU(ctx, bridge); vnet && ok {
+			m = z
 		}
 	}
 	known[key] = m
