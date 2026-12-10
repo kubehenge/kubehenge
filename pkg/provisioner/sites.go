@@ -417,9 +417,6 @@ func storageRefusal(s *Sites, c *clusterv1.Cluster, names []string) error {
 		if err = storageRefusalOf(s, class.Storage, names); err != nil {
 			return fmt.Errorf("StorageClass %s: %w", class.Name, err)
 		}
-		if site := s.Storages[class.Storage]; site.NoImages {
-			return fmt.Errorf("StorageClass %s: storage %s does not hold disk images. Choose another storage", class.Name, class.Storage)
-		}
 	}
 	return nil
 }
@@ -432,6 +429,8 @@ func storageRefusalOf(s *Sites, storage string, names []string) error {
 	switch {
 	case !ok:
 		return fmt.Errorf("storage %s does not exist or Kubehenge's token cannot see it. Choose another storage", storage)
+	case site.NoImages:
+		return fmt.Errorf("storage %s does not hold disk images. Choose another storage", storage)
 	case slices.ContainsFunc(names, func(n string) bool { return slices.Contains(site.Active, n) }):
 		return nil
 	case len(site.Active) == 0:
