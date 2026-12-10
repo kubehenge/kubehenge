@@ -11,9 +11,11 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/tools/events"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -424,5 +426,89 @@ func TestRemoveVelero(t *testing.T) {
 	}
 	if gone, err = removeVelero(context.Background(), workload); err != nil || !gone {
 		t.Errorf("not gone the second time: %v", err)
+	}
+}
+
+// Keys made once are marked on the Cluster, and a Secret that went after is neither made again nor
+// forgotten: the cluster is held until it is back.
+func TestReconcileHoldsBackupsWhoseKeysWent(t *testing.T) {
+	t.Parallel()
+	c := backupsCluster(`{"enabled":true,"target":"store"}`)
+	r, kube := newReconciler(t, &fakeCloud{}, c, storeKeys("web.backup", "web", backupKeysData))
+	recorder := events.NewFakeRecorder(10)
+	r.Events = recorder
+	ctx := context.Background()
+	key := client.ObjectKey{Namespace: "team-a", Name: "web-backup-keys"}
+	state := func() (*clusterv1.Cluster, bool) {
+		t.Helper()
+		got := &clusterv1.Cluster{}
+		if err := kube.Get(ctx, client.ObjectKeyFromObject(c), got); err != nil {
+			t.Fatal(err)
+		}
+		return got, meta.IsStatusConditionTrue(got.Status.Conditions, BackupKeysGoneCondition)
+	}
+	if err := reconcile(t, r, c); err != nil {
+		t.Fatal(err)
+	}
+	made := &corev1.Secret{}
+	if err := kube.Get(ctx, key, made); err != nil {
+		t.Fatal(err)
+	}
+	if got, held := state(); held || got.Annotations[backupKeysMadeAnnotation] == "" {
+		t.Fatalf("made keys: held %v, annotations %v", held, got.Annotations)
+	}
+	if err := kube.Delete(ctx, made); err != nil {
+		t.Fatal(err)
+	}
+	if err := reconcile(t, r, c); err != nil {
+		t.Fatal(err)
+	}
+	if err := kube.Get(ctx, key, &corev1.Secret{}); !apierrors.IsNotFound(err) {
+		t.Errorf("new keys made over backups made with the old: %v", err)
+	}
+	if _, held := state(); !held {
+		t.Error("the cluster is not held")
+	}
+	if !eventSaying(recorder, "Secret web-backup-keys") {
+		t.Error("no event saying the Secret is gone")
+	}
+	restored := &corev1.Secret{Namespace: "team-a", Name: made.Name, Data: made.Data}
+	if err := kube.Create(ctx, restored); err != nil {
+		t.Fatal(err)
+	}
+	if err := reconcile(t, r, c); err != nil {
+		t.Fatal(err)
+	}
+	if _, held := state(); held {
+		t.Error("still held with the keys restored")
+	}
+}
+
+// Keys made before the annotation existed are marked when they are read.
+func TestClusterKeysMarksKeysThatExist(t *testing.T) {
+	t.Parallel()
+	c := backupsCluster(`{"enabled":true,"target":"store"}`)
+	_, kube := newReconciler(t, &fakeCloud{}, c, sourceKeysOf("web", "password"))
+	ctx := context.Background()
+	if _, err := clusterKeys(ctx, kube, c, false); err != nil {
+		t.Fatal(err)
+	}
+	got := &clusterv1.Cluster{}
+	if err := kube.Get(ctx, client.ObjectKeyFromObject(c), got); err != nil || got.Annotations[backupKeysMadeAnnotation] == "" {
+		t.Errorf("not marked: %v %v", err, got.Annotations)
+	}
+}
+
+// eventSaying reports whether the recorder holds an event whose text contains want.
+func eventSaying(recorder *events.FakeRecorder, want string) bool {
+	for {
+		select {
+		case e := <-recorder.Events:
+			if strings.Contains(e, want) {
+				return true
+			}
+		default:
+			return false
+		}
 	}
 }

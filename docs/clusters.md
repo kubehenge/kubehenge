@@ -1556,7 +1556,7 @@ A cluster with backups on runs Velero, which backs up on the cluster's schedule 
 
 ### Encryption and keys
 
-What lands in the store is encrypted with keys of the cluster's own. They are made when backups are first switched on and kept beside the Cluster, in the Secret `<name>-backup-keys`. The store encrypts the resources with the cluster's SSE-C key. Kopia, which Velero reads the volumes with, encrypts their data with the cluster's repository password.
+What lands in the store is encrypted with keys of the cluster's own. They are made when backups are first switched on and kept beside the Cluster, in the Secret `<name>-backup-keys`. The store encrypts the resources with the cluster's SSE-C key. Kopia, which Velero reads the volumes with, encrypts their data with the cluster's repository password. Keep the Secret with the backups: once the keys are made, a deleted Secret holds the cluster, with the condition `BackupKeysGone`, until it is restored. Kubehenge never makes new keys over existing backups.
 
 Neither key is in the store. Whoever can read the bucket sees the names of the backups and namespaces and nothing of what they hold. That holds even with the access key every cluster shares among them.
 
