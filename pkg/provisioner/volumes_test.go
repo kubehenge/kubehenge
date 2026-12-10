@@ -1192,7 +1192,10 @@ func TestOwnerOnARemovedNodeNamesTheFix(t *testing.T) {
 				_, err = p.ensureVolumeOwner(ctx, webNames, held, members, func(Credentials) error { return nil })
 				return err
 			},
-			"remove": func(p *Proxmox) error { return p.Remove(ctx, webNames, held, "local") },
+			"remove": func(p *Proxmox) error {
+				_, err := p.Remove(ctx, webNames, held, []string{"local"}, false)
+				return err
+			},
 		} {
 			f := newFakePVE("pve3", nil)
 			f.members, f.broken, f.brokenCode = []string{"a", "b"}, "pve3", code
@@ -1225,7 +1228,7 @@ func TestOwnerOnALiveNodeKeepsThePlainError(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "reading volume owner VM 4242") || strings.Contains(err.Error(), "removed from") {
 		t.Errorf("got %v, want the plain read error", err)
 	}
-	if err = p.Remove(ctx, webNames, held, "local"); err == nil || strings.Contains(err.Error(), "removed from") {
+	if _, err = p.Remove(ctx, webNames, held, []string{"local"}, false); err == nil || strings.Contains(err.Error(), "removed from") {
 		t.Errorf("got %v, want a plain error", err)
 	}
 }
