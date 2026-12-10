@@ -738,6 +738,8 @@ export interface NodeImage {
 export interface GitOpsKeys {
   deployKey?: string;
   deployKeyFingerprint?: string;
+  /** The repository URL the deploy key was made for. */
+  deployKeyUrl?: string;
   hostKeys?: string[];
 }
 
