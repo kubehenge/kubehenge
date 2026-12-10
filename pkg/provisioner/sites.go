@@ -399,8 +399,8 @@ func templateNUMA(s *Sites, c *clusterv1.Cluster) bool {
 	return false
 }
 
-// storageRefusal refuses the cluster's storage, and the storages of its extra StorageClasses, which
-// must also hold disk images, where they are not available on the nodes it may use.
+// storageRefusal refuses the cluster's storage, and the storages of its extra StorageClasses, where
+// they do not hold disk images or are not available on the nodes it may use.
 func storageRefusal(s *Sites, c *clusterv1.Cluster, names []string) error {
 	storage, _, err := optionalVariable[string](c, "storage")
 	if err != nil {
