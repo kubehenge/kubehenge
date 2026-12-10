@@ -25,6 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/events"
+	"k8s.io/client-go/util/retry"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
@@ -530,7 +531,7 @@ func (s *EtcdSnapshotter) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 			reason = EtcdSnapshotVolumeFull
 		}
 		s.failure(ctx, cluster, err)
-		return ctrl.Result{RequeueAfter: etcdSnapshotRetry}, s.record(ctx, cluster, nil, &metav1.Condition{
+		return ctrl.Result{RequeueAfter: etcdSnapshotRetry}, s.record(ctx, cluster, cluster.Annotations[EtcdSnapshotRequestAnnotation], nil, &metav1.Condition{
 			Type: EtcdSnapshotCondition, Status: metav1.ConditionFalse, Reason: reason, Message: err.Error(),
 		})
 	}
@@ -551,7 +552,7 @@ func (s *EtcdSnapshotter) succeeded(ctx context.Context, cluster *clusterv1.Clus
 		message += " Deleting the oldest failed: " + pruneErr.Error()
 	}
 	cond := &metav1.Condition{Type: EtcdSnapshotCondition, Status: metav1.ConditionTrue, Reason: "Taken", Message: message}
-	if err := s.record(ctx, cluster, taken, cond); err != nil {
+	if err := s.record(ctx, cluster, cluster.Annotations[EtcdSnapshotRequestAnnotation], taken, cond); err != nil {
 		return ctrl.Result{}, err
 	}
 	next, err := s.nextSnapshot(cluster, settings)
@@ -581,7 +582,7 @@ func (s *EtcdSnapshotter) snapshotsWaitForKey(ctx context.Context, cluster *clus
 // answer, and the condition. The last snapshot stays recorded.
 func (s *EtcdSnapshotter) off(ctx context.Context, cluster *clusterv1.Cluster) error {
 	if _, requested := cluster.Annotations[EtcdSnapshotRequestAnnotation]; requested {
-		patch := client.MergeFrom(cluster.DeepCopy())
+		patch := client.MergeFromWithOptions(cluster.DeepCopy(), client.MergeFromWithOptimisticLock{})
 		delete(cluster.Annotations, EtcdSnapshotRequestAnnotation)
 		if err := s.Client.Patch(ctx, cluster, patch); err != nil {
 			return fmt.Errorf("taking the snapshot request away: %w", err)
@@ -846,21 +847,38 @@ func (s *EtcdSnapshotter) eventf(cluster *clusterv1.Cluster, kind, reason, forma
 
 // record sets the condition, then takes the request away and records the snapshot taken, if any, as
 // the last. The condition is a write of its own, to the status, so it goes first: whoever asked
-// reads the request gone as the answer, and the condition then says how it went.
-func (s *EtcdSnapshotter) record(ctx context.Context, cluster *clusterv1.Cluster, taken *EtcdSnapshot, cond *metav1.Condition) error {
+// reads the request gone as the answer, and the condition then says how it went. Only the request
+// this run answered goes: one made while it ran stays for the next run.
+func (s *EtcdSnapshotter) record(ctx context.Context, cluster *clusterv1.Cluster, answered string, taken *EtcdSnapshot, cond *metav1.Condition) error {
 	if err := s.condition(ctx, cluster, cond); err != nil {
 		return err
 	}
-	patch := client.MergeFrom(cluster.DeepCopy())
-	delete(cluster.Annotations, EtcdSnapshotRequestAnnotation)
+	var raw []byte
 	if taken != nil {
-		raw, err := json.Marshal(taken)
-		if err != nil {
+		var err error
+		if raw, err = json.Marshal(taken); err != nil {
 			return fmt.Errorf("recording the snapshot: %w", err)
 		}
-		metav1.SetMetaDataAnnotation(&cluster.ObjectMeta, EtcdSnapshotAnnotation, string(raw))
 	}
-	if err := s.Client.Patch(ctx, cluster, patch); err != nil {
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		fresh := &clusterv1.Cluster{}
+		if err := s.Reader.Get(ctx, client.ObjectKeyFromObject(cluster), fresh); err != nil {
+			return fmt.Errorf("reading the cluster: %w", err)
+		}
+		patch := client.MergeFromWithOptions(fresh.DeepCopy(), client.MergeFromWithOptimisticLock{})
+		if answered != "" && fresh.Annotations[EtcdSnapshotRequestAnnotation] == answered {
+			delete(fresh.Annotations, EtcdSnapshotRequestAnnotation)
+		}
+		if taken != nil {
+			metav1.SetMetaDataAnnotation(&fresh.ObjectMeta, EtcdSnapshotAnnotation, string(raw))
+		}
+		if err := s.Client.Patch(ctx, fresh, patch); err != nil {
+			return fmt.Errorf("patching the cluster: %w", err)
+		}
+		fresh.DeepCopyInto(cluster)
+		return nil
+	})
+	if err != nil {
 		return fmt.Errorf("recording the snapshot: %w", err)
 	}
 	return nil

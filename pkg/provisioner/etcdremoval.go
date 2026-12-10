@@ -53,7 +53,7 @@ func (s *EtcdSnapshotter) removed(ctx context.Context, cluster *clusterv1.Cluste
 		}
 		s.eventf(cluster, corev1.EventTypeNormal, "EtcdSnapshotsDeleted", "deleted %d etcd snapshots on the backup volume", n)
 	}
-	patch := client.MergeFrom(cluster.DeepCopy())
+	patch := client.MergeFromWithOptions(cluster.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	controllerutil.RemoveFinalizer(cluster, EtcdSnapshotsFinalizer)
 	if err := s.Client.Patch(ctx, cluster, patch); err != nil {
 		return ctrl.Result{}, fmt.Errorf("letting the deletion go on: %w", err)
@@ -66,7 +66,7 @@ func (s *EtcdSnapshotter) holdDeletion(ctx context.Context, cluster *clusterv1.C
 	if controllerutil.ContainsFinalizer(cluster, EtcdSnapshotsFinalizer) {
 		return nil
 	}
-	patch := client.MergeFrom(cluster.DeepCopy())
+	patch := client.MergeFromWithOptions(cluster.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	controllerutil.AddFinalizer(cluster, EtcdSnapshotsFinalizer)
 	if err := s.Client.Patch(ctx, cluster, patch); err != nil {
 		return fmt.Errorf("holding the cluster's deletion for its snapshots: %w", err)
