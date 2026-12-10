@@ -59,6 +59,13 @@ func (g *GitOps) checkRepositoryCA() error {
 		return errors.New("for Flux with your own Secret, put the authority in that Secret's ca.crt")
 	case len(ca) > maxRepositoryCA:
 		return fmt.Errorf("at most %d KiB", maxRepositoryCA/kibibyte)
+	}
+	return checkCAPEM(ca)
+}
+
+// checkCAPEM holds an authority to certificates in PEM and no private key.
+func checkCAPEM(ca string) error {
+	switch {
 	case strings.Contains(ca, "PRIVATE KEY"):
 		return errors.New("holds a private key. Give the authority's certificate only")
 	case !x509.NewCertPool().AppendCertsFromPEM([]byte(ca)):
