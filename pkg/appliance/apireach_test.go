@@ -27,7 +27,7 @@ func firewalled() *Inventory {
 			Interfaces: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")},
 		}},
 	}
-	inv.Route = APIRoute{Endpoints: addrs("10.0.0.5"), Sources: addrs("10.0.0.30")}
+	inv.Route = APIRoute{Endpoints: addrs("10.0.0.5"), Sources: addrs("10.0.0.30"), Port: pve.APIPort}
 	return inv
 }
 
@@ -87,7 +87,7 @@ func TestPreflightChecksIPv6AddressesTowardsAnIPv6Endpoint(t *testing.T) {
 		Node: "pve1", Address: netip.MustParseAddr("2001:db8:1::5"),
 		Interfaces: []netip.Prefix{netip.MustParsePrefix("2001:db8:1::/64")},
 	}
-	inv.Route = APIRoute{Endpoints: addrs("2001:db8:1::5"), Sources: addrs("2001:db8:2::4")}
+	inv.Route = APIRoute{Endpoints: addrs("2001:db8:1::5"), Sources: addrs("2001:db8:2::4"), Port: pve.APIPort}
 	f := s.Preflight(inv, false)
 	mentions(t, f.Errors, "cut off 2001:db8:2::4, 2001:db8:9::11. Add")
 }
@@ -98,11 +98,30 @@ func TestPreflightChecksBothFamiliesOfAHostNameThatResolvesToBoth(t *testing.T) 
 	s.NodeAddresses = []string{"10.1.0.11/24"}
 	s.NodeAddressesIPv6 = []string{"2001:db8:9::11/64"}
 	inv := firewalled()
-	inv.Route = APIRoute{Endpoints: addrs("10.0.0.5", "2001:db8:1::5"), Sources: addrs("10.0.0.30", "2001:db8:1::30")}
+	inv.Route = APIRoute{Endpoints: addrs("10.0.0.5", "2001:db8:1::5"), Sources: addrs("10.0.0.30", "2001:db8:1::30"), Port: pve.APIPort}
 	f := s.Preflight(inv, false)
 	// Both management nodes and the appliance's IPv6 source are outside the IPv4 local network and the
 	// IPSet. The appliance's IPv4 source is inside.
 	mentions(t, f.Errors, "cut off 10.1.0.11, 2001:db8:1::30, 2001:db8:9::11")
+}
+
+// Behind a proxy or on another port the nodes see another source, so a refusal would be a guess.
+func TestPreflightWarnsInsteadOfRefusingWhereTheEndpointIsNotANodeOnThePort(t *testing.T) {
+	t.Parallel()
+	for name, route := range map[string]func(*APIRoute){
+		"another port":    func(r *APIRoute) { r.Port = "443" },
+		"not a node's IP": func(r *APIRoute) { r.Endpoints = addrs("10.9.9.9") },
+	} {
+		s := bucketed("pve1")
+		s.NodeAddresses = []string{"10.1.0.11/24"}
+		inv := firewalled()
+		route(&inv.Route)
+		f := s.Preflight(inv, false)
+		mentions(t, f.Warnings, "Could not tell", "port 8006")
+		if len(f.Errors) != 0 {
+			t.Errorf("%s: errors %v", name, f.Errors)
+		}
+	}
 }
 
 func TestPreflightWarnsWhenTheLocalNetworkCannotBeTold(t *testing.T) {

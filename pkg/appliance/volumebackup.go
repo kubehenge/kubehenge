@@ -323,7 +323,7 @@ func (a *Appliance) storeOnVolume(ctx context.Context, keys *volumeBackupKeys, f
 	if err = storeFile(ctx, store, folder, &snap, file, to); err != nil {
 		return nil, fmt.Errorf("storing the snapshot on the backup volume: %w", err)
 	}
-	if _, err = provisioner.PruneEtcdSnapshots(ctx, store, folder, volumeBackupKeep); err != nil {
+	if _, err = provisioner.PruneEtcdSnapshots(ctx, store, folder, volumeBackupKeep, a.now()); err != nil {
 		return &snap, fmt.Errorf("deleting older snapshots on the backup volume: %w", err)
 	}
 	return &snap, nil

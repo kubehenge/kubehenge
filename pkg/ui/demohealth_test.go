@@ -98,6 +98,10 @@ func TestDemoKeepsTheEtcdRecordFresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(cleanup)
+	// The reader ages the record from when it first saw it.
+	if _, err = s.rebootReadiness(t.Context(), s.Kube); err != nil {
+		t.Fatal(err)
+	}
 	now = demoAt.Add(time.Hour)
 	before, err := s.rebootReadiness(t.Context(), s.Kube)
 	if err != nil || !strings.Contains(before.Blocker, "last checked") {

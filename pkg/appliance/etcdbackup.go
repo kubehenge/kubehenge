@@ -223,7 +223,7 @@ func (a *Appliance) EtcdBackups() *EtcdBackupStatus {
 		st.Last, st.Error, st.Failed = rec.Last, rec.Error, rec.Failed
 	}
 	if st.Settings != nil {
-		next := nextEtcdBackup(st)
+		next := nextEtcdBackup(st, a.now())
 		st.Next = &next
 	}
 	a.mu.Lock()
@@ -240,10 +240,15 @@ func (a *Appliance) EtcdBackups() *EtcdBackupStatus {
 	return st
 }
 
-func nextEtcdBackup(st *EtcdBackupStatus) time.Time {
+func nextEtcdBackup(st *EtcdBackupStatus, now time.Time) time.Time {
 	next := st.Settings.Since
 	if st.Last != nil {
-		next = st.Last.Time.Add(time.Duration(st.Settings.EveryHours) * time.Hour)
+		// A last snapshot dated ahead of this clock would hold the next one back until it caught up.
+		last := st.Last.Time
+		if last.After(now) {
+			last = now
+		}
+		next = last.Add(time.Duration(st.Settings.EveryHours) * time.Hour)
 	}
 	if st.Failed != nil && (st.Last == nil || st.Failed.After(st.Last.Time)) {
 		next = later(next, st.Failed.Add(etcdBackupRetry))
@@ -688,7 +693,7 @@ func (a *Appliance) backUpToTarget(ctx context.Context, b *backupSetup, berr err
 		a.etcdBackupFailed(berr)
 		return nil, berr
 	}
-	stored, err := storeEtcdSnapshot(ctx, b, file, taken)
+	stored, err := storeEtcdSnapshot(ctx, b, file, taken, a.now())
 	if err != nil {
 		if !snapshotStopped(ctx) {
 			a.etcdBackupFailed(err)
@@ -719,7 +724,7 @@ func (a *Appliance) etcdBackupFailed(err error) {
 	}
 }
 
-func storeEtcdSnapshot(ctx context.Context, b *backupSetup, file string, taken *provisioner.EtcdSnapshot) (*provisioner.EtcdSnapshot, error) {
+func storeEtcdSnapshot(ctx context.Context, b *backupSetup, file string, taken *provisioner.EtcdSnapshot, now time.Time) (*provisioner.EtcdSnapshot, error) {
 	// The bucket fills in its own record of the snapshot.
 	snap := *taken
 	to, err := age.ParseX25519Recipient(b.keys.Recipient)
@@ -730,7 +735,7 @@ func storeEtcdSnapshot(ctx context.Context, b *backupSetup, file string, taken *
 	if err = storeFile(ctx, b.store, folder, &snap, file, to); err != nil {
 		return nil, fmt.Errorf("storing the snapshot: %w", err)
 	}
-	if _, err = provisioner.PruneEtcdSnapshots(ctx, b.store, folder, b.settings.Keep); err != nil {
+	if _, err = provisioner.PruneEtcdSnapshots(ctx, b.store, folder, b.settings.Keep, now); err != nil {
 		return &snap, fmt.Errorf("deleting older snapshots: %w", err)
 	}
 	return &snap, nil

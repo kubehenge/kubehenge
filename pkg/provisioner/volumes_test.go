@@ -899,6 +899,29 @@ func TestSteadyReconcileReadsOnlyTheClustersOwn(t *testing.T) {
 	}
 }
 
+// A host that joins a cluster later is named after the cluster. The clusters made before keep the
+// region they were given, unless --region says otherwise.
+func TestRecordedRegionSurvivesTheHostJoiningACluster(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, setting, want string }{
+		{"kept", "", "pve1"},
+		{"override", "zone", "zone"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFakePVE("a", nil)
+			f.token, f.clusterName = true, "lab"
+			f.acl = []map[string]any{{"path": "/pool/" + webNames.Pool, "type": "user", "ugid": webNames.User, "roleid": "kubehenge-cluster", "propagate": 1}}
+			p := &Proxmox{Client: serve(t, f), Settings: Settings{Role: "kubehenge-cluster", Region: tc.setting}}
+			held := Credentials{TokenID: webNames.TokenID(), TokenSecret: "s3cret", VolumeOwner: 4242, VolumeOwnerNode: "a", Region: "pve1"}
+			c, err := p.Ensure(context.Background(), webNames, Access{}, held, func(Credentials) error { return nil })
+			if err != nil || c.Region != tc.want {
+				t.Fatalf("Ensure = %+v, %v; want region %s", c, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestVolumeOwnerTakesAnotherVMIDWhenTheOfferedOneIsTaken(t *testing.T) {
 	t.Parallel()
 	f := newFakePVE("a", nil)

@@ -695,7 +695,7 @@ func apiFields(m *Model) []huh.Field {
 				return errors.New("enter an https:// URL or a host name, such as pve.example.org")
 			}
 			return nil
-		}).Suggestions(found),
+		}).Description("Port 8006 unless you type one.").Suggestions(found),
 		input("API CA file", &m.a.apiCA, "none", nil),
 		huh.NewConfirm().Title("API certificate").Affirmative("Check").Negative("Do not check").Value(&m.a.apiCheck).
 			Validate(func(check bool) error {

@@ -367,7 +367,8 @@ func TestReadyForReboot(t *testing.T) {
 	now := etcdNow
 	record := EtcdHealth{Checked: now.Add(-time.Minute), Nodes: []string{"pve1", "pve2", "pve3", "pve4"}, Clusters: []EtcdSet{web}}
 
-	r := ReadyForReboot(record, true, &management, now)
+	age := now.Sub(record.Checked)
+	r := ReadyForReboot(record, true, &management, age)
 	if !r.Ready || len(r.Nodes) != 4 || !slices.ContainsFunc(r.Nodes, func(a RebootAnswer) bool { return a.Node == "pve4" && a.Ready }) {
 		t.Errorf("readiness %+v", r)
 	}
@@ -381,7 +382,7 @@ func TestReadyForReboot(t *testing.T) {
 	// A member down blocks every node, and the whole.
 	sick := record
 	sick.Clusters = []EtcdSet{etcdSet("team-a/web", member("web-cp-0", "pve1"), stopped("web-cp-1"), member("web-cp-2", "pve3"))}
-	r = ReadyForReboot(sick, true, &management, now)
+	r = ReadyForReboot(sick, true, &management, age)
 	if r.Ready || !strings.Contains(r.Blocker, "web-cp-1") || r.For("pve1").Ready || r.For("").Ready {
 		t.Errorf("readiness %+v", r)
 	}
@@ -391,18 +392,16 @@ func TestReadyForReboot(t *testing.T) {
 	}
 
 	// A record the controller has not kept up blocks as well, and so does none at all.
-	old := record
-	old.Checked = now.Add(-EtcdHealthStale - time.Second)
-	if r = ReadyForReboot(old, true, &management, now); r.Ready || !strings.Contains(r.Blocker, "last checked") || r.For("pve4").Ready || r.For("pve1").Ready {
+	if r = ReadyForReboot(record, true, &management, EtcdHealthStale+time.Second); r.Ready || !strings.Contains(r.Blocker, "last checked") || r.For("pve4").Ready || r.For("pve1").Ready {
 		t.Errorf("a stale record: %+v", r)
 	}
-	if r = ReadyForReboot(EtcdHealth{}, false, &management, now); r.Ready || !strings.Contains(r.Blocker, "not recorded") {
+	if r = ReadyForReboot(EtcdHealth{}, false, &management, 0); r.Ready || !strings.Contains(r.Blocker, "not recorded") {
 		t.Errorf("no record: %+v", r)
 	}
 
 	// The management cluster's members count: one down blocks the others' reboots.
 	hurt := etcdSet(ManagementEtcdName, member("kubehenge-cp-0", "pve1"), stopped("kubehenge-cp-1"), member("kubehenge-cp-2", "pve3"))
-	if r = ReadyForReboot(record, true, &hurt, now); r.Ready || !strings.HasPrefix(r.Blocker, "management: etcd member kubehenge-cp-1") {
+	if r = ReadyForReboot(record, true, &hurt, age); r.Ready || !strings.HasPrefix(r.Blocker, "management: etcd member kubehenge-cp-1") {
 		t.Errorf("a management member down: %+v", r)
 	}
 }
@@ -459,5 +458,30 @@ func TestUnansweringNodeIsNeverReady(t *testing.T) {
 	}
 	if got := r.For("pve1"); !got.Ready || got.Unknown {
 		t.Errorf("pve1 is %+v, want it untouched", got)
+	}
+}
+
+// The record's time is the controller's. The reader ages it by when it saw the time change, so a
+// writer whose clock is minutes off neither holds every reboot back nor passes a dead controller.
+func TestEtcdHealthSeenAgesTheRecordOnTheReadersClock(t *testing.T) {
+	t.Parallel()
+	var seen EtcdHealthSeen
+	now := etcdNow
+	behind := EtcdHealth{Checked: now.Add(-time.Hour)}
+	ahead := EtcdHealth{Checked: now.Add(time.Hour)}
+	if got := seen.Age(behind, now); got != 0 {
+		t.Errorf("a record from a clock an hour behind, first seen: age %s, want 0", got)
+	}
+	if got := seen.Age(behind, now.Add(EtcdHealthStale+time.Minute)); got <= EtcdHealthStale {
+		t.Errorf("a record that stopped changing: age %s, want over %s", got, EtcdHealthStale)
+	}
+	newer := EtcdHealth{Checked: behind.Checked.Add(30 * time.Second)}
+	if got := seen.Age(newer, now.Add(EtcdHealthStale+time.Minute)); got != 0 {
+		t.Errorf("a record that changed: age %s, want 0", got)
+	}
+	var other EtcdHealthSeen
+	other.Age(ahead, now)
+	if got := other.Age(ahead, now.Add(10*time.Minute)); got != 10*time.Minute {
+		t.Errorf("a record from a clock an hour ahead: age %s, want 10m", got)
 	}
 }

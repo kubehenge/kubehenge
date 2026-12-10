@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -738,5 +739,35 @@ func TestOpenEtcdSnapshotReadsOnlySnapshots(t *testing.T) {
 	tgt := &ClusterTarget{Store: newMemStore(), Folder: "f", Keys: &corev1.Secret{}}
 	if _, err := tgt.OpenEtcdSnapshot(context.Background(), "../keys"); !errors.Is(err, ErrNoObject) {
 		t.Errorf("opened another object: %v", err)
+	}
+}
+
+// A clock that ran ahead once leaves a snapshot dated in the future. It must neither hold the next
+// snapshot back nor take a real one's place when pruning.
+func TestEtcdSnapshotsSurviveAClockThatRanAhead(t *testing.T) {
+	t.Parallel()
+	c := etcdCluster(`{"enabled":true,"target":"store"}`)
+	metav1.SetMetaDataAnnotation(&c.ObjectMeta, EtcdSnapshotAnnotation, `{"name":"20990101T000000Z-v1.37.1.db.age","time":"2099-01-01T00:00:00Z"}`)
+	s := &EtcdSnapshotter{Now: func() time.Time { return etcdNow }}
+	next, err := s.nextSnapshot(c, &EtcdSnapshots{Schedule: "0 */12 * * *", TimeZone: "UTC"})
+	if err != nil || next.After(etcdNow.Add(13*time.Hour+etcdSnapshotJitter)) {
+		t.Errorf("next snapshot %s, %v; want within the schedule's next time after now", next, err)
+	}
+
+	store := newMemStore()
+	for _, at := range []time.Time{
+		time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2022, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC),
+	} {
+		store.objects["f/"+EtcdSnapshotName(at, "v1")] = &memObject{data: []byte("x")}
+	}
+	removed, err := PruneEtcdSnapshots(context.Background(), store, "f", 2, etcdNow)
+	if err != nil || removed != 1 {
+		t.Fatalf("pruned %d, %v; want 1", removed, err)
+	}
+	for _, year := range []string{"2099", "2022", "2021"} {
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(store.objects)), func(k string) bool { return strings.HasPrefix(k, "f/"+year) }) {
+			t.Errorf("the snapshot of %s is gone", year)
+		}
 	}
 }

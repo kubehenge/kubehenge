@@ -172,11 +172,34 @@ func TestRemoveLeftoversLeavesABuildUnderWay(t *testing.T) {
 		}
 		configs[vmid]["meta"] = v["meta"]
 	}
-	f := &fakeCluster{t: t, views: [][]map[string]any{{stale, underWay, finished, untagged}}, configs: configs}
+	f := &fakeCluster{t: t, views: [][]map[string]any{{stale, underWay, finished, untagged}}, configs: configs, nodeTime: now}
 	b := &Builder{Client: f.client(), Pool: testPool}
 	removed, err := b.RemoveLeftovers(t.Context(), &line, 3*time.Hour, now)
 	if err != nil || !slices.Equal(removed, []int{101, 104}) || !slices.Equal(f.deletedVMs(), []int{101, 104}) {
 		t.Errorf("removed %v (deleted %v), %v; want the stale VMs 101 and 104 alone", removed, f.deletedVMs(), err)
+	}
+}
+
+// The VM's creation time is the node's clock. A node three hours behind the caller makes a build
+// that has run for an hour look four hours old to it, so the node's own clock times it.
+func TestRemoveLeftoversTimesABuildByTheNodesClock(t *testing.T) {
+	t.Parallel()
+	line, _ := rke2(t)
+	now := time.Date(2026, 10, 18, 6, 0, 0, 0, time.UTC)
+	nodeNow := now.Add(-3 * time.Hour)
+	b, err := line.Build(now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := template(101, b.Name, "kubehenge;kubehenge-building", testPool)
+	v["template"] = 0
+	v["meta"] = fmt.Sprintf("creation-qemu=10.0.2,ctime=%d", nodeNow.Add(-time.Hour).Unix())
+	configs := configsOf(v)
+	configs[101]["meta"] = v["meta"]
+	f := &fakeCluster{t: t, views: [][]map[string]any{{v}}, configs: configs, nodeTime: nodeNow}
+	removed, err := (&Builder{Client: f.client(), Pool: testPool}).RemoveLeftovers(t.Context(), &line, 3*time.Hour, now)
+	if err != nil || len(removed) != 0 || len(f.deletedVMs()) != 0 {
+		t.Errorf("removed %v (deleted %v), %v; want the build under way left alone", removed, f.deletedVMs(), err)
 	}
 }
 
