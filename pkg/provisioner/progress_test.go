@@ -235,3 +235,25 @@ func TestProgressAMachineBecomingReadyIsProgress(t *testing.T) {
 		t.Errorf("condition %+v, want progressing: a machine became ready six minutes ago", cond)
 	}
 }
+
+func TestProgressAMachineStallingOnASettledClusterIsReported(t *testing.T) {
+	t.Parallel()
+	f := newProgress(t, progressMachine("web-cp-1", progressStart, metav1.ConditionTrue))
+	if _, cond := f.reconcile(t); cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != SettledReason {
+		t.Fatalf("condition %+v, want False %s", cond, SettledReason)
+	}
+	late := progressMachine("web-cp-2", progressStart.Add(time.Minute), metav1.ConditionFalse)
+	if err := f.kube.Create(context.Background(), late); err != nil {
+		t.Fatal(err)
+	}
+	// The Cluster's spec does not change. Its machine does, and the machine watch asks for the cluster.
+	reqs := clusterOfLabelled(clusterv1.ClusterNameLabel, "")(context.Background(), late)
+	if len(reqs) != 1 || reqs[0].Namespace != "team-a" || reqs[0].Name != "web" {
+		t.Fatalf("a machine maps to %v, want its cluster", reqs)
+	}
+	f.reconcile(t)
+	f.clock = progressStart.Add(time.Minute + stallAfter + time.Minute)
+	if _, cond := f.reconcile(t); cond == nil || cond.Status != metav1.ConditionTrue {
+		t.Errorf("condition %+v, want True", cond)
+	}
+}

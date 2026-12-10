@@ -127,7 +127,7 @@ func UpgradeRunning(c *clusterv1.Cluster) bool {
 	return cond != nil && cond.Reason == clusterv1.ClusterTopologyReconciledClusterUpgradingReason
 }
 
-// UpgradeRunningRule is what a version change gets while an upgrade is still rolling out.
+// UpgradeRunningRule is what a version change gets while an upgrade is still rolling out and not stuck.
 const UpgradeRunningRule = "Kubernetes version: an upgrade is running, wait until it is done"
 
 // validateTopology holds a cluster's name, version and sizes to what the interface offers, so that
@@ -158,10 +158,40 @@ func versionChangeRule(old, c *clusterv1.Cluster) string {
 	if msg := VersionRule(distributionOf(c), c.Spec.Topology.Version); msg != "" || old == nil {
 		return msg
 	}
-	if UpgradeRunning(old) {
-		return UpgradeRunningRule
+	return UpgradeChangeRule(old, c.Spec.Topology.Version)
+}
+
+// UpgradeStuck tells whether the upgrade the cluster is rolling out has stalled or is held back.
+func UpgradeStuck(c *clusterv1.Cluster) bool {
+	return UpgradeRunning(c) && (meta.IsStatusConditionTrue(c.Status.Conditions, MachinesStalledCondition) ||
+		meta.IsStatusConditionTrue(c.Status.Conditions, UpgradeHeldCondition))
+}
+
+// UpgradeChangeRule says what is wrong with moving a cluster, as it is, to version, or returns "".
+// While an upgrade runs only a stuck one may be changed: forward by a valid step, or back to the
+// version the control plane still runs, never below it.
+func UpgradeChangeRule(c *clusterv1.Cluster, version string) string {
+	if !UpgradeRunning(c) {
+		return UpgradeRule(c.Spec.Topology.Version, version)
 	}
-	return UpgradeRule(old.Spec.Topology.Version, c.Spec.Topology.Version)
+	if UpgradeStuck(c) && (UpgradeRule(c.Spec.Topology.Version, version) == "" || version == runningControlPlane(c)) {
+		return ""
+	}
+	return UpgradeRunningRule
+}
+
+// runningControlPlane is the lowest version a control plane machine of the cluster runs, or "".
+func runningControlPlane(c *clusterv1.Cluster) string {
+	if c.Status.ControlPlane == nil {
+		return ""
+	}
+	lowest, low := "", kubeVersion{}
+	for _, v := range c.Status.ControlPlane.Versions {
+		if k, ok := parseKubeVersion(v.Version); ok && (lowest == "" || k.less(low)) {
+			lowest, low = v.Version, k
+		}
+	}
+	return lowest
 }
 
 // validateNamePrefix holds a node name prefix, as it is set or changed, to the rules of a cluster's
