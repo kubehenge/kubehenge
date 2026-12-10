@@ -74,6 +74,19 @@ func TestOneLoginServesEveryCommand(t *testing.T) {
 	}
 }
 
+// A signed-in build on several nodes, which only the direct way does, asks for the token it needs
+// rather than for a login.
+func TestSeveralTemplateNodesAskForAToken(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	if err := f.login("admin@pve", fakePassword); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.run("template", "create", "talos", "--node", "pve1,pve2"); err == nil || !strings.Contains(err.Error(), "several nodes at once needs a Proxmox VE API token") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 // A password login says it is the CLI's, which the interface keeps for longer than a browser's.
 func TestAPasswordLoginSaysItIsTheCLIs(t *testing.T) {
 	t.Parallel()
