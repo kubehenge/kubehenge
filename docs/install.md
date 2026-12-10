@@ -421,7 +421,7 @@ A lost passphrase cannot be recovered. The management cluster and every cluster 
 
 ### The management cluster's credentials
 
-The management cluster's admin kubeconfig and talosconfig hold client certificates that last a year. Only an apply in their last month renews them. The interface warns administrators 30 days before they run out. Apply the settings in **Administration** to renew them.
+The management cluster's admin kubeconfig and talosconfig hold client certificates that last a year. Only an apply in their last month renews them. The interface warns administrators 30 days before they run out. Apply the settings in **Administration** to renew them. Notifications and `kubehenge appliance status` tell the date too.
 
 ### While it runs
 

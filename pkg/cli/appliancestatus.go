@@ -13,7 +13,7 @@ import (
 )
 
 // statusCommand shows the appliance as Administration does: its health, whether the management cluster is set up,
-// the interface certificate's expiry, and the Site CA: where it is in force, and the management node
+// the interface certificate's and the management credentials' expiry, and the Site CA: where it is in force, and the management node
 // that refused a host's certificate.
 func (o *applianceOptions) statusCommand() *cobra.Command {
 	cmd := &cobra.Command{
@@ -27,6 +27,7 @@ func (o *applianceOptions) statusCommand() *cobra.Command {
 					Ready        bool                  `json:"ready"`
 					Allowed      bool                  `json:"allowed"`
 					Expires      time.Time             `json:"certificateExpires"`
+					Credentials  time.Time             `json:"credentialsExpire"`
 					SiteCAPlaces []appliance.SitePlace `json:"siteCAPlaces"`
 					SiteFault    string                `json:"siteFault"`
 				}
@@ -56,7 +57,7 @@ func (o *applianceOptions) statusCommand() *cobra.Command {
 				if o.output != "" {
 					return printWithHealth(cmd, raw, management, o.output)
 				}
-				return printStatus(cmd, management, v.Expires, v.SiteCAPlaces, v.SiteFault)
+				return printStatus(cmd, management, v.Expires, v.Credentials, v.SiteCAPlaces, v.SiteFault)
 			})
 		},
 	}
@@ -82,11 +83,14 @@ func printWithHealth(cmd *cobra.Command, raw []byte, verdict, format string) err
 	return printAnswer(cmd, out, format)
 }
 
-func printStatus(cmd *cobra.Command, management string, expires time.Time, places []appliance.SitePlace, fault string) error {
+func printStatus(cmd *cobra.Command, management string, expires, credentials time.Time, places []appliance.SitePlace, fault string) error {
 	t := table(cmd)
 	row(t, "Management cluster", management)
 	if !expires.IsZero() {
 		row(t, "Interface certificate", "Expires "+expires.Local().Format("2 Jan 2006")) //nolint:gosmopolitan // a person reads the date in their own zone
+	}
+	if !credentials.IsZero() {
+		row(t, "Management credentials", "Expires "+credentials.Local().Format("2 Jan 2006")) //nolint:gosmopolitan // a person reads the date in their own zone
 	}
 	if len(places) == 0 {
 		row(t, "Site CA", "None")
