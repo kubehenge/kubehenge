@@ -1572,7 +1572,7 @@ func (b *Builder) discard(ctx context.Context, node *proxmox.Node, vm *proxmox.V
 	// one. That scan fails on one broken storage, so the retry leaves it out.
 	task, err := vm.Delete(ctx, &proxmox.VirtualMachineDeleteOptions{Purge: true, DestroyUnreferencedDisks: true})
 	if err = waitTask(ctx, task, err, shortTaskTimeout); err != nil {
-		b.logf("could not remove VM %d from %s: %v. Retrying without the search for unreferenced disks, which may leave some of VM %d", vm.VMID, node.Name, err, vm.VMID)
+		b.logf("could not remove VM %d from %s: %v. Retrying without the search for unreferenced disks (it fails while the first try still runs), which may leave some of VM %d", vm.VMID, node.Name, err, vm.VMID)
 		task, err = vm.Delete(ctx, &proxmox.VirtualMachineDeleteOptions{Purge: true})
 		if err = waitTask(ctx, task, err, shortTaskTimeout); err != nil {
 			b.logf("could not remove VM %d from %s: %v", vm.VMID, node.Name, err)

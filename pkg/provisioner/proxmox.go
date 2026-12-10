@@ -229,15 +229,29 @@ func (p *Proxmox) removeVolumeOwner(ctx context.Context, vmid int, created strin
 	if node, err = locate(ctx, p.Client, vmid, created); err != nil {
 		return err
 	}
-	var upid string
-	// Every disk is in the config by now. Scanning storages for others would fail on one broken storage.
-	if err := p.Client.Delete(ctx, fmt.Sprintf("/nodes/%s/qemu/%d?purge=1", node, vmid), &upid); err != nil {
-		return fmt.Errorf("deleting volume owner VM %d: %w", vmid, err)
-	}
-	if err := p.waitTask(ctx, node, upid, deleteTaskTimeout); err != nil {
+	if err := p.destroyVM(ctx, node, vmid); err != nil {
 		return fmt.Errorf("deleting volume owner VM %d: %w", vmid, err)
 	}
 	return nil
+}
+
+// destroyVM destroys a VM and its disks, searching the storages for disks its config does not list.
+// That search fails on one broken storage, so a failed destroy is retried once without it.
+func (p *Proxmox) destroyVM(ctx context.Context, node string, vmid int) error {
+	err := p.destroyWith(ctx, node, vmid, "purge=1&destroy-unreferenced-disks=1")
+	if err == nil || isMissing(err) || ctx.Err() != nil {
+		return err
+	}
+	ctrl.LoggerFrom(ctx).Info("destroying the VM failed, retrying without the search for unreferenced disks, which may leave some of its ID", "vmid", vmid, "error", err.Error())
+	return p.destroyWith(ctx, node, vmid, "purge=1")
+}
+
+func (p *Proxmox) destroyWith(ctx context.Context, node string, vmid int, query string) error {
+	var upid string
+	if err := p.Client.Delete(ctx, fmt.Sprintf("/nodes/%s/qemu/%d?%s", url.PathEscape(node), vmid, query), &upid); err != nil {
+		return fmt.Errorf("on node %s: %w", node, err)
+	}
+	return p.waitTask(ctx, node, upid, deleteTaskTimeout)
 }
 
 // nodeOnline is the status /nodes gives a node that is up.
