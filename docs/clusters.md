@@ -538,6 +538,8 @@ Give the repository's URL, branch or ref and directory, and how it is read:
 - With a user name and read-only token over HTTPS, stored under **Options** once the cluster exists.
 - With a Secret of your own.
 
+Over SSH the repository is reached directly, as an HTTP proxy does not carry SSH, so a site whose forge is reachable only through the proxy needs HTTPS. The cluster check warns of it.
+
 Over SSH, give the server's host keys as `known_hosts` lines, from the forge's published keys or `ssh-keygen -F <host>`. Kubehenge never reads them from the network. It shows their fingerprints beside the deploy key.
 
 ##### Argo CD and Flux interfaces

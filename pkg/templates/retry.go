@@ -2,11 +2,35 @@ package templates
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 )
+
+// EgressHint ends an error that a wrong proxy or Site CA causes.
+const EgressHint = "check the proxy and Site CA in Setup"
+
+// EgressFailure tells whether err is a certificate from an unknown authority, a proxy that could
+// not be used or one that wants credentials. Another try meets it again.
+func EgressFailure(err error) bool {
+	var unknown x509.UnknownAuthorityError
+	if errors.As(err, &unknown) {
+		return true
+	}
+	text := err.Error()
+	return strings.Contains(text, "proxyconnect") || strings.Contains(text, "407 Proxy Authentication Required")
+}
+
+// Passing is passing for callers outside this package.
+func Passing(ctx context.Context, err error) error { return passing(ctx, err) }
+
+// ProxyRefusal marks a 407 answer as one no retry helps with, with the hint.
+func ProxyRefusal(err error) error {
+	return lasting(fmt.Errorf("%w: %s", err, EgressHint))
+}
 
 // finalError is a build failure another attempt would meet again, such as a node whose CPU is too
 // old for the node OS. A retry only delays saying so.

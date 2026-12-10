@@ -88,7 +88,10 @@ fetch() {
         [ "${http}" != 000 ] || http=''
         also=''
         [ -z "${github}" ] || also=", nor through GitHub's API"
-        fail "could not download $1 (curl exit ${rc}${http:+, HTTP status ${http}})${also}"
+        hint=''
+        [ "${rc}" -ne 60 ] || hint=". The certificate is not trusted: check the proxy's CA"
+        [ "${http}" != 407 ] || hint=". The proxy wants credentials: check the proxy's user and password"
+        fail "could not download $1 (curl exit ${rc}${http:+, HTTP status ${http}})${also}${hint}"
     fi
     echo "$3  $2" | sha256sum -c --quiet - || fail "$1 does not match its checksum"
     echo "$4: checksum verified"
