@@ -690,6 +690,8 @@ spec:
 # which only the controller carries out anyway.
 # An update that leaves the spec and the annotations the check reads as they were never calls it,
 # so a cluster can take kubehenge.dev/allow-deletion, and be deleted, while the controller is away.
+# A deletion calls it only for a cluster that carries a note of a restore or a Talos upgrade, which
+# the check refuses it for.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingWebhookConfiguration
 metadata:
@@ -704,17 +706,21 @@ webhooks:
     matchConditions:
       - name: not-being-deleted-or-abandoned
         expression: >-
-          !has(object.metadata.deletionTimestamp) || object.spec != oldObject.spec ||
+          request.operation == 'DELETE' || !has(object.metadata.deletionTimestamp) || object.spec != oldObject.spec ||
           (has(object.metadata.annotations) && 'kubehenge.dev/abandon-deletion' in object.metadata.annotations &&
           !(has(oldObject.metadata.annotations) && 'kubehenge.dev/abandon-deletion' in oldObject.metadata.annotations &&
           oldObject.metadata.annotations['kubehenge.dev/abandon-deletion'] == object.metadata.annotations['kubehenge.dev/abandon-deletion']))
       - name: spec-or-checked-annotations-changed
         expression: >-
           request.operation != 'UPDATE' || object.spec != oldObject.spec ||
-          ['kubehenge.dev/abandon-deletion', 'kubehenge.dev/cilium-cluster-id'].filter(k, has(object.metadata.annotations) &&
+          ['kubehenge.dev/abandon-deletion', 'kubehenge.dev/cilium-cluster-id', 'kubehenge.dev/etcd-restore', 'kubehenge.dev/node-image-rollout'].filter(k, has(object.metadata.annotations) &&
           k in object.metadata.annotations).map(k, k + '=' + object.metadata.annotations[k]) !=
-          ['kubehenge.dev/abandon-deletion', 'kubehenge.dev/cilium-cluster-id'].filter(k, has(oldObject.metadata.annotations) &&
+          ['kubehenge.dev/abandon-deletion', 'kubehenge.dev/cilium-cluster-id', 'kubehenge.dev/etcd-restore', 'kubehenge.dev/node-image-rollout'].filter(k, has(oldObject.metadata.annotations) &&
           k in oldObject.metadata.annotations).map(k, k + '=' + oldObject.metadata.annotations[k])
+      - name: busy-when-deleted
+        expression: >-
+          request.operation != 'DELETE' || (has(oldObject.metadata.annotations) &&
+          ['kubehenge.dev/etcd-restore', 'kubehenge.dev/talos-upgrading'].exists(k, k in oldObject.metadata.annotations))
     timeoutSeconds: 5
     clientConfig:
       service:
@@ -725,7 +731,7 @@ webhooks:
     rules:
       - apiGroups: [cluster.x-k8s.io]
         apiVersions: [v1beta2]
-        operations: [CREATE, UPDATE]
+        operations: [CREATE, UPDATE, DELETE]
         resources: [clusters]
 ---
 # The controller gives a new Kubehenge cluster the pod and service ranges it names none of

@@ -3,6 +3,7 @@ package provisioner
 import (
 	"cmp"
 	"context"
+	"errors"
 	"reflect"
 	"slices"
 	"time"
@@ -45,8 +46,16 @@ func (v *ClusterValidator) ValidateUpdate(ctx context.Context, old, c *clusterv1
 	return v.validate(ctx, old, c)
 }
 
-// ValidateDelete implements admission.Validator.
-func (*ClusterValidator) ValidateDelete(context.Context, *clusterv1.Cluster) (admission.Warnings, error) {
+// ValidateDelete implements admission.Validator. A cluster that is busy is not deleted, whatever
+// kubehenge.dev/allow-deletion says. The chart's webhook asks only for clusters that carry a note
+// of what keeps them busy, so a deletion needs no controller otherwise.
+func (v *ClusterValidator) ValidateDelete(_ context.Context, c *clusterv1.Cluster) (admission.Warnings, error) {
+	if !Owns(c, v.Hooks.ClassNamespace) || !c.DeletionTimestamp.IsZero() {
+		return nil, nil
+	}
+	if why := Busy(c); why != "" {
+		return nil, apierrors.NewForbidden(clusterv1.GroupVersion.WithResource("clusters").GroupResource(), c.Name, errors.New(BusyRefusal(why))) //nolint:wrapcheck // made here, not passed on
+	}
 	return nil, nil
 }
 
@@ -66,6 +75,12 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	}
 	if !c.DeletionTimestamp.IsZero() {
 		return nil, validateDeleting(ctx, old, c, classOf)
+	}
+	if err := validateRestoring(ctx, old, c, v.Hooks.ClassNamespace); err != nil {
+		return nil, err
+	}
+	if err := validateRestoreRequest(old, c); err != nil {
+		return nil, err
 	}
 	if err := validateRolloutRequest(ctx, old, c, classOf); err != nil {
 		return nil, err

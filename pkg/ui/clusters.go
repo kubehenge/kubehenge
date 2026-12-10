@@ -1598,6 +1598,11 @@ func (s *Server) prepareChange(w http.ResponseWriter, r *http.Request, u user, r
 	if !unchangedSince(w, r, c) {
 		return nil, false
 	}
+	// The restore pauses the cluster until it is done, so a resume would let a roll start on etcd it is still restoring.
+	if req.Paused != nil && !*req.Paused && provisioner.RestoreInProgress(c) {
+		writeError(w, http.StatusConflict, provisioner.BusyRefusal(provisioner.RestoreRunning))
+		return nil, false
+	}
 	// Pausing is how a cluster that is rolling out is stopped, so it is the one change that waits for nothing.
 	if !onlyPauses(req) && s.refuseWhileChanging(w, c) {
 		return nil, false

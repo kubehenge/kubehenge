@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -360,6 +361,35 @@ type formBody struct {
 	data        []byte
 }
 
+// generationKey is the context key of the generation of the cluster a change was made against.
+type generationKey struct{}
+
+// withGeneration makes the changes sent with ctx carry the generation of the cluster they were built
+// from, which the interface refuses when the cluster has changed since.
+func withGeneration(ctx context.Context, generation int64) context.Context {
+	return context.WithValue(ctx, generationKey{}, generation)
+}
+
+// errClusterChanged is the interface's answer to a change made against an older generation, in the
+// words of a command.
+var errClusterChanged = errors.New("the cluster changed meanwhile. Run the command again")
+
+// setGeneration has a change carry the generation it was built from, if its context has one.
+func setGeneration(ctx context.Context, req *http.Request) {
+	if generation, ok := ctx.Value(generationKey{}).(int64); ok && req.Method == http.MethodPatch {
+		req.Header.Set("X-Kubehenge-Generation", strconv.FormatInt(generation, 10))
+	}
+}
+
+// answerError is the error for the interface's refusal, with the 412 for a change made against an
+// older generation said in the words of a command.
+func answerError(status int, message string) error {
+	if status == http.StatusPreconditionFailed {
+		return errClusterChanged
+	}
+	return errors.New(message)
+}
+
 func (c *interfaceClient) send(ctx context.Context, method, path string, body any) (*http.Response, error) {
 	var payload io.Reader = http.NoBody
 	contentType := ""
@@ -384,6 +414,7 @@ func (c *interfaceClient) send(ctx context.Context, method, path string, body an
 	// A password sign-in that says it is the CLI's lasts longer than a browser's and outlives a
 	// restart of the interface.
 	req.Header.Set(clientHeader, "cli")
+	setGeneration(ctx, req)
 	switch {
 	case c.login.Token != "":
 		req.Header.Set("Authorization", "PVEAPIToken="+c.login.Token)
@@ -425,7 +456,7 @@ func (c *interfaceClient) send(ctx context.Context, method, path string, body an
 		if len(e.MissingRoots) > 0 {
 			return nil, &missingRootsError{message: e.Error, roots: e.MissingRoots}
 		}
-		return nil, errors.New(e.Error)
+		return nil, answerError(res.StatusCode, e.Error)
 	}
 	return nil, fmt.Errorf("the interface answered %s", res.Status)
 }

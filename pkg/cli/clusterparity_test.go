@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -153,6 +155,46 @@ func TestClusterBackupScheduleKeepsTheRest(t *testing.T) {
 	}
 	if _, _, err = parityRun(t, "backup-schedule", "web"); err == nil {
 		t.Error("a schedule command with nothing to set was accepted")
+	}
+}
+
+// A command changes a variable it read, so a change made to the cluster after the read is refused.
+func TestClusterAddonSwitchIsRefusedWhenTheClusterChangedAfterTheRead(t *testing.T) {
+	t.Parallel()
+	for _, changedMeanwhile := range []bool{false, true} {
+		var mu sync.Mutex
+		generation, sent := 7, ""
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch r.Method + " " + r.URL.Path {
+			case "GET /api/clusters/clusters/web":
+				_, _ = fmt.Fprintf(w, `{"generation":%d,"variables":{"headlamp":{"enabled":false}}}`, generation)
+				if changedMeanwhile {
+					generation++
+				}
+			case "PATCH /api/clusters/clusters/web":
+				sent = r.Header.Get("X-Kubehenge-Generation")
+				if sent != strconv.Itoa(generation) {
+					w.WriteHeader(http.StatusPreconditionFailed)
+					_, _ = io.WriteString(w, `{"error":"the cluster changed meanwhile. Reload and try again"}`)
+					return
+				}
+				_, _ = io.WriteString(w, `{}`)
+			case "GET /api/clusters":
+				_, _ = io.WriteString(w, `[{"namespace":"clusters","name":"web"}]`)
+			default:
+				_, _ = io.WriteString(w, `{}`)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		_, err := runCluster(t, srv.URL, parityToken, "addon", "enable", "web", "headlamp")
+		switch {
+		case changedMeanwhile && (err == nil || !strings.Contains(err.Error(), "the cluster changed meanwhile")):
+			t.Errorf("a change after the read: err = %v, want the cluster changed meanwhile", err)
+		case !changedMeanwhile && (err != nil || sent != "7"):
+			t.Errorf("an unchanged cluster: err = %v, generation sent %q, want 7", err, sent)
+		}
 	}
 }
 

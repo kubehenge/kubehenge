@@ -353,6 +353,10 @@ func (u *TalosUpgrader) machines(ctx context.Context, c *clusterv1.Cluster) ([]c
 // restart of the controller or a failed try, as each of its steps can be taken twice. One rebooted
 // is done once the node is Ready on the release, and failed when it is not by talosBootTimeout.
 func (u *TalosUpgrader) follow(ctx context.Context, c *clusterv1.Cluster, machines []clusterv1.Machine, p *talosProgress) (*talosStep, error) {
+	// A restore wipes etcd and a pause stops the cluster, so the upgrade waits, and goes on after.
+	if RestoreInProgress(c) || paused(c) {
+		return nil, nil //nolint:nilnil // waiting is no error
+	}
 	m := nodeMachine(machines, p.node)
 	if m == nil {
 		return nil, u.abandon(ctx, c, p)

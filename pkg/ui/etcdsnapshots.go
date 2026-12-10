@@ -398,5 +398,8 @@ func restoreRefusal(c *clusterv1.Cluster) string {
 	if provisioner.RestoreInProgress(c) {
 		return "an etcd restore is already running"
 	}
+	if c.Annotations[provisioner.TalosUpgradingAnnotation] != "" {
+		return provisioner.TalosUpgradeRunning
+	}
 	return ""
 }

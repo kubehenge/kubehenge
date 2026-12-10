@@ -163,6 +163,9 @@ func clusterBlocks(c *clusterv1.Cluster, now time.Time) map[string]block {
 			b[action] = moving
 		}
 	}
+	if provisioner.RestoreInProgress(c) {
+		b[actionResume] = block{Why: provisioner.RestoreRunning}
+	}
 	for action, refusal := range map[string]func(*clusterv1.Cluster) string{
 		actionEtcdSnapshot: snapshotRefusal, actionEtcdRestore: restoreRefusal, actionEtcdDefrag: defragRefusal,
 	} {
@@ -185,10 +188,13 @@ var changeActions = []string{actionScale, actionUpgrade, actionAddPool, actionOp
 // changing is the upgrade or change that has the cluster's topology rolling out now, as a block that
 // links to its run. A change that has stalled is not one: it waits for someone to act on the cluster.
 func changing(c *clusterv1.Cluster, now time.Time) (block, bool) {
+	if why := provisioner.Busy(c); why != "" {
+		return block{Why: why}, true
+	}
 	rec, recent := recentChange(c, now)
 	rolling := false
 	switch {
-	case provisioner.UpgradeRunning(c), c.Annotations[provisioner.TalosUpgradingAnnotation] != "":
+	case provisioner.UpgradeRunning(c):
 		rolling = true
 	case recent:
 		reconciled := meta.FindStatusCondition(c.Status.Conditions, clusterv1.ClusterTopologyReconciledCondition)

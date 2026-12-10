@@ -16,26 +16,29 @@ import (
 // the cluster variable that holds it.
 var switchableAddons = []string{"headlamp", "monitoring", "logs", "certificates", "istio", "clusterMesh"}
 
-// variableOf reads a copy of one of a cluster's variables as the interface describes the cluster.
-func (o *clusterOptions) variableOf(ctx context.Context, path, name string) (map[string]any, error) {
+// variableOf reads a copy of one of a cluster's variables as the interface describes the cluster,
+// with the generation of the cluster it was read from. A change built from the copy is sent with
+// that generation (see withGeneration), so another change made meanwhile is not undone.
+func (o *clusterOptions) variableOf(ctx context.Context, path, name string) (map[string]any, int64, error) {
 	body, err := o.call(ctx, http.MethodGet, path, nil)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	// Some variables are plain values, such as cis, so only the one asked for is read as an object.
 	var view struct {
-		Variables map[string]json.RawMessage `json:"variables"`
+		Generation int64                      `json:"generation"`
+		Variables  map[string]json.RawMessage `json:"variables"`
 	}
 	if err = json.Unmarshal(body, &view); err != nil {
-		return nil, fmt.Errorf("reading the cluster: %w", err)
+		return nil, 0, fmt.Errorf("reading the cluster: %w", err)
 	}
 	held := map[string]any{}
 	if raw, ok := view.Variables[name]; ok {
 		if err = json.Unmarshal(raw, &held); err != nil {
-			return nil, fmt.Errorf("reading the cluster's %s: %w", name, err)
+			return nil, 0, fmt.Errorf("reading the cluster's %s: %w", name, err)
 		}
 	}
-	return held, nil
+	return held, view.Generation, nil
 }
 
 // addonCommand switches an add-on on or off as the interface's add-on forms do. The settings the
@@ -88,7 +91,7 @@ func (o *clusterOptions) backupScheduleCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			backups, err := o.variableOf(cmd.Context(), path, "backups")
+			backups, generation, err := o.variableOf(cmd.Context(), path, "backups")
 			if err != nil {
 				return err
 			}
@@ -104,7 +107,8 @@ func (o *clusterOptions) backupScheduleCommand() *cobra.Command {
 			if f.Changed("retention-days") {
 				backups["retentionDays"] = days
 			}
-			return o.change(cmd.Context(), cmd.OutOrStdout(), args[0], map[string]any{variablesKey: map[string]any{"backups": backups}})
+			ctx := withGeneration(cmd.Context(), generation)
+			return o.change(ctx, cmd.OutOrStdout(), args[0], map[string]any{variablesKey: map[string]any{"backups": backups}})
 		},
 	}
 	cmd.Flags().StringVar(&schedule, "schedule", "", "when backups run, as a cron expression such as \"0 3 * * *\"")
@@ -131,14 +135,15 @@ func (o *clusterOptions) switchAddon(cmd *cobra.Command, name, addon, verb strin
 	if err != nil {
 		return err
 	}
-	held, err := o.variableOf(ctx, path, addon)
+	held, generation, err := o.variableOf(ctx, path, addon)
 	if err != nil {
 		return err
 	}
+	ctx = withGeneration(ctx, generation)
 	held["enabled"] = on
 	vars := map[string]any{addon: held}
 	if addon == "monitoring" && !on {
-		if logs, logsErr := o.variableOf(ctx, path, "logs"); logsErr == nil && enabledIn(logs) {
+		if logs, _, logsErr := o.variableOf(ctx, path, "logs"); logsErr == nil && enabledIn(logs) {
 			logs["enabled"] = false
 			vars["logs"] = logs
 		}
