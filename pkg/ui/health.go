@@ -394,6 +394,7 @@ func assemble(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now tim
 	}
 	watchAttention(c, &a)
 	etcdAttention(c, &a)
+	etcdSnapshotAttention(c, now, &a)
 	pausedAttention(c, now, &a)
 	v.Attention = a.sorted()
 	v.Verdict = verdict(c, wl.unreachable(), v.Attention)
