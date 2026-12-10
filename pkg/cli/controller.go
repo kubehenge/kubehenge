@@ -22,6 +22,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/selection"
@@ -733,14 +734,20 @@ func (o *controllerOptions) newManager(scheme *runtime.Scheme, extensions *serve
 	if err != nil {
 		return nil, fmt.Errorf("the control-plane label's selector: %w", err)
 	}
+	configMaps := map[string]cache.Config{o.r.ClassNamespace: {}}
+	// The admission policy's ConfigMap alone, whose deletion the autoscaler reconciler answers. A
+	// shared class namespace keeps its own selector.
+	if o.autoscaler.Namespace != o.r.ClassNamespace {
+		configMaps[o.autoscaler.Namespace] = cache.Config{
+			LabelSelector: labels.Everything(),
+			FieldSelector: fields.OneTermEqualSelector("metadata.name", provisioner.AutoscalerPolicy),
+		}
+	}
 	cached := map[client.Object]cache.ByObject{
 		&clusterv1.ClusterClass{}: {Namespaces: map[string]cache.Config{o.r.ClassNamespace: {}}},
 		// Watched for Proxmox VE HA, which takes part only for control-plane VMs.
 		&clusterv1.Machine{}: {Label: labels.NewSelector().Add(*controlPlane)},
-		&corev1.ConfigMap{}: {
-			Namespaces: map[string]cache.Config{o.r.ClassNamespace: {}},
-			Label:      labels.NewSelector().Add(*ofClass),
-		},
+		&corev1.ConfigMap{}:  {Namespaces: configMaps, Label: labels.NewSelector().Add(*ofClass)},
 	}
 	// The providers' Deployments, and the cluster autoscalers' that run in the management cluster.
 	deployments := map[string]cache.Config{o.autoscaler.Namespace: {}}

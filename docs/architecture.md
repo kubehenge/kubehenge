@@ -750,6 +750,7 @@ With DNS-01 or the CA, the Certificate `kubehenge-ingress` in `kube-system` cove
 - **The cluster's CA**, with the issuer `ca`, is the Secret `<cluster>-ingress-ca` beside the Cluster and owned by it, ECDSA P-256, valid for ten years.
   - It is name-constrained to `domain`, with every IP address excluded.
   - The issuer reads a copy in `cert-manager`. The CA survives switching the add-on off and on, but not a new domain.
+  - The Cluster's annotation `kubehenge.dev/ingress-ca-made` records that it was made. A Secret that is deleted or unreadable after that holds the certificates with the condition `IngressCAGone` and a Warning event until it is restored, since a new CA would break the clients that trust the old one.
   - The interface hands out its certificate to whoever may see the cluster.
 - **The DNS provider's credential** is a user credential (purpose `dns01`) beside the Cluster, or with `sharedCredential` (needs `Sys.Modify`) the one stored for every cluster.
   - The controller copies it into `cert-manager` (`kubehenge-dns01`), never into a chart's values.
@@ -923,7 +924,7 @@ While a pool grows, the controller records `AutoscalerNoRoom` for a worker whose
 
 Each cluster's autoscaler has a ServiceAccount of its own in the `kubehenge-autoscaler` namespace, bound in its cluster's namespace to a ClusterRole. The role reads MachineDeployments, MachineSets, MachinePools, Machines and Proxmox machine templates. It patches the MachineDeployments' `scale` subresource and marks Machines for removal.
 
-A ValidatingAdmissionPolicy narrows that to one cluster's objects. Its parameter, the ConfigMap `kubehenge-autoscaler`, names each account's cluster and autoscaled MachineDeployments. An account it does not name may change nothing. Otherwise it may change only the scale of a pool it names and the removal annotation of its cluster's Machines. The chart creates the ConfigMap empty, as the policy refuses every change without it.
+A ValidatingAdmissionPolicy narrows that to one cluster's objects. Its parameter, the ConfigMap `kubehenge-autoscaler`, names each account's cluster and autoscaled MachineDeployments. An account it does not name may change nothing. Otherwise it may change only the scale of a pool it names and the removal annotation of its cluster's Machines. The chart creates the ConfigMap empty, as the policy refuses every change without it. If it is deleted, the controller makes it again at once and writes back the entries of every cluster with an autoscaled pool.
 
 Reads stay namespace-wide, across every cluster's machines.
 

@@ -2,6 +2,7 @@ package provisioner
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -25,6 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 )
 
 // The chart's default autoscaler.namespace, which the integration tests install it with.
@@ -531,5 +533,55 @@ func TestAutoscalerReportsAWorkerProxmoxHasNoRoomFor(t *testing.T) {
 		}
 	default:
 		t.Error("no event says Proxmox VE has no room")
+	}
+}
+
+func TestAutoscalerPolicyConfigMapComesBack(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	clock := time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)
+	c, md := autoscaledCluster()
+	f := newAutoscaler(t, c, &clock, md)
+	key := client.ObjectKeyFromObject(c)
+	f.reconcile(t, key)
+	want := policyEntries(t, f.kube)
+	if len(want) != 1 {
+		t.Fatalf("entries before the delete: %v", want)
+	}
+	cm := &corev1.ConfigMap{Namespace: autoscalerNamespace, Name: AutoscalerPolicy}
+	if !f.a.policyDeleted().Delete(event.DeleteEvent{Object: cm}) ||
+		f.a.policyDeleted().Delete(event.DeleteEvent{Object: &corev1.ConfigMap{Namespace: autoscalerNamespace, Name: "other"}}) {
+		t.Error("the watch does not pass the deletion of the policy's ConfigMap alone")
+	}
+	if err := f.kube.Delete(ctx, cm); err != nil {
+		t.Fatal(err)
+	}
+	requests := f.a.policyGone(ctx, cm)
+	if len(requests) != 1 || requests[0].NamespacedName != key {
+		t.Errorf("clusters asked to write their entries: %v", requests)
+	}
+	if got := policyEntries(t, f.kube); len(got) != 0 || !present(t, f.kube, cm)[0] {
+		t.Errorf("the ConfigMap is not back empty: %v", got)
+	}
+	for _, r := range requests {
+		reconcileAutoscaler(t, f.a, r.NamespacedName)
+	}
+	if got := policyEntries(t, f.kube); !maps.Equal(got, want) {
+		t.Errorf("entries after the ConfigMap came back: %v, want %v", got, want)
+	}
+}
+
+func TestAutoscalerPolicyConfigMapMadeAtStart(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	clock := time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC)
+	f := newAutoscaler(t, initialised(cluster()), &clock)
+	for range 2 {
+		if err := f.a.ensurePolicy(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !present(t, f.kube, &corev1.ConfigMap{Namespace: autoscalerNamespace, Name: AutoscalerPolicy})[0] {
+		t.Error("the ConfigMap is not made at the start")
 	}
 }

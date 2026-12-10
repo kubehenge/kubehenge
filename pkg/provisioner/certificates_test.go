@@ -21,6 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/tools/events"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -741,6 +742,87 @@ func TestValidatorHoldsTheExternalIssuerToItsRules(t *testing.T) {
 		switch {
 		case want == "" && len(errs) > 0, want != "" && (len(errs) == 0 || !strings.Contains(errs.ToAggregate().Error(), want)):
 			t.Errorf("%s: %v, want %q", raw, errs, want)
+		}
+	}
+}
+
+// The CA made once is marked on the Cluster, and a Secret that went or no longer parses after that
+// is neither made again nor forgotten: the cluster is held until it is restored.
+func TestIngressCAKeptOnceMade(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	c := certificatesCluster(`{"enabled": true, "issuer": "ca", "domain": "lab.example.org"}`)
+	r, kube := newReconciler(t, &fakeCloud{}, c)
+	recorder := events.NewFakeRecorder(10)
+	r.Events = recorder
+	key := client.ObjectKey{Namespace: "team-a", Name: IngressCAName("web")}
+	state := func() (*clusterv1.Cluster, bool) {
+		t.Helper()
+		got := &clusterv1.Cluster{}
+		if err := kube.Get(ctx, client.ObjectKeyFromObject(c), got); err != nil {
+			t.Fatal(err)
+		}
+		// A reconcile starts from the stored Cluster.
+		c = got
+		return got, meta.IsStatusConditionTrue(got.Status.Conditions, IngressCAGoneCondition)
+	}
+	made, err := r.ingressCA(ctx, c, "lab.example.org")
+	if err != nil || made == nil {
+		t.Fatalf("made: %v, %v", made, err)
+	}
+	if got, held := state(); held || got.Annotations[ingressCAMadeAnnotation] == "" {
+		t.Fatalf("made CA: held %v, annotations %v", held, got.Annotations)
+	}
+	kept, err := r.ingressCA(ctx, c, "lab.example.org")
+	if err != nil || kept == nil || !bytes.Equal(kept.Data[corev1.TLSCertKey], made.Data[corev1.TLSCertKey]) {
+		t.Fatalf("kept: %v, %v", kept, err)
+	}
+
+	for name, lose := range map[string]func(){
+		"deleted": func() {
+			if err := kube.Delete(ctx, made.DeepCopy()); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"unreadable": func() {
+			broken := made.DeepCopy()
+			broken.Data = map[string][]byte{corev1.TLSCertKey: []byte("not a certificate")}
+			if err := kube.Update(ctx, broken); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		lose()
+		got, err := r.ingressCA(ctx, c, "lab.example.org")
+		if err != nil || got != nil {
+			t.Errorf("%s: a CA %v, %v", name, got, err)
+		}
+		if err = kube.Get(ctx, key, &corev1.Secret{}); name == "deleted" && !apierrors.IsNotFound(err) {
+			t.Errorf("new CA made over the old: %v", err)
+		}
+		if _, held := state(); !held {
+			t.Errorf("%s: the cluster is not held", name)
+		}
+		select {
+		case e := <-recorder.Events:
+			if !strings.Contains(e, "Secret "+key.Name) {
+				t.Errorf("%s: event %q does not name the Secret", name, e)
+			}
+		default:
+			t.Errorf("%s: no event", name)
+		}
+		restored := &corev1.Secret{Namespace: key.Namespace, Name: key.Name, Type: made.Type, Annotations: made.Annotations, Data: made.Data}
+		if err = kube.Delete(ctx, restored.DeepCopy()); err != nil && !apierrors.IsNotFound(err) {
+			t.Fatal(err)
+		}
+		if err = kube.Create(ctx, restored); err != nil {
+			t.Fatal(err)
+		}
+		if got, err = r.ingressCA(ctx, c, "lab.example.org"); err != nil || got == nil {
+			t.Fatalf("%s: restored: %v, %v", name, got, err)
+		}
+		if _, held := state(); held {
+			t.Errorf("%s: still held with the CA restored", name)
 		}
 	}
 }
