@@ -125,6 +125,8 @@ type fakePVE struct {
 	// destroys counts the destroys that were allowed, and protections the writes of the flag.
 	destroys    int
 	protections []string
+	// staleSecret is a token secret Proxmox VE refuses, as for a token made again, disabled or expired.
+	staleSecret string
 	// vmidQuery is the vmid of the request being answered.
 	vmidQuery string
 }
@@ -380,6 +382,12 @@ func (f *fakePVE) creation(a answer, r *http.Request, path []string, body map[st
 	switch {
 	case r.URL.Path == "/api2/json/access/ticket" && r.Method == http.MethodPost:
 		f.ticket(a, body)
+	case r.URL.Path == "/api2/json/version":
+		if f.staleSecret != "" && strings.HasSuffix(r.Header.Get("Authorization"), "="+f.staleSecret) {
+			http.Error(a.w, "", http.StatusUnauthorized)
+			return true
+		}
+		a.reply(map[string]any{"version": "9"})
 	case r.URL.Path == "/api2/json/cluster/status" && f.clusterName != "":
 		a.reply([]map[string]any{{"type": "cluster", "name": f.clusterName}})
 	case r.URL.Path == "/api2/json/cluster/nextid" && len(f.nextIDs) > 0:
@@ -594,6 +602,12 @@ func serveCloud(t *testing.T, f *fakePVE) *Proxmox {
 	return &Proxmox{Client: c, Accounts: f.accounts}
 }
 
+// withSettings gives p the settings.
+func withSettings(p *Proxmox, s *Settings) *Proxmox {
+	p.Settings = *s
+	return p
+}
+
 // cloudSettings are those of a cluster in the clusters' group, with the region given.
 var cloudSettings = Settings{Group: "kubehenge-clusters", Role: "kubehenge-cluster", Region: "lab"}
 
@@ -601,7 +615,7 @@ func TestVolumeOwnerDescribedOnlyWhenItDiffers(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	f := newFakePVE("a", nil)
-	p := &Proxmox{Client: serve(t, f)}
+	p := serveCloud(t, f)
 	n := webNames
 	describe := func() {
 		t.Helper()
@@ -630,7 +644,7 @@ func TestGrantWrittenOnlyWhenItDiffers(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	f := newFakePVE("a", nil)
-	p := &Proxmox{Client: serve(t, f), Settings: Settings{Role: "kubehenge-cluster-vms"}}
+	p := withSettings(serveCloud(t, f), &Settings{Role: "kubehenge-cluster-vms"})
 	n := Names{Pool: "kubehenge/team-a.web", User: "kubehenge.team-a.web@pve"}
 	// Another user's grant on the same pool stays as it is.
 	f.acl = []map[string]any{{"path": "/pool/kubehenge/team-a.web", "type": "user", "ugid": "admin@pve", "roleid": "Administrator", "propagate": 1}}
@@ -739,7 +753,7 @@ func TestRemoveDeletesVolumesOnEveryNode(t *testing.T) {
 		"*/ceph":  {"ceph:vm-4242-pvc-3"},
 	})
 	f.config["unused0"] = "local:4242/vm-4242-pvc-2.raw"
-	p := &Proxmox{Client: serve(t, f)}
+	p := serveCloud(t, f)
 	n, err := NamesFor("kubehenge", "team-a", "web")
 	if err != nil {
 		t.Fatal(err)
@@ -768,7 +782,7 @@ func TestRemoveWaitsForAnOfflineNode(t *testing.T) {
 	t.Parallel()
 	f := newFakePVE("a", map[string][]string{"b/local": {"local:4242/vm-4242-pvc-1.raw"}})
 	f.offline["b"] = true
-	p := &Proxmox{Client: serve(t, f)}
+	p := serveCloud(t, f)
 	n, err := NamesFor("kubehenge", "team-a", "web")
 	if err != nil {
 		t.Fatal(err)
@@ -787,7 +801,7 @@ func TestRemoveWaitsForAnOwnerNotListedYet(t *testing.T) {
 	t.Parallel()
 	f := newFakePVE("a", map[string][]string{"a/local": {"local:4242/vm-4242-pvc-1.raw"}})
 	f.unlisted = true
-	p := &Proxmox{Client: serve(t, f)}
+	p := serveCloud(t, f)
 	held := Credentials{VolumeOwner: 4242, VolumeOwnerNode: "a"}
 
 	if err := p.Remove(context.Background(), webNames, held, "local"); err == nil {
@@ -860,7 +874,7 @@ func TestHangingTaskIsGivenUpOn(t *testing.T) {
 	t.Parallel()
 	f := newFakePVE("a", nil)
 	f.hang = true
-	p := &Proxmox{Client: serve(t, f)}
+	p := serveCloud(t, f)
 	err := p.waitTask(context.Background(), "a", "UPID:a:destroy", 250*time.Millisecond)
 	if err == nil || !strings.Contains(err.Error(), "still running after") {
 		t.Fatalf("got %v", err)
@@ -874,7 +888,8 @@ func TestSteadyReconcileReadsOnlyTheClustersOwn(t *testing.T) {
 	f := newFakePVE("a", nil)
 	f.token, f.clusterName = true, "lab"
 	f.acl = []map[string]any{{"path": "/pool/" + webNames.Pool, "type": "user", "ugid": webNames.User, "roleid": "kubehenge-cluster", "propagate": 1}}
-	p := &Proxmox{Client: serve(t, f), Settings: Settings{Role: "kubehenge-cluster"}}
+	p := serveCloud(t, f)
+	p.Settings = Settings{Role: "kubehenge-cluster"}
 	held := Credentials{TokenID: webNames.TokenID(), TokenSecret: "s3cret", VolumeOwner: 4242, VolumeOwnerNode: "a"}
 	record := func(Credentials) error { return nil }
 	if _, err := p.Ensure(context.Background(), webNames, Access{}, held, record); err != nil {
@@ -891,6 +906,7 @@ func TestSteadyReconcileReadsOnlyTheClustersOwn(t *testing.T) {
 		"GET /pools",
 		"GET /access/users/" + webNames.User,
 		"GET /access/users/" + webNames.User + "/token/" + webNames.Token,
+		"GET /version",
 		"GET /access/acl",
 		"GET /nodes/a/qemu/4242/config",
 	}
@@ -905,7 +921,7 @@ func TestVolumeOwnerTakesAnotherVMIDWhenTheOfferedOneIsTaken(t *testing.T) {
 	// No owner yet. VM 100 is created by something else between nextid and the create.
 	f.destroyed, f.token, f.clusterName = true, true, "lab"
 	f.nextIDs, f.taken = []int{100, 4242}, map[int]bool{100: true}
-	p := &Proxmox{Client: serve(t, f), Settings: Settings{Role: "kubehenge-cluster"}}
+	p := withSettings(serveCloud(t, f), &Settings{Role: "kubehenge-cluster"})
 	var recorded []int
 	record := func(c Credentials) error { recorded = append(recorded, c.VolumeOwner); return nil }
 	c, err := p.Ensure(context.Background(), webNames, Access{}, Credentials{TokenID: webNames.TokenID(), TokenSecret: "s3cret"}, record)
@@ -927,7 +943,7 @@ func TestVolumeOwnerTakesAnotherVMIDWhenItsCreateNeverStarted(t *testing.T) {
 	f := newFakePVE("a", nil)
 	f.destroyed, f.token, f.clusterName = true, true, "lab"
 	f.nextIDs, f.taken, f.unstarted = []int{100, 4242}, map[int]bool{}, map[int]bool{100: true}
-	p := &Proxmox{Client: serve(t, f), Settings: Settings{Role: "kubehenge-cluster"}}
+	p := withSettings(serveCloud(t, f), &Settings{Role: "kubehenge-cluster"})
 	var recorded []int
 	record := func(c Credentials) error { recorded = append(recorded, c.VolumeOwner); return nil }
 	c, err := p.Ensure(context.Background(), webNames, Access{}, Credentials{TokenID: webNames.TokenID(), TokenSecret: "s3cret"}, record)
@@ -944,7 +960,7 @@ func TestVolumeOwnerGivesUpAfterItsAttempts(t *testing.T) {
 	f := newFakePVE("a", nil)
 	f.destroyed, f.token, f.clusterName = true, true, "lab"
 	f.nextIDs, f.taken = slices.Repeat([]int{100}, volumeOwnerAttempts+1), map[int]bool{100: true}
-	p := &Proxmox{Client: serve(t, f), Settings: Settings{Role: "kubehenge-cluster"}}
+	p := withSettings(serveCloud(t, f), &Settings{Role: "kubehenge-cluster"})
 	_, err := p.Ensure(context.Background(), webNames, Access{}, Credentials{TokenID: webNames.TokenID(), TokenSecret: "s3cret"}, func(Credentials) error { return nil })
 	if err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Errorf("Ensure gave %v; want Proxmox VE's refusal once every attempt found the VMID taken", err)
@@ -1081,6 +1097,30 @@ func TestTokenGoneRenewsTheUser(t *testing.T) {
 	}
 }
 
+// A token Proxmox VE lists but refuses the held secret of is made again with its user. Any other
+// failure of the trial replaces nothing.
+func TestTokenRefusingItsSecretRenewsTheUser(t *testing.T) {
+	t.Parallel()
+	f, p, held := existingCluster(t)
+	f.staleSecret = held.TokenSecret
+	c, err := p.Ensure(t.Context(), webNames, Access{}, held, func(Credentials) error { return nil })
+	if err != nil || c.TokenSecret != "secret-1" || f.tokenCreator != webNames.User {
+		t.Fatalf("Ensure = %+v, %v; token by %q", c, err, f.tokenCreator)
+	}
+}
+
+func TestTokenTrialFailingOtherwiseReplacesNothing(t *testing.T) {
+	t.Parallel()
+	f, p, held := existingCluster(t)
+	p.Accounts, _ = pve.NewAccounts(pve.Config{URL: "https://127.0.0.1:1"})
+	if _, err := p.Ensure(t.Context(), webNames, Access{}, held, func(Credentials) error { return nil }); err == nil {
+		t.Fatal("Ensure succeeded without reaching Proxmox VE")
+	}
+	if slices.Contains(f.requests, "DELETE /access/users/"+webNames.User) || f.tokens != 0 {
+		t.Errorf("a failed trial replaced the user:\n%s", strings.Join(f.requests, "\n"))
+	}
+}
+
 // A user with a group or a permission Kubehenge did not give it is not replaced for a new token,
 // which would drop them, and the error names them.
 func TestRenewalKeepsWhatAnAdministratorAdded(t *testing.T) {
@@ -1113,7 +1153,7 @@ func TestOwnerOfTheSameNameInAnotherPoolIsNeverTaken(t *testing.T) {
 	f := newFakePVE("a", map[string][]string{"a/local": {"local:4242/vm-4242-pvc-1.raw"}})
 	f.pool = "kubehenge/team-b.web"
 	f.config["description"] = "kept"
-	p := &Proxmox{Client: serve(t, f)}
+	p := serveCloud(t, f)
 	held := Credentials{VolumeOwner: 4242, VolumeOwnerNode: "a"}
 
 	if found, err := p.isVolumeOwner(context.Background(), webNames, 4242, "a", nil); err != nil || found.ours {
@@ -1140,7 +1180,7 @@ func TestRemoveLeavesAVMThatTookTheRecordedID(t *testing.T) {
 	f := newFakePVE("a", map[string][]string{})
 	f.unlisted = true
 	f.config["name"] = "someone-elses"
-	p := &Proxmox{Client: serve(t, f)}
+	p := serveCloud(t, f)
 	n, err := NamesFor("kubehenge", "team-a", "web")
 	if err != nil {
 		t.Fatal(err)

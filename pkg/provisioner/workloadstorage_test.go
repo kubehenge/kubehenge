@@ -80,13 +80,44 @@ func TestStorageClassNotThereYetIsLeftAlone(t *testing.T) {
 	}
 }
 
+// A new token rolls the pods that read it only at start, without the secret in their annotations.
+func TestNewTokenRollsTheCloudControllerManagerAndCSIController(t *testing.T) {
+	t.Parallel()
+	const key = "kubehenge.dev/token-revision"
+	annotation := func(t *testing.T, values map[string]any) string {
+		t.Helper()
+		annotations, ok := values["podAnnotations"].(map[string]any)
+		if !ok {
+			t.Fatalf("no pod annotations in %v", values)
+		}
+		revision, ok := annotations[key].(string)
+		if !ok {
+			t.Fatalf("no revision in %v", annotations)
+		}
+		return revision
+	}
+	revision := func(c Credentials) (string, string) {
+		ccm, csi := proxmoxValues("local-lvm", &Addons{tokenRevision: tokenRevision(c)})
+		controller, ok := csi[controllerKey].(map[string]any)
+		if !ok {
+			t.Fatalf("no controller in %v", csi)
+		}
+		return annotation(t, ccm), annotation(t, controller)
+	}
+	oldCCM, oldCSI := revision(Credentials{TokenID: "u@pve!c", TokenSecret: "old"})
+	newCCM, newCSI := revision(Credentials{TokenID: "u@pve!c", TokenSecret: "new"})
+	if oldCCM == newCCM || oldCSI == newCSI || oldCCM == "" || strings.Contains(oldCCM, "old") {
+		t.Errorf("revisions %q %q then %q %q; want each to change with the secret and not hold it", oldCCM, oldCSI, newCCM, newCSI)
+	}
+}
+
 func TestVolumeOwnerIsProtectedWhenCreatedAndWhenFound(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	created := newFakePVE("a", nil)
 	created.destroyed, created.token, created.clusterName = true, true, "lab"
 	created.nextIDs = []int{4242}
-	p := &Proxmox{Client: serve(t, created), Settings: Settings{Role: "kubehenge-cluster"}}
+	p := withSettings(serveCloud(t, created), &Settings{Role: "kubehenge-cluster"})
 	if _, err := p.Ensure(ctx, webNames, Access{}, Credentials{TokenID: webNames.TokenID(), TokenSecret: "s3cret"}, func(Credentials) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +130,7 @@ func TestVolumeOwnerIsProtectedWhenCreatedAndWhenFound(t *testing.T) {
 
 	existing := newFakePVE("a", nil)
 	existing.token, existing.clusterName = true, "lab"
-	p = &Proxmox{Client: serve(t, existing), Settings: Settings{Role: "kubehenge-cluster"}}
+	p = withSettings(serveCloud(t, existing), &Settings{Role: "kubehenge-cluster"})
 	held := Credentials{TokenID: webNames.TokenID(), TokenSecret: "s3cret", VolumeOwner: 4242, VolumeOwnerNode: "a"}
 	if _, err := p.Ensure(ctx, webNames, Access{}, held, func(Credentials) error { return nil }); err != nil {
 		t.Fatal(err)
@@ -113,7 +144,7 @@ func TestRemoveLiftsProtectionBeforeDestroyingTheOwner(t *testing.T) {
 	t.Parallel()
 	f := newFakePVE("a", map[string][]string{"a/local": {"local:4242/vm-4242-pvc-1.raw"}})
 	f.config["protection"] = "1"
-	p := &Proxmox{Client: serve(t, f)}
+	p := serveCloud(t, f)
 	if err := p.Remove(context.Background(), webNames, Credentials{}, "local"); err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +231,7 @@ func TestRemoveIgnoresAnOfflineNodeThatHoldsNothingOfTheCluster(t *testing.T) {
 		{"storage": "scratch", "content": "images", "shared": 0, "nodes": "b"},
 	}, map[string][]string{"a/local": {"local:4242/vm-4242-pvc-1.raw"}})
 	f.offline["b"] = true
-	p := &Proxmox{Client: serve(t, f)}
+	p := serveCloud(t, f)
 	if err := p.Remove(context.Background(), webNames, Credentials{}, "local"); err != nil {
 		t.Fatalf("an offline node without the cluster's storage blocked the removal: %v", err)
 	}
@@ -216,7 +247,7 @@ func TestRemoveIgnoresAnUnrelatedStorageThatCannotBeListed(t *testing.T) {
 		{"storage": "old-pool", "content": "images", "shared": 0},
 	}, map[string][]string{"a/local": {"local:4242/vm-4242-pvc-1.raw"}})
 	f.inactive["a/old-pool"], f.inactive["b/old-pool"] = true, true
-	p := &Proxmox{Client: serve(t, f)}
+	p := serveCloud(t, f)
 	if err := p.Remove(context.Background(), webNames, Credentials{}, "local"); err != nil {
 		t.Fatalf("a disabled storage of another use blocked the removal: %v", err)
 	}
@@ -232,7 +263,7 @@ func TestRemoveSkipsTheClustersStorageWhereItIsNotActive(t *testing.T) {
 	f := removalFixture([]map[string]any{{"storage": "local", "content": "images", "shared": 0}},
 		map[string][]string{"a/local": {"local:4242/vm-4242-pvc-1.raw"}})
 	f.inactive["b/local"] = true
-	p := &Proxmox{Client: serve(t, f)}
+	p := serveCloud(t, f)
 	if err := p.Remove(context.Background(), webNames, Credentials{}, "local"); err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +276,7 @@ func TestRemoveBlocksOnAnOfflineNodeWithTheClustersLocalStorage(t *testing.T) {
 	t.Parallel()
 	f := removalFixture([]map[string]any{{"storage": "local", "content": "images", "shared": 0}}, nil)
 	f.offline["b"] = true
-	p := &Proxmox{Client: serve(t, f)}
+	p := serveCloud(t, f)
 	err := p.Remove(context.Background(), webNames, Credentials{}, "local")
 	if err == nil || !strings.Contains(err.Error(), "node b is offline and holds storage local") {
 		t.Fatalf("got %v; want the node and the storage named", err)
@@ -260,7 +291,7 @@ func TestRemoveListsASharedStorageOnce(t *testing.T) {
 	f := removalFixture([]map[string]any{{"storage": "ceph", "content": "images", "shared": 1}},
 		map[string][]string{"*/ceph": {"ceph:vm-4242-pvc-3"}})
 	f.offline["a"] = true
-	p := &Proxmox{Client: serve(t, f)}
+	p := serveCloud(t, f)
 	if err := p.Remove(context.Background(), webNames, Credentials{}, "ceph"); err != nil {
 		t.Fatalf("an offline node blocked a shared storage another node reaches: %v", err)
 	}

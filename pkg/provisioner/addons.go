@@ -1,6 +1,8 @@
 package provisioner
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -214,6 +216,9 @@ type Addons struct {
 	// copyProxy is the proxy the CSI plugin reaches Proxmox VE through: for every cluster, making
 	// copies with VolumeSnapshots, and finding them while one made for them is left.
 	copyProxy copyProxy
+	// tokenRevision tells the cluster's Proxmox VE token apart without being it. The two charts'
+	// pods read their configuration only at start, so a new token needs them to roll.
+	tokenRevision string
 	// backupTarget is the target the backups name, found in the cluster's class. Nil while it is
 	// not, when Velero is neither installed nor removed.
 	backupTarget *BackupTarget
@@ -494,6 +499,12 @@ func resourceSetSecret(cluster *clusterv1.Cluster, endpoint Endpoint, c Credenti
 		Type: addonsv1.ClusterResourceSetSecretType,
 		Data: data,
 	}, nil
+}
+
+// tokenRevision is a short hash of a token's secret, which the secret cannot be read back from.
+func tokenRevision(c Credentials) string {
+	sum := sha256.Sum256([]byte(c.TokenID + "=" + c.TokenSecret))
+	return hex.EncodeToString(sum[:8])
 }
 
 // csiConfig is the CSI plugin's configuration. It signs in as pve says.
@@ -1039,7 +1050,9 @@ func proxmoxValues(storage string, addons *Addons) (map[string]any, map[string]a
 			toleration("node-role.kubernetes.io/etcd", corev1.TaintEffectNoExecute),
 		}, more...)
 	}
+	rolled := map[string]any{"kubehenge.dev/token-revision": addons.tokenRevision}
 	ccm := map[string]any{ //nolint:gosec // names a Secret
+		"podAnnotations":          rolled,
 		"existingConfigSecret":    workloadSecret,
 		"existingConfigSecretKey": "ccm.yaml",
 		// On the host's network: nodes are initialised before the CNI runs, and a CNI that waits
@@ -1062,10 +1075,11 @@ func proxmoxValues(storage string, addons *Addons) (map[string]any, map[string]a
 		// A sidecar's args replace the chart's own, which for the attacher and the provisioner are
 		// the file system they default to.
 		controllerKey: map[string]any{
-			"attacher":    sidecar("--default-fstype=ext4"),
-			"provisioner": sidecar("--default-fstype=ext4"),
-			"resizer":     sidecar(),
-			"snapshotter": snapshotter,
+			"podAnnotations": rolled,
+			"attacher":       sidecar("--default-fstype=ext4"),
+			"provisioner":    sidecar("--default-fstype=ext4"),
+			"resizer":        sidecar(),
+			"snapshotter":    snapshotter,
 		},
 		// The chart requests CPU for every container but the node plugin's.
 		"node":                    map[string]any{"plugin": map[string]any{"resources": reserved(cpu10m, "32Mi")}},
