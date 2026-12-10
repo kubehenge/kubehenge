@@ -1,7 +1,7 @@
 {{- /*
 Rendered by Cluster API, not Helm, with the cluster's variables and $anonymous: the oidc variable
 becomes the API server's structured authentication configuration, one JWT authenticator per
-provider. Defaults are repeated here because a value set without them reaches the template as
+provider, each refusing a token that names a system: user or group whatever the prefixes. Defaults are repeated here because a value set without them reaches the template as
 given. With $anonymous, requests without credentials reach only the health checks and the
 cluster-info ConfigMap, which kubeadm join reads before it has any. Without, the file says nothing
 of them and the API server's --anonymous-auth=false refuses them all, on RKE2 and k3s, which need
@@ -22,7 +22,10 @@ join reads cluster-info.
 {{- $claims := dict
   "username" (dict "claim" (default "email" .usernameClaim) "prefix" $userPrefix)
   "groups" (dict "claim" (default "groups" .groupsClaim) "prefix" $groupPrefix) }}
-{{- $jwt = append $jwt (dict "issuer" $issuer "claimMappings" $claims) }}
+{{- $rules := list
+  (dict "expression" "!user.username.startsWith('system:')" "message" "user names starting with system: are refused")
+  (dict "expression" "user.groups.all(group, !group.startsWith('system:'))" "message" "groups starting with system: are refused") }}
+{{- $jwt = append $jwt (dict "issuer" $issuer "claimMappings" $claims "userValidationRules" $rules) }}
 {{- end }}
 {{- $config := dict "apiVersion" "apiserver.config.k8s.io/v1" "kind" "AuthenticationConfiguration" "jwt" $jwt }}
 {{- if $anonymous }}

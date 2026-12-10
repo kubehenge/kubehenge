@@ -1280,6 +1280,8 @@ A cluster's `oidc` setting lists up to eight OpenID Connect providers whose ID t
 | Scopes | `email`, `profile` | Asked for by sign-in tools besides `openid`. |
 | CA certificate | none | PEM, when a public CA does not sign the provider's certificate. |
 
+The API server refuses any token whose user name or a group starts with `system:`, whatever the prefixes.
+
 A token gives no rights by itself. Bind the prefixed names with RBAC in the cluster, for example:
 
 ```sh
