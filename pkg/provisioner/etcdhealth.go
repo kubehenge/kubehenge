@@ -92,19 +92,27 @@ const EtcdHealthStale = 3 * time.Minute
 
 // EtcdHealthSeen ages the record on the reader's own clock. The record's time is the writer's, and
 // the two hosts' clocks may differ by more than EtcdHealthStale, so the age counts from when the
-// reader first saw the time in it change. A reader that has just started sees a record as new once.
+// reader saw the time in it change. A record the reader has not yet seen change may be a dead
+// controller's, so it counts as stale: after a restart a reboot waits for the next write, at most
+// one watch interval (30 seconds) later.
 type EtcdHealthSeen struct {
 	mu      sync.Mutex
 	checked time.Time
 	seen    time.Time
+	changed bool
 }
 
-// Age is how long the record has stood unchanged, as of now.
+// Age is how long the record has stood unchanged, as of now. Until a change is seen it is over
+// EtcdHealthStale.
 func (s *EtcdHealthSeen) Age(record EtcdHealth, now time.Time) time.Duration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !record.Checked.Equal(s.checked) || s.seen.IsZero() {
+		s.changed = !s.seen.IsZero()
 		s.checked, s.seen = record.Checked, now
+	}
+	if !s.changed {
+		return EtcdHealthStale + time.Second
 	}
 	return max(now.Sub(s.seen), 0)
 }

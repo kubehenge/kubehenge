@@ -469,17 +469,18 @@ func TestEtcdHealthSeenAgesTheRecordOnTheReadersClock(t *testing.T) {
 	now := etcdNow
 	behind := EtcdHealth{Checked: now.Add(-time.Hour)}
 	ahead := EtcdHealth{Checked: now.Add(time.Hour)}
-	if got := seen.Age(behind, now); got != 0 {
-		t.Errorf("a record from a clock an hour behind, first seen: age %s, want 0", got)
+	if got := seen.Age(behind, now); got <= EtcdHealthStale {
+		t.Errorf("a record first seen: age %s, want over %s", got, EtcdHealthStale)
 	}
-	if got := seen.Age(behind, now.Add(EtcdHealthStale+time.Minute)); got <= EtcdHealthStale {
-		t.Errorf("a record that stopped changing: age %s, want over %s", got, EtcdHealthStale)
+	if got := seen.Age(behind, now.Add(time.Minute)); got <= EtcdHealthStale {
+		t.Errorf("a record first seen, read again unchanged: age %s, want over %s", got, EtcdHealthStale)
 	}
 	newer := EtcdHealth{Checked: behind.Checked.Add(30 * time.Second)}
 	if got := seen.Age(newer, now.Add(EtcdHealthStale+time.Minute)); got != 0 {
 		t.Errorf("a record that changed: age %s, want 0", got)
 	}
 	var other EtcdHealthSeen
+	other.Age(EtcdHealth{Checked: ahead.Checked.Add(-time.Minute)}, now)
 	other.Age(ahead, now)
 	if got := other.Age(ahead, now.Add(10*time.Minute)); got != 10*time.Minute {
 		t.Errorf("a record from a clock an hour ahead: age %s, want 10m", got)
