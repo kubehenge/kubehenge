@@ -163,6 +163,38 @@ func TestMissingReferenceIsMarkedAndKeepsTheRevision(t *testing.T) {
 	}
 }
 
+func TestUnusableAuditWebhookOrFileIsMarkedAndWritesNoRevision(t *testing.T) {
+	t.Parallel()
+	const good = "apiVersion: v1\nkind: Config\nclusters:\n- name: siem\n  cluster:\n    server: https://siem.example:8443\n"
+	for name, tc := range map[string]struct {
+		vars, key, value string
+		rolls            bool
+	}{
+		"valid webhook":     {`{"auditWebhook":{"secret":"hook"}}`, "kubeconfig", good, true},
+		"empty webhook":     {`{"auditWebhook":{"secret":"hook"}}`, "kubeconfig", "", false},
+		"malformed webhook": {`{"auditWebhook":{"secret":"hook"}}`, "kubeconfig", "clusters: [", false},
+		"no server":         {`{"auditWebhook":{"secret":"hook"}}`, "kubeconfig", "apiVersion: v1\nkind: Config\nclusters:\n- name: siem\n  cluster: {}\n", false},
+		"empty file":        {`{"files":[{"path":"/etc/ssl/ca.crt","secret":{"name":"hook","key":"f"}}]}`, "f", "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := cluster(variableOf(NodeCustomisationVariable, tc.vars))
+			c.Spec.Topology.ClassRef.Name = ClassPrefix + "kubeadm"
+			r, kube := newReconciler(t, &fakeCloud{}, c, &corev1.Secret{Namespace: "team-a", Name: "hook", Data: map[string][]byte{tc.key: []byte(tc.value)}})
+			r.Reader = kube
+			h := &revisionHarness{t: t, r: r, kube: kube}
+			revs, c := h.revisions()
+			cond := meta.FindStatusCondition(c.Status.Conditions, NodeCustomisationCondition)
+			if tc.rolls && (len(revs) == 0 || cond != nil) {
+				t.Fatalf("a valid one did not roll: %v, %v", revs, cond)
+			}
+			if !tc.rolls && (len(revs) != 0 || cond == nil || cond.Status != "True") {
+				t.Fatalf("revision %v, condition %v", revs, cond)
+			}
+		})
+	}
+}
+
 func (h *revisionHarness) setSecretCreate() {
 	h.t.Helper()
 	if err := h.kube.Create(context.Background(), &corev1.Secret{Namespace: "team-a", Name: "siem", Data: map[string][]byte{"ca": []byte("v1")}}); err != nil {
