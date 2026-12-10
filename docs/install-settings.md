@@ -337,6 +337,7 @@ The appliance tells a webhook, an ntfy topic or an email address when something 
 - an alert firing in a cluster with the monitoring add-on, which shows on its Health page too
 - the management cluster not answering, one of its nodes not ready or a controller short of replicas
 - a failed run: a setup, a template build, a backup, an etcd snapshot or an upgrade
+- the management cluster's admin credentials, or an interface certificate the installer made, running out within 30 days. Both repeat weekly until renewed: an apply in **Administration** renews the credentials, `install.sh --upgrade` or a new certificate the interface's
 
 **Administration, Notifications** sets each target and shows its last sending. **Send test** sends one to each. Both need `Sys.Modify` on `/`.
 
