@@ -1,3 +1,3 @@
 ### Fixed
 
-- **Management cluster:** trying a failed etcd restore again names the busy clusters and asks to confirm, as the restore form does.
+- **Management cluster:** trying a failed apply or etcd restore again names the busy clusters first, and a restore asks to confirm, as the forms do.

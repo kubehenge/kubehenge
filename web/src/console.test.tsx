@@ -632,6 +632,36 @@ describe("the console", () => {
     expect(window.location.pathname).toBe("/runs/appliance-upgrade");
   });
 
+  it("names the busy clusters when a failed apply of the management cluster is tried again", async () => {
+    window.history.replaceState(null, "", "/runs/management-cluster");
+    const routes = serve();
+    routes["GET /api/runs"] = {
+      body: [
+        {
+          id: "management-cluster",
+          kind: "management-cluster",
+          action: "apply",
+          what: "Apply management cluster",
+          state: "failed",
+          error: "timed out waiting for the API",
+        },
+      ],
+    };
+    const user = userEvent.setup({ delay: null });
+    renderOpen();
+    const again = await screen.findByRole("button", { name: "Try again" });
+    const settings = { nodes: ["pve1"], namespaces: ["default"] };
+    routes["GET /api/setup"] = { body: { settings, busyClusters: ["db", "web"] } };
+    const sent: unknown[] = [];
+    routes["POST /api/setup"] = (body) => {
+      sent.push(body);
+      return { status: 202, body: { user: "alice@pve", kind: "apply", started: minutesAgo(0), state: "running" } };
+    };
+    await user.click(again);
+    const dialog = await screen.findByRole("dialog", { name: "Apply management cluster" });
+    expect(within(dialog).getByText("Busy clusters: db, web. This may disturb them.")).toBeInTheDocument();
+  });
+
   it("applies the management cluster again with its saved settings, asking no passphrase the appliance keeps", async () => {
     window.history.replaceState(null, "", "/runs/management-cluster");
     const routes = serve();
@@ -660,6 +690,7 @@ describe("the console", () => {
     await user.click(again);
     const dialog = await screen.findByRole("dialog", { name: "Apply management cluster" });
     expect(within(dialog).queryByLabelText("State passphrase")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/Busy clusters/u)).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(sent).toStrictEqual([{ settings, passphrase: "" }]);

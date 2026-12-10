@@ -17,7 +17,7 @@ const ApplyDialog = lazy(async () => {
 
 // A run that needs a passphrase or a confirmation asks for it in the dialog it was started from.
 type Asked =
-  | { dialog: "apply"; settings: ManagementSettings }
+  | { dialog: "apply"; settings: ManagementSettings; busy: string[] | undefined }
   | { dialog: "remove" }
   | { dialog: "management-restore"; snapshot: EtcdSnapshot; busy: string[] | undefined }
   | { dialog: "etcd-restore"; cluster: Cluster; snapshot: EtcdSnapshot; automatic: boolean };
@@ -56,8 +56,8 @@ async function managementAsked(r: RunInfo): Promise<Asked> {
     const { busyClusters } = await api.setupStatus();
     return { dialog: "management-restore", snapshot, busy: busyClusters };
   }
-  const { settings } = await api.setupStatus();
-  return { dialog: "apply", settings: settings ?? missing("The management cluster's settings") };
+  const { settings, busyClusters } = await api.setupStatus();
+  return { dialog: "apply", settings: settings ?? missing("The management cluster's settings"), busy: busyClusters };
 }
 
 async function etcdAsked(r: RunInfo, cluster: Cluster): Promise<Asked> {
@@ -91,7 +91,14 @@ function AskedDialog({
   if (asked.dialog === "apply") {
     return (
       <Suspense fallback={null}>
-        <ApplyDialog title={title} action="Apply" settings={asked.settings} onClose={onClose} onStarted={onStarted} />
+        <ApplyDialog
+          title={title}
+          action="Apply"
+          settings={asked.settings}
+          busy={asked.busy}
+          onClose={onClose}
+          onStarted={onStarted}
+        />
       </Suspense>
     );
   }
