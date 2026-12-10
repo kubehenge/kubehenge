@@ -133,23 +133,24 @@ index 476383e..79da967 100644
 +	require.Contains(t, cond.Message, "qm set 123 --protection 0")
 +}
 diff --git a/pkg/proxmox/goproxmox/api_client.go b/pkg/proxmox/goproxmox/api_client.go
-index 8d77c2e..72aabc5 100644
+index 8d77c2e..a3fa449 100644
 --- a/pkg/proxmox/goproxmox/api_client.go
 +++ b/pkg/proxmox/goproxmox/api_client.go
-@@ -251,7 +251,10 @@ func (c *APIClient) DeleteVM(ctx context.Context, nodeName string, vmID int64) (
+@@ -251,7 +251,11 @@ func (c *APIClient) DeleteVM(ctx context.Context, nodeName string, vmID int64) (
  		}
  	}
  
 -	task, err := vm.Delete(ctx, nil)
 +	// Purging takes the VM out of the HA resources, backup jobs and replication jobs an administrator
-+	// put it in, which Proxmox VE otherwise refuses to destroy it from. Disks left over from the
-+	// VM's own ID go with it. Both need no privilege beyond the VM.Allocate that destroying takes.
-+	task, err := vm.Delete(ctx, &proxmox.VirtualMachineDeleteOptions{Purge: true, DestroyUnreferencedDisks: true})
++	// put it in, which Proxmox VE otherwise refuses to destroy it from. It needs no privilege beyond
++	// the VM.Allocate that destroying takes. Unreferenced disks are not requested: that scans every
++	// enabled storage, and one broken storage would fail the destroy after the boot disk is gone.
++	task, err := vm.Delete(ctx, &proxmox.VirtualMachineDeleteOptions{Purge: true})
  	if err != nil {
  		return nil, fmt.Errorf("cannot delete vm with id %d: %w", vmID, err)
  	}
 diff --git a/pkg/proxmox/goproxmox/api_client_test.go b/pkg/proxmox/goproxmox/api_client_test.go
-index 563086a..bc24102 100644
+index 563086a..3a0b679 100644
 --- a/pkg/proxmox/goproxmox/api_client_test.go
 +++ b/pkg/proxmox/goproxmox/api_client_test.go
 @@ -20,6 +20,7 @@ import (
@@ -158,12 +159,12 @@ index 563086a..bc24102 100644
  	"net/http"
 +	"net/url"
  	"testing"
-
+ 
  	"github.com/go-logr/logr"
 @@ -33,6 +34,9 @@ import (
-
+ 
  const testBaseURL = "http://pve.local.test/" // regression test against trailing /
-
+ 
 +// destroyUPID has the form "UPID:$node:$pid:$pstart:$startime:$dtype:$id:$user".
 +const destroyUPID = "UPID:test:000D6BDA:041E0A54:654A5A1D:qmdestroy:101:root@pam:"
 +
@@ -173,19 +174,19 @@ index 563086a..bc24102 100644
 @@ -566,8 +570,7 @@ func TestProxmoxAPIClient_DeleteVM(t *testing.T) {
  		t.Run(test.name, func(t *testing.T) {
  			client := newTestClient(t)
-
+ 
 -			// "UPID:$node:$pid:$pstart:$startime:$dtype:$id:$user"
 -			upid := "UPID:test:000D6BDA:041E0A54:654A5A1D:qmdestroy:101:root@pam:"
 +			upid := destroyUPID
-
+ 
  			httpmock.RegisterResponder(http.MethodGet, `=~/cluster/nextid`,
  				newJSONResponder(400, fmt.Sprintf("VM %d already exists", test.vmID)))
 @@ -605,9 +608,38 @@ func TestProxmoxAPIClient_DeleteVM(t *testing.T) {
  	}
  }
-
+ 
 +// A VM under an HA resource, in a backup job or in a replication job is destroyed in one call only
-+// with purge, and its leftover disks go with the destroy.
++// with purge. Unreferenced disks are not requested, so another storage that is down cannot stall it.
 +func TestProxmoxAPIClient_DeleteVMPurges(t *testing.T) {
 +	client := newTestClient(t)
 +	upid := destroyUPID
@@ -211,7 +212,7 @@ index 563086a..bc24102 100644
 +	_, err := client.DeleteVM(context.Background(), "test", 101)
 +	require.NoError(t, err)
 +	require.Equal(t, "1", query.Get("purge"))
-+	require.Equal(t, "1", query.Get("destroy-unreferenced-disks"))
++	require.False(t, query.Has("destroy-unreferenced-disks"))
 +}
 +
  func TestProxmoxAPIClient_GetTask(t *testing.T) {
