@@ -589,7 +589,7 @@ What is left out of a backup:
 
 #### Keys
 
-Kubehenge's controller makes the cluster's keys once, when backups or etcd snapshots are first switched on. It keeps them beside the Cluster in the Secret `<cluster>-backup-keys`:
+Kubehenge's controller makes the cluster's keys once, when backups or etcd snapshots are first switched on. It keeps them beside the Cluster in the Secret `<cluster>-backup-keys` and records on the Cluster, with the annotation `kubehenge.dev/backup-keys-made`, that they exist. A deleted Secret holds the cluster, with the condition `BackupKeysGone`, until it is restored. Keep it with the backups. The Secret holds:
 
 - An age identity its etcd snapshots are encrypted to (below).
 - A 32-byte SSE-C key, sent with every request, with which the store encrypts every object Velero writes.
@@ -848,7 +848,7 @@ A workload of one's own that needs more than the level gets its namespace labell
 Every cluster gets the part of the [CIS Kubernetes Benchmark](https://www.cisecurity.org/benchmark/kubernetes) that costs workloads nothing:
 
 - **Audit.** The API server logs every request at the `Metadata` level, kept a month in ten 100 MB files at most. It skips bodies, health checks, leases and events.
-- **Secrets encrypted in etcd.** RKE2, k3s and Talos encrypt them themselves. On kubeadm the Secret `<cluster>-encryption` gives every control plane one secretbox key, never replaced.
+- **Secrets encrypted in etcd.** RKE2, k3s and Talos encrypt them themselves. On kubeadm the Secret `<cluster>-encryption` gives every control plane one secretbox key, never replaced. Once the control plane is initialised, a deleted Secret holds the cluster with the condition `EncryptionKeyGone` until it is restored.
 - **Requests without credentials** are refused on RKE2 and k3s. On kubeadm they reach health checks and the `cluster-info` ConfigMap alone.
 - **The API server** limits event rates (EventRateLimit) and does not extend projected ServiceAccount tokens past their hour. It and the kubelets offer only forward-secret, authenticated TLS 1.2 ciphers.
   - Profiling is off in it, the controller manager and the scheduler, which serve on loopback only.
