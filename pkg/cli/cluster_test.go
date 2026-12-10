@@ -563,6 +563,7 @@ func TestClusterCommandsSayWhatWentWrong(t *testing.T) {
 		{"dev@pve!ci=secret", []string{"timeouts", "web", "--control-planes", "drain=soon"}, `"soon" is not a duration such as 30m`},
 		{"dev@pve!ci=secret", []string{"timeouts", "web", "--control-planes", "wait=5m"}, "give drain, detach or deletion"},
 		{"dev@pve!ci=secret", []string{"timeouts", "web", "--control-planes", "drain=-5m"}, "is not a duration"},
+		{"dev@pve!ci=secret", []string{"timeouts", "web", "--control-planes", "drain=500ms"}, "is under a second"},
 		{"dev@pve!ci=secret", []string{"list", "-o", "xml"}, `invalid argument "xml" for "-o, --output" flag: json or yaml`},
 	} {
 		_, err := runCluster(t, srv.URL, c.token, c.args...)

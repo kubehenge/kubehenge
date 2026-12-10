@@ -871,6 +871,10 @@ func timeoutValues(spec string) (map[string]int64, error) {
 		if err != nil || d < 0 {
 			return nil, fmt.Errorf("timeouts %q: %q is not a duration such as 30m, or 0 for never", spec, value)
 		}
+		// The interface counts whole seconds, where 0 means never.
+		if d > 0 && d < time.Second {
+			return nil, fmt.Errorf("timeouts %q: %q is under a second. Give at least 1s, or 0 for never", spec, value)
+		}
 		out[field] = int64(d / time.Second)
 	}
 	return out, nil
