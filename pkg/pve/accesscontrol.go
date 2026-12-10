@@ -9,6 +9,19 @@ import (
 	"strings"
 )
 
+// MinMajor is the oldest Proxmox VE major version Kubehenge supports, on every node of the cluster.
+const MinMajor = 9
+
+// MajorOf is the major version of a pve-manager version such as 9.0.3, and 0 for text that is none.
+func MajorOf(version string) int {
+	major, _, _ := strings.Cut(version, ".")
+	n, err := strconv.Atoi(major)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
 // MinAccessControl is the first libpve-access-control that stops a user with User.Modify on a
 // group from making a token without privilege separation for the group's members. Older ones let
 // the upgrader act as any user in its group.

@@ -364,7 +364,7 @@ Set them per cluster and per pool with **Timeouts…** under **Machines**, with 
 
 A Proxmox VE cluster that runs two major versions at once is only a stopover.
 
-- **Finish the upgrade before installing.** The installer checks the node it runs on, and nothing checks the others.
+- **Finish the upgrade before installing.** The installer and the management cluster's setup read every online node's version and refuse while one is older than 9, naming it.
 - **Upgrade the nodes one at a time.**
   - While the major versions differ, new VMs go to the oldest version's nodes that have room. Newer nodes get them only when none has.
   - The Health page lists the nodes of each version. An event warns when a cluster has to use a newer node.

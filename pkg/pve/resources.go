@@ -66,6 +66,9 @@ type Node struct {
 	// say, as for a node that is down.
 	Memory    int64 `json:"memory,omitempty"`
 	MaxMemory int64 `json:"maxMemory,omitempty"`
+	// Version is the node's pve-manager version, such as 9.0.3. Nodes leaves it empty for a node that
+	// is not online or whose version it could not read.
+	Version string `json:"-"`
 }
 
 // Offline is whether Proxmox VE itself lists the node as down. A node that failed only a forwarded
@@ -415,11 +418,26 @@ func (a *Accounts) Nodes(ctx context.Context, t *Ticket) ([]Node, error) {
 		wg.Go(func() {
 			if fault := a.forwardFault(ctx, t, r.Node); fault != "" {
 				nodes[i].Online, nodes[i].Fault = false, fault
+				return
 			}
+			nodes[i].Version = a.nodeVersion(ctx, t, r.Node)
 		})
 	}
 	wg.Wait()
 	return nodes, nil
+}
+
+// nodeVersion is a node's pve-manager version, or "" where it cannot be read.
+func (a *Accounts) nodeVersion(ctx context.Context, t *Ticket, node string) string {
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(a.probeTimeout, nodeProbeTimeout))
+	defer cancel()
+	var res struct {
+		Version string `json:"version"`
+	}
+	if err := a.get(ctx, t, "/nodes/"+url.PathEscape(node)+"/version", &res); err != nil {
+		return ""
+	}
+	return res.Version
 }
 
 // nodeProbeTimeout bounds the call that tells whether a node answers, so that a node that hangs

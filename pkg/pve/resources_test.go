@@ -205,6 +205,31 @@ func TestNodesTellOnlineFromOffline(t *testing.T) {
 	}
 }
 
+func TestNodesCarryTheVersionOfEachOnlineNode(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api2/json/cluster/resources", func(w http.ResponseWriter, _ *http.Request) {
+		replyData(t, w, []map[string]any{
+			{"node": "one", "status": "online"}, {"node": "two", "status": "offline"},
+		})
+	})
+	mux.HandleFunc("GET /api2/json/nodes/{node}/status", func(w http.ResponseWriter, _ *http.Request) { replyData(t, w, map[string]any{}) })
+	mux.HandleFunc("GET /api2/json/nodes/{node}/version", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("node") != "one" {
+			t.Errorf("version asked for on %s", r.PathValue("node"))
+		}
+		replyData(t, w, map[string]any{"version": "8.4.1"})
+	})
+	nodes, err := serveAPI(t, mux).Nodes(context.Background(), alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Node{{Node: "one", Online: true, Version: "8.4.1"}, {Node: "two"}}
+	if !reflect.DeepEqual(nodes, want) {
+		t.Errorf("nodes %+v, want %+v", nodes, want)
+	}
+}
+
 func TestBridgesOfANodeNeedSysAuditOnIt(t *testing.T) {
 	t.Parallel()
 	mux := http.NewServeMux()

@@ -127,6 +127,7 @@ func (s *Settings) vmsOn() map[string]int {
 func (s *Settings) Preflight(inv *Inventory, owned bool) Findings { //nolint:revive // owned picks which checks apply, not a mode of one
 	f := Findings{Errors: []string{}, Warnings: []string{}}
 	s.checkNodesExist(inv, &f)
+	checkNodeVersions(inv, &f)
 	s.checkStorages(inv, &f)
 	s.checkBridge(inv, &f)
 	s.checkBuildPlace(inv, &f)
@@ -212,6 +213,16 @@ func (s *Settings) checkAPIReach(inv *Inventory, f *Findings) {
 	}
 	if msg := pve.UnsureMessage(r.Unsure); msg != "" {
 		f.Warnings = append(f.Warnings, msg)
+	}
+}
+
+// checkNodeVersions refuses an online node below the supported Proxmox VE major version. A node whose
+// version is unknown is not judged.
+func checkNodeVersions(inv *Inventory, f *Findings) {
+	for _, n := range inv.Nodes {
+		if major := pve.MajorOf(n.Version); n.Online && major > 0 && major < pve.MinMajor {
+			f.Errors = append(f.Errors, fmt.Sprintf("Node %s runs Proxmox VE %s. Upgrade it to Proxmox VE %d first.", n.Node, n.Version, pve.MinMajor))
+		}
 	}
 }
 
