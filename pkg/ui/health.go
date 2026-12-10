@@ -383,7 +383,7 @@ func assemble(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now tim
 		Nodes:        nodesSection(c, m, wl, now, &a),
 		Pods:         podsSection(wl, now, &a),
 		Volumes:      volumesSection(wl, now, &a),
-		Addons:       addonsSection(c, m, &a),
+		Addons:       addonsSection(c, m, now, &a),
 		Pools:        poolsSection(m, &a),
 		ControlPlane: controlPlaneSection(c, m, &a),
 		HealthChecks: healthChecksSection(c, m, &a),

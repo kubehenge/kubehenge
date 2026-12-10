@@ -743,13 +743,11 @@ func (r *Reconciler) applyProxies(ctx context.Context, cluster *clusterv1.Cluste
 		if addons.clusterCertManager && slices.Contains(certManagerUsers(cluster), p.GetName()) {
 			servedByClusterCertManager(p)
 		}
-		held, err := r.applyProxy(ctx, cluster, p, &gate)
+		removing, err := r.applyProxy(ctx, cluster, p, addons)
 		if err != nil {
 			return false, err
 		}
-		if held != nil {
-			addons.pending = append(addons.pending, *held)
-		}
+		waiting = waiting || removing
 	}
 	return waiting, nil
 }
