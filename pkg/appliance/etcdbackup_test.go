@@ -296,14 +296,11 @@ func TestEtcdBackupFailure(t *testing.T) {
 	}
 }
 
-// noDelete is a store that refuses to delete a snapshot.
+// noDelete is a store that refuses to delete anything.
 type noDelete struct{ provisioner.ObjectStore }
 
-func (n noDelete) Remove(ctx context.Context, key string) error {
-	if strings.Contains(key, "/etcd/") {
-		return errors.New("access denied")
-	}
-	return n.ObjectStore.Remove(ctx, key)
+func (noDelete) Remove(context.Context, string) error {
+	return errors.New("access denied")
 }
 
 // A snapshot stored whose older ones could not be deleted counts as taken, with the failure as a

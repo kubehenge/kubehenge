@@ -536,19 +536,19 @@ func (c *ctxReader) Read(p []byte) (int, error) {
 func (a *Appliance) backUpToVolume(ctx context.Context, keys *volumeBackupKeys, file string, taken *provisioner.EtcdSnapshot) (*provisioner.EtcdSnapshot, error) {
 	stored, err := a.storeOnVolume(ctx, keys, file, taken)
 	rec := a.volumeBackupRecord()
-	export, sealedExport, exportErr := a.exportToVolume(ctx, keys, taken.Name)
+	export, exportErr := a.exportToVolume(ctx, keys, taken.Name)
 	err = errors.Join(err, a.sleepVolume(ctx))
 	if exportErr == nil {
-		rec.Export = export
+		rec.Export = export.record
 	}
 	// A copy cut short by a stop keeps the record of the last one, which is still in place.
-	if c := a.copyOnAppliance(ctx, keys, file, taken, sealedExport, rec.Copy); c.Error == "" || !snapshotStopped(ctx) {
+	if c := a.copyOnAppliance(ctx, keys, file, taken, export.sealed, rec.Copy); c.Error == "" || !snapshotStopped(ctx) {
 		rec.Copy = c
 	}
 	err = errors.Join(err, exportErr)
 	switch {
 	case err == nil:
-		rec.Last, rec.Error, rec.Failed = stored.snap, pruneWarning(stored.pruneErr), nil
+		rec.Last, rec.Error, rec.Failed = stored.snap, pruneWarning(errors.Join(stored.pruneErr, export.pruneErr)), nil
 	case !snapshotStopped(ctx):
 		now := a.now()
 		rec.Error, rec.Failed = err.Error(), &now
