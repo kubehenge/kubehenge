@@ -160,7 +160,9 @@ func clusterBlocks(c *clusterv1.Cluster, now time.Time) map[string]block {
 	}
 	if moving, ok := changing(c, now); ok {
 		for _, action := range changeActions {
-			b[action] = moving
+			if action != actionUpgrade || !provisioner.UpgradeStuck(c) {
+				b[action] = moving
+			}
 		}
 	}
 	for action, refusal := range map[string]func(*clusterv1.Cluster) string{
