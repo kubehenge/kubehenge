@@ -200,6 +200,19 @@ func (a *Appliance) checkLease(ctx context.Context, env []string) error {
 	return nil
 }
 
+// adoptClusterLease makes this appliance's generation at least the management cluster's, and
+// returns the cluster's. Repeating it changes nothing.
+func (a *Appliance) adoptClusterLease(ctx context.Context, kube kubernetes.Interface) (int, error) {
+	cluster, _, err := clusterLease(ctx, kube)
+	if err != nil {
+		return 0, err
+	}
+	if err = a.setLocalGeneration(max(cluster, a.localGeneration())); err != nil {
+		return 0, err
+	}
+	return cluster, nil
+}
+
 // TakeOver makes this appliance's state the one the management cluster follows, after an apply was
 // refused with a StaleStateError. The next apply then undoes what the newer state made that this
 // one does not know.
@@ -216,11 +229,8 @@ func (a *Appliance) TakeOver(ctx context.Context, passphrase string) error {
 	if err != nil {
 		return err
 	}
-	cluster, _, err := clusterLease(ctx, kube)
+	cluster, err := a.adoptClusterLease(ctx, kube)
 	if err != nil {
-		return err
-	}
-	if err = a.setLocalGeneration(max(cluster, a.localGeneration())); err != nil {
 		return err
 	}
 	a.mu.Lock()
