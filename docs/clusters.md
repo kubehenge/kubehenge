@@ -1757,7 +1757,7 @@ Every cluster has etcd snapshots on by default. Kubehenge's controller copies th
 
 Without a target, snapshots go to `clusters/<namespace>.<name>/etcd` on the backup volume (`kubehenge-system/kubehenge-backups`), encrypted with age as in a bucket. A cluster with a bucket target has its snapshots in the bucket only. Use a bucket to keep copies off the management cluster's storage.
 
-A snapshot that would leave less than a tenth of the volume free is refused. The condition `EtcdSnapshotSucceeded` then reads `VolumeFull` with the room left. Lower `keep`, move the cluster to a bucket target, or grow the volume (`backup_volume.size_gb`, [install-settings.md](install-settings.md#module-variables)).
+A snapshot that would leave less than a tenth of the volume free is refused. The condition `EtcdSnapshotSucceeded` then reads `VolumeFull` with the room left. Before it refuses, the controller deletes the cluster's snapshots beyond `keep` and checks again, so lowering `keep` frees room at the next try. Otherwise lower `keep`, move the cluster to a bucket target, or grow the volume (`backup_volume.size_gb`, [install-settings.md](install-settings.md#module-variables)).
 
 On node-local storage the volume is detached between backups. The controller attaches it for each snapshot, also while the appliance is stopped. A snapshot waits up to a minute for it, and the condition reads `WaitingForVolume` meanwhile. An attach that fails sets the reason `Failed` with the cause.
 

@@ -512,7 +512,7 @@ func (s *EtcdSnapshotter) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	}
 	tctx, cancel := context.WithTimeout(ctx, EtcdSnapshotTimeout)
 	defer cancel()
-	t, err := s.openForSnapshot(tctx, cluster, settings.Target)
+	t, err := s.openForSnapshot(tctx, cluster, settings.Target, settings.Keep)
 	if errors.Is(err, ErrVolumeAsleep) {
 		return ctrl.Result{RequeueAfter: etcdSnapshotWait}, s.condition(ctx, cluster, &metav1.Condition{
 			Type: EtcdSnapshotCondition, Status: metav1.ConditionFalse, Reason: EtcdSnapshotWaitingForVolume,
