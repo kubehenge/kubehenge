@@ -3863,7 +3863,12 @@ form.box > *,
   background: var(--surface);
 }
 
-.signin .field {
+.signin-over {
+  padding: 16px;
+}
+
+.signin .field,
+.signin-over .field {
   grid-template-columns: 100px 1fr;
 }
 
