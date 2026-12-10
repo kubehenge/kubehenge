@@ -142,18 +142,21 @@ type Updater struct {
 // Run takes one request from the spool, if any, and carries it out.
 func (u *Updater) Run(ctx context.Context) error {
 	req, ok, err := u.take()
-	if err != nil || !ok {
-		return err
+	if err != nil {
+		return u.refuse(err)
+	}
+	if !ok {
+		return nil
 	}
 	// Setting the software aside again would delete the only copy of the old release.
 	if err = u.recoverRestarting(ctx); err != nil {
-		return fmt.Errorf("undoing an earlier upgrade cut off in the middle: %w", err)
+		return u.refuse(fmt.Errorf("undoing an earlier upgrade cut off in the middle: %w", err))
 	}
 	if exists(filepath.Join(u.aside(), pendingFile)) {
-		return errors.New("an earlier upgrade cut off in the middle is still to be undone, once the management cluster run under way ends. Ask again then")
+		return u.refuse(errors.New("an earlier upgrade cut off in the middle is still to be undone, once the management cluster run under way ends. Ask again then"))
 	}
 	if exists(filepath.Join(u.aside(), "shell-pending")) {
-		return errors.New("an upgrade by install.sh was cut off in the middle. Run install.sh --upgrade again, which undoes it first")
+		return u.refuse(errors.New("an upgrade by install.sh was cut off in the middle. Run install.sh --upgrade again, which undoes it first"))
 	}
 	st := UpdateStatus{State: StateUpdating, From: u.Current, Time: time.Now()}
 	u.status = &st
@@ -191,6 +194,13 @@ func (u *Updater) Recover(ctx context.Context) error {
 		return err
 	}
 	return fmt.Errorf("the upgrade to %s was cut off in the middle and is %w, so the interface starts again on %s", p.To, ErrRecovered, p.From)
+}
+
+// refuse records an upgrade that did not begin as failed, so that the interface shows why, and
+// returns err.
+func (u *Updater) refuse(err error) error {
+	u.write(&UpdateStatus{State: StateFailed, From: u.Current, Time: time.Now(), Error: err.Error()})
+	return err
 }
 
 // take reads and removes the request. A symbolic link or anything but a small regular file is
