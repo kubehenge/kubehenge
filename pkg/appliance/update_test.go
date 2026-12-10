@@ -920,3 +920,34 @@ func FuzzUnpackStaysInside(f *testing.F) {
 		}
 	})
 }
+
+// A second request queued while an upgrade runs is taken once the first has succeeded. It finds
+// nothing newer and must leave the record of the upgrade that happened.
+func TestUpdateSecondRequestKeepsTheSuccess(t *testing.T) {
+	t.Parallel()
+	for name, second := range map[string]UpdateRequest{
+		"policy":  {Policy: release.PolicyMinor},
+		"version": {Version: "0.3.0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rs := newReleaseServer(t)
+			u, _ := newUpdater(t, rs)
+			if err := u.Spool.Request(UpdateRequest{Version: "0.3.0"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := u.Run(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			again := *u
+			again.Current = "0.3.0"
+			if err := again.Spool.Request(second); err != nil {
+				t.Fatal(err)
+			}
+			_ = again.Run(context.Background())
+			if st := u.Spool.Status(); st == nil || st.State != StateSucceeded || st.From != "0.1.0" || st.To != "0.3.0" {
+				t.Fatalf("status = %+v", st)
+			}
+		})
+	}
+}
