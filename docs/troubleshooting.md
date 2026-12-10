@@ -907,6 +907,20 @@ A Helm error such as `admission webhook … denied the request` in an add-on's n
   - With Flux and `existingSecret`, `ca.crt` goes into your own Secret, and `caBundle` is refused.
 - **`caBundle: holds no PEM certificate`**, when saving, means the text is no certificate. Give the authority's certificate, not its key, as `-----BEGIN CERTIFICATE-----` blocks.
 
+### An add-on's release is failed or stuck
+
+The Health view shows **Add-on <name> failed** with Helm's message, or **being installed** for good, after a hook timed out or an image could not be pulled. Add-ons that depend on it show `waits for <name> to be deployed`.
+
+The Add-on Provider for Helm tries the release again on its own, at least every 10 minutes. A `pending-install` or `pending-upgrade` release is marked `failed` first, then tried the same way. It never rolls a release back. So once the cause is fixed, the next attempt installs it. The cause shows in the workload cluster:
+
+```sh
+kubectl -n <namespace> describe helmreleaseproxy <name>
+kubectl --kubeconfig prod.kubeconfig -n <release-namespace> get pods,events
+helm --kubeconfig prod.kubeconfig -n <release-namespace> history <release>
+```
+
+A release that keeps failing on what an earlier attempt left behind is installed fresh by `kubectl -n <namespace> delete helmreleaseproxy <name>`, which uninstalls it and has it made again. Never do this for the CNI, the CSI plugin or the cloud controller manager, which the cluster needs to keep running.
+
 ### Add-ons behind a proxy
 
 - **A dial timeout** keeps Certificates `Pending`, Velero's `BackupStorageLocation` `Unavailable` or Argo CD at `ComparisonError`.
