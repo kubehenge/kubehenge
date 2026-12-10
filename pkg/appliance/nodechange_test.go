@@ -245,3 +245,47 @@ func TestAMemberWithAVolumesDiskDoesNotMove(t *testing.T) {
 		t.Errorf("job %s: %v", j.State, j.Log)
 	}
 }
+
+func TestHandMovedMembersAreNoMoveWhileTheListIsUnchanged(t *testing.T) {
+	t.Parallel()
+	same := threeNodes("a", "b", "c")
+	if err := same.KeepsFixed(threeNodes("a", "b", "c"), []string{"a", "a", "a"}); err != nil {
+		t.Errorf("VMs moved by HA under an unchanged list: %v", err)
+	}
+}
+
+func TestMembersMissingFromTheRunAreCountedWithTheForgottenOnes(t *testing.T) {
+	t.Parallel()
+	a := appliedOn(t, &fakeReads{members: []string{"a", "b", "d"}, vms: []pve.Member{{VMID: 100, Node: "a", Name: "kubehenge-cp-0"}}})
+	if err := a.Apply(threeNodes("a", "b", "d"), []string{"a", "b", ""}, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitFor(t, a); j.State == "succeeded" || !strings.Contains(j.Error, "etcd has lost its majority") {
+		t.Errorf("job %s: %v", j.State, j.Log)
+	}
+	if _, err := os.Stat(filepath.Join(a.Dir, "state-rm")); err == nil {
+		t.Error("the state was changed")
+	}
+}
+
+func TestTheStateIsLeftAloneWhileTheLeaseRefusesTheRun(t *testing.T) {
+	t.Parallel()
+	a, _ := leased(t, 3)
+	if err := a.setLocalGeneration(2); err != nil {
+		t.Fatal(err)
+	}
+	stateOn(t, a)
+	if err := os.WriteFile(filepath.Join(a.Dir, "state-pushed"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.Reads = &fakeReads{members: []string{"a", "b", "d"}, vms: []pve.Member{{VMID: 100, Node: "a", Name: "kubehenge-cp-0"}, {VMID: 101, Node: "b", Name: "kubehenge-cp-1"}}}
+	if err := a.Apply(threeNodes("a", "b", "d"), []string{"a", "b", ""}, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitFor(t, a); j.Stale == nil {
+		t.Fatalf("the lease did not refuse: %s %v", j.State, j.Log)
+	}
+	if _, err := os.Stat(filepath.Join(a.Dir, "state-rm")); err == nil {
+		t.Error("a stale run forgot entries of the state")
+	}
+}

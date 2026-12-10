@@ -548,7 +548,9 @@ func (s *Settings) KeepsFixed(was *Settings, placed []string) error {
 			p.addf("%s: stays %s once the management cluster exists", gateway, was.gatewayOf(f))
 		}
 	}
-	s.keepsPlaced(placed, &p)
+	if !slices.Equal(s.Nodes, was.Nodes) {
+		s.keepsPlaced(placed, &p)
+	}
 	for _, f := range [...]struct{ label, now, then string }{
 		{"API address", s.APIAddress, was.APIAddress},
 		{"VM disks", s.VMDatastore, was.VMDatastore},

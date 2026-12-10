@@ -273,8 +273,9 @@ func (r *stateResource) address(index any) string {
 // changeNodes readies the state for the settings' nodes, from what Proxmox VE says now. It refuses
 // a list that still names a node the cluster no longer has, forgets what the state holds on such
 // a node, since OpenTofu can neither read nor destroy there, and checks that a member to be moved
-// carries no disk of a volume. count makes it refuse to forget the majority of the members, as
-// there is no quorum to keep then, which the recreation and recovery runs do not need.
+// carries no disk of a volume. count makes it refuse to forget a node's members while the majority
+// of them, those with no VM included, would be made again, as there is no quorum to keep then, which
+// the recreation and recovery runs do not need.
 func (a *Appliance) changeNodes(ctx context.Context, j *Job, env []string, t *pve.Ticket, s *Settings, count bool) error {
 	if a.Reads == nil {
 		return nil
@@ -287,20 +288,21 @@ func (a *Appliance) changeNodes(ctx context.Context, j *Job, env []string, t *pv
 	if err != nil {
 		return fmt.Errorf("reading the management VMs: %w", err)
 	}
+	placed := Placement(vms, members, s.NodeCount())
 	if len(members) > 0 {
 		if gone := slices.DeleteFunc(slices.Clone(s.Nodes), func(n string) bool { return slices.Contains(members, n) }); len(gone) > 0 {
 			return fmt.Errorf("node %s is no longer in the Proxmox VE cluster. Choose the node that replaces it", gone[0])
 		}
-		if err = a.forgetGone(ctx, j, env, members, vms, s.NodeCount(), count); err != nil {
+		if err = a.forgetGone(ctx, j, env, members, vms, placed, count); err != nil {
 			return err
 		}
 	}
-	return a.checkMover(ctx, j, t, s, Placement(vms, members, s.NodeCount()))
+	return a.checkMover(ctx, j, t, s, vms, placed)
 }
 
 // forgetGone takes the state's entries on nodes that are not members out of it. A VM that Proxmox
 // VE lists on a member is kept, since it lives there.
-func (a *Appliance) forgetGone(ctx context.Context, j *Job, env, members []string, vms []pve.Member, nodes int, count bool) error { //nolint:revive // count picks which rule applies, not a mode of one
+func (a *Appliance) forgetGone(ctx context.Context, j *Job, env, members []string, vms []pve.Member, placed []string, count bool) error { //nolint:revive // count picks which rule applies, not a mode of one
 	pulled, err := a.read(ctx, env, "state", "pull")
 	if err != nil {
 		return err
@@ -308,11 +310,11 @@ func (a *Appliance) forgetGone(ctx context.Context, j *Job, env, members []strin
 	if strings.TrimSpace(string(pulled)) == "" {
 		return nil
 	}
-	gone, lost, err := goneEntries(pulled, members, vms)
+	gone, err := goneEntries(pulled, members, vms)
 	if err != nil {
 		return err
 	}
-	if count && lost > 0 && 2*lost >= nodes {
+	if missing := countNode(placed, ""); count && len(gone) > 0 && 2*missing >= len(placed) {
 		return errors.New("etcd has lost its majority. Recreate the management cluster from a snapshot")
 	}
 	if len(gone) == 0 {
@@ -328,16 +330,14 @@ func (a *Appliance) forgetGone(ctx context.Context, j *Job, env, members []strin
 	return a.tofu(ctx, j, env, plainLine, args...)
 }
 
-// goneEntries lists what the pulled state holds on nodes that are not members, and how many of those
-// are management VMs.
-func goneEntries(pulled []byte, members []string, vms []pve.Member) ([]goneEntry, int, error) {
+// goneEntries lists what the pulled state holds on nodes that are not members.
+func goneEntries(pulled []byte, members []string, vms []pve.Member) ([]goneEntry, error) {
 	var state struct {
 		Resources []stateResource `json:"resources"`
 	}
 	var gone []goneEntry
-	lost := 0
 	if err := json.Unmarshal(pulled, &state); err != nil {
-		return nil, 0, fmt.Errorf("reading the state: %w", err)
+		return nil, fmt.Errorf("reading the state: %w", err)
 	}
 	for i := range state.Resources {
 		r := &state.Resources[i]
@@ -354,12 +354,9 @@ func goneEntries(pulled []byte, members []string, vms []pve.Member) ([]goneEntry
 				continue
 			}
 			gone = append(gone, goneEntry{addr, node, in.Attributes.VMID})
-			if r.Type == vmResource && addr != backupVolumeAddress {
-				lost++
-			}
 		}
 	}
-	return gone, lost, nil
+	return gone, nil
 }
 
 // foreignDisk tells whether a disk of VM id is a volume's, as the CSI plugin names its disks, and
@@ -370,16 +367,12 @@ func foreignDisk(volume string, id int) bool {
 
 // checkMover refuses a move of a member that carries a disk of a volume on node-local storage:
 // the migration would take the disk away from its zone.
-func (a *Appliance) checkMover(ctx context.Context, j *Job, t *pve.Ticket, s *Settings, placed []string) error {
+func (a *Appliance) checkMover(ctx context.Context, j *Job, t *pve.Ticket, s *Settings, vms []pve.Member, placed []string) error {
 	moves := s.nodeMoves(placed)
 	if len(moves) != 1 {
 		return nil
 	}
 	m := moves[0]
-	vms, err := a.Reads.PoolMembers(ctx, t, modulePools[0])
-	if err != nil {
-		return fmt.Errorf("reading the management VMs: %w", err)
-	}
 	i := slices.IndexFunc(vms, func(v pve.Member) bool { return v.Name == MemberName(m.member) })
 	if i < 0 {
 		return nil

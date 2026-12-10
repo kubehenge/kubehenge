@@ -124,10 +124,10 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 	if err = a.init(ctx, j, env); err != nil {
 		return nil, err
 	}
-	if err = a.changeNodes(ctx, j, env, ticket, s, true); err != nil {
+	if err = a.claimLease(ctx, j, env); err != nil {
 		return nil, err
 	}
-	if err = a.claimLease(ctx, j, env); err != nil {
+	if err = a.changeNodes(ctx, j, env, ticket, s, true); err != nil {
 		return nil, err
 	}
 	if err = a.freshEtcdStarts(); err != nil {
