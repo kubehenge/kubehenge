@@ -87,9 +87,15 @@ func runCSIProxy(ctx context.Context, conn *pve.Config, o *csiProxyOptions) erro
 		Owner: o.owner, Pool: o.pool, Holders: o.holders, Copies: o.copies, Direct: !o.copies && !o.find,
 		Pod: types.NamespacedName{Namespace: os.Getenv("POD_NAMESPACE"), Name: os.Getenv("POD_NAME")},
 	}
+	log.Info("serving", "address", o.listen, "proxmox", upstream.String(), "volumeOwner", o.owner, "pool", o.pool, "copies", o.copies, "direct", p.Direct)
+	return serveProxy(ctx, o.listen, p.Handler())
+}
+
+// serveProxy serves handler on listen until ctx ends, then lets requests under way finish.
+func serveProxy(ctx context.Context, listen string, handler http.Handler) error {
 	srv := &http.Server{
-		Addr:              o.listen,
-		Handler:           p.Handler(),
+		Addr:              listen,
+		Handler:           handler,
 		ReadHeaderTimeout: readHeaderTimeout,
 		IdleTimeout:       idleTimeout,
 		MaxHeaderBytes:    maxHeaderBytes,
@@ -100,7 +106,6 @@ func runCSIProxy(ctx context.Context, conn *pve.Config, o *csiProxyOptions) erro
 		defer done()
 		_ = srv.Shutdown(shutdown)
 	}()
-	log.Info("serving", "address", o.listen, "proxmox", upstream.String(), "volumeOwner", o.owner, "pool", o.pool, "copies", o.copies, "direct", p.Direct)
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("serving: %w", err)
 	}

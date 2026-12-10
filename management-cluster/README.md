@@ -69,6 +69,10 @@ The Talos disk image the VMs boot from is downloaded from the Image Factory over
 
 `capmox` verifies the Proxmox VE API's certificate against the CA you give it. The nodes do not report to Sidero's public discovery service.
 
+## Several Proxmox VE nodes
+
+Set `proxmox_fallback_endpoints` to the other nodes' API addresses (`https://host[:port]`, each different from `proxmox_endpoint`). The Cluster API provider, the cloud controller manager and the CSI plugin then each get a `kubehenge-pve-relay` sidecar that moves their calls to the next address when one gives no connection ([install settings](../docs/install-settings.md#several-proxmox-ve-nodes)). `proxmox_apply_endpoint` sets the address OpenTofu itself uses, when it differs from `proxmox_endpoint`. Without fallbacks nothing changes.
+
 ## Before you apply
 
 - **Proxmox VE 9.** The storage named in `image_datastore` must allow the `import` content type (Datacenter, Storage, Edit, Content).

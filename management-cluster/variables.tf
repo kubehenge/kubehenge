@@ -3,6 +3,29 @@ variable "proxmox_endpoint" {
   type        = string
 }
 
+variable "proxmox_fallback_endpoints" {
+  description = "Further URLs of the Proxmox VE API, one for each other node of the Proxmox VE cluster, as https://host[:port], which Kubehenge's components move to when the one in use gives no connection. Kubehenge's appliance sets it. Empty on a Proxmox VE of one node, where nothing changes."
+  type        = list(string)
+  default     = []
+  nullable    = false
+
+  validation {
+    condition     = alltrue([for u in var.proxmox_fallback_endpoints : can(regex("^https://[^/?#@[:space:]]+$", u))])
+    error_message = "Every proxmox_fallback_endpoints entry must be https://host[:port]."
+  }
+
+  validation {
+    condition     = !contains(var.proxmox_fallback_endpoints, var.proxmox_endpoint)
+    error_message = "proxmox_fallback_endpoints must not list proxmox_endpoint."
+  }
+}
+
+variable "proxmox_apply_endpoint" {
+  description = "URL of the Proxmox VE API this configuration's own Proxmox VE provider uses, where proxmox_endpoint does not answer now. Kubehenge's appliance sets it before each run to an endpoint that answers. Null uses proxmox_endpoint."
+  type        = string
+  default     = null
+}
+
 variable "proxmox_api_token" {
   description = "API token this configuration signs in with, as user@realm!name=secret. It creates users, roles, pools and VMs, so it needs administrator rights. Null signs in with a user's session instead, from PROXMOX_VE_AUTH_TICKET and PROXMOX_VE_CSRF_PREVENTION_TOKEN, as Kubehenge's appliance does; a session lasts two hours, so an apply has to finish within that."
   type        = string

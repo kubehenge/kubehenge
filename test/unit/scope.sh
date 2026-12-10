@@ -89,6 +89,10 @@ expect test/e2e/workload-cluster.sh rke2-etcd yes
 expect test/e2e/workload-cluster.sh rke2-machines yes
 expect pkg/provisioner/hooks.go rancher yes
 expect pkg/provisioner/placement.go two-nodes yes
+expect pkg/provisioner/addons.go two-nodes yes
+expect pkg/provisioner/snapshots.go two-nodes yes
+expect pkg/pve/failover.go two-nodes yes
+expect pkg/cli/pveproxy.go two-nodes yes
 expect pkg/provisioner/placement.go rancher no
 expect pkg/provisioner/hagroups.go two-nodes yes
 expect charts/kubehenge/files/kube-vip-credentials.sh control-plane-ha yes

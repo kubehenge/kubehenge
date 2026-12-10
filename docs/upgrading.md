@@ -371,6 +371,10 @@ A Proxmox VE cluster that runs two major versions at once is only a stopover.
 - **Move VMs from old to new only.** A VM started on a newer node gets a machine version an older node cannot run.
 - **HA rules wait.** Proxmox VE refuses them until every node runs 9. Kubehenge writes none meanwhile and sets the condition `HARulesPending` on the cluster, which the interface and `kubectl describe cluster` show.
 
+### A node whose API is down
+
+With several nodes, Kubehenge's calls, the Cluster API provider's included, move to another node's address while one node's API gives no connection, so an upgrade or a scale-up goes on. A node that stays down is left out of the placement as before.
+
 ### Patching Proxmox VE nodes
 
 Patch the nodes one at a time. A control plane needs a minute or two after its node is back before its etcd member has rejoined. Two members down at once stop a cluster.

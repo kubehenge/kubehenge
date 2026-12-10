@@ -19,6 +19,10 @@
 # KUBEHENGE_E2E_DOWN is a command that takes the second node out of the Proxmox VE cluster, the
 # first keeping quorum on its own, and KUBEHENGE_E2E_UP one that brings it back: a cluster is
 # deleted only with every node online, where node-local volumes of its may be left.
+# KUBEHENGE_E2E_API_DOWN is a command that leaves the first node's API not answering the guests and
+# the test, the second node's and the cluster's membership kept, KUBEHENGE_E2E_API_UP one that undoes
+# it, and KUBEHENGE_E2E_API_FALLBACK_URL the second node's API address, which the test reads Proxmox
+# VE at meanwhile. The management cluster was applied with that address as a fallback.
 set -eu
 
 : "${KUBECONFIG:?KUBECONFIG must point at the management cluster}"
@@ -26,6 +30,7 @@ set -eu
 : "${KUBEHENGE_E2E_BRIDGE:?}" "${KUBEHENGE_E2E_PREFIX:?}" "${KUBEHENGE_E2E_GATEWAY:?}" "${KUBEHENGE_E2E_DNS:?}"
 : "${KUBEHENGE_E2E_ADDRESSES:?}" "${KUBEHENGE_E2E_ENDPOINT:?}" "${KUBEHENGE_E2E_VERSION:?}"
 : "${KUBEHENGE_E2E_NODES:?}" "${KUBEHENGE_E2E_SHARED_STORAGE:?}" "${KUBEHENGE_E2E_DOWN:?}" "${KUBEHENGE_E2E_UP:?}"
+: "${KUBEHENGE_E2E_API_DOWN:?}" "${KUBEHENGE_E2E_API_UP:?}" "${KUBEHENGE_E2E_API_FALLBACK_URL:?}"
 
 # shellcheck source=common.sh
 . "$(dirname "$0")/common.sh"
@@ -49,7 +54,8 @@ trap cleanup EXIT
 curl_ca=
 [ -n "${KUBEHENGE_PROXMOX_CA:-}" ] && curl_ca="--cacert ${KUBEHENGE_PROXMOX_CA}"
 # shellcheck disable=SC2086 # curl_ca is empty or one option and its argument.
-pve_get() { curl -sS --fail ${curl_ca} -H "Authorization: PVEAPIToken=${KUBEHENGE_PROXMOX_TOKEN}" "${KUBEHENGE_PROXMOX_URL}/api2/json/$1"; }
+pve_url=${KUBEHENGE_PROXMOX_URL}
+pve_get() { curl -sS --fail ${curl_ca} -H "Authorization: PVEAPIToken=${KUBEHENGE_PROXMOX_TOKEN}" "${pve_url}/api2/json/$1"; }
 json_list() { printf '%s' "$1" | jq -R 'split(",")'; }
 workload() { KUBECONFIG="${work}/nodes" kubectl --request-timeout=20s "$@"; }
 
@@ -91,6 +97,13 @@ free_at_least() {
 nodes_ready() {
     # shellcheck disable=SC2310 # polled; no answer is no node ready.
     n=$(workload get nodes -o json | jq '[.items[] | select(any(.status.conditions[]; .type == "Ready" and .status == "True"))] | length') || return 1
+    [ "${n}" = "$1" ]
+}
+# nodes_initialised <count>: whether that many nodes are Ready with the provider ID and without the taint the cloud controller manager lifts.
+nodes_initialised() {
+    # shellcheck disable=SC2310 # polled; no answer is no node initialised.
+    n=$(workload get nodes -o json | jq '[.items[] | select(.spec.providerID != null and any(.status.conditions[]; .type == "Ready" and .status == "True")
+        and (any(.spec.taints[]?; .key == "node.cloudprovider.kubernetes.io/uninitialized") | not))] | length') || return 1
     [ "${n}" = "$1" ]
 }
 # allow <JSON list of nodes, or null>: keeps the cluster to the nodes, or lets it onto every node.
@@ -168,6 +181,66 @@ for deployment in $(kubectl -n "${ns}" get machinedeployments -l cluster.x-k8s.i
 done
 until_true 2400 "every machine on ${first}" all_on "${first}"
 until_true 600 "both nodes ready" nodes_ready 2
+
+step "with ${first}'s API not answering, the cluster grows by a worker with a volume"
+sh -c "${KUBEHENGE_E2E_API_DOWN}"
+pve_url=${KUBEHENGE_E2E_API_FALLBACK_URL}
+kubectl -n "${ns}" patch cluster/nodes --type=json -p '[{"op": "replace", "path": "/spec/topology/workers/machineDeployments/0/replicas", "value": 2}]'
+# A VM for the new machine (Cluster API's Proxmox VE provider), on the node the placer chose (the controller).
+until_true 2400 "every machine, the new worker too, on ${first}" all_on "${first}"
+# The cloud controller manager initialises the new node.
+until_true 600 "three nodes initialised" nodes_initialised 3
+# The CSI plugin makes and attaches a volume.
+workload apply -f - << 'EOF'
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: e2e-failover
+  namespace: default
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: e2e-failover
+  namespace: default
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    fsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: pause
+      # renovate: datasource=docker depName=registry.k8s.io/pause
+      image: registry.k8s.io/pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {memory: 64Mi}
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+      volumeMounts:
+        - name: data
+          mountPath: /data
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: e2e-failover
+EOF
+workload -n default wait --for=condition=Ready pod/e2e-failover --timeout=10m
+workload -n default delete pod/e2e-failover pvc/e2e-failover --wait --timeout=5m
+kubectl -n "${ns}" patch cluster/nodes --type=json -p '[{"op": "replace", "path": "/spec/topology/workers/machineDeployments/0/replicas", "value": 1}]'
+until_true 1200 "the extra worker gone" all_on "${first}"
+until_true 600 "both nodes ready" nodes_ready 2
+sh -c "${KUBEHENGE_E2E_API_UP}"
+pve_url=${KUBEHENGE_PROXMOX_URL}
 
 step "with ${second} down, the cluster let onto every node keeps to ${first} and grows there"
 sh -c "${KUBEHENGE_E2E_DOWN}"

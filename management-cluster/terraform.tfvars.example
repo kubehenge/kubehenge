@@ -3,6 +3,10 @@
 proxmox_endpoint = "https://pve.example.org:8006"
 proxmox_nodes    = ["pve"]
 
+# On a Proxmox VE cluster of several nodes, the other nodes' API addresses.
+# proxmox_fallback_endpoints = ["https://pve2.example.org:8006"]
+# proxmox_apply_endpoint     = "https://pve.example.org:8006" # OpenTofu's own address only
+
 image_datastore     = "local"
 vm_datastore        = "local-lvm"
 bootstrap_datastore = "local"

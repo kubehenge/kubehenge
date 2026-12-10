@@ -33,6 +33,11 @@ const (
 	csiProxyAddress = "127.0.0.1:8006"
 	// csiProxyCA is where the proxy reads the Proxmox VE CA.
 	csiProxyCA = "/etc/kubehenge/proxmox/ca.crt"
+	// pveRelayName names the relay's container, which beside the cloud controller manager gives it
+	// failover between the nodes' addresses.
+	pveRelayName = "kubehenge-pve-relay"
+	// pveRelayURL is the cloud controller manager's Proxmox VE address while the relay runs.
+	pveRelayURL = "http://" + csiProxyAddress + "/api2/json"
 	// csiProxyName names the proxy's container, and its Roles and RoleBindings in csiproxy.Namespace,
 	// for the copies' records, and in kube-system, for its events.
 	csiProxyName = "kubehenge-csi-proxy"
@@ -394,21 +399,52 @@ func csiProxyContainer(proxy *copyProxy) map[string]any {
 	fieldEnv := func(name, path string) map[string]any {
 		return map[string]any{"name": name, "valueFrom": map[string]any{"fieldRef": map[string]any{"fieldPath": path}}}
 	}
-	return map[string]any{
-		"name":          csiProxyName,
-		"image":         proxy.image,
-		"restartPolicy": string(corev1.ContainerRestartPolicyAlways),
-		"args": []any{
-			"csi-proxy", "--listen=" + csiProxyAddress, "--proxmox-url=" + proxy.endpoint.URL, "--proxmox-ca=" + csiProxyCA,
-			"--proxmox-insecure=" + strconv.FormatBool(proxy.endpoint.Insecure),
-			"--volume-owner=" + strconv.Itoa(proxy.owner), "--pool=" + proxy.pool, "--holders=" + proxy.holders,
-			"--copies=" + strconv.FormatBool(proxy.copies), "--find-copies=" + strconv.FormatBool(proxy.copied),
-		},
-		"env":          []any{fieldEnv("POD_NAME", "metadata.name"), fieldEnv("POD_NAMESPACE", "metadata.namespace")},
-		"resources":    map[string]any{requestsKey: map[string]any{cpuKey: cpu10m, memoryKey: "32Mi"}},
-		securityKey:    restrictedContainer(map[string]any{readOnlyRootKey: true}),
-		"volumeMounts": []any{map[string]any{"name": proxmoxCAVolume, "mountPath": csiProxyCA, "subPath": proxmoxCAKey, "readOnly": true}},
+	args := append([]any{"csi-proxy"}, proxy.connectionArgs()...)
+	args = append(args,
+		"--volume-owner="+strconv.Itoa(proxy.owner), "--pool="+proxy.pool, "--holders="+proxy.holders,
+		"--copies="+strconv.FormatBool(proxy.copies), "--find-copies="+strconv.FormatBool(proxy.copied))
+	return proxmoxSidecar(csiProxyName, proxy.image, args, []any{fieldEnv("POD_NAME", "metadata.name"), fieldEnv("POD_NAMESPACE", "metadata.namespace")})
+}
+
+// relayOn reports whether components that take one Proxmox VE address reach it through the relay:
+// when the API has fallback addresses and the controller knows its own image to run it from.
+func (p *copyProxy) relayOn() bool {
+	return len(p.endpoint.Fallbacks) > 0 && p.image != ""
+}
+
+// pveRelayContainer is the relay beside the cloud controller manager, as a native sidecar.
+func pveRelayContainer(proxy *copyProxy) map[string]any {
+	return proxmoxSidecar(pveRelayName, proxy.image, append([]any{"pve-proxy"}, proxy.connectionArgs()...), nil)
+}
+
+// connectionArgs are the arguments that have a sidecar listen on the proxy's address and reach the API.
+func (p *copyProxy) connectionArgs() []any {
+	args := []any{
+		"--listen=" + csiProxyAddress, "--proxmox-url=" + p.endpoint.URL, "--proxmox-ca=" + csiProxyCA,
+		"--proxmox-insecure=" + strconv.FormatBool(p.endpoint.Insecure),
 	}
+	if len(p.endpoint.Fallbacks) > 0 {
+		args = append(args, "--proxmox-fallback-urls="+strings.Join(p.endpoint.Fallbacks, ","))
+	}
+	return args
+}
+
+// proxmoxSidecar is a native sidecar that reaches Proxmox VE, which starts before the pod's own
+// containers and runs as long as they do.
+func proxmoxSidecar(name, image string, args, env []any) map[string]any {
+	c := map[string]any{
+		"name":          name,
+		"image":         image,
+		"restartPolicy": string(corev1.ContainerRestartPolicyAlways),
+		"args":          args,
+		"resources":     map[string]any{requestsKey: map[string]any{cpuKey: cpu10m, memoryKey: "32Mi"}},
+		securityKey:     restrictedContainer(map[string]any{readOnlyRootKey: true}),
+		"volumeMounts":  []any{map[string]any{"name": proxmoxCAVolume, "mountPath": csiProxyCA, "subPath": proxmoxCAKey, "readOnly": true}},
+	}
+	if env != nil {
+		c["env"] = env
+	}
+	return c
 }
 
 // storageResource is a storage as Proxmox VE's resource list shows it, once per node.

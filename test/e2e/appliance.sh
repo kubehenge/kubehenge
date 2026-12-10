@@ -435,6 +435,14 @@ body_is ".namespace == \"clusters\" and .namespaces == ${expected_namespaces}" "
 expect 200 "the release pins, as the interface's own account reads them" request "${work}/admin.jar" "${ui}/api/release-pins"
 body_is '.pins == []' "the release pins are not an empty list after the setup"
 
+# One node: no fallback addresses, so no relay.
+if pct exec "${ctid}" -- test -e /var/lib/kubehenge/proxmox-fallbacks.json; then
+    fail "the appliance saved fallback addresses on a Proxmox VE of one node"
+fi
+mapi GET /api/v1/pods
+jq -e '[.items[].spec | (.containers + (.initContainers // []))[] | select(.name == "kubehenge-pve-relay")] | length == 0' "${work}/body" > /dev/null ||
+    fail "a pod of the management cluster runs the Proxmox VE relay on a Proxmox VE of one node"
+
 step "an HA rule offered to a cluster creator without Sys.Audit on /, by its name and nodes alone"
 expect 200 "the HA rules for a user who may place no cluster" request "${work}/user.jar" "${ui}/api/proxmox/ha-rules"
 body_is '(.readable | not) and .rules == []' "a user who may place no cluster is offered the HA rules"

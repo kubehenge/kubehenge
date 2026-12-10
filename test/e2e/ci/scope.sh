@@ -174,7 +174,8 @@ need=
             if rancher_changed; then need="${need} rancher"; fi
             ;;
         pkg/provisioner/rancher*.go | pkg/provisioner/turtles*.go | pkg/provisioner/hooks.go | pkg/provisioner/upgradehold.go) need="${need} ${all} rancher" ;;
-        pkg/provisioner/placement.go | pkg/provisioner/ha*.go) need="${need} ${all} two-nodes" ;;
+        pkg/provisioner/placement.go | pkg/provisioner/ha*.go | pkg/provisioner/addons.go | pkg/provisioner/snapshots.go) need="${need} ${all} two-nodes" ;;
+        pkg/pve/failover.go | pkg/cli/pveproxy.go) need="${need} ${all} two-nodes" ;;
         # A release is a tag on a commit whose nightly run passed (release-build.yml), so a version bump runs no lane.
         charts/kubehenge/Chart.yaml) ;;
         charts/kubehenge/files/kube-vip-credentials.sh) need="${need} ${all} control-plane-ha" ;;

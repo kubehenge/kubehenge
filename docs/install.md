@@ -204,6 +204,8 @@ Each run writes the commands' output to a log of its own, `/var/log/kubehenge-in
 
 The appliance, the management cluster and every cluster reach the Proxmox VE API at one URL and check the certificate it serves. Without `--proxmox-url`, the installer reads the names and addresses in this node's API certificate (`/etc/pve/local/pveproxy-ssl.pem`, else `pve-ssl.pem`). It keeps an address only if it belongs to one of this cluster's nodes. It keeps a name only if every address it resolves to belongs to one. A wildcard name counts for this node's own name (`hostname -f`) where it covers it.
 
+On a Proxmox VE cluster of several nodes, the appliance also keeps the other nodes' addresses and applies them as fallbacks. Kubehenge's own calls, the management cluster's Cluster API provider, cloud controller manager and CSI plugin, and every workload cluster's cloud controller manager and CSI plugin then move to another node when one gives no connection. A relay in a sidecar beside each does that, on the loopback address of its pod. A Proxmox VE of one node has no relay.
+
 Where the certificate is valid for none of the cluster's names and addresses, the installer asks for a URL it is valid for. Without a terminal it stops, and `--proxmox-url` gives that URL.
 
 #### Choosing the address

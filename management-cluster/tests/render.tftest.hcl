@@ -580,6 +580,7 @@ run "controller_and_clusters_are_least_privilege" {
       clusters  = { storages = ["local-lvm", "ceph"], bridges = ["vmbr0", "vmbr1"], bridgePaths = ["/sdn/zones/localnetwork/vmbr0", "/sdn/zones/localnetwork/vmbr1"] }
       proxmox = {
         url          = "https://pve.example.org:8006"
+        fallbackUrls = []
         insecure     = false
         secret       = "kubehenge-proxmox"
         capmoxSecret = "proxmox-infrastructure-system/capmox-variables"
@@ -2768,5 +2769,93 @@ run "no_authority_rolls_nothing" {
       alltrue([for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers : p.name != "helm" || length(p.spec.patches) == 1])
     )
     error_message = "without any authority neither the operator nor the Add-on Provider for Helm gets an annotation"
+  }
+}
+
+run "one_node_has_no_relay" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers :
+      !strcontains(p.spec.patches[0].patch, "initContainers") &&
+      yamldecode(helm_release.cluster_api_providers.values[0]).secrets.capmox-variables.data.PROXMOX_URL == "https://pve.example.org:8006"
+      if p.name == "proxmox"
+    ])
+    error_message = "without fallback addresses capmox gets the endpoint and no relay"
+  }
+
+  assert {
+    condition     = length(yamldecode(helm_release.kubehenge.values[0]).proxmox.fallbackUrls) == 0
+    error_message = "the chart's fallback list must be empty without fallback addresses"
+  }
+}
+
+run "fallback_endpoints_put_the_relay_beside_capmox" {
+  command = plan
+
+  variables {
+    proxmox_fallback_endpoints = ["https://pve2.example.org:8006"]
+  }
+
+  assert {
+    condition = alltrue([
+      for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers :
+      anytrue([for op in yamldecode(p.spec.patches[0].patch) : op.path == "/spec/template/spec/initContainers" && op.value[0].restartPolicy == "Always" && op.value[0].args[0] == "pve-proxy" && contains(op.value[0].args, "--proxmox-fallback-urls=https://pve2.example.org:8006")]) &&
+      yamldecode(helm_release.cluster_api_providers.values[0]).secrets.capmox-variables.data.PROXMOX_URL == "http://127.0.0.1:8006"
+      if p.name == "proxmox"
+    ])
+    error_message = "capmox must name the relay on loopback, which runs as a native sidecar with the fallback addresses"
+  }
+
+  assert {
+    condition     = yamldecode(helm_release.kubehenge.values[0]).proxmox.fallbackUrls == ["https://pve2.example.org:8006"]
+    error_message = "the chart must get the fallback addresses"
+  }
+}
+
+run "fallback_endpoints_change_capmoxs_config_hash" {
+  command = plan
+
+  variables {
+    proxmox_fallback_endpoints = ["https://pve2.example.org:8006"]
+  }
+
+  assert {
+    condition     = local.config_hash["capmox-variables"] != nonsensitive(sha256(jsonencode([{ PROXMOX_URL = "https://pve.example.org:8006", PROXMOX_TOKEN = proxmox_user_token.cluster_api.id, ClusterTopology = "true" }, local.cluster_api_token_secret, var.proxmox_ca_certificate, var.proxmox_insecure, []])))
+    error_message = "a fallback address must roll capmox"
+  }
+}
+
+run "rejects_a_fallback_endpoint_that_is_not_https" {
+  command = plan
+
+  variables {
+    proxmox_fallback_endpoints = ["http://x"]
+  }
+
+  expect_failures = [var.proxmox_fallback_endpoints]
+}
+
+run "rejects_a_fallback_endpoint_equal_to_the_endpoint" {
+  command = plan
+
+  variables {
+    proxmox_fallback_endpoints = ["https://pve.example.org:8006"]
+  }
+
+  expect_failures = [var.proxmox_fallback_endpoints]
+}
+
+run "apply_endpoint_is_the_providers_alone" {
+  command = plan
+
+  variables {
+    proxmox_apply_endpoint = "https://pve2.example.org:8006"
+  }
+
+  assert {
+    condition     = yamldecode(helm_release.kubehenge.values[0]).proxmox.url == "https://pve.example.org:8006"
+    error_message = "the apply endpoint must reach the provider only, not the components"
   }
 }

@@ -39,7 +39,7 @@ locals {
     name      = "capmox-variables"
     namespace = local.capmox_namespace
     data = {
-      PROXMOX_URL     = var.proxmox_endpoint
+      PROXMOX_URL     = local.pve_relay ? "http://127.0.0.1:8006" : var.proxmox_endpoint
       PROXMOX_TOKEN   = proxmox_user_token.cluster_api.id
       ClusterTopology = "true"
     }
@@ -51,7 +51,7 @@ locals {
   # A hash of the token secret reveals nothing about it.
   config_hash = {
     (local.cluster_api_variables.name) = sha256(jsonencode(local.cluster_api_variables.data))
-    (local.capmox_variables.name)      = nonsensitive(sha256(jsonencode([local.capmox_variables.data, local.cluster_api_token_secret, var.proxmox_ca_certificate, var.proxmox_insecure])))
+    (local.capmox_variables.name)      = nonsensitive(sha256(jsonencode([local.capmox_variables.data, local.cluster_api_token_secret, var.proxmox_ca_certificate, var.proxmox_insecure, var.proxmox_fallback_endpoints])))
   }
   config_hash_patch = { for name, hash in local.config_hash : name => {
     target = { kind = "Deployment" }
@@ -62,12 +62,37 @@ locals {
 
   # Upstream defaults to skipping certificate verification; this turns it on against the given CA,
   # unless proxmox_insecure says otherwise.
-  capmox_verify_tls = [
+  #
+  # With fallback addresses, Kubehenge's relay runs beside capmox and passes its calls on, moving to
+  # another node's address when one is down. capmox takes only one address, and it names the relay.
+  capmox_verify_tls = concat([
     { op = "add", path = "/spec/template/spec/containers/0/args/-", value = "--proxmox-insecure=${var.proxmox_insecure}" },
     { op = "add", path = "/spec/template/spec/containers/0/args/-", value = "--proxmox-root-cert-file=/etc/proxmox-ca/ca.crt" },
     { op = "add", path = "/spec/template/spec/containers/0/volumeMounts/-", value = { name = "proxmox-ca", mountPath = "/etc/proxmox-ca", readOnly = true } },
     { op = "add", path = "/spec/template/spec/volumes/-", value = { name = "proxmox-ca", secret = { secretName = "proxmox-ca" } } },
-  ]
+    ], local.pve_relay ? [
+    { op = "add", path = "/spec/template/spec/initContainers", value = [local.pve_relay_container] },
+  ] : [])
+
+  # The relay is a native sidecar, which starts before the pod's own containers and runs as long as
+  # they do. It reads the Proxmox VE CA from the volume the pod mounts it from, and holds no token.
+  pve_relay = length(var.proxmox_fallback_endpoints) > 0
+  pve_relay_container = {
+    name          = "kubehenge-pve-relay"
+    image         = local.controller_image
+    restartPolicy = "Always"
+    args = [
+      "pve-proxy",
+      "--listen=127.0.0.1:8006",
+      "--proxmox-url=${var.proxmox_endpoint}",
+      "--proxmox-ca=/etc/proxmox-ca/ca.crt",
+      "--proxmox-insecure=${var.proxmox_insecure}",
+      "--proxmox-fallback-urls=${join(",", var.proxmox_fallback_endpoints)}",
+    ]
+    resources       = { requests = { cpu = "10m", memory = "32Mi" } }
+    securityContext = { allowPrivilegeEscalation = false, readOnlyRootFilesystem = true, capabilities = { drop = ["ALL"] } }
+    volumeMounts    = [{ name = "proxmox-ca", mountPath = "/etc/proxmox-ca", readOnly = true }]
+  }
 
   # A distribution's providers run only while a cluster uses it: Kubehenge's controller scales their
   # Deployments between none and one. The operator applies the manifests again whenever it looks at
@@ -510,6 +535,7 @@ resource "helm_release" "kubehenge" {
       }
       proxmox = {
         url          = var.proxmox_endpoint
+        fallbackUrls = var.proxmox_fallback_endpoints
         insecure     = var.proxmox_insecure
         secret       = local.controller_secret.name
         capmoxSecret = "${local.capmox_variables.namespace}/${local.capmox_variables.name}"

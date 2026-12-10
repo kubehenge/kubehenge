@@ -200,6 +200,10 @@ The task log shows what each Kubehenge account did. In an appliance's management
 
 ## Common problems
 
+### Calls to Proxmox VE fail while one node is down
+
+On a Proxmox VE of several nodes, a pod's `kubehenge-pve-relay` container logs each call it could not pass on, with the address it tried. The relay answers `502` when no address answers. Check the `proxmox-fallbacks.json` file in the appliance's directory, which lists the other nodes' addresses, and that the certificate authority covers each address. The relay is absent on a Proxmox VE of one node.
+
 ### Installation fails
 
 `install.sh` stops at the first problem and says what it was. Until the interface has reached the Proxmox VE API, it then removes the container it created ("removing container … after the failure"). Running it again starts clean.

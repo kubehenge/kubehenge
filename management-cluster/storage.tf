@@ -189,7 +189,7 @@ resource "helm_release" "storage" {
     value = base64encode(yamlencode({
       features = { provider = "capmox", controllerVMID = proxmox_virtual_environment_vm.backups.vm_id }
       clusters = [{
-        url          = "${trimsuffix(var.proxmox_endpoint, "/")}/api2/json"
+        url          = local.pve_relay ? "http://127.0.0.1:8006/api2/json" : "${trimsuffix(var.proxmox_endpoint, "/")}/api2/json"
         insecure     = var.proxmox_insecure
         token_id     = proxmox_user_token.management_csi.id
         token_secret = reverse(split("=", proxmox_user_token.management_csi.value))[0]
@@ -244,7 +244,9 @@ resource "helm_release" "proxmox_csi" {
       reclaimPolicy = "Retain"
       fstype        = "ext4"
     }]
-  }))]
+    }, local.pve_relay ? {
+    initContainers = [local.pve_relay_container]
+  } : {}))]
 
   depends_on = [helm_release.storage]
 }

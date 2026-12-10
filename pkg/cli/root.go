@@ -53,7 +53,7 @@ Start here: run "kubehenge install" as root on a Proxmox VE node to install the 
 	root.AddGroup(&cobra.Group{ID: startGroup, Title: "Start here:"}, &cobra.Group{ID: manageGroup, Title: "Look after Kubehenge:"})
 	root.AddCommand(newTemplateCommand(&conn), newControllerCommand(&conn), newServeCommand(&conn),
 		newUpdateCommand(), newReleaseCommand(), newWaitCommand(), newManifestsCommand(), newEtcdSnapshotCommand(),
-		newApplianceCommand(), newTokenCommand(), newDiagnoseCommand(), newTokenJobCommand(&conn), newCSIProxyCommand(&conn), newBackupStoreCommand(), newClusterCommand(), newLoginCommand(), newLogoutCommand(), newChartsCommand(), newInstallCommand())
+		newApplianceCommand(), newTokenCommand(), newDiagnoseCommand(), newTokenJobCommand(&conn), newCSIProxyCommand(&conn), newPVEProxyCommand(&conn), newBackupStoreCommand(), newClusterCommand(), newLoginCommand(), newLogoutCommand(), newChartsCommand(), newInstallCommand())
 	hideInternalCommands(root)
 	groupCommands(root)
 	root.AddCommand(newVersionCommand())

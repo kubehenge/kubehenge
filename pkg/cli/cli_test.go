@@ -449,7 +449,7 @@ func TestCommandsSayWhatArgumentsTheyTake(t *testing.T) {
 func TestOnlyTheProxmoxCommandsTakeItsFlags(t *testing.T) {
 	t.Parallel()
 	root := NewRoot()
-	for _, path := range [][]string{{"template", "create"}, {"template", "refresh"}, {"controller"}, {"serve"}, {"csi-proxy"}, {"token-job"}} {
+	for _, path := range [][]string{{"template", "create"}, {"template", "refresh"}, {"controller"}, {"serve"}, {"csi-proxy"}, {"pve-proxy"}, {"token-job"}} {
 		cmd, _, err := root.Find(path)
 		if err != nil || cmd.Flag("proxmox-url") == nil {
 			t.Errorf("%q has no --proxmox-url: %v", path, err)
