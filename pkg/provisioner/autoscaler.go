@@ -32,7 +32,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 )
 
@@ -228,11 +230,15 @@ func (a *AutoscalerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&clusterv1.MachineDeployment{}, handler.EnqueueRequestsFromMapFunc(clusterOfLabelled(clusterv1.ClusterNameLabel, "")), builder.WithPredicates(changed)).
 		Watches(&appsv1.Deployment{}, handler.EnqueueRequestsFromMapFunc(clusterOfLabelled(ClusterNameLabel, ClusterNamespaceLabel)),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(a.policyGone), builder.WithPredicates(a.policyDeleted())).
 		Named("cluster-autoscaler").
 		WithOptions(controller.Options{MaxConcurrentReconciles: concurrentReconciles}).
 		Complete(a)
 	if err != nil {
 		return fmt.Errorf("setting up the cluster autoscalers: %w", err)
+	}
+	if err = mgr.Add(manager.RunnableFunc(a.ensurePolicy)); err != nil {
+		return fmt.Errorf("making the admission policy's ConfigMap at the start: %w", err)
 	}
 	return nil
 }
@@ -309,6 +315,49 @@ func (a *AutoscalerReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		}
 	}
 	return ctrl.Result{RequeueAfter: next}, nil
+}
+
+// ensurePolicy makes the admission policy's ConfigMap empty when it is missing. The policy refuses
+// every change to machines while its parameter is gone, so it is never left to the first autoscaler.
+func (a *AutoscalerReconciler) ensurePolicy(ctx context.Context) error {
+	cm := &corev1.ConfigMap{Namespace: a.Namespace, Name: AutoscalerPolicy}
+	if err := a.Client.Create(ctx, cm); err != nil && !apierrors.IsAlreadyExists(err) {
+		return fmt.Errorf("making the admission policy's ConfigMap: %w", err)
+	}
+	return nil
+}
+
+// policyDeleted passes the deletion of the admission policy's ConfigMap and nothing else.
+func (a *AutoscalerReconciler) policyDeleted() predicate.Funcs {
+	return predicate.Funcs{
+		CreateFunc:  func(event.CreateEvent) bool { return false },
+		UpdateFunc:  func(event.UpdateEvent) bool { return false },
+		GenericFunc: func(event.GenericEvent) bool { return false },
+		DeleteFunc: func(e event.DeleteEvent) bool {
+			return e.Object.GetNamespace() == a.Namespace && e.Object.GetName() == AutoscalerPolicy
+		},
+	}
+}
+
+// policyGone makes the ConfigMap again, empty, and has every cluster with an autoscaled pool write
+// its entry back.
+func (a *AutoscalerReconciler) policyGone(ctx context.Context, _ client.Object) []ctrl.Request {
+	log := ctrl.LoggerFrom(ctx)
+	if err := a.ensurePolicy(ctx); err != nil {
+		log.Error(err, "the admission policy's ConfigMap is gone")
+	}
+	clusters := &clusterv1.ClusterList{}
+	if err := a.Client.List(ctx, clusters); err != nil {
+		log.Error(err, "listing the clusters to write the admission policy's entries again")
+		return nil
+	}
+	var requests []ctrl.Request
+	for i := range clusters.Items {
+		if c := &clusters.Items[i]; Owns(c, a.ClassNamespace) && autoscaled(c) && c.DeletionTimestamp.IsZero() {
+			requests = append(requests, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(c)})
+		}
+	}
+	return requests
 }
 
 func (a *AutoscalerReconciler) clock() time.Time {

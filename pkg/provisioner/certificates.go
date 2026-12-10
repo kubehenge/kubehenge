@@ -48,6 +48,11 @@ const (
 	// certificatesAnnotation marks a cluster whose workload cluster may hold the issuer and the
 	// default certificate, until the controller has taken them out again.
 	certificatesAnnotation = "kubehenge.dev/certificates"
+	// ingressCAMadeAnnotation on a Cluster records that its CA was made, so that a Secret that went
+	// or no longer parses is held for and never made again.
+	ingressCAMadeAnnotation = "kubehenge.dev/ingress-ca-made"
+	// IngressCAGoneCondition on a Cluster is true while its CA Secret is gone or unreadable.
+	IngressCAGoneCondition = "IngressCAGone"
 	// issuerIdentityAnnotation on the workload cluster's issuer tells which CA or ACME server it
 	// stands for, and reissueAnnotation that the certificates of the one before are still to be
 	// issued again.
@@ -495,7 +500,7 @@ func (r *Reconciler) certificateInputs(ctx context.Context, cluster *clusterv1.C
 	var in certificateInputs
 	var err error
 	if c.on() && c.issuer() == IssuerCA {
-		if in.ca, err = r.ingressCA(ctx, cluster, c.Domain); err != nil {
+		if in.ca, err = r.ingressCA(ctx, cluster, c.Domain); err != nil || in.ca == nil {
 			return in, false, err
 		}
 	}
@@ -658,17 +663,24 @@ func (r *Reconciler) unmarkCertificates(ctx context.Context, cluster *clusterv1.
 
 // ingressCA is the cluster's CA for domain, made the first time the cluster needs it and again
 // when its domain changes. It is owned by the Cluster, so it stays while the add-on is switched off
-// and on, and goes with the cluster.
+// and on, and goes with the cluster. Once made, a Secret that is gone or unreadable holds the
+// cluster instead and none is returned: a new CA would break whoever trusts the old.
 func (r *Reconciler) ingressCA(ctx context.Context, cluster *clusterv1.Cluster, domain string) (*corev1.Secret, error) {
 	s := &corev1.Secret{}
 	err := r.Client.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: IngressCAName(cluster.Name)}, s)
 	if err != nil && !apierrors.IsNotFound(err) {
 		return nil, fmt.Errorf("reading the cluster's CA: %w", err)
 	}
-	if err == nil && s.Annotations[IngressCADomainAnnotation] == domain {
-		if _, invalid := tls.X509KeyPair(s.Data[corev1.TLSCertKey], s.Data[corev1.TLSPrivateKeyKey]); invalid == nil {
-			return s, nil
-		}
+	readable := false
+	if err == nil {
+		_, invalid := tls.X509KeyPair(s.Data[corev1.TLSCertKey], s.Data[corev1.TLSPrivateKeyKey])
+		readable = invalid == nil
+	}
+	switch {
+	case readable && s.Annotations[IngressCADomainAnnotation] == domain:
+		return s, r.settleIngressCA(ctx, cluster)
+	case !readable && cluster.Annotations[ingressCAMadeAnnotation] != "":
+		return nil, r.holdIngressCA(ctx, cluster)
 	}
 	certPEM, keyPEM, err := newIngressCA(cluster.Name, domain, time.Now())
 	if err != nil {
@@ -687,7 +699,43 @@ func (r *Reconciler) ingressCA(ctx context.Context, cluster *clusterv1.Cluster, 
 		return nil, err
 	}
 	ctrl.LoggerFrom(ctx).Info("made the cluster's CA", "domain", domain)
-	return s, nil
+	return s, r.settleIngressCA(ctx, cluster)
+}
+
+// settleIngressCA records on the Cluster, by a patch of its metadata alone, that its CA was made,
+// and takes off the condition that it is gone.
+func (r *Reconciler) settleIngressCA(ctx context.Context, cluster *clusterv1.Cluster) error {
+	if cluster.Annotations[ingressCAMadeAnnotation] == "" {
+		// The patch reads the stored Cluster back into its object, which the caller's must not become.
+		marked := cluster.DeepCopy()
+		if marked.Annotations == nil {
+			marked.Annotations = map[string]string{}
+		}
+		marked.Annotations[ingressCAMadeAnnotation] = strconv.FormatBool(true)
+		if err := r.Client.Patch(ctx, marked, client.MergeFrom(cluster)); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("recording that the cluster's CA was made: %w", err)
+		}
+		if cluster.Annotations == nil {
+			cluster.Annotations = map[string]string{}
+		}
+		cluster.Annotations[ingressCAMadeAnnotation] = strconv.FormatBool(true)
+	}
+	_, err := keepCondition(ctx, r.Client, r.Reader, cluster, IngressCAGoneCondition, nil)
+	return err
+}
+
+// holdIngressCA sets the condition for a CA Secret that is gone, with a Warning event when it is
+// new. The next reconcile that finds the Secret clears it.
+func (r *Reconciler) holdIngressCA(ctx context.Context, cluster *clusterv1.Cluster) error {
+	cond := &metav1.Condition{
+		Status: metav1.ConditionTrue, Reason: "SecretGone",
+		Message: fmt.Sprintf("Secret %s with the cluster's CA is gone or unreadable. Restore it. A new CA would break whoever trusts the old one", IngressCAName(cluster.Name)),
+	}
+	wrote, err := keepCondition(ctx, r.Client, r.Reader, cluster, IngressCAGoneCondition, cond)
+	if wrote && r.Events != nil {
+		r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, IngressCAGoneCondition, "KeepCA", "%s", clip(cond.Message, eventNoteMax))
+	}
+	return err
 }
 
 // newIngressCA makes a CA that signs names in domain and nothing else: no other name and no
