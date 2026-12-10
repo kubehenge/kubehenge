@@ -456,6 +456,9 @@ func (r *TemplateRefresh) build(ctx context.Context, line *templates.Template) (
 	now := r.Now()
 	retry := r.Retry
 	retry.Log = r.logf
+	if _, err := r.Pool.RemoveLeftovers(ctx, line, leftoverAge, now); err != nil {
+		return madeBuild{}, fmt.Errorf("removing what earlier builds of %s left: %w", line.LineName, err)
+	}
 	if !line.Refreshed() {
 		r.logf("making %s", line.Name)
 		vmid, err := retry.Do(ctx, line.Name, func(ctx context.Context) (int, error) { return r.Pool.Create(ctx, line) })
@@ -464,9 +467,6 @@ func (r *TemplateRefresh) build(ctx context.Context, line *templates.Template) (
 		}
 		r.logf("template %s is VM %d", line.Name, vmid)
 		return madeBuild{line: line, vmid: vmid}, nil
-	}
-	if _, err := r.Pool.RemoveLeftovers(ctx, line, leftoverAge, now); err != nil {
-		return madeBuild{}, fmt.Errorf("removing what earlier builds of %s left: %w", line.LineName, err)
 	}
 	build, err := line.Build(now)
 	if err != nil {

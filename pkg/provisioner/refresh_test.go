@@ -295,6 +295,9 @@ func TestTemplateRefreshCollectsTalosTemplatesByMinor(t *testing.T) {
 	if !slices.Equal(pool.built, []string{"kubehenge-talos-v1.14.1"}) {
 		t.Errorf("built %v", pool.built)
 	}
+	if !slices.Equal(pool.leftover, []string{"kubehenge-talos-v1.14.1"}) {
+		t.Errorf("cleared the leftovers of %v, want the Talos line's before its build", pool.leftover)
+	}
 	slices.Sort(pool.deleted)
 	if want := []string{"kubehenge-talos-v1.13.9", "kubehenge-talos-v1.14.0"}; !slices.Equal(pool.deleted, want) {
 		t.Errorf("deleted %v, want %v", pool.deleted, want)

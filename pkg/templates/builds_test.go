@@ -180,6 +180,32 @@ func TestRemoveLeftoversLeavesABuildUnderWay(t *testing.T) {
 	}
 }
 
+// A Talos template has one name for every build, so a run that died leaves an unfinished VM
+// that checkNotInProgress would refuse for good.
+func TestRemoveLeftoversClearsAnUnfinishedTalosTemplate(t *testing.T) {
+	t.Parallel()
+	line, err := Plan(&Request{Distribution: Talos, TalosVersion: "v1.14.4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 18, 6, 0, 0, 0, time.UTC)
+	vm := func(vmid int, made time.Duration) map[string]any {
+		v := template(vmid, line.Name, "kubehenge;kubehenge-building", testPool)
+		v["template"] = 0
+		v["meta"] = fmt.Sprintf("ctime=%d", now.Add(-made).Unix())
+		return v
+	}
+	stale, underWay := vm(101, 5*time.Hour), vm(102, time.Hour)
+	configs := configsOf(stale, underWay)
+	configs[101]["meta"], configs[102]["meta"] = stale["meta"], underWay["meta"]
+	f := &fakeCluster{t: t, views: [][]map[string]any{{stale, underWay}}, configs: configs}
+	b := &Builder{Client: f.client(), Pool: testPool}
+	removed, err := b.RemoveLeftovers(t.Context(), &line, 3*time.Hour, now)
+	if err != nil || !slices.Equal(removed, []int{101}) || !slices.Equal(f.deletedVMs(), []int{101}) {
+		t.Errorf("removed %v (deleted %v), %v; want the stale VM 101 alone", removed, f.deletedVMs(), err)
+	}
+}
+
 // Proxmox VE refuses tags on a new VM to a builder whose rights come from the template pool alone,
 // so the VM is created in the pool without them and tagged as a build under way once it is there.
 func TestANewVMIsTaggedOnceInThePool(t *testing.T) {
