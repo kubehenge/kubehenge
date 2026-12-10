@@ -208,7 +208,7 @@ export function FleetFaults(): JSX.Element | null {
           severity: "error",
           title: "Management cluster not answering",
           detail: h.error,
-          remedy: "Check that its VMs run in Proxmox VE.",
+          remedy: "Start its VMs in Proxmox VE. If they cannot come back, restore or recreate it under Backups.",
         },
       ];
   if (found.length === 0) {
