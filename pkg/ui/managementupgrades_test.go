@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -424,6 +425,38 @@ func TestSwitchOffLeavesNoLiveToken(t *testing.T) {
 	expect(t, rec, http.StatusBadGateway)
 	if !strings.Contains(rec.Body.String(), "is left") || a.UnattendedOn() != nil || len(h.accounts.revokedTokens) != 1 {
 		t.Fatalf("answer %s, kept %+v, revoked %v", rec.Body, a.UnattendedOn(), h.accounts.revokedTokens)
+	}
+}
+
+// A grant that fails for another reason than a missing user leaves the user and its token as they
+// are. A user that is gone is made anew.
+func TestAFailedGrantKeepsTheUpgraderUser(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	if err := a.KeepUnattended(appliance.Unattended{Token: upgraderUser + "!apply=old", By: "admin@pve", Narrow: true}); err != nil {
+		t.Fatal(err)
+	}
+	h.accounts.users = map[string]string{upgraderUser: upgraderUser + "!apply=old"}
+	dev := &pve.Ticket{Username: "dev@pve", Ticket: "PVE:dev@pve:1", CSRF: "csrf", Issued: time.Now()}
+	if err := h.server.switchOnUpgrades(t.Context(), dev, ""); !errors.Is(err, pve.ErrForbidden) {
+		t.Fatalf("err = %v, want ErrForbidden", err)
+	}
+	if got := h.accounts.users[upgraderUser]; got != upgraderUser+"!apply=old" {
+		t.Fatalf("the user's token = %q", got)
+	}
+	if token, err := a.UnattendedToken(); err != nil || token != upgraderUser+"!apply=old" {
+		t.Fatalf("kept token %q, %v", token, err)
+	}
+
+	h.accounts.users = nil
+	admin := &pve.Ticket{Username: "admin@pve", Ticket: "PVE:admin@pve:1", CSRF: "csrf", Issued: time.Now()}
+	if err := h.server.switchOnUpgrades(t.Context(), admin, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.accounts.users[upgraderUser]; got != upgraderUser+"!apply=5ec2e7" {
+		t.Fatalf("the user's token = %q", got)
 	}
 }
 

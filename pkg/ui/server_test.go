@@ -141,7 +141,7 @@ func (f *fakeAccounts) GrantUpgrader(_ context.Context, t *pve.Ticket, u *pve.Up
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.users[u.User] == "" {
-		return fmt.Errorf("no such user %s", u.User)
+		return &pve.APIError{Method: "PUT", Path: "/access/users/" + u.User, Status: "no such user ('" + u.User + "')"}
 	}
 	if t.Token == "" && !f.effective(t.Username, "/").Has("Permissions.Modify", "User.Modify") {
 		return pve.ErrForbidden
