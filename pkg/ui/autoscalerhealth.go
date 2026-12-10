@@ -6,7 +6,6 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -34,8 +33,8 @@ func (m *managementRead) hasAutoscaledPool() bool {
 func autoscalerDown(ctx context.Context, kube client.Reader, c *clusterv1.Cluster, wl *workloadRead, now time.Time) string {
 	read := autoscalerInManagement
 	if placedInside(c) {
-		read = func(_ context.Context, _ client.Reader, c *clusterv1.Cluster, wl *workloadRead) ([]corev1.Pod, time.Time, bool) {
-			return autoscalerInside(c, wl)
+		read = func(_ context.Context, _ client.Reader, _ *clusterv1.Cluster, wl *workloadRead) ([]corev1.Pod, time.Time, bool) {
+			return autoscalerInside(wl)
 		}
 	}
 	pods, since, down := read(ctx, kube, c, wl)
@@ -52,12 +51,12 @@ func autoscalerDown(ctx context.Context, kube client.Reader, c *clusterv1.Cluste
 
 // autoscalerInside reads the autoscaler that runs in the cluster from the pods already read. It
 // reads nothing new when those could not be read in full.
-func autoscalerInside(c *clusterv1.Cluster, wl *workloadRead) ([]corev1.Pod, time.Time, bool) {
+func autoscalerInside(wl *workloadRead) ([]corev1.Pod, time.Time, bool) {
 	if wl.skipped != "" || wl.connectErr != nil || wl.podsErr != nil || wl.podsTruncated {
 		return nil, time.Time{}, false
 	}
 	var pods []corev1.Pod
-	since := c.CreationTimestamp.Time
+	var since time.Time
 	for i := range wl.pods {
 		if p := &wl.pods[i]; provisioner.WorkloadAutoscalerPod(p) {
 			if podReady(p) {
@@ -67,7 +66,7 @@ func autoscalerInside(c *clusterv1.Cluster, wl *workloadRead) ([]corev1.Pod, tim
 			since = p.CreationTimestamp.Time
 		}
 	}
-	return pods, since, true
+	return pods, since, len(pods) > 0
 }
 
 // autoscalerInManagement reads the autoscaler's Deployment, and its pods while it has none available.
@@ -76,10 +75,9 @@ func autoscalerInManagement(ctx context.Context, kube client.Reader, c *clusterv
 	ns := provisioner.DefaultAutoscalerNamespace
 	var d appsv1.Deployment
 	err := kube.Get(ctx, client.ObjectKey{Namespace: ns, Name: provisioner.AutoscalerName(key)}, &d)
-	switch {
-	case apierrors.IsNotFound(err):
-		return nil, c.CreationTimestamp.Time, true
-	case err != nil || d.Status.AvailableReplicas > 0:
+	// A missing Deployment is not placed yet, or sits in a namespace the chart renamed, so it says
+	// nothing.
+	if err != nil || d.Status.AvailableReplicas > 0 {
 		return nil, time.Time{}, false
 	}
 	since := d.CreationTimestamp.Time
