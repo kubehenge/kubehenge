@@ -1418,7 +1418,7 @@ func TestMissingKubeadmTemplate(t *testing.T) {
 		},
 		{"the class only", "", "", class(map[string]string{versions: `{"almalinux-10":["v1.37.1"]}`})},
 	} {
-		if got := missingTemplate(c.class, "kubeadm", c.version, templates.DefaultNodeOS); (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
+		if got := provisioner.MissingTemplate(c.class, "kubeadm", c.version, templates.DefaultNodeOS); (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
 			t.Errorf("%s: missingTemplate = %q, want %q", c.name, got, c.want)
 		}
 	}

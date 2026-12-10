@@ -163,7 +163,7 @@ func nodeOSChoices(c *clusterv1.ClusterClass, dist string) []nodeOSChoice {
 		}
 		choice := nodeOSChoice{NodeOSInfo: info}
 		if info.Unreleased == "" {
-			choice.NoTemplate = missingTemplate(c, dist, "", info.NodeOS)
+			choice.NoTemplate = provisioner.MissingTemplate(c, dist, "", info.NodeOS)
 		}
 		out = append(out, choice)
 	}
@@ -205,7 +205,7 @@ func (s *Server) classes(w http.ResponseWriter, r *http.Request, u user) {
 func (s *Server) classView(ctx context.Context, c *clusterv1.ClusterClass, dist string) classView {
 	v := classView{
 		Name: c.Name, Distribution: dist, Variables: []classVariable{}, Versions: &regexpDescription{Pattern: provisioner.VersionFormats[templates.Distribution(dist)].String()},
-		NoTemplate: missingTemplate(c, dist, "", templates.DefaultNodeOS), NodeOSes: nodeOSChoices(c, dist),
+		NoTemplate: provisioner.MissingTemplate(c, dist, "", templates.DefaultNodeOS), NodeOSes: nodeOSChoices(c, dist),
 		ControlPlaneTimeouts: classControlPlaneTimeouts(c), WorkerTimeouts: classWorkerTimeouts(c),
 	}
 	for i := range c.Spec.Variables {
@@ -1231,7 +1231,7 @@ func (s *Server) createClass(w http.ResponseWriter, r *http.Request, u user, req
 			return nil, false
 		}
 	}
-	if missing := missingTemplate(class, dist, version, nodeOS); missing != "" {
+	if missing := provisioner.MissingTemplate(class, dist, version, nodeOS); missing != "" {
 		writeError(w, http.StatusConflict, missing)
 		return nil, false
 	}
@@ -1816,7 +1816,7 @@ func (s *Server) allowNodeOS(w http.ResponseWriter, r *http.Request, u user, c *
 		s.kubeError(w, r, err)
 		return false
 	}
-	if missing := missingTemplate(class, dist, c.Spec.Topology.Version, nodeOS); missing != "" {
+	if missing := provisioner.MissingTemplate(class, dist, c.Spec.Topology.Version, nodeOS); missing != "" {
 		writeError(w, http.StatusConflict, missing)
 		return false
 	}

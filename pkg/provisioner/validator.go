@@ -117,7 +117,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	reads := v.Hooks.reads()
 	errs = append(errs, v.validateNodeNIC(pveCtx, old, c)...)
 	errs = append(errs, v.validateFirewall(pveCtx, old, c)...)
-	errs = append(errs, v.validateNodeOS(pveCtx, reads, old, c)...)
+	errs = append(errs, v.validateNodeOSTemplatesAndFits(pveCtx, reads, old, c, class)...)
 	errs = append(errs, v.validateNUMA(pveCtx, reads, old, c, class)...)
 	warnings := v.Hooks.memoryShort(pveCtx, reads, old, c, class)
 	errs = append(errs, v.validateSettings(pveCtx, reads, old, c, class)...)

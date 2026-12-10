@@ -332,7 +332,7 @@ func TestOnlineNodesReportTheMemoryProxmoxVEHasFree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Node{{Name: "pve1", CPULevel: 3, FreeMiB: 28 * 1024, MemoryKnown: true}, {Name: "pve2", CPULevel: 3}}
+	want := []Node{{Name: "pve1", CPULevel: 3, FreeMiB: 28 * 1024, MemoryKnown: true, TotalBytes: 128 * gib}, {Name: "pve2", CPULevel: 3}}
 	if !reflect.DeepEqual(online, want) {
 		t.Errorf("online = %+v, want %+v", online, want)
 	}

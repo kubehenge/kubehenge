@@ -213,7 +213,7 @@ func (s *Server) templates(ctx context.Context, t *pve.Ticket) ([]templateView, 
 		}
 		v := templateView{VMID: m.VMID, Node: m.Node, Name: m.Name, Tags: templates.ParseTags(m.Tags), Line: m.Name}
 		if o, ok := templates.NodeOSOf(v.Tags); ok {
-			v.NodeOS = nodeOSTitle(o)
+			v.NodeOS = provisioner.NodeOSTitle(o)
 		} else if !slices.ContainsFunc(v.Tags, func(tag string) bool { return strings.HasPrefix(tag, "talos-") }) {
 			v.Unused = true
 		}

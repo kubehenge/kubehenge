@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -175,62 +174,6 @@ func (s *Server) publishedVersions(ctx context.Context, distribution string) ver
 	return view
 }
 
-// missingTemplate says why no cluster of the class on the node OS, or none of that version ("" for
-// any), can be built yet: its machines are cloned from a template the controller did not find in
-// the template pool, and would wait for ever. Until the controller has looked, it says nothing.
-func missingTemplate(class *clusterv1.ClusterClass, distribution, version string, nodeOS templates.NodeOS) string {
-	const buildsIt = ". An administrator builds it in Administration"
-	title := nodeOSTitle(nodeOS)
-	switch distribution {
-	case string(templates.Kubeadm):
-		raw, ok := class.Annotations[provisioner.KubeadmVersionsAnnotation]
-		if !ok {
-			return ""
-		}
-		recorded, err := provisioner.ParseKubeadmVersions(raw)
-		if err != nil {
-			return ""
-		}
-		versions := recorded[nodeOS.String()]
-		switch {
-		case len(versions) == 0:
-			return "no kubeadm VM template on " + title + " yet" + buildsIt
-		case version != "" && !slices.Contains(versions, version):
-			return "no kubeadm " + version + " VM template on " + title + " yet" + buildsIt
-		}
-	case string(templates.RKE2), string(templates.K3s):
-		recorded, ok := class.Annotations[provisioner.NodeOSTemplatesAnnotation]
-		if ok && !slices.Contains(strings.Split(recorded, ","), nodeOS.String()) {
-			return "no " + distributionTitle(distribution) + " VM template on " + title + " yet" + buildsIt
-		}
-	case string(templates.Talos):
-		recorded, ok := class.Annotations[provisioner.TalosTemplatesAnnotation]
-		switch {
-		case !ok:
-		case recorded == "":
-			return "no Talos VM template yet" + buildsIt
-		case version != "" && !slices.Contains(strings.Split(recorded, ","), version):
-			return "no Talos " + version + " VM template yet" + buildsIt
-		}
-	}
-	return ""
-}
-
-// nodeOSTitle is a node OS as people read it, such as AlmaLinux 10 or AlmaLinux 10 FIPS.
-func nodeOSTitle(o templates.NodeOS) string {
-	if f, r, err := templates.ReleaseOf(o); err == nil {
-		if o.FIPS {
-			return f.Title() + " " + r.Name + " FIPS"
-		}
-		return f.Title() + " " + r.Name
-	}
-	return o.String()
-}
-
-func distributionTitle(d string) string {
-	return templates.Distribution(d).Title()
-}
-
 // kubeadmVersions are the versions a kubeadm cluster on the node OS can run: those a template of it
 // has been built for in the template pool, as the controller records them on the kubeadm class.
 // Cluster API clones with its own token, so they are offered whatever the user may see in
@@ -256,7 +199,7 @@ func (s *Server) kubeadmVersions(ctx context.Context, nodeOS templates.NodeOS) v
 	}
 	view := versionsView{Versions: templates.NewestOfEachMinor(recorded[nodeOS.String()])}
 	if len(view.Versions) == 0 {
-		view.Error = "no kubeadm VM template on " + nodeOSTitle(nodeOS) + " yet. An administrator builds it in Administration"
+		view.Error = "no kubeadm VM template on " + provisioner.NodeOSTitle(nodeOS) + " yet. An administrator builds it in Administration"
 	}
 	return view
 }
