@@ -282,7 +282,7 @@ describe("automatic upgrades of the management cluster", () => {
     await expect(screen.findByText(failed)).resolves.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Renew" }));
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("PUT /api/appliance/upgrades/management"));
-    });
+  });
 
   it("say why a due run has not started", async () => {
     const waiting = "Waits until every management node answers: kubehenge-cp-1 does not.";
