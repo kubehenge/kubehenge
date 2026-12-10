@@ -48,19 +48,22 @@ func TestHealthSaysWhenTheAutoscalerDoesNotRun(t *testing.T) {
 		return ""
 	}
 	t.Run("down", func(t *testing.T) {
-		h, _ := healthHarness(t, pool, deployment(0), pod)
+		t.Parallel()
+		h, _ := healthHarness(t, pool.DeepCopy(), deployment(0), pod.DeepCopy())
 		if got := down(t, h); got != "Autoscaler not running: ImagePullBackOff" {
 			t.Errorf("autoscalerDown = %q", got)
 		}
 	})
 	t.Run("running", func(t *testing.T) {
-		h, _ := healthHarness(t, pool, deployment(1))
+		t.Parallel()
+		h, _ := healthHarness(t, pool.DeepCopy(), deployment(1))
 		if got := down(t, h); got != "" {
 			t.Errorf("autoscalerDown = %q, want none", got)
 		}
 	})
 	t.Run("unreadable", func(t *testing.T) {
-		h, _ := healthHarness(t, pool, deployment(0), pod)
+		t.Parallel()
+		h, _ := healthHarness(t, pool.DeepCopy(), deployment(0), pod.DeepCopy())
 		kube, ok := h.kube.(client.WithWatch)
 		if !ok {
 			t.Fatal("the harness's client does not watch")

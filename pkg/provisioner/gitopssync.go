@@ -96,7 +96,7 @@ func syncFailing(o *unstructured.Unstructured, entry map[string]any) bool {
 	if o.GroupVersionKind() == applicationGVK {
 		return strings.HasSuffix(fmt.Sprint(entry["type"]), "Error")
 	}
-	return entry["type"] == "Ready" && entry["status"] == string(metav1.ConditionFalse)
+	return entry["type"] == readyConditionType && entry["status"] == string(metav1.ConditionFalse)
 }
 
 func (r *Reconciler) setGitOpsSync(ctx context.Context, cluster *clusterv1.Cluster, cond *metav1.Condition) error {

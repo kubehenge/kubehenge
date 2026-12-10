@@ -501,6 +501,10 @@ func (r *Reconciler) reconcileCertificates(ctx context.Context, cluster *cluster
 	return young, r.keepIngressCertificate(ctx, cluster, cond)
 }
 
+// readyConditionType is the type of the Ready condition that cert-manager, Flux and the add-on
+// provider all report.
+const readyConditionType = "Ready"
+
 // ingressCertificateNotReady is the condition for a default certificate whose Ready has been False
 // for ingressCertificateGrace by cert-manager's own lastTransitionTime, nil otherwise. It reports
 // whether the certificate is not ready yet but within the grace.
@@ -508,7 +512,7 @@ func ingressCertificateNotReady(cert *unstructured.Unstructured, now time.Time) 
 	conditions, _, _ := unstructured.NestedSlice(cert.Object, "status", "conditions")
 	for _, raw := range conditions {
 		entry, ok := raw.(map[string]any)
-		if !ok || entry["type"] != "Ready" || entry["status"] != string(metav1.ConditionFalse) {
+		if !ok || entry["type"] != readyConditionType || entry["status"] != string(metav1.ConditionFalse) {
 			continue
 		}
 		since, err := time.Parse(time.RFC3339, fmt.Sprint(entry["lastTransitionTime"]))

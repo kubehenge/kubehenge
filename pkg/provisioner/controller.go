@@ -929,7 +929,7 @@ func (r *Reconciler) proxyReady(ctx context.Context, cluster *clusterv1.Cluster,
 	}
 	for _, c := range conditions {
 		ready, ok := c.(map[string]any)
-		if !ok || ready["type"] != "Ready" {
+		if !ok || ready["type"] != readyConditionType {
 			continue
 		}
 		generation, _, err := unstructured.NestedInt64(ready, "observedGeneration")
