@@ -1801,7 +1801,7 @@ The snapshot is written with the same access key as Velero's backups. RKE2 and k
 
 ### Using snapshots
 
-The **Backups** view's etcd snapshots section says when the last snapshot was taken and what went wrong with the last try. It lists the snapshots in the target. Snapshots are switched on when the cluster is created, under Options or from **Set up snapshots…**. The target, schedule, time zone and number kept are chosen there too.
+The **Backups** view's etcd snapshots section says when the last snapshot was taken and what went wrong with the last try. It lists the snapshots in the target. Snapshots are switched on when the cluster is created (**Take etcd snapshots**) or later in the **etcd snapshots** row of Options. The target, schedule, time zone and number kept are chosen there too.
 
 | Action | Privilege on the cluster's pool | What it does |
 | --- | --- | --- |
