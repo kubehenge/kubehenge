@@ -213,6 +213,28 @@ func changing(c *clusterv1.Cluster, now time.Time) (block, bool) {
 	return b, true
 }
 
+// busyClusters names the clusters that are being upgraded, changed or restored now, read fresh from
+// the management cluster. A management cluster that does not answer has none to name.
+func (s *Server) busyClusters(ctx context.Context) []string {
+	kube := s.currentKube()
+	if kube == nil {
+		return nil
+	}
+	var list clusterv1.ClusterList
+	if err := kube.List(ctx, &list); err != nil {
+		return nil
+	}
+	now := s.now()
+	var names []string
+	for i := range list.Items {
+		if _, busy := changing(&list.Items[i], now); busy {
+			names = append(names, list.Items[i].Name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
 // managementUnanswered is the reason every way in gives while the management cluster does not answer.
 const managementUnanswered = "Management cluster not answering"
 

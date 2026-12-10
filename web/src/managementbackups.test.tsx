@@ -46,6 +46,30 @@ const snapshots = {
 };
 
 describe("management cluster backups", () => {
+  it("asks to confirm a restore while clusters are busy", async () => {
+    const calls = fakeServer({
+      "GET /api/appliance/etcd-backups": { body: on },
+      "GET /api/appliance/etcd-backups/snapshots": { body: snapshots },
+      "POST /api/appliance/etcd-backups/snapshots/20270301T060000Z-v1.36.4.db.age/restore": {
+        status: 202,
+        body: { user: "root@pam", kind: "etcd-restore", started: "2027-03-01T19:00:00Z", state: "running", log: [] },
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<ManagementBackups busy={["db", "web"]} />);
+
+    await user.click(await screen.findByRole("button", { name: "Restore from 20270301T060000Z-v1.36.4.db.age" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Restore etcd snapshot" }));
+    expect(dialog.getByText("Busy clusters: db, web. They lose their changes.")).toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "Restore" })).toBeDisabled();
+    await user.type(dialog.getByLabelText("State passphrase"), passphrase);
+    expect(dialog.getByRole("button", { name: "Restore" })).toBeDisabled();
+    await user.click(dialog.getByLabelText("Restore anyway"));
+    await user.click(dialog.getByRole("button", { name: "Restore" }));
+    await screen.findByRole("link", { name: "Follow the run" });
+    expect(calls.at(-1)?.body).toStrictEqual({ passphrase, confirm: true });
+  });
+
   it("sets backups up with a target, the keys and the passphrase", async () => {
     const routes: Record<string, Route> = {
       "GET /api/appliance/etcd-backups": { body: off },
@@ -208,7 +232,7 @@ describe("management cluster backups", () => {
       "href",
       "/runs/management-cluster",
     );
-    expect(calls.at(-1)?.body).toStrictEqual({ passphrase });
+    expect(calls.at(-1)?.body).toStrictEqual({ passphrase, confirm: false });
 
     await user.click(screen.getByRole("button", { name: "Done" }));
     rerender(

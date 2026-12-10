@@ -128,7 +128,7 @@ type snapshotRun struct {
 }
 
 func (o *applianceOptions) snapshotRunCommand(spec *snapshotRun) *cobra.Command {
-	wait := true
+	wait, yes := true, false
 	var passphraseFile string
 	takes := argsSay(cobra.ExactArgs(1), "give the snapshot's name")
 	if spec.own {
@@ -150,7 +150,7 @@ func (o *applianceOptions) snapshotRunCommand(spec *snapshotRun) *cobra.Command 
 				name = args[0]
 			}
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
-				if _, err := s.call(ctx, http.MethodPost, path, map[string]string{passphraseField: passphrase}, nil); err != nil {
+				if _, err := s.call(ctx, http.MethodPost, path, map[string]any{passphraseField: passphrase, "confirm": yes}, nil); err != nil {
 					return err
 				}
 				if !wait {
@@ -165,6 +165,9 @@ func (o *applianceOptions) snapshotRunCommand(spec *snapshotRun) *cobra.Command 
 	}
 	cmd.Flags().BoolVar(&wait, "wait", true, "wait until the run ends, printing its log")
 	cmd.Flags().StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
+	if spec.action == "restore" {
+		cmd.Flags().BoolVar(&yes, "yes", false, "restore although clusters are busy, which loses their changes since the snapshot")
+	}
 	return cmd
 }
 

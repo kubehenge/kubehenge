@@ -436,6 +436,11 @@ func (s *Server) applyDueManagement() {
 	if mu == nil || !mu.Behind || up.Spool.Pending() || !due {
 		return
 	}
+	// Nothing is kept: the next minute's check reads the clusters afresh.
+	if busy := s.busyClusters(context.Background()); len(busy) > 0 {
+		s.Log.Info("automatic management-cluster upgrade waits for busy clusters", "clusters", strings.Join(busy, ", "))
+		return
+	}
 	if first {
 		if err := a.RecordFollowed(a.Release); err != nil {
 			s.Log.Error("recording the automatic management-cluster upgrade", "error", err)

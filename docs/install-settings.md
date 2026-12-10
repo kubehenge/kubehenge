@@ -303,7 +303,7 @@ Use **Recover…** in the backup volume's box, or `kubehenge appliance etcd-back
 
 ### Restoring
 
-**Restore…** on a snapshot wipes etcd on every control-plane node of the management cluster and restores it from the snapshot. Every cluster's objects go back to then.
+**Restore…** on a snapshot wipes etcd on every control-plane node of the management cluster and restores it from the snapshot. Every cluster's objects go back to then. While clusters are being upgraded or changed, the restore asks you to confirm, in the interface with **Restore anyway** and in the CLI with `--yes`, since they lose those changes.
 
 After a restore, and then daily, the controller compares each cluster with its VMs. A cluster whose VMs are all gone shows **VMs missing** on its Health page. VMs in Kubehenge's pools that no cluster owns show as **Unowned VMs** on the management cluster's Health. Nothing deletes them.
 

@@ -40,6 +40,7 @@ export function AdminPage({
         <section className="panel">
           <ManagementBackups
             blocked={status.blocked}
+            busy={status.busyClusters}
             sharedKey={status.ready && (status.settings?.backupTargets ?? []).length > 0}
           />
         </section>

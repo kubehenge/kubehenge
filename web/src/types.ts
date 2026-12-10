@@ -1438,6 +1438,8 @@ export interface SetupStatus {
   siteFault?: string;
   /** The Proxmox VE host's time servers, which the management cluster takes while the settings name none. */
   timeServers?: string[];
+  /** The clusters being upgraded, changed or restored now, which an apply or restore would disturb. */
+  busyClusters?: string[];
 }
 
 export interface SitePlace {

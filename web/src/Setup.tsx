@@ -1893,6 +1893,7 @@ function ManagedSummary({
           title="Apply settings again"
           action="Apply"
           settings={s}
+          busy={status.busyClusters}
           onClose={() => setApplying(false)}
           onStarted={onStarted}
         >
@@ -1910,6 +1911,7 @@ export function ApplyDialog({
   action,
   settings: s,
   unchanged = false,
+  busy: busyNames,
   onClose,
   onStarted,
   children,
@@ -1917,6 +1919,8 @@ export function ApplyDialog({
   title: string;
   action: string;
   settings: ManagementSettings;
+  /** The clusters being changed now, which an apply may disturb. */
+  busy?: string[] | undefined;
   /** Nothing differs from what is saved, so there is nothing to apply. */
   unchanged?: boolean;
   onClose: () => void;
@@ -1927,6 +1931,7 @@ export function ApplyDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const ask = useStatePassphrase();
+  const busyClusters = busyNames ?? [];
   const short = ask && passphraseShort(passphrase);
   const apply = async (): Promise<void> => {
     if (short) {
@@ -1960,6 +1965,9 @@ export function ApplyDialog({
         </>
       }
     >
+      {busyClusters.length > 0 && (
+        <p className="warning">Busy clusters: {busyClusters.join(", ")}. This may disturb them.</p>
+      )}
       {children}
       <p className="muted">Takes 10 to 20 minutes.</p>
       {ask && (

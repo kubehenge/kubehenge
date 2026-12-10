@@ -557,7 +557,7 @@ export interface Api {
   managementSnapshots: () => Promise<ManagementSnapshots>;
   takeManagementSnapshot: () => Promise<ManagementBackups>;
   /** restoreManagement restores the management cluster's etcd as a run of the appliance's. */
-  restoreManagement: (snapshot: string, passphrase: string) => Promise<Job>;
+  restoreManagement: (snapshot: string, passphrase: string, confirm: boolean) => Promise<Job>;
   /** recreateManagement makes the management cluster's VMs again and restores a snapshot into them. */
   recreateManagement: (snapshot: string, passphrase: string) => Promise<Job>;
   /** recoverManagement makes the management cluster again from the backup volume or the appliance's copy. */
@@ -787,8 +787,11 @@ export const api: Api = {
   stopManagementBackups: () => act("DELETE", "/api/appliance/etcd-backups"),
   managementSnapshots: () => request("GET", "/api/appliance/etcd-backups/snapshots"),
   takeManagementSnapshot: () => request("POST", "/api/appliance/etcd-backups/snapshots"),
-  restoreManagement: (snapshot, passphrase) =>
-    request("POST", `/api/appliance/etcd-backups/snapshots/${encodeURIComponent(snapshot)}/restore`, { passphrase }),
+  restoreManagement: (snapshot, passphrase, confirm) =>
+    request("POST", `/api/appliance/etcd-backups/snapshots/${encodeURIComponent(snapshot)}/restore`, {
+      passphrase,
+      confirm,
+    }),
   recreateManagement: (snapshot, passphrase) =>
     request("POST", `/api/appliance/etcd-backups/snapshots/${encodeURIComponent(snapshot)}/recreate`, { passphrase }),
   recoverManagement: (passphrase) => request("POST", "/api/appliance/etcd-backups/recover", { passphrase }),

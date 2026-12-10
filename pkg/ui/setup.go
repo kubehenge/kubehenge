@@ -72,6 +72,9 @@ type setupView struct {
 	// Upgrade tells which release last applied the management cluster, and what applying the
 	// appliance's own would change.
 	Upgrade *managementUpgrade `json:"upgrade,omitempty"`
+	// BusyClusters are the clusters being upgraded, changed or restored now, which an apply or upgrade
+	// of the management cluster would disturb.
+	BusyClusters []string `json:"busyClusters,omitempty"`
 	// ActivityFollows tells that the interface reads every API server's log as it is written, so
 	// a change made now reaches Activity.
 	ActivityFollows bool `json:"activityFollows,omitempty"`
@@ -114,6 +117,7 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 	v.Passphrase, v.PassphraseRequired = a.PassphraseNeeded(), a.PassphraseRequired()
 	if v.Ready {
 		v.Upgrade = s.managementUpgrade()
+		v.BusyClusters = s.busyClusters(r.Context())
 		v.ActivityFollows = s.followsAuditLog()
 		if last := a.LastApplied(); last != nil && !last.CredentialsExpire.IsZero() {
 			v.CredentialsExpire = &last.CredentialsExpire

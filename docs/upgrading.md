@@ -126,7 +126,7 @@ Anything else can change, such as the nodes the VMs run on, the bridge, DNS serv
 
 Applying such a release replaces the nodes of every cluster of that class, one at a time as for an upgrade. Each cluster therefore needs [spare addresses](install.md#network-and-addresses).
 
-The [changelog](changelog.md) says which classes a release changes. Apply such a release when the rollouts suit you.
+The [changelog](changelog.md) says which classes a release changes. Apply such a release when the rollouts suit you. The interface and `kubehenge appliance` name the clusters that are busy before an apply or upgrade, and the automatic upgrade waits until none is.
 
 ### Automatically after Kubehenge
 

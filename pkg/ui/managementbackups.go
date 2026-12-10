@@ -3,8 +3,10 @@ package ui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
@@ -180,8 +182,14 @@ func (s *Server) snapshotManagement(ctx context.Context, now time.Time) {
 func (s *Server) restoreManagementEtcd(w http.ResponseWriter, r *http.Request, u user) {
 	var req struct {
 		Passphrase string `json:"passphrase"`
+		// Confirm restores although clusters are busy: they lose their changes since the snapshot.
+		Confirm bool `json:"confirm"`
 	}
 	if !readJSON(w, r, &req) || !s.mayBackUpManagement(w, r, u) {
+		return
+	}
+	if busy := s.busyClusters(r.Context()); len(busy) > 0 && !req.Confirm {
+		writeError(w, http.StatusConflict, fmt.Sprintf("%d clusters are busy: %s. Confirm to restore anyway", len(busy), strings.Join(busy, ", ")))
 		return
 	}
 	done, ok := s.reservePassphrase(w, u)

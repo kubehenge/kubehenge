@@ -461,6 +461,15 @@ func TestApplianceEtcdBackups(t *testing.T) {
 	if err != nil || out != wantOut {
 		t.Errorf("restore: %v\n%q\nwant %q", err, out, wantOut)
 	}
+	if got := f.bodies["POST /api/appliance/etcd-backups/snapshots/20270301T120000Z-v1.37.1.db.age/restore"]["confirm"]; got != false {
+		t.Errorf("restore without --yes sent confirm %v", got)
+	}
+	if _, err = f.run(f.args("admin@pve", "etcd-backups", "restore", "20270301T120000Z-v1.37.1.db.age", "--yes", "--passphrase-file", writeTemp(t, "right"))...); err != nil {
+		t.Errorf("restore --yes: %v", err)
+	}
+	if got := f.bodies["POST /api/appliance/etcd-backups/snapshots/20270301T120000Z-v1.37.1.db.age/restore"]["confirm"]; got != true {
+		t.Errorf("restore --yes sent confirm %v", got)
+	}
 }
 
 // recover goes through the route the interface's button takes, with no snapshot to name.

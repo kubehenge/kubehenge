@@ -84,6 +84,26 @@ describe("the management cluster behind the appliance", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("names the busy clusters before an upgrade", async () => {
+    window.history.replaceState(null, "", "/administration/management");
+    fakeServer(
+      administrationPage({
+        appliance: true,
+        ready: true,
+        allowed: true,
+        settings: saved,
+        upgrade: behind,
+        busyClusters: ["db", "web"],
+      }),
+    );
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: "Upgrade…" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Upgrade management cluster" }));
+    expect(dialog.getByText("Busy clusters: db, web. This may disturb them.")).toBeInTheDocument();
+  });
+
   it("says nothing while it runs what this appliance carries", async () => {
     window.history.replaceState(null, "", "/administration/management");
     fakeServer(
