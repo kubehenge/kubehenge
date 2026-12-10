@@ -310,6 +310,32 @@ func TestAllowedNodesOfAnHARule(t *testing.T) {
 	}
 }
 
+func TestBridgesLeaveOutVNetsNotApplied(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api2/json/nodes/{node}/network", func(w http.ResponseWriter, _ *http.Request) {
+		replyData(t, w, []map[string]any{})
+	})
+	mux.HandleFunc("GET /api2/json/cluster/sdn/vnets", func(w http.ResponseWriter, r *http.Request) {
+		all := []map[string]any{{"vnet": "live", "zone": "z"}, {"vnet": "draft", "zone": "z"}}
+		if r.URL.Query().Get("running") == "1" {
+			all = all[:1]
+		}
+		replyData(t, w, all)
+	})
+	mux.HandleFunc("GET /api2/json/cluster/sdn/zones", func(w http.ResponseWriter, _ *http.Request) {
+		replyData(t, w, []map[string]any{{"zone": "z", "type": "simple"}})
+	})
+	a := serveAPI(t, mux)
+	bridges, err := a.Bridges(context.Background(), alice, "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bridges) != 1 || bridges[0].Bridge != "live" {
+		t.Errorf("bridges %+v, want live alone", bridges)
+	}
+}
+
 func TestBridgesListVNetsWithTheirZones(t *testing.T) {
 	t.Parallel()
 	mux := http.NewServeMux()

@@ -447,7 +447,11 @@ func checkBridgeOn(inv *Inventory, f *Findings, ref, node, fix string) {
 		return
 	}
 	// A VNet the user may not read is missing from every node, and Proxmox VE judges it at the clone.
-	if _, readable := inv.Networks[name]; readable {
+	if network, readable := inv.Networks[name]; readable {
+		if network.Unapplied {
+			f.Errors = append(f.Errors, fmt.Sprintf("VNet %s is saved but not applied. Apply the SDN configuration in Proxmox VE first.", name))
+			return
+		}
 		f.Errors = append(f.Errors, fmt.Sprintf("Node %s does not carry VNet %s. Add the node to zone %s, or %s.", node, name, zone, fix))
 	}
 }

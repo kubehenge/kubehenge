@@ -50,6 +50,9 @@ type Sites struct {
 	// applied on, for the zones the token sees.
 	VNets     map[string]string
 	ZoneNodes map[string][]string
+	// UnappliedVNets are the VNets saved but not in the running SDN configuration. No VM can attach
+	// to one. Nil where the running configuration could not be read.
+	UnappliedVNets map[string]bool
 	// Space is each storage on each node with its free space and how it allocates a disk, read as
 	// the interface reads it (pve.StoragesOf).
 	Space []pve.Storage
@@ -149,6 +152,17 @@ func (p *Proxmox) readNetworks(ctx context.Context, s *Sites) {
 	s.VNets = map[string]string{}
 	for _, v := range vnets {
 		s.VNets[v.VNet] = v.Zone
+	}
+	var running []sdnVNet
+	if err := p.Client.Get(ctx, "/cluster/sdn/vnets?running=1", &running); err == nil {
+		applied := map[string]bool{}
+		for _, v := range running {
+			applied[v.VNet] = true
+		}
+		s.UnappliedVNets = map[string]bool{}
+		for _, v := range vnets {
+			s.UnappliedVNets[v.VNet] = !applied[v.VNet]
+		}
 	}
 	s.TaggingVNets, s.SimpleVNets = p.zoneKinds(ctx, vnets)
 	var zones []struct {
@@ -455,6 +469,9 @@ func clusterBridge(c *clusterv1.Cluster) string {
 // not see, and a name found on no node at all (which cannot be told from a VNet the token does not
 // see) leave the node in.
 func (s *Sites) hasBridge(bridge, node string) bool {
+	if s.UnappliedVNets[bridge] {
+		return false
+	}
 	if zone, isVNet := s.VNets[bridge]; isVNet {
 		applied, known := s.ZoneNodes[zone]
 		return !known || slices.Contains(applied, node)
@@ -498,6 +515,9 @@ func bridgeRefusal(s *Sites, c *clusterv1.Cluster, names []string) error {
 	}
 	if has > 0 {
 		return nil
+	}
+	if s.UnappliedVNets[bridge] {
+		return fmt.Errorf("VNet %s is saved but not applied. Apply the SDN configuration in Proxmox VE first", bridge)
 	}
 	kind, fix := "bridge", "Create it on one of them"
 	if _, isVNet := s.VNets[bridge]; isVNet {

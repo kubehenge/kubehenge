@@ -588,6 +588,17 @@ func TestNetworkDetection(t *testing.T) {
 	}
 }
 
+func TestNetworksOfferOnlyAppliedVNetsOfZonesReachingTheNode(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, opts{})
+	h.exec.on("pvesh get /cluster/sdn/vnets", `[{"vnet":"ok","zone":"all"},{"vnet":"other","zone":"elsewhere"},{"vnet":"pending","zone":"all"},{"vnet":"here","zone":"some"}]`)
+	h.exec.on("pvesh get /cluster/sdn/vnets --running", `[{"vnet":"ok","zone":"all"},{"vnet":"other","zone":"elsewhere"},{"vnet":"here","zone":"some"}]`)
+	h.exec.on("pvesh get /cluster/sdn/zones", `[{"zone":"all"},{"zone":"elsewhere","nodes":"pve2,pve3"},{"zone":"some","nodes":"pve3, pve1"}]`)
+	if got := strings.Join(networkNames(h.node.networks(context.Background())), ", "); got != "here, ok, vmbr0" {
+		t.Errorf("networks: %s, want here, ok, vmbr0", got)
+	}
+}
+
 func TestRefusedBridgeAndLoopbackDNS(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})

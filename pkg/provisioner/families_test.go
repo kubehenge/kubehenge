@@ -125,6 +125,7 @@ func TestCheckAddressesOfEachFamily(t *testing.T) {
 		"dual-stack":                         {cluster: familyCluster(dualNetwork, ipv4Endpoint)},
 		"dual-stack, IPv6 first":             {cluster: familyCluster(dualIPv6Network, ipv6Endpoint)},
 		"IPv6 only":                          {cluster: familyCluster(ipv6OnlyNetwork, ipv6Endpoint)},
+		"link-local gateway":                 {cluster: familyCluster(strings.Replace(ipv6OnlyNetwork, "2001:db8::1\"", "fe80::1\"", 1), ipv6Endpoint)},
 		"IPv6 only, load balancer":           {cluster: withLB(familyCluster(ipv6OnlyNetwork, ipv6Endpoint), onAt(`"2001:db8::100-2001:db8::1ff"`))},
 		"dual-stack, both families":          {cluster: withLB(familyCluster(dualNetwork, ipv4Endpoint), onAt(`"10.0.0.100-10.0.0.120","2001:db8::100/120"`))},
 		"endpoint of the second family":      {cluster: familyCluster(dualNetwork, ipv6Endpoint), want: "control-plane endpoint 2001:db8::5 is IPv6, and the cluster's first family is IPv4"},

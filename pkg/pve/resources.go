@@ -134,6 +134,8 @@ type Network struct {
 	// ZoneType is empty for a node's bridge and where the user may not read the zone.
 	ZoneType  string
 	VLANAware bool
+	// Unapplied is a VNet saved but not applied: no VM can attach to it yet.
+	Unapplied bool
 }
 
 // TagsTraffic tells whether the network puts every frame in a VLAN of its own, so that a VLAN tag on
@@ -573,6 +575,7 @@ func (a *Accounts) Bridges(ctx context.Context, t *Ticket, node string) ([]Bridg
 // vnets lists the VNets a node carries: those of zones that name it or no node. The user sees the
 // VNets they hold SDN.Audit on. Where SDN is absent or unreadable the node has its bridges only.
 func (a *Accounts) vnets(ctx context.Context, t *Ticket, node string) []Bridge {
+	applied, appliedKnown := a.appliedVNets(ctx, t)
 	var vnets []struct {
 		VNet      string `json:"vnet"`
 		Zone      string `json:"zone"`
@@ -608,7 +611,7 @@ func (a *Accounts) vnets(ctx context.Context, t *Ticket, node string) []Bridge {
 	var bridges []Bridge
 	for _, v := range vnets {
 		z := known[v.Zone]
-		if v.VNet == "" || v.Zone == "" || len(z.nodes) > 0 && !slices.Contains(z.nodes, node) {
+		if appliedKnown && !applied[v.VNet] || v.VNet == "" || v.Zone == "" || len(z.nodes) > 0 && !slices.Contains(z.nodes, node) {
 			continue
 		}
 		bridges = append(bridges, Bridge{
@@ -618,6 +621,22 @@ func (a *Accounts) vnets(ctx context.Context, t *Ticket, node string) []Bridge {
 	}
 	slices.SortFunc(bridges, func(x, y Bridge) int { return strings.Compare(x.Bridge, y.Bridge) })
 	return bridges
+}
+
+// appliedVNets are the VNets of the running SDN configuration. A VNet saved but not applied is not
+// there, and no VM can attach to it. Known is false where the running configuration cannot be read.
+func (a *Accounts) appliedVNets(ctx context.Context, t *Ticket) (map[string]bool, bool) {
+	var running []struct {
+		VNet string `json:"vnet"`
+	}
+	if a.get(ctx, t, "/cluster/sdn/vnets?running=1", &running) != nil {
+		return nil, false
+	}
+	names := map[string]bool{}
+	for _, v := range running {
+		names[v.VNet] = true
+	}
+	return names, true
 }
 
 // NodeDNS is how a node resolves names: its DNS servers in order, and its search domain, which is
@@ -870,6 +889,9 @@ func (a *Accounts) Network(ctx context.Context, t *Ticket, bridge string) (Netwo
 		return Network{}, fmt.Errorf("proxmox VE names no zone for VNet %s", bridge)
 	}
 	n := Network{Zone: vnet.Zone, VLANAware: bool(vnet.VLANAware)}
+	if applied, known := a.appliedVNets(ctx, t); known && !applied[bridge] {
+		n.Unapplied = true
+	}
 	var zone struct {
 		Type string `json:"type"`
 	}
