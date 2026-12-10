@@ -49,9 +49,12 @@ const ready = (username: string, password: string): boolean => username.trim() !
 export function SignIn({
   onSignedIn,
   notice,
+  over,
 }: {
   onSignedIn: (s: Session) => void;
   notice?: string | undefined;
+  /** Shown inside SignInDialog, so without the page and the brand. */
+  over: boolean;
 }): JSX.Element {
   const [realms, setRealms] = useState<Realm[]>([]);
   const [username, setUsername] = useState("");
@@ -144,117 +147,169 @@ export function SignIn({
     }
   };
 
+  const body = (
+    <>
+      {!over && <Brand />}
+      {filled(notice) && <output className="warning notice">{notice}</output>}
+      {factor && <SecondFactorForm factor={factor} onSignedIn={onSignedIn} onCancel={() => setFactor(undefined)} />}
+      {!factor && byToken && <TokenForm onSignedIn={onSignedIn} onCancel={() => setByToken(false)} />}
+      {!factor && !byToken && (
+        <form
+          noValidate
+          onSubmit={(ev: SubmitEvent<HTMLFormElement>) => {
+            ev.preventDefault();
+            setTried(true);
+            if (ready(username, password)) {
+              void submit();
+            }
+          }}
+        >
+          <p className="muted">Sign in with Proxmox VE</p>
+          {sso.length > 0 && (
+            <div className="sso">
+              {sso.map((r) => (
+                <a
+                  key={r.realm}
+                  ref={r.realm === last ? focusLast : undefined}
+                  className={`button${r.realm === last ? " primary" : ""}`}
+                  href={`/api/openid/start?realm=${encodeURIComponent(r.realm)}`}
+                  onClick={() => rememberRealm(r.realm)}
+                >
+                  Continue with {filled(r.comment) ? r.comment : r.realm}
+                </a>
+              ))}
+            </div>
+          )}
+          {sso.length > 0 && withPassword.length > 0 && (
+            <p className="or" aria-hidden="true">
+              or
+            </p>
+          )}
+          {passwordForm && (
+            <>
+              <Field
+                label="User name"
+                hint={isDemo() ? "Any user and password work" : undefined}
+                error={emptyMessage(tried, username.trim(), "user name")}
+              >
+                {(id) => (
+                  <input
+                    id={id}
+                    ref={first}
+                    autoComplete="username"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    required
+                  />
+                )}
+              </Field>
+              <Field label="Password" error={emptyMessage(tried, password, "password")}>
+                {(id) => (
+                  <input
+                    id={id}
+                    type="password"
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                  />
+                )}
+              </Field>
+              <Field label="Realm" hint={username.includes("@") ? "Set by the user name" : undefined}>
+                {(id) => (
+                  <select
+                    id={id}
+                    value={realm}
+                    onChange={(e) => setRealm(e.target.value)}
+                    disabled={username.includes("@")}
+                  >
+                    {withPassword.map((r) => (
+                      <option key={r.realm} value={r.realm}>
+                        {filled(r.comment) ? `${r.comment} (${r.realm})` : r.realm}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+            </>
+          )}
+          <ErrorBox message={error} />
+          <ReadError
+            read={{
+              error: realmsError,
+              next: () => realmsNext.current,
+              reload: loadRealms,
+            }}
+          />
+          <div className="actions">
+            <button type="button" onClick={() => setByToken(true)}>
+              Use API token
+            </button>
+            {passwordForm && (
+              <button
+                type="submit"
+                className={lastWasSSO ? undefined : "primary"}
+                disabled={busy || realms.length === 0}
+              >
+                {busy ? "Signing in…" : "Sign in"}
+              </button>
+            )}
+          </div>
+        </form>
+      )}
+    </>
+  );
+  if (over) {
+    return <div className="signin-over">{body}</div>;
+  }
   return (
     <div className="signin">
-      <div className="signin-panel">
-        <h1 className="brand">
-          <img src={logo} alt="" />
-          Kubehenge
-          {isDemo() && <span className="demo-mark">Demo</span>}
-        </h1>
-        {filled(notice) && <output className="warning notice">{notice}</output>}
-        {factor && <SecondFactorForm factor={factor} onSignedIn={onSignedIn} onCancel={() => setFactor(undefined)} />}
-        {!factor && byToken && <TokenForm onSignedIn={onSignedIn} onCancel={() => setByToken(false)} />}
-        {!factor && !byToken && (
-          <form
-            noValidate
-            onSubmit={(ev: SubmitEvent<HTMLFormElement>) => {
-              ev.preventDefault();
-              setTried(true);
-              if (ready(username, password)) {
-                void submit();
-              }
-            }}
-          >
-            <p className="muted">Sign in with Proxmox VE</p>
-            {sso.length > 0 && (
-              <div className="sso">
-                {sso.map((r) => (
-                  <a
-                    key={r.realm}
-                    ref={r.realm === last ? focusLast : undefined}
-                    className={`button${r.realm === last ? " primary" : ""}`}
-                    href={`/api/openid/start?realm=${encodeURIComponent(r.realm)}`}
-                    onClick={() => rememberRealm(r.realm)}
-                  >
-                    Continue with {filled(r.comment) ? r.comment : r.realm}
-                  </a>
-                ))}
-              </div>
-            )}
-            {sso.length > 0 && withPassword.length > 0 && (
-              <p className="or" aria-hidden="true">
-                or
-              </p>
-            )}
-            {passwordForm && (
-              <>
-                <Field
-                  label="User name"
-                  hint={isDemo() ? "Any user and password work" : undefined}
-                  error={emptyMessage(tried, username.trim(), "user name")}
-                >
-                  {(id) => (
-                    <input
-                      id={id}
-                      ref={first}
-                      autoComplete="username"
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      required
-                    />
-                  )}
-                </Field>
-                <Field label="Password" error={emptyMessage(tried, password, "password")}>
-                  {(id) => (
-                    <input
-                      id={id}
-                      type="password"
-                      autoComplete="current-password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      required
-                    />
-                  )}
-                </Field>
-                <Field label="Realm" hint={username.includes("@") ? "Set by the user name" : undefined}>
-                  {(id) => (
-                    <select
-                      id={id}
-                      value={realm}
-                      onChange={(e) => setRealm(e.target.value)}
-                      disabled={username.includes("@")}
-                    >
-                      {withPassword.map((r) => (
-                        <option key={r.realm} value={r.realm}>
-                          {filled(r.comment) ? `${r.comment} (${r.realm})` : r.realm}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </Field>
-              </>
-            )}
-            <ErrorBox message={error} />
-            <ReadError read={{ error: realmsError, next: () => realmsNext.current, reload: loadRealms }} />
-            <div className="actions">
-              <button type="button" onClick={() => setByToken(true)}>
-                Use API token
-              </button>
-              {passwordForm && (
-                <button
-                  type="submit"
-                  className={lastWasSSO ? undefined : "primary"}
-                  disabled={busy || realms.length === 0}
-                >
-                  {busy ? "Signing in…" : "Sign in"}
-                </button>
-              )}
-            </div>
-          </form>
-        )}
-      </div>
+      <div className="signin-panel">{body}</div>
     </div>
+  );
+}
+
+function Brand(): JSX.Element {
+  return (
+    <h1 className="brand">
+      <img src={logo} alt="" />
+      Kubehenge
+      {isDemo() && <span className="demo-mark">Demo</span>}
+    </h1>
+  );
+}
+
+// SignInDialog is the sign-in over a page whose session ended. The page stays mounted behind it, so
+// what was typed there survives. It cannot be closed, only signed in through.
+export function SignInDialog({
+  onSignedIn,
+  notice,
+}: {
+  onSignedIn: (s: Session) => void;
+  notice: string;
+}): JSX.Element {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) {
+      d.showModal();
+      d.querySelector("input")?.focus();
+    }
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="dialog"
+      aria-labelledby="signin-dialog-title"
+      onCancel={(e) => {
+        e.preventDefault();
+      }}
+    >
+      <div className="dialog-title">
+        <h2 id="signin-dialog-title">Sign in</h2>
+      </div>
+      <SignIn over notice={notice} onSignedIn={onSignedIn} />
+    </dialog>
   );
 }
 
