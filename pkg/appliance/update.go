@@ -322,17 +322,16 @@ func (u *Updater) update(ctx context.Context, req UpdateRequest) (string, error)
 	if r == nil {
 		return "", nil
 	}
+	// Downloads go to disk, not memory: the appliance is small, the archive and OpenTofu large, and
+	// /tmp may be memory too. One cut off by a power loss is cleared before the space is measured.
+	downloads := filepath.Join(u.Root, "usr", "local", "share", ".kubehenge-download")
+	if err = os.RemoveAll(downloads); err != nil {
+		return "", fmt.Errorf("preparing the download directory: %w", err)
+	}
 	if err = u.checkSpace(); err != nil {
 		return "", err
 	}
-	// Downloads go to disk, not memory: the appliance is small, the archive and OpenTofu large, and
-	// /tmp may be memory too.
-	downloads := filepath.Join(u.Root, "usr", "local", "share", ".kubehenge-download")
-	err = os.RemoveAll(downloads)
-	if err == nil {
-		err = os.MkdirAll(downloads, privateDir)
-	}
-	if err != nil {
+	if err = os.MkdirAll(downloads, privateDir); err != nil {
 		return "", fmt.Errorf("preparing the download directory: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(downloads) }()

@@ -379,6 +379,33 @@ func TestUpdateRollsBackWhenStopped(t *testing.T) {
 	installedIs(t, u, "0.1.0", "")
 }
 
+// A download a power loss cut off does not count against the room an upgrade needs.
+func TestUpdateClearsAnOldDownloadFirst(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	u, _ := newUpdater(t, rs)
+	stale := filepath.Join(u.Root, "usr", "local", "share", ".kubehenge-download")
+	if err := os.MkdirAll(stale, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stale, "kubehenge.tar.zst"), []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u.FreeSpace = func(string) (uint64, error) {
+		if _, err := os.Stat(stale); err == nil {
+			return 0, nil
+		}
+		return 1 << 40, nil
+	}
+	if err := u.Spool.Request(UpdateRequest{Version: "0.2.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Run(context.Background()); err != nil {
+		t.Fatalf("update after a cut-off download: %v", err)
+	}
+	installedIs(t, u, "0.2.0", "tofu 1.14.0")
+}
+
 // A disk without room for three times what is installed refuses the upgrade before it downloads
 // or replaces anything.
 func TestUpdateNeedsRoom(t *testing.T) {
