@@ -102,8 +102,8 @@ func TestIntegrationAutoscalerPolicy(t *testing.T) { //nolint:paralleltest // st
 		md   *clusterv1.MachineDeployment
 	}{{"prod", prod}, {"prod-md", other}, {"stray", nil}} {
 		key := client.ObjectKey{Namespace: interfaceNamespace, Name: c.name}
-		accounts[c.name] = autoscalerName(key)
-		sa := &corev1.ServiceAccount{Namespace: autoscalerNamespace, Name: autoscalerName(key)}
+		accounts[c.name] = AutoscalerName(key)
+		sa := &corev1.ServiceAccount{Namespace: autoscalerNamespace, Name: AutoscalerName(key)}
 		if err := admin.Create(ctx, sa); err != nil {
 			t.Fatal(err)
 		}

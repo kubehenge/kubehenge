@@ -322,7 +322,7 @@ func (o *controllerOptions) grantFlags(f *pflag.FlagSet) {
 // addAutoscalerFlags adds the flags of the cluster autoscalers the controller runs. Their images
 // are required, as the add-ons' are.
 func (o *controllerOptions) addAutoscalerFlags(f *pflag.FlagSet) {
-	f.StringVar(&o.autoscaler.Namespace, "autoscaler-namespace", "kubehenge-autoscaler", "namespace of the cluster autoscalers that run in the management cluster, with their accounts, tokens and the admission policy's ConfigMap")
+	f.StringVar(&o.autoscaler.Namespace, "autoscaler-namespace", provisioner.DefaultAutoscalerNamespace, "namespace of the cluster autoscalers that run in the management cluster, with their accounts, tokens and the admission policy's ConfigMap")
 	f.StringSliceVar(&o.autoscalerImages, "autoscaler-images", nil, "the cluster autoscaler's images, one for each Kubernetes minor version, as REGISTRY/REPOSITORY:v1.MINOR.PATCH@sha256:DIGEST (comma-separated)")
 	f.StringVar(&o.autoscaler.Management.Server, "management-endpoint", "", "the management cluster's API as workload clusters reach it, such as https://192.0.2.10:6443. Autoscalers that run inside their cluster need it")
 	_ = cobra.MarkFlagRequired(f, "autoscaler-images")

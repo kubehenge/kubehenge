@@ -402,6 +402,8 @@ export interface PoolState {
   rollingOut: boolean;
   message?: string;
   autoscaling?: Autoscaling;
+  /** Set when the autoscaler of an autoscaled pool does not run, with why. */
+  autoscalerDown?: string;
 }
 
 export interface HealthCheck {

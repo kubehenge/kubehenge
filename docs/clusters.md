@@ -798,7 +798,7 @@ A new cluster sets them under **Node timeouts** in **General**. [upgrading.md](u
 
 ## Autoscaling
 
-An autoscaled pool is sized by the [cluster autoscaler](https://github.com/kubernetes/autoscaler/tree/master/cluster-autoscaler) through Cluster API. It adds a worker while pods wait for room it would give them, up to the pool's most. It removes a worker unneeded for 10 minutes, down to its fewest. Kubehenge's controller runs one autoscaler per cluster while any of its pools is autoscaled. It removes the autoscaler with everything it was given once none is.
+An autoscaled pool is sized by the [cluster autoscaler](https://github.com/kubernetes/autoscaler/tree/master/cluster-autoscaler) through Cluster API. It adds a worker while pods wait for room it would give them, up to the pool's most. It removes a worker unneeded for 10 minutes, down to its fewest. Kubehenge's controller runs one autoscaler per cluster while any of its pools is autoscaled. It removes the autoscaler with everything it was given once none is. While the autoscaler has not run for five minutes, the pool's line in **Health** says so, with the reason, such as ImagePullBackOff, since the pool then neither grows nor shrinks.
 
 ### Switching on and off
 

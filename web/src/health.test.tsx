@@ -660,6 +660,25 @@ describe("health page", () => {
     ).toBeInTheDocument();
   });
 
+  it("says on the pool's line that its autoscaler does not run, and why", async () => {
+    const pool = { name: "md-0", desired: 1, ready: 1, available: 1, upToDate: 1, rollingOut: false };
+    fakeServer({
+      [healthPath]: {
+        body: {
+          ...degraded,
+          pools: {
+            items: [
+              { ...pool, autoscaling: { min: 0, max: 3 }, autoscalerDown: "Autoscaler not running: ImagePullBackOff" },
+            ],
+          },
+        },
+      },
+    });
+    render(<HealthView cluster={cluster} />);
+
+    await expect(screen.findByText("Autoscaler not running: ImagePullBackOff")).resolves.toBeInTheDocument();
+  });
+
   it("says of a node not ready what the machines say: on its way, down, or not reporting", async () => {
     const [, worker] = degraded.nodes.items;
     const node = (name: string, how: { down?: boolean; silent?: boolean }) => ({
