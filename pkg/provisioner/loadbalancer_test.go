@@ -127,7 +127,7 @@ func TestCheckAddresses(t *testing.T) {
 		},
 		"no addresses of its own, switched off": {cluster: cluster(), others: []*clusterv1.Cluster{web(onAt(`"10.0.0.100-10.0.0.120"`))}},
 		"no addresses of its own, switched on":  {cluster: withAddons(cluster(), map[string]string{loadBalancerVariable: onAt(`"10.0.0.100"`)}), want: "network"},
-		"nodes off the network":                 {cluster: lbCluster("web", 0, "10.0.1.10-10.0.1.20", "10.0.0.5", ""), want: "node addresses 10.0.1.10-10.0.1.20 are outside the network 10.0.0.0/24"},
+		"nodes off the network":                 {cluster: lbCluster("web", 0, "10.0.1.10-10.0.1.20", "10.0.0.5", ""), want: "node addresses 10.0.1.10-10.0.1.20 are outside the network 10.0.0.0/24 of the gateway 10.0.0.1"},
 		"node addresses that don't read":        {cluster: lbCluster("web", 0, "10.0.0.10-", "10.0.0.5", ""), want: "network.addresses"},
 		"the endpoint among the nodes":          {cluster: lbCluster("web", 0, "10.0.0.0/24", "10.0.0.5", ""), want: "control-plane endpoint 10.0.0.5 is inside node addresses 10.0.0.0-10.0.0.255"},
 		"the endpoint off the network":          {cluster: lbCluster("web", 0, "10.0.0.10-10.0.0.20", "10.0.1.5", ""), want: "control-plane endpoint 10.0.1.5 is outside the network"},

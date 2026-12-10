@@ -646,7 +646,7 @@ func (a *clusterAddresses) problems() []string {
 	var problems []string
 	for _, m := range a.machines {
 		if n, ok := subnetOf(a.subnets, m.first); ok && (!n.prefix.Contains(m.first) || !n.prefix.Contains(m.last)) {
-			problems = append(problems, fmt.Sprintf("node addresses %s are outside the network %s", m, n.prefix))
+			problems = append(problems, fmt.Sprintf("node addresses %s are outside the network %s of the gateway %s. Check the gateway and the prefix", m, n.prefix, n.gateway))
 		}
 		if m.overlaps(a.endpoint) {
 			problems = append(problems, fmt.Sprintf("control-plane endpoint %s is inside node addresses %s", a.endpoint, m))
