@@ -398,15 +398,15 @@ func (u *TalosUpgrader) upgrade(ctx context.Context, c *clusterv1.Cluster, s *ta
 	}
 	image, err := u.Images.TalosInstaller(ctx, s.release)
 	if err != nil {
-		return fmt.Errorf("the installer of Talos %s: %w", s.release, err)
+		return u.retryOrFail(ctx, c, s, fmt.Errorf("%w: the installer of Talos %s: %w", errTalosPrepare, s.release, err))
 	}
 	raw, err := readTalosconfig(ctx, u.Reader, c.Namespace, c.Name)
 	if err != nil {
-		return err
+		return u.retryOrFail(ctx, c, s, fmt.Errorf("%w: %w", errTalosPrepare, err))
 	}
 	node, err := u.Dial(ctx, raw, s.address)
 	if err != nil {
-		return err
+		return u.retryOrFail(ctx, c, s, fmt.Errorf("%w: %w", errTalosPrepare, err))
 	}
 	defer func() { _ = node.Close() }()
 	ctrl.LoggerFrom(ctx).WithName("talos-upgrader").Info("installing Talos", "cluster", client.ObjectKeyFromObject(c),
@@ -440,6 +440,10 @@ func (u *TalosUpgrader) upgrade(ctx context.Context, c *clusterv1.Cluster, s *ta
 	}
 	return nil
 }
+
+// errTalosPrepare marks a failure before the install starts, as the Image Factory or the
+// talosconfig being away: it may clear, and nothing on the node has changed.
+var errTalosPrepare = errors.New("preparing the install")
 
 // errMachineGone ends a node's install whose machine Cluster API deletes.
 var errMachineGone = errors.New("the node's machine is being deleted")
@@ -514,7 +518,7 @@ func (u *TalosUpgrader) retryOrFail(ctx context.Context, c *clusterv1.Cluster, s
 // transientInstall tells an install that a later try may get through, the node or the network
 // having been slow or away, from one that would fail again the same way.
 func transientInstall(err error) bool {
-	if errors.Is(err, errTalosStalled) || errors.Is(err, errTalosNotReady) {
+	if errors.Is(err, errTalosStalled) || errors.Is(err, errTalosNotReady) || errors.Is(err, errTalosPrepare) {
 		return true
 	}
 	switch status.Code(err) { //nolint:exhaustive // every other code is the node's or the image's verdict

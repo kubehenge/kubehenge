@@ -602,6 +602,59 @@ func TestTalosUpgraderFailsAfterTheLastTry(t *testing.T) {
 	}
 }
 
+// flakyImages fails its first fails installer lookups.
+type flakyImages struct {
+	fakeTalosImages
+
+	fails *int
+}
+
+func (f flakyImages) TalosInstaller(ctx context.Context, version string) (string, error) {
+	if *f.fails > 0 {
+		*f.fails--
+		return "", errors.New("image factory unreachable")
+	}
+	return f.fakeTalosImages.TalosInstaller(ctx, version)
+}
+
+func TestTalosUpgraderFailsWhenTheInstallerIsNeverFound(t *testing.T) {
+	t.Parallel()
+	r := newTalosRig(t, talosCluster("web", "v1.14.4"), talosMachine("web-cp-0", "192.0.2.10", "v1.14.3"))
+	fails := 1000
+	r.u.Images = flakyImages{fakeTalosImages{"v1.14.4"}, &fails}
+	var c *clusterv1.Cluster
+	for range talosInstallTries {
+		c = r.run(t)
+		r.now = r.now.Add(talosRetryAfter << talosInstallTries)
+	}
+	if !strings.Contains(c.Annotations[TalosUpgradeFailedAnnotation], "image factory unreachable") || c.Annotations[TalosUpgradingAnnotation] != "" {
+		t.Fatalf("after %d tries: %v", talosInstallTries, c.Annotations)
+	}
+	var failed bool
+	for len(r.events.Events) > 0 {
+		failed = failed || strings.Contains(<-r.events.Events, "TalosUpgradeFailed")
+	}
+	if !failed {
+		t.Error("no TalosUpgradeFailed event")
+	}
+}
+
+func TestTalosUpgraderRetriesAnInstallerLookup(t *testing.T) {
+	t.Parallel()
+	r := newTalosRig(t, talosCluster("web", "v1.14.4"), talosMachine("web-cp-0", "192.0.2.10", "v1.14.3"))
+	fails := 1
+	r.u.Images = flakyImages{fakeTalosImages{"v1.14.4"}, &fails}
+	c := r.run(t)
+	if _, failed := c.Annotations[TalosUpgradeFailedAnnotation]; failed || len(r.talos.installed) != 0 || !strings.Contains(c.Annotations[TalosUpgradingAnnotation], ", try 2") {
+		t.Fatalf("after one failure: %v", c.Annotations)
+	}
+	r.now = r.now.Add(talosRetryAfter << talosInstallTries)
+	c = r.run(t)
+	if _, failed := c.Annotations[TalosUpgradeFailedAnnotation]; failed || len(r.talos.installed) != 1 {
+		t.Fatalf("after the retry: %v, installed %v", c.Annotations, r.talos.installed)
+	}
+}
+
 func TestStallGuardEndsAStalledInstall(t *testing.T) {
 	t.Parallel()
 	silent, _, stopSilent := stallGuard(context.Background(), time.Millisecond)
