@@ -142,6 +142,30 @@ func TestVMWatchRenamesARenamedVMBack(t *testing.T) {
 	}
 }
 
+// Proxmox VE hands a freed VM ID to the next VM, so a VM with the machine's ID but another SMBIOS
+// UUID is somebody else's and is never renamed.
+func TestVMWatchNeverRenamesAnotherVMThatTookTheID(t *testing.T) {
+	t.Parallel()
+	f := newVMFixture(t)
+	f.names[102] = "cmdb-host-07"
+	f.pve["/nodes/pve2/qemu/102/config"] = `{"smbios1":"uuid=somebody-else,base64=1"}`
+	f.render()
+	if err := f.tick(0); err != nil || len(f.edit.puts) != 0 || f.names[102] != "cmdb-host-07" {
+		t.Fatalf("%v: puts %v, name %q", err, f.edit.puts, f.names[102])
+	}
+}
+
+func TestVMWatchRenamesNothingWhenTheConfigurationCannotBeRead(t *testing.T) {
+	t.Parallel()
+	f := newVMFixture(t)
+	f.names[102] = "cmdb-host-07"
+	delete(f.pve, "/nodes/pve2/qemu/102/config")
+	f.render()
+	if err := f.tick(0); err == nil || len(f.edit.puts) != 0 {
+		t.Fatalf("%v: puts %v", err, f.edit.puts)
+	}
+}
+
 // A VM named after its node, whose ProxmoxMachine has another name as RKE2's and k3s's control
 // planes give it, keeps its name: the cloud controller manager wants it to start with the node's.
 func TestVMWatchKeepsAVMNamedAfterItsNode(t *testing.T) {

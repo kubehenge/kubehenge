@@ -179,6 +179,7 @@ A node that never joins its cluster says why in its boot log ([troubleshooting.m
   - Kubehenge's node templates allow the agent to read cloud-init's output and the node's copy of its journals (`/var/log/kubehenge`, root's alone).
   - Their SELinux policy keeps it from the rest of `/var/log` and from the node's keys and kubeconfigs.
   - In a VM cloned from a template of your own, it reaches whatever that VM's agent allows.
+- **The address holds need it.** The controller finds the addresses of VMs that no machine owns through the guest agent (see [Restoring](#restoring-a-snapshot-of-the-management-cluster)). With the setting off, a VM the management cluster forgot keeps no protected address, and a new machine can get it.
 - **Switching it off,** by unticking **Nodes' boot logs** in the setup or setting `node_boot_logs = false`, takes the privilege away. The interface and `kubectl` then offer Talos nodes' boot logs alone.
 
 ## kubectl changes
@@ -303,7 +304,7 @@ Use **Recover…** in the backup volume's box, or `kubehenge appliance etcd-back
 
 **Restore…** on a snapshot wipes etcd on every control-plane node of the management cluster and restores it from the snapshot. Every cluster's objects go back to then.
 
-After a restore, and then daily, the controller compares each cluster with its VMs. A cluster whose VMs are all gone shows **VMs missing** on its Health page. VMs in Kubehenge's pools that no cluster owns show as **Unowned VMs** on the management cluster's Health. Nothing deletes them.
+After a restore, and then daily, the controller compares each cluster with its VMs. A cluster whose VMs are all gone shows **VMs missing** on its Health page. VMs in Kubehenge's pools that no cluster owns show as **Unowned VMs** on the management cluster's Health. Nothing deletes them. An address such an unowned VM answers on, inside a cluster's node range, is held: a new machine never gets it. The hold ends by itself within a minute of the VM being deleted ([troubleshooting.md](troubleshooting.md#an-address-is-held-for-a-vm-no-machine-owns)).
 
 A restore counts as a run of the management cluster. It needs only the nodes' Talos API, so it works while the management cluster's own API does not answer.
 

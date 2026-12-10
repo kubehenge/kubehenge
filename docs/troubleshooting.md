@@ -381,6 +381,16 @@ A build from the interface or the weekly build is tried three times, 2 and then 
 | "the publisher keeps … in none of its folders" | Neither the publisher's mirror nor its vault holds the cloud image this Kubehenge release pins ([templates.md](templates.md#image-checks)). Check that the appliance reaches both, then try again. If they answer and the image is gone, update Kubehenge. |
 | A command in the build VM failed, such as the package manager, with the end of the build's log below the error | The VM has no network. Its packages come from the disk the appliance made, so a package that is missing there names the dependency the appliance could not resolve. A package whose signature does not check out stops the build the same way. A Talos build's VM has to reach the addresses the build needs ([architecture.md](architecture.md#hosts-each-part-reaches)), by DHCP on its bridge or its static address. |
 
+### An address is held for a VM no machine owns
+
+A new machine is refused an address, or an address is missing from the range, with the event `AddressHeld` on the cluster. A VM that the management cluster forgot (after a restore, say) still answers on it, so the controller holds it instead of giving it to a new machine. List the holds:
+
+```sh
+kubectl get ipaddresses.ipam.cluster.x-k8s.io -A -l kubehenge.dev/held-for-vm
+```
+
+The label is the VM's ID. Drain and delete the VM's node and delete the VM in Proxmox VE. The hold goes within a minute, with no second step. Holds need **Nodes' boot logs** on ([install-settings.md](install-settings.md#nodes-boot-logs)).
+
 ### Node addresses run out
 
 A machine stays pending without an address. Every node takes one address from the cluster's node addresses. An upgrade, a scale-up or a node replacement creates a new node before an old one goes. The IP pools show what is taken:
@@ -1193,7 +1203,7 @@ Clusters changed since the snapshot go back to then, and the controller [lists w
 After a restore of the management cluster, and then daily, the controller compares every cluster with the VMs in its pool.
 
 - **VMs missing** on a cluster's Health means none of its VMs exists, as for a cluster deleted since the snapshot. Delete the cluster, or create it again with `kubehenge cluster create --from <spec>` after restoring its VMs.
-- **Unowned VMs** on the management cluster's Health means VMs in Kubehenge's pools that no cluster owns, as for a cluster created since the snapshot. Delete them in Proxmox VE when you are sure.
+- **Unowned VMs** on the management cluster's Health means VMs in Kubehenge's pools that no cluster owns, as for a cluster created since the snapshot. Delete them in Proxmox VE when you are sure. Their addresses are held meanwhile ([below](#an-address-is-held-for-a-vm-no-machine-owns)).
 - The token that lists the VMs must see them. A list with no VM at all is taken as a token that sees nothing, and marks no cluster.
 
 `kubehenge cluster create --from` restores the spec's Secrets with the appliance's recovery key, which an export carries. It names any Secret it cannot open. `--without-secrets` goes on without them.

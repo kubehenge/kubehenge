@@ -4574,6 +4574,53 @@ EOF
     pve -X POST "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/stop" > /dev/null
     until_true 1800 "machine ${machine} replaced" absent kubectl -n "${ns}" get machine "${machine}"
     workers 1
+
+    step "a worker the management cluster forgot keeps its address"
+    # The state a restore leaves: the VM runs, and no object of the management cluster names it.
+    worker=$(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name},!cluster.x-k8s.io/control-plane" -o json | jq -r '[.items[] | select(.metadata.deletionTimestamp == null)][0].metadata.name // empty')
+    [ -n "${worker}" ] || fail "no worker machine to forget"
+    infra=$(kubectl -n "${ns}" get machine "${worker}" -o jsonpath='{.spec.infrastructureRef.name}')
+    vmid=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o jsonpath='{.spec.virtualMachineID}')
+    node=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o jsonpath='{.status.proxmoxNode}')
+    kept_claim=$(kubectl -n "${ns}" get ipaddressclaims.ipam.cluster.x-k8s.io -l "cluster.x-k8s.io/cluster-name=${name}" -o json |
+        jq -r --arg i "${infra}" '[.items[] | select(.metadata.name | startswith($i) | not)][0].metadata.name // empty')
+    [ -n "${kept_claim}" ] || fail "no other claim of ${name} to ask an address for"
+    address_json=$(kubectl -n "${ns}" get ipaddresses.ipam.cluster.x-k8s.io -o json |
+        jq -c --arg i "${infra}" '[.items[] | select(.spec.claimRef.name | startswith($i))][0] // empty')
+    [ -n "${address_json}" ] || fail "no address of ${infra}"
+    forgotten=$(jq -r '.spec.address' <<< "${address_json}")
+    printf 'forgetting %s (VM %s on %s, %s)\n' "${worker}" "${vmid}" "${node}" "${forgotten}"
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type merge -p '{"spec":{"paused":true}}'
+    for object in "ipaddresses.ipam.cluster.x-k8s.io/$(jq -r '.metadata.name' <<< "${address_json}")" \
+        "ipaddressclaims.ipam.cluster.x-k8s.io/$(jq -r '.spec.claimRef.name' <<< "${address_json}")" \
+        "proxmoxmachine/${infra}" "machine/${worker}"; do
+        kubectl -n "${ns}" patch "${object}" --type merge -p '{"metadata":{"finalizers":null}}' > /dev/null
+        kubectl -n "${ns}" delete "${object}" --wait=false --ignore-not-found > /dev/null
+    done
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type merge -p '{"spec":{"paused":false}}'
+    forged=$(jq -c --arg c "${kept_claim}" '{apiVersion, kind, metadata: {name: "e2e-forgotten", namespace: .metadata.namespace},
+        spec: (.spec | .claimRef.name = $c)}' <<< "${address_json}")
+    set +e
+    refusal=$(kubectl create -f - <<< "${forged}" 2>&1)
+    refused=$?
+    set -e
+    [ "${refused}" -ne 0 ] || fail "an address a VM the management cluster forgot has was handed out"
+    case "${refusal}" in
+        *"VM ${vmid}"*) ;;
+        *) fail "the refusal does not name VM ${vmid}: ${refusal}" ;;
+    esac
+    held() { kubectl -n "${ns}" get ipaddresses.ipam.cluster.x-k8s.io -l "kubehenge.dev/held-for-vm=${vmid}" -o json | jq -e --arg a "${forgotten}" 'any(.items[]; .spec.address == $a)' > /dev/null; }
+    until_true 60 "the address held for VM ${vmid}" held
+    workers 1
+    new_worker=$(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name},!cluster.x-k8s.io/control-plane" -o json | jq -r '[.items[] | select(.metadata.deletionTimestamp == null)][0].metadata.name // empty')
+    new_address=$(kubectl -n "${ns}" get ipaddresses.ipam.cluster.x-k8s.io -o json |
+        jq -r --arg w "${new_worker}" '[.items[] | select(.spec.claimRef.name | startswith($w))][0].spec.address // empty')
+    [ -n "${new_address}" ] && [ "${new_address}" != "${forgotten}" ] || fail "the replacement worker has ${new_address:-no address}, the forgotten VM's is ${forgotten}"
+    pve -X POST "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/stop" > /dev/null
+    until_true 120 "VM ${vmid} stopped" sh -c "curl -sS --fail ${curl_ca} -H 'Authorization: PVEAPIToken=${KUBEHENGE_PROXMOX_TOKEN}' '${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/current' | jq -e '.data.status == \"stopped\"' > /dev/null"
+    pve -X DELETE "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}?purge=1&destroy-unreferenced-disks=1" > /dev/null
+    wl delete node "${worker}" --ignore-not-found > /dev/null
+    until_true 120 "the hold on ${forgotten} gone" sh -c "! kubectl -n ${ns} get ipaddresses.ipam.cluster.x-k8s.io -l kubehenge.dev/held-for-vm=${vmid} -o name | grep -q ."
 fi
 
 step "the logs and events of both clusters hold nothing a healthy run does not"

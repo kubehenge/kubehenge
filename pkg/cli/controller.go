@@ -392,13 +392,17 @@ func (o *controllerOptions) run(ctx context.Context, conn *pve.Config) error {
 	if err = o.addReclaimer(mgr, conn, cloud, remotes); err != nil {
 		return err
 	}
-	if err = o.addPlacement(mgr, extensions, scheme, o.newHooks(mgr, registrar, cloud, rancherMinors), cloud); err != nil {
+	holds := &provisioner.AddressHolds{
+		Client: mgr.GetClient(), ClassNamespace: o.r.ClassNamespace, WorkloadPool: o.r.WorkloadPool,
+		Proxmox: cloud.Client, AgentReads: o.bootLogs, Events: mgr.GetEventRecorder("kubehenge"),
+	}
+	if err = o.addPlacement(mgr, extensions, scheme, o.newHooks(mgr, registrar, cloud, rancherMinors), holds, cloud); err != nil {
 		return err
 	}
 	if err = o.addUpgrader(mgr, cloud.Client, rancherMinors, remotes); err != nil {
 		return err
 	}
-	if err = o.addWatches(mgr, remotes, cloud.Client); err != nil {
+	if err = o.addWatches(mgr, remotes, cloud.Client, holds); err != nil {
 		return err
 	}
 	if err = o.addProbes(mgr); err != nil {
@@ -886,8 +890,8 @@ func (o *controllerOptions) addAutoscalers(mgr manager.Manager, remotes *provisi
 // addPlacement serves the hooks, among them the patch naming the nodes capmox may use, and adds the
 // Placer that keeps the online nodes those come from recorded on every cluster, and what keeps
 // control-plane VMs apart with Proxmox VE HA.
-func (o *controllerOptions) addPlacement(mgr manager.Manager, extensions *server.Server, scheme *runtime.Scheme, hooks *provisioner.Hooks, cloud *provisioner.Proxmox) error {
-	if err := addHooks(extensions, scheme, hooks); err != nil {
+func (o *controllerOptions) addPlacement(mgr manager.Manager, extensions *server.Server, scheme *runtime.Scheme, hooks *provisioner.Hooks, holds *provisioner.AddressHolds, cloud *provisioner.Proxmox) error {
+	if err := addHooks(extensions, scheme, hooks, holds); err != nil {
 		return err
 	}
 	placer := &provisioner.Placer{
@@ -1073,7 +1077,7 @@ func (o *controllerOptions) addEtcd(mgr manager.Manager, c *proxmox.Client, remo
 // addWatches adds what looks at every cluster for what Cluster API does not see through: a roll of
 // a single control plane that stalled, certificates about to run out, VMs that do not run and
 // storage nearly full.
-func (o *controllerOptions) addWatches(mgr manager.Manager, remotes *provisioner.Remotes, c *proxmox.Client) error {
+func (o *controllerOptions) addWatches(mgr manager.Manager, remotes *provisioner.Remotes, c *proxmox.Client, holds *provisioner.AddressHolds) error {
 	rolls := &provisioner.RollWatch{
 		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), ClassNamespace: o.r.ClassNamespace, APIs: remotes, Events: mgr.GetEventRecorder("kubehenge"),
 		Interval: time.Minute, StallAfter: o.r.StallAfter,
@@ -1091,7 +1095,7 @@ func (o *controllerOptions) addWatches(mgr manager.Manager, remotes *provisioner
 	vms := &provisioner.VMWatch{
 		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), ClassNamespace: o.r.ClassNamespace, WorkloadPool: o.r.WorkloadPool,
 		Proxmox: c, Workloads: remotes, Events: mgr.GetEventRecorder("kubehenge"),
-		Interval: vmWatchInterval,
+		Interval: vmWatchInterval, Holds: holds,
 	}
 	if o.bootLogs {
 		vms.Files = &provisioner.ProxmoxGuestFiles{Client: c}
@@ -1197,7 +1201,7 @@ func (o *controllerOptions) tokenJob(mgr manager.Manager, template string) *prov
 }
 
 // addHooks serves the Runtime Extension's hooks and the Cluster validation.
-func addHooks(extensions *server.Server, scheme *runtime.Scheme, hooks *provisioner.Hooks) error {
+func addHooks(extensions *server.Server, scheme *runtime.Scheme, hooks *provisioner.Hooks, holds *provisioner.AddressHolds) error {
 	handlers := []server.ExtensionHandler{
 		{Hook: runtimehooksv1.BeforeClusterCreate, Name: "before-cluster-create", HandlerFunc: provisioner.Measured("before-cluster-create", hooks.BeforeClusterCreate)},
 		{Hook: runtimehooksv1.BeforeClusterUpgrade, Name: "before-cluster-upgrade", HandlerFunc: provisioner.Measured("before-cluster-upgrade", hooks.BeforeClusterUpgrade)},
@@ -1209,7 +1213,7 @@ func addHooks(extensions *server.Server, scheme *runtime.Scheme, hooks *provisio
 			return fmt.Errorf("hook %s: %w", handlers[i].Name, err)
 		}
 	}
-	for path, h := range provisioner.AdmissionWebhooks(scheme, hooks) {
+	for path, h := range provisioner.AdmissionWebhooks(scheme, hooks, holds) {
 		extensions.Register(path, h)
 	}
 	return nil

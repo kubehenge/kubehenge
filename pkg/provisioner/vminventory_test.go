@@ -120,3 +120,17 @@ func TestVMInventoryListsVMsNoClusterOwns(t *testing.T) {
 		t.Fatalf("unowned VMs = %v, want [201 202]", ids)
 	}
 }
+
+// Proxmox VE hands a freed VM ID to the next VM, so a machine's ID alone does not make a VM its own.
+func TestVMInventoryListsAVMThatTookAMachinesFreedID(t *testing.T) {
+	t.Parallel()
+	f := newVMFixture(t)
+	i := f.inventory(guestIn(101, "web-cp-0", inventoryPool) + "," + guestIn(102, "someone-elses", inventoryPool))
+	if err := i.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	unowned := f.unowned()
+	if len(unowned) != 1 || unowned[0].VMID != 102 {
+		t.Fatalf("unowned VMs = %v, want [102]", unowned)
+	}
+}
