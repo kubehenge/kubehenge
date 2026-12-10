@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"slices"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/yaml"
 )
@@ -46,6 +48,24 @@ type GitRepository struct {
 	// CABundle is the PEM authority of a repository server whose certificate the usual authorities
 	// do not sign.
 	CABundle string `json:"caBundle,omitempty"`
+}
+
+// checkSecretNames refuses a Secret of the owner's named as one the controller keeps in the
+// engine's namespace, which it would delete when it no longer needs it.
+func (g *GitOps) checkSecretNames(path *field.Path) field.ErrorList {
+	var errs field.ErrorList
+	for _, f := range []struct {
+		name string
+		path *field.Path
+	}{
+		{g.ExistingSecret, path.Child("existingSecret")},
+		{g.SignIn.ExistingSecret, path.Child("signIn", "existingSecret")},
+	} {
+		if slices.Contains([]string{argoCDRepositorySecret, fluxPullSecret, argoCDClientSecret, fluxWebSecret}, f.name) {
+			errs = append(errs, field.Invalid(f.path, f.name, "Kubehenge keeps a Secret of this name in the engine's namespace. Give your Secret another name"))
+		}
+	}
+	return errs
 }
 
 // checkRepositoryCA holds the repository's authority to certificates in PEM, for a repository read

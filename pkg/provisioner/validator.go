@@ -412,6 +412,11 @@ func validateGitOps(c *clusterv1.Cluster) field.ErrorList {
 			return field.ErrorList{field.Invalid(path.Child("repository", "caBundle"), nil, caErr.Error())}
 		}
 	}
+	if g.Enabled {
+		if errs := g.checkSecretNames(path); len(errs) > 0 {
+			return errs
+		}
+	}
 	if !g.Enabled || (!g.UI && len(g.Admins) == 0) {
 		return nil
 	}
