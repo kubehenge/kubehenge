@@ -141,6 +141,15 @@ func TestClusterWebhookSkipsUpdatesItDoesNotCheck(t *testing.T) {
 		"the Cilium id removed":     {"UPDATE", webhookCluster("v1.36.5", map[string]string{}, nil, nil), before, true},
 		"the Cilium id set":         {"UPDATE", before, webhookCluster("v1.36.5", nil, nil, nil), true},
 		"abandon added, even empty": {"UPDATE", webhookCluster("v1.36.5", with(map[string]string{abandon: ""}), nil, nil), before, true},
+		"a restore asked":           {"UPDATE", webhookCluster("v1.36.5", with(map[string]string{"kubehenge.dev/etcd-restore": "{}"}), nil, nil), before, true},
+		"a rollout asked":           {"UPDATE", webhookCluster("v1.36.5", with(map[string]string{"kubehenge.dev/node-image-rollout": "build-1"}), nil, nil), before, true},
+		"an idle cluster deleted":   {"DELETE", nil, before, false},
+		"a restoring cluster deleted": {
+			"DELETE", nil, webhookCluster("v1.36.5", with(map[string]string{"kubehenge.dev/etcd-restore": "{}"}), nil, nil), true,
+		},
+		"an upgrading cluster deleted": {
+			"DELETE", nil, webhookCluster("v1.36.5", with(map[string]string{"kubehenge.dev/talos-upgrading": "x"}), nil, nil), true,
+		},
 	} {
 		if got := called(t, w, tc.operation, tc.object, tc.old); got != tc.called {
 			t.Errorf("%s: webhook called %v, want %v", name, got, tc.called)

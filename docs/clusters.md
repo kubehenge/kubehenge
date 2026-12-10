@@ -1904,7 +1904,7 @@ Deleting the cluster that runs Rancher first removes every registered cluster fr
 
 ### Delete with kubectl or GitOps
 
-A cluster is deleted only once it carries the annotation `kubehenge.dev/allow-deletion`. Without it, the API server refuses the delete. This also holds for a GitOps prune and a deleted namespace. The interface and `kubehenge cluster delete --yes` set it themselves.
+A cluster is deleted only once it carries the annotation `kubehenge.dev/allow-deletion`. Without it, the API server refuses the delete. This also holds for a GitOps prune and a deleted namespace. The interface and `kubehenge cluster delete --yes` set it themselves. The annotation does not lift the refusal while an etcd restore or a Talos node upgrade runs. Delete once it has settled.
 
 ```sh
 kubectl -n clusters annotate cluster prod kubehenge.dev/allow-deletion=true

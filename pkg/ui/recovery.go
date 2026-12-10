@@ -101,6 +101,9 @@ func recoveryRefusal(c *clusterv1.Cluster) string {
 	if provisioner.RestoreInProgress(c) {
 		return "the cluster's etcd is being restored already"
 	}
+	if c.Annotations[provisioner.TalosUpgradingAnnotation] != "" {
+		return provisioner.TalosUpgradeRunning
+	}
 	return ""
 }
 
