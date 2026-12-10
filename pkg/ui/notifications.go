@@ -81,6 +81,13 @@ const notifyEtcdBackupsKey = "management/etcd-backups"
 // notifyCertificateKey is the problem that the interface gave up getting its certificate from ACME.
 const notifyCertificateKey = "management/certificate"
 
+// notifyCredentialsKey is the problem that the management cluster's admin credentials run out.
+const notifyCredentialsKey = "management/credentials"
+
+// notifyCredentialsDays is how long before they run out the credentials are told, the same as
+// certificateWarningDays in web/src/certificate-expiry.ts.
+const notifyCredentialsDays = 30
+
 // notifyExportKey is the problem that the appliance's state was not exported since its backup
 // settings last changed.
 const notifyExportKey = "management/export"
@@ -171,6 +178,7 @@ func (s *Server) notifyOnce(ctx context.Context) {
 	s.findManagement(ctx, kube, namespaces, &found)
 	s.findBackupGaps(&found)
 	s.findCertificate(&found)
+	s.findCredentials(&found)
 	if kube != nil && namespaces != nil {
 		s.findClusters(ctx, kube, namespaces, &found)
 	}
@@ -222,6 +230,10 @@ func (st *notifyState) stepProblems(now time.Time, found []notify.Notice) []noti
 				p.Seen = f.At
 			}
 			st.Problems[f.Key] = p
+		}
+		// A warning that turns into an error is told again.
+		if p.Told && f.Severity == notify.Error && p.Severity != notify.Error {
+			p.Told = false
 		}
 		told := p.Told
 		p.Notice = *f
@@ -365,6 +377,31 @@ func (s *Server) findBackupGaps(found *notifyFound) {
 			Text: "The backup settings changed since the last export. A new appliance cannot restore without it.", Link: link,
 		})
 	}
+}
+
+// findCredentials adds the problem that the management cluster's admin kubeconfig and
+// talosconfig run out within notifyCredentialsDays, or have. An apply renews them.
+func (s *Server) findCredentials(found *notifyFound) {
+	if s.Appliance == nil {
+		return
+	}
+	last := s.Appliance.LastApplied()
+	if last == nil || last.CredentialsExpire.IsZero() {
+		return
+	}
+	now := s.now()
+	if last.CredentialsExpire.Sub(now) >= notifyCredentialsDays*24*time.Hour {
+		return
+	}
+	severity, title := notify.Warning, "Management cluster's credentials run out on "+last.CredentialsExpire.UTC().Format(time.DateOnly)
+	if !last.CredentialsExpire.After(now) {
+		severity, title = notify.Error, "Management cluster's credentials ran out on "+last.CredentialsExpire.UTC().Format(time.DateOnly)
+	}
+	found.problems = append(found.problems, notify.Notice{
+		Key: notifyCredentialsKey, Severity: severity, Title: title,
+		Text: "The appliance cannot reach its management cluster without them. Apply the management cluster again in Administration, which renews them.",
+		Link: s.notifyLink("/administration"),
+	})
 }
 
 // findManagement adds the management cluster's problems: not answering, a node not ready, or a

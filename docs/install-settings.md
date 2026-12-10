@@ -336,6 +336,7 @@ The appliance tells a webhook, an ntfy topic or an email address when something 
 - an item on a cluster's Health page that has stood for 5 minutes, and again once it clears
 - an alert firing in a cluster with the monitoring add-on, which shows on its Health page too
 - the management cluster not answering, one of its nodes not ready or a controller short of replicas
+- the management cluster's credentials running out within 30 days, or having, until an apply renews them
 - a failed run: a setup, a template build, a backup, an etcd snapshot or an upgrade
 
 **Administration, Notifications** sets each target and shows its last sending. **Send test** sends one to each. Both need `Sys.Modify` on `/`.
