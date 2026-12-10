@@ -235,6 +235,7 @@ type Server struct {
 	applianceIDs readCache[int]
 	etags        etagCache
 	health       readCache[healthView]
+	fleet        readCache[fleetRead]
 	veleroRuns   readCache[[]runView]
 	privileges   readCache[*userPrivileges]
 	vmLoads      vmLoadCache
@@ -703,7 +704,7 @@ func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request, user)) h
 		if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), tokenPrefix); ok {
 			if ticket := s.tokenUser(w, r, token); ticket != nil {
 				w.Header().Set(versionHeader, release.Version)
-				next(w, r, user{ticket: ticket})
+				s.running(next, w, r, user{ticket: ticket})
 			}
 			return
 		}
@@ -729,7 +730,16 @@ func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request, user)) h
 		// in see the version, so it tells no one else what to attack.
 		w.Header().Set(versionHeader, release.Version)
 		s.followUpgrade(r, user{session: sess, ticket: ticket})
-		next(w, r, user{session: sess, ticket: ticket})
+		s.running(next, w, r, user{session: sess, ticket: ticket})
+	}
+}
+
+// running runs a handler, and after a write by the user drops the fleet summary shared among their
+// requests, so that what they changed shows at once.
+func (s *Server) running(next func(http.ResponseWriter, *http.Request, user), w http.ResponseWriter, r *http.Request, u user) {
+	next(w, r, u)
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		s.fleet.drop(u.ticket.Username)
 	}
 }
 

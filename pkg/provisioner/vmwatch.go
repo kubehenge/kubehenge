@@ -108,7 +108,10 @@ type proxmoxEditor interface {
 type VMWatch struct {
 	Client client.Client
 	// Reader reads a cluster past the cache, after a write to it conflicted.
-	Reader         client.Reader
+	Reader client.Reader
+	// Cache lists Machines and ProxmoxMachines for what only informs, past the API server. Unset, those
+	// lists are live.
+	Cache          client.Reader
 	ClassNamespace string
 	// WorkloadPool is the pool the clusters' own pools nest under.
 	WorkloadPool string
@@ -190,7 +193,7 @@ func (w *VMWatch) Start(ctx context.Context) error {
 			ctrl.LoggerFrom(ctx).WithName("vm-watch").Error(err, "reading Proxmox VE")
 			return
 		}
-		eachCluster(ctx, w.Client, w.ClassNamespace, "vm-watch", func(ctx context.Context, c *clusterv1.Cluster) error {
+		eachClusterSerially(ctx, w.Client, w.ClassNamespace, "vm-watch", func(ctx context.Context, c *clusterv1.Cluster) error {
 			return w.watch(ctx, c, look)
 		})
 	})
@@ -324,12 +327,12 @@ type clusterVM struct {
 
 // clusterVMs lists the VMs of the cluster's machines that joined and are not being deleted.
 func (w *VMWatch) clusterVMs(ctx context.Context, c *clusterv1.Cluster) ([]clusterVM, error) {
-	machines, err := clusterMachines(ctx, w.Client, c)
+	machines, err := clusterMachines(ctx, readOnly(w.Cache, w.Client), c)
 	if err != nil {
 		return nil, err
 	}
 	pms := proxmoxMachineList()
-	if err := w.Client.List(ctx, pms, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {
+	if err := readOnly(w.Cache, w.Client).List(ctx, pms, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {
 		return nil, fmt.Errorf("listing the cluster's ProxmoxMachines: %w", err)
 	}
 	ids := map[string]int64{}

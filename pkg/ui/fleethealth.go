@@ -14,6 +14,9 @@ import (
 // the worst, for the rail to say why, and a few after it.
 const fleetHealthItems = 3
 
+// fleetHealthShared is how long one round of the fleet's summaries serves the same user's requests.
+const fleetHealthShared = 10 * time.Second
+
 // fleetHealthView is how one cluster stands, as its health page sums it up.
 type fleetHealthView struct {
 	Namespace string          `json:"namespace"`
@@ -27,13 +30,39 @@ type fleetHealthView struct {
 }
 
 // fleetHealth answers with the verdict and the worst items needing attention of every cluster the
-// user may see, from the reads the health pages share.
+// user may see, from the reads the health pages share. The user's tabs and polls within
+// fleetHealthShared share one round of reads, which a write of the user's own ends.
 func (s *Server) fleetHealth(w http.ResponseWriter, r *http.Request, u user) {
 	shown, ok := s.shownClusters(w, r, u)
 	if !ok {
 		return
 	}
-	ctx := r.Context()
+	keys := make([]string, len(shown))
+	for i, c := range shown {
+		keys[i] = clusterKey(c.Namespace, c.Name)
+	}
+	who, set := u.ticket.Username, strings.Join(keys, "\x00")
+	read := func(ctx context.Context) fleetRead { return fleetRead{set: set, views: s.readFleet(ctx, u, shown)} }
+	got, err := s.fleet.get(r.Context(), who, fleetHealthShared, s.now, read)
+	if err == nil && got.set != set {
+		// A cluster came or went since the shared round.
+		s.fleet.drop(who)
+		got, err = s.fleet.get(r.Context(), who, fleetHealthShared, s.now, read)
+	}
+	if err != nil {
+		return
+	}
+	writeJSON(w, http.StatusOK, got.views)
+}
+
+// fleetRead is one round of the fleet's summaries, for the clusters in set.
+type fleetRead struct {
+	set   string
+	views []*fleetHealthView
+}
+
+// readFleet sums up each of the clusters, a few at once.
+func (s *Server) readFleet(ctx context.Context, u user, shown []*clusterv1.Cluster) []*fleetHealthView {
 	out := make([]*fleetHealthView, len(shown))
 	inParallel(len(shown), func(i int) {
 		c := shown[i]
@@ -69,7 +98,7 @@ func (s *Server) fleetHealth(w http.ResponseWriter, r *http.Request, u user) {
 		}
 		return strings.Compare(a.Name, b.Name)
 	})
-	writeJSON(w, http.StatusOK, result)
+	return result
 }
 
 // summed is a cluster's health page cut down to what the fleet shows of it.

@@ -62,7 +62,10 @@ func QuorumLostHead(message string) string {
 type EtcdWatch struct {
 	Client client.Client
 	// Reader reads a cluster past the cache, after a write to it conflicted.
-	Reader         client.Reader
+	Reader client.Reader
+	// Cache lists Machines and ProxmoxMachines for what only informs, past the API server. Unset, those
+	// lists are live.
+	Cache          client.Reader
 	ClassNamespace string
 	// Proxmox lists the VMs and nodes with the controller's token.
 	Proxmox proxmoxReader
@@ -151,9 +154,12 @@ func (w *EtcdWatch) round(ctx context.Context) error {
 		return err
 	}
 	record := EtcdHealth{Checked: w.now().UTC(), Nodes: look.nodes, Clusters: []EtcdSet{}}
+	var mu sync.Mutex
 	eachCluster(ctx, w.Client, w.ClassNamespace, "etcd-watch", func(ctx context.Context, c *clusterv1.Cluster) error {
 		members, err := w.watch(ctx, c, look)
 		if len(members) > 0 {
+			mu.Lock()
+			defer mu.Unlock()
 			record.Clusters = append(record.Clusters, EtcdSet{Cluster: c.Namespace + "/" + c.Name, Members: members})
 		}
 		return err
@@ -174,12 +180,12 @@ func (m *cpMachine) running() bool { return m.listed && m.guest.Status == "runni
 
 // controlPlaneVMs lists the cluster's control-plane machines that are not being deleted, with their VMs.
 func (w *EtcdWatch) controlPlaneVMs(ctx context.Context, c *clusterv1.Cluster, look *pveLook) ([]cpMachine, error) {
-	machines, err := clusterMachines(ctx, w.Client, c)
+	machines, err := clusterMachines(ctx, readOnly(w.Cache, w.Client), c)
 	if err != nil {
 		return nil, err
 	}
 	pms := proxmoxMachineList()
-	if err := w.Client.List(ctx, pms, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {
+	if err := readOnly(w.Cache, w.Client).List(ctx, pms, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {
 		return nil, fmt.Errorf("listing the cluster's ProxmoxMachines: %w", err)
 	}
 	ids := map[string]int64{}
