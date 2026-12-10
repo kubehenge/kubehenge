@@ -1403,6 +1403,8 @@ export interface SetupStatus {
   /** The appliance's actions that cannot start now, each with why. */
   blocked?: Blocked;
   settings?: ManagementSettings;
+  /** Names the saved settings, which a save sends back so another's change is not undone unseen. */
+  settingsStamp?: string;
   /** Whether a Proxmox VE backup job includes the appliance. Absent when not known. */
   backup?: boolean;
   /** When the interface's certificate runs out. For administrators only. */

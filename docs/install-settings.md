@@ -2,6 +2,8 @@
 
 What each opt-in setting of the management cluster grants and risks. Backups, notifications and the module's variables are here too.
 
+An apply sets all the settings from the form it was made in. If another administrator has applied settings since the form opened, the apply is refused with "the management settings changed meanwhile. Reload and try again", and the form keeps what was typed. A request from a script that sends no `X-Kubehenge-Settings` header, the stamp of the settings it read, is checked against nothing.
+
 ## Proxmox VE HA
 
 Proxmox VE lets only `Sys.Console` on `/` create HA resources and rules. So this setting creates a user of its own, `kubehenge-ha@pve`, with an API token holding `Sys.Audit` and `Sys.Console` on `/`. With the setting on, every node that runs an HA resource arms Proxmox VE's watchdog and restarts itself when it loses quorum.

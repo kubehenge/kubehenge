@@ -688,6 +688,9 @@ type browser struct {
 	// generation, when set, is sent with each request as the cluster's generation a change was
 	// made against.
 	generation string
+	// settingsStamp, when set, is sent with each request as the stamp of the management settings a
+	// save was made against.
+	settingsStamp string
 	// token, when set, is sent with each request as a Proxmox VE API token, as a script would.
 	token string
 	// cli, when set, says with each request that it comes from the kubehenge CLI.
@@ -705,6 +708,9 @@ func (b *browser) do(method, path, body string) *httptest.ResponseRecorder {
 	}
 	if b.generation != "" {
 		req.Header.Set(generationHeader, b.generation)
+	}
+	if b.settingsStamp != "" {
+		req.Header.Set(settingsHeader, b.settingsStamp)
 	}
 	if b.host != "" {
 		req.Host = b.host
