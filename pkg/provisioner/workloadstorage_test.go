@@ -142,6 +142,35 @@ func TestReclaimLiftsProtectionAroundTheDeletionAndRestoresIt(t *testing.T) {
 	}
 }
 
+// replacedTokenCloud replaces the token of a cluster whose Secret is gone.
+type replacedTokenCloud struct{ fakeCloud }
+
+func (*replacedTokenCloud) Ensure(ctx context.Context, _ Names, _ Access, _ Credentials, _ func(Credentials) error) (Credentials, error) {
+	if flag, ok := ctx.Value(tokenReplacedKey{}).(*bool); ok {
+		*flag = true
+	}
+	return Credentials{}, nil
+}
+
+func TestReplacedTokenRaisesAnEvent(t *testing.T) {
+	t.Parallel()
+	c := cluster()
+	rec := events.NewFakeRecorder(5)
+	kube := fake.NewClientBuilder().WithScheme(remoteScheme).Build()
+	r := &Reconciler{Client: kube, Cloud: &replacedTokenCloud{}, WorkloadPool: "kubehenge", Events: rec}
+	if _, err := r.ensureCloud(context.Background(), c, Access{}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-rec.Events:
+		if !strings.Contains(got, "TokenReplaced") || !strings.Contains(got, credentialsSecretName(c)) {
+			t.Errorf("event %q", got)
+		}
+	default:
+		t.Error("no event")
+	}
+}
+
 // lostOwnerCloud creates a new volume owner VM in place of one that is gone.
 type lostOwnerCloud struct{ fakeCloud }
 

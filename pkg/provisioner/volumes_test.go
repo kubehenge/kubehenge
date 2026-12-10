@@ -1108,6 +1108,41 @@ func TestRenewalKeepsWhatAnAdministratorAdded(t *testing.T) {
 	}
 }
 
+// A deleted token Secret leaves the owner VM in the pool. It is adopted, never made twice, and the
+// token is replaced.
+func TestOwnerInThePoolIsAdoptedWhenTheTokenSecretIsGone(t *testing.T) {
+	t.Parallel()
+	f := newFakePVE("a", nil)
+	f.token, f.clusterName = true, "lab"
+	p := serveCloud(t, f)
+	p.Settings = Settings{Role: "kubehenge-cluster"}
+	var recorded []int
+	record := func(c Credentials) error { recorded = append(recorded, c.VolumeOwner); return nil }
+	ctx, replaced := withTokenReplaced(context.Background())
+	c, err := p.Ensure(ctx, webNames, Access{}, Credentials{}, record)
+	if err != nil || c.VolumeOwner != 4242 || c.VolumeOwnerNode != "a" {
+		t.Fatalf("Ensure = %+v, %v; want the owner 4242 on a", c, err)
+	}
+	if !*replaced || f.tokens != 1 {
+		t.Errorf("token replaced %v, %d tokens made", *replaced, f.tokens)
+	}
+	if recorded[len(recorded)-1] != 4242 || slices.Contains(f.requests, "POST /nodes/a/qemu") || slices.Contains(f.requests, "GET /cluster/nextid") || f.destroyed {
+		t.Errorf("recorded %v, requests %v: the owner VM was made again", recorded, f.requests)
+	}
+}
+
+func TestOwnerIsCreatedWhenNoneIsInThePool(t *testing.T) {
+	t.Parallel()
+	f := newFakePVE("a", nil)
+	f.destroyed, f.token, f.clusterName, f.nextIDs = true, true, "lab", []int{4242}
+	p := serveCloud(t, f)
+	p.Settings = Settings{Role: "kubehenge-cluster"}
+	c, err := p.Ensure(context.Background(), webNames, Access{}, Credentials{}, func(Credentials) error { return nil })
+	if err != nil || c.VolumeOwner != 4242 || f.destroyed || !slices.Contains(f.requests, "POST /nodes/a/qemu") {
+		t.Fatalf("Ensure = %+v, %v, destroyed %v, requests %v", c, err, f.destroyed, f.requests)
+	}
+}
+
 func TestOwnerOfTheSameNameInAnotherPoolIsNeverTaken(t *testing.T) {
 	t.Parallel()
 	f := newFakePVE("a", map[string][]string{"a/local": {"local:4242/vm-4242-pvc-1.raw"}})

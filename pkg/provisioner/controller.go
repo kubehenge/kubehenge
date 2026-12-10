@@ -449,12 +449,17 @@ func (r *Reconciler) ensureCloud(ctx context.Context, cluster *clusterv1.Cluster
 		return held, err
 	}
 	record := func(c Credentials) error { return r.keep(ctx, cluster, c, false) }
-	creds, err := r.Cloud.Ensure(ctx, names, access, held, record)
+	ensureCtx, tokenReplaced := withTokenReplaced(ctx)
+	creds, err := r.Cloud.Ensure(ensureCtx, names, access, held, record)
 	// Reported before the error is, as the next try finds the new owner recorded and stays silent.
 	if wasReady && held.VolumeOwner != 0 && creds.VolumeOwner != held.VolumeOwner && r.Events != nil {
 		r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, "VolumeOwnerMissing", "CreateVolumeOwner",
 			"volume owner VM %d is gone, so the volumes named vm-%d-* have no owner: restore a VM with that VMID from a backup, or they are lost. A new owner VM %d was created",
 			held.VolumeOwner, held.VolumeOwner, creds.VolumeOwner)
+	}
+	if *tokenReplaced && r.Events != nil {
+		r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, "TokenReplaced", "CreateToken",
+			"the Proxmox VE token was replaced because its Secret %s was gone", credentialsSecretName(cluster))
 	}
 	if err != nil {
 		return creds, &cloudError{err: err}
