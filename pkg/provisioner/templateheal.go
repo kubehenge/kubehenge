@@ -23,7 +23,7 @@ import (
 
 // TemplateMissingCondition is true on a Cluster while a template line its machines run has no build
 // in the pool. The topology patch fails until one exists, so nothing scales, upgrades or replaces a
-// machine meanwhile. The reason is the state of the build: HealWaiting, HealBuilding or HealFailed.
+// machine meanwhile. The reason is the state of the build: HealWaiting, HealBuilding, HealFailed or HealOff.
 const TemplateMissingCondition = "TemplateMissing"
 
 // The reasons of TemplateMissingCondition.
@@ -31,6 +31,8 @@ const (
 	HealWaiting  = "Waiting"
 	HealBuilding = "Building"
 	HealFailed   = "Failed"
+	// HealOff is the reason where the template refresh is off, so nothing builds the line.
+	HealOff = "RefreshOff"
 )
 
 const (
@@ -211,8 +213,11 @@ type healVerdict struct {
 func (p *TemplateVersions) decideHeal(ctx context.Context, needed map[string]bool, now time.Time) healVerdict {
 	v := healVerdict{reason: HealWaiting}
 	q, requests, err := p.readHealQueue(ctx)
-	if err != nil || requests == nil {
+	if err != nil {
 		return healVerdict{err: err, stop: true}
+	}
+	if requests == nil {
+		return healVerdict{reason: HealOff}
 	}
 	fresh := slices.DeleteFunc(slices.Sorted(maps.Keys(needed)), func(key string) bool { return q.asked[key] })
 	switch {
@@ -246,6 +251,9 @@ func (p *TemplateVersions) markWaiting(ctx context.Context, list *clusterv1.Clus
 				msg += ". Building now"
 			case HealFailed:
 				msg += ". Build failed: " + v.why
+			case HealOff:
+				msg += ". The template refresh is off. Build it with: kubehenge template refresh --missing " +
+					strings.Join(lines, " --missing ") + " --missing-only --node <node>"
 			default:
 				msg += ". The build starts soon"
 			}
