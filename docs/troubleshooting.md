@@ -1214,7 +1214,9 @@ The appliance, the management cluster and every cluster check the Proxmox VE API
   - Ask for the upgrade again, or run `install.sh --upgrade` again.
 - **The browser says the certificate expired.** Renew it with `install.sh --certificate` ([upgrading.md](upgrading.md#the-interfaces-certificate)). The interface warns administrators 30 days ahead.
 - The interface keeps working while the management cluster is unwell. Pages that need it say the management cluster did not answer.
-  - Use **Admin credentials**, or apply the management cluster again from the Administration page.
+  - Start its VMs first. With most of its control planes down, etcd has no quorum and an apply cannot finish.
+  - When the VMs run but etcd does not recover, use **Restore…** under **Backups** ([details](install-settings.md#restoring-a-snapshot)). When the VMs are gone, see [The management cluster's VMs are lost](#the-management-clusters-vms-are-lost).
+  - Otherwise use **Admin credentials**, or apply the management cluster again from the Administration page.
 
 ## Reporting a problem
 
