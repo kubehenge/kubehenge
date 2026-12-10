@@ -26,6 +26,7 @@ type fakeCloud struct {
 	created         int
 	removed         []Names
 	removedHeld     []Credentials
+	removedStorages [][]string
 	access          Access
 	// holderNodes are the nodes the last call asked holder VMs on, and emptied counts the calls that
 	// removed the empty ones.
@@ -63,10 +64,11 @@ func (f *fakeCloud) Ensure(_ context.Context, n Names, access Access, held Crede
 	return c, nil
 }
 
-func (f *fakeCloud) Remove(_ context.Context, n Names, held Credentials, _ string) error {
+func (f *fakeCloud) Remove(_ context.Context, n Names, held Credentials, storages []string, _ bool) ([]string, error) {
 	f.removed = append(f.removed, n)
 	f.removedHeld = append(f.removedHeld, held)
-	return nil
+	f.removedStorages = append(f.removedStorages, storages)
+	return nil, nil
 }
 
 func newReconciler(t *testing.T, cloud Cloud, objs ...client.Object) (*Reconciler, client.Client) {

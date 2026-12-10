@@ -39,20 +39,20 @@ type flakyCloud struct {
 	failures int
 }
 
-func (f *flakyCloud) Remove(ctx context.Context, names Names, held Credentials, storage string) error {
+func (f *flakyCloud) Remove(ctx context.Context, names Names, held Credentials, storages []string, force bool) ([]string, error) {
 	if f.failures > 0 {
 		f.failures--
-		return errors.New("node pve2 is offline")
+		return nil, errors.New("node pve2 is offline")
 	}
-	return f.fakeCloud.Remove(ctx, names, held, storage)
+	return f.fakeCloud.Remove(ctx, names, held, storages, force)
 }
 
 // failingCloud cannot remove a cluster's Proxmox VE objects, as when a node holding its volumes is
 // down.
 type failingCloud struct{ fakeCloud }
 
-func (*failingCloud) Remove(context.Context, Names, Credentials, string) error {
-	return errors.New("node pve2 is offline")
+func (*failingCloud) Remove(context.Context, Names, Credentials, []string, bool) ([]string, error) {
+	return nil, errors.New("node pve2 is offline")
 }
 
 type deletionFixture struct {

@@ -45,11 +45,7 @@ func cloudFailure(c *clusterv1.Cluster) string {
 // workload_datastores: the clusters' tokens hold rights on those storages alone, so a VM or volume
 // on another fails with a permission error.
 func checkStorageListed(c *clusterv1.Cluster, class *clusterv1.ClusterClass) error {
-	storage, _, err := optionalVariable[string](c, "storage")
-	if err != nil {
-		return err
-	}
-	extra, err := storageClassesOf(c)
+	chosen, err := clusterStorages(c)
 	if err != nil {
 		return err
 	}
@@ -57,8 +53,8 @@ func checkStorageListed(c *clusterv1.Cluster, class *clusterv1.ClusterClass) err
 	if allowed == nil {
 		return nil
 	}
-	for _, s := range append([]string{storage}, storagesOf(extra)...) {
-		if s != "" && !slices.Contains(allowed, s) {
+	for _, s := range chosen {
+		if !slices.Contains(allowed, s) {
 			return errors.New(StorageNotListed(s, allowed))
 		}
 	}
