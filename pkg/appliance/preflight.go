@@ -376,6 +376,9 @@ func (s *Settings) checkBridge(inv *Inventory, f *Findings) {
 			f.Errors = append(f.Errors, pve.VLANOnTaggedNetwork(n))
 		}
 	}
+	if _, name := pve.SplitBridge(s.Bridge); len(s.Nodes) > 1 && inv.Networks[name].ZoneType == "simple" {
+		f.Errors = append(f.Errors, fmt.Sprintf("VNet %s is in a simple zone, which does not connect nodes. Use a VLAN, VXLAN or EVPN zone, or choose one Proxmox VE node.", name))
+	}
 	for _, node := range s.Nodes {
 		checkBridgeOn(inv, f, s.Bridge, node, "choose another bridge")
 		s.checkMTUOn(inv, f, node)

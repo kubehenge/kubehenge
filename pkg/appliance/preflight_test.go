@@ -2,6 +2,7 @@ package appliance
 
 import (
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
@@ -185,6 +186,35 @@ func TestPreflightBridgeMustExistOnEveryNode(t *testing.T) {
 	delete(inv.Bridges, "pve1")
 	if f := settings("pve1").Preflight(inv, false); len(f.Errors) != 0 {
 		t.Errorf("bridges that could not be read must not fail the run: %+v", f)
+	}
+}
+
+func TestPreflightRefusesASimpleVNetOnSeveralNodes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		zoneType string
+		nodes    []string
+		refused  bool
+	}{
+		{"simple", []string{"pve1", "pve2"}, true},
+		{"simple", []string{"pve1"}, false},
+		{"vxlan", []string{"pve1", "pve2"}, false},
+	} {
+		s := settings(tc.nodes[0])
+		s.Nodes = tc.nodes
+		s.Bridge = "z/tenants"
+		inv := healthy()
+		inv.Networks = map[string]pve.Network{"tenants": {Zone: "z", ZoneType: tc.zoneType}}
+		inv.Bridges = map[string][]pve.Bridge{}
+		for _, n := range tc.nodes {
+			inv.Bridges[n] = []pve.Bridge{{Bridge: "tenants", Node: n, Zone: "z"}}
+		}
+		f := s.Preflight(inv, false)
+		if tc.refused {
+			mentions(t, f.Errors, "VNet tenants is in a simple zone, which does not connect nodes")
+		} else if slices.ContainsFunc(f.Errors, func(e string) bool { return strings.Contains(e, "simple zone") }) {
+			t.Errorf("%s on %v: %+v", tc.zoneType, tc.nodes, f.Errors)
+		}
 	}
 }
 

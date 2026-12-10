@@ -59,6 +59,9 @@ type Sites struct {
 	// tag on a VM's device would add a second one. A VNet whose zone the token cannot read is not
 	// listed.
 	TaggingVNets map[string]bool
+	// SimpleVNets are the VNets in a simple zone, a separate bridge on each node with no link
+	// between them. A VNet whose zone the token cannot read is not listed.
+	SimpleVNets map[string]bool
 }
 
 // SiteSource looks at the storages and templates; *Proxmox is the real one.
@@ -147,7 +150,7 @@ func (p *Proxmox) readNetworks(ctx context.Context, s *Sites) {
 	for _, v := range vnets {
 		s.VNets[v.VNet] = v.Zone
 	}
-	s.TaggingVNets = p.taggingVNets(ctx, vnets)
+	s.TaggingVNets, s.SimpleVNets = p.zoneKinds(ctx, vnets)
 	var zones []struct {
 		SDN    string `json:"sdn"`
 		Node   string `json:"node"`
@@ -174,28 +177,31 @@ type sdnVNet struct {
 	VLANAware pveFlag `json:"vlanaware"`
 }
 
-// taggingVNets are the VNets whose zone tags all its traffic. Where the zones cannot be read, none
-// is known to, so none is listed.
-func (p *Proxmox) taggingVNets(ctx context.Context, vnets []sdnVNet) map[string]bool {
+// zoneKinds are the VNets whose zone tags all its traffic, and those in a simple zone. Where the
+// zones cannot be read, none is known to be either, so none is listed.
+func (p *Proxmox) zoneKinds(ctx context.Context, vnets []sdnVNet) (map[string]bool, map[string]bool) {
 	var zones []struct {
 		Zone string `json:"zone"`
 		Type string `json:"type"`
 	}
 	if err := p.Client.Get(ctx, "/cluster/sdn/zones", &zones); err != nil {
 		ctrl.LoggerFrom(ctx).V(1).Info("reading the SDN zones", "error", err.Error())
-		return nil
+		return nil, nil
 	}
 	types := make(map[string]string, len(zones))
 	for _, z := range zones {
 		types[z.Zone] = z.Type
 	}
-	tagging := map[string]bool{}
+	tagging, simple := map[string]bool{}, map[string]bool{}
 	for _, v := range vnets {
+		if types[v.Zone] == "simple" {
+			simple[v.VNet] = true
+		}
 		if (pve.Network{ZoneType: types[v.Zone], VLANAware: bool(v.VLANAware)}).TagsTraffic() {
 			tagging[v.VNet] = true
 		}
 	}
-	return tagging
+	return tagging, simple
 }
 
 // Hosts are the names of the online nodes that can run the cluster's VMs: whose CPU reaches the
@@ -479,7 +485,19 @@ func (s *Sites) bridgeNodes(bridge string) []string {
 
 func bridgeRefusal(s *Sites, c *clusterv1.Cluster, names []string) error {
 	bridge := clusterBridge(c)
-	if bridge == "" || slices.ContainsFunc(names, func(n string) bool { return s.hasBridge(bridge, n) }) {
+	if bridge == "" {
+		return nil
+	}
+	has := 0
+	for _, n := range names {
+		if s.hasBridge(bridge, n) {
+			has++
+		}
+	}
+	if has > 1 && s.SimpleVNets[bridge] {
+		return fmt.Errorf("VNet %s is in a simple zone, which does not connect nodes. Use a VLAN, VXLAN or EVPN zone, or allow only one node", bridge)
+	}
+	if has > 0 {
 		return nil
 	}
 	kind, fix := "bridge", "Create it on one of them"
