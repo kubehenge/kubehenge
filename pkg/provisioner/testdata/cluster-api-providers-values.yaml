@@ -365,6 +365,26 @@ providers:
         - patch: *patient-probes
           target:
             kind: Deployment
+        - patch: |
+            - "op": "add"
+              "path": "/spec/versions/1/schema/openAPIV3Schema/properties/spec/properties/cloudInitStorage"
+              "value":
+                "description": "The storage the cloud-init ISO is uploaded to."
+                "minLength": 1
+                "type": "string"
+          target:
+            kind: CustomResourceDefinition
+            name: proxmoxmachines.infrastructure.cluster.x-k8s.io
+        - patch: |
+            - "op": "add"
+              "path": "/spec/versions/1/schema/openAPIV3Schema/properties/spec/properties/template/properties/spec/properties/cloudInitStorage"
+              "value":
+                "description": "The storage the cloud-init ISO is uploaded to."
+                "minLength": 1
+                "type": "string"
+          target:
+            kind: CustomResourceDefinition
+            name: proxmoxmachinetemplates.infrastructure.cluster.x-k8s.io
       version: v0.0.0
   - kind: IPAMProvider
     name: in-cluster

@@ -579,15 +579,16 @@ run "controller_and_clusters_are_least_privilege" {
       interface = { extraNamespaces = [], offerHARules = false, headlampSignIn = false, headlampActions = false, apiAuditLog = false }
       clusters  = { storages = ["local-lvm", "ceph"], bridges = ["vmbr0", "vmbr1"], bridgePaths = ["/sdn/zones/localnetwork/vmbr0", "/sdn/zones/localnetwork/vmbr1"] }
       proxmox = {
-        url          = "https://pve.example.org:8006"
-        insecure     = false
-        secret       = "kubehenge-proxmox"
-        capmoxSecret = "proxmox-infrastructure-system/capmox-variables"
-        clusterGroup = "kubehenge-clusters"
-        clusterRole  = "kubehenge-cluster-vms"
-        ha           = false
-        etcdRestore  = false
-        bootLogs     = true
+        url              = "https://pve.example.org:8006"
+        insecure         = false
+        secret           = "kubehenge-proxmox"
+        capmoxSecret     = "proxmox-infrastructure-system/capmox-variables"
+        bootstrapStorage = "local"
+        clusterGroup     = "kubehenge-clusters"
+        clusterRole      = "kubehenge-cluster-vms"
+        ha               = false
+        etcdRestore      = false
+        bootLogs         = true
         datastoreAllocate = {
           role               = ""
           managementStorages = ["local-lvm", "local"]
@@ -1292,6 +1293,16 @@ run "providers" {
       if p.name == "proxmox"
     ])
     error_message = "capmox must verify the Proxmox VE certificate"
+  }
+
+  assert {
+    condition = alltrue([
+      for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers :
+      toset([for patch in p.spec.patches : patch.target.name if patch.target.kind == "CustomResourceDefinition"]) ==
+      toset(["proxmoxmachines.infrastructure.cluster.x-k8s.io", "proxmoxmachinetemplates.infrastructure.cluster.x-k8s.io"])
+      if p.name == "proxmox"
+    ])
+    error_message = "Kubehenge's capmox build needs the cloudInitStorage field in the machine and machine template CRDs"
   }
 
   assert {

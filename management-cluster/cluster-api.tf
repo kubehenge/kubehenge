@@ -69,6 +69,20 @@ locals {
     { op = "add", path = "/spec/template/spec/volumes/-", value = { name = "proxmox-ca", secret = { secretName = "proxmox-ca" } } },
   ]
 
+  # Kubehenge's build of capmox takes spec.cloudInitStorage, which the release's CRDs, the ones the
+  # operator installs, lack: the API server would drop it from every machine template.
+  capmox_cloud_init_storage_crds = [for crd in [
+    { name = "proxmoxmachines", path = "/spec/versions/1/schema/openAPIV3Schema/properties/spec/properties" },
+    { name = "proxmoxmachinetemplates", path = "/spec/versions/1/schema/openAPIV3Schema/properties/spec/properties/template/properties/spec/properties" },
+    ] : {
+    target = { kind = "CustomResourceDefinition", name = "${crd.name}.infrastructure.cluster.x-k8s.io" }
+    patch = yamlencode([{ op = "add", path = "${crd.path}/cloudInitStorage", value = {
+      type        = "string"
+      minLength   = 1
+      description = "The storage the cloud-init ISO is uploaded to."
+    } }])
+  }]
+
   # A distribution's providers run only while a cluster uses it: Kubehenge's controller scales their
   # Deployments between none and one. The operator applies the manifests again whenever it looks at
   # a provider, so the replica count comes out of them, or each look would start them again.
@@ -150,14 +164,14 @@ locals {
     { kind = "InfrastructureProvider", name = "proxmox", namespace = local.capmox_namespace, spec = {
       version      = local.versions.capmox
       configSecret = local.capmox_config
-      patches = [
+      patches = concat([
         {
           target = { kind = "Deployment", name = "capmox-controller-manager" }
           patch  = yamlencode(local.capmox_verify_tls)
         },
         local.config_hash_patch[local.capmox_config.name],
         local.patient_probes,
-      ]
+      ], local.versions.capmox == local.capmox_build.release ? local.capmox_cloud_init_storage_crds : [])
       manager = local.patient_leases
     } },
     { kind = "IPAMProvider", name = "in-cluster", namespace = "in-cluster-ipam-system", spec = { version = local.versions.ipam_in_cluster, patches = [local.patient_probes] } },
@@ -509,15 +523,16 @@ resource "helm_release" "kubehenge" {
         bridgePaths = [for b in var.workload_bridges : local.bridges[b].acl]
       }
       proxmox = {
-        url          = var.proxmox_endpoint
-        insecure     = var.proxmox_insecure
-        secret       = local.controller_secret.name
-        capmoxSecret = "${local.capmox_variables.namespace}/${local.capmox_variables.name}"
-        clusterGroup = proxmox_virtual_environment_group.clusters.group_id
-        clusterRole  = proxmox_virtual_environment_role.cluster_vms.role_id
-        ha           = var.proxmox_ha
-        etcdRestore  = var.etcd_restore
-        bootLogs     = var.node_boot_logs
+        url              = var.proxmox_endpoint
+        insecure         = var.proxmox_insecure
+        secret           = local.controller_secret.name
+        capmoxSecret     = "${local.capmox_variables.namespace}/${local.capmox_variables.name}"
+        bootstrapStorage = var.bootstrap_datastore
+        clusterGroup     = proxmox_virtual_environment_group.clusters.group_id
+        clusterRole      = proxmox_virtual_environment_role.cluster_vms.role_id
+        ha               = var.proxmox_ha
+        etcdRestore      = var.etcd_restore
+        bootLogs         = var.node_boot_logs
         datastoreAllocate = {
           role               = var.cluster_datastore_allocate ? proxmox_virtual_environment_role.cluster_datastore[0].role_id : ""
           managementStorages = local.management_storages
