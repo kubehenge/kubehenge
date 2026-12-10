@@ -3651,15 +3651,21 @@ function withDefaults(
     return choices.length === 1 ? (choices[0] ?? "") : "";
   };
   // The preset, Proxmox VE's local storage, gives way to the one shared storage of ISO images, else
-  // to a storage of ISO images alone, until chosen. A VM that moves nodes needs its ISO on both.
+  // to a storage of ISO images alone, until chosen. Several shared ones are left to the user. A VM
+  // that moves nodes needs its ISO on both.
   const startIso = (value: string): string => {
     if (fixed !== undefined || touched.has("bootstrapDatastore") || value !== "local") {
       return value;
     }
-    const shared = onEveryNode("iso").filter((name) =>
-      reached.every((n) => all.some((s) => s.node === n && s.storage === name && s.shared && s.active)),
+    const shared = onEveryNode("iso").filter(
+      (name) =>
+        reached.length > 0 &&
+        reached.every((n) => all.some((s) => s.node === n && s.storage === name && s.shared && s.active)),
     );
-    return (shared.length === 1 ? shared[0] : isoOnly(all, onEveryNode("iso"))) ?? value;
+    if (shared.length > 1) {
+      return "";
+    }
+    return shared[0] ?? isoOnly(all, onEveryNode("iso")) ?? value;
   };
   const offers = {
     vmDisks: onEveryNode("images"),
