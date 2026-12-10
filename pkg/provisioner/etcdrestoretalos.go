@@ -186,6 +186,8 @@ func (run *restoreRun) prepareTalos(ctx context.Context) error {
 
 // ownSnapshot is a copy of a node's own etcd, taken through its Talos API before the node is
 // wiped, kept in a file of the controller's for as long as the reset runs.
+const ownCopyPattern = "kubehenge-etcd-*.db"
+
 type ownSnapshot struct {
 	path   string
 	sha256 string
@@ -194,7 +196,7 @@ type ownSnapshot struct {
 // copyOwnTalos copies the etcd of the node a reset keeps into a file, before anything is wiped.
 // Its member answers for a snapshot without a quorum.
 func (run *restoreRun) copyOwnTalos(ctx context.Context) error {
-	f, created := os.CreateTemp("", "kubehenge-etcd-*.db")
+	f, created := os.CreateTemp(run.r.ScratchDir, ownCopyPattern)
 	if created != nil {
 		return fmt.Errorf("making room for a copy of %s's etcd: %w", run.nodes[0].Machine, created)
 	}
@@ -226,7 +228,27 @@ func (run *restoreRun) copyOwnTalos(ctx context.Context) error {
 		return err
 	}
 	own.sha256 = hex.EncodeToString(sum.Sum(nil))
-	return nil
+	run.status.OwnCopy, run.status.OwnSHA256 = own.path, own.sha256
+	return run.save(ctx)
+}
+
+// ownCopy is the copy of the kept node's etcd: the one this process took, or the one a restarted
+// controller finds where the status says, if its checksum still matches. Otherwise nil.
+func (run *restoreRun) ownCopy() *ownSnapshot {
+	if run.own != nil || run.status.OwnCopy == "" {
+		return run.own
+	}
+	f, err := os.Open(run.status.OwnCopy)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = f.Close() }()
+	sum := sha256.New()
+	if _, err := io.Copy(sum, f); err != nil || hex.EncodeToString(sum.Sum(nil)) != run.status.OwnSHA256 {
+		return nil
+	}
+	run.own = &ownSnapshot{path: run.status.OwnCopy, sha256: run.status.OwnSHA256}
+	return run.own
 }
 
 // dropOwn deletes the copy a Talos reset took, once the reset has ended.
@@ -234,6 +256,9 @@ func (run *restoreRun) dropOwn() {
 	if run.own != nil {
 		_ = os.Remove(run.own.path)
 		run.own = nil
+	}
+	if run.status.OwnCopy != "" {
+		_ = os.Remove(run.status.OwnCopy)
 	}
 }
 
@@ -293,7 +318,7 @@ func (run *restoreRun) withSnapshot(ctx context.Context, use func(io.Reader) err
 	var plain io.ReadCloser
 	var err error
 	switch {
-	case run.reset() && run.own == nil:
+	case run.reset() && run.ownCopy() == nil:
 		return fmt.Errorf("the copy of %s's etcd is gone with a restart of the controller: restore from a snapshot", run.request.Machine)
 	case run.reset():
 		name, want = "the copy of "+run.request.Machine+"'s etcd", run.own.sha256
@@ -370,8 +395,8 @@ func (run *restoreRun) recoverTalosEtcd(ctx context.Context) error {
 // node's own etcd, or the fetched snapshot.
 func (run *restoreRun) uploadTalosSnapshot(ctx context.Context, t TalosNode) error {
 	path := run.talosSnapshot
-	if run.reset() && run.own != nil {
-		path = run.own.path
+	if own := run.ownCopy(); run.reset() && own != nil {
+		path = own.path
 	}
 	if path == "" {
 		return errors.New("the snapshot was not fetched")

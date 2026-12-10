@@ -50,7 +50,7 @@ func bumpedEtcdSnapshot(dir string, r io.Reader) (string, error) {
 // the database. A bump above 0 moves its revision on by that much, as bumpedEtcdSnapshot says.
 // The file is the caller's to remove.
 func checkedEtcdSnapshot(dir string, r io.Reader, bump uint64) (string, error) {
-	f, err := os.CreateTemp(dir, "etcd-snapshot-*.db")
+	f, err := os.CreateTemp(dir, scratchSnapshotPattern)
 	if err != nil {
 		return "", fmt.Errorf("making room for the snapshot: %w", err)
 	}
@@ -192,3 +192,6 @@ func bumpEtcdRevision(path string, by uint64) error {
 	}
 	return nil
 }
+
+// scratchSnapshotPattern names the files checkedEtcdSnapshot keeps.
+const scratchSnapshotPattern = "etcd-snapshot-*.db"

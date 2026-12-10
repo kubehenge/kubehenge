@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -119,8 +120,12 @@ type EtcdRestoreStatus struct {
 	Message  string     `json:"message,omitempty"`
 	Started  time.Time  `json:"started"`
 	Finished *time.Time `json:"finished,omitempty"`
-	// Paused is set when the restore paused the cluster, and so unpauses it.
+	// Paused is set before the restore pauses the cluster, and so unpauses it.
 	Paused bool `json:"paused,omitempty"`
+	// OwnCopy and OwnSHA256 are the file and checksum of a Talos reset's copy of the kept node's
+	// etcd, so that a restarted controller can go on with it.
+	OwnCopy   string `json:"ownCopy,omitempty"`
+	OwnSHA256 string `json:"ownSHA256,omitempty"`
 }
 
 // RestoreInProgress tells whether a cluster is being restored.
@@ -209,6 +214,9 @@ type EtcdRestorer struct {
 	Events events.EventRecorder
 	Now    func() time.Time
 
+	scratchMu      sync.Mutex
+	scratchCleared bool
+
 	endedMu sync.Mutex
 	// unrecorded are the restores this process ended but could not record yet, by cluster.
 	unrecorded map[client.ObjectKey]EtcdRestoreStatus
@@ -229,6 +237,9 @@ func (r *EtcdRestorer) SetupWithManager(mgr ctrl.Manager) error {
 
 // Reconcile implements reconcile.Reconciler.
 func (r *EtcdRestorer) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	if err := r.clearScratch(ctx); err != nil {
+		return ctrl.Result{}, err
+	}
 	cluster := &clusterv1.Cluster{}
 	if err := r.Reader.Get(ctx, req.NamespacedName, cluster); err != nil {
 		if apierrors.IsNotFound(err) {
@@ -261,6 +272,7 @@ func (r *EtcdRestorer) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Re
 			return ctrl.Result{}, run.saveFinal(ctx)
 		}
 		// The controller stopped during this restore, so what it did is finished or undone now.
+		defer run.dropOwn()
 		err := run.recover(ctx, errors.New("the controller restarted during the restore"))
 		return ctrl.Result{}, run.finish(ctx, err)
 	}
@@ -549,11 +561,12 @@ func (run *restoreRun) pause(ctx context.Context) error {
 	if ptr.Deref(run.cluster.Spec.Paused, false) {
 		return nil
 	}
-	if err := run.setPaused(ctx, new(true)); err != nil {
+	// The intent is saved first, so that a restart between the two writes still unpauses.
+	run.status.Paused = true
+	if err := run.save(ctx); err != nil {
 		return err
 	}
-	run.status.Paused = true
-	return run.save(ctx)
+	return run.setPaused(ctx, new(true))
 }
 
 // saveBefore snapshots etcd as it is into the restore's target, so that a restore from the wrong
@@ -839,7 +852,7 @@ func (run *restoreRun) recover(ctx context.Context, cause error) error {
 	switch run.status.Phase {
 	case RestoreFetching:
 		run.status.Replaced = nil
-		errs = append(errs, run.on(ctx, run.nodes[0], "removing the fetched snapshot", run.scripts.Clean))
+		errs = append(errs, run.dropReceivers(ctx), run.on(ctx, run.nodes[0], "removing the fetched snapshot", run.scripts.Clean))
 		return errors.Join(append(errs, run.unpause(ctx))...)
 	case RestoreRestoring:
 		_, err := run.r.Guests.Run(ctx, run.nodes[0].VMID, run.scripts.Restored, guestCheckTimeout)
@@ -1146,4 +1159,38 @@ func (r *EtcdRestorer) now() time.Time {
 		return r.Now()
 	}
 	return time.Now()
+}
+
+// clearScratch removes, once per process, the files restores of an earlier one left in
+// ScratchDir, except the copy an unfinished restore's status names.
+func (r *EtcdRestorer) clearScratch(ctx context.Context) error {
+	r.scratchMu.Lock()
+	defer r.scratchMu.Unlock()
+	if r.scratchCleared {
+		return nil
+	}
+	var clusters clusterv1.ClusterList
+	if err := r.Reader.List(ctx, &clusters); err != nil {
+		return fmt.Errorf("listing the clusters to clear old restore files: %w", err)
+	}
+	keep := map[string]bool{}
+	for i := range clusters.Items {
+		if s, ok := EtcdRestoreStatusOf(&clusters.Items[i]); ok && s.Finished == nil && s.OwnCopy != "" {
+			keep[filepath.Clean(s.OwnCopy)] = true
+		}
+	}
+	dir := r.ScratchDir
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	for _, pattern := range []string{ownCopyPattern, scratchSnapshotPattern} {
+		old, _ := filepath.Glob(filepath.Join(dir, pattern))
+		for _, name := range old {
+			if !keep[filepath.Clean(name)] {
+				_ = os.Remove(name)
+			}
+		}
+	}
+	r.scratchCleared = true
+	return nil
 }
