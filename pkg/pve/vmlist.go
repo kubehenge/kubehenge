@@ -68,6 +68,13 @@ func (l *vmListCache) read(ctx context.Context, c *proxmox.Client) (json.RawMess
 	}
 	// The read outlives the caller that started it, as others wait on it, and has a bound of its own.
 	done := l.group.DoChan(fmt.Sprintf("%p", c), func() (any, error) {
+		// A read that ended between the check above and this call has just filled the cache.
+		l.mu.Lock()
+		kept, ok := l.byClient[c]
+		l.mu.Unlock()
+		if ok && l.now().Sub(kept.at) < vmListTTL {
+			return kept.raw, nil
+		}
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), readRequestTimeout)
 		defer cancel()
 		var raw json.RawMessage
