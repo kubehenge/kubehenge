@@ -153,7 +153,7 @@ kubectl -n clusters get configmap prod-boot-logs -o jsonpath='{.data.prod-cp-abc
 #### What the boot log holds
 
 - **kubeadm, RKE2 and k3s.** The log is the end of `/var/log/cloud-init-output.log`, and of the journals of cloud-init, `containerd`, `kubelet`, `rke2-server`, `rke2-agent`, `k3s` and `k3s-agent`, whichever the node has.
-  - The journals come from the node's copy in `/var/log/kubehenge/boot.log`, a few seconds old at most. Older templates give cloud-init's output alone.
+  - The journals come from the node's copy in `/var/log/kubehenge/boot.log`, a few seconds old while the node boots, and five minutes old at most once it has joined. Older templates give cloud-init's output alone.
   - The log says so when the VM is off, its guest agent does not answer, or **Nodes' boot logs** is off in the setup (`node_boot_logs`, [details](install-settings.md#nodes-boot-logs)).
 - **Talos.** The log is the kernel messages and the logs of `machined`, `apid`, `kubelet` and, on control planes, `trustd` and `etcd`, read through the node's Talos API.
   - A node without an address or configuration cannot be reached that way. Its VM's console in Proxmox VE shows its boot.

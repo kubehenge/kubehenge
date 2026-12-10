@@ -3,7 +3,9 @@
 # file, which the QEMU guest agent hands out to Kubehenge with no more than VM.GuestAgent.FileRead:
 # the journal itself is binary, and reading it otherwise takes running commands in the VM.
 # kubehenge-boot-log.timer runs it from boot on. Each journal follows a line of its own, the mark
-# and the journal's name, as Kubehenge's controller splits them.
+# and the journal's name, as Kubehenge's controller splits them. While the node boots and joins it
+# copies every run. Once cloud-init has finished and the cluster's agent runs, it copies at most
+# every five minutes. Any check that fails or is unsure copies.
 #
 #   boot-log.sh [<directory>]
 set -eu
@@ -17,6 +19,23 @@ width=1024
 
 umask 077
 mkdir -p "${dir}"
+# joined: boot has finished and the node's agent runs.
+joined() {
+    systemctl is-active --quiet cloud-final.service || return 1
+    for unit in kubelet rke2-server rke2-agent k3s k3s-agent; do
+        if systemctl is-active --quiet "${unit}.service"; then
+            return 0
+        fi
+    done
+    return 1
+}
+marker=${dir}/.boot.log.joined
+if joined 2> /dev/null; then
+    if [ -n "$(find "${marker}" -mmin -5 2> /dev/null)" ]; then
+        exit 0
+    fi
+    touch "${marker}"
+fi
 next=${dir}/.boot.log.next
 # journal <name> <journalctl's unit options>...
 journal() {
