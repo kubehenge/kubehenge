@@ -305,7 +305,7 @@ func TestCertificatesNotRenewed(t *testing.T) {
 	m.Status.CertificatesExpiryDate = metav1.NewTime(certNow.AddDate(0, 0, 20))
 	f := newCertFixture(t, certCluster("kubeadm", 1), []client.Object{m})
 	cond := f.look()
-	if cond == nil || cond.Reason != CertificatesNotRenewed || !strings.Contains(cond.Message, "kubectl --namespace team-a delete machine web-cp-a") {
+	if cond == nil || cond.Reason != CertificatesNotRenewed || !strings.Contains(cond.Message, "kubeadm certs renew all on web-cp-a") {
 		t.Fatalf("condition %+v", cond)
 	}
 	if got := f.drained(); len(got) != 1 || !strings.HasPrefix(got[0], "Warning "+CertificatesCondition) {
@@ -322,6 +322,45 @@ func TestCertificatesNotRenewed(t *testing.T) {
 	}
 	if got := f.drained(); len(got) != 1 || !strings.HasPrefix(got[0], "Normal CertificatesRenewed") {
 		t.Errorf("events %q", got)
+	}
+}
+
+// A control plane of fewer than three machines is never advised to delete its machine, which holds
+// etcd's only copy. Workers and larger control planes keep the advice to replace the machine.
+func TestCertificatesLateAdvice(t *testing.T) {
+	t.Parallel()
+	const del = "delete machine"
+	for _, tc := range []struct {
+		name, distribution string
+		replicas           int32
+		machine            func() *clusterv1.Machine
+		report             bool
+		want, not          string
+	}{
+		{"rke2", "rke2", 1, func() *clusterv1.Machine { return certControlPlane("web-cp-a") }, true, "restart rke2-server on web-cp-a", del},
+		{"k3s", "k3s", 1, func() *clusterv1.Machine { return certControlPlane("web-cp-a") }, true, "restart k3s on web-cp-a", del},
+		{"kubeadm", "kubeadm", 1, func() *clusterv1.Machine { return certControlPlane("web-cp-a") }, false, "kubeadm certs renew all on web-cp-a, then restart its control plane pods", del},
+		{"worker", "rke2", 1, func() *clusterv1.Machine { return certWorker("web-md-a") }, true, "kubectl --namespace team-a delete machine web-md-a", ""},
+		{"three", "rke2", 3, func() *clusterv1.Machine { return certControlPlane("web-cp-a") }, true, "kubectl --namespace team-a delete machine web-cp-a", "restart rke2-server"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m := tc.machine()
+			var reports []client.Object
+			if tc.report {
+				reports = append(reports, report(m.Name, 20, time.Minute))
+			} else {
+				m.Status.CertificatesExpiryDate = metav1.NewTime(certNow.AddDate(0, 0, 20))
+			}
+			f := newCertFixture(t, certCluster(tc.distribution, tc.replicas), []client.Object{m}, reports...)
+			cond := f.look()
+			if cond == nil || cond.Reason != CertificatesNotRenewed || !strings.Contains(cond.Message, tc.want) {
+				t.Fatalf("condition %+v, want %q", cond, tc.want)
+			}
+			if tc.not != "" && strings.Contains(cond.Message, tc.not) {
+				t.Errorf("condition %q has %q", cond.Message, tc.not)
+			}
+		})
 	}
 }
 

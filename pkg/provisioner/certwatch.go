@@ -550,6 +550,8 @@ func lateAdvice(c *clusterv1.Cluster, late []expiry) string {
 	var advice []string
 	for _, e := range late {
 		switch {
+		case e.machine != nil && soleControlPlane(c, e.machine):
+			advice = append(advice, singleControlPlaneAdvice(c, e))
 		case e.machine != nil:
 			advice = append(advice, fmt.Sprintf("replace %s: kubectl --namespace %s delete machine %s", e.what, c.Namespace, e.machine.Name))
 		case strings.HasPrefix(e.what, "the kubeconfig"), strings.HasPrefix(e.what, "the talosconfig"):
@@ -559,6 +561,30 @@ func lateAdvice(c *clusterv1.Cluster, late []expiry) string {
 		}
 	}
 	return "them, " + strings.Join(advice, "; ") + "."
+}
+
+// soleControlPlane tells whether m is a control-plane machine of a cluster with too few of them to
+// replace one, by the same count remediate uses.
+func soleControlPlane(c *clusterv1.Cluster, m *clusterv1.Machine) bool {
+	_, controlPlane := m.Labels[clusterv1.MachineControlPlaneLabel]
+	return controlPlane && ptr.Deref(c.Spec.Topology.ControlPlane.Replicas, 1) < QuorumSafeReplicas
+}
+
+// singleControlPlaneAdvice renews a node's certificates in place: deleting its machine would lose
+// etcd's only copy. RKE2 and k3s renew within 120 days of expiry on a start, kubeadm by hand.
+func singleControlPlaneAdvice(c *clusterv1.Cluster, e expiry) string {
+	node := cmp.Or(e.machine.Status.NodeRef.Name, e.machine.Name)
+	switch distributionOf(c) {
+	case templates.RKE2:
+		return "restart rke2-server on " + node
+	case templates.K3s:
+		return "restart k3s on " + node
+	case templates.Talos:
+		return "check the Talos control plane provider's log for why it did not renew " + e.what
+	case templates.Kubeadm:
+		return "run kubeadm certs renew all on " + node + ", then restart its control plane pods"
+	}
+	return "replace " + e.what
 }
 
 func (w *CertificateWatch) now() time.Time {
