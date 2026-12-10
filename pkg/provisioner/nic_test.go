@@ -151,11 +151,11 @@ func TestBridgeMTUIsTheSmallestOnTheOnlineNodes(t *testing.T) {
 		case "/api2/json/nodes":
 			body = `[{"node":"pve1","status":"online"},{"node":"pve2","status":"online"},{"node":"pve3","status":"offline"},{"node":"pve4","status":"online"}]`
 		case "/api2/json/nodes/pve1/network":
-			body = `[{"iface":"vmbr0","mtu":"9000"},{"iface":"vmbr1"}]`
+			body = `[{"iface":"vmbr0","type":"bridge","mtu":"9000"},{"iface":"vmbr1","type":"bridge"},{"iface":"vmbr2","type":"bridge","bridge_ports":"bond0"},{"iface":"bond0","type":"bond","mtu":9000}]`
 		case "/api2/json/nodes/pve2/network":
-			body = `[{"iface":"vmbr0","mtu":1500}]`
+			body = `[{"iface":"vmbr0","type":"bridge","mtu":1500}]`
 		case "/api2/json/nodes/pve3/network":
-			body = `[{"iface":"vmbr0","mtu":"1280"}]`
+			body = `[{"iface":"vmbr0","type":"bridge","mtu":"1280"}]`
 		default:
 			// pve4's network is not the controller's to read.
 			http.Error(w, "permission denied", http.StatusForbidden)
@@ -177,6 +177,8 @@ func TestBridgeMTUIsTheSmallestOnTheOnlineNodes(t *testing.T) {
 		{"vmbr0", []string{"pve4"}, 0, false},
 		// Proxmox VE lists no MTU for a bridge that has the kernel's 1500.
 		{"vmbr1", nil, 1500, true},
+		// With none of its own, a bridge takes its ports'.
+		{"vmbr2", []string{"pve1"}, 9000, true},
 		{"vmbr9", nil, 0, false},
 	} {
 		mtu, ok := p.BridgeMTU(t.Context(), tc.bridge, tc.nodes)

@@ -205,19 +205,38 @@ func TestNodesTellOnlineFromOffline(t *testing.T) {
 	}
 }
 
+func TestBridgeMTUsFollowThePortsOfABridgeThatListsNone(t *testing.T) {
+	t.Parallel()
+	ifaces := []NetworkIface{
+		{Iface: "eno1", Type: "eth", MTU: 9000},
+		{Iface: "eno2", Type: "eth"},
+		{Iface: "bond0", Type: "bond", MTU: 9000},
+		{Iface: "bond0.20", Type: "vlan", MTU: 1500},
+		{Iface: "own", Type: "bridge", MTU: 1450, BridgePorts: "bond0"},
+		{Iface: "onbond", Type: "bridge", BridgePorts: "bond0"},
+		{Iface: "mixed", Type: "bridge", BridgePorts: "bond0 bond0.20"},
+		{Iface: "portnone", Type: "bridge", BridgePorts: "bond0 eno2"},
+		{Iface: "noports", Type: "bridge"},
+		{Iface: "none", Type: "bridge", BridgePorts: "none"},
+		{Iface: "ovs", Type: "OVSBridge", BridgePorts: "bond0"},
+	}
+	want := map[string]int{"own": 1450, "onbond": 9000, "mixed": 1500, "portnone": 1500, "noports": 1500, "none": 1500, "ovs": 1500}
+	if got := BridgeMTUs(ifaces); !reflect.DeepEqual(got, want) {
+		t.Errorf("MTUs %v, want %v", got, want)
+	}
+}
+
 func TestBridgesOfANodeNeedSysAuditOnIt(t *testing.T) {
 	t.Parallel()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api2/json/nodes/{node}/network", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("type") != "any_bridge" {
-			t.Errorf("network asked for with %s", r.URL.RawQuery)
-		}
 		if r.PathValue("node") != "one" || signedIn(r) != alice {
 			http.Error(w, "Permission check failed (/nodes/"+r.PathValue("node")+", Sys.Audit)", http.StatusForbidden)
 			return
 		}
 		replyData(t, w, []map[string]any{
-			{"iface": "vmbr0", "type": "bridge", "bridge_vlan_aware": 1, "comments": "  uplink\n"},
+			{"iface": "vmbr0", "type": "bridge", "bridge_vlan_aware": 1, "comments": "  uplink\n", "bridge_ports": "bond0"},
+			{"iface": "bond0", "type": "bond", "mtu": 9000},
 			{"iface": "vmbr1", "type": "OVSBridge"},
 		})
 	})
@@ -227,7 +246,7 @@ func TestBridgesOfANodeNeedSysAuditOnIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Bridge{{Bridge: "vmbr0", Node: "one", VLANAware: true, Comment: "uplink", MTU: 1500}, {Bridge: "vmbr1", Node: "one", MTU: 1500}}
+	want := []Bridge{{Bridge: "vmbr0", Node: "one", VLANAware: true, Comment: "uplink", MTU: 9000}, {Bridge: "vmbr1", Node: "one", MTU: 1500}}
 	if !reflect.DeepEqual(bridges, want) {
 		t.Errorf("bridges %+v, want %+v", bridges, want)
 	}

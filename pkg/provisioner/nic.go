@@ -1,7 +1,6 @@
 package provisioner
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"net/url"
@@ -22,7 +21,7 @@ const (
 	MinNodeMTU   = 1280
 	MaxNodeMTU   = 65520
 	MaxNodeQueue = 64
-	// defaultBridgeMTU is what a Linux bridge has where Proxmox VE lists none.
+	// defaultBridgeMTU is what a Linux bridge has where neither it nor its ports list an MTU.
 	defaultBridgeMTU = 1500
 )
 
@@ -81,20 +80,25 @@ func (p *Proxmox) BridgeMTU(ctx context.Context, bridge string, nodes []string) 
 	return smallest, found
 }
 
-// listedBridge reads a bridge from a node's network: its listed MTU or 1500, whether it is a VNet,
-// and whether the node lists it (false too where its network cannot be read).
+// listedBridge reads a bridge from a node's network: its MTU, whether it is a VNet (listed with no
+// MTU, its zone has it), and whether the node lists it, false too where its network cannot be read.
 func (p *Proxmox) listedBridge(ctx context.Context, node, bridge string) (int, bool, bool) {
-	var ifaces []struct {
-		Iface string    `json:"iface"`
-		Type  string    `json:"type"`
-		MTU   pveNumber `json:"mtu"`
-	}
-	if err := p.Client.Get(ctx, "/nodes/"+url.PathEscape(node)+"/network?type=any_bridge", &ifaces); err != nil {
+	path := "/nodes/" + url.PathEscape(node) + "/network"
+	var ifaces []pve.NetworkIface
+	if err := p.Client.Get(ctx, path, &ifaces); err != nil {
 		return 0, false, false
 	}
-	for _, i := range ifaces {
-		if i.Iface == bridge {
-			return cmp.Or(int(i.MTU), defaultBridgeMTU), i.Type == "vnet", true
+	if mtu, ok := pve.BridgeMTUs(ifaces)[bridge]; ok {
+		return mtu, false, true
+	}
+	// Only this filter lists the VNets.
+	var bridges []pve.NetworkIface
+	if err := p.Client.Get(ctx, path+"?type=any_bridge", &bridges); err != nil {
+		return 0, false, false
+	}
+	for _, b := range bridges {
+		if b.Iface == bridge && b.Type == "vnet" {
+			return 0, true, true
 		}
 	}
 	return 0, false, false

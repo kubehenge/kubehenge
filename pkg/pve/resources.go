@@ -84,7 +84,7 @@ type Bridge struct {
 	// CIDR6 and Gateway6 are the same for IPv6.
 	CIDR6    string `json:"cidr6,omitempty"`
 	Gateway6 string `json:"gateway6,omitempty"`
-	// MTU is the bridge's, 1500 where Proxmox VE lists none: a node's interface on it takes no more.
+	// MTU is the bridge's, else its smallest port's, else 1500: a node's interface on it takes no more.
 	// A VNet has its zone's, and 0 where the zone sets none or the user may not read it.
 	MTU int `json:"mtu,omitempty"`
 	// Zone is the SDN zone of a VNet. A node's own bridge has none and sits in LocalZone.
@@ -151,7 +151,7 @@ func (f *flag) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// defaultBridgeMTU is what a Linux bridge has where Proxmox VE lists no MTU.
+// defaultBridgeMTU is what a Linux bridge has where neither it nor its ports list an MTU.
 const defaultBridgeMTU = 1500
 
 // vxlanZoneMTU is what a VXLAN or EVPN zone gives its VNets where it sets no MTU.
@@ -163,6 +163,40 @@ func ZoneMTU(kind string, mtu int) int {
 		return vxlanZoneMTU
 	}
 	return mtu
+}
+
+// NetworkIface is the part of a node's network list that decides a bridge's MTU.
+type NetworkIface struct {
+	Iface       string `json:"iface"`
+	Type        string `json:"type"`
+	BridgePorts string `json:"bridge_ports"`
+	MTU         number `json:"mtu"`
+}
+
+// BridgeMTUs is the MTU of each bridge in a node's unfiltered network list. A Linux bridge that
+// lists none takes the smallest of its ports' (the kernel adjusts it as ports join, and ifupdown2
+// does not set one), 1500 for a port that lists none. An Open vSwitch bridge has 1500.
+func BridgeMTUs(ifaces []NetworkIface) map[string]int {
+	listed := make(map[string]int, len(ifaces))
+	for _, i := range ifaces {
+		listed[i.Iface] = int(i.MTU)
+	}
+	out := map[string]int{}
+	for _, b := range ifaces {
+		if b.Type != "bridge" && b.Type != "OVSBridge" {
+			continue
+		}
+		mtu := int(b.MTU)
+		if mtu == 0 && b.Type == "bridge" {
+			for p := range strings.FieldsSeq(b.BridgePorts) {
+				if m := cmp.Or(listed[p], defaultBridgeMTU); mtu == 0 || m < mtu {
+					mtu = m
+				}
+			}
+		}
+		out[b.Iface] = cmp.Or(mtu, defaultBridgeMTU)
+	}
+	return out
 }
 
 // number reads a number Proxmox VE sends as a string or as a number.
@@ -459,23 +493,32 @@ func (a *Accounts) forwardFault(ctx context.Context, t *Ticket, node string) str
 // Bridges lists a node's bridges. Proxmox VE shows them to users with Sys.Audit on the node.
 func (a *Accounts) Bridges(ctx context.Context, t *Ticket, node string) ([]Bridge, error) {
 	var res []struct {
-		Iface     string `json:"iface"`
+		NetworkIface
+
 		VLANAware int    `json:"bridge_vlan_aware"`
 		Comments  string `json:"comments"`
 		CIDR      string `json:"cidr"`
 		Gateway   string `json:"gateway"`
 		CIDR6     string `json:"cidr6"`
 		Gateway6  string `json:"gateway6"`
-		MTU       number `json:"mtu"`
 	}
-	if err := a.get(ctx, t, "/nodes/"+url.PathEscape(node)+"/network?type=any_bridge", &res); err != nil {
+	if err := a.get(ctx, t, "/nodes/"+url.PathEscape(node)+"/network", &res); err != nil {
 		return nil, err
 	}
-	bridges := make([]Bridge, 0, len(res))
-	for _, r := range res {
+	ifaces := make([]NetworkIface, len(res))
+	for i := range res {
+		ifaces[i] = res[i].NetworkIface
+	}
+	mtus := BridgeMTUs(ifaces)
+	bridges := make([]Bridge, 0, len(mtus))
+	for i := range res {
+		r := &res[i]
+		if _, ok := mtus[r.Iface]; !ok {
+			continue
+		}
 		bridges = append(bridges, Bridge{
 			Bridge: r.Iface, Node: node, VLANAware: r.VLANAware != 0, Comment: strings.TrimSpace(r.Comments),
-			CIDR: r.CIDR, Gateway: r.Gateway, CIDR6: r.CIDR6, Gateway6: r.Gateway6, MTU: cmp.Or(int(r.MTU), defaultBridgeMTU),
+			CIDR: r.CIDR, Gateway: r.Gateway, CIDR6: r.CIDR6, Gateway6: r.Gateway6, MTU: mtus[r.Iface],
 		})
 	}
 	return append(bridges, a.vnets(ctx, t, node)...), nil

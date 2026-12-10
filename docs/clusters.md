@@ -107,7 +107,7 @@ Set the MTU where the network carries frames other than 1500 bytes: 1450 on a VX
 Kubehenge sets it on the VM's Proxmox VE interface and on the node's own, on every distribution. Cilium, Calico and Flannel read the node's MTU and subtract their own overhead.
 
 - **Bounds.** 1280 to 65520.
-- **The bridge.** The interface cannot exceed the bridge's MTU on the nodes the cluster may use. A bridge that lists none has 1500. A VNet has its zone's MTU, 1450 for a VXLAN or EVPN zone that sets none.
+- **The bridge.** The interface cannot exceed the bridge's MTU on the nodes the cluster may use. A bridge that lists none has the smallest MTU of its ports, and 1500 where a port lists none. A VNet has its zone's MTU, 1450 for a VXLAN or EVPN zone that sets none.
 - **When it is checked.** On creation and on every network change. Where a bridge cannot be read, only the bounds apply.
 - **Unset.** On Proxmox VE 9 the VM's interface inherits the bridge's MTU. A VM running since Proxmox VE 8 has 1500 until it restarts.
 - **Differing sizes.** The Health page lists a cluster whose VMs have different MTUs on different nodes. Large packets can be lost between them.
