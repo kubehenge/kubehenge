@@ -68,6 +68,8 @@ type Placer struct {
 	// WorkloadPool names the clusters' VM pools, for reading the interface sizes of their VMs.
 	// Unset, the sizes are not read.
 	WorkloadPool string
+	// Soak is how long a template build waits before clusters are offered it, as Hooks.Soak.
+	Soak time.Duration
 	// Workload reads a workload cluster, for the volumes on storage local to each node. Unset, none
 	// are read and nothing steers workers to them.
 	Workload func(ctx context.Context, c *clusterv1.Cluster) (r client.Reader, found bool, err error)
@@ -149,6 +151,7 @@ func (p *Placer) place(ctx context.Context, c *clusterv1.Cluster, online []Node,
 	p.markVersions(ctx, c, online)
 	p.markMTUs(ctx, c, online)
 	p.markVMIDRange(ctx, c)
+	sites = sites.forCluster(ctx, p.Client, p.Soak, c)
 	needs, err := needsOf(c, sites)
 	if err != nil {
 		log.Error(err, "reading the cluster's node OS", "cluster", client.ObjectKeyFromObject(c))
@@ -404,6 +407,7 @@ func (h *Hooks) onlineNodes(ctx context.Context, cluster *clusterv1.Cluster, cho
 			return nil, "", fmt.Errorf("reading the Proxmox VE storages and templates: %w", err)
 		}
 	}
+	sites = sites.forCluster(ctx, h.Reader, h.Soak, cluster)
 	needs, err := needsOf(cluster, sites)
 	if err != nil {
 		return nil, "", err

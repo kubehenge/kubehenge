@@ -455,7 +455,7 @@ func (r *pveReads) allowedOnline(ctx context.Context, c *clusterv1.Cluster) ([]N
 	if err != nil {
 		return nil, nil, err
 	}
-	return online, sites, nil
+	return online, sites.forCluster(ctx, r.h.Reader, r.h.Soak, c), nil
 }
 
 // pveReadError is a failed or late read of Proxmox VE, as against a cluster that is wrong.
@@ -516,7 +516,7 @@ func (h *Hooks) checkNUMA(ctx context.Context, reads *pveReads, c *clusterv1.Clu
 	if err != nil {
 		return err
 	}
-	needs, err := needsOf(c, sites)
+	needs, err := needsOf(c, sites.forCluster(ctx, h.Reader, h.Soak, c))
 	if err != nil || !needs.NUMA {
 		return err
 	}
