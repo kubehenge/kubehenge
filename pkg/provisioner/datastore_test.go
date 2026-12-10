@@ -149,7 +149,7 @@ func TestGrantOnTheStoragesOfAccess(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	f := newFakePVE("a", nil)
-	p := &Proxmox{Client: serve(t, f), Settings: Settings{Role: "kubehenge-cluster", DatastoreRole: "kubehenge-cluster-datastore"}}
+	p := withSettings(serveCloud(t, f), &Settings{Role: "kubehenge-cluster", DatastoreRole: "kubehenge-cluster-datastore"})
 	n := Names{Pool: "kubehenge/team-a.web", User: "kubehenge.team-a.web@pve"}
 	// Another user's grant on the storage stays as it is.
 	f.acl = []map[string]any{{"path": "/storage/ceph", "type": "user", "ugid": "admin@pve", "roleid": "Administrator", "propagate": 1}}

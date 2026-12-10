@@ -225,6 +225,7 @@ func (r *Reconciler) reconcileAddons(ctx context.Context, cluster *clusterv1.Clu
 	if addons.VolumeSnapshots, err = r.volumeSnapshotsOn(ctx, cluster); err != nil {
 		return ctrl.Result{}, err
 	}
+	addons.tokenRevision = tokenRevision(creds)
 	if addons.copyProxy, err = r.copyProxyFor(ctx, cluster, creds, &addons); err != nil {
 		return ctrl.Result{}, err
 	}

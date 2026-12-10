@@ -579,7 +579,10 @@ func (p *Proxmox) heldBeyond(ctx context.Context, n Names, access Access, groups
 	return extra, nil
 }
 
-// tokenKept tells whether the cluster's token exists with secret known.
+// tokenKept tells whether the cluster's token exists and secret still signs in with it. A token
+// deleted and made again under its name, disabled or past its expiry shows in the listing all the
+// same, so only a request signed with the secret tells. Any answer but a refusal of it is no reason
+// to replace the token.
 func (p *Proxmox) tokenKept(ctx context.Context, n Names, secret string) (bool, error) {
 	if secret == "" {
 		return false, nil
@@ -590,6 +593,13 @@ func (p *Proxmox) tokenKept(ctx context.Context, n Names, secret string) (bool, 
 		return false, nil
 	case err != nil:
 		return false, fmt.Errorf("reading token %s: %w", n.TokenID(), err)
+	}
+	_, err = p.Accounts.TokenUser(ctx, n.TokenID()+"="+secret)
+	switch {
+	case errors.Is(err, pve.ErrAuthentication):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("trying token %s: %w", n.TokenID(), err)
 	}
 	return true, nil
 }
