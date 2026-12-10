@@ -284,6 +284,25 @@ func TestDeletionSaysKubehengesOwnWait(t *testing.T) {
 	}
 }
 
+// A deletion held only by the removal of the etcd snapshots on the backup volume says so once it
+// has stalled, with the error that keeps failing.
+func TestDeletionNamesTheSnapshotRemoval(t *testing.T) {
+	t.Parallel()
+	f := newDeletionFixture(t, &fakeCloud{}, func(c *clusterv1.Cluster) {
+		c.Annotations = map[string]string{runtimev1.OkToDeleteAnnotation: ""}
+		c.Finalizers = []string{EtcdSnapshotsFinalizer}
+		c.Status.Conditions = []metav1.Condition{{
+			Type: EtcdSnapshotCondition, Status: metav1.ConditionFalse, Reason: EtcdSnapshotsNotDeletedReason, Message: "deleting x: permission denied",
+		}}
+	})
+	f.now = deletedAt.Add(DefaultStallAfter)
+	f.reconcile()
+	stalled := meta.FindStatusCondition(f.cluster().Status.Conditions, DeletionStalledCondition)
+	if stalled == nil || !strings.Contains(stalled.Message, "etcd snapshots on the backup volume: deleting x: permission denied") {
+		t.Errorf("stalled condition %+v", stalled)
+	}
+}
+
 // An abandoned deletion deletes what is left and lets machines go without a drain. What has not
 // finished by the grace loses its finalizers, and the Cluster its own last, each leftover named.
 func TestAbandonedDeletion(t *testing.T) {

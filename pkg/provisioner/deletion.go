@@ -303,6 +303,13 @@ func (r *Reconciler) deletionStatus(cluster *clusterv1.Cluster, objects []*unstr
 			Reason: shorten("removing the Proxmox VE objects: "+removeErr.Error(), deletionReasonMax),
 		})
 	}
+	if controllerutil.ContainsFinalizer(cluster, EtcdSnapshotsFinalizer) {
+		reason := "deleting the etcd snapshots on the backup volume"
+		if c := meta.FindStatusCondition(cluster.Status.Conditions, EtcdSnapshotCondition); c != nil && c.Reason == EtcdSnapshotsNotDeletedReason {
+			reason = shorten(reason+": "+c.Message, deletionReasonMax)
+		}
+		st.Waiting = append(st.Waiting, DeletionWait{Kind: clusterv1.ClusterKind, Name: cluster.Name, Finalizers: []string{EtcdSnapshotsFinalizer}, Reason: reason})
+	}
 	for _, o := range objects {
 		if left := leftOf(o); left != "" {
 			st.MayLeave = append(st.MayLeave, left)

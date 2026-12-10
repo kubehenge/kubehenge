@@ -7,6 +7,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/events"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -116,6 +117,32 @@ func TestADeletionWaitsForTheVolume(t *testing.T) {
 	reconcileEtcd(t, s)
 	if !clusterGone(t, f) || len(vol.store.keys()) != 0 {
 		t.Fatalf("gone %v, left %q", clusterGone(t, f), vol.store.keys())
+	}
+}
+
+// A removal that fails holds the deletion and says why on the snapshot condition, which the
+// deletion's status quotes.
+func TestAFailedSnapshotRemovalIsRecorded(t *testing.T) {
+	t.Parallel()
+	f := newEtcdFixture(t, withRequest(etcdCluster(`{"enabled":true}`)))
+	f.targets.Volume = newFakeVolume()
+	s := f.snapshotter(&fakeEtcd{data: etcdData(4096)}, etcdNow)
+	reconcileEtcd(t, s)
+	c := f.cluster()
+	metav1.SetMetaDataAnnotation(&c.ObjectMeta, DeleteEtcdSnapshotsAnnotation, "true")
+	if err := f.kube.Update(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.kube.Delete(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	f.targets.Volume = nil
+	if res := reconcileEtcd(t, s); res.RequeueAfter != etcdSnapshotRetry || clusterGone(t, f) {
+		t.Fatalf("next look in %s, gone %v", res.RequeueAfter, clusterGone(t, f))
+	}
+	cond := meta.FindStatusCondition(f.cluster().Status.Conditions, EtcdSnapshotCondition)
+	if cond == nil || cond.Reason != EtcdSnapshotsNotDeletedReason || !strings.Contains(cond.Message, "backup volume is not reached") {
+		t.Errorf("condition %+v", cond)
 	}
 }
 
