@@ -93,6 +93,8 @@ type Appliance struct {
 	// ExportObjects reads Kubehenge's own objects from the management cluster as a YAML stream, for
 	// the export taken with each snapshot onto the backup volume.
 	ExportObjects func(ctx context.Context) ([]byte, error)
+	// FreeSpace tells how many bytes may still be written where path is. Nil asks the file system.
+	FreeSpace func(path string) (uint64, error)
 	// CopyCap bounds the appliance's copy of the latest backups, ApplianceCopyCap when 0.
 	CopyCap int64
 	// waitVolume bounds a recovery's wait for the backup volume's store, volumeWait when 0.

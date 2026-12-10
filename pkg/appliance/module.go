@@ -398,10 +398,40 @@ func moduleProxy(s *Settings, proxmoxURL string) map[string]any {
 // the next run then fails on them as already there.
 const tofuGrace = 5 * time.Minute
 
+const (
+	tofuApply = "apply"
+	// providersSize is what the pinned providers take in .terraform, and stateMargin what the state,
+	// its backup and a plan's files need beside them.
+	providersSize = 256 * mebibyte
+	stateMargin   = 64 * mebibyte
+)
+
+// checkRoom refuses an OpenTofu command that writes state or providers where the disk has no room
+// for them. A disk filling up mid-apply can leave a truncated state and VMs it no longer knows.
+func (a *Appliance) checkRoom(command string) error {
+	switch command {
+	case "init", tofuApply, "destroy", "state":
+	default:
+		return nil
+	}
+	need := uint64(stateMargin)
+	if _, err := os.Stat(filepath.Join(a.workdir(), ".terraform", "providers")); err != nil {
+		need += providersSize
+	}
+	free := a.FreeSpace
+	if free == nil {
+		free = diskFree
+	}
+	return checkRoom(free, a.workdir(), need, "OpenTofu")
+}
+
 // tofu runs one OpenTofu command in the working directory, logging into the job what message makes
 // of each line of its output. A job with a deadline interrupts it tofuGrace before, so that it
 // stops while the sign-in it runs on still holds, and kills it only at the deadline.
 func (a *Appliance) tofu(ctx context.Context, j *Job, env []string, message func(line string) string, args ...string) error {
+	if err := a.checkRoom(args[0]); err != nil {
+		return err
+	}
 	// OpenTofu echoes a failed request's proxy now and then, and the log goes to the interface.
 	if saved := a.SavedSettings(); saved != nil {
 		j.Hide(saved.Proxy.Secrets()...)
