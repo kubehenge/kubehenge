@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -19,7 +21,7 @@ import (
 // deleted with it. Without it they stay, with the cluster's backup keys, until deleted in the
 // Backups view or with `kubehenge cluster removed-etcd-snapshots delete`, both through the
 // interface's route that asks for the cluster's name. Once the Cluster is gone, kubectl has no
-// object to act on.
+// object to act on. PruneRemovedClusters still takes all but the newest after a month.
 const DeleteEtcdSnapshotsAnnotation = "kubehenge.dev/delete-etcd-snapshots"
 
 // EtcdSnapshotsFinalizer holds a cluster's deletion until the snapshotter has done what
@@ -115,6 +117,108 @@ func DeleteVolumeSnapshots(ctx context.Context, volume BackupVolume, namespace, 
 		}
 	}
 	return n, nil
+}
+
+const (
+	// removedMarker is the object in a removed cluster's snapshot folder that holds when the
+	// controller first saw the cluster gone, which survives a restart.
+	removedMarker = "removed"
+	// removedGrace is how long a removed cluster keeps all its snapshots.
+	removedGrace = 30 * 24 * time.Hour
+)
+
+// PruneRemovedClusters deletes, from every removed cluster on the backup volume, all snapshots but
+// the newest once removedGrace has passed since it was first seen gone, and tells how many went.
+// A cluster that exists is left alone, and its marker is taken away, so that one made again under
+// the same name starts afresh when it is deleted.
+func PruneRemovedClusters(ctx context.Context, kube client.Reader, store ObjectStore, now time.Time) (int, error) {
+	objects, err := store.List(ctx, volumeFolderPrefix+"/")
+	if err != nil {
+		return 0, fmt.Errorf("listing the backup volume: %w", err)
+	}
+	var order []string
+	byFolder := map[string][]StoredObject{}
+	for _, o := range objects {
+		dir, _, ok := strings.Cut(o.Key[len(volumeFolderPrefix)+1:], "/")
+		if !ok {
+			continue
+		}
+		if _, seen := byFolder[dir]; !seen {
+			order = append(order, dir)
+		}
+		byFolder[dir] = append(byFolder[dir], o)
+	}
+	removed := 0
+	var errs []error
+	for _, dir := range order {
+		n, err := pruneRemoved(ctx, kube, store, now, dir, byFolder[dir])
+		removed += n
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return removed, errors.Join(errs...)
+}
+
+func pruneRemoved(ctx context.Context, kube client.Reader, store ObjectStore, now time.Time, dir string, objects []StoredObject) (int, error) {
+	namespace, name, ok := strings.Cut(dir, ".")
+	if !ok {
+		return 0, nil
+	}
+	folder := volumeFolderPrefix + "/" + dir + "/" + EtcdSnapshotFolder
+	marker := folder + "/" + removedMarker
+	marked := slices.ContainsFunc(objects, func(o StoredObject) bool { return o.Key == marker })
+	err := kube.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &clusterv1.Cluster{})
+	if err == nil {
+		if marked {
+			return 0, store.Remove(ctx, marker) //nolint:wrapcheck // the store's own error
+		}
+		return 0, nil
+	}
+	if client.IgnoreNotFound(err) != nil {
+		return 0, fmt.Errorf("reading cluster %s: %w", dir, err)
+	}
+	var names []string
+	for _, o := range objects {
+		if s, ok := snapshotOf(o, folder); ok {
+			names = append(names, s.Name)
+		}
+	}
+	if len(names) <= 1 {
+		return 0, nil
+	}
+	if !marked {
+		_, err := store.Put(ctx, marker, strings.NewReader(now.UTC().Format(time.RFC3339)), nil)
+		return 0, err //nolint:wrapcheck // the store's own error
+	}
+	if !markedBefore(ctx, store, marker, now.Add(-removedGrace)) {
+		return 0, nil
+	}
+	slices.Sort(names)
+	removed := 0
+	var errs []error
+	for _, n := range names[:len(names)-1] {
+		key := folder + "/" + n
+		if err := errors.Join(store.Remove(ctx, key), store.Remove(ctx, key+EtcdSnapshotInfoSuffix)); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		removed++
+	}
+	return removed, errors.Join(errs...)
+}
+
+// markedBefore tells whether the marker holds a time before cutoff.
+func markedBefore(ctx context.Context, store ObjectStore, marker string, cutoff time.Time) bool {
+	r, err := store.Get(ctx, marker)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = r.Close() }()
+	var buf [64]byte
+	n, _ := r.Read(buf[:])
+	at, err := time.Parse(time.RFC3339, string(buf[:n]))
+	return err == nil && at.Before(cutoff)
 }
 
 // RemovedCluster is a removed cluster whose snapshots the backup volume still holds.

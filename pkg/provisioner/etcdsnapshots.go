@@ -534,8 +534,19 @@ func (s *EtcdSnapshotter) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 			Type: EtcdSnapshotCondition, Status: metav1.ConditionFalse, Reason: reason, Message: err.Error(),
 		})
 	}
-	_, pruneErr := PruneEtcdSnapshots(tctx, t.Store, t.Folder, settings.Keep)
+	pruneErr := s.prune(tctx, t, settings.Keep)
 	return s.succeeded(ctx, cluster, &settings, &taken, pruneErr)
+}
+
+// prune deletes the cluster's snapshots beyond keep, and on the backup volume the removed clusters'.
+func (s *EtcdSnapshotter) prune(ctx context.Context, t *ClusterTarget, keep int) error {
+	_, err := PruneEtcdSnapshots(ctx, t.Store, t.Folder, keep)
+	if t.OnVolume() {
+		if _, rerr := PruneRemovedClusters(ctx, s.Reader, t.Store, s.now()); rerr != nil {
+			ctrl.LoggerFrom(ctx).Info("pruning removed clusters' etcd snapshots failed", "error", rerr.Error())
+		}
+	}
+	return err
 }
 
 // succeeded records a snapshot taken, and says when the next is due.
