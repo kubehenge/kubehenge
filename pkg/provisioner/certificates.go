@@ -363,6 +363,11 @@ var issuerKindPattern = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
 func (c *Certificates) validateIssuer(path *field.Path) field.ErrorList {
 	var errs field.ErrorList
 	named := c.IssuerName != "" || c.IssuerKind != "" || c.IssuerGroup != ""
+	if c.ACME.CABundle != "" {
+		if err := checkCAPEM(c.ACME.CABundle); err != nil {
+			errs = append(errs, field.Invalid(path.Child("acme", "caBundle"), "", err.Error()))
+		}
+	}
 	switch {
 	case c.issuer() != IssuerExternal:
 		if named {

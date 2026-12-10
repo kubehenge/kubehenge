@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"slices"
@@ -718,6 +719,39 @@ func TestExternalIssuerMakesNoIssuerAndEveryCertificateAsksIt(t *testing.T) {
 	if own.defaultCertificate() {
 		t.Error("a default certificate without a domain")
 	}
+}
+
+func TestValidatorRefusesACABundleWithoutAPEMCertificate(t *testing.T) {
+	t.Parallel()
+	key := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: []byte("k")}))
+	der := string([]byte{0x30, 0x82, 0x01, 0x0a, 0x02, 0x82, 0x01, 0x01, 0x00, 0xff})
+	for name, tc := range map[string]struct{ bundle, want string }{
+		"key":   {key, "private key"},
+		"text":  {"not a certificate", "no PEM certificate"},
+		"der":   {der, "no PEM certificate"},
+		"valid": {string(testCAPEM(t)), ""},
+	} {
+		raw, err := json.Marshal(map[string]any{"enabled": true, "issuer": "acme-http01", "acme": map[string]string{"caBundle": tc.bundle}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		errs := validateCertificates(certificatesCluster(string(raw)))
+		switch {
+		case tc.want == "" && len(errs) > 0, tc.want != "" && (len(errs) == 0 || !strings.Contains(errs.ToAggregate().Error(), tc.want)):
+			t.Errorf("%s: %v, want %q", name, errs, tc.want)
+		case tc.want != "" && !strings.Contains(errs.ToAggregate().Error(), "acme.caBundle"):
+			t.Errorf("%s: %v, want the field acme.caBundle", name, errs)
+		}
+	}
+}
+
+func testCAPEM(t *testing.T) []byte {
+	t.Helper()
+	certPEM, _, err := newIngressCA("c", "example.org", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return certPEM
 }
 
 func TestValidatorHoldsTheExternalIssuerToItsRules(t *testing.T) {
