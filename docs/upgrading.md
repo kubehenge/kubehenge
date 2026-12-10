@@ -137,6 +137,8 @@ The [changelog](changelog.md) says which classes a release changes. Apply such a
 - only after any Kubehenge upgrade asked for in the same hour has begun, so the run applies the newer release
 - as an ordinary run, marked on the page as started automatically
 
+The run waits while a management node does not answer, because its upgrade reboots the nodes one by one. The page names the node, and the next minute looks again.
+
 A run that fails stays on the page with its error and log. It is tried again in the next day's hour, not before. **Upgrade…** runs it at once.
 
 Set to **Upgrade by hand**, it stays off through later applies. `kubehenge appliance management-upgrades --on` or `--off` does the same.

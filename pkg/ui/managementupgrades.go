@@ -142,6 +142,8 @@ type managementAutomatic struct {
 	Refused bool `json:"refused,omitempty"`
 	// Failed says why the last apply could not switch them on.
 	Failed string `json:"failed,omitempty"`
+	// Waiting says why a due run has not started: a management node does not answer.
+	Waiting string `json:"waiting,omitempty"`
 	// ImageStorage is the storage whose files the user may delete, beyond the management cluster's
 	// own VMs.
 	ImageStorage string `json:"imageStorage,omitempty"`
@@ -160,6 +162,9 @@ func (s *Server) managementAutomatic(ctx context.Context) *managementAutomatic {
 		v.On, v.By, v.Since, v.User, v.KeyLost, v.Failed = true, kept.By, &kept.Since, kept.User, kept.KeyLost, ""
 		if s.upgraderTokenRefused(ctx, false) {
 			v.Refused, v.Failed = true, upgraderTokenState().Message()
+		}
+		if w, mu := s.upgradeWait.Load(), s.managementUpgrade(); w != nil && mu != nil && mu.Behind {
+			v.Waiting = *w
 		}
 	}
 	return v
@@ -458,9 +463,40 @@ func (s *Server) dropUpgrader(ctx context.Context, t *pve.Ticket, j *appliance.J
 	return nil
 }
 
+// managementNodesWait says why the management cluster's nodes are not all ready for an upgrade
+// that reboots them one by one, or is "" when they are. The module's reboots check no etcd quorum.
+func (s *Server) managementNodesWait() string {
+	kube := s.currentKube()
+	if kube == nil {
+		return "Waits until the management cluster answers."
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), managementHealthTimeout)
+	defer cancel()
+	set, err := provisioner.ManagementEtcd(ctx, kube, s.managementHosts())
+	if err != nil || len(set.Members) == 0 {
+		s.Log.Warn("reading the management cluster's nodes before its automatic upgrade", "error", err)
+		return "Waits until the management cluster answers."
+	}
+	var down []string
+	for _, m := range set.Members {
+		if !m.Healthy {
+			down = append(down, m.Machine)
+		}
+	}
+	if len(down) == 0 {
+		return ""
+	}
+	s.Log.Warn("automatic management-cluster upgrade waits for its nodes", "nodes", down)
+	verb := " does not."
+	if len(down) > 1 {
+		verb = " do not."
+	}
+	return "Waits until every management node answers: " + strings.Join(down, ", ") + verb
+}
+
 // applyDueManagement starts an automatic apply of the management cluster when it is due: switched
 // on, behind the appliance's release, never beside another job or an upgrade of the appliance asked
-// for and not yet begun. The first for a release starts at once, later ones in the upgrade hour,
+// for and not yet begun, and while every management node answers. The first for a release starts at once, later ones in the upgrade hour,
 // once a day. A run that fails is tried again the next day, not before.
 func (s *Server) applyDueManagement() {
 	a, up := s.Appliance, s.Upgrades
@@ -477,6 +513,12 @@ func (s *Server) applyDueManagement() {
 	if mu == nil || !mu.Behind || up.Spool.Pending() || !due {
 		return
 	}
+	// A wait is not a try: the release stays due and the next minute looks again.
+	if wait := s.managementNodesWait(); wait != "" {
+		s.upgradeWait.Store(&wait)
+		return
+	}
+	s.upgradeWait.Store(nil)
 	if first {
 		if err := a.RecordFollowed(a.Release); err != nil {
 			s.Log.Error("recording the automatic management-cluster upgrade", "error", err)

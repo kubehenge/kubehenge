@@ -224,12 +224,14 @@ type Server struct {
 
 	// prepared guards the set-up Run and the handlers each do on first use, in whichever order the
 	// caller starts them.
-	prepared     sync.Once
-	sessions     *sessions
-	limiter      *limiter
-	followMu     sync.Mutex
-	tokens       tokenUsers
-	activeKube   atomic.Pointer[client.Client]
+	prepared   sync.Once
+	sessions   *sessions
+	limiter    *limiter
+	followMu   sync.Mutex
+	tokens     tokenUsers
+	activeKube atomic.Pointer[client.Client]
+	// upgradeWait says why the automatic management-cluster upgrade is not starting, or is nil.
+	upgradeWait  atomic.Pointer[string]
 	slow         slowStorageWatch
 	backups      backupCache
 	applianceIDs readCache[int]

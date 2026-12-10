@@ -1560,6 +1560,8 @@ export interface ManagementAutomatic {
   refused?: boolean;
   /** Why the last apply could not switch them on. */
   failed?: string;
+  /** Why a due run has not started. */
+  waiting?: string;
   /** The storage the runs may write VM templates on, beyond the management cluster's own VMs. */
   imageStorage?: string;
 }
