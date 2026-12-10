@@ -193,7 +193,7 @@ func placedWorkers(pms []unstructured.Unstructured, machines []clusterv1.Machine
 // placedMachines are the workers among the ProxmoxMachines, or the control planes where
 // controlPlanes is set. A control plane that is out of date is on its way out, as its roll
 // replaces it.
-func placedMachines(pms []unstructured.Unstructured, machines []clusterv1.Machine, controlPlanes bool) []placedWorker {
+func placedMachines(pms []unstructured.Unstructured, machines []clusterv1.Machine, controlPlanes bool) []placedWorker { //nolint:revive // flag-parameter: which kind of machine to list, not a mode
 	byName := map[string]*clusterv1.Machine{}
 	for i := range machines {
 		byName[machines[i].Spec.InfrastructureRef.Name] = &machines[i]

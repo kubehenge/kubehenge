@@ -835,8 +835,8 @@ func noWorkerCluster(t *testing.T, volumeNodes string) *clusterv1.Cluster {
 	return web
 }
 
-func newControlPlane(name string) *unstructured.Unstructured {
-	pm := controlPlaneVM(name, "")
+func newControlPlane() *unstructured.Unstructured {
+	pm := controlPlaneVM("web-cp-new", "")
 	unstructured.RemoveNestedField(pm.Object, "status")
 	pm.Object["spec"] = map[string]any{"sourceNode": "pve1", "templateID": int64(100)}
 	return pm
@@ -850,15 +850,15 @@ func TestWorkerPlacementSendsAControlPlaneSuccessorToItsVolumes(t *testing.T) {
 	old := controlPlaneVM("web-cp-old", "pve2")
 	other := controlPlaneVM("web-cp-b", "pve1")
 	objs := []client.Object{old, machineOf(old, outdated), other}
-	if got := placeWorker(t, noWorkerCluster(t, "pve2,pve1"), newControlPlane("web-cp-new"), objs...); !slices.Equal(got, []string{"pve2"}) {
+	if got := placeWorker(t, noWorkerCluster(t, "pve2,pve1"), newControlPlane(), objs...); !slices.Equal(got, []string{"pve2"}) {
 		t.Errorf("the successor is kept to %v, want pve2, which holds the most volumes", got)
 	}
 	// Volumes on two nodes, a control plane on each: nothing is left to cover.
 	both := []client.Object{controlPlaneVM("web-cp-a", "pve1"), old}
-	if got := placeWorker(t, noWorkerCluster(t, "pve2,pve1"), newControlPlane("web-cp-new"), both...); got != nil {
+	if got := placeWorker(t, noWorkerCluster(t, "pve2,pve1"), newControlPlane(), both...); got != nil {
 		t.Errorf("with every volume node covered the successor is kept to %v", got)
 	}
-	if got := placeWorker(t, placedCluster(t, "pve2"), newControlPlane("web-cp-new"), objs...); got != nil {
+	if got := placeWorker(t, placedCluster(t, "pve2"), newControlPlane(), objs...); got != nil {
 		t.Errorf("a cluster with workers kept a control plane to %v", got)
 	}
 }
@@ -868,7 +868,7 @@ func TestControlPlaneRollGoesOnWhereTheVolumeNodeIsDown(t *testing.T) {
 	t.Parallel()
 	web := noWorkerCluster(t, "pve2")
 	web.Annotations[OnlineNodesAnnotation] = "pve1,pve3"
-	if got := placeWorker(t, web, newControlPlane("web-cp-new"), controlPlaneVM("web-cp-a", "pve1")); got != nil {
+	if got := placeWorker(t, web, newControlPlane(), controlPlaneVM("web-cp-a", "pve1")); got != nil {
 		t.Errorf("the successor is kept to %v, a node that is down", got)
 	}
 	web = volumeCluster(t)
