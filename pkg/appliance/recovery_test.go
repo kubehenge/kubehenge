@@ -353,6 +353,34 @@ func TestExportCarriesTheStateKey(t *testing.T) {
 	}
 }
 
+// An import that fails after the keys leaves no state, so a retry is not refused.
+func TestImportWritesTheStateLast(t *testing.T) {
+	t.Parallel()
+	a, store, now := backedUp(t)
+	ctx := context.Background()
+	configure(t, a, *now)
+	bundle, err := a.ExportState(ctx, passphrase, exportPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, _ := freshAppliance(t, store)
+	if err = os.MkdirAll(fresh.exportFile(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err = fresh.ImportState(ctx, bundle, exportPassphrase); err == nil {
+		t.Fatal("the import succeeded over a blocked export record")
+	}
+	if fresh.HasState() {
+		t.Fatal("a failed import left a state, which refuses the retry")
+	}
+	if err = os.Remove(fresh.exportFile()); err != nil {
+		t.Fatal(err)
+	}
+	if err = fresh.ImportState(ctx, bundle, exportPassphrase); err != nil {
+		t.Fatalf("the retry: %v", err)
+	}
+}
+
 func TestImportRefusesATamperedOrForeignFile(t *testing.T) {
 	t.Parallel()
 	a, store, now := backedUp(t)

@@ -195,7 +195,8 @@ func (a *Accounts) RevokeToken(ctx context.Context, token string) error {
 	}
 	path := "/access/users/" + url.PathEscape(user) + "/token/" + url.PathEscape(name)
 	err := a.send(ctx, &Ticket{Username: id, Token: token}, http.MethodDelete, path, nil, nil)
-	if err != nil {
+	// A token already deleted, or one of a user that is gone, is refused as unauthenticated.
+	if err != nil && !Unauthenticated(err) {
 		return fmt.Errorf("revoking the API token %s: %w", id, err)
 	}
 	return nil

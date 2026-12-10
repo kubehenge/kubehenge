@@ -315,18 +315,10 @@ func (a *Appliance) ImportState(ctx context.Context, sealed []byte, exportPassph
 	if err := os.MkdirAll(a.etcdBackupDir(), privateDir); err != nil {
 		return fmt.Errorf("preparing the backups' folder: %w", err)
 	}
-	// The settings go first: a restore reads the target from them.
-	files := []struct {
-		path string
-		data []byte
-	}{
-		{filepath.Join(a.workdir(), "settings.json"), b.Settings},
-		{filepath.Join(a.workdir(), "terraform.tfstate"), b.State},
-	}
-	for _, f := range files {
-		if err := writeFileAtomic(f.path, f.data); err != nil {
-			return err
-		}
+	// The settings go first: a restore reads the target from them. The state goes last, as its
+	// presence tells a retry that the import finished.
+	if err := writeFileAtomic(filepath.Join(a.workdir(), "settings.json"), b.Settings); err != nil {
+		return err
 	}
 	keys := b.Backups.Keys
 	if err := writeJSONFile(a.etcdBackupFile("keys.json"), keys); err != nil {
@@ -346,15 +338,25 @@ func (a *Appliance) ImportState(ctx context.Context, sealed []byte, exportPassph
 	}
 	// The snapshots' talosconfig is made again when the nodes answer. Until then a restore, which
 	// reads the admin talosconfig from the state, works without it.
-	if a.Talos != nil {
-		if talosconfig, err := a.etcdBackupCredential(ctx, []byte(b.Talosconfig), &keys); err == nil {
-			if err := writeFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
-				return err
-			}
-			return writeJSONFile(a.etcdBackupFile("keys.json"), keys)
-		}
+	if err := a.importTalosconfig(ctx, b, &keys); err != nil {
+		return err
 	}
-	return nil
+	return writeFileAtomic(filepath.Join(a.workdir(), "terraform.tfstate"), b.State)
+}
+
+// importTalosconfig keeps the snapshots' talosconfig an export carried, when it can be sealed.
+func (a *Appliance) importTalosconfig(ctx context.Context, b *exportBundle, keys *etcdBackupKeys) error {
+	if a.Talos == nil {
+		return nil
+	}
+	talosconfig, err := a.etcdBackupCredential(ctx, []byte(b.Talosconfig), keys)
+	if err != nil {
+		return nil //nolint:nilerr // made again when the nodes answer
+	}
+	if err := writeFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
+		return err
+	}
+	return writeJSONFile(a.etcdBackupFile("keys.json"), keys)
 }
 
 // importStateKey keeps the state's key an export carried, in the open or sealed as it was kept. A
