@@ -22,6 +22,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
@@ -139,6 +140,10 @@ const (
 // haGroupsError is what Proxmox VE answers a rule written while its HA groups are not migrated.
 const haGroupsError = "ha groups have not been migrated yet"
 
+// haReconcileTimeout bounds one HA reconcile, so that a Proxmox VE call that hangs holds up no other
+// cluster's.
+const haReconcileTimeout = 2 * time.Minute
+
 // haRulesRetry is how soon a waiting rule is tried again.
 const haRulesRetry = 5 * time.Minute
 
@@ -185,7 +190,9 @@ func haVersionsMixed(ctx context.Context, r *HAReconciler) bool {
 	return mixed
 }
 
-// SetupWithManager registers the reconciler for Clusters and their control-plane Machines.
+// SetupWithManager registers the reconciler for Clusters and their control-plane Machines. Several
+// clusters reconcile at once. Each reconcile reads Proxmox VE afresh and writes only its own
+// cluster's VMs and rules, so they do not rely on each other's reads.
 func (r *HAReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	toCluster := handler.EnqueueRequestsFromMapFunc(func(_ context.Context, o client.Object) []ctrl.Request {
 		name := o.GetLabels()[clusterv1.ClusterNameLabel]
@@ -199,13 +206,21 @@ func (r *HAReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			predicate.GenerationChangedPredicate{},
 			predicate.AnnotationChangedPredicate{},
 		))).
-		Watches(&clusterv1.Machine{}, toCluster).
+		Watches(&clusterv1.Machine{}, toCluster, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
+			_, controlPlane := o.GetLabels()[clusterv1.MachineControlPlaneLabel]
+			return controlPlane
+		}))).
 		Named("proxmox-ha").
+		WithOptions(haControllerOptions()).
 		Complete(r)
 	if err != nil {
 		return fmt.Errorf("setting up the Proxmox VE HA reconciler: %w", err)
 	}
 	return nil
+}
+
+func haControllerOptions() controller.Options {
+	return controller.Options{MaxConcurrentReconciles: concurrentReconciles, ReconciliationTimeout: haReconcileTimeout}
 }
 
 type haResource struct {

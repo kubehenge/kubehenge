@@ -85,6 +85,16 @@ func (w *VMWatch) settleDeletingMachines(ctx context.Context, c *clusterv1.Clust
 
 // deletingMachines lists the cluster's machines that wait on capmox to destroy their VM.
 func (w *VMWatch) deletingMachines(ctx context.Context, c *clusterv1.Cluster, look *vmLook) ([]deletingMachine, error) {
+	// What it finds decides a release, so it is read live. The cache only says whether to look.
+	if w.Cache != nil {
+		var cached clusterv1.MachineList
+		if err := w.Cache.List(ctx, &cached, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {
+			return nil, fmt.Errorf("listing the cluster's machines: %w", err)
+		}
+		if !slices.ContainsFunc(cached.Items, func(m clusterv1.Machine) bool { return !m.DeletionTimestamp.IsZero() }) {
+			return nil, nil
+		}
+	}
 	var machines clusterv1.MachineList
 	if err := w.Client.List(ctx, &machines, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {
 		return nil, fmt.Errorf("listing the cluster's machines: %w", err)
