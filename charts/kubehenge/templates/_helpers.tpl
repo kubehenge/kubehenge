@@ -1679,8 +1679,8 @@ root context: the default is the chart's clusterOIDC.
       {{- with .Values.clusterOIDC }}
       {{- $providers := list }}
       {{- range . }}
-      {{- $provider := deepCopy . }}
-      {{- if and $.Values.siteCA (not .certificateAuthority) }}
+      {{- $provider := omit (deepCopy .) "publicIssuer" }}
+      {{- if and $.Values.siteCA (not .certificateAuthority) (not .publicIssuer) }}
       {{- $_ := set $provider "certificateAuthority" $.Values.siteCA }}
       {{- end }}
       {{- $providers = append $providers $provider }}

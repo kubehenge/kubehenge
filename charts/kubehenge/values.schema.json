@@ -77,7 +77,8 @@
           "groupsClaim": { "type": "string", "minLength": 1 },
           "groupsPrefix": { "$ref": "#/$defs/oidcPrefix" },
           "scopes": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-          "certificateAuthority": { "type": "string", "pattern": "-----BEGIN CERTIFICATE-----" }
+          "certificateAuthority": { "type": "string", "pattern": "-----BEGIN CERTIFICATE-----" },
+          "publicIssuer": { "type": "boolean" }
         }
       }
     },

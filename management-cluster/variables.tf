@@ -462,6 +462,7 @@ variable "cluster_oidc" {
     groups_prefix         = optional(string, "oidc:")
     scopes                = optional(list(string), ["email", "profile"])
     certificate_authority = optional(string)
+    public_issuer         = optional(bool, false)
   }))
   default  = []
   nullable = false

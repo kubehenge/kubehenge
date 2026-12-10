@@ -191,6 +191,11 @@ func (a *Appliance) Apply(settings *Settings, passphrase string, ticket *pve.Tic
 	if err != nil {
 		return err
 	}
+	roots, rootsErr := x509.SystemCertPool()
+	if rootsErr != nil {
+		roots = x509.NewCertPool()
+	}
+	s.markPublicIssuers(context.Background(), roots, a.ProxmoxURL)
 	checking, cancel := context.WithTimeout(context.Background(), siteCheckTimeout)
 	unchecked, kept, err := a.resolveSiteKeeping(checking, &s)
 	cancel()

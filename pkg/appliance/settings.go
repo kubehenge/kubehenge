@@ -300,6 +300,9 @@ type OIDCProvider struct {
 	GroupsPrefix         *string  `json:"groupsPrefix,omitempty"`
 	Scopes               []string `json:"scopes,omitempty"`
 	CertificateAuthority string   `json:"certificateAuthority,omitempty"`
+	// PublicIssuer is set at each save, never by the user: the issuer verifies with the system's
+	// roots, so the site CA is not added to it.
+	PublicIssuer bool `json:"publicIssuer,omitempty"`
 }
 
 // MaxOIDCProviders is how many providers a cluster may trust, as the chart's schema allows.

@@ -244,8 +244,8 @@ func TestClusterOIDC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `[{"certificate_authority":null,"client_id":"k8s","groups_claim":null,"groups_prefix":null,"issuer_url":"https://idp.example","scopes":null,"username_claim":null,"username_prefix":null},` +
-		`{"certificate_authority":null,"client_id":"lab","groups_claim":null,"groups_prefix":null,"issuer_url":"https://login.example","scopes":["email"],"username_claim":"sub","username_prefix":""}]`
+	want := `[{"certificate_authority":null,"client_id":"k8s","groups_claim":null,"groups_prefix":null,"issuer_url":"https://idp.example","public_issuer":false,"scopes":null,"username_claim":null,"username_prefix":null},` +
+		`{"certificate_authority":null,"client_id":"lab","groups_claim":null,"groups_prefix":null,"issuer_url":"https://login.example","public_issuer":false,"scopes":["email"],"username_claim":"sub","username_prefix":""}]`
 	if string(raw) != want {
 		t.Fatalf("module providers = %s", raw)
 	}
