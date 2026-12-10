@@ -185,3 +185,52 @@ func TestBridgeMTUIsTheSmallestOnTheOnlineNodes(t *testing.T) {
 		}
 	}
 }
+
+func TestBridgeMTUOfAVNetIsItsZones(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		zones string // empty where the SDN config cannot be read
+		mtu   int
+		ok    bool
+		want  map[int]bool // interface MTU to whether it is refused
+	}{
+		{"vxlan with no MTU", `[{"zone":"z","type":"vxlan"}]`, 1450, true, map[int]bool{1500: true, 1450: false}},
+		{"evpn with no MTU", `[{"zone":"z","type":"evpn"}]`, 1450, true, map[int]bool{1500: true, 1450: false}},
+		{"vxlan with its own MTU", `[{"zone":"z","type":"vxlan","mtu":"1400"}]`, 1400, true, map[int]bool{1450: true, 1400: false}},
+		{"simple with no MTU", `[{"zone":"z","type":"simple"}]`, 0, false, map[int]bool{9000: false}},
+		{"vlan with no MTU", `[{"zone":"z","type":"vlan"}]`, 0, false, map[int]bool{9000: false}},
+		{"unreadable SDN config", "", 0, false, map[int]bool{9000: false}},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body string
+			switch r.URL.Path {
+			case "/api2/json/nodes":
+				body = `[{"node":"pve1","status":"online"}]`
+			case "/api2/json/nodes/pve1/network":
+				body = `[{"iface":"vnet1","type":"vnet"}]`
+			case "/api2/json/cluster/sdn/vnets":
+				body = `[{"vnet":"vnet1","zone":"z"}]`
+			case "/api2/json/cluster/sdn/zones":
+				if tc.zones == "" {
+					http.Error(w, "permission denied", http.StatusForbidden)
+					return
+				}
+				body = tc.zones
+			}
+			_, _ = fmt.Fprintf(w, `{"data":%s}`, body)
+		}))
+		p := &Proxmox{Client: proxmox.NewClient(srv.URL + "/api2/json")}
+		mtu, ok := p.BridgeMTU(t.Context(), "vnet1", nil)
+		srv.Close()
+		if mtu != tc.mtu || ok != tc.ok {
+			t.Errorf("%s: %d, %v; want %d, %v", tc.name, mtu, ok, tc.mtu, tc.ok)
+		}
+		for set, refused := range tc.want {
+			n := &nodeNetwork{Bridge: "vnet1", MTU: &set}
+			if got := ok && checkBridgeMTU(n, mtu) != nil; got != refused {
+				t.Errorf("%s: MTU %d refused = %v, want %v", tc.name, set, got, refused)
+			}
+		}
+	}
+}

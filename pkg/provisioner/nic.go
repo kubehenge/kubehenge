@@ -11,6 +11,8 @@ import (
 
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // The bounds of a node's network interface options. Proxmox VE takes an MTU from 576, but capmox's
@@ -51,29 +53,83 @@ func (p *Proxmox) BridgeMTU(ctx context.Context, bridge string, nodes []string) 
 		return 0, false
 	}
 	smallest, found := 0, false
+	zoneMTU, zoneRead := 0, false
 	for _, n := range listed {
 		if n.Status != nodeOnline || (len(nodes) > 0 && !slices.Contains(nodes, n.Node)) {
 			continue
 		}
-		var ifaces []struct {
-			Iface string    `json:"iface"`
-			MTU   pveNumber `json:"mtu"`
-		}
-		if err := p.Client.Get(ctx, "/nodes/"+url.PathEscape(n.Node)+"/network?type=any_bridge", &ifaces); err != nil {
+		mtu, vnet, listed := p.listedBridge(ctx, n.Node, bridge)
+		if !listed {
 			continue
 		}
-		for _, i := range ifaces {
-			if i.Iface != bridge {
+		if vnet {
+			// Proxmox VE lists a VNet with no MTU. Its zone has it.
+			if !zoneRead {
+				zoneMTU, _ = p.vnetMTU(ctx, bridge)
+				zoneRead = true
+			}
+			if zoneMTU == 0 {
 				continue
 			}
-			mtu := cmp.Or(int(i.MTU), defaultBridgeMTU)
-			if !found || mtu < smallest {
-				smallest = mtu
-			}
-			found = true
+			mtu = zoneMTU
 		}
+		if !found || mtu < smallest {
+			smallest = mtu
+		}
+		found = true
 	}
 	return smallest, found
+}
+
+// listedBridge reads a bridge from a node's network: its listed MTU or 1500, whether it is a VNet,
+// and whether the node lists it (false too where its network cannot be read).
+func (p *Proxmox) listedBridge(ctx context.Context, node, bridge string) (int, bool, bool) {
+	var ifaces []struct {
+		Iface string    `json:"iface"`
+		Type  string    `json:"type"`
+		MTU   pveNumber `json:"mtu"`
+	}
+	if err := p.Client.Get(ctx, "/nodes/"+url.PathEscape(node)+"/network?type=any_bridge", &ifaces); err != nil {
+		return 0, false, false
+	}
+	for _, i := range ifaces {
+		if i.Iface == bridge {
+			return cmp.Or(int(i.MTU), defaultBridgeMTU), i.Type == "vnet", true
+		}
+	}
+	return 0, false, false
+}
+
+// vnetMTU is the MTU of an SDN VNet's zone, and false where the SDN config cannot be read or the zone
+// has none.
+func (p *Proxmox) vnetMTU(ctx context.Context, vnet string) (int, bool) {
+	var vnets []struct {
+		VNet string `json:"vnet"`
+		Zone string `json:"zone"`
+	}
+	if err := p.Client.Get(ctx, "/cluster/sdn/vnets", &vnets); err != nil {
+		return 0, false
+	}
+	var zones []struct {
+		Zone string    `json:"zone"`
+		Type string    `json:"type"`
+		MTU  pveNumber `json:"mtu"`
+	}
+	if err := p.Client.Get(ctx, "/cluster/sdn/zones", &zones); err != nil {
+		return 0, false
+	}
+	for _, v := range vnets {
+		if v.VNet != vnet {
+			continue
+		}
+		for _, z := range zones {
+			if z.Zone == v.Zone {
+				mtu := pve.ZoneMTU(z.Type, int(z.MTU))
+				return mtu, mtu != 0
+			}
+		}
+	}
+	return 0, false
 }
 
 // checkNodeNIC holds the interface options of a cluster's nodes to Proxmox VE's and capmox's bounds.
