@@ -108,7 +108,7 @@ func (s *EtcdSnapshotter) openForSnapshot(ctx context.Context, cluster *clusterv
 		if removed > 0 {
 			err = volumeRoom(ctx, t.volume, t.Folder)
 		}
-		if pruneErr != nil {
+		if err != nil && pruneErr != nil {
 			err = errors.Join(err, fmt.Errorf("deleting the oldest etcd snapshots: %w", pruneErr))
 		}
 	}
