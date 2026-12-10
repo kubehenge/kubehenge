@@ -487,6 +487,7 @@ pct exec <ctid> -- kubehenge appliance certificate acme providers
 
 - The certificate is for the [public address](#the-public-address), which must be a DNS name.
 - The proof is `tls-alpn-01` on port 443, `http-01` on port 80 or `dns-01` through a DNS provider. The ACME server must reach the appliance on that port, and `dns-01` needs none.
+- `dns-01` calls the DNS provider's API directly, not through the Setup proxy or the Site CA, so it needs direct access to that API.
 - `dns-01` takes any DNS provider in `providers`. Its credentials file holds a `NAME=value` line per variable named in [lego's provider documentation](https://go-acme.github.io/lego/dns/).
 - The HMAC key and the DNS credentials come from files, never from arguments.
 - The page shows which secrets are saved but never their values. A field left empty keeps the saved one.
