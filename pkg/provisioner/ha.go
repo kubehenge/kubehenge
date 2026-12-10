@@ -628,6 +628,10 @@ func (r *HAReconciler) reconcileRules(ctx context.Context, pool string, s *haSta
 	if apart == nil || len(splitList(apart.Resources)) < len(splitList(current.Resources)) {
 		slices.Reverse(steps)
 	}
+	// With no usable node the node rule stays as it is: removing it would free HA to use every node.
+	if allowed != nil && len(allowed) == 0 && len(members) > 0 {
+		steps = []func() error{func() error { return r.applyRule(ctx, pool, s, apartID, apart) }}
+	}
 	for _, step := range steps {
 		if err := step(); err != nil {
 			return err

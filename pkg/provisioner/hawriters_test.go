@@ -37,6 +37,27 @@ func TestHALeavesAForeignResourceAlone(t *testing.T) {
 	}
 }
 
+func TestHAKeepsAnExistingNodeRuleWhenNoNodeIsUsable(t *testing.T) {
+	t.Parallel()
+	c := cluster(variableOf("storage", `"ceph"`), variableOf("allowedNodes", `["pve1","pve2"]`))
+	f := newHAFixture(t, c, "pve1", "pve2", "pve3")
+	f.reconcile()
+	nodes := haRuleID(webPool, nodesRule)
+	f.pve.mu.Lock()
+	f.pve.nodes = []string{"pve3"}
+	f.pve.mu.Unlock()
+	f.reconcile()
+	f.pve.mu.Lock()
+	kept := f.pve.rules[nodes]
+	f.pve.mu.Unlock()
+	if kept == nil || len(kept.Nodes) != 2 {
+		t.Errorf("the node rule is %+v, want it kept on pve1 and pve2", kept)
+	}
+	if cond := f.pending(); cond == nil || cond.Reason != haNoUsableNode {
+		t.Errorf("condition %+v, want %s", cond, haNoUsableNode)
+	}
+}
+
 func TestHAWritesNoNodeRuleWhenNoNodeIsUsable(t *testing.T) {
 	t.Parallel()
 	c := cluster(variableOf("storage", `"ceph"`), variableOf("allowedNodes", `["pve9"]`))
