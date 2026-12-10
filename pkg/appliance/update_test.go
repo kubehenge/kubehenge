@@ -355,6 +355,30 @@ func TestUpdateRollsBack(t *testing.T) {
 	installedIs(t, u, "0.3.0", "")
 }
 
+func TestUpdateRollsBackWhenStopped(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	u, _ := newUpdater(t, rs)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	restarts := 0
+	u.Restart = func(ctx context.Context) error { restarts++; return ctx.Err() }
+	u.Healthy = func(ctx context.Context) error {
+		if read(t, u.binary("kubehenge")) == "binary 0.2.0" {
+			stop()
+		}
+		return ctx.Err()
+	}
+	if err := u.Spool.Request(UpdateRequest{Version: "0.2.0"}); err != nil {
+		t.Fatal(err)
+	}
+	err := u.Run(ctx)
+	if err == nil || !strings.HasSuffix(err.Error(), "; rolled back to 0.1.0") || restarts != 2 {
+		t.Fatalf("update: %v, restarts %d", err, restarts)
+	}
+	installedIs(t, u, "0.1.0", "")
+}
+
 // A disk without room for three times what is installed refuses the upgrade before it downloads
 // or replaces anything.
 func TestUpdateNeedsRoom(t *testing.T) {

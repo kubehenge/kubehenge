@@ -532,6 +532,9 @@ func exists(p string) bool {
 // restarts the interface on it when the upgrade had restarted it. The job lock stays held
 // throughout, so the interface starts no run on either release meanwhile.
 func (sw *swap) rollBack(ctx context.Context, cause error) error {
+	// A stop of the updater must not leave the interface running the release whose files went back.
+	// The unit's stop timeout bounds this.
+	ctx = context.WithoutCancel(ctx)
 	u := sw.u
 	err := sw.restore()
 	if err == nil && sw.restarted {
