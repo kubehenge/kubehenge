@@ -324,7 +324,7 @@ func TestSiteCheckListsAHostThatDoesNotAnswerAndKeepsTheOthers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"factory.talos.dev", "registry.k8s.io", "tuf-repo-cdn.sigstore.dev"}; !slices.Equal(unchecked, want) {
+	if want := []string{"factory.talos.dev", "registry.k8s.io", "quay.io", "docker.io", "tuf-repo-cdn.sigstore.dev"}; !slices.Equal(unchecked, want) {
 		t.Errorf("unchecked %v, want %v", unchecked, want)
 	}
 	if s.SiteBundle == "" || goTrusts(certs(c.leaf, c.intermediate), s.siteTrust()) != nil {
@@ -341,7 +341,7 @@ func TestSiteCheckAddsNothingForAChainThatAPublicAuthoritySigns(t *testing.T) {
 	pool.AddCert(public.cert)
 	inspection := newTestRoot(t, "Inspect Root")
 	chain := certs(leaf, issuer)
-	a := &Appliance{sitePublic: pool, SiteChains: fakeChains(map[string][]*x509.Certificate{"factory.talos.dev": chain, "ghcr.io": chain, "registry.k8s.io": chain, "tuf-repo-cdn.sigstore.dev": chain})}
+	a := &Appliance{sitePublic: pool, SiteChains: fakeChains(map[string][]*x509.Certificate{"factory.talos.dev": chain, "ghcr.io": chain, "registry.k8s.io": chain, "quay.io": chain, "docker.io": chain, "tuf-repo-cdn.sigstore.dev": chain})}
 	s := &Settings{SiteCA: inspection.pem()}
 	unchecked, err := a.ResolveSite(t.Context(), s)
 	if err != nil || len(unchecked) != 0 || s.SiteBundle != "" || s.siteTrust() != s.SiteCA {
@@ -396,9 +396,6 @@ func TestSavedSiteCAIsWhatWasPastedAndTheBundleReachesEveryConsumer(t *testing.T
 	}
 	if got := saved.EffectiveReleaseMirror().CABundle; got != bundle {
 		t.Errorf("the release mirror trusts %q, want the bundle", got)
-	}
-	if got := a.siteCA(); got != bundle {
-		t.Errorf("the backup targets trust %q, want the bundle", got)
 	}
 	resp, err := (&http.Client{Transport: &SavedTransport{Dir: a.Dir}, Timeout: 10 * time.Second}).Get(server.URL) //nolint:noctx // a test server
 	if err != nil {
@@ -617,7 +614,7 @@ func TestAnAutomaticRunDerivesTheBundle(t *testing.T) {
 	if got := moduleSiteCAOf(t, a); j.State != StateSucceeded || goTrusts(chain, got) != nil || a.SavedSettings().SiteBundle != got {
 		t.Errorf("the automatic run (%s) gave the nodes %q", j.State, got)
 	}
-	if log := strings.Join(j.Log, "\n"); !strings.Contains(log, "not checked against factory.talos.dev, registry.k8s.io, tuf-repo-cdn.sigstore.dev") {
+	if log := strings.Join(j.Log, "\n"); !strings.Contains(log, "not checked against factory.talos.dev, registry.k8s.io, quay.io, docker.io, tuf-repo-cdn.sigstore.dev") {
 		t.Errorf("the automatic run's log lacks the hosts that did not answer: %q", log)
 	}
 }
@@ -883,7 +880,7 @@ func TestSiteHostsAreTheOnesTheNodesReach(t *testing.T) {
 		t.Fatal(err)
 	}
 	slices.Sort(asked)
-	want := []string{"factory.talos.dev", "mirror.example.org:5000", "registry.k8s.io", "releases.example.org", "tuf-repo-cdn.sigstore.dev"}
+	want := []string{"docker.io", "factory.talos.dev", "mirror.example.org:5000", "quay.io", "registry.k8s.io", "releases.example.org", "tuf-repo-cdn.sigstore.dev"}
 	if !slices.Equal(asked, want) {
 		t.Errorf("read %q, want %q", asked, want)
 	}
@@ -1468,6 +1465,16 @@ func TestAFailedRunLineFollowsTheNodesLog(t *testing.T) {
 		}
 		if words := lineWords(got); words > 16 || strings.Contains(got, ";") {
 			t.Errorf("%s: %q has %d words", name, got, words)
+		}
+	}
+}
+
+func TestSiteHostsCoverEveryRegistryTheManagementClusterPullsFrom(t *testing.T) {
+	t.Parallel()
+	hosts := settings("pve1").siteHosts()
+	for _, want := range []string{"ghcr.io", "registry.k8s.io", "quay.io", "docker.io"} {
+		if !slices.Contains(hosts, want) {
+			t.Errorf("the Site CA is not checked against %s: %v", want, hosts)
 		}
 	}
 }

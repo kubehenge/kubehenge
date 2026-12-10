@@ -40,7 +40,7 @@ const siteDialTimeout = 6 * time.Second
 
 // siteRegistries are the registries the management nodes pull from, each read in its mirrors' place
 // where it has mirrors.
-var siteRegistries = []string{"ghcr.io", "registry.k8s.io"}
+var siteRegistries = []string{"ghcr.io", "registry.k8s.io", "quay.io", "docker.io"}
 
 // siteCheckTimeout bounds the whole check of the Site CA at a save, the hosts being read in parallel.
 const siteCheckTimeout = 2 * siteDialTimeout

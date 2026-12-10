@@ -305,6 +305,8 @@ type SavedTransport struct {
 	// ProxmoxURL is added to the exceptions, since the proxy must never stand between the appliance
 	// and Proxmox VE.
 	ProxmoxURL string
+	// ExtraCA is a PEM authority trusted beside the saved ones, for a destination with its own.
+	ExtraCA string
 
 	mu    sync.Mutex
 	stamp time.Time
@@ -350,6 +352,9 @@ func (t *SavedTransport) current() (http.RoundTripper, error) {
 		if err = trustSiteCA(transport, saved.siteTrust()); err != nil {
 			return nil, fmt.Errorf("the saved site CA: %w", err)
 		}
+	}
+	if err = trustSiteCA(transport, t.ExtraCA); err != nil {
+		return nil, err
 	}
 	t.rt = transport
 	if statErr == nil {
