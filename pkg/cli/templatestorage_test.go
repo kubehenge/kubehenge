@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,9 +25,34 @@ func TestDefaultTemplateStorageIsTheSharedOneWithTheMostRoom(t *testing.T) {
 	if err != nil || got != "ceph-big" {
 		t.Errorf("defaultTemplateStorage = %q, %v; want ceph-big", got, err)
 	}
-	_, err = defaultTemplateStorage(list[:1], []string{"pve1"})
+	_, err = defaultTemplateStorage(list[:1], []string{"pve1", "pve2"})
 	if err == nil || !strings.Contains(err.Error(), "--storage") {
-		t.Errorf("with only node-local storage: %v; want a request to name --storage", err)
+		t.Errorf("with only node-local storage on two nodes: %v; want a request to name --storage", err)
+	}
+}
+
+func TestDefaultTemplateStorageOnOneNodeFallsBackToItsOwn(t *testing.T) {
+	t.Parallel()
+	one := []storageResource{
+		{Storage: "local", Node: "pve1", Content: "iso,backup", Status: "available", MaxDisk: 9000},
+		{Storage: "local-small", Node: "pve1", Content: "images", Status: "available", MaxDisk: 100},
+		{Storage: "local-lvm", Node: "pve1", Content: "images,rootdir", Status: "available", MaxDisk: 900, Disk: 100},
+		{Storage: "local-down", Node: "pve1", Content: "images", Status: "unknown", MaxDisk: 9000},
+	}
+	got, err := defaultTemplateStorage(one, []string{"pve1"})
+	if err != nil || got != "local-lvm" {
+		t.Errorf("one node, local only = %q, %v; want local-lvm", got, err)
+	}
+	if note := sharedNote(one, got, []string{"pve1"}); !strings.Contains(note, "only on node pve1") {
+		t.Errorf("sharedNote = %q; want the node-local note", note)
+	}
+	got, err = defaultTemplateStorage(slices.Concat(one, []storageResource{{Storage: "ceph", Node: "pve1", Content: "images", Shared: 1, Status: "available", MaxDisk: 1}}), []string{"pve1"})
+	if err != nil || got != "ceph" {
+		t.Errorf("one node with shared = %q, %v; want ceph", got, err)
+	}
+	two := slices.Concat(one, []storageResource{{Storage: "local-lvm", Node: "pve2", Content: "images", Status: "available", MaxDisk: 900}})
+	if _, err = defaultTemplateStorage(two, []string{"pve1"}); err == nil {
+		t.Error("a two-node cluster with only local storage chose one; want the error")
 	}
 }
 
