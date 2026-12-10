@@ -59,7 +59,10 @@ func TestMarkPublicIssuers(t *testing.T) {
 		{IssuerURL: public.URL + "/own", ClientID: "d", CertificateAuthority: "own"},
 	}}
 	given := s.ClusterOIDC
-	s.markPublicIssuers(context.Background(), roots, "")
+	unreachable := s.markPublicIssuers(context.Background(), roots, "", nil)
+	if len(unreachable) != 1 || unreachable[0] != gone.URL {
+		t.Errorf("unreachable = %v, want only %s", unreachable, gone.URL)
+	}
 	for i, want := range []bool{true, false, false, false} {
 		if got := s.ClusterOIDC[i].PublicIssuer; got != want {
 			t.Errorf("provider %d: PublicIssuer = %v, want %v", i, got, want)
@@ -70,8 +73,31 @@ func TestMarkPublicIssuers(t *testing.T) {
 	}
 
 	none := &Settings{ClusterOIDC: []OIDCProvider{{IssuerURL: public.URL, ClientID: "a"}}}
-	none.markPublicIssuers(context.Background(), roots, "")
+	none.markPublicIssuers(context.Background(), roots, "", nil)
 	if none.ClusterOIDC[0].PublicIssuer {
 		t.Error("probed although no site CA is set")
+	}
+}
+
+func TestMarkPublicIssuersKeepsSavedAnswerWhenUnreachable(t *testing.T) {
+	t.Parallel()
+	gone := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	gone.Close()
+	private := otherCAServer(t)
+
+	was := &Settings{ClusterOIDC: []OIDCProvider{
+		{IssuerURL: gone.URL, ClientID: "a", PublicIssuer: true},
+		{IssuerURL: private.URL, ClientID: "b", PublicIssuer: true},
+	}}
+	s := &Settings{SiteCA: "site", ClusterOIDC: []OIDCProvider{
+		{IssuerURL: gone.URL, ClientID: "a"},
+		{IssuerURL: private.URL, ClientID: "b"},
+		{IssuerURL: gone.URL + "/new", ClientID: "c"},
+	}}
+	s.markPublicIssuers(context.Background(), x509.NewCertPool(), "", was)
+	for i, want := range []bool{true, false, false} {
+		if got := s.ClusterOIDC[i].PublicIssuer; got != want {
+			t.Errorf("provider %d: PublicIssuer = %v, want %v", i, got, want)
+		}
 	}
 }

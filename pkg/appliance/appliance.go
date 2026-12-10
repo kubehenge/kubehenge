@@ -18,6 +18,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -195,7 +196,7 @@ func (a *Appliance) Apply(settings *Settings, passphrase string, ticket *pve.Tic
 	if rootsErr != nil {
 		roots = x509.NewCertPool()
 	}
-	s.markPublicIssuers(context.Background(), roots, a.ProxmoxURL)
+	silent := s.markPublicIssuers(context.Background(), roots, a.ProxmoxURL, was)
 	checking, cancel := context.WithTimeout(context.Background(), siteCheckTimeout)
 	unchecked, kept, err := a.resolveSiteKeeping(checking, &s)
 	cancel()
@@ -204,6 +205,9 @@ func (a *Appliance) Apply(settings *Settings, passphrase string, ticket *pve.Tic
 	}
 	return a.start(ticket, "apply", func(ctx context.Context, j *Job) error {
 		noteSite(j, &s, unchecked, kept)
+		if len(silent) > 0 {
+			j.Add("Kept the saved public-issuer check of " + strings.Join(silent, ", ") + ". They did not answer.")
+		}
 		kubeconfig, err := a.run(ctx, j, &s, passphrase, ticket)
 		if err != nil {
 			return err
