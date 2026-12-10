@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"net/url"
 	"slices"
 	"strings"
@@ -225,7 +226,7 @@ func sshAddress(repository string) (string, error) {
 	if err != nil || u.Scheme != "ssh" || u.Hostname() == "" {
 		return "", fmt.Errorf("%q is no ssh:// URL with a host", repository)
 	}
-	return u.Hostname() + ":" + cmp.Or(u.Port(), "22"), nil
+	return net.JoinHostPort(u.Hostname(), cmp.Or(u.Port(), "22")), nil
 }
 
 // gitRef is the revision as Flux takes it, a full ref: a branch unless it names a ref itself.

@@ -262,6 +262,8 @@ func TestKnownHostsHaveToNameTheRepositoryHost(t *testing.T) {
 		{"certificate authority", "@cert-authority *.example.org" + key, repository, true},
 		{"revoked only", "@revoked git.example.org" + key, repository, false},
 		{"another host", "git.example.com" + key, repository, false},
+		{"IPv6", "2001:db8::1" + key, "ssh://git@[2001:db8::1]/a/b.git", true},
+		{"IPv6 port", "[2001:db8::1]:2222" + key, "ssh://git@[2001:db8::1]:2222/a/b.git", true},
 		{"no key", "git.example.org\n", repository, false},
 		{"not known_hosts", "SHA256:abc\n", repository, false},
 	} {
@@ -309,7 +311,7 @@ func TestRevisionsAndPaths(t *testing.T) {
 			t.Errorf("path %q: %s", in, got)
 		}
 	}
-	for in, want := range map[string]string{"ssh://git@git.example.org/a.git": "git.example.org:22", "ssh://git@git.example.org:2222/a.git": "git.example.org:2222"} {
+	for in, want := range map[string]string{"ssh://git@git.example.org/a.git": "git.example.org:22", "ssh://git@git.example.org:2222/a.git": "git.example.org:2222", "ssh://git@[2001:db8::1]/a.git": "[2001:db8::1]:22"} {
 		if got, err := sshAddress(in); err != nil || got != want {
 			t.Errorf("%s: %s %v", in, got, err)
 		}
