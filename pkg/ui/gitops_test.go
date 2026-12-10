@@ -44,12 +44,13 @@ func TestClusterShowsItsDeployKey(t *testing.T) {
 	t.Parallel()
 	c := cluster("default", "one")
 	c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, clusterv1.ClusterVariable{Name: gitopsVariable, Value: apiextensionsv1.JSON{
-		Raw: []byte(`{"enabled":true,"knownHosts":"git.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n"}`),
+		Raw: []byte(`{"enabled":true,"repository":{"url":"ssh://git@git.example.org/a.git"},"knownHosts":"git.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n"}`),
 	}})
 	keys := &corev1.Secret{
 		Namespace: "default", Name: "one-gitops",
 		Data: map[string][]byte{
 			"identity":     []byte("PRIVATE"),
+			"url":          []byte("ssh://git@git.example.org/a.git"),
 			"identity.pub": []byte("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl kubehenge default/one\n"),
 		},
 	}
@@ -68,5 +69,33 @@ func TestClusterShowsItsDeployKey(t *testing.T) {
 	if view.GitOps == nil || !strings.HasPrefix(view.GitOps.DeployKey, "ssh-ed25519 ") || !strings.HasPrefix(view.GitOps.DeployKeyFingerprint, "SHA256:") ||
 		len(view.GitOps.HostKeys) != 1 || view.GitOps.HostKeys[0] != "ssh-ed25519 "+view.GitOps.DeployKeyFingerprint {
 		t.Errorf("GitOps %+v", view.GitOps)
+	}
+}
+
+func TestClusterHidesADeployKeyMadeForAnotherRepository(t *testing.T) {
+	t.Parallel()
+	c := cluster("default", "one")
+	c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, clusterv1.ClusterVariable{Name: gitopsVariable, Value: apiextensionsv1.JSON{
+		Raw: []byte(`{"enabled":true,"repository":{"url":"ssh://git@git.example.org/b.git"}}`),
+	}})
+	keys := &corev1.Secret{
+		Namespace: "default", Name: "one-gitops",
+		Data: map[string][]byte{
+			"identity":     []byte("PRIVATE"),
+			"identity.pub": []byte("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl kubehenge default/one\n"),
+			"url":          []byte("ssh://git@git.example.org/a.git"),
+		},
+	}
+	h := newHarness(t, c, keys)
+	v := h.browser()
+	v.signIn("viewer@pve")
+	rec := v.do("GET", "/api/clusters/default/one", "")
+	expect(t, rec, http.StatusOK)
+	var view clusterView
+	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if view.GitOps != nil && view.GitOps.DeployKey != "" {
+		t.Errorf("a key made for another repository is shown: %+v", view.GitOps)
 	}
 }

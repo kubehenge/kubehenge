@@ -484,7 +484,7 @@ export function GitOpsFields({
 /** DeployKey shows what the controller made for the cluster: the key to add and the host keys it trusts. */
 function DeployKey({ keys, auth, url }: { keys: GitOpsKeys | undefined; auth: RepoAuth; url: string }): JSX.Element {
   const [copied, setCopied] = useState(false);
-  const deployKey = keys?.deployKey;
+  const deployKey = keys?.deployKeyUrl === url ? keys.deployKey : undefined;
   const copy = async (key: string): Promise<void> => {
     await navigator.clipboard.writeText(key);
     setCopied(true);
