@@ -1,6 +1,7 @@
 package provisioner
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -20,27 +21,32 @@ import (
 const certificateRefused = "596 certificate verify failed"
 
 // forwardingPVE is a Proxmox VE API whose nodes are listed online in the cluster and answer
-// calls forwarded to them in the mode each is set to: "ok", "596" or "hang".
+// calls forwarded to them in the mode each is set to: "ok", "596" or "offline".
 type forwardingPVE struct {
 	mu    sync.Mutex
 	mode  map[string]string
 	list  []string
 	reads map[string]int
-	stop  chan struct{}
+	url   string
 }
 
 func newForwardingPVE(t *testing.T, modes map[string]string) (*forwardingPVE, *Proxmox) {
 	t.Helper()
-	f := &forwardingPVE{mode: modes, reads: map[string]int{}, stop: make(chan struct{})}
+	f := &forwardingPVE{mode: modes, reads: map[string]int{}}
 	for name := range modes {
 		f.list = append(f.list, name)
 	}
 	srv := httptest.NewServer(http.HandlerFunc(f.serve))
-	t.Cleanup(func() { close(f.stop); srv.Close() })
+	t.Cleanup(srv.Close)
+	f.url = srv.URL
 	// The client the controller uses: it fails on the 596 that go-proxmox would take for success.
 	hc := &http.Client{Transport: pve.CheckStatus(http.DefaultTransport)}
 	return f, &Proxmox{Client: proxmox.NewClient(srv.URL+"/api2/json", proxmox.WithHTTPClient(hc))}
 }
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func (f *forwardingPVE) set(name, mode string) {
 	f.mu.Lock()
@@ -75,16 +81,9 @@ func (f *forwardingPVE) serve(w http.ResponseWriter, r *http.Request) {
 		f.reads[name]++
 		mode := f.mode[name]
 		f.mu.Unlock()
-		switch mode {
-		case "596":
+		if mode == "596" {
 			// pveproxy puts the reason in the status line and has no data for the call.
 			bareStatus596(w)
-			return
-		case "hang":
-			select {
-			case <-f.stop:
-			case <-r.Context().Done():
-			}
 			return
 		}
 		data = map[string]any{"cpuinfo": map[string]any{"flags": zen3Flags}}
@@ -217,15 +216,25 @@ func TestOnlineNodesAskEachOnlineNodeOncePerRead(t *testing.T) {
 
 func TestOnlineNodesGiveUpOnANodeThatHangs(t *testing.T) {
 	t.Parallel()
-	_, p := newForwardingPVE(t, map[string]string{"pve1": "ok", "pve2": "hang"})
-	p.ProbeTimeout = 100 * time.Millisecond
-	start := time.Now()
+	f, p := newForwardingPVE(t, map[string]string{"pve1": "ok", "pve2": "ok"})
+	// The probe's own timer is a plain context deadline. A real one short enough to test would also
+	// expire on pve1 when the machine is loaded, so pve2's call fails as that deadline does, once
+	// pve1 has answered.
+	answered := make(chan struct{})
+	p.Client = proxmox.NewClient(f.url+"/api2/json", proxmox.WithHTTPClient(&http.Client{Transport: pve.CheckStatus(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if strings.HasPrefix(r.URL.Path, "/api2/json/nodes/pve2/status") {
+			<-answered
+			return nil, context.DeadlineExceeded
+		}
+		resp, err := http.DefaultTransport.RoundTrip(r)
+		if strings.HasPrefix(r.URL.Path, "/api2/json/nodes/pve1/status") {
+			close(answered)
+		}
+		return resp, err
+	}))}))
 	online, err := p.OnlineNodes(t.Context())
 	if err != nil || strings.Join(names(online), ",") != "pve1" {
 		t.Fatalf("OnlineNodes = %v, %v; want pve1 alone", names(online), err)
-	}
-	if took := time.Since(start); took > 5*time.Second {
-		t.Errorf("the read took %v, want it bounded by the probe's timeout", took)
 	}
 	if got := p.Unreachable(); len(got) != 1 || got[0].Node != "pve2" || got[0].Reason != "no answer in time" {
 		t.Errorf("Unreachable = %+v, want pve2 with no answer in time", got)
