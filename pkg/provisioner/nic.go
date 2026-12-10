@@ -1,7 +1,6 @@
 package provisioner
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"net/url"
@@ -11,6 +10,8 @@ import (
 
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // The bounds of a node's network interface options. Proxmox VE takes an MTU from 576, but capmox's
@@ -20,7 +21,7 @@ const (
 	MinNodeMTU   = 1280
 	MaxNodeMTU   = 65520
 	MaxNodeQueue = 64
-	// defaultBridgeMTU is what a Linux bridge has where Proxmox VE lists none.
+	// defaultBridgeMTU is what a Linux bridge has where neither it nor its ports list an MTU.
 	defaultBridgeMTU = 1500
 )
 
@@ -55,18 +56,11 @@ func (p *Proxmox) BridgeMTU(ctx context.Context, bridge string, nodes []string) 
 		if n.Status != nodeOnline || (len(nodes) > 0 && !slices.Contains(nodes, n.Node)) {
 			continue
 		}
-		var ifaces []struct {
-			Iface string    `json:"iface"`
-			MTU   pveNumber `json:"mtu"`
-		}
-		if err := p.Client.Get(ctx, "/nodes/"+url.PathEscape(n.Node)+"/network?type=any_bridge", &ifaces); err != nil {
+		var ifaces []pve.NetworkIface
+		if err := p.Client.Get(ctx, "/nodes/"+url.PathEscape(n.Node)+"/network", &ifaces); err != nil {
 			continue
 		}
-		for _, i := range ifaces {
-			if i.Iface != bridge {
-				continue
-			}
-			mtu := cmp.Or(int(i.MTU), defaultBridgeMTU)
+		if mtu, ok := pve.BridgeMTUs(ifaces)[bridge]; ok {
 			if !found || mtu < smallest {
 				smallest = mtu
 			}

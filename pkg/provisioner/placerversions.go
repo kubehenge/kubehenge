@@ -1,7 +1,6 @@
 package provisioner
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -15,6 +14,8 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // vmMTUs is implemented by a Nodes that can tell the interface size a pool's VMs run with.
@@ -207,16 +208,11 @@ func (p *Proxmox) cachedBridgeMTU(ctx context.Context, known map[string]int, nod
 	if m, ok := known[key]; ok {
 		return m
 	}
-	var ifaces []struct {
-		Iface string    `json:"iface"`
-		MTU   pveNumber `json:"mtu"`
-	}
+	var ifaces []pve.NetworkIface
 	m := defaultBridgeMTU
-	if err := p.Client.Get(ctx, "/nodes/"+url.PathEscape(node)+"/network?type=any_bridge", &ifaces); err == nil {
-		for _, i := range ifaces {
-			if i.Iface == bridge {
-				m = cmp.Or(int(i.MTU), defaultBridgeMTU)
-			}
+	if err := p.Client.Get(ctx, "/nodes/"+url.PathEscape(node)+"/network", &ifaces); err == nil {
+		if mtu, ok := pve.BridgeMTUs(ifaces)[bridge]; ok {
+			m = mtu
 		}
 	}
 	known[key] = m
