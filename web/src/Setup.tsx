@@ -3323,9 +3323,9 @@ function SetupWizard({
         <FindingsAt review={review} inline={false} />
         <ErrorBox message={error} focus />
         <div className={stepped ? "actions" : "actions actions-sticky"}>
-          {blocked && (
+          {blocked && !manage && (
             <p id={blockedId} className="hint">
-              Fix the errors above to {manage ? "apply" : "create"}.
+              Fix the errors above to create.
             </p>
           )}
           {onCancel && (

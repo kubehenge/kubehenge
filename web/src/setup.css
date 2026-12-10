@@ -11,7 +11,7 @@
   padding: 0;
 }
 
-/* One column at every width: a step reads top to bottom and stays as wide as its fields need. */
+/* The wide two-column layout is the grid below, not CSS columns. */
 .wizard.setup,
 .wizard.setup > .group {
   column-count: 1;
@@ -19,7 +19,7 @@
 }
 
 .wizard.setup > :not(.wizard-steps, .actions, .setup-head) {
-  max-inline-size: 760px;
+  max-inline-size: none;
   margin-inline: 20px;
 }
 
@@ -272,10 +272,6 @@
   align-items: center;
 }
 
-.target-list li > span {
-  flex: 1;
-}
-
 .row-actions {
   display: flex;
   gap: 8px;
@@ -288,11 +284,43 @@
   gap: 4px 20px;
 }
 
-/* The first run's card is as wide as its form, at every screen width, running or not. */
-.shell-setup .panel.setup-run,
-.shell-setup .panel:has(> .wizard.setup) {
+/* The running card keeps one width. The wizard's card follows --form-width. */
+.shell-setup .panel.setup-run {
   max-inline-size: 880px;
   margin-inline: auto;
+}
+
+/* The management cluster's settings dialog spaces its groups as the setup steps do. */
+.setup-section > .wizard-group + .wizard-group {
+  margin-block-start: 18px;
+}
+
+/* The nodes are checkboxes in a grid of fixed columns, so their boxes and names line up.
+   The selector outweighs the flex row rule of the first run's wizard above. */
+:is(.wizard.setup, .setup-manage) fieldset.group.node-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 15rem);
+  gap: 8px 16px;
+  align-items: center;
+
+  padding-block-end: 10px;
+}
+
+:is(.wizard.setup, .setup-manage) fieldset.group.node-row > .check {
+  margin-block: 0;
+}
+
+/* On a wide screen a step's short fields sit in two columns. Everything else takes the width. */
+@media (width >= 1600px) {
+  .wizard.setup {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 0;
+  }
+
+  .wizard.setup > :not(.field) {
+    grid-column: 1 / -1;
+  }
 }
 
 /* The actions' reason sits beside the button it explains. */
@@ -326,6 +354,19 @@
 .wizard.setup .summary.dense > div {
   display: flex;
   gap: 6px;
+}
+
+/* From 1600px the pairs are the same two columns as the rows above, two pairs to a line. */
+@media (width >= 1600px) {
+  .wizard.setup .summary.dense {
+    display: grid;
+    grid-template-columns: repeat(2, 12rem minmax(0, 1fr));
+    gap: 2px 20px;
+  }
+
+  .wizard.setup .summary.dense > div {
+    display: contents;
+  }
 }
 
 /* Restore is a rare action, so it reads as a link beside the title. */

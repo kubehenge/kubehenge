@@ -34,6 +34,7 @@
   /* A form reads down one column this wide, however wide the page: no control runs on for a
      whole screen. */
   --form-width: 820px;
+  --wide-form-width: 1240px;
 
   /* One content width for every page: the page is centred in what the rail leaves and grows with
      the window up to this, so tables keep their cells on one line. Forms keep --form-width. */
@@ -559,6 +560,10 @@ output.notice {
 }
 
 /* The account controls sit in the bar. Only on narrow screens are they a popover. */
+.topbar a {
+  white-space: nowrap;
+}
+
 .account {
   position: static;
   inset: auto;
@@ -4034,7 +4039,7 @@ form.box > *,
    box of fields or a row of buttons takes the whole width. */
 @media (width >= 1600px) {
   :root {
-    --form-width: 1240px;
+    --form-width: var(--wide-form-width);
   }
 
   /* The wizard runs to the right edge the other pages' content does. */
@@ -4050,6 +4055,13 @@ form.box > *,
   .setup-section > .group {
     column-count: 2;
     column-gap: 32px;
+  }
+
+  /* A short value, an address, a number or a choice, stays a short box however wide the card is. */
+  .field > :is(select, input:not([type="checkbox"], [type="radio"])),
+  .field-control > :is(select, input:not([type="checkbox"], [type="radio"])),
+  .address-row > input {
+    max-inline-size: 28rem;
   }
 
   /* A step reads down in one column, in the order its fields come, as wide as on a narrower screen. */
@@ -4075,6 +4087,12 @@ form.box > *,
   .group > :not(.field, legend) {
     column-span: all;
   }
+}
+
+/* An Administration page is as wide as a wide form: its border, banners and boxes share one width. */
+.page:has(> nav[aria-label="Administration pages"]) {
+  max-inline-size: var(--wide-form-width);
+  margin-inline: auto;
 }
 
 /* A notification target's last sending, inside its box. */
@@ -5074,6 +5092,11 @@ div.check-row > .check + .info-toggle + .info-text {
   margin-inline-start: 4px;
 }
 
+/* The templates' actions column sizes to its longest reason, which stays on one line. */
+.grid.templates .row-action > .action-reason {
+  white-space: nowrap;
+}
+
 /* A figure that is not current says so beside the state it qualifies. */
 .stale-mark {
   margin-inline-start: 8px;
@@ -5319,6 +5342,18 @@ fieldset.group > .actions:not(:has(.primary)) {
   margin-block-start: 8px;
 }
 
+/* A page's buttons sit with the row they act on, not at the far edge of a wide box. */
+.page:has(> nav[aria-label="Administration pages"]) .actions:not(.actions-sticky, dialog *) {
+  justify-content: flex-start;
+}
+
+/* In a form of labelled fields they start under the controls, where the row they act on is. */
+@media (width > 600px) {
+  .page:has(> nav[aria-label="Administration pages"]) form:has(> .field) > .actions:not(.actions-sticky, dialog *) {
+    padding-inline-start: 200px;
+  }
+}
+
 /* The Options list: values wrap in their own column, so a button never drops under a long value. */
 .grid.options .option-body > button,
 .grid.options .option-body > .staged-value {
@@ -5394,7 +5429,7 @@ button.side-link[aria-current="true"]:hover:not(:disabled) {
 
 /* The create wizard: a numbered rail of steps beside one column of headed groups. */
 .panel:has(> .wizard.create) {
-  max-inline-size: 1000px;
+  max-inline-size: var(--form-width);
   margin-inline: auto;
   padding-block-end: 0;
 }
@@ -5744,11 +5779,12 @@ fieldset.plain {
 /* An add-on is a row: its switch, its cost in a column at the right edge, its settings under it. */
 .wizard.create .addon-cards {
   display: block;
+  max-inline-size: 52rem;
   margin: 0 0 8px;
 }
 
 .wizard.create .addon-card {
-  padding: 6px 0 8px;
+  padding: 6px 0 8px 14px;
   border: none;
   border-block-end: 1px solid var(--line);
   border-radius: 0;
@@ -5786,7 +5822,6 @@ fieldset.plain {
 }
 
 .wizard.create .addon-card.chosen {
-  padding-inline-start: 14px;
   box-shadow: inset 3px 0 0 var(--accent-fill);
 }
 
