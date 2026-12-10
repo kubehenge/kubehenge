@@ -19,7 +19,7 @@ const ApplyDialog = lazy(async () => {
 type Asked =
   | { dialog: "apply"; settings: ManagementSettings }
   | { dialog: "remove" }
-  | { dialog: "management-restore"; snapshot: EtcdSnapshot }
+  | { dialog: "management-restore"; snapshot: EtcdSnapshot; busy: string[] | undefined }
   | { dialog: "etcd-restore"; cluster: Cluster; snapshot: EtcdSnapshot; automatic: boolean };
 
 // Backups and restores start under new names, which show first in the cluster's lists; the
@@ -53,7 +53,8 @@ async function managementAsked(r: RunInfo): Promise<Asked> {
   if (r.action === "etcd-restore") {
     const { snapshots } = await api.managementSnapshots();
     const snapshot = snapshots.find((s) => s.name === r.snapshot) ?? missing(`Snapshot ${r.snapshot ?? ""}`);
-    return { dialog: "management-restore", snapshot };
+    const { busyClusters } = await api.setupStatus();
+    return { dialog: "management-restore", snapshot, busy: busyClusters };
   }
   const { settings } = await api.setupStatus();
   return { dialog: "apply", settings: settings ?? missing("The management cluster's settings") };
@@ -98,7 +99,9 @@ function AskedDialog({
     return <RemoveDialog onClose={onClose} onStarted={onStarted} />;
   }
   if (asked.dialog === "management-restore") {
-    return <ManagementRestoreDialog snapshot={asked.snapshot} onClose={onClose} onStarted={onStarted} />;
+    return (
+      <ManagementRestoreDialog snapshot={asked.snapshot} busy={asked.busy} onClose={onClose} onStarted={onStarted} />
+    );
   }
   return (
     <EtcdRestoreDialog

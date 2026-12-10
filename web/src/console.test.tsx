@@ -666,6 +666,82 @@ describe("the console", () => {
     expect(window.location.pathname).toBe("/runs/management-cluster");
   });
 
+  it("names the busy clusters when a failed restore of the management cluster is tried again", async () => {
+    window.history.replaceState(null, "", "/runs/management-cluster");
+    const routes = serve();
+    routes["GET /api/runs"] = {
+      body: [
+        {
+          id: "management-cluster",
+          kind: "management-cluster",
+          action: "etcd-restore",
+          snapshot: "mgmt-20261030.db.age",
+          what: "Restore management cluster etcd",
+          state: "failed",
+        },
+      ],
+    };
+    routes["GET /api/appliance/etcd-backups/snapshots"] = {
+      body: { snapshots: [{ name: "mgmt-20261030.db.age", time: minutesAgo(60) }] },
+    };
+    const sent: unknown[] = [];
+    routes["POST /api/appliance/etcd-backups/snapshots/mgmt-20261030.db.age/restore"] = (body) => {
+      sent.push(body);
+      return {
+        status: 202,
+        body: { user: "alice@pve", kind: "etcd-restore", started: minutesAgo(0), state: "running" },
+      };
+    };
+    const user = userEvent.setup({ delay: null });
+    renderOpen();
+    const again = await screen.findByRole("button", { name: "Try again" });
+    routes["GET /api/setup"] = { body: { busyClusters: ["db", "web"] } };
+    await user.click(again);
+    const dialog = within(await screen.findByRole("dialog", { name: "Restore etcd snapshot" }));
+    expect(dialog.getByText("Busy clusters: db, web. They lose their changes.")).toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "Restore" })).toBeDisabled();
+    await user.click(dialog.getByLabelText("Restore anyway"));
+    await user.click(dialog.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(sent).toStrictEqual([{ passphrase: "", confirm: true }]));
+  });
+
+  it("starts a failed restore of the management cluster again at once when no cluster is busy", async () => {
+    window.history.replaceState(null, "", "/runs/management-cluster");
+    const routes = serve();
+    routes["GET /api/runs"] = {
+      body: [
+        {
+          id: "management-cluster",
+          kind: "management-cluster",
+          action: "etcd-restore",
+          snapshot: "mgmt-20261030.db.age",
+          what: "Restore management cluster etcd",
+          state: "failed",
+        },
+      ],
+    };
+    routes["GET /api/appliance/etcd-backups/snapshots"] = {
+      body: { snapshots: [{ name: "mgmt-20261030.db.age", time: minutesAgo(60) }] },
+    };
+    const sent: unknown[] = [];
+    routes["POST /api/appliance/etcd-backups/snapshots/mgmt-20261030.db.age/restore"] = (body) => {
+      sent.push(body);
+      return {
+        status: 202,
+        body: { user: "alice@pve", kind: "etcd-restore", started: minutesAgo(0), state: "running" },
+      };
+    };
+    const user = userEvent.setup({ delay: null });
+    renderOpen();
+    const again = await screen.findByRole("button", { name: "Try again" });
+    routes["GET /api/setup"] = { body: {} };
+    await user.click(again);
+    const dialog = within(await screen.findByRole("dialog", { name: "Restore etcd snapshot" }));
+    expect(dialog.queryByText(/Busy clusters/u)).not.toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(sent).toStrictEqual([{ passphrase: "", confirm: false }]));
+  });
+
   it("says so when the snapshot a failed restore of the management cluster used is gone", async () => {
     window.history.replaceState(null, "", "/runs/management-cluster");
     const routes = serve();
@@ -693,6 +769,7 @@ describe("the console", () => {
     routes["GET /api/appliance/etcd-backups/snapshots"] = {
       body: { snapshots: [{ name: "mgmt-20261030.db.age", time: minutesAgo(60) }] },
     };
+    routes["GET /api/setup"] = { body: {} };
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await expect(screen.findByRole("dialog", { name: "Restore etcd snapshot" })).resolves.toBeInTheDocument();
   });
