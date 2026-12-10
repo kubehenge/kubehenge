@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 	"text/template"
 
@@ -60,6 +61,10 @@ func bootstrapFile(t *testing.T, out []byte) map[string]any {
 
 func TestAuthenticationConfiguration(t *testing.T) {
 	t.Parallel()
+	rules := []any{
+		map[string]any{"expression": "!user.username.startsWith('system:')", "message": "user names starting with system: are refused"},
+		map[string]any{"expression": "user.groups.all(group, !group.startsWith('system:'))", "message": "groups starting with system: are refused"},
+	}
 	oidc := `{"oidc": [
 		{"issuerURL": "https://idp.example/realms/k8s", "clientID": "kubernetes", "certificateAuthority": "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"},
 		{"issuerURL": "https://login.example", "clientID": "lab", "usernameClaim": "sub", "usernamePrefix": "", "groupsClaim": "roles", "groupsPrefix": "lab:"}
@@ -74,6 +79,7 @@ func TestAuthenticationConfiguration(t *testing.T) {
 				"username": map[string]any{"claim": "email", "prefix": "oidc:"},
 				"groups":   map[string]any{"claim": "groups", "prefix": "oidc:"},
 			},
+			"userValidationRules": rules,
 		},
 		map[string]any{
 			"issuer": map[string]any{"url": "https://login.example", "audiences": []any{"lab"}},
@@ -81,6 +87,7 @@ func TestAuthenticationConfiguration(t *testing.T) {
 				"username": map[string]any{"claim": "sub", "prefix": ""},
 				"groups":   map[string]any{"claim": "roles", "prefix": "lab:"},
 			},
+			"userValidationRules": rules,
 		},
 	}
 	kubeadm := map[string]any{
@@ -108,6 +115,17 @@ func TestAuthenticationConfiguration(t *testing.T) {
 		config := bootstrapFile(t, renderAfter(t, "{{- $anonymous := "+c.anonymous+" }}\n{{- $talos := false }}\n", "files/authentication-config.tpl", c.variables))
 		if !reflect.DeepEqual(config, want) {
 			t.Errorf("anonymous %s, %s: configuration =\n%v", c.anonymous, c.variables, config)
+		}
+	}
+}
+
+func TestAuthenticationConfigurationTalosRefusesSystemNames(t *testing.T) {
+	t.Parallel()
+	out := string(renderAfter(t, "{{- $anonymous := false }}\n{{- $talos := true }}\n", "files/authentication-config.tpl",
+		`{"oidc": [{"issuerURL": "https://a.example", "clientID": "a"}, {"issuerURL": "https://b.example", "clientID": "b", "usernamePrefix": ""}]}`))
+	for _, want := range []string{"!user.username.startsWith('system:')", "user.groups.all(group, !group.startsWith('system:'))"} {
+		if got := strings.Count(out, want); got != 2 {
+			t.Errorf("rule %q appears %d times, want 2:\n%s", want, got, out)
 		}
 	}
 }
