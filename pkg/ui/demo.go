@@ -161,7 +161,7 @@ func fillDemo(s *Server, clock func() time.Time, dir string, raw []byte) error {
 	if err = s.fillDemoCertificate(clock()); err != nil {
 		return err
 	}
-	s.demo = &demoState{hosts: fleet.data.ProxmoxNodes}
+	s.demo = &demoState{}
 	s.clock = clock
 	s.init()
 	for i := range fleet.activity {
@@ -239,8 +239,6 @@ func demoScheme() (*runtime.Scheme, *meta.DefaultRESTMapper, error) {
 type demoState struct {
 	mu      sync.Mutex
 	session *session
-	// hosts are the Proxmox VE nodes the sample management cluster's VMs take in turn.
-	hosts []string
 }
 
 // demoGuard marks every answer as the demo's, signs in whoever opens it, and refuses every change.

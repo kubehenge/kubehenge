@@ -367,7 +367,7 @@ func TestReadyForReboot(t *testing.T) {
 	now := etcdNow
 	record := EtcdHealth{Checked: now.Add(-time.Minute), Nodes: []string{"pve1", "pve2", "pve3", "pve4"}, Clusters: []EtcdSet{web}}
 
-	r := ReadyForReboot(record, true, &management, now)
+	r := ReadyForReboot(&record, true, &management, now)
 	if !r.Ready || len(r.Nodes) != 4 || !slices.ContainsFunc(r.Nodes, func(a RebootAnswer) bool { return a.Node == "pve4" && a.Ready }) {
 		t.Errorf("readiness %+v", r)
 	}
@@ -381,7 +381,7 @@ func TestReadyForReboot(t *testing.T) {
 	// A member down blocks every node, and the whole.
 	sick := record
 	sick.Clusters = []EtcdSet{etcdSet("team-a/web", member("web-cp-0", "pve1"), stopped("web-cp-1"), member("web-cp-2", "pve3"))}
-	r = ReadyForReboot(sick, true, &management, now)
+	r = ReadyForReboot(&sick, true, &management, now)
 	if r.Ready || !strings.Contains(r.Blocker, "web-cp-1") || r.For("pve1").Ready || r.For("").Ready {
 		t.Errorf("readiness %+v", r)
 	}
@@ -393,17 +393,28 @@ func TestReadyForReboot(t *testing.T) {
 	// A record the controller has not kept up blocks as well, and so does none at all.
 	old := record
 	old.Checked = now.Add(-EtcdHealthStale - time.Second)
-	if r = ReadyForReboot(old, true, &management, now); r.Ready || !strings.Contains(r.Blocker, "last checked") || r.For("pve4").Ready || r.For("pve1").Ready {
+	if r = ReadyForReboot(&old, true, &management, now); r.Ready || !strings.Contains(r.Blocker, "last checked") || r.For("pve4").Ready || r.For("pve1").Ready {
 		t.Errorf("a stale record: %+v", r)
 	}
-	if r = ReadyForReboot(EtcdHealth{}, false, &management, now); r.Ready || !strings.Contains(r.Blocker, "not recorded") {
+	if r = ReadyForReboot(&EtcdHealth{}, false, &management, now); r.Ready || !strings.Contains(r.Blocker, "not recorded") {
 		t.Errorf("no record: %+v", r)
 	}
 
 	// The management cluster's members count: one down blocks the others' reboots.
 	hurt := etcdSet(ManagementEtcdName, member("kubehenge-cp-0", "pve1"), stopped("kubehenge-cp-1"), member("kubehenge-cp-2", "pve3"))
-	if r = ReadyForReboot(record, true, &hurt, now); r.Ready || !strings.HasPrefix(r.Blocker, "management: etcd member kubehenge-cp-1") {
+	if r = ReadyForReboot(&record, true, &hurt, now); r.Ready || !strings.HasPrefix(r.Blocker, "management: etcd member kubehenge-cp-1") {
 		t.Errorf("a management member down: %+v", r)
+	}
+}
+
+// A management member with no recorded VM leaves every node unanswered, since where it runs is not known.
+func TestReadyForRebootNeedsManagementPlaces(t *testing.T) {
+	t.Parallel()
+	management := etcdSet(ManagementEtcdName, member("kubehenge-cp-0", "pve1"), member("kubehenge-cp-1", ""), member("kubehenge-cp-2", "pve3"))
+	record := EtcdHealth{Checked: etcdNow.Add(-time.Minute), Nodes: []string{"pve1", "pve2", "pve3"}}
+	r := ReadyForReboot(&record, true, &management, etcdNow)
+	if r.Ready || !strings.Contains(r.Blocker, "does not list every management") || r.For("pve1").Ready {
+		t.Errorf("readiness %+v", r)
 	}
 }
 
@@ -426,7 +437,7 @@ func TestManagementEtcd(t *testing.T) {
 		&corev1.Node{Name: "worker", Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}}},
 		apiserver("kubehenge-cp-0", corev1.ConditionTrue), apiserver("kubehenge-cp-1", corev1.ConditionFalse), apiserver("kubehenge-cp-2", corev1.ConditionTrue),
 	).Build()
-	got, err := ManagementEtcd(context.Background(), kube, []string{"pve1", "pve2", "pve3"})
+	got, err := ManagementEtcd(context.Background(), kube, map[string]string{"kubehenge-cp-0": "pve1", "kubehenge-cp-1": "pve2", "kubehenge-cp-2": "pve3", "kubehenge-cp-3": "pve1"})
 	if err != nil {
 		t.Fatal(err)
 	}

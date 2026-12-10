@@ -330,6 +330,7 @@ func (f *demoFleet) etcdHealth() ([]client.Object, error) {
 			Spec:   clusterv1.MachineSpec{Version: "v1.37.1"},
 			Status: clusterv1.MachineStatus{NodeRef: clusterv1.MachineNodeReference{Name: name}},
 		})
+		f.members[managementPool] = append(f.members[managementPool], pve.Member{VMID: 100 + i, Node: hosts[i], Type: memberQEMU, Name: name})
 		pod := demoPod(metav1.NamespaceSystem, "kube-apiserver-"+name, name, f.now.AddDate(0, 0, -30), "250m", "512Mi")
 		objects = append(objects, node, pod)
 	}

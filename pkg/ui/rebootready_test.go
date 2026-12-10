@@ -15,6 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // controlPlaneNode is a management cluster node with its kube-apiserver pod, which is ready or not.
@@ -36,6 +37,13 @@ func etcdRecord(t *testing.T, checked time.Time, clusters ...provisioner.EtcdSet
 		t.Fatal(err)
 	}
 	return &corev1.ConfigMap{Namespace: "kubehenge-system", Name: provisioner.EtcdHealthName, Data: map[string]string{provisioner.EtcdHealthKey: string(raw)}}
+}
+
+// placeManagement has Proxmox VE list the management VMs kubehenge-cp-0 and on, each on its node.
+func placeManagement(h *harness, nodes ...string) {
+	for i, node := range nodes {
+		h.accounts.members = append(h.accounts.members, pve.Member{VMID: 100 + i, Node: node, Type: "qemu", Name: "kubehenge-cp-" + strconv.Itoa(i), Status: "running"})
+	}
 }
 
 // webMembers is cluster web's members on pve1 to pve3, each healthy or not.
@@ -100,7 +108,7 @@ func TestRebootReady(t *testing.T) {
 		{
 			"a management member is down",
 			append(managementNodes(true, false, true), etcdRecord(t, fresh, webMembers(true, true, true))), "", false,
-			"management: etcd member kubehenge-cp-1 is not healthy",
+			"management: etcd member kubehenge-cp-1 on pve2 is not healthy",
 		},
 		{
 			"a degraded cluster with no member on the node",
@@ -126,6 +134,7 @@ func TestRebootReady(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t, tc.objects...)
+			placeManagement(h, "pve1", "pve2", "pve3")
 			v, code := readRebootReady(t, h, "admin@pve", tc.query)
 			if code != http.StatusOK {
 				t.Fatalf("status %d", code)
@@ -142,6 +151,7 @@ func TestRebootReadyAnswersEachNode(t *testing.T) {
 	t.Parallel()
 	solo := provisioner.EtcdSet{Cluster: "default/solo", Members: []provisioner.EtcdMemberHealth{{Machine: "solo-cp-0", Node: "pve3", Healthy: true}}}
 	h := newHarness(t, append(managementNodes(true, true, true), etcdRecord(t, time.Date(2026, 10, 13, 8, 59, 0, 0, time.UTC), solo))...)
+	placeManagement(h, "pve1", "pve2", "pve3")
 	v, _ := readRebootReady(t, h, "admin@pve", "")
 	if !v.Ready || len(v.Nodes) != 3 {
 		t.Fatalf("readiness %+v", v.RebootReadiness)
@@ -154,6 +164,30 @@ func TestRebootReadyAnswersEachNode(t *testing.T) {
 	}
 	if !slices.Equal(blocked, []string{"pve3"}) {
 		t.Errorf("blocked %v, want pve3 alone: %+v", blocked, v.Nodes)
+	}
+}
+
+// A management VM that Proxmox VE moved is counted on the node it runs on now, not the one its name
+// suggests.
+func TestRebootReadyFollowsMovedManagementVMs(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, append(managementNodes(true, true, true), etcdRecord(t, time.Date(2026, 10, 13, 8, 59, 0, 0, time.UTC)))...)
+	placeManagement(h, "pve1", "pve1", "pve3")
+	if v, _ := readRebootReady(t, h, "admin@pve", "?node=pve1"); v.Answer.Ready || !strings.Contains(v.Answer.Blocker, "Stopping pve1 stops cluster management") {
+		t.Errorf("pve1 holds two of three members: %+v", v.Answer)
+	}
+	if v, _ := readRebootReady(t, h, "admin@pve", "?node=pve2"); !v.Answer.Ready {
+		t.Errorf("pve2 holds none: %+v", v.Answer)
+	}
+}
+
+// A user who cannot see the management VMs gets no answer, since no member can be placed.
+func TestRebootReadyRefusesWithoutManagementVMs(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, append(managementNodes(true, true, true), etcdRecord(t, time.Date(2026, 10, 13, 8, 59, 0, 0, time.UTC)))...)
+	v, _ := readRebootReady(t, h, "admin@pve", "?node=pve1")
+	if v.Answer.Ready || !strings.Contains(v.Answer.Blocker, "does not list every management") {
+		t.Errorf("answer %+v", v.Answer)
 	}
 }
 
