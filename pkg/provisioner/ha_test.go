@@ -717,7 +717,7 @@ func TestHAWaitsForCapmoxToFindAMovedVM(t *testing.T) {
 func TestHAWaitsForTheHAManagerToSizeTheRule(t *testing.T) {
 	t.Parallel()
 	f := newHAFixture(t, shared())
-	if res := f.reconcile(); res.RequeueAfter != waitInterval {
+	if res := f.reconcile(); res.RequeueAfter != haNodesRetry {
 		t.Errorf("requeued after %v", res.RequeueAfter)
 	}
 	if len(f.pve.haResources()) != 3 {
@@ -785,11 +785,11 @@ func TestHANodes(t *testing.T) {
 		{"the chosen", []string{"pve3", "pve1"}, "", nil, []string{"pve1", "pve3"}},
 		{"those with the storage", nil, "pve2,pve3,pve7", nil, []string{"pve2", "pve3"}},
 		{"both", []string{"pve1", "pve2"}, "pve2,pve3", nil, []string{"pve2"}},
-		{"none known", []string{"pve8"}, "", nil, nil},
+		{"none known", []string{"pve8"}, "", nil, []string{}},
 		{"a CPU too old", nil, "", []string{"pve2"}, []string{"pve1", "pve3"}},
 		{"a CPU too old among the chosen", []string{"pve1", "pve2"}, "", []string{"pve1"}, []string{"pve2"}},
 	} {
-		if got := haNodes(known, tc.chosen, tc.storage, tc.below); !slices.Equal(got, tc.want) {
+		if got := haNodes(known, tc.chosen, tc.storage, tc.below); !slices.Equal(got, tc.want) || (got == nil) != (tc.want == nil) {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
 	}
