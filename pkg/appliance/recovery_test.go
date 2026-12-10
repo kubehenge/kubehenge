@@ -14,6 +14,10 @@ import (
 	"time"
 
 	"filippo.io/age"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/kubernetes/fake"
 )
 
 const exportPassphrase = "an export passphrase of its own"
@@ -386,6 +390,48 @@ func appliesIn(log string) []string {
 		out = append(out, strings.Join(plan, " "))
 	}
 	return out
+}
+
+// leasedTalos puts the management cluster's lease back at a generation when it restores etcd.
+type leasedTalos struct {
+	fakeManagementTalos
+
+	cluster *fake.Clientset
+}
+
+func (f *leasedTalos) Restore(ctx context.Context, admin []byte, nodes []string, open func() (io.ReadCloser, error), log func(string)) error {
+	cm := &corev1.ConfigMap{Name: leaseConfigMap, Namespace: interfaceNamespace, Data: map[string]string{"generation": "3"}}
+	if _, err := f.cluster.CoreV1().ConfigMaps(interfaceNamespace).Create(ctx, cm, metav1.CreateOptions{}); err != nil {
+		return err
+	}
+	return f.fakeManagementTalos.Restore(ctx, admin, nodes, open, log)
+}
+
+func TestRecreateAdoptsTheRestoredClustersLease(t *testing.T) {
+	t.Parallel()
+	a, _, now := backedUp(t)
+	ctx := context.Background()
+	configure(t, a, *now)
+	taken, err := a.TakeEtcdSnapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cluster := fake.NewClientset()
+	a.ManagementClient = func([]byte) (kubernetes.Interface, error) { return cluster, nil }
+	a.Talos = &leasedTalos{cluster: cluster}
+	if err = os.Remove(a.leasePath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	var ready bool
+	if err = a.RecreateManagement(ctx, taken.Name, passphrase, ticket(), func(context.Context, []byte) error { ready = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitFor(t, a); j.State != "succeeded" || !ready {
+		t.Fatalf("recreate %+v, ready %v", j, ready)
+	}
+	if local, remote := a.localGeneration(), clusterGeneration(t, cluster); local != 4 || remote != 4 {
+		t.Fatalf("generations: local %d, cluster %d, want both 4", local, remote)
+	}
 }
 
 func TestRecreateMakesTheVMsBeforeTheRestoreAndAppliesWholeAfter(t *testing.T) {

@@ -453,6 +453,9 @@ func (a *Appliance) recreate(ctx context.Context, j *Job, r *recreation) error {
 	if err = a.Talos.Restore(ctx, r.admin, r.nodes, open, j.Add); err != nil {
 		return fmt.Errorf("restoring etcd: %w", err)
 	}
+	if err = a.adoptRestoredLease(ctx, r); err != nil {
+		return err
+	}
 	j.Add("Applying the management cluster whole")
 	kubeconfig, err := a.run(ctx, j, r.settings, r.passphrase, r.ticket)
 	if err != nil {
@@ -462,6 +465,21 @@ func (a *Appliance) recreate(ctx context.Context, j *Job, r *recreation) error {
 		return fmt.Errorf("the management cluster is up, but the interface cannot use it: %w", err)
 	}
 	return nil
+}
+
+// adoptRestoredLease takes the generation the restored etcd holds, since the administrator chose
+// this snapshot on purpose. Without it the whole apply refuses the restored cluster as newer.
+func (a *Appliance) adoptRestoredLease(ctx context.Context, r *recreation) error {
+	env, err := a.env(r.passphrase, ticketAuth(r.ticket))
+	if err != nil {
+		return err
+	}
+	kube, err := a.clusterOf(ctx, env)
+	if err != nil || kube == nil {
+		return err
+	}
+	_, err = a.adoptClusterLease(ctx, kube)
+	return err
 }
 
 // applyVMs applies the module for the VMs and the nodes' configuration only. It claims no lease:
