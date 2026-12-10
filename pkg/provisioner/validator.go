@@ -121,19 +121,18 @@ func specWithPaused(spec *clusterv1.ClusterSpec, paused *bool) clusterv1.Cluster
 // check holds a cluster to every rule it can be checked against at admission.
 // It returns, as warnings, what it judges without refusing.
 func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass, r Rancher) (admission.Warnings, error) {
-	var errs field.ErrorList
+	errs := slices.Concat(validateTopology(old, c), v.validatePinned(ctx, old, c))
 	topology := field.NewPath("spec", "topology")
-	errs = append(errs, validateTopology(old, c)...)
-	errs = append(errs, v.validatePinned(ctx, old, c)...)
 	// One budget and one set of reads for every check of Proxmox VE, inside the webhook's timeout.
 	pveCtx, cancel := v.Hooks.admissionContext(ctx)
 	defer cancel()
 	reads := v.Hooks.reads()
 	errs = append(errs, v.validateNodeNIC(pveCtx, old, c)...)
-	errs = append(errs, v.validateFirewall(pveCtx, old, c)...)
+	firewallErrs, firewallWarnings := v.validateFirewall(pveCtx, old, c)
+	errs = append(errs, firewallErrs...)
 	errs = append(errs, v.validateNodeOS(pveCtx, reads, old, c)...)
 	errs = append(errs, v.validateNUMA(pveCtx, reads, old, c, class)...)
-	warnings := v.Hooks.memoryShort(pveCtx, reads, old, c, class)
+	warnings := slices.Concat(firewallWarnings, v.Hooks.memoryShort(pveCtx, reads, old, c, class))
 	errs = append(errs, v.validateSettings(pveCtx, reads, old, c, class)...)
 	if err := checkControlPlaneSize(old, c, class); err != nil {
 		errs = append(errs, field.Forbidden(topology, err.Error()))

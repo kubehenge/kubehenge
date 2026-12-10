@@ -229,6 +229,7 @@ type Server struct {
 	limiter      *limiter
 	followMu     sync.Mutex
 	finishMu     sync.Mutex
+	etcdSeen     provisioner.EtcdHealthSeen
 	tokens       tokenUsers
 	activeKube   atomic.Pointer[client.Client]
 	slow         slowStorageWatch

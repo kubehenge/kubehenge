@@ -51,7 +51,7 @@ func (s *Server) rebootReadiness(ctx context.Context, kube client.Client) (provi
 	if err != nil {
 		return provisioner.RebootReadiness{}, err //nolint:wrapcheck // names what it read
 	}
-	readiness := provisioner.ReadyForReboot(record, found, &management, s.now())
+	readiness := provisioner.ReadyForReboot(record, found, &management, s.etcdSeen.Age(record, s.now()))
 	if reach := s.proxmoxReach(ctx, kube); reach != nil {
 		silent := make([]string, len(reach.Unreachable))
 		for i, n := range reach.Unreachable {

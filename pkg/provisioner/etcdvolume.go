@@ -104,7 +104,7 @@ func (s *EtcdSnapshotter) openForSnapshot(ctx context.Context, cluster *clusterv
 	}
 	err = volumeRoom(ctx, t.volume, t.Folder)
 	if errors.Is(err, ErrVolumeFull) {
-		removed, pruneErr := PruneEtcdSnapshots(ctx, t.Store, t.Folder, keep)
+		removed, pruneErr := PruneEtcdSnapshots(ctx, t.Store, t.Folder, keep, s.now())
 		if removed > 0 {
 			err = volumeRoom(ctx, t.volume, t.Folder)
 		}

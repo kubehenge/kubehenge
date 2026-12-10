@@ -314,15 +314,24 @@ func ListEtcdSnapshots(ctx context.Context, store ObjectStore, folder string) ([
 	return out, nil
 }
 
-// PruneEtcdSnapshots deletes all but the newest keep snapshots and tells how many went.
-func PruneEtcdSnapshots(ctx context.Context, store ObjectStore, folder string, keep int) (int, error) {
+// PruneEtcdSnapshots deletes all but the newest keep snapshots and tells how many went. One dated
+// after now, from a clock that ran ahead, is neither counted nor deleted: it would otherwise take
+// the place of a real one.
+func PruneEtcdSnapshots(ctx context.Context, store ObjectStore, folder string, keep int, now time.Time) (int, error) {
 	snapshots, err := ListEtcdSnapshots(ctx, store, folder)
 	if err != nil || len(snapshots) <= keep {
 		return 0, err
 	}
 	var errs []error
-	removed := 0
-	for i := keep; i < len(snapshots); i++ {
+	removed, kept := 0, 0
+	for i := range snapshots {
+		future := snapshots[i].Time.After(now)
+		if future || kept < keep {
+			if !future {
+				kept++
+			}
+			continue
+		}
 		key := folder + "/" + snapshots[i].Name
 		if err := errors.Join(store.Remove(ctx, key), store.Remove(ctx, key+EtcdSnapshotInfoSuffix)); err != nil {
 			errs = append(errs, err)
@@ -540,7 +549,7 @@ func (s *EtcdSnapshotter) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 
 // prune deletes the cluster's snapshots beyond keep, and on the backup volume the removed clusters'.
 func (s *EtcdSnapshotter) prune(ctx context.Context, t *ClusterTarget, keep int) error {
-	_, err := PruneEtcdSnapshots(ctx, t.Store, t.Folder, keep)
+	_, err := PruneEtcdSnapshots(ctx, t.Store, t.Folder, keep, s.now())
 	if t.OnVolume() {
 		if _, rerr := PruneRemovedClusters(ctx, s.Reader, t.Store, s.now()); rerr != nil {
 			ctrl.LoggerFrom(ctx).Info("pruning removed clusters' etcd snapshots failed", "error", rerr.Error())
@@ -614,7 +623,11 @@ func (s *EtcdSnapshotter) nextSnapshot(cluster *clusterv1.Cluster, settings *Etc
 	}
 	base := cluster.CreationTimestamp.Time
 	if last, ok := LastEtcdSnapshot(cluster); ok {
+		// A last snapshot dated ahead of this clock would hold the next one back until it caught up.
 		base = last.Time
+		if now := s.now(); base.After(now) {
+			base = now
+		}
 	}
 	next := schedule.Next(base).Add(jitter(string(cluster.UID), etcdSnapshotJitter))
 	s.mu.Lock()

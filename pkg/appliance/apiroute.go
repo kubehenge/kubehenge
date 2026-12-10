@@ -15,6 +15,8 @@ type APIRoute struct {
 	Endpoints []netip.Addr
 	// Sources are the addresses the appliance sends from towards each endpoint.
 	Sources []netip.Addr
+	// Port is the endpoint's port, 8006 where its URL names none.
+	Port string
 }
 
 // RouteToAPI finds the endpoint's addresses and the source address the kernel picks towards each.
@@ -22,7 +24,7 @@ type APIRoute struct {
 // out.
 func RouteToAPI(ctx context.Context, endpoint string) APIRoute {
 	endpoints, port := pve.EndpointAddresses(ctx, endpoint)
-	var route APIRoute
+	route := APIRoute{Port: port}
 	var dialer net.Dialer
 	for _, ip := range endpoints {
 		conn, derr := dialer.DialContext(ctx, "udp", net.JoinHostPort(ip.String(), port))

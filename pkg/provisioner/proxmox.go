@@ -121,8 +121,12 @@ func (p *Proxmox) Ensure(ctx context.Context, n Names, access Access, held Crede
 	if c, err = p.ensureVolumeOwner(ctx, n, c, members, record); err != nil {
 		return c, err
 	}
-	if c.Region, err = p.clusterRegion(ctx); err != nil {
-		return c, err
+	// A region once recorded is kept: a host that joins a cluster later is named differently, but
+	// the nodes and volumes made earlier carry the old one. --region still overrides.
+	if c.Region == "" || p.Settings.Region != "" {
+		if c.Region, err = p.clusterRegion(ctx); err != nil {
+			return c, err
+		}
 	}
 	return c, nil
 }

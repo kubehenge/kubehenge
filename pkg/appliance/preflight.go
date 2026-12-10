@@ -194,6 +194,10 @@ func (s *Settings) checkAPIReach(inv *Inventory, f *Findings) {
 	if inv.APIReach == nil || !inv.APIReach.Enabled {
 		return
 	}
+	if !inv.APIReach.Judges(inv.Route.Endpoints, inv.Route.Port) {
+		f.Warnings = append(f.Warnings, pve.UnjudgedMessage)
+		return
+	}
 	// Only addresses that reach the API count: the appliance's source towards each endpoint address,
 	// and the nodes' addresses in the endpoint's families. A host name that resolves to both has
 	// either used.

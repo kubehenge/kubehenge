@@ -125,7 +125,7 @@ func TestBackupStoreHoldsEtcdSnapshots(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err = provisioner.PruneEtcdSnapshots(ctx, c, "management/etcd", 2); err != nil {
+	if _, err = provisioner.PruneEtcdSnapshots(ctx, c, "management/etcd", 2, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	list, err := provisioner.ListEtcdSnapshots(ctx, c, "management/etcd")

@@ -206,6 +206,13 @@ func (r *APIReach) Cut(addrs []netip.Addr) Reach {
 	return out
 }
 
+// Judges tells whether Cut can say anything about an endpoint with these addresses and port. Only
+// one on the API port at a node's own address is reached as itself. Behind a proxy or on another
+// port a node sees the proxy's address, not the caller's.
+func (r *APIReach) Judges(endpoints []netip.Addr, port string) bool {
+	return port == APIPort && slices.ContainsFunc(r.Nodes, func(n NodeReach) bool { return slices.Contains(endpoints, n.Address) })
+}
+
 // nodesLocal tells whether some node's local network is known to leave a out, and whether every
 // node's holds it. A node whose local network is not known goes into unsure.
 func (r *APIReach) nodesLocal(a netip.Addr, unsure map[string]bool) (bool, bool) {
@@ -375,6 +382,12 @@ func EndpointAddresses(ctx context.Context, endpoint string) ([]netip.Addr, stri
 	}
 	return out, port
 }
+
+// APIPort is the port Proxmox VE's own API listens on.
+const APIPort = "8006"
+
+// UnjudgedMessage words that the lockout check could not be made for the endpoint.
+const UnjudgedMessage = "Could not tell whether the Proxmox VE nodes' firewall lets the management side in, as the API is not reached at a node's address on port 8006. Check that the appliance and the management cluster's nodes are in the datacenter firewall's IPSet management."
 
 // LockoutMessage words the finding for the addresses cut off, and the fix. It is the same text in the
 // setup's pre-flight and in the controller's refusal. It is empty where nothing is cut.

@@ -324,7 +324,7 @@ func (a *Appliance) storeOnVolume(ctx context.Context, keys *volumeBackupKeys, f
 		return storedSnapshot{}, fmt.Errorf("storing the snapshot on the backup volume: %w", err)
 	}
 	var pruneErr error
-	if _, err = provisioner.PruneEtcdSnapshots(ctx, store, folder, volumeBackupKeep); err != nil {
+	if _, err = provisioner.PruneEtcdSnapshots(ctx, store, folder, volumeBackupKeep, a.now()); err != nil {
 		pruneErr = fmt.Errorf("deleting older snapshots on the backup volume: %w", err)
 	}
 	return storedSnapshot{&snap, pruneErr}, nil

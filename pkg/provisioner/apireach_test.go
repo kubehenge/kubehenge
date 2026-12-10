@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
@@ -69,6 +70,33 @@ func TestValidatorHoldsOnlySecurityGroupsToTheLockoutCheck(t *testing.T) {
 			t.Errorf("%s: refused: %v", tc.name, err)
 		case tc.refusal != "" && (!apierrors.IsInvalid(err) || !strings.Contains(err.Error(), tc.refusal)):
 			t.Errorf("%s: %v, want %q", tc.name, err, tc.refusal)
+		}
+	}
+}
+
+// A proxy or another port hides who the nodes see, so the check warns and never refuses.
+func TestValidatorWarnsInsteadOfRefusingWhereTheEndpointIsNotANodeOnThePort(t *testing.T) {
+	t.Parallel()
+	for name, endpoint := range map[string]string{
+		"proxy port": "https://10.0.0.5:443",
+		"not a node": "https://10.8.8.8:8006",
+	} {
+		hooks, _ := hooksFor(t)
+		hooks.SecurityGroups = &fakeSecurityGroups{groups: []string{"k8s"}, readable: true}
+		reach := localReach()
+		reach.Enabled = true
+		hooks.APIReach = &fakeAPIReach{reach: reach, ok: true}
+		hooks.Management = fakeManagement{addresses: []string{"10.0.0.20", "10.3.0.4"}}
+		hooks.Endpoint = endpoint
+		v := &ClusterValidator{Hooks: hooks}
+		c := withSecurityGroups(networkCluster("192.168.1.1", 24), `["k8s"]`)
+		addVariable(c, FirewallVariable, `{"enabled": true}`)
+		warnings, err := v.ValidateCreate(context.Background(), c)
+		if err != nil && strings.Contains(err.Error(), "IPSet management") {
+			t.Errorf("%s: refused: %v", name, err)
+		}
+		if !slices.Contains(warnings, pve.UnjudgedMessage) {
+			t.Errorf("%s: warnings %v", name, warnings)
 		}
 	}
 }

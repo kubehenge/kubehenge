@@ -340,3 +340,17 @@ func TestRestoreNeedsBackups(t *testing.T) {
 		t.Errorf("restore without backups: %v", err)
 	}
 }
+
+// A last snapshot dated ahead of the clock, from a clock that ran ahead, does not push the next one
+// into the future.
+func TestNextEtcdBackupIgnoresALastSnapshotFromTheFuture(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
+	st := &EtcdBackupStatus{
+		Settings: &EtcdBackupSettings{EveryHours: 6},
+		Last:     &provisioner.EtcdSnapshot{Time: now.AddDate(1, 0, 0)},
+	}
+	if next := nextEtcdBackup(st, now); !next.Equal(now.Add(6 * time.Hour)) {
+		t.Errorf("next at %s, want %s", next, now.Add(6*time.Hour))
+	}
+}
