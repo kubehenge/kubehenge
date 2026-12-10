@@ -235,12 +235,14 @@ type Server struct {
 	applianceIDs readCache[int]
 	etags        etagCache
 	health       readCache[healthView]
-	veleroRuns   readCache[[]runView]
-	privileges   readCache[*userPrivileges]
-	vmLoads      vmLoadCache
-	workloads    workloadConns
-	changes      changes
-	notifier     notifier
+	// upgraderToken is whether Proxmox VE refuses the token of automatic upgrades, by token.
+	upgraderToken readCache[bool]
+	veleroRuns    readCache[[]runView]
+	privileges    readCache[*userPrivileges]
+	vmLoads       vmLoadCache
+	workloads     workloadConns
+	changes       changes
+	notifier      notifier
 
 	// auditWake wakes the audit follower between its ticks. auditFollower is the one it runs.
 	auditWake     chan struct{}

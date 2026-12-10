@@ -99,6 +99,9 @@ type fakeAccounts struct {
 	nextID          pve.NextID
 	vmids           []int
 	nextIDForbidden bool
+	// tokenUserErr is what checking a token answers instead, and upgradersMade counts the upgraders made.
+	tokenUserErr  error
+	upgradersMade int
 	// accessControlErr is what the check of libpve-access-control on the nodes answers.
 	accessControlErr error
 	// nodeReads counts the listings of the nodes.
@@ -121,6 +124,8 @@ func (f *fakeAccounts) CreateUpgrader(_ context.Context, t *pve.Ticket, u *pve.U
 		f.users = map[string]string{}
 	}
 	f.upgrader = u
+	f.upgradersMade++
+	delete(f.revoked, u.User+"!"+u.Token)
 	f.users[u.User] = u.User + "!" + u.Token + "=5ec2e7"
 	f.roles = withRoles(f.roles, u)
 	return f.users[u.User], nil
@@ -185,7 +190,11 @@ func (f *fakeAccounts) TokenUser(_ context.Context, token string) (*pve.Ticket, 
 	f.tokenChecks++
 	id, secret, _ := strings.Cut(token, "=")
 	username, _, _ := strings.Cut(id, "!")
-	if !strings.Contains(id, "!") || secret != "secret" || f.passwords[username] == "" || f.revoked[id] {
+	if f.tokenUserErr != nil {
+		return nil, f.tokenUserErr
+	}
+	kept := token != "" && f.users[username] == token
+	if f.revoked[id] || !kept && (!strings.Contains(id, "!") || secret != "secret" || f.passwords[username] == "") {
 		return nil, pve.ErrAuthentication
 	}
 	return &pve.Ticket{Username: id, Token: token, Issued: f.now()}, nil

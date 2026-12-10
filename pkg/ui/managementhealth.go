@@ -199,6 +199,10 @@ func (s *Server) proxmoxReach(ctx context.Context, kube client.Client) *proxmoxR
 		s.Log.WarnContext(ctx, "reading whether the controller reaches Proxmox VE", "error", err)
 		return nil
 	}
+	// The appliance holds the upgrader's token, so the controller cannot test it.
+	if s.upgraderTokenRefused(ctx, false) {
+		r.Tokens = append(r.Tokens, *upgraderTokenState())
+	}
 	return &proxmoxReachView{OK: r.OK, Error: r.Error, Blind: r.Blind, Tokens: tokenProblems(r.Tokens), Unreachable: r.Unreachable, Checked: r.Checked}
 }
 

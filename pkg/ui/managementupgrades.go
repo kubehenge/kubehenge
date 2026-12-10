@@ -137,6 +137,9 @@ type managementAutomatic struct {
 	User string `json:"user"`
 	// KeyLost tells that the runs cannot open what was kept, as after a restore, until renewed.
 	KeyLost bool `json:"keyLost,omitempty"`
+	// Refused tells that Proxmox VE no longer takes the kept token, as after an administrator deleted
+	// or disabled it. Switching on again makes a new one.
+	Refused bool `json:"refused,omitempty"`
 	// Failed says why the last apply could not switch them on.
 	Failed string `json:"failed,omitempty"`
 	// ImageStorage is the storage whose files the user may delete, beyond the management cluster's
@@ -144,7 +147,7 @@ type managementAutomatic struct {
 	ImageStorage string `json:"imageStorage,omitempty"`
 }
 
-func (s *Server) managementAutomatic() *managementAutomatic {
+func (s *Server) managementAutomatic(ctx context.Context) *managementAutomatic {
 	a := s.Appliance
 	if a == nil {
 		return nil
@@ -155,8 +158,39 @@ func (s *Server) managementAutomatic() *managementAutomatic {
 	}
 	if kept := a.UnattendedOn(); kept != nil && !a.UnattendedChoice().Off {
 		v.On, v.By, v.Since, v.User, v.KeyLost, v.Failed = true, kept.By, &kept.Since, kept.User, kept.KeyLost, ""
+		if s.upgraderTokenRefused(ctx, false) {
+			v.Refused, v.Failed = true, upgraderTokenState().Message()
+		}
 	}
 	return v
+}
+
+// upgraderTokenState is the failed test of the kept token, worded as Health words the other tokens.
+func upgraderTokenState() *provisioner.TokenState {
+	return &provisioner.TokenState{Name: "Automatic upgrades", Problem: provisioner.TokenRefused, Error: pve.ErrAuthentication.Error()}
+}
+
+// upgraderTokenRefused tells whether Proxmox VE refuses the token automatic upgrades keep. Any
+// other failure, or a token that cannot be opened, is no refusal, so that nothing is replaced for
+// a network fault. A read is kept for the interval the controller tests its tokens at, unless fresh.
+func (s *Server) upgraderTokenRefused(ctx context.Context, fresh bool) bool { //nolint:revive // flag-parameter: fresh is when the answer is wanted, not a mode
+	a := s.Appliance
+	if a == nil || s.Accounts == nil || a.UnattendedOn() == nil {
+		return false
+	}
+	token, err := a.UnattendedToken()
+	if err != nil {
+		return false
+	}
+	ask := func(ctx context.Context) bool {
+		_, askErr := s.Accounts.TokenUser(ctx, token)
+		return errors.Is(askErr, pve.ErrAuthentication)
+	}
+	if fresh {
+		return ask(ctx)
+	}
+	refused, err := s.upgraderToken.get(ctx, token, provisioner.TokenCheckInterval, s.now, ask)
+	return err == nil && refused
 }
 
 // switchOnUpgrades makes the user automatic upgrades act as, with the administrator's session, and
@@ -175,7 +209,7 @@ func (s *Server) switchOnUpgrades(ctx context.Context, t *pve.Ticket, passphrase
 		return fmt.Errorf("checking the access control package: %w", err)
 	}
 	spec := upgraderOf(saved)
-	if kept := a.UnattendedOn(); kept != nil && !kept.KeyLost {
+	if kept := a.UnattendedOn(); kept != nil && !kept.KeyLost && !s.upgraderTokenRefused(ctx, true) {
 		err := s.Accounts.GrantUpgrader(ctx, t, spec)
 		if err == nil && kept.Narrow {
 			return nil
@@ -274,7 +308,7 @@ func (s *Server) keepUnattended(w http.ResponseWriter, r *http.Request, u user) 
 	}
 	s.Log.InfoContext(r.Context(), "automatic upgrades of the management cluster switched on", "user", u.ticket.Username, "proxmoxUser", upgraderUser)
 	up.wake()
-	writeJSON(w, http.StatusOK, s.managementAutomatic())
+	writeJSON(w, http.StatusOK, s.managementAutomatic(r.Context()))
 }
 
 // forgetUnattended switches automatic upgrades of the management cluster off for good: the choice
@@ -308,7 +342,7 @@ func (s *Server) forgetUnattended(w http.ResponseWriter, r *http.Request, u user
 		writeError(w, http.StatusBadGateway, "automatic upgrades are off. Their token is revoked within a minute: "+err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, s.managementAutomatic())
+	writeJSON(w, http.StatusOK, s.managementAutomatic(r.Context()))
 }
 
 // upgraderLeftError is a switch-off that left the upgrader's user, without its token.
