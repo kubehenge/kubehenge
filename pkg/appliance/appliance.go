@@ -246,6 +246,21 @@ func (a *Appliance) HAReleased() error {
 	return nil
 }
 
+// UpgradesPending tells whether a run succeeded and what the interface does after it, which
+// UpgradesSettled records, has not finished.
+func (a *Appliance) UpgradesPending() bool {
+	_, err := os.Stat(a.upgradesPendingPath())
+	return err == nil
+}
+
+// UpgradesSettled records that the interface has finished what follows a successful run.
+func (a *Appliance) UpgradesSettled() error {
+	if err := os.Remove(a.upgradesPendingPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("recording that the run's follow-up is done: %w", err)
+	}
+	return nil
+}
+
 // BuildTemplate starts building a VM template on the user's ticket, as a job of its own kind that
 // holds the same lock as runs of the module: an upgrade's restart would cut it off, and removing
 // the management cluster deletes the templates. It returns at once. request is what the build was
@@ -520,6 +535,11 @@ func (a *Appliance) workdir() string { return filepath.Join(a.Dir, "management")
 
 // haReleasePath marks a run that switched Proxmox VE HA off and has not got through yet.
 func (a *Appliance) haReleasePath() string { return filepath.Join(a.workdir(), "ha-release") }
+
+// upgradesPendingPath marks a run that succeeded before the interface switched automatic upgrades on.
+func (a *Appliance) upgradesPendingPath() string {
+	return filepath.Join(a.workdir(), "upgrades-pending")
+}
 
 // running is Idle with a.mu held.
 func (a *Appliance) running() error {

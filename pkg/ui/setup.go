@@ -638,7 +638,7 @@ func (s *Server) applied(ticket *pve.Ticket, passphrase string) func(ctx context
 			}
 		}
 		s.upgradesAfterApply(ctx, ticket, passphrase)
-		return nil
+		return a.UpgradesSettled()
 	}
 }
 
