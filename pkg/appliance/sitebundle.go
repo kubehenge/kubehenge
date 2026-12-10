@@ -418,7 +418,7 @@ func (a *Appliance) publicRoots() *x509.CertPool {
 // https proxy is verified as every download verifies it, so that its credentials go nowhere else,
 // and a proxy that fails that or refuses the tunnel leaves the host unread.
 func (a *Appliance) DialChain(ctx context.Context, s *Settings, host string) ([]*x509.Certificate, error) {
-	transport, err := s.Proxy.Transport(s.NoProxyList(a.ProxmoxURL))
+	transport, err := s.Proxy.Transport(s.NoProxyList(a.Endpoints()...))
 	if err != nil {
 		return nil, fmt.Errorf("the proxy setting: %w", err)
 	}

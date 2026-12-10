@@ -15,6 +15,7 @@ import (
 // newTokenJobCommand runs in the Jobs the controller starts for what its own token may not do.
 func newTokenJobCommand(conn *pve.Config) *cobra.Command {
 	var input, result string
+	var useFallbacks func() error
 	cmd := &cobra.Command{
 		Use:    "token-job {ha|guest-agent}",
 		Short:  "Run the request the controller left for this Job, with this Job's Proxmox VE token",
@@ -26,6 +27,9 @@ KUBEHENGE_JOB names the Job, from the pod's batch.kubernetes.io/job-name label.`
 		Args:      cobra.ExactArgs(1),
 		ValidArgs: []string{"ha", "guest-agent"},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := useFallbacks(); err != nil {
+				return err
+			}
 			var serve func(context.Context, *proxmox.Client, []byte) (string, error)
 			switch args[0] {
 			case "ha":
@@ -46,7 +50,7 @@ KUBEHENGE_JOB names the Job, from the pod's batch.kubernetes.io/job-name label.`
 				})
 		},
 	}
-	proxmoxFlags(cmd.Flags(), conn)
+	useFallbacks = proxmoxFlags(cmd.Flags(), conn)
 	cmd.Flags().StringVar(&input, "input", "/etc/kubehenge/input", "directory of the input Secret")
 	cmd.Flags().StringVar(&result, "result", "/dev/termination-log", "file the result is written to")
 	return cmd

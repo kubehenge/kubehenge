@@ -33,6 +33,7 @@ type csiProxyOptions struct {
 
 func newCSIProxyCommand(conn *pve.Config) *cobra.Command {
 	var o csiProxyOptions
+	var useFallbacks func() error
 	cmd := &cobra.Command{
 		Use:   "csi-proxy",
 		Short: "Proxy a workload cluster's CSI plugin to the Proxmox VE API",
@@ -47,11 +48,14 @@ Every later call and answer is translated between that name and the real one. A 
 through its holder. POD_NAME and POD_NAMESPACE name the pod its events are about.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := useFallbacks(); err != nil {
+				return err
+			}
 			return runCSIProxy(cmd.Context(), conn, &o)
 		},
 	}
 	f := cmd.Flags()
-	proxmoxFlags(f, conn)
+	useFallbacks = proxmoxFlags(f, conn)
 	f.StringVar(&o.listen, "listen", "127.0.0.1:8006", "address the CSI plugin reaches the proxy on. Keep it on loopback, since calls carry the cluster's token over plain HTTP")
 	f.IntVar(&o.owner, "volume-owner", 0, "VMID of the cluster's volume owner VM, which the plugin names the cluster's volumes after")
 	f.StringVar(&o.pool, "pool", "", "the cluster's Proxmox VE pool, where its holder VMs are")

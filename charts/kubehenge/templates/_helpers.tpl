@@ -2967,6 +2967,15 @@ envFrom:
 {{- end }}
 {{- end -}}
 
+{{- define "kubehenge.proxmoxEnv" -}}
+- name: KUBEHENGE_PROXMOX_URL
+  value: {{ required "proxmox.url is required" .Values.proxmox.url | quote }}
+{{- with .Values.proxmox.fallbackUrls }}
+- name: KUBEHENGE_PROXMOX_FALLBACK_URLS
+  value: {{ join "," . | quote }}
+{{- end }}
+{{- end -}}
+
 {{- define "kubehenge.proxyEnv" -}}
 {{- if .Values.proxy.ca }}
 - name: SSL_CERT_FILE

@@ -39,7 +39,7 @@ func savedGuestProxy(a *appliance.Appliance) *templates.GuestProxy {
 	}
 	guest := &templates.GuestProxy{CABundle: saved.OutboundCA()}
 	if saved.Proxy.Enabled() {
-		guest.URL, guest.NoProxy = saved.Proxy.FullURL(), strings.Join(saved.NoProxyList(a.ProxmoxURL), ",")
+		guest.URL, guest.NoProxy = saved.Proxy.FullURL(), strings.Join(saved.NoProxyList(a.Endpoints()...), ",")
 	}
 	if !guest.Configured() {
 		return nil

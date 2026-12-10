@@ -130,7 +130,7 @@ func readNodes(ctx context.Context, r *APIReach, get Getter) {
 	}
 	addresses := map[string]netip.Addr{}
 	for _, s := range status {
-		if ip, err := netip.ParseAddr(s.IP); s.Type == "node" && err == nil {
+		if ip, err := netip.ParseAddr(s.IP); s.Type == nodeType && err == nil {
 			addresses[s.Name] = ip
 		}
 	}

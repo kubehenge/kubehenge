@@ -110,6 +110,7 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 	if err := os.MkdirAll(a.workdir(), privateDir); err != nil {
 		return nil, fmt.Errorf("preparing the module's working directory: %w", err)
 	}
+	a.refreshFallbacks(ctx, ticket)
 	ids, err := a.vmIDRange(ctx, ticket, s)
 	if err != nil {
 		return nil, err
@@ -265,7 +266,7 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 		"clusterSysAudit":          s.GivesClusterSysAudit(),
 		"nodeBootLogs":             s.ReadsNodeBootLogs(),
 		"apiAuditLog":              s.LogsAPIAudit(),
-		"proxy":                    moduleProxy(s, a.ProxmoxURL),
+		"proxy":                    moduleProxy(s, a.Endpoints()...),
 		// The module takes no null for a list.
 		"extraClusterNamespaces": append([]string{}, s.ExtraClusterNamespaces...),
 	}
@@ -361,7 +362,7 @@ func (a *Appliance) env(passphrase string, auth []string) ([]string, error) {
 	// The setting wins over the service's own environment, which only the installer sets.
 	saved := a.SavedSettings()
 	if saved != nil && saved.Proxy.Enabled() {
-		env = append(env, saved.Proxy.Env(saved.NoProxyList(a.ProxmoxURL))...)
+		env = append(env, saved.Proxy.Env(saved.NoProxyList(a.Endpoints()...))...)
 	} else {
 		for _, k := range []string{"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy"} {
 			if v, ok := os.LookupEnv(k); ok {
@@ -382,13 +383,13 @@ func (a *Appliance) env(passphrase string, auth []string) ([]string, error) {
 
 // moduleProxy is the module's proxy variable: empty strings for none, which the module reads as no
 // proxy.
-func moduleProxy(s *Settings, proxmoxURL string) map[string]any {
+func moduleProxy(s *Settings, proxmoxURLs ...string) map[string]any {
 	out := map[string]any{"url": "", "no_proxy": "", moduleCABundle: ""}
 	if !s.Proxy.Enabled() {
 		return out
 	}
 	out["url"] = s.Proxy.FullURL()
-	out["no_proxy"] = strings.Join(s.NoProxyList(proxmoxURL), ",")
+	out["no_proxy"] = strings.Join(s.NoProxyList(proxmoxURLs...), ",")
 	out[moduleCABundle] = s.Proxy.trust()
 	return out
 }

@@ -197,6 +197,7 @@ type controllerOptions struct {
 
 func newControllerCommand(conn *pve.Config) *cobra.Command {
 	o := &controllerOptions{}
+	var useFallbacks func() error
 	cmd := &cobra.Command{
 		Use:   "controller",
 		Short: "Run Kubehenge's controller in the management cluster",
@@ -216,11 +217,14 @@ token other than the controller's. Each HA write and each guest-agent command ru
 chart's PodTemplate, the only pod that mounts that token.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := useFallbacks(); err != nil {
+				return err
+			}
 			return o.run(cmd.Context(), conn)
 		},
 	}
 	f := cmd.Flags()
-	proxmoxFlags(f, conn)
+	useFallbacks = proxmoxFlags(f, conn)
 	f.StringVar(&o.r.WorkloadPool, "workload-pool", "kubehenge", "Proxmox VE pool the clusters' own pools nest under")
 	f.StringVar(&o.r.ClassNamespace, "class-namespace", os.Getenv("POD_NAMESPACE"), "namespace of Kubehenge's ClusterClasses (env POD_NAMESPACE)")
 	f.StringVar(&o.settings.Group, "cluster-group", "kubehenge-clusters", "Proxmox VE group the clusters' users join")

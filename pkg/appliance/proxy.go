@@ -188,16 +188,18 @@ func checkProxyExceptions(p *Proxy, pr *problems) {
 }
 
 // NoProxyList is everything that bypasses the proxy: the machine and the cluster's own names, the
-// Proxmox VE API host, the management nodes' network, the build VM's network, the management
+// Proxmox VE API hosts, the management nodes' network, the build VM's network, the management
 // cluster's pod and service ranges, and then the administrator's own entries. Workload clusters'
 // node networks are not known here, so the administrator lists those.
-func (s *Settings) NoProxyList(proxmoxURL string) []string {
+func (s *Settings) NoProxyList(proxmoxURLs ...string) []string {
 	if !s.Proxy.Enabled() {
 		return nil
 	}
 	list := slices.Clone(alwaysNoProxy)
-	if u, err := url.Parse(proxmoxURL); err == nil && u.Hostname() != "" {
-		list = append(list, u.Hostname())
+	for _, raw := range proxmoxURLs {
+		if u, err := url.Parse(raw); err == nil && u.Hostname() != "" {
+			list = append(list, u.Hostname())
+		}
 	}
 	for _, a := range slices.Concat(s.NodeAddresses, s.NodeAddressesIPv6) {
 		if prefix, err := netip.ParsePrefix(a); err == nil {
@@ -309,7 +311,7 @@ func (t *SavedTransport) current() (http.RoundTripper, error) {
 	var p *Proxy
 	var noProxy []string
 	if saved != nil {
-		p, noProxy = saved.Proxy, saved.NoProxyList(t.ProxmoxURL)
+		p, noProxy = saved.Proxy, saved.NoProxyList((&Appliance{Dir: t.Dir, ProxmoxURL: t.ProxmoxURL}).Endpoints()...)
 	}
 	transport, err := p.Transport(noProxy)
 	if err != nil {

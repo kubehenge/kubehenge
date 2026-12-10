@@ -608,20 +608,25 @@ func (a *Accounts) AccessNames(ctx context.Context, t *Ticket) (Names, error) {
 	return names, nil
 }
 
+// clusterNode is an entry of /cluster/status.
+type clusterNode struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
+	IP   string `json:"ip"`
+	// Local is 1 for the node that answers the call.
+	Local int `json:"local"`
+}
+
 // NodeAddresses lists the addresses Proxmox VE's cluster reports for its nodes, by node. A node on
 // its own reports none.
 func (a *Accounts) NodeAddresses(ctx context.Context, t *Ticket) (map[string]string, error) {
-	var res []struct {
-		Type string `json:"type"`
-		Name string `json:"name"`
-		IP   string `json:"ip"`
-	}
+	var res []clusterNode
 	if err := a.get(ctx, t, "/cluster/status", &res); err != nil {
 		return nil, err
 	}
 	addresses := map[string]string{}
 	for _, r := range res {
-		if r.Type == "node" && r.IP != "" {
+		if r.Type == nodeType && r.IP != "" {
 			addresses[r.Name] = r.IP
 		}
 	}

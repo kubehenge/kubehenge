@@ -501,8 +501,7 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
-            - name: KUBEHENGE_PROXMOX_URL
-              value: {{ required "proxmox.url is required" .Values.proxmox.url | quote }}
+            {{- include "kubehenge.proxmoxEnv" . | nindent 12 }}
             - name: KUBEHENGE_PROXMOX_TOKEN
               valueFrom:
                 secretKeyRef:

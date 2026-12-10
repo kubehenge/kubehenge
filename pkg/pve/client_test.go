@@ -36,7 +36,7 @@ func TestClientsShareTheirConnections(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p, ok := c.Transport.(connections)
+		p, ok := c.Transport.(failover).next.(connections)
 		if !ok {
 			t.Fatalf("transport %T", c.Transport)
 		}

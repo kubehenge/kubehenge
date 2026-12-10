@@ -88,6 +88,7 @@ type serveOptions struct {
 func newServeCommand(conn *pve.Config) *cobra.Command {
 	o := &serveOptions{}
 	s, a := &o.s, &o.a
+	var useFallbacks func() error
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Serve Kubehenge's web interface",
@@ -104,12 +105,15 @@ interface.extraNamespaces adds. --demo refuses every change and, without --tls-c
 on a loopback address only.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := useFallbacks(); err != nil {
+				return err
+			}
 			o.listenChanged = cmd.Flags().Changed("listen")
 			return o.run(cmd.Context(), conn)
 		},
 	}
 	f := cmd.Flags()
-	proxmoxFlags(f, conn)
+	useFallbacks = proxmoxFlags(f, conn)
 	f.StringVar(&o.listen, "listen", ":8443", "address to serve on")
 	f.StringVar(&o.httpListen, "http-listen", "", "with --appliance-dir, an address to serve HTTP on, such as :80")
 	f.StringVar(&o.certFile, "tls-cert", "", "PEM file with the interface's certificate and intermediates")
@@ -340,19 +344,31 @@ func newClient(cfg *rest.Config, scheme *runtime.Scheme) (client.Client, error) 
 	return c, nil
 }
 
+// readProxmoxCA reads the CA the appliance needs, which the management cluster verifies the API with.
+func readProxmoxCA(conn *pve.Config) ([]byte, error) {
+	if conn.CAFile == "" {
+		return nil, errors.New("--proxmox-ca is required in the appliance: the management cluster verifies the Proxmox VE API with it")
+	}
+	ca, err := os.ReadFile(conn.CAFile)
+	if err != nil {
+		return nil, fmt.Errorf("--proxmox-ca: %w", err)
+	}
+	return ca, nil
+}
+
 // setUpAppliance makes the interface the appliance's, which sets up the management cluster, builds
 // templates and upgrades itself.
 func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 	s, a := &o.s, &o.a
-	if conn.CAFile == "" {
-		return errors.New("--proxmox-ca is required in the appliance: the management cluster verifies the Proxmox VE API with it")
-	}
-	ca, err := os.ReadFile(conn.CAFile)
+	ca, err := readProxmoxCA(conn)
 	if err != nil {
-		return fmt.Errorf("--proxmox-ca: %w", err)
+		return err
 	}
 	a.ProxmoxURL, a.ProxmoxCA, a.ProxmoxCAFile, a.ProxmoxInsecure, a.Log, a.Release = conn.URL, string(ca), conn.CAFile, conn.Insecure, s.Log, release.Version
 	s.ProxmoxInsecure = conn.Insecure
+	if err = a.UseFallbacks(); err != nil {
+		return fmt.Errorf("the saved Proxmox VE fallbacks: %w", err)
+	}
 	a.InterfaceKubeconfig = appliance.InterfaceKubeconfig
 	if s.Accounts != nil {
 		a.NextID = s.Accounts.NextID

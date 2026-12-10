@@ -287,6 +287,12 @@
       "required": ["url", "insecure", "secret", "clusterGroup", "clusterRole", "volumeOwnerNode", "region", "ha", "datastoreAllocate", "sysAuditGroup", "etcdRestore", "bootLogs"],
       "properties": {
         "url": { "type": "string", "pattern": "^https://[^/]+" },
+        "fallbackUrls": {
+          "description": "Further addresses of the same Proxmox VE API, one for each other node of the cluster.",
+          "type": "array",
+          "items": { "type": "string", "pattern": "^https://[^/]+$" },
+          "uniqueItems": true
+        },
         "insecure": { "type": "boolean" },
         "secret": { "$ref": "#/$defs/name" },
         "capmoxSecret": {

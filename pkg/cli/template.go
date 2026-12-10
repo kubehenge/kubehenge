@@ -39,10 +39,13 @@ Proxmox VE API with a token from --token-file or KUBEHENGE_PROXMOX_TOKEN, writte
 user@realm!name=secret, and reads the management cluster from KUBECONFIG. Use that where the
 appliance is not reachable, and in automation. "kubehenge logout" goes back to it.`,
 	}
-	proxmoxFlags(cmd.PersistentFlags(), conn)
+	useFallbacks := proxmoxFlags(cmd.PersistentFlags(), conn)
 	var tokenFile string
 	cmd.PersistentFlags().StringVar(&tokenFile, "token-file", "", "file holding a Proxmox VE API token, else KUBEHENGE_PROXMOX_TOKEN holds it")
 	cmd.PersistentPreRunE = func(*cobra.Command, []string) error {
+		if err := useFallbacks(); err != nil {
+			return err
+		}
 		if tokenFile == "" {
 			return nil
 		}

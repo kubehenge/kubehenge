@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -149,17 +150,27 @@ func (cfg Config) transport() (string, *http.Client, error) {
 	if err != nil || u.Scheme != "https" || u.Host == "" {
 		return "", nil, fmt.Errorf("the Proxmox VE URL %q must be https://host[:port]", cfg.URL)
 	}
+	t, err := cfg.pool()
+	if err != nil {
+		return "", nil, err
+	}
+	return strings.TrimSuffix(u.String(), "/") + "/api2/json", &http.Client{Timeout: requestTimeout, Transport: failover{t}}, nil
+}
+
+// pool returns the connection pool for the CA cfg trusts.
+func (cfg Config) pool() (connections, error) {
 	var pem []byte
 	if cfg.CAFile != "" {
+		var err error
 		if pem, err = os.ReadFile(cfg.CAFile); err != nil {
-			return "", nil, fmt.Errorf("the Proxmox VE CA: %w", err)
+			return connections{}, fmt.Errorf("the Proxmox VE CA: %w", err)
 		}
 	}
 	t, err := sharedTransport(pem, cfg.Insecure)
 	if err != nil {
-		return "", nil, fmt.Errorf("%s: %w", cfg.CAFile, err)
+		return connections{}, fmt.Errorf("%s: %w", cfg.CAFile, err)
 	}
-	return strings.TrimSuffix(u.String(), "/") + "/api2/json", &http.Client{Timeout: requestTimeout, Transport: t}, nil
+	return t, nil
 }
 
 const (
@@ -170,6 +181,8 @@ const (
 	idleConnsPerHost = 16
 	// idleConnTimeout drops a connection before pveproxy closes it after five idle seconds.
 	idleConnTimeout = 3 * time.Second
+	// keepAlive is Go's default interval of TCP keep-alive probes.
+	keepAlive = 30 * time.Second
 )
 
 // connections sends reads over kept connections and every other request over a connection of its
@@ -226,6 +239,8 @@ func sharedTransport(pem []byte, insecure bool) (connections, error) {
 		return connections{}, errors.New("http.DefaultTransport has been replaced by one that cannot be cloned")
 	}
 	reads := defaults.Clone()
+	reads.DialContext = (&net.Dialer{Timeout: connectWait, KeepAlive: keepAlive}).DialContext
+	reads.TLSHandshakeTimeout = connectWait
 	reads.TLSClientConfig = tlsConfig
 	reads.Proxy = http.ProxyFromEnvironment
 	reads.MaxIdleConnsPerHost = idleConnsPerHost
