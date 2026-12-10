@@ -555,6 +555,7 @@ resource "helm_release" "kubehenge" {
           scopes         = p.scopes
         },
         p.certificate_authority == null ? {} : { certificateAuthority = p.certificate_authority },
+        p.public_issuer ? { publicIssuer = true } : {},
       )]
       backupTargets = [for t in var.backup_targets : merge(
         { name = t.name, bucket = t.bucket, checksums = t.checksums },

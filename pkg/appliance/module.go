@@ -518,7 +518,8 @@ func (a *Appliance) read(ctx context.Context, env []string, args ...string) ([]b
 // moduleOIDC names the providers as the module's cluster_oidc does. Null takes its default.
 func moduleOIDC(providers []OIDCProvider) []map[string]any {
 	out := make([]map[string]any, 0, len(providers))
-	for _, p := range providers {
+	for i := range providers {
+		p := &providers[i]
 		var scopes any
 		if len(p.Scopes) > 0 {
 			scopes = p.Scopes
@@ -532,6 +533,7 @@ func moduleOIDC(providers []OIDCProvider) []map[string]any {
 			"groups_prefix":         p.GroupsPrefix,
 			"scopes":                scopes,
 			"certificate_authority": nilIfEmpty(p.CertificateAuthority),
+			"public_issuer":         p.PublicIssuer,
 		})
 	}
 	return out
