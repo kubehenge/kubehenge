@@ -3,6 +3,7 @@ package provisioner
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -226,6 +227,27 @@ func setVariable(t *testing.T, kube client.Client, c *clusterv1.Cluster, v clust
 		t.Fatal(err)
 	}
 	return current
+}
+
+func TestReconcileAppliesAddonsWhileHolderVMsFail(t *testing.T) {
+	t.Parallel()
+	web := storedCluster("team-a", "web", "local-zfs", snapshotting)
+	web.Spec.Topology.ClassRef.Name = "kubehenge-k3s"
+	web.Annotations = map[string]string{OnlineNodesAnnotation: "pve1,pve2"}
+	cloud := &fakeCloud{holderErr: errors.New("node pve2 is offline")}
+	r, kube := newReconciler(t, cloud, web)
+	r.VolumeSnapshots = testVolumeSnapshots
+	snapshotStoragesOf(t, kube, "kubehenge-k3s", "local,local-zfs")
+	workload := fake.NewClientBuilder().WithScheme(remoteScheme).Build()
+	r.Remotes = &Remotes{byCluster: map[string]remote{remoteKey(web): {client: workload, until: time.Now().Add(time.Hour)}}}
+
+	if err := reconcile(t, r, web); err == nil || !strings.Contains(err.Error(), "holder VMs") {
+		t.Fatalf("reconcile returned %v, want the holder failure", err)
+	}
+	checkProxiedCSI(t, kube, true)
+	if _, _, ok := proxyOf(t, kube, "web-snapshot-controller"); !ok {
+		t.Error("the add-ons were not applied while the holder VMs failed")
+	}
 }
 
 func TestReconcileSwitchesVolumeSnapshotsOnAndOff(t *testing.T) {
