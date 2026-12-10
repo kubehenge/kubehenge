@@ -1767,7 +1767,7 @@ Where the API server does not answer, most often after etcd lost its quorum, the
 
 `kubehenge cluster etcd-snapshots` lists, takes, downloads and restores snapshots from the CLI. [The distribution's own upload](#the-distributions-own-upload) needs a bucket target.
 
-Deleting a cluster keeps its snapshots on the volume and its backup keys, as in a bucket. Three ways delete them too:
+Deleting a cluster keeps its snapshots on the volume and its backup keys, as in a bucket. A month after the controller first sees the cluster gone, it deletes all of its snapshots on the volume but the newest, which stays until it is deleted by hand. A bucket target is never pruned this way. Three ways delete them all at once:
 
 - Tick **Delete etcd snapshots** in the Delete cluster dialog.
 - Add `--delete-etcd-snapshots` to `kubehenge cluster delete`.
@@ -1888,7 +1888,7 @@ Without that, **Restore…** lists the steps for the chosen snapshot, with the c
 
 ## Delete
 
-**Delete** asks for the cluster's name. It deletes the cluster's VMs and its persistent volumes, and removes it from Rancher first. It cannot be undone. Its backups and etcd snapshots stay in their target, and its backup keys beside it ([Back up and restore](#back-up-and-restore)).
+**Delete** asks for the cluster's name. It deletes the cluster's VMs and its persistent volumes, and removes it from Rancher first. It cannot be undone. Its backups and etcd snapshots stay in their target, and its backup keys beside it ([Back up and restore](#back-up-and-restore)). On the backup volume, a month later only its newest snapshot is left.
 
 Once the VMs are gone, Kubehenge's controller removes the cluster's pool, user, token and volume owner VM. If a node that may hold some of the cluster's volumes on its local storage is offline, the controller waits for it.
 

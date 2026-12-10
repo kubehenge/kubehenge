@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -144,5 +145,72 @@ func TestTheWebhookRefusesADeleteSnapshotsTypo(t *testing.T) {
 	_, err := v.ValidateUpdate(context.Background(), etcdCluster(`{"enabled":true}`), c)
 	if !apierrors.IsInvalid(err) || !strings.Contains(err.Error(), DeleteEtcdSnapshotsAnnotation) {
 		t.Errorf("refusal %v", err)
+	}
+}
+
+// A removed cluster's snapshots go a month after it was first seen gone, all but its newest. A
+// cluster that exists, or exists again, loses none, and a restart loses nothing of the clock.
+func TestRemovedClustersKeepOnlyTheirNewestAfterAMonth(t *testing.T) {
+	t.Parallel()
+	f := newEtcdFixture(t, etcdCluster(`{"enabled":true}`))
+	store := newMemStore()
+	const old, mid, newest = "20260101T000000Z-v1.37.1.db.age", "20260102T000000Z-v1.37.1.db.age", "20260103T000000Z-v1.37.1.db.age"
+	for _, folder := range []string{"clusters/team-a.web/etcd", "clusters/team-a.gone/etcd"} {
+		for _, n := range []string{old, mid, newest} {
+			store.objects[folder+"/"+n] = &memObject{data: []byte("x")}
+			store.objects[folder+"/"+n+EtcdSnapshotInfoSuffix] = &memObject{data: []byte("{}")}
+		}
+	}
+	ctx := context.Background()
+	prune := func(at time.Time) {
+		t.Helper()
+		if _, err := PruneRemovedClusters(ctx, f.kube, store, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prune(etcdNow)
+	prune(etcdNow.Add(removedGrace - time.Hour))
+	if got := snapshotsIn(store, "clusters/team-a.gone/etcd"); len(got) != 3 {
+		t.Fatalf("a month has not passed, yet %q are left", got)
+	}
+	prune(etcdNow.Add(removedGrace + time.Hour))
+	if got := snapshotsIn(store, "clusters/team-a.gone/etcd"); len(got) != 1 || got[0] != newest {
+		t.Fatalf("a removed cluster keeps %q", got)
+	}
+	if _, ok := store.objects["clusters/team-a.gone/etcd/"+old+EtcdSnapshotInfoSuffix]; ok {
+		t.Fatal("a pruned snapshot's record stayed")
+	}
+	if got := snapshotsIn(store, "clusters/team-a.web/etcd"); len(got) != 3 {
+		t.Fatalf("a live cluster keeps %q", got)
+	}
+}
+
+// A cluster made again under a removed one's name starts its month afresh when it is deleted.
+func TestAClusterMadeAgainLosesNoSnapshots(t *testing.T) {
+	t.Parallel()
+	f := newEtcdFixture(t)
+	store := newMemStore()
+	for _, n := range []string{"20260101T000000Z-v1.db.age", "20260102T000000Z-v1.db.age"} {
+		store.objects["clusters/team-a.web/etcd/"+n] = &memObject{data: []byte("x")}
+	}
+	ctx := context.Background()
+	if _, err := PruneRemovedClusters(ctx, f.kube, store, etcdNow); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.kube.Create(ctx, etcdCluster(`{"enabled":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PruneRemovedClusters(ctx, f.kube, store, etcdNow.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.kube.Delete(ctx, f.cluster()); err != nil {
+		t.Fatal(err)
+	}
+	later := etcdNow.Add(2 * removedGrace)
+	if n, err := PruneRemovedClusters(ctx, f.kube, store, later); err != nil || n != 0 {
+		t.Fatalf("pruned %d on the first sight of the second deletion: %v", n, err)
+	}
+	if n, err := PruneRemovedClusters(ctx, f.kube, store, later.Add(removedGrace+time.Hour)); err != nil || n != 1 {
+		t.Fatalf("pruned %d a month after it: %v", n, err)
 	}
 }
