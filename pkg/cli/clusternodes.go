@@ -127,10 +127,11 @@ size replaces the pool's nodes, one at a time, and a disk can only grow.`,
 			} else if req, err = poolRequest(args[1], n, labels, taints, inherit); err != nil {
 				return err
 			}
-			if err = o.withSize(cmd.Context(), args[0], args[1], size, req); err != nil {
+			generation, err := o.withSize(cmd.Context(), args[0], args[1], size, req)
+			if err != nil {
 				return err
 			}
-			return o.change(cmd.Context(), cmd.OutOrStdout(), args[0], req)
+			return o.change(withGeneration(cmd.Context(), generation), cmd.OutOrStdout(), args[0], req)
 		},
 	}
 	set.Flags().StringArrayVar(&labels, "label", nil, "a node label as KEY=VALUE, such as team=a, repeated for more")
