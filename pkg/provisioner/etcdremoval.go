@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -25,6 +26,10 @@ const DeleteEtcdSnapshotsAnnotation = "kubehenge.dev/delete-etcd-snapshots"
 // DeleteEtcdSnapshotsAnnotation asks. Finalizers cannot be added to a cluster being deleted, so
 // every cluster carries it.
 const EtcdSnapshotsFinalizer = "kubehenge.dev/etcd-snapshots"
+
+// EtcdSnapshotsNotDeletedReason is the reason of the snapshot condition, and of the event, while a
+// deleted cluster's snapshots on the backup volume cannot be deleted.
+const EtcdSnapshotsNotDeletedReason = "EtcdSnapshotsNotDeleted"
 
 // validateDeleteSnapshots holds the annotation to the one value it takes.
 func validateDeleteSnapshots(c *clusterv1.Cluster) field.ErrorList {
@@ -48,8 +53,12 @@ func (s *EtcdSnapshotter) removed(ctx context.Context, cluster *clusterv1.Cluste
 			return ctrl.Result{RequeueAfter: etcdSnapshotWait}, nil
 		}
 		if err != nil {
-			s.eventf(cluster, corev1.EventTypeWarning, "EtcdSnapshotsNotDeleted", "deleting the etcd snapshots on the backup volume: %v", err)
-			return ctrl.Result{RequeueAfter: etcdSnapshotRetry}, nil
+			s.eventf(cluster, corev1.EventTypeWarning, EtcdSnapshotsNotDeletedReason, "deleting the etcd snapshots on the backup volume: %v", err)
+			// The deletion's status quotes it, so that the stall says what holds the deletion.
+			cerr := s.condition(ctx, cluster, &metav1.Condition{
+				Type: EtcdSnapshotCondition, Status: metav1.ConditionFalse, Reason: EtcdSnapshotsNotDeletedReason, Message: err.Error(),
+			})
+			return ctrl.Result{RequeueAfter: etcdSnapshotRetry}, cerr
 		}
 		s.eventf(cluster, corev1.EventTypeNormal, "EtcdSnapshotsDeleted", "deleted %d etcd snapshots on the backup volume", n)
 	}
