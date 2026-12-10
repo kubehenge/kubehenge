@@ -53,8 +53,8 @@ trap cleanup EXIT
 
 curl_ca=
 [ -n "${KUBEHENGE_PROXMOX_CA:-}" ] && curl_ca="--cacert ${KUBEHENGE_PROXMOX_CA}"
-# shellcheck disable=SC2086 # curl_ca is empty or one option and its argument.
 pve_url=${KUBEHENGE_PROXMOX_URL}
+# shellcheck disable=SC2086 # curl_ca is empty or one option and its argument.
 pve_get() { curl -sS --fail ${curl_ca} -H "Authorization: PVEAPIToken=${KUBEHENGE_PROXMOX_TOKEN}" "${pve_url}/api2/json/$1"; }
 json_list() { printf '%s' "$1" | jq -R 'split(",")'; }
 workload() { KUBECONFIG="${work}/nodes" kubectl --request-timeout=20s "$@"; }
@@ -102,7 +102,8 @@ nodes_ready() {
 # nodes_initialised <count>: whether that many nodes are Ready with the provider ID and without the taint the cloud controller manager lifts.
 nodes_initialised() {
     # shellcheck disable=SC2310 # polled; no answer is no node initialised.
-    n=$(workload get nodes -o json | jq '[.items[] | select(.spec.providerID != null and any(.status.conditions[]; .type == "Ready" and .status == "True")
+    nodes=$(workload get nodes -o json) || return 1
+    n=$(printf '%s' "${nodes}" | jq '[.items[] | select(.spec.providerID != null and any(.status.conditions[]; .type == "Ready" and .status == "True")
         and (any(.spec.taints[]?; .key == "node.cloudprovider.kubernetes.io/uninitialized") | not))] | length') || return 1
     [ "${n}" = "$1" ]
 }

@@ -34,7 +34,10 @@ func TestCloudControllerManagerReachesProxmoxThroughTheRelayOnlyWithFallbacks(t 
 			t.Fatalf("%s: initContainers on the cloud controller manager = %v, want %v", name, has, c.wantRelay)
 		}
 		if has {
-			relay, _ := init[0].(map[string]any)
+			relay, ok := init[0].(map[string]any)
+			if !ok {
+				t.Fatalf("%s: relay is %T", name, init[0])
+			}
 			if relay["name"] != pveRelayName || relay["restartPolicy"] != string(corev1.ContainerRestartPolicyAlways) || relay["image"] != testCSIProxy {
 				t.Errorf("%s: relay = %v", name, relay)
 			}
@@ -63,7 +66,10 @@ func TestCloudControllerManagerReachesProxmoxThroughTheRelayOnlyWithFallbacks(t 
 		if cfg.Clusters[0].URL != want {
 			t.Errorf("%s: ccm.yaml names %s, want %s", name, cfg.Clusters[0].URL, want)
 		}
-		csiInit, _ := csi["initContainers"].([]any)
+		csiInit, ok := csi["initContainers"].([]any)
+		if !ok || len(csiInit) == 0 {
+			t.Fatalf("%s: the CSI plugin has no initContainers", name)
+		}
 		proxyArgs := argsOf(t, csiInit[0])
 		if got := slices.Contains(proxyArgs, any("--proxmox-fallback-urls="+strings.Join(c.proxy.endpoint.Fallbacks, ","))); got != (len(c.proxy.endpoint.Fallbacks) > 0) {
 			t.Errorf("%s: the CSI proxy's fallback argument present = %v, args %v", name, got, proxyArgs)

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -112,7 +113,7 @@ func TestCompleteReconcilerGrantsWhatTheProxmoxSettingsDo(t *testing.T) {
 
 	o.completeReconciler(cloud, endpoint, minors)
 	r := &o.r
-	if r.Cloud != cloud || r.Endpoint != endpoint || r.RancherKubernetes != minors {
+	if r.Cloud != cloud || !reflect.DeepEqual(r.Endpoint, endpoint) || r.RancherKubernetes != minors {
 		t.Errorf("the reconciler has cloud %p, endpoint %+v, Rancher %+v", r.Cloud, r.Endpoint, r.RancherKubernetes)
 	}
 	if r.DatastoreAllocate.Role != "KubehengeDatastore" || r.SysAuditGroup != "kubehenge-audit" {
