@@ -430,15 +430,13 @@ func (u *TalosUpgrader) upgrade(ctx context.Context, c *clusterv1.Cluster, s *ta
 	if err := u.drainNode(ctx, c, s); err != nil {
 		return err
 	}
-	s.rebooted = u.Now()
-	if err := u.annotate(ctx, c, map[string]any{TalosUpgradingAnnotation: s.String()}); err != nil {
-		return err
-	}
 	if err := node.Reboot(ctx); err != nil {
 		_ = u.Nodes.Uncordon(ctx, c, s.node)
 		return u.fail(ctx, c, &s.talosProgress, err)
 	}
-	return nil
+	// Recorded only once the reboot was sent: a restart before it runs the step again.
+	s.rebooted = u.Now()
+	return u.annotate(ctx, c, map[string]any{TalosUpgradingAnnotation: s.String()})
 }
 
 // errMachineGone ends a node's install whose machine Cluster API deletes.

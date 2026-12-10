@@ -455,6 +455,27 @@ func TestTalosUpgraderUpgradesOneNodeAtATimeControlPlaneFirst(t *testing.T) {
 	}
 }
 
+// The reboot is recorded only after it was sent, so a restart between the two runs the step again
+// instead of waiting for a node that never rebooted.
+func TestTalosUpgraderRecordsTheRebootAfterSendingIt(t *testing.T) {
+	t.Parallel()
+	r := newTalosRig(t, talosCluster("web", "v1.14.4"), talosMachine("web-cp-0", "192.0.2.10", "v1.14.3"))
+	r.talos.rebootFails = func() error {
+		c := &clusterv1.Cluster{}
+		if err := r.kube.Get(context.Background(), client.ObjectKey{Namespace: "clusters", Name: "web"}, c); err != nil {
+			return err
+		}
+		if p, _ := parseTalosProgress(c.Annotations[TalosUpgradingAnnotation]); !p.rebooted.IsZero() {
+			return errors.New("the reboot was recorded before it was sent")
+		}
+		return nil
+	}
+	c := r.run(t)
+	if p, _ := parseTalosProgress(c.Annotations[TalosUpgradingAnnotation]); p.rebooted.IsZero() || len(r.talos.rebooted) != 1 {
+		t.Fatalf("after the reboot: %v, rebooted %v", c.Annotations, r.talos.rebooted)
+	}
+}
+
 func TestTalosUpgraderStepsThroughEachMinor(t *testing.T) {
 	t.Parallel()
 	r := newTalosRig(t, talosCluster("web", "v1.14.4"), talosMachine("web-cp-0", "192.0.2.10", "v1.12.6"))
