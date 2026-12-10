@@ -95,13 +95,24 @@ func gibibytes(n int64) string {
 }
 
 // openForSnapshot opens the cluster's target for a snapshot, and on the backup volume checks that
-// the snapshot has room there.
-func (s *EtcdSnapshotter) openForSnapshot(ctx context.Context, cluster *clusterv1.Cluster, target string) (*ClusterTarget, error) {
+// the snapshot has room there. A full volume first loses the snapshots beyond keep, since the
+// prune after a snapshot would never run while the room check refuses it.
+func (s *EtcdSnapshotter) openForSnapshot(ctx context.Context, cluster *clusterv1.Cluster, target string, keep int) (*ClusterTarget, error) {
 	t, err := s.Targets.Open(ctx, cluster, target, true)
 	if err != nil || !t.OnVolume() {
 		return t, err
 	}
-	if err := volumeRoom(ctx, t.volume, t.Folder); err != nil {
+	err = volumeRoom(ctx, t.volume, t.Folder)
+	if errors.Is(err, ErrVolumeFull) {
+		removed, pruneErr := PruneEtcdSnapshots(ctx, t.Store, t.Folder, keep)
+		if removed > 0 {
+			err = volumeRoom(ctx, t.volume, t.Folder)
+		}
+		if err != nil && pruneErr != nil {
+			err = errors.Join(err, fmt.Errorf("deleting the oldest etcd snapshots: %w", pruneErr))
+		}
+	}
+	if err != nil {
 		s.release(ctx, t)
 		return nil, err
 	}
