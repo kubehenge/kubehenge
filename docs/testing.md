@@ -319,7 +319,7 @@ The sample fleet is in `pkg/ui/demo-fleet.json`. Its ClusterClasses are the char
 
 ## End to end without a Proxmox VE host
 
-CI runs the end-to-end tier with Proxmox VE in a container (`.github/workflows/e2e.yml`), one lane per machine. A lane is one test, or two short ones run one after the other ([below](#lanes-of-two)). A draft pull request runs only the other tiers. Marking it ready for review starts this one, and each later push reruns it. The `e2e` check stays pending while the pull request is a draft, so auto-merge waits for it.
+CI runs the end-to-end tier with Proxmox VE in a container (`.github/workflows/e2e.yml`), one lane per machine. A lane is one test, or two short ones run one after the other ([below](#lanes-of-two)). A draft pull request runs no tier. Marking it ready for review starts them all, and each later push reruns them. A lane passes when its last try passed, even after an earlier try lost its runner. The `e2e` check stays pending while the pull request is a draft, so auto-merge waits for it.
 
 ### What a pull request runs
 
@@ -438,7 +438,7 @@ While the machine has under 2 GiB available, the recorder asks each guest throug
 
 The management node's balloon gives back at most 512 MiB, down to a minimum of 3584 MiB (`KUBEHENGE_E2E_MANAGEMENT_MEMORY_MIN`). Proxmox VE inflates the balloon towards it once the machine passes 80 % memory use.
 
-The nodes of `rke2-etcd`, `rke2-machines` and `appliance-upgrade` (whose cluster is `e2e-upgrade`) have balloons too. Their sizes stay at 4096 MiB, the least RKE2 documents. Their minimums are the memory Kubehenge's figures say a node needs, plus the 192 MiB the guest's kernel keeps:
+The nodes of `rke2-etcd`, `rke2-machines`, `appliance-upgrade` (whose cluster is `e2e-upgrade`), `kubeadm` and `talos` have balloons too. Their sizes stay as the class sizes them (4096 MiB for RKE2, the least it documents). The table is for RKE2, and the other classes' minimums follow the same rule from their own figures. Their minimums are the memory Kubehenge's figures say a node needs, plus the 192 MiB the guest's kernel keeps:
 
 | Node | Size (MiB) | Balloon minimum (MiB) |
 | --- | --- | --- |

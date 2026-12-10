@@ -100,6 +100,20 @@ until_true() {
     done
 }
 
+# await_forward <log> <pid>: waits for the `kubectl port-forward ... 0:<port>` running as <pid> and
+# writing to <log>, then sets forward_port to the local port kubectl chose. A guessed port can
+# already be another program's, and curl then reads that program's answers.
+await_forward() {
+    forward_log=$1 forward_pid=$2
+    until_true 60 "a port-forward listening" forward_listening
+    forward_port=$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p' "${forward_log}" | head -n 1)
+}
+forward_listening() {
+    seen=$(tr '\n' ' ' < "${forward_log}")
+    kill -0 "${forward_pid}" 2> /dev/null || fail "kubectl port-forward ended: ${seen}"
+    grep -q '^Forwarding from 127.0.0.1:' "${forward_log}"
+}
+
 # set_variable <cluster> <name> <JSON value>: sets one of the topology variables of a Cluster in
 # ${ns}. Both steps are tried again for a while, since a management cluster short of memory can
 # time out a request, and an empty read would otherwise become a patch that sets nothing.
