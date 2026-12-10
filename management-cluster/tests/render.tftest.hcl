@@ -2288,7 +2288,7 @@ run "dual_stack_ipv4_first" {
       ] == [{ validSubnets = ["192.0.2.0/24", "2001:db8:1::/64"] }] && [
       for d in split("---\n", data.talos_machine_configuration.node[0].config_patches[1]) : yamldecode(d)
       if can(yamldecode(d).cluster.etcd)
-    ] == [{ cluster = { etcd = { advertisedSubnets = ["192.0.2.0/24"], extraArgs = { election-timeout = "5000", heartbeat-interval = "500" } } } }]
+    ] == [{ cluster = { etcd = { advertisedSubnets = ["192.0.2.0/24"], extraArgs = { auto-compaction-mode = "periodic", auto-compaction-retention = "1h", election-timeout = "5000", heartbeat-interval = "500", quota-backend-bytes = "8589934592" } } } }]
     error_message = "the kubelet picks its addresses from both node networks, primary first, and etcd advertises the primary one"
   }
 
@@ -2347,7 +2347,7 @@ run "dual_stack_ipv6_first" {
       ] == [{ validSubnets = ["2001:db8:1::/64", "192.0.2.0/24"] }] && [
       for d in split("---\n", data.talos_machine_configuration.node[0].config_patches[1]) : yamldecode(d)
       if can(yamldecode(d).cluster.etcd)
-    ] == [{ cluster = { etcd = { advertisedSubnets = ["2001:db8:1::/64"], extraArgs = { election-timeout = "5000", heartbeat-interval = "500" } } } }]
+    ] == [{ cluster = { etcd = { advertisedSubnets = ["2001:db8:1::/64"], extraArgs = { auto-compaction-mode = "periodic", auto-compaction-retention = "1h", election-timeout = "5000", heartbeat-interval = "500", quota-backend-bytes = "8589934592" } } } }]
     error_message = "the kubelet picks the IPv6 address first, and etcd advertises the IPv6 network"
   }
 
@@ -2400,7 +2400,7 @@ run "ipv6_only" {
       ] == [{ validSubnets = ["2001:db8:1::/64"] }] && [
       for d in split("---\n", data.talos_machine_configuration.node[0].config_patches[1]) : yamldecode(d)
       if can(yamldecode(d).cluster.etcd)
-    ] == [{ cluster = { etcd = { advertisedSubnets = ["2001:db8:1::/64"], extraArgs = { election-timeout = "5000", heartbeat-interval = "500" } } } }]
+    ] == [{ cluster = { etcd = { advertisedSubnets = ["2001:db8:1::/64"], extraArgs = { auto-compaction-mode = "periodic", auto-compaction-retention = "1h", election-timeout = "5000", heartbeat-interval = "500", quota-backend-bytes = "8589934592" } } } }]
     error_message = "the kubelet and etcd use the IPv6 node network"
   }
 

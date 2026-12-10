@@ -218,6 +218,47 @@ func TestEtcdSnapshotsOnAFullVolumePruneToKeepFirst(t *testing.T) {
 	}
 }
 
+// A full volume holding keep+1 snapshots after keep was lowered loses the oldest to make room for
+// the new one, and ends with keep. One still too full after that is refused and loses only what
+// keep minus one allows.
+func TestEtcdSnapshotsOnAFullVolumeMakeRoomForTheNewOne(t *testing.T) {
+	t.Parallel()
+	const mib = 1 << 20
+	for name, tc := range map[string]struct {
+		free     int64
+		wantTook bool
+		want     int
+	}{
+		"room once keep minus one are held": {free: 45 * mib, wantTook: true, want: 3},
+		"too full even after pruning":       {free: 25 * mib, wantTook: false, want: 2},
+	} {
+		f := newEtcdFixture(t, withRequest(etcdCluster(`{"enabled":true,"keep":3}`)))
+		vol := newFakeVolume()
+		vol.follow, vol.size, vol.free = true, 100*mib, tc.free
+		for i := range 4 {
+			key := volumeFolder + "/2020010" + strconv.Itoa(i+1) + "T000000Z-v1.36.5" + EtcdSnapshotSuffix
+			if _, err := vol.store.Put(t.Context(), key, strings.NewReader(strings.Repeat("x", 10*mib)), nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f.targets.Volume = vol
+		etcd := &fakeEtcd{data: etcdData(4096)}
+		reconcileEtcd(t, f.snapshotter(etcd, etcdNow))
+		cond := meta.FindStatusCondition(f.cluster().Status.Conditions, EtcdSnapshotCondition)
+		got := snapshotsIn(vol.store, volumeFolder)
+		newest := volumeFolder + "/20200104T000000Z-v1.36.5" + EtcdSnapshotSuffix
+		if tc.wantTook {
+			if cond == nil || cond.Reason != "Taken" || len(got) != tc.want || etcd.calls.Load() != 1 || !slices.Contains(vol.store.keys(), newest) {
+				t.Errorf("%s: condition %+v, the volume holds %q", name, cond, got)
+			}
+			continue
+		}
+		if cond == nil || cond.Reason != EtcdSnapshotVolumeFull || etcd.calls.Load() != 0 || len(got) != tc.want || !slices.Contains(vol.store.keys(), newest) {
+			t.Errorf("%s: condition %+v, the volume holds %q", name, cond, got)
+		}
+	}
+}
+
 // The next snapshot is taken as large as the largest kept.
 func TestVolumeRoomCountsTheLargestSnapshot(t *testing.T) {
 	t.Parallel()

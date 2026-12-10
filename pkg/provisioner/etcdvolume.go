@@ -95,8 +95,8 @@ func gibibytes(n int64) string {
 }
 
 // openForSnapshot opens the cluster's target for a snapshot, and on the backup volume checks that
-// the snapshot has room there. A full volume first loses the snapshots beyond keep, since the
-// prune after a snapshot would never run while the room check refuses it.
+// the snapshot has room there. A full volume first loses the snapshots beyond keep minus one, never
+// the newest, since the prune after a snapshot would never run while the room check refuses it.
 func (s *EtcdSnapshotter) openForSnapshot(ctx context.Context, cluster *clusterv1.Cluster, target string, keep int) (*ClusterTarget, error) {
 	t, err := s.Targets.Open(ctx, cluster, target, true)
 	if err != nil || !t.OnVolume() {
@@ -104,7 +104,7 @@ func (s *EtcdSnapshotter) openForSnapshot(ctx context.Context, cluster *clusterv
 	}
 	err = volumeRoom(ctx, t.volume, t.Folder)
 	if errors.Is(err, ErrVolumeFull) {
-		removed, pruneErr := PruneEtcdSnapshots(ctx, t.Store, t.Folder, keep, s.now())
+		removed, pruneErr := PruneEtcdSnapshots(ctx, t.Store, t.Folder, max(keep-1, 1), s.now())
 		if removed > 0 {
 			err = volumeRoom(ctx, t.volume, t.Folder)
 		}

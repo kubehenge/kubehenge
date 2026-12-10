@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -59,6 +61,66 @@ func TestBackupStoreKeepsObjects(t *testing.T) {
 	}
 	if _, err := c.Get(ctx, "management/etcd/a.db"); !errors.Is(err, provisioner.ErrNoObject) {
 		t.Fatalf("a removed object reads as %v, want ErrNoObject", err)
+	}
+}
+
+func TestDirSweepsOldUploadFilesAndKeepsNewOnes(t *testing.T) {
+	t.Parallel()
+	d := Dir{Root: t.TempDir()}
+	dir := filepath.Join(d.Root, "objects", "c")
+	if err := os.MkdirAll(dir, privateDir); err != nil {
+		t.Fatal(err)
+	}
+	old, fresh, object := filepath.Join(dir, ".put-old"), filepath.Join(dir, ".put-new"), filepath.Join(dir, "a.db")
+	for _, name := range []string{old, fresh, object} {
+		if err := os.WriteFile(name, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	past := time.Now().Add(-2 * time.Hour)
+	for _, name := range []string{old, object} {
+		if err := os.Chtimes(name, past, past); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := d.SweepTemp("", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{old: false, fresh: true, object: true} {
+		if _, err := os.Stat(name); (err == nil) != want {
+			t.Errorf("%s exists: %v, want %v", filepath.Base(name), err == nil, want)
+		}
+	}
+	// Removing an object clears the old files beside it.
+	if err := os.WriteFile(old, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(old, past, past); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Remove(t.Context(), "c/a.db"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); err == nil {
+		t.Error("an old upload file stayed after a remove beside it")
+	}
+}
+
+func TestDirPutLeavesNoObjectWithoutItsMetadata(t *testing.T) {
+	t.Parallel()
+	d := Dir{Root: t.TempDir()}
+	// A file where the metadata's folder belongs makes its write fail.
+	if err := os.MkdirAll(filepath.Join(d.Root, "metadata"), privateDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(d.Root, "metadata", "c"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Put(t.Context(), "c/a.db", strings.NewReader("hello"), nil); err == nil {
+		t.Fatal("the put succeeded without a place for its metadata")
+	}
+	if _, err := d.Stat(t.Context(), "c/a.db"); !errors.Is(err, provisioner.ErrNoObject) {
+		t.Errorf("the object stayed: %v", err)
 	}
 }
 
