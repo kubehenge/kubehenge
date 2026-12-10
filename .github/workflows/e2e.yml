@@ -190,12 +190,27 @@ jobs:
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
+    permissions:
+      actions: read # to read each lane's own verdict
     steps:
       - env:
           SCOPE: ${{ needs.scope.result }}
           BUILD: ${{ needs.build.result }}
           TESTS: ${{ needs.test.result }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           echo "scope: $SCOPE, build: $BUILD, tests: $TESTS"
-          [ "$SCOPE" = success ] && { [ "$BUILD" = success ] || [ "$BUILD" = skipped ]; } &&
-            { [ "$TESTS" = success ] || [ "$TESTS" = skipped ]; }
+          [ "$SCOPE" = success ] && { [ "$BUILD" = success ] || [ "$BUILD" = skipped ]; } || exit 1
+          case "$TESTS" in success | skipped) exit 0 ;; failure) ;; *) exit 1 ;; esac
+          # A try that lost its runner fails the lane's call even when a later try passed, so each
+          # lane's result job (e2e-lane.yml) decides, in the latest attempt of every job.
+          # The API answers a page of 100 jobs with their steps with a 502 now and then.
+          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=50"
+          lane='.jobs[] | select(.name | startswith("e2e (") and contains(") / "))'
+          for try in 1 2 3 4 5; do
+            gh api --paginate "$jobs" --jq "$lane | {name, conclusion}" > lanes.json && break
+            [ "$try" -lt 5 ] || exit 1
+            sleep 15
+          done
+          jq -se 'length > 0 and (group_by(.name | split(" / ")[0]) | all(any(.[];
+            (.name | endswith(" / result")) and .conclusion == "success")))' lanes.json > /dev/null
