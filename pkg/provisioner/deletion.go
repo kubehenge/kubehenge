@@ -403,7 +403,7 @@ func (r *Reconciler) abandon(ctx context.Context, cluster *clusterv1.Cluster, ob
 	if st.Abandoned == nil {
 		st.Abandoned = &metav1.Time{Time: now}
 		ctrl.LoggerFrom(ctx).Info("abandoning the deletion", "grace", AbandonGrace)
-		r.event(cluster, corev1.EventTypeWarning, "AbandoningDeletion",
+		r.event(cluster, "AbandoningDeletion",
 			"abandoning the deletion: what has not finished deleting by %s is left behind", now.Add(AbandonGrace).UTC().Format(time.TimeOnly+" MST"))
 	}
 	// The grace is for what is held outside the management cluster. Without that, it only delays.
@@ -463,15 +463,17 @@ func (r *Reconciler) removeAbandoned(ctx context.Context, cluster *clusterv1.Clu
 	if err != nil {
 		return err
 	}
-	storage, _, err := optionalVariable[string](cluster, "storage")
+	storages, err := clusterStorages(cluster)
 	if err != nil {
 		return err
 	}
 	rctx, cancel := context.WithTimeout(ctx, abandonRemoveTimeout)
 	defer cancel()
-	if err = r.Cloud.Remove(rctx, names, held, storage); err != nil {
+	left, err := r.Cloud.Remove(rctx, names, held, storages, true)
+	if err != nil {
 		return fmt.Errorf("removing the Proxmox VE objects: %w", err)
 	}
+	r.leftBehind(cluster, left)
 	return nil
 }
 
@@ -495,7 +497,7 @@ func (r *Reconciler) releaseAbandoned(ctx context.Context, cluster *clusterv1.Cl
 		left = strings.Join(st.LeftBehind, ", ")
 	}
 	log.Info("abandoned the deletion", "leftBehind", st.LeftBehind)
-	r.event(cluster, corev1.EventTypeWarning, "DeletionAbandoned", "deletion abandoned. Left behind: %s", left)
+	r.event(cluster, "DeletionAbandoned", "deletion abandoned. Left behind: %s", left)
 	if err := r.Client.Patch(ctx, cluster, client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"finalizers":null}}`))); err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("taking the finalizers off the cluster: %w", err)
 	}
@@ -507,7 +509,7 @@ func (r *Reconciler) leave(cluster *clusterv1.Cluster, recorded []string, left s
 	if slices.Contains(recorded, left) {
 		return recorded
 	}
-	r.event(cluster, corev1.EventTypeWarning, "LeftBehind", "left behind by the abandoned deletion: %s", left)
+	r.event(cluster, "LeftBehind", "left behind by the abandoned deletion: %s", left)
 	return append(recorded, left)
 }
 
@@ -560,9 +562,9 @@ func (r *Reconciler) markOkToDelete(ctx context.Context, cluster *clusterv1.Clus
 	return nil
 }
 
-func (r *Reconciler) event(cluster *clusterv1.Cluster, kind, reason, note string, args ...any) {
+func (r *Reconciler) event(cluster *clusterv1.Cluster, reason, note string, args ...any) {
 	if r.Events != nil {
-		r.Events.Eventf(cluster, nil, kind, reason, "AbandonDeletion", note, args...)
+		r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, reason, "AbandonDeletion", note, args...)
 	}
 }
 

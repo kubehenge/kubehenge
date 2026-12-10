@@ -770,7 +770,7 @@ func TestRemoveDeletesVolumesOnEveryNode(t *testing.T) {
 	}
 
 	// The owner's unused disk names local, the cluster's storage variable ceph.
-	if err := p.Remove(context.Background(), n, Credentials{}, "ceph"); err != nil {
+	if _, err := p.Remove(context.Background(), n, Credentials{}, []string{"ceph"}, false); err != nil {
 		t.Fatal(err)
 	}
 	if !f.destroyed {
@@ -798,7 +798,7 @@ func TestRemoveWaitsForAnOfflineNode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = p.Remove(context.Background(), n, Credentials{}, "local")
+	_, err = p.Remove(context.Background(), n, Credentials{}, []string{"local"}, false)
 	if err == nil || !strings.Contains(err.Error(), "node b is offline") || !strings.Contains(err.Error(), "storage local") {
 		t.Fatalf("got %v; want a refusal naming node b and its storage local while it is offline", err)
 	}
@@ -814,14 +814,14 @@ func TestRemoveWaitsForAnOwnerNotListedYet(t *testing.T) {
 	p := &Proxmox{Client: serve(t, f)}
 	held := Credentials{VolumeOwner: 4242, VolumeOwnerNode: "a"}
 
-	if err := p.Remove(context.Background(), webNames, held, "local"); err == nil {
+	if _, err := p.Remove(context.Background(), webNames, held, []string{"local"}, false); err == nil {
 		t.Fatal("removed the cluster before its owner VM's pool was confirmed")
 	}
 	if f.destroyed {
 		t.Fatal("destroyed an owner VM whose pool was not confirmed")
 	}
 	f.unlisted = false
-	if err := p.Remove(context.Background(), webNames, held, "local"); err != nil {
+	if _, err := p.Remove(context.Background(), webNames, held, []string{"local"}, false); err != nil {
 		t.Fatal(err)
 	}
 	if !f.destroyed {
@@ -1151,7 +1151,7 @@ func TestOwnerOfTheSameNameInAnotherPoolIsNeverTaken(t *testing.T) {
 	if found, err := p.isVolumeOwner(context.Background(), webNames, 4242, "a", members); err != nil || found.ours {
 		t.Fatalf("through the pool: ours = %v, %v", found.ours, err)
 	}
-	if err := p.Remove(context.Background(), webNames, held, ""); err != nil {
+	if _, err := p.Remove(context.Background(), webNames, held, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if f.destroyed || len(f.volumes["a/local"]) != 1 || f.writes != 0 {
@@ -1170,7 +1170,7 @@ func TestRemoveLeavesAVMThatTookTheRecordedID(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := p.Remove(context.Background(), n, Credentials{VolumeOwner: 4242, VolumeOwnerNode: "a"}, ""); err != nil {
+	if _, err := p.Remove(context.Background(), n, Credentials{VolumeOwner: 4242, VolumeOwnerNode: "a"}, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if f.destroyed {

@@ -129,41 +129,57 @@ func (p *Proxmox) Ensure(ctx context.Context, n Names, access Access, held Crede
 
 // Remove deletes the cluster's objects. The cluster's own VMs must be gone first: the pool is
 // removed only when empty, and the volume owner and the holder VMs take every volume they own with
-// them. held is what was recorded for the cluster, as far as it still exists. storage is the
-// cluster's storage variable, empty when it has none.
-func (p *Proxmox) Remove(ctx context.Context, n Names, held Credentials, storage string) error {
+// them. held is what was recorded for the cluster, as far as it still exists. storages are the
+// cluster's: its storage variable and those of its extra StorageClasses.
+//
+// A shared storage that is active on no node stops the removal before anything is destroyed, with
+// a *StorageInactiveError, since the volumes there would be unowned once it returns. With force
+// set, and for a storage Proxmox VE no longer has, the removal goes on and the volumes left behind
+// are returned, each named with its owner VM.
+func (p *Proxmox) Remove(ctx context.Context, n Names, held Credentials, storages []string, force bool) ([]string, error) {
 	members, found, err := p.poolMembers(ctx, n.Pool)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	owners, err := p.volumeOwners(ctx, n, held, members)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// Read before the holders go: their configuration names storages that the owner's may not.
-	used, err := p.usedStorages(ctx, n, storage, owners)
+	used, err := p.usedStorages(ctx, n, storages, owners)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	left, err := p.unreachableStorages(ctx, used, owners, force)
+	if err != nil {
+		return nil, err
 	}
 	if err = p.removeVolumeHolders(ctx, n); err != nil {
-		return err
+		return nil, err
 	}
 	for vmid, created := range owners {
 		if err := p.removeVolumeOwner(ctx, vmid, created, used); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	// Deleting the user takes its token and ACLs with it.
 	if err := p.Client.Delete(ctx, "/access/users/"+url.PathEscape(n.User), nil); err != nil && !isMissing(err) {
-		return fmt.Errorf("deleting user %s: %w", n.User, err)
+		return nil, fmt.Errorf("deleting user %s: %w", n.User, err)
 	}
 	if !found {
-		return nil
+		return left, nil
 	}
 	if err := p.Client.Delete(ctx, "/pools?"+url.Values{"poolid": {n.Pool}}.Encode(), nil); err != nil && !isMissing(err) {
-		return fmt.Errorf("deleting pool %s: %w", n.Pool, err)
+		return nil, fmt.Errorf("deleting pool %s: %w", n.Pool, err)
 	}
-	return nil
+	return left, nil
+}
+
+// StorageInactiveError is a removal that waits for a shared storage to be active on some node.
+type StorageInactiveError struct{ Storage string }
+
+func (e *StorageInactiveError) Error() string {
+	return fmt.Sprintf("storage %s is not active on any node, the delete waits for it", e.Storage)
 }
 
 // MoveVolumeOwner migrates a volume owner VM to another node. It is never started and holds no
@@ -188,6 +204,67 @@ func (p *Proxmox) Protect(ctx context.Context, node string, vmid int) error {
 // Unprotect turns the protection flag of a VM off.
 func (p *Proxmox) Unprotect(ctx context.Context, node string, vmid int) error {
 	return p.setProtection(ctx, node, vmid, 0)
+}
+
+// unreachableStorages looks at each used storage that holds volumes of the owner VMs, before
+// anything is destroyed. A shared one that no node has enabled and active is waited for, unless
+// force is set. Both that and one Proxmox VE no longer has are returned as left behind. A node-local
+// storage inactive on a node is skipped by the sweep, as it may be active on the others.
+func (p *Proxmox) unreachableStorages(ctx context.Context, used []string, owners map[int]string, force bool) ([]string, error) { //nolint:revive // force is the caller's choice to go on
+	if len(owners) == 0 || len(used) == 0 {
+		return nil, nil
+	}
+	all, err := storages(ctx, p.Client)
+	if err != nil {
+		return nil, err
+	}
+	var nodes []pveNode
+	if err = p.Client.Get(ctx, "/nodes", &nodes); err != nil {
+		return nil, fmt.Errorf("listing nodes: %w", err)
+	}
+	states := map[string]map[string]nodeStorage{}
+	var left []string
+	for _, name := range used {
+		if i := slices.IndexFunc(all, func(s storageConfig) bool { return s.Storage == name }); i >= 0 {
+			inactive, err := p.sharedInactive(ctx, nodes, &all[i], states)
+			if err != nil {
+				return nil, err
+			}
+			if !inactive {
+				continue
+			}
+			if !force {
+				return nil, &StorageInactiveError{Storage: name}
+			}
+		}
+		for _, vmid := range slices.Sorted(maps.Keys(owners)) {
+			left = append(left, fmt.Sprintf("the volumes of volume owner VM %d on storage %s", vmid, name))
+		}
+	}
+	return left, nil
+}
+
+// sharedInactive reports whether a shared storage is enabled and active on no node that may have it.
+func (p *Proxmox) sharedInactive(ctx context.Context, nodes []pveNode, s *storageConfig, states map[string]map[string]nodeStorage) (bool, error) {
+	if s.Shared == 0 {
+		return false, nil
+	}
+	for _, node := range nodes {
+		if node.Status != nodeOnline || s.Nodes != "" && !slices.Contains(strings.Split(s.Nodes, ","), node.Node) {
+			continue
+		}
+		if _, read := states[node.Node]; !read {
+			list, listErr := p.nodeStorages(ctx, node.Node)
+			if listErr != nil {
+				return false, listErr
+			}
+			states[node.Node] = list
+		}
+		if st := states[node.Node][s.Storage]; bool(st.Active) && bool(st.Enabled) {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // volumeOwners finds the cluster's volume owner VMs, by VMID with the node each was created on.
@@ -397,12 +474,12 @@ func (p *Proxmox) nodeStorages(ctx context.Context, node string) (map[string]nod
 	return byName, nil
 }
 
-// usedStorages are the storages the cluster's volumes can be on: its storage variable and those
+// usedStorages are the storages the cluster's volumes can be on: the given ones and those
 // named by the disks of its volume owner and holder VMs.
-func (p *Proxmox) usedStorages(ctx context.Context, n Names, storage string, owners map[int]string) ([]string, error) {
+func (p *Proxmox) usedStorages(ctx context.Context, n Names, storages []string, owners map[int]string) ([]string, error) {
 	used := map[string]bool{}
-	if storage != "" {
-		used[storage] = true
+	for _, s := range storages {
+		used[s] = true
 	}
 	vms := make([]holderVM, 0, len(owners))
 	for vmid, node := range owners {

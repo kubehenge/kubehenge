@@ -114,7 +114,7 @@ func TestRemoveLiftsProtectionBeforeDestroyingTheOwner(t *testing.T) {
 	f := newFakePVE("a", map[string][]string{"a/local": {"local:4242/vm-4242-pvc-1.raw"}})
 	f.config["protection"] = "1"
 	p := &Proxmox{Client: serve(t, f)}
-	if err := p.Remove(context.Background(), webNames, Credentials{}, "local"); err != nil {
+	if _, err := p.Remove(context.Background(), webNames, Credentials{}, []string{"local"}, false); err != nil {
 		t.Fatal(err)
 	}
 	if f.destroys != 1 || !f.destroyed {
@@ -201,7 +201,7 @@ func TestRemoveIgnoresAnOfflineNodeThatHoldsNothingOfTheCluster(t *testing.T) {
 	}, map[string][]string{"a/local": {"local:4242/vm-4242-pvc-1.raw"}})
 	f.offline["b"] = true
 	p := &Proxmox{Client: serve(t, f)}
-	if err := p.Remove(context.Background(), webNames, Credentials{}, "local"); err != nil {
+	if _, err := p.Remove(context.Background(), webNames, Credentials{}, []string{"local"}, false); err != nil {
 		t.Fatalf("an offline node without the cluster's storage blocked the removal: %v", err)
 	}
 	if !f.destroyed {
@@ -217,7 +217,7 @@ func TestRemoveIgnoresAnUnrelatedStorageThatCannotBeListed(t *testing.T) {
 	}, map[string][]string{"a/local": {"local:4242/vm-4242-pvc-1.raw"}})
 	f.inactive["a/old-pool"], f.inactive["b/old-pool"] = true, true
 	p := &Proxmox{Client: serve(t, f)}
-	if err := p.Remove(context.Background(), webNames, Credentials{}, "local"); err != nil {
+	if _, err := p.Remove(context.Background(), webNames, Credentials{}, []string{"local"}, false); err != nil {
 		t.Fatalf("a disabled storage of another use blocked the removal: %v", err)
 	}
 	for _, r := range f.requests {
@@ -233,7 +233,7 @@ func TestRemoveSkipsTheClustersStorageWhereItIsNotActive(t *testing.T) {
 		map[string][]string{"a/local": {"local:4242/vm-4242-pvc-1.raw"}})
 	f.inactive["b/local"] = true
 	p := &Proxmox{Client: serve(t, f)}
-	if err := p.Remove(context.Background(), webNames, Credentials{}, "local"); err != nil {
+	if _, err := p.Remove(context.Background(), webNames, Credentials{}, []string{"local"}, false); err != nil {
 		t.Fatal(err)
 	}
 	if !f.destroyed || len(f.volumes["a/local"]) != 0 {
@@ -246,7 +246,7 @@ func TestRemoveBlocksOnAnOfflineNodeWithTheClustersLocalStorage(t *testing.T) {
 	f := removalFixture([]map[string]any{{"storage": "local", "content": "images", "shared": 0}}, nil)
 	f.offline["b"] = true
 	p := &Proxmox{Client: serve(t, f)}
-	err := p.Remove(context.Background(), webNames, Credentials{}, "local")
+	_, err := p.Remove(context.Background(), webNames, Credentials{}, []string{"local"}, false)
 	if err == nil || !strings.Contains(err.Error(), "node b is offline and holds storage local") {
 		t.Fatalf("got %v; want the node and the storage named", err)
 	}
@@ -261,7 +261,7 @@ func TestRemoveListsASharedStorageOnce(t *testing.T) {
 		map[string][]string{"*/ceph": {"ceph:vm-4242-pvc-3"}})
 	f.offline["a"] = true
 	p := &Proxmox{Client: serve(t, f)}
-	if err := p.Remove(context.Background(), webNames, Credentials{}, "ceph"); err != nil {
+	if _, err := p.Remove(context.Background(), webNames, Credentials{}, []string{"ceph"}, false); err != nil {
 		t.Fatalf("an offline node blocked a shared storage another node reaches: %v", err)
 	}
 	listed := 0
