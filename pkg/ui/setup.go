@@ -33,6 +33,21 @@ var setupPrivileges = []string{
 	"Datastore.AllocateSpace", "Datastore.AllocateTemplate", "SDN.Audit", "SDN.Use", "Sys.AccessNetwork",
 }
 
+// runPrivileges are what a run needs of its user: the module's, plus those of the optional
+// features it switches on or has to take down.
+func runPrivileges(ha, etcdRestore bool) []string {
+	privileges := slices.Clone(setupPrivileges)
+	for _, optional := range []struct {
+		on        bool
+		privilege string
+	}{{ha, haPrivilege}, {etcdRestore, restorePrivilege}} {
+		if optional.on {
+			privileges = append(privileges, optional.privilege)
+		}
+	}
+	return privileges
+}
+
 type setupView struct {
 	// Appliance tells whether the interface runs in the appliance, which sets up the management
 	// cluster. Otherwise it was given one.
@@ -515,14 +530,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 	// The interface never had the proxy's password, so it comes back empty unless typed anew.
 	req.Settings.KeepsProxySecret(a.SavedSettings())
 	releasing := a.ReleasesHA(&req.Settings)
-	privileges := setupPrivileges
-	if req.Settings.ProxmoxHA || releasing {
-		privileges = append(slices.Clone(privileges), haPrivilege)
-	}
-	if req.Settings.EtcdRestore {
-		privileges = append(slices.Clone(privileges), restorePrivilege)
-	}
-	if !s.require(w, r, u, "/", privileges...) {
+	if !s.require(w, r, u, "/", runPrivileges(req.Settings.ProxmoxHA || releasing, req.Settings.EtcdRestore)...) {
 		return
 	}
 	findings, err := s.setupPreflight(r.Context(), u, &req.Settings)
