@@ -461,7 +461,7 @@ export interface Api {
   abandonDeletion: (cluster: ClusterRef, confirm: string) => Promise<void>;
 
   setupStatus: () => Promise<SetupStatus>;
-  setup: (settings: ManagementSettings, passphrase: string) => Promise<Job>;
+  setup: (settings: ManagementSettings, passphrase: string, stamp?: string) => Promise<Job>;
   setupCheck: (settings: ManagementSettings) => Promise<SetupFindings>;
   siteCARoll: (siteCA: string) => Promise<SiteCARoll>;
   /** timeZoneCheck refuses a time zone name the server's time zone database does not know. */
@@ -689,7 +689,13 @@ export const api: Api = {
     act("POST", `${clusterPath(cluster.namespace, cluster.name)}/abandon-deletion`, { confirm }),
 
   setupStatus: () => request("GET", "/api/setup"),
-  setup: (settings, passphrase) => request("POST", "/api/setup", { settings, passphrase }),
+  setup: async (settings, passphrase, stamp) =>
+    answerOf(
+      await send("POST", "/api/setup", {
+        body: { settings, passphrase },
+        headers: stamp === undefined ? {} : { "X-Kubehenge-Settings": stamp },
+      }),
+    ),
   setupCheck: (settings) => request("POST", "/api/setup/check", { settings }),
   siteCARoll: (siteCA) => request("POST", "/api/setup/site-ca-roll", { siteCA }),
   timeZoneCheck: (timeZone) => request("POST", "/api/setup/time-zone", { timeZone }),

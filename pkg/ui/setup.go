@@ -45,6 +45,8 @@ type setupView struct {
 	Blocked  map[string]block    `json:"blocked,omitempty"`
 	Job      *appliance.JobView  `json:"job,omitempty"`
 	Settings *appliance.Settings `json:"settings,omitempty"`
+	// SettingsStamp names the saved settings, for a save to say which ones it was made from.
+	SettingsStamp string `json:"settingsStamp,omitempty"`
 	// Backup tells whether a Proxmox VE backup job includes the appliance, which holds the only
 	// copy of the management cluster's state. Unset when that is not known.
 	Backup *bool `json:"backup,omitempty"`
@@ -107,6 +109,7 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 	}
 	v.Blocked = s.applianceBlocks(v.Ready)
 	v.Job, v.Settings, v.TimeServers = a.Current(), a.SavedSettings().Redacted(), a.HostTimeServers
+	v.SettingsStamp = a.SettingsStamp()
 	v.Resumes = !v.Ready && a.HasState()
 	v.Passphrase, v.PassphraseRequired = a.PassphraseNeeded(), a.PassphraseRequired()
 	if v.Ready {
@@ -499,6 +502,12 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusAccepted, a.Current())
 }
 
+// settingsHeader carries the stamp of the saved settings a save was made against.
+const settingsHeader = "X-Kubehenge-Settings"
+
+// settingsChanged answers a save made against settings someone has saved over since.
+const settingsChanged = "the management settings changed meanwhile. Reload and try again"
+
 func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 	a := s.Appliance
 	if a == nil {
@@ -523,6 +532,13 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 		privileges = append(slices.Clone(privileges), restorePrivilege)
 	}
 	if !s.require(w, r, u, "/", privileges...) {
+		return
+	}
+	// A save sets the whole of the settings from what its user was shown, so without this the
+	// second of two administrators would undo the first's change unseen. A request without the
+	// header is checked against nothing.
+	if stamp := r.Header.Get(settingsHeader); stamp != "" && stamp != a.SettingsStamp() {
+		writeError(w, http.StatusPreconditionFailed, settingsChanged)
 		return
 	}
 	findings, err := s.setupPreflight(r.Context(), u, &req.Settings)

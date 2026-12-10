@@ -3033,6 +3033,8 @@ function SetupWizard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [form, setForm] = useState<SetupForm>(() => formOf(status.settings));
+  // The stamp of the settings the form was filled from, which stays as the status is read again.
+  const stamp = useRef(status.settingsStamp);
   // The first run goes step by step. The Administration page shows every step at once.
   const stepped = !manage;
   // A first run that failed has its settings saved, so it opens on the review, not on the first step.
@@ -3192,7 +3194,7 @@ function SetupWizard({
     setBusy(true);
     setError(undefined);
     try {
-      await api.setup(settings(effective), form.passphrase);
+      await api.setup(settings(effective), form.passphrase, stamp.current);
       discard.finish();
       setForm((f) => ({ ...f, passphrase: "" }));
       onStarted();

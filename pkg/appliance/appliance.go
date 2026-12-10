@@ -7,7 +7,9 @@ package appliance
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -161,6 +163,17 @@ func (a *Appliance) SavedSettings() *Settings {
 		return nil
 	}
 	return &s
+}
+
+// SettingsStamp names the saved settings, for a save to say which ones it was made from. It is
+// empty before the first apply.
+func (a *Appliance) SettingsStamp() string {
+	raw, err := os.ReadFile(filepath.Join(a.workdir(), "settings.json"))
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:8])
 }
 
 // Current returns the last run of the module, or nil.
