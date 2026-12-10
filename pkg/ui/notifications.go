@@ -389,15 +389,15 @@ func (s *Server) findExpiries(found *notifyFound) {
 	if s.Appliance != nil {
 		if last := s.Appliance.LastApplied(); last != nil && s.runsOutSoon(last.CredentialsExpire) {
 			found.problems = append(found.problems, notify.Notice{
-				Key: notifyCredentialsKey, Severity: notify.Warning, Title: s.expiryTitle("Management cluster's admin credentials", last.CredentialsExpire),
+				Key: notifyCredentialsKey, Severity: notify.Warning, Title: s.expiryTitle("Management cluster's admin credentials expire", "Management cluster's admin credentials expired", last.CredentialsExpire),
 				Text: "Only an apply renews them. Apply the settings in Administration.", Link: link,
 			})
 		}
 	}
 	if served := s.servedCertificate(); served != nil && served.source == certificateInstaller && s.runsOutSoon(served.pair.Leaf.NotAfter) {
 		found.problems = append(found.problems, notify.Notice{
-			Key: notifyInterfaceCertificateKey, Severity: notify.Warning, Title: s.expiryTitle("Interface certificate", served.pair.Leaf.NotAfter),
-			Text: "Renew it with install.sh --upgrade on the node, or give the interface a new certificate.", Link: link,
+			Key: notifyInterfaceCertificateKey, Severity: notify.Warning, Title: s.expiryTitle("Interface certificate expires", "Interface certificate expired", served.pair.Leaf.NotAfter),
+			Text: "Renew it with sh install.sh --certificate in the node's shell, or change it under Administration, Appliance.", Link: link,
 		})
 	}
 }
@@ -408,12 +408,11 @@ func (s *Server) runsOutSoon(at time.Time) bool {
 	return !at.IsZero() && at.Sub(s.now()) < certificateWarningDays*24*time.Hour
 }
 
-func (s *Server) expiryTitle(what string, at time.Time) string {
-	verb := " expire on "
+func (s *Server) expiryTitle(soon, past string, at time.Time) string {
 	if at.Before(s.now()) {
-		verb = " expired on "
+		soon = past
 	}
-	return what + verb + at.UTC().Format(time.DateOnly)
+	return soon + " on " + at.UTC().Format(time.DateOnly)
 }
 
 // findManagement adds the management cluster's problems: not answering, a node not ready, or a

@@ -371,7 +371,7 @@ func TestAnInstallerCertificateIsToldInItsLastMonthAndOthersAreNot(t *testing.T)
 	h.server.findExpiries(&found)
 	st := notifyState{}
 	st.step(h.clock, &found)
-	if got := st.step(h.clock.Add(notifyHold), &found); len(got) != 1 || !strings.Contains(got[0].Text, "install.sh --upgrade") {
+	if got := st.step(h.clock.Add(notifyHold), &found); len(got) != 1 || !strings.Contains(got[0].Text, "install.sh --certificate") {
 		t.Fatalf("told %+v, want the warning", got)
 	}
 	for _, source := range []string{certificateACME, certificateApplianceCA, certificateSelfSigned, certificateUploaded} {
