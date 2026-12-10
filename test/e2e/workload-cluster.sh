@@ -1099,12 +1099,12 @@ echo "none of the cluster's ${known} secrets the test knows is in the bundle"
 
 step "Kubehenge's controller: its health check, and its metrics for those allowed them alone"
 controller_pod=$(kubectl -n kubehenge-system get pods -l app.kubernetes.io/name=kubehenge-controller -o jsonpath='{.items[0].metadata.name}')
-metrics_port=$((20000 + $(od -An -N2 -tu2 /dev/urandom | tr -d ' ') % 10000))
-health_port=$((metrics_port + 1))
 # Its NetworkPolicy keeps every other pod, the API server's proxy among them, from the health port;
 # a port-forward reaches it from the pod's own network, as the kubelet's probes do.
-kubectl -n kubehenge-system port-forward "pod/${controller_pod}" "${health_port}:8081" > "${work}/health-forward.log" 2>&1 &
+kubectl -n kubehenge-system port-forward "pod/${controller_pod}" 0:8081 > "${work}/health-forward.log" 2>&1 &
 health_pid=$!
+await_forward "${work}/health-forward.log" "${health_pid}"
+health_port=${forward_port}
 healthy() {
     answer=$(curl -sS --max-time 10 "http://127.0.0.1:${health_port}/healthz" 2> /dev/null) || return 1
     [ "${answer}" = ok ]
@@ -1113,8 +1113,10 @@ until_true 60 "the controller's /healthz answering ok" healthy
 kill "${health_pid}"
 health_pid=
 kubectl -n kubehenge-system get secret kubehenge-extension-tls -o jsonpath='{.data.ca\.crt}' | base64 -d > "${work}/metrics-ca.crt"
-kubectl -n kubehenge-system port-forward service/kubehenge-controller-metrics "${metrics_port}:8443" > "${work}/metrics-forward.log" 2>&1 &
+kubectl -n kubehenge-system port-forward service/kubehenge-controller-metrics 0:8443 > "${work}/metrics-forward.log" 2>&1 &
 metrics_pid=$!
+await_forward "${work}/metrics-forward.log" "${metrics_pid}"
+metrics_port=${forward_port}
 metrics_host='kubehenge-controller-metrics.kubehenge-system.svc'
 # metrics_status [curl options...]: the HTTP status the metrics endpoint answers with, verified
 # against the controller's CA under the Service's name; its body in ${work}/metrics.
@@ -1464,6 +1466,21 @@ gateway_api_chart_holds() {
             gateway_api_say "the latest revision of ${gateway_api_chart} is not deployed, or does not ship ${gateway_api_object} (revisions: ${gateway_api_revisions:-none read})"
             return 1
         }
+    done
+}
+# gateway_api_chart_job: the chart's install Job and the logs of its pods, which tell why a release
+# that is not deployed failed or why its Job never ran.
+gateway_api_chart_job() {
+    printf '\n%s:\n' "helm-install-${gateway_api_chart}"
+    # shellcheck disable=SC2310 # best effort: what can be read is printed, a failed read too.
+    wl -n kube-system get job "helm-install-${gateway_api_chart}" -o yaml 2>&1 || true
+    for job_pod in $(wl -n kube-system get pods -l "job-name=helm-install-${gateway_api_chart}" -o name 2> /dev/null); do
+        printf '\n%s:\n' "${job_pod}"
+        # shellcheck disable=SC2310 # best effort, as above.
+        wl -n kube-system logs "${job_pod}" 2>&1 || true
+        printf '\n%s, previous:\n' "${job_pod}"
+        # shellcheck disable=SC2310 # a pod that never restarted has no previous log.
+        wl -n kube-system logs "${job_pod}" --previous 2>&1 || true
     done
 }
 gateway_programmed() {
@@ -2011,14 +2028,16 @@ EOF
     copy_vmid=$(kubectl -n "${ns}" get proxmoxmachines -o jsonpath='{.items[0].spec.virtualMachineID}')
     # shellcheck disable=SC2310 # a failed read fails the test with the reason.
     proxy_pod=$(csi_controller_pod) || fail "no CSI plugin controller with the proxy"
-    wl -n kube-system port-forward "pod/${proxy_pod}" 18006:8006 > /dev/null 2>&1 &
+    wl -n kube-system port-forward "pod/${proxy_pod}" 0:8006 > "${work}/proxy-forward.log" 2>&1 &
     forward=$!
-    proxy_answers() { curl -s -o /dev/null "http://127.0.0.1:18006/api2/json/version"; }
+    await_forward "${work}/proxy-forward.log" "${forward}"
+    proxy_port=${forward_port}
+    proxy_answers() { curl -s -o /dev/null "http://127.0.0.1:${proxy_port}/api2/json/version"; }
     until_true 60 "the proxy reached through a port-forward" proxy_answers
     # A node VM's disk is in the cluster's pool, but not one the plugin's volumes are copied from.
     refusal=$(curl -s -w '\n%{http_code}' -H "${token_auth}" -X POST \
         --data-urlencode "target=vm-${owner}-e2e-foreign" \
-        "http://127.0.0.1:18006/api2/json/nodes/${copy_node}/storage/${KUBEHENGE_E2E_STORAGE}/content/vm-${copy_vmid}-disk-0") || true
+        "http://127.0.0.1:${proxy_port}/api2/json/nodes/${copy_node}/storage/${KUBEHENGE_E2E_STORAGE}/content/vm-${copy_vmid}-disk-0") || true
     kill "${forward}" 2> /dev/null || true
     refusal_status=$(printf '%s\n' "${refusal}" | tail -n 1)
     if [ "${refusal_status}" != 403 ] || ! printf '%s\n' "${refusal}" | grep -q "is not one of the cluster's own"; then
@@ -2874,9 +2893,10 @@ EOF
         wl -n monitoring rollout status "${grafana_deployment}" --timeout=10m
         grafana_user=$(wl -n monitoring get secret kube-prometheus-stack-grafana -o jsonpath='{.data.admin-user}' | base64 -d)
         grafana_password=$(wl -n monitoring get secret kube-prometheus-stack-grafana -o jsonpath='{.data.admin-password}' | base64 -d)
-        grafana_port=$((20000 + $(od -An -N2 -tu2 /dev/urandom | tr -d ' ') % 10000))
-        KUBECONFIG="${work}/workload" kubectl -n monitoring port-forward "${grafana_deployment}" "${grafana_port}:3000" > "${work}/grafana-forward.log" 2>&1 &
+        KUBECONFIG="${work}/workload" kubectl -n monitoring port-forward "${grafana_deployment}" 0:3000 > "${work}/grafana-forward.log" 2>&1 &
         grafana_pid=$!
+        await_forward "${work}/grafana-forward.log" "${grafana_pid}"
+        grafana_port=${forward_port}
         # grafana <path> [curl options...]: Grafana's API, as its admin.
         grafana() {
             grafana_path=$1
@@ -4399,7 +4419,11 @@ if [ "${replaces_machines}" = true ]; then
     # The distribution's own Gateway API chart takes over what its Traefik CRD chart shipped before
     # and brings its own policy, without Kubehenge applying anything beside it.
     if [ -n "${gateway_api_chart}" ]; then
-        until_true 300 "${gateway_api_chart} holds the Gateway API after the upgrade" gateway_api_chart_holds
+        # shellcheck disable=SC2310 # until_true exits its subshell on a timeout, so the Job is dumped first.
+        (until_true 300 "${gateway_api_chart} holds the Gateway API after the upgrade" gateway_api_chart_holds) || {
+            gateway_api_chart_job >&2
+            exit 1
+        }
     fi
     until_true 300 "the Gateway API's objects after the upgrade, each held once" gateway_api_held
     until_true 300 "Traefik's Gateway is programmed after the upgrade" gateway_programmed

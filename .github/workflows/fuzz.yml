@@ -2,14 +2,25 @@
 name: fuzz
 
 # The appliance's updater unpacks the archives it downloads and reads the release indexes and
-# versions it is sent, so the Go fuzz tests run for real here: every target for a few minutes on
-# each pull request, and for half an hour each week on main. `make unit` runs only their seeds. Go
-# keeps the inputs that reach new code in its cache, which is kept between runs, so each run starts
-# where the last left off; an input that fails is attached to the run, to be added to the
+# versions it is sent, so the Go fuzz tests run for real here: every target for a few
+# minutes on each pull request that changes Go code, and for half an hour each week on main.
+# `make unit` runs only their seeds. Go keeps the inputs
+# that reach new code in its cache, which is kept between runs, so each run starts where the last
+# left off; an input that fails is attached to the run, to be added to the
 # package's testdata/fuzz, where it stays a seed.
 on:
-  # Every pull request, whatever it targets, so that one stacked on another is checked too.
+  # Every pull request that changes Go code, whatever it targets, so that one stacked on another is
+  # checked too, once it is ready for review.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '**.go'
+      - go.mod
+      - go.sum
+      - '**/testdata/fuzz/**'
+      - scripts/tools.sh
+      - scripts/fetch.sh
+      - .github/workflows/fuzz.yml
   schedule:
     - cron: '41 3 * * 6'
   workflow_dispatch:
@@ -29,6 +40,7 @@ jobs:
   # Every fuzz test in the repository, so that a new one is fuzzed without a line here.
   targets:
     name: targets
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
