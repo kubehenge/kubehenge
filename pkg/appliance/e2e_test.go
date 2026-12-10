@@ -96,6 +96,7 @@ func TestInterfaceKubeconfigEndToEnd(t *testing.T) {
 		{"get", "controlplane.cluster.x-k8s.io", "rke2controlplanes", "clusters", true, ""},
 		{"get", "controlplane.cluster.x-k8s.io", "kthreescontrolplanes", "clusters", true, ""},
 		{"list", "addons.cluster.x-k8s.io", "helmreleaseproxies", "", true, ""},
+		{"get", "addons.cluster.x-k8s.io", "clusterresourcesets", "clusters", true, ""},
 		{"list", "", "events", "clusters", true, ""},
 		{"update", "cluster.x-k8s.io", "machinedeployments", "clusters", false, ""},
 		{"update", "controlplane.cluster.x-k8s.io", "kubeadmcontrolplanes", "clusters", false, ""},

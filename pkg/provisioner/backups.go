@@ -710,7 +710,11 @@ func (r *Reconciler) removeBackups(ctx context.Context, cluster *clusterv1.Clust
 	if err = r.removeProxies(ctx, cluster, veleroProxy(cluster)); err != nil {
 		return false, err
 	}
-	if there, perr := r.anyProxy(ctx, cluster, veleroProxy(cluster)); perr != nil || there {
+	there, perr := r.anyProxy(ctx, cluster, veleroProxy(cluster))
+	if there {
+		ctrl.LoggerFrom(ctx).Info("waiting for the Velero release to be uninstalled")
+	}
+	if perr != nil || there {
 		return there, perr
 	}
 	workload, found, err := r.Remotes.get(ctx, cluster)
@@ -723,6 +727,7 @@ func (r *Reconciler) removeBackups(ctx context.Context, cluster *clusterv1.Clust
 		return false, err
 	}
 	if !gone {
+		ctrl.LoggerFrom(ctx).Info("waiting for Velero's resources and namespace to go from the cluster")
 		return true, nil
 	}
 	patch := client.MergeFrom(keys.DeepCopy())
