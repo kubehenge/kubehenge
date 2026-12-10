@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"fmt"
+	"regexp"
+	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -38,6 +41,7 @@ func watchAttention(c *clusterv1.Cluster, a *attention) {
 		a.add(severity, sectionClusterAPI, what, cond.Message, cond.LastTransitionTime.Time)
 	}
 	templateAttention(c, a)
+	talosFailedAttention(c, a)
 	addonWaitAttention(c, a)
 	if cond := trueCondition(c, provisioner.NodeCustomisationCondition); cond != nil {
 		a.add(severityWarning, sectionClusterAPI, "Node customisation misses a reference", cond.Message, cond.LastTransitionTime.Time)
@@ -194,4 +198,24 @@ func trueCondition(c *clusterv1.Cluster, kind string) *metav1.Condition {
 		return nil
 	}
 	return cond
+}
+
+// talosFailedFormat reads the annotation of a failed Talos node upgrade: "<node> to <release> at
+// <time>: <why>".
+var talosFailedFormat = regexp.MustCompile(`(?s)^(\S+) to (\S+) at (\S+): (.*)$`)
+
+// talosFailedAttention adds a failed Talos node upgrade, which holds the cluster's other nodes.
+func talosFailedAttention(c *clusterv1.Cluster, a *attention) {
+	text, failed := c.Annotations[provisioner.TalosUpgradeFailedAnnotation]
+	if !failed {
+		return
+	}
+	var since time.Time
+	message := text
+	if g := talosFailedFormat.FindStringSubmatch(text); g != nil {
+		since, _ = time.Parse(time.RFC3339, g[3])
+		message = fmt.Sprintf("Node %s did not take Talos %s: %s.", g[1], g[2], strings.TrimSuffix(g[4], "."))
+	}
+	a.add(severityWarning, sectionNodes, "Talos upgrade failed",
+		message+" No node upgrades until Try again on the cluster's Summary, or until kubectl removes the annotation "+provisioner.TalosUpgradeFailedAnnotation+".", since)
 }

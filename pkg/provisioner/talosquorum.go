@@ -3,15 +3,18 @@ package provisioner
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// TalosUpgradeWaitingAnnotation on a Cluster says why the upgrade of a control-plane node waits: the
-// node's reboot would cost etcd its quorum. It is gone once the node goes on.
+// TalosUpgradeWaitingAnnotation on a Cluster says why the upgrade waits: a control-plane node's
+// reboot would cost etcd its quorum, "node <name> waits since <time>: <why>", or a machine is not
+// up or is going. It is gone once the upgrade goes on.
 const TalosUpgradeWaitingAnnotation = "kubehenge.dev/talos-upgrade-waiting"
 
 // talosQuorumTimeout bounds the reads of one control-plane node's etcd.
@@ -126,12 +129,20 @@ func (u *TalosUpgrader) stillHoldsQuorum(ctx context.Context, c *clusterv1.Clust
 	if m == nil {
 		return false, nil
 	}
-	return u.holdForQuorum(ctx, c, machines, m)
+	// The install took long enough for the wait's start to have changed since c was read.
+	fresh := &clusterv1.Cluster{}
+	if err := u.Client.Get(ctx, client.ObjectKeyFromObject(c), fresh); err != nil {
+		return true, fmt.Errorf("reading cluster %s/%s: %w", c.Namespace, c.Name, err)
+	}
+	return u.holdForQuorum(ctx, fresh, machines, m, &s.talosProgress)
 }
 
+var quorumNote = regexp.MustCompile(`^node (\S+) waits since (\S+): `)
+
 // holdForQuorum tells whether a control-plane node's upgrade must wait for etcd, and says why on the
-// cluster, with an event naming the member, while it does. The note goes once the node goes on.
-func (u *TalosUpgrader) holdForQuorum(ctx context.Context, c *clusterv1.Cluster, machines []clusterv1.Machine, m *clusterv1.Machine) (bool, error) {
+// cluster, with an event naming the member, while it does. The note goes once the node goes on, and
+// the upgrade fails when the wait has lasted talosQuorumWait, counted from the time in the note.
+func (u *TalosUpgrader) holdForQuorum(ctx context.Context, c *clusterv1.Cluster, machines []clusterv1.Machine, m *clusterv1.Machine, p *talosProgress) (bool, error) {
 	reason, err := u.quorumBlock(ctx, c, machines, m)
 	if err != nil {
 		return true, err
@@ -143,7 +154,16 @@ func (u *TalosUpgrader) holdForQuorum(ctx context.Context, c *clusterv1.Cluster,
 		}
 		return false, nil
 	}
-	note := fmt.Sprintf("node %s waits: %s", m.Name, reason)
+	since := u.Now()
+	if g := quorumNote.FindStringSubmatch(waiting); len(g) == 3 && g[1] == m.Name {
+		if t, err := time.Parse(time.RFC3339, g[2]); err == nil {
+			since = t
+		}
+	}
+	if !u.Now().Before(since.Add(talosQuorumWait)) {
+		return true, u.fail(ctx, c, p, fmt.Errorf("etcd did not let the node reboot within %s: %s", talosQuorumWait, reason))
+	}
+	note := fmt.Sprintf("node %s waits since %s: %s", m.Name, since.UTC().Format(time.RFC3339), reason)
 	if note != waiting {
 		u.eventf(c, corev1.EventTypeWarning, "TalosUpgradeWaiting", "the upgrade of node %s waits for etcd: %s", m.Name, reason)
 		if err := u.annotate(ctx, c, map[string]any{TalosUpgradeWaitingAnnotation: note}); err != nil {
