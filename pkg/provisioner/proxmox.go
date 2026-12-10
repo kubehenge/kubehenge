@@ -213,6 +213,16 @@ func (p *Proxmox) volumeOwners(ctx context.Context, n Names, held Credentials, m
 	return owners, nil
 }
 
+// goneOwnerNode turns a failed call to the owner VM's node into an error that names the fix when
+// the cluster no longer lists that node. It reads the cluster's nodes only after a failure.
+func (p *Proxmox) goneOwnerNode(ctx context.Context, node string, vmid int, cause error) error {
+	removed, err := removedNodes(ctx, p.Client, map[int64]pveGuest{int64(vmid): {Node: node}})
+	if err != nil || !removed[node] {
+		return cause
+	}
+	return fmt.Errorf("volume owner VM %d is on node %s, which was removed from the Proxmox VE cluster. Move its configuration to a live node: mv /etc/pve/nodes/%s/qemu-server/%d.conf /etc/pve/nodes/<node>/qemu-server/: %w", vmid, node, node, vmid, cause)
+}
+
 // removeVolumeOwner destroys a volume owner VM with every volume it owns.
 func (p *Proxmox) removeVolumeOwner(ctx context.Context, vmid int, created string, used []string) error {
 	// Protection also blocks deleting the unused disks that removing the local volumes goes through.
@@ -221,7 +231,7 @@ func (p *Proxmox) removeVolumeOwner(ctx context.Context, vmid int, created strin
 		return err
 	}
 	if err = p.Unprotect(ctx, node, vmid); err != nil {
-		return err
+		return p.goneOwnerNode(ctx, node, vmid, err)
 	}
 	if err = p.removeLocalVolumes(ctx, vmid, created, used); err != nil {
 		return err
@@ -232,7 +242,7 @@ func (p *Proxmox) removeVolumeOwner(ctx context.Context, vmid int, created strin
 	var upid string
 	params := url.Values{"destroy-unreferenced-disks": {"1"}, "purge": {"1"}}
 	if err := p.Client.Delete(ctx, fmt.Sprintf("/nodes/%s/qemu/%d?%s", node, vmid, params.Encode()), &upid); err != nil {
-		return fmt.Errorf("deleting volume owner VM %d: %w", vmid, err)
+		return p.goneOwnerNode(ctx, node, vmid, fmt.Errorf("deleting volume owner VM %d: %w", vmid, err))
 	}
 	if err := p.waitTask(ctx, node, upid, deleteTaskTimeout); err != nil {
 		return fmt.Errorf("deleting volume owner VM %d: %w", vmid, err)
@@ -393,6 +403,9 @@ func (p *Proxmox) usedStorages(ctx context.Context, n Names, storage string, own
 		err = p.Client.Get(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(vm.node), vm.vmid), &config)
 		if isMissing(err) {
 			continue
+		}
+		if _, owner := owners[vm.vmid]; owner && err != nil {
+			return nil, p.goneOwnerNode(ctx, vm.node, vm.vmid, fmt.Errorf("reading VM %d: %w", vm.vmid, err))
 		}
 		if err != nil {
 			return nil, fmt.Errorf("reading VM %d: %w", vm.vmid, err)
@@ -832,7 +845,7 @@ func (p *Proxmox) isVolumeOwner(ctx context.Context, n Names, vmid int, created 
 		case isMissing(err) || proxmox.IsNotAuthorized(err):
 			return found, nil
 		case err != nil:
-			return found, fmt.Errorf("reading volume owner VM %d: %w", vmid, err)
+			return found, p.goneOwnerNode(ctx, m.Node, vmid, fmt.Errorf("reading volume owner VM %d: %w", vmid, err))
 		}
 		found.ours = found.config.Name == n.VolumeOwner
 		return found, nil
@@ -850,7 +863,7 @@ func (p *Proxmox) isVolumeOwner(ctx context.Context, n Names, vmid int, created 
 	case isMissing(err) || proxmox.IsNotAuthorized(err):
 		return found, nil
 	case err != nil:
-		return found, fmt.Errorf("reading volume owner VM %d: %w", vmid, err)
+		return found, p.goneOwnerNode(ctx, found.node, vmid, fmt.Errorf("reading volume owner VM %d: %w", vmid, err))
 	case found.config.Name != n.VolumeOwner:
 		return found, nil
 	case !listed:

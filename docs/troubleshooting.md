@@ -1102,6 +1102,7 @@ kubectl -n <namespace> get cluster <name> -o jsonpath='{.metadata.annotations.ku
 | ProxmoxMachine … "protection flag set" | The VM has Proxmox VE's protection flag, which stops anyone destroying it. Kubehenge never clears an administrator's lock. Run `qm set <vmid> --protection 0` on the node. The deletion carries on within seconds. |
 | ProxmoxMachine … "named …, not …" | A VM of another name holds the machine's VM ID and nothing proves it is not the machine's own. Rename it to the name given, or remove the ProxmoxMachine's finalizer if the machine's VM is gone. |
 | Cluster … removing the Proxmox VE objects, with an offline node | An offline node carries a storage the cluster used. The reason names the node and the storage. Its volumes are deleted once the node is online. Nodes and storages the cluster never used do not block. |
+| Cluster … removing the Proxmox VE objects, "removed from the Proxmox VE cluster" | The volume owner VM was on a node taken out with `pvecm delnode`. Run the `mv` command the reason gives on a live node, which moves the VM's configuration there. That needs its disks on shared storage. Otherwise abandon the deletion. |
 | Cluster … removing the Proxmox VE objects, other reasons | Proxmox VE refuses to delete the pool, user or volume owner VM. The reason is Proxmox VE's. |
 
 The `DeletionStalled` message ends with what abandoning leaves behind. For an offline node that is the volume owner VM with its volumes, the pool and the user.

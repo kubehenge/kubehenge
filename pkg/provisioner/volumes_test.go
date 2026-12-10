@@ -127,6 +127,11 @@ type fakePVE struct {
 	protections []string
 	// vmidQuery is the vmid of the request being answered.
 	vmidQuery string
+	// members, when set, is the cluster's own node list. broken is a node whose VM paths answer
+	// with brokenCode.
+	members    []string
+	broken     string
+	brokenCode int
 }
 
 func newFakePVE(at string, volumes map[string][]string) *fakePVE {
@@ -145,6 +150,7 @@ func (f *fakePVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.requests = append(f.requests, r.Method+" "+strings.TrimPrefix(r.URL.Path, "/api2/json"))
 	f.vmidQuery = r.URL.Query().Get("vmid")
 	switch {
+	case f.clusterNodes(a, r, path):
 	case f.creation(a, r, path, body):
 	case r.URL.Path == "/api2/json/cluster/resources":
 		f.resources(a)
@@ -279,6 +285,24 @@ func (f *fakePVE) user(a answer, method string, body map[string]any) {
 	default:
 		a.reply(nil)
 	}
+}
+
+// clusterNodes answers the cluster's node list and a broken node's VM paths, where set. It reports
+// whether it answered.
+func (f *fakePVE) clusterNodes(a answer, r *http.Request, path []string) bool {
+	switch {
+	case r.URL.Path == "/api2/json/cluster/config/nodes" && f.members != nil:
+		nodes := make([]map[string]any, 0, len(f.members))
+		for _, m := range f.members {
+			nodes = append(nodes, map[string]any{"node": m})
+		}
+		a.reply(nodes)
+	case f.broken != "" && len(path) >= 3 && path[0] == "nodes" && path[1] == f.broken && path[2] == "qemu":
+		a.failWith(f.brokenCode, "connection failed")
+	default:
+		return false
+	}
+	return true
 }
 
 func (f *fakePVE) resources(a answer) {
@@ -1151,5 +1175,57 @@ func TestRemoveLeavesAVMThatTookTheRecordedID(t *testing.T) {
 	}
 	if f.destroyed {
 		t.Error("destroyed a VM that is not the cluster's volume owner")
+	}
+}
+
+func TestOwnerOnARemovedNodeNamesTheFix(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	held := Credentials{VolumeOwner: 4242, VolumeOwnerNode: "pve3"}
+	for _, code := range []int{http.StatusInternalServerError, 595} {
+		for name, run := range map[string]func(*Proxmox) error{
+			"ensure": func(p *Proxmox) error {
+				members, _, err := p.poolMembers(ctx, webNames.Pool)
+				if err != nil {
+					return err
+				}
+				_, err = p.ensureVolumeOwner(ctx, webNames, held, members, func(Credentials) error { return nil })
+				return err
+			},
+			"remove": func(p *Proxmox) error { return p.Remove(ctx, webNames, held, "local") },
+		} {
+			f := newFakePVE("pve3", nil)
+			f.members, f.broken, f.brokenCode = []string{"a", "b"}, "pve3", code
+			err := run(&Proxmox{Client: serve(t, f)})
+			want := "volume owner VM 4242 is on node pve3, which was removed from the Proxmox VE cluster. Move its configuration to a live node: mv /etc/pve/nodes/pve3/qemu-server/4242.conf /etc/pve/nodes/<node>/qemu-server/"
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s with %d: got %v, want the removed node's fix", name, code, err)
+			}
+			for _, r := range f.requests {
+				if strings.HasPrefix(r, "DELETE ") || strings.HasPrefix(r, "POST /nodes/") {
+					t.Errorf("%s with %d: made the call %s", name, code, r)
+				}
+			}
+		}
+	}
+}
+
+func TestOwnerOnALiveNodeKeepsThePlainError(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newFakePVE("a", nil)
+	f.members, f.broken, f.brokenCode = []string{"a", "b"}, "a", http.StatusInternalServerError
+	p := &Proxmox{Client: serve(t, f)}
+	held := Credentials{VolumeOwner: 4242, VolumeOwnerNode: "a"}
+	members, _, err := p.poolMembers(ctx, webNames.Pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = p.ensureVolumeOwner(ctx, webNames, held, members, func(Credentials) error { return nil })
+	if err == nil || !strings.Contains(err.Error(), "reading volume owner VM 4242") || strings.Contains(err.Error(), "removed from") {
+		t.Errorf("got %v, want the plain read error", err)
+	}
+	if err = p.Remove(ctx, webNames, held, "local"); err == nil || strings.Contains(err.Error(), "removed from") {
+		t.Errorf("got %v, want a plain error", err)
 	}
 }
