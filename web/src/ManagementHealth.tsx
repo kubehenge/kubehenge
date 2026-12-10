@@ -68,6 +68,9 @@ function proxmoxProblems(h: ManagementHealth, clusters: readonly Cluster[] | und
       remedy: "Check that Proxmox VE answers and that the API token is valid.",
     });
   }
+  if (p?.noQuorum === true) {
+    found.push({ key: "quorum", severity: "warning", title: "Proxmox VE has no quorum. Changes wait" });
+  }
   for (const n of p?.unreachable ?? []) {
     found.push(unreachableProblem(n.node, n.reason, clusters));
   }

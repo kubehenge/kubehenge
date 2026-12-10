@@ -196,6 +196,8 @@ func holdOf(vm clusterVM, storage string, look *vmLook) *machineHold {
 		return nil
 	}
 	switch status, listed := look.nodes[g.Node]; {
+	case listed && status != nodeStatusOnline && look.noQuorum:
+		return &machineHold{HeldNodeOffline, "Proxmox VE has no quorum on the node Kubehenge talks to"}
 	case listed && status != nodeStatusOnline:
 		return &machineHold{HeldNodeOffline, fmt.Sprintf("Proxmox VE node %s is offline", g.Node)}
 	case look.maintenance[g.Node]:
@@ -241,9 +243,12 @@ func storageUnavailableCondition(storage string, vms []clusterVM, look *vmLook, 
 }
 
 // holdMachines places, keeps and lifts the hold on each of the cluster's machines, and says which
-// are held. A hold lifts when its cause has gone and the machine's node is Ready, or at HoldCeiling.
+// are held. A hold lifts when its cause has gone and the machine's node is Ready, or at HoldCeiling, which waits while the cluster has no quorum.
 func (w *VMWatch) holdMachines(ctx context.Context, vms []clusterVM, storage string, look *vmLook, ceiling time.Duration) (*metav1.Condition, error) {
 	now := w.now()
+	if look.noQuorum {
+		ceiling = 0 // without quorum the hosts' state is unknown, so every hold waits for it
+	}
 	var held []string
 	found := map[string]bool{}
 	var errs []error

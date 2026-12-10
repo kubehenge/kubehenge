@@ -177,6 +177,8 @@ type vmLook struct {
 	maintenance map[string]bool
 	// gone is the nodes that have left the cluster for good, which no wait can bring back.
 	gone map[string]bool
+	// noQuorum is set while the node Kubehenge talks to has lost quorum. It is read on every look.
+	noQuorum bool
 }
 
 // NeedLeaderElection implements manager.LeaderElectionRunnable.
@@ -221,6 +223,7 @@ func (w *VMWatch) read(ctx context.Context) (*vmLook, error) {
 			look.guests[g.VMID] = g
 		}
 	}
+	look.noQuorum = noQuorum(ctx, w.Proxmox)
 	look.maintenance, look.gone = hostFactsOf(ctx, w.Proxmox, look.guests, &w.haErr)
 	w.settle(look)
 	w.forgetGone(look)
