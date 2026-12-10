@@ -81,12 +81,18 @@ const notifyEtcdBackupsKey = "management/etcd-backups"
 // notifyCertificateKey is the problem that the interface gave up getting its certificate from ACME.
 const notifyCertificateKey = "management/certificate"
 
-// notifyCredentialsKey is the problem that the management cluster's admin credentials run out.
-const notifyCredentialsKey = "management/credentials"
+// notifyCredentialsKey and notifyInterfaceCertificateKey are the problems that the management
+// cluster's admin credentials, or the certificate the installer made for the interface, run out
+// soon. Nothing renews either by itself. The etcd backup talosconfig is made again on every
+// apply, after the admin credentials, so it never runs out before them and needs no notice.
+const (
+	notifyCredentialsKey          = "management/credentials-expire"
+	notifyInterfaceCertificateKey = "management/interface-certificate-expires"
+)
 
-// notifyCredentialsDays is how long before they run out the credentials are told, the same as
-// certificateWarningDays in web/src/certificate-expiry.ts.
-const notifyCredentialsDays = 30
+// certificateWarningDays is how many days ahead the interface warns of a certificate or
+// credentials running out. It matches certificateWarningDays in web/src/certificate-expiry.ts.
+const certificateWarningDays = 30
 
 // notifyExportKey is the problem that the appliance's state was not exported since its backup
 // settings last changed.
@@ -181,8 +187,8 @@ func (s *Server) notifyOnce(ctx context.Context) {
 	}
 	s.findManagement(ctx, kube, namespaces, &found)
 	s.findBackupGaps(&found)
+	s.findExpiries(&found)
 	s.findCertificate(&found)
-	s.findCredentials(&found)
 	if kube != nil && namespaces != nil {
 		s.findClusters(ctx, kube, namespaces, &found)
 	}
@@ -216,7 +222,7 @@ func repeatEvery(key string) time.Duration {
 	switch {
 	case strings.HasSuffix(key, "/"+outOfSupportWhat):
 		return notifyOutOfSupportEvery
-	case key == notifyEtcdBackupsKey || key == notifyExportKey:
+	case key == notifyEtcdBackupsKey || key == notifyExportKey || key == notifyCredentialsKey || key == notifyInterfaceCertificateKey:
 		return notifyRepeatEvery
 	}
 	return time.Duration(math.MaxInt64)
@@ -396,29 +402,38 @@ func (s *Server) findBackupGaps(found *notifyFound) {
 	}
 }
 
-// findCredentials adds the problem that the management cluster's admin kubeconfig and
-// talosconfig run out within notifyCredentialsDays, or have. An apply renews them.
-func (s *Server) findCredentials(found *notifyFound) {
-	if s.Appliance == nil {
-		return
+// findExpiries adds the problems of what only an administrator renews and the banner warns of: the
+// management cluster's admin credentials, and a certificate the installer made. ACME and the
+// appliance's own CA renew their certificates themselves.
+func (s *Server) findExpiries(found *notifyFound) {
+	link := s.notifyLink("/administration")
+	if s.Appliance != nil {
+		if last := s.Appliance.LastApplied(); last != nil && s.runsOutSoon(last.CredentialsExpire) {
+			found.problems = append(found.problems, notify.Notice{
+				Key: notifyCredentialsKey, Severity: notify.Warning, Title: s.expiryTitle("Management cluster's admin credentials expire", "Management cluster's admin credentials expired", last.CredentialsExpire),
+				Text: "Only an apply renews them. Apply the settings in Administration.", Link: link,
+			})
+		}
 	}
-	last := s.Appliance.LastApplied()
-	if last == nil || last.CredentialsExpire.IsZero() {
-		return
+	if served := s.servedCertificate(); served != nil && served.source == certificateInstaller && s.runsOutSoon(served.pair.Leaf.NotAfter) {
+		found.problems = append(found.problems, notify.Notice{
+			Key: notifyInterfaceCertificateKey, Severity: notify.Warning, Title: s.expiryTitle("Interface certificate expires", "Interface certificate expired", served.pair.Leaf.NotAfter),
+			Text: "Renew it with sh install.sh --certificate in the node's shell, or change it under Administration, Appliance.", Link: link,
+		})
 	}
-	now := s.now()
-	if last.CredentialsExpire.Sub(now) >= notifyCredentialsDays*24*time.Hour {
-		return
+}
+
+// runsOutSoon tells whether an instant is less than certificateWarningDays away, or has passed.
+// The zero time, which is not known, does not.
+func (s *Server) runsOutSoon(at time.Time) bool {
+	return !at.IsZero() && at.Sub(s.now()) < certificateWarningDays*24*time.Hour
+}
+
+func (s *Server) expiryTitle(soon, past string, at time.Time) string {
+	if at.Before(s.now()) {
+		soon = past
 	}
-	severity, title := notify.Warning, "Management cluster's credentials run out on "+last.CredentialsExpire.UTC().Format(time.DateOnly)
-	if !last.CredentialsExpire.After(now) {
-		severity, title = notify.Error, "Management cluster's credentials ran out on "+last.CredentialsExpire.UTC().Format(time.DateOnly)
-	}
-	found.problems = append(found.problems, notify.Notice{
-		Key: notifyCredentialsKey, Severity: severity, Title: title,
-		Text: "The appliance cannot reach its management cluster without them. Apply the management cluster again in Administration, which renews them.",
-		Link: s.notifyLink("/administration"),
-	})
+	return soon + " on " + at.UTC().Format(time.DateOnly)
 }
 
 // findManagement adds the management cluster's problems: not answering, a node not ready, or a

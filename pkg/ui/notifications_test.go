@@ -342,3 +342,99 @@ func TestManyNoticesGoAsOneWithTheWorstFirst(t *testing.T) {
 		t.Fatalf("told %+v, want one notice, the error first", got)
 	}
 }
+
+func expiryAppliance(t *testing.T, h *harness, expires time.Time) {
+	t.Helper()
+	if h.server.Appliance == nil {
+		h.server.Appliance = &appliance.Appliance{Dir: t.TempDir()}
+	}
+	dir := filepath.Join(h.server.Appliance.Dir, "management")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(appliance.Applied{CredentialsExpire: expires})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "applied.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func expiryKeys(h *harness) []string {
+	var found notifyFound
+	h.server.findExpiries(&found)
+	keys := make([]string, 0, len(found.problems))
+	for i := range found.problems {
+		keys = append(keys, found.problems[i].Key)
+	}
+	return keys
+}
+
+func TestAdminCredentialsAreToldInTheirLastMonthRepeatedWeeklyAndResolvedOnRenewal(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	day := 24 * time.Hour
+	expiryAppliance(t, h, h.clock.Add(31*day))
+	if got := expiryKeys(h); len(got) != 0 {
+		t.Fatalf("31 days ahead told %v", got)
+	}
+	expiryAppliance(t, h, h.clock.Add(29*day))
+	if got := expiryKeys(h); len(got) != 1 || got[0] != notifyCredentialsKey {
+		t.Fatalf("29 days ahead told %v", got)
+	}
+	var found notifyFound
+	h.server.findExpiries(&found)
+	st := notifyState{}
+	st.step(h.clock, &found)
+	if got := st.step(h.clock.Add(notifyHold), &found); len(got) != 1 || got[0].Severity != notify.Warning || !strings.Contains(got[0].Text, "apply") {
+		t.Fatalf("told %+v, want the warning", got)
+	}
+	if got := st.step(h.clock.Add(notifyHold+6*day), &found); len(got) != 0 {
+		t.Fatalf("told %v inside the week", titles(got))
+	}
+	if got := st.step(h.clock.Add(notifyHold+7*day), &found); len(got) != 1 {
+		t.Fatalf("told %v after the week, want it again", titles(got))
+	}
+	expiryAppliance(t, h, h.clock.Add(365*day))
+	found = notifyFound{read: map[string]bool{"": true}}
+	h.server.findExpiries(&found)
+	got := st.step(h.clock.Add(notifyHold+8*day), &found)
+	if len(got) != 1 || got[0].Severity != notify.Resolved {
+		t.Fatalf("told %+v after the apply, want it resolved", got)
+	}
+}
+
+func TestAnInstallerCertificateIsToldInItsLastMonthAndOthersAreNot(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	day := 24 * time.Hour
+	h.serveCertificate(h.clock.Add(31*day), []string{certificateHost}, certificateAddress.String())
+	if got := expiryKeys(h); len(got) != 0 {
+		t.Fatalf("31 days ahead told %v", got)
+	}
+	c := h.serveCertificate(h.clock.Add(10*day), []string{certificateHost}, certificateAddress.String())
+	if got := expiryKeys(h); len(got) != 1 || got[0] != notifyInterfaceCertificateKey {
+		t.Fatalf("10 days ahead told %v", got)
+	}
+	var found notifyFound
+	h.server.findExpiries(&found)
+	st := notifyState{}
+	st.step(h.clock, &found)
+	if got := st.step(h.clock.Add(notifyHold), &found); len(got) != 1 || !strings.Contains(got[0].Text, "install.sh --certificate") {
+		t.Fatalf("told %+v, want the warning", got)
+	}
+	for _, source := range []string{certificateACME, certificateApplianceCA, certificateSelfSigned, certificateUploaded} {
+		c.live.Store(&servedCertificate{pair: c.served().pair, source: source})
+		if got := expiryKeys(h); len(got) != 0 {
+			t.Errorf("a %s certificate told %v", source, got)
+		}
+	}
+	h.serveCertificate(h.clock.Add(800*day), []string{certificateHost}, certificateAddress.String())
+	found = notifyFound{read: map[string]bool{"": true}}
+	h.server.findExpiries(&found)
+	got := st.step(h.clock.Add(2*notifyHold), &found)
+	if len(got) != 1 || got[0].Severity != notify.Resolved {
+		t.Fatalf("told %+v after renewal, want it resolved", got)
+	}
+}
