@@ -27,6 +27,8 @@ type Node struct {
 	// MemoryKnown tells whether it reported any. Without it the node is judged by its CPU alone.
 	FreeMiB     int64
 	MemoryKnown bool
+	// TotalBytes is the node's memory, 0 where it reported none.
+	TotalBytes int64
 	// Maintenance is set while the HA manager has the node in maintenance mode: it is being emptied.
 	Maintenance bool
 	// InactiveStorages are the storages that are defined for the node and not available on it.
@@ -190,6 +192,7 @@ func (p *Proxmox) OnlineNodes(ctx context.Context) ([]Node, error) {
 		node := Node{Name: n.Node, CPULevel: templates.CPULevelOf(status.CPUInfo.Flags), Maintenance: maintenance[n.Node]}
 		node.Version, node.Major = p.versions.read(ctx, p.Client, n.Node)
 		node.FreeMiB, node.MemoryKnown = freeMiB(n, &status.Memory)
+		node.TotalBytes = totalBytes(n, &status.Memory)
 		for _, s := range storages {
 			if s.Node == n.Node && s.Status != storageAvailable && !slices.Contains(node.InactiveStorages, s.Storage) {
 				node.InactiveStorages = append(node.InactiveStorages, s.Storage)
@@ -251,6 +254,14 @@ func freeMiB(n pveNode, live *pveMemory) (int64, bool) {
 		return 0, false
 	}
 	return max(0, total-used) / bytesPerMiB, true
+}
+
+// totalBytes is the node's memory, by the same figures as freeMiB.
+func totalBytes(n pveNode, live *pveMemory) int64 {
+	if live != nil && live.Total > 0 {
+		return live.Total
+	}
+	return max(0, n.MaxMem)
 }
 
 // clusterCPULevel is the x86-64 microarchitecture level a cluster's nodes need of the Proxmox VE

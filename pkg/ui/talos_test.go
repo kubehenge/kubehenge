@@ -77,7 +77,7 @@ func TestMissingTalosTemplate(t *testing.T) {
 		{"the release's", "v1.14.4", "", class(map[string]string{recorded: "v1.14.3,v1.14.4"})},
 		{"another release's", "v1.14.4", "no Talos v1.14.4 VM template yet", class(map[string]string{recorded: "v1.14.3"})},
 	} {
-		if got := missingTemplate(c.class, "talos", c.release, templates.NodeOS{}); (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
+		if got := provisioner.MissingTemplate(c.class, "talos", c.release, templates.NodeOS{}); (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
 			t.Errorf("%s: missingTemplate = %q, want %q", c.name, got, c.want)
 		}
 	}

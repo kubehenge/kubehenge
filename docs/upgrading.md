@@ -277,7 +277,7 @@ data:
     v1.37.1+rke2r1 <SHA-256 of the checksum file> <SHA-256 of the install script> # added by alice at 2026-11-07T09:00:00Z
 ```
 
-Each line is a version, the checksum file's digest and the install script's digest. The comment is optional.
+Each line is a version, the checksum file's digest and the install script's digest. The comment is optional. The API server refuses a line that does not read, a Talos release, and an edit or deletion that drops a pin a cluster runs, as `kubehenge release pin` and `unpin` do. Readers skip a line that does not read.
 
 ### The nodes' operating system
 

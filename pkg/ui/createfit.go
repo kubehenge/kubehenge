@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"net/http"
 	"slices"
 
@@ -9,11 +8,6 @@ import (
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
-)
-
-const (
-	bytesPerMiB = 1 << 20
-	bytesPerGiB = 1 << 30
 )
 
 // machinesFit refuses a cluster that could never run on the nodes and storage the user sees: a
@@ -36,12 +30,12 @@ func (s *Server) machinesFit(w http.ResponseWriter, r *http.Request, u user, cla
 	usable := slices.DeleteFunc(nodes, func(n pve.Node) bool {
 		return !n.Online || len(fit.Nodes) > 0 && !slices.Contains(fit.Nodes, n.Node)
 	})
-	if len(usable) > 0 && !slices.ContainsFunc(usable, func(n pve.Node) bool {
-		return n.MaxMemory == 0 || n.MaxMemory >= fit.LargestMiB*bytesPerMiB
-	}) {
-		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf(
-			"machines: no node this cluster may use has %s of memory for its largest machine. Lower the machine's memory",
-			provisioner.NeededGiB(fit.LargestMiB)))
+	totals := make([]int64, len(usable))
+	for i := range usable {
+		totals[i] = usable[i].MaxMemory
+	}
+	if msg := fit.MemoryRefusal(totals); msg != "" {
+		writeError(w, http.StatusUnprocessableEntity, msg)
 		return false
 	}
 	if fit.Storage == "" {
@@ -56,11 +50,8 @@ func (s *Server) machinesFit(w http.ResponseWriter, r *http.Request, u user, cla
 	for i := range usable {
 		names[i] = usable[i].Node
 	}
-	free, thick := pve.FreeOn(storages, fit.Storage, names)
-	if need := fit.DiskGiB * bytesPerGiB; thick && free >= 0 && need > free {
-		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf(
-			"machines: the disks need %d GiB and storage %s has %d GiB free. Lower a disk size or the node count",
-			fit.DiskGiB, fit.Storage, free/bytesPerGiB))
+	if msg := fit.DiskRefusal(storages, names); msg != "" {
+		writeError(w, http.StatusUnprocessableEntity, msg)
 		return false
 	}
 	return true

@@ -12,7 +12,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
@@ -50,11 +52,26 @@ func (s *PinStore) Added(ctx context.Context) (ReleasePins, error) {
 		}
 		return nil, fmt.Errorf("reading ConfigMap %s/%s: %w", s.Namespace, ReleasePinsName, err)
 	}
-	pins, err := parseAdded(cm.Data[releasePinsKey])
-	if err != nil {
-		return nil, fmt.Errorf("ConfigMap %s/%s: %w", s.Namespace, ReleasePinsName, err)
+	return addedLeniently(ctx, cm.Data[releasePinsKey]), nil
+}
+
+// addedLeniently reads the administrators' pins line by line and leaves out, with a log line, each
+// one parseAdded refuses, so that one bad line holds up no cluster.
+func addedLeniently(ctx context.Context, file string) ReleasePins {
+	pins := ReleasePins{}
+	for line := range strings.Lines(file) {
+		one, err := parseAdded(line)
+		if err != nil {
+			ctrl.LoggerFrom(ctx).Error(err, "leaving out a release pin that does not read", "configMap", ReleasePinsName)
+			continue
+		}
+		for version, pin := range one {
+			if _, dup := pins[version]; !dup {
+				pins[version] = pin
+			}
+		}
 	}
-	return pins, nil
+	return pins
 }
 
 // parseAdded reads the administrators' pins. A Talos pin is refused, as the template bake reads only
@@ -70,6 +87,72 @@ func parseAdded(file string) (ReleasePins, error) {
 		}
 	}
 	return pins, nil
+}
+
+// PinsAdmission is what the API server asks about the ConfigMap ReleasePinsName: what PinStore.Add and
+// Remove refuse is refused when the ConfigMap is written or deleted by any other way. The chart's
+// webhook sends it that ConfigMap alone.
+type PinsAdmission struct {
+	Hooks *Hooks
+}
+
+var _ admission.Validator[*corev1.ConfigMap] = &PinsAdmission{}
+
+// ValidatePinsPath is where the controller serves PinsAdmission.
+const ValidatePinsPath = "/validate-release-pins"
+
+// ValidateCreate implements admission.Validator.
+func (a *PinsAdmission) ValidateCreate(ctx context.Context, cm *corev1.ConfigMap) (admission.Warnings, error) {
+	return nil, a.check(ctx, nil, cm)
+}
+
+// ValidateUpdate implements admission.Validator.
+func (a *PinsAdmission) ValidateUpdate(ctx context.Context, old, cm *corev1.ConfigMap) (admission.Warnings, error) {
+	return nil, a.check(ctx, old, cm)
+}
+
+// ValidateDelete implements admission.Validator.
+func (a *PinsAdmission) ValidateDelete(ctx context.Context, cm *corev1.ConfigMap) (admission.Warnings, error) {
+	return nil, a.check(ctx, cm, nil)
+}
+
+// check refuses a pins file parseAdded refuses, and the loss of a pin a cluster runs. old is nil
+// for a new ConfigMap and cm for a deleted one.
+func (a *PinsAdmission) check(ctx context.Context, old, cm *corev1.ConfigMap) error {
+	var store *PinStore
+	if a.Hooks.Releases != nil {
+		store = a.Hooks.Releases.Store
+	}
+	here := cm
+	if here == nil {
+		here = old
+	}
+	if store == nil || here.Namespace != store.Namespace || here.Name != ReleasePinsName {
+		return nil
+	}
+	kept := ReleasePins{}
+	if cm != nil {
+		var err error
+		if kept, err = parseAdded(cm.Data[releasePinsKey]); err != nil {
+			return fmt.Errorf("ConfigMap %s/%s: %w", here.Namespace, ReleasePinsName, err)
+		}
+	}
+	if old == nil {
+		return nil
+	}
+	for _, version := range slices.Sorted(maps.Keys(addedLeniently(ctx, old.Data[releasePinsKey]))) {
+		if _, ok := kept[version]; ok {
+			continue
+		}
+		running, err := store.RunningCluster(ctx, version)
+		if err != nil {
+			return err
+		}
+		if running != "" {
+			return fmt.Errorf("%s: %w (%s)", version, ErrPinInUse, running)
+		}
+	}
+	return nil
 }
 
 // PinRecord is a pin an administrator added, with who added it and when, as its comment says.
