@@ -38,6 +38,8 @@ type managementRead struct {
 	releasesErr     error
 	events          []corev1.Event
 	eventsErr       error
+	// autoscalerDown says why the autoscaler of the cluster's autoscaled pools does not run.
+	autoscalerDown string
 }
 
 // failures are the reads that failed, by what they read.
@@ -465,6 +467,9 @@ func poolsSection(m *managementRead, a *attention) section[poolView] {
 			Desired: deref(md.Spec.Replicas), Ready: deref(md.Status.ReadyReplicas),
 			Available: deref(md.Status.AvailableReplicas), UpToDate: deref(md.Status.UpToDateReplicas),
 			Autoscaling: autoscalingOf(md.Annotations),
+		}
+		if v.Autoscaling != nil {
+			v.AutoscalerDown = m.autoscalerDown
 		}
 		conds := md.Status.Conditions
 		rolling := meta.FindStatusCondition(conds, clusterv1.MachineDeploymentRollingOutCondition)
