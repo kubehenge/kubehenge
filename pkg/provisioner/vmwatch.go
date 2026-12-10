@@ -129,8 +129,6 @@ type VMWatch struct {
 	seen map[int64]vmSeen
 	// zoned is the Proxmox VE node each VM's Kubernetes node was last found labelled with.
 	zoned map[int64]string
-	// restartDue holds the VMs whose zone label changed and whose CSI node plugin has not restarted.
-	restartDue map[int64]bool
 	// reported is the last warning told on a Cluster for each VM and reason, so that a retry that
 	// fails the same way says nothing again.
 	reported map[reportKey]string

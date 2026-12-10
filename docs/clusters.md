@@ -1540,8 +1540,8 @@ The cloud controller manager sets a node's `topology.kubernetes.io/zone` label t
 
 When a VM moves, the controller follows within about 15 seconds:
 
-1. It sets the node's zone label to the VM's new Proxmox VE node.
-2. It restarts the CSI plugin's node pod on that node, so that the plugin reports the new zone to the kubelet.
+1. It sets the node's zone label to the VM's new Proxmox VE node, and the annotation `kubehenge.dev/csi-restart-due` to the same value.
+2. It restarts the CSI plugin's node pod on that node, so that the plugin reports the new zone to the kubelet, then removes the annotation. A controller that restarts in between finishes this on its next look.
 3. It records a `NodeZoneUpdated` event on the Cluster. A failure records `NodeZoneNotUpdated` and is retried at the next look.
 
 Volumes made before the move stay on the old node's storage.

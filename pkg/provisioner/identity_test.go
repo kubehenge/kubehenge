@@ -336,6 +336,51 @@ func TestVMWatchFollowsAMovedVMWithItsNodesZone(t *testing.T) {
 	}
 }
 
+// A restart of the controller between the label and the pod's deletion leaves the restart due on
+// the Node, where the next watch finds it.
+func TestVMWatchFinishesTheCSIRestartAfterACrash(t *testing.T) {
+	t.Parallel()
+	refuse := true
+	w := workloadWith(t, &interceptor.Funcs{
+		Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			if refuse {
+				return errors.New("connection reset")
+			}
+			return c.Delete(ctx, obj, opts...)
+		},
+	})
+	f := newVMFixture(t)
+	f.watch.Workloads = w
+	f.vmNodes[102] = "pve3"
+	f.render()
+	if err := f.tick(0); err == nil {
+		t.Fatal("the pod's deletion failed without an error")
+	}
+	annotation := func() string {
+		n := &corev1.Node{}
+		if err := w.c.Get(context.Background(), client.ObjectKey{Name: "web-cp-1"}, n); err != nil {
+			t.Fatal(err)
+		}
+		return n.Annotations[CSIRestartDueAnnotation]
+	}
+	if got := annotation(); got != "pve3" || w.zone(t, "web-cp-1") != "pve3" {
+		t.Fatalf("restart due %q, zone %q", got, w.zone(t, "web-cp-1"))
+	}
+	refuse = false
+	f.watch.zoned = nil // a controller that has just started
+	if err := f.tick(0); err != nil {
+		t.Fatal(err)
+	}
+	if w.hasPod(t, "csi-node-web-cp-1") || annotation() != "" {
+		t.Errorf("pod kept %v, restart due %q", w.hasPod(t, "csi-node-web-cp-1"), annotation())
+	}
+	for _, kept := range []string{"csi-node-web-cp-0", "csi-node-web-cp-2"} {
+		if !w.hasPod(t, kept) {
+			t.Errorf("pod %s was deleted", kept)
+		}
+	}
+}
+
 func TestVMWatchLeavesAnUnmovedVMsNodeAlone(t *testing.T) {
 	t.Parallel()
 	var writes []string

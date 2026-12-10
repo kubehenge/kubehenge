@@ -73,6 +73,9 @@ func (a *Appliance) recordApplied(credentialsExpire time.Time, s *Settings) erro
 	if err != nil {
 		return fmt.Errorf("encoding what the apply ran: %w", err)
 	}
+	if err = writeFileAtomic(a.upgradesPendingPath(), nil); err != nil {
+		return err
+	}
 	return writeFileAtomic(a.appliedPath(), raw)
 }
 

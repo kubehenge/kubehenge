@@ -447,7 +447,7 @@ func (s *Server) applyDueManagement() {
 			return err
 		}
 		s.narrowUpgrader(ctx)
-		return nil
+		return a.UpgradesSettled()
 	})
 	switch {
 	case jobConflict(err):

@@ -228,6 +228,7 @@ type Server struct {
 	sessions     *sessions
 	limiter      *limiter
 	followMu     sync.Mutex
+	finishMu     sync.Mutex
 	tokens       tokenUsers
 	activeKube   atomic.Pointer[client.Client]
 	slow         slowStorageWatch
@@ -729,6 +730,7 @@ func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request, user)) h
 		// in see the version, so it tells no one else what to attack.
 		w.Header().Set(versionHeader, release.Version)
 		s.followUpgrade(r, user{session: sess, ticket: ticket})
+		s.finishApply(r, user{session: sess, ticket: ticket})
 		next(w, r, user{session: sess, ticket: ticket})
 	}
 }

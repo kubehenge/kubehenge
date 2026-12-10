@@ -120,7 +120,7 @@ func isProviderVM(smbios, providerID string) bool {
 func (w *VMWatch) followZones(ctx context.Context, c *clusterv1.Cluster, vms []clusterVM, look *vmLook) error {
 	var due []clusterVM
 	for _, vm := range vms {
-		if w.zoned[vm.vmid] != look.guests[vm.vmid].Node || w.restartDue[vm.vmid] {
+		if w.zoned[vm.vmid] != look.guests[vm.vmid].Node {
 			due = append(due, vm)
 		}
 	}
@@ -161,22 +161,22 @@ func (w *VMWatch) followZone(ctx context.Context, c *clusterv1.Cluster, workload
 			w.warn(c, vm.vmid, NodeZoneNotUpdated, fmt.Sprintf("Node %s runs on Proxmox VE node %s but is labelled zone %s, and relabelling it failed: %v", vm.node, pveNode, have, err))
 			return err
 		}
-		if w.restartDue == nil {
-			w.restartDue = map[int64]bool{}
-		}
-		w.restartDue[vm.vmid] = true
 		delete(w.reported, reportKey{vm.vmid, NodeZoneNotUpdated})
 		if w.Events != nil {
 			w.Events.Eventf(c, nil, corev1.EventTypeNormal, NodeZoneUpdated, "WatchVMs",
 				"Node %s moved from Proxmox VE node %s to %s. Its zone label follows, and the CSI plugin on it restarts to report the new zone.", vm.node, have, pveNode)
 		}
 	}
-	if w.restartDue[vm.vmid] {
+	if _, due := node.Annotations[CSIRestartDueAnnotation]; due {
 		if err := restartCSINode(ctx, workload, vm.node); err != nil {
 			w.warn(c, vm.vmid, NodeZoneNotUpdated, fmt.Sprintf("Node %s is labelled zone %s, but restarting its CSI node plugin failed: %v", vm.node, pveNode, err))
 			return err
 		}
-		delete(w.restartDue, vm.vmid)
+		before := node.DeepCopy()
+		delete(node.Annotations, CSIRestartDueAnnotation)
+		if err := workload.Patch(ctx, node, client.MergeFrom(before)); err != nil {
+			return fmt.Errorf("clearing the CSI restart from node %s: %w", node.Name, err)
+		}
 		delete(w.reported, reportKey{vm.vmid, NodeZoneNotUpdated})
 	}
 	if w.zoned == nil {
@@ -186,10 +186,19 @@ func (w *VMWatch) followZone(ctx context.Context, c *clusterv1.Cluster, workload
 	return nil
 }
 
-// setZone labels the node with its Proxmox VE node, as the cloud controller manager did at the start.
+// CSIRestartDueAnnotation on a workload cluster's Node holds the zone its label was set to, until
+// the CSI node plugin on it has restarted.
+const CSIRestartDueAnnotation = "kubehenge.dev/csi-restart-due"
+
+// setZone labels the node with its Proxmox VE node, as the cloud controller manager did at the
+// start, and marks the CSI node plugin on it due a restart.
 func setZone(ctx context.Context, workload client.Client, node *corev1.Node, pveNode string) error {
 	before := node.DeepCopy()
 	node.Labels[corev1.LabelTopologyZone] = pveNode
+	if node.Annotations == nil {
+		node.Annotations = map[string]string{}
+	}
+	node.Annotations[CSIRestartDueAnnotation] = pveNode
 	if _, ok := node.Labels[corev1.LabelFailureDomainBetaZone]; ok {
 		node.Labels[corev1.LabelFailureDomainBetaZone] = pveNode
 	}
@@ -243,11 +252,6 @@ func (w *VMWatch) forgetGone(look *vmLook) {
 	for vmid := range w.zoned {
 		if _, ok := look.guests[vmid]; !ok {
 			delete(w.zoned, vmid)
-		}
-	}
-	for vmid := range w.restartDue {
-		if _, ok := look.guests[vmid]; !ok {
-			delete(w.restartDue, vmid)
 		}
 	}
 	for key := range w.reported {
