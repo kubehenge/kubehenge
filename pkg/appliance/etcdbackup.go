@@ -693,11 +693,11 @@ func (a *Appliance) backUpToTarget(ctx context.Context, b *backupSetup, berr err
 		if !snapshotStopped(ctx) {
 			a.etcdBackupFailed(err)
 		}
-		return stored, err
+		return nil, err
 	}
 	rec := a.etcdBackupRecord()
-	rec.Last, rec.Error, rec.Failed = stored, "", nil
-	return stored, writeJSONFile(a.etcdBackupFile("status.json"), rec)
+	rec.Last, rec.Error, rec.Failed = stored.snap, pruneWarning(stored.pruneErr), nil
+	return stored.snap, writeJSONFile(a.etcdBackupFile("status.json"), rec)
 }
 
 func (a *Appliance) etcdBackupRecord() *etcdBackupRecord {
@@ -719,21 +719,38 @@ func (a *Appliance) etcdBackupFailed(err error) {
 	}
 }
 
-func storeEtcdSnapshot(ctx context.Context, b *backupSetup, file string, taken *provisioner.EtcdSnapshot) (*provisioner.EtcdSnapshot, error) {
+// pruneWarning is what a snapshot that was stored shows when the older ones could not be deleted.
+func pruneWarning(pruneErr error) string {
+	if pruneErr == nil {
+		return ""
+	}
+	return "The snapshot was taken, but " + pruneErr.Error()
+}
+
+// storedSnapshot is a snapshot that was stored, and why the older ones could not be deleted.
+type storedSnapshot struct {
+	snap     *provisioner.EtcdSnapshot
+	pruneErr error
+}
+
+// storeEtcdSnapshot stores the snapshot. A failure to delete the older ones is returned apart, as
+// the snapshot is stored.
+func storeEtcdSnapshot(ctx context.Context, b *backupSetup, file string, taken *provisioner.EtcdSnapshot) (storedSnapshot, error) {
 	// The bucket fills in its own record of the snapshot.
 	snap := *taken
 	to, err := age.ParseX25519Recipient(b.keys.Recipient)
 	if err != nil {
-		return nil, fmt.Errorf("the snapshots' key: %w", err)
+		return storedSnapshot{}, fmt.Errorf("the snapshots' key: %w", err)
 	}
 	folder := provisioner.ManagementEtcdFolder(b.target.Prefix)
 	if err = storeFile(ctx, b.store, folder, &snap, file, to); err != nil {
-		return nil, fmt.Errorf("storing the snapshot: %w", err)
+		return storedSnapshot{}, fmt.Errorf("storing the snapshot: %w", err)
 	}
+	var pruneErr error
 	if _, err = provisioner.PruneEtcdSnapshots(ctx, b.store, folder, b.settings.Keep); err != nil {
-		return &snap, fmt.Errorf("deleting older snapshots: %w", err)
+		pruneErr = fmt.Errorf("deleting older snapshots: %w", err)
 	}
-	return &snap, nil
+	return storedSnapshot{&snap, pruneErr}, nil
 }
 
 // ListEtcdSnapshots lists the management cluster's snapshots in the target, newest first.
