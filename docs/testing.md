@@ -377,7 +377,7 @@ Proxmox VE's own downloads do not pass through the proxy, and the Site CA does n
 
 A machine whose KVM lacks pause-loop exiting hands its test to a fresh one, up to three times. There, guests that outnumber its CPUs starve each other whatever their sizes. The checks that nothing restarts would only measure the machine. A test still on such a machine at the fourth try runs there with restarts reported, not failed (`KUBEHENGE_E2E_RESTARTS=report`).
 
-A try whose runner GitHub stops or loses never runs its last step. The next try then runs the test again on a fresh machine. The lane's log names each lost runner. A test that fails ends its lane at once (`test/e2e/ci/lane.sh`).
+A try whose runner GitHub stops or loses never runs its last step. The next try then runs the test again on a fresh machine. The lane's log names each lost runner. A test that fails ends its lane at once (`test/e2e/ci/lane.sh`), unless the guard's record shows its runner starved of memory: a minute under the memory floor, or memory pressure past its line. The next try then runs it again, up to the fourth, which runs wherever it lands. The failed try stays a failed job with its own log.
 
 ### The Actions cache
 
