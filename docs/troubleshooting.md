@@ -890,6 +890,12 @@ A Helm error such as `admission webhook … denied the request` in an add-on's n
 
 ### GitOps
 
+- **The repository does not sync.** Health shows "Repository not synced" once the engine has failed for 10 minutes, with the engine's message. The engine's own status gives the full story.
+  - Argo CD: `kubectl -n argocd get application kubehenge -o jsonpath='{.status.conditions}'`.
+  - Flux: `kubectl -n flux-system get gitrepositories,kustomizations`.
+  - An authentication error means the repository does not hold the cluster's deploy key or token. A new URL gets a new deploy key, so add the key shown after saving the new URL.
+  - A host key mismatch means the forge changed its keys. Put its new keys in `gitops.knownHosts`.
+  - An unknown revision or path means the branch, ref or directory does not exist in the repository.
 - **`GitOpsWaiting`**, "GitOps waits for …", means the engine syncs nothing until it has what follows.
   - "the deploy key". Kubehenge makes it once the cluster exists.
   - "the repository's token, stored as the cluster's gitops credential". Store the user name and token under the cluster's **Options**.

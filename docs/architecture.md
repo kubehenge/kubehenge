@@ -781,7 +781,7 @@ Switching GitOps off, or to the other engine, removes the engine and leaves what
 - For Argo CD the controller deletes the ApplicationSets, orphaning their Applications, then the Applications without their finalizers, then the chart.
 - For Flux it deletes the FluxInstance, on which the operator uninstalls Flux, then the chart.
 - The engine chosen starts syncing only once the other has gone.
-- The engines' CRDs go with them. The deploy key and host keys stay beside the Cluster, for switching on again.
+- The engines' CRDs go with them. The deploy key stays beside the Cluster, for switching on again.
 
 #### Reading the repository
 
