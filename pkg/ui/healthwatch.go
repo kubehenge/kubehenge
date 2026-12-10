@@ -63,6 +63,9 @@ func watchAttention(c *clusterv1.Cluster, a *attention) {
 	}
 }
 
+// gitOpsDocs is the troubleshooting entry for a repository that does not sync.
+const gitOpsDocs = "https://kubehenge.dev/troubleshooting#gitops"
+
 // addonWaitAttention adds the add-ons the controller holds back: those another install of their
 // software blocks, and those that wait, with every line of what they wait for.
 func addonWaitAttention(c *clusterv1.Cluster, a *attention) {
@@ -82,6 +85,10 @@ func addonWaitAttention(c *clusterv1.Cluster, a *attention) {
 			severity, what = severityWarning, "Add-ons wait for a credential"
 		}
 		a.add(severity, sectionAddons, what, cond.Message, cond.LastTransitionTime.Time)
+	}
+	if cond := trueCondition(c, provisioner.GitOpsNotSyncedCondition); cond != nil {
+		a.add(severityWarning, sectionAddons, "Repository not synced", cond.Message, cond.LastTransitionTime.Time)
+		(*a)[len(*a)-1].Docs = gitOpsDocs
 	}
 	stepAttention(c, a, provisioner.GatewayAPIReadyCondition, "Gateway API")
 	stepAttention(c, a, provisioner.RancherRegisteredCondition, "Rancher registration")

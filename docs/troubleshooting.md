@@ -896,6 +896,8 @@ A Helm error such as `admission webhook … denied the request` in an add-on's n
   - For Flux's web interface the message reads "a client secret, which Flux's web interface signs in with" and the like. Syncing goes on meanwhile.
     - Store the client secret under **Options**, or create the Secret the message names.
 
+- **Health shows "Repository not synced"** when the engine has failed to sync the repository for 10 minutes. The message is the engine's own. `kubectl -n argocd describe application kubehenge` or `kubectl -n flux-system describe gitrepository flux-system` in the workload cluster gives the full story. Usual causes are wrong credentials, a host key that does not match `gitops.knownHosts`, and a revision or path the repository does not have.
+
 #### Repository host keys and certificates
 
 - **"knownHosts: Required value"** or **"no host key is for …, the repository's host"** means an `ssh://` repository needs its host's keys in `gitops.knownHosts`.
