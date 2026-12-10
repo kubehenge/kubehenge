@@ -21,7 +21,9 @@ type webhookConfiguration struct {
 }
 
 // clusterWebhook renders the chart and finds the webhook that checks Kubehenge's clusters.
-func clusterWebhook(t *testing.T) webhook {
+func clusterWebhook(t *testing.T) webhook { return namedWebhook(t, "clusters.kubehenge.dev") }
+
+func namedWebhook(t *testing.T, name string) webhook {
 	t.Helper()
 	for _, doc := range controllerDocuments(t) {
 		var c webhookConfiguration
@@ -32,12 +34,12 @@ func clusterWebhook(t *testing.T) webhook {
 			continue
 		}
 		for _, w := range c.Webhooks {
-			if w.Name == "clusters.kubehenge.dev" {
+			if w.Name == name {
 				return w
 			}
 		}
 	}
-	t.Fatal("the chart has no clusters.kubehenge.dev webhook")
+	t.Fatalf("the chart has no %s webhook", name)
 	return webhook{}
 }
 
@@ -174,5 +176,21 @@ func TestTheDeletionPolicyReadsOneVersion(t *testing.T) {
 		if !slices.Equal(r.APIVersions, []string{"v1beta2"}) {
 			t.Errorf("the policy matches versions %s, want v1beta2 alone", strings.Join(r.APIVersions, ","))
 		}
+	}
+}
+
+// The address webhook is called for the IPAddress that fulfils a claim, never for a hold, which has
+// no claim: the controller creates holds while the webhook refuses.
+func TestAddressWebhookIsCalledForAClaimsAddressOnly(t *testing.T) {
+	t.Parallel()
+	w := namedWebhook(t, "addresses.kubehenge.dev")
+	address := func(spec map[string]any) map[string]any {
+		return map[string]any{"metadata": map[string]any{"name": "a", "namespace": "clusters"}, "spec": spec}
+	}
+	if !called(t, w, "CREATE", address(map[string]any{"address": "10.0.0.31", "claimRef": map[string]any{"name": "c"}}), nil) {
+		t.Error("not called for an address that fulfils a claim")
+	}
+	if called(t, w, "CREATE", address(map[string]any{"address": "10.0.0.31"}), nil) {
+		t.Error("called for a hold")
 	}
 }

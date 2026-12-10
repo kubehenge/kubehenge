@@ -107,9 +107,10 @@ rules:
   - apiGroups: [infrastructure.cluster.x-k8s.io]
     resources: [proxmoxmachines, proxmoxclusters]
     verbs: [list, patch, delete]
+  # The address holds (pkg/provisioner's AddressHolds) are IPAddresses with no claim.
   - apiGroups: [ipam.cluster.x-k8s.io]
     resources: [ipaddressclaims, ipaddresses]
-    verbs: [list, patch, delete]
+    verbs: [get, list, create, patch, delete]
   - apiGroups: [addons.cluster.x-k8s.io]
     resources: [helmreleaseproxies]
     verbs: [list, patch, delete]
@@ -727,6 +728,27 @@ webhooks:
         apiVersions: [v1beta2]
         operations: [CREATE, UPDATE]
         resources: [clusters]
+  # An address of a cluster's range that a VM no machine owns has (a restored or forgotten VM) goes to
+  # no machine: the controller refuses it and holds it instead. A hold has no claim, so it skips this.
+  - name: addresses.kubehenge.dev
+    admissionReviewVersions: [v1]
+    sideEffects: NoneOnDryRun
+    failurePolicy: Fail
+    matchConditions:
+      - name: fulfils-a-claim
+        expression: has(object.spec.claimRef)
+    timeoutSeconds: 10
+    clientConfig:
+      service:
+        name: {{ $extension }}
+        namespace: {{ .Release.Namespace }}
+        path: /hold-address
+        port: 443
+    rules:
+      - apiGroups: [ipam.cluster.x-k8s.io]
+        apiVersions: [v1beta2]
+        operations: [CREATE]
+        resources: [ipaddresses]
 ---
 # The controller gives a new Kubehenge cluster the pod and service ranges it names none of
 # (pkg/provisioner's ClusterDefaulter), as the interface's clusters get them: the distributions read
