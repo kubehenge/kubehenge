@@ -1,13 +1,14 @@
 {{- /*
 Rendered by Cluster API, not Helm, with the cluster's variables and $anonymous: the oidc variable
 becomes the API server's structured authentication configuration, one JWT authenticator per
-provider, each refusing a token that names a system: user or group whatever the prefixes. Defaults are repeated here because a value set without them reaches the template as
-given. With $anonymous, requests without credentials reach only the health checks and the
-cluster-info ConfigMap, which kubeadm join reads before it has any. Without, the file says nothing
-of them and the API server's --anonymous-auth=false refuses them all, on RKE2 and k3s, which need
-none: the API server refuses that flag beside an anonymous section, and the CIS benchmark's check
-reads the flag. With $talos, it is Talos's document as a strategic patch instead of a file, and no
-join reads cluster-info.
+provider. Each refuses a token naming a system: user or group, since an empty prefix would let
+the provider grant system:masters. Defaults are repeated here because a value set without them
+reaches the template as given. With $anonymous, requests without credentials reach only the
+health checks and the cluster-info ConfigMap, which kubeadm join reads before it has any.
+Without, the file says nothing of them and the API server's --anonymous-auth=false refuses them
+all, on RKE2 and k3s, which need none: the API server refuses that flag beside an anonymous
+section, and the CIS benchmark's check reads the flag. With $talos, it is Talos's document as a
+strategic patch instead of a file, and no join reads cluster-info.
 */ -}}
 {{- $jwt := list }}
 {{- range .oidc }}
