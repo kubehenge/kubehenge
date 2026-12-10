@@ -451,6 +451,9 @@ func (o *serveOptions) loadCertificate(now time.Time) error {
 	}
 	if o.a.Dir != "" {
 		m := acme.New(o.a.Dir)
+		m.Transport = func(directoryCA string) http.RoundTripper {
+			return &appliance.SavedTransport{Dir: o.a.Dir, ProxmoxURL: o.a.ProxmoxURL, ExtraCA: directoryCA}
+		}
 		m.Log, m.HTTPListening = o.s.Log, o.httpListen != ""
 		m.Name = func() string {
 			u, err := url.Parse(o.s.PublicAddress())

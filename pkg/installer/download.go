@@ -79,6 +79,20 @@ func DatacenterProxy(data []byte) string {
 	return string(m[1])
 }
 
+// aptProxy is the proxy the appliance's apt uses: the datacenter's, else the one this shell's
+// environment names, which the container cannot see.
+func aptProxy(datacenter string) string {
+	if datacenter != "" {
+		return datacenter
+	}
+	for _, k := range []string{"https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY"} {
+		if v := os.Getenv(k); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 // ProxyLabel is scheme://host:port of a proxy, without credentials or path, as safe to print.
 func ProxyLabel(raw string) string {
 	scheme, rest := "http", raw

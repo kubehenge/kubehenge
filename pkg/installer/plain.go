@@ -127,7 +127,7 @@ func lookupHost(ctx context.Context, name string) ([]string, error) {
 // NewRunner builds the runner of a prepared session.
 func (e *Env) NewRunner(s *Session, emit func(Event)) *Runner {
 	r := &Runner{
-		S: s, Exec: e.Exec, Fetch: e.Fetch, Work: e.Work, Dir: e.Dir, Emit: emit, Proxy: e.Proxy,
+		S: s, Exec: e.Exec, Fetch: e.Fetch, Work: e.Work, Dir: e.Dir, Emit: emit, Proxy: aptProxy(e.Proxy),
 		TofuV: e.TofuV, TofuSH: e.TofuSH, LogPath: e.LogPath,
 	}
 	if e.Tune != nil {

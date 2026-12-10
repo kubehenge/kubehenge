@@ -198,6 +198,9 @@ func (m *Manager) httpClient(set *Setting) (*http.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	if m.Transport != nil {
+		return &http.Client{Timeout: requestTimeout, Transport: m.Transport(set.DirectoryCA)}, nil
+	}
 	return &http.Client{
 		Timeout: requestTimeout,
 		Transport: &http.Transport{

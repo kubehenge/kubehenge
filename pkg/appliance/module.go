@@ -310,7 +310,20 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 	if err != nil {
 		return fmt.Errorf("recording whether Proxmox VE HA is being switched off: %w", err)
 	}
+	if err = writeFileAtomic(filepath.Join(a.Dir, HeadlampProxyEnvFile), a.headlampProxyEnv(s)); err != nil {
+		return err
+	}
 	return writeFileAtomic(filepath.Join(dir, "settings.json"), settings)
+}
+
+// headlampProxyEnv is the proxy as Headlamp's unit reads it, empty without one so that a removed
+// proxy leaves nothing behind.
+func (a *Appliance) headlampProxyEnv(s *Settings) []byte {
+	if !s.Proxy.Enabled() {
+		return nil
+	}
+	full := s.Proxy.FullURL()
+	return []byte("HTTPS_PROXY=" + full + "\nHTTP_PROXY=" + full + "\nNO_PROXY=" + strings.Join(s.NoProxyList(a.ProxmoxURL), ",") + "\n")
 }
 
 // ticketAuth has the module's Proxmox VE provider act with a user's session, or with the API token
