@@ -64,6 +64,13 @@ const (
 	eabPurpose = "acme-eab"
 	eabKey     = "hmacKey"
 
+	// IngressCertificateNotReadyCondition on a Cluster says that cert-manager has not issued the
+	// default certificate for ingressCertificateGrace, with its reason in the message.
+	IngressCertificateNotReadyCondition = "IngressCertificateNotReady"
+	// IngressCertificateNotIssued is its reason.
+	IngressCertificateNotIssued = "NotIssued"
+	ingressCertificateGrace     = 10 * time.Minute
+
 	// What the controller makes in the workload cluster: the ClusterIssuer every certificate of the
 	// add-on comes from, and the default certificate of the same name, its ACME account's key, its
 	// certificate's Secret, the copy of the cluster's CA, the DNS provider's credential and the ACME
@@ -440,7 +447,7 @@ func inDomain(host, domain string) bool {
 func (r *Reconciler) reconcileCertificates(ctx context.Context, cluster *clusterv1.Cluster, c *Certificates) (bool, error) {
 	_, marked := cluster.Annotations[certificatesAnnotation]
 	if !c.on() && !marked {
-		return false, nil
+		return false, r.keepIngressCertificate(ctx, cluster, nil)
 	}
 	if c.on() && !marked {
 		// Marked first, so that whatever is applied from here on is taken out again.
@@ -463,7 +470,7 @@ func (r *Reconciler) reconcileCertificates(ctx context.Context, cluster *cluster
 			r.Remotes.forget(cluster)
 			return false, err
 		}
-		return false, r.unmarkCertificates(ctx, cluster)
+		return false, errors.Join(r.keepIngressCertificate(ctx, cluster, nil), r.unmarkCertificates(ctx, cluster))
 	}
 	objects, err := certificateObjects(c, ca, credential, binding)
 	if err != nil {
@@ -473,7 +480,55 @@ func (r *Reconciler) reconcileCertificates(ctx context.Context, cluster *cluster
 	if err != nil {
 		r.Remotes.forget(cluster)
 	}
-	return waiting, err
+	if err != nil || waiting {
+		return waiting, err
+	}
+	if !c.defaultCertificate() {
+		return false, r.keepIngressCertificate(ctx, cluster, nil)
+	}
+	cert := &unstructured.Unstructured{}
+	cert.SetAPIVersion(certManagerAPI)
+	cert.SetKind(certificateKind)
+	switch err = workload.client.Get(ctx, client.ObjectKey{Namespace: metav1.NamespaceSystem, Name: ingressIssuer}, cert); {
+	case apierrors.IsNotFound(err):
+		return false, r.keepIngressCertificate(ctx, cluster, nil)
+	case err != nil:
+		r.Remotes.forget(cluster)
+		return false, fmt.Errorf("reading the default certificate: %w", err)
+	}
+	cond, young := ingressCertificateNotReady(cert, r.now())
+	// A certificate not ready yet is looked at again until the grace passes.
+	return young, r.keepIngressCertificate(ctx, cluster, cond)
+}
+
+// ingressCertificateNotReady is the condition for a default certificate whose Ready has been False
+// for ingressCertificateGrace by cert-manager's own lastTransitionTime, nil otherwise. It reports
+// whether the certificate is not ready yet but within the grace.
+func ingressCertificateNotReady(cert *unstructured.Unstructured, now time.Time) (*metav1.Condition, bool) {
+	conditions, _, _ := unstructured.NestedSlice(cert.Object, "status", "conditions")
+	for _, raw := range conditions {
+		entry, ok := raw.(map[string]any)
+		if !ok || entry["type"] != "Ready" || entry["status"] != string(metav1.ConditionFalse) {
+			continue
+		}
+		since, err := time.Parse(time.RFC3339, fmt.Sprint(entry["lastTransitionTime"]))
+		if err != nil || now.Sub(since) < ingressCertificateGrace {
+			return nil, true
+		}
+		message, ok := entry["message"].(string)
+		if !ok || message == "" {
+			message = "cert-manager has not issued the cluster's default certificate"
+		}
+		return &metav1.Condition{Type: IngressCertificateNotReadyCondition, Status: metav1.ConditionTrue, Reason: IngressCertificateNotIssued, Message: message}, false
+	}
+	return nil, false
+}
+
+// keepIngressCertificate sets the cluster's IngressCertificateNotReadyCondition, or takes it off
+// where cond is nil.
+func (r *Reconciler) keepIngressCertificate(ctx context.Context, cluster *clusterv1.Cluster, cond *metav1.Condition) error {
+	_, err := keepCondition(ctx, r.Client, r.Reader, cluster, IngressCertificateNotReadyCondition, cond)
+	return err
 }
 
 // certificateInputs are what the add-on takes from the management cluster: the cluster's CA, the DNS

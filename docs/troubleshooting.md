@@ -942,6 +942,10 @@ The condition's reason says where renewal stands:
 | `RestartNeeded` | An RKE2 control plane of fewer than three machines cannot be replaced one at a time without stopping the cluster. Restart `rke2-server` on the node the message names (`systemctl restart rke2-server`). RKE2 renews certificates on a restart once they are within 120 days of running out. |
 | `NotRenewed` | They run out within 30 days and nothing renewed them. The message says how to fix each. Replace a machine whose replacement stalled, once the rest of the cluster is healthy. Look at the control-plane provider's log for a kubeconfig or talosconfig it did not renew. Rotate the cluster's CAs as the distribution documents. |
 
+#### The default certificate is not issued
+
+- **Health shows "Certificate not issued"** when cert-manager has not made the default certificate for 10 minutes. The message is cert-manager's reason. `kubectl describe certificate kubehenge-ingress -n kube-system` in the workload cluster gives the full story, with the failing order and challenge. Usual causes are a DNS token for another zone or without edit rights, a domain outside the zone, an ACME server the cluster cannot reach, and a rate limit.
+
 #### The certificates add-on's issuer
 
 | Problem | Cause and fix |
