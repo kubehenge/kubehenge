@@ -198,8 +198,13 @@ func createViaInterface(cmd *cobra.Command, c *interfaceClient, t *templates.Tem
 			return fmt.Errorf("following the build, which goes on in the interface: %w", ctx.Err())
 		case <-time.After(buildPollEvery):
 		}
-		if view, err = listInterfaceTemplates(ctx, c); err != nil {
-			return err
+		err = retryPoll(ctx, func() error {
+			var listErr error
+			view, listErr = listInterfaceTemplates(ctx, c)
+			return listErr
+		})
+		if err != nil {
+			return fmt.Errorf("following the build, which goes on in the interface: %w", err)
 		}
 		job = view.Job
 	}

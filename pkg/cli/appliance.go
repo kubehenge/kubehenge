@@ -29,6 +29,9 @@ const (
 	mib = 1 << 20
 	// appliancePoll is how often a command that waits asks again.
 	appliancePoll = 2 * time.Second
+	// pollTries and pollRetryPause bound how a failed poll is asked again.
+	pollTries      = 3
+	pollRetryPause = 500 * time.Millisecond
 	// snapshotWait and restoreWait bound how long take and restore wait for the result.
 	snapshotWait = 15 * time.Minute
 	restoreWait  = time.Hour
@@ -495,8 +498,12 @@ func (s *applianceSession) untilTaken(ctx context.Context, before *appliance.Etc
 	defer cancel()
 	for {
 		var now appliance.EtcdBackupStatus
-		if _, err := s.call(ctx, http.MethodGet, "/api/appliance/etcd-backups", nil, &now); err != nil {
-			return "", err
+		err := retryPoll(ctx, func() error {
+			_, callErr := s.call(ctx, http.MethodGet, "/api/appliance/etcd-backups", nil, &now)
+			return callErr
+		})
+		if err != nil {
+			return "", fmt.Errorf("stopped waiting for the snapshot, which goes on in the appliance: %w", err)
 		}
 		switch {
 		case now.Taking:
@@ -506,7 +513,7 @@ func (s *applianceSession) untilTaken(ctx context.Context, before *appliance.Etc
 			return "", errors.New(now.Error)
 		}
 		if err := pause(ctx); err != nil {
-			return "", fmt.Errorf("waiting for the snapshot: %w", err)
+			return "", fmt.Errorf("stopped waiting for the snapshot, which goes on in the appliance: %w", err)
 		}
 	}
 }
@@ -748,6 +755,25 @@ func readNamedFile(path string) ([]byte, error) {
 		return nil, fmt.Errorf("reading %s: %w", path, pathErr.Err)
 	}
 	return nil, fmt.Errorf("reading %s: %w", path, err)
+}
+
+// retryPoll asks again after a failed poll, as a restarting interface or a proxy's 502 fails one.
+// It returns the last failure, at once when ctx has ended.
+func retryPoll(ctx context.Context, poll func() error) error {
+	var err error
+	for try := range pollTries {
+		if err = poll(); err == nil || ctx.Err() != nil {
+			return err
+		}
+		if try < pollTries-1 {
+			select {
+			case <-ctx.Done():
+				return err
+			case <-time.After(pollRetryPause):
+			}
+		}
+	}
+	return err
 }
 
 func pause(ctx context.Context) error {

@@ -108,6 +108,16 @@ describe("the site settings in Setup", () => {
   });
 });
 
+describe("a time zone the server gave no verdict on", () => {
+  it("is left unjudged, so the form is not blocked", async () => {
+    const calls = fakeServer({ "POST /api/setup/time-zone": { status: 502, body: { error: "bad gateway" } } });
+    const { result, rerender } = renderHook(({ zone }) => useTimeZoneProblem(zone), { initialProps: { zone: "" } });
+    rerender({ zone: "Europe/Zurich" });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await expect(waitFor(() => expect(result.current).toBeDefined(), { timeout: 300 })).rejects.toThrow("defined");
+  });
+});
+
 describe("a cluster copied into the wizard", () => {
   it("keeps the load balancer it had, whatever the address range says", () => {
     const source = {

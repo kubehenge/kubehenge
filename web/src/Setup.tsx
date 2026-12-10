@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { api, bridgesOf, dnsOf, timeZoneOf } from "./api";
+import { ApiError, api, bridgesOf, dnsOf, timeZoneOf } from "./api";
 import { BackupTargets, cleanTargets, targetProblems, targetSummary } from "./BackupTargets";
 import { Reason, blockOf, GateButton, Submit } from "./blocked";
 import { useFreeAddresses } from "./CreateSteps";
@@ -1149,9 +1149,10 @@ export function useTimeZoneProblem(timeZone: string): string | undefined {
           setVerdict({ zone, problem: undefined });
         }
       } catch (err) {
-        if (current) {
+        // Only a refusal is a verdict. A failure to answer leaves the zone unjudged, as saving judges it.
+        if (current && err instanceof ApiError && err.status === httpUnprocessable) {
           // A field error carries no request id, which only ErrorBox shows.
-          setVerdict({ zone, problem: err instanceof Error ? err.message : String(err) });
+          setVerdict({ zone, problem: err.message });
         }
       }
     }
@@ -1167,6 +1168,7 @@ export function useTimeZoneProblem(timeZone: string): string | undefined {
 }
 
 const timeZoneAskDelayMs = 400;
+const httpUnprocessable = 422;
 
 /** siteCARollText says what saving a site CA does to the clusters, empty where nothing changes. */
 export function siteCARollText(roll: SiteCARoll): string {

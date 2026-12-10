@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -401,7 +402,7 @@ func (c *interfaceClient) send(ctx context.Context, method, path string, body an
 		return nil, fmt.Errorf("reaching the interface: it serves plain http, not https. Run kubehenge login %s", strings.Replace(c.login.URL, "https://", "http://", 1))
 	}
 	if err != nil {
-		return nil, fmt.Errorf("reaching the interface: %w", err)
+		return nil, unreached(method, err)
 	}
 	if res.StatusCode < http.StatusBadRequest {
 		return res, nil
@@ -428,6 +429,15 @@ func (c *interfaceClient) send(ctx context.Context, method, path string, body an
 		return nil, errors.New(e.Error)
 	}
 	return nil, fmt.Errorf("the interface answered %s", res.Status)
+}
+
+// unreached is the error for a request that got no answer. A write that timed out may have been made
+// all the same, which it says.
+func unreached(method string, err error) error {
+	if timeout, ok := errors.AsType[net.Error](err); ok && timeout.Timeout() && method != http.MethodGet {
+		return errors.New("the interface did not answer in time. The request may still be running. Check before you run it again")
+	}
+	return fmt.Errorf("reaching the interface: %w", err)
 }
 
 // untrusted says how to reach an interface whose certificate the login does not trust. verr, when
