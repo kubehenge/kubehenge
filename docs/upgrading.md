@@ -102,7 +102,7 @@ On the Administration page, the **Management cluster** section shows the setting
 - upgrades each Cluster API provider through the Cluster API Operator, and Kubehenge's ClusterClasses and controller
 - puts back anything that drifted from the settings
 
-The same page can move the management cluster to other Proxmox VE nodes or add nodes to it. A VM given another node is migrated there.
+The same page can add nodes to the management cluster, after the ones it has. Its Proxmox VE nodes stay as they were set up, since moving a VM would move a running etcd member.
 
 #### Duration and failures
 
