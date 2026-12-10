@@ -182,8 +182,18 @@ type placedWorker struct {
 	gone, outdated        bool
 }
 
+// controlPlanePool stands in for the pool of the control planes of a cluster without workers.
+const controlPlanePool = "control-plane"
+
 // placedWorkers are the workers among the ProxmoxMachines, each judged by its machine.
 func placedWorkers(pms []unstructured.Unstructured, machines []clusterv1.Machine) []placedWorker {
+	return placedMachines(pms, machines, false)
+}
+
+// placedMachines are the workers among the ProxmoxMachines, or the control planes where
+// controlPlanes is set. A control plane that is out of date is on its way out, as its roll
+// replaces it.
+func placedMachines(pms []unstructured.Unstructured, machines []clusterv1.Machine, controlPlanes bool) []placedWorker {
 	byName := map[string]*clusterv1.Machine{}
 	for i := range machines {
 		byName[machines[i].Spec.InfrastructureRef.Name] = &machines[i]
@@ -192,16 +202,19 @@ func placedWorkers(pms []unstructured.Unstructured, machines []clusterv1.Machine
 	for i := range pms {
 		pm := &pms[i]
 		l := pm.GetLabels()
-		if l[clusterv1.MachineDeploymentNameLabel] == "" {
-			continue
-		}
 		w := placedWorker{
 			name: pm.GetName(), node: nodeOf(pm), pool: l[clusterv1.MachineDeploymentNameLabel], set: l[clusterv1.MachineSetNameLabel],
 			gone: !pm.GetDeletionTimestamp().IsZero(),
 		}
+		if _, controlPlane := l[clusterv1.MachineControlPlaneLabel]; controlPlanes && controlPlane {
+			w.pool = controlPlanePool
+		} else if controlPlanes || w.pool == "" {
+			continue
+		}
 		if m := byName[w.name]; m != nil {
 			w.gone = w.gone || !m.DeletionTimestamp.IsZero() || meta.IsStatusConditionFalse(m.Status.Conditions, clusterv1.MachineOwnerRemediatedCondition)
 			w.outdated = meta.IsStatusConditionFalse(m.Status.Conditions, clusterv1.MachineUpToDateCondition)
+			w.gone = w.gone || controlPlanes && w.outdated
 		}
 		out = append(out, w)
 	}
@@ -688,7 +701,8 @@ func made(pm *unstructured.Unstructured) bool {
 // node that holds volumes and keeps no other worker: in a rollout to its predecessor's node, as
 // a pool grows to the nodes with volumes first. capmox clones a ProxmoxMachine onto a node its own
 // spec.allowedNodes names, and the cluster-wide list goes on the ProxmoxCluster that every machine
-// shares. A pool's machine template is no place for it either, as each change there replaces the
+// shares. A cluster without workers runs its pods on its control planes, so a control plane's
+// successor goes the same way. A pool's machine template is no place for it either, as each change there replaces the
 // pool's nodes. Elsewhere it lets the machine through as it is.
 type WorkerPlacement struct {
 	Reader client.Reader
@@ -723,7 +737,8 @@ func (w *WorkerPlacement) Handle(ctx context.Context, req admission.Request) adm
 func (w *WorkerPlacement) nodeFor(ctx context.Context, pm *unstructured.Unstructured, namespace string) (string, error) {
 	labels := pm.GetLabels()
 	pool, set, name := labels[clusterv1.MachineDeploymentNameLabel], labels[clusterv1.MachineSetNameLabel], labels[clusterv1.ClusterNameLabel]
-	if pool == "" || name == "" {
+	_, controlPlane := labels[clusterv1.MachineControlPlaneLabel]
+	if pool == "" && !controlPlane || name == "" {
 		return "", nil
 	}
 	if namespace == "" {
@@ -735,6 +750,14 @@ func (w *WorkerPlacement) nodeFor(ctx context.Context, pm *unstructured.Unstruct
 			return "", nil
 		}
 		return "", fmt.Errorf("reading cluster %s/%s: %w", namespace, name, err)
+	}
+	// The control planes of a cluster that has workers are not asked to run its pods.
+	controlPlanes := pool == "" && !wantsWorkers(c)
+	if pool == "" && !controlPlanes {
+		return "", nil
+	}
+	if controlPlanes {
+		pool = controlPlanePool
 	}
 	recorded, online := c.Annotations[VolumeNodesAnnotation], splitList(c.Annotations[OnlineNodesAnnotation])
 	if recorded == "" || len(online) == 0 {
@@ -755,7 +778,7 @@ func (w *WorkerPlacement) nodeFor(ctx context.Context, pm *unstructured.Unstruct
 	if err != nil {
 		return "", err
 	}
-	return firstUncovered(volumeNodes, can, coveredNodes(placedWorkers(pms, machines), pm.GetName(), pool, set)), nil
+	return firstUncovered(volumeNodes, can, coveredNodes(placedMachines(pms, machines, controlPlanes), pm.GetName(), pool, set)), nil
 }
 
 // byVolumes orders the nodes with volumes by how many they hold, most first, then by name.

@@ -771,7 +771,7 @@ webhooks:
         apiVersions: [v1beta2]
         operations: [CREATE, UPDATE]
         resources: [clusters]
-  # A new worker of a cluster on storage local to each node goes to a node whose volumes have no
+  # A new worker, or a new control plane of a cluster without workers, on storage local to each node goes to a node whose volumes have no
   # worker (pkg/provisioner's WorkerPlacement). While the controller is away a worker goes where
   # capmox puts it, which is better than none.
   - name: worker-placement.kubehenge.dev
@@ -783,7 +783,7 @@ webhooks:
     matchConditions:
       - name: worker
         expression: >-
-          has(object.metadata.labels) && 'cluster.x-k8s.io/deployment-name' in object.metadata.labels
+          has(object.metadata.labels) && ('cluster.x-k8s.io/deployment-name' in object.metadata.labels || 'cluster.x-k8s.io/control-plane' in object.metadata.labels)
     clientConfig:
       service:
         name: {{ $extension }}
