@@ -109,7 +109,10 @@ func (n *nodeNetwork) subnets() ([]nodeSubnet, error) {
 		}
 		// A link-local gateway lies in no node network, so the nodes' own addresses decide it.
 		base := gateway
-		if gateway.IsLinkLocalUnicast() && len(f.Addrs) > 0 {
+		if gateway.IsLinkLocalUnicast() {
+			if len(f.Addrs) == 0 {
+				return nil, fmt.Errorf("%s.gateway: %s is link-local and says nothing of the nodes' network. Give %s.addresses, a node address range", path, gateway, path)
+			}
 			span, serr := parseSpan(strings.TrimSpace(f.Addrs[0]))
 			if serr != nil {
 				return nil, fmt.Errorf("%s.addresses: %w", path, serr)

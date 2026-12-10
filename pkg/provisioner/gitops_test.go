@@ -309,7 +309,7 @@ func TestRevisionsAndPaths(t *testing.T) {
 			t.Errorf("path %q: %s", in, got)
 		}
 	}
-	for in, want := range map[string]string{"ssh://git@git.example.org/a.git": "git.example.org:22", "ssh://git@git.example.org:2222/a.git": "git.example.org:2222"} {
+	for in, want := range map[string]string{"ssh://git@git.example.org/a.git": "git.example.org:22", "ssh://git@git.example.org:2222/a.git": "git.example.org:2222", "ssh://git@[2001:db8::5]/a.git": "[2001:db8::5]:22", "ssh://git@[2001:db8::5]:2222/a.git": "[2001:db8::5]:2222"} {
 		if got, err := sshAddress(in); err != nil || got != want {
 			t.Errorf("%s: %s %v", in, got, err)
 		}

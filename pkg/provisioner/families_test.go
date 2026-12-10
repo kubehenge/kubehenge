@@ -2,6 +2,7 @@ package provisioner
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -126,6 +127,7 @@ func TestCheckAddressesOfEachFamily(t *testing.T) {
 		"dual-stack, IPv6 first":             {cluster: familyCluster(dualIPv6Network, ipv6Endpoint)},
 		"IPv6 only":                          {cluster: familyCluster(ipv6OnlyNetwork, ipv6Endpoint)},
 		"link-local gateway":                 {cluster: familyCluster(strings.Replace(ipv6OnlyNetwork, "2001:db8::1\"", "fe80::1\"", 1), ipv6Endpoint)},
+		"link-local gateway, nodes overlap":  {cluster: withLB(familyCluster(strings.Replace(ipv6OnlyNetwork, "2001:db8::1\"", "fe80::1\"", 1), ipv6Endpoint), onAt(`"2001:db8::18"`)), want: "overlap node addresses 2001:db8::10-2001:db8::20"},
 		"IPv6 only, load balancer":           {cluster: withLB(familyCluster(ipv6OnlyNetwork, ipv6Endpoint), onAt(`"2001:db8::100-2001:db8::1ff"`))},
 		"dual-stack, both families":          {cluster: withLB(familyCluster(dualNetwork, ipv4Endpoint), onAt(`"10.0.0.100-10.0.0.120","2001:db8::100/120"`))},
 		"endpoint of the second family":      {cluster: familyCluster(dualNetwork, ipv6Endpoint), want: "control-plane endpoint 2001:db8::5 is IPv6, and the cluster's first family is IPv4"},
@@ -350,16 +352,17 @@ func TestBGPRouterIDOfEachFamily(t *testing.T) {
 		cluster *clusterv1.Cluster
 		want    string
 	}{
-		"IPv4, each node's own":             {cluster: routed(ipv4Network, ipv4Endpoint, v4Pool, "", ipv4Peer)},
-		"dual-stack, IPv4 and IPv6 routers": {cluster: routed(dualNetwork, ipv4Endpoint, v4Pool, "", ipv4Peer+","+ipv6Peer)},
-		"dual-stack, IPv6 first":            {cluster: routed(dualIPv6Network, ipv6Endpoint, v6Pool, "", ipv6Peer)},
-		"dual-stack, IPv6 first, set id":    {cluster: routed(dualIPv6Network, ipv6Endpoint, v6Pool, "10.255.0.1", ipv4Peer)},
-		"IPv6 only, set id":                 {cluster: routed(ipv6OnlyNetwork, ipv6Endpoint, v6Pool, "10.255.0.1", ipv6Peer)},
-		"IPv6 only, no id":                  {cluster: routed(ipv6OnlyNetwork, ipv6Endpoint, v6Pool, "", ipv6Peer), want: "BGP on an IPv6-only cluster needs bgp.routerID"},
-		"IPv6 only, IPv4 router":            {cluster: routed(ipv6OnlyNetwork, ipv6Endpoint, v6Pool, "10.255.0.1", ipv4Peer), want: "router 10.0.0.1 is IPv4, which the cluster's nodes do not have"},
-		"id is an IPv6 address":             {cluster: routed(ipv6OnlyNetwork, ipv6Endpoint, v6Pool, "2001:db8::9", ipv6Peer), want: `router id "2001:db8::9" is not a dotted 32-bit id`},
-		"id is zero":                        {cluster: routed(ipv4Network, ipv4Endpoint, v4Pool, "0.0.0.0", ipv4Peer), want: `router id "0.0.0.0" is not a dotted 32-bit id`},
-		"id is no address":                  {cluster: routed(ipv4Network, ipv4Endpoint, v4Pool, "router-1", ipv4Peer), want: `router id "router-1" is not a dotted 32-bit id`},
+		"IPv4, each node's own":               {cluster: routed(ipv4Network, ipv4Endpoint, v4Pool, "", ipv4Peer)},
+		"dual-stack, IPv4 and IPv6 routers":   {cluster: routed(dualNetwork, ipv4Endpoint, v4Pool, "", ipv4Peer+","+ipv6Peer)},
+		"dual-stack, IPv6 first":              {cluster: routed(dualIPv6Network, ipv6Endpoint, v6Pool, "", ipv6Peer)},
+		"dual-stack, IPv6 first, set id":      {cluster: routed(dualIPv6Network, ipv6Endpoint, v6Pool, "10.255.0.1", ipv4Peer)},
+		"IPv6 only, set id":                   {cluster: routed(ipv6OnlyNetwork, ipv6Endpoint, v6Pool, "10.255.0.1", ipv6Peer)},
+		"IPv6 only, no id":                    {cluster: routed(ipv6OnlyNetwork, ipv6Endpoint, v6Pool, "", ipv6Peer), want: "BGP on an IPv6-only cluster needs bgp.routerID"},
+		"IPv6 only, IPv4 router":              {cluster: routed(ipv6OnlyNetwork, ipv6Endpoint, v6Pool, "10.255.0.1", ipv4Peer), want: "router 10.0.0.1 is IPv4, which the cluster's nodes do not have"},
+		"id is an IPv6 address":               {cluster: routed(ipv6OnlyNetwork, ipv6Endpoint, v6Pool, "2001:db8::9", ipv6Peer), want: `router id "2001:db8::9" is not a dotted 32-bit id`},
+		"id is zero":                          {cluster: routed(ipv4Network, ipv4Endpoint, v4Pool, "0.0.0.0", ipv4Peer), want: `router id "0.0.0.0" is not a dotted 32-bit id`},
+		"id is no address":                    {cluster: routed(ipv4Network, ipv4Endpoint, v4Pool, "router-1", ipv4Peer), want: `router id "router-1" is not a dotted 32-bit id`},
+		"router at the endpoint, written out": {cluster: routed(ipv6OnlyNetwork, "2001:DB8:0:0:0:0:0:5", v6Pool, "10.255.0.1", peerOf("2001:db8::5", "64512")), want: "is an address the cluster announces"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -394,5 +397,17 @@ func TestMetalLBPeersGiveTheRouterID(t *testing.T) {
 				t.Errorf("peer name %s", o.GetName())
 			}
 		}
+	}
+}
+
+func TestLinkLocalGatewayNeedsNodeAddressesToNameTheNetwork(t *testing.T) {
+	t.Parallel()
+	network := strings.Replace(ipv6OnlyNetwork, "2001:db8::1\"", "fe80::1\"", 1)
+	var n nodeNetwork
+	if err := json.Unmarshal([]byte(strings.Replace(network, `"2001:db8::10-2001:db8::20"`, "", 1)), &n); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.subnets(); err == nil || !strings.Contains(err.Error(), "Give network.ipv6.addresses, a node address range") {
+		t.Errorf("got %v, want a refusal that asks for node addresses", err)
 	}
 }

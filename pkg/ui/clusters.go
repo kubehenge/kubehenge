@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -543,7 +544,7 @@ func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, m
 	if e := c.Spec.ControlPlaneEndpoint; e.Host != "" {
 		v.Endpoint = e.Host
 		if e.Port != 0 {
-			v.Endpoint += ":" + strconv.Itoa(int(e.Port))
+			v.Endpoint = net.JoinHostPort(e.Host, strconv.Itoa(int(e.Port)))
 		}
 	}
 	for _, cond := range c.Status.Conditions {
