@@ -215,7 +215,7 @@ func TestIPv6FamilyIsFixedOnceCreated(t *testing.T) {
 	} {
 		s := dualSettings("IPv4", "IPv6")
 		c.change(s)
-		if err := s.KeepsFixed(was); err == nil || !strings.Contains(err.Error(), c.want) {
+		if err := s.KeepsFixed(was, nil); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
 		}
 	}
@@ -224,7 +224,7 @@ func TestIPv6FamilyIsFixedOnceCreated(t *testing.T) {
 	grown.NodeAddresses = []string{"10.0.0.11/24", "10.0.0.12/24", "10.0.0.13/24"}
 	grown.NodeAddressesIPv6 = []string{"fd00:1::11/64", "fd00:1::12/64", "fd00:1::13/64"}
 	grown.Nodes = was.Nodes
-	if err := grown.KeepsFixed(was); err != nil {
+	if err := grown.KeepsFixed(was, nil); err != nil {
 		t.Errorf("adding nodes after the existing ones: %v", err)
 	}
 }

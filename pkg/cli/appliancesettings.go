@@ -246,6 +246,7 @@ var listFlags = []struct {
 	flag, usage string
 	field       func(*appliance.Settings) *[]string
 }{
+	{"nodes", "Proxmox VE nodes the management cluster runs on, in turn", func(s *appliance.Settings) *[]string { return &s.Nodes }},
 	{"search-domains", "search domains appended to names without dots", func(s *appliance.Settings) *[]string { return &s.SearchDomains }},
 	{"time-servers", "NTP servers the nodes keep their clocks with", func(s *appliance.Settings) *[]string { return &s.TimeServers }},
 	{"pod-ranges", "the management cluster's pod ranges", func(s *appliance.Settings) *[]string { return &s.PodSubnets }},

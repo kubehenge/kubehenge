@@ -100,10 +100,12 @@ esac
 repo=$(readlink -f "$(dirname "$0")/../../..")
 # shellcheck source=/dev/null
 . "${work}/env"
-if [ "${test}" = two-nodes ]; then
+if [ "${test}" = two-nodes ] || [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
     sh "${repo}/test/e2e/ci/second-node.sh" "${work}"
     # shellcheck source=/dev/null
     . "${work}/env"
+fi
+if [ "${test}" = two-nodes ]; then
     : "${KUBEHENGE_E2E_NODES:?}" "${KUBEHENGE_E2E_SHARED_STORAGE:?}"
     TF_VAR_proxmox_nodes=$(printf '%s' "${KUBEHENGE_E2E_NODES}" | jq -Rc 'split(",")')
     export TF_VAR_proxmox_nodes TF_VAR_datastore="${KUBEHENGE_E2E_SHARED_STORAGE}"
@@ -395,6 +397,11 @@ case "${test}" in
             offerHARules: true, extraClusterNamespaces: ["e2e-team"], headlampSignIn: true,
             headlampActions: true, apiAuditLog: true
         }' > "${work}/appliance-settings.json"
+        # Three members on the one node, which the test then spreads over the second.
+        if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
+            jq '.nodeAddresses = ["172.20.99.11/24", "172.20.99.12/24", "172.20.99.13/24"]' "${work}/appliance-settings.json" > "${work}/appliance-settings.new"
+            mv "${work}/appliance-settings.new" "${work}/appliance-settings.json"
+        fi
         pve=kubehenge-e2e-pve
         # The authority and the proxy are the settings a user gives the setup. A lane that gives the
         # authority only after a first failed setup passes it to the test on the side.
@@ -441,7 +448,7 @@ case "${test}" in
         docker exec -e KUBEHENGE_E2E_LOG_SCAN -e KUBEHENGE_E2E_APPLIANCE_ID=900 -e KUBEHENGE_E2E_APPLIANCE_ADDRESS=172.20.99.40/24 \
             -e KUBEHENGE_E2E_GATEWAY="${KUBEHENGE_E2E_GATEWAY}" -e KUBEHENGE_E2E_DNS="${KUBEHENGE_E2E_DNS}" \
             -e KUBEHENGE_E2E_STORAGE=local -e KUBEHENGE_E2E_S3_ADDRESS=172.20.99.1 \
-            -e KUBEHENGE_E2E_RECREATE="${KUBEHENGE_E2E_RECREATE:-}" \
+            -e KUBEHENGE_E2E_RECREATE="${KUBEHENGE_E2E_RECREATE:-}" -e KUBEHENGE_E2E_DEAD_HOST="${KUBEHENGE_E2E_DEAD_HOST:-}" \
             -e KUBEHENGE_E2E_SITE_CA_LATER="${later_ca}" -e KUBEHENGE_E2E_STORE_CA="${store_ca}" \
             -e KUBEHENGE_E2E_RELEASE_KEY=/root/kubehenge/release.key \
             -e KUBEHENGE_E2E_KEEP=/root/kubehenge/management \

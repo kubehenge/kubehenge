@@ -13,7 +13,7 @@
 # and the workload tests take one of tls-inspection (the guests' HTTPS goes through a proxy that
 # re-signs it), proxy (only a proxy that tunnels leads out) or proxy-inspecting (only a proxy that
 # re-signs leads out), and the appliance also tls-inspection-recovery (the first setup lacks the Site
-# CA), as in appliance+proxy. Refuses an option it does not know, or one the test does not take.
+# CA), as in appliance+proxy. The appliance also takes dead-host (a second Proxmox VE node that joins, takes a management node and is then lost), alone. Refuses an option it does not know, or one the test does not take.
 variant() {
     variant_test=${1%%+*}
     [ "$1" != "${variant_test}" ] || return 0
@@ -90,8 +90,16 @@ variant() {
                 ;;
             *) ;;
         esac
+        if [ "${variant_option}" = dead-host ]; then
+            if [ "${variant_test}" != appliance ]; then
+                echo "only the appliance replaces a management node whose Proxmox VE node is gone, so ${variant_test} takes no dead-host" >&2
+                return 2
+            fi
+            echo 'export KUBEHENGE_E2E_DEAD_HOST=true'
+            continue
+        fi
         if [ "${variant_workload}" = false ]; then
-            echo "test ${variant_test} takes no option but management-<MiB> or, for appliance, recreate-bucket or recreate-volume, not ${variant_option}" >&2
+            echo "test ${variant_test} takes no option but management-<MiB> or, for appliance, recreate-bucket, recreate-volume or dead-host, not ${variant_option}" >&2
             return 2
         fi
         case ${variant_option} in

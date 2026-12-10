@@ -8,7 +8,9 @@
 # off, upgrade the appliance under the running management cluster through its own updater and
 # through install.sh, each rolling back a release whose interface does not start first, and then
 # see the management cluster follow on its own, remove the management cluster from the interface and
-# then the appliance, and check that Proxmox VE is left as it was.
+# then the appliance, and check that Proxmox VE is left as it was. With KUBEHENGE_E2E_DEAD_HOST set (a
+# second node joined, three management nodes on the first) it also moves one of them to the second,
+# then loses that node and replaces the management node on it.
 #
 #   test/e2e/appliance.sh <release> <newer release> <newest release> <settings>
 #
@@ -418,6 +420,14 @@ if [ -n "${KUBEHENGE_E2E_SITE_CA_LATER:-}" ]; then
         '{passphrase: $p, settings: (. + {siteCA: $ca})}' "${work}/settings.json")
 fi
 
+# The dead-host lane's members have 3584 MiB, as the other lanes give theirs: the module's variables are
+# reached by an override file, since the appliance's root module passes no memory (docs/testing.md).
+if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
+    printf 'module "management" {\n  node_memory_mb     = 3584\n  node_memory_min_mb = 3584\n}\n' > "${work}/memory_override.tf"
+    pct exec "${ctid}" -- mkdir -p /var/lib/kubehenge/management
+    pct push "${ctid}" "${work}/memory_override.tf" /var/lib/kubehenge/management/memory_override.tf
+fi
+
 step "set the management cluster up from the interface"
 expect 202 "starting the setup" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup" "${setup}"
 expect 409 "a second setup beside it" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup" "${setup}"
@@ -615,6 +625,111 @@ mapi GET /api/v1/nodes
 body_has "a node lacks topology.kubernetes.io/region=kubehenge or its Proxmox VE node as zone" \
     --slurpfile s "${settings}" '.items | length > 0 and all(.[]; .metadata.labels["topology.kubernetes.io/region"] == "kubehenge"
         and (.metadata.labels["topology.kubernetes.io/zone"] as $z | $s[0].nodes | index($z) != null))'
+
+if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
+    # The management nodes' VMs as Proxmox VE has them, by name: node, ID, memory, SMBIOS UUID, MAC
+    # addresses and uptime.
+    member_facts() {
+        pvesh get /cluster/resources --type vm --output-format json |
+            jq -c '.[] | select(.name | test("-cp-[0-9]+$")) | {name, vmid, node}' |
+            while read -r vm; do
+                vm_node=$(printf '%s' "${vm}" | jq -r .node) vm_id=$(printf '%s' "${vm}" | jq -r .vmid)
+                config=$(pvesh get "/nodes/${vm_node}/qemu/${vm_id}/config" --output-format json)
+                uptime=$(pvesh get "/nodes/${vm_node}/qemu/${vm_id}/status/current" --output-format json | jq .uptime)
+                jq -nc --argjson vm "${vm}" --argjson c "${config}" --argjson up "${uptime}" \
+                    '$vm + {memory: $c.memory, smbios: $c.smbios1, uptime: $up,
+                    macs: [$c | to_entries[] | select(.key | test("^net[0-9]+$")) | .value | capture("=(?<mac>[0-9A-Fa-f:]{17})").mac]}'
+            done | jq -sc 'sort_by(.name)'
+    }
+    # check_nodes <JSON list>: the check of the settings with those nodes, its answer in $work/body.
+    check_nodes() {
+        check_body=$(jq -c --argjson n "$1" '{settings: (. + {nodes: $n})}' "${work}/settings.json")
+        expect 200 "the check of the nodes $1" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup/check" "${check_body}"
+    }
+    # apply_nodes <JSON list>: applies the settings with those nodes and waits for the job.
+    apply_nodes() {
+        apply_body=$(jq -c --arg p "${passphrase}" --argjson n "$1" '{passphrase: $p, settings: (. + {nodes: $n})}' "${work}/settings.json")
+        expect 202 "applying the nodes $1" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup" "${apply_body}"
+        until_true 3600 "the apply of the nodes $1 to end" job_ended
+        job_was apply succeeded true
+    }
+    # members_in <JSON object>: whether the management cluster has three Ready nodes in the zones given by name.
+    members_in() {
+        mapi GET /api/v1/nodes
+        jq -e --argjson z "$1" '.items | length == 3 and all(.[]; any(.status.conditions[]; .type == "Ready" and .status == "True"))
+        and ([.[] | .metadata | {(.name): .labels["topology.kubernetes.io/zone"]}] | add) == $z' "${work}/body" > /dev/null
+    }
+    removed_member() {
+        setup_status
+        jq -e --arg n "${cp1}" '.managementMembers | any(.name == $n and .removed == true)' "${work}/body" > /dev/null
+    }
+    pve2_offline() {
+        pvesh get /nodes --output-format json | jq -e '.[] | select(.node == "pve2" and .status == "offline")' > /dev/null
+    }
+
+    step "a management node moved to the second Proxmox VE node, then replaced after that node left the cluster"
+    facts_before=$(member_facts)
+    printf '%s\n' "${facts_before}" | jq -e 'length == 3 and all(.[]; .memory == 3584 and .node == "pve")' > /dev/null ||
+        fail "the management VMs are not three, on pve, with 3584 MiB each: ${facts_before}"
+    cp0=$(printf '%s' "${facts_before}" | jq -r '.[0].name') cp1=$(printf '%s' "${facts_before}" | jq -r '.[1].name')
+    cp2=$(printf '%s' "${facts_before}" | jq -r '.[2].name') old_vmid=$(printf '%s' "${facts_before}" | jq -r '.[1].vmid')
+    # The first member holds the backup volume's host, so it never moves.
+    check_nodes '["pve2","pve"]'
+    body_is ".errors | any(test(\"${cp0}\"))" "the check lets the first management node move"
+    check_nodes '["pve","pve2"]'
+    body_is '.errors == []' "the check refuses a move of one management node to the second node"
+    body_is ".warnings | any(test(\"${cp1} moves to pve2\"))" "the check does not warn that ${cp1} moves to pve2 while running"
+    apply_nodes '["pve","pve2"]'
+    facts_moved=$(member_facts)
+    printf '%s\n' "${facts_moved}" "${facts_before}" | jq -se '.[0] as $a | .[1] as $b |
+    $a[1].node == "pve2" and $a[0].node == "pve" and $a[2].node == "pve"
+    and all(range(3); ($a[.] | del(.node, .uptime)) == ($b[.] | del(.node, .uptime)))
+    and all(range(3); $a[.].uptime >= $b[.].uptime)' > /dev/null ||
+        fail "the move changed more than the node of ${cp1}, or restarted a VM (before ${facts_before}, after ${facts_moved})"
+    until_true 600 "the management nodes Ready, ${cp1} in zone pve2" members_in "{\"${cp0}\": \"pve\", \"${cp1}\": \"pve2\", \"${cp2}\": \"pve\"}"
+    expect 200 "the management cluster's health after the move" request "${work}/admin.jar" "${ui}/api/setup/health"
+    body_is '.etcd.members == 3 and .etcd.healthy == 3' "etcd lost a member in the move"
+    apply_nodes '["pve","pve2"]'
+    facts_again=$(member_facts)
+    [ "${facts_again}" = "${facts_moved}" ] || fail "a second apply of the same nodes changed a management VM"
+
+    # pve2 stops without a clean shutdown: its guests and cluster services are killed, and pve drops its
+    # traffic. pve alone then keeps the quorum.
+    ssh -o BatchMode=yes pve2 'pkill -9 -f qemu-system; systemctl kill --kill-who=all -s KILL pve-ha-lrm pve-ha-crm pve-cluster corosync' || true
+    ip route add blackhole 172.21.99.4/32
+    pvecm expected 1
+    until_true 180 "pve2 to show offline" pve2_offline
+    check_nodes '["pve"]'
+    body_is '.errors | any(test("pve2"))' "the check accepts the removal of pve2 while it is only offline"
+    expect 200 "the interface while pve2 is offline" request "${work}/admin.jar" "${ui}/api/setup"
+    body_is ".managementMembers | all(.name != \"${cp1}\" or .removed != true)" "the interface calls pve2 removed while it is only offline"
+
+    pvecm delnode pve2
+    until_true 120 "the interface to show ${cp1} on a removed node" removed_member
+    check_nodes '["pve"]'
+    body_is '.errors == []' "the check refuses the replacement of ${cp1} once pve2 left the cluster"
+    body_is ".warnings | any(test(\"${cp1}\"))" "the check does not warn that ${cp1} is made again"
+    apply_nodes '["pve"]'
+    facts_replaced=$(member_facts)
+    printf '%s\n' "${facts_replaced}" "${facts_moved}" | jq -se '.[0] as $a | .[1] as $b |
+    ($a | length) == 3 and all($a[]; .node == "pve" and .memory == 3584)
+    and ($a[0] | del(.node, .uptime)) == ($b[0] | del(.node, .uptime)) and ($a[2] | del(.node, .uptime)) == ($b[2] | del(.node, .uptime))
+    and $a[1].vmid != $b[1].vmid' > /dev/null ||
+        fail "the replacement did not keep the other two management VMs or make ${cp1} again on pve (before ${facts_moved}, after ${facts_replaced})"
+    until_true 900 "the management nodes Ready, all in zone pve" members_in "{\"${cp0}\": \"pve\", \"${cp1}\": \"pve\", \"${cp2}\": \"pve\"}"
+    jq -e --arg n "${cp1}" '.items[] | select(.metadata.name == $n) | .status.addresses[] | select(.type == "InternalIP" and .address == "172.20.99.12")' "${work}/body" > /dev/null ||
+        fail "${cp1} does not keep its address"
+    expect 200 "the management cluster's health after the replacement" request "${work}/admin.jar" "${ui}/api/setup/health"
+    body_is '.etcd.members == 3 and .etcd.healthy == 3' "etcd does not have three healthy members after the replacement"
+    apply_nodes '["pve"]'
+    facts_again=$(member_facts)
+    [ "${facts_again}" = "${facts_replaced}" ] || fail "a second apply after the replacement changed a management VM"
+    # What the guide has an administrator remove: Proxmox VE keeps the VM's file for the node that left.
+    test -f "/etc/pve/nodes/pve2/qemu-server/${old_vmid}.conf" || fail "the old VM's configuration is not left under pve2"
+    rm "/etc/pve/nodes/pve2/qemu-server/${old_vmid}.conf"
+    rm -r /etc/pve/nodes/pve2
+    ip route del blackhole 172.21.99.4/32
+fi
 
 step "a management VM deleted and made again: the backup volume keeps its snapshots"
 jq -r '[.[].key | select(startswith("management/etcd/"))] | sort | .[]' "${work}/volume-list" > "${work}/volume-before"

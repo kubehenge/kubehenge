@@ -118,7 +118,7 @@ func TestRemoveDeletesOrFencesTheAppliancesCopy(t *testing.T) {
 			a.OpenVolume = func(context.Context) (provisioner.ObjectStore, error) { return empty, nil }
 			talos := &fakeManagementTalos{}
 			a.Talos = talos
-			if err := a.RecoverManagement(passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+			if err := a.RecoverManagement(passphrase, nil, nil, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 				t.Fatal(err)
 			}
 			j := waitFor(t, a)

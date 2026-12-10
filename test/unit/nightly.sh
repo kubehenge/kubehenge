@@ -58,9 +58,9 @@ lanes_and_parts=$(sh "${ci}/scope.sh" --all | jq -j '(.[] | . + " "), "|", (.[] 
 lanes=${lanes_and_parts%%|*}
 # The dual-stack lane is the nightly run's own, kept out of the rotation's checks below.
 dual_stack=kubeadm+calico+dual-stack
-# The recreations of the management cluster, from a bucket and from the backup volume, run nightly as
-# the appliance test with an option.
-recreates='appliance+recreate-bucket appliance+recreate-volume'
+# The recreations of the management cluster, from a bucket and from the backup volume, and the
+# replacement of a node that left the Proxmox VE cluster run nightly as the appliance test with an option.
+recreates='appliance+recreate-bucket appliance+recreate-volume appliance+dead-host'
 # The lanes behind TLS inspection and behind proxies, as test/e2e/ci/egress.sh sets them up: the
 # option is on each test of a lane, and the test after the first is one a pull request runs too.
 egress_lanes='appliance+tls-inspection,k3s-addons-a+tls-inspection appliance+tls-inspection-recovery appliance+proxy,k3s-addons-a+proxy appliance+proxy-inspecting,k3s-addons-a+proxy-inspecting'
@@ -109,7 +109,7 @@ while [ "${night}" -lt "${nights}" ]; do
     done
     for lane in ${tests}; do
         case ${lane} in
-            "${dual_stack}" | appliance+recreate-*) continue ;;
+            "${dual_stack}" | appliance+recreate-* | appliance+dead-host) continue ;;
             appliance+tls-inspection* | appliance+proxy*) continue ;;
             *+*) ;;
             *) continue ;;
@@ -270,6 +270,8 @@ refused management-grow+calico
 refused appliance-upgrade+calico
 refused management-cluster+recreate-bucket
 refused appliance-upgrade+recreate-volume
+refused management-cluster+dead-host
+refused kubeadm+dead-host
 refused management-cluster+management-
 refused management-cluster+management-0
 refused management-cluster+management-035
@@ -308,6 +310,7 @@ export KUBEHENGE_E2E_RELEASES=github'
 reads rke2-machines+github-releases 'export KUBEHENGE_E2E_RELEASES=github'
 reads appliance+recreate-bucket 'export KUBEHENGE_E2E_RECREATE=bucket'
 reads appliance+recreate-volume 'export KUBEHENGE_E2E_RECREATE=volume'
+reads appliance+dead-host 'export KUBEHENGE_E2E_DEAD_HOST=true'
 reads appliance+tls-inspection 'export KUBEHENGE_E2E_EGRESS=tls-inspection'
 reads appliance+tls-inspection-recovery 'export KUBEHENGE_E2E_EGRESS=tls-inspection-recovery'
 reads appliance+recreate-volume+proxy 'export KUBEHENGE_E2E_RECREATE=volume

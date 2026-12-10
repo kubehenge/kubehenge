@@ -1434,6 +1434,16 @@ export interface SetupStatus {
   siteFault?: string;
   /** The Proxmox VE host's time servers, which the management cluster takes while the settings name none. */
   timeServers?: string[];
+  /** The running management cluster's members and the nodes their VMs are on. */
+  managementMembers?: ManagementMember[];
+}
+
+export interface ManagementMember {
+  name: string;
+  /** Where the VM is, empty where the member has none. */
+  node?: string;
+  /** The Proxmox VE cluster no longer lists the node. Left out where the session cannot read its members. */
+  removed?: boolean;
 }
 
 export interface SitePlace {

@@ -75,7 +75,7 @@ func TestAnExistingManagementClusterGrowsAfterItsNodes(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ was, now int }{{1, 3}, {1, 5}, {3, 5}, {5, 5}} {
 		for name, now := range nodeCountSettings(c.now) {
-			if err := now.KeepsFixed(nodeCountSettings(c.was)[name]); err != nil {
+			if err := now.KeepsFixed(nodeCountSettings(c.was)[name], nil); err != nil {
 				t.Errorf("%s from %d to %d: %v", name, c.was, c.now, err)
 			}
 		}
@@ -86,7 +86,7 @@ func TestAnExistingManagementClusterDoesNotShrink(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ was, now int }{{3, 1}, {5, 3}, {5, 1}} {
 		for name, now := range nodeCountSettings(c.now) {
-			err := now.KeepsFixed(nodeCountSettings(c.was)[name])
+			err := now.KeepsFixed(nodeCountSettings(c.was)[name], nil)
 			if err == nil || !strings.Contains(err.Error(), "the nodes there keep theirs") {
 				t.Errorf("%s from %d to %d: %v", name, c.was, c.now, err)
 			}

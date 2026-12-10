@@ -51,7 +51,7 @@ func TestApplyRecordsTheSiteTrustItGave(t *testing.T) {
 	t.Parallel()
 	a, ready := newAppliance(t)
 	s := settings("pve1")
-	if err := a.Apply(s, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+	if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != "succeeded" {
@@ -69,7 +69,7 @@ func TestASuccessfulRunClearsTheNodeFault(t *testing.T) {
 	if a.SiteFault() == "" {
 		t.Fatal("the fault was not kept")
 	}
-	if err := a.Apply(settings("pve1"), "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+	if err := a.Apply(settings("pve1"), nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != "succeeded" {

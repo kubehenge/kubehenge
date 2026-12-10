@@ -50,6 +50,9 @@ type Inventory struct {
 	// UsedVMIDs are the IDs of the VMs and containers the user sees. Nil means they could not be
 	// read.
 	UsedVMIDs map[int]bool
+	// Placed is the live node of each management member of a running cluster, by index, empty where
+	// a member has none. Nil means it is not known or there is no cluster.
+	Placed []string
 	// APIReach is what the Proxmox VE firewalls let in on the API port. Nil means it could not be
 	// read.
 	APIReach *pve.APIReach
@@ -139,6 +142,9 @@ func (s *Settings) Preflight(inv *Inventory, owned bool) Findings { //nolint:rev
 		s.checkVMIDs(inv, &f)
 		s.checkWorkloadVMIDs(inv, &f)
 	}
+	if owned {
+		checkRoom(inv, &f, s.gainedVMs(inv.Placed))
+	}
 	s.checkAPIFamily(inv, &f)
 	s.checkAPIReach(inv, &f)
 	s.checkURLResolves(inv, &f)
@@ -219,8 +225,12 @@ func (s *Settings) checkNodesExist(inv *Inventory, f *Findings) {
 	if inv.Nodes == nil {
 		return
 	}
+	missing, offline := "Choose a node that exists.", "Start it, or choose another node."
+	if inv.Placed != nil {
+		missing, offline = "Choose the node that replaces it.", "Start it, or remove it from the Proxmox VE cluster to replace its management node."
+	}
 	for _, name := range s.Nodes {
-		checkNodeExists(inv, f, name, "Choose a node that exists.", "Start it, or choose another node.")
+		checkNodeExists(inv, f, name, missing, offline)
 	}
 }
 
@@ -466,7 +476,12 @@ func (s *Settings) checkBuildPlace(inv *Inventory, f *Findings) {
 }
 
 func (s *Settings) checkMemory(inv *Inventory, f *Findings) {
-	for node, count := range s.vmsOn() {
+	checkRoom(inv, f, s.vmsOn())
+}
+
+// checkRoom checks that each node has the memory for the management VMs it is to hold.
+func checkRoom(inv *Inventory, f *Findings, vms map[string]int) {
+	for node, count := range vms {
 		i := slices.IndexFunc(inv.Nodes, func(n pve.Node) bool { return n.Node == node })
 		if i < 0 || inv.Nodes[i].MaxMemory == 0 {
 			continue

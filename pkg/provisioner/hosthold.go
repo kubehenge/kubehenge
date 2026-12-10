@@ -18,6 +18,8 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // RemediationHeldCondition is true on a Cluster while Kubehenge keeps Cluster API from replacing
@@ -124,18 +126,12 @@ func haMaintenance(ctx context.Context, r proxmoxReader) (map[string]bool, error
 	return maintenance, err
 }
 
-// clusterNodesPath is the cluster's own list of members. Proxmox VE's `src/PVE/API2/ClusterConfig.pm`
-// registers it as `nodes`, checks `Sys.Audit` on `/`, and builds it from the nodelist of
-// `corosync.conf`. `pvecm delnode` takes a node out of that list, while its VMs stay in the
-// resource list until their configuration files are removed.
-const clusterNodesPath = "/cluster/config/nodes"
-
 // removedNodes lists the nodes that run guests of the resource list and are not in the cluster's
 // membership. An empty membership proves nothing, as on a node outside a cluster, so then no node
 // is called removed. A refused or failed read is the caller's to handle.
 func removedNodes(ctx context.Context, r proxmoxReader, guests map[int64]pveGuest) (map[string]bool, error) {
 	var members []pveNodeUse
-	if err := r.Get(ctx, clusterNodesPath, &members); err != nil {
+	if err := r.Get(ctx, pve.ClusterMembersPath, &members); err != nil {
 		return nil, fmt.Errorf("reading the cluster's nodes: %w", err)
 	}
 	if len(members) == 0 {

@@ -27,6 +27,21 @@ const password = (value: string, set: (v: string) => void) =>
     );
   };
 
+const nodeList = (text: string): string[] | undefined => {
+  const nodes = text
+    .split(",")
+    .map((n) => n.trim())
+    .filter((n) => n !== "");
+  return nodes.length > 0 ? nodes : undefined;
+};
+
+// replacementNodes asks for the nodes to make the VMs on, where one has left the Proxmox VE cluster.
+const replacementNodes = (value: string, set: (v: string) => void): JSX.Element => (
+  <Field label="Replacement nodes">
+    {(id) => <input id={id} value={value} placeholder="pve1, pve2, pve3" onChange={(e) => set(e.target.value)} />}
+  </Field>
+);
+
 /** BackupWarning is the standing warning that the management cluster's etcd is not backed up. */
 export function BackupWarning({
   backups: b,
@@ -270,6 +285,7 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
 export function RecoverDialog({ onClose }: { onClose: () => void }): JSX.Element {
   const ask = useStatePassphrase();
   const [passphrase, setPassphrase] = useState("");
+  const [nodes, setNodes] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [started, setStarted] = useState(false);
@@ -277,7 +293,7 @@ export function RecoverDialog({ onClose }: { onClose: () => void }): JSX.Element
     setBusy(true);
     setError(undefined);
     try {
-      await api.recoverManagement(passphrase);
+      await api.recoverManagement(passphrase, nodeList(nodes));
       setStarted(true);
     } catch (err) {
       setError(errorMessage(err));
@@ -325,6 +341,7 @@ export function RecoverDialog({ onClose }: { onClose: () => void }): JSX.Element
         lost.
       </p>
       {ask && <Field label="State passphrase">{password(passphrase, setPassphrase)}</Field>}
+      {replacementNodes(nodes, setNodes)}
       <ErrorBox message={error} />
     </Dialog>
   );
@@ -334,6 +351,7 @@ export function RecoverDialog({ onClose }: { onClose: () => void }): JSX.Element
 export function RecreateDialog({ snapshot: s, onClose }: { snapshot: EtcdSnapshot; onClose: () => void }): JSX.Element {
   const ask = useStatePassphrase();
   const [passphrase, setPassphrase] = useState("");
+  const [nodes, setNodes] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [started, setStarted] = useState(false);
@@ -341,7 +359,7 @@ export function RecreateDialog({ snapshot: s, onClose }: { snapshot: EtcdSnapsho
     setBusy(true);
     setError(undefined);
     try {
-      await api.recreateManagement(s.name, passphrase);
+      await api.recreateManagement(s.name, passphrase, nodeList(nodes));
       setStarted(true);
     } catch (err) {
       setError(errorMessage(err));
@@ -388,6 +406,7 @@ export function RecreateDialog({ snapshot: s, onClose }: { snapshot: EtcdSnapsho
         Makes the VMs again and restores etcd to {dateTime(s.time)}. Clusters changed since go back to then.
       </p>
       {ask && <Field label="State passphrase">{password(passphrase, setPassphrase)}</Field>}
+      {replacementNodes(nodes, setNodes)}
       <ErrorBox message={error} />
     </Dialog>
   );

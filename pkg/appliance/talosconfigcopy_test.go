@@ -26,7 +26,7 @@ func firstRunWith(t *testing.T, a *Appliance, word string) {
 	case "fail":
 		s.SearchDomains = []string{"fail"}
 	}
-	if err := a.Apply(s, passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(s, nil, passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 }

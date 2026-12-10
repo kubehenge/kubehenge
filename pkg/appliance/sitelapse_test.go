@@ -20,7 +20,7 @@ import (
 func saveLapsedSiteCA(t *testing.T, a *Appliance, ready chan []byte) *Settings {
 	t.Helper()
 	a.Release = "0.1.0"
-	if err := a.Apply(settings("pve1"), "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+	if err := a.Apply(settings("pve1"), nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, a)
@@ -55,12 +55,12 @@ func TestCheckAcceptsTheSavedSiteCAThatHasLapsedAndRefusesANewOne(t *testing.T) 
 	saved := saveLapsedSiteCA(t, a, ready)
 	same := settings("pve1")
 	same.SiteCA = saved.SiteCA
-	if err := a.Check(same); err != nil {
+	if err := a.Check(same, nil); err != nil {
 		t.Errorf("the saved site CA, run out since, stopped the check: %v", err)
 	}
 	other := settings("pve1")
 	other.SiteCA = lapsedAuthority(t)
-	if err := a.Check(other); err == nil {
+	if err := a.Check(other, nil); err == nil {
 		t.Error("a different site CA that has run out passed the check")
 	}
 }

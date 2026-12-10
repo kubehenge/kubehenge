@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -392,6 +393,29 @@ func (a *Accounts) Storages(ctx context.Context, t *Ticket) ([]Storage, error) {
 		configs = nil
 	}
 	return StoragesOf(res, configs), nil
+}
+
+// ClusterMembersPath is the cluster's own list of members. Proxmox VE's `src/PVE/API2/ClusterConfig.pm`
+// registers it as `nodes`, checks `Sys.Audit` on `/`, and builds it from the nodelist of
+// `corosync.conf`. `pvecm delnode` takes a node out of that list, while its VMs stay in the
+// resource list until their configuration files are removed.
+const ClusterMembersPath = "/cluster/config/nodes"
+
+// ClusterMembers lists the nodes of the Proxmox VE cluster. A node outside a cluster has none, which
+// proves nothing about any node. Reading it needs Sys.Audit on /, and a user without it gets
+// ErrForbidden.
+func (a *Accounts) ClusterMembers(ctx context.Context, t *Ticket) ([]string, error) {
+	var res []struct {
+		Node string `json:"node"`
+	}
+	if err := a.get(ctx, t, ClusterMembersPath, &res); err != nil {
+		return nil, err
+	}
+	members := make([]string, len(res))
+	for i, m := range res {
+		members[i] = m.Node
+	}
+	return members, nil
 }
 
 // Nodes lists the nodes the user may see.
@@ -965,6 +989,27 @@ func (a *Accounts) VMMACs(ctx context.Context, t *Ticket, node string, vmid int)
 		return nil, err
 	}
 	return cardMACs(textEntries(config)), nil
+}
+
+// diskKey matches the entries of a VM's configuration that hold a disk.
+var diskKey = regexp.MustCompile(`^((scsi|virtio|sata|ide)\d+|efidisk0|tpmstate0)$`)
+
+// VMDisks are the volumes of a VM's disks, as "storage:volume", from its configuration. CD-ROM
+// drives are left out.
+func (a *Accounts) VMDisks(ctx context.Context, t *Ticket, node string, vmid int) ([]string, error) {
+	var config map[string]any
+	if err := a.get(ctx, t, "/nodes/"+url.PathEscape(node)+"/qemu/"+strconv.Itoa(vmid)+"/config", &config); err != nil {
+		return nil, err
+	}
+	var disks []string
+	for key, entry := range textEntries(config) {
+		volume, _, _ := strings.Cut(entry, ",")
+		if diskKey.MatchString(key) && !strings.Contains(entry, "media=cdrom") && volume != "none" {
+			disks = append(disks, volume)
+		}
+	}
+	slices.Sort(disks)
+	return disks, nil
 }
 
 // cardMACs are the MAC addresses in the net entries of a VM's configuration, which read

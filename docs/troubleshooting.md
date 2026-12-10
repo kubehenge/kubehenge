@@ -297,6 +297,20 @@ A version lowered through `version_overrides` is refused ("Downgrade is not supp
 2. Delete its cache Secret in its namespace (`<type>-<name>-<version>-cache`, such as `bootstrap-k3s-v0.4.0-cache`). The operator then installs it again and renews its conditions.
 3. Apply again.
 
+### A Proxmox VE node of the management cluster is gone
+
+A management node's VM lives on one Proxmox VE node. Kubehenge calls that node gone only once the Proxmox VE cluster no longer lists it, which is what `pvecm delnode <node>` does. A node that is offline, fenced or rebooting is still a member. An apply that would move a VM off it is refused, and the message says to start the node or remove it from the Proxmox VE cluster. The check needs `Sys.Audit` on `/`. Without it, no node is called gone.
+
+To replace the management node that was on the gone node:
+
+1. Power the old node off. A node removed while it still runs would keep the old VM alive beside the new one, and the check refuses while that member is healthy in etcd.
+2. Name a live node for it in **Proxmox VE nodes** on the setup page, or run `kubehenge appliance settings set --nodes <list>`. The list may name a node twice when no spare node is left, such as `a,a,c`. Its warning names the node that is made again. Apply.
+3. The run forgets what OpenTofu holds on the gone node, makes the VM on the live node with the same name and address, and Talos joins it to etcd again. Both other members must be healthy for that. With fewer than two of three, or a single node, there is no quorum to keep. The apply says etcd has lost its majority. Use **Administration, Backups, Recreate** or **Recover**, which take the same node list.
+4. If the first node was the gone one, its backup volume is made again, empty, on the new node. A volume on node-local storage is lost with the node.
+5. Remove what Proxmox VE keeps for the node that left. It holds the old VM's configuration under `/etc/pve/nodes/<node>/qemu-server/<id>.conf`, and the run's log names the file. Delete the file, then `/etc/pve/nodes/<node>` itself, before a new host joins under the same name, or it would adopt the file. An old disk on shared storage stays as a volume of the old VM ID until you delete it. To keep it, move the configuration file to a live node first, as Proxmox VE's own recovery says. The VM then runs on that node, nothing is forgotten, and the list names that node. Remove a leftover HA resource of the old VM ID too.
+
+When two management nodes share a host, move one to a node that holds none. Name the node in the list. One node moves per apply, never the first, which stays beside the backup volume. The VM migrates while running, keeps its ID, address and etcd data, and the apply refuses it while a node is unhealthy, while the backup volume's disk is attached to it, or without `VM.Migrate` on the management pool. A migration that fails leaves the VM where it was. Apply again, name another node, or apply the old list.
+
 ### Backups onto the backup volume fail
 
 The management cluster's Health shows the failure, and **Administration, Backups** gives its error. The appliance tries again after 15 minutes.

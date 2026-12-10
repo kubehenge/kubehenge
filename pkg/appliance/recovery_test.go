@@ -402,14 +402,14 @@ func TestRecreateMakesTheVMsBeforeTheRestoreAndAppliesWholeAfter(t *testing.T) {
 	var kubeconfig []byte
 	ready := func(_ context.Context, k []byte) error { kubeconfig = k; return nil }
 
-	if err = a.RecreateManagement(ctx, "../identity.age", passphrase, ticket(), ready); err == nil {
+	if err = a.RecreateManagement(ctx, "../identity.age", passphrase, nil, nil, ticket(), ready); err == nil {
 		t.Fatal("recreated from something that is no snapshot")
 	}
 	requirePassphrase(t, a)
-	if err = a.RecreateManagement(ctx, taken.Name, "wrong passphrase, long enough", ticket(), ready); !errors.Is(err, ErrPassphrase) {
+	if err = a.RecreateManagement(ctx, taken.Name, "wrong passphrase, long enough", nil, nil, ticket(), ready); !errors.Is(err, ErrPassphrase) {
 		t.Fatalf("wrong passphrase: %v", err)
 	}
-	if err = a.RecreateManagement(ctx, taken.Name, passphrase, ticket(), ready); err != nil {
+	if err = a.RecreateManagement(ctx, taken.Name, passphrase, nil, nil, ticket(), ready); err != nil {
 		t.Fatal(err)
 	}
 	j := waitFor(t, a)

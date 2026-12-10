@@ -339,7 +339,7 @@ func TestApplyPassesTheExtraClusterNamespaces(t *testing.T) {
 		return string(raw)
 	}
 	ready := func(context.Context, []byte) error { return nil }
-	if err := a.Apply(settings("pve1"), "correct horse battery staple", ticket(), ready); err != nil {
+	if err := a.Apply(settings("pve1"), nil, "correct horse battery staple", ticket(), ready); err != nil {
 		t.Fatal(err)
 	}
 	// The module's variable takes a list, never null.
@@ -348,7 +348,7 @@ func TestApplyPassesTheExtraClusterNamespaces(t *testing.T) {
 	}
 	s := settings("pve1")
 	s.ExtraClusterNamespaces = []string{"team-a"}
-	if err := a.Apply(s, "correct horse battery staple", ticket(), ready); err != nil {
+	if err := a.Apply(s, nil, "correct horse battery staple", ticket(), ready); err != nil {
 		t.Fatal(err)
 	}
 	if v := vars(); !strings.Contains(v, "\"extraClusterNamespaces\": [\n      \"team-a\"\n    ]") {
@@ -369,7 +369,7 @@ func TestApply(t *testing.T) {
 	if a.Ready() {
 		t.Fatal("ready before any apply")
 	}
-	if err := a.Apply(settings("pve1"), "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+	if err := a.Apply(settings("pve1"), nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	j := waitFor(t, a)
@@ -446,7 +446,7 @@ func TestApply(t *testing.T) {
 func TestApplyHoldsTheProvidersToTheModulesLock(t *testing.T) {
 	t.Parallel()
 	a, ready := newAppliance(t)
-	if err := a.Apply(settings("pve1"), "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+	if err := a.Apply(settings("pve1"), nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != "succeeded" {
@@ -486,7 +486,7 @@ func TestCredential(t *testing.T) {
 	if _, err := a.Credential(context.Background(), "correct horse battery staple", "kubeconfig"); err == nil {
 		t.Fatal("a credential before any apply")
 	}
-	if err := a.Apply(settings("pve1"), "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+	if err := a.Apply(settings("pve1"), nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, a)
@@ -510,7 +510,7 @@ func TestCredential(t *testing.T) {
 func TestRemove(t *testing.T) {
 	t.Parallel()
 	a, ready := newAppliance(t)
-	if err := a.Apply(settings("pve1"), "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+	if err := a.Apply(settings("pve1"), nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, a)
@@ -609,7 +609,7 @@ func TestTemplateBuildIsRecorded(t *testing.T) {
 func TestApplyLogSaysWhatItLeftOut(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
-	if err := a.Apply(settings("long"), "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(settings("long"), nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	j := waitFor(t, a)
@@ -623,7 +623,7 @@ func TestApplyLogSaysWhatItLeftOut(t *testing.T) {
 func TestApplyFails(t *testing.T) {
 	t.Parallel()
 	a, ready := newAppliance(t)
-	if err := a.Apply(settings("fail"), "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+	if err := a.Apply(settings("fail"), nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	j := waitFor(t, a)
@@ -656,7 +656,7 @@ func TestSwitchingHAOffLastsUntilARunGetsThrough(t *testing.T) {
 	a, _ := newAppliance(t)
 	apply := func(s *Settings, want string) {
 		t.Helper()
-		if err := a.Apply(s, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 		if j := waitFor(t, a); j.State != want {
@@ -706,7 +706,7 @@ func TestOfferingHARulesReachesTheModule(t *testing.T) {
 	for _, offer := range []bool{true, false} {
 		s := settings("pve1")
 		s.OfferHARules = offer
-		if err := a.Apply(s, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 		if j := waitFor(t, a); j.State != "succeeded" {
@@ -732,7 +732,7 @@ func TestClusterDatastoreAllocateReachesTheModule(t *testing.T) {
 	for _, on := range []bool{false, true} {
 		s := settings("pve1")
 		s.ClusterDatastoreAllocate = on
-		if err := a.Apply(s, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 		if j := waitFor(t, a); j.State != "succeeded" {
@@ -757,7 +757,7 @@ func TestClusterSysAuditReachesTheModule(t *testing.T) {
 		on := set == nil || *set
 		s := settings("pve1")
 		s.ClusterSysAudit = set
-		if err := a.Apply(s, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 		if j := waitFor(t, a); j.State != "succeeded" {
@@ -785,7 +785,7 @@ func TestNodeBootLogsReachTheModule(t *testing.T) {
 		on := set == nil || *set
 		s := settings("pve1")
 		s.NodeBootLogs = set
-		if err := a.Apply(s, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 		if j := waitFor(t, a); j.State != "succeeded" {
@@ -813,7 +813,7 @@ func TestAPIAuditLogReachesTheModule(t *testing.T) {
 		on := set == nil || *set
 		s := settings("pve1")
 		s.APIAuditLog = set
-		if err := a.Apply(s, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 		if j := waitFor(t, a); j.State != "succeeded" {
@@ -835,7 +835,7 @@ func TestEtcdRestoreReachesTheModule(t *testing.T) {
 	a, _ := newAppliance(t)
 	s := settings("pve1")
 	s.EtcdRestore = true
-	if err := a.Apply(s, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != "succeeded" {
@@ -858,7 +858,7 @@ func TestHeadlampSignInReachesTheModule(t *testing.T) {
 	a, _ := newAppliance(t)
 	s := settings("pve1")
 	s.HeadlampSignIn = true
-	if err := a.Apply(s, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != "succeeded" {
@@ -882,7 +882,7 @@ func TestHeadlampActionsReachTheModule(t *testing.T) {
 	a, _ := newAppliance(t)
 	s := settings("pve1")
 	s.HeadlampActions = true
-	if err := a.Apply(s, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != "succeeded" {
@@ -992,7 +992,7 @@ func TestErrorDiagnosticKeepsOnlyErrors(t *testing.T) {
 func TestFailedRunCarriesEveryErrorDiagnostic(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
-	if err := a.Apply(settings("twofail"), "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(settings("twofail"), nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	j := waitFor(t, a)
@@ -1184,12 +1184,11 @@ func TestFixedOnceCreated(t *testing.T) {
 		"gateway":         {func(s *Settings) { s.Gateway = "10.0.0.254" }, "Gateway: stays 10.0.0.1"},
 		"VM disks":        {func(s *Settings) { s.VMDatastore = "ceph" }, "VM disks: stays local-lvm"},
 		"pod ranges":      {func(s *Settings) { s.PodSubnets = []string{"10.50.0.0/16"} }, "Pod ranges: stay 10.244.0.0/16"},
-		"nodes moved":     {func(s *Settings) { s.Nodes = []string{"pve2"} }, "Proxmox VE nodes: stay pve1 once the management cluster exists, or its VMs would migrate"},
-		"node added":      {func(s *Settings) { s.Nodes = []string{"pve1", "pve2"} }, "Proxmox VE nodes: stay pve1"},
+		"nodes moved":     {func(s *Settings) { s.Nodes = []string{"pve2"} }, "Proxmox VE nodes: kubehenge-cp-0 stays on pve1, where the backup volume is."},
 	} {
 		s := settings("pve1")
 		c.change(s)
-		if err := s.KeepsFixed(was); err == nil || !strings.Contains(err.Error(), c.want) {
+		if err := s.KeepsFixed(was, []string{"pve1"}); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
 		}
 	}
@@ -1197,19 +1196,20 @@ func TestFixedOnceCreated(t *testing.T) {
 	grown.NodeAddresses = []string{"10.0.0.11/24", "10.0.0.12/24", "10.0.0.13/24"}
 	grown.PodSubnets = []string{"10.244.0.0/16"}
 	grown.WorkloadDatastores, grown.DNSServers, grown.Bridge = []string{"ceph"}, []string{"10.0.0.2"}, "vmbr1"
-	if err := grown.KeepsFixed(was); err != nil {
+	grown.Nodes = []string{"pve1", "pve2"}
+	if err := grown.KeepsFixed(was, []string{"pve1"}); err != nil {
 		t.Errorf("growing to three nodes and changing what may change: %v", err)
 	}
 
 	a, ready := newAppliance(t)
-	if err := a.Apply(was, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+	if err := a.Apply(was, nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, a)
 	<-ready
 	moved := settings("pve1")
 	moved.NodeAddresses = []string{"10.0.0.12/24"}
-	if err := a.Apply(moved, "correct horse battery staple", ticket(), nil); err == nil || !strings.Contains(err.Error(), "Node addresses:") {
+	if err := a.Apply(moved, nil, "correct horse battery staple", ticket(), nil); err == nil || !strings.Contains(err.Error(), "Node addresses:") {
 		t.Fatalf("moving the node of a running management cluster: %v", err)
 	}
 }
@@ -1217,7 +1217,7 @@ func TestFixedOnceCreated(t *testing.T) {
 func TestApplyFailsWithoutAClient(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
-	if err := a.Apply(settings("pve1"), "correct horse battery staple", ticket(), func(context.Context, []byte) error { return errors.New("no client") }); err != nil {
+	if err := a.Apply(settings("pve1"), nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return errors.New("no client") }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != "failed" || !strings.Contains(j.Error, "the interface cannot use it: no client") {
@@ -1231,10 +1231,10 @@ func TestOneApplyAtATime(t *testing.T) {
 	done := func(_ context.Context, k []byte) error { ready <- k; return nil }
 	held := settings("pve1")
 	held.ControllerImage = "held"
-	if err := a.Apply(held, "correct horse battery staple", ticket(), done); err != nil {
+	if err := a.Apply(held, nil, "correct horse battery staple", ticket(), done); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Apply(settings("pve1"), "correct horse battery staple", ticket(), done); !errors.Is(err, ErrBusy) {
+	if err := a.Apply(settings("pve1"), nil, "correct horse battery staple", ticket(), done); !errors.Is(err, ErrBusy) {
 		t.Fatalf("second apply: %v, want ErrBusy", err)
 	}
 	if _, err := LockJobs(a.Dir); !errors.Is(err, ErrBusy) {
@@ -1249,7 +1249,7 @@ func TestOneApplyAtATime(t *testing.T) {
 		t.Fatalf("the updater's lock after the run: %v", err)
 	}
 	defer unlock()
-	if err := a.Apply(settings("pve1"), "correct horse battery staple", ticket(), done); !errors.Is(err, ErrUpgrading) {
+	if err := a.Apply(settings("pve1"), nil, "correct horse battery staple", ticket(), done); !errors.Is(err, ErrUpgrading) {
 		t.Fatalf("apply during an upgrade: %v, want ErrUpgrading", err)
 	}
 }
@@ -1291,12 +1291,12 @@ func TestApplyRefuses(t *testing.T) {
 	a, _ := newAppliance(t)
 	bad := settings("pve1")
 	bad.NodeAddresses = []string{"10.0.0.11/24", "10.0.0.12/24"}
-	if err := a.Apply(bad, "correct horse battery staple", ticket(), nil); err == nil {
+	if err := a.Apply(bad, nil, "correct horse battery staple", ticket(), nil); err == nil {
 		t.Fatal("two nodes accepted")
 	}
 	bad = settings("pve1")
 	bad.NodeAddresses = []string{"10.0.0.11"}
-	if err := a.Apply(bad, "correct horse battery staple", ticket(), nil); err == nil {
+	if err := a.Apply(bad, nil, "correct horse battery staple", ticket(), nil); err == nil {
 		t.Fatal("an address without prefix accepted")
 	}
 	if a.Current() != nil {

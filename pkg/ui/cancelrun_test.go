@@ -22,7 +22,7 @@ func TestCancellingTheRun(t *testing.T) {
 
 	ticket := &pve.Ticket{Username: "admin@pve", Ticket: "PVE:admin@pve:1", CSRF: "csrf", Issued: time.Now()}
 	waiting := make(chan struct{})
-	err := a.Apply(a.SavedSettings(), statePassphrase, ticket, func(ctx context.Context, _ []byte) error {
+	err := a.Apply(a.SavedSettings(), nil, statePassphrase, ticket, func(ctx context.Context, _ []byte) error {
 		close(waiting)
 		<-ctx.Done()
 		return ctx.Err()

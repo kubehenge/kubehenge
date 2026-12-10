@@ -192,7 +192,7 @@ func TestTofuAddressesNameTheRootConfig(t *testing.T) {
 		t.Run(fmt.Sprintf("delete volume %v", deleteVolume), func(t *testing.T) {
 			t.Parallel()
 			a, ready := newAppliance(t)
-			if err := a.Apply(settings("pve1"), "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+			if err := a.Apply(settings("pve1"), nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 				t.Fatal(err)
 			}
 			waitFor(t, a)
@@ -230,7 +230,7 @@ func TestTofuAddressesNameTheRootConfig(t *testing.T) {
 func TestRemovingAPartMadeClusterAppliesNothing(t *testing.T) {
 	t.Parallel()
 	a, ready := newAppliance(t)
-	if err := a.Apply(settings("pve1"), "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+	if err := a.Apply(settings("pve1"), nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, a)

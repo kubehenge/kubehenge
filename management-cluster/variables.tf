@@ -28,12 +28,12 @@ variable "proxmox_insecure" {
 }
 
 variable "proxmox_nodes" {
-  description = "Proxmox VE nodes the management cluster's VMs run on, taken in turn: the first VM on the first node, the second on the second, and so on. Three nodes for three VMs keep the management cluster running when one node fails. Each node needs the bridge, vm_datastore and image_datastore. Once the VMs exist, a change of the list migrates each VM whose turn falls on another node."
+  description = "Proxmox VE nodes the management cluster's VMs run on, taken in turn: the first VM on the first node, the second on the second, and so on. A node may repeat, such as three VMs on two nodes. Three nodes for three VMs keep the management cluster running when one node fails. Each node needs the bridge, vm_datastore and image_datastore. Once the VMs exist, a change of the list migrates each VM whose turn falls on another node."
   type        = list(string)
 
   validation {
-    condition     = length(var.proxmox_nodes) > 0 && length(distinct(var.proxmox_nodes)) == length(var.proxmox_nodes)
-    error_message = "proxmox_nodes names at least one node, each once."
+    condition     = length(var.proxmox_nodes) > 0
+    error_message = "proxmox_nodes names at least one node."
   }
 }
 

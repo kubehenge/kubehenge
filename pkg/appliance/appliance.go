@@ -75,6 +75,8 @@ type Appliance struct {
 	// NextID reads the datacenter's next-id option as the ticket's user, for the range the
 	// management VMs' IDs are drawn from. Nil keeps the default range.
 	NextID func(ctx context.Context, t *pve.Ticket) (pve.NextID, error)
+	// Reads is what a change of the management nodes reads of Proxmox VE. Nil changes none.
+	Reads NodeReads
 	// Talos reaches the management cluster's nodes for its etcd backups and its first etcd start.
 	// OpenStore opens the backups' target, provisioner.OpenTarget when nil.
 	Talos     TalosAccess
@@ -175,7 +177,7 @@ func (a *Appliance) Current() *JobView {
 // and returns at once. ready is called with the interface's kubeconfig once it succeeds, and the
 // run fails with its error, since the interface cannot use the cluster then. The ticket has to
 // last the whole run, so the caller passes a freshly renewed one.
-func (a *Appliance) Apply(settings *Settings, passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
+func (a *Appliance) Apply(settings *Settings, placed []string, passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
 	// The run outlives the call, so it works on a copy the caller cannot change under it.
 	s := *settings
 	was := a.SavedSettings()
@@ -183,7 +185,7 @@ func (a *Appliance) Apply(settings *Settings, passphrase string, ticket *pve.Tic
 		return err
 	}
 	if was != nil && a.Ready() {
-		if err := s.KeepsFixed(was); err != nil {
+		if err := s.KeepsFixed(was, placed); err != nil {
 			return err
 		}
 	}
@@ -212,13 +214,13 @@ func (a *Appliance) Apply(settings *Settings, passphrase string, ticket *pve.Tic
 
 // Check validates settings as Apply would, against the running management cluster's too, without
 // starting a run.
-func (a *Appliance) Check(settings *Settings) error {
+func (a *Appliance) Check(settings *Settings, placed []string) error {
 	was := a.SavedSettings()
 	if err := settings.ValidateAgainst(was); err != nil {
 		return err
 	}
 	if was != nil && a.Ready() {
-		return settings.KeepsFixed(was)
+		return settings.KeepsFixed(was, placed)
 	}
 	return nil
 }

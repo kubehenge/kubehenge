@@ -1436,6 +1436,11 @@ func (*demoAccounts) APIReach(context.Context, *pve.Ticket) (*pve.APIReach, erro
 	return &pve.APIReach{Enabled: true}, nil
 }
 
+// ClusterMembers lists none, as a node outside a cluster does: the demo's nodes never leave.
+func (*demoAccounts) ClusterMembers(context.Context, *pve.Ticket) ([]string, error) {
+	return nil, nil
+}
+
 func (*demoAccounts) NextID(context.Context, *pve.Ticket) (pve.NextID, error) {
 	return pve.NextID{}, nil
 }

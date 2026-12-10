@@ -343,6 +343,7 @@ CI runs the end-to-end tier with Proxmox VE in a container (`.github/workflows/e
   - the upgrade from the latest published appliance
   - `appliance+recreate-bucket`, which deletes every management VM and recreates the cluster from the bucket's snapshot
   - `appliance+recreate-volume`, which does the same from the backup volume
+  - `appliance+dead-host`, which joins a second node, moves a management node to it while running, then cuts the node off, removes it from the Proxmox VE cluster and checks that the management node on it is made again on the first node, with the other two untouched
   - the four lanes [behind TLS inspection and proxies](#behind-tls-inspection-and-proxies)
   - `offline-templates`, which builds every RKE2, k3s and kubeadm template on each node OS, FIPS mode included, and fails if any VM had a network device while it baked or a template lacks its line, node OS, build or hardware in the listing. Name it in a dispatch's `tests` to run it alone. The other lanes' templates are built the same way (no network device), Talos's aside.
 - It runs kubeadm's test on IPv4 and IPv6 too, as `kubeadm+calico+dual-stack`.
@@ -409,6 +410,7 @@ test/e2e/ci/run.sh /tmp/e2e management-cluster-upgrade+management-3584   # any t
 test/e2e/ci/run.sh /tmp/e2e kubeadm+calico+dual-stack   # IPv4 and IPv6, IPv4 first, or +ipv6-first (up.sh then needs KUBEHENGE_E2E_IPV6=1)
 test/e2e/ci/run.sh /tmp/e2e k3s+github-releases   # RKE2 or k3s nodes download from GitHub, without the runner's release mirror
 test/e2e/ci/run.sh /tmp/e2e appliance+recreate-bucket   # the appliance test, its management cluster lost and recreated from the bucket, or +recreate-volume from the backup volume
+test/e2e/ci/run.sh /tmp/e2e appliance+dead-host   # the appliance test with a second node: a management node moves to it, then the node is lost and the management node replaced
 test/e2e/ci/run.sh /tmp/e2e k3s-addons-a+proxy   # behind TLS inspection (+tls-inspection) or a proxy (+proxy, +proxy-inspecting), needs sudo, nft and mitmdump
 ```
 
@@ -493,7 +495,7 @@ A CNI other than the class's default grows the control plane ([clusters.md](clus
 
 #### Tests above 12 GiB
 
-`kubeadm-addons-a`, `k3s-addons-b` and `talos-addons-a` with Calico and `rke2-addons-b` with Cilium outgrow 12 GiB with that management node. They run one of 3584 MiB (`run.sh`), which brings them to 12176, 11968, 11848 and 11856 MiB. `two-nodes` runs one of 3584 MiB too, as both its nodes' guests run at once while its machines move between them. The guard's samples show what the management node uses in every run (below).
+`kubeadm-addons-a`, `k3s-addons-b` and `talos-addons-a` with Calico and `rke2-addons-b` with Cilium outgrow 12 GiB with that management node. They run one of 3584 MiB (`run.sh`), which brings them to 12176, 11968, 11848 and 11856 MiB. `two-nodes` runs one of 3584 MiB too, as both its nodes' guests run at once while its machines move between them. `appliance+dead-host` runs its three management nodes at 3584 MiB through an OpenTofu `*_override.tf` in the appliance's working directory, since the appliance's root module passes no memory. The guard's samples show what the management node uses in every run (below).
 
 These tests outgrow 12 GiB as well. Only the RKE2 ones read back from swap past the guard's line, 570 to 1220 MiB in a minute:
 
@@ -597,7 +599,7 @@ The management cluster's talosconfig comes from the module's state. In the appli
 
 #### Two nodes and removal
 
-For `two-nodes`, `run.sh` first joins a second node, `pve2`, from the same image to the first in a Proxmox VE cluster (`test/e2e/ci/second-node.sh`). The two VM bridges are joined at layer 2 through a Docker network of their own, the first keeping the gateway and name server. A directory both mount is their shared storage `shared`, which the management cluster and the templates then use.
+For `two-nodes` and `appliance+dead-host`, `run.sh` first joins a second node, `pve2`, from the same image to the first in a Proxmox VE cluster (`test/e2e/ci/second-node.sh`). The two VM bridges are joined at layer 2 through a Docker network of their own, the first keeping the gateway and name server. A directory both mount is their shared storage `shared`, which the management cluster and the templates then use.
 
 `pve2` has 6656 MiB of memory of its own, as a second host would. lxcfs on the runner serves it a `/proc/meminfo` with its container's limit as the total. The first node reports the runner's memory, `pve2`'s use included.
 

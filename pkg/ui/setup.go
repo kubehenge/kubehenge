@@ -77,6 +77,9 @@ type setupView struct {
 	// that refused a host's certificate in the last failed run.
 	SiteCAPlaces []appliance.SitePlace `json:"siteCAPlaces,omitempty"`
 	SiteFault    string                `json:"siteFault,omitempty"`
+	// ManagementMembers are the running management cluster's members and where Proxmox VE has their
+	// VMs, for choosing other nodes.
+	ManagementMembers []managementMember `json:"managementMembers,omitempty"`
 	// TimeServers are those of the Proxmox VE host, which the management cluster takes while the
 	// settings name none.
 	TimeServers []string `json:"timeServers,omitempty"`
@@ -114,6 +117,11 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 		v.ActivityFollows = s.followsAuditLog()
 		if last := a.LastApplied(); last != nil && !last.CredentialsExpire.IsZero() {
 			v.CredentialsExpire = &last.CredentialsExpire
+		}
+	}
+	if saved := a.SavedSettings(); v.Ready && saved != nil {
+		if v.ManagementMembers, err = s.memberViews(r.Context(), u, saved); err != nil {
+			s.Log.WarnContext(r.Context(), "reading where the management VMs are", "error", err)
 		}
 	}
 	v.SiteCAPlaces, v.SiteFault = s.siteCAPlaces(r.Context()), a.SiteFault()
@@ -525,7 +533,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.require(w, r, u, "/", privileges...) {
 		return
 	}
-	findings, err := s.setupPreflight(r.Context(), u, &req.Settings)
+	findings, placed, err := s.setupPreflight(r.Context(), u, &req.Settings)
 	if err != nil {
 		s.writeSetupError(w, r, err)
 		return
@@ -534,13 +542,16 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 		writeError(w, http.StatusUnprocessableEntity, strings.Join(findings.Errors, " "))
 		return
 	}
+	if req.Settings.Moves(placed) && !s.require(w, r, u, "/pool/"+managementPool, migratePrivilege) {
+		return
+	}
 	// The run needs the whole of a ticket's life, so it gets a new one rather than the session's.
 	ticket, err := s.Accounts.Renew(r.Context(), u.ticket)
 	if err != nil {
 		s.proxmoxError(w, r, err)
 		return
 	}
-	err = a.Apply(&req.Settings, req.Passphrase, ticket, s.applied(ticket, req.Passphrase)) //nolint:contextcheck // the job outlives the request on purpose
+	err = a.Apply(&req.Settings, placed, req.Passphrase, ticket, s.applied(ticket, req.Passphrase)) //nolint:contextcheck // the job outlives the request on purpose
 	if faults, ok := errors.AsType[appliance.SiteChainError](err); ok {
 		writeJSON(w, http.StatusUnprocessableEntity, setupRefusal{Error: err.Error(), MissingRoots: faults.Roots, RequestID: w.Header().Get(requestIDHeader)})
 		return

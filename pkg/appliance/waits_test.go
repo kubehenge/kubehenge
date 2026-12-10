@@ -117,7 +117,7 @@ func TestAFailedApplyNamesWhatThePodsWaitFor(t *testing.T) {
 	t.Cleanup(srv.Close)
 	a, _ := newAppliance(t)
 	writeAdmin(t, a, srv.URL)
-	if err := a.Apply(settings("fail"), "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(settings("fail"), nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	j := waitFor(t, a)
@@ -136,7 +136,7 @@ func TestAFailedApplyOnAnUnansweringAPISaysSoInOneLine(t *testing.T) {
 	a, _ := newAppliance(t)
 	writeAdmin(t, a, url)
 	start := time.Now()
-	if err := a.Apply(settings("fail"), "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(settings("fail"), nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	j := waitFor(t, a)

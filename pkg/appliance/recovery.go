@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -386,7 +387,8 @@ func recreateTargets(nodes int) []string {
 
 // RecreateRequest is what a recreation of the management cluster was started with.
 type RecreateRequest struct {
-	Snapshot string `json:"snapshot"`
+	Snapshot string   `json:"snapshot"`
+	Nodes    []string `json:"nodes,omitempty"`
 }
 
 // RecreateManagement makes the management cluster's VMs again and restores its etcd from a
@@ -395,7 +397,7 @@ type RecreateRequest struct {
 // bootstrapped as recorded, healthy and reachable. A whole apply first would wait out the health
 // read on nodes with no etcd, and a restore first has no nodes to reach. ready is called with the
 // interface's kubeconfig as for Apply.
-func (a *Appliance) RecreateManagement(ctx context.Context, name, passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
+func (a *Appliance) RecreateManagement(ctx context.Context, name, passphrase string, nodes, placed []string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
 	if !provisioner.ValidSnapshotName(name) {
 		return fmt.Errorf("%q is no snapshot's name", name)
 	}
@@ -406,7 +408,11 @@ func (a *Appliance) RecreateManagement(ctx context.Context, name, passphrase str
 	if settings == nil || !a.HasState() {
 		return errors.New("there is no management cluster state to recreate it from: import an export first")
 	}
-	passphrase, err := a.statePassphrase(ctx, passphrase)
+	settings, err := settings.onNodes(nodes, placed)
+	if err != nil {
+		return err
+	}
+	passphrase, err = a.statePassphrase(ctx, passphrase)
 	if err != nil {
 		return err
 	}
@@ -419,12 +425,29 @@ func (a *Appliance) RecreateManagement(ctx context.Context, name, passphrase str
 		targets: recreateTargets(len(settings.Nodes)), ready: ready,
 	}
 	//nolint:contextcheck // the run outlives the request that starts it
-	return a.startIn(&a.job, sessionRunner(ticket), "recreate", RecreateRequest{Snapshot: name}, func(ctx context.Context, j *Job) error {
+	return a.startIn(&a.job, sessionRunner(ticket), "recreate", RecreateRequest{Snapshot: name, Nodes: nodes}, func(ctx context.Context, j *Job) error {
 		if err := a.stopEtcdSnapshot(ctx, j); err != nil {
 			return err
 		}
 		return a.recreate(ctx, j, r)
 	})
+}
+
+// onNodes is the settings with the given nodes, which the member rule checks against the live
+// nodes of the VMs that remain. No nodes keeps the settings.
+func (s *Settings) onNodes(nodes, placed []string) (*Settings, error) {
+	if len(nodes) == 0 {
+		return s, nil
+	}
+	next := *s
+	next.Nodes = slices.Clone(nodes)
+	if err := next.ValidateAgainst(s); err != nil {
+		return nil, err
+	}
+	if err := next.KeepsFixed(s, placed); err != nil {
+		return nil, err
+	}
+	return &next, nil
 }
 
 // recreation is everything a recreation of the management cluster was started with.
@@ -482,6 +505,9 @@ func (a *Appliance) applyVMs(ctx context.Context, j *Job, r *recreation) error {
 		return err
 	}
 	if err = a.init(ctx, j, env); err != nil {
+		return err
+	}
+	if err = a.changeNodes(ctx, j, env, r.ticket, r.settings, false); err != nil {
 		return err
 	}
 	j.Add("Making the VMs and configuring the nodes")

@@ -18,17 +18,27 @@ type settingsError struct{ error }
 
 // setupPreflight reads what the settings depend on in Proxmox VE with the user's session and checks
 // them against it, so a run that would fail halfway is refused before it starts.
-func (s *Server) setupPreflight(ctx context.Context, u user, settings *appliance.Settings) (appliance.Findings, error) {
+func (s *Server) setupPreflight(ctx context.Context, u user, settings *appliance.Settings) (appliance.Findings, []string, error) {
 	a := s.Appliance
-	if err := a.Check(settings); err != nil {
-		return appliance.Findings{}, settingsError{err}
+	placed, sight, err := s.placement(ctx, u)
+	if err != nil {
+		return appliance.Findings{}, nil, err
+	}
+	if err = s.offlineHost(ctx, u, sight, settings); err != nil {
+		return appliance.Findings{}, nil, err
+	}
+	if err = a.Check(settings, placed); err != nil {
+		return appliance.Findings{}, nil, settingsError{err}
 	}
 	owned := a.HasState()
 	inv, err := s.inventory(ctx, u, settings, owned)
 	if err != nil {
-		return appliance.Findings{}, err
+		return appliance.Findings{}, nil, err
 	}
-	return settings.Preflight(inv, owned), nil //nolint:contextcheck // Preflight takes no context, and each DNS lookup in it has a deadline of its own
+	inv.Placed = placed
+	findings := settings.Preflight(inv, owned) //nolint:contextcheck // Preflight takes no context, and each DNS lookup in it has a deadline of its own
+	err = s.nodeChange(ctx, settings, placed, &findings)
+	return findings, placed, err
 }
 
 // inventory reads Proxmox VE. What the user may not read is left nil, and the checks that need it
@@ -174,7 +184,7 @@ func (s *Server) setupCheck(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.require(w, r, u, "/", setupPrivileges...) {
 		return
 	}
-	findings, err := s.setupPreflight(r.Context(), u, &req.Settings)
+	findings, _, err := s.setupPreflight(r.Context(), u, &req.Settings)
 	if err != nil {
 		s.writeSetupError(w, r, err)
 		return

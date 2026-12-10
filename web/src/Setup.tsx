@@ -61,6 +61,7 @@ import type {
   FreeAddresses,
   Job,
   JobStage,
+  ManagementMember,
   ManagementSettings,
   MissingRoot,
   NodeDNS,
@@ -2239,6 +2240,54 @@ function WorkloadChoices({
   );
 }
 
+/** MemberNodes puts each management node on a Proxmox VE node, so one that left the cluster can be replaced. */
+function MemberNodes({
+  members,
+  nodes,
+  form,
+  set,
+  error,
+}: Omit<FieldsProps, "shown"> & {
+  members: ManagementMember[];
+  nodes: PveNode[];
+  error: string | undefined;
+}): JSX.Element {
+  const ids = useId();
+  const nodeOf = (i: number): string => form.nodes[i % Math.max(form.nodes.length, 1)] ?? "";
+  const choose = (i: number, node: string): void => {
+    set(
+      "nodes",
+      members.map((_, j) => (j === i ? node : nodeOf(j))),
+    );
+  };
+  return (
+    <fieldset className="group node-row">
+      <legend>Proxmox VE nodes</legend>
+      {members.map((m, i) => {
+        const current = nodeOf(i);
+        const gone = m.removed === true && m.node === current;
+        return (
+          <div key={m.name} className="check">
+            <label htmlFor={`${ids}-${m.name}`}>{m.name}</label>{" "}
+            <select id={`${ids}-${m.name}`} value={current} onChange={(e) => choose(i, e.target.value)}>
+              {gone && <option value={current}>{current} (removed)</option>}
+              {nodes
+                .filter((n) => n.online || n.node === current)
+                .map((n) => (
+                  <option key={n.node} value={n.node}>
+                    {n.node}
+                    {nodeNote(n)}
+                  </option>
+                ))}
+            </select>
+          </div>
+        );
+      })}
+      <FieldError message={error} />
+    </fieldset>
+  );
+}
+
 function HAChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
   return (
     <SwitchRow
@@ -3247,6 +3296,7 @@ function SetupWizard({
     nodes,
     toggle,
     fixed,
+    members: status.managementMembers,
     nodeCount: want,
     onNodeCount: setChosenCount,
     offers,
@@ -4007,6 +4057,7 @@ function setupFields({
   nodes: PveNode[];
   toggle: Toggle;
   fixed: ManagementSettings | undefined;
+  members: ManagementMember[] | undefined;
   nodeCount: number;
   onNodeCount: (n: number) => void;
   offers: Offers;
@@ -4029,28 +4080,32 @@ function setupFields({
   sameHost: boolean;
   ranges: { pods: string[]; services: string[] } | undefined;
 }): Record<SetupStep, ReactNode> {
-  const { nodes, toggle, fixed } = more;
+  const { nodes, toggle, fixed, members = [] } = more;
   const advancedProblem = (step: SetupStep): boolean => advancedFields[step].some((k) => shown(k) !== undefined);
   const companyUsed = companyInUse(form, shown, more.siteRoots);
   return {
     Placement: (
       <>
-        <fieldset className="group node-row">
-          <legend>Proxmox VE nodes</legend>
-          {nodes.map((n) => (
-            <label key={n.node} className="check" title={nodeFault(n.node, n.fault)}>
-              <input
-                type="checkbox"
-                disabled={!n.online && !form.nodes.includes(n.node)}
-                checked={form.nodes.includes(n.node)}
-                onChange={(e) => toggle("nodes", n.node, e.target.checked)}
-              />{" "}
-              {n.node}
-              {!n.online && <span className="muted">{nodeNote(n)}</span>}
-            </label>
-          ))}
-          <FieldError message={shown("nodes")} />
-        </fieldset>
+        {members.length > 0 ? (
+          <MemberNodes members={members} nodes={nodes} form={form} set={set} error={shown("nodes")} />
+        ) : (
+          <fieldset className="group node-row">
+            <legend>Proxmox VE nodes</legend>
+            {nodes.map((n) => (
+              <label key={n.node} className="check" title={nodeFault(n.node, n.fault)}>
+                <input
+                  type="checkbox"
+                  disabled={!n.online && !form.nodes.includes(n.node)}
+                  checked={form.nodes.includes(n.node)}
+                  onChange={(e) => toggle("nodes", n.node, e.target.checked)}
+                />{" "}
+                {n.node}
+                {!n.online && <span className="muted">{nodeNote(n)}</span>}
+              </label>
+            ))}
+            <FieldError message={shown("nodes")} />
+          </fieldset>
+        )}
         {more.sharedNodes.map((w) => (
           <output key={w} className="field-warning">
             {w}

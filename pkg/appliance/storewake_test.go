@@ -280,7 +280,7 @@ func TestAnApplyLabelsTheManagementNodesZones(t *testing.T) {
 		return management, nil
 	}
 	a.vmHosts = hostsAt(t, map[string]string{"mgmt-cp-0": "pve2", "mgmt-cp-1": "pve3"})
-	if err := a.Apply(settings("pve1"), passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(settings("pve1"), nil, passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != StateSucceeded {
@@ -302,7 +302,7 @@ func TestAnApplyLabelsTheManagementNodesZones(t *testing.T) {
 
 	// A node of unknown zone fails no apply. The job's log says which one.
 	a.vmHosts = hostsAt(t, map[string]string{"mgmt-cp-0": "pve2"})
-	if err := a.Apply(settings("pve1"), passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(settings("pve1"), nil, passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	j := waitFor(t, a)

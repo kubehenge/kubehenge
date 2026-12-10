@@ -298,6 +298,8 @@ The page preselects up to three Proxmox VE nodes that answer, so that the manage
 - The network the node addresses go in, with free addresses in it as **Node addresses** and **API address**. With a VLAN tag, the page fills in no addresses.
 - The site time zone, from the node's own.
 
+The nodes are fixed once the management cluster exists, with two exceptions: a node that left the Proxmox VE cluster can be replaced, and one management node a host shares with another can move to a host with none ([troubleshooting](troubleshooting.md#a-proxmox-ve-node-of-the-management-cluster-is-gone)).
+
 For clusters, it offers the same storage and bridge to start with.
 
 ### Who may set it up

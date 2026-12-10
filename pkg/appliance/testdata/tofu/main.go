@@ -209,6 +209,15 @@ func run(dir string, args []string) int {
 			held, _ := os.ReadFile(filepath.Join(dir, "..", "state-list"))
 			fmt.Print(string(held))
 		}
+		// What a test finds in <dir>/../state-rm is what was taken out of the state.
+		if len(args) > 1 && args[1] == "rm" {
+			f, err := os.OpenFile(filepath.Join(dir, "..", "state-rm"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+			if err != nil {
+				return 3
+			}
+			_, _ = f.WriteString(strings.Join(args[2:], "\n") + "\n")
+			_ = f.Close()
+		}
 		// The state an apply has written holds the module's client configuration, or what a test
 		// left in <dir>/../pulled-state.json.
 		if _, err := os.Stat(filepath.Join(dir, "..", "state-pushed")); err == nil && len(args) > 1 && args[1] == "pull" {

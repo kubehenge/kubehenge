@@ -20,6 +20,8 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // haManagerStatusFixture is what `GET /cluster/ha/status/manager_status` returns, built from Proxmox VE's
@@ -87,7 +89,7 @@ func (f *vmFixture) members(names ...string) {
 	for _, n := range names {
 		parts = append(parts, fmt.Sprintf(`{"node":%q}`, n))
 	}
-	f.pve[clusterNodesPath] = "[" + strings.Join(parts, ",") + "]"
+	f.pve[pve.ClusterMembersPath] = "[" + strings.Join(parts, ",") + "]"
 }
 
 func TestAHostTheHAManagerHasGoneEndsTheWaitAtOnce(t *testing.T) {
@@ -143,7 +145,7 @@ func TestWithoutAMembersListNoHostCountsAsRemoved(t *testing.T) {
 	t.Parallel()
 	for name, members := range map[string]func(*vmFixture){
 		"empty":      func(f *vmFixture) { f.members() },
-		"unreadable": func(f *vmFixture) { delete(f.pve, clusterNodesPath) },
+		"unreadable": func(f *vmFixture) { delete(f.pve, pve.ClusterMembersPath) },
 	} {
 		f := newVMFixture(t)
 		f.nodeNotReady()

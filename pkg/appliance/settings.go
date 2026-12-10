@@ -530,8 +530,10 @@ func validateSettings(s *Settings, siteCANow time.Time) error {
 // nodes keep their addresses, and nodes are only added after them: a node given another address
 // is cut off from Talos and etcd, and a node taken away leaves its etcd member behind, which costs
 // the quorum. The API address, gateway, pod and service ranges and the VMs' disk storage stay as
-// they are, since running nodes and pods depend on them.
-func (s *Settings) KeepsFixed(was *Settings) error {
+// they are, since running nodes and pods depend on them. A member stays on the node its VM is on,
+// with the exceptions of nodeMoves. placed[i] is the live node of member i's VM, empty where it has
+// none or its node is gone.
+func (s *Settings) KeepsFixed(was *Settings, placed []string) error {
 	var p problems
 	if !slices.Equal(s.Families(), was.Families()) {
 		p.addf("Address families: stay %s once the management cluster exists", strings.Join(was.Families(), ", "))
@@ -546,11 +548,7 @@ func (s *Settings) KeepsFixed(was *Settings) error {
 			p.addf("%s: stays %s once the management cluster exists", gateway, was.gatewayOf(f))
 		}
 	}
-	// The VMs take the nodes in turn, so adding, removing or reordering one moves running etcd VMs
-	// to other nodes.
-	if !slices.Equal(s.Nodes, was.Nodes) {
-		p.addf("Proxmox VE nodes: stay %s once the management cluster exists, or its VMs would migrate to other nodes", strings.Join(was.Nodes, ", "))
-	}
+	s.keepsPlaced(placed, &p)
 	for _, f := range [...]struct{ label, now, then string }{
 		{"API address", s.APIAddress, was.APIAddress},
 		{"VM disks", s.VMDatastore, was.VMDatastore},
@@ -591,13 +589,8 @@ func (s *Settings) checkNodes(p *problems) {
 	if len(s.Nodes) == 0 || len(s.Nodes) > s.NodeCount() {
 		p.addf("Proxmox VE nodes: at least one, and no more than there are node addresses")
 	}
-	seen := map[string]bool{}
-	for _, n := range s.Nodes {
-		if strings.TrimSpace(n) == "" || seen[n] {
-			p.addf("Proxmox VE nodes: each named once")
-			break
-		}
-		seen[n] = true
+	if slices.ContainsFunc(s.Nodes, func(n string) bool { return strings.TrimSpace(n) == "" }) {
+		p.addf("Proxmox VE nodes: name every node")
 	}
 }
 

@@ -65,7 +65,7 @@ func TestSiteDefaultsReachTheModuleOnlyWhenSet(t *testing.T) {
 	s := settings("pve1")
 	s.SiteCA, s.TimeZone = validAuthority(t), "Europe/Zurich"
 	s.WorkloadVMIDRange = &provisioner.VMIDRange{Start: 10000, End: 10999}
-	if err := a.Apply(s, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != "succeeded" {
@@ -81,7 +81,7 @@ func TestSiteDefaultsReachTheModuleOnlyWhenSet(t *testing.T) {
 		t.Fatalf("tfvars without the site defaults: %v\n%s", err, vars)
 	}
 	plain, _ := newAppliance(t)
-	if err = plain.Apply(settings("pve1"), "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err = plain.Apply(settings("pve1"), nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, plain); j.State != "succeeded" {
@@ -119,7 +119,7 @@ func TestEtcdBackupStoreTrustsTheSiteCAUnlessTheTargetHasItsOwn(t *testing.T) {
 	a, _ := newAppliance(t)
 	s := settings("pve1")
 	s.SiteCA = validAuthority(t)
-	if err := a.Apply(s, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != "succeeded" {

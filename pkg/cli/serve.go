@@ -340,6 +340,17 @@ func newClient(cfg *rest.Config, scheme *runtime.Scheme) (client.Client, error) 
 	return c, nil
 }
 
+// useAccounts lets the appliance ask Proxmox VE through the interface's accounts, as the user.
+func useAccounts(a *appliance.Appliance, accounts ui.Accounts) {
+	if accounts == nil {
+		return
+	}
+	a.NextID = accounts.NextID
+	if reads, ok := accounts.(appliance.NodeReads); ok {
+		a.Reads = reads
+	}
+}
+
 // setUpAppliance makes the interface the appliance's, which sets up the management cluster, builds
 // templates and upgrades itself.
 func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
@@ -354,9 +365,7 @@ func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 	a.ProxmoxURL, a.ProxmoxCA, a.ProxmoxCAFile, a.ProxmoxInsecure, a.Log, a.Release = conn.URL, string(ca), conn.CAFile, conn.Insecure, s.Log, release.Version
 	s.ProxmoxInsecure = conn.Insecure
 	a.InterfaceKubeconfig = appliance.InterfaceKubeconfig
-	if s.Accounts != nil {
-		a.NextID = s.Accounts.NextID
-	}
+	useAccounts(a, s.Accounts)
 	a.Talos = &provisioner.ManagementTalos{}
 	a.TalosLogs, a.SiteChains = provisioner.DialTalosLogs, a.DialChain
 	if err = a.CleanUp(); err != nil {

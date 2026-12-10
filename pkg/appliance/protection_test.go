@@ -98,7 +98,7 @@ func writePlan(t *testing.T, a *Appliance, changes ...change) {
 
 func applyWith(t *testing.T, a *Appliance, node string) *JobView {
 	t.Helper()
-	if err := a.Apply(settings(node), "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(settings(node), nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	return waitFor(t, a)
@@ -262,7 +262,7 @@ func TestStopDuringTheEtcdPauseSaysRunItAgain(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(a.Dir, "stalls"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Apply(settings("stall"), "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(settings("stall"), nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)

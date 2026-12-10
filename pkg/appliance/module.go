@@ -117,15 +117,14 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 	if err = a.writeConfig(s, ids); err != nil {
 		return nil, err
 	}
-	auth := ticketAuth(ticket)
-	if ticket.Token != "" {
-		auth = tokenAuth(ticket.Token)
-	}
-	env, err := a.env(passphrase, auth)
+	env, err := a.env(passphrase, ticketOrTokenAuth(ticket))
 	if err != nil {
 		return nil, err
 	}
 	if err = a.init(ctx, j, env); err != nil {
+		return nil, err
+	}
+	if err = a.changeNodes(ctx, j, env, ticket, s, true); err != nil {
 		return nil, err
 	}
 	if err = a.claimLease(ctx, j, env); err != nil {
@@ -173,6 +172,14 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 	a.setSiteFault("")
 	a.setUpBackups(ctx, j, []byte(admin), []byte(talos), passphrase)
 	return kubeconfig, nil
+}
+
+// ticketOrTokenAuth is the sign-in of the ticket's user: the API token when it has one.
+func ticketOrTokenAuth(ticket *pve.Ticket) []string {
+	if ticket.Token != "" {
+		return tokenAuth(ticket.Token)
+	}
+	return ticketAuth(ticket)
 }
 
 // setUpBackups readies the etcd backups for the applied cluster. The cluster runs as applied either

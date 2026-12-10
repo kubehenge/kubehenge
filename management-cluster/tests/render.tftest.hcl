@@ -1918,11 +1918,24 @@ run "proxmox_insecure" {
   }
 }
 
-run "rejects_a_node_twice" {
+run "takes_a_node_twice" {
   command = plan
 
   variables {
-    proxmox_nodes = ["pve1", "pve1"]
+    proxmox_nodes = ["pve1", "pve2", "pve1"]
+  }
+
+  assert {
+    condition     = [for n in local.nodes : n.proxmox_node] == ["pve1", "pve2", "pve1"]
+    error_message = "three VMs on two nodes take the list in turn"
+  }
+}
+
+run "rejects_no_node" {
+  command = plan
+
+  variables {
+    proxmox_nodes = []
   }
 
   expect_failures = [var.proxmox_nodes]

@@ -57,7 +57,7 @@ func TestApplyRecordsWhatItRan(t *testing.T) {
 	if a.LastApplied() != nil {
 		t.Fatal("applied before any apply")
 	}
-	if err := a.Apply(settings("pve1"), "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+	if err := a.Apply(settings("pve1"), nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != "succeeded" || j.Automatic {
@@ -79,7 +79,7 @@ func TestFailedApplyRecordsNothing(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
 	a.Release = "0.2.0"
-	if err := a.Apply(settings("fail"), "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(settings("fail"), nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != "failed" {
@@ -96,7 +96,7 @@ func TestCheckPassphrase(t *testing.T) {
 	if err := a.CheckPassphrase(context.Background(), "correct horse battery staple"); err == nil {
 		t.Fatal("a passphrase checked before there is a state")
 	}
-	if err := a.Apply(settings("pve1"), "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+	if err := a.Apply(settings("pve1"), nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, a)
@@ -233,7 +233,7 @@ func TestUnattendedApply(t *testing.T) {
 	t.Parallel()
 	a, ready := newAppliance(t)
 	a.Release = "0.1.0"
-	if err := a.Apply(settings("pve1"), "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+	if err := a.Apply(settings("pve1"), nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, a)
@@ -295,7 +295,7 @@ func TestUnattendedApplyWithoutAManagementCluster(t *testing.T) {
 func TestNarrowUnattendedApplyStopsOnAccessChanges(t *testing.T) {
 	t.Parallel()
 	a, ready := newAppliance(t)
-	if err := a.Apply(settings("pve1"), "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+	if err := a.Apply(settings("pve1"), nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, a)

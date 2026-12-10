@@ -32,14 +32,14 @@ func TestRecoveryReadsTheVolumeElseTheCopy(t *testing.T) {
 	ready := func(context.Context, []byte) error { return nil }
 
 	requirePassphrase(t, a)
-	if err := a.RecoverManagement("the wrong passphrase entirely", ticket(), ready); !errors.Is(err, ErrPassphrase) {
+	if err := a.RecoverManagement("the wrong passphrase entirely", nil, nil, ticket(), ready); !errors.Is(err, ErrPassphrase) {
 		t.Fatalf("a wrong passphrase: %v", err)
 	}
 
 	recoverFrom := func(want string) {
 		t.Helper()
 		talos.restored = nil
-		if err := a.RecoverManagement(passphrase, ticket(), ready); err != nil {
+		if err := a.RecoverManagement(passphrase, nil, nil, ticket(), ready); err != nil {
 			t.Fatal(err)
 		}
 		j := waitFor(t, a)
@@ -72,7 +72,7 @@ func TestRecoveryMakesTheVMsBeforeTheRestoreAndAppliesWholeAfter(t *testing.T) {
 	traced := &tracedTalos{tofuLog: filepath.Join(a.Dir, "fake-tofu.log")}
 	a.Talos = traced
 	earlier := len(appliesIn(traced.tofuLog))
-	if err := a.RecoverManagement(passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.RecoverManagement(passphrase, nil, nil, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != StateSucceeded {
@@ -124,7 +124,7 @@ func TestRecoveryWaitsForTheVolumeAndTakesTheNewest(t *testing.T) {
 	recoverFrom := func(snapshot, from, why string) {
 		t.Helper()
 		talos.restored = nil
-		if err := a.RecoverManagement(passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		if err := a.RecoverManagement(passphrase, nil, nil, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 		j := waitFor(t, a)

@@ -1,0 +1,247 @@
+package appliance
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
+	"github.com/kubehenge/kubehenge/pkg/pve"
+)
+
+func threeNodes(nodes ...string) *Settings {
+	s := settings(nodes[0])
+	s.Nodes = nodes
+	s.NodeAddresses = []string{"10.0.0.11/24", "10.0.0.12/24", "10.0.0.13/24"}
+	return s
+}
+
+func TestAMemberStaysOnItsNodeUnlessOneMovesToAnEmptyNode(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		nodes  []string
+		placed []string
+		want   string
+	}{
+		"unchanged":             {[]string{"a", "b", "c"}, []string{"a", "b", "c"}, ""},
+		"a doubled list":        {[]string{"a", "b", "a"}, []string{"a", "b", "a"}, ""},
+		"first member moves":    {[]string{"b", "b", "a"}, []string{"a", "b", "a"}, "kubehenge-cp-0 stays on a, where the backup volume is."},
+		"a sole member moves":   {[]string{"a", "d", "c"}, []string{"a", "b", "c"}, "kubehenge-cp-1 stays on b, where its VM runs. b holds only kubehenge-cp-1."},
+		"move off the double":   {[]string{"a", "b", "c"}, []string{"a", "b", "a"}, ""},
+		"move onto a holder":    {[]string{"a", "b", "b"}, []string{"a", "b", "a"}, "b already holds a management node."},
+		"two moves":             {[]string{"a", "c", "c"}, []string{"a", "b", "a"}, "One management node moves at a time."},
+		"replaced, any node":    {[]string{"a", "b", "d"}, []string{"a", "b", ""}, ""},
+		"two replaced, any":     {[]string{"a", "d", "d"}, []string{"a", "", ""}, ""},
+		"a member kept doubled": {[]string{"a", "b", "a"}, []string{"a", "", "a"}, ""},
+	} {
+		err := threeNodes(c.nodes...).KeepsFixed(threeNodes("a", "b", "a"), c.placed)
+		if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
+	}
+}
+
+func TestPlacementDropsMembersOnGoneNodes(t *testing.T) {
+	t.Parallel()
+	vms := []pve.Member{
+		{VMID: 100, Node: "a", Name: "kubehenge-cp-0"},
+		{VMID: 101, Node: "gone", Name: "kubehenge-cp-1"},
+		{VMID: 102, Node: "c", Name: "kubehenge-cp-2"},
+		{VMID: 103, Node: "a", Name: "kubehenge-cp-3"},
+	}
+	if got, want := Placement(vms, []string{"a", "c"}, 3), []string{"a", "", "c"}; !slices.Equal(got, want) {
+		t.Errorf("placed %q, want %q", got, want)
+	}
+	if got, want := Placement(vms, nil, 3), []string{"a", "gone", "c"}; !slices.Equal(got, want) {
+		t.Errorf("an empty cluster list proves no node gone: %q, want %q", got, want)
+	}
+	if got, want := Placement(vms[:1], []string{"a"}, 3), []string{"a", "", ""}; !slices.Equal(got, want) {
+		t.Errorf("members without a VM: %q, want %q", got, want)
+	}
+}
+
+func etcdOf(healthy ...bool) provisioner.EtcdSet {
+	var set provisioner.EtcdSet
+	for i, h := range healthy {
+		set.Members = append(set.Members, provisioner.EtcdMemberHealth{Machine: MemberName(i), Healthy: h})
+	}
+	return set
+}
+
+func TestAReplacementIsRuledOutByEtcd(t *testing.T) {
+	t.Parallel()
+	was := threeNodes("a", "b", "c")
+	now := threeNodes("a", "b", "d")
+	for name, c := range map[string]struct {
+		placed []string
+		set    provisioner.EtcdSet
+		want   string
+	}{
+		"gone and silent":   {[]string{"a", "b", ""}, etcdOf(true, true, false), ""},
+		"gone but running":  {[]string{"a", "b", ""}, etcdOf(true, true, true), "kubehenge-cp-2 still runs. Power off c before replacing it."},
+		"another unhealthy": {[]string{"a", "b", ""}, etcdOf(true, false, false), "kubehenge-cp-1 is not healthy. Replacing kubehenge-cp-2 now would cost etcd its quorum."},
+		"the majority lost": {[]string{"a", "", ""}, etcdOf(true, false, false), "etcd has lost its majority. Recreate the management cluster from a snapshot."},
+	} {
+		got := strings.Join(now.NodeChangeEtcd(was, c.placed, c.set), " ")
+		if c.want == "" && got != "" || !strings.Contains(got, c.want) {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+	moved := threeNodes("a", "b", "d")
+	if got := strings.Join(moved.NodeChangeEtcd(threeNodes("a", "b", "a"), []string{"a", "b", "a"}, etcdOf(true, false, true)), " "); !strings.Contains(got, "Move kubehenge-cp-2 once every management node is.") {
+		t.Errorf("a move with an unhealthy member: %q", got)
+	}
+}
+
+func TestAChangeOfNodesIsExplainedBeforeItRuns(t *testing.T) {
+	t.Parallel()
+	notes := strings.Join(threeNodes("a", "b", "a").NodeChangeNotes(threeNodes("a", "b", "c"), []string{"a", "b", ""}), "\n")
+	for _, want := range []string{
+		"kubehenge-cp-2 is made again on a with an empty disk and rejoins etcd.",
+		"a then holds 2 of 3 management nodes. Move one once a new node joins.",
+	} {
+		if !strings.Contains(notes, want) {
+			t.Errorf("notes lack %q: %s", want, notes)
+		}
+	}
+	if notes := threeNodes("a", "b", "d").NodeChangeNotes(threeNodes("a", "b", "a"), []string{"a", "b", "a"}); !strings.Contains(strings.Join(notes, " "), "kubehenge-cp-2 moves to d while running.") {
+		t.Errorf("a move: %q", notes)
+	}
+	if notes := threeNodes("a", "b", "c").NodeChangeNotes(threeNodes("a", "b", "c"), []string{"a", "b", "c"}); len(notes) != 0 {
+		t.Errorf("no change: %q", notes)
+	}
+	first := strings.Join(threeNodes("d", "b", "c").NodeChangeNotes(threeNodes("a", "b", "c"), []string{"", "b", "c"}), " ")
+	if !strings.Contains(first, "The backup volume on a is lost") {
+		t.Errorf("the first member made again: %q", first)
+	}
+}
+
+type fakeReads struct {
+	members []string
+	vms     []pve.Member
+	disks   []string
+	stores  []pve.Storage
+	err     error
+}
+
+func (f *fakeReads) ClusterMembers(context.Context, *pve.Ticket) ([]string, error) {
+	return f.members, f.err
+}
+
+func (f *fakeReads) PoolMembers(context.Context, *pve.Ticket, string) ([]pve.Member, error) {
+	return f.vms, nil
+}
+
+func (f *fakeReads) Storages(context.Context, *pve.Ticket) ([]pve.Storage, error) {
+	return f.stores, nil
+}
+
+func (f *fakeReads) VMDisks(context.Context, *pve.Ticket, string, int) ([]string, error) {
+	return f.disks, nil
+}
+
+// stateOn writes the state a management cluster of three members on a, b and gone leaves.
+func stateOn(t *testing.T, a *Appliance) {
+	t.Helper()
+	instance := func(index int, node string, id int) map[string]any {
+		return map[string]any{"index_key": index, "attributes": map[string]any{"node_name": node, "vm_id": id}}
+	}
+	state, err := json.Marshal(map[string]any{"version": 4, "resources": []any{
+		map[string]any{
+			"module": "module.management", "mode": "managed", "type": "proxmox_virtual_environment_vm", "name": "node",
+			"instances": []any{instance(0, "a", 100), instance(1, "b", 101), instance(2, "gone", 102)},
+		},
+		map[string]any{
+			"module": "module.management", "mode": "data", "type": "talos_client_configuration", "name": "this",
+			"instances": []any{map[string]any{"attributes": map[string]any{"talos_config": "context: management\ncontexts:\n  management:\n    endpoints: [10.0.0.11]\n"}}},
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(a.Dir, "pulled-state.json"), state, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func appliedOn(t *testing.T, reads *fakeReads) *Appliance {
+	t.Helper()
+	a, ready := newAppliance(t)
+	first := threeNodes("a", "b", "gone")
+	if err := a.Apply(first, nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, a)
+	<-ready
+	stateOn(t, a)
+	a.Reads = reads
+	return a
+}
+
+func TestAGoneNodesEntriesLeaveTheStateBeforeTheApply(t *testing.T) {
+	t.Parallel()
+	reads := &fakeReads{members: []string{"a", "b", "d"}, vms: []pve.Member{
+		{VMID: 100, Node: "a", Name: "kubehenge-cp-0"}, {VMID: 101, Node: "b", Name: "kubehenge-cp-1"},
+	}}
+	a := appliedOn(t, reads)
+	now := threeNodes("a", "b", "d")
+	if err := a.Apply(now, []string{"a", "b", ""}, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitFor(t, a); j.State != "succeeded" {
+		t.Fatalf("job %s: %v", j.State, j.Log)
+	}
+	removed, _ := os.ReadFile(filepath.Join(a.Dir, "state-rm"))
+	if got := strings.TrimSpace(string(removed)); got != "module.management.proxmox_virtual_environment_vm.node[2]" {
+		t.Errorf("removed from the state: %q", got)
+	}
+}
+
+func TestANodeListThatNamesAGoneNodeIsRefused(t *testing.T) {
+	t.Parallel()
+	a := appliedOn(t, &fakeReads{members: []string{"a", "b", "d"}})
+	err := a.Apply(threeNodes("a", "b", "gone"), []string{"a", "b", ""}, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := waitFor(t, a)
+	if j.State == "succeeded" || !strings.Contains(j.Error, "node gone is no longer in the Proxmox VE cluster. Choose the node that replaces it") {
+		t.Errorf("job %s: %v", j.State, j.Log)
+	}
+	if _, err = os.Stat(filepath.Join(a.Dir, "state-rm")); err == nil {
+		t.Error("the state was changed")
+	}
+}
+
+func TestTheStateIsKeptWhereAVMLivesOnAMember(t *testing.T) {
+	t.Parallel()
+	a := appliedOn(t, &fakeReads{members: []string{"a", "b", "d"}, vms: []pve.Member{{VMID: 102, Node: "d", Name: "kubehenge-cp-2"}}})
+	if err := a.Apply(threeNodes("a", "b", "d"), []string{"a", "b", "d"}, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, a)
+	if _, err := os.Stat(filepath.Join(a.Dir, "state-rm")); err == nil {
+		t.Error("a VM that lives on a member was forgotten")
+	}
+}
+
+func TestAMemberWithAVolumesDiskDoesNotMove(t *testing.T) {
+	t.Parallel()
+	reads := &fakeReads{
+		members: []string{"a", "b", "c", "d"}, disks: []string{"local-lvm:vm-102-disk-0", "local-lvm:vm-9-disk-1"},
+		vms:    []pve.Member{{VMID: 102, Node: "a", Name: "kubehenge-cp-2"}},
+		stores: []pve.Storage{{Storage: "local-lvm", Node: "a"}},
+	}
+	a := appliedOn(t, reads)
+	err := a.Apply(threeNodes("a", "b", "d"), []string{"a", "b", "a"}, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := waitFor(t, a); j.State == "succeeded" || !strings.Contains(j.Error, "holds a volume's disk. Try again when the backup is done") {
+		t.Errorf("job %s: %v", j.State, j.Log)
+	}
+}

@@ -117,17 +117,22 @@ func (s *Server) importManagement(w http.ResponseWriter, r *http.Request, u user
 // recreateManagement makes the management cluster's VMs again and restores a snapshot into them.
 func (s *Server) recreateManagement(w http.ResponseWriter, r *http.Request, u user) {
 	var req struct {
-		Passphrase string `json:"passphrase"`
+		Passphrase string   `json:"passphrase"`
+		Nodes      []string `json:"nodes,omitempty"`
 	}
 	if !readJSON(w, r, &req) || !s.mayBackUpManagement(w, r, u) {
 		return
 	}
 	a := s.Appliance
+	placed, ok := s.recreationPlacement(w, r, u, req.Nodes)
+	if !ok {
+		return
+	}
 	ticket, done, ok := s.recreationTicket(w, r, u)
 	if !ok {
 		return
 	}
-	err := a.RecreateManagement(r.Context(), r.PathValue("name"), req.Passphrase, ticket, s.applied(ticket, req.Passphrase))
+	err := a.RecreateManagement(r.Context(), r.PathValue("name"), req.Passphrase, req.Nodes, placed, ticket, s.applied(ticket, req.Passphrase))
 	if jobConflict(err) {
 		done(false)
 		writeError(w, http.StatusConflict, err.Error())
@@ -138,6 +143,25 @@ func (s *Server) recreateManagement(w http.ResponseWriter, r *http.Request, u us
 	}
 	s.Log.Warn("management cluster recreation started", "user", u.ticket.Username, "snapshot", r.PathValue("name"))
 	writeJSON(w, http.StatusAccepted, a.Current())
+}
+
+// recreationPlacement reads where the management VMs are for a run that may name other nodes. It
+// answers 422 while a member's node has left the Proxmox VE cluster and no nodes replace it.
+func (s *Server) recreationPlacement(w http.ResponseWriter, r *http.Request, u user, nodes []string) ([]string, bool) {
+	saved := s.Appliance.SavedSettings()
+	if saved == nil {
+		return nil, true
+	}
+	sight, err := s.readMembers(r.Context(), u)
+	if err != nil {
+		s.proxmoxError(w, r, err)
+		return nil, false
+	}
+	if gone := slices.DeleteFunc(slices.Clone(saved.Nodes), func(n string) bool { return len(sight.members) == 0 || slices.Contains(sight.members, n) }); len(gone) > 0 && len(nodes) == 0 {
+		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("node %s is no longer in the Proxmox VE cluster. Choose the node that replaces it", gone[0]))
+		return nil, false
+	}
+	return appliance.Placement(sight.vms, sight.members, saved.NodeCount()), true
 }
 
 // recreationTicket checks that the user may make the management cluster again and reserves the
@@ -175,16 +199,21 @@ func (s *Server) recreationTicket(w http.ResponseWriter, r *http.Request, u user
 // appliance's copy where the volume holds none.
 func (s *Server) recoverManagement(w http.ResponseWriter, r *http.Request, u user) {
 	var req struct {
-		Passphrase string `json:"passphrase"`
+		Passphrase string   `json:"passphrase"`
+		Nodes      []string `json:"nodes,omitempty"`
 	}
 	if !readJSON(w, r, &req) || !s.mayBackUpManagement(w, r, u) {
+		return
+	}
+	placed, ok := s.recreationPlacement(w, r, u, req.Nodes)
+	if !ok {
 		return
 	}
 	ticket, done, ok := s.recreationTicket(w, r, u)
 	if !ok {
 		return
 	}
-	err := s.Appliance.RecoverManagement(req.Passphrase, ticket, s.applied(ticket, req.Passphrase))
+	err := s.Appliance.RecoverManagement(req.Passphrase, req.Nodes, placed, ticket, s.applied(ticket, req.Passphrase))
 	if jobConflict(err) {
 		done(false)
 		writeError(w, http.StatusConflict, err.Error())

@@ -67,7 +67,7 @@ func clusterGeneration(t *testing.T, kube kubernetes.Interface) int {
 
 func applied(t *testing.T, a *Appliance) *JobView {
 	t.Helper()
-	if err := a.Apply(settings("pve1"), testPassphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(settings("pve1"), nil, testPassphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	return waitFor(t, a)

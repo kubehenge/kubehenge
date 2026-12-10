@@ -84,7 +84,7 @@ func (s *Server) settingsCause(ctx context.Context, u user) *diagnose.Cause {
 	if saved == nil {
 		return nil
 	}
-	findings, err := s.setupPreflight(ctx, u, saved)
+	findings, _, err := s.setupPreflight(ctx, u, saved)
 	if err != nil || len(findings.Errors) == 0 {
 		return nil
 	}
