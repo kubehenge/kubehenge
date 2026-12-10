@@ -74,8 +74,8 @@ func printSettings(cmd *cobra.Command, s *appliance.Settings) error {
 		proxy = s.Proxy.URL
 	}
 	oidc := make([]string, 0, len(s.ClusterOIDC))
-	for _, p := range s.ClusterOIDC {
-		oidc = append(oidc, p.IssuerURL)
+	for i := range s.ClusterOIDC {
+		oidc = append(oidc, s.ClusterOIDC[i].IssuerURL)
 	}
 	targets := make([]string, 0, len(s.BackupTargets))
 	for _, t := range s.BackupTargets {
