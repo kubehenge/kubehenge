@@ -890,7 +890,7 @@ A Helm error such as `admission webhook … denied the request` in an add-on's n
 
 ### GitOps
 
-- **The repository does not sync, and Kubehenge shows nothing.** The engine reports it, not Kubehenge.
+- **The repository does not sync.** Health shows "Repository not synced" once the engine has failed for 10 minutes, with the engine's message. The engine's own status gives the full story.
   - Argo CD: `kubectl -n argocd get application kubehenge -o jsonpath='{.status.conditions}'`.
   - Flux: `kubectl -n flux-system get gitrepositories,kustomizations`.
   - An authentication error means the repository does not hold the cluster's deploy key or token. A new URL gets a new deploy key, so add the key shown after saving the new URL.
@@ -901,8 +901,6 @@ A Helm error such as `admission webhook … denied the request` in an add-on's n
   - "the repository's token, stored as the cluster's gitops credential". Store the user name and token under the cluster's **Options**.
   - For Flux's web interface the message reads "a client secret, which Flux's web interface signs in with" and the like. Syncing goes on meanwhile.
     - Store the client secret under **Options**, or create the Secret the message names.
-
-- **Health shows "Repository not synced"** when the engine has failed to sync the repository for 10 minutes. The message is the engine's own. `kubectl -n argocd describe application kubehenge` or `kubectl -n flux-system describe gitrepository flux-system` in the workload cluster gives the full story. Usual causes are wrong credentials, a host key that does not match `gitops.knownHosts`, and a revision or path the repository does not have.
 
 #### Repository host keys and certificates
 
