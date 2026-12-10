@@ -91,7 +91,7 @@ func TestAddonIngressAsksTheIssuerOnlyForWhatTheDefaultCertificateMisses(t *test
 	if got := lookup[string](t, grafana, "grafana", "ingress", "annotations", issuerAnnotation); got != ingressIssuer {
 		t.Errorf("Grafana's Ingress: %v", grafana["grafana"])
 	}
-	signedIn := &gitOpsState{provider: &oidcProvider{IssuerURL: "https://id.example.org"}, clientSecret: true}
+	signedIn := &gitOpsState{provider: &OIDCProvider{IssuerURL: "https://id.example.org"}, clientSecret: true}
 	argo, err := argoCDValues(&dns, &GitOps{Enabled: true, Hostname: "argo.example.org"}, signedIn)
 	if err != nil {
 		t.Fatal(err)

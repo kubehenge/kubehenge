@@ -224,8 +224,8 @@ func targetRevision(revision string) string {
 // gitPath is the repository's directory the cluster syncs, its root unless one is named.
 func gitPath(path string) string { return cmp.Or(strings.Trim(path, "/"), ".") }
 
-// oidcProvider is one entry of a cluster's oidc variable, with the defaults its schema gives.
-type oidcProvider struct {
+// OIDCProvider is one entry of a cluster's oidc variable, with the defaults its schema gives.
+type OIDCProvider struct {
 	IssuerURL            string   `json:"issuerURL"`
 	ClientID             string   `json:"clientID"`
 	UsernameClaim        string   `json:"usernameClaim,omitempty"`
@@ -236,8 +236,8 @@ type oidcProvider struct {
 	CertificateAuthority string   `json:"certificateAuthority,omitempty"`
 }
 
-func (p *oidcProvider) usernameClaim() string { return cmp.Or(p.UsernameClaim, "email") }
-func (p *oidcProvider) groupsClaim() string   { return cmp.Or(p.GroupsClaim, "groups") }
+func (p *OIDCProvider) usernameClaim() string { return cmp.Or(p.UsernameClaim, "email") }
+func (p *OIDCProvider) groupsClaim() string   { return cmp.Or(p.GroupsClaim, "groups") }
 
 // prefix is a provider's user name or groups prefix, oidc: unless set, empty included.
 func prefix(p *string) string {
@@ -249,8 +249,8 @@ func prefix(p *string) string {
 
 // signInProvider is the cluster's first identity provider, which the engines' interfaces sign in
 // with, or nil.
-func signInProvider(cluster *clusterv1.Cluster) (*oidcProvider, error) {
-	providers, _, err := optionalVariable[[]oidcProvider](cluster, "oidc")
+func signInProvider(cluster *clusterv1.Cluster) (*OIDCProvider, error) {
+	providers, _, err := optionalVariable[[]OIDCProvider](cluster, "oidc")
 	if err != nil || len(providers) == 0 {
 		return nil, err
 	}
@@ -263,7 +263,7 @@ func signInProvider(cluster *clusterv1.Cluster) (*oidcProvider, error) {
 type gitOpsState struct {
 	keys         map[string][]byte
 	knownHosts   string
-	provider     *oidcProvider
+	provider     *OIDCProvider
 	clientSecret bool
 	// egress is the proxy Flux's controllers go through.
 	egress egressEnv
@@ -373,7 +373,7 @@ func (g *GitOps) clientSecretName() string {
 
 // scopesOf are the scopes a provider's sign-ins ask for besides openid, its schema's default unless
 // it sets its own.
-func scopesOf(p *oidcProvider) []string {
+func scopesOf(p *OIDCProvider) []string {
 	if p.Scopes == nil {
 		return []string{"email", "profile"}
 	}
@@ -427,7 +427,7 @@ func fluxOperatorValues(certs *Certificates, g *GitOps, state *gitOpsState) map[
 // fluxWebConfig is the configuration of Flux's web interface: signed in through the identity
 // provider, and acting in the cluster as the user the API server would take the provider's ID token
 // for, with the same claims and prefixes, so that the cluster's RBAC bindings apply to it alike.
-func fluxWebConfig(g *GitOps, p *oidcProvider, secret string) ([]byte, error) {
+func fluxWebConfig(g *GitOps, p *OIDCProvider, secret string) ([]byte, error) {
 	user := fmt.Sprintf("has(claims.%[1]s) ? %[2]q + claims[%[1]q] : ''", p.usernameClaim(), prefix(p.UsernamePrefix))
 	groups := fmt.Sprintf("has(claims.%[1]s) ? claims[%[1]q].map(g, %[2]q + g) : []", p.groupsClaim(), prefix(p.GroupsPrefix))
 	config, err := yaml.Marshal(map[string]any{

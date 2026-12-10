@@ -31,7 +31,7 @@ const testOIDC = `[{"issuerURL":"https://id.example.org","clientID":"kubernetes"
 
 func TestArgoCDSignsInThroughTheClustersProviderOnly(t *testing.T) {
 	t.Parallel()
-	provider := &oidcProvider{IssuerURL: "https://id.example.org", ClientID: "kubernetes", GroupsClaim: "roles", CertificateAuthority: "CA PEM"}
+	provider := &OIDCProvider{IssuerURL: "https://id.example.org", ClientID: "kubernetes", GroupsClaim: "roles", CertificateAuthority: "CA PEM"}
 	g := &GitOps{Enabled: true, Repository: GitRepository{URL: "https://git.example.org/a/b.git"}, Admins: []string{"platform", "{{ops}}"}, Hostname: "argo.example.org"}
 	specs, values := proxySpecs(t, templates.RKE2, CNI{}, &Addons{GitOps: *g, gitOpsFound: gitOpsState{provider: provider, knownHosts: "git.example.org ssh-ed25519 AAAA\n"}})
 	spec, v := specs["web-argocd"], values["web-argocd"]
@@ -94,7 +94,7 @@ func TestArgoCDSignsInThroughTheClustersProviderOnly(t *testing.T) {
 
 func TestFluxWebInterfaceOnlyWhenAskedForAndSignedIn(t *testing.T) {
 	t.Parallel()
-	provider := &oidcProvider{IssuerURL: "https://id.example.org", ClientID: "kubernetes", CertificateAuthority: "CA PEM"}
+	provider := &OIDCProvider{IssuerURL: "https://id.example.org", ClientID: "kubernetes", CertificateAuthority: "CA PEM"}
 	g := GitOps{Enabled: true, Engine: flux, Hostname: "flux.example.org"}
 	for _, tc := range []struct {
 		name  string
@@ -132,15 +132,15 @@ func TestFluxWebActsAsTheUserTheAPIServerKnows(t *testing.T) {
 	t.Parallel()
 	none := ""
 	for _, tc := range []struct {
-		provider     oidcProvider
+		provider     OIDCProvider
 		user, groups string
 	}{
 		{
-			oidcProvider{IssuerURL: "https://id.example.org", ClientID: "k"},
+			OIDCProvider{IssuerURL: "https://id.example.org", ClientID: "k"},
 			`has(claims.email) ? "oidc:" + claims["email"] : ''`, `has(claims.groups) ? claims["groups"].map(g, "oidc:" + g) : []`,
 		},
 		{
-			oidcProvider{IssuerURL: "https://id.example.org", ClientID: "k", UsernameClaim: "sub", UsernamePrefix: &none, GroupsClaim: "roles", GroupsPrefix: &none},
+			OIDCProvider{IssuerURL: "https://id.example.org", ClientID: "k", UsernameClaim: "sub", UsernamePrefix: &none, GroupsClaim: "roles", GroupsPrefix: &none},
 			`has(claims.sub) ? "" + claims["sub"] : ''`, `has(claims.roles) ? claims["roles"].map(g, "" + g) : []`,
 		},
 	} {

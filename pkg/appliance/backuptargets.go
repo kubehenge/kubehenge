@@ -4,6 +4,8 @@ import (
 	"crypto/x509"
 	"fmt"
 	"regexp"
+
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
 // BackupTarget is an S3 store clusters back up to, each under a prefix of its own beneath Prefix.
@@ -49,7 +51,7 @@ func (t *BackupTarget) Validate() error {
 	case t.Prefix != "" && (len(t.Prefix) > maxTargetPrefix || !targetPrefix.MatchString(t.Prefix)):
 		return fmt.Errorf("target %s: prefix %q: folders of letters, digits and !_.*'()- apart by /, without one at either end", t.Name, t.Prefix)
 	}
-	if t.Endpoint != "" && !plainHTTPS(t.Endpoint) {
+	if t.Endpoint != "" && !provisioner.PlainHTTPS(t.Endpoint) {
 		return fmt.Errorf("target %s: endpoint %q: an https:// URL without query, fragment or user", t.Name, t.Endpoint)
 	}
 	if t.CACertificate != "" {
