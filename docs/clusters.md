@@ -803,7 +803,7 @@ An autoscaled pool is sized by the [cluster autoscaler](https://github.com/kuber
 ### Switching on and off
 
 - **Switching on** in the Scale dialog sets the pool's fewest and most. The autoscaler then chooses the number of workers between them.
-- **Switching off** fixes the pool at the workers it runs at that moment, unless you type another number. Nothing is added or removed by switching.
+- **Switching off** fixes the pool at the workers it runs at that moment, unless you type another number. Nothing is added or removed by switching, unless the pool runs outside its last bounds, which it then returns to.
 
 ### Scaling from none
 
@@ -1493,6 +1493,7 @@ Kubehenge keeps a worker on every node that holds the cluster's bound volumes. I
 - **More workers:** when a pool grows, new workers go to the nodes with volumes and no worker first.
 - **A node that goes offline** before such a worker's VM is made loses the worker to another node.
 - **No workers:** a cluster that asks for no workers runs its pods on its control planes, which count instead.
+- **Fewer workers:** Cluster API picks which workers a smaller pool or the autoscaler removes, and may take a node's last one. The next new worker goes there.
 - **Shared storage** has no such limit.
 
 When a volume's node has no worker, the cluster's `VolumesWithoutWorker` condition names the volumes and the fix. `kubectl describe cluster` shows it.
