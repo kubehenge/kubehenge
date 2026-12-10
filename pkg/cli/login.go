@@ -381,6 +381,7 @@ func (c *interfaceClient) send(ctx context.Context, method, path string, body an
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
+	setGeneration(ctx, req)
 	// A password sign-in that says it is the CLI's lasts longer than a browser's and outlives a
 	// restart of the interface.
 	req.Header.Set(clientHeader, "cli")
@@ -425,7 +426,7 @@ func (c *interfaceClient) send(ctx context.Context, method, path string, body an
 		if len(e.MissingRoots) > 0 {
 			return nil, &missingRootsError{message: e.Error, roots: e.MissingRoots}
 		}
-		return nil, errors.New(e.Error)
+		return nil, refusal(req, res.StatusCode, e.Error)
 	}
 	return nil, fmt.Errorf("the interface answered %s", res.Status)
 }

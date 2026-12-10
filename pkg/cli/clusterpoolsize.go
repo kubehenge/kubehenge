@@ -57,33 +57,35 @@ type sizedPool struct {
 // withSize puts the pool's new machine size in a pool change. The size fields left out keep the
 // pool's own, or the cluster's worker machine size where the pool has none, as the interface's form
 // starts from them. The server checks the size against the class's least.
-func (o *clusterOptions) withSize(ctx context.Context, cluster, pool string, m *machineFlags, req map[string]any) error {
+// It returns the generation of the read it built the size from, or 0 where it read nothing.
+func (o *clusterOptions) withSize(ctx context.Context, cluster, pool string, m *machineFlags, req map[string]any) (int64, error) {
 	if !m.any() {
-		return nil
+		return 0, nil
 	}
 	pools, ok := req[poolsKey].(map[string]any)
 	change, found := pools[pool].(map[string]any)
 	if !ok || !found {
-		return errors.New("no change was built for the pool")
+		return 0, errors.New("no change was built for the pool")
 	}
 	if m.inherit {
 		change["machine"] = nil
-		return nil
+		return 0, nil
 	}
 	path, err := o.clusterPath(ctx, cluster)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	body, err := o.call(ctx, http.MethodGet, path, nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var view struct {
+		Generation  int64                      `json:"generation"`
 		WorkerPools []sizedPool                `json:"workerPools"`
 		Variables   map[string]json.RawMessage `json:"variables"`
 	}
 	if err = json.Unmarshal(body, &view); err != nil {
-		return errors.New("reading the cluster's pools: " + err.Error())
+		return 0, errors.New("reading the cluster's pools: " + err.Error())
 	}
 	size := map[string]any{}
 	if raw, ok := view.Variables["workerMachine"]; ok {
@@ -99,5 +101,5 @@ func (o *clusterOptions) withSize(ctx context.Context, cluster, pool string, m *
 	}
 	maps.Copy(size, m.sized())
 	change["machine"] = size
-	return nil
+	return view.Generation, nil
 }
