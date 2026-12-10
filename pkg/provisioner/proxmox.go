@@ -1,6 +1,7 @@
 package provisioner
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -593,13 +594,25 @@ func (p *Proxmox) ensurePool(ctx context.Context, pool string) ([]poolMember, er
 	return nil, nil
 }
 
+type tokenReplacedKey struct{}
+
+// withTokenReplaced returns a context in which Ensure sets the flag when it made a new token for a
+// user whose secret was not held.
+func withTokenReplaced(ctx context.Context) (context.Context, *bool) {
+	flag := new(bool)
+	return context.WithValue(ctx, tokenReplacedKey{}, flag), flag
+}
+
 // keepUser ensures the cluster's user and its token, and keeps the token at once: Proxmox VE shows
 // a token's secret only when creating it, and a failure later in the reconcile then costs no new
 // token each retry.
 func (p *Proxmox) keepUser(ctx context.Context, n Names, access Access, c Credentials, record func(Credentials) error) (Credentials, error) {
-	secret, err := p.ensureUser(ctx, n, access, c.TokenSecret)
+	secret, replaced, err := p.ensureUser(ctx, n, access, c.TokenSecret)
 	if err != nil {
 		return c, err
+	}
+	if flag, ok := ctx.Value(tokenReplacedKey{}).(*bool); ok && replaced {
+		*flag = true
 	}
 	c.TokenID = n.TokenID()
 	if secret == c.TokenSecret {
@@ -614,11 +627,13 @@ func (p *Proxmox) keepUser(ctx context.Context, n Names, access Access, c Creden
 // whose token is gone, or whose secret is not known, is made again with a new token, as only the
 // user itself may make one (createUser). Proxmox VE shows the token a user of the clusters' group.
 // Of one that does not exist it says "no such user", and one of the same name outside the group it
-// refuses to show, whose creation then fails rather than take it over.
-func (p *Proxmox) ensureUser(ctx context.Context, n Names, access Access, secret string) (string, error) {
+// refuses to show, whose creation then fails rather than take it over. replaced is whether it
+// deleted a user because no secret was held for its token.
+func (p *Proxmox) ensureUser(ctx context.Context, n Names, access Access, secret string) (string, bool, error) {
 	if access.SysAudit && p.Settings.SysAuditGroup == "" {
-		return "", fmt.Errorf("giving %s Sys.Audit on /: the controller has no group for it", n.User)
+		return "", false, fmt.Errorf("giving %s Sys.Audit on /: the controller has no group for it", n.User)
 	}
+	replaced := false
 	var user struct {
 		Groups []string `json:"groups"`
 	}
@@ -628,29 +643,31 @@ func (p *Proxmox) ensureUser(ctx context.Context, n Names, access Access, secret
 	case err == nil:
 		kept, tokenErr := p.tokenKept(ctx, n, secret)
 		if tokenErr != nil {
-			return "", tokenErr
+			return "", false, tokenErr
 		}
 		if kept {
-			return secret, p.ensureSysAudit(ctx, n, access, user.Groups)
+			return secret, false, p.ensureSysAudit(ctx, n, access, user.Groups)
 		}
 		// Deleting the user takes its token, groups and ACLs with it. The grant that follows gives
 		// the new one Kubehenge's again. Anything an administrator added the controller could not
 		// give back, so such a user is left as it is.
 		extra, extraErr := p.heldBeyond(ctx, n, access, user.Groups)
 		if extraErr != nil {
-			return "", extraErr
+			return "", false, extraErr
 		}
 		if len(extra) > 0 {
-			return "", fmt.Errorf("token %s needs replacing with its user, which would drop what Kubehenge did not give it: %s. "+
+			return "", false, fmt.Errorf("token %s needs replacing with its user, which would drop what Kubehenge did not give it: %s. "+
 				"Take that from the user, or delete the user for Kubehenge to make it again", n.TokenID(), strings.Join(extra, ", "))
 		}
 		if deleteErr := p.Client.Delete(ctx, path, nil); deleteErr != nil && !isMissing(deleteErr) {
-			return "", fmt.Errorf("replacing user %s for a new token: %w", n.User, deleteErr)
+			return "", false, fmt.Errorf("replacing user %s for a new token: %w", n.User, deleteErr)
 		}
+		replaced = secret == ""
 	case !isMissing(err) && !proxmox.IsNotAuthorized(err):
-		return "", fmt.Errorf("reading user %s: %w", n.User, err)
+		return "", false, fmt.Errorf("reading user %s: %w", n.User, err)
 	}
-	return p.createUser(ctx, n, access)
+	created, err := p.createUser(ctx, n, access)
+	return created, replaced, err
 }
 
 // heldBeyond lists the groups of the user's, and the ACLs of its that the controller can see, that
@@ -834,6 +851,13 @@ func (p *Proxmox) ensureVolumeOwner(ctx context.Context, n Names, c Credentials,
 			return c, p.describeVolumeOwner(ctx, found.node, c.VolumeOwner, n, found.config)
 		}
 	}
+	if c.VolumeOwner == 0 {
+		// A record that was lost leaves the owner in the pool. Another VM would never own its volumes.
+		adopted, err := p.adoptVolumeOwner(ctx, n, c, members, record)
+		if err != nil || adopted.VolumeOwner != 0 {
+			return adopted, err
+		}
+	}
 	node, err := p.ownerNode(ctx)
 	if err != nil {
 		return c, err
@@ -861,6 +885,29 @@ func (p *Proxmox) ensureVolumeOwner(ctx context.Context, n Names, c Credentials,
 }
 
 const volumeOwnerAttempts = 5
+
+// adoptVolumeOwner records the cluster's volume owner VM found in its pool, the lowest VMID of its
+// name, and returns c unchanged when there is none.
+func (p *Proxmox) adoptVolumeOwner(ctx context.Context, n Names, c Credentials, members []poolMember, record func(Credentials) error) (Credentials, error) {
+	for _, m := range slices.SortedFunc(slices.Values(members), func(a, b poolMember) int { return cmp.Compare(a.VMID, b.VMID) }) {
+		if m.Type != qemuType || m.Name != n.VolumeOwner {
+			continue
+		}
+		found, err := p.isVolumeOwner(ctx, n, m.VMID, m.Node, members)
+		if err != nil {
+			return c, err
+		}
+		if !found.ours {
+			continue
+		}
+		c.VolumeOwner, c.VolumeOwnerNode = m.VMID, found.node
+		if err := record(c); err != nil {
+			return c, err
+		}
+		return c, p.describeVolumeOwner(ctx, found.node, m.VMID, n, found.config)
+	}
+	return c, nil
+}
 
 // createVolumeOwner records the next free VMID as the cluster's volume owner and starts creating
 // it on node.

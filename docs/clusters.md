@@ -1689,7 +1689,7 @@ It copies the cluster's own volumes onto the cluster's own storage and does noth
 - It copies only volumes of the cluster's volume owner VM and holder VMs, as the plugin names them.
 - It copies them into names the plugin gives the cluster's volumes, and only when no volume of that name is there. It makes one copy at a time, each logged.
 - The cluster's token holds `VM.Clone` on its own pool for it. That lets it copy disks of the cluster's own VMs and clone no VM.
-- Its records are ConfigMaps in the namespace `kubehenge-volume-copies`, which only the plugin's controller may change.
+- Its records are ConfigMaps in the namespace `kubehenge-volume-copies`, which only the plugin's controller may change. A record stays until its volume is deleted, so a `kubectl delete` of it waits for that.
 
 #### Where it is offered
 

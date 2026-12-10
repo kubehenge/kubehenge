@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -27,6 +28,9 @@ const (
 	Namespace = "kubehenge-volume-copies"
 	// CopyLabel marks a ConfigMap in Namespace as a copy's record.
 	CopyLabel = "kubehenge.dev/volume-copy"
+	// copyFinalizer keeps a record until the proxy has deleted the copy's volume, so that a kubectl
+	// delete cannot strand the disk. Only dropRecord removes it.
+	copyFinalizer = "kubehenge.dev/volume-copy"
 
 	// stateCopying is a copy asked for and not finished: its record is written before Proxmox VE
 	// is asked, so that a proxy that restarts finds the copy again rather than make a second one.
@@ -125,8 +129,9 @@ func (c *Copy) configMap() *corev1.ConfigMap {
 	}
 	return &corev1.ConfigMap{
 		Namespace: Namespace, Name: c.Name,
-		Labels: map[string]string{CopyLabel: ""},
-		Data:   data,
+		Labels:     map[string]string{CopyLabel: ""},
+		Finalizers: []string{copyFinalizer},
+		Data:       data,
 	}
 }
 
@@ -140,7 +145,11 @@ func Copies(ctx context.Context, c client.Reader) (map[string]*Copy, error) {
 	copies := map[string]*Copy{}
 	for i := range list.Items {
 		cp, err := parseCopy(&list.Items[i])
-		if err == nil && cp.State == stateDone {
+		if err != nil {
+			ctrl.LoggerFrom(ctx).Info("skipping a malformed volume copy record", "record", list.Items[i].Name, "error", err.Error())
+			continue
+		}
+		if cp.State == stateDone {
 			copies[cp.PluginID()] = &cp
 		}
 	}
