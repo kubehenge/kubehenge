@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -55,7 +56,7 @@ func (w *VMWatch) keepIdentity(ctx context.Context, c *clusterv1.Cluster, vms []
 		if !ok || g.Pool != names.Pool {
 			continue
 		}
-		errs = append(errs, w.renameBack(ctx, c, vm, &g))
+		errs = append(errs, w.renameBack(ctx, c, &vm, &g))
 		own = append(own, vm)
 	}
 	return errors.Join(append(errs, w.followZones(ctx, c, own, look))...)
@@ -63,7 +64,7 @@ func (w *VMWatch) keepIdentity(ctx context.Context, c *clusterv1.Cluster, vms []
 
 // renameBack gives a VM the name capmox made it with. A VM under a lock is left to the next look,
 // as Proxmox VE refuses to configure it.
-func (w *VMWatch) renameBack(ctx context.Context, c *clusterv1.Cluster, vm clusterVM, g *pveGuest) error {
+func (w *VMWatch) renameBack(ctx context.Context, c *clusterv1.Cluster, vm *clusterVM, g *pveGuest) error {
 	if g.Name == "" || g.Name == vm.vmName || g.Lock != "" {
 		if g.Name == vm.vmName {
 			delete(w.reported, reportKey{vm.vmid, VMRenameFailed})
@@ -73,6 +74,16 @@ func (w *VMWatch) renameBack(ctx context.Context, c *clusterv1.Cluster, vm clust
 	ctx, cancel := context.WithTimeout(ctx, watchReadTimeout)
 	defer cancel()
 	path := fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(g.Node), vm.vmid)
+	// Proxmox VE hands a freed VM ID to the next VM, which may be another cluster's or no cluster's.
+	var config struct {
+		SMBIOS string `json:"smbios1"`
+	}
+	if err := w.Proxmox.Get(ctx, path, &config); err != nil {
+		return fmt.Errorf("reading the configuration of VM %d: %w", vm.vmid, err)
+	}
+	if !isProviderVM(config.SMBIOS, vm.providerID) {
+		return nil
+	}
 	if err := w.Proxmox.Put(ctx, path, map[string]any{"name": vm.vmName}, nil); err != nil {
 		w.warn(c, vm.vmid, VMRenameFailed, fmt.Sprintf(
 			"VM %d is named %q, not %q, and renaming it back failed: %v. The cloud controller manager deletes the node of a VM whose name does not start with the node's name.",
@@ -86,6 +97,21 @@ func (w *VMWatch) renameBack(ctx context.Context, c *clusterv1.Cluster, vm clust
 			vm.vmid, g.Name, vm.vmName)
 	}
 	return nil
+}
+
+// isProviderVM tells whether a VM's smbios1 setting carries the UUID of the machine's provider ID,
+// the identity capmox's destroy goes by.
+func isProviderVM(smbios, providerID string) bool {
+	uuid, ok := strings.CutPrefix(providerID, "proxmox://")
+	if !ok || uuid == "" {
+		return false
+	}
+	for field := range strings.SplitSeq(smbios, ",") {
+		if have, found := strings.CutPrefix(field, "uuid="); found {
+			return strings.EqualFold(have, uuid)
+		}
+	}
+	return false
 }
 
 // followZones points the zone label of the nodes whose VM runs on another Proxmox VE node than the
@@ -111,7 +137,7 @@ func (w *VMWatch) followZones(ctx context.Context, c *clusterv1.Cluster, vms []c
 		return nil
 	}
 	for _, vm := range due {
-		if err := w.followZone(ctx, c, workload, vm, look.guests[vm.vmid].Node); err != nil {
+		if err := w.followZone(ctx, c, workload, &vm, look.guests[vm.vmid].Node); err != nil {
 			w.Workloads.forget(c)
 			return err
 		}
@@ -122,7 +148,7 @@ func (w *VMWatch) followZones(ctx context.Context, c *clusterv1.Cluster, vms []c
 // followZone sets the zone label of vm's node to pveNode and restarts the CSI node plugin on it.
 // A node without the label has not been initialised by the cloud controller manager, which sets it
 // then.
-func (w *VMWatch) followZone(ctx context.Context, c *clusterv1.Cluster, workload client.Client, vm clusterVM, pveNode string) error {
+func (w *VMWatch) followZone(ctx context.Context, c *clusterv1.Cluster, workload client.Client, vm *clusterVM, pveNode string) error {
 	node := &corev1.Node{}
 	if err := workload.Get(ctx, client.ObjectKey{Name: vm.node}, node); err != nil {
 		if apierrors.IsNotFound(err) {

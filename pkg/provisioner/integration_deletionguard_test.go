@@ -58,7 +58,7 @@ func TestIntegrationDeletionGuard(t *testing.T) { //nolint:paralleltest // start
 		Objects: objects, Namespaces: apiNamespaces(), Webhooks: webhooks, ClusterAPI: true,
 		Serve: func(c client.Client) map[string]http.Handler {
 			hooks := &Hooks{Reader: c, ClassNamespace: classNamespace, RancherKubernetes: KubernetesMinors{Min: 34, Max: 37}}
-			handlers := AdmissionWebhooks(c.Scheme(), hooks)
+			handlers := AdmissionWebhooks(c.Scheme(), hooks, nil)
 			for path, h := range handlers {
 				handlers[path] = whileAway(&away, h)
 			}

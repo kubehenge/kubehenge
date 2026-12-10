@@ -395,7 +395,7 @@ func TestIntegrationClusterValidator(t *testing.T) { //nolint:paralleltest // st
 	c, w := startValidatingAPI(t)
 	ctx := context.Background()
 	hooks := &Hooks{Reader: c, ClassNamespace: classNamespace, RancherKubernetes: KubernetesMinors{Min: 34, Max: 37}}
-	serveAdmission(t, w, AdmissionWebhooks(c.Scheme(), hooks))
+	serveAdmission(t, w, AdmissionWebhooks(c.Scheme(), hooks, nil))
 
 	rancherCluster := func(name, controlPlane string) *clusterv1.Cluster {
 		vars := []clusterv1.ClusterVariable{{Name: "rancher", Value: apiextensionsv1.JSON{Raw: []byte(`{"install":true,"hostname":"rancher.example.org"}`)}}}
