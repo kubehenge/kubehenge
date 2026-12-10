@@ -7,11 +7,18 @@ import (
 
 func envNames(t *testing.T, values map[string]any) []string {
 	t.Helper()
-	envs, _ := values["extraEnvs"].([]any)
+	envs, ok := values["extraEnvs"].([]any)
+	if !ok {
+		return nil
+	}
 	var names []string
 	for _, e := range envs {
 		if m, ok := e.(map[string]any); ok {
-			names = append(names, m["name"].(string)) //nolint:forcetypeassert // the values this package builds
+			name, isString := m["name"].(string)
+			if !isString {
+				t.Fatal("an env has no name")
+			}
+			names = append(names, name)
 		}
 	}
 	return names

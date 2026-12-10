@@ -26,7 +26,7 @@ func internalHost(host string) bool {
 // MirrorsViaProxy lists the hosts of the mirror addresses that look internal and that noProxy does
 // not exempt, which a node would ask its proxy for.
 func MirrorsViaProxy(addresses, noProxy []string) []string {
-	const proxy = "http://proxy.invalid:3128"
+	const proxy = "http://proxy.invalid:3128" //nolint:revive // a proxy is asked over HTTP, and the address is only a placeholder for the lookup
 	proxyFor := (&httpproxy.Config{HTTPProxy: proxy, HTTPSProxy: proxy, NoProxy: strings.Join(noProxy, ",")}).ProxyFunc()
 	var hosts []string
 	for _, address := range addresses {

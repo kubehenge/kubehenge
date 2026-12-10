@@ -906,7 +906,7 @@ func fetch(ctx context.Context, client *http.Client, url string) (*http.Response
 			err = errStalled
 		}
 		stop(nil)
-		return nil, templates.Passing(parent, fmt.Errorf("downloading %s: %w", url, err)) //nolint:wrapcheck // Passing marks the error it is given
+		return nil, templates.MarkPassing(parent, fmt.Errorf("downloading %s: %w", url, err)) //nolint:wrapcheck // MarkPassing marks the error it is given
 	}
 	resp.Body = &watchedBody{ReadCloser: resp.Body, cause: func() error { return context.Cause(ctx) }, timer: timer, stop: stop}
 	if resp.StatusCode != http.StatusOK {

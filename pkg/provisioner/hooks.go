@@ -92,8 +92,6 @@ type Hooks struct {
 	// refuse security groups that would cut those off. Either nil, no such check is made.
 	APIReach   APIReach
 	Management ManagementAddresses
-	// Egress is the management side's proxy, which a cluster without its own egressProxy gets.
-	Egress Egress
 	// ManagementAPI is the management cluster's API as workload clusters reach it. Empty, an
 	// autoscaler cannot run on a cluster's own control planes.
 	ManagementAPI string

@@ -14,11 +14,11 @@ import (
 // with where to look, where any other transport error is tried again.
 func TestEgressFailuresAreFinalAndNameTheProxyAndCA(t *testing.T) {
 	t.Parallel()
-	var hits atomic.Int32
-	tlsServer := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	var tlsHits, refusedHits, deadHits atomic.Int32
+	tlsServer := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { tlsHits.Add(1) }))
 	t.Cleanup(tlsServer.Close)
 	refusing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		hits.Add(1)
+		refusedHits.Add(1)
 		w.WriteHeader(http.StatusProxyAuthRequired)
 	}))
 	t.Cleanup(refusing.Close)
@@ -31,14 +31,15 @@ func TestEgressFailuresAreFinalAndNameTheProxyAndCA(t *testing.T) {
 	for name, tc := range map[string]struct {
 		client  *http.Client
 		address string
+		counter *atomic.Int32
 		hits    int32
 	}{
-		"a certificate from an unknown authority": {&http.Client{}, tlsServer.URL, 0},
-		"a proxy that cannot be reached":          {&http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(deadURL)}}, "http://example.invalid/", 0},
-		"a 407":                                   {&http.Client{}, refusing.URL, 1},
+		"a certificate from an unknown authority": {&http.Client{}, tlsServer.URL, &tlsHits, 0},
+		"a proxy that cannot be reached":          {&http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(deadURL)}}, "http://example.invalid/", &deadHits, 0},
+		"a 407":                                   {&http.Client{}, refusing.URL, &refusedHits, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
-			hits.Store(0)
+			t.Parallel()
 			s := &Sources{HTTP: tc.client}
 			var clock pairClock
 			clock.use(s)
@@ -46,8 +47,8 @@ func TestEgressFailuresAreFinalAndNameTheProxyAndCA(t *testing.T) {
 			if err == nil || !Final(err) || !strings.HasSuffix(err.Error(), EgressHint) {
 				t.Fatalf("got %v, want a final error ending in %q", err, EgressHint)
 			}
-			if len(clock.waits) != 0 || hits.Load() != tc.hits {
-				t.Errorf("waited %v and sent %d requests, want no waits and %d", clock.waits, hits.Load(), tc.hits)
+			if len(clock.waits) != 0 || tc.counter.Load() != tc.hits {
+				t.Errorf("waited %v and sent %d requests, want no waits and %d", clock.waits, tc.counter.Load(), tc.hits)
 			}
 		})
 	}
