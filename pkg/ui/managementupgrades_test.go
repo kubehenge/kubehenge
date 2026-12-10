@@ -481,6 +481,42 @@ func TestRenewingAfterTheKeyIsLost(t *testing.T) {
 	}
 }
 
+// A token an administrator deleted or disabled shows as refused, with the Renew path open, and
+// switching on again makes a new one. A failure that is no refusal replaces nothing.
+func TestRefusedUpgraderTokenIsRenewed(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	applyAs(t, a, h.server)
+	b := h.browser()
+	b.signIn("admin@pve")
+	if got := managementView(t, b); !got.On || got.Refused {
+		t.Fatalf("before: %+v", got)
+	}
+	made := h.accounts.upgradersMade
+	h.accounts.tokenUserErr = errors.New("connection refused")
+	if got := h.server.upgraderTokenRefused(t.Context(), true); got {
+		t.Fatal("a failure that is no refusal counted as lost")
+	}
+	expect(t, b.do("PUT", "/api/appliance/upgrades/management", "{}"), http.StatusOK)
+	if h.accounts.upgradersMade != made {
+		t.Fatal("a failure that is no refusal replaced the user")
+	}
+	h.accounts.tokenUserErr = nil
+	h.accounts.revoked = map[string]bool{upgraderUser + "!" + upgraderTokenName: true}
+	h.clock = h.clock.Add(provisioner.TokenCheckInterval + time.Minute)
+	if got := managementView(t, b); !got.On || !got.Refused || !strings.Contains(got.Failed, "refused by Proxmox VE") {
+		t.Fatalf("refused: %+v", got)
+	}
+	expect(t, b.do("PUT", "/api/appliance/upgrades/management", "{}"), http.StatusOK)
+	// The fake makes the same secret again, which a read kept for the interval still holds refused.
+	h.clock = h.clock.Add(provisioner.TokenCheckInterval + time.Minute)
+	if got := managementView(t, b); !got.On || got.Refused || h.accounts.upgradersMade != made+1 {
+		t.Fatalf("after renewing: %+v, made %d", got, h.accounts.upgradersMade)
+	}
+}
+
 // A user made before, with Administrator on /, holds the upgrader's roles alone after the next
 // apply, by hand or automatic.
 func TestTheUpgraderMadeBeforeIsNarrowed(t *testing.T) {

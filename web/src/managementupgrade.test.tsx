@@ -264,6 +264,26 @@ describe("automatic upgrades of the management cluster", () => {
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("PUT /api/appliance/upgrades/management"));
   });
 
+  it("renew in one click when Proxmox VE refuses their token", async () => {
+    const failed = "Automatic upgrades token is refused by Proxmox VE (authentication failure).";
+    const calls = fakeServer({
+      "GET /api/appliance/upgrades": upgrades(
+        { possible: true, on: true, user: "kubehenge-upgrader@pve", refused: true, failed },
+        "patch",
+      ),
+      "PUT /api/appliance/upgrades/management": { body: { possible: true, on: true, user: "kubehenge-upgrader@pve" } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(
+      <StatePassphrase value={false}>
+        <ApplianceUpgrades />
+      </StatePassphrase>,
+    );
+    await expect(screen.findByText(failed)).resolves.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Renew" }));
+    await waitFor(() => expect(calls.map((c) => c.key)).toContain("PUT /api/appliance/upgrades/management"));
+  });
+
   it("are not offered before there is a management cluster", async () => {
     fakeServer({
       "GET /api/appliance/upgrades": upgrades({ possible: false, on: false, user: "kubehenge-upgrader@pve" }),

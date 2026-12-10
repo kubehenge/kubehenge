@@ -193,7 +193,7 @@ export function AutomaticManagement({
       <ErrorBox
         message={error ?? (m.keyLost === true ? "Its key is gone, as after a restore. Renew the key." : m.failed)}
       />
-      {m.on && m.keyLost === true && !asking && (
+      {m.on && (m.keyLost === true || m.refused === true) && !asking && (
         <button
           type="button"
           disabled={busy}

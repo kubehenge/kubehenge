@@ -154,7 +154,7 @@ func (s *Server) upgradesStatus(w http.ResponseWriter, r *http.Request, u user) 
 	}
 	v := upgradesView{
 		Version: up.Current, Available: []string{}, Steps: appliance.UpdateSteps, Settings: up.settings(), Status: aboutRelease(up.Spool.Status(), up.Current),
-		Management: s.managementAutomatic(),
+		Management: s.managementAutomatic(r.Context()),
 	}
 	ix, errText := up.index(r.Context(), shownIndexAge)
 	v.Error = errText
