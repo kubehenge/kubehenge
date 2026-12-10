@@ -298,6 +298,11 @@ func (n *Node) Detect(ctx context.Context, cfg *Config) (*Facts, error) {
 		if cfg.Bridge == "" && cfg.VLAN == "" {
 			cfg.VLAN, f.VLANFromRoute = tag, true
 		}
+	} else if bridge, tag := n.ovsPortOfDevice(ctx, f.Bridges, dev); bridge != "" {
+		f.DefaultBridge, f.DefaultVLAN = bridge, tag
+		if tag != "" && cfg.Bridge == "" && cfg.VLAN == "" {
+			cfg.VLAN, f.VLANFromRoute = tag, true
+		}
 	}
 	f.DNS, f.LoopbackDNSOnly = n.resolvers()
 	f.TimeServers = n.timeServers()
@@ -397,6 +402,24 @@ func (n *Node) SuggestAddress(ctx context.Context, dev string, f *Facts) (string
 		}
 	}
 	return "", AddrCheck{}
+}
+
+// ovsPortOfDevice maps an Open vSwitch internal port that carries the node's address, such as vlan20,
+// to its bridge and tag (empty for an untagged port). Both are empty for any other device.
+func (n *Node) ovsPortOfDevice(ctx context.Context, bridges []string, dev string) (string, string) {
+	if dev == "" || slices.Contains(bridges, dev) {
+		return "", ""
+	}
+	out, err := n.run(ctx, "pvesh", "get", "/nodes/"+n.Hostname+"/network", "--output-format", "json")
+	if err != nil {
+		return "", ""
+	}
+	for _, m := range jsonList(out) {
+		if str(m, "type") == "OVSIntPort" && str(m, "iface") == dev && slices.Contains(bridges, str(m, "ovs_bridge")) {
+			return str(m, "ovs_bridge"), str(m, "ovs_tag")
+		}
+	}
+	return "", ""
 }
 
 func (n *Node) path(p string) string { return filepath.Join(n.Root, p) }
