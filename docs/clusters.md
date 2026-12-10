@@ -1115,7 +1115,9 @@ When the drain timeout runs out, the node is rebooted with the pods that are lef
 
 A node that does not come back Ready stops the upgrade there. So does a node that comes back on its old release because Talos rolled back. The cluster's **Summary** says which node and why.
 
-The controller upgrades no other node until **Try again** (which needs `VM.Allocate` on the cluster's pool). The annotation `kubehenge.dev/talos-upgrade-failed` removed with kubectl does the same.
+The controller upgrades no other node until **Try again** (which needs `VM.Allocate` on the cluster's pool). The annotation `kubehenge.dev/talos-upgrade-failed` removed with kubectl does the same. The failure also shows on **Health** and in notifications.
+
+A control-plane node waits while etcd would lose its quorum on the reboot, and fails after an hour, naming the member that is not healthy. The upgrade also waits while a machine is joining or being removed, and says so on the cluster's page. While a node reboots, the machine health check leaves it alone.
 
 ### New machines and patch releases
 

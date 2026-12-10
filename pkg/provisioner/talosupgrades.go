@@ -36,6 +36,11 @@ import (
 // <time>: <why>". While it is there no node of the cluster is upgraded. Removing it tries again.
 const TalosUpgradeFailedAnnotation = "kubehenge.dev/talos-upgrade-failed"
 
+// talosSkipRemediation is the value of Cluster API's skip-remediation annotation on the Machine of a
+// node that reboots for its upgrade, so that the health check does not replace it while it boots.
+// Only a value of this is ever removed by the upgrader, a host hold's or an administrator's stays.
+const talosSkipRemediation = "kubehenge.dev/talos-upgrade"
+
 const kindDaemonSet = "DaemonSet"
 
 const (
@@ -56,6 +61,8 @@ const (
 	// boots the release before when the new one fails to, so one Ready on the old release past
 	// this has been rolled back.
 	talosBootTimeout = 15 * time.Minute
+	// talosQuorumWait is how long one node's upgrade waits for etcd before it fails.
+	talosQuorumWait = time.Hour
 )
 
 // TalosImages are where Talos releases come from.
@@ -183,11 +190,13 @@ type talosProgress struct {
 	since time.Time
 	// tries counts the installs that failed as a network or a busy node may, to be tried again.
 	tries int
+	// installed is whether the release is written to the node's disk.
+	installed bool
 	// rebooted is when the node was told to reboot into the release. It is zero before.
 	rebooted time.Time
 }
 
-var talosProgressFormat = regexp.MustCompile(`^(\S+) to (v\d+\.\d+\.\d+) since (\S+?)(?:, try (\d+))?(?:, rebooted at (\S+))?$`)
+var talosProgressFormat = regexp.MustCompile(`^(\S+) to (v\d+\.\d+\.\d+) since (\S+?)(?:, try (\d+))?(?:, (installed))?(?:, rebooted at (\S+))?$`)
 
 func parseTalosProgress(s string) (talosProgress, bool) {
 	m := talosProgressFormat.FindStringSubmatch(s)
@@ -206,8 +215,9 @@ func parseTalosProgress(s string) (talosProgress, bool) {
 		}
 		p.tries = try - 1
 	}
-	if m[5] != "" {
-		if p.rebooted, err = time.Parse(time.RFC3339, m[5]); err != nil {
+	p.installed = m[5] != ""
+	if m[6] != "" {
+		if p.rebooted, err = time.Parse(time.RFC3339, m[6]); err != nil {
 			return talosProgress{}, false
 		}
 	}
@@ -218,6 +228,9 @@ func (p *talosProgress) String() string {
 	s := fmt.Sprintf("%s to %s since %s", p.node, p.release, p.since.UTC().Format(time.RFC3339))
 	if p.tries > 0 {
 		s += fmt.Sprintf(", try %d", p.tries+1)
+	}
+	if p.installed {
+		s += ", installed"
 	}
 	if !p.rebooted.IsZero() {
 		s += ", rebooted at " + p.rebooted.UTC().Format(time.RFC3339)
@@ -292,10 +305,12 @@ func (u *TalosUpgrader) look(ctx context.Context, c *clusterv1.Cluster) (*talosS
 	for i := range machines {
 		m := &machines[i]
 		running, ok := MachineTalos(m)
-		if !ok || m.Status.NodeRef.Name == "" || !m.DeletionTimestamp.IsZero() {
-			// Not up yet, or going as the cluster scales down or replaces it: a settled cluster
-			// has none such for long.
-			return nil, nil //nolint:nilnil // as above
+		switch {
+		case !m.DeletionTimestamp.IsZero():
+			// Going as the cluster scales down or replaces it: a settled cluster has none such for long.
+			return nil, u.waitNote(ctx, c, "waiting for machine "+m.Name+" to be removed")
+		case !ok || m.Status.NodeRef.Name == "":
+			return nil, u.waitNote(ctx, c, "waiting for machine "+m.Name+" to join")
 		}
 		if running == target {
 			continue
@@ -309,12 +324,24 @@ func (u *TalosUpgrader) look(ctx context.Context, c *clusterv1.Cluster) (*talosS
 			return nil, u.fail(ctx, c, &p, err)
 		}
 		p.release = release
-		if wait, err := u.holdForQuorum(ctx, c, machines, m); wait || err != nil {
+		if wait, err := u.holdForQuorum(ctx, c, machines, m, &p); wait || err != nil {
 			return nil, err
 		}
 		return talosStepOf(&p, m), nil
 	}
-	return nil, nil //nolint:nilnil // every node runs the release
+	return nil, u.waitNote(ctx, c, "") // every node runs the release
+}
+
+// waitNote says what the upgrade waits for on the Cluster, and takes the note off when it is "".
+func (u *TalosUpgrader) waitNote(ctx context.Context, c *clusterv1.Cluster, note string) error {
+	if have, noted := c.Annotations[TalosUpgradeWaitingAnnotation]; have == note && (noted || note == "") {
+		return nil
+	}
+	var value any = note
+	if note == "" {
+		value = nil
+	}
+	return u.annotate(ctx, c, map[string]any{TalosUpgradeWaitingAnnotation: value})
 }
 
 // stepTo is the release a node on running moves to next on its way to target.
@@ -365,16 +392,22 @@ func (u *TalosUpgrader) follow(ctx context.Context, c *clusterv1.Cluster, machin
 		if u.Now().Before(p.retryAt()) {
 			return nil, nil //nolint:nilnil // the next try waits
 		}
-		if wait, err := u.holdForQuorum(ctx, c, machines, m); wait || err != nil {
-			return nil, err
+		step := talosStepOf(p, m)
+		if wait, err := u.holdForQuorum(ctx, c, machines, m, p); err != nil {
+			return nil, u.retryRead(ctx, c, step, err)
+		} else if wait {
+			return nil, nil //nolint:nilnil // waiting is no error
 		}
-		return talosStepOf(p, m), nil
+		return step, nil
 	}
 	running, _ := MachineTalos(m)
 	ready := meta.IsStatusConditionTrue(m.Status.Conditions, clusterv1.MachineNodeReadyCondition)
 	now := u.Now()
 	switch {
 	case running == p.release && ready:
+		if err := u.releaseRemediation(ctx, m); err != nil {
+			return nil, err
+		}
 		if err := u.Nodes.Uncordon(ctx, c, p.node); err != nil {
 			return nil, fmt.Errorf("after the upgrade of %s: %w", p.node, err)
 		}
@@ -389,20 +422,18 @@ func (u *TalosUpgrader) follow(ctx context.Context, c *clusterv1.Cluster, machin
 		_ = u.Nodes.Uncordon(ctx, c, p.node)
 		return nil, u.fail(ctx, c, p, fmt.Errorf("the node came back on Talos %s: Talos booted the release before, as the new one did not come up", running))
 	}
+	_ = u.Nodes.Uncordon(ctx, c, p.node)
 	return nil, u.fail(ctx, c, p, fmt.Errorf("the node is not Ready %s after it rebooted", talosBootTimeout))
 }
 
-// upgrade writes the release's installer to the node's disk, drains it and reboots it.
+// upgrade writes the release's installer to the node's disk, drains it and reboots it. An install
+// that is done, as the annotation says, is not made again.
 func (u *TalosUpgrader) upgrade(ctx context.Context, c *clusterv1.Cluster, s *talosStep) error {
 	if err := u.annotate(ctx, c, map[string]any{TalosUpgradingAnnotation: s.String(), TalosWaitingAnnotation: nil}); err != nil {
 		return err
 	}
 	if s.address == "" {
 		return u.fail(ctx, c, &s.talosProgress, errors.New("the machine has no internal address to reach Talos at"))
-	}
-	image, err := u.Images.TalosInstaller(ctx, s.release)
-	if err != nil {
-		return fmt.Errorf("the installer of Talos %s: %w", s.release, err)
 	}
 	raw, err := readTalosconfig(ctx, u.Reader, c.Namespace, c.Name)
 	if err != nil {
@@ -413,6 +444,42 @@ func (u *TalosUpgrader) upgrade(ctx context.Context, c *clusterv1.Cluster, s *ta
 		return err
 	}
 	defer func() { _ = node.Close() }()
+	if !s.installed {
+		if err := u.install(ctx, c, s, node); err != nil || !s.installed {
+			return err
+		}
+	}
+	// The install can take a quarter of an hour, in which another member may have fallen ill.
+	if wait, err := u.stillHoldsQuorum(ctx, c, s); err != nil {
+		return u.retryRead(ctx, c, s, err)
+	} else if wait {
+		return nil
+	}
+	u.eventf(c, corev1.EventTypeNormal, "TalosUpgrading", "node %s installed Talos %s and reboots into it", s.node, s.release)
+	if err := u.drainNode(ctx, c, s); err != nil {
+		return u.retryRead(ctx, c, s, err)
+	}
+	if err := u.holdRemediation(ctx, c.Namespace, s.machine); err != nil {
+		return u.retryRead(ctx, c, s, err)
+	}
+	s.rebooted = u.Now()
+	if err := u.annotate(ctx, c, map[string]any{TalosUpgradingAnnotation: s.String()}); err != nil {
+		return err
+	}
+	if err := node.Reboot(ctx); err != nil {
+		_ = u.Nodes.Uncordon(ctx, c, s.node)
+		return u.fail(ctx, c, &s.talosProgress, err)
+	}
+	return nil
+}
+
+// install writes the release's installer to the node's disk, and records that in the upgrade. When
+// it leaves s.installed false the upgrade is abandoned, tried again later, or failed.
+func (u *TalosUpgrader) install(ctx context.Context, c *clusterv1.Cluster, s *talosStep, node TalosNode) error {
+	image, err := u.Images.TalosInstaller(ctx, s.release)
+	if err != nil {
+		return fmt.Errorf("the installer of Talos %s: %w", s.release, err)
+	}
 	ctrl.LoggerFrom(ctx).WithName("talos-upgrader").Info("installing Talos", "cluster", client.ObjectKeyFromObject(c),
 		"node", s.node, "release", s.release, "image", image, "try", s.tries+1)
 	wctx, stop := u.whileMachine(ctx, c.Namespace, s.machine)
@@ -426,21 +493,53 @@ func (u *TalosUpgrader) upgrade(ctx context.Context, c *clusterv1.Cluster, s *ta
 	case err != nil:
 		return u.retryOrFail(ctx, c, s, err)
 	}
-	// The install can take a quarter of an hour, in which another member may have fallen ill.
-	if wait, err := u.stillHoldsQuorum(ctx, c, s); wait || err != nil {
+	s.installed = true
+	return u.annotate(ctx, c, map[string]any{TalosUpgradingAnnotation: s.String()})
+}
+
+// retriable is the error of a read a later try may get through.
+type retriable struct{ error }
+
+func (r retriable) Unwrap() error { return r.error }
+
+// retryRead counts a failed read of the cluster or its node as a failed try, as an install's.
+func (u *TalosUpgrader) retryRead(ctx context.Context, c *clusterv1.Cluster, s *talosStep, err error) error {
+	if ctx.Err() != nil {
 		return err
 	}
-	u.eventf(c, corev1.EventTypeNormal, "TalosUpgrading", "node %s installed Talos %s and reboots into it", s.node, s.release)
-	if err := u.drainNode(ctx, c, s); err != nil {
-		return err
+	return u.retryOrFail(ctx, c, s, retriable{err})
+}
+
+// holdRemediation keeps Cluster API's health check from replacing a node while it reboots, unless
+// the Machine already has a skip of someone else's.
+func (u *TalosUpgrader) holdRemediation(ctx context.Context, namespace, name string) error {
+	m := &clusterv1.Machine{}
+	if err := u.Client.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, m); err != nil {
+		return fmt.Errorf("reading machine %s: %w", name, err)
 	}
-	s.rebooted = u.Now()
-	if err := u.annotate(ctx, c, map[string]any{TalosUpgradingAnnotation: s.String()}); err != nil {
-		return err
+	if _, held := m.Annotations[clusterv1.MachineSkipRemediationAnnotation]; held {
+		return nil
 	}
-	if err := node.Reboot(ctx); err != nil {
-		_ = u.Nodes.Uncordon(ctx, c, s.node)
-		return u.fail(ctx, c, &s.talosProgress, err)
+	return u.patchSkip(ctx, m, talosSkipRemediation)
+}
+
+// releaseRemediation ends holdRemediation's skip, and no other.
+func (u *TalosUpgrader) releaseRemediation(ctx context.Context, m *clusterv1.Machine) error {
+	if m.Annotations[clusterv1.MachineSkipRemediationAnnotation] != talosSkipRemediation {
+		return nil
+	}
+	return u.patchSkip(ctx, m, nil)
+}
+
+func (u *TalosUpgrader) patchSkip(ctx context.Context, m *clusterv1.Machine, value any) error {
+	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{annotationsKey: map[string]any{clusterv1.MachineSkipRemediationAnnotation: value}}})
+	if err != nil {
+		return fmt.Errorf("marking machine %s: %w", m.Name, err)
+	}
+	target := &clusterv1.Machine{}
+	target.Namespace, target.Name = m.Namespace, m.Name
+	if err := u.Client.Patch(ctx, target, client.RawPatch(types.MergePatchType, patch)); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("marking machine %s: %w", m.Name, err)
 	}
 	return nil
 }
@@ -518,6 +617,9 @@ func (u *TalosUpgrader) retryOrFail(ctx context.Context, c *clusterv1.Cluster, s
 // transientInstall tells an install that a later try may get through, the node or the network
 // having been slow or away, from one that would fail again the same way.
 func transientInstall(err error) bool {
+	if _, ok := errors.AsType[retriable](err); ok {
+		return true
+	}
 	if errors.Is(err, errTalosStalled) || errors.Is(err, errTalosNotReady) {
 		return true
 	}
@@ -537,14 +639,21 @@ func transientInstall(err error) bool {
 // fail records why a node's upgrade failed, which stops the cluster's upgrades. The upgrade of a
 // node whose machine is going is abandoned instead.
 func (u *TalosUpgrader) fail(ctx context.Context, c *clusterv1.Cluster, p *talosProgress, why error) error {
-	if machines, err := u.machines(ctx, c); err == nil && nodeMachine(machines, p.node) == nil {
-		return u.abandon(ctx, c, p)
+	if machines, err := u.machines(ctx, c); err == nil {
+		m := nodeMachine(machines, p.node)
+		if m == nil {
+			return u.abandon(ctx, c, p)
+		}
+		if err := u.releaseRemediation(ctx, m); err != nil {
+			return err
+		}
 	}
 	u.eventf(c, corev1.EventTypeWarning, "TalosUpgradeFailed", "node %s to Talos %s: %v", p.node, p.release, why)
 	return u.annotate(ctx, c, map[string]any{
-		TalosUpgradingAnnotation:     nil,
-		TalosWaitingAnnotation:       nil,
-		TalosUpgradeFailedAnnotation: fmt.Sprintf("%s to %s at %s: %v", p.node, p.release, u.Now().UTC().Format(time.RFC3339), why),
+		TalosUpgradingAnnotation:      nil,
+		TalosWaitingAnnotation:        nil,
+		TalosUpgradeWaitingAnnotation: nil,
+		TalosUpgradeFailedAnnotation:  fmt.Sprintf("%s to %s at %s: %v", p.node, p.release, u.Now().UTC().Format(time.RFC3339), why),
 	})
 }
 
