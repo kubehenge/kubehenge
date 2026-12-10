@@ -157,7 +157,7 @@ func TestAutomaticManagementUpgradeWaitsForNodes(t *testing.T) {
 	if j := a.Current(); j.Automatic || !j.Started.Equal(manual) || a.Followed() == a.Release || !h.server.followPending() {
 		t.Fatalf("started with a node down: %+v, followed %q", j, a.Followed())
 	}
-	if got, want := h.server.managementAutomatic().Waiting, "Waits until every management node answers: kubehenge-cp-1 does not."; got != want {
+	if got, want := h.server.managementAutomatic(t.Context()).Waiting, "Waits until every management node answers: kubehenge-cp-1 does not."; got != want {
 		t.Fatalf("waiting = %q, want %q", got, want)
 	}
 
@@ -166,7 +166,7 @@ func TestAutomaticManagementUpgradeWaitsForNodes(t *testing.T) {
 	if j := jobEnded(t, a); !j.Automatic || j.State != "succeeded" || a.Followed() != "0.2.0" {
 		t.Fatalf("the automatic run: %+v, followed %q", j, a.Followed())
 	}
-	if got := h.server.managementAutomatic().Waiting; got != "" {
+	if got := h.server.managementAutomatic(t.Context()).Waiting; got != "" {
 		t.Fatalf("still waiting: %q", got)
 	}
 }
