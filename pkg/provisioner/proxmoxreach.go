@@ -39,7 +39,10 @@ type Reachability struct {
 	// Unreachable are the nodes Proxmox VE lists as online that do not answer a call forwarded to
 	// them, as the Placer last read.
 	Unreachable []NodeFault `json:"unreachable,omitempty"`
-	Checked     time.Time   `json:"checked"`
+	// NoQuorum is set while the node Kubehenge talks to is in a cluster that has lost quorum, so
+	// that Proxmox VE refuses every change to its configuration.
+	NoQuorum bool      `json:"noQuorum,omitempty"`
+	Checked  time.Time `json:"checked"`
 }
 
 // hostBlindPrivilege is what reading the HA manager's status takes (`Status.pm`, manager_status).
@@ -115,6 +118,7 @@ func (r *ProxmoxReach) publish(ctx context.Context) error {
 	} else if _, err := haMaintenance(ask, r.Proxmox); errors.Is(err, proxmox.ErrNotAuthorized) {
 		outcome.Blind = hostBlindPrivilege
 	}
+	outcome.NoQuorum = noQuorum(ask, r.Proxmox)
 	outcome.Tokens = r.tokenStates(ctx, outcome.Checked)
 	if r.Unreachable != nil {
 		outcome.Unreachable = r.Unreachable()
@@ -139,6 +143,24 @@ func (r *ProxmoxReach) publish(ctx context.Context) error {
 		return fmt.Errorf("recording the outcome in %s: %w", ProxmoxReachName, err)
 	}
 	return nil
+}
+
+// clusterStatusEntry is the part of a /cluster/status entry that tells quorum.
+type clusterStatusEntry struct {
+	Type    string `json:"type"`
+	Quorate int    `json:"quorate"`
+}
+
+// noQuorum tells whether /cluster/status shows a cluster without quorum. A single host has no cluster
+// entry, so it counts as quorate, and so does a failed read, which leaves the old behaviour.
+func noQuorum(ctx context.Context, r proxmoxReader) bool {
+	var status []clusterStatusEntry
+	if err := r.Get(ctx, "/cluster/status", &status); err != nil {
+		return false
+	}
+	return slices.ContainsFunc(status, func(s clusterStatusEntry) bool {
+		return s.Type == "cluster" && s.Quorate == 0
+	})
 }
 
 // tokenStates returns the last test of the tokens, and starts the next when it is due. The tests

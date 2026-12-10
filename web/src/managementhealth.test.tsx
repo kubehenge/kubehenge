@@ -223,6 +223,17 @@ describe("the management cluster's health", () => {
     expect(screen.getByText("Give the token the Sys.Audit on / privilege.")).toBeInTheDocument();
   });
 
+  it("says when Proxmox VE has no quorum", async () => {
+    show({
+      answers: true,
+      verdict: "Degraded",
+      nodes: [ready("mgmt-1")],
+      controllers: [],
+      proxmox: { ok: true, noQuorum: true, checked: "2026-01-02T12:00:00Z" },
+    });
+    await expect(screen.findByText("Proxmox VE has no quorum. Changes wait")).resolves.toBeInTheDocument();
+  });
+
   it("counts the etcd members and calls the cluster degraded when one is not healthy", async () => {
     show({
       answers: true,
