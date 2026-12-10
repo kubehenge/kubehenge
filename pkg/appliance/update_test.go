@@ -614,6 +614,56 @@ func TestUpdateUndoesAnUpgradeCutOffFirst(t *testing.T) {
 	}
 }
 
+// An upgrade that does not begin is recorded as failed, so that the interface shows why.
+func TestUpdateRefusalsAreRecordedAsFailed(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	u, _ := newUpdater(t, rs)
+	if err := u.Run(context.Background()); err != nil || u.Spool.Status() != nil {
+		t.Fatalf("no request: %v, status %+v", err, u.Spool.Status())
+	}
+
+	if err := os.MkdirAll(u.aside(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(u.aside(), "shell-pending"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Spool.Request(UpdateRequest{Version: "0.3.0"}); err != nil {
+		t.Fatal(err)
+	}
+	err := u.Run(context.Background())
+	if err == nil {
+		t.Fatal("an upgrade over one install.sh left did not fail")
+	}
+	st := u.Spool.Status()
+	if st == nil || st.State != StateFailed || st.From != u.Current || st.Error != err.Error() {
+		t.Errorf("status = %+v, want failed with %q", st, err)
+	}
+}
+
+func TestUpdateRefusedForAPendingSwapIsRecordedAsFailed(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	u, _ := newUpdater(t, rs)
+	halfUpgraded(t, u)
+	unlock, err := LockJobs(u.ApplianceDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	if err = u.Spool.Request(UpdateRequest{Version: "0.3.0"}); err != nil {
+		t.Fatal(err)
+	}
+	err = u.Run(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "still to be undone") {
+		t.Fatalf("Run = %v", err)
+	}
+	if st := u.Spool.Status(); st == nil || st.State != StateFailed || st.Error != err.Error() {
+		t.Errorf("status = %+v", st)
+	}
+}
+
 func TestUpdateRollsBackAFailedRestart(t *testing.T) {
 	t.Parallel()
 	rs := newReleaseServer(t)
