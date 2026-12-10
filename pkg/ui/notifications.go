@@ -85,6 +85,10 @@ const notifyCertificateKey = "management/certificate"
 // settings last changed.
 const notifyExportKey = "management/export"
 
+// notifyBackupsFailingKey is the problem that the management cluster's etcd backups fail. It
+// stands for the whole streak, so a retry tells nothing.
+const notifyBackupsFailingKey = "management/etcd-backups/failing"
+
 type notifySent struct {
 	At    time.Time `json:"at"`
 	Title string    `json:"title,omitempty"`
@@ -357,6 +361,19 @@ func (s *Server) findBackupGaps(found *notifyFound) {
 		found.problems = append(found.problems, notify.Notice{
 			Key: notifyEtcdBackupsKey, Severity: notify.Warning, Title: "Management cluster's etcd is not backed up",
 			Text: "Every cluster's CAs, kubeconfigs and backup keys live only there. Set up its backups in Administration.", Link: link,
+		})
+	}
+	var failing []string
+	if st.Failed != nil && st.Error != "" {
+		failing = append(failing, st.Error)
+	}
+	if v := st.Volume; v != nil && v.Failed != nil && v.Error != "" {
+		failing = append(failing, v.Error)
+	}
+	if len(failing) > 0 {
+		found.problems = append(found.problems, notify.Notice{
+			Key: notifyBackupsFailingKey, Severity: notify.Error, Title: "Management cluster's etcd backups are failing",
+			Text: strings.Join(failing, "; "), Link: link,
 		})
 	}
 	if st.ExportDue {

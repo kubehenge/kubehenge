@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +17,7 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/notify"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
@@ -127,6 +130,56 @@ func TestAClusterProblemIsToldOnceItHasStoodAndAgainWhenItClears(t *testing.T) {
 	h.server.notifyOnce(ctx)
 	if got := titles(target.taken()); len(got) != 1 || got[0] != "resolved Resolved: one: VM paused" {
 		t.Fatalf("told %v, want it resolved", got)
+	}
+}
+
+func TestFailingManagementBackupsAreToldOncePerStreakAndWhenTheySucceed(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	a := &appliance.Appliance{Dir: t.TempDir()}
+	h.server.Appliance = a
+	target := newHook(t)
+	notifyTarget(t, h, notify.PurposeWebhook, map[string]string{"url": target.URL})
+	ctx := t.Context()
+	record := func(body string) {
+		t.Helper()
+		dir := filepath.Join(a.Dir, "etcd-backup")
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		for name, content := range map[string]string{"settings.json": `{"target":"s3"}`, "status.json": body} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	failed := func(at time.Time) string {
+		return `{"error":"the target refuses the key","failed":"` + at.UTC().Format(time.RFC3339) + `"}`
+	}
+	look := func() []notify.Notice {
+		t.Helper()
+		h.clock = h.clock.Add(notifyHold)
+		h.server.notifyOnce(ctx)
+		return target.taken()
+	}
+	record(failed(h.clock))
+	h.server.notifyOnce(ctx)
+	got := look()
+	if len(got) != 1 || got[0].Title != "Management cluster's etcd backups are failing" || got[0].Severity != notify.Error ||
+		!strings.Contains(got[0].Text, "the target refuses the key") {
+		t.Fatalf("told %+v, want the failing backups once", got)
+	}
+	record(failed(h.clock))
+	if got := look(); len(got) != 0 {
+		t.Fatalf("told %v again on a retry", titles(got))
+	}
+	record(`{"last":{"name":"snap"}}`)
+	if got := titles(look()); len(got) != 1 || got[0] != "resolved Resolved: Management cluster's etcd backups are failing" {
+		t.Fatalf("told %v, want the recovery", got)
+	}
+	record(`{"last":{"name":"snap"},"error":"deleting older snapshots: full"}`)
+	if got := look(); len(got) != 0 {
+		t.Fatalf("told %v for a prune that failed alone", titles(got))
 	}
 }
 
