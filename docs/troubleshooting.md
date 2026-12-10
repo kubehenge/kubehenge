@@ -909,7 +909,7 @@ A Helm error such as `admission webhook … denied the request` in an add-on's n
 
 ### An add-on's release is failed or stuck
 
-The Health view shows **Add-on <name> failed** with Helm's message, or **being installed** for good, after a hook timed out or an image could not be pulled. Add-ons that depend on it show `waits for <name> to be deployed`.
+The Health view shows **Add-on `<name>` failed** with Helm's message, or **being installed** for good, after a hook timed out or an image could not be pulled. Add-ons that depend on it show `waits for <name> to be deployed`.
 
 The Add-on Provider for Helm tries the release again on its own, at least every 10 minutes. A `pending-install` or `pending-upgrade` release is marked `failed` first, then tried the same way. It never rolls a release back. So once the cause is fixed, the next attempt installs it. The cause shows in the workload cluster:
 
