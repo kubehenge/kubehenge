@@ -107,7 +107,16 @@ func (n *nodeNetwork) subnets() ([]nodeSubnet, error) {
 		if err != nil || familyOf(gateway) != family {
 			return nil, fmt.Errorf("%s.gateway: %q is no %s address", path, f.Gateway, family)
 		}
-		prefix, err := gateway.Prefix(f.Prefix)
+		// A link-local gateway lies in no node network, so the nodes' own addresses decide it.
+		base := gateway
+		if gateway.IsLinkLocalUnicast() && len(f.Addrs) > 0 {
+			span, serr := parseSpan(strings.TrimSpace(f.Addrs[0]))
+			if serr != nil {
+				return nil, fmt.Errorf("%s.addresses: %w", path, serr)
+			}
+			base = span.first
+		}
+		prefix, err := base.Prefix(f.Prefix)
 		if err != nil {
 			return nil, fmt.Errorf("%s.prefix: %w", path, err)
 		}

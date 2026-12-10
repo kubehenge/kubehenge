@@ -261,6 +261,7 @@ func TestHooksRefuseABridgeNoAllowedNodeHas(t *testing.T) {
 	}{
 		{"a bridge on another node", &Sites{Bridges: bridges}, "vmbr1", `["pve1","pve2"]`, "bridge vmbr1 is on pve3, not on the nodes this cluster may use (pve1, pve2)"},
 		{"a VNet applied on another node", &Sites{Bridges: bridges, VNets: map[string]string{"v1": "z1"}, ZoneNodes: map[string][]string{"z1": {"pve3"}}}, "v1", `["pve1","pve2"]`, "VNet v1 is on pve3, not on the nodes this cluster may use (pve1, pve2)"},
+		{"a VNet saved but not applied", &Sites{VNets: map[string]string{"v1": "z1"}, ZoneNodes: map[string][]string{"z1": {"pve1"}}, UnappliedVNets: map[string]bool{"v1": true}}, "v1", `["pve1"]`, "VNet v1 is saved but not applied. Apply the SDN configuration in Proxmox VE first"},
 		{"a VNet applied nowhere", &Sites{VNets: map[string]string{"v1": "z1"}, ZoneNodes: map[string][]string{"z1": nil}}, "v1", `["pve1"]`, "VNet v1 is on no node"},
 		{"a bridge on one allowed node", &Sites{Bridges: bridges}, "vmbr1", `["pve1","pve3"]`, ""},
 		{"a bridge on every node", &Sites{Bridges: bridges}, "vmbr0", `["pve1","pve2"]`, ""},

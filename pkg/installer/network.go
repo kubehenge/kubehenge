@@ -69,14 +69,21 @@ func networkNames(list []Network) []string {
 
 // networks lists the bridges, Open vSwitch bridges and SDN VNets a container can attach to.
 func (n *Node) networks(ctx context.Context) []Network {
-	var hostOut, vnetOut string
-	var hostErr, vnetErr error
+	var hostOut, vnetOut, appliedOut, zoneOut string
+	var hostErr, vnetErr, appliedErr, zoneErr error
 	parallel(
 		func() {
 			hostOut, hostErr = n.run(ctx, "pvesh", "get", "/nodes/"+n.Hostname+"/network", "--output-format", "json")
 		},
 		// Where SDN is not set up, the call fails and there are none.
 		func() { vnetOut, vnetErr = n.run(ctx, "pvesh", "get", "/cluster/sdn/vnets", "--output-format", "json") },
+		// The running configuration is what is applied. Where it cannot be read, no VNet is left out.
+		func() {
+			appliedOut, appliedErr = n.run(ctx, "pvesh", "get", "/cluster/sdn/vnets", "--running", "1", "--output-format", "json")
+		},
+		func() {
+			zoneOut, zoneErr = n.run(ctx, "pvesh", "get", "/cluster/sdn/zones", "--running", "1", "--output-format", "json")
+		},
 	)
 	seen := map[string]bool{}
 	var list []Network
@@ -102,7 +109,14 @@ func (n *Node) networks(ctx context.Context) []Network {
 		}
 	}
 	if vnetErr == nil {
-		for _, m := range jsonList(vnetOut) {
+		var applied, zones []map[string]any
+		if appliedErr == nil {
+			applied = jsonList(appliedOut)
+		}
+		if zoneErr == nil {
+			zones = jsonList(zoneOut)
+		}
+		for _, m := range usableVNets(jsonList(vnetOut), applied, zones, appliedErr == nil, n.Hostname) {
 			aware, _ := flagOn(m["vlanaware"])
 			subnet, _ := n.vnetSubnet(ctx, str(m, "vnet"))
 			add(Network{Name: str(m, "vnet"), Kind: kindVNet, Zone: str(m, "zone"), Tag: str(m, "tag"), Alias: str(m, "alias"), Subnet: subnet.Masked(), VLANAware: aware})
@@ -111,6 +125,27 @@ func (n *Node) networks(ctx context.Context) []Network {
 	n.vlanSubnets(ctx, list, vlanDevices)
 	slices.SortFunc(list, func(a, b Network) int { return strings.Compare(a.Name, b.Name) })
 	return list
+}
+
+// usableVNets are the VNets that are applied (where the running list was read) and whose zone
+// reaches the host: a zone's nodes field is a comma-separated list, empty for all nodes.
+func usableVNets(vnets, applied, zones []map[string]any, appliedRead bool, host string) []map[string]any {
+	isApplied := map[string]bool{}
+	for _, m := range applied {
+		isApplied[str(m, "vnet")] = true
+	}
+	zoneNodes := map[string][]string{}
+	for _, m := range zones {
+		for node := range strings.SplitSeq(str(m, "nodes"), ",") {
+			if node = strings.TrimSpace(node); node != "" {
+				zoneNodes[str(m, "zone")] = append(zoneNodes[str(m, "zone")], node)
+			}
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(vnets), func(m map[string]any) bool {
+		nodes := zoneNodes[str(m, "zone")]
+		return appliedRead && !isApplied[str(m, "vnet")] || len(nodes) > 0 && !slices.Contains(nodes, host)
+	})
 }
 
 // vlanSubnets gives a bridge with no address of its own the subnet of the VLAN device the node's
