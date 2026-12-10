@@ -499,3 +499,31 @@ func TestPreflightWarnsOfRangesOverlappingTheNetworks(t *testing.T) {
 	s.ServiceSubnets = []string{"172.20.0.0/16"}
 	mentions(t, s.Preflight(inv, false).Warnings, "service range 172.20.0.0/16 overlaps the address 172.20.3.4 of node pve2")
 }
+
+func TestPreflightWarnsOfHardDisksUnderTheVMDatastore(t *testing.T) {
+	t.Parallel()
+	two := bucketed("pve1")
+	two.Nodes, two.NodeAddresses = []string{"pve1", "pve2"}, []string{"10.0.0.11/24", "10.0.0.12/24"}
+	for name, c := range map[string]struct {
+		hdd  map[string]map[string]bool
+		want []string
+	}{
+		"lvmthin on hdd":                           {map[string]map[string]bool{"pve1": {"local-lvm": true}}, []string{"Datastore local-lvm sits on hard disks on pve1.", "SSD or NVMe", "time out", "SSD-backed"}},
+		"two nodes on hdd":                         {map[string]map[string]bool{"pve1": {"local-lvm": true}, "pve2": {"local-lvm": true}}, []string{"on pve1, pve2."}},
+		"zfs mirror of ssd, mixed, nfs or refused": {nil, nil},
+		"another storage on hdd":                   {map[string]map[string]bool{"pve1": {"local": true}}, nil},
+	} {
+		inv := healthy()
+		inv.HDDOnly = c.hdd
+		warnings := two.Preflight(inv, false).Warnings
+		if c.want == nil {
+			for _, w := range warnings {
+				if strings.Contains(w, "hard disks") {
+					t.Errorf("%s: warned %q", name, w)
+				}
+			}
+			continue
+		}
+		mentions(t, warnings, c.want...)
+	}
+}

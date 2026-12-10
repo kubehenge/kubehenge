@@ -1426,6 +1426,8 @@ func (*demoAccounts) AccessNames(context.Context, *pve.Ticket) (pve.Names, error
 	return pve.Names{}, nil
 }
 
+func (*demoAccounts) OnHDD(context.Context, *pve.Ticket, string, string, string) bool { return false }
+
 func (*demoAccounts) NodeAddresses(context.Context, *pve.Ticket) (map[string]string, error) {
 	return map[string]string{}, nil
 }

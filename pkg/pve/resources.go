@@ -43,6 +43,9 @@ type Storage struct {
 	Active bool `json:"active"`
 	// Type is the storage plugin, such as lvm, lvmthin, zfspool, rbd, dir or nfs.
 	Type string `json:"type,omitempty"`
+	// Backing is the LVM volume group or ZFS pool the storage sits on. Empty for other types, and
+	// where the user may not read the storage configuration.
+	Backing string `json:"backing,omitempty"`
 	// Sparse tells whether a ZFS pool allocates a disk's space on write. Nil where Proxmox VE did not
 	// say, which the user's privileges can cause.
 	Sparse *bool `json:"sparse,omitempty"`
@@ -306,9 +309,16 @@ func (a *Accounts) Realms(ctx context.Context) ([]Realm, error) {
 	return realms, nil
 }
 
+// The storage plugins that sit on local disks.
+const (
+	storageLVM     = "lvm"
+	storageLVMThin = "lvmthin"
+	storageZFSPool = "zfspool"
+)
+
 // isZFS is a storage plugin that makes a ZFS volume per disk, which holds its space back unless the
 // storage is sparse.
-func isZFS(plugin string) bool { return plugin == "zfspool" || plugin == "zfs" }
+func isZFS(plugin string) bool { return plugin == storageZFSPool || plugin == "zfs" }
 
 // AllocatesOnWrite tells whether a disk takes its space as the guest writes, which Proxmox VE lets
 // exceed the free space. LVM-thin and Ceph RBD always do. A ZFS volume does when the storage is
@@ -318,14 +328,14 @@ func isZFS(plugin string) bool { return plugin == "zfspool" || plugin == "zfs" }
 // ZFS storage is sparse, and the first is then meaningless.
 func (s *Storage) AllocatesOnWrite() (bool, bool) {
 	switch {
-	case s.Type == "lvmthin" || s.Type == "rbd":
+	case s.Type == storageLVMThin || s.Type == "rbd":
 		return true, true
 	case isZFS(s.Type):
 		if s.Sparse == nil {
 			return false, false
 		}
 		return *s.Sparse, true
-	case s.Type == "lvm":
+	case s.Type == storageLVM:
 		return false, true
 	case s.Type == "":
 		return false, false
@@ -356,6 +366,8 @@ type StorageResource struct {
 // cluster's resources leave out.
 type StorageConfig struct {
 	Storage       string `json:"storage"`
+	VGName        string `json:"vgname"`
+	Pool          string `json:"pool"`
 	Sparse        any    `json:"sparse"`
 	Preallocation string `json:"preallocation"`
 }
@@ -387,6 +399,12 @@ func StoragesOf(res []StorageResource, configs []StorageConfig) []Storage {
 		s := Storage{Storage: r.Storage, Node: r.Node, Shared: r.Shared != 0, Content: strings.Split(r.Content, ","), Type: r.Type}
 		if c, ok := byName[r.Storage]; ok {
 			s.Preallocation = c.Preallocation
+			switch r.Type {
+			case storageLVM, storageLVMThin:
+				s.Backing = c.VGName
+			case storageZFSPool:
+				s.Backing, _, _ = strings.Cut(c.Pool, "/")
+			}
 			if isZFS(r.Type) {
 				sparse := c.sparse()
 				s.Sparse = &sparse

@@ -66,6 +66,7 @@ func (s *Server) inventory(ctx context.Context, u user, settings *appliance.Sett
 	if reach, err := s.Accounts.APIReach(ctx, u.ticket); err == nil {
 		inv.APIReach = reach
 	}
+	s.readHDDs(ctx, u, settings, inv)
 	inv.Route = appliance.RouteToAPI(ctx, s.Appliance.ProxmoxURL)
 	if !owned {
 		inv.Answering = s.probe(ctx, setupAddresses(settings))
@@ -74,6 +75,33 @@ func (s *Server) inventory(ctx context.Context, u user, settings *appliance.Sett
 		}
 	}
 	return inv, nil
+}
+
+// readHDDs finds the nodes whose management VM datastore sits on hard disks alone. It asks only
+// online nodes and active storages, since a call to anything else can wait out its timeout.
+func (s *Server) readHDDs(ctx context.Context, u user, settings *appliance.Settings, inv *appliance.Inventory) {
+	online := map[string]bool{}
+	for _, n := range inv.Nodes {
+		online[n.Node] = n.Online
+	}
+	for _, node := range settings.Nodes {
+		if !online[node] {
+			continue
+		}
+		for i := range inv.Storages {
+			st := inv.Storages[i]
+			if st.Storage != settings.VMDatastore || st.Node != node || !st.Active || !s.Accounts.OnHDD(ctx, u.ticket, node, st.Type, st.Backing) {
+				continue
+			}
+			if inv.HDDOnly == nil {
+				inv.HDDOnly = map[string]map[string]bool{}
+			}
+			if inv.HDDOnly[node] == nil {
+				inv.HDDOnly[node] = map[string]bool{}
+			}
+			inv.HDDOnly[node][st.Storage] = true
+		}
+	}
 }
 
 // readVMIDs reads the datacenter's next-id range and the IDs in use. A user who may not read the
