@@ -111,10 +111,10 @@ func TestInterfaceTokenRenewal(t *testing.T) {
 	if err := a.renewTokenWhenDue(t.Context(), start, kube); err != nil || issuer.requests() != 0 {
 		t.Fatalf("without a management cluster: %v, %d requests", err, issuer.requests())
 	}
-	if err := writeFileAtomic(a.KubeconfigPath(), []byte("kubeconfig")); err != nil {
+	if err := WriteFileAtomic(a.KubeconfigPath(), []byte("kubeconfig")); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeFileAtomic(a.TokenPath(), []byte(serviceAccountToken(start, interfaceTokenLifetime))); err != nil {
+	if err := WriteFileAtomic(a.TokenPath(), []byte(serviceAccountToken(start, interfaceTokenLifetime))); err != nil {
 		t.Fatal(err)
 	}
 	for _, step := range []struct {

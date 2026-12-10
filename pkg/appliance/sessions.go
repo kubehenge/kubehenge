@@ -30,7 +30,7 @@ func (a *Appliance) KeepSessions(plain []byte) error {
 	if errors.Is(err, fs.ErrNotExist) || err == nil && len(key) != sealKeySize {
 		key = make([]byte, sealKeySize)
 		if _, err = rand.Read(key); err == nil {
-			err = writeFileAtomic(a.sessionsKeyPath(), key)
+			err = WriteFileAtomic(a.sessionsKeyPath(), key)
 		}
 	}
 	if err != nil {
@@ -40,7 +40,7 @@ func (a *Appliance) KeepSessions(plain []byte) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(a.sessionsPath(), sealed)
+	return WriteFileAtomic(a.sessionsPath(), sealed)
 }
 
 // KeptSessions opens what KeepSessions kept. Nothing kept is nil.

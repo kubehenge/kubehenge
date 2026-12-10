@@ -119,7 +119,7 @@ func (a *Appliance) setUpVolumeBackups(ctx context.Context, talos, admin []byte,
 	if err := os.MkdirAll(a.etcdBackupDir(), privateDir); err != nil {
 		return fmt.Errorf("keeping the backups' settings: %w", err)
 	}
-	if err := writeFileAtomic(a.etcdBackupFile(volumeTalosconfig), talosconfig); err != nil {
+	if err := WriteFileAtomic(a.etcdBackupFile(volumeTalosconfig), talosconfig); err != nil {
 		return err
 	}
 	return writeJSONFile(a.etcdBackupFile("volume.json"), keys)
