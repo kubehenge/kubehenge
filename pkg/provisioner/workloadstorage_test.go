@@ -387,6 +387,21 @@ func TestExtraStorageClassStoragesMustExistAndHoldImages(t *testing.T) {
 	}
 }
 
+func TestMainStorageMustHoldImages(t *testing.T) {
+	t.Parallel()
+	nodes := []Node{{Name: "pve1", CPULevel: 3}}
+	s := &Sites{Storages: map[string]StorageSite{
+		"local-lvm": {Nodes: []string{"pve1"}, Active: []string{"pve1"}},
+		"backups":   {Nodes: []string{"pve1"}, Active: []string{"pve1"}, NoImages: true},
+	}}
+	for storage, want := range map[string]string{"local-lvm": "", "backups": "storage backups does not hold disk images"} {
+		err := s.Refusal(cluster(clusterVariable(t, "storage", storage)), nodes)
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("storage %s: %v; want %q", storage, err, want)
+		}
+	}
+}
+
 func TestExtraStorageClassStorageMustBeListed(t *testing.T) {
 	t.Parallel()
 	class := &clusterv1.ClusterClass{Spec: clusterv1.ClusterClassSpec{Variables: []clusterv1.ClusterClassVariable{{Name: "storage", Schema: clusterv1.VariableSchema{
