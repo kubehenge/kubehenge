@@ -31,11 +31,12 @@ type fakeCloud struct {
 	// removed the empty ones.
 	holderNodes []string
 	emptied     int
+	holderErr   error
 }
 
 func (f *fakeCloud) EnsureVolumeHolders(_ context.Context, _ Names, nodes []string) error {
 	f.holderNodes = nodes
-	return nil
+	return f.holderErr
 }
 
 func (f *fakeCloud) RemoveEmptyVolumeHolders(context.Context, Names) error {
