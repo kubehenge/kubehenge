@@ -666,7 +666,7 @@ func (s *applianceSession) untilJobEnds(ctx context.Context, out io.Writer) erro
 			Job *appliance.JobView `json:"job"`
 		}
 		if _, err := s.call(ctx, http.MethodGet, "/api/setup", nil, &v); err != nil {
-			return err
+			return runGoesOn(err)
 		}
 		if v.Job == nil {
 			return errors.New("the interface shows no run")
@@ -679,9 +679,14 @@ func (s *applianceSession) untilJobEnds(ctx context.Context, out io.Writer) erro
 			return fmt.Errorf("%s\nTo report it, write the bundle with: kubehenge diagnose --management", v.Job.Error)
 		}
 		if err := pause(ctx); err != nil {
-			return fmt.Errorf("waiting for the run: %w", err)
+			return runGoesOn(err)
 		}
 	}
+}
+
+// runGoesOn words the end of a wait that did not see the run end: the run itself carries on.
+func runGoesOn(err error) error {
+	return fmt.Errorf("stopped waiting for the run: %w, but it goes on in the appliance, so follow it on the Runs page of the interface", err)
 }
 
 // printLog prints the lines of the run's log after the first printed, and returns how many there
