@@ -86,7 +86,7 @@ func (s Spool) Request(r UpdateRequest) error {
 	if err != nil {
 		return fmt.Errorf("encoding the upgrade request: %w", err)
 	}
-	return writeFileAtomic(filepath.Join(s.requests(), "upgrade.json"), raw)
+	return WriteFileAtomic(filepath.Join(s.requests(), "upgrade.json"), raw)
 }
 
 // Status reads the updater's last result, or nil.
@@ -489,7 +489,7 @@ func (u *Updater) setAside(version, tofu string) (*swap, error) {
 	}
 	raw, err := json.Marshal(pendingSwap{From: u.Current, To: version, Tofu: sw.tofu})
 	if err == nil {
-		err = writeFileAtomic(filepath.Join(sw.aside, pendingFile), raw)
+		err = WriteFileAtomic(filepath.Join(sw.aside, pendingFile), raw)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("setting the installed software aside: %w", err)

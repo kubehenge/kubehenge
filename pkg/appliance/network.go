@@ -61,7 +61,7 @@ func (a *Appliance) RecordNetwork(config map[string]string) error {
 	if held, err := os.ReadFile(path); err == nil && bytes.Equal(held, cards) { //nolint:gosec // the appliance's own file
 		return nil
 	}
-	return writeFileAtomic(path, cards)
+	return WriteFileAtomic(path, cards)
 }
 
 // segments are the bridge, or VNet by its name, and the VLAN tag of each card NetworkFile holds,

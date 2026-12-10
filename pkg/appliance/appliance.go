@@ -627,20 +627,20 @@ func (a *Appliance) saveLog(slot **Job, v *JobView) {
 		err = os.MkdirAll(filepath.Dir(a.recordFile(slot)), privateDir)
 	}
 	if err == nil {
-		err = writeFileAtomic(a.recordFile(slot), raw)
+		err = WriteFileAtomic(a.recordFile(slot), raw)
 	}
 	if err != nil {
 		a.Log.Error("saving the job's record", "kind", v.Kind, "error", err)
 	}
 }
 
-// writeFileAtomic replaces a file so that a crash, or a backup snapshot taken at any moment,
+// WriteFileAtomic replaces a file so that a crash, or a backup snapshot taken at any moment,
 // sees either the old content or the new.
-func writeFileAtomic(path string, data []byte) error {
+func WriteFileAtomic(path string, data []byte) error {
 	return writeAtomicFrom(path, bytes.NewReader(data), privateFile)
 }
 
-// writeAtomicFrom is writeFileAtomic for content read from r, which it never holds whole, with the
+// writeAtomicFrom is WriteFileAtomic for content read from r, which it never holds whole, with the
 // given mode.
 func writeAtomicFrom(path string, r io.Reader, mode os.FileMode) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")

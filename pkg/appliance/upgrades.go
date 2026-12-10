@@ -49,7 +49,7 @@ func (a *Appliance) RecordFollowed(release string) error {
 	if err := os.MkdirAll(a.workdir(), privateDir); err != nil {
 		return fmt.Errorf("recording the automatic start: %w", err)
 	}
-	return writeFileAtomic(a.followedPath(), []byte(release))
+	return WriteFileAtomic(a.followedPath(), []byte(release))
 }
 
 // ForgetFollowed undoes RecordFollowed for a start that was refused before anything began.
@@ -73,7 +73,7 @@ func (a *Appliance) recordApplied(credentialsExpire time.Time, s *Settings) erro
 	if err != nil {
 		return fmt.Errorf("encoding what the apply ran: %w", err)
 	}
-	return writeFileAtomic(a.appliedPath(), raw)
+	return WriteFileAtomic(a.appliedPath(), raw)
 }
 
 // ModuleVersions are the versions the module released with the appliance pins, by the keys of
@@ -209,10 +209,10 @@ func (a *Appliance) sealUnattended(u *Unattended) error {
 	if err != nil {
 		return fmt.Errorf("encoding what automatic upgrades keep: %w", err)
 	}
-	if err := writeFileAtomic(a.unattendedKeyPath(), key); err != nil {
+	if err := WriteFileAtomic(a.unattendedKeyPath(), key); err != nil {
 		return fmt.Errorf("keeping the key of automatic upgrades: %w", err)
 	}
-	return writeFileAtomic(a.unattendedPath(), raw)
+	return WriteFileAtomic(a.unattendedPath(), raw)
 }
 
 // ForgetUnattended deletes what KeepUnattended kept, and its key. Nothing kept is no error.
@@ -448,7 +448,7 @@ func (a *Appliance) ChooseUnattended(c UnattendedChoice) error {
 	if err != nil {
 		return fmt.Errorf("encoding the choice of automatic upgrades: %w", err)
 	}
-	return writeFileAtomic(a.unattendedChoicePath(), raw)
+	return WriteFileAtomic(a.unattendedChoicePath(), raw)
 }
 
 // accessFrozen marks a run whose token may change no Proxmox VE user, group, role, ACL, token or
