@@ -439,6 +439,7 @@ func (o *controllerOptions) newHooks(mgr ctrl.Manager, registrar *provisioner.Re
 		SecurityGroups:    cloud,
 		APIReach:          cloud,
 		Endpoint:          o.r.Endpoint.URL,
+		Egress:            o.r.Egress,
 		ManagementAPI:     o.autoscaler.Management.Server,
 		Management: &provisioner.FirewallSources{
 			Reader: mgr.GetAPIReader(), Namespace: o.r.ClassNamespace, Management: o.managementAddrs,

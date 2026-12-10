@@ -387,6 +387,8 @@ spec:
     {{- include "kubehenge.searchDomainsPatch" (dict "distribution" "k3s") | nindent 4 }}
     {{- include "kubehenge.nodeIPPatch" (dict "distribution" "k3s" "root" .) | nindent 4 }}
     {{- include "kubehenge.nodeSitePatches" (dict "root" . "distribution" "k3s" "pods" "10.42.0.0/16" "services" "10.43.0.0/16") | nindent 4 }}
+    # The controller has the node download its release, which needs the proxy the node-site patches set up first.
+    {{- include "kubehenge.controllerPatch" . | nindent 4 }}
     # flannel masquerades the pods' IPv4 traffic leaving the cluster on its own, their IPv6 only
     # when told, and the pods' IPv6 range is a private one.
     - name: k3s-flannel-ipv6

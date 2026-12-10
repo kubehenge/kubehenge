@@ -93,6 +93,7 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 		warnings = append(warnings, NoWorkersLeft)
 	}
 	warnings = append(warnings, upgradeWarnings(old, c)...)
+	warnings = append(warnings, v.Hooks.mirrorProxyWarnings(old, c)...)
 	more, err := v.check(ctx, old, c, class, r)
 	return append(warnings, more...), err
 }
