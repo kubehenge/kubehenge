@@ -305,12 +305,12 @@ func TestSiteBundleNamesAnExpiredIntermediate(t *testing.T) {
 	}
 }
 
-// fakeChains answers each host with its chain, or fails it where the chain is nil.
 // withoutReach drops the warnings of hosts that did not answer, which the fakes leave out on purpose.
 func withoutReach(warnings []string) []string {
 	return slices.DeleteFunc(slices.Clone(warnings), func(w string) bool { return strings.Contains(w, " did not answer.") })
 }
 
+// fakeChains answers each host with its chain, or fails it where the chain is nil.
 func fakeChains(chains map[string][]*x509.Certificate) SiteChains {
 	return func(_ context.Context, _ *Settings, host string) ([]*x509.Certificate, error) {
 		if chain := chains[host]; chain != nil {
@@ -619,7 +619,7 @@ func TestAnAutomaticRunDerivesTheBundle(t *testing.T) {
 	if got := moduleSiteCAOf(t, a); j.State != StateSucceeded || goTrusts(chain, got) != nil || a.SavedSettings().SiteBundle != got {
 		t.Errorf("the automatic run (%s) gave the nodes %q", j.State, got)
 	}
-	if log := strings.Join(j.Log, "\n"); !strings.Contains(log, "not checked against factory.talos.dev, registry.k8s.io, quay.io, docker.io, tuf-repo-cdn.sigstore.dev") {
+	if log := strings.Join(j.Log, "\n"); !strings.Contains(log, "not checked against factory.talos.dev, github.com, registry.k8s.io, quay.io, docker.io, tuf-repo-cdn.sigstore.dev") {
 		t.Errorf("the automatic run's log lacks the hosts that did not answer: %q", log)
 	}
 }
@@ -885,7 +885,7 @@ func TestSiteHostsAreTheOnesTheNodesReach(t *testing.T) {
 		t.Fatal(err)
 	}
 	slices.Sort(asked)
-	want := []string{"docker.io", "factory.talos.dev", "mirror.example.org:5000", "quay.io", "registry.k8s.io", "releases.example.org", "tuf-repo-cdn.sigstore.dev"}
+	want := []string{"docker.io", "factory.talos.dev", "github.com", "mirror.example.org:5000", "quay.io", "registry.k8s.io", "releases.example.org", "tuf-repo-cdn.sigstore.dev"}
 	if !slices.Equal(asked, want) {
 		t.Errorf("read %q, want %q", asked, want)
 	}

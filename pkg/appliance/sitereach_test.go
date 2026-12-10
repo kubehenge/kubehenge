@@ -25,7 +25,7 @@ func TestCheckSiteWarnsOfAHostThatDoesNotAnswerWithoutASiteCA(t *testing.T) {
 	if len(got.Errors) != 0 || len(got.Warnings) != 2 {
 		t.Fatalf("errors %q, warnings %q", got.Errors, got.Warnings)
 	}
-	if !strings.HasPrefix(got.Warnings[0], "github.com did not answer") || !strings.Contains(got.Warnings[0], "release mirror") ||
+	if !strings.HasPrefix(got.Warnings[0], "github.com did not answer") || strings.Contains(got.Warnings[0], "mirror") ||
 		!strings.HasPrefix(got.Warnings[1], "quay.io did not answer") || !strings.Contains(got.Warnings[1], "registry mirror") {
 		t.Errorf("warnings %q", got.Warnings)
 	}
@@ -33,10 +33,9 @@ func TestCheckSiteWarnsOfAHostThatDoesNotAnswerWithoutASiteCA(t *testing.T) {
 
 func TestCheckSiteSkipsHostsAMirrorCovers(t *testing.T) {
 	t.Parallel()
-	a := &Appliance{SiteChains: answering("factory.talos.dev", "ghcr.io", "registry.k8s.io", "docker.io", "tuf-repo-cdn.sigstore.dev")}
+	a := &Appliance{SiteChains: answering("factory.talos.dev", "github.com", "ghcr.io", "registry.k8s.io", "docker.io", "tuf-repo-cdn.sigstore.dev")}
 	got := a.CheckSite(t.Context(), &Settings{
 		RegistryMirrors: map[string][]string{"quay.io": {"https://mirror.example"}},
-		ReleaseMirror:   &ReleaseMirror{URL: "http://release.example"},
 	})
 	if len(got.Warnings) != 1 || !strings.HasPrefix(got.Warnings[0], "mirror.example did not answer") {
 		t.Errorf("warnings %q", got.Warnings)

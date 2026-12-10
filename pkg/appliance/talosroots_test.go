@@ -52,7 +52,7 @@ func TestAChainUnderARootTalosShipsPasses(t *testing.T) {
 			continue
 		}
 		a := &Appliance{SiteChains: fakeChains(map[string][]*x509.Certificate{"ghcr.io": {nodeRootCerts()[i]}})}
-		if got := a.CheckSite(t.Context(), &Settings{SiteCA: newTestRoot(t, "Internal-R2").pem()}); len(got.Errors) != 0 || len(got.Warnings) != 0 {
+		if got := a.CheckSite(t.Context(), &Settings{SiteCA: newTestRoot(t, "Internal-R2").pem()}); len(got.Errors) != 0 || len(withoutReach(got.Warnings)) != 0 {
 			t.Errorf("a chain under %q: %+v", name, got)
 		}
 	}

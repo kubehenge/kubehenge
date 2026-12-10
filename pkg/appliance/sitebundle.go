@@ -80,14 +80,11 @@ func (s *Settings) siteTrust() string {
 }
 
 // siteHosts are the hosts whose chains the Site CA has to cover for the management nodes to come up:
-// the Talos image factory, GitHub for the providers (unless a release mirror stands in), the
+// the Talos image factory, GitHub for the Cluster API providers' files (no mirror covers them), the
 // registries or their https mirrors, Sigstore's TUF repository, and an https release mirror that has
 // no authority of its own. CheckSite probes the same hosts for reach.
 func (s *Settings) siteHosts() []string {
-	hosts := []string{"factory.talos.dev"}
-	if s.ReleaseMirror == nil {
-		hosts = append(hosts, "github.com")
-	}
+	hosts := []string{"factory.talos.dev", "github.com"}
 	add := func(address string) {
 		if u, err := url.Parse(address); err == nil && u.Scheme == schemeHTTPS && u.Host != "" && !slices.Contains(hosts, u.Host) {
 			hosts = append(hosts, u.Host)
@@ -305,11 +302,8 @@ func (a *Appliance) CheckSite(ctx context.Context, s *Settings) SiteCheck {
 // reachWarning names the setting that would cover a host the appliance could not reach.
 func reachWarning(host string) string {
 	covers := "a proxy, or the proxy exceptions if the host is reachable directly"
-	switch {
-	case slices.Contains(siteRegistries, host):
+	if slices.Contains(siteRegistries, host) {
 		covers = "a registry mirror for it, or " + covers
-	case host == "github.com":
-		covers = "a release mirror, or " + covers
 	}
 	return host + " did not answer. The first apply needs it, so set " + covers + "."
 }
