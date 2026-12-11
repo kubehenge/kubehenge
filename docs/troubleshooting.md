@@ -1005,6 +1005,9 @@ A warning event of the condition's name records each start and change. `VMsRunni
   - Move the VM back into the pool under Datacenter, Permissions, Pools. Until then its machine is held like one on a lost host, for `hostOutageGraceMinutes`.
   - Only a VM the controller's token lists is named.
 - **`TemplateDuplicate`** means two VM templates carry the same Kubehenge tags, so Cluster API's provider finds two and new machines of the line fail. The message names both VMs. Remove the tags from the copy, in any pool.
+- **`VMDrift`** means a VM has other cores, memory or a bigger boot disk than its machine's settings, because someone changed it in Proxmox VE. The message names the VM and what differs.
+  - It is a notice. Nothing is held or undone, and the change works until the machine is replaced. A rolling update, a replacement or a node image refresh then builds the VM from the cluster's settings and the change is lost.
+  - Change the cores, memory or disk in the cluster's settings to keep it.
 
 - **`VMRenamedBack`** means someone renamed a cluster's VM. Kubehenge set the name back, because the cloud controller manager deletes the node of a VM whose name does not start with the node's name.
   - The event repeating means a naming or inventory script renames the VMs. Leave the Kubehenge pools out of that script.

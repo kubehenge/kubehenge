@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
@@ -156,6 +157,77 @@ func TestAVMTheTokenDoesNotListSaysNothingNew(t *testing.T) {
 		t.Fatalf("a VM that is not listed: %+v", cond)
 	}
 	wantHeld(t, f.heldMachines())
+}
+
+// drift sets the hardware Proxmox VE lists for VM 102 and the hardware its ProxmoxMachine asks for.
+func (f *vmFixture) drift(maxcpu, maxmem, maxdisk int64) {
+	f.t.Helper()
+	pm := proxmoxMachineList()
+	if err := f.kube.List(f.t.Context(), pm); err != nil {
+		f.t.Fatal(err)
+	}
+	for i := range pm.Items {
+		if pm.Items[i].GetName() != "web-cp-1" {
+			continue
+		}
+		spec := map[string]any{
+			"virtualMachineID": int64(102), "numSockets": int64(1), "numCores": int64(2), "memoryMiB": int64(4096),
+			"disks": map[string]any{"bootVolume": map[string]any{"sizeGb": int64(30)}},
+		}
+		if err := unstructured.SetNestedMap(pm.Items[i].Object, spec, "spec"); err != nil {
+			f.t.Fatal(err)
+		}
+		if err := f.kube.Update(f.t.Context(), &pm.Items[i]); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	list := f.pve["/cluster/resources?type=vm"]
+	f.pve["/cluster/resources?type=vm"] = strings.Replace(list, `"vmid":102,`, fmt.Sprintf(`"vmid":102,"maxcpu":%d,"maxmem":%d,"maxdisk":%d,`, maxcpu, maxmem, maxdisk), 1)
+}
+
+func TestAVMBuiltFromItsSpecShowsNoDrift(t *testing.T) {
+	t.Parallel()
+	f := newVMFixture(t)
+	f.drift(2, 4096<<20, 30<<30)
+	if cond := f.look(0, VMDriftCondition); cond != nil {
+		t.Fatalf("a VM that matches: %+v", cond)
+	}
+}
+
+func TestEachHandChangeToAVMShowsAsDrift(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name           string
+		cpu, mem, disk int64
+		want           string
+	}{
+		{"cores", 4, 4096 << 20, 30 << 30, "VM 102 of web-cp-1 has 4 cores, its settings give 2."},
+		{"memory", 2, 8192 << 20, 30 << 30, "VM 102 of web-cp-1 has 8192 MiB of memory, its settings give 4096."},
+		{"disk", 2, 4096 << 20, 50 << 30, "VM 102 of web-cp-1 has a boot disk of 50 GiB, its settings give 30."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newVMFixture(t)
+			f.drift(tc.cpu, tc.mem, tc.disk)
+			cond := f.look(0, VMDriftCondition)
+			if cond == nil || cond.Reason != VMDriftReason || !strings.HasPrefix(cond.Message, tc.want) ||
+				!strings.Contains(cond.Message, "lost when the machine is replaced") {
+				t.Fatalf("condition %+v, want %q", cond, tc.want)
+			}
+			wantHeld(t, f.heldMachines())
+		})
+	}
+}
+
+func TestAVMTheTokenDoesNotListShowsNoDrift(t *testing.T) {
+	t.Parallel()
+	f := newVMFixture(t)
+	f.drift(8, 1<<30, 1<<30)
+	delete(f.states, 102)
+	f.render()
+	if cond := f.look(0, VMDriftCondition); cond != nil {
+		t.Fatalf("a VM that is not listed: %+v", cond)
+	}
 }
 
 // copyOf adds a VM template with the tags to the resource list.

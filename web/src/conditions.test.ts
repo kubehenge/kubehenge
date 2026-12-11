@@ -27,6 +27,10 @@ describe("the Health page's condition list", () => {
     expect(marked(kubehenge, "False")).toStrictEqual(kubehenge.map(() => false));
   });
 
+  it("does not mark VMDrift, a notice, when it is true", () => {
+    expect(marked(["VMDrift"], "True")).toStrictEqual([false]);
+  });
+
   it("marks Cluster API's conditions by their own polarity", () => {
     expect(marked(["Available", "Paused"], "True")).toStrictEqual([false, true]);
     expect(marked(["Available", "Paused"], "False")).toStrictEqual([true, false]);

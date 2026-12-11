@@ -163,6 +163,10 @@ type pveResource struct {
 
 	Tags     string `json:"tags"`
 	Template int    `json:"template"`
+	// MaxCPU, MaxMem and MaxDisk are the VM's sockets times cores, its memory in bytes and its boot disk in bytes.
+	MaxCPU  int64 `json:"maxcpu"`
+	MaxMem  int64 `json:"maxmem"`
+	MaxDisk int64 `json:"maxdisk"`
 }
 
 // pveStorageUse is a storage on one node as Proxmox VE's resource list shows it.
@@ -187,6 +191,8 @@ type vmLook struct {
 	gone map[string]bool
 	// copies are the template lines whose identical tags more than one VM template carries, by line.
 	copies []templateCopies
+	// hardware is the cores, memory and boot disk of each VM, by VM ID.
+	hardware map[int64]vmHardware
 	// noQuorum is set while the node Kubehenge talks to has lost quorum. It is read on every look.
 	noQuorum bool
 }
@@ -216,7 +222,7 @@ func (w *VMWatch) read(ctx context.Context) (*vmLook, error) {
 	if err := w.Proxmox.Get(ctx, "/cluster/resources?type=vm", &guests); err != nil {
 		return nil, fmt.Errorf("listing the VMs: %w", err)
 	}
-	look := &vmLook{guests: map[int64]pveGuest{}, down: map[int64]string{}}
+	look := &vmLook{guests: map[int64]pveGuest{}, hardware: map[int64]vmHardware{}, down: map[int64]string{}}
 	if err := w.Proxmox.Get(ctx, "/cluster/resources?type=storage", &look.storages); err != nil {
 		return nil, fmt.Errorf("listing the storages: %w", err)
 	}
@@ -231,6 +237,7 @@ func (w *VMWatch) read(ctx context.Context) (*vmLook, error) {
 	for i := range guests {
 		if g := &guests[i]; g.Type == qemuType {
 			look.guests[g.VMID] = g.pveGuest
+			look.hardware[g.VMID] = vmHardware{cpus: g.MaxCPU, memory: g.MaxMem, disk: g.MaxDisk}
 		}
 	}
 	look.copies = templateCopiesOf(guests)
@@ -311,6 +318,7 @@ func (w *VMWatch) watch(ctx context.Context, c *clusterv1.Cluster, look *vmLook)
 		w.keepIdentity(ctx, c, vms, look),
 		w.mark(ctx, c, VMsCondition, vmsCondition(vms, look, ceiling, w.now()), "VMsRunning", "every VM of the cluster runs"),
 		w.mark(ctx, c, VMLeftPoolCondition, vmLeftPoolCondition(vms, names.Pool, look), "VMBackInPool", "every VM of the cluster is back in its pool"),
+		w.mark(ctx, c, VMDriftCondition, vmDriftCondition(vms, look), "VMMatchesSettings", "every VM of the cluster has the hardware its settings give"),
 		w.mark(ctx, c, TemplateDuplicateCondition, templateDuplicateCondition(c, look), "TemplateUnique", "no VM template copies another's tags"),
 		w.watchAddresses(ctx, c, look),
 	)
@@ -337,6 +345,8 @@ type clusterVM struct {
 	// node is the machine's Kubernetes node.
 	node string
 	m    *clusterv1.Machine
+	// spec is the hardware the machine's ProxmoxMachine asks for.
+	spec *vmSpec
 }
 
 // clusterVMs lists the VMs of the cluster's machines that joined and are not being deleted.
@@ -350,9 +360,11 @@ func (w *VMWatch) clusterVMs(ctx context.Context, c *clusterv1.Cluster) ([]clust
 		return nil, fmt.Errorf("listing the cluster's ProxmoxMachines: %w", err)
 	}
 	ids := map[string]int64{}
+	specs := map[string]*vmSpec{}
 	for i := range pms.Items {
 		if vmid, found, _ := unstructured.NestedInt64(pms.Items[i].Object, "spec", "virtualMachineID"); found {
 			ids[pms.Items[i].GetName()] = vmid
+			specs[pms.Items[i].GetName()] = vmSpecOf(&pms.Items[i])
 		}
 	}
 	var vms []clusterVM
@@ -362,7 +374,7 @@ func (w *VMWatch) clusterVMs(ctx context.Context, c *clusterv1.Cluster) ([]clust
 		if !ok || m.Status.NodeRef.Name == "" {
 			continue
 		}
-		vms = append(vms, clusterVM{machine: m.Name, vmid: vmid, vmName: m.Status.NodeRef.Name, node: m.Status.NodeRef.Name, m: m})
+		vms = append(vms, clusterVM{machine: m.Name, vmid: vmid, vmName: m.Status.NodeRef.Name, node: m.Status.NodeRef.Name, m: m, spec: specs[m.Spec.InfrastructureRef.Name]})
 	}
 	slices.SortFunc(vms, func(a, b clusterVM) int { return int(a.vmid - b.vmid) })
 	return vms, nil

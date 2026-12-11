@@ -8,6 +8,7 @@ import (
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 
 	"github.com/kubehenge/kubehenge/pkg/templates"
@@ -26,6 +27,73 @@ const TemplateDuplicateCondition = "TemplateDuplicate"
 
 // TemplateDuplicateReason is the reason of TemplateDuplicateCondition.
 const TemplateDuplicateReason = "Copies"
+
+// VMDriftCondition is true on a Cluster while a VM's cores, memory or boot disk differ from what the
+// machine's ProxmoxMachine asks for. It is a notice: nothing is held or undone.
+const VMDriftCondition = "VMDrift"
+
+// VMDriftReason is the reason of VMDriftCondition.
+const VMDriftReason = "HandEdited"
+
+// vmHardware is the cores, memory and boot disk, in bytes, that Proxmox VE lists for a VM. A field of
+// 0 is not listed.
+type vmHardware struct {
+	cpus, memory, disk int64
+}
+
+// vmSpec is the hardware of a ProxmoxMachine. A field of 0 is not set, so it is not compared.
+type vmSpec struct {
+	cpus      int64
+	memoryMiB int64
+	diskGiB   int64
+}
+
+// vmSpecOf reads a ProxmoxMachine's hardware. cpus is known only when both sockets and cores are set.
+func vmSpecOf(pm *unstructured.Unstructured) *vmSpec {
+	field := func(path ...string) int64 {
+		v, _, _ := unstructured.NestedInt64(pm.Object, append([]string{"spec"}, path...)...)
+		return v
+	}
+	return &vmSpec{
+		cpus:      field("numSockets") * field("numCores"),
+		memoryMiB: field("memoryMiB"),
+		diskGiB:   field("disks", "bootVolume", "sizeGb"),
+	}
+}
+
+// vmDriftCondition names the VMs whose hardware Proxmox VE lists differently from their machine's
+// ProxmoxMachine, nil when none is. capmox sets the cores, memory and boot disk (in GiB) before the
+// first start only, so a VM built from the spec matches exactly. A VM the token does not list is
+// not named.
+func vmDriftCondition(vms []clusterVM, look *vmLook) *metav1.Condition {
+	var drifted []string
+	for _, vm := range vms {
+		g, ok := look.hardware[vm.vmid]
+		if !ok || vm.spec == nil {
+			continue
+		}
+		var diffs []string
+		if vm.spec.cpus > 0 && g.cpus > 0 && g.cpus != vm.spec.cpus {
+			diffs = append(diffs, fmt.Sprintf("%d cores, its settings give %d", g.cpus, vm.spec.cpus))
+		}
+		if vm.spec.memoryMiB > 0 && g.memory > 0 && g.memory != vm.spec.memoryMiB*bytesPerMiB {
+			diffs = append(diffs, fmt.Sprintf("%d MiB of memory, its settings give %d", g.memory/bytesPerMiB, vm.spec.memoryMiB))
+		}
+		if vm.spec.diskGiB > 0 && g.disk > 0 && g.disk != vm.spec.diskGiB*bytesPerGiB {
+			diffs = append(diffs, fmt.Sprintf("a boot disk of %g GiB, its settings give %d", float64(g.disk)/float64(bytesPerGiB), vm.spec.diskGiB))
+		}
+		if len(diffs) > 0 {
+			drifted = append(drifted, fmt.Sprintf("VM %d of %s has %s", vm.vmid, vm.machine, strings.Join(diffs, " and ")))
+		}
+	}
+	if len(drifted) == 0 {
+		return nil
+	}
+	return &metav1.Condition{
+		Status: metav1.ConditionTrue, Reason: VMDriftReason,
+		Message: strings.Join(drifted, "; ") + ". The change is lost when the machine is replaced, so change it in the cluster's settings instead.",
+	}
+}
 
 // templateCopies are the VM templates, by VM ID, that carry the same identity tags.
 type templateCopies struct {
