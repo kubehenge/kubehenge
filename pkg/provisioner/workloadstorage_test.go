@@ -453,3 +453,35 @@ func TestExtraStorageClassStorageMustBeListed(t *testing.T) {
 		t.Errorf("error %v; want the unlisted storage nvme refused", err)
 	}
 }
+
+func TestRemoveKeepsTheOwnerWhereItsLocalStorageIsInactive(t *testing.T) {
+	t.Parallel()
+	f := removalFixture([]map[string]any{{"storage": "local", "content": "images", "shared": 0}},
+		map[string][]string{"a/local": {"local:4242/vm-4242-pvc-1.raw"}})
+	f.inactive["a/local"] = true
+	p := &Proxmox{Client: serve(t, f)}
+	left, err := p.Remove(context.Background(), webNames, Credentials{}, []string{"local"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.destroyed {
+		t.Error("destroyed the owner VM, and with it disks that were not checked")
+	}
+	if len(left) != 1 || !strings.Contains(left[0], "VM 4242") || !strings.Contains(left[0], "local") {
+		t.Errorf("left behind %v; want the owner and the storage", left)
+	}
+}
+
+func TestRemoveWithForceReportsAnOfflineNodeWithLocalStorage(t *testing.T) {
+	t.Parallel()
+	f := removalFixture([]map[string]any{{"storage": "local", "content": "images", "shared": 0}}, nil)
+	f.offline["b"] = true
+	p := &Proxmox{Client: serve(t, f)}
+	left, err := p.Remove(context.Background(), webNames, Credentials{}, []string{"local"}, true)
+	if err != nil {
+		t.Fatalf("forced removal failed: %v", err)
+	}
+	if f.destroyed || len(left) != 1 || !strings.Contains(left[0], "node b") {
+		t.Errorf("destroyed %v, left behind %v; want the owner kept and node b named", f.destroyed, left)
+	}
+}

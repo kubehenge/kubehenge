@@ -159,16 +159,21 @@ func (p *Proxmox) Remove(ctx context.Context, n Names, held Credentials, storage
 	if err = p.removeVolumeHolders(ctx, n); err != nil {
 		return nil, err
 	}
+	kept := false
 	for vmid, created := range owners {
-		if err := p.removeVolumeOwner(ctx, vmid, created, used); err != nil {
+		skipped, err := p.removeVolumeOwner(ctx, vmid, created, used, force)
+		if err != nil {
 			return nil, err
 		}
+		left = append(left, skipped...)
+		kept = kept || len(skipped) > 0
 	}
 	// Deleting the user takes its token and ACLs with it.
 	if err := p.Client.Delete(ctx, "/access/users/"+url.PathEscape(n.User), nil); err != nil && !isMissing(err) {
 		return nil, fmt.Errorf("deleting user %s: %w", n.User, err)
 	}
-	if !found {
+	// A kept owner VM is still in the pool.
+	if !found || kept {
 		return left, nil
 	}
 	if err := p.Client.Delete(ctx, "/pools?"+url.Values{"poolid": {n.Pool}}.Encode(), nil); err != nil && !isMissing(err) {
@@ -302,26 +307,31 @@ func (p *Proxmox) goneOwnerNode(ctx context.Context, node string, vmid int, caus
 	return fmt.Errorf("volume owner VM %d is on node %s, which was removed from the Proxmox VE cluster. Move its configuration to a live node: mv /etc/pve/nodes/%s/qemu-server/%d.conf /etc/pve/nodes/<node>/qemu-server/: %w", vmid, node, node, vmid, cause)
 }
 
-// removeVolumeOwner destroys a volume owner VM with every volume it owns.
-func (p *Proxmox) removeVolumeOwner(ctx context.Context, vmid int, created string, used []string) error {
+// removeVolumeOwner destroys a volume owner VM with every volume it owns. When the sweep could not
+// check a storage, the VM stays, protected again, and what it holds is returned as left behind.
+func (p *Proxmox) removeVolumeOwner(ctx context.Context, vmid int, created string, used []string, force bool) ([]string, error) {
 	// Protection also blocks deleting the unused disks that removing the local volumes goes through.
 	node, err := locate(ctx, p.Client, vmid, created)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err = p.Unprotect(ctx, node, vmid); err != nil {
-		return p.goneOwnerNode(ctx, node, vmid, err)
+		return nil, p.goneOwnerNode(ctx, node, vmid, err)
 	}
-	if err = p.removeLocalVolumes(ctx, vmid, created, used); err != nil {
-		return err
+	skipped, err := p.removeLocalVolumes(ctx, vmid, created, node, used, force)
+	if err != nil {
+		return nil, err
+	}
+	if len(skipped) > 0 {
+		return skipped, p.Protect(ctx, node, vmid)
 	}
 	if node, err = locate(ctx, p.Client, vmid, created); err != nil {
-		return err
+		return nil, err
 	}
 	if err := p.destroyVM(ctx, node, vmid); err != nil {
-		return p.goneOwnerNode(ctx, node, vmid, fmt.Errorf("deleting volume owner VM %d: %w", vmid, err))
+		return nil, p.goneOwnerNode(ctx, node, vmid, fmt.Errorf("deleting volume owner VM %d: %w", vmid, err))
 	}
-	return nil
+	return nil, nil
 }
 
 // destroyVM destroys a VM and its disks, searching the storages for disks its config does not list.
@@ -369,13 +379,16 @@ type pveNode struct {
 // defined, enabled and active. An offline node blocks only when it carries one of them, because
 // its volumes are then deleted once it is online. A shared storage is the same on every node, so
 // it is listed on one.
-func (p *Proxmox) removeLocalVolumes(ctx context.Context, vmid int, created string, used []string) error {
+//
+// A node-local storage that is inactive on the owner's node (ownerNode), or on an offline node
+// when force is set, is not swept. It is returned as left behind.
+func (p *Proxmox) removeLocalVolumes(ctx context.Context, vmid int, created, ownerNode string, used []string, force bool) ([]string, error) {
 	if len(used) == 0 {
-		return nil
+		return nil, nil
 	}
 	all, err := storages(ctx, p.Client)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var wanted []storageConfig
 	for _, s := range all {
@@ -384,23 +397,23 @@ func (p *Proxmox) removeLocalVolumes(ctx context.Context, vmid int, created stri
 		}
 	}
 	if len(wanted) == 0 {
-		return nil
+		return nil, nil
 	}
 	var nodes []pveNode
 	if err = p.Client.Get(ctx, "/nodes", &nodes); err != nil {
-		return fmt.Errorf("listing nodes: %w", err)
+		return nil, fmt.Errorf("listing nodes: %w", err)
 	}
 	slices.SortFunc(nodes, func(a, b pveNode) int { return strings.Compare(a.Node, b.Node) })
 	sweep := &volumeSweep{
-		p: p, nodes: nodes, states: map[string]map[string]nodeStorage{},
+		p: p, nodes: nodes, ownerNode: ownerNode, force: force, states: map[string]map[string]nodeStorage{},
 		owner: &ownerVM{pve: p.Client, mover: p, vmid: vmid, created: created, discardUnused: true, unprotected: true},
 	}
 	for _, s := range wanted {
 		if err = sweep.storage(ctx, s); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return sweep.skipped, nil
 }
 
 // volumeSweep deletes an owner VM's volumes storage by storage, asking each node for its storages
@@ -410,6 +423,15 @@ type volumeSweep struct {
 	owner  *ownerVM
 	nodes  []pveNode
 	states map[string]map[string]nodeStorage
+	// ownerNode is where the owner VM is, force lets an offline node be skipped, and skipped is what
+	// was not swept.
+	ownerNode string
+	force     bool
+	skipped   []string
+}
+
+func (v *volumeSweep) skip(s storageConfig, node string) {
+	v.skipped = append(v.skipped, fmt.Sprintf("the volumes of volume owner VM %d on storage %s of node %s", v.owner.vmid, s.Storage, node))
 }
 
 // storage deletes the owner's volumes on one storage, node by node.
@@ -421,16 +443,17 @@ func (v *volumeSweep) storage(ctx context.Context, s storageConfig) error {
 		// A node that has left the Proxmox VE cluster is no longer listed. One that is listed may come
 		// back with the volumes.
 		if node.Status != nodeOnline {
-			if s.Shared != 0 {
-				continue
+			if err := v.offline(s, node); err != nil {
+				return err
 			}
-			return fmt.Errorf("node %s is %s and holds storage %s of this cluster: the volumes of owner VM %d on it are deleted once the node is online", node.Node, node.Status, s.Storage, v.owner.vmid)
+			continue
 		}
 		usable, err := v.usable(ctx, node.Node, s.Storage)
 		if err != nil {
 			return err
 		}
 		if !usable {
+			v.skipOwnerNode(s, node.Node)
 			continue
 		}
 		if err = v.p.removeVolumesOn(ctx, v.owner, node, s.Storage); err != nil {
@@ -439,6 +462,27 @@ func (v *volumeSweep) storage(ctx context.Context, s storageConfig) error {
 		if s.Shared != 0 {
 			return nil
 		}
+	}
+	return nil
+}
+
+// skipOwnerNode reports a node-local storage that is not usable on the owner VM's node. On another
+// node it may only be unused, as the cluster's volumes are mostly with the owner.
+func (v *volumeSweep) skipOwnerNode(s storageConfig, node string) {
+	if s.Shared == 0 && node == v.ownerNode {
+		v.skip(s, node)
+	}
+}
+
+// offline handles a node that is listed but not online: a shared storage is read on another node, a
+// node-local one blocks the delete unless force is set, which reports it instead.
+func (v *volumeSweep) offline(s storageConfig, node pveNode) error {
+	switch {
+	case s.Shared != 0:
+	case v.force:
+		v.skip(s, node.Node)
+	default:
+		return fmt.Errorf("node %s is %s and holds storage %s of this cluster: the volumes of owner VM %d on it are deleted once the node is online", node.Node, node.Status, s.Storage, v.owner.vmid)
 	}
 	return nil
 }
