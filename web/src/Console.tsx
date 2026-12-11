@@ -15,7 +15,7 @@ import {
 import { FleetRail, clusterLabel, ranked, useFleet, useNotAnswering } from "./fleet";
 import { Palette, ShortcutsDialog, useShortcuts, type Command, type Shortcut } from "./Palette";
 import { DockContext, navigate } from "./router";
-import { RunsPanel, hasRuns, useRuns } from "./Runs";
+import { RunsPanel, hasRuns, useCovered, useRuns } from "./Runs";
 import { setTheme, themes } from "./theme";
 import { TopBar } from "./TopBar";
 import type { Cluster } from "./types";
@@ -335,6 +335,8 @@ export function Console({
   }, [railOpen]);
 
   const runsOpen = !settingUp && anyRuns && runsShown;
+  // A sheet covers the page, so what is under it leaves the tab order and the accessibility tree.
+  const covered = useCovered(runsOpen);
   return (
     <DockContext value={dock}>
       <div className={`${shellClass(settingUp)}${runsOpen ? " shell-runs" : ""}${railOpen ? " shell-rail" : ""}`}>
@@ -367,11 +369,11 @@ export function Console({
           onSignOut={onSignOut}
         />
         {!settingUp && <FleetRail current={here} canCreate={canCreate} onCreate={() => navigate("/clusters/new")} />}
-        <main id="content" className="content" ref={main} tabIndex={-1}>
+        <main id="content" className="content" ref={main} tabIndex={-1} inert={covered}>
           {banner}
           <div className="frame">{children}</div>
         </main>
-        {!settingUp && <div ref={setDock} className="dock" />}
+        {!settingUp && <div ref={setDock} className="dock" inert={covered} />}
         {runsOpen && <RunsPanel runs={runs} onFold={toggleRuns} />}
         {palette && <Palette commands={commands} onClose={() => setPalette(false)} />}
         {keys && <ShortcutsDialog shortcuts={shortcuts} onClose={() => setKeys(false)} />}
