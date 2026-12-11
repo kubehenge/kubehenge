@@ -2,6 +2,7 @@ package appliance
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -41,6 +42,10 @@ const siteDialTimeout = 6 * time.Second
 // siteRegistries are the registries the management nodes pull from, each read in its mirrors' place
 // where it has mirrors.
 var siteRegistries = []string{"ghcr.io", "registry.k8s.io", "quay.io", "docker.io"}
+
+// pullHosts are the hosts images come from where they differ from the registry's name: Docker Hub
+// answers pulls at registry-1.docker.io.
+var pullHosts = map[string]string{"docker.io": "registry-1.docker.io"}
 
 // siteCheckTimeout bounds the whole check of the Site CA at a save, the hosts being read in parallel.
 const siteCheckTimeout = 2 * siteDialTimeout
@@ -93,7 +98,7 @@ func (s *Settings) siteHosts() []string {
 	for _, registry := range siteRegistries {
 		mirrors := s.RegistryMirrors[registry]
 		if len(mirrors) == 0 {
-			mirrors = []string{"https://" + registry}
+			mirrors = []string{"https://" + cmp.Or(pullHosts[registry], registry)}
 		}
 		for _, m := range mirrors {
 			add(m)
@@ -302,7 +307,7 @@ func (a *Appliance) CheckSite(ctx context.Context, s *Settings) SiteCheck {
 // reachWarning names the setting that would cover a host the appliance could not reach.
 func reachWarning(host string) string {
 	covers := "a proxy, or the proxy exceptions if the host is reachable directly"
-	if slices.Contains(siteRegistries, host) {
+	if slices.Contains(siteRegistries, host) || host == pullHosts["docker.io"] {
 		covers = "a registry mirror for it, or " + covers
 	}
 	return host + " did not answer. The first apply needs it, so set " + covers + "."

@@ -20,7 +20,7 @@ func answering(hosts ...string) SiteChains {
 
 func TestCheckSiteWarnsOfAHostThatDoesNotAnswerWithoutASiteCA(t *testing.T) {
 	t.Parallel()
-	a := &Appliance{SiteChains: answering("factory.talos.dev", "ghcr.io", "registry.k8s.io", "docker.io", "tuf-repo-cdn.sigstore.dev")}
+	a := &Appliance{SiteChains: answering("factory.talos.dev", "ghcr.io", "registry.k8s.io", "registry-1.docker.io", "tuf-repo-cdn.sigstore.dev")}
 	got := a.CheckSite(t.Context(), &Settings{})
 	if len(got.Errors) != 0 || len(got.Warnings) != 2 {
 		t.Fatalf("errors %q, warnings %q", got.Errors, got.Warnings)
@@ -33,7 +33,7 @@ func TestCheckSiteWarnsOfAHostThatDoesNotAnswerWithoutASiteCA(t *testing.T) {
 
 func TestCheckSiteSkipsHostsAMirrorCovers(t *testing.T) {
 	t.Parallel()
-	a := &Appliance{SiteChains: answering("factory.talos.dev", "github.com", "ghcr.io", "registry.k8s.io", "docker.io", "tuf-repo-cdn.sigstore.dev")}
+	a := &Appliance{SiteChains: answering("factory.talos.dev", "github.com", "ghcr.io", "registry.k8s.io", "registry-1.docker.io", "tuf-repo-cdn.sigstore.dev")}
 	got := a.CheckSite(t.Context(), &Settings{
 		RegistryMirrors: map[string][]string{"quay.io": {"https://mirror.example"}},
 	})
@@ -48,6 +48,15 @@ func TestCheckSiteWarnsOfAnUnreachedHostWithASiteCA(t *testing.T) {
 	a := &Appliance{sitePublic: x509.NewCertPool(), SiteChains: fakeChains(map[string][]*x509.Certificate{"ghcr.io": certs(c.leaf, c.intermediate)})}
 	got := a.CheckSite(t.Context(), &Settings{SiteCA: c.root.pem()})
 	if !slices.ContainsFunc(got.Warnings, func(w string) bool { return strings.HasPrefix(w, "github.com did not answer") }) {
+		t.Errorf("warnings %q", got.Warnings)
+	}
+}
+
+func TestCheckSiteProbesDockerHubsPullHost(t *testing.T) {
+	t.Parallel()
+	a := &Appliance{SiteChains: answering("factory.talos.dev", "github.com", "ghcr.io", "registry.k8s.io", "quay.io", "docker.io", "tuf-repo-cdn.sigstore.dev")}
+	got := a.CheckSite(t.Context(), &Settings{})
+	if len(got.Warnings) != 1 || !strings.HasPrefix(got.Warnings[0], "registry-1.docker.io did not answer") || !strings.Contains(got.Warnings[0], "registry mirror") {
 		t.Errorf("warnings %q", got.Warnings)
 	}
 }
