@@ -475,13 +475,17 @@ func (r *Runner) beginUpgrade(ctx context.Context, out io.Writer) (string, error
 	if err := r.startIfStopped(ctx); err != nil {
 		return "", err
 	}
-	// "none" only when the file is missing, so a failed exec never reads as a cut-off install.
-	installedOut, err := r.inCT(ctx, "sh", "-c", "if [ -f /usr/local/share/kubehenge/VERSION ]; then cat /usr/local/share/kubehenge/VERSION; else echo none; fi")
+	// "none" only when the file is missing and no rollback marker is set, so a failed exec never
+	// reads as a cut-off install. With a marker the upgrade script undoes the cut-off upgrade.
+	installedOut, err := r.inCT(ctx, "sh", "-c", "a=/usr/local/share/.kubehenge-rollback; if [ -f /usr/local/share/kubehenge/VERSION ]; then cat /usr/local/share/kubehenge/VERSION; elif [ -e $a/shell-pending ] || [ -e $a/pending.json ]; then echo rollback; else echo none; fi")
 	if err != nil {
 		return "", err
 	}
 	installed := strings.TrimSpace(installedOut)
-	if installed == "none" || installed == "" {
+	if installed == "rollback" {
+		installed = ""
+	}
+	if installed == "none" {
 		// An install that was cut off after the container was made, which this run would only fail on.
 		return "", userErr(fmt.Sprintf("container %s holds no Kubehenge software, so an install of it was cut off", c.CTID),
 			"If it holds nothing you need, remove it with: pct unlock "+c.CTID+"; pct destroy "+c.CTID+" --purge. Then run install.sh again")

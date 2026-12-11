@@ -587,7 +587,7 @@ func upgradeHarness(t *testing.T) (*harness, *Runner, *bytes.Buffer) {
 	h := newHarness(t, opts{})
 	h.exec.on("pvesh get /cluster/resources", `[{"type":"lxc","vmid":100,"node":"pve1","tags":"kubehenge"}]`)
 	h.exec.on("pct status 100", "status: running\n")
-	h.exec.on("pct exec 100 -- sh -c if [ -f /usr/local/share/kubehenge/VERSION ]", "0.1.0\n")
+	h.exec.on("pct exec 100 -- sh -c a=/usr/local/share/.kubehenge-rollback", "0.1.0\n")
 	h.exec.on("pct config 100", "hostname: kubehenge\nrootfs: local-lvm:vm-100-disk-0,size=8G\nmp0: local-lvm:vm-100-disk-1,mp=/var/lib/kubehenge-keys,backup=0\ntags: kubehenge\n")
 	h.exec.on("pct exec 100 -- cat /etc/kubehenge/appliance.env", "KUBEHENGE_PROXMOX_URL=https://pve1.example.com:8006\n")
 	h.exec.on("pct exec 100 -- df", "Filesystem 1K-blocks Used Available Use% Mounted\n/dev 9 9 900000 1% /\n")
@@ -625,7 +625,7 @@ func TestUpgradeRoads(t *testing.T) {
 		}
 	}
 	h, r, out = upgradeHarness(t)
-	h.exec.on("pct exec 100 -- sh -c if [ -f /usr/local/share/kubehenge/VERSION ]", "99.0.0\n")
+	h.exec.on("pct exec 100 -- sh -c a=/usr/local/share/.kubehenge-rollback", "99.0.0\n")
 	if _, err := r.Upgrade(ctx, out); err == nil || !strings.Contains(err.Error(), "runs Kubehenge 99.0.0, newer than 9.9.9") {
 		t.Errorf("an older release: %v", err)
 	}
