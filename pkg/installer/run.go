@@ -603,7 +603,7 @@ func (r *Runner) stepTemplate(ctx context.Context) error {
 		return nil
 	}
 	dir := filepath.Dir(file)
-	if err := os.MkdirAll(dir, permExec); err != nil {
+	if err := os.MkdirAll(dir, permExec); err != nil { //nolint:gosec // Proxmox VE services other than this one read the template storage
 		return fmt.Errorf("mkdir all: %w", err)
 	}
 	if err := r.needSpace(ctx, dir, templateKiB, "the container template", "Free space on storage "+r.S.Cfg.TemplateStorage+", or name another with --template-storage"); err != nil {

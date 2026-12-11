@@ -47,7 +47,9 @@ func (p *preflightPVE) client(t *testing.T) *proxmox.Client {
 		default:
 			t.Errorf("unexpected %s", r.URL.Path)
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	return proxmox.NewClient(srv.URL + "/api2/json")
@@ -277,7 +279,9 @@ func TestPickNodeSkipsAnOnlineNodeThatAnswers596AndSaysWhy(t *testing.T) {
 		path := strings.TrimPrefix(r.URL.Path, "/api2/json")
 		switch path {
 		case "/nodes":
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"node": "pve1", "status": "online"}, {"node": "pve2", "status": "online"}}})
+			if encErr := json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"node": "pve1", "status": "online"}, {"node": "pve2", "status": "online"}}}); encErr != nil {
+				t.Error(encErr)
+			}
 		case "/nodes/pve1/status":
 			conn, _, hijackErr := http.NewResponseController(w).Hijack()
 			if hijackErr != nil {
@@ -287,7 +291,9 @@ func TestPickNodeSkipsAnOnlineNodeThatAnswers596AndSaysWhy(t *testing.T) {
 			defer func() { _ = conn.Close() }()
 			_, _ = io.WriteString(conn, "HTTP/1.1 596 certificate verify failed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 		default:
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"cpuinfo": map[string]any{"flags": strings.Join(slices.Concat(cpuLevelFlags[2], cpuLevelFlags[3]), " ")}}})
+			if encErr := json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"cpuinfo": map[string]any{"flags": strings.Join(slices.Concat(cpuLevelFlags[2], cpuLevelFlags[3]), " ")}}}); encErr != nil {
+				t.Error(encErr)
+			}
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -319,7 +325,9 @@ func TestPickNodeTakesTheFirstOnlineNodeThatRunsTheNodeOS(t *testing.T) {
 		case strings.HasSuffix(path, "/status"):
 			data = map[string]any{"cpuinfo": map[string]any{"flags": flags[strings.Split(path, "/")[2]]}}
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		if encErr := json.NewEncoder(w).Encode(map[string]any{"data": data}); encErr != nil {
+			t.Error(encErr)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	b := &Builder{Client: proxmox.NewClient(srv.URL + "/api2/json"), Candidates: []string{"pve1", "pve2", "pve3"}, Node: "pve1"}

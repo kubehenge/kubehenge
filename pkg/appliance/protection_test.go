@@ -394,7 +394,9 @@ func TestLiftTakesTheCSIMarkerOff(t *testing.T) {
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/cluster/resources"):
 			_, _ = w.Write([]byte(`{"data":[{"vmid":1001,"name":"mgmt-cp-0","node":"pve2","type":"qemu"}]}`))
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/qemu/1001/config"):
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"digest": strconv.Itoa(digest), "description": "Node\n" + csiLiftedMarker}})
+			if err := json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"digest": strconv.Itoa(digest), "description": "Node\n" + csiLiftedMarker}}); err != nil {
+				t.Error(err)
+			}
 		case r.Method == http.MethodPut:
 			var body map[string]any
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {

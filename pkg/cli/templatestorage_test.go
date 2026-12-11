@@ -33,10 +33,13 @@ func TestDefaultTemplateStorageIsTheSharedOneWithTheMostRoom(t *testing.T) {
 func TestResolveStorageSaysWhenTheStorageIsNotShared(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": []storageResource{
+		body := map[string]any{"data": []storageResource{
 			{Storage: "local-lvm", Node: "pve1", Content: "images", Status: "available"},
 			{Storage: "ceph", Node: "pve1", Content: "images", Shared: 1, Status: "available", MaxDisk: 10},
-		}})
+		}}
+		if err := json.NewEncoder(w).Encode(body); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	c := proxmox.NewClient(srv.URL + "/api2/json")

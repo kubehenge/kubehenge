@@ -230,14 +230,18 @@ func TestCreateOwnToken(t *testing.T) {
 			http.Error(w, "authentication failure", http.StatusUnauthorized)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"username": "web@pve", "ticket": "PVE:web@pve:1", "CSRFPreventionToken": "csrf"}})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"username": "web@pve", "ticket": "PVE:web@pve:1", "CSRFPreventionToken": "csrf"}}); err != nil {
+			t.Error(err)
+		}
 	})
 	mux.HandleFunc("POST /api2/json/access/users/web@pve/token/cluster", func(w http.ResponseWriter, r *http.Request) {
 		if refuse.Load() || r.Header.Get("Cookie") != "PVEAuthCookie=PVE:web@pve:1" || r.Header.Get("Csrfpreventiontoken") != "csrf" || r.FormValue("privsep") != "0" {
 			http.Error(w, "authentication failure", http.StatusUnauthorized)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"value": "5ec2e7"}})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"value": "5ec2e7"}}); err != nil {
+			t.Error(err)
+		}
 	})
 	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)

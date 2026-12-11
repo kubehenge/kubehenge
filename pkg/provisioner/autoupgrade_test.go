@@ -249,7 +249,9 @@ func TestKubeadmTargetsAreTemplatesTheClassSelects(t *testing.T) {
 		} else if c, ok := configs[r.URL.Path]; ok {
 			data = c
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	s := &ChannelServer{Proxmox: proxmox.NewClient(srv.URL + "/api2/json")}

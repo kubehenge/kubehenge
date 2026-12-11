@@ -325,7 +325,9 @@ func TestOnlineNodesReportTheMemoryProxmoxVEHasFree(t *testing.T) {
 		case "/api2/json/nodes/pve1/status", "/api2/json/nodes/pve2/status":
 			data = map[string]any{"cpuinfo": map[string]any{"flags": zen3Flags}}
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	online, err := (&Proxmox{Client: proxmox.NewClient(srv.URL + "/api2/json")}).OnlineNodes(t.Context())
@@ -367,7 +369,9 @@ func (f *returningPVE) serve(t *testing.T) *Proxmox {
 		case "/api2/json/nodes/pve2/status":
 			data = map[string]any{"cpuinfo": map[string]any{"flags": zen3Flags}, "memory": map[string]any{"total": total * mib, "used": (total - f.own) * mib}}
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	return &Proxmox{Client: proxmox.NewClient(srv.URL + "/api2/json")}
@@ -451,7 +455,9 @@ func TestSitesReadTheBridgesAndTheZonesTheTokenSees(t *testing.T) {
 				{"type": "sdn", "sdn": "z1", "node": "pve2", "status": "error"},
 			}
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	p := &Proxmox{Client: proxmox.NewClient(srv.URL + "/api2/json")}

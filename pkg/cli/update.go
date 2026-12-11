@@ -240,7 +240,7 @@ func newSignCommand(trusted []ed25519.PublicKey) *cobra.Command {
 			if _, err = release.Parse(index, sigs.String(), signers, time.Now()); err != nil {
 				return err //nolint:wrapcheck // release.Parse names the index
 			}
-			if err = os.WriteFile(indexFile+".sig", []byte(sigs.String()), signatureMode); err != nil {
+			if err = os.WriteFile(indexFile+".sig", []byte(sigs.String()), signatureMode); err != nil { //nolint:gosec // a public signature, published beside the index
 				return fmt.Errorf("the signature: %w", err)
 			}
 			return nil

@@ -50,7 +50,9 @@ func TestProxmoxReachRecordsWhetherProxmoxVEAnswers(t *testing.T) {
 			http.Error(w, "down", http.StatusBadGateway)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"version": "9.0.3"}})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"version": "9.0.3"}}); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	scheme := runtime.NewScheme()

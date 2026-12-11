@@ -230,7 +230,7 @@ func stageKeys(plan *MediumPlan, dir string) error {
 }
 
 func writeStaged(name string, data []byte, mode fs.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(name), publicDir); err != nil {
+	if err := os.MkdirAll(filepath.Dir(name), publicDir); err != nil { //nolint:gosec // read by the build's package manager
 		return fmt.Errorf("making %s: %w", filepath.Dir(name), err)
 	}
 	if err := os.WriteFile(name, data, mode|readBits); err != nil {
@@ -372,7 +372,7 @@ func writeOCILayout(ctx context.Context, reg *registry, img *image, name string,
 func skeleton(dir, iso string, big []bigFile) error {
 	for _, f := range big {
 		name := filepath.Join(dir, filepath.FromSlash(f.name))
-		if err := os.MkdirAll(filepath.Dir(name), publicDir); err != nil {
+		if err := os.MkdirAll(filepath.Dir(name), publicDir); err != nil { //nolint:gosec // read by the build's package manager
 			return fmt.Errorf("making %s: %w", filepath.Dir(name), err)
 		}
 		if err := makeSparse(name, f.size); err != nil {

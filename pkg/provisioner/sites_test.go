@@ -360,7 +360,9 @@ func TestOnlineNodesSkipsANodeWhoseStatusCannotBeRead(t *testing.T) {
 			http.Error(w, "500 connection refused", http.StatusInternalServerError)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	p := &Proxmox{Client: proxmox.NewClient(srv.URL + "/api2/json")}
@@ -391,7 +393,9 @@ func TestSitesReadsEachStoragesFreeSpaceAndHowItAllocates(t *testing.T) {
 		case r.URL.Path == "/api2/json/storage":
 			data = []map[string]any{{"storage": "files", "preallocation": "falloc"}, {"storage": "tank", "sparse": 0}}
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	s, err := (&Proxmox{Client: proxmox.NewClient(srv.URL + "/api2/json")}).Sites(t.Context())

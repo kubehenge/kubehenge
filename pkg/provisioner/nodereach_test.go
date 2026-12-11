@@ -147,11 +147,15 @@ func TestOnlineNodesCarryProxmoxVEsReasonTextOfThe596(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api2/json/nodes":
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"node": "pve2", "status": "online"}}})
+			if err := json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"node": "pve2", "status": "online"}}}); err != nil {
+				t.Error(err)
+			}
 		case "/api2/json/nodes/pve2/status":
 			bareStatus596(w)
 		default:
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{}})
+			if err := json.NewEncoder(w).Encode(map[string]any{"data": []any{}}); err != nil {
+				t.Error(err)
+			}
 		}
 	}))
 	t.Cleanup(srv.Close)

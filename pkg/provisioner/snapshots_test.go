@@ -471,7 +471,7 @@ func TestSnapshotStorages(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{
+		body := map[string]any{"data": []any{
 			map[string]any{"type": "storage", "storage": "local-zfs", "node": "pve1", "plugintype": "zfspool", "shared": 0},
 			map[string]any{"type": "storage", "storage": "local-zfs", "node": "pve2", "plugintype": "zfspool", "shared": 0},
 			map[string]any{"type": "storage", "storage": "local", "node": "pve1", "plugintype": "dir", "shared": 0},
@@ -482,7 +482,10 @@ func TestSnapshotStorages(t *testing.T) {
 			// A directory one node shares with the rest is not local to each.
 			map[string]any{"type": "storage", "storage": "nfs-dir", "node": "pve1", "plugintype": "dir", "shared": 0},
 			map[string]any{"type": "storage", "storage": "nfs-dir", "node": "pve2", "plugintype": "dir", "shared": 1},
-		}})
+		}}
+		if err := json.NewEncoder(w).Encode(body); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	got, err := snapshotStorages(context.Background(), proxmox.NewClient(srv.URL+"/api2/json"))
