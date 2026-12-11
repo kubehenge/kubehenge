@@ -35,6 +35,9 @@ func (s *Server) setupPreflight(ctx context.Context, u user, settings *appliance
 // stay out, as Proxmox VE itself judges the run then.
 func (s *Server) inventory(ctx context.Context, u user, settings *appliance.Settings, owned bool) (*appliance.Inventory, error) { //nolint:revive // owned picks which reads apply, not a mode of one
 	inv := &appliance.Inventory{ProxmoxURL: s.Appliance.ProxmoxURL, DNSPort: s.DNSPort}
+	if saved := s.Appliance.SavedSettings(); saved != nil {
+		inv.SavedWorkload = saved.WorkloadDatastores
+	}
 	var err error
 	if inv.Storages, err = s.Accounts.Storages(ctx, u.ticket); err != nil {
 		return nil, fmt.Errorf("reading the storages: %w", err)

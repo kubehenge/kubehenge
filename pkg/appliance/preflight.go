@@ -49,6 +49,9 @@ type Inventory struct {
 	NodeAddresses map[string][]netip.Addr
 	// Answering are the addresses a host answers on by ping or TCP.
 	Answering map[netip.Addr]bool
+	// SavedWorkload are the workload datastores of the saved setup. One of them that the user cannot
+	// see is a warning, as the user may be changing something else.
+	SavedWorkload []string
 	// ProxmoxURL is the Proxmox VE API address the management cluster's controllers will use.
 	ProxmoxURL string
 	// NextID is the datacenter's next-id option. Zero means it is unset, or the user may not read it.
@@ -285,11 +288,15 @@ func (s *Settings) checkStorages(inv *Inventory, f *Findings) {
 				found, takes = true, takes || slices.Contains(st.Content, "images")
 			}
 		}
+		report := &f.Errors
+		if slices.Contains(inv.SavedWorkload, name) {
+			report = &f.Warnings
+		}
 		switch {
 		case !found:
-			f.Errors = append(f.Errors, fmt.Sprintf("Workload storage %s does not exist on any node, or you may not see it. Choose another storage under What clusters may use.", name))
+			*report = append(*report, fmt.Sprintf("Workload storage %s does not exist on any node, or you may not see it. Choose another storage under What clusters may use.", name))
 		case !takes:
-			f.Errors = append(f.Errors, fmt.Sprintf("Workload storage %s lacks the images content type. Add it under Datacenter, Storage, Edit, Content, or choose another storage.", name))
+			*report = append(*report, fmt.Sprintf("Workload storage %s lacks the images content type. Add it under Datacenter, Storage, Edit, Content, or choose another storage.", name))
 		}
 	}
 }

@@ -133,6 +133,22 @@ func TestPreflightWorkloadStoragesMustExistAndTakeImages(t *testing.T) {
 	}
 }
 
+func TestPreflightSavedWorkloadStorageTheUserCannotSeeIsAWarning(t *testing.T) {
+	t.Parallel()
+	s := settings("pve1")
+	s.WorkloadDatastores = []string{"local-lvm", "gone", "local"}
+	inv := healthy()
+	inv.SavedWorkload = []string{"gone", "local"}
+	f := s.Preflight(inv, false)
+	mentions(t, f.Warnings, "Workload storage gone does not exist")
+	mentions(t, f.Warnings, "Workload storage local lacks the images")
+	if len(f.Errors) != 0 {
+		t.Errorf("a saved storage is no error: %+v", f.Errors)
+	}
+	inv.SavedWorkload = []string{"gone"}
+	mentions(t, s.Preflight(inv, false).Errors, "Workload storage local lacks the images")
+}
+
 func TestPreflightSharedStorageHoldsEveryNodesDisks(t *testing.T) {
 	t.Parallel()
 	s := settings("pve1")
