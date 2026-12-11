@@ -91,8 +91,10 @@ type fakeAccounts struct {
 	// refuseReplace has making the upgrader's new token fail. deletedUpgraderTokens are the upgrader's tokens deleted.
 	refuseReplace         bool
 	deletedUpgraderTokens []string
-	roles                 map[string]bool
-	rebooted              []int
+	// upgraderTokens are the names of the upgrader's tokens that exist.
+	upgraderTokens []string
+	roles          map[string]bool
+	rebooted       []int
 	// bridgeList, when set, replaces the default bridges.
 	bridgeList []pve.Bridge
 	// viaPool are privileges a user holds on a path only through a pool's members, which Proxmox VE

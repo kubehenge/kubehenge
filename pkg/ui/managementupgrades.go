@@ -32,6 +32,7 @@ type Upgraders interface {
 	CheckAccessControl(ctx context.Context, t *pve.Ticket) error
 	CreateUpgrader(ctx context.Context, t *pve.Ticket, u *pve.Upgrader) (string, error)
 	ReplaceUpgraderToken(ctx context.Context, t *pve.Ticket, u *pve.Upgrader) (string, error)
+	ListTokens(ctx context.Context, t *pve.Ticket, userid string) ([]pve.APIToken, error)
 	DeleteToken(ctx context.Context, t *pve.Ticket, userid, name string) error
 	GrantUpgrader(ctx context.Context, t *pve.Ticket, u *pve.Upgrader) error
 	RevokeToken(ctx context.Context, token string) error
@@ -144,6 +145,8 @@ type managementAutomatic struct {
 	// ImageStorage is the storage whose files the user may delete, beyond the management cluster's
 	// own VMs.
 	ImageStorage string `json:"imageStorage,omitempty"`
+	// TokenBlocked says why the token cannot be replaced now, while an apply or upgrade may use it.
+	TokenBlocked string `json:"tokenBlocked,omitempty"`
 }
 
 func (s *Server) managementAutomatic() *managementAutomatic {
@@ -157,6 +160,11 @@ func (s *Server) managementAutomatic() *managementAutomatic {
 	}
 	if kept := a.UnattendedOn(); kept != nil && !a.UnattendedChoice().Off {
 		v.On, v.By, v.Since, v.User, v.KeyLost, v.Failed = true, kept.By, &kept.Since, kept.User, kept.KeyLost, ""
+		if err := a.Idle(); err != nil {
+			v.TokenBlocked = err.Error()
+		} else {
+			v.TokenBlocked = a.Holding()
+		}
 	}
 	return v
 }
@@ -281,7 +289,8 @@ func (s *Server) keepUnattended(w http.ResponseWriter, r *http.Request, u user) 
 
 // replaceUnattendedToken replaces the token automatic upgrades act with, without switching them
 // off: the new token is made beside the old one and checked, then kept, and only then is the old one
-// deleted. A failure before the keeping leaves the old token in use.
+// deleted. A failure before the keeping leaves the old token in use. It is refused while an apply or
+// upgrade runs, which may use the old token, and the lock keeps one from starting meanwhile.
 func (s *Server) replaceUnattendedToken(w http.ResponseWriter, r *http.Request, u user) {
 	a, up := s.Appliance, s.Upgrades
 	if a == nil || up == nil {
@@ -296,6 +305,12 @@ func (s *Server) replaceUnattendedToken(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusConflict, "automatic upgrades are not on, or lost their key. Switch them on first")
 		return
 	}
+	unlock, err := appliance.LockJobs(a.Dir)
+	if err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	defer unlock()
 	old, err := a.UnattendedToken()
 	if err != nil {
 		s.Log.ErrorContext(r.Context(), "opening the automatic upgrades' token", "error", err)
@@ -308,6 +323,18 @@ func (s *Server) replaceUnattendedToken(w http.ResponseWriter, r *http.Request, 
 	spec.Token = upgraderTokenName
 	if oldName == spec.Token {
 		spec.Token += "-2"
+	}
+	// A token of the new name left by an earlier replacement is unused, since the kept one has the other name.
+	listed, err := s.Accounts.ListTokens(r.Context(), u.ticket, user)
+	if err != nil {
+		s.proxmoxChangeError(w, r, err)
+		return
+	}
+	if slices.ContainsFunc(listed, func(t pve.APIToken) bool { return t.Name == spec.Token }) {
+		if err = s.Accounts.DeleteToken(r.Context(), u.ticket, user, spec.Token); err != nil {
+			s.proxmoxChangeError(w, r, err)
+			return
+		}
 	}
 	token, err := s.Accounts.ReplaceUpgraderToken(r.Context(), u.ticket, spec)
 	if err != nil {

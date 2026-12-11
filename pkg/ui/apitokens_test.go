@@ -15,6 +15,13 @@ import (
 func (f *fakeAccounts) ListTokens(_ context.Context, t *pve.Ticket, userid string) ([]pve.APIToken, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if userid == upgraderUser {
+		listed := make([]pve.APIToken, 0, len(f.upgraderTokens))
+		for _, name := range f.upgraderTokens {
+			listed = append(listed, pve.APIToken{Name: name})
+		}
+		return listed, nil
+	}
 	if t.Token != "" || t.Username != userid {
 		return nil, pve.ErrForbidden
 	}

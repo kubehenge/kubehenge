@@ -213,16 +213,33 @@ export function AutomaticManagement({
         </button>
       )}
       {m.on && m.keyLost !== true && !asking && (
-        <button
-          type="button"
-          disabled={busy}
+        <NewToken
+          blocked={m.tokenBlocked}
+          busy={busy}
           onClick={() => {
             void change("token");
           }}
-        >
-          New token
-        </button>
+        />
       )}
+    </>
+  );
+}
+
+function NewToken({
+  blocked,
+  busy,
+  onClick,
+}: {
+  blocked: string | undefined;
+  busy: boolean;
+  onClick: () => void;
+}): JSX.Element {
+  return (
+    <>
+      <button type="button" disabled={busy || blocked !== undefined} onClick={onClick}>
+        New token
+      </button>
+      {blocked !== undefined && <p className="muted">{blocked}</p>}
     </>
   );
 }

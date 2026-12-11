@@ -310,6 +310,7 @@ func TestReplacingTheUpgradeToken(t *testing.T) {
 	}
 
 	h.accounts.refuseReplace = false
+	h.accounts.upgraderTokens = []string{"apply"}
 	expect(t, b.do("POST", "/api/appliance/upgrades/management/token", ""), http.StatusOK)
 	if got, err := a.UnattendedToken(); err != nil || got != upgraderUser+"!apply-2=7ab1c9" {
 		t.Fatalf("the kept token = %q, %v", got, err)
@@ -319,6 +320,63 @@ func TestReplacingTheUpgradeToken(t *testing.T) {
 	}
 	if got := managementView(t, b); !got.On {
 		t.Fatalf("after replacing: %+v", got)
+	}
+}
+
+// An apply or upgrade may use the old token, so a replacement waits until it has ended, and the
+// view says why.
+func TestReplacingTheUpgradeTokenWaitsForARun(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	applyAs(t, a, h.server)
+	b := h.browser()
+	b.signIn("admin@pve")
+	h.accounts.upgraderTokens = []string{"apply"}
+	ticket := &pve.Ticket{Username: "admin@pve", Ticket: "PVE:admin@pve:1", CSRF: "csrf", Issued: time.Now()}
+	waiting := make(chan struct{})
+	err := a.Apply(a.SavedSettings(), statePassphrase, ticket, func(ctx context.Context, _ []byte) error {
+		close(waiting)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-waiting
+	if got := managementView(t, b); got.TokenBlocked == "" {
+		t.Errorf("the view of a running apply: %+v", got)
+	}
+	expect(t, b.do("POST", "/api/appliance/upgrades/management/token", ""), http.StatusConflict)
+	if got, err := a.UnattendedToken(); err != nil || got != upgraderUser+"!apply=5ec2e7" || len(h.accounts.deletedUpgraderTokens) != 0 {
+		t.Fatalf("after a refusal: %q, %v, deleted %v", got, err, h.accounts.deletedUpgraderTokens)
+	}
+	expect(t, b.do("POST", "/api/setup/cancel", ""), http.StatusNoContent)
+	jobEnded(t, a)
+	if got := managementView(t, b); got.TokenBlocked != "" {
+		t.Errorf("the view of an idle appliance: %+v", got)
+	}
+	expect(t, b.do("POST", "/api/appliance/upgrades/management/token", ""), http.StatusOK)
+}
+
+// A token of the new name left by a replacement whose deletion failed is unused, so it is deleted
+// and does not block the next one.
+func TestAnUpgradeTokenLeftOverDoesNotBlockTheNext(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	applyAs(t, a, h.server)
+	b := h.browser()
+	b.signIn("admin@pve")
+	h.accounts.upgraderTokens = []string{"apply", "apply-2"}
+	expect(t, b.do("POST", "/api/appliance/upgrades/management/token", ""), http.StatusOK)
+	if got, err := a.UnattendedToken(); err != nil || got != upgraderUser+"!apply-2=7ab1c9" {
+		t.Fatalf("the kept token = %q, %v", got, err)
+	}
+	if !slices.Equal(h.accounts.deletedUpgraderTokens, []string{"apply-2", "apply"}) {
+		t.Fatalf("deleted %v", h.accounts.deletedUpgraderTokens)
 	}
 }
 

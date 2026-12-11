@@ -1568,6 +1568,8 @@ export interface ManagementAutomatic {
   failed?: string;
   /** The storage the runs may write VM templates on, beyond the management cluster's own VMs. */
   imageStorage?: string;
+  /** Why the token cannot be replaced now. */
+  tokenBlocked?: string;
 }
 
 export type UpgradePolicy = "off" | "patch" | "minor";
