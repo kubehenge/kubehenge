@@ -110,11 +110,14 @@ export function ExportBox({
   const [open, setOpen] = useState(false);
   const [replacing, setReplacing] = useState(false);
   const [error, setError] = useState<string>();
+  const [skipped, setSkipped] = useState(0);
   const replace = async (): Promise<void> => {
     setReplacing(true);
     setError(undefined);
+    setSkipped(0);
     try {
-      await api.rotateSpecKey();
+      const rotated = await api.rotateSpecKey();
+      setSkipped(rotated.unreadableSpecs?.length ?? 0);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -150,6 +153,12 @@ export function ExportBox({
         )}
       </div>
       {b.specKeyPending === true && <p className="warning">Re-seal unfinished. Replace the key again.</p>}
+      {skipped > 0 && (
+        <p className="warning">
+          {skipped} stored {skipped === 1 ? "spec" : "specs"} cannot be opened, so{" "}
+          {skipped === 1 ? "it was" : "they were"} not re-sealed.
+        </p>
+      )}
       <ErrorBox message={error} />
       {open && <ExportDialog onClose={() => setOpen(false)} />}
     </div>

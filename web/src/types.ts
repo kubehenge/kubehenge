@@ -1144,6 +1144,8 @@ export interface ManagementBackupSettings {
 export interface ManagementBackups {
   /** specWarning is set by an import whose export is older than the last spec key replacement. */
   specWarning?: string;
+  /** unreadableSpecs are the stored specs a key replacement left alone because no known key opens them. */
+  unreadableSpecs?: string[];
   settings?: ManagementBackupSettings;
   last?: EtcdSnapshot;
   next?: string;
