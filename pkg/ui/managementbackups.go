@@ -133,6 +133,24 @@ func (s *Server) configureManagementBackups(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, s.managementBackupsOf())
 }
 
+// rotateSpecKey replaces the recovery key that opens the stored specs' Secrets and re-seals them.
+func (s *Server) rotateSpecKey(w http.ResponseWriter, r *http.Request, u user) {
+	if !s.mayBackUpManagement(w, r, u) {
+		return
+	}
+	err := s.Appliance.RotateSpecKey(r.Context())
+	if errors.Is(err, appliance.ErrNoEtcdBackups) {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.Log.Info("recovery key for stored specs replaced", "user", u.ticket.Username)
+	writeJSON(w, http.StatusOK, s.managementBackupsOf())
+}
+
 func (s *Server) stopManagementBackups(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.mayBackUpManagement(w, r, u) {
 		return

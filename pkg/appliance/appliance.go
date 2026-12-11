@@ -122,7 +122,9 @@ type Appliance struct {
 	// container's own.
 	Addresses func() (map[string][]string, error)
 
-	mu          sync.Mutex
+	mu sync.Mutex
+	// specMu orders every write of a stored spec against a re-seal of it.
+	specMu      sync.Mutex
 	siteFault   string
 	job         *Job
 	templateJob *Job

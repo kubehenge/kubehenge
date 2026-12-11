@@ -280,6 +280,7 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 		return err
 	}
 	old, _ := readJSONFile[etcdBackupKeys](a.etcdBackupFile("keys.json"))
+	was := a.SpecRecipients()
 	if accessKeyID == "" && secretAccessKey == "" && old != nil {
 		accessKeyID, secretAccessKey = old.AccessKeyID, old.SecretAccessKey
 	}
@@ -318,7 +319,15 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 	if err := writeJSONFile(a.etcdBackupFile("keys.json"), keys); err != nil {
 		return err
 	}
-	return writeJSONFile(a.etcdBackupFile("settings.json"), s)
+	if err := writeJSONFile(a.etcdBackupFile("settings.json"), s); err != nil {
+		return err
+	}
+	if slices.ContainsFunc(was, func(k string) bool { return !slices.Contains(s.SpecRecipients, k) }) {
+		if err := a.resealSpecs(ctx); err != nil {
+			return fmt.Errorf("a removed recipient still opens stored specs, rotate the recovery key to finish: %w", err)
+		}
+	}
+	return nil
 }
 
 // etcdBackupCredential reads the control-plane nodes from the admin talosconfig into keys, and has

@@ -1217,6 +1217,10 @@ A cluster's admin kubeconfig and talosconfig hold client certificates that Kuber
 
 To avoid handing out the admin identity, sign in to a cluster with an [identity provider](clusters.md#identity-providers). Each person then has their own identity, which a role change ends without touching the CA.
 
+### The spec recovery key leaked, or a recipient left
+
+A leaked recovery key opens every stored spec's Secrets, and a removed recipient still opens specs sealed before it was removed. Run `kubehenge appliance spec-key rotate`. It makes a new key and re-seals every stored spec to it and the remaining recipients. Removing a recipient in the backup settings does the same re-seal. Export again afterwards: older exports carry the old key, and copies of the specs taken earlier stay open to it.
+
 ### The management cluster's talosconfig or kubeconfig leaked
 
 The copy opens the management cluster until its certificate expires, up to a year after the last apply. The state's passphrase and the Proxmox VE privileges guard only the download, not a copy. Kubehenge does not rotate the management cluster's CAs itself. The module creates them once, so applying again renews the certificates but keeps the CA.

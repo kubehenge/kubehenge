@@ -1,0 +1,200 @@
+package appliance
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"testing"
+
+	"filippo.io/age"
+	corev1 "k8s.io/api/core/v1"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
+)
+
+// stopsPuts fails every Put after the first n, as a crash halfway through a re-seal does.
+type stopsPuts struct {
+	provisioner.ObjectStore
+
+	left int
+}
+
+func (s *stopsPuts) Put(ctx context.Context, key string, r io.Reader, meta map[string]string) (int64, error) {
+	if s.left <= 0 {
+		return 0, errors.New("the target went away")
+	}
+	s.left--
+	return s.ObjectStore.Put(ctx, key, r, meta)
+}
+
+func specOf(t *testing.T, name string, seal provisioner.SecretSealer) []byte {
+	t.Helper()
+	c := &clusterv1.Cluster{Name: name, Namespace: "default"}
+	secret := &corev1.Secret{
+		Name:      name + "-token",
+		Namespace: "default",
+		Data:      map[string][]byte{"token": []byte("hunter2")},
+	}
+	raw, err := provisioner.ClusterSpecYAML(c, []client.Object{secret}, seal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func specKeyOf(t *testing.T, a *Appliance) *age.X25519Identity {
+	t.Helper()
+	id, err := a.specIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// requireOpensOnlyWith fails unless every stored spec opens with want and with none of the others.
+func requireOpensOnlyWith(t *testing.T, store *memoryStore, want age.Identity, others ...age.Identity) {
+	t.Helper()
+	n := 0
+	for key, raw := range store.objects {
+		if path := provisioner.ClusterSpecFile; len(key) < len(path) || key[len(key)-len(path):] != path {
+			continue
+		}
+		n++
+		secrets, err := provisioner.ParseSpecSecrets(raw)
+		if err != nil || len(secrets) != 1 {
+			t.Fatalf("%s: %v, %d secrets", key, err, len(secrets))
+		}
+		plain, err := OpenSealedSecret(secrets[0].Sealed, want)
+		if err != nil || !bytes.Contains(plain, []byte("aHVudGVyMg==")) {
+			t.Fatalf("%s does not open with the wanted key: %q, %v", key, plain, err)
+		}
+		for _, other := range others {
+			if _, err = OpenSealedSecret(secrets[0].Sealed, other); !errors.Is(err, ErrWrongSpecKey) {
+				t.Fatalf("%s still opens with another key: %v", key, err)
+			}
+		}
+	}
+	if n == 0 {
+		t.Fatal("no spec is stored")
+	}
+}
+
+func storeSpecs(t *testing.T, a *Appliance, names ...string) {
+	t.Helper()
+	for _, n := range names {
+		if err := a.StoreClusterSpec(context.Background(), "default", n, specOf(t, n, a.SealSpecSecret)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestRotatingTheSpecKeyReSealsEverySpecAndRetiresTheOldKey(t *testing.T) {
+	t.Parallel()
+	a, store, at := backedUp(t)
+	configure(t, a, *at)
+	storeSpecs(t, a, "one", "two", "three")
+	old := specKeyOf(t, a)
+	before, err := a.currentBackups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = a.RotateSpecKey(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	requireOpensOnlyWith(t, store, specKeyOf(t, a), old)
+	if _, err = os.Stat(a.retiringKeyFile()); !os.IsNotExist(err) {
+		t.Fatalf("the old key is kept: %v", err)
+	}
+	after, err := a.currentBackups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exportFingerprint(before) == exportFingerprint(after) {
+		t.Fatal("the export fingerprint did not change")
+	}
+}
+
+func TestSpecKeyRotationStoppedHalfwayIsFinishedByTheNextRun(t *testing.T) {
+	t.Parallel()
+	a, store, at := backedUp(t)
+	configure(t, a, *at)
+	storeSpecs(t, a, "one", "two", "three", "four")
+	old := specKeyOf(t, a)
+	open := a.OpenStore
+	a.OpenStore = func(target *provisioner.BackupTarget, cred map[string][]byte) (provisioner.ObjectStore, error) {
+		s, err := open(target, cred)
+		return &stopsPuts{ObjectStore: s, left: 2}, err
+	}
+	if err := a.RotateSpecKey(context.Background()); err == nil {
+		t.Fatal("a stopped rotation reported success")
+	}
+	fresh := specKeyOf(t, a)
+	for key, raw := range store.objects {
+		secrets, _ := provisioner.ParseSpecSecrets(raw)
+		for i := range secrets {
+			if _, err := OpenSealedSecret(secrets[i].Sealed, old, fresh); err != nil {
+				t.Fatalf("%s opens with neither key: %v", key, err)
+			}
+		}
+	}
+	a.OpenStore = open
+	if err := a.RotateSpecKey(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if specKeyOf(t, a).String() != fresh.String() {
+		t.Fatal("the next run made yet another key")
+	}
+	requireOpensOnlyWith(t, store, fresh, old)
+}
+
+func TestSpecSealedWithTheOldKeyMidRotationIsStoredSealedToTheNewOne(t *testing.T) {
+	t.Parallel()
+	a, store, at := backedUp(t)
+	configure(t, a, *at)
+	storeSpecs(t, a, "one")
+	old := specKeyOf(t, a)
+	open := a.OpenStore
+	a.OpenStore = func(target *provisioner.BackupTarget, cred map[string][]byte) (provisioner.ObjectStore, error) {
+		s, err := open(target, cred)
+		return &stopsPuts{ObjectStore: s}, err
+	}
+	if err := a.RotateSpecKey(context.Background()); err == nil {
+		t.Fatal("a stopped rotation reported success")
+	}
+	a.OpenStore = open
+	seal := func(plain []byte) (string, error) { return a.sealToRecipients(old, plain) }
+	if err := a.StoreClusterSpec(context.Background(), "default", "late", specOf(t, "late", seal)); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.RotateSpecKey(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	requireOpensOnlyWith(t, store, specKeyOf(t, a), old)
+}
+
+func TestRemovingASpecRecipientReSealsTheStoredSpecs(t *testing.T) {
+	t.Parallel()
+	a, store, at := backedUp(t)
+	leaver, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := EtcdBackupSettings{
+		Target: "minio", EveryHours: 6, Keep: 3, By: "root@pam", Since: *at,
+		SpecRecipients: []string{leaver.Recipient().String()},
+	}
+	if err = a.ConfigureEtcdBackups(context.Background(), &s, "AKID", "secret", passphrase); err != nil {
+		t.Fatal(err)
+	}
+	storeSpecs(t, a, "one", "two")
+	requireOpensOnlyWith(t, store, leaver)
+	s.SpecRecipients = nil
+	if err = a.ConfigureEtcdBackups(context.Background(), &s, "AKID", "secret", passphrase); err != nil {
+		t.Fatal(err)
+	}
+	requireOpensOnlyWith(t, store, specKeyOf(t, a), leaver)
+}
