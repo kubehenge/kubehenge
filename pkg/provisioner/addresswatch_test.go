@@ -10,6 +10,8 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
@@ -289,4 +291,58 @@ func TestVMWatchAfterARestart(t *testing.T) {
 	if e := g.event(); e != "" {
 		t.Errorf("a second event after a restart: %q", e)
 	}
+}
+
+// slowAgentProxmox lets a guest agent read wait until the caller's deadline.
+type slowAgentProxmox struct {
+	*editingProxmox
+}
+
+func (s slowAgentProxmox) Get(ctx context.Context, path string, v any) error {
+	if strings.HasSuffix(path, "/agent/network-get-interfaces") {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return s.editingProxmox.Get(ctx, path, v)
+}
+
+// A guest agent that does not answer uses up the round's deadline, which must not stop the hold.
+func TestVMWatchHoldsMachinesWhileAGuestAgentIsSlow(t *testing.T) {
+	t.Parallel()
+	f, _ := addressFixture(t)
+	f.nodes([]string{"pve2"})
+	f.now = f.now.Add(addressWait)
+	f.render()
+	f.watch.Proxmox = slowAgentProxmox{f.edit}
+	expired := func(ctx context.Context) error { return ctx.Err() }
+	watching, ok := f.kube.(client.WithWatch)
+	if !ok {
+		t.Fatal("the fixture's client cannot watch")
+	}
+	f.watch.Client = interceptor.NewClient(watching, interceptor.Funcs{
+		Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, p client.Patch, opts ...client.PatchOption) error {
+			if err := expired(ctx); err != nil {
+				return err
+			}
+			return c.Patch(ctx, obj, p, opts...)
+		},
+		Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+			if err := expired(ctx); err != nil {
+				return err
+			}
+			return c.Update(ctx, obj, opts...)
+		},
+	})
+	look, err := f.watch.read(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &clusterv1.Cluster{}
+	if err := f.kube.Get(t.Context(), webKey, c); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	_ = f.watch.watch(ctx, c, look)
+	wantHeld(t, f.heldMachines(), heldSecond)
 }

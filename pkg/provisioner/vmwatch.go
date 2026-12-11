@@ -296,8 +296,13 @@ func (w *VMWatch) watch(ctx context.Context, c *clusterv1.Cluster, look *vmLook)
 		lostErr,
 		w.keepIdentity(ctx, c, vms, look),
 		w.mark(ctx, c, VMsCondition, vmsCondition(vms, look), "VMsRunning", "every VM of the cluster runs"),
-		w.watchAddresses(ctx, c, look),
 	)
+	// Last, since a guest agent that does not answer can use up the round's deadline.
+	return errors.Join(w.watchHeld(ctx, c, vms, look, vmsErr), w.watchAddresses(ctx, c, look))
+}
+
+// watchHeld holds the machines of a lost host and marks the storage conditions.
+func (w *VMWatch) watchHeld(ctx context.Context, c *clusterv1.Cluster, vms []clusterVM, look *vmLook, vmsErr error) error {
 	storage, _, err := optionalVariable[string](c, "storage")
 	ceiling, graceErr := hostOutageGrace(c)
 	if graceErr != nil {
