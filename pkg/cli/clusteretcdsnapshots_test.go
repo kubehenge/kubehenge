@@ -134,8 +134,8 @@ func TestClusterEtcdSnapshots(t *testing.T) {
 	if _, err := runCluster(t, srv.URL, token, "etcd-snapshots", "restore", "web", "a.db.age", "-n", "clusters"); err == nil {
 		t.Error("restored without --yes")
 	}
-	if _, err := runCluster(t, srv.URL, token, "etcd-snapshots", "restore", "web", "a.db.age", "--yes", "-n", "clusters"); err != nil {
-		t.Fatal(err)
+	if out, err := runCluster(t, srv.URL, token, "etcd-snapshots", "restore", "web", "a.db.age", "--yes", "--no-wait", "-n", "clusters"); err != nil || !strings.Contains(out, "etcd-snapshots list web") {
+		t.Fatalf("restore --no-wait = %q, %v", out, err)
 	}
 	api.mu.Lock()
 	defer api.mu.Unlock()
@@ -146,5 +146,65 @@ func TestClusterEtcdSnapshots(t *testing.T) {
 		if !strings.Contains(strings.Join(api.sent, "\n"), want) {
 			t.Errorf("sent no %q: %q", want, api.sent)
 		}
+	}
+}
+
+// restoreAPI answers the snapshot list with an older restore's status until the restore is asked for,
+// then with each of its phases once, the last for good.
+type restoreAPI struct {
+	mu     sync.Mutex
+	asked  bool
+	phases []string
+}
+
+func (f *restoreAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch r.Method + " " + r.URL.Path {
+	case "GET /api/clusters/clusters/web":
+		_, _ = io.WriteString(w, `{"namespace":"clusters","name":"web"}`)
+	case "POST /api/clusters/clusters/web/etcd-restores":
+		f.asked = true
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(w, `{}`)
+	case "GET /api/clusters/clusters/web/etcd-snapshots":
+		restore := `{"requestedAt":"2026-11-01T00:00:00Z","phase":"Succeeded"}`
+		if f.asked {
+			restore = f.phases[0]
+			if len(f.phases) > 1 {
+				f.phases = f.phases[1:]
+			}
+		}
+		_, _ = io.WriteString(w, `{"enabled":true,"snapshots":[],"restore":`+restore+`}`)
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+// A restore is followed until it ends: one line per phase on standard error, and an older restore's
+// status is not taken for it.
+func TestClusterEtcdSnapshotsRestoreFollows(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(&restoreAPI{phases: []string{
+		`{"requestedAt":"2026-12-01T00:00:00Z","phase":"Fetching"}`,
+		`{"requestedAt":"2026-12-01T00:00:00Z","phase":"Succeeded"}`,
+	}})
+	t.Cleanup(srv.Close)
+	_, errOut, err := runClusterStreams(t, srv.URL, "dev@pve!ci=secret", "etcd-snapshots", "restore", "web", "a.db.age", "--yes", "-n", "clusters")
+	if err != nil || errOut != "restore: Fetching\nrestore: Succeeded\n" {
+		t.Errorf("restore = %q, %v", errOut, err)
+	}
+}
+
+// A failed restore exits non-zero with the controller's reason.
+func TestClusterEtcdSnapshotsRestoreFailure(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(&restoreAPI{phases: []string{
+		`{"requestedAt":"2026-12-01T00:00:00Z","phase":"Failed","failedIn":"Fetching","message":"no room on the node"}`,
+	}})
+	t.Cleanup(srv.Close)
+	_, _, err := runClusterStreams(t, srv.URL, "dev@pve!ci=secret", "etcd-snapshots", "restore", "web", "a.db.age", "--yes", "-n", "clusters")
+	if err == nil || !strings.Contains(err.Error(), "failed in Fetching: no room on the node") {
+		t.Errorf("failed restore = %v", err)
 	}
 }

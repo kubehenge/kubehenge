@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -25,6 +27,8 @@ type etcdSnapshotsAnswer struct {
 	Requested bool                       `json:"requested"`
 	Snapshots []provisioner.EtcdSnapshot `json:"snapshots"`
 	Message   string                     `json:"message"`
+	// Restore is the cluster's last restore, as the interface shows it.
+	Restore *provisioner.EtcdRestoreStatus `json:"restore"`
 }
 
 func (o *clusterOptions) etcdSnapshotsCommand() *cobra.Command {
@@ -76,12 +80,16 @@ file is written for its owner alone, and an existing file is never overwritten.`
 		},
 	}
 	download.Flags().StringVarP(&out, "file", "f", "", "file to write the decrypted snapshot to")
-	var yes bool
+	var yes, noWait bool
+	timeout := provisioner.EtcdRestoreTimeout
 	restore := &cobra.Command{
 		Use:   "restore NAME SNAPSHOT --yes",
 		Short: "Take the cluster's etcd back to a snapshot",
 		Long: `Have the controller take the cluster's etcd back to a snapshot. Every object of the cluster returns
-to what the snapshot holds, and what changed since is lost.`,
+to what the snapshot holds, and what changed since is lost.
+
+It follows the restore until it ends: one line on standard error per phase, exit 0 once it succeeded,
+else non-zero with the reason. Ctrl+C stops following, and the restore goes on in the controller.`,
 		Args: argsSay(cobra.ExactArgs(2), "give the cluster and the snapshot, as list names it"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !yes {
@@ -95,14 +103,24 @@ to what the snapshot holds, and what changed since is lost.`,
 			if err = o.available(cmd.Context(), path, "etcdRestore"); err != nil {
 				return err
 			}
-			if _, err := o.call(cmd.Context(), http.MethodPost, path+"/etcd-restores", req); err != nil {
+			before, err := o.etcdSnapshotsAnswer(cmd.Context(), path)
+			if err != nil {
+				return err
+			}
+			if _, err = o.call(cmd.Context(), http.MethodPost, path+"/etcd-restores", req); err != nil {
 				return err
 			}
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "cluster %s: restore from %s asked for\n", args[0], args[1])
-			return nil
+			if noWait {
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "see how it goes with: kubehenge cluster etcd-snapshots list %s\n", args[0])
+				return nil
+			}
+			return o.untilRestored(cmd.Context(), cmd.ErrOrStderr(), path, before.Restore, timeout)
 		},
 	}
 	restore.Flags().BoolVar(&yes, "yes", false, "confirm the restore, which loses every change since the snapshot")
+	restore.Flags().BoolVar(&noWait, "no-wait", false, "ask for the restore and return, without following it")
+	restore.Flags().DurationVar(&timeout, "timeout", provisioner.EtcdRestoreTimeout, "how long to follow the restore before stopping, while it goes on in the controller")
 	cmd.AddCommand(list, take, download, restore)
 	return cmd
 }
@@ -200,6 +218,76 @@ func (o *clusterOptions) listRemovedEtcdSnapshots(ctx context.Context, out io.Wr
 	return writeErr(w.Flush())
 }
 
+func (o *clusterOptions) etcdSnapshotsAnswer(ctx context.Context, path string) (*etcdSnapshotsAnswer, error) {
+	body, err := o.call(ctx, http.MethodGet, path+"/etcd-snapshots", nil)
+	if err != nil {
+		return nil, err
+	}
+	var a etcdSnapshotsAnswer
+	if err := json.Unmarshal(body, &a); err != nil {
+		return nil, fmt.Errorf("reading the interface's answer: %w", err)
+	}
+	return &a, nil
+}
+
+// untilRestored follows the restore asked for after before until it ends, for at most timeout. It
+// prints each phase to out and asks again for as long as pollOutage after polls fail.
+func (o *clusterOptions) untilRestored(ctx context.Context, out io.Writer, path string, before *provisioner.EtcdRestoreStatus, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeoutCause(ctx, timeout, fmt.Errorf("the restore did not end within %s", timeout))
+	defer cancel()
+	stopped := func(err error) error {
+		return fmt.Errorf("stopped following the restore, which goes on in the controller: %w", cmp.Or(context.Cause(ctx), err))
+	}
+	var phase provisioner.RestorePhase
+	var failingSince time.Time
+	for {
+		st, err := o.restoreSince(ctx, path, before)
+		if err == nil {
+			failingSince = time.Time{}
+		} else if failingSince.IsZero() {
+			failingSince = time.Now()
+		}
+		if err != nil && (ctx.Err() != nil || time.Since(failingSince) > pollOutage) {
+			return stopped(err)
+		}
+		if st != nil {
+			if st.Phase != phase {
+				phase = st.Phase
+				_, _ = fmt.Fprintf(out, "restore: %s\n", phase)
+			}
+			if done, endErr := restoreEnded(st); done {
+				return endErr
+			}
+		}
+		if err = pause(ctx); err != nil {
+			return stopped(err)
+		}
+	}
+}
+
+// restoreSince reads the status of the restore asked for after before, nil while there is none. A
+// status that is still the one from before the request is an older restore's.
+func (o *clusterOptions) restoreSince(ctx context.Context, path string, before *provisioner.EtcdRestoreStatus) (*provisioner.EtcdRestoreStatus, error) {
+	a, err := o.etcdSnapshotsAnswer(ctx, path)
+	if err != nil || a.Restore == nil || (before != nil && a.Restore.RequestedAt.Equal(before.RequestedAt)) {
+		return nil, err
+	}
+	return a.Restore, nil
+}
+
+// restoreEnded tells whether a restore is over, and why it failed if it did.
+func restoreEnded(st *provisioner.EtcdRestoreStatus) (bool, error) {
+	switch st.Phase {
+	case provisioner.RestoreSucceeded:
+		return true, nil
+	case provisioner.RestoreFailed:
+		return true, fmt.Errorf("the restore failed in %s: %s", cmp.Or(st.FailedIn, st.Phase), cmp.Or(st.Message, "no reason given"))
+	case provisioner.RestorePreparing, provisioner.RestoreFetching, provisioner.RestoreStopping,
+		provisioner.RestoreRestoring, provisioner.RestoreStarting, provisioner.RestoreReplacing:
+	}
+	return false, nil
+}
+
 func (o *clusterOptions) listEtcdSnapshots(ctx context.Context, out io.Writer, name string) error {
 	path, err := o.clusterPath(ctx, name)
 	if err != nil {
@@ -232,6 +320,9 @@ func (o *clusterOptions) listEtcdSnapshots(ctx context.Context, out io.Writer, n
 	_, _ = fmt.Fprintf(w, "Kept on:\t%s\nLast taken:\t%s\n", kept, last)
 	if a.Requested {
 		_, _ = fmt.Fprintln(w, "Asked for:\ta snapshot, not taken yet")
+	}
+	if st := a.Restore; st != nil {
+		_, _ = fmt.Fprintf(w, "Last restore:\t%s\n", strings.TrimSpace(string(st.Phase)+" "+st.Message))
 	}
 	if a.Message != "" {
 		_, _ = fmt.Fprintf(w, "Snapshots:\t%s\n", a.Message)

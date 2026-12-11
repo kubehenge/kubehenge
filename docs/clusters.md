@@ -1765,7 +1765,7 @@ Every distribution restores from the volume through the interface, kubectl and t
 
 Where the API server does not answer, most often after etcd lost its quorum, the controller first stops every control plane. It resets etcd on the first node to that node alone on its own data, so its API server answers, and streams the snapshot in. This needs the first node's own etcd data to be readable. Should the restore fail after that reset, etcd runs on the first node alone, the other control planes stay stopped, and the cluster carries the condition `EtcdOnOneNode`. Restore again from the same snapshot. The other control planes are then made again.
 
-`kubehenge cluster etcd-snapshots` lists, takes, downloads and restores snapshots from the CLI. [The distribution's own upload](#the-distributions-own-upload) needs a bucket target.
+`kubehenge cluster etcd-snapshots` lists, takes, downloads and restores snapshots from the CLI. `restore` follows the restore until it ends, with one line per phase on standard error, and exits non-zero with the reason when it fails. `--timeout` bounds the wait, Ctrl+C stops it with the restore going on, and `--no-wait` returns at once, `list` showing the restore's state. [The distribution's own upload](#the-distributions-own-upload) needs a bucket target.
 
 Deleting a cluster keeps its snapshots on the volume and its backup keys, as in a bucket. Three ways delete them too:
 
