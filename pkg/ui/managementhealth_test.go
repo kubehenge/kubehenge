@@ -183,3 +183,17 @@ func TestManagementVerdictIsDegradedByAnyShortfall(t *testing.T) {
 		}
 	}
 }
+
+func TestPinnedLeafNoteSaysSoOnlyForALeaf(t *testing.T) {
+	t.Parallel()
+	ca := issueSiteCert(t, "root", nil, true)
+	leaf := issueSiteCert(t, "pve.internal", &ca, false)
+	if got := pinnedLeafNote(leaf.pem()); !strings.Contains(got, "--proxmox-ca") {
+		t.Errorf("a pinned leaf gave note %q, want the remedy", got)
+	}
+	for name, pem := range map[string]string{"a CA": ca.pem(), "nothing": "", "garbage": "not a certificate"} {
+		if got := pinnedLeafNote(pem); got != "" {
+			t.Errorf("%s gave note %q, want none", name, got)
+		}
+	}
+}

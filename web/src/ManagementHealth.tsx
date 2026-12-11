@@ -394,6 +394,12 @@ function AnsweringHealth({
             </dd>
           </>
         )}
+        {filled(h.proxmoxNote) && (
+          <>
+            <dt>Proxmox VE certificate</dt>
+            <dd>{h.proxmoxNote}</dd>
+          </>
+        )}
         {h.backups !== undefined && !filled(h.backups.error) && (
           <>
             <dt>Backups</dt>

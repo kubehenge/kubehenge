@@ -1464,6 +1464,8 @@ export interface ManagementHealth {
   };
   /** How many of its control-plane nodes' etcd members are healthy. Unset where they cannot be read. */
   etcd?: { healthy: number; members: number };
+  /** Information, not a fault: the saved Proxmox VE CA is the API's own certificate, so a renewal breaks the connection. */
+  proxmoxNote?: string;
   /** Set while etcd's requests on the management cluster are often slower than a second: its storage is too slow. */
   slowStorage?: { share: number };
   /** VMs in Kubehenge's pools that no cluster owns. Nothing deletes them. */
