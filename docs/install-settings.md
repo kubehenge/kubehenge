@@ -263,6 +263,18 @@ pct set <new ctid> --onboot 0 --net0 <that net0>,link_down=1
 
 `--unique 1` gives the copy a MAC address of its own, and `link_down=1` keeps it off the network. A `pct clone` keeps the original's address too, and copies the key of automatic upgrades.
 
+### Restore the appliance
+
+Use this when the appliance's container is lost or broken. The management cluster and the clusters' VMs keep running without it.
+
+1. Check that the management cluster's VMs run in Proxmox VE, and note the release the backup holds. A backup older than 30 days leaves the interface unable to read the management cluster until you apply it again ([Troubleshooting](troubleshooting.md#sign-in-and-permissions)).
+2. Where the container still exists, stop it and take its protection off with `pct set <ctid> --protection 0`, or restore to a new ID.
+3. Restore the backup with `pct restore <ctid> <backup> --storage <storage>`. On another node, give a storage and a bridge that exist there, since the installer's choice may have been on the lost node. Keep the old address, and keep the old container off.
+4. Start it, then switch automatic upgrades off and on again on the Administration page.
+5. Expect a refusal that the state is older than the management cluster, and take over ([below](#a-state-older-than-the-management-cluster)).
+
+Without a backup or an [export](#export-for-a-new-appliance) the appliance's state is lost for good.
+
 ### A state older than the management cluster
 
 Each apply counts a generation up, kept with the appliance's state and in the management cluster. An apply or removal whose state is behind the cluster's is refused before it changes anything. A snapshot rollback, an older backup, a storage replica that took over after a crash or a second appliance leaves the state behind.

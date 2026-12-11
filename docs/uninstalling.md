@@ -101,7 +101,7 @@ The appliance is the container tagged `kubehenge`. The installer protects it, so
 
 ## Starting over
 
-For a lost state passphrase, or to set up again from nothing:
+For a lost state passphrase, or to set up again from nothing. A lost appliance with a backup is [restored](install-settings.md#restore-the-appliance) instead:
 
 1. Delete every cluster in the interface and wait until the management cluster has cleaned up their Proxmox VE objects.
 2. In Proxmox VE, delete what the setup made:
