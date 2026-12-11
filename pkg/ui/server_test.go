@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -87,6 +88,7 @@ type fakeAccounts struct {
 	upgrader      *pve.Upgrader
 	revokedTokens []string
 	refuseDelete  bool
+	refuseRoles   bool
 	roles         map[string]bool
 	rebooted      []int
 	// bridgeList, when set, replaces the default bridges.
@@ -171,6 +173,9 @@ func (f *fakeAccounts) DeleteUser(_ context.Context, _ *pve.Ticket, userid strin
 func (f *fakeAccounts) DeleteRoles(_ context.Context, _ *pve.Ticket, ids []string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.refuseRoles {
+		return errors.New("refused")
+	}
 	for _, id := range ids {
 		delete(f.roles, id)
 	}

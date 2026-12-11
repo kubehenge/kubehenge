@@ -427,6 +427,25 @@ func TestSwitchOffLeavesNoLiveToken(t *testing.T) {
 	}
 }
 
+// A switch-off whose roles Proxmox VE refuses to delete names them in the answer.
+func TestSwitchOffNamesTheRolesLeft(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	applyAs(t, a, h.server)
+	h.accounts.mu.Lock()
+	h.accounts.refuseRoles = true
+	h.accounts.mu.Unlock()
+	b := h.browser()
+	b.signIn("admin@pve")
+	rec := b.do("DELETE", "/api/appliance/upgrades/management", "")
+	expect(t, rec, http.StatusBadGateway)
+	if body := rec.Body.String(); !strings.Contains(body, "KubehengeUpgraderTokens") || strings.Contains(body, "user "+upgraderUser+" is") {
+		t.Fatalf("answer %s", body)
+	}
+}
+
 // A restore without the key is mended by switching on again, one click, which makes the user anew.
 func TestRenewingAfterTheKeyIsLost(t *testing.T) {
 	t.Parallel()

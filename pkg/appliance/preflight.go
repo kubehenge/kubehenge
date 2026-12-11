@@ -78,9 +78,12 @@ type Findings struct {
 
 // moduleNames are the pools, roles, users and groups the module creates for the settings.
 func (s *Settings) moduleNames() moduleObjects {
-	roles := []string{"audit", "templates-audit", "allocate-space", "cluster-vms", "cluster-storage", "provisioner-pools", "provisioner-users", "provisioner-realm"}
-	users := []string{"cluster-api", "provisioner"}
-	groups := []string{"clusters"}
+	roles := []string{
+		"audit", "templates-audit", "allocate-space", "cluster-vms", "cluster-storage", "provisioner-pools", "provisioner-users", "provisioner-realm",
+		"cluster-api-vms", "cluster-api-templates", "cluster-api-bootstrap", "cluster-api-network", "management-csi", "management-csi-protection",
+	}
+	users := []string{"cluster-api", "provisioner", "management-csi", "management-zones"}
+	groups := []string{"clusters", "tokens"}
 	if s.GivesClusterSysAudit() {
 		groups = append(groups, "clusters-audit")
 	}

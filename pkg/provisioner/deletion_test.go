@@ -39,7 +39,7 @@ type flakyCloud struct {
 	failures int
 }
 
-func (f *flakyCloud) Remove(ctx context.Context, names Names, held Credentials, storage string) error {
+func (f *flakyCloud) Remove(ctx context.Context, names Names, held Credentials, storage []string) error {
 	if f.failures > 0 {
 		f.failures--
 		return errors.New("node pve2 is offline")
@@ -51,7 +51,7 @@ func (f *flakyCloud) Remove(ctx context.Context, names Names, held Credentials, 
 // down.
 type failingCloud struct{ fakeCloud }
 
-func (*failingCloud) Remove(context.Context, Names, Credentials, string) error {
+func (*failingCloud) Remove(context.Context, Names, Credentials, []string) error {
 	return errors.New("node pve2 is offline")
 }
 

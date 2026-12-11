@@ -300,8 +300,8 @@ func (s *Server) forgetUnattended(w http.ResponseWriter, r *http.Request, u user
 	var left *upgraderLeftError
 	switch {
 	case errors.As(err, &left):
-		s.Log.ErrorContext(r.Context(), "deleting the automatic upgrades' Proxmox VE user", "error", err)
-		writeError(w, http.StatusBadGateway, "automatic upgrades are off, but user "+upgraderUser+" is left. Delete it in Proxmox VE: "+left.err.Error())
+		s.Log.ErrorContext(r.Context(), "deleting what the automatic upgrades left in Proxmox VE", "error", err)
+		writeError(w, http.StatusBadGateway, "automatic upgrades are off, but "+left.what()+" left. Delete them in Proxmox VE: "+left.Error())
 		return
 	case err != nil:
 		s.Log.ErrorContext(r.Context(), "revoking the automatic upgrades' token", "error", err)
@@ -311,14 +311,37 @@ func (s *Server) forgetUnattended(w http.ResponseWriter, r *http.Request, u user
 	writeJSON(w, http.StatusOK, s.managementAutomatic())
 }
 
-// upgraderLeftError is a switch-off that left the upgrader's user, without its token.
-type upgraderLeftError struct{ err error }
+// upgraderLeftError is a switch-off that left the upgrader's user, its roles or both, without its
+// token.
+type upgraderLeftError struct{ userErr, rolesErr error }
+
+// upgraderRoleNames are the roles of the upgrader, sorted.
+func upgraderRoleNames() []string { return slices.Sorted(maps.Keys(provisioner.UpgraderRoles)) }
 
 func (e *upgraderLeftError) Error() string {
-	return "deleting the user " + upgraderUser + ": " + e.err.Error()
+	var parts []string
+	if e.userErr != nil {
+		parts = append(parts, "deleting the user "+upgraderUser+": "+e.userErr.Error())
+	}
+	if e.rolesErr != nil {
+		parts = append(parts, "deleting the roles: "+e.rolesErr.Error())
+	}
+	return strings.Join(parts, "; ")
 }
 
-func (e *upgraderLeftError) Unwrap() error { return e.err }
+func (e *upgraderLeftError) Unwrap() []error { return []error{e.userErr, e.rolesErr} }
+
+// what names what is left, in the words of a sentence that continues with "left".
+func (e *upgraderLeftError) what() string {
+	roles := "the roles " + strings.Join(upgraderRoleNames(), ", ") + " are"
+	switch {
+	case e.userErr == nil:
+		return roles
+	case e.rolesErr == nil:
+		return "user " + upgraderUser + " is"
+	}
+	return "user " + upgraderUser + " and " + roles
+}
 
 // forgetUpgrader deletes what automatic upgrades keep and what they act as: the passphrase, then
 // the token in Proxmox VE, then the key and the sealed token. The key goes after the token, so that a
@@ -349,12 +372,11 @@ func (s *Server) forgetUpgrader(ctx context.Context, t *pve.Ticket) error {
 		return fmt.Errorf("deleting the kept token and its key: %w", err)
 	}
 	if userErr != nil {
-		return &upgraderLeftError{userErr}
+		return &upgraderLeftError{userErr: userErr}
 	}
-	// The roles go with their user. Left, they grant nothing, so a failure is only logged.
 	if t != nil {
-		if err := s.Accounts.DeleteRoles(ctx, t, slices.Sorted(maps.Keys(provisioner.UpgraderRoles))); err != nil {
-			s.Log.ErrorContext(ctx, "deleting the automatic upgrades' Proxmox VE roles", "error", err)
+		if err := s.Accounts.DeleteRoles(ctx, t, upgraderRoleNames()); err != nil {
+			return &upgraderLeftError{rolesErr: err}
 		}
 	}
 	return nil
@@ -370,7 +392,7 @@ func (s *Server) finishSwitchOff(ctx context.Context) {
 		s.Log.ErrorContext(ctx, "finishing switching automatic upgrades of the management cluster off", "error", err)
 		return
 	}
-	s.Log.InfoContext(ctx, "automatic upgrades of the management cluster: their token is revoked, and user "+upgraderUser+" is left without one")
+	s.Log.InfoContext(ctx, "automatic upgrades of the management cluster: their token is revoked, and user "+upgraderUser+" and the roles "+strings.Join(upgraderRoleNames(), ", ")+" are left")
 }
 
 // narrowUpgrader moves a user made with Administrator on / to the upgrader's grants alone, with its
