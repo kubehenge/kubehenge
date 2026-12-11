@@ -69,18 +69,37 @@ HOME="${work}" PATH="${work}:${PATH}" "$(dirname "$0")/sigstore-root.sh" "${trus
     exit 1
 }
 
+# A pull or a verify is tried up to five times, 5 s longer apart each time (50 s in all). Only a
+# failed connection or a busy registry is tried again: a signature that does not match never is.
+attempts=5
+network='dial tcp|i/o timeout|connection refused|connection reset|no such host|network is unreachable|TLS handshake timeout|Client\.Timeout|unexpected EOF|: EOF$|proxyconnect|(http|unexpected) status code:? (429|5[0-9][0-9])|TOOMANYREQUESTS'
+
 images=$(kubeadm config images list --kubernetes-version "${version}")
 for image in ${images}; do
-    crictl pull "${image}" > /dev/null
+    attempt=1
+    until crictl pull "${image}" > /dev/null; do
+        echo "kubehenge-images: pulling ${image} failed, attempt ${attempt} of ${attempts}" >&2
+        [ "${attempt}" -lt "${attempts}" ] || exit 1
+        sleep $((attempt * 5))
+        attempt=$((attempt + 1))
+    done
     pulled=$(crictl inspecti --output go-template --template '{{range .status.repoDigests}}{{println .}}{{end}}' "${image}" | grep -m 1 -F "${image%:*}@sha256:")
     # The release's signature is the image's .sig tag. cosign reads only the OCI referrers once it
     # finds one, and newer images carry a verification summary there, signed by another account.
-    HOME="${work}" "${work}/cosign" verify --new-bundle-format=false --trusted-root "${trusted_root}" --certificate-identity krel-trust@k8s-releng-prod.iam.gserviceaccount.com \
-        --certificate-oidc-issuer https://accounts.google.com "${pulled}" > /dev/null || {
+    attempt=1
+    until HOME="${work}" "${work}/cosign" verify --new-bundle-format=false --trusted-root "${trusted_root}" --certificate-identity krel-trust@k8s-releng-prod.iam.gserviceaccount.com \
+        --certificate-oidc-issuer https://accounts.google.com "${pulled}" > /dev/null 2> "${work}/verify.log"; do
+        cat "${work}/verify.log" >&2
+        if grep -q -E "${network}" "${work}/verify.log" && [ "${attempt}" -lt "${attempts}" ]; then
+            echo "kubehenge-images: verifying ${pulled} failed, attempt ${attempt} of ${attempts}" >&2
+            sleep $((attempt * 5))
+            attempt=$((attempt + 1))
+            continue
+        fi
         crictl rmi "${image}" > /dev/null
-        echo "kubehenge-images: ${pulled} has no signature of Kubernetes' release" >&2
+        echo "kubehenge-images: ${pulled} has no signature of Kubernetes' release (attempt ${attempt} of ${attempts})" >&2
         exit 1
-    }
+    done
 done
 
 pause=$(printf '%s\n' "${images}" | grep -m 1 /pause:)
