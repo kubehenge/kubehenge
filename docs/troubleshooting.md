@@ -990,6 +990,7 @@ A warning event of the condition's name records each start and change. `VMsRunni
   - `IOError` means QEMU paused the VM after a failed disk write, usually on a full storage. Free space, or fix the disk, then resume the VM (`qm resume <vmid>`).
   - `Panicked` means the guest's kernel crashed. Reset the VM (`qm reset <vmid>`), or delete its Machine.
   - `Stopped` means the VM was stopped. Start it (`qm start <vmid>`), or delete its Machine.
+    - The message says when the machine is replaced unless the VM runs again: `hostOutageGraceMinutes` after the stop, 30 minutes by default ([machines whose replacement waits](#machines-whose-replacement-waits-for-a-host)).
   - `Paused` means someone paused or suspended the VM. Resume it.
 
 #### Storage nearly full
@@ -999,6 +1000,11 @@ A warning event of the condition's name records each start and change. `VMsRunni
   - A thin storage can run out while every disk still has room. QEMU then pauses each VM whose write finds none.
 
 #### A VM renamed or moved
+
+- **`VMLeftPool`** means a VM of the cluster is in another pool, or in none. The message names the VM and the pool it left.
+  - Move the VM back into the pool under Datacenter, Permissions, Pools. Until then its machine is held like one on a lost host, for `hostOutageGraceMinutes`.
+  - Only a VM the controller's token lists is named.
+- **`TemplateDuplicate`** means two VM templates carry the same Kubehenge tags, so Cluster API's provider finds two and new machines of the line fail. The message names both VMs. Remove the tags from the copy, in any pool.
 
 - **`VMRenamedBack`** means someone renamed a cluster's VM. Kubehenge set the name back, because the cloud controller manager deletes the node of a VM whose name does not start with the node's name.
   - The event repeating means a naming or inventory script renames the VMs. Leave the Kubehenge pools out of that script.
@@ -1035,7 +1041,9 @@ Shared storage avoids the problem.
 A node that reboots or sits in HA maintenance is down longer than the five minutes after which the health check replaces a node. Kubehenge holds the replacement back.
 
 - **Replacement waits** in **Health** and **Replacement held** in **Machines** mean a machine's VM sits on a node that is offline or in HA maintenance. They also show for a node without the cluster's storage.
-- The Cluster has the condition `RemediationHeld`, with the reason `NodeOffline`, `NodeMaintenance`, `StorageUnavailable` or `NodeRecovering`.
+- The Cluster has the condition `RemediationHeld`, with the reason `NodeOffline`, `NodeMaintenance`, `StorageUnavailable`, `VMMoved`, `VMLocked`, `VMStopped` or `NodeRecovering`.
+  - `VMLocked` is a VM under a backup, restore, migration, snapshot or clone, which can take longer than the 5 minutes. `VMStopped` is a VM stopped by hand. `VMMoved` is a VM that left its cluster's pool.
+  - A machine Cluster API is already deleting is never held.
 - The Machine carries `cluster.x-k8s.io/skip-remediation`, which keeps the health check off it.
   - `kubehenge.dev/remediation-hold` says why. `kubehenge.dev/remediation-hold-since` is when it began.
 - `kubehenge cluster get <name>` prints `held` and `heldUntil` for each machine.
@@ -1049,6 +1057,7 @@ The hold ends in three cases:
   - The same outage never holds the machine twice.
   - A server that needs longer than 30 minutes to start needs a higher value. 0 waits for the node for ever ([clusters.md](clusters.md#variables)).
 - The host was removed from the Proxmox VE cluster, since it will not come back.
+- For a VM that is locked, stopped or out of its pool, the lock ends, the VM runs or returns to its pool.
 
 A skip annotation without Kubehenge's two is yours. Kubehenge leaves it alone.
 

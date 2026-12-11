@@ -12,6 +12,8 @@ describe("the Health page's condition list", () => {
       "DeletionStalled",
       "VMsNotRunning",
       "VMsMissing",
+      "VMLeftPool",
+      "TemplateDuplicate",
       "CertificatesExpiring",
       "NodesSkipped",
       "NodesLackMemory",

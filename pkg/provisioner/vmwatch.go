@@ -157,6 +157,14 @@ type pveGuest struct {
 	Uptime int64 `json:"uptime"`
 }
 
+// pveResource is a guest with the fields only the template check reads, which Template is 1 for a VM template.
+type pveResource struct {
+	pveGuest
+
+	Tags     string `json:"tags"`
+	Template int    `json:"template"`
+}
+
 // pveStorageUse is a storage on one node as Proxmox VE's resource list shows it.
 type pveStorageUse struct {
 	Storage string `json:"storage"`
@@ -177,6 +185,8 @@ type vmLook struct {
 	maintenance map[string]bool
 	// gone is the nodes that have left the cluster for good, which no wait can bring back.
 	gone map[string]bool
+	// copies are the template lines whose identical tags more than one VM template carries, by line.
+	copies []templateCopies
 	// noQuorum is set while the node Kubehenge talks to has lost quorum. It is read on every look.
 	noQuorum bool
 }
@@ -202,7 +212,7 @@ func (w *VMWatch) Start(ctx context.Context) error {
 func (w *VMWatch) read(ctx context.Context) (*vmLook, error) {
 	ctx, cancel := context.WithTimeout(ctx, watchReadTimeout)
 	defer cancel()
-	var guests []pveGuest
+	var guests []pveResource
 	if err := w.Proxmox.Get(ctx, "/cluster/resources?type=vm", &guests); err != nil {
 		return nil, fmt.Errorf("listing the VMs: %w", err)
 	}
@@ -218,11 +228,12 @@ func (w *VMWatch) read(ctx context.Context) (*vmLook, error) {
 	for _, n := range nodes {
 		look.nodes[n.Node] = n.Status
 	}
-	for _, g := range guests {
-		if g.Type == qemuType {
-			look.guests[g.VMID] = g
+	for i := range guests {
+		if g := &guests[i]; g.Type == qemuType {
+			look.guests[g.VMID] = g.pveGuest
 		}
 	}
+	look.copies = templateCopiesOf(guests)
 	look.noQuorum = noQuorum(ctx, w.Proxmox)
 	look.maintenance, look.gone = hostFactsOf(ctx, w.Proxmox, look.guests, &w.haErr)
 	w.settle(look)
@@ -290,18 +301,21 @@ func (w *VMWatch) watch(ctx context.Context, c *clusterv1.Cluster, look *vmLook)
 	if err != nil {
 		return errors.Join(lostErr, err)
 	}
+	names, namesErr := NamesFor(w.WorkloadPool, c.Namespace, c.Name)
+	ceiling, graceErr := hostOutageGrace(c)
+	if namesErr != nil || graceErr != nil {
+		return errors.Join(lostErr, namesErr, graceErr)
+	}
 	vmsErr := errors.Join(
 		lostErr,
 		w.keepIdentity(ctx, c, vms, look),
-		w.mark(ctx, c, VMsCondition, vmsCondition(vms, look), "VMsRunning", "every VM of the cluster runs"),
+		w.mark(ctx, c, VMsCondition, vmsCondition(vms, look, ceiling, w.now()), "VMsRunning", "every VM of the cluster runs"),
+		w.mark(ctx, c, VMLeftPoolCondition, vmLeftPoolCondition(vms, names.Pool, look), "VMBackInPool", "every VM of the cluster is back in its pool"),
+		w.mark(ctx, c, TemplateDuplicateCondition, templateDuplicateCondition(c, look), "TemplateUnique", "no VM template copies another's tags"),
 		w.watchAddresses(ctx, c, look),
 	)
 	storage, _, err := optionalVariable[string](c, "storage")
-	ceiling, graceErr := hostOutageGrace(c)
-	if graceErr != nil {
-		return errors.Join(vmsErr, graceErr)
-	}
-	held, holdErr := w.holdMachines(ctx, vms, storage, look, ceiling)
+	held, holdErr := w.holdMachines(ctx, vms, storage, names.Pool, look, ceiling)
 	errs := errors.Join(vmsErr, err, holdErr,
 		w.mark(ctx, c, RemediationHeldCondition, held, "RemediationReleased", "replacement of the cluster's machines is no longer held"))
 	if err != nil || storage == "" {
@@ -355,7 +369,9 @@ func (w *VMWatch) clusterVMs(ctx context.Context, c *clusterv1.Cluster) ([]clust
 }
 
 // vmsCondition says which of the cluster's VMs do not run, nil when all do.
-func vmsCondition(vms []clusterVM, look *vmLook) *metav1.Condition {
+// A stopped VM's machine is held for ceiling from when the hold began, so its entry says when the
+// machine is replaced unless the VM starts.
+func vmsCondition(vms []clusterVM, look *vmLook, ceiling time.Duration, now time.Time) *metav1.Condition {
 	var down []string
 	found := map[string]bool{}
 	for _, vm := range vms {
@@ -364,7 +380,11 @@ func vmsCondition(vms []clusterVM, look *vmLook) *metav1.Condition {
 			continue
 		}
 		found[reason] = true
-		down = append(down, fmt.Sprintf("%s (VM %d on %s) %s", vm.machine, vm.vmid, look.guests[vm.vmid].Node, vmStateWords[reason]))
+		entry := fmt.Sprintf("%s (VM %d on %s) %s", vm.machine, vm.vmid, look.guests[vm.vmid].Node, vmStateWords[reason])
+		if reason == VMsStopped {
+			entry += replacementNote(vm.m, ceiling, now)
+		}
+		down = append(down, entry)
 	}
 	if len(down) == 0 {
 		return nil
