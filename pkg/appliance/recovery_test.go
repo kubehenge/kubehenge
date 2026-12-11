@@ -425,3 +425,37 @@ func TestRecreateMakesTheVMsBeforeTheRestoreAndAppliesWholeAfter(t *testing.T) {
 		t.Fatalf("applies in all: %q, want the targeted one, then a whole one", all)
 	}
 }
+
+func TestExportIsDueAfterTheStatePassphraseChanges(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a, _, now := backedUp(t)
+	configure(t, a, *now)
+	if _, err := a.TakeEtcdSnapshot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ExportState(ctx, passphrase, exportPassphrase); err != nil {
+		t.Fatal(err)
+	}
+	steps := []struct {
+		name string
+		do   func() error
+	}{
+		{"required", func() error { return a.RequirePassphrase(ctx, "", hardened) }},
+		{"removed", func() error { return a.KeepStateKey(ctx, hardened) }},
+	}
+	for _, s := range steps {
+		if a.EtcdBackups().ExportDue {
+			t.Fatalf("an export is due before the passphrase is %s", s.name)
+		}
+		if err := s.do(); err != nil {
+			t.Fatal(err)
+		}
+		if !a.EtcdBackups().ExportDue {
+			t.Fatalf("the export stays current after the passphrase is %s", s.name)
+		}
+		if _, err := a.ExportState(ctx, hardened, exportPassphrase); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

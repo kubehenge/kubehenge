@@ -557,7 +557,7 @@ func TestApplianceStatePassphrase(t *testing.T) {
 		t.Errorf("off with a wrong passphrase: %v", err)
 	}
 	out, err = f.run(f.args("admin@pve", "state-passphrase", "--off", "--passphrase-file", writeTemp(t, "right"))...)
-	if err != nil || out != "The appliance keeps the state's key again\n" {
+	if err != nil || out != "The appliance keeps the state's key again. The old key still opens older exports and backups\n" {
 		t.Errorf("off: %v\n%q", err, out)
 	}
 }

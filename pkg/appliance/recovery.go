@@ -111,6 +111,9 @@ type exportBackups struct {
 	Target   BackupTarget       `json:"target"`
 	// SpecKey is the recovery key that opens the Secrets in the stored cluster specs.
 	SpecKey string `json:"specKey,omitempty"`
+	// sealedKey is the state key sealed with the required passphrase, kept out of the bundle's
+	// backups part. Only the fingerprint reads it.
+	sealedKey []byte
 }
 
 // exportRecord is what was last exported, to tell a later change of the settings.
@@ -122,7 +125,7 @@ type exportRecord struct {
 func (a *Appliance) exportFile() string { return a.etcdBackupFile("export.json") }
 
 // exportFingerprint identifies the settings an export carries and an import restores: the target,
-// its access key, the schedule's target and the snapshots' recipient.
+// its access key, the schedule's target, the snapshots' recipient and the state key's passphrase.
 func exportFingerprint(b *exportBackups) string {
 	raw, err := json.Marshal(struct {
 		Schedule        string       `json:"schedule"`
@@ -132,7 +135,8 @@ func exportFingerprint(b *exportBackups) string {
 		Target          BackupTarget `json:"target"`
 		SpecKey         string       `json:"specKey"`
 		SpecRecipients  []string     `json:"specRecipients"`
-	}{b.Settings.Target, b.Keys.AccessKeyID, b.Keys.SecretAccessKey, b.Keys.Recipient, b.Target, b.SpecKey, b.Settings.SpecRecipients})
+		SealedKey       []byte       `json:"sealedKey"`
+	}{b.Settings.Target, b.Keys.AccessKeyID, b.Keys.SecretAccessKey, b.Keys.Recipient, b.Target, b.SpecKey, b.Settings.SpecRecipients, b.sealedKey})
 	if err != nil {
 		// Strings and plain structs always marshal. Distinct input still gives a distinct value.
 		raw = fmt.Appendf(nil, "%+v", b)
@@ -159,6 +163,9 @@ func (a *Appliance) currentBackups() (*exportBackups, error) {
 	b := &exportBackups{Settings: *s, Keys: *keys, Target: targetOf(saved.BackupTargets, s.Target)}
 	if raw, err := os.ReadFile(a.specKeyFile()); err == nil {
 		b.SpecKey = strings.TrimSpace(string(raw))
+	}
+	if sealed, err := os.ReadFile(a.sealedStateKeyPath()); err == nil {
+		b.sealedKey = sealed
 	}
 	return b, nil
 }
@@ -335,6 +342,7 @@ func (a *Appliance) ImportState(ctx context.Context, sealed []byte, exportPassph
 	if err := a.importStateKey(b); err != nil {
 		return err
 	}
+	b.Backups.sealedKey = b.SealedStateKey
 	if err := writeJSONFile(a.exportFile(), exportRecord{At: b.Created, Fingerprint: exportFingerprint(&b.Backups)}); err != nil {
 		return err
 	}

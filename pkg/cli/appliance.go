@@ -603,9 +603,9 @@ again. The passphrase required so far comes from --passphrase-file or KUBEHENGE_
 					return err
 				}
 				if require {
-					return say(cmd, "Required. Every action that opens the management cluster's state asks for the passphrase")
+					return say(cmd, "Required. Every action that opens the management cluster's state asks for the passphrase. The old key still opens older exports and backups")
 				}
-				return say(cmd, "The appliance keeps the state's key again")
+				return say(cmd, "The appliance keeps the state's key again. The old key still opens older exports and backups")
 			})
 		},
 	}
