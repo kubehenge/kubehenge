@@ -488,6 +488,7 @@ pct exec <ctid> -- kubehenge appliance certificate acme providers
 - The proof is `tls-alpn-01` on port 443, `http-01` on port 80 or `dns-01` through a DNS provider. The ACME server must reach the appliance on that port, and `dns-01` needs none.
 - `dns-01` takes any DNS provider in `providers`. Its credentials file holds a `NAME=value` line per variable named in [lego's provider documentation](https://go-acme.github.io/lego/dns/).
 - The HMAC key and the DNS credentials come from files, never from arguments.
+- The account key is made once per ACME server. A new key ID or HMAC key for the same server is used only after ACME is switched off, with `reset`, and set up again.
 - The page shows which secrets are saved but never their values. A field left empty keeps the saved one.
 - Saving starts the first order. The page and `kubehenge appliance certificate` show its state.
 - `replace`, `self-sign`, `appliance-ca`, `reset` and `install.sh --certificate` remove the setting and its secrets.
