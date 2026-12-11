@@ -208,15 +208,20 @@ func apiServerEnv(t *testing.T, vars map[string]any) map[string]string {
 	got := map[string]string{}
 	for _, e := range envs {
 		env := asMap(t, e)
-		got[env["name"].(string)], _ = env["value"].(string) //nolint:forcetypeassert // the template writes strings
+		name, nameOK := env["name"].(string)
+		value, valueOK := env["value"].(string)
+		if !nameOK || !valueOK {
+			t.Fatalf("an API server env entry is %v, want a name and a value", env)
+		}
+		got[name] = value
 	}
 	return got
 }
 
 func TestKubeadmAPIServerTakesTheNodesProxy(t *testing.T) {
 	t.Parallel()
-	machine := map[string]any{"controlPlaneMachine": map[string]any{"memoryMiB": 4096}}
-	got := apiServerEnv(t, siteVariables(t, ownRanges, machine))
+	sized := map[string]any{"controlPlaneMachine": map[string]any{"memoryMiB": 4096}}
+	got := apiServerEnv(t, siteVariables(t, ownRanges, sized))
 	want := map[string]string{
 		"HTTP_PROXY":  "http://proxy.example.org:3128",
 		"HTTPS_PROXY": "http://secure.example.org:3129",
