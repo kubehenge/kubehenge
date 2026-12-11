@@ -689,7 +689,7 @@ func (s *Server) managed(next func(http.ResponseWriter, *http.Request, user)) ht
 		var err error
 		if u.namespaces, err = s.namespaces(r.Context(), u.kube); err != nil {
 			s.Log.ErrorContext(r.Context(), "management cluster request failed", "error", err)
-			writeError(w, http.StatusBadGateway, "the management cluster did not answer")
+			writeError(w, http.StatusBadGateway, kubeCause(err))
 			return
 		}
 		next(w, r, u)

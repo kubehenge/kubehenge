@@ -210,7 +210,7 @@ func (s *Server) managementBundle(w http.ResponseWriter, r *http.Request, u user
 		cs, err := s.NewClientset()
 		if err != nil {
 			s.Log.ErrorContext(ctx, "a client for a management bundle", "error", err)
-			writeError(w, http.StatusBadGateway, "the management cluster did not answer")
+			writeError(w, http.StatusBadGateway, kubeCause(err))
 			return
 		}
 		src.Clientset = cs

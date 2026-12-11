@@ -2028,6 +2028,6 @@ func (s *Server) kubeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusUnprocessableEntity, status.Status().Message)
 	default:
 		s.Log.ErrorContext(r.Context(), "management cluster request failed", "error", err)
-		writeError(w, http.StatusBadGateway, "the management cluster did not answer")
+		writeError(w, http.StatusBadGateway, kubeCause(err))
 	}
 }
