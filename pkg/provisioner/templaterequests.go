@@ -15,6 +15,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -211,17 +212,37 @@ func (t *TemplateRequests) runOnce(ctx context.Context) error {
 		return err
 	}
 	// The Job first, so that a kill between the two calls leaves the requests to start it again,
-	// which its time-based name makes at most one Job a second. The update fails if a request came
-	// in meanwhile, which then stays for the next run.
+	// which its time-based name makes at most one Job a second. A request that came in meanwhile
+	// stays for the next run.
 	requests := cm.Data
 	if err = t.Client.Create(ctx, job); err != nil && !apierrors.IsAlreadyExists(err) {
 		return fmt.Errorf("starting Job %s: %w", job.Name, err)
 	}
-	cm.Data = nil
-	if err = t.Client.Update(ctx, cm); err != nil {
+	if err = t.take(ctx, requests); err != nil {
 		return fmt.Errorf("taking the template requests: %w", err)
 	}
 	ctrl.LoggerFrom(ctx).WithName("template-requests").Info("template build started", "job", job.Name, "requests", slices.Sorted(maps.Keys(requests)))
+	return nil
+}
+
+// take removes the requests a Job was started for, and only those. A conflict means the requests
+// changed since they were read, so it reads them again and retries.
+func (t *TemplateRequests) take(ctx context.Context, taken map[string]string) error {
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		cm := &corev1.ConfigMap{}
+		err := t.Reader.Get(ctx, client.ObjectKey{Namespace: t.Namespace, Name: TemplateRequestsName}, cm)
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("reading the template requests: %w", err)
+		}
+		maps.DeleteFunc(cm.Data, func(k, v string) bool { return taken[k] == v })
+		return t.Client.Update(ctx, cm)
+	})
+	if err != nil {
+		return fmt.Errorf("updating them: %w", err)
+	}
 	return nil
 }
 

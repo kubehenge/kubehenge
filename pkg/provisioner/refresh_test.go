@@ -493,6 +493,50 @@ func (cutUpdate) Update(context.Context, client.Object, ...client.UpdateOption) 
 	return errors.New("the controller was killed")
 }
 
+// asksFirst has a request come in just before the first update, which then conflicts.
+type asksFirst struct {
+	client.Client
+
+	done bool
+}
+
+func (a *asksFirst) Update(ctx context.Context, obj client.Object, opts ...client.UpdateOption) error {
+	if !a.done {
+		a.done = true
+		cm := &corev1.ConfigMap{}
+		if err := a.Get(ctx, client.ObjectKeyFromObject(obj), cm); err != nil {
+			return err
+		}
+		cm.Data["k3s-almalinux-10"] = "{}"
+		if err := a.Client.Update(ctx, cm); err != nil {
+			return err
+		}
+	}
+	return a.Client.Update(ctx, obj, opts...)
+}
+
+// A request that comes in while the others are taken stays for the next run, and the taken ones
+// do not start a second Job.
+func TestTemplateRequestsTakeOnlyTheirOwnOnAConflict(t *testing.T) {
+	t.Parallel()
+	requests := &corev1.ConfigMap{Namespace: "kubehenge-system", Name: TemplateRequestsName}
+	requests.Data = map[string]string{"rke2-almalinux-10": request(t, "dev@pve")}
+	kube := refreshKube(t, requests, refreshCronJob())
+	r := &TemplateRequests{Client: &asksFirst{Client: kube}, Reader: kube, Namespace: "kubehenge-system", Now: func() time.Time { return day(20) }}
+	ctx := context.Background()
+	if err := r.runOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	left := &corev1.ConfigMap{}
+	if err := kube.Get(ctx, client.ObjectKeyFromObject(requests), left); err != nil || len(left.Data) != 1 || left.Data["k3s-almalinux-10"] == "" {
+		t.Fatalf("requests left %v, %v; want only the one that came in", left.Data, err)
+	}
+	jobs := &batchv1.JobList{}
+	if err := kube.List(ctx, jobs); err != nil || len(jobs.Items) != 1 {
+		t.Fatalf("jobs %v, %v", jobs.Items, err)
+	}
+}
+
 // A kill after the Job is made and before the requests are taken off leaves both, so no request
 // is lost.
 func TestTemplateRequestsAreNotLostWhenCutBeforeTheyAreTaken(t *testing.T) {
