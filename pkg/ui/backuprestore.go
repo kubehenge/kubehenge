@@ -53,7 +53,7 @@ func (req *restoreRequest) volumeData() bool { return req.VolumeData == nil || *
 // cluster's pool, as the admin kubeconfig does: a restore writes whatever the backup holds, Secrets
 // and RBAC among it, and VM.Audit on the pool of the cluster whose backup it is.
 func (s *Server) restore(w http.ResponseWriter, r *http.Request, u user) {
-	c, _, ok := s.cluster(w, r, u, privKubeconfig)
+	c, ok := s.liveCluster(w, r, u, privKubeconfig)
 	if !ok {
 		return
 	}
@@ -87,6 +87,9 @@ func (s *Server) restore(w http.ResponseWriter, r *http.Request, u user) {
 		writeError(w, http.StatusConflict, fmt.Sprintf("backup %s is %s. Restore a finished backup", req.Backup, cmp.Or(phase, "new")))
 		return
 	}
+	if s.refuseBusyRestore(ctx, w, r, v, c, backup) {
+		return
+	}
 	from, ok := s.restoreSource(ctx, w, r, u, c, v, backup, &req)
 	if !ok {
 		return
@@ -100,6 +103,33 @@ func (s *Server) restore(w http.ResponseWriter, r *http.Request, u user) {
 	view := restoreOf(made, nil)
 	view.From = from
 	writeJSON(w, http.StatusCreated, view)
+}
+
+// refuseBusyRestore answers a restore that would run beside another of the cluster, or read a backup
+// that is being deleted.
+func (s *Server) refuseBusyRestore(ctx context.Context, w http.ResponseWriter, r *http.Request, v dynamic.Interface, c *clusterv1.Cluster, backup *unstructured.Unstructured) bool {
+	ns := provisioner.VeleroNamespace
+	restores, err := v.Resource(veleroRestores).Namespace(ns).List(ctx, metav1.ListOptions{Limit: veleroListLimit})
+	if err != nil {
+		s.veleroError(w, r, c, err)
+		return true
+	}
+	deletions, err := v.Resource(veleroDeletions).Namespace(ns).List(ctx, metav1.ListOptions{Limit: veleroListLimit})
+	if err != nil {
+		s.veleroError(w, r, c, err)
+		return true
+	}
+	view := backupOf(backup)
+	deletionOf(&view, deletions.Items)
+	switch name := unfinished(restores.Items); {
+	case name != "":
+		writeError(w, http.StatusConflict, fmt.Sprintf("restore %s is still running. Restore again once it has finished", name))
+	case view.Deleting:
+		writeError(w, http.StatusConflict, fmt.Sprintf("backup %s is being deleted", view.Name))
+	default:
+		return false
+	}
+	return true
 }
 
 // restoreSource checks a restore of a backup of another cluster's: the user has to see that

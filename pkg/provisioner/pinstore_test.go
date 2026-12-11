@@ -11,6 +11,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
@@ -264,5 +265,97 @@ func TestAnAddedPinIsPinnedForTheNodesOfAReleaseThisBuildLacks(t *testing.T) {
 	after, err := r.pins(context.Background())
 	if err != nil || !after.pinned(pinnedLater) {
 		t.Fatalf("after: %v, %v", after, err)
+	}
+}
+
+// racingPins is a pin store whose first write meets another administrator's: just before it, that
+// administrator's edit lands, so a write that does not read again conflicts or finds the ConfigMap made.
+func racingPins(t *testing.T, rival func(client.Client), objects ...client.Object) *PinStore {
+	t.Helper()
+	inner := refreshKube(t, objects...)
+	raced := false
+	race := func() {
+		if !raced {
+			raced = true
+			rival(inner)
+		}
+	}
+	watching, ok := inner.(client.WithWatch)
+	if !ok {
+		t.Fatal("the fake client does not watch")
+	}
+	kube := interceptor.NewClient(watching, interceptor.Funcs{
+		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			race()
+			return c.Create(ctx, obj, opts...)
+		},
+		Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+			race()
+			return c.Update(ctx, obj, opts...)
+		},
+	})
+	return &PinStore{Reader: kube, Writer: kube, Namespace: "kubehenge-system"}
+}
+
+func pinLine(version, fill string) string {
+	return version + " " + strings.Repeat(fill, 64) + " " + strings.Repeat(fill, 64) + "\n"
+}
+
+func TestPinStoreAddKeepsThePinOfAnAdministratorAddingAtOnce(t *testing.T) {
+	t.Parallel()
+	const first, second = "v1.99.8+rke2r1", "v1.99.9+rke2r1"
+	for name, existing := range map[string][]client.Object{
+		"the ConfigMap made meanwhile":    nil,
+		"the ConfigMap changed meanwhile": {&corev1.ConfigMap{Namespace: "kubehenge-system", Name: ReleasePinsName, Data: map[string]string{"pins": pinLine("v1.99.7+rke2r1", "c")}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := racingPins(t, func(kube client.Client) {
+				cm := &corev1.ConfigMap{}
+				err := kube.Get(t.Context(), client.ObjectKey{Namespace: "kubehenge-system", Name: ReleasePinsName}, cm)
+				if err != nil {
+					cm = &corev1.ConfigMap{Namespace: "kubehenge-system", Name: ReleasePinsName}
+					err = kube.Create(t.Context(), cm)
+				}
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				cm.Data = map[string]string{"pins": cm.Data["pins"] + pinLine(first, "a")}
+				if err := kube.Update(t.Context(), cm); err != nil {
+					t.Error(err)
+				}
+			}, existing...)
+			pin := ReleasePin{File: strings.Repeat("b", 64), Script: strings.Repeat("b", 64)}
+			if err := s.Add(t.Context(), second, pin, "admin", time.Now()); err != nil {
+				t.Fatalf("adding beside another administrator's pin: %v", err)
+			}
+			added, err := s.Added(t.Context())
+			if err != nil || len(added) < 2 || added[first].File == "" || added[second] != pin {
+				t.Errorf("pinned %v, %v: want both administrators' pins", added, err)
+			}
+		})
+	}
+}
+
+func TestPinStoreRemoveKeepsThePinOfAnAdministratorAddingAtOnce(t *testing.T) {
+	t.Parallel()
+	const gone, added = "v1.99.8+rke2r1", "v1.99.9+rke2r1"
+	s := racingPins(t, func(kube client.Client) {
+		cm := &corev1.ConfigMap{}
+		if err := kube.Get(t.Context(), client.ObjectKey{Namespace: "kubehenge-system", Name: ReleasePinsName}, cm); err != nil {
+			t.Error(err)
+			return
+		}
+		cm.Data = map[string]string{"pins": cm.Data["pins"] + pinLine(added, "b")}
+		if err := kube.Update(t.Context(), cm); err != nil {
+			t.Error(err)
+		}
+	}, &corev1.ConfigMap{Namespace: "kubehenge-system", Name: ReleasePinsName, Data: map[string]string{"pins": pinLine(gone, "a")}})
+	if err := s.Remove(t.Context(), gone); err != nil {
+		t.Fatalf("removing beside another administrator's write: %v", err)
+	}
+	if pins, err := s.Added(t.Context()); err != nil || len(pins) != 1 || pins[added].File == "" {
+		t.Errorf("pinned %v, %v: want only the one added meanwhile", pins, err)
 	}
 }

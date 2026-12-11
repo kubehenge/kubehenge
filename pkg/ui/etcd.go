@@ -72,7 +72,7 @@ func defragRefusal(c *clusterv1.Cluster) string {
 
 // defragEtcd asks the controller to defragment every etcd member at once.
 func (s *Server) defragEtcd(w http.ResponseWriter, r *http.Request, u user) {
-	c, _, ok := s.cluster(w, r, u, privChange)
+	c, ok := s.liveCluster(w, r, u, privChange)
 	if !ok {
 		return
 	}

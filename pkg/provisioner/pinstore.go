@@ -11,6 +11,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/client-go/util/retry"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -196,6 +197,43 @@ func (s *PinStore) Add(ctx context.Context, version string, pin ReleasePin, by s
 	if DefaultReleasePins().pinned(version) {
 		return fmt.Errorf("%s: %w", version, ErrPinEmbedded)
 	}
+	// Another administrator's write, or the ConfigMap's creation, is read again rather than reported.
+	racing := func(err error) bool { return apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err) }
+	return retry.OnError(retry.DefaultRetry, racing, func() error { return s.addOnce(ctx, version, pin, by, at) }) //nolint:wrapcheck // wrapped where it is made
+}
+
+// Remove deletes the pin of version, unless a cluster runs the release.
+func (s *PinStore) Remove(ctx context.Context, version string) error {
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error { return s.removeOnce(ctx, version) }) //nolint:wrapcheck // wrapped where it is made
+}
+
+// RunningCluster names a cluster that runs version, as its topology or any of its machines, or "".
+func (s *PinStore) RunningCluster(ctx context.Context, version string) (string, error) {
+	var clusters clusterv1.ClusterList
+	if err := s.Reader.List(ctx, &clusters); err != nil {
+		return "", fmt.Errorf("listing the clusters: %w", err)
+	}
+	for i := range clusters.Items {
+		c := &clusters.Items[i]
+		versions := []string{c.Spec.Topology.Version}
+		if cp := c.Status.ControlPlane; cp != nil {
+			for _, v := range cp.Versions {
+				versions = append(versions, v.Version)
+			}
+		}
+		if w := c.Status.Workers; w != nil {
+			for _, v := range w.Versions {
+				versions = append(versions, v.Version)
+			}
+		}
+		if slices.Contains(versions, version) {
+			return c.Namespace + "/" + c.Name, nil
+		}
+	}
+	return "", nil
+}
+
+func (s *PinStore) addOnce(ctx context.Context, version string, pin ReleasePin, by string, at time.Time) error { //nolint:gocritic // a pin is a value its callers hold
 	cm := &corev1.ConfigMap{}
 	err := s.Reader.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: ReleasePinsName}, cm)
 	create := apierrors.IsNotFound(err)
@@ -226,8 +264,7 @@ func (s *PinStore) Add(ctx context.Context, version string, pin ReleasePin, by s
 	return nil
 }
 
-// Remove deletes the pin of version, unless a cluster runs the release.
-func (s *PinStore) Remove(ctx context.Context, version string) error {
+func (s *PinStore) removeOnce(ctx context.Context, version string) error {
 	cm := &corev1.ConfigMap{}
 	if err := s.Reader.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: ReleasePinsName}, cm); err != nil {
 		if apierrors.IsNotFound(err) {
@@ -259,32 +296,6 @@ func (s *PinStore) Remove(ctx context.Context, version string) error {
 		return fmt.Errorf("saving ConfigMap %s/%s: %w", s.Namespace, ReleasePinsName, err)
 	}
 	return nil
-}
-
-// RunningCluster names a cluster that runs version, as its topology or any of its machines, or "".
-func (s *PinStore) RunningCluster(ctx context.Context, version string) (string, error) {
-	var clusters clusterv1.ClusterList
-	if err := s.Reader.List(ctx, &clusters); err != nil {
-		return "", fmt.Errorf("listing the clusters: %w", err)
-	}
-	for i := range clusters.Items {
-		c := &clusters.Items[i]
-		versions := []string{c.Spec.Topology.Version}
-		if cp := c.Status.ControlPlane; cp != nil {
-			for _, v := range cp.Versions {
-				versions = append(versions, v.Version)
-			}
-		}
-		if w := c.Status.Workers; w != nil {
-			for _, v := range w.Versions {
-				versions = append(versions, v.Version)
-			}
-		}
-		if slices.Contains(versions, version) {
-			return c.Namespace + "/" + c.Name, nil
-		}
-	}
-	return "", nil
 }
 
 // Digests reads the checksum file and install script of an RKE2 or k3s release as they are now,
