@@ -15,7 +15,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -211,23 +210,16 @@ func (t *TemplateRequests) runOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Taken off first, so that a Job is never started twice for one request. A request whose Job
-	// cannot be created is put back.
+	// The Job first, so that a kill between the two calls leaves the requests to start it again,
+	// which its time-based name makes at most one Job a second. The update fails if a request came
+	// in meanwhile, which then stays for the next run.
 	requests := cm.Data
+	if err = t.Client.Create(ctx, job); err != nil && !apierrors.IsAlreadyExists(err) {
+		return fmt.Errorf("starting Job %s: %w", job.Name, err)
+	}
 	cm.Data = nil
 	if err = t.Client.Update(ctx, cm); err != nil {
 		return fmt.Errorf("taking the template requests: %w", err)
-	}
-	if err = t.Client.Create(ctx, job); err != nil {
-		patch, perr := json.Marshal(map[string]any{"data": requests})
-		if perr == nil {
-			back := &corev1.ConfigMap{Namespace: t.Namespace, Name: TemplateRequestsName}
-			perr = t.Client.Patch(ctx, back, client.RawPatch(types.MergePatchType, patch))
-		}
-		if perr != nil {
-			ctrl.LoggerFrom(ctx).WithName("template-requests").Error(perr, "putting the template requests back")
-		}
-		return fmt.Errorf("starting Job %s: %w", job.Name, err)
 	}
 	ctrl.LoggerFrom(ctx).WithName("template-requests").Info("template build started", "job", job.Name, "requests", slices.Sorted(maps.Keys(requests)))
 	return nil

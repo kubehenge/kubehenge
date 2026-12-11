@@ -486,3 +486,31 @@ func TestTemplateRefreshKeepsAWaitingMachinesOnlyMatch(t *testing.T) {
 		t.Errorf("the waiting machine's selector matches VMs %v, want v1.13.9 (9001) alone", matches)
 	}
 }
+
+type cutUpdate struct{ client.Client }
+
+func (cutUpdate) Update(context.Context, client.Object, ...client.UpdateOption) error {
+	return errors.New("the controller was killed")
+}
+
+// A kill after the Job is made and before the requests are taken off leaves both, so no request
+// is lost.
+func TestTemplateRequestsAreNotLostWhenCutBeforeTheyAreTaken(t *testing.T) {
+	t.Parallel()
+	requests := &corev1.ConfigMap{Namespace: "kubehenge-system", Name: TemplateRequestsName}
+	requests.Data = map[string]string{"rke2-almalinux-10": request(t, "dev@pve")}
+	kube := refreshKube(t, requests, refreshCronJob())
+	r := &TemplateRequests{Client: cutUpdate{kube}, Reader: kube, Namespace: "kubehenge-system", Now: func() time.Time { return day(20) }}
+	ctx := context.Background()
+	if err := r.runOnce(ctx); err == nil {
+		t.Fatal("the cut was not met")
+	}
+	jobs := &batchv1.JobList{}
+	if err := kube.List(ctx, jobs); err != nil || len(jobs.Items) != 1 {
+		t.Fatalf("jobs %v, %v; want the one started", jobs.Items, err)
+	}
+	left := &corev1.ConfigMap{}
+	if err := kube.Get(ctx, client.ObjectKeyFromObject(requests), left); err != nil || len(left.Data) != 1 {
+		t.Fatalf("requests left %v, %v; want the one asked for", left.Data, err)
+	}
+}

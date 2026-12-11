@@ -55,6 +55,8 @@ type bakeHost struct {
 
 	// failing is the type of the task that fails, such as resize or qmtemplate.
 	failing string
+	// pingFails is how many reads of a task's status fail, as when the network drops.
+	pingFails int
 	// agentDown keeps the guest agent from ever answering. keepsRunning ignores a shutdown.
 	agentDown    bool
 	keepsRunning bool
@@ -147,6 +149,9 @@ func (h *bakeHost) answer(r *http.Request) (any, string) {
 		}, ""
 	case path == "/nodes/pve1/qemu" && r.Method == http.MethodPost:
 		return h.create(r), ""
+	case task != nil && h.pingFails > 0:
+		h.pingFails--
+		return nil, "595 no route to host"
 	case task != nil:
 		return h.taskStatus(task[1]), ""
 	case log != nil:

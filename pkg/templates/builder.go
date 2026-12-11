@@ -98,6 +98,7 @@ const (
 	transferTimeout   = 30 * time.Minute // downloading an image, importing it as a disk
 	bakeTimeout       = 45 * time.Minute // installing updates and packages in the guest
 	selectableTimeout = 2 * time.Minute  // a new template showing in the cluster's resources
+	pollGrace         = 5 * time.Minute  // how long a task's status may fail to read before the wait gives up
 )
 
 // selectableSettle is how long the cluster's resource view must show a new template without a
@@ -373,6 +374,9 @@ func (b *Builder) Create(ctx context.Context, t *Template) (_ int, err error) {
 	}
 	vmid, err := b.createFresh(ctx, cluster, node, t, volume, hw, image.URL, recipe)
 	if err != nil {
+		if vmid != 0 && !b.KeepOnFailure {
+			b.discardCut(context.WithoutCancel(ctx), node, vmid, t.Name)
+		}
 		return 0, err
 	}
 	vm, err := node.VirtualMachine(ctx, vmid)
@@ -1063,17 +1067,19 @@ func (b *Builder) createFresh(
 		if err == nil {
 			return vmid, nil
 		}
+		exists, neverStarted := strings.Contains(err.Error(), "already exists"), pve.CreateNeverStarted(err)
 		switch {
+		case !exists && !neverStarted:
+			// The task may have gone on and made the VM, which the caller then removes.
+			return vmid, err
 		case attempt == createAttempts:
 			return 0, err
-		case strings.Contains(err.Error(), "already exists"):
+		case exists:
 			taken[vmid] = true
 			b.logf("VM %d was taken meanwhile; choosing another VM ID", vmid)
-		case pve.CreateNeverStarted(err):
+		default:
 			taken[vmid] = true
 			b.logf("%s Choosing another VM ID.", pve.LockedVMHint(vmid))
-		default:
-			return 0, err
 		}
 	}
 }
@@ -1555,11 +1561,20 @@ func deleteVolume(ctx context.Context, storage *proxmox.Storage, volume string) 
 	return waitTask(ctx, task, err, shortTaskTimeout)
 }
 
+// discardCut removes the VM a cut-off create may have left under vmid, if it is one named name. A
+// create that never made one leaves nothing to read.
+func (b *Builder) discardCut(ctx context.Context, node *proxmox.Node, vmid int, name string) {
+	if vm, err := node.VirtualMachine(ctx, vmid); err == nil && vm.Name == name {
+		b.discard(ctx, node, vm)
+	}
+}
+
 func (b *Builder) discard(ctx context.Context, node *proxmox.Node, vm *proxmox.VirtualMachine) {
 	b.logf("removing VM %d", vm.VMID)
 	defer func() {
 		if storage, err := b.isoStorage(ctx, node); err == nil {
 			b.removeMedium(ctx, node, vm, storage)
+			b.removeSeed(ctx, node, vm, storage)
 		}
 	}()
 	if err := vm.Ping(ctx); err == nil && !vm.IsStopped() {
@@ -1580,6 +1595,18 @@ func (b *Builder) logf(format string, args ...any) {
 	}
 }
 
+// taskOutcome is the result of a task that has ended.
+func taskOutcome(ctx context.Context, task *proxmox.Task) error {
+	if !task.IsFailed {
+		return nil
+	}
+	failed := &pve.TaskError{UPID: string(task.UPID), ExitStatus: task.ExitStatus}
+	if log, logErr := task.Log(ctx, 0, pve.TaskLogRead); logErr == nil {
+		failed.Log = pve.TaskLogEnd(log)
+	}
+	return failed
+}
+
 // waitTask waits for a Proxmox VE task started by a call that returned (task, err), and fails if
 // the task did. go-proxmox's own Wait reports only that the task ended.
 func waitTask(ctx context.Context, task *proxmox.Task, err error, timeout time.Duration) error {
@@ -1591,19 +1618,22 @@ func waitTask(ctx context.Context, task *proxmox.Task, err error, timeout time.D
 	}
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
+	var failingSince time.Time
 	for interval := pve.PollFirst; ; interval = pve.Backoff(interval) {
+		// A task goes on in Proxmox VE while the network or its node is away, so a failed poll is
+		// tried again for a while.
 		if err := task.Ping(ctx); err != nil {
-			return fmt.Errorf("task %s: %w", task.UPID, err)
-		}
-		if task.IsCompleted {
-			if task.IsFailed {
-				failed := &pve.TaskError{UPID: string(task.UPID), ExitStatus: task.ExitStatus}
-				if log, logErr := task.Log(ctx, 0, pve.TaskLogRead); logErr == nil {
-					failed.Log = pve.TaskLogEnd(log)
-				}
-				return failed
+			if failingSince.IsZero() {
+				failingSince = time.Now()
 			}
-			return nil
+			if time.Since(failingSince) >= pollGrace || ctx.Err() != nil {
+				return fmt.Errorf("task %s: %w", task.UPID, err)
+			}
+		} else {
+			failingSince = time.Time{}
+			if task.IsCompleted {
+				return taskOutcome(ctx, task)
+			}
 		}
 		select {
 		case <-ctx.Done():
