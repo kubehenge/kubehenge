@@ -1500,6 +1500,10 @@ func (*demoAccounts) CreateUpgrader(context.Context, *pve.Ticket, *pve.Upgrader)
 	return "", errDemo
 }
 
+func (*demoAccounts) ReplaceUpgraderToken(context.Context, *pve.Ticket, *pve.Upgrader) (string, error) {
+	return "", errDemo
+}
+
 func (*demoAccounts) GrantUpgrader(context.Context, *pve.Ticket, *pve.Upgrader) error { return errDemo }
 
 func (*demoAccounts) RevokeToken(context.Context, string) error { return errDemo }

@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -87,8 +88,11 @@ type fakeAccounts struct {
 	upgrader      *pve.Upgrader
 	revokedTokens []string
 	refuseDelete  bool
-	roles         map[string]bool
-	rebooted      []int
+	// refuseReplace has making the upgrader's new token fail. deletedUpgraderTokens are the upgrader's tokens deleted.
+	refuseReplace         bool
+	deletedUpgraderTokens []string
+	roles                 map[string]bool
+	rebooted              []int
 	// bridgeList, when set, replaces the default bridges.
 	bridgeList []pve.Bridge
 	// viaPool are privileges a user holds on a path only through a pool's members, which Proxmox VE
@@ -123,6 +127,19 @@ func (f *fakeAccounts) CreateUpgrader(_ context.Context, t *pve.Ticket, u *pve.U
 	f.upgrader = u
 	f.users[u.User] = u.User + "!" + u.Token + "=5ec2e7"
 	f.roles = withRoles(f.roles, u)
+	return f.users[u.User], nil
+}
+
+func (f *fakeAccounts) ReplaceUpgraderToken(_ context.Context, t *pve.Ticket, u *pve.Upgrader) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.effective(t.Username, "/").Has("Permissions.Modify", "User.Modify") {
+		return "", pve.ErrForbidden
+	}
+	if f.refuseReplace {
+		return "", errors.New("the new token does not sign in")
+	}
+	f.users[u.User] = u.User + "!" + u.Token + "=7ab1c9"
 	return f.users[u.User], nil
 }
 

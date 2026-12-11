@@ -41,6 +41,15 @@ func (a *Accounts) CreateUpgrader(ctx context.Context, t *Ticket, u *Upgrader) (
 	if err := a.GrantUpgrader(ctx, t, u); err != nil {
 		return "", errors.Join(err, a.DeleteUser(ctx, t, u.User))
 	}
+	token, err := a.mintToken(ctx, t, u)
+	if err != nil {
+		return "", errors.Join(err, a.DeleteUser(ctx, t, u.User))
+	}
+	return token, nil
+}
+
+// mintToken makes the upgrader's token, named u.Token, and returns it as user@realm!name=secret.
+func (a *Accounts) mintToken(ctx context.Context, t *Ticket, u *Upgrader) (string, error) {
 	var token struct {
 		ID    string `json:"full-tokenid"`
 		Value string `json:"value"`
@@ -52,9 +61,24 @@ func (a *Accounts) CreateUpgrader(ctx context.Context, t *Ticket, u *Upgrader) (
 		err = errors.New("proxmox VE returned no token")
 	}
 	if err != nil {
-		return "", errors.Join(fmt.Errorf("creating the API token of %s: %w", u.User, err), a.DeleteUser(ctx, t, u.User))
+		return "", fmt.Errorf("creating the API token of %s: %w", u.User, err)
 	}
 	return token.ID + "=" + token.Value, nil
+}
+
+// ReplaceUpgraderToken makes a token named u.Token for the upgrader's user beside its others, and
+// returns it as user@realm!name=secret once it has signed in. One that does not is deleted again.
+// The caller deletes the token it replaces.
+func (a *Accounts) ReplaceUpgraderToken(ctx context.Context, t *Ticket, u *Upgrader) (string, error) {
+	token, err := a.mintToken(ctx, t, u)
+	if err != nil {
+		return "", err
+	}
+	id, _, _ := strings.Cut(token, "=")
+	if err := a.send(ctx, &Ticket{Username: id, Token: token}, http.MethodGet, "/access/permissions", nil, nil); err != nil {
+		return "", errors.Join(fmt.Errorf("the new API token %s does not sign in: %w", id, err), a.DeleteToken(ctx, t, u.User, u.Token))
+	}
+	return token, nil
 }
 
 // GrantUpgrader gives the upgrader's roles their privileges, puts its user in its group and leaves

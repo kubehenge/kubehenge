@@ -264,6 +264,34 @@ describe("automatic upgrades of the management cluster", () => {
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("PUT /api/appliance/upgrades/management"));
   });
 
+  it("replace their token in one click, and show a refusal", async () => {
+    const on = {
+      possible: true,
+      on: true,
+      by: "root@pam",
+      since: "2026-10-22T09:00:00Z",
+      user: "kubehenge-upgrader@pve",
+    };
+    const replace = "POST /api/appliance/upgrades/management/token";
+    const routes: Record<string, Route> = {
+      "GET /api/appliance/upgrades": upgrades(on, "patch"),
+      [replace]: () => {
+        routes[replace] = { body: on };
+        return { status: 502, body: { error: "the new API token does not sign in" } };
+      },
+    };
+    const calls = fakeServer(routes);
+    const user = userEvent.setup({ delay: null });
+    render(<ApplianceUpgrades />);
+    await user.click(await screen.findByRole("button", { name: "New token" }));
+    await expect(screen.findByText(/does not sign in/u)).resolves.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "New token" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.key === "POST /api/appliance/upgrades/management/token")).toHaveLength(2),
+    );
+    await waitFor(() => expect(screen.queryByText(/does not sign in/u)).not.toBeInTheDocument());
+  });
+
   it("are not offered before there is a management cluster", async () => {
     fakeServer({
       "GET /api/appliance/upgrades": upgrades({ possible: false, on: false, user: "kubehenge-upgrader@pve" }),

@@ -289,6 +289,39 @@ func TestAnApplySwitchesAutomaticUpgradesOn(t *testing.T) {
 	}
 }
 
+// Replacing the token makes a new one beside the old, keeps it and deletes the old only then. A new
+// token that does not sign in leaves the old one kept and in use.
+func TestReplacingTheUpgradeToken(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	applyAs(t, a, h.server)
+	b := h.browser()
+	b.signIn("admin@pve")
+	d := h.browser()
+	d.signIn("dev@pve")
+	expect(t, d.do("POST", "/api/appliance/upgrades/management/token", ""), http.StatusForbidden)
+
+	h.accounts.refuseReplace = true
+	expect(t, b.do("POST", "/api/appliance/upgrades/management/token", ""), http.StatusBadGateway)
+	if got, err := a.UnattendedToken(); err != nil || got != upgraderUser+"!apply=5ec2e7" || len(h.accounts.deletedUpgraderTokens) != 0 {
+		t.Fatalf("after a refused replacement: %q, %v, deleted %v", got, err, h.accounts.deletedUpgraderTokens)
+	}
+
+	h.accounts.refuseReplace = false
+	expect(t, b.do("POST", "/api/appliance/upgrades/management/token", ""), http.StatusOK)
+	if got, err := a.UnattendedToken(); err != nil || got != upgraderUser+"!apply-2=7ab1c9" {
+		t.Fatalf("the kept token = %q, %v", got, err)
+	}
+	if !slices.Equal(h.accounts.deletedUpgraderTokens, []string{"apply"}) {
+		t.Fatalf("deleted %v", h.accounts.deletedUpgraderTokens)
+	}
+	if got := managementView(t, b); !got.On {
+		t.Fatalf("after replacing: %+v", got)
+	}
+}
+
 // A host whose libpve-access-control is too old keeps automatic upgrades off, with the update
 // named and no user made. The next apply after the hosts are updated switches them on, and an
 // explicit off stays off.

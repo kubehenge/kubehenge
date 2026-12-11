@@ -120,11 +120,15 @@ export function AutomaticManagement({
   if (!m.possible && !m.on) {
     return null;
   }
-  const change = async (on: boolean): Promise<void> => {
+  const change = async (on: boolean | "token"): Promise<void> => {
     setBusy(true);
     setError(undefined);
     try {
-      await (on ? api.automaticManagement(passphrase) : api.stopAutomaticManagement());
+      if (on === "token") {
+        await api.replaceUpgradeToken();
+      } else {
+        await (on ? api.automaticManagement(passphrase) : api.stopAutomaticManagement());
+      }
       setAsking(false);
       setPassphrase("");
     } catch (err) {
@@ -206,6 +210,17 @@ export function AutomaticManagement({
           }}
         >
           Renew
+        </button>
+      )}
+      {m.on && m.keyLost !== true && !asking && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            void change("token");
+          }}
+        >
+          New token
         </button>
       )}
     </>

@@ -406,6 +406,17 @@ func (a *Appliance) MarkUnattendedNarrow() error {
 	return a.KeepUnattended(*u)
 }
 
+// ReplaceUnattendedToken keeps what automatic upgrades keep again with token, the passphrase and who
+// chose them as they were.
+func (a *Appliance) ReplaceUnattendedToken(token string) error {
+	u, err := a.unattended()
+	if err != nil {
+		return err
+	}
+	u.Token = token
+	return a.KeepUnattended(*u)
+}
+
 // ForgetUnattendedPassphrase keeps what automatic upgrades keep again without the passphrase, the
 // first step of switching them off. Nothing kept, or nothing that still opens, stays as it is.
 func (a *Appliance) ForgetUnattendedPassphrase() error {

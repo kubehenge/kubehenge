@@ -161,6 +161,8 @@ The user holds four roles of its own, never Administrator:
 
 It cannot change users, roles or ACLs. A release that does stops before applying and says so. **Upgrade…** runs it with your session.
 
+**New token** on the page, or `kubehenge appliance management-upgrades --new-token`, replaces the token while automatic upgrades stay on. It makes a new token, checks that it signs in, keeps it, and only then deletes the old one. A new token that fails leaves the old one in use. Needs the same setup privileges.
+
 #### Where they are kept
 
 Both are kept sealed (AES-256-GCM) in a file in the appliance's state directory that only the interface's own user and root can read. The key that opens them is kept on a volume of its own (`/var/lib/kubehenge-keys`), which Proxmox VE's backups of the container leave out (`backup=0`).

@@ -229,6 +229,23 @@ func TestUnattendedWithoutItsKey(t *testing.T) {
 	}
 }
 
+func TestReplaceUnattendedToken(t *testing.T) {
+	t.Parallel()
+	a, _ := newAppliance(t)
+	if err := a.ReplaceUnattendedToken("u@pve!apply-2=new"); err == nil {
+		t.Fatal("replaced a token that was never kept")
+	}
+	if err := a.KeepUnattended(Unattended{Passphrase: "correct horse battery staple", Token: upgraderAPI}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ReplaceUnattendedToken("u@pve!apply-2=new"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := a.UnattendedToken(); err != nil || got != "u@pve!apply-2=new" {
+		t.Fatalf("token = %q, %v", got, err)
+	}
+}
+
 func TestUnattendedApply(t *testing.T) {
 	t.Parallel()
 	a, ready := newAppliance(t)

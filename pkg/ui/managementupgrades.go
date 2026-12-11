@@ -31,6 +31,8 @@ const (
 type Upgraders interface {
 	CheckAccessControl(ctx context.Context, t *pve.Ticket) error
 	CreateUpgrader(ctx context.Context, t *pve.Ticket, u *pve.Upgrader) (string, error)
+	ReplaceUpgraderToken(ctx context.Context, t *pve.Ticket, u *pve.Upgrader) (string, error)
+	DeleteToken(ctx context.Context, t *pve.Ticket, userid, name string) error
 	GrantUpgrader(ctx context.Context, t *pve.Ticket, u *pve.Upgrader) error
 	RevokeToken(ctx context.Context, token string) error
 	DeleteUser(ctx context.Context, t *pve.Ticket, userid string) error
@@ -274,6 +276,58 @@ func (s *Server) keepUnattended(w http.ResponseWriter, r *http.Request, u user) 
 	}
 	s.Log.InfoContext(r.Context(), "automatic upgrades of the management cluster switched on", "user", u.ticket.Username, "proxmoxUser", upgraderUser)
 	up.wake()
+	writeJSON(w, http.StatusOK, s.managementAutomatic())
+}
+
+// replaceUnattendedToken replaces the token automatic upgrades act with, without switching them
+// off: the new token is made beside the old one and checked, then kept, and only then is the old one
+// deleted. A failure before the keeping leaves the old token in use.
+func (s *Server) replaceUnattendedToken(w http.ResponseWriter, r *http.Request, u user) {
+	a, up := s.Appliance, s.Upgrades
+	if a == nil || up == nil {
+		writeError(w, http.StatusNotFound, "Automatic upgrades run only on the appliance, and this is not running on one.")
+		return
+	}
+	if !s.require(w, r, u, "/", setupPrivileges...) {
+		return
+	}
+	saved, kept := a.SavedSettings(), a.UnattendedOn()
+	if saved == nil || kept == nil || kept.KeyLost || a.UnattendedChoice().Off {
+		writeError(w, http.StatusConflict, "automatic upgrades are not on, or lost their key. Switch them on first")
+		return
+	}
+	old, err := a.UnattendedToken()
+	if err != nil {
+		s.Log.ErrorContext(r.Context(), "opening the automatic upgrades' token", "error", err)
+		writeError(w, http.StatusInternalServerError, "the automatic upgrades' token could not be opened")
+		return
+	}
+	id, _, _ := strings.Cut(old, "=")
+	user, oldName, _ := strings.Cut(id, "!")
+	spec := upgraderOf(saved)
+	spec.Token = upgraderTokenName
+	if oldName == spec.Token {
+		spec.Token += "-2"
+	}
+	token, err := s.Accounts.ReplaceUpgraderToken(r.Context(), u.ticket, spec)
+	if err != nil {
+		s.proxmoxChangeError(w, r, err)
+		return
+	}
+	if err := a.ReplaceUnattendedToken(token); err != nil {
+		s.Log.ErrorContext(r.Context(), "keeping the automatic upgrades' new token", "error", err)
+		if delErr := s.Accounts.DeleteToken(r.Context(), u.ticket, user, spec.Token); delErr != nil {
+			s.Log.ErrorContext(r.Context(), "deleting the automatic upgrades' unused token", "error", delErr)
+		}
+		writeError(w, http.StatusInternalServerError, "the new token could not be kept. The old one is still in use")
+		return
+	}
+	s.Log.InfoContext(r.Context(), "automatic upgrades of the management cluster have a new token", "user", u.ticket.Username, "proxmoxUser", upgraderUser)
+	if err := s.Accounts.DeleteToken(r.Context(), u.ticket, user, oldName); err != nil {
+		s.Log.ErrorContext(r.Context(), "deleting the automatic upgrades' old token", "error", err)
+		writeError(w, http.StatusBadGateway, "automatic upgrades use the new token. The old token "+oldName+" of "+user+" is left. Delete it in Proxmox VE: "+err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, s.managementAutomatic())
 }
 

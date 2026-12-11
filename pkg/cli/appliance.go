@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -710,41 +711,50 @@ again. The passphrase required so far comes from --passphrase-file or KUBEHENGE_
 
 func (o *applianceOptions) managementUpgradesCommand() *cobra.Command {
 	var passphraseFile string
-	var on, off bool
+	var on, off, newToken bool
 	cmd := &cobra.Command{
 		Use:   "management-upgrades",
-		Short: "Switch automatic upgrades of the management cluster on or off",
+		Short: "Switch automatic upgrades of the management cluster on or off, or give them a new token",
 		Long: `Switch automatic upgrades of the management cluster on or off. They are on from the first apply
 until switched off. --on also renews them after a restore lost their key. Where the state requires a passphrase, --on asks for it, from --passphrase-file or
-KUBEHENGE_PASSPHRASE.`,
+KUBEHENGE_PASSPHRASE.
+
+--new-token replaces the Proxmox VE API token they act with, while they stay on. The new token is made
+and checked first, and the old one is deleted only once the new one is kept.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if on == off {
-				return errors.New("give --on or --off")
+			if len(slices.DeleteFunc([]bool{on, off, newToken}, func(chosen bool) bool { return !chosen })) != 1 {
+				return errors.New("give --on, --off or --new-token")
 			}
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
-				if off {
-					if _, err := s.call(ctx, http.MethodDelete, "/api/appliance/upgrades/management", nil, nil); err != nil {
-						return err
-					}
-					return say(cmd, "Off. The appliance keeps nothing to apply the management cluster with")
+				const path = "/api/appliance/upgrades/management"
+				switch {
+				case newToken:
+					return callThenSay(ctx, cmd, s, http.MethodPost, path+"/token", nil, "New token. The old one is deleted")
+				case off:
+					return callThenSay(ctx, cmd, s, http.MethodDelete, path, nil, "Off. The appliance keeps nothing to apply the management cluster with")
 				}
 				passphrase, err := secretFrom(passphraseFile, "KUBEHENGE_PASSPHRASE")
 				if err != nil {
 					return err
 				}
-				if _, err := s.call(ctx, http.MethodPut, "/api/appliance/upgrades/management", map[string]string{passphraseField: passphrase}, nil); err != nil {
-					return err
-				}
-				return say(cmd, "On. The management cluster follows each Kubehenge upgrade in the upgrade hour")
+				return callThenSay(ctx, cmd, s, http.MethodPut, path, map[string]string{passphraseField: passphrase}, "On. The management cluster follows each Kubehenge upgrade in the upgrade hour")
 			})
 		},
 	}
 	f := cmd.Flags()
 	f.BoolVar(&on, "on", false, "switch them on")
 	f.BoolVar(&off, "off", false, "switch them off")
+	f.BoolVar(&newToken, "new-token", false, "replace their API token")
 	f.StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
 	return cmd
+}
+
+func callThenSay(ctx context.Context, cmd *cobra.Command, s *applianceSession, method, path string, body any, done string) error {
+	if _, err := s.call(ctx, method, path, body, nil); err != nil {
+		return err
+	}
+	return say(cmd, done)
 }
 
 // untilJobEnds follows the appliance's run until it ends, for at most timeout. It prints its log as

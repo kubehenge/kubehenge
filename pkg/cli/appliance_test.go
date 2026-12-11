@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -44,6 +45,8 @@ type fakeInterface struct {
 	bodies map[string]map[string]any
 	// cancelled is set once a run was cancelled, after which none runs.
 	cancelled bool
+	// tokenRefused has replacing the upgrade token fail.
+	tokenRefused atomic.Bool
 	// sessions are the signed-in sessions by cookie, each sign-in's its own. ended are the ones
 	// signed out, in order.
 	sessions map[string]bool
@@ -196,6 +199,13 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 		answer(w, http.StatusOK, `{}`)
 	}))
 	mux.HandleFunc("PUT /api/appliance/upgrades/management", f.admin(func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, http.StatusOK, `{"on":true}`)
+	}))
+	mux.HandleFunc("POST /api/appliance/upgrades/management/token", f.admin(func(w http.ResponseWriter, _ *http.Request) {
+		if f.tokenRefused.Load() {
+			answer(w, http.StatusBadGateway, `{"error":"the new API token does not sign in"}`)
+			return
+		}
 		answer(w, http.StatusOK, `{"on":true}`)
 	}))
 	mux.HandleFunc("DELETE /api/appliance/upgrades/management", f.admin(func(w http.ResponseWriter, _ *http.Request) {
@@ -655,7 +665,7 @@ func TestApplianceStatePassphrase(t *testing.T) {
 func TestApplianceManagementUpgrades(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
-	if _, err := f.run(f.args("admin@pve", "management-upgrades")...); err == nil || err.Error() != "give --on or --off" {
+	if _, err := f.run(f.args("admin@pve", "management-upgrades")...); err == nil || err.Error() != "give --on, --off or --new-token" {
 		t.Errorf("neither: %v", err)
 	}
 	out, err := f.run(f.args("admin@pve", "management-upgrades", "--on")...)
@@ -668,6 +678,16 @@ func TestApplianceManagementUpgrades(t *testing.T) {
 	}
 	if out, err = f.run(f.args("admin@pve", "management-upgrades", "--off")...); err != nil || !strings.HasPrefix(out, "Off.") {
 		t.Errorf("off: %v\n%q", err, out)
+	}
+	if out, err = f.run(f.args("admin@pve", "management-upgrades", "--new-token")...); err != nil || !strings.HasPrefix(out, "New token.") {
+		t.Errorf("new token: %v\n%q", err, out)
+	}
+	if _, err = f.run(f.args("admin@pve", "management-upgrades", "--new-token", "--on")...); err == nil {
+		t.Error("a new token with --on")
+	}
+	f.tokenRefused.Store(true)
+	if _, err = f.run(f.args("admin@pve", "management-upgrades", "--new-token")...); err == nil || !strings.Contains(err.Error(), "does not sign in") {
+		t.Errorf("a refused new token: %v", err)
 	}
 }
 

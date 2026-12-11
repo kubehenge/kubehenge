@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,6 +25,8 @@ type fakeUsersAPI struct {
 	acl       []map[string]any
 	changes   []string
 	failToken bool
+	// failSignIn has a token's calls refused.
+	failSignIn bool
 }
 
 func (f *fakeUsersAPI) accounts(t *testing.T) *Accounts {
@@ -96,8 +99,10 @@ func (f *fakeUsersAPI) accounts(t *testing.T) *Accounts {
 // itself, the roles with one of the upgrader's there from before, the ACL, role and group changes.
 func (f *fakeUsersAPI) listOrAccept(method, path string, token bool) (any, bool) {
 	switch {
-	case method == http.MethodDelete && token && strings.Contains(path, "/token/"):
+	case method == http.MethodDelete && strings.Contains(path, "/token/"):
 		return nil, true
+	case method == http.MethodGet && path == "/access/permissions" && token && !f.failSignIn:
+		return map[string]any{}, true
 	case method == http.MethodGet && path == "/access/roles":
 		return []map[string]any{{"roleid": "KubehengeUpgrader"}, {"roleid": "Administrator"}}, true
 	case method == http.MethodGet && path == "/access/acl":
@@ -258,6 +263,33 @@ func TestCreateOwnToken(t *testing.T) {
 	}
 	if _, err := a.CreateOwnToken(t.Context(), "web@pve", "wrong", "cluster", "c"); !errors.Is(err, ErrAuthentication) || errors.Is(err, ErrNodesDisagree) {
 		t.Errorf("a refused sign-in: %v", err)
+	}
+}
+
+// A replacement token is made beside the others and checked by signing in with it. One that does not
+// sign in is deleted again.
+func TestReplaceUpgraderToken(t *testing.T) {
+	t.Parallel()
+	f := &fakeUsersAPI{users: map[string]bool{"upgrader@pve": true}}
+	a := f.accounts(t)
+	spec := *testUpgrader
+	spec.Token = "apply-2"
+	got, err := a.ReplaceUpgraderToken(t.Context(), alice, &spec)
+	if err != nil || got != "upgrader@pve!apply-2=5ec2e7" {
+		t.Fatalf("token = %q, %v", got, err)
+	}
+	want := []string{"POST /access/users/upgrader@pve/token/apply-2 comment=for+upgrades&privsep=0", "GET /access/permissions"}
+	if !slices.Equal(f.changes, want) {
+		t.Fatalf("calls = %q", f.changes)
+	}
+
+	f = &fakeUsersAPI{users: map[string]bool{"upgrader@pve": true}, failSignIn: true}
+	a = f.accounts(t)
+	if _, err := a.ReplaceUpgraderToken(t.Context(), alice, &spec); err == nil {
+		t.Fatal("a token that does not sign in was returned")
+	}
+	if last := f.changes[len(f.changes)-1]; last != "DELETE /access/users/upgrader@pve/token/apply-2" {
+		t.Fatalf("calls = %q", f.changes)
 	}
 }
 

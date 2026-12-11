@@ -607,6 +607,8 @@ export interface Api {
   automaticManagement: (passphrase: string) => Promise<ManagementAutomatic>;
   /** Deletes what automaticManagement kept, and its Proxmox VE user. */
   stopAutomaticManagement: () => Promise<ManagementAutomatic>;
+  /** Replaces the API token automatic upgrades act with, deleting the old one once the new one works. */
+  replaceUpgradeToken: () => Promise<ManagementAutomatic>;
 
   storages: () => Promise<Storage[]>;
   nodes: () => Promise<PveNode[]>;
@@ -829,6 +831,7 @@ export const api: Api = {
   upgradeSettings: (settings) => request("PUT", "/api/appliance/upgrades/settings", settings),
   automaticManagement: (passphrase) => request("PUT", "/api/appliance/upgrades/management", { passphrase }),
   stopAutomaticManagement: () => request("DELETE", "/api/appliance/upgrades/management"),
+  replaceUpgradeToken: () => request("POST", "/api/appliance/upgrades/management/token"),
 
   storages: () => request("GET", "/api/proxmox/storages"),
   nodes: () => request("GET", "/api/proxmox/nodes"),

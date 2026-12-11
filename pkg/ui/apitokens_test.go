@@ -37,6 +37,10 @@ func (f *fakeAccounts) CreateToken(_ context.Context, t *pve.Ticket, userid, nam
 func (f *fakeAccounts) DeleteToken(_ context.Context, t *pve.Ticket, userid, name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if userid == upgraderUser {
+		f.deletedUpgraderTokens = append(f.deletedUpgraderTokens, name)
+		return nil
+	}
 	if t.Token != "" || t.Username != userid {
 		return pve.ErrForbidden
 	}
