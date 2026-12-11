@@ -30,7 +30,7 @@ func TestAutomaticManagementUpgradeWaitsForBusyClusters(t *testing.T) {
 		t.Fatal(err)
 	}
 	manual := a.Current().Started
-	upgradeHour(t, up, 4)
+	upgradeHour(t, up)
 	h.clock = time.Date(2026, 10, 14, 4, 0, 0, 0, time.UTC)
 	upgraded(t, a)
 	keepBusy(t, h, "web")

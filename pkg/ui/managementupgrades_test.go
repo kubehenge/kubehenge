@@ -460,7 +460,7 @@ func TestTheUpgraderMadeBeforeIsNarrowed(t *testing.T) {
 	if err := a.KeepUnattended(appliance.Unattended{Token: token, By: "admin@pve"}); err != nil {
 		t.Fatal(err)
 	}
-	upgradeHour(t, up, 4)
+	upgradeHour(t, up)
 	h.clock = time.Date(2026, 10, 14, 4, 0, 0, 0, time.UTC)
 	upgraded(t, a)
 	h.server.applyDueManagement()
@@ -484,10 +484,10 @@ func TestTheUpgraderMadeBeforeIsNarrowed(t *testing.T) {
 	}
 }
 
-// upgradeHour sets the appliance's upgrade hour, in UTC, with its own automatic upgrades off.
-func upgradeHour(t *testing.T, up *Upgrades, hour int) {
+// upgradeHour sets the appliance's upgrade hour to 04:00 UTC, with its own automatic upgrades off.
+func upgradeHour(t *testing.T, up *Upgrades) {
 	t.Helper()
-	if err := os.WriteFile(up.SettingsPath, fmt.Appendf(nil, `{"policy":"off","hour":%d,"timeZone":"UTC"}`, hour), 0o600); err != nil {
+	if err := os.WriteFile(up.SettingsPath, []byte(`{"policy":"off","hour":4,"timeZone":"UTC"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -498,7 +498,7 @@ func TestAutomaticManagementUpgrade(t *testing.T) {
 	up := withUpgrades(t, h)
 	a := withManagementCluster(t, h)
 	manual := a.Current().Started
-	upgradeHour(t, up, 4)
+	upgradeHour(t, up)
 	h.clock = time.Date(2026, 10, 14, 4, 0, 0, 0, time.UTC)
 
 	// Behind, in its hour, but not switched on.
@@ -558,7 +558,7 @@ func TestFailedAutomaticManagementUpgradeWaitsADay(t *testing.T) {
 	h := newHarness(t)
 	up := withUpgrades(t, h)
 	a := withManagementCluster(t, h)
-	upgradeHour(t, up, 4)
+	upgradeHour(t, up)
 	upgraded(t, a)
 	// The state no longer opens with what was kept, as after the passphrase was changed.
 	requireStatePassphrase(t, a)

@@ -80,8 +80,9 @@ func busy(h *harness, n int, between func(*clusterv1.Cluster)) *busyCluster {
 	return b
 }
 
-func workerOf(cluster, pool, name string) *clusterv1.Machine {
-	m := clusterMachine(cluster, name)
+// workerOf is a worker machine of the cluster "one".
+func workerOf(pool, name string) *clusterv1.Machine {
+	m := clusterMachine("one", name)
 	delete(m.Labels, clusterv1.MachineControlPlaneLabel)
 	m.Labels[clusterv1.ClusterTopologyMachineDeploymentNameLabel] = pool
 	return m
@@ -109,7 +110,7 @@ func isMarkedToGo(t *testing.T, h *harness, m *clusterv1.Machine) bool {
 
 func TestDeletingAWorkerSurvivesControllersUpdatingTheCluster(t *testing.T) {
 	t.Parallel()
-	worker := workerOf("one", "md-0", "one-md-0-a")
+	worker := workerOf("md-0", "one-md-0-a")
 	h := newHarness(t, cluster("default", "one"), worker)
 	updates := busy(h, 2, nil)
 	b := h.browser()
@@ -128,7 +129,7 @@ func TestDeletingAWorkerSurvivesControllersUpdatingTheCluster(t *testing.T) {
 
 func TestDeletingAWorkerThatConflictsEveryTimeUnmarksIt(t *testing.T) {
 	t.Parallel()
-	worker := workerOf("one", "md-0", "one-md-0-a")
+	worker := workerOf("md-0", "one-md-0-a")
 	h := newHarness(t, cluster("default", "one"), worker)
 	updates := busy(h, 1000, nil)
 	b := h.browser()
@@ -151,7 +152,7 @@ func TestDeletingAWorkerThatConflictsEveryTimeUnmarksIt(t *testing.T) {
 
 func TestDeletingAWorkerChecksThePoolAgainOnEachAttempt(t *testing.T) {
 	t.Parallel()
-	worker := workerOf("one", "md-0", "one-md-0-a")
+	worker := workerOf("md-0", "one-md-0-a")
 	h := newHarness(t, cluster("default", "one"), worker)
 	busy(h, 1, func(c *clusterv1.Cluster) {
 		c.Spec.Topology.Workers.MachineDeployments[0].Metadata.Annotations = map[string]string{

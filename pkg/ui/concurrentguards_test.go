@@ -27,7 +27,7 @@ func poolSize(t *testing.T, h *harness) int32 {
 
 func TestDeletingAWorkerAgainIsRefusedAndShrinksThePoolOnce(t *testing.T) {
 	t.Parallel()
-	worker := workerOf("one", "md-0", "one-md-0-a")
+	worker := workerOf("md-0", "one-md-0-a")
 	h := newHarness(t, cluster("default", "one"), worker)
 	b := h.browser()
 	b.signIn("dev@pve")
@@ -45,7 +45,7 @@ func TestDeletingAWorkerAgainIsRefusedAndShrinksThePoolOnce(t *testing.T) {
 // After a restart between the mark and the shrink, the machine is marked and the pool is not.
 func TestDeletingAMarkedWorkerIsRefusedWhateverTheStateOfItsPool(t *testing.T) {
 	t.Parallel()
-	worker := workerOf("one", "md-0", "one-md-0-a")
+	worker := workerOf("md-0", "one-md-0-a")
 	worker.Annotations = map[string]string{clusterv1.DeleteMachineAnnotation: ""}
 	h := newHarness(t, cluster("default", "one"), worker)
 	b := h.browser()
@@ -61,7 +61,7 @@ func TestDeletingAMarkedWorkerIsRefusedWhateverTheStateOfItsPool(t *testing.T) {
 
 func TestOfTwoRequestsDeletingAWorkerOnlyTheOneThatMarkedItShrinksThePool(t *testing.T) {
 	t.Parallel()
-	worker := workerOf("one", "md-0", "one-md-0-a")
+	worker := workerOf("md-0", "one-md-0-a")
 	h := newHarness(t, cluster("default", "one"), worker)
 	kube, ok := h.kube.(client.WithWatch)
 	if !ok {
@@ -102,7 +102,7 @@ func TestAClusterBeingDeletedRefusesWhatChangesIt(t *testing.T) {
 	one.Finalizers = []string{clusterv1.ClusterFinalizer}
 	now := metav1.Now()
 	one.DeletionTimestamp = &now
-	h := newHarness(t, append(objects, workerOf("one", "md-0", "one-md-0-a"))...)
+	h := newHarness(t, append(objects, workerOf("md-0", "one-md-0-a"))...)
 	newVelero(t, h)
 	b := h.browser()
 	b.signIn("admin@pve")
