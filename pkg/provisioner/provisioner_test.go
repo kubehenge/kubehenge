@@ -107,9 +107,8 @@ func TestNamesForLongClusterStaysWithinProxmoxLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	user, _, _ := strings.Cut(n.User, "@")
-	if len(user) > maxUserName {
-		t.Errorf("user %q is longer than %d", user, maxUserName)
+	if len(n.User) > maxUserID {
+		t.Errorf("user %q is longer than %d", n.User, maxUserID)
 	}
 	if len(n.VolumeOwner) > maxVMName {
 		t.Errorf("volume owner %q is longer than %d", n.VolumeOwner, maxVMName)
@@ -476,7 +475,7 @@ func TestControllersHoldPatientLeases(t *testing.T) {
 			t.Errorf("the CSI %s lost the chart's own file system: %v", sidecar, args)
 		}
 	}
-	_, provider, _ := proxyValues(t, proxies, "web-load-balancer-addresses")
+	_, provider, _ := proxyValues(t, proxies, "web-load-balancer-ips")
 	if args := lookup[map[string]any](t, provider, "extraArgs"); args["leader-elect-renew-deadline"] != "40s" ||
 		args["leader-elect-lease-duration"] != "60s" || args["leader-elect-retry-period"] != "10s" {
 		t.Errorf("kube-vip's cloud provider's leases: %v", args)

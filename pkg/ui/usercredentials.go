@@ -203,7 +203,8 @@ func credentialValues(purpose provisioner.CredentialPurpose, values map[string]s
 	}
 	data := make(map[string][]byte, len(keys))
 	for _, k := range keys {
-		v := values[k]
+		// A pasted value often carries a trailing newline or space that the provider would refuse.
+		v := strings.TrimSpace(values[k])
 		switch {
 		case v == "" && slices.Contains(purpose.Optional, k):
 			continue

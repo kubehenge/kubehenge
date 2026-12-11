@@ -280,7 +280,7 @@ func TestReconcileAppliesTheRestWhileRancherIsBeingRemoved(t *testing.T) {
 		t.Errorf("Rancher's proxy is gone while its clusters are still registered: %v", err)
 	}
 	creds := &corev1.Secret{}
-	if err := kube.Get(context.Background(), client.ObjectKey{Namespace: "team-a", Name: "web-proxmox-token"}, creds); err != nil || !isReady(creds) {
+	if err := kube.Get(context.Background(), client.ObjectKey{Namespace: "team-a", Name: "web.proxmox-token"}, creds); err != nil || !isReady(creds) {
 		t.Errorf("the cluster was not marked ready while Rancher's removal waited: %v", err)
 	}
 	hcp := &unstructured.Unstructured{}
@@ -317,7 +317,7 @@ func TestReconcileProvisionsAndMarksReadyLast(t *testing.T) {
 		t.Errorf("finalizers %v", got.Finalizers)
 	}
 	creds := &corev1.Secret{}
-	if err := kube.Get(context.Background(), client.ObjectKey{Namespace: "team-a", Name: "web-proxmox-token"}, creds); err != nil {
+	if err := kube.Get(context.Background(), client.ObjectKey{Namespace: "team-a", Name: "web.proxmox-token"}, creds); err != nil {
 		t.Fatal(err)
 	}
 	if !isReady(creds) || string(creds.Data["tokenSecret"]) != "s3cret" || string(creds.Data["volumeOwner"]) != "4242" {
@@ -354,7 +354,7 @@ func TestReconcileNeverCreatesASecondVolumeOwner(t *testing.T) {
 		t.Fatal("no error from a failed creation")
 	}
 	creds := &corev1.Secret{}
-	if err := kube.Get(context.Background(), client.ObjectKey{Namespace: "team-a", Name: "web-proxmox-token"}, creds); err != nil {
+	if err := kube.Get(context.Background(), client.ObjectKey{Namespace: "team-a", Name: "web.proxmox-token"}, creds); err != nil {
 		t.Fatal(err)
 	}
 	if isReady(creds) || string(creds.Data["volumeOwner"]) != "4242" {

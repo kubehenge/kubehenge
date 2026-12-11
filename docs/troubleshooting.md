@@ -126,7 +126,7 @@ The Cluster's conditions, also on the cluster's page, say what holds it up. Kube
 - **The Cluster's events** (`kubectl -n clusters describe cluster prod`) record what the controller did, held back or could not do, and why. The cluster's **Health** view lists the warnings among them.
 - **Machines and ProxmoxMachines** say, per node, whether the VM was cloned, started and joined.
 - **HelmChartProxies and HelmReleaseProxies** are the add-ons: the cloud controller manager, the CSI plugin, a CNI that Kubehenge installs, Headlamp and Rancher.
-- **The Secret `<name>-proxmox-token`** holds the Proxmox VE token and volume owner VM the controller made for the cluster. Its `ready` key turns `true` once everything it made for the cluster exists.
+- **The Secret `<name>.proxmox-token`** holds the Proxmox VE token and volume owner VM the controller made for the cluster. Its `ready` key turns `true` once everything it made for the cluster exists.
 
 ### Inside a cluster
 
@@ -417,7 +417,7 @@ Nodes keep the taint `node.cloudprovider.kubernetes.io/uninitialized`. Pods stay
 - The cluster's nodes must reach the Proxmox VE API at the address the management cluster uses.
   - In the appliance, this is the installing node's address on the appliance's bridge, port 8006. With Terraform/OpenTofu, it is `proxmox_endpoint`.
 - Look at the cloud controller manager's pods and logs in `kube-system`, on the control-plane nodes.
-- Check that the cluster's pool, user and token exist on Proxmox VE (`<name>-proxmox-token` reads `ready`). Check that its VMs are in its pool.
+- Check that the cluster's pool, user and token exist on Proxmox VE (`<name>.proxmox-token` reads `ready`). Check that its VMs are in its pool.
 
 Persistent volumes that stay pending point the same way. The CSI plugin's controller uses the same address and token.
 

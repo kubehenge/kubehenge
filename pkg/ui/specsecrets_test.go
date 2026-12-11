@@ -38,7 +38,7 @@ var typedSecrets = map[string]string{ //nolint:gosec // fixed test values
 var (
 	controllerSecrets = map[string]string{
 		"web-gitops": "deploy-key-value", "web-backup-keys": "backup-keys-value",
-		"web-encryption": "etcd-encryption-key-value", "web-ingress-ca": "ingress-ca-key-value",
+		"web-encryption": "etcd-encryption-key-value", "web.ingress-ca": "ingress-ca-key-value",
 	}
 	regenerated = map[string]string{ //nolint:gosec // fixed test values
 		"web-kubeconfig": "kubeconfig-value", "web-credentials": "pve-token-value",
@@ -316,7 +316,7 @@ func TestSpecSecretsAreSealedStoredAndRestoredWithTheCluster(t *testing.T) {
 	want := map[string]string{
 		"web.backup": "backup-secret-value", "web.gitops": "gitops-token-value", "web.oidc-client": "oidc-secret-value",
 		"web-gitops": "deploy-key-value", "web-backup-keys": "backup-keys-value",
-		"web-encryption": "etcd-encryption-key-value", "web-ingress-ca": "ingress-ca-key-value",
+		"web-encryption": "etcd-encryption-key-value", "web.ingress-ca": "ingress-ca-key-value",
 	}
 	checkRestored(t, h, want)
 

@@ -178,6 +178,11 @@ func TestCredentialValues(t *testing.T) {
 	if secret, ok := storedSecret(t, h, "one.gitops"); !ok || string(secret.Data["password"]) != "ghp-token" {
 		t.Fatalf("one.gitops: %v", secret)
 	}
+	expect(t, b.do("PUT", "/api/clusters/default/one/credentials/gitops", `{"values":{"username":" git ","password":"ghp-token\n"}}`), http.StatusOK)
+	if secret, _ := storedSecret(t, h, "one.gitops"); string(secret.Data["username"]) != "git" || string(secret.Data["password"]) != "ghp-token" {
+		t.Errorf("a pasted value kept its white space: %q", secret.Data)
+	}
+	expect(t, b.do("PUT", "/api/clusters/default/one/credentials/gitops", `{"values":{"username":"git","password":" \n"}}`), http.StatusUnprocessableEntity)
 }
 
 // Without Sys.Modify on its pool, a user sees whether a cluster's credential is set, and no more.

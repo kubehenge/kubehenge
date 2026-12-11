@@ -717,7 +717,7 @@ case ${distribution} in
 esac
 
 step "the cluster's own Proxmox VE pool, user and volume owner"
-creds=$(kubectl -n "${ns}" get secret "${name}-proxmox-token" -o json | jq -c '.data | map_values(@base64d)')
+creds=$(kubectl -n "${ns}" get secret "${name}.proxmox-token" -o json | jq -c '.data | map_values(@base64d)')
 owner=$(printf '%s' "${creds}" | jq -r .volumeOwner)
 user=$(printf '%s' "${creds}" | jq -r '.tokenID | split("!")[0]')
 pool=$(pve_get pools | jq -r --arg n "${ns}.${name}" '.data[] | select(.poolid | endswith("/" + $n)) | .poolid')
@@ -3255,7 +3255,7 @@ sys.exit(1 if "x-amz-server-side-encryption-customer-key" in params or os.enviro
     if on certManager; then
         step "certificates switched on, from the cluster's own CA"
         set_variable certificates '{"enabled":true,"issuer":"ca","domain":"e2e.test"}'
-        ingress_ca=${name}-ingress-ca
+        ingress_ca=${name}.ingress-ca
         until_true 300 "the cluster's CA beside it" sh -c "kubectl -n ${ns} get secret ${ingress_ca} >/dev/null 2>&1"
         ca_domain=$(kubectl -n "${ns}" get secret "${ingress_ca}" -o jsonpath='{.metadata.annotations.kubehenge\.dev/ingress-ca-domain}')
         [ "${ca_domain}" = e2e.test ] || fail "the cluster's CA records the domain '${ca_domain}', not e2e.test"

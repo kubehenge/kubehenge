@@ -408,6 +408,12 @@ variable "workload_pool" {
     condition     = can(regex("^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$", var.workload_pool))
     error_message = "The workload pool is a Proxmox VE pool name, nested at most one level (parent/child)."
   }
+
+  validation {
+    # The clusters' Proxmox VE user IDs, <pool>.<16 characters>@pve, are limited to 64.
+    condition     = length(var.workload_pool) <= 43
+    error_message = "The workload pool is at most 43 characters, so that the clusters' Proxmox VE user IDs fit in 64."
+  }
 }
 
 variable "template_pool" {

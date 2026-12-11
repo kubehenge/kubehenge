@@ -98,7 +98,7 @@ func loadBalancerProxy(cluster *clusterv1.Cluster) string {
 
 // kubeVipProviderProxy names the proxy of kube-vip's cloud provider, which hands out its addresses.
 func kubeVipProviderProxy(cluster *clusterv1.Cluster) string {
-	return cluster.Name + "-load-balancer-addresses"
+	return cluster.Name + "-load-balancer-ips"
 }
 
 // loadBalancerCharts are the charts of the cluster's load balancer: MetalLB, or kube-vip announcing
@@ -117,7 +117,7 @@ func loadBalancerCharts(charts *Charts, lb LoadBalancer) ([]chartProxy, error) {
 	}
 	return []chartProxy{
 		{"load-balancer", kubeVip, metav1.NamespaceSystem, charts.KubeVip, withImage(kubeVipValues(), charts.KubeVipImage)},
-		{"load-balancer-addresses", "kube-vip-cloud-provider", metav1.NamespaceSystem, charts.KubeVipCloudProvider, map[string]any{
+		{"load-balancer-ips", "kube-vip-cloud-provider", metav1.NamespaceSystem, charts.KubeVipCloudProvider, map[string]any{
 			"cm": map[string]any{"data": map[string]any{"range-global": strings.Join(ranges, ",")}},
 			// The chart takes its arguments as a map of flag to value.
 			extraArgsKey: map[string]any{

@@ -113,7 +113,7 @@ const (
 // the issuer ca, so that the CA outlives the add-on and can be handed out without reaching the
 // workload cluster.
 func IngressCAName(cluster string) string {
-	return cluster + "-ingress-ca"
+	return cluster + ".ingress-ca"
 }
 
 // Certificates is a cluster's certificates variable.
@@ -418,11 +418,12 @@ func validateCertificates(cluster *clusterv1.Cluster) field.ErrorList {
 		return nil
 	}
 	errs := c.validateIssuer(variables.Key(certificatesVariable))
-	if c.issuer() != IssuerCA {
-		return errs
-	}
+	errs = append(errs, asciiName(variables.Key(certificatesVariable).Child("domain"), c.Domain)...)
 	addons, err := addonsOf(cluster)
 	if err != nil {
+		if c.issuer() != IssuerCA {
+			return errs
+		}
 		return append(errs, field.Invalid(variables, "add-ons", err.Error()))
 	}
 	for _, h := range []struct{ variable, hostname, secret string }{
@@ -430,12 +431,24 @@ func validateCertificates(cluster *clusterv1.Cluster) field.ErrorList {
 		{monitoringAddon, addons.Monitoring.Hostname, addons.Monitoring.TLSSecret},
 		{gitopsVariable, addons.GitOps.Hostname, addons.GitOps.TLSSecret},
 	} {
-		if h.hostname != "" && h.secret == "" && !inDomain(h.hostname, c.Domain) {
+		if bad := asciiName(variables.Key(h.variable).Child("hostname"), h.hostname); len(bad) > 0 {
+			errs = append(errs, bad...)
+			continue
+		}
+		if c.issuer() == IssuerCA && h.hostname != "" && h.secret == "" && !inDomain(h.hostname, c.Domain) {
 			errs = append(errs, field.Invalid(variables.Key(h.variable).Child("hostname"), h.hostname,
 				"the cluster's CA signs only names in "+c.Domain+". Choose one there or set tlsSecret"))
 		}
 	}
 	return errs
+}
+
+// asciiName refuses a name an Ingress or a certificate cannot hold, which an empty one is not.
+func asciiName(path *field.Path, name string) field.ErrorList {
+	if name == "" || len(validation.IsDNS1123Subdomain(name)) == 0 {
+		return nil
+	}
+	return field.ErrorList{field.Invalid(path, name, "use lower-case ASCII letters, digits, dots and dashes. Write other letters as punycode")}
 }
 
 // inDomain reports whether host is domain or beneath it.

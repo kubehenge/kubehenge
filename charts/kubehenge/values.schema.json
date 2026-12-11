@@ -9,8 +9,9 @@
       "type": "string"
     },
     "workloadPool": {
-      "description": "Proxmox VE pool the management cluster's Cluster API token manages, nested at most one level.",
+      "description": "Proxmox VE pool the management cluster's Cluster API token manages, nested at most one level. At most 43 characters, so that the clusters' Proxmox VE user IDs fit in 64.",
       "type": "string",
+      "maxLength": 43,
       "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$"
     },
     "providerNamespaces": {

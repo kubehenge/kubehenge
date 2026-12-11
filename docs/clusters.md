@@ -1357,7 +1357,7 @@ The certificates add-on (`certificates: {enabled: true, …}`) installs cert-man
 
 Kubehenge's controller makes the CA. It signs names in the domain and nothing else, no other name and no address.
 
-- Clients trust it once: **Download CA certificate** under the cluster's **Options**, **CA certificate** on its page, or the `<cluster>-ingress-ca` Secret beside the Cluster (`tls.crt`).
+- Clients trust it once: **Download CA certificate** under the cluster's **Options**, **CA certificate** on its page, or the `<cluster>.ingress-ca` Secret beside the Cluster (`tls.crt`).
 - A new domain makes a new CA. Add-on host names have to lie in the domain, or name a `tlsSecret`.
 
 ### Default and per-name certificates
@@ -1643,7 +1643,7 @@ The spec collects these by name, whatever labels they carry:
 | `<name>-gitops` | It holds the deploy key registered at the repository host. |
 | `<name>-backup-keys` | It decrypts the cluster's backups in the target. |
 | `<name>-encryption` | It decrypts the Secrets in a restored etcd (kubeadm). |
-| `<name>-ingress-ca` | It is the root that clients already trust. |
+| `<name>.ingress-ca` | It is the root that clients already trust. |
 | kubeadm: `<name>-ca`, `-etcd`, `-proxy`, `-sa` | A restored etcd keeps the old certificates and service account tokens, so the new control plane has to reuse these. |
 | RKE2: `<name>-ca`, `-cca`, `-etcd`, `-peer-etcd`, `-token` | The same, and the token also encrypts RKE2's bootstrap data in etcd. |
 | k3s: `<name>-ca`, `-cca`, `-etcd`, `-token` | The same. `-etcd` exists with embedded etcd only. |

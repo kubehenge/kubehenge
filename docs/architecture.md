@@ -747,7 +747,7 @@ With DNS-01 or the CA, the Certificate `kubehenge-ingress` in `kube-system` cove
 
 #### The cluster's CA and credentials
 
-- **The cluster's CA**, with the issuer `ca`, is the Secret `<cluster>-ingress-ca` beside the Cluster and owned by it, ECDSA P-256, valid for ten years.
+- **The cluster's CA**, with the issuer `ca`, is the Secret `<cluster>.ingress-ca` beside the Cluster and owned by it, ECDSA P-256, valid for ten years.
   - It is name-constrained to `domain`, with every IP address excluded.
   - The issuer reads a copy in `cert-manager`. The CA survives switching the add-on off and on, but not a new domain.
   - The Cluster's annotation `kubehenge.dev/ingress-ca-made` records that it was made. A Secret that is deleted or unreadable after that holds the certificates with the condition `IngressCAGone` and a Warning event until it is restored, since a new CA would break the clients that trust the old one.

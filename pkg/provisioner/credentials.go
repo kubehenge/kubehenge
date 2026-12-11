@@ -92,7 +92,9 @@ func CredentialPurposeNamed(name string) (CredentialPurpose, bool) {
 // and since a purpose holds none, a name tells its cluster and purpose apart. Cluster API and the
 // controller name a cluster's Secrets <cluster>-<suffix>, and the controller a namespace's own
 // kubehenge-<name>; no purpose is one of those suffixes or names, so the interface cannot take the
-// name of a Secret either of them is yet to make.
+// name of a Secret either of them is yet to make. The controller's own
+// <cluster>.ingress-ca and <cluster>.proxmox-token are dotted so that no other cluster's name can
+// reach them, and no purpose is named so.
 func CredentialName(cluster, purpose string) string {
 	if cluster == "" {
 		return "kubehenge-" + purpose
