@@ -453,12 +453,16 @@ func v6AddrSetting() *setting {
 			if modeOf(m.S.Cfg.IP6) == optStatic {
 				m.a.address6 = m.S.Cfg.IP6
 			}
-			return []huh.Field{input("IPv6 address and prefix", &m.a.address6, "2001:db8::40/64", func(s string) error {
+			in := input("IPv6 address and prefix", &m.a.address6, "2001:db8::40/64", func(s string) error {
 				if !IsIPv6CIDR(s) {
 					return errors.New("enter an IPv6 address with its prefix")
 				}
 				return nil
-			})}
+			})
+			if p := m.S.Facts.Prefix6; p.IsValid() {
+				in = in.Description("The network's subnet is " + p.String())
+			}
+			return []huh.Field{in}
 		},
 		apply: func(m *Model) tea.Cmd {
 			m.S.Cfg.IP6 = m.a.address6
@@ -474,6 +478,9 @@ func v6GatewaySetting() *setting {
 		value:   func(m *Model) string { return orNone(m.S.Cfg.Gateway6) },
 		fields: func(m *Model) []huh.Field {
 			m.a.gateway6 = m.S.Cfg.Gateway6
+			if m.a.gateway6 == "" {
+				m.a.gateway6 = m.S.Facts.Gateway6
+			}
 			return []huh.Field{input("IPv6 gateway", &m.a.gateway6, "2001:db8::1", func(s string) error {
 				if s != "" && !IsIPv6(s) {
 					return errors.New("an IPv6 address")

@@ -129,7 +129,10 @@ func (n *Node) bridgeAddress(ctx context.Context, bridge string) string {
 	if p := n.bridgeAddress4(ctx, bridge); p.IsValid() {
 		return p.Addr().String()
 	}
-	return n.bridgeAddress6(ctx, bridge)
+	if p := n.bridgeAddress6(ctx, bridge); p.IsValid() {
+		return p.Addr().String()
+	}
+	return ""
 }
 
 // addressCandidates ranks the certificate's addresses that belong to a cluster node.

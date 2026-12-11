@@ -29,8 +29,8 @@ type Network struct {
 	Zone  string
 	Tag   string
 	Alias string
-	// Subnet is the IPv4 subnet of the network where it is known: the node's own address on a
-	// bridge, the first subnet of a VNet.
+	// Subnet is the subnet of the network where it is known, IPv4 first: the node's own address on
+	// a bridge, the first subnet of a VNet.
 	Subnet netip.Prefix
 	// VLANAware is whether the network carries VLAN tags of its own.
 	VLANAware bool
@@ -101,7 +101,7 @@ func (n *Node) networks(ctx context.Context) []Network {
 				vlanDevices = append(vlanDevices, str(m, "iface"))
 			case "bridge":
 				aware, _ := flagOn(m["bridge_vlan_aware"])
-				add(Network{Name: str(m, "iface"), Kind: kindBridge, Subnet: n.bridgeAddress4(ctx, str(m, "iface")).Masked(), VLANAware: aware})
+				add(Network{Name: str(m, "iface"), Kind: kindBridge, Subnet: n.bridgeSubnet(ctx, str(m, "iface")), VLANAware: aware})
 			case "OVSBridge":
 				_, addr := n.bridgeDevice(ctx, str(m, "iface"))
 				add(Network{Name: str(m, "iface"), Kind: kindOVS, Subnet: addr.Masked(), VLANAware: true})
@@ -118,7 +118,10 @@ func (n *Node) networks(ctx context.Context) []Network {
 		}
 		for _, m := range usableVNets(jsonList(vnetOut), applied, zones, appliedErr == nil, n.Hostname) {
 			aware, _ := flagOn(m["vlanaware"])
-			subnet, _ := n.vnetSubnet(ctx, str(m, "vnet"))
+			subnet, _ := n.vnetSubnet(ctx, str(m, "vnet"), netip.Addr.Is4)
+			if !subnet.IsValid() {
+				subnet, _ = n.vnetSubnet(ctx, str(m, "vnet"), netip.Addr.Is6)
+			}
 			add(Network{Name: str(m, "vnet"), Kind: kindVNet, Zone: str(m, "zone"), Tag: str(m, "tag"), Alias: str(m, "alias"), Subnet: subnet.Masked(), VLANAware: aware})
 		}
 	}
@@ -178,15 +181,24 @@ func (f *Facts) network(name string) (Network, bool) {
 	return Network{}, false
 }
 
-// vnetSubnet is the first IPv4 subnet of an SDN VNet and its gateway, from the SDN's own configuration.
-func (n *Node) vnetSubnet(ctx context.Context, vnet string) (netip.Prefix, string) {
+// bridgeSubnet is the subnet of the node's own address on the bridge, IPv4 first.
+func (n *Node) bridgeSubnet(ctx context.Context, bridge string) netip.Prefix {
+	if p := n.bridgeAddress4(ctx, bridge); p.IsValid() {
+		return p.Masked()
+	}
+	return n.bridgeAddress6(ctx, bridge).Masked()
+}
+
+// vnetSubnet is the first subnet of an SDN VNet whose address passes family (netip.Addr.Is4 or
+// Is6), and its gateway, from the SDN's own configuration.
+func (n *Node) vnetSubnet(ctx context.Context, vnet string, family func(netip.Addr) bool) (netip.Prefix, string) {
 	out, err := n.run(ctx, "pvesh", "get", "/cluster/sdn/vnets/"+vnet+"/subnets", "--output-format", "json")
 	if err != nil {
 		return netip.Prefix{}, ""
 	}
 	for _, m := range jsonList(out) {
 		p, perr := netip.ParsePrefix(subnetCIDR(m))
-		if perr != nil || !p.Addr().Is4() {
+		if perr != nil || !family(p.Addr()) {
 			continue
 		}
 		gw := str(m, "gateway")
@@ -259,8 +271,8 @@ func (n *Node) ovsPortDevice(ctx context.Context, bridge, vlan string) (string, 
 }
 
 // deviceGateway is the default gateway the node's routes give the device.
-func (n *Node) deviceGateway(ctx context.Context, dev string) string {
-	out, err := n.run(ctx, "ip", "-4", "route", "show", "default", "dev", dev)
+func (n *Node) deviceGateway(ctx context.Context, family, dev string) string {
+	out, err := n.run(ctx, "ip", family, "route", "show", "default", "dev", dev)
 	if err != nil {
 		return ""
 	}
@@ -279,6 +291,7 @@ func (s *Session) RefreshNetwork(ctx context.Context, bridge, vlan string) {
 }
 
 func (n *Node) refreshNetwork(ctx context.Context, f *Facts, bridge, vlan string) {
+	f.Prefix6, f.Gateway6 = netip.Prefix{}, ""
 	f.Prefix, f.Gateway, f.GatewayFrom, f.NodeDHCP, f.SuggestedIP, f.Device, f.NodeHolds = netip.Prefix{}, "", "", false, "", "", false
 	f.SuggestedCheck = AddrCheck{}
 	if net, ok := f.network(bridge); ok && net.Kind == kindVNet {
@@ -298,9 +311,12 @@ func (n *Node) refreshNetwork(ctx context.Context, f *Facts, bridge, vlan string
 
 // readVNet takes the subnet and gateway of a VNet from the SDN's own configuration.
 func (n *Node) readVNet(ctx context.Context, f *Facts, vnet string) {
-	f.Prefix, f.Gateway = n.vnetSubnet(ctx, vnet)
+	f.Prefix, f.Gateway = n.vnetSubnet(ctx, vnet, netip.Addr.Is4)
 	if f.Gateway != "" {
 		f.GatewayFrom = gwFromVNet
+	}
+	if !f.Prefix.IsValid() {
+		f.Prefix6, f.Gateway6 = n.vnetSubnet(ctx, vnet, netip.Addr.Is6)
 	}
 	f.Device = vnet
 }
@@ -310,13 +326,26 @@ func (n *Node) readHostNetwork(ctx context.Context, f *Facts, bridge, vlan strin
 	f.Device, f.Prefix = n.networkDevice(ctx, bridge, vlan)
 	f.NodeHolds = f.Prefix.IsValid()
 	if !f.NodeHolds {
+		n.readHostNetwork6(ctx, f, bridge, vlan)
 		return
 	}
 	f.NodeDHCP = n.bridgeIsDHCP(f.Device)
-	if gw := n.deviceGateway(ctx, f.Device); gw != "" {
+	if gw := n.deviceGateway(ctx, "-4", f.Device); gw != "" {
 		f.Gateway, f.GatewayFrom = gw, gwFromNode
 	} else if g, err := netip.ParseAddr(f.RouteGateway); err == nil && f.Prefix.Contains(g) {
 		f.Gateway, f.GatewayFrom = f.RouteGateway, gwFromNode
+	}
+}
+
+// readHostNetwork6 takes the subnet and gateway of a bridge or VLAN device whose node address is
+// only IPv6.
+func (n *Node) readHostNetwork6(ctx context.Context, f *Facts, bridge, vlan string) {
+	dev := bridge
+	if vlan != "" {
+		dev += "." + vlan
+	}
+	if p := n.bridgeAddress6(ctx, dev); p.IsValid() {
+		f.Device, f.Prefix6, f.Gateway6 = dev, p.Masked(), n.deviceGateway(ctx, "-6", dev)
 	}
 }
 
@@ -325,7 +354,7 @@ func (n *Node) readHostNetwork(ctx context.Context, f *Facts, bridge, vlan strin
 // empty where no such gateway can be formed.
 func GuessGateway(addr netip.Prefix, known string) string {
 	g, err := netip.ParseAddr(known)
-	if err != nil || !g.Is4() || !addr.IsValid() {
+	if err != nil || !g.Is4() || !addr.IsValid() || !addr.Addr().Is4() {
 		return ""
 	}
 	if addr.Contains(g) {
@@ -343,16 +372,16 @@ func GuessGateway(addr netip.Prefix, known string) string {
 	return guess.String()
 }
 
-// usableHost reports whether a is a host address of the subnet, neither its network nor its broadcast
-// address. A /31 and a /32 have no such addresses.
+// usableHost reports whether a is a host address of the subnet, neither its network nor its IPv4
+// broadcast address. A /31 and a /32 (IPv6: /127 and /128) have no such addresses.
 func usableHost(p netip.Prefix, a netip.Addr) bool {
 	if !p.Contains(a) {
 		return false
 	}
-	if p.Bits() >= ipv4Bits-1 {
+	if p.Bits() >= p.Addr().BitLen()-1 {
 		return true
 	}
-	return a != p.Masked().Addr() && a != lastAddress(p)
+	return a != p.Masked().Addr() && (!a.Is4() || a != lastAddress(p))
 }
 
 // ParseAddress4 reads an IPv4 address typed with or without a prefix. The prefix of known fills one
