@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"strings"
 	"time"
 
 	"github.com/siderolabs/talos/pkg/machinery/api/machine"
@@ -94,6 +95,25 @@ func (m *ManagementTalos) Snapshot(ctx context.Context, raw []byte, nodes []stri
 		return closeBoth{ReadCloser: r, conn: c}, nil
 	}
 	return nil, errors.Join(errs...)
+}
+
+// talosEtcdMemberFolder is where etcd keeps its data on a Talos node.
+const talosEtcdMemberFolder = "/var/lib/etcd/member"
+
+// EtcdData tells whether any of the nodes holds etcd's data on its disk, by whether its member
+// folder is there, whatever state the etcd service is in. A node that does not answer is an error.
+func (m *ManagementTalos) EtcdData(ctx context.Context, admin []byte, nodes []string) (bool, error) {
+	var errs []error
+	for _, address := range nodes {
+		has, err := m.holdsEtcdData(ctx, admin, address)
+		if has {
+			return true, nil
+		}
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return false, errors.Join(errs...)
 }
 
 // Restore restores the management cluster's etcd from a snapshot through the Talos API, as an
@@ -447,6 +467,35 @@ func (m *ManagementTalos) waitJoined(ctx context.Context, admin []byte, nodes []
 		}
 	}
 	return nil
+}
+
+// holdsEtcdData reads the first entry of the member folder, which is the folder itself.
+func (*ManagementTalos) holdsEtcdData(ctx context.Context, admin []byte, address string) (bool, error) {
+	c, err := connectTalos(ctx, admin, address)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = c.Close() }()
+	stream, err := c.c.LS(ctx, &machine.ListRequest{Root: talosEtcdMemberFolder})
+	if err != nil {
+		return false, fmt.Errorf("%s: listing etcd's data: %w", address, err)
+	}
+	info, err := stream.Recv()
+	if errors.Is(err, io.EOF) {
+		return false, nil
+	}
+	msg := info.GetError()
+	if err != nil {
+		// Talos reports a missing root as the stream's error, not as an entry's.
+		msg = err.Error()
+	}
+	if msg == "" {
+		return true, nil
+	}
+	if strings.Contains(msg, "no such file") {
+		return false, nil
+	}
+	return false, fmt.Errorf("%s: listing etcd's data: %s", address, msg)
 }
 
 func (*ManagementTalos) client(ctx context.Context, raw []byte, address string) (*talosclient.Client, error) {

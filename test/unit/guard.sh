@@ -254,6 +254,22 @@ holds "the peaks give the strain" "past the line of 10%" "${strained_peaks}"
 holds "and the line beside the pressure" "most memory_full pressure: 12.50% of 10 seconds at 00:00:10; the line is 10%" "${strained_peaks}"
 expect "no record strains nothing" "" strained "${root}/none.txt"
 
+# A try's runner starved: a minute under the memory floor, or pressure past its line. Not swap reads.
+starved() { sh "${guard}" starved "$1" && echo starved || echo healthy; }
+printf '%s\n' '00:00:00 available=3000 memory_full10=1.00 swapped_in=0' \
+    '00:00:30 available=2500 memory_full10=2.00 swapped_in=900' > "${root}/healthy.txt"
+expect "a healthy record is not starved" "healthy" starved "${root}/healthy.txt"
+expect "nor is no record" "healthy" starved "${root}/none.txt"
+stretch=$(sh "${guard}" short "${root}/starved.txt")
+expect "a stretch under the floor is" "${stretch}
+starved" starved "${root}/starved.txt"
+printf '%s\n' '00:00:00 available=3000 memory_full10=1.00 swapped_in=0' \
+    '00:00:10 available=3000 memory_full10=12.50 swapped_in=0' > "${root}/pressed.txt"
+expect "so is pressure past its line" "every task waited on memory 12.50% of 10 seconds at 00:00:10, past the line of 10%
+starved" starved "${root}/pressed.txt"
+printf '%s\n' '00:00:00 available=3000 swapped_in=0' '00:00:30 available=3000 swapped_in=900' > "${root}/leaned.txt"
+expect "reads back from swap alone are not" "healthy" starved "${root}/leaned.txt"
+
 if command -v setsid > /dev/null 2>&1; then
     rm -f "${record}"
     memory 4096000 6144000 2.00 3

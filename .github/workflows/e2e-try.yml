@@ -7,7 +7,8 @@ name: e2e try
 # whatever their sizes. A runner that loads Proxmox VE's image several times slower than the others
 # is handed back too: its guests run as slowly, past the tests' timeouts. A runner is assigned at
 # random, so the next try likely gets a sound one; the last try runs wherever it lands, with
-# restarts reported instead of failing.
+# restarts reported instead of failing. A test that a registry's or download host's outage ended is
+# handed back too.
 on:
   workflow_call:
     inputs:
@@ -33,6 +34,9 @@ on:
       ended:
         description: Whether the try ran its last step, which a try that lost its runner never does.
         value: ${{ jobs.test.outputs.ended }}
+      starved:
+        description: Whether the try failed on a starved runner, so the next try runs the test.
+        value: ${{ jobs.test.outputs.starved }}
 
 permissions:
   contents: read
@@ -62,9 +66,12 @@ jobs:
     # (signedPairBudget in pkg/templates/sources.go).
     timeout-minutes: 220
     outputs:
-      handed-back: ${{ steps.host.outputs.handed-back || steps.load.outputs.handed-back }}
+      handed-back: >-
+        ${{ steps.host.outputs.handed-back || steps.load.outputs.handed-back
+        || steps.outage.outputs.handed-back }}
       failed: ${{ steps.failed.outputs.test }}
       ended: ${{ steps.ended.outputs.ended }}
+      starved: ${{ steps.ended.outputs.starved }}
     steps:
       - name: Host
         id: host
@@ -328,6 +335,7 @@ jobs:
       # its own limit keeps neither its log nor its artifacts. In a session of its own, which the
       # guard ends.
       - name: ${{ inputs.test }}
+        id: test
         if: env.E2E_RUN == 'true'
         timeout-minutes: 210
         env:
@@ -363,10 +371,27 @@ jobs:
           # Its last report and the check run's end take a few seconds.
           timeout 60 tail --pid="$pid" -f /dev/null || true
           cat "$RUNNER_TEMP/beacon.log"
+      # A registry or download host that answered 5xx ended the test, which says nothing of the
+      # code (test/e2e/ci/outage.sh): the next try runs it again. The last try reports the failure
+      # as it is, and says so.
+      - name: An outside outage
+        id: outage
+        if: failure() && steps.test.outcome == 'failure'
+        env:
+          LAST: ${{ inputs.last }}
+        run: |
+          reason=$(test/e2e/ci/outage.sh "$RUNNER_TEMP/test.log") || exit 0
+          if [ "$LAST" = true ]; then
+            echo "::error title=An outside outage::The test failed on an outside outage: $reason"
+            echo "The test failed on an outside outage: $reason" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "handed back for the next try: an outside outage: $reason"
+            echo handed-back=true >> "$GITHUB_OUTPUT"
+          fi
       # The test that failed, which in a lane of two (test/e2e/ci/scope.sh) run.sh names.
       - name: The failed test
         id: failed
-        if: failure() && env.E2E_RUN == 'true'
+        if: failure() && env.E2E_RUN == 'true' && steps.outage.outputs.handed-back != 'true'
         env:
           TEST: ${{ inputs.test }}
         run: |
@@ -738,4 +763,17 @@ jobs:
       - name: The try's end
         id: ended
         if: always()
-        run: echo ended=true >> "$GITHUB_OUTPUT"
+        env:
+          LAST: ${{ inputs.last }}
+          FAILED: ${{ steps.failed.outputs.test }}
+        # A test that failed on a runner the guard saw starved of memory says nothing of the
+        # product, so the next try runs it again, as after a lost runner. The failed try stays a
+        # failed job with its own log, so every failure can still be root-caused.
+        run: |
+          if [ "$LAST" != true ] && [ -n "$FAILED" ] &&
+            why=$(test/e2e/ci/guard.sh starved "$RUNNER_TEMP/guard.txt"); then
+            echo "::warning title=The runner starved::the try hands the lane on, starved: $why"
+            echo starved=true >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo ended=true >> "$GITHUB_OUTPUT"

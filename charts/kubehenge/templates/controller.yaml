@@ -118,6 +118,17 @@ rules:
     resources: [extensionconfigs]
     resourceNames: [kubehenge]
     verbs: [patch]
+  # The CA of its own webhook configurations is followed by one more write (pkg/provisioner's
+  # WebhookRefresh). The reads are limited by name too: the controller lists and watches with a field
+  # selector on metadata.name, which the API server authorises against resourceNames.
+  - apiGroups: [admissionregistration.k8s.io]
+    resources: [validatingwebhookconfigurations]
+    resourceNames: [kubehenge]
+    verbs: [get, list, watch, patch]
+  - apiGroups: [admissionregistration.k8s.io]
+    resources: [mutatingwebhookconfigurations]
+    resourceNames: [00-kubehenge]
+    verbs: [get, list, watch, patch]
   # The metrics endpoint asks the API server who calls it and whether they may get /metrics.
   - apiGroups: [authentication.k8s.io]
     resources: [tokenreviews]
