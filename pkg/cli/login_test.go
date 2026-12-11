@@ -812,17 +812,47 @@ func TestTheEnvironmentBeatsTheLoginFile(t *testing.T) {
 	}
 }
 
-// One variable without the other is an error that names the missing one.
-func TestOneEnvironmentVariableNamesTheOtherMissing(t *testing.T) { //nolint:paralleltest // sets the environment
+// KUBEHENGE_URL without the token variable is an error that names the token.
+func TestTheURLWithoutATokenNamesTheToken(t *testing.T) {
 	f := newFakeInterface(t)
-	for _, tc := range []struct{ url, token, missing string }{
-		{"https://kubehenge.example.org", "", "KUBEHENGE_PROXMOX_TOKEN"},
-		{"", "dev@pve!ci=secret", "KUBEHENGE_URL"},
-	} {
-		t.Setenv("KUBEHENGE_URL", tc.url)
-		t.Setenv("KUBEHENGE_PROXMOX_TOKEN", tc.token)
-		if _, err := openInterface(f.envContext()); err == nil || !strings.Contains(err.Error(), tc.missing+" is not") {
-			t.Errorf("url %q, token %q: %v, want %s named", tc.url, tc.token, err, tc.missing)
-		}
+	t.Setenv("KUBEHENGE_URL", "https://kubehenge.example.org")
+	t.Setenv("KUBEHENGE_PROXMOX_TOKEN", "")
+	if _, err := openInterface(f.envContext()); err == nil || !strings.Contains(err.Error(), "KUBEHENGE_PROXMOX_TOKEN is not") {
+		t.Errorf("the URL alone: %v, want the token named", err)
+	}
+}
+
+// The token variable alone, as a template-only job sets it, leaves the login file in use.
+func TestTheTokenAloneUsesTheLoginFile(t *testing.T) {
+	f := newFakeInterface(t)
+	t.Setenv("KUBEHENGE_URL", "")
+	t.Setenv("KUBEHENGE_PROXMOX_TOKEN", "other@pve!ci=secret")
+	f.token = "dev@pve!ci=secret"
+	if err := (&login{URL: f.srv.URL, Token: f.token}).save(f.envContext()); err != nil {
+		t.Fatal(err)
+	}
+	c, err := openInterface(f.envContext())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.login.URL != f.srv.URL || c.login.Token != f.token {
+		t.Errorf("the login is %s, not the file's", c.login.URL)
+	}
+}
+
+// KUBEHENGE_CA is read as login's --ca is, so that no system trust is needed.
+func TestTheEnvironmentTakesItsCAFromKubehengeCA(t *testing.T) {
+	f := newFakeInterface(t)
+	f.token = "dev@pve!ci=secret"
+	t.Setenv("KUBEHENGE_URL", f.srv.URL)
+	t.Setenv("KUBEHENGE_PROXMOX_TOKEN", f.token)
+	t.Setenv("KUBEHENGE_CA", f.certFile())
+	ctx := context.WithValue(f.t.Context(), trustKey{}, interfaceTrust{systemRoots: func() (*x509.CertPool, error) { return x509.NewCertPool(), nil }})
+	if _, err := openInterface(ctx); err != nil {
+		t.Errorf("a sign-in trusting only KUBEHENGE_CA: %v", err)
+	}
+	t.Setenv("KUBEHENGE_CA", "")
+	if _, err := openInterface(ctx); err == nil {
+		t.Error("a sign-in trusting nothing")
 	}
 }
