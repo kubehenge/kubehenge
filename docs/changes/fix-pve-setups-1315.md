@@ -1,3 +1,3 @@
 ### Fixed
 
-- **Setup:** the appliance's backup job prefers a shared storage on every node over one limited to some nodes, and the install warns where only a limited one is left, since a Proxmox VE HA move of the appliance off those nodes would fail the backup.
+- **Setup:** the appliance's backup job prefers a storage on every node, and the install warns when only a node-limited one is left, since an HA move would fail the backup.
