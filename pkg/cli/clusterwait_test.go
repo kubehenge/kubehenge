@@ -24,6 +24,8 @@ const (
 	clusterBuilding = `{"namespace":"clusters","name":"web","version":"v1.35.1","phase":"Provisioning","available":false,"controlPlane":{"desired":1,"ready":0},"workers":{"desired":0}}`
 	clusterReady    = `{"namespace":"clusters","name":"web","version":"v1.35.1","phase":"Provisioned","available":true,"controlPlane":{"desired":1,"ready":1,"available":1,"upToDate":1},"workers":{"desired":0},"machines":[{"name":"web-cp-0","version":"v1.35.1","phase":"Running","ready":true}]}`
 	clusterOld      = `{"namespace":"clusters","name":"web","version":"v1.35.1","phase":"Provisioned","available":true,"controlPlane":{"desired":1,"ready":1,"available":1,"upToDate":1},"workers":{"desired":0},"machines":[{"name":"web-cp-0","version":"v1.34.1","phase":"Running","ready":true}]}`
+	clusterRetrying = `{"namespace":"clusters","name":"web","version":"v1.35.1","phase":"Provisioning","controllerError":"no room on pve1"}`
+	clusterAbsent   = "absent"
 	clusterFailed   = `{"namespace":"clusters","name":"web","version":"v1.35.1","phase":"Failed","conditions":[{"type":"Ready","status":"False","reason":"x","message":"no room on pve1"}]}`
 )
 
@@ -43,7 +45,12 @@ func (a *waitAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			_, _ = fmt.Fprint(w, `{"error":"restarting"}`)
 			return
 		}
-		_, _ = fmt.Fprint(w, a.states[min(a.reads-1, len(a.states)-1)])
+		if state := a.states[min(a.reads-1, len(a.states)-1)]; state != clusterAbsent {
+			_, _ = fmt.Fprint(w, state)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = fmt.Fprint(w, `{"error":"cluster not found"}`)
 	case "GET /api/clusters":
 		a.reads++
 		if a.gone > 0 {
@@ -141,5 +148,37 @@ func TestClusterWaitNeedsWhatToWaitFor(t *testing.T) {
 	t.Parallel()
 	if _, _, err := runWait(t, &waitAPI{states: []string{clusterReady}}, "wait", "web"); err == nil || !strings.Contains(err.Error(), "--for") {
 		t.Errorf("wait without --for = %v", err)
+	}
+}
+
+func TestClusterWaitKeepsWaitingThroughATransientError(t *testing.T) {
+	t.Parallel()
+	_, errOut, err := runWait(t, &waitAPI{states: []string{clusterRetrying, clusterReady}}, "wait", "web", "--for", "ready", "-n", "clusters")
+	if err != nil || strings.Count(errOut, "no room on pve1") != 1 {
+		t.Errorf("wait = %q, %v, want the error shown once and a success", errOut, err)
+	}
+}
+
+func TestClusterWaitNamesTheLastErrorAtTheTimeout(t *testing.T) {
+	t.Parallel()
+	_, _, err := runWait(t, &waitAPI{states: []string{clusterRetrying}}, "wait", "web", "--for", "ready", "--timeout", "3s", "-n", "clusters")
+	if err == nil || !strings.Contains(err.Error(), "did not end within") || !strings.Contains(err.Error(), "no room on pve1") {
+		t.Errorf("wait = %v, want a timeout naming the error", err)
+	}
+}
+
+func TestClusterWaitEndsAtOnceOnAClusterNotFound(t *testing.T) {
+	t.Parallel()
+	_, _, err := runWait(t, &waitAPI{states: []string{clusterAbsent}}, "wait", "web", "--for", "ready", "-n", "clusters")
+	if err == nil || err.Error() != "cluster web not found" {
+		t.Errorf("wait = %v, want not found", err)
+	}
+}
+
+func TestClusterWaitDeletedEndsOnANotFound(t *testing.T) {
+	t.Parallel()
+	_, errOut, err := runWait(t, &waitAPI{states: []string{clusterAbsent}, gone: 1}, "wait", "web", "--for", "deleted", "-n", "clusters")
+	if err != nil || !strings.Contains(errOut, "gone") {
+		t.Errorf("wait = %q, %v", errOut, err)
 	}
 }

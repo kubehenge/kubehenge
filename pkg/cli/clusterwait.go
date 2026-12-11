@@ -71,16 +71,16 @@ func (o *clusterOptions) await(ctx context.Context, name, path string, goal clus
 	if o.noWait {
 		return nil
 	}
-	var shown string
-	reached := false
-	return follow(ctx, cmp.Or(o.timeout, goal.timeout), goal.what, "the controller", func(ctx context.Context) (bool, error) {
+	var shown, trouble string
+	reached, ended := false, false
+	poll := func(ctx context.Context) (bool, error) {
 		c, err := o.clusterNow(ctx, path, goal.kind)
 		if err != nil {
 			return false, err
 		}
 		if c == nil {
 			if goal.kind != goalDeleted {
-				return true, fmt.Errorf("cluster %s is gone", name)
+				return true, fmt.Errorf("cluster %s not found", name)
 			}
 			_, _ = fmt.Fprintf(o.errOut, "cluster %s: gone\n", name)
 			return true, nil
@@ -88,10 +88,8 @@ func (o *clusterOptions) await(ctx context.Context, name, path string, goal clus
 		if why := c.failure(); why != "" {
 			return true, fmt.Errorf("cluster %s: %s", name, why)
 		}
-		if word := c.status(); word != shown {
-			shown = word
-			_, _ = fmt.Fprintf(o.errOut, "cluster %s: %s\n", name, word)
-		}
+		o.sayOnChange(&trouble, name, c.retrying())
+		o.sayOnChange(&shown, name, c.status())
 		if goal.kind == goalDeleted {
 			return false, nil
 		}
@@ -101,13 +99,33 @@ func (o *clusterOptions) await(ctx context.Context, name, path string, goal clus
 		held := reached && c.reached(goal.kind)
 		reached = c.reached(goal.kind)
 		return held, nil
+	}
+	err := follow(ctx, cmp.Or(o.timeout, goal.timeout), goal.what, "the controller", func(ctx context.Context) (bool, error) {
+		done, err := poll(ctx)
+		ended = done
+		return done, err
 	})
+	if err != nil && !ended && trouble != "" {
+		return fmt.Errorf("%w. Last error seen: %s", err, trouble)
+	}
+	return err
 }
 
-// clusterNow reads the cluster at path as the interface shows it, nil once it is gone.
+// sayOnChange prints line on standard error unless it is empty or what last holds, and keeps it.
+func (o *clusterOptions) sayOnChange(last *string, name, line string) {
+	if line != "" && line != *last {
+		*last = line
+		_, _ = fmt.Fprintf(o.errOut, "cluster %s: %s\n", name, line)
+	}
+}
+
+// clusterNow reads the cluster at path as the interface shows it, nil once it is gone or not found.
 func (o *clusterOptions) clusterNow(ctx context.Context, path string, kind goalKind) (*listedCluster, error) {
 	if kind != goalDeleted {
 		body, err := o.call(ctx, http.MethodGet, path, nil)
+		if _, absent := errors.AsType[*notFoundError](err); absent {
+			return nil, nil //nolint:nilnil // a cluster that is not found is the answer, not an error.
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -137,7 +155,7 @@ func clusterAPIPath(namespace, name string) string {
 	return "/api/clusters/" + url.PathEscape(namespace) + "/" + url.PathEscape(name)
 }
 
-// failure is why the interface shows the cluster as failed, or "".
+// failure is why the interface shows the cluster as failed for good, or "".
 func (c *listedCluster) failure() string {
 	if c.Phase == "Failed" {
 		reason := "no reason given"
@@ -152,6 +170,12 @@ func (c *listedCluster) failure() string {
 	if c.Talos != nil && c.Talos.Failed != "" {
 		return "the Talos upgrade failed on " + c.Talos.Failed
 	}
+	return ""
+}
+
+// retrying is what the interface shows as wrong that may still mend: a machine that a health check
+// replaces, or the last reconcile error, which the controller keeps until a reconcile succeeds.
+func (c *listedCluster) retrying() string {
 	for _, m := range c.Machines {
 		if m.Phase == "Failed" {
 			return fmt.Sprintf("machine %s failed: %s", m.Name, cmp.Or(m.Waiting, "no reason given"))

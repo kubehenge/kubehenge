@@ -452,24 +452,38 @@ func (c *interfaceClient) send(ctx context.Context, method, path string, body an
 	if err != nil {
 		return nil, fmt.Errorf("reading the interface's answer: %w", err)
 	}
-	var e struct {
-		Error        string                  `json:"error"`
-		MissingRoots []appliance.MissingRoot `json:"missingRoots"`
-	}
 	// A 401 without the version refused the login itself. One with it refused something else, such
 	// as nodes whose clocks disagree, and its reason says what. So does a sign-in step's refusal.
 	signInStep := method != http.MethodDelete && strings.HasPrefix(path, "/api/session")
 	if res.StatusCode == http.StatusUnauthorized && res.Header.Get(versionHeader) == "" && !signInStep {
 		return nil, fmt.Errorf("%w: run kubehenge login %s again", errLoginEnded, c.login.URL)
 	}
-	if json.Unmarshal(answer, &e) == nil && e.Error != "" {
-		if len(e.MissingRoots) > 0 {
-			return nil, &missingRootsError{message: e.Error, roots: e.MissingRoots}
-		}
-		return nil, errors.New(e.Error)
+	refusal := refusalOf(res.Status, answer)
+	if res.StatusCode == http.StatusNotFound {
+		return nil, &notFoundError{refusal}
 	}
-	return nil, fmt.Errorf("the interface answered %s", res.Status)
+	return nil, refusal
 }
+
+// refusalOf is the error an answer of status that refused the request carries.
+func refusalOf(status string, answer []byte) error {
+	var e struct {
+		Error        string                  `json:"error"`
+		MissingRoots []appliance.MissingRoot `json:"missingRoots"`
+	}
+	if json.Unmarshal(answer, &e) != nil || e.Error == "" {
+		return fmt.Errorf("the interface answered %s", status)
+	}
+	if len(e.MissingRoots) > 0 {
+		return &missingRootsError{message: e.Error, roots: e.MissingRoots}
+	}
+	return errors.New(e.Error)
+}
+
+// notFoundError is the interface's 404, which a wait reads as the thing followed being absent.
+type notFoundError struct{ error }
+
+func (e *notFoundError) Unwrap() error { return e.error }
 
 // unreached is the error for a request that got no answer. A write that timed out may have been made
 // all the same, which it says.
