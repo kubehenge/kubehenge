@@ -100,8 +100,28 @@ export function FleetBackupWarning(): JSX.Element | null {
 }
 
 /** ExportBox saves the appliance's state, so that a new appliance can restore the management cluster. */
-export function ExportBox({ backups: b }: { backups: ManagementBackups }): JSX.Element {
+export function ExportBox({
+  backups: b,
+  onChanged,
+}: {
+  backups: ManagementBackups;
+  onChanged: () => void;
+}): JSX.Element {
   const [open, setOpen] = useState(false);
+  const [replacing, setReplacing] = useState(false);
+  const [error, setError] = useState<string>();
+  const replace = async (): Promise<void> => {
+    setReplacing(true);
+    setError(undefined);
+    try {
+      await api.rotateSpecKey();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setReplacing(false);
+      onChanged();
+    }
+  };
   return (
     <div className="box">
       <h3>Appliance export</h3>
@@ -117,7 +137,20 @@ export function ExportBox({ backups: b }: { backups: ManagementBackups }): JSX.E
         <button type="button" onClick={() => setOpen(true)}>
           Export…
         </button>
+        {b.specKey === true && (
+          <button
+            type="button"
+            disabled={replacing}
+            onClick={() => {
+              void replace();
+            }}
+          >
+            {replacing ? "Replacing…" : "Replace key"}
+          </button>
+        )}
       </div>
+      {b.specKeyPending === true && <p className="warning">Re-seal unfinished. Replace the key again.</p>}
+      <ErrorBox message={error} />
       {open && <ExportDialog onClose={() => setOpen(false)} />}
     </div>
   );

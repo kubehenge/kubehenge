@@ -563,6 +563,8 @@ export interface Api {
   /** recoverManagement makes the management cluster again from the backup volume or the appliance's copy. */
   recoverManagement: (passphrase: string) => Promise<Job>;
   dismissBackupWarning: () => Promise<ManagementBackups>;
+  /** rotateSpecKey replaces the recovery key and re-seals every stored spec to it. */
+  rotateSpecKey: () => Promise<ManagementBackups>;
   /** exportManagement downloads the appliance's state, encrypted with exportPassphrase. */
   exportManagement: (passphrase: string, exportPassphrase: string) => Promise<Blob>;
   /** importManagement puts an export, as base64, into an appliance with no management cluster. */
@@ -787,6 +789,7 @@ export const api: Api = {
     request("POST", `/api/appliance/etcd-backups/snapshots/${encodeURIComponent(snapshot)}/recreate`, { passphrase }),
   recoverManagement: (passphrase) => request("POST", "/api/appliance/etcd-backups/recover", { passphrase }),
   dismissBackupWarning: () => request("POST", "/api/appliance/etcd-backups/warning/dismissal"),
+  rotateSpecKey: () => request("POST", "/api/appliance/spec-key/rotation"),
   exportManagement: (passphrase, exportPassphrase) =>
     download("POST", "/api/appliance/export", { passphrase, exportPassphrase }),
   importManagement: (bundle, exportPassphrase) =>

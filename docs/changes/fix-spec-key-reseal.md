@@ -1,6 +1,7 @@
 ### Added
 
-- **Recovery key:** `kubehenge appliance spec-key rotate` replaces the key that opens stored specs' Secrets and re-seals every spec. A stopped run is finished by the next.
+- **Recovery key:** `kubehenge appliance spec-key rotate` and a **Replace key** button replace the key for stored specs' Secrets and re-seal every spec.
+- **Export:** an export taken during a rotation carries both keys, so the next run finishes it.
 
 ### Fixed
 

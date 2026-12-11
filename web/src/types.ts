@@ -1157,6 +1157,8 @@ export interface ManagementBackups {
   exportedAt?: string;
   /** Set once the appliance holds the recovery key that opens the specs' Secrets. */
   specKey?: boolean;
+  /** Set while a replaced recovery key waits for the last spec to be re-sealed. */
+  specKeyPending?: boolean;
   /** The backups on the management cluster's own volume, which need no settings. */
   volume?: {
     claim: string;
