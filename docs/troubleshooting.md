@@ -216,6 +216,9 @@ The task log shows what each Kubehenge account did. In an appliance's management
 | "container … runs on node …" | The cluster's appliance is on another node. | Run the same command on that node. |
 | "this cluster has several Kubehenge appliances" | `--upgrade`, `--certificate` and a plain `install.sh` cannot tell which one you mean. | Name one of those listed with `--ctid`. |
 | "this cluster has no Kubehenge appliance" | `--upgrade` and `--certificate` have nothing to change. | Run `install.sh` without them to install one. |
+| "container … holds no Kubehenge software, so an install of it was cut off" | An earlier `install.sh` was killed, or the node rebooted, after it made the container. | If the container holds nothing you need, run the `pct unlock` and `pct destroy … --purge` the message names, then run `install.sh` again. |
+| "--pve-entry is ignored" | The cluster already has its appliance, so this run was an upgrade, which does not add the Proxmox VE entry. | Add the entry with its own installer ([install.md](install.md#the-proxmox-ve-interface-entry)). |
+| "an upgrade by install.sh was cut off in the middle" | `install.sh --upgrade` was killed, or the node rebooted, while it swapped the software. The interface asks for no upgrade until it is undone. | Run `install.sh --upgrade` again, which undoes it first. |
 | "this node has no quorum" | Proxmox VE refuses container changes without it. | Start the other nodes of the cluster. |
 | "… is no bridge, Open vSwitch bridge or SDN VNet of this node" | The name given is none of those. | Name one of those the message lists with `--bridge`. |
 | "container … got no IPv4 address" | With `--ip dhcp`, no DHCP server on the bridge answered within two minutes. | Check `--vlan` and `--bridge`, or give a static `--ip` with `--gateway`. |

@@ -978,3 +978,66 @@ func TestUpdateSecondRequestKeepsTheSuccess(t *testing.T) {
 		})
 	}
 }
+
+// A rollback that fails after it began keeps the old release set aside, so the next run or start
+// undoes it again from there.
+func TestUpdateKeepsTheOldReleaseWhenRollBackFails(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	u, _ := newUpdater(t, rs)
+	u.Healthy = func(context.Context) error {
+		// The binary's place becomes a directory, which the rollback cannot copy over.
+		if err := os.Remove(u.binary("kubehenge")); err != nil {
+			t.Error(err)
+		}
+		if err := os.MkdirAll(filepath.Join(u.binary("kubehenge"), "x"), 0o700); err != nil {
+			t.Error(err)
+		}
+		return errors.New("the interface did not answer")
+	}
+	if err := u.Spool.Request(UpdateRequest{Version: "0.2.0"}); err != nil {
+		t.Fatal(err)
+	}
+	err := u.Run(context.Background())
+	if err == nil || !exists(filepath.Join(u.aside(), pendingFile)) {
+		t.Fatalf("update: %v, old release kept: %v", err, exists(filepath.Join(u.aside(), pendingFile)))
+	}
+	if err = os.RemoveAll(u.binary("kubehenge")); err != nil {
+		t.Fatal(err)
+	}
+	u.Healthy = nil
+	if err = u.RecoverAfterStop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	installedIs(t, u, "0.1.0", "")
+	if exists(u.aside()) {
+		t.Error("the old release is still set aside after it was put back")
+	}
+}
+
+// Where install.sh's script was cut off, the interface's start records it, once, for the interface to show.
+func TestRecoverRecordsAnInstallScriptCutOff(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	u, _ := newUpdater(t, rs)
+	if err := os.MkdirAll(u.aside(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(u.aside(), shellPendingFile), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Recover(context.Background()); err != nil {
+		t.Fatalf("Recover = %v", err)
+	}
+	st := u.Spool.Status()
+	if st == nil || st.State != StateFailed || !strings.Contains(st.Error, "install.sh --upgrade") {
+		t.Fatalf("status = %+v", st)
+	}
+	when := st.Time
+	if err := u.Recover(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if again := u.Spool.Status(); !again.Time.Equal(when) {
+		t.Error("the record was written again")
+	}
+}

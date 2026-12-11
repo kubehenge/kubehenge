@@ -155,8 +155,8 @@ func (u *Updater) Run(ctx context.Context) error {
 	if exists(filepath.Join(u.aside(), pendingFile)) {
 		return u.refuse(errors.New("an earlier upgrade cut off in the middle is still to be undone, once the management cluster run under way ends. Ask again then"))
 	}
-	if exists(filepath.Join(u.aside(), "shell-pending")) {
-		return u.refuse(errors.New("an upgrade by install.sh was cut off in the middle. Run install.sh --upgrade again, which undoes it first"))
+	if exists(filepath.Join(u.aside(), shellPendingFile)) {
+		return u.refuse(errShellCutOff)
 	}
 	// A request queued during an upgrade is taken after it. Finding nothing newer, it leaves the
 	// record of the upgrade that happened.
@@ -422,7 +422,12 @@ func (u *Updater) replace(ctx context.Context, version, archive, tofu string) er
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(sw.aside) }()
+	// A restore that failed keeps the old software, which the next run or start undoes from pending.json.
+	defer func() {
+		if !sw.unrestored {
+			_ = os.RemoveAll(sw.aside)
+		}
+	}()
 	u.at(StepInstall)
 	err = u.install(archive, sw.aside)
 	if err == nil && tofu != "" {
@@ -454,6 +459,8 @@ type swap struct {
 	aside string
 	// tofu tells that the upgrade replaces OpenTofu, and restarted that it restarted the interface.
 	tofu, restarted bool
+	// unrestored tells that putting the old software back failed, so the copy in aside is the only one.
+	unrestored bool
 }
 
 func (u *Updater) aside() string {
@@ -464,6 +471,12 @@ func (u *Updater) aside() string {
 // while no upgrade holds the job lock, it is an upgrade cut off in the middle, by a reboot or a
 // kill, and the old software is all there to put back.
 const pendingFile = "pending.json"
+
+// shellPendingFile is what install.sh's upgrade script leaves while it swaps. The script undoes it
+// itself, so the updater only reports it.
+const shellPendingFile = "shell-pending"
+
+var errShellCutOff = errors.New("an upgrade by install.sh was cut off in the middle. Run install.sh --upgrade again, which undoes it first")
 
 // pendingSwap is what pendingFile records.
 type pendingSwap struct {
@@ -532,6 +545,12 @@ func (u *Updater) undoCutOff() (pendingSwap, bool, error) {
 	defer unlock()
 	raw, err := os.ReadFile(filepath.Join(u.aside(), pendingFile))
 	if errors.Is(err, fs.ErrNotExist) {
+		if exists(filepath.Join(u.aside(), shellPendingFile)) {
+			if st := u.Spool.Status(); st == nil || st.State != StateFailed || st.Error != errShellCutOff.Error() {
+				u.write(&UpdateStatus{State: StateFailed, From: u.Current, Time: time.Now(), Error: errShellCutOff.Error()})
+			}
+			return pendingSwap{}, false, nil
+		}
 		if st := u.Spool.Status(); st != nil && st.State == StateUpdating {
 			st.State, st.Time = StateFailed, time.Now()
 			st.Error = "the appliance stopped during the upgrade, before it replaced the software"
@@ -574,6 +593,7 @@ func (sw *swap) rollBack(ctx context.Context, cause error) error {
 	ctx = context.WithoutCancel(ctx)
 	u := sw.u
 	err := sw.restore()
+	sw.unrestored = err != nil
 	if err == nil && sw.restarted {
 		err = u.Restart(ctx)
 		if err == nil && u.Healthy != nil {
