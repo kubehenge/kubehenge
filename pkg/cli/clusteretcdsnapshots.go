@@ -38,7 +38,7 @@ func (o *clusterOptions) etcdSnapshotsCommand() *cobra.Command {
 	}
 	o.namespaceFlag(cmd.PersistentFlags())
 	list := &cobra.Command{
-		Use:   "list NAME",
+		Use:   listClusterUse,
 		Short: "Show where the cluster's etcd snapshots are kept, and list them newest first",
 		Args:  argsSay(cobra.ExactArgs(1), clusterNameArg),
 		RunE: func(cmd *cobra.Command, args []string) error {

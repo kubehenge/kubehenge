@@ -134,7 +134,7 @@ warnings, and changes nothing.`,
 
 	cmd.AddCommand(slices.Concat([]*cobra.Command{
 		list, get, kubeconfig, o.createCommand(), o.waitCommand(), o.backupCommand(), o.backupsCommand(), o.restoreCommand(), o.exportCommand(), scale, o.upgradeCommand(), o.acceptUpgradeCommand(), o.timeoutsCommand(), pause, resume, deleteCmd,
-		o.poolCommand(), o.updateCommand(), o.machineCommand(), o.etcdCommand(), o.etcdSnapshotsCommand(), o.removedEtcdSnapshotsCommand(),
+		o.poolCommand(), o.updateCommand(), o.credentialCommand(), o.machineCommand(), o.etcdCommand(), o.etcdSnapshotsCommand(), o.removedEtcdSnapshotsCommand(),
 	}, o.addonCommands())...)
 	return cmd
 }
@@ -232,6 +232,9 @@ request the controller defragments large, fragmented members inside the cluster'
 }
 
 const clusterNameArg = "give the cluster's name"
+
+// listClusterUse is the usage of a list command of one cluster.
+const listClusterUse = "list NAME"
 
 // createFlags are the values of the create command's flags.
 type createFlags struct {
