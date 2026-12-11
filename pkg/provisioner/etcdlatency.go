@@ -271,13 +271,14 @@ func (w *EtcdLatencyWatch) watch(ctx context.Context, c *clusterv1.Cluster) erro
 		return nil
 	}
 	members, err := w.Etcd.WALFsync(ctx, c)
+	if err != nil {
+		// A member that could not be read may be the slow one, so the condition stays as it is.
+		return fmt.Errorf("reading the etcd members of %s: %w", c.Name, err)
+	}
 	if len(members) == 0 {
-		if err != nil {
-			return fmt.Errorf("reading the etcd members of %s: %w", c.Name, err)
-		}
 		return nil
 	}
-	return errors.Join(err, w.mark(ctx, c, EtcdLatencyConditionOf(members)))
+	return w.mark(ctx, c, EtcdLatencyConditionOf(members))
 }
 
 // EtcdLatencyConditionOf is the condition for the members read, nil when none is too slow.

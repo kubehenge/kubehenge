@@ -141,6 +141,14 @@ func TestEtcdLatencyWatch(t *testing.T) {
 	if meta.FindStatusCondition(f.cluster().Status.Conditions, EtcdLatencyCondition) == nil {
 		t.Error("a failed reading cleared the condition")
 	}
+	// A look that reads only some members, all fast, leaves it too.
+	etcd.members, etcd.err = []MemberFsync{{Member: "etcd-b", P99: 4 * time.Millisecond, Syncs: 9500}}, errors.New("member etcd-a: timed out")
+	if err := w.watch(t.Context(), f.cluster()); err == nil {
+		t.Error("a partial reading was not reported")
+	}
+	if meta.FindStatusCondition(f.cluster().Status.Conditions, EtcdLatencyCondition) == nil {
+		t.Error("a partial reading cleared the condition")
+	}
 	// Once the disk is fast, it goes.
 	etcd.members, etcd.err = []MemberFsync{{Member: "etcd-a", P99: 4 * time.Millisecond, Syncs: 9500}}, nil
 	if cond := look(); cond != nil {
