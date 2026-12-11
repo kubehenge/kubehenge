@@ -125,8 +125,9 @@ func (m *Manager) Save(req *Request) (*View, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The account belongs to a directory. Another directory registers a new one.
-	if acct, ok := m.readAccount(); ok && acct.Directory != set.Directory {
+	// The account belongs to a directory and to the binding it registered with. Another directory
+	// or binding registers a new one.
+	if acct, ok := m.readAccount(); ok && (acct.Directory != set.Directory || (old != nil && (old.KeyID != set.KeyID || old.HMACKey != set.HMACKey))) {
 		if err = m.store.remove(accountFile); err != nil {
 			return nil, err
 		}

@@ -1221,6 +1221,10 @@ To avoid handing out the admin identity, sign in to a cluster with an [identity 
 
 A leaked recovery key opens every stored spec's Secrets, and a removed recipient still opens specs sealed before it was removed. Run `kubehenge appliance spec-key rotate`. It makes a new key and re-seals every stored spec to it and the remaining recipients. Removing a recipient in the backup settings does the same re-seal. Export again afterwards: older exports carry the old key, and copies of the specs taken earlier stay open to it.
 
+### A module token leaked
+
+The module's Proxmox VE API tokens have no expiry. To revoke a leaked one, delete it in Proxmox VE, then apply the management cluster again. The apply notices the missing token and makes a new one.
+
 ### The management cluster's talosconfig or kubeconfig leaked
 
 The copy opens the management cluster until its certificate expires, up to a year after the last apply. The state's passphrase and the Proxmox VE privileges guard only the download, not a copy. Kubehenge does not rotate the management cluster's CAs itself. The module creates them once, so applying again renews the certificates but keeps the CA.
