@@ -368,7 +368,8 @@ func (r *VMFirewall) machinesVM(ctx context.Context, cluster *clusterv1.Cluster,
 	}
 	i := slices.IndexFunc(guests, func(g pveGuest) bool { return g.VMID == vmid && g.Type == qemuType })
 	if i < 0 {
-		return nil, ctrl.Result{}, nil
+		// The list can be a few seconds old, so a VM just made may not be in it yet.
+		return nil, ctrl.Result{RequeueAfter: firewallUnsettled}, nil
 	}
 	guest := &guests[i]
 	if name := vmNameOf(pm, cluster.Name); guest.Pool != names.Pool || guest.Name != name {

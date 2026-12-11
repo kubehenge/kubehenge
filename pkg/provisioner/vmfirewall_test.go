@@ -629,7 +629,7 @@ func TestVMFirewallLeavesAbsentVMsAlone(t *testing.T) {
 	t.Parallel()
 	absent := newFWFixture(t)
 	delete(absent.pve.vms, 100)
-	if res, err := absent.run(); err != nil || res.RequeueAfter != 0 || len(absent.pve.written()) != 0 {
+	if res, err := absent.run(); err != nil || res.RequeueAfter != firewallUnsettled || len(absent.pve.written()) != 0 {
 		t.Errorf("absent VM: %+v, %v, writes %v", res, err, absent.pve.written())
 	}
 
