@@ -548,6 +548,29 @@ func TestHALetsGoOfADeletedCluster(t *testing.T) {
 	}
 }
 
+// A cluster gone from Kubernetes with its HA resources and rules still in Proxmox VE.
+func TestHASweepsAClusterThatIsGone(t *testing.T) {
+	t.Parallel()
+	f := newHAFixture(t, shared(), "pve1", "pve2", "pve3")
+	f.reconcile()
+	other := HAComment("other-pool")
+	f.pve.resources["vm:900"] = other
+	c := &clusterv1.Cluster{}
+	if err := f.kube.Get(t.Context(), client.ObjectKey{Namespace: "team-a", Name: "web"}, c); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.kube.Delete(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	f.reconcile()
+	if got := f.pve.haResources(); len(got) != 1 || got["vm:900"] != other {
+		t.Errorf("HA resources %v; want only the other cluster's", got)
+	}
+	if got := f.pve.rule(haRuleID(webPool, apartRule)); got != nil {
+		t.Errorf("apart %v", got)
+	}
+}
+
 // Someone else added an HA resource, or removed one, after the controller read the list.
 func TestHAToleratesChangesMadeMeanwhile(t *testing.T) {
 	t.Parallel()

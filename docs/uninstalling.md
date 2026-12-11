@@ -82,8 +82,8 @@ The names below are the defaults. The users, groups and roles start with the man
   - `kubehenge-ha@pve` where Proxmox VE HA is on
   - `kubehenge-etcd-restore@pve` where etcd restores are on
   - `kubehenge-template-builder@pve` where the weekly template build is on
-- the groups: `kubehenge-clusters`, which every cluster's user joins, and `kubehenge-clusters-audit`, for the HA rule labels, unless they were switched off for every cluster.
-- the roles, each named `kubehenge-…`, and the permissions that grant them.
+- the groups: `kubehenge-clusters`, which every cluster's user joins, `kubehenge-tokens`, which every user with a token joins, and `kubehenge-clusters-audit`, for the HA rule labels, unless they were switched off for every cluster.
+- the roles, each named `kubehenge-…`, and the permissions that grant them. The `proxmox_objects` output names each one.
 
 ## Remove the appliance
 
@@ -112,8 +112,8 @@ For a lost state passphrase, or to set up again from nothing:
      - `kubehenge-ha@pve` (Proxmox VE HA)
      - `kubehenge-etcd-restore@pve` (etcd restores)
      - `kubehenge-upgrader@pve` (automatic upgrades of the management cluster)
-   - the groups `kubehenge-clusters` and, where HA rule labels were on, `kubehenge-clusters-audit`.
-   - the roles named `kubehenge-…`.
+   - the groups `kubehenge-clusters`, `kubehenge-tokens` and, where HA rule labels were on, `kubehenge-clusters-audit`.
+   - the roles named `kubehenge-…`, and the four upgrader roles `KubehengeUpgraderAudit`, `KubehengeUpgrader`, `KubehengeUpgraderImages` and `KubehengeUpgraderTokens`, which are case-sensitive and so missed by a search for `kubehenge-`.
    - the Talos disk image, `talos-<version>-<id>-nocloud-amd64.qcow2`, on the Talos image storage of each node that ran the management cluster.
 3. [Remove the appliance](#remove-the-appliance) and install it again.
 

@@ -55,7 +55,7 @@ type Cloud interface {
 	// RemoveEmptyVolumeHolders removes the cluster's holder VMs that hold no copy.
 	RemoveEmptyVolumeHolders(ctx context.Context, n Names) error
 	// Remove deletes the cluster's objects. storage is the cluster's storage variable, empty when unset.
-	Remove(ctx context.Context, n Names, held Credentials, storage string) error
+	Remove(ctx context.Context, n Names, held Credentials, storages []string) error
 }
 
 // Reconciler provisions the Proxmox VE side of Clusters built from Kubehenge's ClusterClasses.
@@ -517,11 +517,11 @@ func (r *Reconciler) removeProxmox(ctx context.Context, cluster *clusterv1.Clust
 	if err != nil {
 		return false, err
 	}
-	storage, _, err := optionalVariable[string](cluster, "storage")
+	storages, err := clusterStorages(cluster)
 	if err != nil {
 		return false, err
 	}
-	if err := r.Cloud.Remove(ctx, names, held, storage); err != nil {
+	if err := r.Cloud.Remove(ctx, names, held, storages); err != nil {
 		return false, fmt.Errorf("removing the cluster's Proxmox VE objects: %w", err)
 	}
 	log.Info("removed the cluster's Proxmox VE objects", "pool", names.Pool)

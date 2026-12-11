@@ -81,6 +81,20 @@ func storagesOf(classes []StorageClassSpec) []string {
 	return out
 }
 
+// clusterStorages are the storages a cluster's volumes can be on: its storage variable and those of
+// its extra StorageClasses.
+func clusterStorages(cluster *clusterv1.Cluster) ([]string, error) {
+	storage, _, err := optionalVariable[string](cluster, "storage")
+	if err != nil {
+		return nil, err
+	}
+	extra, err := storageClassesOf(cluster)
+	if err != nil {
+		return nil, err
+	}
+	return append([]string{storage}, storagesOf(extra)...), nil
+}
+
 // checkStorageClasses refuses extra StorageClasses whose name is not a Kubernetes name, repeats
 // another's or the default's, or that name no storage.
 func checkStorageClasses(c *clusterv1.Cluster) error {
