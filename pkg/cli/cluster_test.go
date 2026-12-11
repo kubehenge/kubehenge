@@ -80,8 +80,9 @@ func TestClusterListShowsTheRunningVersionOfAnUpgrade(t *testing.T) {
 type fakeClusterAPI struct {
 	mu   sync.Mutex
 	sent []string
-	// paused makes the cluster web a paused one.
-	paused bool
+	// paused makes the cluster web a paused one, and version the one it runs.
+	paused  bool
+	version string
 }
 
 func (f *fakeClusterAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -126,7 +127,7 @@ func (f *fakeClusterAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /api/fleet/health":
 		_, _ = io.WriteString(w, `[{"namespace":"clusters","name":"web","verdict":"degraded"}]`)
 	case "GET /api/clusters/clusters/web":
-		_, _ = fmt.Fprintf(w, `{"namespace":"clusters","name":"web","paused":%t}`, f.paused)
+		_, _ = fmt.Fprintf(w, `{"namespace":"clusters","name":"web","paused":%t,"version":%q}`, f.paused, f.version)
 	case "GET /api/clusters/clusters/web/upgrade-checks":
 		if r.URL.Query().Get("version") == "v1.35.1" {
 			_, _ = io.WriteString(w, `{"removedAPIs":[],"webhooks":[],"unchecked":[],"lines":[
@@ -179,13 +180,20 @@ func loggedIn(t *testing.T, url, token string) context.Context {
 
 func runCluster(t *testing.T, url, token string, args ...string) (string, error) {
 	t.Helper()
+	out, _, err := runClusterStreams(t, url, token, args...)
+	return out, err
+}
+
+// runClusterStreams is runCluster with what the command wrote to standard error apart.
+func runClusterStreams(t *testing.T, url, token string, args ...string) (string, string, error) {
+	t.Helper()
 	cmd := newClusterCommand()
-	var out bytes.Buffer
+	var out, errOut bytes.Buffer
 	cmd.SetOut(&out)
-	cmd.SetErr(io.Discard)
+	cmd.SetErr(&errOut)
 	cmd.SetArgs(args)
 	err := cmd.ExecuteContext(loggedIn(t, url, token))
-	return out.String(), err
+	return out.String(), errOut.String(), err
 }
 
 // Scaling every pool away says what the plan warns of, as kubectl gets it from the webhook, before the change.
@@ -193,9 +201,9 @@ func TestClusterScaleToNoWorkersWarns(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(&fakeClusterAPI{})
 	t.Cleanup(srv.Close)
-	out, err := runCluster(t, srv.URL, "dev@pve!ci=secret", "scale", "web", "--workers", "md-0=0")
-	if err != nil || !strings.HasPrefix(out, "warning: Removes every worker.") || !strings.Contains(out, "cluster web changed") {
-		t.Errorf("scale to none = %q, %v", out, err)
+	out, errOut, err := runClusterStreams(t, srv.URL, "dev@pve!ci=secret", "scale", "web", "--workers", "md-0=0")
+	if err != nil || !strings.HasPrefix(errOut, "warning: Removes every worker.") || out != "cluster web changed\n" {
+		t.Errorf("scale to none = %q, %q, %v", out, errOut, err)
 	}
 }
 
@@ -576,6 +584,33 @@ func TestClusterCommandsSayWhatWentWrong(t *testing.T) {
 	}
 }
 
+// A node no cluster has machines on is an empty result, not a failure, so a script can count it.
+func TestClusterListWithNothingOnTheNodePrintsAnEmptyList(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(&fakeClusterAPI{})
+	t.Cleanup(srv.Close)
+	for output, want := range map[string]string{"json": "[]", "yaml": "[]"} {
+		out, err := runCluster(t, srv.URL, "dev@pve!ci=secret", "list", "--node", "pve9", "-o", output)
+		if err != nil || strings.TrimSpace(out) != want {
+			t.Errorf("-o %s = %q, %v, want %s", output, out, err, want)
+		}
+	}
+}
+
+// Deleting a cluster that is gone says so and succeeds, so a repeated cleanup step passes.
+func TestClusterDeleteOfAClusterAlreadyGoneSucceeds(t *testing.T) {
+	t.Parallel()
+	fake := &fakeClusterAPI{}
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+	out, err := runCluster(t, srv.URL, "dev@pve!ci=secret", "delete", "nope", "--yes")
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if err != nil || out != "cluster nope is already gone\n" || len(fake.sent) != 0 {
+		t.Errorf("delete = %q, %v, sent %v", out, err, fake.sent)
+	}
+}
+
 func TestClusterListShowsTheNodesAndFiltersByOne(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(&fakeClusterAPI{})
@@ -585,8 +620,9 @@ func TestClusterListShowsTheNodesAndFiltersByOne(t *testing.T) {
 	if err != nil || !strings.Contains(out, "pve1,pve2") || strings.Contains(out, "twin") {
 		t.Errorf("--node pve2: %v\n%s", err, out)
 	}
-	if _, err = runCluster(t, srv.URL, token, "list", "--node", "pve9"); err == nil || !strings.Contains(err.Error(), "no cluster has machines on Proxmox VE node pve9") {
-		t.Errorf("--node pve9: %v", err)
+	out, err = runCluster(t, srv.URL, token, "list", "--node", "pve9")
+	if err != nil || strings.Contains(out, "web") || !strings.HasPrefix(out, "NAMESPACE") {
+		t.Errorf("--node pve9: %v\n%s", err, out)
 	}
 	out, err = runCluster(t, srv.URL, token, "list", "--node", "pve1", "-o", "yaml")
 	if err != nil || !strings.Contains(out, "name: web") || strings.Contains(out, "twin") || strings.HasPrefix(out, "[") {
@@ -634,9 +670,9 @@ func TestClusterScaleSaysTheClusterIsPaused(t *testing.T) {
 	fake := &fakeClusterAPI{paused: true}
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
-	out, err := runCluster(t, srv.URL, "dev@pve!ci=secret", "scale", "web", "--workers", "md-0=4")
-	if err != nil || !strings.Contains(out, ui.PausedWarning) {
-		t.Errorf("scale: %q, %v", out, err)
+	out, errOut, err := runClusterStreams(t, srv.URL, "dev@pve!ci=secret", "scale", "web", "--workers", "md-0=4")
+	if err != nil || !strings.Contains(errOut, ui.PausedWarning) || strings.Contains(out, "paused") {
+		t.Errorf("scale: %q, %q, %v", out, errOut, err)
 	}
 	if out, err = runCluster(t, srv.URL, "dev@pve!ci=secret", "resume", "web"); err != nil || strings.Contains(out, "paused") {
 		t.Errorf("resume: %q, %v", out, err)

@@ -32,6 +32,8 @@ const (
 	// pollTries and pollRetryPause bound how a failed poll is asked again.
 	pollTries      = 3
 	pollRetryPause = 500 * time.Millisecond
+	// pollOutage is how long a wait on a run rides out failed polls before it gives up.
+	pollOutage = 5 * time.Minute
 	// snapshotWait and restoreWait bound how long take and restore wait for the result.
 	snapshotWait = 15 * time.Minute
 	restoreWait  = time.Hour
@@ -464,6 +466,7 @@ func (o *applianceOptions) snapshotsCommand() *cobra.Command {
 
 func (o *applianceOptions) takeSnapshotCommand() *cobra.Command {
 	wait := true
+	timeout := snapshotWait
 	cmd := &cobra.Command{
 		Use:   "take",
 		Short: "Take a snapshot of the management cluster's etcd now",
@@ -480,7 +483,7 @@ func (o *applianceOptions) takeSnapshotCommand() *cobra.Command {
 				if !wait {
 					return say(cmd, "Taking a snapshot")
 				}
-				taken, err := s.untilTaken(ctx, &before)
+				taken, err := s.untilTaken(ctx, &before, timeout)
 				if err != nil {
 					return err
 				}
@@ -489,12 +492,13 @@ func (o *applianceOptions) takeSnapshotCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&wait, "wait", true, "wait until the snapshot is stored")
+	cmd.Flags().DurationVar(&timeout, "timeout", snapshotWait, "how long to wait before failing, while the snapshot goes on in the appliance")
 	return cmd
 }
 
 // untilTaken waits for the snapshot asked for after before, and returns its name.
-func (s *applianceSession) untilTaken(ctx context.Context, before *appliance.EtcdBackupStatus) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, snapshotWait)
+func (s *applianceSession) untilTaken(ctx context.Context, before *appliance.EtcdBackupStatus, timeout time.Duration) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	for {
 		var now appliance.EtcdBackupStatus
@@ -663,30 +667,42 @@ KUBEHENGE_PASSPHRASE.`,
 	return cmd
 }
 
-// untilJobEnds follows the appliance's run until it ends. It prints its log as it grows.
-func (s *applianceSession) untilJobEnds(ctx context.Context, out io.Writer) error {
-	ctx, cancel := context.WithTimeout(ctx, restoreWait)
+// untilJobEnds follows the appliance's run until it ends, for at most timeout. It prints its log as
+// it grows, and asks again for as long as pollOutage after polls fail, as a restarting service does.
+func (s *applianceSession) untilJobEnds(ctx context.Context, out io.Writer, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeoutCause(ctx, timeout, fmt.Errorf("the run did not end within %s", timeout))
 	defer cancel()
+	stopped := func(err error) error {
+		return fmt.Errorf("stopped waiting for the run, which goes on in the appliance: %w", cmp.Or(context.Cause(ctx), err))
+	}
 	printed := 0
+	var failingSince time.Time
 	for {
 		var v struct {
 			Job *appliance.JobView `json:"job"`
 		}
 		if _, err := s.call(ctx, http.MethodGet, "/api/setup", nil, &v); err != nil {
-			return err
-		}
-		if v.Job == nil {
-			return errors.New("the interface shows no run")
-		}
-		printed = printLog(out, v.Job, printed)
-		switch v.Job.State {
-		case appliance.StateSucceeded:
-			return nil
-		case appliance.StateFailed:
-			return fmt.Errorf("%s\nTo report it, write the bundle with: kubehenge diagnose --management", v.Job.Error)
+			if failingSince.IsZero() {
+				failingSince = time.Now()
+			}
+			if ctx.Err() != nil || time.Since(failingSince) > pollOutage {
+				return stopped(err)
+			}
+		} else {
+			failingSince = time.Time{}
+			if v.Job == nil {
+				return errors.New("the interface shows no run")
+			}
+			printed = printLog(out, v.Job, printed)
+			switch v.Job.State {
+			case appliance.StateSucceeded:
+				return nil
+			case appliance.StateFailed:
+				return fmt.Errorf("%s\nTo report it, write the bundle with: kubehenge diagnose --management", v.Job.Error)
+			}
 		}
 		if err := pause(ctx); err != nil {
-			return fmt.Errorf("waiting for the run: %w", err)
+			return stopped(err)
 		}
 	}
 }

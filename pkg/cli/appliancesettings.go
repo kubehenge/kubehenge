@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -170,6 +171,9 @@ func savedSettings(ctx context.Context, s *applianceSession) (*appliance.Setting
 	return &settings, view.Settings, nil
 }
 
+// errNoSettingsChange is a change that leaves the saved settings as they are, so nothing is applied.
+var errNoSettingsChange = errors.New("no changes")
+
 // settingsChange is what settings set changes in the saved settings. A setting it does not set keeps
 // its value.
 type settingsChange struct {
@@ -205,8 +209,20 @@ func (c *settingsChange) apply(ctx context.Context, s *applianceSession) ([]appl
 	if err != nil {
 		return nil, err
 	}
+	before, err := settingsTree(settings)
+	if err != nil {
+		return nil, err
+	}
 	for _, edit := range c.edits {
 		edit(settings)
+	}
+	after, err := settingsTree(settings)
+	if err != nil {
+		return nil, err
+	}
+	// With --add-missing-roots a save with no edit still has its use: the refusal names the roots.
+	if !c.addRoots && reflect.DeepEqual(before, after) {
+		return nil, errNoSettingsChange
 	}
 	save := func() error {
 		_, saveErr := s.call(ctx, http.MethodPost, "/api/setup", map[string]any{"settings": settings, "passphrase": c.passphrase}, nil)
@@ -230,6 +246,9 @@ func (c *settingsChange) apply(ctx context.Context, s *applianceSession) ([]appl
 // applyAndSay applies the change and says which roots it added to the site CA.
 func (c *settingsChange) applyAndSay(ctx context.Context, cmd *cobra.Command, s *applianceSession) error {
 	added, err := c.apply(ctx, s)
+	if errors.Is(err, errNoSettingsChange) {
+		return say(cmd, "No changes")
+	}
 	if err != nil {
 		return err
 	}

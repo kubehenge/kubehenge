@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -60,6 +61,8 @@ type fakeInterface struct {
 	acme []string
 	// failPolls is how many reads of the backup status fail with a 502 once a snapshot was asked for.
 	failPolls int
+	// failSetups is how many reads of the run fail with a 502.
+	failSetups int
 }
 
 func newFakeInterface(t *testing.T) *fakeInterface {
@@ -219,6 +222,11 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 	}))
 	const saved = `"appliance":true,"allowed":true,"settings":{"bridge":"vmbr0","timeZone":"Europe/Zurich","siteBundle":"stale","proxy":{"url":"http://p.example:3128","user":"u","passwordSet":true}}`
 	mux.HandleFunc("GET /api/setup", f.admin(func(w http.ResponseWriter, _ *http.Request) {
+		if f.failSetups > 0 {
+			f.failSetups--
+			answer(w, http.StatusBadGateway, `{"error":"bad gateway"}`)
+			return
+		}
 		f.setups++
 		if f.setups == 1 {
 			answer(w, http.StatusOK, `{`+saved+`,"job":{"kind":"etcd-restore","state":"running","log":["Restoring"],"lines":1}}`)
@@ -443,6 +451,44 @@ func TestApplianceEtcdBackupsTakeAsksAgainAfterAFailedPoll(t *testing.T) {
 	out, err := f.run(f.args("admin@pve", "etcd-backups", "take")...)
 	if err != nil || out != "Taken: 20270301T130000Z-v1.37.1.db.age\n" {
 		t.Errorf("take: %v\n%s", err, out)
+	}
+}
+
+// A restore follows its run through a poll that fails, as one does while the appliance restarts a service.
+func TestApplianceEtcdBackupsRestoreRidesOutAFailedPoll(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	f.failSetups = 1
+	out, err := f.run(f.args("admin@pve", "etcd-backups", "restore", "20270301T120000Z-v1.37.1.db.age", "--passphrase-file", writeTemp(t, "right"))...)
+	if err != nil || !strings.HasSuffix(out, "Restored from 20270301T120000Z-v1.37.1.db.age\n") {
+		t.Errorf("restore: %v\n%s", err, out)
+	}
+}
+
+// The wait ends at --timeout and says the run goes on, so a script does not start a second one.
+func TestApplianceEtcdBackupsRestoreStopsAtTheTimeout(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	_, err := f.run(f.args("admin@pve", "etcd-backups", "restore", "20270301T120000Z-v1.37.1.db.age", "--passphrase-file", writeTemp(t, "right"), "--timeout", "1ms")...)
+	if err == nil || !strings.Contains(err.Error(), "which goes on in the appliance") || !strings.Contains(err.Error(), "did not end within 1ms") {
+		t.Errorf("restore = %v, want it to say the run goes on", err)
+	}
+}
+
+// The run's log is progress, so it goes to standard error and leaves standard output the verdict.
+func TestApplianceEtcdBackupsRestorePrintsItsLogOnStandardError(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	root := NewRoot()
+	var out, errOut bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(&errOut)
+	root.SetArgs(f.args("admin@pve", "etcd-backups", "restore", "20270301T120000Z-v1.37.1.db.age", "--passphrase-file", writeTemp(t, "right")))
+	if err := Execute(context.WithValue(t.Context(), loginFileKey{}, f.loginFile), root); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "Restored from 20270301T120000Z-v1.37.1.db.age\n" || errOut.String() != "Restoring\nThe snapshot matches its checksum\netcd runs\n" {
+		t.Errorf("stdout %q, stderr %q", out.String(), errOut.String())
 	}
 }
 

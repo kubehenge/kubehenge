@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/kubehenge/kubehenge/pkg/cli"
@@ -22,13 +23,37 @@ func shutdownSignals(ignored func(os.Signal) bool) []os.Signal {
 	return signals
 }
 
+// stoppedCode is the exit status shells give a command a signal ended, 128 plus the signal's number.
+// Any other signal, a hang-up included, exits 1 as a failure does.
+func stoppedCode(sig os.Signal) int {
+	switch sig {
+	case os.Interrupt:
+		return 130
+	case syscall.SIGTERM:
+		return 143
+	}
+	return 1
+}
+
 func main() {
 	limitMemory()
-	ctx, stop := signal.NotifyContext(context.Background(), shutdownSignals(signal.Ignored)...)
+	ctx, cancel := context.WithCancel(context.Background())
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, shutdownSignals(signal.Ignored)...)
+	var caught atomic.Value
+	go func() {
+		caught.Store(<-signals)
+		cancel()
+	}()
 	err := cli.Execute(ctx, cli.NewRoot())
-	stop()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "kubehenge:", err)
-		os.Exit(1)
+	cancel()
+	if err == nil {
+		return
 	}
+	if sig, stopped := caught.Load().(os.Signal); stopped {
+		fmt.Fprintln(os.Stderr, "kubehenge: the command was stopped")
+		os.Exit(stoppedCode(sig))
+	}
+	fmt.Fprintln(os.Stderr, "kubehenge:", err)
+	os.Exit(1)
 }

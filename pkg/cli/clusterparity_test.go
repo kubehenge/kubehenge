@@ -17,6 +17,8 @@ type parityAPI struct {
 	mu    sync.Mutex
 	sent  []string
 	reads int
+	// never keeps the boot log's ask unanswered.
+	never bool
 }
 
 func (p *parityAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -39,7 +41,7 @@ func (p *parityAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /api/clusters/clusters/web/machines/m1/boot-log":
 		p.mu.Lock()
 		p.reads++
-		asked := p.reads < 2
+		asked := p.never || p.reads < 2
 		p.mu.Unlock()
 		if asked && strings.Contains(strings.Join(p.log(), "\n"), "POST") {
 			_, _ = io.WriteString(w, `{"asked":true}`)
@@ -211,5 +213,17 @@ func TestClusterMachineBootLog(t *testing.T) {
 	}
 	if got := api.changes(); len(got) != 1 || !strings.HasPrefix(got[0], "POST /api/clusters/clusters/web/machines/m1/boot-log") {
 		t.Errorf("refresh sent %v", got)
+	}
+}
+
+// A refresh the controller never answers fails, since the log it would print is an old one.
+func TestClusterBootLogRefreshFailsWhenTheControllerDoesNotAnswer(t *testing.T) {
+	t.Parallel()
+	api := &parityAPI{never: true}
+	srv := httptest.NewServer(api)
+	t.Cleanup(srv.Close)
+	out, err := runCluster(t, srv.URL, parityToken, "machine", "boot-log", "web", "m1", "--refresh", "--timeout", "1ms")
+	if err == nil || !strings.Contains(err.Error(), "did not read the boot log within 1ms") || strings.Contains(out, "Boot log of") {
+		t.Errorf("refresh = %q, %v", out, err)
 	}
 }

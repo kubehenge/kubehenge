@@ -129,6 +129,7 @@ type snapshotRun struct {
 
 func (o *applianceOptions) snapshotRunCommand(spec *snapshotRun) *cobra.Command {
 	wait := true
+	timeout := restoreWait
 	var passphraseFile string
 	takes := argsSay(cobra.ExactArgs(1), "give the snapshot's name")
 	if spec.own {
@@ -156,7 +157,7 @@ func (o *applianceOptions) snapshotRunCommand(spec *snapshotRun) *cobra.Command 
 				if !wait {
 					return say(cmd, spec.started+name)
 				}
-				if err := s.untilJobEnds(ctx, cmd.OutOrStdout()); err != nil {
+				if err := s.untilJobEnds(ctx, cmd.ErrOrStderr(), timeout); err != nil {
 					return err
 				}
 				return say(cmd, spec.done+name)
@@ -164,6 +165,7 @@ func (o *applianceOptions) snapshotRunCommand(spec *snapshotRun) *cobra.Command 
 		},
 	}
 	cmd.Flags().BoolVar(&wait, "wait", true, "wait until the run ends, printing its log")
+	cmd.Flags().DurationVar(&timeout, "timeout", restoreWait, "how long to wait before failing, while the run goes on in the appliance")
 	cmd.Flags().StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
 	return cmd
 }

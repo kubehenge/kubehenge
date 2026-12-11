@@ -150,6 +150,8 @@ kubectl -n clusters annotate cluster prod kubehenge.dev/boot-log-request=prod-cp
 kubectl -n clusters get configmap prod-boot-logs -o jsonpath='{.data.prod-cp-abcde}'
 ```
 
+`kubehenge cluster machine boot-log NAME MACHINE --refresh` asks for a fresh read and waits for it. It exits with an error when the controller has not answered within `--timeout` (2 minutes), instead of printing the old log.
+
 #### What the boot log holds
 
 - **kubeadm, RKE2 and k3s.** The log is the end of `/var/log/cloud-init-output.log`, and of the journals of cloud-init, `containerd`, `kubelet`, `rke2-server`, `rke2-agent`, `k3s` and `k3s-agent`, whichever the node has.

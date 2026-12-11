@@ -112,11 +112,22 @@ func TestApplianceSettingsSetAndClearTheVMIDRange(t *testing.T) {
 	if _, err := f.run(f.args("admin@pve", "settings", "set", "--vm-id-range", "2000-1000")...); err == nil || !strings.Contains(err.Error(), "starts above its end") {
 		t.Errorf("an inverted range: %v", err)
 	}
-	if _, err := f.run(f.args("admin@pve", "settings", "set", "--vm-id-range", "")...); err != nil {
+	// The fake's saved settings hold no range, so something else must change for a save to be sent.
+	if _, err := f.run(f.args("admin@pve", "settings", "set", "--vm-id-range", "", "--proxmox-ha")...); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := savedBody(f)["workloadVMIDRange"]; ok {
 		t.Errorf("the cleared range was sent as %v", savedBody(f)["workloadVMIDRange"])
+	}
+}
+
+// A set that leaves the saved settings as they are applies nothing and says so.
+func TestApplianceSettingsSetWithNothingChangedAppliesNothing(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	out, err := f.run(f.args("admin@pve", "settings", "set", "--time-zone", "Europe/Zurich")...)
+	if err != nil || out != "No changes\n" || f.bodies["POST /api/setup"] != nil {
+		t.Errorf("set = %q, %v, sent %v", out, err, f.bodies["POST /api/setup"])
 	}
 }
 

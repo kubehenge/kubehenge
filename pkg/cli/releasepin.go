@@ -75,8 +75,7 @@ management cluster's API (KUBECONFIG) and a right to change that ConfigMap.`,
 				return fmt.Errorf("printing: %w", err)
 			}
 			if !yes {
-				_, err = fmt.Fprintln(out, "Not saved. Run it again with --yes to pin these.")
-				return wrapPrint(err)
+				return errors.New("not saved: add --yes to pin these")
 			}
 			if err = savePin(cmd.Context(), c, directOf(cmd), namespace, version, &pin); err != nil {
 				return err

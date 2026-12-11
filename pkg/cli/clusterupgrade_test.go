@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -15,13 +16,13 @@ func runUpgrade(t *testing.T, fake *fakeClusterAPI, stdin string, args ...string
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
 	cmd := newClusterCommand()
-	var out bytes.Buffer
+	var out, errOut bytes.Buffer
 	cmd.SetOut(&out)
-	cmd.SetErr(io.Discard)
+	cmd.SetErr(&errOut)
 	cmd.SetIn(strings.NewReader(stdin))
 	cmd.SetArgs(append([]string{"upgrade", "web"}, args...))
 	err := cmd.ExecuteContext(loggedIn(t, srv.URL, "dev@pve!ci=secret"))
-	return out.String(), err
+	return errOut.String() + out.String(), err
 }
 
 func (f *fakeClusterAPI) patches() []string {
@@ -101,6 +102,49 @@ func TestClusterUpgradeListsWhatItMeetsBeforeAsking(t *testing.T) {
 				t.Errorf("asked: %v with %v", strings.Contains(out, "Upgrade anyway"), tc.args)
 			}
 		})
+	}
+}
+
+// The list and the question go to standard error, so a script's standard output holds only the result.
+func TestClusterUpgradeKeepsTheQuestionOffStandardOutput(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(&fakeClusterAPI{})
+	t.Cleanup(srv.Close)
+	cmd := newClusterCommand()
+	var out, errOut bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
+	cmd.SetIn(strings.NewReader("y\n"))
+	cmd.SetArgs([]string{"upgrade", "web", "--version", "v1.35.1"})
+	if err := cmd.ExecuteContext(loggedIn(t, srv.URL, "dev@pve!ci=secret")); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "cluster web upgrading to v1.35.1\n" || !strings.Contains(errOut.String(), "Upgrade anyway? [y/N] ") {
+		t.Errorf("stdout %q, stderr %q", out.String(), errOut.String())
+	}
+}
+
+// With a standard input that is no terminal the question is not asked: it would hang a CI job.
+func TestConfirmedRefusesAtOnceWithoutATerminal(t *testing.T) {
+	t.Parallel()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
+	var out bytes.Buffer
+	if confirmed(r, &out) || out.Len() != 0 {
+		t.Errorf("confirmed on a pipe: asked %q", out.String())
+	}
+}
+
+// Running an upgrade again, or to the version the cluster is set to, is done already and no failure.
+func TestClusterUpgradeToTheVersionItRunsSaysSoAndChangesNothing(t *testing.T) {
+	t.Parallel()
+	fake := &fakeClusterAPI{version: "v1.34.9"}
+	out, err := runUpgrade(t, fake, "", "--version", "v1.34.9")
+	if err != nil || out != "cluster web is already set to v1.34.9\n" || len(fake.patches()) != 0 {
+		t.Errorf("out %q, err %v, sent %v", out, err, fake.patches())
 	}
 }
 

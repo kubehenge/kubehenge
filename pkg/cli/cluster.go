@@ -32,6 +32,8 @@ type clusterOptions struct {
 	namespace, output, node string
 	// dryRun makes a change command print the interface's plan and change nothing.
 	dryRun bool
+	// errOut takes warnings, which stay out of what a script reads from standard output.
+	errOut io.Writer
 }
 
 func newClusterCommand() *cobra.Command {
@@ -49,6 +51,7 @@ warnings, and changes nothing.`,
 		Example: `  kubehenge cluster list --node pve3
   kubehenge cluster upgrade web --version v1.37.2
   kubehenge cluster scale web --workers workers=5`,
+		PersistentPreRun: func(cmd *cobra.Command, _ []string) { o.errOut = cmd.ErrOrStderr() },
 	}
 
 	list := &cobra.Command{
@@ -524,9 +527,6 @@ func (o *clusterOptions) list(ctx context.Context, out io.Writer) error {
 	}
 	if o.node != "" {
 		clusters = slices.DeleteFunc(clusters, func(c listedCluster) bool { return !slices.Contains(c.Hosts, o.node) })
-		if len(clusters) == 0 {
-			return fmt.Errorf("no cluster has machines on Proxmox VE node %s", o.node)
-		}
 	}
 	if o.output != "" {
 		return o.writeClusters(out, body, clusters)
@@ -553,7 +553,7 @@ func (o *clusterOptions) writeClusters(out io.Writer, body []byte, kept []listed
 		if err := json.Unmarshal(body, &all); err != nil {
 			return fmt.Errorf("reading the clusters: %w", err)
 		}
-		var picked []json.RawMessage
+		picked := []json.RawMessage{}
 		for _, raw := range all {
 			var c listedCluster
 			if json.Unmarshal(raw, &c) == nil && slices.ContainsFunc(kept, func(k listedCluster) bool { return k.Namespace == c.Namespace && k.Name == c.Name }) {
@@ -1038,13 +1038,13 @@ func (o *clusterOptions) change(ctx context.Context, out io.Writer, name string,
 		return err
 	}
 	if _, resuming := req["paused"]; !resuming && !o.dryRun {
-		o.warnIfPaused(ctx, out, path, name)
+		o.warnIfPaused(ctx, path, name)
 	}
 	o.renamePools(ctx, path, req)
 	if o.dryRun {
 		return o.showPlan(ctx, out, path, name, req)
 	}
-	o.warnOf(ctx, out, path, req)
+	o.warnOf(ctx, path, req)
 	if _, err := o.call(ctx, http.MethodPatch, path, req); err != nil {
 		return err
 	}
@@ -1054,7 +1054,7 @@ func (o *clusterOptions) change(ctx context.Context, out io.Writer, name string,
 
 // warnIfPaused says what the interface says of a change to a paused cluster, which Cluster API leaves
 // undone until it is resumed. The change is still made, as in the interface.
-func (o *clusterOptions) warnIfPaused(ctx context.Context, out io.Writer, path, name string) {
+func (o *clusterOptions) warnIfPaused(ctx context.Context, path, name string) {
 	body, err := o.call(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return
@@ -1063,14 +1063,14 @@ func (o *clusterOptions) warnIfPaused(ctx context.Context, out io.Writer, path, 
 		Paused bool `json:"paused"`
 	}
 	if json.Unmarshal(body, &v) == nil && v.Paused {
-		_, _ = fmt.Fprintf(out, "%s Run kubehenge cluster resume %s to resume it.\n", ui.PausedWarning, name)
+		_, _ = fmt.Fprintf(o.errOut, "%s Run kubehenge cluster resume %s to resume it.\n", ui.PausedWarning, name)
 	}
 }
 
 // warnOf prints what the interface's plan warns of for a change, such as scaling away every
 // worker, which kubectl gets from the admission webhook. A plan that cannot be read says nothing:
 // the change itself reports what is wrong.
-func (o *clusterOptions) warnOf(ctx context.Context, out io.Writer, path string, req map[string]any) {
+func (o *clusterOptions) warnOf(ctx context.Context, path string, req map[string]any) {
 	if _, held := req["paused"]; held {
 		return
 	}
@@ -1079,7 +1079,7 @@ func (o *clusterOptions) warnOf(ctx context.Context, out io.Writer, path string,
 		return
 	}
 	for _, w := range plan.Warnings {
-		_, _ = fmt.Fprintf(out, "warning: %s\n", w)
+		_, _ = fmt.Fprintf(o.errOut, "warning: %s\n", w)
 	}
 }
 
@@ -1146,6 +1146,10 @@ type clusterRemoval struct {
 
 func (o *clusterOptions) delete(ctx context.Context, out io.Writer, removal clusterRemoval) error {
 	path, err := o.clusterPath(ctx, removal.Confirm)
+	if _, gone := errors.AsType[*noClusterError](err); gone {
+		_, _ = fmt.Fprintf(out, "cluster %s is already gone\n", removal.Confirm)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -1158,6 +1162,11 @@ func (o *clusterOptions) delete(ctx context.Context, out io.Writer, removal clus
 	_, _ = fmt.Fprintf(out, "cluster %s deleting\n", removal.Confirm)
 	return nil
 }
+
+// noClusterError is the refusal of a name no cluster the user sees has.
+type noClusterError struct{ name string }
+
+func (e *noClusterError) Error() string { return "no cluster " + e.name }
 
 // clusterPath is the interface's path of the cluster named, in --namespace or, without it, the
 // only cluster the user sees by that name.
@@ -1180,7 +1189,7 @@ func (o *clusterOptions) clusterPath(ctx context.Context, name string) (string, 
 		}
 		switch len(found) {
 		case 0:
-			return "", fmt.Errorf("no cluster %s", name)
+			return "", &noClusterError{name}
 		case 1:
 			namespace = found[0]
 		default:
