@@ -71,6 +71,12 @@ docker run -d --name kubehenge-e2e-pve --hostname pve --privileged --cgroupns=pr
     -v /sys/kernel/security:/sys/kernel/security -v "${work}/vz:/var/lib/vz" kubehenge-e2e-pve > /dev/null
 # Its storage holds the images test/e2e/ci/build.sh built for the run, when it ran.
 mkdir -p "${work}/build/registry"
+# Docker Hub's token service answers 5xx now and then, so a failed pull is tried again a minute later.
+for try in 1 2 3; do
+    docker pull -q "${REGISTRY_IMAGE}" > /dev/null && break
+    [ "${try}" -lt 3 ] || exit 1
+    sleep 60
+done
 docker run -d --name kubehenge-e2e-registry --network kubehenge-e2e --ip 172.21.99.3 \
     -v "${work}/build/registry:/var/lib/registry" -e OTEL_TRACES_EXPORTER=none "${REGISTRY_IMAGE}" > /dev/null
 
