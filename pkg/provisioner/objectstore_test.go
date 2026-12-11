@@ -624,7 +624,7 @@ func TestASnapshotIsOneObjectAndItsRecordNeverACopy(t *testing.T) {
 	f, srv := newFakeS3(t, defaultBackupRegion)
 	store := openFake(t, srv, "")
 	ctx := context.Background()
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}

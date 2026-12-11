@@ -712,7 +712,7 @@ func TestSealStreamsInBoundedMemory(t *testing.T) {
 	t.Parallel()
 	const size = 64 << 20
 	const bound = 1 << 20
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}

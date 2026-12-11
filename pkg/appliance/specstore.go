@@ -41,7 +41,7 @@ func (a *Appliance) StoreClusterSpec(ctx context.Context, namespace, name string
 func (a *Appliance) specKeyFile() string { return a.etcdBackupFile("spec-recovery.key") }
 
 // specIdentity reads the recovery key, which never leaves the appliance except in an export.
-func (a *Appliance) specIdentity() (*age.X25519Identity, error) {
+func (a *Appliance) specIdentity() (*age.HybridIdentity, error) {
 	raw, err := os.ReadFile(a.specKeyFile())
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, ErrNoSpecKey
@@ -49,7 +49,7 @@ func (a *Appliance) specIdentity() (*age.X25519Identity, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading the recovery key: %w", err)
 	}
-	id, err := age.ParseX25519Identity(strings.TrimSpace(string(raw)))
+	id, err := age.ParseHybridIdentity(strings.TrimSpace(string(raw)))
 	if err != nil {
 		return nil, fmt.Errorf("reading the recovery key: %w", err)
 	}
@@ -57,12 +57,12 @@ func (a *Appliance) specIdentity() (*age.X25519Identity, error) {
 }
 
 // ensureSpecIdentity reads the recovery key and makes it where there is none.
-func (a *Appliance) ensureSpecIdentity() (*age.X25519Identity, error) {
+func (a *Appliance) ensureSpecIdentity() (*age.HybridIdentity, error) {
 	id, err := a.specIdentity()
 	if !errors.Is(err, ErrNoSpecKey) {
 		return id, err
 	}
-	id, err = age.GenerateX25519Identity()
+	id, err = age.GenerateHybridIdentity()
 	if err != nil {
 		return nil, fmt.Errorf("making the recovery key: %w", err)
 	}
@@ -94,7 +94,7 @@ func (a *Appliance) SealSpecSecret(plain []byte) (string, error) {
 	}
 	recipients := []age.Recipient{id.Recipient()}
 	for _, key := range a.SpecRecipients() {
-		r, perr := age.ParseX25519Recipient(key)
+		r, perr := age.ParseHybridRecipient(key)
 		if perr != nil {
 			return "", fmt.Errorf("the recipient %q: %w", key, perr)
 		}

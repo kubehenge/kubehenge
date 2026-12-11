@@ -3,7 +3,9 @@ package appliance
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -90,9 +92,11 @@ func (a *Appliance) applianceCopy() backupstore.Dir {
 }
 
 // volumeIdentityKey is where the volume keeps the sealed identity of the snapshots encrypted to
-// recipient. Each appliance that ever backed up there leaves its own.
+// recipient, named by the recipient's hash, which is too long for a file name itself. Each
+// appliance that ever backed up there leaves its own.
 func volumeIdentityKey(recipient string) string {
-	return path.Join("management", "identities", recipient+".age")
+	sum := sha256.Sum256([]byte(recipient))
+	return path.Join("management", "identities", hex.EncodeToString(sum[:])+".age")
 }
 
 // setUpVolumeBackups prepares the backups onto the volume after an apply, with no input: a new key
@@ -142,7 +146,7 @@ func (a *Appliance) volumeSharesHost(ctx context.Context, admin []byte, before b
 }
 
 func newVolumeBackupKeys(passphrase string, workFactor int) (*volumeBackupKeys, error) {
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateHybridIdentity()
 	if err != nil {
 		return nil, fmt.Errorf("making the snapshots' key: %w", err)
 	}
@@ -299,7 +303,7 @@ func (a *Appliance) sleepVolume(ctx context.Context) error {
 func (a *Appliance) storeOnVolume(ctx context.Context, keys *volumeBackupKeys, file string, taken *provisioner.EtcdSnapshot) (*provisioner.EtcdSnapshot, error) {
 	// Each place fills in its own record of the snapshot.
 	snap := *taken
-	to, err := age.ParseX25519Recipient(keys.Recipient)
+	to, err := age.ParseHybridRecipient(keys.Recipient)
 	if err != nil {
 		return nil, fmt.Errorf("the snapshots' key: %w", err)
 	}
@@ -342,8 +346,8 @@ func storeFile(ctx context.Context, store provisioner.ObjectStore, folder string
 // of. Each setup makes a key of its own, so a copy left by a removed cluster names another.
 const copyOwnerKey = "management/cluster"
 
-// maxRecipient bounds what is read of the owner's recipient, an age X25519 recipient of 62 bytes.
-const maxRecipient = 256
+// maxRecipient bounds what is read of the owner's recipient, an age hybrid recipient of about 2 KB.
+const maxRecipient = 4096
 
 // ErrForeignCopy refuses the appliance's copy of a management cluster other than this one.
 var ErrForeignCopy = errors.New("the appliance's copy holds the backups of a management cluster removed since, not of this one. It is not restored onto this cluster")
@@ -405,7 +409,7 @@ const (
 func (a *Appliance) replaceCopy(ctx context.Context, keys *volumeBackupKeys, file string, taken *provisioner.EtcdSnapshot, export []byte, capBytes int64) error {
 	// The copy fills in its own record of the snapshot.
 	snap := *taken
-	to, err := age.ParseX25519Recipient(keys.Recipient)
+	to, err := age.ParseHybridRecipient(keys.Recipient)
 	if err != nil {
 		return fmt.Errorf("the snapshots' key: %w", err)
 	}

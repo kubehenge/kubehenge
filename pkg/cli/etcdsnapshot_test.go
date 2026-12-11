@@ -18,7 +18,7 @@ import (
 func TestEtcdSnapshotDecrypt(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestEtcdSnapshotDecrypt(t *testing.T) {
 		t.Error("overwrote a file")
 	}
 
-	other, err := age.GenerateX25519Identity()
+	other, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}

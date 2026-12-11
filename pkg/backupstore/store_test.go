@@ -109,7 +109,7 @@ func TestBackupStoreHoldsEtcdSnapshots(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	c := newStore(t)
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
