@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 	"testing"
 
 	"filippo.io/age"
@@ -107,7 +108,7 @@ func TestRotatingTheSpecKeyReSealsEverySpecAndRetiresTheOldKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = a.RotateSpecKey(context.Background()); err != nil {
+	if _, err = a.RotateSpecKey(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	requireOpensOnlyWith(t, store, specKeyOf(t, a), old)
@@ -134,7 +135,7 @@ func TestSpecKeyRotationStoppedHalfwayIsFinishedByTheNextRun(t *testing.T) {
 		s, err := open(target, cred)
 		return &stopsPuts{ObjectStore: s, left: 2}, err
 	}
-	if err := a.RotateSpecKey(context.Background()); err == nil {
+	if _, err := a.RotateSpecKey(context.Background()); err == nil {
 		t.Fatal("a stopped rotation reported success")
 	}
 	fresh := specKeyOf(t, a)
@@ -147,7 +148,7 @@ func TestSpecKeyRotationStoppedHalfwayIsFinishedByTheNextRun(t *testing.T) {
 		}
 	}
 	a.OpenStore = open
-	if err := a.RotateSpecKey(context.Background()); err != nil {
+	if _, err := a.RotateSpecKey(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if specKeyOf(t, a).String() != fresh.String() {
@@ -165,7 +166,7 @@ func TestSpecBuiltBeforeARotationFinishedIsStoredSealedToTheNewKey(t *testing.T)
 	// The caller has read its objects and starts to store. A whole rotation runs before the store
 	// takes its lock, so the key the caller saw is gone.
 	build := specBuilder(t, "late")
-	if err := a.RotateSpecKey(context.Background()); err != nil {
+	if _, err := a.RotateSpecKey(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.StoreClusterSpec(context.Background(), "default", "late", build); err != nil {
@@ -212,7 +213,7 @@ func TestExportTakenMidRotationOpensEverySpecAndImportFinishesIt(t *testing.T) {
 		s, err := open(target, cred)
 		return &stopsPuts{ObjectStore: s, left: 2}, err
 	}
-	if err := a.RotateSpecKey(ctx); err == nil {
+	if _, err := a.RotateSpecKey(ctx); err == nil {
 		t.Fatal("a stopped rotation reported success")
 	}
 	if !a.EtcdBackups().SpecKeyPending {
@@ -235,7 +236,7 @@ func TestExportTakenMidRotationOpensEverySpecAndImportFinishesIt(t *testing.T) {
 			}
 		}
 	}
-	if err = next.RotateSpecKey(ctx); err != nil {
+	if _, err = next.RotateSpecKey(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = os.Stat(next.retiringKeyFile()); !os.IsNotExist(err) {
@@ -244,5 +245,60 @@ func TestExportTakenMidRotationOpensEverySpecAndImportFinishesIt(t *testing.T) {
 	requireOpensOnlyWith(t, store, specKeyOf(t, next), old)
 	if specKeyOf(t, next).String() != fresh.String() {
 		t.Fatal("the imported rotation made yet another key")
+	}
+}
+
+func TestSpecNoKnownKeyOpensIsSkippedAndTheOldKeyRetired(t *testing.T) {
+	t.Parallel()
+	a, store, at := backedUp(t)
+	configure(t, a, *at)
+	storeSpecs(t, a, "one", "two")
+	stranger, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seal := func(plain []byte) (string, error) { return a.sealToRecipients(stranger, plain) }
+	foreign := specOf(t, "foreign", seal)
+	var foreignKey string
+	for key := range store.objects {
+		foreignKey = strings.Replace(key, "default.one", "default.foreign", 1)
+		if foreignKey != key {
+			break
+		}
+	}
+	store.objects[foreignKey] = foreign
+	old := specKeyOf(t, a)
+	unreadable, err := a.RotateSpecKey(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(unreadable) != 1 || unreadable[0] != foreignKey {
+		t.Fatalf("unreadable specs %v, want %s", unreadable, foreignKey)
+	}
+	if _, err = os.Stat(a.retiringKeyFile()); !os.IsNotExist(err) {
+		t.Fatalf("the old key is kept: %v", err)
+	}
+	if !bytes.Equal(store.objects[foreignKey], foreign) {
+		t.Fatal("the unreadable spec was changed")
+	}
+	delete(store.objects, foreignKey)
+	requireOpensOnlyWith(t, store, specKeyOf(t, a), old)
+}
+
+func TestSpecWriteFailureStillKeepsTheOldKey(t *testing.T) {
+	t.Parallel()
+	a, _, at := backedUp(t)
+	configure(t, a, *at)
+	storeSpecs(t, a, "one")
+	open := a.OpenStore
+	a.OpenStore = func(target *provisioner.BackupTarget, cred map[string][]byte) (provisioner.ObjectStore, error) {
+		s, err := open(target, cred)
+		return &stopsPuts{ObjectStore: s}, err
+	}
+	if _, err := a.RotateSpecKey(context.Background()); err == nil {
+		t.Fatal("a failed write reported success")
+	}
+	if _, err := os.Stat(a.retiringKeyFile()); err != nil {
+		t.Fatalf("the old key is gone: %v", err)
 	}
 }

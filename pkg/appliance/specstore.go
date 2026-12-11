@@ -163,12 +163,13 @@ func (a *Appliance) specIdentities() ([]age.Identity, error) {
 }
 
 // RotateSpecKey makes a new recovery key and re-seals every stored spec to it and the extra
-// recipients. The old key stays beside the new one until every spec is re-sealed and read back, so
+// recipients. It returns the object keys of the specs that neither key opens, which it leaves as
+// they are. The old key stays beside the new one until every spec is re-sealed and read back, so
 // a run that stops halfway is finished by the next. Specs sealed to a removed recipient are
 // re-sealed the same way.
-func (a *Appliance) RotateSpecKey(ctx context.Context) error {
+func (a *Appliance) RotateSpecKey(ctx context.Context) ([]string, error) {
 	if err := a.beginSpecRotation(); err != nil {
-		return err
+		return nil, err
 	}
 	return a.resealSpecs(ctx)
 }
@@ -196,35 +197,45 @@ func (a *Appliance) beginSpecRotation() error {
 	return writeFileAtomic(a.specKeyFile(), []byte(fresh.String()))
 }
 
+// errSpecUnreadable marks a stored spec that neither the current nor the retiring key opens.
+var errSpecUnreadable = errors.New("no known recovery key opens the spec")
+
 // resealSpecs re-seals each stored spec to the current key and recipients, and retires the old key
-// once all are done. A spec that fails keeps the old key, and the error says to run it again.
-func (a *Appliance) resealSpecs(ctx context.Context) error {
+// once all are done. A spec that fails keeps the old key, and the error says to run it again. A
+// spec that no known key opens was unreadable already, so it is skipped, logged and returned.
+func (a *Appliance) resealSpecs(ctx context.Context) ([]string, error) {
 	b, err := a.backupSetup()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	objs, err := b.store.List(ctx, path.Join(b.target.Prefix, "clusters")+"/")
 	if err != nil {
-		return fmt.Errorf("listing the stored specs: %w", err)
+		return nil, fmt.Errorf("listing the stored specs: %w", err)
 	}
 	var errs []error
+	var unreadable []string
 	for i := range objs {
 		if path.Base(objs[i].Key) != provisioner.ClusterSpecFile {
 			continue
 		}
-		if err = a.resealStored(ctx, b.store, objs[i].Key); err != nil {
+		err = a.resealStored(ctx, b.store, objs[i].Key)
+		switch {
+		case errors.Is(err, errSpecUnreadable):
+			a.Log.Warn("a stored spec is not opened by any known recovery key and is left as it is", "object", objs[i].Key)
+			unreadable = append(unreadable, objs[i].Key)
+		case err != nil:
 			errs = append(errs, fmt.Errorf("re-sealing %s: %w", objs[i].Key, err))
 		}
 	}
 	if len(errs) > 0 {
-		return fmt.Errorf("not every stored spec is re-sealed, run it again: %w", errors.Join(errs...))
+		return unreadable, fmt.Errorf("not every stored spec is re-sealed, run it again: %w", errors.Join(errs...))
 	}
 	a.specMu.Lock()
 	defer a.specMu.Unlock()
 	if err = os.Remove(a.retiringKeyFile()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("retiring the old recovery key: %w", err)
+		return unreadable, fmt.Errorf("retiring the old recovery key: %w", err)
 	}
-	return nil
+	return unreadable, nil
 }
 
 // resealStored reads a spec fresh under the lock that every write of a spec holds, re-seals it,
@@ -237,6 +248,9 @@ func (a *Appliance) resealStored(ctx context.Context, store provisioner.ObjectSt
 		return err
 	}
 	sealed, err := a.resealSpec(raw)
+	if errors.Is(err, ErrWrongSpecKey) {
+		return errSpecUnreadable
+	}
 	if err != nil {
 		return err
 	}

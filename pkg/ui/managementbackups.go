@@ -23,6 +23,8 @@ type managementBackupsView struct {
 	Targets []string `json:"targets"`
 	// KeysStored tells that an access key is kept, which a change of the settings may keep.
 	KeysStored bool `json:"keysStored"`
+	// UnreadableSpecs are the stored specs a key replacement left alone because no known key opens them.
+	UnreadableSpecs []string `json:"unreadableSpecs,omitempty"`
 }
 
 // managementSnapshotsView lists the snapshots in the target, or why it cannot.
@@ -138,7 +140,7 @@ func (s *Server) rotateSpecKey(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.mayBackUpManagement(w, r, u) {
 		return
 	}
-	err := s.Appliance.RotateSpecKey(r.Context())
+	unreadable, err := s.Appliance.RotateSpecKey(r.Context())
 	if errors.Is(err, appliance.ErrNoEtcdBackups) {
 		writeError(w, http.StatusConflict, err.Error())
 		return
@@ -147,8 +149,10 @@ func (s *Server) rotateSpecKey(w http.ResponseWriter, r *http.Request, u user) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.Log.Info("recovery key for stored specs replaced", "user", u.ticket.Username)
-	writeJSON(w, http.StatusOK, s.managementBackupsOf())
+	s.Log.Info("recovery key for stored specs replaced", "user", u.ticket.Username, "unreadable", len(unreadable))
+	v := s.managementBackupsOf()
+	v.UnreadableSpecs = unreadable
+	writeJSON(w, http.StatusOK, v)
 }
 
 func (s *Server) stopManagementBackups(w http.ResponseWriter, r *http.Request, u user) {

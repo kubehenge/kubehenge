@@ -326,7 +326,7 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 		return err
 	}
 	if slices.ContainsFunc(was, func(k string) bool { return !slices.Contains(s.SpecRecipients, k) }) {
-		if err := a.resealSpecs(ctx); err != nil {
+		if _, err := a.resealSpecs(ctx); err != nil {
 			return fmt.Errorf("a removed recipient still opens stored specs, rotate the recovery key to finish: %w", err)
 		}
 	}

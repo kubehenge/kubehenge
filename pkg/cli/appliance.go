@@ -290,8 +290,16 @@ it again. Export the appliance's state afterwards: older exports carry the old k
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
-				if _, err := s.call(ctx, http.MethodPost, "/api/appliance/spec-key/rotation", nil, nil); err != nil {
+				var res struct {
+					UnreadableSpecs []string `json:"unreadableSpecs"`
+				}
+				if _, err := s.call(ctx, http.MethodPost, "/api/appliance/spec-key/rotation", nil, &res); err != nil {
 					return err
+				}
+				if len(res.UnreadableSpecs) > 0 {
+					if err := say(cmd, "No known key opens these stored specs, so they are left as they are: "+strings.Join(res.UnreadableSpecs, ", ")); err != nil {
+						return err
+					}
 				}
 				return say(cmd, "The recovery key is replaced and the stored specs are re-sealed. Export again: kubehenge appliance export")
 			})
