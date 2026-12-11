@@ -460,7 +460,7 @@ func v6AddrSetting() *setting {
 				return nil
 			})
 			if p := m.S.Facts.Prefix6; p.IsValid() {
-				in = in.Description("The network's subnet is " + p.String())
+				in = in.Description("Subnet " + p.String())
 			}
 			return []huh.Field{in}
 		},
