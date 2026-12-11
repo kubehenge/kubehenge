@@ -555,7 +555,7 @@ func lateAdvice(c *clusterv1.Cluster, late []expiry) string {
 		case strings.HasPrefix(e.what, "the kubeconfig"), strings.HasPrefix(e.what, "the talosconfig"):
 			advice = append(advice, "check the control-plane provider's log for why it did not renew "+e.what)
 		default:
-			advice = append(advice, "rotate "+e.what+" as "+string(distributionOf(c))+" documents")
+			advice = append(advice, "rotate "+e.what+" as "+string(distributionOf(c))+" documents (docs/troubleshooting.md, \"A cluster's admin kubeconfig leaked\")")
 		}
 	}
 	return "them, " + strings.Join(advice, "; ") + "."

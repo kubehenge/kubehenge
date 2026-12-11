@@ -1206,6 +1206,23 @@ The appliance, the management cluster and every cluster check the Proxmox VE API
 - Then apply the management cluster again, so that it and the clusters check against the new CA too.
 - The new certificate has to be valid for the same name or address the appliance reaches the API at.
 
+### A cluster's admin kubeconfig leaked
+
+A cluster's admin kubeconfig and talosconfig hold client certificates that Kubernetes cannot revoke. A copy works until the certificate expires, or until the CA that signed it is replaced. Replacing the CA is the only cure, and no Kubehenge screen or command does it. Run the steps for the cluster's distribution on its control-plane nodes. Every kubeconfig and talosconfig then needs reissuing, and pods may need a restart to trust the new CA.
+
+- **Talos:** `talosctl -n <control plane> rotate-ca --dry-run=false --talos=true --kubernetes=false`, then the same with `--talos=false --kubernetes=true`, then `talosctl kubeconfig` ([Talos CA rotation](https://docs.siderolabs.com/talos/v1.14/security/ca-rotation)). Run each with `--dry-run=true` first and keep the output, which holds the new talosconfig.
+- **kubeadm:** rotate the CA by hand and, as the last step, drop the old CA from every bundle. While it stays in one, the leaked copy works ([Manual rotation of CA certificates](https://kubernetes.io/docs/tasks/tls/manual-rotation-of-ca-certificates/)).
+- **RKE2:** make a CA with a new root with the page's `generate-custom-ca-certs.sh` and load it with `rke2 certificate rotate-ca --force --path=<directory>`. Give every node the new token, then restart `rke2-server` on the servers and `rke2-agent` on the agents ([RKE2 certificates](https://docs.rke2.io/security/certificates)). A CA cross-signed by the old one keeps the leaked copy valid.
+- **k3s:** the same, with `k3s certificate rotate-ca --force --path=<directory>` and the `k3s` service ([K3s certificate rotation](https://docs.k3s.io/cli/certificate)).
+
+To avoid handing out the admin identity, sign in to a cluster with an [identity provider](clusters.md#identity-providers). Each person then has their own identity, which a role change ends without touching the CA.
+
+### The management cluster's talosconfig or kubeconfig leaked
+
+The copy opens the management cluster until its certificate expires, up to a year after the last apply. The state's passphrase and the Proxmox VE privileges guard only the download, not a copy. Kubehenge does not rotate the management cluster's CAs itself. The module creates them once, so applying again renews the certificates but keeps the CA.
+
+Rotate the CAs yourself with `talosctl`, as for a workload cluster running Talos ([Talos CA rotation](https://docs.siderolabs.com/talos/v1.14/security/ca-rotation)). Take the talosconfig from **Administration**, **Admin credentials**. Kubehenge has not been tested against a rotated CA, so check that the interface still reaches the management cluster afterwards. Rebuilding the management cluster is the other full cure.
+
 ### The interface is unreachable
 
 - Check the container runs (`pct status <ctid>`) and the service is active (`pct exec <ctid> -- systemctl status kubehenge`).
