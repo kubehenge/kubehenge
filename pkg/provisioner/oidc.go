@@ -4,6 +4,7 @@ import (
 	"crypto/x509"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/util/validation/field"
@@ -13,8 +14,20 @@ import (
 // MaxOIDCProviders is how many providers a cluster may trust, as the chart's schema allows.
 const MaxOIDCProviders = 8
 
-// PlainHTTPS tells whether s is an https:// URL with a host and without query, fragment or user.
+// maxURLLength and httpsURL are the chart schema's limit and pattern for an endpoint or issuer URL.
+const maxURLLength = 2048
+
+// claimName keeps a claim name usable in Flux's CEL and in Argo CD's scopes string.
+var claimName = regexp.MustCompile(`^[^\],\s]*$`)
+
+var httpsURL = regexp.MustCompile(`^https://[^/?#@]+(/[^?#]*)?$`)
+
+// PlainHTTPS tells whether s is an https:// URL with a host and without query, fragment or user,
+// as the chart's schema holds it.
 func PlainHTTPS(s string) bool {
+	if len(s) > maxURLLength || !httpsURL.MatchString(s) {
+		return false
+	}
 	u, err := url.Parse(s)
 	return err == nil && u.Scheme == schemeHTTPS && u.Host != "" && u.RawQuery == "" && u.Fragment == "" && u.User == nil
 }
@@ -27,6 +40,8 @@ func (p *OIDCProvider) Validate() error {
 		return fmt.Errorf("issuer %q: an https:// URL without query, fragment or user", p.IssuerURL)
 	case strings.TrimSpace(p.ClientID) == "":
 		return fmt.Errorf("issuer %s: clientID is required", p.IssuerURL)
+	case !claimName.MatchString(p.UsernameClaim), !claimName.MatchString(p.GroupsClaim):
+		return fmt.Errorf("issuer %s: a claim name holds no ], comma or white space", p.IssuerURL)
 	}
 	// Kubernetes keeps system: for its own users and groups, such as system:masters.
 	for _, prefix := range []*string{p.UsernamePrefix, p.GroupsPrefix} {

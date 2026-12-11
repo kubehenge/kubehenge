@@ -102,6 +102,9 @@ func (m *Manager) Save(req *Request) (*View, error) {
 	if name == "" {
 		return nil, refuse(CodeNoPublicName, "ACME needs a DNS name as the public address. Change the address to one")
 	}
+	if bad := CheckName(name); bad != nil {
+		return nil, bad
+	}
 	if req.Proof == ProofHTTP && !m.HTTPListening {
 		return nil, refuse(CodeNoHTTP, "The %s proof needs port 80, where this interface does not listen. Choose another proof", ProofHTTP)
 	}
@@ -211,6 +214,14 @@ func (m *Manager) Current(generation string) bool {
 	defer m.mu.Unlock()
 	set, _, err := m.load()
 	return err == nil && set != nil && set.Generation == generation
+}
+
+// CheckName refuses a DNS name no ACME server orders a certificate for: one without a dot.
+func CheckName(name string) *RefusalError {
+	if strings.Contains(name, ".") {
+		return nil
+	}
+	return refuse(CodeNoPublicName, "ACME needs a name with a dot, such as kubehenge.example.org, not %q. Change the address", name)
 }
 
 // PublicName is the DNS name the certificate is ordered for, empty when the appliance has none.

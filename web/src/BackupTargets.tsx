@@ -9,8 +9,10 @@ export const maxTargets = 16;
 const targetName = /^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$/u;
 const targetBucket = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/u;
 const targetRegion = /^[a-z0-9-]{1,64}$/u;
-const targetPrefix = /^[A-Za-z0-9!_.*'()-]+(?:\/[A-Za-z0-9!_.*'()-]+)*$/u;
+const targetPrefix = /^[A-Za-z0-9!_*'()-][A-Za-z0-9!_.*'()-]*(?:\/[A-Za-z0-9!_*'()-][A-Za-z0-9!_.*'()-]*)*$/u;
 const maxPrefix = 256;
+const targetEndpoint = /^https:\/\/[^/?#@]+(?:\/[^?#]*)?$/u;
+const maxEndpoint = 2048;
 
 type TargetField = "name" | "endpoint" | "bucket" | "region" | "prefix" | "caCertificate";
 type TargetFieldProblems = Partial<Record<TargetField, string>>;
@@ -24,8 +26,15 @@ function endpointProblem(endpoint: string): string | undefined {
   } catch {
     url = undefined;
   }
-  return !url || url.protocol !== "https:" || url.search || url.hash || url.username || url.password
-    ? "enter an https:// URL without query, fragment or user."
+  return endpoint.length > maxEndpoint ||
+    !targetEndpoint.test(endpoint) ||
+    !url ||
+    url.protocol !== "https:" ||
+    url.search ||
+    url.hash ||
+    url.username ||
+    url.password
+    ? "enter an https:// URL without query, fragment or user, at most 2048 characters."
     : undefined;
 }
 
@@ -51,7 +60,7 @@ function fieldProblemsOf(targets: BackupTarget[]): TargetFieldProblems[] {
       p.region = "enter a region like eu-central-2.";
     }
     if (filled(t.prefix) && (t.prefix.length > maxPrefix || !targetPrefix.test(t.prefix))) {
-      p.prefix = `use letters, digits and !_.*'()-, with / only between folders, at most ${maxPrefix}.`;
+      p.prefix = `use letters, digits and !_.*'()-, no folder starting with a dot, with / only between folders, at most ${maxPrefix}.`;
     }
     if (filled(t.caCertificate) && !t.caCertificate.includes("-----BEGIN CERTIFICATE-----")) {
       p.caCertificate = "paste a PEM certificate.";

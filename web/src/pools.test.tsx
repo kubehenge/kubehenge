@@ -327,6 +327,12 @@ describe("the pools", () => {
     await waitFor(() => expect(sent(calls)).toStrictEqual({ pools: { "md-0": null } }));
   });
 
+  it("count the node name prefix beside the pool's name", () => {
+    const prefixed = { ...web, variables: { ...web.variables, nodeNamePrefix: "a".repeat(40) } };
+    expect(poolNameProblem(prefixed, "pool-1")).toBe("At most 4 characters with this cluster's node name prefix");
+    expect(poolNameProblem(prefixed, "gpu")).toBeUndefined();
+  });
+
   it("refuse control-plane as a new pool's name", () => {
     expect(poolNameProblem(web, "control-plane")).toBe("Pool name control-plane is taken.");
   });

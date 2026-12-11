@@ -61,8 +61,8 @@ var (
 // cluster's name.
 const NodeNamePrefixVariable = "nodeNamePrefix"
 
-// nodeNamePrefix is the cluster's node name prefix, or "" where it sets none.
-func nodeNamePrefix(c *clusterv1.Cluster) string {
+// NodeNamePrefix is the cluster's node name prefix, or "" where it sets none.
+func NodeNamePrefix(c *clusterv1.Cluster) string {
 	p, _, err := optionalVariable[string](c, NodeNamePrefixVariable)
 	if err != nil {
 		return ""
@@ -71,8 +71,8 @@ func nodeNamePrefix(c *clusterv1.Cluster) string {
 }
 
 // PoolNameProblem says what is wrong with pool as the name of a worker pool of the cluster named
-// cluster, or returns "".
-func PoolNameProblem(cluster, pool string) string {
+// cluster, with the node name prefix where it sets one, or returns "".
+func PoolNameProblem(cluster, prefix, pool string) string {
 	switch {
 	case len(validation.IsDNS1035Label(pool)) != 0:
 		return PoolNameRule
@@ -80,6 +80,8 @@ func PoolNameProblem(cluster, pool string) string {
 		return PoolReservedRule
 	case len(cluster)+len(pool) > MaxPoolNames:
 		return PoolLengthRule
+	case prefix != "" && len(prefix)+len(pool) > MaxPoolNames:
+		return PrefixPoolRule
 	}
 	return ""
 }
@@ -168,8 +170,8 @@ func versionChangeRule(old, c *clusterv1.Cluster) string {
 // name, and to the length a cluster's name may have beside each pool's: the prefix stands in for the
 // cluster's name in its VMs' and nodes' names.
 func validateNamePrefix(old, c *clusterv1.Cluster, path *field.Path) field.ErrorList {
-	p := nodeNamePrefix(c)
-	if p == "" || (old != nil && nodeNamePrefix(old) == p) {
+	p := NodeNamePrefix(c)
+	if p == "" || (old != nil && NodeNamePrefix(old) == p) {
 		return nil
 	}
 	if !ValidClusterName(p) {
@@ -201,10 +203,7 @@ func validatePools(old, c *clusterv1.Cluster, pools *field.Path) field.ErrorList
 		errs = append(errs, NodeTimeoutsOfPool(&md.Deletion).errors(pools.Index(i).Child("deletion"))...)
 		problem := ""
 		if !had[md.Name] {
-			problem = PoolNameProblem(c.Name, md.Name)
-			if p := nodeNamePrefix(c); problem == "" && p != "" && len(p)+len(md.Name) > MaxPoolNames {
-				problem = PrefixPoolRule
-			}
+			problem = PoolNameProblem(c.Name, NodeNamePrefix(c), md.Name)
 		}
 		switch {
 		case problem != "":

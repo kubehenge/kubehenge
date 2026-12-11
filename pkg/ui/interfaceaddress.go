@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 
 	"k8s.io/apimachinery/pkg/util/validation"
 
@@ -104,6 +105,15 @@ func addressHost(name string) (string, bool) {
 	return name, name != "" && len(validation.IsDNS1123Subdomain(name)) == 0
 }
 
+func isASCII(s string) bool {
+	for _, r := range s {
+		if r > unicode.MaxASCII {
+			return false
+		}
+	}
+	return true
+}
+
 // schemeHTTPS is the scheme of every address the interface gives out or takes.
 const schemeHTTPS = "https"
 
@@ -165,9 +175,19 @@ func (s *Server) setPublicAddress(w http.ResponseWriter, r *http.Request, u user
 	}
 	host, ok := addressHost(req.Name)
 	if !ok {
+		hint := ""
+		if !isASCII(req.Name) {
+			hint = ". Write other letters in punycode, such as xn--mnchen-3ya.example"
+		}
 		writeCertificateError(w, http.StatusUnprocessableEntity, "bad-address",
-			fmt.Sprintf("Not a DNS name or an IP address: %q. Give one, such as kubehenge.example.org", req.Name), nil)
+			fmt.Sprintf("Not a DNS name or an IP address: %q. Give one, such as kubehenge.example.org%s", req.Name, hint), nil)
 		return
+	}
+	if _, err := netip.ParseAddr(host); err != nil && c.acme != nil && c.acme.View() != nil {
+		if bad := acme.CheckName(host); bad != nil {
+			writeCertificateError(w, http.StatusUnprocessableEntity, bad.Code, bad.Message, nil)
+			return
+		}
 	}
 	if !lockChange(w, c) {
 		return

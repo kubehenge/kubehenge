@@ -21,6 +21,21 @@ func TestValidatorHoldsTheOIDCVariableToTheInterfacesRules(t *testing.T) {
 		"issuer with a query": {
 			`[{"issuerURL":"https://a.example/?x=1","clientID":"k"}]`, "without query",
 		},
+		"claim names of Auth0 and Keycloak": {
+			`[{"issuerURL":"https://a.example","clientID":"k","usernameClaim":"https://a.example/user","groupsClaim":"realm-roles"}]`, "",
+		},
+		"claim with a bracket": {
+			`[{"issuerURL":"https://a.example","clientID":"k","groupsClaim":"a]b"}]`, "claim name",
+		},
+		"claim with a comma": {
+			`[{"issuerURL":"https://a.example","clientID":"k","usernameClaim":"a,b"}]`, "claim name",
+		},
+		"claim with a space": {
+			`[{"issuerURL":"https://a.example","clientID":"k","groupsClaim":"my groups"}]`, "claim name",
+		},
+		"issuer with an empty query": {
+			`[{"issuerURL":"https://a.example/?","clientID":"k"}]`, "without query",
+		},
 		"CA without PEM": {
 			`[{"issuerURL":"https://a.example","clientID":"k","certificateAuthority":"not a certificate"}]`, "no PEM certificate",
 		},

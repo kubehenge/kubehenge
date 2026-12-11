@@ -137,11 +137,15 @@ func TestFluxWebActsAsTheUserTheAPIServerKnows(t *testing.T) {
 	}{
 		{
 			OIDCProvider{IssuerURL: "https://id.example.org", ClientID: "k"},
-			`has(claims.email) ? "oidc:" + claims["email"] : ''`, `has(claims.groups) ? claims["groups"].map(g, "oidc:" + g) : []`,
+			`has(claims["email"]) ? "oidc:" + claims["email"] : ''`, `has(claims["groups"]) ? claims["groups"].map(g, "oidc:" + g) : []`,
+		},
+		{
+			OIDCProvider{IssuerURL: "https://id.example.org", ClientID: "k", UsernameClaim: "https://id.example.org/user", UsernamePrefix: &none, GroupsClaim: "realm-roles", GroupsPrefix: &none},
+			`has(claims["https://id.example.org/user"]) ? "" + claims["https://id.example.org/user"] : ''`, `has(claims["realm-roles"]) ? claims["realm-roles"].map(g, "" + g) : []`,
 		},
 		{
 			OIDCProvider{IssuerURL: "https://id.example.org", ClientID: "k", UsernameClaim: "sub", UsernamePrefix: &none, GroupsClaim: "roles", GroupsPrefix: &none},
-			`has(claims.sub) ? "" + claims["sub"] : ''`, `has(claims.roles) ? claims["roles"].map(g, "" + g) : []`,
+			`has(claims["sub"]) ? "" + claims["sub"] : ''`, `has(claims["roles"]) ? claims["roles"].map(g, "" + g) : []`,
 		},
 	} {
 		config, err := fluxWebConfig(&GitOps{Hostname: "flux.example.org"}, &tc.provider, "s3cret")

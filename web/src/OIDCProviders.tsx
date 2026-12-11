@@ -12,10 +12,25 @@ const defaults = {
   groupsPrefix: "oidc:",
 };
 
-type ProviderField = "issuerURL" | "clientID" | "usernamePrefix" | "groupsPrefix" | "certificateAuthority";
+type ProviderField =
+  | "issuerURL"
+  | "clientID"
+  | "usernameClaim"
+  | "groupsClaim"
+  | "usernamePrefix"
+  | "groupsPrefix"
+  | "certificateAuthority";
 type ProviderProblems = Partial<Record<ProviderField, string>>;
 
-const fieldOrder: ProviderField[] = ["issuerURL", "clientID", "usernamePrefix", "groupsPrefix", "certificateAuthority"];
+const fieldOrder: ProviderField[] = [
+  "issuerURL",
+  "clientID",
+  "usernameClaim",
+  "groupsClaim",
+  "usernamePrefix",
+  "groupsPrefix",
+  "certificateAuthority",
+];
 
 /** providerProblems finds, field by field, what Kubehenge would refuse in each provider. */
 function providerProblems(providers: OIDCProvider[]): ProviderProblems[] {
@@ -37,6 +52,11 @@ function providerProblems(providers: OIDCProvider[]): ProviderProblems[] {
     seen.add(issuer);
     if (!x.clientID.trim()) {
       p.clientID = "Enter a client ID";
+    }
+    for (const k of ["usernameClaim", "groupsClaim"] as const) {
+      if (/[\],\s]/u.test(x[k] ?? "")) {
+        p[k] = "A claim name holds no ], comma or white space";
+      }
     }
     for (const k of ["usernamePrefix", "groupsPrefix"] as const) {
       if (x[k]?.startsWith("system:") === true) {
@@ -209,7 +229,7 @@ export function OIDCProviders({
               <Field label="Client ID" hint="A public client with PKCE" error={error("clientID")}>
                 {(id) => <input id={id} value={x.clientID} onChange={(e) => update(i, { clientID: e.target.value })} />}
               </Field>
-              <Field label="User name claim">
+              <Field label="User name claim" error={error("usernameClaim")}>
                 {(id) => (
                   <input
                     id={id}
@@ -227,7 +247,7 @@ export function OIDCProviders({
                   />
                 )}
               </Field>
-              <Field label="Groups claim">
+              <Field label="Groups claim" error={error("groupsClaim")}>
                 {(id) => (
                   <input
                     id={id}

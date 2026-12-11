@@ -31,7 +31,7 @@ var (
 	targetName   = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 	targetBucket = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
 	targetRegion = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
-	targetPrefix = regexp.MustCompile(`^[A-Za-z0-9!_.*'()-]+(/[A-Za-z0-9!_.*'()-]+)*$`)
+	targetPrefix = regexp.MustCompile(`^[A-Za-z0-9!_*'()-][A-Za-z0-9!_.*'()-]*(/[A-Za-z0-9!_*'()-][A-Za-z0-9!_.*'()-]*)*$`)
 )
 
 const (
@@ -49,7 +49,7 @@ func (t *BackupTarget) Validate() error {
 	case t.Region != "" && !targetRegion.MatchString(t.Region):
 		return fmt.Errorf("target %s: region %q is not an S3 region", t.Name, t.Region)
 	case t.Prefix != "" && (len(t.Prefix) > maxTargetPrefix || !targetPrefix.MatchString(t.Prefix)):
-		return fmt.Errorf("target %s: prefix %q: folders of letters, digits and !_.*'()- apart by /, without one at either end", t.Name, t.Prefix)
+		return fmt.Errorf("target %s: prefix %q: folders of letters, digits and !_.*'()- apart by /, none starting with a dot, without one at either end", t.Name, t.Prefix)
 	}
 	if t.Endpoint != "" && !provisioner.PlainHTTPS(t.Endpoint) {
 		return fmt.Errorf("target %s: endpoint %q: an https:// URL without query, fragment or user", t.Name, t.Endpoint)

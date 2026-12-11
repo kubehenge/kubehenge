@@ -1704,6 +1704,7 @@ root context: the default is the chart's clusterOIDC.
             description: The client sign-in tools use; tokens must be issued to it.
           usernameClaim:
             type: string
+            pattern: "^[^\\],\\s]*$"
             default: email
           usernamePrefix:
             type: string
@@ -1713,6 +1714,7 @@ root context: the default is the chart's clusterOIDC.
             {{- include "kubehenge.notSystem" . | nindent 12 }}
           groupsClaim:
             type: string
+            pattern: "^[^\\],\\s]*$"
             default: groups
           groupsPrefix:
             type: string
@@ -2254,7 +2256,7 @@ admission refuses the same.
 */}}
 {{- define "kubehenge.workerNodesVariable" -}}
 {{- $name := "[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?" }}
-{{- $key := printf "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?/)?%s$" $name }}
+{{- $key := printf "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?%s$" $name }}
 {{- $value := printf "^(%s)?$" $name }}
 - name: workerNodes
   required: false

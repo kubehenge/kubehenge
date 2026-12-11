@@ -459,8 +459,8 @@ func fluxOperatorValues(certs *Certificates, g *GitOps, state *gitOpsState) map[
 // provider, and acting in the cluster as the user the API server would take the provider's ID token
 // for, with the same claims and prefixes, so that the cluster's RBAC bindings apply to it alike.
 func fluxWebConfig(g *GitOps, p *OIDCProvider, secret string) ([]byte, error) {
-	user := fmt.Sprintf("has(claims.%[1]s) ? %[2]q + claims[%[1]q] : ''", p.usernameClaim(), prefix(p.UsernamePrefix))
-	groups := fmt.Sprintf("has(claims.%[1]s) ? claims[%[1]q].map(g, %[2]q + g) : []", p.groupsClaim(), prefix(p.GroupsPrefix))
+	user := fmt.Sprintf("has(claims[%[1]q]) ? %[2]q + claims[%[1]q] : ''", p.usernameClaim(), prefix(p.UsernamePrefix))
+	groups := fmt.Sprintf("has(claims[%[1]q]) ? claims[%[1]q].map(g, %[2]q + g) : []", p.groupsClaim(), prefix(p.GroupsPrefix))
 	config, err := yaml.Marshal(map[string]any{
 		apiVersionKey: "web.fluxcd.controlplane.io/v1",
 		"kind":        "Config",
