@@ -56,11 +56,13 @@ func (s *Server) setupProblem(w http.ResponseWriter, r *http.Request, u user) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if cause := s.settingsCause(r.Context(), u); cause != nil {
+	cause, named := s.settingsCause(r.Context(), u, req.Error)
+	if named {
 		writeJSON(w, http.StatusOK, diagnose.Outcome{Cause: cause})
 		return
 	}
-	writeJSON(w, http.StatusOK, diagnose.Outcome{URL: s.report(r.Context(), u, "", req).URL()})
+	// A finding the run's error does not name stands beside the report, never in place of it.
+	writeJSON(w, http.StatusOK, diagnose.Outcome{Cause: cause, URL: s.report(r.Context(), u, "", req).URL()})
 }
 
 func (s *Server) report(ctx context.Context, u user, distribution string, req problemRequest) *diagnose.Report {
@@ -75,20 +77,34 @@ func (s *Server) report(ctx context.Context, u user, distribution string, req pr
 }
 
 // settingsCause is the first thing the setup's own checks refuse in the saved settings: an address
-// taken, a name that does not resolve, a full storage, a Site CA that does not hold.
-func (s *Server) settingsCause(ctx context.Context, u user) *diagnose.Cause {
+// taken, a name that does not resolve, a full storage, a Site CA that does not hold. Named tells
+// whether the failed run's error holds it, so that it is the run's cause.
+func (s *Server) settingsCause(ctx context.Context, u user, runError string) (*diagnose.Cause, bool) {
 	if s.Appliance == nil {
-		return nil
+		return nil, false
 	}
 	saved := s.Appliance.SavedSettings()
 	if saved == nil {
-		return nil
+		return nil, false
 	}
 	findings, err := s.setupPreflight(ctx, u, saved)
-	if err != nil || len(findings.Errors) == 0 {
-		return nil
+	if err != nil {
+		return nil, false
 	}
-	return &diagnose.Cause{What: findings.Errors[0], Fix: "Correct it in the settings on the Administration page, then run again."}
+	return namedCause(findings.Errors, runError)
+}
+
+func namedCause(findings []string, runError string) (*diagnose.Cause, bool) {
+	if len(findings) == 0 {
+		return nil, false
+	}
+	const fix = "Correct it in the settings on the Administration page, then run again."
+	for _, f := range findings {
+		if f != "" && strings.Contains(runError, f) {
+			return &diagnose.Cause{What: f, Fix: fix}, true
+		}
+	}
+	return &diagnose.Cause{What: "The saved settings also fail a check: " + findings[0], Fix: fix}, false
 }
 
 // nodeAddressCause finds a node address of the cluster that another machine holds: a Proxmox VE
@@ -222,6 +238,7 @@ func (s *Server) managementBundle(w http.ResponseWriter, r *http.Request, u user
 			src.RunLog = func() []string { return job.Log }
 		}
 	}
+	s.updaterSource(ctx, src, u)
 	var buf bytes.Buffer
 	if err := diagnose.WriteManagement(ctx, &buf, src); err != nil {
 		s.Log.ErrorContext(ctx, "writing a management bundle", "error", err)

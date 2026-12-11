@@ -111,3 +111,21 @@ func TestProblemOpensTheBugFormWithoutACause(t *testing.T) {
 	expect(t, viewer.do("POST", "/api/clusters/default/one/problem", `{"step":"s","error":"e"}`), http.StatusOK)
 	expect(t, dev.do("POST", "/api/clusters/default/nope/problem", `{"step":"s","error":"e"}`), http.StatusNotFound)
 }
+
+// A saved-settings finding is the run's cause only when its error holds it. Otherwise it stands
+// beside the report.
+func TestNamedCauseNeedsTheRunsErrorToHoldIt(t *testing.T) {
+	t.Parallel()
+	findings := []string{"10.0.0.5 is taken", "storage tank is full"}
+	got, named := namedCause(findings, "apply: storage tank is full on pve1")
+	if !named || got.What != "storage tank is full" {
+		t.Errorf("cause = %+v, named %v", got, named)
+	}
+	got, named = namedCause(findings, "tofu apply: timed out waiting for the VM")
+	if named || got == nil || !strings.Contains(got.What, "10.0.0.5 is taken") {
+		t.Errorf("an unrelated failure: cause = %+v, named %v", got, named)
+	}
+	if got, _ = namedCause(nil, "anything"); got != nil {
+		t.Errorf("no findings gave %+v", got)
+	}
+}
