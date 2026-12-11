@@ -322,11 +322,12 @@ subjects:
     name: {{ $name }}
     namespace: {{ $.Release.Namespace }}
 {{- /*
-The logs of capmox and the Add-on Provider for Helm, of which a cluster's support bundle carries the
-lines naming the cluster's objects. With apiAuditLog, the API server's in kube-system too, which
+The logs of capmox, the Add-on Provider for Helm and Cluster API's core, bootstrap, control-plane
+and IPAM providers, of which a cluster's support bundle carries the lines naming the cluster's
+objects. With apiAuditLog, the API server's in kube-system too, which
 carry the changes people make.
 */}}
-{{- range concat (list "proxmox-infrastructure-system" "helm-addon-system") (ternary (list "kube-system") (list) .Values.interface.apiAuditLog) }}
+{{- range concat (list "proxmox-infrastructure-system" "helm-addon-system" "capi-system" "in-cluster-ipam-system" "kubeadm-bootstrap-system" "rke2-bootstrap-system" "k3s-bootstrap-system" "talos-bootstrap-system" "kubeadm-control-plane-system" "rke2-control-plane-system" "k3s-control-plane-system" "talos-control-plane-system") (ternary (list "kube-system") (list) .Values.interface.apiAuditLog) }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

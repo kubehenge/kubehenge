@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
@@ -18,6 +19,7 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
@@ -56,6 +58,43 @@ func TestSupportBundleIsHandedOutLikeTheKubeconfig(t *testing.T) {
 	viewer := h.browser()
 	viewer.signIn("viewer@pve")
 	expect(t, viewer.do("GET", "/api/clusters/default/one/support-bundle", ""), http.StatusForbidden)
+}
+
+func TestSupportBundleHoldsTheUpdatersStatusAndTheVersions(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, cluster("default", "one"))
+	h.server.NewClientset = func() (kubernetes.Interface, error) { return kubefake.NewClientset(), nil }
+	spool := appliance.Spool(t.TempDir())
+	if err := os.WriteFile(spool.StatusPath(), []byte(`{"error":"release 0.2.0 refused"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.server.Upgrades = &Upgrades{Spool: spool}
+	dev := h.browser()
+	dev.signIn("dev@pve")
+	rec := dev.do("GET", "/api/clusters/default/one/support-bundle", "")
+	expect(t, rec, http.StatusOK)
+	gz, err := gzip.NewReader(bytes.NewReader(rec.Body.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for tr := tar.NewReader(gz); ; {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(tr)
+		files[hdr.Name] = string(body)
+	}
+	if got := files["default-one/logs/appliance/update-status.json"]; !strings.Contains(got, "release 0.2.0 refused") {
+		t.Errorf("status.json = %q", got)
+	}
+	if got := files["default-one/manifest.txt"]; strings.Contains(got, "version not read") {
+		t.Errorf("manifest lacks the Proxmox VE version: %s", got)
+	}
 }
 
 func TestBootLogIsAskedForAndRead(t *testing.T) {

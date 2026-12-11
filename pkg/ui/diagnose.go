@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -23,6 +24,21 @@ import (
 // supportBundleDeadline bounds the writing of a support bundle, most of which is reading the
 // providers' logs.
 const supportBundleDeadline = 3 * time.Minute
+
+// updaterSource adds to a bundle's source what the updater and Proxmox VE say about the appliance.
+func (s *Server) updaterSource(ctx context.Context, src *diagnose.Source, u user) {
+	if s.Appliance != nil {
+		src.UpdateJournal = diagnose.ApplianceUpdateJournal
+	}
+	if s.Upgrades != nil {
+		src.UpdateStatus = func() ([]byte, error) { return os.ReadFile(s.Upgrades.Spool.StatusPath()) }
+	}
+	if s.Accounts != nil {
+		if v, err := s.Accounts.Version(ctx, u.ticket); err == nil {
+			src.ProxmoxVE = v
+		}
+	}
+}
 
 // supportBundle hands out a cluster's support bundle. It carries the lines of the controller's and
 // the providers' logs that name the cluster, which can hold secrets the redaction misses, so it
@@ -48,6 +64,7 @@ func (s *Server) supportBundle(w http.ResponseWriter, r *http.Request, u user) {
 	if s.Appliance != nil {
 		src.Journal = diagnose.ApplianceJournal
 	}
+	s.updaterSource(ctx, src, u)
 	// Written whole before it goes out, so that a bundle that fails is an error, not half a file.
 	var buf bytes.Buffer
 	if err := diagnose.Write(ctx, &buf, src, c.Namespace, c.Name); err != nil {

@@ -6,11 +6,13 @@ package diagnose
 import (
 	"archive/tar"
 	"bufio"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -30,6 +32,7 @@ import (
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/redact"
+	"github.com/kubehenge/kubehenge/pkg/release"
 )
 
 const (
@@ -58,6 +61,12 @@ type Source struct {
 	// Journal reads the journals of Kubehenge's units on the appliance. A nil value, or ErrNotAppliance,
 	// leaves them out.
 	Journal func(ctx context.Context) ([]byte, error)
+	// UpdateJournal reads the appliance updater's journal and UpdateStatus its status.json, which
+	// say why an upgrade failed. Both are kept whole, since they name no cluster.
+	UpdateJournal func(ctx context.Context) ([]byte, error)
+	UpdateStatus  func() ([]byte, error)
+	// ProxmoxVE is the version of Proxmox VE, when the caller could read it.
+	ProxmoxVE string
 	// RunLog is the log of the management cluster's last run, and Explain why its pods, hook Jobs
 	// and providers are not ready now. Only a management bundle holds them.
 	RunLog  func() []string
@@ -70,10 +79,21 @@ type logSource struct {
 	namespace, selector string
 }
 
-// providerLogs are the providers that act on a cluster's VMs and add-ons.
+// providerLogs are the providers that act on a cluster's VMs and add-ons, and Cluster API's core,
+// bootstrap, control-plane and IPAM providers.
 var providerLogs = []logSource{
 	{namespace: "proxmox-infrastructure-system"},
 	{namespace: "helm-addon-system"},
+	{namespace: "capi-system"},
+	{namespace: "in-cluster-ipam-system"},
+	{namespace: "kubeadm-bootstrap-system"},
+	{namespace: "rke2-bootstrap-system"},
+	{namespace: "k3s-bootstrap-system"},
+	{namespace: "talos-bootstrap-system"},
+	{namespace: "kubeadm-control-plane-system"},
+	{namespace: "rke2-control-plane-system"},
+	{namespace: "k3s-control-plane-system"},
+	{namespace: "talos-control-plane-system"},
 }
 
 // Name is the file a bundle of a cluster is saved as, at a time.
@@ -107,6 +127,7 @@ func WriteManagement(ctx context.Context, w io.Writer, src *Source) error {
 	b.events(ctx)
 	b.logs(ctx)
 	b.journal(ctx)
+	b.updater(ctx)
 	b.manifest()
 	return errors.Join(b.err, b.tar.Close(), gz.Close())
 }
@@ -169,6 +190,7 @@ func Write(ctx context.Context, w io.Writer, src *Source, namespace, name string
 	b.events(ctx)
 	b.logs(ctx)
 	b.journal(ctx)
+	b.updater(ctx)
 	b.manifest()
 	return errors.Join(b.err, b.tar.Close(), gz.Close())
 }
@@ -407,6 +429,30 @@ func (b *bundle) journal(ctx context.Context) {
 	b.file("logs/appliance/kubehenge.log", kept)
 }
 
+// updater writes the updater's journal and status.json whole, with their secrets taken out.
+func (b *bundle) updater(ctx context.Context) {
+	if b.src.UpdateJournal != nil {
+		raw, err := b.src.UpdateJournal(ctx)
+		switch {
+		case errors.Is(err, ErrNotAppliance):
+		case err != nil:
+			b.fail("reading the updater's journal", err)
+		default:
+			b.file("logs/appliance/kubehenge-update.log", []byte(redactLines(strings.Split(strings.TrimRight(string(raw), "\n"), "\n"))))
+		}
+	}
+	if b.src.UpdateStatus != nil {
+		raw, err := b.src.UpdateStatus()
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+		case err != nil:
+			b.fail("reading the updater's status.json", err)
+		default:
+			b.file("logs/appliance/update-status.json", []byte(redactLines(strings.Split(strings.TrimRight(string(raw), "\n"), "\n"))))
+		}
+	}
+}
+
 // quoted finds the strings of a JSON log line.
 var quoted = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`)
 
@@ -452,7 +498,8 @@ func (b *bundle) manifest() {
 	} else {
 		fmt.Fprintf(&s, "Support bundle of cluster %s/%s, written %s.\n\n", b.namespace, b.cluster, b.at.Format(time.RFC3339))
 	}
-	s.WriteString("It holds no Secret, and secrets in what it holds are replaced by " + redact.Mark + ".\n")
+	s.WriteString("Kubehenge " + release.Version + ", Proxmox VE " + cmp.Or(b.src.ProxmoxVE, "version not read") + ".\n")
+	s.WriteString("It holds no Secret. Secrets in what it holds are replaced by " + redact.Mark + ", but a log can still hold one the redaction misses: read it before you share it.\n")
 	if !b.all {
 		s.WriteString("The logs hold only the lines that name one of the objects under objects/.\n")
 	}
@@ -480,12 +527,21 @@ const applianceUnit = "/etc/systemd/system/kubehenge.service"
 // ApplianceJournal reads the journal of the interface's unit on Kubehenge's appliance, and returns
 // ErrNotAppliance anywhere else.
 func ApplianceJournal(ctx context.Context) ([]byte, error) {
+	return unitJournal(ctx, "kubehenge.service")
+}
+
+// ApplianceUpdateJournal reads the journal of the appliance updater, with the same result elsewhere.
+func ApplianceUpdateJournal(ctx context.Context) ([]byte, error) {
+	return unitJournal(ctx, "kubehenge-update.service")
+}
+
+func unitJournal(ctx context.Context, unit string) ([]byte, error) {
 	for _, p := range []string{"/run/systemd/system", applianceUnit} {
 		if _, err := os.Stat(p); err != nil {
 			return nil, ErrNotAppliance
 		}
 	}
-	out, err := exec.CommandContext(ctx, "journalctl", "--no-pager", "--output", "short-iso", "--lines", "50000", "--unit", "kubehenge.service").Output()
+	out, err := exec.CommandContext(ctx, "journalctl", "--no-pager", "--output", "short-iso", "--lines", "50000", "--unit", unit).Output() //nolint:gosec // unit is one of the appliance's two fixed unit names
 	if err != nil {
 		return nil, fmt.Errorf("journalctl: %w", err)
 	}
