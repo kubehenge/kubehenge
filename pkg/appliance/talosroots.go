@@ -18,8 +18,8 @@ var talosRoots []byte
 // talosRootsRelease is the Talos release whose roots the file holds, and talosRootsSHA256 the
 // digest of the file as siderolabs/tools pins it for that release.
 const (
-	talosRootsRelease = "v1.14.7"
-	talosRootsSHA256  = "796f1389bfea13c0ed78f663b765baaff54a508e5483786bd6ece73c5e3e3cbe"
+	talosRootsRelease = "v1.14.8"
+	talosRootsSHA256  = "e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12"
 )
 
 // nodeRootCerts are the certificates of the file that Go reads. Like the nodes' own loading of
