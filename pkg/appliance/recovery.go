@@ -304,8 +304,17 @@ func openBundle(sealed []byte, passphrase string) (*exportBundle, error) {
 }
 
 // ImportState puts an export's state, settings and backup access into a new appliance, so that it
-// reaches the management cluster and restores its etcd from the snapshots in the target.
-func (a *Appliance) ImportState(ctx context.Context, sealed []byte, exportPassphrase string) error {
+// reaches the management cluster and restores its etcd from the snapshots in the target. It
+// returns how many stored specs the imported keys cannot open, as an export older than the last
+// spec key replacement leaves them. That never fails the import.
+func (a *Appliance) ImportState(ctx context.Context, sealed []byte, exportPassphrase string) (int, error) {
+	if err := a.importBundle(ctx, sealed, exportPassphrase); err != nil {
+		return 0, err
+	}
+	return a.unreadableSpecs(ctx), nil
+}
+
+func (a *Appliance) importBundle(ctx context.Context, sealed []byte, exportPassphrase string) error {
 	if a.HasState() || a.Ready() {
 		return ErrHasState
 	}

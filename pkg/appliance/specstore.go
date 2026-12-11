@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"slices"
 	"strings"
 
 	"filippo.io/age"
@@ -318,6 +319,43 @@ func (a *Appliance) resealSpec(raw []byte) ([]byte, error) {
 		}
 	}
 	return raw, nil
+}
+
+// unreadableSpecs counts the stored specs that carry a Secret the appliance's keys do not open.
+// A target it cannot read counts none.
+func (a *Appliance) unreadableSpecs(ctx context.Context) int {
+	b, err := a.backupSetup()
+	if err != nil {
+		return 0
+	}
+	objs, err := b.store.List(ctx, path.Join(b.target.Prefix, "clusters")+"/")
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for i := range objs {
+		if path.Base(objs[i].Key) != provisioner.ClusterSpecFile {
+			continue
+		}
+		raw, err := readStored(ctx, b.store, objs[i].Key)
+		if err != nil {
+			continue
+		}
+		secrets, err := provisioner.ParseSpecSecrets(raw)
+		if err != nil {
+			continue
+		}
+		if slices.ContainsFunc(secrets, func(s provisioner.SpecSecret) bool {
+			if s.Sealed == "" {
+				return false
+			}
+			_, err := a.OpenSpecSecret(s.Sealed)
+			return errors.Is(err, ErrWrongSpecKey)
+		}) {
+			n++
+		}
+	}
+	return n
 }
 
 // ParseSpecIdentities reads the age identities (secret keys, one per line, comments allowed) of an

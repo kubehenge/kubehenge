@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"time"
@@ -25,6 +26,20 @@ type managementBackupsView struct {
 	KeysStored bool `json:"keysStored"`
 	// UnreadableSpecs are the stored specs a key replacement left alone because no known key opens them.
 	UnreadableSpecs []string `json:"unreadableSpecs,omitempty"`
+	// SpecWarning says that an import left stored specs that its keys cannot open.
+	SpecWarning string `json:"specWarning,omitempty"`
+}
+
+// specsOlderThanImport words the warning of an export older than the last spec key replacement.
+func specsOlderThanImport(n int) string {
+	if n == 0 {
+		return ""
+	}
+	what := "stored specs cannot"
+	if n == 1 {
+		what = "stored spec cannot"
+	}
+	return fmt.Sprintf("This export predates the last key replacement, so %d %s be opened. A newer export is needed.", n, what)
 }
 
 // managementSnapshotsView lists the snapshots in the target, or why it cannot.

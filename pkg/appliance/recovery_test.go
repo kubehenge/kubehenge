@@ -256,13 +256,13 @@ func TestImportRestoresWhatTheExportCarried(t *testing.T) {
 	if _, err = fresh.OpenSpecSecret(sealedSecret); !errors.Is(err, ErrNoSpecKey) {
 		t.Fatalf("a new appliance without the key opened a Secret: %v", err)
 	}
-	if err = fresh.ImportState(ctx, bundle, "not the export passphrase"); !errors.Is(err, ErrExportPassphrase) {
+	if _, err = fresh.ImportState(ctx, bundle, "not the export passphrase"); !errors.Is(err, ErrExportPassphrase) {
 		t.Fatalf("wrong export passphrase: %v", err)
 	}
 	if fresh.HasState() || fresh.SavedSettings() != nil {
 		t.Fatal("a refused import left files behind")
 	}
-	if err = fresh.ImportState(ctx, bundle, exportPassphrase); err != nil {
+	if _, err = fresh.ImportState(ctx, bundle, exportPassphrase); err != nil {
 		t.Fatal(err)
 	}
 	if !fresh.HasState() || fresh.SavedSettings() == nil || fresh.EtcdBackups().Settings == nil || fresh.EtcdBackups().ExportDue {
@@ -281,7 +281,7 @@ func TestImportRestoresWhatTheExportCarried(t *testing.T) {
 	if j := waitFor(t, fresh); j.State != "succeeded" || !bytes.Equal(talos.restored, etcdDatabase()) {
 		t.Fatalf("restore on the imported appliance: %+v", j)
 	}
-	if err = fresh.ImportState(ctx, bundle, exportPassphrase); !errors.Is(err, ErrHasState) {
+	if _, err = fresh.ImportState(ctx, bundle, exportPassphrase); !errors.Is(err, ErrHasState) {
 		t.Fatalf("import over a state: %v", err)
 	}
 }
@@ -297,7 +297,7 @@ func TestExportCarriesTheStateKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	fresh, _ := freshAppliance(t, store)
-	if err = fresh.ImportState(ctx, bundle, exportPassphrase); err != nil {
+	if _, err = fresh.ImportState(ctx, bundle, exportPassphrase); err != nil {
 		t.Fatal(err)
 	}
 	if kept, readErr := os.ReadFile(fresh.stateKeyPath()); readErr != nil || string(kept) != passphrase || fresh.PassphraseNeeded() {
@@ -311,7 +311,7 @@ func TestExportCarriesTheStateKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	fresh, _ = freshAppliance(t, store)
-	if err = fresh.ImportState(ctx, bundle, exportPassphrase); err != nil {
+	if _, err = fresh.ImportState(ctx, bundle, exportPassphrase); err != nil {
 		t.Fatal(err)
 	}
 	if _, statErr := os.Stat(fresh.stateKeyPath()); !errors.Is(statErr, os.ErrNotExist) || !fresh.PassphraseRequired() {
@@ -339,7 +339,7 @@ func TestImportRefusesATamperedOrForeignFile(t *testing.T) {
 		"header":  flip(bundle, 100),
 	} {
 		fresh, _ := freshAppliance(t, store)
-		if err := fresh.ImportState(ctx, mangled, exportPassphrase); !errors.Is(err, ErrExportDamaged) {
+		if _, err := fresh.ImportState(ctx, mangled, exportPassphrase); !errors.Is(err, ErrExportDamaged) {
 			t.Errorf("%s: %v", name, err)
 		}
 		if fresh.HasState() {

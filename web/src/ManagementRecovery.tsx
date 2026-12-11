@@ -235,6 +235,8 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
   const [exportPassphrase, setExportPassphrase] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [warning, setWarning] = useState<string>();
+  const warned = warning !== undefined;
   const submit = async (): Promise<void> => {
     if (file === undefined) {
       return;
@@ -243,8 +245,12 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
     setError(undefined);
     try {
       const bundle = toBase64(new Uint8Array(await file.arrayBuffer()));
-      await api.importManagement(bundle, exportPassphrase);
-      onImported();
+      const imported = await api.importManagement(bundle, exportPassphrase);
+      if (imported.specWarning === undefined) {
+        onImported();
+      } else {
+        setWarning(imported.specWarning);
+      }
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -254,47 +260,63 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
   return (
     <Dialog
       title="Restore from export"
-      onClose={onClose}
+      onClose={warning === undefined ? onClose : onImported}
       onSubmit={() => {
-        void submit();
+        if (warning === undefined) {
+          void submit();
+        } else {
+          onImported();
+        }
       }}
       actions={
-        <>
-          <button type="button" onClick={onClose}>
-            Cancel
+        warned ? (
+          <button type="submit" className="primary">
+            Done
           </button>
-          <button
-            type="submit"
-            className="primary"
-            disabled={busy || file === undefined || passphraseShort(exportPassphrase)}
-          >
-            Restore
-          </button>
-        </>
+        ) : (
+          <>
+            <button type="button" onClick={onClose}>
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="primary"
+              disabled={busy || file === undefined || passphraseShort(exportPassphrase)}
+            >
+              Restore
+            </button>
+          </>
+        )
       }
     >
-      <Field label="File">
-        {(id) => (
-          <div>
-            <input
-              id={id}
-              ref={picker}
-              className="visually-hidden"
-              // The button opens the picker, so the input is no stop of its own.
-              tabIndex={-1}
-              type="file"
-              accept=".age"
-              onChange={(e) => setFile(e.target.files?.[0])}
-            />
-            <button type="button" onClick={() => picker.current?.click()}>
-              {file === undefined ? "Choose file" : "Change file"}
-            </button>{" "}
-            {file !== undefined && <span className="file-name">{file.name}</span>}
-          </div>
-        )}
-      </Field>
-      <Field label="Passphrase">{password(exportPassphrase, setExportPassphrase)}</Field>
-      <ErrorBox message={error} />
+      {warned ? (
+        <output>{warning}</output>
+      ) : (
+        <>
+          <Field label="File">
+            {(id) => (
+              <div>
+                <input
+                  id={id}
+                  ref={picker}
+                  className="visually-hidden"
+                  // The button opens the picker, so the input is no stop of its own.
+                  tabIndex={-1}
+                  type="file"
+                  accept=".age"
+                  onChange={(e) => setFile(e.target.files?.[0])}
+                />
+                <button type="button" onClick={() => picker.current?.click()}>
+                  {file === undefined ? "Choose file" : "Change file"}
+                </button>{" "}
+                {file !== undefined && <span className="file-name">{file.name}</span>}
+              </div>
+            )}
+          </Field>
+          <Field label="Passphrase">{password(exportPassphrase, setExportPassphrase)}</Field>
+          <ErrorBox message={error} />
+        </>
+      )}
     </Dialog>
   );
 }

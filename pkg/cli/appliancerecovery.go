@@ -83,8 +83,16 @@ Then restore the management cluster from an etcd snapshot and apply the settings
 			}
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
 				req := map[string]any{"bundle": bundle, "exportPassphrase": export}
-				if _, err := s.call(ctx, http.MethodPost, "/api/appliance/import", req, nil); err != nil {
+				var res struct {
+					SpecWarning string `json:"specWarning"`
+				}
+				if _, err := s.call(ctx, http.MethodPost, "/api/appliance/import", req, &res); err != nil {
 					return err
+				}
+				if res.SpecWarning != "" {
+					if err := say(cmd, res.SpecWarning); err != nil {
+						return err
+					}
 				}
 				return say(cmd, "Imported. Restore a snapshot next.")
 			})

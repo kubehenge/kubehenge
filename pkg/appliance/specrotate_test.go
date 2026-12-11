@@ -225,7 +225,7 @@ func TestExportTakenMidRotationOpensEverySpecAndImportFinishesIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	next, _ := freshAppliance(t, store)
-	if err = next.ImportState(ctx, bundle, exportPassphrase); err != nil {
+	if _, err = next.ImportState(ctx, bundle, exportPassphrase); err != nil {
 		t.Fatal(err)
 	}
 	for key, raw := range store.objects {
@@ -300,5 +300,39 @@ func TestSpecWriteFailureStillKeepsTheOldKey(t *testing.T) {
 	}
 	if _, err := os.Stat(a.retiringKeyFile()); err != nil {
 		t.Fatalf("the old key is gone: %v", err)
+	}
+}
+
+func TestImportOfAnExportOlderThanAKeyReplacementSaysHowManySpecsAreClosed(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a, store, at := backedUp(t)
+	configure(t, a, *at)
+	if _, err := a.TakeEtcdSnapshot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	storeSpecs(t, a, "one", "two")
+	older, err := a.ExportState(ctx, passphrase, exportPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = a.RotateSpecKey(ctx); err != nil {
+		t.Fatal(err)
+	}
+	next, _ := freshAppliance(t, store)
+	unreadable, err := next.ImportState(ctx, older, exportPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unreadable != 2 {
+		t.Fatalf("%d specs reported unreadable, want 2", unreadable)
+	}
+	newer, err := a.ExportState(ctx, passphrase, exportPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, _ := freshAppliance(t, store)
+	if unreadable, err = again.ImportState(ctx, newer, exportPassphrase); err != nil || unreadable != 0 {
+		t.Fatalf("a current export: %d unreadable, %v", unreadable, err)
 	}
 }

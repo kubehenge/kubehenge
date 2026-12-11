@@ -1142,6 +1142,8 @@ export interface ManagementBackupSettings {
 
 /** The management cluster's etcd backups, and the targets they may go to. */
 export interface ManagementBackups {
+  /** specWarning is set by an import whose export is older than the last spec key replacement. */
+  specWarning?: string;
   settings?: ManagementBackupSettings;
   last?: EtcdSnapshot;
   next?: string;
