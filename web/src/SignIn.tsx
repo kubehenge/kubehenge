@@ -36,6 +36,12 @@ function rememberedRealm(): string | null {
   }
 }
 
+// focusInvalid moves the focus to the form's first empty field once its messages have rendered, so a
+// screen reader hears the message and a submit never seems dead.
+function focusInvalid(form: HTMLFormElement): void {
+  requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+}
+
 // emptyMessage is what a field says once a sign-in was tried with it empty.
 const emptyMessage = (tried: boolean, value: string, what: string): string | undefined =>
   tried && value === "" ? `Enter a ${what}` : undefined;
@@ -161,6 +167,8 @@ export function SignIn({
             setTried(true);
             if (ready(username, password)) {
               void submit();
+            } else {
+              focusInvalid(ev.currentTarget);
             }
           }}
         >
@@ -348,6 +356,7 @@ function TokenForm({ onSignedIn, onCancel }: { onSignedIn: (s: Session) => void;
       onSubmit={(ev: SubmitEvent<HTMLFormElement>) => {
         ev.preventDefault();
         void submit();
+        focusInvalid(ev.currentTarget);
       }}
     >
       <p className="muted">Sign in with an API token</p>
@@ -447,6 +456,7 @@ function SecondFactorForm({
       onSubmit={(ev: SubmitEvent<HTMLFormElement>) => {
         ev.preventDefault();
         void submit();
+        focusInvalid(ev.currentTarget);
       }}
     >
       <p className="muted">Second factor</p>

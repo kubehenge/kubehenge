@@ -1,0 +1,49 @@
+import { readFileSync } from "node:fs";
+
+import { describe, expect, it } from "vitest";
+
+const css = readFileSync(`${process.cwd()}/src/styles.css`, "utf8").replaceAll("\r\n", "\n");
+
+const long = (hex: string): string => hex.replace(/^#(?<r>.)(?<g>.)(?<b>.)$/u, "#$<r>$<r>$<g>$<g>$<b>$<b>");
+
+// The two values of a light-dark() token.
+const pair = (name: string): [string, string] => {
+  const m = new RegExp(`--${name}: light-dark\\((#[0-9a-f]{3,6}), (#[0-9a-f]{3,6})\\)`, "u").exec(css);
+  return [long(m?.[1] ?? ""), long(m?.[2] ?? "")];
+};
+const luminance = (hex: string): number => {
+  const [r = 0, g = 0, b = 0] = [1, 3, 5].map((i) => {
+    const v = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const ratio = (a: string, b: string): number => {
+  const [hi = 0, lo = 0] = [luminance(a), luminance(b)].toSorted((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+const rule = (selector: string): string => {
+  const at = css.indexOf(`\n${selector} {`);
+  return css.slice(at, css.indexOf("}", at));
+};
+
+const minimumBoundary = 3;
+
+describe("accessible styles", () => {
+  it("draws the skip link and the reason tip on a colour the theme defines", () => {
+    expect(css).not.toContain("var(--panel)");
+  });
+
+  it("draws a field's border at 3:1 against what it sits on, in both themes", () => {
+    const border = "dim";
+    expect(rule("input,\nselect,\ntextarea")).toContain(`border: 1px solid var(--${border})`);
+    for (const on of ["input-bg", "bg", "surface"]) {
+      expect(ratio(pair(border)[0], pair(on)[0])).toBeGreaterThanOrEqual(minimumBoundary);
+      expect(ratio(pair(border)[1], pair(on)[1])).toBeGreaterThanOrEqual(minimumBoundary);
+    }
+  });
+
+  it("marks a stale glance without fading its text", () => {
+    expect(css).not.toMatch(/\.glance-stale \{[^}]*opacity/u);
+  });
+});

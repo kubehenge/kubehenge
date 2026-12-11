@@ -44,6 +44,28 @@ async function cisDialog(
   return { calls, dialog: screen.getByRole("form", { name: "Edit CIS hardening" }), user };
 }
 
+describe("a cluster's options, for the keyboard", () => {
+  it("takes the focus into an inline form, closes it on Escape and gives the focus back", async () => {
+    const { dialog, user } = await cisDialog({ checked: 40, truncated: false, refused: [] });
+    expect(dialog).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("form", { name: "Edit CIS hardening" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("switch", { name: "CIS hardening" })).toHaveFocus());
+  });
+
+  it("says in a live region how many options the filter leaves", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web/options");
+    fakeServer({
+      "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
+      "GET /api/clusters/clusters/web": { body: cluster },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.type(await screen.findByLabelText("Filter options"), "zzzzzz");
+    expect(screen.getByText("0 options").tagName).toBe("OUTPUT");
+  });
+});
+
 describe("a cluster's options", () => {
   it("tells the wizard's CIS choice can be switched on later and never off", () => {
     expect(cisHint).toBe("Can be switched on later, not off");

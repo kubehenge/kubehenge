@@ -253,6 +253,8 @@ function Clusters({
 
   // The group's own button counts what it shows. A typed filter needs the count said.
   const narrowed = query !== "";
+  const result =
+    narrowed || rows.shown.length === 0 ? `${String(rows.shown.length)} of ${String(rows.total)} clusters` : "";
   return (
     <>
       <div className="fleet-controls">
@@ -279,6 +281,7 @@ function Clusters({
             ))}
         </fieldset>
       </div>
+      <output className="visually-hidden">{result}</output>
       {rows.shown.length === 0 ? (
         <div className="pad fleet-none">
           <span className="muted">No clusters match</span>

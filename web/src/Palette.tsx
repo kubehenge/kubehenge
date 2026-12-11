@@ -1,4 +1,13 @@
-import { useEffectEvent, useId, useLayoutEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type JSX,
+  type KeyboardEvent,
+} from "react";
 
 import { giveFocusBack } from "./focus";
 import { Dialog } from "./ui";
@@ -84,6 +93,14 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
   const found = matches(commands, query);
   const shown = found.slice(0, shownMatches);
   const chosen = shown[Math.min(active, shown.length - 1)];
+
+  // The list scrolls, so the highlighted option is kept in view as the arrow keys move it.
+  const chosenId = chosen === undefined ? undefined : `${listId}-${chosen.id}`;
+  useEffect(() => {
+    if (chosenId !== undefined) {
+      document.querySelector(`#${CSS.escape(chosenId)}`)?.scrollIntoView({ block: "nearest" });
+    }
+  }, [chosenId]);
 
   useLayoutEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -176,7 +193,9 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
           </div>
         ))}
       </div>
-      {shown.length === 0 && <p className="palette-none">No matches</p>}
+      <output className={shown.length === 0 ? "palette-none" : "visually-hidden"}>
+        {shown.length === 0 ? "No matches" : `${String(found.length)} ${found.length === 1 ? "match" : "matches"}`}
+      </output>
       {found.length > shown.length && (
         <p className="palette-none">{found.length - shown.length} more. Type to narrow the list</p>
       )}

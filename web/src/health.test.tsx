@@ -266,7 +266,10 @@ describe("health page", () => {
 
     await user.click(pod.getByRole("button", { name: "Logs" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Logs of api-7d9f" }));
-    await expect(dialog.findByLabelText("Log of api")).resolves.toHaveTextContent("panic: no database");
+    const api = await dialog.findByLabelText("Log of api");
+    expect(api).toHaveTextContent("panic: no database");
+    expect(api).toHaveAttribute("role", "region");
+    expect(api).toHaveAttribute("tabindex", "0");
     expect(dialog.getByText("Previous run")).toBeInTheDocument();
     await user.selectOptions(dialog.getByLabelText("Container"), "sidecar");
     await expect(dialog.findByLabelText("Log of sidecar")).resolves.toHaveTextContent("No lines yet");

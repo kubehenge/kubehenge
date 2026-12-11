@@ -164,7 +164,7 @@ export function RunProgress({ run }: { run: RunInfo }): JSX.Element {
       <div className="run-progress-head">
         <strong>{runTitle(run)}</strong>
         <span className="muted">
-          {progressStates[run.state]}
+          <output>{progressStates[run.state]}</output>
           {run.state === "running" && run.started !== undefined && (
             <>
               {" "}

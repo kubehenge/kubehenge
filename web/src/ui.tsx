@@ -1487,7 +1487,7 @@ export const logLines = 60;
 
 // firstField is the dialog body's first control that takes the focus. Of a radio group, the chosen
 // radio, where the arrow keys move from.
-function firstField(d: HTMLDialogElement): HTMLElement | null {
+function firstField(d: HTMLElement): HTMLElement | null {
   const first = d.querySelector<HTMLElement>(
     ".dialog-body :is(input, select, textarea, button):not(:disabled, [type='hidden'])",
   );
@@ -1558,6 +1558,7 @@ export function Dialog({
   actions: ReactNode;
 }): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const titleId = useId();
   const docs = docsLink(title);
   const inline = useInline() !== null;
@@ -1579,10 +1580,15 @@ export function Dialog({
     };
   }, [busy]);
   useLayoutEffect(() => {
-    if (inline) {
-      return noCleanup;
-    }
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (inline) {
+      // Under its row the form takes the focus in and gives it back, like the window does.
+      const f = formRef.current;
+      if (f !== null) {
+        (firstField(f) ?? f).focus();
+      }
+      return () => giveFocusBack(opener, null);
+    }
     const d = ref.current;
     if (d && !d.open) {
       d.showModal();
@@ -1593,9 +1599,18 @@ export function Dialog({
   }, [inline]);
   if (inline) {
     return (
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape from any field closes the form
       <form
+        ref={formRef}
+        tabIndex={-1}
         className="inline-form"
         aria-label={title}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && !busy) {
+            e.stopPropagation();
+            onClose();
+          }
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           onSubmit?.();

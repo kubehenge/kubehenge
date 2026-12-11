@@ -193,7 +193,7 @@ a.button[aria-disabled="true"] {
   color: var(--text);
   white-space: normal;
 
-  background: var(--panel);
+  background: var(--surface);
   box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
 }
 
@@ -202,7 +202,7 @@ select,
 textarea {
   inline-size: 100%;
   padding: 4px 8px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--dim);
   border-radius: 5px;
 
   font: inherit;
@@ -5007,8 +5007,8 @@ output.notice.callout {
   text-decoration: underline;
 }
 
-.glance-stale {
-  opacity: 0.7;
+.glance-stale .glance-item {
+  border-block-end: 1px dashed var(--dim);
 }
 
 .segmented {
@@ -5053,7 +5053,7 @@ details.support > summary {
 
   color: var(--text);
 
-  background: var(--panel);
+  background: var(--surface);
 }
 
 .skip-link:focus {

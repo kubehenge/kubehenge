@@ -150,7 +150,7 @@ export function UpgradeScreen({
     <main className="upgrading">
       <div className="upgrading-panel">
         <img src={logo} alt="" />
-        <h1>{headings[outcome ?? "running"](target)}</h1>
+        <h1 aria-live="polite">{headings[outcome ?? "running"](target)}</h1>
         {before !== undefined && target !== undefined && (
           <p className="upgrading-versions">
             From {before} to {target}

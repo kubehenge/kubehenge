@@ -808,6 +808,7 @@ export function Options<A extends string = never>({
         </nav>
       </div>
       <div className="option-groups">
+        <output className="visually-hidden">{`${String(found)} options`}</output>
         {found === 0 && <p className="muted">No option matches</p>}
         {groups.map(
           ({ group, listed }) =>

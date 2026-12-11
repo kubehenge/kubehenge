@@ -2112,6 +2112,10 @@ function Progress({ job }: { job: Job }): JSX.Element {
         <pre
           ref={box}
           className="confirm log"
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a log that scrolls takes the focus so the keyboard can read it in every browser
+          role="region"
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- same
+          tabIndex={0}
           aria-label="Log"
           onScroll={(e) => {
             const b = e.currentTarget;

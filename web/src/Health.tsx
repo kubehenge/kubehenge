@@ -1174,7 +1174,8 @@ function PodLog({ cluster, pod, container }: { cluster: ClusterRef; pod: UnwellP
       {logs === undefined && !filled(error) && <Skeleton rows={8} />}
       {logs?.previous === true && <p className="muted">Previous run</p>}
       {logs !== undefined && (
-        <pre className="log pod-log" aria-label={`Log of ${container}`}>
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex, jsx-a11y/prefer-tag-over-role -- a log that scrolls takes the focus so the keyboard can read it in every browser
+        <pre className="log pod-log" role="region" tabIndex={0} aria-label={`Log of ${container}`}>
           {logs.lines.length === 0 ? "No lines yet" : logs.lines.join("\n")}
         </pre>
       )}
