@@ -632,6 +632,8 @@ export interface Cluster {
   volumeNodes?: string[];
   /** The cluster's name in the shared Headlamp. */
   headlamp?: string;
+  /** The add-ons' web interfaces served at a host name. */
+  webInterfaces?: { name: string; url: string }[];
   /** How each peer the cluster lists for Cluster Mesh stands, while it is on. */
   mesh?: MeshPeer[];
   /** Which template builds the nodes run and when they next move. Absent for Talos. */
