@@ -146,7 +146,10 @@ export type GitOpsField = (typeof gitOpsFields)[number];
 // The schema's limit on the repository's caBundle, in characters, with its closing newline.
 const maxCABundle = 65_536;
 
-const refPattern = /^[A-Za-z0-9._/-]+$/u;
+// git check-ref-format's rules for a branch or tag name, as the chart holds the variable to them.
+const revisionPattern = /^[^\p{Cc} ~^:?*[\\]+$/u;
+const revisionRefused = /(?:^|\/)\.|\.lock(?:\/|$)|\.\.|\/\/|@\{|^\/|[/.]$|^@$/u;
+const pathPattern = /^\P{Cc}+$/u;
 
 // urlProblem says what is wrong with the repository's URL, for the way it is read.
 function urlProblem(g: GitOpsChoice): string | undefined {
@@ -190,6 +193,9 @@ function caBundleProblem(g: GitOpsChoice): string | undefined {
     : undefined;
 }
 
+const goodRevision = (s: string): boolean => revisionPattern.test(s) && !revisionRefused.test(s);
+const goodPath = (s: string): boolean => pathPattern.test(s) && !/(?:^|\/)\.\.(?:\/|$)/u.test(s);
+
 /** gitOpsProblems says, by field, what is wrong with a choice. The server checks the same. */
 export function gitOpsProblems(g: GitOpsChoice): Partial<Record<GitOpsField, string>> {
   const p: Partial<Record<GitOpsField, string>> = {};
@@ -200,11 +206,10 @@ export function gitOpsProblems(g: GitOpsChoice): Partial<Record<GitOpsField, str
   if (url !== undefined) {
     p.url = url;
   }
-  if (!refPattern.test(g.revision.trim() || "main")) {
+  if (!goodRevision(g.revision.trim() || "main")) {
     p.revision = "Enter a branch or ref, such as main";
   }
-  const path = g.path.trim() || ".";
-  if (!refPattern.test(path) || /(?:^|\/)\.\.(?:\/|$)/u.test(path)) {
+  if (!goodPath(g.path.trim() || ".")) {
     p.path = "Enter a directory in the repository, such as clusters/web";
   }
   if (g.auth === "existingSecret" && !filled(g.existingSecret.trim())) {

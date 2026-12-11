@@ -1415,13 +1415,13 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
             revision:
               type: string
               maxLength: 255
-              pattern: "^[A-Za-z0-9._/-]+$"
+              pattern: "^[^\\p{Cc} ~^:?*\\[\\\\]+$"
               default: main
               description: A branch, or a full ref such as refs/tags/v1.
             path:
               type: string
               maxLength: 1024
-              pattern: "^[A-Za-z0-9._/-]+$"
+              pattern: "^\\P{Cc}+$"
               default: "."
               description: >-
                 The directory synced, with plain manifests or a kustomization; the repository's
@@ -1440,6 +1440,8 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
               message: The authority is one or more PEM certificates.
             - rule: "!self.url.matches('^https://[^/]*@')"
               message: A token goes into the cluster's gitops credential, not into the URL.
+            - rule: "!has(self.revision) || !self.revision.matches('(^|/)[.]|[.]lock(/|$)|[.][.]|//|@[{]|^/|[/.]$|^@$')"
+              message: The revision is a name git takes for a branch or tag, as git check-ref-format says.
             - rule: "!has(self.path) || !self.path.matches('(^|/)[.][.](/|$)')"
               message: The path stays inside the repository.
         auth:
@@ -1489,7 +1491,7 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
             type: string
             minLength: 1
             maxLength: 256
-            pattern: "^[^,\\s]+$"
+            pattern: "^[^\\p{Cc}\"]+$"
         signIn:
           type: object
           description: >-

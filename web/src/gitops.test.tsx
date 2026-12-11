@@ -53,6 +53,12 @@ describe("the GitOps settings", () => {
     expect(gitOpsProblems(choice({ auth: "deployKey" })).url).toMatch(/deploy key/u);
     expect(gitOpsProblems(choice({ url: "ssh://git@git.example.org/a.git" })).url).toMatch(/https:\/\//u);
     expect(gitOpsProblems(choice({ path: "../other" })).path).toBeDefined();
+    expect(gitOpsProblems(choice({ path: "clusters/my prod" })).path).toBeUndefined();
+    expect(gitOpsProblems(choice({ path: "clusters/zürich" })).path).toBeUndefined();
+    expect(gitOpsProblems(choice({ revision: "release+hotfix" })).revision).toBeUndefined();
+    for (const revision of ["my branch", "a..b", "a~1", ".hidden", "a.lock", "a//b", "a/", "@", "a@{b"]) {
+      expect(gitOpsProblems(choice({ revision })).revision).toBeDefined();
+    }
     expect(gitOpsProblems(choice({ auth: "existingSecret" })).existingSecret).toBeDefined();
     expect(gitOpsProblems(choice({ engine: "flux", ui: true })).ui).toMatch(/host name and a client secret/u);
     expect(gitOpsProblems(choice({ engine: "flux", ui: true, clientSecret: "stored" })).ui).toBe(

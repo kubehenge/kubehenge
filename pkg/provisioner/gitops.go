@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"unicode"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -249,6 +250,26 @@ func targetRevision(revision string) string {
 	return revision
 }
 
+// adminPolicy is Argo CD's policy.csv giving each group the admin role.
+func adminPolicy(groups []string) (string, error) {
+	var csv strings.Builder
+	for _, group := range groups {
+		if strings.ContainsFunc(group, func(r rune) bool { return r == '"' || unicode.IsControl(r) }) {
+			return "", fmt.Errorf("the Argo CD administrator group %q holds a control character or a double quote", group)
+		}
+		fmt.Fprintf(&csv, "g, %s, role:admin\n", csvField(group))
+	}
+	return csv.String(), nil
+}
+
+// csvField is a group as one field of Argo CD's policy.csv, quoted when a space or comma is in it.
+func csvField(group string) string {
+	if strings.ContainsAny(group, ", ") {
+		return `"` + group + `"`
+	}
+	return group
+}
+
 // gitPath is the repository's directory the cluster syncs, its root unless one is named.
 func gitPath(path string) string { return cmp.Or(strings.Trim(path, "/"), ".") }
 
@@ -332,6 +353,10 @@ func argoCDValues(certs *Certificates, g *GitOps, state *gitOpsState) (map[strin
 	}
 	cm := map[string]any{"admin.enabled": false, "exec.enabled": false, urlKey: address}
 	rbac := map[string]any{"policy.default": ""}
+	policy, err := adminPolicy(g.Admins)
+	if err != nil {
+		return nil, err
+	}
 	if p := state.provider; p != nil {
 		oidc := map[string]any{
 			"name":            "Single sign-on",
@@ -353,11 +378,7 @@ func argoCDValues(certs *Certificates, g *GitOps, state *gitOpsState) (map[strin
 		}
 		cm["oidc.config"] = string(config)
 		rbac["scopes"] = "[" + p.groupsClaim() + "]"
-		var csv strings.Builder
-		for _, group := range g.Admins {
-			fmt.Fprintf(&csv, "g, %s, role:admin\n", group)
-		}
-		rbac["policy.csv"] = csv.String()
+		rbac["policy.csv"] = policy
 	}
 	server := map[string]any{"resources": reserved(cpu10m, memory64Mi)}
 	configs := map[string]any{
