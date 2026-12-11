@@ -57,8 +57,10 @@ locals {
     target = { kind = "Deployment" }
     patch  = yamlencode({ spec = { template = { metadata = { annotations = { "kubehenge.dev/config-hash" = hash } } } } })
   } }
-  cluster_api_config = { name = local.cluster_api_variables.name, namespace = local.cluster_api_variables.namespace }
-  capmox_config      = { name = local.capmox_variables.name, namespace = local.capmox_variables.namespace }
+  # The controller reads the CA and its token once, so a change in either rolls it.
+  controller_trust_hash = nonsensitive(sha256(jsonencode([var.proxmox_ca_certificate, proxmox_user_token.provisioner.value])))
+  cluster_api_config    = { name = local.cluster_api_variables.name, namespace = local.cluster_api_variables.namespace }
+  capmox_config         = { name = local.capmox_variables.name, namespace = local.capmox_variables.namespace }
 
   # Upstream defaults to skipping certificate verification; this turns it on against the given CA,
   # unless proxmox_insecure says otherwise.
@@ -513,6 +515,7 @@ resource "helm_release" "kubehenge" {
         insecure     = var.proxmox_insecure
         secret       = local.controller_secret.name
         capmoxSecret = "${local.capmox_variables.namespace}/${local.capmox_variables.name}"
+        trustHash    = local.controller_trust_hash
         clusterGroup = proxmox_virtual_environment_group.clusters.group_id
         clusterRole  = proxmox_virtual_environment_role.cluster_vms.role_id
         ha           = var.proxmox_ha

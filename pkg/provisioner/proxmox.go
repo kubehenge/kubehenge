@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -701,17 +702,35 @@ func (p *Proxmox) heldBeyond(ctx context.Context, n Names, access Access, groups
 	return extra, nil
 }
 
-// tokenKept tells whether the cluster's token exists with secret known.
+// tokenKept tells whether the cluster's token exists with secret known, has not expired and holds
+// its user's privileges. An administrator who sets an expiry or privilege separation on it has it
+// made again, which the user's own token creation does without either.
 func (p *Proxmox) tokenKept(ctx context.Context, n Names, secret string) (bool, error) {
 	if secret == "" {
 		return false, nil
 	}
-	err := p.Client.Get(ctx, fmt.Sprintf("/access/users/%s/token/%s", url.PathEscape(n.User), n.Token), &map[string]any{})
+	// Proxmox VE writes privsep as 1 or 0 and expire as a Unix time, 0 for never.
+	var token struct {
+		Expire  json.Number `json:"expire"`
+		PrivSep any         `json:"privsep"`
+	}
+	err := p.Client.Get(ctx, fmt.Sprintf("/access/users/%s/token/%s", url.PathEscape(n.User), n.Token), &token)
 	switch {
 	case isMissing(err):
 		return false, nil
 	case err != nil:
 		return false, fmt.Errorf("reading token %s: %w", n.TokenID(), err)
+	}
+	if expire, convErr := token.Expire.Int64(); convErr == nil && expire > 0 && expire <= p.now().Unix() {
+		return false, nil
+	}
+	switch separated := token.PrivSep.(type) {
+	case bool:
+		return !separated, nil
+	case float64:
+		return separated == 0, nil
+	case string:
+		return separated != "1" && separated != "true", nil
 	}
 	return true, nil
 }

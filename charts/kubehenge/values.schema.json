@@ -289,6 +289,10 @@
         "url": { "type": "string", "pattern": "^https://[^/]+" },
         "insecure": { "type": "boolean" },
         "secret": { "$ref": "#/$defs/name" },
+        "trustHash": {
+          "description": "A hash of the Proxmox VE CA and the controller's token, which the management cluster's module passes. A change rolls the controller, which reads both once.",
+          "type": "string"
+        },
         "capmoxSecret": {
           "description": "<namespace>/<name> of the Secret with Cluster API's Proxmox VE provider token, which the controller tests. Empty means it is not tested.",
           "type": "string",

@@ -1,6 +1,8 @@
 package provisioner
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -26,6 +28,8 @@ const (
 	workloadSecret = "kubehenge-proxmox" //nolint:gosec // a Secret's name, not a credential
 	// proxmoxCAKey holds the Proxmox VE CA in workloadSecret.
 	proxmoxCAKey = "ca.crt"
+	// proxmoxTrustAnnotation carries a hash of the CA and the token on the pods that read them.
+	proxmoxTrustAnnotation = "kubehenge.dev/proxmox-trust"
 	// proxmoxCAVolume is the volume the charts that talk to Proxmox VE mount the CA from.
 	proxmoxCAVolume = "proxmox-ca"
 	secretKind      = "Secret"
@@ -210,6 +214,10 @@ type Addons struct {
 	// VolumeSnapshots has the CSI plugin take volume snapshots, with its copies made by the proxy
 	// beside it, once nothing stands in the way of what the cluster's csi variable asks.
 	VolumeSnapshots bool
+
+	// proxmoxTrust is a hash of the Proxmox VE CA and the cluster's token, which the two Proxmox VE
+	// charts' pods carry so that a change rolls them: their mounts of the Secret never refresh.
+	proxmoxTrust string
 
 	// copyProxy is the proxy the CSI plugin reaches Proxmox VE through: for every cluster, making
 	// copies with VolumeSnapshots, and finding them while one made for them is left.
@@ -461,6 +469,12 @@ type proxmoxCluster struct {
 	TokenID     string `json:"token_id,omitempty"`
 	TokenSecret string `json:"token_secret,omitempty"`
 	Region      string `json:"region"`
+}
+
+// proxmoxTrustOf hashes the workload Secret's manifest, which holds the CA and the token.
+func proxmoxTrustOf(resources *corev1.Secret) string {
+	sum := sha256.Sum256(resources.Data[workloadSecret+".yaml"])
+	return hex.EncodeToString(sum[:])
 }
 
 // resourceSetSecret wraps the workload cluster's Secrets for a ClusterResourceSet, which applies
@@ -1039,7 +1053,9 @@ func proxmoxValues(storage string, addons *Addons) (map[string]any, map[string]a
 			toleration("node-role.kubernetes.io/etcd", corev1.TaintEffectNoExecute),
 		}, more...)
 	}
+	trust := map[string]any{proxmoxTrustAnnotation: addons.proxmoxTrust}
 	ccm := map[string]any{ //nolint:gosec // names a Secret
+		"podAnnotations":          trust,
 		"existingConfigSecret":    workloadSecret,
 		"existingConfigSecretKey": "ccm.yaml",
 		// On the host's network: nodes are initialised before the CNI runs, and a CNI that waits
@@ -1062,10 +1078,11 @@ func proxmoxValues(storage string, addons *Addons) (map[string]any, map[string]a
 		// A sidecar's args replace the chart's own, which for the attacher and the provisioner are
 		// the file system they default to.
 		controllerKey: map[string]any{
-			"attacher":    sidecar("--default-fstype=ext4"),
-			"provisioner": sidecar("--default-fstype=ext4"),
-			"resizer":     sidecar(),
-			"snapshotter": snapshotter,
+			"podAnnotations": trust,
+			"attacher":       sidecar("--default-fstype=ext4"),
+			"provisioner":    sidecar("--default-fstype=ext4"),
+			"resizer":        sidecar(),
+			"snapshotter":    snapshotter,
 		},
 		// The chart requests CPU for every container but the node plugin's.
 		"node":                    map[string]any{"plugin": map[string]any{"resources": reserved(cpu10m, "32Mi")}},

@@ -363,9 +363,12 @@ spec:
     metadata:
       labels:
         {{- toYaml $labels | nindent 8 }}
-      {{- if or .Values.releaseMirror.caBundle .Values.siteCA }}
+      {{- if or .Values.releaseMirror.caBundle .Values.siteCA .Values.proxmox.trustHash }}
       annotations:
-        # The controller reads the authorities once, as it starts.
+        # The controller reads the authorities and its API token once, as it starts.
+        {{- if .Values.proxmox.trustHash }}
+        kubehenge.dev/proxmox-trust: {{ .Values.proxmox.trustHash | quote }}
+        {{- end }}
         {{- if .Values.releaseMirror.caBundle }}
         kubehenge.dev/release-mirror-ca: {{ .Values.releaseMirror.caBundle | sha256sum }}
         {{- end }}
