@@ -6,7 +6,7 @@
 
 # The images the tests run their own pods from.
 # renovate: datasource=docker depName=registry.k8s.io/e2e-test-images/agnhost
-agnhost=registry.k8s.io/e2e-test-images/agnhost:2.67.0@sha256:dfdb3dcb0e7e6194b4df12ba3cfdd2ac77ec6260e9f966546ecee7ec2ce0b068
+agnhost=registry.k8s.io/e2e-test-images/agnhost:2.68.0@sha256:bca0907778bb7505ffc553c3cc7ff58d0d532ba5529797546e080e931b25d062
 # renovate: datasource=docker depName=registry.k8s.io/pause
 pause_image=registry.k8s.io/pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4
 # The Git server the GitOps engines sync from, rootless as Pod Security's restricted level needs.
@@ -71,8 +71,8 @@ worker_memory_for() {
 }
 # The S3 store the backup tests write to.
 # renovate: datasource=github-release-attachments depName=seaweedfs/seaweedfs
-SEAWEEDFS_VERSION=4.56
-SEAWEEDFS_SHA256=a8e88eddf8d3d11bcc1ed9da13f005a62f30d2c960d0f33e1ad1c34642223a77
+SEAWEEDFS_VERSION=4.57
+SEAWEEDFS_SHA256=e20d33496bb982551add00186127794731c61933f49d50e3c37ffbc80853cee9
 
 # Each step shows the time since the test started, which is how a slow run shows where it lost it.
 e2e_started=$(date +%s)
