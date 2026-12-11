@@ -714,6 +714,26 @@ describe("health page", () => {
     vi.useRealTimers();
   });
 
+  it("offers Report a problem for an unwell cluster, with its first failure, and not for a healthy one", async () => {
+    const calls = fakeServer({
+      [healthPath]: { body: degraded },
+      "POST /api/clusters/default/web/problem": { body: { url: "https://example.test/new" } },
+    });
+    const user = userEvent.setup({ delay: null });
+    const { unmount } = render(<HealthView cluster={cluster} />);
+    await user.click(await screen.findByRole("button", { name: "Report a problem" }));
+    await expect(screen.findByRole("link", { name: "Open the report form" })).resolves.toBeInTheDocument();
+    expect(calls.find((c) => c.key === "POST /api/clusters/default/web/problem")?.body).toStrictEqual({
+      step: "Health: degraded",
+      error: "Pod shop/api-7d9f: CrashLoopBackOff: Exited with code 1, 4 minutes ago.",
+    });
+    unmount();
+    fakeServer({ [healthPath]: { body: { ...degraded, verdict: "healthy", attention: [] } } });
+    render(<HealthView cluster={cluster} />);
+    await expect(screen.findByText("Available", { selector: ".verdict *" })).resolves.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Report a problem" })).not.toBeInTheDocument();
+  });
+
   it("gives the verdict the cluster's badge gives, also where only the controller has failed", async () => {
     fakeServer({
       [healthPath]: {
