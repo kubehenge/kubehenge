@@ -245,6 +245,29 @@ func TestMonitoringComesBackOverItsOwnDefinitions(t *testing.T) {
 	}
 }
 
+func TestMonitoringLabelsOnlyItsOwnDefinitions(t *testing.T) {
+	t.Parallel()
+	w := newRollout(t, outsideWindow)
+	foreign := "prometheuses.monitoring.coreos.com"
+	outside := "podmonitors.monitoring.coreos.com"
+	workload := w.inside(crd(foreign, map[string]string{helmReleaseNameAnnotation: "other"}), crd(outside, nil))
+	proxy := newProxyObject()
+	proxy.SetName(monitoringProxy(w.cluster))
+	proxy.SetNamespace(w.cluster.Namespace)
+	if err := w.kube.Create(context.Background(), proxy); err != nil {
+		t.Fatal(err)
+	}
+	if waiting, err := w.r.keepMonitoringCRDs(context.Background(), w.cluster); waiting || err != nil {
+		t.Fatalf("waiting %v, %v", waiting, err)
+	}
+	for _, name := range []string{foreign, outside} {
+		got := crd(name, nil)
+		if err := workload.Get(context.Background(), client.ObjectKey{Name: name}, got); err != nil || got.Labels[addonLabel] != "" {
+			t.Errorf("%s labels %v, %v", name, got.Labels, err)
+		}
+	}
+}
+
 func TestMonitoringRemovalWaitsForTheClusterToLabelItsDefinitions(t *testing.T) {
 	t.Parallel()
 	w := newRollout(t, outsideWindow)

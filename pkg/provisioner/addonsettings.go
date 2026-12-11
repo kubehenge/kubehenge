@@ -210,8 +210,8 @@ func (r *Reconciler) conflictOf(ctx context.Context, cluster *clusterv1.Cluster,
 	return addonConflict{}, nil
 }
 
-// keepMonitoringCRDs labels the Prometheus Operator's definitions as monitoring's before its release
-// goes. The chart's own job applies them with no Helm annotation, so without the label a later
+// keepMonitoringCRDs labels the definitions of monitoring's chart that no other Helm release owns as
+// monitoring's before its release goes. The chart's own job applies them with no Helm annotation, so without the label a later
 // install would refuse them as another install's. It reports whether the removal waits for the
 // cluster.
 func (r *Reconciler) keepMonitoringCRDs(ctx context.Context, cluster *clusterv1.Cluster) (bool, error) {
@@ -232,7 +232,8 @@ func (r *Reconciler) keepMonitoringCRDs(ctx context.Context, cluster *clusterv1.
 	label := client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"labels":{"`+addonLabel+`":"`+monitoringAddon+`"}}}`))
 	for i := range list.Items {
 		crd := &list.Items[i]
-		if !strings.HasSuffix(crd.Name, ".monitoring.coreos.com") || crd.Labels[addonLabel] == monitoringAddon {
+		_, ofARelease := crd.Annotations[helmReleaseNameAnnotation]
+		if !slices.Contains(addonCRDs[monitoringAddon].crds, crd.Name) || ofARelease || crd.Labels[addonLabel] == monitoringAddon {
 			continue
 		}
 		crd.SetGroupVersionKind(crdMetadata().GroupVersionKind())
