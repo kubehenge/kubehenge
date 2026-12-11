@@ -16,6 +16,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/apimachinery/pkg/util/version"
@@ -113,7 +114,8 @@ type crdOwner struct {
 	crds               []string
 	// option says how to go on when the cluster holds these already.
 	option string
-	// labelled is set where the release puts addonLabel on its objects, which then tells them apart.
+	// labelled is set where addonLabel on the objects tells them apart: the release puts it there, or
+	// Kubehenge does before it removes a release whose definitions stay.
 	labelled bool
 }
 
@@ -147,8 +149,8 @@ var addonCRDs = map[string]crdOwner{
 		option: "Remove it, or switch Kyverno off in the cluster's pod security",
 	},
 	monitoringAddon: {
-		release: monitoringRelease, namespace: monitoringAddon, crds: []string{"prometheuses.monitoring.coreos.com", "servicemonitors.monitoring.coreos.com"},
-		option: "Remove it, or switch monitoring off",
+		crds:   []string{"prometheuses.monitoring.coreos.com", "servicemonitors.monitoring.coreos.com"},
+		option: "Remove it, or switch monitoring off", labelled: true,
 	},
 }
 
@@ -206,6 +208,40 @@ func (r *Reconciler) conflictOf(ctx context.Context, cluster *clusterv1.Cluster,
 		return addonConflict{reason: AddonConflictReason, message: fmt.Sprintf("%s is not installed: the cluster already holds its custom resource definition %s, which no Kubehenge release owns. %s", suffix, name, owner.option)}, nil
 	}
 	return addonConflict{}, nil
+}
+
+// keepMonitoringCRDs labels the Prometheus Operator's definitions as monitoring's before its release
+// goes. The chart's own job applies them with no Helm annotation, so without the label a later
+// install would refuse them as another install's. It reports whether the removal waits for the
+// cluster.
+func (r *Reconciler) keepMonitoringCRDs(ctx context.Context, cluster *clusterv1.Cluster) (bool, error) {
+	there, err := r.anyProxy(ctx, cluster, monitoringProxy(cluster))
+	if err != nil || !there {
+		return false, err
+	}
+	workload, found, err := r.Remotes.get(ctx, cluster)
+	if err != nil || !found {
+		return true, err
+	}
+	list := &metav1.PartialObjectMetadataList{}
+	list.SetGroupVersionKind(crdMetadata().GroupVersionKind().GroupVersion().WithKind("CustomResourceDefinitionList"))
+	if err := workload.client.List(ctx, list); err != nil {
+		r.Remotes.forget(cluster)
+		return false, fmt.Errorf("listing the cluster's custom resource definitions: %w", err)
+	}
+	label := client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"labels":{"`+addonLabel+`":"`+monitoringAddon+`"}}}`))
+	for i := range list.Items {
+		crd := &list.Items[i]
+		if !strings.HasSuffix(crd.Name, ".monitoring.coreos.com") || crd.Labels[addonLabel] == monitoringAddon {
+			continue
+		}
+		crd.SetGroupVersionKind(crdMetadata().GroupVersionKind())
+		if err := client.IgnoreNotFound(workload.client.Patch(ctx, crd, label)); err != nil {
+			r.Remotes.forget(cluster)
+			return false, fmt.Errorf("labelling the custom resource definition %s: %w", crd.Name, err)
+		}
+	}
+	return false, nil
 }
 
 // crdMetadata is a custom resource definition to read the metadata of.

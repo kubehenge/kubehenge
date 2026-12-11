@@ -1455,10 +1455,20 @@ Switching an add-on off uninstalls its Helm release. Helm keeps volumes, CRDs an
 | Add-on | What stays | Remove it with |
 | --- | --- | --- |
 | Monitoring | The volumes of Prometheus (20 GiB) and Alertmanager (1 GiB) in the `monitoring` namespace. They count against the storage until deleted, and switching monitoring on again reuses their data. | `kubectl -n monitoring delete pvc --all` |
-| Monitoring | The Prometheus Operator's CRDs (`prometheuses`, `alertmanagers`, `servicemonitors` and the rest of `monitoring.coreos.com`). | `kubectl get crd -o name \| grep monitoring.coreos.com \| xargs kubectl delete`, which deletes every monitor and rule of the cluster too. |
+| Monitoring | The Prometheus Operator's CRDs (`prometheuses`, `alertmanagers`, `servicemonitors` and the rest of `monitoring.coreos.com`). Kubehenge labels them `kubehenge.dev/addon: monitoring` before it uninstalls, so that switching monitoring on again installs over them. | `kubectl get crd -o name \| grep monitoring.coreos.com \| xargs kubectl delete`, which deletes every monitor and rule of the cluster too. |
 | Monitoring | The `monitoring` namespace. Kubehenge removes the Secrets of the stored credentials from it. | `kubectl delete namespace monitoring` |
 | Logs | Loki's volume (`logs.sizeGiB`) in the `logging` namespace. | `kubectl -n logging delete pvc --all` |
 | Headlamp | Nothing but the `headlamp` namespace, which the chart creates. | `kubectl delete namespace headlamp` |
+| Certificates | The ACME account at the certificate authority. It is never deactivated, so it stays registered with its contact address. | The authority's own account tools, with the account key, which Kubehenge deletes. Keep the key first to deactivate it. |
+| Certificates | The Certificates and Secrets that cert-manager made for Ingresses, such as Grafana's, Headlamp's and your own. Their issuer is gone, so they are not renewed. Kubehenge removes only the issuer, the default certificate and the Secrets of the account key, CA, DNS-01 credential and EAB. | `kubectl delete certificate -A --all`, or point the Ingresses at another issuer |
+| Certificates | cert-manager's CRDs, once cert-manager goes, with every Certificate and Issuer of yours. | `kubectl get crd -o name \| grep cert-manager.io \| xargs kubectl delete` |
+| Istio | Its CRDs and their resources, and the `istio-system` and `istio-node` namespaces. Kubehenge takes every namespace and pod out of the mesh first. | `kubectl get crd -o name \| grep istio.io \| xargs kubectl delete` |
+| Kyverno | Kyverno's CRDs and every policy resource of your own, once its policies and Kyverno are uninstalled. The `kyverno` namespace stays too. | `kubectl get crd -o name \| grep kyverno.io \| xargs kubectl delete` |
+| Backups | Nothing in the cluster. Kubehenge deletes Velero's CRDs with their resources, and the `velero` namespace. The backups stay in the target, and the cluster's keys beside the Cluster. | The target's own tools |
+| Rancher | The `cattle-system` namespace. Kubehenge removes every registration, then the release, and does nothing for what Rancher created itself, such as its CRDs and other `cattle-*` namespaces. | Rancher's cleanup tool |
+| Argo CD | The `argocd` namespace. Kubehenge deletes the ApplicationSets, Applications and projects without their finalizers, the repository and sign-in Secrets, and the chart with its CRDs. What the Applications deployed keeps running. | `kubectl delete namespace argocd` |
+| Flux | The Flux Operator's CRDs and the `flux-system` namespace. Kubehenge deletes the FluxInstance, the pull and web Secrets and the solver network policy. What Flux deployed keeps running. | `kubectl delete namespace flux-system` |
+| Load balancer | The `metallb-system` namespace, and in it the Secret of the BGP sessions' password. The address pool goes with MetalLB's CRDs. | `kubectl delete namespace metallb-system` |
 
 The interface says which volumes stay when you switch monitoring off. Delete the volumes after the add-on is gone.
 

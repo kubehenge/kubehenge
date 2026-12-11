@@ -192,6 +192,21 @@ func TestAddonChangeFromTheClustersOwnSettingsAppliesAtOnce(t *testing.T) {
 	}
 }
 
+func TestAnotherAddonsSettingLeavesAHeldChartHeld(t *testing.T) {
+	t.Parallel()
+	w := newRollout(t, outsideWindow, variableJSON("upgrades", closedWindowPolicy))
+	was := testCharts.Headlamp.Version
+	w.apply()
+	w.newRelease()
+	w.cluster.Spec.Topology.Variables = append(w.cluster.Spec.Topology.Variables, variableJSON(monitoringAddon, `{"enabled":false}`))
+	if err := w.kube.Update(context.Background(), w.cluster); err != nil {
+		t.Fatal(err)
+	}
+	if held := w.apply(); len(held) != 1 || w.version("headlamp") != was {
+		t.Errorf("held %v, headlamp at %s", held, w.version("headlamp"))
+	}
+}
+
 func TestAddonSwitchedOnInsideAClosedWindowInstallsAtOnce(t *testing.T) {
 	t.Parallel()
 	w := newRollout(t, outsideWindow, variableJSON("upgrades", closedWindowPolicy))

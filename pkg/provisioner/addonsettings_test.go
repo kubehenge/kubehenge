@@ -211,6 +211,73 @@ func TestMonitoringAndKyvernoRefuseTheirDefinitionsToo(t *testing.T) {
 	}
 }
 
+// Switching monitoring off labels the definitions its chart's job applied without a Helm annotation,
+// so that switching it on again installs over them.
+func TestMonitoringComesBackOverItsOwnDefinitions(t *testing.T) {
+	t.Parallel()
+	crdName := "prometheuses.monitoring.coreos.com"
+	w := newRollout(t, outsideWindow)
+	w.addons.Monitoring.Enabled = true
+	workload := w.inside(crd(crdName, nil), crd("servicemonitors.monitoring.coreos.com", nil))
+	proxy := newProxyObject()
+	proxy.SetName(monitoringProxy(w.cluster))
+	proxy.SetNamespace(w.cluster.Namespace)
+	if err := w.kube.Create(context.Background(), proxy); err != nil {
+		t.Fatal(err)
+	}
+	if waiting, err := w.r.keepMonitoringCRDs(context.Background(), w.cluster); waiting || err != nil {
+		t.Fatalf("waiting %v, %v", waiting, err)
+	}
+	for _, name := range []string{crdName, "servicemonitors.monitoring.coreos.com"} {
+		got := crd(name, nil)
+		if err := workload.Get(context.Background(), client.ObjectKey{Name: name}, got); err != nil || got.Labels[addonLabel] != monitoringAddon {
+			t.Fatalf("%s labels %v, %v", name, got.Labels, err)
+		}
+	}
+	if err := w.kube.Delete(context.Background(), proxy); err != nil {
+		t.Fatal(err)
+	}
+	w.apply()
+	setCertManagerReady(t, w.kube, w.cluster)
+	w.apply()
+	if len(w.addons.conflicts) != 0 || w.version(monitoringAddon) != testCharts.Monitoring.Version {
+		t.Errorf("conflicts %v, monitoring at %q", w.addons.conflicts, w.version(monitoringAddon))
+	}
+}
+
+func TestMonitoringRemovalWaitsForTheClusterToLabelItsDefinitions(t *testing.T) {
+	t.Parallel()
+	w := newRollout(t, outsideWindow)
+	proxy := newProxyObject()
+	proxy.SetName(monitoringProxy(w.cluster))
+	proxy.SetNamespace(w.cluster.Namespace)
+	if err := w.kube.Create(context.Background(), proxy); err != nil {
+		t.Fatal(err)
+	}
+	w.r.Remotes = &Remotes{}
+	if waiting, err := w.r.keepMonitoringCRDs(context.Background(), w.cluster); !waiting || err != nil {
+		t.Errorf("waiting %v, %v", waiting, err)
+	}
+}
+
+func TestGitOpsRemovalWaitsForTheClusterInsteadOfDroppingTheEngine(t *testing.T) {
+	t.Parallel()
+	w := newRollout(t, outsideWindow)
+	proxy := newProxyObject()
+	proxy.SetName(gitOpsProxy(w.cluster, argoCD))
+	proxy.SetNamespace(w.cluster.Namespace)
+	if err := w.kube.Create(context.Background(), proxy); err != nil {
+		t.Fatal(err)
+	}
+	w.r.Remotes = &Remotes{}
+	if waiting, err := w.r.removeGitOps(context.Background(), w.cluster, argoCD); !waiting || err != nil {
+		t.Fatalf("waiting %v, %v", waiting, err)
+	}
+	if err := w.kube.Get(context.Background(), client.ObjectKeyFromObject(proxy), newProxyObject()); err != nil {
+		t.Errorf("the proxy went: %v", err)
+	}
+}
+
 func TestNamespaceLabelsAreRead(t *testing.T) {
 	t.Parallel()
 	addons, err := addonsOf(cluster(variableJSON("namespaceLabels", `{"team":"platform"}`)))

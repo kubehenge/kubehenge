@@ -68,15 +68,14 @@ type rolloutGate struct {
 	// hold is set while the cluster's window is closed and nobody asked to apply the changes now.
 	hold  bool
 	opens time.Time
-	// release stamps the controller's build and pins, settings the cluster's variables but its
-	// upgrade policy.
-	release, settings string
+	// release stamps the controller's build and pins.
+	release string
 }
 
 // rolloutGate reads how the cluster's changes are to be applied. A cluster has a window when its
 // upgrades variable has the controller do something inside one.
 func (r *Reconciler) rolloutGate(cluster *clusterv1.Cluster) (rolloutGate, error) {
-	g := rolloutGate{release: r.releaseStamp(), settings: settingsStamp(cluster)}
+	g := rolloutGate{release: r.releaseStamp()}
 	policy, set, err := optionalVariable[UpgradePolicy](cluster, upgradesVariable)
 	if err != nil {
 		return g, err
@@ -111,13 +110,30 @@ func (r *Reconciler) releaseStamp() string {
 	return stamp(parts...)
 }
 
-// settingsStamp changes with any variable of the cluster but its upgrade policy.
-func settingsStamp(cluster *clusterv1.Cluster) string {
+// ownVariables are the variables of the add-ons whose charts read no other add-on's variable, bar
+// what proxyReads lists. A proxy listed there is stamped without the rest of them.
+var ownVariables = []string{headlampAddon, monitoringAddon, logsAddon, backupsVariable, istioAddon, gitopsVariable, rancherAddon}
+
+// proxyReads are the variables of ownVariables that the proxies named by suffix render from. Any
+// other proxy is stamped by every variable.
+var proxyReads = map[string][]string{
+	headlampAddon:   {headlampAddon},
+	monitoringAddon: {monitoringAddon, logsAddon},
+	veleroRelease:   {backupsVariable},
+	kyvernoAddon:    nil,
+	kyvernoPolicies: nil,
+}
+
+// settingsStamp changes with the variables of the cluster that the proxy of suffix renders from:
+// all but its upgrade policy and, for a proxy in proxyReads, the other add-ons' own.
+func settingsStamp(cluster *clusterv1.Cluster, suffix string) string {
+	reads, listed := proxyReads[suffix]
 	parts := make([]string, 0, len(cluster.Spec.Topology.Variables))
 	for _, v := range cluster.Spec.Topology.Variables {
-		if v.Name != upgradesVariable {
-			parts = append(parts, v.Name+"="+string(v.Value.Raw))
+		if v.Name == upgradesVariable || (listed && slices.Contains(ownVariables, v.Name) && !slices.Contains(reads, v.Name)) {
+			continue
 		}
+		parts = append(parts, v.Name+"="+string(v.Value.Raw))
 	}
 	slices.Sort(parts)
 	return stamp(parts...)
@@ -137,10 +153,11 @@ func stamp(parts ...string) string {
 // moved with it.
 func (r *Reconciler) applyProxy(ctx context.Context, cluster *clusterv1.Cluster, p *unstructured.Unstructured, g *rolloutGate) (*AddonChange, error) {
 	desired := p.Object["spec"]
+	settings := settingsStamp(cluster, strings.TrimPrefix(p.GetName(), cluster.Name+"-"))
 	var held *AddonChange
 	mutate := func(got *unstructured.Unstructured) {
 		if got.GetResourceVersion() != "" {
-			if change, wait := g.holds(got, desired, cluster.Name); wait {
+			if change, wait := g.holds(got, desired, cluster.Name, settings); wait {
 				held = &change
 				return
 			}
@@ -150,7 +167,7 @@ func (r *Reconciler) applyProxy(ctx context.Context, cluster *clusterv1.Cluster,
 		if annotations == nil {
 			annotations = map[string]string{}
 		}
-		annotations[releaseStampAnnotation], annotations[settingsStampAnnotation] = g.release, g.settings
+		annotations[releaseStampAnnotation], annotations[settingsStampAnnotation] = g.release, settings
 		got.SetAnnotations(annotations)
 	}
 	err := applyOwned(ctx, r.Client, cluster, p, mutate)
@@ -158,12 +175,12 @@ func (r *Reconciler) applyProxy(ctx context.Context, cluster *clusterv1.Cluster,
 }
 
 // holds reports whether the stored proxy keeps its spec for now, and the change it holds back.
-func (g *rolloutGate) holds(stored *unstructured.Unstructured, desired any, cluster string) (AddonChange, bool) {
+func (g *rolloutGate) holds(stored *unstructured.Unstructured, desired any, cluster, settings string) (AddonChange, bool) {
 	if !g.hold || covers(stored.Object["spec"], desired) {
 		return AddonChange{}, false
 	}
 	a := stored.GetAnnotations()
-	if a[releaseStampAnnotation] == "" || a[releaseStampAnnotation] == g.release || a[settingsStampAnnotation] != g.settings {
+	if a[releaseStampAnnotation] == "" || a[releaseStampAnnotation] == g.release || a[settingsStampAnnotation] != settings {
 		return AddonChange{}, false
 	}
 	return AddonChange{
