@@ -909,6 +909,25 @@ func (s *Server) cluster(w http.ResponseWriter, r *http.Request, u user, privs .
 	return c, poolAccess{path: pool, held: held}, true
 }
 
+// liveCluster is cluster for a handler that changes the cluster: one being deleted is refused, as
+// its view blocks those actions.
+func (s *Server) liveCluster(w http.ResponseWriter, r *http.Request, u user, privs ...string) (*clusterv1.Cluster, bool) {
+	c, _, ok := s.cluster(w, r, u, privs...)
+	if ok && refuseDeleting(w, c) {
+		return nil, false
+	}
+	return c, ok
+}
+
+// refuseDeleting answers a request to change a cluster that is being deleted.
+func refuseDeleting(w http.ResponseWriter, c *clusterv1.Cluster) bool {
+	if c.DeletionTimestamp.IsZero() {
+		return false
+	}
+	writeError(w, http.StatusConflict, block{Why: beingDeleted}.refusal())
+	return true
+}
+
 // addExtras adds what the cluster's page shows beside the cluster itself: its Cluster Mesh peers,
 // its node images and its GitOps keys. Each is an addition, so the cluster shows without the ones
 // that cannot be read.
@@ -1887,7 +1906,7 @@ func confirmed(w http.ResponseWriter, c *clusterv1.Cluster, typed string) bool {
 }
 
 func (s *Server) deleteCluster(w http.ResponseWriter, r *http.Request, u user) {
-	c, _, ok := s.cluster(w, r, u, privChange)
+	c, ok := s.liveCluster(w, r, u, privChange)
 	if !ok {
 		return
 	}
@@ -1900,16 +1919,40 @@ func (s *Server) deleteCluster(w http.ResponseWriter, r *http.Request, u user) {
 	}
 	// The typed name confirms the deletion as the annotation does for kubectl, so the chart's
 	// deletion guard is lifted here rather than asked of the user again.
-	allow := client.MergeFrom(c.DeepCopy())
-	metav1.SetMetaDataAnnotation(&c.ObjectMeta, provisioner.AllowDeletionAnnotation, u.ticket.Username)
-	if req.DeleteEtcdSnapshots {
-		metav1.SetMetaDataAnnotation(&c.ObjectMeta, provisioner.DeleteEtcdSnapshotsAnnotation, "true")
-	}
-	if err := u.kube.Patch(r.Context(), c, allow); err != nil && !apierrors.IsNotFound(err) {
+	// The cluster the user confirmed is the one deleted: a controller's write is read again, while
+	// one that is another cluster of the name, or already going, is not touched.
+	var deleting bool
+	ctx := r.Context()
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		fresh := &clusterv1.Cluster{}
+		if err := u.kube.Get(ctx, client.ObjectKeyFromObject(c), fresh); err != nil {
+			return err //nolint:wrapcheck // kubeError answers as the API server did
+		}
+		if fresh.UID != c.UID {
+			return apierrors.NewConflict(clusterv1.GroupVersion.WithResource("clusters").GroupResource(), c.Name, errors.New("the cluster was made again"))
+		}
+		if deleting = !fresh.DeletionTimestamp.IsZero(); deleting {
+			return nil
+		}
+		allow := client.MergeFromWithOptions(fresh.DeepCopy(), client.MergeFromWithOptimisticLock{})
+		metav1.SetMetaDataAnnotation(&fresh.ObjectMeta, provisioner.AllowDeletionAnnotation, u.ticket.Username)
+		if req.DeleteEtcdSnapshots {
+			metav1.SetMetaDataAnnotation(&fresh.ObjectMeta, provisioner.DeleteEtcdSnapshotsAnnotation, "true")
+		}
+		return u.kube.Patch(ctx, fresh, allow)
+	})
+	switch {
+	case apierrors.IsNotFound(err):
+		w.WriteHeader(http.StatusAccepted)
+		return
+	case err != nil:
 		s.kubeError(w, r, err)
 		return
+	case deleting:
+		writeError(w, http.StatusConflict, block{Why: beingDeleted}.refusal())
+		return
 	}
-	if err := u.kube.Delete(r.Context(), c, client.PropagationPolicy(metav1.DeletePropagationBackground)); err != nil && !apierrors.IsNotFound(err) {
+	if err := u.kube.Delete(r.Context(), c, client.PropagationPolicy(metav1.DeletePropagationBackground), client.Preconditions{UID: &c.UID}); err != nil && !apierrors.IsNotFound(err) {
 		s.kubeError(w, r, err)
 		return
 	}
@@ -1966,7 +2009,7 @@ func (s *Server) talosconfig(w http.ResponseWriter, r *http.Request, u user) {
 // retryTalosUpgrade takes back the failure that holds a Talos cluster's node upgrades, so that the
 // controller tries again.
 func (s *Server) retryTalosUpgrade(w http.ResponseWriter, r *http.Request, u user) {
-	c, _, ok := s.cluster(w, r, u, privChange)
+	c, ok := s.liveCluster(w, r, u, privChange)
 	if !ok {
 		return
 	}
@@ -1995,7 +2038,7 @@ func addonChangesOf(c *clusterv1.Cluster) *provisioner.AddonChangesStatus {
 // applyAddonChanges asks the controller to apply the add-on changes that wait for the cluster's
 // window now, as a security fix needs.
 func (s *Server) applyAddonChanges(w http.ResponseWriter, r *http.Request, u user) {
-	c, _, ok := s.cluster(w, r, u, privChange)
+	c, ok := s.liveCluster(w, r, u, privChange)
 	if !ok {
 		return
 	}

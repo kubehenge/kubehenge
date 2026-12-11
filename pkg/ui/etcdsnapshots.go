@@ -167,7 +167,7 @@ func (s *Server) automaticRestore(ctx context.Context, u user, c *clusterv1.Clus
 
 // takeEtcdSnapshot asks the controller for a snapshot at once.
 func (s *Server) takeEtcdSnapshot(w http.ResponseWriter, r *http.Request, u user) {
-	c, _, ok := s.cluster(w, r, u, privChange)
+	c, ok := s.liveCluster(w, r, u, privChange)
 	if !ok {
 		return
 	}
@@ -244,7 +244,7 @@ type etcdRestoreRequest struct {
 // agent. It needs Sys.Modify on the cluster's pool: the restore takes every object of the cluster
 // back to the snapshot.
 func (s *Server) restoreEtcd(w http.ResponseWriter, r *http.Request, u user) {
-	c, _, ok := s.cluster(w, r, u, privKubeconfig)
+	c, ok := s.liveCluster(w, r, u, privKubeconfig)
 	if !ok {
 		return
 	}

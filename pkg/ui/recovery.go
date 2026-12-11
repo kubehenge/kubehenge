@@ -59,7 +59,7 @@ func (s *Server) controlPlaneRecovery(w http.ResponseWriter, r *http.Request, u 
 // typed: whatever the other machines' etcd held beyond the kept one's is gone. Whether the cluster
 // needs it is the controller's to judge, for kubectl and GitOps ask as well.
 func (s *Server) recoverControlPlane(w http.ResponseWriter, r *http.Request, u user) {
-	c, _, ok := s.cluster(w, r, u, privKubeconfig)
+	c, ok := s.liveCluster(w, r, u, privKubeconfig)
 	if !ok {
 		return
 	}

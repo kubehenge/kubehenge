@@ -69,7 +69,7 @@ func (s *Server) checkUpgrade(ctx context.Context, u user, c *clusterv1.Cluster,
 // to it: the cluster keeps the findings, by name, in an annotation, and the automatic upgrade goes
 // ahead unless something else turns up. Findings that could not be read cannot be accepted.
 func (s *Server) acknowledgeUpgrade(w http.ResponseWriter, r *http.Request, u user) {
-	c, _, ok := s.cluster(w, r, u, privChange)
+	c, ok := s.liveCluster(w, r, u, privChange)
 	if !ok {
 		return
 	}

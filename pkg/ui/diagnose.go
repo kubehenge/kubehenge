@@ -86,7 +86,7 @@ func (s *Server) bootLog(w http.ResponseWriter, r *http.Request, u user) {
 // askBootLog has the controller read a machine's boot log, by adding it to the cluster's request,
 // as kubectl would.
 func (s *Server) askBootLog(w http.ResponseWriter, r *http.Request, u user) {
-	c, _, ok := s.cluster(w, r, u, privKubeconfig)
+	c, ok := s.liveCluster(w, r, u, privKubeconfig)
 	if !ok {
 		return
 	}
