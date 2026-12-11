@@ -223,6 +223,26 @@ func TestAddonSwitchedOnInsideAClosedWindowInstallsAtOnce(t *testing.T) {
 	}
 }
 
+func TestAddonSettingReachesTheKyvernoPoliciesInAClosedWindow(t *testing.T) {
+	t.Parallel()
+	w := newRollout(t, outsideWindow, variableJSON("upgrades", closedWindowPolicy))
+	w.addons.PodSecurity.Kyverno = "baseline"
+	w.apply()
+	setProxyReady(t, w.kube, kyvernoProxy(w.cluster))
+	w.apply()
+	w.newRelease()
+	w.r.Charts.KyvernoPolicies.Version = "9.9.9"
+	w.cluster.Spec.Topology.Variables = append(w.cluster.Spec.Topology.Variables, variableJSON(monitoringAddon, `{"enabled":true}`))
+	if err := w.kube.Update(context.Background(), w.cluster); err != nil {
+		t.Fatal(err)
+	}
+	w.addons.Monitoring.Enabled = true
+	w.apply()
+	if got := w.version(kyvernoPolicies); got != "9.9.9" {
+		t.Errorf("kyverno-policies at %q", got)
+	}
+}
+
 func TestAddonChangeStaysWhileTheNextWindowIsAway(t *testing.T) {
 	t.Parallel()
 	w := newRollout(t, outsideWindow, variableJSON("upgrades", closedWindowPolicy))

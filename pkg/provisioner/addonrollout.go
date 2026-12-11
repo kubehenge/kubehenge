@@ -121,7 +121,6 @@ var proxyReads = map[string][]string{
 	monitoringAddon: {monitoringAddon, logsAddon},
 	veleroRelease:   {backupsVariable},
 	kyvernoAddon:    nil,
-	kyvernoPolicies: nil,
 }
 
 // settingsStamp changes with the variables of the cluster that the proxy of suffix renders from:
