@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +18,8 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // VMsCondition is true on a Cluster while a VM of one of its machines does not run although its
@@ -287,10 +290,14 @@ func (w *VMWatch) watch(ctx context.Context, c *clusterv1.Cluster, look *vmLook)
 	if err != nil {
 		return errors.Join(lostErr, err)
 	}
+	vmsDown := vmsCondition(vms, look)
+	if vmsDown != nil {
+		vmsDown.Message += w.missingBridges(ctx, vms, look)
+	}
 	vmsErr := errors.Join(
 		lostErr,
 		w.keepIdentity(ctx, c, vms, look),
-		w.mark(ctx, c, VMsCondition, vmsCondition(vms, look), "VMsRunning", "every VM of the cluster runs"),
+		w.mark(ctx, c, VMsCondition, vmsDown, "VMsRunning", "every VM of the cluster runs"),
 		w.watchAddresses(ctx, c, look),
 	)
 	storage, _, err := optionalVariable[string](c, "storage")
@@ -380,6 +387,54 @@ func vmsCondition(vms []clusterVM, look *vmLook) *metav1.Condition {
 		Status: metav1.ConditionTrue, Reason: worst,
 		Message: strings.Join(down, "; ") + ". " + strings.Join(advice, " "),
 	}
+}
+
+// missingBridges names the bridge of each stopped VM's first network device that its node no longer
+// has, as sentences to follow the condition's message. It reads Proxmox VE afresh, and what it cannot
+// read it leaves out.
+func (w *VMWatch) missingBridges(ctx context.Context, vms []clusterVM, look *vmLook) string {
+	ctx, cancel := context.WithTimeout(ctx, watchReadTimeout)
+	defer cancel()
+	have := map[string][]string{}
+	var out strings.Builder
+	for _, vm := range vms {
+		g := look.guests[vm.vmid]
+		if look.down[vm.vmid] != VMsStopped || look.nodes[g.Node] != nodeOnline {
+			continue
+		}
+		var config map[string]any
+		if err := w.Proxmox.Get(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(g.Node), vm.vmid), &config); err != nil {
+			continue
+		}
+		bridge := bridgeOf(fmt.Sprint(config["net0"]))
+		if bridge == "" {
+			continue
+		}
+		if _, read := have[g.Node]; !read {
+			var ifaces []pve.NetworkIface
+			if err := w.Proxmox.Get(ctx, "/nodes/"+url.PathEscape(g.Node)+"/network?type=any_bridge", &ifaces); err != nil {
+				continue
+			}
+			have[g.Node] = []string{}
+			for _, i := range ifaces {
+				have[g.Node] = append(have[g.Node], i.Iface)
+			}
+		}
+		if !slices.Contains(have[g.Node], bridge) {
+			fmt.Fprintf(&out, " Bridge %s of VM %d is missing on %s. Add it there, or give the VM another bridge.", bridge, vm.vmid, g.Node)
+		}
+	}
+	return out.String()
+}
+
+// bridgeOf is the bridge a network device setting such as "virtio=AA:BB,bridge=vmbr0,tag=5" names.
+func bridgeOf(net string) string {
+	for field := range strings.SplitSeq(net, ",") {
+		if bridge, ok := strings.CutPrefix(field, "bridge="); ok {
+			return bridge
+		}
+	}
+	return ""
 }
 
 // storageCondition says on which nodes the cluster's storage is nearly full: those its VMs run on,

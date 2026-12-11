@@ -37,6 +37,10 @@ const (
 // Proxmox VE node that runs one of its VMs.
 const StorageUnavailableCondition = "StorageUnavailable"
 
+// StorageMissingReason is the reason of StorageUnavailableCondition for a storage Proxmox VE does
+// not list at all.
+const StorageMissingReason = "Missing"
+
 // StorageUnavailableReason is the reason of StorageUnavailableCondition.
 const StorageUnavailableReason = "Unavailable"
 
@@ -213,6 +217,12 @@ func (l *vmLook) storageDown(storage string) map[string]bool {
 // storageUnavailableCondition says on which nodes the cluster's VMs run without its storage, nil
 // when it is available on all of them. A node that is offline is the node's problem, said there.
 func storageUnavailableCondition(storage string, vms []clusterVM, look *vmLook, ceiling time.Duration) *metav1.Condition {
+	if !slices.ContainsFunc(look.storages, func(s pveStorageUse) bool { return s.Storage == storage }) {
+		return &metav1.Condition{
+			Status: metav1.ConditionTrue, Reason: StorageMissingReason,
+			Message: fmt.Sprintf("Storage %s is not in Proxmox VE. Add it again under the same ID.", storage),
+		}
+	}
 	down := look.storageDown(storage)
 	var nodes []string
 	for _, vm := range vms {

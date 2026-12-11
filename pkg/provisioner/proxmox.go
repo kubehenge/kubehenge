@@ -537,6 +537,7 @@ type poolMember struct {
 	VMID int    `json:"vmid"`
 	Name string `json:"name"`
 	Node string `json:"node"`
+	Tags string `json:"tags"`
 }
 
 // poolMembers lists a pool's VMs, and whether the pool exists.
@@ -846,9 +847,9 @@ func (p *Proxmox) ensureVolumeOwner(ctx context.Context, n Names, c Credentials,
 		if err != nil {
 			return c, err
 		}
-		if found.ours {
+		if found.ours || found.misplaced {
 			c.VolumeOwnerNode = found.node
-			return c, p.describeVolumeOwner(ctx, found.node, c.VolumeOwner, n, found.config)
+			return c, p.keepVolumeOwner(ctx, n, c.VolumeOwner, &found)
 		}
 	}
 	if c.VolumeOwner == 0 {
@@ -986,6 +987,7 @@ func (p *Proxmox) isVolumeOwner(ctx context.Context, n Names, vmid int, created 
 			return found, p.goneOwnerNode(ctx, m.Node, vmid, fmt.Errorf("reading volume owner VM %d: %w", vmid, err))
 		}
 		found.ours = found.config.Name == n.VolumeOwner
+		found.misplaced = !found.ours && ownerTagged(found.config.Tags)
 		return found, nil
 	}
 	vm, listed, err := listedVM(ctx, p.Client, vmid)
@@ -1003,13 +1005,76 @@ func (p *Proxmox) isVolumeOwner(ctx context.Context, n Names, vmid int, created 
 	case err != nil:
 		return found, p.goneOwnerNode(ctx, found.node, vmid, fmt.Errorf("reading volume owner VM %d: %w", vmid, err))
 	case found.config.Name != n.VolumeOwner:
+		// In the pool, which only the controller sets.
+		found.misplaced = listed && vm.Pool == n.Pool && ownerTagged(found.config.Tags)
 		return found, nil
 	case !listed:
 		return found, fmt.Errorf("volume owner VM %d is not listed yet, so its pool cannot be confirmed", vmid)
 	}
 	found.ours = vm.Pool == n.Pool
+	found.misplaced = !found.ours
+	found.repool = !found.ours
 	return found, nil
 }
+
+// ownerTagged reports whether tags hold every tag of a volume owner VM, which tells it from another
+// VM that took the recorded VMID. Another VM in the cluster's pool is a machine, never tagged so.
+func ownerTagged(tags string) bool {
+	return hasTags(tags, volumeOwnerTags)
+}
+
+// hasTags reports whether tags, as Proxmox VE lists them, hold every tag of want.
+func hasTags(tags, want string) bool {
+	have := strings.FieldsFunc(tags, func(r rune) bool { return r == ';' || r == ',' })
+	return !slices.ContainsFunc(strings.Split(want, ";"), func(t string) bool { return !slices.Contains(have, t) })
+}
+
+type ownerRestoredKey struct{}
+
+// withOwnerRestored returns a context in which Ensure says what it put back of a volume owner VM
+// that was changed by hand.
+func withOwnerRestored(ctx context.Context) (context.Context, *string) {
+	what := new(string)
+	return context.WithValue(ctx, ownerRestoredKey{}, what), what
+}
+
+// keepVolumeOwner restores a misplaced owner, then describes it.
+func (p *Proxmox) keepVolumeOwner(ctx context.Context, n Names, vmid int, found *ownerFound) error {
+	if found.misplaced {
+		if err := p.restoreVolumeOwner(ctx, n, vmid, found); err != nil {
+			return err
+		}
+	}
+	return p.describeVolumeOwner(ctx, found.node, vmid, n, found.config)
+}
+
+// restoreVolumeOwner puts a volume owner VM back to its name and pool. Its volumes belong to the
+// VMID, so a new owner would orphan them. A failure is returned and tried again with the next
+// reconcile, never answered by creating another owner.
+func (p *Proxmox) restoreVolumeOwner(ctx context.Context, n Names, vmid int, found *ownerFound) error {
+	var done []string
+	if found.config.Name != n.VolumeOwner {
+		err := p.Client.Put(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(found.node), vmid), map[string]any{"name": n.VolumeOwner}, nil)
+		if err != nil {
+			return fmt.Errorf("renaming volume owner VM %d back to %s: %w. Rename it by hand", vmid, n.VolumeOwner, err)
+		}
+		done = append(done, fmt.Sprintf("renamed to %q", found.config.Name))
+	}
+	if found.repool {
+		err := p.Client.Put(ctx, "/pools", map[string]any{"poolid": n.Pool, vmsParam: strconv.Itoa(vmid), "allow-move": 1}, nil)
+		if err != nil {
+			return fmt.Errorf("moving volume owner VM %d back into pool %s: %w. Move it by hand", vmid, n.Pool, err)
+		}
+		done = append(done, "moved out of its pool")
+	}
+	if what, ok := ctx.Value(ownerRestoredKey{}).(*string); ok {
+		*what = strings.Join(done, " and ")
+	}
+	return nil
+}
+
+// vmsParam is Proxmox VE's parameter naming the VMs a pool takes.
+const vmsParam = "vms"
 
 // ownerFound is what isVolumeOwner found of a VMID: the node the VM is on, its configuration, and
 // whether it is the cluster's volume owner.
@@ -1017,6 +1082,9 @@ type ownerFound struct {
 	node   string
 	config ownerConfig
 	ours   bool
+	// misplaced is a VM that is the owner, renamed or taken out of its pool by hand. repool is the
+	// latter.
+	misplaced, repool bool
 }
 
 // describeVolumeOwner sets the owner VM's tags and description where they differ from current.

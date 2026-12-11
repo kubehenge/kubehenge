@@ -322,3 +322,15 @@ func TestStorageOfNodesWithoutTheClustersVMsIsLeftAlone(t *testing.T) {
 	}
 	wantHeld(t, f.heldMachines())
 }
+
+func TestStorageMissingFromProxmoxVE(t *testing.T) {
+	t.Parallel()
+	f := newVMFixture(t)
+	f.allReady()
+	f.storages(`[{"storage":"other","node":"pve1","status":"available"}]`)
+	cond := f.look(0, StorageUnavailableCondition)
+	if cond == nil || cond.Reason != StorageMissingReason || MessageHead(cond.Message) != "Storage local-lvm is not in Proxmox VE" || !strings.Contains(cond.Message, "same ID") {
+		t.Fatalf("condition %+v", cond)
+	}
+	wantHeld(t, f.heldMachines())
+}

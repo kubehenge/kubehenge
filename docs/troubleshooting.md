@@ -975,6 +975,7 @@ A warning event of the condition's name records each start and change. `VMsRunni
   - The Machines row shows the same text. Free the address or replace the machine with another range. The condition goes once the VM has its address or its node joins.
   - The controller reads the VM's addresses through its guest agent once, and again every 5 minutes while the condition stays. It needs `node_boot_logs`.
 - **`VMsNotRunning`** (**VM disk error**, **VM crashed**, **VM stopped** or **VM paused**) means a VM has not run for 3 minutes. The message names each machine, its VM and node, with the worst reason.
+  - For a stopped VM, the message also says when the bridge of its first network card is no longer on its node. Add the bridge again or give the VM another one.
   - Suspend-mode backups, migrations, reboots and locks for a backup, migration, snapshot or clone do not count.
   - `IOError` means QEMU paused the VM after a failed disk write, usually on a full storage. Free space, or fix the disk, then resume the VM (`qm resume <vmid>`).
   - `Panicked` means the guest's kernel crashed. Reset the VM (`qm reset <vmid>`), or delete its Machine.
@@ -1075,6 +1076,8 @@ All three set the same annotation. The controller refuses a request in the first
 
 The machines on it are held meanwhile, since a replacement would clone onto the same missing storage.
 
+The reason `Missing` means Proxmox VE does not list the storage at all, for example after it was deleted or renamed. Add it again under the same ID. Machines are not held for it.
+
 #### No node for a new VM
 
 A node in maintenance, or without the cluster's storage, gets no new VMs. When no node is left, the Cluster's `TopologyReconciled` condition says why. The annotation `kubehenge.dev/placement-blocked` on the Cluster holds the same text.
@@ -1109,6 +1112,8 @@ kubectl -n <namespace> get cluster <name> -o jsonpath='{.metadata.annotations.ku
 The `DeletionStalled` message ends with what abandoning leaves behind. For an offline node that is the volume owner VM with its volumes, the pool and the user.
 
 Someone who deleted the volume owner VM by hand raises the warning event `VolumeOwnerMissing` with its old VMID. The volumes named `vm-<VMID>-…` stay on the storage without an owner. Restore a VM with that VMID from a backup to own them again.
+
+A volume owner VM that was renamed or moved out of the cluster's pool is not lost. The controller puts it back and raises the normal event `VolumeOwnerRestored`. It does that only for a VM that still carries the tags `kubehenge` and `volumes`, or still has the owner's name.
 
 The Cluster gets the condition `DeletionStalled` and a warning event of the same name once the deletion has waited 20 minutes (the module's `watch.stall_minutes`). The fleet and the cluster's **Health** view list it.
 

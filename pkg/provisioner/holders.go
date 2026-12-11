@@ -25,6 +25,7 @@ const (
 type holderVM struct {
 	vmid    int
 	node    string
+	name    string
 	created time.Time
 }
 
@@ -37,6 +38,15 @@ func (p *Proxmox) EnsureVolumeHolders(ctx context.Context, n Names, nodes []stri
 	holders, err := p.volumeHolders(ctx, n)
 	if err != nil {
 		return err
+	}
+	for _, h := range holders {
+		if h.name == "" || h.name == n.VolumeHolders() {
+			continue
+		}
+		path := fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(h.node), h.vmid)
+		if err := p.Client.Put(ctx, path, map[string]any{"name": n.VolumeHolders()}, nil); err != nil {
+			return fmt.Errorf("renaming holder VM %d back to %s: %w", h.vmid, n.VolumeHolders(), err)
+		}
 	}
 	for _, node := range nodes {
 		room, err := p.holderRoomOn(ctx, holders, node)
@@ -84,8 +94,8 @@ func unusedDisks(config map[string]any) int {
 	return count
 }
 
-// volumeHolders are the cluster's holder VMs: those of its pool by the holders' name, with those
-// created too lately to be listed yet.
+// volumeHolders are the cluster's holder VMs: those of its pool by the holders' name or tag, so a
+// holder renamed by hand is still found, with those created too lately to be listed yet.
 func (p *Proxmox) volumeHolders(ctx context.Context, n Names) ([]holderVM, error) {
 	members, _, err := p.poolMembers(ctx, n.Pool)
 	if err != nil {
@@ -93,8 +103,8 @@ func (p *Proxmox) volumeHolders(ctx context.Context, n Names) ([]holderVM, error
 	}
 	var holders []holderVM
 	for _, m := range members {
-		if m.Type == qemuType && m.Name == n.VolumeHolders() {
-			holders = append(holders, holderVM{vmid: m.VMID, node: m.Node})
+		if m.Type == qemuType && (m.Name == n.VolumeHolders() || m.Name != n.VolumeOwner && holderTagged(m.Tags)) {
+			holders = append(holders, holderVM{vmid: m.VMID, node: m.Node, name: m.Name})
 		}
 	}
 	p.mu.Lock()
@@ -112,6 +122,11 @@ func (p *Proxmox) volumeHolders(ctx context.Context, n Names) ([]holderVM, error
 	}
 	slices.SortFunc(holders, func(a, b holderVM) int { return a.vmid - b.vmid })
 	return holders, nil
+}
+
+// holderTagged reports whether tags hold every tag of a holder VM.
+func holderTagged(tags string) bool {
+	return hasTags(tags, holderTags)
 }
 
 // createVolumeHolder creates a holder VM on node.

@@ -385,3 +385,20 @@ func TestVMWatchLeavesARestore(t *testing.T) {
 		t.Fatalf("condition %+v", cond)
 	}
 }
+
+func TestVMWatchNamesAMissingBridge(t *testing.T) {
+	t.Parallel()
+	f := newVMFixture(t)
+	f.vms(map[int64]string{101: "running", 102: "running", 103: "stopped", 104: "running"})
+	f.pve["/nodes/pve3/qemu/103/config"] = `{"net0":"virtio=BC:24:11:00:00:01,bridge=vmbr9,tag=5"}`
+	f.pve["/nodes/pve3/network?type=any_bridge"] = `[{"iface":"vmbr0"}]`
+	f.look(time.Minute, VMsCondition)
+	cond := f.look(vmStateGrace, VMsCondition)
+	if cond == nil || !strings.Contains(cond.Message, "Bridge vmbr9 of VM 103 is missing on pve3. Add it there, or give the VM another bridge.") {
+		t.Fatalf("condition %+v", cond)
+	}
+	f.pve["/nodes/pve3/network?type=any_bridge"] = `[{"iface":"vmbr9"}]`
+	if cond = f.look(time.Minute, VMsCondition); cond == nil || strings.Contains(cond.Message, "Bridge") {
+		t.Errorf("a bridge the node has was named: %+v", cond)
+	}
+}

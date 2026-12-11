@@ -71,7 +71,7 @@ func (f *fakeHolders) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var members []map[string]any
 		for vmid, vm := range f.vms {
 			if !f.unlisted[vmid] {
-				members = append(members, map[string]any{"type": "qemu", "vmid": vmid, "name": vm.name, "node": vm.node})
+				members = append(members, map[string]any{"type": "qemu", "vmid": vmid, "name": vm.name, "node": vm.node, "tags": vm.config["tags"]})
 			}
 		}
 		reply([]any{map[string]any{"members": members}})
@@ -107,6 +107,9 @@ func (f *fakeHolders) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			for k := range body {
 				vm.config[k] = body.Get(k)
 			}
+			if name := body.Get("name"); name != "" {
+				vm.name = name
+			}
 			reply(nil)
 		default:
 			reply(vm.config)
@@ -117,7 +120,7 @@ func (f *fakeHolders) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (f *fakeHolders) holder(vmid int, node string, unused int, n Names) {
-	config := map[string]any{"name": n.VolumeHolders()}
+	config := map[string]any{"name": n.VolumeHolders(), "tags": holderTags}
 	for i := range unused {
 		config["unused"+strconv.Itoa(i)] = fmt.Sprintf("local:vm-%d-disk-%d", vmid, i)
 	}
@@ -254,5 +257,23 @@ func TestHoldsDisks(t *testing.T) {
 		if got := holdsDisks(c); got != want {
 			t.Errorf("%s: %t, want %t", config, got, want)
 		}
+	}
+}
+
+func TestRenamedHolderIsFoundAndNamedAgain(t *testing.T) {
+	t.Parallel()
+	f := newFakeHolders(webNames)
+	f.holder(100, "pve1", 3, webNames)
+	f.vms[100].name = "my-vm"
+	p := holdersProxmox(t, f)
+
+	if err := p.EnsureVolumeHolders(context.Background(), webNames, []string{"pve1"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.created) != 0 {
+		t.Errorf("created %v; a second holder was made beside the renamed one", f.created)
+	}
+	if f.vms[100].name != webNames.VolumeHolders() {
+		t.Errorf("holder 100 is named %q", f.vms[100].name)
 	}
 }

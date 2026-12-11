@@ -125,6 +125,8 @@ type fakePVE struct {
 	// destroys counts the destroys that were allowed, and protections the writes of the flag.
 	destroys    int
 	protections []string
+	// poolPuts are the bodies of the writes that put a VM into a pool.
+	poolPuts []string
 	// vmidQuery is the vmid of the request being answered.
 	vmidQuery string
 	// members, when set, is the cluster's own node list. broken is a node whose VM paths answer
@@ -162,7 +164,7 @@ func (f *fakePVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case len(path) == 3 && path[0] == "nodes" && path[2] == "status":
 		a.reply(map[string]any{"memory": map[string]any{"free": 1 << 34}})
 	case r.URL.Path == "/api2/json/pools":
-		f.pools(a, r)
+		f.pools(a, r, body)
 	case r.URL.Path == "/api2/json/access/acl" && r.Method == http.MethodPut:
 		f.writeACL(body)
 		a.reply(nil)
@@ -326,8 +328,14 @@ func (f *fakePVE) nodes() []map[string]any {
 	return nodes
 }
 
-func (f *fakePVE) pools(a answer, r *http.Request) {
+func (f *fakePVE) pools(a answer, r *http.Request, body map[string]any) {
 	if r.Method == http.MethodDelete {
+		a.reply(nil)
+		return
+	}
+	if r.Method == http.MethodPut {
+		f.pool = fmt.Sprint(body["poolid"])
+		f.poolPuts = append(f.poolPuts, fmt.Sprint(body))
 		a.reply(nil)
 		return
 	}
@@ -1265,5 +1273,77 @@ func TestOwnerOnALiveNodeKeepsThePlainError(t *testing.T) {
 	}
 	if _, err = p.Remove(ctx, webNames, held, []string{"local"}, false); err == nil || strings.Contains(err.Error(), "removed from") {
 		t.Errorf("got %v, want a plain error", err)
+	}
+}
+
+func TestVolumeOwnerRenamedByHandIsPutBack(t *testing.T) {
+	t.Parallel()
+	f := newFakePVE("a", nil)
+	f.config["name"], f.config["tags"] = "my-idle-vm", volumeOwnerTags
+	p := &Proxmox{Client: serve(t, f)}
+	ctx, restored := withOwnerRestored(context.Background())
+	members, _, err := p.poolMembers(ctx, webNames.Pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := Credentials{VolumeOwner: 4242, VolumeOwnerNode: "a"}
+	c, err := p.ensureVolumeOwner(ctx, webNames, held, members, func(Credentials) error { return nil })
+	if err != nil || c.VolumeOwner != 4242 {
+		t.Fatalf("ensureVolumeOwner = %+v, %v; want owner 4242 kept", c, err)
+	}
+	if f.config["name"] != webNames.VolumeOwner || f.destroyed || *restored != `renamed to "my-idle-vm"` {
+		t.Errorf("name %q, destroyed %v, restored %q", f.config["name"], f.destroyed, *restored)
+	}
+}
+
+func TestVolumeOwnerWithAnotherNameAndNoOwnerTagsIsLeftAlone(t *testing.T) {
+	t.Parallel()
+	f := newFakePVE("a", nil)
+	f.config["name"] = "web-cp-0"
+	p := &Proxmox{Client: serve(t, f), Settings: Settings{Role: "kubehenge-cluster"}}
+	members, _, err := p.poolMembers(context.Background(), webNames.Pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, err := p.isVolumeOwner(context.Background(), webNames, 4242, "a", members)
+	if err != nil || found.ours || found.misplaced {
+		t.Errorf("found %+v, %v; want a machine's VM that took the VMID left alone", found, err)
+	}
+}
+
+func TestVolumeOwnerMovedToAnotherPoolIsPutBack(t *testing.T) {
+	t.Parallel()
+	f := newFakePVE("a", nil)
+	f.pool = "elsewhere"
+	p := &Proxmox{Client: serve(t, f)}
+	ctx, restored := withOwnerRestored(context.Background())
+	members, _, err := p.poolMembers(ctx, webNames.Pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := Credentials{VolumeOwner: 4242, VolumeOwnerNode: "a"}
+	c, err := p.ensureVolumeOwner(ctx, webNames, held, members, func(Credentials) error { return nil })
+	if err != nil || c.VolumeOwner != 4242 {
+		t.Fatalf("ensureVolumeOwner = %+v, %v; want owner 4242 kept", c, err)
+	}
+	if f.pool != webNames.Pool || f.destroyed || *restored != "moved out of its pool" {
+		t.Errorf("pool %q, destroyed %v, restored %q", f.pool, f.destroyed, *restored)
+	}
+}
+
+func TestVolumeOwnerThatIsGoneIsStillCreatedAgain(t *testing.T) {
+	t.Parallel()
+	f := newFakePVE("a", nil)
+	f.destroyed, f.nextIDs = true, []int{4242}
+	p := &Proxmox{Client: serve(t, f)}
+	ctx, restored := withOwnerRestored(context.Background())
+	var recorded []int
+	held := Credentials{VolumeOwner: 4242, VolumeOwnerNode: "a"}
+	c, err := p.ensureVolumeOwner(ctx, webNames, held, nil, func(c Credentials) error { recorded = append(recorded, c.VolumeOwner); return nil })
+	if err != nil || c.VolumeOwner != 4242 || len(recorded) != 1 || f.destroyed {
+		t.Fatalf("ensureVolumeOwner = %+v, %v, recorded %v, destroyed %v; want a new owner", c, err, recorded, f.destroyed)
+	}
+	if *restored != "" || len(f.poolPuts) != 0 {
+		t.Errorf("restored %q, pool writes %v; a gone owner has nothing to put back", *restored, f.poolPuts)
 	}
 }
