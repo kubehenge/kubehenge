@@ -171,6 +171,8 @@ type EtcdBackupStatus struct {
 	// SpecKey is set once the appliance holds the recovery key that opens the stored specs' Secrets.
 	// Only an export carries it.
 	SpecKey bool `json:"specKey,omitempty"`
+	// SpecKeyPending is set while a replaced recovery key waits for the last spec to be re-sealed.
+	SpecKeyPending bool `json:"specKeyPending,omitempty"`
 	// Volume is how the backups on the management cluster's own volume go, which need no settings.
 	Volume *VolumeBackupStatus `json:"volume,omitempty"`
 	// Where sums up where the backups are, when the last ran and why one failed.
@@ -236,6 +238,7 @@ func (a *Appliance) EtcdBackups() *EtcdBackupStatus {
 	st.ExportDue, st.ExportedAt = a.exportDue(st)
 	_, keyErr := os.Stat(a.specKeyFile())
 	st.SpecKey = keyErr == nil
+	_, st.SpecKeyPending = a.retiringSpecIdentity()
 	if sum := st.Summary(); len(sum.Where) > 0 {
 		st.Where = sum
 	}

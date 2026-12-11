@@ -1625,7 +1625,7 @@ Once the key exists, the fleet shows an export-due warning. A lost appliance wit
 
 Extra age public keys (`age1...`) go in the backup settings or `etcd-backups set-up --spec-recipient`. Each spec is sealed to the appliance key and to each of them. An offline recipient removes the dependence on the appliance. `create --from <file> --identity <identity file>` opens the Secrets on your machine.
 
-`kubehenge appliance spec-key rotate` replaces the appliance key and re-seals every stored spec to the new key and the remaining recipients. The old key is kept until every spec is re-sealed and read back, so a run that stops halfway is finished by the next. Removing a recipient in the backup settings re-seals the specs the same way. Export again afterwards.
+`kubehenge appliance spec-key rotate` replaces the appliance key and re-seals every stored spec to the new key and the remaining recipients. The old key is kept until every spec is re-sealed and read back, so a run that stops halfway is finished by the next. Removing a recipient in the backup settings re-seals the specs the same way. An export taken while a rotation is unfinished carries both keys, and the next run on the new appliance finishes it. Export again afterwards.
 
 #### Which Secrets are kept
 

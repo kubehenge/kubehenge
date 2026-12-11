@@ -198,3 +198,53 @@ func TestRemovingASpecRecipientReSealsTheStoredSpecs(t *testing.T) {
 	}
 	requireOpensOnlyWith(t, store, specKeyOf(t, a), leaver)
 }
+
+func TestExportTakenMidRotationOpensEverySpecAndImportFinishesIt(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a, store, at := backedUp(t)
+	configure(t, a, *at)
+	if _, err := a.TakeEtcdSnapshot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	storeSpecs(t, a, "one", "two", "three", "four")
+	old := specKeyOf(t, a)
+	open := a.OpenStore
+	a.OpenStore = func(target *provisioner.BackupTarget, cred map[string][]byte) (provisioner.ObjectStore, error) {
+		s, err := open(target, cred)
+		return &stopsPuts{ObjectStore: s, left: 2}, err
+	}
+	if err := a.RotateSpecKey(ctx); err == nil {
+		t.Fatal("a stopped rotation reported success")
+	}
+	if !a.EtcdBackups().SpecKeyPending {
+		t.Fatal("the unfinished rotation is not shown")
+	}
+	fresh := specKeyOf(t, a)
+	bundle, err := a.ExportState(ctx, passphrase, exportPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, _ := freshAppliance(t, store)
+	if err = next.ImportState(ctx, bundle, exportPassphrase); err != nil {
+		t.Fatal(err)
+	}
+	for key, raw := range store.objects {
+		secrets, _ := provisioner.ParseSpecSecrets(raw)
+		for i := range secrets {
+			if _, err = next.OpenSpecSecret(secrets[i].Sealed); err != nil {
+				t.Fatalf("%s does not open on the new appliance: %v", key, err)
+			}
+		}
+	}
+	if err = next.RotateSpecKey(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(next.retiringKeyFile()); !os.IsNotExist(err) {
+		t.Fatalf("the old key is kept: %v", err)
+	}
+	requireOpensOnlyWith(t, store, specKeyOf(t, next), old)
+	if specKeyOf(t, next).String() != fresh.String() {
+		t.Fatal("the imported rotation made yet another key")
+	}
+}

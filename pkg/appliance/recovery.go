@@ -111,6 +111,8 @@ type exportBackups struct {
 	Target   BackupTarget       `json:"target"`
 	// SpecKey is the recovery key that opens the Secrets in the stored cluster specs.
 	SpecKey string `json:"specKey,omitempty"`
+	// RetiringSpecKey is the key a rotation replaced, which still opens specs not yet re-sealed.
+	RetiringSpecKey string `json:"retiringSpecKey,omitempty"`
 	// sealedKey is the state key sealed with the required passphrase, kept out of the bundle's
 	// backups part. Only the fingerprint reads it.
 	sealedKey []byte
@@ -134,9 +136,10 @@ func exportFingerprint(b *exportBackups) string {
 		Recipient       string       `json:"recipient"`
 		Target          BackupTarget `json:"target"`
 		SpecKey         string       `json:"specKey"`
+		RetiringSpecKey string       `json:"retiringSpecKey"`
 		SpecRecipients  []string     `json:"specRecipients"`
 		SealedKey       []byte       `json:"sealedKey"`
-	}{b.Settings.Target, b.Keys.AccessKeyID, b.Keys.SecretAccessKey, b.Keys.Recipient, b.Target, b.SpecKey, b.Settings.SpecRecipients, b.sealedKey})
+	}{b.Settings.Target, b.Keys.AccessKeyID, b.Keys.SecretAccessKey, b.Keys.Recipient, b.Target, b.SpecKey, b.RetiringSpecKey, b.Settings.SpecRecipients, b.sealedKey})
 	if err != nil {
 		// Strings and plain structs always marshal. Distinct input still gives a distinct value.
 		raw = fmt.Appendf(nil, "%+v", b)
@@ -163,6 +166,9 @@ func (a *Appliance) currentBackups() (*exportBackups, error) {
 	b := &exportBackups{Settings: *s, Keys: *keys, Target: targetOf(saved.BackupTargets, s.Target)}
 	if raw, err := os.ReadFile(a.specKeyFile()); err == nil {
 		b.SpecKey = strings.TrimSpace(string(raw))
+	}
+	if old, ok := a.retiringSpecIdentity(); ok {
+		b.RetiringSpecKey = old.String()
 	}
 	if sealed, err := os.ReadFile(a.sealedStateKeyPath()); err == nil {
 		b.sealedKey = sealed
@@ -336,7 +342,7 @@ func (a *Appliance) ImportState(ctx context.Context, sealed []byte, exportPassph
 	if err := writeJSONFile(a.etcdBackupFile("settings.json"), b.Backups.Settings); err != nil {
 		return err
 	}
-	if err := a.importSpecKey(b.Backups.SpecKey); err != nil {
+	if err := a.importSpecKey(b.Backups.SpecKey, b.Backups.RetiringSpecKey); err != nil {
 		return err
 	}
 	if err := a.importStateKey(b); err != nil {
@@ -378,9 +384,14 @@ func (a *Appliance) importStateKey(b *exportBundle) error {
 
 // importSpecKey keeps the recovery key an export carried. An export made before there was one
 // carries none.
-func (a *Appliance) importSpecKey(key string) error {
+func (a *Appliance) importSpecKey(key, retiring string) error {
 	if key == "" {
 		return nil
+	}
+	if retiring != "" {
+		if err := writeFileAtomic(a.retiringKeyFile(), []byte(retiring)); err != nil {
+			return err
+		}
 	}
 	return writeFileAtomic(a.specKeyFile(), []byte(key))
 }
