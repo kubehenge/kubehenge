@@ -4559,8 +4559,9 @@ EOF
     # The class's 300 s before an unreachable node counts as dead only adds waiting here, so Unknown, which
     # a stopped VM shows, gets 60 s. Ready=False stays at the class's 300 s, since a replacement worker
     # reports it for longer than 60 s while its CNI starts. The integration tier pins the classes' own
-    # checks. The override has to repeat the class's remediation, or it would drop it.
-    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json -p '[{"op": "add", "path": "/spec/topology/workers/machineDeployments/0/healthCheck", "value": {
+    # checks. The override has to repeat the class's remediation, or it would drop it. A stopped VM is
+    # held from replacement for hostOutageGraceMinutes, so the step sets it to its least, 5.
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json -p '[{"op": "add", "path": "/spec/topology/variables/-", "value": {"name": "hostOutageGraceMinutes", "value": 5}}, {"op": "add", "path": "/spec/topology/workers/machineDeployments/0/healthCheck", "value": {
   "checks": {"nodeStartupTimeoutSeconds": 1200, "unhealthyNodeConditions": [
     {"type": "Ready", "status": "Unknown", "timeoutSeconds": 60}, {"type": "Ready", "status": "False", "timeoutSeconds": 300}]},
   "remediation": {"maxInFlight": 1}}}]'
@@ -4574,7 +4575,12 @@ EOF
     node=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o jsonpath='{.status.proxmoxNode}')
     printf 'stopping VM %s (%s) on %s\n' "${vmid}" "${machine}" "${node}"
     pve -X POST "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/stop" > /dev/null
-    until_true 1800 "machine ${machine} replaced" absent kubectl -n "${ns}" get machine "${machine}"
+    vm_stopped_held() {
+        kubectl -n "${ns}" get "cluster/${name}" -o json |
+            jq -e '.status.conditions // [] | any(.type == "RemediationHeld" and .status == "True" and .reason == "VMStopped")' > /dev/null
+    }
+    until_true 300 "the Cluster holds the stopped VM's replacement" vm_stopped_held
+    until_true 1200 "machine ${machine} replaced once the hold ends" absent kubectl -n "${ns}" get machine "${machine}"
     workers 1
 fi
 
