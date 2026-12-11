@@ -26,11 +26,12 @@ func shutdownSignals(ignored func(os.Signal) bool) []os.Signal {
 // stoppedCode is the exit status shells give a command a signal ended, 128 plus the signal's number.
 // Any other signal, a hang-up included, exits 1 as a failure does.
 func stoppedCode(sig os.Signal) int {
+	const shellBase = 128
 	switch sig {
 	case os.Interrupt:
-		return 130
+		return shellBase + int(syscall.SIGINT)
 	case syscall.SIGTERM:
-		return 143
+		return shellBase + int(syscall.SIGTERM)
 	}
 	return 1
 }

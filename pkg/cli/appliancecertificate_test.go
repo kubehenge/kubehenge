@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 // certificateForm is the files and passphrase of an upload, as the fake interface read them.
@@ -282,6 +285,23 @@ func TestApplianceCertificateReplacementsAskFirst(t *testing.T) {
 		if out, err := f.run(f.args("admin@pve", "certificate", name)...); err == nil || !strings.Contains(err.Error(), "add --yes") || strings.Contains(out, "Source") {
 			t.Errorf("%s without an answer: %v\n%s", name, err, out)
 		}
+	}
+}
+
+// With no terminal on standard input the question is not asked and the refusal names --yes.
+func TestApplianceCertificateReplacementRefusesAtOnceWithoutATerminal(t *testing.T) {
+	t.Parallel()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
+	cmd := &cobra.Command{}
+	var out bytes.Buffer
+	cmd.SetIn(r)
+	cmd.SetErr(&out)
+	if err := confirmReplace(cmd, false, "Replace?"); err == nil || !strings.Contains(err.Error(), "add --yes") || out.Len() != 0 {
+		t.Errorf("err %v, asked %q", err, out.String())
 	}
 }
 

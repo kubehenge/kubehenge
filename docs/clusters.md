@@ -2158,7 +2158,7 @@ kubehenge cluster delete web --yes
 - `accept-upgrade` lets a skipped automatic upgrade go ahead past the findings it lists, for the minor version given.
 - `machine` takes a machine's name, as `get` lists it. `replace`, `keep`, `delete`, `cordon`, `uncordon`, `reboot` and `forget` do what a machine's actions in the interface do.
 - `get` and `list -o json` print the interface's own description of a cluster for scripts to read. `list --node` with no match prints an empty table, or `[]` with `-o`, and exits 0.
-- `delete` of a cluster that is gone says so and exits 0, so a cleanup step can run again.
+- `delete` of a cluster that is gone says so and exits 0, with `--namespace` too, so a cleanup step can run again.
 - Results go to standard output. Warnings, the upgrade's list and question, and a run's log go to standard error.
 - Ctrl+C and SIGTERM print one line saying the command was stopped, and exit 130 and 143.
 

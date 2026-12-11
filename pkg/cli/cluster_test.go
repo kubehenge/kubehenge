@@ -611,6 +611,19 @@ func TestClusterDeleteOfAClusterAlreadyGoneSucceeds(t *testing.T) {
 	}
 }
 
+func TestClusterDeleteOfAClusterAlreadyGoneInANamespaceSucceeds(t *testing.T) {
+	t.Parallel()
+	fake := &fakeClusterAPI{}
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+	out, err := runCluster(t, srv.URL, "dev@pve!ci=secret", "delete", "web", "--namespace", "elsewhere", "--yes")
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if err != nil || out != "cluster web is already gone\n" || len(fake.sent) != 0 {
+		t.Errorf("delete = %q, %v, sent %v", out, err, fake.sent)
+	}
+}
+
 func TestClusterListShowsTheNodesAndFiltersByOne(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(&fakeClusterAPI{})

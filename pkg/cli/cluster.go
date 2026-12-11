@@ -1146,6 +1146,9 @@ type clusterRemoval struct {
 
 func (o *clusterOptions) delete(ctx context.Context, out io.Writer, removal clusterRemoval) error {
 	path, err := o.clusterPath(ctx, removal.Confirm)
+	if err == nil && o.namespace != "" {
+		err = o.seen(ctx, removal.Confirm)
+	}
 	if _, gone := errors.AsType[*noClusterError](err); gone {
 		_, _ = fmt.Fprintf(out, "cluster %s is already gone\n", removal.Confirm)
 		return nil
@@ -1167,6 +1170,22 @@ func (o *clusterOptions) delete(ctx context.Context, out io.Writer, removal clus
 type noClusterError struct{ name string }
 
 func (e *noClusterError) Error() string { return "no cluster " + e.name }
+
+// seen is nil when the user sees a cluster of that name in --namespace.
+func (o *clusterOptions) seen(ctx context.Context, name string) error {
+	body, err := o.call(ctx, http.MethodGet, "/api/clusters", nil)
+	if err != nil {
+		return err
+	}
+	var clusters []listedCluster
+	if err := json.Unmarshal(body, &clusters); err != nil {
+		return fmt.Errorf("reading the clusters: %w", err)
+	}
+	if !slices.ContainsFunc(clusters, func(c listedCluster) bool { return c.Name == name && c.Namespace == o.namespace }) {
+		return &noClusterError{name}
+	}
+	return nil
+}
 
 // clusterPath is the interface's path of the cluster named, in --namespace or, without it, the
 // only cluster the user sees by that name.
