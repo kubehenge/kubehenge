@@ -2,7 +2,6 @@ import { useState, type JSX } from "react";
 
 import { Submit } from "./blocked";
 import { CredentialField } from "./CredentialField";
-import { list } from "./network";
 import type { Cluster, GitOpsKeys } from "./types";
 import { Dialog, ErrorBox, Field, Info, filled, stageLabel, useChange, useInline } from "./ui";
 import { flag, oneOf, record, text, texts } from "./values";
@@ -69,7 +68,7 @@ export function gitOpsOf(v: unknown): GitOpsChoice {
     knownHosts: text(r["knownHosts"]) ?? "",
     caBundle: text(repo["caBundle"]) ?? "",
     hostname: text(r["hostname"]) ?? "",
-    admins: (texts(r["admins"]) ?? []).join(", "),
+    admins: (texts(r["admins"]) ?? []).join("\n"),
     clientSecret: oneOf(clientSecrets, secret) ? secret : "none",
     clientSecretName: text(signIn["existingSecret"]) ?? "",
     ui: flag(r["ui"]) === true,
@@ -102,7 +101,10 @@ export function gitOpsVariable(g: GitOpsChoice, held?: Record<string, unknown>):
   if (filled(g.hostname)) {
     v["hostname"] = g.hostname;
   }
-  const admins = list(g.admins);
+  const admins = g.admins
+    .split("\n")
+    .map((x) => x.trim())
+    .filter(Boolean);
   if (g.engine === "argocd" && admins.length > 0) {
     v["admins"] = admins;
   }
@@ -435,11 +437,13 @@ export function GitOpsFields({
               {g.engine === "argocd" && (
                 <Field
                   label="Admin groups"
-                  hint="Separated by commas"
+                  hint="One per line"
                   info="Groups from the cluster's first identity provider. Nobody else has rights in Argo CD."
                   error={problems.admins}
                 >
-                  {(id) => <input id={id} value={g.admins} onChange={(e) => set("admins", e.target.value)} />}
+                  {(id) => (
+                    <textarea id={id} rows={3} value={g.admins} onChange={(e) => set("admins", e.target.value)} />
+                  )}
                 </Field>
               )}
               <Field label="Client secret">

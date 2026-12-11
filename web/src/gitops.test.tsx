@@ -23,7 +23,7 @@ const choice = (over: Partial<GitOpsChoice>): GitOpsChoice => ({
 
 describe("the GitOps settings", () => {
   it("write the variable the class takes, and read it back", () => {
-    const g = choice({ path: "clusters/web", hostname: "argo.example.org", admins: "platform, ops" });
+    const g = choice({ path: "clusters/web", hostname: "argo.example.org", admins: "platform\nPlatform Admins, EU" });
     const v = gitOpsVariable(g);
     expect(v).toStrictEqual({
       enabled: true,
@@ -31,10 +31,10 @@ describe("the GitOps settings", () => {
       repository: { url: repo, revision: "main", path: "clusters/web" },
       auth: "none",
       hostname: "argo.example.org",
-      admins: ["platform", "ops"],
+      admins: ["platform", "Platform Admins, EU"],
       signIn: { clientSecret: "none" },
     });
-    expect(gitOpsOf(v)).toStrictEqual({ ...g, admins: "platform, ops" });
+    expect(gitOpsOf(v)).toStrictEqual({ ...g, admins: "platform\nPlatform Admins, EU" });
     // Switched off, what the cluster had stays, for switching on again.
     expect(gitOpsVariable({ ...g, engine: "" }, { enabled: true, repository: { url: repo } })).toStrictEqual({
       enabled: false,
