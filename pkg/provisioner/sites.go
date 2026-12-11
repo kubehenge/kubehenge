@@ -267,6 +267,17 @@ func hostsWhy(s *Sites, c *clusterv1.Cluster, online []Node, fallbackLevel int) 
 	return hosts, why
 }
 
+// CanClone tells whether the cluster's templates can be cloned to the node. It is true where a
+// template's disks are not known, which leaves no node out.
+func (s *Sites) CanClone(c *clusterv1.Cluster, node string) bool {
+	for _, line := range templateLines(c) {
+		if reach, _, constrained := lineReach(s, line); constrained && !slices.Contains(reach, node) {
+			return false
+		}
+	}
+	return true
+}
+
 // Refusal says why the cluster has no node among allowed to run on, for its storage or for its
 // templates, or returns nil.
 func (s *Sites) Refusal(c *clusterv1.Cluster, allowed []Node) error {

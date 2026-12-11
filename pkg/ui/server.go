@@ -169,6 +169,9 @@ type Server struct {
 	Upgrades *Upgrades
 	// MakeTemplate builds VM templates in the appliance with an administrator's session.
 	MakeTemplate MakeTemplate
+	// Sites reads where the storages and templates can be used, to count only the nodes a new
+	// cluster's templates can be cloned to. Nil counts every node it may use.
+	Sites func(ctx context.Context, t *pve.Ticket) (*provisioner.Sites, error)
 	// OfferTemplates records the templates in the template pool on the ClusterClasses, with the
 	// administrator's session, so a build that succeeded is offered to new clusters at once. Nil
 	// leaves that to the controller's next look.

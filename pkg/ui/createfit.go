@@ -52,9 +52,16 @@ func (s *Server) machinesFit(w http.ResponseWriter, r *http.Request, u user, cla
 		s.proxmoxError(w, r, err)
 		return false
 	}
-	names := make([]string, len(usable))
+	var sites *provisioner.Sites
+	if s.Sites != nil {
+		// Where the templates' disks cannot be read, no node is left out.
+		sites, _ = s.Sites(r.Context(), u.ticket)
+	}
+	var names []string
 	for i := range usable {
-		names[i] = usable[i].Node
+		if sites == nil || sites.CanClone(c, usable[i].Node) {
+			names = append(names, usable[i].Node)
+		}
 	}
 	free, thick := pve.FreeOn(storages, fit.Storage, names)
 	if need := fit.DiskGiB * bytesPerGiB; thick && free >= 0 && need > free {

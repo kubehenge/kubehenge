@@ -398,6 +398,9 @@ func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 		}
 		return b.Create(ctx, tpl)
 	}
+	s.Sites = func(ctx context.Context, t *pve.Ticket) (*provisioner.Sites, error) {
+		return readSites(ctx, pveConfig, t)
+	}
 	s.OfferTemplates = func(ctx context.Context, kube client.Client, t *pve.Ticket) error {
 		session, connErr := pve.ConnectSession(pveConfig, t)
 		if connErr != nil {
@@ -415,6 +418,19 @@ func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 		Keys:         release.PublicKeys(),
 	}
 	return nil
+}
+
+// readSites reads where the storages and templates can be used, as the signed-in user.
+func readSites(ctx context.Context, conn pve.Config, t *pve.Ticket) (*provisioner.Sites, error) {
+	session, err := pve.ConnectSession(conn, t)
+	if err != nil {
+		return nil, fmt.Errorf("connecting to Proxmox VE as %s: %w", t.Username, err)
+	}
+	sites, err := (&provisioner.Proxmox{Client: session}).Sites(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("reading the Proxmox VE sites: %w", err)
+	}
+	return sites, nil
 }
 
 // setUpHeadlamp puts the shared Headlamp behind the interface's sign-in, when asked for.
