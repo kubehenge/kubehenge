@@ -190,7 +190,8 @@ kubehenge diagnose prod -n clusters --kubeconfig management.kubeconfig
 - `events.yaml` holds their events, oldest first.
 - `boot-logs.yaml` holds the boot logs read for its machines, if any were asked for.
 - `logs/` holds the recent log lines of Kubehenge's controller and of the Cluster API core, bootstrap, control plane, IPAM, capmox and Add-on Provider for Helm controllers that name one of its objects.
-  - A bundle written on the appliance, as the interface's is, also holds the interface journal's, the upgrade journal (`logs/appliance/kubehenge-update.log`) and the upgrade's `update-status.json`.
+  - A bundle written on the appliance, as the interface's is, also holds the interface journal's lines that name one of its objects.
+  - The management cluster's bundle holds the newest 32 MiB of the upgrade journal (`logs/appliance/kubehenge-update.log`) and of the upgrade's `update-status.json`. A cluster's bundle holds neither.
   - From the node's shell, run `pct exec <ctid> -- kubehenge diagnose prod -n clusters --kubeconfig /var/lib/kubehenge/interface.kubeconfig -f /root/prod.tar.gz`.
 - `manifest.txt` says the Kubehenge and Proxmox VE versions, what the bundle holds, and what could not be read and why.
 

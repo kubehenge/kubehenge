@@ -60,7 +60,7 @@ func TestSupportBundleIsHandedOutLikeTheKubeconfig(t *testing.T) {
 	expect(t, viewer.do("GET", "/api/clusters/default/one/support-bundle", ""), http.StatusForbidden)
 }
 
-func TestSupportBundleHoldsTheUpdatersStatusAndTheVersions(t *testing.T) {
+func TestSupportBundleHoldsTheVersionsButNotTheUpdater(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"))
 	h.server.NewClientset = func() (kubernetes.Interface, error) { return kubefake.NewClientset(), nil }
@@ -89,8 +89,10 @@ func TestSupportBundleHoldsTheUpdatersStatusAndTheVersions(t *testing.T) {
 		body, _ := io.ReadAll(tr)
 		files[hdr.Name] = string(body)
 	}
-	if got := files["default-one/logs/appliance/update-status.json"]; !strings.Contains(got, "release 0.2.0 refused") {
-		t.Errorf("status.json = %q", got)
+	for name := range files {
+		if strings.Contains(name, "update") {
+			t.Errorf("a cluster's bundle holds %s", name)
+		}
 	}
 	if got := files["default-one/manifest.txt"]; strings.Contains(got, "version not read") {
 		t.Errorf("manifest lacks the Proxmox VE version: %s", got)

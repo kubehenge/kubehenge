@@ -6,6 +6,7 @@ package diagnose
 import (
 	"archive/tar"
 	"bufio"
+	"bytes"
 	"cmp"
 	"compress/gzip"
 	"context"
@@ -62,7 +63,7 @@ type Source struct {
 	// leaves them out.
 	Journal func(ctx context.Context) ([]byte, error)
 	// UpdateJournal reads the appliance updater's journal and UpdateStatus its status.json, which
-	// say why an upgrade failed. Both are kept whole, since they name no cluster.
+	// say why an upgrade failed. Only a management bundle holds them, since they name no cluster.
 	UpdateJournal func(ctx context.Context) ([]byte, error)
 	UpdateStatus  func() ([]byte, error)
 	// ProxmoxVE is the version of Proxmox VE, when the caller could read it.
@@ -190,7 +191,6 @@ func Write(ctx context.Context, w io.Writer, src *Source, namespace, name string
 	b.events(ctx)
 	b.logs(ctx)
 	b.journal(ctx)
-	b.updater(ctx)
 	b.manifest()
 	return errors.Join(b.err, b.tar.Close(), gz.Close())
 }
@@ -429,7 +429,19 @@ func (b *bundle) journal(ctx context.Context) {
 	b.file("logs/appliance/kubehenge.log", kept)
 }
 
-// updater writes the updater's journal and status.json whole, with their secrets taken out.
+// newest is the last logBytes of raw, from the start of a line.
+func newest(raw []byte) []byte {
+	if len(raw) <= logBytes {
+		return raw
+	}
+	raw = raw[len(raw)-logBytes:]
+	if i := bytes.IndexByte(raw, '\n'); i >= 0 {
+		raw = raw[i+1:]
+	}
+	return raw
+}
+
+// updater writes the newest of the updater's journal and status.json, with their secrets taken out.
 func (b *bundle) updater(ctx context.Context) {
 	if b.src.UpdateJournal != nil {
 		raw, err := b.src.UpdateJournal(ctx)
@@ -438,7 +450,7 @@ func (b *bundle) updater(ctx context.Context) {
 		case err != nil:
 			b.fail("reading the updater's journal", err)
 		default:
-			b.file("logs/appliance/kubehenge-update.log", []byte(redactLines(strings.Split(strings.TrimRight(string(raw), "\n"), "\n"))))
+			b.file("logs/appliance/kubehenge-update.log", []byte(redactLines(strings.Split(strings.TrimRight(string(newest(raw)), "\n"), "\n"))))
 		}
 	}
 	if b.src.UpdateStatus != nil {
@@ -448,7 +460,7 @@ func (b *bundle) updater(ctx context.Context) {
 		case err != nil:
 			b.fail("reading the updater's status.json", err)
 		default:
-			b.file("logs/appliance/update-status.json", []byte(redactLines(strings.Split(strings.TrimRight(string(raw), "\n"), "\n"))))
+			b.file("logs/appliance/update-status.json", []byte(redactLines(strings.Split(strings.TrimRight(string(newest(raw)), "\n"), "\n"))))
 		}
 	}
 }

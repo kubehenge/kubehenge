@@ -25,7 +25,8 @@ import (
 // providers' logs.
 const supportBundleDeadline = 3 * time.Minute
 
-// updaterSource adds to a bundle's source what the updater and Proxmox VE say about the appliance.
+// updaterSource adds to a management bundle's source what the updater says about the appliance. A
+// cluster's bundle never gets it, since it names no cluster and its check reaches one pool only.
 func (s *Server) updaterSource(ctx context.Context, src *diagnose.Source, u user) {
 	if s.Appliance != nil {
 		src.UpdateJournal = diagnose.ApplianceUpdateJournal
@@ -33,6 +34,11 @@ func (s *Server) updaterSource(ctx context.Context, src *diagnose.Source, u user
 	if s.Upgrades != nil {
 		src.UpdateStatus = func() ([]byte, error) { return os.ReadFile(s.Upgrades.Spool.StatusPath()) }
 	}
+	s.proxmoxVersion(ctx, src, u)
+}
+
+// proxmoxVersion adds the version of Proxmox VE to a bundle's source, when the account may read it.
+func (s *Server) proxmoxVersion(ctx context.Context, src *diagnose.Source, u user) {
 	if s.Accounts != nil {
 		if v, err := s.Accounts.Version(ctx, u.ticket); err == nil {
 			src.ProxmoxVE = v
@@ -64,7 +70,7 @@ func (s *Server) supportBundle(w http.ResponseWriter, r *http.Request, u user) {
 	if s.Appliance != nil {
 		src.Journal = diagnose.ApplianceJournal
 	}
-	s.updaterSource(ctx, src, u)
+	s.proxmoxVersion(ctx, src, u)
 	// Written whole before it goes out, so that a bundle that fails is an error, not half a file.
 	var buf bytes.Buffer
 	if err := diagnose.Write(ctx, &buf, src, c.Namespace, c.Name); err != nil {
