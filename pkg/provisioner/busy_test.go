@@ -44,7 +44,7 @@ func TestAdmissionRefusesDeletingABusyCluster(t *testing.T) {
 	t.Parallel()
 	idle := storedCluster("team-a", "web", "ceph")
 	h, _ := hooksFor(t, idle)
-	v := &ClusterValidator{Hooks: h}
+	v := &ClusterAdmission{Hooks: h}
 	if _, err := v.ValidateDelete(t.Context(), busyWith(idle, AllowDeletionAnnotation, "admin")); err != nil {
 		t.Errorf("an idle cluster that may be deleted: %v", err)
 	}

@@ -58,8 +58,8 @@ func (a *ClusterAdmission) ValidateUpdate(ctx context.Context, old, c *clusterv1
 }
 
 // ValidateDelete implements admission.Validator.
-func (*ClusterAdmission) ValidateDelete(context.Context, *clusterv1.Cluster) (admission.Warnings, error) {
-	return nil, nil
+func (a *ClusterAdmission) ValidateDelete(ctx context.Context, c *clusterv1.Cluster) (admission.Warnings, error) {
+	return (&ClusterValidator{Hooks: a.Hooks}).ValidateDelete(ctx, c)
 }
 
 // admit reads the cluster's class once for both of its checks.

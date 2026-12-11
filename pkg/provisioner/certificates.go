@@ -444,8 +444,9 @@ func validateCertificates(cluster *clusterv1.Cluster) field.ErrorList {
 }
 
 // asciiName refuses a name an Ingress or a certificate cannot hold, which an empty one is not.
+// Upper case and a trailing dot pass, as inDomain reads them.
 func asciiName(path *field.Path, name string) field.ErrorList {
-	if name == "" || len(validation.IsDNS1123Subdomain(name)) == 0 {
+	if name == "" || len(validation.IsDNS1123Subdomain(strings.ToLower(strings.TrimSuffix(name, ".")))) == 0 {
 		return nil
 	}
 	return field.ErrorList{field.Invalid(path, name, "use lower-case ASCII letters, digits, dots and dashes. Write other letters as punycode")}

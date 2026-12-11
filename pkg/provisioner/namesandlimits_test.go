@@ -101,17 +101,20 @@ func TestValidatorRefusesNamesAnIngressCannotHold(t *testing.T) {
 		`"issuer": "external", "issuerName": "vault"`,
 	} {
 		for domain, bad := range map[string]bool{
-			"lab.example.org": false, "münchen.example.org": true, "Lab.example.org": true, "xn--mnchen-3ya.example.org": false,
+			"lab.example.org": false, "münchen.example.org": true, "Lab.example.org": false, "lab.example.org.": false, "xn--mnchen-3ya.example.org": false,
 		} {
 			errs := validateCertificates(certificatesCluster(`{"enabled": true, ` + issuer + `, "domain": "` + domain + `"}`))
 			if (len(errs) > 0) != bad {
 				t.Errorf("%s, domain %s: %v", issuer, domain, errs)
 			}
 		}
-		c := withAddons(certificatesCluster(`{"enabled": true, `+issuer+`, "domain": "lab.example.org"}`),
-			map[string]string{headlampAddon: `{"enabled": true, "hostname": "Grafana.lab.example.org", "tlsSecret": "mine"}`})
-		if errs := validateCertificates(c); len(errs) != 1 || !strings.Contains(errs.ToAggregate().Error(), "punycode") {
-			t.Errorf("%s, capital in a host name: %v", issuer, errs)
+		for host, bad := range map[string]bool{"Grafana.Lab.Example.com.": false, "grafana.lab.example.org.": false, "grafana.münchen.org": true} {
+			c := withAddons(certificatesCluster(`{"enabled": true, `+issuer+`, "domain": "lab.example.org"}`),
+				map[string]string{headlampAddon: `{"enabled": true, "hostname": "` + host + `", "tlsSecret": "mine"}`})
+			errs := validateCertificates(c)
+			if (len(errs) > 0) != bad || (bad && !strings.Contains(errs.ToAggregate().Error(), "punycode")) {
+				t.Errorf("%s, host name %s: %v", issuer, host, errs)
+			}
 		}
 	}
 }
