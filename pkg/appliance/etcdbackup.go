@@ -277,6 +277,8 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 	if err := s.Validate(saved.BackupTargets); err != nil {
 		return err
 	}
+	// Pasted keys often end in a newline, which breaks the S3 signature.
+	accessKeyID, secretAccessKey = strings.TrimSpace(accessKeyID), strings.TrimSpace(secretAccessKey)
 	old, _ := readJSONFile[etcdBackupKeys](a.etcdBackupFile("keys.json"))
 	if accessKeyID == "" && secretAccessKey == "" && old != nil {
 		accessKeyID, secretAccessKey = old.AccessKeyID, old.SecretAccessKey

@@ -182,6 +182,21 @@ func sealedAt(t *testing.T, key []byte, workFactor int) {
 	}
 }
 
+func TestEtcdBackupKeysAreTrimmed(t *testing.T) {
+	t.Parallel()
+	a, _ := backupAppliance(t, newMemoryStore())
+	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
+	a.Now = func() time.Time { return now }
+	settings := EtcdBackupSettings{Target: "minio", EveryHours: 6, Keep: 2, By: "root@pam", Since: now}
+	if err := a.ConfigureEtcdBackups(context.Background(), &settings, "AKID\n", " secret\n", passphrase); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := readJSONFile[etcdBackupKeys](a.etcdBackupFile("keys.json"))
+	if err != nil || keys.AccessKeyID != "AKID" || keys.SecretAccessKey != "secret" {
+		t.Fatalf("pasted keys are saved as %+v (%v)", keys, err)
+	}
+}
+
 func TestEtcdBackups(t *testing.T) {
 	t.Parallel()
 	store := newMemoryStore()
