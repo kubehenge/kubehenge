@@ -1169,9 +1169,9 @@ Anyone who sees the cluster (`VM.Audit` on its pool) sees it. It shows names, re
 A cluster's support bundle is written by one package (`pkg/diagnose`) for `kubehenge diagnose` and for the interface alike, from the management cluster.
 
 - The bundle holds the Cluster and every Cluster API object labelled with its name, with their events and its boot-log ConfigMap.
-- It also holds the lines of the controller's, capmox's and the Add-on Provider for Helm's logs that name one of those objects exactly.
-- Secrets are never read for it. Fields and lines that look like tokens, passwords, keys or a talosconfig are replaced (`pkg/redact`).
-- For it the interface's account may get and list every Cluster API object in its namespaces. It may list pods and read their logs in `kubehenge-system`, `proxmox-infrastructure-system` and `helm-addon-system`.
+- It also holds the lines of the controller's and every provider's logs (Cluster API core, bootstrap, control plane, IPAM, capmox, the Add-on Provider for Helm) that name one of those objects exactly, the upgrade journal and status, and the Kubehenge and Proxmox VE versions.
+- Secrets are never read for it, but a log can hold one the redaction misses. Fields and lines that look like tokens, passwords, keys or a talosconfig are replaced (`pkg/redact`).
+- For it the interface's account may get and list every Cluster API object in its namespaces. It may list pods and read their logs in `kubehenge-system` and each provider's namespace.
 - A bundle takes `Sys.Modify` on the cluster's pool, as logs do.
 - The management cluster's own bundle (`WriteManagement`) holds the run's log, the failure section the appliance adds to a failed run's log (`appliance.ExplainFailure`), the warnings of every namespace and the logs of the same pods whole. It takes the setup's privileges, and the interface's account may list pods, Jobs and the operator's provider kinds for it.
 - `POST /api/setup/problem` and `POST /api/clusters/{namespace}/{name}/problem` answer a failure with a known cause, from the setup's own checks or the cluster's node addresses, or else with the bug form prefilled (`diagnose.Report`). The error is cut to keep the address under 7000 bytes, never the versions. Nothing is sent.

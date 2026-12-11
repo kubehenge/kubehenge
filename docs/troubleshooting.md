@@ -134,6 +134,8 @@ The cluster's **Health** view is the first place to look. When it says Kubehenge
 
 ![A degraded cluster's Health view: a crash-looping pod, the alert it fires, and each node's load](images/health.webp)
 
+`kubehenge cluster health NAME` prints the same from the CLI: the verdict, everything that needs attention, the cluster's failed runs and its warning events. **Report a problem** on the Health view bundles it for a cluster that is degraded or stuck.
+
 With the cluster's admin kubeconfig ([clusters.md](clusters.md#download-a-kubeconfig)), look at the cloud controller manager and the CSI plugin's controller. They run in `kube-system`, on the control-plane nodes.
 
 ```sh
@@ -187,12 +189,12 @@ kubehenge diagnose prod -n clusters --kubeconfig management.kubeconfig
 - `objects/` holds the Cluster and every object of Cluster API and its providers that belongs to it, never a Secret. That takes in machines, VMs, bootstrap configurations, control plane, IP addresses and add-on releases.
 - `events.yaml` holds their events, oldest first.
 - `boot-logs.yaml` holds the boot logs read for its machines, if any were asked for.
-- `logs/` holds the recent log lines of Kubehenge's controller, capmox and the Add-on Provider for Helm that name one of its objects.
-  - A bundle written on the appliance, as the interface's is, also holds the interface journal's.
+- `logs/` holds the recent log lines of Kubehenge's controller and of the Cluster API core, bootstrap, control plane, IPAM, capmox and Add-on Provider for Helm controllers that name one of its objects.
+  - A bundle written on the appliance, as the interface's is, also holds the interface journal's, the upgrade journal (`logs/appliance/kubehenge-update.log`) and the upgrade's `update-status.json`.
   - From the node's shell, run `pct exec <ctid> -- kubehenge diagnose prod -n clusters --kubeconfig /var/lib/kubehenge/interface.kubeconfig -f /root/prod.tar.gz`.
-- `manifest.txt` says what the bundle holds, and what could not be read and why.
+- `manifest.txt` says the Kubehenge and Proxmox VE versions, what the bundle holds, and what could not be read and why.
 
-Fields and lines that hold tokens, passwords, keys or a talosconfig are replaced by `[REDACTED]`. The bundle holds nothing about other clusters. Read it before you share it.
+Secrets are left out, and fields and lines that hold tokens, passwords, keys or a talosconfig are replaced by `[REDACTED]`. A log can still hold a secret the redaction misses, so read the bundle before you share it. It holds nothing about other clusters.
 
 ### Proxmox VE
 
@@ -1213,7 +1215,12 @@ The appliance, the management cluster and every cluster check the Proxmox VE API
 - **"The appliance stopped during the upgrade"** means a reboot or a migration cut the upgrade off. The old release is back.
   - Ask for the upgrade again, or run `install.sh --upgrade` again.
 - **The browser says the certificate expired.** Renew it with `install.sh --certificate` ([upgrading.md](upgrading.md#the-interfaces-certificate)). The interface warns administrators 30 days ahead.
-- The interface keeps working while the management cluster is unwell. Pages that need it say the management cluster did not answer.
+- The interface keeps working while the management cluster is unwell. Pages that need it say why it did not answer, in the interface and in the CLI.
+  - **Refused the connection:** its API server is down. Check that its VMs run.
+  - **Certificate not trusted:** check its CA and the appliance's clock.
+  - **Refused the credential:** it expired or was replaced. Use **Admin credentials** or apply it again.
+  - **Denied the account:** its RBAC lacks a right. Reinstall the controller chart.
+  - **Timed out:** check that its VMs run and the appliance reaches them.
   - Use **Admin credentials**, or apply the management cluster again from the Administration page.
 
 ## Reporting a problem
