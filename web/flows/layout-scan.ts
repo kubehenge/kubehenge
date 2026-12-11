@@ -279,7 +279,12 @@ export async function inspectPage({ press, from }: { press: boolean; from: numbe
   }
   const known = new Set(base.map((f) => f.kind + "|" + f.a + "|" + (f.b ?? "")));
   // A click's handler has run by now and React has flushed it, so one frame is enough for the page to show it.
-  const pause = async (): Promise<void> => new Promise((r) => requestAnimationFrame(() => r()));
+  // A frame that never comes, as when the page's rendering is held, must not hang the pass: a timer ends the wait.
+  const pause = async (): Promise<void> =>
+    new Promise((r) => {
+      requestAnimationFrame(() => r());
+      setTimeout(r, 250);
+    });
   const here = location.pathname;
   const signature = (b: HTMLButtonElement): string =>
     b.className + "|" + (b.getAttribute("aria-label") ?? b.innerText).replace(/\d+/gu, "#").slice(0, 40);
