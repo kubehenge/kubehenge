@@ -1960,7 +1960,7 @@ carry nothing a shell would read.
                 #!/bin/sh
                 set -eu
                 nmcli -t -f UUID,DEVICE,TYPE connection show --active | while IFS=: read -r uuid device type; do
-                  [ "$type" = 802-3-ethernet ] || continue
+                  [ "$type" = 802-3-ethernet ] || [ "$type" = ethernet ] || continue
                   nmcli connection modify "$uuid"{{ `{{ range (.network.ipFamilies | default (list "IPv4")) }} {{ lower . }}.dns-search "{{ join " " $.network.searchDomains }}"{{ end }}` }}
                   nmcli device reapply "$device"
                 done
@@ -2666,7 +2666,8 @@ Call with the root context.
     {{- end }}
 # Cluster API copies the machine template's annotations onto each ProxmoxMachine, where Kubehenge's
 # capmox build reads the prefix it names each VM and its host with in place of the cluster's name,
-# after the VM's Machine. A ProxmoxMachine is named after its template by RKE2's and k3s's control
+# after the VM's Machine. The DNS servers are carried here too, since capmox renders them into a
+# node's network configuration only as it creates the VM: a change replaces the nodes. A ProxmoxMachine is named after its template by RKE2's and k3s's control
 # planes, the Machine after the control plane, so only the Machine's name is shared. The
 # ProxmoxMachine takes the prefix as it is made, so a prefix that changes replaces the nodes.
 # The VM's firewall is not part of the machine: Kubehenge's controller writes it to each VM and
@@ -2687,6 +2688,7 @@ Call with the root context.
             template: |
               annotations:
                 kubehenge.dev/vm-name-prefix: {{ `{{ .nodeNamePrefix | default .builtin.cluster.name | quote }}` }}
+                kubehenge.dev/dns-servers: {{ `{{ .network.dnsServers | toJson | quote }}` }}
 - name: proxmox-storage
   definitions:
     - selector:

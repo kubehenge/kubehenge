@@ -399,7 +399,6 @@ template:
     controlPlaneConfig:
       controlplane:
         generateType: controlplane
-        {{- include "kubehenge.talosHostname" . | nindent 8 }}
         strategicPatches:
           - {{ join "\n---\n" $docs | quote }}
           {{- include "kubehenge.talosCommonPatches" . | nindent 10 }}
@@ -415,18 +414,8 @@ template:
 template:
   spec:
     generateType: worker
-    {{- include "kubehenge.talosHostname" . | nindent 4 }}
     strategicPatches:
       - {{ dict "apiVersion" "v1alpha1" "kind" "DiscoveryServiceConfig" "name" "default" "$patch" "delete" | toJson | quote }}
       {{- include "kubehenge.talosCommonPatches" . | nindent 6 }}
 {{- end -}}
 
-{{/*
-The node's name, its VM's: a clone carries no name of its own. The machine configuration schema the
-nodes are generated with (talosVersion) is the release they boot first, which Kubehenge's
-controller patches in (generate-patches.kubehenge).
-*/}}
-{{- define "kubehenge.talosHostname" -}}
-hostname:
-  source: InfrastructureName
-{{- end -}}
