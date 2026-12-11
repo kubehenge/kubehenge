@@ -16,11 +16,10 @@ import (
 	"strings"
 	"unicode"
 
-	"k8s.io/apimachinery/pkg/util/validation"
-
 	"github.com/kubehenge/kubehenge/pkg/acme"
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/certfiles"
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
 // PublicAddress is the address users reach the interface at: the one an administrator set on the
@@ -102,7 +101,7 @@ func addressHost(name string) (string, bool) {
 	if addr, err := netip.ParseAddr(strings.Trim(name, "[]")); err == nil {
 		return addr.Unmap().String(), addr.Zone() == ""
 	}
-	return name, name != "" && len(validation.IsDNS1123Subdomain(name)) == 0
+	return name, provisioner.ValidHostName(name) && !strings.HasSuffix(name, ".")
 }
 
 func isASCII(s string) bool {

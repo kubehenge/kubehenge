@@ -691,7 +691,7 @@ func apiFields(m *Model) []huh.Field {
 	}
 	return []huh.Field{
 		input("Proxmox VE API address", &m.a.apiURL, "https://pve.example.org:8006", func(s string) error {
-			if !apiURLRE.MatchString(typedAPIURL(s)) {
+			if !validAPIURL(typedAPIURL(s)) {
 				return errors.New("enter an https:// URL or a host name, such as pve.example.org")
 			}
 			return nil

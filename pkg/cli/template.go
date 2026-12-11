@@ -6,8 +6,10 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +26,7 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 	"github.com/kubehenge/kubehenge/pkg/templates"
+	"github.com/kubehenge/kubehenge/pkg/ui"
 )
 
 func newTemplateCommand(conn *pve.Config) *cobra.Command {
@@ -117,7 +120,35 @@ func trustSite(ctx context.Context, b *templates.Builder, chains appliance.SiteC
 // poolFlag is the pool a template command works in. Clusters clone only from the templates in their
 // management cluster's template pool.
 func poolFlag(cmd *cobra.Command, pool *string, usage string) {
-	cmd.Flags().StringVar(pool, "pool", "kubehenge-templates", usage)
+	cmd.Flags().StringVar(pool, poolFlagName, "kubehenge-templates", usage)
+}
+
+const poolFlagName = "pool"
+
+// connectToPool is connect with the builder looking in pool, once the pool is a name.
+func connectToPool(cmd *cobra.Command, conn *pve.Config, pool string) (*templates.Builder, error) {
+	if err := checkNames(map[string]string{poolFlagName: pool}); err != nil {
+		return nil, err
+	}
+	b, err := connect(cmd, conn)
+	if err != nil {
+		return nil, err
+	}
+	b.Pool = pool
+	return b, nil
+}
+
+// checkNames holds the values of the flags to the interface's check of a Proxmox VE name. An empty
+// value passes, since an empty pool looks in every pool and the others have defaults.
+func checkNames(flags map[string]string) error {
+	for _, flag := range slices.Sorted(maps.Keys(flags)) {
+		for value := range strings.SplitSeq(flags[flag], ",") {
+			if value = strings.TrimSpace(value); value != "" && !ui.ValidProxmoxName(value) {
+				return fmt.Errorf("--%s %q is no Proxmox VE name: it starts with a letter or digit and holds letters, digits, dots, dashes and underscores", flag, value)
+			}
+		}
+	}
+	return nil
 }
 
 func newTemplateListCommand(conn *pve.Config) *cobra.Command {
@@ -141,11 +172,10 @@ Signed in, the interface lists them. --pool takes the direct way, which needs a 
 				}
 				return printInterfaceTemplates(cmd, view.Templates)
 			}
-			b, err := connect(cmd, conn)
+			b, err := connectToPool(cmd, conn, pool)
 			if err != nil {
 				return err
 			}
-			b.Pool = pool
 			inv, err := b.Inventory(cmd.Context())
 			if err != nil {
 				return fmt.Errorf("listing the templates: %w", err)
@@ -228,11 +258,10 @@ and KUBECONFIG.`,
 				deleted, err = deleteViaInterface(cmd, c, &t, build)
 				return reportNoneDeleted(cmd, &t, build, deleted, err)
 			}
-			b, err := connect(cmd, conn)
+			b, err := connectToPool(cmd, conn, pool)
 			if err != nil {
 				return err
 			}
-			b.Pool = pool
 			users := func(list []*proxmox.ClusterResource) (map[string][]string, error) {
 				facts, ferr := b.Facts(cmd.Context())
 				if ferr != nil {
@@ -511,6 +540,9 @@ func (b *builderFlags) connect(cmd *cobra.Command, conn *pve.Config) (*templates
 	// Cobra's required check passes --node "", which would reach the API as /nodes//.
 	if len(splitNodes(b.builder.Node)) == 0 {
 		return nil, errors.New("--node needs the Proxmox VE node to build on, such as --node pve1")
+	}
+	if err := checkNames(map[string]string{"node": b.builder.Node, "storage": b.builder.Storage, "bridge": b.builder.Bridge, poolFlagName: b.builder.Pool}); err != nil {
+		return nil, err
 	}
 	if err := b.hardware(cmd); err != nil {
 		return nil, err

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
@@ -94,7 +95,7 @@ func (n *newAPIToken) problem() string {
 	switch {
 	case len(n.Name) < 2 || len(n.Name) > maxTokenName || !tokenName.MatchString(n.Name):
 		return keyNameRule
-	case len(n.Comment) > maxTokenNote || strings.ContainsFunc(n.Comment, unicode.IsControl):
+	case utf8.RuneCountInString(n.Comment) > maxTokenNote || strings.ContainsFunc(n.Comment, unicode.IsControl):
 		return "the comment is at most 255 characters on one line"
 	case n.ExpireDays != nil && (*n.ExpireDays < 0 || *n.ExpireDays > maxTokenDays):
 		return "the expiry is 0 to 3650 days"

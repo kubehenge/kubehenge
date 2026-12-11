@@ -4,9 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
 // UserError is a failure in the user's terms: what is wrong, then the one thing to do.
@@ -34,7 +37,6 @@ func settingErr(setting, cause, fix string) error {
 var (
 	dnsNameRE   = regexp.MustCompile(`^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
 	dnsListRE   = regexp.MustCompile(`^[0-9A-Fa-f.:]+(,[0-9A-Fa-f.:]+)*$`)
-	apiURLRE    = regexp.MustCompile(`^https://[A-Za-z0-9.:\[-]+\]?(:\d+)?$`)
 	hostnameRE  = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
 	dottedIPv4  = regexp.MustCompile(`^(\d{1,3}\.){3}\d{1,3}$`)
 	colonHexRE  = regexp.MustCompile(`^[0-9A-Fa-f:]+$`)
@@ -43,6 +45,19 @@ var (
 	maxPrefix6  = 128
 	digitsOnlyR = regexp.MustCompile(`^\d+$`)
 )
+
+// validAPIURL tells whether s is an https:// address of a host, an IP address or a DNS name, with
+// an optional port and nothing after it.
+func validAPIURL(s string) bool {
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	if _, err := netip.ParseAddr(u.Hostname()); err == nil {
+		return true
+	}
+	return provisioner.ValidHostName(u.Hostname())
+}
 
 // IsIPv4 reports whether s is a dotted IPv4 address.
 func IsIPv4(s string) bool {
@@ -141,7 +156,7 @@ func (c *Config) generalChecks() []optionCheck {
 	return []optionCheck{
 		{c.Name != "" && !dnsNameRE.MatchString(c.Name), "--name is a DNS name such as kubehenge.example.org", ""},
 		{c.DNS != "" && !dnsListRE.MatchString(c.DNS), "--dns is a comma-separated list of name server addresses, such as 192.0.2.53,192.0.2.54", ""},
-		{c.ProxmoxURL != "" && !apiURLRE.MatchString(c.ProxmoxURL), "--proxmox-url is the Proxmox VE API's https:// URL, such as https://pve.example.org:8006", ""},
+		{c.ProxmoxURL != "" && !validAPIURL(c.ProxmoxURL), "--proxmox-url is the Proxmox VE API's https:// URL, such as https://pve.example.org:8006", ""},
 		{c.ProxmoxCA != "" && c.Insecure, "--proxmox-ca and --proxmox-insecure exclude each other", ""},
 		{c.Insecure && c.Certificate, "--proxmox-insecure goes with an install or --upgrade", ""},
 		{len(c.TrustedProxies) > 0 && c.Certificate, "--trusted-proxy goes with an install or --upgrade", ""},

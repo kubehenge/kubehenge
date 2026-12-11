@@ -352,6 +352,9 @@ type templateRequest struct {
 
 var proxmoxName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
+// ValidProxmoxName tells whether s is a node, storage, bridge or pool name as the interface takes it.
+func ValidProxmoxName(s string) bool { return proxmoxName.MatchString(s) }
+
 // placementProblems are what is wrong with where the build runs and the network it has.
 func (req *templateRequest) placementProblems() []string {
 	var problems []string

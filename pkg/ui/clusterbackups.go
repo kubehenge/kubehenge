@@ -493,7 +493,9 @@ func restoreOf(o *unstructured.Unstructured, volumes []unstructured.Unstructured
 	}
 	for i := range volumes {
 		pv := &volumes[i]
-		if pv.GetLabels()["velero.io/restore-name"] != o.GetName() {
+		// Velero cuts the name label at 63 characters, so the UID label matches too.
+		labels, uid := pv.GetLabels(), string(o.GetUID())
+		if labels["velero.io/restore-name"] != o.GetName() && (uid == "" || labels["velero.io/restore-uid"] != uid) {
 			continue
 		}
 		view.Volumes++
