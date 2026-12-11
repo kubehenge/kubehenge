@@ -231,7 +231,7 @@ describe("the management cluster's health", () => {
       controllers: [],
       proxmox: { ok: true, noQuorum: true, checked: "2026-01-02T12:00:00Z" },
     });
-    await expect(screen.findByText("Proxmox VE has no quorum. Changes wait")).resolves.toBeInTheDocument();
+    await expect(screen.findByText("No Proxmox VE quorum")).resolves.toBeInTheDocument();
   });
 
   it("counts the etcd members and calls the cluster degraded when one is not healthy", async () => {
