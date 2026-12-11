@@ -143,11 +143,22 @@ func TestUpgradeWithCTIDStillWorks(t *testing.T) {
 func TestPlainRunNamesAnInstallCutOffAfterTheCreate(t *testing.T) {
 	t.Parallel()
 	h := findingHarness(t, onThisNode)
-	h.exec.on("pct exec 100 -- cat /usr/local/share/kubehenge/VERSION", "")
+	h.exec.on("pct exec 100 -- sh -c if [ -f /usr/local/share/kubehenge/VERSION ]", "none\n")
 	_, err := runOn(h, Config{})
 	wantErr(t, err, "holds no Kubehenge software", "pct destroy 100 --purge")
 	if h.exec.count("pct push") != 0 || h.exec.count("pct exec 100 -- flock") != 0 {
 		t.Fatalf("the cut-off container was changed: %v", h.exec.calls)
+	}
+}
+
+// A failed exec is not taken for a cut-off install, so it never advises removing the container.
+func TestFailedVersionReadIsNoCutOffInstall(t *testing.T) {
+	t.Parallel()
+	h := findingHarness(t, onThisNode)
+	h.exec.failWith("pct exec 100 -- sh -c if [ -f /usr/local/share/kubehenge/VERSION ]", "container is locked")
+	_, err := runOn(h, Config{})
+	if err == nil || strings.Contains(err.Error(), "pct destroy") {
+		t.Fatalf("want an error without removal advice, got %v", err)
 	}
 }
 
