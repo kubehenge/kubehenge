@@ -433,6 +433,7 @@ func TestReleaseHARemovesOnlyThePrefixed(t *testing.T) {
 			{"sid": "vm:101", "comment": "Kubehenge cluster kubehenge/a.web"},
 			{"sid": "vm:102", "comment": "Kubehenge cluster kubehenge-other/a.web"},
 			{"sid": "ct:103"},
+			{"sid": "vm:104", "comment": "Kubehenge cluster kubehenge/b/a.web"},
 		})
 	})
 	mux.HandleFunc("DELETE /api2/json/", func(w http.ResponseWriter, r *http.Request) {

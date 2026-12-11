@@ -51,7 +51,7 @@ qm set <vmid> --protection 0
 tofu destroy
 ```
 
-Destroy removes every Proxmox VE object the module made ([below](#what-the-module-made)). The `proxmox_objects` output lists them, to check against afterwards.
+Destroy removes every Proxmox VE object the module made ([below](#what-the-module-made)). The `proxmox_objects` output lists them, to check against afterwards. With more than one install made through the module by hand, remove each by its module state, never by the fixed names.
 
 The backup volume's VM is protected, so Proxmox VE refuses to destroy it. To keep the backups, take it out of the state first:
 

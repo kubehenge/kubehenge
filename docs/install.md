@@ -405,6 +405,8 @@ The appliance keeps the module's other settings at their defaults:
 - Its nodes have 4 vCPUs, 4 GiB of memory and a 32 GB disk.
 - It creates the pools `kubehenge` (clusters), `kubehenge-templates` (VM templates) and `kubehenge-management` (its own VMs).
 
+Because the names are fixed, one Proxmox VE cluster holds one Kubehenge install. A second one is refused in the setup review.
+
 ### The state's key
 
 The management cluster's state holds its secrets, among them its admin kubeconfig and talosconfig. The appliance encrypts it with a random key it makes at setup. It keeps the key beside the state, readable by root alone, so the appliance's own backups hold it too. Every apply, admin credentials download and removal opens the state with it. Proxmox VE privileges are then the only check.

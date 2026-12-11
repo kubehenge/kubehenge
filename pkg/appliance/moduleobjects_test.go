@@ -34,6 +34,7 @@ func TestModuleObjectsAreListed(t *testing.T) {
 	if len(resources) == 0 {
 		t.Fatal("no user, group or role found in the module")
 	}
+	assertOnlyListed(t, module, files)
 	all := &Settings{ProxmoxHA: true, EtcdRestore: true, ClusterDatastoreAllocate: true}
 	names := all.moduleNames()
 	listed := map[string][]string{"user": names.users, "group": names.groups, "role": names.roles}
@@ -50,5 +51,29 @@ func TestModuleObjectsAreListed(t *testing.T) {
 		if !slices.Contains(listed[kind], id) {
 			t.Errorf("%s %s is missing from moduleNames", kind, id)
 		}
+	}
+}
+
+// The module's pools and VMs are checked by name, and by ManagementRuns, so a new one fails here
+// until the preflight knows it.
+func assertOnlyListed(t *testing.T, module fs.FS, files []string) {
+	t.Helper()
+	pool := regexp.MustCompile(`(?m)^resource "proxmox_virtual_environment_pool" "\w+"`)
+	vm := regexp.MustCompile(`(?m)^resource "proxmox_virtual_environment_vm" "(\w+)"`)
+	pools := 0
+	for _, f := range files {
+		src, err := fs.ReadFile(module, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pools += len(pool.FindAllString(string(src), -1))
+		for _, m := range vm.FindAllStringSubmatch(string(src), -1) {
+			if m[1] != "node" && m[1] != "backups" {
+				t.Errorf("VM %s is not covered by the preflight's ManagementRuns", m[1])
+			}
+		}
+	}
+	if pools != len(modulePools) {
+		t.Errorf("the module makes %d pools, modulePools lists %d", pools, len(modulePools))
 	}
 }

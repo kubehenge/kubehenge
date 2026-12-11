@@ -551,7 +551,7 @@ func (s *Settings) checkNamesFree(inv *Inventory, f *Findings) {
 	} {
 		for _, n := range c.names {
 			if c.have[n] {
-				f.Errors = append(f.Errors, fmt.Sprintf("%s %s exists in Proxmox VE already, and the setup would fail making it. Remove it under %s if it is a leftover.", c.kind, n, c.where))
+				f.Errors = append(f.Errors, fmt.Sprintf("%s %s exists in Proxmox VE already, and the setup would fail making it. One Proxmox VE cluster holds one Kubehenge install. Remove it under %s if it is a leftover.", c.kind, n, c.where))
 			}
 		}
 	}
