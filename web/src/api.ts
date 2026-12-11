@@ -54,6 +54,7 @@ import type {
   SiteCARoll,
   Storage,
   StoredCredential,
+  DeployKeyState,
   ReleasePin,
   ReleasePins,
   TalosReleases,
@@ -528,6 +529,10 @@ export interface Api {
   storedCredential: (purpose: string, cluster?: ClusterRef) => Promise<StoredCredential>;
   storeCredential: (purpose: string, values: Record<string, string>, cluster?: ClusterRef) => Promise<StoredCredential>;
   removeCredential: (purpose: string, cluster?: ClusterRef) => Promise<void>;
+  /** deployKeyState asks the repository's host whether it takes the cluster's deploy key. */
+  deployKeyState: (ns: string, name: string) => Promise<DeployKeyState>;
+  /** rotateDeployKey replaces the cluster's deploy key and returns the new one. */
+  rotateDeployKey: (ns: string, name: string) => Promise<DeployKeyState>;
   apiTokens: () => Promise<ApiTokens>;
   createApiToken: (req: {
     name: string;
@@ -755,6 +760,8 @@ export const api: Api = {
   storedCredential: (purpose, cluster) => request("GET", credentialPath(purpose, cluster)),
   storeCredential: (purpose, values, cluster) => request("PUT", credentialPath(purpose, cluster), { values }),
   removeCredential: (purpose, cluster) => act("DELETE", credentialPath(purpose, cluster)),
+  deployKeyState: (ns, name) => request("GET", `${clusterPath(ns, name)}/gitops/key`),
+  rotateDeployKey: (ns, name) => request("POST", `${clusterPath(ns, name)}/gitops/rotate-key`),
   apiTokens: () => request("GET", "/api/tokens"),
   createApiToken: (req) => request("POST", "/api/tokens", req),
   revokeApiToken: (name) => act("DELETE", `/api/tokens/${encodeURIComponent(name)}`),

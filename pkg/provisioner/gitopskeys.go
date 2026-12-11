@@ -9,10 +9,14 @@ import (
 	"crypto/sha1" //nolint:gosec // OpenSSH hashes known_hosts names with HMAC-SHA1; no other hash matches them
 	"encoding/base64"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"maps"
+	"net"
+	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -84,7 +88,7 @@ func (r *Reconciler) ensureGitOpsKeys(ctx context.Context, cluster *clusterv1.Cl
 		data = map[string][]byte{}
 	}
 	if g.auth() == gitAuthKey && (len(data[identityKey]) == 0 || string(data[urlKey]) != g.Repository.URL) {
-		private, public, err := newDeployKey(deployKeyComment + " " + cluster.Namespace + "/" + cluster.Name)
+		private, public, err := newDeployKey(deployKeyName(cluster.Namespace, cluster.Name))
 		if err != nil {
 			return nil, err
 		}
@@ -97,6 +101,114 @@ func (r *Reconciler) ensureGitOpsKeys(ctx context.Context, cluster *clusterv1.Cl
 	return data, applyOwned(ctx, r.Client, cluster, s, func(got *corev1.Secret) {
 		got.Type, got.Data = corev1.SecretTypeOpaque, desired
 	})
+}
+
+func deployKeyName(namespace, cluster string) string {
+	return deployKeyComment + " " + namespace + "/" + cluster
+}
+
+// ErrNoDeployKey is a cluster that has no deploy key to replace.
+var ErrNoDeployKey = errors.New("the cluster has no deploy key")
+
+// RotateDeployKey replaces the deploy key in the cluster's GitOps Secret with a new one, as
+// deleting the Secret does, and keeps the rest of it. The controller then writes the new key into
+// the cluster, which reads its repository again once the forge holds the new public half.
+func RotateDeployKey(ctx context.Context, c client.Client, namespace, cluster string) error {
+	s := &corev1.Secret{}
+	if err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: GitOpsSecretName(cluster)}, s); err != nil {
+		if apierrors.IsNotFound(err) {
+			return ErrNoDeployKey
+		}
+		return fmt.Errorf("reading the cluster's GitOps keys: %w", err)
+	}
+	if len(s.Data[identityKey]) == 0 {
+		return ErrNoDeployKey
+	}
+	private, public, err := newDeployKey(deployKeyName(namespace, cluster))
+	if err != nil {
+		return err
+	}
+	s.Data[identityKey], s.Data[identityPubKey] = private, public
+	if err := c.Update(ctx, s); err != nil {
+		return fmt.Errorf("keeping the cluster's new deploy key: %w", err)
+	}
+	return nil
+}
+
+// UsesDeployKey tells whether the repository is read with a deploy key Kubehenge made.
+func (g *GitOps) UsesDeployKey() bool { return g.Enabled && g.auth() == gitAuthKey }
+
+// probeTimeout bounds the connection to a repository host that DeployKeyAccepted makes.
+const probeTimeout = 10 * time.Second
+
+// DeployKeyAccepted tells whether the repository's host lets identity, a deploy key's private
+// half, sign in: false, with no error, when the host refuses the key, as a forge does until the
+// key is added. It trusts only the host keys the cluster gives, and runs no command.
+func DeployKeyAccepted(ctx context.Context, g *GitOps, identity []byte) (bool, error) {
+	address, err := sshAddress(g.Repository.URL)
+	if err != nil {
+		return false, err
+	}
+	signer, err := ssh.ParsePrivateKey(identity)
+	if err != nil {
+		return false, fmt.Errorf("reading the deploy key: %w", err)
+	}
+	trusted, err := hostKeysFor(g.KnownHosts, address)
+	if err != nil {
+		return false, err
+	}
+	user := "git"
+	if u, perr := url.Parse(g.Repository.URL); perr == nil && u.User.Username() != "" {
+		user = u.User.Username()
+	}
+	config := &ssh.ClientConfig{
+		User: user,
+		Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)},
+		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
+			for _, k := range trusted {
+				if bytes.Equal(k.Marshal(), key.Marshal()) {
+					return nil
+				}
+			}
+			return fmt.Errorf("the host key %s is none of the cluster's", ssh.FingerprintSHA256(key))
+		},
+		Timeout: probeTimeout,
+	}
+	conn, err := (&net.Dialer{Timeout: probeTimeout}).DialContext(ctx, "tcp", address)
+	if err != nil {
+		return false, fmt.Errorf("reaching the repository: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+	if err = conn.SetDeadline(time.Now().Add(probeTimeout)); err != nil {
+		return false, fmt.Errorf("bounding the connection to the repository: %w", err)
+	}
+	session, _, _, err := ssh.NewClientConn(conn, address, config)
+	if err != nil {
+		if strings.Contains(err.Error(), "unable to authenticate") {
+			return false, nil
+		}
+		return false, fmt.Errorf("signing in to the repository: %w", err)
+	}
+	_ = session.Close()
+	return true, nil
+}
+
+// hostKeysFor are the keys of known_hosts lines that name address.
+func hostKeysFor(knownHosts, address string) ([]ssh.PublicKey, error) {
+	host := knownhosts.Normalize(address)
+	var keys []ssh.PublicKey
+	rest := []byte(knownHosts)
+	for len(bytes.TrimSpace(rest)) > 0 {
+		marker, hosts, key, _, next, err := ssh.ParseKnownHosts(rest)
+		if err != nil {
+			return nil, fmt.Errorf("the host keys are not known_hosts lines: %w", err)
+		}
+		if marker != "revoked" && knownHostsLineMatches(hosts, host) {
+			keys = append(keys, key)
+		}
+		rest = next
+	}
+	return keys, nil
 }
 
 // newDeployKey makes an Ed25519 key pair: the private half in OpenSSH's format, as Flux and Argo

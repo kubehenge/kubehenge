@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -11,6 +12,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
@@ -27,6 +30,103 @@ type gitOpsView struct {
 	DeployKey            string   `json:"deployKey,omitempty"`
 	DeployKeyFingerprint string   `json:"deployKeyFingerprint,omitempty"`
 	HostKeys             []string `json:"hostKeys,omitempty"`
+}
+
+const deployKeyUnknown = "unknown"
+
+// deployKeyView is a cluster's deploy key and whether the repository's host takes it yet: accepted,
+// waiting while the forge does not hold the public half, or unknown, with why in problem, when the
+// host could not be asked.
+type deployKeyView struct {
+	DeployKey            string `json:"deployKey"`
+	DeployKeyFingerprint string `json:"deployKeyFingerprint"`
+	State                string `json:"state"`
+	Problem              string `json:"problem,omitempty"`
+}
+
+// deployKeyOf is the cluster's GitOps where it reads its repository with a deploy key.
+func deployKeyOf(w http.ResponseWriter, c *clusterv1.Cluster) *provisioner.GitOps {
+	for _, v := range c.Spec.Topology.Variables {
+		if v.Name != gitopsVariable {
+			continue
+		}
+		g := &provisioner.GitOps{}
+		if err := json.Unmarshal(v.Value.Raw, g); err == nil && g.UsesDeployKey() {
+			return g
+		}
+	}
+	writeError(w, http.StatusConflict, "GitOps is off or does not read its repository with a deploy key")
+	return nil
+}
+
+// deployKey shows the cluster's deploy key and asks the repository's host whether it takes it.
+func (s *Server) deployKey(w http.ResponseWriter, r *http.Request, u user) {
+	c, _, ok := s.cluster(w, r, u, privSee)
+	if !ok {
+		return
+	}
+	if g := deployKeyOf(w, c); g != nil {
+		s.showDeployKey(w, r, u, c, g)
+	}
+}
+
+// rotateDeployKey replaces the cluster's deploy key. Like the admin kubeconfig, a key reaches as
+// far into the cluster as its repository does, so it needs Sys.Modify on the pool.
+func (s *Server) rotateDeployKey(w http.ResponseWriter, r *http.Request, u user) {
+	c, _, ok := s.cluster(w, r, u, privSee, privKubeconfig)
+	if !ok {
+		return
+	}
+	if !c.DeletionTimestamp.IsZero() {
+		writeError(w, http.StatusConflict, provisioner.ClusterBeingDeleted)
+		return
+	}
+	g := deployKeyOf(w, c)
+	if g == nil {
+		return
+	}
+	if err := provisioner.RotateDeployKey(r.Context(), u.kube, c.Namespace, c.Name); err != nil {
+		if errors.Is(err, provisioner.ErrNoDeployKey) {
+			writeError(w, http.StatusConflict, "the cluster has no deploy key yet. The controller makes it once GitOps is applied")
+			return
+		}
+		s.kubeError(w, r, err)
+		return
+	}
+	s.Log.InfoContext(r.Context(), "rotated deploy key", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name)
+	s.stampCredentialsStored(r, u, c)
+	s.showDeployKey(w, r, u, c, g)
+}
+
+func (s *Server) showDeployKey(w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster, g *provisioner.GitOps) {
+	secret := &corev1.Secret{}
+	if err := u.kube.Get(r.Context(), client.ObjectKey{Namespace: c.Namespace, Name: provisioner.GitOpsSecretName(c.Name)}, secret); err != nil {
+		if apierrors.IsNotFound(err) {
+			writeError(w, http.StatusConflict, "the cluster has no deploy key yet. The controller makes it once GitOps is applied")
+			return
+		}
+		s.kubeError(w, r, err)
+		return
+	}
+	public := strings.TrimSpace(string(secret.Data["identity.pub"]))
+	signer, err := ssh.ParsePrivateKey(secret.Data["identity"])
+	if err != nil {
+		writeError(w, http.StatusConflict, "the cluster's deploy key is not readable. Rotate it")
+		return
+	}
+	v := deployKeyView{DeployKey: public, DeployKeyFingerprint: ssh.FingerprintSHA256(signer.PublicKey()), State: "waiting"}
+	probe := s.ProbeDeployKey
+	if probe == nil {
+		probe = provisioner.DeployKeyAccepted
+	}
+	accepted, err := probe(r.Context(), g, secret.Data["identity"])
+	switch {
+	case err != nil:
+		v.State, v.Problem = deployKeyUnknown, err.Error()
+	case accepted:
+		v.State = "accepted"
+	}
+	writeJSON(w, http.StatusOK, v)
 }
 
 func gitOpsOn(raw json.RawMessage) bool {

@@ -540,6 +540,8 @@ Give the repository's URL, branch or ref and directory, and how it is read:
 
 Over SSH, give the server's host keys as `known_hosts` lines, from the forge's published keys or `ssh-keygen -F <host>`. Kubehenge never reads them from the network. It shows their fingerprints beside the deploy key.
 
+To replace the deploy key, use **New key** under **Options**, or `kubehenge cluster gitops rotate-key NAME`. The command prints the new public key to add at the forge, then waits until the repository's host takes it, or stops at once with `--no-wait`. With kubectl, delete the Secret `<name>-gitops` and the controller makes a new key, which `kubectl get secret <name>-gitops -o jsonpath='{.data.identity\.pub}' | base64 -d` shows. Add the new key at the forge, then remove the old one.
+
 ##### Argo CD and Flux interfaces
 
 Argo CD signs in through the cluster's first identity provider, its local admin disabled. The provider's groups listed as admins administer it. Nobody else has any rights in it. With a host name it is served through the ingress controller. Without one, reach it with `kubectl -n argocd port-forward svc/argocd-server 8080:80`.
@@ -1208,7 +1210,8 @@ The sections below cover the add-ons and sign-in.
 ### GitOps settings
 
 - **GitOps:** switch it on or off. Choose the engine, the repository, its certificate authority, how it is read and how the web interface signs in.
-  - The dialog shows the deploy key, with a button to copy it, and the fingerprints of the server's host keys. It also stores a token or client secret.
+  - The dialog shows the deploy key, with a button to copy it and whether the repository takes it, and the fingerprints of the server's host keys. It also stores a token or client secret.
+  - **New key** replaces the deploy key, which needs `Sys.Modify` on the cluster's pool. The dialog shows the new key waiting for the forge until the repository's host lets it sign in, which it asks with the cluster's host keys. The cluster cannot read the repository until the forge holds the new key.
   - Switching it off, or to the other engine, removes the engine and leaves what it deployed running. The engine chosen starts syncing once the other has gone.
   - Pointing it at a repository needs `Sys.Modify` on the cluster's pool. Switching it off does not.
 

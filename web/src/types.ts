@@ -741,6 +741,14 @@ export interface GitOpsKeys {
   hostKeys?: string[];
 }
 
+/** A cluster's deploy key and whether the repository's host takes it: accepted, waiting or unknown. */
+export interface DeployKeyState {
+  deployKey: string;
+  deployKeyFingerprint: string;
+  state: "accepted" | "waiting" | "unknown";
+  problem?: string;
+}
+
 /** A cluster another lists to link with in a Cluster Mesh. refused says why the two are not linked. */
 export interface MeshPeer {
   name: string;
