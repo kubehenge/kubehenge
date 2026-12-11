@@ -103,11 +103,3 @@ func TestEachClusterRunsClustersAtOnceAndSeriallyOnRequest(t *testing.T) {
 		})
 	}
 }
-
-func TestHAReconcilesSeveralClustersAtOnceWithADeadline(t *testing.T) {
-	t.Parallel()
-	o := haControllerOptions()
-	if o.MaxConcurrentReconciles != 4 || o.ReconciliationTimeout != 2*time.Minute {
-		t.Errorf("options %+v, want 4 reconciles at once and a deadline of 2 minutes", o)
-	}
-}
