@@ -134,7 +134,7 @@ The cluster's **Health** view is the first place to look. When it says Kubehenge
 
 ![A degraded cluster's Health view: a crash-looping pod, the alert it fires, and each node's load](images/health.webp)
 
-`kubehenge cluster health NAME` prints the same from the CLI: the verdict, everything that needs attention, the cluster's failed runs and its warning events. **Report a problem** on the Health view bundles it for a cluster that is degraded or stuck.
+`kubehenge cluster health NAME` prints the same from the CLI: the verdict the Health page gives, everything that needs attention, the cluster's failed runs and its warning events. It exits 0 for a healthy cluster, 2 for any other and 1 when the command fails. **Report a problem** on the Health view bundles it for a cluster that is degraded or stuck.
 
 With the cluster's admin kubeconfig ([clusters.md](clusters.md#download-a-kubeconfig)), look at the cloud controller manager and the CSI plugin's controller. They run in `kube-system`, on the control-plane nodes.
 

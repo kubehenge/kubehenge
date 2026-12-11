@@ -22,6 +22,7 @@ type healthAnswer struct {
 
 type healthItem struct {
 	Severity string `json:"severity"`
+	Section  string `json:"section"`
 	What     string `json:"what"`
 	Message  string `json:"message"`
 	Command  string `json:"command"`
@@ -51,6 +52,14 @@ type failedRun struct {
 
 const runFailed = "failed"
 
+// ExitError is the status a command ends the process with, when it is not a failure of its own.
+type ExitError int
+
+func (ExitError) Error() string { return "" }
+
+// errUnwell is the status of `cluster health` for a cluster that is not healthy.
+const errUnwell ExitError = 2
+
 // healthCommand prints what the interface's Health view says of a cluster, with its failed runs.
 func (o *clusterOptions) healthCommand() *cobra.Command {
 	cmd := &cobra.Command{
@@ -58,7 +67,10 @@ func (o *clusterOptions) healthCommand() *cobra.Command {
 		Short: "Show why a cluster is unwell: what needs attention, its failed runs and its warnings",
 		Long: `Show what the interface's Health page shows for a cluster: its verdict and everything that needs
 attention with the message and the command that fixes it, the errors of its failed or stalled runs,
-and the warning events of the last hour. --output prints the health answer whole.`,
+and the warning events of the last hour. --output prints the health answer whole.
+
+The verdict is the one the Health page gives. The exit status is 0 for a healthy cluster, 2 for any
+other and 1 when the command fails.`,
 		Args: argsSay(cobra.ExactArgs(1), clusterNameArg),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return o.health(cmd.Context(), cmd.OutOrStdout(), args[0])
@@ -78,18 +90,30 @@ func (o *clusterOptions) health(ctx context.Context, out io.Writer, name string)
 	if err != nil {
 		return err
 	}
-	if o.output != "" {
-		return o.writeBody(out, body)
-	}
 	var h healthAnswer
 	if err = json.Unmarshal(body, &h); err != nil {
 		return fmt.Errorf("reading the health: %w", err)
 	}
-	runs, err := o.failedRuns(ctx, path)
+	raw, err := o.call(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return err
 	}
-	printHealth(out, name, &h, runs)
+	var c clusterState
+	if err = json.Unmarshal(raw, &c); err != nil {
+		return fmt.Errorf("reading the cluster: %w", err)
+	}
+	st := standingOf(&c, &h, time.Now())
+	if o.output != "" {
+		if err = o.writeBody(out, body); err != nil {
+			return err
+		}
+	} else {
+		runs, runsErr := o.failedRuns(ctx, path)
+		printHealth(out, name, st, &h, runs, runsErr)
+	}
+	if st.Group != groupHealthy {
+		return errUnwell
+	}
 	return nil
 }
 
@@ -112,8 +136,8 @@ func (o *clusterOptions) failedRuns(ctx context.Context, path string) ([]failedR
 	return runs, nil
 }
 
-func printHealth(out io.Writer, name string, h *healthAnswer, runs []failedRun) {
-	_, _ = fmt.Fprintf(out, "Health of %s: %s\n", name, h.Verdict)
+func printHealth(out io.Writer, name string, st standing, h *healthAnswer, runs []failedRun, runsErr error) {
+	_, _ = fmt.Fprintf(out, "Health of %s: %s\n", name, st.Verdict)
 	if h.Workload != "" {
 		_, _ = fmt.Fprintln(out, h.Workload)
 	}
@@ -128,6 +152,9 @@ func printHealth(out io.Writer, name string, h *healthAnswer, runs []failedRun) 
 		if a.Command != "" {
 			_, _ = fmt.Fprintf(out, "    run: %s\n", a.Command)
 		}
+	}
+	if runsErr != nil {
+		_, _ = fmt.Fprintf(out, "\nThe runs could not be read: %v\n", runsErr)
 	}
 	if len(runs) > 0 {
 		_, _ = fmt.Fprintln(out, "\nFailed runs")

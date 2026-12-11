@@ -1,0 +1,290 @@
+{
+  "now": "2026-12-11T12:00:00Z",
+  "base": {
+    "created": "2026-12-11T09:00:00Z",
+    "deleting": false,
+    "phase": "Provisioned",
+    "available": true,
+    "conditions": [
+      {
+        "type": "Available",
+        "status": "True"
+      }
+    ],
+    "controlPlane": {
+      "desired": 1,
+      "ready": 1,
+      "available": 1,
+      "upToDate": 1
+    },
+    "workers": {
+      "desired": 1,
+      "ready": 1,
+      "available": 1,
+      "upToDate": 1
+    },
+    "version": "v1.36.1",
+    "distribution": "kubeadm"
+  },
+  "cases": [
+    {
+      "name": "well",
+      "cluster": {},
+      "health": [],
+      "expect": {
+        "group": "healthy",
+        "verdict": "Available"
+      }
+    },
+    {
+      "name": "phase failed",
+      "cluster": {
+        "phase": "Failed"
+      },
+      "health": [],
+      "expect": {
+        "group": "needs",
+        "verdict": "Failed"
+      }
+    },
+    {
+      "name": "talos upgrade failed",
+      "cluster": {
+        "talos": {
+          "failed": "node1 to v1.12 timed out"
+        }
+      },
+      "health": [],
+      "expect": {
+        "group": "needs",
+        "verdict": "Upgrade failed"
+      }
+    },
+    {
+      "name": "a machine failed",
+      "cluster": {
+        "machines": [
+          {
+            "name": "m0",
+            "phase": "Failed",
+            "ready": false
+          }
+        ]
+      },
+      "health": [],
+      "expect": {
+        "group": "needs",
+        "verdict": "Degraded"
+      }
+    },
+    {
+      "name": "controller error",
+      "cluster": {
+        "controllerError": "cannot reach Proxmox VE"
+      },
+      "health": [],
+      "expect": {
+        "group": "needs",
+        "verdict": "Error"
+      }
+    },
+    {
+      "name": "machines stalled",
+      "cluster": {
+        "stalled": "no address"
+      },
+      "health": [],
+      "expect": {
+        "group": "needs",
+        "verdict": "Stuck"
+      }
+    },
+    {
+      "name": "not available for long",
+      "cluster": {
+        "available": false
+      },
+      "health": [],
+      "expect": {
+        "group": "needs",
+        "verdict": "Not available"
+      }
+    },
+    {
+      "name": "not available yet, new",
+      "cluster": {
+        "available": false,
+        "created": "2026-12-11T11:50:00Z"
+      },
+      "health": [],
+      "expect": {
+        "group": "running",
+        "verdict": "Creating"
+      }
+    },
+    {
+      "name": "deleting",
+      "cluster": {
+        "deleting": true
+      },
+      "health": [],
+      "expect": {
+        "group": "running",
+        "verdict": "Deleting"
+      }
+    },
+    {
+      "name": "deletion stalled",
+      "cluster": {
+        "deleting": true,
+        "conditions": [
+          {
+            "type": "Available",
+            "status": "True"
+          },
+          {
+            "type": "DeletionStalled",
+            "status": "True"
+          }
+        ]
+      },
+      "health": [],
+      "expect": {
+        "group": "needs",
+        "verdict": "Deletion stalled"
+      }
+    },
+    {
+      "name": "upgrade held",
+      "cluster": {
+        "conditions": [
+          {
+            "type": "Available",
+            "status": "True"
+          },
+          {
+            "type": "UpgradeHeld",
+            "status": "True",
+            "reason": "Other"
+          }
+        ]
+      },
+      "health": [],
+      "expect": {
+        "group": "needs",
+        "verdict": "Upgrade held"
+      }
+    },
+    {
+      "name": "template building",
+      "cluster": {
+        "conditions": [
+          {
+            "type": "Available",
+            "status": "True"
+          },
+          {
+            "type": "TemplateMissing",
+            "status": "True",
+            "reason": "Building"
+          }
+        ]
+      },
+      "health": [],
+      "expect": {
+        "group": "running",
+        "verdict": "Building"
+      }
+    },
+    {
+      "name": "control plane rolling",
+      "cluster": {
+        "controlPlane": {
+          "desired": 3,
+          "ready": 3,
+          "available": 3,
+          "upToDate": 1
+        }
+      },
+      "health": [],
+      "expect": {
+        "group": "running",
+        "verdict": "Updating"
+      }
+    },
+    {
+      "name": "health attention error",
+      "cluster": {},
+      "health": [
+        {
+          "verdict": "degraded",
+          "attention": [
+            {
+              "severity": "error",
+              "section": "nodes",
+              "what": "Node down"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "group": "needs",
+        "verdict": "Degraded"
+      }
+    },
+    {
+      "name": "health attention progress",
+      "cluster": {},
+      "health": [
+        {
+          "verdict": "changing",
+          "attention": [
+            {
+              "severity": "progress",
+              "section": "nodes",
+              "what": "Rolling"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "group": "running",
+        "verdict": "Updating"
+      }
+    },
+    {
+      "name": "health unreachable",
+      "cluster": {},
+      "health": [
+        {
+          "verdict": "unreachable",
+          "attention": []
+        }
+      ],
+      "expect": {
+        "group": "needs",
+        "verdict": "Unreachable"
+      }
+    },
+    {
+      "name": "only a workload's pods unwell",
+      "cluster": {},
+      "health": [
+        {
+          "verdict": "healthy",
+          "attention": [
+            {
+              "severity": "error",
+              "section": "pods",
+              "what": "Pod crashing"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "group": "healthy",
+        "verdict": "Available"
+      }
+    }
+  ]
+}

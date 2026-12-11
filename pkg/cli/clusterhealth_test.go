@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -8,15 +9,29 @@ import (
 	"testing"
 )
 
+const wellCluster = `{"created":"2026-01-01T00:00:00Z","phase":"Provisioned","available":true,"conditions":[],"controlPlane":{"desired":1,"ready":1,"available":1,"upToDate":1},"workers":{"desired":0,"ready":0,"available":0,"upToDate":0}}`
+
 func healthServer(t *testing.T, health, runs string) string {
+	t.Helper()
+	return clusterHealthServer(t, wellCluster, health, runs)
+}
+
+// clusterHealthServer answers with runs as a failed read when it is empty.
+func clusterHealthServer(t *testing.T, cluster, health, runs string) string {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/clusters":
 			_, _ = io.WriteString(w, `[{"namespace":"clusters","name":"web"}]`)
+		case "GET /api/clusters/clusters/web":
+			_, _ = io.WriteString(w, cluster)
 		case "GET /api/clusters/clusters/web/health":
 			_, _ = io.WriteString(w, health)
 		case "GET /api/runs":
+			if runs == "" {
+				http.Error(w, "no runs", http.StatusInternalServerError)
+				return
+			}
 			_, _ = io.WriteString(w, runs)
 		default:
 			http.NotFound(w, r)
@@ -35,11 +50,11 @@ func TestClusterHealthSaysWhyAClusterIsUnwell(t *testing.T) {
 		{"namespace":"clusters","cluster":"other","what":"Scale","state":"failed","error":"another cluster's"},
 		{"namespace":"clusters","cluster":"web","what":"Backup","state":"succeeded"}]`)
 	out, err := runCluster(t, url, parityToken, "health", "web")
-	if err != nil {
-		t.Fatal(err)
+	if !errors.Is(err, errUnwell) {
+		t.Fatalf("err = %v, want exit status 2", err)
 	}
 	wants := []string{
-		"Health of web: degraded", "Its API does not answer.", "error  Add-on ingress failed", "timed out waiting",
+		"Health of web: Degraded", "Its API does not answer.", "error  Add-on ingress failed", "timed out waiting",
 		"run: kubehenge cluster addon apply web", "Upgrade to v1.37.2 (failed)", "control plane did not roll",
 		"MachinesStalled Machine/web-cp-0: no address",
 	}
@@ -59,7 +74,7 @@ func TestClusterHealthOfAHealthyClusterIsShort(t *testing.T) {
 	t.Parallel()
 	url := healthServer(t, `{"verdict":"healthy","attention":[],"events":{"items":[]}}`, "[]")
 	out, err := runCluster(t, url, parityToken, "health", "web")
-	if err != nil || strings.TrimSpace(out) != "Health of web: healthy" {
+	if err != nil || strings.TrimSpace(out) != "Health of web: Available" {
 		t.Errorf("output %q, %v", out, err)
 	}
 	if _, err = runCluster(t, url, parityToken, "health", "nope"); err == nil {
@@ -68,5 +83,28 @@ func TestClusterHealthOfAHealthyClusterIsShort(t *testing.T) {
 	out, err = runCluster(t, url, parityToken, "health", "web", "-o", "json")
 	if err != nil || !strings.Contains(out, "\"verdict\": \"healthy\"") {
 		t.Errorf("json output %q, %v", out, err)
+	}
+}
+
+func TestClusterHealthOfAFailedClusterWithNoAttentionIsUnwell(t *testing.T) {
+	t.Parallel()
+	failed := strings.Replace(wellCluster, `"Provisioned"`, `"Failed"`, 1)
+	url := clusterHealthServer(t, failed, `{"verdict":"healthy","attention":[],"events":{"items":[]}}`, "[]")
+	out, err := runCluster(t, url, parityToken, "health", "web")
+	if !errors.Is(err, errUnwell) || !strings.HasPrefix(out, "Health of web: Failed\n") {
+		t.Errorf("output %q, %v", out, err)
+	}
+	out, err = runCluster(t, url, parityToken, "health", "web", "-o", "json")
+	if !errors.Is(err, errUnwell) || !strings.Contains(out, "\"verdict\": \"healthy\"") {
+		t.Errorf("json output %q, %v", out, err)
+	}
+}
+
+func TestClusterHealthSaysWhenTheRunsCannotBeRead(t *testing.T) {
+	t.Parallel()
+	url := clusterHealthServer(t, wellCluster, `{"verdict":"healthy","attention":[],"events":{"items":[]}}`, "")
+	out, err := runCluster(t, url, parityToken, "health", "web")
+	if err != nil || !strings.Contains(out, "Health of web: Available") || !strings.Contains(out, "The runs could not be read") {
+		t.Errorf("output %q, %v", out, err)
 	}
 }

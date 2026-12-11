@@ -1,6 +1,6 @@
 ### Added
 
-- **CLI:** `kubehenge cluster health NAME` prints a cluster's verdict, what needs attention, its failed runs and its warning events.
+- **CLI:** `kubehenge cluster health NAME` prints a cluster's standing as the Health page ranks it, what needs attention and its failed runs. It exits 2 unless the cluster is healthy.
 - **Support bundle:** it holds the upgrade journal and status, the Kubehenge and Proxmox VE versions, and every Cluster API provider's log.
 - **Interface:** Report a problem is also offered on the Health view of a degraded or stuck cluster.
 
