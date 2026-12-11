@@ -321,3 +321,17 @@ func TestStaticPrefillAndAddressInUse(t *testing.T) {
 		t.Fatalf("a silent remembered address was not offered: %q", got)
 	}
 }
+
+// A new appliance beside a running management cluster says so at the end, and never advises removing it.
+func TestPlainSaysAManagementClusterRunsHere(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, opts{dhcp: true})
+	h.exec.on("pvesh get /cluster/resources", `[{"type":"qemu","vmid":200,"node":"pve1","name":"kubehenge-backups"}]`)
+	out, err := plainOn(t, h, Config{PVEEntry: "no"})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "a Kubehenge management cluster already runs here. Do not remove it.") {
+		t.Fatalf("the end does not say it:\n%s", out)
+	}
+}

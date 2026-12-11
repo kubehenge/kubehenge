@@ -307,16 +307,21 @@ func printBackupPlaces(t *tabwriter.Writer, v *appliance.EtcdBackupStatus) {
 	}
 }
 
+const exportDueWarning = "No export of the appliance's state since its settings changed. A new appliance cannot take over without one: kubehenge appliance export"
+
 func printBackups(cmd *cobra.Command, v *appliance.EtcdBackupStatus) error {
 	t := table(cmd)
 	printBackupPlaces(t, v)
 	if v.Where != nil && v.Where.SameHost {
 		row(t, "Warning", appliance.SameHostWarning)
 	}
-	if v.Settings == nil {
-		if v.Volume != nil {
-			return flush(t)
+	if v.Settings == nil && v.Volume != nil {
+		if v.ExportDue {
+			row(t, "Warning", exportDueWarning)
 		}
+		return flush(t)
+	}
+	if v.Settings == nil {
 		row(t, "Backups", "Off")
 		if v.Warning.Shown() {
 			row(t, "Warning", "The management cluster's etcd is not backed up. Every cluster's CAs, kubeconfigs and backup keys live only there.")
@@ -327,7 +332,7 @@ func printBackups(cmd *cobra.Command, v *appliance.EtcdBackupStatus) error {
 		return flush(t)
 	}
 	if v.ExportDue {
-		row(t, "Warning", "No export of the appliance's state since the backup settings or the recovery key changed. Stored Secrets open only with this appliance's key: kubehenge appliance export")
+		row(t, "Warning", exportDueWarning)
 	}
 	row(t, "Target", v.Settings.Target)
 	if len(v.Settings.SpecRecipients) > 0 {

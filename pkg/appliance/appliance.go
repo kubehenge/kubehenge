@@ -517,6 +517,9 @@ func (a *Appliance) removalEnv(ctx context.Context, j *Job, passphrase string, t
 		if held, lerr := a.read(ctx, env, "state", "list"); lerr == nil && len(bytes.TrimSpace(held)) == 0 {
 			return nil, errAlreadyDestroyed
 		}
+		if fault := a.stateFileFault(); fault != nil {
+			return nil, fault
+		}
 		return nil, ErrPassphrase
 	}
 	if err := a.checkLease(ctx, env); err != nil {
@@ -567,14 +570,40 @@ func (a *Appliance) stateOutput(ctx context.Context, key, name string) (string, 
 	if running {
 		return "", ErrBusy
 	}
-	if _, err := os.Stat(filepath.Join(a.workdir(), "terraform.tfstate")); err != nil {
-		return "", errors.New("there is no management cluster state yet")
+	if _, err := os.Stat(a.statePath()); err != nil {
+		return "", fmt.Errorf("there is no management cluster state yet: %s is missing", a.statePath())
+	}
+	if err := a.stateFileFault(); err != nil {
+		return "", err
 	}
 	out, err := a.output(ctx, a.stateEnv(key), name)
 	if err != nil {
 		return "", ErrPassphrase
 	}
 	return out, nil
+}
+
+func (a *Appliance) statePath() string { return filepath.Join(a.workdir(), "terraform.tfstate") }
+
+// stateFileFault says that the state file is empty or does not parse, which no passphrase mends,
+// and names the copy OpenTofu keeps beside it when that one parses. A state that parses and does
+// not open is a wrong passphrase, which the caller says. It is nil for a file it cannot read, as
+// OpenTofu then says why.
+func (a *Appliance) stateFileFault() error {
+	file := a.statePath()
+	raw, err := os.ReadFile(file) //nolint:gosec // the appliance's own state file
+	if err != nil || json.Valid(raw) {
+		return nil //nolint:nilerr // an unreadable file is OpenTofu's to report
+	}
+	what := "does not parse"
+	if len(bytes.TrimSpace(raw)) == 0 {
+		what = "is empty"
+	}
+	msg := fmt.Sprintf("the state file %s %s, as after a full disk or a damaged copy, so the passphrase is not the problem", file, what)
+	if backup, berr := os.ReadFile(file + ".backup"); berr == nil && json.Valid(backup) { //nolint:gosec // OpenTofu's copy beside the state file
+		msg += fmt.Sprintf(". The copy OpenTofu keeps parses. Put it back with: cp %s.backup %s", file, file)
+	}
+	return errors.New(msg)
 }
 
 func (a *Appliance) workdir() string { return filepath.Join(a.Dir, "management") }

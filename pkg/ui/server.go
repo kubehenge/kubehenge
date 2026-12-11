@@ -94,6 +94,7 @@ type Firewalls interface {
 // Guests are the VMs a signed-in user sees in Proxmox VE, and how they run.
 type Guests interface {
 	PoolMembers(ctx context.Context, t *pve.Ticket, pool string) ([]pve.Member, error)
+	ManagementRuns(ctx context.Context, t *pve.Ticket) (bool, error)
 	VMLoad(ctx context.Context, t *pve.Ticket, node string, vmid int) ([]pve.LoadPoint, error)
 	Templates(ctx context.Context, t *pve.Ticket, pool string) ([]pve.Member, error)
 	BackupCovers(ctx context.Context, t *pve.Ticket, vmid int) (bool, error)

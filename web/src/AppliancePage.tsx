@@ -9,7 +9,7 @@ import { ReadError, pollIdle, usePoll } from "./ui";
 // ApplianceExport is the appliance's own backup: its state, saved in one file.
 function ApplianceExport(): JSX.Element | null {
   const read = usePoll(api.managementBackups, pollIdle);
-  if (read.data?.settings === undefined) {
+  if (read.data?.settings === undefined && read.data?.volume === undefined) {
     return read.error === undefined ? null : <ReadError read={read} />;
   }
   return <ExportBox backups={read.data} />;

@@ -95,6 +95,18 @@ func TestSetupRefusesWhatProxmoxVEWouldFailAndStartsNothing(t *testing.T) {
 	}
 }
 
+// A management cluster that runs here is never advised away.
+func TestSetupSaysAManagementClusterRunsInsteadOfAdvisingItsRemoval(t *testing.T) {
+	t.Parallel()
+	h, b := preflightHarness(t)
+	h.accounts.names = pve.Names{Pools: map[string]bool{"kubehenge-management": true}, Roles: map[string]bool{"kubehenge-audit": true}}
+	h.accounts.managementRuns = true
+	joined := strings.Join(checkFindings(t, b).Errors, "\n")
+	if !strings.Contains(joined, "A Kubehenge management cluster already runs here. Do not remove it") || strings.Contains(joined, "Remove it under") {
+		t.Errorf("the check says:\n%s", joined)
+	}
+}
+
 func TestSetupWarningsDoNotStopTheRun(t *testing.T) {
 	t.Parallel()
 	h, b := preflightHarness(t)

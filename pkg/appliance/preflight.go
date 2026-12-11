@@ -39,6 +39,9 @@ type Inventory struct {
 	Networks map[string]pve.Network
 	// Pools, Roles, Users and Groups are the IDs that exist.
 	Pools, Roles, Users, Groups map[string]bool
+	// ManagementRuns is set when the management pool holds VMs or the backup VM exists: a
+	// management cluster runs here already.
+	ManagementRuns bool
 	// NodeAddresses are the Proxmox VE nodes' own addresses, by node.
 	NodeAddresses map[string][]netip.Addr
 	// Answering are the addresses a host answers on by ping or TCP.
@@ -523,7 +526,15 @@ func (s *Settings) checkWorkloadVMIDs(inv *Inventory, f *Findings) {
 	}
 }
 
+// ManagementRunsMessage is what a setup says where a management cluster runs already. Its pools,
+// roles and users are in use, so nothing here may be removed.
+const ManagementRunsMessage = "A Kubehenge management cluster already runs here. Do not remove it or anything it uses. Restore it with Restore export in the setup, or with: kubehenge appliance import <file>"
+
 func (s *Settings) checkNamesFree(inv *Inventory, f *Findings) {
+	if inv.ManagementRuns {
+		f.Errors = append(f.Errors, ManagementRunsMessage)
+		return
+	}
 	made := s.moduleNames()
 	for _, c := range [...]struct {
 		kind, where string
