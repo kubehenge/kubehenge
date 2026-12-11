@@ -42,6 +42,10 @@ var alwaysNoProxy = []string{"localhost", "127.0.0.1", ".svc", ".cluster.local"}
 // noProxyEntry is a host name, domain suffix, address or network, optionally with a port.
 var noProxyEntry = regexp.MustCompile(`^[A-Za-z0-9*._:/\[\]-]+$`)
 
+// proxyHost is the host the node templates carry (management-cluster/proxy.tf): a name that starts
+// and ends with a letter or digit, or an IPv6 address.
+var proxyHost = regexp.MustCompile(`^([A-Za-z0-9]([-A-Za-z0-9.]*[A-Za-z0-9])?|[0-9A-Fa-f:]+)$`)
+
 // Proxy is the HTTP(S) proxy every download from the management side goes through, for a site
 // without direct internet access.
 type Proxy struct {
@@ -153,6 +157,8 @@ func checkProxySetting(p *Proxy, pr *problems) {
 	switch {
 	case err != nil || (u.Scheme != schemeHTTP && u.Scheme != schemeHTTPS) || u.Hostname() == "":
 		pr.addf("Proxy address: an http:// or https:// URL with a host, such as http://proxy.example.com:3128")
+	case !proxyHost.MatchString(u.Hostname()):
+		pr.addf("Proxy address: a host of letters, digits, dots and hyphens, with no underscore or trailing dot")
 	case (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "":
 		pr.addf("Proxy address: no path, query or fragment")
 	case u.User != nil:
