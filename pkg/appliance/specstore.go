@@ -28,18 +28,18 @@ var (
 // StoreClusterSpec writes a cluster's exported spec into the target the management cluster's etcd
 // is backed up to. Only the appliance holds that target's access key, which is why it writes the
 // specs and the controller does not. It answers ErrNoEtcdBackups where there is no target.
-func (a *Appliance) StoreClusterSpec(ctx context.Context, namespace, name string, spec []byte) error {
+// build makes the spec with the sealer it is given. It runs under the lock a rotation holds, so a
+// rotation cannot change the key between the sealing and the write.
+func (a *Appliance) StoreClusterSpec(ctx context.Context, namespace, name string, build func(seal provisioner.SecretSealer) ([]byte, error)) error {
 	b, err := a.backupSetup()
 	if err != nil {
 		return err
 	}
 	a.specMu.Lock()
 	defer a.specMu.Unlock()
-	if _, pending := a.retiringSpecIdentity(); pending {
-		// A spec sealed before the key changed must not land after the old key is retired.
-		if spec, err = a.resealSpec(spec); err != nil {
-			return err
-		}
+	spec, err := build(a.SealSpecSecret)
+	if err != nil {
+		return fmt.Errorf("sealing the spec of %s/%s: %w", namespace, name, err)
 	}
 	if _, err := b.store.Put(ctx, provisioner.ClusterSpecKey(b.target.Prefix, namespace, name), bytes.NewReader(spec), map[string]string{"content-type": "application/yaml"}); err != nil {
 		return fmt.Errorf("storing the spec of %s/%s in target %s: %w", namespace, name, b.target.Name, err)

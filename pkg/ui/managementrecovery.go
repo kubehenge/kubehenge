@@ -305,12 +305,10 @@ func (s *Server) storeSpecsOnce(ctx context.Context, stored map[string]string) {
 		if stored[key] == sum {
 			continue
 		}
-		raw, err := provisioner.ClusterSpecYAML(c, objects, s.specSealer())
-		if err != nil {
-			s.Log.Warn("sealing a cluster's spec", "cluster", key, "error", err)
-			continue
+		build := func(seal provisioner.SecretSealer) ([]byte, error) {
+			return provisioner.ClusterSpecYAML(c, objects, seal)
 		}
-		if err := s.Appliance.StoreClusterSpec(ctx, c.Namespace, c.Name, raw); err != nil {
+		if err := s.Appliance.StoreClusterSpec(ctx, c.Namespace, c.Name, build); err != nil {
 			s.Log.Warn("storing a cluster's spec", "cluster", key, "error", err)
 			continue
 		}

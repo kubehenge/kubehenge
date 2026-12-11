@@ -46,6 +46,11 @@ func specOf(t *testing.T, name string, seal provisioner.SecretSealer) []byte {
 	return raw
 }
 
+func specBuilder(t *testing.T, name string) func(provisioner.SecretSealer) ([]byte, error) {
+	t.Helper()
+	return func(seal provisioner.SecretSealer) ([]byte, error) { return specOf(t, name, seal), nil }
+}
+
 func specKeyOf(t *testing.T, a *Appliance) *age.X25519Identity {
 	t.Helper()
 	id, err := a.specIdentity()
@@ -86,7 +91,7 @@ func requireOpensOnlyWith(t *testing.T, store *memoryStore, want age.Identity, o
 func storeSpecs(t *testing.T, a *Appliance, names ...string) {
 	t.Helper()
 	for _, n := range names {
-		if err := a.StoreClusterSpec(context.Background(), "default", n, specOf(t, n, a.SealSpecSecret)); err != nil {
+		if err := a.StoreClusterSpec(context.Background(), "default", n, specBuilder(t, n)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -151,26 +156,19 @@ func TestSpecKeyRotationStoppedHalfwayIsFinishedByTheNextRun(t *testing.T) {
 	requireOpensOnlyWith(t, store, fresh, old)
 }
 
-func TestSpecSealedWithTheOldKeyMidRotationIsStoredSealedToTheNewOne(t *testing.T) {
+func TestSpecBuiltBeforeARotationFinishedIsStoredSealedToTheNewKey(t *testing.T) {
 	t.Parallel()
 	a, store, at := backedUp(t)
 	configure(t, a, *at)
 	storeSpecs(t, a, "one")
 	old := specKeyOf(t, a)
-	open := a.OpenStore
-	a.OpenStore = func(target *provisioner.BackupTarget, cred map[string][]byte) (provisioner.ObjectStore, error) {
-		s, err := open(target, cred)
-		return &stopsPuts{ObjectStore: s}, err
-	}
-	if err := a.RotateSpecKey(context.Background()); err == nil {
-		t.Fatal("a stopped rotation reported success")
-	}
-	a.OpenStore = open
-	seal := func(plain []byte) (string, error) { return a.sealToRecipients(old, plain) }
-	if err := a.StoreClusterSpec(context.Background(), "default", "late", specOf(t, "late", seal)); err != nil {
+	// The caller has read its objects and starts to store. A whole rotation runs before the store
+	// takes its lock, so the key the caller saw is gone.
+	build := specBuilder(t, "late")
+	if err := a.RotateSpecKey(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.RotateSpecKey(context.Background()); err != nil {
+	if err := a.StoreClusterSpec(context.Background(), "default", "late", build); err != nil {
 		t.Fatal(err)
 	}
 	requireOpensOnlyWith(t, store, specKeyOf(t, a), old)
