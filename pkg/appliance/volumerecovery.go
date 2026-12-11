@@ -72,7 +72,7 @@ func (a *Appliance) RecoverManagement(passphrase string, ticket *pve.Ticket, rea
 		if err := a.applyVMs(ctx, j, vms); err != nil {
 			return err
 		}
-		if err := a.restoreNewest(ctx, j, identity, passphrase, admin, nodes); err != nil {
+		if err := a.restoreNewest(ctx, j, vms, identity, passphrase, admin, nodes); err != nil {
 			return err
 		}
 		j.Add("Applying the management cluster whole")
@@ -89,7 +89,7 @@ func (a *Appliance) RecoverManagement(passphrase string, ticket *pve.Ticket, rea
 
 // restoreNewest restores the newest snapshot of the volume and the appliance's copy onto the nodes
 // the talosconfig admin reaches.
-func (a *Appliance) restoreNewest(ctx context.Context, j *Job, identity *age.X25519Identity, passphrase string, admin []byte, nodes []string) error {
+func (a *Appliance) restoreNewest(ctx context.Context, j *Job, vms *recreation, identity *age.X25519Identity, passphrase string, admin []byte, nodes []string) error {
 	read, err := a.newestBackup(ctx, j, identity, passphrase)
 	if err != nil {
 		return err
@@ -103,7 +103,7 @@ func (a *Appliance) restoreNewest(ctx context.Context, j *Job, identity *age.X25
 	if err = a.Talos.Restore(ctx, admin, nodes, open, j.Add); err != nil {
 		return fmt.Errorf("restoring etcd: %w", err)
 	}
-	return nil
+	return a.adoptRestoredLease(ctx, vms)
 }
 
 const (

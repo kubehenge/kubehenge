@@ -203,6 +203,9 @@ func (r *Runner) Run(ctx context.Context) (*Result, error) {
 			}
 		}
 	}
+	if r.S.Node.ManagementRuns(ctx) {
+		r.warnings = append(r.warnings, "a Kubehenge management cluster already runs here. Do not remove it. Restore it with Restore export in the appliance's setup, or with: kubehenge appliance import <file>")
+	}
 	public := r.public()
 	res := &Result{
 		CTID: r.S.Cfg.CTID, URL: "https://" + urlHost(public) + "/", Address: r.address, Name: r.S.Cfg.Name,

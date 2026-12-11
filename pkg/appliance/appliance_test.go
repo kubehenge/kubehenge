@@ -1342,3 +1342,28 @@ func TestEncryptionEscapesThePassphrase(t *testing.T) {
 		t.Fatal("encryption is not enforced")
 	}
 }
+
+// A state file cut short is no wrong passphrase. The error names the file, and the copy OpenTofu
+// keeps is offered when it parses.
+func TestATruncatedStateIsNamedNotBlamedOnThePassphrase(t *testing.T) {
+	t.Parallel()
+	a, _ := leased(t, 0)
+	if _, err := a.Credential(t.Context(), testPassphrase, "kubeconfig"); errors.Is(err, ErrPassphrase) {
+		t.Fatalf("a state that parses: %v", err)
+	}
+	state := a.statePath()
+	if err := os.WriteFile(state, []byte(`{"serial": 3, "enc`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := a.Credential(t.Context(), testPassphrase, "kubeconfig")
+	if err == nil || errors.Is(err, ErrPassphrase) || !strings.Contains(err.Error(), "terraform.tfstate does not parse") || strings.Contains(err.Error(), "cp ") {
+		t.Fatalf("a truncated state: %v", err)
+	}
+	if err = os.WriteFile(state+".backup", []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = a.Credential(t.Context(), testPassphrase, "kubeconfig")
+	if err == nil || !strings.Contains(err.Error(), "cp "+state+".backup "+state) {
+		t.Fatalf("a truncated state with a good copy: %v", err)
+	}
+}

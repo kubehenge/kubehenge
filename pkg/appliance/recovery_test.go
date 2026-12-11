@@ -18,6 +18,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
+
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
 const exportPassphrase = "an export passphrase of its own"
@@ -524,5 +526,76 @@ func TestRecreateMakesTheVMsBeforeTheRestoreAndAppliesWholeAfter(t *testing.T) {
 	all := appliesIn(traced.tofuLog)
 	if len(all) != 2 || strings.Contains(all[1], "-target") {
 		t.Fatalf("applies in all: %q, want the targeted one, then a whole one", all)
+	}
+}
+
+// An install with only the backup volume exports and imports like one with a target, and the new
+// appliance recovers from the volume.
+func TestVolumeOnlyInstallExportsAndImportsAndRecovers(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
+	a, vol, bucket := volumeAppliance(t, &now)
+	if _, err := a.TakeEtcdSnapshot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !a.EtcdBackups().ExportDue {
+		t.Fatal("the export is not due for an install with only the volume")
+	}
+	if err := a.setLocalGeneration(5); err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := a.ExportState(ctx, passphrase, exportPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(bundle, []byte(a.volumeBackupKeys().Recipient)) {
+		t.Fatal("the bundle is not encrypted")
+	}
+	if a.EtcdBackups().ExportDue {
+		t.Fatal("the export is still due after it was taken")
+	}
+	fresh, talos := freshAppliance(t, bucket)
+	fresh.OpenVolume = func(context.Context) (provisioner.ObjectStore, error) { return vol, nil }
+	fresh.Now = func() time.Time { return now }
+	if err = fresh.ImportState(ctx, bundle, exportPassphrase); err != nil {
+		t.Fatal(err)
+	}
+	if fresh.volumeBackupKeys() == nil || fresh.localGeneration() != 5 {
+		t.Fatalf("imported volume keys %v, generation %d", fresh.volumeBackupKeys(), fresh.localGeneration())
+	}
+	if err = fresh.RecoverManagement(passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitFor(t, fresh); j.State != StateSucceeded || !bytes.Equal(talos.restored, etcdDatabase()) {
+		t.Fatalf("recovery %s: %s", j.State, j.Error)
+	}
+}
+
+// The import writes the lease, so the apply the docs name next is not refused as stale.
+func TestImportWritesTheLeaseSoTheNextApplyIsNotRefused(t *testing.T) {
+	t.Parallel()
+	a, store, now := backedUp(t)
+	ctx := t.Context()
+	configure(t, a, *now)
+	if err := a.setLocalGeneration(3); err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := a.ExportState(ctx, passphrase, exportPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, _ := freshAppliance(t, store)
+	if err = os.Remove(fresh.leasePath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if fresh.localGeneration() != 0 {
+		t.Fatal("a new appliance starts with a generation")
+	}
+	if err = fresh.ImportState(ctx, bundle, exportPassphrase); err != nil {
+		t.Fatal(err)
+	}
+	if g := fresh.localGeneration(); g != 3 {
+		t.Fatalf("the imported generation is %d, so an apply against a cluster at 3 is refused as stale", g)
 	}
 }

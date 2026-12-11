@@ -696,6 +696,24 @@ func (a *Accounts) VMIDs(ctx context.Context, t *Ticket) ([]int, error) {
 	return ids, nil
 }
 
+// ManagementRuns tells whether a VM sits in the management pool or the backup VM exists, among those
+// the user may see.
+func (a *Accounts) ManagementRuns(ctx context.Context, t *Ticket) (bool, error) {
+	var res []struct {
+		Name string `json:"name"`
+		Pool string `json:"pool"`
+	}
+	if err := a.get(ctx, t, "/cluster/resources?type=vm", &res); err != nil {
+		return false, err
+	}
+	for _, r := range res {
+		if r.Pool == "kubehenge-management" || r.Name == "kubehenge-backups" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // Allowed are those of the nodes given that the rule keeps its resources to: its own, or for a
 // negative rule every other one.
 func (r *HARule) Allowed(nodes []string) []string {
