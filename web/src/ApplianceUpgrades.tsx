@@ -8,6 +8,7 @@ import {
   BreakableText,
   Dialog,
   Elapsed,
+  ErrorBox,
   Field,
   Status,
   browserZone,
@@ -174,6 +175,7 @@ function Release({
         <h3>
           Automatic upgrades <output className="saved">{saved ? "Saved" : ""}</output>
         </h3>
+        <ErrorBox message={data.settingsError} />
         <AutomaticUpgrades
           version={data.version}
           settings={data.settings}

@@ -74,6 +74,8 @@ export interface CreatedApiToken {
 export interface StoredCredential {
   purpose: string;
   set: boolean;
+  /** The stored version, which a replacement names so that it never undoes another's. */
+  resourceVersion?: string;
   /** The Proxmox VE user who last stored it, and when. */
   setBy?: string;
   setAt?: string;
@@ -1747,6 +1749,8 @@ export interface Upgrades {
   version: string;
   available: string[];
   error?: string;
+  /** Why the saved automatic upgrade settings could not be read, when they could not. */
+  settingsError?: string;
   /** When the releases were last looked for, whether that worked or not. */
   checked?: string;
   /** The parts of an upgrade in order. status.step is one of them. */

@@ -116,6 +116,22 @@ describe("appliance upgrades", () => {
     await expect(screen.findByRole("button", { name: "Upgrade to 0.2.0" })).resolves.toBeInTheDocument();
   });
 
+  it("shows that the saved automatic upgrade settings could not be read", async () => {
+    fakeServer({
+      "GET /api/appliance/upgrades": {
+        body: {
+          version: "0.1.0",
+          available: [],
+          settings: { policy: "off", hour: 3, timeZone: "UTC" },
+          settingsError: "the saved upgrade settings cannot be read, so automatic upgrades are off",
+          steps: [],
+        },
+      },
+    });
+    render(<ApplianceUpgrades />);
+    await expect(screen.findByText(/saved upgrade settings cannot be read/u)).resolves.toBeInTheDocument();
+  });
+
   it("names the steps of an upgrade under way, with the one it is in", async () => {
     fakeServer({
       "GET /api/appliance/upgrades": {

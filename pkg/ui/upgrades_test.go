@@ -80,6 +80,60 @@ func TestUpgradeStatusOfAnotherRelease(t *testing.T) {
 	}
 }
 
+// A save replaces the file, so a reader never sees half of it: an older name for the same file
+// keeps the content it had.
+func TestUpgradeSettingsAreWrittenByReplacingTheFile(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	up := withUpgrades(t, h)
+	const old = `{"policy":"patch","hour":4,"timeZone":"UTC"}`
+	if err := os.WriteFile(up.SettingsPath, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	other := up.SettingsPath + ".other"
+	if err := os.Link(up.SettingsPath, other); err != nil {
+		t.Skipf("no hard links here: %v", err)
+	}
+	a := h.browser()
+	a.signIn("admin@pve")
+	expect(t, a.do("PUT", "/api/appliance/upgrades/settings", `{"policy":"minor","hour":5,"timeZone":"UTC"}`), http.StatusOK)
+	if kept, err := os.ReadFile(other); err != nil || string(kept) != old { //nolint:gosec // a path the test made
+		t.Fatalf("the file was written in place: %q, %v", kept, err)
+	}
+	if st, err := up.settings(); err != nil || st.Policy != release.PolicyMinor || st.Hour != 5 {
+		t.Fatalf("settings = %+v, %v", st, err)
+	}
+	left, err := filepath.Glob(filepath.Join(filepath.Dir(up.SettingsPath), ".*"))
+	if err != nil || len(left) != 0 {
+		t.Fatalf("temporary files left: %v, %v", left, err)
+	}
+}
+
+func TestUnreadableUpgradeSettingsAreShownNotDefaulted(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	up := withUpgrades(t, h)
+	if err := os.WriteFile(up.SettingsPath, []byte(`{"policy":"pat`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := h.browser()
+	a.signIn("admin@pve")
+	rec := a.do("GET", "/api/appliance/upgrades", "")
+	expect(t, rec, http.StatusOK)
+	var v upgradesView
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(v.SettingsError, "cannot be read") || v.Settings.Policy != release.PolicyOff {
+		t.Fatalf("view = %s", rec.Body)
+	}
+	expect(t, a.do("PUT", "/api/appliance/upgrades/settings", `{"policy":"patch","hour":4}`), http.StatusOK)
+	rec = a.do("GET", "/api/appliance/upgrades", "")
+	if strings.Contains(rec.Body.String(), "settingsError") {
+		t.Fatalf("still an error after saving again: %s", rec.Body)
+	}
+}
+
 func TestApplianceUpgrades(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

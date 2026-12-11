@@ -517,7 +517,11 @@ export interface Api {
   askBootLog: (ns: string, name: string, machine: string) => Promise<BootLog>;
   ingressCA: (ns: string, name: string) => Promise<Blob>;
   storedCredential: (purpose: string, cluster?: ClusterRef) => Promise<StoredCredential>;
-  storeCredential: (purpose: string, values: Record<string, string>, cluster?: ClusterRef) => Promise<StoredCredential>;
+  storeCredential: (
+    purpose: string,
+    change: { values: Record<string, string>; resourceVersion?: string | undefined },
+    cluster?: ClusterRef,
+  ) => Promise<StoredCredential>;
   removeCredential: (purpose: string, cluster?: ClusterRef) => Promise<void>;
   apiTokens: () => Promise<ApiTokens>;
   createApiToken: (req: {
@@ -748,7 +752,7 @@ export const api: Api = {
     request("POST", `${clusterPath(ns, name)}/machines/${encodeURIComponent(machine)}/boot-log`),
   ingressCA: (ns, name) => download("GET", `${clusterPath(ns, name)}/certificates/ca`),
   storedCredential: (purpose, cluster) => request("GET", credentialPath(purpose, cluster)),
-  storeCredential: (purpose, values, cluster) => request("PUT", credentialPath(purpose, cluster), { values }),
+  storeCredential: (purpose, change, cluster) => request("PUT", credentialPath(purpose, cluster), change),
   removeCredential: (purpose, cluster) => act("DELETE", credentialPath(purpose, cluster)),
   apiTokens: () => request("GET", "/api/tokens"),
   createApiToken: (req) => request("POST", "/api/tokens", req),
