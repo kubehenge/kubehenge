@@ -145,7 +145,7 @@ func (d Dir) SweepTemp(dir string, now time.Time) error {
 		}
 		info, err := e.Info()
 		if err == nil && now.Sub(info.ModTime()) > staleTemp {
-			err = os.Remove(name)
+			err = os.Remove(name) //nolint:gosec // G122: only unlinks a stale temp file of the store's own folder
 		}
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil

@@ -345,6 +345,9 @@ func (a *Appliance) unattended() (*Unattended, error) {
 // keeps the run from going ahead once it has started fails it, so that its record says why. ready
 // is called as for Apply.
 func (a *Appliance) ApplyUnattended(ready func(ctx context.Context, kubeconfig []byte) error) error {
+	if a.removalUnfinished() {
+		return ErrRemovalUnfinished
+	}
 	u, err := a.unattended()
 	if err != nil {
 		return err

@@ -206,6 +206,10 @@ func run(dir string, args []string) int {
 	case "state":
 		// A test lists what the state holds in <dir>/../state-list.
 		if len(args) > 1 && args[1] == "list" {
+			// A destroyed state holds nothing, and opens only with the key.
+			if _, err := os.Stat(filepath.Join(dir, "..", "destroyed")); err == nil && !opens(dir) {
+				return 1
+			}
 			held, _ := os.ReadFile(filepath.Join(dir, "..", "state-list"))
 			fmt.Print(string(held))
 		}
@@ -226,6 +230,11 @@ func run(dir string, args []string) int {
 		}
 	case "output":
 		if !opens(dir) {
+			return 1
+		}
+		// A destroy that ended leaves a state without outputs, which a test marks with <dir>/../destroyed.
+		if _, err := os.Stat(filepath.Join(dir, "..", "destroyed")); err == nil {
+			fmt.Fprintf(os.Stderr, "Error: Output %q not found\n", args[len(args)-1])
 			return 1
 		}
 		if _, err := os.Stat(filepath.Join(dir, "..", "mid-apply")); err == nil {

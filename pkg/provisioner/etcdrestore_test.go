@@ -985,6 +985,38 @@ func TestRestorable(t *testing.T) {
 	}
 }
 
+// The scripts that change etcd's data and those that start it take one lock before anything else, so
+// that a start cannot run under a restore script a cut-off call left running.
+func TestRestoreScriptsShareALock(t *testing.T) {
+	t.Parallel()
+	for _, d := range []templates.Distribution{templates.Kubeadm, templates.RKE2, templates.K3s} {
+		s, err := restoreScriptsFor(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, body := range map[string]string{"restore": s.Restore, "reset": s.Reset, "start without waiting": s.StartNoWait, "restored": s.Restored} {
+			_, after, found := strings.Cut(body, "wait_for() {")
+			lock := strings.Index(after, "flock -w")
+			if !found || lock < 0 || !strings.Contains(after[:lock], restoreLockFile) {
+				t.Errorf("%s %s takes no lock", d, name)
+				continue
+			}
+			for _, first := range []string{"etcdutl", "server --cluster-reset", "systemctl start", "mv ", "test -e"} {
+				if i := strings.Index(after, first); i >= 0 && i < lock {
+					t.Errorf("%s %s runs %q before it takes the lock", d, name, first)
+				}
+			}
+		}
+		for _, body := range []string{s.Restore, s.Reset} {
+			if strings.Contains(body, "snapshot restore") || strings.Contains(body, "--cluster-reset") {
+				if !strings.Contains(body, "9>&-") {
+					t.Errorf("%s keeps the lock open in the process that restores", d)
+				}
+			}
+		}
+	}
+}
+
 // Every distribution's scripts are bash that parses, keep their input to themselves, and do what
 // their distribution restores with. Talos has none.
 func TestRestoreScripts(t *testing.T) {

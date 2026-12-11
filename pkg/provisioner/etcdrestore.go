@@ -855,7 +855,7 @@ func (run *restoreRun) recover(ctx context.Context, cause error) error {
 		errs = append(errs, run.dropReceivers(ctx), run.on(ctx, run.nodes[0], "removing the fetched snapshot", run.scripts.Clean))
 		return errors.Join(append(errs, run.unpause(ctx))...)
 	case RestoreRestoring:
-		_, err := run.r.Guests.Run(ctx, run.nodes[0].VMID, run.scripts.Restored, guestCheckTimeout)
+		_, err := run.r.Guests.Run(ctx, run.nodes[0].VMID, run.scripts.Restored, guestStepTimeout)
 		restored = err == nil
 	case RestoreStarting, RestoreReplacing:
 		restored = true

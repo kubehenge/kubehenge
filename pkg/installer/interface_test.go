@@ -973,6 +973,16 @@ func TestInstallAndReplacementReadEveryFormat(t *testing.T) {
 	if res, err := r.ReplaceCertificate(context.Background(), rout); err != nil || res.Fingerprint == "" {
 		t.Fatalf("replacement: %v\n%s", err, rout)
 	}
+	// Pushed under other names and renamed together, so that a cut-off leaves the pair whole.
+	replaced := strings.Join(rh.exec.calls, "\n")
+	for _, want := range []string{"/etc/kubehenge/tls.crt.new --perms 0644", "/etc/kubehenge/tls.key.new --perms 0600", "mv /etc/kubehenge/tls.key.new /etc/kubehenge/tls.key"} {
+		if !strings.Contains(replaced, want) {
+			t.Errorf("the replacement never ran %q:\n%s", want, replaced)
+		}
+	}
+	if strings.Contains(replaced, "/etc/kubehenge/tls.key --perms") {
+		t.Errorf("the replacement pushed the key over the live one:\n%s", replaced)
+	}
 	r.S.Cfg.CertPassphraseFile = ""
 	if _, err := r.ReplaceCertificate(context.Background(), rout); err == nil || !strings.Contains(err.Error(), "--cert-passphrase-file") {
 		t.Errorf("an encrypted file without the option: %v", err)

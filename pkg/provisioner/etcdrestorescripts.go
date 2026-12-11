@@ -15,6 +15,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -39,7 +40,20 @@ const (
 
 	// serviceUmask is the umask systemd gives RKE2's and k3s's services.
 	serviceUmask = "022"
+
+	// restoreLockFile is held by the scripts that change etcd's data and by those that start it,
+	// so that a start never runs under a restore script a cut-off call left running. It lies
+	// outside RestoreWorkDir, which a restore removes.
+	restoreLockFile = RestoreWorkDir + ".lock"
+	// restoreLockWait is how long a script waits for it: the longest a step on a node may take.
+	restoreLockWait = int(guestStepTimeout/time.Second) - 30
 )
+
+// restoreLock takes the lock for the rest of the script. Fd 9 is closed for long-running commands,
+// so that none outlives the script holding it.
+var restoreLock = fmt.Sprintf(`exec 9>%q
+flock -w %d 9 || { echo "another restore script still runs on this node" >&2; exit 1; }
+`, restoreLockFile, restoreLockWait)
 
 // The pieces of the restore scripts. Each runs as root under bash, after restoreCommon.
 const (
@@ -110,7 +124,7 @@ skip=(--skip-hash-check)
 ctr -n k8s.io container rm kubehenge-etcd-restore >/dev/null 2>&1 || true
 ctr -n k8s.io run --rm --mount "type=bind,src=$work,dst=$work,options=rbind:rw" "$image" kubehenge-etcd-restore \
   etcdutl snapshot restore "$work/snapshot.db" --name "$name" --initial-cluster "$name=$peer" \
-  --initial-advertise-peer-urls "$peer" --data-dir "$work/data" --bump-revision 1000000000 --mark-compacted "${skip[@]}"
+  --initial-advertise-peer-urls "$peer" --data-dir "$work/data" --bump-revision 1000000000 --mark-compacted "${skip[@]}" 9>&-
 old="$data.before-restore-$(date -u +%Y%m%dT%H%M%SZ)"
 mv "$data" "$old"
 mv "$work/data" "$data"
@@ -147,7 +161,7 @@ if [ ! -f "$work/config.yaml" ]; then
 fi
 trap 'cp -p "$work/config.yaml" "$config"' EXIT
 sed -i '/^server:/d' "$config"
-(umask ` + serviceUmask + ` && %[1]s server --cluster-reset --cluster-reset-restore-path="$work/snapshot.db" --etcd-s3=false)
+(umask ` + serviceUmask + ` && %[1]s server --cluster-reset --cluster-reset-restore-path="$work/snapshot.db" --etcd-s3=false 9>&-)
 touch "$work/restored"
 echo "restored etcd from the snapshot"
 `
@@ -159,7 +173,7 @@ if [ ! -f "$work/config.yaml" ]; then
 fi
 trap 'cp -p "$work/config.yaml" "$config"' EXIT
 sed -i '/^server:/d' "$config"
-(umask ` + serviceUmask + ` && %[1]s server --cluster-reset --etcd-s3=false)
+(umask ` + serviceUmask + ` && %[1]s server --cluster-reset --etcd-s3=false 9>&-)
 touch "$work/restored"
 echo "reset etcd to this server alone"
 `
@@ -238,15 +252,15 @@ func restoreScriptsFor(d templates.Distribution) (RestoreScripts, error) {
 	switch d {
 	case templates.Kubeadm:
 		stop, start, hold = kubeadmStop, kubeadmStart, kubeadmHold
-		restore = kubeadmEtcdSettings + kubeadmFromSnapshot + kubeadmRestoreDatabase
-		reset = kubeadmEtcdSettings + kubeadmOwnDatabase + kubeadmRestoreDatabase
+		restore = restoreLock + kubeadmEtcdSettings + kubeadmFromSnapshot + kubeadmRestoreDatabase
+		reset = restoreLock + kubeadmEtcdSettings + kubeadmOwnDatabase + kubeadmRestoreDatabase
 	case templates.RKE2:
 		stop, hold = rke2Stop, fmt.Sprintf(rancherHold, "rke2-server")
-		restore, reset = fmt.Sprintf(rancherRestore, "rke2"), fmt.Sprintf(rancherReset, "rke2")
+		restore, reset = restoreLock+fmt.Sprintf(rancherRestore, "rke2"), restoreLock+fmt.Sprintf(rancherReset, "rke2")
 		start = fmt.Sprintf(rancherStart, "rke2", "rke2-server", "kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml")
 	case templates.K3s:
 		stop, hold = k3sStop, fmt.Sprintf(rancherHold, "k3s")
-		restore, reset = fmt.Sprintf(rancherRestore, "k3s"), fmt.Sprintf(rancherReset, "k3s")
+		restore, reset = restoreLock+fmt.Sprintf(rancherRestore, "k3s"), restoreLock+fmt.Sprintf(rancherReset, "k3s")
 		start = fmt.Sprintf(rancherStart, "k3s", "k3s", "k3s kubectl")
 	case templates.Talos:
 	}
@@ -258,8 +272,8 @@ func restoreScriptsFor(d templates.Distribution) (RestoreScripts, error) {
 		Restore:     script(restore),
 		Reset:       script(reset),
 		Start:       script(start + startWait),
-		StartNoWait: script(start + startNoWait),
-		Restored:    script(markerCheck),
+		StartNoWait: script(restoreLock + start + startNoWait),
+		Restored:    script(restoreLock + markerCheck),
 		Clean:       script(cleanScript),
 		Hold:        script(hold),
 		Bumps:       d == templates.Kubeadm,

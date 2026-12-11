@@ -185,18 +185,21 @@ func (r *Runner) resolvedName(ctx context.Context, host, address string, out io.
 var dottedRE = regexp.MustCompile(`^[0-9.]+$`)
 
 // installCertificate puts the staged certificate into an installed appliance and points the
-// interface and Headlamp at the address users reach them by. Both read them when they start.
+// interface and Headlamp at the address users reach them by. Both read them when they start. The
+// files are pushed under other names and renamed together, so that a cut-off leaves the pair whole.
 func (r *Runner) installCertificate(ctx context.Context, cert *Certificate, public string) error {
 	host := urlHost(public)
-	if err := r.pushData(ctx, "tls.crt", cert.CertPEM, "/etc/kubehenge/tls.crt", "0644"); err != nil {
+	if err := r.pushData(ctx, "tls.crt", cert.CertPEM, "/etc/kubehenge/tls.crt.new", "0644"); err != nil {
 		return err
 	}
-	if err := r.pushData(ctx, "tls.key", cert.KeyPEM, "/etc/kubehenge/tls.key", "0600"); err != nil {
+	if err := r.pushData(ctx, "tls.key", cert.KeyPEM, "/etc/kubehenge/tls.key.new", "0600"); err != nil {
 		return err
 	}
 	script := `
 set -e
-chown kubehenge:kubehenge /etc/kubehenge/tls.key
+chown kubehenge:kubehenge /etc/kubehenge/tls.key.new
+mv /etc/kubehenge/tls.key.new /etc/kubehenge/tls.key
+mv /etc/kubehenge/tls.crt.new /etc/kubehenge/tls.crt
 env=/etc/kubehenge/appliance.env
 { grep -v "^KUBEHENGE_PUBLIC_URL=" "$env" || true; echo "KUBEHENGE_PUBLIC_URL=https://$1"; } > "$env.new"
 chmod 0644 "$env.new" && mv "$env.new" "$env"
