@@ -163,11 +163,11 @@ func TestExportIsDueAtOnceWhenTheRecoveryKeyIsMade(t *testing.T) {
 func TestSpecsAreSealedToTheExtraRecipientsAndOpenOffline(t *testing.T) {
 	t.Parallel()
 	a, _, now := backedUp(t)
-	offline, err := age.GenerateX25519Identity()
+	offline, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	stranger, err := age.GenerateX25519Identity()
+	stranger, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func distinctKeys(t *testing.T, n int) []string {
 	t.Helper()
 	keys := make([]string, n)
 	for i := range keys {
-		id, err := age.GenerateX25519Identity()
+		id, err := age.GenerateHybridIdentity()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -211,14 +211,14 @@ func distinctKeys(t *testing.T, n int) []string {
 
 func TestSpecRecipientsAreValidated(t *testing.T) {
 	t.Parallel()
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
 	good := id.Recipient().String()
 	for name, keys := range map[string][]string{
 		"a secret key":    {id.String()},
-		"not a key":       {"age1nonsense"},
+		"not a key":       {"age1pq1nonsense"},
 		"empty":           {""},
 		"a duplicate":     {good, good},
 		"too many":        distinctKeys(t, maxSpecRecipients+1),

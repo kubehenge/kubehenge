@@ -392,7 +392,7 @@ appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE. The tar
 	f.StringVar(&req.AccessKeyID, "access-key-id", "", "the target's access key ID, or empty to keep the stored one")
 	f.StringVar(&secretFile, "secret-access-key-file", "", "file holding the secret access key, else KUBEHENGE_SECRET_ACCESS_KEY holds it")
 	f.StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
-	f.StringArrayVar(&req.SpecRecipients, "spec-recipient", nil, "an age public key (age1...) that every cluster spec's Secrets are also sealed to, repeatable")
+	f.StringArrayVar(&req.SpecRecipients, "spec-recipient", nil, "an age public key (age1pq1...) that every cluster spec's Secrets are also sealed to, repeatable")
 	_ = cmd.MarkFlagRequired("target")
 	o.outputFlag(cmd)
 	return cmd

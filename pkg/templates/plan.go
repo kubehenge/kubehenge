@@ -48,7 +48,7 @@ func DistributionNames() []string {
 
 // DefaultTalosVersion is the Talos release templates are made from unless another is asked for.
 // renovate: datasource=github-releases depName=siderolabs/talos
-const DefaultTalosVersion = "v1.14.7"
+const DefaultTalosVersion = "v1.14.8"
 
 // Request asks for the template of one distribution.
 type Request struct {

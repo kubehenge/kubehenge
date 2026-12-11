@@ -485,11 +485,11 @@ func TestCreateFromOpensSecretsOfflineWithAnIdentityFile(t *testing.T) {
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
 	const token = "dev@pve!ci=secret" //nolint:gosec // the fake interface's own
-	offline, err := age.GenerateX25519Identity()
+	offline, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	stranger, err := age.GenerateX25519Identity()
+	stranger, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -738,7 +738,7 @@ func unpack(archive, dir string) error {
 		return err
 	}
 	defer closeArchive()
-	if err = os.MkdirAll(dir, publicDir); err != nil {
+	if err = os.MkdirAll(dir, privateDir); err != nil { // only the updater reads the staging directory
 		return fmt.Errorf("unpacking the release archive: %w", err)
 	}
 	// Every write goes through the root, which refuses any path that would leave dir, through

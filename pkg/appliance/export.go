@@ -54,7 +54,7 @@ func (a *Appliance) exportToVolume(ctx context.Context, keys *volumeBackupKeys, 
 	if err != nil {
 		return nil, nil, fmt.Errorf("exporting Kubehenge's objects: %w", err)
 	}
-	to, err := age.ParseX25519Recipient(keys.Recipient)
+	to, err := age.ParseHybridRecipient(keys.Recipient)
 	if err != nil {
 		return nil, nil, fmt.Errorf("the snapshots' key: %w", err)
 	}

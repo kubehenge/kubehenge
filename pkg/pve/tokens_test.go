@@ -18,10 +18,13 @@ func TestOwnTokens(t *testing.T) {
 	mux.HandleFunc("/api2/json/access/users/web@pve/token", func(w http.ResponseWriter, r *http.Request) {
 		calls = append(calls, r.Method+" "+r.URL.Path)
 		// Proxmox VE writes privsep as 1 or 0.
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{
+		body := map[string]any{"data": []map[string]any{
 			{"tokenid": "ci", "comment": "pipeline", "expire": 1800000000, "privsep": 1},
 			{"tokenid": "all", "privsep": 0},
-		}})
+		}}
+		if err := json.NewEncoder(w).Encode(body); err != nil {
+			t.Error(err)
+		}
 	})
 	mux.HandleFunc("/api2/json/access/users/web@pve/token/ci", func(w http.ResponseWriter, r *http.Request) {
 		calls = append(calls, r.Method+" "+r.URL.Path+" "+r.FormValue("privsep")+" "+r.FormValue("expire")+" "+r.FormValue("comment"))
@@ -30,10 +33,14 @@ func TestOwnTokens(t *testing.T) {
 			return
 		}
 		if r.Method == http.MethodDelete {
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": nil})
+			if err := json.NewEncoder(w).Encode(map[string]any{"data": nil}); err != nil {
+				t.Error(err)
+			}
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"full-tokenid": "web@pve!ci", "value": "5ec2e7"}})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"full-tokenid": "web@pve!ci", "value": "5ec2e7"}}); err != nil {
+			t.Error(err)
+		}
 	})
 	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)

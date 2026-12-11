@@ -30,7 +30,9 @@ func poolServer(t *testing.T, comment string, guests int, options map[string]any
 			http.Error(w, "unexpected "+r.URL.Path, http.StatusInternalServerError)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	return &Proxmox{Client: proxmox.NewClient(srv.URL + "/api2/json")}

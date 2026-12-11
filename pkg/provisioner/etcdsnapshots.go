@@ -730,8 +730,8 @@ type ClusterTarget struct {
 }
 
 // EtcdIdentity is the age identity the cluster's snapshots are encrypted to.
-func (t *ClusterTarget) EtcdIdentity() (*age.X25519Identity, error) {
-	identity, err := age.ParseX25519Identity(strings.TrimSpace(string(t.Keys.Data[BackupKeysKeyEtcd])))
+func (t *ClusterTarget) EtcdIdentity() (*age.HybridIdentity, error) {
+	identity, err := age.ParseHybridIdentity(strings.TrimSpace(string(t.Keys.Data[BackupKeysKeyEtcd])))
 	if err != nil {
 		return nil, fmt.Errorf("the cluster's etcd snapshot key: %w", err)
 	}
@@ -762,9 +762,9 @@ func (t *ClusterTarget) OpenEtcdSnapshot(ctx context.Context, name string) (io.R
 // DecryptEtcdSnapshot decrypts a snapshot with the age identity of the cluster's backup keys into
 // w, checks etcd's own checksum at its end, and returns the SHA-256 and size of what it wrote.
 func DecryptEtcdSnapshot(r io.Reader, identity string, w io.Writer) (string, int64, error) {
-	id, err := age.ParseX25519Identity(strings.TrimSpace(identity))
+	id, err := age.ParseHybridIdentity(strings.TrimSpace(identity))
 	if err != nil {
-		return "", 0, errors.New("the identity holds no age secret key (AGE-SECRET-KEY-1...)")
+		return "", 0, errors.New("the identity holds no age secret key (AGE-SECRET-KEY-PQ-1...)")
 	}
 	plain, err := age.Decrypt(r, id)
 	if err != nil {

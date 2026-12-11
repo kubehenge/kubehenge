@@ -203,7 +203,7 @@ func newRestoreFixture(t *testing.T, change func(*clusterv1.Cluster)) *restoreFi
 // putSnapshot stores the fixture's data as a snapshot, as the snapshotter does.
 func (f *restoreFixture) putSnapshot(name, identity, version string) {
 	f.t.Helper()
-	id, err := age.ParseX25519Identity(identity)
+	id, err := age.ParseHybridIdentity(identity)
 	if err != nil {
 		f.t.Fatal(err)
 	}

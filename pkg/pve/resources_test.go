@@ -378,7 +378,9 @@ func TestNetworkOfABridge(t *testing.T) {
 			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": nil, "errors": map[string]string{field: reason}})
+			if err := json.NewEncoder(w).Encode(map[string]any{"data": nil, "errors": map[string]string{field: reason}}); err != nil {
+				t.Error(err)
+			}
 		default:
 			refuseInStatusLine(t, w, "500 sdn vnet object ID '"+vnet+"' does not exist")
 		}

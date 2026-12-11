@@ -29,8 +29,8 @@ func (almaLinux) Releases() []Release {
 		// The build of AlmaLinux 10's GenericCloud image for x86-64-v2, which the bake boots to
 		// build the node image in, named by its file on repo.almalinux.org, and that file's SHA-256.
 		// renovate: datasource=custom.almalinux-cloud-images depName=almalinux-10
-		Build:  "10.3-20261116.0",
-		SHA256: "b0230172417de9da4f56b1db3f373d6b0b4d7de3fa647a131b1685ed39ade84e",
+		Build:  "10.3-20261207.0",
+		SHA256: "877de4a3c1d95784b030f5f0314cdb2e20306434bfa2f7d9eb40533e26bea5fe",
 		Mode:   ImageMode,
 		FIPS:   true,
 	}}

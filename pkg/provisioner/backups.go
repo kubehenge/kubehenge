@@ -484,7 +484,7 @@ func clusterKeys(ctx context.Context, c client.Client, cluster *clusterv1.Cluste
 	if _, err = rand.Read(key); err != nil {
 		return nil, fmt.Errorf("making an SSE-C key: %w", err)
 	}
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateHybridIdentity()
 	if err != nil {
 		return nil, fmt.Errorf("making an etcd snapshot key: %w", err)
 	}

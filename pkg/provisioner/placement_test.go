@@ -215,7 +215,9 @@ func TestOnlineNodesLeavesOutNodesThatAreDown(t *testing.T) {
 			}
 			data = map[string]any{"cpuinfo": map[string]any{"flags": flags, "model": "a CPU"}}
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	p := &Proxmox{Client: proxmox.NewClient(srv.URL + "/api2/json")}
