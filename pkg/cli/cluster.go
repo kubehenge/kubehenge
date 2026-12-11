@@ -363,7 +363,7 @@ func forgetBody(a *machineAction, machine string) any {
 	if !a.forget {
 		return nil
 	}
-	return map[string]string{"confirm": machine}
+	return map[string]string{confirmField: machine}
 }
 
 func (o *clusterOptions) machineCommand() *cobra.Command {
@@ -973,7 +973,7 @@ var actionWords = map[string]string{"backUp": "back up", "etcdSnapshot": "take a
 // asked as well for the actions Velero's answering decides.
 func (o *clusterOptions) available(ctx context.Context, path, action string) error {
 	views := []string{path}
-	if action == "backUp" || action == "restore" {
+	if action == "backUp" || action == actionRestore {
 		views = append(views, path+"/backups")
 	}
 	for _, view := range views {

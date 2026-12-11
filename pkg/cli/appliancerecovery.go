@@ -19,6 +19,10 @@ const (
 	privateFileMode os.FileMode = 0o600
 	// passphraseField is the request field that carries the state passphrase.
 	passphraseField = "passphrase"
+	// confirmField is the request field that confirms a destructive action.
+	confirmField = "confirm"
+	// actionRestore is the name of a restore, in the API and in the CLI.
+	actionRestore = "restore"
 )
 
 const exportPassphraseUsage = "file holding the passphrase the export is encrypted with, else KUBEHENGE_EXPORT_PASSPHRASE holds it"
@@ -150,7 +154,7 @@ func (o *applianceOptions) snapshotRunCommand(spec *snapshotRun) *cobra.Command 
 				name = args[0]
 			}
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
-				if _, err := s.call(ctx, http.MethodPost, path, map[string]any{passphraseField: passphrase, "confirm": yes}, nil); err != nil {
+				if _, err := s.call(ctx, http.MethodPost, path, map[string]any{passphraseField: passphrase, confirmField: yes}, nil); err != nil {
 					return err
 				}
 				if !wait {
@@ -165,7 +169,7 @@ func (o *applianceOptions) snapshotRunCommand(spec *snapshotRun) *cobra.Command 
 	}
 	cmd.Flags().BoolVar(&wait, "wait", true, "wait until the run ends, printing its log")
 	cmd.Flags().StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
-	if spec.action == "restore" {
+	if spec.action == actionRestore {
 		cmd.Flags().BoolVar(&yes, "yes", false, "restore although clusters are busy, which loses their changes since the snapshot")
 	}
 	return cmd

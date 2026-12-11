@@ -518,7 +518,7 @@ func (o *applianceOptions) restoreEtcdCommand() *cobra.Command {
 		long: `Restore the management cluster's etcd from a snapshot. It wipes etcd on every control-plane
 node and restores the snapshot. Every cluster and every change made since goes back to how it was
 then. A passphrase the appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE.`,
-		action: "restore", started: "Restoring from ", done: "Restored from ",
+		action: actionRestore, started: "Restoring from ", done: "Restored from ",
 	})
 }
 
