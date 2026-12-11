@@ -140,6 +140,20 @@ func (a *Accounts) AddApplianceBackup(ctx context.Context, t *Ticket, vmid int) 
 	if err = a.get(ctx, t, "/nodes/"+url.PathEscape(node)+"/storage?content=backup&enabled=1", &storages); err != nil {
 		return "", err
 	}
+	// Without the right to read the storage configuration no limit is known, and none is assumed.
+	var configured []struct {
+		Storage string `json:"storage"`
+		Nodes   string `json:"nodes"`
+	}
+	if a.get(ctx, t, "/storage", &configured) == nil {
+		for _, c := range configured {
+			for i := range storages {
+				if storages[i].Storage == c.Storage {
+					storages[i].Nodes = c.Nodes
+				}
+			}
+		}
+	}
 	storage := BestBackupStorage(storages)
 	if storage == "" {
 		return "", ErrNoBackupStorage
