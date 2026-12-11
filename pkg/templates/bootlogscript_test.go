@@ -83,6 +83,20 @@ func TestBootLogScriptSlowsOnceJoined(t *testing.T) {
 			t.Fatal("a run after five minutes did not copy")
 		}
 	})
+	t.Run("the first run of a new boot copies within five minutes", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		bootLogRun(t, dir, joined)
+		if err := os.WriteFile(marker(dir), []byte("the id of an earlier boot\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if bootLogRun(t, dir, joined) == 0 {
+			t.Fatal("no copy on the first run of a new boot")
+		}
+		if n := bootLogRun(t, dir, joined); n != 0 {
+			t.Fatalf("the next run copied (%d journalctl calls)", n)
+		}
+	})
 	t.Run("an agent gone inactive copies at once", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()

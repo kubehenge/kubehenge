@@ -5,7 +5,8 @@
 # kubehenge-boot-log.timer runs it from boot on. Each journal follows a line of its own, the mark
 # and the journal's name, as Kubehenge's controller splits them. While the node boots and joins it
 # copies every run. Once cloud-init has finished and the cluster's agent runs, it copies at most
-# every five minutes. Any check that fails or is unsure copies.
+# every five minutes within one boot, and the first run of each boot always copies. Any check that
+# fails or is unsure copies.
 #
 #   boot-log.sh [<directory>]
 set -eu
@@ -29,12 +30,15 @@ joined() {
     done
     return 1
 }
+# The marker holds the boot id of the last copy made once joined, and is written only after a copy.
 marker=${dir}/.boot.log.joined
+bootid=$(cat /proc/sys/kernel/random/boot_id 2> /dev/null || true)
+slow=false
 if joined 2> /dev/null; then
-    if [ -n "$(find "${marker}" -mmin -5 2> /dev/null)" ]; then
+    slow=true
+    if [ -n "${bootid}" ] && [ "$(cat "${marker}" 2> /dev/null || true)" = "${bootid}" ] && [ -n "$(find "${marker}" -mmin -5 2> /dev/null)" ]; then
         exit 0
     fi
-    touch "${marker}"
 fi
 next=${dir}/.boot.log.next
 # journal <name> <journalctl's unit options>...
@@ -53,3 +57,6 @@ journal() {
     done
 } > "${next}"
 mv -f "${next}" "${dir}/boot.log"
+if [ "${slow}" = true ]; then
+    printf '%s\n' "${bootid}" > "${marker}"
+fi
