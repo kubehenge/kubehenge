@@ -2105,14 +2105,14 @@ Cluster creators can choose among more namespaces than `clusters`, such as one p
 kubehenge login https://kubehenge.example.org --token-file ~/kubehenge-token
 kubehenge cluster list
 kubehenge cluster create -f web.yaml
-kubehenge cluster create web --class k3s --version v1.37.1 --workers 3
+kubehenge cluster create web --class k3s --version v1.37.1+k3s1 --workers 3
 kubehenge cluster backup web
 kubehenge cluster backups list web
 kubehenge cluster restore web --backup BACKUP
 kubehenge cluster scale web --control-planes 3 --workers workers=5
 kubehenge cluster timeouts web --control-planes drain=30m,detach=10m --pool workers=drain=1h
 kubehenge cluster update web --host-outage-grace-minutes 60 --label team=web
-kubehenge cluster upgrade web --version v1.37.1
+kubehenge cluster upgrade web --version v1.37.1+k3s1
 kubehenge cluster pause web
 kubehenge cluster resume web
 kubehenge cluster kubeconfig web > web.kubeconfig

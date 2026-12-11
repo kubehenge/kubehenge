@@ -193,7 +193,7 @@ Certificate SHA-256 fingerprint: …
 Valid until: …
 Browsers warn until they trust the Proxmox VE CA. Compare the SHA-256 they show with the one above.
 Point kubehenge.example.org at 192.0.2.40 in your DNS.
-Also at https://192.0.2.40/
+Also reachable at https://192.0.2.40/
 Sign in with a Proxmox VE administrator to create the management cluster.
 Log: /var/log/kubehenge-install-20261119-134128-2706524411.log
 ```
@@ -443,7 +443,7 @@ Every cluster's nodes are clones of a VM template that `kubehenge template creat
 | --- | --- |
 | RKE2, k3s | one each per node OS: `kubehenge template create rke2 --node pve1`, `kubehenge template create k3s --node-os rocky-10 --node pve1` |
 | kubeadm | one per node OS and Kubernetes version: `kubehenge template create kubeadm --kubernetes-version v1.36.5 --node pve1` |
-| Talos | one per Talos release, Talos being its own OS: `kubehenge template create talos --talos-version v1.14.5 --node pve1` |
+| Talos | one per Talos release, Talos being its own OS: `kubehenge template create talos --node pve1`, for the default release or one named with `--talos-version` |
 
 Create them after the management cluster, which makes their pool, `kubehenge-templates`. A kubeadm cluster can only be created at, or upgraded to, a version that has a template on its node OS. A Talos cluster can only be created on a Talos release that has one.
 
@@ -453,7 +453,7 @@ Under **Administration**, **Templates**, **VM templates** lists them, each with 
 
 | Field | What it is |
 | --- | --- |
-| Distribution | RKE2, k3s, kubeadm with its Kubernetes version, such as `v1.36.5`, or Talos with its release, such as `v1.14.5`. A Talos template is baked by a build VM from Sidero's pinned images. The node OS field does not apply to it. |
+| Distribution | RKE2, k3s, kubeadm with its Kubernetes version, such as `v1.36.5`, or Talos with its release, the default unless another is typed. A Talos template is baked by a build VM from Sidero's pinned images. The node OS field does not apply to it. |
 | Node OS | The operating system of the nodes, AlmaLinux 10 unless chosen otherwise ([templates.md](templates.md#node-oses)). |
 | Proxmox VE node | The node the image is prepared on. For a node OS above `x86-64-v2`, one whose CPU reaches its level. |
 | Template disk | Where the template's disk goes. Shared storage, listed first, lets clones start on any node of a Proxmox VE cluster. |
@@ -472,7 +472,7 @@ Below the list, **Automatic builds** shows when the weekly build next runs and h
 
 ### Building from the command line
 
-The same is possible from any Linux machine that reaches the Proxmox VE API, with `kubehenge template create` and an API token ([templates.md](templates.md#requirements) lists its privileges). `--node`, the Proxmox VE node the template is built on, is required. Keep the default of `--pool` there, because Cluster API may clone only from the template pool.
+The same is possible from any Linux machine that reaches the Proxmox VE API, with `kubehenge template create` and an API token ([templates.md](templates.md#requirements) lists its privileges). `--node`, the Proxmox VE node the template is built on, is required. Run it in the appliance (`pct exec <CTID> -- kubehenge ...`) after `kubehenge login`, or from the archive's `bin/` with `KUBEHENGE_PROXMOX_URL`, `KUBEHENGE_PROXMOX_CA` and `KUBEHENGE_PROXMOX_TOKEN` set. Keep the default of `--pool` there, because Cluster API may clone only from the template pool.
 
 ## Alternative: Terraform/OpenTofu
 
