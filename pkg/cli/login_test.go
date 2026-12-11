@@ -763,3 +763,66 @@ func TestALoginIsReadWholeWhileAnotherIsSaved(t *testing.T) {
 		}
 	}
 }
+
+// envContext trusts the fake's certificate by the system roots, as a run in CI trusts a company CA.
+func (f *fakeInterface) envContext() context.Context {
+	f.t.Helper()
+	pool := x509.NewCertPool()
+	pool.AddCert(f.srv.Certificate())
+	trust := interfaceTrust{systemRoots: func() (*x509.CertPool, error) { return pool, nil }}
+	ctx := context.WithValue(f.t.Context(), trustKey{}, trust)
+	return context.WithValue(ctx, loginFileKey{}, f.loginFile)
+}
+
+// KUBEHENGE_URL with the token variable signs in for one run and writes no file.
+func TestTheEnvironmentSignsInWithoutAFile(t *testing.T) {
+	f := newFakeInterface(t)
+	f.token = "dev@pve!ci=secret"
+	t.Setenv("KUBEHENGE_URL", f.srv.URL)
+	t.Setenv("KUBEHENGE_PROXMOX_TOKEN", f.token)
+	ctx := f.envContext()
+	c, err := openInterface(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.call(ctx, http.MethodGet, "/api/clusters", nil, nil); err != nil {
+		t.Errorf("a call with the environment's login: %v", err)
+	}
+	if _, err := os.Stat(f.loginFile); !os.IsNotExist(err) {
+		t.Errorf("a login file was written: %v", err)
+	}
+}
+
+// The variables win over a login file, as GH_TOKEN wins over gh's.
+func TestTheEnvironmentBeatsTheLoginFile(t *testing.T) {
+	f := newFakeInterface(t)
+	f.token = "dev@pve!ci=secret"
+	other := newFakeInterface(t)
+	if err := (&login{URL: other.srv.URL, Token: f.token + "x"}).save(f.envContext()); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KUBEHENGE_URL", f.srv.URL)
+	t.Setenv("KUBEHENGE_PROXMOX_TOKEN", f.token)
+	c, err := openInterface(f.envContext())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.login.URL != f.srv.URL || c.login.Token != f.token {
+		t.Errorf("the login is %s, not the environment's", c.login.URL)
+	}
+}
+
+// One variable without the other is an error that names the missing one.
+func TestOneEnvironmentVariableNamesTheOtherMissing(t *testing.T) { //nolint:paralleltest // sets the environment
+	f := newFakeInterface(t)
+	for _, tc := range []struct{ url, token, missing string }{
+		{"https://kubehenge.example.org", "", "KUBEHENGE_PROXMOX_TOKEN"},
+		{"", "dev@pve!ci=secret", "KUBEHENGE_URL"},
+	} {
+		t.Setenv("KUBEHENGE_URL", tc.url)
+		t.Setenv("KUBEHENGE_PROXMOX_TOKEN", tc.token)
+		if _, err := openInterface(f.envContext()); err == nil || !strings.Contains(err.Error(), tc.missing+" is not") {
+			t.Errorf("url %q, token %q: %v, want %s named", tc.url, tc.token, err, tc.missing)
+		}
+	}
+}

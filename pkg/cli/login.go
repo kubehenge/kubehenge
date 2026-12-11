@@ -35,6 +35,8 @@ const (
 	maxInterfaceAnswer = maxExportFile
 	// loginFileEnv names the file the login is kept in, where the user's config folder is not the place.
 	loginFileEnv = "KUBEHENGE_LOGIN_FILE"
+	urlEnv       = "KUBEHENGE_URL"
+	tokenEnv     = "KUBEHENGE_PROXMOX_TOKEN" //nolint:gosec // the name of a variable, not a credential
 	loginDirMode = 0o700
 	heldTries    = 100
 	heldPause    = 10 * time.Millisecond
@@ -167,13 +169,40 @@ type interfaceClient struct {
 	signingIn bool
 }
 
-// openInterface is a client for the login on file.
+// openInterface is a client for the login made from the environment, else for the login on file.
 func openInterface(ctx context.Context) (*interfaceClient, error) {
-	l, err := readLogin(ctx)
+	l, fromEnv, err := envLogin(ctx)
+	if err == nil && !fromEnv {
+		l, err = readLogin(ctx)
+	}
 	if err != nil {
 		return nil, err
 	}
 	return newInterfaceClient(ctx, l)
+}
+
+// envLogin signs in for this run alone from KUBEHENGE_URL and KUBEHENGE_PROXMOX_TOKEN, and writes
+// no file. It tells false when neither is set, so that the login on file is used. As GH_TOKEN does
+// for gh, the variables win over a stored login.
+func envLogin(ctx context.Context) (*login, bool, error) {
+	addr, token := os.Getenv(urlEnv), os.Getenv(tokenEnv)
+	switch {
+	case addr == "" && token == "":
+		return nil, false, nil
+	case addr == "":
+		return nil, false, fmt.Errorf("%s is set but %s is not: set both to sign in from the environment", tokenEnv, urlEnv)
+	case token == "":
+		return nil, false, fmt.Errorf("%s is set but %s is not: set both to sign in from the environment", urlEnv, tokenEnv)
+	}
+	l := &login{URL: interfaceURL(addr)}
+	// As login does, in the appliance trust the certificate the interface serves.
+	if installer := trustIn(ctx).installerCert; isFile(installer) {
+		l.CAFile = installer
+	}
+	if err := signInTo(ctx, l, "", "", "", ""); err != nil {
+		return nil, false, err
+	}
+	return l, true, nil
 }
 
 // interfaceTrust is what the CLI trusts the interface's certificate by, beside a login's CA.
