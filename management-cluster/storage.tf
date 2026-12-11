@@ -173,10 +173,11 @@ locals {
 # The plugin's configuration and the backup volume's PersistentVolume and claim. The volume and its
 # claim are kept when the release goes, so that an uninstall of the release never touches them.
 resource "helm_release" "storage" {
-  name      = "kubehenge-storage"
-  namespace = local.storage_secret.namespace
-  chart     = "${path.module}/charts/storage"
-  replace   = true
+  name        = "kubehenge-storage"
+  namespace   = local.storage_secret.namespace
+  chart       = "${path.module}/charts/storage"
+  replace     = true
+  max_history = 5
   # The backup store becomes ready only once the plugin, installed after this release, attaches
   # the volume. The plugin's release waits for its own pods instead.
   wait = false
@@ -221,14 +222,15 @@ locals {
 }
 
 resource "helm_release" "proxmox_csi" {
-  name       = "proxmox-csi"
-  namespace  = local.storage_secret.namespace
-  repository = local.csi_plugin.repository
-  chart      = "${local.csi_plugin.chart}@sha256:${split("@sha256:", local.csi_plugin.version)[1]}"
-  version    = split("@sha256:", local.csi_plugin.version)[0]
-  replace    = true
-  wait       = true
-  timeout    = 900
+  name        = "proxmox-csi"
+  namespace   = local.storage_secret.namespace
+  repository  = local.csi_plugin.repository
+  chart       = "${local.csi_plugin.chart}@sha256:${split("@sha256:", local.csi_plugin.version)[1]}"
+  version     = split("@sha256:", local.csi_plugin.version)[0]
+  replace     = true
+  max_history = 5
+  wait        = true
+  timeout     = 900
 
   values = [yamlencode(merge(local.csi_plugin.values, {
     controller              = local.csi_controller

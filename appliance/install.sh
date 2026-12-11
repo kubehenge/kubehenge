@@ -231,6 +231,10 @@ else
             "${work}/kubehenge.tar.gz" "${KUBEHENGE_SHA256}" "Kubehenge ${KUBEHENGE_VERSION}"
         if mkdir -p "${cache}" 2> /dev/null && cp "${work}/kubehenge.tar.gz" "${cached}.part" 2> /dev/null; then
             mv "${cached}.part" "${cached}"
+            # Only this release stays: each version otherwise leaves a tarball for good.
+            for old in "${cache}"/kubehenge_*.tar.gz; do
+                [ "${old}" = "${cached}" ] || rm -f "${old}"
+            done
         fi
     fi
 fi

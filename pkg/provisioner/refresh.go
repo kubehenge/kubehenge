@@ -488,7 +488,8 @@ func (r *TemplateRefresh) build(ctx context.Context, line *templates.Template) (
 // collect deletes the builds nothing needs: of each line, all but the newest Keep and those still
 // in use. In use is the build a cluster's node image time picks for a line its machines run, and
 // one a machine still waiting for its VM selects. A kubeadm line no cluster runs or can upgrade to
-// keeps only its newest. The last build of a line is never deleted here. Talos templates go as
+// keeps only its newest, and none once a newer patch release of its minor has a build. The last
+// build of any other line is never deleted here. Talos templates go as
 // unneededTalos says.
 func (r *TemplateRefresh) collect(ctx context.Context, clusters []refreshedCluster, talos []string) error {
 	list, err := r.Pool.List(ctx)
@@ -615,6 +616,9 @@ func unneededBuilds(builds map[string][]templates.Built, older map[uint64]bool, 
 		kept := keep
 		if !u.run[key] && !reachable(key, u.kubeadm) {
 			kept = 1
+			if supersededPatch(key, record) {
+				kept = 0
+			}
 		}
 		accepted := 0
 		for _, b := range builds[key] {
@@ -631,6 +635,23 @@ func unneededBuilds(builds map[string][]templates.Built, older map[uint64]bool, 
 		}
 	}
 	return out
+}
+
+// supersededPatch tells whether a newer patch release of a kubeadm line's minor version and node OS
+// has a build, which then stands for the minor.
+func supersededPatch(key string, record NodeImageBuilds) bool {
+	tags := strings.Split(key, ";")
+	v, ok := kubeadmVersionOf(tags)
+	if !ok {
+		return false
+	}
+	os, _ := templates.NodeOSOf(tags)
+	return slices.ContainsFunc(record.Lines(), func(other string) bool {
+		otherTags := strings.Split(other, ";")
+		o, isKubeadm := kubeadmVersionOf(otherTags)
+		otherOS, _ := templates.NodeOSOf(otherTags)
+		return isKubeadm && otherOS == os && o.Minor == v.Minor && v.less(o)
+	})
 }
 
 // buildTimes are the times of the pool's builds that clusters may move to, oldest first, as the

@@ -1113,6 +1113,10 @@ func proxmoxCharts(charts *Charts, distribution templates.Distribution, storage 
 	return wanted
 }
 
+// addonHelmHistory caps the Helm release revisions kept in a workload cluster: the provider's
+// own limit applies only to an upgrade options object that is present.
+const addonHelmHistory int64 = 5
+
 // chartProxy is a chart a cluster gets, by the suffix of its HelmChartProxy's name.
 type chartProxy struct {
 	suffix, release, namespace string
@@ -1261,7 +1265,7 @@ func chartProxyObjects(cluster *clusterv1.Cluster, wanted []chartProxy, mirrors 
 			"version":         p.chart.pinnedVersion(),
 			"releaseName":     p.release,
 			"namespace":       p.namespace,
-			"options":         map[string]any{"install": map[string]any{"createNamespace": true}},
+			"options":         map[string]any{"install": map[string]any{"createNamespace": true}, "upgrade": map[string]any{"maxHistory": addonHelmHistory}},
 			// Values are plain text in HelmReleaseProxy objects. They hold no secret, only where it is.
 			// The provider renders them as a Go template, which none of them is: what a cluster's
 			// owner typed in, a repository's URL or a group's name, comes through as it is.

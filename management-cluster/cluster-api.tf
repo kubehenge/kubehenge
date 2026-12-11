@@ -294,8 +294,9 @@ resource "helm_release" "cert_manager" {
   # An install that fails, as one etcd timeout makes it do, leaves a failed release the state does
   # not hold. The next apply then installs over it rather than stopping on the name in use. Every
   # release of the module does the same.
-  replace = true
-  wait    = true
+  replace     = true
+  max_history = 5
+  wait        = true
   # Helm's 300 seconds are short for images pulled through a mirror or a slow uplink and verified.
   timeout = 900
 
@@ -322,6 +323,7 @@ resource "helm_release" "cluster_api_operator" {
   create_namespace = true
   chart            = local.capi_operator_chart
   replace          = true
+  max_history      = 5
   wait             = true
   timeout          = 900
 
@@ -362,11 +364,12 @@ resource "helm_release" "cluster_api_operator" {
 resource "helm_release" "cluster_api_providers" {
   name = "cluster-api-providers"
   # Helm records the release before creating the chart's namespaces, so it lives in the operator's.
-  namespace = helm_release.cluster_api_operator.namespace
-  chart     = "${path.module}/charts/cluster-api-providers"
-  replace   = true
-  wait      = true
-  timeout   = 900
+  namespace   = helm_release.cluster_api_operator.namespace
+  chart       = "${path.module}/charts/cluster-api-providers"
+  replace     = true
+  max_history = 5
+  wait        = true
+  timeout     = 900
 
   values = [yamlencode(merge({
     chartDigest = local.chart_digests.cluster_api_providers
@@ -463,12 +466,13 @@ locals {
 }
 
 resource "helm_release" "kubehenge" {
-  name      = "kubehenge"
-  namespace = local.kubehenge_namespace
-  chart     = "${path.module}/../charts/kubehenge"
-  replace   = true
-  wait      = true
-  timeout   = 900
+  name        = "kubehenge"
+  namespace   = local.kubehenge_namespace
+  chart       = "${path.module}/../charts/kubehenge"
+  replace     = true
+  max_history = 5
+  wait        = true
+  timeout     = 900
 
   lifecycle {
     precondition {

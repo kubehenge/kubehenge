@@ -196,7 +196,7 @@ While the management cluster's template refresh is on (the default), a CronJob i
 
 ### Cleanup and failures
 
-The run then deletes the builds nothing needs. Of each line it keeps the two newest and any older one that a cluster's machines run or a new machine will clone from. A kubeadm line no cluster runs or can upgrade to keeps only its newest build.
+The run then deletes the builds nothing needs. Of each line it keeps the two newest and any older one that a cluster's machines run or a new machine will clone from. A kubeadm line no cluster runs or can upgrade to keeps only its newest build, and none once a newer patch release of the same minor version and node OS has one.
 
 A build that fails does not stop the others. The next run starts over. The Administration page shows the last run with its log and has Build now.
 
