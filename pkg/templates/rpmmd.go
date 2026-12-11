@@ -42,6 +42,8 @@ type rpmRepo struct {
 	// filelists is where the repository's file lists are and filelistsSum their checksum, which
 	// readRepo takes from the repomd.xml it checked.
 	filelists, filelistsSum string
+	// primary is where the repository's package list is and primarySum its checksum.
+	primary, primarySum string
 }
 
 // rpmPackage is one package of a repository, as its primary metadata names it.
@@ -54,6 +56,7 @@ type rpmPackage struct {
 	size                      int64
 	provides, requires, files []string
 	// raw is the package's element of the primary metadata, which the medium's own metadata repeats.
+	// readRepo leaves it empty, and stageEntries fills it for the packages the medium takes.
 	raw string
 }
 
@@ -148,19 +151,61 @@ func (s *Sources) readRepo(ctx context.Context, repo *rpmRepo) ([]*rpmPackage, e
 	if d.Checksum.Type != sha256Type {
 		return nil, fmt.Errorf("repository %s: its metadata is summed with %s, not sha256", repo.id, d.Checksum.Type)
 	}
-	// The whole of primary.xml, which an AppStream's is some 20 MB compressed.
-	compressed, err := s.getLarge(ctx, base+d.Location.Href)
+	repo.primary, repo.primarySum = d.Location.Href, strings.TrimSpace(d.Checksum.Sum)
+	compressed, err := s.readPrimary(ctx, repo)
 	if err != nil {
-		return nil, fmt.Errorf("repository %s: %w", repo.id, err)
+		return nil, err
 	}
-	if got := sha256Hex(compressed); got != strings.TrimSpace(d.Checksum.Sum) {
-		return nil, fmt.Errorf("repository %s: primary.xml is %s, repomd.xml says %s", repo.id, got, strings.TrimSpace(d.Checksum.Sum))
-	}
-	pkgs, err := parsePrimary(repo, compressed)
+	pkgs, err := parsePrimary(repo, compressed, nil)
 	if err != nil || len(repo.only) == 0 {
 		return pkgs, err
 	}
 	return slices.DeleteFunc(pkgs, func(p *rpmPackage) bool { return !slices.Contains(repo.only, p.name) }), nil
+}
+
+// readPrimary reads the whole of primary.xml, which an AppStream's is some 20 MB compressed, checked
+// by the checksum repomd.xml gives.
+func (s *Sources) readPrimary(ctx context.Context, repo *rpmRepo) ([]byte, error) {
+	compressed, err := s.getLarge(ctx, strings.TrimSuffix(repo.url, "/")+"/"+repo.primary)
+	if err != nil {
+		return nil, fmt.Errorf("repository %s: %w", repo.id, err)
+	}
+	if got := sha256Hex(compressed); got != repo.primarySum {
+		return nil, fmt.Errorf("repository %s: primary.xml is %s, repomd.xml says %s", repo.id, got, repo.primarySum)
+	}
+	return compressed, nil
+}
+
+// stageEntries fills the raw entry of each package from its repository's primary list, read again
+// because holding every package's entry through the resolution costs far more than the few taken.
+func (s *Sources) stageEntries(ctx context.Context, packages []*rpmPackage) error {
+	byRepo := map[*rpmRepo]map[string]*rpmPackage{}
+	for _, p := range packages {
+		if byRepo[p.repo] == nil {
+			byRepo[p.repo] = map[string]*rpmPackage{}
+		}
+		byRepo[p.repo][p.sha256] = p
+	}
+	for repo, wanted := range byRepo {
+		compressed, err := s.readPrimary(ctx, repo)
+		if err != nil {
+			return err
+		}
+		keep := make(map[string]bool, len(wanted))
+		for sum := range wanted {
+			keep[sum] = true
+		}
+		entries, err := parsePrimary(repo, compressed, keep)
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			if p, ok := wanted[e.sha256]; ok {
+				p.raw = e.raw
+			}
+		}
+	}
+	return nil
 }
 
 // noteFilelists keeps where the repository's file lists are and the checksum they must have.
@@ -218,7 +263,8 @@ func uncompressed(b []byte) (io.Reader, error) {
 	return bytes.NewReader(b), nil
 }
 
-func parsePrimary(repo *rpmRepo, compressed []byte) ([]*rpmPackage, error) {
+// parsePrimary reads a primary list. A package's raw entry is kept only when its checksum is in keep.
+func parsePrimary(repo *rpmRepo, compressed []byte, keep map[string]bool) ([]*rpmPackage, error) {
 	in, err := uncompressed(compressed)
 	if err != nil {
 		return nil, fmt.Errorf("repository %s: primary.xml: %w", repo.id, err)
@@ -248,7 +294,10 @@ func parsePrimary(repo *rpmRepo, compressed []byte) ([]*rpmPackage, error) {
 			repo: repo, name: p.Name, arch: p.Arch,
 			epoch: p.Version.Epoch, version: p.Version.Version, release: p.Version.Release,
 			href: p.Location.Href, sha256: strings.TrimSpace(p.Checksum.Sum), size: p.Size.Package,
-			files: p.Format.Files, raw: p.Raw,
+			files: p.Format.Files,
+		}
+		if keep[pkg.sha256] {
+			pkg.raw = p.Raw
 		}
 		for _, e := range p.Format.Provides {
 			pkg.provides = append(pkg.provides, e.Name)

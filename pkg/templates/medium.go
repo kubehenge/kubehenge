@@ -89,6 +89,9 @@ func (s *Sources) BuildMedium(ctx context.Context, plan *MediumPlan, iso string)
 		return err
 	}
 	logf("the medium takes %d packages from %d repositories", len(packages), len(plan.Repos))
+	if err = s.stageEntries(ctx, packages); err != nil {
+		return err
+	}
 	lists, err := s.stageFilelists(ctx, packages)
 	if err != nil {
 		return err
