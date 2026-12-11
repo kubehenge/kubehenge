@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { giveFocusBack } from "./focus";
+import { shortcutsOn } from "./shortcut-setting";
 import { Dialog } from "./ui";
 
 /** Something the palette can do: go to a page, or start an action. */
@@ -237,7 +238,7 @@ const sequenceWait = 1500;
 
 /**
  * useShortcuts runs the page's keys: Ctrl K (or ⌘ K) opens the palette from anywhere, the others
- * only where nothing else takes them, outside fields and with no dialog open. Keys that leave the
+ * only where nothing else takes them, outside fields and with no dialog open, and not when switched off. Keys that leave the
  * page or change its layout are two-key sequences ("g c"), so a stray key does neither.
  */
 export function useShortcuts(openPalette: () => void, shortcuts: Shortcut[]): void {
@@ -251,7 +252,7 @@ export function useShortcuts(openPalette: () => void, shortcuts: Shortcut[]): vo
       }
       return;
     }
-    if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target)) {
+    if (!shortcutsOn() || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target)) {
       return;
     }
     if (document.querySelector("dialog[open]") !== null) {

@@ -589,6 +589,16 @@ output.notice {
   display: none;
 }
 
+.shortcuts-toggle {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+
+  font-size: 12px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
 .theme-label {
   font-size: 12px;
 }

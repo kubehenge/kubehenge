@@ -6,6 +6,7 @@ import logo from "./logo.svg";
 import { ManagementMark } from "./ManagementHealth";
 import { Link } from "./router";
 import { worstRun, type Run } from "./Runs";
+import { setShortcuts, useShortcutsOn } from "./shortcut-setting";
 import { setTheme, themes, useTheme, type Theme } from "./theme";
 import { Elapsed } from "./ui";
 
@@ -175,6 +176,7 @@ export function TopBar({
         )}
         {!settingUp && <Link to="/tokens">API tokens</Link>}
         <ThemeButton />
+        <ShortcutsToggle />
         {version !== undefined && (
           <span className="version" title="Kubehenge version">
             Version {version}
@@ -218,6 +220,16 @@ const themeIcons: Record<Theme, JSX.Element> = {
     </svg>
   ),
 };
+
+function ShortcutsToggle(): JSX.Element {
+  const on = useShortcutsOn();
+  return (
+    <label className="shortcuts-toggle">
+      <input type="checkbox" checked={on} onChange={(e) => setShortcuts(e.target.checked)} />
+      Keyboard shortcuts
+    </label>
+  );
+}
 
 // ThemeButton goes round the themes: the system's, light, dark.
 function ThemeButton(): JSX.Element {
