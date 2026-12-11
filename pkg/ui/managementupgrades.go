@@ -504,6 +504,7 @@ func (s *Server) applyDueManagement() {
 		return
 	}
 	s.finishSwitchOff(context.Background())
+	s.upgradeWait.Store(nil)
 	if a.UnattendedOn() == nil || a.UnattendedChoice().Off {
 		return
 	}
@@ -518,7 +519,6 @@ func (s *Server) applyDueManagement() {
 		s.upgradeWait.Store(&wait)
 		return
 	}
-	s.upgradeWait.Store(nil)
 	if first {
 		if err := a.RecordFollowed(a.Release); err != nil {
 			s.Log.Error("recording the automatic management-cluster upgrade", "error", err)

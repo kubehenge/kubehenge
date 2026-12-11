@@ -171,6 +171,21 @@ func TestAutomaticManagementUpgradeWaitsForNodes(t *testing.T) {
 	}
 }
 
+// A wait shown for an earlier minute does not outlive a minute that returns before the wait check.
+func TestManagementWaitClearsOnEarlyReturn(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	released(t, a)
+	wait := "Waits until every management node answers: kubehenge-cp-1 does not."
+	h.server.upgradeWait.Store(&wait)
+	h.server.applyDueManagement()
+	if got := h.server.upgradeWait.Load(); got != nil {
+		t.Fatalf("stale wait kept: %q", *got)
+	}
+}
+
 func jobEnded(t *testing.T, a *appliance.Appliance) *appliance.JobView {
 	t.Helper()
 	for ; ; time.Sleep(10 * time.Millisecond) {
