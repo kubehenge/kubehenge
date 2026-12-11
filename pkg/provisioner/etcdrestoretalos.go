@@ -443,7 +443,7 @@ func (run *restoreRun) waitTalosEtcd(ctx context.Context) error {
 func (run *restoreRun) recoverTalos(ctx context.Context, cause error) error {
 	errs := []error{cause}
 	if run.status.Phase == RestorePreparing || run.status.Phase == RestoreFetching {
-		return errors.Join(append(errs, run.unpause(ctx))...)
+		return run.recovered(recoveredUnchanged, append(errs, run.unpause(ctx)))
 	}
 	if err := run.knowTalosNodes(ctx); err != nil {
 		errs = append(errs, err, errors.New("control-plane nodes left unchanged. Restore by hand as the steps say"))
@@ -470,7 +470,7 @@ func (run *restoreRun) recoverTalos(ctx context.Context, cause error) error {
 		errs = append(errs, run.waitTalosEtcd(ctx))
 	case RestorePreparing, RestoreFetching, RestoreReplacing, RestoreSucceeded, RestoreFailed:
 	}
-	return errors.Join(append(errs, run.replace(ctx), run.unpause(ctx))...)
+	return run.recovered(recoveredRestored, append(errs, run.replace(ctx), run.unpause(ctx)))
 }
 
 // check reads the snapshot again for a restore tried once more, the target with it.

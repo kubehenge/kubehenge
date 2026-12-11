@@ -542,6 +542,17 @@ func TestEtcdRestorerUndoesWhatFailedBeforeRestoring(t *testing.T) {
 			if (len(st.Replaced) == 2) != tc.replaced {
 				t.Errorf("replaced %v", st.Replaced)
 			}
+			say := "etcd was not changed, every control plane runs as before"
+			if tc.replaced {
+				say = "etcd was restored, the cluster runs again"
+			}
+			if tc.failing == stepStart {
+				// Recovery's own start failed too, so nothing is said to have been finished.
+				say = ""
+			}
+			if (say != "" && !strings.Contains(st.Message, say)) || (say == "" && strings.Contains(st.Message, "etcd was ")) {
+				t.Errorf("message %q does not say %q", st.Message, say)
+			}
 			if left := f.transcoded(); len(left) != 0 {
 				t.Errorf("left %v in the target", left)
 			}
@@ -567,7 +578,7 @@ func TestEtcdRestorerFinishesARestoreInterrupted(t *testing.T) {
 		t.Errorf("ran %v", got)
 	}
 	st := f.status()
-	if st.Phase != RestoreFailed || !strings.Contains(st.Message, "restarted") {
+	if st.Phase != RestoreFailed || !strings.Contains(st.Message, "restarted") || !strings.Contains(st.Message, "etcd was restored, the cluster runs again") {
 		t.Errorf("status %+v", st)
 	}
 	if got := f.deleting(); !slices.Equal(got, []string{"web-cp-1", "web-cp-2"}) {
@@ -883,6 +894,25 @@ func TestEtcdRestorerSaysWhenNoControlPlaneVMExists(t *testing.T) {
 	}
 }
 
+// A control-plane VM that runs but whose guest agent does not answer is replaced with the others.
+func TestEtcdRestorerReplacesAVMWhoseAgentDoesNotAnswer(t *testing.T) {
+	t.Parallel()
+	f := newRestoreFixture(t, nil)
+	f.guests.fail = func(vmid int64, step string) error {
+		if vmid == 103 && step == stepPing {
+			return errors.New("QEMU guest agent is not running")
+		}
+		return nil
+	}
+	f.reconcile()
+	if st := f.status(); st.Phase != RestoreSucceeded || !slices.Equal(st.Replaced, []string{"web-cp-2", "web-cp-1"}) {
+		t.Errorf("status %+v", st)
+	}
+	if got := f.deleting(); !slices.Contains(got, "web-cp-2") {
+		t.Errorf("deleting %v", got)
+	}
+}
+
 func mustVMID(t *testing.T, s string) int64 {
 	t.Helper()
 	n, err := strconv.ParseInt(s, 10, 64)
@@ -1019,6 +1049,26 @@ func TestRestoreScriptsShareALock(t *testing.T) {
 
 // Every distribution's scripts are bash that parses, keep their input to themselves, and do what
 // their distribution restores with. Talos has none.
+// The hold disables the unit of RKE2 and k3s, so every start enables it again.
+func TestRestoreStartsEnableWhatTheHoldDisabled(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		d    templates.Distribution
+		unit string
+	}{{templates.RKE2, "rke2-server"}, {templates.K3s, "k3s"}} {
+		d, unit := tc.d, tc.unit
+		s, err := restoreScriptsFor(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, body := range map[string]string{"start": s.Start, "start without waiting": s.StartNoWait} {
+			if !strings.Contains(body, "systemctl enable "+unit) {
+				t.Errorf("%s %s does not enable %s again", d, name, unit)
+			}
+		}
+	}
+}
+
 func TestRestoreScripts(t *testing.T) {
 	t.Parallel()
 	bash, err := exec.LookPath("bash")

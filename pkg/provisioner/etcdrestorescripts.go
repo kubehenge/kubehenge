@@ -182,6 +182,7 @@ echo "reset etcd to this server alone"
 	rancherStart = `if [ -f "$work/config.yaml" ]; then
   cp -p "$work/config.yaml" /etc/rancher/%[1]s/config.yaml
 fi
+systemctl enable %[2]s >/dev/null 2>&1
 systemctl start --no-block %[2]s
 ready() { %[3]s get --raw /readyz >/dev/null 2>&1; }
 `
@@ -215,7 +216,7 @@ echo "fetched the snapshot: $(stat -c %%s "$work/snapshot.db") bytes"
 	// The kubelet starts no static pod whose manifest the stop moved away.
 	kubeadmHold = `echo "the control plane stays stopped, its manifests in $work/manifests"
 `
-	// A disabled service stays stopped across a reboot, and Start's systemctl start still starts it.
+	// A disabled service stays stopped across a reboot. Start enables it again.
 	rancherHold = `systemctl disable %[1]s >/dev/null 2>&1
 echo "%[1]s stays stopped, also after a reboot"
 `
