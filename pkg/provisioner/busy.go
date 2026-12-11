@@ -16,7 +16,21 @@ const (
 	RestoreRunning = "An etcd restore is running"
 	// TalosUpgradeRunning is why a cluster is busy while a node is upgraded in place.
 	TalosUpgradeRunning = "A Talos upgrade is running"
+	// UpgradeUnderway is why a cluster takes no etcd restore while a Kubernetes version rolls out.
+	UpgradeUnderway = "A Kubernetes upgrade is running"
 )
+
+// RestoreBlocker says why an etcd restore cannot start now: a node is being upgraded in place or a
+// Kubernetes version is rolling out. It is "" when neither is.
+func RestoreBlocker(c *clusterv1.Cluster) string {
+	switch {
+	case c.Annotations[TalosUpgradingAnnotation] != "":
+		return TalosUpgradeRunning
+	case UpgradeRunning(c):
+		return UpgradeUnderway
+	}
+	return ""
+}
 
 // Busy says why a cluster cannot be deleted, restored or rolled to a new node image now: its etcd is
 // being restored or a node is being upgraded in place. It is "" when neither is. The interface and
@@ -57,12 +71,13 @@ func validateRestoring(ctx context.Context, old, c *clusterv1.Cluster, className
 	return nil
 }
 
-// validateRestoreRequest refuses a request to restore etcd while a node is being upgraded in place:
-// the restore would wipe etcd under the upgrade.
+// validateRestoreRequest refuses a request to restore etcd while an upgrade runs: the restore would
+// wipe etcd under it.
 func validateRestoreRequest(old, c *clusterv1.Cluster) error {
 	asked, ok := c.Annotations[EtcdRestoreAnnotation]
-	if !ok || (old != nil && old.Annotations[EtcdRestoreAnnotation] == asked) || c.Annotations[TalosUpgradingAnnotation] == "" {
+	why := RestoreBlocker(c)
+	if !ok || (old != nil && old.Annotations[EtcdRestoreAnnotation] == asked) || why == "" {
 		return nil
 	}
-	return invalid(c, field.ErrorList{field.Forbidden(field.NewPath("metadata", "annotations").Key(EtcdRestoreAnnotation), BusyRefusal(TalosUpgradeRunning))})
+	return invalid(c, field.ErrorList{field.Forbidden(field.NewPath("metadata", "annotations").Key(EtcdRestoreAnnotation), BusyRefusal(why))})
 }

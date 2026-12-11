@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -292,6 +293,22 @@ func TestInterfaceAndAdmissionBothRefuseAChangeAndAResumeDuringARestore(t *testi
 		}
 	}
 	expect(t, b.do("PATCH", "/api/clusters/default/one", `{"paused":true}`), http.StatusOK)
+}
+
+func TestInterfaceAndAdmissionBothRefuseARestoreDuringAKubernetesUpgrade(t *testing.T) {
+	t.Parallel()
+	old := cluster("default", "one")
+	old.Status.Conditions = []metav1.Condition{{Type: clusterv1.ClusterTopologyReconciledCondition, Status: metav1.ConditionFalse, Reason: clusterv1.ClusterTopologyReconciledClusterUpgradingReason}}
+	h := newHarness(t, old.DeepCopy())
+	v := admissionOver(t, h, old)
+	if got := clusterBlocks(old, time.Now())[actionEtcdRestore].Why; got != provisioner.UpgradeUnderway {
+		t.Errorf("the interface shows a restore blocked as %q, want %q", got, provisioner.UpgradeUnderway)
+	}
+	asked := old.DeepCopy()
+	asked.Annotations = map[string]string{provisioner.EtcdRestoreAnnotation: `{"snapshot":"x.db.age","at":"2026-12-10T10:00:00Z"}`}
+	if _, err := v.ValidateUpdate(t.Context(), old, asked); err == nil || !strings.Contains(err.Error(), provisioner.BusyRefusal(provisioner.UpgradeUnderway)) {
+		t.Errorf("admission says %v", err)
+	}
 }
 
 func TestInterfaceAndAdmissionBothRefuseARestoreDuringATalosUpgrade(t *testing.T) {
