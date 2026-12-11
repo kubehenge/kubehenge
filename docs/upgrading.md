@@ -200,11 +200,7 @@ With kubectl, set `spec.topology.version` ([clusters.md](clusters.md#day-two)). 
 
 #### Going back
 
-Kubernetes cannot go back: restore a backup to return to the older version. An upgrade that has not made a new machine yet can be withdrawn by asking for the version the cluster runs. A second minor step waits until the control plane has reached the first.
-
-#### Going back
-
-Kubernetes cannot go back: restore a backup to return to the older version. An upgrade that has not made a new machine yet can be withdrawn by asking for the version the cluster runs. A second minor step waits until the control plane has reached the first.
+Kubernetes cannot go back: restore a backup to return to the older version. A second minor step waits until the control plane has reached the first.
 
 #### Warnings before an upgrade
 

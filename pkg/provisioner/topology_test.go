@@ -116,7 +116,7 @@ func TestClusterValidatorHoldsUpgradesToOneMinorUp(t *testing.T) {
 	}
 }
 
-func TestAWaitingUpgradeCanBeWithdrawnAndASecondStepWaits(t *testing.T) {
+func TestAGoingBackIsRefusedAndASecondStepWaits(t *testing.T) {
 	t.Parallel()
 	h, _ := hooksFor(t)
 	v := &ClusterValidator{Hooks: h}
@@ -137,8 +137,8 @@ func TestAWaitingUpgradeCanBeWithdrawnAndASecondStepWaits(t *testing.T) {
 	if got := RunningVersion(old); got != running {
 		t.Errorf("running = %q, want %q", got, running)
 	}
-	if err := ask(running); err != nil {
-		t.Errorf("withdrawing before any new machine: %v", err)
+	if err := ask(running); err == nil || !strings.Contains(err.Error(), "restore a backup") {
+		t.Errorf("going back before any new machine: %v", err)
 	}
 	if err := ask("v1.38.0+rke2r1"); err == nil || !strings.Contains(err.Error(), "control plane still runs "+running) {
 		t.Errorf("a second step while the control plane lags: %v", err)
@@ -151,7 +151,7 @@ func TestAWaitingUpgradeCanBeWithdrawnAndASecondStepWaits(t *testing.T) {
 		t.Errorf("running with the control plane up = %q, want %q", got, running)
 	}
 	if err := ask(running); err == nil || !strings.Contains(err.Error(), "restore a backup") {
-		t.Errorf("withdrawing after a new machine: %v", err)
+		t.Errorf("going back after a new machine: %v", err)
 	}
 	if err := ask("v1.38.0+rke2r1"); err != nil {
 		t.Errorf("a second step with the control plane up: %v", err)

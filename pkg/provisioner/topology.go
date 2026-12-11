@@ -168,17 +168,13 @@ func RunningVersion(c *clusterv1.Cluster) string {
 }
 
 // VersionMoveRule says what is wrong with moving the cluster to version, judged against what it
-// runs as well as its spec, or returns "". A request back to the running version is let through
-// while no machine of any other version exists, so an upgrade that has not started can be withdrawn.
+// runs as well as its spec, or returns "".
 func VersionMoveRule(c *clusterv1.Cluster, version string) string {
 	spec := c.Spec.Topology.Version
 	if version == spec {
 		return ""
 	}
-	cpVersions, all := machineVersions(c)
-	if len(all) > 0 && !slices.ContainsFunc(all, func(v string) bool { return v != version }) {
-		return ""
-	}
+	cpVersions, _ := machineVersions(c)
 	if UpgradeRunning(c) {
 		return UpgradeRunningRule
 	}
