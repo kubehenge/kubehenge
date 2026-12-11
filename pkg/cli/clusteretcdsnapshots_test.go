@@ -190,7 +190,7 @@ func TestClusterEtcdSnapshotsRestoreFollows(t *testing.T) {
 		`{"requestedAt":"2026-12-01T00:00:00Z","phase":"Succeeded"}`,
 	}})
 	t.Cleanup(srv.Close)
-	_, errOut, err := runClusterStreams(t, srv.URL, "dev@pve!ci=secret", "etcd-snapshots", "restore", "web", "a.db.age", "--yes", "-n", "clusters")
+	_, errOut, err := runClusterWaiting(t, newClusterCommand(), srv.URL, "dev@pve!ci=secret", "etcd-snapshots", "restore", "web", "a.db.age", "--yes", "-n", "clusters")
 	if err != nil || errOut != "restore: Fetching\nrestore: Succeeded\n" {
 		t.Errorf("restore = %q, %v", errOut, err)
 	}
@@ -203,7 +203,7 @@ func TestClusterEtcdSnapshotsRestoreFailure(t *testing.T) {
 		`{"requestedAt":"2026-12-01T00:00:00Z","phase":"Failed","failedIn":"Fetching","message":"no room on the node"}`,
 	}})
 	t.Cleanup(srv.Close)
-	_, _, err := runClusterStreams(t, srv.URL, "dev@pve!ci=secret", "etcd-snapshots", "restore", "web", "a.db.age", "--yes", "-n", "clusters")
+	_, _, err := runClusterWaiting(t, newClusterCommand(), srv.URL, "dev@pve!ci=secret", "etcd-snapshots", "restore", "web", "a.db.age", "--yes", "-n", "clusters")
 	if err == nil || !strings.Contains(err.Error(), "failed in Fetching: no room on the node") {
 		t.Errorf("failed restore = %v", err)
 	}

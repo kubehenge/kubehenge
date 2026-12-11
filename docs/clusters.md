@@ -2100,6 +2100,10 @@ Cluster creators can choose among more namespaces than `clusters`, such as one p
 
 `kubehenge cluster` lists, creates, scales, upgrades, pauses and deletes clusters through the interface, as the user `kubehenge login` signed in. That user is held to the privileges above. A Proxmox VE API token with privilege separation holds only what both it and its user are given. A token without it holds its user's. A token revoked in Proxmox VE stops working within a minute.
 
+`create`, `delete`, `upgrade` and every command that changes a cluster wait until the cluster has what was asked, and end with a verdict, so a script can chain on them. They read what the interface shows and print one line per status on standard error. `create` and the changes wait for a ready cluster, `upgrade` for the new version on every machine and `delete` for the cluster to be gone. A failed cluster ends the command with its reason. `--timeout` bounds the wait (1 hour for `create` and `upgrade`, 30 minutes for the changes and `delete`), and the change goes on in the controller if the wait stops. Reads that fail for up to 5 minutes are ridden out, and `--no-wait` returns once the change is asked for. `kubehenge cluster wait NAME --for ready|upgraded|deleted` waits for a change made elsewhere, such as by GitOps.
+
+The exit code is 0 when the command did what it was asked, 1 when it failed or its wait timed out, and 130 or 143 when Ctrl+C or SIGTERM stopped it. The appliance's `upgrade`, `settings set`, `settings apply` and `cancel` follow their run the same way, with `--timeout` (30 minutes for `upgrade`, 1 hour otherwise) and `--no-wait`. A rolled-back upgrade exits 1.
+
 ```sh
 kubehenge login https://kubehenge.example.org --token-file ~/kubehenge-token
 kubehenge cluster list

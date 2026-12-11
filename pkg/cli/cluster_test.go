@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"filippo.io/age"
+	"github.com/spf13/cobra"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/ui"
@@ -188,6 +189,16 @@ func runCluster(t *testing.T, url, token string, args ...string) (string, error)
 func runClusterStreams(t *testing.T, url, token string, args ...string) (string, string, error) {
 	t.Helper()
 	cmd := newClusterCommand()
+	// These tests are about what a command asks for. The waits have tests of their own.
+	if sub, _, err := cmd.Find(args); err == nil && sub.Flags().Lookup("no-wait") != nil && !slices.Contains(args, "--no-wait") {
+		args = append(slices.Clone(args), "--no-wait")
+	}
+	return runClusterWaiting(t, cmd, url, token, args...)
+}
+
+// runClusterWaiting runs args as they are, so a command waits as a user's does.
+func runClusterWaiting(t *testing.T, cmd *cobra.Command, url, token string, args ...string) (string, string, error) {
+	t.Helper()
 	var out, errOut bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&errOut)

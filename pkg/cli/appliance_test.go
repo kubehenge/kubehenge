@@ -63,6 +63,11 @@ type fakeInterface struct {
 	failPolls int
 	// failSetups is how many reads of the run fail with a 502.
 	failSetups int
+	// upgradeStatuses are what the reads of the upgrade after the first answer as status, the last
+	// one again and again. failUpgrades is how many of those reads fail with a 502 first.
+	upgradeStatuses []string
+	upgradeReads    int
+	failUpgrades    int
 }
 
 func newFakeInterface(t *testing.T) *fakeInterface {
@@ -99,6 +104,16 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	mux.HandleFunc("GET /api/appliance/upgrades", f.admin(func(w http.ResponseWriter, _ *http.Request) {
+		f.upgradeReads++
+		if f.upgradeReads > 1 && f.failUpgrades > 0 {
+			f.failUpgrades--
+			answer(w, http.StatusBadGateway, `{"error":"bad gateway"}`)
+			return
+		}
+		if f.upgradeReads > 1 && len(f.upgradeStatuses) > 0 {
+			answer(w, http.StatusOK, `{"status":`+f.upgradeStatuses[min(f.upgradeReads-2, len(f.upgradeStatuses)-1)]+`}`)
+			return
+		}
 		answer(w, http.StatusOK, `{"version":"0.1.0","available":["0.2.0"],"status":{"state":"failed","from":"0.1.0","to":"0.2.0",
 			"time":"2027-03-01T12:00:00Z","rolledBack":true,
 			"error":"release 0.2.0 did not start: the interface did not answer within 2m0s; rolled back to 0.1.0"},
@@ -390,7 +405,7 @@ func TestApplianceUpgradesSayARollBackAndWhy(t *testing.T) {
 	if err != nil || !json.Valid([]byte(out)) || !strings.Contains(out, `"rolledBack":true`) {
 		t.Errorf("-o json: %v\n%s", err, out)
 	}
-	if _, err := f.run(f.args("admin@pve", "upgrade", "0.2.0")...); err != nil {
+	if _, err := f.run(f.args("admin@pve", "upgrade", "0.2.0", "--no-wait")...); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.bodies["POST /api/appliance/upgrades"]["version"]; got != "0.2.0" {

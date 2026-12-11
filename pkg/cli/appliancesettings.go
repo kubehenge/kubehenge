@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -182,6 +183,9 @@ type settingsChange struct {
 	// addRoots adds the roots a refusal names as presented by the hosts and lacking from the site CA,
 	// and applies again.
 	addRoots bool
+	// noWait returns once the apply is started, else it is followed for timeout.
+	noWait  bool
+	timeout time.Duration
 }
 
 // missingRootsError is a save the interface refused over roots the Proxmox VE nodes presented and the site CA
@@ -253,11 +257,17 @@ func (c *settingsChange) applyAndSay(ctx context.Context, cmd *cobra.Command, s 
 		return err
 	}
 	if len(added) > 0 {
-		if err := say(cmd, "Added "+rootNames(added)+" to the site CA"); err != nil {
+		if err = say(cmd, "Added "+rootNames(added)+" to the site CA"); err != nil {
 			return err
 		}
 	}
-	return say(cmd, "Applying the settings")
+	if err = say(cmd, "Applying the settings"); err != nil || c.noWait {
+		return err
+	}
+	if err = s.untilJobEnds(ctx, cmd.ErrOrStderr(), c.timeout); err != nil {
+		return err
+	}
+	return say(cmd, "Applied the settings")
 }
 
 // listFlags are the settings that are lists, by flag, each with its label and where it lives.
@@ -361,7 +371,8 @@ func (v *settingsFlags) scalarEdits(f *pflag.FlagSet) ([]func(*appliance.Setting
 
 func (o *applianceOptions) settingsSetCommand() *cobra.Command {
 	var passphraseFile string
-	var addRoots bool
+	var addRoots, noWait bool
+	timeout := restoreWait
 	v := &settingsFlags{lists: make([][]string, len(listFlags)), onOff: make([]bool, len(onOffFlags))}
 	cmd := &cobra.Command{
 		Use:   "set",
@@ -384,7 +395,7 @@ it, a few at a time and inside their upgrade windows. Where the Proxmox VE nodes
 			if len(edits) == 0 {
 				return errNothingToSet
 			}
-			change := settingsChange{addRoots: addRoots, edits: edits}
+			change := settingsChange{addRoots: addRoots, edits: edits, noWait: noWait, timeout: timeout}
 			if change.passphrase, err = secretFrom(passphraseFile, "KUBEHENGE_PASSPHRASE"); err != nil {
 				return err
 			}
@@ -404,5 +415,6 @@ it, a few at a time and inside their upgrade windows. Where the Proxmox VE nodes
 	}
 	f.StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
 	f.BoolVar(&addRoots, "add-missing-roots", false, "add the roots the Proxmox VE nodes present that the site CA lacks, and apply again")
+	waitFlags(f, &noWait, &timeout, restoreWait)
 	return cmd
 }

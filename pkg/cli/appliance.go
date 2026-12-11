@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"sigs.k8s.io/yaml"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
@@ -37,6 +38,8 @@ const (
 	// snapshotWait and restoreWait bound how long take and restore wait for the result.
 	snapshotWait = 15 * time.Minute
 	restoreWait  = time.Hour
+	// applianceUpgradeWait bounds how long upgrade waits for the result, restart included.
+	applianceUpgradeWait = 30 * time.Minute
 	// tabWidth and columnGap lay the tables out as kubectl's are.
 	tabWidth  = 4
 	columnGap = 2
@@ -244,23 +247,86 @@ func upgradeLines(st *appliance.UpdateStatus) [][2]string {
 }
 
 func (o *applianceOptions) upgradeCommand() *cobra.Command {
+	var noWait bool
+	timeout := applianceUpgradeWait
 	cmd := &cobra.Command{
 		Use:   "upgrade VERSION",
 		Short: "Upgrade the appliance to a newer signed release",
 		Long: `Upgrade the appliance to a newer signed release. The interface restarts on the new release.
 If it does not come up, the updater puts the old release back. "kubehenge appliance upgrades" shows
-how the upgrade went.`,
+how the upgrade went.
+
+It waits until the upgrade ends, with one line on standard error per step, and rides out the
+restart. It exits non-zero when the upgrade failed or was rolled back. --no-wait returns once it is
+asked for.`,
 		Args: argsSay(cobra.ExactArgs(1), "give the version to upgrade to"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
+				var before struct {
+					Status *appliance.UpdateStatus `json:"status"`
+				}
+				if _, err := s.call(ctx, http.MethodGet, "/api/appliance/upgrades", nil, &before); err != nil {
+					return err
+				}
 				if _, err := s.call(ctx, http.MethodPost, "/api/appliance/upgrades", map[string]string{"version": args[0]}, nil); err != nil {
 					return err
 				}
-				return say(cmd, "Upgrading to "+args[0])
+				if err := say(cmd, "Upgrading to "+args[0]); err != nil || noWait {
+					return err
+				}
+				return s.untilUpgraded(ctx, cmd.ErrOrStderr(), before.Status, timeout)
 			})
 		},
 	}
+	waitFlags(cmd.Flags(), &noWait, &timeout, applianceUpgradeWait)
 	return cmd
+}
+
+// untilUpgraded follows the updater's upgrade started after before until it ends, one line per step.
+func (s *applianceSession) untilUpgraded(ctx context.Context, out io.Writer, before *appliance.UpdateStatus, timeout time.Duration) error {
+	var step string
+	return follow(ctx, timeout, "the upgrade", "the appliance", func(ctx context.Context) (bool, error) {
+		var v struct {
+			Status *appliance.UpdateStatus `json:"status"`
+		}
+		if _, err := s.call(ctx, http.MethodGet, "/api/appliance/upgrades", nil, &v); err != nil {
+			return false, err
+		}
+		st := v.Status
+		// A status that is not newer than the one from before the request is an older upgrade's.
+		if st == nil || (before != nil && !st.Time.After(before.Time)) {
+			return false, nil
+		}
+		if st.Step != "" && st.Step != step {
+			step = st.Step
+			_, _ = fmt.Fprintf(out, "upgrade: %s\n", step)
+		}
+		switch st.State {
+		case appliance.StateUpdating:
+			return false, nil
+		case appliance.StateSucceeded:
+			return true, nil
+		}
+		return true, upgradeFailure(st)
+	})
+}
+
+// upgradeFailure says how an upgrade that did not succeed ended.
+func upgradeFailure(st *appliance.UpdateStatus) error {
+	how := fmt.Sprintf("the upgrade to %s ended as %s", orNone(st.To), st.State)
+	switch {
+	case st.RolledBack:
+		how = fmt.Sprintf("the upgrade to %s failed and was rolled back to %s", orNone(st.To), st.From)
+	case st.State == appliance.StateFailed:
+		how = fmt.Sprintf("the upgrade to %s failed", orNone(st.To))
+	}
+	return fmt.Errorf("%s: %s", how, cmp.Or(st.Error, "no reason given"))
+}
+
+// waitFlags adds the flags of a command that waits for the appliance's run to end.
+func waitFlags(f *pflag.FlagSet, noWait *bool, timeout *time.Duration, def time.Duration) {
+	f.BoolVar(noWait, "no-wait", false, "ask for it and return, without waiting for the run to end")
+	f.DurationVar(timeout, "timeout", def, "how long to wait before stopping, while the run goes on in the appliance")
 }
 
 func (o *applianceOptions) etcdBackupsCommand() *cobra.Command {
@@ -565,21 +631,35 @@ needs --overwrite. A required passphrase comes from --passphrase-file or KUBEHEN
 }
 
 func (o *applianceOptions) cancelCommand() *cobra.Command {
-	return &cobra.Command{
+	var noWait bool
+	timeout := restoreWait
+	cmd := &cobra.Command{
 		Use:   "cancel",
 		Short: "Stop the apply or removal of the management cluster under way",
 		Long: `Stop the apply or removal of the management cluster under way. OpenTofu finishes the calls it is
-making and saves its state, so applying again carries on from there. It does not wait for the run to end.`,
+making and saves its state, so applying again carries on from there.
+
+It waits until the run has ended, then exits 0 whatever state the run ended in. --no-wait returns once
+the cancel is asked for.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
 				if _, err := s.call(ctx, http.MethodPost, "/api/setup/cancel", nil, nil); err != nil {
 					return err
 				}
-				return say(cmd, "Cancelling. The run ends once OpenTofu has saved its state")
+				if err := say(cmd, "Cancelling. The run ends once OpenTofu has saved its state"); err != nil || noWait {
+					return err
+				}
+				job, err := s.untilJobEnded(ctx, cmd.ErrOrStderr(), timeout)
+				if err != nil {
+					return err
+				}
+				return say(cmd, "The run ended: "+job.State)
 			})
 		},
 	}
+	waitFlags(cmd.Flags(), &noWait, &timeout, restoreWait)
+	return cmd
 }
 
 func (o *applianceOptions) statePassphraseCommand() *cobra.Command {
@@ -670,41 +750,38 @@ KUBEHENGE_PASSPHRASE.`,
 // untilJobEnds follows the appliance's run until it ends, for at most timeout. It prints its log as
 // it grows, and asks again for as long as pollOutage after polls fail, as a restarting service does.
 func (s *applianceSession) untilJobEnds(ctx context.Context, out io.Writer, timeout time.Duration) error {
-	ctx, cancel := context.WithTimeoutCause(ctx, timeout, fmt.Errorf("the run did not end within %s", timeout))
-	defer cancel()
-	stopped := func(err error) error {
-		return fmt.Errorf("stopped waiting for the run, which goes on in the appliance: %w", cmp.Or(context.Cause(ctx), err))
+	job, err := s.untilJobEnded(ctx, out, timeout)
+	if err != nil {
+		return err
 	}
+	if job.State == appliance.StateFailed {
+		return fmt.Errorf("%s\nTo report it, write the bundle with: kubehenge diagnose --management", job.Error)
+	}
+	return nil
+}
+
+// untilJobEnded is untilJobEnds without a verdict on how the run ended: it returns the run.
+func (s *applianceSession) untilJobEnded(ctx context.Context, out io.Writer, timeout time.Duration) (*appliance.JobView, error) {
+	var ended *appliance.JobView
 	printed := 0
-	var failingSince time.Time
-	for {
+	err := follow(ctx, timeout, "the run", "the appliance", func(ctx context.Context) (bool, error) {
 		var v struct {
 			Job *appliance.JobView `json:"job"`
 		}
 		if _, err := s.call(ctx, http.MethodGet, "/api/setup", nil, &v); err != nil {
-			if failingSince.IsZero() {
-				failingSince = time.Now()
-			}
-			if ctx.Err() != nil || time.Since(failingSince) > pollOutage {
-				return stopped(err)
-			}
-		} else {
-			failingSince = time.Time{}
-			if v.Job == nil {
-				return errors.New("the interface shows no run")
-			}
-			printed = printLog(out, v.Job, printed)
-			switch v.Job.State {
-			case appliance.StateSucceeded:
-				return nil
-			case appliance.StateFailed:
-				return fmt.Errorf("%s\nTo report it, write the bundle with: kubehenge diagnose --management", v.Job.Error)
-			}
+			return false, err
 		}
-		if err := pause(ctx); err != nil {
-			return stopped(err)
+		if v.Job == nil {
+			return true, errors.New("the interface shows no run")
 		}
-	}
+		printed = printLog(out, v.Job, printed)
+		if v.Job.State == appliance.StateSucceeded || v.Job.State == appliance.StateFailed {
+			ended = v.Job
+			return true, nil
+		}
+		return false, nil
+	})
+	return ended, err
 }
 
 // printLog prints the lines of the run's log after the first printed, and returns how many there

@@ -32,6 +32,9 @@ type clusterOptions struct {
 	namespace, output, node string
 	// dryRun makes a change command print the interface's plan and change nothing.
 	dryRun bool
+	// noWait and timeout are the wait flags: --timeout left at 0 is the command's own default.
+	noWait  bool
+	timeout time.Duration
 	// errOut takes warnings, which stay out of what a script reads from standard output.
 	errOut io.Writer
 }
@@ -106,7 +109,7 @@ warnings, and changes nothing.`,
 	scale.Flags().Int32Var(&controlPlanes, "control-planes", 0, "control-plane nodes: 1, 3, 5 or 7")
 	scale.Flags().StringArrayVar(&workers, "workers", nil, "a pool's workers as POOL=N, such as workers=3 for the default pool, repeated for more pools")
 	o.namespaceFlag(scale.Flags())
-	o.dryRunFlag(scale.Flags())
+	o.changeFlags(scale.Flags())
 
 	var yes bool
 	removal := clusterRemoval{}
@@ -125,11 +128,12 @@ warnings, and changes nothing.`,
 		},
 	}
 	deleteCmd.Flags().BoolVar(&yes, "yes", false, "confirm the deletion, which cannot be undone")
+	o.waitFlags(deleteCmd.Flags(), deleteWait)
 	deleteCmd.Flags().BoolVar(&removal.DeleteEtcdSnapshots, "delete-etcd-snapshots", false, "delete its etcd snapshots on the backup volume too")
 	o.namespaceFlag(deleteCmd.Flags())
 
 	cmd.AddCommand(slices.Concat([]*cobra.Command{
-		list, get, kubeconfig, o.createCommand(), o.backupCommand(), o.backupsCommand(), o.restoreCommand(), o.exportCommand(), scale, o.upgradeCommand(), o.acceptUpgradeCommand(), o.timeoutsCommand(), pause, resume, deleteCmd,
+		list, get, kubeconfig, o.createCommand(), o.waitCommand(), o.backupCommand(), o.backupsCommand(), o.restoreCommand(), o.exportCommand(), scale, o.upgradeCommand(), o.acceptUpgradeCommand(), o.timeoutsCommand(), pause, resume, deleteCmd,
 		o.poolCommand(), o.updateCommand(), o.machineCommand(), o.etcdCommand(), o.etcdSnapshotsCommand(), o.removedEtcdSnapshotsCommand(),
 	}, o.addonCommands())...)
 	return cmd
@@ -176,7 +180,7 @@ A value left out is the cluster class's.`,
 	cmd.Flags().StringVar(&controlPlanes, "control-planes", "", "the control planes' timeouts as drain=30m,detach=10m,deletion=1m")
 	cmd.Flags().StringArrayVar(&pools, "pool", nil, "a pool's timeouts as POOL=drain=30m,detach=10m, repeated for more pools")
 	o.namespaceFlag(cmd.Flags())
-	o.dryRunFlag(cmd.Flags())
+	o.changeFlags(cmd.Flags())
 	return cmd
 }
 
@@ -222,7 +226,7 @@ request the controller defragments large, fragmented members inside the cluster'
 	}
 	set.Flags().IntVar(&quota, "quota-gib", 0, "the most one member's database may reach, in GiB: 2 to 8, lowered only while every member's database stays under 60% of it")
 	_ = set.MarkFlagRequired("quota-gib")
-	o.dryRunFlag(set.Flags())
+	o.changeFlags(set.Flags())
 	cmd.AddCommand(defrag, set)
 	return cmd
 }
@@ -324,6 +328,7 @@ set in the backup settings. It opens them on this machine, so a new appliance ne
 		},
 	}
 	f.custom.register(create.Flags())
+	o.waitFlags(create.Flags(), createWait)
 	create.Flags().StringVar(&f.class, "class", "", "with a NAME, the distribution: talos, kubeadm, rke2 or k3s")
 	create.Flags().StringVar(&f.version, versionFlag, "", "with a NAME, the Kubernetes version")
 	create.Flags().IntVar(&f.workers, "workers", 0, "with a NAME, the number of workers")
@@ -417,9 +422,15 @@ type listedCluster struct {
 	Running      string            `json:"running"`
 	Hosts        []string          `json:"hosts"`
 	Phase        string            `json:"phase"`
+	Available    bool              `json:"available"`
+	Deleting     bool              `json:"deleting"`
 	ControlPlane replicas          `json:"controlPlane"`
 	Workers      replicas          `json:"workers"`
 	Conditions   []listedCondition `json:"conditions"`
+	// ControllerError, Machines and Talos are what the interface shows as failed, read by the waits.
+	ControllerError string          `json:"controllerError"`
+	Machines        []listedMachine `json:"machines"`
+	Talos           *listedTalos    `json:"talos"`
 	// Verdict is the interface's verdict on the cluster's health, read beside the list.
 	Verdict string `json:"-"`
 	// Reason is the worst item the interface's health page found, as the fleet words it.
@@ -468,9 +479,10 @@ func (c *listedCluster) word() string {
 }
 
 type listedCondition struct {
-	Type   string `json:"type"`
-	Status string `json:"status"`
-	Reason string `json:"reason"`
+	Type    string `json:"type"`
+	Status  string `json:"status"`
+	Reason  string `json:"reason"`
+	Message string `json:"message"`
 }
 
 // status is the cluster's phase or health word, and the reason its upgrade is held where it is. A firewall that
@@ -504,8 +516,22 @@ func (c *listedCluster) status() string {
 }
 
 type replicas struct {
-	Desired int32 `json:"desired"`
-	Ready   int32 `json:"ready"`
+	Desired   int32 `json:"desired"`
+	Ready     int32 `json:"ready"`
+	Available int32 `json:"available"`
+	UpToDate  int32 `json:"upToDate"`
+}
+
+type listedTalos struct {
+	Failed string `json:"failed"`
+}
+
+type listedMachine struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Phase   string `json:"phase"`
+	Ready   bool   `json:"ready"`
+	Waiting string `json:"waiting"`
 }
 
 const (
@@ -823,7 +849,7 @@ func (o *clusterOptions) created(ctx context.Context, out io.Writer, path string
 		return nil //nolint:nilerr // the cluster was created; only its description did not read.
 	}
 	_, _ = fmt.Fprintf(out, "cluster %s/%s created\n", made.Namespace, made.Name)
-	return nil
+	return o.await(ctx, made.Name, clusterAPIPath(made.Namespace, made.Name), goalCreated)
 }
 
 // scaleRequest is the interface's change for scale's flags.
@@ -1049,7 +1075,10 @@ func (o *clusterOptions) change(ctx context.Context, out io.Writer, name string,
 		return err
 	}
 	_, _ = fmt.Fprintf(out, "cluster %s changed\n", name)
-	return nil
+	if _, held := req["paused"]; held {
+		return nil
+	}
+	return o.await(ctx, name, path, goalChanged)
 }
 
 // warnIfPaused says what the interface says of a change to a paused cluster, which Cluster API leaves
@@ -1163,7 +1192,7 @@ func (o *clusterOptions) delete(ctx context.Context, out io.Writer, removal clus
 		return err
 	}
 	_, _ = fmt.Fprintf(out, "cluster %s deleting\n", removal.Confirm)
-	return nil
+	return o.await(ctx, removal.Confirm, path, goalDeletion)
 }
 
 // noClusterError is the refusal of a name no cluster the user sees has.

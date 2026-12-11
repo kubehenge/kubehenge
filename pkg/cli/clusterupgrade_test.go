@@ -20,7 +20,7 @@ func runUpgrade(t *testing.T, fake *fakeClusterAPI, stdin string, args ...string
 	cmd.SetOut(&out)
 	cmd.SetErr(&errOut)
 	cmd.SetIn(strings.NewReader(stdin))
-	cmd.SetArgs(append([]string{"upgrade", "web"}, args...))
+	cmd.SetArgs(append([]string{"upgrade", "web", "--no-wait"}, args...))
 	err := cmd.ExecuteContext(loggedIn(t, srv.URL, "dev@pve!ci=secret"))
 	return errOut.String() + out.String(), err
 }
@@ -115,7 +115,7 @@ func TestClusterUpgradeKeepsTheQuestionOffStandardOutput(t *testing.T) {
 	cmd.SetOut(&out)
 	cmd.SetErr(&errOut)
 	cmd.SetIn(strings.NewReader("y\n"))
-	cmd.SetArgs([]string{"upgrade", "web", "--version", "v1.35.1"})
+	cmd.SetArgs([]string{"upgrade", "web", "--version", "v1.35.1", "--no-wait"})
 	if err := cmd.ExecuteContext(loggedIn(t, srv.URL, "dev@pve!ci=secret")); err != nil {
 		t.Fatal(err)
 	}

@@ -233,36 +233,18 @@ func (o *clusterOptions) etcdSnapshotsAnswer(ctx context.Context, path string) (
 // untilRestored follows the restore asked for after before until it ends, for at most timeout. It
 // prints each phase to out and asks again for as long as pollOutage after polls fail.
 func (o *clusterOptions) untilRestored(ctx context.Context, out io.Writer, path string, before *provisioner.EtcdRestoreStatus, timeout time.Duration) error {
-	ctx, cancel := context.WithTimeoutCause(ctx, timeout, fmt.Errorf("the restore did not end within %s", timeout))
-	defer cancel()
-	stopped := func(err error) error {
-		return fmt.Errorf("stopped following the restore, which goes on in the controller: %w", cmp.Or(context.Cause(ctx), err))
-	}
 	var phase provisioner.RestorePhase
-	var failingSince time.Time
-	for {
+	return follow(ctx, timeout, "the restore", "the controller", func(ctx context.Context) (bool, error) {
 		st, err := o.restoreSince(ctx, path, before)
-		if err == nil {
-			failingSince = time.Time{}
-		} else if failingSince.IsZero() {
-			failingSince = time.Now()
+		if err != nil || st == nil {
+			return false, err
 		}
-		if err != nil && (ctx.Err() != nil || time.Since(failingSince) > pollOutage) {
-			return stopped(err)
+		if st.Phase != phase {
+			phase = st.Phase
+			_, _ = fmt.Fprintf(out, "restore: %s\n", phase)
 		}
-		if st != nil {
-			if st.Phase != phase {
-				phase = st.Phase
-				_, _ = fmt.Fprintf(out, "restore: %s\n", phase)
-			}
-			if done, endErr := restoreEnded(st); done {
-				return endErr
-			}
-		}
-		if err = pause(ctx); err != nil {
-			return stopped(err)
-		}
-	}
+		return restoreEnded(st)
+	})
 }
 
 // restoreSince reads the status of the restore asked for after before, nil while there is none. A

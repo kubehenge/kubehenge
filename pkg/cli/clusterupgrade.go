@@ -55,7 +55,11 @@ func (o *clusterOptions) upgradeCommand() *cobra.Command {
 
 It first lists what the upgrade would break, and asks before it goes on. --yes skips the question,
 and a command with no terminal on standard input refuses without it. A cluster already set to the
-version is left as it is.`,
+version is left as it is.
+
+It then waits until the version runs on every machine, one line per status on standard error. It exits
+non-zero with the reason when the interface shows the cluster as failed or --timeout passes, and
+--no-wait returns once the upgrade is asked for.`,
 		Args: argsSay(cobra.ExactArgs(1), clusterNameArg),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if version == "" {
@@ -69,6 +73,7 @@ version is left as it is.`,
 	cmd.Flags().BoolVar(&yes, "yes", false, "upgrade without asking when the checks list something")
 	o.namespaceFlag(cmd.Flags())
 	o.dryRunFlag(cmd.Flags())
+	o.waitFlags(cmd.Flags(), upgradeWait)
 	return cmd
 }
 
@@ -125,8 +130,7 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 		return err
 	}
 	if same {
-		_, err = fmt.Fprintf(out, "cluster %s is already set to %s\n", name, version)
-		return wrapPrint(err)
+		return o.saySet(ctx, out, name, version, path)
 	}
 	if !o.dryRun {
 		o.warnIfPaused(ctx, path, name)
@@ -160,7 +164,18 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 		return err
 	}
 	_, _ = fmt.Fprintf(out, "cluster %s upgrading to %s\n", name, version)
-	return nil
+	return o.await(ctx, name, path, goalUpgrade)
+}
+
+// saySet says the cluster is set to version already, and waits for an upgrade to it still under way.
+func (o *clusterOptions) saySet(ctx context.Context, out io.Writer, name, version, path string) error {
+	if _, err := fmt.Fprintf(out, "cluster %s is already set to %s\n", name, version); err != nil {
+		return wrapPrint(err)
+	}
+	if o.dryRun {
+		return nil
+	}
+	return o.await(ctx, name, path, goalUpgrade)
 }
 
 // upgradeRule refuses a version the cluster cannot go to, before the checks and the question, as the

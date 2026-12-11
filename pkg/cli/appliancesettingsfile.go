@@ -46,7 +46,8 @@ masks, such as the proxy's password, stays masked. Edit the output and send it b
 // settingsApplyCommand sends a whole settings object back through the route the interface saves with.
 func (o *applianceOptions) settingsApplyCommand() *cobra.Command {
 	var file, passphraseFile string
-	var dryRun, addRoots bool
+	var dryRun, addRoots, noWait bool
+	timeout := restoreWait
 	cmd := &cobra.Command{
 		Use:   "apply -f FILE",
 		Short: "Save a whole settings file and apply it to the management cluster",
@@ -64,7 +65,7 @@ appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE.`,
 			if err != nil {
 				return err
 			}
-			change := settingsChange{addRoots: addRoots}
+			change := settingsChange{addRoots: addRoots, noWait: noWait, timeout: timeout}
 			if change.passphrase, err = secretFrom(passphraseFile, "KUBEHENGE_PASSPHRASE"); err != nil {
 				return err
 			}
@@ -85,6 +86,7 @@ appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE.`,
 	f.BoolVar(&dryRun, "dry-run", false, "print which fields differ from the saved settings and change nothing")
 	f.StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
 	f.BoolVar(&addRoots, "add-missing-roots", false, "add the roots the Proxmox VE nodes present that the site CA lacks, and apply again")
+	waitFlags(f, &noWait, &timeout, restoreWait)
 	return cmd
 }
 

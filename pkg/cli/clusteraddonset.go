@@ -61,7 +61,7 @@ func (o *clusterOptions) addonCommand() *cobra.Command {
 			RunE:  func(cmd *cobra.Command, args []string) error { return o.switchAddon(cmd, args[0], args[1], verb) },
 		}
 		o.namespaceFlag(sub.Flags())
-		o.dryRunFlag(sub.Flags())
+		o.changeFlags(sub.Flags())
 		cmd.AddCommand(sub)
 	}
 	return cmd
@@ -111,7 +111,7 @@ func (o *clusterOptions) backupScheduleCommand() *cobra.Command {
 	cmd.Flags().StringVar(&zone, "time-zone", "", "the IANA time zone the schedule is in")
 	cmd.Flags().IntVar(&days, "retention-days", 0, "the days a backup is kept")
 	o.namespaceFlag(cmd.Flags())
-	o.dryRunFlag(cmd.Flags())
+	o.changeFlags(cmd.Flags())
 	return cmd
 }
 
