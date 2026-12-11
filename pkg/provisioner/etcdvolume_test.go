@@ -197,7 +197,7 @@ func TestEtcdSnapshotsOnAFullVolumePruneToKeepFirst(t *testing.T) {
 		vol.follow, vol.size, vol.free = true, 100*mib, tc.free
 		for i := range tc.held {
 			key := volumeFolder + "/2020010" + strconv.Itoa(i+1) + "T000000Z-v1.36.5" + EtcdSnapshotSuffix
-			if _, err := vol.store.Put(t.Context(), key, strings.NewReader(strings.Repeat("x", 10*mib)), nil); err != nil {
+			if _, err := vol.store.Put(t.Context(), key, strings.NewReader(strings.Repeat("x", 10*mib)), map[string]string{SnapshotMetaSHA256: "abc"}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -237,7 +237,7 @@ func TestEtcdSnapshotsOnAFullVolumeMakeRoomForTheNewOne(t *testing.T) {
 		vol.follow, vol.size, vol.free = true, 100*mib, tc.free
 		for i := range 4 {
 			key := volumeFolder + "/2020010" + strconv.Itoa(i+1) + "T000000Z-v1.36.5" + EtcdSnapshotSuffix
-			if _, err := vol.store.Put(t.Context(), key, strings.NewReader(strings.Repeat("x", 10*mib)), nil); err != nil {
+			if _, err := vol.store.Put(t.Context(), key, strings.NewReader(strings.Repeat("x", 10*mib)), map[string]string{SnapshotMetaSHA256: "abc"}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -265,7 +265,7 @@ func TestVolumeRoomCountsTheLargestSnapshot(t *testing.T) {
 	vol := newFakeVolume()
 	vol.free, vol.size = 3<<30, 20<<30
 	store := volumeMem{memStore: vol.store, v: vol}
-	if _, err := store.Put(t.Context(), volumeFolder+"/a"+EtcdSnapshotSuffix, strings.NewReader(strings.Repeat("x", 1<<20)), nil); err != nil {
+	if _, err := store.Put(t.Context(), volumeFolder+"/a"+EtcdSnapshotSuffix, strings.NewReader(strings.Repeat("x", 1<<20)), map[string]string{SnapshotMetaSHA256: "abc"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := volumeRoom(t.Context(), store, volumeFolder); err != nil {

@@ -196,6 +196,8 @@ Cluster API replaces the control-plane nodes one by one, then the workers. Each 
 
 ![An upgrade under way: the control plane replaced, one of two workers replaced, the cluster yet to settle](images/run.png)
 
+Once every control-plane node runs the new minor version, the controller takes one etcd snapshot at once. A restore is refused for a snapshot of another minor, so one of the new minor exists before the next scheduled snapshot.
+
 With kubectl, set `spec.topology.version` ([clusters.md](clusters.md#day-two)). The change prints the same findings as warnings, from what the controller read within the last hour, and goes through either way.
 
 #### Warnings before an upgrade

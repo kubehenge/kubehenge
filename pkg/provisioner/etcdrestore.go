@@ -383,7 +383,7 @@ func (run *restoreRun) prepare(ctx context.Context) error {
 			return fmt.Errorf("no control-plane VM of the cluster exists in Proxmox VE (missing: %s), so there is no node to restore etcd on. Rebuild it from its saved file with `kubehenge cluster create --from <file>`",
 				strings.Join(run.status.Missing, ", "))
 		}
-		return errors.New("no control-plane VM of the cluster runs")
+		return errors.New("no control-plane VM of the cluster runs. Start it in Proxmox VE and ask again")
 	}
 	run.status.Machine, run.status.Node = run.nodes[0].Machine, run.nodes[0].Node
 	for _, n := range run.nodes[1:] {

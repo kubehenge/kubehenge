@@ -1809,6 +1809,8 @@ The **Backups** view's etcd snapshots section says when the last snapshot was ta
 | **Download** | `Sys.Modify` | Hands the snapshot out decrypted, as etcd wrote it. It holds every Secret of the cluster, so it needs the privilege the admin kubeconfig does. |
 | **Restore…** | `Sys.Modify` | Restores the cluster's etcd from it ([below](#restore-etcd)). |
 
+Switching snapshots off stops new ones only. The snapshots already in the target stay listed, downloadable and restorable.
+
 With kubectl, the annotation `kubehenge.dev/etcd-snapshot-requested` with `{"at":"<time>"}` asks for a snapshot. The annotation `kubehenge.dev/etcd-snapshot` records the last one. A snapshot copied from the target decrypts with `kubehenge etcd-snapshot decrypt --identity <key file> <snapshot.db.age> <snapshot.db>`, which checks etcd's checksum too. Any age client works as well, with the key from `<name>-backup-keys` in a key file:
 
 ```sh
@@ -1842,7 +1844,7 @@ The credential for every cluster never goes into a cluster. Without one of the c
 
 ### Restore etcd
 
-Restoring etcd takes every object of the cluster back to the snapshot. Whatever was created since is gone. The data in volumes is not restored and stays as it is now.
+Restoring etcd takes every object of the cluster back to the snapshot. Whatever was created since is gone. The data in volumes is not restored and stays as it is now. A volume made since the snapshot stays in Proxmox VE with no claim in the cluster. A claim deleted since comes back, pointing at a volume that may be gone.
 
 It is for a cluster that lost its etcd quorum, or whose state is corrupted or was deleted in bulk. To bring back applications with their data, restore a [Velero backup](#back-up-and-restore).
 
@@ -1875,6 +1877,25 @@ Where an administrator has switched on [etcd restores](install-settings.md#etcd-
 Before Kubehenge stops anything, it takes a snapshot of etcd as it is into the same target. It names that snapshot in the restore's status, so that a restore from the wrong snapshot can be undone with another. A cluster whose etcd does not answer is restored without one. The status says why.
 
 The controller decrypts the snapshot and encrypts it again for the copy, with a password of its own for that restore. The snapshot reaches the node from a link into the target that expires within the hour.
+
+#### Restore with kubectl
+
+The annotation `kubehenge.dev/etcd-restore` asks for the same restore as **Restore…**, with the snapshot's name, the target it is in and the time. An empty `target` means the backup volume, so a snapshot in a bucket target needs that target's name, or the restore reads the wrong store. The target is the cluster's `etcdSnapshots` `target`.
+
+```sh
+kubectl -n clusters annotate cluster prod \
+  kubehenge.dev/etcd-restore="{\"snapshot\":\"20261021T120000Z-v1.36.5-rke2r1.db.age\",\"target\":\"store\",\"at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
+```
+
+The restore itself needs [etcd restores](install-settings.md#etcd-restores) switched on. The annotation `kubehenge.dev/etcd-restore-status` shows how it goes.
+
+#### Bring back a cluster that is gone
+
+1. Take the cluster's stored spec: **Backups** in the interface, or `kubehenge cluster export <name>` ([The cluster's spec](#the-clusters-spec)).
+2. Run `kubehenge cluster create --from <file>`. It makes the sealed Secrets first, so the new cluster finds the old backup keys and the snapshots under the same name. It runs the Kubernetes version the spec holds.
+3. Once the cluster is up, restore the newest snapshot that **Backups** lists, in the interface, with `kubehenge cluster etcd-snapshots restore` or with the annotation above.
+
+A snapshot of another Kubernetes minor than the spec's is refused. Restore a [Velero backup](#back-up-and-restore) instead. On the backup volume, a month after a cluster is deleted only its newest snapshot is left.
 
 #### Failures and missing VMs
 

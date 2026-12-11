@@ -289,7 +289,7 @@ func TestEtcdSnapshotterTakesEncryptsAndPrunes(t *testing.T) {
 	for _, k := range []string{
 		"20261020T000000Z-v1.37.1-rke2r1.db.age", "20261021T000000Z-v1.37.1-rke2r1.db.age", "restore/abc.enc", "notes.txt",
 	} {
-		f.store.objects[snapshotFolder+"/"+k] = &memObject{data: []byte("old"), metadata: map[string]string{}}
+		f.store.objects[snapshotFolder+"/"+k] = &memObject{data: []byte("old"), metadata: map[string]string{SnapshotMetaSHA256: "abc"}}
 	}
 	data := etcdData(300 << 10)
 	etcd := &fakeEtcd{data: data}
@@ -355,6 +355,42 @@ func TestEtcdSnapshotterTakesEncryptsAndPrunes(t *testing.T) {
 	reconcileEtcd(t, f.snapshotter(etcd, etcdNow.Add(time.Hour)))
 	if etcd.calls.Load() != 1 {
 		t.Errorf("%d snapshots taken", etcd.calls.Load())
+	}
+}
+
+// Once a minor upgrade has rolled out on every control plane machine, one snapshot of the new
+// minor is taken at once, and only one. During the roll the last snapshot stays the only one, and a
+// snapshot is labelled with the oldest version that runs.
+func TestEtcdSnapshotterSnapshotsOnceAfterAMinorUpgrade(t *testing.T) {
+	t.Parallel()
+	const oldV, newV = "v1.36.5+rke2r1", "v1.37.1+rke2r1"
+	c := etcdCluster(`{"enabled":true,"target":"store"}`)
+	metav1.SetMetaDataAnnotation(&c.ObjectMeta, EtcdSnapshotAnnotation,
+		`{"name":"20261021T110000Z-v1.36.5-rke2r1.db.age","time":"2026-10-21T11:00:00Z","kubernetesVersion":"`+oldV+`"}`)
+	c.Status.ControlPlane = &clusterv1.ClusterControlPlaneStatus{Versions: []clusterv1.StatusVersion{{Version: oldV, Replicas: 1}, {Version: newV, Replicas: 1}}}
+	f := newEtcdFixture(t, c)
+	etcd := &fakeEtcd{data: etcdData(1024)}
+
+	if res := reconcileEtcd(t, f.snapshotter(etcd, etcdNow)); etcd.calls.Load() != 0 || res.RequeueAfter != etcdSnapshotWait {
+		t.Fatalf("rolling: %d snapshots, next look in %s", etcd.calls.Load(), res.RequeueAfter)
+	}
+	if got := runningVersion(c); got != oldV {
+		t.Errorf("running %s while rolling", got)
+	}
+
+	c = f.cluster()
+	c.Status.ControlPlane = &clusterv1.ClusterControlPlaneStatus{Versions: []clusterv1.StatusVersion{{Version: newV, Replicas: 2}}}
+	if err := f.kube.Status().Update(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	reconcileEtcd(t, f.snapshotter(etcd, etcdNow))
+	last, ok := LastEtcdSnapshot(f.cluster())
+	if etcd.calls.Load() != 1 || !ok || last.KubernetesVersion != newV {
+		t.Fatalf("%d snapshots, last %+v", etcd.calls.Load(), last)
+	}
+	reconcileEtcd(t, f.snapshotter(etcd, etcdNow.Add(time.Minute)))
+	if etcd.calls.Load() != 1 {
+		t.Errorf("%d snapshots, want the one", etcd.calls.Load())
 	}
 }
 
@@ -744,6 +780,26 @@ func TestOpenEtcdSnapshotReadsOnlySnapshots(t *testing.T) {
 
 // A clock that ran ahead once leaves a snapshot dated in the future. It must neither hold the next
 // snapshot back nor take a real one's place when pruning.
+// An object without a checksum, left by an upload that never finished, is not counted among those
+// kept and goes once no upload can still run. The newest whole snapshot stays.
+func TestPruneSweepsObjectsWithoutAChecksum(t *testing.T) {
+	t.Parallel()
+	store := newMemStore()
+	whole := map[string]string{SnapshotMetaSHA256: "abc"}
+	at := func(h time.Duration) string { return "f/" + EtcdSnapshotName(etcdNow.Add(-h), "v1") }
+	store.objects[at(48*time.Hour)] = &memObject{data: []byte("x"), metadata: whole}
+	store.objects[at(24*time.Hour)] = &memObject{data: []byte("x")}
+	store.objects[at(2*time.Hour)] = &memObject{data: []byte("x"), metadata: whole}
+	store.objects[at(time.Minute)] = &memObject{data: []byte("x")}
+	removed, err := PruneEtcdSnapshots(context.Background(), store, "f", 1, etcdNow)
+	if err != nil || removed != 2 {
+		t.Fatalf("pruned %d, %v; want 2", removed, err)
+	}
+	if got := store.keys(); !slices.Equal(got, []string{at(2 * time.Hour), at(time.Minute)}) {
+		t.Errorf("left %v: want the whole one and the upload that may still run", got)
+	}
+}
+
 func TestEtcdSnapshotsSurviveAClockThatRanAhead(t *testing.T) {
 	t.Parallel()
 	c := etcdCluster(`{"enabled":true,"target":"store"}`)
@@ -759,7 +815,7 @@ func TestEtcdSnapshotsSurviveAClockThatRanAhead(t *testing.T) {
 		time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2022, 1, 1, 0, 0, 0, 0, time.UTC),
 		time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC),
 	} {
-		store.objects["f/"+EtcdSnapshotName(at, "v1")] = &memObject{data: []byte("x")}
+		store.objects["f/"+EtcdSnapshotName(at, "v1")] = &memObject{data: []byte("x"), metadata: map[string]string{SnapshotMetaSHA256: "abc"}}
 	}
 	removed, err := PruneEtcdSnapshots(context.Background(), store, "f", 2, etcdNow)
 	if err != nil || removed != 1 {

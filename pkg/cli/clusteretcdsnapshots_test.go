@@ -86,6 +86,23 @@ func TestClusterRemovedEtcdSnapshots(t *testing.T) {
 	}
 }
 
+// A cluster that no longer takes snapshots still lists the ones it holds.
+func TestClusterEtcdSnapshotsSwitchedOff(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/clusters/clusters/web" {
+			_, _ = io.WriteString(w, `{"namespace":"clusters","name":"web"}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"enabled":false,"snapshots":[{"name":"a.db.age","time":"2026-11-01T06:00:00Z","size":2048}]}`)
+	}))
+	t.Cleanup(srv.Close)
+	out, err := runCluster(t, srv.URL, "dev@pve!ci=secret", "etcd-snapshots", "list", "web", "-n", "clusters")
+	if err != nil || !strings.Contains(out, "a.db.age") || !strings.Contains(out, "Taking:") {
+		t.Errorf("list %q: %v", out, err)
+	}
+}
+
 // The CLI lists where a cluster's snapshots are kept and when the last was taken, takes one,
 // downloads one and restores from one, as the interface does.
 func TestClusterEtcdSnapshots(t *testing.T) {
