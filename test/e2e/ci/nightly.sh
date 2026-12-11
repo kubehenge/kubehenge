@@ -143,7 +143,10 @@ for distribution in kubeadm rke2 k3s talos; do
     i=$((i + 1))
 done
 
+# The longest lanes first, longest of them first, so that the run does not end on one that started late:
+# the matrix starts its lanes in list order. The rest keep their order (sort_by is stable).
 # shellcheck disable=SC2086 # one test per word
-jq -c '. + $ARGS.positional' --args management-cluster-upgrade rancher control-plane-ha two-nodes appliance-upgrade management-grow offline-templates appliance+recreate-bucket appliance+recreate-volume kubeadm+calico+dual-stack appliance+tls-inspection,k3s-addons-a+tls-inspection appliance+tls-inspection-recovery appliance+proxy,k3s-addons-a+proxy appliance+proxy-inspecting,k3s-addons-a+proxy-inspecting ${variants} << EOF
+jq -c '["^appliance,management-cluster$", "^appliance\\+(proxy|tls-inspection|proxy-inspecting)", "^node-image-refresh$", "^k3s-etcd.*cluster-mesh", "^kubeadm\\+.*rocky-10"] as $long
+    | (. + $ARGS.positional) | sort_by(. as $l | [$long | to_entries[] | select(.value as $p | $l | test($p)) | .key] | first // ($long | length))' --args management-cluster-upgrade rancher control-plane-ha two-nodes appliance-upgrade management-grow offline-templates appliance+recreate-bucket appliance+recreate-volume kubeadm+calico+dual-stack appliance+tls-inspection,k3s-addons-a+tls-inspection appliance+tls-inspection-recovery appliance+proxy,k3s-addons-a+proxy appliance+proxy-inspecting,k3s-addons-a+proxy-inspecting ${variants} << EOF
 ${lanes_json}
 EOF
