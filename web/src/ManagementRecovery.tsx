@@ -468,6 +468,11 @@ function TakeOverDialog({
         This state is from apply {stale.local}, the cluster at apply {stale.cluster}. The next apply undoes the newer
         changes.
       </p>
+      {(stale.localRelease ?? "") !== "" && (stale.clusterRelease ?? "") !== "" && (
+        <p>
+          This appliance runs Kubehenge {stale.localRelease}, the cluster was last applied by {stale.clusterRelease}.
+        </p>
+      )}
       {ask && (
         <Field label="State passphrase">
           {(id) => (

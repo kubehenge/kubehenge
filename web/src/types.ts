@@ -1391,6 +1391,9 @@ export interface InterfaceCertificateReplaced extends InterfaceCertificate {
 export interface StaleState {
   local: number;
   cluster: number;
+  /** The releases that wrote this state and the cluster's lease, set when both are known and differ. */
+  localRelease?: string;
+  clusterRelease?: string;
 }
 
 export interface SetupStatus {
