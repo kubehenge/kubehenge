@@ -518,3 +518,28 @@ func TestHeadlampAuthTrustsTheSiteCAUnlessTheProviderHasItsOwn(t *testing.T) {
 		t.Errorf("a provider with a CA gets %q, want its own %q", got, want)
 	}
 }
+
+func TestHeadlampKubeconfigExemptsEachClustersAPIFromTheProxy(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, cluster("default", "one"), adminKubeconfig("default", "one", "https://10.0.0.20:6443"))
+	withHeadlamp(t, h)
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "management"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(&appliance.Settings{Proxy: &appliance.Proxy{URL: "http://proxy.example:3128"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "management", "settings.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.server.Appliance = &appliance.Appliance{Dir: dir}
+	if err = h.server.writeHeadlampKubeconfig(t.Context(), h.kube); err != nil {
+		t.Fatal(err)
+	}
+	env, err := os.ReadFile(filepath.Join(dir, appliance.HeadlampProxyEnvFile)) //nolint:gosec // the test's own file
+	if err != nil || !strings.Contains(string(env), ",10.0.0.20\n") {
+		t.Fatalf("headlamp's proxy file = %q, %v", env, err)
+	}
+}

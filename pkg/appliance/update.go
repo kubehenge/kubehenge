@@ -632,6 +632,7 @@ func (u *Updater) installUnits() error {
 var Units = []string{
 	"kubehenge.service", "kubehenge-update.service", "kubehenge-update.path",
 	"kubehenge-headlamp.service", "kubehenge-headlamp.socket", "kubehenge-headlamp-proxy.service",
+	"kubehenge-headlamp-env.path", "kubehenge-headlamp-env.service",
 }
 
 // checkUnpacked makes sure an unpacked release holds everything install puts in place.

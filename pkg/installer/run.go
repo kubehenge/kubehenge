@@ -136,7 +136,7 @@ const stateDir = "/var/lib/kubehenge"
 // seconds, so such a mirror still costs about 90 seconds per index file.
 const aptTimeouts = "-o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20"
 
-const units = "kubehenge.service kubehenge-update.service kubehenge-update.path kubehenge-headlamp.service kubehenge-headlamp.socket kubehenge-headlamp-proxy.service"
+const units = "kubehenge.service kubehenge-update.service kubehenge-update.path kubehenge-headlamp.service kubehenge-headlamp.socket kubehenge-headlamp-proxy.service kubehenge-headlamp-env.path kubehenge-headlamp-env.service"
 
 // Steps lists the steps of this run, in order.
 func (r *Runner) Steps() []StepInfo {
@@ -279,7 +279,7 @@ install -d -o root -g root -m 0755 /var/lib/kubehenge-update
 install -d -o root -g kubehenge -m 0770 /var/lib/kubehenge-update/requests
 chown kubehenge:kubehenge /etc/kubehenge/tls.key
 systemctl daemon-reload
-systemctl enable --now kubehenge-update.path >/dev/null 2>&1
+systemctl enable --now kubehenge-update.path kubehenge-headlamp-env.path >/dev/null 2>&1
 systemctl enable --now kubehenge.service >/dev/null 2>&1
 `
 

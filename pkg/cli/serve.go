@@ -438,6 +438,7 @@ func (o *serveOptions) setUpHeadlamp() error {
 	if err != nil {
 		return fmt.Errorf("--listen: %w", err)
 	}
+	o.a.HeadlampDir = filepath.Dir(o.headlampKubeconfig)
 	o.s.Headlamp = &ui.Headlamp{Upstream: up, Kubeconfig: o.headlampKubeconfig, Port: port, InterfacePort: interfacePort}
 	return nil
 }

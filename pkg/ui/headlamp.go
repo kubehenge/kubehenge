@@ -569,7 +569,29 @@ func (s *Server) writeHeadlampKubeconfig(ctx context.Context, kube client.Client
 	s.Headlamp.mu.Lock()
 	s.Headlamp.uids = uids
 	s.Headlamp.mu.Unlock()
+	if err = s.exemptFromProxy(out); err != nil {
+		return err
+	}
 	return s.Headlamp.write(raw, now)
+}
+
+// exemptFromProxy has Headlamp reach every API server of cfg without the proxy. Its proxy variables
+// hold for its whole run, so they name the servers.
+func (s *Server) exemptFromProxy(cfg *clientcmdapi.Config) error {
+	if s.Appliance == nil {
+		return nil
+	}
+	var hosts []string
+	for _, c := range cfg.Clusters {
+		if u, err := url.Parse(c.Server); err == nil && u.Hostname() != "" {
+			hosts = append(hosts, u.Hostname())
+		}
+	}
+	slices.Sort(hosts)
+	if err := s.Appliance.HeadlampDirect(slices.Compact(hosts)); err != nil {
+		return fmt.Errorf("headlamp's proxy: %w", err)
+	}
+	return nil
 }
 
 // managedClusters lists the clusters of the namespaces the interface manages, none without a
