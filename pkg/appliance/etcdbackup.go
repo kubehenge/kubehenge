@@ -106,6 +106,8 @@ func (a *Appliance) stopEtcdSnapshot(ctx context.Context, j *Job) error {
 type TalosAccess interface {
 	BackupConfig(ctx context.Context, admin []byte, address string, ttl time.Duration) ([]byte, error)
 	Snapshot(ctx context.Context, talosconfig []byte, nodes []string) (io.ReadCloser, error)
+	// EtcdData tells whether any node holds etcd's data on its disk, whatever state etcd is in.
+	EtcdData(ctx context.Context, admin []byte, nodes []string) (bool, error)
 	Restore(ctx context.Context, admin []byte, nodes []string, open func() (io.ReadCloser, error), log func(string)) error
 	StartFirstEtcd(ctx context.Context, admin []byte, nodes []string, starts map[string]provisioner.EtcdStart, record func() error, log func(string))
 }

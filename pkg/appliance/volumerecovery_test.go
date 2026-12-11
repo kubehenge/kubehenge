@@ -155,3 +155,51 @@ func TestRecoveryWaitsForTheVolumeAndTakesTheNewest(t *testing.T) {
 	a.OpenVolume = func(context.Context) (provisioner.ObjectStore, error) { return vol, nil }
 	recoverFrom(third.Name, FromApplianceCopy, "which holds a snapshot newer than the backup volume's "+second.Name)
 }
+
+// Recovery skips the wait for the volume's store only where every node answers that it holds no
+// etcd data. A node that holds it, or one that does not answer, keeps the wait.
+func TestRecoveryWaitsForTheVolumeOnlyWhereItsStoreCanStart(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name      string
+		noData    bool
+		dataErr   error
+		wantAsked bool
+	}{
+		{"no node holds etcd data", true, nil, false},
+		{"a node holds etcd data", false, nil, true},
+		{"a node does not answer", true, errors.New("node 2 did not answer"), true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
+			a, _, _ := volumeAppliance(t, &now)
+			talos := &fakeManagementTalos{noData: c.noData, dataErr: c.dataErr}
+			a.Talos = talos
+			a.waitVolume = 200 * time.Millisecond
+			taken, err := a.TakeEtcdSnapshot(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var asked int
+			a.OpenVolume = func(context.Context) (provisioner.ObjectStore, error) {
+				asked++
+				return nil, errors.New("the backup volume answered 503 Service Unavailable")
+			}
+			if err := a.RecoverManagement(passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+				t.Fatal(err)
+			}
+			j := waitFor(t, a)
+			log := strings.Join(j.Log, "\n")
+			if j.State != StateSucceeded || !strings.Contains(log, "from "+taken.Name+", read from "+FromApplianceCopy) {
+				t.Fatalf("recovery %s (%s), want the appliance's copy:\n%s", j.State, j.Error, log)
+			}
+			if (asked > 0) != c.wantAsked {
+				t.Errorf("the volume was asked %d times, waited for: want %t", asked, c.wantAsked)
+			}
+			if reason := "no node holds etcd data, so the volume's store cannot start"; strings.Contains(log, reason) == c.wantAsked {
+				t.Errorf("the log says why the wait was skipped: %t, want %t:\n%s", !c.wantAsked, !c.wantAsked, log)
+			}
+		})
+	}
+}

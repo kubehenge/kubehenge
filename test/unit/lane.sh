@@ -93,6 +93,13 @@ says "the last loss is an error" "::error title=try-4 lost its runner::try-4 los
 verdict "a lost runner and no try after it" fail "${stopped}" "${skipped}" "${skipped}" "${skipped}"
 says "a lost last try is an error" "::error title=try-1 lost its runner::"
 
+starved='{"result":"failure","outputs":{"handed-back":"","failed":"rke2-etcd","starved":"true"}}'
+verdict "starved, then the test passed" pass "${starved}" "${ran}" "${skipped}" "${skipped}"
+says "the starved try is named" "try-1: failure, its runner starved, rke2-etcd failed"
+silent_on "and no loss or failure of the lane is reported" "lost its runner"
+silent_on "nor the starved failure as the lane's" "failed, in the lane"
+verdict "starved, then the test failed" fail "${starved}" "${failed}" "${skipped}" "${skipped}"
+
 unordered="{\"try-2\":${failed},\"try-1\":${ran},\"try-3\":${skipped},\"try-4\":${skipped}}"
 judge "tries out of order are read in order" fail "${unordered}"
 unordered="{\"try-2\":${ran},\"try-1\":${stopped},\"try-3\":${skipped},\"try-4\":${skipped}}"

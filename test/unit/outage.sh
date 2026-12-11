@@ -1,0 +1,83 @@
+#!/bin/sh
+# Unit test of test/e2e/ci/outage.sh, which tells a test that an outside outage ended, a registry
+# or a download host answering 5xx, from one that failed on its own: only the last "Error:" block of
+# the log counts.
+#
+#   test/unit/outage.sh
+set -eu
+
+here=$(dirname "$0")
+outage=${here}/../e2e/ci/outage.sh
+
+passes=0 failures=0
+ok() { passes=$((passes + 1)); }
+bad() {
+    printf 'FAIL: %s\n' "$1"
+    failures=$((failures + 1))
+}
+
+log=$(mktemp)
+trap 'rm -f "${log}"' EXIT
+
+# check <what> <outage|test> <log text>: whether outage.sh reads the log as ended by an outage.
+check() {
+    printf '%s\n' "$3" > "${log}"
+    code=0
+    sh "${outage}" "${log}" > /dev/null || code=$?
+    case $2-${code} in
+        outage-0 | test-1) ok ;;
+        outage-*) bad "$1: not read as an outage" ;;
+        *) bad "$1: read as an outage" ;;
+    esac
+}
+
+# The lane of the kubeadm test as it ended on 503 from ghcr.io, with the diagnostics that followed.
+chart='Plan: 0 to add, 1 to change, 0 to destroy.
+
+Error: Error locating chart
+
+  with module.management_cluster.helm_release.proxmox_csi,
+  on .terraform/modules/management_cluster/management-cluster/storage.tf line 223, in resource "helm_release" "proxmox_csi":
+ 223: resource "helm_release" "proxmox_csi" {
+
+Unable to locate chart
+oci://ghcr.io/sergelogvinov/charts/proxmox-csi-plugin@sha256:bbd954924333b2c6dd0a01ed6b347f0798c4ed9f2de99b0c3d0bcef3e9f9efdd:
+failed to perform "FetchReference" on source: GET
+"https://ghcr.io/v2/sergelogvinov/charts/proxmox-csi-plugin/manifests/sha256:bbd954924333b2c6dd0a01ed6b347f0798c4ed9f2de99b0c3d0bcef3e9f9efdd":
+GET
+"https://ghcr.io/token?scope=repository%3Asergelogvinov%2Fcharts%2Fproxmox-csi-plugin%3Apull&service=ghcr.io":
+response status code 503: unavailable: service unavailable
+
+cilium:
+command terminated with exit code 124
+error: error from server (NotFound): namespaces "headlamp" not found in namespace "headlamp"
+make: *** [Makefile:513: e2e-workload-cluster] Error 1'
+check "a chart fetch answered 503 by the registry" outage "${chart}"
+
+printf '%s\n' "${chart}" > "${log}"
+got=$(sh "${outage}" "${log}")
+if [ "${got}" = 'response status code 503: unavailable: service unavailable' ]; then ok; else bad "the status line: ${got}"; fi
+
+check "a release download answered 502 by GitHub" outage 'Error: download failed
+GET "https://github.com/siderolabs/talos/releases/download/v1/talosctl-linux-amd64": 502 Bad Gateway'
+check "an image pull answered 503 by quay.io" outage 'Error: pulling image
+GET https://quay.io/v2/x/manifests/latest: unexpected status code 503 Service Unavailable'
+
+check "an assertion" test 'Error: expected the node to be Ready, got NotReady
+make: *** [Makefile:513: e2e-workload-cluster] Error 1'
+check "a timeout of our own wait" test 'Error: timed out after 1800s waiting for ghcr.io/x to be pulled by the kubelet'
+check "a 5xx from a host of our own" test 'Error: GET https://pve.example.test:8006/api2/json: response status code 503'
+check "a 404 from a registry" test 'Error: GET https://ghcr.io/v2/x/manifests/y: response status code 404: not found'
+check "no error block" test 'all steps passed'
+check "an earlier outage, a later test failure" test "${chart}
+Error: expected 3 replicas, got 2"
+check "an outage the test went on from, only a lowercase error after" outage "${chart}
+error: error from server (NotFound): namespaces \"headlamp\" not found"
+
+rm -f "${log}"
+code=0
+sh "${outage}" "${log}" > /dev/null || code=$?
+if [ "${code}" -eq 1 ]; then ok; else bad "a missing log: status ${code}"; fi
+
+printf '%d passed, %d failed\n' "${passes}" "${failures}"
+[ "${failures}" -eq 0 ]
