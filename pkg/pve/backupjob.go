@@ -51,6 +51,9 @@ type BackupStorage struct {
 	Shared  flag   `json:"shared"`
 	Active  flag   `json:"active"`
 	Avail   number `json:"avail"`
+	// Nodes is the storage's node limit, comma separated, which /nodes/{node}/storage does not list.
+	// Empty for a storage on every node.
+	Nodes string `json:"nodes"`
 }
 
 // OffNode tells whether a backup on the storage outlives the node: it is Proxmox Backup Server or
@@ -58,8 +61,8 @@ type BackupStorage struct {
 func (s BackupStorage) OffNode() bool { return s.Type == "pbs" || bool(s.Shared) }
 
 // BestBackupStorage picks the storage an appliance backup goes to among a node's storages that take
-// backups: Proxmox Backup Server, then a shared storage, then a local one, and within each the most
-// free. Empty when none is active.
+// backups: Proxmox Backup Server, then a shared storage, then a local one, and within each one
+// without a node limit, then the most free. Empty when none is active.
 func BestBackupStorage(list []BackupStorage) string {
 	const (
 		rankPBS = iota
@@ -86,7 +89,7 @@ func BestBackupStorage(list []BackupStorage) string {
 		return ""
 	}
 	return slices.MinFunc(active, func(a, b BackupStorage) int {
-		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(b.Avail, a.Avail))
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(min(len(a.Nodes), 1), min(len(b.Nodes), 1)), cmp.Compare(b.Avail, a.Avail))
 	}).Storage
 }
 

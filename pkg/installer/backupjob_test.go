@@ -71,6 +71,27 @@ func TestInstallWarnsOfABackupJobOnNodeLocalStorage(t *testing.T) {
 	}
 }
 
+// A shared storage limited to some nodes loses to one on every node, and is warned of where it is
+// the only one, since an HA move off its nodes fails the backup.
+func TestInstallPrefersABackupStorageOnEveryNode(t *testing.T) {
+	t.Parallel()
+	limited := `{"storage":"nas","type":"nfs","shared":1,"active":1,"avail":900}`
+	h := newHarness(t, opts{dhcp: true})
+	h.exec.on("pvesh get /nodes/pve1/storage --content backup --enabled 1", `[`+limited+`,{"storage":"nas2","type":"nfs","shared":1,"active":1,"avail":100}]`)
+	h.exec.on("pvesh get /storage", `[{"storage":"nas","nodes":"pve1,pve2"},{"storage":"nas2"}]`)
+	out, err := plainOn(t, h, Config{PVEEntry: "no"})
+	if err != nil || h.exec.last("pvesh create /cluster/backup") != jobFor("nas2") || strings.Contains(out, "HA moves") {
+		t.Errorf("job %q: %v\n%s", h.exec.last("pvesh create /cluster/backup"), err, out)
+	}
+	h = newHarness(t, opts{dhcp: true})
+	h.exec.on("pvesh get /nodes/pve1/storage --content backup --enabled 1", `[`+limited+`]`)
+	h.exec.on("pvesh get /storage", `[{"storage":"nas","nodes":"pve1,pve2"}]`)
+	out, err = plainOn(t, h, Config{PVEEntry: "no"})
+	if err != nil || !strings.Contains(out, "storage nas, which only nodes pve1,pve2 have. If Proxmox VE HA moves the container") {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
 // Without a storage that takes backups the install says what to do and goes on.
 func TestInstallWithoutABackupStorageSaysSo(t *testing.T) {
 	t.Parallel()

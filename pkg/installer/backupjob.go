@@ -47,6 +47,15 @@ func (r *Runner) backupJob(ctx context.Context) (string, string) {
 	if out, err = n.run(ctx, "pvesh", "get", "/nodes/"+node+"/storage", "--content", "backup", "--enabled", "1", "--output-format", "json"); err == nil {
 		_ = json.Unmarshal([]byte(out), &storages)
 	}
+	if out, err = n.run(ctx, "pvesh", "get", "/storage", "--output-format", "json"); err == nil {
+		limits := map[string]string{}
+		for _, s := range jsonList(out) {
+			limits[str(s, "storage")] = str(s, "nodes")
+		}
+		for i := range storages {
+			storages[i].Nodes = limits[storages[i].Storage]
+		}
+	}
 	storage := pve.BestBackupStorage(storages)
 	if storage == "" {
 		return "", "No storage on node " + node + " takes backups, so no backup job includes container " + id +
@@ -60,9 +69,14 @@ func (r *Runner) backupJob(ctx context.Context) (string, string) {
 	if _, err = n.run(ctx, "pvesh", args...); err != nil {
 		return "", "Adding a backup job for container " + id + " failed (" + err.Error() + "). " + manual
 	}
-	if i := slices.IndexFunc(storages, func(s pve.BackupStorage) bool { return s.Storage == storage }); !storages[i].OffNode() {
+	chosen := storages[slices.IndexFunc(storages, func(s pve.BackupStorage) bool { return s.Storage == storage })]
+	switch {
+	case !chosen.OffNode():
 		return "daily to " + storage, "The backup of container " + id + " goes to storage " + storage + ", which only node " + node +
 			" has. Losing the node can lose the backup. Add a shared storage or Proxmox Backup Server under Datacenter, Storage."
+	case chosen.Nodes != "":
+		return "daily to " + storage, "The backup of container " + id + " goes to storage " + storage + ", which only nodes " + chosen.Nodes +
+			" have. If Proxmox VE HA moves the container to another node, the backup fails. Add a storage on every node under Datacenter, Storage."
 	}
 	return "daily to " + storage, ""
 }
