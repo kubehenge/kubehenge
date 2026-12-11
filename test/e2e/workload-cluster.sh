@@ -4560,8 +4560,11 @@ EOF
     # a stopped VM shows, gets 60 s. Ready=False stays at the class's 300 s, since a replacement worker
     # reports it for longer than 60 s while its CNI starts. The integration tier pins the classes' own
     # checks. The override has to repeat the class's remediation, or it would drop it. A stopped VM is
-    # held from replacement for hostOutageGraceMinutes, so the step sets it to its least, 5.
-    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json -p '[{"op": "add", "path": "/spec/topology/variables/-", "value": {"name": "hostOutageGraceMinutes", "value": 5}}, {"op": "add", "path": "/spec/topology/workers/machineDeployments/0/healthCheck", "value": {
+    # held from replacement for hostOutageGraceMinutes, so the step sets it to its least, 5. The whole
+    # variables list is replaced, since a cluster that already sets it refuses a second entry.
+    grace_vars=$(kubectl -n "${ns}" get "cluster/${name}" -o json |
+        jq -c '[.spec.topology.variables // [] | .[] | select(.name != "hostOutageGraceMinutes")] + [{name: "hostOutageGraceMinutes", value: 5}]')
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json -p '[{"op": "add", "path": "/spec/topology/variables", "value": '"${grace_vars}"'}, {"op": "add", "path": "/spec/topology/workers/machineDeployments/0/healthCheck", "value": {
   "checks": {"nodeStartupTimeoutSeconds": 1200, "unhealthyNodeConditions": [
     {"type": "Ready", "status": "Unknown", "timeoutSeconds": 60}, {"type": "Ready", "status": "False", "timeoutSeconds": 300}]},
   "remediation": {"maxInFlight": 1}}}]'
