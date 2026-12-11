@@ -116,6 +116,48 @@ func TestClusterValidatorHoldsUpgradesToOneMinorUp(t *testing.T) {
 	}
 }
 
+func TestAWaitingUpgradeCanBeWithdrawnAndASecondStepWaits(t *testing.T) {
+	t.Parallel()
+	h, _ := hooksFor(t)
+	v := &ClusterValidator{Hooks: h}
+	old := cluster()
+	running, spec := "v1.36.4+rke2r1", "v1.37.1+rke2r1"
+	old.Spec.Topology.Version = spec
+	setMachines := func(cp, workers string) {
+		old.Status.ControlPlane = &clusterv1.ClusterControlPlaneStatus{Versions: []clusterv1.StatusVersion{{Version: cp}}}
+		old.Status.Workers = &clusterv1.WorkersStatus{Versions: []clusterv1.StatusVersion{{Version: workers}}}
+	}
+	ask := func(version string) error {
+		c := old.DeepCopy()
+		c.Spec.Topology.Version = version
+		_, err := v.ValidateUpdate(context.Background(), old, c)
+		return err
+	}
+	setMachines(running, running)
+	if got := RunningVersion(old); got != running {
+		t.Errorf("running = %q, want %q", got, running)
+	}
+	if err := ask(running); err != nil {
+		t.Errorf("withdrawing before any new machine: %v", err)
+	}
+	if err := ask("v1.38.0+rke2r1"); err == nil || !strings.Contains(err.Error(), "control plane still runs "+running) {
+		t.Errorf("a second step while the control plane lags: %v", err)
+	}
+	if err := ask("v1.37.2+rke2r1"); err != nil {
+		t.Errorf("a patch of the version asked for: %v", err)
+	}
+	setMachines(spec, running)
+	if got := RunningVersion(old); got != running {
+		t.Errorf("running with the control plane up = %q, want %q", got, running)
+	}
+	if err := ask(running); err == nil || !strings.Contains(err.Error(), "restore a backup") {
+		t.Errorf("withdrawing after a new machine: %v", err)
+	}
+	if err := ask("v1.38.0+rke2r1"); err != nil {
+		t.Errorf("a second step with the control plane up: %v", err)
+	}
+}
+
 func TestVersionRulesMatchEachDistribution(t *testing.T) {
 	t.Parallel()
 	for d, good := range map[templates.Distribution]string{

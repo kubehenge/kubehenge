@@ -3,6 +3,7 @@ package provisioner
 import (
 	"fmt"
 	"regexp"
+	"slices"
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -117,8 +118,75 @@ func UpgradeRule(from, to string) string {
 	if !ok {
 		return ""
 	}
-	if now.Minor > was.Minor+1 || now.less(was) {
+	if now.less(was) {
+		return fmt.Sprintf("Kubernetes version: from %s, go up one minor version at most, never down. Kubernetes cannot go back, restore a backup to return to the older version", from)
+	}
+	if now.Minor > was.Minor+1 {
 		return fmt.Sprintf("Kubernetes version: from %s, go up one minor version at most, never down", from)
+	}
+	return ""
+}
+
+// machineVersions are the Kubernetes versions Cluster API reports for the cluster's control plane
+// and Machines.
+func machineVersions(c *clusterv1.Cluster) ([]string, []string) {
+	var controlPlane []string
+	if cp := c.Status.ControlPlane; cp != nil {
+		for _, v := range cp.Versions {
+			controlPlane = append(controlPlane, v.Version)
+		}
+	}
+	all := slices.Clone(controlPlane)
+	if w := c.Status.Workers; w != nil {
+		for _, v := range w.Versions {
+			all = append(all, v.Version)
+		}
+	}
+	return controlPlane, all
+}
+
+// lowestVersion is the lowest of versions, or "" when there are none or one has no known form.
+func lowestVersion(versions []string) string {
+	lowest, found := kubeVersion{}, ""
+	for _, v := range versions {
+		p, ok := parseKubeVersion(v)
+		if !ok {
+			return ""
+		}
+		if found == "" || p.less(lowest) {
+			lowest, found = p, v
+		}
+	}
+	return found
+}
+
+// RunningVersion is what a cluster runs: the lowest Kubernetes version among its control plane and
+// Machines, as Cluster API reports it. It is "" while none is reported.
+func RunningVersion(c *clusterv1.Cluster) string {
+	_, all := machineVersions(c)
+	return lowestVersion(all)
+}
+
+// VersionMoveRule says what is wrong with moving the cluster to version, judged against what it
+// runs as well as its spec, or returns "". A request back to the running version is let through
+// while no machine of any other version exists, so an upgrade that has not started can be withdrawn.
+func VersionMoveRule(c *clusterv1.Cluster, version string) string {
+	spec := c.Spec.Topology.Version
+	if version == spec {
+		return ""
+	}
+	cpVersions, all := machineVersions(c)
+	if len(all) > 0 && !slices.ContainsFunc(all, func(v string) bool { return v != version }) {
+		return ""
+	}
+	if UpgradeRunning(c) {
+		return UpgradeRunningRule
+	}
+	if msg := UpgradeRule(spec, version); msg != "" {
+		return msg
+	}
+	if cp := lowestVersion(cpVersions); cp != "" && UpgradeRule(cp, version) != "" {
+		return fmt.Sprintf("Kubernetes version: the control plane still runs %s, wait until it reaches %s before the next step", cp, spec)
 	}
 	return ""
 }
@@ -152,7 +220,7 @@ func validateTopology(old, c *clusterv1.Cluster) field.ErrorList {
 }
 
 // versionChangeRule is what refuses a cluster's version, as it is set or changed: a form it does
-// not have, a jump of more than one minor version, or a second upgrade while one runs.
+// not have, a jump of more than one minor version, or a second step while one is not done.
 func versionChangeRule(old, c *clusterv1.Cluster) string {
 	if old != nil && old.Spec.Topology.Version == c.Spec.Topology.Version {
 		return ""
@@ -160,10 +228,7 @@ func versionChangeRule(old, c *clusterv1.Cluster) string {
 	if msg := VersionRule(distributionOf(c), c.Spec.Topology.Version); msg != "" || old == nil {
 		return msg
 	}
-	if UpgradeRunning(old) {
-		return UpgradeRunningRule
-	}
-	return UpgradeRule(old.Spec.Topology.Version, c.Spec.Topology.Version)
+	return VersionMoveRule(old, c.Spec.Topology.Version)
 }
 
 // validateNamePrefix holds a node name prefix, as it is set or changed, to the rules of a cluster's

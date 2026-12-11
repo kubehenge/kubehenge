@@ -493,14 +493,12 @@ type machineView struct {
 
 // view describes a cluster to a user with privs on its pool. The interface changes clusters only in
 // the namespaces it manages, so elsewhere nothing is allowed whatever the privileges.
-// runningVersion is the version a cluster still runs while it upgrades, when the change that
-// started the upgrade says it.
+// runningVersion is the version a cluster runs while it is not the one its spec asks for.
 func runningVersion(c *clusterv1.Cluster) string {
-	if !provisioner.UpgradeRunning(c) {
-		return ""
+	if v := provisioner.RunningVersion(c); v != c.Spec.Topology.Version {
+		return v
 	}
-	rec, _ := changeOf(c)
-	return rec.From
+	return ""
 }
 
 func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, managed managedNamespaces) clusterView {
@@ -1762,10 +1760,7 @@ func checkUpgrade(c *clusterv1.Cluster, version string) string {
 	if msg := provisioner.VersionRule(templates.Distribution(dist), version); msg != "" {
 		return msg
 	}
-	if version != c.Spec.Topology.Version && provisioner.UpgradeRunning(c) {
-		return provisioner.UpgradeRunningRule
-	}
-	return provisioner.UpgradeRule(c.Spec.Topology.Version, version)
+	return provisioner.VersionMoveRule(c, version)
 }
 
 // setWorkerReplicas sets the replicas of the worker pool name. It tells whether the cluster has it.

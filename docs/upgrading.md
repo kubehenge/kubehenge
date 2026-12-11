@@ -198,6 +198,14 @@ Cluster API replaces the control-plane nodes one by one, then the workers. Each 
 
 With kubectl, set `spec.topology.version` ([clusters.md](clusters.md#day-two)). The change prints the same findings as warnings, from what the controller read within the last hour, and goes through either way.
 
+#### Going back
+
+Kubernetes cannot go back: restore a backup to return to the older version. An upgrade that has not made a new machine yet can be withdrawn by asking for the version the cluster runs. A second minor step waits until the control plane has reached the first.
+
+#### Going back
+
+Kubernetes cannot go back: restore a backup to return to the older version. An upgrade that has not made a new machine yet can be withdrawn by asking for the version the cluster runs. A second minor step waits until the control plane has reached the first.
+
 #### Warnings before an upgrade
 
 The dialog warns of two things inside the cluster. A warning does not stop the upgrade. `kubehenge cluster upgrade web --version v1.37.1` prints the same list and asks first, and `--yes` skips the question.
