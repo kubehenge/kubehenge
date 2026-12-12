@@ -77,6 +77,8 @@ func fakeTicketAPI(t *testing.T) *Accounts {
 			{"vmid": 168, "node": "two", "type": "qemu", "status": "unknown", "tags": "web", "pool": "kubehenge-templates"},
 			// 169's configuration is refused, which leaves the others listed.
 			{"vmid": 169, "node": "one", "type": "qemu", "name": "kubehenge-refused", "template": 1, "tags": "kubehenge;rke2-rocky-10", "pool": "kubehenge-templates"},
+			// 170's configuration is answered with an expired ticket, a failure of the whole read.
+			{"vmid": 170, "node": "one", "type": "qemu", "name": "kubehenge-expired", "template": 1, "tags": "kubehenge;rke2-rocky-10", "pool": "kubehenge-expired"},
 			// The appliance restored to 180, a clone of it at 181, and an untagged copy at 182.
 			{"vmid": 180, "node": "one", "type": "lxc", "name": "kubehenge", "tags": "kubehenge"},
 			{"vmid": 181, "node": "two", "type": "lxc", "name": "kubehenge", "tags": "kubehenge;test"},
@@ -98,7 +100,7 @@ func fakeTicketAPI(t *testing.T) *Accounts {
 			"162": {"name": "being-built"},
 			"164": {"name": "being-built-too"},
 		}
-		if status, refused := map[string]int{"167": 595, "169": http.StatusForbidden}[r.PathValue("vmid")]; refused {
+		if status, refused := map[string]int{"167": 595, "169": http.StatusForbidden, "170": http.StatusUnauthorized}[r.PathValue("vmid")]; refused {
 			w.WriteHeader(status)
 			return
 		}
@@ -331,6 +333,14 @@ func TestTemplatesOfAPoolWithTheirTags(t *testing.T) {
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Templates = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestTemplatesFailOnAnyReadErrorButARefusedPrivilege(t *testing.T) {
+	t.Parallel()
+	a := fakeTicketAPI(t)
+	if _, err := a.Templates(context.Background(), &Ticket{Username: "alice@pve", Ticket: "PVE:alice@pve:1"}, "kubehenge-expired"); !errors.Is(err, ErrAuthentication) {
+		t.Errorf("Templates with a configuration read refused as expired = %v, want ErrAuthentication", err)
 	}
 }
 

@@ -933,10 +933,12 @@ func (a *Accounts) templateMember(ctx context.Context, t *Ticket, g *Member) (Me
 		return Member{}, false, nil
 	case NodeUnreachable(err):
 		return down()
-	case err != nil:
-		// One VM that cannot be read does not fail the list.
+	case refused(err):
+		// One VM the user may not read does not fail the list.
 		g.Unread = hasTag(g.Tags, "kubehenge")
-		return *g, g.Unread, nil //nolint:nilerr // the VM is listed as unread, which fails nothing
+		return *g, g.Unread, nil
+	case err != nil:
+		return Member{}, false, err
 	}
 	g.Name, g.Template, g.Notes = config.Name, config.Template, config.Description
 	return *g, true, nil
@@ -1092,6 +1094,12 @@ func (a *Accounts) waitTask(ctx context.Context, t *Ticket, node, upid string) e
 		case <-time.After(interval):
 		}
 	}
+}
+
+// refused tells whether Proxmox VE refused a request for want of privileges.
+func refused(err error) bool {
+	r, ok := errors.AsType[*RefusedError](err)
+	return errors.Is(err, ErrForbidden) || ok && r.StatusCode == http.StatusForbidden
 }
 
 // notFound tells whether Proxmox VE refused a request because what it names does not exist, which
