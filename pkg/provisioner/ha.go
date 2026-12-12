@@ -138,6 +138,7 @@ const (
 	haGroupsNotMigrated = "GroupsNotMigrated"
 	haMixedVersions     = "MixedVersions"
 	haNoUsableNode      = "NoUsableNode"
+	haLocalStorage      = "LocalStorage"
 )
 
 // haGroupsError is what Proxmox VE answers a rule written while its HA groups are not migrated.
@@ -150,10 +151,18 @@ const haRulesRetry = 5 * time.Minute
 const haNodesRetry = 30 * time.Second
 
 // writeHARules writes the cluster's HA rules, or none while they cannot take effect, and keeps
-// HARulesPendingCondition to match. It tells whether they wait.
+// HARulesPendingCondition to match. It tells whether the rules wait.
 func writeHARules(ctx context.Context, r *HAReconciler, cluster *clusterv1.Cluster, pool string, s *haState, members, allowed []string, takesPart bool) (bool, error) {
 	var cond *metav1.Condition
 	switch mixed := takesPart && haVersionsMixed(ctx, r); {
+	case s.local != "":
+		cond = &metav1.Condition{
+			Status: metav1.ConditionTrue, Reason: haLocalStorage,
+			Message: "Storage " + s.local + " is local to each node, so the cluster's VMs stay out of HA. Use shared storage for the default and every extra class to include them.",
+		}
+		if err := r.reconcileRules(ctx, pool, s, members, allowed); err != nil {
+			return false, err
+		}
 	case mixed:
 		cond = &metav1.Condition{
 			Status: metav1.ConditionTrue, Reason: haMixedVersions,
@@ -182,12 +191,12 @@ func writeHARules(ctx context.Context, r *HAReconciler, cluster *clusterv1.Clust
 	}
 	have := meta.FindStatusCondition(cluster.Status.Conditions, HARulesPendingCondition)
 	if cond == nil && have == nil || cond != nil && have != nil && have.Reason == cond.Reason && have.Message == cond.Message {
-		return cond != nil, nil
+		return cond != nil && s.local == "", nil
 	}
 	if _, err := markCluster(ctx, r.Client, r.Client, client.ObjectKeyFromObject(cluster), HARulesPendingCondition, cond); err != nil && !apierrors.IsNotFound(err) {
 		return false, fmt.Errorf("marking the cluster's HA rules: %w", err)
 	}
-	return cond != nil, nil
+	return cond != nil && s.local == "", nil
 }
 
 // haVersionsMixed tells whether the Proxmox VE nodes run different major versions. A read that fails
@@ -252,6 +261,8 @@ type haState struct {
 	rules     map[string]haRuleConfig
 	nodes     []string
 	located   map[int64]string
+	// local is the first node-local storage of the cluster being reconciled, which keeps it out of HA.
+	local string
 }
 
 // Reconcile implements reconcile.Reconciler.
@@ -352,8 +363,9 @@ func (r *HAReconciler) read(ctx context.Context) (*haState, error) {
 
 // placement tells whether the cluster's control-plane VMs take part in HA, and the nodes HA may
 // move them to when that is fewer than all: those the cluster may use that have its storage and a
-// CPU its node OS runs on.
+// CPU its node OS runs on. A storage that is not shared keeps the cluster out, and s.local names it.
 func (r *HAReconciler) placement(ctx context.Context, cluster *clusterv1.Cluster, s *haState) (bool, []string, error) {
+	s.local = ""
 	if r.HA == nil || !cluster.DeletionTimestamp.IsZero() {
 		return false, nil, nil
 	}
@@ -365,17 +377,33 @@ func (r *HAReconciler) placement(ctx context.Context, cluster *clusterv1.Cluster
 	if err != nil {
 		return false, nil, err
 	}
+	all, err := clusterStorages(cluster)
+	if err != nil {
+		return false, nil, err
+	}
 	list, err := storages(ctx, r.Proxmox)
 	if err != nil {
 		return false, nil, err
 	}
-	i := slices.IndexFunc(list, func(c storageConfig) bool { return c.Storage == name })
-	if i < 0 {
-		return false, nil, fmt.Errorf("storage %s is not visible to the token", name)
+	var def *storageConfig
+	for _, used := range all {
+		i := slices.IndexFunc(list, func(c storageConfig) bool { return c.Storage == used })
+		if i < 0 {
+			return false, nil, fmt.Errorf("storage %s is not visible to the token", used)
+		}
+		if used == name {
+			def = &list[i]
+		}
+		// HA moves and restarts a VM only where its disks are reachable from the other nodes.
+		if list[i].Shared == 0 && s.local == "" {
+			s.local = used
+		}
 	}
-	// HA moves and restarts a VM only where its disks are reachable from the other nodes.
-	if list[i].Shared == 0 {
+	if s.local != "" {
 		return false, nil, nil
+	}
+	if def == nil {
+		return false, nil, fmt.Errorf("storage %s is not visible to the token", name)
 	}
 	chosen, _, err := optionalVariable[[]string](cluster, allowedNodesVariable)
 	if err != nil {
@@ -385,7 +413,7 @@ func (r *HAReconciler) placement(ctx context.Context, cluster *clusterv1.Cluster
 	if err != nil {
 		return false, nil, err
 	}
-	return true, haNodes(s.nodes, chosen, list[i].Nodes, below), nil
+	return true, haNodes(s.nodes, chosen, def.Nodes, below), nil
 }
 
 // nodesBelow are the online nodes whose CPU does not reach the level the cluster's node OS needs.

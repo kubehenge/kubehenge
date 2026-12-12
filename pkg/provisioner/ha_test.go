@@ -18,6 +18,7 @@ import (
 
 	"github.com/luthermonson/go-proxmox"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -792,5 +793,19 @@ func TestHANodes(t *testing.T) {
 		if got := haNodes(known, tc.chosen, tc.storage, tc.below); !slices.Equal(got, tc.want) || (got == nil) != (tc.want == nil) {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestHAStaysOutWhileAnExtraClassIsOnLocalStorage(t *testing.T) {
+	t.Parallel()
+	web := cluster(variableOf("storage", `"ceph"`), variableOf(StorageClassesVariable, `[{"name":"fast","storage":"local-lvm"}]`))
+	f := newHAFixture(t, web, "pve1", "pve2", "pve3")
+	f.reconcile()
+	if got := f.pve.haResources(); len(got) != 0 {
+		t.Errorf("HA resources %v", got)
+	}
+	cond := apimeta.FindStatusCondition(readCluster(t, f.kube, "web").Status.Conditions, HARulesPendingCondition)
+	if cond == nil || cond.Reason != haLocalStorage || !strings.Contains(cond.Message, "local-lvm") {
+		t.Errorf("condition %v", cond)
 	}
 }

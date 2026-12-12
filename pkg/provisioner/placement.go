@@ -163,6 +163,11 @@ func (p *Placer) place(ctx context.Context, c *clusterv1.Cluster, online []Node,
 		log.Error(err, "reading the cluster's nodes and storage", "cluster", client.ObjectKeyFromObject(c))
 		return nil
 	}
+	storages, err := clusterStorages(c)
+	if err != nil {
+		log.Error(err, "reading the cluster's storages", "cluster", client.ObjectKeyFromObject(c))
+		return nil
+	}
 	// The annotation lists every node the cluster could use, whichever it chose, for the hook to
 	// narrow. Whether a VM has a place at all is judged against the chosen ones.
 	hosts, _ := nodesToPlace(online, level, nil, storage)
@@ -192,7 +197,7 @@ func (p *Placer) place(ctx context.Context, c *clusterv1.Cluster, online []Node,
 	}
 	p.record(ctx, c, hosts, refusedForFaults(blocked, hosts, skipped))
 	p.unpinStale(ctx, c, pinnable(chosen, hosts))
-	return &volumeJob{cluster: c, chosen: chosen, storage: storage, hosts: pinnable(chosen, hosts), leftOut: why}
+	return &volumeJob{cluster: c, chosen: chosen, storages: storages, hosts: pinnable(chosen, hosts), leftOut: why}
 }
 
 // nodeNames are the names of the nodes, kept to chosen where the cluster chose any.

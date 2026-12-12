@@ -880,3 +880,27 @@ func TestControlPlaneRollGoesOnWhereTheVolumeNodeIsDown(t *testing.T) {
 		t.Errorf("the condition is %+v, want %s", cond, reasonNodeOffline)
 	}
 }
+
+// An extra StorageClass on node-local storage is read whatever the default storage is.
+func TestPlacerRecordsTheVolumesOfAnExtraClassOnLocalStorage(t *testing.T) {
+	t.Parallel()
+	web := volumeCluster(t)
+	web.Spec.Topology.Variables = []clusterv1.ClusterVariable{
+		clusterVariable(t, "storage", "ceph"),
+		clusterVariable(t, StorageClassesVariable, []StorageClassSpec{{Name: "fast", Storage: "local-lvm"}}),
+	}
+	p, c, _ := volumePlacer(t, []client.Object{web}, StorageSite{}, allUp(),
+		[]client.Object{localVolume("data-0", "pve2", "local-lvm"), localVolume("other", "pve1", "ceph")})
+	nodes := []string{"pve1", "pve2", "pve3"}
+	p.Sites = fakeSites{sites: &Sites{Storages: map[string]StorageSite{
+		"ceph":      {Shared: true, Nodes: nodes, Active: nodes},
+		"local-lvm": {Nodes: nodes, Active: nodes},
+	}}}
+	placeRound(t, p)
+	if v := readCluster(t, c, "web").Annotations[VolumeNodesAnnotation]; v != "pve2" {
+		t.Errorf("records %q, want the node of the extra class's volume", v)
+	}
+	if cond := volumesCondition(t, c); cond == nil || !strings.Contains(cond.Message, "data-0") {
+		t.Errorf("condition %v, want the volume without a worker named", cond)
+	}
+}

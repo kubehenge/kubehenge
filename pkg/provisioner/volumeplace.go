@@ -72,17 +72,17 @@ const defaultVolumeTimeout = 5 * time.Second
 // placerFieldOwner writes what the Placer changes on ProxmoxMachines.
 const placerFieldOwner = client.FieldOwner("kubehenge-placer")
 
-// volumesByNode are the bound volumes of the CSI plugin on storage, each as its claim's
+// volumesByNode are the bound volumes of the CSI plugin on storages, each as its claim's
 // namespace/name, by the Proxmox VE node their node affinity keeps them to. A volume that more
 // than one node reaches is left out.
-func volumesByNode(pvs []corev1.PersistentVolume, storage string) map[string][]string {
+func volumesByNode(pvs []corev1.PersistentVolume, storages []string) map[string][]string {
 	out := map[string][]string{}
 	for i := range pvs {
 		pv := &pvs[i]
 		if pv.Spec.CSI == nil || pv.Spec.CSI.Driver != csiDriver || pv.Status.Phase != corev1.VolumeBound {
 			continue
 		}
-		if parts := strings.SplitN(pv.Spec.CSI.VolumeHandle, "/", handleFields); len(parts) != handleFields || parts[2] != storage {
+		if parts := strings.SplitN(pv.Spec.CSI.VolumeHandle, "/", handleFields); len(parts) != handleFields || !slices.Contains(storages, parts[2]) {
 			continue
 		}
 		if node := zoneOf(pv); node != "" {
@@ -265,13 +265,13 @@ func nodeOf(pm *unstructured.Unstructured) string {
 }
 
 // volumeJob is what reading one cluster's volumes needs from its placement: the nodes it chose,
-// its storage, and the nodes a new VM of it may go to now.
+// its storages, and the nodes a new VM of it may go to now.
 type volumeJob struct {
-	cluster *clusterv1.Cluster
-	chosen  []string
-	storage string
-	hosts   []string
-	leftOut map[string]leftOut
+	cluster  *clusterv1.Cluster
+	chosen   []string
+	storages []string
+	hosts    []string
+	leftOut  map[string]leftOut
 }
 
 // leftOut says why the Placer keeps a cluster's new VMs off an online node, as the end of a
@@ -322,20 +322,24 @@ func (p *Placer) startVolumes(ctx context.Context, jobs []volumeJob, online []No
 	})
 }
 
-// markVolumes records on a cluster on storage local to each node which nodes hold its volumes,
-// and which of those volumes have no worker on their node. On shared storage it clears both.
+// markVolumes records on a cluster with storage local to each node which nodes hold its volumes,
+// and which of those volumes have no worker on their node. Shared storages are left out, and where
+// every one is shared it clears both.
 func (p *Placer) markVolumes(ctx context.Context, job *volumeJob, online []Node, sites *Sites) {
 	c := job.cluster
 	log := ctrl.LoggerFrom(ctx).WithName("placer").WithValues("cluster", client.ObjectKeyFromObject(c))
-	site, known := sites.Storages[job.storage]
+	local := slices.DeleteFunc(slices.Clone(job.storages), func(s string) bool {
+		site, known := sites.Storages[s]
+		return !known || site.Shared
+	})
 	var volumes map[string][]string
-	if known && !site.Shared {
+	if len(local) > 0 {
 		// Until its control plane is up a cluster has no volumes, and its API does not answer.
 		if !meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.ClusterControlPlaneInitializedCondition) {
 			return
 		}
 		var read bool
-		if volumes, read = p.readVolumes(ctx, c, job.storage); !read {
+		if volumes, read = p.readVolumes(ctx, c, local); !read {
 			return
 		}
 	}
@@ -348,7 +352,7 @@ func (p *Placer) markVolumes(ctx context.Context, job *volumeJob, online []Node,
 		}
 	}
 	nodes, cond := volumeReport(&volumeFacts{
-		volumes: volumes, site: site, storage: job.storage, online: online, chosen: job.chosen, hosts: job.hosts, leftOut: job.leftOut, workers: workers,
+		volumes: volumes, local: local, sites: sites.Storages, online: online, chosen: job.chosen, hosts: job.hosts, leftOut: job.leftOut, workers: workers,
 	})
 	p.recordVolumeNodes(ctx, c, nodes)
 	have := meta.FindStatusCondition(c.Status.Conditions, VolumesWithoutWorkerCondition)
@@ -360,10 +364,10 @@ func (p *Placer) markVolumes(ctx context.Context, job *volumeJob, online []Node,
 	}
 }
 
-// readVolumes reads the cluster's bound volumes on storage by node, within the Placer's
+// readVolumes reads the cluster's bound volumes on storages by node, within the Placer's
 // VolumeTimeout. read is false while the cluster cannot be read in that time. A read that runs
 // over is left to end on the client's own timeout.
-func (p *Placer) readVolumes(ctx context.Context, c *clusterv1.Cluster, storage string) (map[string][]string, bool) {
+func (p *Placer) readVolumes(ctx context.Context, c *clusterv1.Cluster, storages []string) (map[string][]string, bool) {
 	log := ctrl.LoggerFrom(ctx).WithName("placer").WithValues("cluster", client.ObjectKeyFromObject(c))
 	timeout := cmp.Or(p.VolumeTimeout, defaultVolumeTimeout)
 	bounded, cancel := context.WithTimeout(ctx, timeout)
@@ -392,7 +396,7 @@ func (p *Placer) readVolumes(ctx context.Context, c *clusterv1.Cluster, storage 
 		if r.err != nil || !r.found {
 			return nil, false
 		}
-		return volumesByNode(r.pvs, storage), true
+		return volumesByNode(r.pvs, storages), true
 	case <-bounded.Done():
 		if ctx.Err() == nil {
 			log.Info("the cluster's persistent volumes were not read in time", "timeout", timeout.String())
@@ -401,13 +405,13 @@ func (p *Placer) readVolumes(ctx context.Context, c *clusterv1.Cluster, storage 
 	}
 }
 
-// volumeFacts are what volumeReport judges: the volumes by node, the cluster's storage and where it
-// is configured, the nodes online, those the cluster chose, those a new VM of it may go to now and
+// volumeFacts are what volumeReport judges: the volumes by node, the cluster's node-local storages
+// and where each is configured, the nodes online, those the cluster chose, those a new VM of it may go to now and
 // why the others are left out, and the machines that run its pods.
 type volumeFacts struct {
 	volumes map[string][]string
-	site    StorageSite
-	storage string
+	local   []string
+	sites   map[string]StorageSite
 	online  []Node
 	chosen  []string
 	hosts   []string
@@ -428,7 +432,7 @@ func volumeReport(f *volumeFacts) ([]string, *metav1.Condition) {
 	usable := 0
 	// The webhook fills the nodes in this order, so the advice follows it too.
 	for _, n := range byVolumes(f.volumes, slices.Collect(maps.Keys(f.volumes))) {
-		if !slices.Contains(f.site.Nodes, n) {
+		if !slices.ContainsFunc(f.local, func(s string) bool { return slices.Contains(f.sites[s].Nodes, n) }) {
 			without = append(without, bareNode{n, reasonNodeGone})
 			continue
 		}
@@ -444,6 +448,17 @@ func volumeReport(f *volumeFacts) ([]string, *metav1.Condition) {
 	return nodes, withoutCondition(f, nodes, without, usable)
 }
 
+// inactiveOn is a node-local storage of the cluster that is not active on node, "" where none is.
+func (f *volumeFacts) inactiveOn(node string) string {
+	i := slices.IndexFunc(f.online, func(o Node) bool { return o.Name == node })
+	for _, s := range f.local {
+		if i >= 0 && slices.Contains(f.online[i].InactiveStorages, s) || !slices.Contains(f.sites[s].Active, node) {
+			return s
+		}
+	}
+	return ""
+}
+
 // whyNoWorker is why a node with volumes and without a worker cannot take one, "" where it can.
 func whyNoWorker(f *volumeFacts, n string) string {
 	i := slices.IndexFunc(f.online, func(o Node) bool { return o.Name == n })
@@ -454,7 +469,7 @@ func whyNoWorker(f *volumeFacts, n string) string {
 		return reasonNodeOffline
 	case f.online[i].Maintenance:
 		return reasonNodeMaintenance
-	case slices.Contains(f.online[i].InactiveStorages, f.storage) || !slices.Contains(f.site.Active, n):
+	case f.inactiveOn(n) != "":
 		return reasonStorageInactive
 	case !slices.Contains(f.hosts, n):
 		return reasonNodeUnavailable
@@ -487,7 +502,7 @@ func withoutCondition(f *volumeFacts, volumeNodes []string, without []bareNode, 
 			r, text = reasonNoWorker, a.advise(b.node)
 		}
 		if text == "" {
-			text = volumeSentence(r, b.node, f.volumes[b.node], f.storage, usable, f.workers.count)
+			text = volumeSentence(r, b.node, f.volumes[b.node], f.inactiveOn(b.node), usable, f.workers.count)
 		}
 		sentences = append(sentences, text)
 		if reason == "" || slices.Index(reasonOrder, r) < slices.Index(reasonOrder, reason) {
