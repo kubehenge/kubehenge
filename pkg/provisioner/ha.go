@@ -451,11 +451,13 @@ func (r *HAReconciler) reconcileMachines(ctx context.Context, machines []cluster
 	var members []string
 	waiting := false
 	seen := map[string]bool{}
+	var errs []error
 	for i := range machines {
 		m := &machines[i]
 		got, err := r.reconcileMachine(ctx, m, s, hc)
 		if err != nil {
-			return nil, false, fmt.Errorf("machine %s: %w", m.Name, err)
+			// The others go on, so that a deleting machine's hook is released though another machine fails.
+			errs = append(errs, fmt.Errorf("machine %s: %w", m.Name, err))
 		}
 		seen[got.sid] = true
 		if got.member {
@@ -467,13 +469,14 @@ func (r *HAReconciler) reconcileMachines(ctx context.Context, machines []cluster
 	for sid, res := range s.resources {
 		if res.Comment == hc.comment && !seen[sid] {
 			if err := r.removeResource(ctx, sid); err != nil {
-				return nil, false, err
+				errs = append(errs, err)
+				continue
 			}
 			s.forget(sid)
 		}
 	}
 	slices.Sort(members)
-	return members, waiting, nil
+	return members, waiting, errors.Join(errs...)
 }
 
 // machineHA is where one control-plane machine stands: its VM's HA resource, whether that is one

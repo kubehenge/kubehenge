@@ -51,6 +51,8 @@ type fakeHA struct {
 	// list.
 	unlisted map[string]bool
 	ghosts   map[string]string
+	// refused are the resources Proxmox VE will not add.
+	refused map[string]bool
 }
 
 func newFakeHA(nodes ...string) *fakeHA {
@@ -140,6 +142,9 @@ func (f *fakeHA) answerHA(method, path string, body map[string]any) (any, error)
 		return list, nil
 	case method == http.MethodPost && path == "/cluster/ha/resources":
 		sid := text(body, "sid")
+		if f.refused[sid] {
+			return nil, fmt.Errorf("cannot add %s", sid)
+		}
 		if _, ok := f.resources[sid]; ok {
 			return nil, fmt.Errorf("resource ID '%s' already defined", sid)
 		}
@@ -915,6 +920,26 @@ func TestHAReleasesDeletedMachinesWhenPlacementFails(t *testing.T) {
 		t.Errorf("hooked %v: the deleted machine still holds its hook", got)
 	}
 	if _, ok := f.pve.haResources()["vm:101"]; ok {
+		t.Error("the deleted machine's HA resource is still there")
+	}
+}
+
+// A machine whose HA resource cannot be added does not keep a deleting machine's hook.
+func TestHAReleasesDeletedMachinesWhenAnotherMachineFails(t *testing.T) {
+	t.Parallel()
+	f := newHAFixture(t, shared(), "pve1", "pve2", "pve3")
+	f.reconcile()
+	// web-cp-1a sorts before web-cp-2, so the loop reaches it first.
+	f.add("web-cp-1a", 104, "pve1")
+	f.pve.refused = map[string]bool{"vm:104": true}
+	f.remove("web-cp-2")
+	if _, err := f.r.Reconcile(t.Context(), ctrl.Request{Namespace: "team-a", Name: "web"}); err == nil {
+		t.Fatal("the failed machine's error was not returned")
+	}
+	if got := f.hooked(); slices.Contains(got, "web-cp-2") {
+		t.Errorf("hooked %v: the deleted machine still holds its hook", got)
+	}
+	if _, ok := f.pve.haResources()["vm:103"]; ok {
 		t.Error("the deleted machine's HA resource is still there")
 	}
 }

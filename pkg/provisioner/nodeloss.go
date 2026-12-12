@@ -56,6 +56,9 @@ type deletingMachine struct {
 	// guest is the VM as Proxmox VE lists it, and listed whether it does.
 	guest  pveGuest
 	listed bool
+	// haHeld is a machine that still holds the HA hook, so its ProxmoxMachine is not deleting yet.
+	// It is never forgotten: its VM may still be an HA resource.
+	haHeld bool
 }
 
 // settleDeletingMachines lets go of machines being deleted whose VM can no longer be destroyed, and
@@ -72,6 +75,8 @@ func (w *VMWatch) settleDeletingMachines(ctx context.Context, c *clusterv1.Clust
 	for i := range stuck {
 		d := &stuck[i]
 		switch {
+		case d.haHeld:
+			errs = append(errs, w.markStalled(ctx, d, look))
 		case look.goneGuest(d.vmid):
 			errs = append(errs, w.forget(ctx, c, d, fmt.Sprintf("Proxmox VE node %s has left the cluster", d.guest.Node)))
 		case d.m.Annotations[ForgetAnnotation] != "":
@@ -111,7 +116,12 @@ func (w *VMWatch) deletingMachines(ctx context.Context, c *clusterv1.Cluster, lo
 	for i := range machines.Items {
 		m := &machines.Items[i]
 		pm := byName[m.Spec.InfrastructureRef.Name]
-		if m.DeletionTimestamp.IsZero() || pm == nil || pm.GetDeletionTimestamp().IsZero() || !slices.Contains(pm.GetFinalizers(), capmoxFinalizer) {
+		if m.DeletionTimestamp.IsZero() || pm == nil {
+			continue
+		}
+		pmDeleting := !pm.GetDeletionTimestamp().IsZero() && slices.Contains(pm.GetFinalizers(), capmoxFinalizer)
+		haHeld := !pmDeleting && m.Annotations[HAHook] != ""
+		if !pmDeleting && !haHeld {
 			continue
 		}
 		vmid, found, _ := unstructured.NestedInt64(pm.Object, "spec", "virtualMachineID")
@@ -119,7 +129,7 @@ func (w *VMWatch) deletingMachines(ctx context.Context, c *clusterv1.Cluster, lo
 			continue
 		}
 		g, listed := look.guests[vmid]
-		out = append(out, deletingMachine{m: m, pm: pm, vmid: vmid, guest: g, listed: listed})
+		out = append(out, deletingMachine{m: m, pm: pm, vmid: vmid, guest: g, listed: listed, haHeld: haHeld})
 	}
 	return out, nil
 }
@@ -143,6 +153,8 @@ func forgetRefusal(d *deletingMachine, look *vmLook, now time.Time) string {
 // stalledWhy says what keeps capmox from finishing a machine's deletion.
 func stalledWhy(d *deletingMachine, look *vmLook) string {
 	switch {
+	case d.haHeld:
+		return fmt.Sprintf("waiting for Kubehenge to take VM %d out of Proxmox VE HA", d.vmid)
 	case !d.listed:
 		return fmt.Sprintf("VM %d is not listed in Proxmox VE, or not by this token. capmox cannot find it to destroy it", d.vmid)
 	case look.maintenance[d.guest.Node]:
