@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -253,4 +254,41 @@ func TestRemoveRefusesAnOlderState(t *testing.T) {
 	if j := waitFor(t, a); j.State != StateFailed || j.Stale == nil || removed.Load() {
 		t.Errorf("removal by an older state: %+v, removed %v", j, removed.Load())
 	}
+}
+
+func TestWaitAdoptLeaseRetriesUntilTheAPIAnswers(t *testing.T) { //nolint:paralleltest // shortens package variables
+	shortenRestoredAPI(t)
+	a, management := leased(t, 4)
+	var refused atomic.Int32
+	management.PrependReactor("get", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if refused.Add(1) <= 2 {
+			return true, nil, errors.New("connection refused")
+		}
+		return false, nil, nil
+	})
+	if err := a.waitAdoptLease(t.Context(), &Job{}, management); err != nil {
+		t.Fatal(err)
+	}
+	if local := a.localGeneration(); local != 4 {
+		t.Errorf("generation %d here after adopting, want 4", local)
+	}
+}
+
+func TestWaitAdoptLeaseGivesUp(t *testing.T) { //nolint:paralleltest // shortens package variables
+	shortenRestoredAPI(t)
+	a, management := leased(t, 4)
+	management.PrependReactor("get", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("connection refused")
+	})
+	err := a.waitAdoptLease(t.Context(), &Job{}, management)
+	if err == nil || !strings.Contains(err.Error(), "API did not answer within 50ms: ") || !strings.Contains(err.Error(), "connection refused") {
+		t.Errorf("error %v", err)
+	}
+}
+
+func shortenRestoredAPI(t *testing.T) {
+	t.Helper()
+	poll, limit := restoredAPIPoll, restoredAPITimeout
+	restoredAPIPoll, restoredAPITimeout = 5*time.Millisecond, 50*time.Millisecond
+	t.Cleanup(func() { restoredAPIPoll, restoredAPITimeout = poll, limit })
 }

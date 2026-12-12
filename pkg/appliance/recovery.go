@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"filippo.io/age"
+	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/client-go/kubernetes"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
@@ -500,7 +502,7 @@ func (a *Appliance) recreate(ctx context.Context, j *Job, r *recreation) error {
 	if err = a.Talos.Restore(ctx, r.admin, r.nodes, open, j.Add); err != nil {
 		return fmt.Errorf("restoring etcd: %w", err)
 	}
-	if err = a.adoptRestoredLease(ctx, r); err != nil {
+	if err = a.adoptRestoredLease(ctx, j, r); err != nil {
 		return err
 	}
 	j.Add("Applying the management cluster whole")
@@ -516,7 +518,7 @@ func (a *Appliance) recreate(ctx context.Context, j *Job, r *recreation) error {
 
 // adoptRestoredLease takes the generation the restored etcd holds, since the administrator chose
 // this snapshot on purpose. Without it the whole apply refuses the restored cluster as newer.
-func (a *Appliance) adoptRestoredLease(ctx context.Context, r *recreation) error {
+func (a *Appliance) adoptRestoredLease(ctx context.Context, j *Job, r *recreation) error {
 	env, err := a.env(r.passphrase, ticketAuth(r.ticket))
 	if err != nil {
 		return err
@@ -525,9 +527,30 @@ func (a *Appliance) adoptRestoredLease(ctx context.Context, r *recreation) error
 	if err != nil || kube == nil {
 		return err
 	}
-	_, err = a.adoptClusterLease(ctx, kube)
-	return err
+	return a.waitAdoptLease(ctx, j, kube)
 }
+
+// waitAdoptLease retries the read, since the API answers only some time after etcd is back.
+func (a *Appliance) waitAdoptLease(ctx context.Context, j *Job, kube kubernetes.Interface) error {
+	j.Add("Waiting for the management cluster's API")
+	var last error
+	err := wait.PollUntilContextTimeout(ctx, restoredAPIPoll, restoredAPITimeout, true, func(ctx context.Context) (bool, error) {
+		_, last = a.adoptClusterLease(ctx, kube)
+		return last == nil, nil
+	})
+	if err != nil {
+		if last == nil {
+			last = err
+		}
+		return fmt.Errorf("the restored management cluster's API did not answer within %s: %w", restoredAPITimeout, last)
+	}
+	return nil
+}
+
+var (
+	restoredAPIPoll    = 5 * time.Second
+	restoredAPITimeout = 10 * time.Minute
+)
 
 // applyVMs applies the module for the VMs and the nodes' configuration only. It claims no lease:
 // the management cluster that holds it is gone, and the whole apply after the restore claims it.

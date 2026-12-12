@@ -104,7 +104,7 @@ func (a *Appliance) restoreNewest(ctx context.Context, j *Job, vms *recreation, 
 	if err = a.Talos.Restore(ctx, admin, nodes, open, j.Add); err != nil {
 		return fmt.Errorf("restoring etcd: %w", err)
 	}
-	return a.adoptRestoredLease(ctx, vms)
+	return a.adoptRestoredLease(ctx, j, vms)
 }
 
 const (
