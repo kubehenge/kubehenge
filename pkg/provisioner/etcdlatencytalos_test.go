@@ -110,8 +110,8 @@ func TestTalosEtcdMetricsReadAtTheNodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.talosWALFsync(t.Context(), c, other, port); err == nil {
-		t.Error("a certificate of another CA was served")
+	if refused, err := d.talosWALFsync(t.Context(), c, other, port); err != nil || len(refused) != 1 || !refused[0].Unreachable {
+		t.Errorf("a certificate of another CA was served: %+v, %v", refused, err)
 	}
 }
 

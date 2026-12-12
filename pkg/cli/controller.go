@@ -994,7 +994,6 @@ func (o *controllerOptions) addUpgrader(mgr manager.Manager, c *proxmox.Client, 
 		Reader:    mgr.GetAPIReader(),
 		Namespace: o.r.ClassNamespace,
 		Interval:  templateRequestsInterval,
-		Now:       time.Now,
 	}
 	if err := mgr.Add(requests); err != nil {
 		return fmt.Errorf("the template requests: %w", err)

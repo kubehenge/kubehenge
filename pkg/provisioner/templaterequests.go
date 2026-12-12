@@ -3,6 +3,8 @@ package provisioner
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -167,7 +169,6 @@ type TemplateRequests struct {
 	Reader    client.Reader
 	Namespace string
 	Interval  time.Duration
-	Now       func() time.Time
 }
 
 // NeedLeaderElection implements manager.LeaderElectionRunnable.
@@ -207,12 +208,12 @@ func (t *TemplateRequests) runOnce(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("reading CronJob %s: %w", TemplateRefreshName, err)
 	}
-	job, err := requestedJob(cron, cm.Data, t.Now())
+	job, err := requestedJob(cron, cm.Data)
 	if err != nil {
 		return err
 	}
-	// The Job first, so that a kill between the two calls leaves the requests to start it again,
-	// which its time-based name makes at most one Job a second. A request that came in meanwhile
+	// The Job first, so that a kill between the two calls loses no request. Its name comes from the
+	// requests, so a retry gets AlreadyExists and only takes them. A request that came in meanwhile
 	// stays for the next run.
 	requests := cm.Data
 	if err = t.Client.Create(ctx, job); err != nil && !apierrors.IsAlreadyExists(err) {
@@ -263,7 +264,7 @@ func jobFinished(j *batchv1.Job) bool {
 
 // requestedJob is the CronJob's Job for the requests: a full refresh for RefreshRequest, else only
 // the missing lines asked for, each as --missing, with --trigger saying who asked.
-func requestedJob(cron *batchv1.CronJob, requests map[string]string, now time.Time) (*batchv1.Job, error) {
+func requestedJob(cron *batchv1.CronJob, requests map[string]string) (*batchv1.Job, error) {
 	tmpl := cron.Spec.JobTemplate
 	spec := tmpl.Spec.DeepCopy()
 	if len(spec.Template.Spec.Containers) == 0 {
@@ -303,7 +304,7 @@ func requestedJob(cron *batchv1.CronJob, requests map[string]string, now time.Ti
 	c.Args = append(append(c.Args, "--trigger="+strings.Join(triggers, "; ")), extra...)
 	job := &batchv1.Job{
 		Namespace:   cron.Namespace,
-		Name:        cron.Name + "-" + strconv.FormatInt(now.Unix(), 10),
+		Name:        cron.Name + "-" + requestsHash(requests),
 		Labels:      maps.Clone(tmpl.Labels),
 		Annotations: maps.Clone(tmpl.Annotations),
 		// Owned by the CronJob so that it goes with it, but not controlled by it: the CronJob controller
@@ -318,4 +319,15 @@ func requestedJob(cron *batchv1.CronJob, requests map[string]string, now time.Ti
 	}
 	job.Labels[TemplateRefreshLabel] = trueText
 	return job, nil
+}
+
+// requestsHash names a set of requests, each carrying the time it was asked at, so that the same set
+// always gives the same Job and a new ask never does.
+func requestsHash(requests map[string]string) string {
+	var b strings.Builder
+	for _, key := range slices.Sorted(maps.Keys(requests)) {
+		fmt.Fprintf(&b, "%q:%q\n", key, requests[key])
+	}
+	sum := sha256.Sum256([]byte(b.String()))
+	return hex.EncodeToString(sum[:])[:10]
 }

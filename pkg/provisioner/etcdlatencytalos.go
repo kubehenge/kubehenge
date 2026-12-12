@@ -74,8 +74,7 @@ func (d *EtcdDialer) talosWALFsync(ctx context.Context, cluster *clusterv1.Clust
 	if err != nil {
 		return nil, fmt.Errorf("listing the control-plane machines: %w", err)
 	}
-	var out []MemberFsync
-	var errs []error
+	var reads []memberRead
 	for i := range machines.Items {
 		address := machineAddress(&machines.Items[i])
 		if address == "" || !machines.Items[i].DeletionTimestamp.IsZero() {
@@ -89,16 +88,10 @@ func (d *EtcdDialer) talosWALFsync(ctx context.Context, cluster *clusterv1.Clust
 			}
 			return conn, nil
 		}
-		fsync, err := memberFsync(ctx, dial, tlsConfig)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("member %s: %w", machines.Items[i].Name, err))
-			continue
-		}
-		fsync.Member = machines.Items[i].Name
-		out = append(out, fsync)
+		reads = append(reads, memberRead{machines.Items[i].Name, dial})
 	}
-	if len(out) == 0 && len(errs) == 0 {
+	if len(reads) == 0 {
 		return nil, errors.New("no control-plane machine of the cluster has an address yet")
 	}
-	return out, errors.Join(errs...)
+	return readMembers(ctx, reads, tlsConfig), nil
 }

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -141,13 +143,10 @@ func TestEtcdLatencyWatch(t *testing.T) {
 	if meta.FindStatusCondition(f.cluster().Status.Conditions, EtcdLatencyCondition) == nil {
 		t.Error("a failed reading cleared the condition")
 	}
-	// A look that reads only some members, all fast, leaves it too.
-	etcd.members, etcd.err = []MemberFsync{{Member: "etcd-b", P99: 4 * time.Millisecond, Syncs: 9500}}, errors.New("member etcd-a: timed out")
-	if err := w.watch(t.Context(), f.cluster()); err == nil {
-		t.Error("a partial reading was not reported")
-	}
-	if meta.FindStatusCondition(f.cluster().Status.Conditions, EtcdLatencyCondition) == nil {
-		t.Error("a partial reading cleared the condition")
+	// A member that does not answer counts as slow, whatever the others say.
+	etcd.members, etcd.err = []MemberFsync{{Member: "etcd-b", P99: 4 * time.Millisecond, Syncs: 9500}, {Member: "etcd-a", Unreachable: true}}, nil
+	if cond := look(); cond == nil || !strings.Contains(cond.Message, "etcd-a not answering") {
+		t.Errorf("condition %+v with a member not answering", cond)
 	}
 	// Once the disk is fast, it goes.
 	etcd.members, etcd.err = []MemberFsync{{Member: "etcd-a", P99: 4 * time.Millisecond, Syncs: 9500}}, nil
@@ -176,5 +175,36 @@ func TestEtcdLatencyWatchReadsOnlyClustersThatAreUp(t *testing.T) {
 	talos.Status.Conditions = []metav1.Condition{ready}
 	if err := w(newEtcdFixture(t, talos)).watch(t.Context(), talos); err != nil || etcd.asked != 1 {
 		t.Errorf("a Talos cluster was not read like the others (%d reads, %v)", etcd.asked, err)
+	}
+}
+
+func TestEtcdLatencyReadsMembersAtOnce(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var started atomic.Int32
+	dial := func(ctx context.Context) (net.Conn, error) {
+		started.Add(1)
+		for started.Load() < 3 {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(time.Millisecond):
+			}
+		}
+		return nil, errors.New("not answering")
+	}
+	reads := []memberRead{{"a", dial}, {"b", dial}, {"c", dial}}
+	members := readMembers(ctx, reads, nil)
+	if len(members) != 3 {
+		t.Fatalf("members %+v", members)
+	}
+	for _, m := range members {
+		if !m.Unreachable {
+			t.Errorf("member %+v read as answering", m)
+		}
+	}
+	if started.Load() != 3 {
+		t.Errorf("%d members were reached, want all 3", started.Load())
 	}
 }

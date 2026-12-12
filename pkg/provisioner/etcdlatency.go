@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -48,6 +49,9 @@ const (
 	fsyncQuantileRank = 0.99
 	// etcdMetricsTimeout bounds one member's reading.
 	etcdMetricsTimeout = 20 * time.Second
+	// etcdLatencyDeadline bounds a cluster's whole look: its members are read at once, so one
+	// member's time plus what the cluster's own reads take.
+	etcdLatencyDeadline = etcdMetricsTimeout + 5*time.Second
 	// etcdLatencySuffix ends the condition's message: why it matters and what to do.
 	etcdLatencySuffix = " etcd needs local SSD or NVMe storage. Ceph and NFS add latency to every write. Move the control-plane disks (storage variable), or the machines to faster storage."
 )
@@ -63,6 +67,9 @@ type MemberFsync struct {
 	P99 time.Duration
 	// Syncs is how many it made.
 	Syncs uint64
+	// Unreachable is set when the member did not answer in time, which counts as slow: the
+	// member that cannot answer may be the one whose disk is failing.
+	Unreachable bool
 }
 
 // EtcdMetrics reads etcd's metrics for a workload cluster.
@@ -112,22 +119,39 @@ func (d *EtcdDialer) WALFsync(ctx context.Context, cluster *clusterv1.Cluster) (
 		d.Remotes.forget(cluster)
 		return nil, err
 	}
-	var out []MemberFsync
-	var errs []error
+	reads := make([]memberRead, len(pods))
 	for i := range pods {
 		namespace, name := pods[i].Namespace, pods[i].Name
-		dial := func(context.Context) (net.Conn, error) {
+		reads[i] = memberRead{name, func(context.Context) (net.Conn, error) {
 			return portForward(workload.config, namespace, name, etcdPort)
-		}
-		fsync, err := memberFsync(ctx, dial, tlsConfig)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("member %s: %w", name, err))
-			continue
-		}
-		fsync.Member = name
-		out = append(out, fsync)
+		}}
 	}
-	return out, errors.Join(errs...)
+	return readMembers(ctx, reads, tlsConfig), nil
+}
+
+// memberRead is one member to read: its name and how to reach it.
+type memberRead struct {
+	name string
+	dial func(context.Context) (net.Conn, error)
+}
+
+// readMembers reads the members at once, each within etcdMetricsTimeout of its own, so that slow
+// members do not use up the time of the others. A member that cannot be read is Unreachable.
+func readMembers(ctx context.Context, reads []memberRead, tlsConfig *tls.Config) []MemberFsync {
+	out := make([]MemberFsync, len(reads))
+	var wg sync.WaitGroup
+	for i, r := range reads {
+		wg.Go(func() {
+			fsync, err := memberFsync(ctx, r.dial, tlsConfig)
+			if err != nil {
+				fsync = MemberFsync{Unreachable: true}
+			}
+			fsync.Member = r.name
+			out[i] = fsync
+		})
+	}
+	wg.Wait()
+	return out
 }
 
 // memberFsync reads one member's metrics over dial, from the client port that serves them beside
@@ -260,11 +284,12 @@ func (*EtcdLatencyWatch) NeedLeaderElection() bool { return true }
 // Start implements manager.Runnable.
 func (w *EtcdLatencyWatch) Start(ctx context.Context) error {
 	return every(ctx, w.Interval, func(ctx context.Context) {
-		eachCluster(ctx, w.Client, w.ClassNamespace, "etcd-latency-watch", w.watch)
+		eachClusterBounded(ctx, w.Client, w.ClassNamespace, "etcd-latency-watch", roundWorkers, etcdLatencyDeadline, w.watch)
 	})
 }
 
-// watch reads one cluster's members. A cluster whose etcd cannot be read keeps the condition it has.
+// watch reads one cluster's members. A cluster whose members cannot be found keeps the condition it
+// has, while a member that does not answer counts as slow.
 func (w *EtcdLatencyWatch) watch(ctx context.Context, c *clusterv1.Cluster) error {
 	if !c.DeletionTimestamp.IsZero() || RestoreInProgress(c) ||
 		!meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.ClusterControlPlaneInitializedCondition) {
@@ -272,7 +297,6 @@ func (w *EtcdLatencyWatch) watch(ctx context.Context, c *clusterv1.Cluster) erro
 	}
 	members, err := w.Etcd.WALFsync(ctx, c)
 	if err != nil {
-		// A member that could not be read may be the slow one, so the condition stays as it is.
 		return fmt.Errorf("reading the etcd members of %s: %w", c.Name, err)
 	}
 	if len(members) == 0 {
@@ -285,7 +309,9 @@ func (w *EtcdLatencyWatch) watch(ctx context.Context, c *clusterv1.Cluster) erro
 func EtcdLatencyConditionOf(members []MemberFsync) *metav1.Condition {
 	var slow []string
 	for _, m := range members {
-		if m.Syncs >= etcdFsyncSamples && m.P99 > EtcdFsyncLimit {
+		if m.Unreachable {
+			slow = append(slow, m.Member+" not answering")
+		} else if m.Syncs >= etcdFsyncSamples && m.P99 > EtcdFsyncLimit {
 			slow = append(slow, fmt.Sprintf("%s %d ms", m.Member, m.P99.Milliseconds()))
 		}
 	}
