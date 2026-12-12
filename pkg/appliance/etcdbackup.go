@@ -31,6 +31,10 @@ const (
 	// etcdBackupCredentialTTL is how long the talosconfig the snapshots are taken with lasts. Every
 	// apply and every save of the settings makes a new one.
 	etcdBackupCredentialTTL = 365 * 24 * time.Hour
+	// etcdBackupRenewWithin is how near its end the talosconfig is made again, and etcdBackupRenewEvery
+	// how often a failed renewal is tried again.
+	etcdBackupRenewWithin = 30 * 24 * time.Hour
+	etcdBackupRenewEvery  = 24 * time.Hour
 	// etcdBackupTimeout bounds one snapshot, taken and stored.
 	etcdBackupTimeout = 30 * time.Minute
 )
@@ -361,6 +365,43 @@ func (a *Appliance) renewEtcdBackupCredential(ctx context.Context, admin []byte)
 		return err
 	}
 	return writeJSONFile(a.etcdBackupFile("keys.json"), keys)
+}
+
+// EtcdBackupCredentialExpires is when the snapshots' talosconfig runs out, zero when there is none.
+func (a *Appliance) EtcdBackupCredentialExpires() time.Time {
+	raw, _ := os.ReadFile(a.etcdBackupFile(talosconfigName)) // none read gives the zero time
+	return CredentialsExpire(nil, raw)
+}
+
+// renewEtcdBackupWhenDue makes the snapshots' talosconfig again once less than
+// etcdBackupRenewWithin of it remains, at most once a day, while no run is going. A failure leaves
+// the old one in place.
+func (a *Appliance) renewEtcdBackupWhenDue(ctx context.Context, now time.Time) error {
+	expires := a.EtcdBackupCredentialExpires()
+	if expires.IsZero() || expires.Sub(now) >= etcdBackupRenewWithin {
+		return nil
+	}
+	if a.Idle() != nil {
+		return nil //nolint:nilerr // a run is going: the next day's look tries again
+	}
+	a.mu.Lock()
+	tooSoon := now.Sub(a.etcdRenewTried) < etcdBackupRenewEvery
+	if !tooSoon {
+		a.etcdRenewTried = now
+	}
+	a.mu.Unlock()
+	if tooSoon {
+		return nil
+	}
+	key, err := a.statePassphrase(ctx, "")
+	if err != nil {
+		return err
+	}
+	admin, err := a.stateCredential(ctx, key, talosconfigName)
+	if err != nil {
+		return err
+	}
+	return a.renewEtcdBackupCredential(ctx, admin)
 }
 
 // EtcdBackupKeysStored tells whether an access key for the backups is kept.

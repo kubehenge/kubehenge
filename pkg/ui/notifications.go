@@ -170,6 +170,7 @@ func (s *Server) notifyOnce(ctx context.Context) {
 	}
 	s.findManagement(ctx, kube, namespaces, &found)
 	s.findBackupGaps(&found)
+	s.findCredentials(&found)
 	s.findCertificate(&found)
 	if kube != nil && namespaces != nil {
 		s.findClusters(ctx, kube, namespaces, &found)
@@ -365,6 +366,39 @@ func (s *Server) findBackupGaps(found *notifyFound) {
 			Text: "The backup settings changed since the last export. A new appliance cannot restore without it.", Link: link,
 		})
 	}
+}
+
+// notifyCredentialsKey and notifyEtcdCredentialsKey are the problems that the management cluster's
+// admin credentials, or the etcd backups' talosconfig, end within 30 days or have ended.
+const (
+	notifyCredentialsKey     = "management/credentials"
+	notifyEtcdCredentialsKey = "management/etcd-credentials"
+	credentialsWarnBefore    = 30 * 24 * time.Hour
+)
+
+// findCredentials warns of credentials that end within credentialsWarnBefore, as the banner does.
+func (s *Server) findCredentials(found *notifyFound) {
+	if s.Appliance == nil {
+		return
+	}
+	link := s.notifyLink("/administration")
+	soon := func(key, title, text string, expires time.Time) {
+		if expires.IsZero() || expires.Sub(s.now()) >= credentialsWarnBefore {
+			return
+		}
+		if expires.Before(s.now()) {
+			title += " have ended"
+		} else {
+			title += " end on " + expires.UTC().Format(time.DateOnly)
+		}
+		found.problems = append(found.problems, notify.Notice{Key: key, Severity: notify.Warning, Title: title, Text: text, Link: link})
+	}
+	if last := s.Appliance.LastApplied(); last != nil {
+		soon(notifyCredentialsKey, "Management cluster's admin credentials",
+			"Apply the management cluster again in Administration to renew them.", last.CredentialsExpire)
+	}
+	soon(notifyEtcdCredentialsKey, "Etcd backups' credentials",
+		"The appliance renews it daily and has not managed to. Set up the backups again in Administration.", s.Appliance.EtcdBackupCredentialExpires())
 }
 
 // findManagement adds the management cluster's problems: not answering, a node not ready, or a
