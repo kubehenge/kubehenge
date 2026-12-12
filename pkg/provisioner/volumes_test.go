@@ -125,8 +125,6 @@ type fakePVE struct {
 	// destroys counts the destroys that were allowed, and protections the writes of the flag.
 	destroys    int
 	protections []string
-	// staleSecret is a token secret Proxmox VE refuses, as for a token made again, disabled or expired.
-	staleSecret string
 	// vmidQuery is the vmid of the request being answered.
 	vmidQuery string
 }
@@ -382,12 +380,6 @@ func (f *fakePVE) creation(a answer, r *http.Request, path []string, body map[st
 	switch {
 	case r.URL.Path == "/api2/json/access/ticket" && r.Method == http.MethodPost:
 		f.ticket(a, body)
-	case r.URL.Path == "/api2/json/version":
-		if f.staleSecret != "" && strings.HasSuffix(r.Header.Get("Authorization"), "="+f.staleSecret) {
-			http.Error(a.w, "", http.StatusUnauthorized)
-			return true
-		}
-		a.reply(map[string]any{"version": "9"})
 	case r.URL.Path == "/api2/json/cluster/status" && f.clusterName != "":
 		a.reply([]map[string]any{{"type": "cluster", "name": f.clusterName}})
 	case r.URL.Path == "/api2/json/cluster/nextid" && len(f.nextIDs) > 0:
@@ -906,7 +898,6 @@ func TestSteadyReconcileReadsOnlyTheClustersOwn(t *testing.T) {
 		"GET /pools",
 		"GET /access/users/" + webNames.User,
 		"GET /access/users/" + webNames.User + "/token/" + webNames.Token,
-		"GET /version",
 		"GET /access/acl",
 		"GET /nodes/a/qemu/4242/config",
 	}
@@ -1094,30 +1085,6 @@ func TestTokenGoneRenewsTheUser(t *testing.T) {
 				t.Fatalf("Ensure = %+v, %v; token by %q", c, err, f.tokenCreator)
 			}
 		})
-	}
-}
-
-// A token Proxmox VE lists but refuses the held secret of is made again with its user. Any other
-// failure of the trial replaces nothing.
-func TestTokenRefusingItsSecretRenewsTheUser(t *testing.T) {
-	t.Parallel()
-	f, p, held := existingCluster(t)
-	f.staleSecret = held.TokenSecret
-	c, err := p.Ensure(t.Context(), webNames, Access{}, held, func(Credentials) error { return nil })
-	if err != nil || c.TokenSecret != "secret-1" || f.tokenCreator != webNames.User {
-		t.Fatalf("Ensure = %+v, %v; token by %q", c, err, f.tokenCreator)
-	}
-}
-
-func TestTokenTrialFailingOtherwiseReplacesNothing(t *testing.T) {
-	t.Parallel()
-	f, p, held := existingCluster(t)
-	p.Accounts, _ = pve.NewAccounts(pve.Config{URL: "https://127.0.0.1:1"})
-	if _, err := p.Ensure(t.Context(), webNames, Access{}, held, func(Credentials) error { return nil }); err == nil {
-		t.Fatal("Ensure succeeded without reaching Proxmox VE")
-	}
-	if slices.Contains(f.requests, "DELETE /access/users/"+webNames.User) || f.tokens != 0 {
-		t.Errorf("a failed trial replaced the user:\n%s", strings.Join(f.requests, "\n"))
 	}
 }
 
