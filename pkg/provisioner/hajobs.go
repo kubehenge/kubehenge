@@ -154,7 +154,7 @@ func checkRuleChange(ctx context.Context, ha *proxmox.Client, req HARequest) err
 	if req.Method == http.MethodDelete {
 		return nil
 	}
-	if !onlyParams(req.Params, "type", "resources", "nodes") {
+	if !onlyParams(req.Params, "type", "resources", "nodes", "strict", "affinity", "disable") {
 		return errNotKubehenges
 	}
 	return ownResources(ctx, ha, param(req.Params, "resources"))

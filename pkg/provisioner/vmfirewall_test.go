@@ -48,6 +48,7 @@ type fakeVMFirewall struct {
 	// failWrite, when set, fails a write with what it returns. beforeWrite runs before the next
 	// write, once.
 	failWrite   func(method, path string) error
+	failRead    func(path string) error
 	beforeWrite func()
 }
 
@@ -97,7 +98,18 @@ func (f *fakeVMFirewall) Get(_ context.Context, path string, out any) error {
 			rules[i].Digest = "r" + strconv.Itoa(v.rulesDigest)
 		}
 		return copyJSON(rules, out)
+	case rest == "/firewall/ipset":
+		var sets []map[string]string
+		for name := range v.ipsets {
+			sets = append(sets, map[string]string{"name": name})
+		}
+		return copyJSON(sets, out)
 	case strings.HasPrefix(rest, "/firewall/ipset/"):
+		if f.failRead != nil {
+			if err := f.failRead(rest); err != nil {
+				return err
+			}
+		}
 		entries, ok := v.ipsets[strings.TrimPrefix(rest, "/firewall/ipset/")]
 		if !ok {
 			return errors.New("500 no such IPSet")
@@ -892,6 +904,51 @@ func TestVMFirewallOffRemovesOnlyItsOwn(t *testing.T) {
 	never.mustRun()
 	if w := never.pve.written(); len(w) != 0 || !never.vm().enable {
 		t.Errorf("a VM Kubehenge never wrote was changed: %v, enabled %v", w, never.vm().enable)
+	}
+}
+
+// A failed step while the firewall goes off leaves the firewall off, and the next pass finishes.
+func TestVMFirewallOffSwitchesOffFirst(t *testing.T) {
+	t.Parallel()
+	fx := newFWFixture(t)
+	fx.vm().guest.Status = "running"
+	fx.mustRun()
+	fx.setCluster(func(c *clusterv1.Cluster) {
+		c.Spec.Topology.Variables = slices.DeleteFunc(c.Spec.Topology.Variables, func(v clusterv1.ClusterVariable) bool { return v.Name == FirewallVariable })
+		addVariable(c, FirewallVariable, "{\"enabled\": false}")
+	})
+	fx.pve.failWrite = func(method, path string) error {
+		if method == "DELETE" && strings.Contains(path, "/firewall/ipset/") {
+			return errors.New("500 IPSet is locked")
+		}
+		return nil
+	}
+	if _, err := fx.run(); err == nil {
+		t.Fatal("the refused IPSet delete was not reported")
+	}
+	if fx.vm().enable {
+		t.Error("the firewall stays on after a failed switch-off")
+	}
+	fx.pve.failWrite = nil
+	fx.mustRun()
+	if vm := fx.vm(); len(vm.rules) != 0 || len(vm.ipsets) != 0 || vm.enable {
+		t.Errorf("rules %v, IPSets %v, enabled %v after the next pass", vm.rules, vm.ipsets, vm.enable)
+	}
+}
+
+// An IPSet that cannot be read is not created over: the cause comes back as it is.
+func TestVMFirewallIPSetReadErrorIsNotMissing(t *testing.T) {
+	t.Parallel()
+	fx := newFWFixture(t)
+	fx.vm().guest.Status = "running"
+	fx.pve.failRead = func(string) error { return errors.New("403 Permission check failed (/vms/100, VM.Audit)") }
+	if _, err := fx.run(); err == nil || !strings.Contains(err.Error(), "VM.Audit") {
+		t.Fatalf("error %v, want the refused read", err)
+	}
+	for _, w := range fx.pve.written() {
+		if strings.Contains(w, "POST") && strings.HasSuffix(w, "/firewall/ipset") {
+			t.Errorf("an IPSet was created after a failed read: %s", w)
+		}
 	}
 }
 

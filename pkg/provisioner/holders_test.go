@@ -211,3 +211,19 @@ func TestHoldsDisks(t *testing.T) {
 		}
 	}
 }
+
+func TestEnsureVolumeHoldersDescribesAHolderThatLacksIts(t *testing.T) {
+	t.Parallel()
+	f := newFakeHolders(webNames)
+	f.holder(100, "pve1", 3, webNames)
+	p := holdersProxmox(t, f)
+	if err := p.EnsureVolumeHolders(context.Background(), webNames, []string{"pve1"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.created) != 0 {
+		t.Errorf("created %v", f.created)
+	}
+	if vm := f.vms[100]; vm.config["tags"] != holderTags || !strings.Contains(fmt.Sprint(vm.config["description"]), webNames.Pool) {
+		t.Errorf("holder 100: %v", vm.config)
+	}
+}

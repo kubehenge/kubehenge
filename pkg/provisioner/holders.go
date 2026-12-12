@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	ctrl "sigs.k8s.io/controller-runtime"
 )
 
 const (
@@ -18,7 +20,9 @@ const (
 	// controller counts a holder it created without seeing it.
 	holderListed = 2 * time.Minute
 	// holderTags mark a holder VM in Proxmox VE's interface.
-	holderTags = "kubehenge;volume-copies"
+	holderTags = "kubehenge;" + volumeCopiesTag
+	// volumeCopiesTag is the tag that sets a holder VM apart from the volume owner.
+	volumeCopiesTag = "volume-copies"
 )
 
 // holderVM is a cluster's holder VM.
@@ -39,7 +43,7 @@ func (p *Proxmox) EnsureVolumeHolders(ctx context.Context, n Names, nodes []stri
 		return err
 	}
 	for _, node := range nodes {
-		room, err := p.holderRoomOn(ctx, holders, node)
+		room, err := p.holderRoomOn(ctx, n, holders, node)
 		if err != nil {
 			return err
 		}
@@ -53,8 +57,9 @@ func (p *Proxmox) EnsureVolumeHolders(ctx context.Context, n Names, nodes []stri
 }
 
 // holderRoomOn reports whether a holder on node has room for more copies: one it created lately
-// has.
-func (p *Proxmox) holderRoomOn(ctx context.Context, holders []holderVM, node string) (bool, error) {
+// has. A holder read here that lacks its tags or description gets them: a failure is logged and
+// tried again with the next read, as the holder works without them.
+func (p *Proxmox) holderRoomOn(ctx context.Context, n Names, holders []holderVM, node string) (bool, error) {
 	for _, h := range holders {
 		if h.node != node {
 			continue
@@ -65,6 +70,9 @@ func (p *Proxmox) holderRoomOn(ctx context.Context, holders []holderVM, node str
 		var config map[string]any
 		if err := p.Client.Get(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(node), h.vmid), &config); err != nil {
 			return false, fmt.Errorf("reading holder VM %d: %w", h.vmid, err)
+		}
+		if err := p.describeHolder(ctx, node, h.vmid, n, config); err != nil {
+			ctrl.LoggerFrom(ctx).Error(err, "describing a holder VM")
 		}
 		if unusedDisks(config) < holderFull {
 			return true, nil
@@ -144,16 +152,28 @@ func (p *Proxmox) createVolumeHolder(ctx context.Context, n Names, node string) 
 		if err := p.waitTask(ctx, node, upid, createTaskTimeout); err != nil {
 			return fmt.Errorf("creating holder VM %d: %w", vmid, err)
 		}
-		config := map[string]any{
-			"tags": holderTags,
-			"description": "Holds copies of the persistent volumes of Kubernetes cluster " + n.Pool +
-				", made for its volume snapshots, restores and clones, as unused disks. Never started; deleting it deletes them.",
-		}
-		if err := p.Client.Put(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(node), vmid), config, nil); err != nil {
-			return fmt.Errorf("describing holder VM %d: %w", vmid, err)
-		}
+		return p.describeHolder(ctx, node, vmid, n, nil)
+	}
+}
+
+// describeHolder sets the holder VM's tags and description where they differ from current.
+func (p *Proxmox) describeHolder(ctx context.Context, node string, vmid int, n Names, current map[string]any) error {
+	config := map[string]any{}
+	if current["tags"] != holderTags {
+		config["tags"] = holderTags
+	}
+	description := "Holds copies of the persistent volumes of Kubernetes cluster " + n.Pool +
+		", made for its volume snapshots, restores and clones, as unused disks. Never started; deleting it deletes them."
+	if current["description"] != description {
+		config["description"] = description
+	}
+	if len(config) == 0 {
 		return nil
 	}
+	if err := p.Client.Put(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(node), vmid), config, nil); err != nil {
+		return fmt.Errorf("describing holder VM %d: %w", vmid, err)
+	}
+	return nil
 }
 
 // RemoveEmptyVolumeHolders destroys the cluster's holder VMs that hold no disk, once the cluster no

@@ -1147,6 +1147,7 @@ func (o *controllerOptions) addHA(mgr manager.Manager, cloud *provisioner.Proxmo
 		WorkloadPool:   o.r.WorkloadPool,
 		Proxmox:        cloud.Client,
 		Nodes:          cloud,
+		Events:         mgr.GetEventRecorder("kubehenge"),
 	}
 	if o.proxmoxHA {
 		r.HA = &provisioner.HAJobs{Jobs: o.tokenJob(mgr, provisioner.HAJobTemplate)}

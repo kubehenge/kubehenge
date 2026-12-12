@@ -105,7 +105,7 @@ type Access struct {
 func (p *Proxmox) Ensure(ctx context.Context, n Names, access Access, held Credentials, record func(Credentials) error) (Credentials, error) {
 	if held.VolumeOwner == 0 {
 		// The volume owner VM is the first VM Kubehenge creates for the cluster, with these tags.
-		if err := templates.CheckTags(ctx, p.Client, strings.Split(volumeOwnerTags, ";")); err != nil {
+		if err := templates.CheckTags(ctx, p.Client, append(strings.Split(volumeOwnerTags, ";"), volumeCopiesTag)); err != nil {
 			return held, fmt.Errorf("creating the volume owner VM: %w", err)
 		}
 	}

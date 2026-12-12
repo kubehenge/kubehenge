@@ -488,7 +488,7 @@ The cluster's conditions say it is waiting for its Proxmox VE pool, user and tok
 When creating one failed, the message reads `Proxmox VE objects:` followed by the error, also in a `ProxmoxObjectsFailed` Warning Event and under Health. Often a privilege is missing from the controller's token after Proxmox VE objects were changed by hand. Applying the management cluster again puts the module's users, roles and ACLs back.
 
 - **"pool … already exists with … guest(s) that Kubehenge did not create"** means a pool of the cluster's name holds other VMs. Choose another cluster name, or move those VMs out of the pool.
-- **"the datacenter option user-tag-access refuses …" or "registered-tags lists …"** means the controller's token may not tag the volume owner VM. Allow `kubehenge` and `volumes` in the datacenter's **User Tag Access** and **Registered Tags** options.
+- **"the datacenter option user-tag-access refuses …" or "registered-tags lists …"** means the controller's token may not tag the volume owner VM. Allow `kubehenge`, `volumes` and `volume-copies` in the datacenter's **User Tag Access** and **Registered Tags** options.
 
 #### Placement refused
 
