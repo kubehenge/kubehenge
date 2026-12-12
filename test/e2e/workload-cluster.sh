@@ -2302,6 +2302,8 @@ if [ "${restores_etcd}" = true ]; then
 
     step "etcd snapshots: one taken onto the management cluster's backup volume"
     set_variable etcdSnapshots "{\"enabled\":true,\"keep\":2,\"schedule\":\"${etcd_schedule}\"}"
+    # On RKE2 the change replaces the only control plane, so the workload API is gone for a while.
+    until_true 1500 "nothing rolling out, every machine up to date and Ready for ${roll_stable}s" cluster_rolled
     volume_marker=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
     wl -n default create configmap e2e-before-volume-snapshot --from-literal=marker="${volume_marker}"
     now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
