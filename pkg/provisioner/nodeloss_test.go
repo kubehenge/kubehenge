@@ -159,6 +159,10 @@ func TestAMachineStuckDeletingSaysWhy(t *testing.T) {
 		"node maintained": {func(f *vmFixture) { f.nodes(nil, "pve2") }, "in maintenance"},
 		"VM not listed":   {func(f *vmFixture) { f.vms(map[int64]string{101: "running", 103: "running", 104: "running"}) }, "VM 102 is not listed"},
 		"node answers":    {func(f *vmFixture) { f.nodes(nil) }, "though node pve2 answers"},
+		"no quorum": {func(f *vmFixture) {
+			f.nodes(nil)
+			f.pve["/cluster/status"] = `[{"type":"cluster","name":"lab","quorate":0}]`
+		}, "Proxmox VE has no quorum"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

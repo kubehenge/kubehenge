@@ -56,6 +56,9 @@ const (
 	PlacementManagement = "management"
 	// PlacementWorkload runs a cluster's autoscaler on the cluster's own control planes.
 	PlacementWorkload = "workload"
+	// DefaultAutoscalerNamespace is where the controller runs the autoscalers of the management
+	// cluster unless told another.
+	DefaultAutoscalerNamespace = "kubehenge-autoscaler"
 	// AutoscalerFinalizer holds a Cluster while its autoscaler has anything in the autoscalers'
 	// namespace.
 	AutoscalerFinalizer = "kubehenge.dev/autoscaler"
@@ -253,8 +256,14 @@ func clusterOfLabelled(nameLabel, namespaceLabel string) handler.MapFunc {
 	}
 }
 
-// autoscalerName names a cluster's autoscaler in the management cluster, and its account there.
-func autoscalerName(key client.ObjectKey) string { return qualifiedName(key.Namespace, key.Name) }
+// AutoscalerName names a cluster's autoscaler in the management cluster, and its account there.
+func AutoscalerName(key client.ObjectKey) string { return qualifiedName(key.Namespace, key.Name) }
+
+// WorkloadAutoscalerPod tells whether a pod in kube-system is a cluster's autoscaler that runs
+// inside it.
+func WorkloadAutoscalerPod(p *corev1.Pod) bool {
+	return p.Namespace == metav1.NamespaceSystem && p.Labels[appName] == autoscalerApp
+}
 
 // Reconcile implements reconcile.Reconciler.
 func (a *AutoscalerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -501,7 +510,7 @@ func (a *AutoscalerReconciler) managementToken(ctx context.Context, key client.O
 	if left := tokenLeft(s, a.clock()); left > 0 {
 		return left, nil
 	}
-	token, expires, err := requestToken(ctx, a.Client, a.Namespace, autoscalerName(key))
+	token, expires, err := requestToken(ctx, a.Client, a.Namespace, AutoscalerName(key))
 	if err != nil {
 		return 0, err
 	}
@@ -542,7 +551,7 @@ func clusterLabels(key client.ObjectKey) map[string]string {
 // ensureAccount creates the autoscaler's account in the management cluster, and returns it with the
 // record of its last token.
 func (a *AutoscalerReconciler) ensureAccount(ctx context.Context, key client.ObjectKey) (*corev1.ServiceAccount, error) {
-	sa := &corev1.ServiceAccount{Namespace: a.Namespace, Name: autoscalerName(key)}
+	sa := &corev1.ServiceAccount{Namespace: a.Namespace, Name: AutoscalerName(key)}
 	_, err := controllerutil.CreateOrUpdate(ctx, a.Client, sa, func() error {
 		if sa.Labels == nil {
 			sa.Labels = map[string]string{}
@@ -570,7 +579,7 @@ func (a *AutoscalerReconciler) recordPools(ctx context.Context, cluster *cluster
 	}
 	slices.Sort(names)
 	value := cluster.Namespace + "/" + cluster.Name + "/" + strings.Join(names, ",")
-	return a.setPolicyEntry(ctx, autoscalerName(client.ObjectKeyFromObject(cluster)), &value)
+	return a.setPolicyEntry(ctx, AutoscalerName(client.ObjectKeyFromObject(cluster)), &value)
 }
 
 // setPolicyEntry sets an autoscaler's entry in the admission policy's ConfigMap, or removes it for
@@ -603,7 +612,7 @@ func (a *AutoscalerReconciler) bindRole(ctx context.Context, cluster *clusterv1.
 	b := &rbacv1.RoleBinding{Namespace: cluster.Namespace, Name: autoscalerBinding(cluster.Name)}
 	return applyOwned(ctx, a.Client, cluster, b, func(got *rbacv1.RoleBinding) {
 		got.RoleRef = rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: AutoscalerRole}
-		got.Subjects = []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: autoscalerName(client.ObjectKeyFromObject(cluster)), Namespace: a.Namespace}}
+		got.Subjects = []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: AutoscalerName(client.ObjectKeyFromObject(cluster)), Namespace: a.Namespace}}
 	})
 }
 
@@ -675,7 +684,7 @@ func autoscalerContainer(image string, args []string, directory string) corev1.C
 // machines with its own account there and the cluster with the autoscaler identity's kubeconfig.
 func (a *AutoscalerReconciler) managementAutoscaler(cluster *clusterv1.Cluster, s AutoscalerSettings, image string) *appsv1.Deployment {
 	key := client.ObjectKeyFromObject(cluster)
-	name := autoscalerName(key)
+	name := AutoscalerName(key)
 	labels := clusterLabels(key)
 	args := append(autoscalerArgs(cluster, s), "--kubeconfig="+workloadConfigDirectory+"/"+IdentityKubeconfigKey, "--clusterapi-cloud-config-authoritative")
 	return &appsv1.Deployment{
@@ -764,7 +773,7 @@ func (a *AutoscalerReconciler) removePlaced(ctx context.Context, key client.Obje
 			&appsv1.Deployment{Namespace: metav1.NamespaceSystem, Name: autoscalerAccount},
 			&corev1.Secret{Namespace: metav1.NamespaceSystem, Name: autoscalerManagementSecret})
 	}
-	return deleteAll(ctx, a.Client, &appsv1.Deployment{Namespace: a.Namespace, Name: autoscalerName(key)})
+	return deleteAll(ctx, a.Client, &appsv1.Deployment{Namespace: a.Namespace, Name: AutoscalerName(key)})
 }
 
 // deleteAll deletes objects, those already gone too.
@@ -783,14 +792,14 @@ func deleteAll(ctx context.Context, c client.Client, objects ...client.Object) e
 // goes with WorkloadIdentities.
 func (a *AutoscalerReconciler) switchOff(ctx context.Context, cluster *clusterv1.Cluster) error {
 	key := client.ObjectKeyFromObject(cluster)
-	err := a.Client.Get(ctx, client.ObjectKey{Namespace: a.Namespace, Name: autoscalerName(key)}, &corev1.ServiceAccount{})
+	err := a.Client.Get(ctx, client.ObjectKey{Namespace: a.Namespace, Name: AutoscalerName(key)}, &corev1.ServiceAccount{})
 	if apierrors.IsNotFound(err) {
 		return a.release(ctx, cluster)
 	}
 	if err != nil {
 		return fmt.Errorf("reading the autoscaler's ServiceAccount of cluster %s: %w", key, err)
 	}
-	name := autoscalerName(key)
+	name := AutoscalerName(key)
 	err = deleteAll(ctx, a.Client,
 		&appsv1.Deployment{Namespace: a.Namespace, Name: name},
 		&rbacv1.RoleBinding{Namespace: cluster.Namespace, Name: autoscalerBinding(cluster.Name)},
@@ -829,7 +838,7 @@ func (a *AutoscalerReconciler) switchOff(ctx context.Context, cluster *clusterv1
 // cluster goes, its identity's token beside it among them: what it had inside the cluster goes with
 // the cluster's machines.
 func (a *AutoscalerReconciler) removeFromManagement(ctx context.Context, key client.ObjectKey) error {
-	name := autoscalerName(key)
+	name := AutoscalerName(key)
 	err := deleteAll(ctx, a.Client,
 		&appsv1.Deployment{Namespace: a.Namespace, Name: name},
 		&rbacv1.RoleBinding{Namespace: key.Namespace, Name: autoscalerBinding(key.Name)},

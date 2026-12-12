@@ -1,0 +1,5 @@
+### Fixed
+
+- **Clusters:** A VM stopped by hand, or locked by a backup, restore or migration, now keeps its machine from replacement for up to the host outage grace. The VMsNotRunning message says when.
+- **Clusters:** A VM moved out of its cluster's pool now shows as VMLeftPool and keeps its machine from replacement for up to the host outage grace.
+- **Templates:** A copy of a template that keeps its tags now shows as TemplateDuplicate, naming both VMs.
