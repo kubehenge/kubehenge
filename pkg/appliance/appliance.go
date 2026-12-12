@@ -123,6 +123,9 @@ type Appliance struct {
 	Addresses func() (map[string][]string, error)
 
 	mu sync.Mutex
+	// keysMu is held from reading the etcd backups' keys to writing them, so that a renewal never
+	// writes back keys that a save has just replaced.
+	keysMu sync.Mutex
 	// etcdRenewTried is when the etcd backups' talosconfig was last renewed or tried, under mu.
 	etcdRenewTried time.Time
 	siteFault      string

@@ -374,6 +374,8 @@ const (
 	notifyCredentialsKey     = "management/credentials"
 	notifyEtcdCredentialsKey = "management/etcd-credentials"
 	credentialsWarnBefore    = 30 * 24 * time.Hour
+	// etcdCredentialsWarnBefore leaves the daily renewal, which starts at 30 days, two weeks of tries.
+	etcdCredentialsWarnBefore = 14 * 24 * time.Hour
 )
 
 // findCredentials warns of credentials that end within credentialsWarnBefore, as the banner does.
@@ -382,8 +384,8 @@ func (s *Server) findCredentials(found *notifyFound) {
 		return
 	}
 	link := s.notifyLink("/administration")
-	soon := func(key, title, text string, expires time.Time) {
-		if expires.IsZero() || expires.Sub(s.now()) >= credentialsWarnBefore {
+	soon := func(key, title, text string, expires time.Time, before time.Duration) {
+		if expires.IsZero() || expires.Sub(s.now()) >= before {
 			return
 		}
 		if expires.Before(s.now()) {
@@ -395,10 +397,17 @@ func (s *Server) findCredentials(found *notifyFound) {
 	}
 	if last := s.Appliance.LastApplied(); last != nil {
 		soon(notifyCredentialsKey, "Management cluster's admin credentials",
-			"Apply the management cluster again in Administration to renew them.", last.CredentialsExpire)
+			"Apply the management cluster again in Administration to renew them.", last.CredentialsExpire, credentialsWarnBefore)
+	}
+	if s.Appliance.PassphraseNeeded() {
+		soon(notifyEtcdCredentialsKey, "Etcd backups' credentials",
+			"The appliance cannot renew it without the passphrase. Apply the management cluster again in Administration to renew it.",
+			s.Appliance.EtcdBackupCredentialExpires(), credentialsWarnBefore)
+		return
 	}
 	soon(notifyEtcdCredentialsKey, "Etcd backups' credentials",
-		"The appliance renews it daily and has not managed to. Set up the backups again in Administration.", s.Appliance.EtcdBackupCredentialExpires())
+		"The appliance renews it daily and has not managed to. Set up the backups again in Administration.",
+		s.Appliance.EtcdBackupCredentialExpires(), etcdCredentialsWarnBefore)
 }
 
 // findManagement adds the management cluster's problems: not answering, a node not ready, or a

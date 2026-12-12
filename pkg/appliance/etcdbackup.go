@@ -283,6 +283,8 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 	if err := s.Validate(saved.BackupTargets); err != nil {
 		return err
 	}
+	a.keysMu.Lock()
+	defer a.keysMu.Unlock()
 	old, _ := readJSONFile[etcdBackupKeys](a.etcdBackupFile("keys.json"))
 	if accessKeyID == "" && secretAccessKey == "" && old != nil {
 		accessKeyID, secretAccessKey = old.AccessKeyID, old.SecretAccessKey
@@ -350,6 +352,8 @@ func (a *Appliance) etcdBackupCredential(ctx context.Context, admin []byte, keys
 // renewEtcdBackupCredential makes the snapshots' talosconfig again after an apply, which may have
 // changed the nodes, when backups are set up.
 func (a *Appliance) renewEtcdBackupCredential(ctx context.Context, admin []byte) error {
+	a.keysMu.Lock()
+	defer a.keysMu.Unlock()
 	keys, err := readJSONFile[etcdBackupKeys](a.etcdBackupFile("keys.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -373,16 +377,26 @@ func (a *Appliance) EtcdBackupCredentialExpires() time.Time {
 	return CredentialsExpire(nil, raw)
 }
 
-// renewEtcdBackupWhenDue makes the snapshots' talosconfig again once less than
-// etcdBackupRenewWithin of it remains, at most once a day, while no run is going. A failure leaves
-// the old one in place.
+// volumeBackupCredentialExpires is when the volume snapshots' talosconfig runs out, zero when there
+// is none.
+func (a *Appliance) volumeBackupCredentialExpires() time.Time {
+	raw, _ := os.ReadFile(a.etcdBackupFile(volumeTalosconfig)) // none read gives the zero time
+	return CredentialsExpire(nil, raw)
+}
+
+// renewEtcdBackupWhenDue makes the bucket's and the volume's snapshot talosconfigs again once less
+// than etcdBackupRenewWithin of one remains, at most once a day, while no run is going. A failure
+// leaves the old one in place. A required passphrase leaves it to the owner's next apply.
 func (a *Appliance) renewEtcdBackupWhenDue(ctx context.Context, now time.Time) error {
-	expires := a.EtcdBackupCredentialExpires()
-	if expires.IsZero() || expires.Sub(now) >= etcdBackupRenewWithin {
+	due := func(expires time.Time) bool {
+		return !expires.IsZero() && expires.Sub(now) < etcdBackupRenewWithin
+	}
+	bucketDue, volumeDue := due(a.EtcdBackupCredentialExpires()), due(a.volumeBackupCredentialExpires())
+	if !bucketDue && !volumeDue {
 		return nil
 	}
-	if a.Idle() != nil {
-		return nil //nolint:nilerr // a run is going: the next day's look tries again
+	if a.Idle() != nil || a.PassphraseNeeded() {
+		return nil //nolint:nilerr // a run is going or the owner holds the passphrase: nothing to try now
 	}
 	a.mu.Lock()
 	tooSoon := now.Sub(a.etcdRenewTried) < etcdBackupRenewEvery
@@ -401,7 +415,14 @@ func (a *Appliance) renewEtcdBackupWhenDue(ctx context.Context, now time.Time) e
 	if err != nil {
 		return err
 	}
-	return a.renewEtcdBackupCredential(ctx, admin)
+	var errs []error
+	if bucketDue {
+		errs = append(errs, a.renewEtcdBackupCredential(ctx, admin))
+	}
+	if volumeDue {
+		errs = append(errs, a.renewVolumeBackupCredential(ctx, admin))
+	}
+	return errors.Join(errs...)
 }
 
 // EtcdBackupKeysStored tells whether an access key for the backups is kept.

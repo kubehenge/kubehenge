@@ -99,6 +99,8 @@ func volumeIdentityKey(recipient string) string {
 // sealed with the passphrase the first time, and the credential the snapshots are taken with. talos
 // is the management cluster's talosconfig and admin its admin kubeconfig.
 func (a *Appliance) setUpVolumeBackups(ctx context.Context, talos, admin []byte, passphrase string) error {
+	a.keysMu.Lock()
+	defer a.keysMu.Unlock()
 	keys, err := readJSONFile[volumeBackupKeys](a.etcdBackupFile("volume.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		keys, err = newVolumeBackupKeys(passphrase, a.KeyWorkFactor)
@@ -119,6 +121,30 @@ func (a *Appliance) setUpVolumeBackups(ctx context.Context, talos, admin []byte,
 	if err := os.MkdirAll(a.etcdBackupDir(), privateDir); err != nil {
 		return fmt.Errorf("keeping the backups' settings: %w", err)
 	}
+	if err := writeFileAtomic(a.etcdBackupFile(volumeTalosconfig), talosconfig); err != nil {
+		return err
+	}
+	return writeJSONFile(a.etcdBackupFile("volume.json"), keys)
+}
+
+// renewVolumeBackupCredential makes the volume snapshots' talosconfig again, when the volume's
+// backups are set up.
+func (a *Appliance) renewVolumeBackupCredential(ctx context.Context, admin []byte) error {
+	a.keysMu.Lock()
+	defer a.keysMu.Unlock()
+	keys, err := readJSONFile[volumeBackupKeys](a.etcdBackupFile("volume.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var nodes etcdBackupKeys
+	talosconfig, err := a.etcdBackupCredential(ctx, admin, &nodes)
+	if err != nil {
+		return err
+	}
+	keys.Nodes = nodes.Nodes
 	if err := writeFileAtomic(a.etcdBackupFile(volumeTalosconfig), talosconfig); err != nil {
 		return err
 	}
