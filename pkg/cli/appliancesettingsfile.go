@@ -90,8 +90,8 @@ appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE.`,
 	return cmd
 }
 
-// applySettingsFile saves the file's settings when they differ from the saved ones, or only lists
-// the differences for a dry run.
+// applySettingsFile saves the file's settings, as the interface's Setup page does even when they are the
+// saved ones, so that a failed apply can be tried again. A dry run only lists the differences.
 func applySettingsFile(ctx context.Context, cmd *cobra.Command, s *applianceSession, want *appliance.Settings, dryRun bool, change *settingsChange) error {
 	saved, _, err := savedSettings(ctx, s)
 	if err != nil {
@@ -102,7 +102,7 @@ func applySettingsFile(ctx context.Context, cmd *cobra.Command, s *applianceSess
 		return err
 	}
 	switch {
-	case len(diff) == 0:
+	case dryRun && len(diff) == 0:
 		return say(cmd, "No changes")
 	case dryRun:
 		return say(cmd, "Would change. Nothing is changed.\n"+strings.Join(diff, "\n"))
