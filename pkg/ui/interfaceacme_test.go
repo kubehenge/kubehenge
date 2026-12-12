@@ -339,15 +339,17 @@ func TestGivingUpOnACMEShowsOneNotification(t *testing.T) {
 	// The manager reads its files again at each decision, so the progress a day of failures leaves
 	// is written as it would be.
 	m.Now = time.Now
+	renewAt := time.Now().Add(time.Hour).Truncate(time.Second)
+	m.ARI = func(context.Context, *acme.Setting, *x509.Certificate) (time.Time, error) { return renewAt, nil }
 	if _, err := m.Save(&acme.Request{Directory: acme.DirectoryLetsEncrypt, Proof: acme.ProofHTTP}); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "the order to end", func() bool { return m.View().State == "issued" })
-	// The manager marks the certificate delivered once it is served, which would overwrite the
-	// state written below.
-	waitFor(t, "the certificate to be delivered", func() bool {
-		b, err := os.ReadFile(filepath.Join(c.dir, "acme-state.json"))
-		return err == nil && strings.Contains(string(b), `"delivered":true`)
+	// The manager marks the certificate delivered and then records the server's renewal time, each a
+	// write of the whole progress file that would overwrite the state written below.
+	waitFor(t, "the renewal time to be recorded", func() bool {
+		v := m.View()
+		return v.NextRenewal != nil && v.NextRenewal.Equal(renewAt)
 	})
 	st := `{"error":"the server refused","givenUp":true}`
 	if err := os.WriteFile(filepath.Join(c.dir, "acme-state.json"), []byte(st), 0o600); err != nil {

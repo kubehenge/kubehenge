@@ -132,6 +132,23 @@ cluster_gone() {
     jq -e 'length == 0' "${work}/body" > /dev/null
 }
 
+# roll_done: whether the workload cluster's control plane has finished rolling: every Machine up to
+# date and none deleting, and its replicas equal to the ready and the up to date ones. The reads go
+# to the management cluster. What it finds is in seen, which the timeout's failure carries.
+# shellcheck disable=SC2310 # a failed read is the poll's answer
+roll_done() {
+    roll_ns=${cluster_path#/api/clusters/}
+    roll_ns=${roll_ns%/*}
+    management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/clusters/${cluster_name}" > "${work}/roll-cluster.json" &&
+        management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/machines?labelSelector=cluster.x-k8s.io%2Fcluster-name%3D${cluster_name}" > "${work}/roll-machines.json" || return 1
+    seen=$(jq -rs '.[0].status.controlPlane as $c | "control plane \($c.replicas // 0) replicas, \($c.readyReplicas // 0) ready, \($c.upToDateReplicas // 0) up to date; machines " +
+        ([.[1].items[] | "\(.metadata.name)\(if .metadata.deletionTimestamp then " deleting" else "" end)\(if any(.status.conditions[]?; .type == "UpToDate" and .status == "True") then "" else " not up to date" end)"] | join(", "))' \
+        "${work}/roll-cluster.json" "${work}/roll-machines.json")
+    jq -es '.[0].status.controlPlane as $c | ($c.replicas // 0) > 0 and $c.replicas == $c.readyReplicas and $c.replicas == $c.upToDateReplicas and (.[1].items | length) > 0 and
+        all(.[1].items[]; (.metadata.deletionTimestamp | not) and any(.status.conditions[]?; .type == "UpToDate" and .status == "True"))' \
+        "${work}/roll-cluster.json" "${work}/roll-machines.json" > /dev/null
+}
+
 # template_gone <vmid>: whether the template is no longer listed.
 template_gone() {
     expect 200 "the templates" request "${work}/admin.jar" "${ui}/api/templates"
@@ -256,6 +273,10 @@ until_true 600 "every node of the management cluster Ready" nodes_ready
 until_true 900 "every provider of the management cluster Ready at its version" providers_ready
 # Before anything is torn down, so a lane that passes is scanned as fully as one that fails.
 scan_cluster management scan_get_admin
+# This release's templates roll the cluster's control plane, which ends with its old node going away,
+# and the logs of that departure are not findings. The roll took about 6 minutes on a loaded runner.
+step "the cluster's control plane has finished rolling onto this release's templates"
+until_true 900 "the control plane of ${cluster_name} to finish rolling" roll_done
 # The cluster's own pods, through the kubeconfig the interface gives a user for it.
 curl -sS --fail-with-body --cacert "${ca}" -b "${work}/admin.jar" -o "${work}/cluster.kubeconfig" "${ui}${cluster_path}/kubeconfig" ||
     fail "the interface gave no kubeconfig for the cluster: $(head -c 300 "${work}/cluster.kubeconfig" || true)"

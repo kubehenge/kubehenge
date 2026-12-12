@@ -21,6 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
@@ -335,6 +336,7 @@ func applyMetalLBPool(ctx context.Context, workload client.Client, spans []addre
 	for _, o := range objects {
 		err := workload.Apply(ctx, client.ApplyConfigurationFromUnstructured(o), client.FieldOwner(fieldOwner), client.ForceOwnership)
 		if meta.IsNoMatchError(err) || apierrors.IsInternalError(err) {
+			ctrl.LoggerFrom(ctx).Info("waiting for MetalLB's custom resource definitions and webhook to answer", "error", err.Error())
 			return true, nil
 		}
 		if err != nil {
@@ -401,6 +403,9 @@ func (r *Reconciler) afterKubeVip(ctx context.Context, cluster *clusterv1.Cluste
 	}
 	if !running {
 		waiting, err := r.releaseKubeVipServices(ctx, cluster)
+		if waiting {
+			ctrl.LoggerFrom(ctx).Info("waiting for kube-vip's cloud provider to go from the cluster")
+		}
 		if err != nil || waiting {
 			return waiting, err
 		}
