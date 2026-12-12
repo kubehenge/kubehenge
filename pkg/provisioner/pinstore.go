@@ -117,7 +117,25 @@ func (a *PinsAdmission) ValidateDelete(ctx context.Context, cm *corev1.ConfigMap
 	return nil, a.check(ctx, cm, nil)
 }
 
-// check refuses a pins file parseAdded refuses, and the loss of a pin a cluster runs. old is nil
+// changedLines is file with each line that old has too left empty, so that only what an update added
+// or changed is read, and the line numbers in an error stay those of file.
+func changedLines(old, file string) string {
+	had := map[string]bool{}
+	for line := range strings.Lines(old) {
+		had[strings.TrimSpace(line)] = true
+	}
+	var out strings.Builder
+	for line := range strings.Lines(file) {
+		if !had[strings.TrimSpace(line)] {
+			out.WriteString(line)
+		} else {
+			out.WriteString("\n")
+		}
+	}
+	return out.String()
+}
+
+// check refuses a pins file parseAdded refuses in the lines a write adds, and the loss of a pin a cluster runs. old is nil
 // for a new ConfigMap and cm for a deleted one.
 func (a *PinsAdmission) check(ctx context.Context, old, cm *corev1.ConfigMap) error {
 	var store *PinStore
@@ -131,12 +149,19 @@ func (a *PinsAdmission) check(ctx context.Context, old, cm *corev1.ConfigMap) er
 	if store == nil || here.Namespace != store.Namespace || here.Name != ReleasePinsName {
 		return nil
 	}
+	if old != nil && cm != nil && old.Data[releasePinsKey] == cm.Data[releasePinsKey] {
+		return nil
+	}
 	kept := ReleasePins{}
 	if cm != nil {
-		var err error
-		if kept, err = parseAdded(cm.Data[releasePinsKey]); err != nil {
+		file := cm.Data[releasePinsKey]
+		if old != nil {
+			file = changedLines(old.Data[releasePinsKey], file)
+		}
+		if _, err := parseAdded(file); err != nil {
 			return fmt.Errorf("ConfigMap %s/%s: %w", here.Namespace, ReleasePinsName, err)
 		}
+		kept = addedLeniently(ctx, cm.Data[releasePinsKey])
 	}
 	if old == nil {
 		return nil

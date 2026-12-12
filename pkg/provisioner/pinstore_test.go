@@ -136,11 +136,26 @@ func TestPinsAdmissionRefusesWhatThePinStoreRefuses(t *testing.T) {
 			_, err := a.ValidateUpdate(ctx, both, pinsMap(ReleasePinsName, line(free)))
 			return err
 		}, ErrPinInUse, used},
-		"the ConfigMap deleted":      {func() error { _, err := a.ValidateDelete(ctx, both); return err }, ErrPinInUse, used},
-		"an unused pin dropped":      {func() error { _, err := a.ValidateUpdate(ctx, both, pinsMap(ReleasePinsName, line(used))); return err }, nil, ""},
-		"a pin added":                {func() error { _, err := a.ValidateUpdate(ctx, pinsMap(ReleasePinsName, line(used)), both); return err }, nil, ""},
-		"another ConfigMap":          {func() error { _, err := a.ValidateCreate(ctx, pinsMap("other", "not a pin\n")); return err }, nil, ""},
-		"a bad file mended":          {func() error { _, err := a.ValidateUpdate(ctx, pinsMap(ReleasePinsName, "bad\n"), both); return err }, nil, ""},
+		"the ConfigMap deleted": {func() error { _, err := a.ValidateDelete(ctx, both); return err }, ErrPinInUse, used},
+		"an unused pin dropped": {func() error { _, err := a.ValidateUpdate(ctx, both, pinsMap(ReleasePinsName, line(used))); return err }, nil, ""},
+		"a pin added":           {func() error { _, err := a.ValidateUpdate(ctx, pinsMap(ReleasePinsName, line(used)), both); return err }, nil, ""},
+		"another ConfigMap":     {func() error { _, err := a.ValidateCreate(ctx, pinsMap("other", "not a pin\n")); return err }, nil, ""},
+		"a bad file mended":     {func() error { _, err := a.ValidateUpdate(ctx, pinsMap(ReleasePinsName, "bad\n"), both); return err }, nil, ""},
+		"a label edit beside a bad line": {func() error {
+			old := pinsMap(ReleasePinsName, "bad\n")
+			edited := old.DeepCopy()
+			edited.Labels = map[string]string{"edited": "yes"}
+			_, err := a.ValidateUpdate(ctx, old, edited)
+			return err
+		}, nil, ""},
+		"a pin added beside a bad line": {func() error {
+			_, err := a.ValidateUpdate(ctx, pinsMap(ReleasePinsName, "bad\n"+line(free)), pinsMap(ReleasePinsName, "bad\n"+line(free)+line(used)))
+			return err
+		}, nil, ""},
+		"a bad line added": {func() error {
+			_, err := a.ValidateUpdate(ctx, pinsMap(ReleasePinsName, line(used)), pinsMap(ReleasePinsName, line(used)+"bad\n"))
+			return err
+		}, nil, "line 2"},
 		"a bad file left, none used": {func() error { _, err := a.ValidateDelete(ctx, pinsMap(ReleasePinsName, "bad\n")); return err }, nil, ""},
 	} {
 		err := tc.run()
