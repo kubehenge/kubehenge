@@ -336,6 +336,8 @@ type clusterView struct {
 	Stalled string `json:"stalled,omitempty"`
 	// Headlamp names the cluster in the shared Headlamp, which offers the interface's namespace.
 	Headlamp string `json:"headlamp,omitempty"`
+	// WebInterfaces are the add-ons' web interfaces served at a host name.
+	WebInterfaces []webLink `json:"webInterfaces,omitempty"`
 	// Mesh is how each peer stands that the cluster lists for Cluster Mesh, while it is on.
 	Mesh []provisioner.MeshPeer `json:"mesh,omitempty"`
 	// NodeImage is which template builds the nodes run and when they next move, but for Talos.
@@ -568,6 +570,7 @@ func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, m
 	for _, cv := range c.Spec.Topology.Variables {
 		v.Variables[cv.Name] = json.RawMessage(cv.Value.Raw)
 	}
+	v.WebInterfaces = addonLinksOf(v.Variables)
 	if provisioner.RefreshesNodes(c) {
 		v.NodeOS = nodeOSInfo(c)
 	}

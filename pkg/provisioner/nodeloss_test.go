@@ -163,6 +163,10 @@ func TestAMachineStuckDeletingSaysWhy(t *testing.T) {
 			f.nodes(nil)
 			f.vms(map[int64]string{101: "running", 102: "running:backup", 103: "running", 104: "running"})
 		}, `holds the lock "backup"`},
+		"no quorum": {func(f *vmFixture) {
+			f.nodes(nil)
+			f.pve["/cluster/status"] = `[{"type":"cluster","name":"lab","quorate":0}]`
+		}, "Proxmox VE has no quorum"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

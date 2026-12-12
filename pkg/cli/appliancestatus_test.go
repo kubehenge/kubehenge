@@ -27,7 +27,7 @@ func TestPrintStatusShowsTheManagementClusterAndThePlaces(t *testing.T) {
 		cmd := &cobra.Command{}
 		var out testWriter
 		cmd.SetOut(&out)
-		if err := printStatus(cmd, tc.management, time.Time{}, tc.places, tc.fault); err != nil {
+		if err := printStatus(cmd, tc.management, time.Time{}, time.Time{}, tc.places, tc.fault); err != nil {
 			t.Fatal(err)
 		}
 		if string(out) != tc.want {
@@ -41,10 +41,10 @@ func TestPrintStatusShowsWhenTheCertificateExpires(t *testing.T) {
 	cmd := &cobra.Command{}
 	var out testWriter
 	cmd.SetOut(&out)
-	if err := printStatus(cmd, "Ready", time.Date(2027, 10, 31, 12, 0, 0, 0, time.UTC), nil, ""); err != nil {
+	if err := printStatus(cmd, "Ready", time.Date(2027, 10, 31, 12, 0, 0, 0, time.UTC), time.Date(2027, 11, 30, 12, 0, 0, 0, time.UTC), nil, ""); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(out), "Interface certificate  Expires ") {
+	if !strings.Contains(string(out), "Interface certificate   Expires ") || !strings.Contains(string(out), "Management credentials  Expires ") {
 		t.Errorf("got %q", out)
 	}
 }

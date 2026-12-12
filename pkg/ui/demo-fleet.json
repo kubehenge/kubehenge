@@ -18,13 +18,13 @@
       "chart": "headlamp",
       "namespace": "headlamp",
       "version": "0.40.1",
-      "value": { "enabled": true, "access": "token" }
+      "value": { "enabled": true, "access": "token", "hostname": "headlamp.example.org" }
     },
     "monitoring": {
       "chart": "kube-prometheus-stack",
       "namespace": "monitoring",
       "version": "84.3.0",
-      "value": { "enabled": true }
+      "value": { "enabled": true, "hostname": "grafana.example.org" }
     },
     "logs": {
       "chart": "victoria-logs-single",
