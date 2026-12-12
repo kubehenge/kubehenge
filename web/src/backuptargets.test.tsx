@@ -18,7 +18,7 @@ describe("backup targets editor", () => {
     await user.type(screen.getByLabelText("Bucket"), "backups");
     await user.click(screen.getByRole("button", { name: "Add target" }));
     expect(onChange).toHaveBeenCalledExactlyOnceWith([{ name: "offsite", bucket: "backups" }]);
-    expect(screen.getByText("offsite (backups at AWS S3)")).toBeVisible();
+    expect(screen.getByText("offsite: backups at AWS S3")).toBeVisible();
   });
 
   it("drops a discarded draft without a trace", async () => {

@@ -185,6 +185,7 @@ func (o *applianceOptions) upgradesCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
 				var v struct {
+					Appliance  bool                    `json:"appliance"`
 					Version    string                  `json:"version"`
 					Available  []string                `json:"available"`
 					Error      string                  `json:"error"`
@@ -193,6 +194,9 @@ func (o *applianceOptions) upgradesCommand() *cobra.Command {
 				}
 				if err := o.get(ctx, cmd, s, "/api/appliance/upgrades", &v); err != nil {
 					return err
+				}
+				if !v.Appliance {
+					return errors.New("this is not the appliance, and Kubehenge upgrades itself only there")
 				}
 				t := table(cmd)
 				row(t, "Installed", v.Version)

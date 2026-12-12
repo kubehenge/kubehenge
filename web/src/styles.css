@@ -579,6 +579,10 @@ output.notice {
   background: none;
 }
 
+.account > a {
+  white-space: nowrap;
+}
+
 .account-toggle,
 .rail-toggle {
   display: none;
@@ -1165,14 +1169,11 @@ button.go {
   .runs-now-text {
     max-inline-size: 20ch;
   }
-
-  .topbar .version {
-    display: none;
-  }
 }
 
 @media (width < 1300px) {
-  .runs-now {
+  .runs-now,
+  .topbar .version {
     display: none;
   }
 }
@@ -1474,7 +1475,9 @@ button.go {
 
 .views {
   display: flex;
+  flex-wrap: wrap;
   gap: 2px;
+
   margin-block-end: 16px;
   border-block-end: 1px solid var(--line);
 }
@@ -1496,11 +1499,6 @@ button.go {
 @media (width < 900px) {
   .views a {
     margin-block-end: 0;
-  }
-
-  /* Every view stays in sight: a narrow width wraps the tabs to a second row, never cuts them. */
-  .views {
-    flex-wrap: wrap;
   }
 }
 
@@ -1804,6 +1802,12 @@ button.go {
   vertical-align: middle;
 }
 
+.templates .group-row th {
+  padding-block: 10px 4px;
+  font-size: 0.8125rem;
+  text-align: start;
+}
+
 .grid.plan tbody th {
   font-size: 13.5px;
   color: var(--text);
@@ -1823,6 +1827,27 @@ h4.subsection {
 
 .object-view {
   min-inline-size: 0;
+}
+
+/* Forms and fact lists keep one measure on every Administration page. Only a table takes the page's width. */
+.admin-view > :not(dialog) {
+  inline-size: 100%;
+  max-inline-size: 1100px;
+  margin-inline: auto;
+}
+
+/* One box width for every value in a form: none is longer than a name or an address needs. */
+.admin-view .field-control > :is(input:not([type="checkbox"], [type="radio"]), select) {
+  max-inline-size: 36ch;
+}
+
+.admin-view .field-control > textarea {
+  max-inline-size: 60ch;
+}
+
+/* The wrapper of a screen reader's text is the page's anchor, so it never adds height. */
+.admin-view {
+  position: relative;
 }
 
 .dialog[open] {
@@ -1971,11 +1996,17 @@ h4.subsection {
   display: grid;
   grid-template-columns: 190px 1fr;
   gap: 6px 12px;
+  align-items: baseline;
+
   margin: 0;
 }
 
 .summary dt {
   color: var(--dim);
+}
+
+.summary.hardware {
+  margin-block: 14px;
 }
 
 .summary dd {
@@ -3405,13 +3436,39 @@ details.detail > summary {
 
   margin-inline-start: 8px;
 
-  font-size: 12.5px;
-  color: var(--dim);
-  text-decoration: underline dotted;
+  font-size: 13px;
+  color: var(--text);
 }
 
-details.settings-fold > summary {
+details.detail > summary::before {
+  content: "▸";
+
+  display: inline-block;
+
+  margin-inline-end: 6px;
+
+  color: var(--dim);
+
+  transition: none;
+}
+
+details.detail[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+details.settings-fold > summary,
+details.fold > summary {
   margin-inline-start: 0;
+}
+
+/* A fold that holds a fact list is a block of its own, with room under its summary. */
+details.fold {
+  display: block;
+  margin-block-start: 12px;
+}
+
+details.detail > dl {
+  margin-block-start: 10px;
 }
 
 .upgrading-panel .detail-text {
@@ -3865,6 +3922,16 @@ form.box > *,
 
 .signin .field {
   grid-template-columns: 100px 1fr;
+}
+
+/* The label sits above its box, so it reads as the field's and not as a second column of the row. */
+.inline-edit > .field {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+.inline-edit > .field label {
+  padding-block-start: 0;
 }
 
 /* A box's fields inside a disclosure line up with the box's other fields. */
@@ -4372,13 +4439,11 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   align-items: center;
 }
 
+/* A section outranks the groups inside it, which keep the small capitals. */
 .setup-section > h4 {
   margin: 10px 0 12px;
-
-  font-size: 11.5px;
-  color: var(--dim);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: 16px;
+  color: var(--text);
 }
 
 .section-head {
@@ -4769,7 +4834,23 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   flex-wrap: wrap;
   gap: 8px 16px;
   align-items: center;
-  justify-content: space-between;
+}
+
+/* A value with its state and next run on one line, each fact beside the last. */
+.state-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  align-items: center;
+
+  margin: 0 0 10px;
+}
+
+/* A value turned into its field in place. */
+.inline-edit {
+  display: grid;
+  gap: 10px;
+  max-inline-size: 520px;
 }
 
 .problems {
@@ -4847,6 +4928,11 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   margin-block-start: 6px;
 }
 
+.fault-fix {
+  flex: none;
+  margin-inline-start: auto;
+}
+
 .fault-button {
   flex: none;
 
@@ -4893,6 +4979,7 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 }
 
 .settings-fold {
+  display: block;
   margin-block-start: 12px;
 }
 
@@ -5861,3 +5948,19 @@ fieldset.plain {
   margin: 0;
 }
 /* stylelint-enable no-descending-specificity */
+
+/* A card on these pages is one frame: what is inside runs to its edge and has no frame of its own,
+   so every action column ends where the card's content does. */
+.admin-view :is(.box.fields, form.box) {
+  column-count: 1;
+}
+
+.admin-view :is(.box.fields, form.box) > *,
+.admin-view .box .group {
+  max-inline-size: none;
+}
+
+.admin-view .box .group:not(.node-row) {
+  padding-inline: 0;
+  border: none;
+}

@@ -4,20 +4,20 @@ import { api } from "./api";
 import { GateButton } from "./blocked";
 import type { SetupStatus } from "./types";
 import {
-  Dialog,
   ErrorBox,
   Field,
   Info,
   Status,
   errorMessage,
+  revealed,
   minPassphrase,
   passphraseMissing,
   passphraseShort,
 } from "./ui";
 
 // RequirePassphrase shows whether a state passphrase is set and the one action that changes it. The
-// passphrase opens the management cluster's state: it is asked for before the admin kubeconfig is
-// given out or an etcd snapshot is restored.
+// passphrase opens the management cluster's state: it is asked for before the admin kubeconfig
+// is given out or an etcd snapshot is restored. The change is made in place.
 export function RequirePassphrase({
   status,
   running = false,
@@ -37,18 +37,8 @@ export function RequirePassphrase({
           Asked for before you download credentials, change backups or restore the management cluster.
         </Info>
       </h3>
-      <div className="state-row">
-        <Status state={on ? "ok" : "idle"} text={on ? "Set" : "Not set"} />
-        <GateButton
-          className={on ? "" : "primary"}
-          reason={running ? "Available once the run ends" : undefined}
-          onClick={() => setAsking(true)}
-        >
-          {on ? "Remove" : "Set a passphrase"}
-        </GateButton>
-      </div>
-      {asking && (
-        <SwitchDialog
+      {asking ? (
+        <SwitchForm
           on={on}
           current={status.passphrase === true}
           onClose={() => setAsking(false)}
@@ -57,13 +47,20 @@ export function RequirePassphrase({
             onChanged();
           }}
         />
+      ) : (
+        <div className="state-row">
+          <Status state={on ? "ok" : "idle"} text={on ? "Set" : "Not set"} />
+          <GateButton reason={running ? "Available once the run ends" : undefined} onClick={() => setAsking(true)}>
+            {on ? "Remove" : "Set a passphrase"}
+          </GateButton>
+        </div>
       )}
     </div>
   );
 }
 
-// SwitchDialog asks for the passphrase in force, when there is one, and a new one to require.
-function SwitchDialog({
+// SwitchForm asks for the passphrase in force, when there is one, and a new one to require.
+function SwitchForm({
   on,
   current,
   onClose,
@@ -104,22 +101,13 @@ function SwitchDialog({
     }
   };
   return (
-    <Dialog
-      title={on ? "Remove the state passphrase" : "Set a state passphrase"}
-      onClose={onClose}
-      onSubmit={() => {
+    <form
+      ref={revealed}
+      className="inline-edit"
+      onSubmit={(e) => {
+        e.preventDefault();
         void submit();
       }}
-      actions={
-        <>
-          <button type="button" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="primary" disabled={busy}>
-            {on ? "Remove" : "Set"}
-          </button>
-        </>
-      }
     >
       {current && (
         <PasswordField label="State passphrase" value={passphrase} onChange={setPassphrase} auto="current-password" />
@@ -143,7 +131,15 @@ function SwitchDialog({
         />
       )}
       <ErrorBox message={error} />
-    </Dialog>
+      <div className="actions">
+        <button type="button" onClick={onClose}>
+          Cancel
+        </button>
+        <button type="submit" className="primary" disabled={busy}>
+          {on ? "Remove" : "Save"}
+        </button>
+      </div>
+    </form>
   );
 }
 

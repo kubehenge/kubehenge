@@ -9,6 +9,7 @@ import {
   useState,
   type JSX,
   type ReactNode,
+  type RefObject,
 } from "react";
 
 import { api, bridgesOf, dnsOf, timeZoneOf } from "./api";
@@ -50,11 +51,12 @@ import {
   type Family,
   type FamilyChoice,
 } from "./network";
+import { unreachable, useProxmoxNodes } from "./offline-nodes";
 import { OIDCProviders, cleanProviders, oidcProblems } from "./OIDCProviders";
 import { certificateBundleProblem, sentence } from "./pem";
 import { nodeFault, nodeNote } from "./Placement";
 import { RunStages, type Stage } from "./RunStages";
-import { StepBar, SetupAdvanced, SwitchRow, type StepState } from "./SetupParts";
+import { SectionNav, StepBar, SetupAdvanced, SwitchRow, type StepState } from "./SetupParts";
 import type {
   BackupTarget,
   Bridge,
@@ -1404,19 +1406,13 @@ export function ManagementCluster({
   };
   if (editing || !status.settings) {
     return (
-      <>
-        {status.settings && (
-          <h3 ref={editHeading} tabIndex={-1}>
-            Edit settings
-          </h3>
-        )}
-        <SetupWizard
-          status={status}
-          manage
-          onStarted={started}
-          onCancel={status.settings ? () => setEditing(false) : undefined}
-        />
-      </>
+      <SetupWizard
+        status={status}
+        manage
+        headingRef={editHeading}
+        onStarted={started}
+        onCancel={status.settings ? () => setEditing(false) : undefined}
+      />
     );
   }
   return (
@@ -1723,7 +1719,7 @@ function reviewLayout(
   const inline = stepped && reviewing;
   return {
     inline,
-    checks: stepped ? withoutRanges(listed) : listed,
+    checks: withoutRanges(listed),
     ranges: reviewRanges(inline, findings),
   };
 }
@@ -1854,6 +1850,9 @@ function ManagedSummary({
   const applyBlock = blockOf(status.blocked, "apply");
   const applyWhy = applyBlock?.why;
   const groups = summaryGroups(s, undefined);
+  const cut = (useProxmoxNodes() ?? []).filter((n) => s.nodes.includes(n.node) && unreachable(n));
+  const nodeWhy = cut.length === 0 ? undefined : `${cut.map((n) => n.node).join(", ")} not reachable`;
+  const againWhy = applyWhy ?? nodeWhy;
   return (
     <section className="panel">
       <div className="box">
@@ -1868,6 +1867,8 @@ function ManagedSummary({
                 <dd>Kubehenge {status.upgrade.applied}</dd>
               </>
             )}
+            <dt>Nodes</dt>
+            <dd>{s.nodes.join(", ")}</dd>
             <dt>API address</dt>
             <dd>{s.apiAddress}</dd>
             <dt>Cluster storages</dt>
@@ -1877,13 +1878,16 @@ function ManagedSummary({
             <GateButton type="button" reason={applyWhy} onClick={onEdit}>
               Edit
             </GateButton>
-            <GateButton type="button" reason={applyWhy} onClick={() => setApplying(true)}>
+            <GateButton type="button" reason={againWhy} onClick={() => setApplying(true)}>
               Apply again…
             </GateButton>
-            <Reason block={applyBlock} />
+            <Info about="Apply again">
+              Runs the saved settings again and brings the management cluster to this release.
+            </Info>
+            <Reason block={applyBlock ?? (nodeWhy === undefined ? undefined : { why: nodeWhy })} />
           </div>
         </div>
-        <details className="detail settings-fold">
+        <details className="detail settings-fold fold">
           <summary>All settings</summary>
           <SummaryGroups groups={groups} />
         </details>
@@ -2135,8 +2139,6 @@ function choiceNote(nodes: string[], shared: boolean, allNodes: number): string 
   return allNodes > 1 ? `on ${nodes.join(", ")}` : "";
 }
 
-const fixedHint = "Fixed after creation";
-
 /**
  * addressRows are the address families, where not IPv4 alone, and each family's node addresses and
  * gateway around the API address.
@@ -2268,8 +2270,6 @@ function HeadlampChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element 
       checked={form.headlampSignIn}
       onChange={(on) => set("headlampSignIn", on)}
       label="Sign in as cluster-admin"
-      about="Headlamp sign-in"
-      info="Gives full admin on each cluster in Headlamp. Off removes that access."
       hint="Kubeconfig holders open clusters in Headlamp as cluster-admin."
     />
   );
@@ -2281,8 +2281,6 @@ function HeadlampActionsChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.E
       checked={form.headlampActions}
       onChange={(on) => set("headlampActions", on)}
       label="Helm and Prometheus charts"
-      about="Headlamp actions"
-      info="Only setup administrators add Helm repositories."
       hint="Users manage Helm releases with their own cluster credentials."
     />
   );
@@ -2300,8 +2298,6 @@ function EtcdRestoreChoice({ form, set, onAsk }: Omit<FieldsProps, "shown"> & { 
         }
       }}
       label="Restore through guest agent"
-      about="etcd restores"
-      info="Off, the interface shows the restore steps to run by hand. Talos clusters are not affected."
       hint="Grants a root shell in every cluster VM."
     />
   );
@@ -2911,7 +2907,7 @@ export function AdvancedFields({
   warnings: string[];
   onOpen: (open: boolean) => void;
 }): JSX.Element {
-  const rangeHint = fixed ? fixedHint : "Empty picks a free range";
+  const rangeHint = fixed ? undefined : "Empty picks a free range";
   const about = (label: string): JSX.Element[] =>
     warnings
       .filter((w) => w.startsWith(`The ${label} range`))
@@ -3012,14 +3008,79 @@ function firstStep(stepped: boolean, status: SetupStatus): SetupStep {
   return stepped && status.settings !== undefined && status.passphrase !== true ? "Review" : "Placement";
 }
 
+function CreateHint({ show, id }: { show: boolean; id: string }): JSX.Element | null {
+  return show ? (
+    <p id={id} className="hint">
+      Fix the errors above to create.
+    </p>
+  ) : null;
+}
+
+function ManageHeading({
+  manage,
+  id,
+  headingRef,
+  status,
+}: {
+  manage: boolean;
+  id: string;
+  headingRef: RefObject<HTMLHeadingElement | null> | undefined;
+  status: SetupStatus;
+}): JSX.Element | null {
+  if (!manage) {
+    return null;
+  }
+  return (
+    <h3 id={id} ref={headingRef} tabIndex={-1}>
+      {status.settings ? "Edit settings" : "Management cluster"}
+    </h3>
+  );
+}
+
+// ManageSections lists every section of the settings on one page, with a nav that follows the scroll.
+function ManageSections({
+  headingId,
+  steps,
+  bad,
+  fields,
+}: {
+  headingId: string;
+  steps: readonly SetupStep[];
+  bad: (s: SetupStep) => boolean;
+  fields: Record<SetupStep, ReactNode>;
+}): JSX.Element {
+  // A link from another page may name a group inside a section.
+  useEffect(() => {
+    const at = window.location.hash.slice(1);
+    if (at !== "") {
+      document.querySelector(`#${CSS.escape(at)}`)?.scrollIntoView({ block: "start" });
+    }
+  }, []);
+  return (
+    <div className="setup-body">
+      <SectionNav sections={steps.map((s) => ({ id: sectionId(headingId, s), label: s, bad: bad(s) }))} />
+      <div className="setup-sections">
+        {steps.map((s) => (
+          <section key={s} id={sectionId(headingId, s)} className="setup-section" aria-label={s}>
+            <h4>{s}</h4>
+            {fields[s]}
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function SetupWizard({
   status,
   manage = false,
+  headingRef,
   onStarted,
   onCancel,
 }: {
   status: SetupStatus;
   manage?: boolean;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
   onStarted: () => void;
   onCancel?: (() => void) | undefined;
 }): JSX.Element {
@@ -3177,7 +3238,7 @@ function SetupWizard({
   const blocked = stopsRun(reviewing, findings);
   const blockedId = useId();
   const applyProblem = applyProblemOf(
-    blocked,
+    blocked ? findings?.errors[0] : undefined,
     setupSteps.some((s) => stepFields[s].some((k) => shown(k) !== undefined)),
   );
   const [confirming, setConfirming] = useState(false);
@@ -3255,6 +3316,7 @@ function SetupWizard({
     clusterStorages,
     clusterBridges,
     attempted: attempted.has("Services"),
+    manage,
     advancedOpen,
     rangeWarnings: rangeWarningsOf(findings),
     storageFaults: {
@@ -3263,6 +3325,7 @@ function SetupWizard({
       bootstrapDatastore: storageFaultsOf(findings, effective.bootstrapDatastore, "iso"),
     },
     sharedNodes: sharedNodesOf(findings),
+    nodeFaults: nodeFaultsOf(stepped, findings),
     review: settings(effective),
     siteRoots: findings?.missingRoots ?? [],
     sitePlaces: status.siteCAPlaces,
@@ -3293,7 +3356,7 @@ function SetupWizard({
           submit();
         }}
       >
-        {manage && <h3 id={headingId}>Management cluster</h3>}
+        <ManageHeading manage={manage} id={headingId} headingRef={headingRef} status={status} />
         <LastRun status={status} manage={manage} onTakenOver={onStarted} />
         {stepped ? (
           <>
@@ -3311,25 +3374,14 @@ function SetupWizard({
             {fields[step]}
           </>
         ) : (
-          <>
-            {setupSteps.map((s) => (
-              <section key={s} id={sectionId(headingId, s)} className="setup-section" aria-label={s}>
-                <h4>{s}</h4>
-                {fields[s]}
-              </section>
-            ))}
-          </>
+          <ManageSections headingId={headingId} steps={setupSteps} bad={problemsIn} fields={fields} />
         )}
         <FindingsAt review={review} inline={false} />
         <ErrorBox message={error} focus />
         <div className={stepped ? "actions" : "actions actions-sticky"}>
-          {blocked && (
-            <p id={blockedId} className="hint">
-              Fix the errors above to {manage ? "apply" : "create"}.
-            </p>
-          )}
+          <CreateHint show={blocked && !manage} id={blockedId} />
           {onCancel && (
-            <button type="button" onClick={() => discard.ask(onCancel)}>
+            <button type="button" onClick={onCancel}>
               Cancel
             </button>
           )}
@@ -3444,10 +3496,33 @@ const siteCAFaultsOf = (findings: SetupFindings | undefined): string | undefined
   return faults.length > 0 ? faults.join("\n") : undefined;
 };
 
+// A node that is up but not reachable through the cluster shows under its own row in Placement.
+const unreachableNode = /^Node (?<node>\S+) is online but not reachable /u;
+
+const nodeFaultsOf = (stepped: boolean, findings: SetupFindings | undefined): Record<string, string> =>
+  stepped ? {} : nodeFaultsIn(findings);
+
+const nodeFaultsIn = (findings: SetupFindings | undefined): Record<string, string> =>
+  Object.fromEntries(
+    (findings?.errors ?? []).flatMap((e) => {
+      const node = unreachableNode.exec(e)?.groups?.["node"];
+      return node === undefined ? [] : [[node, e]];
+    }),
+  );
+
 const withoutSiteCAFaults = (findings: SetupFindings | undefined): SetupFindings | undefined =>
   findings === undefined
     ? undefined
-    : { ...findings, errors: findings.errors.filter((e) => !e.startsWith(siteCAFault)) };
+    : {
+        ...findings,
+        errors: findings.errors.filter((e) => !e.startsWith(siteCAFault) && !unreachableNode.test(e)),
+      };
+
+// firstSentence is a reason up to its first full stop, so the line beside Apply never ends mid-sentence.
+const firstSentence = (text: string): string => /^.*?[.!?](?=\s+[A-Z0-9]|$)/su.exec(text)?.[0] ?? text;
+
+// nodeCure is a node fault without its first sentence, which the line beside Apply already says.
+const nodeCure = (text: string): string => text.slice(firstSentence(text).length).trim() || text;
 
 // The stepped setup keeps the Site CA's faults in the list, since its field sits on another step.
 const reviewFindings = (
@@ -3543,9 +3618,10 @@ export function PreflightFindings({ findings }: { findings: SetupFindings | unde
 }
 
 // Edit settings shows every field, so a problem it shows stops Apply and says so.
-const applyProblemOf = (blocked: boolean, shownProblem: boolean): string | undefined => {
-  if (blocked) {
-    return "Fix the errors above to apply.";
+const applyProblemOf = (stop: string | undefined, shownProblem: boolean): string | undefined => {
+  if (stop !== undefined) {
+    // A parenthesis is the cause, which the node row shows.
+    return firstSentence(stop).replace(/\s*\([^)]*\)/u, "") || "Fix the errors above to apply.";
   }
   return shownProblem ? "Fix what is marked above." : undefined;
 };
@@ -4015,10 +4091,13 @@ function setupFields({
   clusterStorages: Offered[];
   clusterBridges: Offered[];
   attempted: boolean;
+  /** The settings of a management cluster that exists, whose lists are edited on their own pages. */
+  manage: boolean;
   advancedOpen: boolean;
   rangeWarnings: string[];
   storageFaults: Record<"vmDatastore" | "imageDatastore" | "bootstrapDatastore", string | undefined>;
   sharedNodes: string[];
+  nodeFaults: Record<string, string>;
   review: ManagementSettings;
   siteRoots: MissingRoot[];
   sitePlaces: SitePlace[] | undefined;
@@ -4038,16 +4117,23 @@ function setupFields({
         <fieldset className="group node-row">
           <legend>Proxmox VE nodes</legend>
           {nodes.map((n) => (
-            <label key={n.node} className="check" title={nodeFault(n.node, n.fault)}>
-              <input
-                type="checkbox"
-                disabled={!n.online && !form.nodes.includes(n.node)}
-                checked={form.nodes.includes(n.node)}
-                onChange={(e) => toggle("nodes", n.node, e.target.checked)}
-              />{" "}
-              {n.node}
-              {!n.online && <span className="muted">{nodeNote(n)}</span>}
-            </label>
+            <Fragment key={n.node}>
+              <label className="check" title={nodeFault(n.node, n.fault)}>
+                <input
+                  type="checkbox"
+                  disabled={!n.online && !form.nodes.includes(n.node)}
+                  checked={form.nodes.includes(n.node)}
+                  onChange={(e) => toggle("nodes", n.node, e.target.checked)}
+                />{" "}
+                {n.node}
+                {!n.online && more.nodeFaults[n.node] === undefined && <span className="muted">{nodeNote(n)}</span>}
+              </label>
+              {more.nodeFaults[n.node] !== undefined && (
+                <p className="field-error" role="alert">
+                  <Said text={nodeCure(more.nodeFaults[n.node] ?? "")} />
+                </p>
+              )}
+            </Fragment>
           ))}
           <FieldError message={shown("nodes")} />
         </fieldset>
@@ -4056,11 +4142,7 @@ function setupFields({
             {w}
           </output>
         ))}
-        <Field
-          label="VM disks"
-          hint={fixed ? fixedHint : undefined}
-          error={shown("vmDatastore") ?? more.storageFaults.vmDatastore}
-        >
+        <Field label="VM disks" error={shown("vmDatastore") ?? more.storageFaults.vmDatastore}>
           {(id) =>
             fixed ? (
               <input id={id} readOnly value={fixed.vmDatastore} />
@@ -4083,6 +4165,7 @@ function setupFields({
             more.storageFaults.imageDatastore !== undefined ||
             more.storageFaults.bootstrapDatastore !== undefined
           }
+          title="Images"
           note="Talos image, cloud-init images"
         >
           <Field
@@ -4136,13 +4219,13 @@ function setupFields({
           </Field>
           <FamiliesField
             value={form.families}
-            hint={fixedHint}
+            hint={undefined}
             fixed={fixed !== undefined}
             onChoose={(choice) => {
               set("families", choice);
             }}
           />
-          <Field label="Node count" hint="One address per node">
+          <Field label="Node count">
             {(id) => (
               <select id={id} value={more.nodeCount} onChange={(e) => more.onNodeCount(Number(e.target.value))}>
                 {[...nodeCounts].map((n) => (
@@ -4169,7 +4252,7 @@ function setupFields({
           ))}
           <Field
             label="API address"
-            hint={fixed ? fixedHint : hintUnlessWrong("A free address in the nodes' network", shown("apiAddress"))}
+            hint={fixed ? undefined : hintUnlessWrong("A free address in the nodes' network", shown("apiAddress"))}
             error={shown("apiAddress")}
           >
             {(id) => (
@@ -4183,7 +4266,7 @@ function setupFields({
           </Field>
         </WizardGroup>
         <WizardGroup title="DNS">
-          <Field label="DNS servers" hint="Separated by commas" error={shown("dnsServers")}>
+          <Field label="DNS servers" error={shown("dnsServers")}>
             {(id) => <input id={id} value={effective.dnsServers} onChange={(e) => set("dnsServers", e.target.value)} />}
           </Field>
           {more.dnsOutside.map((w) => (
@@ -4195,6 +4278,7 @@ function setupFields({
         <SetupAdvanced
           open={more.advancedOpen || more.rangeWarnings.length > 0 || advancedProblem("Network")}
           onOpen={more.handleAdvanced}
+          title="Network details"
           note="VLAN, MTU, time, VM IDs, ranges"
         >
           <Field label="VLAN tag" error={shown("vlan")}>
@@ -4259,7 +4343,7 @@ function setupFields({
           <HAChoice form={form} set={set} />
           <HARulesChoice form={form} set={set} />
         </WizardGroup>
-        <SetupAdvanced open={advancedProblem("Clusters")} note="Updates, labels, logs">
+        <SetupAdvanced title="Cluster options" open={advancedProblem("Clusters")} note="Updates, labels, logs">
           <DatastoreAllocateChoice form={form} set={set} />
           <RefreshChoice form={effective} set={set} shown={shown} nodes={nodes.map((n) => n.node)} />
           <SysAuditChoice form={form} set={set} />
@@ -4274,18 +4358,26 @@ function setupFields({
           <HeadlampChoice form={form} set={set} />
           <HeadlampActionsChoice form={form} set={set} />
         </WizardGroup>
-        <WizardGroup title="Identity providers">
-          <OIDCProviders initial={form.clusterOIDC} showAll={more.attempted} onChange={(v) => set("clusterOIDC", v)} />
-        </WizardGroup>
-        <WizardGroup title="Backup targets">
-          <BackupTargets
-            initial={form.backupTargets}
-            showAll={more.attempted}
-            onChange={(v) => set("backupTargets", v)}
-          />
-          {more.sameHost && form.backupTargets.length === 0 && <SameHostWarning />}
-        </WizardGroup>
-        <SetupAdvanced note="Etcd restore" open={form.etcdRestore}>
+        {!more.manage && (
+          <>
+            <WizardGroup title="Identity providers" id="identity-providers">
+              <OIDCProviders
+                initial={form.clusterOIDC}
+                showAll={more.attempted}
+                onChange={(v) => set("clusterOIDC", v)}
+              />
+            </WizardGroup>
+            <WizardGroup title="Backup targets" id="backup-targets">
+              <BackupTargets
+                initial={form.backupTargets}
+                showAll={more.attempted}
+                onChange={(v) => set("backupTargets", v)}
+              />
+              {more.sameHost && form.backupTargets.length === 0 && <SameHostWarning />}
+            </WizardGroup>
+          </>
+        )}
+        <SetupAdvanced title="Restore" note="Etcd restore" open={form.etcdRestore}>
           <EtcdRestoreChoice form={form} set={set} onAsk={more.handleAskRestore} />
         </SetupAdvanced>
       </>
@@ -4301,10 +4393,7 @@ const hintUnlessWrong = (hint: string, error: string | undefined): string | unde
 
 // nodeAddressHint says how many node addresses to give, and in which network where the bridge's is
 // known.
-function nodeAddressHint(fixed: boolean, family: Family, network: string | undefined): string {
-  if (fixed) {
-    return "The existing ones stay, new ones go after";
-  }
+function nodeAddressHint(family: Family, network: string | undefined): string {
   return network === undefined ? `Like ${familyFields[family].example}` : `In ${network}`;
 }
 
@@ -4372,7 +4461,7 @@ function FamilyAddressFields({
     <>
       <Field
         label={familyFieldLabel("Node addresses", family, shownFamilies)}
-        hint={nodeAddressHint(fixed, family, network)}
+        hint={nodeAddressHint(family, network)}
         error={shown(keys.addresses)}
       >
         {(id, aria) => (
@@ -4385,11 +4474,7 @@ function FamilyAddressFields({
           />
         )}
       </Field>
-      <Field
-        label={familyFieldLabel("Gateway", family, shownFamilies)}
-        hint={fixed ? fixedHint : undefined}
-        error={shown(keys.gateway)}
-      >
+      <Field label={familyFieldLabel("Gateway", family, shownFamilies)} error={shown(keys.gateway)}>
         {(id) => (
           <input
             id={id}

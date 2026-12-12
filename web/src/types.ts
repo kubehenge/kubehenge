@@ -1461,7 +1461,11 @@ export interface ManagementHealth {
     /** The nodes online in the cluster that do not answer calls forwarded to them, each with Proxmox VE's reason. */
     unreachable?: { node: string; reason: string }[];
     /** The tokens that are refused, cannot verify the API's certificate or lack a privilege. */
-    tokens?: { name: string; problem: "Refused" | "Certificate" | "Unreachable" | "Privileges"; message: string }[];
+    tokens?: {
+      name: string;
+      problem: "Refused" | "Certificate" | "Unreachable" | "Privileges";
+      message: string;
+    }[];
     checked: string;
   };
   /** How many of its control-plane nodes' etcd members are healthy. Unset where they cannot be read. */
@@ -1469,7 +1473,10 @@ export interface ManagementHealth {
   /** Set while etcd's requests on the management cluster are often slower than a second: its storage is too slow. */
   slowStorage?: { share: number };
   /** VMs in Kubehenge's pools that no cluster owns. Nothing deletes them. */
-  unowned?: { checked: string; vms: { vmid: number; name?: string; node?: string; pool: string }[] };
+  unowned?: {
+    checked: string;
+    vms: { vmid: number; name?: string; node?: string; pool: string }[];
+  };
   /** Where the management backups are, when the last ran, and why the last one failed. */
   backups?: BackupSummary;
 }
@@ -1740,6 +1747,8 @@ export interface UpgradeState {
 }
 
 export interface Upgrades {
+  /** False off an appliance, where the rest is empty. */
+  appliance: boolean;
   version: string;
   available: string[];
   error?: string;

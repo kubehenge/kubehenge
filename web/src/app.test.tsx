@@ -638,7 +638,7 @@ describe("clusters", () => {
     await expect(
       screen.findByText(`The automatic upgrade to v1.37.1+rke2r1 waits, last requested ${day}.`),
     ).resolves.toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: /^Details\b/u }));
+    await user.click(await screen.findByRole("button", { name: /^(?:Details|Fix)\b/u }));
     await user.click(await screen.findByRole("button", { name: "Upgrade anyway" }));
     const dialog = await screen.findByRole("dialog", { name: "Upgrade to v1.37.1+rke2r1" });
     expect(calls.filter((c) => c.key.startsWith("POST /api/clusters/default/web/upgrade-checks/accept"))).toHaveLength(
@@ -2332,7 +2332,7 @@ describe("create", () => {
     await user.click(screen.getByRole("button", { name: "Next" }));
     // Next stays on the step, marks every problem and puts the cursor on the first.
     await waitFor(() => expect(added.getByLabelText("Issuer URL")).toHaveFocus());
-    expect(added.getByLabelText("Client ID")).toHaveAccessibleDescription(/^Enter a client ID /u);
+    expect(added.getByLabelText("Client ID")).toHaveAccessibleDescription(/^Enter a client ID/u);
     expect(screen.getByRole("button", { name: "Add identity provider" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Remove identity provider 2" }));
     await user.click(screen.getByRole("button", { name: "Next" }));

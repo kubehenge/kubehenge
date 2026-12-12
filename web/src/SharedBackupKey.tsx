@@ -16,10 +16,10 @@ export function SharedBackupKey(): JSX.Element {
   return (
     <div className="box" id={sharedKeyAnchor} ref={box}>
       <CredentialField
-        label="Backup target key"
+        label="Cluster backup key"
         purpose="backup"
         keys={backupKeys}
-        hint="S3 access key for etcd snapshots, kept off clusters"
+        hint="S3 key for etcd snapshots, not the one above"
       />
     </div>
   );

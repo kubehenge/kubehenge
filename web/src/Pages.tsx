@@ -1,6 +1,6 @@
 import { lazy, useEffect, type JSX, type ReactNode } from "react";
 
-import { adminPath, adminViews, type AdminView } from "./admin-views";
+import { adminPath, adminViews, managementEditPath, type AdminView } from "./admin-views";
 import { clusterPath, views, type View } from "./cluster-paths";
 import { ClusterList } from "./ClusterList";
 import { Link, match, usePath } from "./router";
@@ -38,7 +38,7 @@ const CreateCluster = lazy(async () => {
 
 export type Route =
   | { page: "loading" | "setup" | "forbidden" | "unread" | "create" | "list" | "none" }
-  | { page: "administration"; view: AdminView }
+  | { page: "administration"; view: AdminView; editing: boolean }
   | { page: "cluster"; namespace: string; name: string; view: View }
   | { page: "run"; id: string }
   | { page: "tokens" };
@@ -50,6 +50,23 @@ export interface At {
   key: string;
 }
 
+function adminAt(path: string, canManage: boolean | undefined): At | undefined {
+  const editing = path === managementEditPath;
+  const admin = adminViews.find((v) => adminPath(v.path) === (editing ? adminPath("management") : path));
+  if (admin === undefined) {
+    return undefined;
+  }
+  let route: Route = canManage === true ? { page: "administration", view: admin.path, editing } : { page: "forbidden" };
+  if (canManage === undefined) {
+    route = { page: "unread" };
+  }
+  return {
+    route,
+    title: admin.path === "" ? "Administration" : `Administration: ${editing ? "Edit settings" : admin.label}`,
+    key: "/administration",
+  };
+}
+
 /** routeAt is the page at a path, with its title. canManage is undefined while it is not known. */
 export function routeAt(path: string, needsSetup: boolean | undefined, canManage: boolean | undefined): At {
   if (needsSetup === undefined) {
@@ -58,17 +75,9 @@ export function routeAt(path: string, needsSetup: boolean | undefined, canManage
   if (needsSetup) {
     return { route: { page: "setup" }, title: "Set up", key: path };
   }
-  const admin = adminViews.find((v) => adminPath(v.path) === path);
+  const admin = adminAt(path, canManage);
   if (admin !== undefined) {
-    let route: Route = canManage === true ? { page: "administration", view: admin.path } : { page: "forbidden" };
-    if (canManage === undefined) {
-      route = { page: "unread" };
-    }
-    return {
-      route,
-      title: admin.path === "" ? "Administration" : `Administration: ${admin.label}`,
-      key: "/administration",
-    };
+    return admin;
   }
   const guess = guessed(path, canManage);
   if (guess !== undefined) {
@@ -108,7 +117,7 @@ function guessed(path: string, canManage: boolean | undefined): At | undefined {
   }
   if (path.startsWith("/administration/")) {
     return {
-      route: canManage === true ? { page: "administration", view: "" } : { page: "forbidden" },
+      route: canManage === true ? { page: "administration", view: "", editing: false } : { page: "forbidden" },
       title: "Administration",
       key: "/administration",
     };
@@ -148,7 +157,7 @@ export function RoutePage({
       return <Setup onReady={onSetupChanged} />;
     }
     case "administration": {
-      return <Administration view={route.view} onSetupChanged={onSetupChanged} />;
+      return <Administration view={route.view} editing={route.editing} onSetupChanged={onSetupChanged} />;
     }
     case "unread": {
       return (
