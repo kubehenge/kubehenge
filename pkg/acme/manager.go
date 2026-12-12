@@ -128,7 +128,7 @@ func (m *Manager) Save(req *Request) (*View, error) {
 	}
 	// The account belongs to a directory and holds the contact and the binding. A change of any registers
 	// a new one.
-	if acct, ok := m.readAccount(); ok && (acct.Directory != set.Directory || (old != nil && (old.Email != set.Email || old.KeyID != set.KeyID))) {
+	if acct, ok := m.readAccount(); ok && (acct.Directory != set.Directory || (old != nil && (old.Email != set.Email || old.KeyID != set.KeyID || old.HMACKey != set.HMACKey))) {
 		if err = m.store.remove(accountFile); err != nil {
 			return nil, err
 		}

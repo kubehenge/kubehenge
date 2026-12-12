@@ -190,15 +190,17 @@ func (e *Email) Send(ctx context.Context, n *Notice) error {
 		return fmt.Errorf("greeting: %w", err)
 	}
 	defer func() { _ = c.Close() }()
-	if err := e.open(c, conn, host); err != nil {
+	if err = e.open(c, conn, host); err != nil {
 		return err
 	}
-	if err := e.deliver(c, msg); err != nil {
+	err = e.deliver(c, msg)
+	var rejected *RejectedError
+	if err != nil && !errors.As(err, &rejected) {
 		return err
 	}
 	// The server has the message, so a failed goodbye must not make it send again.
 	_ = c.Quit()
-	return nil
+	return err
 }
 
 // open greets the server, turns TLS on where it can and signs in.
@@ -234,20 +236,26 @@ func (e *Email) deliver(c *smtp.Client, msg []byte) error {
 		return fmt.Errorf("the sender: %w", merr)
 	}
 	var accepted int
-	var rejected error
+	var rejected *RejectedError
 	for _, to := range e.To {
 		addr, perr := mail.ParseAddress(to)
 		if perr != nil {
 			return fmt.Errorf("the recipient %q: %w", to, perr)
 		}
 		if rerr := c.Rcpt(addr.Address); rerr != nil {
-			rejected = fmt.Errorf("%s: %w", to, rerr)
+			if rejected == nil {
+				rejected = &RejectedError{}
+			}
+			rejected.errs = append(rejected.errs, fmt.Errorf("%s: %w", to, rerr))
 			continue
 		}
 		accepted++
 	}
 	if accepted == 0 {
-		return rejected
+		if rejected == nil {
+			return nil
+		}
+		return errors.Join(rejected.errs...)
 	}
 	w, err := c.Data()
 	if err != nil {
@@ -259,7 +267,18 @@ func (e *Email) deliver(c *smtp.Client, msg []byte) error {
 	if err := w.Close(); err != nil {
 		return fmt.Errorf("the message: %w", err)
 	}
+	if rejected != nil {
+		return rejected
+	}
 	return nil
+}
+
+// RejectedError is a mail that reached the accepted recipients while the server refused others.
+// The mail is not to be sent again.
+type RejectedError struct{ errs []error }
+
+func (r *RejectedError) Error() string {
+	return "the server rejected a recipient: " + errors.Join(r.errs...).Error()
 }
 
 func isLoopback(host string) bool {

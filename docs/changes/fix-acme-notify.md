@@ -9,3 +9,4 @@
 - **Notifications:** the Administration page no longer waits on a slow target, and webhook and ntfy redirects count as failures.
 - **Notifications:** a failed QUIT after a sent mail no longer repeats it, and one rejected recipient no longer blocks the others.
 - **Notifications:** email to a remote server that offers no STARTTLS is refused.
+- **Notifications:** a notice no target took in a day is raised again while its problem holds. The Administration page shows a rejected recipient.

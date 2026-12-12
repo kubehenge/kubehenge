@@ -124,6 +124,25 @@ func TestAFailedRunNoTargetTookIsToldAgain(t *testing.T) {
 	}
 }
 
+// A notice no target took for a day is not sent once more, and its problem is raised again.
+func TestAnExpiredNoticeRaisesItsProblemAgain(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	only := &fakeTarget{kind: notify.PurposeWebhook, down: true}
+	n := &h.server.notifier
+	n.targets = []notify.Target{only}
+	n.state.Since = h.clock
+	n.state.Problems = map[string]*notifyProblem{"c/x": {Notice: problemNotice("default/a", "VM paused", h.clock), Told: true}}
+	h.server.send(t.Context(), n, []notify.Notice{problemNotice("default/a", "VM paused", h.clock)})
+	n.state.Problems["default/a/VM paused"] = &notifyProblem{Notice: problemNotice("default/a", "VM paused", h.clock), Told: true}
+	h.clock = h.clock.Add(notifyQueueKept + time.Minute)
+	calls := only.calls
+	h.server.send(t.Context(), n, nil)
+	if only.calls != calls || len(n.state.Queue) != 0 || n.state.Problems["default/a/VM paused"].Told {
+		t.Errorf("calls %d to %d, queue %d, problem %+v", calls, only.calls, len(n.state.Queue), n.state.Problems["default/a/VM paused"])
+	}
+}
+
 type blockedTarget struct {
 	entered, release chan struct{}
 }

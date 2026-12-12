@@ -64,6 +64,14 @@ func TestANewEmailOrBindingDropsTheStoredAccount(t *testing.T) {
 	if _, ok := m.readAccount(); ok {
 		t.Error("a new binding kept the account")
 	}
+	storeAccount(t, m, v.Directory)
+	req.ExternalAccountBinding = &Binding{KeyID: "kid", HMACKey: "b3RoZXI"}
+	if _, err = m.Save(req); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.readAccount(); ok {
+		t.Error("a new HMAC key kept the account")
+	}
 }
 
 type recordingProvider struct {

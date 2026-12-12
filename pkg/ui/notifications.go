@@ -74,6 +74,8 @@ type notifyPending struct {
 
 	Queued time.Time `json:"queued"`
 	Left   []string  `json:"left"`
+	// Keys are the problems and runs the notice told, so that they are raised again if it expires.
+	Keys []string `json:"keys,omitempty"`
 }
 
 type notifyBackoff struct {
@@ -347,12 +349,7 @@ func (s *Server) send(ctx context.Context, n *notifier, tell []notify.Notice) {
 		kinds[i] = t.Kind()
 		byKind[t.Kind()] = t
 	}
-	if len(tell) > notifyBatch {
-		tell = []notify.Notice{oneNotice(tell, now)}
-	}
-	for i := range tell {
-		n.state.Queue = append(n.state.Queue, &notifyPending{Notice: tell[i], Queued: now, Left: slices.Clone(kinds)})
-	}
+	n.state.enqueue(tell, kinds, now)
 	queue := slices.Clone(n.state.Queue)
 	waiting := map[string]bool{}
 	for kind, b := range n.state.Backoff {
@@ -362,6 +359,9 @@ func (s *Server) send(ctx context.Context, n *notifier, tell []notify.Notice) {
 
 	var outcomes []notifyOutcome
 	for _, item := range queue {
+		if now.Sub(item.Queued) > notifyQueueKept {
+			continue
+		}
 		msg := item.Notice
 		for _, kind := range item.Left {
 			t := byKind[kind]
@@ -384,9 +384,41 @@ func (s *Server) send(ctx context.Context, n *notifier, tell []notify.Notice) {
 	}
 	n.state.Queue = slices.DeleteFunc(n.state.Queue, func(p *notifyPending) bool {
 		p.Left = slices.DeleteFunc(p.Left, func(k string) bool { return byKind[k] == nil })
-		return len(p.Left) == 0 || now.Sub(p.Queued) > notifyQueueKept
+		if len(p.Left) > 0 && now.Sub(p.Queued) > notifyQueueKept {
+			n.state.raiseAgain(p)
+			return true
+		}
+		return len(p.Left) == 0
 	})
 	s.saveNotifyState(&n.state)
+}
+
+// enqueue queues the notices, as one when there are more than notifyBatch.
+func (st *notifyState) enqueue(tell []notify.Notice, kinds []string, now time.Time) {
+	keys := make([]string, len(tell))
+	for i := range tell {
+		keys[i] = tell[i].Key
+	}
+	if len(tell) > notifyBatch {
+		tell = []notify.Notice{oneNotice(tell, now)}
+	}
+	for i := range tell {
+		st.Queue = append(st.Queue, &notifyPending{Notice: tell[i], Queued: now, Left: slices.Clone(kinds), Keys: keys})
+	}
+}
+
+// raiseAgain marks what an expired notice told as untold, so that the next look raises it again while
+// it holds. A Resolved notice has nothing to raise.
+func (st *notifyState) raiseAgain(p *notifyPending) {
+	if p.Severity == notify.Resolved {
+		return
+	}
+	for _, key := range p.Keys {
+		if pr := st.Problems[key]; pr != nil {
+			pr.Told = false
+		}
+		delete(st.Runs, key)
+	}
 }
 
 type notifyOutcome struct {
@@ -401,7 +433,11 @@ const notifyBackoffDoublings = 6
 // record notes one send: a target that took it no longer owes it, one that did not waits longer.
 func (st *notifyState) record(o notifyOutcome, now time.Time) {
 	sent := notifySent{At: now, Title: o.item.Title}
-	if o.err == nil {
+	var rejected *notify.RejectedError
+	if o.err == nil || errors.As(o.err, &rejected) {
+		if o.err != nil {
+			sent.Error = o.err.Error()
+		}
 		o.item.Left = slices.DeleteFunc(o.item.Left, func(k string) bool { return k == o.kind })
 		delete(st.Backoff, o.kind)
 	} else {

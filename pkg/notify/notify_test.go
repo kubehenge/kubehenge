@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"mime/quotedprintable"
@@ -331,8 +332,9 @@ func TestAnEmailIsDeliveredWhenOnlyQuitFailsAndWhenOneRecipientIsRejected(t *tes
 	s.rejectRcpt = "bad@example.com"
 	e := &Email{Server: s.addr, From: "kubehenge@example.com", To: []string{"bad@example.com", "ops@example.com"}}
 	n := notice
-	if err := e.Send(t.Context(), &n); err != nil {
-		t.Fatalf("Send gave %v, want the mail delivered to the accepted recipient", err)
+	var rejected *RejectedError
+	if err := e.Send(t.Context(), &n); !errors.As(err, &rejected) || !strings.Contains(err.Error(), "bad@example.com") {
+		t.Fatalf("Send gave %v, want the rejected recipient as an error", err)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
