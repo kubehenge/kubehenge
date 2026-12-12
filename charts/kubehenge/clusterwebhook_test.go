@@ -21,7 +21,10 @@ type webhookConfiguration struct {
 }
 
 // clusterWebhook renders the chart and finds the webhook that checks Kubehenge's clusters.
-func clusterWebhook(t *testing.T) webhook { return namedWebhook(t, "clusters.kubehenge.dev") }
+func clusterWebhook(t *testing.T) webhook {
+	t.Helper()
+	return namedWebhook(t, "clusters.kubehenge.dev")
+}
 
 func namedWebhook(t *testing.T, name string) webhook {
 	t.Helper()
