@@ -120,6 +120,9 @@ type smtpServer struct {
 	to    []string
 	data  string
 	tlsOn bool
+
+	quitFails  bool
+	rejectRcpt string
 }
 
 func newSMTPServer(t *testing.T, cfg *tls.Config) *smtpServer {
@@ -179,6 +182,10 @@ func (s *smtpServer) serve(ctx context.Context, c net.Conn) {
 			s.from = arg
 			_ = tp.PrintfLine("250 ok")
 		case "RCPT":
+			if s.rejectRcpt != "" && strings.Contains(arg, s.rejectRcpt) {
+				_ = tp.PrintfLine("550 no such mailbox")
+				break
+			}
 			s.to = append(s.to, arg)
 			_ = tp.PrintfLine("250 ok")
 		case "DATA":
@@ -189,7 +196,11 @@ func (s *smtpServer) serve(ctx context.Context, c net.Conn) {
 			s.data = string(b)
 			_ = tp.PrintfLine("250 ok")
 		case "QUIT":
-			_ = tp.PrintfLine("221 bye")
+			if s.quitFails {
+				_ = tp.PrintfLine("421 go away")
+			} else {
+				_ = tp.PrintfLine("221 bye")
+			}
 			s.mu.Unlock()
 			return
 		default:
@@ -291,6 +302,61 @@ func TestParseChecksEveryTargetsValues(t *testing.T) {
 		_, err := Parse(c.purpose, values, nil)
 		if (c.want == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), c.want)) {
 			t.Errorf("%s %v gave %v, want %q", c.purpose, c.values, err, c.want)
+		}
+	}
+}
+
+func TestAWebhookThatRedirectsIsAFailure(t *testing.T) {
+	t.Parallel()
+	var hits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/hook" {
+			http.Redirect(w, r, "/moved", http.StatusMovedPermanently)
+			return
+		}
+		hits++
+	}))
+	defer srv.Close()
+	n := notice
+	err := (&Webhook{URL: srv.URL + "/hook"}).Send(t.Context(), &n)
+	if err == nil || !strings.Contains(err.Error(), "301") || hits != 0 {
+		t.Errorf("Send gave %v after %d follow-ups, want the 301 as a failure", err, hits)
+	}
+}
+
+func TestAnEmailIsDeliveredWhenOnlyQuitFailsAndWhenOneRecipientIsRejected(t *testing.T) {
+	t.Parallel()
+	s := newSMTPServer(t, nil)
+	s.quitFails = true
+	s.rejectRcpt = "bad@example.com"
+	e := &Email{Server: s.addr, From: "kubehenge@example.com", To: []string{"bad@example.com", "ops@example.com"}}
+	n := notice
+	if err := e.Send(t.Context(), &n); err != nil {
+		t.Fatalf("Send gave %v, want the mail delivered to the accepted recipient", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.data == "" {
+		t.Error("no message arrived")
+	}
+}
+
+func TestAnEmailFailsWhenNoRecipientIsAccepted(t *testing.T) {
+	t.Parallel()
+	s := newSMTPServer(t, nil)
+	s.rejectRcpt = "bad@example.com"
+	e := &Email{Server: s.addr, From: "kubehenge@example.com", To: []string{"bad@example.com"}}
+	n := notice
+	if err := e.Send(t.Context(), &n); err == nil || !strings.Contains(err.Error(), "bad@example.com") {
+		t.Errorf("Send gave %v, want the rejected recipient", err)
+	}
+}
+
+func TestAnEmailServerWithoutSTARTTLSIsRefusedOffLoopback(t *testing.T) {
+	t.Parallel()
+	for host, want := range map[string]bool{"127.0.0.1": false, "localhost": false, "[::1]": false, "mail.example.com": true, "192.0.2.1": true} {
+		if got := !isLoopback(strings.Trim(host, "[]")); got != want {
+			t.Errorf("%s: refused %v, want %v", host, got, want)
 		}
 	}
 }

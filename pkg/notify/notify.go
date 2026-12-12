@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/mail"
+	"net/netip"
 	"net/smtp"
 	"net/url"
 	"strings"
@@ -116,6 +117,10 @@ func (t *Ntfy) Send(ctx context.Context, n *Notice) error {
 	return post(ctx, t.Client, t.URL, []byte(text), h)
 }
 
+// noRedirects makes a 3xx an answer the status check reports, since a followed redirect turns a
+// POST into a GET that some page answers with 200.
+var noRedirects = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
 func post(ctx context.Context, c *http.Client, target string, body []byte, h http.Header) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -125,7 +130,7 @@ func post(ctx context.Context, c *http.Client, target string, body []byte, h htt
 	}
 	req.Header = h
 	if c == nil {
-		c = http.DefaultClient
+		c = noRedirects
 	}
 	resp, err := c.Do(req)
 	if err != nil {
@@ -191,9 +196,8 @@ func (e *Email) Send(ctx context.Context, n *Notice) error {
 	if err := e.deliver(c, msg); err != nil {
 		return err
 	}
-	if err := c.Quit(); err != nil {
-		return fmt.Errorf("closing: %w", err)
-	}
+	// The server has the message, so a failed goodbye must not make it send again.
+	_ = c.Quit()
 	return nil
 }
 
@@ -207,6 +211,8 @@ func (e *Email) open(c *smtp.Client, conn net.Conn, host string) error {
 			if err := c.StartTLS(e.tlsConfig(host)); err != nil {
 				return fmt.Errorf("STARTTLS: %w", err)
 			}
+		} else if !isLoopback(host) {
+			return fmt.Errorf("the server %s offers no STARTTLS, so the mail would cross the network in clear text", host)
 		}
 	}
 	if e.Username != "" {
@@ -227,14 +233,21 @@ func (e *Email) deliver(c *smtp.Client, msg []byte) error {
 	if merr := c.Mail(from.Address); merr != nil {
 		return fmt.Errorf("the sender: %w", merr)
 	}
+	var accepted int
+	var rejected error
 	for _, to := range e.To {
 		addr, perr := mail.ParseAddress(to)
 		if perr != nil {
 			return fmt.Errorf("the recipient %q: %w", to, perr)
 		}
 		if rerr := c.Rcpt(addr.Address); rerr != nil {
-			return fmt.Errorf("%s: %w", to, rerr)
+			rejected = fmt.Errorf("%s: %w", to, rerr)
+			continue
 		}
+		accepted++
+	}
+	if accepted == 0 {
+		return rejected
 	}
 	w, err := c.Data()
 	if err != nil {
@@ -247,6 +260,11 @@ func (e *Email) deliver(c *smtp.Client, msg []byte) error {
 		return fmt.Errorf("the message: %w", err)
 	}
 	return nil
+}
+
+func isLoopback(host string) bool {
+	ip, err := netip.ParseAddr(host)
+	return host == "localhost" || (err == nil && ip.IsLoopback())
 }
 
 func (e *Email) dial(ctx context.Context, host, port string) (net.Conn, error) {
