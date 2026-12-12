@@ -155,12 +155,14 @@ type proxmoxReachView struct {
 	// Unreachable are the nodes that are online in the cluster and do not answer calls forwarded to
 	// them, each with Proxmox VE's reason.
 	Unreachable []provisioner.NodeFault `json:"unreachable,omitempty"`
-	Checked     time.Time               `json:"checked"`
+	// NoQuorum is set while the node the controller talks to is in a cluster without quorum.
+	NoQuorum bool      `json:"noQuorum,omitempty"`
+	Checked  time.Time `json:"checked"`
 }
 
 // short says whether the management cluster's view of Proxmox VE is missing anything.
 func (p *proxmoxReachView) short() bool {
-	return p != nil && (!p.OK || p.Blind != "" || len(p.Tokens) > 0 || len(p.Unreachable) > 0)
+	return p != nil && (!p.OK || p.Blind != "" || len(p.Tokens) > 0 || len(p.Unreachable) > 0 || p.NoQuorum)
 }
 
 // tokenProblemView is a Proxmox VE token that is refused, cannot verify the API or lacks privileges.
@@ -199,7 +201,7 @@ func (s *Server) proxmoxReach(ctx context.Context, kube client.Client) *proxmoxR
 		s.Log.WarnContext(ctx, "reading whether the controller reaches Proxmox VE", "error", err)
 		return nil
 	}
-	return &proxmoxReachView{OK: r.OK, Error: r.Error, Blind: r.Blind, Tokens: tokenProblems(r.Tokens), Unreachable: r.Unreachable, Checked: r.Checked}
+	return &proxmoxReachView{OK: r.OK, Error: r.Error, Blind: r.Blind, Tokens: tokenProblems(r.Tokens), Unreachable: r.Unreachable, NoQuorum: r.NoQuorum, Checked: r.Checked}
 }
 
 func readManagementHealth(ctx context.Context, kube client.Client) (managementHealthView, error) {
