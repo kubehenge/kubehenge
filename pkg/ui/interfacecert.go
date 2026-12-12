@@ -156,6 +156,16 @@ func (c *InterfaceCertificate) Load(now time.Time, log *slog.Logger) error {
 	return nil
 }
 
+// renew signs the certificate again when it is the appliance CA's and due, for an interface that
+// runs for longer than a third of the certificate's life.
+func (c *InterfaceCertificate) renew(now time.Time, log *slog.Logger) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if served := c.live.Load(); served != nil {
+		c.live.Store(c.renewed(served, now, log))
+	}
+}
+
 // GetCertificate is the one place both listeners take their certificate from. Reading the current
 // one on each handshake is what lets a change reach the next connection with no restart.
 func (c *InterfaceCertificate) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {

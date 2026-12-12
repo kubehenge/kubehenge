@@ -173,6 +173,10 @@ func (s *Server) setPublicAddress(w http.ResponseWriter, r *http.Request, u user
 		return
 	}
 	defer c.mu.Unlock()
+	if _, err := netip.ParseAddr(host); err == nil && c.acme != nil && c.acme.View() != nil {
+		s.refuseACME(w, r, acme.NoPublicName())
+		return
+	}
 	before, old := c.address.Load(), s.PublicAddress()
 	next := withHost(old, host)
 	m, err := s.remadeFor(c, old, host)

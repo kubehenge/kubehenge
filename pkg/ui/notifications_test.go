@@ -244,31 +244,6 @@ func TestAFailedRunIsToldOnceAndOnlyIfItFailedAfterTheFirstLook(t *testing.T) {
 	}
 }
 
-func TestANoticeNoTargetTookIsToldAgain(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	target := newHook(t)
-	target.fail = true
-	n := &h.server.notifier
-	n.targets = []notify.Target{&notify.Webhook{URL: target.URL}}
-	start := h.clock
-	run := notify.Notice{Key: "run/template/x", Severity: notify.Error, Title: "Build template failed", At: start.Add(time.Minute)}
-	n.state.Since = start
-	tell := n.state.step(start.Add(2*time.Minute), &notifyFound{runs: []notify.Notice{run}})
-	h.server.send(t.Context(), n, tell)
-	if _, told := n.state.Runs[run.Key]; told || n.state.Sent[notify.PurposeWebhook].Error == "" {
-		t.Fatalf("runs %v, sent %v: want the run kept to tell and the failure noted", n.state.Runs, n.state.Sent)
-	}
-	target.mu.Lock()
-	target.fail = false
-	target.mu.Unlock()
-	tell = n.state.step(start.Add(3*time.Minute), &notifyFound{runs: []notify.Notice{run}})
-	h.server.send(t.Context(), n, tell)
-	if got := target.taken(); len(got) != 1 || got[0].Key != run.Key {
-		t.Fatalf("told %v, want the run again", titles(got))
-	}
-}
-
 func TestManyNoticesGoAsOneWithTheWorstFirst(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

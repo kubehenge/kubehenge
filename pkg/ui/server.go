@@ -277,6 +277,7 @@ func (s *Server) Run(ctx context.Context) {
 	wg.Go(func() { s.backUpManagementEtcd(ctx) })
 	wg.Go(func() { s.storeClusterSpecs(ctx) })
 	wg.Go(func() { s.notifyLoop(ctx) })
+	wg.Go(func() { s.renewCertificateLoop(ctx) })
 	if s.Headlamp != nil {
 		wg.Go(func() { s.syncHeadlamp(ctx, headlampSyncEvery) })
 	}

@@ -101,7 +101,7 @@ func New(dir string) *Manager {
 func (m *Manager) Save(req *Request) (*View, error) {
 	name := m.PublicName()
 	if name == "" {
-		return nil, refuse(CodeNoPublicName, "ACME needs a DNS name as the public address. Change the address to one")
+		return nil, NoPublicName()
 	}
 	if req.Proof == ProofHTTP && !m.HTTPListening {
 		return nil, refuse(CodeNoHTTP, "The %s proof needs port 80, where this interface does not listen. Choose another proof", ProofHTTP)
@@ -143,6 +143,11 @@ func (m *Manager) Save(req *Request) (*View, error) {
 	m.stopOrderLocked()
 	m.poke()
 	return m.viewLocked(set, st), nil
+}
+
+// NoPublicName is the refusal of ACME with a public address that is no DNS name.
+func NoPublicName() *RefusalError {
+	return refuse(CodeNoPublicName, "ACME needs a DNS name as the public address. Change the address to one")
 }
 
 // OrderNow asks for a certificate at once, as a renewal on demand.

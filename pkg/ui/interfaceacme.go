@@ -188,10 +188,24 @@ func (s *Server) acmeProviders(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, map[string]any{"providers": acme.Providers(), "variablesListed": false})
 }
 
-// findCertificate adds the problem that the interface stopped ordering its certificate from ACME
-// after a day of failures, until an administrator saves the setting or orders again.
+// certificateWarnBefore is how long before the served certificate ends it is told.
+const certificateWarnBefore = 14 * 24 * time.Hour
+
+// findCertificate adds the problems of the served certificate: it ends soon, whatever its source,
+// and ACME's orders have failed for a day, until an order succeeds or an administrator saves the
+// setting again.
 func (s *Server) findCertificate(found *notifyFound) {
-	if s.Certificate == nil || s.Certificate.acme == nil {
+	if s.Certificate == nil {
+		return
+	}
+	if served := s.Certificate.served(); served != nil && served.pair.Leaf != nil && served.pair.Leaf.NotAfter.Sub(s.now()) < certificateWarnBefore {
+		found.problems = append(found.problems, notify.Notice{
+			Key: notifyCertificateExpiryKey, Severity: notify.Warning, Title: "Interface certificate ends soon",
+			Text: "The certificate the interface serves ends on " + served.pair.Leaf.NotAfter.UTC().Format("2006-01-02") + ". Replace it in Administration.",
+			Link: s.notifyLink("/administration"),
+		})
+	}
+	if s.Certificate.acme == nil {
 		return
 	}
 	msg, gaveUp := s.Certificate.acme.Failed()

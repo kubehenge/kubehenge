@@ -1,0 +1,5 @@
+### Fixed
+
+- **ACME:** after a day of failed orders the interface now tries once a day and keeps telling, where it used to stop for good. A cancelled DNS-01 order removes its `_acme-challenge` record. A new contact email or external account binding registers a new account. Changing the public address to an IP while ACME is set is refused.
+- **Interface certificate:** a warning goes out when the served certificate has under 14 days left, whatever its source. The appliance CA's certificate renews daily while running.
+- **Notifications:** a target that did not take a notice gets it again, with a delay that doubles up to an hour, and a Resolved notice that no target took is retried. The Administration page no longer waits on a slow target. Webhook and ntfy redirects count as failures. A failed QUIT after a sent mail no longer repeats it, and one rejected recipient no longer blocks the others. Email to a remote server that offers no STARTTLS is refused.
