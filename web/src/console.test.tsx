@@ -858,6 +858,7 @@ describe("the console", () => {
           settings: ["version", "podSecurity"],
           steps: [
             { name: "Accepted", state: "done" },
+            { name: "Start rollout", state: "done" },
             { name: "Replace control planes", state: "running", detail: "1 of 3 replaced" },
             { name: "Cluster ready", state: "waiting" },
           ],
@@ -881,7 +882,12 @@ describe("the console", () => {
       within(screen.getByRole("list", { name: "Steps" }))
         .getAllByRole("listitem")
         .map((li) => li.textContent),
-    ).toStrictEqual(["AcceptedDone", "Replace control planesRunning1 of 3 replaced", "Cluster readyWaiting"]);
+    ).toStrictEqual([
+      "AcceptedDone",
+      "Start rolloutDone",
+      "Replace control planesRunning1 of 3 replaced",
+      "Cluster readyWaiting",
+    ]);
     expect(screen.getByText("by dev@pve")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open cluster" })).toHaveAttribute("href", "/clusters/default/db");
   });

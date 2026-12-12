@@ -52,39 +52,72 @@ func TestAChangeRunsUntilTheMachinesItReplacesAreNewAndTheClusterSettles(t *test
 
 	settled(c, at.Add(-time.Hour))
 	c.Status.ObservedGeneration = 3
-	v := changeRun(c, append([]clusterv1.Machine{old}, workers...), &rec)
-	want := []string{"Accepted done ", "Replace control planes running 0 of 1 replaced", "Cluster ready waiting "}
-	if got := stepStates(&v); v.State != runRunning || v.Phase != "Replace control planes: 0 of 1 replaced" || !slices.Equal(got, want) {
+	v := changeRun(c, append([]clusterv1.Machine{old}, workers...), &rec, nil)
+	want := []string{"Accepted done ", "Start rollout running Waiting for the cluster to take the change", "Replace control planes waiting 0 of 1 replaced", "Cluster ready waiting "}
+	if got := stepStates(&v); v.State != runRunning || v.Phase != "Start rollout: Waiting for the cluster to take the change" || !slices.Equal(got, want) {
 		t.Fatalf("before the rollout: %s %q %q", v.State, v.Phase, got)
 	}
 
 	// A new machine counts once it is ready.
 	booting := machineAt("one-cp-new", controlPlaneRole, metav1.ConditionFalse, at.Add(4*time.Minute))
-	v = changeRun(c, append([]clusterv1.Machine{old, booting}, workers...), &rec)
-	if got := stepStates(&v); got[1] != "Replace control planes running 0 of 1 replaced" {
+	v = changeRun(c, append([]clusterv1.Machine{old, booting}, workers...), &rec, nil)
+	if got := stepStates(&v); got[2] != "Replace control planes running 0 of 1 replaced. Creating VM for one-cp-new" {
 		t.Fatalf("with the new machine booting: %q", got)
 	}
 
 	// The new machine is ready, the old one still there: still running.
 	fresh := machineAt("one-cp-new", controlPlaneRole, metav1.ConditionTrue, at.Add(4*time.Minute))
-	v = changeRun(c, append([]clusterv1.Machine{old, fresh}, workers...), &rec)
-	if got := stepStates(&v); v.State != runRunning || got[1] != "Replace control planes running 1 of 1 replaced" {
+	v = changeRun(c, append([]clusterv1.Machine{old, fresh}, workers...), &rec, nil)
+	if got := stepStates(&v); v.State != runRunning || got[2] != "Replace control planes running 1 of 1 replaced" {
 		t.Fatalf("with the old machine left: %s %q", v.State, got)
 	}
 
 	// The old one gone, the topology not reconciled yet: it settles.
-	v = changeRun(c, append([]clusterv1.Machine{fresh}, workers...), &rec)
-	if got := stepStates(&v); v.State != runRunning || got[2] != "Cluster ready running " {
+	v = changeRun(c, append([]clusterv1.Machine{fresh}, workers...), &rec, nil)
+	if got := stepStates(&v); v.State != runRunning || got[3] != "Cluster ready running " {
 		t.Fatalf("before the topology is reconciled: %s %q", v.State, got)
 	}
 
 	settled(c, at.Add(2*time.Minute))
-	v = changeRun(c, append([]clusterv1.Machine{fresh}, workers...), &rec)
+	v = changeRun(c, append([]clusterv1.Machine{fresh}, workers...), &rec, nil)
 	if v.State != runSucceeded || v.Finished == nil || !v.Finished.Equal(at.Add(4*time.Minute)) || v.Phase != "" {
 		t.Fatalf("once settled: %s %v %q", v.State, v.Finished, v.Phase)
 	}
 	if v.By != "dev@pve" || !slices.Equal(v.Settings, []string{"podSecurity"}) || v.ID != "change/default/one" {
 		t.Errorf("run %+v", v)
+	}
+}
+
+func TestAChangeWaitsForTheTopologyBeforeItsMachines(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 10, 13, 9, 0, 0, 0, time.UTC)
+	c := cluster("default", "one")
+	c.Generation = 2
+	rec := changeRecord{By: "dev@pve", At: at, Settings: []plannedChange{{Setting: "cis", Effect: effectAll}}}
+	old := []clusterv1.Machine{machineAt("one-cp-old", controlPlaneRole, metav1.ConditionTrue, at.Add(-time.Hour))}
+
+	// The topology is not reconciled: its own message says why.
+	c.Status.ObservedGeneration = 2
+	c.Status.Conditions = []metav1.Condition{{Type: clusterv1.ClusterTopologyReconciledCondition, Status: metav1.ConditionFalse, Message: "hook BeforeClusterUpgrade holds it"}}
+	v := changeRun(c, old, &rec, nil)
+	if got := stepStates(&v); got[1] != "Start rollout running hook BeforeClusterUpgrade holds it" || v.Phase != "Start rollout: hook BeforeClusterUpgrade holds it" || got[2] != "Replace control planes waiting 0 of 1 replaced" {
+		t.Fatalf("topology not reconciled: %q %q", got, v.Phase)
+	}
+
+	// Reconciled at the current generation: the machines' steps run.
+	taken := at.Add(8 * time.Minute)
+	c.Status.Conditions = []metav1.Condition{{Type: clusterv1.ClusterTopologyReconciledCondition, Status: metav1.ConditionTrue, LastTransitionTime: metav1.NewTime(taken)}}
+	v = changeRun(c, old, &rec, nil)
+	if got := stepStates(&v); got[1] != "Start rollout done " || v.Steps[1].At == nil || !v.Steps[1].At.Equal(taken) || got[2] != "Replace control planes running 0 of 1 replaced" {
+		t.Fatalf("topology reconciled: %q", got)
+	}
+
+	// A machine made since the change shows the rollout began, whatever the conditions say.
+	c.Status.Conditions = nil
+	fresh := machineAt("one-cp-new", controlPlaneRole, metav1.ConditionFalse, at.Add(time.Minute))
+	v = changeRun(c, append(old, fresh), &rec, nil)
+	if got := stepStates(&v); got[1] != "Start rollout done " {
+		t.Fatalf("with a new machine: %q", got)
 	}
 }
 
@@ -100,7 +133,7 @@ func TestAChangeWhoseMachinesStalledSaysWhyAndIsKept(t *testing.T) {
 	why := "no machine has become ready since 2026-10-13 09:01 UTC; one-cp-new: VirtualMachineProvisioned: VM template not found"
 	c.Status.Conditions = []metav1.Condition{{Type: provisioner.MachinesStalledCondition, Status: metav1.ConditionTrue, Reason: provisioner.StalledReason, Message: why}}
 
-	v := changeRun(c, machines, &rec)
+	v := changeRun(c, machines, &rec, nil)
 	if v.State != runStalled || v.Error != why || v.Finished != nil {
 		t.Fatalf("stalled change: %s %q %v", v.State, v.Error, v.Finished)
 	}
@@ -110,7 +143,7 @@ func TestAChangeWhoseMachinesStalledSaysWhyAndIsKept(t *testing.T) {
 	}
 
 	c.Status.Conditions[0].Status = metav1.ConditionFalse
-	if v = changeRun(c, machines, &rec); v.State != runRunning || v.Error != "" {
+	if v = changeRun(c, machines, &rec, nil); v.State != runRunning || v.Error != "" {
 		t.Errorf("once moving again: %s %q", v.State, v.Error)
 	}
 }
@@ -169,7 +202,7 @@ func TestAChangeIsRecordedAndListedAsARun(t *testing.T) {
 	if i < 0 {
 		t.Fatalf("no change in the runs: %+v", runs)
 	}
-	steps := []string{"Accepted done ", "Replace workers running 0 of 3 replaced", "Resize running 0 of 4 ready", "Cluster ready waiting "}
+	steps := []string{"Accepted done ", "Start rollout running Waiting for the cluster to take the change", "Replace workers waiting 0 of 3 replaced", "Resize waiting 0 of 4 ready", "Cluster ready waiting "}
 	if r := runs[i]; r.State != runRunning || !slices.Equal(stepStates(&r), steps) {
 		t.Errorf("the change's run = %s %q", r.State, stepStates(&r))
 	}

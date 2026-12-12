@@ -66,3 +66,31 @@ func TestRunEventsAreTheClustersSinceARunBegan(t *testing.T) {
 	rec := b.do("GET", "/api/clusters/default/one/events?since=yesterday", "")
 	expect(t, rec, http.StatusUnprocessableEntity)
 }
+
+// A repeating event keeps the line where it first showed, with its count and last time updated.
+func TestRunEventsKeepTheOrderTheyWereFirstSeenIn(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 10, 13, 9, 0, 0, 0, time.UTC)
+	event := func(name, message string, count int32, first, last time.Duration) *corev1.Event {
+		return &corev1.Event{
+			Namespace: "default", Name: name, Type: corev1.EventTypeNormal, Reason: "Provisioning", Message: message, Count: count,
+			InvolvedObject: corev1.ObjectReference{Kind: "Machine", Name: "one-md-0-a"},
+			FirstTimestamp: metav1.NewTime(now.Add(-first)), LastTimestamp: metav1.NewTime(now.Add(-last)),
+		}
+	}
+	h, _ := healthHarness(t,
+		event("repeats", "waiting for the VM", 9, 3*time.Hour, time.Minute),
+		event("once", "template cloned", 1, time.Hour, time.Hour),
+	)
+	b := h.browser()
+	b.signIn("viewer@pve")
+
+	events := readRunEvents(t, b, now.Add(-2*time.Hour))
+	want := []string{"waiting for the VM", "template cloned", "Node one-md-0-a is not ready"}
+	if got := messages(events); !slices.Equal(got, want) {
+		t.Fatalf("events %q, want %q: the repeat first, as it was first seen", got, want)
+	}
+	if events[0].Count != 9 || !events[0].Last.Equal(now.Add(-time.Minute)) || !events[0].First.Equal(now.Add(-2*time.Hour)) {
+		t.Errorf("repeat = %+v, want its count and last time, first clamped to since", events[0])
+	}
+}

@@ -114,7 +114,7 @@ func readControlPlane(ctx context.Context, kube client.Client, c *clusterv1.Clus
 
 // Cluster API conditions that are normal when False. While True, something is under way.
 var negativePolarity = map[string]string{
-	"Paused": "paused", "Deleting": "being deleted", "RollingOut": "rolling out", "Remediating": "replacing a machine",
+	"Paused": "paused", machineDeleting: "being deleted", "RollingOut": "rolling out", "Remediating": "replacing a machine",
 	"ScalingUp": "scaling up", "ScalingDown": "scaling down",
 }
 
@@ -603,6 +603,7 @@ func (em eventMerge) add(source string, e *corev1.Event, from time.Time) {
 	if last.Before(from) {
 		return
 	}
+	first := eventFirst(e, last)
 	o := e.InvolvedObject
 	object := o.Kind + " " + o.Name
 	if o.Namespace != "" && source == sourceWorkload {
@@ -618,9 +619,12 @@ func (em eventMerge) add(source string, e *corev1.Event, from time.Time) {
 		if last.After(kept.Last) {
 			kept.Last = last
 		}
+		if first.Before(kept.First) {
+			kept.First = first
+		}
 		return
 	}
-	em[key] = &eventView{Source: source, Type: e.Type, Reason: e.Reason, Message: e.Message, Object: object, Count: count, Last: last, Action: e.Action}
+	em[key] = &eventView{Source: source, Type: e.Type, Reason: e.Reason, Message: e.Message, Object: object, Count: count, First: first, Last: last, Action: e.Action}
 }
 
 // eventsSection merges the events of the last hour: the management cluster's about the cluster's
@@ -659,6 +663,17 @@ func eventsSection(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, no
 }
 
 // eventTime is when an event last happened, by whichever of its times its reporter set.
+// eventFirst is when an event was first seen, which is its last time where nothing says earlier.
+func eventFirst(e *corev1.Event, last time.Time) time.Time {
+	switch {
+	case !e.FirstTimestamp.IsZero():
+		return e.FirstTimestamp.Time
+	case !e.EventTime.IsZero():
+		return e.EventTime.Time
+	}
+	return last
+}
+
 func eventTime(e *corev1.Event) time.Time {
 	switch {
 	case e.Series != nil && !e.Series.LastObservedTime.IsZero():

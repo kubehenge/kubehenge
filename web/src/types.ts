@@ -421,6 +421,8 @@ export interface HealthEvent {
   message: string;
   object: string;
   count: number;
+  /** When the event was first seen, which is where it stands in a run's events. */
+  first?: string;
   last: string;
   /** What the reporter was doing, as Kubehenge's controller names its runs. */
   action?: string;
@@ -521,6 +523,25 @@ export interface RunStep {
   detail?: string;
   /** When the step was done, if it says. */
   at?: string;
+  /** In what order the step takes its machines. */
+  how?: string;
+  /** The machines the step concerns. */
+  machines?: RunMachine[];
+}
+
+/** A machine a step of a change concerns, new or left from before it. */
+export interface RunMachine {
+  name: string;
+  role: "control-plane" | "worker";
+  pool?: string;
+  /** The Proxmox VE node and VM ID of its VM, where the user may see the VM. */
+  proxmoxNode?: string;
+  vmid?: number;
+  console?: string;
+  state: string;
+  /** What keeps it from being ready, or from being gone. */
+  waiting?: string;
+  since: string;
 }
 
 /** An alert firing in a cluster's Alertmanager, neither silenced nor inhibited. */
