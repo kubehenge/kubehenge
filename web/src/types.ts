@@ -415,7 +415,7 @@ export interface HealthCheck {
 }
 
 export interface HealthEvent {
-  source: "workload" | "management";
+  source: "workload" | "management" | "mixed";
   type: string;
   reason: string;
   message: string;
@@ -424,6 +424,8 @@ export interface HealthEvent {
   last: string;
   /** What the reporter was doing, as Kubehenge's controller names its runs. */
   action?: string;
+  /** The events of a settling node that this line stands for, newest first. */
+  folded?: HealthEvent[];
 }
 
 /** One thing a user did, or tried, through the interface. */

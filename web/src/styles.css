@@ -2721,6 +2721,14 @@ fieldset.choices .check:has(+ .info-toggle) {
   background: var(--hover);
 }
 
+.grid tr.nested {
+  background: var(--hover);
+}
+
+.grid tr.nested td:first-child {
+  padding-inline-start: 24px;
+}
+
 .grid td.message,
 .grid .hint.message {
   overflow-wrap: anywhere;
