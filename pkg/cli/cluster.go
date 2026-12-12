@@ -1066,8 +1066,9 @@ func (o *clusterOptions) change(ctx context.Context, out io.Writer, name string,
 	if err = o.available(ctx, path, changeAction(req)); err != nil {
 		return err
 	}
+	paused := false
 	if _, resuming := req["paused"]; !resuming && !o.dryRun {
-		o.warnIfPaused(ctx, path, name)
+		paused = o.warnIfPaused(ctx, path, name)
 	}
 	o.renamePools(ctx, path, req)
 	if o.dryRun {
@@ -1081,22 +1082,29 @@ func (o *clusterOptions) change(ctx context.Context, out io.Writer, name string,
 	if _, held := req["paused"]; held {
 		return nil
 	}
+	if paused {
+		_, _ = fmt.Fprintf(out, "It takes effect when cluster %s is resumed\n", name)
+		return nil
+	}
 	return o.await(ctx, name, path, goalChanged)
 }
 
 // warnIfPaused says what the interface says of a change to a paused cluster, which Cluster API leaves
-// undone until it is resumed. The change is still made, as in the interface.
-func (o *clusterOptions) warnIfPaused(ctx context.Context, path, name string) {
+// undone until it is resumed, and reports whether it is paused. The change is still made, as in the
+// interface.
+func (o *clusterOptions) warnIfPaused(ctx context.Context, path, name string) bool {
 	body, err := o.call(ctx, http.MethodGet, path, nil)
 	if err != nil {
-		return
+		return false
 	}
 	var v struct {
 		Paused bool `json:"paused"`
 	}
-	if json.Unmarshal(body, &v) == nil && v.Paused {
-		_, _ = fmt.Fprintf(o.errOut, "%s Run kubehenge cluster resume %s to resume it.\n", ui.PausedWarning, name)
+	if json.Unmarshal(body, &v) != nil || !v.Paused {
+		return false
 	}
+	_, _ = fmt.Fprintf(o.errOut, "%s Run kubehenge cluster resume %s to resume it.\n", ui.PausedWarning, name)
+	return true
 }
 
 // warnOf prints what the interface's plan warns of for a change, such as scaling away every

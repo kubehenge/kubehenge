@@ -132,9 +132,7 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 	if same {
 		return o.saySet(ctx, out, name, version, path)
 	}
-	if !o.dryRun {
-		o.warnIfPaused(ctx, path, name)
-	}
+	paused := !o.dryRun && o.warnIfPaused(ctx, path, name)
 	body, err := o.call(ctx, http.MethodGet, path+"/upgrade-checks?version="+url.QueryEscape(version), nil)
 	if err != nil {
 		return err
@@ -164,6 +162,10 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 		return err
 	}
 	_, _ = fmt.Fprintf(out, "cluster %s upgrading to %s\n", name, version)
+	if paused {
+		_, _ = fmt.Fprintf(out, "It takes effect when cluster %s is resumed\n", name)
+		return nil
+	}
 	return o.await(ctx, name, path, goalUpgrade)
 }
 

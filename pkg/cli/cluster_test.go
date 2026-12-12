@@ -688,6 +688,17 @@ func TestOnlyTheCommandsFindingAClusterTakeANamespace(t *testing.T) {
 	}
 }
 
+// A change to a paused cluster is stored and ends at once, since Cluster API acts on it only after a resume.
+func TestClusterScaleOfAPausedClusterDoesNotWait(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(&fakeClusterAPI{paused: true})
+	t.Cleanup(srv.Close)
+	out, _, err := runClusterWaiting(t, newClusterCommand(), srv.URL, "dev@pve!ci=secret", "scale", "web", "--workers", "md-0=4", "--timeout", "2s")
+	if err != nil || !strings.Contains(out, "is resumed") {
+		t.Errorf("scale: %q, %v", out, err)
+	}
+}
+
 // A change to a paused cluster says so, and a resume does not.
 func TestClusterScaleSaysTheClusterIsPaused(t *testing.T) {
 	t.Parallel()
