@@ -245,6 +245,11 @@ expect 200 "scaling the workers to 2" request "${work}/admin.jar" -X PATCH -H 'C
 until_true 1800 "the second worker ready" workers_ready 2
 export KUBEHENGE_E2E_ACTIVITY=created
 interface_checks
+# Back to one worker before the upgrade rolls the control plane: with two, the roll's extra node
+# took the runner's guests past its memory.
+body='{"workerPools": {"'"${pool_name}"'": 1}}'
+expect 200 "scaling the workers back to 1" request "${work}/admin.jar" -X PATCH -H 'Content-Type: application/json' -H "X-Kubehenge-CSRF: ${admin_csrf}" -d "${body}" "${ui}${cluster_path}"
+until_true 1800 "the cluster back to one worker" workers_ready 1
 
 step "upgrade the management cluster to what ${new} carries"
 # The tree under test's controller image is in no release, so the apply names it, as a release
