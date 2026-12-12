@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"net/netip"
 	"slices"
 	"strings"
@@ -54,6 +55,9 @@ type Manager struct {
 	// Roots are the roots that vouch for the ACME directory, with the setting's own CA added. Nil takes
 	// the system's.
 	Roots *x509.CertPool
+	// Transport gives the transport requests to the directory start from, which carries the
+	// appliance's saved proxy and its authorities. Nil starts from a plain one.
+	Transport func() (*http.Transport, error)
 	// Served tells which certificate is served.
 	Served func() Served
 	// Deliver puts a certificate in place. It refuses one that is not valid for the public name, and

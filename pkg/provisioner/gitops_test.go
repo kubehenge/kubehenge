@@ -355,7 +355,14 @@ func newGitOpsWorkload(t *testing.T) *gitOpsWorkload {
 				}
 				return &meta.NoKindMatchError{GroupKind: o.GroupVersionKind().GroupKind()}
 			}
-			w.objects[objectKey(o.GetKind(), o.GetNamespace(), o.GetName())] = o.DeepCopy()
+			key := objectKey(o.GetKind(), o.GetNamespace(), o.GetName())
+			// The engine's status survives an apply, as it does on a server.
+			if old := w.objects[key]; old != nil {
+				if status, ok := old.Object["status"]; ok {
+					o.Object["status"] = status
+				}
+			}
+			w.objects[key] = o.DeepCopy()
 			return nil
 		},
 		Get: func(_ context.Context, _ client.WithWatch, key client.ObjectKey, obj client.Object, _ ...client.GetOption) error {

@@ -81,9 +81,26 @@ const notifyEtcdBackupsKey = "management/etcd-backups"
 // notifyCertificateKey is the problem that the interface gave up getting its certificate from ACME.
 const notifyCertificateKey = "management/certificate"
 
+// notifyCredentialsKey and notifyInterfaceCertificateKey are the problems that the management
+// cluster's admin credentials, or the certificate the installer made for the interface, run out
+// soon. Nothing renews either by itself. The etcd backup talosconfig is made again on every
+// apply, after the admin credentials, so it never runs out before them and needs no notice.
+const (
+	notifyCredentialsKey          = "management/credentials-expire"
+	notifyInterfaceCertificateKey = "management/interface-certificate-expires"
+)
+
+// certificateWarningDays is how many days ahead the interface warns of a certificate or
+// credentials running out. It matches certificateWarningDays in web/src/certificate-expiry.ts.
+const certificateWarningDays = 30
+
 // notifyExportKey is the problem that the appliance's state was not exported since its backup
 // settings last changed.
 const notifyExportKey = "management/export"
+
+// notifyBackupsFailingKey is the problem that the management cluster's etcd backups fail. It
+// stands for the whole streak, so a retry tells nothing.
+const notifyBackupsFailingKey = "management/etcd-backups/failing"
 
 type notifySent struct {
 	At    time.Time `json:"at"`
@@ -112,7 +129,7 @@ type notifier struct {
 }
 
 // notifyTargetsAt reads the targets' credentials in the interface's first namespace.
-func notifyTargetsAt(ctx context.Context, kube client.Client, namespace string) ([]notify.Target, []error) {
+func notifyTargetsAt(ctx context.Context, kube client.Client, namespace string, hc *http.Client) ([]notify.Target, []error) {
 	return notify.Targets(func(purpose string) (map[string][]byte, bool, error) {
 		var secret corev1.Secret
 		err := kube.Get(ctx, client.ObjectKey{Namespace: namespace, Name: provisioner.CredentialName("", purpose)}, &secret)
@@ -123,7 +140,7 @@ func notifyTargetsAt(ctx context.Context, kube client.Client, namespace string) 
 			return nil, false, fmt.Errorf("reading its credential: %w", err)
 		}
 		return secret.Data, true, nil
-	}, nil)
+	}, hc)
 }
 
 // notifyLoop looks every notifyEvery until ctx ends.
@@ -155,7 +172,7 @@ func (s *Server) notifyOnce(ctx context.Context) {
 		if namespaces, err = s.namespaces(ctx, kube); err == nil && len(namespaces) > 0 {
 			// The targets last read stay while the management cluster does not answer, which is
 			// when they are needed most.
-			targets, errs := notifyTargetsAt(ctx, kube, namespaces[0])
+			targets, errs := notifyTargetsAt(ctx, kube, namespaces[0], s.NotifyClient)
 			for _, err := range errs {
 				s.Log.Warn("a notification target is not usable", "error", err)
 			}
@@ -170,6 +187,7 @@ func (s *Server) notifyOnce(ctx context.Context) {
 	}
 	s.findManagement(ctx, kube, namespaces, &found)
 	s.findBackupGaps(&found)
+	s.findExpiries(&found)
 	s.findCertificate(&found)
 	if kube != nil && namespaces != nil {
 		s.findClusters(ctx, kube, namespaces, &found)
@@ -204,7 +222,7 @@ func repeatEvery(key string) time.Duration {
 	switch {
 	case strings.HasSuffix(key, "/"+outOfSupportWhat):
 		return notifyOutOfSupportEvery
-	case key == notifyEtcdBackupsKey || key == notifyExportKey:
+	case key == notifyEtcdBackupsKey || key == notifyExportKey || key == notifyCredentialsKey || key == notifyInterfaceCertificateKey:
 		return notifyRepeatEvery
 	}
 	return time.Duration(math.MaxInt64)
@@ -222,6 +240,10 @@ func (st *notifyState) stepProblems(now time.Time, found []notify.Notice) []noti
 				p.Seen = f.At
 			}
 			st.Problems[f.Key] = p
+		}
+		// A warning that turns into an error is told again.
+		if p.Told && f.Severity == notify.Error && p.Severity != notify.Error {
+			p.Told = false
 		}
 		told := p.Told
 		p.Notice = *f
@@ -359,12 +381,59 @@ func (s *Server) findBackupGaps(found *notifyFound) {
 			Text: "Every cluster's CAs, kubeconfigs and backup keys live only there. Set up its backups in Administration.", Link: link,
 		})
 	}
+	var failing []string
+	if st.Failed != nil && st.Error != "" {
+		failing = append(failing, st.Error)
+	}
+	if v := st.Volume; v != nil && v.Failed != nil && v.Error != "" {
+		failing = append(failing, v.Error)
+	}
+	if len(failing) > 0 {
+		found.problems = append(found.problems, notify.Notice{
+			Key: notifyBackupsFailingKey, Severity: notify.Error, Title: "Management cluster's etcd backups are failing",
+			Text: strings.Join(failing, "; "), Link: link,
+		})
+	}
 	if st.ExportDue {
 		found.problems = append(found.problems, notify.Notice{
 			Key: notifyExportKey, Severity: notify.Warning, Title: "Export the appliance's state",
 			Text: "The backup settings changed since the last export. A new appliance cannot restore without it.", Link: link,
 		})
 	}
+}
+
+// findExpiries adds the problems of what only an administrator renews and the banner warns of: the
+// management cluster's admin credentials, and a certificate the installer made. ACME and the
+// appliance's own CA renew their certificates themselves.
+func (s *Server) findExpiries(found *notifyFound) {
+	link := s.notifyLink("/administration")
+	if s.Appliance != nil {
+		if last := s.Appliance.LastApplied(); last != nil && s.runsOutSoon(last.CredentialsExpire) {
+			found.problems = append(found.problems, notify.Notice{
+				Key: notifyCredentialsKey, Severity: notify.Warning, Title: s.expiryTitle("Management cluster's admin credentials expire", "Management cluster's admin credentials expired", last.CredentialsExpire),
+				Text: "Only an apply renews them. Apply the settings in Administration.", Link: link,
+			})
+		}
+	}
+	if served := s.servedCertificate(); served != nil && served.source == certificateInstaller && s.runsOutSoon(served.pair.Leaf.NotAfter) {
+		found.problems = append(found.problems, notify.Notice{
+			Key: notifyInterfaceCertificateKey, Severity: notify.Warning, Title: s.expiryTitle("Interface certificate expires", "Interface certificate expired", served.pair.Leaf.NotAfter),
+			Text: "Renew it with sh install.sh --certificate in the node's shell, or change it under Administration, Appliance.", Link: link,
+		})
+	}
+}
+
+// runsOutSoon tells whether an instant is less than certificateWarningDays away, or has passed.
+// The zero time, which is not known, does not.
+func (s *Server) runsOutSoon(at time.Time) bool {
+	return !at.IsZero() && at.Sub(s.now()) < certificateWarningDays*24*time.Hour
+}
+
+func (s *Server) expiryTitle(soon, past string, at time.Time) string {
+	if at.Before(s.now()) {
+		soon = past
+	}
+	return soon + " on " + at.UTC().Format(time.DateOnly)
 }
 
 // findManagement adds the management cluster's problems: not answering, a node not ready, or a
@@ -649,7 +718,7 @@ func (s *Server) testNotifications(w http.ResponseWriter, r *http.Request, u use
 	if !s.require(w, r, u, "/", setupPrivileges...) {
 		return
 	}
-	targets, errs := notifyTargetsAt(r.Context(), u.kube, u.namespaces[0])
+	targets, errs := notifyTargetsAt(r.Context(), u.kube, u.namespaces[0], s.NotifyClient)
 	out := []notificationView{}
 	for _, err := range errs {
 		kind, _, _ := strings.Cut(err.Error(), ":")
