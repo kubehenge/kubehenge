@@ -190,6 +190,13 @@ func (a *Appliance) Current() *JobView {
 // run fails with its error, since the interface cannot use the cluster then. The ticket has to
 // last the whole run, so the caller passes a freshly renewed one.
 func (a *Appliance) Apply(settings *Settings, passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
+	return a.ApplyFrom("", settings, passphrase, ticket, ready)
+}
+
+// ApplyFrom is Apply for settings made from the saved ones that stamp names, as SettingsStamp gave
+// it. It starts nothing and returns ErrSettingsChanged when the saved ones are other by then, the
+// check being made under the lock that starts the run. An empty stamp is checked against nothing.
+func (a *Appliance) ApplyFrom(stamp string, settings *Settings, passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
 	// The run outlives the call, so it works on a copy the caller cannot change under it.
 	s := *settings
 	was := a.SavedSettings()
@@ -216,7 +223,13 @@ func (a *Appliance) Apply(settings *Settings, passphrase string, ticket *pve.Tic
 	if err != nil {
 		return err
 	}
-	return a.start(ticket, "apply", func(ctx context.Context, j *Job) error {
+	same := func() error {
+		if stamp != "" && stamp != a.SettingsStamp() {
+			return ErrSettingsChanged
+		}
+		return nil
+	}
+	return a.startChecked(&a.job, sessionRunner(ticket), "apply", nil, same, func(ctx context.Context, j *Job) error {
 		noteSite(j, &s, unchecked, kept)
 		if len(silent) > 0 {
 			j.Add("Kept the saved public-issuer check of " + strings.Join(silent, ", ") + ". They did not answer.")
@@ -578,6 +591,11 @@ func sessionRunner(t *pve.Ticket) runner {
 // recorded on disk when it starts and when it ends, so a restart in between shows it as cut off.
 // request, which may be nil, is kept with it.
 func (a *Appliance) startIn(slot **Job, by runner, what string, request any, run func(ctx context.Context, j *Job) error) error {
+	return a.startChecked(slot, by, what, request, nil, run)
+}
+
+// startChecked is startIn that first asks before, which may be nil, under the lock that starts the job.
+func (a *Appliance) startChecked(slot **Job, by runner, what string, request any, before func() error, run func(ctx context.Context, j *Job) error) error {
 	var asked json.RawMessage
 	if request != nil {
 		raw, err := json.Marshal(request)
@@ -590,6 +608,11 @@ func (a *Appliance) startIn(slot **Job, by runner, what string, request any, run
 	defer a.mu.Unlock()
 	if err := a.running(); err != nil {
 		return err
+	}
+	if before != nil {
+		if err := before(); err != nil {
+			return err
+		}
 	}
 	unlock, err := tryLock(a.Dir)
 	switch {

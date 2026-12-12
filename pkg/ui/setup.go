@@ -538,13 +538,6 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.require(w, r, u, "/", privileges...) {
 		return
 	}
-	// A save sets the whole of the settings from what its user was shown, so without this the
-	// second of two administrators would undo the first's change unseen. A request without the
-	// header is checked against nothing.
-	if stamp := r.Header.Get(settingsHeader); stamp != "" && stamp != a.SettingsStamp() {
-		writeError(w, http.StatusPreconditionFailed, settingsChanged)
-		return
-	}
 	findings, err := s.setupPreflight(r.Context(), u, &req.Settings)
 	if err != nil {
 		s.writeSetupError(w, r, err)
@@ -560,7 +553,14 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 		s.proxmoxError(w, r, err)
 		return
 	}
-	err = a.Apply(&req.Settings, req.Passphrase, ticket, s.applied(ticket, req.Passphrase)) //nolint:contextcheck // the job outlives the request on purpose
+	// A save sets the whole of the settings from what its user was shown, so without the stamp the
+	// second of two administrators would undo the first's change unseen. A request without the
+	// header is checked against nothing.
+	err = a.ApplyFrom(r.Header.Get(settingsHeader), &req.Settings, req.Passphrase, ticket, s.applied(ticket, req.Passphrase)) //nolint:contextcheck // the job outlives the request on purpose
+	if errors.Is(err, appliance.ErrSettingsChanged) {
+		writeError(w, http.StatusPreconditionFailed, settingsChanged)
+		return
+	}
 	if faults, ok := errors.AsType[appliance.SiteChainError](err); ok {
 		writeJSON(w, http.StatusUnprocessableEntity, setupRefusal{Error: err.Error(), MissingRoots: faults.Roots, RequestID: w.Header().Get(requestIDHeader)})
 		return
