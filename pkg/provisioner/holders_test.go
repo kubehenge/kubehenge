@@ -212,6 +212,20 @@ func TestHoldsDisks(t *testing.T) {
 	}
 }
 
+func TestEnsureVolumeHoldersKeepsTagsAnAdministratorAdded(t *testing.T) {
+	t.Parallel()
+	f := newFakeHolders(webNames)
+	f.holder(100, "pve1", 3, webNames)
+	f.vms[100].config["tags"] = "backup;kubehenge"
+	p := holdersProxmox(t, f)
+	if err := p.EnsureVolumeHolders(context.Background(), webNames, []string{"pve1"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(f.vms[100].config["tags"]); got != "backup;kubehenge;"+volumeCopiesTag {
+		t.Errorf("tags %q, want the administrator's tag kept", got)
+	}
+}
+
 func TestEnsureVolumeHoldersDescribesAHolderThatLacksIts(t *testing.T) {
 	t.Parallel()
 	f := newFakeHolders(webNames)

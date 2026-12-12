@@ -156,11 +156,28 @@ func (p *Proxmox) createVolumeHolder(ctx context.Context, n Names, node string) 
 	}
 }
 
+// withHolderTags adds the holder tags to the tags a VM has, keeping every other tag.
+func withHolderTags(current any) (string, bool) {
+	have, ok := current.(string)
+	if !ok {
+		have = ""
+	}
+	tags := strings.FieldsFunc(have, func(r rune) bool { return r == ';' || r == ',' || r == ' ' })
+	changed := false
+	for t := range strings.SplitSeq(holderTags, ";") {
+		if !slices.Contains(tags, t) {
+			tags = append(tags, t)
+			changed = true
+		}
+	}
+	return strings.Join(tags, ";"), changed
+}
+
 // describeHolder sets the holder VM's tags and description where they differ from current.
 func (p *Proxmox) describeHolder(ctx context.Context, node string, vmid int, n Names, current map[string]any) error {
 	config := map[string]any{}
-	if current["tags"] != holderTags {
-		config["tags"] = holderTags
+	if tags, changed := withHolderTags(current["tags"]); changed {
+		config["tags"] = tags
 	}
 	description := "Holds copies of the persistent volumes of Kubernetes cluster " + n.Pool +
 		", made for its volume snapshots, restores and clones, as unused disks. Never started; deleting it deletes them."

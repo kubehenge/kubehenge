@@ -555,16 +555,19 @@ func (r *VMFirewall) syncOff(ctx context.Context, base string, vmid int64, optio
 	if err := r.Proxmox.Get(ctx, base+"/firewall/rules", &rules); err != nil {
 		return nil, fmt.Errorf("reading the firewall rules of VM %d: %w", vmid, err)
 	}
-	var sets []pveIPSetName
-	if err := r.Proxmox.Get(ctx, base+"/firewall/ipset", &sets); err != nil {
-		return nil, fmt.Errorf("reading the IPSets of VM %d: %w", vmid, err)
+	// Only an own rule shows that Kubehenge switched the firewall on. Without one, leftover IPSets
+	// are removed and the options stay as the administrator has them.
+	owned := slices.ContainsFunc(rules, func(p pveRule) bool { return strings.HasPrefix(p.Comment, firewallOwn) })
+	if !owned {
+		var sets []pveIPSetName
+		if err := r.Proxmox.Get(ctx, base+"/firewall/ipset", &sets); err != nil {
+			return nil, fmt.Errorf("reading the IPSets of VM %d: %w", vmid, err)
+		}
+		if !slices.ContainsFunc(sets, func(s pveIPSetName) bool { return s.Name == firewallIPSet || s.Name == firewallLBIPSet }) {
+			return nil, nil
+		}
 	}
-	ownSet := func(name string) bool { return name == firewallIPSet || name == firewallLBIPSet }
-	if !slices.ContainsFunc(rules, func(p pveRule) bool { return strings.HasPrefix(p.Comment, firewallOwn) }) &&
-		!slices.ContainsFunc(sets, func(s pveIPSetName) bool { return ownSet(s.Name) }) {
-		return nil, nil
-	}
-	if bool(options.Enable) {
+	if owned && bool(options.Enable) {
 		params := map[string]any{fwEnable: 0}
 		if options.Digest != "" {
 			params["digest"] = options.Digest

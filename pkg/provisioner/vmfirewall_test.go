@@ -907,6 +907,21 @@ func TestVMFirewallOffRemovesOnlyItsOwn(t *testing.T) {
 	}
 }
 
+// Leftover IPSets alone, with no own rule, are removed without switching off an administrator's firewall.
+func TestVMFirewallOffKeepsAnAdministratorsFirewallOn(t *testing.T) {
+	t.Parallel()
+	fx := newFWFixture(t, func(c *clusterv1.Cluster) {
+		c.Spec.Topology.Variables = nil
+		addVariable(c, FirewallVariable, "{\"enabled\": false}")
+	})
+	fx.vm().enable = true
+	fx.vm().ipsets = map[string][]string{"kubehenge": {"10.0.0.1"}}
+	fx.mustRun()
+	if vm := fx.vm(); !vm.enable || len(vm.ipsets) != 0 {
+		t.Errorf("enabled %v, IPSets %v, want the firewall on and Kubehenge's IPSets gone", vm.enable, vm.ipsets)
+	}
+}
+
 // A failed step while the firewall goes off leaves the firewall off, and the next pass finishes.
 func TestVMFirewallOffSwitchesOffFirst(t *testing.T) {
 	t.Parallel()

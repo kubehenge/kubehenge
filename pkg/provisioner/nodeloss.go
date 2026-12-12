@@ -75,9 +75,9 @@ func (w *VMWatch) settleDeletingMachines(ctx context.Context, c *clusterv1.Clust
 	for i := range stuck {
 		d := &stuck[i]
 		switch {
-		case d.haHeld:
+		case d.haHeld && d.m.Annotations[ForgetAnnotation] == "":
 			errs = append(errs, w.markStalled(ctx, d, look))
-		case look.goneGuest(d.vmid):
+		case !d.haHeld && look.goneGuest(d.vmid):
 			errs = append(errs, w.forget(ctx, c, d, fmt.Sprintf("Proxmox VE node %s has left the cluster", d.guest.Node)))
 		case d.m.Annotations[ForgetAnnotation] != "":
 			errs = append(errs, w.answerForget(ctx, c, d, look))
@@ -143,6 +143,9 @@ func forgetRefusal(d *deletingMachine, look *vmLook, now time.Time) string {
 	}
 	if age := now.Sub(d.m.DeletionTimestamp.Time); age < DeletionStallAfter {
 		return fmt.Sprintf("the machine has been deleting for only %s, and capmox may still finish", age.Round(time.Second))
+	}
+	if d.haHeld {
+		return fmt.Sprintf("VM %d is still an HA resource. Remove it from HA first", d.vmid)
 	}
 	if d.listed && look.nodes[d.guest.Node] == nodeOnline && d.guest.Status != guestStopped {
 		return fmt.Sprintf("VM %d is %s on node %s, which answers. Stop it first", d.vmid, d.guest.Status, d.guest.Node)

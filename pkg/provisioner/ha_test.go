@@ -26,6 +26,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 type fakeRule struct {
@@ -944,6 +945,29 @@ func TestHAReleasesDeletedMachinesWhenAnotherMachineFails(t *testing.T) {
 	}
 }
 
+// A machine that cannot be read leaves every HA resource in place, since its VM is not known.
+func TestHAKeepsResourcesWhenAMachineCannotBeRead(t *testing.T) {
+	t.Parallel()
+	f := newHAFixture(t, shared(), "pve1", "pve2", "pve3")
+	f.reconcile()
+	watching, ok := f.kube.(client.WithWatch)
+	if !ok {
+		t.Fatal("the fake client does not watch")
+	}
+	f.r.Client = interceptor.NewClient(watching, interceptor.Funcs{Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+		if _, ok := obj.(*unstructured.Unstructured); ok && key.Name == "web-cp-1" {
+			return errors.New("the API server timed out")
+		}
+		return c.Get(ctx, key, obj, opts...)
+	}})
+	if _, err := f.r.Reconcile(t.Context(), ctrl.Request{Namespace: "team-a", Name: "web"}); err == nil {
+		t.Fatal("the unreadable machine's error was not returned")
+	}
+	if _, ok := f.pve.haResources()["vm:102"]; !ok {
+		t.Error("the HA resource of the machine that could not be read was removed")
+	}
+}
+
 // Nodes chosen that HA does not know keep the rule that limits the cluster, and say why.
 func TestHAKeepsTheNodeRuleWhenNoChosenNodeQualifies(t *testing.T) {
 	t.Parallel()
@@ -961,8 +985,12 @@ func TestHAKeepsTheNodeRuleWhenNoChosenNodeQualifies(t *testing.T) {
 	if err := f.kube.Update(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
+	rec := f.recorder()
 	if _, err := f.r.Reconcile(t.Context(), ctrl.Request{Namespace: "team-a", Name: "web"}); err == nil {
 		t.Error("no error for nodes none of which HA knows")
+	}
+	if got := haEvents(rec); len(got) != 1 || !strings.Contains(got[0], "Warning") || !strings.Contains(got[0], "pve1, pve2, pve3") {
+		t.Errorf("events %q, want one warning that names the nodes", got)
 	}
 	if f.pve.rule(nodes) == nil {
 		t.Error("the node rule was deleted")

@@ -399,6 +399,9 @@ func (r *HAReconciler) placement(ctx context.Context, cluster *clusterv1.Cluster
 		return false, nil, err
 	}
 	nodes, err := haNodes(s.nodes, chosen, list[i].Nodes, below)
+	if err != nil {
+		r.warnf(cluster, "No HA rules are written: %s.", err)
+	}
 	return err == nil, nodes, err
 }
 
@@ -466,8 +469,9 @@ func (r *HAReconciler) reconcileMachines(ctx context.Context, machines []cluster
 		waiting = waiting || got.waiting
 	}
 	// A VM whose machine is gone leaves its HA resource behind only if the controller missed it.
+	// A machine that failed has no sid in seen, so a partial view never removes anything.
 	for sid, res := range s.resources {
-		if res.Comment == hc.comment && !seen[sid] {
+		if len(errs) == 0 && res.Comment == hc.comment && !seen[sid] {
 			if err := r.removeResource(ctx, sid); err != nil {
 				errs = append(errs, err)
 				continue
