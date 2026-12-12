@@ -4599,20 +4599,20 @@ EOF
     address_json=$(kubectl -n "${ns}" get ipaddresses.ipam.cluster.x-k8s.io -o json |
         jq -c --arg i "${infra}" '[.items[] | select(.spec.claimRef.name | startswith($i))][0] // empty')
     [ -n "${address_json}" ] || fail "no address of ${infra}"
-    forgotten=$(jq -r '.spec.address' <<< "${address_json}")
+    forgotten=$(printf '%s' "${address_json}" | jq -r '.spec.address')
     printf 'forgetting %s (VM %s on %s, %s)\n' "${worker}" "${vmid}" "${node}" "${forgotten}"
     webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type merge -p '{"spec":{"paused":true}}'
-    for object in "ipaddresses.ipam.cluster.x-k8s.io/$(jq -r '.metadata.name' <<< "${address_json}")" \
-        "ipaddressclaims.ipam.cluster.x-k8s.io/$(jq -r '.spec.claimRef.name' <<< "${address_json}")" \
+    for object in "ipaddresses.ipam.cluster.x-k8s.io/$(printf '%s' "${address_json}" | jq -r '.metadata.name')" \
+        "ipaddressclaims.ipam.cluster.x-k8s.io/$(printf '%s' "${address_json}" | jq -r '.spec.claimRef.name')" \
         "proxmoxmachine/${infra}" "machine/${worker}"; do
         kubectl -n "${ns}" patch "${object}" --type merge -p '{"metadata":{"finalizers":null}}' > /dev/null
         kubectl -n "${ns}" delete "${object}" --wait=false --ignore-not-found > /dev/null
     done
     webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type merge -p '{"spec":{"paused":false}}'
-    forged=$(jq -c --arg c "${kept_claim}" '{apiVersion, kind, metadata: {name: "e2e-forgotten", namespace: .metadata.namespace},
-        spec: (.spec | .claimRef.name = $c)}' <<< "${address_json}")
+    forged=$(printf '%s' "${address_json}" | jq -c --arg c "${kept_claim}" '{apiVersion, kind, metadata: {name: "e2e-forgotten", namespace: .metadata.namespace},
+        spec: (.spec | .claimRef.name = $c)}')
     set +e
-    refusal=$(kubectl create -f - <<< "${forged}" 2>&1)
+    refusal=$(printf '%s' "${forged}" | kubectl create -f - 2>&1)
     refused=$?
     set -e
     [ "${refused}" -ne 0 ] || fail "an address a VM the management cluster forgot has was handed out"
