@@ -802,7 +802,7 @@ describe("interface certificate", () => {
     const { container } = render(<InterfaceCertificate />);
     await expect(screen.findByRole("radio", { name: "ACME" })).resolves.toBeChecked();
     expect(screen.getByText("ACME", { selector: "dd" })).toBeInTheDocument();
-    expect(screen.getByText("Stopped after a day")).toBeInTheDocument();
+    expect(screen.getByText("Failing for a day")).toBeInTheDocument();
     expect(screen.getByText("The DNS record was not found")).toBeInTheDocument();
     expect(screen.getByLabelText("ACME server")).toHaveValue("letsencrypt");
     expect(screen.getByLabelText("DNS provider")).toHaveValue("cloudflare");

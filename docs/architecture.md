@@ -1036,7 +1036,7 @@ The appliance's ACME client is lego, run inside the interface. Its setting, prog
 - One order runs at a time and gives up after 30 minutes. Its result is served only while its setting is still the one saved.
 - A restart carries an order on under the same order ID.
 - Renewal follows the server's renewal information (ARI), asked every 6 hours, or a third of the lifetime before expiry.
-- A failure is retried after a minute, then twice as long each time up to an hour. It stops after a day with a notification.
+- A failure is retried after a minute, then twice as long each time up to an hour. After a day it tries once a day, with a notification that repeats.
 - No answer, view or log line holds the HMAC key or a DNS credential.
 - Any other certificate change, and `install.sh --certificate`, removes the setting and its secrets.
 

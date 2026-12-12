@@ -280,6 +280,43 @@ func (m *Manager) legoObtain(ctx context.Context, set *Setting, name string, rep
 	return res.Certificate, res.PrivateKey, nil
 }
 
+// cleanupTimeout bounds a record's removal, which must run even when its order was cancelled.
+const cleanupTimeout = time.Minute
+
+// cleaner runs the provider's CleanUp on a context its order's end does not cancel, since lego
+// cleans up with the order's own, and a cancelled one leaves the record behind. It passes on the
+// provider's own timeout, which lego looks for on the provider it is given.
+type cleaner struct{ challenge.Provider }
+
+func (c cleaner) CleanUp(ctx context.Context, domain, token, keyAuth string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+	defer cancel()
+	return c.Provider.CleanUp(ctx, domain, token, keyAuth)
+}
+
+func (c cleaner) Timeout() (time.Duration, time.Duration) {
+	if p, ok := c.Provider.(challenge.ProviderTimeout); ok {
+		return p.Timeout()
+	}
+	return dns01.DefaultPropagationTimeout, dns01.DefaultPollingInterval
+}
+
+// sequentialCleaner is a cleaner for a provider that wants its challenges one after another.
+type sequentialCleaner struct {
+	cleaner
+	sequential interface{ Sequential() time.Duration }
+}
+
+func (c sequentialCleaner) Sequential() time.Duration { return c.sequential.Sequential() }
+
+//nolint:ireturn // the provider's own interface, as lego takes it
+func cleansUp(p challenge.Provider) challenge.Provider {
+	if s, ok := p.(interface{ Sequential() time.Duration }); ok {
+		return sequentialCleaner{cleaner{p}, s}
+	}
+	return cleaner{p}
+}
+
 // setProof gives the client the one solver the setting names.
 func (m *Manager) setProof(c *lego.Client, set *Setting) error {
 	var err error
@@ -300,7 +337,7 @@ func (m *Manager) setProof(c *lego.Client, set *Setting) error {
 			chOpts = append(chOpts, dns01.DisableAuthoritativeNssPropagationRequirement())
 		}
 		dns01.SetDefaultClient(dns01.NewClient(opts))
-		err = c.Challenge.SetDNS01Provider(p, chOpts...)
+		err = c.Challenge.SetDNS01Provider(cleansUp(p), chOpts...)
 	default:
 		return fmt.Errorf("the proof %q is unknown", set.Proof)
 	}
