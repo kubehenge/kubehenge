@@ -1076,6 +1076,30 @@ describe("setup", () => {
     expect(screen.getByLabelText("Site CA")).not.toBeVisible();
   });
 
+  it("offers the Proxmox VE host's proxy as the proxy address, and keeps what is typed", async () => {
+    fakeServer({
+      ...administrator,
+      ...oneNode,
+      "GET /api/setup": {
+        body: { appliance: true, ready: false, allowed: true, hostProxy: "http://proxy.corp.example:3128" },
+      },
+      "GET /api/proxmox/nodes/pve1/timezone": { body: { timeZone: "Europe/Zurich" } },
+      "POST /api/proxmox/nodes/pve1/bridges/vmbr0/free": {
+        body: { network: "192.0.2.0/24", endpoint: "192.0.2.10", addresses: "192.0.2.11-192.0.2.14", answering: [] },
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText("VM disks")).toHaveValue("local-lvm"));
+    await next(user);
+    await waitFor(() => expect(screen.getByLabelText("Node addresses")).toHaveValue("192.0.2.11"), { timeout: 3000 });
+    await next(user);
+    await next(user);
+    expect(screen.getByLabelText("Proxy address")).toHaveValue("http://proxy.corp.example:3128");
+    await user.clear(screen.getByLabelText("Proxy address"));
+    expect(screen.getByLabelText("Proxy address")).toHaveValue("");
+  });
+
   it("holds Apply while a field is wrong, and asks before it applies or discards", async () => {
     window.history.replaceState(null, "", "/administration/management");
     await editStored({

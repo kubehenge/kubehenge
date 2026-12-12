@@ -163,7 +163,7 @@ locals {
     { kind = "IPAMProvider", name = "in-cluster", namespace = "in-cluster-ipam-system", spec = { version = local.versions.ipam_in_cluster, patches = [local.patient_probes] } },
     { kind = "AddonProvider", name = "helm", namespace = "helm-addon-system", spec = {
       version = local.versions.helm_addon
-      patches = concat([local.patient_probes], local.addon_has_ca ? local.proxy_addon_ca_patches : [])
+      patches = concat([local.patient_probes], local.addon_secret_on ? [local.proxy_addon_annotation_patch] : [], local.addon_has_ca ? local.proxy_addon_ca_patches : [])
       manager = local.patient_leases
     } },
   ]
@@ -241,10 +241,11 @@ locals {
   # webhook's certificate, and the API server refuses the Deployment. So the annotation goes in a map
   # patch and the volume and its mount in an operation list.
   proxy_addon_ca_dir = "/etc/kubehenge/proxy"
+  proxy_addon_annotation_patch = { target = { kind = "Deployment" }, patch = yamlencode({ spec = { template = { metadata = { annotations = merge(
+    local.addon_has_ca ? { (local.trusted_ca_annotation) = sha256(local.addon_ca) } : {},
+    local.proxy_enabled ? { (local.proxy_annotation) = local.proxy_hash } : {},
+  ) } } } }) }
   proxy_addon_ca_patches = [
-    { target = { kind = "Deployment" }, patch = yamlencode({ spec = { template = { metadata = { annotations = {
-      (local.trusted_ca_annotation) = sha256(local.addon_ca)
-    } } } } }) },
     { target = { kind = "Deployment" }, patch = yamlencode([
       { op = "add", path = "/spec/template/spec/volumes/-", value = { name = "proxy-ca", secret = { secretName = local.proxy_addon_secret_name, items = [{ key = "ca.crt", path = "ca.crt" }] } } },
       { op = "add", path = "/spec/template/spec/containers/0/volumeMounts/-", value = { name = "proxy-ca", mountPath = local.proxy_addon_ca_dir, readOnly = true } },
@@ -568,7 +569,7 @@ resource "helm_release" "kubehenge" {
     var.time_zone != "" ? { timeZone = var.time_zone } : {},
     var.workload_vm_id_range == null ? {} : { vmIDRange = var.workload_vm_id_range },
     var.site_ca != "" ? { siteCA = var.site_ca } : {},
-    local.outbound_secret_on ? { proxy = merge(local.proxy_chart, local.proxy_cluster_default) } : {},
+    local.outbound_secret_on ? { proxy = merge(local.proxy_chart, local.proxy_cluster_default, local.proxy_enabled ? { hash = local.proxy_hash } : {}) } : {},
     length(var.chart_repositories.mirrors) > 0 ? { chartMirrors = var.chart_repositories.mirrors } : {},
     var.release_mirror.url != "" ? { releaseMirror = { url = var.release_mirror.url, caBundle = var.release_mirror.ca_bundle } } : {},
   ))]

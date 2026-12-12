@@ -80,6 +80,9 @@ type setupView struct {
 	// TimeServers are those of the Proxmox VE host, which the management cluster takes while the
 	// settings name none.
 	TimeServers []string `json:"timeServers,omitempty"`
+	// HostProxy is the Proxmox VE host's proxy address, without credentials, which the proxy field
+	// offers while no setting is saved.
+	HostProxy string `json:"hostProxy,omitempty"`
 }
 
 func (s *Server) setupStatus(w http.ResponseWriter, r *http.Request, u user) {
@@ -107,6 +110,7 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 	}
 	v.Blocked = s.applianceBlocks(v.Ready)
 	v.Job, v.Settings, v.TimeServers = a.Current(), a.SavedSettings().Redacted(), a.HostTimeServers
+	v.HostProxy = a.HostProxy
 	v.Resumes = !v.Ready && a.HasState()
 	v.Passphrase, v.PassphraseRequired = a.PassphraseNeeded(), a.PassphraseRequired()
 	if v.Ready {

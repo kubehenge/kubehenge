@@ -374,7 +374,7 @@ spec:
     metadata:
       labels:
         {{- toYaml $labels | nindent 8 }}
-      {{- if or .Values.releaseMirror.caBundle .Values.siteCA }}
+      {{- if or .Values.releaseMirror.caBundle .Values.siteCA .Values.proxy.hash }}
       annotations:
         # The controller reads the authorities once, as it starts.
         {{- if .Values.releaseMirror.caBundle }}
@@ -382,6 +382,9 @@ spec:
         {{- end }}
         {{- if .Values.siteCA }}
         kubehenge.dev/site-ca: {{ .Values.siteCA | sha256sum }}
+        {{- end }}
+        {{- if .Values.proxy.hash }}
+        kubehenge.dev/proxy: {{ .Values.proxy.hash | quote }}
         {{- end }}
       {{- end }}
     spec:

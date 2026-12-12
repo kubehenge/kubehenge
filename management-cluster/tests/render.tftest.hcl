@@ -1989,7 +1989,7 @@ run "proxy_reaches_every_downloader" {
   }
 
   assert {
-    condition     = yamldecode(helm_release.kubehenge.values[0]).proxy == { secret = "kubehenge-proxy", ca = true }
+    condition     = (yamldecode(helm_release.kubehenge.values[0]).proxy.secret == "kubehenge-proxy" && yamldecode(helm_release.kubehenge.values[0]).proxy.ca == true && length(yamldecode(helm_release.kubehenge.values[0]).proxy.hash) == 64)
     error_message = "the controller chart is told which Secret holds the proxy, and that it has an authority"
   }
 
@@ -2074,7 +2074,7 @@ run "proxy_without_authority" {
 
   assert {
     condition = anytrue([for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers : (
-      p.name == "helm" && length(p.spec.patches) == 1 && length(p.spec.deployment.containers[0].env) == 3
+      p.name == "helm" && length(p.spec.patches) == 2 && length(p.spec.deployment.containers[0].env) == 3
     )])
     error_message = "without an authority the Add-on Provider for Helm gets no volume and no SSL_CERT_FILE"
   }
@@ -2157,9 +2157,10 @@ run "search_domains_become_resolver_config" {
       ] == [{
         apiVersion    = "v1alpha1"
         kind          = "ResolverConfig"
+        nameservers   = [{ address = "192.0.2.1" }]
         searchDomains = { domains = ["corp.example", "example.org"] }
     }]
-    error_message = "search domains must become one ResolverConfig document, domains in order, without nameservers"
+    error_message = "search domains and DNS servers must become one ResolverConfig document, domains in order"
   }
 }
 
@@ -2167,8 +2168,37 @@ run "no_search_domains_keep_talos_defaults" {
   command = apply
 
   assert {
-    condition     = !strcontains(data.talos_machine_configuration.node[0].config_patches[1], "ResolverConfig")
+    condition     = !strcontains(data.talos_machine_configuration.node[0].config_patches[1], "searchDomains")
     error_message = "without search domains the nodes derive theirs from the host name"
+  }
+}
+
+run "dns_servers_become_resolver_nameservers_in_order" {
+  command = apply
+
+  variables {
+    dns_servers = ["192.0.2.53", "192.0.2.1"]
+  }
+
+  assert {
+    condition = [
+      for d in split("---\n", data.talos_machine_configuration.node[0].config_patches[1]) : yamldecode(d).nameservers
+      if try(yamldecode(d).kind, "") == "ResolverConfig"
+    ] == [[{ address = "192.0.2.53" }, { address = "192.0.2.1" }]]
+    error_message = "the DNS servers go into the machine configuration's nameservers in their order, so that an apply reaches running nodes"
+  }
+}
+
+run "no_dns_servers_keep_the_platforms_nameservers" {
+  command = apply
+
+  variables {
+    dns_servers = []
+  }
+
+  assert {
+    condition     = !strcontains(data.talos_machine_configuration.node[0].config_patches[1], "ResolverConfig")
+    error_message = "without DNS servers or search domains the nodes keep the platform's resolver"
   }
 }
 
@@ -2676,10 +2706,10 @@ run "proxy_authority_alone_is_trusted_as_before" {
   # A pod that keeps running keeps the authority it read as it started.
   assert {
     condition = (
-      yamldecode(helm_release.cluster_api_operator.values[0]).podAnnotations == { "kubehenge.dev/trusted-ca" = sha256("-----BEGIN CERTIFICATE-----\nPROXYCA\n-----END CERTIFICATE-----") } &&
+      yamldecode(helm_release.cluster_api_operator.values[0]).podAnnotations["kubehenge.dev/trusted-ca"] == sha256("-----BEGIN CERTIFICATE-----\nPROXYCA\n-----END CERTIFICATE-----") &&
       anytrue([for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers : (
         p.name == "helm" &&
-        yamldecode(p.spec.patches[1].patch).spec.template.metadata.annotations == { "kubehenge.dev/trusted-ca" = sha256("-----BEGIN CERTIFICATE-----\nPROXYCA\n-----END CERTIFICATE-----") }
+        yamldecode(p.spec.patches[1].patch).spec.template.metadata.annotations["kubehenge.dev/trusted-ca"] == sha256("-----BEGIN CERTIFICATE-----\nPROXYCA\n-----END CERTIFICATE-----")
       )])
     )
     error_message = "the operator's and the Add-on Provider for Helm's pods carry the hash of the proxy's authority, so that a new one restarts them"
@@ -2752,21 +2782,56 @@ run "a_new_proxy_authority_rolls_the_operator" {
   }
 }
 
-run "no_authority_rolls_nothing" {
+run "no_proxy_and_no_authority_rolls_nothing" {
+  command = plan
+
+  assert {
+    condition = (
+      !contains(keys(yamldecode(helm_release.cluster_api_operator.values[0])), "podAnnotations") &&
+      !contains(keys(yamldecode(helm_release.kubehenge.values[0])), "proxy") &&
+      alltrue([for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers : p.name != "helm" || length(p.spec.patches) == 1])
+    )
+    error_message = "without a proxy or an authority no pod gets an annotation"
+  }
+}
+
+run "proxy_setting_rolls_the_operator_the_helm_addon_provider_and_the_controller" {
   command = plan
 
   variables {
     proxy = {
-      url      = "https://proxy.example.com"
+      url      = "http://alice:pw@proxy.example.com:3128"
       no_proxy = "pve.example.org"
     }
   }
 
   assert {
     condition = (
-      !contains(keys(yamldecode(helm_release.cluster_api_operator.values[0])), "podAnnotations") &&
-      alltrue([for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers : p.name != "helm" || length(p.spec.patches) == 1])
+      yamldecode(helm_release.cluster_api_operator.values[0]).podAnnotations == { "kubehenge.dev/proxy" = sha256(jsonencode(var.proxy)) } &&
+      yamldecode(helm_release.kubehenge.values[0]).proxy.hash == sha256(jsonencode(var.proxy)) &&
+      anytrue([for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers : (
+        p.name == "helm" &&
+        yamldecode(p.spec.patches[1].patch).spec.template.metadata.annotations == { "kubehenge.dev/proxy" = sha256(jsonencode(var.proxy)) }
+      )])
     )
-    error_message = "without any authority neither the operator nor the Add-on Provider for Helm gets an annotation"
+    error_message = "the operator, the Add-on Provider for Helm and the controller carry one hash of the whole proxy setting, so that a new address, exception or password restarts them"
+  }
+
+  assert {
+    condition     = !strcontains(helm_release.kubehenge.values[0], "pw@") && !strcontains(join("", [for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers : try(p.spec.patches[1].patch, "")]), "pw")
+    error_message = "the hash never carries the password"
+  }
+}
+
+run "proxy_password_change_changes_the_hash" {
+  command = plan
+
+  variables {
+    proxy = { url = "http://alice:other@proxy.example.com:3128", no_proxy = "pve.example.org" }
+  }
+
+  assert {
+    condition     = yamldecode(helm_release.kubehenge.values[0]).proxy.hash != sha256(jsonencode({ url = "http://alice:pw@proxy.example.com:3128", no_proxy = "pve.example.org", ca_bundle = "" }))
+    error_message = "a rotated password changes the hash"
   }
 }

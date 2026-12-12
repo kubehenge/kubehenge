@@ -130,6 +130,7 @@
         "secret": { "type": "string" },
         "ca": { "type": "boolean" },
         "caSecret": { "type": "string" },
+        "hash": { "type": "string" },
         "clusterDefault": {
           "description": "The management side's proxy, which the nodes of a cluster without an egressProxy of its own take.",
           "type": "object",

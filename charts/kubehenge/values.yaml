@@ -129,6 +129,9 @@ proxy:
   secret: ""
   ca: false
   caSecret: ""
+  # A hash of the whole proxy setting, which restarts the controller when the Secret changes, as it
+  # reads the Secret once, as it starts. The management-cluster module fills it in.
+  hash: ""
   # The management side's proxy as the nodes of a cluster that sets no egressProxy of its own take
   # it, as the add-ons do: url without credentials, since node files are plain text, noProxy, its
   # exceptions, and caBundle, the PEM authority of a proxy that re-signs TLS. Empty, those nodes go

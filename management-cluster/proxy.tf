@@ -76,10 +76,19 @@ locals {
   # when they change.
   trusted_ca_annotation = "kubehenge.dev/trusted-ca"
 
+  # The same for the rest of the proxy setting, which every consumer reads from the Secret as it starts.
+  # The hash holds the address with its credentials, the exceptions and the authority, and shows none.
+  proxy_annotation = "kubehenge.dev/proxy"
+  proxy_hash       = local.proxy_enabled ? nonsensitive(sha256(jsonencode(var.proxy))) : ""
+  proxy_pod_annotations = merge(
+    local.outbound_has_ca ? { (local.trusted_ca_annotation) = sha256(local.outbound_ca) } : {},
+    local.proxy_enabled ? { (local.proxy_annotation) = local.proxy_hash } : {},
+  )
+
   # The operator chart's values for the proxy and the authorities. A for expression, since the keys
   # have different types and a conditional between them and {} has no common type.
   capi_operator_proxy_values = { for k, v in {
-    podAnnotations = { (local.trusted_ca_annotation) = sha256(local.outbound_ca) }
+    podAnnotations = local.proxy_pod_annotations
     env = { manager = concat(
       local.proxy_enabled ? [for name in ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"] : {
         name      = name
@@ -96,7 +105,7 @@ locals {
       [{ name = "cert", mountPath = "/tmp/k8s-webhook-server/serving-certs", readOnly = true }],
       local.outbound_has_ca ? [{ name = "proxy-ca", mountPath = "/etc/kubehenge/proxy", readOnly = true }] : [],
     ) }
-  } : k => v if local.outbound_secret_on && (k != "podAnnotations" || local.outbound_has_ca) }
+  } : k => v if local.outbound_secret_on }
 
   # What Talos puts in its services' environment, containerd's image pulls and the kubelet's among
   # them. The values stay sensitive until they are in the machine configuration.

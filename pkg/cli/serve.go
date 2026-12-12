@@ -126,6 +126,8 @@ on a loopback address only.`,
 		"address or CIDR range of a reverse proxy in front of the interface, repeatable (env KUBEHENGE_TRUSTED_PROXIES)")
 	f.StringSliceVar(&o.a.HostTimeServers, "time-server", timeServersDefault(),
 		"with --appliance-dir, a time server of the Proxmox VE host, repeatable (env KUBEHENGE_TIME_SERVERS)")
+	f.StringVar(&o.a.HostProxy, "host-proxy", os.Getenv("KUBEHENGE_HOST_PROXY"),
+		"with --appliance-dir, the proxy address of the Proxmox VE host, without credentials (env KUBEHENGE_HOST_PROXY)")
 	f.StringVar(&a.Dir, "appliance-dir", "", "run as Kubehenge's appliance, keeping its state in this directory")
 	f.StringVar(&a.KeyDir, "key-dir", "", "with --appliance-dir, a directory on a volume that backups leave out, for the keys")
 	f.StringVar(&o.headlampListen, "headlamp-listen", "", "address to serve the shared Headlamp on, behind the interface's sign-in, or empty for none")

@@ -137,6 +137,17 @@ func TestProxyReachesControllerAndTemplateRefresh(t *testing.T) {
 	}
 }
 
+func TestProxyHashRestartsTheController(t *testing.T) {
+	t.Parallel()
+	const annotation = `kubehenge.dev/proxy: "abc123"`
+	if out := helmTemplate(t, "templates/controller.yaml", "proxy.secret=kubehenge-proxy", "proxy.hash=abc123"); !strings.Contains(out, annotation) {
+		t.Errorf("the controller's pod template lacks %s", annotation)
+	}
+	if out := helmTemplate(t, "templates/controller.yaml", "proxy.secret=kubehenge-proxy"); strings.Contains(out, "kubehenge.dev/proxy:") {
+		t.Error("a controller without a hash carries the annotation")
+	}
+}
+
 func TestProxyWithoutCAMountsNothing(t *testing.T) {
 	t.Parallel()
 	for kind, pod := range proxyPods(t, "proxy.secret=kubehenge-proxy") {
