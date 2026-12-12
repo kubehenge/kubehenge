@@ -911,6 +911,7 @@ function Pools({ pools }: { pools: HealthSection<PoolState> }): JSX.Element | nu
                       Autoscaled, {p.autoscaling.min} to {p.autoscaling.max}
                     </div>
                   )}
+                  {filled(p.autoscalerDown) && <div className="hint-warning">{p.autoscalerDown}</div>}
                 </td>
                 <td data-label="Ready">{p.ready}</td>
                 <td data-label="Available">{p.available}</td>

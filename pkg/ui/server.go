@@ -156,6 +156,8 @@ type Server struct {
 	// ProxmoxURL is the Proxmox VE API's address, whose web interface opens a machine's console.
 	// Empty offers no console.
 	ProxmoxURL string
+	// NotifyClient sends the notifications. Nil takes the default client.
+	NotifyClient *http.Client
 	// NewKube makes the client for the management cluster from the kubeconfig the appliance wrote.
 	NewKube func(kubeconfig []byte) (client.Client, error)
 	// Upgrades are set in the appliance, which upgrades its own software.

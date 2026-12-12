@@ -205,7 +205,7 @@ func (r *Reconciler) copyProxyFor(ctx context.Context, cluster *clusterv1.Cluste
 // and the proxy's rights, as it does while copies are made or left.
 func (r *Reconciler) copyRecordsApplied(ctx context.Context, cluster *clusterv1.Cluster) (bool, error) {
 	s := &corev1.Secret{}
-	err := r.Client.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: cluster.Name + "-proxmox"}, s)
+	err := r.Client.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: ResourceSetName(cluster)}, s)
 	if apierrors.IsNotFound(err) {
 		return false, nil
 	}
