@@ -2,6 +2,7 @@ package provisioner
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
 )
 
@@ -278,6 +280,26 @@ func TestMonitoringRemovalWaitsForTheClusterToLabelItsDefinitions(t *testing.T) 
 		t.Fatal(err)
 	}
 	w.r.Remotes = &Remotes{}
+	if waiting, err := w.r.keepMonitoringCRDs(context.Background(), w.cluster); !waiting || err != nil {
+		t.Errorf("waiting %v, %v", waiting, err)
+	}
+}
+
+func TestMonitoringRemovalWaitsForAClusterThatDoesNotAnswer(t *testing.T) {
+	t.Parallel()
+	w := newRollout(t, outsideWindow)
+	proxy := newProxyObject()
+	proxy.SetName(monitoringProxy(w.cluster))
+	proxy.SetNamespace(w.cluster.Namespace)
+	if err := w.kube.Create(context.Background(), proxy); err != nil {
+		t.Fatal(err)
+	}
+	down := interceptor.NewClient(fake.NewClientBuilder().WithScheme(newRemoteScheme()).Build(), interceptor.Funcs{
+		List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {
+			return errors.New("context deadline exceeded")
+		},
+	})
+	w.r.Remotes = &Remotes{byCluster: map[string]remote{remoteKey(w.cluster): {client: down, until: time.Now().Add(time.Hour)}}}
 	if waiting, err := w.r.keepMonitoringCRDs(context.Background(), w.cluster); !waiting || err != nil {
 		t.Errorf("waiting %v, %v", waiting, err)
 	}

@@ -213,7 +213,7 @@ func (r *Reconciler) conflictOf(ctx context.Context, cluster *clusterv1.Cluster,
 // keepMonitoringCRDs labels the definitions of monitoring's chart that no other Helm release owns as
 // monitoring's before its release goes. The chart's own job applies them with no Helm annotation, so without the label a later
 // install would refuse them as another install's. It reports whether the removal waits for the
-// cluster.
+// cluster, which includes one whose API does not answer.
 func (r *Reconciler) keepMonitoringCRDs(ctx context.Context, cluster *clusterv1.Cluster) (bool, error) {
 	there, err := r.anyProxy(ctx, cluster, monitoringProxy(cluster))
 	if err != nil || !there {
@@ -227,6 +227,9 @@ func (r *Reconciler) keepMonitoringCRDs(ctx context.Context, cluster *clusterv1.
 	list.SetGroupVersionKind(crdMetadata().GroupVersionKind().GroupVersion().WithKind("CustomResourceDefinitionList"))
 	if err := workload.client.List(ctx, list); err != nil {
 		r.Remotes.forget(cluster)
+		if unreachable(err) {
+			return true, nil
+		}
 		return false, fmt.Errorf("listing the cluster's custom resource definitions: %w", err)
 	}
 	label := client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"labels":{"`+addonLabel+`":"`+monitoringAddon+`"}}}`))
@@ -239,6 +242,9 @@ func (r *Reconciler) keepMonitoringCRDs(ctx context.Context, cluster *clusterv1.
 		crd.SetGroupVersionKind(crdMetadata().GroupVersionKind())
 		if err := client.IgnoreNotFound(workload.client.Patch(ctx, crd, label)); err != nil {
 			r.Remotes.forget(cluster)
+			if unreachable(err) {
+				return true, nil
+			}
 			return false, fmt.Errorf("labelling the custom resource definition %s: %w", crd.Name, err)
 		}
 	}
