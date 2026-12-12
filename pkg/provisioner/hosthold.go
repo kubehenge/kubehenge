@@ -29,6 +29,11 @@ const (
 	HeldNodeOffline        = "NodeOffline"
 	HeldNodeMaintenance    = "NodeMaintenance"
 	HeldStorageUnavailable = "StorageUnavailable"
+	// HeldVMMoved, HeldVMLocked and HeldVMStopped hold a machine whose VM left the cluster's pool,
+	// is locked by a backup, restore or migration, or was stopped, on a host that is fine.
+	HeldVMMoved   = "VMMoved"
+	HeldVMLocked  = "VMLocked"
+	HeldVMStopped = "VMStopped"
 	// HeldNodeRecovering is a hold whose cause has gone but whose Kubernetes node is not Ready yet.
 	HeldNodeRecovering = "NodeRecovering"
 )
@@ -58,7 +63,7 @@ const (
 )
 
 // holdReasons orders RemediationHeldCondition's reasons, worst first.
-var holdReasons = []string{HeldNodeOffline, HeldNodeMaintenance, HeldStorageUnavailable, HeldNodeRecovering}
+var holdReasons = []string{HeldNodeOffline, HeldNodeMaintenance, HeldStorageUnavailable, HeldVMMoved, HeldVMLocked, HeldVMStopped, HeldNodeRecovering}
 
 // machineHold is why a machine's VM is not replaced for now.
 type machineHold struct {
@@ -189,19 +194,27 @@ func downNodes(storage string, storages []pveStorageUse) map[string]bool {
 }
 
 // holdOf says why the machine's VM is not replaced for now, nil when it may be. A node that is not
-// listed is none of the cluster's concern.
-func holdOf(vm clusterVM, storage string, look *vmLook) *machineHold {
+// listed is none of the cluster's concern. pool is the cluster's own pool.
+func holdOf(vm clusterVM, storage, pool string, look *vmLook) *machineHold {
 	g, ok := look.guests[vm.vmid]
 	if !ok {
 		return nil
 	}
 	switch status, listed := look.nodes[g.Node]; {
+	case listed && status != nodeStatusOnline && look.noQuorum:
+		return &machineHold{HeldNodeOffline, "Proxmox VE has no quorum on the node Kubehenge talks to"}
 	case listed && status != nodeStatusOnline:
 		return &machineHold{HeldNodeOffline, fmt.Sprintf("Proxmox VE node %s is offline", g.Node)}
 	case look.maintenance[g.Node]:
 		return &machineHold{HeldNodeMaintenance, fmt.Sprintf("Proxmox VE node %s is in maintenance", g.Node)}
 	case storage != "" && look.storageDown(storage)[g.Node]:
 		return &machineHold{HeldStorageUnavailable, fmt.Sprintf("Storage %s is unavailable on %s", storage, g.Node)}
+	case g.Pool != pool:
+		return &machineHold{HeldVMMoved, fmt.Sprintf("VM %d left pool %s", vm.vmid, pool)}
+	case slices.Contains(transientLocks, g.Lock):
+		return &machineHold{HeldVMLocked, fmt.Sprintf("VM %d is locked by %s", vm.vmid, g.Lock)}
+	case g.Status == guestStopped:
+		return &machineHold{HeldVMStopped, fmt.Sprintf("VM %d is stopped", vm.vmid)}
 	}
 	return nil
 }
@@ -241,9 +254,12 @@ func storageUnavailableCondition(storage string, vms []clusterVM, look *vmLook, 
 }
 
 // holdMachines places, keeps and lifts the hold on each of the cluster's machines, and says which
-// are held. A hold lifts when its cause has gone and the machine's node is Ready, or at HoldCeiling.
-func (w *VMWatch) holdMachines(ctx context.Context, vms []clusterVM, storage string, look *vmLook, ceiling time.Duration) (*metav1.Condition, error) {
+// are held. A hold lifts when its cause has gone and the machine's node is Ready, or at HoldCeiling, which waits while the cluster has no quorum.
+func (w *VMWatch) holdMachines(ctx context.Context, vms []clusterVM, storage, pool string, look *vmLook, ceiling time.Duration) (*metav1.Condition, error) {
 	now := w.now()
+	if look.noQuorum {
+		ceiling = 0 // without quorum the hosts' state is unknown, so every hold waits for it
+	}
 	var held []string
 	found := map[string]bool{}
 	var errs []error
@@ -252,7 +268,7 @@ func (w *VMWatch) holdMachines(ctx context.Context, vms []clusterVM, storage str
 			errs = append(errs, w.releaseMachine(ctx, vm.m))
 			continue
 		}
-		kept, reason, err := w.holdMachine(ctx, vm, holdOf(vm, storage, look), now, ceiling)
+		kept, reason, err := w.holdMachine(ctx, vm, holdOf(vm, storage, pool, look), now, ceiling)
 		if err != nil {
 			errs = append(errs, err)
 			continue

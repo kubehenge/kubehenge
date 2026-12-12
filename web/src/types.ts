@@ -402,6 +402,8 @@ export interface PoolState {
   rollingOut: boolean;
   message?: string;
   autoscaling?: Autoscaling;
+  /** Set when the autoscaler of an autoscaled pool does not run, with why. */
+  autoscalerDown?: string;
 }
 
 export interface HealthCheck {
@@ -632,6 +634,8 @@ export interface Cluster {
   volumeNodes?: string[];
   /** The cluster's name in the shared Headlamp. */
   headlamp?: string;
+  /** The add-ons' web interfaces served at a host name. */
+  webInterfaces?: { name: string; url: string }[];
   /** How each peer the cluster lists for Cluster Mesh stands, while it is on. */
   mesh?: MeshPeer[];
   /** Which template builds the nodes run and when they next move. Absent for Talos. */
@@ -1458,6 +1462,8 @@ export interface ManagementHealth {
     blind?: string;
     /** The nodes online in the cluster that do not answer calls forwarded to them, each with Proxmox VE's reason. */
     unreachable?: { node: string; reason: string }[];
+    /** Set while the node the controller talks to is in a cluster without quorum. */
+    noQuorum?: boolean;
     /** The tokens that are refused, cannot verify the API's certificate or lack a privilege. */
     tokens?: { name: string; problem: "Refused" | "Certificate" | "Unreachable" | "Privileges"; message: string }[];
     checked: string;

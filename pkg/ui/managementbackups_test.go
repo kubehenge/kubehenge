@@ -46,6 +46,10 @@ func (m *managementTalos) Snapshot(context.Context, []byte, []string) (io.ReadCl
 	return io.NopCloser(bytes.NewReader(etcdStream())), nil
 }
 
+func (*managementTalos) EtcdData(context.Context, []byte, []string) (bool, error) {
+	return true, nil
+}
+
 func (m *managementTalos) Restore(_ context.Context, _ []byte, _ []string, open func() (io.ReadCloser, error), _ func(string)) error {
 	if m.holdRestore != nil {
 		close(m.restoring)
