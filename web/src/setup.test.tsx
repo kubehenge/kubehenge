@@ -74,11 +74,6 @@ const form: SetupForm = {
   refreshTimeZone: "UTC",
   refreshStorage: "",
   refreshNode: "",
-  refreshBridge: "",
-  refreshVLAN: "",
-  refreshAddress: "",
-  refreshGateway: "",
-  refreshDNS: "",
   creatorBuilds: false,
   kubeadmPatches: true,
   clusterSysAudit: true,
@@ -272,9 +267,6 @@ describe("setup", () => {
       ...form,
       refreshWeekday: "Wed",
       refreshStorage: "local-lvm",
-      refreshAddress: "192.0.2.50/24",
-      refreshGateway: "192.0.2.1",
-      refreshDNS: "192.0.2.1, 1.1.1.1",
       creatorBuilds: true,
     });
     expect(saved.templateRefresh).toStrictEqual({
@@ -283,9 +275,6 @@ describe("setup", () => {
       time: "01:00",
       timeZone: "UTC",
       storage: "local-lvm",
-      address: "192.0.2.50/24",
-      gateway: "192.0.2.1",
-      dns: ["192.0.2.1", "1.1.1.1"],
       creatorBuilds: true,
     });
     expect(formOf(saved)).toMatchObject({
@@ -296,25 +285,6 @@ describe("setup", () => {
     const off = settings({ ...form, kubeadmPatches: false });
     expect(off.templateRefresh).toMatchObject({ kubeadmPatches: false });
     expect(formOf(off)).toMatchObject({ kubeadmPatches: false });
-    expect(setupFieldProblems({ ...form, refreshGateway: "192.0.2.1" })).toHaveProperty("refreshAddress");
-    expect(setupFieldProblems({ ...form, refreshAddress: "192.0.2.50" })).toHaveProperty("refreshAddress");
-    const outside = setupFieldProblems({
-      ...form,
-      refreshAddress: "192.0.2.50/24",
-      refreshGateway: "198.51.100.1",
-      refreshDNS: "dns",
-    });
-    expect([outside.refreshGateway, outside.refreshDNS]).toStrictEqual([
-      "Enter a gateway in the build address's network.",
-      "Enter IP addresses only.",
-    ]);
-    expect(setupFieldProblems({ ...form, refresh: false, refreshGateway: "x" })).not.toHaveProperty("refreshAddress");
-    // An IPv6 build network may route through a link-local gateway, an IPv4 one never.
-    const sixBuild = { ...form, refreshAddress: "2001:db8::50/64", refreshGateway: "fe80::1" };
-    expect(setupFieldProblems(sixBuild)).not.toHaveProperty("refreshGateway");
-    expect(
-      setupFieldProblems({ ...form, refreshAddress: "192.0.2.50/24", refreshGateway: "169.254.0.1" }),
-    ).toHaveProperty("refreshGateway");
   });
 
   it("reads registry mirrors and ranges", () => {
@@ -930,7 +900,7 @@ describe("setup", () => {
     expect(screen.getByLabelText("Node 3 IPv4")).toHaveValue("192.0.2.13");
     expect(screen.getByLabelText("API address")).toHaveValue("192.0.2.10");
     expect(calls.find((c) => c.key === "POST /api/proxmox/nodes/pve1/bridges/vmbr0/free")?.body).toMatchObject({
-      nodes: 4,
+      nodes: 3,
     });
 
     await user.clear(screen.getByLabelText("API address"));
@@ -941,7 +911,7 @@ describe("setup", () => {
     expect(screen.getByLabelText("API address")).toHaveValue("192.0.2.50");
   });
 
-  it("chooses the node count, and fills the template build and the time zone from the earlier answers", async () => {
+  it("chooses the node count, and fills the time zone from the earlier answers", async () => {
     fakeServer({
       ...administrator,
       ...oneNode,
@@ -967,9 +937,7 @@ describe("setup", () => {
     expect(screen.getByLabelText("Time zone")).toHaveValue("Europe/Zurich");
     await next(user);
     expect(screen.getByRole("heading", { name: "Clusters" })).toHaveFocus();
-    await waitFor(() => expect(screen.getByLabelText("Build address")).toHaveValue("192.0.2.14/24"));
-    expect(screen.getByLabelText("Build gateway")).toHaveValue("192.0.2.1");
-    expect(screen.getByLabelText("Build DNS servers")).toHaveValue("192.0.2.53, 198.51.100.53");
+    expect(screen.queryByLabelText("Build address")).toBeNull();
     const zone = screen.getByLabelText("Time zone");
     expect(zone).toHaveValue("Europe/Zurich");
     // The zone is typed, offered the known ones, and refused when it is none of them.
@@ -1350,7 +1318,7 @@ describe("setup", () => {
     }
   });
 
-  it("sends the node, bridge and VLAN the template build is given", async () => {
+  it("sends the node the template build is given", async () => {
     const job = { user: "root@pam", started: new Date().toISOString(), state: "running", log: ["Applying"] };
     const routes: Record<string, Route> = {
       ...administrator,
@@ -1385,32 +1353,24 @@ describe("setup", () => {
     await user.click(forClusters("Bridges").getByRole("checkbox", { name: "vmbr1" }));
 
     expect(screen.getByLabelText("Build node")).toHaveValue("");
-    expect(screen.getByLabelText("Build bridge")).toHaveValue("");
     await user.selectOptions(screen.getByLabelText("Build node"), "pve2");
-    await user.selectOptions(screen.getByLabelText("Build bridge"), "vmbr1");
-    await user.type(screen.getByLabelText("Build VLAN"), "4095");
-    expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
-    await next(user);
-    expect(screen.getByRole("button", { name: "Clusters" })).toHaveAttribute("aria-current", "step");
-    await user.clear(screen.getByLabelText("Build VLAN"));
-    await user.type(screen.getByLabelText("Build VLAN"), "120");
+    expect(screen.queryByLabelText("Build bridge")).toBeNull();
+    expect(screen.queryByLabelText("Build VLAN")).toBeNull();
     await next(user);
     await next(user);
     await user.click(screen.getByRole("button", { name: "Create management cluster" }));
 
     await screen.findByText("Starting…");
     expect(calls.find((c) => c.key === "POST /api/setup")?.body).toMatchObject({
-      settings: { templateRefresh: { enabled: true, node: "pve2", bridge: "vmbr1", vlan: 120 } },
+      settings: { templateRefresh: { enabled: true, node: "pve2" } },
     });
   });
 
-  it("loads the template build's node, bridge and VLAN from the saved settings", () => {
-    const saved = settings({ ...form, refreshNode: "pve2", refreshBridge: "evpn1/build", refreshVLAN: "120" });
-    expect(saved.templateRefresh).toMatchObject({ node: "pve2", bridge: "evpn1/build", vlan: 120 });
-    expect(formOf(saved)).toMatchObject({ refreshNode: "pve2", refreshBridge: "evpn1/build", refreshVLAN: "120" });
-    expect(formOf(settings(form))).toMatchObject({ refreshNode: "", refreshBridge: "", refreshVLAN: "" });
-    expect(setupFieldProblems({ ...form, refreshVLAN: "4095" })).toHaveProperty("refreshVLAN");
-    expect(setupFieldProblems({ ...form, refreshVLAN: "4094" })).not.toHaveProperty("refreshVLAN");
+  it("loads the template build's node from the saved settings", () => {
+    const saved = settings({ ...form, refreshNode: "pve2" });
+    expect(saved.templateRefresh).toMatchObject({ node: "pve2" });
+    expect(formOf(saved)).toMatchObject({ refreshNode: "pve2" });
+    expect(formOf(settings(form))).toMatchObject({ refreshNode: "" });
   });
 
   it.each([

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/netip"
 	"regexp"
 	"slices"
 	"strconv"
@@ -365,16 +364,9 @@ func (req *templateRequest) placementProblems() []string {
 	if req.ISOStorage != "" && !proxmoxName.MatchString(req.ISOStorage) {
 		problems = append(problems, "Cloud-init image: choose a storage")
 	}
-	// Only a Talos build has a network. The others build offline, from what the appliance downloaded.
-	if req.Distribution == string(templates.Talos) {
-		if !proxmoxName.MatchString(req.Bridge) {
-			problems = append(problems, "Bridge: choose one")
-		}
-		if req.VLAN < 0 || req.VLAN > 4094 {
-			problems = append(problems, "VLAN tag: 1 to 4094")
-		}
-	} else if req.Bridge != "" || req.VLAN != 0 || req.BuildAddress != "" || req.BuildGateway != "" || len(req.BuildDNS) > 0 {
-		problems = append(problems, "Network: only a Talos build has one")
+	// Every build is offline, from what the appliance downloaded.
+	if req.Bridge != "" || req.VLAN != 0 || req.BuildAddress != "" || req.BuildGateway != "" || len(req.BuildDNS) > 0 {
+		problems = append(problems, "Network: a build has none")
 	}
 	return problems
 }
@@ -414,10 +406,6 @@ func (req *templateRequest) builder() (templates.Builder, templates.Template, er
 	problems := req.placementProblems()
 	plan, planProblems := req.planRequest()
 	problems = append(problems, planProblems...)
-	network, problem := buildNetwork(req.BuildAddress, req.BuildGateway, req.BuildDNS)
-	if problem != "" {
-		problems = append(problems, problem)
-	}
 	if err := templates.ValidateCPUType(req.CPUType); err != nil {
 		problems = append(problems, "CPU type: "+err.Error())
 	}
@@ -431,7 +419,7 @@ func (req *templateRequest) builder() (templates.Builder, templates.Template, er
 	}
 	b := templates.Builder{
 		Node: req.Node, Storage: req.Storage, ImportStorage: req.ImportStorage, ISOStorage: req.ISOStorage,
-		Pool: templatePool, Bridge: req.Bridge, VLAN: req.VLAN, Network: network,
+		Pool:     templatePool,
 		Hardware: templates.HardwareChoice{CPUType: req.CPUType, SSD: req.SSD, Discard: req.Discard, IOThread: req.IOThread, NUMA: req.NUMA},
 	}
 	return b, t, nil
@@ -454,36 +442,6 @@ func (s *Server) signedRelease(w http.ResponseWriter, r *http.Request, distribut
 	return note, true
 }
 
-// buildNetwork is the static address of the VM that prepares an image, none meaning DHCP, or what
-// is wrong with it, in the build dialog's terms.
-func buildNetwork(address, gateway string, dns []string) (*templates.Network, string) {
-	if address == "" {
-		if gateway != "" || len(dns) > 0 {
-			return nil, "Gateway and DNS servers need an address"
-		}
-		return nil, ""
-	}
-	n := &templates.Network{}
-	var err error
-	if n.Address, err = netip.ParsePrefix(address); err != nil || n.Address.Addr().Is4In6() || n.Address.Addr().Zone() != "" {
-		return nil, "Address: an IPv4 or IPv6 address with prefix length, like 192.0.2.50/24 or 2001:db8::50/64"
-	}
-	if n.Gateway, err = netip.ParseAddr(gateway); err != nil || !n.Address.Contains(n.Gateway) {
-		return nil, "Gateway: an address in the same network"
-	}
-	for _, d := range dns {
-		a, err := netip.ParseAddr(d)
-		if err != nil {
-			return nil, "DNS servers: " + d + " is not an IP address"
-		}
-		n.DNS = append(n.DNS, a)
-	}
-	if len(n.DNS) == 0 {
-		return nil, "DNS servers: enter at least one"
-	}
-	return n, ""
-}
-
 func (s *Server) createTemplate(w http.ResponseWriter, r *http.Request, u user) {
 	var req templateRequest
 	if !readJSON(w, r, &req) {
@@ -500,17 +458,6 @@ func (s *Server) createTemplate(w http.ResponseWriter, r *http.Request, u user) 
 	note, signed := s.signedRelease(w, r, req.Distribution, req.KubernetesVersion)
 	if !signed {
 		return
-	}
-	if req.VLAN > 0 {
-		network, networkErr := s.Accounts.Network(r.Context(), u.ticket, b.Bridge)
-		if networkErr != nil {
-			s.proxmoxError(w, r, networkErr)
-			return
-		}
-		if network.TagsTraffic() {
-			writeError(w, http.StatusUnprocessableEntity, pve.VLANOnTaggedNetwork(b.Bridge))
-			return
-		}
 	}
 	// Each build is a template of its own, which clusters move to inside their windows. A Talos
 	// release's template is made once: its nodes take updates as Talos releases.

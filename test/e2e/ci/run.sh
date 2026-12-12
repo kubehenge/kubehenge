@@ -108,7 +108,7 @@ if [ "${test}" = two-nodes ]; then
     TF_VAR_proxmox_nodes=$(printf '%s' "${KUBEHENGE_E2E_NODES}" | jq -Rc 'split(",")')
     export TF_VAR_proxmox_nodes TF_VAR_datastore="${KUBEHENGE_E2E_SHARED_STORAGE}"
 fi
-: "${KUBEHENGE_PROXMOX_URL:?}" "${KUBEHENGE_PROXMOX_TOKEN:?}" "${KUBEHENGE_PROXMOX_CA:?}" "${KUBEHENGE_E2E_NODE:?}" "${KUBEHENGE_E2E_ADDRESS:?}"
+: "${KUBEHENGE_PROXMOX_URL:?}" "${KUBEHENGE_PROXMOX_TOKEN:?}" "${KUBEHENGE_PROXMOX_CA:?}" "${KUBEHENGE_E2E_NODE:?}"
 : "${KUBEHENGE_E2E_GATEWAY:?}" "${KUBEHENGE_E2E_DNS:?}" "${KUBEHENGE_E2E_REGISTRY:?}"
 
 # A lane behind TLS inspection or a proxy (test/e2e/ci/egress.sh) has its rules and its proxy for the
@@ -231,8 +231,7 @@ node_os=
 [ -z "${KUBEHENGE_E2E_NODE_OS:-}" ] || node_os="--node-os ${KUBEHENGE_E2E_NODE_OS}"
 # templates.sh restores a template the Actions cache kept, or makes it (made).
 # A template needs only Proxmox VE and the template pool, which the apply makes in its first seconds,
-# so the ones a test needs are made while the management cluster comes up. One at a time: they share
-# the build address.
+# so the ones a test needs are made while the management cluster comes up. One at a time.
 templates=
 # How many of them are kubeadm's, RKE2's or k3s's, each of whose builds proves, through Proxmox VE,
 # that its guest agent hands out the node's boot log. A restored one proved it when it was baked:
@@ -506,7 +505,7 @@ case "${test}" in
         exec docker exec -e KUBEHENGE_E2E_LOG_SCAN -e KUBEHENGE_E2E_APPLIANCE_ID=900 -e KUBEHENGE_E2E_APPLIANCE_ADDRESS=172.20.99.40/24 \
             -e KUBEHENGE_E2E_GATEWAY="${KUBEHENGE_E2E_GATEWAY}" -e KUBEHENGE_E2E_DNS="${KUBEHENGE_E2E_DNS}" \
             -e KUBEHENGE_E2E_STORAGE=local -e KUBEHENGE_E2E_CONTROLLER_IMAGE="${TF_VAR_controller_image}" \
-            -e KUBEHENGE_E2E_NODE -e KUBEHENGE_E2E_BRIDGE -e KUBEHENGE_E2E_ADDRESS -e KUBEHENGE_E2E_ENDPOINT \
+            -e KUBEHENGE_E2E_NODE -e KUBEHENGE_E2E_BRIDGE -e KUBEHENGE_E2E_ENDPOINT \
             -e KUBEHENGE_E2E_ADDRESSES -e KUBEHENGE_E2E_PREFIX -e KUBEHENGE_E2E_FROM \
             "${pve}" sh /root/kubehenge/test/e2e/appliance-upgrade.sh /root/kubehenge/published-install.sh \
             "/root/kubehenge/kubehenge_${published}_linux_amd64.tar.gz" "/root/kubehenge/kubehenge_${next}_linux_amd64.tar.gz" \

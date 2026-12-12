@@ -22,7 +22,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"net/netip"
 	"os"
 	"slices"
 	"strings"
@@ -66,15 +65,7 @@ func e2eBuilder(t *testing.T) *Builder {
 		Storage:       env(t, "KUBEHENGE_E2E_STORAGE", "local-lvm"),
 		ImportStorage: env(t, "KUBEHENGE_E2E_IMPORT_STORAGE", "local"),
 		Pool:          os.Getenv("KUBEHENGE_E2E_POOL"),
-		Bridge:        env(t, "KUBEHENGE_E2E_BRIDGE", "vmbr0"),
 		Log:           t.Logf,
-	}
-	if a := os.Getenv("KUBEHENGE_E2E_ADDRESS"); a != "" {
-		n := &Network{Address: netip.MustParsePrefix(a), Gateway: netip.MustParseAddr(env(t, "KUBEHENGE_E2E_GATEWAY", ""))}
-		for d := range strings.SplitSeq(env(t, "KUBEHENGE_E2E_DNS", ""), ",") {
-			n.DNS = append(n.DNS, netip.MustParseAddr(strings.TrimSpace(d)))
-		}
-		b.Network = n
 	}
 	return b
 }
@@ -240,7 +231,6 @@ func bootClone(t *testing.T, b *Builder, template int, bake *Bake) {
 	t.Cleanup(func() { b.discard(context.Background(), node, vm) })
 
 	task, err = vm.Config(ctx,
-		proxmox.VirtualMachineOption{Name: "net0", Value: "virtio,bridge=" + b.Bridge},
 		proxmox.VirtualMachineOption{Name: "cores", Value: 2},
 		proxmox.VirtualMachineOption{Name: "memory", Value: 2048},
 	)
@@ -255,17 +245,13 @@ func bootClone(t *testing.T, b *Builder, template int, bake *Bake) {
 	if vm, err = node.VirtualMachine(ctx, cloneID); err != nil {
 		t.Fatal(err)
 	}
-	mac, err := macAddress(vm.VirtualMachineConfig.Nets["net0"])
-	if err != nil {
-		t.Fatal(err)
-	}
 	iso, err := b.isoStorage(ctx, node)
 	if err != nil {
 		t.Fatal(err)
 	}
 	userData := "#cloud-config\nwrite_files:\n  - path: /run/kubehenge-e2e\n    content: clone\n"
 	metaData := fmt.Sprintf("instance-id: kubehenge-e2e-%d\nlocal-hostname: kubehenge-e2e-%d\n", cloneID, cloneID)
-	seed := map[string]string{"user-data": userData, "meta-data": metaData, "network-config": NetworkConfig(mac, b.Network)}
+	seed := map[string]string{"user-data": userData, "meta-data": metaData, "network-config": noNetwork}
 	if err = attachSeed(ctx, node, iso, vm, "ide0", seed); err != nil {
 		t.Fatal(err)
 	}

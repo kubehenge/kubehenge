@@ -17,7 +17,7 @@
 #   172.20.99.0/24  the VMs' bridge, NAT through the container, which is .1 and their name server
 #                   (test/e2e/pve/dnsmasq.conf): management cluster .10 (API) and .11-.13,
 #                   workload clusters .20-.29 and their load balancers .30-.39, the appliance
-#                   .40, the VM that prepares a template .50
+#                   .40
 #   fd99:21:99::/64 the Docker network's IPv6 range (KUBEHENGE_E2E_IPV6=1): Proxmox VE ::2
 #   fd99:20:99::/64 the VMs' bridge in IPv6, without NAT (downloads use IPv4): the container ::1
 #                   and name server, workload clusters' API ::20, their nodes ::21-::29 and load
@@ -139,7 +139,6 @@ export KUBEHENGE_E2E_NODE=pve KUBEHENGE_E2E_STORAGE=local KUBEHENGE_E2E_BRIDGE=v
 export KUBEHENGE_E2E_PREFIX=24 KUBEHENGE_E2E_GATEWAY=172.20.99.1 KUBEHENGE_E2E_DNS=172.20.99.1
 export KUBEHENGE_E2E_ENDPOINT=172.20.99.20 KUBEHENGE_E2E_ADDRESSES=172.20.99.21-172.20.99.29
 export KUBEHENGE_E2E_LOAD_BALANCER_ADDRESSES=172.20.99.30-172.20.99.39
-export KUBEHENGE_E2E_ADDRESS=172.20.99.50/24
 export KUBEHENGE_E2E_IPV6_PREFIX=64 KUBEHENGE_E2E_IPV6_GATEWAY=fd99:20:99::1 KUBEHENGE_E2E_IPV6_DNS=fd99:20:99::1
 export KUBEHENGE_E2E_IPV6_ENDPOINT=fd99:20:99::20 KUBEHENGE_E2E_IPV6_ADDRESSES=fd99:20:99::21-fd99:20:99::29
 export KUBEHENGE_E2E_IPV6_LOAD_BALANCER_ADDRESSES=fd99:20:99::30-fd99:20:99::39

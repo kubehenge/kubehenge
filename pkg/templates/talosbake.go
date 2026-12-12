@@ -16,33 +16,55 @@ const (
 	// talosRawDiskSize is Sidero's MinRAWDiskSize. The imager adds its own partitions to it, so the
 	// raw images have the sizes of the Image Factory's.
 	talosRawDiskSize = 1306525696
+	// talosImagerName is what the builder calls the imager's image once it has loaded it from the
+	// medium.
+	talosImagerName = "localhost/kubehenge-talos-imager:pinned"
+	// The folders of el/talos.sh that hold the installer base's and the guest agent's layouts, as
+	// the imager sees them: the profile reads them by these paths.
+	talosInstallerBasePath = "/oci/installer-base"
+	talosGuestAgentPath    = "/oci/guest-agent"
 )
 
 // talosProfile is the imager profile of a release's nocloud image: the pinned installer base and
-// the QEMU guest agent, written to a raw disk with no bootloader chosen, so that the imager picks
-// the dual boot of the Image Factory's own images. It holds no kernel, which the imager's image has.
-func talosProfile(release string, pin TalosPin) string {
+// the QEMU guest agent, read from the OCI layouts el/talos.sh unpacks from the medium, written to a
+// raw disk with no bootloader chosen, so that the imager picks the dual boot of the Image Factory's
+// own images. It holds no kernel, which the imager's image has.
+func talosProfile(release string) string {
 	return fmt.Sprintf(`arch: amd64
 platform: nocloud
 secureboot: false
 version: %s
 input:
   baseInstaller:
-    imageRef: %s
+    ociPath: %s
   systemExtensions:
-    - imageRef: %s
+    - ociPath: %s
 output:
   kind: image
   outFormat: raw
   imageOptions:
     diskSize: %d
     diskFormat: raw
-`, release, pin.InstallerBaseRef(), pin.GuestAgentRef(), talosRawDiskSize)
+`, release, talosInstallerBasePath, talosGuestAgentPath, talosRawDiskSize)
 }
 
-// talosRecipe bakes a Talos release in the builder VM: the pinned imager writes the nocloud disk
-// onto the template's own disk, which is never booted.
-func (f *elFamily) talosRecipe(r *Release, b *Bake, keys map[string]string) (Recipe, error) {
+// talosImages are the images of the Talos bake's medium, in the order el/talos.sh reads them
+// (images/00.tar and on): the imager, the installer base and the guest agent.
+func talosImages(pin TalosPin) []MediumImage {
+	return []MediumImage{
+		{Ref: pin.ImagerRef(), Name: talosImagerName},
+		{Ref: pin.InstallerBaseRef(), Name: "installer-base"},
+		{Ref: pin.GuestAgentRef(), Name: "guest-agent"},
+	}
+}
+
+// imagerTooling is all the builder installs to run the imager.
+var imagerTooling = []string{"podman", "crun"}
+
+// talosRecipe bakes a Talos release in the builder VM, which has no network device: the pinned
+// imager runs from the medium and writes the nocloud disk onto the template's own disk, which is
+// never booted.
+func (f *elFamily) talosRecipe(r *Release, b *Bake) (Recipe, error) {
 	if b.Talos.Imager == "" {
 		return Recipe{}, lasting(fmt.Errorf("this Kubehenge build pins no Talos %s", b.TalosVersion))
 	}
@@ -50,13 +72,15 @@ func (f *elFamily) talosRecipe(r *Release, b *Bake, keys map[string]string) (Rec
 	if err != nil {
 		return Recipe{}, lasting(err)
 	}
-	files, build, err := recipeBuild(b, nil, keys, imageModeFilesDir)
+	// The VM has no network, so no proxy: the runner went through it for the medium.
+	offline := *b
+	offline.Proxy = nil
+	files, build, err := recipeBuild(&offline, nil, nil, imageModeFilesDir)
 	if err != nil {
 		return Recipe{}, err
 	}
-	f.releaseFiles(files, r, nil)
-	files[imageModeFilesDir+"/talos-imager"] = b.Talos.ImagerRef() + "\n"
-	files[imageModeFilesDir+"/talos-profile.yaml"] = talosProfile(b.TalosVersion, b.Talos)
+	files[imageModeFilesDir+"/talos-imager"] = talosImagerName + "\n"
+	files[imageModeFilesDir+"/talos-profile.yaml"] = talosProfile(b.TalosVersion)
 	if minor < talosUnprivilegedMinor {
 		files[imageModeFilesDir+"/talos-privileged"] = ""
 	}
@@ -71,5 +95,8 @@ func (f *elFamily) talosRecipe(r *Release, b *Bake, keys map[string]string) (Rec
 		BuilderDiskGiB: imageBuilderGiB,
 		MemoryMiB:      imageBuilderMiB,
 		Log:            buildLog,
+		Medium: &MediumPlan{
+			Repos: f.composeRepos(elMinor(r)), Tooling: imagerTooling, Images: talosImages(b.Talos),
+		},
 	}, nil
 }

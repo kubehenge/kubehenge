@@ -248,14 +248,6 @@ templateRefresh:
   importStorage: ""
   isoStorage: ""
   pool: kubehenge-templates
-  # The network of the VM that builds a node image, which needs the node OS's and Kubernetes'
-  # package repositories: a bridge and VLAN tag, and a static address with prefix, gateway and DNS
-  # servers, or DHCP when address is empty.
-  bridge: vmbr0
-  vlan: 0
-  address: ""
-  gateway: ""
-  dns: []
   # Whether those who may create clusters may have a missing template built, such as for a
   # Kubernetes version no kubeadm template exists for yet. The builds run here, with the builder's
   # token, one at a time; the interface asks for them and never starts one itself.
