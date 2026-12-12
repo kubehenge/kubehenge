@@ -20,11 +20,12 @@ import (
 const (
 	DefaultClusterPath  = "/default-cluster"
 	ValidateClusterPath = "/validate-cluster"
+	ValidateMachinePath = "/validate-machine"
 )
 
 // AdmissionWebhooks are the controller's admission webhooks by path: ClusterDefaulter, then
-// ClusterAdmission, as the API server calls them for every Cluster, and WorkerPlacement for every
-// new worker's ProxmoxMachine.
+// ClusterAdmission, as the API server calls them for every Cluster, MachineAdmission for the silence a
+// Machine carries, and WorkerPlacement for every new worker's ProxmoxMachine.
 func AdmissionWebhooks(scheme *runtime.Scheme, hooks *Hooks) map[string]http.Handler {
 	reader := hooks.Classes
 	if reader == nil {
@@ -33,6 +34,7 @@ func AdmissionWebhooks(scheme *runtime.Scheme, hooks *Hooks) map[string]http.Han
 	return map[string]http.Handler{
 		DefaultClusterPath:  admission.WithDefaulter(scheme, &ClusterDefaulter{Hooks: hooks}),
 		ValidateClusterPath: admission.WithValidator(scheme, &ClusterAdmission{Hooks: hooks}),
+		ValidateMachinePath: admission.WithValidator(scheme, &MachineAdmission{Hooks: hooks}),
 		PlaceWorkerPath:     &admission.Webhook{Handler: &WorkerPlacement{Reader: reader}},
 	}
 }

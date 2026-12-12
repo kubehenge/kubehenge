@@ -354,6 +354,16 @@ async function act(method: string, path: string, body?: unknown): Promise<void> 
   await send(method, path, { body });
 }
 
+/** SilenceAsk is a silence's end time, or the change run, and the machine it is for when not the whole cluster. */
+export interface SilenceAsk {
+  machine?: string;
+  until?: string;
+  change?: boolean;
+}
+
+const silencePath = (ns: string, name: string, machine: string | undefined): string =>
+  `${clusterPath(ns, name)}${machine === undefined ? "" : `/machines/${encodeURIComponent(machine)}`}/silence`;
+
 // download fetches a file the API hands out, such as a kubeconfig.
 async function download(method: string, path: string, body?: unknown): Promise<Blob> {
   const res = await send(method, path, { body });
@@ -497,6 +507,10 @@ export interface Api {
   deleteMachine: (ns: string, name: string, machine: string) => Promise<void>;
   /** cordonMachine keeps new pods off a machine's node. */
   cordonMachine: (ns: string, name: string, machine: string) => Promise<void>;
+  /** silence silences a cluster, or one machine when named, until a time or the end of the change run. */
+  silence: (ns: string, name: string, ask: SilenceAsk) => Promise<void>;
+  /** unsilence ends a cluster's silence, or one machine's when named. */
+  unsilence: (ns: string, name: string, machine?: string) => Promise<void>;
   /** uncordonMachine lets pods onto a machine's node again. */
   uncordonMachine: (ns: string, name: string, machine: string) => Promise<void>;
   /** forgetMachine asks Kubehenge to let go of a machine that cannot finish deleting. Its VM stays in Proxmox VE. */
@@ -722,6 +736,8 @@ export const api: Api = {
     act("DELETE", `${clusterPath(ns, name)}/machines/${encodeURIComponent(machine)}`),
   cordonMachine: (ns, name, machine) =>
     act("PUT", `${clusterPath(ns, name)}/machines/${encodeURIComponent(machine)}/cordon`),
+  silence: (ns, name, { machine, ...body }) => act("PUT", silencePath(ns, name, machine), body),
+  unsilence: (ns, name, machine) => act("DELETE", silencePath(ns, name, machine)),
   uncordonMachine: (ns, name, machine) =>
     act("DELETE", `${clusterPath(ns, name)}/machines/${encodeURIComponent(machine)}/cordon`),
   rebootMachine: (ns, name, machine) =>

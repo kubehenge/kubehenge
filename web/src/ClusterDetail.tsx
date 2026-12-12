@@ -24,6 +24,7 @@ import { Pools } from "./Pools";
 import { QuorumLost, RecoveryState, RollStalled } from "./Recovery";
 import { Link, navigate, useQuery } from "./router";
 import { RunsProgress } from "./RunPage";
+import { SilenceLine, SilenceMenu } from "./silence";
 import { DroppedNote, StagedBar, StagingProvider } from "./Staging";
 import { useStaging } from "./staging-context";
 import { TalosFailure, TalosRows, runsKubernetes, useTalosReleases } from "./Talos";
@@ -141,10 +142,9 @@ function tabBadges(c: Cluster, found: FleetHealth | undefined): Partial<Record<V
   if (found?.verdict === "unreachable") {
     badges.health = { shown: "!", state: "error", text: "Unreachable" };
   } else if (found !== undefined) {
-    const wrong = found.attention.filter((a) => a.severity !== "progress");
-    const count = wrong.length + (found.more ?? 0);
+    const count = found.problems ?? 0;
     if (count > 0) {
-      const state = wrong.some((a) => a.severity === "error") ? "error" : "warning";
+      const state = found.attention.some((a) => a.severity === "error") ? "error" : "warning";
       badges.health = { shown: String(count), state, text: `${count} to look at` };
     }
   }
@@ -473,7 +473,26 @@ export function ClusterDetail({
               {c.paused === true && <Status state="warning" text="Paused" />}
             </h2>
             <Facts cluster={c} />
+            {c.silenced !== undefined && (
+              <SilenceLine
+                namespace={c.namespace}
+                name={c.name}
+                silenced={c.silenced}
+                can={can}
+                why={why}
+                onDone={close}
+              />
+            )}
           </div>
+          <SilenceMenu
+            namespace={c.namespace}
+            name={c.name}
+            silenced={c.silenced}
+            changing={c.changing === true}
+            can={can}
+            why={why}
+            onDone={close}
+          />
           <ClusterActions
             cluster={shown}
             can={can}

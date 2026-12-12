@@ -683,6 +683,16 @@ Health says whether the cluster is healthy, changing, degraded or unreachable. P
 - A cluster on a Kubernetes minor older than the oldest offered for new clusters shows **Kubernetes out of support**, also as the condition `KubernetesOutOfSupport`.
 - A cluster paused for 7 days or more shows **Paused since** with the date.
 
+### Silence
+
+A silence keeps the health of a cluster, or of one node, from counting while you work on it. Its items stay listed, greyed and sorted last, with **Silenced until 10:30** or **Silenced for the change**. They do not count in the badge, the cluster's verdict, the fleet's **Needs you** list or the status of `kubehenge cluster list`.
+
+- The interface's **Silence** menu on the cluster page and on a machine's row offers 1 hour, 4 hours, until tomorrow 08:00 and, while a change runs, until it ends. **Unsilence** ends it. Whoever may change the cluster may silence it.
+- `kubehenge silence NAME [--machine MACHINE] (--for 4h | --until "2026-10-14 08:00" | --until-change)` and `kubehenge unsilence NAME [--machine MACHINE]` do the same.
+- With kubectl, the annotation `kubehenge.dev/silence` on a Cluster silences the cluster, and on a Machine that one node. Its value is an RFC 3339 end time at most 7 days ahead, or `change` for as long as a change run lasts. Other values are refused.
+- Machines being created or deleted during a change count as silenced for the change, which Kubehenge works out and never writes. `kubehenge.dev/auto-silence: "false"` on the Cluster turns that off.
+- With the monitoring add-on, Kubehenge keeps one Alertmanager silence for each silenced cluster or node, created by `kubehenge` with a comment naming the annotation. It ends with the annotation, the change or the end time. Silences made by anyone else stay as they are, and the alerts list greys out the alerts they hold back. A cluster without monitoring silences its health alone. When Alertmanager does not answer, the health silencing still holds and Kubehenge tries again.
+
 ### Nodes and pods
 
 Under the attention list, Health shows:

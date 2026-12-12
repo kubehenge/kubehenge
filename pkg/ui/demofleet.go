@@ -146,6 +146,8 @@ type demoCluster struct {
 	// Held is set on a cluster whose last machine sits on a Proxmox VE node in maintenance, so that
 	// its replacement is held.
 	Held bool `json:"held"`
+	// SilencedNode silences the last machine's node for a few hours.
+	SilencedNode bool `json:"silencedNode"`
 	// AvoidSkewedNode keeps the cluster's VMs off the node whose clock is wrong, so that the cluster
 	// stays healthy beside those that show the warning.
 	AvoidSkewedNode bool `json:"avoidSkewedNode"`
@@ -604,6 +606,24 @@ func demoDigest(version, file string) string {
 }
 
 // add puts one cluster into the fleet: its Cluster API objects, its VMs and its own API.
+// markLast holds or silences a cluster's last machine as its demo asks.
+func (f *demoFleet) markLast(d *demoCluster, m *clusterv1.Machine, node string) {
+	if d.Held {
+		m.Annotations = map[string]string{
+			clusterv1.MachineSkipRemediationAnnotation: "",
+			provisioner.HoldAnnotation:                 "Proxmox VE node " + node + " is in maintenance",
+			provisioner.HoldSinceAnnotation:            f.now.Add(-7 * time.Minute).Format(time.RFC3339),
+			provisioner.HoldUntilAnnotation:            f.now.Add(23 * time.Minute).Format(time.RFC3339),
+		}
+	}
+	if d.SilencedNode {
+		if m.Annotations == nil {
+			m.Annotations = map[string]string{}
+		}
+		m.Annotations[provisioner.SilenceAnnotation] = f.now.Add(3 * time.Hour).UTC().Format(time.RFC3339)
+	}
+}
+
 func (f *demoFleet) add(d *demoCluster, vmid *int) error {
 	created := f.now.AddDate(0, 0, -d.AgeDays)
 	c := f.cluster(d, created)
@@ -659,13 +679,8 @@ func (f *demoFleet) add(d *demoCluster, vmid *int) error {
 		return d.AvoidSkewedNode && n == f.skewedNode() || !d.OnUnreachableNode && n == f.unreachable().Node
 	})
 	for i, m := range machines {
-		if d.Held && i == len(machines)-1 {
-			m.Annotations = map[string]string{
-				clusterv1.MachineSkipRemediationAnnotation: "",
-				provisioner.HoldAnnotation:                 "Proxmox VE node " + nodes[i%len(nodes)] + " is in maintenance",
-				provisioner.HoldSinceAnnotation:            f.now.Add(-7 * time.Minute).Format(time.RFC3339),
-				provisioner.HoldUntilAnnotation:            f.now.Add(23 * time.Minute).Format(time.RFC3339),
-			}
+		if i == len(machines)-1 {
+			f.markLast(d, m, nodes[i%len(nodes)])
 		}
 		f.objects = append(f.objects, m)
 		mem := int64(8) * demoGiB
@@ -688,6 +703,7 @@ func (f *demoFleet) add(d *demoCluster, vmid *int) error {
 			LastTimestamp: metav1.NewTime(f.now.Add(-time.Duration(h.SinceMinutes-1) * time.Minute)),
 		})
 	}
+	f.objects = append(f.objects, f.settlingEvents(c, d, machines)...)
 	f.workloads[server] = f.workload(d, machines)
 	return nil
 }
@@ -1106,12 +1122,15 @@ func (f *demoFleet) workload(d *demoCluster, machines []*clusterv1.Machine) *Wor
 			}
 			ns := "apps"
 			if isControlPlane(m) {
-				ns, app = "kube-system", "metrics-server"
+				ns, app = "kube-system", metricsServer
 			}
 			name := fmt.Sprintf("%s-%s", app, demoSuffix(d.Name, m.Name, j))
-			objects = append(objects, demoPod(ns, name, m.Name, m.CreationTimestamp.Time, "500m", fmt.Sprintf("%dMi", 512*(1+(i+j)%3))))
+			pod := demoPod(ns, name, m.Name, m.CreationTimestamp.Time, "500m", fmt.Sprintf("%dMi", 512*(1+(i+j)%3)))
+			pod.Labels = map[string]string{"k8s-app": app}
+			objects = append(objects, pod)
 		}
 	}
+	objects = append(objects, f.settlingWarnings(d, machines)...)
 	alerts := "[]"
 	if d.Crashing != "" {
 		objects, alerts = f.crashing(d, machines[len(machines)-1].Name, objects)
@@ -1125,6 +1144,72 @@ func (f *demoFleet) workload(d *demoCluster, machines []*clusterv1.Machine) *Wor
 			return "[+]ping ok\n[+]log ok\n[+]etcd ok\n[+]etcd-readiness ok\n[+]informer-sync ok\nreadyz check passed\n", nil
 		},
 		Alerts: func(context.Context) ([]byte, error) { return []byte(alerts), nil },
+	}
+}
+
+// settlingWarnings are the warnings an upgrade's new nodes and a node it replaced leave behind in the
+// cluster, and one that keeps repeating on a node that has been Ready a while.
+func (f *demoFleet) settlingWarnings(d *demoCluster, machines []*clusterv1.Machine) []runtime.Object {
+	if d.Upgrade == nil {
+		return nil
+	}
+	var joined, control *clusterv1.Machine
+	for _, m := range machines {
+		switch {
+		case isControlPlane(m) && control == nil:
+			control = m
+		case !isControlPlane(m) && joined == nil:
+			joined = m
+		}
+	}
+	warn := func(kind, namespace, name, reason, message string, ago time.Duration, count int32) *corev1.Event {
+		return &corev1.Event{
+			Namespace: namespace, Name: strings.ToLower(fmt.Sprintf("%s-%s.%s.%d", kind, name, reason, int(ago.Seconds()))),
+			InvolvedObject: corev1.ObjectReference{Kind: kind, Namespace: namespace, Name: name},
+			Type:           corev1.EventTypeWarning, Reason: reason, Message: message, Count: count,
+			LastTimestamp: metav1.NewTime(f.now.Add(-ago)),
+		}
+	}
+	api := "api-" + demoSuffix(d.Name, joined.Name, 0)
+	metrics := metricsServer + "-" + demoSuffix(d.Name, control.Name, 0)
+	const noNodename = "plugin type=\"cilium\" failed (add): stat /var/run/cilium/nodename: no such file or directory"
+	return []runtime.Object{
+		warn("Pod", "apps", api, "FailedCreatePodSandBox", "Failed to create pod sandbox: rpc error: "+noNodename, 3*time.Minute, 14),
+		warn("Pod", "apps", api, "FailedMount", "MountVolume.SetUp failed: object \"apps\"/\"api-config\" not registered", 3*time.Minute, 4),
+		warn("Node", "", joined.Name, "NetworkNotReady", "network is not ready: container runtime network not ready: cni plugin not ready", 150*time.Second, 9),
+		warn("Node", "", joined.Name, "InvalidDiskCapacity", "invalid capacity 0 on image filesystem", 3*time.Minute, 1),
+		warn("Pod", "kube-system", metrics, "Unhealthy", "Startup probe failed: HTTP probe failed with statuscode: 500", 7*time.Minute, 6),
+		warn("HorizontalPodAutoscaler", "apps", "api", "FailedGetResourceMetric", "failed to get cpu usage: unable to get metrics for resource cpu: no metrics returned from resource metrics API", 7*time.Minute, 30),
+		warn("Service", "apps", "api", "FailedToUpdateEndpointSlices", "Error updating Endpoint Slices for Service apps/api: failed to update api-x2k7d EndpointSlice: Node "+d.Name+"-md-0-old Not Found", 4*time.Minute, 6),
+		warn("Pod", "kube-system", metrics, "Unhealthy", "Readiness probe failed: HTTP probe failed with statuscode: 500", 30*time.Second, 80),
+	}
+}
+
+// settlingEvents are what Cluster API says while an upgrade's machines join.
+func (f *demoFleet) settlingEvents(c *clusterv1.Cluster, d *demoCluster, machines []*clusterv1.Machine) []client.Object {
+	if d.Upgrade == nil {
+		return nil
+	}
+	var joined *clusterv1.Machine
+	for _, m := range machines {
+		if !isControlPlane(m) {
+			joined = m
+			break
+		}
+	}
+	event := func(kind, name, reason, message, eventType string, ago time.Duration, count int32) *corev1.Event {
+		return &corev1.Event{
+			Namespace: c.Namespace, Name: strings.ToLower(d.Name + "." + reason + "." + name),
+			InvolvedObject: corev1.ObjectReference{Kind: kind, Namespace: c.Namespace, Name: name},
+			Type:           eventType, Reason: reason, Message: message, Count: count,
+			LastTimestamp: metav1.NewTime(f.now.Add(-ago)),
+		}
+	}
+	return []client.Object{
+		event("Machine", joined.Name, "SuccessfulSetNodeRef", joined.Name, corev1.EventTypeNormal, 2*time.Minute, 1),
+		event("Cluster", c.Name, "ControlPlaneUnhealthy",
+			"Waiting for control plane to pass preflight checks to continue reconciliation: [machine "+joined.Name+" does not have a node: condition is unknown (Waiting for node to be provisioned)]",
+			corev1.EventTypeWarning, 2*time.Minute, 25),
 	}
 }
 

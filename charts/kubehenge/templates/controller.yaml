@@ -722,9 +722,9 @@ webhooks:
       - name: spec-or-checked-annotations-changed
         expression: >-
           request.operation != 'UPDATE' || object.spec != oldObject.spec ||
-          ['kubehenge.dev/abandon-deletion', 'kubehenge.dev/cilium-cluster-id'].filter(k, has(object.metadata.annotations) &&
+          ['kubehenge.dev/abandon-deletion', 'kubehenge.dev/cilium-cluster-id', 'kubehenge.dev/silence', 'kubehenge.dev/auto-silence'].filter(k, has(object.metadata.annotations) &&
           k in object.metadata.annotations).map(k, k + '=' + object.metadata.annotations[k]) !=
-          ['kubehenge.dev/abandon-deletion', 'kubehenge.dev/cilium-cluster-id'].filter(k, has(oldObject.metadata.annotations) &&
+          ['kubehenge.dev/abandon-deletion', 'kubehenge.dev/cilium-cluster-id', 'kubehenge.dev/silence', 'kubehenge.dev/auto-silence'].filter(k, has(oldObject.metadata.annotations) &&
           k in oldObject.metadata.annotations).map(k, k + '=' + oldObject.metadata.annotations[k])
     timeoutSeconds: 5
     clientConfig:
@@ -738,6 +738,30 @@ webhooks:
         apiVersions: [v1beta2]
         operations: [CREATE, UPDATE]
         resources: [clusters]
+  # The end time of a silence on a Machine, which the Cluster's webhook holds to the same rules.
+  - name: machines.kubehenge.dev
+    admissionReviewVersions: [v1]
+    sideEffects: None
+    failurePolicy: Fail
+    matchConditions:
+      - name: silence-changed
+        expression: >-
+          ['kubehenge.dev/silence', 'kubehenge.dev/auto-silence'].filter(k, has(object.metadata.annotations) &&
+          k in object.metadata.annotations).map(k, k + '=' + object.metadata.annotations[k]) !=
+          ['kubehenge.dev/silence', 'kubehenge.dev/auto-silence'].filter(k, request.operation == 'UPDATE' &&
+          has(oldObject.metadata.annotations) && k in oldObject.metadata.annotations).map(k, k + '=' + oldObject.metadata.annotations[k])
+    timeoutSeconds: 5
+    clientConfig:
+      service:
+        name: {{ $extension }}
+        namespace: {{ .Release.Namespace }}
+        path: /validate-machine
+        port: 443
+    rules:
+      - apiGroups: [cluster.x-k8s.io]
+        apiVersions: [v1beta2]
+        operations: [CREATE, UPDATE]
+        resources: [machines]
 ---
 # The controller gives a new Kubehenge cluster the pod and service ranges it names none of
 # (pkg/provisioner's ClusterDefaulter), as the interface's clusters get them: the distributions read
