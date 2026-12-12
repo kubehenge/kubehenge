@@ -236,6 +236,7 @@ The task log shows what each Kubehenge account did. In an appliance's management
 | "`<user>` needs `<privilege>` on `<path>`" | The message names exactly what to grant ([clusters.md](clusters.md#who-may-do-what)). |
 | No bridges to choose from | Proxmox VE lists a node's bridges only with `Sys.Audit` on the node. Type the bridge's name instead. A bridge marked "no SDN.Use" needs that privilege on `/sdn/zones/localnetwork/<bridge>`, or on `/sdn/zones/<zone>/<vnet>` for a VNet. |
 | "`<user>` needs `Pool.Audit` on `<pool>`" | Proxmox VE lists a pool's VMs only to a user with `Pool.Audit` on it. Without it a cluster shows no nodes, console links or reboot. `PVEPoolUser` and `PVEAuditor` hold it. A role of your own needs it added. |
+| "Proxmox VE has no quorum. Changes wait" | The Proxmox VE node Kubehenge talks to is in a cluster without quorum, so it refuses every change. Machines of offline nodes stay held, and a stalled machine deletion says so. Start the other nodes of the cluster. |
 | "Proxmox VE refused: …" | Proxmox VE answered. The reason after the colon is its own, such as "VM is locked (backup)" or "cluster not ready - no quorum?". Fix that first. |
 | "Proxmox VE did not answer" | No connection, a timeout or a certificate error. Check that the appliance reaches the Proxmox VE API on port 8006 and trusts its certificate ([install.md](install.md#the-proxmox-ve-api)). |
 | "Proxmox VE's certificate is valid for …, not …" | The API's certificate no longer lists the address the appliance reaches it at, such as after Proxmox VE renewed it. [Have it list the address again](install.md#an-address-the-certificate-lacks), or move the appliance to one it lists with `install.sh --upgrade --proxmox-url <URL>`. |
@@ -321,6 +322,7 @@ The management cluster's Health shows the failure, and **Administration, Backups
 The interface refuses a cluster whose template the controller does not find in the template pool. A cluster made with kubectl, or whose template was deleted after it was made, has machines that stay provisioning. The cluster's **Machines** view shows under each what it waits for, such as `VM template not found`.
 
 - RKE2 and k3s need a build of their distribution's template for every node OS the clusters' `nodeOS` names. Build it with **Build template** on the Administration page (Distribution: RKE2 or k3s, with that Node OS), or `kubehenge template create rke2 --node-os <node OS>` (`almalinux-10` unless set).
+- A cluster whose Health shows "Template refresh off" (condition `TemplateMissing`, reason `RefreshOff`) waits for a template the pool has no build of, and the template refresh that would build it is switched off. Build it with **Build template** on the Administration page or the `kubehenge template create` command below, for the template named in the message.
 - kubeadm needs a build of the template of the cluster's exact Kubernetes version on its node OS, to create the cluster and to upgrade it (`kubehenge template create kubeadm --kubernetes-version <version> --node-os <node OS>`).
 - Talos needs the template of the release in the cluster's `kubehenge.dev/talos-image` annotation (**Build template**, Distribution: Talos, or `kubehenge template create talos --talos-version <release>`).
   - The weekly build keeps every release a cluster boots or upgrades to. A missing one was deleted by hand or never made.
@@ -892,6 +894,12 @@ A Helm error such as `admission webhook … denied the request` in an add-on's n
 
 ### GitOps
 
+- **The repository does not sync.** Health shows "Repository not synced" once the engine has failed for 10 minutes, with the engine's message. The engine's own status gives the full story.
+  - Argo CD: `kubectl -n argocd get application kubehenge -o jsonpath='{.status.conditions}'`.
+  - Flux: `kubectl -n flux-system get gitrepositories,kustomizations`.
+  - An authentication error means the repository does not hold the cluster's deploy key or token. A new URL gets a new deploy key, so add the key shown after saving the new URL.
+  - A host key mismatch means the forge changed its keys. Put its new keys in `gitops.knownHosts`.
+  - An unknown revision or path means the branch, ref or directory does not exist in the repository.
 - **`GitOpsWaiting`**, "GitOps waits for …", means the engine syncs nothing until it has what follows.
   - "the deploy key". Kubehenge makes it once the cluster exists.
   - "the repository's token, stored as the cluster's gitops credential". Store the user name and token under the cluster's **Options**.
@@ -944,6 +952,10 @@ The condition's reason says where renewal stands:
 | `RestartNeeded` | An RKE2 control plane of fewer than three machines cannot be replaced one at a time without stopping the cluster. Restart `rke2-server` on the node the message names (`systemctl restart rke2-server`). RKE2 renews certificates on a restart once they are within 120 days of running out. |
 | `NotRenewed` | They run out within 30 days and nothing renewed them. The message says how to fix each. Replace a machine whose replacement stalled, once the rest of the cluster is healthy. Look at the control-plane provider's log for a kubeconfig or talosconfig it did not renew. Rotate the cluster's CAs as the distribution documents. |
 
+#### The default certificate is not issued
+
+- **Health shows "Certificate not issued"** when cert-manager has not made the default certificate for 10 minutes. The message is cert-manager's reason. `kubectl describe certificate kubehenge-ingress -n kube-system` in the workload cluster gives the full story, with the failing order and challenge. Usual causes are a DNS token for another zone or without edit rights, a domain outside the zone, an ACME server the cluster cannot reach, and a rate limit.
+
 #### The certificates add-on's issuer
 
 | Problem | Cause and fix |
@@ -980,6 +992,7 @@ A warning event of the condition's name records each start and change. `VMsRunni
   - `IOError` means QEMU paused the VM after a failed disk write, usually on a full storage. Free space, or fix the disk, then resume the VM (`qm resume <vmid>`).
   - `Panicked` means the guest's kernel crashed. Reset the VM (`qm reset <vmid>`), or delete its Machine.
   - `Stopped` means the VM was stopped. Start it (`qm start <vmid>`), or delete its Machine.
+    - The message says when the machine is replaced unless the VM runs again: `hostOutageGraceMinutes` after the stop, 30 minutes by default ([machines whose replacement waits](#machines-whose-replacement-waits-for-a-host)).
   - `Paused` means someone paused or suspended the VM. Resume it.
 
 #### Storage nearly full
@@ -989,6 +1002,14 @@ A warning event of the condition's name records each start and change. `VMsRunni
   - A thin storage can run out while every disk still has room. QEMU then pauses each VM whose write finds none.
 
 #### A VM renamed or moved
+
+- **`VMLeftPool`** means a VM of the cluster is in another pool, or in none. The message names the VM and the pool it left.
+  - Move the VM back into the pool under Datacenter, Permissions, Pools. Until then its machine is held like one on a lost host, for `hostOutageGraceMinutes`.
+  - Only a VM the controller's token lists is named.
+- **`TemplateDuplicate`** means two VM templates carry the same Kubehenge tags, so Cluster API's provider finds two and new machines of the line fail. The message names both VMs. Remove the tags from the copy, in any pool.
+- **`VMDrift`** means a VM has other cores, memory or a bigger boot disk than its machine's settings, because someone changed it in Proxmox VE. The message names the VM and what differs.
+  - It is a notice. Nothing is held or undone, and the change works until the machine is replaced. A rolling update, a replacement or a node image refresh then builds the VM from the cluster's settings and the change is lost.
+  - Change the cores, memory or disk in the cluster's settings to keep it.
 
 - **`VMRenamedBack`** means someone renamed a cluster's VM. Kubehenge set the name back, because the cloud controller manager deletes the node of a VM whose name does not start with the node's name.
   - The event repeating means a naming or inventory script renames the VMs. Leave the Kubehenge pools out of that script.
@@ -1025,7 +1046,9 @@ Shared storage avoids the problem.
 A node that reboots or sits in HA maintenance is down longer than the five minutes after which the health check replaces a node. Kubehenge holds the replacement back.
 
 - **Replacement waits** in **Health** and **Replacement held** in **Machines** mean a machine's VM sits on a node that is offline or in HA maintenance. They also show for a node without the cluster's storage.
-- The Cluster has the condition `RemediationHeld`, with the reason `NodeOffline`, `NodeMaintenance`, `StorageUnavailable` or `NodeRecovering`.
+- The Cluster has the condition `RemediationHeld`, with the reason `NodeOffline`, `NodeMaintenance`, `StorageUnavailable`, `VMMoved`, `VMLocked`, `VMStopped` or `NodeRecovering`.
+  - `VMLocked` is a VM under a backup, restore, migration, snapshot or clone, which can take longer than the 5 minutes. `VMStopped` is a VM stopped by hand. `VMMoved` is a VM that left its cluster's pool.
+  - A machine Cluster API is already deleting is never held.
 - The Machine carries `cluster.x-k8s.io/skip-remediation`, which keeps the health check off it.
   - `kubehenge.dev/remediation-hold` says why. `kubehenge.dev/remediation-hold-since` is when it began.
 - `kubehenge cluster get <name>` prints `held` and `heldUntil` for each machine.
@@ -1039,6 +1062,7 @@ The hold ends in three cases:
   - The same outage never holds the machine twice.
   - A server that needs longer than 30 minutes to start needs a higher value. 0 waits for the node for ever ([clusters.md](clusters.md#variables)).
 - The host was removed from the Proxmox VE cluster, since it will not come back.
+- For a VM that is locked, stopped or out of its pool, the lock ends, the VM runs or returns to its pool.
 
 A skip annotation without Kubehenge's two is yours. Kubehenge leaves it alone.
 

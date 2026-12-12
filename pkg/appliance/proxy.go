@@ -323,6 +323,20 @@ func (t *SavedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return rt.RoundTrip(r) //nolint:wrapcheck // the transport's own errors
 }
 
+// Clone is a copy of the transport the saved settings call for, for a caller that sets its own
+// timeouts and trust on top of it.
+func (t *SavedTransport) Clone() (*http.Transport, error) {
+	rt, err := t.current()
+	if err != nil {
+		return nil, err
+	}
+	base, ok := rt.(*http.Transport)
+	if !ok {
+		return nil, errors.New("the saved transport is not an http.Transport")
+	}
+	return base.Clone(), nil
+}
+
 func (t *SavedTransport) current() (http.RoundTripper, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()

@@ -55,9 +55,9 @@ type Manager struct {
 	// Roots are the roots that vouch for the ACME directory, with the setting's own CA added. Nil takes
 	// the system's.
 	Roots *x509.CertPool
-	// Transport gives the round tripper the directory is reached with, for the setting's own CA. Nil
-	// reaches it as the process does, over the environment's proxy and Roots.
-	Transport func(directoryCA string) http.RoundTripper
+	// Transport gives the transport requests to the directory start from, which carries the
+	// appliance's saved proxy and its authorities. Nil starts from a plain one.
+	Transport func() (*http.Transport, error)
 	// Served tells which certificate is served.
 	Served func() Served
 	// Deliver puts a certificate in place. It refuses one that is not valid for the public name, and

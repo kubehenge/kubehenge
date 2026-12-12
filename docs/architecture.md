@@ -172,7 +172,7 @@ Cluster API sees a VM only through its node. A paused VM keeps its machine ready
 
 Kubehenge's controller therefore reads Proxmox VE's resource list every 15 seconds, with `VM.Audit` on the workload pool and `Datastore.Audit` on the clusters' storages. For a started VM, the list gives the state QEMU reports, such as paused or a disk error.
 
-The controller sets `VMsNotRunning` on a Cluster whose joined machine's VM has been stopped, paused or crashed for 3 minutes. It sets `AddressUnavailable` on a Machine whose node has not joined 5 minutes after its VM started, while the guest agent shows none of the VM's given addresses on its network card. It sets `StorageNearlyFull` while the cluster's storage is 85% full on a node its VMs run on ([troubleshooting.md](troubleshooting.md#vms-that-do-not-run-storage-nearly-full)). Resuming, starting or replacing a VM is the administrator's call.
+The controller sets `VMsNotRunning` on a Cluster whose joined machine's VM has been stopped, paused or crashed for 3 minutes. It sets `AddressUnavailable` on a Machine whose node has not joined 5 minutes after its VM started, while the guest agent shows none of the VM's given addresses on its network card. It sets `VMLeftPool` on a Cluster while a machine's VM is outside the cluster's pool, and `TemplateDuplicate` while two VM templates of a line it clones carry the same tags. It sets `VMDrift` while a machine's VM has other cores, memory or boot disk size than the machine's settings, a notice that the change is lost when the machine is replaced. It holds a machine whose VM is stopped, locked by a backup, restore or migration, or out of its pool from replacement for `hostOutageGraceMinutes`, as it does for a host outage ([troubleshooting.md](troubleshooting.md#machines-whose-replacement-waits-for-a-host)). It sets `StorageNearlyFull` while the cluster's storage is 85% full on a node its VMs run on ([troubleshooting.md](troubleshooting.md#vms-that-do-not-run-storage-nearly-full)). Resuming, starting or replacing a VM is the administrator's call.
 
 #### Names and zones set back
 
@@ -781,7 +781,7 @@ Switching GitOps off, or to the other engine, removes the engine and leaves what
 - For Argo CD the controller deletes the ApplicationSets, orphaning their Applications, then the Applications without their finalizers, then the chart.
 - For Flux it deletes the FluxInstance, on which the operator uninstalls Flux, then the chart.
 - The engine chosen starts syncing only once the other has gone.
-- The engines' CRDs go with them. The deploy key and host keys stay beside the Cluster, for switching on again.
+- The engines' CRDs go with them. The deploy key stays beside the Cluster, for switching on again.
 
 #### Reading the repository
 

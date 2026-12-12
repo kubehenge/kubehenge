@@ -42,6 +42,52 @@ func TestProxmoxReachRecordsTheNodesThatDoNotAnswerForwardedCalls(t *testing.T) 
 	}
 }
 
+func TestProxmoxReachRecordsAClusterWithoutQuorum(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct {
+		status string
+		want   bool
+	}{
+		"no quorum":   {`[{"type":"cluster","name":"lab","quorate":0},{"type":"node","name":"pve1","local":1}]`, true},
+		"quorate":     {`[{"type":"cluster","name":"lab","quorate":1}]`, false},
+		"single host": {`[{"type":"node","name":"pve1","local":1}]`, false},
+		"unreadable":  {"", false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.URL.Path == "/api2/json/version":
+					_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"version": "9.0.3"}})
+				case r.URL.Path == "/api2/json/cluster/status" && tc.status != "":
+					_, _ = w.Write([]byte(`{"data":` + tc.status + `}`))
+				default:
+					http.Error(w, "no", http.StatusInternalServerError)
+				}
+			}))
+			t.Cleanup(srv.Close)
+			scheme := runtime.NewScheme()
+			if err := corev1.AddToScheme(scheme); err != nil {
+				t.Fatal(err)
+			}
+			kube := fake.NewClientBuilder().WithScheme(scheme).Build()
+			r := &ProxmoxReach{Reader: kube, Client: kube, Namespace: "kubehenge-system", Proxmox: proxmox.NewClient(srv.URL + "/api2/json"), Interval: time.Minute}
+			if err := r.publish(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			cm := &corev1.ConfigMap{}
+			if err := kube.Get(t.Context(), client.ObjectKey{Namespace: "kubehenge-system", Name: ProxmoxReachName}, cm); err != nil {
+				t.Fatal(err)
+			}
+			got, err := ParseReachability(cm)
+			if err != nil || got.NoQuorum != tc.want {
+				t.Errorf("recorded %+v, %v; want NoQuorum %v", got, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestProxmoxReachRecordsWhetherProxmoxVEAnswers(t *testing.T) {
 	t.Parallel()
 	var down atomic.Bool

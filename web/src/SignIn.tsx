@@ -129,7 +129,7 @@ export function SignIn({
     setBusy(true);
     setError(undefined);
     try {
-      const s = await api.signIn(username, username.includes("@") ? "" : realm, password);
+      const s = await api.signIn(username, realm, password);
       setPassword("");
       rememberRealm(s.user.slice(s.user.lastIndexOf("@") + 1));
       if (s.secondFactor) {
@@ -217,14 +217,9 @@ export function SignIn({
                     />
                   )}
                 </Field>
-                <Field label="Realm" hint={username.includes("@") ? "Set by the user name" : undefined}>
+                <Field label="Realm" hint={username.includes("@") ? "Used unless the name ends in a realm" : undefined}>
                   {(id) => (
-                    <select
-                      id={id}
-                      value={realm}
-                      onChange={(e) => setRealm(e.target.value)}
-                      disabled={username.includes("@")}
-                    >
+                    <select id={id} value={realm} onChange={(e) => setRealm(e.target.value)}>
                       {withPassword.map((r) => (
                         <option key={r.realm} value={r.realm}>
                           {filled(r.comment) ? `${r.comment} (${r.realm})` : r.realm}

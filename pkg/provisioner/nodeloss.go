@@ -135,6 +135,8 @@ func stalledWhy(d *deletingMachine, look *vmLook) string {
 	switch {
 	case !d.listed:
 		return fmt.Sprintf("VM %d is not listed in Proxmox VE, or not by this token. capmox cannot find it to destroy it", d.vmid)
+	case look.noQuorum:
+		return "Proxmox VE has no quorum, so it cannot change VMs"
 	case look.maintenance[d.guest.Node]:
 		return fmt.Sprintf("Proxmox VE node %s is in maintenance, so capmox waits for it", d.guest.Node)
 	case look.nodes[d.guest.Node] != nodeOnline:

@@ -34,8 +34,11 @@ func (r *Reconciler) reconcileGitOps(ctx context.Context, cluster *clusterv1.Clu
 		}
 		waiting = waiting || w
 	}
-	if !g.Enabled || waiting {
-		return waiting, nil
+	if !g.Enabled {
+		return waiting, r.setGitOpsSync(ctx, cluster, nil)
+	}
+	if waiting {
+		return true, nil
 	}
 	workload, found, err := r.Remotes.get(ctx, cluster)
 	if err != nil || !found {
@@ -45,7 +48,14 @@ func (r *Reconciler) reconcileGitOps(ctx context.Context, cluster *clusterv1.Clu
 	if err != nil {
 		r.Remotes.forget(cluster)
 	}
-	return waiting, err
+	if err != nil || waiting {
+		return waiting, err
+	}
+	young, err := r.keepGitOpsSync(ctx, cluster, workload.client, g)
+	if err != nil {
+		r.Remotes.forget(cluster)
+	}
+	return young, err
 }
 
 // removeGitOps removes an engine the cluster no longer runs, leaving what it deployed running:
