@@ -119,6 +119,9 @@ func (s *Server) etcdTarget(ctx context.Context, u user, c *clusterv1.Cluster, t
 	open := s.OpenStore
 	if open == nil {
 		open = provisioner.OpenTarget
+		if s.Appliance != nil {
+			open = s.Appliance.OpenTarget
+		}
 	}
 	targets := &provisioner.ClusterTargets{Client: u.kube, ClassNamespace: s.ClassNamespace, OpenStore: open}
 	if target == provisioner.VolumeTarget {

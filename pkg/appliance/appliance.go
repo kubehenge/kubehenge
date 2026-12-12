@@ -122,6 +122,12 @@ type Appliance struct {
 	// container's own.
 	Addresses func() (map[string][]string, error)
 
+	// HeadlampDir is a directory Headlamp's own user can read. Empty gives Headlamp no CA file.
+	HeadlampDir string
+
+	headlampMu     sync.Mutex
+	headlampDirect []string
+
 	mu          sync.Mutex
 	siteFault   string
 	job         *Job

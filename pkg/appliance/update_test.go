@@ -38,6 +38,8 @@ func archive(t *testing.T, version string, extra ...*tar.Header) []byte {
 		"./share/kubehenge/appliance/kubehenge-headlamp.service":       "headlamp " + version,
 		"./share/kubehenge/appliance/kubehenge-headlamp.socket":        "socket " + version,
 		"./share/kubehenge/appliance/kubehenge-headlamp-proxy.service": "proxy " + version,
+		"./share/kubehenge/appliance/kubehenge-headlamp-env.path":      "envpath " + version,
+		"./share/kubehenge/appliance/kubehenge-headlamp-env.service":   "envservice " + version,
 	}
 	for name, body := range files {
 		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {

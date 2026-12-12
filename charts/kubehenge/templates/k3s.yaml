@@ -38,6 +38,9 @@ metadata:
     {{- if .Values.proxy.secret }}
     kubehenge.dev/management-proxy: "true"
     {{- end }}
+    {{- if .Values.proxy.clusterDefault.caBundle }}
+    kubehenge.dev/management-proxy-ca: "true"
+    {{- end }}
     # What a node uses before any add-on, measured by the end-to-end tests: a control plane with a
     # quarter on top, which the kernel's caches and the API server's peaks take; a worker with a tenth.
     kubehenge.dev/node-memory: '{"controlPlane":1848,"worker":448}'
@@ -387,6 +390,8 @@ spec:
     {{- include "kubehenge.searchDomainsPatch" (dict "distribution" "k3s") | nindent 4 }}
     {{- include "kubehenge.nodeIPPatch" (dict "distribution" "k3s" "root" .) | nindent 4 }}
     {{- include "kubehenge.nodeSitePatches" (dict "root" . "distribution" "k3s" "pods" "10.42.0.0/16" "services" "10.43.0.0/16") | nindent 4 }}
+    # The controller has the node download its release, which needs the proxy the node-site patches set up first.
+    {{- include "kubehenge.controllerPatch" . | nindent 4 }}
     # flannel masquerades the pods' IPv4 traffic leaving the cluster on its own, their IPv6 only
     # when told, and the pods' IPv6 range is a private one.
     - name: k3s-flannel-ipv6

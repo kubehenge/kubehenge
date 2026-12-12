@@ -25,6 +25,9 @@ metadata:
     {{- if .Values.proxy.secret }}
     kubehenge.dev/management-proxy: "true"
     {{- end }}
+    {{- if .Values.proxy.clusterDefault.caBundle }}
+    kubehenge.dev/management-proxy-ca: "true"
+    {{- end }}
     # What a node uses before any add-on, measured by the end-to-end tests: a control plane with a
     # quarter on top, which the kernel's caches and the API server's peaks take; a worker with a tenth.
     kubehenge.dev/node-memory: '{"controlPlane":3120,"worker":704}'
@@ -287,9 +290,10 @@ spec:
         {{- end }}
     {{- include "kubehenge.searchDomainsPatch" (dict "distribution" "rke2") | nindent 4 }}
     {{- include "kubehenge.nodeIPPatch" (dict "distribution" "rke2" "root" .) | nindent 4 }}
-    # RKE2 installs from its RPM repository on an EL node. A mirror of its releases has it install the
-    # release's tarball from there instead.
     {{- include "kubehenge.nodeSitePatches" (dict "root" . "distribution" "rke2" "pods" "10.42.0.0/16" "services" "10.43.0.0/16") | nindent 4 }}
+    # RKE2 installs from its RPM repository on an EL node. The controller has it install the release's
+    # tarball instead, which needs the proxy the node-site patches set up first.
+    {{- include "kubehenge.controllerPatch" . | nindent 4 }}
     # Last, so that Kubehenge's own settings come first.
     {{- include "kubehenge.nodeCustomisationPatches" "rke2" | nindent 4 }}
 ---

@@ -2,6 +2,7 @@ package appliance
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -310,7 +312,51 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 	if err != nil {
 		return fmt.Errorf("recording whether Proxmox VE HA is being switched off: %w", err)
 	}
+	if err = a.writeHeadlampProxyEnv(s); err != nil {
+		return err
+	}
 	return writeFileAtomic(filepath.Join(dir, "settings.json"), settings)
+}
+
+// HeadlampDirect sets the hosts Headlamp reaches without the proxy, which are the workload clusters'
+// API servers, and has its unit read them.
+func (a *Appliance) HeadlampDirect(hosts []string) error {
+	a.headlampMu.Lock()
+	same := slices.Equal(a.headlampDirect, hosts)
+	a.headlampDirect = hosts
+	a.headlampMu.Unlock()
+	saved := a.SavedSettings()
+	if same || saved == nil {
+		return nil
+	}
+	return a.writeHeadlampProxyEnv(saved)
+}
+
+// writeHeadlampProxyEnv gives Headlamp's unit the proxy, empty without one so that a removed proxy
+// leaves nothing behind. A file left as it was is not written, since a change restarts Headlamp.
+func (a *Appliance) writeHeadlampProxyEnv(s *Settings) error {
+	var env []byte
+	if s.Proxy.Enabled() {
+		a.headlampMu.Lock()
+		direct := slices.Clone(a.headlampDirect)
+		a.headlampMu.Unlock()
+		full := s.Proxy.FullURL()
+		env = []byte("HTTPS_PROXY=" + full + "\nHTTP_PROXY=" + full + "\nNO_PROXY=" +
+			strings.Join(append(s.NoProxyList(a.ProxmoxURL), direct...), ",") + "\n")
+		// Headlamp's own user reads the authorities, so they sit beside its kubeconfig, not in the
+		// private directory.
+		if ca := s.OutboundCA(); ca != "" && a.HeadlampDir != "" {
+			path := filepath.Join(a.HeadlampDir, "outbound-ca.pem")
+			if err := writeAtomicFrom(path, strings.NewReader(ca), publicFile); err != nil {
+				return err
+			}
+			env = append(env, "SSL_CERT_FILE="+path+"\n"...)
+		}
+	}
+	if old, err := os.ReadFile(filepath.Join(a.Dir, HeadlampProxyEnvFile)); err == nil && bytes.Equal(old, env) {
+		return nil
+	}
+	return writeFileAtomic(filepath.Join(a.Dir, HeadlampProxyEnvFile), env)
 }
 
 // ticketAuth has the module's Proxmox VE provider act with a user's session, or with the API token
@@ -358,6 +404,17 @@ func (a *Appliance) env(passphrase string, auth []string) ([]string, error) {
 		"TF_ENCRYPTION=" + encryption(passphrase),
 	}
 	env = append(env, auth...)
+	out, err := a.OutboundEnv()
+	if err != nil {
+		return nil, err
+	}
+	return append(env, out...), nil
+}
+
+// OutboundEnv is the proxy and the Site CA of the saved settings as environment variables, for the
+// tools the appliance runs that reach the internet.
+func (a *Appliance) OutboundEnv() ([]string, error) {
+	var env []string
 	// The setting wins over the service's own environment, which only the installer sets.
 	saved := a.SavedSettings()
 	if saved != nil && saved.Proxy.Enabled() {

@@ -128,6 +128,11 @@ func printSettings(cmd *cobra.Command, s *appliance.Settings) error {
 			return err
 		}
 	}
+	for _, w := range s.EgressWarnings() {
+		if err := say(cmd, "Warning: "+w); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

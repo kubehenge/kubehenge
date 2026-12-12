@@ -182,6 +182,7 @@ func (s *Server) setupCheck(w http.ResponseWriter, r *http.Request, u user) {
 	site := s.Appliance.CheckSite(r.Context(), &req.Settings)
 	findings.Errors = append(findings.Errors, site.Errors...)
 	findings.Warnings = append(findings.Warnings, site.Warnings...)
+	findings.Warnings = append(findings.Warnings, req.Settings.EgressWarnings()...)
 	findings.MissingRoots = site.MissingRoots
 	writeJSON(w, http.StatusOK, findings)
 }

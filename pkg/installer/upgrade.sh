@@ -133,7 +133,7 @@ fi
 [ -f "${R}/etc/kubehenge/headlamp.env" ] ||
     echo "HEADLAMP_CONFIG_OIDC_CALLBACK_URL=https://${ip}:8443/oidc-callback" > "${R}/etc/kubehenge/headlamp.env"
 systemctl daemon-reload
-systemctl enable --now kubehenge-update.path > /dev/null 2>&1
+systemctl enable --now kubehenge-update.path kubehenge-headlamp-env.path > /dev/null 2>&1
 systemctl restart kubehenge.service
 # The next visit starts the new Headlamp.
 systemctl stop kubehenge-headlamp.service
