@@ -256,17 +256,18 @@ func TestRemoveIgnoresAnUnrelatedStorageThatCannotBeListed(t *testing.T) {
 	}
 }
 
-func TestRemoveSkipsTheClustersStorageWhereItIsNotActive(t *testing.T) {
+func TestRemoveBlocksOnTheClustersLocalStorageThatIsNotActiveOnAnOnlineNode(t *testing.T) {
 	t.Parallel()
 	f := removalFixture([]map[string]any{{"storage": "local", "content": "images", "shared": 0}},
 		map[string][]string{"a/local": {"local:4242/vm-4242-pvc-1.raw"}})
 	f.inactive["b/local"] = true
 	p := &Proxmox{Client: serve(t, f)}
-	if _, err := p.Remove(context.Background(), webNames, Credentials{}, []string{"local"}, false); err != nil {
-		t.Fatal(err)
+	_, err := p.Remove(context.Background(), webNames, Credentials{}, []string{"local"}, false)
+	if err == nil || !strings.Contains(err.Error(), "storage local") || !strings.Contains(err.Error(), "node b") {
+		t.Fatalf("got %v; want the node and the storage named", err)
 	}
-	if !f.destroyed || len(f.volumes["a/local"]) != 0 {
-		t.Errorf("destroyed %v, volumes %v", f.destroyed, f.volumes)
+	if f.destroyed {
+		t.Error("destroyed the owner VM while a node's storage with its volumes is not active")
 	}
 }
 

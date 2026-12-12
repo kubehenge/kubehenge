@@ -243,7 +243,7 @@ func (f *fakePVE) nodeStorages(node string) []map[string]any {
 		}
 		entry := map[string]any{"storage": name, "active": 1, "enabled": 1}
 		if f.inactive[node+"/"+name] {
-			entry = map[string]any{"storage": name, "active": 0}
+			entry = map[string]any{"storage": name, "active": 0, "enabled": 1}
 		}
 		list = append(list, entry)
 	}

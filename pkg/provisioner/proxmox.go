@@ -440,30 +440,38 @@ func (v *volumeSweep) storage(ctx context.Context, s storageConfig) error {
 		if s.Nodes != "" && !slices.Contains(strings.Split(s.Nodes, ","), node.Node) {
 			continue
 		}
-		// A node that has left the Proxmox VE cluster is no longer listed. One that is listed may come
-		// back with the volumes.
-		if node.Status != nodeOnline {
-			if err := v.offline(s, node); err != nil {
-				return err
-			}
-			continue
-		}
-		usable, err := v.usable(ctx, node.Node, s.Storage)
-		if err != nil {
+		done, err := v.onNode(ctx, s, node)
+		if err != nil || done {
 			return err
-		}
-		if !usable {
-			v.skipOwnerNode(s, node.Node)
-			continue
-		}
-		if err = v.p.removeVolumesOn(ctx, v.owner, node, s.Storage); err != nil {
-			return err
-		}
-		if s.Shared != 0 {
-			return nil
 		}
 	}
 	return nil
+}
+
+// onNode deletes the owner's volumes on one node's storage. It tells whether a shared storage is
+// done, since it is the same on every node.
+func (v *volumeSweep) onNode(ctx context.Context, s storageConfig, node pveNode) (bool, error) {
+	// A node that has left the Proxmox VE cluster is no longer listed. One that is listed may come
+	// back with the volumes.
+	if node.Status != nodeOnline {
+		return false, v.offline(s, node)
+	}
+	st, listed, err := v.state(ctx, node.Node, s.Storage)
+	if err != nil {
+		return false, err
+	}
+	if listed && bool(st.Enabled) && !bool(st.Active) && s.Shared == 0 && node.Node != v.ownerNode {
+		// Its volumes are deleted once the storage is active, as with an offline node.
+		return false, v.inactive(s, node.Node)
+	}
+	if !bool(st.Active) || !bool(st.Enabled) {
+		v.skipOwnerNode(s, node.Node)
+		return false, nil
+	}
+	if err = v.p.removeVolumesOn(ctx, v.owner, node, s.Storage); err != nil {
+		return false, err
+	}
+	return s.Shared != 0, nil
 }
 
 // skipOwnerNode reports a node-local storage that is not usable on the owner VM's node. On another
@@ -487,17 +495,27 @@ func (v *volumeSweep) offline(s storageConfig, node pveNode) error {
 	return nil
 }
 
-// usable reports whether a node has the storage enabled and active.
-func (v *volumeSweep) usable(ctx context.Context, node, storage string) (bool, error) {
+// inactive handles a node-local storage that an online node lists as enabled but not active: it
+// blocks the delete unless force is set, which reports it instead.
+func (v *volumeSweep) inactive(s storageConfig, node string) error {
+	if !v.force {
+		return fmt.Errorf("storage %s of this cluster is not active on node %s: the volumes of owner VM %d on it are deleted once it is active", s.Storage, node, v.owner.vmid)
+	}
+	v.skip(s, node)
+	return nil
+}
+
+// state is what a node reports of the storage, and whether it lists it.
+func (v *volumeSweep) state(ctx context.Context, node, storage string) (nodeStorage, bool, error) {
 	if _, read := v.states[node]; !read {
 		states, err := v.p.nodeStorages(ctx, node)
 		if err != nil {
-			return false, err
+			return nodeStorage{}, false, err
 		}
 		v.states[node] = states
 	}
-	st := v.states[node][storage]
-	return bool(st.Active) && bool(st.Enabled), nil
+	st, listed := v.states[node][storage]
+	return st, listed, nil
 }
 
 // nodeStorage is a storage as /nodes/{node}/storage reports it on one node.
