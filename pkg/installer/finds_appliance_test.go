@@ -137,3 +137,78 @@ func TestUpgradeWithCTIDStillWorks(t *testing.T) {
 	_, err = runOn(h, Config{Upgrade: true, CTID: "100"})
 	wantErr(t, err, "container 100 is not Kubehenge's appliance")
 }
+
+// An install killed after the container was made leaves one with no software. The next run says so
+// and changes nothing, instead of failing in the upgrade script.
+func TestPlainRunNamesAnInstallCutOffAfterTheCreate(t *testing.T) {
+	t.Parallel()
+	h := findingHarness(t, onThisNode)
+	h.exec.on("pct exec 100 -- sh -c a=/usr/local/share/.kubehenge-rollback", "none\n")
+	_, err := runOn(h, Config{})
+	wantErr(t, err, "holds no Kubehenge software", "pct destroy 100 --purge")
+	if h.exec.count("pct push") != 0 || h.exec.count("pct exec 100 -- flock") != 0 {
+		t.Fatalf("the cut-off container was changed: %v", h.exec.calls)
+	}
+}
+
+// An upgrade cut off between the script's two moves of the share directory leaves no VERSION but a
+// rollback marker. The script undoes it, so the run goes on.
+func TestMissingVersionWithRollbackMarkerGoesOn(t *testing.T) {
+	t.Parallel()
+	h := findingHarness(t, onThisNode)
+	h.exec.on("pct exec 100 -- sh -c a=/usr/local/share/.kubehenge-rollback", "rollback\n")
+	out, err := runOn(h, Config{})
+	if err != nil || h.exec.count("pct exec 100 -- flock") == 0 {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// A failed exec is not taken for a cut-off install, so it never advises removing the container.
+func TestFailedVersionReadIsNoCutOffInstall(t *testing.T) {
+	t.Parallel()
+	h := findingHarness(t, onThisNode)
+	h.exec.failWith("pct exec 100 -- sh -c a=/usr/local/share/.kubehenge-rollback", "container is locked")
+	_, err := runOn(h, Config{})
+	if err == nil || strings.Contains(err.Error(), "pct destroy") {
+		t.Fatalf("want an error without removal advice, got %v", err)
+	}
+}
+
+// An install cut off after it made the appliance runs as an upgrade, which cannot add the entry.
+func TestPlainRunSaysThePVEEntryIsIgnored(t *testing.T) {
+	t.Parallel()
+	out, err := runOn(findingHarness(t, onThisNode), Config{PVEEntry: "yes"})
+	if err != nil || !strings.Contains(out, "--pve-entry is ignored") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// An upgrade script that failed with nothing on standard output still says why.
+func TestUpgradeFailureNamesTheCommandsMessage(t *testing.T) {
+	t.Parallel()
+	h := findingHarness(t, onThisNode)
+	h.exec.failWith("pct exec 100 -- flock", "cp: cannot stat '/usr/local/bin/kubehenge'")
+	_, err := runOn(h, Config{})
+	wantErr(t, err, "upgrading container 100 failed:", "cannot stat")
+}
+
+// What a cut-off upgrade staged is removed before this one stages its own.
+func TestUpgradeClearsWhatACutOffOneStaged(t *testing.T) {
+	t.Parallel()
+	h := findingHarness(t, onThisNode)
+	if _, err := runOn(h, Config{}); err != nil {
+		t.Fatal(err)
+	}
+	cleared, push := -1, -1
+	for i, c := range h.exec.calls {
+		if cleared < 0 && strings.HasPrefix(c, "pct exec 100 -- sh -c rm -f /usr/local/bin/tofu.new /etc/kubehenge/proxmox-ca.pem.new") {
+			cleared = i
+		}
+		if push < 0 && strings.HasPrefix(c, "pct push 100") {
+			push = i
+		}
+	}
+	if cleared < 0 || cleared > push {
+		t.Fatalf("stale .new files are not cleared before the first push: %v", h.exec.calls)
+	}
+}

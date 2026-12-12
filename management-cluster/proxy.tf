@@ -117,6 +117,7 @@ resource "helm_release" "proxy_operator" {
   create_namespace = true
   chart            = "${path.module}/charts/proxy"
   replace          = true
+  max_history      = 10
   wait             = true
 
   values = [yamlencode({

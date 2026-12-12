@@ -257,7 +257,11 @@ func jobRun(id, kind, what string, j *appliance.JobView) runView {
 // updateRun is the updater's last upgrade of the appliance. Finding nothing newer is no run.
 func updateRun(st *appliance.UpdateStatus) (runView, bool) {
 	at := st.Time
-	v := runView{ID: "appliance-upgrade", Kind: runApplianceUpdate, What: "Upgrade appliance to " + st.To, Error: st.Error, Release: st.To}
+	v := runView{ID: "appliance-upgrade", Kind: runApplianceUpdate, What: "Upgrade appliance", Error: st.Error, Release: st.To}
+	// An upgrade refused before it found its release names none.
+	if st.To != "" {
+		v.What += " to " + st.To
+	}
 	switch st.State {
 	case "updating":
 		v.State, v.Started = runRunning, &at

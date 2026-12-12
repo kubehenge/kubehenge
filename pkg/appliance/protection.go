@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -98,6 +99,15 @@ func webhookStarting(d string) bool {
 	})
 }
 
+// registryUnavailable reports whether d is Helm failing to fetch a chart because its registry
+// answered with a server error. Nothing is changed before the chart is found, so running again is
+// safe. A registry's 4xx, such as a chart that is not there, fails the run.
+func registryUnavailable(d string) bool {
+	return strings.Contains(d, "Error locating chart") && registryServerError.MatchString(d)
+}
+
+var registryServerError = regexp.MustCompile(`status code 5\d\d`)
+
 // everyDiagnostic reports whether err is a tofu run with errors, all of which match is.
 func everyDiagnostic(err error, is func(string) bool) bool {
 	var f *tofuError
@@ -108,7 +118,8 @@ func everyDiagnostic(err error, is func(string) bool) bool {
 }
 
 // applyPlanned runs applyOnce, and again up to applyAttempts in all while a run fails on etcd timing
-// out a request, on Proxmox VE not starting a download's task, or on a webhook not answering yet.
+// out a request, on Proxmox VE not starting a download's task, on a webhook not answering yet, or on
+// a chart registry's outage.
 func (a *Appliance) applyPlanned(ctx context.Context, j *Job, env []string, t *pve.Ticket, args ...string) error {
 	pause := etcdStallPause
 	if a.stallPause != 0 {
@@ -126,6 +137,8 @@ func (a *Appliance) applyPlanned(ctx context.Context, j *Job, env []string, t *p
 			why = "Proxmox VE did not start a download's task, which another task ending at that moment causes"
 		case everyDiagnostic(err, webhookStarting):
 			why = "a webhook in the management cluster did not answer, which its pod restarting with its node causes"
+		case everyDiagnostic(err, registryUnavailable):
+			why = "a chart registry answered with a server error"
 		}
 		if why == "" || attempt == applyAttempts {
 			return err

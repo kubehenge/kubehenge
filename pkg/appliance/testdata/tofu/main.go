@@ -38,6 +38,9 @@ func raceFailures(run string) {
 			summary, address, detail = "Error upgrading chart", chart, "Upgrade failed: "+refused
 		case 'j':
 			summary, address, detail = "Error upgrading chart", chart, "Upgrade failed: "+unreached+"no route to host && "+refused
+		case 'o', 'm':
+			code := map[rune]string{'o': "503: unavailable: service unavailable", 'm': "404: not found"}[c]
+			summary, address, detail = "Error locating chart", `module.management.helm_release.proxmox_csi`, `Unable to locate chart oci://ghcr.io/example/charts/csi@sha256:bbd9: failed to perform \"FetchReference\" on source: GET \"https://ghcr.io/token\": response status code `+code
 		case 'k':
 			summary, address, detail = "Error upgrading chart", chart, `Kubernetes cluster unreachable: Get \"https://172.20.99.10:6443/version\": dial tcp 172.20.99.10:6443: connect: connection refused`
 		}

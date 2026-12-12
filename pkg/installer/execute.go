@@ -70,6 +70,9 @@ func executeOn(ctx context.Context, env *Env, cfg *Config, streams ioStreams, in
 			return err
 		}
 		_, _ = fmt.Fprintf(stdout, "Upgrading the appliance in container %s\n", s.Cfg.CTID)
+		if s.Cfg.PVEEntry == optYes {
+			_, _ = fmt.Fprintln(stdout, "--pve-entry is ignored: an upgrade does not add the Proxmox VE entry. Add it with the entry's own installer, as the install guide describes")
+		}
 		return maintain(ctx, s, r, stdout)
 	}
 	if cfg.Mode() != ModeInstall {

@@ -70,7 +70,7 @@ func (a *Appliance) setLocalGeneration(g int) error {
 		err = os.MkdirAll(a.workdir(), privateDir)
 	}
 	if err == nil {
-		err = writeFileAtomic(a.leasePath(), raw)
+		err = WriteFileAtomic(a.leasePath(), raw)
 	}
 	if err != nil {
 		return fmt.Errorf("recording the apply on the appliance: %w", err)

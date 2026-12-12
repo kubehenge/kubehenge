@@ -55,7 +55,11 @@ func saveAnswers(path string, c *Config) error {
 	if err = os.MkdirAll(filepath.Dir(path), permDir); err != nil {
 		return fmt.Errorf("mkdir all: %w", err)
 	}
-	if err = os.WriteFile(path, data, permFile); err != nil {
+	// Written beside and renamed, so that a kill never leaves a truncated file that loadAnswers drops.
+	if err = os.WriteFile(path+".new", data, permFile); err != nil {
+		return fmt.Errorf("write answers: %w", err)
+	}
+	if err = os.Rename(path+".new", path); err != nil {
 		return fmt.Errorf("write answers: %w", err)
 	}
 	return nil

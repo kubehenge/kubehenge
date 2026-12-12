@@ -86,7 +86,7 @@ func (s Spool) Request(r UpdateRequest) error {
 	if err != nil {
 		return fmt.Errorf("encoding the upgrade request: %w", err)
 	}
-	return writeFileAtomic(filepath.Join(s.requests(), "upgrade.json"), raw)
+	return WriteFileAtomic(filepath.Join(s.requests(), "upgrade.json"), raw)
 }
 
 // Status reads the updater's last result, or nil.
@@ -142,18 +142,28 @@ type Updater struct {
 // Run takes one request from the spool, if any, and carries it out.
 func (u *Updater) Run(ctx context.Context) error {
 	req, ok, err := u.take()
-	if err != nil || !ok {
-		return err
+	if err != nil {
+		return u.refuse(err)
+	}
+	if !ok {
+		return nil
 	}
 	// Setting the software aside again would delete the only copy of the old release.
 	if err = u.recoverRestarting(ctx); err != nil {
-		return fmt.Errorf("undoing an earlier upgrade cut off in the middle: %w", err)
+		return u.refuse(fmt.Errorf("undoing an earlier upgrade cut off in the middle: %w", err))
 	}
 	if exists(filepath.Join(u.aside(), pendingFile)) {
-		return errors.New("an earlier upgrade cut off in the middle is still to be undone, once the management cluster run under way ends. Ask again then")
+		return u.refuse(errors.New("an earlier upgrade cut off in the middle is still to be undone, once the management cluster run under way ends. Ask again then"))
 	}
-	if exists(filepath.Join(u.aside(), "shell-pending")) {
-		return errors.New("an upgrade by install.sh was cut off in the middle. Run install.sh --upgrade again, which undoes it first")
+	if exists(filepath.Join(u.aside(), shellPendingFile)) {
+		return u.refuse(errShellCutOff)
+	}
+	// A request queued during an upgrade is taken after it. Finding nothing newer, it leaves the
+	// record of the upgrade that happened.
+	prev := u.Spool.Status()
+	done := prev != nil && prev.State == StateSucceeded && prev.To == u.Current
+	if done && u.notNewer(req.Version) {
+		return nil
 	}
 	st := UpdateStatus{State: StateUpdating, From: u.Current, Time: time.Now()}
 	u.status = &st
@@ -165,6 +175,10 @@ func (u *Updater) Run(ctx context.Context) error {
 	case err != nil:
 		st.State, st.Error, st.RolledBack = StateFailed, err.Error(), errors.Is(err, ErrRolledBack)
 	case to == "":
+		if done {
+			u.write(prev)
+			return nil
+		}
 		st.State = StateCurrent
 	default:
 		st.State = StateSucceeded
@@ -191,6 +205,31 @@ func (u *Updater) Recover(ctx context.Context) error {
 		return err
 	}
 	return fmt.Errorf("the upgrade to %s was cut off in the middle and is %w, so the interface starts again on %s", p.To, ErrRecovered, p.From)
+}
+
+// RecoverAfterStop is what the updater's own unit runs once it ends, as it does however it ends.
+// An upgrade that died without recording its end, by a kill or an out-of-memory stop, is undone or
+// recorded as failed, and the interface restarted on the software put back. A run that ended
+// itself left nothing to do. It does nothing while another upgrade holds the job lock.
+func (u *Updater) RecoverAfterStop(ctx context.Context) error {
+	return u.recoverRestarting(ctx)
+}
+
+// refuse records an upgrade that did not begin as failed, so that the interface shows why, and
+// returns err.
+func (u *Updater) refuse(err error) error {
+	u.write(&UpdateStatus{State: StateFailed, From: u.Current, Time: time.Now(), Error: err.Error()})
+	return err
+}
+
+// notNewer tells whether version names the installed release or an older one.
+func (u *Updater) notNewer(version string) bool {
+	want, err := release.ParseVersion(version)
+	if err != nil {
+		return false
+	}
+	cur, err := release.ParseVersion(u.Current)
+	return err == nil && !cur.Less(want)
 }
 
 // take reads and removes the request. A symbolic link or anything but a small regular file is
@@ -283,17 +322,16 @@ func (u *Updater) update(ctx context.Context, req UpdateRequest) (string, error)
 	if r == nil {
 		return "", nil
 	}
+	// Downloads go to disk, not memory: the appliance is small, the archive and OpenTofu large, and
+	// /tmp may be memory too. One cut off by a power loss is cleared before the space is measured.
+	downloads := filepath.Join(u.Root, "usr", "local", "share", ".kubehenge-download")
+	if err = os.RemoveAll(downloads); err != nil {
+		return "", fmt.Errorf("preparing the download directory: %w", err)
+	}
 	if err = u.checkSpace(); err != nil {
 		return "", err
 	}
-	// Downloads go to disk, not memory: the appliance is small, the archive and OpenTofu large, and
-	// /tmp may be memory too.
-	downloads := filepath.Join(u.Root, "usr", "local", "share", ".kubehenge-download")
-	err = os.RemoveAll(downloads)
-	if err == nil {
-		err = os.MkdirAll(downloads, privateDir)
-	}
-	if err != nil {
+	if err = os.MkdirAll(downloads, privateDir); err != nil {
 		return "", fmt.Errorf("preparing the download directory: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(downloads) }()
@@ -348,18 +386,25 @@ func (u *Updater) checkSpace() error {
 	}
 	free := u.FreeSpace
 	if free == nil {
-		free = func(p string) (uint64, error) {
-			_, f, err := backupstore.DiskUse(p)
-			return f, err //nolint:wrapcheck // DiskUse names the path
-		}
+		free = diskFree
 	}
-	have, err := free(filepath.Dir(u.share()))
+	return checkRoom(free, filepath.Dir(u.share()), upgradeCopies*installed+spareSpace, "the upgrade")
+}
+
+func diskFree(p string) (uint64, error) {
+	_, f, err := backupstore.DiskUse(p)
+	return f, err //nolint:wrapcheck // DiskUse names the path
+}
+
+// checkRoom refuses what needs more bytes than are free where dir is. Where the free space is not
+// known, a full disk still stops the work, only later.
+func checkRoom(free func(string) (uint64, error), dir string, need uint64, what string) error {
+	have, err := free(dir)
 	if err != nil {
-		// Where the free space is not known, a full disk still stops the upgrade, only later.
 		return nil //nolint:nilerr // the check is a forewarning, not the only guard
 	}
-	if need := upgradeCopies*installed + spareSpace; have < need {
-		return fmt.Errorf("the appliance has %d MiB free and the upgrade needs %d MiB. Free space in it, or grow its disk with: pct resize <ctid> rootfs +4G", have/mebibyte, need/mebibyte)
+	if have < need {
+		return fmt.Errorf("the appliance has %d MiB free and %s needs %d MiB. Free space in it, or grow its disk with: pct resize <ctid> rootfs +4G", have/mebibyte, what, need/mebibyte)
 	}
 	return nil
 }
@@ -377,7 +422,12 @@ func (u *Updater) replace(ctx context.Context, version, archive, tofu string) er
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(sw.aside) }()
+	// A restore that failed keeps the old software, which the next run or start undoes from pending.json.
+	defer func() {
+		if !sw.unrestored {
+			_ = os.RemoveAll(sw.aside)
+		}
+	}()
 	u.at(StepInstall)
 	err = u.install(archive, sw.aside)
 	if err == nil && tofu != "" {
@@ -409,6 +459,8 @@ type swap struct {
 	aside string
 	// tofu tells that the upgrade replaces OpenTofu, and restarted that it restarted the interface.
 	tofu, restarted bool
+	// unrestored tells that putting the old software back failed, so the copy in aside is the only one.
+	unrestored bool
 }
 
 func (u *Updater) aside() string {
@@ -419,6 +471,12 @@ func (u *Updater) aside() string {
 // while no upgrade holds the job lock, it is an upgrade cut off in the middle, by a reboot or a
 // kill, and the old software is all there to put back.
 const pendingFile = "pending.json"
+
+// shellPendingFile is what install.sh's upgrade script leaves while it swaps. The script undoes it
+// itself, so the updater only reports it.
+const shellPendingFile = "shell-pending"
+
+var errShellCutOff = errors.New("an upgrade by install.sh was cut off in the middle. Run install.sh --upgrade again, which undoes it first")
 
 // pendingSwap is what pendingFile records.
 type pendingSwap struct {
@@ -450,7 +508,7 @@ func (u *Updater) setAside(version, tofu string) (*swap, error) {
 	}
 	raw, err := json.Marshal(pendingSwap{From: u.Current, To: version, Tofu: sw.tofu})
 	if err == nil {
-		err = writeFileAtomic(filepath.Join(sw.aside, pendingFile), raw)
+		err = WriteFileAtomic(filepath.Join(sw.aside, pendingFile), raw)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("setting the installed software aside: %w", err)
@@ -487,6 +545,12 @@ func (u *Updater) undoCutOff() (pendingSwap, bool, error) {
 	defer unlock()
 	raw, err := os.ReadFile(filepath.Join(u.aside(), pendingFile))
 	if errors.Is(err, fs.ErrNotExist) {
+		if exists(filepath.Join(u.aside(), shellPendingFile)) {
+			if st := u.Spool.Status(); st == nil || st.State != StateFailed || st.Error != errShellCutOff.Error() {
+				u.write(&UpdateStatus{State: StateFailed, From: u.Current, Time: time.Now(), Error: errShellCutOff.Error()})
+			}
+			return pendingSwap{}, false, nil
+		}
 		if st := u.Spool.Status(); st != nil && st.State == StateUpdating {
 			st.State, st.Time = StateFailed, time.Now()
 			st.Error = "the appliance stopped during the upgrade, before it replaced the software"
@@ -524,8 +588,12 @@ func exists(p string) bool {
 // restarts the interface on it when the upgrade had restarted it. The job lock stays held
 // throughout, so the interface starts no run on either release meanwhile.
 func (sw *swap) rollBack(ctx context.Context, cause error) error {
+	// A stop of the updater must not leave the interface running the release whose files went back.
+	// The unit's stop timeout bounds this.
+	ctx = context.WithoutCancel(ctx)
 	u := sw.u
 	err := sw.restore()
+	sw.unrestored = err != nil
 	if err == nil && sw.restarted {
 		err = u.Restart(ctx)
 		if err == nil && u.Healthy != nil {

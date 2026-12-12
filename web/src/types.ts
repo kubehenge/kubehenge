@@ -1562,8 +1562,12 @@ export interface ManagementAutomatic {
   user: string;
   /** The runs cannot open what was kept, as after a restore, until switched on again. */
   keyLost?: boolean;
+  /** Proxmox VE no longer takes the kept token. Switching on again makes a new one. */
+  refused?: boolean;
   /** Why the last apply could not switch them on. */
   failed?: string;
+  /** Why a due run has not started. */
+  waiting?: string;
   /** The storage the runs may write VM templates on, beyond the management cluster's own VMs. */
   imageStorage?: string;
 }

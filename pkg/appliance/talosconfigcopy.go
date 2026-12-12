@@ -66,7 +66,7 @@ func (a *Appliance) sealTalosconfig(talosconfig []byte, key string) error {
 	if err != nil {
 		return fmt.Errorf("sealing the talosconfig: %w", err)
 	}
-	return writeFileAtomic(a.talosconfigCopyPath(), sealed.Bytes())
+	return WriteFileAtomic(a.talosconfigCopyPath(), sealed.Bytes())
 }
 
 // keptTalosconfig opens the kept copy with the state's key. found is false where none is kept.

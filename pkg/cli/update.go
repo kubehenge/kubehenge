@@ -59,7 +59,7 @@ func newUpdateCommand() *cobra.Command {
 		Current: release.Version, Keys: release.PublicKeys(),
 	}
 	var spool string
-	var recovering bool
+	var recovering, afterStop bool
 	cmd := &cobra.Command{
 		Use:   "update",
 		Short: "Carry out an upgrade the appliance's interface asked for",
@@ -69,10 +69,21 @@ Run as root by kubehenge-update.service when a request appears in the spool. It 
 release named in the index signed by Kubehenge's release key, and only one newer than itself.
 
 With --recover it undoes an upgrade a reboot or a kill cut off in the middle, and takes no
-request. kubehenge.service runs it so before the interface starts.`,
+request. kubehenge.service runs it so before the interface starts.
+
+With --after-stop it does the same once the updater's own run has ended, and restarts the interface
+on the release it puts back. kubehenge-update.service runs it so after every end of the run,
+including a kill. After a run that ended itself it changes nothing.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			u.Spool = appliance.Spool(spool)
+			if afterStop {
+				// The unit's stop never fails for it: the run's own result is what counts.
+				if err := u.RecoverAfterStop(cmd.Context()); err != nil {
+					_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "kubehenge update --after-stop:", err)
+				}
+				return nil
+			}
 			if recovering {
 				err := u.Recover(cmd.Context())
 				if errors.Is(err, appliance.ErrRecovered) {
@@ -90,6 +101,8 @@ request. kubehenge.service runs it so before the interface starts.`,
 		},
 	}
 	cmd.Flags().BoolVar(&recovering, "recover", false, "undo an upgrade cut off in the middle, and take no request")
+	cmd.Flags().BoolVar(&afterStop, "after-stop", false, "undo an upgrade the updater's run left cut off, restart the interface on it, and take no request")
+	cmd.MarkFlagsMutuallyExclusive("recover", "after-stop")
 	cmd.Flags().StringVar(&spool, "spool", "/var/lib/kubehenge-update", "the updater's spool directory")
 	cmd.Flags().StringVar(&u.ApplianceDir, "appliance-dir", "/var/lib/kubehenge", "the interface's state directory. No upgrade starts while a management cluster run holds its lock")
 	cmd.Flags().StringVar(&u.Index, "index", releaseIndexDefault(), "URL of the signed release index (env KUBEHENGE_RELEASE_INDEX)")

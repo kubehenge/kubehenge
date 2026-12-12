@@ -357,7 +357,8 @@ func (r *Runner) updateEntry(ctx context.Context, address string, out io.Writer)
 // stageSoftware pushes the binaries, the module and the service units into the container beside
 // their places. The upgrade script, or the swap on install, renames them over the old ones.
 func (r *Runner) stageSoftware(ctx context.Context, tofu tofuPlan) error {
-	if _, err := r.inCT(ctx, "sh", "-c", "mkdir -p /etc/kubehenge /usr/local/share/kubehenge /usr/local/share/ca-certificates"); err != nil {
+	// What a cut-off upgrade staged is gone first: the script applies every .new file it finds.
+	if _, err := r.inCT(ctx, "sh", "-c", "rm -f /usr/local/bin/tofu.new /etc/kubehenge/proxmox-ca.pem.new /usr/local/share/ca-certificates/proxmox-ca.crt.new && mkdir -p /etc/kubehenge /usr/local/share/kubehenge /usr/local/share/ca-certificates"); err != nil {
 		return err
 	}
 	share := filepath.Join(r.Dir, "share", "kubehenge")
@@ -474,9 +475,22 @@ func (r *Runner) beginUpgrade(ctx context.Context, out io.Writer) (string, error
 	if err := r.startIfStopped(ctx); err != nil {
 		return "", err
 	}
-	installedOut, _ := r.inCT(ctx, "cat", "/usr/local/share/kubehenge/VERSION")
+	// "none" only when the file is missing and no rollback marker is set, so a failed exec never
+	// reads as a cut-off install. With a marker the upgrade script undoes the cut-off upgrade.
+	installedOut, err := r.inCT(ctx, "sh", "-c", "a=/usr/local/share/.kubehenge-rollback; if [ -f /usr/local/share/kubehenge/VERSION ]; then cat /usr/local/share/kubehenge/VERSION; elif [ -e $a/shell-pending ] || [ -e $a/pending.json ]; then echo rollback; else echo none; fi")
+	if err != nil {
+		return "", err
+	}
 	installed := strings.TrimSpace(installedOut)
-	if installed != "" && versionLess(r.version, installed) {
+	if installed == "rollback" {
+		installed = ""
+	}
+	if installed == "none" {
+		// An install that was cut off after the container was made, which this run would only fail on.
+		return "", userErr(fmt.Sprintf("container %s holds no Kubehenge software, so an install of it was cut off", c.CTID),
+			"If it holds nothing you need, remove it with: pct unlock "+c.CTID+"; pct destroy "+c.CTID+" --purge. Then run install.sh again")
+	}
+	if versionLess(r.version, installed) {
 		return "", userErr(fmt.Sprintf("container %s runs Kubehenge %s, newer than %s", c.CTID, installed, r.version), "")
 	}
 	return installed, r.needUpgradeSpace(ctx)
@@ -506,7 +520,10 @@ func (r *Runner) upgradeFailure(ctx context.Context, err error, reason, installe
 	case exitStuck:
 		return userErr(fmt.Sprintf("release %s did not start: %s. Rolling back to %s failed too", r.version, reason, before), "See: pct exec "+c.CTID+" -- journalctl -u kubehenge")
 	default:
-		return userErr("upgrading container "+c.CTID+" failed: "+reason, "")
+		if reason == "" {
+			reason = err.Error()
+		}
+		return userErr("upgrading container "+c.CTID+" failed: "+reason, "See "+r.LogPath)
 	}
 }
 
