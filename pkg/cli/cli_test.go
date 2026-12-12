@@ -396,7 +396,7 @@ func TestGroupsRefuseUnknownCommands(t *testing.T) {
 		want string
 	}{
 		{[]string{"cluster", "lsit"}, `unknown command "lsit" for "kubehenge cluster": did you mean list or wait?`}, // spellchecker:disable-line
-		{[]string{"cluster", "everything"}, `unknown command "everything" for "kubehenge cluster": its commands are accept-upgrade, addon, apply-addon-changes, backup, backup-schedule, backups, create, delete, etcd, etcd-snapshots, export, get, kubeconfig, list, machine, namespace-labels, pause, pool, removed-etcd-snapshots, restore, resume, scale, timeouts, update, upgrade and wait`},
+		{[]string{"cluster", "everything"}, `unknown command "everything" for "kubehenge cluster": its commands are accept-upgrade, addon, apply-addon-changes, backup, backup-schedule, backups, create, credential, delete, etcd, etcd-snapshots, export, get, gitops, kubeconfig, list, machine, namespace-labels, pause, pool, removed-etcd-snapshots, restore, resume, scale, timeouts, update, upgrade and wait`},
 		{[]string{"appliance", "etcd-backups", "snapshot"}, `unknown command "snapshot" for "kubehenge appliance etcd-backups": did you mean snapshots?`},
 		{[]string{"completion", "fissh"}, `unknown command "fissh" for "kubehenge completion": did you mean fish?`},
 		{[]string{"completion", "sh"}, `unknown command "sh" for "kubehenge completion": did you mean bash, fish or zsh?`},
