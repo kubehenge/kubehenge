@@ -61,7 +61,11 @@ func TestCopiesLogsAMalformedRecord(t *testing.T) {
 	bad := &corev1.ConfigMap{Data: map[string]string{keyHolder: "x"}}
 	bad.Namespace, bad.Name, bad.Labels = Namespace, "copy-broken", map[string]string{CopyLabel: ""}
 	var logged strings.Builder
-	log := funcr.New(func(prefix, args string) { logged.WriteString(prefix + args + "\n") }, funcr.Options{})
+	log := funcr.New(func(prefix, args string) {
+		logged.WriteString(prefix)
+		logged.WriteString(args)
+		logged.WriteString("\n")
+	}, funcr.Options{})
 	ctx := logr.NewContext(context.Background(), log)
 	if _, err := Copies(ctx, fake.NewClientBuilder().WithObjects(bad).Build()); err != nil {
 		t.Fatal(err)
