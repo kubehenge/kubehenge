@@ -245,6 +245,8 @@ type Server struct {
 	// auditWake wakes the audit follower between its ticks. auditFollower is the one it runs.
 	auditWake     chan struct{}
 	auditFollower atomic.Pointer[auditFollower]
+	// upgradeWait is what the automatic management-cluster upgrade last waited for.
+	upgradeWait atomic.Pointer[upgradeWait]
 	// clock is the health page's time. Unset, the system's.
 	clock func() time.Time
 	// demo is set by SetUpDemo: the answers say so and changes are refused.

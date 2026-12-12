@@ -152,3 +152,19 @@ func TestTalosUpgraderWaitsWhileARestoreRunsOrTheClusterIsPaused(t *testing.T) {
 		}
 	}
 }
+
+func TestBusyRefusalNamesWhatClearsIt(t *testing.T) {
+	t.Parallel()
+	for why, want := range map[string]string{
+		RestoreRunning:      EtcdRestoreAnnotation,
+		TalosUpgradeRunning: "unpause",
+		UpgradeUnderway:     "unpause",
+	} {
+		if got := BusyRefusal(why); !strings.Contains(got, want) {
+			t.Errorf("BusyRefusal(%q) = %q, want it to name %q", why, got, want)
+		}
+	}
+	if got := BusyRefusal(TalosUpgradeRunning); !strings.Contains(got, TalosUpgradingAnnotation) {
+		t.Errorf("BusyRefusal = %q, want it to name %s", got, TalosUpgradingAnnotation)
+	}
+}

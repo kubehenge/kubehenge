@@ -78,6 +78,9 @@ const notifyRepeatEvery = 7 * 24 * time.Hour
 // notifyEtcdBackupsKey is the problem that the management cluster's etcd is not backed up.
 const notifyEtcdBackupsKey = "management/etcd-backups"
 
+// notifyUpgradeWaitKey is the problem that the automatic management-cluster upgrade waits for busy clusters.
+const notifyUpgradeWaitKey = "management/upgrade-waiting"
+
 // notifyCertificateKey is the problem that the interface gave up getting its certificate from ACME.
 const notifyCertificateKey = "management/certificate"
 
@@ -171,6 +174,7 @@ func (s *Server) notifyOnce(ctx context.Context) {
 	s.findManagement(ctx, kube, namespaces, &found)
 	s.findBackupGaps(&found)
 	s.findCertificate(&found)
+	s.findUpgradeWait(&found)
 	if kube != nil && namespaces != nil {
 		s.findClusters(ctx, kube, namespaces, &found)
 	}

@@ -299,7 +299,11 @@ func (s *Server) whileAnswering(next func(http.ResponseWriter, *http.Request, us
 // starting, the one reason the blocked map shows, and returns true when it did.
 func (s *Server) refuseWhileChanging(w http.ResponseWriter, c *clusterv1.Cluster) bool {
 	b, ok := changing(c, s.now())
-	if ok {
+	switch {
+	case !ok:
+	case provisioner.Busy(c) != "":
+		writeError(w, http.StatusConflict, provisioner.BusyRefusal(b.Why))
+	default:
 		writeError(w, http.StatusConflict, b.Why+". Try again once it has settled")
 	}
 	return ok

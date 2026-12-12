@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
+	"github.com/kubehenge/kubehenge/pkg/notify"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 	"github.com/kubehenge/kubehenge/pkg/release"
@@ -439,6 +440,7 @@ func (s *Server) applyDueManagement() {
 	// Nothing is kept: the next minute's check reads the clusters afresh.
 	if busy := s.busyClusters(context.Background()); len(busy) > 0 {
 		s.Log.Info("automatic management-cluster upgrade waits for busy clusters", "clusters", strings.Join(busy, ", "))
+		s.upgradeWait.Store(&upgradeWait{clusters: busy, at: s.now()})
 		return
 	}
 	if first {
@@ -470,4 +472,25 @@ func (s *Server) applyDueManagement() {
 		s.Log.Info("automatic management-cluster upgrade started", "from", mu.Applied, "to", mu.Carried)
 	}
 	up.managementStarted()
+}
+
+// upgradeWait is the busy clusters the automatic management-cluster upgrade last waited for, and when.
+type upgradeWait struct {
+	clusters []string
+	at       time.Time
+}
+
+// findUpgradeWait adds the problem that the automatic management-cluster upgrade waits for busy
+// clusters. The upgrade looks once a minute within its hour, so a wait older than that is over.
+func (s *Server) findUpgradeWait(found *notifyFound) {
+	w := s.upgradeWait.Load()
+	if w == nil || s.now().Sub(w.at) > 2*time.Minute {
+		return
+	}
+	found.problems = append(found.problems, notify.Notice{
+		Key: notifyUpgradeWaitKey, Severity: notify.Warning, Title: "Management cluster upgrade is waiting",
+		Text: "Busy: " + strings.Join(w.clusters, ", ") + ". Each is upgrading or restoring, or is paused or holds a stale annotation. " +
+			"Unpause it, or remove " + provisioner.TalosUpgradingAnnotation + " or " + provisioner.EtcdRestoreAnnotation + " if none runs.",
+		Link: s.notifyLink("/administration/management"),
+	})
 }

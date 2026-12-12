@@ -45,9 +45,19 @@ func Busy(c *clusterv1.Cluster) string {
 	return ""
 }
 
-// BusyRefusal is the sentence a refusal for the reason why ends in, in the interface's words.
+// BusyRefusal is the sentence a refusal for the reason why ends in, in the interface's words. It
+// names what clears the busy state when it is stale.
 func BusyRefusal(why string) string {
-	return strings.TrimSuffix(why, ".") + ". Try again once it has settled"
+	clears := ""
+	switch why {
+	case RestoreRunning:
+		clears = "If none runs, remove the annotation " + EtcdRestoreAnnotation + " from the cluster"
+	case TalosUpgradeRunning:
+		clears = "If the cluster is paused, unpause it. If none runs, remove the annotation " + TalosUpgradingAnnotation + " from the cluster"
+	case UpgradeUnderway:
+		clears = "If the cluster is paused, unpause it"
+	}
+	return strings.TrimSuffix(why, ".") + ". Try again once it ends. " + clears
 }
 
 // validateRestoring holds a cluster whose etcd is being restored to what the restore left it: its

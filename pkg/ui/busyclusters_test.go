@@ -40,6 +40,12 @@ func TestAutomaticManagementUpgradeWaitsForBusyClusters(t *testing.T) {
 		t.Fatalf("ran while a cluster was busy: %+v", j)
 	}
 
+	var found notifyFound
+	h.server.findUpgradeWait(&found)
+	if len(found.problems) != 1 || !strings.Contains(found.problems[0].Text, "web") || !strings.Contains(found.problems[0].Text, provisioner.TalosUpgradingAnnotation) {
+		t.Fatalf("the wait was not noticed: %+v", found.problems)
+	}
+
 	c := noted(provisioner.TalosUpgradingAnnotation)
 	c.Name = "web"
 	if err := h.kube.Delete(t.Context(), c); err != nil {
