@@ -248,8 +248,9 @@ func (s *Server) modifyHeadlampResponse(resp *http.Response) error {
 	}
 }
 
-// dropSignInOn401 forgets the session's kept sign-in to the cluster a request went to, so that the
-// next request makes a new one. The request itself still ends with its answer.
+// dropSignInOn401 forgets the token of the session's kept sign-in to the cluster a request went to,
+// when the request carried that token. The sign-in's retry bound stays, so a cluster that keeps
+// answering 401 is asked for a token once per headlampPrivilegeTTL. The request ends with its answer.
 func (s *Server) dropSignInOn401(r *http.Request) {
 	u, ok := r.Context().Value(headlampUserKey{}).(user)
 	rest, isCluster := strings.CutPrefix(r.URL.Path, "/clusters/")
@@ -260,8 +261,20 @@ func (s *Server) dropSignInOn401(r *http.Request) {
 	prefix := signedOutKey(u, cluster) + "\x00"
 	h := s.Headlamp
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.forgetSignIns(func(k string, _ *headlampSignIn) bool { return strings.HasPrefix(k, prefix) })
+	var kept []*headlampSignIn
+	for k, in := range h.signIns {
+		if strings.HasPrefix(k, prefix) {
+			kept = append(kept, in)
+		}
+	}
+	h.mu.Unlock()
+	for _, in := range kept {
+		in.mu.Lock()
+		if in.token != "" && r.Header.Get("Authorization") == "Bearer "+in.token {
+			in.token, in.expires = "", time.Time{}
+		}
+		in.mu.Unlock()
+	}
 }
 
 // headlampCallbackBound tells whether the return from the identity provider comes to the browser

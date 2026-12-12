@@ -69,6 +69,10 @@ func TestValidatorHoldsGitOpsToWhoMayReadTheKubeconfig(t *testing.T) {
 	if len(asked) != 0 {
 		t.Errorf("asked %+v for a change that needs no check", asked)
 	}
+	const flux = `{"enabled":true,"engine":"flux","repository":{"url":"https://git.example.org/a.git"}}`
+	if errs := v.validateGitOpsRight(as("alice"), gitops(on), gitops(flux)); len(errs) == 0 {
+		t.Error("a user without the right changed the engine")
+	}
 	if errs := v.validateGitOpsRight(as("alice"), gitops(on), gitops(moved)); len(errs) == 0 {
 		t.Error("a user without the right moved the repository")
 	}

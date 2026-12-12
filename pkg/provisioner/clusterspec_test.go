@@ -229,3 +229,43 @@ func TestClusterSpecWithoutSecretsSaysOnlyNone(t *testing.T) {
 		t.Errorf("read back as %q, %d", state, n)
 	}
 }
+
+func TestSpecSecretsNotesAChangedGitOpsCredentialOnItsCluster(t *testing.T) {
+	t.Parallel()
+	c := cluster()
+	scheme := runtime.NewScheme()
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := clusterv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	s := &corev1.Secret{Namespace: c.Namespace, Name: CredentialName(c.Name, gitOpsPurpose)}
+	s.Labels = map[string]string{CredentialLabel: gitOpsPurpose, CredentialClusterLabel: c.Name}
+	kube := fake.NewClientBuilder().WithScheme(scheme).WithObjects(c, s).Build()
+	record := &SpecSecrets{Client: kube, Reader: kube}
+	if err := record.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	noted := func() string {
+		got := &clusterv1.Cluster{}
+		if err := kube.Get(t.Context(), client.ObjectKeyFromObject(c), got); err != nil {
+			t.Fatal(err)
+		}
+		return got.Annotations[gitOpsCredentialAnnotation]
+	}
+	first := noted()
+	if first == "" {
+		t.Fatal("the credential was not noted on its cluster")
+	}
+	s.Data = map[string][]byte{"token": []byte("rotated")}
+	if err := kube.Update(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	if err := record.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if noted() == first {
+		t.Error("a rotated credential left its cluster's note as it was")
+	}
+}

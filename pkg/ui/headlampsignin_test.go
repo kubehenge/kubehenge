@@ -390,8 +390,13 @@ func TestHeadlampSignInIsDroppedOnA401AndWhenTheClusterGoes(t *testing.T) {
 		t.Fatalf("denied: %d", code)
 	}
 	get("/clusters/default.one/api/v1/namespaces")
+	if asked, _ := minter.made(); len(asked) != 1 {
+		t.Fatalf("tokens made: %v, want none before the retry delay is over", asked)
+	}
+	h.clock = h.clock.Add(headlampPrivilegeTTL + time.Second)
+	get("/clusters/default.one/api/v1/namespaces")
 	if asked, _ := minter.made(); len(asked) != 2 {
-		t.Fatalf("tokens made: %v, want a new one after the 401", asked)
+		t.Fatalf("tokens made: %v, want a new one after the delay", asked)
 	}
 
 	hl := h.server.Headlamp
@@ -403,5 +408,26 @@ func TestHeadlampSignInIsDroppedOnA401AndWhenTheClusterGoes(t *testing.T) {
 	defer hl.mu.Unlock()
 	if len(hl.signIns) != 0 {
 		t.Errorf("kept sign-ins %v for a cluster Headlamp no longer lists", hl.signIns)
+	}
+}
+
+func TestHeadlampSignInStaysOnA401OfAnotherToken(t *testing.T) {
+	t.Parallel()
+	h, minter, _ := signInHarness(t)
+	dev := h.browser()
+	dev.signIn("dev@pve")
+	dev.headlamp("GET", "/clusters/default.one/api/v1/namespaces")
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://kubehenge.example:8444/clusters/default.one/denied", http.NoBody)
+	req.RemoteAddr = "192.0.2.10:50000"
+	req.Header.Set("Authorization", "Bearer old")
+	req.Header.Set("Cookie", sessionCookie+"="+dev.cookie)
+	rec := httptest.NewRecorder()
+	h.server.HeadlampHandler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("denied: %d", rec.Code)
+	}
+	dev.headlamp("GET", "/clusters/default.one/api/v1/namespaces")
+	if asked, _ := minter.made(); len(asked) != 1 {
+		t.Errorf("tokens made: %v, want the kept one", asked)
 	}
 }

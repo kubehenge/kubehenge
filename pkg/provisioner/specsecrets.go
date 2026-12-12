@@ -23,6 +23,11 @@ const specSecretsKey = "names"
 // Secret by name but never list them, so it reads the names here, where the controller wrote them.
 func SpecSecretsConfigMap(cluster string) string { return cluster + "-spec-secrets" }
 
+// gitOpsCredentialAnnotation holds the resourceVersion of a cluster's GitOps credential Secret as
+// SpecSecrets last saw it. Its change wakes the cluster's reconcile, which the manager's cache of
+// Secrets cannot, as it holds none.
+const gitOpsCredentialAnnotation = "kubehenge.dev/gitops-credential" //nolint:gosec // an annotation's name, not a credential
+
 // SpecSecretNames are the names of the Secrets labelled for the cluster, as the controller last
 // recorded them. A cluster without a record has none.
 func SpecSecretNames(ctx context.Context, kube client.Reader, c *clusterv1.Cluster) ([]string, error) {
@@ -78,17 +83,44 @@ func (s *SpecSecrets) RunOnce(ctx context.Context) error {
 		key := client.ObjectKey{Namespace: secrets.Items[i].Namespace, Name: secrets.Items[i].Labels[ClusterSpecClusterLabel]}
 		names[key] = append(names[key], secrets.Items[i].Name)
 	}
+	credentials := &corev1.SecretList{}
+	if err := s.Client.List(ctx, credentials, client.MatchingLabels{CredentialLabel: gitOpsPurpose}, client.HasLabels{CredentialClusterLabel}); err != nil {
+		return fmt.Errorf("listing the GitOps credentials: %w", err)
+	}
+	versions := map[client.ObjectKey]string{}
+	for i := range credentials.Items {
+		key := client.ObjectKey{Namespace: credentials.Items[i].Namespace, Name: credentials.Items[i].Labels[CredentialClusterLabel]}
+		versions[key] = credentials.Items[i].ResourceVersion
+	}
 	clusters := &clusterv1.ClusterList{}
 	if err := s.Client.List(ctx, clusters); err != nil {
 		return fmt.Errorf("listing the clusters: %w", err)
 	}
 	for i := range clusters.Items {
 		c := &clusters.Items[i]
+		if err := s.noteGitOpsCredential(ctx, c, versions[client.ObjectKeyFromObject(c)]); err != nil {
+			return err
+		}
 		want := names[client.ObjectKeyFromObject(c)]
 		slices.Sort(want)
 		if err := s.record(ctx, c, strings.Join(want, "\n")); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func (s *SpecSecrets) noteGitOpsCredential(ctx context.Context, c *clusterv1.Cluster, version string) error {
+	if version == "" || c.Annotations[gitOpsCredentialAnnotation] == version {
+		return nil
+	}
+	patch := client.MergeFrom(c.DeepCopy())
+	if c.Annotations == nil {
+		c.Annotations = map[string]string{}
+	}
+	c.Annotations[gitOpsCredentialAnnotation] = version
+	if err := s.Client.Patch(ctx, c, patch); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("noting the GitOps credential of cluster %s: %w", c.Name, err)
 	}
 	return nil
 }

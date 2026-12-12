@@ -350,17 +350,6 @@ func (r *Reconciler) clientSecret(ctx context.Context, cluster *clusterv1.Cluste
 	return nil, "", nil
 }
 
-// gitOpsCredentialOf maps a cluster's GitOps credential Secret to the cluster, so that a rotated
-// credential reaches the workload cluster at once.
-func gitOpsCredentialOf(_ context.Context, obj client.Object) []ctrl.Request {
-	cluster := obj.GetLabels()[CredentialClusterLabel]
-	if cluster == "" || obj.GetLabels()[CredentialLabel] != gitOpsPurpose {
-		return nil
-	}
-	key := client.ObjectKey{Namespace: obj.GetNamespace(), Name: cluster}
-	return []ctrl.Request{{NamespacedName: key}}
-}
-
 // gitOpsWaits reports on the cluster what its GitOps waits for.
 func (r *Reconciler) gitOpsWaits(ctx context.Context, cluster *clusterv1.Cluster, missing string) {
 	ctrl.LoggerFrom(ctx).Info("GitOps waits for " + missing)

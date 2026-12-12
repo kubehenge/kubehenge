@@ -3,6 +3,7 @@ package provisioner
 import (
 	"context"
 	"fmt"
+	"reflect"
 
 	authenticationv1 "k8s.io/api/authentication/v1"
 	authorizationv1 "k8s.io/api/authorization/v1"
@@ -14,7 +15,7 @@ import (
 // uiServiceAccount is the name of the web interface's service account in the class namespace.
 const uiServiceAccount = "kubehenge-interface"
 
-// validateGitOpsRight holds switching GitOps on, or changing what it reads or how, to those who may
+// validateGitOpsRight holds switching GitOps on, or changing any of it, to those who may
 // read the cluster's kubeconfig Secret, as the interface does: the repository's content runs in the
 // cluster with the engine's rights. The interface and the controller have checked or made the change
 // themselves.
@@ -25,7 +26,7 @@ func (v *ClusterValidator) validateGitOpsRight(ctx context.Context, old, c *clus
 	}
 	if old != nil {
 		if before, _, readErr := optionalVariable[GitOps](old, gitopsVariable); readErr == nil &&
-			before.Enabled && before.Repository == g.Repository && before.Auth == g.Auth && before.ExistingSecret == g.ExistingSecret {
+			before.Enabled && reflect.DeepEqual(before, g) {
 			return nil
 		}
 	}

@@ -91,20 +91,6 @@ func TestValidateCiliumClusterIDFree(t *testing.T) {
 	}
 }
 
-func TestGitOpsCredentialOfMapsTheSecretToItsCluster(t *testing.T) {
-	t.Parallel()
-	s := &corev1.Secret{Namespace: "team-a", Name: CredentialName("a", gitOpsPurpose)}
-	s.Labels = map[string]string{CredentialLabel: gitOpsPurpose, CredentialClusterLabel: "a"}
-	got := gitOpsCredentialOf(context.Background(), s)
-	if len(got) != 1 || got[0].Namespace != "team-a" || got[0].Name != "a" {
-		t.Errorf("requests: %v", got)
-	}
-	s.Labels[CredentialLabel] = "backup"
-	if got := gitOpsCredentialOf(context.Background(), s); len(got) != 0 {
-		t.Errorf("another purpose's Secret maps to %v", got)
-	}
-}
-
 func TestMissingGitOpsTokenNamesItsSecret(t *testing.T) {
 	t.Parallel()
 	a := meshedA()
