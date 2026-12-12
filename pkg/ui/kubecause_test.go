@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
@@ -29,6 +30,8 @@ func TestKubeCauseNamesTheKind(t *testing.T) {
 		{"TLS text", errors.New("tls: failed to verify certificate: x509: certificate has expired"), "certificate is not trusted"},
 		{"unauthorised", apierrors.NewUnauthorized("expired"), "refused the interface's credential"},
 		{"forbidden", apierrors.NewForbidden(gr, "x", errors.New("no")), "denied the interface's account"},
+		{"webhook denial", denial(`admission webhook "policy.kyverno.io" denied the request: no latest tags`), "denied the request: no latest tags"},
+		{"admission policy", denial(`ValidatingAdmissionPolicy 'no-latest' with binding 'b' denied request: no latest tags`), "ValidatingAdmissionPolicy 'no-latest'"},
 		{"timeout", fmt.Errorf("list: %w", context.DeadlineExceeded), "timed out"},
 		{"server timeout", apierrors.NewServerTimeout(gr, "list", 1), "timed out"},
 		{"unknown", errors.New("boom"), "the management cluster did not answer"},
@@ -40,6 +43,10 @@ func TestKubeCauseNamesTheKind(t *testing.T) {
 			}
 		})
 	}
+}
+
+func denial(msg string) error {
+	return &apierrors.StatusError{ErrStatus: metav1.Status{Status: metav1.StatusFailure, Code: http.StatusForbidden, Reason: metav1.StatusReasonForbidden, Message: msg}}
 }
 
 func TestKubeErrorAnswersWithTheCause(t *testing.T) {

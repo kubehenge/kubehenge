@@ -147,11 +147,11 @@ func TestManagementClusterAnswersKeepTheirStatus(t *testing.T) {
 		"invalid":                   {invalid, http.StatusUnprocessableEntity, "spec.topology: Invalid value: null: a webhook refused it", false},
 		"conflict":                  {apierrors.NewConflict(clusters, "one", errors.New("modified")), http.StatusConflict, clusterChanged, false},
 		"not found":                 {apierrors.NewNotFound(clusters, "one"), http.StatusNotFound, "not found", false},
-		"the account lacks a right": {rbac, http.StatusBadGateway, "did not answer", true},
-		"wrapped":                   {fmt.Errorf("deleting: %w", rbac), http.StatusBadGateway, "did not answer", true},
-		"timeout":                   {apierrors.NewTimeoutError("the request timed out", 1), http.StatusBadGateway, "did not answer", true},
-		"deadline":                  {context.DeadlineExceeded, http.StatusBadGateway, "did not answer", true},
-		"no connection":             {&url.Error{Op: "Get", URL: "https://10.0.0.1:6443", Err: errors.New("connection refused")}, http.StatusBadGateway, "did not answer", true},
+		"the account lacks a right": {rbac, http.StatusBadGateway, "denied the interface's account", true},
+		"wrapped":                   {fmt.Errorf("deleting: %w", rbac), http.StatusBadGateway, "denied the interface's account", true},
+		"timeout":                   {apierrors.NewTimeoutError("the request timed out", 1), http.StatusBadGateway, "timed out", true},
+		"deadline":                  {context.DeadlineExceeded, http.StatusBadGateway, "timed out", true},
+		"no connection":             {&url.Error{Op: "Get", URL: "https://10.0.0.1:6443", Err: errors.New("connection refused")}, http.StatusBadGateway, "refused the connection", true},
 		"webhook unreachable":       {apierrors.NewInternalError(errors.New(`failed calling webhook "clusters.kubehenge.dev"`)), http.StatusBadGateway, "did not answer", true},
 	} {
 		h := newHarness(t)
