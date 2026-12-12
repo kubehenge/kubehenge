@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -28,6 +29,8 @@ import (
 type pveTokens struct {
 	mu     sync.Mutex
 	grants map[string]map[string][]string
+	// user, when set, is what a read of a user answers.
+	user string
 }
 
 func (p *pveTokens) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -37,6 +40,12 @@ func (p *pveTokens) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.mu.Unlock()
 	if !known {
 		http.Error(w, "authentication failure", http.StatusUnauthorized)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/api2/json/access/users/") {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		_, _ = io.WriteString(w, `{"data":`+p.user+`}`)
 		return
 	}
 	path := r.URL.Query().Get("path")
@@ -327,6 +336,41 @@ func TestATokenProblemSaysWhatToDo(t *testing.T) {
 		if msg := c.state.Message(); !strings.HasSuffix(msg, c.want) {
 			t.Errorf("%s: message %q does not end on %q", c.state.Problem, msg, c.want)
 		}
+	}
+}
+
+// Health says Kubehenge made a refused token again only where it can have, not for a disabled user.
+func TestRefusedClusterTokenClaimsARemakeOnlyForAUserKubehengeRemakes(t *testing.T) {
+	t.Parallel()
+	stamp := "x; token made " + time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+	for name, tc := range map[string]struct {
+		user string
+		want string
+	}{
+		"enabled":  {`{"comment":"` + stamp + `"}`, "made it again at"},
+		"disabled": {`{"comment":"` + stamp + `","enable":0}`, "Enable the user, or delete it"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newTokenFixture(t)
+			f.pve.mu.Lock()
+			delete(f.pve.grants, clusterTk)
+			f.pve.user = tc.user
+			f.pve.mu.Unlock()
+			now := time.Now()
+			f.reach.testTokens(t.Context(), now)
+			if err := f.reach.publish(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			web := &clusterv1.Cluster{}
+			if err := f.kube.Get(t.Context(), webKey, web); err != nil {
+				t.Fatal(err)
+			}
+			cond := meta.FindStatusCondition(web.Status.Conditions, ProxmoxAccessRefusedCondition)
+			if cond == nil || !strings.Contains(cond.Message, tc.want) || (name == "disabled") == strings.Contains(cond.Message, "made it again") {
+				t.Errorf("condition %+v, want %q", cond, tc.want)
+			}
+		})
 	}
 }
 

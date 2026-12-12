@@ -93,7 +93,13 @@ func clusterStorages(c *clusterv1.Cluster) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(append([]string{storage}, storagesOf(extra)...), func(s string) bool { return s == "" }), nil
+	var out []string
+	for _, s := range append([]string{storage}, storagesOf(extra)...) {
+		if s != "" && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out, nil
 }
 
 // checkStorageClasses refuses extra StorageClasses whose name is not a Kubernetes name, repeats

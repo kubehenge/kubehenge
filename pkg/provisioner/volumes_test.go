@@ -108,9 +108,12 @@ type fakePVE struct {
 	// the bodies of its creation and changes.
 	userMissing bool
 	// userInfo is added to the user's record, as enable, expire and comment.
-	userInfo   map[string]any
-	groups     []string
-	userWrites []map[string]any
+	userInfo map[string]any
+	// tokenInfo is added to the cluster token's record. otherTokens are the user's other tokens.
+	tokenInfo   map[string]any
+	otherTokens []string
+	groups      []string
+	userWrites  []map[string]any
 	// password is the cluster user's, which signs it in. tokenCreator is who created its token: the
 	// user itself, or the controller. Like Proxmox VE from libpve-access-control 9.2.1, the fake
 	// refuses the controller a token without privilege separation for another user, as it lacks
@@ -172,7 +175,7 @@ func (f *fakePVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.reply(nil)
 	case r.URL.Path == "/api2/json/access/acl":
 		a.reply(f.acl)
-	case len(path) == 5 && path[0] == "access" && path[3] == "token":
+	case len(path) >= 4 && path[0] == "access" && path[3] == "token":
 		f.tokenRequest(a, r, path[2], body)
 	case r.URL.Path == "/api2/json/access/users" && r.Method == http.MethodPost,
 		len(path) == 3 && path[0] == "access" && path[1] == "users":
@@ -392,11 +395,20 @@ func (f *fakePVE) tokenRequest(a answer, r *http.Request, user string, body map[
 		f.token = false
 		a.reply(nil)
 	default:
+		if strings.HasSuffix(r.URL.Path, "/token") {
+			list := make([]map[string]any, 0, 1+len(f.otherTokens))
+			list = append(list, map[string]any{"tokenid": webNames.Token})
+			for _, id := range f.otherTokens {
+				list = append(list, map[string]any{"tokenid": id})
+			}
+			a.reply(list)
+			return
+		}
 		if !f.token {
 			a.fail("no such token 'cluster' for user '" + user + "'")
 			return
 		}
-		a.reply(map[string]any{})
+		a.reply(maps.Clone(f.tokenInfo))
 	}
 }
 

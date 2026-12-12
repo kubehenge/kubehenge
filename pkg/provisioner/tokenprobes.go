@@ -231,6 +231,17 @@ func (t *TokenProbes) secretProbe(s SecretProbe) TokenProbe {
 	}}
 }
 
+// remadeAt is when Kubehenge made a cluster's token after the cluster began, for a user that it
+// remakes the token of: one enabled and not expired.
+func (t *TokenProbes) remadeAt(ctx context.Context, userID string, created time.Time) (time.Time, bool) {
+	var user pveUser
+	if t.Controller == nil || t.Controller.Get(ctx, "/access/users/"+url.PathEscape(userID), &user) != nil {
+		return time.Time{}, false
+	}
+	at, ok := tokenMadeAt(user.Comment)
+	return at, ok && at.After(created) && userUsable(&user, time.Now())
+}
+
 // clusterProbes tests the token of each cluster whose credentials the controller has made.
 func (t *TokenProbes) clusterProbes(ctx context.Context) []TokenProbe {
 	var clusters clusterv1.ClusterList
@@ -263,11 +274,7 @@ func (t *TokenProbes) clusterProbes(ctx context.Context) []TokenProbe {
 		probes = append(probes, TokenProbe{
 			Name: "Cluster " + c.Namespace + "/" + c.Name, Cluster: c.Namespace + "/" + c.Name, Needs: ClusterNeeds(names.Pool, &t.Places, storagesOf(classes)),
 			Repaired: func(ctx context.Context) (time.Time, bool) {
-				var user pveUser
-				if t.Controller == nil || t.Controller.Get(ctx, "/access/users/"+url.PathEscape(names.User), &user) != nil {
-					return time.Time{}, false
-				}
-				return tokenMadeAt(user.Comment)
+				return t.remadeAt(ctx, names.User, c.CreationTimestamp.Time)
 			},
 			Ask: func(ctx context.Context, paths []string) (Permissions, error) {
 				pc, err := t.Connect(creds.TokenID + "=" + creds.TokenSecret)

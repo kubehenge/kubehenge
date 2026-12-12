@@ -163,7 +163,7 @@ func TestReplacedTokenRaisesAnEvent(t *testing.T) {
 	}
 	select {
 	case got := <-rec.Events:
-		if !strings.Contains(got, "TokenReplaced") || !strings.Contains(got, credentialsSecretName(c)) {
+		if !strings.Contains(got, "TokenReplaced") || !strings.Contains(got, credentialsSecretName(c)) || !strings.Contains(got, "at least an hour") {
 			t.Errorf("event %q", got)
 		}
 	default:

@@ -458,6 +458,7 @@ func (r *Reconciler) ensureCloud(ctx context.Context, cluster *clusterv1.Cluster
 	}
 	record := func(c Credentials) error { return r.keep(ctx, cluster, c, false) }
 	ensureCtx, tokenReplaced := withTokenReplaced(ctx)
+	ensureCtx, remakeRefused := withTokenRemakeRefused(ensureCtx)
 	ensureCtx, ownerRestored := withOwnerRestored(ensureCtx)
 	creds, err := r.Cloud.Ensure(ensureCtx, names, access, held, record)
 	// Reported before the error is, as the next try finds the new owner recorded and stays silent.
@@ -472,7 +473,10 @@ func (r *Reconciler) ensureCloud(ctx context.Context, cluster *clusterv1.Cluster
 	}
 	if *tokenReplaced && r.Events != nil {
 		r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, "TokenReplaced", "CreateToken",
-			"the Proxmox VE token was replaced because its Secret %s was gone", credentialsSecretName(cluster))
+			"the Proxmox VE token was replaced because its Secret %s was gone or Proxmox VE refused it. The next replacement waits at least an hour", credentialsSecretName(cluster))
+	}
+	if *remakeRefused != "" && r.Events != nil {
+		r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, "TokenRemakeRefused", "CreateToken", "%s", *remakeRefused)
 	}
 	if err != nil {
 		return creds, &cloudError{err: err}

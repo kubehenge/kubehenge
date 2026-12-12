@@ -73,8 +73,11 @@ func (s *TokenState) Message() string {
 		return ""
 	case TokenRefused:
 		msg := fmt.Sprintf("%s token is refused by Proxmox VE (%s). It may have expired, been disabled or lost its user.", who, s.Error)
-		if s.Repaired != "" {
+		switch {
+		case s.Repaired != "":
 			msg += " Kubehenge made it again at " + s.Repaired + ", and does so once an hour at most."
+		case s.Cluster != "":
+			msg += " Enable the user, or delete it so Kubehenge makes it again."
 		}
 		return msg
 	case TokenCertificate:

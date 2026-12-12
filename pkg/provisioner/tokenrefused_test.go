@@ -63,19 +63,70 @@ func TestRefusedSecretOfAnExistingTokenMakesItAgain(t *testing.T) {
 	}
 }
 
+// What an administrator added to the user is never dropped by a remake. A refused secret then keeps
+// the old credentials and reports it, and a missing token stays a hard error.
+func TestRefusedTokenKeepsWhatTheAdministratorAdded(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
+	for name, set := range map[string]func(*fakePVE){
+		"future expiry": func(f *fakePVE) { f.userInfo = map[string]any{"expire": now.Add(time.Hour).Unix()} },
+		"email":         func(f *fakePVE) { f.userInfo = map[string]any{"email": "a@example.org"} },
+		"first name":    func(f *fakePVE) { f.userInfo = map[string]any{"firstname": "A"} },
+		"other token":   func(f *fakePVE) { f.otherTokens = []string{"mine"} },
+		"token ACL": func(f *fakePVE) {
+			f.acl = append(f.acl, map[string]any{"path": "/", "type": "token", "ugid": webNames.User + "!" + webNames.Token, "roleid": "PVEAuditor"})
+		},
+		"group": func(f *fakePVE) { f.groups = append(f.groups, "admins") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, p, held := existingCluster(t)
+			set(f)
+			p.Now = func() time.Time { return now }
+			p.Connect = connectAnswering(http.StatusUnauthorized)
+			ctx, refused := withTokenRemakeRefused(t.Context())
+			c, err := p.Ensure(ctx, webNames, Access{}, held, func(Credentials) error { return nil })
+			if err != nil || c.TokenSecret != held.TokenSecret || *refused == "" || slices.Contains(f.requests, "DELETE /access/users/"+webNames.User) {
+				t.Errorf("Ensure = %+v, %v, refused %q, requests %v", c, err, *refused, f.requests)
+			}
+			f.token = false
+			if _, err := p.Ensure(t.Context(), webNames, Access{}, held, func(Credentials) error { return nil }); err == nil {
+				t.Error("a missing token with held things replaced the user")
+			}
+		})
+	}
+}
+
+func TestRefusedTokenRemadeIsFlaggedAsReplaced(t *testing.T) {
+	t.Parallel()
+	f, p, held := existingCluster(t)
+	p.Now = func() time.Time { return time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC) }
+	p.Connect = connectAnswering(http.StatusUnauthorized)
+	ctx, replaced := withTokenReplaced(t.Context())
+	if _, err := p.Ensure(ctx, webNames, Access{}, held, func(Credentials) error { return nil }); err != nil || !*replaced || f.tokens != 1 {
+		t.Errorf("err %v, replaced %v, %d tokens made", err, *replaced, f.tokens)
+	}
+}
+
+// A disabled user is left alone even when its token has expired too.
+func TestDisabledUserWithAnExpiredTokenIsNotRemade(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
+	f, p, held := existingCluster(t)
+	f.userInfo = map[string]any{"enable": 0}
+	f.tokenInfo = map[string]any{"expire": now.Add(-time.Hour).Unix()}
+	p.Now = func() time.Time { return now }
+	c, err := p.Ensure(t.Context(), webNames, Access{}, held, func(Credentials) error { return nil })
+	if err != nil || c.TokenSecret != held.TokenSecret || slices.Contains(f.requests, "DELETE /access/users/"+webNames.User) {
+		t.Errorf("Ensure = %+v, %v, requests %v", c, err, f.requests)
+	}
+}
+
 func fmtComment(f *fakePVE) string {
 	if len(f.userWrites) == 0 {
 		return ""
 	}
 	return fmt.Sprint(f.userWrites[len(f.userWrites)-1]["comment"])
-}
-
-func TestRefusedMessageSaysWhenTheTokenWasMadeAgain(t *testing.T) {
-	t.Parallel()
-	s := TokenState{Problem: TokenRefused, Error: "401", Repaired: "2026-01-02T12:00:00Z"}
-	if m := s.Message(); !strings.Contains(m, "made it again at 2026-01-02T12:00:00Z") {
-		t.Errorf("message %q", m)
-	}
 }
 
 func TestClusterNeedsCoverTheExtraStorageClassStorages(t *testing.T) {

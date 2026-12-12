@@ -663,6 +663,15 @@ func (p *Proxmox) ensurePool(ctx context.Context, pool string) ([]poolMember, er
 
 type tokenReplacedKey struct{}
 
+type tokenRemakeRefusedKey struct{}
+
+// withTokenRemakeRefused returns a context in which Ensure sets the text when it left a refused
+// token as it is because replacing it would drop what an administrator added to its user.
+func withTokenRemakeRefused(ctx context.Context) (context.Context, *string) {
+	text := new(string)
+	return context.WithValue(ctx, tokenRemakeRefusedKey{}, text), text
+}
+
 // withTokenReplaced returns a context in which Ensure sets the flag when it made a new token for a
 // user whose secret was not held.
 func withTokenReplaced(ctx context.Context) (context.Context, *bool) {
@@ -695,7 +704,7 @@ func (p *Proxmox) keepUser(ctx context.Context, n Names, access Access, c Creden
 // user itself may make one (createUser). Proxmox VE shows the token a user of the clusters' group.
 // Of one that does not exist it says "no such user", and one of the same name outside the group it
 // refuses to show, whose creation then fails rather than take it over. replaced is whether it
-// deleted a user because no secret was held for its token.
+// deleted a user to make its token again.
 func (p *Proxmox) ensureUser(ctx context.Context, n Names, access Access, secret string) (string, bool, error) {
 	if access.SysAudit && p.Settings.SysAuditGroup == "" {
 		return "", false, fmt.Errorf("giving %s Sys.Audit on /: the controller has no group for it", n.User)
@@ -706,36 +715,71 @@ func (p *Proxmox) ensureUser(ctx context.Context, n Names, access Access, secret
 	err := p.Client.Get(ctx, path, &user)
 	switch {
 	case err == nil:
-		kept, tokenErr := p.tokenKept(ctx, n, secret)
-		if tokenErr == nil && kept {
-			kept, tokenErr = p.secretAccepted(ctx, n, secret, &user)
+		kept, remake, existErr := p.existingUser(ctx, n, access, path, &user, secret)
+		if existErr != nil || !remake {
+			return kept, false, existErr
 		}
-		if tokenErr != nil {
-			return "", false, tokenErr
-		}
-		if kept {
-			return secret, false, p.ensureSysAudit(ctx, n, access, user.Groups)
-		}
-		// Deleting the user takes its token, groups and ACLs with it. The grant that follows gives
-		// the new one Kubehenge's again. Anything an administrator added the controller could not
-		// give back, so such a user is left as it is.
-		extra, extraErr := p.heldBeyond(ctx, n, access, user.Groups)
-		if extraErr != nil {
-			return "", false, extraErr
-		}
-		if len(extra) > 0 {
-			return "", false, fmt.Errorf("token %s needs replacing with its user, which would drop what Kubehenge did not give it: %s. "+
-				"Take that from the user, or delete the user for Kubehenge to make it again", n.TokenID(), strings.Join(extra, ", "))
-		}
-		if deleteErr := p.Client.Delete(ctx, path, nil); deleteErr != nil && !isMissing(deleteErr) {
-			return "", false, fmt.Errorf("replacing user %s for a new token: %w", n.User, deleteErr)
-		}
-		replaced = secret == ""
+		replaced = true
 	case !isMissing(err) && !proxmox.IsNotAuthorized(err):
 		return "", false, fmt.Errorf("reading user %s: %w", n.User, err)
 	}
 	created, err := p.createUser(ctx, n, access)
 	return created, replaced, err
+}
+
+// existingUser returns the secret to use, and whether the user was deleted to make its token
+// again, which takes its token, groups and ACLs with it. The grant that follows gives the new one
+// Kubehenge's again. Anything an administrator added the controller could not give back, so such a
+// user is left as it is: for a refused token that is reported and the old credentials stay, for a
+// missing one it is an error.
+func (p *Proxmox) existingUser(ctx context.Context, n Names, access Access, path string, user *pveUser, secret string) (string, bool, error) {
+	kept, refused, err := p.userKept(ctx, n, secret, user)
+	if err != nil {
+		return "", false, err
+	}
+	if kept {
+		return secret, false, p.ensureSysAudit(ctx, n, access, user.Groups)
+	}
+	extra, err := p.heldBeyond(ctx, n, access)
+	if err != nil {
+		return "", false, err
+	}
+	if len(extra) > 0 {
+		held := heldError(n, extra)
+		if !refused {
+			return "", false, held
+		}
+		if text, ok := ctx.Value(tokenRemakeRefusedKey{}).(*string); ok {
+			*text = held.Error()
+		}
+		return secret, false, p.ensureSysAudit(ctx, n, access, user.Groups)
+	}
+	if err := p.Client.Delete(ctx, path, nil); err != nil && !isMissing(err) {
+		return "", false, fmt.Errorf("replacing user %s for a new token: %w", n.User, err)
+	}
+	return "", true, nil
+}
+
+// userKept tells whether the existing user is kept as it is, and whether it is so although its token
+// is refused. A disabled or expired user is an administrator's choice, never deleted and made again.
+func (p *Proxmox) userKept(ctx context.Context, n Names, secret string, user *pveUser) (bool, bool, error) {
+	if !userUsable(user, p.now()) {
+		if secret == "" {
+			return false, false, fmt.Errorf("user %s is disabled or has expired and no secret is held for its token. Enable the user, or delete it for Kubehenge to make it again", n.User)
+		}
+		return true, false, nil
+	}
+	kept, err := p.tokenKept(ctx, n, secret)
+	if err != nil || !kept {
+		return false, false, err
+	}
+	refused, err := p.secretRefused(ctx, n, secret, user)
+	return !refused, refused, err
+}
+
+func heldError(n Names, extra []string) error {
+	return fmt.Errorf("token %s needs replacing with its user, which would drop what Kubehenge did not give it: %s. "+
+		"Take that from the user, or delete the user for Kubehenge to make it again", n.TokenID(), strings.Join(extra, ", "))
 }
 
 // pveUser is the part of a user's record that the token checks read. A missing enable is enabled.
@@ -744,6 +788,17 @@ type pveUser struct {
 	Enable  *pveFlag    `json:"enable"`
 	Expire  json.Number `json:"expire"`
 	Comment string      `json:"comment"`
+	Email   string      `json:"email"`
+	First   string      `json:"firstname"`
+}
+
+// userUsable is whether a user is enabled and has not expired.
+func userUsable(user *pveUser, now time.Time) bool {
+	if user.Enable != nil && !*user.Enable {
+		return false
+	}
+	expire, err := user.Expire.Int64()
+	return err != nil || expire <= 0 || expire > now.Unix()
 }
 
 // tokenRepairInterval is the least time between two replacements of a token Proxmox VE refuses. The
@@ -762,12 +817,6 @@ func tokenMadeAt(comment string) (time.Time, bool) {
 	return at, err == nil
 }
 
-// secretAccepted is false for a secret that secretRefused finds refused.
-func (p *Proxmox) secretAccepted(ctx context.Context, n Names, secret string, user *pveUser) (bool, error) {
-	refused, err := p.secretRefused(ctx, n, secret, user)
-	return !refused, err
-}
-
 // secretRefused tells whether Proxmox VE answers 401 to the stored secret of a token that exists,
 // whose user is enabled and has not expired: one regenerated by hand, which nothing but a new token
 // mends. A disabled user or an expired token is an administrator's choice and is left alone. So is a
@@ -776,10 +825,7 @@ func (p *Proxmox) secretRefused(ctx context.Context, n Names, secret string, use
 	if p.Connect == nil || secret == "" {
 		return false, nil
 	}
-	if user.Enable != nil && !*user.Enable {
-		return false, nil
-	}
-	if expire, err := user.Expire.Int64(); err == nil && expire > 0 && expire <= p.now().Unix() {
+	if !userUsable(user, p.now()) {
 		return false, nil
 	}
 	if made, ok := tokenMadeAt(user.Comment); ok && p.now().Sub(made) < tokenRepairInterval {
@@ -793,15 +839,44 @@ func (p *Proxmox) secretRefused(ctx context.Context, n Names, secret string, use
 	return pve.Unauthenticated(c.Get(ctx, "/version", &version)), nil
 }
 
-// heldBeyond lists the groups of the user's, and the ACLs of its that the controller can see, that
-// Kubehenge does not give it: what ensureGrant leaves alone.
-func (p *Proxmox) heldBeyond(ctx context.Context, n Names, access Access, groups []string) ([]string, error) {
+// heldBeyond lists what an administrator gave the user that Kubehenge does not: groups, ACLs of the
+// user and of its tokens, a future expiry, an email or first name, and other tokens. It reads them
+// fresh, as ensureGrant leaves them alone and deleting the user would drop them.
+func (p *Proxmox) heldBeyond(ctx context.Context, n Names, access Access) ([]string, error) {
+	var user pveUser
+	if err := p.Client.Get(ctx, "/access/users/"+url.PathEscape(n.User), &user); err != nil {
+		return nil, fmt.Errorf("reading user %s: %w", n.User, err)
+	}
+	var tokens []struct {
+		ID string `json:"tokenid"`
+	}
+	if err := p.Client.Get(ctx, "/access/users/"+url.PathEscape(n.User)+"/token", &tokens); err != nil {
+		return nil, fmt.Errorf("reading the tokens of %s: %w", n.User, err)
+	}
 	var extra []string
-	for _, g := range groups {
+	if expire, err := user.Expire.Int64(); err == nil && expire > 0 {
+		extra = append(extra, "an expiry")
+	}
+	if user.Email != "" || user.First != "" {
+		extra = append(extra, "an email or name")
+	}
+	for _, t := range tokens {
+		if t.ID != n.Token {
+			extra = append(extra, "token "+t.ID)
+		}
+	}
+	for _, g := range user.Groups {
 		if g != p.Settings.Group && g != p.Settings.SysAuditGroup {
 			extra = append(extra, "group "+g)
 		}
 	}
+	acls, err := p.aclsHeldBeyond(ctx, n, access)
+	return append(extra, acls...), err
+}
+
+// aclsHeldBeyond lists the ACLs of the user's, and of its tokens, that the controller can see and
+// Kubehenge does not give it.
+func (p *Proxmox) aclsHeldBeyond(ctx context.Context, n Names, access Access) ([]string, error) {
 	wanted, err := p.wantedGrants(n, access)
 	if err != nil {
 		return nil, err
@@ -815,9 +890,13 @@ func (p *Proxmox) heldBeyond(ctx context.Context, n Names, access Access, groups
 	if err := p.Client.Get(ctx, "/access/acl", &entries); err != nil {
 		return nil, fmt.Errorf("reading the permissions of %s: %w", n.User, err)
 	}
+	var extra []string
 	for _, e := range entries {
 		if _, ours := wanted[e.Path]; e.Type == "user" && e.UGID == n.User && !ours && !strings.HasPrefix(e.Path, storageACLPath) {
 			extra = append(extra, e.RoleID+" on "+e.Path)
+		}
+		if token, isToken := strings.CutPrefix(e.UGID, n.User+"!"); isToken {
+			extra = append(extra, e.RoleID+" on "+e.Path+" for token "+token)
 		}
 	}
 	return extra, nil

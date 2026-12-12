@@ -388,6 +388,24 @@ func TestStorageNearlyFullCoversTheExtraStorageClasses(t *testing.T) {
 	}
 }
 
+func TestStorageNearlyFullNamesAStorageOnce(t *testing.T) {
+	t.Parallel()
+	f := newVMFixture(t)
+	c := &clusterv1.Cluster{}
+	if err := f.kube.Get(context.Background(), webKey, c); err != nil {
+		t.Fatal(err)
+	}
+	c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, variableOf(StorageClassesVariable, `[{"name":"fast","storage":"local-lvm"}]`))
+	if err := f.kube.Update(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	f.storages(`[{"storage":"local-lvm","node":"pve1","status":"available","disk":96636764160,"maxdisk":107374182400}]`)
+	cond := f.look(time.Minute, StorageCondition)
+	if cond == nil || strings.Count(cond.Message, "Storage local-lvm is") != 1 {
+		t.Fatalf("condition %+v", cond)
+	}
+}
+
 // A cluster being restored has its VMs stopped on purpose.
 func TestVMWatchLeavesARestore(t *testing.T) {
 	t.Parallel()
