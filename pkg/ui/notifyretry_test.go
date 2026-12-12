@@ -43,7 +43,7 @@ func TestATargetThatFailedGetsOnlyWhatItMissedAfterAGrowingDelay(t *testing.T) {
 	n := &h.server.notifier
 	n.targets = []notify.Target{bad, good}
 	h.server.send(t.Context(), n, []notify.Notice{problemToTell("a")})
-	if len(good.got) != 1 || bad.calls != 1 || len(n.state.Queue) != 1 || n.state.Backoff[bad.kind].Next != h.clock.Add(notifyEvery) {
+	if len(good.got) != 1 || bad.calls != 1 || len(n.state.Queue) != 1 || !n.state.Backoff[bad.kind].Next.Equal(h.clock.Add(notifyEvery)) {
 		t.Fatalf("good got %v, bad was called %d times, queue %d, backoff %+v", good.got, bad.calls, len(n.state.Queue), n.state.Backoff)
 	}
 	raw, err := json.Marshal(&n.state)
@@ -57,11 +57,11 @@ func TestATargetThatFailedGetsOnlyWhatItMissedAfterAGrowingDelay(t *testing.T) {
 	// Until its delay ends the target is not tried.
 	h.server.send(t.Context(), n, nil)
 	if bad.calls != 1 {
-		t.Fatalf("the target was tried again inside its delay")
+		t.Fatal("the target was tried again inside its delay")
 	}
 	h.clock = h.clock.Add(notifyEvery)
 	h.server.send(t.Context(), n, []notify.Notice{problemToTell("b")})
-	if bad.calls != 2 || n.state.Backoff[bad.kind].Next != h.clock.Add(2*notifyEvery) {
+	if bad.calls != 2 || !n.state.Backoff[bad.kind].Next.Equal(h.clock.Add(2*notifyEvery)) {
 		t.Fatalf("bad was called %d times, backoff %+v, want the delay doubled", bad.calls, n.state.Backoff)
 	}
 	// The delay stops growing at an hour.

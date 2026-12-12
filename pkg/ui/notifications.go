@@ -360,12 +360,7 @@ func (s *Server) send(ctx context.Context, n *notifier, tell []notify.Notice) {
 	}
 	n.mu.Unlock()
 
-	type outcome struct {
-		item *notifyPending
-		kind string
-		err  error
-	}
-	var outcomes []outcome
+	var outcomes []notifyOutcome
 	for _, item := range queue {
 		msg := item.Notice
 		for _, kind := range item.Left {
@@ -378,32 +373,46 @@ func (s *Server) send(ctx context.Context, n *notifier, tell []notify.Notice) {
 				s.Log.Warn("sending a notification failed", "target", kind, "title", msg.Title, "error", err)
 				waiting[kind] = true
 			}
-			outcomes = append(outcomes, outcome{item, kind, err})
+			outcomes = append(outcomes, notifyOutcome{item, kind, err})
 		}
 	}
 
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	for _, o := range outcomes {
-		sent := notifySent{At: now, Title: o.item.Title}
-		if o.err == nil {
-			o.item.Left = slices.DeleteFunc(o.item.Left, func(k string) bool { return k == o.kind })
-			delete(n.state.Backoff, o.kind)
-		} else {
-			sent.Error = o.err.Error()
-			if n.state.Backoff == nil {
-				n.state.Backoff = map[string]notifyBackoff{}
-			}
-			fails := n.state.Backoff[o.kind].Fails + 1
-			n.state.Backoff[o.kind] = notifyBackoff{Fails: fails, Next: now.Add(min(notifyEvery<<min(fails-1, 6), notifyRetryCap))}
-		}
-		n.state.Sent[o.kind] = sent
+		n.state.record(o, now)
 	}
 	n.state.Queue = slices.DeleteFunc(n.state.Queue, func(p *notifyPending) bool {
 		p.Left = slices.DeleteFunc(p.Left, func(k string) bool { return byKind[k] == nil })
 		return len(p.Left) == 0 || now.Sub(p.Queued) > notifyQueueKept
 	})
 	s.saveNotifyState(&n.state)
+}
+
+type notifyOutcome struct {
+	item *notifyPending
+	kind string
+	err  error
+}
+
+// notifyBackoffDoublings caps the doubling before notifyRetryCap would, so the shift cannot overflow.
+const notifyBackoffDoublings = 6
+
+// record notes one send: a target that took it no longer owes it, one that did not waits longer.
+func (st *notifyState) record(o notifyOutcome, now time.Time) {
+	sent := notifySent{At: now, Title: o.item.Title}
+	if o.err == nil {
+		o.item.Left = slices.DeleteFunc(o.item.Left, func(k string) bool { return k == o.kind })
+		delete(st.Backoff, o.kind)
+	} else {
+		sent.Error = o.err.Error()
+		if st.Backoff == nil {
+			st.Backoff = map[string]notifyBackoff{}
+		}
+		fails := st.Backoff[o.kind].Fails + 1
+		st.Backoff[o.kind] = notifyBackoff{Fails: fails, Next: now.Add(min(notifyEvery<<min(fails-1, notifyBackoffDoublings), notifyRetryCap))}
+	}
+	st.Sent[o.kind] = sent
 }
 
 // oneNotice is one notice for many, the worst first.

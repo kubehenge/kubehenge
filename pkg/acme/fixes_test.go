@@ -68,6 +68,7 @@ func TestANewEmailOrBindingDropsTheStoredAccount(t *testing.T) {
 
 type recordingProvider struct {
 	fakeProvider
+
 	cleanUpErr error
 }
 
@@ -84,13 +85,17 @@ func (*slowProvider) Timeout() (time.Duration, time.Duration) { return time.Hour
 func TestCleanUpRunsOnAContextTheOrderDoesNotCancel(t *testing.T) {
 	t.Parallel()
 	inner := &slowProvider{}
-	var p challenge.Provider = cleansUp(inner)
+	p := cleansUp(inner)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := p.CleanUp(ctx, "example.org", "t", "k"); err != nil || inner.cleanUpErr != nil {
 		t.Errorf("CleanUp gave %v and its provider saw %v", err, inner.cleanUpErr)
 	}
-	timeout, interval := p.(challenge.ProviderTimeout).Timeout()
+	timed, ok := p.(challenge.ProviderTimeout)
+	if !ok {
+		t.Fatal("the provider's timeout was lost")
+	}
+	timeout, interval := timed.Timeout()
 	if timeout != time.Hour || interval != time.Minute {
 		t.Errorf("the provider's timeout became %v and %v", timeout, interval)
 	}

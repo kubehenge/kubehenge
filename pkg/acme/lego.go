@@ -291,7 +291,7 @@ type cleaner struct{ challenge.Provider }
 func (c cleaner) CleanUp(ctx context.Context, domain, token, keyAuth string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
-	return c.Provider.CleanUp(ctx, domain, token, keyAuth)
+	return c.Provider.CleanUp(ctx, domain, token, keyAuth) //nolint:wrapcheck // the provider's own error, as lego gets it
 }
 
 func (c cleaner) Timeout() (time.Duration, time.Duration) {
@@ -304,6 +304,7 @@ func (c cleaner) Timeout() (time.Duration, time.Duration) {
 // sequentialCleaner is a cleaner for a provider that wants its challenges one after another.
 type sequentialCleaner struct {
 	cleaner
+
 	sequential interface{ Sequential() time.Duration }
 }
 

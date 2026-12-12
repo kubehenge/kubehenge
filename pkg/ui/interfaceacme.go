@@ -201,7 +201,7 @@ func (s *Server) findCertificate(found *notifyFound) {
 	if served := s.Certificate.served(); served != nil && served.pair.Leaf != nil && served.pair.Leaf.NotAfter.Sub(s.now()) < certificateWarnBefore {
 		found.problems = append(found.problems, notify.Notice{
 			Key: notifyCertificateExpiryKey, Severity: notify.Warning, Title: "Interface certificate ends soon",
-			Text: "The certificate the interface serves ends on " + served.pair.Leaf.NotAfter.UTC().Format("2006-01-02") + ". Replace it in Administration.",
+			Text: "The certificate the interface serves ends on " + served.pair.Leaf.NotAfter.UTC().Format(time.DateOnly) + ". Replace it in Administration.",
 			Link: s.notifyLink("/administration"),
 		})
 	}
