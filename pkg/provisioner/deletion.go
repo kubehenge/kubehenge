@@ -410,7 +410,7 @@ func (r *Reconciler) abandon(ctx context.Context, cluster *clusterv1.Cluster, ob
 	if st.Abandoned == nil {
 		st.Abandoned = &metav1.Time{Time: now}
 		ctrl.LoggerFrom(ctx).Info("abandoning the deletion", "grace", AbandonGrace)
-		r.event(cluster, corev1.EventTypeWarning, "AbandoningDeletion",
+		r.event(cluster, "AbandoningDeletion",
 			"abandoning the deletion: what has not finished deleting by %s is left behind", now.Add(AbandonGrace).UTC().Format(time.TimeOnly+" MST"))
 	}
 	// The grace is for what is held outside the management cluster. Without that, it only delays.
@@ -439,8 +439,11 @@ func (r *Reconciler) abandon(ctx context.Context, cluster *clusterv1.Cluster, ob
 		// Kubehenge's own part ends as it would have, now that nothing of the cluster is left. What it
 		// cannot remove is tried again until the grace is up, and then recorded as left behind.
 		errs = append(errs, r.recordDeletion(ctx, cluster, &st))
-		if _, err := r.removeProxmox(ctx, cluster); err != nil {
+		rctx, cancel := context.WithTimeout(ctx, abandonRemoveTimeout)
+		defer cancel()
+		if _, err := r.removeProxmox(rctx, cluster); err != nil {
 			ctrl.LoggerFrom(ctx).Info("removing the abandoned cluster's Proxmox VE objects", "error", err.Error())
+			r.event(cluster, "RemovingProxmoxFailed", "removing the Proxmox VE objects, tried again until the grace is up: %v", err)
 		}
 		if controllerutil.ContainsFinalizer(cluster, Finalizer) {
 			return ctrl.Result{RequeueAfter: waitInterval}, errors.Join(errs...)
@@ -489,9 +492,7 @@ func (r *Reconciler) releaseAbandoned(ctx context.Context, cluster *clusterv1.Cl
 	if controllerutil.ContainsFinalizer(cluster, Finalizer) {
 		if err := r.removeAbandoned(ctx, cluster); err != nil {
 			log.Error(err, "removing the abandoned cluster's Proxmox VE objects")
-			if names, nerr := NamesFor(r.WorkloadPool, cluster.Namespace, cluster.Name); nerr == nil {
-				st.LeftBehind = r.leave(cluster, st.LeftBehind, fmt.Sprintf("Pool %s and user %s", names.Pool, names.User))
-			}
+			st.LeftBehind = r.leaveUnremoved(cluster, st.LeftBehind, err)
 		}
 	}
 	if controllerutil.ContainsFinalizer(cluster, AutoscalerFinalizer) {
@@ -502,11 +503,22 @@ func (r *Reconciler) releaseAbandoned(ctx context.Context, cluster *clusterv1.Cl
 		left = strings.Join(st.LeftBehind, ", ")
 	}
 	log.Info("abandoned the deletion", "leftBehind", st.LeftBehind)
-	r.event(cluster, corev1.EventTypeWarning, "DeletionAbandoned", "deletion abandoned. Left behind: %s", left)
+	r.event(cluster, "DeletionAbandoned", "deletion abandoned. Left behind: %s", left)
 	if err := r.Client.Patch(ctx, cluster, client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"finalizers":null}}`))); err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("taking the finalizers off the cluster: %w", err)
 	}
 	return nil
+}
+
+// leaveUnremoved adds what a failed removal of the Proxmox VE objects leaves behind to those recorded.
+func (r *Reconciler) leaveUnremoved(cluster *clusterv1.Cluster, recorded []string, err error) []string {
+	if held, ok := errors.AsType[*volumesHeldError](err); ok {
+		recorded = r.leave(cluster, recorded, fmt.Sprintf("Volumes of VM %d on %s", held.vmid, held.node))
+	}
+	if names, nerr := NamesFor(r.WorkloadPool, cluster.Namespace, cluster.Name); nerr == nil {
+		recorded = r.leave(cluster, recorded, fmt.Sprintf("Pool %s and user %s", names.Pool, names.User))
+	}
+	return recorded
 }
 
 // leave adds what an abandonment leaves behind to those recorded, with a LeftBehind event for it.
@@ -514,7 +526,7 @@ func (r *Reconciler) leave(cluster *clusterv1.Cluster, recorded []string, left s
 	if slices.Contains(recorded, left) {
 		return recorded
 	}
-	r.event(cluster, corev1.EventTypeWarning, "LeftBehind", "left behind by the abandoned deletion: %s", left)
+	r.event(cluster, "LeftBehind", "left behind by the abandoned deletion: %s", left)
 	return append(recorded, left)
 }
 
@@ -567,9 +579,9 @@ func (r *Reconciler) markOkToDelete(ctx context.Context, cluster *clusterv1.Clus
 	return nil
 }
 
-func (r *Reconciler) event(cluster *clusterv1.Cluster, kind, reason, note string, args ...any) {
+func (r *Reconciler) event(cluster *clusterv1.Cluster, reason, note string, args ...any) {
 	if r.Events != nil {
-		r.Events.Eventf(cluster, nil, kind, reason, "AbandonDeletion", note, args...)
+		r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, reason, "AbandonDeletion", note, args...)
 	}
 }
 

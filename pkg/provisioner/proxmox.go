@@ -305,6 +305,15 @@ func (p *Proxmox) removeLocalVolumes(ctx context.Context, vmid int, created stri
 	return nil
 }
 
+// volumesHeldError is a removal that cannot delete an owner VM's volumes on a node that is not online.
+type volumesHeldError struct {
+	vmid int
+	node string
+	msg  string
+}
+
+func (e *volumesHeldError) Error() string { return e.msg }
+
 // volumeSweep deletes an owner VM's volumes storage by storage, asking each node for its storages
 // once.
 type volumeSweep struct {
@@ -326,7 +335,7 @@ func (v *volumeSweep) storage(ctx context.Context, s storageConfig) error {
 			if s.Shared != 0 {
 				continue
 			}
-			return fmt.Errorf("node %s is %s and holds storage %s of this cluster: the volumes of owner VM %d on it are deleted once the node is online", node.Node, node.Status, s.Storage, v.owner.vmid)
+			return &volumesHeldError{vmid: v.owner.vmid, node: node.Node, msg: fmt.Sprintf("node %s is %s and holds storage %s of this cluster: the volumes of owner VM %d on it are deleted once the node is online", node.Node, node.Status, s.Storage, v.owner.vmid)}
 		}
 		usable, err := v.usable(ctx, node.Node, s.Storage)
 		if err != nil {

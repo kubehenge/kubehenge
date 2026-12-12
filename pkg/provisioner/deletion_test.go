@@ -55,6 +55,13 @@ func (*failingCloud) Remove(context.Context, Names, Credentials, []string) error
 	return errors.New("node pve2 is offline")
 }
 
+// offlineNodeCloud cannot remove the volumes the owner VM 100 has on the offline node pve2.
+type offlineNodeCloud struct{ fakeCloud }
+
+func (*offlineNodeCloud) Remove(context.Context, Names, Credentials, []string) error {
+	return &volumesHeldError{vmid: 100, node: "pve2", msg: "node pve2 is offline"}
+}
+
 type deletionFixture struct {
 	t      *testing.T
 	kube   client.Client
@@ -534,6 +541,27 @@ func TestAbandonedDeletionWithoutVMsRecordsAFailedRemoval(t *testing.T) {
 	}
 	if got := strings.Join(f.drained(), "\n"); !strings.Contains(got, "Left behind: Pool kubehenge/team-a.web and user") {
 		t.Errorf("events:\n%s", got)
+	}
+}
+
+// An abandoned removal that fails on a node's volumes names the owner VM and the node, and the
+// attempts before the grace is up warn once with the error.
+func TestAbandonedDeletionNamesTheVolumesOnAnOfflineNode(t *testing.T) {
+	t.Parallel()
+	f := newDeletionFixture(t, &offlineNodeCloud{}, abandoning)
+	f.drop(proxmoxMachineGVK, "web-md-0-a")
+	for range 5 {
+		f.reconcile()
+	}
+	f.now = f.now.Add(AbandonGrace)
+	if !f.reconcileUntilGone(5) {
+		t.Fatal("the cluster is still there after the grace")
+	}
+	got := strings.Join(f.drained(), "\n")
+	for _, want := range []string{"RemovingProxmoxFailed", "node pve2 is offline", "left behind by the abandoned deletion: Volumes of VM 100 on pve2"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("events lack %q:\n%s", want, got)
+		}
 	}
 }
 
