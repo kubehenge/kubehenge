@@ -134,11 +134,18 @@ func stamp(parts ...string) string {
 
 // applyProxy applies one HelmChartProxy and reports the change it holds back, if any. A proxy is
 // held back only when the new spec comes from a new release and none of the cluster's settings
-// moved with it.
-func (r *Reconciler) applyProxy(ctx context.Context, cluster *clusterv1.Cluster, p *unstructured.Unstructured, g *rolloutGate) (*AddonChange, error) {
+// moved with it, and is then listed in addons.pending. A proxy that is being removed is left alone:
+// it is applied again once it is gone, and the result says to wait for that.
+func (r *Reconciler) applyProxy(ctx context.Context, cluster *clusterv1.Cluster, p *unstructured.Unstructured, addons *Addons) (bool, error) {
+	g := &addons.rollout
 	desired := p.Object["spec"]
 	var held *AddonChange
+	var removing bool
 	mutate := func(got *unstructured.Unstructured) {
+		if !got.GetDeletionTimestamp().IsZero() {
+			removing = true
+			return
+		}
 		if got.GetResourceVersion() != "" {
 			if change, wait := g.holds(got, desired, cluster.Name); wait {
 				held = &change
@@ -154,12 +161,27 @@ func (r *Reconciler) applyProxy(ctx context.Context, cluster *clusterv1.Cluster,
 		got.SetAnnotations(annotations)
 	}
 	err := applyOwned(ctx, r.Client, cluster, p, mutate)
-	return held, err
+	if held != nil {
+		addons.pending = append(addons.pending, *held)
+	}
+	return removing, err
+}
+
+// releaseNotReady reports whether the proxy's release says it is not Ready, so a fix is no change to
+// wait with.
+func releaseNotReady(p *unstructured.Unstructured) bool {
+	conditions, _, _ := unstructured.NestedSlice(p.Object, "status", "conditions")
+	for _, c := range conditions {
+		if m, ok := c.(map[string]any); ok && m["type"] == "Ready" {
+			return m["status"] != string(metav1.ConditionTrue)
+		}
+	}
+	return false
 }
 
 // holds reports whether the stored proxy keeps its spec for now, and the change it holds back.
 func (g *rolloutGate) holds(stored *unstructured.Unstructured, desired any, cluster string) (AddonChange, bool) {
-	if !g.hold || covers(stored.Object["spec"], desired) {
+	if !g.hold || releaseNotReady(stored) || covers(stored.Object["spec"], desired) {
 		return AddonChange{}, false
 	}
 	a := stored.GetAnnotations()

@@ -195,6 +195,7 @@ func (o *serveOptions) run(ctx context.Context, conn *pve.Config) error {
 		return newClient(cfg, scheme)
 	}
 	s.Accounts, s.Assets, s.ProxmoxURL = accounts, ui.Frontend(), conn.URL
+	s.NotifyClient = savedProxyClient(o.a.Dir, conn.URL, 0)
 	s.Releases = &provisioner.ChannelServer{
 		HTTP: savedProxyClient(o.a.Dir, conn.URL, releaseChannelTimeout), URLs: provisioner.DefaultChannelURLs, Pins: provisioner.DefaultReleasePins(),
 		Store: &provisioner.PinStore{Reader: s.ManagementReader(), Namespace: s.ClassNamespace},
@@ -451,6 +452,7 @@ func (o *serveOptions) loadCertificate(now time.Time) error {
 	}
 	if o.a.Dir != "" {
 		m := acme.New(o.a.Dir)
+		m.Transport = (&appliance.SavedTransport{Dir: o.a.Dir, ProxmoxURL: o.s.ProxmoxURL}).Clone
 		m.Log, m.HTTPListening = o.s.Log, o.httpListen != ""
 		m.Name = func() string {
 			u, err := url.Parse(o.s.PublicAddress())
