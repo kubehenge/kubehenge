@@ -31,6 +31,24 @@ func TestHealthSaysCertificatesExpire(t *testing.T) {
 	}
 }
 
+// A failing etcd snapshot is a warning that leads to the backups view. A good one adds nothing.
+func TestHealthSaysEtcdSnapshotFails(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		status metav1.ConditionStatus
+		want   int
+	}{{metav1.ConditionFalse, 1}, {metav1.ConditionTrue, 0}} {
+		c := &clusterv1.Cluster{Name: "web", Status: clusterv1.ClusterStatus{Conditions: []metav1.Condition{{
+			Type: provisioner.EtcdSnapshotCondition, Status: tc.status, Reason: "Failed", Message: "The target is full.",
+		}}}}
+		var a attention
+		watchAttention(c, &a)
+		if len(a) != tc.want || tc.want == 1 && (a[0].Severity != severityWarning || a[0].Section != sectionBackups || a[0].Message != "The target is full.") {
+			t.Errorf("%s: %+v", tc.status, a)
+		}
+	}
+}
+
 // A VM paused by a disk error and a storage that is full are errors. A VM paused by hand, a
 // storage nearly full and an upgrade Rancher holds are warnings. One a Talos upgrade holds is under way.
 func TestHealthSaysVMsStorageAndHeldUpgrades(t *testing.T) {

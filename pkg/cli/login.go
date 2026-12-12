@@ -371,6 +371,16 @@ const versionHeader = "X-Kubehenge-Version"
 // errLoginEnded says the interface no longer takes the login's session.
 var errLoginEnded = errors.New("the login has ended")
 
+// tokenRefusedError says the interface refused the API token. It is an errLoginEnded to the callers
+// that carry on with a newer login.
+type tokenRefusedError struct{ url string }
+
+func (e tokenRefusedError) Error() string {
+	return "the API token was refused: make a new one and run kubehenge login " + e.url + " --token-file again"
+}
+
+func (tokenRefusedError) Is(target error) bool { return target == errLoginEnded }
+
 // open sends a request and returns the answer, its body unread, once it says the request went
 // through. The caller closes the body. A command still running when kubehenge login replaces its
 // login is told that the login has ended, and carries on with the one on file.
@@ -456,7 +466,10 @@ func (c *interfaceClient) send(ctx context.Context, method, path string, body an
 	// as nodes whose clocks disagree, and its reason says what. So does a sign-in step's refusal.
 	signInStep := method != http.MethodDelete && strings.HasPrefix(path, "/api/session")
 	if res.StatusCode == http.StatusUnauthorized && res.Header.Get(versionHeader) == "" && !signInStep {
-		return nil, fmt.Errorf("%w: run kubehenge login %s again", errLoginEnded, c.login.URL)
+		if c.login.Token != "" {
+			return nil, tokenRefusedError{c.login.URL}
+		}
+		return nil, fmt.Errorf("%w: run kubehenge login %s again. Scripts should sign in with an API token, which lasts a year", errLoginEnded, c.login.URL)
 	}
 	refusal := refusalOf(res.Status, answer)
 	if res.StatusCode == http.StatusNotFound {
@@ -539,7 +552,8 @@ until it ends or kubehenge logout removes it.
 
 Give --user to sign in as a Proxmox VE user, with the password from --password-file or
 KUBEHENGE_PASSWORD, else asked for without showing it, and --totp for an account with a second factor. That login lasts seven days
-by default and ends sooner if Proxmox VE stops accepting the user. On the appliance it survives
+by default and ends sooner if Proxmox VE stops accepting the user. Scripts should sign in with an API
+token instead, which lasts a year. On the appliance it survives
 interface restarts and breaks of up to an hour and a half. A new login ends the one it replaces.
 
 Give --token-file or set KUBEHENGE_PROXMOX_TOKEN to sign in with a Proxmox VE API token

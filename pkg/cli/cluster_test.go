@@ -570,7 +570,7 @@ func TestClusterCommandsSayWhatWentWrong(t *testing.T) {
 		args  []string
 		want  string
 	}{
-		{"dev@pve!ci=guess", []string{"list"}, "the login has ended: run kubehenge login " + srv.URL + " again"},
+		{"dev@pve!ci=guess", []string{"list"}, "the API token was refused: make a new one and run kubehenge login " + srv.URL + " --token-file again"},
 		{"", []string{"list"}, "not signed in: run kubehenge login URL"},
 		{"dev@pve!ci=secret", []string{"get", "gone"}, "no cluster gone"},
 		{"dev@pve!ci=secret", []string{"get", "twin"}, "clusters named twin are in a, b: give --namespace"},

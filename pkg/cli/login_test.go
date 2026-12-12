@@ -216,7 +216,7 @@ func TestARunningCommandTakesOverANewLogin(t *testing.T) {
 	if err := other.login("admin@pve", fakePassword); err != nil {
 		t.Fatal(err)
 	}
-	if err := upgrades(); err == nil || err.Error() != "the login has ended: run kubehenge login "+f.srv.URL+" again" {
+	if err := upgrades(); err == nil || err.Error() != "the login has ended: run kubehenge login "+f.srv.URL+" again. Scripts should sign in with an API token, which lasts a year" {
 		t.Errorf("after a login at another interface, %s: %v", f.state(), err)
 	}
 	other.mu.Lock()
@@ -399,7 +399,7 @@ func TestOnlyARefusedLoginSaysToLogInAgain(t *testing.T) {
 	ca := writeTemp(t, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})))
 	for want, by := range map[string][]string{
 		clocks: {"--user", "admin@pve", "--password-file", writeTemp(t, "pw")},
-		"the login has ended: run kubehenge login " + srv.URL + " again": {"--token-file", writeTemp(t, "dev@pve!ci=revoked")},
+		"the API token was refused: make a new one and run kubehenge login " + srv.URL + " --token-file again": {"--token-file", writeTemp(t, "dev@pve!ci=revoked")},
 	} {
 		file := filepath.Join(t.TempDir(), "login.json")
 		if out, err := runIn(t, file, append([]string{"login", srv.URL, "--ca", ca}, by...)...); err != nil {
