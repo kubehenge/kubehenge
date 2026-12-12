@@ -94,6 +94,13 @@ type fakeManagementTalos struct {
 	asked    []string
 	restored []byte
 	nodes    []string
+	// noData and dataErr are what EtcdData answers, by default that a node holds etcd's data.
+	noData  bool
+	dataErr error
+}
+
+func (f *fakeManagementTalos) EtcdData(context.Context, []byte, []string) (bool, error) {
+	return !f.noData, f.dataErr
 }
 
 // etcdDatabase is a snapshot as etcd sends it: the database, then its SHA-256.

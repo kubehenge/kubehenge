@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"time"
 
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
@@ -60,6 +62,21 @@ func etcdAttention(c *clusterv1.Cluster, a *attention) {
 	if w := status.Warning(); w != "" {
 		a.add(severityWarning, sectionControlPlane, "etcd database filling", w, status.At)
 	}
+}
+
+// etcdSnapshotAttention warns of a cluster whose snapshots have failed for longer than the time
+// between two of them, so that one failure the next try mends stays quiet.
+func etcdSnapshotAttention(c *clusterv1.Cluster, now time.Time, a *attention) {
+	settings, err := provisioner.EtcdSnapshotsOf(c)
+	cond := meta.FindStatusCondition(c.Status.Conditions, provisioner.EtcdSnapshotCondition)
+	if err != nil || !settings.Enabled || cond == nil || cond.Status != metav1.ConditionFalse {
+		return
+	}
+	interval, err := provisioner.EtcdSnapshotInterval(&settings, cond.LastTransitionTime.Time)
+	if err != nil || now.Sub(cond.LastTransitionTime.Time) <= interval {
+		return
+	}
+	a.add(severityWarning, sectionVolumes, "etcd snapshots failing", cond.Message, cond.LastTransitionTime.Time)
 }
 
 // defragRefusal says why an etcd defragmentation cannot be asked for now, or returns "".
