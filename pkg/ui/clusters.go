@@ -1917,6 +1917,8 @@ func (s *Server) deleteCluster(w http.ResponseWriter, r *http.Request, u user) {
 	// The cluster the user confirmed is the one deleted: a controller's write is read again, while
 	// one that is another cluster of the name, or already going, is not touched.
 	var deleting bool
+	var busy string
+	var added []string
 	ctx := r.Context()
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		fresh := &clusterv1.Cluster{}
@@ -1929,10 +1931,20 @@ func (s *Server) deleteCluster(w http.ResponseWriter, r *http.Request, u user) {
 		if deleting = !fresh.DeletionTimestamp.IsZero(); deleting {
 			return nil
 		}
+		if busy = provisioner.Busy(fresh); busy != "" {
+			return nil
+		}
 		allow := client.MergeFromWithOptions(fresh.DeepCopy(), client.MergeFromWithOptimisticLock{})
-		metav1.SetMetaDataAnnotation(&fresh.ObjectMeta, provisioner.AllowDeletionAnnotation, u.ticket.Username)
+		added = nil
+		set := map[string]string{provisioner.AllowDeletionAnnotation: u.ticket.Username}
 		if req.DeleteEtcdSnapshots {
-			metav1.SetMetaDataAnnotation(&fresh.ObjectMeta, provisioner.DeleteEtcdSnapshotsAnnotation, "true")
+			set[provisioner.DeleteEtcdSnapshotsAnnotation] = "true"
+		}
+		for key, value := range set {
+			if _, had := fresh.Annotations[key]; !had {
+				added = append(added, key)
+			}
+			metav1.SetMetaDataAnnotation(&fresh.ObjectMeta, key, value)
 		}
 		return u.kube.Patch(ctx, fresh, allow)
 	})
@@ -1946,13 +1958,36 @@ func (s *Server) deleteCluster(w http.ResponseWriter, r *http.Request, u user) {
 	case deleting:
 		writeError(w, http.StatusConflict, block{Why: beingDeleted}.refusal())
 		return
+	case busy != "":
+		writeError(w, http.StatusConflict, provisioner.BusyRefusal(busy))
+		return
 	}
 	if err := u.kube.Delete(r.Context(), c, client.PropagationPolicy(metav1.DeletePropagationBackground), client.Preconditions{UID: &c.UID}); err != nil && !apierrors.IsNotFound(err) {
+		s.withdrawDeletion(ctx, u, c, added)
 		s.kubeError(w, r, err)
 		return
 	}
 	s.Log.InfoContext(r.Context(), "deleted cluster", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name)
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// withdrawDeletion takes off the annotations that deleteCluster added, as the delete was refused: left
+// on, they would let a later delete of the cluster by kubectl skip the guard.
+func (s *Server) withdrawDeletion(ctx context.Context, u user, c *clusterv1.Cluster, added []string) {
+	if len(added) == 0 {
+		return
+	}
+	drop := map[string]any{}
+	for _, key := range added {
+		drop[key] = nil
+	}
+	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": drop}})
+	if err == nil {
+		err = u.kube.Patch(ctx, c.DeepCopy(), client.RawPatch(types.MergePatchType, patch))
+	}
+	if err != nil && !apierrors.IsNotFound(err) {
+		s.Log.ErrorContext(ctx, "taking the deletion annotation off a cluster whose delete was refused", "cluster", c.Namespace+"/"+c.Name, "error", err)
+	}
 }
 
 func (s *Server) kubeconfig(w http.ResponseWriter, r *http.Request, u user) {

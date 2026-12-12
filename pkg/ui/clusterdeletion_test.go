@@ -205,3 +205,62 @@ func TestTheDeletionGuardsRefusalReachesTheUser(t *testing.T) {
 		t.Error("the cluster is being deleted")
 	}
 }
+
+// A restore or Talos upgrade that starts after the first read is met by the delete's own read, so
+// the cluster is not left with the annotation that lifts the guard.
+func TestDeleteReadsBusyAgainBeforeLiftingTheGuard(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, cluster("default", "one"))
+	h.admitClusters()
+	admitted, ok := h.server.currentKube().(client.WithWatch)
+	if !ok {
+		t.Fatal("the admitting client does not watch")
+	}
+	h.server.setKube(interceptor.NewClient(admitted, interceptor.Funcs{
+		Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+			stored := &clusterv1.Cluster{}
+			if err := c.Get(ctx, client.ObjectKeyFromObject(obj), stored); err != nil {
+				return err
+			}
+			// What a restore does in the moment between the read and the patch: the patch below
+			// then conflicts, and the retry reads the cluster busy.
+			if _, busy := stored.Annotations[provisioner.TalosUpgradingAnnotation]; !busy {
+				stored.Annotations = map[string]string{provisioner.TalosUpgradingAnnotation: "web-cp-0 to v1.14.4 since 2026-12-10T10:00:00Z"}
+				if err := c.Update(ctx, stored); err != nil {
+					return err
+				}
+			}
+			return c.Patch(ctx, obj, patch, opts...)
+		},
+	}))
+	b := h.browser()
+	b.signIn("dev@pve")
+	rec := b.do("DELETE", "/api/clusters/default/one", `{"confirm":"one"}`)
+	expect(t, rec, http.StatusConflict)
+	got := storedCluster(t, h, "one")
+	if _, ok := got.Annotations[provisioner.AllowDeletionAnnotation]; ok || !got.DeletionTimestamp.IsZero() {
+		t.Errorf("annotations %v, deleting %v", got.Annotations, !got.DeletionTimestamp.IsZero())
+	}
+}
+
+// A delete the API server refuses leaves no annotation behind that lets a later one pass the guard.
+func TestRefusedDeleteTakesTheGuardBack(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, cluster("default", "one"))
+	h.admitClusters()
+	admitted, ok := h.server.currentKube().(client.WithWatch)
+	if !ok {
+		t.Fatal("the admitting client does not watch")
+	}
+	h.server.setKube(interceptor.NewClient(admitted, interceptor.Funcs{
+		Delete: func(_ context.Context, _ client.WithWatch, obj client.Object, _ ...client.DeleteOption) error {
+			return guardRefusal(obj.GetName())
+		},
+	}))
+	b := h.browser()
+	b.signIn("dev@pve")
+	expect(t, b.do("DELETE", "/api/clusters/default/one", `{"confirm":"one"}`), http.StatusUnprocessableEntity)
+	if _, ok := storedCluster(t, h, "one").Annotations[provisioner.AllowDeletionAnnotation]; ok {
+		t.Error("the annotation that lifts the deletion guard stayed on the cluster")
+	}
+}
