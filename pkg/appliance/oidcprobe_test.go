@@ -101,3 +101,24 @@ func TestMarkPublicIssuersKeepsSavedAnswerWhenUnreachable(t *testing.T) {
 		}
 	}
 }
+
+// Each provider has its own time to answer, so that a few slow ones do not make the later ones read
+// as unreachable.
+func TestMarkPublicIssuersGivesEachProviderItsOwnTime(t *testing.T) {
+	t.Parallel()
+	slow := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { time.Sleep(3 * time.Second) }))
+	t.Cleanup(slow.Close)
+	roots := x509.NewCertPool()
+	roots.AddCert(slow.Certificate())
+	s := &Settings{SiteCA: "site", ClusterOIDC: []OIDCProvider{
+		{IssuerURL: slow.URL + "/a", ClientID: "a"}, {IssuerURL: slow.URL + "/b", ClientID: "b"}, {IssuerURL: slow.URL + "/c", ClientID: "c"},
+	}}
+	if unreachable := s.markPublicIssuers(context.Background(), roots, "", nil); len(unreachable) != 0 {
+		t.Errorf("unreachable = %v, want none", unreachable)
+	}
+	for i := range s.ClusterOIDC {
+		if !s.ClusterOIDC[i].PublicIssuer {
+			t.Errorf("provider %d: PublicIssuer = false, want true", i)
+		}
+	}
+}

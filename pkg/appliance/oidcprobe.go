@@ -8,11 +8,16 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
-// oidcProbeTimeout bounds the whole probe of the all-clusters providers at a save.
-const oidcProbeTimeout = 5 * time.Second
+const (
+	// oidcProbeTimeout bounds the probe of each of the all-clusters providers at a save.
+	oidcProbeTimeout = 5 * time.Second
+	// oidcProbeParallel is how many providers are probed at once.
+	oidcProbeParallel = 4
+)
 
 // markPublicIssuers sets PublicIssuer on every provider without a CA of its own whose issuer
 // serves its discovery document to a client that trusts roots only, through the saved proxy. The
@@ -32,16 +37,31 @@ func (s *Settings) markPublicIssuers(ctx context.Context, roots *x509.CertPool, 
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: oidcProbeTimeout}
-	ctx, cancel := context.WithTimeout(ctx, oidcProbeTimeout)
-	defer cancel()
-	var unreachable []string
+	results := make([]probeResult, len(s.ClusterOIDC))
+	var probing sync.WaitGroup
+	slots := make(chan struct{}, oidcProbeParallel)
 	for i := range s.ClusterOIDC {
 		p := &s.ClusterOIDC[i]
 		p.PublicIssuer = false
 		if p.CertificateAuthority != "" {
 			continue
 		}
-		switch issuerVerifies(ctx, client, p.IssuerURL) {
+		probing.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			ctx, cancel := context.WithTimeout(ctx, oidcProbeTimeout)
+			defer cancel()
+			results[i] = issuerVerifies(ctx, client, p.IssuerURL)
+		})
+	}
+	probing.Wait()
+	var unreachable []string
+	for i := range s.ClusterOIDC {
+		p := &s.ClusterOIDC[i]
+		if p.CertificateAuthority != "" {
+			continue
+		}
+		switch results[i] {
 		case probeVerified:
 			p.PublicIssuer = true
 		case probeRejected:
