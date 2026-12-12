@@ -146,7 +146,7 @@ func (u *TalosUpgrader) stillHoldsQuorum(ctx context.Context, c *clusterv1.Clust
 
 // waitStart is when the wait on subject began, as annotation records it, or now with fresh set when
 // annotation holds no start for subject.
-func (u *TalosUpgrader) waitStart(c *clusterv1.Cluster, annotation, subject string) (since time.Time, fresh bool) {
+func (u *TalosUpgrader) waitStart(c *clusterv1.Cluster, annotation, subject string) (time.Time, bool) {
 	if name, stamp, ok := strings.Cut(c.Annotations[annotation], " "); ok && name == subject {
 		if t, err := time.Parse(time.RFC3339, stamp); err == nil {
 			return t, false

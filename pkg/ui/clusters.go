@@ -1935,17 +1935,7 @@ func (s *Server) deleteCluster(w http.ResponseWriter, r *http.Request, u user) {
 			return nil
 		}
 		allow := client.MergeFromWithOptions(fresh.DeepCopy(), client.MergeFromWithOptimisticLock{})
-		added = nil
-		set := map[string]string{provisioner.AllowDeletionAnnotation: u.ticket.Username}
-		if req.DeleteEtcdSnapshots {
-			set[provisioner.DeleteEtcdSnapshotsAnnotation] = "true"
-		}
-		for key, value := range set {
-			if _, had := fresh.Annotations[key]; !had {
-				added = append(added, key)
-			}
-			metav1.SetMetaDataAnnotation(&fresh.ObjectMeta, key, value)
-		}
+		added = liftDeletionGuard(fresh, deletionAnnotations(u.ticket.Username, &req))
 		return u.kube.Patch(ctx, fresh, allow)
 	})
 	switch {
@@ -1971,21 +1961,38 @@ func (s *Server) deleteCluster(w http.ResponseWriter, r *http.Request, u user) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
+// deletionAnnotations are what lets a cluster be deleted, and what the request asks to go with it.
+func deletionAnnotations(username string, req *confirmRequest) map[string]string {
+	set := map[string]string{provisioner.AllowDeletionAnnotation: username}
+	if req.DeleteEtcdSnapshots {
+		set[provisioner.DeleteEtcdSnapshotsAnnotation] = "true"
+	}
+	return set
+}
+
+// liftDeletionGuard sets the annotations that let c be deleted, and returns those that were not there.
+func liftDeletionGuard(c *clusterv1.Cluster, set map[string]string) []string {
+	var added []string
+	for key, value := range set {
+		if _, had := c.Annotations[key]; !had {
+			added = append(added, key)
+		}
+		metav1.SetMetaDataAnnotation(&c.ObjectMeta, key, value)
+	}
+	return added
+}
+
 // withdrawDeletion takes off the annotations that deleteCluster added, as the delete was refused: left
 // on, they would let a later delete of the cluster by kubectl skip the guard.
 func (s *Server) withdrawDeletion(ctx context.Context, u user, c *clusterv1.Cluster, added []string) {
 	if len(added) == 0 {
 		return
 	}
-	drop := map[string]any{}
+	was := c.DeepCopy()
 	for _, key := range added {
-		drop[key] = nil
+		metav1.SetMetaDataAnnotation(&was.ObjectMeta, key, "")
 	}
-	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": drop}})
-	if err == nil {
-		err = u.kube.Patch(ctx, c.DeepCopy(), client.RawPatch(types.MergePatchType, patch))
-	}
-	if err != nil && !apierrors.IsNotFound(err) {
+	if err := u.kube.Patch(ctx, c.DeepCopy(), client.MergeFrom(was)); err != nil && !apierrors.IsNotFound(err) {
 		s.Log.ErrorContext(ctx, "taking the deletion annotation off a cluster whose delete was refused", "cluster", c.Namespace+"/"+c.Name, "error", err)
 	}
 }

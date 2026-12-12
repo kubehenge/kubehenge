@@ -305,20 +305,14 @@ func (u *TalosUpgrader) look(ctx context.Context, c *clusterv1.Cluster) (*talosS
 	for i := range machines {
 		m := &machines[i]
 		running, ok := MachineTalos(m)
-		switch {
-		case !m.DeletionTimestamp.IsZero():
-			// Going as the cluster scales down or replaces it: a settled cluster has none such for long.
-			return nil, u.holdForMachine(ctx, c, m, target, "to be removed")
-		case !ok || m.Status.NodeRef.Name == "":
-			return nil, u.holdForMachine(ctx, c, m, target, "to join")
+		if what := machineWait(m, ok); what != "" {
+			return nil, u.holdForMachine(ctx, c, m, target, what)
 		}
 		if running == target {
 			continue
 		}
-		if _, waited := c.Annotations[TalosMachineSinceAnnotation]; waited {
-			if err := u.annotate(ctx, c, map[string]any{TalosMachineSinceAnnotation: nil}); err != nil {
-				return nil, err
-			}
+		if err := u.endMachineWait(ctx, c); err != nil {
+			return nil, err
 		}
 		release, err := u.stepTo(ctx, running, target)
 		if err == nil {
@@ -335,6 +329,26 @@ func (u *TalosUpgrader) look(ctx context.Context, c *clusterv1.Cluster) (*talosS
 		return talosStepOf(&p, m), nil
 	}
 	return nil, u.waitNote(ctx, c) // every node runs the release
+}
+
+// machineWait is what a settled cluster's machine m is waited for, or "" when it is up. A machine going
+// as the cluster scales down or replaces it is gone soon, so such a wait is short.
+func machineWait(m *clusterv1.Machine, running bool) string {
+	switch {
+	case !m.DeletionTimestamp.IsZero():
+		return "to be removed"
+	case !running || m.Status.NodeRef.Name == "":
+		return "to join"
+	}
+	return ""
+}
+
+// endMachineWait takes the start of a machine wait off the Cluster once the machine is up.
+func (u *TalosUpgrader) endMachineWait(ctx context.Context, c *clusterv1.Cluster) error {
+	if _, waited := c.Annotations[TalosMachineSinceAnnotation]; !waited {
+		return nil
+	}
+	return u.annotate(ctx, c, map[string]any{TalosMachineSinceAnnotation: nil})
 }
 
 // holdForMachine says the upgrade waits for machine m to join or go, and fails it once the wait has

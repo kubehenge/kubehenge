@@ -37,27 +37,11 @@ func (s *Settings) markPublicIssuers(ctx context.Context, roots *x509.CertPool, 
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: oidcProbeTimeout}
-	results := make([]probeResult, len(s.ClusterOIDC))
-	var probing sync.WaitGroup
-	slots := make(chan struct{}, oidcProbeParallel)
-	for i := range s.ClusterOIDC {
-		p := &s.ClusterOIDC[i]
-		p.PublicIssuer = false
-		if p.CertificateAuthority != "" {
-			continue
-		}
-		probing.Go(func() {
-			slots <- struct{}{}
-			defer func() { <-slots }()
-			ctx, cancel := context.WithTimeout(ctx, oidcProbeTimeout)
-			defer cancel()
-			results[i] = issuerVerifies(ctx, client, p.IssuerURL)
-		})
-	}
-	probing.Wait()
+	results := probeIssuers(ctx, client, s.ClusterOIDC)
 	var unreachable []string
 	for i := range s.ClusterOIDC {
 		p := &s.ClusterOIDC[i]
+		p.PublicIssuer = false
 		if p.CertificateAuthority != "" {
 			continue
 		}
@@ -77,6 +61,28 @@ func (s *Settings) markPublicIssuers(ctx context.Context, roots *x509.CertPool, 
 		}
 	}
 	return unreachable
+}
+
+// probeIssuers probes every provider without a CA of its own, a few at a time, each with its own
+// oidcProbeTimeout so a slow one cannot use up the time of the rest.
+func probeIssuers(ctx context.Context, client *http.Client, providers []OIDCProvider) []probeResult {
+	results := make([]probeResult, len(providers))
+	var probing sync.WaitGroup
+	slots := make(chan struct{}, oidcProbeParallel)
+	for i := range providers {
+		if providers[i].CertificateAuthority != "" {
+			continue
+		}
+		probing.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			probeCtx, cancel := context.WithTimeout(ctx, oidcProbeTimeout)
+			defer cancel()
+			results[i] = issuerVerifies(probeCtx, client, providers[i].IssuerURL)
+		})
+	}
+	probing.Wait()
+	return results
 }
 
 type probeResult int
