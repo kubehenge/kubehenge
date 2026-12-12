@@ -34,6 +34,10 @@ const (
 	// disruption budget keeps on it, or StatefulSets short of ready replicas. It is gone once nothing
 	// holds the node.
 	TalosWaitingAnnotation = "kubehenge.dev/talos-waiting"
+	// TalosHeldSinceAnnotation is when pods first refused to leave the node being drained, as
+	// "<node> <time>". The hold's warning is told from it, so a restart does not start the clock
+	// again. It is gone once the hold ends.
+	TalosHeldSinceAnnotation = "kubehenge.dev/talos-held-since"
 )
 
 // isTalos tells whether a cluster is built from the Talos ClusterClass.
