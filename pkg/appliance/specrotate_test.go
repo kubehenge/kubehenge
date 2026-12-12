@@ -7,7 +7,9 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"filippo.io/age"
 	corev1 "k8s.io/api/core/v1"
@@ -334,5 +336,142 @@ func TestImportOfAnExportOlderThanAKeyReplacementSaysHowManySpecsAreClosed(t *te
 	again, _ := freshAppliance(t, store)
 	if unreadable, err = again.ImportState(ctx, newer, exportPassphrase); err != nil || unreadable != 0 {
 		t.Fatalf("a current export: %d unreadable, %v", unreadable, err)
+	}
+}
+
+// failsSpecPuts fails every Put of a stored spec while fail is set.
+type failsSpecPuts struct {
+	provisioner.ObjectStore
+
+	fail bool
+}
+
+func (s *failsSpecPuts) Put(ctx context.Context, key string, r io.Reader, meta map[string]string) (int64, error) {
+	if s.fail && strings.HasSuffix(key, provisioner.ClusterSpecFile) {
+		return 0, errors.New("the target went away")
+	}
+	return s.ObjectStore.Put(ctx, key, r, meta)
+}
+
+func TestSameRequestFinishesAReSealAfterARemovedRecipientFailed(t *testing.T) {
+	t.Parallel()
+	a, store, at := backedUp(t)
+	leaver, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := EtcdBackupSettings{
+		Target: "minio", EveryHours: 6, Keep: 3, By: "root@pam", Since: *at,
+		SpecRecipients: []string{leaver.Recipient().String()},
+	}
+	if err = a.ConfigureEtcdBackups(context.Background(), &s, "AKID", "secret", passphrase); err != nil {
+		t.Fatal(err)
+	}
+	storeSpecs(t, a, "one")
+	open := a.OpenStore
+	failing := &failsSpecPuts{fail: true}
+	a.OpenStore = func(target *provisioner.BackupTarget, cred map[string][]byte) (provisioner.ObjectStore, error) {
+		failing.ObjectStore, err = open(target, cred)
+		return failing, err
+	}
+	s.SpecRecipients = nil
+	if err = a.ConfigureEtcdBackups(context.Background(), &s, "AKID", "secret", passphrase); err == nil {
+		t.Fatal("a failed re-seal reported success")
+	}
+	failing.fail = false
+	if err = a.ConfigureEtcdBackups(context.Background(), &s, "AKID", "secret", passphrase); err != nil {
+		t.Fatal(err)
+	}
+	requireOpensOnlyWith(t, store, specKeyOf(t, a), leaver)
+}
+
+func TestExportReadsTheKeyPairWhileARotationStartHoldsTheLock(t *testing.T) {
+	t.Parallel()
+	a, _, at := backedUp(t)
+	configure(t, a, *at)
+	storeSpecs(t, a, "one")
+	done := make(chan struct{})
+	a.specMu.Lock()
+	go func() {
+		defer close(done)
+		if _, err := a.currentBackups(); err != nil {
+			t.Error(err)
+		}
+	}()
+	select {
+	case <-done:
+		t.Fatal("the export read the keys while a rotation held the lock")
+	case <-time.After(100 * time.Millisecond):
+	}
+	a.specMu.Unlock()
+	<-done
+}
+
+func TestFirstSealsRunTogetherMakeOneRecoveryKey(t *testing.T) {
+	t.Parallel()
+	a, _, _ := backedUp(t)
+	const n = 32
+	sealed := make([]string, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() {
+			s, err := a.SealSpecSecret([]byte("x"))
+			if err != nil {
+				t.Error(err)
+			}
+			sealed[i] = s
+		})
+	}
+	wg.Wait()
+	for i, s := range sealed {
+		if _, err := a.OpenSpecSecret(s); err != nil {
+			t.Fatalf("seal %d is not opened by the key left behind: %v", i, err)
+		}
+	}
+}
+
+func TestRetiringKeyStaysWhileAnUnreadableSpecHasSecretsOnlyItOpens(t *testing.T) {
+	t.Parallel()
+	a, store, at := backedUp(t)
+	configure(t, a, *at)
+	storeSpecs(t, a, "one")
+	stranger, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	seal := func(plain []byte) (string, error) {
+		calls++
+		if calls == 1 {
+			return a.SealSpecSecret(plain)
+		}
+		return a.sealToRecipients(stranger, plain)
+	}
+	c := &clusterv1.Cluster{Name: "mixed", Namespace: "default"}
+	objs := []client.Object{
+		&corev1.Secret{Name: "a", Namespace: "default", Data: map[string][]byte{"k": []byte("v")}},
+		&corev1.Secret{Name: "b", Namespace: "default", Data: map[string][]byte{"k": []byte("v")}},
+	}
+	raw, err := provisioner.ClusterSpecYAML(c, objs, seal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mixedKey string
+	for key := range store.objects {
+		mixedKey = strings.Replace(key, "default.one", "default.mixed", 1)
+		if mixedKey != key {
+			break
+		}
+	}
+	store.objects[mixedKey] = raw
+	unreadable, err := a.RotateSpecKey(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(unreadable) != 1 || unreadable[0] != mixedKey {
+		t.Fatalf("unreadable specs %v, want %s", unreadable, mixedKey)
+	}
+	if _, err = os.Stat(a.retiringKeyFile()); err != nil {
+		t.Fatalf("the old key is gone though a Secret needs it: %v", err)
 	}
 }

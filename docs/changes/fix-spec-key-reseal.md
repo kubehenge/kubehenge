@@ -5,6 +5,6 @@
 
 ### Fixed
 
-- **Spec recipients:** removing an extra recipient in the backup settings now re-seals the stored specs, so the removed key no longer opens them.
-- **Recovery key:** a spec stored while the key is replaced is sealed to the new key. A spec no known key opens is skipped and listed, and **Replace key** shows how many.
+- **Spec recipients:** removing an extra recipient re-seals the stored specs, so the removed key no longer opens them. If that fails, send the same request again.
+- **Recovery key:** a spec stored while the key is replaced is sealed to the new key. A spec no known key opens is skipped and listed, and the old key is kept while it holds Secrets only that key opens.
 - **Import:** an export older than the last key replacement still imports, and says how many stored specs cannot be opened. A newer export is needed.

@@ -313,24 +313,43 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 		return err
 	}
 	keys.Recipient = identity.Recipient().String()
-	if err := os.MkdirAll(a.etcdBackupDir(), privateDir); err != nil {
+	if err = os.MkdirAll(a.etcdBackupDir(), privateDir); err != nil {
 		return fmt.Errorf("keeping the backups' settings: %w", err)
 	}
-	if err := writeFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
+	if err = writeFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
 		return err
 	}
-	if err := writeJSONFile(a.etcdBackupFile("keys.json"), keys); err != nil {
+	if err = writeJSONFile(a.etcdBackupFile("keys.json"), keys); err != nil {
 		return err
 	}
-	if err := writeJSONFile(a.etcdBackupFile("settings.json"), s); err != nil {
+	reseal, err := a.markSpecReseal(was, s.SpecRecipients)
+	if err != nil {
 		return err
 	}
-	if slices.ContainsFunc(was, func(k string) bool { return !slices.Contains(s.SpecRecipients, k) }) {
-		if _, err := a.resealSpecs(ctx); err != nil {
-			return fmt.Errorf("a removed recipient still opens stored specs, rotate the recovery key to finish: %w", err)
-		}
+	if err = writeJSONFile(a.etcdBackupFile("settings.json"), s); err != nil {
+		return err
+	}
+	if !reseal {
+		return nil
+	}
+	if _, err = a.resealSpecs(ctx); err != nil {
+		return fmt.Errorf("a removed recipient still opens stored specs, send the request again or rotate the recovery key to finish: %w", err)
+	}
+	if err := os.Remove(a.etcdBackupFile("spec-reseal.pending")); err != nil {
+		return fmt.Errorf("finishing the re-seal: %w", err)
 	}
 	return nil
+}
+
+// markSpecReseal writes a marker where a recipient is removed, or one is still there. The marker
+// outlives a failed re-seal, so sending the same request again finishes it.
+func (a *Appliance) markSpecReseal(was, now []string) (bool, error) {
+	pending := a.etcdBackupFile("spec-reseal.pending")
+	_, err := os.Stat(pending)
+	if err != nil && !slices.ContainsFunc(was, func(k string) bool { return !slices.Contains(now, k) }) {
+		return false, nil
+	}
+	return true, writeFileAtomic(pending, nil)
 }
 
 // etcdBackupCredential reads the control-plane nodes from the admin talosconfig into keys, and has

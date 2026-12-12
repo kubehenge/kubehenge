@@ -124,7 +124,9 @@ type Appliance struct {
 
 	mu sync.Mutex
 	// specMu orders every write of a stored spec against a re-seal of it.
-	specMu      sync.Mutex
+	specMu sync.Mutex
+	// keyMu makes the first recovery key once. It is taken inside specMu, never the other way round.
+	keyMu       sync.Mutex
 	siteFault   string
 	job         *Job
 	templateJob *Job

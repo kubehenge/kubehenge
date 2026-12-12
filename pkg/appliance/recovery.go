@@ -164,12 +164,15 @@ func (a *Appliance) currentBackups() (*exportBackups, error) {
 		return nil, errors.New("there are no saved settings")
 	}
 	b := &exportBackups{Settings: *s, Keys: *keys, Target: targetOf(saved.BackupTargets, s.Target)}
+	// A rotation start writes both key files under the lock, so they are read as a pair.
+	a.specMu.Lock()
 	if raw, err := os.ReadFile(a.specKeyFile()); err == nil {
 		b.SpecKey = strings.TrimSpace(string(raw))
 	}
 	if old, ok := a.retiringSpecIdentity(); ok {
 		b.RetiringSpecKey = old.String()
 	}
+	a.specMu.Unlock()
 	if sealed, err := os.ReadFile(a.sealedStateKeyPath()); err == nil {
 		b.sealedKey = sealed
 	}
