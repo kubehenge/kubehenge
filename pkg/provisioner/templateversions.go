@@ -124,7 +124,6 @@ func (p *TemplateVersions) publishSnapshotStorages(ctx context.Context) error {
 func (p *TemplateVersions) publishTemplates(ctx context.Context) error {
 	seen, err := listPoolTemplates(ctx, p.Proxmox)
 	if err != nil {
-		p.markTemplateNodes(ctx, nil, nil, err)
 		return err
 	}
 	storages := strings.Join(seen.storages, ",")
@@ -170,7 +169,7 @@ func (p *TemplateVersions) publishTemplates(ctx context.Context) error {
 		p.annotate(ctx, "rke2", NodeImageOlderAnnotation, older),
 		p.annotate(ctx, "k3s", NodeImageOlderAnnotation, older),
 	)
-	p.markTemplateNodes(ctx, seen.down, seen.builds, nil)
+	p.markTemplateNodes(ctx, seen.down, seen.builds)
 	return err
 }
 

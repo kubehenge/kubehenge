@@ -263,13 +263,13 @@ func TestTemplateNodeDownIsAConditionOnTheClusterAndClearsWhenTheNodeIsBack(t *t
 		t.Errorf("the class records builds %v, %v; want both kept", builds, err)
 	}
 
-	// The templates cannot be listed: the verdict is no longer known.
+	// The templates cannot be listed: the condition stays, since clones are still refused.
 	view.setUnreadable(true)
 	if err := p.publish(ctx); err == nil {
 		t.Fatal("publishing succeeded without the templates")
 	}
-	if got = condition(); got == nil || got.Status != metav1.ConditionUnknown || got.Reason != TemplateNodeUnreadReason || !strings.Contains(got.Message, "403 Forbidden") {
-		t.Errorf("condition %+v; want Unknown with the error", got)
+	if got = condition(); got == nil || got.Status != metav1.ConditionTrue || got.Reason != TemplateNodeDownReason {
+		t.Errorf("condition %+v; want TemplateNodeDown kept", got)
 	}
 	view.setUnreadable(false)
 
