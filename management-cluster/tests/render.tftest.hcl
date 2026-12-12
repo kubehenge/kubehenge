@@ -2807,11 +2807,11 @@ run "proxy_setting_rolls_the_operator_the_helm_addon_provider_and_the_controller
 
   assert {
     condition = (
-      yamldecode(helm_release.cluster_api_operator.values[0]).podAnnotations == { "kubehenge.dev/proxy" = sha256(jsonencode(var.proxy)) } &&
-      yamldecode(helm_release.kubehenge.values[0]).proxy.hash == sha256(jsonencode(var.proxy)) &&
+      yamldecode(helm_release.cluster_api_operator.values[0]).podAnnotations == { "kubehenge.dev/proxy" = sha256(jsonencode(["00000000-0000-0000-0000-000000000000", var.proxy])) } &&
+      yamldecode(helm_release.kubehenge.values[0]).proxy.hash == sha256(jsonencode(["00000000-0000-0000-0000-000000000000", var.proxy])) &&
       anytrue([for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers : (
         p.name == "helm" &&
-        yamldecode(p.spec.patches[1].patch).spec.template.metadata.annotations == { "kubehenge.dev/proxy" = sha256(jsonencode(var.proxy)) }
+        yamldecode(p.spec.patches[1].patch).spec.template.metadata.annotations == { "kubehenge.dev/proxy" = sha256(jsonencode(["00000000-0000-0000-0000-000000000000", var.proxy])) }
       )])
     )
     error_message = "the operator, the Add-on Provider for Helm and the controller carry one hash of the whole proxy setting, so that a new address, exception or password restarts them"
@@ -2831,7 +2831,10 @@ run "proxy_password_change_changes_the_hash" {
   }
 
   assert {
-    condition     = yamldecode(helm_release.kubehenge.values[0]).proxy.hash != sha256(jsonencode({ url = "http://alice:pw@proxy.example.com:3128", no_proxy = "pve.example.org", ca_bundle = "" }))
-    error_message = "a rotated password changes the hash"
+    condition = (
+      yamldecode(helm_release.kubehenge.values[0]).proxy.hash == sha256(jsonencode(["00000000-0000-0000-0000-000000000000", var.proxy])) &&
+      yamldecode(helm_release.kubehenge.values[0]).proxy.hash != sha256(jsonencode(["00000000-0000-0000-0000-000000000000", { url = "http://alice:pw@proxy.example.com:3128", no_proxy = "pve.example.org", ca_bundle = "" }]))
+    )
+    error_message = "a rotated password changes the hash, and the hash is keyed"
   }
 }

@@ -77,9 +77,10 @@ locals {
   trusted_ca_annotation = "kubehenge.dev/trusted-ca"
 
   # The same for the rest of the proxy setting, which every consumer reads from the Secret as it starts.
-  # The hash holds the address with its credentials, the exceptions and the authority, and shows none.
+  # The hash holds the address with its credentials, the exceptions and the authority, keyed with the
+  # Cluster API token's secret so that it shows none and cannot be used to test a guessed password.
   proxy_annotation = "kubehenge.dev/proxy"
-  proxy_hash       = local.proxy_enabled ? nonsensitive(sha256(jsonencode(var.proxy))) : ""
+  proxy_hash       = local.proxy_enabled ? nonsensitive(sha256(jsonencode([local.cluster_api_token_secret, var.proxy]))) : ""
   proxy_pod_annotations = merge(
     local.outbound_has_ca ? { (local.trusted_ca_annotation) = sha256(local.outbound_ca) } : {},
     local.proxy_enabled ? { (local.proxy_annotation) = local.proxy_hash } : {},
