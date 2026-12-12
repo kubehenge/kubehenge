@@ -380,6 +380,8 @@ const negativePolarity = new Set([
   "CertificatesExpiring",
   "VMsNotRunning",
   "VMsMissing",
+  "VMLeftPool",
+  "TemplateDuplicate",
   "StorageNearlyFull",
   "TemplateNodeDown",
   "TemplateMissing",

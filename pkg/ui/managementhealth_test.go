@@ -106,6 +106,15 @@ func TestManagementHealthSaysWhenHostMaintenanceIsNotVisible(t *testing.T) {
 	}
 }
 
+func TestManagementHealthIsDegradedWithoutQuorum(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, reachMap(`{"ok":true,"noQuorum":true,"checked":"2026-01-02T12:00:00Z"}`))
+	got := readHealth(t, h, "admin@pve", http.StatusOK)
+	if got.Proxmox == nil || !got.Proxmox.NoQuorum || got.Verdict != managementDegraded {
+		t.Fatalf("health %+v, verdict %q, want degraded with no quorum", got.Proxmox, got.Verdict)
+	}
+}
+
 func TestManagementHealthNamesTheNodesThatDoNotAnswerForwardedCalls(t *testing.T) {
 	t.Parallel()
 	raw := `{"ok":true,"checked":"2026-01-02T12:00:00Z","unreachable":[{"node":"pve2","reason":"HTTP 596: certificate verify failed"}]}`

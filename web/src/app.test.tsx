@@ -255,7 +255,7 @@ describe("sign-in", () => {
   });
 
   it("shows Proxmox VE's refusal", async () => {
-    fakeServer({
+    const calls = fakeServer({
       "GET /api/session": () => ({ status: 401 }),
       "GET /api/realms": () => ({ body: [{ realm: "pve", type: "pve" }] }),
       "POST /api/session": () => ({
@@ -270,12 +270,16 @@ describe("sign-in", () => {
     const name = await screen.findByLabelText("User name");
     expect(name).toHaveFocus();
     await user.type(name, "alice@pve");
-    expect(screen.getByLabelText("Realm")).toBeDisabled();
+    expect(screen.getByLabelText("Realm")).toBeEnabled();
     await user.type(screen.getByLabelText("Password"), "wrong");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
       "Sign-in failed. Check the user name, password and realm, or set up the required second factor.",
     );
+    expect(calls.findLast((c) => c.key === "POST /api/session")?.body).toMatchObject({
+      username: "alice@pve",
+      realm: "pve",
+    });
   });
 
   it("signs in with an API token for a user whose second factor is a security key", async () => {
@@ -850,6 +854,38 @@ describe("clusters", () => {
     for (const a of links) {
       expect(a).toHaveAttribute("rel", "noopener noreferrer");
     }
+  });
+
+  it("links a cluster to its add-ons' web interfaces", async () => {
+    window.history.replaceState(null, "", "/clusters/default/web");
+    const webInterfaces = [
+      { name: "Grafana", url: "https://grafana.example.org" },
+      { name: "Argo CD", url: "https://argo.example.org" },
+    ];
+    fakeServer({
+      ...signedIn,
+      "GET /api/clusters/default/web": () => ({ body: { ...web, webInterfaces } }),
+    });
+    render(<App />);
+    await screen.findByRole("button", { name: "Scale" });
+    expect(screen.getByText("Web interfaces")).toBeInTheDocument();
+    for (const { name, url } of webInterfaces) {
+      const a = screen.getByRole("link", { name });
+      expect(screen.getByText(new URL(url).host)).toBeInTheDocument();
+      expect(a).toHaveAttribute("href", url);
+      expect(a).toHaveAttribute("target", "_blank");
+      expect(a).toHaveAttribute("rel", "noopener noreferrer");
+    }
+  });
+
+  it("shows no web interface links for a cluster without any", async () => {
+    window.history.replaceState(null, "", "/clusters/default/web");
+    fakeServer({ ...signedIn, "GET /api/clusters/default/web": () => ({ body: web }) });
+    render(<App />);
+    await screen.findByRole("button", { name: "Scale" });
+    expect(screen.queryByText("Web interfaces")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Grafana" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Argo CD" })).toBeNull();
   });
 
   it("shows machines in their own view, and says when the cluster is gone", async () => {
