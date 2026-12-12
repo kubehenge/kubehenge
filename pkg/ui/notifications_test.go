@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +17,7 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/notify"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
@@ -127,6 +130,56 @@ func TestAClusterProblemIsToldOnceItHasStoodAndAgainWhenItClears(t *testing.T) {
 	h.server.notifyOnce(ctx)
 	if got := titles(target.taken()); len(got) != 1 || got[0] != "resolved Resolved: one: VM paused" {
 		t.Fatalf("told %v, want it resolved", got)
+	}
+}
+
+func TestFailingManagementBackupsAreToldOncePerStreakAndWhenTheySucceed(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	a := &appliance.Appliance{Dir: t.TempDir()}
+	h.server.Appliance = a
+	target := newHook(t)
+	notifyTarget(t, h, notify.PurposeWebhook, map[string]string{"url": target.URL})
+	ctx := t.Context()
+	record := func(body string) {
+		t.Helper()
+		dir := filepath.Join(a.Dir, "etcd-backup")
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		for name, content := range map[string]string{"settings.json": `{"target":"s3"}`, "status.json": body} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	failed := func(at time.Time) string {
+		return `{"error":"the target refuses the key","failed":"` + at.UTC().Format(time.RFC3339) + `"}`
+	}
+	look := func() []notify.Notice {
+		t.Helper()
+		h.clock = h.clock.Add(notifyHold)
+		h.server.notifyOnce(ctx)
+		return target.taken()
+	}
+	record(failed(h.clock))
+	h.server.notifyOnce(ctx)
+	got := look()
+	if len(got) != 1 || got[0].Title != "Management cluster's etcd backups are failing" || got[0].Severity != notify.Error ||
+		!strings.Contains(got[0].Text, "the target refuses the key") {
+		t.Fatalf("told %+v, want the failing backups once", got)
+	}
+	record(failed(h.clock))
+	if got := look(); len(got) != 0 {
+		t.Fatalf("told %v again on a retry", titles(got))
+	}
+	record(`{"last":{"name":"snap"}}`)
+	if got := titles(look()); len(got) != 1 || got[0] != "resolved Resolved: Management cluster's etcd backups are failing" {
+		t.Fatalf("told %v, want the recovery", got)
+	}
+	record(`{"last":{"name":"snap"},"error":"deleting older snapshots: full"}`)
+	if got := look(); len(got) != 0 {
+		t.Fatalf("told %v for a prune that failed alone", titles(got))
 	}
 }
 
@@ -287,5 +340,101 @@ func TestManyNoticesGoAsOneWithTheWorstFirst(t *testing.T) {
 	got := target.taken()
 	if len(got) != 1 || got[0].Severity != notify.Error || !strings.HasPrefix(got[0].Text, "cluster f\n") {
 		t.Fatalf("told %+v, want one notice, the error first", got)
+	}
+}
+
+func expiryAppliance(t *testing.T, h *harness, expires time.Time) {
+	t.Helper()
+	if h.server.Appliance == nil {
+		h.server.Appliance = &appliance.Appliance{Dir: t.TempDir()}
+	}
+	dir := filepath.Join(h.server.Appliance.Dir, "management")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(appliance.Applied{CredentialsExpire: expires})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "applied.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func expiryKeys(h *harness) []string {
+	var found notifyFound
+	h.server.findExpiries(&found)
+	keys := make([]string, 0, len(found.problems))
+	for i := range found.problems {
+		keys = append(keys, found.problems[i].Key)
+	}
+	return keys
+}
+
+func TestAdminCredentialsAreToldInTheirLastMonthRepeatedWeeklyAndResolvedOnRenewal(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	day := 24 * time.Hour
+	expiryAppliance(t, h, h.clock.Add(31*day))
+	if got := expiryKeys(h); len(got) != 0 {
+		t.Fatalf("31 days ahead told %v", got)
+	}
+	expiryAppliance(t, h, h.clock.Add(29*day))
+	if got := expiryKeys(h); len(got) != 1 || got[0] != notifyCredentialsKey {
+		t.Fatalf("29 days ahead told %v", got)
+	}
+	var found notifyFound
+	h.server.findExpiries(&found)
+	st := notifyState{}
+	st.step(h.clock, &found)
+	if got := st.step(h.clock.Add(notifyHold), &found); len(got) != 1 || got[0].Severity != notify.Warning || !strings.Contains(got[0].Text, "apply") {
+		t.Fatalf("told %+v, want the warning", got)
+	}
+	if got := st.step(h.clock.Add(notifyHold+6*day), &found); len(got) != 0 {
+		t.Fatalf("told %v inside the week", titles(got))
+	}
+	if got := st.step(h.clock.Add(notifyHold+7*day), &found); len(got) != 1 {
+		t.Fatalf("told %v after the week, want it again", titles(got))
+	}
+	expiryAppliance(t, h, h.clock.Add(365*day))
+	found = notifyFound{read: map[string]bool{"": true}}
+	h.server.findExpiries(&found)
+	got := st.step(h.clock.Add(notifyHold+8*day), &found)
+	if len(got) != 1 || got[0].Severity != notify.Resolved {
+		t.Fatalf("told %+v after the apply, want it resolved", got)
+	}
+}
+
+func TestAnInstallerCertificateIsToldInItsLastMonthAndOthersAreNot(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	day := 24 * time.Hour
+	h.serveCertificate(h.clock.Add(31*day), []string{certificateHost}, certificateAddress.String())
+	if got := expiryKeys(h); len(got) != 0 {
+		t.Fatalf("31 days ahead told %v", got)
+	}
+	c := h.serveCertificate(h.clock.Add(10*day), []string{certificateHost}, certificateAddress.String())
+	if got := expiryKeys(h); len(got) != 1 || got[0] != notifyInterfaceCertificateKey {
+		t.Fatalf("10 days ahead told %v", got)
+	}
+	var found notifyFound
+	h.server.findExpiries(&found)
+	st := notifyState{}
+	st.step(h.clock, &found)
+	if got := st.step(h.clock.Add(notifyHold), &found); len(got) != 1 || !strings.Contains(got[0].Text, "install.sh --certificate") {
+		t.Fatalf("told %+v, want the warning", got)
+	}
+	for _, source := range []string{certificateACME, certificateApplianceCA, certificateSelfSigned, certificateUploaded} {
+		c.live.Store(&servedCertificate{pair: c.served().pair, source: source})
+		if got := expiryKeys(h); len(got) != 0 {
+			t.Errorf("a %s certificate told %v", source, got)
+		}
+	}
+	h.serveCertificate(h.clock.Add(800*day), []string{certificateHost}, certificateAddress.String())
+	found = notifyFound{read: map[string]bool{"": true}}
+	h.server.findExpiries(&found)
+	got := st.step(h.clock.Add(2*notifyHold), &found)
+	if len(got) != 1 || got[0].Severity != notify.Resolved {
+		t.Fatalf("told %+v after renewal, want it resolved", got)
 	}
 }
