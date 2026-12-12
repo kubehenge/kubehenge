@@ -193,7 +193,9 @@ awk '{print $2}' "${work}/vms-before" > "${work}/management-ids"
 step "a ${cluster_name} cluster of the published release's template, built through its interface"
 # The user's steps: a template of the line, then a cluster of it. The upgrade changes the template
 # tags of a line, and this cluster must still be able to grow after it. An RKE2 build runs offline and
-# takes no network.
+# takes no network. The workers get the class's least memory (rke2.yaml of the published release,
+# 4096 MiB, as the control plane's default is), since the default 6144 MiB workers beside the
+# rolling control plane do not fit the runner. The appliance has no kubectl to read the class from.
 body=$(jq -n --arg n "${KUBEHENGE_E2E_NODE}" --arg s "${KUBEHENGE_E2E_STORAGE:-local}" \
     '{distribution: "rke2", node: $n, storage: $s, importStorage: $s, cpuType: "host"}')
 expect 202 "building the RKE2 template" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/templates" "${body}"
@@ -206,7 +208,7 @@ mirrors=$(jq -c '.registryMirrors // {} | to_entries | map({registry: .key, endp
 body=$(jq -n --argjson m "${mirrors}" --arg n "${cluster_name}" --arg v "${cluster_version}" --arg e "${KUBEHENGE_E2E_ENDPOINT}" --arg a "${KUBEHENGE_E2E_ADDRESSES}" \
     --arg p "${KUBEHENGE_E2E_PREFIX}" --arg g "${KUBEHENGE_E2E_GATEWAY}" --arg d "${KUBEHENGE_E2E_DNS}" --arg s "${KUBEHENGE_E2E_STORAGE:-local}" \
     --arg b "${KUBEHENGE_E2E_BRIDGE:-vmbr0}" '{name: $n, class: "kubehenge-rke2", version: $v, controlPlaneReplicas: 1, workerReplicas: 1,
-        variables: ({controlPlaneEndpoint: $e, storage: $s,
+        variables: ({controlPlaneEndpoint: $e, storage: $s, workerMachine: {memoryMiB: 4096},
             network: {bridge: $b, addresses: ($a | split(",")), prefix: ($p | tonumber), gateway: $g, dnsServers: ($d | split(","))}}
             + if ($m | length) > 0 then {registryMirrors: $m} else {} end)}')
 expect 201 "creating the cluster" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/clusters" "${body}"
@@ -243,6 +245,11 @@ expect 200 "scaling the workers to 2" request "${work}/admin.jar" -X PATCH -H 'C
 until_true 1800 "the second worker ready" workers_ready 2
 export KUBEHENGE_E2E_ACTIVITY=created
 interface_checks
+# Back to one worker before the upgrade rolls the control plane: with two, the roll's extra node
+# took the runner's guests past its memory.
+body='{"workerPools": {"'"${pool_name}"'": 1}}'
+expect 200 "scaling the workers back to 1" request "${work}/admin.jar" -X PATCH -H 'Content-Type: application/json' -H "X-Kubehenge-CSRF: ${admin_csrf}" -d "${body}" "${ui}${cluster_path}"
+until_true 1800 "the cluster back to one worker" workers_ready 1
 
 step "upgrade the management cluster to what ${new} carries"
 # The tree under test's controller image is in no release, so the apply names it, as a release
