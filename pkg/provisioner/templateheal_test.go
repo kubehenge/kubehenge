@@ -197,6 +197,34 @@ func TestHealMissingARestartNeitherAsksTwiceNorForgets(t *testing.T) {
 	}
 }
 
+func TestHealMissingWithTheRefreshOffSaysWhoBuildsIt(t *testing.T) {
+	t.Parallel()
+	c := healCluster("a")
+	c.Spec.Topology.ClassRef.Name = "kubehenge-kubeadm"
+	c.Spec.Topology.Version = "v1.36.5"
+	kube := healKube(t, c)
+	p := healVersions(kube, day(20))
+	if err := p.healMissing(context.Background(), &poolTemplates{builds: NodeImageBuilds{}}); err != nil {
+		t.Fatal(err)
+	}
+	cond := healState(t, kube, "a")
+	const want = "Machine changes wait for template kubeadm-v1.36.5-almalinux-10. The template refresh is off. An administrator builds it in Administration"
+	if cond == nil || cond.Reason != HealOff || !strings.Contains(cond.Message, want) {
+		t.Fatalf("%+v", cond)
+	}
+	lines, err := ClusterLines(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	built := NodeImageBuilds{templates.LineKey(lines[0]): {day(1)}}
+	if err := p.healMissing(context.Background(), &poolTemplates{builds: built}); err != nil {
+		t.Fatal(err)
+	}
+	if cond := healState(t, kube, "a"); cond != nil {
+		t.Errorf("kept %+v", cond)
+	}
+}
+
 func TestHealMissingLeavesTalosAndAnOffRefreshAlone(t *testing.T) {
 	t.Parallel()
 	talos := healCluster("t")

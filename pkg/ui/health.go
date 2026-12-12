@@ -223,6 +223,8 @@ type poolView struct {
 	Message    string `json:"message,omitempty"`
 	// Autoscaling is set for a pool the cluster autoscaler sizes.
 	Autoscaling *poolAutoscaling `json:"autoscaling,omitempty"`
+	// AutoscalerDown says that the autoscaler of an autoscaled pool does not run, and why.
+	AutoscalerDown string `json:"autoscalerDown,omitempty"`
 }
 
 type controlPlaneView struct {
@@ -363,6 +365,9 @@ func (s *Server) readHealth(ctx context.Context, kube client.Client, c *clusterv
 	wg.Go(func() { m = readManagement(ctx, kube, c) })
 	wg.Go(func() { wl = s.readWorkload(ctx, kube, c, managed) })
 	wg.Wait()
+	if m.deploymentsErr == nil && m.hasAutoscaledPool() {
+		m.autoscalerDown = autoscalerDown(ctx, kube, c, &wl, s.now())
+	}
 	for what, err := range m.failures() {
 		s.Log.ErrorContext(ctx, "reading a cluster's health", "cluster", c.Namespace+"/"+c.Name, "what", what, "error", err)
 	}
@@ -378,7 +383,7 @@ func assemble(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now tim
 		Nodes:        nodesSection(c, m, wl, now, &a),
 		Pods:         podsSection(wl, now, &a),
 		Volumes:      volumesSection(wl, now, &a),
-		Addons:       addonsSection(c, m, &a),
+		Addons:       addonsSection(c, m, now, &a),
 		Pools:        poolsSection(m, &a),
 		ControlPlane: controlPlaneSection(c, m, &a),
 		HealthChecks: healthChecksSection(c, m, &a),
@@ -394,6 +399,7 @@ func assemble(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now tim
 	}
 	watchAttention(c, &a)
 	etcdAttention(c, &a)
+	etcdSnapshotAttention(c, now, &a)
 	pausedAttention(c, now, &a)
 	v.Attention = a.sorted()
 	v.Verdict = verdict(c, wl.unreachable(), v.Attention)

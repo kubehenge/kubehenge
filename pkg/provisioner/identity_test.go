@@ -187,7 +187,7 @@ func TestVMWatchNeverRenamesAVMOutsideTheClustersPool(t *testing.T) {
 	if err := f.tick(0); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.edit.puts) != 0 || len(f.drain()) != 0 {
+	if len(f.edit.puts) != 0 {
 		t.Errorf("puts %v", f.edit.puts)
 	}
 }

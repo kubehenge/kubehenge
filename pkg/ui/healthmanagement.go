@@ -20,8 +20,20 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
+// addonsGroup is the API group of the Add-on Provider for Helm and of Cluster API's ClusterResourceSet.
+const addonsGroup = "addons.cluster.x-k8s.io"
+
 // helmReleaseProxyList is the Add-on Provider for Helm's record of each add-on's release in a cluster.
-var helmReleaseProxyList = schema.GroupVersionKind{Group: "addons.cluster.x-k8s.io", Version: "v1alpha1", Kind: "HelmReleaseProxyList"}
+var helmReleaseProxyList = schema.GroupVersionKind{Group: addonsGroup, Version: "v1alpha1", Kind: "HelmReleaseProxyList"}
+
+// clusterResourceSetKind is the ClusterResourceSet that applies a cluster's first resources.
+var clusterResourceSetKind = schema.GroupVersionKind{Group: addonsGroup, Version: "v1beta2", Kind: "ClusterResourceSet"}
+
+// How long an add-on release or the cluster's first resources may stay unfinished before a warning.
+const (
+	addonStuckAfter     = 15 * time.Minute
+	resourcesStuckAfter = 5 * time.Minute
+)
 
 // managementRead is what the management cluster holds about a cluster, read with the interface's
 // own account.
@@ -36,8 +48,13 @@ type managementRead struct {
 	controlPlaneErr error
 	releases        []unstructured.Unstructured
 	releasesErr     error
-	events          []corev1.Event
-	eventsErr       error
+	// resourceSet is the cluster's ClusterResourceSet, nil while it has none.
+	resourceSet    *unstructured.Unstructured
+	resourceSetErr error
+	events         []corev1.Event
+	eventsErr      error
+	// autoscalerDown says why the autoscaler of the cluster's autoscaled pools does not run.
+	autoscalerDown string
 }
 
 // failures are the reads that failed, by what they read.
@@ -45,7 +62,7 @@ func (m *managementRead) failures() map[string]error {
 	out := map[string]error{}
 	for what, err := range map[string]error{
 		"machines": m.machinesErr, "machine deployments": m.deploymentsErr, "machine health checks": m.checksErr,
-		"control plane": m.controlPlaneErr, "add-on releases": m.releasesErr, "events": m.eventsErr,
+		"control plane": m.controlPlaneErr, "add-on releases": m.releasesErr, "cluster resource set": m.resourceSetErr, "events": m.eventsErr,
 	} {
 		if err != nil {
 			out[what] = err
@@ -79,6 +96,15 @@ func readManagement(ctx context.Context, kube client.Client, c *clusterv1.Cluste
 	read(&m.checksErr, func(ctx context.Context) error { return kube.List(ctx, &checks, in, ofCluster) })
 	read(&m.releasesErr, func(ctx context.Context) error { return kube.List(ctx, releases, in, ofCluster) })
 	read(&m.eventsErr, func(ctx context.Context) error { return kube.List(ctx, &events, in, client.Limit(healthListLimit)) })
+	read(&m.resourceSetErr, func(ctx context.Context) error {
+		set := &unstructured.Unstructured{}
+		set.SetGroupVersionKind(clusterResourceSetKind)
+		err := kube.Get(ctx, client.ObjectKey{Namespace: c.Namespace, Name: provisioner.ResourceSetName(c)}, set)
+		if err == nil {
+			m.resourceSet = set
+		}
+		return client.IgnoreNotFound(err)
+	})
 	read(&m.controlPlaneErr, func(ctx context.Context) error {
 		// Until the topology has made it, there is none to read.
 		if c.Spec.ControlPlaneRef.Name == "" {
@@ -383,7 +409,8 @@ func podRequests(pods []corev1.Pod) map[string]podSums {
 }
 
 // addonsSection lists the cluster's add-on releases as the Add-on Provider for Helm records them.
-func addonsSection(c *clusterv1.Cluster, m *managementRead, a *attention) section[addonView] {
+func addonsSection(c *clusterv1.Cluster, m *managementRead, now time.Time, a *attention) section[addonView] {
+	resourcesAttention(m.resourceSet, now, a)
 	s := section[addonView]{Items: []addonView{}}
 	if m.releasesErr != nil {
 		s.Error = problem(m.releasesErr)
@@ -410,21 +437,52 @@ func addonsSection(c *clusterv1.Cluster, m *managementRead, a *attention) sectio
 				}
 			}
 		}
-		switch {
-		case v.Status == "failed":
-			a.add(severityError, sectionAddons, "Add-on "+v.Name+" failed", v.Message, v.Since)
-		case v.Ready:
-		case v.Status == "" || strings.HasPrefix(v.Status, "pending"):
-			a.add(severityProgress, sectionAddons, "Add-on "+v.Name+" being installed", v.Message, v.Since)
-		default:
-			a.add(severityWarning, sectionAddons, "Add-on "+v.Name+" not ready", v.Message, v.Since)
-		}
+		releaseAttention(u, &v, now, a)
 		s.Items = append(s.Items, v)
 	}
 	slices.SortFunc(s.Items, func(x, y addonView) int {
 		return cmp.Or(strings.Compare(x.Name, y.Name), strings.Compare(x.Release, y.Release))
 	})
 	return s
+}
+
+// releaseAttention adds what a release needs a look for. The provider retries a release by itself,
+// so a warning says where to read why it does not finish.
+func releaseAttention(u *unstructured.Unstructured, v *addonView, now time.Time, a *attention) {
+	removing := u.GetDeletionTimestamp()
+	hint := "Retries by itself. Run kubectl describe helmreleaseproxy " + u.GetName() + "."
+	switch {
+	case removing != nil:
+		severity, message := severityProgress, v.Message
+		if now.Sub(removing.Time) >= addonStuckAfter {
+			severity, message = severityWarning, strings.TrimSpace(v.Message+" "+hint)
+		}
+		a.add(severity, sectionAddons, "Add-on "+v.Name+" being removed", message, removing.Time)
+	case v.Status == "failed":
+		a.add(severityError, sectionAddons, "Add-on "+v.Name+" failed", strings.TrimSpace(v.Message+" "+hint), v.Since)
+	case v.Ready:
+	case v.Status == "" || strings.HasPrefix(v.Status, "pending"):
+		if !v.Since.IsZero() && now.Sub(v.Since) >= addonStuckAfter {
+			a.add(severityWarning, sectionAddons, "Add-on "+v.Name+" not ready", strings.TrimSpace(v.Message+" "+hint), v.Since)
+			return
+		}
+		a.add(severityProgress, sectionAddons, "Add-on "+v.Name+" being installed", v.Message, v.Since)
+	default:
+		a.add(severityWarning, sectionAddons, "Add-on "+v.Name+" not ready", v.Message, v.Since)
+	}
+}
+
+// resourcesAttention warns once the ClusterResourceSet has not applied the cluster's resources for
+// resourcesStuckAfter, with the reason it records.
+func resourcesAttention(set *unstructured.Unstructured, now time.Time, a *attention) {
+	if set == nil {
+		return
+	}
+	applied := findCondition(unstructuredConditions(set), "ResourcesApplied")
+	if applied == nil || applied.Status != string(metav1.ConditionFalse) || now.Sub(applied.Since) < resourcesStuckAfter {
+		return
+	}
+	a.add(severityWarning, sectionAddons, "Cluster resources not applied", applied.Message, applied.Since)
 }
 
 // withCertManagerCause leads Helm's refusal of a cert-manager kind with what it means: the cluster
@@ -465,6 +523,9 @@ func poolsSection(m *managementRead, a *attention) section[poolView] {
 			Desired: deref(md.Spec.Replicas), Ready: deref(md.Status.ReadyReplicas),
 			Available: deref(md.Status.AvailableReplicas), UpToDate: deref(md.Status.UpToDateReplicas),
 			Autoscaling: autoscalingOf(md.Annotations),
+		}
+		if v.Autoscaling != nil {
+			v.AutoscalerDown = m.autoscalerDown
 		}
 		conds := md.Status.Conditions
 		rolling := meta.FindStatusCondition(conds, clusterv1.MachineDeploymentRollingOutCondition)

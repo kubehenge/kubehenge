@@ -42,6 +42,9 @@ func (a apiAccess) String() string {
 type accessLog struct {
 	mu   sync.Mutex
 	seen map[apiAccess]bool
+	// calls runs one request at a time, since the fake client adds a kind it does not know
+	// to its scheme on a read, and the Health page reads in parallel.
+	calls sync.Mutex
 }
 
 func (l *accessLog) note(c client.Client, verb string, obj runtime.Object, namespace, name string) {
@@ -61,28 +64,40 @@ func (l *accessLog) note(c client.Client, verb string, obj runtime.Object, names
 func (l *accessLog) watching(kube client.WithWatch) client.WithWatch {
 	return interceptor.NewClient(kube, interceptor.Funcs{
 		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			l.calls.Lock()
+			defer l.calls.Unlock()
 			l.note(c, "get", obj, key.Namespace, key.Name)
 			return c.Get(ctx, key, obj, opts...)
 		},
 		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			l.calls.Lock()
+			defer l.calls.Unlock()
 			var o client.ListOptions
 			o.ApplyOptions(opts)
 			l.note(c, "list", list, o.Namespace, "")
 			return c.List(ctx, list, opts...)
 		},
 		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			l.calls.Lock()
+			defer l.calls.Unlock()
 			l.note(c, "create", obj, obj.GetNamespace(), "")
 			return c.Create(ctx, obj, opts...)
 		},
 		Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+			l.calls.Lock()
+			defer l.calls.Unlock()
 			l.note(c, "update", obj, obj.GetNamespace(), obj.GetName())
 			return c.Update(ctx, obj, opts...)
 		},
 		Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+			l.calls.Lock()
+			defer l.calls.Unlock()
 			l.note(c, "patch", obj, obj.GetNamespace(), obj.GetName())
 			return c.Patch(ctx, obj, patch, opts...)
 		},
 		Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			l.calls.Lock()
+			defer l.calls.Unlock()
 			l.note(c, "delete", obj, obj.GetNamespace(), obj.GetName())
 			return c.Delete(ctx, obj, opts...)
 		},
