@@ -70,3 +70,24 @@ func TestClusterShowsItsDeployKey(t *testing.T) {
 		t.Errorf("GitOps %+v", view.GitOps)
 	}
 }
+
+func TestAnUnreadableDeployKeyKeepsTheRestOfGitOps(t *testing.T) {
+	t.Parallel()
+	c := cluster("default", "one")
+	c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, clusterv1.ClusterVariable{Name: gitopsVariable, Value: apiextensionsv1.JSON{
+		Raw: []byte(`{"enabled":true,"knownHosts":"git.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n"}`),
+	}})
+	keys := &corev1.Secret{Namespace: "default", Name: "one-gitops", Data: map[string][]byte{"identity.pub": []byte("damaged")}}
+	h := newHarness(t, c, keys)
+	v := h.browser()
+	v.signIn("viewer@pve")
+	rec := v.do("GET", "/api/clusters/default/one", "")
+	expect(t, rec, http.StatusOK)
+	var view clusterView
+	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if view.GitOps == nil || view.GitOps.KeyState != "Key unreadable" || view.GitOps.DeployKey != "" || len(view.GitOps.HostKeys) != 1 {
+		t.Errorf("GitOps %+v", view.GitOps)
+	}
+}

@@ -100,6 +100,16 @@ func withHeadlamp(t *testing.T, h *harness) *[]upstreamRequest {
 			http.Redirect(w, r, "https://"+r.Host+"/auth?cluster=default.one", http.StatusSeeOther) //nolint:gosec // the fake Headlamp
 			return
 		}
+		switch r.URL.Path {
+		case "/clusters/default.one/stream":
+			w.WriteHeader(http.StatusOK)
+			_ = http.NewResponseController(w).Flush()
+			<-r.Context().Done()
+			return
+		case "/clusters/default.one/denied":
+			http.Error(w, "unauthorised", http.StatusUnauthorized)
+			return
+		}
 		if r.URL.Path == "/plugins" {
 			_, _ = w.Write([]byte(`[{"path":"static-plugins/app-catalog","type":"shipped","source":"shipped","name":"app-catalog"},` +
 				`{"path":"plugins/own","type":"development","source":"development","name":"own"}]`))
@@ -140,7 +150,10 @@ func forward(t *testing.T, to string) string {
 					return
 				}
 				defer func() { _ = out.Close() }()
-				go func() { _, _ = io.Copy(out, in) }()
+				go func() {
+					_, _ = io.Copy(out, in)
+					_ = out.Close()
+				}()
 				_, _ = io.Copy(in, out)
 			}()
 		}

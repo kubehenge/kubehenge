@@ -741,6 +741,7 @@ export interface GitOpsKeys {
   deployKey?: string;
   deployKeyFingerprint?: string;
   hostKeys?: string[];
+  keyState?: string;
 }
 
 /** A cluster another lists to link with in a Cluster Mesh. refused says why the two are not linked. */

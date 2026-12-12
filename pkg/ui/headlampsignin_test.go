@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
@@ -303,5 +305,103 @@ func TestHeadlampSignInsArePruned(t *testing.T) {
 	}
 	if _, ok := h.signedOut["on"]; !ok || len(h.signedOut) != 1 {
 		t.Fatalf("kept the sign-outs %v, want those of sessions still on", h.signedOut)
+	}
+}
+
+func signInHarness(t *testing.T) (*harness, *tokenMinter, *[]upstreamRequest) {
+	t.Helper()
+	one := cluster("default", "one")
+	one.UID = "uid-one"
+	h := newHarness(t, one, adminKubeconfig("default", "one", "https://10.0.0.20:6443"),
+		issuerSecret(time.Date(2026, 10, 13, 10, 0, 0, 0, time.UTC)))
+	seen := withHeadlamp(t, h)
+	minter := &tokenMinter{now: func() time.Time { return h.clock }}
+	h.server.ConnectWorkload = minter.workloads().connect
+	if err := h.server.writeHeadlampKubeconfig(t.Context(), h.kube); err != nil {
+		t.Fatal(err)
+	}
+	return h, minter, seen
+}
+
+func TestHeadlampClosesStreamsOnceTheKubeconfigRightIsGone(t *testing.T) {
+	t.Parallel()
+	h, _, _ := signInHarness(t)
+	dev := h.browser()
+	dev.signIn("dev@pve")
+	srv := httptest.NewServer(h.server.HeadlampHandler())
+	t.Cleanup(srv.Close)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/clusters/default.one/stream", http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: dev.cookie, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	ended := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		close(ended)
+	}()
+	select {
+	case <-ended:
+		t.Fatal("the stream ended while the user still holds the right")
+	default:
+	}
+
+	h.accounts.mu.Lock()
+	h.accounts.grants["dev@pve"]["/pool/kubehenge/default.one"] = nil
+	h.accounts.mu.Unlock()
+	hl := h.server.Headlamp
+	hl.mu.Lock()
+	clear(hl.seen)
+	hl.mu.Unlock()
+	dev.headlamp("GET", "/clusters/default.one/api/v1/namespaces")
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the stream stays open after the right is gone")
+	}
+	hl.mu.Lock()
+	defer hl.mu.Unlock()
+	if len(hl.signIns) != 0 {
+		t.Errorf("kept sign-ins %v after the right is gone", hl.signIns)
+	}
+}
+
+func TestHeadlampSignInIsDroppedOnA401AndWhenTheClusterGoes(t *testing.T) {
+	t.Parallel()
+	h, minter, seen := signInHarness(t)
+	dev := h.browser()
+	dev.signIn("dev@pve")
+	get := func(path string) int {
+		t.Helper()
+		*seen = nil
+		return dev.headlamp("GET", path).Code
+	}
+	get("/clusters/default.one/api/v1/namespaces")
+	get("/clusters/default.one/api/v1/namespaces")
+	if asked, _ := minter.made(); len(asked) != 1 {
+		t.Fatalf("tokens made: %v, want one kept", asked)
+	}
+	if code := get("/clusters/default.one/denied"); code != http.StatusUnauthorized {
+		t.Fatalf("denied: %d", code)
+	}
+	get("/clusters/default.one/api/v1/namespaces")
+	if asked, _ := minter.made(); len(asked) != 2 {
+		t.Fatalf("tokens made: %v, want a new one after the 401", asked)
+	}
+
+	hl := h.server.Headlamp
+	hl.mu.Lock()
+	delete(hl.uids, "default.one")
+	hl.mu.Unlock()
+	get("/clusters/default.one/api/v1/namespaces")
+	hl.mu.Lock()
+	defer hl.mu.Unlock()
+	if len(hl.signIns) != 0 {
+		t.Errorf("kept sign-ins %v for a cluster Headlamp no longer lists", hl.signIns)
 	}
 }

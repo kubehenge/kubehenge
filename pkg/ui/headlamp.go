@@ -156,8 +156,17 @@ func (s *Server) HeadlampHandler() http.Handler {
 			return
 		}
 		if s.headlampOffers(w, r, u) {
-			s.signInToHeadlamp(r, u)
-			proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), headlampUserKey{}, u)))
+			signed := s.signInToHeadlamp(r, u)
+			ctx, cancel := context.WithCancel(context.WithValue(r.Context(), headlampUserKey{}, u))
+			defer cancel()
+			go func() {
+				select {
+				case <-signed:
+					cancel()
+				case <-ctx.Done():
+				}
+			}()
+			proxy.ServeHTTP(w, r.WithContext(ctx))
 		}
 	})
 }
@@ -207,6 +216,9 @@ func (h *Headlamp) rewrite(pr *httputil.ProxyRequest) {
 }
 
 func (s *Server) modifyHeadlampResponse(resp *http.Response) error {
+	if resp.StatusCode == http.StatusUnauthorized {
+		s.dropSignInOn401(resp.Request)
+	}
 	switch resp.Request.URL.Path {
 	case "/config":
 		if resp.StatusCode != http.StatusOK {
@@ -234,6 +246,22 @@ func (s *Server) modifyHeadlampResponse(resp *http.Response) error {
 	default:
 		return nil
 	}
+}
+
+// dropSignInOn401 forgets the session's kept sign-in to the cluster a request went to, so that the
+// next request makes a new one. The request itself still ends with its answer.
+func (s *Server) dropSignInOn401(r *http.Request) {
+	u, ok := r.Context().Value(headlampUserKey{}).(user)
+	rest, isCluster := strings.CutPrefix(r.URL.Path, "/clusters/")
+	cluster, _, _ := strings.Cut(rest, "/")
+	if !ok || !isCluster {
+		return
+	}
+	prefix := signedOutKey(u, cluster) + "\x00"
+	h := s.Headlamp
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.forgetSignIns(func(k string, _ *headlampSignIn) bool { return strings.HasPrefix(k, prefix) })
 }
 
 // headlampCallbackBound tells whether the return from the identity provider comes to the browser
@@ -369,6 +397,9 @@ func (s *Server) headlampAccess(ctx context.Context, u user, cluster string) (se
 	visible := privs.Has(privSee)
 	e = seenEntry{visible: visible, admin: visible && privs.Has(privKubeconfig), until: now.Add(headlampPrivilegeTTL)}
 	h.mu.Lock()
+	if !e.admin {
+		h.dropSignIns(func(_ string, in *headlampSignIn) bool { return in.user == u.ticket.Username && in.cluster == cluster })
+	}
 	if h.seen == nil {
 		h.seen = map[string]seenEntry{}
 	}

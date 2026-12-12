@@ -2,6 +2,8 @@ package ui
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"sync"
 	"time"
@@ -133,7 +135,9 @@ func (s *Server) reach(ctx context.Context, kube client.Client, c *clusterv1.Clu
 	if !now.Before(expires) {
 		return nil, expires, nil
 	}
-	key := c.Namespace + "/" + c.Name + "/" + string(c.UID) + "/" + string(id)
+	// The address and CA are in the key, so that a connection to an endpoint that moved is not reused.
+	endpoint := sha256.Sum256(append([]byte(server+"\x00"), ca...))
+	key := c.Namespace + "/" + c.Name + "/" + string(c.UID) + "/" + string(id) + "/" + hex.EncodeToString(endpoint[:])
 	wc := &s.workloads
 	wc.mu.Lock()
 	defer wc.mu.Unlock()

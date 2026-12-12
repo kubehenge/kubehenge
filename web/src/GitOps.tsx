@@ -512,7 +512,7 @@ function DeployKey({ keys, auth, url }: { keys: GitOpsKeys | undefined; auth: Re
             </div>
           </>
         ) : (
-          <p className="muted">Deploy key shown here once saved</p>
+          <p className="muted">{keys?.keyState ?? "Deploy key shown here once saved"}</p>
         ))}
       {url.startsWith("ssh://") &&
         ((keys?.hostKeys ?? []).length > 0 ? (
