@@ -57,6 +57,9 @@ func upgradeAttention(c *clusterv1.Cluster, a *attention) {
 			Message: cond.Message, Since: cond.LastTransitionTime.Time, Docs: proxmoxCertificateDocs,
 		})
 	}
+	if cond := trueCondition(c, provisioner.FirewallInactiveCondition); cond != nil {
+		a.add(severityWarning, sectionNodes, "Firewall inactive", cond.Message, cond.LastTransitionTime.Time)
+	}
 	if cond := trueCondition(c, provisioner.HARulesPendingCondition); cond != nil {
 		a.add(severityWarning, sectionNodes, "HA rules wait for the Proxmox VE upgrade", cond.Message, cond.LastTransitionTime.Time)
 	}
