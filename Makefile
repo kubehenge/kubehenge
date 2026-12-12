@@ -388,7 +388,8 @@ lint-helm:
 
 .PHONY: lint-shell
 lint-shell:
-	shellcheck -x -P SCRIPTDIR -o all -S style $(SHELL_SCRIPTS)
+	@# SC2312 is off: from ShellCheck 0.12 it reads sh as having pipefail, which the runners' dash lacks.
+	shellcheck -x -P SCRIPTDIR -o all -e SC2312 -S style $(SHELL_SCRIPTS)
 	shfmt $(SHFMT_FLAGS) -d $(SHELL_SCRIPTS)
 	@# A checkout on a file system without modes records none, and the workflows run scripts directly.
 	@git ls-files -s '*.sh' | awk '$$1 != "100755" { print $$4 ": not executable in git; git update-index --chmod=+x " $$4; bad = 1 } END { exit bad }'
