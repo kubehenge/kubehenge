@@ -134,6 +134,9 @@ type HAReconciler struct {
 // not make and leaves alone.
 const HAObjectForeign = "HAObjectForeign"
 
+// HANoNode is the reason of the Warning event when no node qualifies for a cluster's HA rules.
+const HANoNode = "HANoNode"
+
 // HARulesPendingCondition is true on a Cluster whose HA rules wait: Proxmox VE refuses them until
 // its HA groups are migrated, which takes every node on the new major version, and Kubehenge writes
 // none while the nodes run different ones.
@@ -400,7 +403,9 @@ func (r *HAReconciler) placement(ctx context.Context, cluster *clusterv1.Cluster
 	}
 	nodes, err := haNodes(s.nodes, chosen, list[i].Nodes, below)
 	if err != nil {
-		r.warnf(cluster, "No HA rules are written: %s.", err)
+		if r.Events != nil {
+			r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, HANoNode, "KeepHA", "No HA rules are written: %s.", err)
+		}
 	}
 	return err == nil, nodes, err
 }

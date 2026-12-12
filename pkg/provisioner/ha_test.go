@@ -989,7 +989,7 @@ func TestHAKeepsTheNodeRuleWhenNoChosenNodeQualifies(t *testing.T) {
 	if _, err := f.r.Reconcile(t.Context(), ctrl.Request{Namespace: "team-a", Name: "web"}); err == nil {
 		t.Error("no error for nodes none of which HA knows")
 	}
-	if got := haEvents(rec); len(got) != 1 || !strings.Contains(got[0], "Warning") || !strings.Contains(got[0], "pve1, pve2, pve3") {
+	if got := haEvents(rec); len(got) != 1 || !strings.Contains(got[0], "Warning "+HANoNode) || !strings.Contains(got[0], "pve1, pve2, pve3") {
 		t.Errorf("events %q, want one warning that names the nodes", got)
 	}
 	if f.pve.rule(nodes) == nil {
