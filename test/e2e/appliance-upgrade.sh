@@ -268,15 +268,16 @@ backups_vm_ok=$(list '.protection == 1 and ([keys[] | select(test("^net[0-9]+$")
     "/nodes/${backups_vm% *}/qemu/${backups_vm#* }/config")
 [ "${backups_vm_ok}" = true ] || fail "the backup volume's VM is unprotected or has a network card"
 management_credentials
+# This release's templates roll the cluster's control plane, which ends with its old node going away,
+# and the logs of that departure are not findings. The roll took about 6 minutes on a loaded runner,
+# longer than the interface checks wait for every cluster to be healthy, so it ends first.
+step "the cluster's control plane has finished rolling onto this release's templates"
+until_true 900 "the control plane of ${cluster_name} to finish rolling" roll_done
 interface_checks
 until_true 600 "every node of the management cluster Ready" nodes_ready
 until_true 900 "every provider of the management cluster Ready at its version" providers_ready
 # Before anything is torn down, so a lane that passes is scanned as fully as one that fails.
 scan_cluster management scan_get_admin
-# This release's templates roll the cluster's control plane, which ends with its old node going away,
-# and the logs of that departure are not findings. The roll took about 6 minutes on a loaded runner.
-step "the cluster's control plane has finished rolling onto this release's templates"
-until_true 900 "the control plane of ${cluster_name} to finish rolling" roll_done
 # The cluster's own pods, through the kubeconfig the interface gives a user for it.
 curl -sS --fail-with-body --cacert "${ca}" -b "${work}/admin.jar" -o "${work}/cluster.kubeconfig" "${ui}${cluster_path}/kubeconfig" ||
     fail "the interface gave no kubeconfig for the cluster: $(head -c 300 "${work}/cluster.kubeconfig" || true)"
