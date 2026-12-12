@@ -255,7 +255,7 @@ describe("sign-in", () => {
   });
 
   it("shows Proxmox VE's refusal", async () => {
-    fakeServer({
+    const calls = fakeServer({
       "GET /api/session": () => ({ status: 401 }),
       "GET /api/realms": () => ({ body: [{ realm: "pve", type: "pve" }] }),
       "POST /api/session": () => ({
@@ -270,12 +270,16 @@ describe("sign-in", () => {
     const name = await screen.findByLabelText("User name");
     expect(name).toHaveFocus();
     await user.type(name, "alice@pve");
-    expect(screen.getByLabelText("Realm")).toBeDisabled();
+    expect(screen.getByLabelText("Realm")).toBeEnabled();
     await user.type(screen.getByLabelText("Password"), "wrong");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
       "Sign-in failed. Check the user name, password and realm, or set up the required second factor.",
     );
+    expect(calls.findLast((c) => c.key === "POST /api/session")?.body).toMatchObject({
+      username: "alice@pve",
+      realm: "pve",
+    });
   });
 
   it("signs in with an API token for a user whose second factor is a security key", async () => {

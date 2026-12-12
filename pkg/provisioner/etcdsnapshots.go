@@ -615,6 +615,17 @@ func (s *EtcdSnapshotter) nextSnapshot(cluster *clusterv1.Cluster, settings *Etc
 	return next, nil
 }
 
+// EtcdSnapshotInterval is the time between a cluster's snapshots: the gap between two runs of its
+// schedule after the given time.
+func EtcdSnapshotInterval(s *EtcdSnapshots, after time.Time) (time.Duration, error) {
+	schedule, err := parseSchedule(etcdSnapshotsVariable, s.Schedule, s.TimeZone)
+	if err != nil {
+		return 0, err
+	}
+	first := schedule.Next(after)
+	return schedule.Next(first).Sub(first), nil
+}
+
 // jitter is a cluster's own offset within spread, the same every time.
 func jitter(of string, spread time.Duration) time.Duration {
 	h := fnv.New64a()
