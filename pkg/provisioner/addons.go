@@ -847,6 +847,9 @@ func traefikConfig(cluster *clusterv1.Cluster, certs *Certificates) (*corev1.Sec
 	}, nil
 }
 
+// ResourceSetName is the name of the cluster's ClusterResourceSet.
+func ResourceSetName(cluster *clusterv1.Cluster) string { return cluster.Name + "-proxmox" }
+
 // clusterResourceSet applies the cluster's Proxmox VE Secret and the other Secrets given, such as
 // Calico's resources when Kubehenge installs Calico. Each is retried on its own until it applies.
 func clusterResourceSet(cluster *clusterv1.Cluster, secrets []*corev1.Secret) *addonsv1.ClusterResourceSet {
@@ -855,7 +858,7 @@ func clusterResourceSet(cluster *clusterv1.Cluster, secrets []*corev1.Secret) *a
 		resources = append(resources, addonsv1.ResourceRef{Kind: secretKind, Name: s.Name})
 	}
 	return &addonsv1.ClusterResourceSet{
-		Name: cluster.Name + "-proxmox", Namespace: cluster.Namespace,
+		Name: ResourceSetName(cluster), Namespace: cluster.Namespace,
 		Spec: addonsv1.ClusterResourceSetSpec{
 			ClusterSelector: metav1.LabelSelector{MatchLabels: map[string]string{clusterv1.ClusterNameLabel: cluster.Name}},
 			Resources:       resources,

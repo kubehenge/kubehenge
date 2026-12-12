@@ -9,6 +9,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -198,6 +199,9 @@ func (r *Reconciler) removeKyverno(ctx context.Context, cluster *clusterv1.Clust
 		return false, err
 	}
 	policies, err := r.anyProxy(ctx, cluster, kyvernoPoliciesProxy(cluster))
+	if policies {
+		ctrl.LoggerFrom(ctx).Info("waiting for Kyverno's policies release to be uninstalled before removing Kyverno")
+	}
 	if err != nil || policies {
 		return policies, err
 	}
