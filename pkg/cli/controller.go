@@ -421,7 +421,10 @@ func (o *controllerOptions) newCloud(conn *pve.Config) (*provisioner.Proxmox, er
 	if err != nil {
 		return nil, fmt.Errorf("connecting to Proxmox VE: %w", err)
 	}
-	return &provisioner.Proxmox{Client: c, Accounts: accounts, Settings: o.settings, ProbeTTL: nodeProbeTTL}, nil
+	connect := func(token string) (*proxmox.Client, error) {
+		return pve.Connect(pve.Config{URL: conn.URL, Token: token, CAFile: conn.CAFile, Insecure: conn.Insecure})
+	}
+	return &provisioner.Proxmox{Client: c, Accounts: accounts, Settings: o.settings, ProbeTTL: nodeProbeTTL, Connect: connect}, nil
 }
 
 // newHooks makes the Runtime SDK hooks, which check a cluster against the same grants and pins as

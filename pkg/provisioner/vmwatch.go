@@ -308,12 +308,16 @@ func (w *VMWatch) watch(ctx context.Context, c *clusterv1.Cluster, look *vmLook)
 	held, holdErr := w.holdMachines(ctx, vms, storage, look, ceiling)
 	errs := errors.Join(vmsErr, err, holdErr,
 		w.mark(ctx, c, RemediationHeldCondition, held, "RemediationReleased", "replacement of the cluster's machines is no longer held"))
+	storages, storagesErr := clusterStorages(c)
+	errs = errors.Join(errs, storagesErr)
+	if storagesErr == nil {
+		errs = errors.Join(errs, w.mark(ctx, c, StorageCondition, storagesCondition(storages, vms, look), "StorageFreed",
+			fmt.Sprintf("storage %s is below %d%% full", strings.Join(storages, " and "), storageWarnPercent)))
+	}
 	if err != nil || storage == "" {
 		return errs
 	}
 	return errors.Join(errs,
-		w.mark(ctx, c, StorageCondition, storageCondition(storage, vms, look), "StorageFreed",
-			fmt.Sprintf("storage %s is below %d%% full", storage, storageWarnPercent)),
 		w.mark(ctx, c, StorageUnavailableCondition, storageUnavailableCondition(storage, vms, look, ceiling), "StorageAvailable",
 			fmt.Sprintf("storage %s is available again", storage)))
 }
@@ -435,6 +439,29 @@ func bridgeOf(net string) string {
 		}
 	}
 	return ""
+}
+
+// storagesCondition is the storageCondition of each of the cluster's storages in one condition, as
+// full as its fullest.
+func storagesCondition(storages []string, vms []clusterVM, look *vmLook) *metav1.Condition {
+	var out *metav1.Condition
+	var parts []string
+	for _, s := range storages {
+		c := storageCondition(s, vms, look)
+		if c == nil {
+			continue
+		}
+		parts = append(parts, StorageSummary(c.Message))
+		if out == nil || c.Reason == StorageFull {
+			out = c
+		}
+	}
+	if out == nil {
+		return nil
+	}
+	merged := *out
+	merged.Message = strings.Join(parts, " ") + storageWhy
+	return &merged
 }
 
 // storageCondition says on which nodes the cluster's storage is nearly full: those its VMs run on,

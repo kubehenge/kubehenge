@@ -1175,7 +1175,7 @@ The management cluster's **Health** and your notification targets name each toke
 
 The problem is one of these:
 
-- **Refused.** The token expired, was disabled, or lost its user. Make a new token, or apply the management cluster again. A cluster's token made again by hand is refused too: delete it so Kubehenge makes it again.
+- **Refused.** The token expired, was disabled, or lost its user. Make a new token, or apply the management cluster again. A cluster's token that was made again by hand is made again by Kubehenge itself, once an hour at most, and the message says when. A cluster's user that is disabled stays so: enable it in Proxmox VE, or delete it for Kubehenge to make it again.
 - **Certificate.** The API's certificate is from another CA ([below](#the-proxmox-ve-certificate-or-ca-changed)).
 - **Unreachable.** The API did not answer, or the Secret with the token cannot be read.
 - **Privileges.** For example `Controller token lacks Realm.AllocateUser on /access/realm/pve.` Give the token's user that privilege on that path, or apply the management cluster again.

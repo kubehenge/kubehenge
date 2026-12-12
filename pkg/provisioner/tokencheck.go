@@ -61,6 +61,8 @@ type TokenState struct {
 	Missing []Need `json:"missing,omitempty"`
 	// Cluster is "<namespace>/<name>" for a cluster's token.
 	Cluster string `json:"cluster,omitempty"`
+	// Repaired is when Kubehenge last made a refused cluster token again, empty if it did not.
+	Repaired string `json:"repaired,omitempty"`
 }
 
 // Message says what is wrong in the words Health, the notification and the Cluster use, empty when OK.
@@ -70,7 +72,11 @@ func (s *TokenState) Message() string {
 	case "":
 		return ""
 	case TokenRefused:
-		return fmt.Sprintf("%s token is refused by Proxmox VE (%s). It may have expired, been disabled or lost its user. If it was made again by hand, delete it so Kubehenge makes it again.", who, s.Error)
+		msg := fmt.Sprintf("%s token is refused by Proxmox VE (%s). It may have expired, been disabled or lost its user.", who, s.Error)
+		if s.Repaired != "" {
+			msg += " Kubehenge made it again at " + s.Repaired + ", and does so once an hour at most."
+		}
+		return msg
 	case TokenCertificate:
 		if strings.Contains(s.Error, certificateNames) {
 			return fmt.Sprintf("%s token cannot verify the Proxmox VE API's certificate: %s", who, s.Error)
@@ -103,6 +109,8 @@ type TokenProbe struct {
 	Name    string
 	Cluster string
 	Needs   []Need
+	// Repaired says when Kubehenge made the token again, where it can tell.
+	Repaired func(ctx context.Context) (time.Time, bool)
 	// Ask reads the token's effective permissions on each path.
 	Ask func(ctx context.Context, paths []string) (Permissions, error)
 }
@@ -178,6 +186,11 @@ func (p TokenProbe) Check(ctx context.Context) TokenState {
 	got, err := p.Ask(ctx, paths)
 	if err != nil {
 		state.Problem, state.Error = classifyTokenError(err), err.Error()
+		if state.Problem == TokenRefused && p.Repaired != nil {
+			if at, ok := p.Repaired(ctx); ok {
+				state.Repaired = at.UTC().Format(time.RFC3339)
+			}
+		}
 		return state
 	}
 	for _, n := range p.Needs {

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/luthermonson/go-proxmox"
 	corev1 "k8s.io/api/core/v1"
@@ -164,13 +166,14 @@ func RestoreNeeds(p *Places) []Need {
 }
 
 // ClusterNeeds are what a cluster's user holds on its pool, and through the clusters' group on the
-// nodes and storages. The cloud controller manager and the CSI plugin run as it.
-func ClusterNeeds(pool string, p *Places) []Need {
+// nodes and storages, those of Places and the cluster's extra StorageClasses. The cloud controller
+// manager and the CSI plugin run as it.
+func ClusterNeeds(pool string, p *Places, extra []string) []Need {
 	needs := slices.Concat(
 		needsOn(pathNodes, privSysAudit),
 		needsOn(pathPool+pool, privVMAudit, "VM.Clone", "VM.Config.Disk"),
 	)
-	for _, s := range p.Storages {
+	for _, s := range unique(slices.Concat(p.Storages, extra)) {
 		needs = append(needs, needsOn(pathStorage+s, privAllocateSpace, privDatastoreAudit)...)
 	}
 	return needs
@@ -253,8 +256,19 @@ func (t *TokenProbes) clusterProbes(ctx context.Context) []TokenProbe {
 		if err != nil {
 			continue
 		}
+		classes, err := storageClassesOf(c)
+		if err != nil {
+			continue
+		}
 		probes = append(probes, TokenProbe{
-			Name: "Cluster " + c.Namespace + "/" + c.Name, Cluster: c.Namespace + "/" + c.Name, Needs: ClusterNeeds(names.Pool, &t.Places),
+			Name: "Cluster " + c.Namespace + "/" + c.Name, Cluster: c.Namespace + "/" + c.Name, Needs: ClusterNeeds(names.Pool, &t.Places, storagesOf(classes)),
+			Repaired: func(ctx context.Context) (time.Time, bool) {
+				var user pveUser
+				if t.Controller == nil || t.Controller.Get(ctx, "/access/users/"+url.PathEscape(names.User), &user) != nil {
+					return time.Time{}, false
+				}
+				return tokenMadeAt(user.Comment)
+			},
 			Ask: func(ctx context.Context, paths []string) (Permissions, error) {
 				pc, err := t.Connect(creds.TokenID + "=" + creds.TokenSecret)
 				if err != nil {

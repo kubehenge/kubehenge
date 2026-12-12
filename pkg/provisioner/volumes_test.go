@@ -107,8 +107,10 @@ type fakePVE struct {
 	// userMissing has the cluster's user not exist yet. groups are those it is in, and userWrites
 	// the bodies of its creation and changes.
 	userMissing bool
-	groups      []string
-	userWrites  []map[string]any
+	// userInfo is added to the user's record, as enable, expire and comment.
+	userInfo   map[string]any
+	groups     []string
+	userWrites []map[string]any
 	// password is the cluster user's, which signs it in. tokenCreator is who created its token: the
 	// user itself, or the controller. Like Proxmox VE from libpve-access-control 9.2.1, the fake
 	// refuses the controller a token without privilege separation for another user, as it lacks
@@ -259,7 +261,9 @@ func (f *fakePVE) user(a answer, method string, body map[string]any) {
 			a.fail("no such user")
 			return
 		}
-		a.reply(map[string]any{"groups": f.groups})
+		info := map[string]any{"groups": f.groups}
+		maps.Copy(info, f.userInfo)
+		a.reply(info)
 	case http.MethodDelete:
 		f.userMissing, f.groups, f.token, f.password = true, nil, false, ""
 		f.acl = slices.DeleteFunc(f.acl, func(e map[string]any) bool { return e["ugid"] == webNames.User })

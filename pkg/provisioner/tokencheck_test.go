@@ -150,7 +150,7 @@ func newTokenFixture(t *testing.T) *tokenFixture {
 	pve.set(restoreTk, grantsFor(RestoreNeeds(&places)))
 	pve.set(capmoxTk, grantsFor(CapmoxNeeds(&places)))
 	pve.set(builderTk, grantsFor(TemplateBuilderNeeds(&places)))
-	pve.set(clusterTk, grantsFor(ClusterNeeds(names.Pool, &places)))
+	pve.set(clusterTk, grantsFor(ClusterNeeds(names.Pool, &places, nil)))
 	probes := &TokenProbes{
 		Reader: kube, Client: kube, ClassNamespace: "kubehenge-system", Places: places,
 		Controller: clientFor(t, srv, controllerTk),
@@ -215,7 +215,7 @@ func TestATokenWithoutAPrivilegeNamesItAndItsPath(t *testing.T) {
 		"template builder on its pool":    {builderTk, "Template builder", TemplateBuilderNeeds(&places), Need{"/pool/kubehenge-templates", "VM.PowerMgmt"}},
 		"template builder on its node":    {builderTk, "Template builder", TemplateBuilderNeeds(&places), Need{"/nodes/pve1", "Sys.AccessNetwork"}},
 		"template builder on a storage":   {builderTk, "Template builder", TemplateBuilderNeeds(&places), Need{"/storage/local", "Datastore.AllocateTemplate"}},
-		"cluster":                         {clusterTk, "Cluster team-a/web", ClusterNeeds(web.Pool, &places), Need{"/pool/" + web.Pool, "VM.Config.Disk"}},
+		"cluster":                         {clusterTk, "Cluster team-a/web", ClusterNeeds(web.Pool, &places, nil), Need{"/pool/" + web.Pool, "VM.Config.Disk"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -340,7 +340,7 @@ func TestTheTokensOutcomeIsRecordedAndClearsOnRecovery(t *testing.T) {
 	f.reach.Now = func() time.Time { return noon }
 	// A privilege of the controller and of the cluster's token are removed.
 	f.pve.set(controllerTk, grantsFor(ControllerNeeds(&places)[:1]))
-	f.pve.set(clusterTk, grantsFor(ClusterNeeds(names.Pool, &places)[:1]))
+	f.pve.set(clusterTk, grantsFor(ClusterNeeds(names.Pool, &places, nil)[:1]))
 	f.reach.testTokens(ctx, noon)
 	if err := f.reach.publish(ctx); err != nil {
 		t.Fatal(err)
@@ -373,7 +373,7 @@ func TestTheTokensOutcomeIsRecordedAndClearsOnRecovery(t *testing.T) {
 		t.Fatalf("the cluster's condition is %+v", cond)
 	}
 	f.pve.set(controllerTk, grantsFor(ControllerNeeds(&places)))
-	f.pve.set(clusterTk, grantsFor(ClusterNeeds(names.Pool, &places)))
+	f.pve.set(clusterTk, grantsFor(ClusterNeeds(names.Pool, &places, nil)))
 	f.reach.testTokens(ctx, noon.Add(TokenCheckInterval))
 	if err := f.reach.publish(ctx); err != nil {
 		t.Fatal(err)
@@ -386,14 +386,5 @@ func TestTheTokensOutcomeIsRecordedAndClearsOnRecovery(t *testing.T) {
 	}
 	if meta.FindStatusCondition(web.Status.Conditions, ProxmoxAccessRefusedCondition) != nil {
 		t.Error("the cluster's condition stays after its token works")
-	}
-}
-
-// A token made again by hand under the same name is refused, and the message says how to mend it.
-func TestRefusedMessageSaysToDeleteTheToken(t *testing.T) {
-	t.Parallel()
-	s := TokenState{Problem: TokenRefused, Error: "401"}
-	if m := s.Message(); !strings.Contains(m, "delete it so Kubehenge makes it again") {
-		t.Errorf("message %q", m)
 	}
 }
