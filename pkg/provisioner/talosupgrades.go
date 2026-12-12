@@ -308,12 +308,17 @@ func (u *TalosUpgrader) look(ctx context.Context, c *clusterv1.Cluster) (*talosS
 		switch {
 		case !m.DeletionTimestamp.IsZero():
 			// Going as the cluster scales down or replaces it: a settled cluster has none such for long.
-			return nil, u.waitNote(ctx, c, "waiting for machine "+m.Name+" to be removed")
+			return nil, u.holdForMachine(ctx, c, m, target, "to be removed")
 		case !ok || m.Status.NodeRef.Name == "":
-			return nil, u.waitNote(ctx, c, "waiting for machine "+m.Name+" to join")
+			return nil, u.holdForMachine(ctx, c, m, target, "to join")
 		}
 		if running == target {
 			continue
+		}
+		if _, waited := c.Annotations[TalosMachineSinceAnnotation]; waited {
+			if err := u.annotate(ctx, c, map[string]any{TalosMachineSinceAnnotation: nil}); err != nil {
+				return nil, err
+			}
 		}
 		release, err := u.stepTo(ctx, running, target)
 		if err == nil {
@@ -329,19 +334,43 @@ func (u *TalosUpgrader) look(ctx context.Context, c *clusterv1.Cluster) (*talosS
 		}
 		return talosStepOf(&p, m), nil
 	}
-	return nil, u.waitNote(ctx, c, "") // every node runs the release
+	return nil, u.waitNote(ctx, c) // every node runs the release
 }
 
-// waitNote says what the upgrade waits for on the Cluster, and takes the note off when it is "".
-func (u *TalosUpgrader) waitNote(ctx context.Context, c *clusterv1.Cluster, note string) error {
-	if have, noted := c.Annotations[TalosUpgradeWaitingAnnotation]; have == note && (noted || note == "") {
+// holdForMachine says the upgrade waits for machine m to join or go, and fails it once the wait has
+// lasted talosQuorumWait, counted from TalosMachineSinceAnnotation.
+func (u *TalosUpgrader) holdForMachine(ctx context.Context, c *clusterv1.Cluster, m *clusterv1.Machine, target, what string) error {
+	since, fresh := u.waitStart(c, TalosMachineSinceAnnotation, m.Name)
+	if !u.Now().Before(since.Add(talosQuorumWait)) {
+		why := fmt.Errorf("machine %s did not %s within %s. Check it in Proxmox VE, then use Try again", m.Name, strings.TrimPrefix(what, "to "), talosQuorumWait)
+		u.eventf(c, corev1.EventTypeWarning, "TalosUpgradeFailed", "machine %s to Talos %s: %v", m.Name, target, why)
+		return u.annotate(ctx, c, map[string]any{
+			TalosUpgradeWaitingAnnotation: nil,
+			TalosMachineSinceAnnotation:   nil,
+			TalosUpgradeFailedAnnotation:  fmt.Sprintf("%s to %s at %s: %v", m.Name, target, u.Now().UTC().Format(time.RFC3339), why),
+		})
+	}
+	patch := map[string]any{}
+	if note := "waiting for machine " + m.Name + " " + what; c.Annotations[TalosUpgradeWaitingAnnotation] != note {
+		patch[TalosUpgradeWaitingAnnotation] = note
+	}
+	if fresh {
+		patch[TalosMachineSinceAnnotation] = sinceValue(m.Name, since)
+	}
+	if len(patch) == 0 {
 		return nil
 	}
-	var value any = note
-	if note == "" {
-		value = nil
+	return u.annotate(ctx, c, patch)
+}
+
+// waitNote takes the machine wait's note and start off the Cluster once nothing is waited for.
+func (u *TalosUpgrader) waitNote(ctx context.Context, c *clusterv1.Cluster) error {
+	_, noted := c.Annotations[TalosUpgradeWaitingAnnotation]
+	_, started := c.Annotations[TalosMachineSinceAnnotation]
+	if !noted && !started {
+		return nil
 	}
-	return u.annotate(ctx, c, map[string]any{TalosUpgradeWaitingAnnotation: value})
+	return u.annotate(ctx, c, map[string]any{TalosUpgradeWaitingAnnotation: nil, TalosMachineSinceAnnotation: nil})
 }
 
 // stepTo is the release a node on running moves to next on its way to target.
@@ -653,6 +682,7 @@ func (u *TalosUpgrader) fail(ctx context.Context, c *clusterv1.Cluster, p *talos
 		TalosUpgradingAnnotation:      nil,
 		TalosWaitingAnnotation:        nil,
 		TalosUpgradeWaitingAnnotation: nil,
+		TalosQuorumSinceAnnotation:    nil,
 		TalosUpgradeFailedAnnotation:  fmt.Sprintf("%s to %s at %s: %v", p.node, p.release, u.Now().UTC().Format(time.RFC3339), why),
 	})
 }

@@ -199,3 +199,48 @@ func TestTalosUpgraderCountsADrainReadError(t *testing.T) {
 		t.Fatalf("after the last try: %v", c.Annotations)
 	}
 }
+
+func TestTalosUpgraderKeepsTheQuorumWaitStartThroughAMachineWait(t *testing.T) {
+	t.Parallel()
+	r := quorumRig(t)
+	r.run(t)
+	// A control plane that sorts first is not up, so the note is rewritten for it.
+	joining := talosMachine("web-cp-", "192.0.2.12", "v1.14.3")
+	joining.Status.NodeRef.Name = ""
+	if err := r.kube.Create(context.Background(), joining); err != nil {
+		t.Fatal(err)
+	}
+	r.restart()
+	r.now = r.now.Add(30 * time.Minute)
+	if c := r.run(t); c.Annotations[TalosUpgradeWaitingAnnotation] != "waiting for machine web-cp- to join" {
+		t.Fatalf("annotations %v", c.Annotations)
+	}
+	if err := r.kube.Delete(context.Background(), joining); err != nil {
+		t.Fatal(err)
+	}
+	r.restart()
+	r.now = r.now.Add(31 * time.Minute)
+	c := r.run(t)
+	if !strings.Contains(c.Annotations[TalosUpgradeFailedAnnotation], "web-cp-1 is still joining") {
+		t.Fatalf("the wait began again: %v", c.Annotations)
+	}
+}
+
+func TestTalosUpgraderFailsWhenAMachineNeverJoins(t *testing.T) {
+	t.Parallel()
+	joining := talosMachine("web-md-0", "192.0.2.20", "v1.14.3")
+	joining.Status.NodeRef.Name = ""
+	r := newTalosRig(t, talosCluster("web", "v1.14.4"), joining)
+	r.run(t)
+	r.restart()
+	r.now = r.now.Add(talosQuorumWait - time.Minute)
+	if c := r.run(t); c.Annotations[TalosUpgradeFailedAnnotation] != "" {
+		t.Fatalf("ended early: %v", c.Annotations)
+	}
+	r.restart()
+	r.now = r.now.Add(2 * time.Minute)
+	c := r.run(t)
+	if !strings.Contains(c.Annotations[TalosUpgradeFailedAnnotation], "machine web-md-0 did not join") || c.Annotations[TalosUpgradeWaitingAnnotation] != "" {
+		t.Fatalf("annotations %v", c.Annotations)
+	}
+}
