@@ -1018,7 +1018,7 @@ func (run *restoreRun) succeededMessage() string {
 	if ptr.Deref(run.cluster.Spec.Paused, false) && !s.Paused {
 		m += " The cluster was paused before the restore and stays paused until it is unpaused."
 	}
-	return m
+	return m + " Volume data is not restored, and disks and volumes made after the snapshot stay as they are."
 }
 
 // The restorer writes only what it owns of the cluster, with no read first: the status annotation,

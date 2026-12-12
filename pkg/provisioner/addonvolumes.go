@@ -106,16 +106,16 @@ func pendingReason(ctx context.Context, workload client.Client, want addonClaim)
 				return "", fmt.Errorf("listing the events in %s: %w", want.namespace, err)
 			}
 		}
-		if reason := provisioningFailure(events, claim); reason != "" {
+		if reason := ProvisioningFailure(events, claim); reason != "" {
 			return reason, nil
 		}
 	}
 	return "", nil
 }
 
-// provisioningFailure is the plugin's reason from the latest ProvisioningFailed event of the
+// ProvisioningFailure is the plugin's reason from the latest ProvisioningFailed event of the
 // claim, or "" when it has none.
-func provisioningFailure(events *corev1.EventList, claim *corev1.PersistentVolumeClaim) string {
+func ProvisioningFailure(events *corev1.EventList, claim *corev1.PersistentVolumeClaim) string {
 	var latest *corev1.Event
 	var at time.Time
 	for i := range events.Items {

@@ -388,3 +388,12 @@ func TestTheTokensOutcomeIsRecordedAndClearsOnRecovery(t *testing.T) {
 		t.Error("the cluster's condition stays after its token works")
 	}
 }
+
+// A token made again by hand under the same name is refused, and the message says how to mend it.
+func TestRefusedMessageSaysToDeleteTheToken(t *testing.T) {
+	t.Parallel()
+	s := TokenState{Problem: TokenRefused, Error: "401"}
+	if m := s.Message(); !strings.Contains(m, "delete it so Kubehenge makes it again") {
+		t.Errorf("message %q", m)
+	}
+}

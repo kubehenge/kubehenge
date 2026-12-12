@@ -70,7 +70,7 @@ func (s *TokenState) Message() string {
 	case "":
 		return ""
 	case TokenRefused:
-		return fmt.Sprintf("%s token is refused by Proxmox VE (%s). It may have expired, been disabled or lost its user.", who, s.Error)
+		return fmt.Sprintf("%s token is refused by Proxmox VE (%s). It may have expired, been disabled or lost its user. If it was made again by hand, delete it so Kubehenge makes it again.", who, s.Error)
 	case TokenCertificate:
 		if strings.Contains(s.Error, certificateNames) {
 			return fmt.Sprintf("%s token cannot verify the Proxmox VE API's certificate: %s", who, s.Error)
