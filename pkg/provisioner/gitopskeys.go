@@ -7,7 +7,9 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha1" //nolint:gosec // OpenSSH hashes known_hosts names with HMAC-SHA1; no other hash matches them
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -16,10 +18,12 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
+	"golang.org/x/sync/singleflight"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -29,15 +33,18 @@ import (
 // The keys of a cluster's GitOps Secret beside it, which Flux's pull Secret shares: the deploy key's
 // two halves and the URL it was made for, and of Flux's pull Secret, the repository host's SSH keys.
 const (
-	identityKey      = "identity"
-	identityPubKey   = "identity.pub"
-	knownHostsKey    = "known_hosts"
-	urlKey           = "url"
-	usernameKey      = "username"
-	passwordKey      = "password"
-	gitOpsPurpose    = "gitops"
-	clientPurpose    = "oidc-client"
-	deployKeyComment = "kubehenge"
+	identityKey    = "identity"
+	identityPubKey = "identity.pub"
+	// A rotation's new key waits beside the one in use until the forge takes it.
+	pendingIdentityKey    = "pending-identity"
+	pendingIdentityPubKey = "pending-identity.pub"
+	knownHostsKey         = "known_hosts"
+	urlKey                = "url"
+	usernameKey           = "username"
+	passwordKey           = "password"
+	gitOpsPurpose         = "gitops"
+	clientPurpose         = "oidc-client"
+	deployKeyComment      = "kubehenge"
 )
 
 // GitOpsSecretName is the Secret beside a cluster that holds its deploy key and its repository
@@ -70,6 +77,7 @@ func (r *Reconciler) gitOpsState(ctx context.Context, cluster *clusterv1.Cluster
 		return state, err
 	}
 	state.keys, state.knownHosts = keys, g.KnownHosts
+	state.keyPending = len(keys[pendingIdentityKey]) > 0
 	return state, nil
 }
 
@@ -83,6 +91,11 @@ func (r *Reconciler) ensureGitOpsKeys(ctx context.Context, cluster *clusterv1.Cl
 	if err != nil && !apierrors.IsNotFound(err) {
 		return nil, fmt.Errorf("reading the cluster's GitOps keys: %w", err)
 	}
+	if err == nil && g.auth() == gitAuthKey {
+		if err = r.switchToAcceptedKey(ctx, cluster, g, s); err != nil {
+			return nil, err
+		}
+	}
 	data := maps.Clone(s.Data)
 	if data == nil {
 		data = map[string][]byte{}
@@ -93,6 +106,8 @@ func (r *Reconciler) ensureGitOpsKeys(ctx context.Context, cluster *clusterv1.Cl
 			return nil, err
 		}
 		data[identityKey], data[identityPubKey], data[urlKey] = private, public, []byte(g.Repository.URL)
+		delete(data, pendingIdentityKey)
+		delete(data, pendingIdentityPubKey)
 	}
 	if maps.EqualFunc(data, s.Data, bytes.Equal) {
 		return data, nil
@@ -110,9 +125,42 @@ func deployKeyName(namespace, cluster string) string {
 // ErrNoDeployKey is a cluster that has no deploy key to replace.
 var ErrNoDeployKey = errors.New("the cluster has no deploy key")
 
-// RotateDeployKey replaces the deploy key in the cluster's GitOps Secret with a new one, as
-// deleting the Secret does, and keeps the rest of it. The controller then writes the new key into
-// the cluster, which reads its repository again once the forge holds the new public half.
+// pendingKeyLook is how often the controller asks the forge about a pending key, which no one may
+// ever add.
+const pendingKeyLook = time.Minute
+
+// switchToAcceptedKey makes the pending deploy key the one in use once the repository's host takes
+// it. Until then the cluster keeps reading with the old key. s is read again after a switch.
+func (r *Reconciler) switchToAcceptedKey(ctx context.Context, cluster *clusterv1.Cluster, g *GitOps, s *corev1.Secret) error {
+	pending, pendingPublic := s.Data[pendingIdentityKey], s.Data[pendingIdentityPubKey]
+	if len(pending) == 0 || len(s.Data[identityKey]) == 0 || string(s.Data[urlKey]) != g.Repository.URL {
+		return nil
+	}
+	key := cluster.Namespace + "/" + cluster.Name
+	if accepted, err := r.DeployKeyProbes.Accepted(ctx, key, g, pending, r.ProbeDeployKey); err != nil || !accepted {
+		return nil //nolint:nilerr // a host that cannot be asked leaves the pending key for the next look.
+	}
+	// The pending key may have been replaced since it was read, and then it is not the one the forge took.
+	err := applyOwned(ctx, r.Client, cluster, &corev1.Secret{Namespace: s.Namespace, Name: s.Name}, func(got *corev1.Secret) {
+		if !bytes.Equal(got.Data[pendingIdentityKey], pending) {
+			return
+		}
+		got.Data[identityKey], got.Data[identityPubKey] = pending, pendingPublic
+		delete(got.Data, pendingIdentityKey)
+		delete(got.Data, pendingIdentityPubKey)
+	})
+	if err != nil {
+		return err
+	}
+	if err = r.Client.Get(ctx, client.ObjectKeyFromObject(s), s); err != nil {
+		return fmt.Errorf("reading the cluster's GitOps keys: %w", err)
+	}
+	return nil
+}
+
+// RotateDeployKey makes a new deploy key and keeps it beside the one in use, as the pending key, for
+// the controller to switch to once the repository's host takes it, so that the cluster is never cut
+// off from its repository. A second rotation replaces only the pending key. The rest of the Secret stays.
 func RotateDeployKey(ctx context.Context, c client.Client, namespace, cluster string) error {
 	s := &corev1.Secret{}
 	if err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: GitOpsSecretName(cluster)}, s); err != nil {
@@ -128,7 +176,7 @@ func RotateDeployKey(ctx context.Context, c client.Client, namespace, cluster st
 	if err != nil {
 		return err
 	}
-	s.Data[identityKey], s.Data[identityPubKey] = private, public
+	s.Data[pendingIdentityKey], s.Data[pendingIdentityPubKey] = private, public
 	if err := c.Update(ctx, s); err != nil {
 		return fmt.Errorf("keeping the cluster's new deploy key: %w", err)
 	}
@@ -137,6 +185,69 @@ func RotateDeployKey(ctx context.Context, c client.Client, namespace, cluster st
 
 // UsesDeployKey tells whether the repository is read with a deploy key Kubehenge made.
 func (g *GitOps) UsesDeployKey() bool { return g.Enabled && g.auth() == gitAuthKey }
+
+// probeLife is how long a probe's answer serves later callers, so that many viewers of a cluster and
+// the controller make one SSH login to the forge between them.
+const probeLife = 20 * time.Second
+
+// DeployKeyProbes remembers what DeployKeyAccepted answered per cluster and key for probeLife, in
+// memory. The zero value is ready to use.
+type DeployKeyProbes struct {
+	// Now is the clock. Nil is time.Now.
+	Now   func() time.Time
+	mu    sync.Mutex
+	seen  map[string]probeAnswer
+	group singleflight.Group
+}
+
+type probeAnswer struct {
+	at       time.Time
+	accepted bool
+	err      error
+}
+
+// Accepted is probe's answer for identity, from memory when the same cluster, repository and key
+// were asked in the last probeLife. A nil probe is DeployKeyAccepted.
+func (p *DeployKeyProbes) Accepted(ctx context.Context, cluster string, g *GitOps, identity []byte, probe func(context.Context, *GitOps, []byte) (bool, error)) (bool, error) {
+	if probe == nil {
+		probe = DeployKeyAccepted
+	}
+	now := time.Now
+	if p.Now != nil {
+		now = p.Now
+	}
+	sum := sha256.Sum256(identity)
+	key := cluster + "|" + g.Repository.URL + "|" + hex.EncodeToString(sum[:])
+	p.mu.Lock()
+	for k, a := range p.seen {
+		if now().Sub(a.at) >= probeLife {
+			delete(p.seen, k)
+		}
+	}
+	a, ok := p.seen[key]
+	p.mu.Unlock()
+	if ok {
+		return a.accepted, a.err
+	}
+	v, _, _ := p.group.Do(key, func() (any, error) {
+		accepted, err := probe(ctx, g, identity)
+		fresh := probeAnswer{at: now(), accepted: accepted, err: err}
+		if ctx.Err() == nil {
+			p.mu.Lock()
+			if p.seen == nil {
+				p.seen = map[string]probeAnswer{}
+			}
+			p.seen[key] = fresh
+			p.mu.Unlock()
+		}
+		return fresh, nil
+	})
+	a, ok = v.(probeAnswer)
+	if !ok {
+		return false, errors.New("the probe of the repository gave no answer")
+	}
+	return a.accepted, a.err
+}
 
 // probeTimeout bounds the connection to a repository host that DeployKeyAccepted makes.
 const probeTimeout = 10 * time.Second

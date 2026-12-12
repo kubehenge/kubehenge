@@ -35,12 +35,12 @@ func (o *clusterOptions) gitopsCommand() *cobra.Command {
 func (o *clusterOptions) rotateKeyCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "rotate-key NAME",
-		Short: "Replace a cluster's GitOps deploy key and wait for the repository to take the new one",
-		Long: `Replace the deploy key the cluster reads its repository with. The command prints the new public key
-to add to the repository's forge, then waits until the repository's host lets the key sign in. The
-cluster cannot read the repository between the replacement and the moment the forge holds the new
-key, so add it, then remove the old one. Changing the key needs Sys.Modify on the cluster's pool.
-Ctrl+C or --no-wait stops waiting, and the new key stays.`,
+		Short: "Make a new GitOps deploy key and wait for the repository to take it",
+		Long: `Make a new deploy key for the cluster. The command prints its public key to add to the repository's
+forge, then waits until the repository's host lets it sign in. The cluster keeps reading with the old
+key until then, and the controller switches to the new one. Remove the old key from the forge
+afterwards. Changing the key needs Sys.Modify on the cluster's pool. Ctrl+C or --no-wait stops
+waiting, and the new key stays pending.`,
 		Args: argsSay(cobra.ExactArgs(1), clusterNameArg),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path, err := o.clusterPath(cmd.Context(), args[0])
@@ -56,14 +56,14 @@ Ctrl+C or --no-wait stops waiting, and the new key stays.`,
 				return fmt.Errorf("the interface's answer: %w", err)
 			}
 			out := cmd.OutOrStdout()
-			_, _ = fmt.Fprintf(out, "cluster %s: new deploy key %s, to add to the repository:\n%s\n", args[0], key.DeployKeyFingerprint, key.DeployKey)
+			_, _ = fmt.Fprintf(out, "cluster %s: pending deploy key %s, to add to the repository:\n%s\n", args[0], key.DeployKeyFingerprint, key.DeployKey)
 			if o.noWait || key.State == keyAccepted {
 				return nil
 			}
 			if err := o.untilKeyAccepted(cmd.Context(), cmd.ErrOrStderr(), path); err != nil {
 				return err
 			}
-			_, _ = fmt.Fprintf(out, "cluster %s: the repository takes the new deploy key\n", args[0])
+			_, _ = fmt.Fprintf(out, "cluster %s: the repository takes the new deploy key, and the cluster switches to it\n", args[0])
 			return nil
 		},
 	}

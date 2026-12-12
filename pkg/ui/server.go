@@ -126,6 +126,8 @@ type Server struct {
 	// ProbeDeployKey asks a repository's host whether it takes a deploy key. Nil connects to the
 	// host from where the interface runs.
 	ProbeDeployKey func(ctx context.Context, g *provisioner.GitOps, identity []byte) (bool, error)
+	// deployKeyProbes keeps those answers for a few seconds, so that many callers make one login to the host.
+	deployKeyProbes provisioner.DeployKeyProbes
 	// Probe tells which of the addresses a host answers on, for the addresses a new cluster is
 	// offered. Nil probes them from where the interface runs.
 	Probe func(ctx context.Context, addrs []netip.Addr) map[netip.Addr]bool

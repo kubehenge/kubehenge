@@ -45,7 +45,7 @@ func TestClusterGitOpsRotateKey(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	out, errOut, err := runClusterWaiting(t, newClusterCommand(), srv.URL, parityToken, "gitops", "rotate-key", "web")
-	want := "cluster web: new deploy key SHA256:abc, to add to the repository:\nssh-ed25519 AAAA kubehenge clusters/web\ncluster web: the repository takes the new deploy key\n"
+	want := "cluster web: pending deploy key SHA256:abc, to add to the repository:\nssh-ed25519 AAAA kubehenge clusters/web\ncluster web: the repository takes the new deploy key, and the cluster switches to it\n"
 	if err != nil || out != want || errOut != "deploy key: waiting for the forge\n" {
 		t.Errorf("rotate-key = %q, %q, %v", out, errOut, err)
 	}

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -64,6 +65,8 @@ func TestRotatingTheDeployKey(t *testing.T) {
 	const key = `{"enabled":true,"auth":"deployKey","repository":{"url":"ssh://git@git.example.org/a/b.git"}}`
 	h := newHarness(t, append(mk("one", key), mk("two", `{"enabled":true,"auth":"none","repository":{"url":"https://git.example.org/b.git"}}`)...)...)
 	accepted := false
+	now := time.Now()
+	h.server.deployKeyProbes.Now = func() time.Time { return now }
 	h.server.ProbeDeployKey = func(context.Context, *provisioner.GitOps, []byte) (bool, error) { return accepted, nil }
 	viewer, admin := h.browser(), h.browser()
 	viewer.signIn("viewer@pve")
@@ -85,12 +88,14 @@ func TestRotatingTheDeployKey(t *testing.T) {
 	}
 
 	accepted = true
+	now = now.Add(time.Minute)
 	rec = viewer.do("GET", "/api/clusters/default/one/gitops/key", "")
 	expect(t, rec, http.StatusOK)
 	var seen deployKeyView
 	if err := json.Unmarshal(rec.Body.Bytes(), &seen); err != nil || seen.State != "accepted" || seen.DeployKey != v.DeployKey {
 		t.Fatalf("once the forge takes it: %+v, %v", seen, err)
 	}
+	now = now.Add(time.Minute)
 	h.server.ProbeDeployKey = func(context.Context, *provisioner.GitOps, []byte) (bool, error) {
 		return false, errors.New("reaching the repository: connection refused")
 	}

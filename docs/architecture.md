@@ -791,6 +791,7 @@ Switching GitOps off, or to the other engine, removes the engine and leaves what
 - `deployKey`, an Ed25519 key pair the controller makes and keeps in the Secret `<cluster>-gitops` beside the Cluster.
   - The interface shows its public half, to add to the repository as a read-only deploy key.
   - A new URL gets a new key.
+  - A rotation keeps the new key in the Secret as `pending-identity` beside the one in use. The controller switches to it once the repository's host takes it, and asks again every minute until then.
 - `token`, a user name and read-only token over HTTPS, the cluster's `gitops` credential.
 - `existingSecret`, a Secret of the owner's own in the engine's namespace.
 

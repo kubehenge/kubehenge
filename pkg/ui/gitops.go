@@ -108,18 +108,18 @@ func (s *Server) showDeployKey(w http.ResponseWriter, r *http.Request, u user, c
 		s.kubeError(w, r, err)
 		return
 	}
-	public := strings.TrimSpace(string(secret.Data["identity.pub"]))
-	signer, err := ssh.ParsePrivateKey(secret.Data["identity"])
+	// A pending key is the one to add to the forge, and the one asked about, while the old one stays in use.
+	identity, public := secret.Data["identity"], secret.Data["identity.pub"]
+	if pending := secret.Data["pending-identity"]; len(pending) > 0 {
+		identity, public = pending, secret.Data["pending-identity.pub"]
+	}
+	signer, err := ssh.ParsePrivateKey(identity)
 	if err != nil {
 		writeError(w, http.StatusConflict, "the cluster's deploy key is not readable. Rotate it")
 		return
 	}
-	v := deployKeyView{DeployKey: public, DeployKeyFingerprint: ssh.FingerprintSHA256(signer.PublicKey()), State: "waiting"}
-	probe := s.ProbeDeployKey
-	if probe == nil {
-		probe = provisioner.DeployKeyAccepted
-	}
-	accepted, err := probe(r.Context(), g, secret.Data["identity"])
+	v := deployKeyView{DeployKey: strings.TrimSpace(string(public)), DeployKeyFingerprint: ssh.FingerprintSHA256(signer.PublicKey()), State: "waiting"}
+	accepted, err := s.deployKeyProbes.Accepted(r.Context(), c.Namespace+"/"+c.Name, g, identity, s.ProbeDeployKey)
 	switch {
 	case err != nil:
 		v.State, v.Problem = deployKeyUnknown, err.Error()
