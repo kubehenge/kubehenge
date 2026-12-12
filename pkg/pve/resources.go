@@ -201,6 +201,8 @@ type Member struct {
 	// Down is set by Templates on a member whose node is not online. Its configuration cannot be
 	// read then, so its name and whether it is a template may be missing.
 	Down bool `json:"-"`
+	// Unread is set by Templates on a Kubehenge VM whose configuration could not be read.
+	Unread bool `json:"-"`
 	// Notes is a template's description, which Templates reads from its configuration.
 	Notes string `json:"-"`
 }
@@ -356,14 +358,15 @@ func StoragesOf(res []StorageResource, configs []StorageConfig) []Storage {
 	return storages
 }
 
-// FreeOn is the free space of a storage on the nodes named, once where it is shared, and whether it
+// FreeOn is the free space of a storage on the nodes named, once where it is shared and one of them
+// has it, and whether it
 // reserves a disk's whole size there. The space is -1 where none of the nodes reports it. A storage
 // whose way of allocating is not known counts as one that does not reserve.
 func FreeOn(storages []Storage, name string, nodes []string) (int64, bool) {
 	free, thick, seen := int64(0), true, false
 	for i := range storages {
 		st := &storages[i]
-		if st.Storage != name || st.Total == 0 || !st.Shared && !slices.Contains(nodes, st.Node) {
+		if st.Storage != name || st.Total == 0 || !slices.Contains(nodes, st.Node) {
 			continue
 		}
 		onWrite, known := st.AllocatesOnWrite()
@@ -880,7 +883,8 @@ func (a *Accounts) BackupCovers(ctx context.Context, t *Ticket, vmid int) (bool,
 // Each VM's configuration says it for certain, before anything is done to the VM by its ID.
 //
 // A Kubehenge VM on a node that is not online is listed with Down set instead of failing the list,
-// since no other node can read its configuration.
+// since no other node can read its configuration. One whose configuration cannot be read is listed
+// with Unread set.
 func (a *Accounts) Templates(ctx context.Context, t *Ticket, pool string) ([]Member, error) {
 	var guests []struct {
 		Member
@@ -930,7 +934,9 @@ func (a *Accounts) templateMember(ctx context.Context, t *Ticket, g *Member) (Me
 	case NodeUnreachable(err):
 		return down()
 	case err != nil:
-		return Member{}, false, err
+		// One VM that cannot be read does not fail the list.
+		g.Unread = hasTag(g.Tags, "kubehenge")
+		return *g, g.Unread, nil //nolint:nilerr // the VM is listed as unread, which fails nothing
 	}
 	g.Name, g.Template, g.Notes = config.Name, config.Template, config.Description
 	return *g, true, nil

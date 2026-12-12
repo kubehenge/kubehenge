@@ -1653,6 +1653,8 @@ export interface DownTemplate {
 export interface Templates {
   templates: VMTemplate[];
   down?: DownTemplate[];
+  /** Templates whose configuration could not be read. */
+  unread?: DownTemplate[];
   /** The last template build. */
   job?: Job;
   /** The appliance's actions that cannot start now, each with why. */

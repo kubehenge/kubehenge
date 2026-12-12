@@ -121,7 +121,9 @@ type templatesView struct {
 	Templates []templateView `json:"templates"`
 	// Down are the templates left out of Templates because their node is down.
 	Down []downTemplateView `json:"down"`
-	Job  *appliance.JobView `json:"job,omitempty"`
+	// Unread are the templates left out of Templates because their configuration could not be read.
+	Unread []downTemplateView `json:"unread"`
+	Job    *appliance.JobView `json:"job,omitempty"`
 	// Blocked are the actions that cannot start now, each with why (applianceBlocks).
 	Blocked map[string]block `json:"blocked,omitempty"`
 	// Refresh is the weekly build, when it is on.
@@ -151,7 +153,7 @@ func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request, u user) {
 	// Read before the list, so that a build shown as finished is in it: the page polls slowly once
 	// no build runs.
 	job := s.Appliance.TemplateJob()
-	list, down, err := s.templates(r.Context(), u.ticket)
+	list, left, err := s.templates(r.Context(), u.ticket)
 	if err != nil {
 		s.proxmoxError(w, r, err)
 		return
@@ -193,20 +195,28 @@ func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request, u user) {
 		}
 		list[i].Rollout = rolloutOf(plan)
 	}
-	writeJSON(w, http.StatusOK, templatesView{Templates: list, Down: down, Job: job, Blocked: s.applianceBlocks(true), Refresh: state.view(s.now()), NodeOSes: templates.NodeOSes()})
+	writeJSON(w, http.StatusOK, templatesView{Templates: list, Down: left.down, Unread: left.unread, Job: job, Blocked: s.applianceBlocks(true), Refresh: state.view(s.now()), NodeOSes: templates.NodeOSes()})
 }
+
+// leftOut are the templates left out of the list, those on a down node and those unread.
+type leftOut struct{ down, unread []downTemplateView }
 
 // templates lists the VM templates in the template pool, each build beside its line's others,
 // newest first. Those on a node that is down are returned apart, and fail nothing.
-func (s *Server) templates(ctx context.Context, t *pve.Ticket) ([]templateView, []downTemplateView, error) {
+func (s *Server) templates(ctx context.Context, t *pve.Ticket) ([]templateView, leftOut, error) {
 	members, err := s.Accounts.Templates(ctx, t, templatePool)
 	if err != nil {
-		return nil, nil, fmt.Errorf("the templates in pool %s: %w", templatePool, err)
+		return nil, leftOut{}, fmt.Errorf("the templates in pool %s: %w", templatePool, err)
 	}
 	list := []templateView{}
 	down := []downTemplateView{}
+	unread := []downTemplateView{}
 	for i := range members {
 		m := &members[i]
+		if m.Unread {
+			unread = append(unread, downTemplateView{VMID: m.VMID, Node: m.Node, Name: m.Name})
+			continue
+		}
 		if m.Down {
 			down = append(down, downTemplateView{VMID: m.VMID, Node: m.Node, Name: m.Name})
 			continue
@@ -233,7 +243,8 @@ func (s *Server) templates(ctx context.Context, t *pve.Ticket) ([]templateView, 
 		return b.Built.Compare(*a.Built)
 	})
 	slices.SortFunc(down, func(a, b downTemplateView) int { return a.VMID - b.VMID })
-	return list, down, nil
+	slices.SortFunc(unread, func(a, b downTemplateView) int { return a.VMID - b.VMID })
+	return list, leftOut{down: down, unread: unread}, nil
 }
 
 // templateUsers tells, by a template's tags, which cluster clones from it: the build of each line

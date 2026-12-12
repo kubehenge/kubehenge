@@ -30,6 +30,10 @@ const TemplateNodeDownCondition = "TemplateNodeDown"
 // TemplateNodeDownReason is the reason of TemplateNodeDownCondition.
 const TemplateNodeDownReason = "NodeDown"
 
+// TemplateNodeUnreadReason is the reason of TemplateNodeDownCondition when the templates could not be
+// listed, so that its status is Unknown.
+const TemplateNodeUnreadReason = "TemplatesUnread"
+
 // NodeImageHeldCondition is true on a Cluster while the node image refresh waits because the newest
 // build on offer is on a node that is down: clones of it would fail, so the cluster stays on its
 // build. The refresh goes on by itself once the node is back.
@@ -242,17 +246,26 @@ func (h *Hooks) checkTemplateNode(cluster *clusterv1.Cluster, class *clusterv1.C
 }
 
 // markTemplateNodes sets TemplateNodeDownCondition on every cluster whose template is on a down
-// node, and takes it from the others, so it clears once the node is back.
-func (p *TemplateVersions) markTemplateNodes(ctx context.Context, down []DownTemplate, builds NodeImageBuilds) {
+// node, and takes it from the others, so it clears once the node is back. When the templates could
+// not be listed (listErr), a condition already there becomes Unknown with the error instead.
+func (p *TemplateVersions) markTemplateNodes(ctx context.Context, down []DownTemplate, builds NodeImageBuilds, listErr error) {
 	eachCluster(ctx, p.Client, p.ClassNamespace, "template-versions", func(ctx context.Context, cluster *clusterv1.Cluster) error {
 		if !cluster.DeletionTimestamp.IsZero() {
 			return nil
+		}
+		var cond *metav1.Condition
+		if listErr != nil {
+			if meta.FindStatusCondition(cluster.Status.Conditions, TemplateNodeDownCondition) == nil {
+				return nil
+			}
+			cond = &metav1.Condition{Type: TemplateNodeDownCondition, Status: metav1.ConditionUnknown, Reason: TemplateNodeUnreadReason, Message: "Templates not read: " + listErr.Error()}
+			_, err := markCluster(ctx, p.Client, nil, client.ObjectKeyFromObject(cluster), TemplateNodeDownCondition, cond)
+			return err
 		}
 		d, found, err := clusterTemplateDown(cluster, down, builds, p.Soak)
 		if err != nil {
 			return err
 		}
-		var cond *metav1.Condition
 		if found {
 			cond = &metav1.Condition{Type: TemplateNodeDownCondition, Status: metav1.ConditionTrue, Reason: TemplateNodeDownReason, Message: d.Message()}
 		}

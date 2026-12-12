@@ -75,6 +75,8 @@ func fakeTicketAPI(t *testing.T) *Accounts {
 			{"vmid": 166, "node": "two", "type": "qemu", "status": "unknown", "tags": "kubehenge;talos-v1.14.4", "pool": "kubehenge-templates"},
 			{"vmid": 167, "node": "one", "type": "qemu", "name": "kubehenge-k3s", "template": 1, "tags": "k3s;kubehenge", "pool": "kubehenge-templates"},
 			{"vmid": 168, "node": "two", "type": "qemu", "status": "unknown", "tags": "web", "pool": "kubehenge-templates"},
+			// 169's configuration is refused, which leaves the others listed.
+			{"vmid": 169, "node": "one", "type": "qemu", "name": "kubehenge-refused", "template": 1, "tags": "kubehenge;rke2-rocky-10", "pool": "kubehenge-templates"},
 			// The appliance restored to 180, a clone of it at 181, and an untagged copy at 182.
 			{"vmid": 180, "node": "one", "type": "lxc", "name": "kubehenge", "tags": "kubehenge"},
 			{"vmid": 181, "node": "two", "type": "lxc", "name": "kubehenge", "tags": "kubehenge;test"},
@@ -96,8 +98,8 @@ func fakeTicketAPI(t *testing.T) *Accounts {
 			"162": {"name": "being-built"},
 			"164": {"name": "being-built-too"},
 		}
-		if r.PathValue("vmid") == "167" {
-			w.WriteHeader(595)
+		if status, refused := map[string]int{"167": 595, "169": http.StatusForbidden}[r.PathValue("vmid")]; refused {
+			w.WriteHeader(status)
 			return
 		}
 		config, ok := configs[r.PathValue("vmid")]
@@ -325,9 +327,21 @@ func TestTemplatesOfAPoolWithTheirTags(t *testing.T) {
 		{VMID: 160, Node: "one", Type: "qemu", Name: "kubehenge-rke2-almalinux-10", Template: 1, Tags: "kubehenge;rke2-almalinux-10", Notes: "Kubehenge template\nkubehenge-hardware: host"},
 		{VMID: 166, Node: "two", Type: "qemu", Status: StatusUnknown, Tags: "kubehenge;talos-v1.14.4", Down: true},
 		{VMID: 167, Node: "one", Type: "qemu", Name: "kubehenge-k3s", Template: 1, Tags: "k3s;kubehenge", Down: true},
+		{VMID: 169, Node: "one", Type: "qemu", Name: "kubehenge-refused", Template: 1, Tags: "kubehenge;rke2-rocky-10", Unread: true},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Templates = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestFreeOnCountsASharedStorageOnlyOnTheNodesNamed(t *testing.T) {
+	t.Parallel()
+	storages := []Storage{{Storage: "ceph", Node: "pve3", Shared: true, Active: true, Avail: 100, Total: 200}}
+	if free, _ := FreeOn(storages, "ceph", []string{"pve1", "pve2"}); free != -1 {
+		t.Errorf("free = %d on nodes without the storage, want -1", free)
+	}
+	if free, _ := FreeOn(storages, "ceph", []string{"pve1", "pve3"}); free != 100 {
+		t.Errorf("free = %d on a node with the storage, want 100", free)
 	}
 }
 

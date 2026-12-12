@@ -163,6 +163,8 @@ type resourceView struct {
 	mu   sync.Mutex
 	vms  []map[string]any
 	down map[int]bool
+	// unreadable makes the resources fail.
+	unreadable bool
 }
 
 func (v *resourceView) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -170,6 +172,9 @@ func (v *resourceView) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer v.mu.Unlock()
 	var data any = []any{}
 	switch {
+	case v.unreadable && r.URL.Path == "/api2/json/cluster/resources":
+		http.Error(w, "403 Forbidden", http.StatusForbidden)
+		return
 	case r.URL.Path == "/api2/json/cluster/resources":
 		vms := make([]map[string]any, 0, len(v.vms))
 		for _, vm := range v.vms {
@@ -193,6 +198,12 @@ func (v *resourceView) setDown(vmid int, down bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.down[vmid] = down
+}
+
+func (v *resourceView) setUnreadable(unreadable bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.unreadable = unreadable
 }
 
 func TestTemplateNodeDownIsAConditionOnTheClusterAndClearsWhenTheNodeIsBack(t *testing.T) {
@@ -251,6 +262,16 @@ func TestTemplateNodeDownIsAConditionOnTheClusterAndClearsWhenTheNodeIsBack(t *t
 	if builds, err := recordedBuilds(recorded); err != nil || len(builds[templates.LineKey(rke2Build(t, buildNew))]) != 2 {
 		t.Errorf("the class records builds %v, %v; want both kept", builds, err)
 	}
+
+	// The templates cannot be listed: the verdict is no longer known.
+	view.setUnreadable(true)
+	if err := p.publish(ctx); err == nil {
+		t.Fatal("publishing succeeded without the templates")
+	}
+	if got = condition(); got == nil || got.Status != metav1.ConditionUnknown || got.Reason != TemplateNodeUnreadReason || !strings.Contains(got.Message, "403 Forbidden") {
+		t.Errorf("condition %+v; want Unknown with the error", got)
+	}
+	view.setUnreadable(false)
 
 	// The node is back.
 	view.setDown(9001, false)
