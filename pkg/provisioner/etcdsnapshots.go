@@ -545,7 +545,7 @@ func (s *EtcdSnapshotter) succeeded(ctx context.Context, cluster *clusterv1.Clus
 	s.mu.Unlock()
 	ctrl.LoggerFrom(ctx).Info("took an etcd snapshot", "snapshot", taken.Name, "bytes", taken.Size)
 	s.eventf(cluster, corev1.EventTypeNormal, "EtcdSnapshotTaken", "took etcd snapshot %s, %d bytes", taken.Name, taken.Size)
-	message := "Took " + taken.Name + "."
+	message := "Took " + taken.Name + " at " + taken.Time.UTC().Format(time.RFC3339) + "."
 	if pruneErr != nil {
 		s.eventf(cluster, corev1.EventTypeWarning, "EtcdSnapshotsNotPruned", "deleting the oldest etcd snapshots: %v", pruneErr)
 		message += " Deleting the oldest failed: " + pruneErr.Error()

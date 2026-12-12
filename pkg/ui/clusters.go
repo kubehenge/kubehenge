@@ -415,6 +415,8 @@ type conditionView struct {
 	Reason  string    `json:"reason,omitempty"`
 	Message string    `json:"message,omitempty"`
 	Since   time.Time `json:"since"`
+	// Expected tells a change under way explains it, so it is no fault.
+	Expected bool `json:"expected,omitempty"`
 }
 
 type replicasView struct {
