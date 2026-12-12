@@ -135,6 +135,7 @@ appliance | management:*/pod/* | event: FailedScheduling: .* nodes are available
 * | *:kube-system/kube/kube-proxy | log: .*No kube-proxy mode specified: defaulting to 'iptables' | upstream kube-proxy's notice about the default mode, logged at error level
 * | *:kube-system/rke2-snapshot-controller/rke2-snapshot-controller | restart: restarted, last exit Error [12] | the controller steps down while the node reboots
 * | *:kube-system/helm-install-*/helm | restart: restarted, last exit Error 1 Installing helm chart | upstream k3s and RKE2's helm controller Job fails and retries until the API server and the CNI are up
+* | management:*/cluster/* | event: RemediationHeld: .*VM [0-9]+ is stopped, replacement waits until | the dead-worker step stops a VM on purpose, and Kubehenge holds its replacement for the grace
 * | management:*/cluster/* | event: EtcdDiskSlow:  | Kubehenge's own warning, true on the runner's shared disks, which are slower than the local SSD it asks for
 * | *:kube-system/pod/* | event: FailedScheduling: 0/[0-9]+ nodes are available: .*(didn't match pod affinity rules|anti-affinity rules|didn't have free ports) | a DaemonSet, spread or host-port pod (the Cilium operator's second replica) waits for the node it is bound to or for a second node
 * | *:kube-system/pod/* | event: FailedScheduling: 0/[0-9]+ nodes are available: .*untolerated taint | a pod waits for the first node to become Ready
