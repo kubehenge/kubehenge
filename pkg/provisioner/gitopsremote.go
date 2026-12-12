@@ -307,7 +307,7 @@ func (r *Reconciler) repositoryAuth(ctx context.Context, cluster *clusterv1.Clus
 	case gitAuthToken:
 		stored, ok, err := r.credential(ctx, cluster, gitOpsPurpose)
 		if err != nil || !ok {
-			return nil, "the repository's token, stored as the cluster's " + gitOpsPurpose + " credential", err
+			return nil, "the repository's token, Secret " + CredentialName(cluster.Name, gitOpsPurpose), err
 		}
 		creds := map[string][]byte{usernameKey: stored[usernameKey], passwordKey: stored[passwordKey]}
 		return creds, "", nil
@@ -348,6 +348,17 @@ func (r *Reconciler) clientSecret(ctx context.Context, cluster *clusterv1.Cluste
 		return nil, "a client secret, which Flux's web interface signs in with", nil
 	}
 	return nil, "", nil
+}
+
+// gitOpsCredentialOf maps a cluster's GitOps credential Secret to the cluster, so that a rotated
+// credential reaches the workload cluster at once.
+func gitOpsCredentialOf(_ context.Context, obj client.Object) []ctrl.Request {
+	cluster := obj.GetLabels()[CredentialClusterLabel]
+	if cluster == "" || obj.GetLabels()[CredentialLabel] != gitOpsPurpose {
+		return nil
+	}
+	key := client.ObjectKey{Namespace: obj.GetNamespace(), Name: cluster}
+	return []ctrl.Request{{NamespacedName: key}}
 }
 
 // gitOpsWaits reports on the cluster what its GitOps waits for.

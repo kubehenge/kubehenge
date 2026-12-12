@@ -144,6 +144,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 			predicate.GenerationChangedPredicate{},
 			predicate.AnnotationChangedPredicate{},
 		))).
+		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(gitOpsCredentialOf)).
 		Named("proxmox-provisioner").
 		WithOptions(controller.Options{MaxConcurrentReconciles: concurrentReconciles, ReconciliationTimeout: reconcileTimeout}).
 		Complete(r)
@@ -181,6 +182,11 @@ func (r *Reconciler) reconcileCluster(ctx context.Context, cluster *clusterv1.Cl
 		return ctrl.Result{}, err
 	}
 	if !cluster.DeletionTimestamp.IsZero() {
+		if cluster.Annotations[meshWrittenAnnotation] != "" {
+			if err := r.dropMeshCA(ctx, cluster.Namespace); err != nil {
+				return ctrl.Result{}, err
+			}
+		}
 		return r.reconcileDelete(ctx, cluster)
 	}
 	// A restore stops the cluster's API server and pauses it. The cluster is looked at again after.
@@ -313,10 +319,8 @@ func (r *Reconciler) afterTheRest(ctx context.Context, cluster *clusterv1.Cluste
 			return false, err
 		}
 	}
-	meshWaiting, err := r.meshCluster(ctx, cluster, addons)
-	if err != nil {
-		return false, err
-	}
+	// A mesh error is returned once the cluster's other steps have run.
+	meshWaiting, meshErr := r.meshCluster(ctx, cluster, addons)
 	lbWaiting, err := r.reconcileLoadBalancer(ctx, cluster, addons.LoadBalancer)
 	if err != nil {
 		return false, err
@@ -335,7 +339,7 @@ func (r *Reconciler) afterTheRest(ctx context.Context, cluster *clusterv1.Cluste
 	}
 	uploadWaiting, err := r.reconcileEtcdUpload(ctx, cluster)
 	return certificatesWaiting || rancherWaiting || istioWaiting || snapshotsWaiting || meshWaiting || lbWaiting || gitOpsWaiting ||
-		classWaiting || monitoringWaiting || uploadWaiting, err
+		classWaiting || monitoringWaiting || uploadWaiting, errors.Join(meshErr, err)
 }
 
 // removeRancherWhenFree removes Rancher from a cluster that switched it off, or reports that it

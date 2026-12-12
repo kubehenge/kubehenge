@@ -165,7 +165,7 @@ func TestMeshClusterSwitchedOffTakesOutWhatItWrote(t *testing.T) {
 }
 
 // A cluster whose kubeconfig Cluster API has not written yet waits, unmarked and without a CA. One
-// switched off before its kubeconfig came back loses the mark all the same.
+// switched off before its kubeconfig came back keeps the mark until it can be cleaned.
 func TestMeshClusterWaitsForTheKubeconfig(t *testing.T) {
 	t.Parallel()
 	m := newMeshRig(t, meshedA(), nil)
@@ -184,9 +184,11 @@ func TestMeshClusterWaitsForTheKubeconfig(t *testing.T) {
 	marked.Annotations[meshWrittenAnnotation] = "true"
 	m = newMeshRig(t, marked, nil)
 	m.r.Remotes = &Remotes{Reader: m.kube}
-	m.mesh(t, &Addons{})
-	if _, ok := m.current(t).Annotations[meshWrittenAnnotation]; ok {
-		t.Error("the mark stayed on a cluster that switched the mesh off")
+	if !m.mesh(t, &Addons{}) {
+		t.Error("did not wait for the kubeconfig before taking the mesh out")
+	}
+	if _, ok := m.current(t).Annotations[meshWrittenAnnotation]; !ok {
+		t.Error("the mark went before the mesh's objects were taken out")
 	}
 }
 

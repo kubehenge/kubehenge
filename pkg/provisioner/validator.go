@@ -3,6 +3,7 @@ package provisioner
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"reflect"
 	"slices"
 	"time"
@@ -11,6 +12,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
@@ -75,7 +77,7 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	// starts with an annotation. Pausing or unpausing is no change to check either, and it must work
 	// when Proxmox VE does not answer: the rest of the spec is compared with paused set equal.
 	if old != nil && equality.Semantic.DeepEqual(specWithPaused(&old.Spec, c.Spec.Paused), c.Spec) {
-		return nil, invalid(c, validateCiliumClusterID(old, c))
+		return nil, invalid(c, append(validateCiliumClusterID(old, c), v.validateCiliumClusterIDFree(ctx, old, c)...))
 	}
 	r, err := rancherOf(c)
 	if err != nil {
@@ -130,7 +132,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	if r.Install {
 		errs = append(errs, v.validateRancher(ctx, old, c, class)...)
 	}
-	errs = append(errs, validateClusterMesh(old, c)...)
+	errs = append(errs, append(validateClusterMesh(old, c), v.validateCiliumClusterIDFree(ctx, old, c)...)...)
 	errs = append(errs, validateFamilies(old, c)...)
 	errs = append(errs, validateRanges(old, c, class)...)
 	errs = append(errs, v.validateVMIDRange(pveCtx, reads, old, c, class)...)
@@ -372,6 +374,26 @@ func validateCiliumClusterID(old, c *clusterv1.Cluster) field.ErrorList {
 	if was, ok := old.Annotations[CiliumClusterIDAnnotation]; ok && c.Annotations[CiliumClusterIDAnnotation] != was {
 		return field.ErrorList{field.Forbidden(field.NewPath("metadata", "annotations").Key(CiliumClusterIDAnnotation),
 			"the Cilium cluster id cannot change once set")}
+	}
+	return nil
+}
+
+// validateCiliumClusterIDFree refuses a Cilium cluster id, given on creation or added later, that
+// another cluster of the namespace holds, since Cluster Mesh would refuse the pair for good.
+func (v *ClusterValidator) validateCiliumClusterIDFree(ctx context.Context, old, c *clusterv1.Cluster) field.ErrorList {
+	id, ok := c.Annotations[CiliumClusterIDAnnotation]
+	if !ok || old != nil && old.Annotations[CiliumClusterIDAnnotation] == id {
+		return nil
+	}
+	path := field.NewPath("metadata", "annotations").Key(CiliumClusterIDAnnotation)
+	list := &clusterv1.ClusterList{}
+	if err := v.Hooks.Reader.List(ctx, list, client.InNamespace(c.Namespace)); err != nil {
+		return field.ErrorList{field.InternalError(path, fmt.Errorf("listing the clusters of namespace %s: %w", c.Namespace, err))}
+	}
+	for i := range list.Items {
+		if other := &list.Items[i]; other.Name != c.Name && other.Annotations[CiliumClusterIDAnnotation] == id {
+			return field.ErrorList{field.Forbidden(path, fmt.Sprintf("cluster %s already has Cilium cluster id %s", other.Name, id))}
+		}
 	}
 	return nil
 }

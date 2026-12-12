@@ -892,7 +892,7 @@ A Helm error such as `admission webhook … denied the request` in an add-on's n
 
 - **`GitOpsWaiting`**, "GitOps waits for …", means the engine syncs nothing until it has what follows.
   - "the deploy key". Kubehenge makes it once the cluster exists.
-  - "the repository's token, stored as the cluster's gitops credential". Store the user name and token under the cluster's **Options**.
+  - "the repository's token, Secret <cluster>.gitops". Store the user name and token under the cluster's **Options**.
   - For Flux's web interface the message reads "a client secret, which Flux's web interface signs in with" and the like. Syncing goes on meanwhile.
     - Store the client secret under **Options**, or create the Secret the message names.
 
