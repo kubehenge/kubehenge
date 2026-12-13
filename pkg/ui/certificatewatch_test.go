@@ -9,21 +9,16 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/acme"
 )
 
-// The served certificate is told about when under 14 days are left, whatever its source.
-func TestACertificateEndingSoonIsToldWhateverItsSource(t *testing.T) {
+// An expiring certificate is told once, by whichever looks at it.
+func TestAnExpiringCertificateGivesExactlyOneNotice(t *testing.T) {
 	t.Parallel()
-	h, _, c := administered(t)
-	ends := c.served().pair.Leaf.NotAfter
+	h := newHarness(t)
+	h.serveCertificate(h.clock.Add(10*24*time.Hour), []string{certificateHost}, certificateAddress.String())
 	var found notifyFound
-	h.clock = ends.Add(-certificateWarnBefore - time.Hour)
+	h.server.findExpiries(&found)
 	h.server.findCertificate(&found)
-	if len(found.problems) != 0 {
-		t.Fatalf("a certificate with more than 14 days left shows %v", found.problems)
-	}
-	h.clock = ends.Add(-13 * 24 * time.Hour)
-	h.server.findCertificate(&found)
-	if len(found.problems) != 1 || found.problems[0].Key != notifyCertificateExpiryKey || found.problems[0].Severity != "warning" {
-		t.Errorf("a certificate with 13 days left shows %+v", found.problems)
+	if len(found.problems) != 1 || found.problems[0].Key != notifyInterfaceCertificateKey {
+		t.Errorf("an expiring certificate shows %+v", found.problems)
 	}
 }
 

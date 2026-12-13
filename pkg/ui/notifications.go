@@ -111,9 +111,6 @@ const notifyEtcdBackupsKey = "management/etcd-backups"
 // notifyCertificateKey is the problem that the interface gave up getting its certificate from ACME.
 const notifyCertificateKey = "management/certificate"
 
-// notifyCertificateExpiryKey is the problem that the served interface certificate is about to expire.
-const notifyCertificateExpiryKey = "management/certificate-expiry"
-
 // notifyCredentialsKey and notifyInterfaceCertificateKey are the problems that the management
 // cluster's admin credentials, or the certificate the installer made for the interface, run out
 // soon. Nothing renews either by itself. The etcd backup talosconfig is made again on every
