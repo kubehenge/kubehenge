@@ -10,6 +10,14 @@
 # <address>/<repository>/releases/download/<version>/<file> and <address>/<repository>/raw/<version>/install.sh.
 set -eu
 
+# The node's proxy, as its site settings wrote it, so a download never depends on the caller's environment.
+if [ -r /etc/kubehenge/site/proxy.env ]; then
+    set -a
+    # shellcheck source=/dev/null
+    . /etc/kubehenge/site/proxy.env
+    set +a
+fi
+
 mirror=
 mirror_ca=
 while [ $# -gt 0 ]; do

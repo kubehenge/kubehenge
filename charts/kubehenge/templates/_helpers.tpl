@@ -2624,13 +2624,6 @@ Call with the root context.
       jsonPatches:
         - op: remove
           path: /spec/template/spec/ipv4Config
-# The controller names the nodes capmox may use, the allowed ones that are online: capmox clones
-# onto the template's node when given none, and places no VM while a node it is given is down. On
-# RKE2 and k3s it also has every node install its release from files checked against the checksums
-# recorded when a cluster first used the release, as neither project signs them.
-- name: controller
-  external:
-    generatePatchesExtension: generate-patches.kubehenge
 - name: proxmox-machines
   definitions:
     - selector:
@@ -2740,6 +2733,19 @@ Call with the root context.
           valueFrom:
             variable: {{ $role }}Machine.diskGiB
 {{- end }}
+{{- end -}}
+
+{{/*
+The controller's patch: it names the nodes capmox may use, the allowed ones that are online (capmox
+clones onto the template's node when given none, and places no VM while a node it is given is down).
+On RKE2 and k3s it also has every node install its release from files checked against the checksums
+recorded when a cluster first used the release, as neither project signs them. That download needs
+the node's proxy and CA, so those two classes place it after the node-site patches.
+*/}}
+{{- define "kubehenge.controllerPatch" -}}
+- name: controller
+  external:
+    generatePatchesExtension: generate-patches.kubehenge
 {{- end -}}
 
 {{/*

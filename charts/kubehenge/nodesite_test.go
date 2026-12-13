@@ -149,6 +149,95 @@ func TestEveryNodeTakesTheSiteSettings(t *testing.T) {
 	}
 }
 
+// The controller's patch makes RKE2 and k3s nodes download their release, which needs the proxy and
+// the site CA. Cluster API applies a class's patches in list order and appends the commands.
+func TestReleaseDownloadComesAfterTheNodeSiteSettings(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ file, distribution string }{{"rke2.yaml", "rke2"}, {"k3s.yaml", "k3s"}} {
+		t.Run(c.distribution, func(t *testing.T) {
+			t.Parallel()
+			index := map[string]int{}
+			for i, p := range renderClass(t, c.file).patches {
+				index[p.Name] = i
+			}
+			for _, name := range []string{"controller", c.distribution + "-node-site", c.distribution + "-node-proxy"} {
+				if _, ok := index[name]; !ok {
+					t.Fatalf("no patch %s in %v", name, index)
+				}
+			}
+			for _, before := range []string{c.distribution + "-node-site", c.distribution + "-node-proxy"} {
+				if index[before] > index["controller"] {
+					t.Errorf("the controller's release download is patched in before %s", before)
+				}
+			}
+		})
+	}
+}
+
+func TestTalosAPIServerTakesTheNodesProxy(t *testing.T) {
+	t.Parallel()
+	class := renderTalosClass(t)
+	limit := map[string]any{"controlPlaneMachine": map[string]any{"memoryMiB": 4096}}
+	docs := talosConfig(t, machine.TypeControlPlane, class.strategicPatches(t, "TalosControlPlaneTemplate", siteVariables(t, ownRanges, limit)))
+	env := asJSON(t, field(t, docs["KubeAPIServerConfig"], "env"))
+	for _, want := range []string{
+		`"GOMEMLIMIT":"1638MiB"`,
+		`"HTTP_PROXY":"http://proxy.example.org:3128"`,
+		`"HTTPS_PROXY":"http://secure.example.org:3129"`,
+		`"NO_PROXY":"localhost,127.0.0.1,::1,.svc,.cluster.local,192.0.2.10,192.0.2.1/24,172.16.0.0/16,172.17.0.0/16,.corp.example.org,10.10.0.0/16"`,
+	} {
+		if !strings.Contains(env, want) {
+			t.Errorf("the API server's env %s lacks %s", env, want)
+		}
+	}
+	noProxy := siteVariables(t, ownRanges, limit)
+	delete(noProxy, "egressProxy")
+	bare := talosConfig(t, machine.TypeControlPlane, class.strategicPatches(t, "TalosControlPlaneTemplate", noProxy))
+	if got := asJSON(t, field(t, bare["KubeAPIServerConfig"], "env")); got != `{"GOMEMLIMIT":"1638MiB"}` {
+		t.Errorf("without a proxy the API server's env is %s", got)
+	}
+}
+
+func apiServerEnv(t *testing.T, vars map[string]any) map[string]string {
+	t.Helper()
+	spec := renderClass(t, "kubeadm.yaml").patched(t, "KubeadmControlPlaneTemplate", vars)
+	envs, ok := field(t, spec, "spec", "template", "spec", "kubeadmConfigSpec", "clusterConfiguration", "apiServer", "extraEnvs").([]any)
+	if !ok {
+		t.Fatal("the API server has no extraEnvs")
+	}
+	got := map[string]string{}
+	for _, e := range envs {
+		env := asMap(t, e)
+		name, nameOK := env["name"].(string)
+		value, valueOK := env["value"].(string)
+		if !nameOK || !valueOK {
+			t.Fatalf("an API server env entry is %v, want a name and a value", env)
+		}
+		got[name] = value
+	}
+	return got
+}
+
+func TestKubeadmAPIServerTakesTheNodesProxy(t *testing.T) {
+	t.Parallel()
+	sized := map[string]any{"controlPlaneMachine": map[string]any{"memoryMiB": 4096}}
+	got := apiServerEnv(t, siteVariables(t, ownRanges, sized))
+	want := map[string]string{
+		"HTTP_PROXY":  "http://proxy.example.org:3128",
+		"HTTPS_PROXY": "http://secure.example.org:3129",
+		"NO_PROXY":    "localhost,127.0.0.1,::1,.svc,.cluster.local,192.0.2.10,192.0.2.1/24,172.16.0.0/16,172.17.0.0/16,.corp.example.org,10.10.0.0/16",
+	}
+	for name, value := range want {
+		if got[name] != value {
+			t.Errorf("%s is %q, want %q", name, got[name], value)
+		}
+	}
+	bare := apiServerEnv(t, variablesOf(t, `{"controlPlaneMachine": {"memoryMiB": 4096}}`))
+	if len(bare) != 1 || bare["GOMEMLIMIT"] == "" {
+		t.Errorf("without a proxy the API server's environment is %v, want GOMEMLIMIT alone", bare)
+	}
+}
+
 func checkMirrors(t *testing.T, distribution, script string) {
 	t.Helper()
 	if distribution == "kubeadm" {
