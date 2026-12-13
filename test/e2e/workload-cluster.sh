@@ -4626,8 +4626,9 @@ EOF
     until_true 60 "the address held for VM ${vmid}" held
     workers 1
     new_worker=$(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name},!cluster.x-k8s.io/control-plane" -o json | jq -r '[.items[] | select(.metadata.deletionTimestamp == null)][0].metadata.name // empty')
+    new_infra=$(kubectl -n "${ns}" get machine "${new_worker}" -o jsonpath='{.spec.infrastructureRef.name}')
     new_address=$(kubectl -n "${ns}" get ipaddresses.ipam.cluster.x-k8s.io -o json |
-        jq -r --arg w "${new_worker}" '[.items[] | select(.spec.claimRef.name | startswith($w))][0].spec.address // empty')
+        jq -r --arg i "${new_infra}" '[.items[] | select(.spec.claimRef.name | startswith($i))][0].spec.address // empty')
     [ -n "${new_address}" ] && [ "${new_address}" != "${forgotten}" ] || fail "the replacement worker has ${new_address:-no address}, the forgotten VM's is ${forgotten}"
     pve -X POST "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/stop" > /dev/null
     until_true 120 "VM ${vmid} stopped" sh -c "curl -sS --fail ${curl_ca} -H 'Authorization: PVEAPIToken=${KUBEHENGE_PROXMOX_TOKEN}' '${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/current' | jq -e '.data.status == \"stopped\"' > /dev/null"
