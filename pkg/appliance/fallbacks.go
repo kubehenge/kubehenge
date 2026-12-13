@@ -100,7 +100,7 @@ func (a *Appliance) saveFallbacks(byNode map[string]string) error {
 	if err != nil {
 		return fmt.Errorf("encoding the fallbacks: %w", err)
 	}
-	return writeFileAtomic(path, raw)
+	return WriteFileAtomic(path, raw)
 }
 
 func (a *Appliance) mergeFallbacks(ctx context.Context, cfg pve.Config, t *pve.Ticket, saved map[string]string) (map[string]string, error) {

@@ -210,6 +210,11 @@ var transports = struct {
 	byPEM map[transportKey]connections
 }{byPEM: map[transportKey]connections{}}
 
+// readHeaderWait is how long a read waits for the answer's header before the next address is tried.
+// A var so that a test can shorten it. A write waits as long as requestTimeout, since it may take
+// long and is never sent again.
+var readHeaderWait = 60 * time.Second
+
 type transportKey struct {
 	pem      string
 	insecure bool
@@ -246,6 +251,8 @@ func sharedTransport(pem []byte, insecure bool) (connections, error) {
 	reads.MaxIdleConnsPerHost = idleConnsPerHost
 	reads.IdleConnTimeout = idleConnTimeout
 	writes := reads.Clone()
+	writes.ResponseHeaderTimeout = 0
+	reads.ResponseHeaderTimeout = readHeaderWait
 	writes.DisableKeepAlives = true
 	c := connections{reads: reads, writes: writes}
 	transports.byPEM[key] = c

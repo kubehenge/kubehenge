@@ -48,7 +48,16 @@ func endpointHost(raw string) (string, error) {
 	if err != nil || u.Scheme != "https" || u.Host == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.User != nil {
 		return "", fmt.Errorf("the Proxmox VE URL %q must be https://host[:port]", raw)
 	}
-	return strings.ToLower(u.Host), nil
+	return hostKey(u.Host), nil
+}
+
+// hostKey is a URL host as the rings know it: lower case, with the API's port where it has none.
+func hostKey(host string) string {
+	host = strings.ToLower(host)
+	if _, _, err := net.SplitHostPort(host); err != nil {
+		return net.JoinHostPort(strings.Trim(host, "[]"), apiPort)
+	}
+	return host
 }
 
 // SetFallbacks names further addresses of the API at primary, tried in order when the one in use
@@ -84,7 +93,7 @@ func SetFallbacks(primary string, fallbacks []string) error {
 func current(host string) (*ring, int) {
 	rings.Lock()
 	defer rings.Unlock()
-	r := rings.byPrimary[strings.ToLower(host)]
+	r := rings.byPrimary[hostKey(host)]
 	if r == nil {
 		return nil, 0
 	}
@@ -122,6 +131,17 @@ func cloneFor(req *http.Request, host string, attemptNumber int, connected *atom
 	return attempt, nil
 }
 
+// ended says whether the request's context has ended. A deadline means the node did not answer in
+// time: the request is over, but the next one goes elsewhere. A cancelled context says nothing
+// about the node.
+func (r *ring) ended(ctx context.Context, i int) bool {
+	err := ctx.Err()
+	if errors.Is(err, context.DeadlineExceeded) {
+		r.moveFrom(i)
+	}
+	return err != nil
+}
+
 func (f failover) RoundTrip(req *http.Request) (*http.Response, error) {
 	r, start := current(req.URL.Host)
 	if r == nil {
@@ -141,7 +161,7 @@ func (f failover) RoundTrip(req *http.Request) (*http.Response, error) {
 		if err == nil {
 			return resp, nil
 		}
-		if req.Context().Err() != nil {
+		if r.ended(req.Context(), i) {
 			return nil, err //nolint:wrapcheck // a RoundTripper passes its transport's error on
 		}
 		r.moveFrom(i)

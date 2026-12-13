@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // answerer is a Proxmox VE API that names itself and counts what it receives.
@@ -457,5 +458,95 @@ func TestFallbackForNamesTheURLACertificateOfTheCAVerifies(t *testing.T) {
 				t.Errorf("got %q, %t; want %q, %t", got, answered, tc.want(tc.address), tc.answered)
 			}
 		})
+	}
+}
+
+// hung is a node that finishes the TLS handshake and then never answers.
+func hung(t *testing.T) *httptest.Server {
+	t.Helper()
+	done := make(chan struct{})
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-done }))
+	srv.Listener = mustLoopback(t)
+	srv.StartTLS()
+	t.Cleanup(func() { close(done); srv.Close() })
+	return srv
+}
+
+func mustLoopback(t *testing.T) net.Listener {
+	t.Helper()
+	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+// shortHeaderWait is not parallel: it sets a package variable that parallel tests do not read
+// while it runs.
+func shortHeaderWait(t *testing.T) {
+	t.Helper()
+	old := readHeaderWait
+	readHeaderWait = 200 * time.Millisecond
+	// The transports already made, and those made now, must not outlive the short wait.
+	transports.Lock()
+	kept := transports.byPEM
+	transports.byPEM = map[transportKey]connections{}
+	transports.Unlock()
+	t.Cleanup(func() {
+		readHeaderWait = old
+		transports.Lock()
+		transports.byPEM = kept
+		transports.Unlock()
+	})
+}
+
+func TestAReadToAHungNodeFailsOverAfterTheHeaderWait(t *testing.T) { //nolint:paralleltest // sets a package variable that parallel tests would race on
+	shortHeaderWait(t)
+	primary := hung(t)
+	fallback := newAnswerer(t, "fallback", http.StatusOK)
+	cfg := ringFor(t, trustFile(t, primary), primary.URL, fallback.URL)
+	if got, err := send(t.Context(), cfg, http.MethodGet, nil); err != nil || got != "200 OK fallback" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	if i := inUse(t, primary.URL); i != 1 {
+		t.Errorf("address in use = %d, want the fallback", i)
+	}
+}
+
+func TestAWriteToAHungNodeIsNotSentAgainButTheNextRequestMoves(t *testing.T) { //nolint:paralleltest // sets a package variable that parallel tests would race on
+	shortHeaderWait(t)
+	primary := hung(t)
+	fallback := newAnswerer(t, "fallback", http.StatusOK)
+	cfg := ringFor(t, trustFile(t, primary), primary.URL, fallback.URL)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if _, err := send(ctx, cfg, http.MethodPost, strings.NewReader("x")); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("got %v, want the deadline", err)
+	}
+	if fallback.hits.Load() != 0 {
+		t.Error("the write was sent again")
+	}
+	if i := inUse(t, primary.URL); i != 1 {
+		t.Errorf("address in use = %d, want the fallback", i)
+	}
+}
+
+func TestAHostWithoutAPortIsTheSameAsOneWithTheAPIsPort(t *testing.T) {
+	t.Parallel()
+	if err := SetFallbacks("https://pve.example.test", []string{"https://pve.example.test:8006"}); err == nil {
+		t.Error("the primary listed again with its port was accepted")
+	}
+	if err := SetFallbacks("https://Pve3.example.test:8006", []string{"https://b", "https://B:8006"}); err == nil {
+		t.Error("a fallback listed twice, with and without its port, was accepted")
+	}
+	if err := SetFallbacks("https://pve4.example.test", []string{"https://b"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = SetFallbacks("https://pve4.example.test", nil) })
+	if r, _ := current("pve4.example.test:8006"); r == nil {
+		t.Error("the ring is not found by the host with its port")
+	}
+	if r, _ := current("PVE4.example.test"); r == nil {
+		t.Error("the ring is not found by the host without a port")
 	}
 }
