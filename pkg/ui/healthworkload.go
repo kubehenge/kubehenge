@@ -152,7 +152,7 @@ func (s *Server) readWorkload(ctx context.Context, kube client.Client, c *cluste
 		if err == nil {
 			wl.memoryUsed = nodeMemoryUsed(body)
 		}
-		return err //nolint:wrapcheck // the figure is an extra: without it the VM's shows
+		return err
 	})
 	read(&wl.claimsErr, func(ctx context.Context) error {
 		l, err := core.PersistentVolumeClaims(metav1.NamespaceAll).List(ctx, list)
@@ -176,14 +176,26 @@ func (s *Server) readWorkload(ctx context.Context, kube client.Client, c *cluste
 	return wl
 }
 
+type nodeMetricsList struct {
+	Items []nodeMetrics `json:"items"`
+}
+
+type nodeMetrics struct {
+	Metadata nodeMetricsName  `json:"metadata"`
+	Usage    nodeMetricsUsage `json:"usage"`
+}
+
+type nodeMetricsName struct {
+	Name string `json:"name"`
+}
+
+type nodeMetricsUsage struct {
+	Memory string `json:"memory"`
+}
+
 // nodeMemoryUsed reads metrics.k8s.io's node list, by node name. What does not parse is left out.
 func nodeMemoryUsed(body []byte) map[string]int64 {
-	var list struct {
-		Items []struct {
-			Metadata struct{ Name string }   `json:"metadata"`
-			Usage    struct{ Memory string } `json:"usage"`
-		} `json:"items"`
-	}
+	var list nodeMetricsList
 	used := map[string]int64{}
 	if json.Unmarshal(body, &list) != nil {
 		return used

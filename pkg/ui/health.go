@@ -191,7 +191,7 @@ func memoryOf(cluster *memoryUse, vm *vmView) *memoryUse {
 	switch {
 	case cluster != nil:
 		return cluster
-	case vm != nil && vm.Status == "running" && vm.MaxMem > 0:
+	case vm != nil && vm.Status == stepRunning && vm.MaxMem > 0:
 		return &memoryUse{Used: vm.Memory, Max: vm.MaxMem, Source: memoryFromVM}
 	}
 	return nil

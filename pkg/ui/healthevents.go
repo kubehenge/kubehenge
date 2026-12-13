@@ -39,7 +39,12 @@ const (
 )
 
 // metricsServerLabels are the labels a distribution's metrics server pods carry their name in.
-var metricsServerLabels = []string{"k8s-app", "app", "app.kubernetes.io/name"}
+const (
+	appName = "app"
+	podKind = "Pod"
+)
+
+var metricsServerLabels = []string{"k8s-app", appName, "app.kubernetes.io/name"}
 
 // changeReasons are the Cluster API events that fold into a change's line while it runs.
 var changeReasons = []string{
@@ -128,6 +133,19 @@ func newcomer(n *corev1.Node, now time.Time) *settlingNode {
 	return sn
 }
 
+func (s *settlingNodes) readPods(pods []corev1.Pod) {
+	for i := range pods {
+		p := &pods[i]
+		s.podNode[p.Namespace+"/"+p.Name] = p.Spec.NodeName
+		for _, key := range metricsServerLabels {
+			if v := p.Labels[key]; v == metricsServer || v == rke2MetricsServer {
+				s.metricNode = append(s.metricNode, p.Spec.NodeName)
+				break
+			}
+		}
+	}
+}
+
 func newSettlingNodes(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now time.Time) *settlingNodes {
 	s := &settlingNodes{
 		now: now, byName: map[string]*settlingNode{}, live: map[string]bool{}, podNode: map[string]string{},
@@ -138,16 +156,7 @@ func newSettlingNodes(c *clusterv1.Cluster, m *managementRead, wl *workloadRead,
 		nodes[wl.nodes[i].Name] = &wl.nodes[i]
 		s.live[wl.nodes[i].Name] = true
 	}
-	for i := range wl.pods {
-		p := &wl.pods[i]
-		s.podNode[p.Namespace+"/"+p.Name] = p.Spec.NodeName
-		for _, key := range metricsServerLabels {
-			if v := p.Labels[key]; v == metricsServer || v == rke2MetricsServer {
-				s.metricNode = append(s.metricNode, p.Spec.NodeName)
-				break
-			}
-		}
-	}
+	s.readPods(wl.pods)
 	for i := range m.machines {
 		mc := &m.machines[i]
 		name := cmp.Or(mc.Status.NodeRef.Name, mc.Name)
@@ -235,7 +244,7 @@ func (s *settlingNodes) concerned(source string, e *corev1.Event) []string {
 	switch {
 	case o.Kind == "Node":
 		names = append(names, o.Name)
-	case o.Kind == "Pod":
+	case o.Kind == podKind:
 		names = append(names, s.podNode[o.Namespace+"/"+o.Name])
 	case o.Kind == "HorizontalPodAutoscaler" && slices.Contains(metricsReasons, e.Reason):
 		names = append(names, s.metricNode...)
@@ -272,7 +281,7 @@ func ofChange(source string, e *corev1.Event) bool {
 	if source == sourceManagement {
 		return slices.Contains(changeReasons, e.Reason)
 	}
-	return e.InvolvedObject.Kind == "Pod"
+	return e.InvolvedObject.Kind == podKind
 }
 
 // fold finds the node, or the change, an event that last happened at last is the noise of.

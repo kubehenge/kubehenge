@@ -1292,7 +1292,7 @@ func (f *demoFleet) crashing(d *demoCluster, worker string, objects []runtime.Ob
 	}}
 	objects = append(objects, pod, &corev1.Event{
 		Namespace: namespace, Name: pod.Name + ".backoff",
-		InvolvedObject: corev1.ObjectReference{Kind: "Pod", Namespace: namespace, Name: pod.Name},
+		InvolvedObject: corev1.ObjectReference{Kind: podKind, Namespace: namespace, Name: pod.Name},
 		Type:           corev1.EventTypeWarning, Reason: "BackOff", Message: "Back-off restarting failed container " + pod.Spec.Containers[0].Name, Count: restarts,
 		LastTimestamp: metav1.NewTime(f.now.Add(-3 * time.Minute)),
 	})
@@ -1349,7 +1349,7 @@ func demoPod(namespace, name, node string, started time.Time, cpu, memory string
 	return &corev1.Pod{
 		Namespace: namespace, Name: name, CreationTimestamp: metav1.NewTime(started),
 		Spec: corev1.PodSpec{NodeName: node, Containers: []corev1.Container{{
-			Name: "app", Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{
+			Name: appName, Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{
 				corev1.ResourceCPU: resource.MustParse(cpu), corev1.ResourceMemory: resource.MustParse(memory),
 			}},
 		}}},
@@ -1358,7 +1358,7 @@ func demoPod(namespace, name, node string, started time.Time, cpu, memory string
 			StartTime:  &metav1.Time{Time: started},
 			Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue, LastTransitionTime: metav1.NewTime(started)}},
 			ContainerStatuses: []corev1.ContainerStatus{{
-				Name: "app", Ready: true, State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: metav1.NewTime(started)}},
+				Name: appName, Ready: true, State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: metav1.NewTime(started)}},
 			}},
 		},
 	}

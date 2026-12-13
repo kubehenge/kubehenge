@@ -115,7 +115,7 @@ func TestAChangeWaitsForTheTopologyBeforeItsMachines(t *testing.T) {
 	// A machine made since the change shows the rollout began, whatever the conditions say.
 	c.Status.Conditions = nil
 	fresh := machineAt("one-cp-new", controlPlaneRole, metav1.ConditionFalse, at.Add(time.Minute))
-	v = changeRun(c, append(old, fresh), &rec, nil)
+	v = changeRun(c, []clusterv1.Machine{old[0], fresh}, &rec, nil)
 	if got := stepStates(&v); got[1] != "Start rollout done " {
 		t.Fatalf("with a new machine: %q", got)
 	}

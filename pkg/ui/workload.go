@@ -85,7 +85,7 @@ func connectWorkload(server string, ca []byte, token string) (*Workload, error) 
 			return body, nil
 		},
 		NodeMetrics: func(ctx context.Context) ([]byte, error) {
-			return kube.CoreV1().RESTClient().Get().AbsPath("/apis/metrics.k8s.io/v1beta1/nodes").DoRaw(ctx) //nolint:wrapcheck // a cluster without metrics-server shows the VM's figure, and nothing says why
+			return kube.CoreV1().RESTClient().Get().AbsPath("/apis/metrics.k8s.io/v1beta1/nodes").DoRaw(ctx)
 		},
 		Metrics: provisioner.KubeMetrics(kube),
 		Close:   hc.CloseIdleConnections,

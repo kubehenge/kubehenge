@@ -217,7 +217,11 @@ func TestAGroupIsSettlingUntilTheSettlePeriodHasPassed(t *testing.T) {
 	t.Parallel()
 	pods := []corev1.Pod{settlePod("calico-node-x", "dev-md-0-x", nil)}
 	events := []corev1.Event{settleEvent("Pod", "calico-node-x", "FailedCreatePodSandBox", "plugin failed", 3*time.Minute, 2)}
-	for ready, want := range map[time.Duration]string{4 * time.Minute: "settling", 6 * time.Minute: "settled"} {
+	for _, tc := range []struct {
+		ready time.Duration
+		want  string
+	}{{4 * time.Minute, "settling"}, {6 * time.Minute, "settled"}} {
+		ready, want := tc.ready, tc.want
 		nodes := []corev1.Node{settleNode("dev-md-0-x", 10*time.Minute, ready)}
 		lines, _ := settleItems(&managementRead{}, &workloadRead{nodes: nodes, pods: pods, events: events})
 		if !slices.Equal(lines, []string{"Node dev-md-0-x: 2 start-up events, " + want}) {
@@ -268,7 +272,7 @@ func TestClusterAPIProgressReadsPlainAndFoldsDuringAChange(t *testing.T) {
 	mc.Status.NodeRef.Name = "dev-md-0-z"
 	// With nothing settling the events stay, in plain words.
 	got := eventsSection(c, &managementRead{machines: []clusterv1.Machine{mc}, events: events}, &workloadRead{skipped: "not up"}, settleNow)
-	var lines []string
+	lines := make([]string, 0, len(got.Items))
 	for _, it := range got.Items {
 		lines = append(lines, it.Message)
 	}
@@ -280,7 +284,7 @@ func TestClusterAPIProgressReadsPlainAndFoldsDuringAChange(t *testing.T) {
 	joining := clusterv1.Machine{}
 	joining.Name, joining.CreationTimestamp = "dev-md-0-x", ago(6*time.Minute)
 	got = eventsSection(c, &managementRead{machines: []clusterv1.Machine{mc, joining}, events: events}, &workloadRead{skipped: "not up"}, settleNow)
-	lines = nil
+	lines = make([]string, 0, len(got.Items))
 	for _, it := range got.Items {
 		lines = append(lines, it.Object+": "+it.Message)
 	}
