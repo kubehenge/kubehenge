@@ -169,7 +169,7 @@ export function AutomaticManagement({
           </select>
         )}
       </Field>
-      {m.on && m.imageStorage !== undefined && <p className="muted">Also writes VM templates on {m.imageStorage}.</p>}
+      <ManagementNotes management={m} />
       {asking && (
         <Field label="State passphrase" hint={`At least ${minPassphrase} characters`}>
           {(id) => (
@@ -197,7 +197,7 @@ export function AutomaticManagement({
       <ErrorBox
         message={error ?? (m.keyLost === true ? "Its key is gone, as after a restore. Renew the key." : m.failed)}
       />
-      {m.on && m.keyLost === true && !asking && (
+      {m.on && (m.keyLost === true || m.refused === true) && !asking && (
         <button
           type="button"
           disabled={busy}
@@ -212,7 +212,7 @@ export function AutomaticManagement({
           Renew
         </button>
       )}
-      {m.on && m.keyLost !== true && !asking && (
+      {m.on && m.keyLost !== true && m.refused !== true && !asking && (
         <NewToken
           blocked={m.tokenBlocked}
           busy={busy}
@@ -221,6 +221,18 @@ export function AutomaticManagement({
           }}
         />
       )}
+    </>
+  );
+}
+
+function ManagementNotes({ management: m }: { management: ManagementAutomatic }): JSX.Element | null {
+  if (!m.on) {
+    return null;
+  }
+  return (
+    <>
+      {m.imageStorage !== undefined && <p className="muted">Also writes VM templates on {m.imageStorage}.</p>}
+      {m.waiting !== undefined && <p className="muted">{m.waiting}</p>}
     </>
   );
 }
