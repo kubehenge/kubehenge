@@ -160,7 +160,9 @@ func clusterBlocks(c *clusterv1.Cluster, now time.Time) map[string]block {
 	}
 	if moving, ok := changing(c, now); ok {
 		for _, action := range changeActions {
-			b[action] = moving
+			if action != actionUpgrade || !provisioner.UpgradeStuck(c) {
+				b[action] = moving
+			}
 		}
 	}
 	for action, refusal := range map[string]func(*clusterv1.Cluster) string{
@@ -189,7 +191,7 @@ func changing(c *clusterv1.Cluster, now time.Time) (block, bool) {
 	rolling := false
 	switch {
 	case provisioner.UpgradeRunning(c), c.Annotations[provisioner.TalosUpgradingAnnotation] != "":
-		rolling = true
+		rolling = stalled(c) == ""
 	case recent:
 		reconciled := meta.FindStatusCondition(c.Status.Conditions, clusterv1.ClusterTopologyReconciledCondition)
 		rolling = reconciled != nil && reconciled.Status == metav1.ConditionFalse && stalled(c) == ""

@@ -75,7 +75,7 @@ export function BackupWarning({
 /** FleetBackupWarning shows the warning above the cluster list, to those who may set backups up. */
 export function FleetBackupWarning(): JSX.Element | null {
   const { data: b, reload } = usePoll(api.managementBackups, pollIdle);
-  if (b?.exportDue === true && b.specKey === true) {
+  if (b?.exportDue === true && (b.specKey === true || b.volume !== undefined)) {
     return (
       <div className="pad">
         <p className="warning">Export due. Stored Secrets open only with this appliance&apos;s key.</p>
@@ -107,8 +107,7 @@ export function ExportBox({ backups: b }: { backups: ManagementBackups }): JSX.E
       <h3>Appliance export</h3>
       {b.exportDue === true && (
         <p className="warning">
-          No export since the settings or the recovery key changed. Stored Secrets open only with this appliance&apos;s
-          key.
+          No export since the settings or the recovery key changed. A new appliance cannot take over without one.
         </p>
       )}
       <p className="muted">The export opens every stored Secret. Keep it like a password vault.</p>
@@ -469,6 +468,11 @@ function TakeOverDialog({
         This state is from apply {stale.local}, the cluster at apply {stale.cluster}. The next apply undoes the newer
         changes.
       </p>
+      {(stale.localRelease ?? "") !== "" && (stale.clusterRelease ?? "") !== "" && (
+        <p>
+          This appliance runs Kubehenge {stale.localRelease}, the cluster was last applied by {stale.clusterRelease}.
+        </p>
+      )}
       {ask && (
         <Field label="State passphrase">
           {(id) => (

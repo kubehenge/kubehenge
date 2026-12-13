@@ -1,0 +1,10 @@
+[Unit]
+Description=Restarts Headlamp when the proxy it reads changes
+Documentation=https://github.com/kubehenge/kubehenge
+
+[Path]
+PathChanged=/var/lib/kubehenge/headlamp-proxy.env
+Unit=kubehenge-headlamp-env.service
+
+[Install]
+WantedBy=paths.target

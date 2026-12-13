@@ -279,6 +279,33 @@ func TestEtcdSnapshotsViewWithoutATarget(t *testing.T) {
 	}
 }
 
+// Snapshots switched off stay in the target: they are listed, downloaded and restored as before,
+// and only taking a new one is refused.
+func TestEtcdSnapshotsSwitchedOffStayRestorable(t *testing.T) {
+	t.Parallel()
+	h := etcdSnapshotting(t)
+	c := h.cluster()
+	for i := range c.Spec.Topology.Variables {
+		if c.Spec.Topology.Variables[i].Name == "etcdSnapshots" {
+			c.Spec.Topology.Variables[i].Value.Raw = []byte(`{"enabled":false,"target":"store"}`)
+		}
+	}
+	if err := h.kube.Update(h.t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	h.setClass(map[string]string{provisioner.AutomaticRestoreAnnotation: "true"})
+	b := h.browser()
+	b.signIn("dev@pve")
+	rec := b.do("GET", "/api/clusters/default/one/etcd-snapshots", "")
+	expect(t, rec, http.StatusOK)
+	if v := etcdViewOf(t, rec.Body.Bytes()); v.Enabled || len(v.Snapshots) != 3 {
+		t.Errorf("view %+v", v)
+	}
+	expect(t, b.do("GET", "/api/clusters/default/one/etcd-snapshots/"+h.name, ""), http.StatusOK)
+	expect(t, b.do("POST", "/api/clusters/default/one/etcd-restores", `{"snapshot":"`+h.name+`","confirm":"one"}`), http.StatusAccepted)
+	expect(t, b.do("POST", "/api/clusters/default/one/etcd-snapshots", ""), http.StatusConflict)
+}
+
 func TestTakeEtcdSnapshot(t *testing.T) {
 	t.Parallel()
 	h := etcdSnapshotting(t)

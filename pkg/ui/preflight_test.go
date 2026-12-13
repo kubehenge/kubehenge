@@ -55,6 +55,16 @@ func TestSetupCheckPassesAHealthyHost(t *testing.T) {
 	}
 }
 
+func TestSetupCheckWarnsOfAnInternalMirrorTheProxyIsAsked(t *testing.T) {
+	t.Parallel()
+	_, b := preflightHarness(t)
+	settings := strings.Replace(preflightSettings, `"nodes":`, `"proxy":{"url":"http://proxy.example.org:3128"},"releaseMirror":{"url":"https://10.7.7.7/releases"},"nodes":`, 1)
+	f := checkSettings(t, b, settings)
+	if !slices.ContainsFunc(f.Warnings, func(w string) bool { return strings.Contains(w, "10.7.7.7") }) {
+		t.Errorf("warnings = %v", f.Warnings)
+	}
+}
+
 func TestSetupCheckNeedsTheSetupPrivileges(t *testing.T) {
 	t.Parallel()
 	h, _ := preflightHarness(t)
@@ -92,6 +102,18 @@ func TestSetupRefusesWhatProxmoxVEWouldFailAndStartsNothing(t *testing.T) {
 	}
 	if h.server.Appliance.Current() != nil {
 		t.Error("a run started although the pre-flight failed")
+	}
+}
+
+// A management cluster that runs here is never advised away.
+func TestSetupSaysAManagementClusterRunsInsteadOfAdvisingItsRemoval(t *testing.T) {
+	t.Parallel()
+	h, b := preflightHarness(t)
+	h.accounts.names = pve.Names{Pools: map[string]bool{"kubehenge-management": true}, Roles: map[string]bool{"kubehenge-audit": true}}
+	h.accounts.managementRuns = true
+	joined := strings.Join(checkFindings(t, b).Errors, "\n")
+	if !strings.Contains(joined, "A Kubehenge management cluster already runs here. Do not remove it") || strings.Contains(joined, "Remove it under") {
+		t.Errorf("the check says:\n%s", joined)
 	}
 }
 

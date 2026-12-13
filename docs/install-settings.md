@@ -90,7 +90,7 @@ A restore opens the state with the appliance's kept key, or asks for the passphr
 
 ### Export for a new appliance
 
-The state, the settings and the target's access key live only in the appliance. **Export…** under **Administration, Appliance**, or `kubehenge appliance export`, saves them in one file. The file is encrypted with an export passphrase you set, with [age](https://age-encryption.org). It holds the admin talosconfig, OpenTofu's state and its key, the applied settings, and the target with its access key. The key is sealed where a passphrase is required.
+The state, the settings and the target's access key live only in the appliance. **Export…** under **Administration, Appliance**, or `kubehenge appliance export`, saves them in one file. The file is encrypted with an export passphrase you set, with [age](https://age-encryption.org). It holds the admin talosconfig, OpenTofu's state and its key, the applied settings, the apply count that lets the next apply go ahead, and the target with its access key. An install with only the backup volume has no target, so the file holds the volume's keys instead. The key is sealed where a passphrase is required.
 
 ### Restore from an export
 
@@ -98,12 +98,14 @@ After the appliance is lost:
 
 1. Install a new appliance on the same Proxmox VE cluster.
 2. In its setup choose **Restore from an export**, or run `kubehenge appliance import <file>`. Both ask for the export passphrase.
-3. Restore a snapshot under **Administration, Backups**.
-4. Apply the settings once, which signs the interface in to the management cluster.
+3. Restore a snapshot under **Administration, Backups**. With no target, only the backup volume, use **Recover** there, or `kubehenge appliance etcd-backups recover`, which reads the volume.
+4. Apply the settings once, which signs the interface in to the management cluster. The import carries the apply count, so the apply is not refused as older than the management cluster.
 
 An import is refused where a management cluster is already set up. A wrong passphrase and a changed file are refused before anything is written.
 
-After a snapshot succeeds, the appliance warns when no export was taken since the target, its access key or the snapshots' key last changed. Keep the file and both passphrases apart from the appliance.
+The setup and the installer say so when a management cluster already runs on the host: do not remove its pool, roles or users, restore it with the export instead.
+
+After a snapshot succeeds, the appliance warns when no export was taken since the applied settings, the target, its access key or the snapshots' key last changed. Keep the file and both passphrases apart from the appliance.
 
 ## What the template builds may do
 
@@ -179,6 +181,7 @@ A node that never joins its cluster says why in its boot log ([troubleshooting.m
   - Kubehenge's node templates allow the agent to read cloud-init's output and the node's copy of its journals (`/var/log/kubehenge`, root's alone).
   - Their SELinux policy keeps it from the rest of `/var/log` and from the node's keys and kubeconfigs.
   - In a VM cloned from a template of your own, it reaches whatever that VM's agent allows.
+- **The address holds need it.** The controller finds the addresses of VMs that no machine owns through the guest agent (see [Restoring](#restoring)). With the setting off, a VM the management cluster forgot keeps no protected address, and a new machine can get it.
 - **Switching it off,** by unticking **Nodes' boot logs** in the setup or setting `node_boot_logs = false`, takes the privilege away. The interface and `kubectl` then offer Talos nodes' boot logs alone.
 
 ## kubectl changes
@@ -303,7 +306,7 @@ Use **Recover…** in the backup volume's box, or `kubehenge appliance etcd-back
 
 **Restore…** on a snapshot wipes etcd on every control-plane node of the management cluster and restores it from the snapshot. Every cluster's objects go back to then.
 
-After a restore, and then daily, the controller compares each cluster with its VMs. A cluster whose VMs are all gone shows **VMs missing** on its Health page. VMs in Kubehenge's pools that no cluster owns show as **Unowned VMs** on the management cluster's Health. Nothing deletes them.
+After a restore, and then daily, the controller compares each cluster with its VMs. A cluster whose VMs are all gone shows **VMs missing** on its Health page. VMs in Kubehenge's pools that no cluster owns show as **Unowned VMs** on the management cluster's Health. Nothing deletes them. An address such an unowned VM answers on, inside a cluster's node range, is held: a new machine never gets it. The hold ends by itself within a minute of the VM being deleted ([troubleshooting.md](troubleshooting.md#an-address-is-held-for-a-vm-no-machine-owns)).
 
 A restore counts as a run of the management cluster. It needs only the nodes' Talos API, so it works while the management cluster's own API does not answer.
 
@@ -336,7 +339,9 @@ The appliance tells a webhook, an ntfy topic or an email address when something 
 - an item on a cluster's Health page that has stood for 5 minutes, and again once it clears
 - an alert firing in a cluster with the monitoring add-on, which shows on its Health page too
 - the management cluster not answering, one of its nodes not ready or a controller short of replicas
+- the management cluster's etcd backups failing, told once for the whole streak and again when one succeeds
 - a failed run: a setup, a template build, a backup, an etcd snapshot or an upgrade
+- the management cluster's admin credentials, or an interface certificate the installer made, running out within 30 days. Both repeat weekly until renewed: an apply in **Administration** renews the credentials, `install.sh --certificate` or a new certificate the interface's
 
 **Administration, Notifications** sets each target and shows its last sending. **Send test** sends one to each. Both need `Sys.Modify` on `/`.
 
@@ -407,10 +412,10 @@ The management cluster's module, `management-cluster/`, takes these variables. T
 | `workload_datastores` | `["local-lvm"]` | Storages clusters may use. |
 | `workload_bridges` | `["vmbr0"]` | Bridges clusters may attach to, with any VLAN on them. A node's bridge is its name. An SDN VNet is `zone/vnet`, such as `evpn1/web`. |
 | `bootstrap_datastore` | `local` | Storage for cloud-init ISOs. Cluster API gets full control of it. |
-| `proxy` | `{}` | The HTTP(S) proxy for downloads: `url`, `no_proxy` (comma-separated, with the Proxmox VE host, the nodes' network and the pod and service ranges) and `ca_bundle` (PEM). Sensitive. Workload clusters without a proxy of their own take it for their nodes and add-ons, unless `url` holds credentials. |
+| `proxy` | `{}` | The HTTP(S) proxy for downloads, the interface certificate's ACME requests and notifications: `url`, `no_proxy` (comma-separated, with the Proxmox VE host, the nodes' network and the pod and service ranges) and `ca_bundle` (PEM). Sensitive. Workload clusters without a proxy of their own take it for their nodes and add-ons, unless `url` holds credentials. The workload clusters' networks must be in `no_proxy`, as Kubehenge cannot know them. |
 | `chart_repositories` | `{}` | Mirrors of the Helm chart repositories. `mirrors` maps a repository host to an `oci://` or `http(s)://` address of the same kind as the host. Each mirror serves the same charts under the same digests. `ca_bundle` (PEM) is the authority of mirrors the usual ones do not sign ([details](clusters.md#mirroring-the-charts)). |
-| `release_mirror` | `{}` | A mirror of the RKE2 and k3s releases on GitHub's paths. `url` is its `http(s)://` address and `ca_bundle` (PEM) the authority of an `https://` mirror the usual ones do not sign ([details](clusters.md#mirroring-the-releases)). |
-| `registry_mirrors` | `{}` | Registry mirrors for the management cluster's nodes, by registry name. Each takes endpoint URLs tried in order before the registry itself. A mirror of `factory.talos.dev`, `ghcr.io` or `registry.k8s.io` must serve the images' cosign signatures too. The nodes require them on Sidero's and Kubernetes' images and on the Talos providers'. |
+| `release_mirror` | `{}` | A mirror of the RKE2 and k3s releases on GitHub's paths. `url` is its `http(s)://` address and `ca_bundle` (PEM) the authority of an `https://` mirror the usual ones do not sign ([details](clusters.md#mirroring-the-releases)). It does not cover the Cluster API provider files, which still come from GitHub or the proxy. |
+| `registry_mirrors` | `{}` | Registry mirrors for the management cluster's nodes, by registry name. Each takes endpoint URLs tried in order before the registry itself. With a proxy, an internal mirror's host goes in its exceptions. A mirror of `factory.talos.dev`, `ghcr.io` or `registry.k8s.io` must serve the images' cosign signatures too. The nodes require them on Sidero's and Kubernetes' images and on the Talos providers'. The Talos image factory and the cert-manager chart cannot be mirrored, so they need direct or proxy access. |
 | `backup_targets` | `[]` | S3 stores clusters back up to with Velero ([details](#backup-targets)). Up to sixteen, each with `name` and `bucket`. Optional fields are `endpoint` (https, AWS S3 when unset), `region`, `prefix`, `ca_certificate` and `checksums` (default true). Access keys are stored through the interface, or named per cluster with `existingSecret` ([clusters.md](clusters.md#variables)). |
 | `cluster_oidc` | `[]` | OpenID Connect providers every new cluster trusts unless it names its own. Up to eight, each with `issuer_url` (https) and `client_id`. Optional fields are `username_claim`, `username_prefix`, `groups_claim`, `groups_prefix`, `scopes` and `certificate_authority`. |
 | `version_overrides` | `{}` | Versions to use instead of the tested set, keyed by component, to hold a component back. A provider held back needs its image in `provider_images` and its files' digests in `provider_manifests`. Lowering a version on a running cluster is not supported. |

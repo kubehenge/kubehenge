@@ -64,6 +64,9 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	if errs := validateDeleteSnapshots(c); len(errs) > 0 {
 		return nil, invalid(c, errs)
 	}
+	if errs := validateRestoreRequest(old, c); len(errs) > 0 {
+		return nil, invalid(c, errs)
+	}
 	if !c.DeletionTimestamp.IsZero() {
 		return nil, validateDeleting(ctx, old, c, classOf)
 	}
@@ -93,8 +96,21 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 		warnings = append(warnings, NoWorkersLeft)
 	}
 	warnings = append(warnings, upgradeWarnings(old, c)...)
+	warnings = append(warnings, v.Hooks.mirrorProxyWarnings(old, c)...)
+	warnings = append(warnings, v.Hooks.sshSkipsProxy(c)...)
 	more, err := v.check(ctx, old, c, class, r)
 	return append(warnings, more...), err
+}
+
+// validateRestoreRequest refuses a different etcd restore request while one is unfinished, as the
+// interface does: the controller would start the new one with a fresh status and lose what the
+// first one paused. Taking the request away, as the controller does at the end, is no new request.
+func validateRestoreRequest(old, c *clusterv1.Cluster) field.ErrorList {
+	next := c.Annotations[EtcdRestoreAnnotation]
+	if old == nil || next == "" || next == old.Annotations[EtcdRestoreAnnotation] || !RestoreInProgress(old) {
+		return nil
+	}
+	return field.ErrorList{field.Forbidden(field.NewPath("metadata", "annotations").Key(EtcdRestoreAnnotation), "an etcd restore is already running")}
 }
 
 // specWithPaused is spec with its paused field set to paused.
@@ -107,19 +123,18 @@ func specWithPaused(spec *clusterv1.ClusterSpec, paused *bool) clusterv1.Cluster
 // check holds a cluster to every rule it can be checked against at admission.
 // It returns, as warnings, what it judges without refusing.
 func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass, r Rancher) (admission.Warnings, error) {
-	var errs field.ErrorList
+	errs := slices.Concat(validateTopology(old, c), v.validatePinned(ctx, old, c))
 	topology := field.NewPath("spec", "topology")
-	errs = append(errs, validateTopology(old, c)...)
-	errs = append(errs, v.validatePinned(ctx, old, c)...)
 	// One budget and one set of reads for every check of Proxmox VE, inside the webhook's timeout.
 	pveCtx, cancel := v.Hooks.admissionContext(ctx)
 	defer cancel()
 	reads := v.Hooks.reads()
 	errs = append(errs, v.validateNodeNIC(pveCtx, old, c)...)
-	errs = append(errs, v.validateFirewall(pveCtx, old, c)...)
+	firewallErrs, firewallWarnings := v.validateFirewall(pveCtx, old, c)
+	errs = append(errs, firewallErrs...)
 	errs = append(errs, v.validateNodeOS(pveCtx, reads, old, c)...)
 	errs = append(errs, v.validateNUMA(pveCtx, reads, old, c, class)...)
-	warnings := v.Hooks.memoryShort(pveCtx, reads, old, c, class)
+	warnings := slices.Concat(firewallWarnings, v.Hooks.memoryShort(pveCtx, reads, old, c, class))
 	errs = append(errs, v.validateSettings(pveCtx, reads, old, c, class)...)
 	if err := checkControlPlaneSize(old, c, class); err != nil {
 		errs = append(errs, field.Forbidden(topology, err.Error()))
@@ -387,6 +402,26 @@ func validateEgress(c *clusterv1.Cluster) field.ErrorList {
 		return field.ErrorList{field.Invalid(path, nil, err.Error())}
 	}
 	return nil
+}
+
+// SSHSkipsProxy warns that Git over SSH goes direct, as an HTTP proxy does not carry it.
+const SSHSkipsProxy = "the GitOps repository is read over SSH, which does not go through the proxy the cluster's add-ons use, so the forge has to be reachable directly"
+
+// sshSkipsProxy warns, without refusing, when a proxy applies to the cluster and its GitOps
+// repository is an ssh:// one.
+func (h *Hooks) sshSkipsProxy(c *clusterv1.Cluster) admission.Warnings {
+	g, _, err := optionalVariable[GitOps](c, gitopsVariable)
+	if err != nil || !g.Enabled || !g.sshURL() {
+		return nil
+	}
+	proxy, _, err := optionalVariable[EgressProxy](c, egressVariable)
+	if err != nil {
+		return nil
+	}
+	if env, _ := h.Egress.resolve(c, &proxy); !env.on() {
+		return nil
+	}
+	return admission.Warnings{SSHSkipsProxy}
 }
 
 // validateGitOps holds a cluster's GitOps to the host keys of its repository, which a repository

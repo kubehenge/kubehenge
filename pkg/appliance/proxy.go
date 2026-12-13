@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -222,6 +223,29 @@ func (s *Settings) NoProxyList(proxmoxURL string) []string {
 	})
 }
 
+// EgressWarnings are what the proxy settings cost the clusters, one line each: the clusters' nodes do
+// not carry the proxy's credentials, and mirrors that look internal are not among the exceptions.
+func (s *Settings) EgressWarnings() []string {
+	if !s.Proxy.Enabled() {
+		return nil
+	}
+	var out []string
+	if s.Proxy.User != "" {
+		out = append(out, "The proxy needs credentials, so clusters reach the internet only through a cluster proxy that needs none.")
+	}
+	var addresses []string
+	for _, registry := range slices.Sorted(maps.Keys(s.RegistryMirrors)) {
+		addresses = append(addresses, s.RegistryMirrors[registry]...)
+	}
+	if s.ReleaseMirror != nil {
+		addresses = append(addresses, s.ReleaseMirror.URL)
+	}
+	if line := provisioner.MirrorProxyWarning(provisioner.MirrorsViaProxy(addresses, s.NoProxyList(""))); line != "" {
+		out = append(out, line)
+	}
+	return out
+}
+
 // Env is the proxy as the standard environment variables, in both spellings, for programs that
 // read them. noProxy is the finished list from NoProxyList.
 func (p *Proxy) Env(noProxy []string) []string {
@@ -281,6 +305,8 @@ type SavedTransport struct {
 	// ProxmoxURL is added to the exceptions, since the proxy must never stand between the appliance
 	// and Proxmox VE.
 	ProxmoxURL string
+	// ExtraCA is a PEM authority trusted beside the saved ones, for a destination with its own.
+	ExtraCA string
 
 	mu    sync.Mutex
 	stamp time.Time
@@ -295,6 +321,20 @@ func (t *SavedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	return rt.RoundTrip(r) //nolint:wrapcheck // the transport's own errors
+}
+
+// Clone is a copy of the transport the saved settings call for, for a caller that sets its own
+// timeouts and trust on top of it.
+func (t *SavedTransport) Clone() (*http.Transport, error) {
+	rt, err := t.current()
+	if err != nil {
+		return nil, err
+	}
+	base, ok := rt.(*http.Transport)
+	if !ok {
+		return nil, errors.New("the saved transport is not an http.Transport")
+	}
+	return base.Clone(), nil
 }
 
 func (t *SavedTransport) current() (http.RoundTripper, error) {
@@ -326,6 +366,9 @@ func (t *SavedTransport) current() (http.RoundTripper, error) {
 		if err = trustSiteCA(transport, saved.siteTrust()); err != nil {
 			return nil, fmt.Errorf("the saved site CA: %w", err)
 		}
+	}
+	if err = trustSiteCA(transport, t.ExtraCA); err != nil {
+		return nil, err
 	}
 	t.rt = transport
 	if statErr == nil {

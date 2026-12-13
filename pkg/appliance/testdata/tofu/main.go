@@ -38,6 +38,9 @@ func raceFailures(run string) {
 			summary, address, detail = "Error upgrading chart", chart, "Upgrade failed: "+refused
 		case 'j':
 			summary, address, detail = "Error upgrading chart", chart, "Upgrade failed: "+unreached+"no route to host && "+refused
+		case 'o', 'm':
+			code := map[rune]string{'o': "503: unavailable: service unavailable", 'm': "404: not found"}[c]
+			summary, address, detail = "Error locating chart", `module.management.helm_release.proxmox_csi`, `Unable to locate chart oci://ghcr.io/example/charts/csi@sha256:bbd9: failed to perform \"FetchReference\" on source: GET \"https://ghcr.io/token\": response status code `+code
 		case 'k':
 			summary, address, detail = "Error upgrading chart", chart, `Kubernetes cluster unreachable: Get \"https://172.20.99.10:6443/version\": dial tcp 172.20.99.10:6443: connect: connection refused`
 		}
@@ -206,6 +209,10 @@ func run(dir string, args []string) int {
 	case "state":
 		// A test lists what the state holds in <dir>/../state-list.
 		if len(args) > 1 && args[1] == "list" {
+			// A destroyed state holds nothing, and opens only with the key.
+			if _, err := os.Stat(filepath.Join(dir, "..", "destroyed")); err == nil && !opens(dir) {
+				return 1
+			}
 			held, _ := os.ReadFile(filepath.Join(dir, "..", "state-list"))
 			fmt.Print(string(held))
 		}
@@ -226,6 +233,11 @@ func run(dir string, args []string) int {
 		}
 	case "output":
 		if !opens(dir) {
+			return 1
+		}
+		// A destroy that ended leaves a state without outputs, which a test marks with <dir>/../destroyed.
+		if _, err := os.Stat(filepath.Join(dir, "..", "destroyed")); err == nil {
+			fmt.Fprintf(os.Stderr, "Error: Output %q not found\n", args[len(args)-1])
 			return 1
 		}
 		if _, err := os.Stat(filepath.Join(dir, "..", "mid-apply")); err == nil {

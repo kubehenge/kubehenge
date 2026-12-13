@@ -195,6 +195,7 @@ func (o *serveOptions) run(ctx context.Context, conn *pve.Config) error {
 		return newClient(cfg, scheme)
 	}
 	s.Accounts, s.Assets, s.ProxmoxURL = accounts, ui.Frontend(), conn.URL
+	s.NotifyClient = savedProxyClient(o.a.Dir, conn.URL, 0)
 	s.Releases = &provisioner.ChannelServer{
 		HTTP: savedProxyClient(o.a.Dir, conn.URL, releaseChannelTimeout), URLs: provisioner.DefaultChannelURLs, Pins: provisioner.DefaultReleasePins(),
 		Store: &provisioner.PinStore{Reader: s.ManagementReader(), Namespace: s.ClassNamespace},
@@ -393,6 +394,7 @@ func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 		}
 		b.Client, b.Sources, b.Proxy = session, templates.DefaultSources(provisioner.DefaultReleasePins().Talos()), savedGuestProxy(a)
 		b.Sources.HTTP = savedProxyClient(a.Dir, pveConfig.URL, b.Sources.HTTP.Timeout)
+		b.Sources.Outbound = a.OutboundEnv
 		if saved := a.SavedSettings(); saved != nil && saved.WorkloadVMIDRange != nil {
 			b.FirstVMID, b.LastVMID = int(saved.WorkloadVMIDRange.Start), int(saved.WorkloadVMIDRange.End)
 		}
@@ -437,6 +439,7 @@ func (o *serveOptions) setUpHeadlamp() error {
 	if err != nil {
 		return fmt.Errorf("--listen: %w", err)
 	}
+	o.a.HeadlampDir = filepath.Dir(o.headlampKubeconfig)
 	o.s.Headlamp = &ui.Headlamp{Upstream: up, Kubeconfig: o.headlampKubeconfig, Port: port, InterfacePort: interfacePort}
 	return nil
 }
@@ -451,6 +454,7 @@ func (o *serveOptions) loadCertificate(now time.Time) error {
 	}
 	if o.a.Dir != "" {
 		m := acme.New(o.a.Dir)
+		m.Transport = (&appliance.SavedTransport{Dir: o.a.Dir, ProxmoxURL: o.s.ProxmoxURL}).Clone
 		m.Log, m.HTTPListening = o.s.Log, o.httpListen != ""
 		m.Name = func() string {
 			u, err := url.Parse(o.s.PublicAddress())

@@ -111,7 +111,7 @@ func kubeconfigWithToken(ctx context.Context, kube kubernetes.Interface, ca []by
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", err, last)
 	}
-	if err = writeFileAtomic(tokenFile, []byte(token)); err != nil {
+	if err = WriteFileAtomic(tokenFile, []byte(token)); err != nil {
 		return nil, err
 	}
 	out := clientcmdapi.NewConfig()
@@ -201,7 +201,7 @@ func (a *Appliance) renewTokenWhenDue(ctx context.Context, now time.Time, kube k
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(a.TokenPath(), []byte(token))
+	return WriteFileAtomic(a.TokenPath(), []byte(token))
 }
 
 // tokenDue tells whether a token is old enough to be renewed: a day old, or halfway through its

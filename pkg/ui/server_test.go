@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -87,6 +88,7 @@ type fakeAccounts struct {
 	upgrader      *pve.Upgrader
 	revokedTokens []string
 	refuseDelete  bool
+	refuseRoles   bool
 	roles         map[string]bool
 	rebooted      []int
 	// bridgeList, when set, replaces the default bridges.
@@ -96,9 +98,14 @@ type fakeAccounts struct {
 	viaPool map[string]map[string][]string
 	// nextID is the datacenter's next-id option and vmids the IDs in use. nextIDForbidden has the
 	// option refuse a user without Sys.Audit on /.
-	nextID          pve.NextID
-	vmids           []int
+	nextID pve.NextID
+	vmids  []int
+	// managementRuns is what ManagementRuns finds.
+	managementRuns  bool
 	nextIDForbidden bool
+	// tokenUserErr is what checking a token answers instead, and upgradersMade counts the upgraders made.
+	tokenUserErr  error
+	upgradersMade int
 	// accessControlErr is what the check of libpve-access-control on the nodes answers.
 	accessControlErr error
 	// nodeReads counts the listings of the nodes.
@@ -121,6 +128,8 @@ func (f *fakeAccounts) CreateUpgrader(_ context.Context, t *pve.Ticket, u *pve.U
 		f.users = map[string]string{}
 	}
 	f.upgrader = u
+	f.upgradersMade++
+	delete(f.revoked, u.User+"!"+u.Token)
 	f.users[u.User] = u.User + "!" + u.Token + "=5ec2e7"
 	f.roles = withRoles(f.roles, u)
 	return f.users[u.User], nil
@@ -141,7 +150,7 @@ func (f *fakeAccounts) GrantUpgrader(_ context.Context, t *pve.Ticket, u *pve.Up
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.users[u.User] == "" {
-		return fmt.Errorf("no such user %s", u.User)
+		return &pve.APIError{Method: "PUT", Path: "/access/users/" + u.User, Status: "no such user ('" + u.User + "')"}
 	}
 	if t.Token == "" && !f.effective(t.Username, "/").Has("Permissions.Modify", "User.Modify") {
 		return pve.ErrForbidden
@@ -171,6 +180,9 @@ func (f *fakeAccounts) DeleteUser(_ context.Context, _ *pve.Ticket, userid strin
 func (f *fakeAccounts) DeleteRoles(_ context.Context, _ *pve.Ticket, ids []string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.refuseRoles {
+		return errors.New("refused")
+	}
 	for _, id := range ids {
 		delete(f.roles, id)
 	}
@@ -185,7 +197,11 @@ func (f *fakeAccounts) TokenUser(_ context.Context, token string) (*pve.Ticket, 
 	f.tokenChecks++
 	id, secret, _ := strings.Cut(token, "=")
 	username, _, _ := strings.Cut(id, "!")
-	if !strings.Contains(id, "!") || secret != "secret" || f.passwords[username] == "" || f.revoked[id] {
+	if f.tokenUserErr != nil {
+		return nil, f.tokenUserErr
+	}
+	kept := token != "" && f.users[username] == token
+	if f.revoked[id] || !kept && (!strings.Contains(id, "!") || secret != "secret" || f.passwords[username] == "") {
 		return nil, pve.ErrAuthentication
 	}
 	return &pve.Ticket{Username: id, Token: token, Issued: f.now()}, nil
@@ -405,6 +421,12 @@ func (f *fakeAccounts) PoolMembers(context.Context, *pve.Ticket, string) ([]pve.
 		members[i].Tags = ""
 	}
 	return members, nil
+}
+
+func (f *fakeAccounts) ManagementRuns(context.Context, *pve.Ticket) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.managementRuns, nil
 }
 
 // VMMACs answers the MACs the test set for the VM.

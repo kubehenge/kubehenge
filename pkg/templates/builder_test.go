@@ -47,6 +47,8 @@ type fakeCluster struct {
 	// late are VM IDs that /cluster/nextid?vmid= still calls free although a VM holds them, as when
 	// another client takes the ID between the check and the create.
 	late map[int]bool
+	// nodeTime is what the node's clock reads, as /nodes/pve1/time answers.
+	nodeTime time.Time
 }
 
 func (f *fakeCluster) configReads() int {
@@ -106,9 +108,13 @@ func (f *fakeCluster) serve(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	path := strings.TrimPrefix(r.URL.Path, "/api2/json")
 	var data any
+	static := map[string]any{
+		"/cluster/status": []any{}, "/nodes/pve1/status": map[string]any{}, "/nodes/pve1/storage": []any{},
+		"/nodes/pve1/time": map[string]any{"time": f.nodeTime.Unix()},
+	}
 	switch m := qemuPath.FindStringSubmatch(path); {
-	case path == "/cluster/status":
-		data = []any{}
+	case static[path] != nil:
+		data = static[path]
 	case path == "/cluster/nextid" && r.URL.Query().Get("vmid") != "":
 		id, _ := strconv.Atoi(r.URL.Query().Get("vmid"))
 		if _, taken := f.configs[id]; taken && !f.late[id] {
@@ -124,10 +130,6 @@ func (f *fakeCluster) serve(w http.ResponseWriter, r *http.Request) {
 	case path == "/cluster/resources":
 		data = f.views[min(len(f.served), len(f.views)-1)]
 		f.served = append(f.served, time.Now())
-	case path == "/nodes/pve1/status":
-		data = map[string]any{}
-	case path == "/nodes/pve1/storage":
-		data = []any{}
 	case taskPath.MatchString(path):
 		data = map[string]any{"status": "stopped", "exitstatus": "OK"}
 	case path == "/nodes/pve1/qemu" && r.Method == http.MethodPost:

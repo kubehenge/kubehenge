@@ -2302,6 +2302,8 @@ if [ "${restores_etcd}" = true ]; then
 
     step "etcd snapshots: one taken onto the management cluster's backup volume"
     set_variable etcdSnapshots "{\"enabled\":true,\"keep\":2,\"schedule\":\"${etcd_schedule}\"}"
+    # On RKE2 the change replaces the only control plane, so the workload API is gone for a while.
+    until_true 1500 "nothing rolling out, every machine up to date and Ready for ${roll_stable}s" cluster_rolled
     volume_marker=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
     wl -n default create configmap e2e-before-volume-snapshot --from-literal=marker="${volume_marker}"
     now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -4559,8 +4561,12 @@ EOF
     # The class's 300 s before an unreachable node counts as dead only adds waiting here, so Unknown, which
     # a stopped VM shows, gets 60 s. Ready=False stays at the class's 300 s, since a replacement worker
     # reports it for longer than 60 s while its CNI starts. The integration tier pins the classes' own
-    # checks. The override has to repeat the class's remediation, or it would drop it.
-    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json -p '[{"op": "add", "path": "/spec/topology/workers/machineDeployments/0/healthCheck", "value": {
+    # checks. The override has to repeat the class's remediation, or it would drop it. A stopped VM is
+    # held from replacement for hostOutageGraceMinutes, so the step sets it to its least, 5. The whole
+    # variables list is replaced, since a cluster that already sets it refuses a second entry.
+    grace_vars=$(kubectl -n "${ns}" get "cluster/${name}" -o json |
+        jq -c '[.spec.topology.variables // [] | .[] | select(.name != "hostOutageGraceMinutes")] + [{name: "hostOutageGraceMinutes", value: 5}]')
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json -p '[{"op": "add", "path": "/spec/topology/variables", "value": '"${grace_vars}"'}, {"op": "add", "path": "/spec/topology/workers/machineDeployments/0/healthCheck", "value": {
   "checks": {"nodeStartupTimeoutSeconds": 1200, "unhealthyNodeConditions": [
     {"type": "Ready", "status": "Unknown", "timeoutSeconds": 60}, {"type": "Ready", "status": "False", "timeoutSeconds": 300}]},
   "remediation": {"maxInFlight": 1}}}]'
@@ -4574,8 +4580,66 @@ EOF
     node=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o jsonpath='{.status.proxmoxNode}')
     printf 'stopping VM %s (%s) on %s\n' "${vmid}" "${machine}" "${node}"
     pve -X POST "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/stop" > /dev/null
-    until_true 1800 "machine ${machine} replaced" absent kubectl -n "${ns}" get machine "${machine}"
+    vm_stopped_held() {
+        kubectl -n "${ns}" get "cluster/${name}" -o json |
+            jq -e '.status.conditions // [] | any(.type == "RemediationHeld" and .status == "True" and .reason == "VMStopped")' > /dev/null
+    }
+    until_true 300 "the Cluster holds the stopped VM's replacement" vm_stopped_held
+    until_true 1200 "machine ${machine} replaced once the hold ends" absent kubectl -n "${ns}" get machine "${machine}"
     workers 1
+
+    step "a worker the management cluster forgot keeps its address"
+    # The state a restore leaves: the VM runs, and no object of the management cluster names it.
+    worker=$(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name},!cluster.x-k8s.io/control-plane" -o json | jq -r '[.items[] | select(.metadata.deletionTimestamp == null)][0].metadata.name // empty')
+    [ -n "${worker}" ] || fail "no worker machine to forget"
+    infra=$(kubectl -n "${ns}" get machine "${worker}" -o jsonpath='{.spec.infrastructureRef.name}')
+    vmid=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o jsonpath='{.spec.virtualMachineID}')
+    node=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o jsonpath='{.status.proxmoxNode}')
+    kept_claim=$(kubectl -n "${ns}" get ipaddressclaims.ipam.cluster.x-k8s.io -l "cluster.x-k8s.io/cluster-name=${name}" -o json |
+        jq -r --arg i "${infra}" '[.items[] | select(.metadata.name | startswith($i) | not)][0].metadata.name // empty')
+    [ -n "${kept_claim}" ] || fail "no other claim of ${name} to ask an address for"
+    address_json=$(kubectl -n "${ns}" get ipaddresses.ipam.cluster.x-k8s.io -o json |
+        jq -c --arg i "${infra}" '[.items[] | select(.spec.claimRef.name | startswith($i))][0] // empty')
+    [ -n "${address_json}" ] || fail "no address of ${infra}"
+    forgotten=$(printf '%s' "${address_json}" | jq -r '.spec.address')
+    printf 'forgetting %s (VM %s on %s, %s)\n' "${worker}" "${vmid}" "${node}" "${forgotten}"
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type merge -p '{"spec":{"paused":true}}'
+    for object in "ipaddresses.ipam.cluster.x-k8s.io/$(printf '%s' "${address_json}" | jq -r '.metadata.name')" \
+        "ipaddressclaims.ipam.cluster.x-k8s.io/$(printf '%s' "${address_json}" | jq -r '.spec.claimRef.name')" \
+        "proxmoxmachine/${infra}" "machine/${worker}"; do
+        kubectl -n "${ns}" patch "${object}" --type merge -p '{"metadata":{"finalizers":null}}' > /dev/null
+        kubectl -n "${ns}" delete "${object}" --wait=false --ignore-not-found > /dev/null
+    done
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type merge -p '{"spec":{"paused":false}}'
+    forged=$(printf '%s' "${address_json}" | jq -c --arg c "${kept_claim}" '{apiVersion, kind, metadata: {name: "e2e-forgotten", namespace: .metadata.namespace},
+        spec: (.spec | .claimRef.name = $c)}')
+    set +e
+    refusal=$(printf '%s' "${forged}" | kubectl create -f - 2>&1)
+    refused=$?
+    set -e
+    [ "${refused}" -ne 0 ] || fail "an address a VM the management cluster forgot has was handed out"
+    case "${refusal}" in
+        *"VM ${vmid}"*) ;;
+        *) fail "the refusal does not name VM ${vmid}: ${refusal}" ;;
+    esac
+    held() { kubectl -n "${ns}" get ipaddresses.ipam.cluster.x-k8s.io -l "kubehenge.dev/held-for-vm=${vmid}" -o json | jq -e --arg a "${forgotten}" 'any(.items[]; .spec.address == $a)' > /dev/null; }
+    until_true 60 "the address held for VM ${vmid}" held
+    # The forgotten VM's node still counts as a ready worker, so the replacement's address is waited for.
+    replacement_address() {
+        new_worker=$(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name},!cluster.x-k8s.io/control-plane" -o json | jq -r '[.items[] | select(.metadata.deletionTimestamp == null)][0].metadata.name // empty')
+        [ -n "${new_worker}" ] || return 1
+        new_infra=$(kubectl -n "${ns}" get machine "${new_worker}" -o jsonpath='{.spec.infrastructureRef.name}')
+        new_address=$(kubectl -n "${ns}" get ipaddresses.ipam.cluster.x-k8s.io -o json |
+            jq -r --arg i "${new_infra}" '[.items[] | select(.spec.claimRef.name | startswith($i))][0].spec.address // empty')
+        [ -n "${new_address}" ]
+    }
+    until_true 600 "the replacement worker has an address" replacement_address
+    [ "${new_address}" != "${forgotten}" ] || fail "the replacement worker has the forgotten VM's address, ${forgotten}"
+    pve -X POST "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/stop" > /dev/null
+    until_true 120 "VM ${vmid} stopped" sh -c "curl -sS --fail ${curl_ca} -H 'Authorization: PVEAPIToken=${KUBEHENGE_PROXMOX_TOKEN}' '${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/current' | jq -e '.data.status == \"stopped\"' > /dev/null"
+    pve -X DELETE "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}?purge=1&destroy-unreferenced-disks=1" > /dev/null
+    wl delete node "${worker}" --ignore-not-found > /dev/null
+    until_true 120 "the hold on ${forgotten} gone" sh -c "! kubectl -n ${ns} get ipaddresses.ipam.cluster.x-k8s.io -l kubehenge.dev/held-for-vm=${vmid} -o name | grep -q ."
 fi
 
 step "the logs and events of both clusters hold nothing a healthy run does not"

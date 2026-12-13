@@ -402,6 +402,8 @@ export interface PoolState {
   rollingOut: boolean;
   message?: string;
   autoscaling?: Autoscaling;
+  /** Set when the autoscaler of an autoscaled pool does not run, with why. */
+  autoscalerDown?: string;
 }
 
 export interface HealthCheck {
@@ -1393,6 +1395,9 @@ export interface InterfaceCertificateReplaced extends InterfaceCertificate {
 export interface StaleState {
   local: number;
   cluster: number;
+  /** The releases that wrote this state and the cluster's lease, set when both are known and differ. */
+  localRelease?: string;
+  clusterRelease?: string;
 }
 
 export interface SetupStatus {
@@ -1460,6 +1465,8 @@ export interface ManagementHealth {
     blind?: string;
     /** The nodes online in the cluster that do not answer calls forwarded to them, each with Proxmox VE's reason. */
     unreachable?: { node: string; reason: string }[];
+    /** Set while the node the controller talks to is in a cluster without quorum. */
+    noQuorum?: boolean;
     /** The tokens that are refused, cannot verify the API's certificate or lack a privilege. */
     tokens?: { name: string; problem: "Refused" | "Certificate" | "Unreachable" | "Privileges"; message: string }[];
     checked: string;
@@ -1558,8 +1565,12 @@ export interface ManagementAutomatic {
   user: string;
   /** The runs cannot open what was kept, as after a restore, until switched on again. */
   keyLost?: boolean;
+  /** Proxmox VE no longer takes the kept token. Switching on again makes a new one. */
+  refused?: boolean;
   /** Why the last apply could not switch them on. */
   failed?: string;
+  /** Why a due run has not started. */
+  waiting?: string;
   /** The storage the runs may write VM templates on, beyond the management cluster's own VMs. */
   imageStorage?: string;
 }

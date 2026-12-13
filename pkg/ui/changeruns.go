@@ -9,6 +9,8 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
 // changeAnnotation records on a cluster the last change made through the interface: who made it,
@@ -67,10 +69,11 @@ func changeOf(c *clusterv1.Cluster) (changeRecord, bool) {
 	return rec, true
 }
 
-// recentChange is a cluster's last change, while it still counts as a run.
+// recentChange is a cluster's last change, while it still counts as a run: for a day, and for as
+// long as its upgrade runs or its machines are stalled.
 func recentChange(c *clusterv1.Cluster, now time.Time) (changeRecord, bool) {
 	rec, ok := changeOf(c)
-	return rec, ok && now.Sub(rec.At) <= changesShown
+	return rec, ok && (now.Sub(rec.At) <= changesShown || provisioner.UpgradeRunning(c) || stalled(c) != "")
 }
 
 func (rec *changeRecord) does(effects ...string) bool {

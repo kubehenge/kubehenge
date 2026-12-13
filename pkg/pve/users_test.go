@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,6 +22,7 @@ import (
 type fakeUsersAPI struct {
 	mu        sync.Mutex
 	users     map[string]bool
+	comments  map[string]string
 	acl       []map[string]any
 	changes   []string
 	failToken bool
@@ -52,7 +54,7 @@ func (f *fakeUsersAPI) accounts(t *testing.T) *Accounts {
 			return
 		}
 		switch {
-		case r.Method == http.MethodDelete && strings.HasPrefix(path, "/access/users/"):
+		case (r.Method == http.MethodDelete || r.Method == http.MethodGet) && strings.HasPrefix(path, "/access/users/"):
 			user := strings.TrimPrefix(path, "/access/users/")
 			if !f.users[user] {
 				// Proxmox VE puts its message in the status line, which net/http cannot write.
@@ -65,10 +67,18 @@ func (f *fakeUsersAPI) accounts(t *testing.T) *Accounts {
 				_, _ = io.WriteString(conn, "HTTP/1.1 500 no such user ('"+user+"')\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 				return
 			}
+			if r.Method == http.MethodGet {
+				reply(w, map[string]any{"comment": f.comments[user]})
+				return
+			}
 			delete(f.users, user)
 			reply(w, nil)
 		case r.Method == http.MethodPost && path == "/access/users":
 			f.users[r.PostForm.Get("userid")] = true
+			if f.comments == nil {
+				f.comments = map[string]string{}
+			}
+			f.comments[r.PostForm.Get("userid")] = r.PostForm.Get("comment")
 			reply(w, nil)
 		case r.Method == http.MethodPut && path == "/access/acl":
 			reply(w, nil)
@@ -131,6 +141,7 @@ func TestCreateUpgrader(t *testing.T) {
 		t.Fatalf("token = %q", got)
 	}
 	want := []string{
+		"GET /access/users/upgrader@pve",
 		"DELETE /access/users/upgrader@pve",
 		"POST /access/users comment=for+upgrades&groups=kubehenge-tokens&userid=upgrader%40pve",
 		"GET /access/roles",
@@ -160,6 +171,28 @@ func TestCreateUpgrader(t *testing.T) {
 	}
 	if err := a.DeleteUser(t.Context(), alice, "upgrader@pve"); err != nil {
 		t.Fatalf("deleting a user that is gone: %v", err)
+	}
+}
+
+// A user of that ID that Kubehenge did not make is refused and left, one it made is replaced.
+func TestCreateUpgraderRefusesAForeignUser(t *testing.T) {
+	t.Parallel()
+	f := &fakeUsersAPI{users: map[string]bool{"upgrader@pve": true}, comments: map[string]string{"upgrader@pve": "someone's"}}
+	a := f.accounts(t)
+	_, err := a.CreateUpgrader(t.Context(), alice, testUpgrader)
+	if err == nil || !strings.Contains(err.Error(), "upgrader@pve exists and is not Kubehenge's") {
+		t.Fatalf("err = %v", err)
+	}
+	if !f.users["upgrader@pve"] || slices.ContainsFunc(f.changes, func(c string) bool { return strings.HasPrefix(c, "DELETE") }) {
+		t.Fatalf("the user was touched: %v", f.changes)
+	}
+
+	f.comments["upgrader@pve"] = testUpgrader.Comment
+	if _, err := a.CreateUpgrader(t.Context(), alice, testUpgrader); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(f.changes, "DELETE /access/users/upgrader@pve") {
+		t.Fatalf("changes = %v", f.changes)
 	}
 }
 
@@ -216,6 +249,35 @@ func TestRevokeToken(t *testing.T) {
 	}
 	if want := []string{"DELETE /access/users/upgrader@pve/token/apply"}; !reflect.DeepEqual(f.changes, want) {
 		t.Fatalf("changes = %v", f.changes)
+	}
+}
+
+func newAccountsFor(t *testing.T, srv *httptest.Server) *Accounts {
+	t.Helper()
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a, err := NewAccounts(Config{URL: srv.URL, CAFile: ca})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+// A token that is gone is refused as unauthenticated, which counts as revoked. A refusal of
+// privileges does not.
+func TestRevokeTokenAlreadyGone(t *testing.T) {
+	t.Parallel()
+	for status, wantErr := range map[int]bool{http.StatusUnauthorized: false, http.StatusForbidden: true} {
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "refused", status)
+		}))
+		t.Cleanup(srv.Close)
+		a := newAccountsFor(t, srv)
+		if err := a.RevokeToken(t.Context(), "upgrader@pve!apply=5ec2e7"); (err != nil) != wantErr {
+			t.Errorf("status %d: %v", status, err)
+		}
 	}
 }
 

@@ -88,8 +88,8 @@ tree() {
 # Go finds its own tree through the link, and the workflows hold it to this release
 # (GOTOOLCHAIN=local) rather than download the one go.mod names.
 # renovate: datasource=golang-version depName=go
-GO=1.27.4
-GO_SHA256=7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
+GO=1.27.5
+GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 tree go "https://go.dev/dl/go${GO}.linux-amd64.tar.gz" "${GO_SHA256}" bin go gofmt
 
 # renovate: datasource=node-version depName=node

@@ -27,6 +27,10 @@ var ErrNodesDisagree = fmt.Errorf("%w: Proxmox VE nodes disagree about the time"
 // session that ended.
 const freshTicket = 10 * time.Second
 
+// renewedTicket is the same for a renewed ticket. The node that issued it may sit up to five
+// minutes ahead of the one that checks the next request, so the refusal comes later than at sign-in.
+const renewedTicket = 5 * time.Minute
+
 // ErrForbidden is Proxmox VE refusing a request for want of privileges.
 var ErrForbidden = errors.New("permission denied")
 
@@ -70,6 +74,8 @@ type Ticket struct {
 	Ticket   string
 	CSRF     string
 	Issued   time.Time
+	// Renewed is set on a ticket that Renew issued.
+	Renewed bool
 	// Token is an API token, user@realm!name=secret, which Proxmox VE takes in place of the ticket.
 	// It needs no CSRF token and is not renewed.
 	Token string
@@ -217,7 +223,7 @@ func (a *Accounts) Renew(ctx context.Context, t *Ticket) (*Ticket, error) {
 	if res.NeedTFA != 0 {
 		return nil, ErrAuthentication
 	}
-	return &Ticket{Username: res.Username, Ticket: res.Ticket, CSRF: res.CSRF, Issued: now}, nil
+	return &Ticket{Username: res.Username, Ticket: res.Ticket, CSRF: res.CSRF, Issued: now, Renewed: true}, nil
 }
 
 // Privileges are a user's effective privileges on one path, such as VM.Audit on /pool/kubehenge.
@@ -308,7 +314,11 @@ func (a *Accounts) get(ctx context.Context, t *Ticket, path string, out any) err
 
 // refused is err, or ErrNodesDisagree where Proxmox VE refused a ticket just issued.
 func (t *Ticket) refused(err error) error {
-	if t.Token == "" && errors.Is(err, ErrAuthentication) && time.Since(t.Issued) < freshTicket {
+	within := freshTicket
+	if t.Renewed {
+		within = renewedTicket
+	}
+	if t.Token == "" && errors.Is(err, ErrAuthentication) && time.Since(t.Issued) < within {
 		return ErrNodesDisagree
 	}
 	return err

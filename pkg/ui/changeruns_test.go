@@ -190,3 +190,47 @@ func TestAChangeIsRecordedAndListedAsARun(t *testing.T) {
 		t.Errorf("a day later the runs still hold the change: %+v", runs)
 	}
 }
+
+func TestAnUpgradeStaysListedWhileItRunsOrIsStalled(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 10, 13, 9, 0, 0, 0, time.UTC)
+	late := at.Add(3 * changesShown)
+	c := cluster("default", "one")
+	recordChange(c, "dev@pve", "v1.36.5+rke2r1", at, nil)
+	if _, ok := recentChange(c, late); ok {
+		t.Error("a settled upgrade is still listed after a day")
+	}
+	c.Status.Conditions = []metav1.Condition{{
+		Type: clusterv1.ClusterTopologyReconciledCondition, Status: metav1.ConditionFalse,
+		Reason: clusterv1.ClusterTopologyReconciledClusterUpgradingReason,
+	}}
+	if _, ok := recentChange(c, late); !ok {
+		t.Error("a running upgrade left the list")
+	}
+	c.Status.Conditions = []metav1.Condition{{Type: provisioner.MachinesStalledCondition, Status: metav1.ConditionTrue, Message: "stuck"}}
+	if _, ok := recentChange(c, late); !ok {
+		t.Error("a stalled change left the list")
+	}
+}
+
+func TestTheInterfaceAnswersAStuckUpgradeAsTheWebhookDoes(t *testing.T) {
+	t.Parallel()
+	c := cluster("default", "one")
+	c.Spec.Topology.Version = "v1.36.6+rke2r1"
+	c.Status.ControlPlane = &clusterv1.ClusterControlPlaneStatus{Versions: []clusterv1.StatusVersion{{Version: "v1.36.5+rke2r1"}}}
+	c.Status.Conditions = []metav1.Condition{
+		{Type: clusterv1.ClusterTopologyReconciledCondition, Status: metav1.ConditionFalse, Reason: clusterv1.ClusterTopologyReconciledClusterUpgradingReason},
+		{Type: provisioner.MachinesStalledCondition, Status: metav1.ConditionTrue},
+	}
+	for version, refused := range map[string]bool{"v1.36.7+rke2r1": false, "v1.36.5+rke2r1": false, "v1.36.4+rke2r1": true} {
+		if got := checkUpgrade(c, version); (got != "") != refused {
+			t.Errorf("%s answered %q", version, got)
+		}
+	}
+	if b, ok := changing(c, time.Now()); !ok || b.Why == "" {
+		t.Error("a stuck upgrade does not block the other changes")
+	}
+	if blocked := clusterBlocks(c, time.Now()); blocked[actionUpgrade].Why != "" {
+		t.Errorf("a stuck upgrade blocks upgrading: %q", blocked[actionUpgrade].Why)
+	}
+}

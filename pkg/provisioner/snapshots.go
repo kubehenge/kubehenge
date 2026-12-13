@@ -164,7 +164,7 @@ func (h *Hooks) checkVolumeSnapshots(cluster *clusterv1.Cluster, class *clusterv
 // holder VMs go, and the copies' namespace and the proxy's rights before the ClusterResourceSet
 // drops them, so that a failure is tried again. Only a cluster whose set still applies them is
 // asked for its copies. Without the image, or a volume owner, the plugin reaches Proxmox VE
-// directly.
+// directly. The holder VMs are made apart, by ensureHolders.
 func (r *Reconciler) copyProxyFor(ctx context.Context, cluster *clusterv1.Cluster, creds Credentials, addons *Addons) (copyProxy, error) {
 	names, err := NamesFor(r.WorkloadPool, cluster.Namespace, cluster.Name)
 	if err != nil {
@@ -176,13 +176,6 @@ func (r *Reconciler) copyProxyFor(ctx context.Context, cluster *clusterv1.Cluste
 		owner: creds.VolumeOwner, pool: names.Pool, holders: names.VolumeHolders(),
 	}
 	if addons.VolumeSnapshots {
-		var nodes []string
-		if nodes, err = holderNodes(cluster); err != nil {
-			return proxy, err
-		}
-		if err = r.Cloud.EnsureVolumeHolders(ctx, names, nodes); err != nil {
-			return proxy, fmt.Errorf("creating the cluster's holder VMs: %w", err)
-		}
 		return proxy, nil
 	}
 	if !proxy.on {
@@ -201,11 +194,31 @@ func (r *Reconciler) copyProxyFor(ctx context.Context, cluster *clusterv1.Cluste
 	return proxy, r.removeCopyRecords(ctx, cluster)
 }
 
+// ensureHolders gives the cluster its holder VMs while it takes volume snapshots. Its failure must
+// not keep the proxy's settings from the plugin, so the caller returns it after the other steps.
+func (r *Reconciler) ensureHolders(ctx context.Context, cluster *clusterv1.Cluster, addons *Addons) error {
+	if !addons.VolumeSnapshots {
+		return nil
+	}
+	names, err := NamesFor(r.WorkloadPool, cluster.Namespace, cluster.Name)
+	if err != nil {
+		return err
+	}
+	nodes, err := holderNodes(cluster)
+	if err != nil {
+		return err
+	}
+	if err = r.Cloud.EnsureVolumeHolders(ctx, names, nodes); err != nil {
+		return fmt.Errorf("creating the cluster's holder VMs: %w", err)
+	}
+	return nil
+}
+
 // copyRecordsApplied reports whether the cluster's ClusterResourceSet applies the copies' namespace
 // and the proxy's rights, as it does while copies are made or left.
 func (r *Reconciler) copyRecordsApplied(ctx context.Context, cluster *clusterv1.Cluster) (bool, error) {
 	s := &corev1.Secret{}
-	err := r.Client.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: cluster.Name + "-proxmox"}, s)
+	err := r.Client.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: ResourceSetName(cluster)}, s)
 	if apierrors.IsNotFound(err) {
 		return false, nil
 	}

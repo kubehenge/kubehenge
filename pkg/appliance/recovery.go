@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"filippo.io/age"
+	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/client-go/kubernetes"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
@@ -98,17 +100,22 @@ type exportBundle struct {
 	// Settings are the last applied settings.
 	Settings json.RawMessage `json:"settings"`
 	Backups  exportBackups   `json:"backups"`
+	// Lease is the generation of the last apply the state knows, so that the apply after an import
+	// is not refused as older than the management cluster's.
+	Lease int `json:"lease,omitempty"`
 	// StateKey opens the state, and SealedStateKey is it sealed with the required passphrase. An
 	// export carries one of them.
 	StateKey       string `json:"stateKey,omitempty"`
 	SealedStateKey []byte `json:"sealedStateKey,omitempty"`
 }
 
-// exportBackups are the etcd backups' settings, the target and its access key.
+// exportBackups are the etcd backups' settings, the target and its access key, and the backup
+// volume's keys. An install with only the volume has the volume's alone.
 type exportBackups struct {
 	Settings EtcdBackupSettings `json:"settings"`
 	Keys     etcdBackupKeys     `json:"keys"`
 	Target   BackupTarget       `json:"target"`
+	Volume   *volumeBackupKeys  `json:"volume,omitempty"`
 	// SpecKey is the recovery key that opens the Secrets in the stored cluster specs.
 	SpecKey string `json:"specKey,omitempty"`
 }
@@ -122,8 +129,13 @@ type exportRecord struct {
 func (a *Appliance) exportFile() string { return a.etcdBackupFile("export.json") }
 
 // exportFingerprint identifies the settings an export carries and an import restores: the target,
-// its access key, the schedule's target and the snapshots' recipient.
-func exportFingerprint(b *exportBackups) string {
+// its access key, the schedule's target, the snapshots' recipients and the applied settings, whose
+// bytes are the settings.json the export carries.
+func exportFingerprint(b *exportBackups, applied []byte) string {
+	var volume string
+	if b.Volume != nil {
+		volume = b.Volume.Recipient
+	}
 	raw, err := json.Marshal(struct {
 		Schedule        string       `json:"schedule"`
 		AccessKeyID     string       `json:"accessKeyId"`
@@ -132,7 +144,9 @@ func exportFingerprint(b *exportBackups) string {
 		Target          BackupTarget `json:"target"`
 		SpecKey         string       `json:"specKey"`
 		SpecRecipients  []string     `json:"specRecipients"`
-	}{b.Settings.Target, b.Keys.AccessKeyID, b.Keys.SecretAccessKey, b.Keys.Recipient, b.Target, b.SpecKey, b.Settings.SpecRecipients})
+		Applied         []byte       `json:"applied"`
+		Volume          string       `json:"volume"`
+	}{b.Settings.Target, b.Keys.AccessKeyID, b.Keys.SecretAccessKey, b.Keys.Recipient, b.Target, b.SpecKey, b.Settings.SpecRecipients, applied, volume})
 	if err != nil {
 		// Strings and plain structs always marshal. Distinct input still gives a distinct value.
 		raw = fmt.Appendf(nil, "%+v", b)
@@ -145,6 +159,9 @@ func exportFingerprint(b *exportBackups) string {
 // target.
 func (a *Appliance) currentBackups() (*exportBackups, error) {
 	s, err := readJSONFile[EtcdBackupSettings](a.etcdBackupFile("settings.json"))
+	if volume := a.volumeBackupKeys(); errors.Is(err, fs.ErrNotExist) && volume != nil {
+		return &exportBackups{Volume: volume}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +173,7 @@ func (a *Appliance) currentBackups() (*exportBackups, error) {
 	if saved == nil {
 		return nil, errors.New("there are no saved settings")
 	}
-	b := &exportBackups{Settings: *s, Keys: *keys, Target: targetOf(saved.BackupTargets, s.Target)}
+	b := &exportBackups{Settings: *s, Keys: *keys, Target: targetOf(saved.BackupTargets, s.Target), Volume: a.volumeBackupKeys()}
 	if raw, err := os.ReadFile(a.specKeyFile()); err == nil {
 		b.SpecKey = strings.TrimSpace(string(raw))
 	}
@@ -166,22 +183,27 @@ func (a *Appliance) currentBackups() (*exportBackups, error) {
 // exportDue tells whether the backups work and an export of the settings now was not taken yet.
 // It is judged after a backup succeeded, since an export without a snapshot restores nothing. Once
 // the recovery key exists it is due at once, since the stored Secrets open only with that key and
-// an appliance lost before an export locks them for good.
+// an appliance lost before an export locks them for good. With only the backup volume it is due
+// from the first apply, since the volume's keys live nowhere else.
 func (a *Appliance) exportDue(st *EtcdBackupStatus) (bool, *time.Time) {
 	var at *time.Time
 	rec, _ := readJSONFile[exportRecord](a.exportFile())
 	if rec != nil {
 		at = &rec.At
 	}
-	if st.Settings == nil {
+	if st.Settings == nil && st.Volume == nil {
 		return false, at
 	}
 	now, err := a.currentBackups()
 	if err != nil {
 		return false, at
 	}
-	stale := rec == nil || rec.Fingerprint != exportFingerprint(now)
-	if now.SpecKey != "" {
+	applied, err := os.ReadFile(filepath.Join(a.workdir(), "settings.json"))
+	if err != nil {
+		return false, at
+	}
+	stale := rec == nil || rec.Fingerprint != exportFingerprint(now, applied)
+	if now.SpecKey != "" || st.Settings == nil {
 		return stale, at
 	}
 	return st.Last != nil && stale, at
@@ -193,12 +215,16 @@ func (a *Appliance) ExportState(ctx context.Context, statePassphrase, exportPass
 	if err := ValidPassphrase(exportPassphrase); err != nil {
 		return nil, fmt.Errorf("export %w", err)
 	}
-	if s, _ := readJSONFile[EtcdBackupSettings](a.etcdBackupFile("settings.json")); s == nil {
+	s, _ := readJSONFile[EtcdBackupSettings](a.etcdBackupFile("settings.json"))
+	if s == nil && a.volumeBackupKeys() == nil {
 		return nil, ErrNoEtcdBackups
 	}
-	// The export carries the recovery key, so that a new appliance opens the stored specs.
-	if _, err := a.ensureSpecIdentity(); err != nil {
-		return nil, err
+	// The export carries the recovery key, so that a new appliance opens the stored specs. They
+	// are stored in a target only.
+	if s != nil {
+		if _, err := a.ensureSpecIdentity(); err != nil {
+			return nil, err
+		}
 	}
 	backups, err := a.currentBackups()
 	if errors.Is(err, fs.ErrNotExist) {
@@ -224,7 +250,7 @@ func (a *Appliance) ExportState(ctx context.Context, statePassphrase, exportPass
 		return nil, fmt.Errorf("reading the settings: %w", err)
 	}
 	bundle := exportBundle{
-		Version: exportVersion, Created: a.now().UTC(), Talosconfig: string(talosconfig), State: state, Settings: settings, Backups: *backups, StateKey: key,
+		Version: exportVersion, Created: a.now().UTC(), Talosconfig: string(talosconfig), State: state, Settings: settings, Backups: *backups, StateKey: key, Lease: a.localGeneration(),
 	}
 	if sealedKey, readErr := os.ReadFile(a.sealedStateKeyPath()); readErr == nil {
 		bundle.StateKey, bundle.SealedStateKey = "", sealedKey
@@ -237,7 +263,7 @@ func (a *Appliance) ExportState(ctx context.Context, statePassphrase, exportPass
 	if err != nil {
 		return nil, err
 	}
-	rec := exportRecord{At: a.now().UTC(), Fingerprint: exportFingerprint(backups)}
+	rec := exportRecord{At: a.now().UTC(), Fingerprint: exportFingerprint(backups, settings)}
 	if err := writeJSONFile(a.exportFile(), rec); err != nil {
 		return nil, err
 	}
@@ -284,7 +310,7 @@ func openBundle(sealed []byte, passphrase string) (*exportBundle, error) {
 		return nil, ErrExportDamaged
 	}
 	var b exportBundle
-	if err := json.Unmarshal(plain, &b); err != nil || b.Version != exportVersion || len(b.State) == 0 || b.Backups.Keys.Recipient == "" {
+	if err := json.Unmarshal(plain, &b); err != nil || b.Version != exportVersion || len(b.State) == 0 || (b.Backups.Keys.Recipient == "" && b.Backups.Volume == nil) {
 		return nil, ErrExportDamaged
 	}
 	return &b, nil
@@ -309,24 +335,13 @@ func (a *Appliance) ImportState(ctx context.Context, sealed []byte, exportPassph
 	if err := os.MkdirAll(a.etcdBackupDir(), privateDir); err != nil {
 		return fmt.Errorf("preparing the backups' folder: %w", err)
 	}
-	// The settings go first: a restore reads the target from them.
-	files := []struct {
-		path string
-		data []byte
-	}{
-		{filepath.Join(a.workdir(), "settings.json"), b.Settings},
-		{filepath.Join(a.workdir(), "terraform.tfstate"), b.State},
-	}
-	for _, f := range files {
-		if err := writeFileAtomic(f.path, f.data); err != nil {
-			return err
-		}
-	}
-	keys := b.Backups.Keys
-	if err := writeJSONFile(a.etcdBackupFile("keys.json"), keys); err != nil {
+	// The settings go first: a restore reads the target from them. The state goes last, as its
+	// presence tells a retry that the import finished.
+	if err := WriteFileAtomic(filepath.Join(a.workdir(), "settings.json"), b.Settings); err != nil {
 		return err
 	}
-	if err := writeJSONFile(a.etcdBackupFile("settings.json"), b.Backups.Settings); err != nil {
+	keys := b.Backups.Keys
+	if err := a.importBackups(&b.Backups); err != nil {
 		return err
 	}
 	if err := a.importSpecKey(b.Backups.SpecKey); err != nil {
@@ -335,20 +350,54 @@ func (a *Appliance) ImportState(ctx context.Context, sealed []byte, exportPassph
 	if err := a.importStateKey(b); err != nil {
 		return err
 	}
-	if err := writeJSONFile(a.exportFile(), exportRecord{At: b.Created, Fingerprint: exportFingerprint(&b.Backups)}); err != nil {
+	if b.Lease > 0 {
+		if err := a.setLocalGeneration(b.Lease); err != nil {
+			return err
+		}
+	}
+	if err := writeJSONFile(a.exportFile(), exportRecord{At: b.Created, Fingerprint: exportFingerprint(&b.Backups, b.Settings)}); err != nil {
 		return err
 	}
 	// The snapshots' talosconfig is made again when the nodes answer. Until then a restore, which
 	// reads the admin talosconfig from the state, works without it.
-	if a.Talos != nil {
-		if talosconfig, err := a.etcdBackupCredential(ctx, []byte(b.Talosconfig), &keys); err == nil {
-			if err := writeFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
-				return err
-			}
-			return writeJSONFile(a.etcdBackupFile("keys.json"), keys)
+	if keys.Recipient != "" {
+		if err := a.importTalosconfig(ctx, b, &keys); err != nil {
+			return err
 		}
 	}
+	return WriteFileAtomic(filepath.Join(a.workdir(), "terraform.tfstate"), b.State)
+}
+
+// importBackups keeps the target's access and the settings that name it, where the export carried
+// a target, and the backup volume's keys, where it carried those.
+func (a *Appliance) importBackups(b *exportBackups) error {
+	if b.Keys.Recipient != "" {
+		if err := writeJSONFile(a.etcdBackupFile("keys.json"), b.Keys); err != nil {
+			return err
+		}
+		if err := writeJSONFile(a.etcdBackupFile("settings.json"), b.Settings); err != nil {
+			return err
+		}
+	}
+	if b.Volume != nil {
+		return writeJSONFile(a.etcdBackupFile("volume.json"), b.Volume)
+	}
 	return nil
+}
+
+// importTalosconfig keeps the snapshots' talosconfig an export carried, when it can be sealed.
+func (a *Appliance) importTalosconfig(ctx context.Context, b *exportBundle, keys *etcdBackupKeys) error {
+	if a.Talos == nil {
+		return nil
+	}
+	talosconfig, err := a.etcdBackupCredential(ctx, []byte(b.Talosconfig), keys)
+	if err != nil {
+		return nil //nolint:nilerr // made again when the nodes answer
+	}
+	if err := WriteFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
+		return err
+	}
+	return writeJSONFile(a.etcdBackupFile("keys.json"), keys)
 }
 
 // importStateKey keeps the state's key an export carried, in the open or sealed as it was kept. A
@@ -361,9 +410,9 @@ func (a *Appliance) importStateKey(b *exportBundle) error {
 	}
 	switch {
 	case len(b.SealedStateKey) > 0:
-		return writeFileAtomic(a.sealedStateKeyPath(), b.SealedStateKey)
+		return WriteFileAtomic(a.sealedStateKeyPath(), b.SealedStateKey)
 	case b.StateKey != "":
-		return writeFileAtomic(a.stateKeyPath(), []byte(b.StateKey))
+		return WriteFileAtomic(a.stateKeyPath(), []byte(b.StateKey))
 	}
 	return nil
 }
@@ -374,7 +423,7 @@ func (a *Appliance) importSpecKey(key string) error {
 	if key == "" {
 		return nil
 	}
-	return writeFileAtomic(a.specKeyFile(), []byte(key))
+	return WriteFileAtomic(a.specKeyFile(), []byte(key))
 }
 
 // recreateTargets are the module's addresses an apply creates the VMs and configures the nodes
@@ -453,6 +502,9 @@ func (a *Appliance) recreate(ctx context.Context, j *Job, r *recreation) error {
 	if err = a.Talos.Restore(ctx, r.admin, r.nodes, open, j.Add); err != nil {
 		return fmt.Errorf("restoring etcd: %w", err)
 	}
+	if err = a.adoptRestoredLease(ctx, j, r); err != nil {
+		return err
+	}
 	j.Add("Applying the management cluster whole")
 	kubeconfig, err := a.run(ctx, j, r.settings, r.passphrase, r.ticket)
 	if err != nil {
@@ -463,6 +515,42 @@ func (a *Appliance) recreate(ctx context.Context, j *Job, r *recreation) error {
 	}
 	return nil
 }
+
+// adoptRestoredLease takes the generation the restored etcd holds, since the administrator chose
+// this snapshot on purpose. Without it the whole apply refuses the restored cluster as newer.
+func (a *Appliance) adoptRestoredLease(ctx context.Context, j *Job, r *recreation) error {
+	env, err := a.env(r.passphrase, ticketAuth(r.ticket))
+	if err != nil {
+		return err
+	}
+	kube, err := a.clusterOf(ctx, env)
+	if err != nil || kube == nil {
+		return err
+	}
+	return a.waitAdoptLease(ctx, j, kube)
+}
+
+// waitAdoptLease retries the read, since the API answers only some time after etcd is back.
+func (a *Appliance) waitAdoptLease(ctx context.Context, j *Job, kube kubernetes.Interface) error {
+	j.Add("Waiting for the management cluster's API")
+	var last error
+	err := wait.PollUntilContextTimeout(ctx, restoredAPIPoll, restoredAPITimeout, true, func(ctx context.Context) (bool, error) {
+		_, last = a.adoptClusterLease(ctx, kube)
+		return last == nil, nil
+	})
+	if err != nil {
+		if last == nil {
+			last = err
+		}
+		return fmt.Errorf("the restored management cluster's API did not answer within %s: %w", restoredAPITimeout, last)
+	}
+	return nil
+}
+
+var (
+	restoredAPIPoll    = 5 * time.Second
+	restoredAPITimeout = 10 * time.Minute
+)
 
 // applyVMs applies the module for the VMs and the nodes' configuration only. It claims no lease:
 // the management cluster that holds it is gone, and the whole apply after the restore claims it.

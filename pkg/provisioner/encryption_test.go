@@ -9,6 +9,9 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/client-go/tools/events"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
@@ -74,5 +77,75 @@ func TestReconcileMakesNoEncryptionKeyWhereTheDistributionHasItsOwn(t *testing.T
 	err := kube.Get(context.Background(), client.ObjectKey{Namespace: "team-a", Name: "web-encryption"}, &corev1.Secret{})
 	if err == nil {
 		t.Error("an RKE2 cluster got a key it does not use")
+	}
+}
+
+// A key that went once the control plane is up is never made again, since a new one could not read
+// what etcd holds. The cluster is held until the Secret is back.
+func TestReconcileHoldsAClusterWhoseEncryptionKeyWentAfterInitialisation(t *testing.T) {
+	t.Parallel()
+	c := cluster(
+		clusterv1.ClusterVariable{Name: "storage", Value: apiextensionsv1.JSON{Raw: []byte(`"local-lvm"`)}},
+		clusterv1.ClusterVariable{Name: "cni", Value: apiextensionsv1.JSON{Raw: []byte(`"cilium"`)}},
+	)
+	c.Spec.Topology.ClassRef.Name = "kubehenge-kubeadm"
+	r, kube := newReconciler(t, &fakeCloud{}, c)
+	recorder := events.NewFakeRecorder(10)
+	r.Events = recorder
+	ctx := context.Background()
+	key := client.ObjectKey{Namespace: "team-a", Name: "web-encryption"}
+	if err := reconcile(t, r, c); err != nil {
+		t.Fatal(err)
+	}
+	made := &corev1.Secret{}
+	if err := kube.Get(ctx, key, made); err != nil {
+		t.Fatalf("no key made before initialisation: %v", err)
+	}
+	held := func() bool {
+		t.Helper()
+		got := &clusterv1.Cluster{}
+		if err := kube.Get(ctx, client.ObjectKeyFromObject(c), got); err != nil {
+			t.Fatal(err)
+		}
+		return meta.IsStatusConditionTrue(got.Status.Conditions, EncryptionKeyGoneCondition)
+	}
+	if held() {
+		t.Fatal("held with the key there")
+	}
+	got := &clusterv1.Cluster{}
+	if err := kube.Get(ctx, client.ObjectKeyFromObject(c), got); err != nil {
+		t.Fatal(err)
+	}
+	got.Status.Initialization.ControlPlaneInitialized = new(true)
+	if err := kube.Status().Update(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	if err := kube.Delete(ctx, made); err != nil {
+		t.Fatal(err)
+	}
+	if err := reconcile(t, r, c); err != nil {
+		t.Fatal(err)
+	}
+	if err := kube.Get(ctx, key, &corev1.Secret{}); !apierrors.IsNotFound(err) {
+		t.Errorf("a new key made for a cluster that has Secrets in etcd: %v", err)
+	}
+	if !held() {
+		t.Error("the cluster is not held")
+	}
+	if !eventSaying(recorder, "Secret web-encryption") {
+		t.Error("no event saying the Secret is gone")
+	}
+	restored := &corev1.Secret{Namespace: "team-a", Name: "web-encryption", Data: made.Data}
+	if err := kube.Create(ctx, restored); err != nil {
+		t.Fatal(err)
+	}
+	if err := reconcile(t, r, c); err != nil {
+		t.Fatal(err)
+	}
+	if held() {
+		t.Error("still held with the key restored")
+	}
+	if err := kube.Get(ctx, key, restored); err != nil || !bytes.Equal(restored.Data[encryptionConfigKey], made.Data[encryptionConfigKey]) {
+		t.Errorf("the restored key changed: %v", err)
 	}
 }

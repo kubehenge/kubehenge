@@ -40,6 +40,14 @@ locals {
     heartbeat-interval = "500"
     election-timeout   = "5000"
   }
+
+  # The same quota and compaction as the workload clusters' etcd (charts/kubehenge etcdQuotaBytes),
+  # against etcd's 2 GiB default that stops all writes once full.
+  etcd_space_args = {
+    quota-backend-bytes       = tostring(8 * 1024 * 1024 * 1024)
+    auto-compaction-mode      = "periodic"
+    auto-compaction-retention = "1h"
+  }
 }
 
 resource "talos_image_factory_schematic" "this" {
@@ -201,7 +209,7 @@ data "talos_machine_configuration" "node" {
       # VIP or an address of the other family.
       [yamlencode({
         cluster = { etcd = merge(
-          { extraArgs = local.etcd_timing_args },
+          { extraArgs = merge(local.etcd_timing_args, local.etcd_space_args) },
           local.has_ipv6 ? { advertisedSubnets = local.node_networks[0] } : {},
         ) }
       })],

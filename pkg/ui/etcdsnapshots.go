@@ -82,10 +82,6 @@ func (s *Server) etcdSnapshots(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	view.Automatic = automatic
-	if !settings.Enabled {
-		writeJSON(w, http.StatusOK, view)
-		return
-	}
 	if c.Namespace != s.Namespace {
 		view.Message = "etcd snapshots show only for clusters in namespace " + s.Namespace + "."
 		writeJSON(w, http.StatusOK, view)
@@ -119,6 +115,9 @@ func (s *Server) etcdTarget(ctx context.Context, u user, c *clusterv1.Cluster, t
 	open := s.OpenStore
 	if open == nil {
 		open = provisioner.OpenTarget
+		if s.Appliance != nil {
+			open = s.Appliance.OpenTarget
+		}
 	}
 	targets := &provisioner.ClusterTargets{Client: u.kube, ClassNamespace: s.ClassNamespace, OpenStore: open}
 	if target == provisioner.VolumeTarget {
@@ -313,17 +312,14 @@ func (s *Server) findSnapshot(w http.ResponseWriter, r *http.Request, u user, c 
 	return nil, false
 }
 
-// snapshotTarget is the target a cluster's snapshots are in, once name is a snapshot's.
+// snapshotTarget is the target a cluster's snapshots are in, once name is a snapshot's. Snapshots
+// switched off stay in it, and stay restorable.
 func snapshotTarget(w http.ResponseWriter, c *clusterv1.Cluster, name string) (string, bool) {
 	if !provisioner.ValidSnapshotName(name) {
 		writeError(w, http.StatusNotFound, "no such snapshot")
 		return "", false
 	}
 	settings, _ := provisioner.EtcdSnapshotsOf(c)
-	if !settings.Enabled {
-		writeError(w, http.StatusConflict, "etcd snapshots are off for this cluster")
-		return "", false
-	}
 	return settings.Target, true
 }
 
