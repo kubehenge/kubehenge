@@ -73,6 +73,9 @@ func (a *Appliance) recordApplied(credentialsExpire time.Time, s *Settings) erro
 	if err != nil {
 		return fmt.Errorf("encoding what the apply ran: %w", err)
 	}
+	if err = WriteFileAtomic(a.upgradesPendingPath(), nil); err != nil {
+		return err
+	}
 	return WriteFileAtomic(a.appliedPath(), raw)
 }
 
@@ -347,6 +350,9 @@ const unattendedRunLimit = 4 * time.Hour
 // keeps the run from going ahead once it has started fails it, so that its record says why. ready
 // is called as for Apply.
 func (a *Appliance) ApplyUnattended(ready func(ctx context.Context, kubeconfig []byte) error) error {
+	if a.removalUnfinished() {
+		return ErrRemovalUnfinished
+	}
 	u, err := a.unattended()
 	if err != nil {
 		return err

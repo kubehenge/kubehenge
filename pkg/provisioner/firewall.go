@@ -10,6 +10,7 @@ import (
 	"github.com/luthermonson/go-proxmox"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
@@ -110,21 +111,21 @@ func checkSecurityGroups(groups, existing []string) field.ErrorList {
 // side the Proxmox VE API. The firewall alone is never held to that check: a VM's firewall leaves
 // the nodes' own untouched. So a change Cluster API's defaulting makes, such as adding the firewall
 // variable to an older cluster, passes it.
-func (v *ClusterValidator) validateFirewall(ctx context.Context, old, c *clusterv1.Cluster) field.ErrorList {
+func (v *ClusterValidator) validateFirewall(ctx context.Context, old, c *clusterv1.Cluster) (field.ErrorList, admission.Warnings) {
 	groupsChanged := old == nil || variableChanged(old, c, SecurityGroupsVariable)
 	if !groupsChanged && !variableChanged(old, c, FirewallVariable) {
-		return nil
+		return nil, nil
 	}
 	// The class's schema refuses values that are malformed.
 	groups, _, _ := optionalVariable[[]string](c, SecurityGroupsVariable)
 	if len(groups) == 0 {
-		return nil
+		return nil, nil
 	}
 	// Unset is the class's default, on: Cluster API's webhook leaves defaults out while the class is
 	// not yet reconciled, and its topology controller adds them afterwards.
 	if fw, set, _ := optionalVariable[Firewall](c, FirewallVariable); set && !fw.Enabled {
 		path := field.NewPath("spec", "topology", "variables").Key(SecurityGroupsVariable)
-		return field.ErrorList{field.Forbidden(path, "Security groups need the firewall on")}
+		return field.ErrorList{field.Forbidden(path, "Security groups need the firewall on")}, nil
 	}
 	var errs field.ErrorList
 	if v.Hooks.SecurityGroups != nil {
@@ -133,28 +134,32 @@ func (v *ClusterValidator) validateFirewall(ctx context.Context, old, c *cluster
 		}
 	}
 	if !groupsChanged {
-		return errs
+		return errs, nil
 	}
-	return append(errs, v.validateAPIReach(ctx)...)
+	reach, warnings := v.validateAPIReach(ctx)
+	return append(errs, reach...), warnings
 }
 
 // validateAPIReach is checkAPIReach with what the hooks read. Security groups are named to act,
 // which needs the datacenter firewall on, so they are held to the check also while it is off.
-func (v *ClusterValidator) validateAPIReach(ctx context.Context) field.ErrorList {
+func (v *ClusterValidator) validateAPIReach(ctx context.Context) (field.ErrorList, admission.Warnings) {
 	if v.Hooks.APIReach == nil || v.Hooks.Management == nil {
-		return nil
+		return nil, nil
 	}
-	endpoints, _ := pve.EndpointAddresses(ctx, v.Hooks.Endpoint)
+	endpoints, port := pve.EndpointAddresses(ctx, v.Hooks.Endpoint)
 	if len(endpoints) == 0 {
-		return nil
+		return nil, nil
 	}
 	management, err := v.Hooks.Management.Addresses(ctx)
 	if err != nil || len(management) == 0 {
-		return nil
+		return nil, nil
 	}
 	reach, err := v.Hooks.APIReach.APIReach(ctx)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	return checkAPIReach(reach, management, endpoints)
+	if !reach.Judges(endpoints, port) {
+		return nil, admission.Warnings{pve.UnjudgedMessage}
+	}
+	return checkAPIReach(reach, management, endpoints), nil
 }

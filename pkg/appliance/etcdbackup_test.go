@@ -303,10 +303,61 @@ func TestEtcdBackupFailure(t *testing.T) {
 	}
 }
 
+// noDelete is a store that refuses to delete anything.
+type noDelete struct{ provisioner.ObjectStore }
+
+func (noDelete) Remove(context.Context, string) error {
+	return errors.New("access denied")
+}
+
+// A snapshot stored whose older ones could not be deleted counts as taken, with the failure as a
+// warning, and the next is due at the usual interval.
+func TestEtcdBackupCountsASnapshotWhoseOldOnesStayBehind(t *testing.T) {
+	t.Parallel()
+	store := newMemoryStore()
+	a, _ := backupAppliance(t, store)
+	a.OpenStore = func(*provisioner.BackupTarget, map[string][]byte) (provisioner.ObjectStore, error) {
+		return noDelete{store}, nil
+	}
+	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
+	a.Now = func() time.Time { return now }
+	ctx := t.Context()
+	if err := a.ConfigureEtcdBackups(ctx, &EtcdBackupSettings{Target: "minio", EveryHours: 6, Keep: 1, Since: now}, "AKID", "secret", passphrase); err != nil {
+		t.Fatal(err)
+	}
+	var taken *provisioner.EtcdSnapshot
+	for range 2 {
+		now = now.Add(time.Hour)
+		var err error
+		if taken, err = a.TakeEtcdSnapshot(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st := a.EtcdBackups()
+	if st.Last == nil || st.Last.Name != taken.Name || st.Failed != nil || !st.Next.Equal(now.Add(6*time.Hour)) ||
+		!strings.Contains(st.Error, "The snapshot was taken, but deleting older snapshots") || !strings.Contains(st.Error, "access denied") {
+		t.Fatalf("status %+v", st)
+	}
+}
+
 func TestRestoreNeedsBackups(t *testing.T) {
 	t.Parallel()
 	a, _ := backupAppliance(t, newMemoryStore())
 	if err := a.RestoreEtcd(context.Background(), "20270301T120000Z-management.db.age", passphrase, &pve.Ticket{Username: "root@pam", Issued: time.Now()}); !errors.Is(err, ErrNoEtcdBackups) {
 		t.Errorf("restore without backups: %v", err)
+	}
+}
+
+// A last snapshot dated ahead of the clock, from a clock that ran ahead, does not push the next one
+// into the future.
+func TestNextEtcdBackupIgnoresALastSnapshotFromTheFuture(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
+	st := &EtcdBackupStatus{
+		Settings: &EtcdBackupSettings{EveryHours: 6},
+		Last:     &provisioner.EtcdSnapshot{Time: now.AddDate(1, 0, 0)},
+	}
+	if next := nextEtcdBackup(st, now); !next.Equal(now.Add(6 * time.Hour)) {
+		t.Errorf("next at %s, want %s", next, now.Add(6*time.Hour))
 	}
 }

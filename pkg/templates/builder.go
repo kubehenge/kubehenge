@@ -473,6 +473,9 @@ func (b *Builder) RemoveLeftovers(ctx context.Context, line *Template, olderThan
 		if !building(c, line) || !known || now.Sub(made) < olderThan {
 			continue
 		}
+		if !b.oldOnItsNode(ctx, r, made, olderThan) {
+			continue
+		}
 		id, err := VMID(r)
 		if err != nil {
 			return removed, err
@@ -1648,4 +1651,18 @@ func NetworkConfig(mac string, n *Network) string {
 		fmt.Fprintf(&sb, "    nameservers:\n      addresses: [%s]\n", strings.Join(dns, ", "))
 	}
 	return sb.String()
+}
+
+// oldOnItsNode tells whether a VM made at made is older than olderThan by its node's own clock,
+// which made is read from and which may differ from the caller's by hours. A node whose clock
+// cannot be read leaves the VM alone.
+func (b *Builder) oldOnItsNode(ctx context.Context, r *proxmox.ClusterResource, made time.Time, olderThan time.Duration) bool {
+	var clock struct {
+		Time int64 `json:"time"`
+	}
+	if err := b.Client.Get(ctx, "/nodes/"+r.Node+"/time", &clock); err != nil {
+		b.logf("VM %d on node %s: cannot read the node's clock (%v); leaving it alone", r.VMID, r.Node, err)
+		return false
+	}
+	return time.Unix(clock.Time, 0).Sub(made) >= olderThan
 }

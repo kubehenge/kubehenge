@@ -701,6 +701,24 @@ func (a *Accounts) VMIDs(ctx context.Context, t *Ticket) ([]int, error) {
 	return ids, nil
 }
 
+// ManagementRuns tells whether a VM sits in the management pool or the backup VM exists, among those
+// the user may see.
+func (a *Accounts) ManagementRuns(ctx context.Context, t *Ticket) (bool, error) {
+	var res []struct {
+		Name string `json:"name"`
+		Pool string `json:"pool"`
+	}
+	if err := a.get(ctx, t, "/cluster/resources?type=vm", &res); err != nil {
+		return false, err
+	}
+	for _, r := range res {
+		if r.Pool == "kubehenge-management" || r.Name == "kubehenge-backups" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // Allowed are those of the nodes given that the rule keeps its resources to: its own, or for a
 // negative rule every other one.
 func (r *HARule) Allowed(nodes []string) []string {
@@ -1022,8 +1040,9 @@ func (a *Accounts) RebootVM(ctx context.Context, t *Ticket, node string, vmid in
 	return a.send(ctx, t, http.MethodPost, fmt.Sprintf("/nodes/%s/qemu/%d/status/reboot", url.PathEscape(node), vmid), nil, nil)
 }
 
-// ReleaseHA removes the HA rules and resources whose comment starts with prefix, the rules first,
-// so that none is left naming a resource that is gone. Proxmox VE lets only Sys.Console on / do it.
+// ReleaseHA removes the HA rules and resources whose comment is prefix and one cluster pool's name,
+// the rules first, so that none is left naming a resource that is gone. A pool nested deeper is
+// another install's. Proxmox VE lets only Sys.Console on / do it.
 func (a *Accounts) ReleaseHA(ctx context.Context, t *Ticket, prefix string) error {
 	var rules []struct {
 		Rule    string `json:"rule"`
@@ -1033,7 +1052,7 @@ func (a *Accounts) ReleaseHA(ctx context.Context, t *Ticket, prefix string) erro
 		return err
 	}
 	for _, r := range rules {
-		if strings.HasPrefix(r.Comment, prefix) {
+		if haOwned(r.Comment, prefix) {
 			if err := a.remove(ctx, t, "/cluster/ha/rules/"+url.PathEscape(r.Rule)); err != nil {
 				return err
 			}
@@ -1047,13 +1066,20 @@ func (a *Accounts) ReleaseHA(ctx context.Context, t *Ticket, prefix string) erro
 		return err
 	}
 	for _, r := range resources {
-		if strings.HasPrefix(r.Comment, prefix) {
+		if haOwned(r.Comment, prefix) {
 			if err := a.remove(ctx, t, "/cluster/ha/resources/"+url.PathEscape(r.SID)); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// haOwned tells whether comment is prefix and a cluster's pool name. A cluster pool has no "/", so a
+// deeper path belongs to a pool nested under this one.
+func haOwned(comment, prefix string) bool {
+	rest, ok := strings.CutPrefix(comment, prefix)
+	return ok && !strings.Contains(rest, "/")
 }
 
 // remove sends a DELETE that Proxmox VE answers at once, without a task.
