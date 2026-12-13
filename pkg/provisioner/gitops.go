@@ -407,6 +407,11 @@ func fluxOperatorValues(certs *Certificates, g *GitOps, state *gitOpsState) map[
 		ingress["annotations"] = annotations
 	}
 	web[ingressKey] = ingress
+	// The operator's sign-in call to an external issuer goes through the proxy like Flux's controllers.
+	var envs []any
+	if state.egress.on() {
+		envs = state.egress.vars()
+	}
 	if state.provider != nil && state.provider.CertificateAuthority != "" {
 		const dir = "/etc/kubehenge/oidc-ca"
 		// Optional, so that the operator, which installs Flux, never waits for the web interface's
@@ -419,7 +424,10 @@ func fluxOperatorValues(certs *Certificates, g *GitOps, state *gitOpsState) map[
 			},
 		}}
 		values["extraVolumeMounts"] = []any{map[string]any{"name": "oidc-ca", "mountPath": dir, "readOnly": true}}
-		values["extraEnvs"] = []any{map[string]any{"name": "SSL_CERT_DIR", valueKey: dir}}
+		envs = append(envs, map[string]any{"name": "SSL_CERT_DIR", valueKey: dir})
+	}
+	if envs != nil {
+		values["extraEnvs"] = envs
 	}
 	return values
 }
