@@ -488,8 +488,8 @@ func TestApplianceEtcdBackupsRecoverSendsTheNodes(t *testing.T) {
 	if _, err := f.run(f.args("admin@pve", "etcd-backups", "recover", "--nodes", "pve1,pve2", "--passphrase-file", writeTemp(t, "right"))...); err != nil {
 		t.Fatal(err)
 	}
-	got, _ := f.bodies["POST /api/appliance/etcd-backups/recover"]["nodes"].([]any)
-	if len(got) != 2 || got[0] != "pve1" || got[1] != "pve2" {
+	got, ok := f.bodies["POST /api/appliance/etcd-backups/recover"]["nodes"].([]any)
+	if !ok || len(got) != 2 || got[0] != "pve1" || got[1] != "pve2" {
 		t.Errorf("recover sent nodes %v", got)
 	}
 }

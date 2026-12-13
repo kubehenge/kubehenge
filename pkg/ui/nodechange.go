@@ -81,10 +81,10 @@ func (s *Server) placement(ctx context.Context, u user) ([]string, memberSight, 
 // offlineHost refuses the replacement of a member whose node is still listed but does not answer.
 func (s *Server) offlineHost(ctx context.Context, u user, sight memberSight, settings *appliance.Settings) error {
 	err := appliance.OfflineHost(ctx, s.Accounts, u.ticket, settings, sight.vms, sight.members, sight.unreadable)
-	if _, refused := errors.AsType[appliance.NodeRefusal](err); refused {
+	if _, refused := errors.AsType[appliance.NodeRefusalError](err); refused {
 		return settingsError{err}
 	}
-	return err
+	return err //nolint:wrapcheck // OfflineHost wraps its reads and a refusal is shown as it is
 }
 
 // nodeChange adds what the change of the management nodes means to the findings: its warnings, and

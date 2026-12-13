@@ -235,15 +235,18 @@ type NodeReads interface {
 // MigratePrivilege is what Proxmox VE asks of whoever migrates a VM, on the management pool.
 const MigratePrivilege = "VM.Migrate"
 
-// NodeRefusal is a refusal of the settings' nodes, as opposed to a failed read.
-type NodeRefusal struct{ error }
+// NodeRefusalError is a refusal of the settings' nodes, as opposed to a failed read.
+type NodeRefusalError struct{ error }
+
+// NodeLister is what OfflineHost reads of Proxmox VE.
+type NodeLister interface {
+	Nodes(ctx context.Context, t *pve.Ticket) ([]pve.Node, error)
+}
 
 // OfflineHost refuses the replacement of a member whose node is still listed but does not answer, or
 // is missing from what the session sees: such a node may return, or cannot be proven gone. members
 // are the cluster's nodes, and unreadable tells that the session may not read them.
-func OfflineHost(ctx context.Context, r interface {
-	Nodes(ctx context.Context, t *pve.Ticket) ([]pve.Node, error)
-}, t *pve.Ticket, s *Settings, vms []pve.Member, members []string, unreadable bool) error {
+func OfflineHost(ctx context.Context, r NodeLister, t *pve.Ticket, s *Settings, vms []pve.Member, members []string, unreadable bool) error {
 	if len(s.Nodes) == 0 {
 		return nil
 	}
@@ -262,9 +265,9 @@ func OfflineHost(ctx context.Context, r interface {
 		at := slices.IndexFunc(listed, func(n pve.Node) bool { return n.Node == node })
 		switch {
 		case at < 0 && unreadable:
-			return NodeRefusal{fmt.Errorf("node %s is not in the Proxmox VE cluster. Replacing it needs Sys.Audit on /", node)}
+			return NodeRefusalError{fmt.Errorf("node %s is not in the Proxmox VE cluster. Replacing it needs Sys.Audit on /", node)}
 		case at >= 0 && !listed[at].Online && slices.Contains(members, node):
-			return NodeRefusal{fmt.Errorf("node %s is offline. Start it, or remove it from the Proxmox VE cluster to replace its management node", node)}
+			return NodeRefusalError{fmt.Errorf("node %s is offline. Start it, or remove it from the Proxmox VE cluster to replace its management node", node)}
 		}
 	}
 	return nil
@@ -272,7 +275,7 @@ func OfflineHost(ctx context.Context, r interface {
 
 // EtcdUnread is what a change of nodes that needs etcd's health says while the interface has no
 // client of the management cluster.
-const EtcdUnread = "The management cluster's etcd cannot be read yet. Try again once the interface is connected to the management cluster."
+const EtcdUnread = "etcd cannot be read yet. Try again once the interface is connected to the management cluster"
 
 // vmResource is the type of the resources that make a VM.
 const vmResource = "proxmox_virtual_environment_vm"

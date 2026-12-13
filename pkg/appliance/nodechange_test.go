@@ -352,10 +352,13 @@ func TestAReplacedMembersStaleVMOnARemovedNodeDoesNotWin(t *testing.T) {
 
 func TestARerunAfterAKillBetweenTheNewVMAndTheSavedSettingsFinishes(t *testing.T) {
 	t.Parallel()
-	a := appliedOn(t, &fakeReads{members: []string{"a", "b", "d"}, vms: []pve.Member{
-		{VMID: 100, Node: "a", Name: "kubehenge-cp-0"}, {VMID: 101, Node: "b", Name: "kubehenge-cp-1"},
-		{VMID: 103, Node: "d", Name: "kubehenge-cp-2"}, {VMID: 102, Node: "gone", Name: "kubehenge-cp-2"},
-	}})
+	reads := &fakeReads{members: []string{"a", "b", "d"}, vms: []pve.Member{
+		{VMID: 100, Node: "a", Name: "kubehenge-cp-0"},
+		{VMID: 101, Node: "b", Name: "kubehenge-cp-1"},
+		{VMID: 103, Node: "d", Name: "kubehenge-cp-2"},
+		{VMID: 102, Node: "gone", Name: "kubehenge-cp-2"},
+	}}
+	a := appliedOn(t, reads)
 	a.ManagementEtcd = func(context.Context) (provisioner.EtcdSet, bool, error) { return etcdOf(true, true, true), true, nil }
 	if err := a.Apply(threeNodes("a", "b", "d"), []string{"a", "b", "d"}, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
