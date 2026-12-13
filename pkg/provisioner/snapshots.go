@@ -33,11 +33,21 @@ const (
 	csiProxyAddress = "127.0.0.1:8006"
 	// csiProxyCA is where the proxy reads the Proxmox VE CA.
 	csiProxyCA = "/etc/kubehenge/proxmox/ca.crt"
-	// pveRelayName names the relay's container, which beside the cloud controller manager gives it
-	// failover between the nodes' addresses.
+	// pveRelayName names the relay's container, which beside the cloud controller manager and the CSI
+	// plugin gives them failover between the nodes' addresses.
 	pveRelayName = "kubehenge-pve-relay"
-	// pveRelayURL is the cloud controller manager's Proxmox VE address while the relay runs.
-	pveRelayURL = "http://" + csiProxyAddress + "/api2/json"
+	// pveRelayPort is where the cloud controller manager's relay listens. That pod is on the node's
+	// network, where 8006 is Proxmox VE's own on a node that is also a Proxmox VE host, so it takes a port
+	// nothing else uses.
+	pveRelayPort = 18006
+	// pveRelayStartSeconds is how long the pod waits for that relay to listen.
+	pveRelayStartSeconds = 60
+	// pveRelayAddress and pveRelayURL are that relay's address and the Proxmox VE address the cloud
+	// controller manager is given while it runs.
+	pveRelayAddress = "127.0.0.1:18006"
+	pveRelayURL     = "http://" + pveRelayAddress + "/api2/json"
+	// csiRelayURL is the CSI plugin's Proxmox VE address while its relay runs, on the pod's own loopback.
+	csiRelayURL = "http://" + csiProxyAddress + "/api2/json"
 	// csiProxyName names the proxy's container, and its Roles and RoleBindings in csiproxy.Namespace,
 	// for the copies' records, and in kube-system, for its events.
 	csiProxyName = "kubehenge-csi-proxy"
@@ -399,7 +409,7 @@ func csiProxyContainer(proxy *copyProxy) map[string]any {
 	fieldEnv := func(name, path string) map[string]any {
 		return map[string]any{"name": name, "valueFrom": map[string]any{"fieldRef": map[string]any{"fieldPath": path}}}
 	}
-	args := append([]any{"csi-proxy"}, proxy.connectionArgs()...)
+	args := append([]any{"csi-proxy"}, proxy.connectionArgs(csiProxyAddress)...)
 	args = append(args,
 		"--volume-owner="+strconv.Itoa(proxy.owner), "--pool="+proxy.pool, "--holders="+proxy.holders,
 		"--copies="+strconv.FormatBool(proxy.copies), "--find-copies="+strconv.FormatBool(proxy.copied))
@@ -412,15 +422,26 @@ func (p *copyProxy) relayOn() bool {
 	return len(p.endpoint.Fallbacks) > 0 && p.image != ""
 }
 
-// pveRelayContainer is the relay beside the cloud controller manager, as a native sidecar.
-func pveRelayContainer(proxy *copyProxy) map[string]any {
-	return proxmoxSidecar(pveRelayName, proxy.image, append([]any{"pve-proxy"}, proxy.connectionArgs()...), nil)
+// pveRelayContainer is the relay listening on listen beside a component, as a native sidecar.
+func pveRelayContainer(proxy *copyProxy, listen string) map[string]any {
+	return proxmoxSidecar(pveRelayName, proxy.image, append([]any{"pve-proxy"}, proxy.connectionArgs(listen)...), nil)
+}
+
+// pveRelayStarted holds the pod back until the cloud controller manager's relay listens. The pod is on
+// the node's network, so the kubelet reaches the relay's loopback address. A pod on its own network
+// is out of the kubelet's reach there, so the other relays have no such probe.
+func pveRelayStarted() map[string]any {
+	return map[string]any{
+		"tcpSocket":        map[string]any{"host": "127.0.0.1", "port": pveRelayPort},
+		"periodSeconds":    1,
+		"failureThreshold": pveRelayStartSeconds,
+	}
 }
 
 // connectionArgs are the arguments that have a sidecar listen on the proxy's address and reach the API.
-func (p *copyProxy) connectionArgs() []any {
+func (p *copyProxy) connectionArgs(listen string) []any {
 	args := []any{
-		"--listen=" + csiProxyAddress, "--proxmox-url=" + p.endpoint.URL, "--proxmox-ca=" + csiProxyCA,
+		"--listen=" + listen, "--proxmox-url=" + p.endpoint.URL, "--proxmox-ca=" + csiProxyCA,
 		"--proxmox-insecure=" + strconv.FormatBool(p.endpoint.Insecure),
 	}
 	if len(p.endpoint.Fallbacks) > 0 {

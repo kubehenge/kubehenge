@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -47,6 +48,21 @@ func TestFallbackURLsMakeTheClientsFailOver(t *testing.T) {
 	}
 	if _, err = c.Version(t.Context()); err != nil {
 		t.Errorf("the call did not fail over: %v", err)
+	}
+}
+
+func TestControllerEndpointCarriesTheFallbacks(t *testing.T) {
+	// The environment is read when the flags are made, so this test cannot run in parallel.
+	t.Setenv("KUBEHENGE_PROXMOX_FALLBACK_URLS", "https://pve2.example.test:8006, https://pve3.example.test:8006")
+	conn := &pve.Config{}
+	cmd := newControllerCommand(conn)
+	if err := cmd.ParseFlags([]string{"--proxmox-url", "https://pve1.example.test:8006/"}); err != nil {
+		t.Fatal(err)
+	}
+	got := controllerEndpoint(conn, "ca", fallbackURLs(cmd.Flags()))
+	want := []string{"https://pve2.example.test:8006", "https://pve3.example.test:8006"}
+	if got.URL != "https://pve1.example.test:8006" || !slices.Equal(got.Fallbacks, want) {
+		t.Errorf("endpoint = %+v, want fallbacks %v", got, want)
 	}
 }
 

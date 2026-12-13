@@ -474,6 +474,9 @@ func resourceSetSecret(cluster *clusterv1.Cluster, endpoint Endpoint, c Credenti
 	csiPVE := pve
 	if addons.copyProxy.relayOn() {
 		pve.URL = pveRelayURL
+		if !addons.copyProxy.on {
+			csiPVE.URL = csiRelayURL
+		}
 	}
 	// capmox names machines proxmox://<SMBIOS UUID>, which only the capmox provider mode matches.
 	ccm, err := yaml.Marshal(proxmoxConfig{Features: proxmoxFeatures{Provider: "capmox"}, Clusters: []proxmoxCluster{pve}})
@@ -1061,7 +1064,9 @@ func proxmoxValues(storage string, addons *Addons) (map[string]any, map[string]a
 		extraArgsKey:   leaseArgs("leader-elect"),
 	}
 	if addons.copyProxy.relayOn() {
-		ccm["initContainers"] = []any{pveRelayContainer(&addons.copyProxy)}
+		relay := pveRelayContainer(&addons.copyProxy, pveRelayAddress)
+		relay["startupProbe"] = pveRelayStarted()
+		ccm["initContainers"] = []any{relay}
 	}
 	sidecar := func(args ...any) map[string]any {
 		return map[string]any{"args": append(args, leaseArgs("leader-election")...)}
@@ -1093,6 +1098,8 @@ func proxmoxValues(storage string, addons *Addons) (map[string]any, map[string]a
 			csi["timeout"] = csiCopyTimeout
 		}
 		csi["initContainers"] = []any{csiProxyContainer(&addons.copyProxy)}
+	} else if addons.copyProxy.relayOn() {
+		csi["initContainers"] = []any{pveRelayContainer(&addons.copyProxy, csiProxyAddress)}
 	}
 	csi["existingConfigSecret"] = config
 	for k, v := range ca {

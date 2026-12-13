@@ -267,6 +267,12 @@ func proxmoxFlags(f *pflag.FlagSet, conn *pve.Config) func() error {
 	}
 }
 
+// fallbackURLs are the addresses --proxmox-fallback-urls holds, once proxmoxFlags has added it.
+func fallbackURLs(f *pflag.FlagSet) []string {
+	urls, _ := f.GetStringSlice("proxmox-fallback-urls")
+	return urls
+}
+
 // suggestionDistance is cobra's own default, which it sets only where it makes the suggestions itself.
 const suggestionDistance = 2
 

@@ -41,6 +41,9 @@ func TestCloudControllerManagerReachesProxmoxThroughTheRelayOnlyWithFallbacks(t 
 			if relay["name"] != pveRelayName || relay["restartPolicy"] != string(corev1.ContainerRestartPolicyAlways) || relay["image"] != testCSIProxy {
 				t.Errorf("%s: relay = %v", name, relay)
 			}
+			if relay["startupProbe"] == nil || !slices.Contains(argsOf(t, relay), any("--listen="+pveRelayAddress)) {
+				t.Errorf("%s: relay = %v", name, relay)
+			}
 			args := argsOf(t, relay)
 			if args[0] != "pve-proxy" || !slices.Contains(args, any("--proxmox-fallback-urls="+strings.Join(c.proxy.endpoint.Fallbacks, ","))) {
 				t.Errorf("%s: relay args = %v", name, args)
@@ -61,7 +64,7 @@ func TestCloudControllerManagerReachesProxmoxThroughTheRelayOnlyWithFallbacks(t 
 		}
 		want := "https://pve1.example.org:8006/api2/json"
 		if c.wantRelay {
-			want = "http://127.0.0.1:8006/api2/json"
+			want = "http://127.0.0.1:18006/api2/json"
 		}
 		if cfg.Clusters[0].URL != want {
 			t.Errorf("%s: ccm.yaml names %s, want %s", name, cfg.Clusters[0].URL, want)
@@ -88,4 +91,34 @@ func argsOf(t *testing.T, container any) []any {
 		t.Fatalf("args are %T", m["args"])
 	}
 	return args
+}
+
+func TestCSIPluginGetsTheRelayWhenTheCopyProxyIsOff(t *testing.T) {
+	t.Parallel()
+	proxy := relayProxy([]string{"https://pve2.example.org:8006"}, testCSIProxy)
+	proxy.on = false
+	_, csi := proxmoxValues("local-lvm", &Addons{copyProxy: proxy})
+	init, ok := csi["initContainers"].([]any)
+	if !ok || len(init) != 1 {
+		t.Fatalf("initContainers on the CSI plugin = %v", csi["initContainers"])
+	}
+	if args := argsOf(t, init[0]); args[0] != "pve-proxy" || !slices.Contains(args, any("--listen="+csiProxyAddress)) {
+		t.Errorf("relay args = %v", args)
+	}
+	creds := Credentials{TokenID: "t@pve!c", TokenSecret: "s", VolumeOwner: 4242, Region: "lab"}
+	s, err := resourceSetSecret(cluster(), proxy.endpoint, creds, &Addons{copyProxy: proxy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inner corev1.Secret
+	if err = yaml.UnmarshalStrict(s.Data["kubehenge-proxmox.yaml"], &inner); err != nil {
+		t.Fatal(err)
+	}
+	var cfg proxmoxConfig
+	if err = yaml.UnmarshalStrict([]byte(inner.StringData[csiConfigKey]), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Clusters[0].URL != csiRelayURL {
+		t.Errorf("the CSI plugin's configuration names %s, want %s", cfg.Clusters[0].URL, csiRelayURL)
+	}
 }

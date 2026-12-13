@@ -41,7 +41,7 @@ Switching it off removes the role, and with it every cluster's grant. Those clus
 
 On a Proxmox VE cluster of several nodes, the appliance saves each node's API address at every apply and gives them to the management cluster and to every cluster as fallbacks. The Proxmox VE API address you chose stays the first.
 
-A sidecar named `kubehenge-pve-relay` runs beside the Cluster API provider, the cloud controller manager and the CSI plugin. It listens on `127.0.0.1:8006` inside its pod, holds no token, and passes each call on to the first address that answers. It trusts the same certificate authority as the rest. Setting `proxmox_fallback_endpoints` in the OpenTofu module does the same without the appliance. `proxmox_apply_endpoint` sets the address OpenTofu itself uses, where it cannot reach the first one.
+A sidecar named `kubehenge-pve-relay` runs beside the Cluster API provider, the cloud controller manager and the CSI plugin. It listens on `127.0.0.1:8006` inside its pod. The cloud controller manager's pod shares its node's network, so its relay listens on `127.0.0.1:18006` instead. The relay holds no token, and passes each call on to the first address that answers. It trusts the same certificate authority as the rest. Setting `proxmox_fallback_endpoints` in the OpenTofu module does the same without the appliance. `proxmox_apply_endpoint` sets the address OpenTofu itself uses, where it cannot reach the first one.
 
 ## etcd restores
 
