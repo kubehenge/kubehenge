@@ -29,7 +29,7 @@ func TestFluxWebSignInGoesThroughTheProxy(t *testing.T) {
 	t.Parallel()
 	g := &GitOps{Enabled: true, Engine: flux, UI: true, Hostname: "flux.example.org"}
 	state := &gitOpsState{
-		provider: &oidcProvider{IssuerURL: "https://id.example.org", CertificateAuthority: "pem"}, clientSecret: true,
+		provider: &OIDCProvider{IssuerURL: "https://id.example.org", CertificateAuthority: "pem"}, clientSecret: true,
 		egress: egressEnv{url: "http://proxy.example:3128", noProxy: []string{".svc"}},
 	}
 	names := envNames(t, fluxOperatorValues(&Certificates{}, g, state))
