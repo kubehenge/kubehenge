@@ -174,11 +174,19 @@ Kubehenge's controller therefore reads Proxmox VE's resource list every 15 secon
 
 The controller sets `VMsNotRunning` on a Cluster whose joined machine's VM has been stopped, paused or crashed for 3 minutes. It sets `AddressUnavailable` on a Machine whose node has not joined 5 minutes after its VM started, while the guest agent shows none of the VM's given addresses on its network card. It sets `VMLeftPool` on a Cluster while a machine's VM is outside the cluster's pool, and `TemplateDuplicate` while two VM templates of a line it clones carry the same tags. It sets `VMDrift` while a machine's VM has other cores, memory or boot disk size than the machine's settings, a notice that the change is lost when the machine is replaced. It holds a machine whose VM is stopped, locked by a backup, restore or migration, or out of its pool from replacement for `hostOutageGraceMinutes`, as it does for a host outage ([troubleshooting.md](troubleshooting.md#machines-whose-replacement-waits-for-a-host)). It sets `StorageNearlyFull` while the cluster's storage is 85% full on a node its VMs run on ([troubleshooting.md](troubleshooting.md#vms-that-do-not-run-storage-nearly-full)). Resuming, starting or replacing a VM is the administrator's call.
 
+#### Addresses held for forgotten VMs
+
+A restore of the management cluster can forget workers that still run. Cluster API's in-cluster IPAM provider then counts their addresses as free. The controller's admission webhook `addresses.kubehenge.dev` sees each `IPAddress` created for a claim of a Kubehenge cluster. It lists the VMs in the cluster's pool that no ProxmoxMachine owns (VM ID, pool and name together, since Proxmox VE reuses freed IDs), reads their addresses through the guest agent, and refuses an address one of them has. The refusal writes a hold: an `IPAddress` with no claim, labelled `kubehenge.dev/held-for-vm`, owned by the Cluster.
+
+- `failurePolicy: Fail`: while the controller is away, no machine gets a new address.
+- The VM watch releases a hold once its VM is gone or a machine owns it. The controller never removes the surplus VM.
+- With **Nodes' boot logs** off the guest agents are not read and nothing is held.
+
 #### Names and zones set back
 
 For the VMs in a cluster's own pool, the same read sets back two things the cloud controller manager and the CSI plugin go by:
 
-- **The VM's name.** The controller renames it back to its machine's, with `VM.Config.Options`.
+- **The VM's name.** The controller renames it back to its machine's, with `VM.Config.Options`. It does so only for the VM whose SMBIOS UUID is the machine's provider ID, since Proxmox VE hands a freed VM ID to the next VM.
   - A VM whose name does not start with its node's name makes the cloud controller manager report the instance gone. Kubernetes then deletes the Node once it is not ready.
 - **The node's zone label.** `topology.kubernetes.io/zone` follows the Proxmox VE node a moved VM runs on. The controller sets it through the cluster's kubeconfig and restarts the CSI plugin's node pod on that node ([clusters.md](clusters.md#a-worker-moved-to-another-proxmox-ve-node)).
 
@@ -589,7 +597,7 @@ What is left out of a backup:
 
 #### Keys
 
-Kubehenge's controller makes the cluster's keys once, when backups or etcd snapshots are first switched on. It keeps them beside the Cluster in the Secret `<cluster>-backup-keys`:
+Kubehenge's controller makes the cluster's keys once, when backups or etcd snapshots are first switched on. It keeps them beside the Cluster in the Secret `<cluster>-backup-keys` and records on the Cluster, with the annotation `kubehenge.dev/backup-keys-made`, that they exist. A deleted Secret holds the cluster, with the condition `BackupKeysGone`, until it is restored. Keep it with the backups. The Secret holds:
 
 - An age identity its etcd snapshots are encrypted to (below).
 - A 32-byte SSE-C key, sent with every request, with which the store encrypts every object Velero writes.
@@ -849,7 +857,7 @@ A workload of one's own that needs more than the level gets its namespace labell
 Every cluster gets the part of the [CIS Kubernetes Benchmark](https://www.cisecurity.org/benchmark/kubernetes) that costs workloads nothing:
 
 - **Audit.** The API server logs every request at the `Metadata` level, kept a month in ten 100 MB files at most. It skips bodies, health checks, leases and events.
-- **Secrets encrypted in etcd.** RKE2, k3s and Talos encrypt them themselves. On kubeadm the Secret `<cluster>-encryption` gives every control plane one secretbox key, never replaced.
+- **Secrets encrypted in etcd.** RKE2, k3s and Talos encrypt them themselves. On kubeadm the Secret `<cluster>-encryption` gives every control plane one secretbox key, never replaced. Once the control plane is initialised, a deleted Secret holds the cluster with the condition `EncryptionKeyGone` until it is restored.
 - **Requests without credentials** are refused on RKE2 and k3s. On kubeadm they reach health checks and the `cluster-info` ConfigMap alone.
 - **The API server** limits event rates (EventRateLimit) and does not extend projected ServiceAccount tokens past their hour. It and the kubelets offer only forward-secret, authenticated TLS 1.2 ciphers.
   - Profiling is off in it, the controller manager and the scheduler, which serve on loopback only.

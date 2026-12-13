@@ -19,6 +19,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 )
 
@@ -81,11 +82,12 @@ type progressMark struct {
 	moving time.Time
 }
 
-// SetupWithManager registers the reconciler. A change of a Cluster's spec starts it at once. While
+// SetupWithManager registers the reconciler. A change of a Cluster's spec or of one of its machines starts it at once. While
 // machines are on their way it looks again every progressCheck.
 func (r *ProgressReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	err := ctrl.NewControllerManagedBy(mgr).
 		For(&clusterv1.Cluster{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		Watches(&clusterv1.Machine{}, handler.EnqueueRequestsFromMapFunc(clusterOfLabelled(clusterv1.ClusterNameLabel, ""))).
 		Named("machine-progress").
 		Complete(r)
 	if err != nil {

@@ -54,6 +54,8 @@ type fakeInterface struct {
 	signIns  int
 	signOuts int
 	setups   int
+	// setupDown makes the setup read fail.
+	setupDown bool
 	// client is the client a password sign-in said it came from.
 	client string
 	// form is what the last upload of the certificate held, the files by name and the passphrase.
@@ -252,19 +254,7 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 		answer(w, http.StatusOK, `{"entries":[]}`)
 	}))
 	const saved = `"appliance":true,"allowed":true,"settings":{"bridge":"vmbr0","timeZone":"Europe/Zurich","siteBundle":"stale","proxy":{"url":"http://p.example:3128","user":"u","passwordSet":true}}`
-	mux.HandleFunc("GET /api/setup", f.admin(func(w http.ResponseWriter, _ *http.Request) {
-		if f.failSetups > 0 {
-			f.failSetups--
-			answer(w, http.StatusBadGateway, `{"error":"bad gateway"}`)
-			return
-		}
-		f.setups++
-		if f.setups == 1 {
-			answer(w, http.StatusOK, `{`+saved+`,"job":{"kind":"etcd-restore","state":"running","log":["Restoring"],"lines":1}}`)
-			return
-		}
-		answer(w, http.StatusOK, `{`+saved+`,"job":{"kind":"etcd-restore","state":"succeeded","log":["The snapshot matches its checksum","etcd runs"],"lines":3}}`)
-	}))
+	mux.HandleFunc("GET /api/setup", f.admin(f.setup(saved)))
 	mux.HandleFunc("POST /api/setup", f.admin(func(w http.ResponseWriter, _ *http.Request) {
 		if strings.Contains(field(savedBody(f), "siteCA"), "UNCHAINED") {
 			answer(w, http.StatusUnprocessableEntity, `{"error":"Site CA: host.example: no chain from the certificate CN=host.example to the Site CA, as CN=Inspect Intermediate is unknown. Add the intermediates the host does not present."}`)
@@ -285,6 +275,27 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 	f.srv = httptest.NewTLSServer(mux)
 	t.Cleanup(f.srv.Close)
 	return f
+}
+
+// setup answers the setup read: a run that is going, then one that has ended.
+func (f *fakeInterface) setup(saved string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		if f.failSetups > 0 {
+			f.failSetups--
+			answer(w, http.StatusBadGateway, `{"error":"bad gateway"}`)
+			return
+		}
+		f.setups++
+		if f.setupDown {
+			answer(w, http.StatusInternalServerError, `{"error":"down"}`)
+			return
+		}
+		if f.setups == 1 {
+			answer(w, http.StatusOK, `{`+saved+`,"job":{"kind":"etcd-restore","state":"running","log":["Restoring"],"lines":1}}`)
+			return
+		}
+		answer(w, http.StatusOK, `{`+saved+`,"job":{"kind":"etcd-restore","state":"succeeded","log":["The snapshot matches its checksum","etcd runs"],"lines":3}}`)
+	}
 }
 
 func (f *fakeInterface) signIn(w http.ResponseWriter, r *http.Request) {
@@ -564,6 +575,17 @@ func TestApplianceEtcdBackups(t *testing.T) {
 	wantOut := "Restoring\nThe snapshot matches its checksum\netcd runs\nRestored from 20270301T120000Z-v1.37.1.db.age\n"
 	if err != nil || out != wantOut {
 		t.Errorf("restore: %v\n%q\nwant %q", err, out, wantOut)
+	}
+}
+
+// A wait that ends before the run does says the run goes on in the appliance.
+func TestApplianceRestoreWaitEndsEarly(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	f.setupDown = true
+	_, err := f.run(f.args("admin@pve", "etcd-backups", "restore", "20270301T120000Z-v1.37.1.db.age", "--passphrase-file", writeTemp(t, "right"), "--timeout", "1s")...)
+	if err == nil || !strings.Contains(err.Error(), "goes on in the appliance") || !strings.Contains(err.Error(), "Runs page") {
+		t.Errorf("restore with a failing status read: %v", err)
 	}
 }
 

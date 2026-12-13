@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 
 	"github.com/kubehenge/kubehenge/pkg/templates"
@@ -129,6 +130,45 @@ func TestVersionRulesMatchEachDistribution(t *testing.T) {
 		}
 		if msg := VersionRule(d, VersionExample(d)); msg != "" {
 			t.Errorf("%s's own example: %s", d, msg)
+		}
+	}
+}
+
+func TestAStuckUpgradeMayBeFixedForwardOrTakenBack(t *testing.T) {
+	t.Parallel()
+	running := func(stuck string) *clusterv1.Cluster {
+		c := cluster()
+		c.Spec.Topology.Version = "v1.37.2+rke2r1"
+		c.Status.ControlPlane = &clusterv1.ClusterControlPlaneStatus{Versions: []clusterv1.StatusVersion{{Version: "v1.37.1+rke2r1"}}}
+		c.Status.Conditions = []metav1.Condition{{
+			Type: clusterv1.ClusterTopologyReconciledCondition, Status: metav1.ConditionFalse,
+			Reason: clusterv1.ClusterTopologyReconciledClusterUpgradingReason,
+		}}
+		if stuck != "" {
+			c.Status.Conditions = append(c.Status.Conditions, metav1.Condition{Type: stuck, Status: metav1.ConditionTrue})
+		}
+		return c
+	}
+	for _, tc := range []struct {
+		name, stuck, to string
+		refused         bool
+	}{
+		{"forward fix while stalled", MachinesStalledCondition, "v1.37.3+rke2r1", false},
+		{"forward fix while held", UpgradeHeldCondition, "v1.37.3+rke2r1", false},
+		{"back to the running version while stalled", MachinesStalledCondition, "v1.37.1+rke2r1", false},
+		{"below the running version while stalled", MachinesStalledCondition, "v1.37.0+rke2r1", true},
+		{"between the two while stalled", MachinesStalledCondition, "v1.37.1+rke2r2", true},
+		{"forward fix while running", "", "v1.37.3+rke2r1", true},
+		{"back while running", "", "v1.37.1+rke2r1", true},
+	} {
+		old, next := running(tc.stuck), running(tc.stuck)
+		next.Spec.Topology.Version = tc.to
+		got := versionChangeRule(old, next)
+		if refused := got != ""; refused != tc.refused {
+			t.Errorf("%s: answered %q", tc.name, got)
+		}
+		if got := UpgradeChangeRule(old, tc.to); (got != "") != tc.refused {
+			t.Errorf("%s: UpgradeChangeRule answered %q", tc.name, got)
 		}
 	}
 }

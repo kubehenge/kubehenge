@@ -540,6 +540,44 @@ func TestClusterBeingUpgradedBlocksItsActions(t *testing.T) {
 	expect(t, b.do("POST", "/api/clusters/default/one/addon-changes", ""), http.StatusConflict)
 }
 
+// An upgrade whose machines have stalled waits for someone to act on the cluster, so it blocks nothing,
+// while the same upgrade not yet stalled still does.
+func TestStalledUpgradeBlocksNothing(t *testing.T) {
+	t.Parallel()
+	upgrading := func(name string, stall bool) *clusterv1.Cluster {
+		c := cluster("default", name)
+		c.Status.Conditions = []metav1.Condition{{
+			Type: clusterv1.ClusterTopologyReconciledCondition, Status: metav1.ConditionFalse,
+			Reason: clusterv1.ClusterTopologyReconciledClusterUpgradingReason,
+		}}
+		if stall {
+			c.Status.Conditions = append(c.Status.Conditions, metav1.Condition{
+				Type: provisioner.MachinesStalledCondition, Status: metav1.ConditionTrue, Reason: "Stalled", Message: "VM template not found",
+			})
+		}
+		return c
+	}
+	worker := func(cluster, name string) *clusterv1.Machine {
+		m := clusterMachine(cluster, name)
+		m.Labels = map[string]string{clusterv1.ClusterNameLabel: cluster, clusterv1.ClusterTopologyMachineDeploymentNameLabel: "md-0"}
+		return m
+	}
+	stuck, moving := upgrading("stuck", true), upgrading("moving", false)
+	if got := clusterBlocks(stuck, time.Now()); got[actionDelete].Why != "" || got[actionOptions].Why != "" {
+		t.Errorf("stalled upgrade blocks %v", got)
+	}
+	if got := clusterBlocks(moving, time.Now()); got[actionDelete].Why == "" {
+		t.Error("an upgrade that has not stalled blocks nothing")
+	}
+	h := newHarness(t, stuck, moving, worker("stuck", "stuck-w-1"), worker("moving", "moving-w-1"))
+	b := h.browser()
+	b.signIn("admin@pve")
+	expect(t, b.do("DELETE", "/api/clusters/default/moving/machines/moving-w-1", ""), http.StatusConflict)
+	expect(t, b.do("PUT", "/api/clusters/default/moving/machines/moving-w-1/replacement", ""), http.StatusConflict)
+	expect(t, b.do("PUT", "/api/clusters/default/stuck/machines/stuck-w-1/replacement", ""), http.StatusNoContent)
+	expect(t, b.do("DELETE", "/api/clusters/default/stuck/machines/stuck-w-1", ""), http.StatusNoContent)
+}
+
 // A management cluster upgrade or apply keeps a cluster from being created, and a template from
 // being built, with the run's name and page as the reason.
 func TestManagementRunNamesItselfAsTheReason(t *testing.T) {

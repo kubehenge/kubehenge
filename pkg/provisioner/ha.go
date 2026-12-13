@@ -242,7 +242,7 @@ func (r *HAReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Re
 	cluster := &clusterv1.Cluster{}
 	if err := r.Client.Get(ctx, req.NamespacedName, cluster); err != nil {
 		if apierrors.IsNotFound(err) {
-			return ctrl.Result{}, nil
+			return ctrl.Result{}, r.sweepGone(ctx, req.NamespacedName)
 		}
 		return ctrl.Result{}, fmt.Errorf("reading cluster %s: %w", req.NamespacedName, err)
 	}
@@ -287,6 +287,29 @@ func (r *HAReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Re
 		return ctrl.Result{RequeueAfter: waitInterval}, nil
 	}
 	return ctrl.Result{RequeueAfter: resync}, nil
+}
+
+// sweepGone takes the HA resources and rules of a cluster that no longer exists out of Proxmox VE,
+// as an interrupted removal can leave them. Only what carries the cluster's comment goes.
+func (r *HAReconciler) sweepGone(ctx context.Context, key types.NamespacedName) error {
+	names, err := NamesFor(r.WorkloadPool, key.Namespace, key.Name)
+	if r.HA == nil || err != nil {
+		return nil //nolint:nilerr // a name no cluster can have owns nothing
+	}
+	s, err := r.read(ctx)
+	if err != nil {
+		return err
+	}
+	comment := HAComment(names.Pool)
+	for sid, res := range s.resources {
+		if res.Comment == comment {
+			if err := r.removeResource(ctx, sid); err != nil {
+				return err
+			}
+			s.forget(sid)
+		}
+	}
+	return r.reconcileRules(ctx, names.Pool, s, nil, nil)
 }
 
 // read gathers what the reconcile decides on, with the controller's own token: its Sys.Audit on /

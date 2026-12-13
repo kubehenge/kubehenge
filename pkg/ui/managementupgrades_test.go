@@ -94,7 +94,7 @@ func withManagementCluster(t *testing.T, h *harness) *appliance.Appliance {
 		BootstrapDatastore: "local",
 	}
 	ticket := &pve.Ticket{Username: "admin@pve", Ticket: "PVE:admin@pve:1", CSRF: "csrf", Issued: time.Now()}
-	if err := a.Apply(s, statePassphrase, ticket, func(context.Context, []byte) error { return nil }); err != nil {
+	if err := a.Apply(s, statePassphrase, ticket, func(context.Context, []byte) error { return a.UpgradesSettled() }); err != nil {
 		t.Fatal(err)
 	}
 	if j := jobEnded(t, a); j.State != "succeeded" {
@@ -592,6 +592,25 @@ func TestSwitchOffLeavesNoLiveToken(t *testing.T) {
 	expect(t, rec, http.StatusBadGateway)
 	if !strings.Contains(rec.Body.String(), "is left") || a.UnattendedOn() != nil || len(h.accounts.revokedTokens) != 1 {
 		t.Fatalf("answer %s, kept %+v, revoked %v", rec.Body, a.UnattendedOn(), h.accounts.revokedTokens)
+	}
+}
+
+// A switch-off whose roles Proxmox VE refuses to delete names them in the answer.
+func TestSwitchOffNamesTheRolesLeft(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	applyAs(t, a, h.server)
+	h.accounts.mu.Lock()
+	h.accounts.refuseRoles = true
+	h.accounts.mu.Unlock()
+	b := h.browser()
+	b.signIn("admin@pve")
+	rec := b.do("DELETE", "/api/appliance/upgrades/management", "")
+	expect(t, rec, http.StatusBadGateway)
+	if body := rec.Body.String(); !strings.Contains(body, "KubehengeUpgraderTokens") || strings.Contains(body, "user "+upgraderUser+" is") {
+		t.Fatalf("answer %s", body)
 	}
 }
 
