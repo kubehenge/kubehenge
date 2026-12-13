@@ -653,7 +653,7 @@ func TestASnapshotIsOneObjectAndItsRecordNeverACopy(t *testing.T) {
 	if err != nil || read.SHA256 != taken.SHA256 {
 		t.Errorf("read %+v, %v", read, err)
 	}
-	if removed, err := PruneEtcdSnapshots(ctx, store, folder, 0); err != nil || removed != 1 {
+	if removed, err := PruneEtcdSnapshots(ctx, store, folder, 0, time.Now()); err != nil || removed != 1 {
 		t.Fatalf("pruned %d, %v", removed, err)
 	}
 	f.mu.Lock()

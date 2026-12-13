@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -60,6 +61,13 @@ const (
 	// so that switching backups off removes it, and nothing is looked for in clusters that never had
 	// it.
 	backupsInstalledAnnotation = "kubehenge.dev/backups-installed"
+
+	// backupKeysMadeAnnotation on a Cluster records that its backup keys were made, so that a
+	// Secret that went is held for and never made again.
+	backupKeysMadeAnnotation = "kubehenge.dev/backup-keys-made"
+
+	// BackupKeysGoneCondition on a Cluster is true while its backup keys Secret is gone.
+	BackupKeysGoneCondition = "BackupKeysGone"
 
 	// The Secrets in the velero namespace: Velero's own name for its repository password, the SSE-C
 	// key the S3 plugin reads, and the store's keys as an AWS credentials file.
@@ -453,8 +461,38 @@ func (r *Reconciler) holdBackups(ctx context.Context, cluster *clusterv1.Cluster
 
 // backupKeys reads the cluster's backup keys, making them first when create is set and there are
 // none.
+// A Secret that went after the keys were made holds the cluster instead, and none is returned.
 func (r *Reconciler) backupKeys(ctx context.Context, cluster *clusterv1.Cluster, create bool) (*corev1.Secret, error) {
-	return clusterKeys(ctx, r.Client, cluster, create)
+	keys, err := clusterKeys(ctx, r.Client, cluster, create)
+	var gone *KeysGoneError
+	switch {
+	case errors.As(err, &gone):
+		return nil, r.holdKeys(ctx, cluster, BackupKeysGoneCondition, gone)
+	case err != nil:
+		return nil, err
+	case keys != nil:
+		_, err = keepCondition(ctx, r.Client, r.Reader, cluster, BackupKeysGoneCondition, nil)
+	}
+	return keys, err
+}
+
+// KeysGoneError says that a Secret with keys made once is gone, and that a new one would replace
+// what it unlocks.
+type KeysGoneError struct{ Secret, What, Loss string }
+
+func (e *KeysGoneError) Error() string {
+	return fmt.Sprintf("Secret %s with %s is gone. Restore it. %s", e.Secret, e.What, e.Loss)
+}
+
+// holdKeys sets the condition for a Secret that is gone, with a Warning event when it is new. The
+// next reconcile that finds the Secret clears it.
+func (r *Reconciler) holdKeys(ctx context.Context, cluster *clusterv1.Cluster, condType string, gone *KeysGoneError) error {
+	cond := &metav1.Condition{Status: metav1.ConditionTrue, Reason: "SecretGone", Message: gone.Error()}
+	wrote, err := keepCondition(ctx, r.Client, r.Reader, cluster, condType, cond)
+	if wrote && r.Events != nil {
+		r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, condType, "KeepKeys", "%s", clip(gone.Error(), eventNoteMax))
+	}
+	return err
 }
 
 // clusterKeys reads the cluster's backup keys, making them first when create is set and there are
@@ -470,11 +508,16 @@ func clusterKeys(ctx context.Context, c client.Client, cluster *clusterv1.Cluste
 		if len(s.Data[BackupKeysKeyRepository]) == 0 || len(s.Data[BackupKeysKeySSEC]) != sseCKeyBytes || len(s.Data[BackupKeysKeyEtcd]) == 0 {
 			return nil, fmt.Errorf("the Secret %s holds no backup keys of the cluster", BackupKeysSecretName(cluster.Name))
 		}
-		return s, nil
+		return s, markKeysMade(ctx, c, cluster)
 	case !apierrors.IsNotFound(err):
 		return nil, fmt.Errorf("reading the cluster's backup keys: %w", err)
 	case !create:
 		return nil, nil //nolint:nilnil // none yet is no error
+	case cluster.Annotations[backupKeysMadeAnnotation] != "":
+		return nil, &KeysGoneError{
+			Secret: BackupKeysSecretName(cluster.Name), What: "the cluster's backup keys",
+			Loss: "Its backups cannot be read without it",
+		}
 	}
 	password := make([]byte, sseCKeyBytes)
 	key := make([]byte, sseCKeyBytes)
@@ -509,7 +552,28 @@ func clusterKeys(ctx context.Context, c client.Client, cluster *clusterv1.Cluste
 	if err := c.Create(ctx, s); err != nil {
 		return nil, fmt.Errorf("storing the cluster's backup keys: %w", err)
 	}
-	return s, nil
+	return s, markKeysMade(ctx, c, cluster)
+}
+
+// markKeysMade records on the Cluster, by a patch of its metadata alone, that its keys were made.
+func markKeysMade(ctx context.Context, c client.Client, cluster *clusterv1.Cluster) error {
+	if cluster.Annotations[backupKeysMadeAnnotation] != "" {
+		return nil
+	}
+	// The patch reads the stored Cluster back into its object, which the caller's must not become.
+	marked := cluster.DeepCopy()
+	if marked.Annotations == nil {
+		marked.Annotations = map[string]string{}
+	}
+	marked.Annotations[backupKeysMadeAnnotation] = strconv.FormatBool(true)
+	if err := c.Patch(ctx, marked, client.MergeFrom(cluster)); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("recording that the cluster's backup keys were made: %w", err)
+	}
+	if cluster.Annotations == nil {
+		cluster.Annotations = map[string]string{}
+	}
+	cluster.Annotations[backupKeysMadeAnnotation] = strconv.FormatBool(true)
+	return nil
 }
 
 // BackupCredentialNames are the credentials beside a cluster that may hold its store's keys, in the
@@ -575,8 +639,11 @@ const (
 // go beside its own, and what is left of those it no longer reads is taken away.
 func (r *Reconciler) backupsWait(ctx context.Context, cluster *clusterv1.Cluster, b *Backups, sources []backupSource) (string, error) {
 	keys, err := r.backupKeys(ctx, cluster, true)
-	if err != nil {
+	switch {
+	case err != nil:
 		return "", err
+	case keys == nil:
+		return "the cluster's backup keys", nil
 	}
 	creds, held, err := r.veleroCredential(ctx, cluster, b)
 	switch {

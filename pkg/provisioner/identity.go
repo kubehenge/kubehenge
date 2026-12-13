@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -55,7 +56,7 @@ func (w *VMWatch) keepIdentity(ctx context.Context, c *clusterv1.Cluster, vms []
 		if !ok || g.Pool != names.Pool {
 			continue
 		}
-		errs = append(errs, w.renameBack(ctx, c, vm, &g))
+		errs = append(errs, w.renameBack(ctx, c, &vm, &g))
 		own = append(own, vm)
 	}
 	return errors.Join(append(errs, w.followZones(ctx, c, own, look))...)
@@ -63,7 +64,7 @@ func (w *VMWatch) keepIdentity(ctx context.Context, c *clusterv1.Cluster, vms []
 
 // renameBack gives a VM the name capmox made it with. A VM under a lock is left to the next look,
 // as Proxmox VE refuses to configure it.
-func (w *VMWatch) renameBack(ctx context.Context, c *clusterv1.Cluster, vm clusterVM, g *pveGuest) error {
+func (w *VMWatch) renameBack(ctx context.Context, c *clusterv1.Cluster, vm *clusterVM, g *pveGuest) error {
 	if g.Name == "" || g.Name == vm.vmName || g.Lock != "" {
 		if g.Name == vm.vmName {
 			delete(w.reported, reportKey{vm.vmid, VMRenameFailed})
@@ -73,6 +74,16 @@ func (w *VMWatch) renameBack(ctx context.Context, c *clusterv1.Cluster, vm clust
 	ctx, cancel := context.WithTimeout(ctx, watchReadTimeout)
 	defer cancel()
 	path := fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(g.Node), vm.vmid)
+	// Proxmox VE hands a freed VM ID to the next VM, which may be another cluster's or no cluster's.
+	var config struct {
+		SMBIOS string `json:"smbios1"`
+	}
+	if err := w.Proxmox.Get(ctx, path, &config); err != nil {
+		return fmt.Errorf("reading the configuration of VM %d: %w", vm.vmid, err)
+	}
+	if !isProviderVM(config.SMBIOS, vm.providerID) {
+		return nil
+	}
 	if err := w.Proxmox.Put(ctx, path, map[string]any{"name": vm.vmName}, nil); err != nil {
 		w.warn(c, vm.vmid, VMRenameFailed, fmt.Sprintf(
 			"VM %d is named %q, not %q, and renaming it back failed: %v. The cloud controller manager deletes the node of a VM whose name does not start with the node's name.",
@@ -88,13 +99,28 @@ func (w *VMWatch) renameBack(ctx context.Context, c *clusterv1.Cluster, vm clust
 	return nil
 }
 
+// isProviderVM tells whether a VM's smbios1 setting carries the UUID of the machine's provider ID,
+// the identity capmox's destroy goes by.
+func isProviderVM(smbios, providerID string) bool {
+	uuid, ok := strings.CutPrefix(providerID, "proxmox://")
+	if !ok || uuid == "" {
+		return false
+	}
+	for field := range strings.SplitSeq(smbios, ",") {
+		if have, found := strings.CutPrefix(field, "uuid="); found {
+			return strings.EqualFold(have, uuid)
+		}
+	}
+	return false
+}
+
 // followZones points the zone label of the nodes whose VM runs on another Proxmox VE node than the
 // one the label was last found to name. The workload cluster is asked only for those, so that a
 // cluster whose VMs stay put costs it nothing.
 func (w *VMWatch) followZones(ctx context.Context, c *clusterv1.Cluster, vms []clusterVM, look *vmLook) error {
 	var due []clusterVM
 	for _, vm := range vms {
-		if w.zoned[vm.vmid] != look.guests[vm.vmid].Node || w.restartDue[vm.vmid] {
+		if w.zoned[vm.vmid] != look.guests[vm.vmid].Node {
 			due = append(due, vm)
 		}
 	}
@@ -111,7 +137,7 @@ func (w *VMWatch) followZones(ctx context.Context, c *clusterv1.Cluster, vms []c
 		return nil
 	}
 	for _, vm := range due {
-		if err := w.followZone(ctx, c, workload, vm, look.guests[vm.vmid].Node); err != nil {
+		if err := w.followZone(ctx, c, workload, &vm, look.guests[vm.vmid].Node); err != nil {
 			w.Workloads.forget(c)
 			return err
 		}
@@ -122,7 +148,7 @@ func (w *VMWatch) followZones(ctx context.Context, c *clusterv1.Cluster, vms []c
 // followZone sets the zone label of vm's node to pveNode and restarts the CSI node plugin on it.
 // A node without the label has not been initialised by the cloud controller manager, which sets it
 // then.
-func (w *VMWatch) followZone(ctx context.Context, c *clusterv1.Cluster, workload client.Client, vm clusterVM, pveNode string) error {
+func (w *VMWatch) followZone(ctx context.Context, c *clusterv1.Cluster, workload client.Client, vm *clusterVM, pveNode string) error {
 	node := &corev1.Node{}
 	if err := workload.Get(ctx, client.ObjectKey{Name: vm.node}, node); err != nil {
 		if apierrors.IsNotFound(err) {
@@ -135,22 +161,22 @@ func (w *VMWatch) followZone(ctx context.Context, c *clusterv1.Cluster, workload
 			w.warn(c, vm.vmid, NodeZoneNotUpdated, fmt.Sprintf("Node %s runs on Proxmox VE node %s but is labelled zone %s, and relabelling it failed: %v", vm.node, pveNode, have, err))
 			return err
 		}
-		if w.restartDue == nil {
-			w.restartDue = map[int64]bool{}
-		}
-		w.restartDue[vm.vmid] = true
 		delete(w.reported, reportKey{vm.vmid, NodeZoneNotUpdated})
 		if w.Events != nil {
 			w.Events.Eventf(c, nil, corev1.EventTypeNormal, NodeZoneUpdated, "WatchVMs",
 				"Node %s moved from Proxmox VE node %s to %s. Its zone label follows, and the CSI plugin on it restarts to report the new zone.", vm.node, have, pveNode)
 		}
 	}
-	if w.restartDue[vm.vmid] {
+	if _, due := node.Annotations[CSIRestartDueAnnotation]; due {
 		if err := restartCSINode(ctx, workload, vm.node); err != nil {
 			w.warn(c, vm.vmid, NodeZoneNotUpdated, fmt.Sprintf("Node %s is labelled zone %s, but restarting its CSI node plugin failed: %v", vm.node, pveNode, err))
 			return err
 		}
-		delete(w.restartDue, vm.vmid)
+		before := node.DeepCopy()
+		delete(node.Annotations, CSIRestartDueAnnotation)
+		if err := workload.Patch(ctx, node, client.MergeFrom(before)); err != nil {
+			return fmt.Errorf("clearing the CSI restart from node %s: %w", node.Name, err)
+		}
 		delete(w.reported, reportKey{vm.vmid, NodeZoneNotUpdated})
 	}
 	if w.zoned == nil {
@@ -160,10 +186,19 @@ func (w *VMWatch) followZone(ctx context.Context, c *clusterv1.Cluster, workload
 	return nil
 }
 
-// setZone labels the node with its Proxmox VE node, as the cloud controller manager did at the start.
+// CSIRestartDueAnnotation on a workload cluster's Node holds the zone its label was set to, until
+// the CSI node plugin on it has restarted.
+const CSIRestartDueAnnotation = "kubehenge.dev/csi-restart-due"
+
+// setZone labels the node with its Proxmox VE node, as the cloud controller manager did at the
+// start, and marks the CSI node plugin on it due a restart.
 func setZone(ctx context.Context, workload client.Client, node *corev1.Node, pveNode string) error {
 	before := node.DeepCopy()
 	node.Labels[corev1.LabelTopologyZone] = pveNode
+	if node.Annotations == nil {
+		node.Annotations = map[string]string{}
+	}
+	node.Annotations[CSIRestartDueAnnotation] = pveNode
 	if _, ok := node.Labels[corev1.LabelFailureDomainBetaZone]; ok {
 		node.Labels[corev1.LabelFailureDomainBetaZone] = pveNode
 	}
@@ -217,11 +252,6 @@ func (w *VMWatch) forgetGone(look *vmLook) {
 	for vmid := range w.zoned {
 		if _, ok := look.guests[vmid]; !ok {
 			delete(w.zoned, vmid)
-		}
-	}
-	for vmid := range w.restartDue {
-		if _, ok := look.guests[vmid]; !ok {
-			delete(w.restartDue, vmid)
 		}
 	}
 	for key := range w.reported {
