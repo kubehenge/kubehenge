@@ -24,6 +24,8 @@ type fleetHealthView struct {
 	Attention []attentionView `json:"attention"`
 	// More counts the items needing attention past those carried.
 	More int `json:"more,omitempty"`
+	// Problems counts all the warnings and errors, which the tab's badge shows. Progress is no problem.
+	Problems int `json:"problems,omitempty"`
 }
 
 // fleetHealth answers with the verdict and the worst items needing attention of every cluster the
@@ -80,6 +82,12 @@ func summed(c *clusterv1.Cluster, v *healthView) *fleetHealthView {
 		more = len(items) - fleetHealthItems
 		items = items[:fleetHealthItems]
 	}
+	problems := 0
+	for i := range v.Attention {
+		if v.Attention[i].Severity != severityProgress {
+			problems++
+		}
+	}
 	return &fleetHealthView{
 		Namespace: c.Namespace,
 		Name:      c.Name,
@@ -88,6 +96,7 @@ func summed(c *clusterv1.Cluster, v *healthView) *fleetHealthView {
 		Workload:  v.Workload,
 		Attention: slices.Clone(items),
 		More:      more,
+		Problems:  problems,
 	}
 }
 

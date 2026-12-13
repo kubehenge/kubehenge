@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -68,6 +70,8 @@ type workloadRead struct {
 	monitored bool
 	alerts    []alertmanagerAlert
 	alertsErr error
+	// memoryUsed is each node's memory in use by metrics-server, by node name. None where it is missing.
+	memoryUsed map[string]int64
 }
 
 // unreachable tells whether the cluster was to be read and did not answer.
@@ -139,6 +143,17 @@ func (s *Server) readWorkload(ctx context.Context, kube client.Client, c *cluste
 		}
 		return err //nolint:wrapcheck // as above
 	})
+	var metricsErr error
+	read(&metricsErr, func(ctx context.Context) error {
+		if w.NodeMetrics == nil {
+			return nil
+		}
+		body, err := w.NodeMetrics(ctx)
+		if err == nil {
+			wl.memoryUsed = nodeMemoryUsed(body)
+		}
+		return err //nolint:wrapcheck // the figure is an extra: without it the VM's shows
+	})
 	read(&wl.claimsErr, func(ctx context.Context) error {
 		l, err := core.PersistentVolumeClaims(metav1.NamespaceAll).List(ctx, list)
 		if err == nil {
@@ -159,6 +174,26 @@ func (s *Server) readWorkload(ctx context.Context, kube client.Client, c *cluste
 	wg.Wait()
 	s.readTalosClocks(ctx, kube, c, &wl)
 	return wl
+}
+
+// nodeMemoryUsed reads metrics.k8s.io's node list, by node name. What does not parse is left out.
+func nodeMemoryUsed(body []byte) map[string]int64 {
+	var list struct {
+		Items []struct {
+			Metadata struct{ Name string }   `json:"metadata"`
+			Usage    struct{ Memory string } `json:"usage"`
+		} `json:"items"`
+	}
+	used := map[string]int64{}
+	if json.Unmarshal(body, &list) != nil {
+		return used
+	}
+	for _, item := range list.Items {
+		if q, err := resource.ParseQuantity(item.Usage.Memory); err == nil {
+			used[item.Metadata.Name] = q.Value()
+		}
+	}
+	return used
 }
 
 // readExtras starts the reads that depend on what the cluster has switched on: backups, alerts and
