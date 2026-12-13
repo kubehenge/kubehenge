@@ -55,6 +55,16 @@ func TestSetupCheckPassesAHealthyHost(t *testing.T) {
 	}
 }
 
+func TestSetupCheckWarnsOfAnInternalMirrorTheProxyIsAsked(t *testing.T) {
+	t.Parallel()
+	_, b := preflightHarness(t)
+	settings := strings.Replace(preflightSettings, `"nodes":`, `"proxy":{"url":"http://proxy.example.org:3128"},"releaseMirror":{"url":"https://10.7.7.7/releases"},"nodes":`, 1)
+	f := checkSettings(t, b, settings)
+	if !slices.ContainsFunc(f.Warnings, func(w string) bool { return strings.Contains(w, "10.7.7.7") }) {
+		t.Errorf("warnings = %v", f.Warnings)
+	}
+}
+
 func TestSetupCheckNeedsTheSetupPrivileges(t *testing.T) {
 	t.Parallel()
 	h, _ := preflightHarness(t)

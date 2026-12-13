@@ -90,3 +90,29 @@ func TestDatacenterProxyReachesTheAppliancesApt(t *testing.T) {
 		t.Error("the file does not go where apt reads it")
 	}
 }
+
+// A proxy only the installer's shell names is not seen from the container, so apt gets it too, and
+// a failed install names it.
+func TestEnvironmentProxyReachesTheAppliancesApt(t *testing.T) {
+	t.Setenv("HTTP_PROXY", "")
+	t.Setenv("http_proxy", "")
+	t.Setenv("HTTPS_PROXY", "")
+	t.Setenv("https_proxy", "http://env-proxy.example.org:3128")
+	if got := aptProxy(""); got != "http://env-proxy.example.org:3128" {
+		t.Errorf("apt's proxy from the environment = %q", got)
+	}
+	if got := aptProxy("http://dc.example.org:3128"); got != "http://dc.example.org:3128" {
+		t.Errorf("the datacenter's proxy is not kept first: %q", got)
+	}
+	h := newHarness(t, opts{})
+	r := h.runner(h.session(Config{CTID: "900"}), nil)
+	r.Proxy = aptProxy("")
+	h.exec.fail("pct exec 900 -- dpkg-query", 1)
+	h.exec.fail("pct exec 900 -- sh -c apt-get", 100)
+	if err := r.stepUpdates(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.warnings) != 1 || !strings.Contains(r.warnings[0], "through the proxy http://env-proxy.example.org:3128") {
+		t.Errorf("the warning does not name the proxy: %q", r.warnings)
+	}
+}

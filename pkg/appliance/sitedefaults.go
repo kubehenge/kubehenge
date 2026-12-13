@@ -49,8 +49,8 @@ func (s *Settings) EffectiveReleaseMirror() provisioner.ReleaseMirror {
 	return s.ReleaseMirror.Mirror().WithSiteCA(s.siteTrust())
 }
 
-// siteCA is the saved site CA, empty when none is saved.
-func (a *Appliance) siteCA() string {
+// SiteCA is the saved site CA, empty when none is saved.
+func (a *Appliance) SiteCA() string {
 	if saved := a.SavedSettings(); saved != nil {
 		return saved.siteTrust()
 	}
