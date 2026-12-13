@@ -131,10 +131,7 @@ function ReportDialog({ failure, onClose }: { failure: Failure; onClose: () => v
         </>
       )}
       {outcome?.url !== undefined && (
-        <p>
-          Download the bundle and attach it to the form. Secrets are left out and logs redacted, but a log can hold one:
-          read the bundle first. Kubehenge sends nothing.
-        </p>
+        <p>Download the bundle and attach it to the form. Read it first, since a log can hold a secret.</p>
       )}
       {saved && <p className="muted">Bundle saved.</p>}
       <ErrorBox message={problem} />
