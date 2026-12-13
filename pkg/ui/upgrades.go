@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
@@ -35,7 +37,9 @@ type Upgrades struct {
 	// checked is when the release index was last asked for, whether it answered or not.
 	checked time.Time
 	lastRun time.Time
-	changed chan struct{}
+	// warnedSettings is set once an unreadable settings file has been reported.
+	warnedSettings atomic.Bool
+	changed        chan struct{}
 
 	// lastManagement is when an automatic apply of the management cluster last started.
 	lastManagement time.Time
@@ -63,8 +67,6 @@ const (
 	// shownIndexAge is how old an index may be to show what is available. One to act on is always
 	// fetched afresh.
 	shownIndexAge = time.Minute
-	// privateFile is the mode of the files only the interface's own user reads.
-	privateFile os.FileMode = 0o600
 	// oncePerDay is the least time between two automatic runs of a kind: a day, less what the hour
 	// they start in allows.
 	oncePerDay = 20 * time.Hour
@@ -80,7 +82,9 @@ const (
 func (u *Upgrades) settings() UpgradeSettings {
 	s := UpgradeSettings{Policy: release.PolicyOff, Hour: defaultUpgradeHour, TimeZone: "UTC"}
 	if raw, err := os.ReadFile(u.SettingsPath); err == nil {
-		_ = json.Unmarshal(raw, &s)
+		if err := json.Unmarshal(raw, &s); err != nil && u.warnedSettings.CompareAndSwap(false, true) {
+			slog.Warn("the upgrade settings do not read, so automatic upgrades stay off", "path", u.SettingsPath, "error", err)
+		}
 	}
 	return s
 }
@@ -150,7 +154,7 @@ func (s *Server) upgradesStatus(w http.ResponseWriter, r *http.Request, u user) 
 	}
 	v := upgradesView{
 		Version: up.Current, Available: []string{}, Steps: appliance.UpdateSteps, Settings: up.settings(), Status: aboutRelease(up.Spool.Status(), up.Current),
-		Management: s.managementAutomatic(),
+		Management: s.managementAutomatic(r.Context()),
 	}
 	ix, errText := up.index(r.Context(), shownIndexAge)
 	v.Error = errText
@@ -354,7 +358,7 @@ func (s *Server) upgradeSettings(w http.ResponseWriter, r *http.Request, u user)
 	}
 	raw, err := json.Marshal(req)
 	if err == nil {
-		err = os.WriteFile(up.SettingsPath, raw, privateFile)
+		err = appliance.WriteFileAtomic(up.SettingsPath, raw)
 	}
 	if err != nil {
 		s.Log.ErrorContext(r.Context(), "upgrade settings", "error", err)
@@ -498,7 +502,7 @@ func (u *Upgrades) due(applying bool) (appliance.UpdateRequest, bool) { //nolint
 	}
 	u.lastRun = now
 	if raw, err := now.MarshalText(); err == nil {
-		_ = os.WriteFile(u.SettingsPath+".last", raw, privateFile)
+		_ = appliance.WriteFileAtomic(u.SettingsPath+".last", raw)
 	}
 	return appliance.UpdateRequest{Policy: st.Policy}, true
 }
@@ -529,6 +533,6 @@ func (u *Upgrades) managementStarted() {
 	defer u.mu.Unlock()
 	u.lastManagement = u.Now()
 	if raw, err := u.lastManagement.MarshalText(); err == nil {
-		_ = os.WriteFile(u.managementPath(), raw, privateFile)
+		_ = appliance.WriteFileAtomic(u.managementPath(), raw)
 	}
 }
