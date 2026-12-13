@@ -394,8 +394,11 @@ vms_after=$(cluster_vms | sort)
 
 step "the server holding the virtual IP dies; the API stays reachable and takes writes"
 # The class's 300 s before a not-ready node counts as dead only adds waiting here; the integration
-# tier pins the classes' own checks.
-kubectl -n "${ns}" patch cluster/ha --type=json -p '[{"op": "add", "path": "/spec/topology/controlPlane/healthCheck", "value": {
+# tier pins the classes' own checks. A stopped VM is held from replacement for hostOutageGraceMinutes,
+# 30 by default, so the step sets it to its least, 5. The whole variables list is replaced.
+grace_vars=$(kubectl -n "${ns}" get cluster/ha -o json |
+    jq -c '[.spec.topology.variables // [] | .[] | select(.name != "hostOutageGraceMinutes")] + [{name: "hostOutageGraceMinutes", value: 5}]')
+kubectl -n "${ns}" patch cluster/ha --type=json -p '[{"op": "add", "path": "/spec/topology/variables", "value": '"${grace_vars}"'}, {"op": "add", "path": "/spec/topology/controlPlane/healthCheck", "value": {
   "checks": {"nodeStartupTimeoutSeconds": 1200, "unhealthyNodeConditions": [
     {"type": "Ready", "status": "Unknown", "timeoutSeconds": 60}, {"type": "Ready", "status": "False", "timeoutSeconds": 60}]}}}]'
 until_true 120 "the control plane's health check at 60 s" sh -c "kubectl -n ${ns} get machinehealthchecks -o json |
