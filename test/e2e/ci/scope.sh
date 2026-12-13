@@ -6,7 +6,8 @@
 #   git -c core.quotepath=off diff --name-only --no-renames <base> HEAD | test/e2e/ci/scope.sh [--base <base>]
 #   test/e2e/ci/scope.sh --all
 #
-# A path no rule below names needs them all, as --all does. Only a pull request that is ready runs
+# A path no rule below names needs a small set, one lane per distribution and the appliance's, which
+# the nightly run and --all widen to every lane. Only a pull request that is ready runs
 # end-to-end tests, so a rule that leaves a test out lets a change reach main
 # without it until the nightly run, which runs them all: leave a test out only for a path it cannot
 # reach. The nightly run's own tests are long, so a pull request runs one only for its own script
@@ -60,6 +61,8 @@ k3s_users='cluster-mesh node-image-refresh autoscaler'
 interface_users='appliance k3s-machines'
 # The tests that install the chart and look for its ClusterClasses (lib.sh, appliance.sh).
 chart_users='management-cluster appliance'
+# What a path no rule names runs: the lifecycle lane of each distribution and the appliance.
+representative='appliance kubeadm rke2-machines k3s-machines talos'
 # Tests the nightly run adds to --all. tls-inspection is the appliance's test behind TLS inspection,
 # for the code that handles a proxy or a Site CA: one lane more than --all's, which waits for a runner
 # behind the others. The nightly run adds its workload half (nightly.sh).
@@ -167,6 +170,8 @@ need=
         test/e2e/node-image-refresh.sh) need="${need} node-image-refresh" ;;
         test/e2e/autoscaler.sh) need="${need} autoscaler" ;;
         test/e2e/management-cluster.sh | test/e2e/lib.sh) need="${need} management-cluster management-cluster-upgrade" ;;
+        # What every lane runs.
+        .github/workflows/e2e.yml | .github/workflows/e2e-lane.yml | .github/workflows/e2e-try.yml | test/e2e/ci/run.sh) need="${need} ${all}" ;;
         management-cluster/* | pkg/provisioner/operator.go | pkg/cli/wait.go | scripts/provider-image.sh | scripts/*-patches/*)
             need="${need} ${all} management-cluster-upgrade"
             ;;
@@ -180,7 +185,7 @@ need=
         # A release is a tag on a commit whose nightly run passed (release-build.yml), so a version bump runs no lane.
         charts/kubehenge/Chart.yaml) ;;
         charts/kubehenge/files/kube-vip-credentials.sh) need="${need} ${all} control-plane-ha" ;;
-        *) need="${need} ${all}" ;;
+        *) need="${need} ${representative}" ;;
     esac
 done
 

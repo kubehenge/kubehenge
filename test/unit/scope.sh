@@ -1,7 +1,7 @@
 #!/bin/sh
 # Unit test of test/e2e/ci/scope.sh, which picks the end-to-end tests of a pull request
 # from the paths it changes: each of the nightly run's four extra tests comes with its own script and the code only it
-# exercises, and a path no rule names brings every other test.
+# exercises, and a path no rule names brings a small set: the appliance and one lifecycle lane of each distribution.
 #
 # The lanes scope.sh prints are matched in the shell, as each process started costs most of this
 # test's time on Windows. Its output is a JSON list of strings, `["a", "b,c"]`, and one jq call
@@ -141,6 +141,10 @@ read -r all < "${work}/all"
 list=${all}
 compact
 want_all=${list}
+# expect_small <paths>: the small set of lanes a path no rule names runs.
+expect_small() {
+    expect_lanes "$1" "[${appliance_lane},\"rke2-machines\",\"kubeadm\",\"k3s-machines\",\"talos\"]"
+}
 # expect_all <paths>: every lane of a pull request.
 expect_all() {
     expect_lanes "$1" "${want_all}"
@@ -256,23 +260,25 @@ expect_each charts/kubehenge/templates/talos.yaml no kubeadm rke2-etcd k3s-etcd 
 expect_each charts/kubehenge/templates/k3s.yaml yes appliance management-cluster k3s-etcd k3s-machines k3s-addons-a k3s-addons-b cluster-mesh autoscaler node-image-refresh
 expect_each charts/kubehenge/templates/k3s.yaml no kubeadm rke2-etcd talos rancher two-nodes control-plane-ha management-cluster-upgrade
 
-# A path no rule names, and the code every lane runs, bring every lane.
-expect_all pkg/provisioner/cluster.go
-expect_all pkg/templates/talos.go
-expect_all pkg/cli/controller.go
-expect_all pkg/cli/root.go
-expect_all pkg/cli/csiproxy.go
-expect_all pkg/csiproxy/proxy.go
-expect_all charts/kubehenge/templates/_helpers.tpl
-expect_all charts/kubehenge/templates/controller.yaml
-expect_all charts/kubehenge/templates/autoscaler.yaml
+# A path no rule names brings the small set of one lane per distribution and the appliance's, except the files that change every lane.
+expect_small pkg/provisioner/cluster.go
+expect_small pkg/templates/talos.go
+expect_small pkg/cli/controller.go
+expect_small pkg/cli/root.go
+expect_small pkg/cli/csiproxy.go
+expect_small pkg/csiproxy/proxy.go
+expect_small charts/kubehenge/templates/_helpers.tpl
+expect_small charts/kubehenge/templates/controller.yaml
+expect_small charts/kubehenge/templates/autoscaler.yaml
 expect_lanes charts/kubehenge/Chart.yaml '[]'
 expect_lanes "charts/kubehenge/Chart.yaml${nl}docs/changelog.md" '[]'
-expect_all go.mod
-expect_all Makefile
+expect_small go.mod
+expect_small Makefile
 expect_all .github/workflows/e2e.yml
+expect_all .github/workflows/e2e-lane.yml
 expect_all test/e2e/ci/run.sh
-expect_all brand-new/file.txt
+expect_small pkg/pve/storage.go
+expect_small brand-new/file.txt
 # A mix gives the union of its paths' lanes.
 expect_lanes "web/src/app.tsx${nl}pkg/cli/cluster.go" "[${appliance_lane},\"k3s-machines\"]"
 expect_lanes "web/src/app.tsx${nl}docs/testing.md" "[${appliance_lane}]"
@@ -282,14 +288,14 @@ expect_lanes "test/e2e/rancher.sh${nl}pkg/ui/clusters.go" "[${appliance_lane},\"
 expect_each "charts/kubehenge/templates/kubeadm.yaml${nl}charts/kubehenge/templates/rke2.yaml" yes kubeadm rke2-etcd appliance
 expect_each "charts/kubehenge/templates/kubeadm.yaml${nl}charts/kubehenge/templates/rke2.yaml" no talos k3s-etcd
 # One path no rule names brings every lane, whatever else changes.
-expect_all "web/src/app.tsx${nl}pkg/provisioner/cluster.go${nl}docs/testing.md"
-expect_all "docs/testing.md${nl}brand-new/file.txt"
+expect_small "web/src/app.tsx${nl}pkg/provisioner/cluster.go${nl}docs/testing.md"
+expect_small "docs/testing.md${nl}brand-new/file.txt"
 # Paths with spaces are one path each, and a quoted path, which git prints for odd bytes, is unknown.
 expect_lanes 'docs/my file.md' '[]'
 expect_lanes 'web/src/my page.tsx' "[${appliance_lane}]"
 expect_lanes 'pkg/ui/my file.go' "[${appliance_lane},\"k3s-machines\"]"
-expect_all 'weird dir/file.txt'
-expect_all '"docs/caf\303\251.md"'
+expect_small 'weird dir/file.txt'
+expect_small '"docs/caf\303\251.md"'
 # No change, or only blank lines, runs nothing.
 expect_lanes '' '[]'
 expect_lanes "${nl}${nl}" '[]'

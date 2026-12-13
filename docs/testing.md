@@ -339,7 +339,7 @@ CI runs the end-to-end tier with Proxmox VE in a container (`.github/workflows/e
 ### What a pull request runs
 
 - A ready pull request runs the tests its changes need (`test/e2e/ci/scope.sh`) on its merge ref. The branch must be up to date with main, so that tree is the one that lands.
-- The script picks none for documentation alone and all of them for a change it cannot place.
+- The script picks none for documentation alone and five lanes for a change it cannot place: the appliance and one lifecycle lane of each distribution (`kubeadm`, `rke2-machines`, `k3s-machines`, `talos`). The nightly run and a dispatch that asks for every lane still run all of them.
 - A path with a rule picks only the tests that run its code. Several paths pick the union.
 - A release pull request changes `Chart.yaml`, which picks every test.
 - The web interface and the appliance's commands pick the appliance test. The interface's Go code adds the k3s machines part.
@@ -392,7 +392,7 @@ Proxmox VE's own downloads do not pass through the proxy, and the Site CA does n
 
 A machine whose KVM lacks pause-loop exiting hands its test to a fresh one, up to three times. There, guests that outnumber its CPUs starve each other whatever their sizes. The checks that nothing restarts would only measure the machine. A test still on such a machine at the fourth try runs there with restarts reported, not failed (`KUBEHENGE_E2E_RESTARTS=report`).
 
-A try whose runner GitHub stops or loses never runs its last step. The next try then runs the test again on a fresh machine. The lane's log names each lost runner. A test that fails ends its lane at once (`test/e2e/ci/lane.sh`), unless the guard's record shows its runner starved of memory: a minute under the memory floor, or memory pressure past its line. The next try then runs it again, up to the fourth, which runs wherever it lands. The failed try stays a failed job with its own log.
+A try whose runner GitHub stops or loses never runs its last step. The next try then runs the test again on a fresh machine. A test that fails ends its lane at once, unless the guard's record shows its runner starved of memory: a minute under the memory floor, or memory pressure past its line. The next try then runs it again, up to the fourth, which runs wherever it lands. The failed try stays a failed job with its own log.
 
 ### The Actions cache
 

@@ -176,7 +176,7 @@ jobs:
           # A run has more jobs than one page holds.
           lanes() {
             gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/$1/jobs?per_page=100" \
-              --jq '.jobs[].name | select(test("^e2e \\(.*\\) / result$"))' | sort | paste -sd, -
+              --jq '.jobs[].name | select(test("^e2e \\(.*\\) / try 1 / "))' | sort | paste -sd, -
           }
           runs=$(api 'actions/workflows/e2e.yml/runs?branch=main&status=completed&per_page=50' \
             '.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch")
