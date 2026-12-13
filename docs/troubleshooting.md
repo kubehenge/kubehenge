@@ -216,6 +216,9 @@ The task log shows what each Kubehenge account did. In an appliance's management
 | "container … runs on node …" | The cluster's appliance is on another node. | Run the same command on that node. |
 | "this cluster has several Kubehenge appliances" | `--upgrade`, `--certificate` and a plain `install.sh` cannot tell which one you mean. | Name one of those listed with `--ctid`. |
 | "this cluster has no Kubehenge appliance" | `--upgrade` and `--certificate` have nothing to change. | Run `install.sh` without them to install one. |
+| "container … holds no Kubehenge software, so an install of it was cut off" | An earlier `install.sh` was killed, or the node rebooted, after it made the container. | If the container holds nothing you need, run the `pct unlock` and `pct destroy … --purge` the message names, then run `install.sh` again. |
+| "--pve-entry is ignored" | The cluster already has its appliance, so this run was an upgrade, which does not add the Proxmox VE entry. | Add the entry with its own installer ([install.md](install.md#the-proxmox-ve-interface-entry)). |
+| "an upgrade by install.sh was cut off in the middle" | `install.sh --upgrade` was killed, or the node rebooted, while it swapped the software. The interface asks for no upgrade until it is undone. | Run `install.sh --upgrade` again, which undoes it first. |
 | "this node has no quorum" | Proxmox VE refuses container changes without it. | Start the other nodes of the cluster. |
 | "… is no bridge, Open vSwitch bridge or SDN VNet of this node" | The name given is none of those. | Name one of those the message lists with `--bridge`. |
 | "container … got no IPv4 address" | With `--ip dhcp`, no DHCP server on the bridge answered within two minutes. | Check `--vlan` and `--bridge`, or give a static `--ip` with `--gateway`. |
@@ -1161,7 +1164,7 @@ kubectl -n <namespace> get events --field-selector reason=LeftBehind
 | The last upgrade failed | The reason is on the Administration page, and in `journalctl -u kubehenge-update` inside the appliance. The release installed before runs again in every case but one, below. |
 | `"release … did not start: …; rolled back to …"` | The new release was installed, but its interface did not answer within 2 minutes, or stopped and was restarted soon after. The updater, or `install.sh --upgrade`, put the old release back. `journalctl -u kubehenge` shows why the new one did not start. Report it with that log ([below](#reporting-a-problem)). |
 | `"…. Rolling back to … failed too"`, or the interface does not come back after an upgrade | Neither release serves. See `journalctl -u kubehenge`, and upgrade or reinstall the release from the shell with `install.sh --upgrade` ([upgrading.md](upgrading.md#from-the-proxmox-ve-shell)). |
-| "Appliance disk N % full" or "the upgrade needs M MiB" | The container's disk is too small. Grow it on the Proxmox VE node with `pct resize <id> rootfs +4G`, while it runs. |
+| "Appliance disk N % full", "the upgrade needs M MiB" or "OpenTofu needs M MiB" | The container's disk is too small. Grow it on the Proxmox VE node with `pct resize <id> rootfs +4G`, while it runs. |
 | "Distribution: not installed on the management cluster" or "Cluster class … has no setting …" when creating a cluster | The upgraded appliance offers a distribution or setting whose ClusterClass the management cluster does not have yet. Apply the management cluster again (**Upgrade…** at the top of the Administration page) to install the new release's ClusterClasses ([upgrading.md](upgrading.md#in-the-appliance)). |
 
 ### Management cluster etcd backups
@@ -1234,9 +1237,9 @@ The appliance, the management cluster and every cluster check the Proxmox VE API
 
 - Check the container runs (`pct status <ctid>`) and the service is active (`pct exec <ctid> -- systemctl status kubehenge`).
 - The interface's certificate and its sign-in redirects name the address (or `--name`) it was given. After a DHCP change, give it back that address or make a certificate for the new one ([upgrading.md](upgrading.md#the-interfaces-certificate)).
-- **"The appliance stopped during the upgrade"** means a reboot or a migration cut the upgrade off. The old release is back.
+- **"The appliance stopped during the upgrade"** means a reboot, a migration or a kill of the updater cut the upgrade off. The old release is back.
   - Ask for the upgrade again, or run `install.sh --upgrade` again.
-- **The browser says the certificate expired.** Renew it with `install.sh --certificate` ([upgrading.md](upgrading.md#the-interfaces-certificate)). The interface warns administrators 30 days ahead.
+- **An `install.sh --upgrade` was cut off**, such as by a dropped SSH session. Only running `install.sh --upgrade` again undoes it, and the appliance refuses its own upgrades until then.- **The browser says the certificate expired.** Renew it with `install.sh --certificate` ([upgrading.md](upgrading.md#the-interfaces-certificate)). The interface warns administrators 30 days ahead.
 - The interface keeps working while the management cluster is unwell. Pages that need it say the management cluster did not answer.
   - Use **Admin credentials**, or apply the management cluster again from the Administration page.
 

@@ -69,7 +69,7 @@ func (a *Appliance) ensureSpecIdentity() (*age.X25519Identity, error) {
 	if err = os.MkdirAll(a.etcdBackupDir(), privateDir); err != nil {
 		return nil, fmt.Errorf("preparing the backups' folder: %w", err)
 	}
-	if err = writeFileAtomic(a.specKeyFile(), []byte(id.String())); err != nil {
+	if err = WriteFileAtomic(a.specKeyFile(), []byte(id.String())); err != nil {
 		return nil, err
 	}
 	return id, nil
