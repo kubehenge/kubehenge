@@ -28,24 +28,27 @@ const (
 // talosProfile is the imager profile of a release's nocloud image: the pinned installer base and
 // the QEMU guest agent, read from the OCI layouts el/talos.sh unpacks from the medium, written to a
 // raw disk with no bootloader chosen, so that the imager picks the dual boot of the Image Factory's
-// own images. It holds no kernel, which the imager's image has.
-func talosProfile(release string) string {
+// own images. It holds no kernel, which the imager's image has. The imager still parses each
+// imageRef, so it stays beside the ociPath that takes its place for the pull.
+func talosProfile(release string, pin TalosPin) string {
 	return fmt.Sprintf(`arch: amd64
 platform: nocloud
 secureboot: false
 version: %s
 input:
   baseInstaller:
+    imageRef: %s
     ociPath: %s
   systemExtensions:
-    - ociPath: %s
+    - imageRef: %s
+      ociPath: %s
 output:
   kind: image
   outFormat: raw
   imageOptions:
     diskSize: %d
     diskFormat: raw
-`, release, talosInstallerBasePath, talosGuestAgentPath, talosRawDiskSize)
+`, release, pin.InstallerBaseRef(), talosInstallerBasePath, pin.GuestAgentRef(), talosGuestAgentPath, talosRawDiskSize)
 }
 
 // talosImages are the images of the Talos bake's medium, in the order el/talos.sh reads them
@@ -80,7 +83,7 @@ func (f *elFamily) talosRecipe(r *Release, b *Bake) (Recipe, error) {
 		return Recipe{}, err
 	}
 	files[imageModeFilesDir+"/talos-imager"] = talosImagerName + "\n"
-	files[imageModeFilesDir+"/talos-profile.yaml"] = talosProfile(b.TalosVersion)
+	files[imageModeFilesDir+"/talos-profile.yaml"] = talosProfile(b.TalosVersion, b.Talos)
 	if minor < talosUnprivilegedMinor {
 		files[imageModeFilesDir+"/talos-privileged"] = ""
 	}

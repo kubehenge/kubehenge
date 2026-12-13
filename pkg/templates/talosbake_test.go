@@ -23,9 +23,11 @@ secureboot: false
 version: v1.14.5
 input:
   baseInstaller:
+    imageRef: ghcr.io/siderolabs/installer-base@sha256:` + strings.Repeat("b", 64) + `
     ociPath: /oci/installer-base
   systemExtensions:
-    - ociPath: /oci/guest-agent
+    - imageRef: ghcr.io/siderolabs/qemu-guest-agent:10.1.2@sha256:` + strings.Repeat("d", 64) + `
+      ociPath: /oci/guest-agent
 output:
   kind: image
   outFormat: raw
@@ -33,7 +35,7 @@ output:
     diskSize: 1306525696
     diskFormat: raw
 `
-	if got := talosProfile("v1.14.5"); got != want {
+	if got := talosProfile("v1.14.5", testTalosPin); got != want {
 		t.Errorf("talosProfile =\n%s\nwant\n%s", got, want)
 	}
 }
@@ -53,7 +55,8 @@ type schematicFile struct {
 }
 
 type profileExtension struct {
-	OCIPath string `json:"ociPath"`
+	ImageRef string `json:"imageRef"`
+	OCIPath  string `json:"ociPath"`
 }
 
 type profileInput struct {
@@ -72,11 +75,11 @@ func TestTalosProfileAndSchematicCarryTheSameExtensions(t *testing.T) {
 		t.Fatal(err)
 	}
 	var profile profileFile
-	if err := yaml.Unmarshal([]byte(talosProfile("v1.14.5")), &profile); err != nil {
+	if err := yaml.Unmarshal([]byte(talosProfile("v1.14.5", testTalosPin)), &profile); err != nil {
 		t.Fatal(err)
 	}
 	// The profile reads the guest agent from the layout the medium's third image unpacks to.
-	if got := profile.Input.SystemExtensions; len(got) != 1 || got[0].OCIPath != talosGuestAgentPath {
+	if got := profile.Input.SystemExtensions; len(got) != 1 || got[0].OCIPath != talosGuestAgentPath || got[0].ImageRef != testTalosPin.GuestAgentRef() {
 		t.Errorf("the profile holds %+v, want the guest agent's layout alone", got)
 	}
 	repository, _, _ := strings.Cut(strings.TrimPrefix(talosImages(testTalosPin)[2].Ref, "ghcr.io/"), ":")
@@ -123,7 +126,7 @@ func TestTalosRecipeWritesTheTemplatesDisk(t *testing.T) {
 	c, files := parseCloudConfig(t, recipe.UserData)
 	for name, want := range map[string]string{
 		"el/talos-imager":       talosImagerName + "\n",
-		"el/talos-profile.yaml": talosProfile("v1.14.5"),
+		"el/talos-profile.yaml": talosProfile("v1.14.5", testTalosPin),
 	} {
 		if files[name] != want {
 			t.Errorf("%s = %q, want %q", name, files[name], want)
