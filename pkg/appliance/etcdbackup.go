@@ -388,19 +388,24 @@ func targetOf(targets []BackupTarget, name string) BackupTarget {
 	return targets[i]
 }
 
+// OpenTarget reaches a backup target the way the saved settings say: through the proxy, trusting the
+// site CA and the target's own.
+func (a *Appliance) OpenTarget(t *provisioner.BackupTarget, credential map[string][]byte) (provisioner.ObjectStore, error) { //nolint:ireturn // an OpenStore
+	if a.Dir == "" {
+		return provisioner.OpenTarget(t, credential) //nolint:wrapcheck // the target's own errors name it
+	}
+	return provisioner.OpenTargetVia(&SavedTransport{Dir: a.Dir, ProxmoxURL: a.ProxmoxURL, ExtraCA: t.CACertificate}, t, credential) //nolint:wrapcheck // as above
+}
+
 func (a *Appliance) openEtcdStore(t *BackupTarget, keys *etcdBackupKeys) (provisioner.ObjectStore, error) { //nolint:ireturn // the store OpenStore makes
 	open := a.OpenStore
 	if open == nil {
-		open = provisioner.OpenTarget
+		open = a.OpenTarget
 	}
 	checksums := !t.NoChecksums
-	ca := t.CACertificate
-	if ca == "" && t.Endpoint != "" {
-		ca = a.siteCA()
-	}
 	store, err := open(&provisioner.BackupTarget{
 		Name: t.Name, Endpoint: t.Endpoint, Bucket: t.Bucket, Region: t.Region, Prefix: t.Prefix,
-		CACertificate: ca, Checksums: &checksums,
+		CACertificate: t.CACertificate, Checksums: &checksums,
 	}, map[string][]byte{"accessKeyID": []byte(keys.AccessKeyID), "secretAccessKey": []byte(keys.SecretAccessKey)})
 	if err != nil {
 		return nil, fmt.Errorf("target %s: %w", t.Name, err)

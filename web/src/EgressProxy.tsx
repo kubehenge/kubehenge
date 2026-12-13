@@ -56,6 +56,10 @@ export function egressVariable(e: EgressChoice): Record<string, unknown> | undef
 export const hasManagementProxy = (c: ClusterClass | undefined): boolean =>
   c?.annotations?.["kubehenge.dev/management-proxy"] === "true";
 
+/** hasManagementProxyCA says whether the management side's proxy has a CA, which the add-ons do not trust. */
+export const hasManagementProxyCA = (c: ClusterClass | undefined): boolean =>
+  c?.annotations?.["kubehenge.dev/management-proxy-ca"] === "true";
+
 /** egressText says in a line where the nodes' and the add-ons' traffic goes. */
 export function egressText(e: EgressChoice, managementProxy = true): string {
   if (e.mode === "management") {
@@ -114,12 +118,15 @@ export function EgressFields({
   onChange,
   problems = noProblems,
   managementProxy = true,
+  managementProxyCA = false,
 }: {
   value: EgressChoice;
   onChange: (e: EgressChoice) => void;
   problems?: Partial<Record<EgressField, string | undefined>>;
   /** Whether the management side has a proxy to offer. Without one, leaving the choice unset means no proxy. */
   managementProxy?: boolean;
+  /** Whether that proxy has a CA, which the add-ons do not get. */
+  managementProxyCA?: boolean;
 }): JSX.Element {
   const name = useId();
   const offered = managementProxy ? modes : modes.filter((m) => m.value !== "management");
@@ -142,6 +149,9 @@ export function EgressFields({
           </label>
         ))}
       </fieldset>
+      {e.mode === "management" && managementProxy && managementProxyCA && (
+        <p className="hint">Add-ons do not trust the proxy's CA</p>
+      )}
       {e.mode === "own" && (
         <fieldset className="group">
           <legend>Own proxy</legend>
@@ -187,6 +197,7 @@ export function EgressDialog({ cluster: c, onClose }: { cluster: Cluster; onClos
   const classes = useClasses().data;
   // Until the classes are read, the choice offered is the one the cluster holds.
   const managementProxy = classes === undefined ? true : hasManagementProxy(classes.find((k) => k.name === c.class));
+  const managementProxyCA = hasManagementProxyCA(classes?.find((k) => k.name === c.class));
   const [value, setValue] = useState(current);
   // A problem shows once its field was edited or Save was pressed, as the wizard's fields do.
   const [touched, setTouched] = useState<ReadonlySet<EgressField>>(new Set());
@@ -236,7 +247,13 @@ export function EgressDialog({ cluster: c, onClose }: { cluster: Cluster; onClos
         </>
       }
     >
-      <EgressFields value={value} onChange={edit} problems={problems} managementProxy={managementProxy} />
+      <EgressFields
+        value={value}
+        onChange={edit}
+        problems={problems}
+        managementProxy={managementProxy}
+        managementProxyCA={managementProxyCA}
+      />
       <ErrorBox message={error} />
     </Dialog>
   );

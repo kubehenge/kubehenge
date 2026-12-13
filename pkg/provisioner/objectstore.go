@@ -64,6 +64,12 @@ type OpenStore func(t *BackupTarget, credential map[string][]byte) (ObjectStore,
 // OpenTarget reaches a target's bucket over HTTPS with an access key, verifying the store's
 // certificate against the system's CAs and the target's own.
 func OpenTarget(t *BackupTarget, credential map[string][]byte) (ObjectStore, error) { //nolint:ireturn // an OpenStore, which tests stand in for with stores of their own
+	return OpenTargetVia(nil, t, credential)
+}
+
+// OpenTargetVia is OpenTarget over transport, which then carries the proxy and every authority the
+// connection trusts, the target's own included. Nil reaches the target as OpenTarget does.
+func OpenTargetVia(transport http.RoundTripper, t *BackupTarget, credential map[string][]byte) (ObjectStore, error) { //nolint:ireturn // as OpenTarget
 	endpoint, lookup := awsEndpoint, minio.BucketLookupAuto
 	if t.Endpoint != "" {
 		u, err := url.Parse(t.Endpoint)
@@ -73,9 +79,12 @@ func OpenTarget(t *BackupTarget, credential map[string][]byte) (ObjectStore, err
 		// S3-compatible stores take the bucket in the path, as Velero is told to send it.
 		endpoint, lookup = u.Host, minio.BucketLookupPath
 	}
-	transport, err := targetTransport(t)
-	if err != nil {
-		return nil, err
+	if transport == nil {
+		own, err := targetTransport(t)
+		if err != nil {
+			return nil, err
+		}
+		transport = own
 	}
 	id := strings.TrimSpace(string(credential[backupAccessKeyID]))
 	secret := strings.TrimSpace(string(credential[backupSecretAccessKey]))
