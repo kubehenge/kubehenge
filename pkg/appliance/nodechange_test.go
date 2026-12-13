@@ -201,6 +201,41 @@ func TestAGoneNodesEntriesLeaveTheStateBeforeTheApply(t *testing.T) {
 	}
 }
 
+func TestTheRunRechecksEtcdBeforeRemovingAnything(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		health []bool
+		want   string
+	}{
+		"a second member fails after the request": {[]bool{true, false, false}, "kubehenge-cp-1 is not healthy. Replacing kubehenge-cp-2 now would cost etcd its quorum."},
+		"the dead node came back":                 {[]bool{true, true, true}, "kubehenge-cp-2 still runs. Power off gone before replacing it."},
+		"health still holds":                      {[]bool{true, true, false}, ""},
+	} {
+		reads := &fakeReads{members: []string{"a", "b", "d"}, vms: []pve.Member{
+			{VMID: 100, Node: "a", Name: "kubehenge-cp-0"}, {VMID: 101, Node: "b", Name: "kubehenge-cp-1"},
+		}}
+		a := appliedOn(t, reads)
+		a.ManagementEtcd = func(context.Context) (provisioner.EtcdSet, bool, error) { return etcdOf(c.health...), true, nil }
+		if err := a.Apply(threeNodes("a", "b", "d"), []string{"a", "b", ""}, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		j := waitFor(t, a)
+		_, statErr := os.Stat(filepath.Join(a.Dir, "state-rm"))
+		if c.want == "" {
+			if j.State != "succeeded" || statErr != nil {
+				t.Errorf("%s: job %s %q, state removal %v", name, j.State, j.Error, statErr)
+			}
+			continue
+		}
+		if j.State == "succeeded" || !strings.Contains(j.Error, c.want) {
+			t.Errorf("%s: job %s: %q", name, j.State, j.Error)
+		}
+		if _, err := os.Stat(filepath.Join(a.Dir, "state-rm")); err == nil {
+			t.Errorf("%s: the state was changed", name)
+		}
+	}
+}
+
 func TestANodeListThatNamesAGoneNodeIsRefused(t *testing.T) {
 	t.Parallel()
 	a := appliedOn(t, &fakeReads{members: []string{"a", "b", "d"}})

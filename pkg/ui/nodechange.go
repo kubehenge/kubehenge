@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
-	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
@@ -117,13 +116,9 @@ func (s *Server) nodeChange(ctx context.Context, settings *appliance.Settings, p
 		return nil
 	}
 	f.Warnings = append(f.Warnings, notes...)
-	kube := s.currentKube()
-	if kube == nil {
-		return nil
-	}
-	set, err := provisioner.ManagementEtcd(ctx, kube, s.managementHosts())
-	if err != nil {
-		return fmt.Errorf("reading the management cluster's etcd: %w", err)
+	set, found, err := s.managementEtcd(ctx)
+	if err != nil || !found {
+		return err
 	}
 	f.Errors = append(f.Errors, settings.NodeChangeEtcd(was, placed, set)...)
 	return nil

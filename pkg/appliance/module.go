@@ -110,6 +110,7 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 	if err := os.MkdirAll(a.workdir(), privateDir); err != nil {
 		return nil, fmt.Errorf("preparing the module's working directory: %w", err)
 	}
+	was := a.SavedSettings()
 	ids, err := a.vmIDRange(ctx, ticket, s)
 	if err != nil {
 		return nil, err
@@ -127,7 +128,7 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 	if err = a.claimLease(ctx, j, env); err != nil {
 		return nil, err
 	}
-	if err = a.changeNodes(ctx, j, env, ticket, s, true); err != nil {
+	if err = a.changeNodes(ctx, j, env, ticket, s, was); err != nil {
 		return nil, err
 	}
 	if err = a.freshEtcdStarts(); err != nil {

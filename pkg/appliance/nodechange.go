@@ -273,10 +273,12 @@ func (r *stateResource) address(index any) string {
 // changeNodes readies the state for the settings' nodes, from what Proxmox VE says now. It refuses
 // a list that still names a node the cluster no longer has, forgets what the state holds on such
 // a node, since OpenTofu can neither read nor destroy there, and checks that a member to be moved
-// carries no disk of a volume. count makes it refuse to forget a node's members while the majority
-// of them, those with no VM included, would be made again, as there is no quorum to keep then, which
-// the recreation and recovery runs do not need.
-func (a *Appliance) changeNodes(ctx context.Context, j *Job, env []string, t *pve.Ticket, s *Settings, count bool) error {
+// carries no disk of a volume. A non-nil was, the settings the run replaces, makes it refuse to
+// forget a node's members while the majority of them, those with no VM included, would be made
+// again, as there is no quorum to keep then, which the recreation and recovery runs do not need,
+// and has it read etcd afresh once more before it removes anything.
+func (a *Appliance) changeNodes(ctx context.Context, j *Job, env []string, t *pve.Ticket, s, was *Settings) error {
+	count := was != nil
 	if a.Reads == nil {
 		return nil
 	}
@@ -289,6 +291,9 @@ func (a *Appliance) changeNodes(ctx context.Context, j *Job, env []string, t *pv
 		return fmt.Errorf("reading the management VMs: %w", err)
 	}
 	placed := Placement(vms, members, s.NodeCount())
+	if err = a.recheckEtcd(ctx, j, s, was, placed); err != nil {
+		return err
+	}
 	if len(members) > 0 {
 		if gone := slices.DeleteFunc(slices.Clone(s.Nodes), func(n string) bool { return slices.Contains(members, n) }); len(gone) > 0 {
 			return fmt.Errorf("node %s is no longer in the Proxmox VE cluster. Choose the node that replaces it", gone[0])
@@ -298,6 +303,27 @@ func (a *Appliance) changeNodes(ctx context.Context, j *Job, env []string, t *pv
 		}
 	}
 	return a.checkMover(ctx, j, t, s, vms, placed)
+}
+
+// recheckEtcd asks the rule the request met again, with etcd read afresh, before anything is
+// removed: a member may have failed or the dead node come back since the request was accepted.
+func (a *Appliance) recheckEtcd(ctx context.Context, j *Job, s, was *Settings, placed []string) error {
+	if a.ManagementEtcd == nil || was == nil || slices.Equal(s.Nodes, was.Nodes) {
+		return nil
+	}
+	set, found, err := a.ManagementEtcd(ctx)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return nil
+	}
+	if errs := s.NodeChangeEtcd(was, placed, set); len(errs) > 0 {
+		reason := "etcd changed since the request, so nothing was removed. " + strings.Join(errs, " ")
+		j.Add(reason)
+		return errors.New(reason)
+	}
+	return nil
 }
 
 // forgetGone takes the state's entries on nodes that are not members out of it. A VM that Proxmox

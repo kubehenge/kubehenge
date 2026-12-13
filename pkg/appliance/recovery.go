@@ -507,7 +507,7 @@ func (a *Appliance) applyVMs(ctx context.Context, j *Job, r *recreation) error {
 	if err = a.init(ctx, j, env); err != nil {
 		return err
 	}
-	if err = a.changeNodes(ctx, j, env, r.ticket, r.settings, false); err != nil {
+	if err = a.changeNodes(ctx, j, env, r.ticket, r.settings, nil); err != nil {
 		return err
 	}
 	j.Add("Making the VMs and configuring the nodes")

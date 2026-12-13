@@ -275,6 +275,7 @@ const (
 func (s *Server) Run(ctx context.Context) {
 	if s.Appliance != nil {
 		s.Appliance.ExportObjects = s.exportObjects
+		s.Appliance.ManagementEtcd = s.managementEtcd
 	}
 	s.init()
 	var wg sync.WaitGroup

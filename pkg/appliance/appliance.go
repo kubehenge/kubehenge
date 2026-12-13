@@ -95,6 +95,10 @@ type Appliance struct {
 	// ExportObjects reads Kubehenge's own objects from the management cluster as a YAML stream, for
 	// the export taken with each snapshot onto the backup volume.
 	ExportObjects func(ctx context.Context) ([]byte, error)
+	// ManagementEtcd reads the management cluster's etcd members afresh, for the check a change of
+	// nodes repeats before it removes anything. found is false where there is no cluster to read.
+	// Nil skips the check.
+	ManagementEtcd func(ctx context.Context) (set provisioner.EtcdSet, found bool, err error)
 	// FreeSpace tells how many bytes may still be written where path is. Nil asks the file system.
 	FreeSpace func(path string) (uint64, error)
 	// CopyCap bounds the appliance's copy of the latest backups, ApplianceCopyCap when 0.
