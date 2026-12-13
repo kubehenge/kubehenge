@@ -1,7 +1,7 @@
 {{- $class := "kubehenge-kubeadm" }}
 {{- $clusterSpec := include "kubehenge.proxmoxClusterSpec" . }}
 {{- /* Placeholder tags: the controller's patch selects the build of each machine's version's template. */}}
-{{- $machineSpec := include "kubehenge.proxmoxMachineSpec" (dict "tags" (list "kubehenge")) }}
+{{- $machineSpec := include "kubehenge.proxmoxMachineSpec" (dict "tags" (list "kubehenge") "bootstrapStorage" .Values.proxmox.bootstrapStorage) }}
 {{- $controlPlaneSpec := include "kubehenge.kubeadmControlPlaneSpec" . }}
 {{- $workerSpec := include "kubehenge.kubeadmWorkerSpec" . }}
 {{- $clusterName := include "kubehenge.hashedName" (dict "name" $class "spec" $clusterSpec) }}
@@ -28,6 +28,9 @@ metadata:
     {{- include "kubehenge.backupTargets" . | nindent 4 }}
     {{- if .Values.proxy.secret }}
     kubehenge.dev/management-proxy: "true"
+    {{- end }}
+    {{- if .Values.proxy.clusterDefault.caBundle }}
+    kubehenge.dev/management-proxy-ca: "true"
     {{- end }}
     # What a node uses before any add-on, measured by the end-to-end tests: a control plane with a
     # quarter on top, which the kernel's caches and the API server's peaks take; a worker with a tenth.
@@ -143,6 +146,7 @@ spec:
           {{- include "kubehenge.cniFixed" . | nindent 10 }}
   patches:
     {{- include "kubehenge.proxmoxPatches" . | nindent 4 }}
+    {{- include "kubehenge.controllerPatch" . | nindent 4 }}
     {{- include "kubehenge.workerNodesPatches" "kubeadm" | nindent 4 }}
     {{- include "kubehenge.clockPatches" "kubeadm" | nindent 4 }}
     - name: kubeadm-control-plane
@@ -185,8 +189,17 @@ spec:
               path: /spec/template/spec/kubeadmConfigSpec/clusterConfiguration/apiServer/extraEnvs
               valueFrom:
                 template: |
+                  {{- include "kubehenge.nodeProxy" (dict "root" .) | nindent 18 }}
+                  {{- include "kubehenge.nodeNoProxy" (dict "pods" "10.244.0.0/16" "services" "10.96.0.0/12") | nindent 18 }}
                   - name: GOMEMLIMIT
                     value: {{ include "kubehenge.apiServerMemoryLimit" (dict "share" 40) }}
+                  {{- /* A static pod does not read the node's proxy. The API server needs it to reach an OIDC issuer. */}}
+                  {{ "{{ if $url }}" }}
+                  {{- range $name, $value := dict "HTTP_PROXY" "$url" "HTTPS_PROXY" "$https" "NO_PROXY" "$noProxy" }}
+                  - name: {{ $name }}
+                    value: {{ printf "{{ %s | toJson }}" $value }}
+                  {{- end }}
+                  {{ "{{ end }}" }}
     - name: kubeadm-etcd
       definitions:
         - selector:

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"encoding/base64"
@@ -521,6 +522,10 @@ func (s *Server) writeHeadlampKubeconfig(ctx context.Context, kube client.Client
 	out.AuthInfos["user"] = clientcmdapi.NewAuthInfo()
 	var classes map[string]*clusterv1.ClusterClass
 	now := time.Now()
+	siteCA := ""
+	if s.Appliance != nil {
+		siteCA = s.Appliance.SiteCA()
+	}
 	uids := map[string]types.UID{}
 	for i := range clusters {
 		c := &clusters[i]
@@ -547,7 +552,7 @@ func (s *Server) writeHeadlampKubeconfig(ctx context.Context, kube client.Client
 				return err
 			}
 		}
-		if auth := headlampAuth(firstOIDC(c, classes[c.Spec.Topology.ClassRef.Name])); auth != nil {
+		if auth := headlampAuth(firstOIDC(c, classes[c.Spec.Topology.ClassRef.Name]), siteCA); auth != nil {
 			out.AuthInfos[name] = auth
 			kctx.AuthInfo = name
 		}
@@ -564,7 +569,29 @@ func (s *Server) writeHeadlampKubeconfig(ctx context.Context, kube client.Client
 	s.Headlamp.mu.Lock()
 	s.Headlamp.uids = uids
 	s.Headlamp.mu.Unlock()
+	if err = s.exemptFromProxy(out); err != nil {
+		return err
+	}
 	return s.Headlamp.write(raw, now)
+}
+
+// exemptFromProxy has Headlamp reach every API server of cfg without the proxy. Its proxy variables
+// hold for its whole run, so they name the servers.
+func (s *Server) exemptFromProxy(cfg *clientcmdapi.Config) error {
+	if s.Appliance == nil {
+		return nil
+	}
+	var hosts []string
+	for _, c := range cfg.Clusters {
+		if u, err := url.Parse(c.Server); err == nil && u.Hostname() != "" {
+			hosts = append(hosts, u.Hostname())
+		}
+	}
+	slices.Sort(hosts)
+	if err := s.Appliance.HeadlampDirect(slices.Compact(hosts)); err != nil {
+		return fmt.Errorf("headlamp's proxy: %w", err)
+	}
+	return nil
 }
 
 // managedClusters lists the clusters of the namespaces the interface manages, none without a
@@ -599,8 +626,8 @@ func (s *Server) classesByName(ctx context.Context, kube client.Client) (map[str
 }
 
 // headlampAuth is the identity provider's sign-in Headlamp offers beside the token, as a public
-// client with PKCE, or nil without one. The auth-provider stanza holds no secret and no token.
-func headlampAuth(p *appliance.OIDCProvider) *clientcmdapi.AuthInfo {
+// client with PKCE, or nil without one. A provider with no CA of its own is trusted by the site CA. The auth-provider stanza holds no secret and no token.
+func headlampAuth(p *appliance.OIDCProvider, siteCA string) *clientcmdapi.AuthInfo {
 	if p == nil {
 		return nil
 	}
@@ -609,8 +636,8 @@ func headlampAuth(p *appliance.OIDCProvider) *clientcmdapi.AuthInfo {
 		scopes = []string{"email", "profile"}
 	}
 	cfg := map[string]string{"idp-issuer-url": p.IssuerURL, "client-id": p.ClientID, "scope": strings.Join(scopes, ",")}
-	if p.CertificateAuthority != "" {
-		cfg["idp-certificate-authority-data"] = base64.StdEncoding.EncodeToString([]byte(p.CertificateAuthority))
+	if ca := cmp.Or(p.CertificateAuthority, siteCA); ca != "" {
+		cfg["idp-certificate-authority-data"] = base64.StdEncoding.EncodeToString([]byte(ca))
 	}
 	auth := clientcmdapi.NewAuthInfo()
 	auth.AuthProvider = &clientcmdapi.AuthProviderConfig{Name: "oidc", Config: cfg}

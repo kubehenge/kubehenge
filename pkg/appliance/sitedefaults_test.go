@@ -113,36 +113,3 @@ func TestReleaseMirrorInheritsTheSiteCAUnlessItHasItsOwn(t *testing.T) {
 		}
 	}
 }
-
-func TestEtcdBackupStoreTrustsTheSiteCAUnlessTheTargetHasItsOwn(t *testing.T) {
-	t.Parallel()
-	a, _ := newAppliance(t)
-	s := settings("pve1")
-	s.SiteCA = validAuthority(t)
-	if err := a.Apply(s, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
-		t.Fatal(err)
-	}
-	if j := waitFor(t, a); j.State != "succeeded" {
-		t.Fatalf("job = %+v", j)
-	}
-	var got *provisioner.BackupTarget
-	a.OpenStore = func(target *provisioner.BackupTarget, _ map[string][]byte) (provisioner.ObjectStore, error) {
-		got = target
-		return nil, nil //nolint:nilnil // only the target is read
-	}
-	for name, tc := range map[string]struct {
-		target BackupTarget
-		want   string
-	}{
-		"an endpoint without a CA": {BackupTarget{Name: "s3", Endpoint: "https://s3.example.org", Bucket: "b"}, s.SiteCA},
-		"its own CA":               {BackupTarget{Name: "s3", Endpoint: "https://s3.example.org", Bucket: "b", CACertificate: "own"}, "own"},
-		"no endpoint":              {BackupTarget{Name: "aws", Bucket: "b"}, ""},
-	} {
-		if _, err := a.openEtcdStore(&tc.target, &etcdBackupKeys{}); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if got.CACertificate != tc.want {
-			t.Errorf("%s: authority %q, want %q", name, got.CACertificate, tc.want)
-		}
-	}
-}

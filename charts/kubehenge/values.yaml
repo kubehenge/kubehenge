@@ -182,6 +182,9 @@ proxmox:
   # PROXMOX_TOKEN and PROXMOX_SECRET). The controller tests it for the privileges it needs. Empty,
   # it is not tested.
   capmoxSecret: ""
+  # Storage the Proxmox VE provider uploads each machine's cloud-init ISO to, the one its token may
+  # write to. Empty leaves the choice to the provider.
+  bootstrapStorage: ""
   # Group each cluster's Proxmox VE user joins, holding the storage and node rights clusters share.
   clusterGroup: kubehenge-clusters
   # Role each cluster's user gets on its own pool.
