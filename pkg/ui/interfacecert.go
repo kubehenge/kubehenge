@@ -171,6 +171,16 @@ func (c *InterfaceCertificate) GetCertificate(hello *tls.ClientHelloInfo) (*tls.
 	return &served.pair, nil
 }
 
+// renew signs the certificate again when it is the appliance CA's and due, for an interface that
+// runs for longer than a third of the certificate's life.
+func (c *InterfaceCertificate) renew(now time.Time, log *slog.Logger) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if served := c.live.Load(); served != nil {
+		c.live.Store(c.renewed(served, now, log))
+	}
+}
+
 func (c *InterfaceCertificate) storedPath() string {
 	return filepath.Join(c.dir, appliance.InterfaceCertificateFile)
 }
