@@ -199,7 +199,7 @@ func downNodes(storage string, storages []pveStorageUse) map[string]bool {
 
 // holdOf says why the machine's VM is not replaced for now, nil when it may be. A node that is not
 // listed is none of the cluster's concern. pool is the cluster's own pool.
-func holdOf(vm clusterVM, storage, pool string, look *vmLook) *machineHold {
+func holdOf(vm *clusterVM, storage, pool string, look *vmLook) *machineHold {
 	g, ok := look.guests[vm.vmid]
 	if !ok {
 		return nil
@@ -278,7 +278,7 @@ func (w *VMWatch) holdMachines(ctx context.Context, vms []clusterVM, storage, po
 			errs = append(errs, w.releaseMachine(ctx, vm.m))
 			continue
 		}
-		kept, reason, err := w.holdMachine(ctx, vm, holdOf(vm, storage, pool, look), now, ceiling)
+		kept, reason, err := w.holdMachine(ctx, &vm, holdOf(&vm, storage, pool, look), now, ceiling)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -326,7 +326,7 @@ func (w *VMWatch) releaseMachine(ctx context.Context, m *clusterv1.Machine) erro
 
 // holdMachine moves one machine to the state its cause calls for. It returns what the condition
 // says of a machine that stays held, and its reason, both empty otherwise.
-func (w *VMWatch) holdMachine(ctx context.Context, vm clusterVM, cause *machineHold, now time.Time, ceiling time.Duration) (string, string, error) {
+func (w *VMWatch) holdMachine(ctx context.Context, vm *clusterVM, cause *machineHold, now time.Time, ceiling time.Duration) (string, string, error) {
 	m := vm.m
 	_, ours := m.Annotations[HoldAnnotation]
 	sinceText, hasSince := m.Annotations[HoldSinceAnnotation]

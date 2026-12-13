@@ -271,6 +271,21 @@ func TestRemoveBlocksOnTheClustersLocalStorageThatIsNotActiveOnAnOnlineNode(t *t
 	}
 }
 
+func TestRemoveSweepsTheStoragesOfExtraStorageClasses(t *testing.T) {
+	t.Parallel()
+	f := removalFixture([]map[string]any{
+		{"storage": "local", "content": "images", "shared": 0},
+		{"storage": "extra", "content": "images", "shared": 0},
+	}, map[string][]string{"a/local": {"local:4242/vm-4242-pvc-1.raw"}, "b/extra": {"extra:4242/vm-4242-pvc-2.raw"}})
+	p := &Proxmox{Client: serve(t, f)}
+	if _, err := p.Remove(context.Background(), webNames, Credentials{}, []string{"local", "extra"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.volumes["b/extra"]) != 0 {
+		t.Errorf("volumes left on the extra storage: %v", f.volumes)
+	}
+}
+
 func TestRemoveBlocksOnAnOfflineNodeWithTheClustersLocalStorage(t *testing.T) {
 	t.Parallel()
 	f := removalFixture([]map[string]any{{"storage": "local", "content": "images", "shared": 0}}, nil)

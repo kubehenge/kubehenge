@@ -72,6 +72,19 @@ func managementNodes(apiserverReady ...bool) []client.Object {
 	return out
 }
 
+// watchEtcd has the reader see the record change when it was written, as a reader that has been up
+// since then would.
+func watchEtcd(t *testing.T, h *harness) {
+	t.Helper()
+	record, found, err := provisioner.ReadEtcdHealth(t.Context(), h.kube, h.server.ClassNamespace)
+	if err != nil || !found {
+		return
+	}
+	at := record.Checked
+	h.server.etcdSeen.Age(provisioner.EtcdHealth{}, at)
+	h.server.etcdSeen.Age(record, at)
+}
+
 func readRebootReady(t *testing.T, h *harness, user, query string) (rebootReadyView, int) {
 	t.Helper()
 	b := h.browser()
@@ -135,6 +148,7 @@ func TestRebootReady(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t, tc.objects...)
 			placeManagement(h, "pve1", "pve2", "pve3")
+			watchEtcd(t, h)
 			v, code := readRebootReady(t, h, "admin@pve", tc.query)
 			if code != http.StatusOK {
 				t.Fatalf("status %d", code)
@@ -152,6 +166,7 @@ func TestRebootReadyAnswersEachNode(t *testing.T) {
 	solo := provisioner.EtcdSet{Cluster: "default/solo", Members: []provisioner.EtcdMemberHealth{{Machine: "solo-cp-0", Node: "pve3", Healthy: true}}}
 	h := newHarness(t, append(managementNodes(true, true, true), etcdRecord(t, time.Date(2026, 10, 13, 8, 59, 0, 0, time.UTC), solo))...)
 	placeManagement(h, "pve1", "pve2", "pve3")
+	watchEtcd(t, h)
 	v, _ := readRebootReady(t, h, "admin@pve", "")
 	if !v.Ready || len(v.Nodes) != 3 {
 		t.Fatalf("readiness %+v", v.RebootReadiness)
@@ -173,6 +188,7 @@ func TestRebootReadyFollowsMovedManagementVMs(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, append(managementNodes(true, true, true), etcdRecord(t, time.Date(2026, 10, 13, 8, 59, 0, 0, time.UTC)))...)
 	placeManagement(h, "pve1", "pve1", "pve3")
+	watchEtcd(t, h)
 	if v, _ := readRebootReady(t, h, "admin@pve", "?node=pve1"); v.Answer.Ready || !strings.Contains(v.Answer.Blocker, "Stopping pve1 stops cluster management") {
 		t.Errorf("pve1 holds two of three members: %+v", v.Answer)
 	}
@@ -185,6 +201,7 @@ func TestRebootReadyFollowsMovedManagementVMs(t *testing.T) {
 func TestRebootReadyRefusesWithoutManagementVMs(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, append(managementNodes(true, true, true), etcdRecord(t, time.Date(2026, 10, 13, 8, 59, 0, 0, time.UTC)))...)
+	watchEtcd(t, h)
 	v, _ := readRebootReady(t, h, "admin@pve", "?node=pve1")
 	if v.Answer.Ready || !strings.Contains(v.Answer.Blocker, "does not list every management") {
 		t.Errorf("answer %+v", v.Answer)

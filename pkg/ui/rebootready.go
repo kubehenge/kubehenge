@@ -53,7 +53,7 @@ func (s *Server) rebootReadiness(ctx context.Context, kube client.Client, ticket
 	if err != nil {
 		return provisioner.RebootReadiness{}, err //nolint:wrapcheck // names what it read
 	}
-	readiness := provisioner.ReadyForReboot(&record, found, &management, s.now())
+	readiness := provisioner.ReadyForReboot(&record, found, &management, s.etcdSeen.Age(record, s.now()))
 	if placeErr != nil {
 		readiness.Refuse("Proxmox VE would not say where the management VMs run, so the user may not see them: " + placeErr.Error())
 	}

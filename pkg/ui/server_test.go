@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -87,6 +88,7 @@ type fakeAccounts struct {
 	upgrader      *pve.Upgrader
 	revokedTokens []string
 	refuseDelete  bool
+	refuseRoles   bool
 	roles         map[string]bool
 	rebooted      []int
 	// bridgeList, when set, replaces the default bridges.
@@ -96,8 +98,10 @@ type fakeAccounts struct {
 	viaPool map[string]map[string][]string
 	// nextID is the datacenter's next-id option and vmids the IDs in use. nextIDForbidden has the
 	// option refuse a user without Sys.Audit on /.
-	nextID          pve.NextID
-	vmids           []int
+	nextID pve.NextID
+	vmids  []int
+	// managementRuns is what ManagementRuns finds.
+	managementRuns  bool
 	nextIDForbidden bool
 	// tokenUserErr is what checking a token answers instead, and upgradersMade counts the upgraders made.
 	tokenUserErr  error
@@ -176,6 +180,9 @@ func (f *fakeAccounts) DeleteUser(_ context.Context, _ *pve.Ticket, userid strin
 func (f *fakeAccounts) DeleteRoles(_ context.Context, _ *pve.Ticket, ids []string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.refuseRoles {
+		return errors.New("refused")
+	}
 	for _, id := range ids {
 		delete(f.roles, id)
 	}
@@ -420,6 +427,12 @@ func (f *fakeAccounts) PoolMembers(context.Context, *pve.Ticket, string) ([]pve.
 		members[i].Tags = ""
 	}
 	return members, nil
+}
+
+func (f *fakeAccounts) ManagementRuns(context.Context, *pve.Ticket) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.managementRuns, nil
 }
 
 // VMMACs answers the MACs the test set for the VM.

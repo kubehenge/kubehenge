@@ -1546,8 +1546,8 @@ The cloud controller manager sets a node's `topology.kubernetes.io/zone` label t
 
 When a VM moves, the controller follows within about 15 seconds:
 
-1. It sets the node's zone label to the VM's new Proxmox VE node.
-2. It restarts the CSI plugin's node pod on that node, so that the plugin reports the new zone to the kubelet.
+1. It sets the node's zone label to the VM's new Proxmox VE node, and the annotation `kubehenge.dev/csi-restart-due` to the same value.
+2. It restarts the CSI plugin's node pod on that node, so that the plugin reports the new zone to the kubelet, then removes the annotation. A controller that restarts in between finishes this on its next look.
 3. It records a `NodeZoneUpdated` event on the Cluster. A failure records `NodeZoneNotUpdated` and is retried at the next look.
 
 Volumes made before the move stay on the old node's storage.
@@ -1562,7 +1562,7 @@ A cluster with backups on runs Velero, which backs up on the cluster's schedule 
 
 ### Encryption and keys
 
-What lands in the store is encrypted with keys of the cluster's own. They are made when backups are first switched on and kept beside the Cluster, in the Secret `<name>-backup-keys`. The store encrypts the resources with the cluster's SSE-C key. Kopia, which Velero reads the volumes with, encrypts their data with the cluster's repository password.
+What lands in the store is encrypted with keys of the cluster's own. They are made when backups are first switched on and kept beside the Cluster, in the Secret `<name>-backup-keys`. The store encrypts the resources with the cluster's SSE-C key. Kopia, which Velero reads the volumes with, encrypts their data with the cluster's repository password. Keep the Secret with the backups: once the keys are made, a deleted Secret holds the cluster, with the condition `BackupKeysGone`, until it is restored. Kubehenge never makes new keys over existing backups.
 
 Neither key is in the store. Whoever can read the bucket sees the names of the backups and namespaces and nothing of what they hold. That holds even with the access key every cluster shares among them.
 
@@ -1763,7 +1763,7 @@ Every cluster has etcd snapshots on by default. Kubehenge's controller copies th
 
 Without a target, snapshots go to `clusters/<namespace>.<name>/etcd` on the backup volume (`kubehenge-system/kubehenge-backups`), encrypted with age as in a bucket. A cluster with a bucket target has its snapshots in the bucket only. Use a bucket to keep copies off the management cluster's storage.
 
-A snapshot that would leave less than a tenth of the volume free is refused. The condition `EtcdSnapshotSucceeded` then reads `VolumeFull` with the room left. Lower `keep`, move the cluster to a bucket target, or grow the volume (`backup_volume.size_gb`, [install-settings.md](install-settings.md#module-variables)).
+A snapshot that would leave less than a tenth of the volume free is refused. The condition `EtcdSnapshotSucceeded` then reads `VolumeFull` with the room left. Before it refuses, the controller deletes the cluster's oldest snapshots down to `keep` minus one, never the newest, and checks again, so lowering `keep` frees room at the next try. Otherwise lower `keep`, move the cluster to a bucket target, or grow the volume (`backup_volume.size_gb`, [install-settings.md](install-settings.md#module-variables)).
 
 On node-local storage the volume is detached between backups. The controller attaches it for each snapshot, also while the appliance is stopped. A snapshot waits up to a minute for it, and the condition reads `WaitingForVolume` meanwhile. An attach that fails sets the reason `Failed` with the cause.
 
@@ -1773,7 +1773,7 @@ Where the API server does not answer, most often after etcd lost its quorum, the
 
 `kubehenge cluster etcd-snapshots` lists, takes, downloads and restores snapshots from the CLI. [The distribution's own upload](#the-distributions-own-upload) needs a bucket target.
 
-Deleting a cluster keeps its snapshots on the volume and its backup keys, as in a bucket. Three ways delete them too:
+Deleting a cluster keeps its snapshots on the volume and its backup keys, as in a bucket. A month after the controller first sees the cluster gone, it deletes all of its snapshots on the volume but the newest, which stays until it is deleted by hand. A bucket target is never pruned this way. Three ways delete them all at once:
 
 - Tick **Delete etcd snapshots** in the Delete cluster dialog.
 - Add `--delete-etcd-snapshots` to `kubehenge cluster delete`.
@@ -1815,6 +1815,8 @@ The **Backups** view's etcd snapshots section says when the last snapshot was ta
 | **Download** | `Sys.Modify` | Hands the snapshot out decrypted, as etcd wrote it. It holds every Secret of the cluster, so it needs the privilege the admin kubeconfig does. |
 | **Restore…** | `Sys.Modify` | Restores the cluster's etcd from it ([below](#restore-etcd)). |
 
+Switching snapshots off stops new ones only. The snapshots already in the target stay listed, downloadable and restorable.
+
 With kubectl, the annotation `kubehenge.dev/etcd-snapshot-requested` with `{"at":"<time>"}` asks for a snapshot. The annotation `kubehenge.dev/etcd-snapshot` records the last one. A snapshot copied from the target decrypts with `kubehenge etcd-snapshot decrypt --identity <key file> <snapshot.db.age> <snapshot.db>`, which checks etcd's checksum too. Any age client works as well, with the key from `<name>-backup-keys` in a key file:
 
 ```sh
@@ -1848,7 +1850,7 @@ The credential for every cluster never goes into a cluster. Without one of the c
 
 ### Restore etcd
 
-Restoring etcd takes every object of the cluster back to the snapshot. Whatever was created since is gone. The data in volumes is not restored and stays as it is now.
+Restoring etcd takes every object of the cluster back to the snapshot. Whatever was created since is gone. The data in volumes is not restored and stays as it is now. A volume made since the snapshot stays in Proxmox VE with no claim in the cluster. A claim deleted since comes back, pointing at a volume that may be gone.
 
 It is for a cluster that lost its etcd quorum, or whose state is corrupted or was deleted in bulk. To bring back applications with their data, restore a [Velero backup](#back-up-and-restore).
 
@@ -1882,6 +1884,25 @@ Before Kubehenge stops anything, it takes a snapshot of etcd as it is into the s
 
 The controller decrypts the snapshot and encrypts it again for the copy, with a password of its own for that restore. The snapshot reaches the node from a link into the target that expires within the hour.
 
+#### Restore with kubectl
+
+The annotation `kubehenge.dev/etcd-restore` asks for the same restore as **Restore…**, with the snapshot's name, the target it is in and the time. An empty `target` means the backup volume, so a snapshot in a bucket target needs that target's name, or the restore reads the wrong store. The target is the cluster's `etcdSnapshots` `target`.
+
+```sh
+kubectl -n clusters annotate cluster prod \
+  kubehenge.dev/etcd-restore="{\"snapshot\":\"20261021T120000Z-v1.36.5-rke2r1.db.age\",\"target\":\"store\",\"at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
+```
+
+The restore itself needs [etcd restores](install-settings.md#etcd-restores) switched on. The annotation `kubehenge.dev/etcd-restore-status` shows how it goes.
+
+#### Bring back a cluster that is gone
+
+1. Take the cluster's stored spec: **Backups** in the interface, or `kubehenge cluster export <name>` ([The cluster's spec](#the-clusters-spec)).
+2. Run `kubehenge cluster create --from <file>`. It makes the sealed Secrets first, so the new cluster finds the old backup keys and the snapshots under the same name. It runs the Kubernetes version the spec holds.
+3. Once the cluster is up, restore the newest snapshot that **Backups** lists, in the interface, with `kubehenge cluster etcd-snapshots restore` or with the annotation above.
+
+A snapshot of another Kubernetes minor than the spec's is refused. Restore a [Velero backup](#back-up-and-restore) instead. On the backup volume, a month after a cluster is deleted only its newest snapshot is left.
+
 #### Failures and missing VMs
 
 A control-plane VM that is off, or that no longer exists in Proxmox VE, is replaced with the others. The restore's message names the machines that had no VM. With no control-plane VM left, the restore says so.
@@ -1894,7 +1915,7 @@ Without that, **Restore…** lists the steps for the chosen snapshot, with the c
 
 ## Delete
 
-**Delete** asks for the cluster's name. It deletes the cluster's VMs and its persistent volumes, and removes it from Rancher first. It cannot be undone. Its backups and etcd snapshots stay in their target, and its backup keys beside it ([Back up and restore](#back-up-and-restore)).
+**Delete** asks for the cluster's name. It deletes the cluster's VMs and its persistent volumes, and removes it from Rancher first. It cannot be undone. Its backups and etcd snapshots stay in their target, and its backup keys beside it ([Back up and restore](#back-up-and-restore)). On the backup volume, a month later only its newest snapshot is left.
 
 Once the VMs are gone, Kubehenge's controller removes the cluster's pool, user, token and volume owner VM. If a node that may hold some of the cluster's volumes on its local storage is offline, the controller waits for it. So it does while a shared storage that holds some is active on no node, for up to 24 hours. After that, or for a storage Proxmox VE no longer has, it goes on and a `LeftBehind` event names the storage and the volume owner's VMID, so that you can remove the volumes by hand.
 

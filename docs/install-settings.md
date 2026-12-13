@@ -90,7 +90,7 @@ A restore opens the state with the appliance's kept key, or asks for the passphr
 
 ### Export for a new appliance
 
-The state, the settings and the target's access key live only in the appliance. **Export…** under **Administration, Appliance**, or `kubehenge appliance export`, saves them in one file. The file is encrypted with an export passphrase you set, with [age](https://age-encryption.org). It holds the admin talosconfig, OpenTofu's state and its key, the applied settings, and the target with its access key. The key is sealed where a passphrase is required.
+The state, the settings and the target's access key live only in the appliance. **Export…** under **Administration, Appliance**, or `kubehenge appliance export`, saves them in one file. The file is encrypted with an export passphrase you set, with [age](https://age-encryption.org). It holds the admin talosconfig, OpenTofu's state and its key, the applied settings, the apply count that lets the next apply go ahead, and the target with its access key. An install with only the backup volume has no target, so the file holds the volume's keys instead. The key is sealed where a passphrase is required.
 
 ### Restore from an export
 
@@ -98,12 +98,14 @@ After the appliance is lost:
 
 1. Install a new appliance on the same Proxmox VE cluster.
 2. In its setup choose **Restore from an export**, or run `kubehenge appliance import <file>`. Both ask for the export passphrase.
-3. Restore a snapshot under **Administration, Backups**.
-4. Apply the settings once, which signs the interface in to the management cluster.
+3. Restore a snapshot under **Administration, Backups**. With no target, only the backup volume, use **Recover** there, or `kubehenge appliance etcd-backups recover`, which reads the volume.
+4. Apply the settings once, which signs the interface in to the management cluster. The import carries the apply count, so the apply is not refused as older than the management cluster.
 
 An import is refused where a management cluster is already set up. A wrong passphrase and a changed file are refused before anything is written.
 
-After a snapshot succeeds, the appliance warns when no export was taken since the target, its access key or the snapshots' key last changed. Keep the file and both passphrases apart from the appliance.
+The setup and the installer say so when a management cluster already runs on the host: do not remove its pool, roles or users, restore it with the export instead.
+
+After a snapshot succeeds, the appliance warns when no export was taken since the applied settings, the target, its access key or the snapshots' key last changed. Keep the file and both passphrases apart from the appliance.
 
 ## What the template builds may do
 
@@ -179,6 +181,7 @@ A node that never joins its cluster says why in its boot log ([troubleshooting.m
   - Kubehenge's node templates allow the agent to read cloud-init's output and the node's copy of its journals (`/var/log/kubehenge`, root's alone).
   - Their SELinux policy keeps it from the rest of `/var/log` and from the node's keys and kubeconfigs.
   - In a VM cloned from a template of your own, it reaches whatever that VM's agent allows.
+- **The address holds need it.** The controller finds the addresses of VMs that no machine owns through the guest agent (see [Restoring](#restoring)). With the setting off, a VM the management cluster forgot keeps no protected address, and a new machine can get it.
 - **Switching it off,** by unticking **Nodes' boot logs** in the setup or setting `node_boot_logs = false`, takes the privilege away. The interface and `kubectl` then offer Talos nodes' boot logs alone.
 
 ## kubectl changes
@@ -303,7 +306,7 @@ Use **Recover…** in the backup volume's box, or `kubehenge appliance etcd-back
 
 **Restore…** on a snapshot wipes etcd on every control-plane node of the management cluster and restores it from the snapshot. Every cluster's objects go back to then.
 
-After a restore, and then daily, the controller compares each cluster with its VMs. A cluster whose VMs are all gone shows **VMs missing** on its Health page. VMs in Kubehenge's pools that no cluster owns show as **Unowned VMs** on the management cluster's Health. Nothing deletes them.
+After a restore, and then daily, the controller compares each cluster with its VMs. A cluster whose VMs are all gone shows **VMs missing** on its Health page. VMs in Kubehenge's pools that no cluster owns show as **Unowned VMs** on the management cluster's Health. Nothing deletes them. An address such an unowned VM answers on, inside a cluster's node range, is held: a new machine never gets it. The hold ends by itself within a minute of the VM being deleted ([troubleshooting.md](troubleshooting.md#an-address-is-held-for-a-vm-no-machine-owns)).
 
 A restore counts as a run of the management cluster. It needs only the nodes' Talos API, so it works while the management cluster's own API does not answer.
 

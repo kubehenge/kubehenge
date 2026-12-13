@@ -303,6 +303,13 @@ func (r *Reconciler) deletionStatus(cluster *clusterv1.Cluster, objects []*unstr
 			Reason: shorten("removing the Proxmox VE objects: "+removeErr.Error(), deletionReasonMax),
 		})
 	}
+	if controllerutil.ContainsFinalizer(cluster, EtcdSnapshotsFinalizer) {
+		reason := "deleting the etcd snapshots on the backup volume"
+		if c := meta.FindStatusCondition(cluster.Status.Conditions, EtcdSnapshotCondition); c != nil && c.Reason == EtcdSnapshotsNotDeletedReason {
+			reason = shorten(reason+": "+c.Message, deletionReasonMax)
+		}
+		st.Waiting = append(st.Waiting, DeletionWait{Kind: clusterv1.ClusterKind, Name: cluster.Name, Finalizers: []string{EtcdSnapshotsFinalizer}, Reason: reason})
+	}
 	for _, o := range objects {
 		if left := leftOf(o); left != "" {
 			st.MayLeave = append(st.MayLeave, left)
@@ -432,8 +439,11 @@ func (r *Reconciler) abandon(ctx context.Context, cluster *clusterv1.Cluster, ob
 		// Kubehenge's own part ends as it would have, now that nothing of the cluster is left. What it
 		// cannot remove is tried again until the grace is up, and then recorded as left behind.
 		errs = append(errs, r.recordDeletion(ctx, cluster, &st))
-		if _, err := r.removeProxmox(ctx, cluster); err != nil {
+		rctx, cancel := context.WithTimeout(ctx, abandonRemoveTimeout)
+		defer cancel()
+		if _, err := r.removeProxmox(rctx, cluster); err != nil {
 			ctrl.LoggerFrom(ctx).Info("removing the abandoned cluster's Proxmox VE objects", "error", err.Error())
+			r.event(cluster, "RemovingProxmoxFailed", "removing the Proxmox VE objects, tried again until the grace is up: %v", err)
 		}
 		if controllerutil.ContainsFinalizer(cluster, Finalizer) {
 			return ctrl.Result{RequeueAfter: waitInterval}, errors.Join(errs...)
@@ -484,9 +494,7 @@ func (r *Reconciler) releaseAbandoned(ctx context.Context, cluster *clusterv1.Cl
 	if controllerutil.ContainsFinalizer(cluster, Finalizer) {
 		if err := r.removeAbandoned(ctx, cluster); err != nil {
 			log.Error(err, "removing the abandoned cluster's Proxmox VE objects")
-			if names, nerr := NamesFor(r.WorkloadPool, cluster.Namespace, cluster.Name); nerr == nil {
-				st.LeftBehind = r.leave(cluster, st.LeftBehind, fmt.Sprintf("Pool %s and user %s", names.Pool, names.User))
-			}
+			st.LeftBehind = r.leaveUnremoved(cluster, st.LeftBehind, err)
 		}
 	}
 	if controllerutil.ContainsFinalizer(cluster, AutoscalerFinalizer) {
@@ -502,6 +510,17 @@ func (r *Reconciler) releaseAbandoned(ctx context.Context, cluster *clusterv1.Cl
 		return fmt.Errorf("taking the finalizers off the cluster: %w", err)
 	}
 	return nil
+}
+
+// leaveUnremoved adds what a failed removal of the Proxmox VE objects leaves behind to those recorded.
+func (r *Reconciler) leaveUnremoved(cluster *clusterv1.Cluster, recorded []string, err error) []string {
+	if held, ok := errors.AsType[*volumesHeldError](err); ok {
+		recorded = r.leave(cluster, recorded, fmt.Sprintf("Volumes of VM %d on %s", held.vmid, held.node))
+	}
+	if names, nerr := NamesFor(r.WorkloadPool, cluster.Namespace, cluster.Name); nerr == nil {
+		recorded = r.leave(cluster, recorded, fmt.Sprintf("Pool %s and user %s", names.Pool, names.User))
+	}
+	return recorded
 }
 
 // leave adds what an abandonment leaves behind to those recorded, with a LeftBehind event for it.

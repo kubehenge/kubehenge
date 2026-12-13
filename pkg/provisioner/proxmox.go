@@ -126,8 +126,12 @@ func (p *Proxmox) Ensure(ctx context.Context, n Names, access Access, held Crede
 	if c, err = p.ensureVolumeOwner(ctx, n, c, members, record); err != nil {
 		return c, err
 	}
-	if c.Region, err = p.clusterRegion(ctx); err != nil {
-		return c, err
+	// A region once recorded is kept: a host that joins a cluster later is named differently, but
+	// the nodes and volumes made earlier carry the old one. --region still overrides.
+	if c.Region == "" || p.Settings.Region != "" {
+		if c.Region, err = p.clusterRegion(ctx); err != nil {
+			return c, err
+		}
 	}
 	return c, nil
 }
@@ -419,6 +423,15 @@ func (p *Proxmox) removeLocalVolumes(ctx context.Context, vmid int, created, own
 	return sweep.skipped, nil
 }
 
+// volumesHeldError is a removal that cannot delete an owner VM's volumes on a node that is not online.
+type volumesHeldError struct {
+	vmid int
+	node string
+	msg  string
+}
+
+func (e *volumesHeldError) Error() string { return e.msg }
+
 // volumeSweep deletes an owner VM's volumes storage by storage, asking each node for its storages
 // once.
 type volumeSweep struct {
@@ -493,7 +506,7 @@ func (v *volumeSweep) offline(s storageConfig, node pveNode) error {
 	case v.force:
 		v.skip(s, node.Node)
 	default:
-		return fmt.Errorf("node %s is %s and holds storage %s of this cluster: the volumes of owner VM %d on it are deleted once the node is online", node.Node, node.Status, s.Storage, v.owner.vmid)
+		return &volumesHeldError{vmid: v.owner.vmid, node: node.Node, msg: fmt.Sprintf("node %s is %s and holds storage %s of this cluster: the volumes of owner VM %d on it are deleted once the node is online", node.Node, node.Status, s.Storage, v.owner.vmid)}
 	}
 	return nil
 }
