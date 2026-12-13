@@ -414,6 +414,7 @@ describe("vM templates", () => {
             { vmid: 9005, node: "pve2", name: "kubehenge-rke2-almalinux-10-build-202610150000" },
             { vmid: 9006, node: "pve3" },
           ],
+          unread: [{ vmid: 9007, node: "pve1" }],
         },
       },
     });
@@ -421,6 +422,7 @@ describe("vM templates", () => {
     const first = "Template kubehenge-rke2-almalinux-10-build-202610150000 is on node pve2, which is down.";
     await waitFor(() => expect(screen.getByText(first)).toBeInTheDocument());
     expect(screen.getByText("Template VM 9006 is on node pve3, which is down.")).toBeInTheDocument();
+    expect(screen.getByText("Template VM 9007 on node pve1 is unread.")).toBeInTheDocument();
     expect(screen.getByRole("row", { name: /kubehenge-talos-v1\.14\.4/u })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     // On a phone the table scrolls inside its card. Outside a scroller it widens the whole page.
