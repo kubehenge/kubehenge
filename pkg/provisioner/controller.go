@@ -743,13 +743,11 @@ func (r *Reconciler) applyProxies(ctx context.Context, cluster *clusterv1.Cluste
 		if addons.clusterCertManager && slices.Contains(certManagerUsers(cluster), p.GetName()) {
 			servedByClusterCertManager(p)
 		}
-		held, err := r.applyProxy(ctx, cluster, p, &gate)
+		removing, err := r.applyProxy(ctx, cluster, p, addons)
 		if err != nil {
 			return false, err
 		}
-		if held != nil {
-			addons.pending = append(addons.pending, *held)
-		}
+		waiting = waiting || removing
 	}
 	return waiting, nil
 }
@@ -929,7 +927,7 @@ func (r *Reconciler) proxyReady(ctx context.Context, cluster *clusterv1.Cluster,
 	}
 	for _, c := range conditions {
 		ready, ok := c.(map[string]any)
-		if !ok || ready["type"] != "Ready" {
+		if !ok || ready["type"] != readyConditionType {
 			continue
 		}
 		generation, _, err := unstructured.NestedInt64(ready, "observedGeneration")
