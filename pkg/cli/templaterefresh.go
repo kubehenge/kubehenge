@@ -348,7 +348,7 @@ func (s *refreshStatus) finished(ctx context.Context, trigger string, runErr err
 		provisioner.RefreshFinished: time.Now().UTC().Format(time.RFC3339),
 	}
 	if runErr != nil {
-		end[provisioner.RefreshState] = "failed"
+		end[provisioner.RefreshState] = runFailed
 		end[provisioner.RefreshError] = runErr.Error()
 	}
 	s.set(ctx, end)
@@ -384,7 +384,7 @@ func (s *refreshStatus) failed(ctx context.Context, trigger string, why error) {
 func (s *refreshStatus) refused(ctx context.Context, trigger string, why error) error {
 	now := time.Now().UTC().Format(time.RFC3339)
 	s.set(ctx, map[string]string{
-		provisioner.RefreshState:    "failed",
+		provisioner.RefreshState:    runFailed,
 		provisioner.RefreshStarted:  now,
 		provisioner.RefreshFinished: now,
 		provisioner.RefreshTrigger:  trigger,

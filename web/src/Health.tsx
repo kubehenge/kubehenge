@@ -4,7 +4,6 @@ import { api } from "./api";
 import { useClusterHealth, pollUnwell } from "./cluster-health";
 import { attentionFix } from "./cluster-paths";
 import { faultStep, withoutInstall, type FaultStep } from "./fault-steps";
-import { standing } from "./fleet";
 import { poolLabel } from "./pool-machine";
 import { Link } from "./router";
 import type {
@@ -27,7 +26,6 @@ import type {
 } from "./types";
 import {
   dateTime,
-  timeOnly,
   BreakableText,
   Detail,
   Dialog,
@@ -49,6 +47,7 @@ import {
   Skeleton,
   type Problem,
 } from "./ui";
+import { Verdict } from "./Verdict";
 
 const msPerSecond = 1000;
 const percent = 100;
@@ -113,35 +112,6 @@ function SectionNote<T>({ section, what }: { section: HealthSection<T>; what: st
 // ReadNote says only that a section could not be read, as a section with nothing to report has no panel.
 function ReadNote<T>({ section, what }: { section: HealthSection<T>; what: string }): JSX.Element | null {
   return filled(section.error) ? <SectionNote section={section} what={what} /> : null;
-}
-
-// Verdict is the cluster's verdict as its badge gives it, from this read, and behind it why nothing
-// from inside the cluster shows when nothing does.
-function Verdict({
-  cluster: c,
-  health: h,
-  stale,
-}: {
-  cluster: Cluster;
-  health: ClusterHealth;
-  stale: boolean;
-}): JSX.Element {
-  const at = timeOnly(h.read);
-  const s = standing(c, { ...h, namespace: c.namespace, name: c.name });
-  return (
-    <div className="verdict">
-      <Status state={s.state} text={s.verdict} />
-      {filled(h.workload) && <Detail>{h.workload}</Detail>}
-      {stale && (
-        <>
-          <span className="spacer" />
-          <span className="hint-warning" title={dateTime(h.read)}>
-            {`Stale, read at ${at}`}
-          </span>
-        </>
-      )}
-    </div>
-  );
 }
 
 interface Tile {

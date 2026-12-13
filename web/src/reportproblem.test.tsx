@@ -54,6 +54,7 @@ describe("reporting a problem", () => {
     await user.click(await screen.findByRole("button", { name: "Report a problem" }));
     const form = await screen.findByRole("link", { name: "Open the report form" });
     expect(form).toHaveAttribute("href", "https://github.com/kubehenge/kubehenge/issues/new?template=bug.yml");
+    expect(screen.getByText(/a log can hold one: read the bundle first/u)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Download the bundle" }));
     await waitFor(() => expect(click).toHaveBeenCalledWith());
     expect(reads(calls, "GET /api/setup/management-bundle")).toBe(1);

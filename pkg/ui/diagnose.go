@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -24,6 +25,27 @@ import (
 // providers' logs.
 const supportBundleDeadline = 3 * time.Minute
 
+// updaterSource adds to a management bundle's source what the updater says about the appliance. A
+// cluster's bundle never gets it, since it names no cluster and its check reaches one pool only.
+func (s *Server) updaterSource(ctx context.Context, src *diagnose.Source, u user) {
+	if s.Appliance != nil {
+		src.UpdateJournal = diagnose.ApplianceUpdateJournal
+	}
+	if s.Upgrades != nil {
+		src.UpdateStatus = func() ([]byte, error) { return os.ReadFile(s.Upgrades.Spool.StatusPath()) }
+	}
+	s.proxmoxVersion(ctx, src, u)
+}
+
+// proxmoxVersion adds the version of Proxmox VE to a bundle's source, when the account may read it.
+func (s *Server) proxmoxVersion(ctx context.Context, src *diagnose.Source, u user) {
+	if s.Accounts != nil {
+		if v, err := s.Accounts.Version(ctx, u.ticket); err == nil {
+			src.ProxmoxVE = v
+		}
+	}
+}
+
 // supportBundle hands out a cluster's support bundle. It carries the lines of the controller's and
 // the providers' logs that name the cluster, which can hold secrets the redaction misses, so it
 // needs what the admin kubeconfig does, Sys.Modify on the cluster's pool. Every download is logged
@@ -40,7 +62,7 @@ func (s *Server) supportBundle(w http.ResponseWriter, r *http.Request, u user) {
 		cs, err := s.NewClientset()
 		if err != nil {
 			s.Log.ErrorContext(ctx, "a client for a support bundle", "error", err)
-			writeError(w, http.StatusBadGateway, "the management cluster did not answer")
+			writeError(w, http.StatusBadGateway, kubeCause(err))
 			return
 		}
 		src.Clientset = cs
@@ -48,6 +70,7 @@ func (s *Server) supportBundle(w http.ResponseWriter, r *http.Request, u user) {
 	if s.Appliance != nil {
 		src.Journal = diagnose.ApplianceJournal
 	}
+	s.proxmoxVersion(ctx, src, u)
 	// Written whole before it goes out, so that a bundle that fails is an error, not half a file.
 	var buf bytes.Buffer
 	if err := diagnose.Write(ctx, &buf, src, c.Namespace, c.Name); err != nil {

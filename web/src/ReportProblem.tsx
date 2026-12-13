@@ -1,7 +1,7 @@
-import { useEffect, useState, type JSX } from "react";
+import { useEffect, useMemo, useState, type JSX } from "react";
 
 import { api } from "./api";
-import type { ProblemOutcome, RunInfo } from "./types";
+import type { Cluster, ClusterHealth, ProblemOutcome, RunInfo } from "./types";
 import { bundleName, Dialog, errorMessage, ErrorBox, saveFile } from "./ui";
 
 /**
@@ -9,30 +9,63 @@ import { bundleName, Dialog, errorMessage, ErrorBox, saveFile } from "./ui";
  * offers the redacted support bundle and the bug form prefilled. Nothing is sent from here.
  */
 export function ReportProblem({ run }: { run: RunInfo }): JSX.Element | null {
-  const [open, setOpen] = useState(false);
+  const failure = useMemo(() => ({ scope: scopeOf(run), step: run.what, error: run.error ?? "" }), [run]);
   if (run.state !== "failed" || run.error === undefined) {
     return null;
   }
+  return <ReportButton failure={failure} />;
+}
+
+/**
+ * ReportClusterProblem is the same action for a cluster that is stuck or Degraded with no failed run,
+ * which Health offers beside its verdict.
+ */
+export function ReportClusterProblem({
+  cluster: c,
+  health: h,
+}: {
+  cluster: Cluster;
+  health: ClusterHealth;
+}): JSX.Element | null {
+  const first = h.attention.find((a) => a.severity !== "progress");
+  const unwell = h.verdict === "degraded" || h.verdict === "unreachable" || first !== undefined;
+  const error =
+    first === undefined ? h.verdict : `${first.what}${first.message === undefined ? "" : `: ${first.message}`}`;
+  const failure = useMemo(
+    () => ({ scope: { namespace: c.namespace, cluster: c.name }, step: `Health: ${h.verdict}`, error }),
+    [c.namespace, c.name, h.verdict, error],
+  );
+  return unwell && c.allowed.kubeconfig ? <ReportButton failure={failure} /> : null;
+}
+
+interface Failure {
+  scope: { namespace: string; cluster: string } | undefined;
+  step: string;
+  error: string;
+}
+
+function ReportButton({ failure }: { failure: Failure }): JSX.Element {
+  const [open, setOpen] = useState(false);
   return (
     <>
       <button type="button" className="report-problem" onClick={() => setOpen(true)}>
         Report a problem
       </button>
-      {open && <ReportDialog run={run} onClose={() => setOpen(false)} />}
+      {open && <ReportDialog failure={failure} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function ReportDialog({ run, onClose }: { run: RunInfo; onClose: () => void }): JSX.Element {
+function ReportDialog({ failure, onClose }: { failure: Failure; onClose: () => void }): JSX.Element {
   const [outcome, setOutcome] = useState<ProblemOutcome>();
   const [problem, setProblem] = useState<string>();
   const [saved, setSaved] = useState(false);
-  const scope = scopeOf(run);
+  const { scope } = failure;
   useEffect(() => {
     let current = true;
     const ask = async (): Promise<void> => {
       try {
-        const found = await api.reportProblem(scopeOf(run), { step: run.what, error: run.error ?? "" });
+        const found = await api.reportProblem(failure.scope, { step: failure.step, error: failure.error });
         if (current) {
           setOutcome(found);
         }
@@ -46,7 +79,7 @@ function ReportDialog({ run, onClose }: { run: RunInfo; onClose: () => void }): 
     return () => {
       current = false;
     };
-  }, [run]);
+  }, [failure]);
   const download = async (): Promise<void> => {
     setProblem(undefined);
     try {
@@ -98,7 +131,10 @@ function ReportDialog({ run, onClose }: { run: RunInfo; onClose: () => void }): 
         </>
       )}
       {outcome?.url !== undefined && (
-        <p>Download the bundle and attach it to the form. It holds no Secret, and Kubehenge sends nothing.</p>
+        <p>
+          Download the bundle and attach it to the form. Secrets are left out and logs redacted, but a log can hold one:
+          read the bundle first. Kubehenge sends nothing.
+        </p>
       )}
       {saved && <p className="muted">Bundle saved.</p>}
       <ErrorBox message={problem} />
