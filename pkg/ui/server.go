@@ -226,23 +226,27 @@ type Server struct {
 
 	// prepared guards the set-up Run and the handlers each do on first use, in whichever order the
 	// caller starts them.
-	prepared     sync.Once
-	sessions     *sessions
-	limiter      *limiter
-	followMu     sync.Mutex
-	tokens       tokenUsers
-	activeKube   atomic.Pointer[client.Client]
+	prepared   sync.Once
+	sessions   *sessions
+	limiter    *limiter
+	followMu   sync.Mutex
+	tokens     tokenUsers
+	activeKube atomic.Pointer[client.Client]
+	// upgradeWait says why the automatic management-cluster upgrade is not starting, or is nil.
+	upgradeWait  atomic.Pointer[string]
 	slow         slowStorageWatch
 	backups      backupCache
 	applianceIDs readCache[int]
 	etags        etagCache
 	health       readCache[healthView]
-	veleroRuns   readCache[[]runView]
-	privileges   readCache[*userPrivileges]
-	vmLoads      vmLoadCache
-	workloads    workloadConns
-	changes      changes
-	notifier     notifier
+	// upgraderToken is whether Proxmox VE refuses the token of automatic upgrades, by token.
+	upgraderToken readCache[bool]
+	veleroRuns    readCache[[]runView]
+	privileges    readCache[*userPrivileges]
+	vmLoads       vmLoadCache
+	workloads     workloadConns
+	changes       changes
+	notifier      notifier
 
 	// auditWake wakes the audit follower between its ticks. auditFollower is the one it runs.
 	auditWake     chan struct{}

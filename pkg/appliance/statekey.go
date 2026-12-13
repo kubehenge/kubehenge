@@ -106,7 +106,7 @@ func (a *Appliance) makeStateKey() (string, error) {
 // keepKeyOpen keeps key in the open, where automatic upgrades then find it too, so they keep no
 // copy of their own.
 func (a *Appliance) keepKeyOpen(key string) error {
-	if err := writeFileAtomic(a.stateKeyPath(), []byte(key)); err != nil {
+	if err := WriteFileAtomic(a.stateKeyPath(), []byte(key)); err != nil {
 		return fmt.Errorf("keeping the state's key: %w", err)
 	}
 	return a.rekeepUnattended("")
@@ -130,7 +130,7 @@ func (a *Appliance) RequirePassphrase(ctx context.Context, current, next string)
 	if err != nil {
 		return err
 	}
-	if err := writeFileAtomic(a.sealedStateKeyPath(), sealed); err != nil {
+	if err := WriteFileAtomic(a.sealedStateKeyPath(), sealed); err != nil {
 		return fmt.Errorf("keeping the state's sealed key: %w", err)
 	}
 	if err := a.rekeepUnattended(next); err != nil {
@@ -148,7 +148,7 @@ func (a *Appliance) KeepStateKey(ctx context.Context, passphrase string) error {
 	if err != nil {
 		return err
 	}
-	if err := writeFileAtomic(a.stateKeyPath(), []byte(key)); err != nil {
+	if err := WriteFileAtomic(a.stateKeyPath(), []byte(key)); err != nil {
 		return fmt.Errorf("keeping the state's key: %w", err)
 	}
 	if err := removeFile(a.sealedStateKeyPath()); err != nil {
