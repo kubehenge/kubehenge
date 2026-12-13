@@ -2153,6 +2153,7 @@ kubehenge cluster delete web --yes
   export KUBEHENGE_CA=/etc/ci/kubehenge-ca.pem            # only behind a private CA
   kubehenge cluster list -o json
   ```
+
 - `--ca <file>` names the CA of the interface's certificate where the system does not trust it. A certificate that either vouches for is trusted. In the appliance the login trusts the served certificate without `--ca`.
 - The login, with its session or token, is kept in `kubehenge/login.json` in the user's config folder (`~/.config` on Linux), readable by that user alone. `KUBEHENGE_LOGIN_FILE` names another file.
 - One login covers every command the interface offers: `cluster`, `appliance`, `diagnose`, `template` and `release`. Without a login, `template` takes a Proxmox VE API token and `release` and `template delete` take `KUBECONFIG`, as on the appliance and in automation. Their errors then name `kubehenge login` first.

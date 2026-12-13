@@ -34,9 +34,10 @@ joined() {
 marker=${dir}/.boot.log.joined
 bootid=$(cat /proc/sys/kernel/random/boot_id 2> /dev/null || true)
 slow=false
+# shellcheck disable=SC2310 # a failure is read as not joined, which copies.
 if joined 2> /dev/null; then
     slow=true
-    if [ -n "${bootid}" ] && [ "$(cat "${marker}" 2> /dev/null || true)" = "${bootid}" ] && [ -n "$(find "${marker}" -mmin -5 2> /dev/null)" ]; then
+    if [ -n "${bootid}" ] && [ "$(cat "${marker}" 2> /dev/null || true)" = "${bootid}" ] && [ -n "$(find "${marker}" -mmin -5 2> /dev/null || true)" ]; then
         exit 0
     fi
 fi
