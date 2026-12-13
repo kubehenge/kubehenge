@@ -214,6 +214,28 @@ func TestVolumeBackupFailureShows(t *testing.T) {
 	}
 }
 
+// A snapshot stored on the volume whose older ones could not be deleted counts as taken.
+func TestVolumeBackupCountsASnapshotWhoseOldOnesStayBehind(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
+	a, vol, _ := volumeAppliance(t, &now)
+	a.OpenVolume = func(context.Context) (provisioner.ObjectStore, error) { return noDelete{vol}, nil }
+	var taken *provisioner.EtcdSnapshot
+	for range volumeBackupKeep + 1 {
+		var err error
+		if taken, err = a.TakeEtcdSnapshot(ctx); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Minute)
+	}
+	st := a.EtcdBackups().Volume
+	if st == nil || st.Last == nil || st.Last.Name != taken.Name || st.Failed != nil || !st.Next.Equal(st.Last.Time.Add(volumeBackupEvery)) ||
+		!strings.Contains(st.Error, "The snapshot was taken, but deleting older snapshots") || !strings.Contains(st.Error, "access denied") {
+		t.Fatalf("the volume shows as %+v", st)
+	}
+}
+
 func TestApplianceKeepsACopyOfTheLatest(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

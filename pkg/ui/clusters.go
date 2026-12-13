@@ -336,6 +336,8 @@ type clusterView struct {
 	Stalled string `json:"stalled,omitempty"`
 	// Headlamp names the cluster in the shared Headlamp, which offers the interface's namespace.
 	Headlamp string `json:"headlamp,omitempty"`
+	// WebInterfaces are the add-ons' web interfaces served at a host name.
+	WebInterfaces []webLink `json:"webInterfaces,omitempty"`
 	// Mesh is how each peer stands that the cluster lists for Cluster Mesh, while it is on.
 	Mesh []provisioner.MeshPeer `json:"mesh,omitempty"`
 	// NodeImage is which template builds the nodes run and when they next move, but for Talos.
@@ -568,6 +570,7 @@ func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, m
 	for _, cv := range c.Spec.Topology.Variables {
 		v.Variables[cv.Name] = json.RawMessage(cv.Value.Raw)
 	}
+	v.WebInterfaces = addonLinksOf(v.Variables)
 	if provisioner.RefreshesNodes(c) {
 		v.NodeOS = nodeOSInfo(c)
 	}
@@ -1599,7 +1602,8 @@ func (s *Server) prepareChange(w http.ResponseWriter, r *http.Request, u user, r
 		return nil, false
 	}
 	// Pausing is how a cluster that is rolling out is stopped, so it is the one change that waits for nothing.
-	if !onlyPauses(req) && s.refuseWhileChanging(w, c) {
+	// A stuck upgrade is the other change that waits for nothing: its version may be fixed or taken back.
+	if !onlyPauses(req) && (!onlyVersion(req) || !provisioner.UpgradeStuck(c)) && s.refuseWhileChanging(w, c) {
 		return nil, false
 	}
 	before := c.DeepCopy()
@@ -1700,6 +1704,13 @@ func onlyPauses(req *changeRequest) bool {
 	return reflect.DeepEqual(rest, changeRequest{})
 }
 
+// onlyVersion tells whether a change asks for nothing but a version.
+func onlyVersion(req *changeRequest) bool {
+	rest := *req
+	rest.Version = nil
+	return req.Version != nil && reflect.DeepEqual(rest, changeRequest{})
+}
+
 // applyTopology sets the version and the replicas a change asks for, or says what is wrong with
 // them.
 func applyTopology(c *clusterv1.Cluster, req *changeRequest) string {
@@ -1738,10 +1749,10 @@ func checkUpgrade(c *clusterv1.Cluster, version string) string {
 	if msg := provisioner.VersionRule(templates.Distribution(dist), version); msg != "" {
 		return msg
 	}
-	if version != c.Spec.Topology.Version && provisioner.UpgradeRunning(c) {
-		return provisioner.UpgradeRunningRule
+	if version == c.Spec.Topology.Version {
+		return ""
 	}
-	return provisioner.UpgradeRule(c.Spec.Topology.Version, version)
+	return provisioner.UpgradeChangeRule(c, version)
 }
 
 // setWorkerReplicas sets the replicas of the worker pool name. It tells whether the cluster has it.

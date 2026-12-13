@@ -121,8 +121,12 @@ func (p *Proxmox) Ensure(ctx context.Context, n Names, access Access, held Crede
 	if c, err = p.ensureVolumeOwner(ctx, n, c, members, record); err != nil {
 		return c, err
 	}
-	if c.Region, err = p.clusterRegion(ctx); err != nil {
-		return c, err
+	// A region once recorded is kept: a host that joins a cluster later is named differently, but
+	// the nodes and volumes made earlier carry the old one. --region still overrides.
+	if c.Region == "" || p.Settings.Region != "" {
+		if c.Region, err = p.clusterRegion(ctx); err != nil {
+			return c, err
+		}
 	}
 	return c, nil
 }
@@ -130,8 +134,9 @@ func (p *Proxmox) Ensure(ctx context.Context, n Names, access Access, held Crede
 // Remove deletes the cluster's objects. The cluster's own VMs must be gone first: the pool is
 // removed only when empty, and the volume owner and the holder VMs take every volume they own with
 // them. held is what was recorded for the cluster, as far as it still exists. storage is the
-// cluster's storage variable, empty when it has none.
-func (p *Proxmox) Remove(ctx context.Context, n Names, held Credentials, storage string) error {
+// storages are the cluster's storage variable and those of its extra StorageClasses, empty names
+// left out.
+func (p *Proxmox) Remove(ctx context.Context, n Names, held Credentials, storages []string) error {
 	members, found, err := p.poolMembers(ctx, n.Pool)
 	if err != nil {
 		return err
@@ -141,7 +146,7 @@ func (p *Proxmox) Remove(ctx context.Context, n Names, held Credentials, storage
 		return err
 	}
 	// Read before the holders go: their configuration names storages that the owner's may not.
-	used, err := p.usedStorages(ctx, n, storage, owners)
+	used, err := p.usedStorages(ctx, n, storages, owners)
 	if err != nil {
 		return err
 	}
@@ -300,6 +305,15 @@ func (p *Proxmox) removeLocalVolumes(ctx context.Context, vmid int, created stri
 	return nil
 }
 
+// volumesHeldError is a removal that cannot delete an owner VM's volumes on a node that is not online.
+type volumesHeldError struct {
+	vmid int
+	node string
+	msg  string
+}
+
+func (e *volumesHeldError) Error() string { return e.msg }
+
 // volumeSweep deletes an owner VM's volumes storage by storage, asking each node for its storages
 // once.
 type volumeSweep struct {
@@ -321,7 +335,7 @@ func (v *volumeSweep) storage(ctx context.Context, s storageConfig) error {
 			if s.Shared != 0 {
 				continue
 			}
-			return fmt.Errorf("node %s is %s and holds storage %s of this cluster: the volumes of owner VM %d on it are deleted once the node is online", node.Node, node.Status, s.Storage, v.owner.vmid)
+			return &volumesHeldError{vmid: v.owner.vmid, node: node.Node, msg: fmt.Sprintf("node %s is %s and holds storage %s of this cluster: the volumes of owner VM %d on it are deleted once the node is online", node.Node, node.Status, s.Storage, v.owner.vmid)}
 		}
 		usable, err := v.usable(ctx, node.Node, s.Storage)
 		if err != nil {
@@ -373,12 +387,14 @@ func (p *Proxmox) nodeStorages(ctx context.Context, node string) (map[string]nod
 	return byName, nil
 }
 
-// usedStorages are the storages the cluster's volumes can be on: its storage variable and those
-// named by the disks of its volume owner and holder VMs.
-func (p *Proxmox) usedStorages(ctx context.Context, n Names, storage string, owners map[int]string) ([]string, error) {
+// usedStorages are the storages the cluster's volumes can be on: the given ones and those named by
+// the disks of its volume owner and holder VMs.
+func (p *Proxmox) usedStorages(ctx context.Context, n Names, storages []string, owners map[int]string) ([]string, error) {
 	used := map[string]bool{}
-	if storage != "" {
-		used[storage] = true
+	for _, s := range storages {
+		if s != "" {
+			used[s] = true
+		}
 	}
 	vms := make([]holderVM, 0, len(owners))
 	for vmid, node := range owners {

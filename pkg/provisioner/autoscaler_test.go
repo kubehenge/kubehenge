@@ -182,7 +182,7 @@ func TestAutoscalerRunsBesideItsCluster(t *testing.T) {
 	c, md := autoscaledCluster(clusterv1.ClusterVariable{Name: AutoscalerVariable, Value: jsonValue(`{"scaleDownUnneededMinutes":1}`)})
 	f := newAutoscaler(t, c, &clock, md)
 	key := client.ObjectKeyFromObject(c)
-	name := autoscalerName(key)
+	name := AutoscalerName(key)
 
 	if got := f.reconcile(t, key); got.RequeueAfter != 0 {
 		t.Errorf("requeued after %v, want once something changes: the identity's token is renewed beside it", got.RequeueAfter)
@@ -217,7 +217,7 @@ func TestAutoscalerRunsBesideItsCluster(t *testing.T) {
 func checkAutoscalerBeside(t *testing.T, f autoscalerFixture, c *clusterv1.Cluster, md *clusterv1.MachineDeployment) {
 	t.Helper()
 	ctx := context.Background()
-	name := autoscalerName(client.ObjectKeyFromObject(c))
+	name := AutoscalerName(client.ObjectKeyFromObject(c))
 	binding := &rbacv1.RoleBinding{}
 	if err := f.kube.Get(ctx, client.ObjectKey{Namespace: "team-a", Name: "kubehenge-autoscaler-web"}, binding); err != nil {
 		t.Fatal(err)
@@ -293,7 +293,7 @@ func checkMountedToken(t *testing.T, kube client.Client, c *clusterv1.Cluster) s
 // its pool's capacity.
 func checkAutoscalerGone(t *testing.T, f autoscalerFixture, key client.ObjectKey, md *clusterv1.MachineDeployment) {
 	t.Helper()
-	name := autoscalerName(key)
+	name := AutoscalerName(key)
 	found := present(t, f.kube,
 		&appsv1.Deployment{Namespace: autoscalerNamespace, Name: name},
 		&corev1.Secret{Namespace: autoscalerNamespace, Name: mountedSecretName(key, IdentityAutoscaler)},
@@ -330,7 +330,7 @@ func TestAutoscalerInsideItsCluster(t *testing.T) {
 	f := newAutoscaler(t, c, &clock, md)
 	f.a.Management = ManagementAPI{Server: "https://192.0.2.10:6443", CA: []byte("the management CA")}
 	key := client.ObjectKeyFromObject(c)
-	name := autoscalerName(key)
+	name := AutoscalerName(key)
 
 	if got := f.reconcile(t, key); got.RequeueAfter != tokenRenewal {
 		t.Errorf("requeued after %v, want the management token's renewal", got.RequeueAfter)
@@ -411,7 +411,7 @@ func TestAutoscalerGoesWithItsCluster(t *testing.T) {
 	c, md := autoscaledCluster()
 	f := newAutoscaler(t, c, &clock, md)
 	key := client.ObjectKeyFromObject(c)
-	name := autoscalerName(key)
+	name := AutoscalerName(key)
 	secret := &corev1.Secret{Namespace: autoscalerNamespace, Name: mountedSecretName(key, IdentityAutoscaler)}
 	f.reconcile(t, key)
 	if found := present(t, f.kube, secret); !found[0] {
@@ -443,7 +443,7 @@ func TestAutoscalerFinalizerOutlivesAControllerDown(t *testing.T) {
 	c, md := autoscaledCluster()
 	f := newAutoscaler(t, c, &clock, md)
 	key := client.ObjectKeyFromObject(c)
-	name := autoscalerName(key)
+	name := AutoscalerName(key)
 	secret := &corev1.Secret{Namespace: autoscalerNamespace, Name: mountedSecretName(key, IdentityAutoscaler)}
 	f.reconcile(t, key)
 	held := &clusterv1.Cluster{}

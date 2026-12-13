@@ -1,0 +1,8 @@
+[Unit]
+Description=Restarts Headlamp so that it reads its proxy again
+Documentation=https://github.com/kubehenge/kubehenge
+
+# Headlamp reads its environment at start only. A stopped Headlamp reads it at its next start.
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl try-restart kubehenge-headlamp.service

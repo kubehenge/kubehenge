@@ -14,6 +14,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -32,6 +33,8 @@ type WorkloadClients interface {
 // etcd's images hold no shell, so the snapshot cannot go in through etcd's own pods.
 const (
 	receiverContainer = "receive"
+	receiverLabel     = "app.kubernetes.io/name"
+	receiverApp       = "kubehenge-restore"
 	// receiverSpace is how many times the snapshot's size the node needs free: the received copy, the
 	// decrypted one and the restored data directory, which share the node's disk.
 	receiverSpace = 3
@@ -217,7 +220,7 @@ func waitForPod(ctx context.Context, workload client.Client, pod *corev1.Pod, do
 func receiverPod(id, node, image, file string, need int64) *corev1.Pod {
 	return &corev1.Pod{
 		Namespace: metav1.NamespaceSystem, Name: "kubehenge-restore-" + id,
-		Labels: map[string]string{"app.kubernetes.io/name": "kubehenge-restore"},
+		Labels: map[string]string{receiverLabel: receiverApp},
 		Spec: corev1.PodSpec{
 			NodeName:                     node,
 			RestartPolicy:                corev1.RestartPolicyNever,
@@ -254,4 +257,22 @@ echo "received the snapshot through the API server: $(stat -c %%s "$work/snapsho
 
 func receivedScriptFor(file, password, sum string) string {
 	return script(fmt.Sprintf(receivedScript, opensslIterations), "received", file, "password", password, "sha256", sum)
+}
+
+// dropReceivers deletes the receiving pods a restore the controller stopped in left on the
+// cluster. The restore's own file on the node goes with the work directory.
+func (run *restoreRun) dropReceivers(ctx context.Context) error {
+	if run.r.Workloads == nil {
+		return nil
+	}
+	workload, found, err := run.r.Workloads.Client(ctx, run.cluster)
+	if err != nil || !found {
+		ctrl.LoggerFrom(ctx).Info("not reaching the cluster's API server to remove the receiving pod", "error", err)
+		return nil
+	}
+	err = workload.DeleteAllOf(ctx, &corev1.Pod{}, client.InNamespace(metav1.NamespaceSystem), client.MatchingLabels{receiverLabel: receiverApp})
+	if err != nil {
+		return fmt.Errorf("removing the receiving pod: %w", err)
+	}
+	return nil
 }

@@ -19,9 +19,11 @@ import (
 	"github.com/luthermonson/go-proxmox"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	admissionv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/selection"
@@ -322,7 +324,7 @@ func (o *controllerOptions) grantFlags(f *pflag.FlagSet) {
 // addAutoscalerFlags adds the flags of the cluster autoscalers the controller runs. Their images
 // are required, as the add-ons' are.
 func (o *controllerOptions) addAutoscalerFlags(f *pflag.FlagSet) {
-	f.StringVar(&o.autoscaler.Namespace, "autoscaler-namespace", "kubehenge-autoscaler", "namespace of the cluster autoscalers that run in the management cluster, with their accounts, tokens and the admission policy's ConfigMap")
+	f.StringVar(&o.autoscaler.Namespace, "autoscaler-namespace", provisioner.DefaultAutoscalerNamespace, "namespace of the cluster autoscalers that run in the management cluster, with their accounts, tokens and the admission policy's ConfigMap")
 	f.StringSliceVar(&o.autoscalerImages, "autoscaler-images", nil, "the cluster autoscaler's images, one for each Kubernetes minor version, as REGISTRY/REPOSITORY:v1.MINOR.PATCH@sha256:DIGEST (comma-separated)")
 	f.StringVar(&o.autoscaler.Management.Server, "management-endpoint", "", "the management cluster's API as workload clusters reach it, such as https://192.0.2.10:6443. Autoscalers that run inside their cluster need it")
 	_ = cobra.MarkFlagRequired(f, "autoscaler-images")
@@ -392,13 +394,17 @@ func (o *controllerOptions) run(ctx context.Context, conn *pve.Config) error {
 	if err = o.addReclaimer(mgr, conn, cloud, remotes); err != nil {
 		return err
 	}
-	if err = o.addPlacement(mgr, extensions, scheme, o.newHooks(mgr, registrar, cloud, rancherMinors), cloud); err != nil {
+	holds := &provisioner.AddressHolds{
+		Client: mgr.GetClient(), ClassNamespace: o.r.ClassNamespace, WorkloadPool: o.r.WorkloadPool,
+		Proxmox: cloud.Client, AgentReads: o.bootLogs, Events: mgr.GetEventRecorder("kubehenge"),
+	}
+	if err = o.addPlacement(mgr, extensions, scheme, o.newHooks(mgr, registrar, cloud, rancherMinors), holds, cloud); err != nil {
 		return err
 	}
 	if err = o.addUpgrader(mgr, cloud.Client, rancherMinors, remotes); err != nil {
 		return err
 	}
-	if err = o.addWatches(mgr, remotes, cloud.Client); err != nil {
+	if err = o.addWatches(mgr, remotes, cloud.Client, holds); err != nil {
 		return err
 	}
 	if err = o.addProbes(mgr); err != nil {
@@ -439,6 +445,7 @@ func (o *controllerOptions) newHooks(mgr ctrl.Manager, registrar *provisioner.Re
 		SecurityGroups:    cloud,
 		APIReach:          cloud,
 		Endpoint:          o.r.Endpoint.URL,
+		Egress:            o.r.Egress,
 		ManagementAPI:     o.autoscaler.Management.Server,
 		Management: &provisioner.FirewallSources{
 			Reader: mgr.GetAPIReader(), Namespace: o.r.ClassNamespace, Management: o.managementAddrs,
@@ -742,6 +749,9 @@ func (o *controllerOptions) newManager(scheme *runtime.Scheme, extensions *serve
 			Label:      labels.NewSelector().Add(*ofClass),
 		},
 	}
+	// Only the chart's own webhook configurations, which is also all the controller may list.
+	cached[&admissionv1.ValidatingWebhookConfiguration{}] = cache.ByObject{Field: fields.OneTermEqualSelector("metadata.name", provisioner.ValidatingWebhookName)}
+	cached[&admissionv1.MutatingWebhookConfiguration{}] = cache.ByObject{Field: fields.OneTermEqualSelector("metadata.name", provisioner.MutatingWebhookName)}
 	// The providers' Deployments, and the cluster autoscalers' that run in the management cluster.
 	deployments := map[string]cache.Config{o.autoscaler.Namespace: {}}
 	for _, ns := range distributions.Namespaces() {
@@ -844,6 +854,15 @@ func (o *controllerOptions) setUpControllers(mgr manager.Manager, registrar *pro
 	if err = mgr.Add(&provisioner.SpecSecrets{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Interval: specSecretsInterval}); err != nil {
 		return fmt.Errorf("the record of the Secrets labelled for clusters: %w", err)
 	}
+	for _, refresh := range []*provisioner.WebhookRefresh{
+		{New: func() client.Object { return &admissionv1.ValidatingWebhookConfiguration{} }, Name: provisioner.ValidatingWebhookName},
+		{New: func() client.Object { return &admissionv1.MutatingWebhookConfiguration{} }, Name: provisioner.MutatingWebhookName},
+	} {
+		refresh.Client, refresh.Reader = mgr.GetClient(), mgr.GetAPIReader()
+		if err = refresh.SetupWithManager(mgr); err != nil {
+			return fmt.Errorf("the webhook refresh: %w", err)
+		}
+	}
 	if err = o.addAutoscalers(mgr, registrar.Remotes); err != nil {
 		return err
 	}
@@ -886,8 +905,8 @@ func (o *controllerOptions) addAutoscalers(mgr manager.Manager, remotes *provisi
 // addPlacement serves the hooks, among them the patch naming the nodes capmox may use, and adds the
 // Placer that keeps the online nodes those come from recorded on every cluster, and what keeps
 // control-plane VMs apart with Proxmox VE HA.
-func (o *controllerOptions) addPlacement(mgr manager.Manager, extensions *server.Server, scheme *runtime.Scheme, hooks *provisioner.Hooks, cloud *provisioner.Proxmox) error {
-	if err := addHooks(extensions, scheme, hooks); err != nil {
+func (o *controllerOptions) addPlacement(mgr manager.Manager, extensions *server.Server, scheme *runtime.Scheme, hooks *provisioner.Hooks, holds *provisioner.AddressHolds, cloud *provisioner.Proxmox) error {
+	if err := addHooks(extensions, scheme, hooks, holds); err != nil {
 		return err
 	}
 	placer := &provisioner.Placer{
@@ -1073,7 +1092,7 @@ func (o *controllerOptions) addEtcd(mgr manager.Manager, c *proxmox.Client, remo
 // addWatches adds what looks at every cluster for what Cluster API does not see through: a roll of
 // a single control plane that stalled, certificates about to run out, VMs that do not run and
 // storage nearly full.
-func (o *controllerOptions) addWatches(mgr manager.Manager, remotes *provisioner.Remotes, c *proxmox.Client) error {
+func (o *controllerOptions) addWatches(mgr manager.Manager, remotes *provisioner.Remotes, c *proxmox.Client, holds *provisioner.AddressHolds) error {
 	rolls := &provisioner.RollWatch{
 		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), ClassNamespace: o.r.ClassNamespace, APIs: remotes, Events: mgr.GetEventRecorder("kubehenge"),
 		Interval: time.Minute, StallAfter: o.r.StallAfter,
@@ -1091,7 +1110,7 @@ func (o *controllerOptions) addWatches(mgr manager.Manager, remotes *provisioner
 	vms := &provisioner.VMWatch{
 		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), ClassNamespace: o.r.ClassNamespace, WorkloadPool: o.r.WorkloadPool,
 		Proxmox: c, Workloads: remotes, Events: mgr.GetEventRecorder("kubehenge"),
-		Interval: vmWatchInterval,
+		Interval: vmWatchInterval, Holds: holds,
 	}
 	if o.bootLogs {
 		vms.Files = &provisioner.ProxmoxGuestFiles{Client: c}
@@ -1197,7 +1216,7 @@ func (o *controllerOptions) tokenJob(mgr manager.Manager, template string) *prov
 }
 
 // addHooks serves the Runtime Extension's hooks and the Cluster validation.
-func addHooks(extensions *server.Server, scheme *runtime.Scheme, hooks *provisioner.Hooks) error {
+func addHooks(extensions *server.Server, scheme *runtime.Scheme, hooks *provisioner.Hooks, holds *provisioner.AddressHolds) error {
 	handlers := []server.ExtensionHandler{
 		{Hook: runtimehooksv1.BeforeClusterCreate, Name: "before-cluster-create", HandlerFunc: provisioner.Measured("before-cluster-create", hooks.BeforeClusterCreate)},
 		{Hook: runtimehooksv1.BeforeClusterUpgrade, Name: "before-cluster-upgrade", HandlerFunc: provisioner.Measured("before-cluster-upgrade", hooks.BeforeClusterUpgrade)},
@@ -1209,7 +1228,7 @@ func addHooks(extensions *server.Server, scheme *runtime.Scheme, hooks *provisio
 			return fmt.Errorf("hook %s: %w", handlers[i].Name, err)
 		}
 	}
-	for path, h := range provisioner.AdmissionWebhooks(scheme, hooks) {
+	for path, h := range provisioner.AdmissionWebhooks(scheme, hooks, holds) {
 		extensions.Register(path, h)
 	}
 	return nil

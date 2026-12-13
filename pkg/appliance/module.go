@@ -2,6 +2,7 @@ package appliance
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -159,7 +161,7 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 	if err != nil {
 		return nil, fmt.Errorf("the interface's kubeconfig: %w", err)
 	}
-	err = writeFileAtomic(a.KubeconfigPath(), kubeconfig)
+	err = WriteFileAtomic(a.KubeconfigPath(), kubeconfig)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +208,7 @@ func (a *Appliance) init(ctx context.Context, j *Job, env []string) error {
 	if err != nil {
 		return fmt.Errorf("the module's provider lock: %w", err)
 	}
-	if err = writeFileAtomic(filepath.Join(a.workdir(), ".terraform.lock.hcl"), lock); err != nil {
+	if err = WriteFileAtomic(filepath.Join(a.workdir(), ".terraform.lock.hcl"), lock); err != nil {
 		return err
 	}
 	j.Add("Preparing OpenTofu")
@@ -222,7 +224,7 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 	// OpenTofu copies a module given by absolute path into .terraform; <package>//<subdir> copies
 	// the whole directory, so the module still finds the charts it installs beside it.
 	module := filepath.ToSlash(filepath.Dir(a.Module)) + "//" + filepath.Base(a.Module)
-	err = writeFileAtomic(filepath.Join(dir, "main.tf"), fmt.Appendf(nil, rootConfig, module))
+	err = WriteFileAtomic(filepath.Join(dir, "main.tf"), fmt.Appendf(nil, rootConfig, module))
 	if err != nil {
 		return err
 	}
@@ -290,7 +292,7 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 	if err != nil {
 		return fmt.Errorf("encoding the module's variables: %w", err)
 	}
-	err = writeFileAtomic(filepath.Join(dir, "terraform.tfvars.json"), raw)
+	err = WriteFileAtomic(filepath.Join(dir, "terraform.tfvars.json"), raw)
 	if err != nil {
 		return err
 	}
@@ -303,14 +305,58 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 	// HA itself.
 	switch {
 	case a.ReleasesHA(s):
-		err = writeFileAtomic(a.haReleasePath(), nil)
+		err = WriteFileAtomic(a.haReleasePath(), nil)
 	case s.ProxmoxHA:
 		err = a.HAReleased()
 	}
 	if err != nil {
 		return fmt.Errorf("recording whether Proxmox VE HA is being switched off: %w", err)
 	}
-	return writeFileAtomic(filepath.Join(dir, "settings.json"), settings)
+	if err = a.writeHeadlampProxyEnv(s); err != nil {
+		return err
+	}
+	return WriteFileAtomic(filepath.Join(dir, "settings.json"), settings)
+}
+
+// HeadlampDirect sets the hosts Headlamp reaches without the proxy, which are the workload clusters'
+// API servers, and has its unit read them.
+func (a *Appliance) HeadlampDirect(hosts []string) error {
+	a.headlampMu.Lock()
+	same := slices.Equal(a.headlampDirect, hosts)
+	a.headlampDirect = hosts
+	a.headlampMu.Unlock()
+	saved := a.SavedSettings()
+	if same || saved == nil {
+		return nil
+	}
+	return a.writeHeadlampProxyEnv(saved)
+}
+
+// writeHeadlampProxyEnv gives Headlamp's unit the proxy, empty without one so that a removed proxy
+// leaves nothing behind. A file left as it was is not written, since a change restarts Headlamp.
+func (a *Appliance) writeHeadlampProxyEnv(s *Settings) error {
+	var env []byte
+	if s.Proxy.Enabled() {
+		a.headlampMu.Lock()
+		direct := slices.Clone(a.headlampDirect)
+		a.headlampMu.Unlock()
+		full := s.Proxy.FullURL()
+		env = []byte("HTTPS_PROXY=" + full + "\nHTTP_PROXY=" + full + "\nNO_PROXY=" +
+			strings.Join(append(s.NoProxyList(a.ProxmoxURL), direct...), ",") + "\n")
+		// Headlamp's own user reads the authorities, so they sit beside its kubeconfig, not in the
+		// private directory.
+		if ca := s.OutboundCA(); ca != "" && a.HeadlampDir != "" {
+			path := filepath.Join(a.HeadlampDir, "outbound-ca.pem")
+			if err := writeAtomicFrom(path, strings.NewReader(ca), publicFile); err != nil {
+				return err
+			}
+			env = append(env, "SSL_CERT_FILE="+path+"\n"...)
+		}
+	}
+	if old, err := os.ReadFile(filepath.Join(a.Dir, HeadlampProxyEnvFile)); err == nil && bytes.Equal(old, env) {
+		return nil
+	}
+	return WriteFileAtomic(filepath.Join(a.Dir, HeadlampProxyEnvFile), env)
 }
 
 // ticketAuth has the module's Proxmox VE provider act with a user's session, or with the API token
@@ -346,7 +392,7 @@ func (a *Appliance) providers() string { return filepath.Join(filepath.Dir(a.Mod
 // proxy, so no other credential reaches it.
 func (a *Appliance) env(passphrase string, auth []string) ([]string, error) {
 	config := filepath.Join(a.Dir, "tofu.tfrc")
-	if err := writeFileAtomic(config, fmt.Appendf(nil, cliConfig, filepath.ToSlash(a.providers()))); err != nil {
+	if err := WriteFileAtomic(config, fmt.Appendf(nil, cliConfig, filepath.ToSlash(a.providers()))); err != nil {
 		return nil, fmt.Errorf("writing OpenTofu's configuration: %w", err)
 	}
 	env := []string{
@@ -358,6 +404,17 @@ func (a *Appliance) env(passphrase string, auth []string) ([]string, error) {
 		"TF_ENCRYPTION=" + encryption(passphrase),
 	}
 	env = append(env, auth...)
+	out, err := a.OutboundEnv()
+	if err != nil {
+		return nil, err
+	}
+	return append(env, out...), nil
+}
+
+// OutboundEnv is the proxy and the Site CA of the saved settings as environment variables, for the
+// tools the appliance runs that reach the internet.
+func (a *Appliance) OutboundEnv() ([]string, error) {
+	var env []string
 	// The setting wins over the service's own environment, which only the installer sets.
 	saved := a.SavedSettings()
 	if saved != nil && saved.Proxy.Enabled() {
@@ -371,7 +428,7 @@ func (a *Appliance) env(passphrase string, auth []string) ([]string, error) {
 	}
 	if saved != nil && saved.OutboundCA() != "" {
 		path := filepath.Join(a.workdir(), "outbound-ca.pem")
-		if err := writeFileAtomic(path, []byte(saved.OutboundCA())); err != nil {
+		if err := WriteFileAtomic(path, []byte(saved.OutboundCA())); err != nil {
 			return nil, err
 		}
 		// Go reads this file beside the system's certificate directories, so public hosts stay trusted.
@@ -398,10 +455,40 @@ func moduleProxy(s *Settings, proxmoxURL string) map[string]any {
 // the next run then fails on them as already there.
 const tofuGrace = 5 * time.Minute
 
+const (
+	tofuApply = "apply"
+	// providersSize is what the pinned providers take in .terraform, and stateMargin what the state,
+	// its backup and a plan's files need beside them.
+	providersSize = 256 * mebibyte
+	stateMargin   = 64 * mebibyte
+)
+
+// checkRoom refuses an OpenTofu command that writes state or providers where the disk has no room
+// for them. A disk filling up mid-apply can leave a truncated state and VMs it no longer knows.
+func (a *Appliance) checkRoom(command string) error {
+	switch command {
+	case "init", tofuApply, "destroy", "state":
+	default:
+		return nil
+	}
+	need := uint64(stateMargin)
+	if _, err := os.Stat(filepath.Join(a.workdir(), ".terraform", "providers")); err != nil {
+		need += providersSize
+	}
+	free := a.FreeSpace
+	if free == nil {
+		free = diskFree
+	}
+	return checkRoom(free, a.workdir(), need, "OpenTofu")
+}
+
 // tofu runs one OpenTofu command in the working directory, logging into the job what message makes
 // of each line of its output. A job with a deadline interrupts it tofuGrace before, so that it
 // stops while the sign-in it runs on still holds, and kills it only at the deadline.
 func (a *Appliance) tofu(ctx context.Context, j *Job, env []string, message func(line string) string, args ...string) error {
+	if err := a.checkRoom(args[0]); err != nil {
+		return err
+	}
 	// OpenTofu echoes a failed request's proxy now and then, and the log goes to the interface.
 	if saved := a.SavedSettings(); saved != nil {
 		j.Hide(saved.Proxy.Secrets()...)

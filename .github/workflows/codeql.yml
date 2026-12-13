@@ -8,8 +8,10 @@ name: codeql
 on:
   push:
     branches: [main]
-  # Every pull request, whatever it targets, so that one stacked on another is checked too.
+  # Every pull request, whatever it targets, so that one stacked on another is checked too, once it
+  # is ready for review.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   # renovate.yml starts it on Renovate's branch after it pushes there with GITHUB_TOKEN, whose
   # pushes start no workflow.
   workflow_dispatch:
@@ -26,6 +28,7 @@ concurrency:
 jobs:
   analyse:
     name: codeql (${{ matrix.language }})
+    if: ${{ !github.event.pull_request.draft }}
     strategy:
       fail-fast: false
       matrix:

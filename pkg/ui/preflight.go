@@ -72,8 +72,22 @@ func (s *Server) inventory(ctx context.Context, u user, settings *appliance.Sett
 		if idErr := s.readVMIDs(ctx, u, inv); idErr != nil {
 			return nil, idErr
 		}
+		runs, runsErr := s.managementRuns(ctx, u)
+		if runsErr != nil {
+			return nil, runsErr
+		}
+		inv.ManagementRuns = runs
 	}
 	return inv, nil
+}
+
+// managementRuns tells whether a management cluster runs here. What the user may not read counts as absent.
+func (s *Server) managementRuns(ctx context.Context, u user) (bool, error) {
+	runs, err := s.Accounts.ManagementRuns(ctx, u.ticket)
+	if err != nil && !errors.Is(err, pve.ErrForbidden) {
+		return false, fmt.Errorf("reading the VMs: %w", err)
+	}
+	return runs, nil
 }
 
 // readVMIDs reads the datacenter's next-id range and the IDs in use. A user who may not read the
@@ -182,6 +196,7 @@ func (s *Server) setupCheck(w http.ResponseWriter, r *http.Request, u user) {
 	site := s.Appliance.CheckSite(r.Context(), &req.Settings)
 	findings.Errors = append(findings.Errors, site.Errors...)
 	findings.Warnings = append(findings.Warnings, site.Warnings...)
+	findings.Warnings = append(findings.Warnings, req.Settings.EgressWarnings()...)
 	findings.MissingRoots = site.MissingRoots
 	writeJSON(w, http.StatusOK, findings)
 }

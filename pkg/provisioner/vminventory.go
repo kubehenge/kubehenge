@@ -63,14 +63,77 @@ func VMsMissingMessage(n int) string {
 		"Delete the cluster, or restore its VMs in Proxmox VE. Create it again from its exported spec if it should run.", n)
 }
 
-// inventoryGuest is a VM as Proxmox VE's resource list shows it, with the pool it is in.
-type inventoryGuest struct {
-	VMID int64  `json:"vmid"`
-	Name string `json:"name"`
-	Node string `json:"node"`
-	Type string `json:"type"`
-	Lock string `json:"lock"`
-	Pool string `json:"pool"`
+// machineVM is the pool and name a ProxmoxMachine's VM was made with. Proxmox VE hands a freed VM
+// ID to the next VM, so a VM is the machine's only where its pool and name agree as well as its ID.
+type machineVM struct {
+	pool, name string
+}
+
+// ownership is what the clusters' machines and volume holders own in Proxmox VE.
+type ownership struct {
+	vms map[int64]machineVM
+	// pools are the clusters' own pools, and kept the names of the volume VMs in them.
+	pools, kept map[string]bool
+}
+
+func newOwnership() *ownership {
+	return &ownership{vms: map[int64]machineVM{}, pools: map[string]bool{}, kept: map[string]bool{}}
+}
+
+// add records what cluster c's ProxmoxMachines and volume holders own, and returns the VM IDs the
+// machines record.
+func (o *ownership) add(ctx context.Context, r client.Reader, workloadPool string, c *clusterv1.Cluster) ([]int64, error) {
+	pms := proxmoxMachineList()
+	if err := r.List(ctx, pms, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {
+		return nil, fmt.Errorf("listing the ProxmoxMachines of %s/%s: %w", c.Namespace, c.Name, err)
+	}
+	names, namesErr := NamesFor(workloadPool, c.Namespace, c.Name)
+	if namesErr == nil {
+		o.pools[names.Pool] = true
+		o.kept[names.VolumeOwner], o.kept[names.VolumeHolders()] = true, true
+	}
+	var ids []int64
+	for i := range pms.Items {
+		if id, found, _ := unstructured.NestedInt64(pms.Items[i].Object, "spec", "virtualMachineID"); found && id > 0 {
+			ids = append(ids, id)
+			o.vms[id] = machineVM{pool: names.Pool, name: vmNameOf(&pms.Items[i], c.Name)}
+		}
+	}
+	return ids, nil
+}
+
+// loadOwnership reads what every Kubehenge cluster owns.
+func loadOwnership(ctx context.Context, r client.Reader, classNamespace, workloadPool string) (*ownership, error) {
+	clusters := &clusterv1.ClusterList{}
+	if err := r.List(ctx, clusters); err != nil {
+		return nil, fmt.Errorf("listing the clusters: %w", err)
+	}
+	o := newOwnership()
+	var errs []error
+	for i := range clusters.Items {
+		if c := &clusters.Items[i]; Owns(c, classNamespace) {
+			_, err := o.add(ctx, r, workloadPool, c)
+			errs = append(errs, err)
+		}
+	}
+	return o, errors.Join(errs...)
+}
+
+// unowned are the VMs in a pool under the workload pool that belong to no Cluster: those of a pool
+// no Cluster has, and those in a Cluster's pool that no machine and no volume holder names, by VM
+// ID, pool and name together. A VM being created or cloned is left for the next look.
+func (o *ownership) unowned(guests []pveGuest, workloadPool string) []pveGuest {
+	var out []pveGuest
+	for _, g := range guests {
+		if g.Type != qemuType || !strings.HasPrefix(g.Pool, workloadPool+"/") || slices.Contains(transientLocks, g.Lock) {
+			continue
+		}
+		if o.vms[g.VMID] == (machineVM{pool: g.Pool, name: g.Name}) || o.pools[g.Pool] && o.kept[g.Name] {
+			continue
+		}
+		out = append(out, g)
+	}
+	return out
 }
 
 // VMInventory compares the cluster list with Proxmox VE: after a restore of the management
@@ -105,11 +168,11 @@ func (v *VMInventory) Start(ctx context.Context) error {
 func (v *VMInventory) Check(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, watchReadTimeout)
 	defer cancel()
-	var list []inventoryGuest
+	var list []pveGuest
 	if err := v.Proxmox.Get(ctx, "/cluster/resources?type=vm", &list); err != nil {
 		return fmt.Errorf("listing the VMs: %w", err)
 	}
-	guests := map[int64]*inventoryGuest{}
+	guests := map[int64]*pveGuest{}
 	for i := range list {
 		if g := &list[i]; g.Type == qemuType {
 			guests[g.VMID] = g
@@ -123,49 +186,25 @@ func (v *VMInventory) Check(ctx context.Context) error {
 	if err := v.Client.List(ctx, clusters); err != nil {
 		return fmt.Errorf("listing the clusters: %w", err)
 	}
-	owned := map[int64]bool{}
-	pools := map[string]bool{}
-	kept := map[string]bool{}
+	own := newOwnership()
 	var errs []error
 	for i := range clusters.Items {
 		c := &clusters.Items[i]
 		if !Owns(c, v.ClassNamespace) {
 			continue
 		}
-		ids, err := v.machineVMs(ctx, c)
+		ids, err := own.add(ctx, v.Client, v.WorkloadPool, c)
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		for _, id := range ids {
-			owned[id] = true
-		}
-		if names, err := NamesFor(v.WorkloadPool, c.Namespace, c.Name); err == nil {
-			pools[names.Pool] = true
-			kept[names.VolumeOwner], kept[names.VolumeHolders()] = true, true
-		}
 		errs = append(errs, v.markMissing(ctx, c, ids, guests))
 	}
-	errs = append(errs, v.publishUnowned(ctx, guests, owned, pools, kept))
+	errs = append(errs, v.publishUnowned(ctx, own.unowned(list, v.WorkloadPool)))
 	return errors.Join(errs...)
 }
 
-// machineVMs lists the VMs the cluster's ProxmoxMachines record.
-func (v *VMInventory) machineVMs(ctx context.Context, c *clusterv1.Cluster) ([]int64, error) {
-	pms := proxmoxMachineList()
-	if err := v.Client.List(ctx, pms, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err != nil {
-		return nil, fmt.Errorf("listing the ProxmoxMachines of %s/%s: %w", c.Namespace, c.Name, err)
-	}
-	var ids []int64
-	for i := range pms.Items {
-		if id, found, _ := unstructured.NestedInt64(pms.Items[i].Object, "spec", "virtualMachineID"); found && id > 0 {
-			ids = append(ids, id)
-		}
-	}
-	return ids, nil
-}
-
-func (v *VMInventory) markMissing(ctx context.Context, c *clusterv1.Cluster, ids []int64, guests map[int64]*inventoryGuest) error {
+func (v *VMInventory) markMissing(ctx context.Context, c *clusterv1.Cluster, ids []int64, guests map[int64]*pveGuest) error {
 	if !c.DeletionTimestamp.IsZero() {
 		return nil
 	}
@@ -180,18 +219,10 @@ func (v *VMInventory) markMissing(ctx context.Context, c *clusterv1.Cluster, ids
 	return w.mark(ctx, c, VMsMissingCondition, cond, "VMsFound", "the cluster's VMs exist in Proxmox VE again")
 }
 
-// publishUnowned records the VMs in a pool under the workload pool that belong to no Cluster: those
-// of a pool no Cluster has, and those in a Cluster's pool that no machine and no volume holder
-// names. A VM being created or cloned is left for the next look.
-func (v *VMInventory) publishUnowned(ctx context.Context, guests map[int64]*inventoryGuest, owned map[int64]bool, pools, kept map[string]bool) error {
+// publishUnowned records the VMs that belong to no Cluster.
+func (v *VMInventory) publishUnowned(ctx context.Context, unowned []pveGuest) error {
 	out := UnownedVMs{Checked: v.now().UTC(), VMs: []UnownedVM{}}
-	for _, g := range guests {
-		if !strings.HasPrefix(g.Pool, v.WorkloadPool+"/") || owned[g.VMID] || slices.Contains(transientLocks, g.Lock) {
-			continue
-		}
-		if pools[g.Pool] && kept[g.Name] {
-			continue
-		}
+	for _, g := range unowned {
 		out.VMs = append(out.VMs, UnownedVM{VMID: g.VMID, Name: g.Name, Node: g.Node, Pool: g.Pool})
 	}
 	slices.SortFunc(out.VMs, func(a, b UnownedVM) int { return int(a.VMID - b.VMID) })
