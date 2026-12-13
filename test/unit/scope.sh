@@ -118,7 +118,7 @@ expect test/e2e/workload-cluster.sh cluster-mesh yes
 expect test/e2e/workload-cluster.sh appliance no
 # Without a base to compare with, any change to the values may touch Rancher's.
 expect charts/kubehenge/values.yaml rancher yes
-for t in rancher two-nodes control-plane-ha management-cluster-upgrade appliance-upgrade management-grow; do
+for t in rancher two-nodes control-plane-ha management-cluster-upgrade appliance-upgrade management-grow change-mix; do
     expect pkg/provisioner/cluster.go "${t}" no
     [ "${t}" = rancher ] || expect charts/kubehenge/values.yaml "${t}" no
     expect test/e2e/common.sh "${t}" no
@@ -343,7 +343,7 @@ problems=${checks%%|*}
 rest=${checks#*|}
 tests_of_all=${rest%%|*}
 pairs=${rest#*|}
-for t in ${tests_of_all} management-cluster-upgrade rancher control-plane-ha two-nodes appliance-upgrade management-grow; do
+for t in ${tests_of_all} management-cluster-upgrade rancher control-plane-ha two-nodes appliance-upgrade management-grow change-mix; do
     case " ${nightly_tests}" in
         *" ${t} "*) ;;
         *)
