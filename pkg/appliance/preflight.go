@@ -143,7 +143,7 @@ func (s *Settings) Preflight(inv *Inventory, owned bool) Findings { //nolint:rev
 		s.checkWorkloadVMIDs(inv, &f)
 	}
 	if owned {
-		checkRoom(inv, &f, s.gainedVMs(inv.Placed))
+		checkNodeRoom(inv, &f, s.gainedVMs(inv.Placed))
 	}
 	s.checkAPIFamily(inv, &f)
 	s.checkAPIReach(inv, &f)
@@ -476,11 +476,11 @@ func (s *Settings) checkBuildPlace(inv *Inventory, f *Findings) {
 }
 
 func (s *Settings) checkMemory(inv *Inventory, f *Findings) {
-	checkRoom(inv, f, s.vmsOn())
+	checkNodeRoom(inv, f, s.vmsOn())
 }
 
-// checkRoom checks that each node has the memory for the management VMs it is to hold.
-func checkRoom(inv *Inventory, f *Findings, vms map[string]int) {
+// checkNodeRoom checks that each node has the memory for the management VMs it is to hold.
+func checkNodeRoom(inv *Inventory, f *Findings, vms map[string]int) {
 	for node, count := range vms {
 		i := slices.IndexFunc(inv.Nodes, func(n pve.Node) bool { return n.Node == node })
 		if i < 0 || inv.Nodes[i].MaxMemory == 0 {

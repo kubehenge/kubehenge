@@ -248,11 +248,14 @@ func TestVMWatchSaysWhichVMsDoNotRun(t *testing.T) {
 	if cond := f.look(time.Minute, VMsCondition); cond != nil {
 		t.Fatalf("within the grace: %+v", cond)
 	}
+	heldAt := f.now
+	f.drain()
 	cond := f.look(vmStateGrace, VMsCondition)
 	if cond == nil || cond.Reason != VMsIOError {
 		t.Fatalf("condition %+v", cond)
 	}
-	want := "web-cp-0 (VM 101 on pve1) paused: disk error; web-cp-1 (VM 102 on pve2) paused; web-cp-2 (VM 103 on pve3) stopped"
+	want := "web-cp-0 (VM 101 on pve1) paused: disk error; web-cp-1 (VM 102 on pve2) paused; web-cp-2 (VM 103 on pve3) stopped, replaced at " +
+		heldAt.Add(defaultCeiling).UTC().Format(holdClockLayout) + " unless started"
 	if MessageHead(cond.Message) != want {
 		t.Errorf("head %q\nwant %q", MessageHead(cond.Message), want)
 	}

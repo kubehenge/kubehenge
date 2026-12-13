@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 const (
@@ -247,10 +249,16 @@ func TestUnattendedApply(t *testing.T) {
 	if err := os.Remove(filepath.Join(a.Dir, "fake-tofu.log")); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.ApplyUnattended(func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+	var deadline time.Time
+	started := time.Now()
+	if err := a.ApplyUnattended(func(ctx context.Context, k []byte) error { deadline, _ = ctx.Deadline(); ready <- k; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	j := waitFor(t, a)
+	// A token never expires, so the run is not held to a ticket's two hours.
+	if deadline.Sub(started) <= pve.TicketLifetime+time.Hour {
+		t.Errorf("an automatic run's deadline is %v after its start", deadline.Sub(started))
+	}
 	if j.State != "succeeded" || !j.Automatic || j.User != upgraderUser {
 		t.Fatalf("job = %+v", j)
 	}

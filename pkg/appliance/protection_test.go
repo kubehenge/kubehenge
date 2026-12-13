@@ -202,6 +202,7 @@ func TestApplyRunsAgainWhileEtcdTimesOut(t *testing.T) {
 //   - w a webhook with no route, c a webhook that refused the connection
 //   - r a webhook that refused the change, j w and r joined by Helm
 //   - k the API server itself refusing the connection
+//   - o a chart registry's outage, m a chart the registry does not have
 func TestApplyRunsAgainWhenARunMadeNothing(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -224,6 +225,10 @@ func TestApplyRunsAgainWhenARunMadeNothing(t *testing.T) {
 		{"a webhook refused the connection", "c\n", StateSucceeded, 2},
 		{"Helm joined a webhook that did not answer and a refusal", "j\n", StateFailed, 1},
 		{"the API server refused the connection", "k\n", StateFailed, 1},
+		{"a chart registry was down", "o\n", StateSucceeded, 2},
+		{"a chart registry stayed down", strings.Repeat("o\n", 3), StateFailed, 3},
+		{"a chart was not in its registry", "m\n", StateFailed, 1},
+		{"a chart registry was down and a webhook refused", "or\n", StateFailed, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

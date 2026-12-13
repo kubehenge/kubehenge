@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/kubernetes"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -104,9 +106,84 @@ func withManagementCluster(t *testing.T, h *harness) *appliance.Appliance {
 	}
 	management := k8sfake.NewClientset()
 	a.ManagementClient = func([]byte) (kubernetes.Interface, error) { return management, nil }
+	controlPlane(t, h.kube, "")
 	h.server.Appliance = a
 	h.server.NewKube = func([]byte) (client.Client, error) { return h.kube, nil }
 	return a
+}
+
+// controlPlane puts three control-plane nodes in the management cluster, each with a ready
+// kube-apiserver pod, except that the node named down is not ready.
+func controlPlane(t *testing.T, kube client.Client, down string) {
+	t.Helper()
+	for _, name := range []string{"kubehenge-cp-0", "kubehenge-cp-1", "kubehenge-cp-2"} {
+		ready := corev1.ConditionTrue
+		if name == down {
+			ready = corev1.ConditionFalse
+		}
+		node := &corev1.Node{Name: name, Labels: map[string]string{"node-role.kubernetes.io/control-plane": ""}}
+		pod := &corev1.Pod{
+			Name: "kube-apiserver-" + name, Namespace: "kube-system", Spec: corev1.PodSpec{NodeName: name},
+			Status: corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}},
+		}
+		ctx := context.Background()
+		if err := kube.Create(ctx, node); err != nil && !apierrors.IsAlreadyExists(err) {
+			t.Fatal(err)
+		}
+		node.Status.Conditions = []corev1.NodeCondition{{Type: corev1.NodeReady, Status: ready}}
+		if err := kube.Status().Update(ctx, node); err != nil {
+			t.Fatal(err)
+		}
+		if err := kube.Create(ctx, pod); err != nil && !apierrors.IsAlreadyExists(err) {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A node of the management cluster that does not answer holds the automatic run back, without
+// recording the release as followed. Once every node answers, the same release starts.
+func TestAutomaticManagementUpgradeWaitsForNodes(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	released(t, a)
+	if err := a.KeepUnattended(appliance.Unattended{Passphrase: statePassphrase, Token: upgraderUser + "!apply=5ec2e7", By: "admin@pve"}); err != nil {
+		t.Fatal(err)
+	}
+	manual := a.Current().Started
+	controlPlane(t, h.kube, "kubehenge-cp-1")
+	h.server.applyDueManagement()
+	if j := a.Current(); j.Automatic || !j.Started.Equal(manual) || a.Followed() == a.Release || !h.server.followPending() {
+		t.Fatalf("started with a node down: %+v, followed %q", j, a.Followed())
+	}
+	if got, want := h.server.managementAutomatic(t.Context()).Waiting, "Waits until every management node answers: kubehenge-cp-1 does not."; got != want {
+		t.Fatalf("waiting = %q, want %q", got, want)
+	}
+
+	controlPlane(t, h.kube, "")
+	h.server.applyDueManagement()
+	if j := jobEnded(t, a); !j.Automatic || j.State != "succeeded" || a.Followed() != "0.2.0" {
+		t.Fatalf("the automatic run: %+v, followed %q", j, a.Followed())
+	}
+	if got := h.server.managementAutomatic(t.Context()).Waiting; got != "" {
+		t.Fatalf("still waiting: %q", got)
+	}
+}
+
+// A wait shown for an earlier minute does not outlive a minute that returns before the wait check.
+func TestManagementWaitClearsOnEarlyReturn(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	released(t, a)
+	wait := "Waits until every management node answers: kubehenge-cp-1 does not."
+	h.server.upgradeWait.Store(&wait)
+	h.server.applyDueManagement()
+	if got := h.server.upgradeWait.Load(); got != nil {
+		t.Fatalf("stale wait kept: %q", *got)
+	}
 }
 
 func jobEnded(t *testing.T, a *appliance.Appliance) *appliance.JobView {
@@ -427,6 +504,38 @@ func TestSwitchOffLeavesNoLiveToken(t *testing.T) {
 	}
 }
 
+// A grant that fails for another reason than a missing user leaves the user and its token as they
+// are. A user that is gone is made anew.
+func TestAFailedGrantKeepsTheUpgraderUser(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	if err := a.KeepUnattended(appliance.Unattended{Token: upgraderUser + "!apply=old", By: "admin@pve", Narrow: true}); err != nil {
+		t.Fatal(err)
+	}
+	h.accounts.users = map[string]string{upgraderUser: upgraderUser + "!apply=old"}
+	dev := &pve.Ticket{Username: "dev@pve", Ticket: "PVE:dev@pve:1", CSRF: "csrf", Issued: time.Now()}
+	if err := h.server.switchOnUpgrades(t.Context(), dev, ""); !errors.Is(err, pve.ErrForbidden) {
+		t.Fatalf("err = %v, want ErrForbidden", err)
+	}
+	if got := h.accounts.users[upgraderUser]; got != upgraderUser+"!apply=old" {
+		t.Fatalf("the user's token = %q", got)
+	}
+	if token, err := a.UnattendedToken(); err != nil || token != upgraderUser+"!apply=old" {
+		t.Fatalf("kept token %q, %v", token, err)
+	}
+
+	h.accounts.users = nil
+	admin := &pve.Ticket{Username: "admin@pve", Ticket: "PVE:admin@pve:1", CSRF: "csrf", Issued: time.Now()}
+	if err := h.server.switchOnUpgrades(t.Context(), admin, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.accounts.users[upgraderUser]; got != upgraderUser+"!apply=5ec2e7" {
+		t.Fatalf("the user's token = %q", got)
+	}
+}
+
 // A restore without the key is mended by switching on again, one click, which makes the user anew.
 func TestRenewingAfterTheKeyIsLost(t *testing.T) {
 	t.Parallel()
@@ -445,6 +554,42 @@ func TestRenewingAfterTheKeyIsLost(t *testing.T) {
 	expect(t, b.do("PUT", "/api/appliance/upgrades/management", "{}"), http.StatusOK)
 	if got := managementView(t, b); !got.On || got.KeyLost {
 		t.Fatalf("after renewing: %+v", got)
+	}
+}
+
+// A token an administrator deleted or disabled shows as refused, with the Renew path open, and
+// switching on again makes a new one. A failure that is no refusal replaces nothing.
+func TestRefusedUpgraderTokenIsRenewed(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	applyAs(t, a, h.server)
+	b := h.browser()
+	b.signIn("admin@pve")
+	if got := managementView(t, b); !got.On || got.Refused {
+		t.Fatalf("before: %+v", got)
+	}
+	made := h.accounts.upgradersMade
+	h.accounts.tokenUserErr = errors.New("connection refused")
+	if got := h.server.upgraderTokenRefused(t.Context(), true); got {
+		t.Fatal("a failure that is no refusal counted as lost")
+	}
+	expect(t, b.do("PUT", "/api/appliance/upgrades/management", "{}"), http.StatusOK)
+	if h.accounts.upgradersMade != made {
+		t.Fatal("a failure that is no refusal replaced the user")
+	}
+	h.accounts.tokenUserErr = nil
+	h.accounts.revoked = map[string]bool{upgraderUser + "!" + upgraderTokenName: true}
+	h.clock = h.clock.Add(provisioner.TokenCheckInterval + time.Minute)
+	if got := managementView(t, b); !got.On || !got.Refused || !strings.Contains(got.Failed, "refused by Proxmox VE") {
+		t.Fatalf("refused: %+v", got)
+	}
+	expect(t, b.do("PUT", "/api/appliance/upgrades/management", "{}"), http.StatusOK)
+	// The fake makes the same secret again, which a read kept for the interval still holds refused.
+	h.clock = h.clock.Add(provisioner.TokenCheckInterval + time.Minute)
+	if got := managementView(t, b); !got.On || got.Refused || h.accounts.upgradersMade != made+1 {
+		t.Fatalf("after renewing: %+v, made %d", got, h.accounts.upgradersMade)
 	}
 }
 
