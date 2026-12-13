@@ -166,7 +166,7 @@ locals {
     "ControlPlaneProvider/talos" = "ghcr.io/kubehenge/cluster-api-control-plane-provider-talos:v0.6.0@sha256:fdd30ae41424e6f36b30c5aa4ab13f46bf159050b365ed2d0194c053523c7bd2"
   }
 
-  # capmox v0.9.2 lacks nine fixes, which scripts/capmox-patches adds to the
+  # capmox v0.9.2 lacks ten fixes, which scripts/capmox-patches adds to the
   # release. A failed clone forgets its VM ID. Kept while the ID stays free, the machine keeps
   # looking for a VM that was never made, and never clones again. A clone's VM ID is stored before the clone starts. The
   # spec and the status are written apart, so a spec write that failed after the clone left its task
@@ -183,6 +183,7 @@ locals {
   # the deletion waited for the 10-hour resync. A VM ID that Proxmox VE 9.2.31 and later report as
   # "guest ID <id> is already in use" counts as taken. go-proxmox matches only the older "VM <id>
   # already exists", so every machine delete failed and the VM ID search found no free ID.
+  # A machine's cloud-init ISO goes to spec.cloudInitStorage, which the release's CRDs get through the module's patches.
   # The build runs on the release's own manifests.
   # scripts/provider-image.sh builds it reproducibly, and a release publishes it only when it comes out with this digest. It applies
   # only while capmox is at `release`.
@@ -192,11 +193,11 @@ locals {
     release  = "v0.9.2"
     commit   = "0691ffd179cef609cad6f26fc3beed82927f30a3"
     # capmox's own image is built with Go 1.26 on distroless static.
-    go         = "go1.26.10"
+    go         = "go1.26.12"
     base_image = "gcr.io/distroless/static:nonroot@sha256:e2e927ec666bae08560abb3c55d0659eceabb657f56b6782ab500a9fc7f555e3"
-    image      = "ghcr.io/kubehenge/cluster-api-provider-proxmox@sha256:83b2d8cf06e652dadb4509d2f01c2ffcfef9c5aae79b1fe78a8aad32640f0e73"
+    image      = "ghcr.io/kubehenge/cluster-api-provider-proxmox@sha256:5ca12c8d5453373363945f51b392ef0da5ff22d4f040dea9e8f4b2968c0ce911"
     # The patched package's tests, which the build runs first.
-    tests = "./pkg/proxmox/goproxmox/ ./internal/service/vmservice/"
+    tests = "./pkg/proxmox/goproxmox/ ./internal/service/vmservice/ ./internal/inject/"
   }
 
   # The Add-on Provider for Helm creates a cluster's HelmReleaseProxy under a generated name and
@@ -212,9 +213,9 @@ locals {
     release  = "v0.6.6"
     commit   = "5fc90df594c01b441c1e67f776251a15bd2e1374"
     # The provider's own image is built with Go 1.26 on distroless static.
-    go         = "go1.26.11"
+    go         = "go1.26.12"
     base_image = "gcr.io/distroless/static:nonroot@sha256:e2e927ec666bae08560abb3c55d0659eceabb657f56b6782ab500a9fc7f555e3"
-    image      = "ghcr.io/kubehenge/cluster-api-addon-provider-helm@sha256:c42256757c01b3a01b07b1f58c7fbc519b8dcf50530619bbb51ee3316a411e9a"
+    image      = "ghcr.io/kubehenge/cluster-api-addon-provider-helm@sha256:f2fb36fc8e40ce61ebd709890c9abdd3101b4f381060bca91853fb7169cfff43"
   }
 
   # Proxmox VE refuses to remove a drive from a protected VM, and every management node VM is
@@ -228,9 +229,9 @@ locals {
     release  = "v0.20.0"
     commit   = "a7aacee7a2144a43be08503068fe0b9caf3d0b4e"
     # The plugin's own image is built with Go 1.26 on distroless static.
-    go         = "go1.26.10"
+    go         = "go1.26.12"
     base_image = "gcr.io/distroless/static:nonroot@sha256:e2e927ec666bae08560abb3c55d0659eceabb657f56b6782ab500a9fc7f555e3"
-    image      = "ghcr.io/kubehenge/proxmox-csi-controller@sha256:174ef40d3c90ef425114b76719c5a2cc6c5201bf65162d57828293803485272a"
+    image      = "ghcr.io/kubehenge/proxmox-csi-controller@sha256:b9db806b6be119628f05c7c46aa27b9b133543a44345da3ffee60519e34e86c5"
     # The patched package's tests, which the build runs first. They build on Linux only.
     tests = "./pkg/csi/"
   }

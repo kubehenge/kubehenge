@@ -521,8 +521,9 @@ Under a NetworkPolicy that denies by default, allow ztunnel's port 15008/TCP bet
 
 - The management side's proxy ([below](#behind-a-proxy)) and its exceptions are the default.
 - Add-on settings and node files are plain text, so a proxy address holding a user name or password is not passed on. Give the cluster its own address without credentials.
-- The cluster's pod and service ranges, `localhost`, `127.0.0.1`, `.svc` and `.cluster.local` bypass the proxy. Add an internal S3 store, Git server or identity provider under Exceptions.
+- The cluster's pod and service ranges, `localhost`, `127.0.0.1`, `.svc` and `.cluster.local` bypass the proxy. Add an internal S3 store, Git server, ACME server or identity provider under Exceptions.
 - The add-ons' pods do not trust a proxy that re-signs TLS. Kubehenge does not add its authority to them.
+- Git over SSH does not go through the proxy. Behind a proxy, read a GitOps repository over HTTPS.
 
 #### GitOps
 
@@ -538,11 +539,15 @@ Give the repository's URL, branch or ref and directory, and how it is read:
 - With a user name and read-only token over HTTPS, stored under **Options** once the cluster exists.
 - With a Secret of your own.
 
+Over SSH the repository is reached directly, as an HTTP proxy does not carry SSH, so a site whose forge is reachable only through the proxy needs HTTPS. The cluster check warns of it.
+
 Over SSH, give the server's host keys as `known_hosts` lines, from the forge's published keys or `ssh-keygen -F <host>`. Kubehenge never reads them from the network. It shows their fingerprints beside the deploy key.
+
+The deploy key stays when GitOps is switched off, for switching it on again. Remove it from the repository if it is not coming back.
 
 ##### Argo CD and Flux interfaces
 
-Argo CD signs in through the cluster's first identity provider, its local admin disabled. The provider's groups listed as admins administer it. Nobody else has any rights in it. With a host name it is served through the ingress controller. Without one, reach it with `kubectl -n argocd port-forward svc/argocd-server 8080:80`.
+Argo CD signs in through the cluster's first identity provider, its local admin disabled. The provider's groups listed as admins administer it. Nobody else has any rights in it. Without an identity provider nobody can sign in, and it syncs all the same. With a host name it is served through the ingress controller. Without one, reach it with `kubectl -n argocd port-forward svc/argocd-server 8080:80`.
 
 Flux's web interface is off by default. Switched on, it shows every Flux object and the workloads they deployed at its host name. Those signed in can reconcile, suspend and resume them, with their RBAC rights. It signs in with a client secret.
 
@@ -798,7 +803,7 @@ A new cluster sets them under **Node timeouts** in **General**. [upgrading.md](u
 
 ## Autoscaling
 
-An autoscaled pool is sized by the [cluster autoscaler](https://github.com/kubernetes/autoscaler/tree/master/cluster-autoscaler) through Cluster API. It adds a worker while pods wait for room it would give them, up to the pool's most. It removes a worker unneeded for 10 minutes, down to its fewest. Kubehenge's controller runs one autoscaler per cluster while any of its pools is autoscaled. It removes the autoscaler with everything it was given once none is.
+An autoscaled pool is sized by the [cluster autoscaler](https://github.com/kubernetes/autoscaler/tree/master/cluster-autoscaler) through Cluster API. It adds a worker while pods wait for room it would give them, up to the pool's most. It removes a worker unneeded for 10 minutes, down to its fewest. Kubehenge's controller runs one autoscaler per cluster while any of its pools is autoscaled. It removes the autoscaler with everything it was given once none is. While the autoscaler has not run for five minutes, the pool's line in **Health** says so, with the reason, such as ImagePullBackOff, since the pool then neither grows nor shrinks.
 
 ### Switching on and off
 
@@ -970,7 +975,7 @@ RKE2 and k3s nodes download their release from GitHub as they boot. A release mi
 - A node checks every file against the release's pins before installing anything, so a mirror cannot change what it runs. A file the mirror lacks fails the node's boot with the file and the mirror named.
 - The interface and `kubehenge release pin --mirror` read a release's checksums from the same mirror before pinning it.
 - A mirror whose certificate the usual authorities do not sign needs its authority under Release mirror certificate. The nodes trust it for the download alone.
-- Nodes reach the mirror through the cluster's proxy unless its host is in the proxy's exceptions (`egressProxy.noProxy`).
+- Nodes reach the mirror through the cluster's proxy unless its host is in the proxy's exceptions (`egressProxy.noProxy`). Put an internal mirror host there.
 
 #### What to copy
 
@@ -991,11 +996,11 @@ Kubehenge adds these exceptions:
 - the management cluster's pod and service ranges
 - `localhost`, `127.0.0.1`, `.svc` and `.cluster.local`
 
-Add the workload clusters' node networks and any internal registry.
+Add the workload clusters' node networks and any internal registry or release mirror. The setup check and the cluster webhook warn when a mirror host that looks internal is not covered.
 
 Proxmox VE downloads disk images through the datacenter's proxy. The Add-on Provider for Helm gets the authority too.
 
-A workload cluster that sets no proxy of its own sends its nodes and add-ons through this one, with its exceptions ([below](#sites-with-limited-access)). Its nodes trust the proxy's authority. A proxy address that holds a user name or password is not passed on, since node files and add-on settings are plain text. Those clusters go direct, with a `ProxyNotPassedOn` Warning event, unless they set a proxy address of their own. A change of the proxy replaces their nodes one at a time.
+A workload cluster that sets no proxy of its own sends its nodes and add-ons through this one, with its exceptions ([below](#sites-with-limited-access)). Its nodes trust the proxy's authority. A proxy address that holds a user name or password is not passed on, since node files and add-on settings are plain text. Those clusters go direct, with a `ProxyNotPassedOn` Warning event, unless they set a proxy address of their own. For nodes behind such a proxy, use a cluster proxy that lets the nodes' addresses through without credentials. A change of the proxy replaces their nodes one at a time.
 
 The site CA reaches the same downloads and the management nodes, with or without a proxy. Behind TLS inspection without a proxy, set the site CA alone. Proxmox VE downloads disk images with each node's own trust store. Add the CA to every Proxmox VE node.
 
@@ -2265,7 +2270,7 @@ kubectl -n clusters get secret prod-kubeconfig -o jsonpath='{.data.value}' | bas
 | `workerNodes` | no | The `labels` (`key`, `value`) and `taints` (`key`, `value`, `effect`) the workers register with, for every pool that sets none of its own ([Pools](#pools)). |
 | `nodeCustomisation` | no | `files`, `commands`, `kubeletArgs`, `apiServerArgs`, `controllerManagerArgs`, `schedulerArgs`, `auditPolicy` and `auditWebhook` for the nodes ([Node customisation](#node-customisation)). Changing it replaces the nodes it reaches. |
 | `loadBalancer` | no | Addresses for Services of type `LoadBalancer` ([above](#load-balancer)). `enabled` (default false). `implementation`, `metallb` (default) or `kube-vip`. `addresses`, a list of ranges, networks in CIDR notation or single addresses on the nodes' network (any routed ones with `mode: bgp`), needed while `enabled`. `mode`, `l2` (default) or `bgp` ([above](#bgp)). `bgp`, needed with `mode: bgp`: `asn` and `peers`, a list of routers with `address` and `asn`, and `authenticated` (default false) to sign the sessions with the password in the cluster's `bgp` credential. |
-| `headlamp` | no | `enabled` (default false). `hostname`, to serve it through the cluster's ingress controller. `tlsSecret`, a Secret in the `headlamp` namespace with the certificate for `hostname`. When unset, one from the certificates add-on while it is on, else the ingress controller's default certificate. `access`, `token` (default) or `view`, read-only without sign-in ([above](#add-ons)). |
+| `headlamp` | no | `enabled` (default false). `hostname`, to serve it through the cluster's ingress controller. `tlsSecret`, a Secret in the `headlamp` namespace with the certificate for `hostname`. When unset, one from the certificates add-on while it is on, else the ingress controller's default certificate. `access`, `token` (default) or `view`, read-only without sign-in ([above](#add-ons)). The cluster's page links to the web interface of each add-on with a `hostname`, as do `kubehenge cluster get` and the interface's API. |
 | `monitoring` | no | `enabled` (default false), which installs cert-manager too ([above](#add-ons)). `hostname`, to serve Grafana through the cluster's ingress controller. `tlsSecret`, a Secret in the `monitoring` namespace with the certificate for `hostname`. When unset, as for `headlamp`. `alertReceivers`, `remoteWrite` and `externalAlertmanagers`, with their secrets as stored credentials ([above](#monitoring-alerts-and-remote-write)). |
 | `logs` | no | Loki and Grafana Alloy, which need `monitoring` ([above](#add-ons)). `enabled` (default false). `collector`, `node` (default) or `api`. `retentionDays` (1 to 366, default 7). `sizeGiB`, Loki's volume (1 to 1024, default 10), which only grows. `outputs`, up to 4 more destinations ([above](#add-ons)). Each has `name`, `kind` (`syslog`, `otlp` or `loki`), `endpoint`, optional `caBundle` (PEM), `streams` (a list of `containers`, `events`, `nodes` and `audit`, default all) and `auth` (`none`, `basic` or `bearer`, default `none`). |
 | `backups` | no | Velero ([above](#back-up-and-restore)). `enabled` (default false). `target`, the name of one of the administrator's targets, needed while `enabled`. `schedule`, a cron expression of five fields or a descriptor such as `@weekly` (default `0 2 * * *`). `timeZone` (default the site time zone, else `UTC`). `retentionDays` (1 to 3650, default 7). `volumes`, `all` (default) or `annotated`, only the volumes a pod names in its `backup.velero.io/backup-volumes` annotation. `existingSecret`, a Secret of your own in the cluster's `velero` namespace. It holds the store's keys as Velero's credentials file under the key `cloud`. It replaces the credential stored through the interface for the cluster, or else for every cluster. Kubehenge creates the namespace, and switching backups off deletes it with the Secret. `readFrom`, up to 10 clusters of the same namespace backing up to the same target whose backups this one lists to restore ([Restore into another cluster](#restore-into-another-cluster)). |

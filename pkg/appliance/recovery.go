@@ -318,7 +318,7 @@ func (a *Appliance) ImportState(ctx context.Context, sealed []byte, exportPassph
 		{filepath.Join(a.workdir(), "terraform.tfstate"), b.State},
 	}
 	for _, f := range files {
-		if err := writeFileAtomic(f.path, f.data); err != nil {
+		if err := WriteFileAtomic(f.path, f.data); err != nil {
 			return err
 		}
 	}
@@ -342,7 +342,7 @@ func (a *Appliance) ImportState(ctx context.Context, sealed []byte, exportPassph
 	// reads the admin talosconfig from the state, works without it.
 	if a.Talos != nil {
 		if talosconfig, err := a.etcdBackupCredential(ctx, []byte(b.Talosconfig), &keys); err == nil {
-			if err := writeFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
+			if err := WriteFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
 				return err
 			}
 			return writeJSONFile(a.etcdBackupFile("keys.json"), keys)
@@ -361,9 +361,9 @@ func (a *Appliance) importStateKey(b *exportBundle) error {
 	}
 	switch {
 	case len(b.SealedStateKey) > 0:
-		return writeFileAtomic(a.sealedStateKeyPath(), b.SealedStateKey)
+		return WriteFileAtomic(a.sealedStateKeyPath(), b.SealedStateKey)
 	case b.StateKey != "":
-		return writeFileAtomic(a.stateKeyPath(), []byte(b.StateKey))
+		return WriteFileAtomic(a.stateKeyPath(), []byte(b.StateKey))
 	}
 	return nil
 }
@@ -374,7 +374,7 @@ func (a *Appliance) importSpecKey(key string) error {
 	if key == "" {
 		return nil
 	}
-	return writeFileAtomic(a.specKeyFile(), []byte(key))
+	return WriteFileAtomic(a.specKeyFile(), []byte(key))
 }
 
 // recreateTargets are the module's addresses an apply creates the VMs and configures the nodes

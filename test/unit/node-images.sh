@@ -63,6 +63,15 @@ case $1 in
         shift
         echo "verify $*" >> "${CALLS}"
         case "$*" in
+            *"${STUB_FLAKY:-@none@}"*)
+                flaky=$(grep -c -F "verify" "${CALLS}")
+                if [ "${flaky}" -le "${STUB_VERIFY_FAIL:-0}" ]; then
+                    echo "GET https://registry.k8s.io: dial tcp 1.2.3.4:443: i/o timeout" >&2
+                    exit 1
+                fi
+                ;;
+        esac
+        case "$*" in
             *"${STUB_REFUSE:-@none@}"*)
                 echo "no matching signatures" >&2
                 exit 1
@@ -99,6 +108,14 @@ cat > "${tmp}/bin/crictl" << 'EOF'
 #!/bin/sh
 echo "crictl $*" >> "${CALLS}"
 case $1 in
+    pull)
+        for image; do :; done
+        pulls=$(grep -c -F "crictl pull ${image}" "${CALLS}")
+        if [ "${pulls}" -le "${STUB_PULL_FAIL:-0}" ]; then
+            echo "rpc error: dial tcp 1.2.3.4:443: i/o timeout" >&2
+            exit 1
+        fi
+        ;;
     inspecti)
         for image; do :; done
         echo "${image%:*}@sha256:1111111111111111111111111111111111111111111111111111111111111111"
@@ -166,6 +183,29 @@ same "a refusal exits 1" 1 "${status}"
 mentions "a refusal names the image" "kube-apiserver@sha256:1111111111111111111111111111111111111111111111111111111111111111 has no signature" "${out}"
 same "a refused signature is not retried" 1 "$(grep -c -e '^verify .*kube-apiserver@sha256' "${tmp}/calls" || true)"
 same "the refused image is deleted" 1 "$(grep -c -e '^crictl rmi ' "${tmp}/calls" || true)"
+
+STUB_PULL_FAIL=2 run
+same "a pull failing twice then passing exits 0" 0 "${status}"
+same "the first image is pulled three times" 3 "$(grep -c -e '^crictl pull .*kube-apiserver' "${tmp}/calls" || true)"
+sleeps=$(sed -n -e '/^sleep /p' "${tmp}/calls")
+same "the pauses grow for each image" "sleep 5
+sleep 10
+sleep 5
+sleep 10" "${sleeps}"
+mentions "a failed pull names the image and the attempt" "pulling registry.k8s.io/kube-apiserver:v1.35.0 failed, attempt 2 of 5" "${out}"
+
+STUB_PULL_FAIL=99 run
+same "a pull failing every time exits 1" 1 "${status}"
+same "the pull stops at five attempts" 5 "$(grep -c -e '^crictl pull ' "${tmp}/calls" || true)"
+same "nothing is verified" 0 "$(grep -c -e '^verify ' "${tmp}/calls" || true)"
+
+STUB_FLAKY=kube-apiserver@sha256 STUB_VERIFY_FAIL=1 run
+same "a verify dropped once then passing exits 0" 0 "${status}"
+same "the dropped verify is not deleted" 0 "$(grep -c -e '^crictl rmi ' "${tmp}/calls" || true)"
+mentions "a dropped verify names the image and the attempt" "failed, attempt 1 of 5" "${out}"
+
+STUB_REFUSE=kube-apiserver@sha256 run
+mentions "a refusal names the attempt" "(attempt 1 of 5)" "${out}"
 
 # The node runs the fetch from beside the installed script, as the test runs it from the repository.
 kubeadm=$(cat "${here}/../../pkg/templates/node/kubeadm.sh")

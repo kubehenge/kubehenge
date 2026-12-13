@@ -38,9 +38,10 @@ Only Kubehenge's own software is upgraded, never the workload clusters. The mana
 
 The updater accepts the release index, `https://kubehenge.dev/releases/index.json`, only if one of Kubehenge's release keys signed it and it has not expired.
 
+- An upgrade from the interface downloads its archives from the URLs the index names, so a site without GitHub or a proxy upgrades from the shell instead ([below](#from-the-proxmox-ve-shell)).
 - The public keys are built into each release and cannot be configured.
 - The index expires two weeks after it was signed and is signed again every week ([releasing.md](releasing.md#the-index-appliances-read)).
-- A mirror of the index and its signatures can be named with `KUBEHENGE_RELEASE_INDEX=<URL>` in the appliance's `/etc/kubehenge/appliance.env`. The same checks apply to it, so a mirror has to copy the index at least weekly.
+- A mirror of the index and its signatures can be named with `KUBEHENGE_RELEASE_INDEX=<URL>` in the appliance's `/etc/kubehenge/appliance.env`. The same checks apply to it, so a mirror has to copy the index at least weekly. The archives still come from the addresses the index names, so the appliance has to reach those too, directly or through the saved proxy.
 
 ### What is installed
 
@@ -102,7 +103,7 @@ On the Administration page, the **Management cluster** section shows the setting
 - upgrades each Cluster API provider through the Cluster API Operator, and Kubehenge's ClusterClasses and controller
 - puts back anything that drifted from the settings
 
-The same page can move the management cluster to other Proxmox VE nodes or add nodes to it. A VM given another node is migrated there.
+The same page can add nodes to the management cluster, after the ones it has. Its Proxmox VE nodes stay as they were set up, since moving a VM would move a running etcd member.
 
 #### Duration and failures
 
@@ -136,6 +137,8 @@ The [changelog](changelog.md) says which classes a release changes. Apply such a
 - at most once a day, never during another run or a template build
 - only after any Kubehenge upgrade asked for in the same hour has begun, so the run applies the newer release
 - as an ordinary run, marked on the page as started automatically
+
+The run waits while a management node does not answer, because its upgrade reboots the nodes one by one. The page names the node, and the next minute looks again.
 
 A run that fails stays on the page with its error and log. It is tried again in the next day's hour, not before. **Upgrade…** runs it at once.
 
@@ -486,6 +489,7 @@ pct exec <ctid> -- kubehenge appliance certificate acme providers
 
 - The certificate is for the [public address](#the-public-address), which must be a DNS name.
 - The proof is `tls-alpn-01` on port 443, `http-01` on port 80 or `dns-01` through a DNS provider. The ACME server must reach the appliance on that port, and `dns-01` needs none.
+- `dns-01` calls the DNS provider's API directly, not through the Setup proxy or the Site CA, so it needs direct access to that API.
 - `dns-01` takes any DNS provider in `providers`. Its credentials file holds a `NAME=value` line per variable named in [lego's provider documentation](https://go-acme.github.io/lego/dns/).
 - The HMAC key and the DNS credentials come from files, never from arguments.
 - The page shows which secrets are saved but never their values. A field left empty keeps the saved one.

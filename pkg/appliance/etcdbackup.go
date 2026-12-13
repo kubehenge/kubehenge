@@ -106,6 +106,8 @@ func (a *Appliance) stopEtcdSnapshot(ctx context.Context, j *Job) error {
 type TalosAccess interface {
 	BackupConfig(ctx context.Context, admin []byte, address string, ttl time.Duration) ([]byte, error)
 	Snapshot(ctx context.Context, talosconfig []byte, nodes []string) (io.ReadCloser, error)
+	// EtcdData tells whether any node holds etcd's data on its disk, whatever state etcd is in.
+	EtcdData(ctx context.Context, admin []byte, nodes []string) (bool, error)
 	Restore(ctx context.Context, admin []byte, nodes []string, open func() (io.ReadCloser, error), log func(string)) error
 	StartFirstEtcd(ctx context.Context, admin []byte, nodes []string, starts map[string]provisioner.EtcdStart, record func() error, log func(string))
 }
@@ -212,7 +214,7 @@ func writeJSONFile(path string, v any) error {
 	if err != nil {
 		return fmt.Errorf("encoding %s: %w", path, err)
 	}
-	return writeFileAtomic(path, raw)
+	return WriteFileAtomic(path, raw)
 }
 
 // EtcdBackups returns the backups' settings and how the last snapshot went.
@@ -310,7 +312,7 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 	if err := os.MkdirAll(a.etcdBackupDir(), privateDir); err != nil {
 		return fmt.Errorf("keeping the backups' settings: %w", err)
 	}
-	if err := writeFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
+	if err := WriteFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
 		return err
 	}
 	if err := writeJSONFile(a.etcdBackupFile("keys.json"), keys); err != nil {
@@ -355,7 +357,7 @@ func (a *Appliance) renewEtcdBackupCredential(ctx context.Context, admin []byte)
 	if err != nil {
 		return err
 	}
-	if err := writeFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
+	if err := WriteFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
 		return err
 	}
 	return writeJSONFile(a.etcdBackupFile("keys.json"), keys)
@@ -386,19 +388,24 @@ func targetOf(targets []BackupTarget, name string) BackupTarget {
 	return targets[i]
 }
 
+// OpenTarget reaches a backup target the way the saved settings say: through the proxy, trusting the
+// site CA and the target's own.
+func (a *Appliance) OpenTarget(t *provisioner.BackupTarget, credential map[string][]byte) (provisioner.ObjectStore, error) { //nolint:ireturn // an OpenStore
+	if a.Dir == "" {
+		return provisioner.OpenTarget(t, credential) //nolint:wrapcheck // the target's own errors name it
+	}
+	return provisioner.OpenTargetVia(&SavedTransport{Dir: a.Dir, ProxmoxURL: a.ProxmoxURL, ExtraCA: t.CACertificate}, t, credential) //nolint:wrapcheck // as above
+}
+
 func (a *Appliance) openEtcdStore(t *BackupTarget, keys *etcdBackupKeys) (provisioner.ObjectStore, error) { //nolint:ireturn // the store OpenStore makes
 	open := a.OpenStore
 	if open == nil {
-		open = provisioner.OpenTarget
+		open = a.OpenTarget
 	}
 	checksums := !t.NoChecksums
-	ca := t.CACertificate
-	if ca == "" && t.Endpoint != "" {
-		ca = a.siteCA()
-	}
 	store, err := open(&provisioner.BackupTarget{
 		Name: t.Name, Endpoint: t.Endpoint, Bucket: t.Bucket, Region: t.Region, Prefix: t.Prefix,
-		CACertificate: ca, Checksums: &checksums,
+		CACertificate: t.CACertificate, Checksums: &checksums,
 	}, map[string][]byte{"accessKeyID": []byte(keys.AccessKeyID), "secretAccessKey": []byte(keys.SecretAccessKey)})
 	if err != nil {
 		return nil, fmt.Errorf("target %s: %w", t.Name, err)

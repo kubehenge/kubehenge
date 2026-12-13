@@ -18,6 +18,8 @@ Environment=HOME=/var/lib/kubehenge-headlamp-server
 # people back to, https://<appliance>:8443/oidc-callback. Headlamp answers only to its loopback
 # address, so it cannot work this out from requests. The interface writes the second file when an
 # administrator changes the public address on its certificate page. Read last, it wins.
+# The proxy saved in Setup, written by the interface, which the unit picks up at its next start.
+EnvironmentFile=-/var/lib/kubehenge/headlamp-proxy.env
 EnvironmentFile=-/etc/kubehenge/headlamp.env
 EnvironmentFile=-/var/lib/kubehenge/headlamp.env
 # The plugins Headlamp ships, which the interface serves only while the shared Headlamp offers its
