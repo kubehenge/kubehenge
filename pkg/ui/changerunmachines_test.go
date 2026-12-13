@@ -82,7 +82,7 @@ func TestAStepNamesTheMachineItWorksOn(t *testing.T) {
 	}
 
 	v := changeRun(c, []clusterv1.Machine{old, fresh, worker}, &rec, where)
-	st := v.Steps[1]
+	st := v.Steps[2]
 	if st.Detail != "1 of 1 replaced. Draining one-cp-old on pve2" || v.Phase != "Replace control planes: "+st.Detail {
 		t.Errorf("detail = %q, phase = %q", st.Detail, v.Phase)
 	}
@@ -97,7 +97,7 @@ func TestAStepNamesTheMachineItWorksOn(t *testing.T) {
 	booting := machineAt("one-cp-new", controlPlaneRole, metav1.ConditionFalse, at.Add(time.Minute))
 	booting.Status.Phase = "Provisioned"
 	v = changeRun(c, []clusterv1.Machine{booting, worker}, &rec, nil)
-	if got := v.Steps[1].Detail; got != "0 of 1 replaced. Booting one-cp-new" {
+	if got := v.Steps[2].Detail; got != "0 of 1 replaced. Booting one-cp-new" {
 		t.Errorf("detail = %q", got)
 	}
 }
@@ -111,7 +111,7 @@ func TestAResizeConcernsOnlyTheMachinesItMakesOrRemoves(t *testing.T) {
 	stays := machineAt("one-w-1", workerRole, metav1.ConditionTrue, at.Add(-time.Hour))
 	added := machineAt("one-w-2", workerRole, metav1.ConditionFalse, at.Add(time.Minute))
 	v := changeRun(c, []clusterv1.Machine{stays, added}, &rec, nil)
-	st := v.Steps[1]
+	st := v.Steps[2]
 	if st.Name != "Resize" || !slices.Equal(runMachineNames(st.Machines), []string{"one-w-2"}) || st.How != "" {
 		t.Errorf("resize = %+v", st)
 	}
