@@ -258,8 +258,8 @@ If it does not come up, the updater puts the old release back. "kubehenge applia
 how the upgrade went.
 
 It waits until the upgrade ends, with one line on standard error per step, and rides out the
-restart. It exits non-zero when the upgrade failed or was rolled back. --no-wait returns once it is
-asked for.`,
+restart. It exits non-zero when the upgrade failed or was rolled back. An upgrade ends every login, so
+only one made with an API token sees its end. --no-wait returns once it is asked for.`,
 		Args: argsSay(cobra.ExactArgs(1), "give the version to upgrade to"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
@@ -291,6 +291,11 @@ func (s *applianceSession) untilUpgraded(ctx context.Context, out io.Writer, bef
 			Status *appliance.UpdateStatus `json:"status"`
 		}
 		if _, err := s.call(ctx, http.MethodGet, "/api/appliance/upgrades", nil, &v); err != nil {
+			// The upgrade ends every session, so a password login cannot see its end. That is no failure.
+			if errors.Is(err, errLoginEnded) && !errors.As(err, new(tokenRefusedError)) {
+				_, _ = fmt.Fprintln(out, "upgrade: the upgrade ended this login. Run kubehenge login again, then kubehenge appliance upgrades")
+				return true, nil
+			}
 			return false, err
 		}
 		st := v.Status

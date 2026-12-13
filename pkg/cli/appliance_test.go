@@ -71,6 +71,8 @@ type fakeInterface struct {
 	upgradeStatuses []string
 	upgradeReads    int
 	failUpgrades    int
+	// upgradeEndsLogin has the reads of the upgrade after the first answer that the login has ended.
+	upgradeEndsLogin bool
 }
 
 func newFakeInterface(t *testing.T) *fakeInterface {
@@ -108,6 +110,10 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 	}))
 	mux.HandleFunc("GET /api/appliance/upgrades", f.admin(func(w http.ResponseWriter, _ *http.Request) {
 		f.upgradeReads++
+		if f.upgradeReads > 1 && f.upgradeEndsLogin {
+			answer(w, http.StatusUnauthorized, `{"error":"not signed in"}`)
+			return
+		}
 		if f.upgradeReads > 1 && f.failUpgrades > 0 {
 			f.failUpgrades--
 			answer(w, http.StatusBadGateway, `{"error":"bad gateway"}`)

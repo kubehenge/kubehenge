@@ -51,6 +51,16 @@ func TestApplianceUpgradeRidesOutTheRestart(t *testing.T) {
 	}
 }
 
+func TestApplianceUpgradeEndingTheLoginIsNoFailure(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	f.upgradeEndsLogin = true
+	out, err := f.run(f.args("admin@pve", "upgrade", "0.2.0")...)
+	if err != nil || !strings.Contains(out, "ended this login") {
+		t.Errorf("upgrade: %v\n%s", err, out)
+	}
+}
+
 func TestApplianceUpgradeNoWaitReturnsAtOnce(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
