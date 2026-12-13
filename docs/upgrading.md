@@ -40,7 +40,7 @@ The updater accepts the release index, `https://kubehenge.dev/releases/index.jso
 
 - The public keys are built into each release and cannot be configured.
 - The index expires two weeks after it was signed and is signed again every week ([releasing.md](releasing.md#the-index-appliances-read)).
-- A mirror of the index and its signatures can be named with `KUBEHENGE_RELEASE_INDEX=<URL>` in the appliance's `/etc/kubehenge/appliance.env`. The same checks apply to it, so a mirror has to copy the index at least weekly.
+- A mirror of the index and its signatures can be named with `KUBEHENGE_RELEASE_INDEX=<URL>` in the appliance's `/etc/kubehenge/appliance.env`. The same checks apply to it, so a mirror has to copy the index at least weekly. The archives still come from the addresses the index names, so the appliance has to reach those too, directly or through the saved proxy.
 
 ### What is installed
 
@@ -102,7 +102,7 @@ On the Administration page, the **Management cluster** section shows the setting
 - upgrades each Cluster API provider through the Cluster API Operator, and Kubehenge's ClusterClasses and controller
 - puts back anything that drifted from the settings
 
-The same page can move the management cluster to other Proxmox VE nodes or add nodes to it. A VM given another node is migrated there.
+The same page can add nodes to the management cluster, after the ones it has. Its Proxmox VE nodes stay as they were set up, since moving a VM would move a running etcd member.
 
 #### Duration and failures
 
@@ -136,6 +136,8 @@ The [changelog](changelog.md) says which classes a release changes. Apply such a
 - at most once a day, never during another run or a template build
 - only after any Kubehenge upgrade asked for in the same hour has begun, so the run applies the newer release
 - as an ordinary run, marked on the page as started automatically
+
+The run waits while a management node does not answer, because its upgrade reboots the nodes one by one. The page names the node, and the next minute looks again.
 
 A run that fails stays on the page with its error and log. It is tried again in the next day's hour, not before. **Upgrade…** runs it at once.
 

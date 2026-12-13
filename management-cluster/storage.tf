@@ -177,7 +177,7 @@ resource "helm_release" "storage" {
   namespace   = local.storage_secret.namespace
   chart       = "${path.module}/charts/storage"
   replace     = true
-  max_history = 5
+  max_history = 10
   # The backup store becomes ready only once the plugin, installed after this release, attaches
   # the volume. The plugin's release waits for its own pods instead.
   wait = false
@@ -228,7 +228,7 @@ resource "helm_release" "proxmox_csi" {
   chart       = "${local.csi_plugin.chart}@sha256:${split("@sha256:", local.csi_plugin.version)[1]}"
   version     = split("@sha256:", local.csi_plugin.version)[0]
   replace     = true
-  max_history = 5
+  max_history = 10
   wait        = true
   timeout     = 900
 

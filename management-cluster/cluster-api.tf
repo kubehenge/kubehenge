@@ -293,9 +293,9 @@ resource "helm_release" "cert_manager" {
   version    = split("@sha256:", local.cert_manager.chart)[0]
   # An install that fails, as one etcd timeout makes it do, leaves a failed release the state does
   # not hold. The next apply then installs over it rather than stopping on the name in use. Every
-  # release of the module does the same.
+  # release of the module does the same. Helm keeps every older version as a Secret unless capped.
   replace     = true
-  max_history = 5
+  max_history = 10
   wait        = true
   # Helm's 300 seconds are short for images pulled through a mirror or a slow uplink and verified.
   timeout = 900
@@ -323,7 +323,7 @@ resource "helm_release" "cluster_api_operator" {
   create_namespace = true
   chart            = local.capi_operator_chart
   replace          = true
-  max_history      = 5
+  max_history      = 10
   wait             = true
   timeout          = 900
 
@@ -367,7 +367,7 @@ resource "helm_release" "cluster_api_providers" {
   namespace   = helm_release.cluster_api_operator.namespace
   chart       = "${path.module}/charts/cluster-api-providers"
   replace     = true
-  max_history = 5
+  max_history = 10
   wait        = true
   timeout     = 900
 
@@ -470,7 +470,7 @@ resource "helm_release" "kubehenge" {
   namespace   = local.kubehenge_namespace
   chart       = "${path.module}/../charts/kubehenge"
   replace     = true
-  max_history = 5
+  max_history = 10
   wait        = true
   timeout     = 900
 
