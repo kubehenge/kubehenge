@@ -206,6 +206,15 @@ func TestReleasePatchesInstallThePinnedFiles(t *testing.T) {
 	}
 }
 
+func TestReleaseScriptReadsTheNodesProxy(t *testing.T) {
+	t.Parallel()
+	read := strings.Index(releaseScript, ". /etc/kubehenge/site/proxy.env")
+	fetch := strings.Index(releaseScript, "curl ")
+	if read < 0 || read > fetch {
+		t.Error("the release script must read the node's proxy environment before its first download")
+	}
+}
+
 func TestReleasePatchesKeepThePinWhenAReleaseIsReplaced(t *testing.T) {
 	t.Parallel()
 	r, f := newReleaseChecksums(t)
