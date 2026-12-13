@@ -161,6 +161,18 @@ func (s *Server) recreationPlacement(w http.ResponseWriter, r *http.Request, u u
 		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("node %s is no longer in the Proxmox VE cluster. Choose the node that replaces it", gone[0]))
 		return nil, false
 	}
+	if len(nodes) > 0 {
+		next := *saved
+		next.Nodes = nodes
+		if err = s.offlineHost(r.Context(), u, sight, &next); err != nil {
+			if _, refused := errors.AsType[settingsError](err); refused {
+				writeError(w, http.StatusUnprocessableEntity, err.Error())
+			} else {
+				s.proxmoxError(w, r, err)
+			}
+			return nil, false
+		}
+	}
 	return appliance.Placement(sight.vms, sight.members, saved.NodeCount()), true
 }
 

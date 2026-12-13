@@ -83,15 +83,18 @@ func countNode(nodes []string, node string) int {
 func (s *Settings) Moves(placed []string) bool { return len(s.nodeMoves(placed)) > 0 }
 
 // VMNodes is the node Proxmox VE lists the VM of each of the count management members on, empty
-// where a member has no VM. vms are the VMs of the management pool.
-func VMNodes(vms []pve.Member, count int) []string {
+// where a member has no VM. vms are the VMs of the management pool. Where two VMs bear a member's
+// name, as a replaced one left on a node removed from the cluster does, the one on a node of
+// clusterNodes wins, whatever the order. An empty clusterNodes proves no node gone.
+func VMNodes(vms []pve.Member, clusterNodes []string, count int) []string {
+	live := func(node string) bool { return len(clusterNodes) == 0 || slices.Contains(clusterNodes, node) }
 	nodes := make([]string, count)
 	for i := range vms {
 		at := memberIndex.FindStringSubmatch(vms[i].Name)
 		if at == nil || vms[i].Template != 0 {
 			continue
 		}
-		if member, _ := strconv.Atoi(at[1]); member < count {
+		if member, _ := strconv.Atoi(at[1]); member < count && (nodes[member] == "" || live(vms[i].Node) || !live(nodes[member])) {
 			nodes[member] = vms[i].Node
 		}
 	}
@@ -102,7 +105,7 @@ func VMNodes(vms []pve.Member, count int) []string {
 // the cluster no longer lists that node. A node outside a cluster lists no members, which proves no
 // node gone.
 func Placement(vms []pve.Member, clusterNodes []string, count int) []string {
-	placed := VMNodes(vms, count)
+	placed := VMNodes(vms, clusterNodes, count)
 	if len(clusterNodes) > 0 {
 		for i, node := range placed {
 			if !slices.Contains(clusterNodes, node) {
@@ -225,7 +228,51 @@ type NodeReads interface {
 	PoolMembers(ctx context.Context, t *pve.Ticket, pool string) ([]pve.Member, error)
 	Storages(ctx context.Context, t *pve.Ticket) ([]pve.Storage, error)
 	VMDisks(ctx context.Context, t *pve.Ticket, node string, vmid int) ([]string, error)
+	Nodes(ctx context.Context, t *pve.Ticket) ([]pve.Node, error)
+	Privileges(ctx context.Context, t *pve.Ticket, path string) (pve.Privileges, error)
 }
+
+// MigratePrivilege is what Proxmox VE asks of whoever migrates a VM, on the management pool.
+const MigratePrivilege = "VM.Migrate"
+
+// NodeRefusal is a refusal of the settings' nodes, as opposed to a failed read.
+type NodeRefusal struct{ error }
+
+// OfflineHost refuses the replacement of a member whose node is still listed but does not answer, or
+// is missing from what the session sees: such a node may return, or cannot be proven gone. members
+// are the cluster's nodes, and unreadable tells that the session may not read them.
+func OfflineHost(ctx context.Context, r interface {
+	Nodes(ctx context.Context, t *pve.Ticket) ([]pve.Node, error)
+}, t *pve.Ticket, s *Settings, vms []pve.Member, members []string, unreadable bool) error {
+	if len(s.Nodes) == 0 {
+		return nil
+	}
+	nodes := VMNodes(vms, members, len(vms)+s.NodeCount())
+	var listed []pve.Node
+	for i, node := range nodes {
+		if node == "" || node == s.nodeOf(i) {
+			continue
+		}
+		if listed == nil {
+			var err error
+			if listed, err = r.Nodes(ctx, t); err != nil {
+				return fmt.Errorf("reading the nodes: %w", err)
+			}
+		}
+		at := slices.IndexFunc(listed, func(n pve.Node) bool { return n.Node == node })
+		switch {
+		case at < 0 && unreadable:
+			return NodeRefusal{fmt.Errorf("node %s is not in the Proxmox VE cluster. Replacing it needs Sys.Audit on /", node)}
+		case at >= 0 && !listed[at].Online && slices.Contains(members, node):
+			return NodeRefusal{fmt.Errorf("node %s is offline. Start it, or remove it from the Proxmox VE cluster to replace its management node", node)}
+		}
+	}
+	return nil
+}
+
+// EtcdUnread is what a change of nodes that needs etcd's health says while the interface has no
+// client of the management cluster.
+const EtcdUnread = "The management cluster's etcd cannot be read yet. Try again once the interface is connected to the management cluster."
 
 // vmResource is the type of the resources that make a VM.
 const vmResource = "proxmox_virtual_environment_vm"
@@ -283,14 +330,23 @@ func (a *Appliance) changeNodes(ctx context.Context, j *Job, env []string, t *pv
 		return nil
 	}
 	members, err := a.Reads.ClusterMembers(ctx, t)
-	if err != nil && !errors.Is(err, pve.ErrForbidden) {
+	unreadable := errors.Is(err, pve.ErrForbidden)
+	if err != nil && !unreadable {
 		return fmt.Errorf("reading the Proxmox VE cluster's nodes: %w", err)
 	}
 	vms, err := a.Reads.PoolMembers(ctx, t, modulePools[0])
 	if err != nil {
 		return fmt.Errorf("reading the management VMs: %w", err)
 	}
-	placed := Placement(vms, members, s.NodeCount())
+	// The members the running cluster has are the saved count, which the request counted too.
+	known := s.NodeCount()
+	if was != nil {
+		known = was.NodeCount()
+	}
+	placed := Placement(vms, members, known)
+	if err = a.recheckRules(ctx, t, s, was, vms, members, unreadable, placed); err != nil {
+		return err
+	}
 	if err = a.recheckEtcd(ctx, j, s, was, placed); err != nil {
 		return err
 	}
@@ -316,12 +372,38 @@ func (a *Appliance) recheckEtcd(ctx context.Context, j *Job, s, was *Settings, p
 		return err
 	}
 	if !found {
+		if a.Ready() && len(s.NodeChangeNotes(was, placed)) > 0 {
+			return errors.New(EtcdUnread)
+		}
 		return nil
 	}
 	if errs := s.NodeChangeEtcd(was, placed, set); len(errs) > 0 {
 		reason := "etcd changed since the request, so nothing was removed. " + strings.Join(errs, " ")
 		j.Add(reason)
 		return errors.New(reason)
+	}
+	return nil
+}
+
+// recheckRules asks the rules the request met again, from fresh reads and through the functions the
+// request used: the member rule, the host that is offline and the right to migrate.
+func (a *Appliance) recheckRules(ctx context.Context, t *pve.Ticket, s, was *Settings, vms []pve.Member, members []string, unreadable bool, placed []string) error {
+	if was != nil && a.Ready() {
+		if err := s.KeepsFixed(was, placed); err != nil {
+			return err
+		}
+	}
+	if err := OfflineHost(ctx, a.Reads, t, s, vms, members, unreadable); err != nil {
+		return err
+	}
+	if s.Moves(placed) {
+		held, err := a.Reads.Privileges(ctx, t, "/pool/"+modulePools[0])
+		if err != nil {
+			return fmt.Errorf("reading the rights on the management pool: %w", err)
+		}
+		if !held[MigratePrivilege] {
+			return fmt.Errorf("%s needs %s on /pool/%s", t.Username, MigratePrivilege, modulePools[0])
+		}
 	}
 	return nil
 }

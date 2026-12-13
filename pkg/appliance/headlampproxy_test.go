@@ -15,7 +15,7 @@ func TestApplyGivesHeadlampTheSavedProxy(t *testing.T) {
 	ready := func(context.Context, []byte) error { return nil }
 	s := settings("pve1")
 	s.Proxy = &Proxy{URL: "http://proxy.example:3128"}
-	if err := a.Apply(s, "correct horse battery staple", ticket(), ready); err != nil {
+	if err := a.Apply(s, nil, "correct horse battery staple", ticket(), ready); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != "succeeded" {

@@ -125,7 +125,10 @@ type fakeReads struct {
 	vms     []pve.Member
 	disks   []string
 	stores  []pve.Storage
-	err     error
+	nodes   []pve.Node
+	// noMigrate withholds VM.Migrate from the user.
+	noMigrate bool
+	err       error
 }
 
 func (f *fakeReads) ClusterMembers(context.Context, *pve.Ticket) ([]string, error) {
@@ -138,6 +141,14 @@ func (f *fakeReads) PoolMembers(context.Context, *pve.Ticket, string) ([]pve.Mem
 
 func (f *fakeReads) Storages(context.Context, *pve.Ticket) ([]pve.Storage, error) {
 	return f.stores, nil
+}
+
+func (f *fakeReads) Nodes(context.Context, *pve.Ticket) ([]pve.Node, error) {
+	return f.nodes, nil
+}
+
+func (f *fakeReads) Privileges(context.Context, *pve.Ticket, string) (pve.Privileges, error) {
+	return pve.Privileges{MigratePrivilege: !f.noMigrate}, nil
 }
 
 func (f *fakeReads) VMDisks(context.Context, *pve.Ticket, string, int) ([]string, error) {
@@ -268,7 +279,7 @@ func TestAMemberWithAVolumesDiskDoesNotMove(t *testing.T) {
 	t.Parallel()
 	reads := &fakeReads{
 		members: []string{"a", "b", "c", "d"}, disks: []string{"local-lvm:vm-102-disk-0", "local-lvm:vm-9-disk-1"},
-		vms:    []pve.Member{{VMID: 102, Node: "a", Name: "kubehenge-cp-2"}},
+		vms:    []pve.Member{{VMID: 100, Node: "a", Name: "kubehenge-cp-0"}, {VMID: 101, Node: "b", Name: "kubehenge-cp-1"}, {VMID: 102, Node: "a", Name: "kubehenge-cp-2"}},
 		stores: []pve.Storage{{Storage: "local-lvm", Node: "a"}},
 	}
 	a := appliedOn(t, reads)
@@ -322,5 +333,115 @@ func TestTheStateIsLeftAloneWhileTheLeaseRefusesTheRun(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(a.Dir, "state-rm")); err == nil {
 		t.Error("a stale run forgot entries of the state")
+	}
+}
+
+func TestAReplacedMembersStaleVMOnARemovedNodeDoesNotWin(t *testing.T) {
+	t.Parallel()
+	stale := pve.Member{VMID: 102, Node: "gone", Name: "kubehenge-cp-2"}
+	live := pve.Member{VMID: 103, Node: "d", Name: "kubehenge-cp-2"}
+	for name, vms := range map[string][]pve.Member{"stale last": {live, stale}, "stale first": {stale, live}} {
+		if got, want := Placement(vms, []string{"a", "d"}, 3), []string{"", "", "d"}; !slices.Equal(got, want) {
+			t.Errorf("%s: placed %q, want %q", name, got, want)
+		}
+		if got := VMNodes(vms, []string{"a", "d"}, 3); got[2] != "d" {
+			t.Errorf("%s: the VM nodes %q", name, got)
+		}
+	}
+}
+
+func TestARerunAfterAKillBetweenTheNewVMAndTheSavedSettingsFinishes(t *testing.T) {
+	t.Parallel()
+	a := appliedOn(t, &fakeReads{members: []string{"a", "b", "d"}, vms: []pve.Member{
+		{VMID: 100, Node: "a", Name: "kubehenge-cp-0"}, {VMID: 101, Node: "b", Name: "kubehenge-cp-1"},
+		{VMID: 103, Node: "d", Name: "kubehenge-cp-2"}, {VMID: 102, Node: "gone", Name: "kubehenge-cp-2"},
+	}})
+	a.ManagementEtcd = func(context.Context) (provisioner.EtcdSet, bool, error) { return etcdOf(true, true, true), true, nil }
+	if err := a.Apply(threeNodes("a", "b", "d"), []string{"a", "b", "d"}, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitFor(t, a); j.State != "succeeded" {
+		t.Errorf("job %s: %q", j.State, j.Error)
+	}
+}
+
+func TestGrowingWhileChangingTheNodesIsCountedOverTheSavedMembers(t *testing.T) {
+	t.Parallel()
+	a, ready := newAppliance(t)
+	if err := a.Apply(settings("a"), nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, a)
+	<-ready
+	a.Reads = &fakeReads{members: []string{"a", "b", "c"}, vms: []pve.Member{{VMID: 100, Node: "a", Name: "kubehenge-cp-0"}}}
+	a.ManagementEtcd = func(context.Context) (provisioner.EtcdSet, bool, error) { return etcdOf(true), true, nil }
+	if err := a.Apply(threeNodes("a", "b", "c"), []string{"a"}, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitFor(t, a); j.State != "succeeded" {
+		t.Errorf("job %s: %q", j.State, j.Error)
+	}
+}
+
+func TestAChangeOfNodesWithNoEtcdReadNamesTheCure(t *testing.T) {
+	t.Parallel()
+	reads := &fakeReads{members: []string{"a", "b", "d"}, vms: []pve.Member{
+		{VMID: 100, Node: "a", Name: "kubehenge-cp-0"}, {VMID: 101, Node: "b", Name: "kubehenge-cp-1"},
+	}}
+	a := appliedOn(t, reads)
+	a.ManagementEtcd = func(context.Context) (provisioner.EtcdSet, bool, error) { return provisioner.EtcdSet{}, false, nil }
+	if err := a.Apply(threeNodes("a", "b", "d"), []string{"a", "b", ""}, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitFor(t, a); j.State == "succeeded" || !strings.Contains(j.Error, EtcdUnread) {
+		t.Errorf("job %s: %q", j.State, j.Error)
+	}
+	if _, err := os.Stat(filepath.Join(a.Dir, "state-rm")); err == nil {
+		t.Error("the state was changed")
+	}
+}
+
+func TestTheRunRepeatsTheRulesTheRequestMet(t *testing.T) {
+	t.Parallel()
+	vms := []pve.Member{{VMID: 100, Node: "a", Name: "kubehenge-cp-0"}, {VMID: 101, Node: "a", Name: "kubehenge-cp-1"}, {VMID: 102, Node: "c", Name: "kubehenge-cp-2"}}
+	handMoved := []pve.Member{{VMID: 100, Node: "a", Name: "kubehenge-cp-0"}, {VMID: 101, Node: "a", Name: "kubehenge-cp-1"}, {VMID: 102, Node: "a", Name: "kubehenge-cp-2"}}
+	for name, c := range map[string]struct {
+		reads *fakeReads
+		next  *Settings
+		want  string
+	}{
+		"a second move since the request": {&fakeReads{members: []string{"a", "b", "c"}, vms: handMoved}, threeNodes("a", "b", "c"), "One management node moves at a time."},
+		"the host went offline":           {&fakeReads{members: []string{"a", "b", "c"}, vms: vms, nodes: []pve.Node{{Node: "a"}, {Node: "b", Online: true}, {Node: "c", Online: true}}}, threeNodes("a", "b", "c"), "node a is offline"},
+		"no right to migrate":             {&fakeReads{members: []string{"a", "b", "c"}, vms: vms, noMigrate: true}, threeNodes("a", "b", "c"), "needs VM.Migrate"},
+	} {
+		a, ready := newAppliance(t)
+		if err := a.Apply(threeNodes("a", "a", "c"), nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, a)
+		<-ready
+		a.Reads = c.reads
+		if err := a.Apply(c.next, []string{"a", "a", "c"}, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if j := waitFor(t, a); j.State == "succeeded" || !strings.Contains(j.Error, c.want) {
+			t.Errorf("%s: job %s: %q", name, j.State, j.Error)
+		}
+	}
+}
+
+func TestOfflineHostRefusesANodeThatIsListedButDown(t *testing.T) {
+	t.Parallel()
+	vms := []pve.Member{{VMID: 100, Node: "a", Name: "kubehenge-cp-0"}, {VMID: 101, Node: "b", Name: "kubehenge-cp-1"}}
+	reads := &fakeReads{nodes: []pve.Node{{Node: "a", Online: true}, {Node: "b"}}}
+	next := threeNodes("a", "d", "c")
+	if err := OfflineHost(t.Context(), reads, ticket(), next, vms, []string{"a", "b", "d"}, false); err == nil || !strings.Contains(err.Error(), "node b is offline") {
+		t.Errorf("a member node that is down: %v", err)
+	}
+	if err := OfflineHost(t.Context(), reads, ticket(), next, vms, []string{"a", "d"}, false); err != nil {
+		t.Errorf("a node removed from the cluster: %v", err)
+	}
+	if err := OfflineHost(t.Context(), &fakeReads{nodes: []pve.Node{{Node: "a", Online: true}}}, ticket(), next, vms, nil, true); err == nil || !strings.Contains(err.Error(), "needs Sys.Audit on /") {
+		t.Errorf("an unreadable cluster: %v", err)
 	}
 }

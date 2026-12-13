@@ -482,6 +482,18 @@ func TestApplianceEtcdBackupsRecover(t *testing.T) {
 	}
 }
 
+func TestApplianceEtcdBackupsRecoverSendsTheNodes(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	if _, err := f.run(f.args("admin@pve", "etcd-backups", "recover", "--nodes", "pve1,pve2", "--passphrase-file", writeTemp(t, "right"))...); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := f.bodies["POST /api/appliance/etcd-backups/recover"]["nodes"].([]any)
+	if len(got) != 2 || got[0] != "pve1" || got[1] != "pve2" {
+		t.Errorf("recover sent nodes %v", got)
+	}
+}
+
 func TestApplianceEtcdBackupsShowTheVolume(t *testing.T) {
 	t.Parallel()
 	last := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)

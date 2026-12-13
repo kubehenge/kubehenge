@@ -309,7 +309,7 @@ A management node's VM lives on one Proxmox VE node. Kubehenge calls that node g
 
 To replace the management node that was on the gone node:
 
-1. Power the old node off. A node removed while it still runs would keep the old VM alive beside the new one, and the check refuses while that member is healthy in etcd.
+1. Power the old node off. A node removed while it still runs would keep the old VM alive beside the new one. The check refuses while that member is healthy in etcd, but it cannot see a VM that still runs behind a network split, so the power-off is required.
 2. Name a live node for it in **Proxmox VE nodes** on the setup page, or run `kubehenge appliance settings set --nodes <list>`. The list may name a node twice when no spare node is left, such as `a,a,c`. Its warning names the node that is made again. Apply.
 3. The run forgets what OpenTofu holds on the gone node, makes the VM on the live node with the same name and address, and Talos joins it to etcd again. Both other members must be healthy for that. With fewer than two of three, or a single node, there is no quorum to keep. The apply says etcd has lost its majority. Use **Administration, Backups, Recreate** or **Recover**, which take the same node list.
 4. If the first node was the gone one, its backup volume is made again, empty, on the new node. A volume on node-local storage is lost with the node.

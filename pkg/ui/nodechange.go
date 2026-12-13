@@ -11,7 +11,7 @@ import (
 )
 
 // migratePrivilege is what Proxmox VE asks of whoever migrates a VM, on the management pool.
-const migratePrivilege = "VM.Migrate"
+const migratePrivilege = appliance.MigratePrivilege
 
 // managementMember is one management node as Proxmox VE has its VM, for the setup page's node field.
 type managementMember struct {
@@ -51,7 +51,7 @@ func (s *Server) memberViews(ctx context.Context, u user, saved *appliance.Setti
 	if err != nil {
 		return nil, err
 	}
-	nodes := appliance.VMNodes(sight.vms, saved.NodeCount())
+	nodes := appliance.VMNodes(sight.vms, sight.members, saved.NodeCount())
 	out := make([]managementMember, len(nodes))
 	for i, node := range nodes {
 		out[i] = managementMember{Name: appliance.MemberName(i), Node: node}
@@ -78,33 +78,13 @@ func (s *Server) placement(ctx context.Context, u user) ([]string, memberSight, 
 	return appliance.Placement(sight.vms, sight.members, was.NodeCount()), sight, nil
 }
 
-// offlineHost refuses the replacement of a member whose node is still listed but does not answer, or
-// is missing from what the session sees: such a node may return, or cannot be proven gone.
+// offlineHost refuses the replacement of a member whose node is still listed but does not answer.
 func (s *Server) offlineHost(ctx context.Context, u user, sight memberSight, settings *appliance.Settings) error {
-	if len(settings.Nodes) == 0 {
-		return nil
+	err := appliance.OfflineHost(ctx, s.Accounts, u.ticket, settings, sight.vms, sight.members, sight.unreadable)
+	if _, refused := errors.AsType[appliance.NodeRefusal](err); refused {
+		return settingsError{err}
 	}
-	nodes := appliance.VMNodes(sight.vms, len(sight.vms)+settings.NodeCount())
-	var listed []pve.Node
-	for i, node := range nodes {
-		if node == "" || node == settings.Nodes[i%len(settings.Nodes)] {
-			continue
-		}
-		if listed == nil {
-			var err error
-			if listed, err = s.Accounts.Nodes(ctx, u.ticket); err != nil {
-				return fmt.Errorf("reading the nodes: %w", err)
-			}
-		}
-		at := slices.IndexFunc(listed, func(n pve.Node) bool { return n.Node == node })
-		switch {
-		case at < 0 && sight.unreadable:
-			return settingsError{fmt.Errorf("node %s is not in the Proxmox VE cluster. Replacing it needs Sys.Audit on /", node)}
-		case at >= 0 && !listed[at].Online && slices.Contains(sight.members, node):
-			return settingsError{fmt.Errorf("node %s is offline. Start it, or remove it from the Proxmox VE cluster to replace its management node", node)}
-		}
-	}
-	return nil
+	return err
 }
 
 // nodeChange adds what the change of the management nodes means to the findings: its warnings, and
@@ -117,8 +97,12 @@ func (s *Server) nodeChange(ctx context.Context, settings *appliance.Settings, p
 	}
 	f.Warnings = append(f.Warnings, notes...)
 	set, found, err := s.managementEtcd(ctx)
-	if err != nil || !found {
+	if err != nil {
 		return err
+	}
+	if !found {
+		f.Errors = append(f.Errors, appliance.EtcdUnread)
+		return nil
 	}
 	f.Errors = append(f.Errors, settings.NodeChangeEtcd(was, placed, set)...)
 	return nil
