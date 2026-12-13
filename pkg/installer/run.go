@@ -136,7 +136,7 @@ const stateDir = "/var/lib/kubehenge"
 // seconds, so such a mirror still costs about 90 seconds per index file.
 const aptTimeouts = "-o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20"
 
-const units = "kubehenge.service kubehenge-update.service kubehenge-update.path kubehenge-headlamp.service kubehenge-headlamp.socket kubehenge-headlamp-proxy.service"
+const units = "kubehenge.service kubehenge-update.service kubehenge-update.path kubehenge-headlamp.service kubehenge-headlamp.socket kubehenge-headlamp-proxy.service kubehenge-headlamp-env.path kubehenge-headlamp-env.service"
 
 // Steps lists the steps of this run, in order.
 func (r *Runner) Steps() []StepInfo {
@@ -279,7 +279,7 @@ install -d -o root -g root -m 0755 /var/lib/kubehenge-update
 install -d -o root -g kubehenge -m 0770 /var/lib/kubehenge-update/requests
 chown kubehenge:kubehenge /etc/kubehenge/tls.key
 systemctl daemon-reload
-systemctl enable --now kubehenge-update.path >/dev/null 2>&1
+systemctl enable --now kubehenge-update.path kubehenge-headlamp-env.path >/dev/null 2>&1
 systemctl enable --now kubehenge.service >/dev/null 2>&1
 `
 
@@ -1134,9 +1134,13 @@ func (r *Runner) stepUpdates(ctx context.Context) error {
 	}
 	_, err := r.inCT(ctx, "sh", "-c", "apt-get -q "+aptTimeouts+" update && DEBIAN_FRONTEND=noninteractive apt-get -q "+aptTimeouts+" -y install unattended-upgrades")
 	if err != nil {
-		r.warnings = append(r.warnings, "container "+r.S.Cfg.CTID+" could not install unattended-upgrades from Debian's mirrors ("+err.Error()+"). Update it with: pct exec "+r.S.Cfg.CTID+" -- sh -c 'apt-get update && apt-get -y upgrade'")
+		via := "Debian's mirrors"
+		if r.Proxy != "" {
+			via += " through the proxy " + ProxyLabel(r.Proxy)
+		}
+		r.warnings = append(r.warnings, "container "+r.S.Cfg.CTID+" could not install unattended-upgrades from "+via+" ("+err.Error()+"). Update it with: pct exec "+r.S.Cfg.CTID+" -- sh -c 'apt-get update && apt-get -y upgrade'")
 		r.emit(Event{Step: stepUpdatesName, State: StepSkipped, Detail: "not installed"})
-		return nil //nolint:nilerr // the appliance works without automatic updates, so this is a warning.
+		return nil // the appliance works without automatic updates, so this is a warning.
 	}
 	_ = r.pushData(ctx, "auto-upgrades.conf", []byte("APT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n"), "/etc/apt/apt.conf.d/20auto-upgrades", "0644")
 	r.finish("updates", "daily")

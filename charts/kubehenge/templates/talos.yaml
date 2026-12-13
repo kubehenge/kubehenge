@@ -31,6 +31,9 @@ metadata:
     {{- if .Values.proxy.secret }}
     kubehenge.dev/management-proxy: "true"
     {{- end }}
+    {{- if .Values.proxy.clusterDefault.caBundle }}
+    kubehenge.dev/management-proxy-ca: "true"
+    {{- end }}
     # What a node uses before any add-on: kubeadm's measured figures, for the same Kubernetes
     # components on a system that runs nothing else.
     kubehenge.dev/node-memory: '{"controlPlane":2392,"worker":704}'
@@ -165,6 +168,7 @@ spec:
           pattern: "^v1\\.[0-9]+\\.[0-9]+$"
   patches:
     {{- include "kubehenge.proxmoxPatches" . | nindent 4 }}
+    {{- include "kubehenge.controllerPatch" . | nindent 4 }}
     {{- include "kubehenge.workerNodesPatches" "talos" | nindent 4 }}
     # Talos waits for its clock before it signs the cluster's certificates, for ever unless told
     # otherwise: a node that reaches no time server never joins, and its machine health check
@@ -222,7 +226,13 @@ spec:
             - op: add
               path: /spec/template/spec/controlPlaneConfig/controlplane/strategicPatches/-
               valueFrom:
-                template: {{ printf "apiVersion: v1alpha1\nkind: KubeAPIServerConfig\nenv:\n  GOMEMLIMIT: %s" (include "kubehenge.apiServerMemoryLimit" (dict "share" 40)) | toJson | quote }}
+                template: |
+                  {{- include "kubehenge.nodeProxy" (dict "root" .) | nindent 18 }}
+                  {{- include "kubehenge.nodeNoProxy" (dict "pods" "10.244.0.0/16" "services" "10.96.0.0/12") | nindent 18 }}
+                  {{- /* machine.env does not reach the API server's pod, which needs the proxy for an OIDC issuer. */}}
+                  {{ printf "{{ $env := dict \"GOMEMLIMIT\" (print (div (mul .controlPlaneMachine.memoryMiB %d) 100) \"MiB\") }}" 40 }}
+                  {{ `{{ if $url }}{{ $_ := set $env "HTTP_PROXY" $url }}{{ $_ := set $env "HTTPS_PROXY" $https }}{{ $_ := set $env "NO_PROXY" $noProxy }}{{ end }}` }}
+                  {{ `{{ dict "apiVersion" "v1alpha1" "kind" "KubeAPIServerConfig" "env" $env | toJson | toJson }}` }}
     # Talos sets no quota or compaction, so etcd runs its own 2 GiB limit.
     - name: talos-etcd
       definitions:
