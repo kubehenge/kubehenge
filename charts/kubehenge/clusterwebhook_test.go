@@ -36,6 +36,7 @@ func clusterWebhook(t *testing.T) webhook {
 	return webhookNamed(t, "clusters.kubehenge.dev")
 }
 
+// webhookNamed renders the chart and finds a validating webhook by name.
 func webhookNamed(t *testing.T, name string) webhook {
 	t.Helper()
 	for _, doc := range controllerDocuments(t) {

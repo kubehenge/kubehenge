@@ -43,6 +43,7 @@ import {
   localDates,
   Said,
   sentence,
+  silenceText,
   usePoll,
   Skeleton,
   type Problem,
@@ -309,14 +310,15 @@ function alertsTile(alerts: HealthSection<FiringAlert>): Tile {
   if (filled(alerts.error)) {
     return { section: "faults", label: "Alerts", ...notRead };
   }
-  if (alerts.items.length === 0) {
+  const firing = alerts.items.filter((a) => a.silenced !== true);
+  if (firing.length === 0) {
     return { section: "faults", label: "Alerts", value: "None", state: "ok" };
   }
   return {
     section: "faults",
     label: "Alerts",
-    value: `${alerts.items.length}${alerts.truncated === true ? "+" : ""} firing`,
-    state: worst(alerts.items.map((a) => a.severity)),
+    value: `${firing.length}${alerts.truncated === true ? "+" : ""} firing`,
+    state: worst(firing.map((a) => a.severity)),
   };
 }
 
@@ -521,6 +523,7 @@ function faultProblem(
         <FaultButtons a={a} fix={fix} step={step} podActions={podActions} cluster={cluster} />
       ) : undefined,
     since: a.since,
+    silenced: a.silenced === undefined ? undefined : silenceText(a.silenced),
   };
 }
 
@@ -542,6 +545,26 @@ function HealthFaults({
     <div id={anchor("faults")}>
       <Faults problems={problems} label="Needs attention" />
     </div>
+  );
+}
+
+// SilencedAlerts lists the alerts a silence holds back, greyed, so that nothing is hidden.
+function SilencedAlerts({ alerts }: { alerts: FiringAlert[] }): JSX.Element | null {
+  const held = alerts.filter((a) => a.silenced === true);
+  if (held.length === 0) {
+    return null;
+  }
+  return (
+    <ul className="problems silenced-alerts" aria-label="Silenced alerts">
+      {held.map((a) => (
+        <li key={`${a.name}/${a.namespace ?? ""}`} className="problem silenced">
+          <div className="fault-line">
+            <Status state="idle" text={a.title} />
+            <span className="muted">Silenced</span>
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -679,6 +702,13 @@ function nodeNotes(n: HealthNode): string[] {
   return notes;
 }
 
+function rowClass(n: HealthNode, state: string): string {
+  if (n.silenced !== undefined) {
+    return "silenced";
+  }
+  return state === "ok" ? "" : "attention";
+}
+
 function NodeRow({
   node: n,
   inside,
@@ -691,9 +721,10 @@ function NodeRow({
   const s = nodeStatus(n, inside);
   const { vm } = n;
   return (
-    <tr className={s.state === "ok" ? "" : "attention"}>
+    <tr className={rowClass(n, s.state)}>
       <td className="nowrap">
         {n.name}
+        {n.silenced !== undefined && <div className="hint">{silenceText(n.silenced)}</div>}
         <div className="hint">
           {n.role === "control-plane"
             ? "Control plane"
@@ -1238,6 +1269,7 @@ export function HealthView({ cluster: c, headlamp }: { cluster: Cluster; headlam
         <ReadNote section={h.pods} what="pods" />
         <ReadNote section={h.volumes} what="volume claims" />
         {h.alerts !== undefined && <ReadNote section={h.alerts} what="alerts" />}
+        <SilencedAlerts alerts={h.alerts?.items ?? []} />
       </div>
       <Nodes health={h} />
       <Events events={h.events} />

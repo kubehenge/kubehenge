@@ -32,13 +32,20 @@ type alertView struct {
 	Namespace string    `json:"namespace,omitempty"`
 	Summary   string    `json:"summary,omitempty"`
 	Since     time.Time `json:"since"`
+	// Silenced says Alertmanager holds the alert back under a silence, anyone's.
+	Silenced bool `json:"silenced,omitempty"`
 }
 
 // alertmanagerAlert is what Alertmanager's API v2 answers of an alert.
+type alertStatus struct {
+	SilencedBy []string `json:"silencedBy"`
+}
+
 type alertmanagerAlert struct {
 	Labels      map[string]string `json:"labels"`
 	Annotations map[string]string `json:"annotations"`
 	StartsAt    time.Time         `json:"startsAt"`
+	Status      alertStatus       `json:"status"`
 }
 
 // alertSeverities are the alert severities the page lists, as its own. kube-prometheus-stack's
@@ -90,16 +97,20 @@ func alertsSection(wl *workloadRead, a *attention) section[alertView] {
 		summary := cmp.Or(al.Annotations["summary"], al.Annotations["description"], al.Annotations["message"])
 		s.Items = append(s.Items, alertView{
 			Name: al.Labels["alertname"], Title: alertTitle(al.Labels["alertname"]), Severity: severity, Namespace: al.Labels["namespace"], Summary: summary, Since: al.StartsAt,
+			Silenced: len(al.Status.SilencedBy) > 0,
 		})
 	}
 	slices.SortStableFunc(s.Items, func(x, y alertView) int {
-		return cmp.Or(cmp.Compare(severityRank(x.Severity), severityRank(y.Severity)), x.Since.Compare(y.Since),
+		return cmp.Or(cmp.Compare(rankSilenced(x.Silenced), rankSilenced(y.Silenced)), cmp.Compare(severityRank(x.Severity), severityRank(y.Severity)), x.Since.Compare(y.Since),
 			strings.Compare(x.Name, y.Name), strings.Compare(x.Namespace, y.Namespace))
 	})
 	if len(s.Items) > alertsShown {
 		s.Items, s.Truncated = s.Items[:alertsShown], true
 	}
 	for _, v := range s.Items {
+		if v.Silenced {
+			continue
+		}
 		what := v.Title
 		if v.Namespace != "" {
 			what += " in " + v.Namespace

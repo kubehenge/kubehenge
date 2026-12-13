@@ -146,6 +146,8 @@ type demoCluster struct {
 	// Held is set on a cluster whose last machine sits on a Proxmox VE node in maintenance, so that
 	// its replacement is held.
 	Held bool `json:"held"`
+	// SilencedNode silences the last machine's node for a few hours.
+	SilencedNode bool `json:"silencedNode"`
 	// AvoidSkewedNode keeps the cluster's VMs off the node whose clock is wrong, so that the cluster
 	// stays healthy beside those that show the warning.
 	AvoidSkewedNode bool `json:"avoidSkewedNode"`
@@ -604,6 +606,24 @@ func demoDigest(version, file string) string {
 }
 
 // add puts one cluster into the fleet: its Cluster API objects, its VMs and its own API.
+// markLast holds or silences a cluster's last machine as its demo asks.
+func (f *demoFleet) markLast(d *demoCluster, m *clusterv1.Machine, node string) {
+	if d.Held {
+		m.Annotations = map[string]string{
+			clusterv1.MachineSkipRemediationAnnotation: "",
+			provisioner.HoldAnnotation:                 "Proxmox VE node " + node + " is in maintenance",
+			provisioner.HoldSinceAnnotation:            f.now.Add(-7 * time.Minute).Format(time.RFC3339),
+			provisioner.HoldUntilAnnotation:            f.now.Add(23 * time.Minute).Format(time.RFC3339),
+		}
+	}
+	if d.SilencedNode {
+		if m.Annotations == nil {
+			m.Annotations = map[string]string{}
+		}
+		m.Annotations[provisioner.SilenceAnnotation] = f.now.Add(3 * time.Hour).UTC().Format(time.RFC3339)
+	}
+}
+
 func (f *demoFleet) add(d *demoCluster, vmid *int) error {
 	created := f.now.AddDate(0, 0, -d.AgeDays)
 	c := f.cluster(d, created)
@@ -659,13 +679,8 @@ func (f *demoFleet) add(d *demoCluster, vmid *int) error {
 		return d.AvoidSkewedNode && n == f.skewedNode() || !d.OnUnreachableNode && n == f.unreachable().Node
 	})
 	for i, m := range machines {
-		if d.Held && i == len(machines)-1 {
-			m.Annotations = map[string]string{
-				clusterv1.MachineSkipRemediationAnnotation: "",
-				provisioner.HoldAnnotation:                 "Proxmox VE node " + nodes[i%len(nodes)] + " is in maintenance",
-				provisioner.HoldSinceAnnotation:            f.now.Add(-7 * time.Minute).Format(time.RFC3339),
-				provisioner.HoldUntilAnnotation:            f.now.Add(23 * time.Minute).Format(time.RFC3339),
-			}
+		if i == len(machines)-1 {
+			f.markLast(d, m, nodes[i%len(nodes)])
 		}
 		f.objects = append(f.objects, m)
 		mem := int64(8) * demoGiB

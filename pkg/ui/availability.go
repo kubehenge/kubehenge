@@ -51,6 +51,7 @@ const (
 	actionAddPool       = "addPool"
 	actionOptions       = "options"
 	actionAddonChanges  = "addonChanges"
+	actionSilence       = "silence"
 )
 
 // block is why an action cannot start now, in a few words, and where the thing in the way can be
@@ -153,7 +154,7 @@ func (s *Server) applianceBlocks(ready bool) map[string]block {
 func clusterBlocks(c *clusterv1.Cluster, now time.Time) map[string]block {
 	b := map[string]block{}
 	if !c.DeletionTimestamp.IsZero() {
-		for _, action := range []string{actionScale, actionUpgrade, actionPause, actionResume, actionDelete, actionEtcdSnapshot, actionEtcdRestore, actionEtcdDefrag, actionBackUp, actionRestore, actionDeleteBackup} {
+		for _, action := range []string{actionScale, actionUpgrade, actionPause, actionResume, actionDelete, actionEtcdSnapshot, actionEtcdRestore, actionEtcdDefrag, actionBackUp, actionRestore, actionDeleteBackup, actionSilence} {
 			b[action] = block{Why: beingDeleted}
 		}
 		return b
