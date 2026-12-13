@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -150,14 +149,7 @@ func (s *Server) recreationTicket(w http.ResponseWriter, r *http.Request, u user
 		writeError(w, http.StatusConflict, "there is no management cluster to recreate")
 		return nil, nil, false
 	}
-	privileges := slices.Clone(setupPrivileges)
-	if saved.ProxmoxHA {
-		privileges = append(privileges, haPrivilege)
-	}
-	if saved.EtcdRestore {
-		privileges = append(privileges, restorePrivilege)
-	}
-	if !s.require(w, r, u, "/", privileges...) {
+	if !s.require(w, r, u, "/", runPrivileges(saved.ProxmoxHA, saved.EtcdRestore)...) {
 		return nil, nil, false
 	}
 	done, ok := s.reservePassphrase(w, u)

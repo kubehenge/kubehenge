@@ -84,7 +84,7 @@ func (a *Appliance) ensureSpecIdentity() (*age.X25519Identity, error) {
 	if err = os.MkdirAll(a.etcdBackupDir(), privateDir); err != nil {
 		return nil, fmt.Errorf("preparing the backups' folder: %w", err)
 	}
-	if err = writeFileAtomic(a.specKeyFile(), []byte(id.String())); err != nil {
+	if err = WriteFileAtomic(a.specKeyFile(), []byte(id.String())); err != nil {
 		return nil, err
 	}
 	return id, nil
@@ -190,7 +190,7 @@ func (a *Appliance) beginSpecRotation() error {
 	}
 	old, pending := a.retiringSpecIdentity()
 	if !pending {
-		if err = writeFileAtomic(a.retiringKeyFile(), []byte(cur.String())); err != nil {
+		if err = WriteFileAtomic(a.retiringKeyFile(), []byte(cur.String())); err != nil {
 			return err
 		}
 	} else if old.String() != cur.String() {
@@ -200,7 +200,7 @@ func (a *Appliance) beginSpecRotation() error {
 	if err != nil {
 		return fmt.Errorf("making the recovery key: %w", err)
 	}
-	return writeFileAtomic(a.specKeyFile(), []byte(fresh.String()))
+	return WriteFileAtomic(a.specKeyFile(), []byte(fresh.String()))
 }
 
 // errSpecUnreadable marks a stored spec that neither the current nor the retiring key opens.
