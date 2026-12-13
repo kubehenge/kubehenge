@@ -124,10 +124,15 @@ type Appliance struct {
 	// container's own.
 	Addresses func() (map[string][]string, error)
 
-	mu          sync.Mutex
-	siteFault   string
-	job         *Job
-	templateJob *Job
+	mu sync.Mutex
+	// keysMu is held from reading the etcd backups' keys to writing them, so that a renewal never
+	// writes back keys that a save has just replaced.
+	keysMu sync.Mutex
+	// etcdRenewTried is when the etcd backups' talosconfig was last renewed or tried, under mu.
+	etcdRenewTried time.Time
+	siteFault      string
+	job            *Job
+	templateJob    *Job
 	// snapshot is the etcd snapshot being taken, nil while none is.
 	snapshot *snapshotRun
 	stopping bool

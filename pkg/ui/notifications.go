@@ -83,11 +83,14 @@ const notifyCertificateKey = "management/certificate"
 
 // notifyCredentialsKey and notifyInterfaceCertificateKey are the problems that the management
 // cluster's admin credentials, or the certificate the installer made for the interface, run out
-// soon. Nothing renews either by itself. The etcd backup talosconfig is made again on every
-// apply, after the admin credentials, so it never runs out before them and needs no notice.
+// soon. Nothing renews either by itself. notifyEtcdCredentialsKey is the problem that the etcd
+// backups' talosconfig, which the appliance renews daily, is about to run out all the same.
 const (
 	notifyCredentialsKey          = "management/credentials-expire"
 	notifyInterfaceCertificateKey = "management/interface-certificate-expires"
+	notifyEtcdCredentialsKey      = "management/etcd-credentials"
+	// etcdCredentialsWarnBefore leaves the daily renewal, which starts at 30 days, two weeks of tries.
+	etcdCredentialsWarnBefore = 14 * 24 * time.Hour
 )
 
 // certificateWarningDays is how many days ahead the interface warns of a certificate or
@@ -188,6 +191,7 @@ func (s *Server) notifyOnce(ctx context.Context) {
 	s.findManagement(ctx, kube, namespaces, &found)
 	s.findBackupGaps(&found)
 	s.findExpiries(&found)
+	s.findEtcdCredentials(&found)
 	s.findCertificate(&found)
 	if kube != nil && namespaces != nil {
 		s.findClusters(ctx, kube, namespaces, &found)
@@ -222,7 +226,7 @@ func repeatEvery(key string) time.Duration {
 	switch {
 	case strings.HasSuffix(key, "/"+outOfSupportWhat):
 		return notifyOutOfSupportEvery
-	case key == notifyEtcdBackupsKey || key == notifyExportKey || key == notifyCredentialsKey || key == notifyInterfaceCertificateKey:
+	case key == notifyEtcdBackupsKey || key == notifyExportKey || key == notifyCredentialsKey || key == notifyInterfaceCertificateKey || key == notifyEtcdCredentialsKey:
 		return notifyRepeatEvery
 	}
 	return time.Duration(math.MaxInt64)
@@ -434,6 +438,28 @@ func (s *Server) expiryTitle(soon, past string, at time.Time) string {
 		soon = past
 	}
 	return soon + " on " + at.UTC().Format(time.DateOnly)
+}
+
+// findEtcdCredentials warns that the etcd backups' talosconfig ends soon. The daily renewal starts at
+// 30 days, so the warning waits for the last two weeks of its tries.
+func (s *Server) findEtcdCredentials(found *notifyFound) {
+	if s.Appliance == nil {
+		return
+	}
+	expires := s.Appliance.EtcdBackupCredentialExpires()
+	before := etcdCredentialsWarnBefore
+	text := "The appliance renews it daily and has not managed to. Set up the backups again in Administration."
+	if s.Appliance.PassphraseNeeded() {
+		before = certificateWarningDays * 24 * time.Hour
+		text = "The appliance cannot renew it without the passphrase. Apply the management cluster again in Administration to renew it."
+	}
+	if expires.IsZero() || expires.Sub(s.now()) >= before {
+		return
+	}
+	found.problems = append(found.problems, notify.Notice{
+		Key: notifyEtcdCredentialsKey, Severity: notify.Warning, Title: s.expiryTitle("Etcd backups' credentials end", "Etcd backups' credentials have ended", expires),
+		Text: text, Link: s.notifyLink("/administration"),
+	})
 }
 
 // findManagement adds the management cluster's problems: not answering, a node not ready, or a
