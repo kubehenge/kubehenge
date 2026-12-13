@@ -218,5 +218,6 @@ jobs:
           done
           jq -se 'length > 0 and (group_by(.name | split(" / ")[0]) | all(
             map(select(.conclusion != "skipped")) | sort_by(.name) | last
-            | . != null and .conclusion == "success" and ((.name | split(" / ")[2]) as $lane
-              | any(.steps[]; .name == $lane and .conclusion == "success"))))' lanes.json > /dev/null
+            | . != null and .conclusion == "success"
+            and ((.name | split(" / ")[2]) as $lane
+            | any(.steps[]; .name == $lane and .conclusion == "success"))))' lanes.json > /dev/null
