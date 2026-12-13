@@ -43,6 +43,9 @@ func runBackupStore(ctx context.Context, listen, dir, token string) error {
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		return fmt.Errorf("--dir %s is not a directory: mount the backup volume there", dir)
 	}
+	if err := (backupstore.Dir{Root: dir}).SweepTemp("", time.Now()); err != nil {
+		return err //nolint:wrapcheck // names what it did
+	}
 	srv := &http.Server{
 		Addr:              listen,
 		Handler:           (&backupstore.Server{Dir: dir, Token: strings.TrimSpace(token)}).Handler(),

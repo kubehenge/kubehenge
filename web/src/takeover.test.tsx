@@ -27,6 +27,21 @@ describe("taking the management cluster over", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("shows both releases when they differ", async () => {
+    fakeServer({});
+    const user = userEvent.setup({ delay: null });
+    render(
+      <TakeOver
+        stale={{ local: 2, cluster: 3, localRelease: "0.2.0", clusterRelease: "0.1.0" }}
+        onDone={vi.fn<() => void>()}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Take over…" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "This appliance runs Kubehenge 0.2.0, the cluster was last applied by 0.1.0.",
+    );
+  });
+
   it("says why it was refused and stays open", async () => {
     fakeServer({
       "POST /api/setup/take-over": {

@@ -216,7 +216,7 @@ func (o *clusterOptions) listEtcdSnapshots(ctx context.Context, out io.Writer, n
 	if err := json.Unmarshal(body, &a); err != nil {
 		return fmt.Errorf("reading the interface's answer: %w", err)
 	}
-	if !a.Enabled {
+	if !a.Enabled && len(a.Snapshots) == 0 {
 		_, err := fmt.Fprintf(out, "cluster %s takes no etcd snapshots\n", name)
 		return writeErr(err)
 	}
@@ -230,6 +230,9 @@ func (o *clusterOptions) listEtcdSnapshots(ctx context.Context, out io.Writer, n
 	}
 	w := tabwriter.NewWriter(out, 0, 0, columnGap, ' ', 0)
 	_, _ = fmt.Fprintf(w, "Kept on:\t%s\nLast taken:\t%s\n", kept, last)
+	if !a.Enabled {
+		_, _ = fmt.Fprintln(w, "Taking:\toff, the snapshots below are still there to restore from")
+	}
 	if a.Requested {
 		_, _ = fmt.Fprintln(w, "Asked for:\ta snapshot, not taken yet")
 	}

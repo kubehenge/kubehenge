@@ -27,7 +27,7 @@ func TestIntegrationDeletingClusterTakesNoSpecChange(t *testing.T) { //nolint:pa
 		Objects: objects, Namespaces: apiNamespaces(), Webhooks: webhooks, ClusterAPI: true,
 		Serve: func(c client.Client) map[string]http.Handler {
 			hooks := &Hooks{Reader: c, ClassNamespace: classNamespace, RancherKubernetes: KubernetesMinors{Min: 34, Max: 37}}
-			return AdmissionWebhooks(c.Scheme(), hooks)
+			return AdmissionWebhooks(c.Scheme(), hooks, nil)
 		},
 	})
 	c := api.Client

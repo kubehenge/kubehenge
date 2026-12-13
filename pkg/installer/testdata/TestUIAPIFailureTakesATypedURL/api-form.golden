@@ -3,6 +3,7 @@
   ██   ██    Network · Interface · Storage · Summary · Install · Done
 
   ┃ Proxmox VE API address
+  ┃ Port 8006 unless you type one.
   ┃ > https://pve1.example.com:8006
 
     API CA file

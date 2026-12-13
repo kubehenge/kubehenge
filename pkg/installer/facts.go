@@ -212,6 +212,21 @@ func (n *Node) ApplianceContainers(ctx context.Context) []Appliance {
 	return found
 }
 
+// ManagementRuns reports whether the cluster holds VMs of a management cluster: one in its pool, or
+// the backup VM.
+func (n *Node) ManagementRuns(ctx context.Context) bool {
+	out, err := n.run(ctx, "pvesh", "get", "/cluster/resources", "--type", "vm", "--output-format", "json")
+	if err != nil {
+		return false
+	}
+	for _, m := range jsonList(out) {
+		if str(m, "pool") == "kubehenge-management" || str(m, "name") == "kubehenge-backups" {
+			return true
+		}
+	}
+	return false
+}
+
 // IDFree reports whether no guest in the cluster has the id.
 func (n *Node) IDFree(ctx context.Context, id string) bool {
 	_, err := n.run(ctx, "pvesh", "get", "/cluster/nextid", "--vmid", id)

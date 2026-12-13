@@ -39,6 +39,9 @@ type Inventory struct {
 	Networks map[string]pve.Network
 	// Pools, Roles, Users and Groups are the IDs that exist.
 	Pools, Roles, Users, Groups map[string]bool
+	// ManagementRuns is set when the management pool holds VMs or the backup VM exists: a
+	// management cluster runs here already.
+	ManagementRuns bool
 	// NodeAddresses are the Proxmox VE nodes' own addresses, by node.
 	NodeAddresses map[string][]netip.Addr
 	// Answering are the addresses a host answers on by ping or TCP.
@@ -78,9 +81,12 @@ type Findings struct {
 
 // moduleNames are the pools, roles, users and groups the module creates for the settings.
 func (s *Settings) moduleNames() moduleObjects {
-	roles := []string{"audit", "templates-audit", "allocate-space", "cluster-vms", "cluster-storage", "provisioner-pools", "provisioner-users", "provisioner-realm"}
-	users := []string{"cluster-api", "provisioner"}
-	groups := []string{"clusters"}
+	roles := []string{
+		"audit", "templates-audit", "allocate-space", "cluster-vms", "cluster-storage", "provisioner-pools", "provisioner-users", "provisioner-realm",
+		"cluster-api-vms", "cluster-api-templates", "cluster-api-bootstrap", "cluster-api-network", "management-csi", "management-csi-protection",
+	}
+	users := []string{"cluster-api", "provisioner", "management-csi", "management-zones"}
+	groups := []string{"clusters", "tokens"}
 	if s.GivesClusterSysAudit() {
 		groups = append(groups, "clusters-audit")
 	}
@@ -192,6 +198,10 @@ func (s *Settings) checkAPIFamily(inv *Inventory, f *Findings) {
 // is off is left alone, as a cluster that turns it on is checked where it names its groups.
 func (s *Settings) checkAPIReach(inv *Inventory, f *Findings) {
 	if inv.APIReach == nil || !inv.APIReach.Enabled {
+		return
+	}
+	if !inv.APIReach.Judges(inv.Route.Endpoints, inv.Route.Port) {
+		f.Warnings = append(f.Warnings, pve.UnjudgedMessage)
 		return
 	}
 	// Only addresses that reach the API count: the appliance's source towards each endpoint address,
@@ -519,7 +529,15 @@ func (s *Settings) checkWorkloadVMIDs(inv *Inventory, f *Findings) {
 	}
 }
 
+// ManagementRunsMessage is what a setup says where a management cluster runs already. Its pools,
+// roles and users are in use, so nothing here may be removed.
+const ManagementRunsMessage = "A Kubehenge management cluster already runs here. Do not remove it or anything it uses. Restore it with Restore export in the setup, or with: kubehenge appliance import <file>"
+
 func (s *Settings) checkNamesFree(inv *Inventory, f *Findings) {
+	if inv.ManagementRuns {
+		f.Errors = append(f.Errors, ManagementRunsMessage)
+		return
+	}
 	made := s.moduleNames()
 	for _, c := range [...]struct {
 		kind, where string
@@ -533,7 +551,7 @@ func (s *Settings) checkNamesFree(inv *Inventory, f *Findings) {
 	} {
 		for _, n := range c.names {
 			if c.have[n] {
-				f.Errors = append(f.Errors, fmt.Sprintf("%s %s exists in Proxmox VE already, and the setup would fail making it. Remove it under %s if it is a leftover.", c.kind, n, c.where))
+				f.Errors = append(f.Errors, fmt.Sprintf("%s %s exists in Proxmox VE already, and the setup would fail making it. One Proxmox VE cluster holds one Kubehenge install. Remove it under %s if it is a leftover.", c.kind, n, c.where))
 			}
 		}
 	}
