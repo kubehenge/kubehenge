@@ -62,6 +62,9 @@ type Appliance struct {
 	// HostTimeServers are the time servers of the Proxmox VE host, which the management cluster's
 	// nodes take while the settings name none. Empty keeps Talos's default public ones.
 	HostTimeServers []string
+	// HostProxy is the proxy address of the Proxmox VE datacenter options, without credentials, which
+	// the setup form offers as the proxy's default.
+	HostProxy string
 	// Release is the appliance's own release, which carries the module. Every apply records it, so
 	// that the interface can tell when the management cluster runs what an older one applied.
 	Release string
@@ -123,6 +126,12 @@ type Appliance struct {
 	// firewalls accept, by the name of the network interface that holds them. Nil reads the
 	// container's own.
 	Addresses func() (map[string][]string, error)
+
+	// HeadlampDir is a directory Headlamp's own user can read. Empty gives Headlamp no CA file.
+	HeadlampDir string
+
+	headlampMu     sync.Mutex
+	headlampDirect []string
 
 	mu sync.Mutex
 	// keysMu is held from reading the etcd backups' keys to writing them, so that a renewal never

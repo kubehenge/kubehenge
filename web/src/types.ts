@@ -1438,6 +1438,8 @@ export interface SetupStatus {
   siteFault?: string;
   /** The Proxmox VE host's time servers, which the management cluster takes while the settings name none. */
   timeServers?: string[];
+  /** The Proxmox VE host's proxy address, without credentials, offered as the proxy's default. */
+  hostProxy?: string;
 }
 
 export interface SitePlace {

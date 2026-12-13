@@ -188,12 +188,13 @@ data "talos_machine_configuration" "node" {
       # The same MTU as the Proxmox VE interface, on the link by its alias, so it holds whatever
       # the guest driver negotiates.
       var.mtu == null ? [] : [yamlencode({ apiVersion = "v1alpha1", kind = "LinkConfig", name = "lan", mtu = var.mtu })],
-      # The nameservers stay the platform's: only search domains are set.
-      length(var.search_domains) == 0 ? [] : [yamlencode({
-        apiVersion    = "v1alpha1"
-        kind          = "ResolverConfig"
-        searchDomains = { domains = var.search_domains }
-      })],
+      # In the machine configuration, a change of servers or search domains reaches running nodes with
+      # an apply. With no servers set, the nameservers stay the platform's.
+      length(var.dns_servers) == 0 && length(var.search_domains) == 0 ? [] : [yamlencode(merge(
+        { apiVersion = "v1alpha1", kind = "ResolverConfig" },
+        length(var.dns_servers) == 0 ? {} : { nameservers = [for s in var.dns_servers : { address = s }] },
+        length(var.search_domains) == 0 ? {} : { searchDomains = { domains = var.search_domains } },
+      ))],
       # etcd's own timings fit a LAN with SSDs. It fails a request after 5 s plus two election
       # timeouts, 7 s by default, and storage under load (HDD-backed LVM, NFS, a busy Ceph pool)
       # holds a sync longer than that. With these it waits 15 s. A dead leader is replaced after 5 s

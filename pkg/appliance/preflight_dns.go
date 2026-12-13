@@ -35,17 +35,62 @@ type dnsAnswer struct {
 	problem string
 }
 
+// dnsTopic words the findings for one host the management VMs must resolve.
+type dnsTopic struct {
+	// label starts a sentence about the host, as in "The proxy host x".
+	label string
+	// effect says what fails once setup is done when the name does not resolve.
+	effect string
+	// useIP says what to do instead of a name.
+	useIP string
+}
+
 // checkURLResolves checks that the DNS servers the management VMs use resolve the Proxmox VE URL's
 // host. The appliance may know a name from its own hosts file or resolver, while Cluster API, the
 // cloud controller manager and the CSI plugin resolve it with these servers only.
 func (s *Settings) checkURLResolves(inv *Inventory, f *Findings) {
 	u, err := url.Parse(inv.ProxmoxURL)
-	if err != nil || u.Hostname() == "" || len(s.DNSServers) == 0 {
+	if err != nil {
 		return
 	}
 	host := u.Hostname()
-	if _, err := netip.ParseAddr(host); err == nil {
+	got := s.checkHostResolves(inv, f, host, dnsTopic{
+		label:  "The Proxmox VE address " + host,
+		effect: "Cluster API, the cloud controller manager and the CSI plugin cannot reach Proxmox VE",
+		useIP:  "Use an IP address in the URL",
+	})
+	if len(got) > 0 && len(inv.Route.Endpoints) > 0 && !slices.ContainsFunc(got, func(a netip.Addr) bool { return slices.Contains(inv.Route.Endpoints, a) }) {
+		f.Warnings = append(f.Warnings, fmt.Sprintf("The DNS servers for the management cluster resolve %s to %s, but the appliance resolves it to %s. The management cluster would reach another host than the appliance does. Make the records match, or use an IP address in the URL.", host, joinAddrs(got), joinAddrs(inv.Route.Endpoints)))
+	}
+}
+
+// checkProxyResolves is the same check for the proxy's host name, which the management VMs resolve
+// to reach the proxy.
+func (s *Settings) checkProxyResolves(inv *Inventory, f *Findings) {
+	if s.Proxy == nil || s.Proxy.URL == "" {
 		return
+	}
+	u, err := url.Parse(s.Proxy.URL)
+	if err != nil {
+		return
+	}
+	host := u.Hostname()
+	s.checkHostResolves(inv, f, host, dnsTopic{
+		label:  "The proxy host " + host,
+		effect: "the management cluster cannot reach the proxy, so every download through it fails",
+		useIP:  "Use an IP address in the proxy address",
+	})
+}
+
+// checkHostResolves asks every DNS server of the settings for host and files what it finds. It returns
+// the addresses the servers gave. A name that is an IP address, or settings without servers, need no
+// check.
+func (s *Settings) checkHostResolves(inv *Inventory, f *Findings, host string, t dnsTopic) []netip.Addr {
+	if host == "" || len(s.DNSServers) == 0 {
+		return nil
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return nil
 	}
 	answers := make([]dnsAnswer, len(s.DNSServers))
 	var wg sync.WaitGroup
@@ -54,31 +99,40 @@ func (s *Settings) checkURLResolves(inv *Inventory, f *Findings) {
 	}
 	wg.Wait()
 	var got []netip.Addr
-	var failures, silent []string
-	denied := false
-	for _, a := range answers {
+	var silent, denied []string
+	firstDenied, lastResolved := -1, -1
+	for i, a := range answers {
 		got = append(got, a.addrs...)
-		if a.problem != "" {
-			failures = append(failures, a.server+" "+a.problem)
-			denied = denied || a.known
-			if !a.known {
-				silent = append(silent, a.server)
+		switch {
+		case len(a.addrs) > 0:
+			lastResolved = i
+		case a.known:
+			denied = append(denied, a.server+" "+a.problem)
+			if firstDenied < 0 {
+				firstDenied = i
 			}
+		default:
+			silent = append(silent, a.server)
 		}
 	}
-	if len(got) == 0 && !denied {
+	if len(got) > 0 {
+		if firstDenied >= 0 && firstDenied < lastResolved {
+			f.Warnings = append(f.Warnings, fmt.Sprintf("%s resolves on some DNS servers for the management cluster but not on all (%s). A node takes the first answer as final, so servers that do not know the name must come after those that do, or be left out.", t.label, strings.Join(denied, ", ")))
+		}
+		return got
+	}
+	if len(silent) > 0 {
 		// The appliance may sit on a network the servers do not answer, or behind a firewall that drops
 		// its queries, while the management VMs reach them.
-		f.Warnings = append(f.Warnings, fmt.Sprintf("Could not check from the appliance whether %s resolves, since the DNS servers for the management cluster (%s) did not answer it. If they do not know the name, Cluster API, the cloud controller manager and the CSI plugin cannot reach Proxmox VE once setup is done. Use an IP address in the URL, or check the name from a management VM's network.", host, strings.Join(silent, ", ")))
-		return
+		known := ""
+		if len(denied) > 0 {
+			known = " " + strings.Join(denied, ", ") + "."
+		}
+		f.Warnings = append(f.Warnings, fmt.Sprintf("Could not check from the appliance whether %s resolves, since the DNS servers for the management cluster (%s) did not answer it.%s If they do not know the name, %s once setup is done. %s, or check the name from a management VM's network.", t.label, strings.Join(silent, ", "), known, t.effect, t.useIP))
+		return nil
 	}
-	if len(got) == 0 {
-		f.Errors = append(f.Errors, fmt.Sprintf("The Proxmox VE address %s does not resolve on the DNS servers for the management cluster (%s). Cluster API, the cloud controller manager and the CSI plugin resolve it there and cannot reach Proxmox VE. Use an IP address in the URL, or add a DNS record for %s to a server.", host, strings.Join(failures, ", "), host))
-		return
-	}
-	if len(inv.Route.Endpoints) > 0 && !slices.ContainsFunc(got, func(a netip.Addr) bool { return slices.Contains(inv.Route.Endpoints, a) }) {
-		f.Warnings = append(f.Warnings, fmt.Sprintf("The DNS servers for the management cluster resolve %s to %s, but the appliance resolves it to %s. The management cluster would reach another host than the appliance does. Make the records match, or use an IP address in the URL.", host, joinAddrs(got), joinAddrs(inv.Route.Endpoints)))
-	}
+	f.Errors = append(f.Errors, fmt.Sprintf("%s does not resolve on the DNS servers for the management cluster (%s). Without it, %s. %s, or add a DNS record to a server.", t.label, strings.Join(denied, ", "), t.effect, t.useIP))
+	return nil
 }
 
 func joinAddrs(addrs []netip.Addr) string {

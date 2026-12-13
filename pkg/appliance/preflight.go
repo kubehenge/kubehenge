@@ -142,6 +142,7 @@ func (s *Settings) Preflight(inv *Inventory, owned bool) Findings { //nolint:rev
 	s.checkAPIFamily(inv, &f)
 	s.checkAPIReach(inv, &f)
 	s.checkURLResolves(inv, &f)
+	s.checkProxyResolves(inv, &f)
 	s.checkISOStorageShared(inv, &f)
 	s.warnPlacement(inv, &f)
 	warnBackupsShareHost(s, inv, &f)
