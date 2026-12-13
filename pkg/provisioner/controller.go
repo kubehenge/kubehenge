@@ -583,8 +583,15 @@ func (r *Reconciler) removeSwitchedOff(ctx context.Context, cluster *clusterv1.C
 	if !addons.Headlamp.Enabled {
 		off = append(off, headlampProxy(cluster))
 	}
+	monitoringWaiting := false
 	if !addons.Monitoring.Enabled {
-		off = append(off, monitoringProxy(cluster))
+		var err error
+		if monitoringWaiting, err = r.keepMonitoringCRDs(ctx, cluster); err != nil {
+			return false, err
+		}
+		if !monitoringWaiting {
+			off = append(off, monitoringProxy(cluster))
+		}
 	}
 	off = append(off, logsOff(cluster, addons)...)
 	if !addons.LoadBalancer.Enabled {
@@ -603,18 +610,19 @@ func (r *Reconciler) removeSwitchedOff(ctx context.Context, cluster *clusterv1.C
 			return false, err
 		}
 	}
-	backupsWaiting := false
+	waiting := monitoringWaiting
 	if !addons.Backups.Enabled {
-		var err error
-		if backupsWaiting, err = r.removeBackups(ctx, cluster); err != nil {
+		backupsWaiting, err := r.removeBackups(ctx, cluster)
+		if err != nil {
 			return false, err
 		}
+		waiting = waiting || backupsWaiting
 	}
 	if !addons.PodSecurity.kyvernoOn() {
 		kyvernoWaiting, err := r.removeKyverno(ctx, cluster)
-		return backupsWaiting || kyvernoWaiting, err
+		return waiting || kyvernoWaiting, err
 	}
-	return backupsWaiting, nil
+	return waiting, nil
 }
 
 // applyAddons applies what the cluster gets installed: the Secrets of its ClusterResourceSet, the
