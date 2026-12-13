@@ -315,7 +315,7 @@ The sample fleet is in `pkg/ui/demo-fleet.json`. Its ClusterClasses are the char
 
 `make ui-flows` runs the flow tests in `web/flows` against the demo, in CI's fast tier. Each spec follows one flow a user takes. A flow that changes something runs to its last click. The spec then checks the request the page sent and how the page shows the demo's refusal. It also fails on a console error or a failed request it did not expect.
 
-`FLOWS=flows/sign-in.flow.ts make ui-flows` runs one spec. CI runs the tests in six shards, each on its own runner (`SHARD=1/6 make ui-flows` runs the first). A failed CI run uploads Playwright's report as `ui-flows-report`.
+`FLOWS=flows/sign-in.flow.ts make ui-flows` runs one spec. CI runs the tests in three shards, each on its own runner (`SHARD=1/3 make ui-flows` runs the first). A failed CI run uploads Playwright's report as `ui-flows-report`.
 
 ## End to end without a Proxmox VE host
 
@@ -377,7 +377,7 @@ Proxmox VE's own downloads do not pass through the proxy, and the Site CA does n
 
 A machine whose KVM lacks pause-loop exiting hands its test to a fresh one, up to three times. There, guests that outnumber its CPUs starve each other whatever their sizes. The checks that nothing restarts would only measure the machine. A test still on such a machine at the fourth try runs there with restarts reported, not failed (`KUBEHENGE_E2E_RESTARTS=report`).
 
-A try whose runner GitHub stops or loses never runs its last step. The next try then runs the test again on a fresh machine. The lane's log names each lost runner. A test that fails ends its lane at once (`test/e2e/ci/lane.sh`).
+A try whose runner GitHub stops or loses never runs its last step. The next try then runs the test again on a fresh machine. The lane's log names each lost runner. A test that fails ends its lane at once (`test/e2e/ci/lane.sh`), unless the guard's record shows its runner starved of memory: a minute under the memory floor, or memory pressure past its line. The next try then runs it again, up to the fourth, which runs wherever it lands. The failed try stays a failed job with its own log.
 
 ### The Actions cache
 
