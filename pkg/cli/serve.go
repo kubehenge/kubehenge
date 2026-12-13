@@ -387,6 +387,21 @@ func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 		return newClientset(cfg)
 	}
 	pveConfig := *conn
+	setUpTemplates(s, a, pveConfig)
+	s.Upgrades = &ui.Upgrades{
+		Spool:        appliance.Spool(o.updateSpool),
+		Index:        o.releaseIndex,
+		HTTP:         savedProxyClient(a.Dir, pveConfig.URL, time.Minute),
+		SettingsPath: filepath.Join(a.Dir, "upgrades.json"),
+		Now:          time.Now,
+		Current:      release.Version,
+		Keys:         release.PublicKeys(),
+	}
+	return nil
+}
+
+// setUpTemplates lets the interface build, list and offer templates as the signed-in user.
+func setUpTemplates(s *ui.Server, a *appliance.Appliance, pveConfig pve.Config) {
 	s.MakeTemplate = func(ctx context.Context, t *pve.Ticket, b templates.Builder, tpl *templates.Template) (int, error) {
 		session, connErr := pve.ConnectSession(pveConfig, t)
 		if connErr != nil {
@@ -410,16 +425,6 @@ func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 		}
 		return (&provisioner.TemplateVersions{Client: kube, ClassNamespace: s.ClassNamespace, Proxmox: session}).PublishOffered(ctx)
 	}
-	s.Upgrades = &ui.Upgrades{
-		Spool:        appliance.Spool(o.updateSpool),
-		Index:        o.releaseIndex,
-		HTTP:         savedProxyClient(a.Dir, pveConfig.URL, time.Minute),
-		SettingsPath: filepath.Join(a.Dir, "upgrades.json"),
-		Now:          time.Now,
-		Current:      release.Version,
-		Keys:         release.PublicKeys(),
-	}
-	return nil
 }
 
 // readSites reads where the storages and templates can be used, as the signed-in user.
