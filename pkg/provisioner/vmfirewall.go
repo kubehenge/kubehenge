@@ -485,6 +485,10 @@ type pveOptions struct {
 	Digest   string  `json:"digest"`
 }
 
+type pveIPSetName struct {
+	Name string `json:"name"`
+}
+
 type pveIPSetEntry struct {
 	CIDR string `json:"cidr"`
 }
@@ -543,14 +547,34 @@ func (r *VMFirewall) sync(ctx context.Context, g *pveGuest, want *vmFirewall) ([
 	return changed, nil
 }
 
-// syncOff takes Kubehenge's firewall off a VM that holds it, and leaves any other alone.
+// syncOff takes Kubehenge's firewall off a VM that holds it, and leaves any other alone. The options
+// go first: a failed later step leaves the firewall off, never on with its accept rules gone, and
+// the next pass finishes what is still there.
 func (r *VMFirewall) syncOff(ctx context.Context, base string, vmid int64, options *pveOptions) ([]string, error) {
 	var rules []pveRule
 	if err := r.Proxmox.Get(ctx, base+"/firewall/rules", &rules); err != nil {
 		return nil, fmt.Errorf("reading the firewall rules of VM %d: %w", vmid, err)
 	}
-	if !slices.ContainsFunc(rules, func(p pveRule) bool { return strings.HasPrefix(p.Comment, firewallOwn) }) {
-		return nil, nil
+	// Only an own rule shows that Kubehenge switched the firewall on. Without one, leftover IPSets
+	// are removed and the options stay as the administrator has them.
+	owned := slices.ContainsFunc(rules, func(p pveRule) bool { return strings.HasPrefix(p.Comment, firewallOwn) })
+	if !owned {
+		var sets []pveIPSetName
+		if err := r.Proxmox.Get(ctx, base+"/firewall/ipset", &sets); err != nil {
+			return nil, fmt.Errorf("reading the IPSets of VM %d: %w", vmid, err)
+		}
+		if !slices.ContainsFunc(sets, func(s pveIPSetName) bool { return s.Name == firewallIPSet || s.Name == firewallLBIPSet }) {
+			return nil, nil
+		}
+	}
+	if owned && bool(options.Enable) {
+		params := map[string]any{fwEnable: 0}
+		if options.Digest != "" {
+			params["digest"] = options.Digest
+		}
+		if err := r.Proxmox.Put(ctx, base+"/firewall/options", params, nil); err != nil {
+			return nil, fmt.Errorf("switching the firewall of VM %d off: %w", vmid, err)
+		}
 	}
 	if err := r.deleteOwn(ctx, base, 0); err != nil {
 		return nil, fmt.Errorf("the firewall rules of VM %d: %w", vmid, err)
@@ -559,15 +583,6 @@ func (r *VMFirewall) syncOff(ctx context.Context, base string, vmid int64, optio
 		path := base + "/firewall/ipset/" + name + "?force=1"
 		if err := r.Proxmox.Delete(ctx, path, nil); err != nil && !isGone(err) {
 			return nil, fmt.Errorf("deleting IPSet %s of VM %d: %w", name, vmid, err)
-		}
-	}
-	if bool(options.Enable) {
-		params := map[string]any{fwEnable: 0}
-		if options.Digest != "" {
-			params["digest"] = options.Digest
-		}
-		if err := r.Proxmox.Put(ctx, base+"/firewall/options", params, nil); err != nil {
-			return nil, fmt.Errorf("switching the firewall of VM %d off: %w", vmid, err)
 		}
 	}
 	return []string{"the firewall, which is off"}, nil
@@ -579,9 +594,11 @@ func (r *VMFirewall) syncIPSet(ctx context.Context, base, name string, entries [
 	var present []pveIPSetEntry
 	path := base + "/firewall/ipset/" + name
 	err := r.Proxmox.Get(ctx, path, &present)
-	missing := err != nil
+	if err != nil && !isGone(err) && !strings.Contains(err.Error(), "no such IPSet") {
+		return false, fmt.Errorf("reading it: %w", err)
+	}
 	changed := false
-	if missing {
+	if err != nil {
 		if err := r.Proxmox.Post(ctx, base+"/firewall/ipset", map[string]any{"name": name, "comment": firewallIPSet}, nil); err != nil {
 			return false, fmt.Errorf("creating it: %w", err)
 		}
