@@ -198,19 +198,23 @@ func (m *Manager) httpClient(set *Setting) (*http.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	t := &http.Transport{Proxy: http.ProxyFromEnvironment}
 	if m.Transport != nil {
-		return &http.Client{Timeout: requestTimeout, Transport: m.Transport(set.DirectoryCA)}, nil
+		if t, err = m.Transport(); err != nil {
+			return nil, err
+		}
+		if t.TLSClientConfig != nil && t.TLSClientConfig.RootCAs != nil {
+			// The proxy's and the site's authorities stay, with the directory's added.
+			if pool, err = directoryPool(t.TLSClientConfig.RootCAs, set.DirectoryCA); err != nil {
+				return nil, err
+			}
+		}
 	}
-	return &http.Client{
-		Timeout: requestTimeout,
-		Transport: &http.Transport{
-			Proxy:                 http.ProxyFromEnvironment,
-			DialContext:           (&net.Dialer{Timeout: stepTimeout, KeepAlive: stepTimeout}).DialContext,
-			TLSHandshakeTimeout:   stepTimeout,
-			ResponseHeaderTimeout: stepTimeout,
-			TLSClientConfig:       &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
-		},
-	}, nil
+	t.DialContext = (&net.Dialer{Timeout: stepTimeout, KeepAlive: stepTimeout}).DialContext
+	t.TLSHandshakeTimeout = stepTimeout
+	t.ResponseHeaderTimeout = stepTimeout
+	t.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	return &http.Client{Timeout: requestTimeout, Transport: t}, nil
 }
 
 func (m *Manager) client(set *Setting, a *account) (*lego.Client, error) {
