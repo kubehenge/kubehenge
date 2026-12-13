@@ -1148,6 +1148,10 @@ export interface ManagementBackupSettings {
 
 /** The management cluster's etcd backups, and the targets they may go to. */
 export interface ManagementBackups {
+  /** specWarning is set by an import whose export is older than the last spec key replacement. */
+  specWarning?: string;
+  /** unreadableSpecs are the stored specs a key replacement left alone because no known key opens them. */
+  unreadableSpecs?: string[];
   settings?: ManagementBackupSettings;
   last?: EtcdSnapshot;
   next?: string;
@@ -1163,6 +1167,8 @@ export interface ManagementBackups {
   exportedAt?: string;
   /** Set once the appliance holds the recovery key that opens the specs' Secrets. */
   specKey?: boolean;
+  /** Set while a replaced recovery key waits for the last spec to be re-sealed. */
+  specKeyPending?: boolean;
   /** The backups on the management cluster's own volume, which need no settings. */
   volume?: {
     claim: string;

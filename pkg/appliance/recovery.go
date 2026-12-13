@@ -111,6 +111,11 @@ type exportBackups struct {
 	Target   BackupTarget       `json:"target"`
 	// SpecKey is the recovery key that opens the Secrets in the stored cluster specs.
 	SpecKey string `json:"specKey,omitempty"`
+	// RetiringSpecKey is the key a rotation replaced, which still opens specs not yet re-sealed.
+	RetiringSpecKey string `json:"retiringSpecKey,omitempty"`
+	// sealedKey is the state key sealed with the required passphrase, kept out of the bundle's
+	// backups part. Only the fingerprint reads it.
+	sealedKey []byte
 }
 
 // exportRecord is what was last exported, to tell a later change of the settings.
@@ -122,7 +127,7 @@ type exportRecord struct {
 func (a *Appliance) exportFile() string { return a.etcdBackupFile("export.json") }
 
 // exportFingerprint identifies the settings an export carries and an import restores: the target,
-// its access key, the schedule's target and the snapshots' recipient.
+// its access key, the schedule's target, the snapshots' recipient and the state key's passphrase.
 func exportFingerprint(b *exportBackups) string {
 	raw, err := json.Marshal(struct {
 		Schedule        string       `json:"schedule"`
@@ -131,8 +136,10 @@ func exportFingerprint(b *exportBackups) string {
 		Recipient       string       `json:"recipient"`
 		Target          BackupTarget `json:"target"`
 		SpecKey         string       `json:"specKey"`
+		RetiringSpecKey string       `json:"retiringSpecKey"`
 		SpecRecipients  []string     `json:"specRecipients"`
-	}{b.Settings.Target, b.Keys.AccessKeyID, b.Keys.SecretAccessKey, b.Keys.Recipient, b.Target, b.SpecKey, b.Settings.SpecRecipients})
+		SealedKey       []byte       `json:"sealedKey"`
+	}{b.Settings.Target, b.Keys.AccessKeyID, b.Keys.SecretAccessKey, b.Keys.Recipient, b.Target, b.SpecKey, b.RetiringSpecKey, b.Settings.SpecRecipients, b.sealedKey})
 	if err != nil {
 		// Strings and plain structs always marshal. Distinct input still gives a distinct value.
 		raw = fmt.Appendf(nil, "%+v", b)
@@ -157,8 +164,17 @@ func (a *Appliance) currentBackups() (*exportBackups, error) {
 		return nil, errors.New("there are no saved settings")
 	}
 	b := &exportBackups{Settings: *s, Keys: *keys, Target: targetOf(saved.BackupTargets, s.Target)}
+	// A rotation start writes both key files under the lock, so they are read as a pair.
+	a.specMu.Lock()
 	if raw, err := os.ReadFile(a.specKeyFile()); err == nil {
 		b.SpecKey = strings.TrimSpace(string(raw))
+	}
+	if old, ok := a.retiringSpecIdentity(); ok {
+		b.RetiringSpecKey = old.String()
+	}
+	a.specMu.Unlock()
+	if sealed, err := os.ReadFile(a.sealedStateKeyPath()); err == nil {
+		b.sealedKey = sealed
 	}
 	return b, nil
 }
@@ -291,8 +307,17 @@ func openBundle(sealed []byte, passphrase string) (*exportBundle, error) {
 }
 
 // ImportState puts an export's state, settings and backup access into a new appliance, so that it
-// reaches the management cluster and restores its etcd from the snapshots in the target.
-func (a *Appliance) ImportState(ctx context.Context, sealed []byte, exportPassphrase string) error {
+// reaches the management cluster and restores its etcd from the snapshots in the target. It
+// returns how many stored specs the imported keys cannot open, as an export older than the last
+// spec key replacement leaves them. That never fails the import.
+func (a *Appliance) ImportState(ctx context.Context, sealed []byte, exportPassphrase string) (int, error) {
+	if err := a.importBundle(ctx, sealed, exportPassphrase); err != nil {
+		return 0, err
+	}
+	return a.unreadableSpecs(ctx), nil
+}
+
+func (a *Appliance) importBundle(ctx context.Context, sealed []byte, exportPassphrase string) error {
 	if a.HasState() || a.Ready() {
 		return ErrHasState
 	}
@@ -329,12 +354,13 @@ func (a *Appliance) ImportState(ctx context.Context, sealed []byte, exportPassph
 	if err := writeJSONFile(a.etcdBackupFile("settings.json"), b.Backups.Settings); err != nil {
 		return err
 	}
-	if err := a.importSpecKey(b.Backups.SpecKey); err != nil {
+	if err := a.importSpecKey(b.Backups.SpecKey, b.Backups.RetiringSpecKey); err != nil {
 		return err
 	}
 	if err := a.importStateKey(b); err != nil {
 		return err
 	}
+	b.Backups.sealedKey = b.SealedStateKey
 	if err := writeJSONFile(a.exportFile(), exportRecord{At: b.Created, Fingerprint: exportFingerprint(&b.Backups)}); err != nil {
 		return err
 	}
@@ -370,9 +396,14 @@ func (a *Appliance) importStateKey(b *exportBundle) error {
 
 // importSpecKey keeps the recovery key an export carried. An export made before there was one
 // carries none.
-func (a *Appliance) importSpecKey(key string) error {
+func (a *Appliance) importSpecKey(key, retiring string) error {
 	if key == "" {
 		return nil
+	}
+	if retiring != "" {
+		if err := WriteFileAtomic(a.retiringKeyFile(), []byte(retiring)); err != nil {
+			return err
+		}
 	}
 	return WriteFileAtomic(a.specKeyFile(), []byte(key))
 }

@@ -101,3 +101,25 @@ func TestExternalAccountBindingRegistersTheAccount(t *testing.T) {
 	}
 	checkIssued(t, r, r.next(t))
 }
+
+// A new binding for the same directory drops the account, so the next order registers with it.
+func TestChangedBindingRegistersTheAccountAgain(t *testing.T) {
+	t.Parallel()
+	key := base64.RawURLEncoding.EncodeToString([]byte("secret-external-account-key-123456"))
+	r := newRig(t, rigOptions{bindings: map[string]string{"kid-1": key}})
+	save := func(kid string) {
+		t.Helper()
+		if _, err := r.m.Save(&Request{Directory: r.server.URL, Proof: ProofTLSALPN, ExternalAccountBinding: &Binding{KeyID: kid, HMACKey: key}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("kid-1")
+	checkIssued(t, r, r.next(t))
+	if a, ok := r.m.readAccount(); !ok || a.URI == "" {
+		t.Fatal("the account was not registered")
+	}
+	save("kid-2")
+	if _, ok := r.m.readAccount(); ok {
+		t.Error("the account outlived a changed binding")
+	}
+}

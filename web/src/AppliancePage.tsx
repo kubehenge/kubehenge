@@ -12,7 +12,14 @@ function ApplianceExport(): JSX.Element | null {
   if (read.data?.settings === undefined) {
     return read.error === undefined ? null : <ReadError read={read} />;
   }
-  return <ExportBox backups={read.data} />;
+  return (
+    <ExportBox
+      backups={read.data}
+      onChanged={() => {
+        void read.reload();
+      }}
+    />
+  );
 }
 
 /** AppliancePage is Administration's page of the appliance itself: its release and its export. */

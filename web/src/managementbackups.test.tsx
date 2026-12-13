@@ -1,10 +1,10 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { fakeServer, type Route } from "./fake-server";
 import { ManagementBackups } from "./ManagementBackups";
-import { FleetBackupWarning } from "./ManagementRecovery";
+import { ExportBox, FleetBackupWarning } from "./ManagementRecovery";
 import type { ManagementBackups as Backups } from "./types";
 
 const passphrase = "correct horse battery staple";
@@ -43,6 +43,14 @@ const snapshots = {
       kubernetesVersion: "v1.36.4",
     },
   ],
+};
+
+const replaceKey = async (unreadableSpecs: string[]): Promise<void> => {
+  fakeServer({ "POST /api/appliance/spec-key/rotation": { body: { ...on, unreadableSpecs } } });
+  const user = userEvent.setup({ delay: null });
+  render(<ExportBox backups={{ ...on, specKey: true }} onChanged={vi.fn<() => void>()} />);
+  await user.click(screen.getByRole("button", { name: "Replace key" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Replace key" })).toBeEnabled());
 };
 
 describe("management cluster backups", () => {
@@ -157,6 +165,31 @@ describe("management cluster backups", () => {
     fakeServer({ "GET /api/appliance/etcd-backups": { body: { ...on, exportDue: true, specKey: true } } });
     render(<FleetBackupWarning />);
     await expect(screen.findByText(/Stored Secrets open only with this appliance/u)).resolves.toBeInTheDocument();
+  });
+
+  it("replaces the recovery key and shows an unfinished re-seal", async () => {
+    const calls = fakeServer({
+      "POST /api/appliance/spec-key/rotation": {
+        status: 500,
+        body: { error: "not every stored spec is re-sealed, run it again" },
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<ExportBox backups={{ ...on, specKey: true, specKeyPending: true }} onChanged={vi.fn<() => void>()} />);
+    expect(screen.getByText("Re-seal unfinished. Replace the key again.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Replace key" }));
+    await expect(screen.findByText(/run it again/u)).resolves.toBeInTheDocument();
+    expect(calls.map((c) => c.key)).toContain("POST /api/appliance/spec-key/rotation");
+  });
+
+  it("shows nothing after replacing the key when every spec was re-sealed", async () => {
+    await replaceKey([]);
+    expect(screen.queryByText(/cannot be opened/u)).not.toBeInTheDocument();
+  });
+
+  it("says how many specs a key replacement could not re-seal", async () => {
+    await replaceKey(["a", "b"]);
+    expect(screen.getByText("2 stored specs cannot be opened, so they were not re-sealed.")).toBeInTheDocument();
   });
 
   it("keeps the fleet header quiet while the export is due but no key exists", async () => {

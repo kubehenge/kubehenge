@@ -133,7 +133,11 @@ type Appliance struct {
 	headlampMu     sync.Mutex
 	headlampDirect []string
 
-	mu          sync.Mutex
+	mu sync.Mutex
+	// specMu orders every write of a stored spec against a re-seal of it.
+	specMu sync.Mutex
+	// keyMu makes the first recovery key once. It is taken inside specMu, never the other way round.
+	keyMu       sync.Mutex
 	siteFault   string
 	job         *Job
 	templateJob *Job
