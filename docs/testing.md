@@ -331,7 +331,7 @@ CI runs the end-to-end tier with Proxmox VE in a container (`.github/workflows/e
 - One distribution's ClusterClass picks its own tests and those that install the chart.
 - Every test a rule names must be in the list of `nightly.sh`.
 - The nightly run's five extra tests join a pull request only for their own scripts and the code only they exercise (`scope.sh` names it). Rancher's also joins for a change to the chart's `addons.rancher` values.
-- The lane behind TLS inspection (`appliance+tls-inspection`) joins for the code that reads the proxy and the Site CA and for `egress.sh`, beside the lanes the path brings. It adds one lane to the run and waits for a runner. The nightly run pairs it with `k3s-addons-a+tls-inspection`, as it pairs `appliance+proxy-inspecting` with `k3s-addons-a+proxy-inspecting`.
+- The lane behind TLS inspection (`appliance+tls-inspection`) joins for the code that reads the proxy and the Site CA and for `egress.sh`, beside the lanes the path brings. It adds one lane to the run and waits for a runner. The nightly run runs `k3s-addons-a+tls-inspection` as a lane of its own, as it does `appliance+proxy`, `k3s-addons-a+proxy`, `appliance+proxy-inspecting` and `k3s-addons-a+proxy-inspecting`, so that no lane behind them outlasts the others.
 
 ### The nightly run
 
@@ -343,7 +343,7 @@ CI runs the end-to-end tier with Proxmox VE in a container (`.github/workflows/e
   - the upgrade from the latest published appliance
   - `appliance+recreate-bucket`, which deletes every management VM and recreates the cluster from the bucket's snapshot
   - `appliance+recreate-volume`, which does the same from the backup volume
-  - the four lanes [behind TLS inspection and proxies](#behind-tls-inspection-and-proxies)
+  - the seven lanes [behind TLS inspection and proxies](#behind-tls-inspection-and-proxies)
   - `offline-templates`, which builds every RKE2, k3s and kubeadm template on each node OS, FIPS mode included, and fails if any VM had a network device while it baked or a template lacks its line, node OS, build or hardware in the listing. Name it in a dispatch's `tests` to run it alone. The other lanes' templates are built the same way (no network device), Talos's aside.
 - It runs kubeadm's test on IPv4 and IPv6 too, as `kubeadm+calico+dual-stack`.
 - It runs every part of each workload distribution's test once more on another CNI of its class and another node OS. The run drops CIS hardening every other night and rotates the combination.
