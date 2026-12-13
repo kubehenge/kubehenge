@@ -119,6 +119,7 @@ const (
 	notifyCredentialsKey          = "management/credentials-expire"
 	notifyInterfaceCertificateKey = "management/interface-certificate-expires"
 	notifyEtcdCredentialsKey      = "management/etcd-credentials"
+	credentialsWarnBefore         = certificateWarningDays * 24 * time.Hour
 	// etcdCredentialsWarnBefore leaves the daily renewal, which starts at 30 days, two weeks of tries.
 	etcdCredentialsWarnBefore = 14 * 24 * time.Hour
 )
@@ -569,7 +570,7 @@ func (s *Server) findEtcdCredentials(found *notifyFound) {
 	before := etcdCredentialsWarnBefore
 	text := "The appliance renews it daily and has not managed to. Set up the backups again in Administration."
 	if s.Appliance.PassphraseNeeded() {
-		before = certificateWarningDays * 24 * time.Hour
+		before = credentialsWarnBefore
 		text = "The appliance cannot renew it without the passphrase. Apply the management cluster again in Administration to renew it."
 	}
 	if expires.IsZero() || expires.Sub(s.now()) >= before {
