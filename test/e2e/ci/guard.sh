@@ -27,6 +27,8 @@
 #       how long the record's memory, swap not counted, stayed under memory_floor, if a minute or more
 #   test/e2e/ci/guard.sh strained <record>
 #       where the record's memory pressure or its reads back from swap passed their lines, if they did
+#   test/e2e/ci/guard.sh starved <record>
+#       succeeds, naming why, when the record shows a stretch from short or pressure from strained
 #
 # The floors leave the machine room to stop the test, collect from the guests and upload the
 # artifacts, and lie well past what the tests take when they pass. A record's swapped_in, the MiB
@@ -226,6 +228,16 @@ strained() {
         }' "$1"
 }
 
+# starved <record>: the stretch short finds, or the pressure strained finds, in one line, and success;
+# nothing and failure when the record holds neither. Reads back from swap alone do not count.
+starved() {
+    stretch=$(short "$1")
+    strain=$(strained "$1")
+    pressure=$(printf '%s\n' "${strain}" | sed -n 's/^\(every task waited on memory[^;]*\).*/\1/p')
+    [ -n "${stretch}${pressure}" ] || return 1
+    printf '%s\n' "${stretch}${stretch:+${pressure:+; }}${pressure}"
+}
+
 # report <why> <sample> <vmstat record>: what holds the memory when a floor is crossed: the guests by
 # name, the largest other processes, the last minute of vmstat, the pressure, and what the kernel
 # said of memory.
@@ -423,7 +435,7 @@ protect() {
     done
 }
 
-usage="usage: $0 protect | watch <pid file> <record> [<vmstat record>] [<path>...] | run <pid file> <record> <command>... | peaks <record> | crossed <sample> | short <record> | strained <record>"
+usage="usage: $0 protect | watch <pid file> <record> [<vmstat record>] [<path>...] | run <pid file> <record> <command>... | peaks <record> | crossed <sample> | short <record> | strained <record> | starved <record>"
 command=${1:-}
 [ "$#" -eq 0 ] || shift
 case ${command} in
@@ -446,6 +458,7 @@ case ${command} in
     crossed) crossed "${1:?${usage}}" ;;
     short) short "${1:?${usage}}" ;;
     strained) strained "${1:?${usage}}" ;;
+    starved) starved "${1:?${usage}}" ;;
     *)
         echo "${usage}" >&2
         exit 2

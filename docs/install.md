@@ -204,7 +204,7 @@ Each run writes the commands' output to a log of its own, `/var/log/kubehenge-in
 
 The appliance, the management cluster and every cluster reach the Proxmox VE API at one URL and check the certificate it serves. Without `--proxmox-url`, the installer reads the names and addresses in this node's API certificate (`/etc/pve/local/pveproxy-ssl.pem`, else `pve-ssl.pem`). It keeps an address only if it belongs to one of this cluster's nodes. It keeps a name only if every address it resolves to belongs to one. A wildcard name counts for this node's own name (`hostname -f`) where it covers it.
 
-On a Proxmox VE cluster of several nodes, the appliance also keeps the other nodes' addresses and applies them as fallbacks. Kubehenge's own calls, the management cluster's Cluster API provider, cloud controller manager and CSI plugin, and every workload cluster's cloud controller manager and CSI plugin then move to another node when one gives no connection. A relay in a sidecar beside each does that, on a loopback address: the pod's own, except for the cloud controller manager, whose pod shares its node's network and so listens on port 18006 there. A Proxmox VE of one node has no relay.
+On a Proxmox VE cluster of several nodes, the appliance also keeps the other nodes' addresses and applies them as fallbacks. Kubehenge's own calls, the management cluster's Cluster API provider and CSI plugin, and every workload cluster's cloud controller manager and CSI plugin then move to another node when one gives no connection. A relay in a sidecar beside each does that, on a loopback address: the pod's own, except for the cloud controller manager, whose pod shares its node's network and so listens on port 18006 there. A Proxmox VE of one node has no relay.
 
 Where the certificate is valid for none of the cluster's names and addresses, the installer asks for a URL it is valid for. Without a terminal it stops, and `--proxmox-url` gives that URL.
 
@@ -275,7 +275,7 @@ Sign in with a Proxmox VE account of any realm: Proxmox VE, PAM, LDAP, Active Di
 
 ### Realms and second factors
 
-- **Realm and password.** Choose the realm.
+- **Realm and password.** Choose the realm. A user name with an @ of its own, such as `alice@example.org`, gets it too, unless the name ends in a realm.
 - **Second factor.** An account with TOTP, Yubico OTP or recovery keys is asked for one.
   - WebAuthn keys are bound to Proxmox VE's own address and do not work here. Their users choose **Use API token** and give a Proxmox VE API token (`user@realm!name` and its secret).
 - **OpenID realms** return from the identity provider to `https://<appliance>/api/openid/callback`, which the provider needs as a redirect URL. Install with `--name`, since many providers refuse a bare IP.
@@ -423,7 +423,7 @@ A lost passphrase cannot be recovered. The management cluster and every cluster 
 
 ### The management cluster's credentials
 
-The management cluster's admin kubeconfig and talosconfig hold client certificates that last a year. Only an apply in their last month renews them. The interface warns administrators 30 days before they run out. Apply the settings in **Administration** to renew them.
+The management cluster's admin kubeconfig and talosconfig hold client certificates that last a year. Only an apply in their last month renews them. The interface warns administrators 30 days before they run out. Apply the settings in **Administration** to renew them. Notifications and `kubehenge appliance status` tell the date too.
 
 ### While it runs
 

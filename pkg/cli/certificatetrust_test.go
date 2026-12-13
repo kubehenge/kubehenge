@@ -225,7 +225,8 @@ func demoCertificate(t *testing.T, certFile, keyFile string) ([]byte, error) {
 	done := make(chan error, 1)
 	go func() { done <- o.runDemo(ctx) }()
 	var address string
-	for range 200 {
+	// The demo's start under -race on a busy runner took over 5 s once.
+	for deadline := time.Now().Add(30 * time.Second); address == "" && time.Now().Before(deadline); {
 		if m := demoServed.FindStringSubmatch(logs.String()); m != nil {
 			address = m[1]
 			break

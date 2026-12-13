@@ -146,6 +146,21 @@ for balloon_test in ${balloon_tests}; do
     esac
 done
 
+# A scale-down waits until the removed worker's Machine is gone, so its VM's memory is free before the
+# upgrade boots a second control plane.
+workers_ready=$(sed -n '/^    workers_ready() {/,/^    }/p' "${repo}/test/e2e/workload-cluster.sh")
+case ${workers_ready} in
+    *deletionTimestamp*)
+        echo "FAIL: workers_ready skips Machines being deleted, so a removed worker's VM may outlive the scale-down"
+        failures=$((failures + 1))
+        ;;
+    *machines*) passes=$((passes + 1)) ;;
+    *)
+        echo "FAIL: workers_ready was not found in workload-cluster.sh"
+        failures=$((failures + 1))
+        ;;
+esac
+
 # guests.sh sets a floor once per guest that a pattern names, and none for the management node.
 bin=${root}/bin
 mkdir "${bin}" "${root}/proc" "${root}/proc/7101" "${root}/proc/7102" "${root}/proc/7103"

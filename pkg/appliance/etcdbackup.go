@@ -106,6 +106,8 @@ func (a *Appliance) stopEtcdSnapshot(ctx context.Context, j *Job) error {
 type TalosAccess interface {
 	BackupConfig(ctx context.Context, admin []byte, address string, ttl time.Duration) ([]byte, error)
 	Snapshot(ctx context.Context, talosconfig []byte, nodes []string) (io.ReadCloser, error)
+	// EtcdData tells whether any node holds etcd's data on its disk, whatever state etcd is in.
+	EtcdData(ctx context.Context, admin []byte, nodes []string) (bool, error)
 	Restore(ctx context.Context, admin []byte, nodes []string, open func() (io.ReadCloser, error), log func(string)) error
 	StartFirstEtcd(ctx context.Context, admin []byte, nodes []string, starts map[string]provisioner.EtcdStart, record func() error, log func(string))
 }
@@ -212,7 +214,7 @@ func writeJSONFile(path string, v any) error {
 	if err != nil {
 		return fmt.Errorf("encoding %s: %w", path, err)
 	}
-	return writeFileAtomic(path, raw)
+	return WriteFileAtomic(path, raw)
 }
 
 // EtcdBackups returns the backups' settings and how the last snapshot went.
@@ -310,7 +312,7 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 	if err := os.MkdirAll(a.etcdBackupDir(), privateDir); err != nil {
 		return fmt.Errorf("keeping the backups' settings: %w", err)
 	}
-	if err := writeFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
+	if err := WriteFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
 		return err
 	}
 	if err := writeJSONFile(a.etcdBackupFile("keys.json"), keys); err != nil {
@@ -355,7 +357,7 @@ func (a *Appliance) renewEtcdBackupCredential(ctx context.Context, admin []byte)
 	if err != nil {
 		return err
 	}
-	if err := writeFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
+	if err := WriteFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
 		return err
 	}
 	return writeJSONFile(a.etcdBackupFile("keys.json"), keys)
