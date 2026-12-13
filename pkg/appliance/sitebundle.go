@@ -2,6 +2,7 @@ package appliance
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -40,7 +41,11 @@ const siteDialTimeout = 6 * time.Second
 
 // siteRegistries are the registries the management nodes pull from, each read in its mirrors' place
 // where it has mirrors.
-var siteRegistries = []string{"ghcr.io", "registry.k8s.io"}
+var siteRegistries = []string{"ghcr.io", "registry.k8s.io", "quay.io", "docker.io"}
+
+// pullHosts are the hosts images come from where they differ from the registry's name: Docker Hub
+// answers pulls at registry-1.docker.io.
+var pullHosts = map[string]string{"docker.io": "registry-1.docker.io"}
 
 // siteCheckTimeout bounds the whole check of the Site CA at a save, the hosts being read in parallel.
 const siteCheckTimeout = 2 * siteDialTimeout
@@ -80,10 +85,11 @@ func (s *Settings) siteTrust() string {
 }
 
 // siteHosts are the hosts whose chains the Site CA has to cover for the management nodes to come up:
-// the Talos image factory, the registries or their https mirrors, Sigstore's TUF repository, and an
-// https release mirror that has no authority of its own.
+// the Talos image factory, GitHub for the Cluster API providers' files (no mirror covers them), the
+// registries or their https mirrors, Sigstore's TUF repository, and an https release mirror that has
+// no authority of its own. CheckSite probes the same hosts for reach.
 func (s *Settings) siteHosts() []string {
-	hosts := []string{"factory.talos.dev"}
+	hosts := []string{"factory.talos.dev", "github.com"}
 	add := func(address string) {
 		if u, err := url.Parse(address); err == nil && u.Scheme == schemeHTTPS && u.Host != "" && !slices.Contains(hosts, u.Host) {
 			hosts = append(hosts, u.Host)
@@ -92,7 +98,7 @@ func (s *Settings) siteHosts() []string {
 	for _, registry := range siteRegistries {
 		mirrors := s.RegistryMirrors[registry]
 		if len(mirrors) == 0 {
-			mirrors = []string{"https://" + registry}
+			mirrors = []string{"https://" + cmp.Or(pullHosts[registry], registry)}
 		}
 		for _, m := range mirrors {
 			add(m)
@@ -280,14 +286,31 @@ func (a *Appliance) CheckSite(ctx context.Context, s *Settings) SiteCheck {
 		proxy := *s.Proxy
 		c.Proxy = &proxy
 	}
-	_, kept, err := a.resolveSiteKeeping(ctx, &c)
+	unchecked, kept, err := a.resolveSiteKeeping(ctx, &c)
 	if faults, ok := errors.AsType[SiteChainError](err); ok {
 		return SiteCheck{Errors: faults.Lines, MissingRoots: faults.Roots}
 	}
 	if err != nil {
 		return SiteCheck{Errors: []string{err.Error()}}
 	}
-	return SiteCheck{Warnings: kept.Lines, MissingRoots: kept.Roots}
+	// Without a pasted authority the chains are not read, so reach is probed on its own.
+	if c.SiteCA == "" && (!c.Proxy.Enabled() || c.Proxy.CABundle == "") && a.SiteChains != nil {
+		_, unchecked = a.readChains(ctx, &c)
+	}
+	warnings := slices.Clone(kept.Lines)
+	for _, host := range unchecked {
+		warnings = append(warnings, reachWarning(host))
+	}
+	return SiteCheck{Warnings: warnings, MissingRoots: kept.Roots}
+}
+
+// reachWarning names the setting that would cover a host the appliance could not reach.
+func reachWarning(host string) string {
+	covers := "a proxy, or the proxy exceptions if the host is reachable directly"
+	if slices.Contains(siteRegistries, host) || host == pullHosts["docker.io"] {
+		covers = "a registry mirror for it, or " + covers
+	}
+	return host + " did not answer. The first apply needs it, so set " + covers + "."
 }
 
 // readChains reads what each host presents, the hosts in parallel, each within siteDialTimeout.
