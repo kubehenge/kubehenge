@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -65,8 +64,6 @@ const (
 	// shownIndexAge is how old an index may be to show what is available. One to act on is always
 	// fetched afresh.
 	shownIndexAge = time.Minute
-	// privateFile is the mode of the files only the interface's own user reads.
-	privateFile os.FileMode = 0o600
 	// oncePerDay is the least time between two automatic runs of a kind: a day, less what the hour
 	// they start in allows.
 	oncePerDay = 20 * time.Hour
@@ -96,32 +93,6 @@ func (u *Upgrades) settings() (UpgradeSettings, error) {
 
 func defaultUpgradeSettings() UpgradeSettings {
 	return UpgradeSettings{Policy: release.PolicyOff, Hour: defaultUpgradeHour, TimeZone: "UTC"}
-}
-
-// writeSettings replaces the policy file whole, so a crash never leaves half of it.
-func (u *Upgrades) writeSettings(raw []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(u.SettingsPath), "."+filepath.Base(u.SettingsPath)+".*")
-	if err != nil {
-		return fmt.Errorf("writing %s: %w", u.SettingsPath, err)
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	err = tmp.Chmod(privateFile)
-	if err == nil {
-		_, err = tmp.Write(raw)
-	}
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), u.SettingsPath)
-	}
-	if err != nil {
-		return fmt.Errorf("writing %s: %w", u.SettingsPath, err)
-	}
-	return nil
 }
 
 // location is the settings' time zone, UTC when it no longer loads.
@@ -196,7 +167,7 @@ func (s *Server) upgradesStatus(w http.ResponseWriter, r *http.Request, u user) 
 	}
 	v := upgradesView{
 		Version: up.Current, Available: []string{}, Steps: appliance.UpdateSteps, Settings: settings, SettingsError: settingsErr, Status: aboutRelease(up.Spool.Status(), up.Current),
-		Management: s.managementAutomatic(),
+		Management: s.managementAutomatic(r.Context()),
 	}
 	ix, errText := up.index(r.Context(), shownIndexAge)
 	v.Error = errText
@@ -400,7 +371,7 @@ func (s *Server) upgradeSettings(w http.ResponseWriter, r *http.Request, u user)
 	}
 	raw, err := json.Marshal(req)
 	if err == nil {
-		err = up.writeSettings(raw)
+		err = appliance.WriteFileAtomic(up.SettingsPath, raw)
 	}
 	if err != nil {
 		s.Log.ErrorContext(r.Context(), "upgrade settings", "error", err)
@@ -544,7 +515,7 @@ func (u *Upgrades) due(applying bool) (appliance.UpdateRequest, bool) { //nolint
 	}
 	u.lastRun = now
 	if raw, err := now.MarshalText(); err == nil {
-		_ = os.WriteFile(u.SettingsPath+".last", raw, privateFile)
+		_ = appliance.WriteFileAtomic(u.SettingsPath+".last", raw)
 	}
 	return appliance.UpdateRequest{Policy: st.Policy}, true
 }
@@ -575,6 +546,6 @@ func (u *Upgrades) managementStarted() {
 	defer u.mu.Unlock()
 	u.lastManagement = u.Now()
 	if raw, err := u.lastManagement.MarshalText(); err == nil {
-		_ = os.WriteFile(u.managementPath(), raw, privateFile)
+		_ = appliance.WriteFileAtomic(u.managementPath(), raw)
 	}
 }

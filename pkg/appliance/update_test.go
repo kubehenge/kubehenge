@@ -355,6 +355,57 @@ func TestUpdateRollsBack(t *testing.T) {
 	installedIs(t, u, "0.3.0", "")
 }
 
+func TestUpdateRollsBackWhenStopped(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	u, _ := newUpdater(t, rs)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	restarts := 0
+	u.Restart = func(ctx context.Context) error { restarts++; return ctx.Err() }
+	u.Healthy = func(ctx context.Context) error {
+		if read(t, u.binary("kubehenge")) == "binary 0.2.0" {
+			stop()
+		}
+		return ctx.Err()
+	}
+	if err := u.Spool.Request(UpdateRequest{Version: "0.2.0"}); err != nil {
+		t.Fatal(err)
+	}
+	err := u.Run(ctx)
+	if err == nil || !strings.HasSuffix(err.Error(), "; rolled back to 0.1.0") || restarts != 2 {
+		t.Fatalf("update: %v, restarts %d", err, restarts)
+	}
+	installedIs(t, u, "0.1.0", "")
+}
+
+// A download a power loss cut off does not count against the room an upgrade needs.
+func TestUpdateClearsAnOldDownloadFirst(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	u, _ := newUpdater(t, rs)
+	stale := filepath.Join(u.Root, "usr", "local", "share", ".kubehenge-download")
+	if err := os.MkdirAll(stale, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stale, "kubehenge.tar.zst"), []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u.FreeSpace = func(string) (uint64, error) {
+		if _, err := os.Stat(stale); err == nil {
+			return 0, nil
+		}
+		return 1 << 40, nil
+	}
+	if err := u.Spool.Request(UpdateRequest{Version: "0.2.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Run(context.Background()); err != nil {
+		t.Fatalf("update after a cut-off download: %v", err)
+	}
+	installedIs(t, u, "0.2.0", "tofu 1.14.0")
+}
+
 // A disk without room for three times what is installed refuses the upgrade before it downloads
 // or replaces anything.
 func TestUpdateNeedsRoom(t *testing.T) {
@@ -472,6 +523,88 @@ func TestRecoverRecordsAnUpgradeCutOffBeforeTheSwap(t *testing.T) {
 	installedIs(t, u, "0.1.0", "")
 }
 
+// The updater's unit runs RecoverAfterStop after every end of the run. A run killed before it
+// replaced anything leaves "updating", which becomes failed.
+func TestRecoverAfterStopRecordsAKilledRun(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	u, restarts := newUpdater(t, rs)
+	u.write(&UpdateStatus{State: StateUpdating, From: "0.1.0", Step: StepDownload})
+	if err := u.RecoverAfterStop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if st := u.Spool.Status(); st == nil || st.State != StateFailed || st.RolledBack {
+		t.Errorf("status = %+v", st)
+	}
+	if *restarts != 0 {
+		t.Errorf("%d restarts with nothing put back", *restarts)
+	}
+}
+
+// A run killed in the middle of the swap is undone and the interface restarted on the old release.
+func TestRecoverAfterStopUndoesAKilledSwap(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	u, restarts := newUpdater(t, rs)
+	halfUpgraded(t, u)
+	unlock, err := LockJobs(u.ApplianceDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = u.RecoverAfterStop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, u.binary("kubehenge")); got != "binary 0.2.0" || *restarts != 0 {
+		t.Fatalf("undid an upgrade under way: binary %q, %d restarts", got, *restarts)
+	}
+	unlock()
+	if err = u.RecoverAfterStop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	installedIs(t, u, "0.1.0", "")
+	if *restarts != 1 {
+		t.Errorf("%d restarts, want 1", *restarts)
+	}
+	if st := u.Spool.Status(); st == nil || st.State != StateFailed || !st.RolledBack || st.To != "0.2.0" {
+		t.Errorf("status = %+v", st)
+	}
+}
+
+// After a run that ended itself, the stop changes nothing.
+func TestRecoverAfterStopLeavesAFinishedRun(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	u, restarts := newUpdater(t, rs)
+	if err := u.Spool.Request(UpdateRequest{Version: "0.2.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	before, after := *restarts, *u.Spool.Status()
+	if err := u.RecoverAfterStop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := *u.Spool.Status(); got != after || *restarts != before {
+		t.Errorf("status %+v, want %+v, and %d restarts, want %d", got, after, *restarts, before)
+	}
+	installedIs(t, u, "0.2.0", "tofu 1.14.0")
+
+	if err := u.Spool.Request(UpdateRequest{Version: "0.2.5"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Run(context.Background()); err == nil {
+		t.Fatal("the upgrade to 0.2.5 did not fail")
+	}
+	failed := *u.Spool.Status()
+	if err := u.RecoverAfterStop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := *u.Spool.Status(); got != failed {
+		t.Errorf("a failed run's status changed: %+v, was %+v", got, failed)
+	}
+}
+
 // The next request first puts back what an upgrade cut off in the middle set aside, instead of
 // setting the half-new software aside over it.
 func TestUpdateUndoesAnUpgradeCutOffFirst(t *testing.T) {
@@ -505,6 +638,56 @@ func TestUpdateUndoesAnUpgradeCutOffFirst(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(u.aside(), "shell-pending")); err != nil {
 		t.Errorf("install.sh's software set aside is gone: %v", err)
+	}
+}
+
+// An upgrade that does not begin is recorded as failed, so that the interface shows why.
+func TestUpdateRefusalsAreRecordedAsFailed(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	u, _ := newUpdater(t, rs)
+	if err := u.Run(context.Background()); err != nil || u.Spool.Status() != nil {
+		t.Fatalf("no request: %v, status %+v", err, u.Spool.Status())
+	}
+
+	if err := os.MkdirAll(u.aside(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(u.aside(), "shell-pending"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Spool.Request(UpdateRequest{Version: "0.3.0"}); err != nil {
+		t.Fatal(err)
+	}
+	err := u.Run(context.Background())
+	if err == nil {
+		t.Fatal("an upgrade over one install.sh left did not fail")
+	}
+	st := u.Spool.Status()
+	if st == nil || st.State != StateFailed || st.From != u.Current || st.Error != err.Error() {
+		t.Errorf("status = %+v, want failed with %q", st, err)
+	}
+}
+
+func TestUpdateRefusedForAPendingSwapIsRecordedAsFailed(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	u, _ := newUpdater(t, rs)
+	halfUpgraded(t, u)
+	unlock, err := LockJobs(u.ApplianceDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	if err = u.Spool.Request(UpdateRequest{Version: "0.3.0"}); err != nil {
+		t.Fatal(err)
+	}
+	err = u.Run(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "still to be undone") {
+		t.Fatalf("Run = %v", err)
+	}
+	if st := u.Spool.Status(); st == nil || st.State != StateFailed || st.Error != err.Error() {
+		t.Errorf("status = %+v", st)
 	}
 }
 
@@ -763,4 +946,98 @@ func FuzzUnpackStaysInside(f *testing.F) {
 			t.Fatalf("unpacking %q (type %q) wrote beside its directory: %v", name, kind, entries)
 		}
 	})
+}
+
+// A second request queued while an upgrade runs is taken once the first has succeeded. It finds
+// nothing newer and must leave the record of the upgrade that happened.
+func TestUpdateSecondRequestKeepsTheSuccess(t *testing.T) {
+	t.Parallel()
+	for name, second := range map[string]UpdateRequest{
+		"policy":  {Policy: release.PolicyMinor},
+		"version": {Version: "0.3.0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rs := newReleaseServer(t)
+			u, _ := newUpdater(t, rs)
+			if err := u.Spool.Request(UpdateRequest{Version: "0.3.0"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := u.Run(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			again := *u
+			again.Current = "0.3.0"
+			if err := again.Spool.Request(second); err != nil {
+				t.Fatal(err)
+			}
+			_ = again.Run(context.Background())
+			if st := u.Spool.Status(); st == nil || st.State != StateSucceeded || st.From != "0.1.0" || st.To != "0.3.0" {
+				t.Fatalf("status = %+v", st)
+			}
+		})
+	}
+}
+
+// A rollback that fails after it began keeps the old release set aside, so the next run or start
+// undoes it again from there.
+func TestUpdateKeepsTheOldReleaseWhenRollBackFails(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	u, _ := newUpdater(t, rs)
+	u.Healthy = func(context.Context) error {
+		// The binary's place becomes a directory, which the rollback cannot copy over.
+		if err := os.Remove(u.binary("kubehenge")); err != nil {
+			t.Error(err)
+		}
+		if err := os.MkdirAll(filepath.Join(u.binary("kubehenge"), "x"), 0o700); err != nil {
+			t.Error(err)
+		}
+		return errors.New("the interface did not answer")
+	}
+	if err := u.Spool.Request(UpdateRequest{Version: "0.2.0"}); err != nil {
+		t.Fatal(err)
+	}
+	err := u.Run(context.Background())
+	if err == nil || !exists(filepath.Join(u.aside(), pendingFile)) {
+		t.Fatalf("update: %v, old release kept: %v", err, exists(filepath.Join(u.aside(), pendingFile)))
+	}
+	if err = os.RemoveAll(u.binary("kubehenge")); err != nil {
+		t.Fatal(err)
+	}
+	u.Healthy = nil
+	if err = u.RecoverAfterStop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	installedIs(t, u, "0.1.0", "")
+	if exists(u.aside()) {
+		t.Error("the old release is still set aside after it was put back")
+	}
+}
+
+// Where install.sh's script was cut off, the interface's start records it, once, for the interface to show.
+func TestRecoverRecordsAnInstallScriptCutOff(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	u, _ := newUpdater(t, rs)
+	if err := os.MkdirAll(u.aside(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(u.aside(), shellPendingFile), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Recover(context.Background()); err != nil {
+		t.Fatalf("Recover = %v", err)
+	}
+	st := u.Spool.Status()
+	if st == nil || st.State != StateFailed || !strings.Contains(st.Error, "install.sh --upgrade") {
+		t.Fatalf("status = %+v", st)
+	}
+	when := st.Time
+	if err := u.Recover(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if again := u.Spool.Status(); !again.Time.Equal(when) {
+		t.Error("the record was written again")
+	}
 }
