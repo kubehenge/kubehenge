@@ -400,7 +400,7 @@ export const versionExamples: Record<string, string> = {
   talos: "v1.36.5",
 };
 
-export { hasManagementProxy } from "./EgressProxy";
+export { hasManagementProxy, hasManagementProxyCA } from "./EgressProxy";
 
 /** One of a cluster's StorageClasses beside the default one. */
 export interface StorageClassRow {

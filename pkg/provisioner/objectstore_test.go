@@ -845,3 +845,30 @@ func TestStoreRefusesACertificateNotSignedByTheTargetsCA(t *testing.T) {
 		})
 	}
 }
+
+type countingTransport struct {
+	next  http.RoundTripper
+	calls int
+}
+
+func (c *countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	c.calls++
+	return c.next.RoundTrip(r)
+}
+
+func TestOpenTargetViaReachesTheTargetOverTheGivenTransport(t *testing.T) {
+	t.Parallel()
+	_, srv := newFakeS3(t, "us-east-1")
+	via := &countingTransport{next: srv.Client().Transport}
+	store, err := OpenTargetVia(via, &BackupTarget{Name: "offsite", Endpoint: srv.URL, Bucket: fakeS3Bucket, Region: "us-east-1"},
+		map[string][]byte{backupAccessKeyID: []byte(fakeS3ID), backupSecretAccessKey: []byte(fakeS3Secret)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.List(context.Background(), ""); err != nil {
+		t.Fatalf("listing over the given transport, which trusts the store: %v", err)
+	}
+	if via.calls == 0 {
+		t.Error("the target was reached without the given transport")
+	}
+}

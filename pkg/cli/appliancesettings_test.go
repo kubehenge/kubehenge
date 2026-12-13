@@ -1,9 +1,28 @@
 package cli
 
 import (
+	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
+
+	"github.com/kubehenge/kubehenge/pkg/appliance"
 )
+
+func TestPrintSettingsWarnsOfAProxyWithCredentials(t *testing.T) {
+	t.Parallel()
+	cmd := &cobra.Command{}
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	s := &appliance.Settings{Proxy: &appliance.Proxy{URL: "http://proxy.example.org:3128", User: "u", PasswordSet: true}}
+	if err := printSettings(cmd, s); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "Warning: The proxy needs credentials, so clusters reach the internet only through a cluster proxy that needs none.") {
+		t.Errorf("no warning in\n%s", out.String())
+	}
+}
 
 // field reads a string out of a decoded request body, empty when it is not one.
 func field(m map[string]any, name string) string {
