@@ -329,13 +329,18 @@ func (r *Reconciler) meshCluster(ctx context.Context, cluster *clusterv1.Cluster
 		return false, err
 	}
 	if !on {
-		if found {
-			if err = removeMesh(ctx, workload.client); err != nil {
-				r.Remotes.forget(cluster)
-				return false, err
-			}
+		// Keep the mark while the cluster cannot be reached: what it holds is still to be removed.
+		if !found {
+			return true, nil
 		}
-		return false, r.unmarkMesh(ctx, cluster)
+		if err = removeMesh(ctx, workload.client); err != nil {
+			r.Remotes.forget(cluster)
+			return false, err
+		}
+		if err = r.unmarkMesh(ctx, cluster); err != nil {
+			return false, err
+		}
+		return false, r.dropMeshCA(ctx, cluster.Namespace)
 	}
 	if !found {
 		return true, nil
@@ -415,6 +420,25 @@ func (r *Reconciler) unmarkMesh(ctx context.Context, cluster *clusterv1.Cluster)
 	patch := client.MergeFrom(cluster.DeepCopy())
 	delete(cluster.Annotations, meshWrittenAnnotation)
 	return r.patchMeshMark(ctx, cluster, patch)
+}
+
+// dropMeshCA deletes the namespace's CA once no live cluster of it has Cluster Mesh on.
+func (r *Reconciler) dropMeshCA(ctx context.Context, namespace string) error {
+	list := &clusterv1.ClusterList{}
+	if err := r.Client.List(ctx, list, client.InNamespace(namespace)); err != nil {
+		return fmt.Errorf("listing the clusters of namespace %s: %w", namespace, err)
+	}
+	for i := range list.Items {
+		mesh, _, _ := optionalVariable[ClusterMesh](&list.Items[i], clusterMeshVariable)
+		if mesh.Enabled && list.Items[i].DeletionTimestamp.IsZero() {
+			return nil
+		}
+	}
+	ca := &corev1.Secret{Namespace: namespace, Name: meshCASecret}
+	if err := client.IgnoreNotFound(r.Client.Delete(ctx, ca)); err != nil {
+		return fmt.Errorf("deleting the Cluster Mesh CA of namespace %s: %w", namespace, err)
+	}
+	return nil
 }
 
 func (r *Reconciler) patchMeshMark(ctx context.Context, cluster *clusterv1.Cluster, patch client.Patch) error {

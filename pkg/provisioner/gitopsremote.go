@@ -315,7 +315,7 @@ func (r *Reconciler) repositoryAuth(ctx context.Context, cluster *clusterv1.Clus
 	case gitAuthToken:
 		stored, ok, err := r.credential(ctx, cluster, gitOpsPurpose)
 		if err != nil || !ok {
-			return nil, "the repository's token, stored as the cluster's " + gitOpsPurpose + " credential", err
+			return nil, "the repository's token, Secret " + CredentialName(cluster.Name, gitOpsPurpose), err
 		}
 		creds := map[string][]byte{usernameKey: stored[usernameKey], passwordKey: stored[passwordKey]}
 		return creds, "", nil
