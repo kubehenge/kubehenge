@@ -337,7 +337,7 @@ func (a *Appliance) ImportState(ctx context.Context, sealed []byte, exportPassph
 	}
 	// The settings go first: a restore reads the target from them. The state goes last, as its
 	// presence tells a retry that the import finished.
-	if err := writeFileAtomic(filepath.Join(a.workdir(), "settings.json"), b.Settings); err != nil {
+	if err := WriteFileAtomic(filepath.Join(a.workdir(), "settings.json"), b.Settings); err != nil {
 		return err
 	}
 	keys := b.Backups.Keys
@@ -365,7 +365,7 @@ func (a *Appliance) ImportState(ctx context.Context, sealed []byte, exportPassph
 			return err
 		}
 	}
-	return writeFileAtomic(filepath.Join(a.workdir(), "terraform.tfstate"), b.State)
+	return WriteFileAtomic(filepath.Join(a.workdir(), "terraform.tfstate"), b.State)
 }
 
 // importBackups keeps the target's access and the settings that name it, where the export carried
@@ -394,7 +394,7 @@ func (a *Appliance) importTalosconfig(ctx context.Context, b *exportBundle, keys
 	if err != nil {
 		return nil //nolint:nilerr // made again when the nodes answer
 	}
-	if err := writeFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
+	if err := WriteFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
 		return err
 	}
 	return writeJSONFile(a.etcdBackupFile("keys.json"), keys)
@@ -410,9 +410,9 @@ func (a *Appliance) importStateKey(b *exportBundle) error {
 	}
 	switch {
 	case len(b.SealedStateKey) > 0:
-		return writeFileAtomic(a.sealedStateKeyPath(), b.SealedStateKey)
+		return WriteFileAtomic(a.sealedStateKeyPath(), b.SealedStateKey)
 	case b.StateKey != "":
-		return writeFileAtomic(a.stateKeyPath(), []byte(b.StateKey))
+		return WriteFileAtomic(a.stateKeyPath(), []byte(b.StateKey))
 	}
 	return nil
 }
@@ -423,7 +423,7 @@ func (a *Appliance) importSpecKey(key string) error {
 	if key == "" {
 		return nil
 	}
-	return writeFileAtomic(a.specKeyFile(), []byte(key))
+	return WriteFileAtomic(a.specKeyFile(), []byte(key))
 }
 
 // recreateTargets are the module's addresses an apply creates the VMs and configures the nodes
