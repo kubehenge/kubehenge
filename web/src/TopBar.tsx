@@ -224,9 +224,9 @@ const themeIcons: Record<Theme, JSX.Element> = {
 function ShortcutsToggle(): JSX.Element {
   const on = useShortcutsOn();
   return (
-    <label className="shortcuts-toggle">
+    <label className="shortcuts-toggle" title="Keyboard shortcuts">
       <input type="checkbox" checked={on} onChange={(e) => setShortcuts(e.target.checked)} />
-      Keyboard shortcuts
+      <span className="shortcuts-label">Keyboard shortcuts</span>
     </label>
   );
 }

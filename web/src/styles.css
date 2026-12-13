@@ -1181,6 +1181,20 @@ button.go {
     max-inline-size: 20ch;
   }
 
+  /* The bar has no room for the words. The checkbox keeps its name for screen readers and as a tooltip. */
+  .shortcuts-label {
+    position: absolute;
+
+    overflow: hidden;
+
+    inline-size: 1px;
+    block-size: 1px;
+
+    white-space: nowrap;
+
+    clip-path: inset(50%);
+  }
+
   .topbar .version {
     display: none;
   }
