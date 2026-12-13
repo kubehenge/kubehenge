@@ -1,16 +1,14 @@
 import { useState, type JSX } from "react";
 
 import { api } from "./api";
-import { clusterPath } from "./cluster-paths";
-import { useClusterLabel, useFleet } from "./fleet";
+import { useFleet } from "./fleet";
 import { ReportProblem } from "./ReportProblem";
 import { Link } from "./router";
 import { askOf, startOf, TryAgain } from "./RunAgain";
+import { eventsOf, RunCluster, RunEvents, StepHow, StepMachines, useRunEvents } from "./RunMachines";
 import { runPath, runTitle, runView } from "./Runs";
 import type { HealthEvent, Job, RunInfo, RunStep } from "./types";
 import {
-  dateTime,
-  timeOnly,
   age,
   Elapsed,
   ErrorBox,
@@ -45,7 +43,6 @@ const stepDots: Record<RunStep["state"], string> = {
 };
 
 const msPerMinute = 60_000;
-
 // took says how long a finished run took. A running one has only its start, which says the same.
 function took(r: RunInfo): string | undefined {
   if (r.started === undefined || r.finished === undefined) {
@@ -62,7 +59,6 @@ function took(r: RunInfo): string | undefined {
  */
 export function RunPage({ id }: { id: string }): JSX.Element {
   const fleet = useFleet();
-  const [retryError, setRetryError] = useState<string>();
   const run = fleet?.runs?.find((r) => r.id === id);
   if (run === undefined) {
     const unread = fleet?.runs === undefined;
@@ -77,9 +73,15 @@ export function RunPage({ id }: { id: string }): JSX.Element {
       </section>
     );
   }
+  return <RunDetail run={run} />;
+}
+
+function RunDetail({ run }: { run: RunInfo }): JSX.Element {
+  const [retryError, setRetryError] = useState<string>();
   const { state, text } = states[run.state];
   const { to, place } = runView(run);
   const spent = took(run);
+  const events = useRunEvents(run);
   return (
     <section className="page run-page">
       <div className="page-head">
@@ -111,8 +113,8 @@ export function RunPage({ id }: { id: string }): JSX.Element {
       <ErrorBox message={retryError} />
       <PinnedError run={run} />
       <HalfDone run={run} />
-      <RunSteps run={run} />
-      <RunLog run={run} />
+      <RunSteps run={run} events={events} />
+      <RunLog run={run} events={events} />
     </section>
   );
 }
@@ -133,7 +135,7 @@ function HalfDone({ run }: { run: RunInfo }): JSX.Element | null {
 }
 
 /** RunSteps lists the steps a run takes with where each stands, or the phase where it reports no steps. */
-export function RunSteps({ run }: { run: RunInfo }): JSX.Element | null {
+export function RunSteps({ run, events }: { run: RunInfo; events?: HealthEvent[] }): JSX.Element | null {
   if (run.steps !== undefined && run.steps.length > 0) {
     return (
       <ol className="steps" aria-label="Steps">
@@ -143,7 +145,18 @@ export function RunSteps({ run }: { run: RunInfo }): JSX.Element | null {
             <span className="step-name">{s.name}</span>
             <span className="step-state">{stepStates[s.state]}</span>
             {s.at !== undefined && <span className="step-detail">{stepTime(run, i)}</span>}
-            {s.detail !== undefined && <span className="step-detail">{s.detail}</span>}
+            {(s.detail !== undefined || s.how !== undefined) && (
+              <span className="step-detail">
+                {s.detail}
+                {s.how !== undefined && (
+                  <>
+                    {" "}
+                    <StepHow step={s} />
+                  </>
+                )}
+              </span>
+            )}
+            {events !== undefined && <StepMachines run={run} step={s} events={events} />}
           </li>
         ))}
       </ol>
@@ -221,18 +234,8 @@ function stepTime(run: RunInfo, i: number): string {
   return minutes < 1 ? "<1 min" : `${minutes} min`;
 }
 
-// RunCluster names the cluster a run is for, or the appliance when it is for none.
-function RunCluster({ run }: { run: RunInfo }): JSX.Element {
-  const label = useClusterLabel();
-  if (run.cluster === undefined) {
-    return <>Appliance</>;
-  }
-  const namespace = run.namespace ?? "";
-  return <Link to={clusterPath(namespace, run.cluster, "")}>{label({ namespace, name: run.cluster })}</Link>;
-}
-
 // RunLog is whichever log a run's kind keeps.
-function RunLog({ run }: { run: RunInfo }): JSX.Element | null {
+function RunLog({ run, events }: { run: RunInfo; events: HealthEvent[] }): JSX.Element | null {
   const of = eventsOf[run.kind];
   if (run.kind === "management-cluster" || run.kind === "template") {
     return <JobLog run={run} />;
@@ -243,7 +246,7 @@ function RunLog({ run }: { run: RunInfo }): JSX.Element | null {
   if (of === undefined || run.eventsSince === undefined || run.namespace === undefined || run.cluster === undefined) {
     return null;
   }
-  return <RunEvents run={run} since={run.eventsSince} of={of} />;
+  return <RunEvents events={events} of={of} />;
 }
 
 // PinnedError is what holds a stalled run up, or a run's first error, above its steps.
@@ -295,58 +298,6 @@ function VeleroLogBox({ run, namespace, cluster }: { run: RunInfo; namespace: st
           {log.lines.join("\n")}
         </pre>
       )}
-    </section>
-  );
-}
-
-// The runs the controller reports in events on the cluster, and which of its events are theirs.
-const eventsOf: Partial<Record<RunInfo["kind"], (e: HealthEvent) => boolean>> = {
-  "etcd-snapshot": (e) => e.action === "SnapshotEtcd" || e.action === "UploadEtcdSnapshots",
-  "etcd-restore": (e) => e.action === "RestoreEtcd",
-  change: () => true,
-};
-
-// stamp is when an event last happened: the time of day, with the date when it was not today.
-function stamp(iso: string, now = new Date()): string {
-  const at = new Date(iso);
-  return at.toDateString() === now.toDateString() ? timeOnly(at) : dateTime(at);
-}
-
-/** eventLines are those of a run's events its kind reports, oldest first. */
-export function eventLines(events: HealthEvent[], of: (e: HealthEvent) => boolean): string[] {
-  return events
-    .filter((e) => of(e))
-    .map((e) => {
-      const times = e.count > 1 ? ` (${e.count} times)` : "";
-      return `${stamp(e.last)} ${e.object}: ${e.message}${times}`;
-    });
-}
-
-// RunEvents is what the controller and Cluster API reported of a run since it began.
-function RunEvents({
-  run,
-  since,
-  of,
-}: {
-  run: RunInfo;
-  since: string;
-  of: (e: HealthEvent) => boolean;
-}): JSX.Element | null {
-  const { data: events } = usePoll(
-    async () => api.runEvents(run.namespace ?? "", run.cluster ?? "", since),
-    () => (run.state === "running" ? pollRunning : pollIdle),
-  );
-  const lines = eventLines(events ?? [], of);
-  // No events is no section: it would only say that nothing is there.
-  if (lines.length === 0) {
-    return null;
-  }
-  return (
-    <section className="box run-log">
-      <h3>Events</h3>
-      <pre className="log" aria-label="Events">
-        {lines.join("\n")}
-      </pre>
     </section>
   );
 }
