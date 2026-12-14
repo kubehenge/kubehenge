@@ -33,6 +33,7 @@ Every `tofu` the `Makefile` and the end-to-end tests run installs the module's p
 | `make e2e-cluster-mesh` | Two one-node k3s clusters run Cilium, each listing the other. They get Cilium cluster ids of their own and are linked through their clustermesh-apiservers on the virtual IPs. A pod of one reaches a pod of the other by address and through a global service. Both back up to an S3 store the test serves. The second shares the first's Kopia password and reads its backups from the start. A namespace with a Secret and a volume, backed up in the first, is restored into the second through the interface's identities, data included. Once one stops listing the other the link goes, with an event saying why. Once one leaves the mesh, its clustermesh-apiserver, peers and certificates go. Nothing is left. It prints the clustermesh-apiserver's memory. | a running management cluster (`KUBECONFIG`), the k3s template. A backup target served from the test machine, as for the workload cluster test. Settings in `test/e2e/cluster-mesh.sh` and `test/e2e/backups.sh`. |
 | `make e2e-autoscaler` | A one-node k3s cluster has one pool autoscaled from 0 to 2 workers by node label. The autoscaler of the cluster's Kubernetes minor runs in the management cluster, pinned by digest and named by the admission policy. The pool carries its capacity and labels, while the control plane stays tainted. A pod waiting for room brings a worker up from none, a second pod a second worker. With both gone, the pool goes back to none after a minute. Switching autoscaling off removes the autoscaler's Deployment, Secret, account, rights and policy entry in the management cluster. In the cluster it removes its account, rights and status. The pool loses its capacity and is fixed at 0, and the control plane is untainted. Delete, check nothing is left. It prints the most VMs at once, three, and the autoscaler's memory. | a running management cluster (`KUBECONFIG`), the k3s template. Settings in `test/e2e/autoscaler.sh`. |
 | `make e2e-control-plane-ha` | A k3s cluster's control plane grows from one server to three, each a ready etcd member. The server holding the cluster's virtual IP is stopped, and another takes the address within the lease. The API there takes writes on two of three etcd members. The control plane's health check then replaces the dead server and removes its VM. The control plane shrinks back to one server and keeps what was written. The firewall checks ([below](#the-firewall-checks)) run on the same cluster. | a running management cluster (`KUBECONFIG`), the k3s template, six node addresses. Settings in `test/e2e/control-plane-ha.sh`. |
+| `make e2e-change-mix` | The nightly run only. A cluster of one distribution starts without CIS hardening and takes three of the changes a user makes to a running cluster, drawn from a seed ([steps](#the-change-mix-test)). Each is waited for until the cluster is settled, and each that can be undone is undone. The health the interface shows is read every 15 seconds meanwhile. | a running management cluster (`KUBECONFIG`), the template of the drawn distribution, four node addresses. Settings in `test/e2e/change-mix.sh`. |
 | `make e2e-two-nodes` | On a Proxmox VE cluster of two nodes sharing a storage. A k3s cluster kept to the second node (`allowedNodes`) is cloned there from a template on the shared storage. It comes up across the nodes' network. Kept to the first and rolled out, every machine replaced moves there. With the second node out of the Proxmox VE cluster, Kubehenge leaves it out of the cluster's placement within seconds. The cluster, let onto every node again, keeps to the first and grows there. With the first node's API not answering and the cluster's calls going to the second node's address, the cluster grows by a worker with a volume, on the first node. With the second node back, delete, check nothing is left. | a running management cluster (`KUBECONFIG`) on the first node, the k3s template on the shared storage, commands that take the second node out and back, and the first node's API down and up, with the second node's API address. Settings in `test/e2e/two-nodes.sh`. |
 | `make e2e-interface` | Make the web interface's kubeconfig as the appliance does after setting the management cluster up, and check its rights. It sees clusters, machines and Kubehenge's ClusterClasses everywhere. It reads (without changing) the MachineDeployments, MachineHealthChecks, control planes, add-on releases and events the health page shows. It creates, changes and deletes clusters and reads Secrets only in its own namespaces, and does nothing else. | a running management cluster with an admin kubeconfig in `KUBECONFIG`, its API in `KUBEHENGE_E2E_API_ENDPOINT`. `KUBEHENGE_E2E_NAMESPACE` adds one of the module's `extra_cluster_namespaces` to the check. |
 | `make e2e-node-image-refresh` | A one-node k3s cluster runs the only build of k3s's template on the default node OS. A run of the weekly template build, asked for as the interface's Build now asks, makes a new build. It hands out its boot log through its guest agent. While the upgrade window is closed, the controller holds the cluster on its old build (`kubehenge.dev/node-image-held`). Once it opens, the node is replaced by a clone of the new build. A second run makes a third build and deletes the first, which nothing runs any more. Changing the node OS to Rocky Linux 10 replaces the node with a clone of that template on an `x86-64-v3` CPU type. It runs with SELinux enforcing and nothing denied. The controller reads its boot log (cloud-init's output and the journals of cloud-init and k3s) through its guest agent on request. Nothing is left. | a running management cluster (`KUBECONFIG`) with its template refresh on and no soak (`template_refresh.soak_hours = 0`). k3s's templates on the default node OS and on Rocky Linux 10. CI makes the Rocky Linux one only after the two runs, which then build none of their own. Settings in `test/e2e/node-image-refresh.sh`. |
@@ -61,6 +62,20 @@ The lanes of each distribution's lifecycle test (`rke2-machines`, `k3s-machines`
 - With the datacenter firewall off, the cluster gets `FirewallInactive`, which clears once it is back on.
 - The ProxmoxCluster is deleted before the Cluster, as a namespace delete can do it.
 - Nothing is left, the group included.
+
+### The change-mix test
+
+`make e2e-change-mix` runs only in the nightly run, on a dispatch that names it, or by hand. `test/e2e/ci/change-mix-draw.sh` holds the catalogue of changes and the draw. The catalogue is CIS hardening on, the Headlamp add-on and the Monitoring add-on on, the firewall off, a worker pool scaled up and a second worker pool added, each on every distribution. Each but CIS hardening has its reverse, which the test runs after the three, last first. A node image refresh has a test of its own, and no Kubernetes patch upgrade is drawn, as the releases the tests pin hold no newer patch of the cluster's minor.
+
+The seed draws the distribution and the three changes with their order. It is the day number, as in `nightly.sh`, unless `KUBEHENGE_E2E_CHANGE_SEED` sets it, and the test prints it first. Over a few weeks every change meets every distribution. `test/unit/change-mix.sh` tests the draw.
+
+Each change is made as a user makes it, with `kubehenge cluster` or kubectl, and waited for until the Cluster is available, its machines run, its nodes are ready and the health is healthy, within a time limit sized to the change. The test reads the cluster's health from the interface every 15 seconds meanwhile and records every item of warning or error severity and every Warning event. After each change it fails when:
+
+- an item of warning or error severity showed during the change that `test/e2e/change-mix-allow.txt` does not allow (change, section, pattern and a one-line reason),
+- the health holds a warning or error once settled, or
+- a Warning event keeps firing after that.
+
+The log scan runs before the clusters are deleted, as in every lane.
 
 ### The integration test
 
@@ -324,14 +339,14 @@ CI runs the end-to-end tier with Proxmox VE in a container (`.github/workflows/e
 ### What a pull request runs
 
 - A ready pull request runs the tests its changes need (`test/e2e/ci/scope.sh`) on its merge ref. The branch must be up to date with main, so that tree is the one that lands.
-- The script picks none for documentation alone and all of them for a change it cannot place.
+- The script picks none for documentation alone and five lanes for a change it cannot place: the appliance and one lifecycle lane of each distribution (`kubeadm`, `rke2-machines`, `k3s-machines`, `talos`). The nightly run and a dispatch that asks for every lane still run all of them.
 - A path with a rule picks only the tests that run its code. Several paths pick the union.
 - A release pull request changes `Chart.yaml`, which picks every test.
 - The web interface and the appliance's commands pick the appliance test. The interface's Go code adds the k3s machines part.
 - One distribution's ClusterClass picks its own tests and those that install the chart.
 - Every test a rule names must be in the list of `nightly.sh`.
 - The nightly run's five extra tests join a pull request only for their own scripts and the code only they exercise (`scope.sh` names it). Rancher's also joins for a change to the chart's `addons.rancher` values.
-- The lane behind TLS inspection (`appliance+tls-inspection`) joins for the code that reads the proxy and the Site CA and for `egress.sh`, beside the lanes the path brings. It adds one lane to the run and waits for a runner. The nightly run pairs it with `k3s-addons-a+tls-inspection`, as it pairs `appliance+proxy-inspecting` with `k3s-addons-a+proxy-inspecting`.
+- The lane behind TLS inspection (`appliance+tls-inspection`) joins for the code that reads the proxy and the Site CA and for `egress.sh`, beside the lanes the path brings. It adds one lane to the run and waits for a runner. The nightly run runs `k3s-addons-a+tls-inspection` as a lane of its own, as it does `appliance+proxy`, `k3s-addons-a+proxy`, `appliance+proxy-inspecting` and `k3s-addons-a+proxy-inspecting`, so that no lane behind them outlasts the others.
 
 ### The nightly run
 
@@ -343,7 +358,7 @@ CI runs the end-to-end tier with Proxmox VE in a container (`.github/workflows/e
   - the upgrade from the latest published appliance
   - `appliance+recreate-bucket`, which deletes every management VM and recreates the cluster from the bucket's snapshot
   - `appliance+recreate-volume`, which does the same from the backup volume
-  - the four lanes [behind TLS inspection and proxies](#behind-tls-inspection-and-proxies)
+  - the seven lanes [behind TLS inspection and proxies](#behind-tls-inspection-and-proxies)
   - `offline-templates`, which builds every RKE2, k3s and kubeadm template on each node OS, FIPS mode included, and fails if any VM had a network device while it baked or a template lacks its line, node OS, build or hardware in the listing. Name it in a dispatch's `tests` to run it alone. The other lanes' templates are built the same way (no network device), Talos's aside.
 - It runs kubeadm's test on IPv4 and IPv6 too, as `kubeadm+calico+dual-stack`.
 - It runs every part of each workload distribution's test once more on another CNI of its class and another node OS. The run drops CIS hardening every other night and rotates the combination.
@@ -377,7 +392,7 @@ Proxmox VE's own downloads do not pass through the proxy, and the Site CA does n
 
 A machine whose KVM lacks pause-loop exiting hands its test to a fresh one, up to three times. There, guests that outnumber its CPUs starve each other whatever their sizes. The checks that nothing restarts would only measure the machine. A test still on such a machine at the fourth try runs there with restarts reported, not failed (`KUBEHENGE_E2E_RESTARTS=report`).
 
-A try whose runner GitHub stops or loses never runs its last step. The next try then runs the test again on a fresh machine. The lane's log names each lost runner. A test that fails ends its lane at once (`test/e2e/ci/lane.sh`), unless the guard's record shows its runner starved of memory: a minute under the memory floor, or memory pressure past its line. The next try then runs it again, up to the fourth, which runs wherever it lands. The failed try stays a failed job with its own log.
+A try whose runner GitHub stops or loses never runs its last step. The next try then runs the test again on a fresh machine. A test that fails ends its lane at once, unless the guard's record shows its runner starved of memory: a minute under the memory floor, or memory pressure past its line. The next try then runs it again, up to the fourth, which runs wherever it lands. The failed try stays a failed job with its own log.
 
 ### The Actions cache
 
@@ -403,7 +418,7 @@ Any Linux machine with Docker, `/dev/kvm` and about 16 GB of free memory can do 
 ```sh
 scripts/tools.sh ~/.local/kubehenge-tools && export PATH=~/.local/kubehenge-tools:$PATH
 test/e2e/ci/up.sh /tmp/e2e          # Proxmox VE in a container, a registry beside it
-test/e2e/ci/run.sh /tmp/e2e rke2    # or management-cluster, management-cluster-upgrade, appliance, appliance-upgrade, management-grow, kubeadm, k3s, talos, rke2-etcd, rke2-machines, k3s-etcd, k3s-machines, kubeadm-addons-a, kubeadm-addons-b, kubeadm-addons-c, rke2-addons-a, rke2-addons-b, rke2-addons-c, rke2-addons-d, k3s-addons-a, k3s-addons-b, talos-addons-a, talos-addons-b, talos-addons-c, rancher, cluster-mesh, node-image-refresh, autoscaler, control-plane-ha, two-nodes
+test/e2e/ci/run.sh /tmp/e2e rke2    # or management-cluster, management-cluster-upgrade, appliance, appliance-upgrade, management-grow, kubeadm, k3s, talos, rke2-etcd, rke2-machines, k3s-etcd, k3s-machines, kubeadm-addons-a, kubeadm-addons-b, kubeadm-addons-c, rke2-addons-a, rke2-addons-b, rke2-addons-c, rke2-addons-d, k3s-addons-a, k3s-addons-b, talos-addons-a, talos-addons-b, talos-addons-c, rancher, cluster-mesh, node-image-refresh, autoscaler, control-plane-ha, change-mix, two-nodes
 test/e2e/ci/run.sh /tmp/e2e kubeadm+calico+rocky-10+cis-off   # a workload test or an add-on part with its CNI, node OS or no CIS hardening
 test/e2e/ci/run.sh /tmp/e2e management-cluster-upgrade+management-3584   # any test but the appliance's three, its management node at 3584 MiB
 test/e2e/ci/run.sh /tmp/e2e kubeadm+calico+dual-stack   # IPv4 and IPv6, IPv4 first, or +ipv6-first (up.sh then needs KUBEHENGE_E2E_IPV6=1)
