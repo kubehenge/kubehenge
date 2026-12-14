@@ -510,7 +510,7 @@ func (b *bundle) manifest() {
 	} else {
 		fmt.Fprintf(&s, "Support bundle of cluster %s/%s, written %s.\n\n", b.namespace, b.cluster, b.at.Format(time.RFC3339))
 	}
-	s.WriteString("Kubehenge " + release.Version + ", Proxmox VE " + cmp.Or(b.src.ProxmoxVE, "version not read") + ".\n")
+	fmt.Fprintf(&s, "Kubehenge %s, Proxmox VE %s.\n", release.Version, cmp.Or(b.src.ProxmoxVE, "version not read"))
 	s.WriteString("It holds no Secret. Secrets in what it holds are replaced by " + redact.Mark + ", but a log can still hold one the redaction misses: read it before you share it.\n")
 	if !b.all {
 		s.WriteString("The logs hold only the lines that name one of the objects under objects/.\n")
