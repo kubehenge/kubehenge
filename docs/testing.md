@@ -145,7 +145,7 @@ Each lane that makes a cluster ends with the shared checks of `test/e2e/interfac
 
 Right before it tears its clusters down, each lane (`test/e2e/log-scan.sh`) scans the logs of the clusters it holds (every pod's current and previous containers) and their Warning events, so a passing lane is scanned as fully as a failing one. `test/e2e/ci/scan.sh` then scans what the lane leaves, the appliance's journal and the node journals, and any clusters still up for errors, panics, restarts, OOM kills, failed probes and pods not Ready. A finding not in `test/e2e/log-allow.txt` (lane, component, pattern and a one-line reason) fails the lane when `KUBEHENGE_E2E_LOG_SCAN` is `fail`. That is its default and its value in `e2e-try.yml`, except in pull requests. There it is `warn`, so the findings go to the job log and summary while the lane goes on. The whole scan is uploaded as `e2e-log-scan-<lane>`. `make rescan RUN=<run id>` matches a run's saved scans against the current allow-list. `test/unit/log-scan.sh` tests it.
 
-The appliance upgrade test also creates an RKE2 cluster on the published release, upgrades the appliance, grows the cluster by a worker, scales its workers to none while the upgrade rolls the control plane, brings one back, and runs the checks. The website build asserts that `releases/index.json` verifies with the release key and names the newest release.
+The appliance upgrade test also creates an RKE2 cluster on the published release, upgrades the appliance, grows the cluster by a worker, and runs the checks. The website build asserts that `releases/index.json` verifies with the release key and names the newest release.
 
 ### The management grow test
 

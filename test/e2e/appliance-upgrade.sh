@@ -126,12 +126,6 @@ workers_ready() {
     jq -e --argjson n "$1" '.available and .workers.desired == $n and .workers.ready == $n and .workers.available == $n' "${work}/body" > /dev/null
 }
 
-# workers_gone: whether the cluster has no workers left. Its add-ons may wait for one, so it is not asked to be available.
-workers_gone() {
-    expect 200 "the cluster" request "${work}/admin.jar" "${ui}${cluster_path}"
-    jq -e '.workers.desired == 0 and (.workers.ready // 0) == 0' "${work}/body" > /dev/null
-}
-
 # cluster_gone: whether the interface no longer lists the cluster.
 cluster_gone() {
     expect 200 "the clusters" request "${work}/admin.jar" "${ui}/api/clusters"
@@ -251,11 +245,11 @@ expect 200 "scaling the workers to 2" request "${work}/admin.jar" -X PATCH -H 'C
 until_true 1800 "the second worker ready" workers_ready 2
 export KUBEHENGE_E2E_ACTIVITY=created
 interface_checks
-# No workers while the upgrade rolls the control plane: the roll's extra nodes, control plane and
-# worker alike, took the runner's guests past its memory. One worker comes back after the roll.
-body='{"workerPools": {"'"${pool_name}"'": 0}}'
-expect 200 "scaling the workers to 0" request "${work}/admin.jar" -X PATCH -H 'Content-Type: application/json' -H "X-Kubehenge-CSRF: ${admin_csrf}" -d "${body}" "${ui}${cluster_path}"
-until_true 1800 "the workers to be gone" workers_gone
+# Back to one worker before the upgrade rolls the control plane: with two, the roll's extra node
+# took the runner's guests past its memory.
+body='{"workerPools": {"'"${pool_name}"'": 1}}'
+expect 200 "scaling the workers back to 1" request "${work}/admin.jar" -X PATCH -H 'Content-Type: application/json' -H "X-Kubehenge-CSRF: ${admin_csrf}" -d "${body}" "${ui}${cluster_path}"
+until_true 1800 "the cluster back to one worker" workers_ready 1
 
 step "upgrade the management cluster to what ${new} carries"
 # The tree under test's controller image is in no release, so the apply names it, as a release
@@ -286,9 +280,6 @@ management_credentials
 # longer than the interface checks wait for every cluster to be healthy, so it ends first.
 step "the cluster's control plane has finished rolling onto this release's templates"
 until_true 900 "the control plane of ${cluster_name} to finish rolling" roll_done
-body='{"workerPools": {"'"${pool_name}"'": 1}}'
-expect 200 "scaling the workers back to 1" request "${work}/admin.jar" -X PATCH -H 'Content-Type: application/json' -H "X-Kubehenge-CSRF: ${admin_csrf}" -d "${body}" "${ui}${cluster_path}"
-until_true 1800 "the cluster back to one worker" workers_ready 1
 interface_checks
 until_true 600 "every node of the management cluster Ready" nodes_ready
 until_true 900 "every provider of the management cluster Ready at its version" providers_ready

@@ -1,3 +1,3 @@
 ### Internal
 
-- **Tests:** The appliance upgrade lane rolls the control plane with no workers, so it fits the runner's memory.
+- **Tests:** The log scan allows the one-off errors of cert-manager and Cluster API while the management cluster's API server restarts in the appliance lanes.
