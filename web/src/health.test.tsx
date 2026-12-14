@@ -193,7 +193,7 @@ const degraded: ClusterHealth = {
             source: "workload",
             type: "Warning",
             reason: "NetworkNotReady",
-            message: "cni plugin not initialized",
+            message: "cni plugin not ready",
             object: "Node web-md-0-b",
             count: 23,
             last: minutesAgo(9),
@@ -918,9 +918,9 @@ describe("health page", () => {
 
     const line = await screen.findByRole("button", { name: "23 start-up events, settled" });
     expect(line).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByText("cni plugin not initialized")).not.toBeInTheDocument();
+    expect(screen.queryByText("cni plugin not ready")).not.toBeInTheDocument();
     await user.click(line);
-    expect(screen.getByText("cni plugin not initialized")).toBeInTheDocument();
+    expect(screen.getByText("cni plugin not ready")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cluster API" }));
     expect(screen.getByRole("button", { name: "23 start-up events, settled" })).toBeInTheDocument();
   });
