@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
 import { addonMemory, fieldProblems, newForm, request, summary } from "./create-form";
-import { applyStaged, fakeServer } from "./fake-server";
+import { applyStaged, fakeServer, type Route } from "./fake-server";
 import { GitOpsFields, gitOpsOf, gitOpsProblems, gitOpsVariable, newGitOps, type GitOpsChoice } from "./GitOps";
 import type { Cluster, ClusterClass } from "./types";
 
@@ -193,7 +193,44 @@ const cluster: Cluster = {
   },
 };
 
+const newKey = {
+  deployKey: "ssh-ed25519 AAAAC3Nza kubehenge clusters/web",
+  deployKeyFingerprint: "SHA256:abc",
+};
+
 describe("a cluster's GitOps options", () => {
+  it("replace the deploy key and show it waiting for the forge, or why not", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web/options");
+    const replaced = { deployKey: "ssh-ed25519 AAAANEW kubehenge clusters/web", deployKeyFingerprint: "SHA256:new" };
+    const rotate = "POST /api/clusters/clusters/web/gitops/rotate-key";
+    const routes: Record<string, Route> = {
+      "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
+      "GET /api/clusters/clusters/web": { body: cluster },
+      "GET /api/clusters/clusters/web/gitops/key": { body: { ...newKey, state: "accepted" } },
+      [rotate]: () => {
+        routes[rotate] = { body: { ...replaced, state: "waiting" } };
+        return { status: 409, body: { error: "the cluster has no deploy key yet" } };
+      },
+    };
+    const calls = fakeServer(routes);
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Edit GitOps" }));
+    const dialog = screen.getByRole("form", { name: "Edit GitOps" });
+    await expect(within(dialog).findByText("Accepted")).resolves.toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "New key" }));
+    await user.click(within(dialog).getByRole("button", { name: "Replace key" }));
+    await expect(within(dialog).findByText(/no deploy key yet/u)).resolves.toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Deploy key")).toHaveTextContent("AAAAC3Nza");
+
+    await user.click(within(dialog).getByRole("button", { name: "New key" }));
+    await user.click(within(dialog).getByRole("button", { name: "Replace key" }));
+    await expect(within(dialog).findByText("Waiting for the forge")).resolves.toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Deploy key")).toHaveTextContent("AAAANEW");
+    expect(calls.filter((c) => c.key === "POST /api/clusters/clusters/web/gitops/rotate-key")).toHaveLength(2);
+  });
+
   it("show the deploy key to copy and save a change", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web/options");
     const calls = fakeServer({
@@ -201,6 +238,7 @@ describe("a cluster's GitOps options", () => {
       "GET /api/clusters/clusters/web": { body: cluster },
       "PATCH /api/clusters/clusters/web": { body: cluster },
       "GET /api/clusters/clusters/web/credentials/gitops": { body: { purpose: "gitops", set: false, canChange: true } },
+      "GET /api/clusters/clusters/web/gitops/key": { body: { ...newKey, state: "accepted" } },
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
@@ -254,6 +292,7 @@ describe("a cluster's GitOps options", () => {
     const calls = fakeServer({
       "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
       "GET /api/clusters/clusters/web": { body: { ...cluster, allowed: { change: true, kubeconfig: false } } },
+      "GET /api/clusters/clusters/web/gitops/key": { body: { ...newKey, state: "waiting" } },
       "PATCH /api/clusters/clusters/web": { body: cluster },
     });
     const user = userEvent.setup({ delay: null });

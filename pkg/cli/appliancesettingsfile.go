@@ -46,7 +46,8 @@ masks, such as the proxy's password, stays masked. Edit the output and send it b
 // settingsApplyCommand sends a whole settings object back through the route the interface saves with.
 func (o *applianceOptions) settingsApplyCommand() *cobra.Command {
 	var file, passphraseFile string
-	var dryRun, addRoots bool
+	var dryRun, addRoots, noWait bool
+	timeout := restoreWait
 	cmd := &cobra.Command{
 		Use:   "apply -f FILE",
 		Short: "Save a whole settings file and apply it to the management cluster",
@@ -64,7 +65,7 @@ appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE.`,
 			if err != nil {
 				return err
 			}
-			change := settingsChange{addRoots: addRoots}
+			change := settingsChange{addRoots: addRoots, noWait: noWait, timeout: timeout}
 			if change.passphrase, err = secretFrom(passphraseFile, "KUBEHENGE_PASSPHRASE"); err != nil {
 				return err
 			}
@@ -85,11 +86,12 @@ appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE.`,
 	f.BoolVar(&dryRun, "dry-run", false, "print which fields differ from the saved settings and change nothing")
 	f.StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
 	f.BoolVar(&addRoots, "add-missing-roots", false, "add the roots the Proxmox VE nodes present that the site CA lacks, and apply again")
+	waitFlags(f, &noWait, &timeout, restoreWait)
 	return cmd
 }
 
-// applySettingsFile saves the file's settings when they differ from the saved ones, or only lists
-// the differences for a dry run.
+// applySettingsFile saves the file's settings, as the interface's Setup page does even when they are the
+// saved ones, so that a failed apply can be tried again. A dry run only lists the differences.
 func applySettingsFile(ctx context.Context, cmd *cobra.Command, s *applianceSession, want *appliance.Settings, dryRun bool, change *settingsChange) error {
 	saved, _, err := savedSettings(ctx, s)
 	if err != nil {
@@ -100,7 +102,7 @@ func applySettingsFile(ctx context.Context, cmd *cobra.Command, s *applianceSess
 		return err
 	}
 	switch {
-	case len(diff) == 0:
+	case dryRun && len(diff) == 0:
 		return say(cmd, "No changes")
 	case dryRun:
 		return say(cmd, "Would change. Nothing is changed.\n"+strings.Join(diff, "\n"))

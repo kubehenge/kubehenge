@@ -164,6 +164,8 @@ The user holds four roles of its own, never Administrator:
 
 It cannot change users, roles or ACLs. A release that does stops before applying and says so. **Upgrade…** runs it with your session.
 
+**New token** on the page, or `kubehenge appliance management-upgrades --new-token`, replaces the token while automatic upgrades stay on. It makes a new token, checks that it signs in, keeps it, and only then deletes the old one. A new token that fails leaves the old one in use. Needs the same setup privileges.
+
 #### Where they are kept
 
 Both are kept sealed (AES-256-GCM) in a file in the appliance's state directory that only the interface's own user and root can read. The key that opens them is kept on a volume of its own (`/var/lib/kubehenge-keys`), which Proxmox VE's backups of the container leave out (`backup=0`).
@@ -259,7 +261,7 @@ Cluster API then rolls the nodes as for any upgrade. A rollout that has started 
 
 #### Releases Kubehenge does not pin
 
-RKE2 and k3s nodes install only releases whose checksum file and install script Kubehenge pins, and the API server refuses any other. The newest releases are in the build. For a release that is not, an administrator adds a pin from **Administration**, **Templates**, **Release pins**, or with `kubehenge release pin <version>`.
+RKE2 and k3s nodes install only releases whose checksum file and install script Kubehenge pins, and the API server refuses any other. The newest releases are in the build. For a release that is not, an administrator adds a pin from **Administration**, **Templates**, **Release pins**, or with `kubehenge release pin <version>`. Without `--yes` the command prints the digests, saves nothing and exits with an error.
 
 Signed in with `kubehenge login`, both commands go through the interface with the login's rights, and need no `KUBECONFIG`. Without a login they use the management cluster's `KUBECONFIG`, as on the appliance and in automation.
 

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -52,20 +53,27 @@ func (o *clusterOptions) upgradeCommand() *cobra.Command {
 		Short: "Upgrade a cluster's Kubernetes, after listing the removed APIs and fail-closed webhooks it meets",
 		Long: `Upgrade a cluster's Kubernetes to the version given, one minor version at a time.
 
-It first lists what the upgrade would break, and asks before it goes on. --yes skips the question.`,
+It first lists what the upgrade would break, and asks before it goes on. --yes skips the question,
+and a command with no terminal on standard input refuses without it. A cluster already set to the
+version is left as it is.
+
+It then waits until the version runs on every machine, one line per status on standard error. It exits
+non-zero with the reason when the interface shows the cluster as failed or --timeout passes, and
+--no-wait returns once the upgrade is asked for.`,
 		Args: argsSay(cobra.ExactArgs(1), clusterNameArg),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if version == "" {
 				return needVersion(args[0], "upgrade")
 			}
 			in, out := cmd.InOrStdin(), cmd.OutOrStdout()
-			return o.upgrade(cmd.Context(), out, args[0], version, func() bool { return yes || confirmed(in, out) })
+			return o.upgrade(cmd.Context(), out, args[0], version, func() bool { return yes || confirmed(in, cmd.ErrOrStderr()) })
 		},
 	}
 	cmd.Flags().StringVar(&version, versionFlag, "", "the Kubernetes version to upgrade to")
 	cmd.Flags().BoolVar(&yes, "yes", false, "upgrade without asking when the checks list something")
 	o.namespaceFlag(cmd.Flags())
 	o.dryRunFlag(cmd.Flags())
+	o.waitFlags(cmd.Flags(), upgradeWait)
 	return cmd
 }
 
@@ -117,12 +125,14 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 	if err = o.available(ctx, path, "upgrade"); err != nil {
 		return err
 	}
-	if err = o.upgradeRule(ctx, path, version); err != nil {
+	same, err := o.upgradeRule(ctx, path, version)
+	if err != nil {
 		return err
 	}
-	if !o.dryRun {
-		o.warnIfPaused(ctx, out, path, name)
+	if same {
+		return o.saySet(ctx, out, name, version, path)
 	}
+	paused := !o.dryRun && o.warnIfPaused(ctx, path, name)
 	body, err := o.call(ctx, http.MethodGet, path+"/upgrade-checks?version="+url.QueryEscape(version), nil)
 	if err != nil {
 		return err
@@ -137,9 +147,9 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 		}
 	}
 	if len(found.Lines) > 0 {
-		_, _ = fmt.Fprintf(out, "Upgrading %s to %s would run into:\n", name, version)
+		_, _ = fmt.Fprintf(o.errOut, "Upgrading %s to %s would run into:\n", name, version)
 		for _, line := range found.Lines {
-			_, _ = fmt.Fprintf(out, "  - %s\n", localDates(line))
+			_, _ = fmt.Fprintf(o.errOut, "  - %s\n", localDates(line))
 		}
 		if !o.dryRun && !goOn() {
 			return errors.New("upgrade cancelled: add --yes to go past the list")
@@ -152,26 +162,45 @@ func (o *clusterOptions) upgrade(ctx context.Context, out io.Writer, name, versi
 		return err
 	}
 	_, _ = fmt.Fprintf(out, "cluster %s upgrading to %s\n", name, version)
-	return nil
+	if paused {
+		_, _ = fmt.Fprintf(out, "It takes effect when cluster %s is resumed\n", name)
+		return nil
+	}
+	return o.await(ctx, name, path, goalUpgrade)
+}
+
+// saySet says the cluster is set to version already, and waits for an upgrade to it still under way.
+func (o *clusterOptions) saySet(ctx context.Context, out io.Writer, name, version, path string) error {
+	if _, err := fmt.Fprintf(out, "cluster %s is already set to %s\n", name, version); err != nil {
+		return wrapPrint(err)
+	}
+	if o.dryRun {
+		return nil
+	}
+	return o.await(ctx, name, path, goalUpgrade)
 }
 
 // upgradeRule refuses a version the cluster cannot go to, before the checks and the question, as the
-// interface's webhook would after them.
-func (o *clusterOptions) upgradeRule(ctx context.Context, path, version string) error {
+// interface's webhook would after them. It reports a cluster already set to the version, which is
+// nothing to do.
+func (o *clusterOptions) upgradeRule(ctx context.Context, path, version string) (bool, error) {
 	body, err := o.call(ctx, http.MethodGet, path, nil)
 	if err != nil {
-		return err
+		return false, err
 	}
 	var running struct {
 		Version string `json:"version"`
 	}
 	if json.Unmarshal(body, &running) != nil {
-		return nil //nolint:nilerr // the interface checks the version again when it changes it.
+		return false, nil //nolint:nilerr // the interface checks the version again when it changes it.
+	}
+	if running.Version == version {
+		return true, nil
 	}
 	if msg := provisioner.UpgradeRule(running.Version, version); msg != "" {
-		return errors.New(msg)
+		return false, errors.New(msg)
 	}
-	return nil
+	return false, nil
 }
 
 // confirmed asks whether to go on and reads the answer, no for anything but y or yes.
@@ -181,6 +210,10 @@ func confirmed(in io.Reader, out io.Writer) bool {
 
 // confirmedWith is confirmed with its own question.
 func confirmedWith(in io.Reader, out io.Writer, question string) bool {
+	// A pipe or a file that is no terminal may never answer, and a script cannot see the question.
+	if f, ok := in.(*os.File); ok && !isTerminal(f) {
+		return false
+	}
 	_, _ = fmt.Fprint(out, question)
 	answer, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil {

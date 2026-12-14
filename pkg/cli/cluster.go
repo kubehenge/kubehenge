@@ -32,6 +32,11 @@ type clusterOptions struct {
 	namespace, output, node string
 	// dryRun makes a change command print the interface's plan and change nothing.
 	dryRun bool
+	// noWait and timeout are the wait flags: --timeout left at 0 is the command's own default.
+	noWait  bool
+	timeout time.Duration
+	// errOut takes warnings, which stay out of what a script reads from standard output.
+	errOut io.Writer
 }
 
 func newClusterCommand() *cobra.Command {
@@ -49,6 +54,7 @@ warnings, and changes nothing.`,
 		Example: `  kubehenge cluster list --node pve3
   kubehenge cluster upgrade web --version v1.37.2
   kubehenge cluster scale web --workers workers=5`,
+		PersistentPreRun: func(cmd *cobra.Command, _ []string) { o.errOut = cmd.ErrOrStderr() },
 	}
 
 	list := &cobra.Command{
@@ -103,7 +109,7 @@ warnings, and changes nothing.`,
 	scale.Flags().Int32Var(&controlPlanes, "control-planes", 0, "control-plane nodes: 1, 3, 5 or 7")
 	scale.Flags().StringArrayVar(&workers, "workers", nil, "a pool's workers as POOL=N, such as workers=3 for the default pool, repeated for more pools")
 	o.namespaceFlag(scale.Flags())
-	o.dryRunFlag(scale.Flags())
+	o.changeFlags(scale.Flags())
 
 	var yes bool
 	removal := clusterRemoval{}
@@ -122,12 +128,13 @@ warnings, and changes nothing.`,
 		},
 	}
 	deleteCmd.Flags().BoolVar(&yes, "yes", false, "confirm the deletion, which cannot be undone")
+	o.waitFlags(deleteCmd.Flags(), deleteWait)
 	deleteCmd.Flags().BoolVar(&removal.DeleteEtcdSnapshots, "delete-etcd-snapshots", false, "delete its etcd snapshots on the backup volume too")
 	o.namespaceFlag(deleteCmd.Flags())
 
 	cmd.AddCommand(slices.Concat([]*cobra.Command{
-		list, get, kubeconfig, o.createCommand(), o.backupCommand(), o.backupsCommand(), o.restoreCommand(), o.exportCommand(), scale, o.upgradeCommand(), o.acceptUpgradeCommand(), o.timeoutsCommand(), pause, resume, deleteCmd,
-		o.poolCommand(), o.updateCommand(), o.machineCommand(), o.etcdCommand(), o.etcdSnapshotsCommand(), o.removedEtcdSnapshotsCommand(),
+		list, get, kubeconfig, o.createCommand(), o.waitCommand(), o.backupCommand(), o.backupsCommand(), o.restoreCommand(), o.exportCommand(), scale, o.upgradeCommand(), o.acceptUpgradeCommand(), o.timeoutsCommand(), pause, resume, deleteCmd,
+		o.poolCommand(), o.updateCommand(), o.credentialCommand(), o.gitopsCommand(), o.machineCommand(), o.etcdCommand(), o.etcdSnapshotsCommand(), o.removedEtcdSnapshotsCommand(),
 	}, o.addonCommands())...)
 	return cmd
 }
@@ -173,7 +180,7 @@ A value left out is the cluster class's.`,
 	cmd.Flags().StringVar(&controlPlanes, "control-planes", "", "the control planes' timeouts as drain=30m,detach=10m,deletion=1m")
 	cmd.Flags().StringArrayVar(&pools, "pool", nil, "a pool's timeouts as POOL=drain=30m,detach=10m, repeated for more pools")
 	o.namespaceFlag(cmd.Flags())
-	o.dryRunFlag(cmd.Flags())
+	o.changeFlags(cmd.Flags())
 	return cmd
 }
 
@@ -219,12 +226,15 @@ request the controller defragments large, fragmented members inside the cluster'
 	}
 	set.Flags().IntVar(&quota, "quota-gib", 0, "the most one member's database may reach, in GiB: 2 to 8, lowered only while every member's database stays under 60% of it")
 	_ = set.MarkFlagRequired("quota-gib")
-	o.dryRunFlag(set.Flags())
+	o.changeFlags(set.Flags())
 	cmd.AddCommand(defrag, set)
 	return cmd
 }
 
 const clusterNameArg = "give the cluster's name"
+
+// listClusterUse is the usage of a list command of one cluster.
+const listClusterUse = "list NAME"
 
 // createFlags are the values of the create command's flags.
 type createFlags struct {
@@ -321,6 +331,7 @@ set in the backup settings. It opens them on this machine, so a new appliance ne
 		},
 	}
 	f.custom.register(create.Flags())
+	o.waitFlags(create.Flags(), createWait)
 	create.Flags().StringVar(&f.class, "class", "", "with a NAME, the distribution: talos, kubeadm, rke2 or k3s")
 	create.Flags().StringVar(&f.version, versionFlag, "", "with a NAME, the Kubernetes version")
 	create.Flags().IntVar(&f.workers, "workers", 0, "with a NAME, the number of workers")
@@ -414,9 +425,15 @@ type listedCluster struct {
 	Running      string            `json:"running"`
 	Hosts        []string          `json:"hosts"`
 	Phase        string            `json:"phase"`
+	Available    bool              `json:"available"`
+	Deleting     bool              `json:"deleting"`
 	ControlPlane replicas          `json:"controlPlane"`
 	Workers      replicas          `json:"workers"`
 	Conditions   []listedCondition `json:"conditions"`
+	// ControllerError, Machines and Talos are what the interface shows as failed, read by the waits.
+	ControllerError string          `json:"controllerError"`
+	Machines        []listedMachine `json:"machines"`
+	Talos           *listedTalos    `json:"talos"`
 	// Verdict is the interface's verdict on the cluster's health, read beside the list.
 	Verdict string `json:"-"`
 	// Reason is the worst item the interface's health page found, as the fleet words it.
@@ -465,9 +482,10 @@ func (c *listedCluster) word() string {
 }
 
 type listedCondition struct {
-	Type   string `json:"type"`
-	Status string `json:"status"`
-	Reason string `json:"reason"`
+	Type    string `json:"type"`
+	Status  string `json:"status"`
+	Reason  string `json:"reason"`
+	Message string `json:"message"`
 }
 
 // status is the cluster's phase or health word, and the reason its upgrade is held where it is. A firewall that
@@ -501,8 +519,22 @@ func (c *listedCluster) status() string {
 }
 
 type replicas struct {
-	Desired int32 `json:"desired"`
-	Ready   int32 `json:"ready"`
+	Desired   int32 `json:"desired"`
+	Ready     int32 `json:"ready"`
+	Available int32 `json:"available"`
+	UpToDate  int32 `json:"upToDate"`
+}
+
+type listedTalos struct {
+	Failed string `json:"failed"`
+}
+
+type listedMachine struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Phase   string `json:"phase"`
+	Ready   bool   `json:"ready"`
+	Waiting string `json:"waiting"`
 }
 
 const (
@@ -524,9 +556,6 @@ func (o *clusterOptions) list(ctx context.Context, out io.Writer) error {
 	}
 	if o.node != "" {
 		clusters = slices.DeleteFunc(clusters, func(c listedCluster) bool { return !slices.Contains(c.Hosts, o.node) })
-		if len(clusters) == 0 {
-			return fmt.Errorf("no cluster has machines on Proxmox VE node %s", o.node)
-		}
 	}
 	if o.output != "" {
 		return o.writeClusters(out, body, clusters)
@@ -553,7 +582,7 @@ func (o *clusterOptions) writeClusters(out io.Writer, body []byte, kept []listed
 		if err := json.Unmarshal(body, &all); err != nil {
 			return fmt.Errorf("reading the clusters: %w", err)
 		}
-		var picked []json.RawMessage
+		picked := []json.RawMessage{}
 		for _, raw := range all {
 			var c listedCluster
 			if json.Unmarshal(raw, &c) == nil && slices.ContainsFunc(kept, func(k listedCluster) bool { return k.Namespace == c.Namespace && k.Name == c.Name }) {
@@ -823,7 +852,7 @@ func (o *clusterOptions) created(ctx context.Context, out io.Writer, path string
 		return nil //nolint:nilerr // the cluster was created; only its description did not read.
 	}
 	_, _ = fmt.Fprintf(out, "cluster %s/%s created\n", made.Namespace, made.Name)
-	return nil
+	return o.await(ctx, made.Name, clusterAPIPath(made.Namespace, made.Name), goalCreated)
 }
 
 // scaleRequest is the interface's change for scale's flags.
@@ -870,6 +899,10 @@ func timeoutValues(spec string) (map[string]int64, error) {
 		}
 		if err != nil || d < 0 {
 			return nil, fmt.Errorf("timeouts %q: %q is not a duration such as 30m, or 0 for never", spec, value)
+		}
+		// The interface counts whole seconds, where 0 means never.
+		if d > 0 && d < time.Second {
+			return nil, fmt.Errorf("timeouts %q: %q is under a second. Give at least 1s, or 0 for never", spec, value)
 		}
 		out[field] = int64(d / time.Second)
 	}
@@ -1033,40 +1066,51 @@ func (o *clusterOptions) change(ctx context.Context, out io.Writer, name string,
 	if err = o.available(ctx, path, changeAction(req)); err != nil {
 		return err
 	}
+	paused := false
 	if _, resuming := req["paused"]; !resuming && !o.dryRun {
-		o.warnIfPaused(ctx, out, path, name)
+		paused = o.warnIfPaused(ctx, path, name)
 	}
 	o.renamePools(ctx, path, req)
 	if o.dryRun {
 		return o.showPlan(ctx, out, path, name, req)
 	}
-	o.warnOf(ctx, out, path, req)
+	o.warnOf(ctx, path, req)
 	if _, err := o.call(ctx, http.MethodPatch, path, req); err != nil {
 		return err
 	}
 	_, _ = fmt.Fprintf(out, "cluster %s changed\n", name)
-	return nil
+	if _, held := req["paused"]; held {
+		return nil
+	}
+	if paused {
+		_, _ = fmt.Fprintf(out, "It takes effect when cluster %s is resumed\n", name)
+		return nil
+	}
+	return o.await(ctx, name, path, goalChanged)
 }
 
 // warnIfPaused says what the interface says of a change to a paused cluster, which Cluster API leaves
-// undone until it is resumed. The change is still made, as in the interface.
-func (o *clusterOptions) warnIfPaused(ctx context.Context, out io.Writer, path, name string) {
+// undone until it is resumed, and reports whether it is paused. The change is still made, as in the
+// interface.
+func (o *clusterOptions) warnIfPaused(ctx context.Context, path, name string) bool {
 	body, err := o.call(ctx, http.MethodGet, path, nil)
 	if err != nil {
-		return
+		return false
 	}
 	var v struct {
 		Paused bool `json:"paused"`
 	}
-	if json.Unmarshal(body, &v) == nil && v.Paused {
-		_, _ = fmt.Fprintf(out, "%s Run kubehenge cluster resume %s to resume it.\n", ui.PausedWarning, name)
+	if json.Unmarshal(body, &v) != nil || !v.Paused {
+		return false
 	}
+	_, _ = fmt.Fprintf(o.errOut, "%s Run kubehenge cluster resume %s to resume it.\n", ui.PausedWarning, name)
+	return true
 }
 
 // warnOf prints what the interface's plan warns of for a change, such as scaling away every
 // worker, which kubectl gets from the admission webhook. A plan that cannot be read says nothing:
 // the change itself reports what is wrong.
-func (o *clusterOptions) warnOf(ctx context.Context, out io.Writer, path string, req map[string]any) {
+func (o *clusterOptions) warnOf(ctx context.Context, path string, req map[string]any) {
 	if _, held := req["paused"]; held {
 		return
 	}
@@ -1075,7 +1119,7 @@ func (o *clusterOptions) warnOf(ctx context.Context, out io.Writer, path string,
 		return
 	}
 	for _, w := range plan.Warnings {
-		_, _ = fmt.Fprintf(out, "warning: %s\n", w)
+		_, _ = fmt.Fprintf(o.errOut, "warning: %s\n", w)
 	}
 }
 
@@ -1142,6 +1186,13 @@ type clusterRemoval struct {
 
 func (o *clusterOptions) delete(ctx context.Context, out io.Writer, removal clusterRemoval) error {
 	path, err := o.clusterPath(ctx, removal.Confirm)
+	if err == nil && o.namespace != "" {
+		err = o.seen(ctx, removal.Confirm)
+	}
+	if _, gone := errors.AsType[*noClusterError](err); gone {
+		_, _ = fmt.Fprintf(out, "cluster %s is already gone\n", removal.Confirm)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -1152,6 +1203,27 @@ func (o *clusterOptions) delete(ctx context.Context, out io.Writer, removal clus
 		return err
 	}
 	_, _ = fmt.Fprintf(out, "cluster %s deleting\n", removal.Confirm)
+	return o.await(ctx, removal.Confirm, path, goalDeletion)
+}
+
+// noClusterError is the refusal of a name no cluster the user sees has.
+type noClusterError struct{ name string }
+
+func (e *noClusterError) Error() string { return "no cluster " + e.name }
+
+// seen is nil when the user sees a cluster of that name in --namespace.
+func (o *clusterOptions) seen(ctx context.Context, name string) error {
+	body, err := o.call(ctx, http.MethodGet, "/api/clusters", nil)
+	if err != nil {
+		return err
+	}
+	var clusters []listedCluster
+	if err := json.Unmarshal(body, &clusters); err != nil {
+		return fmt.Errorf("reading the clusters: %w", err)
+	}
+	if !slices.ContainsFunc(clusters, func(c listedCluster) bool { return c.Name == name && c.Namespace == o.namespace }) {
+		return &noClusterError{name}
+	}
 	return nil
 }
 
@@ -1176,7 +1248,7 @@ func (o *clusterOptions) clusterPath(ctx context.Context, name string) (string, 
 		}
 		switch len(found) {
 		case 0:
-			return "", fmt.Errorf("no cluster %s", name)
+			return "", &noClusterError{name}
 		case 1:
 			namespace = found[0]
 		default:
