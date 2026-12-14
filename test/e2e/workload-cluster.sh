@@ -2257,7 +2257,7 @@ if [ "${restores_etcd}" = true ]; then
     }
     until_true 2400 "etcd restored" etcd_restored
     until_true 1200 "cluster ${name} available after the restore" available_or_failed
-    wl wait --for=condition=Ready nodes --all --timeout=10m
+    until_true 600 "nodes Ready after the restore" wl wait --for=condition=Ready nodes --all --timeout=10s
     until_true 300 "the ConfigMap made before the snapshot back" wl -n default get configmap e2e-before-snapshot
     # shellcheck disable=SC2310 # absent's answer is what is checked.
     absent wl -n default get configmap e2e-after-snapshot || fail "a ConfigMap made after the snapshot outlived the restore"
@@ -2349,7 +2349,7 @@ if [ "${restores_etcd}" = true ]; then
         until_true 900 "every control plane a member of the etcd restored from the volume" etcd_rejoined
     fi
     until_true 1200 "cluster ${name} available after the restore from the volume" available_or_failed
-    wl wait --for=condition=Ready nodes --all --timeout=10m
+    until_true 600 "nodes Ready after the restore" wl wait --for=condition=Ready nodes --all --timeout=10s
     until_true 300 "the ConfigMap made before the volume snapshot back" wl -n default get configmap e2e-before-volume-snapshot
     # shellcheck disable=SC2310 # absent's answer is what is checked.
     absent wl -n default get configmap e2e-after-volume-snapshot ||
