@@ -25,6 +25,9 @@ type loginRecorder struct {
 	bodys map[string]string
 	list  []map[string]any
 	job   *appliance.JobView
+	// running has a started build stay running, and failLists fails that many reads of the list after it.
+	running   bool
+	failLists int
 }
 
 func (f *loginRecorder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -39,6 +42,16 @@ func (f *loginRecorder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 	switch key {
 	case "GET /api/templates":
+		f.mu.Lock()
+		failed := f.running && f.failLists > 0 && f.bodys["POST /api/templates"] != ""
+		if failed {
+			f.failLists--
+		}
+		f.mu.Unlock()
+		if failed {
+			http.Error(w, `{"error":"bad gateway"}`, http.StatusBadGateway)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"templates": f.list, "job": f.job}) //nolint:errchkjson // the test's own values
 	case "DELETE /api/templates/101", "DELETE /api/release-pins/v1.36.6+rke2r1":
 		w.WriteHeader(http.StatusNoContent)
@@ -50,7 +63,11 @@ func (f *loginRecorder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{}`)
 	case "POST /api/templates":
 		w.WriteHeader(http.StatusAccepted)
-		_ = json.NewEncoder(w).Encode(appliance.JobView{State: appliance.StateSucceeded, Log: []string{"Building"}}) //nolint:errchkjson // the test's own values
+		state := appliance.StateSucceeded
+		if f.running {
+			state = appliance.StateRunning
+		}
+		_ = json.NewEncoder(w).Encode(appliance.JobView{State: state, Log: []string{"Building"}}) //nolint:errchkjson // the test's own values
 	case "POST /api/release-pins/check":
 		_, _ = io.WriteString(w, `{"version":"v1.36.6+rke2r1","file":"aaa","script":"bbb"}`)
 	case "POST /api/release-pins":
@@ -152,6 +169,27 @@ func TestTemplateCreateGoesThroughTheLoginAndFollowsTheBuild(t *testing.T) {
 		t.Errorf("an offline build was sent a bridge: %v", body)
 	}
 	wantRequests(t, f, "GET /api/templates"+auth, "POST /api/templates"+auth, "GET /api/templates"+auth)
+}
+
+func TestTemplateCreateAsksAgainAfterAFailedPoll(t *testing.T) {
+	t.Parallel()
+	f, url, _ := newLoginRecorder(t)
+	f.running, f.failLists = true, 2
+	f.job = nil
+	out, err := runSignedIn(t, url, "template", "create", "rke2", "--node", "pve1", "--storage", "shared", "--new-build")
+	if err != nil || !strings.Contains(out, "101 kubehenge-rke2-") {
+		t.Errorf("create = %q, %v", out, err)
+	}
+}
+
+func TestTemplateCreateSaysTheBuildGoesOn(t *testing.T) {
+	t.Parallel()
+	f, url, _ := newLoginRecorder(t)
+	f.running, f.failLists = true, 100
+	_, err := runSignedIn(t, url, "template", "create", "rke2", "--node", "pve1", "--storage", "shared", "--new-build")
+	if err == nil || !strings.Contains(err.Error(), "goes on in the interface") {
+		t.Errorf("create = %v, want it to say the build goes on", err)
+	}
 }
 
 func TestReleaseCommandsGoThroughTheLogin(t *testing.T) {

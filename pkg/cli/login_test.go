@@ -74,6 +74,19 @@ func TestOneLoginServesEveryCommand(t *testing.T) {
 	}
 }
 
+// A signed-in build on several nodes, which only the direct way does, asks for the token it needs
+// rather than for a login.
+func TestSeveralTemplateNodesAskForAToken(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	if err := f.login("admin@pve", fakePassword); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.run("template", "create", "talos", "--node", "pve1,pve2"); err == nil || !strings.Contains(err.Error(), "several nodes at once needs a Proxmox VE API token") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 // A password login says it is the CLI's, which the interface keeps for longer than a browser's.
 func TestAPasswordLoginSaysItIsTheCLIs(t *testing.T) {
 	t.Parallel()
@@ -203,7 +216,7 @@ func TestARunningCommandTakesOverANewLogin(t *testing.T) {
 	if err := other.login("admin@pve", fakePassword); err != nil {
 		t.Fatal(err)
 	}
-	if err := upgrades(); err == nil || err.Error() != "the login has ended: run kubehenge login "+f.srv.URL+" again" {
+	if err := upgrades(); err == nil || err.Error() != "the login has ended: run kubehenge login "+f.srv.URL+" again. Scripts should sign in with an API token, which lasts a year" {
 		t.Errorf("after a login at another interface, %s: %v", f.state(), err)
 	}
 	other.mu.Lock()
@@ -386,7 +399,7 @@ func TestOnlyARefusedLoginSaysToLogInAgain(t *testing.T) {
 	ca := writeTemp(t, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})))
 	for want, by := range map[string][]string{
 		clocks: {"--user", "admin@pve", "--password-file", writeTemp(t, "pw")},
-		"the login has ended: run kubehenge login " + srv.URL + " again": {"--token-file", writeTemp(t, "dev@pve!ci=revoked")},
+		"the API token was refused: make a new one and run kubehenge login " + srv.URL + " --token-file again": {"--token-file", writeTemp(t, "dev@pve!ci=revoked")},
 	} {
 		file := filepath.Join(t.TempDir(), "login.json")
 		if out, err := runIn(t, file, append([]string{"login", srv.URL, "--ca", ca}, by...)...); err != nil {
@@ -748,5 +761,98 @@ func TestALoginIsReadWholeWhileAnotherIsSaved(t *testing.T) {
 		if err := logins[i%2].save(ctx); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// envContext trusts the fake's certificate by the system roots, as a run in CI trusts a company CA.
+func (f *fakeInterface) envContext() context.Context {
+	f.t.Helper()
+	pool := x509.NewCertPool()
+	pool.AddCert(f.srv.Certificate())
+	trust := interfaceTrust{systemRoots: func() (*x509.CertPool, error) { return pool, nil }}
+	ctx := context.WithValue(f.t.Context(), trustKey{}, trust)
+	return context.WithValue(ctx, loginFileKey{}, f.loginFile)
+}
+
+// KUBEHENGE_URL with the token variable signs in for one run and writes no file.
+func TestTheEnvironmentSignsInWithoutAFile(t *testing.T) {
+	f := newFakeInterface(t)
+	f.token = "dev@pve!ci=secret"
+	t.Setenv("KUBEHENGE_URL", f.srv.URL)
+	t.Setenv("KUBEHENGE_PROXMOX_TOKEN", f.token)
+	ctx := f.envContext()
+	c, err := openInterface(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.call(ctx, http.MethodGet, "/api/clusters", nil, nil); err != nil {
+		t.Errorf("a call with the environment's login: %v", err)
+	}
+	if _, err := os.Stat(f.loginFile); !os.IsNotExist(err) {
+		t.Errorf("a login file was written: %v", err)
+	}
+}
+
+// The variables win over a login file, as GH_TOKEN wins over gh's.
+func TestTheEnvironmentBeatsTheLoginFile(t *testing.T) {
+	f := newFakeInterface(t)
+	f.token = "dev@pve!ci=secret"
+	other := newFakeInterface(t)
+	if err := (&login{URL: other.srv.URL, Token: f.token + "x"}).save(f.envContext()); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KUBEHENGE_URL", f.srv.URL)
+	t.Setenv("KUBEHENGE_PROXMOX_TOKEN", f.token)
+	c, err := openInterface(f.envContext())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.login.URL != f.srv.URL || c.login.Token != f.token {
+		t.Errorf("the login is %s, not the environment's", c.login.URL)
+	}
+}
+
+// KUBEHENGE_URL without the token variable is an error that names the token.
+func TestTheURLWithoutATokenNamesTheToken(t *testing.T) {
+	f := newFakeInterface(t)
+	t.Setenv("KUBEHENGE_URL", "https://kubehenge.example.org")
+	t.Setenv("KUBEHENGE_PROXMOX_TOKEN", "")
+	if _, err := openInterface(f.envContext()); err == nil || !strings.Contains(err.Error(), "KUBEHENGE_PROXMOX_TOKEN is not") {
+		t.Errorf("the URL alone: %v, want the token named", err)
+	}
+}
+
+// The token variable alone, as a template-only job sets it, leaves the login file in use.
+func TestTheTokenAloneUsesTheLoginFile(t *testing.T) {
+	f := newFakeInterface(t)
+	t.Setenv("KUBEHENGE_URL", "")
+	t.Setenv("KUBEHENGE_PROXMOX_TOKEN", "other@pve!ci=secret")
+	f.token = "dev@pve!ci=secret"
+	if err := (&login{URL: f.srv.URL, Token: f.token}).save(f.envContext()); err != nil {
+		t.Fatal(err)
+	}
+	c, err := openInterface(f.envContext())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.login.URL != f.srv.URL || c.login.Token != f.token {
+		t.Errorf("the login is %s, not the file's", c.login.URL)
+	}
+}
+
+// KUBEHENGE_CA is read as login's --ca is, so that no system trust is needed.
+func TestTheEnvironmentTakesItsCAFromKubehengeCA(t *testing.T) {
+	f := newFakeInterface(t)
+	f.token = "dev@pve!ci=secret"
+	t.Setenv("KUBEHENGE_URL", f.srv.URL)
+	t.Setenv("KUBEHENGE_PROXMOX_TOKEN", f.token)
+	t.Setenv("KUBEHENGE_CA", f.certFile())
+	ctx := context.WithValue(f.t.Context(), trustKey{}, interfaceTrust{systemRoots: func() (*x509.CertPool, error) { return x509.NewCertPool(), nil }})
+	if _, err := openInterface(ctx); err != nil {
+		t.Errorf("a sign-in trusting only KUBEHENGE_CA: %v", err)
+	}
+	t.Setenv("KUBEHENGE_CA", "")
+	if _, err := openInterface(ctx); err == nil {
+		t.Error("a sign-in trusting nothing")
 	}
 }

@@ -318,7 +318,9 @@ describe("a cluster's etcd snapshots", () => {
     await expect(screen.findByText("Restoring etcd on web-cp-a")).resolves.toBeInTheDocument();
     expect(screen.getByText("Undo by restoring 20261021T120000Z-v1.37.1-rke2r1.db.age")).toBeInTheDocument();
     expect(screen.getByText(/Download and restore need Sys.Modify/u)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: `Download ${snapshot.name}` })).toBeDisabled();
+    const download = screen.getByRole("button", { name: `Download ${snapshot.name}` });
+    expect(download).toHaveAttribute("aria-disabled", "true");
+    expect(download).toHaveAttribute("data-reason", expect.stringContaining("Sys.Modify"));
     expect(screen.getByRole("button", { name: "Take snapshot" })).toBeDisabled();
   });
 

@@ -665,9 +665,9 @@ function SnapshotsTable({
                       Download
                     </a>
                   ) : (
-                    <button type="button" disabled title={noRestore} aria-label={`Download ${s.name}`}>
+                    <GateButton ariaLabel={`Download ${s.name}`} reason={noRestore}>
                       Download
-                    </button>
+                    </GateButton>
                   )}{" "}
                   <GateButton
                     type="button"
