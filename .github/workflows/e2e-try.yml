@@ -567,7 +567,7 @@ jobs:
             timeout 120 kubectl get "$kinds" -A -o yaml 2>&1 | head -c 20000000 \
               > "$out/providers.yaml" || true
             # The Job that waits for the providers says which one it gave up on.
-            timeout 60 kubectl logs -A -l job-name=wait-for-providers --all-containers --prefix \
+            timeout 60 kubectl logs -n capi-operator-system -l job-name=wait-for-providers --all-containers --prefix \
               --tail=-1 2>&1 | head -c 20000000 > "$out/wait-for-providers.log" || true
             # A HelmReleaseProxy's conditions say why Helm did not install or upgrade an add-on,
             # also when it never touched the release in the cluster.
