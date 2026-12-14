@@ -491,7 +491,7 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, cluster *clusterv1.Clu
 }
 
 // removeProxmox removes a deleted cluster's Proxmox VE objects once its machines are gone, and takes
-// Finalizer off it. It reports whether it waits for the machines.
+// Finalizer off it. It reports whether it waits for the machines or for a fresh read of the cluster.
 func (r *Reconciler) removeProxmox(ctx context.Context, cluster *clusterv1.Cluster) (bool, error) {
 	if !controllerutil.ContainsFinalizer(cluster, Finalizer) {
 		return false, nil
@@ -518,9 +518,18 @@ func (r *Reconciler) removeProxmox(ctx context.Context, cluster *clusterv1.Clust
 		return false, fmt.Errorf("removing the cluster's Proxmox VE objects: %w", err)
 	}
 	log.Info("removed the cluster's Proxmox VE objects", "pool", names.Pool)
+	// Another controller may have taken its own finalizer off since the read. Then the patch is
+	// refused as a conflict and the next round reads the cluster again.
 	patch := client.MergeFromWithOptions(cluster.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	controllerutil.RemoveFinalizer(cluster, Finalizer)
 	if err := r.Client.Patch(ctx, cluster, patch); err != nil {
+		if apierrors.IsNotFound(err) {
+			return false, nil
+		}
+		controllerutil.AddFinalizer(cluster, Finalizer)
+		if apierrors.IsConflict(err) {
+			return true, nil
+		}
 		return false, fmt.Errorf("removing the finalizer: %w", err)
 	}
 	return false, nil
