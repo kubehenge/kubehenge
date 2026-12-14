@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { api, bridgesOf, dnsOf, timeZoneOf } from "./api";
+import { ApiError, api, bridgesOf, dnsOf, timeZoneOf } from "./api";
 import { BackupTargets, cleanTargets, targetProblems, targetSummary } from "./BackupTargets";
 import { Reason, blockOf, GateButton, Submit } from "./blocked";
 import { useFreeAddresses } from "./CreateSteps";
@@ -1149,9 +1149,10 @@ export function useTimeZoneProblem(timeZone: string): string | undefined {
           setVerdict({ zone, problem: undefined });
         }
       } catch (err) {
-        if (current) {
+        // Only a refusal is a verdict. A failure to answer leaves the zone unjudged, as saving judges it.
+        if (current && err instanceof ApiError && err.status === httpUnprocessable) {
           // A field error carries no request id, which only ErrorBox shows.
-          setVerdict({ zone, problem: err instanceof Error ? err.message : String(err) });
+          setVerdict({ zone, problem: err.message });
         }
       }
     }
@@ -1167,6 +1168,7 @@ export function useTimeZoneProblem(timeZone: string): string | undefined {
 }
 
 const timeZoneAskDelayMs = 400;
+const httpUnprocessable = 422;
 
 /** siteCARollText says what saving a site CA does to the clusters, empty where nothing changes. */
 export function siteCARollText(roll: SiteCARoll): string {
@@ -2118,6 +2120,10 @@ function Progress({ job }: { job: Job }): JSX.Element {
         <pre
           ref={box}
           className="confirm log"
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a log that scrolls takes the focus so the keyboard can read it in every browser
+          role="region"
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- same
+          tabIndex={0}
           aria-label="Log"
           onScroll={(e) => {
             const b = e.currentTarget;
@@ -3333,9 +3339,9 @@ function SetupWizard({
         <FindingsAt review={review} inline={false} />
         <ErrorBox message={error} focus />
         <div className={stepped ? "actions" : "actions actions-sticky"}>
-          {blocked && (
+          {blocked && !manage && (
             <p id={blockedId} className="hint">
-              Fix the errors above to {manage ? "apply" : "create"}.
+              Fix the errors above to create.
             </p>
           )}
           {onCancel && (

@@ -543,6 +543,8 @@ Over SSH the repository is reached directly, as an HTTP proxy does not carry SSH
 
 Over SSH, give the server's host keys as `known_hosts` lines, from the forge's published keys or `ssh-keygen -F <host>`. Kubehenge never reads them from the network. It shows their fingerprints beside the deploy key.
 
+To replace the deploy key, use **New key** under **Options**, or `kubehenge cluster gitops rotate-key NAME`. The command prints the new public key to add at the forge, then waits until the repository's host takes it, or stops at once with `--no-wait`. The cluster keeps reading with the old key until the forge takes the new one, then the controller switches, so it is never cut off. A second rotation replaces only the pending key. With kubectl, make a key with `ssh-keygen -t ed25519 -N '' -f key` and store it as the pending key with `kubectl patch secret <name>-gitops --type merge -p "{\"data\":{\"pending-identity\":\"$(base64 -w0 key)\",\"pending-identity.pub\":\"$(base64 -w0 key.pub)\"}}"`. Add `key.pub` at the forge, then remove the old key.
+
 The deploy key stays when GitOps is switched off, for switching it on again. Remove it from the repository if it is not coming back.
 
 ##### Argo CD and Flux interfaces
@@ -1227,7 +1229,8 @@ The sections below cover the add-ons and sign-in.
 ### GitOps settings
 
 - **GitOps:** switch it on or off. Choose the engine, the repository, its certificate authority, how it is read and how the web interface signs in.
-  - The dialog shows the deploy key, with a button to copy it, and the fingerprints of the server's host keys. It also stores a token or client secret.
+  - The dialog shows the deploy key, with a button to copy it and whether the repository takes it, and the fingerprints of the server's host keys. It also stores a token or client secret.
+  - **New key** makes a pending deploy key, which needs `Sys.Modify` on the cluster's pool. The dialog shows it waiting for the forge until the repository's host lets it sign in, which it asks with the cluster's host keys, at most once in 20 seconds. The cluster keeps the old key until then.
   - Switching it off, or to the other engine, removes the engine and leaves what it deployed running. The engine chosen starts syncing once the other has gone.
   - Pointing it at a repository needs `Sys.Modify` on the cluster's pool. Switching it off does not.
 
@@ -1467,6 +1470,7 @@ The monitoring add-on's Alertmanager routes every alert but the always-firing Wa
 An address holds no user name or password. The variable is plain text, so every secret is a stored credential, like the [DNS-01 one](#dns-providers):
 
 - Type it under the cluster's **Options**, **Monitoring**, or when creating the cluster. The interface keeps it in the Secret `<cluster>.<purpose>` beside the Cluster and never shows it again.
+- With the CLI, `kubehenge cluster credential set <cluster> <purpose> --from-file KEY=FILE` stores it ([From the command line](#from-the-command-line)).
 - With kubectl, create that Secret yourself ([With kubectl](#with-kubectl)) with the type `kubehenge.dev/user-credential` and the labels `kubehenge.dev/user-credential=<purpose>` and `kubehenge.dev/credential-cluster=<cluster>`. Kubehenge never deletes such a Secret or makes the Cluster its owner, so it stays when you delete or re-create the Cluster. Storing it again in the interface makes the Cluster its owner.
 - Kubehenge's controller copies the values into the Secrets `kubehenge-alertmanager` and `kubehenge-prometheus` of the `monitoring` namespace.
 - Storing, replacing or removing a credential needs `Sys.Modify` on the cluster's pool ([Who may do what](#who-may-do-what)).
@@ -1792,7 +1796,7 @@ Every distribution restores from the volume through the interface, kubectl and t
 
 Where the API server does not answer, most often after etcd lost its quorum, the controller first stops every control plane. It resets etcd on the first node to that node alone on its own data, so its API server answers, and streams the snapshot in. This needs the first node's own etcd data to be readable. Should the restore fail after that reset, etcd runs on the first node alone, the other control planes stay stopped, and the cluster carries the condition `EtcdOnOneNode`. Restore again from the same snapshot. The other control planes are then made again.
 
-`kubehenge cluster etcd-snapshots` lists, takes, downloads and restores snapshots from the CLI. [The distribution's own upload](#the-distributions-own-upload) needs a bucket target.
+`kubehenge cluster etcd-snapshots` lists, takes, downloads and restores snapshots from the CLI. `restore` follows the restore until it ends, with one line per phase on standard error, and exits non-zero with the reason when it fails. `--timeout` bounds the wait, Ctrl+C stops it with the restore going on, and `--no-wait` returns at once, `list` showing the restore's state. [The distribution's own upload](#the-distributions-own-upload) needs a bucket target.
 
 Deleting a cluster keeps its snapshots on the volume and its backup keys, as in a bucket. A month after the controller first sees the cluster gone, it deletes all of its snapshots on the volume but the newest, which stays until it is deleted by hand. A bucket target is never pruned this way. Three ways delete them all at once:
 
@@ -2148,6 +2152,12 @@ Cluster creators can choose among more namespaces than `clusters`, such as one p
 
 `kubehenge cluster` lists, creates, scales, upgrades, pauses and deletes clusters through the interface, as the user `kubehenge login` signed in. That user is held to the privileges above. A Proxmox VE API token with privilege separation holds only what both it and its user are given. A token without it holds its user's. A token revoked in Proxmox VE stops working within a minute.
 
+`create`, `delete`, `upgrade` and every command that changes a cluster wait until the cluster has what was asked, and end with a verdict, so a script can chain on them. They read what the interface shows and print one line per status on standard error. `create` and the changes wait for a ready cluster, `upgrade` for the new version on every machine and `delete` for the cluster to be gone. A failed cluster ends the command with its reason. `--timeout` bounds the wait (1 hour for `create` and `upgrade`, 30 minutes for the changes and `delete`), and the change goes on in the controller if the wait stops. Reads that fail for up to 5 minutes are ridden out, and `--no-wait` returns once the change is asked for. `kubehenge cluster wait NAME --for ready|upgraded|deleted` waits for a change made elsewhere, such as by GitOps.
+
+`kubehenge cluster credential list NAME` shows each typed credential and who set it. `credential set NAME PURPOSE --from-file [KEY=]FILE` stores or replaces one as a whole, and `credential delete NAME PURPOSE` removes it. Each value comes from a file, or from standard input with `-`, never from a flag. The privilege is the interface's: `Sys.Modify` on the cluster's pool.
+
+The exit code is 0 when the command did what it was asked, 1 when it failed or its wait timed out, and 130 or 143 when Ctrl+C or SIGTERM stopped it. The appliance's `upgrade`, `settings set`, `settings apply` and `cancel` follow their run the same way, with `--timeout` (30 minutes for `upgrade`, 1 hour otherwise) and `--no-wait`. A rolled-back upgrade exits 1.
+
 ```sh
 kubehenge login https://kubehenge.example.org --token-file ~/kubehenge-token
 kubehenge cluster list
@@ -2159,6 +2169,7 @@ kubehenge cluster restore web --backup BACKUP
 kubehenge cluster scale web --control-planes 3 --workers workers=5
 kubehenge cluster timeouts web --control-planes drain=30m,detach=10m --pool workers=drain=1h
 kubehenge cluster update web --host-outage-grace-minutes 60 --label team=web
+kubehenge cluster credential set web dns01 --from-file token.txt
 kubehenge cluster upgrade web --version v1.37.1
 kubehenge cluster pause web
 kubehenge cluster resume web
@@ -2179,6 +2190,15 @@ kubehenge cluster delete web --yes
 - `kubehenge token list`, `create <name>` and `revoke <name>` manage the signed-in user's own API tokens, as the API tokens page in the user menu does. A token is privilege-separated unless `--same-privileges` is given, so it holds nothing until it is granted roles in Proxmox VE. `--expire-days` sets the expiry, 365 days by default and 0 for never. The secret is printed once. A login made with a token cannot manage tokens, since Proxmox VE does not let a token do so.
 - Sign in with a Proxmox VE API token through `--token-file <file>` (or `KUBEHENGE_PROXMOX_TOKEN`), written as `<user>@<realm>!<name>=<secret>`. That login lasts as long as the token.
 - Neither the password nor the token shows in a process list.
+- A job with no login file signs in from the environment: set `KUBEHENGE_URL` and `KUBEHENGE_PROXMOX_TOKEN` and run `cluster` or `appliance` commands. They sign in for that run alone and write no file, and they win over a login file. With `KUBEHENGE_URL` set, a missing token is an error. The token alone leaves the login file in use. `KUBEHENGE_CA` names a CA file, as `--ca` does.
+
+  ```sh
+  export KUBEHENGE_URL=https://kubehenge.example.org
+  export KUBEHENGE_PROXMOX_TOKEN='ci@pve!pipeline=...'   # from the job's secrets
+  export KUBEHENGE_CA=/etc/ci/kubehenge-ca.pem            # only behind a private CA
+  kubehenge cluster list -o json
+  ```
+
 - `--ca <file>` names the CA of the interface's certificate where the system does not trust it. A certificate that either vouches for is trusted. In the appliance the login trusts the served certificate without `--ca`.
 - The login, with its session or token, is kept in `kubehenge/login.json` in the user's config folder (`~/.config` on Linux), readable by that user alone. `KUBEHENGE_LOGIN_FILE` names another file.
 - One login covers every command the interface offers: `cluster`, `appliance`, `diagnose`, `template` and `release`. Without a login, `template` takes a Proxmox VE API token and `release` and `template delete` take `KUBECONFIG`, as on the appliance and in automation. Their errors then name `kubehenge login` first.
@@ -2202,10 +2222,13 @@ kubehenge cluster delete web --yes
 
 ### Upgrades, machines and output
 
-- `upgrade` prints the removed APIs and fail-closed webhooks the new version meets and asks before it upgrades. `--yes` skips the question.
+- `upgrade` prints the removed APIs and fail-closed webhooks the new version meets and asks before it upgrades. `--yes` skips the question, and without a terminal on standard input it refuses at once unless `--yes` is given. A cluster already set to the version is left alone and the command exits 0.
 - `accept-upgrade` lets a skipped automatic upgrade go ahead past the findings it lists, for the minor version given.
 - `machine` takes a machine's name, as `get` lists it. `replace`, `keep`, `delete`, `cordon`, `uncordon`, `reboot` and `forget` do what a machine's actions in the interface do.
-- `get` and `list -o json` print the interface's own description of a cluster for scripts to read.
+- `get` and `list -o json` print the interface's own description of a cluster for scripts to read. `list --node` with no match prints an empty table, or `[]` with `-o`, and exits 0.
+- `delete` of a cluster that is gone says so and exits 0, with `--namespace` too, so a cleanup step can run again.
+- Results go to standard output. Warnings, the upgrade's list and question, and a run's log go to standard error.
+- Ctrl+C and SIGTERM print one line saying the command was stopped, and exit 130 and 143.
 
 ## With kubectl
 

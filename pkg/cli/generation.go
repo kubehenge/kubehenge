@@ -21,15 +21,6 @@ func withGeneration(ctx context.Context, generation int64) context.Context {
 	return context.WithValue(ctx, generationKey{}, generation)
 }
 
-// refusal is the error for an answer's message. The interface's 412 for a change made against an
-// older generation says to reload, which a command cannot.
-func refusal(req *http.Request, status int, message string) error {
-	if status == http.StatusPreconditionFailed && req.Header.Get(generationHeader) != "" {
-		return errClusterChanged
-	}
-	return errors.New(message)
-}
-
 // setGeneration puts the generation of ctx, if any, on a change of a cluster.
 func setGeneration(ctx context.Context, req *http.Request) {
 	if generation, ok := ctx.Value(generationKey{}).(int64); ok && generation != 0 && req.Method == http.MethodPatch {

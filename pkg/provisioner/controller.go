@@ -61,6 +61,10 @@ type Cloud interface {
 // Reconciler provisions the Proxmox VE side of Clusters built from Kubehenge's ClusterClasses.
 type Reconciler struct {
 	Client client.Client
+	// DeployKeyProbes keeps the answers of ProbeDeployKey, and ProbeDeployKey asks a repository's host
+	// whether it takes a deploy key. Nil connects to the host.
+	DeployKeyProbes DeployKeyProbes
+	ProbeDeployKey  func(ctx context.Context, g *GitOps, identity []byte) (bool, error)
 	// Reader reads a cluster past the cache, after a write to it conflicted.
 	Reader client.Reader
 	Cloud  Cloud
@@ -273,7 +277,11 @@ func (r *Reconciler) applyAndMark(ctx context.Context, cluster *clusterv1.Cluste
 	if addonWaiting || othersWaiting || len(volumeWaits) > 0 {
 		return ctrl.Result{RequeueAfter: waitInterval}, nil
 	}
-	return ctrl.Result{RequeueAfter: r.lookAgainIn(addons, siteCAAgain)}, nil
+	again := r.lookAgainIn(addons, siteCAAgain)
+	if addons.gitOpsFound.keyPending {
+		again = min(again, pendingKeyLook)
+	}
+	return ctrl.Result{RequeueAfter: again}, nil
 }
 
 // lookAgainIn is the sooner of the resync, the next add-on window and the site CA's wait.

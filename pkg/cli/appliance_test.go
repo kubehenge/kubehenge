@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -43,6 +45,8 @@ type fakeInterface struct {
 	bodies map[string]map[string]any
 	// cancelled is set once a run was cancelled, after which none runs.
 	cancelled bool
+	// tokenRefused has replacing the upgrade token fail.
+	tokenRefused atomic.Bool
 	// sessions are the signed-in sessions by cookie, each sign-in's its own. ended are the ones
 	// signed out, in order.
 	sessions map[string]bool
@@ -60,6 +64,17 @@ type fakeInterface struct {
 	ca bool
 	// acme is each request to the ACME routes, as method and path.
 	acme []string
+	// failPolls is how many reads of the backup status fail with a 502 once a snapshot was asked for.
+	failPolls int
+	// failSetups is how many reads of the run fail with a 502.
+	failSetups int
+	// upgradeStatuses are what the reads of the upgrade after the first answer as status, the last
+	// one again and again. failUpgrades is how many of those reads fail with a 502 first.
+	upgradeStatuses []string
+	upgradeReads    int
+	failUpgrades    int
+	// upgradeEndsLogin has the reads of the upgrade after the first answer that the login has ended.
+	upgradeEndsLogin bool
 }
 
 func newFakeInterface(t *testing.T) *fakeInterface {
@@ -96,6 +111,20 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	mux.HandleFunc("GET /api/appliance/upgrades", f.admin(func(w http.ResponseWriter, _ *http.Request) {
+		f.upgradeReads++
+		if f.upgradeReads > 1 && f.upgradeEndsLogin {
+			answer(w, http.StatusUnauthorized, `{"error":"not signed in"}`)
+			return
+		}
+		if f.upgradeReads > 1 && f.failUpgrades > 0 {
+			f.failUpgrades--
+			answer(w, http.StatusBadGateway, `{"error":"bad gateway"}`)
+			return
+		}
+		if f.upgradeReads > 1 && len(f.upgradeStatuses) > 0 {
+			answer(w, http.StatusOK, `{"status":`+f.upgradeStatuses[min(f.upgradeReads-2, len(f.upgradeStatuses)-1)]+`}`)
+			return
+		}
 		answer(w, http.StatusOK, `{"version":"0.1.0","available":["0.2.0"],"status":{"state":"failed","from":"0.1.0","to":"0.2.0",
 			"time":"2027-03-01T12:00:00Z","rolledBack":true,
 			"error":"release 0.2.0 did not start: the interface did not answer within 2m0s; rolled back to 0.1.0"},
@@ -116,6 +145,11 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	mux.HandleFunc("GET /api/appliance/etcd-backups", f.admin(func(w http.ResponseWriter, _ *http.Request) {
+		if f.failPolls > 0 && f.bodies["POST /api/appliance/etcd-backups/snapshots"] != nil {
+			f.failPolls--
+			answer(w, http.StatusBadGateway, `{"error":"bad gateway"}`)
+			return
+		}
 		last := "20270301T120000Z-v1.37.1.db.age"
 		if f.bodies["POST /api/appliance/etcd-backups/snapshots"] != nil {
 			last = "20270301T130000Z-v1.37.1.db.age"
@@ -175,6 +209,13 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 	mux.HandleFunc("PUT /api/appliance/upgrades/management", f.admin(func(w http.ResponseWriter, _ *http.Request) {
 		answer(w, http.StatusOK, `{"on":true}`)
 	}))
+	mux.HandleFunc("POST /api/appliance/upgrades/management/token", f.admin(func(w http.ResponseWriter, _ *http.Request) {
+		if f.tokenRefused.Load() {
+			answer(w, http.StatusBadGateway, `{"error":"the new API token does not sign in"}`)
+			return
+		}
+		answer(w, http.StatusOK, `{"on":true}`)
+	}))
 	mux.HandleFunc("DELETE /api/appliance/upgrades/management", f.admin(func(w http.ResponseWriter, _ *http.Request) {
 		answer(w, http.StatusOK, `{"on":false}`)
 	}))
@@ -213,18 +254,7 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 		answer(w, http.StatusOK, `{"entries":[]}`)
 	}))
 	const saved = `"appliance":true,"allowed":true,"settings":{"bridge":"vmbr0","timeZone":"Europe/Zurich","siteBundle":"stale","proxy":{"url":"http://p.example:3128","user":"u","passwordSet":true}}`
-	mux.HandleFunc("GET /api/setup", f.admin(func(w http.ResponseWriter, _ *http.Request) {
-		f.setups++
-		if f.setupDown {
-			answer(w, http.StatusInternalServerError, `{"error":"down"}`)
-			return
-		}
-		if f.setups == 1 {
-			answer(w, http.StatusOK, `{`+saved+`,"job":{"kind":"etcd-restore","state":"running","log":["Restoring"],"lines":1}}`)
-			return
-		}
-		answer(w, http.StatusOK, `{`+saved+`,"job":{"kind":"etcd-restore","state":"succeeded","log":["The snapshot matches its checksum","etcd runs"],"lines":3}}`)
-	}))
+	mux.HandleFunc("GET /api/setup", f.admin(f.setup(saved)))
 	mux.HandleFunc("POST /api/setup", f.admin(func(w http.ResponseWriter, _ *http.Request) {
 		if strings.Contains(field(savedBody(f), "siteCA"), "UNCHAINED") {
 			answer(w, http.StatusUnprocessableEntity, `{"error":"Site CA: host.example: no chain from the certificate CN=host.example to the Site CA, as CN=Inspect Intermediate is unknown. Add the intermediates the host does not present."}`)
@@ -245,6 +275,27 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 	f.srv = httptest.NewTLSServer(mux)
 	t.Cleanup(f.srv.Close)
 	return f
+}
+
+// setup answers the setup read: a run that is going, then one that has ended.
+func (f *fakeInterface) setup(saved string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		if f.failSetups > 0 {
+			f.failSetups--
+			answer(w, http.StatusBadGateway, `{"error":"bad gateway"}`)
+			return
+		}
+		f.setups++
+		if f.setupDown {
+			answer(w, http.StatusInternalServerError, `{"error":"down"}`)
+			return
+		}
+		if f.setups == 1 {
+			answer(w, http.StatusOK, `{`+saved+`,"job":{"kind":"etcd-restore","state":"running","log":["Restoring"],"lines":1}}`)
+			return
+		}
+		answer(w, http.StatusOK, `{`+saved+`,"job":{"kind":"etcd-restore","state":"succeeded","log":["The snapshot matches its checksum","etcd runs"],"lines":3}}`)
+	}
 }
 
 func (f *fakeInterface) signIn(w http.ResponseWriter, r *http.Request) {
@@ -381,7 +432,7 @@ func TestApplianceUpgradesSayARollBackAndWhy(t *testing.T) {
 	if err != nil || !json.Valid([]byte(out)) || !strings.Contains(out, `"rolledBack":true`) {
 		t.Errorf("-o json: %v\n%s", err, out)
 	}
-	if _, err := f.run(f.args("admin@pve", "upgrade", "0.2.0")...); err != nil {
+	if _, err := f.run(f.args("admin@pve", "upgrade", "0.2.0", "--no-wait")...); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.bodies["POST /api/appliance/upgrades"]["version"]; got != "0.2.0" {
@@ -435,6 +486,64 @@ func TestApplianceReadyForReboot(t *testing.T) {
 	}
 }
 
+func TestApplianceEtcdBackupsTakeAsksAgainAfterAFailedPoll(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	f.failPolls = 2
+	out, err := f.run(f.args("admin@pve", "etcd-backups", "take")...)
+	if err != nil || out != "Taken: 20270301T130000Z-v1.37.1.db.age\n" {
+		t.Errorf("take: %v\n%s", err, out)
+	}
+}
+
+// A restore follows its run through a poll that fails, as one does while the appliance restarts a service.
+func TestApplianceEtcdBackupsRestoreRidesOutAFailedPoll(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	f.failSetups = 1
+	out, err := f.run(f.args("admin@pve", "etcd-backups", "restore", "20270301T120000Z-v1.37.1.db.age", "--passphrase-file", writeTemp(t, "right"))...)
+	if err != nil || !strings.HasSuffix(out, "Restored from 20270301T120000Z-v1.37.1.db.age\n") {
+		t.Errorf("restore: %v\n%s", err, out)
+	}
+}
+
+// The wait ends at --timeout and says the run goes on, so a script does not start a second one.
+func TestApplianceEtcdBackupsRestoreStopsAtTheTimeout(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	_, err := f.run(f.args("admin@pve", "etcd-backups", "restore", "20270301T120000Z-v1.37.1.db.age", "--passphrase-file", writeTemp(t, "right"), "--timeout", "1ms")...)
+	if err == nil || !strings.Contains(err.Error(), "which goes on in the appliance") || !strings.Contains(err.Error(), "did not end within 1ms") {
+		t.Errorf("restore = %v, want it to say the run goes on", err)
+	}
+}
+
+// The run's log is progress, so it goes to standard error and leaves standard output the verdict.
+func TestApplianceEtcdBackupsRestorePrintsItsLogOnStandardError(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	root := NewRoot()
+	var out, errOut bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(&errOut)
+	root.SetArgs(f.args("admin@pve", "etcd-backups", "restore", "20270301T120000Z-v1.37.1.db.age", "--passphrase-file", writeTemp(t, "right")))
+	if err := Execute(context.WithValue(t.Context(), loginFileKey{}, f.loginFile), root); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "Restored from 20270301T120000Z-v1.37.1.db.age\n" || errOut.String() != "Restoring\nThe snapshot matches its checksum\netcd runs\n" {
+		t.Errorf("stdout %q, stderr %q", out.String(), errOut.String())
+	}
+}
+
+func TestApplianceEtcdBackupsTakeSaysTheSnapshotGoesOn(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	f.failPolls = 100
+	_, err := f.run(f.args("admin@pve", "etcd-backups", "take")...)
+	if err == nil || !strings.Contains(err.Error(), "goes on in the appliance") {
+		t.Errorf("take = %v, want it to say the snapshot goes on", err)
+	}
+}
+
 func TestApplianceEtcdBackups(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -483,7 +592,7 @@ func TestApplianceRestoreWaitEndsEarly(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
 	f.setupDown = true
-	_, err := f.run(f.args("admin@pve", "etcd-backups", "restore", "20270301T120000Z-v1.37.1.db.age", "--passphrase-file", writeTemp(t, "right"))...)
+	_, err := f.run(f.args("admin@pve", "etcd-backups", "restore", "20270301T120000Z-v1.37.1.db.age", "--passphrase-file", writeTemp(t, "right"), "--timeout", "1s")...)
 	if err == nil || !strings.Contains(err.Error(), "goes on in the appliance") || !strings.Contains(err.Error(), "Runs page") {
 		t.Errorf("restore with a failing status read: %v", err)
 	}
@@ -593,7 +702,7 @@ func TestApplianceStatePassphrase(t *testing.T) {
 func TestApplianceManagementUpgrades(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
-	if _, err := f.run(f.args("admin@pve", "management-upgrades")...); err == nil || err.Error() != "give --on or --off" {
+	if _, err := f.run(f.args("admin@pve", "management-upgrades")...); err == nil || err.Error() != "give --on, --off or --new-token" {
 		t.Errorf("neither: %v", err)
 	}
 	out, err := f.run(f.args("admin@pve", "management-upgrades", "--on")...)
@@ -606,6 +715,16 @@ func TestApplianceManagementUpgrades(t *testing.T) {
 	}
 	if out, err = f.run(f.args("admin@pve", "management-upgrades", "--off")...); err != nil || !strings.HasPrefix(out, "Off.") {
 		t.Errorf("off: %v\n%q", err, out)
+	}
+	if out, err = f.run(f.args("admin@pve", "management-upgrades", "--new-token")...); err != nil || !strings.HasPrefix(out, "New token.") {
+		t.Errorf("new token: %v\n%q", err, out)
+	}
+	if _, err = f.run(f.args("admin@pve", "management-upgrades", "--new-token", "--on")...); err == nil {
+		t.Error("a new token with --on")
+	}
+	f.tokenRefused.Store(true)
+	if _, err = f.run(f.args("admin@pve", "management-upgrades", "--new-token")...); err == nil || !strings.Contains(err.Error(), "does not sign in") {
+		t.Errorf("a refused new token: %v", err)
 	}
 }
 

@@ -317,6 +317,8 @@ type gitOpsState struct {
 	knownHosts   string
 	provider     *OIDCProvider
 	clientSecret bool
+	// keyPending is a new deploy key the forge has not taken yet, which the controller asks about again.
+	keyPending bool
 	// egress is the proxy Flux's controllers go through.
 	egress egressEnv
 }
