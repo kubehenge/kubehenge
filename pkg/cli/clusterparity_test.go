@@ -190,8 +190,7 @@ func TestClusterPoolSetSizesMachinesFromTheirCurrentSize(t *testing.T) {
 	}
 }
 
-func TestClusterMachineBootLog(t *testing.T) {
-	t.Parallel()
+func TestClusterMachineBootLog(t *testing.T) { //nolint:paralleltest // shortens bootLogPoll, which other tests read
 	out, api, err := parityRun(t, "machine", "boot-log", "web", "m1")
 	if err != nil {
 		t.Fatal(err)
