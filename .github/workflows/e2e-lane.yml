@@ -72,21 +72,3 @@ jobs:
       test: ${{ inputs.test }}
       fresh: ${{ inputs.fresh }}
       last: true
-
-  # The lane passes when its last try that ran ran the test and passed (test/e2e/ci/lane.sh).
-  result:
-    name: result
-    needs: [try-1, try-2, try-3, try-4]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: test/e2e/ci/lane.sh
-          sparse-checkout-cone-mode: false
-      - env:
-          TRIES: ${{ toJSON(needs) }}
-          LANE: ${{ inputs.test }}
-        run: printf '%s' "$TRIES" | test/e2e/ci/lane.sh "$LANE"

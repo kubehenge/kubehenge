@@ -23,6 +23,8 @@ pins=${repo}/pkg/provisioner/releasepins.txt
 . "${here}/variant.sh"
 # shellcheck source=templates.sh
 . "${here}/templates.sh"
+# shellcheck source=change-mix-draw.sh
+. "${here}/change-mix-draw.sh"
 kubernetes_versions "${repo}"
 
 # pinned <rke2|k3s> <version>: the newest release of the version's minor that the controller pins.
@@ -51,6 +53,15 @@ groups() {
         )
         case "${lane_test%%+*}" in
             rke2 | rke2-*) echo "rke2-${cni:-canal}" ;;
+            change-mix)
+                change_mix_seed
+                change_mix_draw "${mix_seed}"
+                case "${mix_distribution}" in
+                    rke2) echo "rke2-${cni:-canal}" ;;
+                    k3s) echo k3s ;;
+                    *) ;;
+                esac
+                ;;
             k3s | k3s-* | rancher | cluster-mesh | node-image-refresh | autoscaler | control-plane-ha | two-nodes) echo k3s ;;
             *) ;;
         esac
