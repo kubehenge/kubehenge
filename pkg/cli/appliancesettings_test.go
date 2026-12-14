@@ -131,11 +131,22 @@ func TestApplianceSettingsSetAndClearTheVMIDRange(t *testing.T) {
 	if _, err := f.run(f.args("admin@pve", "settings", "set", "--vm-id-range", "2000-1000")...); err == nil || !strings.Contains(err.Error(), "starts above its end") {
 		t.Errorf("an inverted range: %v", err)
 	}
-	if _, err := f.run(f.args("admin@pve", "settings", "set", "--vm-id-range", "")...); err != nil {
+	// The fake's saved settings hold no range, so something else must change for a save to be sent.
+	if _, err := f.run(f.args("admin@pve", "settings", "set", "--vm-id-range", "", "--proxmox-ha")...); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := savedBody(f)["workloadVMIDRange"]; ok {
 		t.Errorf("the cleared range was sent as %v", savedBody(f)["workloadVMIDRange"])
+	}
+}
+
+// A set that leaves the saved settings as they are still applies them, as Setup does, so that a rerun after a failed apply works.
+func TestApplianceSettingsSetWithNothingChangedStillApplies(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	out, err := f.run(f.args("admin@pve", "settings", "set", "--time-zone", "Europe/Zurich")...)
+	if err != nil || !strings.Contains(out, "Applying the settings") || f.bodies["POST /api/setup"] == nil {
+		t.Errorf("set = %q, %v, sent %v", out, err, f.bodies["POST /api/setup"])
 	}
 }
 
@@ -189,16 +200,21 @@ func TestApplianceSettingsGetAndApplyRoundTrip(t *testing.T) {
 	if err != nil || !strings.Contains(asJSON, `"passwordSet":true`) {
 		t.Fatalf("get json: %v\n%s", err, asJSON)
 	}
-	// An unchanged file, in either format, sends nothing.
+	// An unchanged file, in either format, differs by nothing in a dry run, which sends nothing.
 	for _, text := range []string{out, asJSON} {
-		got, applyErr := f.run("appliance", "settings", "apply", "-f", writeTemp(t, text))
+		got, applyErr := f.run("appliance", "settings", "apply", "-f", writeTemp(t, text), "--dry-run")
 		if applyErr != nil || !strings.Contains(got, "No changes") {
-			t.Fatalf("apply unchanged: %v\n%s", applyErr, got)
+			t.Fatalf("dry run unchanged: %v\n%s", applyErr, got)
 		}
 	}
 	if sent := f.bodies["POST /api/setup"]; sent != nil {
 		t.Fatalf("an unchanged file sent %v", sent)
 	}
+	// Without it the file is applied again, so that a rerun after a failed apply works.
+	if got, applyErr := f.run("appliance", "settings", "apply", "-f", writeTemp(t, out)); applyErr != nil || !strings.Contains(got, "Applying the settings") || f.bodies["POST /api/setup"] == nil {
+		t.Fatalf("apply unchanged: %v\n%s", applyErr, got)
+	}
+	delete(f.bodies, "POST /api/setup")
 	changed := strings.Replace(out, "p.example", "q.example", 1)
 	dry, err := f.run("appliance", "settings", "apply", "-f", writeTemp(t, changed), "--dry-run")
 	if err != nil || !strings.Contains(dry, "proxy.url:") || !strings.Contains(dry, "q.example") {

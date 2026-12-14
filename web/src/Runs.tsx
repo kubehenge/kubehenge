@@ -1,4 +1,4 @@
-import { useEffect, type JSX } from "react";
+import { useEffect, useRef, useSyncExternalStore, type JSX } from "react";
 
 import { adminPath, type AdminView } from "./admin-views";
 import { clusterPath, type View } from "./cluster-paths";
@@ -188,9 +188,34 @@ export function hasRuns(runs: Run[], fleet: Fleet | null): boolean {
   return runs.length > 0 || fleet?.runsRead.error !== undefined;
 }
 
+const sheetQuery = "(width < 1100px)";
+
+/** useCovered tells whether the runs panel, when open, is a sheet over the whole page, as the stylesheet makes it below 1100px. */
+export function useCovered(open: boolean): boolean {
+  const narrow = useSyncExternalStore(
+    (notify) => {
+      const query = window.matchMedia(sheetQuery);
+      query.addEventListener("change", notify);
+      return () => query.removeEventListener("change", notify);
+    },
+    () => window.matchMedia(sheetQuery).matches,
+  );
+  return open && narrow;
+}
+
+const runsToggle = (): HTMLElement | null => document.querySelector<HTMLElement>(".runs-toggle");
+
 /** RunsPanel follows the work under way beside whatever page is open, and folds away. */
 export function RunsPanel({ runs, onFold }: { runs: Run[]; onFold: () => void }): JSX.Element {
   const fleet = useFleet();
+  const head = useRef<HTMLHeadingElement>(null);
+  const sheet = useCovered(true);
+  // A sheet covers the page, so the focus moves into it on opening and back to the button on folding.
+  useEffect(() => {
+    if (sheet) {
+      head.current?.focus();
+    }
+  }, [sheet]);
   const running = runs.filter((r) => r.group === "running").length;
   const stalled = runs.filter((r) => r.group === "stalled").length;
   // Until the runs are read, the clusters' own changes are all that shows, so no count holds.
@@ -206,7 +231,7 @@ export function RunsPanel({ runs, onFold }: { runs: Run[]; onFold: () => void })
         return;
       }
       onFold();
-      document.querySelector<HTMLElement>(".runs-toggle")?.focus();
+      runsToggle()?.focus();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -214,10 +239,18 @@ export function RunsPanel({ runs, onFold }: { runs: Run[]; onFold: () => void })
   return (
     <aside className="runs" aria-label="Runs">
       <div className="runs-head">
-        <h2>
+        <h2 ref={head} tabIndex={-1}>
           Runs <span className="count">{count}</span>
         </h2>
-        <button type="button" aria-label="Hide runs" title="Hide runs (T R)" onClick={onFold}>
+        <button
+          type="button"
+          aria-label="Hide runs"
+          title="Hide runs (T R)"
+          onClick={() => {
+            onFold();
+            runsToggle()?.focus();
+          }}
+        >
           Hide
         </button>
       </div>

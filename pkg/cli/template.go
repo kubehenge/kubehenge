@@ -652,6 +652,9 @@ func retryFor(b *templates.Builder) *templates.Retry {
 func (b *builderFlags) createViaLogin(cmd *cobra.Command, req *templates.Request, newBuild bool) (bool, error) { //nolint:revive // newBuild is the flag's value
 	nodes := splitNodes(b.builder.Node)
 	if len(nodes) > 1 {
+		if _, err := readLogin(cmd.Context()); err == nil {
+			markDirect(cmd, "node")
+		}
 		return false, nil
 	}
 	c, err := viaLogin(cmd, "pool", "vm-id-range", "keep-on-failure")

@@ -77,7 +77,8 @@ export function BootLogDialog({
           <h3>{s.name}</h3>
           <ErrorBox message={s.error} />
           {(!filled(s.error) || (s.lines ?? []).length > 0) && (
-            <pre className="log pod-log" aria-label={`Log of ${s.name}`}>
+            // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex, jsx-a11y/prefer-tag-over-role -- a log that scrolls takes the focus so the keyboard can read it in every browser
+            <pre className="log pod-log" role="region" tabIndex={0} aria-label={`Log of ${s.name}`}>
               {(s.lines ?? []).length === 0 ? "Nothing logged" : (s.lines ?? []).join("\n")}
             </pre>
           )}

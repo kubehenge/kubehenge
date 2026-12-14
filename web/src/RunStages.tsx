@@ -15,7 +15,7 @@ const words = { done: "Done", running: "Under way", waiting: "Waiting", failed: 
 /** RunStages lists the named parts of a run, each with where it stands, in the order it takes them. */
 export function RunStages({ stages, label }: { stages: Stage[]; label: string }): JSX.Element {
   return (
-    <ol className="stages" aria-label={label}>
+    <ol className="stages" aria-label={label} aria-live="polite">
       {stages.map((s) => (
         <li key={s.name} className={`stage stage-${s.state}`}>
           <Status state={marks[s.state]} text={s.name} />
