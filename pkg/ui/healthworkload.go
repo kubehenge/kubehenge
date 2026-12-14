@@ -385,6 +385,11 @@ func volumesSection(wl *workloadRead, now time.Time, a *attention) section[volum
 	}
 	for i := range wl.claims {
 		pvc := &wl.claims[i]
+		for _, c := range pvc.Status.Conditions {
+			if (c.Type == corev1.PersistentVolumeClaimControllerResizeError || c.Type == corev1.PersistentVolumeClaimNodeResizeError) && c.Status == corev1.ConditionTrue {
+				a.add(severityWarning, sectionVolumes, "Volume claim "+pvc.Namespace+"/"+pvc.Name+" resize failed", c.Message, c.LastTransitionTime.Time)
+			}
+		}
 		since := pvc.CreationTimestamp.Time
 		if pvc.Status.Phase != corev1.ClaimPending || now.Sub(since) < settling {
 			continue
@@ -393,7 +398,13 @@ func volumesSection(wl *workloadRead, now time.Time, a *attention) section[volum
 		if pvc.Spec.StorageClassName != nil {
 			v.StorageClass = *pvc.Spec.StorageClassName
 		}
-		a.add(severityWarning, sectionVolumes, "Volume claim "+v.Namespace+"/"+v.Name+" waiting for a volume", "", since)
+		failed := &corev1.EventList{}
+		for j := range wl.events {
+			if wl.events[j].Namespace == pvc.Namespace {
+				failed.Items = append(failed.Items, wl.events[j])
+			}
+		}
+		a.add(severityWarning, sectionVolumes, "Volume claim "+v.Namespace+"/"+v.Name+" waiting for a volume", provisioner.ProvisioningFailure(failed, pvc), since)
 		s.Items = append(s.Items, v)
 	}
 	return s

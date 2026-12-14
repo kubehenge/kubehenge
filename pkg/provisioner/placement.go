@@ -68,6 +68,8 @@ type Placer struct {
 	// WorkloadPool names the clusters' VM pools, for reading the interface sizes of their VMs.
 	// Unset, the sizes are not read.
 	WorkloadPool string
+	// Soak is how long a template build waits before clusters are offered it, as Hooks.Soak.
+	Soak time.Duration
 	// Workload reads a workload cluster, for the volumes on storage local to each node. Unset, none
 	// are read and nothing steers workers to them.
 	Workload func(ctx context.Context, c *clusterv1.Cluster) (r client.Reader, found bool, err error)
@@ -149,6 +151,7 @@ func (p *Placer) place(ctx context.Context, c *clusterv1.Cluster, online []Node,
 	p.markVersions(ctx, c, online)
 	p.markMTUs(ctx, c, online)
 	p.markVMIDRange(ctx, c)
+	sites = sites.forCluster(ctx, p.Client, p.Soak, c)
 	needs, err := needsOf(c, sites)
 	if err != nil {
 		log.Error(err, "reading the cluster's node OS", "cluster", client.ObjectKeyFromObject(c))
@@ -158,6 +161,11 @@ func (p *Placer) place(ctx context.Context, c *clusterv1.Cluster, online []Node,
 	chosen, storage, err := placementVariables(c)
 	if err != nil {
 		log.Error(err, "reading the cluster's nodes and storage", "cluster", client.ObjectKeyFromObject(c))
+		return nil
+	}
+	storages, err := clusterStorages(c)
+	if err != nil {
+		log.Error(err, "reading the cluster's storages", "cluster", client.ObjectKeyFromObject(c))
 		return nil
 	}
 	// The annotation lists every node the cluster could use, whichever it chose, for the hook to
@@ -178,7 +186,9 @@ func (p *Placer) place(ctx context.Context, c *clusterv1.Cluster, online []Node,
 	narrowedWhy(online, offered, fitted, hosts, why)
 	p.markShort(ctx, c, short)
 	if sites != nil {
-		p.markDisks(ctx, c, sites.Space, nodeNames(usable, chosen))
+		// Only the nodes that can run the cluster's VMs, which its templates reach, hold its disks.
+		reachable := slices.DeleteFunc(nodeNames(usable, chosen), func(n string) bool { return !slices.Contains(offered, n) })
+		p.markDisks(ctx, c, sites.Space, reachable)
 	}
 	if newer {
 		p.sayNewer(c, online)
@@ -187,7 +197,7 @@ func (p *Placer) place(ctx context.Context, c *clusterv1.Cluster, online []Node,
 	}
 	p.record(ctx, c, hosts, refusedForFaults(blocked, hosts, skipped))
 	p.unpinStale(ctx, c, pinnable(chosen, hosts))
-	return &volumeJob{cluster: c, chosen: chosen, storage: storage, hosts: pinnable(chosen, hosts), leftOut: why}
+	return &volumeJob{cluster: c, chosen: chosen, storages: storages, hosts: pinnable(chosen, hosts), leftOut: why}
 }
 
 // nodeNames are the names of the nodes, kept to chosen where the cluster chose any.
@@ -404,6 +414,7 @@ func (h *Hooks) onlineNodes(ctx context.Context, cluster *clusterv1.Cluster, cho
 			return nil, "", fmt.Errorf("reading the Proxmox VE storages and templates: %w", err)
 		}
 	}
+	sites = sites.forCluster(ctx, h.Reader, h.Soak, cluster)
 	needs, err := needsOf(cluster, sites)
 	if err != nil {
 		return nil, "", err

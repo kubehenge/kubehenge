@@ -238,6 +238,7 @@ func urlHost(h string) string {
 }
 
 var (
+	cfgMACRE = regexp.MustCompile(`(?m)^net0: (?:.*,)?hwaddr=([0-9A-Fa-f:]{17})`)
 	cfgIP4RE = regexp.MustCompile(`(?m)^net0: (?:.*,)?ip=([0-9.]+)/`)
 	cfgIP6RE = regexp.MustCompile(`(?m)^net0: (?:.*,)?ip6=([0-9A-Fa-f:]+)/`)
 )
@@ -446,7 +447,21 @@ func (r *Runner) Cleanup(ctx context.Context) {
 	id := r.S.Cfg.CTID
 	_, _ = r.pct(ctx, "unlock", id)
 	_, _ = r.pct(ctx, "stop", id)
+	// Only a container that got an address has an entry on the node.
+	conf := ""
+	if r.address != "" {
+		conf, _ = r.pct(ctx, "config", id)
+	}
+	// A create cut off half way can leave a disk the config does not list, so the first try looks for
+	// one. That scan fails on one broken storage, so the retry leaves it out.
 	_, err := r.pct(ctx, "destroy", id, "--purge", "--destroy-unreferenced-disks", "1")
+	if err != nil && ctx.Err() == nil {
+		if oe, ok := r.Exec.(*OSExec); ok {
+			oe.logf("destroying container %s failed: %v. Retrying without the search for unreferenced disks, which may leave some of container %s\n", id, err, id)
+		}
+		_, err = r.pct(ctx, "destroy", id, "--purge")
+	}
+	r.forgetNeighbour(ctx, conf)
 	// A cancelled create is removed by Proxmox VE itself, so the destroy finds nothing. A fresh read
 	// decides whether anything is left. Its empty /var/lib/lxc/<id>/rootfs is Proxmox VE's own, and a
 	// later create works over it.
@@ -458,6 +473,23 @@ func (r *Runner) Cleanup(ctx context.Context) {
 	for _, s := range []string{"create", "start", "address", "network", "certificate", "install", "service", "updates", "entry"} {
 		delete(r.done, s)
 	}
+}
+
+// forgetNeighbour drops the node's neighbour entry for the removed container's address, so a retry
+// does not find the address held. An entry with another MAC belongs to a real host and stays. A failed
+// delete is only in the install log, which OSExec writes.
+func (r *Runner) forgetNeighbour(ctx context.Context, conf string) {
+	mac := cfgMACRE.FindStringSubmatch(conf)
+	addr := r.address
+	if r.S.Facts == nil || r.S.Facts.Device == "" || mac == nil || addr == "" {
+		return
+	}
+	dev := r.S.Facts.Device
+	out, err := r.Exec.Run(ctx, "ip", "neigh", "show", addr, "dev", dev)
+	if err != nil || !strings.Contains(strings.ToLower(out), "lladdr "+strings.ToLower(mac[1])) {
+		return
+	}
+	_, _ = r.Exec.Run(ctx, "ip", "neigh", "del", addr, "dev", dev)
 }
 
 // logGaveUp writes into the install log why the run stopped at a step. It comes before any removal

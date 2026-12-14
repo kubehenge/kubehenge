@@ -313,6 +313,29 @@ func TestCleanupAfterCreate(t *testing.T) {
 	}
 }
 
+func TestCleanupRetriesTheDestroyOnceWithoutTheStorageScan(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, opts{})
+	h.exec.failWith("pct destroy 991 --purge --destroy-unreferenced-disks 1", "storage 'broken' is not online")
+	r := h.runner(h.session(Config{CTID: "991"}), nil)
+	r.created = true
+	r.Cleanup(context.Background())
+	if h.exec.count("pct destroy") != 2 || h.exec.count("pct destroy 991 --purge\n") != 0 || h.exec.last("pct destroy") != "pct destroy 991 --purge" {
+		t.Errorf("destroys %q, want the scan once and then purge alone", h.exec.calls)
+	}
+}
+
+func TestCleanupDestroysOnceWhenTheFirstTrySucceeds(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, opts{})
+	r := h.runner(h.session(Config{CTID: "991"}), nil)
+	r.created = true
+	r.Cleanup(context.Background())
+	if h.exec.count("pct destroy") != 1 {
+		t.Errorf("%d destroys, want 1", h.exec.count("pct destroy"))
+	}
+}
+
 func TestPlainSuccessKeepsTheContainer(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -562,6 +585,17 @@ func TestNetworkDetection(t *testing.T) {
 	}
 	if got := pickDefaultBridge([]string{"vn1"}, "bond0"); got != "" {
 		t.Errorf("neither the route's bridge nor vmbr0: %q", got)
+	}
+}
+
+func TestNetworksOfferOnlyAppliedVNetsOfZonesReachingTheNode(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, opts{})
+	h.exec.on("pvesh get /cluster/sdn/vnets", `[{"vnet":"ok","zone":"all"},{"vnet":"other","zone":"elsewhere"},{"vnet":"pending","zone":"all"},{"vnet":"here","zone":"some"}]`)
+	h.exec.on("pvesh get /cluster/sdn/vnets --running", `[{"vnet":"ok","zone":"all"},{"vnet":"other","zone":"elsewhere"},{"vnet":"here","zone":"some"}]`)
+	h.exec.on("pvesh get /cluster/sdn/zones", `[{"zone":"all"},{"zone":"elsewhere","nodes":"pve2,pve3"},{"zone":"some","nodes":"pve3, pve1"}]`)
+	if got := strings.Join(networkNames(h.node.networks(context.Background())), ", "); got != "here, ok, vmbr0" {
+		t.Errorf("networks: %s, want here, ok, vmbr0", got)
 	}
 }
 

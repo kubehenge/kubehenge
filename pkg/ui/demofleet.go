@@ -330,6 +330,7 @@ func (f *demoFleet) etcdHealth() ([]client.Object, error) {
 			Spec:   clusterv1.MachineSpec{Version: "v1.37.1"},
 			Status: clusterv1.MachineStatus{NodeRef: clusterv1.MachineNodeReference{Name: name}},
 		})
+		f.members[managementPool] = append(f.members[managementPool], pve.Member{VMID: 100 + i, Node: hosts[i], Type: memberQEMU, Name: name})
 		pod := demoPod(metav1.NamespaceSystem, "kube-apiserver-"+name, name, f.now.AddDate(0, 0, -30), "250m", "512Mi")
 		objects = append(objects, node, pod)
 	}
@@ -1373,6 +1374,10 @@ func (a *demoAccounts) Storages(context.Context, *pve.Ticket) ([]pve.Storage, er
 	return list, nil
 }
 
+func (*demoAccounts) NodeVersions(context.Context, *pve.Ticket, []pve.Node) map[string]string {
+	return nil
+}
+
 func (a *demoAccounts) Nodes(context.Context, *pve.Ticket) ([]pve.Node, error) {
 	nodes := a.fleet.data.ProxmoxNodes
 	list := make([]pve.Node, 0, len(nodes))
@@ -1425,6 +1430,8 @@ func (f *demoFleet) current() time.Time {
 func (*demoAccounts) AccessNames(context.Context, *pve.Ticket) (pve.Names, error) {
 	return pve.Names{}, nil
 }
+
+func (*demoAccounts) OnHDD(context.Context, *pve.Ticket, string, string, string) bool { return false }
 
 func (*demoAccounts) NodeAddresses(context.Context, *pve.Ticket) (map[string]string, error) {
 	return map[string]string{}, nil

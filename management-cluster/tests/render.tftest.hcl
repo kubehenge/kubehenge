@@ -583,6 +583,7 @@ run "controller_and_clusters_are_least_privilege" {
         insecure     = false
         secret       = "kubehenge-proxmox"
         capmoxSecret = "proxmox-infrastructure-system/capmox-variables"
+        trustHash    = local.controller_trust_hash
         clusterGroup = "kubehenge-clusters"
         clusterRole  = "kubehenge-cluster-vms"
         ha           = false
@@ -2836,5 +2837,34 @@ run "proxy_password_change_changes_the_hash" {
       yamldecode(helm_release.kubehenge.values[0]).proxy.hash != sha256(jsonencode(["00000000-0000-0000-0000-000000000000", { url = "http://alice:pw@proxy.example.com:3128", no_proxy = "pve.example.org", ca_bundle = "" }]))
     )
     error_message = "a rotated password changes the hash, and the hash is keyed"
+  }
+}
+
+run "controller_and_csi_plugin_roll_on_a_changed_proxmox_trust" {
+  command = apply
+
+  assert {
+    condition = (
+      can(regex("^[0-9a-f]{64}$", yamldecode(helm_release.kubehenge.values[0]).proxmox.trustHash)) &&
+      yamldecode(helm_release.proxmox_csi.values[0]).controller.podAnnotations["kubehenge.dev/proxmox-trust"] == local.csi_trust_hash &&
+      local.csi_trust_hash != local.controller_trust_hash
+    )
+    error_message = "the controller and the management CSI plugin must carry a hash of the CA and token they read once, and never the values"
+  }
+}
+
+run "a_changed_proxmox_ca_changes_the_trust_hashes" {
+  command = apply
+
+  variables {
+    proxmox_ca_certificate = "-----BEGIN CERTIFICATE-----\nMIIC\n-----END CERTIFICATE-----\n"
+  }
+
+  assert {
+    condition = (
+      local.controller_trust_hash != sha256(jsonencode(["-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n", proxmox_user_token.provisioner.value])) &&
+      local.csi_trust_hash != sha256(jsonencode(["-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n", proxmox_user_token.management_csi.value, var.proxmox_endpoint, var.proxmox_insecure]))
+    )
+    error_message = "a new CA must give both a new hash"
   }
 }

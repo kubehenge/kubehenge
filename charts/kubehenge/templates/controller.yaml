@@ -375,9 +375,12 @@ spec:
     metadata:
       labels:
         {{- toYaml $labels | nindent 8 }}
-      {{- if or .Values.releaseMirror.caBundle .Values.siteCA .Values.proxy.hash }}
+      {{- if or .Values.releaseMirror.caBundle .Values.siteCA .Values.proxy.hash .Values.proxmox.trustHash }}
       annotations:
-        # The controller reads the authorities once, as it starts.
+        # The controller reads the authorities and its API token once, as it starts.
+        {{- if .Values.proxmox.trustHash }}
+        kubehenge.dev/proxmox-trust: {{ .Values.proxmox.trustHash | quote }}
+        {{- end }}
         {{- if .Values.releaseMirror.caBundle }}
         kubehenge.dev/release-mirror-ca: {{ .Values.releaseMirror.caBundle | sha256sum }}
         {{- end }}
@@ -807,7 +810,7 @@ webhooks:
         apiVersions: [v1beta2]
         operations: [CREATE, UPDATE]
         resources: [clusters]
-  # A new worker of a cluster on storage local to each node goes to a node whose volumes have no
+  # A new worker, or a new control plane of a cluster without workers, on storage local to each node goes to a node whose volumes have no
   # worker (pkg/provisioner's WorkerPlacement). While the controller is away a worker goes where
   # capmox puts it, which is better than none.
   - name: worker-placement.kubehenge.dev
@@ -819,7 +822,7 @@ webhooks:
     matchConditions:
       - name: worker
         expression: >-
-          has(object.metadata.labels) && 'cluster.x-k8s.io/deployment-name' in object.metadata.labels
+          has(object.metadata.labels) && ('cluster.x-k8s.io/deployment-name' in object.metadata.labels || 'cluster.x-k8s.io/control-plane' in object.metadata.labels)
     clientConfig:
       service:
         name: {{ $extension }}

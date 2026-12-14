@@ -41,6 +41,7 @@ import (
 type Accounts interface {
 	SignIns
 	Resources
+	Disks
 	Firewalls
 	Guests
 	VMIDPool
@@ -73,17 +74,23 @@ type SignIns interface {
 }
 
 // Resources are what a signed-in user holds and sees in Proxmox VE.
-type Resources interface {
+type Resources interface { //nolint:interfacebloat // one method per Proxmox VE read the server makes, and a test double each.
 	Privileges(ctx context.Context, t *pve.Ticket, aclPath string) (pve.Privileges, error)
 	AllPrivileges(ctx context.Context, t *pve.Ticket) (map[string]pve.Privileges, error)
 	Storages(ctx context.Context, t *pve.Ticket) ([]pve.Storage, error)
 	Nodes(ctx context.Context, t *pve.Ticket) ([]pve.Node, error)
+	NodeVersions(ctx context.Context, t *pve.Ticket, nodes []pve.Node) map[string]string
 	Bridges(ctx context.Context, t *pve.Ticket, node string) ([]pve.Bridge, error)
 	DNS(ctx context.Context, t *pve.Ticket, node string) (pve.NodeDNS, error)
 	AccessNames(ctx context.Context, t *pve.Ticket) (pve.Names, error)
 	NodeAddresses(ctx context.Context, t *pve.Ticket) (map[string]string, error)
 	NodeAffinityRules(ctx context.Context, t *pve.Ticket) ([]pve.HARule, error)
 	Network(ctx context.Context, t *pve.Ticket, bridge string) (pve.Network, error)
+}
+
+// Disks tells what kind of disks a storage sits on.
+type Disks interface {
+	OnHDD(ctx context.Context, t *pve.Ticket, node, storageType, backing string) bool
 }
 
 // Firewalls are the Proxmox VE firewalls a signed-in user may read.
@@ -170,6 +177,9 @@ type Server struct {
 	Upgrades *Upgrades
 	// MakeTemplate builds VM templates in the appliance with an administrator's session.
 	MakeTemplate MakeTemplate
+	// Sites reads where the storages and templates can be used, to count only the nodes a new
+	// cluster's templates can be cloned to. Nil counts every node it may use.
+	Sites func(ctx context.Context, t *pve.Ticket) (*provisioner.Sites, error)
 	// OfferTemplates records the templates in the template pool on the ClusterClasses, with the
 	// administrator's session, so a build that succeeded is offered to new clusters at once. Nil
 	// leaves that to the controller's next look.

@@ -13,6 +13,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/tools/events"
 	addonsv1 "sigs.k8s.io/cluster-api/api/addons/v1beta2"
@@ -45,6 +46,11 @@ const (
 	// resync is how often a cluster's objects are checked, so that one removed behind the
 	// controller's back comes back.
 	resync = 10 * time.Minute
+	// StorageWait is how long a delete waits for a shared storage that is active on no node, before
+	// it goes on and leaves that storage's volumes.
+	StorageWait = 24 * time.Hour
+	// StorageWaitAnnotation holds when the wait began.
+	StorageWaitAnnotation = "kubehenge.dev/storage-wait-since"
 )
 
 // Cloud creates and removes a cluster's Proxmox VE objects; *Proxmox is the real one.
@@ -54,8 +60,10 @@ type Cloud interface {
 	EnsureVolumeHolders(ctx context.Context, n Names, nodes []string) error
 	// RemoveEmptyVolumeHolders removes the cluster's holder VMs that hold no copy.
 	RemoveEmptyVolumeHolders(ctx context.Context, n Names) error
-	// Remove deletes the cluster's objects. storage is the cluster's storage variable, empty when unset.
-	Remove(ctx context.Context, n Names, held Credentials, storages []string) error
+	// Remove deletes the cluster's objects. storages are those the cluster's volumes are made on.
+	// It returns a *StorageInactiveError, having destroyed nothing, while a shared storage is active
+	// on no node, unless force is set. It returns what it leaves behind.
+	Remove(ctx context.Context, n Names, held Credentials, storages []string, force bool) ([]string, error)
 }
 
 // Reconciler provisions the Proxmox VE side of Clusters built from Kubehenge's ClusterClasses.
@@ -468,12 +476,26 @@ func (r *Reconciler) ensureCloud(ctx context.Context, cluster *clusterv1.Cluster
 		return held, err
 	}
 	record := func(c Credentials) error { return r.keep(ctx, cluster, c, false) }
-	creds, err := r.Cloud.Ensure(ctx, names, access, held, record)
+	ensureCtx, tokenReplaced := withTokenReplaced(ctx)
+	ensureCtx, remakeRefused := withTokenRemakeRefused(ensureCtx)
+	ensureCtx, ownerRestored := withOwnerRestored(ensureCtx)
+	creds, err := r.Cloud.Ensure(ensureCtx, names, access, held, record)
 	// Reported before the error is, as the next try finds the new owner recorded and stays silent.
 	if wasReady && held.VolumeOwner != 0 && creds.VolumeOwner != held.VolumeOwner && r.Events != nil {
 		r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, "VolumeOwnerMissing", "CreateVolumeOwner",
 			"volume owner VM %d is gone, so the volumes named vm-%d-* have no owner: restore a VM with that VMID from a backup, or they are lost. A new owner VM %d was created",
 			held.VolumeOwner, held.VolumeOwner, creds.VolumeOwner)
+	}
+	if *ownerRestored != "" && r.Events != nil {
+		r.Events.Eventf(cluster, nil, corev1.EventTypeNormal, "VolumeOwnerRestored", "RestoreVolumeOwner",
+			"volume owner VM %d was %s by hand. It is put back, so its volumes keep their owner", creds.VolumeOwner, *ownerRestored)
+	}
+	if *tokenReplaced && r.Events != nil {
+		r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, "TokenReplaced", "CreateToken",
+			"the Proxmox VE token was replaced because its Secret %s was gone or Proxmox VE refused it. The next replacement waits at least an hour", credentialsSecretName(cluster))
+	}
+	if *remakeRefused != "" && r.Events != nil {
+		r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, "TokenRemakeRefused", "CreateToken", "%s", *remakeRefused)
 	}
 	if err != nil {
 		return creds, &cloudError{err: err}
@@ -532,9 +554,14 @@ func (r *Reconciler) removeProxmox(ctx context.Context, cluster *clusterv1.Clust
 	if err != nil {
 		return false, err
 	}
-	if err := r.Cloud.Remove(ctx, names, held, storages); err != nil {
+	left, err := r.Cloud.Remove(ctx, names, held, storages, r.storageWaitOver(cluster))
+	if inactive, ok := errors.AsType[*StorageInactiveError](err); ok {
+		return true, r.waitForStorage(ctx, cluster, inactive)
+	}
+	if err != nil {
 		return false, fmt.Errorf("removing the cluster's Proxmox VE objects: %w", err)
 	}
+	r.leftBehind(cluster, left)
 	log.Info("removed the cluster's Proxmox VE objects", "pool", names.Pool)
 	patch := client.MergeFrom(cluster.DeepCopy())
 	controllerutil.RemoveFinalizer(cluster, Finalizer)
@@ -542,6 +569,33 @@ func (r *Reconciler) removeProxmox(ctx context.Context, cluster *clusterv1.Clust
 		return false, fmt.Errorf("removing the finalizer: %w", err)
 	}
 	return false, nil
+}
+
+// storageWaitOver tells whether a delete has waited StorageWait for a storage.
+func (r *Reconciler) storageWaitOver(cluster *clusterv1.Cluster) bool {
+	since, err := time.Parse(time.RFC3339, cluster.Annotations[StorageWaitAnnotation])
+	return err == nil && !r.now().Before(since.Add(StorageWait))
+}
+
+// waitForStorage starts the count of the wait on the first try, and tells the user what the delete
+// waits for. The count is an annotation, so that a restart keeps it.
+func (r *Reconciler) waitForStorage(ctx context.Context, cluster *clusterv1.Cluster, inactive *StorageInactiveError) error {
+	if _, counting := cluster.Annotations[StorageWaitAnnotation]; !counting {
+		patch := client.MergeFrom(cluster.DeepCopy())
+		metav1.SetMetaDataAnnotation(&cluster.ObjectMeta, StorageWaitAnnotation, r.now().UTC().Format(time.RFC3339))
+		if err := r.Client.Patch(ctx, cluster, patch); err != nil {
+			return fmt.Errorf("recording the wait for storage %s: %w", inactive.Storage, err)
+		}
+	}
+	r.event(cluster, "StorageInactive", "%s", inactive.Error())
+	return nil
+}
+
+// leftBehind tells the user what a delete left in Proxmox VE, for them to clean up by hand.
+func (r *Reconciler) leftBehind(cluster *clusterv1.Cluster, left []string) {
+	for _, l := range left {
+		r.event(cluster, "LeftBehind", "left behind by the delete, which could not reach its storage: %s", l)
+	}
 }
 
 // addons reads the add-ons the cluster switches on, with Rancher switched off when it is refused,
@@ -656,6 +710,7 @@ func (r *Reconciler) applyAddons(ctx context.Context, cluster *clusterv1.Cluster
 	if err != nil {
 		return false, err
 	}
+	addons.proxmoxTrust = proxmoxTrustOf(resources)
 	cni, err := r.addonCNI(ctx, cluster)
 	if err != nil {
 		return false, err

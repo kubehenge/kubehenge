@@ -15,7 +15,7 @@ Then [create clusters](clusters.md).
 
 - **Proxmox VE 9 on x86-64.** The installer refuses any other release.
   - Kubehenge has no build for other architectures.
-  - A Proxmox VE cluster that runs two major versions at once needs [care](upgrading.md#upgrading-proxmox-ve).
+  - A Proxmox VE cluster that runs two major versions at once needs [care](upgrading.md#upgrading-proxmox-ve). The installer and the management cluster's setup refuse while any online node runs an older release.
 - **Root in the shell of one node** to run the installer.
 - **An administrator** to set up the management cluster, a user with the Administrator role on `/` ([what it needs](#who-may-set-it-up)).
 
