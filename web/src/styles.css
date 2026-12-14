@@ -4486,8 +4486,9 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
     white-space: nowrap;
   }
 
-  /* A backup's outcome and the nodes' requests wrap under their figures, so every column stays in the card. */
+  /* A backup's outcome, a silence's end and the nodes' requests wrap under their figures, so every column stays in the card. */
   .grid.stack-wide.backups td > .hint,
+  .grid.stack-wide td > .hint.silenced,
   .grid.stack-wide.nodes-table td > .hint,
   .grid.stack-wide.nodes-table .use + .hint {
     white-space: normal;
