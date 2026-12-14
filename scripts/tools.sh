@@ -143,10 +143,9 @@ release actionlint rhysd/actionlint "${ACTIONLINT}" \
     "actionlint_${ACTIONLINT#v}_linux_amd64.tar.gz" "${ACTIONLINT_SHA256}" actionlint
 
 # The distribution's ShellCheck is older, and every release adds optional checks.
-# Held below 0.12: its SC2312 flags every pipeline in a command substitution (596 findings) and SC2337 a workflow's grep -q pipe.
 # renovate: datasource=github-release-attachments depName=koalaman/shellcheck
-SHELLCHECK=v0.11.0
-SHELLCHECK_SHA256=b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6
+SHELLCHECK=v0.12.0
+SHELLCHECK_SHA256=11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e
 release shellcheck koalaman/shellcheck "${SHELLCHECK}" \
     "shellcheck-${SHELLCHECK}.linux.x86_64.tar.gz" "${SHELLCHECK_SHA256}" "shellcheck-${SHELLCHECK}/shellcheck"
 
