@@ -1,0 +1,72 @@
+package ui
+
+import (
+	"context"
+	"net/http"
+)
+
+// finishApply finishes, with the signed-in user's session, what applied does after a successful
+// apply when the interface restarted before it got through: the clusters leave Proxmox VE HA, and
+// automatic upgrades are switched on. A failure is logged and tried again at a later request.
+func (s *Server) finishApply(r *http.Request, u user) {
+	a := s.Appliance
+	if a == nil || !a.Ready() || a.Busy() || !s.applyUnfinished() {
+		return
+	}
+	privs, err := s.Accounts.Privileges(r.Context(), u.ticket, "/")
+	if err != nil {
+		return
+	}
+	haAllowed, upgradesAllowed := privs.Has(haPrivilege), privs.Has(setupPrivileges...)
+	if !haAllowed && !upgradesAllowed || !s.finishMu.TryLock() {
+		return
+	}
+	go func() { //nolint:contextcheck // the work outlives the request on purpose
+		defer s.finishMu.Unlock()
+		ctx := context.WithoutCancel(r.Context())
+		if a.Busy() {
+			return
+		}
+		if saved := a.SavedSettings(); haAllowed && saved != nil && a.ReleasesHA(saved) {
+			if err := s.releaseHA(ctx, u.ticket); err != nil {
+				s.Log.ErrorContext(ctx, "removing the clusters from Proxmox VE HA", "user", u.ticket.Username, "error", err)
+				return
+			}
+			if err := a.HAReleased(); err != nil {
+				s.Log.ErrorContext(ctx, "recording that HA is off", "error", err)
+				return
+			}
+		}
+		if upgradesAllowed && a.UpgradesPending() {
+			s.finishUpgrades(ctx, u)
+		}
+	}()
+}
+
+// applyUnfinished tells whether an apply left a step undone. It is a few file reads, cheap enough
+// for every request.
+func (s *Server) applyUnfinished() bool {
+	a := s.Appliance
+	saved := a.SavedSettings()
+	return a.UpgradesPending() || saved != nil && a.ReleasesHA(saved)
+}
+
+// finishUpgrades switches automatic upgrades on after an apply the interface restarted in. A kept
+// passphrase has to be asked for, which a request does not carry, so that is left to the setting.
+func (s *Server) finishUpgrades(ctx context.Context, u user) {
+	a := s.Appliance
+	if a.PassphraseRequired() {
+		if c := a.UnattendedChoice(); !c.Off {
+			c.Failed = "Off: the apply did not get to switch them on. Switch them on here, with the passphrase."
+			if err := a.ChooseUnattended(c); err != nil {
+				s.Log.ErrorContext(ctx, "recording automatic upgrades of the management cluster", "error", err)
+				return
+			}
+		}
+	} else {
+		s.upgradesAfterApply(ctx, u.ticket, "")
+	}
+	if err := a.UpgradesSettled(); err != nil {
+		s.Log.ErrorContext(ctx, "recording that automatic upgrades were looked at", "error", err)
+	}
+}

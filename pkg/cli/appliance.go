@@ -336,16 +336,21 @@ func printBackupPlaces(t *tabwriter.Writer, v *appliance.EtcdBackupStatus) {
 	}
 }
 
+const exportDueWarning = "No export of the appliance's state since its settings changed. A new appliance cannot take over without one: kubehenge appliance export"
+
 func printBackups(cmd *cobra.Command, v *appliance.EtcdBackupStatus) error {
 	t := table(cmd)
 	printBackupPlaces(t, v)
 	if v.Where != nil && v.Where.SameHost {
 		row(t, "Warning", appliance.SameHostWarning)
 	}
-	if v.Settings == nil {
-		if v.Volume != nil {
-			return flush(t)
+	if v.Settings == nil && v.Volume != nil {
+		if v.ExportDue {
+			row(t, "Warning", exportDueWarning)
 		}
+		return flush(t)
+	}
+	if v.Settings == nil {
 		row(t, "Backups", "Off")
 		if v.Warning.Shown() {
 			row(t, "Warning", "The management cluster's etcd is not backed up. Every cluster's CAs, kubeconfigs and backup keys live only there.")
@@ -356,7 +361,7 @@ func printBackups(cmd *cobra.Command, v *appliance.EtcdBackupStatus) error {
 		return flush(t)
 	}
 	if v.ExportDue {
-		row(t, "Warning", "No export of the appliance's state since the backup settings or the recovery key changed. Stored Secrets open only with this appliance's key: kubehenge appliance export")
+		row(t, "Warning", exportDueWarning)
 	}
 	row(t, "Target", v.Settings.Target)
 	if len(v.Settings.SpecRecipients) > 0 {
@@ -695,7 +700,7 @@ func (s *applianceSession) untilJobEnds(ctx context.Context, out io.Writer) erro
 			Job *appliance.JobView `json:"job"`
 		}
 		if _, err := s.call(ctx, http.MethodGet, "/api/setup", nil, &v); err != nil {
-			return err
+			return runGoesOn(err)
 		}
 		if v.Job == nil {
 			return errors.New("the interface shows no run")
@@ -708,9 +713,14 @@ func (s *applianceSession) untilJobEnds(ctx context.Context, out io.Writer) erro
 			return fmt.Errorf("%s\nTo report it, write the bundle with: kubehenge diagnose --management", v.Job.Error)
 		}
 		if err := pause(ctx); err != nil {
-			return fmt.Errorf("waiting for the run: %w", err)
+			return runGoesOn(err)
 		}
 	}
+}
+
+// runGoesOn words the end of a wait that did not see the run end: the run itself carries on.
+func runGoesOn(err error) error {
+	return fmt.Errorf("stopped waiting for the run: %w, but it goes on in the appliance, so follow it on the Runs page of the interface", err)
 }
 
 // printLog prints the lines of the run's log after the first printed, and returns how many there

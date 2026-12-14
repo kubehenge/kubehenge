@@ -121,7 +121,7 @@ func TestRotatingTheSpecKeyReSealsEverySpecAndRetiresTheOldKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if exportFingerprint(before) == exportFingerprint(after) {
+	if exportFingerprint(before, nil) == exportFingerprint(after, nil) {
 		t.Fatal("the export fingerprint did not change")
 	}
 }

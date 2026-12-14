@@ -45,23 +45,23 @@ func exportKey(snapshot string) string {
 
 // exportToVolume exports Kubehenge's objects, encrypted like the snapshots, onto the volume, where
 // the newest volumeBackupKeep stay. It returns the encrypted export for the appliance's copy, also
-// when the volume could not take it.
-func (a *Appliance) exportToVolume(ctx context.Context, keys *volumeBackupKeys, snapshot string) (*ExportRecord, []byte, error) {
+// when the volume could not take it, and apart why the older exports could not be deleted.
+func (a *Appliance) exportToVolume(ctx context.Context, keys *volumeBackupKeys, snapshot string) (volumeExport, error) {
 	if a.ExportObjects == nil {
-		return nil, nil, errors.New("this appliance cannot read Kubehenge's objects to export them")
+		return volumeExport{}, errors.New("this appliance cannot read Kubehenge's objects to export them")
 	}
 	objects, err := a.ExportObjects(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("exporting Kubehenge's objects: %w", err)
+		return volumeExport{}, fmt.Errorf("exporting Kubehenge's objects: %w", err)
 	}
 	to, err := age.ParseX25519Recipient(keys.Recipient)
 	if err != nil {
-		return nil, nil, fmt.Errorf("the snapshots' key: %w", err)
+		return volumeExport{}, fmt.Errorf("the snapshots' key: %w", err)
 	}
 	now := a.now()
 	plain, err := json.Marshal(ManagementExport{Taken: now, Snapshot: snapshot, Settings: a.SavedSettings(), Objects: string(objects)})
 	if err != nil {
-		return nil, nil, fmt.Errorf("encoding the export: %w", err)
+		return volumeExport{}, fmt.Errorf("encoding the export: %w", err)
 	}
 	var sealed bytes.Buffer
 	w, err := age.Encrypt(&sealed, to)
@@ -72,20 +72,29 @@ func (a *Appliance) exportToVolume(ctx context.Context, keys *volumeBackupKeys, 
 		err = w.Close()
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("encrypting the export: %w", err)
+		return volumeExport{}, fmt.Errorf("encrypting the export: %w", err)
 	}
 	key := exportKey(snapshot)
 	store, err := a.openVolume(ctx)
 	if err != nil {
-		return nil, sealed.Bytes(), err
+		return volumeExport{sealed: sealed.Bytes()}, err
 	}
 	if _, err := store.Put(ctx, key, bytes.NewReader(sealed.Bytes()), nil); err != nil {
-		return nil, sealed.Bytes(), fmt.Errorf("storing the export on the backup volume: %w", err)
+		return volumeExport{sealed: sealed.Bytes()}, fmt.Errorf("storing the export on the backup volume: %w", err)
 	}
+	var pruneErr error
 	if err := pruneFolder(ctx, store, exportFolder, volumeBackupKeep); err != nil {
-		return nil, sealed.Bytes(), fmt.Errorf("deleting older exports on the backup volume: %w", err)
+		pruneErr = fmt.Errorf("deleting older exports on the backup volume: %w", err)
 	}
-	return &ExportRecord{Name: path.Base(key), Time: now, Bytes: int64(sealed.Len())}, sealed.Bytes(), nil
+	return volumeExport{&ExportRecord{Name: path.Base(key), Time: now, Bytes: int64(sealed.Len())}, sealed.Bytes(), pruneErr}, nil
+}
+
+// volumeExport is an export stored on the volume, its encrypted form, and why the older exports
+// could not be deleted.
+type volumeExport struct {
+	record   *ExportRecord
+	sealed   []byte
+	pruneErr error
 }
 
 // newestFirst lists the objects under folder, newest first. Their names start with the time.

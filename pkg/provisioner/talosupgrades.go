@@ -480,11 +480,11 @@ func (u *TalosUpgrader) upgrade(ctx context.Context, c *clusterv1.Cluster, s *ta
 	}
 	raw, err := readTalosconfig(ctx, u.Reader, c.Namespace, c.Name)
 	if err != nil {
-		return err
+		return u.retryOrFail(ctx, c, s, fmt.Errorf("%w: %w", errTalosPrepare, err))
 	}
 	node, err := u.Dial(ctx, raw, s.address)
 	if err != nil {
-		return err
+		return u.retryOrFail(ctx, c, s, fmt.Errorf("%w: %w", errTalosPrepare, err))
 	}
 	defer func() { _ = node.Close() }()
 	if !s.installed {
@@ -505,15 +505,13 @@ func (u *TalosUpgrader) upgrade(ctx context.Context, c *clusterv1.Cluster, s *ta
 	if err := u.holdRemediation(ctx, c.Namespace, s.machine); err != nil {
 		return u.retryRead(ctx, c, s, err)
 	}
-	s.rebooted = u.Now()
-	if err := u.annotate(ctx, c, map[string]any{TalosUpgradingAnnotation: s.String()}); err != nil {
-		return err
-	}
 	if err := node.Reboot(ctx); err != nil {
 		_ = u.Nodes.Uncordon(ctx, c, s.node)
 		return u.fail(ctx, c, &s.talosProgress, err)
 	}
-	return nil
+	// Recorded only once the reboot was sent: a restart before it runs the step again.
+	s.rebooted = u.Now()
+	return u.annotate(ctx, c, map[string]any{TalosUpgradingAnnotation: s.String()})
 }
 
 // install writes the release's installer to the node's disk, and records that in the upgrade. When
@@ -521,7 +519,7 @@ func (u *TalosUpgrader) upgrade(ctx context.Context, c *clusterv1.Cluster, s *ta
 func (u *TalosUpgrader) install(ctx context.Context, c *clusterv1.Cluster, s *talosStep, node TalosNode) error {
 	image, err := u.Images.TalosInstaller(ctx, s.release)
 	if err != nil {
-		return fmt.Errorf("the installer of Talos %s: %w", s.release, err)
+		return u.retryOrFail(ctx, c, s, fmt.Errorf("%w: the installer of Talos %s: %w", errTalosPrepare, s.release, err))
 	}
 	ctrl.LoggerFrom(ctx).WithName("talos-upgrader").Info("installing Talos", "cluster", client.ObjectKeyFromObject(c),
 		"node", s.node, "release", s.release, "image", image, "try", s.tries+1)
@@ -586,6 +584,10 @@ func (u *TalosUpgrader) patchSkip(ctx context.Context, m *clusterv1.Machine, val
 	}
 	return nil
 }
+
+// errTalosPrepare marks a failure before the install starts, as the Image Factory or the
+// talosconfig being away: it may clear, and nothing on the node has changed.
+var errTalosPrepare = errors.New("preparing the install")
 
 // errMachineGone ends a node's install whose machine Cluster API deletes.
 var errMachineGone = errors.New("the node's machine is being deleted")
@@ -663,7 +665,7 @@ func transientInstall(err error) bool {
 	if _, ok := errors.AsType[retriable](err); ok {
 		return true
 	}
-	if errors.Is(err, errTalosStalled) || errors.Is(err, errTalosNotReady) {
+	if errors.Is(err, errTalosStalled) || errors.Is(err, errTalosNotReady) || errors.Is(err, errTalosPrepare) {
 		return true
 	}
 	switch status.Code(err) { //nolint:exhaustive // every other code is the node's or the image's verdict

@@ -176,6 +176,10 @@ func VersionMoveRule(c *clusterv1.Cluster, version string) string {
 	}
 	cpVersions, _ := machineVersions(c)
 	if UpgradeRunning(c) {
+		// A stuck upgrade may be fixed forward by a valid step, or taken back to what the control plane runs.
+		if UpgradeStuck(c) && (UpgradeRule(spec, version) == "" || version == lowestVersion(cpVersions)) {
+			return ""
+		}
 		return UpgradeRunningRule
 	}
 	if msg := UpgradeRule(spec, version); msg != "" {
@@ -187,13 +191,19 @@ func VersionMoveRule(c *clusterv1.Cluster, version string) string {
 	return ""
 }
 
+// UpgradeStuck tells whether the upgrade the cluster is rolling out has stalled or is held back.
+func UpgradeStuck(c *clusterv1.Cluster) bool {
+	return UpgradeRunning(c) && (meta.IsStatusConditionTrue(c.Status.Conditions, MachinesStalledCondition) ||
+		meta.IsStatusConditionTrue(c.Status.Conditions, UpgradeHeldCondition))
+}
+
 // UpgradeRunning tells whether the cluster is rolling out a new Kubernetes version.
 func UpgradeRunning(c *clusterv1.Cluster) bool {
 	cond := meta.FindStatusCondition(c.Status.Conditions, clusterv1.ClusterTopologyReconciledCondition)
 	return cond != nil && cond.Reason == clusterv1.ClusterTopologyReconciledClusterUpgradingReason
 }
 
-// UpgradeRunningRule is what a version change gets while an upgrade is still rolling out.
+// UpgradeRunningRule is what a version change gets while an upgrade is still rolling out and not stuck.
 const UpgradeRunningRule = "Kubernetes version: an upgrade is running, wait until it is done"
 
 // validateTopology holds a cluster's name, version and sizes to what the interface offers, so that

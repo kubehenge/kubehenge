@@ -127,7 +127,7 @@ func (w *VMWatch) watchMachineAddress(ctx context.Context, c *clusterv1.Cluster,
 // machine was given. It returns the condition for an address the card lacks, or whether every
 // address is there.
 func (w *VMWatch) checkAddress(ctx context.Context, node string, vmid int64, expected []netip.Addr) (*metav1.Condition, bool, error) {
-	have, err := w.guestAddresses(ctx, node, vmid)
+	have, err := guestAddresses(ctx, w.Proxmox, node, vmid)
 	if err != nil {
 		return nil, false, err
 	}
@@ -163,11 +163,11 @@ type guestIP struct {
 }
 
 // guestAddresses are the addresses on the VM's network cards, as its guest agent reports them.
-func (w *VMWatch) guestAddresses(ctx context.Context, node string, vmid int64) ([]netip.Addr, error) {
+func guestAddresses(ctx context.Context, p proxmoxReader, node string, vmid int64) ([]netip.Addr, error) {
 	ctx, cancel := context.WithTimeout(ctx, watchReadTimeout)
 	defer cancel()
 	var out guestInterfaces
-	if err := w.Proxmox.Get(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/agent/network-get-interfaces", node, vmid), &out); err != nil {
+	if err := p.Get(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/agent/network-get-interfaces", node, vmid), &out); err != nil {
 		return nil, fmt.Errorf("asking VM %d's guest agent for its addresses: %w", vmid, err)
 	}
 	var have []netip.Addr

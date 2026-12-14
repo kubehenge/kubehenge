@@ -1596,6 +1596,8 @@ func (*demoAccounts) VMMACs(context.Context, *pve.Ticket, string, int) ([]string
 	return nil, nil
 }
 
+func (*demoAccounts) ManagementRuns(context.Context, *pve.Ticket) (bool, error) { return false, nil }
+
 func (a *demoAccounts) PoolMembers(_ context.Context, _ *pve.Ticket, pool string) ([]pve.Member, error) {
 	return a.fleet.members[pool], nil
 }

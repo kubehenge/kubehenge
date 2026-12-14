@@ -76,6 +76,9 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	if errs := validateClusterSilence(old, c, v.Hooks.now()); len(errs) > 0 {
 		return nil, invalid(c, errs)
 	}
+	if errs := validateRestoreOverRestore(old, c); len(errs) > 0 {
+		return nil, invalid(c, errs)
+	}
 	if !c.DeletionTimestamp.IsZero() {
 		return nil, validateDeleting(ctx, old, c, classOf)
 	}
@@ -117,6 +120,17 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	return append(warnings, more...), err
 }
 
+// validateRestoreOverRestore refuses a different etcd restore request while one is unfinished, as the
+// interface does: the controller would start the new one with a fresh status and lose what the
+// first one paused. Taking the request away, as the controller does at the end, is no new request.
+func validateRestoreOverRestore(old, c *clusterv1.Cluster) field.ErrorList {
+	next := c.Annotations[EtcdRestoreAnnotation]
+	if old == nil || next == "" || next == old.Annotations[EtcdRestoreAnnotation] || !RestoreInProgress(old) {
+		return nil
+	}
+	return field.ErrorList{field.Forbidden(field.NewPath("metadata", "annotations").Key(EtcdRestoreAnnotation), "an etcd restore is already running")}
+}
+
 // specWithPaused is spec with its paused field set to paused.
 func specWithPaused(spec *clusterv1.ClusterSpec, paused *bool) clusterv1.ClusterSpec {
 	out := *spec.DeepCopy()
@@ -127,19 +141,18 @@ func specWithPaused(spec *clusterv1.ClusterSpec, paused *bool) clusterv1.Cluster
 // check holds a cluster to every rule it can be checked against at admission.
 // It returns, as warnings, what it judges without refusing.
 func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass, r Rancher) (admission.Warnings, error) {
-	var errs field.ErrorList
+	errs := slices.Concat(validateTopology(old, c), v.validatePinned(ctx, old, c))
 	topology := field.NewPath("spec", "topology")
-	errs = append(errs, validateTopology(old, c)...)
-	errs = append(errs, v.validatePinned(ctx, old, c)...)
 	// One budget and one set of reads for every check of Proxmox VE, inside the webhook's timeout.
 	pveCtx, cancel := v.Hooks.admissionContext(ctx)
 	defer cancel()
 	reads := v.Hooks.reads()
 	errs = append(errs, v.validateNodeNIC(pveCtx, old, c)...)
-	errs = append(errs, v.validateFirewall(pveCtx, old, c)...)
+	firewallErrs, firewallWarnings := v.validateFirewall(pveCtx, old, c)
+	errs = append(errs, firewallErrs...)
 	errs = append(errs, v.validateNodeOSTemplatesAndFits(pveCtx, reads, old, c, class)...)
 	errs = append(errs, v.validateNUMA(pveCtx, reads, old, c, class)...)
-	warnings := v.Hooks.memoryShort(pveCtx, reads, old, c, class)
+	warnings := slices.Concat(firewallWarnings, v.Hooks.memoryShort(pveCtx, reads, old, c, class))
 	errs = append(errs, v.validateSettings(pveCtx, reads, old, c, class)...)
 	if err := checkControlPlaneSize(old, c, class); err != nil {
 		errs = append(errs, field.Forbidden(topology, err.Error()))

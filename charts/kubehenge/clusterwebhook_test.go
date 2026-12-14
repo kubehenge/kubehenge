@@ -214,3 +214,19 @@ func TestReleasePinsWebhookIsCalledForItsConfigMapAlone(t *testing.T) {
 		}
 	}
 }
+
+// The address webhook is called for the IPAddress that fulfils a claim, never for a hold, which has
+// no claim: the controller creates holds while the webhook refuses.
+func TestAddressWebhookIsCalledForAClaimsAddressOnly(t *testing.T) {
+	t.Parallel()
+	w := webhookNamed(t, "addresses.kubehenge.dev")
+	address := func(spec map[string]any) map[string]any {
+		return map[string]any{"metadata": map[string]any{"name": "a", "namespace": "clusters"}, "spec": spec}
+	}
+	if !called(t, w, "CREATE", address(map[string]any{"address": "10.0.0.31", "claimRef": map[string]any{"name": "c"}}), nil) {
+		t.Error("not called for an address that fulfils a claim")
+	}
+	if called(t, w, "CREATE", address(map[string]any{"address": "10.0.0.31"}), nil) {
+		t.Error("called for a hold")
+	}
+}

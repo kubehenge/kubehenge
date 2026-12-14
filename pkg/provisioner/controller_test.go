@@ -33,11 +33,12 @@ type fakeCloud struct {
 	// removed the empty ones.
 	holderNodes []string
 	emptied     int
+	holderErr   error
 }
 
 func (f *fakeCloud) EnsureVolumeHolders(_ context.Context, _ Names, nodes []string) error {
 	f.holderNodes = nodes
-	return nil
+	return f.holderErr
 }
 
 func (f *fakeCloud) RemoveEmptyVolumeHolders(context.Context, Names) error {
@@ -65,7 +66,7 @@ func (f *fakeCloud) Ensure(_ context.Context, n Names, access Access, held Crede
 	return c, nil
 }
 
-func (f *fakeCloud) Remove(_ context.Context, n Names, held Credentials, _ string) error {
+func (f *fakeCloud) Remove(_ context.Context, n Names, held Credentials, _ []string) error {
 	f.removed = append(f.removed, n)
 	f.removedHeld = append(f.removedHeld, held)
 	return nil

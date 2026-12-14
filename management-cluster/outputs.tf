@@ -29,6 +29,12 @@ output "proxmox_objects" {
       proxmox_virtual_environment_role.provisioner_users.role_id,
       proxmox_virtual_environment_role.provisioner_realm.role_id,
       proxmox_virtual_environment_role.templates_audit.role_id,
+      proxmox_virtual_environment_role.cluster_api_vms.role_id,
+      proxmox_virtual_environment_role.cluster_api_templates.role_id,
+      proxmox_virtual_environment_role.cluster_api_bootstrap.role_id,
+      proxmox_virtual_environment_role.cluster_api_network.role_id,
+      proxmox_virtual_environment_role.management_csi.role_id,
+      proxmox_virtual_environment_role.management_csi_protection.role_id,
       ], proxmox_virtual_environment_role.ha[*].role_id,
       proxmox_virtual_environment_role.cluster_datastore[*].role_id,
       proxmox_virtual_environment_role.template_builder_vms[*].role_id,
@@ -37,13 +43,20 @@ output "proxmox_objects" {
       proxmox_virtual_environment_role.etcd_restore[*].role_id,
     )
     users = concat(
-      [proxmox_virtual_environment_user.cluster_api.user_id, proxmox_virtual_environment_user.provisioner.user_id],
+      [
+        proxmox_virtual_environment_user.cluster_api.user_id,
+        proxmox_virtual_environment_user.provisioner.user_id,
+        proxmox_virtual_environment_user.management_csi.user_id,
+        proxmox_virtual_environment_user.management_zones.user_id,
+      ],
       proxmox_virtual_environment_user.ha[*].user_id,
       proxmox_virtual_environment_user.template_builder[*].user_id,
       proxmox_virtual_environment_user.etcd_restore[*].user_id,
     )
-    groups = concat([proxmox_virtual_environment_group.clusters.group_id], proxmox_virtual_environment_group.clusters_audit[*].group_id)
+    groups = concat([proxmox_virtual_environment_group.clusters.group_id, proxmox_virtual_environment_group.tokens.group_id], proxmox_virtual_environment_group.clusters_audit[*].group_id)
     vm_ids = proxmox_virtual_environment_vm.node[*].vm_id
+    # The protected backup volume's VM, which a destroy refuses until its protection is lifted.
+    backups_vm_id = proxmox_virtual_environment_vm.backups.vm_id
     # The Talos image downloaded to each node, by node.
     images = { for node, d in proxmox_download_file.talos : node => d.id }
   }

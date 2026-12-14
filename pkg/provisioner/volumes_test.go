@@ -752,7 +752,7 @@ func TestRemoveDeletesVolumesOnEveryNode(t *testing.T) {
 	}
 
 	// The owner's unused disk names local, the cluster's storage variable ceph.
-	if err := p.Remove(context.Background(), n, Credentials{}, "ceph"); err != nil {
+	if err := p.Remove(context.Background(), n, Credentials{}, []string{"ceph"}); err != nil {
 		t.Fatal(err)
 	}
 	if !f.destroyed {
@@ -780,7 +780,7 @@ func TestRemoveWaitsForAnOfflineNode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = p.Remove(context.Background(), n, Credentials{}, "local")
+	err = p.Remove(context.Background(), n, Credentials{}, []string{"local"})
 	if err == nil || !strings.Contains(err.Error(), "node b is offline") || !strings.Contains(err.Error(), "storage local") {
 		t.Fatalf("got %v; want a refusal naming node b and its storage local while it is offline", err)
 	}
@@ -796,14 +796,14 @@ func TestRemoveWaitsForAnOwnerNotListedYet(t *testing.T) {
 	p := serveCloud(t, f)
 	held := Credentials{VolumeOwner: 4242, VolumeOwnerNode: "a"}
 
-	if err := p.Remove(context.Background(), webNames, held, "local"); err == nil {
+	if err := p.Remove(context.Background(), webNames, held, []string{"local"}); err == nil {
 		t.Fatal("removed the cluster before its owner VM's pool was confirmed")
 	}
 	if f.destroyed {
 		t.Fatal("destroyed an owner VM whose pool was not confirmed")
 	}
 	f.unlisted = false
-	if err := p.Remove(context.Background(), webNames, held, "local"); err != nil {
+	if err := p.Remove(context.Background(), webNames, held, []string{"local"}); err != nil {
 		t.Fatal(err)
 	}
 	if !f.destroyed {
@@ -903,6 +903,29 @@ func TestSteadyReconcileReadsOnlyTheClustersOwn(t *testing.T) {
 	}
 	if !slices.Equal(f.requests, want) {
 		t.Fatalf("asked\n%s\nwant\n%s", strings.Join(f.requests, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// A host that joins a cluster later is named after the cluster. The clusters made before keep the
+// region they were given, unless --region says otherwise.
+func TestRecordedRegionSurvivesTheHostJoiningACluster(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, setting, want string }{
+		{"kept", "", "pve1"},
+		{"override", "zone", "zone"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFakePVE("a", nil)
+			f.token, f.clusterName = true, "lab"
+			f.acl = []map[string]any{{"path": "/pool/" + webNames.Pool, "type": "user", "ugid": webNames.User, "roleid": "kubehenge-cluster", "propagate": 1}}
+			p := &Proxmox{Client: serve(t, f), Settings: Settings{Role: "kubehenge-cluster", Region: tc.setting}}
+			held := Credentials{TokenID: webNames.TokenID(), TokenSecret: "s3cret", VolumeOwner: 4242, VolumeOwnerNode: "a", Region: "pve1"}
+			c, err := p.Ensure(context.Background(), webNames, Access{}, held, func(Credentials) error { return nil })
+			if err != nil || c.Region != tc.want {
+				t.Fatalf("Ensure = %+v, %v; want region %s", c, err, tc.want)
+			}
+		})
 	}
 }
 
@@ -1134,7 +1157,7 @@ func TestOwnerOfTheSameNameInAnotherPoolIsNeverTaken(t *testing.T) {
 	if found, err := p.isVolumeOwner(context.Background(), webNames, 4242, "a", members); err != nil || found.ours {
 		t.Fatalf("through the pool: ours = %v, %v", found.ours, err)
 	}
-	if err := p.Remove(context.Background(), webNames, held, ""); err != nil {
+	if err := p.Remove(context.Background(), webNames, held, []string{""}); err != nil {
 		t.Fatal(err)
 	}
 	if f.destroyed || len(f.volumes["a/local"]) != 1 || f.writes != 0 {
@@ -1153,7 +1176,7 @@ func TestRemoveLeavesAVMThatTookTheRecordedID(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := p.Remove(context.Background(), n, Credentials{VolumeOwner: 4242, VolumeOwnerNode: "a"}, ""); err != nil {
+	if err := p.Remove(context.Background(), n, Credentials{VolumeOwner: 4242, VolumeOwnerNode: "a"}, []string{""}); err != nil {
 		t.Fatal(err)
 	}
 	if f.destroyed {

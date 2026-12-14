@@ -25,20 +25,24 @@ const (
 
 // AdmissionWebhooks are the controller's admission webhooks by path: ClusterDefaulter, then
 // ClusterAdmission, as the API server calls them for every Cluster, MachineAdmission for the silence a
-// Machine carries, WorkerPlacement for every new worker's ProxmoxMachine, and PinsAdmission for the
-// release pins' ConfigMap.
-func AdmissionWebhooks(scheme *runtime.Scheme, hooks *Hooks) map[string]http.Handler {
+// Machine carries, WorkerPlacement for every new worker's ProxmoxMachine, PinsAdmission for the
+// release pins' ConfigMap, and holds, where set, for every new IPAddress.
+func AdmissionWebhooks(scheme *runtime.Scheme, hooks *Hooks, holds *AddressHolds) map[string]http.Handler {
 	reader := hooks.Classes
 	if reader == nil {
 		reader = hooks.Reader
 	}
-	return map[string]http.Handler{
+	handlers := map[string]http.Handler{
 		DefaultClusterPath:  admission.WithDefaulter(scheme, &ClusterDefaulter{Hooks: hooks}),
 		ValidateClusterPath: admission.WithValidator(scheme, &ClusterAdmission{Hooks: hooks}),
 		ValidateMachinePath: admission.WithValidator(scheme, &MachineAdmission{Hooks: hooks}),
 		PlaceWorkerPath:     &admission.Webhook{Handler: &WorkerPlacement{Reader: reader}},
 		ValidatePinsPath:    admission.WithValidator(scheme, &PinsAdmission{Hooks: hooks}),
 	}
+	if holds != nil {
+		handlers[HoldAddressPath] = &admission.Webhook{Handler: holds}
+	}
+	return handlers
 }
 
 // ClusterAdmission is what the API server asks about Kubehenge's clusters as they are created and

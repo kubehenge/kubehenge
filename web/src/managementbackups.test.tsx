@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { AppliancePage } from "./AppliancePage";
 import { fakeServer, type Route } from "./fake-server";
 import { ManagementBackups } from "./ManagementBackups";
 import { ExportBox, FleetBackupWarning } from "./ManagementRecovery";
@@ -190,6 +191,19 @@ describe("management cluster backups", () => {
   it("says how many specs a key replacement could not re-seal", async () => {
     await replaceKey(["a", "b"]);
     expect(screen.getByText("2 stored specs cannot be opened, so they were not re-sealed.")).toBeInTheDocument();
+  });
+
+  it("warns for an install with only the backup volume, and offers its export", async () => {
+    fakeServer({
+      "GET /api/appliance/etcd-backups": {
+        body: { targets: [], keysStored: false, exportDue: true, volume: { claim: "backups" } },
+      },
+    });
+    const { unmount } = render(<FleetBackupWarning />);
+    await expect(screen.findByText(/Export due/u)).resolves.toBeInTheDocument();
+    unmount();
+    render(<AppliancePage status={{ appliance: true, ready: true, allowed: true }} />);
+    await expect(screen.findByRole("heading", { name: "Appliance export" })).resolves.toBeInTheDocument();
   });
 
   it("keeps the fleet header quiet while the export is due but no key exists", async () => {

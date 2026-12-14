@@ -149,6 +149,12 @@ type Appliance struct {
 // ErrPassphrase is a state the passphrase does not open.
 var ErrPassphrase = errors.New("the passphrase does not open the management cluster's state")
 
+// errAlreadyDestroyed is a removal's finding that its destroy ended before it was cut off.
+var errAlreadyDestroyed = errors.New("the management cluster is destroyed already")
+
+// ErrRemovalUnfinished is an apply refused while a removal that began has not ended.
+var ErrRemovalUnfinished = errors.New("a removal of the management cluster did not finish. Remove it again to finish it, since an apply now would make a second backup volume")
+
 // KubeconfigPath is the interface's kubeconfig for the management cluster.
 func (a *Appliance) KubeconfigPath() string { return filepath.Join(a.Dir, "interface.kubeconfig") }
 
@@ -209,6 +215,9 @@ func (a *Appliance) Apply(settings *Settings, passphrase string, ticket *pve.Tic
 // it. It starts nothing and returns ErrSettingsChanged when the saved ones are other by then, the
 // check being made under the lock that starts the run. An empty stamp is checked against nothing.
 func (a *Appliance) ApplyFrom(stamp string, settings *Settings, passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
+	if a.removalUnfinished() {
+		return ErrRemovalUnfinished
+	}
 	// The run outlives the call, so it works on a copy the caller cannot change under it.
 	s := *settings
 	was := a.SavedSettings()
@@ -293,6 +302,21 @@ func (a *Appliance) HAReleased() error {
 	return nil
 }
 
+// UpgradesPending tells whether a run succeeded and what the interface does after it, which
+// UpgradesSettled records, has not finished.
+func (a *Appliance) UpgradesPending() bool {
+	_, err := os.Stat(a.upgradesPendingPath())
+	return err == nil
+}
+
+// UpgradesSettled records that the interface has finished what follows a successful run.
+func (a *Appliance) UpgradesSettled() error {
+	if err := os.Remove(a.upgradesPendingPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("recording that the run's follow-up is done: %w", err)
+	}
+	return nil
+}
+
 // BuildTemplate starts building a VM template on the user's ticket, as a job of its own kind that
 // holds the same lock as runs of the module: an upgrade's restart would cut it off, and removing
 // the management cluster deletes the templates. It returns at once. request is what the build was
@@ -370,6 +394,9 @@ func (a *Appliance) Remove(passphrase string, backups BackupsOnRemove, ticket *p
 	}
 	return a.start(ticket, "remove", func(ctx context.Context, j *Job) error {
 		env, err := a.removalEnv(ctx, j, passphrase, ticket)
+		if errors.Is(err, errAlreadyDestroyed) {
+			return clearDestroyed(j, forget, gone)
+		}
 		if err != nil {
 			return err
 		}
@@ -382,7 +409,7 @@ func (a *Appliance) Remove(passphrase string, backups BackupsOnRemove, ticket *p
 		if err := a.stopBackupStore(ctx, j, env, ticket); err != nil {
 			return err
 		}
-		if err := release(ctx, j, env); err != nil {
+		if err := a.releaseBackupVolume(ctx, j, env, release); err != nil {
 			return err
 		}
 		j.Add("Destroying the management cluster")
@@ -497,14 +524,49 @@ func (a *Appliance) Cancel(user string) error {
 	return nil
 }
 
+// removingPath marks a removal that may have taken the backup volume out of the state and has not
+// ended.
+func (a *Appliance) removingPath() string { return filepath.Join(a.workdir(), "removing") }
+
+func (a *Appliance) removalUnfinished() bool {
+	_, err := os.Stat(a.removingPath())
+	return err == nil
+}
+
+// clearDestroyed ends a removal whose destroy ended before it was cut off.
+func clearDestroyed(j *Job, forget func() error, gone func()) error {
+	j.Add("The management cluster is destroyed already. Clearing what is left of it")
+	if err := forget(); err != nil {
+		return err
+	}
+	gone()
+	return nil
+}
+
+// releaseBackupVolume runs a removal's release of the backup volume. From there a cut-off removal
+// may have taken it out of the state, so an apply waits until the removal is run again.
+func (a *Appliance) releaseBackupVolume(ctx context.Context, j *Job, env []string, release func(context.Context, *Job, []string) error) error {
+	if err := WriteFileAtomic(a.removingPath(), nil); err != nil {
+		return fmt.Errorf("marking the removal as under way: %w", err)
+	}
+	return release(ctx, j, env)
+}
+
 // removalEnv is OpenTofu's environment for a removal, once nothing stands in the removal's way.
 func (a *Appliance) removalEnv(ctx context.Context, j *Job, passphrase string, ticket *pve.Ticket) ([]string, error) {
 	env, err := a.env(passphrase, ticketAuth(ticket))
 	if err != nil {
 		return nil, err
 	}
-	// A wrong passphrase must stop the removal before anything is deleted.
+	// A wrong passphrase must stop the removal before anything is deleted. A state that opens and
+	// holds nothing is one whose destroy finished before a cut.
 	if _, err := a.output(ctx, env, "api_endpoint"); err != nil {
+		if held, lerr := a.read(ctx, env, "state", "list"); lerr == nil && len(bytes.TrimSpace(held)) == 0 {
+			return nil, errAlreadyDestroyed
+		}
+		if fault := a.stateFileFault(); fault != nil {
+			return nil, fault
+		}
 		return nil, ErrPassphrase
 	}
 	if err := a.checkLease(ctx, env); err != nil {
@@ -522,9 +584,11 @@ func (a *Appliance) removalEnv(ctx context.Context, j *Job, passphrase string, t
 // for a cluster that is gone and the next setup makes a key of its own. The appliance's copy of the
 // latest backups stays for the removed cluster alone (forgetRemovedWithCopy deletes it).
 func (a *Appliance) forgetRemoved() error {
+	// The state goes last: while it stands, a removal that was cut off can be run again.
 	for _, name := range []string{
-		a.KubeconfigPath(), a.TokenPath(), filepath.Join(a.workdir(), "terraform.tfstate"), filepath.Join(a.workdir(), "terraform.tfstate.backup"), a.appliedPath(), a.etcdStartsPath(), a.talosconfigCopyPath(),
+		a.KubeconfigPath(), a.TokenPath(), filepath.Join(a.workdir(), "terraform.tfstate.backup"), a.appliedPath(), a.etcdStartsPath(), a.talosconfigCopyPath(),
 		a.etcdBackupFile("volume.json"), a.etcdBackupFile("volume-status.json"), a.etcdBackupFile(volumeTalosconfig),
+		a.removingPath(), filepath.Join(a.workdir(), "terraform.tfstate"),
 	} {
 		if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("clearing the removed cluster's state: %w", err)
@@ -553,8 +617,11 @@ func (a *Appliance) stateOutput(ctx context.Context, key, name string) (string, 
 	if running {
 		return "", ErrBusy
 	}
-	if _, err := os.Stat(filepath.Join(a.workdir(), "terraform.tfstate")); err != nil {
-		return "", errors.New("there is no management cluster state yet")
+	if _, err := os.Stat(a.statePath()); err != nil {
+		return "", fmt.Errorf("there is no management cluster state yet: %s is missing", a.statePath())
+	}
+	if err := a.stateFileFault(); err != nil {
+		return "", err
 	}
 	out, err := a.output(ctx, a.stateEnv(key), name)
 	if err != nil {
@@ -563,10 +630,38 @@ func (a *Appliance) stateOutput(ctx context.Context, key, name string) (string, 
 	return out, nil
 }
 
+func (a *Appliance) statePath() string { return filepath.Join(a.workdir(), "terraform.tfstate") }
+
+// stateFileFault says that the state file is empty or does not parse, which no passphrase mends,
+// and names the copy OpenTofu keeps beside it when that one parses. A state that parses and does
+// not open is a wrong passphrase, which the caller says. It is nil for a file it cannot read, as
+// OpenTofu then says why.
+func (a *Appliance) stateFileFault() error {
+	file := a.statePath()
+	raw, err := os.ReadFile(file) //nolint:gosec // the appliance's own state file
+	if err != nil || json.Valid(raw) {
+		return nil //nolint:nilerr // an unreadable file is OpenTofu's to report
+	}
+	what := "does not parse"
+	if len(bytes.TrimSpace(raw)) == 0 {
+		what = "is empty"
+	}
+	msg := fmt.Sprintf("the state file %s %s, as after a full disk or a damaged copy, so the passphrase is not the problem", file, what)
+	if backup, berr := os.ReadFile(file + ".backup"); berr == nil && json.Valid(backup) { //nolint:gosec // OpenTofu's copy beside the state file
+		msg += fmt.Sprintf(". The copy OpenTofu keeps parses. Put it back with: cp %s.backup %s", file, file)
+	}
+	return errors.New(msg)
+}
+
 func (a *Appliance) workdir() string { return filepath.Join(a.Dir, "management") }
 
 // haReleasePath marks a run that switched Proxmox VE HA off and has not got through yet.
 func (a *Appliance) haReleasePath() string { return filepath.Join(a.workdir(), "ha-release") }
+
+// upgradesPendingPath marks a run that succeeded before the interface switched automatic upgrades on.
+func (a *Appliance) upgradesPendingPath() string {
+	return filepath.Join(a.workdir(), "upgrades-pending")
+}
 
 // running is Idle with a.mu held.
 func (a *Appliance) running() error {

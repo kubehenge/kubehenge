@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,12 +17,14 @@ import (
 // fakeVolume stands in for the backup volume: a store with a size and free bytes, asleep until
 // woken.
 type fakeVolume struct {
-	store       *memStore
-	free, size  int64
-	asleep      bool
-	opened      int
-	released    int
-	roomErr     error
+	store      *memStore
+	free, size int64
+	asleep     bool
+	opened     int
+	released   int
+	roomErr    error
+	// follow makes free the room left once what the store holds is counted off.
+	follow      bool
 	openedAwake int
 	// holders are those that opened the volume, in order.
 	holders []string
@@ -33,8 +36,15 @@ type volumeMem struct {
 	v *fakeVolume
 }
 
-func (m volumeMem) Room(context.Context) (int64, int64, error) {
-	return m.v.free, m.v.size, m.v.roomErr
+func (m volumeMem) Room(ctx context.Context) (int64, int64, error) {
+	free := m.v.free
+	if m.v.follow {
+		objects, _ := m.List(ctx, "")
+		for _, o := range objects {
+			free -= o.Size
+		}
+	}
+	return free, m.v.size, m.v.roomErr
 }
 
 func (v *fakeVolume) Open(_ context.Context, holder string) (VolumeStore, error) { //nolint:ireturn // BackupVolume's own signature
@@ -169,13 +179,93 @@ func TestEtcdSnapshotsRefuseANearlyFullVolume(t *testing.T) {
 	}
 }
 
+// A full volume holding more snapshots than a lowered keep prunes to keep and takes the snapshot. One
+// already at keep stays refused and loses nothing.
+func TestEtcdSnapshotsOnAFullVolumePruneToKeepFirst(t *testing.T) {
+	t.Parallel()
+	const mib = 1 << 20
+	for name, tc := range map[string]struct {
+		held     int
+		free     int64
+		wantTook bool
+	}{
+		"above keep": {held: 3, free: 40 * mib, wantTook: true},
+		"at keep":    {held: 1, free: 25 * mib, wantTook: false},
+	} {
+		f := newEtcdFixture(t, withRequest(etcdCluster(`{"enabled":true,"keep":1}`)))
+		vol := newFakeVolume()
+		vol.follow, vol.size, vol.free = true, 100*mib, tc.free
+		for i := range tc.held {
+			key := volumeFolder + "/2020010" + strconv.Itoa(i+1) + "T000000Z-v1.36.5" + EtcdSnapshotSuffix
+			if _, err := vol.store.Put(t.Context(), key, strings.NewReader(strings.Repeat("x", 10*mib)), map[string]string{SnapshotMetaSHA256: "abc"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f.targets.Volume = vol
+		etcd := &fakeEtcd{data: etcdData(4096)}
+		reconcileEtcd(t, f.snapshotter(etcd, etcdNow))
+		cond := meta.FindStatusCondition(f.cluster().Status.Conditions, EtcdSnapshotCondition)
+		got := snapshotsIn(vol.store, volumeFolder)
+		if tc.wantTook {
+			if cond == nil || cond.Reason != "Taken" || len(got) != 1 || etcd.calls.Load() != 1 {
+				t.Errorf("%s: condition %+v, the volume holds %q", name, cond, got)
+			}
+			continue
+		}
+		if cond == nil || cond.Reason != EtcdSnapshotVolumeFull || len(got) != tc.held || etcd.calls.Load() != 0 {
+			t.Errorf("%s: condition %+v, the volume holds %q", name, cond, got)
+		}
+	}
+}
+
+// A full volume holding keep+1 snapshots after keep was lowered loses the oldest to make room for
+// the new one, and ends with keep. One still too full after that is refused and loses only what
+// keep minus one allows.
+func TestEtcdSnapshotsOnAFullVolumeMakeRoomForTheNewOne(t *testing.T) {
+	t.Parallel()
+	const mib = 1 << 20
+	for name, tc := range map[string]struct {
+		free     int64
+		wantTook bool
+		want     int
+	}{
+		"room once keep minus one are held": {free: 45 * mib, wantTook: true, want: 3},
+		"too full even after pruning":       {free: 25 * mib, wantTook: false, want: 2},
+	} {
+		f := newEtcdFixture(t, withRequest(etcdCluster(`{"enabled":true,"keep":3}`)))
+		vol := newFakeVolume()
+		vol.follow, vol.size, vol.free = true, 100*mib, tc.free
+		for i := range 4 {
+			key := volumeFolder + "/2020010" + strconv.Itoa(i+1) + "T000000Z-v1.36.5" + EtcdSnapshotSuffix
+			if _, err := vol.store.Put(t.Context(), key, strings.NewReader(strings.Repeat("x", 10*mib)), map[string]string{SnapshotMetaSHA256: "abc"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f.targets.Volume = vol
+		etcd := &fakeEtcd{data: etcdData(4096)}
+		reconcileEtcd(t, f.snapshotter(etcd, etcdNow))
+		cond := meta.FindStatusCondition(f.cluster().Status.Conditions, EtcdSnapshotCondition)
+		got := snapshotsIn(vol.store, volumeFolder)
+		newest := volumeFolder + "/20200104T000000Z-v1.36.5" + EtcdSnapshotSuffix
+		if tc.wantTook {
+			if cond == nil || cond.Reason != "Taken" || len(got) != tc.want || etcd.calls.Load() != 1 || !slices.Contains(vol.store.keys(), newest) {
+				t.Errorf("%s: condition %+v, the volume holds %q", name, cond, got)
+			}
+			continue
+		}
+		if cond == nil || cond.Reason != EtcdSnapshotVolumeFull || etcd.calls.Load() != 0 || len(got) != tc.want || !slices.Contains(vol.store.keys(), newest) {
+			t.Errorf("%s: condition %+v, the volume holds %q", name, cond, got)
+		}
+	}
+}
+
 // The next snapshot is taken as large as the largest kept.
 func TestVolumeRoomCountsTheLargestSnapshot(t *testing.T) {
 	t.Parallel()
 	vol := newFakeVolume()
 	vol.free, vol.size = 3<<30, 20<<30
 	store := volumeMem{memStore: vol.store, v: vol}
-	if _, err := store.Put(t.Context(), volumeFolder+"/a"+EtcdSnapshotSuffix, strings.NewReader(strings.Repeat("x", 1<<20)), nil); err != nil {
+	if _, err := store.Put(t.Context(), volumeFolder+"/a"+EtcdSnapshotSuffix, strings.NewReader(strings.Repeat("x", 1<<20)), map[string]string{SnapshotMetaSHA256: "abc"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := volumeRoom(t.Context(), store, volumeFolder); err != nil {

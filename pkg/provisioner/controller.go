@@ -55,7 +55,7 @@ type Cloud interface {
 	// RemoveEmptyVolumeHolders removes the cluster's holder VMs that hold no copy.
 	RemoveEmptyVolumeHolders(ctx context.Context, n Names) error
 	// Remove deletes the cluster's objects. storage is the cluster's storage variable, empty when unset.
-	Remove(ctx context.Context, n Names, held Credentials, storage string) error
+	Remove(ctx context.Context, n Names, held Credentials, storages []string) error
 }
 
 // Reconciler provisions the Proxmox VE side of Clusters built from Kubehenge's ClusterClasses.
@@ -229,7 +229,15 @@ func (r *Reconciler) reconcileAddons(ctx context.Context, cluster *clusterv1.Clu
 	if addons.copyProxy, err = r.copyProxyFor(ctx, cluster, creds, &addons); err != nil {
 		return ctrl.Result{}, err
 	}
-	addonWaiting, err := r.applyAddons(ctx, cluster, creds, &addons)
+	// A holder VM that cannot be made stops none of the add-ons. It is returned once they have run.
+	holderErr := r.ensureHolders(ctx, cluster, &addons)
+	result, err := r.applyAndMark(ctx, cluster, creds, &addons, rancherRefused, siteCAAgain)
+	return result, errors.Join(err, holderErr)
+}
+
+// applyAndMark is what reconcileAddons does once the add-ons and their copy proxy are settled.
+func (r *Reconciler) applyAndMark(ctx context.Context, cluster *clusterv1.Cluster, creds Credentials, addons *Addons, rancherRefused string, siteCAAgain time.Duration) (ctrl.Result, error) {
+	addonWaiting, err := r.applyAddons(ctx, cluster, creds, addons)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -238,12 +246,12 @@ func (r *Reconciler) reconcileAddons(ctx context.Context, cluster *clusterv1.Clu
 		return ctrl.Result{}, err
 	}
 	addons.waits = append(addons.waits, certificateWaits...)
-	volumeWaits := r.addonVolumeWaits(ctx, cluster, &addons)
-	conflicts, err := r.recordAddonsWaiting(ctx, cluster, &addons, volumeWaits)
+	volumeWaits := r.addonVolumeWaits(ctx, cluster, addons)
+	conflicts, err := r.recordAddonsWaiting(ctx, cluster, addons, volumeWaits)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if err = errors.Join(r.recordAddonChanges(ctx, cluster, &addons), r.recordAddonConflicts(ctx, cluster, conflicts)); err != nil {
+	if err = errors.Join(r.recordAddonChanges(ctx, cluster, addons), r.recordAddonConflicts(ctx, cluster, conflicts)); err != nil {
 		return ctrl.Result{}, err
 	}
 	bgpHeld, err := r.reconcileKubeVip(ctx, cluster, addons.LoadBalancer)
@@ -257,7 +265,7 @@ func (r *Reconciler) reconcileAddons(ctx context.Context, cluster *clusterv1.Clu
 	if err = r.keep(ctx, cluster, creds, true); err != nil {
 		return ctrl.Result{}, err
 	}
-	othersWaiting, err := r.afterTheRest(ctx, cluster, &addons, rancherRefused)
+	othersWaiting, err := r.afterTheRest(ctx, cluster, addons, rancherRefused)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -265,7 +273,7 @@ func (r *Reconciler) reconcileAddons(ctx context.Context, cluster *clusterv1.Clu
 	if addonWaiting || othersWaiting || len(volumeWaits) > 0 {
 		return ctrl.Result{RequeueAfter: waitInterval}, nil
 	}
-	return ctrl.Result{RequeueAfter: r.lookAgainIn(&addons, siteCAAgain)}, nil
+	return ctrl.Result{RequeueAfter: r.lookAgainIn(addons, siteCAAgain)}, nil
 }
 
 // lookAgainIn is the sooner of the resync, the next add-on window and the site CA's wait.
@@ -510,11 +518,11 @@ func (r *Reconciler) removeProxmox(ctx context.Context, cluster *clusterv1.Clust
 	if err != nil {
 		return false, err
 	}
-	storage, _, err := optionalVariable[string](cluster, "storage")
+	storages, err := clusterStorages(cluster)
 	if err != nil {
 		return false, err
 	}
-	if err := r.Cloud.Remove(ctx, names, held, storage); err != nil {
+	if err := r.Cloud.Remove(ctx, names, held, storages); err != nil {
 		return false, fmt.Errorf("removing the cluster's Proxmox VE objects: %w", err)
 	}
 	log.Info("removed the cluster's Proxmox VE objects", "pool", names.Pool)
