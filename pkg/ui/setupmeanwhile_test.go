@@ -26,6 +26,7 @@ func TestSetupRefusesASaveMadeFromSettingsChangedMeanwhile(t *testing.T) {
 	if status.SettingsStamp == "" {
 		t.Fatal("the status carries no stamp of the saved settings")
 	}
+	// Documentation addresses, which no server answers, so the setup's DNS check only warns.
 	save := func(dns string) *httptest.ResponseRecorder {
 		s := status.Settings
 		s.DNSServers = []string{dns}
@@ -37,26 +38,26 @@ func TestSetupRefusesASaveMadeFromSettingsChangedMeanwhile(t *testing.T) {
 	}
 
 	b.settingsStamp = status.SettingsStamp
-	expect(t, save("10.0.0.2"), http.StatusAccepted)
+	expect(t, save("192.0.2.2"), http.StatusAccepted)
 	jobEnded(t, a)
 	if a.SettingsStamp() == status.SettingsStamp {
 		t.Fatal("the stamp did not change with the saved settings")
 	}
 
-	rec := save("10.0.0.3")
+	rec := save("192.0.2.3")
 	expect(t, rec, http.StatusPreconditionFailed)
 	if !strings.Contains(rec.Body.String(), "the management settings changed meanwhile. Reload and try again") {
 		t.Errorf("the refusal = %s", rec.Body.String())
 	}
-	if got := a.SavedSettings().DNSServers; len(got) != 1 || got[0] != "10.0.0.2" {
+	if got := a.SavedSettings().DNSServers; len(got) != 1 || got[0] != "192.0.2.2" {
 		t.Errorf("the refused save changed the saved DNS servers to %v", got)
 	}
 
 	b.settingsStamp = a.SettingsStamp()
-	expect(t, save("10.0.0.3"), http.StatusAccepted)
+	expect(t, save("192.0.2.3"), http.StatusAccepted)
 	jobEnded(t, a)
 
 	b.settingsStamp = ""
-	expect(t, save("10.0.0.4"), http.StatusAccepted)
+	expect(t, save("192.0.2.4"), http.StatusAccepted)
 	jobEnded(t, a)
 }
