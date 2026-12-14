@@ -215,6 +215,42 @@ var transports = struct {
 // long and is never sent again.
 var readHeaderWait = 60 * time.Second
 
+// dialWait is the wait for one address to accept a connection. A var so that a test can shorten it.
+var dialWait = connectWait
+
+// lookupHost is a var so that a test can replace the resolver.
+var lookupHost = net.DefaultResolver.LookupHost
+
+// dialResolved resolves a host name under the request's own context, then gives each address its
+// own connect wait. The wait must not cover the lookup: a slow resolver is not a node that is down.
+func dialResolved(ctx context.Context, network, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, fmt.Errorf("split %q: %w", address, err)
+	}
+	addrs := []string{host}
+	if net.ParseIP(host) == nil {
+		if addrs, err = lookupHost(ctx, host); err != nil {
+			return nil, &net.OpError{Op: "dial", Net: network, Err: err}
+		}
+	}
+	dialer := &net.Dialer{Timeout: dialWait, KeepAlive: keepAlive}
+	var first error
+	for _, a := range addrs {
+		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(a, port))
+		if err == nil {
+			return conn, nil
+		}
+		if first == nil {
+			first = err
+		}
+	}
+	if first == nil {
+		first = &net.OpError{Op: "dial", Net: network, Err: errors.New("no address")}
+	}
+	return nil, first
+}
+
 type transportKey struct {
 	pem      string
 	insecure bool
@@ -244,7 +280,7 @@ func sharedTransport(pem []byte, insecure bool) (connections, error) {
 		return connections{}, errors.New("http.DefaultTransport has been replaced by one that cannot be cloned")
 	}
 	reads := defaults.Clone()
-	reads.DialContext = (&net.Dialer{Timeout: connectWait, KeepAlive: keepAlive}).DialContext
+	reads.DialContext = dialResolved
 	reads.TLSHandshakeTimeout = connectWait
 	reads.TLSClientConfig = tlsConfig
 	reads.Proxy = http.ProxyFromEnvironment
