@@ -107,7 +107,7 @@ Set the MTU where the network carries frames other than 1500 bytes: 1450 on a VX
 Kubehenge sets it on the VM's Proxmox VE interface and on the node's own, on every distribution. Cilium, Calico and Flannel read the node's MTU and subtract their own overhead.
 
 - **Bounds.** 1280 to 65520.
-- **The bridge.** The interface cannot exceed the bridge's MTU on the nodes the cluster may use. A bridge that lists none has 1500.
+- **The bridge.** The interface cannot exceed the bridge's MTU on the nodes the cluster may use. A bridge that lists none has the smallest MTU of its ports, and 1500 where a port lists none. A VNet has its zone's MTU, 1450 for a VXLAN or EVPN zone that sets none.
 - **When it is checked.** On creation and on every network change. Where a bridge cannot be read, only the bounds apply.
 - **Unset.** On Proxmox VE 9 the VM's interface inherits the bridge's MTU. A VM running since Proxmox VE 8 has 1500 until it restarts.
 - **Differing sizes.** The Health page lists a cluster whose VMs have different MTUs on different nodes. Large packets can be lost between them.
@@ -288,7 +288,7 @@ A node is left out while it lacks the cluster's storage, template, bridge or VNe
 - **New clusters:** the create wizard warns, without blocking, when no node it may use has the free memory.
 - **No room anywhere:** the placement stays as it was. The cluster's `NodesLackMemory` condition names the memory needed and the best node's free memory.
 - **Thick storage full:** the interface refuses a new cluster whose disks do not fit a storage that reserves each disk's whole size. A cluster made with kubectl gets the `StorageLacksSpace` condition instead, naming the storage, its nodes, the space needed and the space free. An autoscaled pool counts at its fewest workers. Where only its most workers do not fit, the wizard warns on **Most workers** and on Confirm, and the cluster's events show `AutoscalerNoRoom`.
-- **Bridge or VNet:** a bridge on none of the nodes the cluster may use is refused on creation or change. A VNet counts as present where its zone is applied.
+- **Bridge or VNet:** a bridge on none of the nodes the cluster may use is refused on creation or change. A VNet counts as present where its zone is applied. A VNet in a simple zone is refused when the cluster may use more than one node, since a simple zone does not connect nodes.
 
 #### Proxmox VE HA
 
@@ -397,6 +397,7 @@ Every change to the cluster waits for etcd to sync its write-ahead log to the co
 - Put the control planes on local SSD or NVMe storage. It syncs in well under 5 ms.
 - Ceph and NFS are often slower, since each write crosses the network first.
 - Their latency swings with the load of every other VM. Ceph on SSD or NVMe can keep up, unlike spinning disks.
+- The setup check warns when the management VMs' datastore is LVM, LVM-thin or ZFS storage on hard disks alone. It reads the disk type Proxmox VE reports, so virtual and RAID disks it reports as unknown give no warning. It needs Sys.Audit on /, and stays quiet without it.
 - The same holds for the management cluster's storage. Its etcd waits 15 s for a request rather than 7 s, so a stall of a few seconds slows an install without failing it.
 
 ##### The etcd disk slow warning
@@ -1521,7 +1522,7 @@ Kubehenge keeps a worker on every node that holds the cluster's bound volumes. I
 - **Replacements:** in an upgrade, a node image refresh or a health-check repair, a new worker goes to a node whose volumes would be left without a worker. That is usually its predecessor's node.
 - **More workers:** when a pool grows, new workers go to the nodes with volumes and no worker first.
 - **A node that goes offline** before such a worker's VM is made loses the worker to another node.
-- **No workers:** a cluster that asks for no workers runs its pods on its control planes, which count instead.
+- **No workers:** a cluster that asks for no workers runs its pods on its control planes, which count instead, and a new control plane goes to a node with volumes first.
 - **Shared storage** has no such limit.
 
 When a volume's node has no worker, the cluster's `VolumesWithoutWorker` condition names the volumes and the fix. `kubectl describe cluster` shows it.
@@ -1719,7 +1720,7 @@ It copies the cluster's own volumes onto the cluster's own storage and does noth
 - It copies only volumes of the cluster's volume owner VM and holder VMs, as the plugin names them.
 - It copies them into names the plugin gives the cluster's volumes, and only when no volume of that name is there. It makes one copy at a time, each logged.
 - The cluster's token holds `VM.Clone` on its own pool for it. That lets it copy disks of the cluster's own VMs and clone no VM.
-- Its records are ConfigMaps in the namespace `kubehenge-volume-copies`, which only the plugin's controller may change.
+- Its records are ConfigMaps in the namespace `kubehenge-volume-copies`, which only the plugin's controller may change. A record stays until its volume is deleted, so a `kubectl delete` of it waits for that.
 
 #### Where it is offered
 
@@ -1942,7 +1943,7 @@ Without that, **Restore…** lists the steps for the chosen snapshot, with the c
 
 **Delete** asks for the cluster's name. It deletes the cluster's VMs and its persistent volumes, and removes it from Rancher first. It cannot be undone. Its backups and etcd snapshots stay in their target, and its backup keys beside it ([Back up and restore](#back-up-and-restore)). On the backup volume, a month later only its newest snapshot is left.
 
-Once the VMs are gone, Kubehenge's controller removes the cluster's pool, user, token and volume owner VM. If a node that may hold some of the cluster's volumes on its local storage is offline, the controller waits for it.
+Once the VMs are gone, Kubehenge's controller removes the cluster's pool, user, token and volume owner VM. If a node that may hold some of the cluster's volumes on its local storage is offline, the controller waits for it. So it does while a shared storage that holds some is active on no node, for up to 24 hours. After that, or for a storage Proxmox VE no longer has, it goes on and a `LeftBehind` event names the storage and the volume owner's VMID, so that you can remove the volumes by hand.
 
 Only a VM deleted by hand, outside Cluster API, leaves its cloud-init ISO (`user-data-<VMID>.iso` on the cloud-init storage) behind. Remove it under the storage's ISO Images in Proxmox VE.
 
@@ -2318,7 +2319,7 @@ kubectl -n clusters get secret prod-kubeconfig -o jsonpath='{.data.value}' | bas
 
 | Variable | Required | What it is |
 | --- | --- | --- |
-| `controlPlaneEndpoint` | yes | The control plane's virtual IP: an IPv4 address, unused, outside `network.addresses`. |
+| `controlPlaneEndpoint` | yes | The control plane's virtual IP: an IPv4 or IPv6 address, unused, outside `network.addresses`. |
 | `network` | yes | `bridge`, one of the bridges clusters may use. It has to exist on a node the cluster may use ([above](#nodes-left-out-of-the-placement)). `vlan` (optional, 1 to 4094). `mtu` (optional, 1280 to 65520). `queues` (optional, 1 to 64). `addresses`, a list of ranges, networks in CIDR notation or single addresses. `prefix` (1 to 32). `gateway`. `dnsServers`. `searchDomains` (optional, at most 6 DNS names), which the nodes and the pods append to a name without dots, so that `git` finds `git.corp.example`. `ntp` (optional, at most 8 host names or IP addresses, each once). Create a cluster from a file with `kubehenge cluster create -f`, which takes the same variable. |
 | `storage` | yes | The storage for the nodes' disks and the persistent volumes, one of the management cluster's `workload_datastores`. It has to be available on an online node the cluster may use. |
 | `allowedNodes` | no | Proxmox VE nodes the cluster's VMs may run on, at least one. Every node when unset. New VMs go to those of them that are online, where the storage is available and where the template can be cloned ([above](#machines)). A template on storage that is not shared can be cloned only on its own node. The interface takes only nodes the user can see, or those the cluster already has. A change applies to VMs created after it. |

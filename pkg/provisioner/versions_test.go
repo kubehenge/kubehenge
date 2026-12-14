@@ -64,7 +64,7 @@ func (f *versionedPVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(path, "/config"):
 		data = map[string]string{"net0": f.vmNets[strings.Split(path, "/")[2]]}
 	case strings.Contains(path, "/network"):
-		data = []map[string]any{{"iface": "vmbr0", "mtu": f.bridges[strings.Split(path, "/")[2]]}}
+		data = []map[string]any{{"iface": "vmbr0", "type": "bridge", "mtu": f.bridges[strings.Split(path, "/")[2]]}}
 	default:
 		http.Error(w, `{"message":"unexpected `+path+`"}`, http.StatusNotFound)
 		return

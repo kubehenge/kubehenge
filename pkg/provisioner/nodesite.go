@@ -161,8 +161,8 @@ func mirrorAddress(endpoint string) (*url.URL, error) {
 		return nil, errors.New("has a query, a fragment or characters other than letters, digits and . _ - : /")
 	case u.Path != "" && !strings.HasSuffix(u.Path, mirrorAPIPath):
 		return nil, fmt.Errorf("has a path that does not end in %s", mirrorAPIPath)
-	case !proxyHost.MatchString(u.Host) || strings.HasPrefix(u.Host, "["):
-		return nil, errors.New("has a host that is no name or IPv4 address with an optional port")
+	case !proxyHost.MatchString(u.Host):
+		return nil, errors.New("has a host that is no name, IPv4 address or IPv6 address in brackets, with an optional port")
 	}
 	return u, nil
 }

@@ -576,7 +576,7 @@ func (s *Server) managementNodesWait() string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), managementHealthTimeout)
 	defer cancel()
-	set, err := provisioner.ManagementEtcd(ctx, kube, s.managementHosts())
+	set, err := provisioner.ManagementEtcd(ctx, kube, nil)
 	if err != nil || len(set.Members) == 0 {
 		s.Log.Warn("reading the management cluster's nodes before its automatic upgrade", "error", err)
 		return "Waits until the management cluster answers."

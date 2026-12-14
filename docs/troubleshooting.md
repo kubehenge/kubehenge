@@ -212,6 +212,7 @@ The task log shows what each Kubehenge account did. In an appliance's management
 | Message | Cause | Fix |
 | --- | --- | --- |
 | "run this as root on a Proxmox VE node", "this is not a Proxmox VE node" or "Kubehenge needs Proxmox VE 9" | The script ran as the wrong user or on the wrong node. | Run it as root, in the shell of a Proxmox VE 9 node. |
+| "node … runs Proxmox VE 8…", "Upgrade that node to Proxmox VE 9 first", or "Node … runs Proxmox VE 8… Upgrade it to Proxmox VE 9 first." in the setup's checks | A node of the Proxmox VE cluster runs an older major version than 9. Its guest agent rights differ, so VMs on it would stall. | Upgrade that node to Proxmox VE 9 ([upgrading.md](upgrading.md#upgrading-proxmox-ve)), then run the installer or the setup again. An offline node is not checked. |
 | `"no enabled, active storage here takes container disks (content rootdir)"` | No storage allows containers. | Allow the `rootdir` content type on an enabled storage of the node ([install.md](install.md#storage)), or name one with `--storage`. The same goes for `vztmpl` and `--template-storage`, where the container template goes. |
 | "could not download … (curl exit …, HTTP status …)" | The node cannot reach GitHub, which it needs for Kubehenge's release and OpenTofu. The installer has already tried eight more times. Status 404 is a missing file and 407 a proxy that wants credentials. | Let the node reach GitHub ([architecture.md](architecture.md#hosts-each-part-reaches)). |
 | "could not download … (curl exit 60 …)" | The certificate of GitHub or the proxy is not trusted, as a proxy that inspects TLS re-signs it. | Check the proxy and its CA, and add the company CA to the node's trust store. |
@@ -521,7 +522,7 @@ A Proxmox VE node that shows online but does not answer forwarded calls is left 
 
 A cluster is refused when none of the nodes it may use has its storage or bridge, or can clone its template. The message names the storage, bridge or template and the fix. A storage outside the management cluster's `workload_datastores` is refused too, because the clusters' tokens hold no rights there.
 
-A VNet counts as present on the nodes where its zone is applied. Where Kubehenge's token cannot see the zone, it counts the VNet as present on every node.
+A VNet counts as present on the nodes where its zone is applied. Where Kubehenge's token cannot see the zone, it counts the VNet as present on every node. A message saying "VNet … is saved but not applied" says it is in Proxmox VE's SDN configuration only. Apply the SDN configuration under Datacenter, SDN in Proxmox VE, then try again.
 
 #### A node is online but not reachable
 
@@ -1011,6 +1012,7 @@ A warning event of the condition's name records each start and change. `VMsRunni
   - The Machines row shows the same text. Free the address or replace the machine with another range. The condition goes once the VM has its address or its node joins.
   - The controller reads the VM's addresses through its guest agent once, and again every 5 minutes while the condition stays. It needs `node_boot_logs`.
 - **`VMsNotRunning`** (**VM disk error**, **VM crashed**, **VM stopped** or **VM paused**) means a VM has not run for 3 minutes. The message names each machine, its VM and node, with the worst reason.
+  - For a stopped VM, the message also says when the bridge of its first network card is no longer on its node. Add the bridge again or give the VM another one.
   - Suspend-mode backups, migrations, reboots and locks for a backup, migration, snapshot or clone do not count.
   - `IOError` means QEMU paused the VM after a failed disk write, usually on a full storage. Free space, or fix the disk, then resume the VM (`qm resume <vmid>`).
   - `Panicked` means the guest's kernel crashed. Reset the VM (`qm reset <vmid>`), or delete its Machine.
@@ -1123,6 +1125,8 @@ All three set the same annotation. The controller refuses a request in the first
 
 The machines on it are held meanwhile, since a replacement would clone onto the same missing storage.
 
+The reason `Missing` means Proxmox VE does not list the storage at all, for example after it was deleted or renamed. Add it again under the same ID. Machines are not held for it.
+
 #### No node for a new VM
 
 A node in maintenance, or without the cluster's storage, gets no new VMs. When no node is left, the Cluster's `TopologyReconciled` condition says why. The annotation `kubehenge.dev/placement-blocked` on the Cluster holds the same text.
@@ -1151,11 +1155,14 @@ kubectl -n <namespace> get cluster <name> -o jsonpath='{.metadata.annotations.ku
 | ProxmoxMachine … "protection flag set" | The VM has Proxmox VE's protection flag, which stops anyone destroying it. Kubehenge never clears an administrator's lock. Run `qm set <vmid> --protection 0` on the node. The deletion carries on within seconds. |
 | ProxmoxMachine … "named …, not …" | A VM of another name holds the machine's VM ID and nothing proves it is not the machine's own. Rename it to the name given, or remove the ProxmoxMachine's finalizer if the machine's VM is gone. |
 | Cluster … removing the Proxmox VE objects, with an offline node | An offline node carries a storage the cluster used. The reason names the node and the storage. Its volumes are deleted once the node is online. Nodes and storages the cluster never used do not block. |
+| Cluster … removing the Proxmox VE objects, "removed from the Proxmox VE cluster" | The volume owner VM was on a node taken out with `pvecm delnode`. Run the `mv` command the reason gives on a live node, which moves the VM's configuration there. That needs its disks on shared storage. Otherwise abandon the deletion. |
 | Cluster … removing the Proxmox VE objects, other reasons | Proxmox VE refuses to delete the pool, user or volume owner VM. The reason is Proxmox VE's. |
 
 The `DeletionStalled` message ends with what abandoning leaves behind. For an offline node that is the volume owner VM with its volumes, the pool and the user.
 
 Someone who deleted the volume owner VM by hand raises the warning event `VolumeOwnerMissing` with its old VMID. The volumes named `vm-<VMID>-…` stay on the storage without an owner. Restore a VM with that VMID from a backup to own them again.
+
+A volume owner VM that was renamed or moved out of the cluster's pool is not lost. The controller puts it back and raises the normal event `VolumeOwnerRestored`. It does that only for a VM that still carries the tags `kubehenge` and `volumes`, or still has the owner's name.
 
 The Cluster gets the condition `DeletionStalled` and a warning event of the same name once the deletion has waited 20 minutes (the module's `watch.stall_minutes`). The fleet and the cluster's **Health** view list it.
 
@@ -1217,7 +1224,7 @@ The management cluster's **Health** and your notification targets name each toke
 
 The problem is one of these:
 
-- **Refused.** The token expired, was disabled, deleted and made again, or lost its user. For a cluster's token, the controller replaces it by itself at its next check, within about 10 minutes, and its cloud controller manager and CSI plugin restart with the new one. For any other token, make a new one or apply the management cluster again.
+- **Refused.** The token expired, was disabled, or lost its user. Make a new token, or apply the management cluster again. A cluster's token that was made again by hand is made again by Kubehenge itself, once an hour at most, and the message says when. A cluster's user that is disabled stays so: enable it in Proxmox VE, or delete it for Kubehenge to make it again.
 - **Certificate.** The API's certificate is from another CA ([below](#the-proxmox-ve-certificate-or-ca-changed)).
 - **Unreachable.** The API did not answer, or the Secret with the token cannot be read.
 - **Privileges.** For example `Controller token lacks Realm.AllocateUser on /access/realm/pve.` Give the token's user that privilege on that path, or apply the management cluster again.
@@ -1249,7 +1256,7 @@ After a restore of the management cluster, and then daily, the controller compar
 
 ### The Proxmox VE certificate or CA changed
 
-The appliance, the management cluster and every cluster check the Proxmox VE API's certificate against the CA chosen when the appliance was installed ([install.md](install.md#the-proxmox-ve-api)). A new certificate from the same CA, such as one Proxmox VE renewed, needs nothing. One from another CA, such as your organisation's replacing Proxmox VE's own, fails those checks. Sign-in fails. The appliance's log (`journalctl -u kubehenge`) and the clusters' cloud controller managers report a certificate error.
+The appliance, the management cluster and every cluster check the Proxmox VE API's certificate against the CA chosen when the appliance was installed ([install.md](install.md#the-proxmox-ve-api)). A new certificate from the same CA, such as one Proxmox VE renewed, needs nothing. If Health notes that the certificate is pinned, the saved CA is the API's own certificate, so any renewal needs the step below. One from another CA, such as your organisation's replacing Proxmox VE's own, fails those checks. Sign-in fails. The appliance's log (`journalctl -u kubehenge`) and the clusters' cloud controller managers report a certificate error.
 
 - Give the appliance the new CA with `install.sh --upgrade --proxmox-ca <file>` ([upgrading.md](upgrading.md#from-the-proxmox-ve-shell)). It stops, changing nothing, unless the API's certificate is one that CA signed for the URL the appliance uses.
 - Then apply the management cluster again, so that it and the clusters check against the new CA too.

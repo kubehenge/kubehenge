@@ -572,7 +572,7 @@ index bc24102..49ac407 100644
 --- a/pkg/proxmox/goproxmox/api_client_test.go
 +++ b/pkg/proxmox/goproxmox/api_client_test.go
 @@ -638,6 +638,25 @@ func TestProxmoxAPIClient_DeleteVMPurges(t *testing.T) {
- 	require.Equal(t, "1", query.Get("destroy-unreferenced-disks"))
+ 	require.False(t, query.Has("destroy-unreferenced-disks"))
  }
 
 +func TestProxmoxAPIClient_NextVMID(t *testing.T) {

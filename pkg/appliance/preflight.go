@@ -32,6 +32,9 @@ var modulePools = []string{"kubehenge-management", "kubehenge", "kubehenge-templ
 type Inventory struct {
 	Storages []pve.Storage
 	Nodes    []pve.Node
+	// NodeVersions are the online nodes' pve-manager versions, by node. A node missing from it has
+	// no version known.
+	NodeVersions map[string]string
 	// Bridges are by node.
 	Bridges map[string][]pve.Bridge
 	// Networks are where Proxmox VE has each bridge the settings name, by its name. A bridge whose
@@ -39,6 +42,9 @@ type Inventory struct {
 	Networks map[string]pve.Network
 	// Pools, Roles, Users and Groups are the IDs that exist.
 	Pools, Roles, Users, Groups map[string]bool
+	// HDDOnly are the storages, by node, whose physical disks are all hard disks. A storage whose
+	// disks could not be read or are not all known is missing.
+	HDDOnly map[string]map[string]bool
 	// ManagementRuns is set when the management pool holds VMs or the backup VM exists: a
 	// management cluster runs here already.
 	ManagementRuns bool
@@ -46,6 +52,9 @@ type Inventory struct {
 	NodeAddresses map[string][]netip.Addr
 	// Answering are the addresses a host answers on by ping or TCP.
 	Answering map[netip.Addr]bool
+	// SavedWorkload are the workload datastores of the saved setup. One of them that the user cannot
+	// see is a warning, as the user may be changing something else.
+	SavedWorkload []string
 	// ProxmoxURL is the Proxmox VE API address the management cluster's controllers will use.
 	ProxmoxURL string
 	// NextID is the datacenter's next-id option. Zero means it is unset, or the user may not read it.
@@ -133,6 +142,7 @@ func (s *Settings) vmsOn() map[string]int {
 func (s *Settings) Preflight(inv *Inventory, owned bool) Findings { //nolint:revive // owned picks which checks apply, not a mode of one
 	f := Findings{Errors: []string{}, Warnings: []string{}}
 	s.checkNodesExist(inv, &f)
+	checkNodeVersions(inv, &f)
 	s.checkStorages(inv, &f)
 	s.checkBridge(inv, &f)
 	s.checkBuildPlace(inv, &f)
@@ -151,6 +161,7 @@ func (s *Settings) Preflight(inv *Inventory, owned bool) Findings { //nolint:rev
 	s.checkISOStorageShared(inv, &f)
 	s.warnPlacement(inv, &f)
 	warnBackupsShareHost(s, inv, &f)
+	s.warnHDD(inv, &f)
 	s.warnRanges(inv, &f)
 	// One storage holds several of the three choices, and each says the same of it.
 	f.Errors, f.Warnings = uniqueLines(f.Errors), uniqueLines(f.Warnings)
@@ -225,6 +236,17 @@ func (s *Settings) checkAPIReach(inv *Inventory, f *Findings) {
 	}
 }
 
+// checkNodeVersions refuses an online node below the supported Proxmox VE major version. A node whose
+// version is unknown is not judged.
+func checkNodeVersions(inv *Inventory, f *Findings) {
+	for _, n := range inv.Nodes {
+		have := inv.NodeVersions[n.Node]
+		if major := pve.MajorOf(have); n.Online && major > 0 && major < pve.MinMajor {
+			f.Errors = append(f.Errors, fmt.Sprintf("Node %s runs Proxmox VE %s. Upgrade it to Proxmox VE %d first.", n.Node, have, pve.MinMajor))
+		}
+	}
+}
+
 func (s *Settings) checkNodesExist(inv *Inventory, f *Findings) {
 	if inv.Nodes == nil {
 		return
@@ -265,6 +287,26 @@ func (s *Settings) checkStorages(inv *Inventory, f *Findings) {
 	} {
 		for _, node := range s.Nodes {
 			checkStorageOn(inv, f, c.name, c.content, node, "choose another storage")
+		}
+	}
+	// The clusters' nodes are not the settings' nodes, so a workload storage need only exist
+	// somewhere and take disk images.
+	for _, name := range s.WorkloadDatastores {
+		var found, takes bool
+		for i := range inv.Storages {
+			if st := &inv.Storages[i]; st.Storage == name {
+				found, takes = true, takes || slices.Contains(st.Content, "images")
+			}
+		}
+		report := &f.Errors
+		if slices.Contains(inv.SavedWorkload, name) {
+			report = &f.Warnings
+		}
+		switch {
+		case !found:
+			*report = append(*report, fmt.Sprintf("Workload storage %s does not exist on any node, or you may not see it. Choose another storage under What clusters may use.", name))
+		case !takes:
+			*report = append(*report, fmt.Sprintf("Workload storage %s lacks the images content type. Add it under Datacenter, Storage, Edit, Content, or choose another storage.", name))
 		}
 	}
 }
@@ -309,6 +351,21 @@ func warnBackupsShareHost(s *Settings, inv *Inventory, f *Findings) {
 	}
 	if len(inv.Nodes) < 2 || !slices.ContainsFunc(inv.Storages, func(x pve.Storage) bool { return x.Storage == s.VMDatastore && x.Shared }) {
 		f.Warnings = append(f.Warnings, SameHostWarning)
+	}
+}
+
+// warnHDD warns when the management VMs' datastore sits on hard disks alone on a node that carries
+// one, since etcd times out there.
+func (s *Settings) warnHDD(inv *Inventory, f *Findings) {
+	var nodes []string
+	carrying := s.vmsOn()
+	for _, n := range s.Nodes {
+		if carrying[n] > 0 && inv.HDDOnly[n][s.VMDatastore] {
+			nodes = append(nodes, n)
+		}
+	}
+	if len(nodes) > 0 {
+		f.Warnings = append(f.Warnings, fmt.Sprintf("Datastore %s sits on hard disks on %s. etcd needs SSD or NVMe, so installs may time out. Choose an SSD-backed datastore.", s.VMDatastore, strings.Join(nodes, ", ")))
 	}
 }
 
@@ -386,6 +443,9 @@ func (s *Settings) checkBridge(inv *Inventory, f *Findings) {
 			f.Errors = append(f.Errors, pve.VLANOnTaggedNetwork(n))
 		}
 	}
+	if _, name := pve.SplitBridge(s.Bridge); len(s.Nodes) > 1 && inv.Networks[name].ZoneType == "simple" {
+		f.Errors = append(f.Errors, fmt.Sprintf("VNet %s is in a simple zone, which does not connect nodes. Use a VLAN, VXLAN or EVPN zone, or choose one Proxmox VE node.", name))
+	}
 	for _, node := range s.Nodes {
 		checkBridgeOn(inv, f, s.Bridge, node, "choose another bridge")
 		s.checkMTUOn(inv, f, node)
@@ -420,7 +480,11 @@ func checkBridgeOn(inv *Inventory, f *Findings, ref, node, fix string) {
 		return
 	}
 	// A VNet the user may not read is missing from every node, and Proxmox VE judges it at the clone.
-	if _, readable := inv.Networks[name]; readable {
+	if network, readable := inv.Networks[name]; readable {
+		if network.Unapplied {
+			f.Errors = append(f.Errors, fmt.Sprintf("VNet %s is saved but not applied. Apply the SDN configuration in Proxmox VE first.", name))
+			return
+		}
 		f.Errors = append(f.Errors, fmt.Sprintf("Node %s does not carry VNet %s. Add the node to zone %s, or %s.", node, name, zone, fix))
 	}
 }
@@ -471,6 +535,9 @@ func (s *Settings) checkBuildPlace(inv *Inventory, f *Findings) {
 		checkBridgeOn(inv, &bridge, site.bridge, site.node, "set another template build bridge or node")
 		for _, e := range bridge.Errors {
 			f.Warnings = append(f.Warnings, e+" Only the build of a Talos template uses it.")
+		}
+		if _, n := pve.SplitBridge(site.bridge); s.TemplateRefresh != nil && s.TemplateRefresh.VLAN > 0 && inv.Networks[n].TagsTraffic() {
+			f.Warnings = append(f.Warnings, "Template build: "+pve.VLANOnTaggedNetwork(n)+" Only the build of a Talos template uses it.")
 		}
 	}
 }

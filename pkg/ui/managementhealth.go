@@ -3,6 +3,8 @@ package ui
 import (
 	"cmp"
 	"context"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
 	"net/http"
 	"slices"
@@ -41,6 +43,9 @@ type managementHealthView struct {
 	Backups *appliance.BackupSummary `json:"backups,omitempty"`
 	// SlowStorage stands while etcd's requests on the management cluster are often slower than a second.
 	SlowStorage *slowStorageView `json:"slowStorage,omitempty"`
+	// ProxmoxNote is information, never a fault: the saved Proxmox VE CA is the API's own certificate, so
+	// a renewal breaks the connection.
+	ProxmoxNote string `json:"proxmoxNote,omitempty"`
 	// Verdict is the one word for the whole: Healthy, Degraded, Down or Not answering. The interface
 	// and the CLI both show it, so they never disagree.
 	Verdict string `json:"verdict"`
@@ -119,6 +124,7 @@ func (s *Server) managementHealth(w http.ResponseWriter, r *http.Request, u user
 		v.SlowStorage = s.slowStorage(ctx)
 	}
 	if s.Appliance != nil {
+		v.ProxmoxNote = pinnedLeafNote(s.Appliance.ProxmoxCA)
 		st := s.Appliance.EtcdBackups()
 		v.BackupWarning = st.Warning
 		if sum := st.Summary(); len(sum.Where) > 0 {
@@ -129,10 +135,24 @@ func (s *Server) managementHealth(w http.ResponseWriter, r *http.Request, u user
 	writeJSON(w, http.StatusOK, v)
 }
 
+// pinnedLeafNote is the note for a saved CA whose first certificate is not a CA, so the connection
+// trusts the one certificate the API served. It is empty for a CA, which survives a renewal.
+func pinnedLeafNote(caPEM string) string {
+	block, _ := pem.Decode([]byte(caPEM))
+	if block == nil {
+		return ""
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil || cert.IsCA {
+		return ""
+	}
+	return "Proxmox VE certificate pinned: renewal breaks the connection. Run install.sh --upgrade --proxmox-ca."
+}
+
 // managementMembers counts the management cluster's healthy etcd members. It is nil where they
 // cannot be read, so the card shows nothing rather than a wrong figure.
 func (s *Server) managementMembers(ctx context.Context, kube client.Client) *etcdMembersView {
-	set, err := provisioner.ManagementEtcd(ctx, kube, s.managementHosts())
+	set, err := provisioner.ManagementEtcd(ctx, kube, nil)
 	if err != nil {
 		s.Log.WarnContext(ctx, "reading the management cluster's etcd members", "error", err)
 		return nil

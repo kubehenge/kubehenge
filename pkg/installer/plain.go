@@ -92,6 +92,9 @@ func NewEnv(ctx context.Context) (*Env, error) {
 	host, _ := os.Hostname()
 	host, _, _ = strings.Cut(host, ".")
 	e.Node = &Node{Exec: e.Exec, Hostname: host, LookupHost: lookupHost, Dial: netDial, Probe: ProbeARP}
+	if err := e.Node.CheckNodeVersions(ctx); err != nil {
+		return nil, err
+	}
 	if data, err := os.ReadFile("/etc/pve/datacenter.cfg"); err == nil {
 		e.Proxy = DatacenterProxy(data)
 	}

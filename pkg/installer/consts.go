@@ -75,6 +75,7 @@ const (
 	kibPerGiB       = 1 << 20
 	maxSuggestBits  = 29
 	ipv4Bits        = 32
+	bitsPerByte     = 8
 	cleanupTimeout  = 2 * time.Minute
 	commandStopWait = 30 * time.Second
 	dialTimeout     = 5 * time.Second
