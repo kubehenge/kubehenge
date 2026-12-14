@@ -59,7 +59,7 @@ func TestProxmoxReachRecordsAClusterWithoutQuorum(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch {
 				case r.URL.Path == "/api2/json/version":
-					_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"version": "9.0.3"}})
+					_, _ = w.Write([]byte(`{"data":{"version":"9.0.3"}}`))
 				case r.URL.Path == "/api2/json/cluster/status" && tc.status != "":
 					_, _ = w.Write([]byte(`{"data":` + tc.status + `}`))
 				default:
