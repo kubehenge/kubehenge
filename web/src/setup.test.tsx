@@ -1093,8 +1093,6 @@ describe("setup", () => {
     await waitFor(() => expect(screen.getByLabelText("VM disks")).toHaveValue("local-lvm"));
     await next(user);
     await waitFor(() => expect(screen.getByLabelText("Node addresses")).toHaveValue("192.0.2.11"), { timeout: 3000 });
-    await next(user);
-    await next(user);
     expect(screen.getByLabelText("Proxy address")).toHaveValue("http://proxy.corp.example:3128");
     await user.clear(screen.getByLabelText("Proxy address"));
     expect(screen.getByLabelText("Proxy address")).toHaveValue("");
