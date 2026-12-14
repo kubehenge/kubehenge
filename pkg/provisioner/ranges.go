@@ -77,8 +77,9 @@ var (
 )
 
 // checkRanges refuses a cluster whose pod or service ranges are no networks, are not one of each of
-// its address families in their order, overlap each other, or overlap its nodes' networks: packets
-// for the nodes would be routed into the cluster instead, and the cluster fails in ways that are
+// its address families in their order, overlap each other, or overlap its nodes' networks or the
+// addresses of its endpoint, load balancers and DNS servers: packets for them would be routed into
+// the cluster instead, and the cluster fails in ways that are
 // hard to trace back to the ranges. An IPv6 range has to be of a size the controller manager and
 // the API server take.
 func checkRanges(cluster *clusterv1.Cluster, class *clusterv1.ClusterClass) error {
@@ -88,6 +89,7 @@ func checkRanges(cluster *clusterv1.Cluster, class *clusterv1.ClusterClass) erro
 	}
 	var problems []string
 	var taken []netip.Prefix
+	reach := reachedBy(cluster)
 	for _, r := range []struct {
 		what   string
 		blocks []string
@@ -108,7 +110,7 @@ func checkRanges(cluster *clusterv1.Cluster, class *clusterv1.ClusterClass) erro
 			return errors.New(msg)
 		}
 		for _, p := range prefixes {
-			problems = append(problems, rangeProblems(r.what, p, subnets, taken)...)
+			problems = append(problems, rangeProblems(r.what, p, subnets, taken, reach)...)
 		}
 		taken = append(taken, prefixes...)
 	}
@@ -132,18 +134,58 @@ func parseRanges(what string, blocks []string) ([]netip.Prefix, error) {
 }
 
 // rangeProblems are where a range is of a size the cluster cannot use, or overlaps the nodes'
-// networks or a pod range taken before it.
-func rangeProblems(what string, p netip.Prefix, subnets []nodeSubnet, taken []netip.Prefix) []string {
+// networks, the addresses the cluster reaches outside them, or a pod range taken before it.
+func rangeProblems(what string, p netip.Prefix, subnets []nodeSubnet, taken []netip.Prefix, reach []reached) []string {
 	problems := rangeSizeProblems(what, p)
 	for _, s := range subnets {
 		if p.Overlaps(s.prefix) {
 			problems = append(problems, fmt.Sprintf("%s range %s overlaps the nodes' network %s", what, p, s.prefix))
 		}
 	}
+	for _, a := range reach {
+		if a.overlaps(p) {
+			problems = append(problems, fmt.Sprintf("%s range %s overlaps the %s %s", what, p, a.what, a.span))
+		}
+	}
 	if i := slices.IndexFunc(taken, p.Overlaps); i >= 0 {
 		problems = append(problems, fmt.Sprintf("the %s range %s overlaps the pod range %s", what, p, taken[i]))
 	}
 	return problems
+}
+
+// reached is an address the cluster's nodes or pods talk to, which may lie outside the nodes'
+// network: a routed endpoint or load balancer, or a DNS server on the company network.
+type reached struct {
+	what string
+	span addressSpan
+}
+
+func (a reached) overlaps(p netip.Prefix) bool {
+	return a.span.first.Compare(p.Addr()) <= 0 && p.Addr().Compare(a.span.last) <= 0 || p.Contains(a.span.first)
+}
+
+// reachedBy are the addresses of the cluster's endpoint, load balancers and DNS servers that read.
+func reachedBy(cluster *clusterv1.Cluster) []reached {
+	var out []reached
+	if e, err := variable[string](cluster, "controlPlaneEndpoint"); err == nil {
+		if s, err := parseSpan(e); err == nil {
+			out = append(out, reached{"control-plane endpoint", s})
+		}
+	}
+	if lb, _, err := optionalVariable[LoadBalancer](cluster, loadBalancerVariable); err == nil && lb.Enabled {
+		spans, _ := parseAddresses(lb.Addresses)
+		for _, s := range spans {
+			out = append(out, reached{"load-balancer addresses", s})
+		}
+	}
+	if n, err := variable[nodeNetwork](cluster, networkVariable); err == nil {
+		for _, d := range n.DNSServers {
+			if s, err := parseSpan(d); err == nil {
+				out = append(out, reached{"DNS server", s})
+			}
+		}
+	}
+	return out
 }
 
 // familyOrderProblem says where ranges are not one of each of the nodes' families in their order,
@@ -232,7 +274,7 @@ func (d *ClusterDefaulter) Default(ctx context.Context, c *clusterv1.Cluster) er
 			return err
 		}
 	}
-	pods, services, err := pickRanges(class, subnets, n.Pods.CIDRBlocks, n.Services.CIDRBlocks, others)
+	pods, services, err := pickRanges(class, subnets, n.Pods.CIDRBlocks, n.Services.CIDRBlocks, others, reachedBy(c))
 	if err != nil {
 		return apierrors.NewInvalid(clusterv1.GroupVersion.WithKind("Cluster").GroupKind(), c.Name, //nolint:wrapcheck // made here, not passed on
 			field.ErrorList{field.Invalid(field.NewPath("spec", "clusterNetwork"), n, err.Error())})
@@ -328,10 +370,10 @@ func parsePrefixes(ranges []string) []netip.Prefix {
 // order: those asked for, or else the distribution's own IPv4 ones and Kubehenge's IPv6 ones when
 // they are clear of the nodes' networks, or else the first clear candidates. With others, the ranges
 // it is not asked for also keep its pods apart from the other clusters' pods and services, and its
-// services from their pods.
-func pickRanges(class *clusterv1.ClusterClass, subnets []nodeSubnet, pods, services []string, others *otherRanges) ([]string, []string, error) {
+// services from their pods. Every range keeps clear of reach.
+func pickRanges(class *clusterv1.ClusterClass, subnets []nodeSubnet, pods, services []string, others *otherRanges, reach []reached) ([]string, []string, error) {
 	// checkRanges holds those asked for to the nodes' networks and each other.
-	r := &rangePicker{taken: slices.Concat(parsePrefixes(pods), parsePrefixes(services))}
+	r := &rangePicker{reach: reach, taken: slices.Concat(parsePrefixes(pods), parsePrefixes(services))}
 	for _, s := range subnets {
 		r.nodes = append(r.nodes, s.prefix)
 	}
@@ -373,13 +415,15 @@ func pickRanges(class *clusterv1.ClusterClass, subnets []nodeSubnet, pods, servi
 type rangePicker struct {
 	nodes []netip.Prefix
 	taken []netip.Prefix
+	reach []reached
 }
 
 // pick returns the first one of def and candidates clear of those taken and of avoid.
 func (r *rangePicker) pick(what, family, def string, candidates []string, avoid []netip.Prefix) (string, error) {
 	for _, c := range append([]string{def}, candidates...) {
 		p, err := netip.ParsePrefix(c)
-		if err != nil || slices.ContainsFunc(r.taken, p.Overlaps) || slices.ContainsFunc(avoid, p.Overlaps) {
+		if err != nil || slices.ContainsFunc(r.taken, p.Overlaps) || slices.ContainsFunc(avoid, p.Overlaps) ||
+			slices.ContainsFunc(r.reach, func(a reached) bool { return a.overlaps(p) }) {
 			continue
 		}
 		r.taken = append(r.taken, p)

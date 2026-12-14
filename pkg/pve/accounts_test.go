@@ -161,10 +161,7 @@ func fakeTicketAPI(t *testing.T) *Accounts {
 	})
 	// As Proxmox VE answers: a bridge carrying the node's address, one without, and a node with two
 	// DNS servers, the third unset.
-	mux.HandleFunc("GET /api2/json/nodes/one/network", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("type") != "any_bridge" {
-			t.Errorf("network asked for with %s", r.URL.RawQuery)
-		}
+	mux.HandleFunc("GET /api2/json/nodes/one/network", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, []map[string]any{
 			{"iface": "vmbr0", "type": "bridge", "cidr": "192.0.2.5/24", "address": "192.0.2.5", "netmask": "24", "gateway": "192.0.2.1", "comments": "uplink\n"},
 			{"iface": "vmbr1", "type": "OVSBridge", "bridge_vlan_aware": 1, "mtu": "9000"},

@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -205,19 +206,69 @@ func TestNodesTellOnlineFromOffline(t *testing.T) {
 	}
 }
 
+func TestBridgeMTUsFollowThePortsOfABridgeThatListsNone(t *testing.T) {
+	t.Parallel()
+	ifaces := []NetworkIface{
+		{Iface: "eno1", Type: "eth", MTU: 9000},
+		{Iface: "eno2", Type: "eth"},
+		{Iface: "bond0", Type: "bond", MTU: 9000},
+		{Iface: "bond0.20", Type: "vlan", MTU: 1500},
+		{Iface: "own", Type: "bridge", MTU: 1450, BridgePorts: "bond0"},
+		{Iface: "onbond", Type: "bridge", BridgePorts: "bond0"},
+		{Iface: "mixed", Type: "bridge", BridgePorts: "bond0 bond0.20"},
+		{Iface: "portnone", Type: "bridge", BridgePorts: "bond0 eno2"},
+		{Iface: "noports", Type: "bridge"},
+		{Iface: "none", Type: "bridge", BridgePorts: "none"},
+		{Iface: "ovs", Type: "OVSBridge", BridgePorts: "bond0"},
+	}
+	want := map[string]int{"own": 1450, "onbond": 9000, "mixed": 1500, "portnone": 1500, "noports": 1500, "none": 1500, "ovs": 1500}
+	if got := BridgeMTUs(ifaces); !reflect.DeepEqual(got, want) {
+		t.Errorf("MTUs %v, want %v", got, want)
+	}
+}
+
+func TestNodesMakeNoVersionRequestAndNodeVersionsReadsTheOnlineOnes(t *testing.T) {
+	t.Parallel()
+	var versionReads atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api2/json/cluster/resources", func(w http.ResponseWriter, _ *http.Request) {
+		replyData(t, w, []map[string]any{
+			{"node": "one", "status": "online"}, {"node": "two", "status": "offline"},
+		})
+	})
+	mux.HandleFunc("GET /api2/json/nodes/{node}/status", func(w http.ResponseWriter, _ *http.Request) { replyData(t, w, map[string]any{}) })
+	mux.HandleFunc("GET /api2/json/nodes/{node}/version", func(w http.ResponseWriter, r *http.Request) {
+		versionReads.Add(1)
+		if r.PathValue("node") != "one" {
+			t.Errorf("version asked for on %s", r.PathValue("node"))
+		}
+		replyData(t, w, map[string]any{"version": "8.4.1"})
+	})
+	a := serveAPI(t, mux)
+	nodes, err := a.Nodes(context.Background(), alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := versionReads.Load(); n != 0 {
+		t.Errorf("Nodes made %d version requests, want none", n)
+	}
+	want := map[string]string{"one": "8.4.1"}
+	if got := a.NodeVersions(context.Background(), alice, nodes); !reflect.DeepEqual(got, want) {
+		t.Errorf("versions %v, want %v", got, want)
+	}
+}
+
 func TestBridgesOfANodeNeedSysAuditOnIt(t *testing.T) {
 	t.Parallel()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api2/json/nodes/{node}/network", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("type") != "any_bridge" {
-			t.Errorf("network asked for with %s", r.URL.RawQuery)
-		}
 		if r.PathValue("node") != "one" || signedIn(r) != alice {
 			http.Error(w, "Permission check failed (/nodes/"+r.PathValue("node")+", Sys.Audit)", http.StatusForbidden)
 			return
 		}
 		replyData(t, w, []map[string]any{
-			{"iface": "vmbr0", "type": "bridge", "bridge_vlan_aware": 1, "comments": "  uplink\n"},
+			{"iface": "vmbr0", "type": "bridge", "bridge_vlan_aware": 1, "comments": "  uplink\n", "bridge_ports": "bond0"},
+			{"iface": "bond0", "type": "bond", "mtu": 9000},
 			{"iface": "vmbr1", "type": "OVSBridge"},
 		})
 	})
@@ -227,7 +278,7 @@ func TestBridgesOfANodeNeedSysAuditOnIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Bridge{{Bridge: "vmbr0", Node: "one", VLANAware: true, Comment: "uplink", MTU: 1500}, {Bridge: "vmbr1", Node: "one", MTU: 1500}}
+	want := []Bridge{{Bridge: "vmbr0", Node: "one", VLANAware: true, Comment: "uplink", MTU: 9000}, {Bridge: "vmbr1", Node: "one", MTU: 1500}}
 	if !reflect.DeepEqual(bridges, want) {
 		t.Errorf("bridges %+v, want %+v", bridges, want)
 	}
@@ -256,6 +307,32 @@ func TestAllowedNodesOfAnHARule(t *testing.T) {
 		if got := c.rule.Allowed(nodes); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+func TestBridgesLeaveOutVNetsNotApplied(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api2/json/nodes/{node}/network", func(w http.ResponseWriter, _ *http.Request) {
+		replyData(t, w, []map[string]any{})
+	})
+	mux.HandleFunc("GET /api2/json/cluster/sdn/vnets", func(w http.ResponseWriter, r *http.Request) {
+		all := []map[string]any{{"vnet": "live", "zone": "z"}, {"vnet": "draft", "zone": "z"}}
+		if r.URL.Query().Get("running") == "1" {
+			all = all[:1]
+		}
+		replyData(t, w, all)
+	})
+	mux.HandleFunc("GET /api2/json/cluster/sdn/zones", func(w http.ResponseWriter, _ *http.Request) {
+		replyData(t, w, []map[string]any{{"zone": "z", "type": "simple"}})
+	})
+	a := serveAPI(t, mux)
+	bridges, err := a.Bridges(context.Background(), alice, "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bridges) != 1 || bridges[0].Bridge != "live" {
+		t.Errorf("bridges %+v, want live alone", bridges)
 	}
 }
 
@@ -338,6 +415,8 @@ func TestVLANZoneVNetsTagTheirTraffic(t *testing.T) {
 		{Zone: "z", ZoneType: "simple"}:                false,
 		{Zone: "z"}:                                    false,
 		{Zone: "z", ZoneType: "vlan", VLANAware: true}: false,
+		{Zone: "z", ZoneType: "qinq"}:                  true,
+		{Zone: "z", ZoneType: "qinq", VLANAware: true}: false,
 	} {
 		if got := n.TagsTraffic(); got != want {
 			t.Errorf("%+v tags traffic: %v", n, got)
@@ -420,6 +499,8 @@ type taskAPI struct {
 	mu      sync.Mutex
 	deletes []string
 	polls   int
+	// failFirst is how many of the first delete requests Proxmox VE refuses, as with a broken storage.
+	failFirst int
 }
 
 func (f *taskAPI) accounts(t *testing.T) *Accounts {
@@ -433,6 +514,10 @@ func (f *taskAPI) accounts(t *testing.T) *Accounts {
 		f.mu.Lock()
 		f.deletes = append(f.deletes, r.PathValue("vmid")+"?"+r.URL.RawQuery)
 		f.mu.Unlock()
+		if len(f.deletes) <= f.failFirst {
+			http.Error(w, "storage 'broken' is not online", http.StatusInternalServerError)
+			return
+		}
 		if r.PathValue("vmid") == "102" {
 			http.Error(w, "Permission check failed (/vms/102, VM.Allocate)", http.StatusForbidden)
 			return
@@ -474,6 +559,34 @@ func TestDeleteVMWaitsForItsTaskToEnd(t *testing.T) {
 	}
 	if f.polls != 2 {
 		t.Errorf("%d task polls, want 2", f.polls)
+	}
+}
+
+func TestDeleteVMRetriesOnceWithoutTheStorageSearch(t *testing.T) {
+	t.Parallel()
+	const search, plain = "100?purge=1&destroy-unreferenced-disks=1", "100?purge=1"
+	for _, tc := range []struct {
+		name    string
+		fail    int
+		queries []string
+		failed  bool
+	}{
+		{"first try fails", 1, []string{search, plain}, false},
+		{"both fail", 2, []string{search, plain}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := &taskAPI{failFirst: tc.fail}
+			err := f.accounts(t).DeleteVM(context.Background(), alice, "one", 100)
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if (err != nil) != tc.failed || !slices.Equal(f.deletes, tc.queries) {
+				t.Errorf("got %v with requests %v, want failure %v with %v", err, f.deletes, tc.failed, tc.queries)
+			}
+			if tc.failed && !strings.Contains(err.Error(), "may leave some of VM 100") {
+				t.Errorf("the error does not say disks may be left: %v", err)
+			}
+		})
 	}
 }
 
