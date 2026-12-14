@@ -247,3 +247,24 @@ func TestPlacerClearsTheLackOfSpaceOnceTheDisksFit(t *testing.T) {
 		t.Errorf("%s = %+v once 90 GiB are free", StorageLacksSpaceCondition, cond)
 	}
 }
+
+// Where the templates clone on one node alone, a node the clones cannot reach does not make room.
+func TestPlacerCountsOnlyTheNodesTheTemplateReachesForDiskRoom(t *testing.T) {
+	t.Parallel()
+	web := diskCluster(t)
+	p, c, web := placeOnSpace(t, web, &spaceSites{})
+	local := StorageSite{Nodes: []string{"pve1", "pve2"}, Active: []string{"pve1", "pve2"}}
+	space := func(node string, freeGiB int64) pve.Storage {
+		return pve.Storage{Storage: "local-lvm", Node: node, Type: "lvm", Active: true, Content: []string{"images"}, Avail: freeGiB << 30, Total: 2000 << 30}
+	}
+	p.Nodes = &memNodes{free: map[string]int64{"pve1": 64_000, "pve2": 64_000}}
+	p.Sites = fixedSites{&Sites{
+		Storages:  map[string]StorageSite{"local-lvm": local, "templates": local},
+		Templates: []TemplateSite{templateSiteOf(t, web, "pve1", "", "templates")},
+		Space:     []pve.Storage{space("pve1", 10), space("pve2", 1000)},
+	}}
+	p.placeAll(t.Context())
+	if cond := spaceCondition(t, c, web); cond == nil || cond.Message != shortOfSpace {
+		t.Errorf("%s = %+v, want %q", StorageLacksSpaceCondition, cond, shortOfSpace)
+	}
+}

@@ -1,8 +1,10 @@
 package provisioner
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -71,6 +73,9 @@ type Proxmox struct {
 	ProbeTimeout time.Duration
 	// Now is the clock, time.Now unless a test sets it.
 	Now func() time.Time
+	// Connect signs in with a token, user@realm!name=secret. Without it a cluster's stored secret is
+	// not tested against Proxmox VE.
+	Connect func(token string) (*proxmox.Client, error)
 
 	// region is the Proxmox VE cluster's name once read. It does not change while the controller
 	// runs.
@@ -133,42 +138,62 @@ func (p *Proxmox) Ensure(ctx context.Context, n Names, access Access, held Crede
 
 // Remove deletes the cluster's objects. The cluster's own VMs must be gone first: the pool is
 // removed only when empty, and the volume owner and the holder VMs take every volume they own with
-// them. held is what was recorded for the cluster, as far as it still exists. storage is the
-// storages are the cluster's storage variable and those of its extra StorageClasses, empty names
-// left out.
-func (p *Proxmox) Remove(ctx context.Context, n Names, held Credentials, storages []string) error {
+// them. held is what was recorded for the cluster, as far as it still exists. storages are the
+// cluster's: its storage variable and those of its extra StorageClasses.
+//
+// A shared storage that is active on no node stops the removal before anything is destroyed, with
+// a *StorageInactiveError, since the volumes there would be unowned once it returns. With force
+// set, and for a storage Proxmox VE no longer has, the removal goes on and the volumes left behind
+// are returned, each named with its owner VM.
+func (p *Proxmox) Remove(ctx context.Context, n Names, held Credentials, storages []string, force bool) ([]string, error) {
 	members, found, err := p.poolMembers(ctx, n.Pool)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	owners, err := p.volumeOwners(ctx, n, held, members)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// Read before the holders go: their configuration names storages that the owner's may not.
 	used, err := p.usedStorages(ctx, n, storages, owners)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	left, err := p.unreachableStorages(ctx, used, owners, force)
+	if err != nil {
+		return nil, err
 	}
 	if err = p.removeVolumeHolders(ctx, n); err != nil {
-		return err
+		return nil, err
 	}
+	kept := false
 	for vmid, created := range owners {
-		if err := p.removeVolumeOwner(ctx, vmid, created, used); err != nil {
-			return err
+		skipped, err := p.removeVolumeOwner(ctx, vmid, created, used, force)
+		if err != nil {
+			return nil, err
 		}
+		left = append(left, skipped...)
+		kept = kept || len(skipped) > 0
 	}
 	// Deleting the user takes its token and ACLs with it.
 	if err := p.Client.Delete(ctx, "/access/users/"+url.PathEscape(n.User), nil); err != nil && !isMissing(err) {
-		return fmt.Errorf("deleting user %s: %w", n.User, err)
+		return nil, fmt.Errorf("deleting user %s: %w", n.User, err)
 	}
-	if !found {
-		return nil
+	// A kept owner VM is still in the pool.
+	if !found || kept {
+		return left, nil
 	}
 	if err := p.Client.Delete(ctx, "/pools?"+url.Values{"poolid": {n.Pool}}.Encode(), nil); err != nil && !isMissing(err) {
-		return fmt.Errorf("deleting pool %s: %w", n.Pool, err)
+		return nil, fmt.Errorf("deleting pool %s: %w", n.Pool, err)
 	}
-	return nil
+	return left, nil
+}
+
+// StorageInactiveError is a removal that waits for a shared storage to be active on some node.
+type StorageInactiveError struct{ Storage string }
+
+func (e *StorageInactiveError) Error() string {
+	return fmt.Sprintf("storage %s is not active on any node, the delete waits for it", e.Storage)
 }
 
 // MoveVolumeOwner migrates a volume owner VM to another node. It is never started and holds no
@@ -195,6 +220,67 @@ func (p *Proxmox) Unprotect(ctx context.Context, node string, vmid int) error {
 	return p.setProtection(ctx, node, vmid, 0)
 }
 
+// unreachableStorages looks at each used storage that holds volumes of the owner VMs, before
+// anything is destroyed. A shared one that no node has enabled and active is waited for, unless
+// force is set. Both that and one Proxmox VE no longer has are returned as left behind. A node-local
+// storage inactive on a node is skipped by the sweep, as it may be active on the others.
+func (p *Proxmox) unreachableStorages(ctx context.Context, used []string, owners map[int]string, force bool) ([]string, error) { //nolint:revive // force is the caller's choice to go on
+	if len(owners) == 0 || len(used) == 0 {
+		return nil, nil
+	}
+	all, err := storages(ctx, p.Client)
+	if err != nil {
+		return nil, err
+	}
+	var nodes []pveNode
+	if err = p.Client.Get(ctx, "/nodes", &nodes); err != nil {
+		return nil, fmt.Errorf("listing nodes: %w", err)
+	}
+	states := map[string]map[string]nodeStorage{}
+	var left []string
+	for _, name := range used {
+		if i := slices.IndexFunc(all, func(s storageConfig) bool { return s.Storage == name }); i >= 0 {
+			inactive, err := p.sharedInactive(ctx, nodes, &all[i], states)
+			if err != nil {
+				return nil, err
+			}
+			if !inactive {
+				continue
+			}
+			if !force {
+				return nil, &StorageInactiveError{Storage: name}
+			}
+		}
+		for _, vmid := range slices.Sorted(maps.Keys(owners)) {
+			left = append(left, fmt.Sprintf("the volumes of volume owner VM %d on storage %s", vmid, name))
+		}
+	}
+	return left, nil
+}
+
+// sharedInactive reports whether a shared storage is enabled and active on no node that may have it.
+func (p *Proxmox) sharedInactive(ctx context.Context, nodes []pveNode, s *storageConfig, states map[string]map[string]nodeStorage) (bool, error) {
+	if s.Shared == 0 {
+		return false, nil
+	}
+	for _, node := range nodes {
+		if node.Status != nodeOnline || s.Nodes != "" && !slices.Contains(strings.Split(s.Nodes, ","), node.Node) {
+			continue
+		}
+		if _, read := states[node.Node]; !read {
+			list, listErr := p.nodeStorages(ctx, node.Node)
+			if listErr != nil {
+				return false, listErr
+			}
+			states[node.Node] = list
+		}
+		if st := states[node.Node][s.Storage]; bool(st.Active) && bool(st.Enabled) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 // volumeOwners finds the cluster's volume owner VMs, by VMID with the node each was created on.
 // Proxmox VE lists a new VM in its pool only seconds after creating it, so a cluster removed
 // straight after creation is found by its recorded VMID.
@@ -218,31 +304,60 @@ func (p *Proxmox) volumeOwners(ctx context.Context, n Names, held Credentials, m
 	return owners, nil
 }
 
-// removeVolumeOwner destroys a volume owner VM with every volume it owns.
-func (p *Proxmox) removeVolumeOwner(ctx context.Context, vmid int, created string, used []string) error {
+// goneOwnerNode turns a failed call to the owner VM's node into an error that names the fix when
+// the cluster no longer lists that node. It reads the cluster's nodes only after a failure.
+func (p *Proxmox) goneOwnerNode(ctx context.Context, node string, vmid int, cause error) error {
+	removed, err := removedNodes(ctx, p.Client, map[int64]pveGuest{int64(vmid): {Node: node}})
+	if err != nil || !removed[node] {
+		return cause
+	}
+	return fmt.Errorf("volume owner VM %d is on node %s, which was removed from the Proxmox VE cluster. Move its configuration to a live node: mv /etc/pve/nodes/%s/qemu-server/%d.conf /etc/pve/nodes/<node>/qemu-server/: %w", vmid, node, node, vmid, cause)
+}
+
+// removeVolumeOwner destroys a volume owner VM with every volume it owns. When the sweep could not
+// check a storage, the VM stays, protected again, and what it holds is returned as left behind.
+func (p *Proxmox) removeVolumeOwner(ctx context.Context, vmid int, created string, used []string, force bool) ([]string, error) {
 	// Protection also blocks deleting the unused disks that removing the local volumes goes through.
 	node, err := locate(ctx, p.Client, vmid, created)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err = p.Unprotect(ctx, node, vmid); err != nil {
-		return err
+		return nil, p.goneOwnerNode(ctx, node, vmid, err)
 	}
-	if err = p.removeLocalVolumes(ctx, vmid, created, used); err != nil {
-		return err
+	skipped, err := p.removeLocalVolumes(ctx, vmid, created, node, used, force)
+	if err != nil {
+		return nil, err
+	}
+	if len(skipped) > 0 {
+		return skipped, p.Protect(ctx, node, vmid)
 	}
 	if node, err = locate(ctx, p.Client, vmid, created); err != nil {
+		return nil, err
+	}
+	if err := p.destroyVM(ctx, node, vmid); err != nil {
+		return nil, p.goneOwnerNode(ctx, node, vmid, fmt.Errorf("deleting volume owner VM %d: %w", vmid, err))
+	}
+	return nil, nil
+}
+
+// destroyVM destroys a VM and its disks, searching the storages for disks its config does not list.
+// That search fails on one broken storage, so a failed destroy is retried once without it.
+func (p *Proxmox) destroyVM(ctx context.Context, node string, vmid int) error {
+	err := p.destroyWith(ctx, node, vmid, "purge=1&destroy-unreferenced-disks=1")
+	if err == nil || isMissing(err) || ctx.Err() != nil {
 		return err
 	}
+	ctrl.LoggerFrom(ctx).Info("destroying the VM failed, retrying without the search for unreferenced disks, which may leave some of its ID", "vmid", vmid, "error", err.Error())
+	return p.destroyWith(ctx, node, vmid, "purge=1")
+}
+
+func (p *Proxmox) destroyWith(ctx context.Context, node string, vmid int, query string) error {
 	var upid string
-	params := url.Values{"destroy-unreferenced-disks": {"1"}, "purge": {"1"}}
-	if err := p.Client.Delete(ctx, fmt.Sprintf("/nodes/%s/qemu/%d?%s", node, vmid, params.Encode()), &upid); err != nil {
-		return fmt.Errorf("deleting volume owner VM %d: %w", vmid, err)
+	if err := p.Client.Delete(ctx, fmt.Sprintf("/nodes/%s/qemu/%d?%s", url.PathEscape(node), vmid, query), &upid); err != nil {
+		return fmt.Errorf("on node %s: %w", node, err)
 	}
-	if err := p.waitTask(ctx, node, upid, deleteTaskTimeout); err != nil {
-		return fmt.Errorf("deleting volume owner VM %d: %w", vmid, err)
-	}
-	return nil
+	return p.waitTask(ctx, node, upid, deleteTaskTimeout)
 }
 
 // nodeOnline is the status /nodes gives a node that is up.
@@ -271,13 +386,16 @@ type pveNode struct {
 // defined, enabled and active. An offline node blocks only when it carries one of them, because
 // its volumes are then deleted once it is online. A shared storage is the same on every node, so
 // it is listed on one.
-func (p *Proxmox) removeLocalVolumes(ctx context.Context, vmid int, created string, used []string) error {
+//
+// A node-local storage that is inactive on the owner's node (ownerNode), or on an offline node
+// when force is set, is not swept. It is returned as left behind.
+func (p *Proxmox) removeLocalVolumes(ctx context.Context, vmid int, created, ownerNode string, used []string, force bool) ([]string, error) {
 	if len(used) == 0 {
-		return nil
+		return nil, nil
 	}
 	all, err := storages(ctx, p.Client)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var wanted []storageConfig
 	for _, s := range all {
@@ -286,23 +404,23 @@ func (p *Proxmox) removeLocalVolumes(ctx context.Context, vmid int, created stri
 		}
 	}
 	if len(wanted) == 0 {
-		return nil
+		return nil, nil
 	}
 	var nodes []pveNode
 	if err = p.Client.Get(ctx, "/nodes", &nodes); err != nil {
-		return fmt.Errorf("listing nodes: %w", err)
+		return nil, fmt.Errorf("listing nodes: %w", err)
 	}
 	slices.SortFunc(nodes, func(a, b pveNode) int { return strings.Compare(a.Node, b.Node) })
 	sweep := &volumeSweep{
-		p: p, nodes: nodes, states: map[string]map[string]nodeStorage{},
+		p: p, nodes: nodes, ownerNode: ownerNode, force: force, states: map[string]map[string]nodeStorage{},
 		owner: &ownerVM{pve: p.Client, mover: p, vmid: vmid, created: created, discardUnused: true, unprotected: true},
 	}
 	for _, s := range wanted {
 		if err = sweep.storage(ctx, s); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return sweep.skipped, nil
 }
 
 // volumesHeldError is a removal that cannot delete an owner VM's volumes on a node that is not online.
@@ -321,6 +439,15 @@ type volumeSweep struct {
 	owner  *ownerVM
 	nodes  []pveNode
 	states map[string]map[string]nodeStorage
+	// ownerNode is where the owner VM is, force lets an offline node be skipped, and skipped is what
+	// was not swept.
+	ownerNode string
+	force     bool
+	skipped   []string
+}
+
+func (v *volumeSweep) skip(s storageConfig, node string) {
+	v.skipped = append(v.skipped, fmt.Sprintf("the volumes of volume owner VM %d on storage %s of node %s", v.owner.vmid, s.Storage, node))
 }
 
 // storage deletes the owner's volumes on one storage, node by node.
@@ -329,42 +456,82 @@ func (v *volumeSweep) storage(ctx context.Context, s storageConfig) error {
 		if s.Nodes != "" && !slices.Contains(strings.Split(s.Nodes, ","), node.Node) {
 			continue
 		}
-		// A node that has left the Proxmox VE cluster is no longer listed. One that is listed may come
-		// back with the volumes.
-		if node.Status != nodeOnline {
-			if s.Shared != 0 {
-				continue
-			}
-			return &volumesHeldError{vmid: v.owner.vmid, node: node.Node, msg: fmt.Sprintf("node %s is %s and holds storage %s of this cluster: the volumes of owner VM %d on it are deleted once the node is online", node.Node, node.Status, s.Storage, v.owner.vmid)}
-		}
-		usable, err := v.usable(ctx, node.Node, s.Storage)
-		if err != nil {
+		done, err := v.onNode(ctx, s, node)
+		if err != nil || done {
 			return err
-		}
-		if !usable {
-			continue
-		}
-		if err = v.p.removeVolumesOn(ctx, v.owner, node, s.Storage); err != nil {
-			return err
-		}
-		if s.Shared != 0 {
-			return nil
 		}
 	}
 	return nil
 }
 
-// usable reports whether a node has the storage enabled and active.
-func (v *volumeSweep) usable(ctx context.Context, node, storage string) (bool, error) {
+// onNode deletes the owner's volumes on one node's storage. It tells whether a shared storage is
+// done, since it is the same on every node.
+func (v *volumeSweep) onNode(ctx context.Context, s storageConfig, node pveNode) (bool, error) {
+	// A node that has left the Proxmox VE cluster is no longer listed. One that is listed may come
+	// back with the volumes.
+	if node.Status != nodeOnline {
+		return false, v.offline(s, node)
+	}
+	st, listed, err := v.state(ctx, node.Node, s.Storage)
+	if err != nil {
+		return false, err
+	}
+	if listed && bool(st.Enabled) && !bool(st.Active) && s.Shared == 0 && node.Node != v.ownerNode {
+		// Its volumes are deleted once the storage is active, as with an offline node.
+		return false, v.inactive(s, node.Node)
+	}
+	if !bool(st.Active) || !bool(st.Enabled) {
+		v.skipOwnerNode(s, node.Node)
+		return false, nil
+	}
+	if err = v.p.removeVolumesOn(ctx, v.owner, node, s.Storage); err != nil {
+		return false, err
+	}
+	return s.Shared != 0, nil
+}
+
+// skipOwnerNode reports a node-local storage that is not usable on the owner VM's node. On another
+// node it may only be unused, as the cluster's volumes are mostly with the owner.
+func (v *volumeSweep) skipOwnerNode(s storageConfig, node string) {
+	if s.Shared == 0 && node == v.ownerNode {
+		v.skip(s, node)
+	}
+}
+
+// offline handles a node that is listed but not online: a shared storage is read on another node, a
+// node-local one blocks the delete unless force is set, which reports it instead.
+func (v *volumeSweep) offline(s storageConfig, node pveNode) error {
+	switch {
+	case s.Shared != 0:
+	case v.force:
+		v.skip(s, node.Node)
+	default:
+		return &volumesHeldError{vmid: v.owner.vmid, node: node.Node, msg: fmt.Sprintf("node %s is %s and holds storage %s of this cluster: the volumes of owner VM %d on it are deleted once the node is online", node.Node, node.Status, s.Storage, v.owner.vmid)}
+	}
+	return nil
+}
+
+// inactive handles a node-local storage that an online node lists as enabled but not active: it
+// blocks the delete unless force is set, which reports it instead.
+func (v *volumeSweep) inactive(s storageConfig, node string) error {
+	if !v.force {
+		return fmt.Errorf("storage %s of this cluster is not active on node %s: the volumes of owner VM %d on it are deleted once it is active", s.Storage, node, v.owner.vmid)
+	}
+	v.skip(s, node)
+	return nil
+}
+
+// state is what a node reports of the storage, and whether it lists it.
+func (v *volumeSweep) state(ctx context.Context, node, storage string) (nodeStorage, bool, error) {
 	if _, read := v.states[node]; !read {
 		states, err := v.p.nodeStorages(ctx, node)
 		if err != nil {
-			return false, err
+			return nodeStorage{}, false, err
 		}
 		v.states[node] = states
 	}
-	st := v.states[node][storage]
-	return bool(st.Active) && bool(st.Enabled), nil
+	st, listed := v.states[node][storage]
+	return st, listed, nil
 }
 
 // nodeStorage is a storage as /nodes/{node}/storage reports it on one node.
@@ -387,14 +554,12 @@ func (p *Proxmox) nodeStorages(ctx context.Context, node string) (map[string]nod
 	return byName, nil
 }
 
-// usedStorages are the storages the cluster's volumes can be on: the given ones and those named by
-// the disks of its volume owner and holder VMs.
+// usedStorages are the storages the cluster's volumes can be on: the given ones and those
+// named by the disks of its volume owner and holder VMs.
 func (p *Proxmox) usedStorages(ctx context.Context, n Names, storages []string, owners map[int]string) ([]string, error) {
 	used := map[string]bool{}
 	for _, s := range storages {
-		if s != "" {
-			used[s] = true
-		}
+		used[s] = true
 	}
 	vms := make([]holderVM, 0, len(owners))
 	for vmid, node := range owners {
@@ -409,6 +574,9 @@ func (p *Proxmox) usedStorages(ctx context.Context, n Names, storages []string, 
 		err = p.Client.Get(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(vm.node), vm.vmid), &config)
 		if isMissing(err) {
 			continue
+		}
+		if _, owner := owners[vm.vmid]; owner && err != nil {
+			return nil, p.goneOwnerNode(ctx, vm.node, vm.vmid, fmt.Errorf("reading VM %d: %w", vm.vmid, err))
 		}
 		if err != nil {
 			return nil, fmt.Errorf("reading VM %d: %w", vm.vmid, err)
@@ -448,6 +616,7 @@ type poolMember struct {
 	VMID int    `json:"vmid"`
 	Name string `json:"name"`
 	Node string `json:"node"`
+	Tags string `json:"tags"`
 }
 
 // poolMembers lists a pool's VMs, and whether the pool exists.
@@ -505,13 +674,34 @@ func (p *Proxmox) ensurePool(ctx context.Context, pool string) ([]poolMember, er
 	return nil, nil
 }
 
+type tokenReplacedKey struct{}
+
+type tokenRemakeRefusedKey struct{}
+
+// withTokenRemakeRefused returns a context in which Ensure sets the text when it left a refused
+// token as it is because replacing it would drop what an administrator added to its user.
+func withTokenRemakeRefused(ctx context.Context) (context.Context, *string) {
+	text := new(string)
+	return context.WithValue(ctx, tokenRemakeRefusedKey{}, text), text
+}
+
+// withTokenReplaced returns a context in which Ensure sets the flag when it made a new token for a
+// user whose secret was not held.
+func withTokenReplaced(ctx context.Context) (context.Context, *bool) {
+	flag := new(bool)
+	return context.WithValue(ctx, tokenReplacedKey{}, flag), flag
+}
+
 // keepUser ensures the cluster's user and its token, and keeps the token at once: Proxmox VE shows
 // a token's secret only when creating it, and a failure later in the reconcile then costs no new
 // token each retry.
 func (p *Proxmox) keepUser(ctx context.Context, n Names, access Access, c Credentials, record func(Credentials) error) (Credentials, error) {
-	secret, err := p.ensureUser(ctx, n, access, c.TokenSecret)
+	secret, replaced, err := p.ensureUser(ctx, n, access, c.TokenSecret)
 	if err != nil {
 		return c, err
+	}
+	if flag, ok := ctx.Value(tokenReplacedKey{}).(*bool); ok && replaced {
+		*flag = true
 	}
 	c.TokenID = n.TokenID()
 	if secret == c.TokenSecret {
@@ -526,54 +716,180 @@ func (p *Proxmox) keepUser(ctx context.Context, n Names, access Access, c Creden
 // whose token is gone, or whose secret is not known, is made again with a new token, as only the
 // user itself may make one (createUser). Proxmox VE shows the token a user of the clusters' group.
 // Of one that does not exist it says "no such user", and one of the same name outside the group it
-// refuses to show, whose creation then fails rather than take it over.
-func (p *Proxmox) ensureUser(ctx context.Context, n Names, access Access, secret string) (string, error) {
+// refuses to show, whose creation then fails rather than take it over. replaced is whether it
+// deleted a user to make its token again.
+func (p *Proxmox) ensureUser(ctx context.Context, n Names, access Access, secret string) (string, bool, error) {
 	if access.SysAudit && p.Settings.SysAuditGroup == "" {
-		return "", fmt.Errorf("giving %s Sys.Audit on /: the controller has no group for it", n.User)
+		return "", false, fmt.Errorf("giving %s Sys.Audit on /: the controller has no group for it", n.User)
 	}
-	var user struct {
-		Groups []string `json:"groups"`
-	}
+	replaced := false
+	var user pveUser
 	path := "/access/users/" + url.PathEscape(n.User)
 	err := p.Client.Get(ctx, path, &user)
 	switch {
 	case err == nil:
-		kept, tokenErr := p.tokenKept(ctx, n, secret)
-		if tokenErr != nil {
-			return "", tokenErr
+		kept, remake, existErr := p.existingUser(ctx, n, access, path, &user, secret)
+		if existErr != nil || !remake {
+			return kept, false, existErr
 		}
-		if kept {
-			return secret, p.ensureSysAudit(ctx, n, access, user.Groups)
-		}
-		// Deleting the user takes its token, groups and ACLs with it. The grant that follows gives
-		// the new one Kubehenge's again. Anything an administrator added the controller could not
-		// give back, so such a user is left as it is.
-		extra, extraErr := p.heldBeyond(ctx, n, access, user.Groups)
-		if extraErr != nil {
-			return "", extraErr
-		}
-		if len(extra) > 0 {
-			return "", fmt.Errorf("token %s needs replacing with its user, which would drop what Kubehenge did not give it: %s. "+
-				"Take that from the user, or delete the user for Kubehenge to make it again", n.TokenID(), strings.Join(extra, ", "))
-		}
-		if deleteErr := p.Client.Delete(ctx, path, nil); deleteErr != nil && !isMissing(deleteErr) {
-			return "", fmt.Errorf("replacing user %s for a new token: %w", n.User, deleteErr)
-		}
+		replaced = true
 	case !isMissing(err) && !proxmox.IsNotAuthorized(err):
-		return "", fmt.Errorf("reading user %s: %w", n.User, err)
+		return "", false, fmt.Errorf("reading user %s: %w", n.User, err)
 	}
-	return p.createUser(ctx, n, access)
+	created, err := p.createUser(ctx, n, access)
+	return created, replaced, err
 }
 
-// heldBeyond lists the groups of the user's, and the ACLs of its that the controller can see, that
-// Kubehenge does not give it: what ensureGrant leaves alone.
-func (p *Proxmox) heldBeyond(ctx context.Context, n Names, access Access, groups []string) ([]string, error) {
+// existingUser returns the secret to use, and whether the user was deleted to make its token
+// again, which takes its token, groups and ACLs with it. The grant that follows gives the new one
+// Kubehenge's again. Anything an administrator added the controller could not give back, so such a
+// user is left as it is: for a refused token that is reported and the old credentials stay, for a
+// missing one it is an error.
+func (p *Proxmox) existingUser(ctx context.Context, n Names, access Access, path string, user *pveUser, secret string) (string, bool, error) {
+	kept, refused, err := p.userKept(ctx, n, secret, user)
+	if err != nil {
+		return "", false, err
+	}
+	if kept {
+		return secret, false, p.ensureSysAudit(ctx, n, access, user.Groups)
+	}
+	extra, err := p.heldBeyond(ctx, n, access)
+	if err != nil {
+		return "", false, err
+	}
+	if len(extra) > 0 {
+		held := heldError(n, extra)
+		if !refused {
+			return "", false, held
+		}
+		if text, ok := ctx.Value(tokenRemakeRefusedKey{}).(*string); ok {
+			*text = held.Error()
+		}
+		return secret, false, p.ensureSysAudit(ctx, n, access, user.Groups)
+	}
+	if err := p.Client.Delete(ctx, path, nil); err != nil && !isMissing(err) {
+		return "", false, fmt.Errorf("replacing user %s for a new token: %w", n.User, err)
+	}
+	return "", true, nil
+}
+
+// userKept tells whether the existing user is kept as it is, and whether it is so although its token
+// is refused. A disabled or expired user is an administrator's choice, never deleted and made again.
+func (p *Proxmox) userKept(ctx context.Context, n Names, secret string, user *pveUser) (bool, bool, error) {
+	if !userUsable(user, p.now()) {
+		if secret == "" {
+			return false, false, fmt.Errorf("user %s is disabled or has expired and no secret is held for its token. Enable the user, or delete it for Kubehenge to make it again", n.User)
+		}
+		return true, false, nil
+	}
+	kept, err := p.tokenKept(ctx, n, secret)
+	if err != nil || !kept {
+		return false, false, err
+	}
+	refused, err := p.secretRefused(ctx, n, secret, user)
+	return !refused, refused, err
+}
+
+func heldError(n Names, extra []string) error {
+	return fmt.Errorf("token %s needs replacing with its user, which would drop what Kubehenge did not give it: %s. "+
+		"Take that from the user, or delete the user for Kubehenge to make it again", n.TokenID(), strings.Join(extra, ", "))
+}
+
+// pveUser is the part of a user's record that the token checks read. A missing enable is enabled.
+type pveUser struct {
+	Groups  []string    `json:"groups"`
+	Enable  *pveFlag    `json:"enable"`
+	Expire  json.Number `json:"expire"`
+	Comment string      `json:"comment"`
+	Email   string      `json:"email"`
+	First   string      `json:"firstname"`
+}
+
+// userUsable is whether a user is enabled and has not expired.
+func userUsable(user *pveUser, now time.Time) bool {
+	if user.Enable != nil && !*user.Enable {
+		return false
+	}
+	expire, err := user.Expire.Int64()
+	return err != nil || expire <= 0 || expire > now.Unix()
+}
+
+// tokenRepairInterval is the least time between two replacements of a token Proxmox VE refuses. The
+// time the token was made is kept in its user's comment, which survives a restart.
+const tokenRepairInterval = time.Hour
+
+const stampMarker = "; token made "
+
+// tokenMadeAt reads when a user's token was made from its comment.
+func tokenMadeAt(comment string) (time.Time, bool) {
+	_, stamp, found := strings.Cut(comment, stampMarker)
+	if !found {
+		return time.Time{}, false
+	}
+	at, err := time.Parse(time.RFC3339, stamp)
+	return at, err == nil
+}
+
+// secretRefused tells whether Proxmox VE answers 401 to the stored secret of a token that exists,
+// whose user is enabled and has not expired: one regenerated by hand, which nothing but a new token
+// mends. A disabled user or an expired token is an administrator's choice and is left alone. So is a
+// token made within tokenRepairInterval, and any answer but a 401.
+func (p *Proxmox) secretRefused(ctx context.Context, n Names, secret string, user *pveUser) (bool, error) {
+	if p.Connect == nil || secret == "" {
+		return false, nil
+	}
+	if !userUsable(user, p.now()) {
+		return false, nil
+	}
+	if made, ok := tokenMadeAt(user.Comment); ok && p.now().Sub(made) < tokenRepairInterval {
+		return false, nil
+	}
+	c, err := p.Connect(n.TokenID() + "=" + secret)
+	if err != nil {
+		return false, fmt.Errorf("signing in with token %s: %w", n.TokenID(), err)
+	}
+	var version map[string]any
+	return pve.Unauthenticated(c.Get(ctx, "/version", &version)), nil
+}
+
+// heldBeyond lists what an administrator gave the user that Kubehenge does not: groups, ACLs of the
+// user and of its tokens, a future expiry, an email or first name, and other tokens. It reads them
+// fresh, as ensureGrant leaves them alone and deleting the user would drop them.
+func (p *Proxmox) heldBeyond(ctx context.Context, n Names, access Access) ([]string, error) {
+	var user pveUser
+	if err := p.Client.Get(ctx, "/access/users/"+url.PathEscape(n.User), &user); err != nil {
+		return nil, fmt.Errorf("reading user %s: %w", n.User, err)
+	}
+	var tokens []struct {
+		ID string `json:"tokenid"`
+	}
+	if err := p.Client.Get(ctx, "/access/users/"+url.PathEscape(n.User)+"/token", &tokens); err != nil {
+		return nil, fmt.Errorf("reading the tokens of %s: %w", n.User, err)
+	}
 	var extra []string
-	for _, g := range groups {
+	if expire, err := user.Expire.Int64(); err == nil && expire > 0 {
+		extra = append(extra, "an expiry")
+	}
+	if user.Email != "" || user.First != "" {
+		extra = append(extra, "an email or name")
+	}
+	for _, t := range tokens {
+		if t.ID != n.Token {
+			extra = append(extra, "token "+t.ID)
+		}
+	}
+	for _, g := range user.Groups {
 		if g != p.Settings.Group && g != p.Settings.SysAuditGroup {
 			extra = append(extra, "group "+g)
 		}
 	}
+	acls, err := p.aclsHeldBeyond(ctx, n, access)
+	return append(extra, acls...), err
+}
+
+// aclsHeldBeyond lists the ACLs of the user's, and of its tokens, that the controller can see and
+// Kubehenge does not give it.
+func (p *Proxmox) aclsHeldBeyond(ctx context.Context, n Names, access Access) ([]string, error) {
 	wanted, err := p.wantedGrants(n, access)
 	if err != nil {
 		return nil, err
@@ -587,25 +903,47 @@ func (p *Proxmox) heldBeyond(ctx context.Context, n Names, access Access, groups
 	if err := p.Client.Get(ctx, "/access/acl", &entries); err != nil {
 		return nil, fmt.Errorf("reading the permissions of %s: %w", n.User, err)
 	}
+	var extra []string
 	for _, e := range entries {
 		if _, ours := wanted[e.Path]; e.Type == "user" && e.UGID == n.User && !ours && !strings.HasPrefix(e.Path, storageACLPath) {
 			extra = append(extra, e.RoleID+" on "+e.Path)
+		}
+		if token, isToken := strings.CutPrefix(e.UGID, n.User+"!"); isToken {
+			extra = append(extra, e.RoleID+" on "+e.Path+" for token "+token)
 		}
 	}
 	return extra, nil
 }
 
-// tokenKept tells whether the cluster's token exists with secret known.
+// tokenKept tells whether the cluster's token exists with secret known, has not expired and holds
+// its user's privileges. An administrator who sets an expiry or privilege separation on it has it
+// made again, which the user's own token creation does without either.
 func (p *Proxmox) tokenKept(ctx context.Context, n Names, secret string) (bool, error) {
 	if secret == "" {
 		return false, nil
 	}
-	err := p.Client.Get(ctx, fmt.Sprintf("/access/users/%s/token/%s", url.PathEscape(n.User), n.Token), &map[string]any{})
+	// Proxmox VE writes privsep as 1 or 0 and expire as a Unix time, 0 for never.
+	var token struct {
+		Expire  json.Number `json:"expire"`
+		PrivSep any         `json:"privsep"`
+	}
+	err := p.Client.Get(ctx, fmt.Sprintf("/access/users/%s/token/%s", url.PathEscape(n.User), n.Token), &token)
 	switch {
 	case isMissing(err):
 		return false, nil
 	case err != nil:
 		return false, fmt.Errorf("reading token %s: %w", n.TokenID(), err)
+	}
+	if expire, convErr := token.Expire.Int64(); convErr == nil && expire > 0 && expire <= p.now().Unix() {
+		return false, nil
+	}
+	switch separated := token.PrivSep.(type) {
+	case bool:
+		return !separated, nil
+	case float64:
+		return separated == 0, nil
+	case string:
+		return separated != "1" && separated != "true", nil
 	}
 	return true, nil
 }
@@ -624,7 +962,7 @@ func (p *Proxmox) createUser(ctx context.Context, n Names, access Access) (strin
 		"userid":    n.User,
 		groupsParam: groups,
 		passwordKey: password,
-		"comment":   "Kubernetes cluster " + n.Pool + "; signs in with its API token only",
+		"comment":   "Kubernetes cluster " + n.Pool + "; signs in with its API token only" + stampMarker + p.now().UTC().Format(time.RFC3339),
 	}, nil)
 	if err != nil {
 		return "", fmt.Errorf("creating user %s: %w", n.User, err)
@@ -741,9 +1079,16 @@ func (p *Proxmox) ensureVolumeOwner(ctx context.Context, n Names, c Credentials,
 		if err != nil {
 			return c, err
 		}
-		if found.ours {
+		if found.ours || found.misplaced {
 			c.VolumeOwnerNode = found.node
-			return c, p.describeVolumeOwner(ctx, found.node, c.VolumeOwner, n, found.config)
+			return c, p.keepVolumeOwner(ctx, n, c.VolumeOwner, &found)
+		}
+	}
+	if c.VolumeOwner == 0 {
+		// A record that was lost leaves the owner in the pool. Another VM would never own its volumes.
+		adopted, err := p.adoptVolumeOwner(ctx, n, c, members, record)
+		if err != nil || adopted.VolumeOwner != 0 {
+			return adopted, err
 		}
 	}
 	node, err := p.ownerNode(ctx)
@@ -773,6 +1118,29 @@ func (p *Proxmox) ensureVolumeOwner(ctx context.Context, n Names, c Credentials,
 }
 
 const volumeOwnerAttempts = 5
+
+// adoptVolumeOwner records the cluster's volume owner VM found in its pool, the lowest VMID of its
+// name, and returns c unchanged when there is none.
+func (p *Proxmox) adoptVolumeOwner(ctx context.Context, n Names, c Credentials, members []poolMember, record func(Credentials) error) (Credentials, error) {
+	for _, m := range slices.SortedFunc(slices.Values(members), func(a, b poolMember) int { return cmp.Compare(a.VMID, b.VMID) }) {
+		if m.Type != qemuType || m.Name != n.VolumeOwner {
+			continue
+		}
+		found, err := p.isVolumeOwner(ctx, n, m.VMID, m.Node, members)
+		if err != nil {
+			return c, err
+		}
+		if !found.ours {
+			continue
+		}
+		c.VolumeOwner, c.VolumeOwnerNode = m.VMID, found.node
+		if err := record(c); err != nil {
+			return c, err
+		}
+		return c, p.describeVolumeOwner(ctx, found.node, m.VMID, n, found.config)
+	}
+	return c, nil
+}
 
 // createVolumeOwner records the next free VMID as the cluster's volume owner and starts creating
 // it on node.
@@ -848,9 +1216,10 @@ func (p *Proxmox) isVolumeOwner(ctx context.Context, n Names, vmid int, created 
 		case isMissing(err) || proxmox.IsNotAuthorized(err):
 			return found, nil
 		case err != nil:
-			return found, fmt.Errorf("reading volume owner VM %d: %w", vmid, err)
+			return found, p.goneOwnerNode(ctx, m.Node, vmid, fmt.Errorf("reading volume owner VM %d: %w", vmid, err))
 		}
 		found.ours = found.config.Name == n.VolumeOwner
+		found.misplaced = !found.ours && ownerTagged(found.config.Tags)
 		return found, nil
 	}
 	vm, listed, err := listedVM(ctx, p.Client, vmid)
@@ -866,15 +1235,78 @@ func (p *Proxmox) isVolumeOwner(ctx context.Context, n Names, vmid int, created 
 	case isMissing(err) || proxmox.IsNotAuthorized(err):
 		return found, nil
 	case err != nil:
-		return found, fmt.Errorf("reading volume owner VM %d: %w", vmid, err)
+		return found, p.goneOwnerNode(ctx, found.node, vmid, fmt.Errorf("reading volume owner VM %d: %w", vmid, err))
 	case found.config.Name != n.VolumeOwner:
+		// In the pool, which only the controller sets.
+		found.misplaced = listed && vm.Pool == n.Pool && ownerTagged(found.config.Tags)
 		return found, nil
 	case !listed:
 		return found, fmt.Errorf("volume owner VM %d is not listed yet, so its pool cannot be confirmed", vmid)
 	}
 	found.ours = vm.Pool == n.Pool
+	found.misplaced = !found.ours
+	found.repool = !found.ours
 	return found, nil
 }
+
+// ownerTagged reports whether tags hold every tag of a volume owner VM, which tells it from another
+// VM that took the recorded VMID. Another VM in the cluster's pool is a machine, never tagged so.
+func ownerTagged(tags string) bool {
+	return hasTags(tags, volumeOwnerTags)
+}
+
+// hasTags reports whether tags, as Proxmox VE lists them, hold every tag of want.
+func hasTags(tags, want string) bool {
+	have := strings.FieldsFunc(tags, func(r rune) bool { return r == ';' || r == ',' })
+	return !slices.ContainsFunc(strings.Split(want, ";"), func(t string) bool { return !slices.Contains(have, t) })
+}
+
+type ownerRestoredKey struct{}
+
+// withOwnerRestored returns a context in which Ensure says what it put back of a volume owner VM
+// that was changed by hand.
+func withOwnerRestored(ctx context.Context) (context.Context, *string) {
+	what := new(string)
+	return context.WithValue(ctx, ownerRestoredKey{}, what), what
+}
+
+// keepVolumeOwner restores a misplaced owner, then describes it.
+func (p *Proxmox) keepVolumeOwner(ctx context.Context, n Names, vmid int, found *ownerFound) error {
+	if found.misplaced {
+		if err := p.restoreVolumeOwner(ctx, n, vmid, found); err != nil {
+			return err
+		}
+	}
+	return p.describeVolumeOwner(ctx, found.node, vmid, n, found.config)
+}
+
+// restoreVolumeOwner puts a volume owner VM back to its name and pool. Its volumes belong to the
+// VMID, so a new owner would orphan them. A failure is returned and tried again with the next
+// reconcile, never answered by creating another owner.
+func (p *Proxmox) restoreVolumeOwner(ctx context.Context, n Names, vmid int, found *ownerFound) error {
+	var done []string
+	if found.config.Name != n.VolumeOwner {
+		err := p.Client.Put(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(found.node), vmid), map[string]any{"name": n.VolumeOwner}, nil)
+		if err != nil {
+			return fmt.Errorf("renaming volume owner VM %d back to %s: %w. Rename it by hand", vmid, n.VolumeOwner, err)
+		}
+		done = append(done, fmt.Sprintf("renamed to %q", found.config.Name))
+	}
+	if found.repool {
+		err := p.Client.Put(ctx, "/pools", map[string]any{"poolid": n.Pool, vmsParam: strconv.Itoa(vmid), "allow-move": 1}, nil)
+		if err != nil {
+			return fmt.Errorf("moving volume owner VM %d back into pool %s: %w. Move it by hand", vmid, n.Pool, err)
+		}
+		done = append(done, "moved out of its pool")
+	}
+	if what, ok := ctx.Value(ownerRestoredKey{}).(*string); ok {
+		*what = strings.Join(done, " and ")
+	}
+	return nil
+}
+
+// vmsParam is Proxmox VE's parameter naming the VMs a pool takes.
+const vmsParam = "vms"
 
 // ownerFound is what isVolumeOwner found of a VMID: the node the VM is on, its configuration, and
 // whether it is the cluster's volume owner.
@@ -882,6 +1314,9 @@ type ownerFound struct {
 	node   string
 	config ownerConfig
 	ours   bool
+	// misplaced is a VM that is the owner, renamed or taken out of its pool by hand. repool is the
+	// latter.
+	misplaced, repool bool
 }
 
 // describeVolumeOwner sets the owner VM's tags and description where they differ from current.

@@ -3,6 +3,7 @@ package provisioner
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 
 	corev1 "k8s.io/api/core/v1"
@@ -81,18 +82,24 @@ func storagesOf(classes []StorageClassSpec) []string {
 	return out
 }
 
-// clusterStorages are the storages a cluster's volumes can be on: its storage variable and those of
-// its extra StorageClasses.
-func clusterStorages(cluster *clusterv1.Cluster) ([]string, error) {
-	storage, _, err := optionalVariable[string](cluster, "storage")
+// clusterStorages are the storages a cluster's volumes are made on: its storage variable and those
+// of its extra StorageClasses.
+func clusterStorages(c *clusterv1.Cluster) ([]string, error) {
+	storage, _, err := optionalVariable[string](c, "storage")
 	if err != nil {
 		return nil, err
 	}
-	extra, err := storageClassesOf(cluster)
+	extra, err := storageClassesOf(c)
 	if err != nil {
 		return nil, err
 	}
-	return append([]string{storage}, storagesOf(extra)...), nil
+	var out []string
+	for _, s := range append([]string{storage}, storagesOf(extra)...) {
+		if s != "" && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out, nil
 }
 
 // checkStorageClasses refuses extra StorageClasses whose name is not a Kubernetes name, repeats
