@@ -367,7 +367,9 @@ func TestPickNodeSkipsNodesOutsideTheBuildStorage(t *testing.T) {
 		case path == "/nodes/pve2/storage":
 			data = []map[string]any{{"storage": "tank", "content": "images", "active": 1, "enabled": 1}}
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		if encErr := json.NewEncoder(w).Encode(map[string]any{"data": data}); encErr != nil {
+			t.Error(encErr)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	var logged []string
