@@ -178,6 +178,9 @@ proxmox:
   # Secret in the release namespace with the controller's API token (key token, as
   # user@realm!name=secret) and the CA that signed the API's certificate (key ca.crt).
   secret: kubehenge-proxmox
+  # A hash of the CA and the token in the Secret, which the module passes. A change rolls the
+  # controller, since it reads both once.
+  trustHash: ""
   # <namespace>/<name> of the Secret with Cluster API's Proxmox VE provider token (keys
   # PROXMOX_TOKEN and PROXMOX_SECRET). The controller tests it for the privileges it needs. Empty,
   # it is not tested.

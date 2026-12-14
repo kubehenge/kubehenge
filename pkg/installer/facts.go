@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/x509"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,8 +48,12 @@ type Facts struct {
 	// NodeDHCP is whether the node's own bridge address comes from DHCP, which is the best
 	// sign that its network has a DHCP server.
 	NodeDHCP bool
+	// Prefix and Gateway are the IPv4 subnet and gateway. Prefix6 and Gateway6 are the IPv6 ones,
+	// read only where the network has no IPv4 subnet.
 	Prefix   netip.Prefix
 	Gateway  string
+	Prefix6  netip.Prefix
+	Gateway6 string
 	// GatewayFrom says where Gateway was read, empty for none.
 	GatewayFrom string
 	// RouteGateway is the gateway of this node's own default route, whichever network the container
@@ -313,6 +316,11 @@ func (n *Node) Detect(ctx context.Context, cfg *Config) (*Facts, error) {
 		if cfg.Bridge == "" && cfg.VLAN == "" {
 			cfg.VLAN, f.VLANFromRoute = tag, true
 		}
+	} else if bridge, tag := n.ovsPortOfDevice(ctx, f.Bridges, dev); bridge != "" {
+		f.DefaultBridge, f.DefaultVLAN = bridge, tag
+		if tag != "" && cfg.Bridge == "" && cfg.VLAN == "" {
+			cfg.VLAN, f.VLANFromRoute = tag, true
+		}
 	}
 	f.DNS, f.LoopbackDNSOnly = n.resolvers()
 	f.TimeServers = n.timeServers()
@@ -384,7 +392,7 @@ func pickDefaultBridge(bridges []string, routeDev string) string {
 // neighbour that holds its address now. The check settles the ones the node only remembers.
 func (n *Node) SuggestAddress(ctx context.Context, dev string, f *Facts) (string, AddrCheck) {
 	prefix := f.Prefix.Masked()
-	if prefix.Bits() > maxSuggestBits {
+	if !prefix.Addr().Is4() || prefix.Bits() > maxSuggestBits {
 		return "", AddrCheck{}
 	}
 	skip := map[netip.Addr]bool{f.Prefix.Addr(): true}
@@ -412,6 +420,24 @@ func (n *Node) SuggestAddress(ctx context.Context, dev string, f *Facts) (string
 		}
 	}
 	return "", AddrCheck{}
+}
+
+// ovsPortOfDevice maps an Open vSwitch internal port that carries the node's address, such as vlan20,
+// to its bridge and tag (empty for an untagged port). Both are empty for any other device.
+func (n *Node) ovsPortOfDevice(ctx context.Context, bridges []string, dev string) (string, string) {
+	if dev == "" || slices.Contains(bridges, dev) {
+		return "", ""
+	}
+	out, err := n.run(ctx, "pvesh", "get", "/nodes/"+n.Hostname+"/network", "--output-format", "json")
+	if err != nil {
+		return "", ""
+	}
+	for _, m := range jsonList(out) {
+		if str(m, "type") == "OVSIntPort" && str(m, "iface") == dev && slices.Contains(bridges, str(m, "ovs_bridge")) {
+			return str(m, "ovs_bridge"), str(m, "ovs_tag")
+		}
+	}
+	return "", ""
 }
 
 func (n *Node) path(p string) string { return filepath.Join(n.Root, p) }
@@ -473,10 +499,11 @@ func (n *Node) bridgeMTU(ctx context.Context, bridge string) int {
 	return 0
 }
 
-func (n *Node) bridgeAddress6(ctx context.Context, bridge string) string {
+// bridgeAddress6 is the node's global IPv6 address on the bridge, with its prefix.
+func (n *Node) bridgeAddress6(ctx context.Context, bridge string) netip.Prefix {
 	out, err := n.run(ctx, "ip", "-6", "-o", "addr", "show", "dev", bridge, "scope", "global")
 	if err != nil {
-		return ""
+		return netip.Prefix{}
 	}
 	for line := range strings.SplitSeq(out, "\n") {
 		if strings.Contains(line, "temporary") || strings.Contains(line, "deprecated") || strings.Contains(line, "tentative") {
@@ -484,11 +511,11 @@ func (n *Node) bridgeAddress6(ctx context.Context, bridge string) string {
 		}
 		if m := inet6RE.FindStringSubmatch(line); m != nil {
 			if p, err := netip.ParsePrefix(m[1]); err == nil {
-				return p.Addr().String()
+				return p
 			}
 		}
 	}
-	return ""
+	return netip.Prefix{}
 }
 
 // bridgeIsDHCP reports whether /etc/network/interfaces configures the bridge by DHCP.
@@ -673,14 +700,14 @@ func (n *Node) resolvers() ([]string, bool) {
 	return all, loopbackOnly && len(all) > 0
 }
 
+// lastAddress is the highest address of the subnet, of either family.
 func lastAddress(p netip.Prefix) netip.Addr {
-	a := p.Masked().Addr().As4()
-	host := ipv4Bits - p.Bits()
-	v := binary.BigEndian.Uint32(a[:])
-	v |= (1 << host) - 1
-	var out [4]byte
-	binary.BigEndian.PutUint32(out[:], v)
-	return netip.AddrFrom4(out)
+	b := p.Masked().Addr().AsSlice()
+	for i := p.Bits(); i < len(b)*8; i++ {
+		b[i/bitsPerByte] |= 1 << (bitsPerByte - 1 - i%bitsPerByte)
+	}
+	a, _ := netip.AddrFromSlice(b)
+	return a
 }
 
 // clusterAddresses lists the addresses this node knows of the cluster's nodes: its own, and each

@@ -387,6 +387,21 @@ func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 		return newClientset(cfg)
 	}
 	pveConfig := *conn
+	setUpTemplates(s, a, pveConfig)
+	s.Upgrades = &ui.Upgrades{
+		Spool:        appliance.Spool(o.updateSpool),
+		Index:        o.releaseIndex,
+		HTTP:         savedProxyClient(a.Dir, pveConfig.URL, time.Minute),
+		SettingsPath: filepath.Join(a.Dir, "upgrades.json"),
+		Now:          time.Now,
+		Current:      release.Version,
+		Keys:         release.PublicKeys(),
+	}
+	return nil
+}
+
+// setUpTemplates lets the interface build, list and offer templates as the signed-in user.
+func setUpTemplates(s *ui.Server, a *appliance.Appliance, pveConfig pve.Config) {
 	s.MakeTemplate = func(ctx context.Context, t *pve.Ticket, b templates.Builder, tpl *templates.Template) (int, error) {
 		session, connErr := pve.ConnectSession(pveConfig, t)
 		if connErr != nil {
@@ -400,6 +415,9 @@ func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 		}
 		return b.Create(ctx, tpl)
 	}
+	s.Sites = func(ctx context.Context, t *pve.Ticket) (*provisioner.Sites, error) {
+		return readSites(ctx, pveConfig, t)
+	}
 	s.OfferTemplates = func(ctx context.Context, kube client.Client, t *pve.Ticket) error {
 		session, connErr := pve.ConnectSession(pveConfig, t)
 		if connErr != nil {
@@ -407,16 +425,19 @@ func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 		}
 		return (&provisioner.TemplateVersions{Client: kube, ClassNamespace: s.ClassNamespace, Proxmox: session}).PublishOffered(ctx)
 	}
-	s.Upgrades = &ui.Upgrades{
-		Spool:        appliance.Spool(o.updateSpool),
-		Index:        o.releaseIndex,
-		HTTP:         savedProxyClient(a.Dir, pveConfig.URL, time.Minute),
-		SettingsPath: filepath.Join(a.Dir, "upgrades.json"),
-		Now:          time.Now,
-		Current:      release.Version,
-		Keys:         release.PublicKeys(),
+}
+
+// readSites reads where the storages and templates can be used, as the signed-in user.
+func readSites(ctx context.Context, conn pve.Config, t *pve.Ticket) (*provisioner.Sites, error) {
+	session, err := pve.ConnectSession(conn, t)
+	if err != nil {
+		return nil, fmt.Errorf("connecting to Proxmox VE as %s: %w", t.Username, err)
 	}
-	return nil
+	sites, err := (&provisioner.Proxmox{Client: session}).Sites(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("reading the Proxmox VE sites: %w", err)
+	}
+	return sites, nil
 }
 
 // setUpHeadlamp puts the shared Headlamp behind the interface's sign-in, when asked for.

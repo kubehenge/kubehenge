@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +18,8 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // VMsCondition is true on a Cluster while a VM of one of its machines does not run although its
@@ -318,10 +321,14 @@ func (w *VMWatch) watch(ctx context.Context, c *clusterv1.Cluster, look *vmLook)
 	if namesErr != nil || graceErr != nil {
 		return errors.Join(lostErr, namesErr, graceErr)
 	}
+	vmsDown := vmsCondition(vms, look, ceiling, w.now())
+	if vmsDown != nil {
+		vmsDown.Message += w.missingBridges(ctx, vms, look)
+	}
 	vmsErr := errors.Join(
 		lostErr,
 		w.keepIdentity(ctx, c, vms, look),
-		w.mark(ctx, c, VMsCondition, vmsCondition(vms, look, ceiling, w.now()), "VMsRunning", "every VM of the cluster runs"),
+		w.mark(ctx, c, VMsCondition, vmsDown, "VMsRunning", "every VM of the cluster runs"),
 		w.mark(ctx, c, VMLeftPoolCondition, vmLeftPoolCondition(vms, names.Pool, look), "VMBackInPool", "every VM of the cluster is back in its pool"),
 		w.mark(ctx, c, VMDriftCondition, vmDriftCondition(vms, look), "VMMatchesSettings", "every VM of the cluster has the hardware its settings give"),
 		w.mark(ctx, c, TemplateDuplicateCondition, templateDuplicateCondition(c, look), "TemplateUnique", "no VM template copies another's tags"),
@@ -331,12 +338,16 @@ func (w *VMWatch) watch(ctx context.Context, c *clusterv1.Cluster, look *vmLook)
 	held, holdErr := w.holdMachines(ctx, vms, storage, names.Pool, look, ceiling)
 	errs := errors.Join(vmsErr, err, holdErr,
 		w.mark(ctx, c, RemediationHeldCondition, held, "RemediationReleased", "replacement of the cluster's machines is no longer held"))
+	storages, storagesErr := clusterStorages(c)
+	errs = errors.Join(errs, storagesErr)
+	if storagesErr == nil {
+		errs = errors.Join(errs, w.mark(ctx, c, StorageCondition, storagesCondition(storages, vms, look), "StorageFreed",
+			fmt.Sprintf("storage %s is below %d%% full", strings.Join(storages, " and "), storageWarnPercent)))
+	}
 	if err != nil || storage == "" {
 		return errs
 	}
 	return errors.Join(errs,
-		w.mark(ctx, c, StorageCondition, storageCondition(storage, vms, look), "StorageFreed",
-			fmt.Sprintf("storage %s is below %d%% full", storage, storageWarnPercent)),
 		w.mark(ctx, c, StorageUnavailableCondition, storageUnavailableCondition(storage, vms, look, ceiling), "StorageAvailable",
 			fmt.Sprintf("storage %s is available again", storage)))
 }
@@ -427,6 +438,77 @@ func vmsCondition(vms []clusterVM, look *vmLook, ceiling time.Duration, now time
 		Status: metav1.ConditionTrue, Reason: worst,
 		Message: strings.Join(down, "; ") + ". " + strings.Join(advice, " "),
 	}
+}
+
+// missingBridges names the bridge of each stopped VM's first network device that its node no longer
+// has, as sentences to follow the condition's message. It reads Proxmox VE afresh, and what it cannot
+// read it leaves out.
+func (w *VMWatch) missingBridges(ctx context.Context, vms []clusterVM, look *vmLook) string {
+	ctx, cancel := context.WithTimeout(ctx, watchReadTimeout)
+	defer cancel()
+	have := map[string][]string{}
+	var out strings.Builder
+	for _, vm := range vms {
+		g := look.guests[vm.vmid]
+		if look.down[vm.vmid] != VMsStopped || look.nodes[g.Node] != nodeOnline {
+			continue
+		}
+		var config map[string]any
+		if err := w.Proxmox.Get(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(g.Node), vm.vmid), &config); err != nil {
+			continue
+		}
+		bridge := bridgeOf(fmt.Sprint(config["net0"]))
+		if bridge == "" {
+			continue
+		}
+		if _, read := have[g.Node]; !read {
+			var ifaces []pve.NetworkIface
+			if err := w.Proxmox.Get(ctx, "/nodes/"+url.PathEscape(g.Node)+"/network?type=any_bridge", &ifaces); err != nil {
+				continue
+			}
+			have[g.Node] = []string{}
+			for _, i := range ifaces {
+				have[g.Node] = append(have[g.Node], i.Iface)
+			}
+		}
+		if !slices.Contains(have[g.Node], bridge) {
+			fmt.Fprintf(&out, " Bridge %s of VM %d is missing on %s. Add it there, or give the VM another bridge.", bridge, vm.vmid, g.Node)
+		}
+	}
+	return out.String()
+}
+
+// bridgeOf is the bridge a network device setting such as "virtio=AA:BB,bridge=vmbr0,tag=5" names.
+func bridgeOf(net string) string {
+	for field := range strings.SplitSeq(net, ",") {
+		if bridge, ok := strings.CutPrefix(field, "bridge="); ok {
+			return bridge
+		}
+	}
+	return ""
+}
+
+// storagesCondition is the storageCondition of each of the cluster's storages in one condition, as
+// full as its fullest.
+func storagesCondition(storages []string, vms []clusterVM, look *vmLook) *metav1.Condition {
+	var out *metav1.Condition
+	var parts []string
+	for _, s := range storages {
+		c := storageCondition(s, vms, look)
+		if c == nil {
+			continue
+		}
+		parts = append(parts, StorageSummary(c.Message))
+		if out == nil || c.Reason == StorageFull {
+			out = c
+		}
+	}
+	if out == nil {
+		return nil
+	}
+	merged := *out
+	merged.Message = strings.Join(parts, " ") + storageWhy
+	return &merged
 }
 
 // storageCondition says on which nodes the cluster's storage is nearly full: those its VMs run on,

@@ -381,6 +381,45 @@ func TestStorageNearlyFull(t *testing.T) {
 	}
 }
 
+func TestStorageNearlyFullCoversTheExtraStorageClasses(t *testing.T) {
+	t.Parallel()
+	f := newVMFixture(t)
+	c := &clusterv1.Cluster{}
+	if err := f.kube.Get(context.Background(), webKey, c); err != nil {
+		t.Fatal(err)
+	}
+	c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, variableOf(StorageClassesVariable, `[{"name":"fast","storage":"nvme"}]`))
+	if err := f.kube.Update(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	f.storages(`[
+		{"storage":"local-lvm","node":"pve1","status":"available","disk":10737418240,"maxdisk":107374182400},
+		{"storage":"nvme","node":"pve1","status":"available","disk":96636764160,"maxdisk":107374182400}
+	]`)
+	cond := f.look(time.Minute, StorageCondition)
+	if cond == nil || MessageHead(cond.Message) != "Storage nvme is 90% full on pve1 (90 of 100 GiB)" {
+		t.Fatalf("condition %+v", cond)
+	}
+}
+
+func TestStorageNearlyFullNamesAStorageOnce(t *testing.T) {
+	t.Parallel()
+	f := newVMFixture(t)
+	c := &clusterv1.Cluster{}
+	if err := f.kube.Get(context.Background(), webKey, c); err != nil {
+		t.Fatal(err)
+	}
+	c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, variableOf(StorageClassesVariable, `[{"name":"fast","storage":"local-lvm"}]`))
+	if err := f.kube.Update(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	f.storages(`[{"storage":"local-lvm","node":"pve1","status":"available","disk":96636764160,"maxdisk":107374182400}]`)
+	cond := f.look(time.Minute, StorageCondition)
+	if cond == nil || strings.Count(cond.Message, "Storage local-lvm is") != 1 {
+		t.Fatalf("condition %+v", cond)
+	}
+}
+
 // A cluster being restored has its VMs stopped on purpose.
 func TestVMWatchLeavesARestore(t *testing.T) {
 	t.Parallel()
@@ -397,5 +436,22 @@ func TestVMWatchLeavesARestore(t *testing.T) {
 	f.look(0, VMsCondition)
 	if cond := f.look(vmStateGrace, VMsCondition); cond != nil {
 		t.Fatalf("condition %+v", cond)
+	}
+}
+
+func TestVMWatchNamesAMissingBridge(t *testing.T) {
+	t.Parallel()
+	f := newVMFixture(t)
+	f.vms(map[int64]string{101: "running", 102: "running", 103: "stopped", 104: "running"})
+	f.pve["/nodes/pve3/qemu/103/config"] = `{"net0":"virtio=BC:24:11:00:00:01,bridge=vmbr9,tag=5"}`
+	f.pve["/nodes/pve3/network?type=any_bridge"] = `[{"iface":"vmbr0"}]`
+	f.look(time.Minute, VMsCondition)
+	cond := f.look(vmStateGrace, VMsCondition)
+	if cond == nil || !strings.Contains(cond.Message, "Bridge vmbr9 of VM 103 is missing on pve3. Add it there, or give the VM another bridge.") {
+		t.Fatalf("condition %+v", cond)
+	}
+	f.pve["/nodes/pve3/network?type=any_bridge"] = `[{"iface":"vmbr9"}]`
+	if cond = f.look(time.Minute, VMsCondition); cond == nil || strings.Contains(cond.Message, "Bridge") {
+		t.Errorf("a bridge the node has was named: %+v", cond)
 	}
 }

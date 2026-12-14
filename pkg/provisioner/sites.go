@@ -10,6 +10,7 @@ import (
 
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/pve"
 	"github.com/kubehenge/kubehenge/pkg/templates"
@@ -50,6 +51,9 @@ type Sites struct {
 	// applied on, for the zones the token sees.
 	VNets     map[string]string
 	ZoneNodes map[string][]string
+	// UnappliedVNets are the VNets saved but not in the running SDN configuration. No VM can attach
+	// to one. Nil where the running configuration could not be read.
+	UnappliedVNets map[string]bool
 	// Space is each storage on each node with its free space and how it allocates a disk, read as
 	// the interface reads it (pve.StoragesOf).
 	Space []pve.Storage
@@ -59,6 +63,11 @@ type Sites struct {
 	// tag on a VM's device would add a second one. A VNet whose zone the token cannot read is not
 	// listed.
 	TaggingVNets map[string]bool
+	// SimpleVNets are the VNets in a simple zone, a separate bridge on each node with no link
+	// between them. A VNet whose zone the token cannot read is not listed.
+	SimpleVNets map[string]bool
+	// pick is the build of a line the cluster being judged is cloned from. Unset, it is the newest.
+	pick func(line []string) (time.Time, bool)
 }
 
 // SiteSource looks at the storages and templates; *Proxmox is the real one.
@@ -147,7 +156,18 @@ func (p *Proxmox) readNetworks(ctx context.Context, s *Sites) {
 	for _, v := range vnets {
 		s.VNets[v.VNet] = v.Zone
 	}
-	s.TaggingVNets = p.taggingVNets(ctx, vnets)
+	var running []sdnVNet
+	if err := p.Client.Get(ctx, "/cluster/sdn/vnets?running=1", &running); err == nil {
+		applied := map[string]bool{}
+		for _, v := range running {
+			applied[v.VNet] = true
+		}
+		s.UnappliedVNets = map[string]bool{}
+		for _, v := range vnets {
+			s.UnappliedVNets[v.VNet] = !applied[v.VNet]
+		}
+	}
+	s.TaggingVNets, s.SimpleVNets = p.zoneKinds(ctx, vnets)
 	var zones []struct {
 		SDN    string `json:"sdn"`
 		Node   string `json:"node"`
@@ -174,28 +194,31 @@ type sdnVNet struct {
 	VLANAware pveFlag `json:"vlanaware"`
 }
 
-// taggingVNets are the VNets whose zone tags all its traffic. Where the zones cannot be read, none
-// is known to, so none is listed.
-func (p *Proxmox) taggingVNets(ctx context.Context, vnets []sdnVNet) map[string]bool {
+// zoneKinds are the VNets whose zone tags all its traffic, and those in a simple zone. Where the
+// zones cannot be read, none is known to be either, so none is listed.
+func (p *Proxmox) zoneKinds(ctx context.Context, vnets []sdnVNet) (map[string]bool, map[string]bool) {
 	var zones []struct {
 		Zone string `json:"zone"`
 		Type string `json:"type"`
 	}
 	if err := p.Client.Get(ctx, "/cluster/sdn/zones", &zones); err != nil {
 		ctrl.LoggerFrom(ctx).V(1).Info("reading the SDN zones", "error", err.Error())
-		return nil
+		return nil, nil
 	}
 	types := make(map[string]string, len(zones))
 	for _, z := range zones {
 		types[z.Zone] = z.Type
 	}
-	tagging := map[string]bool{}
+	tagging, simple := map[string]bool{}, map[string]bool{}
 	for _, v := range vnets {
+		if types[v.Zone] == "simple" {
+			simple[v.VNet] = true
+		}
 		if (pve.Network{ZoneType: types[v.Zone], VLANAware: bool(v.VLANAware)}).TagsTraffic() {
 			tagging[v.VNet] = true
 		}
 	}
-	return tagging
+	return tagging, simple
 }
 
 // Hosts are the names of the online nodes that can run the cluster's VMs: whose CPU reaches the
@@ -244,6 +267,17 @@ func hostsWhy(s *Sites, c *clusterv1.Cluster, online []Node, fallbackLevel int) 
 	return hosts, why
 }
 
+// CanClone tells whether the cluster's templates can be cloned to the node. It is true where a
+// template's disks are not known, which leaves no node out.
+func (s *Sites) CanClone(c *clusterv1.Cluster, node string) bool {
+	for _, line := range templateLines(c) {
+		if reach, _, constrained := lineReach(s, line); constrained && !slices.Contains(reach, node) {
+			return false
+		}
+	}
+	return true
+}
+
 // Refusal says why the cluster has no node among allowed to run on, for its storage or for its
 // templates, or returns nil.
 func (s *Sites) Refusal(c *clusterv1.Cluster, allowed []Node) error {
@@ -270,6 +304,26 @@ func (s *Sites) Refusal(c *clusterv1.Cluster, allowed []Node) error {
 	return nil
 }
 
+// forCluster is the sites as the cluster's machines see its templates: the build that
+// NodeImageBuilds.Pick selects for it, as nodeImages patches it in, in place of the newest.
+// Where that cannot be told, such as for a Talos cluster, the newest build stands.
+func (s *Sites) forCluster(ctx context.Context, r client.Reader, soak time.Duration, c *clusterv1.Cluster) *Sites {
+	if s == nil || r == nil || !RefreshesNodes(c) {
+		return s
+	}
+	t, err := NodeImageTime(c)
+	if err != nil {
+		return s
+	}
+	builds, err := ClassBuilds(ctx, r, c)
+	if err != nil {
+		return s
+	}
+	picked := *s
+	picked.pick = func(line []string) (time.Time, bool) { return builds.Pick(line, t, soak) }
+	return &picked
+}
+
 // templateLines are the template lines a cluster's machines are cloned from. A cluster whose lines
 // cannot be worked out is judged by other checks, which report why.
 func templateLines(c *clusterv1.Cluster) [][]string {
@@ -291,16 +345,25 @@ func templateLines(c *clusterv1.Cluster) [][]string {
 	return lines
 }
 
-// newest are the templates of the newest build of a line.
+// newest are the templates of the build of a line that the cluster is cloned from, the newest
+// unless the sites were judged for a cluster.
 func newest(s *Sites, line []string) []TemplateSite {
 	key := templates.LineKey(line)
 	var out []TemplateSite
+	picked, byPick := time.Time{}, false
+	if s.pick != nil {
+		picked, byPick = s.pick(line)
+	}
 	for i := range s.Templates {
 		t := &s.Templates[i]
 		if templates.LineKey(t.Tags) != key {
 			continue
 		}
 		switch {
+		case byPick:
+			if t.Built.Equal(picked) {
+				out = append(out, *t)
+			}
 		case len(out) == 0 || t.Built.After(out[0].Built):
 			out = append(out[:0], *t)
 		case t.Built.Equal(out[0].Built):
@@ -393,8 +456,8 @@ func templateNUMA(s *Sites, c *clusterv1.Cluster) bool {
 	return false
 }
 
-// storageRefusal refuses the cluster's storage, and the storages of its extra StorageClasses, which
-// must also hold disk images, where they are not available on the nodes it may use.
+// storageRefusal refuses the cluster's storage, and the storages of its extra StorageClasses, where
+// they do not hold disk images or are not available on the nodes it may use.
 func storageRefusal(s *Sites, c *clusterv1.Cluster, names []string) error {
 	storage, _, err := optionalVariable[string](c, "storage")
 	if err != nil {
@@ -411,9 +474,6 @@ func storageRefusal(s *Sites, c *clusterv1.Cluster, names []string) error {
 		if err = storageRefusalOf(s, class.Storage, names); err != nil {
 			return fmt.Errorf("StorageClass %s: %w", class.Name, err)
 		}
-		if site := s.Storages[class.Storage]; site.NoImages {
-			return fmt.Errorf("StorageClass %s: storage %s does not hold disk images. Choose another storage", class.Name, class.Storage)
-		}
 	}
 	return nil
 }
@@ -426,6 +486,8 @@ func storageRefusalOf(s *Sites, storage string, names []string) error {
 	switch {
 	case !ok:
 		return fmt.Errorf("storage %s does not exist or Kubehenge's token cannot see it. Choose another storage", storage)
+	case site.NoImages:
+		return fmt.Errorf("storage %s does not hold disk images. Choose another storage", storage)
 	case slices.ContainsFunc(names, func(n string) bool { return slices.Contains(site.Active, n) }):
 		return nil
 	case len(site.Active) == 0:
@@ -450,6 +512,9 @@ func clusterBridge(c *clusterv1.Cluster) string {
 // not see, and a name found on no node at all (which cannot be told from a VNet the token does not
 // see) leave the node in.
 func (s *Sites) hasBridge(bridge, node string) bool {
+	if s.UnappliedVNets[bridge] {
+		return false
+	}
 	if zone, isVNet := s.VNets[bridge]; isVNet {
 		applied, known := s.ZoneNodes[zone]
 		return !known || slices.Contains(applied, node)
@@ -479,8 +544,23 @@ func (s *Sites) bridgeNodes(bridge string) []string {
 
 func bridgeRefusal(s *Sites, c *clusterv1.Cluster, names []string) error {
 	bridge := clusterBridge(c)
-	if bridge == "" || slices.ContainsFunc(names, func(n string) bool { return s.hasBridge(bridge, n) }) {
+	if bridge == "" {
 		return nil
+	}
+	has := 0
+	for _, n := range names {
+		if s.hasBridge(bridge, n) {
+			has++
+		}
+	}
+	if has > 1 && s.SimpleVNets[bridge] {
+		return fmt.Errorf("VNet %s is in a simple zone, which does not connect nodes. Use a VLAN, VXLAN or EVPN zone, or allow only one node", bridge)
+	}
+	if has > 0 {
+		return nil
+	}
+	if s.UnappliedVNets[bridge] {
+		return fmt.Errorf("VNet %s is saved but not applied. Apply the SDN configuration in Proxmox VE first", bridge)
 	}
 	kind, fix := "bridge", "Create it on one of them"
 	if _, isVNet := s.VNets[bridge]; isVNet {
