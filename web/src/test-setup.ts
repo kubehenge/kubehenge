@@ -2,7 +2,7 @@
 // oxlint-disable-next-line import/no-namespace
 import * as matchers from "@testing-library/jest-dom/matchers";
 import { cleanup, configure } from "@testing-library/react";
-import { afterEach, expect, vi } from "vitest";
+import { afterEach, beforeEach, expect, vi } from "vitest";
 
 import { clearPollCaches } from "./poll-cache";
 
@@ -17,6 +17,11 @@ configure({ asyncUtilTimeout: 10_000 });
 // fake server away. happy-dom would then send the next one to the network.
 globalThis.fetch = (input) =>
   Promise.reject(new Error(`no fake server answers ${input instanceof Request ? input.url : input.toString()}`));
+
+// happy-dom's window is 1024 wide, which would make every open runs panel a sheet over the page.
+beforeEach(() => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+});
 
 afterEach(() => {
   cleanup();

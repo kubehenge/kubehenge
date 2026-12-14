@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -34,6 +35,9 @@ const (
 	maxInterfaceAnswer = maxExportFile
 	// loginFileEnv names the file the login is kept in, where the user's config folder is not the place.
 	loginFileEnv = "KUBEHENGE_LOGIN_FILE"
+	urlEnv       = "KUBEHENGE_URL"
+	caEnv        = "KUBEHENGE_CA"
+	tokenEnv     = "KUBEHENGE_PROXMOX_TOKEN" //nolint:gosec // the name of a variable, not a credential
 	loginDirMode = 0o700
 	heldTries    = 100
 	heldPause    = 10 * time.Millisecond
@@ -166,13 +170,50 @@ type interfaceClient struct {
 	signingIn bool
 }
 
-// openInterface is a client for the login on file.
+// openInterface is a client for the login made from the environment, else for the login on file.
 func openInterface(ctx context.Context) (*interfaceClient, error) {
-	l, err := readLogin(ctx)
+	l, fromEnv, err := envLogin(ctx)
+	if err == nil && !fromEnv {
+		l, err = readLogin(ctx)
+	}
 	if err != nil {
 		return nil, err
 	}
 	return newInterfaceClient(ctx, l)
+}
+
+// envLogin signs in for this run alone from KUBEHENGE_URL and KUBEHENGE_PROXMOX_TOKEN, and writes
+// no file. KUBEHENGE_URL is the switch: it tells false when that is unset, so that the login on file
+// is used, since a job may set the token alone for the template commands. As GH_TOKEN does for gh,
+// the variables win over a stored login. KUBEHENGE_CA is login's --ca.
+func envLogin(ctx context.Context) (*login, bool, error) {
+	addr := os.Getenv(urlEnv)
+	if addr == "" {
+		return nil, false, nil
+	}
+	if os.Getenv(tokenEnv) == "" {
+		return nil, false, fmt.Errorf("%s is set but %s is not: set both to sign in from the environment", urlEnv, tokenEnv)
+	}
+	l := &login{URL: interfaceURL(addr)}
+	caFile := os.Getenv(caEnv)
+	// As login does, in the appliance trust the certificate the interface serves.
+	if installer := trustIn(ctx).installerCert; caFile == "" && isFile(installer) {
+		caFile = installer
+	}
+	if caFile != "" {
+		raw, err := os.ReadFile(caFile) //nolint:gosec // the file the user named
+		if err != nil {
+			return nil, false, fmt.Errorf("%s: %w", caEnv, err)
+		}
+		if l.CAFile, err = filepath.Abs(caFile); err != nil {
+			return nil, false, fmt.Errorf("%s: %w", caEnv, err)
+		}
+		l.CA = string(raw)
+	}
+	if err := signInTo(ctx, l, "", "", "", ""); err != nil {
+		return nil, false, err
+	}
+	return l, true, nil
 }
 
 // interfaceTrust is what the CLI trusts the interface's certificate by, beside a login's CA.
@@ -330,6 +371,16 @@ const versionHeader = "X-Kubehenge-Version"
 // errLoginEnded says the interface no longer takes the login's session.
 var errLoginEnded = errors.New("the login has ended")
 
+// tokenRefusedError says the interface refused the API token. It is an errLoginEnded to the callers
+// that carry on with a newer login.
+type tokenRefusedError struct{ url string }
+
+func (e tokenRefusedError) Error() string {
+	return "the API token was refused: make a new one and run kubehenge login " + e.url + " --token-file again"
+}
+
+func (tokenRefusedError) Is(target error) bool { return target == errLoginEnded }
+
 // open sends a request and returns the answer, its body unread, once it says the request went
 // through. The caller closes the body. A command still running when kubehenge login replaces its
 // login is told that the login has ended, and carries on with the one on file.
@@ -401,7 +452,7 @@ func (c *interfaceClient) send(ctx context.Context, method, path string, body an
 		return nil, fmt.Errorf("reaching the interface: it serves plain http, not https. Run kubehenge login %s", strings.Replace(c.login.URL, "https://", "http://", 1))
 	}
 	if err != nil {
-		return nil, fmt.Errorf("reaching the interface: %w", err)
+		return nil, unreached(method, err)
 	}
 	if res.StatusCode < http.StatusBadRequest {
 		return res, nil
@@ -411,23 +462,49 @@ func (c *interfaceClient) send(ctx context.Context, method, path string, body an
 	if err != nil {
 		return nil, fmt.Errorf("reading the interface's answer: %w", err)
 	}
-	var e struct {
-		Error        string                  `json:"error"`
-		MissingRoots []appliance.MissingRoot `json:"missingRoots"`
-	}
 	// A 401 without the version refused the login itself. One with it refused something else, such
 	// as nodes whose clocks disagree, and its reason says what. So does a sign-in step's refusal.
 	signInStep := method != http.MethodDelete && strings.HasPrefix(path, "/api/session")
 	if res.StatusCode == http.StatusUnauthorized && res.Header.Get(versionHeader) == "" && !signInStep {
-		return nil, fmt.Errorf("%w: run kubehenge login %s again", errLoginEnded, c.login.URL)
-	}
-	if json.Unmarshal(answer, &e) == nil && e.Error != "" {
-		if len(e.MissingRoots) > 0 {
-			return nil, &missingRootsError{message: e.Error, roots: e.MissingRoots}
+		if c.login.Token != "" {
+			return nil, tokenRefusedError{c.login.URL}
 		}
-		return nil, errors.New(e.Error)
+		return nil, fmt.Errorf("%w: run kubehenge login %s again. Scripts should sign in with an API token, which lasts a year", errLoginEnded, c.login.URL)
 	}
-	return nil, fmt.Errorf("the interface answered %s", res.Status)
+	refusal := refusalOf(res.Status, answer)
+	if res.StatusCode == http.StatusNotFound {
+		return nil, &notFoundError{refusal}
+	}
+	return nil, refusal
+}
+
+// refusalOf is the error an answer of status that refused the request carries.
+func refusalOf(status string, answer []byte) error {
+	var e struct {
+		Error        string                  `json:"error"`
+		MissingRoots []appliance.MissingRoot `json:"missingRoots"`
+	}
+	if json.Unmarshal(answer, &e) != nil || e.Error == "" {
+		return fmt.Errorf("the interface answered %s", status)
+	}
+	if len(e.MissingRoots) > 0 {
+		return &missingRootsError{message: e.Error, roots: e.MissingRoots}
+	}
+	return errors.New(e.Error)
+}
+
+// notFoundError is the interface's 404, which a wait reads as the thing followed being absent.
+type notFoundError struct{ error }
+
+func (e *notFoundError) Unwrap() error { return e.error }
+
+// unreached is the error for a request that got no answer. A write that timed out may have been made
+// all the same, which it says.
+func unreached(method string, err error) error {
+	if timeout, ok := errors.AsType[net.Error](err); ok && timeout.Timeout() && method != http.MethodGet {
+		return errors.New("the interface did not answer in time. The request may still be running. Check before you run it again")
+	}
+	return fmt.Errorf("reaching the interface: %w", err)
 }
 
 // untrusted says how to reach an interface whose certificate the login does not trust. verr, when
@@ -475,7 +552,8 @@ until it ends or kubehenge logout removes it.
 
 Give --user to sign in as a Proxmox VE user, with the password from --password-file or
 KUBEHENGE_PASSWORD, else asked for without showing it, and --totp for an account with a second factor. That login lasts seven days
-by default and ends sooner if Proxmox VE stops accepting the user. On the appliance it survives
+by default and ends sooner if Proxmox VE stops accepting the user. Scripts should sign in with an API
+token instead, which lasts a year. On the appliance it survives
 interface restarts and breaks of up to an hour and a half. A new login ends the one it replaces.
 
 Give --token-file or set KUBEHENGE_PROXMOX_TOKEN to sign in with a Proxmox VE API token

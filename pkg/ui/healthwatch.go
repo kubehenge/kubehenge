@@ -54,6 +54,9 @@ func watchAttention(c *clusterv1.Cluster, a *attention) {
 		a.add(severityWarning, sectionControlPlane, "etcd disk slow", provisioner.EtcdLatencySummary(cond.Message), cond.LastTransitionTime.Time)
 	}
 	vmAttention(c, a)
+	if cond := meta.FindStatusCondition(c.Status.Conditions, provisioner.EtcdSnapshotCondition); cond != nil && cond.Status == metav1.ConditionFalse {
+		a.add(severityWarning, sectionBackups, "etcd snapshot failing", cond.Message, cond.LastTransitionTime.Time)
+	}
 	if cond := trueCondition(c, provisioner.StorageCondition); cond != nil {
 		severity, what := severityWarning, "Storage nearly full"
 		if cond.Reason == provisioner.StorageFull {

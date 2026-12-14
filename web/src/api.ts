@@ -54,6 +54,7 @@ import type {
   SiteCARoll,
   Storage,
   StoredCredential,
+  DeployKeyState,
   ReleasePin,
   ReleasePins,
   TalosReleases,
@@ -68,6 +69,7 @@ import type {
   Upgrades,
   Versions,
 } from "./types";
+import { tracked } from "./writes";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -180,12 +182,15 @@ function noteDemo(res: Response): void {
 /** The message for a request that got no answer at all, such as while the appliance restarts. */
 export const noAnswer = "No answer from Kubehenge. Check the connection.";
 
+/** The same for a write, which may have gone through before the answer was lost. */
+export const noAnswerToWrite = "No answer from Kubehenge. The request may still be running, so check before you retry.";
+
 async function fetchAnswer(path: string, init: RequestInit): Promise<Response> {
   try {
     return await fetch(path, init);
   } catch {
     // The browser's own text ("Failed to fetch", "NetworkError when…") tells users nothing.
-    throw new ApiError(0, noAnswer);
+    throw new ApiError(0, init.method === undefined || init.method === "GET" ? noAnswer : noAnswerToWrite);
   }
 }
 
@@ -275,9 +280,14 @@ interface Sent {
   signal?: AbortSignal;
 }
 
-// send makes one call of the API and returns its answer when it is a success. Otherwise it throws
+// send is sendOnce, with a write counted as in flight until it settles, which keeps its dialog open.
+async function send(method: string, path: string, sent: Sent = {}): Promise<Response> {
+  return method === "GET" ? sendOnce(method, path, sent) : tracked(async () => sendOnce(method, path, sent));
+}
+
+// sendOnce makes one call of the API and returns its answer when it is a success. Otherwise it throws
 // the API's own message, and a lost session returns the interface to sign-in.
-async function send(
+async function sendOnce(
   method: string,
   path: string,
   { body, form, headers: extra = {}, signal }: Sent = {},
@@ -519,6 +529,10 @@ export interface Api {
   storedCredential: (purpose: string, cluster?: ClusterRef) => Promise<StoredCredential>;
   storeCredential: (purpose: string, values: Record<string, string>, cluster?: ClusterRef) => Promise<StoredCredential>;
   removeCredential: (purpose: string, cluster?: ClusterRef) => Promise<void>;
+  /** deployKeyState asks the repository's host whether it takes the cluster's deploy key. */
+  deployKeyState: (ns: string, name: string) => Promise<DeployKeyState>;
+  /** rotateDeployKey replaces the cluster's deploy key and returns the new one. */
+  rotateDeployKey: (ns: string, name: string) => Promise<DeployKeyState>;
   apiTokens: () => Promise<ApiTokens>;
   createApiToken: (req: {
     name: string;
@@ -598,6 +612,8 @@ export interface Api {
   automaticManagement: (passphrase: string) => Promise<ManagementAutomatic>;
   /** Deletes what automaticManagement kept, and its Proxmox VE user. */
   stopAutomaticManagement: () => Promise<ManagementAutomatic>;
+  /** Replaces the API token automatic upgrades act with, deleting the old one once the new one works. */
+  replaceUpgradeToken: () => Promise<ManagementAutomatic>;
 
   storages: () => Promise<Storage[]>;
   nodes: () => Promise<PveNode[]>;
@@ -744,6 +760,8 @@ export const api: Api = {
   storedCredential: (purpose, cluster) => request("GET", credentialPath(purpose, cluster)),
   storeCredential: (purpose, values, cluster) => request("PUT", credentialPath(purpose, cluster), { values }),
   removeCredential: (purpose, cluster) => act("DELETE", credentialPath(purpose, cluster)),
+  deployKeyState: (ns, name) => request("GET", `${clusterPath(ns, name)}/gitops/key`),
+  rotateDeployKey: (ns, name) => request("POST", `${clusterPath(ns, name)}/gitops/rotate-key`),
   apiTokens: () => request("GET", "/api/tokens"),
   createApiToken: (req) => request("POST", "/api/tokens", req),
   revokeApiToken: (name) => act("DELETE", `/api/tokens/${encodeURIComponent(name)}`),
@@ -820,6 +838,7 @@ export const api: Api = {
   upgradeSettings: (settings) => request("PUT", "/api/appliance/upgrades/settings", settings),
   automaticManagement: (passphrase) => request("PUT", "/api/appliance/upgrades/management", { passphrase }),
   stopAutomaticManagement: () => request("DELETE", "/api/appliance/upgrades/management"),
+  replaceUpgradeToken: () => request("POST", "/api/appliance/upgrades/management/token"),
 
   storages: () => request("GET", "/api/proxmox/storages"),
   nodes: () => request("GET", "/api/proxmox/nodes"),

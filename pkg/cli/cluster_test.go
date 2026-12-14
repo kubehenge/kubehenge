@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"filippo.io/age"
+	"github.com/spf13/cobra"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/ui"
@@ -80,8 +81,9 @@ func TestClusterListShowsTheRunningVersionOfAnUpgrade(t *testing.T) {
 type fakeClusterAPI struct {
 	mu   sync.Mutex
 	sent []string
-	// paused makes the cluster web a paused one.
-	paused bool
+	// paused makes the cluster web a paused one, and version the one it runs.
+	paused  bool
+	version string
 }
 
 func (f *fakeClusterAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -126,7 +128,7 @@ func (f *fakeClusterAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /api/fleet/health":
 		_, _ = io.WriteString(w, `[{"namespace":"clusters","name":"web","verdict":"degraded"}]`)
 	case "GET /api/clusters/clusters/web":
-		_, _ = fmt.Fprintf(w, `{"namespace":"clusters","name":"web","paused":%t}`, f.paused)
+		_, _ = fmt.Fprintf(w, `{"namespace":"clusters","name":"web","paused":%t,"version":%q}`, f.paused, f.version)
 	case "GET /api/clusters/clusters/web/upgrade-checks":
 		if r.URL.Query().Get("version") == "v1.35.1" {
 			_, _ = io.WriteString(w, `{"removedAPIs":[],"webhooks":[],"unchecked":[],"lines":[
@@ -179,13 +181,30 @@ func loggedIn(t *testing.T, url, token string) context.Context {
 
 func runCluster(t *testing.T, url, token string, args ...string) (string, error) {
 	t.Helper()
+	out, _, err := runClusterStreams(t, url, token, args...)
+	return out, err
+}
+
+// runClusterStreams is runCluster with what the command wrote to standard error apart.
+func runClusterStreams(t *testing.T, url, token string, args ...string) (string, string, error) {
+	t.Helper()
 	cmd := newClusterCommand()
-	var out bytes.Buffer
+	// These tests are about what a command asks for. The waits have tests of their own.
+	if sub, _, err := cmd.Find(args); err == nil && sub.Flags().Lookup("no-wait") != nil && !slices.Contains(args, "--no-wait") {
+		args = append(slices.Clone(args), "--no-wait")
+	}
+	return runClusterWaiting(t, cmd, url, token, args...)
+}
+
+// runClusterWaiting runs args as they are, so a command waits as a user's does.
+func runClusterWaiting(t *testing.T, cmd *cobra.Command, url, token string, args ...string) (string, string, error) {
+	t.Helper()
+	var out, errOut bytes.Buffer
 	cmd.SetOut(&out)
-	cmd.SetErr(io.Discard)
+	cmd.SetErr(&errOut)
 	cmd.SetArgs(args)
 	err := cmd.ExecuteContext(loggedIn(t, url, token))
-	return out.String(), err
+	return out.String(), errOut.String(), err
 }
 
 // Scaling every pool away says what the plan warns of, as kubectl gets it from the webhook, before the change.
@@ -193,9 +212,9 @@ func TestClusterScaleToNoWorkersWarns(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(&fakeClusterAPI{})
 	t.Cleanup(srv.Close)
-	out, err := runCluster(t, srv.URL, "dev@pve!ci=secret", "scale", "web", "--workers", "md-0=0")
-	if err != nil || !strings.HasPrefix(out, "warning: Removes every worker.") || !strings.Contains(out, "cluster web changed") {
-		t.Errorf("scale to none = %q, %v", out, err)
+	out, errOut, err := runClusterStreams(t, srv.URL, "dev@pve!ci=secret", "scale", "web", "--workers", "md-0=0")
+	if err != nil || !strings.HasPrefix(errOut, "warning: Removes every worker.") || out != "cluster web changed\n" {
+		t.Errorf("scale to none = %q, %q, %v", out, errOut, err)
 	}
 }
 
@@ -551,7 +570,7 @@ func TestClusterCommandsSayWhatWentWrong(t *testing.T) {
 		args  []string
 		want  string
 	}{
-		{"dev@pve!ci=guess", []string{"list"}, "the login has ended: run kubehenge login " + srv.URL + " again"},
+		{"dev@pve!ci=guess", []string{"list"}, "the API token was refused: make a new one and run kubehenge login " + srv.URL + " --token-file again"},
 		{"", []string{"list"}, "not signed in: run kubehenge login URL"},
 		{"dev@pve!ci=secret", []string{"get", "gone"}, "no cluster gone"},
 		{"dev@pve!ci=secret", []string{"get", "twin"}, "clusters named twin are in a, b: give --namespace"},
@@ -563,6 +582,7 @@ func TestClusterCommandsSayWhatWentWrong(t *testing.T) {
 		{"dev@pve!ci=secret", []string{"timeouts", "web", "--control-planes", "drain=soon"}, `"soon" is not a duration such as 30m`},
 		{"dev@pve!ci=secret", []string{"timeouts", "web", "--control-planes", "wait=5m"}, "give drain, detach or deletion"},
 		{"dev@pve!ci=secret", []string{"timeouts", "web", "--control-planes", "drain=-5m"}, "is not a duration"},
+		{"dev@pve!ci=secret", []string{"timeouts", "web", "--control-planes", "drain=500ms"}, "is under a second"},
 		{"dev@pve!ci=secret", []string{"list", "-o", "xml"}, `invalid argument "xml" for "-o, --output" flag: json or yaml`},
 	} {
 		_, err := runCluster(t, srv.URL, c.token, c.args...)
@@ -575,6 +595,46 @@ func TestClusterCommandsSayWhatWentWrong(t *testing.T) {
 	}
 }
 
+// A node no cluster has machines on is an empty result, not a failure, so a script can count it.
+func TestClusterListWithNothingOnTheNodePrintsAnEmptyList(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(&fakeClusterAPI{})
+	t.Cleanup(srv.Close)
+	for output, want := range map[string]string{"json": "[]", "yaml": "[]"} {
+		out, err := runCluster(t, srv.URL, "dev@pve!ci=secret", "list", "--node", "pve9", "-o", output)
+		if err != nil || strings.TrimSpace(out) != want {
+			t.Errorf("-o %s = %q, %v, want %s", output, out, err, want)
+		}
+	}
+}
+
+// Deleting a cluster that is gone says so and succeeds, so a repeated cleanup step passes.
+func TestClusterDeleteOfAClusterAlreadyGoneSucceeds(t *testing.T) {
+	t.Parallel()
+	fake := &fakeClusterAPI{}
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+	out, err := runCluster(t, srv.URL, "dev@pve!ci=secret", "delete", "nope", "--yes")
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if err != nil || out != "cluster nope is already gone\n" || len(fake.sent) != 0 {
+		t.Errorf("delete = %q, %v, sent %v", out, err, fake.sent)
+	}
+}
+
+func TestClusterDeleteOfAClusterAlreadyGoneInANamespaceSucceeds(t *testing.T) {
+	t.Parallel()
+	fake := &fakeClusterAPI{}
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+	out, err := runCluster(t, srv.URL, "dev@pve!ci=secret", "delete", "web", "--namespace", "elsewhere", "--yes")
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if err != nil || out != "cluster web is already gone\n" || len(fake.sent) != 0 {
+		t.Errorf("delete = %q, %v, sent %v", out, err, fake.sent)
+	}
+}
+
 func TestClusterListShowsTheNodesAndFiltersByOne(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(&fakeClusterAPI{})
@@ -584,8 +644,9 @@ func TestClusterListShowsTheNodesAndFiltersByOne(t *testing.T) {
 	if err != nil || !strings.Contains(out, "pve1,pve2") || strings.Contains(out, "twin") {
 		t.Errorf("--node pve2: %v\n%s", err, out)
 	}
-	if _, err = runCluster(t, srv.URL, token, "list", "--node", "pve9"); err == nil || !strings.Contains(err.Error(), "no cluster has machines on Proxmox VE node pve9") {
-		t.Errorf("--node pve9: %v", err)
+	out, err = runCluster(t, srv.URL, token, "list", "--node", "pve9")
+	if err != nil || strings.Contains(out, "web") || !strings.HasPrefix(out, "NAMESPACE") {
+		t.Errorf("--node pve9: %v\n%s", err, out)
 	}
 	out, err = runCluster(t, srv.URL, token, "list", "--node", "pve1", "-o", "yaml")
 	if err != nil || !strings.Contains(out, "name: web") || strings.Contains(out, "twin") || strings.HasPrefix(out, "[") {
@@ -627,15 +688,26 @@ func TestOnlyTheCommandsFindingAClusterTakeANamespace(t *testing.T) {
 	}
 }
 
+// A change to a paused cluster is stored and ends at once, since Cluster API acts on it only after a resume.
+func TestClusterScaleOfAPausedClusterDoesNotWait(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(&fakeClusterAPI{paused: true})
+	t.Cleanup(srv.Close)
+	out, _, err := runClusterWaiting(t, newClusterCommand(), srv.URL, "dev@pve!ci=secret", "scale", "web", "--workers", "md-0=4", "--timeout", "2s")
+	if err != nil || !strings.Contains(out, "is resumed") {
+		t.Errorf("scale: %q, %v", out, err)
+	}
+}
+
 // A change to a paused cluster says so, and a resume does not.
 func TestClusterScaleSaysTheClusterIsPaused(t *testing.T) {
 	t.Parallel()
 	fake := &fakeClusterAPI{paused: true}
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
-	out, err := runCluster(t, srv.URL, "dev@pve!ci=secret", "scale", "web", "--workers", "md-0=4")
-	if err != nil || !strings.Contains(out, ui.PausedWarning) {
-		t.Errorf("scale: %q, %v", out, err)
+	out, errOut, err := runClusterStreams(t, srv.URL, "dev@pve!ci=secret", "scale", "web", "--workers", "md-0=4")
+	if err != nil || !strings.Contains(errOut, ui.PausedWarning) || strings.Contains(out, "paused") {
+		t.Errorf("scale: %q, %q, %v", out, errOut, err)
 	}
 	if out, err = runCluster(t, srv.URL, "dev@pve!ci=secret", "resume", "web"); err != nil || strings.Contains(out, "paused") {
 		t.Errorf("resume: %q, %v", out, err)
