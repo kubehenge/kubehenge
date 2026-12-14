@@ -12,12 +12,14 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"sigs.k8s.io/yaml"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
@@ -29,9 +31,16 @@ const (
 	mib = 1 << 20
 	// appliancePoll is how often a command that waits asks again.
 	appliancePoll = 2 * time.Second
+	// pollTries and pollRetryPause bound how a failed poll is asked again.
+	pollTries      = 3
+	pollRetryPause = 500 * time.Millisecond
+	// pollOutage is how long a wait on a run rides out failed polls before it gives up.
+	pollOutage = 5 * time.Minute
 	// snapshotWait and restoreWait bound how long take and restore wait for the result.
 	snapshotWait = 15 * time.Minute
 	restoreWait  = time.Hour
+	// applianceUpgradeWait bounds how long upgrade waits for the result, restart included.
+	applianceUpgradeWait = 30 * time.Minute
 	// tabWidth and columnGap lay the tables out as kubectl's are.
 	tabWidth  = 4
 	columnGap = 2
@@ -239,23 +248,91 @@ func upgradeLines(st *appliance.UpdateStatus) [][2]string {
 }
 
 func (o *applianceOptions) upgradeCommand() *cobra.Command {
+	var noWait bool
+	timeout := applianceUpgradeWait
 	cmd := &cobra.Command{
 		Use:   "upgrade VERSION",
 		Short: "Upgrade the appliance to a newer signed release",
 		Long: `Upgrade the appliance to a newer signed release. The interface restarts on the new release.
 If it does not come up, the updater puts the old release back. "kubehenge appliance upgrades" shows
-how the upgrade went.`,
+how the upgrade went.
+
+It waits until the upgrade ends, with one line on standard error per step, and rides out the
+restart. It exits non-zero when the upgrade failed or was rolled back. An upgrade ends every login, so
+only one made with an API token sees its end. --no-wait returns once it is asked for.`,
 		Args: argsSay(cobra.ExactArgs(1), "give the version to upgrade to"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
+				var before struct {
+					Status *appliance.UpdateStatus `json:"status"`
+				}
+				if _, err := s.call(ctx, http.MethodGet, "/api/appliance/upgrades", nil, &before); err != nil {
+					return err
+				}
 				if _, err := s.call(ctx, http.MethodPost, "/api/appliance/upgrades", map[string]string{"version": args[0]}, nil); err != nil {
 					return err
 				}
-				return say(cmd, "Upgrading to "+args[0])
+				if err := say(cmd, "Upgrading to "+args[0]); err != nil || noWait {
+					return err
+				}
+				return s.untilUpgraded(ctx, cmd.ErrOrStderr(), before.Status, timeout)
 			})
 		},
 	}
+	waitFlags(cmd.Flags(), &noWait, &timeout, applianceUpgradeWait)
 	return cmd
+}
+
+// untilUpgraded follows the updater's upgrade started after before until it ends, one line per step.
+func (s *applianceSession) untilUpgraded(ctx context.Context, out io.Writer, before *appliance.UpdateStatus, timeout time.Duration) error {
+	var step string
+	return follow(ctx, timeout, "the upgrade", "the appliance", func(ctx context.Context) (bool, error) {
+		var v struct {
+			Status *appliance.UpdateStatus `json:"status"`
+		}
+		if _, err := s.call(ctx, http.MethodGet, "/api/appliance/upgrades", nil, &v); err != nil {
+			// The upgrade ends every session, so a password login cannot see its end. That is no failure.
+			if errors.Is(err, errLoginEnded) && !errors.As(err, new(tokenRefusedError)) {
+				_, _ = fmt.Fprintln(out, "upgrade: the upgrade ended this login. Run kubehenge login again, then kubehenge appliance upgrades")
+				return true, nil
+			}
+			return false, err
+		}
+		st := v.Status
+		// A status that is not newer than the one from before the request is an older upgrade's.
+		if st == nil || (before != nil && !st.Time.After(before.Time)) {
+			return false, nil
+		}
+		if st.Step != "" && st.Step != step {
+			step = st.Step
+			_, _ = fmt.Fprintf(out, "upgrade: %s\n", step)
+		}
+		switch st.State {
+		case appliance.StateUpdating:
+			return false, nil
+		case appliance.StateSucceeded:
+			return true, nil
+		}
+		return true, upgradeFailure(st)
+	})
+}
+
+// upgradeFailure says how an upgrade that did not succeed ended.
+func upgradeFailure(st *appliance.UpdateStatus) error {
+	how := fmt.Sprintf("the upgrade to %s ended as %s", orNone(st.To), st.State)
+	switch {
+	case st.RolledBack:
+		how = fmt.Sprintf("the upgrade to %s failed and was rolled back to %s", orNone(st.To), st.From)
+	case st.State == appliance.StateFailed:
+		how = fmt.Sprintf("the upgrade to %s failed", orNone(st.To))
+	}
+	return fmt.Errorf("%s: %s", how, cmp.Or(st.Error, "no reason given"))
+}
+
+// waitFlags adds the flags of a command that waits for the appliance's run to end.
+func waitFlags(f *pflag.FlagSet, noWait *bool, timeout *time.Duration, def time.Duration) {
+	f.BoolVar(noWait, "no-wait", false, "ask for it and return, without waiting for the run to end")
+	f.DurationVar(timeout, "timeout", def, "how long to wait before stopping, while the run goes on in the appliance")
 }
 
 func (o *applianceOptions) etcdBackupsCommand() *cobra.Command {
@@ -466,6 +543,7 @@ func (o *applianceOptions) snapshotsCommand() *cobra.Command {
 
 func (o *applianceOptions) takeSnapshotCommand() *cobra.Command {
 	wait := true
+	timeout := snapshotWait
 	cmd := &cobra.Command{
 		Use:   "take",
 		Short: "Take a snapshot of the management cluster's etcd now",
@@ -482,7 +560,7 @@ func (o *applianceOptions) takeSnapshotCommand() *cobra.Command {
 				if !wait {
 					return say(cmd, "Taking a snapshot")
 				}
-				taken, err := s.untilTaken(ctx, &before)
+				taken, err := s.untilTaken(ctx, &before, timeout)
 				if err != nil {
 					return err
 				}
@@ -491,17 +569,22 @@ func (o *applianceOptions) takeSnapshotCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&wait, "wait", true, "wait until the snapshot is stored")
+	cmd.Flags().DurationVar(&timeout, "timeout", snapshotWait, "how long to wait before failing, while the snapshot goes on in the appliance")
 	return cmd
 }
 
 // untilTaken waits for the snapshot asked for after before, and returns its name.
-func (s *applianceSession) untilTaken(ctx context.Context, before *appliance.EtcdBackupStatus) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, snapshotWait)
+func (s *applianceSession) untilTaken(ctx context.Context, before *appliance.EtcdBackupStatus, timeout time.Duration) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	for {
 		var now appliance.EtcdBackupStatus
-		if _, err := s.call(ctx, http.MethodGet, "/api/appliance/etcd-backups", nil, &now); err != nil {
-			return "", err
+		err := retryPoll(ctx, func() error {
+			_, callErr := s.call(ctx, http.MethodGet, "/api/appliance/etcd-backups", nil, &now)
+			return callErr
+		})
+		if err != nil {
+			return "", fmt.Errorf("stopped waiting for the snapshot, which goes on in the appliance: %w", err)
 		}
 		switch {
 		case now.Taking:
@@ -511,7 +594,7 @@ func (s *applianceSession) untilTaken(ctx context.Context, before *appliance.Etc
 			return "", errors.New(now.Error)
 		}
 		if err := pause(ctx); err != nil {
-			return "", fmt.Errorf("waiting for the snapshot: %w", err)
+			return "", fmt.Errorf("stopped waiting for the snapshot, which goes on in the appliance: %w", err)
 		}
 	}
 }
@@ -559,21 +642,35 @@ needs --overwrite. A required passphrase comes from --passphrase-file or KUBEHEN
 }
 
 func (o *applianceOptions) cancelCommand() *cobra.Command {
-	return &cobra.Command{
+	var noWait bool
+	timeout := restoreWait
+	cmd := &cobra.Command{
 		Use:   "cancel",
 		Short: "Stop the apply or removal of the management cluster under way",
 		Long: `Stop the apply or removal of the management cluster under way. OpenTofu finishes the calls it is
-making and saves its state, so applying again carries on from there. It does not wait for the run to end.`,
+making and saves its state, so applying again carries on from there.
+
+It waits until the run has ended, then exits 0 whatever state the run ended in. --no-wait returns once
+the cancel is asked for.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
 				if _, err := s.call(ctx, http.MethodPost, "/api/setup/cancel", nil, nil); err != nil {
 					return err
 				}
-				return say(cmd, "Cancelling. The run ends once OpenTofu has saved its state")
+				if err := say(cmd, "Cancelling. The run ends once OpenTofu has saved its state"); err != nil || noWait {
+					return err
+				}
+				job, err := s.untilJobEnded(ctx, cmd.ErrOrStderr(), timeout)
+				if err != nil {
+					return err
+				}
+				return say(cmd, "The run ended: "+job.State)
 			})
 		},
 	}
+	waitFlags(cmd.Flags(), &noWait, &timeout, restoreWait)
+	return cmd
 }
 
 func (o *applianceOptions) statePassphraseCommand() *cobra.Command {
@@ -624,74 +721,87 @@ again. The passphrase required so far comes from --passphrase-file or KUBEHENGE_
 
 func (o *applianceOptions) managementUpgradesCommand() *cobra.Command {
 	var passphraseFile string
-	var on, off bool
+	var on, off, newToken bool
 	cmd := &cobra.Command{
 		Use:   "management-upgrades",
-		Short: "Switch automatic upgrades of the management cluster on or off",
+		Short: "Switch automatic upgrades of the management cluster on or off, or give them a new token",
 		Long: `Switch automatic upgrades of the management cluster on or off. They are on from the first apply
 until switched off. --on also renews them after a restore lost their key. Where the state requires a passphrase, --on asks for it, from --passphrase-file or
-KUBEHENGE_PASSPHRASE.`,
+KUBEHENGE_PASSPHRASE.
+
+--new-token replaces the Proxmox VE API token they act with, while they stay on. The new token is made
+and checked first, and the old one is deleted only once the new one is kept.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if on == off {
-				return errors.New("give --on or --off")
+			if len(slices.DeleteFunc([]bool{on, off, newToken}, func(chosen bool) bool { return !chosen })) != 1 {
+				return errors.New("give --on, --off or --new-token")
 			}
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
-				if off {
-					if _, err := s.call(ctx, http.MethodDelete, "/api/appliance/upgrades/management", nil, nil); err != nil {
-						return err
-					}
-					return say(cmd, "Off. The appliance keeps nothing to apply the management cluster with")
+				const path = "/api/appliance/upgrades/management"
+				switch {
+				case newToken:
+					return callThenSay(ctx, cmd, s, http.MethodPost, path+"/token", nil, "New token. The old one is deleted")
+				case off:
+					return callThenSay(ctx, cmd, s, http.MethodDelete, path, nil, "Off. The appliance keeps nothing to apply the management cluster with")
 				}
 				passphrase, err := secretFrom(passphraseFile, "KUBEHENGE_PASSPHRASE")
 				if err != nil {
 					return err
 				}
-				if _, err := s.call(ctx, http.MethodPut, "/api/appliance/upgrades/management", map[string]string{passphraseField: passphrase}, nil); err != nil {
-					return err
-				}
-				return say(cmd, "On. The management cluster follows each Kubehenge upgrade in the upgrade hour")
+				return callThenSay(ctx, cmd, s, http.MethodPut, path, map[string]string{passphraseField: passphrase}, "On. The management cluster follows each Kubehenge upgrade in the upgrade hour")
 			})
 		},
 	}
 	f := cmd.Flags()
 	f.BoolVar(&on, "on", false, "switch them on")
 	f.BoolVar(&off, "off", false, "switch them off")
+	f.BoolVar(&newToken, "new-token", false, "replace their API token")
 	f.StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
 	return cmd
 }
 
-// untilJobEnds follows the appliance's run until it ends. It prints its log as it grows.
-func (s *applianceSession) untilJobEnds(ctx context.Context, out io.Writer) error {
-	ctx, cancel := context.WithTimeout(ctx, restoreWait)
-	defer cancel()
+func callThenSay(ctx context.Context, cmd *cobra.Command, s *applianceSession, method, path string, body any, done string) error {
+	if _, err := s.call(ctx, method, path, body, nil); err != nil {
+		return err
+	}
+	return say(cmd, done)
+}
+
+// untilJobEnds follows the appliance's run until it ends, for at most timeout. It prints its log as
+// it grows, and asks again for as long as pollOutage after polls fail, as a restarting service does.
+func (s *applianceSession) untilJobEnds(ctx context.Context, out io.Writer, timeout time.Duration) error {
+	job, err := s.untilJobEnded(ctx, out, timeout)
+	if err != nil {
+		return err
+	}
+	if job.State == appliance.StateFailed {
+		return fmt.Errorf("%s\nTo report it, write the bundle with: kubehenge diagnose --management", job.Error)
+	}
+	return nil
+}
+
+// untilJobEnded is untilJobEnds without a verdict on how the run ended: it returns the run.
+func (s *applianceSession) untilJobEnded(ctx context.Context, out io.Writer, timeout time.Duration) (*appliance.JobView, error) {
+	var ended *appliance.JobView
 	printed := 0
-	for {
+	err := follow(ctx, timeout, "the run", "the appliance, so follow it on the Runs page of the interface", func(ctx context.Context) (bool, error) {
 		var v struct {
 			Job *appliance.JobView `json:"job"`
 		}
 		if _, err := s.call(ctx, http.MethodGet, "/api/setup", nil, &v); err != nil {
-			return runGoesOn(err)
+			return false, err
 		}
 		if v.Job == nil {
-			return errors.New("the interface shows no run")
+			return true, errors.New("the interface shows no run")
 		}
 		printed = printLog(out, v.Job, printed)
-		switch v.Job.State {
-		case appliance.StateSucceeded:
-			return nil
-		case appliance.StateFailed:
-			return fmt.Errorf("%s\nTo report it, write the bundle with: kubehenge diagnose --management", v.Job.Error)
+		if v.Job.State == appliance.StateSucceeded || v.Job.State == appliance.StateFailed {
+			ended = v.Job
+			return true, nil
 		}
-		if err := pause(ctx); err != nil {
-			return runGoesOn(err)
-		}
-	}
-}
-
-// runGoesOn words the end of a wait that did not see the run end: the run itself carries on.
-func runGoesOn(err error) error {
-	return fmt.Errorf("stopped waiting for the run: %w, but it goes on in the appliance, so follow it on the Runs page of the interface", err)
+		return false, nil
+	})
+	return ended, err
 }
 
 // printLog prints the lines of the run's log after the first printed, and returns how many there
@@ -758,6 +868,25 @@ func readNamedFile(path string) ([]byte, error) {
 		return nil, fmt.Errorf("reading %s: %w", path, pathErr.Err)
 	}
 	return nil, fmt.Errorf("reading %s: %w", path, err)
+}
+
+// retryPoll asks again after a failed poll, as a restarting interface or a proxy's 502 fails one.
+// It returns the last failure, at once when ctx has ended.
+func retryPoll(ctx context.Context, poll func() error) error {
+	var err error
+	for try := range pollTries {
+		if err = poll(); err == nil || ctx.Err() != nil {
+			return err
+		}
+		if try < pollTries-1 {
+			select {
+			case <-ctx.Done():
+				return err
+			case <-time.After(pollRetryPause):
+			}
+		}
+	}
+	return err
 }
 
 func pause(ctx context.Context) error {
