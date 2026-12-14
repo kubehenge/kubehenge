@@ -1296,7 +1296,6 @@ Rotate the CAs yourself with `talosctl`, as for a workload cluster running Talos
   - **Timed out:** check that its VMs run and the appliance reaches them.
   - Otherwise use **Admin credentials**, or apply the management cluster again from the Administration page.
 
-
 ## Reporting a problem
 
 Report bugs on GitHub with what you did, what happened, and the relevant lines of the logs above. Report vulnerabilities privately, as `SECURITY.md` describes.
