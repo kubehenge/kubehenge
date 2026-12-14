@@ -94,6 +94,7 @@ type Firewalls interface {
 // Guests are the VMs a signed-in user sees in Proxmox VE, and how they run.
 type Guests interface {
 	PoolMembers(ctx context.Context, t *pve.Ticket, pool string) ([]pve.Member, error)
+	ManagementRuns(ctx context.Context, t *pve.Ticket) (bool, error)
 	VMLoad(ctx context.Context, t *pve.Ticket, node string, vmid int) ([]pve.LoadPoint, error)
 	Templates(ctx context.Context, t *pve.Ticket, pool string) ([]pve.Member, error)
 	BackupCovers(ctx context.Context, t *pve.Ticket, vmid int) (bool, error)
@@ -230,6 +231,8 @@ type Server struct {
 	sessions   *sessions
 	limiter    *limiter
 	followMu   sync.Mutex
+	finishMu   sync.Mutex
+	etcdSeen   provisioner.EtcdHealthSeen
 	tokens     tokenUsers
 	activeKube atomic.Pointer[client.Client]
 	// upgradeWait says why the automatic management-cluster upgrade is not starting, or is nil.
@@ -736,6 +739,7 @@ func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request, user)) h
 		// in see the version, so it tells no one else what to attack.
 		w.Header().Set(versionHeader, release.Version)
 		s.followUpgrade(r, user{session: sess, ticket: ticket})
+		s.finishApply(r, user{session: sess, ticket: ticket})
 		next(w, r, user{session: sess, ticket: ticket})
 	}
 }

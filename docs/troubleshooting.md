@@ -286,10 +286,13 @@ A run needs these:
 | "context deadline exceeded" for a `helm_release` | The release's pods did not get ready in time. After a failed run, the log ends with why, when the management cluster's API answers: "What the management cluster's pods wait for" names each pod and why, such as too little memory on the nodes. "The hook Jobs" gives the last 50 log lines of each Job that failed or still runs, "The providers that are not ready" gives each Cluster API provider's version and conditions, and "The latest warnings" the newest Warning events of those namespaces. The error line names the provider or condition that held the run up. When the API does not answer within a few seconds, the log says so in one line and adds nothing else. |
 | "The management cluster is being applied or removed" or "the appliance upgrade is finishing its checks" | A run is going on. Wait for that to finish. |
 | A wrong passphrase, where one is required | An apply cannot read the state. The admin credentials and removal answer "the passphrase does not open the management cluster's state". The passphrase has to be the one set when it was required. After five wrong ones within 15 minutes, the admin credentials refuse further tries until those 15 minutes are up. A lost passphrase cannot be recovered ([what still works, and how to start over](install.md#losing-the-passphrase)). |
+| "the state file … does not parse" or "is empty" | The file `terraform.tfstate` in the appliance's management folder was cut short, as by a full disk. The passphrase is not the problem. Where the message gives a `cp` line, OpenTofu's previous copy parses: run that line, then try again. Else import an [export](install-settings.md#export-for-a-new-appliance). |
+| "a removal of the management cluster did not finish. Remove it again to finish it …" | A removal was cut off or failed after it began. An apply waits until it has ended, since it could make a second backup volume. Remove again, which also clears what a removal cut off after its destroy left. |
 | "The appliance stopped during the run" | The appliance restarted while a run was going on. Apply again. |
 | "got no worker upid - start worker failed" | Proxmox VE did not start a task, as happens when another task ends at that moment. A download runs again by itself, up to three runs. For a VM, remove the VM it left locked with `qm destroy <id>`, then apply again. |
 | `failed calling webhook` with `no route to host` or `connection refused` | The webhook's pod was not serving yet, as after a node restart. The apply runs again by itself, up to three runs. If the last one fails the same way, `kubectl get pods -A` shows which pod does not get ready. |
 | "this appliance's state is from apply N, and the management cluster is at apply M" | A newer state changed the cluster since this one was saved. A snapshot rollback, an older backup or a second appliance does that. Restore the newest backup instead, or use the appliance that applied last. To go ahead with this state, [take the cluster over](install-settings.md#a-state-older-than-the-management-cluster). The next apply undoes the newer changes. |
+| "the management cluster was last applied by Kubehenge X, and this appliance runs Y" | An appliance restored from an older backup meets a management cluster that a newer release made. Applying or taking over from it would lower the chart, the ClusterClasses and the provider versions, so both are refused. Upgrade the appliance with `install.sh --upgrade`, then apply again. |
 | "another appliance started applying the management cluster at the same time" | Two appliances act on one cluster. Stop one of them, then apply again from the other. |
 | "job wait-for-providers failed" after ten minutes | A provider was not installed or did not roll out. `kubectl -n capi-operator-system logs job/wait-for-providers` names each one with the Cluster API Operator's reason. A lowered version is a case of its own ([below](#a-provider-version-was-lowered)). |
 | "job provider-manifests failed" | A provider's files could not be downloaded within ten minutes, or one did not match its digest. `kubectl -n capi-operator-system logs job/provider-manifests` names the file. A mismatch means the release's file is not the one the tested set names. Nothing of it was installed. |
@@ -388,6 +391,16 @@ A build from the interface or the weekly build is tried three times, 2 and then 
 | "… lists … with the SHA-256 …, not the pinned …" | The publisher's signed checksum for the node OS's cloud image is not the one this Kubehenge release pins. Nothing was imported. Update Kubehenge. If the newest release fails the same way, report it. |
 | "the publisher keeps … in none of its folders" | Neither the publisher's mirror nor its vault holds the cloud image this Kubehenge release pins ([templates.md](templates.md#image-checks)). Check that the appliance reaches both, then try again. If they answer and the image is gone, update Kubehenge. |
 | A command in the build VM failed, such as the package manager, with the end of the build's log below the error | The VM has no network. Its packages come from the disk the appliance made, so a package that is missing there names the dependency the appliance could not resolve. A package whose signature does not check out stops the build the same way. A Talos build's VM has to reach the addresses the build needs ([architecture.md](architecture.md#hosts-each-part-reaches)), by DHCP on its bridge or its static address. |
+
+### An address is held for a VM no machine owns
+
+A new machine is refused an address, or an address is missing from the range, with the event `AddressHeld` on the cluster. A VM that the management cluster forgot (after a restore, say) still answers on it, so the controller holds it instead of giving it to a new machine. List the holds:
+
+```sh
+kubectl get ipaddresses.ipam.cluster.x-k8s.io -A -l kubehenge.dev/held-for-vm
+```
+
+The label is the VM's ID. Drain and delete the VM's node and delete the VM in Proxmox VE. The hold goes within a minute, with no second step. Holds need **Nodes' boot logs** on ([install-settings.md](install-settings.md#nodes-boot-logs)).
 
 ### Node addresses run out
 
@@ -716,6 +729,7 @@ Kubehenge's controller holds a cluster's backups back, neither installing nor re
 | `BackupsInvalid` | The backup settings are ones Velero would not take, such as a schedule it cannot read. The event says which. Correct them under **Options**, or in the `backups` variable. |
 | `BackupCredentialMissing`, `"no credential of the cluster's own for the backup target, for which the one for every cluster never stands in: type one in for it in the interface, or name a Secret of the cluster's velero namespace in existingSecret"` | Store the cluster's own key, or name such a Secret. Backups wait until then. |
 | "Secret … holds no accessKeyID and secretAccessKey" | The credential named lacks one or both of its keys. Store it again. |
+| Condition `BackupKeysGone` | The cluster's `<cluster>-backup-keys` Secret was deleted after the keys were made. Kubehenge makes no new ones, since its backups and etcd snapshots could not be read with them, and writes no new data meanwhile. Put the Secret back, from the cluster's stored spec with `kubehenge cluster create --from <file>` ([clusters.md](clusters.md)). The condition clears on the next reconcile. |
 
 A create that carries a backup key can answer "another create of cluster … is under way". An earlier create of that name was cut short. Create again once 30 seconds have passed.
 
@@ -775,6 +789,7 @@ Component names are `out_<name>`, with hyphens as underscores. Alloy drops what 
 - **`EtcdRestoreFailed`**, "restore from …: …", means the restore stopped, for the reason that follows, which the **Backups** view shows too.
   - One that failed before etcd was restored started every control plane again as it was. One that failed after finished the restore ([clusters.md](clusters.md#restore-etcd)).
   - "… control-plane nodes left unchanged. Restore by hand as the steps say" means you should follow the steps **Restore…** lists for the snapshot.
+  - "another restore script still runs on this node" means an earlier restore step is still working on the node. The controller starts nothing under it. Wait for it to end, then restore again.
   - "control-plane machine … has no VM yet. Restore once all are running" means you should wait until every control-plane machine has its VM, then restore again.
 
 ### HA writes and restore steps
@@ -968,7 +983,7 @@ The condition's reason says where renewal stands:
 | `Renewing` | The machines holding them are being replaced, which renews them. kubeadm's control plane does so itself. For RKE2 and k3s the controller rolls the workers' pool, and rolls k3s's control plane through its `rolloutAfter`. An RKE2 control plane of three or more machines is replaced one machine at a time, through its health check. An event `RenewingCertificates` names the machines. `CertificatesRenewed` says when nothing runs out within 60 days any more. |
 | `Paused` | The cluster is paused (`spec.paused`). Nothing replaces the machines. Resume it and the controller renews them. A cluster paused for a week or more also shows **Paused since** on its Health page. |
 | `RestartNeeded` | An RKE2 control plane of fewer than three machines cannot be replaced one at a time without stopping the cluster. Restart `rke2-server` on the node the message names (`systemctl restart rke2-server`). RKE2 renews certificates on a restart once they are within 120 days of running out. |
-| `NotRenewed` | They run out within 30 days and nothing renewed them. The message says how to fix each. Replace a machine whose replacement stalled, once the rest of the cluster is healthy. Look at the control-plane provider's log for a kubeconfig or talosconfig it did not renew. Rotate the cluster's CAs as the distribution documents. |
+| `NotRenewed` | They run out within 30 days and nothing renewed them. The message says how to fix each. Replace a machine whose replacement stalled, once the rest of the cluster is healthy. Look at the control-plane provider's log for a kubeconfig or talosconfig it did not renew. Rotate the cluster's CAs as the distribution documents. A control plane of fewer than three machines is restarted (`rke2-server`, `k3s`) or renewed in place (`kubeadm certs renew all`), never deleted, since its machine holds etcd's only copy. |
 
 #### The default certificate is not issued
 
@@ -1102,7 +1117,7 @@ A machine being deleted keeps its VM until Cluster API's Proxmox VE provider des
 
 #### Forgetting a machine stuck in deletion
 
-A machine that has been deleting for 20 minutes gets the condition `MachineDeletionStalled`, with the reason in its message. The reason is an offline node, a node in maintenance, an unlisted VM, or a VM capmox leaves though its node answers.
+A machine that has been deleting for 20 minutes gets the condition `MachineDeletionStalled`, with the reason in its message. The reason is an offline node, a node in maintenance, an unlisted VM, a lock on the VM such as a backup holds, or a VM capmox leaves though its node answers.
 
 To release such a machine without waiting for its node, forget it. Its VM stays in Proxmox VE, so remove it there if it is still listed.
 
@@ -1186,11 +1201,11 @@ kubectl -n <namespace> get events --field-selector reason=LeftBehind
 
 ### Management cluster etcd backups
 
-**Administration, Backups** shows the last snapshot's error, as does `kubehenge appliance etcd-backups` in the appliance's shell. The appliance tries again 15 minutes later. `journalctl -u kubehenge` inside the appliance logs each one.
+**Administration, Backups** shows the last snapshot's error, as does `kubehenge appliance etcd-backups` in the appliance's shell. After a failure the appliance tries again 15 minutes later. `journalctl -u kubehenge` inside the appliance logs each one.
 
 - **"reaching etcd: … etcd snapshot: …"** or **"reaching the Talos API of …"** means no control-plane node's Talos API (port 50000), or etcd behind it, answered. Check that the VMs run and that port 50000 is open from the appliance.
 - **"the snapshots' talosconfig: …"** or a refusal by the Talos API means the talosconfig kept for snapshots expired or no longer matches the management cluster's CA. Apply the management cluster again, which makes a new one, or **Change…** the backups.
-- **"target …: …"** or **"deleting older snapshots: …"** means the target refused the access key, or the key may not delete there. In the second case the snapshot was taken and only the removal of the oldest failed.
+- **"target …: …"** or **"deleting older snapshots: …"** means the target refused the access key, or the key may not delete there. In the second case the snapshot counts as taken, the next follows at the usual interval and only the removal of the oldest failed.
 - **"the passphrase does not open the target's key for the management cluster's snapshots"** means the target holds a key stored under another state's passphrase. See [details](install-settings.md#management-cluster-etcd-backups).
 
 #### A restore of the management cluster fails
@@ -1237,7 +1252,7 @@ Clusters changed since the snapshot go back to then, and the controller [lists w
 After a restore of the management cluster, and then daily, the controller compares every cluster with the VMs in its pool.
 
 - **VMs missing** on a cluster's Health means none of its VMs exists, as for a cluster deleted since the snapshot. Delete the cluster, or create it again with `kubehenge cluster create --from <spec>` after restoring its VMs.
-- **Unowned VMs** on the management cluster's Health means VMs in Kubehenge's pools that no cluster owns, as for a cluster created since the snapshot. Delete them in Proxmox VE when you are sure.
+- **Unowned VMs** on the management cluster's Health means VMs in Kubehenge's pools that no cluster owns, as for a cluster created since the snapshot. Delete them in Proxmox VE when you are sure. Their addresses are held meanwhile ([below](#an-address-is-held-for-a-vm-no-machine-owns)).
 - The token that lists the VMs must see them. A list with no VM at all is taken as a token that sees nothing, and marks no cluster.
 
 `kubehenge cluster create --from` restores the spec's Secrets with the appliance's recovery key, which an export carries. It names any Secret it cannot open. `--without-secrets` goes on without them.
@@ -1258,7 +1273,9 @@ The appliance, the management cluster and every cluster check the Proxmox VE API
   - Ask for the upgrade again, or run `install.sh --upgrade` again.
 - **An `install.sh --upgrade` was cut off**, such as by a dropped SSH session. Only running `install.sh --upgrade` again undoes it, and the appliance refuses its own upgrades until then.- **The browser says the certificate expired.** Renew it with `install.sh --certificate` ([upgrading.md](upgrading.md#the-interfaces-certificate)). The interface warns administrators 30 days ahead.
 - The interface keeps working while the management cluster is unwell. Pages that need it say the management cluster did not answer.
-  - Use **Admin credentials**, or apply the management cluster again from the Administration page.
+  - Start its VMs first. With most of its control planes down, etcd has no quorum and an apply cannot finish.
+  - When the VMs run but etcd does not recover, use **Restore…** under **Backups** ([details](install-settings.md#restoring-a-snapshot)). When the VMs are gone, see [The management cluster's VMs are lost](#the-management-clusters-vms-are-lost).
+  - Otherwise use **Admin credentials**, or apply the management cluster again from the Administration page.
 
 ## Reporting a problem
 

@@ -100,6 +100,9 @@ func newVMFixture(t *testing.T) *vmFixture {
 			m.Name, m.Status.NodeRef = "web-md-0", clusterv1.MachineNodeReference{}
 		}
 		pm.SetLabels(map[string]string{clusterv1.ClusterNameLabel: "web"})
+		if err := unstructured.SetNestedField(pm.Object, providerIDOf(int64(101+i)), "spec", "providerID"); err != nil {
+			t.Fatal(err)
+		}
 		objs = append(objs, m, pm)
 	}
 	kube := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).WithStatusSubresource(&clusterv1.Cluster{}, &clusterv1.Machine{}, proxmoxClusterObject()).Build()
@@ -108,6 +111,9 @@ func newVMFixture(t *testing.T) *vmFixture {
 		names:   map[int64]string{101: "web-cp-0", 102: "web-cp-1", 103: "web-cp-2", 104: "web-cp-3"},
 		pools:   map[int64]string{101: webPool, 102: webPool, 103: webPool, 104: webPool},
 		vmNodes: map[int64]string{101: "pve1", 102: "pve2", 103: "pve3", 104: "pve1"},
+	}
+	for vmid, node := range f.vmNodes {
+		f.pve[fmt.Sprintf("/nodes/%s/qemu/%d/config", node, vmid)] = fmt.Sprintf(`{"smbios1":"uuid=%s,base64=1"}`, uuidOf(vmid))
 	}
 	f.edit = &editingProxmox{fakeProxmox: f.pve, f: f}
 	f.watch = &VMWatch{
@@ -119,6 +125,11 @@ func newVMFixture(t *testing.T) *vmFixture {
 	f.nodes(nil)
 	return f
 }
+
+// uuidOf is the SMBIOS UUID of a fixture's VM, and providerIDOf its machine's provider ID.
+func uuidOf(vmid int64) string { return fmt.Sprintf("0000-%d", vmid) }
+
+func providerIDOf(vmid int64) string { return "proxmox://" + uuidOf(vmid) }
 
 // nodes sets which of pve1 to pve4 are offline in the resource list and which the HA manager has in
 // maintenance. No VM of web runs on pve4.

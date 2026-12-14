@@ -264,6 +264,7 @@ func TestIntegrationControllerServesWhatTheChartNames(t *testing.T) {
 		provisioner.DefaultClusterPath:  refused,
 		provisioner.ValidateClusterPath: refused,
 		provisioner.PlaceWorkerPath:     func() error { return pinnedByKubehenge(ctx, c) },
+		provisioner.HoldAddressPath:     func() error { return admittedByKubehenge(ctx, c) },
 	}
 	for _, path := range paths {
 		check, ok := admitted[path]
@@ -347,6 +348,24 @@ func refusedByKubehenge(ctx context.Context, c client.Client, cluster *clusterv1
 		return err
 	}
 	return nil
+}
+
+// admittedByKubehenge creates, as a dry run, an IPAddress for a claim. The webhook fails closed and
+// holds nothing without Proxmox VE's VMs, so the address is admitted only once the API server
+// reached it.
+func admittedByKubehenge(ctx context.Context, c client.Client) error {
+	ip := &unstructured.Unstructured{}
+	ip.SetAPIVersion("ipam.cluster.x-k8s.io/v1beta2")
+	ip.SetKind("IPAddress")
+	ip.SetNamespace("default")
+	ip.SetName("claimed")
+	ip.Object["spec"] = map[string]any{
+		"address":  "10.20.30.10",
+		"prefix":   int64(24),
+		"claimRef": map[string]any{"name": "claimed"},
+		"poolRef":  map[string]any{"apiGroup": "ipam.cluster.x-k8s.io", "kind": "InClusterIPPool", "name": "pool"},
+	}
+	return c.Create(ctx, ip, client.DryRunAll)
 }
 
 // pinnedByKubehenge keeps a cluster whose volumes sit on pve2 and asks, as a dry run, for a worker

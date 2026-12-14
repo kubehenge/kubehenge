@@ -38,7 +38,7 @@ func startInterface(t *testing.T) (*harness, client.Client) {
 		Namespaces: []string{integration.ClassNamespace, interfaceNamespace},
 		Serve: func(c client.Client) map[string]http.Handler {
 			hooks := &provisioner.Hooks{Reader: c, ClassNamespace: integration.ClassNamespace, RancherKubernetes: provisioner.KubernetesMinors{Min: 34, Max: 37}}
-			return provisioner.AdmissionWebhooks(c.Scheme(), hooks)
+			return provisioner.AdmissionWebhooks(c.Scheme(), hooks, nil)
 		},
 	})
 	as := rest.CopyConfig(api.Config)

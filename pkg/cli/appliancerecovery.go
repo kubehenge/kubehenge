@@ -28,8 +28,8 @@ func (o *applianceOptions) exportCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "export",
 		Short: "Save the appliance's state, encrypted, for a new appliance to restore the management cluster",
-		Long: `Save what a new appliance needs to restore the management cluster's etcd from the backup target: the
-admin talosconfig, the state, the settings and the target's access key. The file is encrypted with the
+		Long: `Save what a new appliance needs to restore the management cluster: the admin talosconfig, the state, the
+settings and the target's access key, or the backup volume's keys when there is no target. The file is encrypted with the
 export passphrase, which you set. A passphrase the appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -66,7 +66,8 @@ func (o *applianceOptions) importCommand() *cobra.Command {
 		Use:   "import FILE",
 		Short: "Restore the appliance's state from an export, in a new appliance",
 		Long: `Restore the appliance's state from an export of "kubehenge appliance export", in a new appliance.
-Then restore the management cluster from an etcd snapshot and apply the settings once.`,
+Then restore the management cluster from an etcd snapshot, or from the backup volume when there is no
+target, and apply the settings once.`,
 		Args: argsSay(cobra.ExactArgs(1), "give the export file"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			export, err := secretFrom(exportFile, "KUBEHENGE_EXPORT_PASSPHRASE")

@@ -122,13 +122,13 @@ type VMWatch struct {
 	// may read them (node_boot_logs), it also has the watch ask a machine's VM for its addresses
 	// (watchAddresses).
 	Files GuestFiles
+	// Holds, when set, is released at every look (addresshold.go).
+	Holds *AddressHolds
 
 	// seen is when each VM was first found in the state it is in, while that is not running.
 	seen map[int64]vmSeen
 	// zoned is the Proxmox VE node each VM's Kubernetes node was last found labelled with.
 	zoned map[int64]string
-	// restartDue holds the VMs whose zone label changed and whose CSI node plugin has not restarted.
-	restartDue map[int64]bool
 	// reported is the last warning told on a Cluster for each VM and reason, so that a retry that
 	// fails the same way says nothing again.
 	reported map[reportKey]string
@@ -207,6 +207,11 @@ func (w *VMWatch) Start(ctx context.Context) error {
 		if err != nil {
 			ctrl.LoggerFrom(ctx).WithName("vm-watch").Error(err, "reading Proxmox VE")
 			return
+		}
+		if w.Holds != nil {
+			if err := w.Holds.release(ctx, look.guests); err != nil {
+				ctrl.LoggerFrom(ctx).WithName("vm-watch").Error(err, "releasing the address holds")
+			}
 		}
 		eachCluster(ctx, w.Client, w.ClassNamespace, "vm-watch", func(ctx context.Context, c *clusterv1.Cluster) error {
 			return w.watch(ctx, c, look)
@@ -344,7 +349,9 @@ type clusterVM struct {
 	vmName string
 	// node is the machine's Kubernetes node.
 	node string
-	m    *clusterv1.Machine
+	// providerID is the ProxmoxMachine's, proxmox://<SMBIOS UUID of its VM>.
+	providerID string
+	m          *clusterv1.Machine
 	// spec is the hardware the machine's ProxmoxMachine asks for.
 	spec *vmSpec
 }
@@ -360,10 +367,12 @@ func (w *VMWatch) clusterVMs(ctx context.Context, c *clusterv1.Cluster) ([]clust
 		return nil, fmt.Errorf("listing the cluster's ProxmoxMachines: %w", err)
 	}
 	ids := map[string]int64{}
+	providerIDs := map[string]string{}
 	specs := map[string]*vmSpec{}
 	for i := range pms.Items {
 		if vmid, found, _ := unstructured.NestedInt64(pms.Items[i].Object, "spec", "virtualMachineID"); found {
 			ids[pms.Items[i].GetName()] = vmid
+			providerIDs[pms.Items[i].GetName()], _, _ = unstructured.NestedString(pms.Items[i].Object, "spec", "providerID")
 			specs[pms.Items[i].GetName()] = vmSpecOf(&pms.Items[i])
 		}
 	}
@@ -374,7 +383,10 @@ func (w *VMWatch) clusterVMs(ctx context.Context, c *clusterv1.Cluster) ([]clust
 		if !ok || m.Status.NodeRef.Name == "" {
 			continue
 		}
-		vms = append(vms, clusterVM{machine: m.Name, vmid: vmid, vmName: m.Status.NodeRef.Name, node: m.Status.NodeRef.Name, m: m, spec: specs[m.Spec.InfrastructureRef.Name]})
+		vms = append(vms, clusterVM{
+			machine: m.Name, vmid: vmid, vmName: m.Status.NodeRef.Name, node: m.Status.NodeRef.Name,
+			providerID: providerIDs[m.Spec.InfrastructureRef.Name], m: m, spec: specs[m.Spec.InfrastructureRef.Name],
+		})
 	}
 	slices.SortFunc(vms, func(a, b clusterVM) int { return int(a.vmid - b.vmid) })
 	return vms, nil
