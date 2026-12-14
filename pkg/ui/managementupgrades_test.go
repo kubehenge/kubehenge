@@ -413,6 +413,9 @@ func TestReplacingTheUpgradeTokenWaitsForARun(t *testing.T) {
 	ticket := &pve.Ticket{Username: "admin@pve", Ticket: "PVE:admin@pve:1", CSRF: "csrf", Issued: time.Now()}
 	waiting := make(chan struct{})
 	err := a.Apply(a.SavedSettings(), statePassphrase, ticket, func(ctx context.Context, _ []byte) error {
+		if err := a.UpgradesSettled(); err != nil {
+			return err
+		}
 		close(waiting)
 		<-ctx.Done()
 		return ctx.Err()
