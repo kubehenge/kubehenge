@@ -352,6 +352,9 @@ func (s *Server) replaceUnattendedToken(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusConflict, "automatic upgrades are not on, or lost their key. Switch them on first")
 		return
 	}
+	// The follow-up of an interrupted apply may switch automatic upgrades on with a token of its own.
+	s.finishMu.Lock()
+	defer s.finishMu.Unlock()
 	unlock, err := appliance.LockJobs(a.Dir)
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
@@ -372,16 +375,9 @@ func (s *Server) replaceUnattendedToken(w http.ResponseWriter, r *http.Request, 
 		spec.Token += "-2"
 	}
 	// A token of the new name left by an earlier replacement is unused, since the kept one has the other name.
-	listed, err := s.Accounts.ListTokens(r.Context(), u.ticket, user)
-	if err != nil {
+	if err = s.dropToken(r.Context(), u.ticket, user, spec.Token); err != nil {
 		s.proxmoxChangeError(w, r, err)
 		return
-	}
-	if slices.ContainsFunc(listed, func(t pve.APIToken) bool { return t.Name == spec.Token }) {
-		if err = s.Accounts.DeleteToken(r.Context(), u.ticket, user, spec.Token); err != nil {
-			s.proxmoxChangeError(w, r, err)
-			return
-		}
 	}
 	token, err := s.Accounts.ReplaceUpgraderToken(r.Context(), u.ticket, spec)
 	if err != nil {
@@ -688,4 +684,19 @@ func (s *Server) findUpgradeWait(found *notifyFound) {
 			"Unpause it, or remove " + provisioner.TalosUpgradingAnnotation + " or " + provisioner.EtcdRestoreAnnotation + " if none runs.",
 		Link: s.notifyLink("/administration/management"),
 	})
+}
+
+// dropToken deletes the user's token of the name, if there is one.
+func (s *Server) dropToken(ctx context.Context, ticket *pve.Ticket, user, name string) error {
+	listed, err := s.Accounts.ListTokens(ctx, ticket, user)
+	if err != nil {
+		return fmt.Errorf("listing the tokens of %s: %w", user, err)
+	}
+	if !slices.ContainsFunc(listed, func(t pve.APIToken) bool { return t.Name == name }) {
+		return nil
+	}
+	if err = s.Accounts.DeleteToken(ctx, ticket, user, name); err != nil {
+		return fmt.Errorf("deleting the unused token %s: %w", name, err)
+	}
+	return nil
 }

@@ -109,6 +109,8 @@ func withManagementCluster(t *testing.T, h *harness) *appliance.Appliance {
 	controlPlane(t, h.kube, "")
 	h.server.Appliance = a
 	h.server.NewKube = func([]byte) (client.Client, error) { return h.kube, nil }
+	// Registered after the directories, so it runs before they are removed.
+	t.Cleanup(h.server.finishing.Wait)
 	return a
 }
 
