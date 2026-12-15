@@ -351,6 +351,9 @@ func (s *Server) replaceUnattendedToken(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusConflict, "automatic upgrades are not on, or lost their key. Switch them on first")
 		return
 	}
+	// The follow-up of an interrupted apply may switch automatic upgrades on with a token of its own.
+	s.finishMu.Lock()
+	defer s.finishMu.Unlock()
 	unlock, err := appliance.LockJobs(a.Dir)
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())

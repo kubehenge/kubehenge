@@ -436,9 +436,6 @@ func TestReplacingTheUpgradeTokenWaitsForARun(t *testing.T) {
 	if got := managementView(t, b); got.TokenBlocked != "" {
 		t.Errorf("the view of an idle appliance: %+v", got)
 	}
-	// The cancelled run left its follow-up pending, which the view request above finishes in the
-	// background, in the same files the replacement writes.
-	h.server.finishing.Wait()
 	expect(t, b.do("POST", "/api/appliance/upgrades/management/token", ""), http.StatusOK)
 }
 
