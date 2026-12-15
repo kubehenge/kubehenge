@@ -98,13 +98,13 @@ NODE_SHA256=518674de2b621728a5e4486f5fb3b7d2900bb3cc4aa97969edaa463db99f9778
 tree node "https://nodejs.org/dist/v${NODE}/node-v${NODE}-linux-x64.tar.gz" "${NODE_SHA256}" bin node npm npx
 
 # renovate: datasource=github-release-attachments depName=astral-sh/uv
-UV=0.13.10
-UV_SHA256=bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
+UV=0.13.14
+UV_SHA256=7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595
 tree uv "https://github.com/astral-sh/uv/releases/download/${UV}/uv-x86_64-unknown-linux-gnu.tar.gz" "${UV_SHA256}" . uv
 
 # renovate: datasource=github-release-attachments depName=opentofu/opentofu
-TOFU=v1.13.10
-TOFU_SHA256=f606b6117ee03177374806d56d580bde7b512aff69f86d2b9f3148dced4ca375
+TOFU=v1.13.11
+TOFU_SHA256=a1a6709a90d0e83a8ad8108df9a1aeec7e9d33127670e5a4ccbe244125a79e44
 release tofu opentofu/opentofu "${TOFU}" "tofu_${TOFU#v}_linux_amd64.tar.gz" "${TOFU_SHA256}" tofu
 
 # renovate: datasource=github-releases depName=helm/helm
@@ -119,8 +119,8 @@ release tflint terraform-linters/tflint "${TFLINT}" tflint_linux_amd64.zip "${TF
     tflint.zip
 
 # renovate: datasource=github-release-attachments depName=golangci/golangci-lint
-GOLANGCI_LINT=v2.15.0
-GOLANGCI_LINT_SHA256=9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea
+GOLANGCI_LINT=v2.16.0
+GOLANGCI_LINT_SHA256=9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758
 release golangci-lint golangci/golangci-lint "${GOLANGCI_LINT}" \
     "golangci-lint-${GOLANGCI_LINT#v}-linux-amd64.tar.gz" "${GOLANGCI_LINT_SHA256}" \
     "golangci-lint-${GOLANGCI_LINT#v}-linux-amd64/golangci-lint"
@@ -132,8 +132,8 @@ tool kubectl "https://dl.k8s.io/release/${KUBECTL}/bin/linux/amd64/kubectl" "${K
 
 # The end-to-end tests reach Talos nodes through their API with it.
 # renovate: datasource=github-release-attachments depName=siderolabs/talos
-TALOSCTL=v1.14.7
-TALOSCTL_SHA256=823deb86e20d79f08d000b266e63e4bffc772ee80364ce405bad5659bcacfb18
+TALOSCTL=v1.14.8
+TALOSCTL_SHA256=cb13f4841d9c41763bf5e95a8a069bfac5d5e914bb99d4d0f3d53ce3b63a7ece
 release talosctl siderolabs/talos "${TALOSCTL}" talosctl-linux-amd64 "${TALOSCTL_SHA256}"
 
 # renovate: datasource=github-release-attachments depName=rhysd/actionlint
@@ -144,19 +144,19 @@ release actionlint rhysd/actionlint "${ACTIONLINT}" \
 
 # The distribution's ShellCheck is older, and every release adds optional checks.
 # renovate: datasource=github-release-attachments depName=koalaman/shellcheck
-SHELLCHECK=v0.11.0
-SHELLCHECK_SHA256=b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6
+SHELLCHECK=v0.12.0
+SHELLCHECK_SHA256=11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e
 release shellcheck koalaman/shellcheck "${SHELLCHECK}" \
     "shellcheck-${SHELLCHECK}.linux.x86_64.tar.gz" "${SHELLCHECK_SHA256}" "shellcheck-${SHELLCHECK}/shellcheck"
 
 # renovate: datasource=github-release-attachments depName=mvdan/sh
-SHFMT=v3.14.1
-SHFMT_SHA256=76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf
+SHFMT=v3.15.0
+SHFMT_SHA256=f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41
 release shfmt mvdan/sh "${SHFMT}" "shfmt_${SHFMT}_linux_amd64" "${SHFMT_SHA256}"
 
 # renovate: datasource=github-release-attachments depName=hadolint/hadolint
-HADOLINT=v2.15.1
-HADOLINT_SHA256=c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507
+HADOLINT=v2.16.1
+HADOLINT_SHA256=a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96402244
 release hadolint hadolint/hadolint "${HADOLINT}" hadolint-linux-x86_64 "${HADOLINT_SHA256}"
 
 # renovate: datasource=github-release-attachments depName=crate-ci/typos
@@ -167,8 +167,8 @@ release typos crate-ci/typos "${TYPOS}" "typos-${TYPOS}-x86_64-unknown-linux-mus
 # `alloy validate` proves that the Alloy configurations the controller generates parse, and that
 # their components and arguments exist. It is the release the charts run: TestAlloyToolIsTheChartsRelease holds the two together.
 # renovate: datasource=github-release-attachments depName=grafana/alloy
-ALLOY=v1.22.0
-ALLOY_SHA256=62d177feb18c9b6ffd636c8273aa82a6afc75a507d096ff951749df23c3176f9
+ALLOY=v1.22.1
+ALLOY_SHA256=e4217fa90d5030aa2a1d4ea2b4300b0a4b54f9a11f5e81f2c83e6f1c80376e57
 release alloy grafana/alloy "${ALLOY}" alloy-linux-amd64.zip "${ALLOY_SHA256}" alloy-linux-amd64.zip
 
 # The nightly link check runs it (make links).

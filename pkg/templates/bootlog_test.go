@@ -68,7 +68,9 @@ func fileReads(t *testing.T, files map[string]string) *proxmox.Client {
 			http.Error(w, `{"data":null,"message":"guest-file-open failed"}`, http.StatusInternalServerError)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"content": content, "truncated": 0}})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"content": content, "truncated": 0}}); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	return proxmox.NewClient(srv.URL + "/api2/json")

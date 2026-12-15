@@ -107,7 +107,7 @@ func etcdSnapshotting(t *testing.T) *etcdHarness {
 	c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, clusterv1.ClusterVariable{
 		Name: "etcdSnapshots", Value: apiextensionsv1.JSON{Raw: []byte(`{"enabled":true,"target":"store","keep":5}`)},
 	})
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func (h *etcdHarness) setClass(annotations map[string]string) {
 	}
 }
 
-func (h *etcdHarness) put(identity *age.X25519Identity, name, version string, plain []byte) string {
+func (h *etcdHarness) put(identity *age.HybridIdentity, name, version string, plain []byte) string {
 	h.t.Helper()
 	var sealed bytes.Buffer
 	w, err := age.Encrypt(&sealed, identity.Recipient())

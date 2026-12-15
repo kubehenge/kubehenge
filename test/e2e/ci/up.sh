@@ -28,7 +28,7 @@ work=${1:?usage: $0 <work directory>}
 script=$(readlink -f "$0")
 here=$(dirname "${script}")
 # renovate: datasource=docker depName=registry
-REGISTRY_IMAGE=registry:3.1.2@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c
+REGISTRY_IMAGE=registry:3.1.4@sha256:638d463b27fba27db23aede408d3460dbf887a5062d5035d05cfeea5505df1e7
 
 mkdir -p "${work}/vz"
 work=$(readlink -f "${work}")
