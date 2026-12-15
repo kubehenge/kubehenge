@@ -374,16 +374,9 @@ func (s *Server) replaceUnattendedToken(w http.ResponseWriter, r *http.Request, 
 		spec.Token += "-2"
 	}
 	// A token of the new name left by an earlier replacement is unused, since the kept one has the other name.
-	listed, err := s.Accounts.ListTokens(r.Context(), u.ticket, user)
-	if err != nil {
+	if err = s.dropToken(r.Context(), u.ticket, user, spec.Token); err != nil {
 		s.proxmoxChangeError(w, r, err)
 		return
-	}
-	if slices.ContainsFunc(listed, func(t pve.APIToken) bool { return t.Name == spec.Token }) {
-		if err = s.Accounts.DeleteToken(r.Context(), u.ticket, user, spec.Token); err != nil {
-			s.proxmoxChangeError(w, r, err)
-			return
-		}
 	}
 	token, err := s.Accounts.ReplaceUpgraderToken(r.Context(), u.ticket, spec)
 	if err != nil {
@@ -654,4 +647,13 @@ func (s *Server) applyDueManagement() {
 		s.Log.Info("automatic management-cluster upgrade started", "from", mu.Applied, "to", mu.Carried)
 	}
 	up.managementStarted()
+}
+
+// dropToken deletes the user's token of the name, if there is one.
+func (s *Server) dropToken(ctx context.Context, ticket *pve.Ticket, user, name string) error {
+	listed, err := s.Accounts.ListTokens(ctx, ticket, user)
+	if err != nil || !slices.ContainsFunc(listed, func(t pve.APIToken) bool { return t.Name == name }) {
+		return err
+	}
+	return s.Accounts.DeleteToken(ctx, ticket, user, name)
 }
