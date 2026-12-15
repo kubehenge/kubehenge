@@ -77,18 +77,20 @@ EOF
 chmod +x "${bin}"/*
 export PATH="${bin}:${PATH}" KUBEHENGE_E2E_GUARD_PROC="${proc}" KUBEHENGE_E2E_GUARD_INTERVAL=1
 
+# put <file>: writes stdin to the file at once, so the guard's watcher never reads half a file.
+put() { cat > "$1.new" && mv "$1.new" "$1"; }
 # memory <available kB> <swap free kB> <memory full avg60> <OOM kills> [<pages swapped in>]: the
 # kernel's files as the guard reads them, with 30 MiB of swap that zswap holds in 10 MiB.
 memory() {
     printf 'MemTotal: 16366592 kB\nMemFree: 300000 kB\nMemAvailable: %s kB\nCached: 1126400 kB\nSwapTotal: 11533312 kB\nSwapFree: %s kB\nZswap: 10240 kB\nZswapped: 30720 kB\nShmem: 102400 kB\n' \
-        "$1" "$2" > "${proc}/meminfo"
+        "$1" "$2" | put "${proc}/meminfo"
     printf 'some avg10=12.50 avg60=8.25 avg300=2.00 total=1\nfull avg10=4.00 avg60=%s avg300=1.00 total=1\n' \
-        "$3" > "${proc}/pressure/memory"
-    printf 'some avg10=30.00 avg60=20.75 avg300=9.00 total=1\nfull avg10=10.00 avg60=6.50 avg300=3.00 total=1\n' \
-        > "${proc}/pressure/io"
-    printf 'some avg10=97.00 avg60=81.25 avg300=40.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n' \
-        > "${proc}/pressure/cpu"
-    printf 'pgfault 1\npswpin %s\npswpout 9\noom_kill %s\npgmajfault 2\n' "${5:-1000}" "$4" > "${proc}/vmstat"
+        "$3" | put "${proc}/pressure/memory"
+    printf 'some avg10=30.00 avg60=20.75 avg300=9.00 total=1\nfull avg10=10.00 avg60=6.50 avg300=3.00 total=1\n' |
+        put "${proc}/pressure/io"
+    printf 'some avg10=97.00 avg60=81.25 avg300=40.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n' |
+        put "${proc}/pressure/cpu"
+    printf 'pgfault 1\npswpin %s\npswpout 9\noom_kill %s\npgmajfault 2\n' "${5:-1000}" "$4" | put "${proc}/vmstat"
 }
 
 crossed() { sh "${guard}" crossed "$1"; }
@@ -309,7 +311,7 @@ if command -v setsid > /dev/null 2>&1; then
 
     sh "${guard}" watch "${root}/test.pid" "${record}" "${root}/vmstat.txt" / > "${root}/watch.log" 2>&1 &
     watcher=$!
-    printf 'procs memory\n r b swpd free\n 1 0 0 300 12:00:00\n 9 4 900 100 12:00:15\n' > "${root}/vmstat.txt"
+    printf 'procs memory\n r b swpd free\n 1 0 0 300 12:00:00\n 9 4 900 100 12:00:15\n' | put "${root}/vmstat.txt"
     # The kernel ends a process a moment into the test.
     (sleep 2 && memory 4096000 6144000 2.00 4) &
     start=$(date +%s)
