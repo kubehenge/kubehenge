@@ -289,3 +289,31 @@ run "backup_volume_size_is_whole_gb" {
 
   expect_failures = [var.backup_volume]
 }
+
+run "management_csi_plugin_reaches_proxmox_through_the_relay_only_with_fallbacks" {
+  command = plan
+
+  assert {
+    condition = (
+      yamldecode(base64decode(helm_release.storage.set_sensitive[0].value)).clusters[0].url == "https://pve.example.org:8006/api2/json" &&
+      !contains(keys(yamldecode(helm_release.proxmox_csi.values[0])), "initContainers")
+    )
+    error_message = "without fallback addresses the plugin reaches Proxmox VE at the endpoint, with no relay"
+  }
+}
+
+run "management_csi_plugin_gets_the_relay_with_fallbacks" {
+  command = plan
+
+  variables {
+    proxmox_fallback_endpoints = ["https://pve2.example.org:8006"]
+  }
+
+  assert {
+    condition = (
+      yamldecode(base64decode(helm_release.storage.set_sensitive[0].value)).clusters[0].url == "http://127.0.0.1:8006/api2/json" &&
+      yamldecode(helm_release.proxmox_csi.values[0]).initContainers[0].args[0] == "pve-proxy"
+    )
+    error_message = "with fallback addresses the plugin must reach Proxmox VE through the relay on loopback"
+  }
+}

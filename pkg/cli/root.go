@@ -53,7 +53,7 @@ Start here: run "kubehenge install" as root on a Proxmox VE node to install the 
 	root.AddGroup(&cobra.Group{ID: startGroup, Title: "Start here:"}, &cobra.Group{ID: manageGroup, Title: "Look after Kubehenge:"})
 	root.AddCommand(newTemplateCommand(&conn), newControllerCommand(&conn), newServeCommand(&conn),
 		newUpdateCommand(), newReleaseCommand(), newWaitCommand(), newManifestsCommand(), newEtcdSnapshotCommand(),
-		newApplianceCommand(), newTokenCommand(), newDiagnoseCommand(), newTokenJobCommand(&conn), newCSIProxyCommand(&conn), newBackupStoreCommand(), newClusterCommand(), newSilenceCommand(), newUnsilenceCommand(), newLoginCommand(), newLogoutCommand(), newChartsCommand(), newInstallCommand())
+		newApplianceCommand(), newTokenCommand(), newDiagnoseCommand(), newTokenJobCommand(&conn), newCSIProxyCommand(&conn), newPVEProxyCommand(&conn), newBackupStoreCommand(), newClusterCommand(), newSilenceCommand(), newUnsilenceCommand(), newLoginCommand(), newLogoutCommand(), newChartsCommand(), newInstallCommand())
 	hideInternalCommands(root)
 	groupCommands(root)
 	root.AddCommand(newVersionCommand())
@@ -240,8 +240,10 @@ func outputFlag(f *pflag.FlagSet, target *string, usage string) {
 // flagGap is the spaces between a flag and its description, as pflag puts them.
 const flagGap = 3
 
-// proxmoxFlags adds the flags of the commands that reach the Proxmox VE API.
-func proxmoxFlags(f *pflag.FlagSet, conn *pve.Config) {
+// proxmoxFlags adds the flags of the commands that reach the Proxmox VE API. It returns the function
+// the command calls first in its run, which checks the fallback addresses and has every client of the
+// process use them.
+func proxmoxFlags(f *pflag.FlagSet, conn *pve.Config) func() error {
 	f.StringVar(&conn.URL, "proxmox-url", os.Getenv("KUBEHENGE_PROXMOX_URL"),
 		"Proxmox VE API, such as https://pve.example.org:8006 (env KUBEHENGE_PROXMOX_URL)")
 	f.StringVar(&conn.CAFile, "proxmox-ca", os.Getenv("KUBEHENGE_PROXMOX_CA"),
@@ -249,6 +251,26 @@ func proxmoxFlags(f *pflag.FlagSet, conn *pve.Config) {
 	insecure, _ := strconv.ParseBool(os.Getenv("KUBEHENGE_PROXMOX_INSECURE"))
 	f.BoolVar(&conn.Insecure, "proxmox-insecure", insecure,
 		"do not verify the Proxmox VE API's certificate (env KUBEHENGE_PROXMOX_INSECURE)")
+	var fallbacks []string
+	for u := range strings.SplitSeq(os.Getenv("KUBEHENGE_PROXMOX_FALLBACK_URLS"), ",") {
+		if u = strings.TrimSpace(u); u != "" {
+			fallbacks = append(fallbacks, u)
+		}
+	}
+	f.StringSliceVar(&fallbacks, "proxmox-fallback-urls", fallbacks,
+		"further https://host[:port] addresses of the Proxmox VE API, tried in order when the one in use gives no connection (comma-separated, env KUBEHENGE_PROXMOX_FALLBACK_URLS)")
+	return func() error {
+		if len(fallbacks) == 0 {
+			return nil
+		}
+		return pve.SetFallbacks(conn.URL, fallbacks)
+	}
+}
+
+// fallbackURLs are the addresses --proxmox-fallback-urls holds, once proxmoxFlags has added it.
+func fallbackURLs(f *pflag.FlagSet) []string {
+	urls, _ := f.GetStringSlice("proxmox-fallback-urls")
+	return urls
 }
 
 // suggestionDistance is cobra's own default, which it sets only where it makes the suggestions itself.

@@ -449,6 +449,9 @@ type Endpoint struct {
 	// Insecure has the cloud controller manager and the CSI plugin skip verifying the API's
 	// certificate, as the controller does.
 	Insecure bool
+	// Fallbacks are further https://host[:port] addresses of the same API, tried in order when the
+	// one in use gives no connection. Empty on a Proxmox VE of one node.
+	Fallbacks []string
 }
 
 type proxmoxConfig struct {
@@ -482,12 +485,19 @@ func proxmoxTrustOf(resources *corev1.Secret) string {
 // configuration of the CSI plugin and the proxy's namespace and rights (copyProxyManifests).
 func resourceSetSecret(cluster *clusterv1.Cluster, endpoint Endpoint, c Credentials, addons *Addons) (*corev1.Secret, error) {
 	pve := proxmoxCluster{URL: endpoint.URL + "/api2/json", Insecure: endpoint.Insecure, TokenID: c.TokenID, TokenSecret: c.TokenSecret, Region: c.Region}
+	csiPVE := pve
+	if addons.copyProxy.relayOn() {
+		pve.URL = pveRelayURL
+		if !addons.copyProxy.on {
+			csiPVE.URL = csiRelayURL
+		}
+	}
 	// capmox names machines proxmox://<SMBIOS UUID>, which only the capmox provider mode matches.
 	ccm, err := yaml.Marshal(proxmoxConfig{Features: proxmoxFeatures{Provider: "capmox"}, Clusters: []proxmoxCluster{pve}})
 	if err != nil {
 		return nil, fmt.Errorf("encoding the cloud controller manager's configuration: %w", err)
 	}
-	csi, err := csiConfig(c, &pve)
+	csi, err := csiConfig(c, &csiPVE)
 	if err != nil {
 		return nil, err
 	}
@@ -1072,6 +1082,11 @@ func proxmoxValues(storage string, addons *Addons) (map[string]any, map[string]a
 		tolerationsKey: controlPlaneTolerations(toleration("node.cloudprovider.kubernetes.io/uninitialized", corev1.TaintEffectNoSchedule)),
 		extraArgsKey:   leaseArgs("leader-elect"),
 	}
+	if addons.copyProxy.relayOn() {
+		relay := pveRelayContainer(&addons.copyProxy, pveRelayAddress)
+		relay["startupProbe"] = pveRelayStarted()
+		ccm["initContainers"] = []any{relay}
+	}
 	sidecar := func(args ...any) map[string]any {
 		return map[string]any{"args": append(args, leaseArgs("leader-election")...)}
 	}
@@ -1103,6 +1118,8 @@ func proxmoxValues(storage string, addons *Addons) (map[string]any, map[string]a
 			csi["timeout"] = csiCopyTimeout
 		}
 		csi["initContainers"] = []any{csiProxyContainer(&addons.copyProxy)}
+	} else if addons.copyProxy.relayOn() {
+		csi["initContainers"] = []any{pveRelayContainer(&addons.copyProxy, csiProxyAddress)}
 	}
 	csi["existingConfigSecret"] = config
 	for k, v := range ca {
