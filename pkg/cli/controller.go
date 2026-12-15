@@ -195,10 +195,13 @@ type controllerOptions struct {
 	autoscaler       provisioner.AutoscalerReconciler
 	autoscalerImages []string
 	headlampSignIn   []string
+	// fallbacks are the Proxmox VE API's further addresses, which the workload clusters' relays use.
+	fallbacks []string
 }
 
 func newControllerCommand(conn *pve.Config) *cobra.Command {
 	o := &controllerOptions{}
+	var useFallbacks func() error
 	cmd := &cobra.Command{
 		Use:   "controller",
 		Short: "Run Kubehenge's controller in the management cluster",
@@ -218,11 +221,15 @@ token other than the controller's. Each HA write and each guest-agent command ru
 chart's PodTemplate, the only pod that mounts that token.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := useFallbacks(); err != nil {
+				return err
+			}
+			o.fallbacks = fallbackURLs(cmd.Flags())
 			return o.run(cmd.Context(), conn)
 		},
 	}
 	f := cmd.Flags()
-	proxmoxFlags(f, conn)
+	useFallbacks = proxmoxFlags(f, conn)
 	f.StringVar(&o.r.WorkloadPool, "workload-pool", "kubehenge", "Proxmox VE pool the clusters' own pools nest under")
 	f.StringVar(&o.r.ClassNamespace, "class-namespace", os.Getenv("POD_NAMESPACE"), "namespace of Kubehenge's ClusterClasses (env POD_NAMESPACE)")
 	f.StringVar(&o.settings.Group, "cluster-group", "kubehenge-clusters", "Proxmox VE group the clusters' users join")
@@ -341,6 +348,11 @@ func (o *controllerOptions) readPlaces() error {
 	return nil
 }
 
+// controllerEndpoint is how the workload clusters reach the Proxmox VE API.
+func controllerEndpoint(conn *pve.Config, ca string, fallbacks []string) provisioner.Endpoint {
+	return provisioner.Endpoint{URL: strings.TrimSuffix(conn.URL, "/"), CA: ca, Insecure: conn.Insecure, Fallbacks: fallbacks}
+}
+
 func (o *controllerOptions) run(ctx context.Context, conn *pve.Config) error {
 	if conn.CAFile == "" {
 		return errors.New("--proxmox-ca is required: workload clusters are given the CA to verify the Proxmox VE API with")
@@ -367,7 +379,7 @@ func (o *controllerOptions) run(ctx context.Context, conn *pve.Config) error {
 		return err
 	}
 	distributions := &provisioner.Distributions{ClassNamespace: o.r.ClassNamespace, Providers: providers}
-	o.completeReconciler(cloud, provisioner.Endpoint{URL: strings.TrimSuffix(conn.URL, "/"), CA: string(ca), Insecure: conn.Insecure}, rancherMinors)
+	o.completeReconciler(cloud, controllerEndpoint(conn, string(ca), o.fallbacks), rancherMinors)
 
 	logger, err := o.logs.zapLogger()
 	if err != nil {

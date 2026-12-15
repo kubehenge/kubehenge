@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -149,17 +150,27 @@ func (cfg Config) transport() (string, *http.Client, error) {
 	if err != nil || u.Scheme != "https" || u.Host == "" {
 		return "", nil, fmt.Errorf("the Proxmox VE URL %q must be https://host[:port]", cfg.URL)
 	}
+	t, err := cfg.pool()
+	if err != nil {
+		return "", nil, err
+	}
+	return strings.TrimSuffix(u.String(), "/") + "/api2/json", &http.Client{Timeout: requestTimeout, Transport: failover{t}}, nil
+}
+
+// pool returns the connection pool for the CA cfg trusts.
+func (cfg Config) pool() (connections, error) {
 	var pem []byte
 	if cfg.CAFile != "" {
+		var err error
 		if pem, err = os.ReadFile(cfg.CAFile); err != nil {
-			return "", nil, fmt.Errorf("the Proxmox VE CA: %w", err)
+			return connections{}, fmt.Errorf("the Proxmox VE CA: %w", err)
 		}
 	}
 	t, err := sharedTransport(pem, cfg.Insecure)
 	if err != nil {
-		return "", nil, fmt.Errorf("%s: %w", cfg.CAFile, err)
+		return connections{}, fmt.Errorf("%s: %w", cfg.CAFile, err)
 	}
-	return strings.TrimSuffix(u.String(), "/") + "/api2/json", &http.Client{Timeout: requestTimeout, Transport: t}, nil
+	return t, nil
 }
 
 const (
@@ -170,6 +181,8 @@ const (
 	idleConnsPerHost = 16
 	// idleConnTimeout drops a connection before pveproxy closes it after five idle seconds.
 	idleConnTimeout = 3 * time.Second
+	// keepAlive is Go's default interval of TCP keep-alive probes.
+	keepAlive = 30 * time.Second
 )
 
 // connections sends reads over kept connections and every other request over a connection of its
@@ -196,6 +209,47 @@ var transports = struct {
 
 	byPEM map[transportKey]connections
 }{byPEM: map[transportKey]connections{}}
+
+// readHeaderWait is how long a read waits for the answer's header before the next address is tried.
+// A var so that a test can shorten it. A write waits as long as requestTimeout, since it may take
+// long and is never sent again.
+var readHeaderWait = 60 * time.Second
+
+// dialWait is the wait for one address to accept a connection. A var so that a test can shorten it.
+var dialWait = connectWait
+
+// lookupHost is a var so that a test can replace the resolver.
+var lookupHost = net.DefaultResolver.LookupHost
+
+// dialResolved resolves a host name under the request's own context, then gives each address its
+// own connect wait. The wait must not cover the lookup: a slow resolver is not a node that is down.
+func dialResolved(ctx context.Context, network, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, fmt.Errorf("split %q: %w", address, err)
+	}
+	addrs := []string{host}
+	if net.ParseIP(host) == nil {
+		if addrs, err = lookupHost(ctx, host); err != nil {
+			return nil, &net.OpError{Op: "dial", Net: network, Err: err}
+		}
+	}
+	dialer := &net.Dialer{Timeout: dialWait, KeepAlive: keepAlive}
+	var first error
+	for _, a := range addrs {
+		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(a, port))
+		if err == nil {
+			return conn, nil
+		}
+		if first == nil {
+			first = err
+		}
+	}
+	if first == nil {
+		first = &net.OpError{Op: "dial", Net: network, Err: errors.New("no address")}
+	}
+	return nil, first
+}
 
 type transportKey struct {
 	pem      string
@@ -226,11 +280,15 @@ func sharedTransport(pem []byte, insecure bool) (connections, error) {
 		return connections{}, errors.New("http.DefaultTransport has been replaced by one that cannot be cloned")
 	}
 	reads := defaults.Clone()
+	reads.DialContext = dialResolved
+	reads.TLSHandshakeTimeout = connectWait
 	reads.TLSClientConfig = tlsConfig
 	reads.Proxy = http.ProxyFromEnvironment
 	reads.MaxIdleConnsPerHost = idleConnsPerHost
 	reads.IdleConnTimeout = idleConnTimeout
 	writes := reads.Clone()
+	writes.ResponseHeaderTimeout = 0
+	reads.ResponseHeaderTimeout = readHeaderWait
 	writes.DisableKeepAlives = true
 	c := connections{reads: reads, writes: writes}
 	transports.byPEM[key] = c

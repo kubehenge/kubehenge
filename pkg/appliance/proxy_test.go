@@ -243,6 +243,18 @@ func TestNoProxyListHoldsWhatTheClustersNeed(t *testing.T) {
 	}
 }
 
+func TestNoProxyListHoldsEveryProxmoxVEAddress(t *testing.T) {
+	t.Parallel()
+	s := settings("pve1")
+	s.Proxy = &Proxy{URL: "http://proxy.example.com:3128"}
+	got := s.NoProxyList("https://pve1.example.org:8006", "https://192.0.2.2:8006", "https://pve3.example.org")
+	for _, host := range []string{"pve1.example.org", "192.0.2.2", "pve3.example.org"} {
+		if !slices.Contains(got, host) {
+			t.Errorf("%s is missing from %v", host, got)
+		}
+	}
+}
+
 func TestEnvironmentHoldsTheProxyInBothSpellings(t *testing.T) {
 	t.Parallel()
 	p := passwordProxy()
