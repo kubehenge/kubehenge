@@ -652,8 +652,14 @@ func (s *Server) applyDueManagement() {
 // dropToken deletes the user's token of the name, if there is one.
 func (s *Server) dropToken(ctx context.Context, ticket *pve.Ticket, user, name string) error {
 	listed, err := s.Accounts.ListTokens(ctx, ticket, user)
-	if err != nil || !slices.ContainsFunc(listed, func(t pve.APIToken) bool { return t.Name == name }) {
-		return err
+	if err != nil {
+		return fmt.Errorf("listing the tokens of %s: %w", user, err)
 	}
-	return s.Accounts.DeleteToken(ctx, ticket, user, name)
+	if !slices.ContainsFunc(listed, func(t pve.APIToken) bool { return t.Name == name }) {
+		return nil
+	}
+	if err = s.Accounts.DeleteToken(ctx, ticket, user, name); err != nil {
+		return fmt.Errorf("deleting the unused token %s: %w", name, err)
+	}
+	return nil
 }
