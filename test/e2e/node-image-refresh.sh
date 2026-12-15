@@ -70,6 +70,13 @@ builds_are() {
 }
 machine_name() { kubectl -n "${ns}" get machines -o jsonpath='{.items[0].metadata.name}'; }
 
+# listed: whether the k3s class lists a template on the default node OS, without which the API
+# server refuses a new cluster. The controller looks at the pool every 30 seconds.
+listed() {
+    system get clusterclass/kubehenge-k3s -o json |
+        jq -e --arg os "${default_os}" '.metadata.annotations["kubehenge.dev/node-os-templates"] // "" | split(",") | index($os)' > /dev/null
+}
+
 # offered <build>: whether the controller lists the build to the k3s class, which is when clusters
 # may move to it.
 offered() {
@@ -150,6 +157,7 @@ case "${first}" in
 esac
 
 step "a one-node k3s cluster on it, its window closed"
+until_true 120 "the k3s class lists the template on ${default_os}" listed
 kubectl create namespace "${ns}"
 # Twelve hours from now, so the window is closed for the whole test.
 hour=$(date -u +%H)
