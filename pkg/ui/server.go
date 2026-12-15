@@ -247,6 +247,7 @@ type Server struct {
 	limiter    *limiter
 	followMu   sync.Mutex
 	finishMu   sync.Mutex
+	finishing  sync.WaitGroup
 	etcdSeen   provisioner.EtcdHealthSeen
 	tokens     tokenUsers
 	activeKube atomic.Pointer[client.Client]
