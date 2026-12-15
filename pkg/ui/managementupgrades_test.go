@@ -109,6 +109,8 @@ func withManagementCluster(t *testing.T, h *harness) *appliance.Appliance {
 	controlPlane(t, h.kube, "")
 	h.server.Appliance = a
 	h.server.NewKube = func([]byte) (client.Client, error) { return h.kube, nil }
+	// Registered after the directories, so it runs before they are removed.
+	t.Cleanup(h.server.finishing.Wait)
 	return a
 }
 
@@ -434,6 +436,9 @@ func TestReplacingTheUpgradeTokenWaitsForARun(t *testing.T) {
 	if got := managementView(t, b); got.TokenBlocked != "" {
 		t.Errorf("the view of an idle appliance: %+v", got)
 	}
+	// The cancelled run left its follow-up pending, which the view request above finishes in the
+	// background, in the same files the replacement writes.
+	h.server.finishing.Wait()
 	expect(t, b.do("POST", "/api/appliance/upgrades/management/token", ""), http.StatusOK)
 }
 

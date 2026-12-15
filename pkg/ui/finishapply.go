@@ -21,7 +21,7 @@ func (s *Server) finishApply(r *http.Request, u user) {
 	if !haAllowed && !upgradesAllowed || !s.finishMu.TryLock() {
 		return
 	}
-	go func() { //nolint:contextcheck // the work outlives the request on purpose
+	s.finishing.Go(func() { //nolint:contextcheck // the work outlives the request on purpose
 		defer s.finishMu.Unlock()
 		ctx := context.WithoutCancel(r.Context())
 		if a.Busy() {
@@ -40,7 +40,7 @@ func (s *Server) finishApply(r *http.Request, u user) {
 		if upgradesAllowed && a.UpgradesPending() {
 			s.finishUpgrades(ctx, u)
 		}
-	}()
+	})
 }
 
 // applyUnfinished tells whether an apply left a step undone. It is a few file reads, cheap enough
