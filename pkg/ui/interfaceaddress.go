@@ -182,20 +182,14 @@ func (s *Server) setPublicAddress(w http.ResponseWriter, r *http.Request, u user
 			fmt.Sprintf("Not a DNS name or an IP address: %q. Give one, such as kubehenge.example.org%s", req.Name, hint), nil)
 		return
 	}
-	if _, err := netip.ParseAddr(host); err != nil && c.acme != nil && c.acme.View() != nil {
-		if bad := acme.CheckName(host); bad != nil {
-			writeCertificateError(w, http.StatusUnprocessableEntity, bad.Code, bad.Message, nil)
-			return
-		}
+	if bad, status := acmeAddressRefusal(c, host); bad != nil {
+		writeCertificateError(w, status, bad.Code, bad.Message, nil)
+		return
 	}
 	if !lockChange(w, c) {
 		return
 	}
 	defer c.mu.Unlock()
-	if _, err := netip.ParseAddr(host); err == nil && c.acme != nil && c.acme.View() != nil {
-		s.refuseACME(w, r, acme.NoPublicName())
-		return
-	}
 	before, old := c.address.Load(), s.PublicAddress()
 	next := withHost(old, host)
 	m, err := s.remadeFor(c, old, host)
@@ -220,6 +214,18 @@ func (s *Server) setPublicAddress(w http.ResponseWriter, r *http.Request, u user
 	}
 	s.Log.InfoContext(r.Context(), "interface public address changed", "user", u.ticket.Username, "address", next)
 	writeJSON(w, http.StatusOK, s.certificateViewOf(r.Context(), c))
+}
+
+// acmeAddressRefusal is why ACME, when it is on, orders no certificate for host, with the status to
+// answer: an IP address conflicts with ACME, and a name without a dot is not one it orders for.
+func acmeAddressRefusal(c *InterfaceCertificate, host string) (*acme.RefusalError, int) {
+	if c.acme == nil || c.acme.View() == nil {
+		return nil, 0
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return acme.NoPublicName(), http.StatusConflict
+	}
+	return acme.CheckName(host), http.StatusUnprocessableEntity
 }
 
 // addressNotChanged answers a change cut short, with the address files, Headlamp's included, and
