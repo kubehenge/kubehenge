@@ -109,7 +109,9 @@ func TestAFailedApplyNamesWhatThePodsWaitFor(t *testing.T) {
 		case "/version":
 			_, _ = w.Write([]byte("{}"))
 		case "/api/v1/pods":
-			_ = json.NewEncoder(w).Encode(pods)
+			if err := json.NewEncoder(w).Encode(pods); err != nil {
+				t.Error(err)
+			}
 		default:
 			http.NotFound(w, r)
 		}

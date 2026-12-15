@@ -1653,7 +1653,7 @@ The appliance export carries the key and opens every stored Secret. Keep it like
 
 Once the key exists, the fleet shows an export-due warning. A lost appliance without an export locks every stored Secret for good.
 
-Extra age public keys (`age1...`) go in the backup settings or `etcd-backups set-up --spec-recipient`. Each spec is sealed to the appliance key and to each of them. An offline recipient removes the dependence on the appliance. `create --from <file> --identity <identity file>` opens the Secrets on your machine.
+Extra age public keys (`age1pq1...`, made by `age-keygen -pq`) go in the backup settings or `etcd-backups set-up --spec-recipient`. Each spec is sealed to the appliance key and to each of them. An offline recipient removes the dependence on the appliance. `create --from <file> --identity <identity file>` opens the Secrets on your machine.
 
 `kubehenge appliance spec-key rotate` replaces the appliance key and re-seals every stored spec to the new key and the remaining recipients. The old key is kept until every spec is re-sealed and read back, so a run that stops halfway is finished by the next. Removing a recipient in the backup settings re-seals the specs the same way. An export taken while a rotation is unfinished carries both keys, and the next run on the new appliance finishes it. Export again afterwards.
 
@@ -1843,7 +1843,7 @@ The **Backups** view's etcd snapshots section says when the last snapshot was ta
 
 Switching snapshots off stops new ones only. The snapshots already in the target stay listed, downloadable and restorable.
 
-With kubectl, the annotation `kubehenge.dev/etcd-snapshot-requested` with `{"at":"<time>"}` asks for a snapshot. The annotation `kubehenge.dev/etcd-snapshot` records the last one. A snapshot copied from the target decrypts with `kubehenge etcd-snapshot decrypt --identity <key file> <snapshot.db.age> <snapshot.db>`, which checks etcd's checksum too. Any age client works as well, with the key from `<name>-backup-keys` in a key file:
+With kubectl, the annotation `kubehenge.dev/etcd-snapshot-requested` with `{"at":"<time>"}` asks for a snapshot. The annotation `kubehenge.dev/etcd-snapshot` records the last one. A snapshot copied from the target decrypts with `kubehenge etcd-snapshot decrypt --identity <key file> <snapshot.db.age> <snapshot.db>`, which checks etcd's checksum too. Any age client from version 1.3.0, which reads post-quantum keys, works as well, with the key from `<name>-backup-keys` in a key file:
 
 ```sh
 kubectl --namespace clusters get secret web-backup-keys -o jsonpath='{.data.etcd-snapshot-identity}' | base64 -d > web.key

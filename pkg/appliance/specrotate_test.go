@@ -54,7 +54,7 @@ func specBuilder(t *testing.T, name string) func(provisioner.SecretSealer) ([]by
 	return func(seal provisioner.SecretSealer) ([]byte, error) { return specOf(t, name, seal), nil }
 }
 
-func specKeyOf(t *testing.T, a *Appliance) *age.X25519Identity {
+func specKeyOf(t *testing.T, a *Appliance) *age.HybridIdentity {
 	t.Helper()
 	id, err := a.specIdentity()
 	if err != nil {
@@ -180,7 +180,7 @@ func TestSpecBuiltBeforeARotationFinishedIsStoredSealedToTheNewKey(t *testing.T)
 func TestRemovingASpecRecipientReSealsTheStoredSpecs(t *testing.T) {
 	t.Parallel()
 	a, store, at := backedUp(t)
-	leaver, err := age.GenerateX25519Identity()
+	leaver, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestSpecNoKnownKeyOpensIsSkippedAndTheOldKeyRetired(t *testing.T) {
 	a, store, at := backedUp(t)
 	configure(t, a, *at)
 	storeSpecs(t, a, "one", "two")
-	stranger, err := age.GenerateX25519Identity()
+	stranger, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,7 +356,7 @@ func (s *failsSpecPuts) Put(ctx context.Context, key string, r io.Reader, meta m
 func TestSameRequestFinishesAReSealAfterARemovedRecipientFailed(t *testing.T) {
 	t.Parallel()
 	a, store, at := backedUp(t)
-	leaver, err := age.GenerateX25519Identity()
+	leaver, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -435,7 +435,7 @@ func TestRetiringKeyStaysWhileAnUnreadableSpecHasSecretsOnlyItOpens(t *testing.T
 	a, store, at := backedUp(t)
 	configure(t, a, *at)
 	storeSpecs(t, a, "one")
-	stranger, err := age.GenerateX25519Identity()
+	stranger, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
