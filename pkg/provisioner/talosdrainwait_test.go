@@ -144,6 +144,7 @@ func TestTalosDrainHeldByABudgetIsReportedWithItsName(t *testing.T) {
 		for range 3 {
 			o.Blocked(heldByBudget, true)
 			seen = append(seen, r.waiting(t))
+			r.now = r.now.Add(drainHeldWarnAfter)
 		}
 		return nil
 	}
@@ -164,6 +165,82 @@ func TestTalosDrainHeldByABudgetIsReportedWithItsName(t *testing.T) {
 	if !slices.Contains(events, "Normal TalosDrained node web-cp-0 drained before its reboot") {
 		t.Errorf("events %q", events)
 	}
+}
+
+// blockedEvents are the TalosDrainBlocked events recorded so far.
+func (r *talosRig) blockedEvents() []string {
+	return slices.DeleteFunc(r.allEvents(), func(e string) bool { return !strings.Contains(e, " TalosDrainBlocked ") })
+}
+
+// A hold of seconds leaves no warning, and the record of it is gone with the hold.
+func TestTalosDrainHeldBrieflyGivesNoWarning(t *testing.T) {
+	t.Parallel()
+	r := newTalosRig(t, talosCluster("web", "v1.14.4"), talosMachine("web-cp-0", "192.0.2.10", "v1.14.3"))
+	r.drainer.drainFn = func(o DrainOptions) error {
+		for range 3 {
+			o.Blocked(heldByBudget, true)
+			r.now = r.now.Add(5 * time.Second)
+		}
+		return nil
+	}
+	c := r.run(t)
+	if got := r.blockedEvents(); len(got) != 0 {
+		t.Errorf("blocked events %q, want none", got)
+	}
+	if _, left := c.Annotations[TalosHeldSinceAnnotation]; left {
+		t.Errorf("still held since: %v", c.Annotations)
+	}
+}
+
+// A hold warns once, 5 minutes after it began, and the next hold has its own clock.
+func TestTalosDrainHeldPastTheLimitWarnsOnce(t *testing.T) {
+	t.Parallel()
+	r := newTalosRig(t, talosCluster("web", "v1.14.4"), talosMachine("web-cp-0", "192.0.2.10", "v1.14.3"))
+	r.drainer.drainFn = func(o DrainOptions) error {
+		o.Blocked(heldByBudget, true)
+		r.now = r.now.Add(drainHeldWarnAfter - time.Second)
+		o.Blocked(heldByBudget, true)
+		if got := r.blockedEvents(); len(got) != 0 {
+			t.Errorf("warned early: %q", got)
+		}
+		r.now = r.now.Add(time.Second)
+		o.Blocked(heldByBudget, true)
+		o.Blocked(heldByBudget, true)
+		if got := r.blockedEvents(); len(got) != 1 {
+			t.Errorf("blocked events %q, want one", got)
+		}
+		o.Blocked("", false)
+		o.Blocked(heldByBudget, true)
+		r.now = r.now.Add(time.Minute)
+		o.Blocked(heldByBudget, true)
+		if got := r.blockedEvents(); len(got) != 0 {
+			t.Errorf("the next hold warned early: %q", got)
+		}
+		return nil
+	}
+	r.run(t)
+}
+
+// A watcher that starts during a hold counts from the hold's start, not from its own.
+func TestTalosDrainRestartKeepsTheHoldStart(t *testing.T) {
+	t.Parallel()
+	c := talosCluster("web", "v1.14.4")
+	c.Annotations[TalosHeldSinceAnnotation] = "web-cp-0 " + day(10).Format(time.RFC3339)
+	r := newTalosRig(t, c, talosMachine("web-cp-0", "192.0.2.10", "v1.14.3"))
+	r.now = day(10).Add(drainHeldWarnAfter - time.Minute)
+	r.drainer.drainFn = func(o DrainOptions) error {
+		o.Blocked(heldByBudget, true)
+		if got := r.blockedEvents(); len(got) != 0 {
+			t.Errorf("warned early: %q", got)
+		}
+		r.now = r.now.Add(time.Minute)
+		o.Blocked(heldByBudget, true)
+		if got := r.blockedEvents(); len(got) != 1 {
+			t.Errorf("blocked events %q, want one", got)
+		}
+		return nil
+	}
+	r.run(t)
 }
 
 // At its timeout a held drain goes on as a Cluster API Machine's deletion does: the node reboots, the

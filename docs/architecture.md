@@ -770,7 +770,7 @@ When the CA or ACME server behind the issuer changes (`kubehenge.dev/issuer-iden
 
 GitOps (`gitops: {enabled: true, engine: argocd | flux, repository: {url: …, revision: …, path: …}}`) keeps a cluster in step with a directory of a Git repository. The engine applies what the directory holds, plain manifests or a kustomization, and removes what goes from it. Argo CD goes into `argocd`, Flux into `flux-system`, both at Pod Security's restricted level with NetworkPolicies of their own.
 
-The engine applies with cluster-wide rights, so choosing it takes `Sys.Modify` on the pool, as the admin kubeconfig does.
+The engine applies with cluster-wide rights, so choosing it takes `Sys.Modify` on the pool, as the admin kubeconfig does. With kubectl, the webhook asks the API server whether the user may get the Secret `<name>-kubeconfig`.
 
 Once the engine's chart is in, the controller writes the repository's credentials and the object that starts the sync into its namespace. That is an Argo CD Application `kubehenge`, which syncs automatically, prunes, heals manual changes and retries without end, with no resources finalizer. For Flux it is a FluxInstance `flux`.
 
@@ -1045,7 +1045,7 @@ The appliance's ACME client is lego, run inside the interface. Its setting, prog
 - One order runs at a time and gives up after 30 minutes. Its result is served only while its setting is still the one saved.
 - A restart carries an order on under the same order ID.
 - Renewal follows the server's renewal information (ARI), asked every 6 hours, or a third of the lifetime before expiry.
-- A failure is retried after a minute, then twice as long each time up to an hour. It stops after a day with a notification.
+- A failure is retried after a minute, then twice as long each time up to an hour. After a day it tries once a day, with a notification that repeats.
 - No answer, view or log line holds the HMAC key or a DNS credential.
 - Any other certificate change, and `install.sh --certificate`, removes the setting and its secrets.
 

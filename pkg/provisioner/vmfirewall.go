@@ -1,6 +1,7 @@
 package provisioner
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -228,16 +229,22 @@ func canonicalIPSetEntry(entry string) string {
 	return entry
 }
 
-// vmNameOf is the name capmox gives the VM of a ProxmoxMachine: its Machine's name with the
-// prefix for the cluster's name, or its own name where its template sets no prefix.
-func vmNameOf(pm *unstructured.Unstructured, clusterName string) string {
-	prefix, ok := pm.GetAnnotations()[vmNamePrefixAnnotation]
+// ownerMachine is the name of the Machine that owns a ProxmoxMachine, or empty without one.
+func ownerMachine(pm *unstructured.Unstructured) string {
 	machine := ""
 	for _, ref := range pm.GetOwnerReferences() {
 		if ref.Kind == kindMachine {
 			machine = ref.Name
 		}
 	}
+	return machine
+}
+
+// vmNameOf is the name capmox gives the VM of a ProxmoxMachine: its Machine's name with the
+// prefix for the cluster's name, or its own name where its template sets no prefix.
+func vmNameOf(pm *unstructured.Unstructured, clusterName string) string {
+	prefix, ok := pm.GetAnnotations()[vmNamePrefixAnnotation]
+	machine := ownerMachine(pm)
 	if !ok || machine == "" {
 		return pm.GetName()
 	}
@@ -356,7 +363,8 @@ func (r *VMFirewall) machineAndCluster(ctx context.Context, key types.Namespaced
 }
 
 // machinesVM finds the VM of a ProxmoxMachine in Proxmox VE's list. It returns no VM where the
-// reconcile ends, with the result. A VM that another pool or name holds now is never written.
+// reconcile ends, with the result. A VM that another pool or name holds now is never written. A locked
+// VM is not judged: a clone holds the lock while Proxmox VE still lists the VM under its default name.
 func (r *VMFirewall) machinesVM(ctx context.Context, cluster *clusterv1.Cluster, pm *unstructured.Unstructured, vmid int64) (*pveGuest, ctrl.Result, error) {
 	names, err := NamesFor(r.WorkloadPool, cluster.Namespace, cluster.Name)
 	if err != nil {
@@ -371,13 +379,13 @@ func (r *VMFirewall) machinesVM(ctx context.Context, cluster *clusterv1.Cluster,
 		return nil, ctrl.Result{}, nil
 	}
 	guest := &guests[i]
+	if guest.Lock != "" {
+		return nil, ctrl.Result{RequeueAfter: firewallUnsettled}, nil
+	}
 	if name := vmNameOf(pm, cluster.Name); guest.Pool != names.Pool || guest.Name != name {
 		merr := fmt.Errorf("VM %d is named %q in pool %q, not the machine's %q in pool %q", vmid, guest.Name, guest.Pool, name, names.Pool)
 		r.mark(ctx, cluster, pm, firewallNotMachines, merr)
 		return nil, ctrl.Result{RequeueAfter: firewallSettled}, nil
-	}
-	if guest.Lock != "" {
-		return nil, ctrl.Result{RequeueAfter: firewallUnsettled}, nil
 	}
 	return guest, ctrl.Result{}, nil
 }
@@ -828,19 +836,14 @@ func (r *VMFirewall) mark(ctx context.Context, c *clusterv1.Cluster, pm *unstruc
 	r.reported[key] = reason + message
 	r.mu.Unlock()
 	if !told && r.Events != nil {
-		r.Events.Eventf(c, nil, corev1.EventTypeWarning, FirewallNotWrittenCondition, "KeepFirewall", "Machine %s: %s", pm.GetName(), message)
+		r.Events.Eventf(c, nil, corev1.EventTypeWarning, FirewallNotWrittenCondition, "KeepFirewall", "Machine %s: %s", cmp.Or(ownerMachine(pm), pm.GetName()), message)
 	}
 }
 
 // condition sets FirewallNotWrittenCondition on the ProxmoxMachine's Machine, or takes it off when
 // cond is nil.
 func (r *VMFirewall) condition(ctx context.Context, c *clusterv1.Cluster, pm *unstructured.Unstructured, cond *metav1.Condition) {
-	machine := ""
-	for _, ref := range pm.GetOwnerReferences() {
-		if ref.Kind == "Machine" {
-			machine = ref.Name
-		}
-	}
+	machine := ownerMachine(pm)
 	if machine == "" {
 		return
 	}

@@ -193,6 +193,11 @@ func (r *Reconciler) reconcileCluster(ctx context.Context, cluster *clusterv1.Cl
 		return ctrl.Result{}, err
 	}
 	if !cluster.DeletionTimestamp.IsZero() {
+		if cluster.Annotations[meshWrittenAnnotation] != "" {
+			if err := r.dropMeshCA(ctx, cluster.Namespace); err != nil {
+				return ctrl.Result{}, err
+			}
+		}
 		return r.reconcileDelete(ctx, cluster)
 	}
 	// A restore stops the cluster's API server and pauses it. The cluster is looked at again after.
@@ -337,10 +342,8 @@ func (r *Reconciler) afterTheRest(ctx context.Context, cluster *clusterv1.Cluste
 			return false, err
 		}
 	}
-	meshWaiting, err := r.meshCluster(ctx, cluster, addons)
-	if err != nil {
-		return false, err
-	}
+	// A mesh error is returned once the cluster's other steps have run.
+	meshWaiting, meshErr := r.meshCluster(ctx, cluster, addons)
 	lbWaiting, err := r.reconcileLoadBalancer(ctx, cluster, addons.LoadBalancer)
 	if err != nil {
 		return false, err
@@ -359,7 +362,7 @@ func (r *Reconciler) afterTheRest(ctx context.Context, cluster *clusterv1.Cluste
 	}
 	uploadWaiting, err := r.reconcileEtcdUpload(ctx, cluster)
 	return certificatesWaiting || rancherWaiting || istioWaiting || snapshotsWaiting || meshWaiting || lbWaiting || gitOpsWaiting ||
-		classWaiting || monitoringWaiting || uploadWaiting, err
+		classWaiting || monitoringWaiting || uploadWaiting, errors.Join(meshErr, err)
 }
 
 // removeRancherWhenFree removes Rancher from a cluster that switched it off, or reports that it
@@ -653,8 +656,15 @@ func (r *Reconciler) removeSwitchedOff(ctx context.Context, cluster *clusterv1.C
 	if !addons.Headlamp.Enabled {
 		off = append(off, headlampProxy(cluster))
 	}
+	monitoringWaiting := false
 	if !addons.Monitoring.Enabled {
-		off = append(off, monitoringProxy(cluster))
+		var err error
+		if monitoringWaiting, err = r.keepMonitoringCRDs(ctx, cluster); err != nil {
+			return false, err
+		}
+		if !monitoringWaiting {
+			off = append(off, monitoringProxy(cluster))
+		}
 	}
 	off = append(off, logsOff(cluster, addons)...)
 	if !addons.LoadBalancer.Enabled {
@@ -673,18 +683,19 @@ func (r *Reconciler) removeSwitchedOff(ctx context.Context, cluster *clusterv1.C
 			return false, err
 		}
 	}
-	backupsWaiting := false
+	waiting := monitoringWaiting
 	if !addons.Backups.Enabled {
-		var err error
-		if backupsWaiting, err = r.removeBackups(ctx, cluster); err != nil {
+		backupsWaiting, err := r.removeBackups(ctx, cluster)
+		if err != nil {
 			return false, err
 		}
+		waiting = waiting || backupsWaiting
 	}
 	if !addons.PodSecurity.kyvernoOn() {
 		kyvernoWaiting, err := r.removeKyverno(ctx, cluster)
-		return backupsWaiting || kyvernoWaiting, err
+		return waiting || kyvernoWaiting, err
 	}
-	return backupsWaiting, nil
+	return waiting, nil
 }
 
 // applyAddons applies what the cluster gets installed: the Secrets of its ClusterResourceSet, the

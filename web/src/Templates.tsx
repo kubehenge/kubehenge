@@ -11,6 +11,7 @@ import { ScheduleEdit } from "./TemplateSchedule";
 import type {
   Block,
   Bridge,
+  DownTemplate,
   Job,
   NodeOS,
   PveNode,
@@ -70,6 +71,29 @@ const buildBlock = (d: TemplatesRead | undefined): Block | undefined => blockOf(
 const buildReason = (d: TemplatesRead | undefined, down: string | undefined): string | undefined =>
   buildBlock(d)?.why ?? down;
 
+function LeftOutTemplates({
+  down,
+  unread,
+}: {
+  down: DownTemplate[] | undefined;
+  unread: DownTemplate[] | undefined;
+}): JSX.Element {
+  return (
+    <>
+      {down?.map((d) => (
+        <p className="warning" key={d.vmid}>
+          Template {d.name ?? `VM ${d.vmid}`} is on node {d.node}, which is down.
+        </p>
+      ))}
+      {unread?.map((d) => (
+        <p className="warning" key={d.vmid}>
+          Template {d.name ?? `VM ${d.vmid}`} on node {d.node} is unread.
+        </p>
+      ))}
+    </>
+  );
+}
+
 function TemplatesBox({ status, onStarted }: { status: SetupStatus; onStarted: () => void }): JSX.Element {
   const read = usePoll(api.templates, templatesPace);
   const { data, reload } = read;
@@ -86,11 +110,7 @@ function TemplatesBox({ status, onStarted }: { status: SetupStatus; onStarted: (
     <div className="box">
       <h3>VM templates</h3>
       <ReadError read={read} />
-      {data?.down?.map((d) => (
-        <p className="warning" key={d.vmid}>
-          Template {d.name ?? `VM ${d.vmid}`} is on node {d.node}, which is down.
-        </p>
-      ))}
+      <LeftOutTemplates down={data?.down} unread={data?.unread} />
       {data && data.templates.length === 0 && <p>No templates yet</p>}
       {data && data.templates.length > 0 && (
         <div className="scroll">

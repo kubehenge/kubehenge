@@ -63,6 +63,11 @@ GET "https://github.com/siderolabs/talos/releases/download/v1/talosctl-linux-amd
 check "an image pull answered 503 by quay.io" outage 'Error: pulling image
 GET https://quay.io/v2/x/manifests/latest: unexpected status code 503 Service Unavailable'
 
+check "an image pull that timed out reaching Docker Hub" outage 'Warning  Failed  pod/istiod-1  Failed to pull image "docker.io/istio/pilot:1.32.0": Head "https://registry-1.docker.io/v2/istio/pilot/manifests/1.32.0": dial tcp 98.86.33.17:443: i/o timeout
+FAIL: timed out: istiod available'
+check "an image pull of an image that does not exist" test 'Warning  Failed  pod/istiod-1  Failed to pull image "docker.io/istio/nope:1": rpc error: manifest unknown: not found
+FAIL: timed out: istiod available'
+
 check "an assertion" test 'Error: expected the node to be Ready, got NotReady
 make: *** [Makefile:513: e2e-workload-cluster] Error 1'
 check "a timeout of our own wait" test 'Error: timed out after 1800s waiting for ghcr.io/x to be pulled by the kubelet'

@@ -743,6 +743,7 @@ export interface GitOpsKeys {
   deployKey?: string;
   deployKeyFingerprint?: string;
   hostKeys?: string[];
+  keyState?: string;
 }
 
 /** A cluster's deploy key and whether the repository's host takes it: accepted, waiting or unknown. */
@@ -1449,6 +1450,8 @@ export interface SetupStatus {
   siteFault?: string;
   /** The Proxmox VE host's time servers, which the management cluster takes while the settings name none. */
   timeServers?: string[];
+  /** The Proxmox VE host's proxy address, without credentials, offered as the proxy's default. */
+  hostProxy?: string;
 }
 
 export interface SitePlace {
@@ -1676,6 +1679,8 @@ export interface DownTemplate {
 export interface Templates {
   templates: VMTemplate[];
   down?: DownTemplate[];
+  /** Templates whose configuration could not be read. */
+  unread?: DownTemplate[];
   /** The last template build. */
   job?: Job;
   /** The appliance's actions that cannot start now, each with why. */

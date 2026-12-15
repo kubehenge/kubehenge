@@ -157,8 +157,17 @@ func (s *Server) HeadlampHandler() http.Handler {
 			return
 		}
 		if s.headlampOffers(w, r, u) {
-			s.signInToHeadlamp(r, u)
-			proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), headlampUserKey{}, u)))
+			signed := s.signInToHeadlamp(r, u)
+			ctx, cancel := context.WithCancel(context.WithValue(r.Context(), headlampUserKey{}, u))
+			defer cancel()
+			go func() {
+				select {
+				case <-signed:
+					cancel()
+				case <-ctx.Done():
+				}
+			}()
+			proxy.ServeHTTP(w, r.WithContext(ctx))
 		}
 	})
 }
@@ -208,6 +217,9 @@ func (h *Headlamp) rewrite(pr *httputil.ProxyRequest) {
 }
 
 func (s *Server) modifyHeadlampResponse(resp *http.Response) error {
+	if resp.StatusCode == http.StatusUnauthorized {
+		s.dropSignInOn401(resp.Request)
+	}
 	switch resp.Request.URL.Path {
 	case "/config":
 		if resp.StatusCode != http.StatusOK {
@@ -234,6 +246,35 @@ func (s *Server) modifyHeadlampResponse(resp *http.Response) error {
 		return navigateOn(resp)
 	default:
 		return nil
+	}
+}
+
+// dropSignInOn401 forgets the token of the session's kept sign-in to the cluster a request went to,
+// when the request carried that token. The sign-in's retry bound stays, so a cluster that keeps
+// answering 401 is asked for a token once per headlampPrivilegeTTL. The request ends with its answer.
+func (s *Server) dropSignInOn401(r *http.Request) {
+	u, ok := r.Context().Value(headlampUserKey{}).(user)
+	rest, isCluster := strings.CutPrefix(r.URL.Path, "/clusters/")
+	cluster, _, _ := strings.Cut(rest, "/")
+	if !ok || !isCluster {
+		return
+	}
+	prefix := signedOutKey(u, cluster) + "\x00"
+	h := s.Headlamp
+	h.mu.Lock()
+	var kept []*headlampSignIn
+	for k, in := range h.signIns {
+		if strings.HasPrefix(k, prefix) {
+			kept = append(kept, in)
+		}
+	}
+	h.mu.Unlock()
+	for _, in := range kept {
+		in.mu.Lock()
+		if in.token != "" && r.Header.Get("Authorization") == "Bearer "+in.token {
+			in.token, in.expires = "", time.Time{}
+		}
+		in.mu.Unlock()
 	}
 }
 
@@ -370,6 +411,9 @@ func (s *Server) headlampAccess(ctx context.Context, u user, cluster string) (se
 	visible := privs.Has(privSee)
 	e = seenEntry{visible: visible, admin: visible && privs.Has(privKubeconfig), until: now.Add(headlampPrivilegeTTL)}
 	h.mu.Lock()
+	if !e.admin {
+		h.dropSignIns(func(_ string, in *headlampSignIn) bool { return in.user == u.ticket.Username && in.cluster == cluster })
+	}
 	if h.seen == nil {
 		h.seen = map[string]seenEntry{}
 	}

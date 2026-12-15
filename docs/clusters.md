@@ -581,7 +581,7 @@ Kubehenge keeps Rancher's cluster within the Kubernetes versions Rancher's relea
 
 #### Automatic upgrades
 
-**Upgrade automatically** is off, patch releases, or patch and minor releases, inside a window. The window is every day from 02:00 for four hours in your browser's time zone. The cluster's **Options** change it later ([upgrading.md](upgrading.md#automatically-inside-a-window)).
+**Upgrade automatically** is off, patch releases, or patch and minor releases, inside a window. The window is every day from 02:00 for four hours in the site time zone, else your browser's. The cluster's **Options** change it later ([upgrading.md](upgrading.md#automatically-inside-a-window)).
 
 The nodes of a kubeadm, RKE2 or k3s cluster move to new builds of their VM template in the same window whatever this says, unless **Update node images** is unticked ([below](#node-image-refresh)).
 
@@ -811,7 +811,7 @@ An autoscaled pool is sized by the [cluster autoscaler](https://github.com/kuber
 ### Switching on and off
 
 - **Switching on** in the Scale dialog sets the pool's fewest and most. The autoscaler then chooses the number of workers between them.
-- **Switching off** fixes the pool at the workers it runs at that moment, unless you type another number. Nothing is added or removed by switching.
+- **Switching off** fixes the pool at the workers it runs at that moment, unless you type another number. Nothing is added or removed by switching, unless the pool runs outside its last bounds, which it then returns to.
 
 ### Scaling from none
 
@@ -1133,7 +1133,7 @@ New machines, from scaling up or a repair, clone the template of the release the
 
 ## Change settings
 
-**Options** lists every setting that can change once the cluster exists, grouped into Nodes, Network, Storage, Add-ons, Security and Maintenance. Some show only where the cluster or the management cluster offers them.
+**Options** lists every setting that can change once the cluster exists, grouped into Nodes, Network, Add-ons, Security and Maintenance. Some show only where the cluster or the management cluster offers them.
 
 ![The Options view: node, network, storage and add-on settings, each with its value and Edit](images/options.png)
 
@@ -1148,14 +1148,14 @@ A setting that is only on or off has a switch in its row. These are Proxmox VE H
 | Nodes | Proxmox VE HA | where the management cluster has Proxmox VE HA and the storage is shared | Takes the control-plane VMs into HA or out of it ([Machines](#machines)). |
 | Nodes | HA rule labels | unless the management cluster switched them off for every cluster, or while they are on | [Machines](#machines). |
 | Nodes | Autoscaler | always | Its expander, its timing and where it runs ([Autoscaling](#autoscaling)). |
-| Nodes | Registry mirrors, Trusted CAs, Release mirror | always, the release mirror on RKE2 and k3s | Replaces every node, one at a time. A cluster without its own Trusted CAs takes the management cluster's site CA, a few clusters at a time and inside their upgrade windows. A cluster frees its place once its rollout is complete and it is Available, and shows as slow after an hour ([below](#sites-with-limited-access)). |
+| Network | Registry mirrors, Trusted CAs, Release mirror | always, the release mirror on RKE2 and k3s | Replaces every node, one at a time. A cluster without its own Trusted CAs takes the management cluster's site CA, a few clusters at a time and inside their upgrade windows. A cluster frees its place once its rollout is complete and it is Available, and shows as slow after an hour ([below](#sites-with-limited-access)). |
 | Network | Bridge, VLAN, address families | always | Fixed for the cluster's life. |
 | Network | Pod network | always | Fixed for the cluster's life ([Pod network](#pod-network)). |
 | Network | Load balancer | always | See the list below. |
 | Network | Cluster Mesh | on a cluster that runs Cilium | See the list below. |
 | Network | Firewall | always | On or off, the serving ports open or closed, further ports and security groups. Reaches the running nodes in place ([Firewall](#firewall)). |
-| Storage | CSI plugin | where the management cluster lets clusters choose its newest release, or while the cluster runs it | [Persistent volumes](#persistent-volumes). |
-| Storage | Volume snapshots | where the management cluster lets clusters take them, or while they are on | [Volume snapshots](#volume-snapshots). |
+| Add-ons | CSI plugin | where the management cluster lets clusters choose its newest release, or while the cluster runs it | [Persistent volumes](#persistent-volumes). |
+| Add-ons | Volume snapshots | where the management cluster lets clusters take them, or while they are on | [Volume snapshots](#volume-snapshots). |
 | Add-ons | Headlamp, Monitoring, Logs, Certificates, Istio, Rancher, GitOps | always | See the list below. |
 | Security | CIS hardening | always | Off to on only, which replaces every node ([Add-ons](#add-ons)). |
 | Security | Pod security, Identity providers | always | See the list below. |
@@ -1465,10 +1465,20 @@ Switching an add-on off uninstalls its Helm release. Helm keeps volumes, CRDs an
 | Add-on | What stays | Remove it with |
 | --- | --- | --- |
 | Monitoring | The volumes of Prometheus (20 GiB) and Alertmanager (1 GiB) in the `monitoring` namespace. They count against the storage until deleted, and switching monitoring on again reuses their data. | `kubectl -n monitoring delete pvc --all` |
-| Monitoring | The Prometheus Operator's CRDs (`prometheuses`, `alertmanagers`, `servicemonitors` and the rest of `monitoring.coreos.com`). | `kubectl get crd -o name \| grep monitoring.coreos.com \| xargs kubectl delete`, which deletes every monitor and rule of the cluster too. |
+| Monitoring | The Prometheus Operator's CRDs (`prometheuses`, `alertmanagers`, `servicemonitors` and the rest of `monitoring.coreos.com`). Kubehenge labels them `kubehenge.dev/addon: monitoring` before it uninstalls, so that switching monitoring on again installs over them. | `kubectl get crd -o name \| grep monitoring.coreos.com \| xargs kubectl delete`, which deletes every monitor and rule of the cluster too. |
 | Monitoring | The `monitoring` namespace. Kubehenge removes the Secrets of the stored credentials from it. | `kubectl delete namespace monitoring` |
 | Logs | Loki's volume (`logs.sizeGiB`) in the `logging` namespace. | `kubectl -n logging delete pvc --all` |
 | Headlamp | Nothing but the `headlamp` namespace, which the chart creates. | `kubectl delete namespace headlamp` |
+| Certificates | The ACME account at the certificate authority. It is never deactivated, so it stays registered with its contact address. | The authority's own account tools, with the account key, which Kubehenge deletes. Keep the key first to deactivate it. |
+| Certificates | The Certificates and Secrets that cert-manager made for Ingresses, such as Grafana's, Headlamp's and your own. Their issuer is gone, so they are not renewed. Kubehenge removes only the issuer, the default certificate and the Secrets of the account key, CA, DNS-01 credential and EAB. | `kubectl delete certificate -A --all`, or point the Ingresses at another issuer |
+| Certificates | cert-manager's CRDs, once cert-manager goes, with every Certificate and Issuer of yours. | `kubectl get crd -o name \| grep cert-manager.io \| xargs kubectl delete` |
+| Istio | Its CRDs and their resources, and the `istio-system` and `istio-node` namespaces. Kubehenge takes every namespace and pod out of the mesh first. | `kubectl get crd -o name \| grep istio.io \| xargs kubectl delete` |
+| Kyverno | Kyverno's CRDs and every policy resource of your own, once its policies and Kyverno are uninstalled. The `kyverno` namespace stays too. | `kubectl get crd -o name \| grep kyverno.io \| xargs kubectl delete` |
+| Backups | Nothing in the cluster. Kubehenge deletes Velero's CRDs with their resources, and the `velero` namespace. The backups stay in the target, and the cluster's keys beside the Cluster. | The target's own tools |
+| Rancher | The `cattle-system` namespace. Kubehenge removes every registration, then the release, and does nothing for what Rancher created itself, such as its CRDs and other `cattle-*` namespaces. | Rancher's cleanup tool |
+| Argo CD | The `argocd` namespace. Kubehenge deletes the ApplicationSets, Applications and projects without their finalizers, the repository and sign-in Secrets, and the chart with its CRDs. What the Applications deployed keeps running. | `kubectl delete namespace argocd` |
+| Flux | The Flux Operator's CRDs and the `flux-system` namespace. Kubehenge deletes the FluxInstance, the pull and web Secrets and the solver network policy. What Flux deployed keeps running. | `kubectl delete namespace flux-system` |
+| Load balancer | The `metallb-system` namespace, and in it the Secret of the BGP sessions' password. The address pool goes with MetalLB's CRDs. | `kubectl delete namespace metallb-system` |
 
 The interface says which volumes stay when you switch monitoring off. Delete the volumes after the add-on is gone.
 
@@ -1503,6 +1513,7 @@ Kubehenge keeps a worker on every node that holds the cluster's bound volumes. I
 - **More workers:** when a pool grows, new workers go to the nodes with volumes and no worker first.
 - **A node that goes offline** before such a worker's VM is made loses the worker to another node.
 - **No workers:** a cluster that asks for no workers runs its pods on its control planes, which count instead, and a new control plane goes to a node with volumes first.
+- **Fewer workers:** Cluster API picks which workers a smaller pool or the autoscaler removes, and may take a node's last one. The next new worker goes there.
 - **Shared storage** has no such limit.
 
 When a volume's node has no worker, the cluster's `VolumesWithoutWorker` condition names the volumes and the fix. `kubectl describe cluster` shows it.
@@ -1590,7 +1601,7 @@ Each cluster writes under its own prefix, but an access key that several cluster
 **Restore…**, beside a finished backup, brings back the whole backup or part of it. The restores show what each brings back and how far it has come.
 
 - Choose the namespaces named, or every one but those left out.
-- Under **Kinds of resources**, choose only some kinds or all but some, by their plural names as kubectl lists them (`deployments`, `certificates.cert-manager.io`).
+- Under **Limit by type**, tick the kinds to bring back (**Only these types**) or to leave out (**Skip these types**), by their plural names as kubectl lists them (`deployments`, `secrets`).
 - Choose the volumes' data, or not.
   - Without it the restore leaves the pods out. Their Deployments and StatefulSets start them again on new, empty volumes.
 - What the cluster still has is left as it is.
@@ -1811,7 +1822,7 @@ The snapshot is written with the same access key as Velero's backups. RKE2 and k
 
 ### Using snapshots
 
-The **Backups** view's etcd snapshots section says when the last snapshot was taken and what went wrong with the last try. It lists the snapshots in the target. Snapshots are switched on when the cluster is created, under Options or from **Set up snapshots…**. The target, schedule, time zone and number kept are chosen there too.
+The **Backups** view's etcd snapshots section says when the last snapshot was taken and what went wrong with the last try. It lists the snapshots in the target. Snapshots are switched on when the cluster is created (**Take etcd snapshots**) or later in the **etcd snapshots** row of Options. The target, schedule, time zone and number kept are chosen there too.
 
 | Action | Privilege on the cluster's pool | What it does |
 | --- | --- | --- |
@@ -2141,7 +2152,7 @@ The exit code is 0 when the command did what it was asked, 1 when it failed or i
 kubehenge login https://kubehenge.example.org --token-file ~/kubehenge-token
 kubehenge cluster list
 kubehenge cluster create -f web.yaml
-kubehenge cluster create web --class k3s --version v1.37.1 --workers 3
+kubehenge cluster create web --class k3s --version v1.37.1+k3s1 --workers 3
 kubehenge cluster backup web
 kubehenge cluster backups list web
 kubehenge cluster restore web --backup BACKUP
@@ -2149,7 +2160,7 @@ kubehenge cluster scale web --control-planes 3 --workers workers=5
 kubehenge cluster timeouts web --control-planes drain=30m,detach=10m --pool workers=drain=1h
 kubehenge cluster update web --host-outage-grace-minutes 60 --label team=web
 kubehenge cluster credential set web dns01 --from-file token.txt
-kubehenge cluster upgrade web --version v1.37.1
+kubehenge cluster upgrade web --version v1.37.1+k3s1
 kubehenge cluster pause web
 kubehenge cluster resume web
 kubehenge cluster kubeconfig web > web.kubeconfig

@@ -504,7 +504,7 @@ function DeployKey({ cluster, auth, url }: { cluster: Cluster; auth: RepoAuth; u
         (filled(keys?.deployKey) ? (
           <DeployKeyPanel cluster={cluster} />
         ) : (
-          <p className="muted">Deploy key shown here once saved</p>
+          <p className="muted">{keys?.keyState ?? "Deploy key shown here once saved"}</p>
         ))}
       {url.startsWith("ssh://") &&
         ((keys?.hostKeys ?? []).length > 0 ? (

@@ -44,6 +44,9 @@ const (
 	// again while it stays there.
 	notifyOutOfSupportEvery = 30 * 24 * time.Hour
 
+	// certificateRenewEvery is how often the interface's certificate is looked at for renewal.
+	certificateRenewEvery = 24 * time.Hour
+
 	notifyStateFile             = "notifications.json"
 	notifyStateMode fs.FileMode = 0o600
 )
@@ -59,6 +62,25 @@ type notifyState struct {
 	Runs map[string]time.Time `json:"runs"`
 	// Sent is each target's last sending.
 	Sent map[string]notifySent `json:"sent"`
+	// Queue holds the notices some target has not yet taken, oldest first.
+	Queue []*notifyPending `json:"queue,omitempty"`
+	// Backoff is how long each target that failed is left alone.
+	Backoff map[string]notifyBackoff `json:"backoff,omitempty"`
+}
+
+// notifyPending is a notice with the targets that still owe it.
+type notifyPending struct {
+	notify.Notice
+
+	Queued time.Time `json:"queued"`
+	Left   []string  `json:"left"`
+	// Keys are the problems and runs the notice told, so that they are raised again if it expires.
+	Keys []string `json:"keys,omitempty"`
+}
+
+type notifyBackoff struct {
+	Fails int       `json:"fails"`
+	Next  time.Time `json:"next"`
 }
 
 type notifyProblem struct {
@@ -70,6 +92,14 @@ type notifyProblem struct {
 	// ToldAt is when it was last told, for a notice that repeats.
 	ToldAt time.Time `json:"toldAt,omitzero"`
 }
+
+const (
+	// notifyRetryCap is the longest a failing target is left alone. Its wait starts at notifyEvery and
+	// doubles with each failure.
+	notifyRetryCap = time.Hour
+	// notifyQueueKept is how long a notice that some target did not take is tried for.
+	notifyQueueKept = 24 * time.Hour
+)
 
 // notifyRepeatEvery is how often a missing management backup or export is told again while it
 // stands: nobody else will notice it before it is too late.
@@ -83,11 +113,15 @@ const notifyCertificateKey = "management/certificate"
 
 // notifyCredentialsKey and notifyInterfaceCertificateKey are the problems that the management
 // cluster's admin credentials, or the certificate the installer made for the interface, run out
-// soon. Nothing renews either by itself. The etcd backup talosconfig is made again on every
-// apply, after the admin credentials, so it never runs out before them and needs no notice.
+// soon. Nothing renews either by itself. notifyEtcdCredentialsKey is the problem that the etcd
+// backups' talosconfig, which the appliance renews daily, is about to run out all the same.
 const (
 	notifyCredentialsKey          = "management/credentials-expire"
 	notifyInterfaceCertificateKey = "management/interface-certificate-expires"
+	notifyEtcdCredentialsKey      = "management/etcd-credentials"
+	credentialsWarnBefore         = certificateWarningDays * 24 * time.Hour
+	// etcdCredentialsWarnBefore leaves the daily renewal, which starts at 30 days, two weeks of tries.
+	etcdCredentialsWarnBefore = 14 * 24 * time.Hour
 )
 
 // certificateWarningDays is how many days ahead the interface warns of a certificate or
@@ -155,15 +189,32 @@ func (s *Server) notifyLoop(ctx context.Context) {
 	}
 }
 
-// notifyOnce looks once and tells what it found.
+// renewCertificateLoop gives the appliance CA's certificate its renewal once a day while running.
+func (s *Server) renewCertificateLoop(ctx context.Context) {
+	if s.Certificate == nil {
+		return
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(certificateRenewEvery):
+			s.Certificate.renew(s.now(), s.Log)
+		}
+	}
+}
+
+// notifyOnce looks once and tells what it found. The notifier's lock is held only to change its
+// state, never while the cluster is read or a target is sent to.
 func (s *Server) notifyOnce(ctx context.Context) {
 	n := &s.notifier
 	n.mu.Lock()
-	defer n.mu.Unlock()
 	if !n.loaded {
 		n.state = s.loadNotifyState()
 		n.loaded = true
 	}
+	targets := n.targets
+	n.mu.Unlock()
 	kube := s.currentKube()
 	found := notifyFound{read: map[string]bool{}}
 	var namespaces managedNamespaces
@@ -172,30 +223,36 @@ func (s *Server) notifyOnce(ctx context.Context) {
 		if namespaces, err = s.namespaces(ctx, kube); err == nil && len(namespaces) > 0 {
 			// The targets last read stay while the management cluster does not answer, which is
 			// when they are needed most.
-			targets, errs := notifyTargetsAt(ctx, kube, namespaces[0], s.NotifyClient)
+			read, errs := notifyTargetsAt(ctx, kube, namespaces[0], s.NotifyClient)
 			for _, err := range errs {
 				s.Log.Warn("a notification target is not usable", "error", err)
 			}
-			if len(errs) == 0 || len(targets) > 0 {
-				n.targets = targets
+			if len(errs) == 0 || len(read) > 0 {
+				targets = read
 			}
 		}
 	}
-	if len(n.targets) == 0 {
+	n.mu.Lock()
+	n.targets = targets
+	if len(targets) == 0 {
 		n.state.Since = time.Time{}
+		n.mu.Unlock()
 		return
 	}
+	n.mu.Unlock()
 	s.findManagement(ctx, kube, namespaces, &found)
 	s.findBackupGaps(&found)
 	s.findExpiries(&found)
+	s.findEtcdCredentials(&found)
 	s.findCertificate(&found)
 	if kube != nil && namespaces != nil {
 		s.findClusters(ctx, kube, namespaces, &found)
 	}
 	found.runs = append(found.runs, s.failedRuns(s.applianceRuns(), "")...)
+	n.mu.Lock()
 	tell := n.state.step(s.now(), &found)
+	n.mu.Unlock()
 	s.send(ctx, n, tell)
-	s.saveNotifyState(&n.state)
 }
 
 // step folds what a look found into the state and returns what to tell.
@@ -222,7 +279,7 @@ func repeatEvery(key string) time.Duration {
 	switch {
 	case strings.HasSuffix(key, "/"+outOfSupportWhat):
 		return notifyOutOfSupportEvery
-	case key == notifyEtcdBackupsKey || key == notifyExportKey || key == notifyCredentialsKey || key == notifyInterfaceCertificateKey:
+	case key == notifyEtcdBackupsKey || key == notifyExportKey || key == notifyCertificateKey || key == notifyCredentialsKey || key == notifyInterfaceCertificateKey || key == notifyEtcdCredentialsKey:
 		return notifyRepeatEvery
 	}
 	return time.Duration(math.MaxInt64)
@@ -301,54 +358,121 @@ func (st *notifyState) stepRuns(found []notify.Notice) []notify.Notice {
 	return tell
 }
 
-// untell forgets that a notice was told, so that the next look tells it again.
-func (st *notifyState) untell(n *notify.Notice) {
-	if p := st.Problems[n.Key]; p != nil && n.Severity != notify.Resolved {
-		p.Told = false
-	}
-	delete(st.Runs, n.Key)
-}
-
-// send tells every target, as one notice when there are more than notifyBatch. A notice no
-// target took is told again on the next look.
+// send queues what to tell, as one notice when there are more than notifyBatch, and sends the queue
+// to the targets. A target that fails is left alone for longer each time, and its notices wait for
+// it, while the others have theirs. The lock is held only to read and change the state.
 func (s *Server) send(ctx context.Context, n *notifier, tell []notify.Notice) {
-	if len(tell) == 0 {
-		return
-	}
-	batches := [][]notify.Notice{}
-	if len(tell) > notifyBatch {
-		batches = append(batches, tell)
-	} else {
-		for _, t := range tell {
-			batches = append(batches, []notify.Notice{t})
-		}
-	}
+	now := s.now()
+	n.mu.Lock()
 	if n.state.Sent == nil {
 		n.state.Sent = map[string]notifySent{}
 	}
-	for _, batch := range batches {
-		msg := batch[0]
-		if len(batch) > 1 {
-			msg = oneNotice(batch, s.now())
+	kinds := make([]string, len(n.targets))
+	byKind := map[string]notify.Target{}
+	for i, t := range n.targets {
+		kinds[i] = t.Kind()
+		byKind[t.Kind()] = t
+	}
+	n.state.enqueue(tell, kinds, now)
+	queue := slices.Clone(n.state.Queue)
+	waiting := map[string]bool{}
+	for kind, b := range n.state.Backoff {
+		waiting[kind] = b.Next.After(now)
+	}
+	n.mu.Unlock()
+
+	var outcomes []notifyOutcome
+	for _, item := range queue {
+		if now.Sub(item.Queued) > notifyQueueKept {
+			continue
 		}
-		taken := false
-		for _, t := range n.targets {
+		msg := item.Notice
+		for _, kind := range item.Left {
+			t := byKind[kind]
+			if t == nil || waiting[kind] {
+				continue
+			}
 			err := t.Send(ctx, &msg)
-			sent := notifySent{At: s.now(), Title: msg.Title}
 			if err != nil {
-				sent.Error = err.Error()
-				s.Log.Warn("sending a notification failed", "target", t.Kind(), "title", msg.Title, "error", err)
-			} else {
-				taken = true
+				s.Log.Warn("sending a notification failed", "target", kind, "title", msg.Title, "error", err)
+				waiting[kind] = true
 			}
-			n.state.Sent[t.Kind()] = sent
-		}
-		if !taken {
-			for i := range batch {
-				n.state.untell(&batch[i])
-			}
+			outcomes = append(outcomes, notifyOutcome{item, kind, err})
 		}
 	}
+
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, o := range outcomes {
+		n.state.record(o, now)
+	}
+	n.state.Queue = slices.DeleteFunc(n.state.Queue, func(p *notifyPending) bool {
+		p.Left = slices.DeleteFunc(p.Left, func(k string) bool { return byKind[k] == nil })
+		if len(p.Left) > 0 && now.Sub(p.Queued) > notifyQueueKept {
+			n.state.raiseAgain(p)
+			return true
+		}
+		return len(p.Left) == 0
+	})
+	s.saveNotifyState(&n.state)
+}
+
+// enqueue queues the notices, as one when there are more than notifyBatch.
+func (st *notifyState) enqueue(tell []notify.Notice, kinds []string, now time.Time) {
+	keys := make([]string, len(tell))
+	for i := range tell {
+		keys[i] = tell[i].Key
+	}
+	if len(tell) > notifyBatch {
+		tell = []notify.Notice{oneNotice(tell, now)}
+	}
+	for i := range tell {
+		st.Queue = append(st.Queue, &notifyPending{Notice: tell[i], Queued: now, Left: slices.Clone(kinds), Keys: keys})
+	}
+}
+
+// raiseAgain marks what an expired notice told as untold, so that the next look raises it again while
+// it holds. A Resolved notice has nothing to raise.
+func (st *notifyState) raiseAgain(p *notifyPending) {
+	if p.Severity == notify.Resolved {
+		return
+	}
+	for _, key := range p.Keys {
+		if pr := st.Problems[key]; pr != nil {
+			pr.Told = false
+		}
+		delete(st.Runs, key)
+	}
+}
+
+type notifyOutcome struct {
+	item *notifyPending
+	kind string
+	err  error
+}
+
+// notifyBackoffDoublings caps the doubling before notifyRetryCap would, so the shift cannot overflow.
+const notifyBackoffDoublings = 6
+
+// record notes one send: a target that took it no longer owes it, one that did not waits longer.
+func (st *notifyState) record(o notifyOutcome, now time.Time) {
+	sent := notifySent{At: now, Title: o.item.Title}
+	var rejected *notify.RejectedError
+	if o.err == nil || errors.As(o.err, &rejected) {
+		if o.err != nil {
+			sent.Error = o.err.Error()
+		}
+		o.item.Left = slices.DeleteFunc(o.item.Left, func(k string) bool { return k == o.kind })
+		delete(st.Backoff, o.kind)
+	} else {
+		sent.Error = o.err.Error()
+		if st.Backoff == nil {
+			st.Backoff = map[string]notifyBackoff{}
+		}
+		fails := st.Backoff[o.kind].Fails + 1
+		st.Backoff[o.kind] = notifyBackoff{Fails: fails, Next: now.Add(min(notifyEvery<<min(fails-1, notifyBackoffDoublings), notifyRetryCap))}
+	}
+	st.Sent[o.kind] = sent
 }
 
 // oneNotice is one notice for many, the worst first.
@@ -434,6 +558,28 @@ func (s *Server) expiryTitle(soon, past string, at time.Time) string {
 		soon = past
 	}
 	return soon + " on " + at.UTC().Format(time.DateOnly)
+}
+
+// findEtcdCredentials warns that the etcd backups' talosconfig ends soon. The daily renewal starts at
+// 30 days, so the warning waits for the last two weeks of its tries.
+func (s *Server) findEtcdCredentials(found *notifyFound) {
+	if s.Appliance == nil {
+		return
+	}
+	expires := s.Appliance.EtcdBackupCredentialExpires()
+	before := etcdCredentialsWarnBefore
+	text := "The appliance renews it daily and has not managed to. Set up the backups again in Administration."
+	if s.Appliance.PassphraseNeeded() {
+		before = credentialsWarnBefore
+		text = "The appliance cannot renew it without the passphrase. Apply the management cluster again in Administration to renew it."
+	}
+	if expires.IsZero() || expires.Sub(s.now()) >= before {
+		return
+	}
+	found.problems = append(found.problems, notify.Notice{
+		Key: notifyEtcdCredentialsKey, Severity: notify.Warning, Title: s.expiryTitle("Etcd backups' credentials end", "Etcd backups' credentials have ended", expires),
+		Text: text, Link: s.notifyLink("/administration"),
+	})
 }
 
 // findManagement adds the management cluster's problems: not answering, a node not ready, or a
