@@ -274,6 +274,18 @@ pct set <new ctid> --onboot 0 --net0 <that net0>,link_down=1
 
 `--unique 1` gives the copy a MAC address of its own, and `link_down=1` keeps it off the network. A `pct clone` keeps the original's address too, and copies the key of automatic upgrades.
 
+### Restore the appliance
+
+Use this when the appliance's container is lost or broken. The management cluster and the clusters' VMs keep running without it.
+
+1. Check that the management cluster's VMs run in Proxmox VE, and note the release the backup holds. A backup older than 30 days leaves the interface unable to read the management cluster until you apply it again ([Troubleshooting](troubleshooting.md#sign-in-and-permissions)).
+2. Where the container still exists, stop it and take its protection off with `pct set <ctid> --protection 0`, or restore to a new ID.
+3. Restore the backup with `pct restore <ctid> <backup> --storage <storage>`. On another node, give a storage and a bridge that exist there, since the installer's choice may have been on the lost node. Keep the old address, and keep the old container off.
+4. Start it, then switch automatic upgrades off and on again on the Administration page.
+5. Expect a refusal that the state is older than the management cluster, and take over ([below](#a-state-older-than-the-management-cluster)).
+
+Without a backup or an [export](#export-for-a-new-appliance) the appliance's state is lost for good.
+
 ### A state older than the management cluster
 
 Each apply counts a generation up, kept with the appliance's state and in the management cluster. An apply or removal whose state is behind the cluster's is refused before it changes anything. A snapshot rollback, an older backup, a storage replica that took over after a crash or a second appliance leaves the state behind.
@@ -422,6 +434,8 @@ The management cluster's module, `management-cluster/`, takes these variables. T
 | `workload_bridges` | `["vmbr0"]` | Bridges clusters may attach to, with any VLAN on them. A node's bridge is its name. An SDN VNet is `zone/vnet`, such as `evpn1/web`. |
 | `bootstrap_datastore` | `local` | Storage for cloud-init ISOs. Cluster API gets full control of it. |
 | `proxy` | `{}` | The HTTP(S) proxy for downloads, the interface certificate's ACME requests and notifications: `url`, `no_proxy` (comma-separated, with the Proxmox VE host, the nodes' network and the pod and service ranges) and `ca_bundle` (PEM). Sensitive. Workload clusters without a proxy of their own take it for their nodes and add-ons, unless `url` holds credentials. The workload clusters' networks must be in `no_proxy`, as Kubehenge cannot know them. |
+| `site_ca` | `""` | PEM of your site's private CA, which every connection that names no CA of its own trusts: the management cluster's nodes and downloads, the nodes of clusters without `trustedCAs`, the release mirror, the backup targets with an endpoint and the identity providers. Proxmox VE's own downloads do not use it. Empty, none. |
+| `time_zone` | `""` | The IANA time zone, such as `Europe/Zurich`, that schedules without one of their own run in, such as a cluster's etcd snapshots. Empty, UTC. |
 | `chart_repositories` | `{}` | Mirrors of the Helm chart repositories. `mirrors` maps a repository host to an `oci://` or `http(s)://` address of the same kind as the host. Each mirror serves the same charts under the same digests. `ca_bundle` (PEM) is the authority of mirrors the usual ones do not sign ([details](clusters.md#mirroring-the-charts)). |
 | `release_mirror` | `{}` | A mirror of the RKE2 and k3s releases on GitHub's paths. `url` is its `http(s)://` address and `ca_bundle` (PEM) the authority of an `https://` mirror the usual ones do not sign ([details](clusters.md#mirroring-the-releases)). It does not cover the Cluster API provider files, which still come from GitHub or the proxy. |
 | `registry_mirrors` | `{}` | Registry mirrors for the management cluster's nodes, by registry name. Each takes endpoint URLs tried in order before the registry itself. With a proxy, an internal mirror's host goes in its exceptions. A mirror of `factory.talos.dev`, `ghcr.io` or `registry.k8s.io` must serve the images' cosign signatures too. The nodes require them on Sidero's and Kubernetes' images and on the Talos providers'. The Talos image factory and the cert-manager chart cannot be mirrored, so they need direct or proxy access. |

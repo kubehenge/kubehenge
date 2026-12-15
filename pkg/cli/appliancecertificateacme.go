@@ -126,8 +126,9 @@ func printACME(t *tabwriter.Writer, v *acme.View) {
 		row(t, "ACME error", v.Error+when)
 	}
 	if v.GivenUp {
-		row(t, "ACME retries", "stopped after a day of failures. Save the setting or run \"order\" to try again")
-	} else if v.NextAttempt != nil {
+		row(t, "ACME retries", "once a day, after a day of failures. Save the setting or run \"order\" to try again at once")
+	}
+	if v.NextAttempt != nil {
 		row(t, "ACME next try", v.NextAttempt.UTC().Format(time.RFC3339))
 	}
 	if v.LastSuccess != nil {

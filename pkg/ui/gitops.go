@@ -20,6 +20,8 @@ import (
 
 const gitopsVariable = "gitops"
 
+const keyUnreadable = "Key unreadable"
+
 // egressVariable is the proxy the cluster's add-ons go through.
 const egressVariable = "egressProxy"
 
@@ -31,6 +33,8 @@ type gitOpsView struct {
 	DeployKeyFingerprint string   `json:"deployKeyFingerprint,omitempty"`
 	DeployKeyURL         string   `json:"deployKeyUrl,omitempty"`
 	HostKeys             []string `json:"hostKeys,omitempty"`
+	// KeyState is a state word in place of the key, for one that cannot be read.
+	KeyState string `json:"keyState,omitempty"`
 }
 
 type repositoryURL struct {
@@ -173,13 +177,13 @@ func addGitOps(ctx context.Context, u user, v *clusterView) error {
 		return fmt.Errorf("reading the cluster's GitOps keys: %w", err)
 	}
 	if public := strings.TrimSpace(string(secret.Data["identity.pub"])); public != "" && string(secret.Data["url"]) == given.Repository.URL {
-		key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(public))
-		if err != nil {
-			return fmt.Errorf("reading the cluster's deploy key: %w", err)
+		if key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(public)); err != nil {
+			g.KeyState = keyUnreadable
+		} else {
+			g.DeployKey, g.DeployKeyFingerprint, g.DeployKeyURL = public, ssh.FingerprintSHA256(key), given.Repository.URL
 		}
-		g.DeployKey, g.DeployKeyFingerprint, g.DeployKeyURL = public, ssh.FingerprintSHA256(key), given.Repository.URL
 	}
-	if g.DeployKey != "" || len(g.HostKeys) > 0 {
+	if g.DeployKey != "" || g.KeyState != "" || len(g.HostKeys) > 0 {
 		v.GitOps = g
 	}
 	return nil

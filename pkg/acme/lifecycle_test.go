@@ -200,8 +200,8 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 func httpRequest() *Request { return &Request{Directory: DirectoryLetsEncrypt, Proof: ProofHTTP} }
 
 // A failed order keeps the certificate served, records the error, waits a minute, then doubles up to
-// an hour, and after a day of failures stops with one logged event.
-func TestFailedOrdersBackOffAndGiveUpAfterADay(t *testing.T) {
+// an hour, and after a day of failures flags it, logs it and tries once a day.
+func TestFailedOrdersBackOffAndTryOnceADayAfterADay(t *testing.T) {
 	t.Parallel()
 	b := newBench(t, t.TempDir())
 	current := Served{Leaf: leafOf(t, &Issued{CertPEM: first(selfSigned(t, b.clock.Now(), 24*time.Hour))}), Source: "uploaded"}
@@ -212,12 +212,11 @@ func TestFailedOrdersBackOffAndGiveUpAfterADay(t *testing.T) {
 		t.Fatal(err)
 	}
 	var waits []time.Duration
-	for !b.m.View().GivenUp {
-		var w wait
-		select {
-		case w = <-b.clock.waits:
-			w = b.clock.settle(w)
-		case <-time.After(20 * time.Millisecond):
+	var day wait
+	for day.fire == nil {
+		w := b.clock.next(t)
+		if w.d == retryLate {
+			day = w
 			continue
 		}
 		waits = append(waits, w.d)
@@ -228,14 +227,21 @@ func TestFailedOrdersBackOffAndGiveUpAfterADay(t *testing.T) {
 		b.clock.elapse(w)
 	}
 	v := b.m.View()
-	if v.NextAttempt != nil || v.State != "failing" || !strings.Contains(v.Error, "The server is down") {
+	if v.NextAttempt == nil || v.NextAttempt.Sub(b.clock.Now()) != 24*time.Hour || v.State != "failing" || !strings.Contains(v.Error, "The server is down") {
 		t.Errorf("after giving up the view is %+v", v)
 	}
 	if msg, gaveUp := b.m.Failed(); !gaveUp || !strings.Contains(msg, "The server is down") {
 		t.Errorf("Failed gives %q, %v", msg, gaveUp)
 	}
-	if got := strings.Count(b.logs.String(), "giving up"); got != 1 {
+	if got := strings.Count(b.logs.String(), "has failed for a day"); got != 1 {
 		t.Errorf("%d lines say the interface gives up, want 1", got)
+	}
+	// A day later it orders again.
+	ordersBefore := b.orders()
+	b.clock.elapse(day)
+	b.clock.next(t)
+	if b.orders() <= ordersBefore {
+		t.Error("no order was made a day after the flag")
 	}
 	b.mu.Lock()
 	servedNow, delivered := b.serving, b.delivered

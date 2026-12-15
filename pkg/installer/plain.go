@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -65,6 +66,17 @@ func openLog(dir string, t time.Time) (*os.File, error) {
 	return f, nil
 }
 
+// checkHost refuses a node that is not Proxmox VE 9 on amd64, the only build there is.
+func checkHost(pveVersion, arch string) error {
+	if !strings.HasPrefix(strings.TrimSpace(pveVersion), "9.") {
+		return userErr("Kubehenge needs Proxmox VE 9", "Run it on a Proxmox VE 9 node")
+	}
+	if arch != "amd64" {
+		return userErr("Kubehenge needs an amd64 Proxmox VE node", "Run it on an amd64 node")
+	}
+	return nil
+}
+
 // NewEnv opens the log, the work directory and the node, ready for a run on this machine.
 func NewEnv(ctx context.Context) (*Env, error) {
 	if os.Geteuid() != 0 {
@@ -86,8 +98,8 @@ func NewEnv(ctx context.Context) (*Env, error) {
 	}
 	e.Exec = &OSExec{Log: e.Log}
 	out, _ := e.Exec.Run(ctx, "dpkg-query", "-W", "-f=${Version}", "pve-manager")
-	if !strings.HasPrefix(strings.TrimSpace(out), "9.") {
-		return nil, userErr("Kubehenge needs Proxmox VE 9", "Run it on a Proxmox VE 9 node")
+	if err := checkHost(out, runtime.GOARCH); err != nil {
+		return nil, err
 	}
 	host, _ := os.Hostname()
 	host, _, _ = strings.Cut(host, ".")

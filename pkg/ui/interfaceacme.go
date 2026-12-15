@@ -188,8 +188,8 @@ func (s *Server) acmeProviders(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, map[string]any{"providers": acme.Providers(), "variablesListed": false})
 }
 
-// findCertificate adds the problem that the interface stopped ordering its certificate from ACME
-// after a day of failures, until an administrator saves the setting or orders again.
+// findCertificate adds the problem that ACME's orders have failed for a day, until an order
+// succeeds or an administrator saves the setting again. Expiry is findExpiries's.
 func (s *Server) findCertificate(found *notifyFound) {
 	if s.Certificate == nil || s.Certificate.acme == nil {
 		return

@@ -27,8 +27,9 @@ const (
 	// retryFirst is the wait after a first failure. Each failure doubles it up to retryCap.
 	retryFirst = time.Minute
 	retryCap   = time.Hour
-	// giveUpAfter is how long failures may go on before the interface stops trying.
+	// giveUpAfter is how long failures may go on before the interface tries only once a day and tells.
 	giveUpAfter = 24 * time.Hour
+	retryLate   = 24 * time.Hour
 	// ariEvery is how often the server is asked again when to renew, as RFC 9773 recommends.
 	ariEvery = 6 * time.Hour
 	// orderTimeout bounds one order, DNS propagation included.
@@ -104,7 +105,7 @@ func New(dir string) *Manager {
 func (m *Manager) Save(req *Request) (*View, error) {
 	name := m.PublicName()
 	if name == "" {
-		return nil, refuse(CodeNoPublicName, "ACME needs a DNS name as the public address. Change the address to one")
+		return nil, NoPublicName()
 	}
 	if bad := CheckName(name); bad != nil {
 		return nil, bad
@@ -132,9 +133,9 @@ func (m *Manager) Save(req *Request) (*View, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The account belongs to a directory and to the binding it registered with. Another directory
-	// or binding registers a new one.
-	if acct, ok := m.readAccount(); ok && (acct.Directory != set.Directory || (old != nil && (old.KeyID != set.KeyID || old.HMACKey != set.HMACKey))) {
+	// The account belongs to a directory and holds the contact and the binding. A change of any registers
+	// a new one.
+	if acct, ok := m.readAccount(); ok && (acct.Directory != set.Directory || (old != nil && (old.Email != set.Email || old.KeyID != set.KeyID || old.HMACKey != set.HMACKey))) {
 		if err = m.store.remove(accountFile); err != nil {
 			return nil, err
 		}
@@ -149,6 +150,11 @@ func (m *Manager) Save(req *Request) (*View, error) {
 	m.stopOrderLocked()
 	m.poke()
 	return m.viewLocked(set, st), nil
+}
+
+// NoPublicName is the refusal of ACME with a public address that is no DNS name.
+func NoPublicName() *RefusalError {
+	return refuse(CodeNoPublicName, "ACME needs a DNS name as the public address. Change the address to one")
 }
 
 // OrderNow asks for a certificate at once, as a renewal on demand.
@@ -290,7 +296,7 @@ func (m *Manager) View() *View {
 	return m.viewLocked(set, st)
 }
 
-// Failed tells whether the interface gave up, with the error it gave up on.
+// Failed tells whether orders have failed for a day, with the error they failed on.
 func (m *Manager) Failed() (string, bool) {
 	v := m.View()
 	if v == nil || !v.GivenUp {
@@ -324,10 +330,6 @@ func (m *Manager) decide(ctx context.Context) (time.Time, time.Time, bool) {
 	if st.Want != "" && served.Source == SourceACME && served.Order == st.Want {
 		st.Want, st.Delivered = "", true
 		_ = m.saveState(st)
-	}
-	if st.GivenUp {
-		m.mu.Unlock()
-		return time.Time{}, time.Time{}, false
 	}
 	now := m.now()
 	due, askARI := dueAt(st, served, now)
@@ -473,7 +475,8 @@ func sentence(s string) string {
 	return string(r)
 }
 
-// fail records a failed order, with the time it ends, and gives up after a day of failures.
+// fail records a failed order, with the time it ends. After a day of failures it flags GivenUp for
+// the notice and tries once a day.
 func (m *Manager) fail(set *Setting, st *State, err error) {
 	now := m.now()
 	st.Error, st.ErrorAt = sentence(set.scrub(err.Error())), now
@@ -482,8 +485,8 @@ func (m *Manager) fail(set *Setting, st *State, err error) {
 	}
 	st.Attempts++
 	if now.Sub(st.FailingSince) >= giveUpAfter {
-		st.GivenUp, st.NextAttempt = true, time.Time{}
-		m.log().Error("giving up on the interface's certificate from ACME after a day of failures. Save the setting again or order again once the cause is fixed",
+		st.GivenUp, st.NextAttempt = true, now.Add(retryLate)
+		m.log().Error("the interface's certificate from ACME has failed for a day, trying once a day. Save the setting again or order again once the cause is fixed",
 			"directory", set.Directory, "error", st.Error)
 	} else {
 		st.NextAttempt = now.Add(backoff(st.Attempts))
@@ -520,7 +523,7 @@ type View struct {
 	Resolvers         []string `json:"resolvers"`
 	// State is ordering, issued or failing.
 	State string `json:"state"`
-	// GivenUp tells that the interface stopped trying after a day of failures.
+	// GivenUp tells that orders have failed for a day, so that they are tried once a day.
 	GivenUp     bool       `json:"givenUp"`
 	Error       string     `json:"error,omitempty"`
 	ErrorAt     *time.Time `json:"errorAt,omitempty"`

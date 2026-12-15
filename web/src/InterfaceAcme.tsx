@@ -28,7 +28,7 @@ const states: Record<ACMEView["state"], { health: Health; text: string }> = {
 
 /** AcmeState is how the ACME order stands: its state, its error and when it acts next. */
 export function AcmeState({ v }: { v: ACMEView }): JSX.Element {
-  const state = v.givenUp ? { health: "error" as const, text: "Stopped after a day" } : states[v.state];
+  const state = v.givenUp ? { health: "error" as const, text: "Failing for a day" } : states[v.state];
   const times: [string, string | undefined][] = [
     ["Next try", v.nextAttempt],
     ["Last issued", v.lastSuccess],

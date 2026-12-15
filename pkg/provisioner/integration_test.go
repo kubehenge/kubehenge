@@ -394,7 +394,7 @@ func serveAdmission(t *testing.T, w *envtest.WebhookInstallOptions, handlers map
 func TestIntegrationClusterValidator(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	c, w := startValidatingAPI(t)
 	ctx := context.Background()
-	hooks := &Hooks{Reader: c, ClassNamespace: classNamespace, RancherKubernetes: KubernetesMinors{Min: 34, Max: 37}}
+	hooks := &Hooks{Reader: c, Client: c, ClassNamespace: classNamespace, RancherKubernetes: KubernetesMinors{Min: 34, Max: 37}}
 	serveAdmission(t, w, AdmissionWebhooks(c.Scheme(), hooks, nil))
 
 	rancherCluster := func(name, controlPlane string) *clusterv1.Cluster {

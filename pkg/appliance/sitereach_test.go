@@ -3,6 +3,7 @@ package appliance
 import (
 	"context"
 	"crypto/x509"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -27,6 +28,17 @@ func TestCheckSiteWarnsOfAHostThatDoesNotAnswerWithoutASiteCA(t *testing.T) {
 	}
 	if !strings.HasPrefix(got.Warnings[0], "github.com did not answer") || strings.Contains(got.Warnings[0], "mirror") ||
 		!strings.HasPrefix(got.Warnings[1], "quay.io did not answer") || !strings.Contains(got.Warnings[1], "registry mirror") {
+		t.Errorf("warnings %q", got.Warnings)
+	}
+}
+
+func TestCheckSiteNamesAProxyThatAsksForALogin(t *testing.T) {
+	t.Parallel()
+	a := &Appliance{SiteChains: func(context.Context, *Settings, string) ([]*x509.Certificate, error) {
+		return nil, errors.New("github.com: Proxy Authentication Required")
+	}}
+	got := a.CheckSite(t.Context(), &Settings{})
+	if len(got.Warnings) != 1 || !strings.HasPrefix(got.Warnings[0], "The proxy asks for a login.") {
 		t.Errorf("warnings %q", got.Warnings)
 	}
 }

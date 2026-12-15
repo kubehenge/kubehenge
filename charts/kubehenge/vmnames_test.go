@@ -62,12 +62,13 @@ func namingOf(t *testing.T, file string) classNaming {
 	return classNaming{}
 }
 
-// firewallAnnotations are a machine template's annotations without the name prefix, which no class
+// firewallAnnotations are a machine template's annotations without the name prefix and the DNS servers, which no class
 // writes anything beside.
 func firewallAnnotations(t *testing.T, annotations any) map[string]any {
 	t.Helper()
 	m := maps.Clone(asMap(t, annotations))
 	delete(m, namePrefixAnnotation)
+	delete(m, dnsServersAnnotation)
 	return m
 }
 

@@ -3120,6 +3120,7 @@ function SetupWizard({
     dnsByNode,
     zoneByNode,
     timeServers: status.timeServers ?? [],
+    hostProxy: status.hostProxy,
     fixed,
     unreachable: nodes.filter((n) => !n.online).map((n) => n.node),
   };
@@ -3612,6 +3613,8 @@ interface Found {
   zoneByNode: Record<string, string>;
   // The Proxmox VE host's own time servers, none where it uses only the public pools.
   timeServers: string[];
+  // The Proxmox VE host's proxy address, empty where it has none.
+  hostProxy: string | undefined;
   fixed: ManagementSettings | undefined;
   // The chosen nodes that do not answer. What they have cannot be read, so it cannot narrow the choices.
   unreachable: string[];
@@ -3698,8 +3701,10 @@ function withDefaults(
   const uplinkBridge = uplink(home);
   const bridge = chosenBridge(form.bridge, uplinkBridge, { bridges, known: bridgesKnown, kept: fixed !== undefined });
   const onBridge = home.find((b) => bridgeRef(b) === bridge);
-  const detect = (k: "gateway" | "gateway6" | "dnsServers" | "searchDomains" | "timeServers", value: string): string =>
-    form[k] === "" && !touched.has(k) && fixed === undefined ? value : form[k];
+  const detect = (
+    k: "gateway" | "gateway6" | "dnsServers" | "searchDomains" | "timeServers" | "proxyURL",
+    value: string,
+  ): string => (form[k] === "" && !touched.has(k) && fixed === undefined ? value : form[k]);
   const untouchedNone = (k: "workloadDatastores" | "workloadBridges", value: string): string[] =>
     form[k].length === 0 && !touched.has(k) && value !== "" ? [value] : form[k];
   const gateway = detect("gateway", onBridge?.gateway ?? "");
@@ -3720,6 +3725,7 @@ function withDefaults(
       dnsServers,
       searchDomains: detect("searchDomains", found.dnsByNode[first]?.search ?? ""),
       timeServers: detect("timeServers", found.timeServers.join(", ")),
+      proxyURL: detect("proxyURL", found.hostProxy ?? ""),
       workloadDatastores: untouchedNone("workloadDatastores", vmDatastore),
       workloadBridges: untouchedNone("workloadBridges", bridge),
       refreshStorage: offeredRefreshStorage(form),
@@ -4059,7 +4065,7 @@ function setupFields({
 }): Record<SetupStep, ReactNode> {
   const { nodes, toggle, fixed } = more;
   const advancedProblem = (step: SetupStep): boolean => advancedFields[step].some((k) => shown(k) !== undefined);
-  const companyUsed = companyInUse(form, shown, more.siteRoots);
+  const companyUsed = companyInUse(effective, shown, more.siteRoots);
   return {
     Placement: (
       <>
@@ -4264,7 +4270,7 @@ function setupFields({
         </SetupAdvanced>
         <SetupAdvanced title="Company network" open={companyUsed} note="Proxy, CA, mirrors">
           <SiteFields
-            form={form}
+            form={effective}
             set={set}
             shown={shown}
             siteRoots={more.siteRoots}
