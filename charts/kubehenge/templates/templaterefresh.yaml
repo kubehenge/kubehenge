@@ -170,8 +170,7 @@ spec:
                   valueFrom:
                     fieldRef:
                       fieldPath: metadata.namespace
-                - name: KUBEHENGE_PROXMOX_URL
-                  value: {{ $.Values.proxmox.url | quote }}
+                {{- include "kubehenge.proxmoxEnv" $ | nindent 16 }}
                 - name: KUBEHENGE_PROXMOX_TOKEN
                   valueFrom:
                     # Optional, so that a missing Secret fails the run with a status the interface
