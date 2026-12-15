@@ -67,18 +67,21 @@ checks_clusters_healthy() {
     [ -z "${seen}" ]
 }
 
-# checks_health: the fleet's Needs-attention list and each cluster's own Health page.
-checks_health() {
+# checks_fleet_calm: whether the fleet's Needs-attention list holds nothing the lane did not cause,
+# with what it holds in ${seen}. Pods on a worker the lane has just replaced start a little later.
+checks_fleet_calm() {
     checks_get fleet /api/fleet/health
-    jq -r --arg ok "${KUBEHENGE_E2E_ATTENTION_OK:-^$}" '.[] | . as $f
+    seen=$(jq -r --arg ok "${KUBEHENGE_E2E_ATTENTION_OK:-^$}" '.[] | . as $f
         | (if .verdict == "healthy" then empty else "\(.namespace)/\(.name): expected the verdict healthy, saw \(.verdict)" end),
           (.attention[] | select((.what + " " + (.message // "")) | test($ok) | not)
             | "\($f.namespace)/\($f.name): expected nothing to need attention, saw \(.severity) in \(.section): \(.what) \(.message // "")")' \
-        "${work}/checks-fleet.json" > "${work}/checks-attention" || fail "the Needs-attention list is not what the check reads"
-    if [ -s "${work}/checks-attention" ]; then
-        cat "${work}/checks-attention" >&2
-        fail "the Needs-attention list holds something the lane did not cause, listed above"
-    fi
+        "${work}/checks-fleet.json") || fail "the Needs-attention list is not what the check reads"
+    [ -z "${seen}" ]
+}
+
+# checks_health: the fleet's Needs-attention list and each cluster's own Health page.
+checks_health() {
+    until_true 300 "nothing the lane did not cause in the Needs-attention list" checks_fleet_calm
     while read -r checks_cluster; do
         [ -n "${checks_cluster}" ] || continue
         checks_get health "/api/clusters/${checks_cluster}/health"
