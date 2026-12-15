@@ -179,9 +179,9 @@ pinned() {
     awk -v minor="${2%.*}." -v build="+$1" \
         'index($1, minor) == 1 && index($1, build) { print $1 }' "${repo}/pkg/provisioner/releasepins.txt" |
         sort -V | tail -n 1 | grep . || {
-        echo "pkg/provisioner/releasepins.txt pins no $1 release of $2's minor version" >&2
-        return 1
-    }
+            echo "pkg/provisioner/releasepins.txt pins no $1 release of $2's minor version" >&2
+            return 1
+        }
 }
 rke2_from=$(pinned rke2 "${from}")
 rke2_to=$(pinned rke2 "${to}")

@@ -29,7 +29,9 @@ func clusterOf(t *testing.T, status func() (int, []map[string]any)) (*Appliance,
 		}
 		code, nodes := status()
 		w.WriteHeader(code)
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": nodes})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": nodes}); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	ca := filepath.Join(t.TempDir(), "ca.pem")

@@ -78,9 +78,9 @@ EOF
     cosign verify "ghcr.io/kubehenge/${repository}@${digest}" --trusted-root "${work}/trusted_root.json" \
         --certificate-identity "https://github.com/${workflow}@refs/tags/${version}" \
         --certificate-oidc-issuer https://token.actions.githubusercontent.com > "${work}/cosign.log" 2>&1 || {
-        cat "${work}/cosign.log" >&2
-        fail "${image} carries no cosign signature of ${workflow} at ${version}"
-    }
+            cat "${work}/cosign.log" >&2
+            fail "${image} carries no cosign signature of ${workflow} at ${version}"
+        }
     echo "kubehenge/${repository} ${version}: files, image and signatures verified"
 done << EOF
 ${forks}

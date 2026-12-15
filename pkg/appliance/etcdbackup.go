@@ -148,8 +148,8 @@ func (s *EtcdBackupSettings) Validate(targets []BackupTarget) error {
 		errs = append(errs, fmt.Errorf("specRecipients: at most %d keys", maxSpecRecipients))
 	}
 	for i, key := range s.SpecRecipients {
-		if _, err := age.ParseX25519Recipient(key); err != nil {
-			errs = append(errs, fmt.Errorf("specRecipients: %q is not an age public key (age1...)", key))
+		if _, err := age.ParseHybridRecipient(key); err != nil {
+			errs = append(errs, fmt.Errorf("specRecipients: %q is not an age public key (age1pq1...)", key))
 		} else if slices.Contains(s.SpecRecipients[:i], key) {
 			errs = append(errs, fmt.Errorf("specRecipients: %s is given twice", key))
 		}
@@ -483,7 +483,7 @@ func (a *Appliance) openEtcdStore(t *BackupTarget, keys *etcdBackupKeys) (provis
 // etcdIdentity opens the identity the target keeps for the management cluster's snapshots with the
 // passphrase, or makes one and stores it there, encrypted with the passphrase at scrypt's work
 // factor, age's own when 0.
-func etcdIdentity(ctx context.Context, store provisioner.ObjectStore, prefix, passphrase string, workFactor int) (*age.X25519Identity, error) {
+func etcdIdentity(ctx context.Context, store provisioner.ObjectStore, prefix, passphrase string, workFactor int) (*age.HybridIdentity, error) {
 	key := provisioner.ManagementEtcdIdentity(prefix)
 	r, err := store.Get(ctx, key)
 	switch {
@@ -493,7 +493,7 @@ func etcdIdentity(ctx context.Context, store provisioner.ObjectStore, prefix, pa
 	case !errors.Is(err, provisioner.ErrNoObject):
 		return nil, fmt.Errorf("reading the snapshots' key: %w", err)
 	}
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateHybridIdentity()
 	if err != nil {
 		return nil, fmt.Errorf("making the snapshots' key: %w", err)
 	}
@@ -508,7 +508,7 @@ func etcdIdentity(ctx context.Context, store provisioner.ObjectStore, prefix, pa
 }
 
 // sealIdentity encrypts identity with the passphrase at scrypt's work factor, age's own when 0.
-func sealIdentity(identity *age.X25519Identity, passphrase string, workFactor int) ([]byte, error) {
+func sealIdentity(identity *age.HybridIdentity, passphrase string, workFactor int) ([]byte, error) {
 	to, err := age.NewScryptRecipient(passphrase)
 	if err != nil {
 		return nil, fmt.Errorf("encrypting the snapshots' key: %w", err)
@@ -530,7 +530,7 @@ func sealIdentity(identity *age.X25519Identity, passphrase string, workFactor in
 	return sealed.Bytes(), nil
 }
 
-func openIdentity(r io.Reader, passphrase string) (*age.X25519Identity, error) {
+func openIdentity(r io.Reader, passphrase string) (*age.HybridIdentity, error) {
 	with, err := age.NewScryptIdentity(passphrase)
 	if err != nil {
 		return nil, fmt.Errorf("opening the snapshots' key: %w", err)
@@ -543,7 +543,7 @@ func openIdentity(r io.Reader, passphrase string) (*age.X25519Identity, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading the snapshots' key: %w", err)
 	}
-	identity, err := age.ParseX25519Identity(strings.TrimSpace(string(raw)))
+	identity, err := age.ParseHybridIdentity(strings.TrimSpace(string(raw)))
 	if err != nil {
 		return nil, fmt.Errorf("reading the snapshots' key: %w", err)
 	}
@@ -812,7 +812,7 @@ type storedSnapshot struct {
 func storeEtcdSnapshot(ctx context.Context, b *backupSetup, file string, taken *provisioner.EtcdSnapshot, now time.Time) (storedSnapshot, error) {
 	// The bucket fills in its own record of the snapshot.
 	snap := *taken
-	to, err := age.ParseX25519Recipient(b.keys.Recipient)
+	to, err := age.ParseHybridRecipient(b.keys.Recipient)
 	if err != nil {
 		return storedSnapshot{}, fmt.Errorf("the snapshots' key: %w", err)
 	}

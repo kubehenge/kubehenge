@@ -31,9 +31,9 @@ kubernetes_versions "${repo}"
 pinned() {
     awk -v minor="${2%.*}." -v build="+$1" 'index($1, minor) == 1 && index($1, build) { print $1 }' "${pins}" |
         sort -V | tail -n 1 | grep . || {
-        echo "${pins} pins no $1 release of $2's minor version" >&2
-        return 1
-    }
+            echo "${pins} pins no $1 release of $2's minor version" >&2
+            return 1
+        }
 }
 
 # groups <lane>: the distributions the lane's tests install, one a line, RKE2's with its CNI. None
@@ -135,10 +135,10 @@ case "${mode}" in
             sums_sum=${sums_sum%% *}
             printf '%s  %s\n%s  %s\n' "${sums_sum}" "${assets}/sha256sum-amd64.txt" "${pin##* }" "${raw}/install.sh" |
                 sha256sum --check --strict --quiet || {
-                rm -rf "${assets}" "${raw}"
-                echo "the checksum file or install script of ${repository} ${version} is not the pinned one" >&2
-                exit 1
-            }
+                    rm -rf "${assets}" "${raw}"
+                    echo "the checksum file or install script of ${repository} ${version} is not the pinned one" >&2
+                    exit 1
+                }
             for file in ${files}; do
                 awk -v file="${file}" '$2 == file { print; found = 1 } END { exit !found }' "${assets}/sha256sum-amd64.txt"
             done | (cd "${assets}" && sha256sum --check --strict --quiet) || {

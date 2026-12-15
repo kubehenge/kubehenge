@@ -64,9 +64,9 @@ management=$(sed -n 's/.*KUBEHENGE_E2E_MANAGEMENT_MEMORY_MIN:-\([0-9]*\)}.*/\1/p
 management_nominal=4096
 [ -n "${node_control_plane}" ] && [ -n "${node_worker}" ] && [ -n "${load_balancer}" ] && [ -n "${rancher_agent}" ] &&
     [ -n "${least_control_plane}" ] && [ -n "${least_worker}" ] && [ -n "${management}" ] || {
-    echo "FAIL: a sizing figure was not found in the chart or run.sh"
-    exit 1
-}
+        echo "FAIL: a sizing figure was not found in the chart or run.sh"
+        exit 1
+    }
 
 # These tests run no add-on, so a node needs its own use and the load balancer and Rancher's agent
 # on a worker.
