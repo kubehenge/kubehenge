@@ -851,7 +851,8 @@ followed() {
     fi
     jq -e --arg new "$1" '.job.state != "running" and .upgrade.applied == $new' "${work}/body" > /dev/null
 }
-# The updater's upgrade starts the management cluster's follow, and install.sh refuses while it runs.
+# Automatic upgrades start the management cluster's upgrade to ${newer_version} within a minute of the
+# updater's, and install.sh --upgrade refuses while that holds the appliance.
 until_true 3600 "the management cluster to follow to ${newer_version}" followed "${newer_version}"
 
 step "install.sh --upgrade: a release that does not start rolled back, then one that does, with the management cluster up"
@@ -869,7 +870,8 @@ until_true 120 "the interface to find the management cluster again" ready_again
 upgrade_refused "${release}" 'newer than'
 
 step "the management cluster's upgrade follows the appliance's on its own"
-# Automatic upgrades are on, so the upgrader starts it once the appliance's checks end.
+# Automatic upgrades are on, so the upgrader starts it once the appliance's checks end. An earlier
+# follow to an intermediate release may still run, which the wait outlasts.
 until_true 3600 "the management cluster to follow to ${version}" followed "${version}"
 job_was apply succeeded true
 # shellcheck disable=SC2016 # jq's variables, not the shell's.
