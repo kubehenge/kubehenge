@@ -61,8 +61,7 @@ template:
           - --proxmox-ca=/etc/kubehenge/proxmox/ca.crt
           - --proxmox-insecure={{ $.Values.proxmox.insecure }}
         env:
-          - name: KUBEHENGE_PROXMOX_URL
-            value: {{ required "proxmox.url is required" $.Values.proxmox.url | quote }}
+          {{- include "kubehenge.proxmoxEnv" $ | nindent 10 }}
           - name: KUBEHENGE_PROXMOX_TOKEN
             valueFrom:
               # Optional, so that a missing Secret fails the request with a result the controller
@@ -166,8 +165,11 @@ spec:
         {{ $template }}: "true"
     parameterNotFoundAction: Deny
 ---
-{{- $pve := urlParse .Values.proxmox.url }}
-{{- $pvePort := regexFind "[0-9]+$" (regexFind ":[0-9]+$" $pve.host) | default (ternary "80" "443" (eq $pve.scheme "http")) }}
+{{- $pvePorts := list }}
+{{- range prepend .Values.proxmox.fallbackUrls .Values.proxmox.url }}
+{{- $u := urlParse . }}
+{{- $pvePorts = append $pvePorts (regexFind "[0-9]+$" (regexFind ":[0-9]+$" $u.host) | default (ternary "80" "443" (eq $u.scheme "http"))) }}
+{{- end }}
 # A token Job reaches nothing but Proxmox VE's API, by its port, and the cluster's DNS to find it:
 # the token in it goes nowhere else.
 apiVersion: networking.k8s.io/v1
@@ -194,6 +196,8 @@ spec:
         - protocol: TCP
           port: 53
     - ports:
+        {{- range uniq $pvePorts }}
         - protocol: TCP
-          port: {{ $pvePort }}
+          port: {{ . }}
+        {{- end }}
 {{- end }}
