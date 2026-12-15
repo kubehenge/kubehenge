@@ -524,6 +524,14 @@ mapi() {
         ${3:+--data "$3"} "${management_api}$2")
     [ "${code}" -lt 300 ] || fail_with_body "$1 $2 answered ${code}"
 }
+
+# One node: no fallback addresses, so no relay.
+if pct exec "${ctid}" -- test -e /var/lib/kubehenge/proxmox-fallbacks.json; then
+    fail "the appliance saved fallback addresses on a Proxmox VE of one node"
+fi
+mapi GET /api/v1/pods
+jq -e '[.items[].spec | (.containers + (.initContainers // []))[] | select(.name == "kubehenge-pve-relay")] | length == 0' "${work}/body" > /dev/null ||
+    fail "a pod of the management cluster runs the Proxmox VE relay on a Proxmox VE of one node"
 store_deployment=/apis/apps/v1/namespaces/kubehenge-system/deployments/kubehenge-backup-store
 store_ready() {
     mapi GET "${store_deployment}"
