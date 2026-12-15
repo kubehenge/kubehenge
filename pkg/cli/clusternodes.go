@@ -139,7 +139,7 @@ size replaces the pool's nodes, one at a time, and a disk can only grow.`,
 	set.Flags().Int32Var(&workers, "workers", 0, "the pool's workers")
 	size.register(set.Flags())
 	o.namespaceFlag(set.Flags())
-	o.dryRunFlag(set.Flags())
+	o.changeFlags(set.Flags())
 	var yes bool
 	del := &cobra.Command{
 		Use:   "delete NAME POOL --yes",
@@ -154,7 +154,7 @@ size replaces the pool's nodes, one at a time, and a disk can only grow.`,
 	}
 	del.Flags().BoolVar(&yes, "yes", false, "confirm the deletion of the pool's workers and disks")
 	o.namespaceFlag(del.Flags())
-	o.dryRunFlag(del.Flags())
+	o.changeFlags(del.Flags())
 	cmd.AddCommand(set, del)
 	return cmd
 }
@@ -248,6 +248,6 @@ file, command and flag the cluster should keep. The nodes it reaches are replace
 	update.Flags().StringArrayVar(&taints, "taint", nil, "a worker taint as KEY=VALUE:EFFECT or KEY:EFFECT, such as dedicated=db:NoSchedule, repeated for more")
 	custom.register(update.Flags())
 	o.namespaceFlag(update.Flags())
-	o.dryRunFlag(update.Flags())
+	o.changeFlags(update.Flags())
 	return update
 }

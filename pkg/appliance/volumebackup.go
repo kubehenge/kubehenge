@@ -3,7 +3,9 @@ package appliance
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -90,15 +92,19 @@ func (a *Appliance) applianceCopy() backupstore.Dir {
 }
 
 // volumeIdentityKey is where the volume keeps the sealed identity of the snapshots encrypted to
-// recipient. Each appliance that ever backed up there leaves its own.
+// recipient, named by the recipient's hash, which is too long for a file name itself. Each
+// appliance that ever backed up there leaves its own.
 func volumeIdentityKey(recipient string) string {
-	return path.Join("management", "identities", recipient+".age")
+	sum := sha256.Sum256([]byte(recipient))
+	return path.Join("management", "identities", hex.EncodeToString(sum[:])+".age")
 }
 
 // setUpVolumeBackups prepares the backups onto the volume after an apply, with no input: a new key
 // sealed with the passphrase the first time, and the credential the snapshots are taken with. talos
 // is the management cluster's talosconfig and admin its admin kubeconfig.
 func (a *Appliance) setUpVolumeBackups(ctx context.Context, talos, admin []byte, passphrase string) error {
+	a.keysMu.Lock()
+	defer a.keysMu.Unlock()
 	keys, err := readJSONFile[volumeBackupKeys](a.etcdBackupFile("volume.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		keys, err = newVolumeBackupKeys(passphrase, a.KeyWorkFactor)
@@ -125,6 +131,30 @@ func (a *Appliance) setUpVolumeBackups(ctx context.Context, talos, admin []byte,
 	return writeJSONFile(a.etcdBackupFile("volume.json"), keys)
 }
 
+// renewVolumeBackupCredential makes the volume snapshots' talosconfig again, when the volume's
+// backups are set up.
+func (a *Appliance) renewVolumeBackupCredential(ctx context.Context, admin []byte) error {
+	a.keysMu.Lock()
+	defer a.keysMu.Unlock()
+	keys, err := readJSONFile[volumeBackupKeys](a.etcdBackupFile("volume.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var nodes etcdBackupKeys
+	talosconfig, err := a.etcdBackupCredential(ctx, admin, &nodes)
+	if err != nil {
+		return err
+	}
+	keys.Nodes = nodes.Nodes
+	if err := WriteFileAtomic(a.etcdBackupFile(volumeTalosconfig), talosconfig); err != nil {
+		return err
+	}
+	return writeJSONFile(a.etcdBackupFile("volume.json"), keys)
+}
+
 // volumeSharesHost reads the store's sharesHost annotation. A cluster that does not answer keeps
 // what was read before, since the warning is advice and never holds an apply up.
 func (a *Appliance) volumeSharesHost(ctx context.Context, admin []byte, before bool) bool {
@@ -142,7 +172,7 @@ func (a *Appliance) volumeSharesHost(ctx context.Context, admin []byte, before b
 }
 
 func newVolumeBackupKeys(passphrase string, workFactor int) (*volumeBackupKeys, error) {
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateHybridIdentity()
 	if err != nil {
 		return nil, fmt.Errorf("making the snapshots' key: %w", err)
 	}
@@ -299,7 +329,7 @@ func (a *Appliance) sleepVolume(ctx context.Context) error {
 func (a *Appliance) storeOnVolume(ctx context.Context, keys *volumeBackupKeys, file string, taken *provisioner.EtcdSnapshot) (storedSnapshot, error) {
 	// Each place fills in its own record of the snapshot.
 	snap := *taken
-	to, err := age.ParseX25519Recipient(keys.Recipient)
+	to, err := age.ParseHybridRecipient(keys.Recipient)
 	if err != nil {
 		return storedSnapshot{}, fmt.Errorf("the snapshots' key: %w", err)
 	}
@@ -343,8 +373,8 @@ func storeFile(ctx context.Context, store provisioner.ObjectStore, folder string
 // of. Each setup makes a key of its own, so a copy left by a removed cluster names another.
 const copyOwnerKey = "management/cluster"
 
-// maxRecipient bounds what is read of the owner's recipient, an age X25519 recipient of 62 bytes.
-const maxRecipient = 256
+// maxRecipient bounds what is read of the owner's recipient, an age hybrid recipient of about 2 KB.
+const maxRecipient = 4096
 
 // ErrForeignCopy refuses the appliance's copy of a management cluster other than this one.
 var ErrForeignCopy = errors.New("the appliance's copy holds the backups of a management cluster removed since, not of this one. It is not restored onto this cluster")
@@ -406,7 +436,7 @@ const (
 func (a *Appliance) replaceCopy(ctx context.Context, keys *volumeBackupKeys, file string, taken *provisioner.EtcdSnapshot, export []byte, capBytes int64) error {
 	// The copy fills in its own record of the snapshot.
 	snap := *taken
-	to, err := age.ParseX25519Recipient(keys.Recipient)
+	to, err := age.ParseHybridRecipient(keys.Recipient)
 	if err != nil {
 		return fmt.Errorf("the snapshots' key: %w", err)
 	}

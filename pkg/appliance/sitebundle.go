@@ -298,10 +298,24 @@ func (a *Appliance) CheckSite(ctx context.Context, s *Settings) SiteCheck {
 		_, unchecked = a.readChains(ctx, &c)
 	}
 	warnings := slices.Clone(kept.Lines)
+	if len(unchecked) > 0 && a.proxyAsksForLogin(ctx, &c, unchecked[0]) {
+		warnings = append(warnings, "The proxy asks for a login. Add its user name and password to the proxy address.")
+		unchecked = nil
+	}
 	for _, host := range unchecked {
 		warnings = append(warnings, reachWarning(host))
 	}
 	return SiteCheck{Warnings: warnings, MissingRoots: kept.Roots}
+}
+
+// proxyAsksForLogin says whether host, which did not answer, is refused with a 407. The proxy then
+// refuses every host alike, so one line says it. The saved proxy has no login where the setup
+// prefilled it from the host's environment, which hides its credentials from the browser.
+func (a *Appliance) proxyAsksForLogin(ctx context.Context, s *Settings, host string) bool {
+	dial, cancel := context.WithTimeout(ctx, siteDialTimeout)
+	defer cancel()
+	_, err := a.SiteChains(dial, s, host)
+	return err != nil && strings.Contains(err.Error(), "Proxy Authentication Required")
 }
 
 // reachWarning names the setting that would cover a host the appliance could not reach.
@@ -441,7 +455,7 @@ func (a *Appliance) publicRoots() *x509.CertPool {
 // https proxy is verified as every download verifies it, so that its credentials go nowhere else,
 // and a proxy that fails that or refuses the tunnel leaves the host unread.
 func (a *Appliance) DialChain(ctx context.Context, s *Settings, host string) ([]*x509.Certificate, error) {
-	transport, err := s.Proxy.Transport(s.NoProxyList(a.ProxmoxURL))
+	transport, err := s.Proxy.Transport(s.NoProxyList(a.Endpoints()...))
 	if err != nil {
 		return nil, fmt.Errorf("the proxy setting: %w", err)
 	}

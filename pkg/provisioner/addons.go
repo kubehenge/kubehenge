@@ -1,6 +1,8 @@
 package provisioner
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -26,6 +28,8 @@ const (
 	workloadSecret = "kubehenge-proxmox" //nolint:gosec // a Secret's name, not a credential
 	// proxmoxCAKey holds the Proxmox VE CA in workloadSecret.
 	proxmoxCAKey = "ca.crt"
+	// proxmoxTrustAnnotation carries a hash of the CA and the token on the pods that read them.
+	proxmoxTrustAnnotation = "kubehenge.dev/proxmox-trust"
 	// proxmoxCAVolume is the volume the charts that talk to Proxmox VE mount the CA from.
 	proxmoxCAVolume = "proxmox-ca"
 	secretKind      = "Secret"
@@ -210,6 +214,10 @@ type Addons struct {
 	// VolumeSnapshots has the CSI plugin take volume snapshots, with its copies made by the proxy
 	// beside it, once nothing stands in the way of what the cluster's csi variable asks.
 	VolumeSnapshots bool
+
+	// proxmoxTrust is a hash of the Proxmox VE CA and the cluster's token, which the two Proxmox VE
+	// charts' pods carry so that a change rolls them: their mounts of the Secret never refresh.
+	proxmoxTrust string
 
 	// copyProxy is the proxy the CSI plugin reaches Proxmox VE through: for every cluster, making
 	// copies with VolumeSnapshots, and finding them while one made for them is left.
@@ -441,6 +449,9 @@ type Endpoint struct {
 	// Insecure has the cloud controller manager and the CSI plugin skip verifying the API's
 	// certificate, as the controller does.
 	Insecure bool
+	// Fallbacks are further https://host[:port] addresses of the same API, tried in order when the
+	// one in use gives no connection. Empty on a Proxmox VE of one node.
+	Fallbacks []string
 }
 
 type proxmoxConfig struct {
@@ -463,17 +474,30 @@ type proxmoxCluster struct {
 	Region      string `json:"region"`
 }
 
+// proxmoxTrustOf hashes the workload Secret's manifest, which holds the CA and the token.
+func proxmoxTrustOf(resources *corev1.Secret) string {
+	sum := sha256.Sum256(resources.Data[workloadSecret+".yaml"])
+	return hex.EncodeToString(sum[:])
+}
+
 // resourceSetSecret wraps the workload cluster's Secrets for a ClusterResourceSet, which applies
 // every key of its Secret as a manifest: workloadSecret, and with the proxy the proxied
 // configuration of the CSI plugin and the proxy's namespace and rights (copyProxyManifests).
 func resourceSetSecret(cluster *clusterv1.Cluster, endpoint Endpoint, c Credentials, addons *Addons) (*corev1.Secret, error) {
 	pve := proxmoxCluster{URL: endpoint.URL + "/api2/json", Insecure: endpoint.Insecure, TokenID: c.TokenID, TokenSecret: c.TokenSecret, Region: c.Region}
+	csiPVE := pve
+	if addons.copyProxy.relayOn() {
+		pve.URL = pveRelayURL
+		if !addons.copyProxy.on {
+			csiPVE.URL = csiRelayURL
+		}
+	}
 	// capmox names machines proxmox://<SMBIOS UUID>, which only the capmox provider mode matches.
 	ccm, err := yaml.Marshal(proxmoxConfig{Features: proxmoxFeatures{Provider: "capmox"}, Clusters: []proxmoxCluster{pve}})
 	if err != nil {
 		return nil, fmt.Errorf("encoding the cloud controller manager's configuration: %w", err)
 	}
-	csi, err := csiConfig(c, &pve)
+	csi, err := csiConfig(c, &csiPVE)
 	if err != nil {
 		return nil, err
 	}
@@ -1042,7 +1066,9 @@ func proxmoxValues(storage string, addons *Addons) (map[string]any, map[string]a
 			toleration("node-role.kubernetes.io/etcd", corev1.TaintEffectNoExecute),
 		}, more...)
 	}
+	trust := map[string]any{proxmoxTrustAnnotation: addons.proxmoxTrust}
 	ccm := map[string]any{ //nolint:gosec // names a Secret
+		"podAnnotations":          trust,
 		"existingConfigSecret":    workloadSecret,
 		"existingConfigSecretKey": "ccm.yaml",
 		// On the host's network: nodes are initialised before the CNI runs, and a CNI that waits
@@ -1056,6 +1082,11 @@ func proxmoxValues(storage string, addons *Addons) (map[string]any, map[string]a
 		tolerationsKey: controlPlaneTolerations(toleration("node.cloudprovider.kubernetes.io/uninitialized", corev1.TaintEffectNoSchedule)),
 		extraArgsKey:   leaseArgs("leader-elect"),
 	}
+	if addons.copyProxy.relayOn() {
+		relay := pveRelayContainer(&addons.copyProxy, pveRelayAddress)
+		relay["startupProbe"] = pveRelayStarted()
+		ccm["initContainers"] = []any{relay}
+	}
 	sidecar := func(args ...any) map[string]any {
 		return map[string]any{"args": append(args, leaseArgs("leader-election")...)}
 	}
@@ -1065,10 +1096,11 @@ func proxmoxValues(storage string, addons *Addons) (map[string]any, map[string]a
 		// A sidecar's args replace the chart's own, which for the attacher and the provisioner are
 		// the file system they default to.
 		controllerKey: map[string]any{
-			"attacher":    sidecar("--default-fstype=ext4"),
-			"provisioner": sidecar("--default-fstype=ext4"),
-			"resizer":     sidecar(),
-			"snapshotter": snapshotter,
+			"podAnnotations": trust,
+			"attacher":       sidecar("--default-fstype=ext4"),
+			"provisioner":    sidecar("--default-fstype=ext4"),
+			"resizer":        sidecar(),
+			"snapshotter":    snapshotter,
 		},
 		// The chart requests CPU for every container but the node plugin's.
 		"node":                    map[string]any{"plugin": map[string]any{"resources": reserved(cpu10m, "32Mi")}},
@@ -1086,6 +1118,8 @@ func proxmoxValues(storage string, addons *Addons) (map[string]any, map[string]a
 			csi["timeout"] = csiCopyTimeout
 		}
 		csi["initContainers"] = []any{csiProxyContainer(&addons.copyProxy)}
+	} else if addons.copyProxy.relayOn() {
+		csi["initContainers"] = []any{pveRelayContainer(&addons.copyProxy, csiProxyAddress)}
 	}
 	csi["existingConfigSecret"] = config
 	for k, v := range ca {

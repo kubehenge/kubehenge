@@ -40,6 +40,7 @@ type bootLogSection struct {
 // bootLogCommand shows a machine's boot log, which says why a node that never joined did not.
 func (o *clusterOptions) bootLogCommand() *cobra.Command {
 	var refresh bool
+	wait := bootLogWait
 	cmd := &cobra.Command{
 		Use:   "boot-log NAME MACHINE",
 		Short: "Show a machine's boot log, as the controller last read it",
@@ -60,7 +61,7 @@ through the VM's guest agent or its Talos API. --refresh asks it to read the log
 			}
 			var log *bootLog
 			if refresh {
-				log, err = o.awaitBootLog(ctx, path)
+				log, err = o.awaitBootLog(ctx, path, wait)
 			} else {
 				log, err = o.readBootLog(ctx, path)
 			}
@@ -71,6 +72,7 @@ through the VM's guest agent or its Talos API. --refresh asks it to read the log
 		},
 	}
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "ask the controller to read the log again and wait for it")
+	cmd.Flags().DurationVar(&wait, "timeout", bootLogWait, "with --refresh, how long to wait for the controller before failing")
 	return cmd
 }
 
@@ -86,13 +88,17 @@ func (o *clusterOptions) readBootLog(ctx context.Context, path string) (*bootLog
 	return &log, nil
 }
 
-// awaitBootLog reads the log again until the controller has answered the ask, or the wait is over.
-func (o *clusterOptions) awaitBootLog(ctx context.Context, path string) (*bootLog, error) {
-	deadline := time.Now().Add(bootLogWait)
+// awaitBootLog reads the log again until the controller has answered the ask. It fails when the wait
+// is over first, since the log it would print is then an old one.
+func (o *clusterOptions) awaitBootLog(ctx context.Context, path string, wait time.Duration) (*bootLog, error) {
+	deadline := time.Now().Add(wait)
 	for {
 		log, err := o.readBootLog(ctx, path)
-		if err != nil || !log.Asked || time.Now().After(deadline) {
+		if err != nil || !log.Asked {
 			return log, err
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("the controller did not read the boot log within %s. It may still, so run it again or give a longer --timeout", wait)
 		}
 		select {
 		case <-ctx.Done():

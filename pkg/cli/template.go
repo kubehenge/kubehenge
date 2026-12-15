@@ -39,10 +39,13 @@ Proxmox VE API with a token from --token-file or KUBEHENGE_PROXMOX_TOKEN, writte
 user@realm!name=secret, and reads the management cluster from KUBECONFIG. Use that where the
 appliance is not reachable, and in automation. "kubehenge logout" goes back to it.`,
 	}
-	proxmoxFlags(cmd.PersistentFlags(), conn)
+	useFallbacks := proxmoxFlags(cmd.PersistentFlags(), conn)
 	var tokenFile string
 	cmd.PersistentFlags().StringVar(&tokenFile, "token-file", "", "file holding a Proxmox VE API token, else KUBEHENGE_PROXMOX_TOKEN holds it")
 	cmd.PersistentPreRunE = func(*cobra.Command, []string) error {
+		if err := useFallbacks(); err != nil {
+			return err
+		}
 		if tokenFile == "" {
 			return nil
 		}
@@ -415,7 +418,7 @@ func (b *builderFlags) add(cmd *cobra.Command) {
 	f := cmd.Flags()
 	f.StringVar(&b.builder.Node, "node", "", "Proxmox VE node to create the template on (required). Several, separated by commas, build on the first that is online and whose CPU runs the node OS")
 	f.StringVar(&b.builder.ImportStorage, "import-storage", "local", "file storage with the import content type, for the downloaded image")
-	f.StringVar(&b.builder.Storage, "storage", "", "storage for the template's disk (default: the shared storage with the most room that takes disk images). A template on storage that is not shared can be cloned on its own node only")
+	f.StringVar(&b.builder.Storage, "storage", "", "storage for the template's disk (default: the shared storage with the most room that takes disk images, or on a one-node cluster its own). A template on storage that is not shared can be cloned on its own node only")
 	f.StringVar(&b.builder.ISOStorage, "iso-storage", "", "storage for the cloud-init ISO while preparing an image, else the node's first ISO storage")
 	poolFlag(cmd, &b.builder.Pool, "pool the template is put in and looked for in, or empty to look in every pool")
 	f.StringVar(&b.builder.Bridge, "bridge", "vmbr0", "bridge for the VM that writes a Talos image, the only build with a network")
@@ -652,6 +655,9 @@ func retryFor(b *templates.Builder) *templates.Retry {
 func (b *builderFlags) createViaLogin(cmd *cobra.Command, req *templates.Request, newBuild bool) (bool, error) { //nolint:revive // newBuild is the flag's value
 	nodes := splitNodes(b.builder.Node)
 	if len(nodes) > 1 {
+		if _, err := readLogin(cmd.Context()); err == nil {
+			markDirect(cmd, "node")
+		}
 		return false, nil
 	}
 	c, err := viaLogin(cmd, "pool", "vm-id-range", "keep-on-failure")

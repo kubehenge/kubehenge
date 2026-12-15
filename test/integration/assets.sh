@@ -11,14 +11,14 @@ dir=${1:?usage: $0 <directory>}
 ENVTEST=v1.37.0
 # Each file its own version and SHA-256, so that Renovate moves them together.
 # renovate: datasource=github-release-attachments depName=kubernetes-sigs/cluster-api
-CLUSTER_API=v1.14.4
-CLUSTER_API_SHA256=0030264eb0a0d90ebacc9da8f6bbb717bee32e45ffadc4a74784fb5ad7b9bb0b
+CLUSTER_API=v1.15.0
+CLUSTER_API_SHA256=fe6bc7720ec035bfd3ce5a3daa156e4a9a28a47721856ca6a190a6edadb30a5b
 # renovate: datasource=github-release-attachments depName=kubernetes-sigs/cluster-api
-CLUSTER_API_BOOTSTRAP=v1.14.4
-CLUSTER_API_BOOTSTRAP_SHA256=cf805775f24d197581b06e938bcd0eb9a9ed49d675f67e0f689ce7b71e5e397c
+CLUSTER_API_BOOTSTRAP=v1.15.0
+CLUSTER_API_BOOTSTRAP_SHA256=6ff55d1c56f0f1fafdcfebbef129209adf52e345cd1c118740808c3215986bf4
 # renovate: datasource=github-release-attachments depName=kubernetes-sigs/cluster-api
-CLUSTER_API_CONTROL_PLANE=v1.14.4
-CLUSTER_API_CONTROL_PLANE_SHA256=7fecb41843dcff7e05ab539dbe497c050a9aa7c888d4fb68be12d3c1805be438
+CLUSTER_API_CONTROL_PLANE=v1.15.0
+CLUSTER_API_CONTROL_PLANE_SHA256=ec07568859e5a599213cef8108eb3967c3fb3613304a9b76d43936fdf8e10b6f
 # renovate: datasource=github-release-attachments depName=ionos-cloud/cluster-api-provider-proxmox
 CAPMOX=v0.9.2
 CAPMOX_SHA256=6817322435b42cfda07a8f94006bacb709afb83445ce24545af253c7904755d8
@@ -26,11 +26,11 @@ CAPMOX_SHA256=6817322435b42cfda07a8f94006bacb709afb83445ce24545af253c7904755d8
 HELM_ADDON=v0.6.6
 HELM_ADDON_SHA256=d3d6d5e15074407f586066a8b0226b717fcaf7de4bf72ebe357ccb37b8482de5
 # renovate: datasource=github-release-attachments depName=rancher/cluster-api-provider-rke2
-RKE2_BOOTSTRAP=v0.27.3
-RKE2_BOOTSTRAP_SHA256=2c4fb4246826cbf77d331f28138a8ece92b240fa58c53fb77ae292a6bc80641e
+RKE2_BOOTSTRAP=v0.27.4
+RKE2_BOOTSTRAP_SHA256=813ab545174c8340afb89ee4dc99a89494771f57c2fca210bb03c95f13e7c6ae
 # renovate: datasource=github-release-attachments depName=rancher/cluster-api-provider-rke2
-RKE2_CONTROL_PLANE=v0.27.3
-RKE2_CONTROL_PLANE_SHA256=718c02311b08166a545a043f249a22f8476ff4a6904abd9e91a4cdfe498e0145
+RKE2_CONTROL_PLANE=v0.27.4
+RKE2_CONTROL_PLANE_SHA256=e9886366036adc66a4ddb84b0b40724e256769d42de445e7359ad0bc4607abf7
 # renovate: datasource=github-release-attachments depName=k3s-io/cluster-api-k3s
 K3S_BOOTSTRAP=v0.5.1
 K3S_BOOTSTRAP_SHA256=10dd7028c7ceb4a4e82ceba015a0720f1aec1801686aba3856220a7324e84aed

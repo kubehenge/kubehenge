@@ -127,10 +127,11 @@ const label = (c) =>
               <li>
                 <b>Creates clusters.</b> kubeadm, RKE2, k3s or Talos, built by Cluster API from VM templates. Create one
                 with <b>Create cluster</b> in the interface or with <code>kubectl apply</code>. kubeadm, RKE2 and k3s
-                nodes run AlmaLinux or Rocky Linux as an image-mode system. It is read-only, runs SELinux enforcing,
-                holds only what a node needs and is built again every week with its updates. Talos nodes run Talos,
-                upgraded in place. Each cluster gets its own Proxmox VE pool, user and API token, and an ingress
-                controller on every node. MetalLB or kube-vip can give its load-balanced Services addresses.
+                nodes run AlmaLinux or Rocky Linux as an image-mode system. Its <code>/usr</code> is read-only, it runs
+                SELinux enforcing and it holds only what a node needs. Its template is built again every week with its
+                updates. Talos nodes run Talos, upgraded in place. Each cluster gets its own Proxmox VE pool, user and
+                API token, and an ingress controller on every node. MetalLB or kube-vip can give its load-balanced
+                Services addresses.
               </li>
               <li>
                 <b>Add-ons.</b> Add them when a cluster is created or later. Headlamp is a web interface inside the
@@ -139,13 +140,13 @@ const label = (c) =>
                 clusters into one pod network. Monitoring, pod security and Istio are add-ons too.
               </li>
               <li>
-                <b>Signs in with your Proxmox VE users.</b> Any Proxmox VE realm, second factor included. Proxmox VE's
-                own permissions on each cluster's pool decide who may change it.
+                <b>Signs in with your Proxmox VE users.</b> Any Proxmox VE realm, TOTP and Yubico OTP included. Proxmox
+                VE's own permissions on each cluster's pool decide who may change it.
               </li>
               <li>
                 <b>Keeps them running.</b> A node that stays not ready for five minutes is replaced. Kubernetes is
-                upgraded one node at a time, by hand or inside an upgrade window. Kubehenge upgrades itself and installs
-                only signed releases.
+                upgraded one node at a time, by hand or inside an upgrade window. Kubehenge can upgrade itself and
+                installs only signed releases.
               </li>
             </ul>
           </div>
@@ -189,8 +190,8 @@ const label = (c) =>
                 signed by the Proxmox VE cluster's own CA.
               </li>
               <li>
-                Then, from the interface, an administrator sets up the management cluster: one or three Talos Linux VMs
-                running Cluster API and Kubehenge's controller.
+                Then, from the interface, an administrator sets up the management cluster: one, three or five Talos
+                Linux VMs running Cluster API and Kubehenge's controller.
               </li>
             </ul>
             <p class="readit">

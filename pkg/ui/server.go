@@ -41,6 +41,7 @@ import (
 type Accounts interface {
 	SignIns
 	Resources
+	Disks
 	Firewalls
 	Guests
 	VMIDPool
@@ -73,17 +74,23 @@ type SignIns interface {
 }
 
 // Resources are what a signed-in user holds and sees in Proxmox VE.
-type Resources interface {
+type Resources interface { //nolint:interfacebloat // one method per Proxmox VE read the server makes, and a test double each.
 	Privileges(ctx context.Context, t *pve.Ticket, aclPath string) (pve.Privileges, error)
 	AllPrivileges(ctx context.Context, t *pve.Ticket) (map[string]pve.Privileges, error)
 	Storages(ctx context.Context, t *pve.Ticket) ([]pve.Storage, error)
 	Nodes(ctx context.Context, t *pve.Ticket) ([]pve.Node, error)
+	NodeVersions(ctx context.Context, t *pve.Ticket, nodes []pve.Node) map[string]string
 	Bridges(ctx context.Context, t *pve.Ticket, node string) ([]pve.Bridge, error)
 	DNS(ctx context.Context, t *pve.Ticket, node string) (pve.NodeDNS, error)
 	AccessNames(ctx context.Context, t *pve.Ticket) (pve.Names, error)
 	NodeAddresses(ctx context.Context, t *pve.Ticket) (map[string]string, error)
 	NodeAffinityRules(ctx context.Context, t *pve.Ticket) ([]pve.HARule, error)
 	Network(ctx context.Context, t *pve.Ticket, bridge string) (pve.Network, error)
+}
+
+// Disks tells what kind of disks a storage sits on.
+type Disks interface {
+	OnHDD(ctx context.Context, t *pve.Ticket, node, storageType, backing string) bool
 }
 
 // Firewalls are the Proxmox VE firewalls a signed-in user may read.
@@ -124,6 +131,11 @@ type Server struct {
 	// APIMetrics reads the management cluster's API server's /metrics. Nil reads them through
 	// NewClientset.
 	APIMetrics func(ctx context.Context) ([]byte, error)
+	// ProbeDeployKey asks a repository's host whether it takes a deploy key. Nil connects to the
+	// host from where the interface runs.
+	ProbeDeployKey func(ctx context.Context, g *provisioner.GitOps, identity []byte) (bool, error)
+	// deployKeyProbes keeps those answers for a few seconds, so that many callers make one login to the host.
+	deployKeyProbes provisioner.DeployKeyProbes
 	// Probe tells which of the addresses a host answers on, for the addresses a new cluster is
 	// offered. Nil probes them from where the interface runs.
 	Probe func(ctx context.Context, addrs []netip.Addr) map[netip.Addr]bool
@@ -165,6 +177,9 @@ type Server struct {
 	Upgrades *Upgrades
 	// MakeTemplate builds VM templates in the appliance with an administrator's session.
 	MakeTemplate MakeTemplate
+	// Sites reads where the storages and templates can be used, to count only the nodes a new
+	// cluster's templates can be cloned to. Nil counts every node it may use.
+	Sites func(ctx context.Context, t *pve.Ticket) (*provisioner.Sites, error)
 	// OfferTemplates records the templates in the template pool on the ClusterClasses, with the
 	// administrator's session, so a build that succeeded is offered to new clusters at once. Nil
 	// leaves that to the controller's next look.
@@ -232,6 +247,7 @@ type Server struct {
 	limiter    *limiter
 	followMu   sync.Mutex
 	finishMu   sync.Mutex
+	finishing  sync.WaitGroup
 	etcdSeen   provisioner.EtcdHealthSeen
 	tokens     tokenUsers
 	activeKube atomic.Pointer[client.Client]
@@ -286,6 +302,7 @@ func (s *Server) Run(ctx context.Context) {
 	wg.Go(func() { s.backUpManagementEtcd(ctx) })
 	wg.Go(func() { s.storeClusterSpecs(ctx) })
 	wg.Go(func() { s.notifyLoop(ctx) })
+	wg.Go(func() { s.renewCertificateLoop(ctx) })
 	if s.Headlamp != nil {
 		wg.Go(func() { s.syncHeadlamp(ctx, headlampSyncEvery) })
 	}
@@ -401,6 +418,7 @@ func (s *Server) applianceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/appliance/upgrades/settings", s.signedIn(s.upgradeSettings))
 	mux.HandleFunc("PUT /api/appliance/upgrades/management", s.signedIn(s.keepUnattended))
 	mux.HandleFunc("DELETE /api/appliance/upgrades/management", s.signedIn(s.forgetUnattended))
+	mux.HandleFunc("POST /api/appliance/upgrades/management/token", s.signedIn(s.replaceUnattendedToken))
 	mux.HandleFunc("GET /api/appliance/etcd-backups", s.signedIn(s.managementBackups))
 	mux.HandleFunc("PUT /api/appliance/etcd-backups", s.signedIn(s.configureManagementBackups))
 	mux.HandleFunc("DELETE /api/appliance/etcd-backups", s.signedIn(s.stopManagementBackups))
@@ -471,6 +489,8 @@ func (s *Server) clusterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/control-plane-recovery", s.managed(s.controlPlaneRecovery))
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/control-plane-recovery", s.managed(s.recoverControlPlane))
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/abandon-deletion", s.managed(s.abandonDeletion))
+	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/gitops/key", s.managed(s.deployKey))
+	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/gitops/rotate-key", s.managed(s.rotateDeployKey))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/credentials/{purpose}", s.managed(s.clusterCredential))
 	mux.HandleFunc("PUT /api/clusters/{namespace}/{name}/credentials/{purpose}", s.managed(s.storeClusterCredential))
 	mux.HandleFunc("DELETE /api/clusters/{namespace}/{name}/credentials/{purpose}", s.managed(s.removeClusterCredential))

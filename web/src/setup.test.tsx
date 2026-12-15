@@ -871,6 +871,92 @@ describe("setup", () => {
     expect(screen.getByLabelText("Talos image")).toHaveValue("local");
   });
 
+  it("starts the cloud-init images on the one shared storage that holds ISOs", async () => {
+    fakeServer({
+      ...administrator,
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+      "GET /api/proxmox/nodes": { body: [{ node: "pve1", online: true }] },
+      "GET /api/proxmox/storages": {
+        body: [
+          pveStorage("local", ["iso", "import", "images"]),
+          pveStorage("kubehenge-iso", ["iso"]),
+          { ...pveStorage("nas", ["iso", "images"]), shared: true, active: true },
+        ],
+      },
+      "GET /api/proxmox/nodes/pve1/bridges": {
+        body: [{ bridge: "lan0", node: "pve1", vlanAware: true, usable: true }],
+      },
+      "GET /api/proxmox/nodes/pve1/dns": { body: { servers: [], search: "" } },
+    });
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByLabelText("Cloud-init images")).toHaveValue("nas"));
+  });
+
+  it("leaves the cloud-init images to choose when several shared storages hold ISOs", async () => {
+    fakeServer({
+      ...administrator,
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+      "GET /api/proxmox/nodes": { body: [{ node: "pve1", online: true }] },
+      "GET /api/proxmox/storages": {
+        body: [
+          pveStorage("local", ["iso", "import", "images"]),
+          { ...pveStorage("nas", ["iso", "images"]), shared: true, active: true },
+          { ...pveStorage("nas2", ["iso", "images"]), shared: true, active: true },
+        ],
+      },
+      "GET /api/proxmox/nodes/pve1/bridges": {
+        body: [{ bridge: "lan0", node: "pve1", vlanAware: true, usable: true }],
+      },
+      "GET /api/proxmox/nodes/pve1/dns": { body: { servers: [], search: "" } },
+    });
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByLabelText("Cloud-init images")).toHaveValue(""));
+    expect(screen.getByLabelText("Talos image")).toHaveValue("local");
+  });
+
+  it("counts no storage as shared when no node answers", async () => {
+    const calls = fakeServer({
+      ...administrator,
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+      "GET /api/proxmox/nodes": { body: [{ node: "pve1", online: false }] },
+      "GET /api/proxmox/storages": {
+        body: [
+          pveStorage("local", ["iso", "import", "images"]),
+          { ...pveStorage("nas", ["iso", "images"]), shared: true, active: true },
+        ],
+      },
+    });
+    render(<App />);
+
+    await waitFor(() => expect(calls.find((c) => c.key === "GET /api/proxmox/storages")).toBeDefined());
+    await act(() => Promise.resolve());
+    expect(screen.getByLabelText("Cloud-init images")).toHaveValue("local");
+  });
+
+  it("keeps the cloud-init images off a shared storage that is not active", async () => {
+    fakeServer({
+      ...administrator,
+      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+      "GET /api/proxmox/nodes": { body: [{ node: "pve1", online: true }] },
+      "GET /api/proxmox/storages": {
+        body: [
+          pveStorage("local", ["iso", "import", "images"]),
+          { ...pveStorage("nas", ["iso", "images"]), shared: true, active: false },
+        ],
+      },
+      "GET /api/proxmox/nodes/pve1/bridges": {
+        body: [{ bridge: "lan0", node: "pve1", vlanAware: true, usable: true }],
+      },
+      "GET /api/proxmox/nodes/pve1/dns": { body: { servers: [], search: "" } },
+    });
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByLabelText("Talos image")).toHaveValue("local"));
+    expect(screen.getByLabelText("Cloud-init images")).toHaveValue("local");
+  });
+
   it("preselects up to three Proxmox VE nodes that answer", async () => {
     const others = ["pve2", "pve3", "pve4"];
     const routes: Record<string, Route> = {
@@ -1074,6 +1160,28 @@ describe("setup", () => {
     expect(screen.getByLabelText("Proxy address")).not.toBeVisible();
     expect(screen.getByLabelText("Registry mirrors")).not.toBeVisible();
     expect(screen.getByLabelText("Site CA")).not.toBeVisible();
+  });
+
+  it("offers the Proxmox VE host's proxy as the proxy address, and keeps what is typed", async () => {
+    fakeServer({
+      ...administrator,
+      ...oneNode,
+      "GET /api/setup": {
+        body: { appliance: true, ready: false, allowed: true, hostProxy: "http://proxy.corp.example:3128" },
+      },
+      "GET /api/proxmox/nodes/pve1/timezone": { body: { timeZone: "Europe/Zurich" } },
+      "POST /api/proxmox/nodes/pve1/bridges/vmbr0/free": {
+        body: { network: "192.0.2.0/24", endpoint: "192.0.2.10", addresses: "192.0.2.11-192.0.2.14", answering: [] },
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText("VM disks")).toHaveValue("local-lvm"));
+    await next(user);
+    await waitFor(() => expect(screen.getByLabelText("Node addresses")).toHaveValue("192.0.2.11"), { timeout: 3000 });
+    expect(screen.getByLabelText("Proxy address")).toHaveValue("http://proxy.corp.example:3128");
+    await user.clear(screen.getByLabelText("Proxy address"));
+    expect(screen.getByLabelText("Proxy address")).toHaveValue("");
   });
 
   it("holds Apply while a field is wrong, and asks before it applies or discards", async () => {

@@ -1,14 +1,20 @@
 package ui
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
 func TestGitOpsNeedsTheKubeconfigRight(t *testing.T) {
@@ -40,6 +46,64 @@ func TestGitOpsNeedsTheKubeconfigRight(t *testing.T) {
 	expect(t, dev.do("PATCH", "/api/clusters/default/two", `{"variables":{"gitops":{"enabled":false}}}`), http.StatusOK)
 }
 
+// Rotating needs the kubeconfig right, makes a new key and shows it waiting until the repository
+// takes it. A cluster whose GitOps reads its repository another way has no key to rotate.
+func TestRotatingTheDeployKey(t *testing.T) {
+	t.Parallel()
+	mk := func(name, gitops string) []client.Object {
+		c := cluster("default", name)
+		c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, clusterv1.ClusterVariable{Name: gitopsVariable, Value: apiextensionsv1.JSON{Raw: []byte(gitops)}})
+		keys := &corev1.Secret{
+			Namespace: "default", Name: name + "-gitops",
+			Data: map[string][]byte{
+				"identity":     []byte("PRIVATE"),
+				"identity.pub": []byte("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl kubehenge default/" + name + "\n"),
+			},
+		}
+		return []client.Object{c, keys}
+	}
+	const key = `{"enabled":true,"auth":"deployKey","repository":{"url":"ssh://git@git.example.org/a/b.git"}}`
+	h := newHarness(t, append(mk("one", key), mk("two", `{"enabled":true,"auth":"none","repository":{"url":"https://git.example.org/b.git"}}`)...)...)
+	accepted := false
+	now := time.Now()
+	h.server.deployKeyProbes.Now = func() time.Time { return now }
+	h.server.ProbeDeployKey = func(context.Context, *provisioner.GitOps, []byte) (bool, error) { return accepted, nil }
+	viewer, admin := h.browser(), h.browser()
+	viewer.signIn("viewer@pve")
+	admin.signIn("admin@pve")
+
+	expect(t, viewer.do("POST", "/api/clusters/default/one/gitops/rotate-key", ""), http.StatusForbidden)
+	expect(t, admin.do("POST", "/api/clusters/default/two/gitops/rotate-key", ""), http.StatusConflict)
+	rec := admin.do("POST", "/api/clusters/default/one/gitops/rotate-key", "")
+	expect(t, rec, http.StatusOK)
+	var v deployKeyView
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.State != "waiting" || !strings.HasPrefix(v.DeployKey, "ssh-ed25519 ") || strings.Contains(v.DeployKey, "IOMqqnkV") || !strings.HasSuffix(v.DeployKey, "kubehenge default/one") {
+		t.Fatalf("after rotating: %+v", v)
+	}
+	if strings.Contains(rec.Body.String(), "PRIVATE") {
+		t.Fatal("the deploy key's private half is shown")
+	}
+
+	accepted = true
+	now = now.Add(time.Minute)
+	rec = viewer.do("GET", "/api/clusters/default/one/gitops/key", "")
+	expect(t, rec, http.StatusOK)
+	var seen deployKeyView
+	if err := json.Unmarshal(rec.Body.Bytes(), &seen); err != nil || seen.State != "accepted" || seen.DeployKey != v.DeployKey {
+		t.Fatalf("once the forge takes it: %+v, %v", seen, err)
+	}
+	now = now.Add(time.Minute)
+	h.server.ProbeDeployKey = func(context.Context, *provisioner.GitOps, []byte) (bool, error) {
+		return false, errors.New("reaching the repository: connection refused")
+	}
+	if rec = viewer.do("GET", "/api/clusters/default/one/gitops/key", ""); !strings.Contains(rec.Body.String(), `"state":"unknown"`) {
+		t.Fatalf("an unreachable host: %s", rec.Body)
+	}
+}
+
 func TestClusterShowsItsDeployKey(t *testing.T) {
 	t.Parallel()
 	c := cluster("default", "one")
@@ -67,6 +131,27 @@ func TestClusterShowsItsDeployKey(t *testing.T) {
 	}
 	if view.GitOps == nil || !strings.HasPrefix(view.GitOps.DeployKey, "ssh-ed25519 ") || !strings.HasPrefix(view.GitOps.DeployKeyFingerprint, "SHA256:") ||
 		len(view.GitOps.HostKeys) != 1 || view.GitOps.HostKeys[0] != "ssh-ed25519 "+view.GitOps.DeployKeyFingerprint {
+		t.Errorf("GitOps %+v", view.GitOps)
+	}
+}
+
+func TestAnUnreadableDeployKeyKeepsTheRestOfGitOps(t *testing.T) {
+	t.Parallel()
+	c := cluster("default", "one")
+	c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, clusterv1.ClusterVariable{Name: gitopsVariable, Value: apiextensionsv1.JSON{
+		Raw: []byte(`{"enabled":true,"knownHosts":"git.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n"}`),
+	}})
+	keys := &corev1.Secret{Namespace: "default", Name: "one-gitops", Data: map[string][]byte{"identity.pub": []byte("damaged")}}
+	h := newHarness(t, c, keys)
+	v := h.browser()
+	v.signIn("viewer@pve")
+	rec := v.do("GET", "/api/clusters/default/one", "")
+	expect(t, rec, http.StatusOK)
+	var view clusterView
+	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if view.GitOps == nil || view.GitOps.KeyState != "Key unreadable" || view.GitOps.DeployKey != "" || len(view.GitOps.HostKeys) != 1 {
 		t.Errorf("GitOps %+v", view.GitOps)
 	}
 }

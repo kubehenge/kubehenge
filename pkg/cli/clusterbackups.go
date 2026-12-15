@@ -31,7 +31,7 @@ func (o *clusterOptions) backupsCommand() *cobra.Command {
 	}
 	o.namespaceFlag(cmd.PersistentFlags())
 	list := &cobra.Command{
-		Use:   "list NAME",
+		Use:   listClusterUse,
 		Short: "List the cluster's backups, newest first, with the names restore takes",
 		Args:  argsSay(cobra.ExactArgs(1), clusterNameArg),
 		RunE: func(cmd *cobra.Command, args []string) error {

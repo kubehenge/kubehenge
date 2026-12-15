@@ -88,9 +88,14 @@ type fakeAccounts struct {
 	upgrader      *pve.Upgrader
 	revokedTokens []string
 	refuseDelete  bool
-	refuseRoles   bool
-	roles         map[string]bool
-	rebooted      []int
+	// refuseReplace has making the upgrader's new token fail. deletedUpgraderTokens are the upgrader's tokens deleted.
+	refuseReplace         bool
+	deletedUpgraderTokens []string
+	// upgraderTokens are the names of the upgrader's tokens that exist.
+	upgraderTokens []string
+	refuseRoles    bool
+	roles          map[string]bool
+	rebooted       []int
 	// bridgeList, when set, replaces the default bridges.
 	bridgeList []pve.Bridge
 	// viaPool are privileges a user holds on a path only through a pool's members, which Proxmox VE
@@ -132,6 +137,19 @@ func (f *fakeAccounts) CreateUpgrader(_ context.Context, t *pve.Ticket, u *pve.U
 	delete(f.revoked, u.User+"!"+u.Token)
 	f.users[u.User] = u.User + "!" + u.Token + "=5ec2e7"
 	f.roles = withRoles(f.roles, u)
+	return f.users[u.User], nil
+}
+
+func (f *fakeAccounts) ReplaceUpgraderToken(_ context.Context, t *pve.Ticket, u *pve.Upgrader) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.effective(t.Username, "/").Has("Permissions.Modify", "User.Modify") {
+		return "", pve.ErrForbidden
+	}
+	if f.refuseReplace {
+		return "", errors.New("the new token does not sign in")
+	}
+	f.users[u.User] = u.User + "!" + u.Token + "=7ab1c9"
 	return f.users[u.User], nil
 }
 
@@ -305,6 +323,10 @@ func (f *fakeAccounts) Storages(context.Context, *pve.Ticket) ([]pve.Storage, er
 	}, nil
 }
 
+func (*fakeAccounts) NodeVersions(context.Context, *pve.Ticket, []pve.Node) map[string]string {
+	return nil
+}
+
 func (f *fakeAccounts) Nodes(context.Context, *pve.Ticket) ([]pve.Node, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -314,6 +336,8 @@ func (f *fakeAccounts) Nodes(context.Context, *pve.Ticket) ([]pve.Node, error) {
 	}
 	return []pve.Node{{Node: "pve1", Online: true, MaxMemory: 64 << 30}, {Node: "pve2", Online: true, MaxMemory: 64 << 30}}, nil
 }
+
+func (*fakeAccounts) OnHDD(context.Context, *pve.Ticket, string, string, string) bool { return false }
 
 func (f *fakeAccounts) AccessNames(context.Context, *pve.Ticket) (pve.Names, error) {
 	f.mu.Lock()
@@ -1345,6 +1369,44 @@ func TestCreateWeighsAnAutoscaledPoolAtItsMinimum(t *testing.T) {
 	rec := b.do("POST", "/api/clusters", scaled("starts", 4))
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "the disks need 70 GiB and storage local-lvm has 60 GiB free") {
 		t.Errorf("70 GiB to start: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// The disks are counted on the nodes the cluster's template can be cloned to: node-local template
+// storage on pve1 keeps clones there, so pve2's free space is no room.
+func TestCreateCountsDiskRoomOnlyWhereTheTemplateClones(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	sizeMachines(t, h)
+	b := h.browser()
+	b.signIn("dev@pve")
+	local := func(node string) pve.Storage {
+		return pve.Storage{Storage: "local-lvm", Node: node, Type: "lvm", Content: []string{"images"}, Active: true, Avail: 400 << 30, Total: 800 << 30}
+	}
+	h.accounts.mu.Lock()
+	h.accounts.storages = []pve.Storage{local("pve1"), local("pve2")}
+	h.accounts.mu.Unlock()
+	line, err := provisioner.MachineLine("rke2", "v1.36.5+rke2r1", templates.DefaultNodeOS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 11, 1, 1, 0, 0, 0, time.UTC)
+	h.server.Sites = func(context.Context, *pve.Ticket) (*provisioner.Sites, error) {
+		return &provisioner.Sites{
+			Storages: map[string]provisioner.StorageSite{"templates": {Nodes: []string{"pve1", "pve2"}, Active: []string{"pve1", "pve2"}}},
+			Templates: []provisioner.TemplateSite{{
+				Node: "pve1", Tags: templates.NormaliseTags(append(slices.Clone(line), templates.BuildTag(at))), Storages: []string{"templates"}, Built: at,
+			}},
+		}, nil
+	}
+	big := strings.Replace(createBody, `"variables":{`, `"variables":{"workerMachine":{"cores":4,"memoryMiB":8192,"diskGiB":300},`, 1)
+	rec := b.do("POST", "/api/clusters?dryRun=All", big)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "storage local-lvm has 400 GiB free") {
+		t.Errorf("template on pve1 only: %d %s", rec.Code, rec.Body)
+	}
+	h.server.Sites = nil
+	if rec = b.do("POST", "/api/clusters?dryRun=All", big); strings.Contains(rec.Body.String(), "disks need") {
+		t.Errorf("both nodes count without sites: %d %s", rec.Code, rec.Body)
 	}
 }
 

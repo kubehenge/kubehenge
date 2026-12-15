@@ -743,6 +743,15 @@ export interface GitOpsKeys {
   deployKey?: string;
   deployKeyFingerprint?: string;
   hostKeys?: string[];
+  keyState?: string;
+}
+
+/** A cluster's deploy key and whether the repository's host takes it: accepted, waiting or unknown. */
+export interface DeployKeyState {
+  deployKey: string;
+  deployKeyFingerprint: string;
+  state: "accepted" | "waiting" | "unknown";
+  problem?: string;
 }
 
 /** A cluster another lists to link with in a Cluster Mesh. refused says why the two are not linked. */
@@ -1441,6 +1450,8 @@ export interface SetupStatus {
   siteFault?: string;
   /** The Proxmox VE host's time servers, which the management cluster takes while the settings name none. */
   timeServers?: string[];
+  /** The Proxmox VE host's proxy address, without credentials, offered as the proxy's default. */
+  hostProxy?: string;
 }
 
 export interface SitePlace {
@@ -1473,6 +1484,8 @@ export interface ManagementHealth {
   };
   /** How many of its control-plane nodes' etcd members are healthy. Unset where they cannot be read. */
   etcd?: { healthy: number; members: number };
+  /** Information, not a fault: the saved Proxmox VE CA is the API's own certificate, so a renewal breaks the connection. */
+  proxmoxNote?: string;
   /** Set while etcd's requests on the management cluster are often slower than a second: its storage is too slow. */
   slowStorage?: { share: number };
   /** VMs in Kubehenge's pools that no cluster owns. Nothing deletes them. */
@@ -1573,6 +1586,8 @@ export interface ManagementAutomatic {
   waiting?: string;
   /** The storage the runs may write VM templates on, beyond the management cluster's own VMs. */
   imageStorage?: string;
+  /** Why the token cannot be replaced now. */
+  tokenBlocked?: string;
 }
 
 export type UpgradePolicy = "off" | "patch" | "minor";
@@ -1664,6 +1679,8 @@ export interface DownTemplate {
 export interface Templates {
   templates: VMTemplate[];
   down?: DownTemplate[];
+  /** Templates whose configuration could not be read. */
+  unread?: DownTemplate[];
   /** The last template build. */
   job?: Job;
   /** The appliance's actions that cannot start now, each with why. */

@@ -279,10 +279,31 @@ func newVolumes(cfg vmConfig, rec *Copy) []string {
 
 // forget deletes the record of a copy that did not happen, so that the next call starts it afresh.
 func (p *Proxy) forget(ctx context.Context, rec *Copy, why error) error {
-	if err := client.IgnoreNotFound(p.Client.Delete(ctx, rec.configMap())); err != nil {
+	if err := p.dropRecord(ctx, rec); err != nil {
 		return errors.Join(why, fmt.Errorf("deleting the copy's record: %w", err))
 	}
 	return why
+}
+
+// dropRecord removes a record's finalizer and deletes it. A record a user deleted is gone with the
+// finalizer.
+func (p *Proxy) dropRecord(ctx context.Context, rec *Copy) error {
+	cm := &corev1.ConfigMap{}
+	if err := p.Client.Get(ctx, client.ObjectKey{Namespace: Namespace, Name: rec.Name}, cm); err != nil {
+		return ignoreNotFound(err)
+	}
+	cm.Finalizers = nil
+	if err := ignoreNotFound(p.Client.Update(ctx, cm)); err != nil {
+		return err
+	}
+	return ignoreNotFound(p.Client.Delete(ctx, cm))
+}
+
+func ignoreNotFound(err error) error {
+	if err = client.IgnoreNotFound(err); err != nil {
+		return fmt.Errorf("record %s: %w", Namespace, err)
+	}
+	return nil
 }
 
 // deleteUnused deletes an unused disk of a VM, which deletes its volume.
@@ -316,7 +337,7 @@ func (p *Proxy) deleteCopy(ctx context.Context, c *pve, rec *Copy) error {
 	if err := deleteUnused(ctx, c, rec.Node, rec.Holder, cfg, rec.Real); err != nil {
 		return err
 	}
-	if err := client.IgnoreNotFound(p.Client.Delete(ctx, rec.configMap())); err != nil {
+	if err := p.dropRecord(ctx, rec); err != nil {
 		return fmt.Errorf("deleting the copy's record: %w", err)
 	}
 	p.Log.Info("deleted a volume copy", "volume", rec.PluginID(), "copy", rec.Real, "holder", rec.Holder, "node", rec.Node)

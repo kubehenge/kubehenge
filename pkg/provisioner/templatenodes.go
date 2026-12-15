@@ -248,11 +248,11 @@ func (p *TemplateVersions) markTemplateNodes(ctx context.Context, down []DownTem
 		if !cluster.DeletionTimestamp.IsZero() {
 			return nil
 		}
+		var cond *metav1.Condition
 		d, found, err := clusterTemplateDown(cluster, down, builds, p.Soak)
 		if err != nil {
 			return err
 		}
-		var cond *metav1.Condition
 		if found {
 			cond = &metav1.Condition{Type: TemplateNodeDownCondition, Status: metav1.ConditionTrue, Reason: TemplateNodeDownReason, Message: d.Message()}
 		}

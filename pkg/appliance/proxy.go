@@ -42,6 +42,10 @@ var alwaysNoProxy = []string{"localhost", "127.0.0.1", ".svc", ".cluster.local"}
 // noProxyEntry is a host name, domain suffix, address or network, optionally with a port.
 var noProxyEntry = regexp.MustCompile(`^[A-Za-z0-9*._:/\[\]-]+$`)
 
+// proxyHost is the host the node templates carry (management-cluster/proxy.tf): a name that starts
+// and ends with a letter or digit, or an IPv6 address.
+var proxyHost = regexp.MustCompile(`^([A-Za-z0-9]([-A-Za-z0-9.]*[A-Za-z0-9])?|[0-9A-Fa-f:]+)$`)
+
 // Proxy is the HTTP(S) proxy every download from the management side goes through, for a site
 // without direct internet access.
 type Proxy struct {
@@ -153,6 +157,8 @@ func checkProxySetting(p *Proxy, pr *problems) {
 	switch {
 	case err != nil || (u.Scheme != schemeHTTP && u.Scheme != schemeHTTPS) || u.Hostname() == "":
 		pr.addf("Proxy address: an http:// or https:// URL with a host, such as http://proxy.example.com:3128")
+	case !proxyHost.MatchString(u.Hostname()):
+		pr.addf("Proxy address: a host of letters, digits, dots and hyphens, with no underscore or trailing dot")
 	case (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "":
 		pr.addf("Proxy address: no path, query or fragment")
 	case u.User != nil:
@@ -189,16 +195,18 @@ func checkProxyExceptions(p *Proxy, pr *problems) {
 }
 
 // NoProxyList is everything that bypasses the proxy: the machine and the cluster's own names, the
-// Proxmox VE API host, the management nodes' network, the build VM's network, the management
+// Proxmox VE API hosts, the management nodes' network, the build VM's network, the management
 // cluster's pod and service ranges, and then the administrator's own entries. Workload clusters'
 // node networks are not known here, so the administrator lists those.
-func (s *Settings) NoProxyList(proxmoxURL string) []string {
+func (s *Settings) NoProxyList(proxmoxURLs ...string) []string {
 	if !s.Proxy.Enabled() {
 		return nil
 	}
 	list := slices.Clone(alwaysNoProxy)
-	if u, err := url.Parse(proxmoxURL); err == nil && u.Hostname() != "" {
-		list = append(list, u.Hostname())
+	for _, raw := range proxmoxURLs {
+		if u, err := url.Parse(raw); err == nil && u.Hostname() != "" {
+			list = append(list, u.Hostname())
+		}
 	}
 	for _, a := range slices.Concat(s.NodeAddresses, s.NodeAddressesIPv6) {
 		if prefix, err := netip.ParsePrefix(a); err == nil {
@@ -349,7 +357,7 @@ func (t *SavedTransport) current() (http.RoundTripper, error) {
 	var p *Proxy
 	var noProxy []string
 	if saved != nil {
-		p, noProxy = saved.Proxy, saved.NoProxyList(t.ProxmoxURL)
+		p, noProxy = saved.Proxy, saved.NoProxyList((&Appliance{Dir: t.Dir, ProxmoxURL: t.ProxmoxURL}).Endpoints()...)
 	}
 	transport, err := p.Transport(noProxy)
 	if err != nil {

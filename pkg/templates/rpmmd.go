@@ -694,7 +694,7 @@ func writeRepoMetadata(root string, packages []*rpmPackage, filelists map[string
 	primary.WriteString("</metadata>\n")
 	files.WriteString("</filelists>\n")
 	dir := path.Join(root, "repodata")
-	if err := os.MkdirAll(dir, publicDir); err != nil {
+	if err := os.MkdirAll(dir, publicDir); err != nil { //nolint:gosec // read by the build's package manager
 		return fmt.Errorf("creating %s: %w", dir, err)
 	}
 	var data strings.Builder
@@ -711,7 +711,7 @@ func writeRepoMetadata(root string, packages []*rpmPackage, filelists map[string
 			return fmt.Errorf("compressing the %s list: %w", m.kind, err)
 		}
 		name := m.kind + ".xml.gz"
-		if err := os.WriteFile(path.Join(dir, name), zipped.Bytes(), publicFile); err != nil {
+		if err := os.WriteFile(path.Join(dir, name), zipped.Bytes(), publicFile); err != nil { //nolint:gosec // read by the build's package manager
 			return fmt.Errorf("writing %s: %w", name, err)
 		}
 		fmt.Fprintf(&data, `  <data type="%s">
@@ -727,7 +727,7 @@ func writeRepoMetadata(root string, packages []*rpmPackage, filelists map[string
 <repomd xmlns="http://linux.duke.edu/metadata/repo" xmlns:rpm="http://linux.duke.edu/metadata/rpm">
   <revision>1</revision>
 ` + data.String() + "</repomd>\n"
-	if err := os.WriteFile(path.Join(dir, "repomd.xml"), []byte(md), publicFile); err != nil {
+	if err := os.WriteFile(path.Join(dir, "repomd.xml"), []byte(md), publicFile); err != nil { //nolint:gosec // read by the build's package manager
 		return fmt.Errorf("writing repomd.xml: %w", err)
 	}
 	return nil

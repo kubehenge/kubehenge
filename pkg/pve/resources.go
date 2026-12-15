@@ -43,6 +43,9 @@ type Storage struct {
 	Active bool `json:"active"`
 	// Type is the storage plugin, such as lvm, lvmthin, zfspool, rbd, dir or nfs.
 	Type string `json:"type,omitempty"`
+	// Backing is the LVM volume group or ZFS pool the storage sits on. Empty for other types, and
+	// where the user may not read the storage configuration.
+	Backing string `json:"backing,omitempty"`
 	// Sparse tells whether a ZFS pool allocates a disk's space on write. Nil where Proxmox VE did not
 	// say, which the user's privileges can cause.
 	Sparse *bool `json:"sparse,omitempty"`
@@ -84,7 +87,7 @@ type Bridge struct {
 	// CIDR6 and Gateway6 are the same for IPv6.
 	CIDR6    string `json:"cidr6,omitempty"`
 	Gateway6 string `json:"gateway6,omitempty"`
-	// MTU is the bridge's, 1500 where Proxmox VE lists none: a node's interface on it takes no more.
+	// MTU is the bridge's, else its smallest port's, else 1500: a node's interface on it takes no more.
 	// A VNet has its zone's, and 0 where the zone sets none or the user may not read it.
 	MTU int `json:"mtu,omitempty"`
 	// Zone is the SDN zone of a VNet. A node's own bridge has none and sits in LocalZone.
@@ -131,11 +134,16 @@ type Network struct {
 	// ZoneType is empty for a node's bridge and where the user may not read the zone.
 	ZoneType  string
 	VLANAware bool
+	// Unapplied is a VNet saved but not applied: no VM can attach to it yet.
+	Unapplied bool
 }
 
 // TagsTraffic tells whether the network puts every frame in a VLAN of its own, so that a VLAN tag on
-// a VM's device would add a second one. A VLAN-aware VNet leaves the tag to the device.
-func (n Network) TagsTraffic() bool { return n.ZoneType == "vlan" && !n.VLANAware }
+// a VM's device would add a second one. A VLAN-aware VNet leaves the tag to the device. A QinQ
+// zone tags like a VLAN zone.
+func (n Network) TagsTraffic() bool {
+	return (n.ZoneType == "vlan" || n.ZoneType == "qinq") && !n.VLANAware
+}
 
 // VLANOnTaggedNetwork is the refusal of a VLAN tag on a VNet whose zone tags its traffic already.
 func VLANOnTaggedNetwork(vnet string) string {
@@ -151,8 +159,53 @@ func (f *flag) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// defaultBridgeMTU is what a Linux bridge has where Proxmox VE lists no MTU.
+// defaultBridgeMTU is what a Linux bridge has where neither it nor its ports list an MTU.
 const defaultBridgeMTU = 1500
+
+// vxlanZoneMTU is what a VXLAN or EVPN zone gives its VNets where it sets no MTU.
+const vxlanZoneMTU = 1450
+
+// ZoneMTU is the MTU a VNet has in a zone of this kind that sets mtu, or 0 where it is not known.
+func ZoneMTU(kind string, mtu int) int {
+	if mtu == 0 && (kind == "vxlan" || kind == "evpn") {
+		return vxlanZoneMTU
+	}
+	return mtu
+}
+
+// NetworkIface is the part of a node's network list that decides a bridge's MTU.
+type NetworkIface struct {
+	Iface       string `json:"iface"`
+	Type        string `json:"type"`
+	BridgePorts string `json:"bridge_ports"`
+	MTU         number `json:"mtu"`
+}
+
+// BridgeMTUs is the MTU of each bridge in a node's unfiltered network list. A Linux bridge that
+// lists none takes the smallest of its ports' (the kernel adjusts it as ports join, and ifupdown2
+// does not set one), 1500 for a port that lists none. An Open vSwitch bridge has 1500.
+func BridgeMTUs(ifaces []NetworkIface) map[string]int {
+	listed := make(map[string]int, len(ifaces))
+	for _, i := range ifaces {
+		listed[i.Iface] = int(i.MTU)
+	}
+	out := map[string]int{}
+	for _, b := range ifaces {
+		if b.Type != "bridge" && b.Type != "OVSBridge" {
+			continue
+		}
+		mtu := int(b.MTU)
+		if mtu == 0 && b.Type == "bridge" {
+			for p := range strings.FieldsSeq(b.BridgePorts) {
+				if m := cmp.Or(listed[p], defaultBridgeMTU); mtu == 0 || m < mtu {
+					mtu = m
+				}
+			}
+		}
+		out[b.Iface] = cmp.Or(mtu, defaultBridgeMTU)
+	}
+	return out
+}
 
 // number reads a number Proxmox VE sends as a string or as a number.
 type number int
@@ -201,6 +254,8 @@ type Member struct {
 	// Down is set by Templates on a member whose node is not online. Its configuration cannot be
 	// read then, so its name and whether it is a template may be missing.
 	Down bool `json:"-"`
+	// Unread is set by Templates on a Kubehenge VM whose configuration could not be read.
+	Unread bool `json:"-"`
 	// Notes is a template's description, which Templates reads from its configuration.
 	Notes string `json:"-"`
 }
@@ -261,9 +316,16 @@ func (a *Accounts) Realms(ctx context.Context) ([]Realm, error) {
 	return realms, nil
 }
 
+// The storage plugins that sit on local disks.
+const (
+	storageLVM     = "lvm"
+	storageLVMThin = "lvmthin"
+	storageZFSPool = "zfspool"
+)
+
 // isZFS is a storage plugin that makes a ZFS volume per disk, which holds its space back unless the
 // storage is sparse.
-func isZFS(plugin string) bool { return plugin == "zfspool" || plugin == "zfs" }
+func isZFS(plugin string) bool { return plugin == storageZFSPool || plugin == "zfs" }
 
 // AllocatesOnWrite tells whether a disk takes its space as the guest writes, which Proxmox VE lets
 // exceed the free space. LVM-thin and Ceph RBD always do. A ZFS volume does when the storage is
@@ -273,14 +335,14 @@ func isZFS(plugin string) bool { return plugin == "zfspool" || plugin == "zfs" }
 // ZFS storage is sparse, and the first is then meaningless.
 func (s *Storage) AllocatesOnWrite() (bool, bool) {
 	switch {
-	case s.Type == "lvmthin" || s.Type == "rbd":
+	case s.Type == storageLVMThin || s.Type == "rbd":
 		return true, true
 	case isZFS(s.Type):
 		if s.Sparse == nil {
 			return false, false
 		}
 		return *s.Sparse, true
-	case s.Type == "lvm":
+	case s.Type == storageLVM:
 		return false, true
 	case s.Type == "":
 		return false, false
@@ -311,6 +373,8 @@ type StorageResource struct {
 // cluster's resources leave out.
 type StorageConfig struct {
 	Storage       string `json:"storage"`
+	VGName        string `json:"vgname"`
+	Pool          string `json:"pool"`
 	Sparse        any    `json:"sparse"`
 	Preallocation string `json:"preallocation"`
 }
@@ -342,6 +406,12 @@ func StoragesOf(res []StorageResource, configs []StorageConfig) []Storage {
 		s := Storage{Storage: r.Storage, Node: r.Node, Shared: r.Shared != 0, Content: strings.Split(r.Content, ","), Type: r.Type}
 		if c, ok := byName[r.Storage]; ok {
 			s.Preallocation = c.Preallocation
+			switch r.Type {
+			case storageLVM, storageLVMThin:
+				s.Backing = c.VGName
+			case storageZFSPool:
+				s.Backing, _, _ = strings.Cut(c.Pool, "/")
+			}
 			if isZFS(r.Type) {
 				sparse := c.sparse()
 				s.Sparse = &sparse
@@ -356,14 +426,15 @@ func StoragesOf(res []StorageResource, configs []StorageConfig) []Storage {
 	return storages
 }
 
-// FreeOn is the free space of a storage on the nodes named, once where it is shared, and whether it
+// FreeOn is the free space of a storage on the nodes named, once where it is shared and one of them
+// has it, and whether it
 // reserves a disk's whole size there. The space is -1 where none of the nodes reports it. A storage
 // whose way of allocating is not known counts as one that does not reserve.
 func FreeOn(storages []Storage, name string, nodes []string) (int64, bool) {
 	free, thick, seen := int64(0), true, false
 	for i := range storages {
 		st := &storages[i]
-		if st.Storage != name || st.Total == 0 || !st.Shared && !slices.Contains(nodes, st.Node) {
+		if st.Storage != name || st.Total == 0 || !slices.Contains(nodes, st.Node) {
 			continue
 		}
 		onWrite, known := st.AllocatesOnWrite()
@@ -422,6 +493,34 @@ func (a *Accounts) Nodes(ctx context.Context, t *Ticket) ([]Node, error) {
 	return nodes, nil
 }
 
+// NodeVersions reads the pve-manager version of each online node, by node. It is a call of its own,
+// one request per node, for the checks that need it: Nodes is polled and stays without it. A node
+// that is not online, or whose version cannot be read, is missing.
+func (a *Accounts) NodeVersions(ctx context.Context, t *Ticket, nodes []Node) map[string]string {
+	var mu sync.Mutex
+	versions := map[string]string{}
+	var wg sync.WaitGroup
+	for _, n := range nodes {
+		if !n.Online {
+			continue
+		}
+		wg.Go(func() {
+			probe, cancel := context.WithTimeout(ctx, cmp.Or(a.probeTimeout, nodeProbeTimeout))
+			defer cancel()
+			var res struct {
+				Version string `json:"version"`
+			}
+			if err := a.get(probe, t, "/nodes/"+url.PathEscape(n.Node)+"/version", &res); err == nil && res.Version != "" {
+				mu.Lock()
+				versions[n.Node] = res.Version
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	return versions
+}
+
 // nodeProbeTimeout bounds the call that tells whether a node answers, so that a node that hangs
 // costs the list this long and no more.
 const nodeProbeTimeout = 10 * time.Second
@@ -448,23 +547,32 @@ func (a *Accounts) forwardFault(ctx context.Context, t *Ticket, node string) str
 // Bridges lists a node's bridges. Proxmox VE shows them to users with Sys.Audit on the node.
 func (a *Accounts) Bridges(ctx context.Context, t *Ticket, node string) ([]Bridge, error) {
 	var res []struct {
-		Iface     string `json:"iface"`
+		NetworkIface
+
 		VLANAware int    `json:"bridge_vlan_aware"`
 		Comments  string `json:"comments"`
 		CIDR      string `json:"cidr"`
 		Gateway   string `json:"gateway"`
 		CIDR6     string `json:"cidr6"`
 		Gateway6  string `json:"gateway6"`
-		MTU       number `json:"mtu"`
 	}
-	if err := a.get(ctx, t, "/nodes/"+url.PathEscape(node)+"/network?type=any_bridge", &res); err != nil {
+	if err := a.get(ctx, t, "/nodes/"+url.PathEscape(node)+"/network", &res); err != nil {
 		return nil, err
 	}
-	bridges := make([]Bridge, 0, len(res))
-	for _, r := range res {
+	ifaces := make([]NetworkIface, len(res))
+	for i := range res {
+		ifaces[i] = res[i].NetworkIface
+	}
+	mtus := BridgeMTUs(ifaces)
+	bridges := make([]Bridge, 0, len(mtus))
+	for i := range res {
+		r := &res[i]
+		if _, ok := mtus[r.Iface]; !ok {
+			continue
+		}
 		bridges = append(bridges, Bridge{
 			Bridge: r.Iface, Node: node, VLANAware: r.VLANAware != 0, Comment: strings.TrimSpace(r.Comments),
-			CIDR: r.CIDR, Gateway: r.Gateway, CIDR6: r.CIDR6, Gateway6: r.Gateway6, MTU: cmp.Or(int(r.MTU), defaultBridgeMTU),
+			CIDR: r.CIDR, Gateway: r.Gateway, CIDR6: r.CIDR6, Gateway6: r.Gateway6, MTU: mtus[r.Iface],
 		})
 	}
 	return append(bridges, a.vnets(ctx, t, node)...), nil
@@ -473,6 +581,7 @@ func (a *Accounts) Bridges(ctx context.Context, t *Ticket, node string) ([]Bridg
 // vnets lists the VNets a node carries: those of zones that name it or no node. The user sees the
 // VNets they hold SDN.Audit on. Where SDN is absent or unreadable the node has its bridges only.
 func (a *Accounts) vnets(ctx context.Context, t *Ticket, node string) []Bridge {
+	applied, appliedKnown := a.appliedVNets(ctx, t)
 	var vnets []struct {
 		VNet      string `json:"vnet"`
 		Zone      string `json:"zone"`
@@ -508,16 +617,32 @@ func (a *Accounts) vnets(ctx context.Context, t *Ticket, node string) []Bridge {
 	var bridges []Bridge
 	for _, v := range vnets {
 		z := known[v.Zone]
-		if v.VNet == "" || v.Zone == "" || len(z.nodes) > 0 && !slices.Contains(z.nodes, node) {
+		if appliedKnown && !applied[v.VNet] || v.VNet == "" || v.Zone == "" || len(z.nodes) > 0 && !slices.Contains(z.nodes, node) {
 			continue
 		}
 		bridges = append(bridges, Bridge{
-			Bridge: v.VNet, Node: node, VLANAware: bool(v.VLANAware), Zone: v.Zone, ZoneType: z.kind, MTU: z.mtu,
+			Bridge: v.VNet, Node: node, VLANAware: bool(v.VLANAware), Zone: v.Zone, ZoneType: z.kind, MTU: ZoneMTU(z.kind, z.mtu),
 			Alias: strings.TrimSpace(v.Alias),
 		})
 	}
 	slices.SortFunc(bridges, func(x, y Bridge) int { return strings.Compare(x.Bridge, y.Bridge) })
 	return bridges
+}
+
+// appliedVNets are the VNets of the running SDN configuration. A VNet saved but not applied is not
+// there, and no VM can attach to it. Known is false where the running configuration cannot be read.
+func (a *Accounts) appliedVNets(ctx context.Context, t *Ticket) (map[string]bool, bool) {
+	var running []struct {
+		VNet string `json:"vnet"`
+	}
+	if a.get(ctx, t, "/cluster/sdn/vnets?running=1", &running) != nil {
+		return nil, false
+	}
+	names := map[string]bool{}
+	for _, v := range running {
+		names[v.VNet] = true
+	}
+	return names, true
 }
 
 // NodeDNS is how a node resolves names: its DNS servers in order, and its search domain, which is
@@ -608,20 +733,25 @@ func (a *Accounts) AccessNames(ctx context.Context, t *Ticket) (Names, error) {
 	return names, nil
 }
 
+// clusterNode is an entry of /cluster/status.
+type clusterNode struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
+	IP   string `json:"ip"`
+	// Local is 1 for the node that answers the call.
+	Local int `json:"local"`
+}
+
 // NodeAddresses lists the addresses Proxmox VE's cluster reports for its nodes, by node. A node on
 // its own reports none.
 func (a *Accounts) NodeAddresses(ctx context.Context, t *Ticket) (map[string]string, error) {
-	var res []struct {
-		Type string `json:"type"`
-		Name string `json:"name"`
-		IP   string `json:"ip"`
-	}
+	var res []clusterNode
 	if err := a.get(ctx, t, "/cluster/status", &res); err != nil {
 		return nil, err
 	}
 	addresses := map[string]string{}
 	for _, r := range res {
-		if r.Type == "node" && r.IP != "" {
+		if r.Type == nodeType && r.IP != "" {
 			addresses[r.Name] = r.IP
 		}
 	}
@@ -788,6 +918,9 @@ func (a *Accounts) Network(ctx context.Context, t *Ticket, bridge string) (Netwo
 		return Network{}, fmt.Errorf("proxmox VE names no zone for VNet %s", bridge)
 	}
 	n := Network{Zone: vnet.Zone, VLANAware: bool(vnet.VLANAware)}
+	if applied, known := a.appliedVNets(ctx, t); known && !applied[bridge] {
+		n.Unapplied = true
+	}
 	var zone struct {
 		Type string `json:"type"`
 	}
@@ -898,7 +1031,8 @@ func (a *Accounts) BackupCovers(ctx context.Context, t *Ticket, vmid int) (bool,
 // Each VM's configuration says it for certain, before anything is done to the VM by its ID.
 //
 // A Kubehenge VM on a node that is not online is listed with Down set instead of failing the list,
-// since no other node can read its configuration.
+// since no other node can read its configuration. One whose configuration cannot be read is listed
+// with Unread set.
 func (a *Accounts) Templates(ctx context.Context, t *Ticket, pool string) ([]Member, error) {
 	var guests []struct {
 		Member
@@ -947,6 +1081,10 @@ func (a *Accounts) templateMember(ctx context.Context, t *Ticket, g *Member) (Me
 		return Member{}, false, nil
 	case NodeUnreachable(err):
 		return down()
+	case refused(err):
+		// One VM the user may not read does not fail the list.
+		g.Unread = hasTag(g.Tags, "kubehenge")
+		return *g, g.Unread, nil
 	case err != nil:
 		return Member{}, false, err
 	}
@@ -1004,9 +1142,23 @@ func cardMACs(entries map[string]string) []string {
 	return macs
 }
 
-// DeleteVM destroys a VM with its disks and waits for Proxmox VE to finish.
+// DeleteVM destroys a VM with its disks and waits for Proxmox VE to finish. It searches the storages
+// for disks the config does not list. That search fails on one broken storage, so a failed destroy is
+// retried once without it.
 func (a *Accounts) DeleteVM(ctx context.Context, t *Ticket, node string, vmid int) error {
-	path := fmt.Sprintf("/nodes/%s/qemu/%d?purge=1&destroy-unreferenced-disks=1", url.PathEscape(node), vmid)
+	err := a.destroyVM(ctx, t, node, vmid, "purge=1&destroy-unreferenced-disks=1")
+	var answered *APIError
+	if err == nil || ctx.Err() != nil || (errors.As(err, &answered) && strings.HasPrefix(answered.Status, "404")) {
+		return err
+	}
+	if err = a.destroyVM(ctx, t, node, vmid, "purge=1"); err != nil {
+		return fmt.Errorf("%w (retried without the search for unreferenced disks, which may leave some of VM %d)", err, vmid)
+	}
+	return nil
+}
+
+func (a *Accounts) destroyVM(ctx context.Context, t *Ticket, node string, vmid int, query string) error {
+	path := fmt.Sprintf("/nodes/%s/qemu/%d?%s", url.PathEscape(node), vmid, query)
 	req, err := a.newRequest(ctx, http.MethodDelete, path, http.NoBody)
 	if err != nil {
 		return err
@@ -1112,6 +1264,12 @@ func (a *Accounts) waitTask(ctx context.Context, t *Ticket, node, upid string) e
 		case <-time.After(interval):
 		}
 	}
+}
+
+// refused tells whether Proxmox VE refused a request for want of privileges.
+func refused(err error) bool {
+	r, ok := errors.AsType[*RefusedError](err)
+	return errors.Is(err, ErrForbidden) || ok && r.StatusCode == http.StatusForbidden
 }
 
 // notFound tells whether Proxmox VE refused a request because what it names does not exist, which
