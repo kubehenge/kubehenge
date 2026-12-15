@@ -141,7 +141,7 @@ func TestSpecSecretsOpenOfflineWithAnExtraRecipientsKey(t *testing.T) {
 	dev.signIn("dev@pve")
 	expect(t, dev.do("POST", "/api/clusters", createBody), http.StatusCreated)
 	ctx := t.Context()
-	offline, err := age.GenerateX25519Identity()
+	offline, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestSpecSecretsOpenOfflineWithAnExtraRecipientsKey(t *testing.T) {
 	}
 
 	// Another recipient rewrites the spec, though no value changed.
-	second, err := age.GenerateX25519Identity()
+	second, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +329,7 @@ func TestSpecSecretsAreSealedStoredAndRestoredWithTheCluster(t *testing.T) {
 	}
 
 	// Another appliance's key, and no key at all, refuse and name the Secrets.
-	other, err := age.GenerateX25519Identity()
+	other, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
