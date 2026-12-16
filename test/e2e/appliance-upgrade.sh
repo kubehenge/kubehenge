@@ -149,6 +149,17 @@ roll_done() {
         "${work}/roll-cluster.json" "${work}/roll-machines.json" > /dev/null
 }
 
+# worker_md: the path of the pool's MachineDeployment on the management cluster, found by the labels the
+# topology puts on it.
+worker_md() {
+    management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/machinedeployments?labelSelector=cluster.x-k8s.io%2Fcluster-name%3D${cluster_name},topology.cluster.x-k8s.io%2Fdeployment-name%3D${pool_name}" |
+        jq -er '.items | select(length == 1) | .[0]'
+}
+# worker_roll_in_place: whether that MachineDeployment replaces a worker in place, with no extra machine.
+worker_roll_in_place() {
+    worker_md | jq -e '.spec.rollout.strategy.rollingUpdate | .maxSurge == 0 and .maxUnavailable == 1' > /dev/null
+}
+
 # template_gone <vmid>: whether the template is no longer listed.
 template_gone() {
     expect 200 "the templates" request "${work}/admin.jar" "${ui}/api/templates"
@@ -251,6 +262,22 @@ body='{"workerPools": {"'"${pool_name}"'": 1}}'
 expect 200 "scaling the workers back to 1" request "${work}/admin.jar" -X PATCH -H 'Content-Type: application/json' -H "X-Kubehenge-CSRF: ${admin_csrf}" -d "${body}" "${ui}${cluster_path}"
 until_true 1800 "the cluster back to one worker" workers_ready 1
 
+step "the cluster's worker pool replaces its machine in place during the roll"
+# The topology has no rollout setting per cluster, so this lane sets it on the MachineDeployment. The
+# default surge puts a fifth guest beside the rolling control plane, which does not fit the runner.
+management_credentials
+roll_ns=${cluster_path#/api/clusters/}
+roll_ns=${roll_ns%/*}
+# shellcheck disable=SC2310 # a failed read fails the test
+md_path=$(worker_md | jq -er '"/apis/cluster.x-k8s.io/v1beta2/namespaces/\(.metadata.namespace)/machinedeployments/\(.metadata.name)"') ||
+    fail "the cluster has no single MachineDeployment for pool ${pool_name}"
+curl -sS --fail-with-body --cacert "${work}/management-ca.crt" --cert "${work}/management.crt" --key "${work}/management.key" -o /dev/null \
+    -X PATCH -H 'Content-Type: application/merge-patch+json' \
+    -d '{"spec": {"rollout": {"strategy": {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}}}}' "${management_api}${md_path}" ||
+    fail "setting the worker rollout failed"
+# shellcheck disable=SC2310 # a failed read fails the test
+worker_roll_in_place || fail "the worker rollout is not maxSurge 0 and maxUnavailable 1 after setting it"
+
 step "upgrade the management cluster to what ${new} carries"
 # The tree under test's controller image is in no release, so the apply names it, as a release
 # would carry its own. The steps since the last read replaced the response the settings come from.
@@ -280,6 +307,8 @@ management_credentials
 # longer than the interface checks wait for every cluster to be healthy, so it ends first.
 step "the cluster's control plane has finished rolling onto this release's templates"
 until_true 900 "the control plane of ${cluster_name} to finish rolling" roll_done
+# shellcheck disable=SC2310 # a failed read fails the test
+worker_roll_in_place || fail "the topology reverted the worker rollout during the roll"
 interface_checks
 until_true 600 "every node of the management cluster Ready" nodes_ready
 until_true 900 "every provider of the management cluster Ready at its version" providers_ready
