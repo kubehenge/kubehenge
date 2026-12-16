@@ -140,9 +140,10 @@ attention_clear() {
     [ -z "${seen}" ]
 }
 
-# roll_done: whether the workload cluster's control plane has finished rolling: every Machine up to
-# date and none deleting, and its replicas equal to the ready and the up to date ones. The reads go
-# to the management cluster. What it finds is in seen, which the timeout's failure carries.
+# roll_done: whether the workload cluster's control plane has finished rolling: none of the control
+# plane Machines of cp-before is left (the roll may not have started when this is first asked), every
+# Machine up to date and none deleting, and its replicas equal to the ready and the up to date ones.
+# The reads go to the management cluster. What it finds is in seen, which the timeout's failure carries.
 # shellcheck disable=SC2310 # a failed read is the poll's answer
 roll_done() {
     roll_ns=${cluster_path#/api/clusters/}
@@ -152,8 +153,9 @@ roll_done() {
     seen=$(jq -rs '.[0].status.controlPlane as $c | "control plane \($c.replicas // 0) replicas, \($c.readyReplicas // 0) ready, \($c.upToDateReplicas // 0) up to date; machines " +
         ([.[1].items[] | "\(.metadata.name)\(if .metadata.deletionTimestamp then " deleting" else "" end)\(if any(.status.conditions[]?; .type == "UpToDate" and .status == "True") then "" else " not up to date" end)"] | join(", "))' \
         "${work}/roll-cluster.json" "${work}/roll-machines.json")
-    jq -es '.[0].status.controlPlane as $c | ($c.replicas // 0) > 0 and $c.replicas == $c.readyReplicas and $c.replicas == $c.upToDateReplicas and (.[1].items | length) > 0 and
-        all(.[1].items[]; (.metadata.deletionTimestamp | not) and any(.status.conditions[]?; .type == "UpToDate" and .status == "True"))' \
+    jq -es --rawfile old "${work}/cp-before" '.[0].status.controlPlane as $c | ($old | split("\n")) as $before |
+        ($c.replicas // 0) > 0 and $c.replicas == $c.readyReplicas and $c.replicas == $c.upToDateReplicas and (.[1].items | length) > 0 and
+        all(.[1].items[]; (.metadata.deletionTimestamp | not) and (.metadata.name as $n | $before | index($n) | not) and any(.status.conditions[]?; .type == "UpToDate" and .status == "True"))' \
         "${work}/roll-cluster.json" "${work}/roll-machines.json" > /dev/null
 }
 
@@ -284,6 +286,9 @@ curl -sS --fail-with-body --cacert "${work}/management-ca.crt" --cert "${work}/m
     -X PATCH -H 'Content-Type: application/json-patch+json' -d "${patch}" \
     "${management_api}/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/clusters/${cluster_name}" || fail "setting the worker rollout failed"
 until_true 300 "the worker rollout to reach the MachineDeployment" worker_roll_in_place
+management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/machines?labelSelector=cluster.x-k8s.io%2Fcluster-name%3D${cluster_name},cluster.x-k8s.io%2Fcontrol-plane" |
+    jq -r '.items[].metadata.name' > "${work}/cp-before"
+[ -s "${work}/cp-before" ] || fail "the cluster has no control plane Machine"
 
 step "upgrade the management cluster to what ${new} carries"
 # The tree under test's controller image is in no release, so the apply names it, as a release
