@@ -5,7 +5,7 @@ name = "kubehenge-mitmproxy"
 version = "0"
 requires-python = ">=3.12"
 dependencies = [
-  "mitmproxy==12.3.1",
+  "mitmproxy==12.3.2",
 ]
 
 [tool.uv]
