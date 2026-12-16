@@ -149,8 +149,7 @@ roll_done() {
         "${work}/roll-cluster.json" "${work}/roll-machines.json" > /dev/null
 }
 
-# worker_md: the path of the pool's MachineDeployment on the management cluster, found by the labels the
-# topology puts on it.
+# worker_md: the pool's MachineDeployment on the management cluster, found by the labels the topology puts on it.
 worker_md() {
     management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/machinedeployments?labelSelector=cluster.x-k8s.io%2Fcluster-name%3D${cluster_name},topology.cluster.x-k8s.io%2Fdeployment-name%3D${pool_name}" |
         jq -er '.items | select(length == 1) | .[0]'
@@ -263,20 +262,20 @@ expect 200 "scaling the workers back to 1" request "${work}/admin.jar" -X PATCH 
 until_true 1800 "the cluster back to one worker" workers_ready 1
 
 step "the cluster's worker pool replaces its machine in place during the roll"
-# The topology has no rollout setting per cluster, so this lane sets it on the MachineDeployment. The
-# default surge puts a fifth guest beside the rolling control plane, which does not fit the runner.
+# The default surge puts a fifth guest beside the rolling control plane, which does not fit the runner.
+# It is set on the Cluster's topology, which the topology controller turns into the MachineDeployment's.
 management_credentials
 roll_ns=${cluster_path#/api/clusters/}
 roll_ns=${roll_ns%/*}
-# shellcheck disable=SC2310 # a failed read fails the test
-md_path=$(worker_md | jq -er '"/apis/cluster.x-k8s.io/v1beta2/namespaces/\(.metadata.namespace)/machinedeployments/\(.metadata.name)"') ||
-    fail "the cluster has no single MachineDeployment for pool ${pool_name}"
+management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/clusters/${cluster_name}" > "${work}/roll-cluster.json"
+patch=$(jq -ce --arg p "${pool_name}" '(.spec.topology.workers.machineDeployments | map(.name) | index($p)) as $i | if $i == null then empty else
+    [{op: "test", path: "/spec/topology/workers/machineDeployments/\($i)/name", value: $p},
+     {op: "add", path: "/spec/topology/workers/machineDeployments/\($i)/rollout", value: {strategy: {type: "RollingUpdate", rollingUpdate: {maxSurge: 0, maxUnavailable: 1}}}}] end' \
+    "${work}/roll-cluster.json") || fail "the cluster has no pool ${pool_name}"
 curl -sS --fail-with-body --cacert "${work}/management-ca.crt" --cert "${work}/management.crt" --key "${work}/management.key" -o /dev/null \
-    -X PATCH -H 'Content-Type: application/merge-patch+json' \
-    -d '{"spec": {"rollout": {"strategy": {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}}}}' "${management_api}${md_path}" ||
-    fail "setting the worker rollout failed"
-# shellcheck disable=SC2310 # a failed read fails the test
-worker_roll_in_place || fail "the worker rollout is not maxSurge 0 and maxUnavailable 1 after setting it"
+    -X PATCH -H 'Content-Type: application/json-patch+json' -d "${patch}" \
+    "${management_api}/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/clusters/${cluster_name}" || fail "setting the worker rollout failed"
+until_true 300 "the worker rollout to reach the MachineDeployment" worker_roll_in_place
 
 step "upgrade the management cluster to what ${new} carries"
 # The tree under test's controller image is in no release, so the apply names it, as a release
