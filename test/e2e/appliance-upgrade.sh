@@ -132,6 +132,14 @@ cluster_gone() {
     jq -e 'length == 0' "${work}/body" > /dev/null
 }
 
+# attention_clear: whether the fleet's Needs-attention list is empty, with what it holds in seen.
+# shellcheck disable=SC2310 # a failed read is the poll's answer
+attention_clear() {
+    checks_fetch /api/fleet/health > "${work}/attention.json" || return 1
+    seen=$(jq -r '[.[] | .attention[] | "\(.what) \(.message // "")"] | join("; ")' "${work}/attention.json")
+    [ -z "${seen}" ]
+}
+
 # roll_done: whether the workload cluster's control plane has finished rolling: every Machine up to
 # date and none deleting, and its replicas equal to the ready and the up to date ones. The reads go
 # to the management cluster. What it finds is in seen, which the timeout's failure carries.
@@ -308,6 +316,10 @@ step "the cluster's control plane has finished rolling onto this release's templ
 until_true 900 "the control plane of ${cluster_name} to finish rolling" roll_done
 # shellcheck disable=SC2310 # a failed read fails the test
 worker_roll_in_place || fail "the topology reverted the worker rollout during the roll"
+# The old node's pods outlive it until the garbage collector removes them, and show as not ready or
+# Failed meanwhile, so the checks start once the Needs-attention list has emptied.
+step "the old node's pods have left the Needs-attention list"
+until_true 300 "the Needs-attention list to empty" attention_clear
 interface_checks
 until_true 600 "every node of the management cluster Ready" nodes_ready
 until_true 900 "every provider of the management cluster Ready at its version" providers_ready
