@@ -911,8 +911,10 @@ describe("the console", () => {
     await user.type(screen.getByLabelText("Name, state, host"), "dge");
     expect(names()).toStrictEqual(["edge"]);
     expect(screen.getByText("1 of 4")).toBeInTheDocument();
+    expect(screen.getByText("1 of 4 clusters").tagName).toBe("OUTPUT");
     await user.type(screen.getByLabelText("Name, state, host"), "zz");
     expect(screen.getByText("No clusters match")).toBeInTheDocument();
+    expect(screen.getByText("0 of 4 clusters").tagName).toBe("OUTPUT");
     await user.click(screen.getByRole("button", { name: "Clear filter" }));
     expect(names()).toHaveLength(4);
     expect(window.location.search).toBe("?sort=name&order=desc");
@@ -1188,6 +1190,11 @@ describe("the console", () => {
     expect(field).toHaveFocus();
     await user.type(field, "db opt");
     expect(within(palette).getAllByRole("option")[0]).toHaveTextContent("db: Options");
+    expect(within(palette).getByText(/^\d+ (?:match|matches)$/u).tagName).toBe("OUTPUT");
+    await user.type(field, "zzzz");
+    expect(within(palette).getByText("No matches").tagName).toBe("OUTPUT");
+    await user.clear(field);
+    await user.type(field, "db opt");
     await user.keyboard("{Enter}");
 
     expect(window.location.pathname).toBe("/clusters/default/db/options");

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -28,6 +29,8 @@ import (
 type pveTokens struct {
 	mu     sync.Mutex
 	grants map[string]map[string][]string
+	// user, when set, is what a read of a user answers.
+	user string
 }
 
 func (p *pveTokens) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -37,6 +40,12 @@ func (p *pveTokens) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.mu.Unlock()
 	if !known {
 		http.Error(w, "authentication failure", http.StatusUnauthorized)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/api2/json/access/users/") {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		_, _ = io.WriteString(w, `{"data":`+p.user+`}`)
 		return
 	}
 	path := r.URL.Query().Get("path")
@@ -150,7 +159,7 @@ func newTokenFixture(t *testing.T) *tokenFixture {
 	pve.set(restoreTk, grantsFor(RestoreNeeds(&places)))
 	pve.set(capmoxTk, grantsFor(CapmoxNeeds(&places)))
 	pve.set(builderTk, grantsFor(TemplateBuilderNeeds(&places)))
-	pve.set(clusterTk, grantsFor(ClusterNeeds(names.Pool, &places)))
+	pve.set(clusterTk, grantsFor(ClusterNeeds(names.Pool, &places, nil)))
 	probes := &TokenProbes{
 		Reader: kube, Client: kube, ClassNamespace: "kubehenge-system", Places: places,
 		Controller: clientFor(t, srv, controllerTk),
@@ -215,7 +224,7 @@ func TestATokenWithoutAPrivilegeNamesItAndItsPath(t *testing.T) {
 		"template builder on its pool":    {builderTk, "Template builder", TemplateBuilderNeeds(&places), Need{"/pool/kubehenge-templates", "VM.PowerMgmt"}},
 		"template builder on its node":    {builderTk, "Template builder", TemplateBuilderNeeds(&places), Need{"/nodes/pve1", "Sys.AccessNetwork"}},
 		"template builder on a storage":   {builderTk, "Template builder", TemplateBuilderNeeds(&places), Need{"/storage/local", "Datastore.AllocateTemplate"}},
-		"cluster":                         {clusterTk, "Cluster team-a/web", ClusterNeeds(web.Pool, &places), Need{"/pool/" + web.Pool, "VM.Config.Disk"}},
+		"cluster":                         {clusterTk, "Cluster team-a/web", ClusterNeeds(web.Pool, &places, nil), Need{"/pool/" + web.Pool, "VM.Config.Disk"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -330,6 +339,41 @@ func TestATokenProblemSaysWhatToDo(t *testing.T) {
 	}
 }
 
+// Health says Kubehenge made a refused token again only where it can have, not for a disabled user.
+func TestRefusedClusterTokenClaimsARemakeOnlyForAUserKubehengeRemakes(t *testing.T) {
+	t.Parallel()
+	stamp := "x; token made " + time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+	for name, tc := range map[string]struct {
+		user string
+		want string
+	}{
+		"enabled":  {`{"comment":"` + stamp + `"}`, "made it again at"},
+		"disabled": {`{"comment":"` + stamp + `","enable":0}`, "Enable the user, or delete it"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newTokenFixture(t)
+			f.pve.mu.Lock()
+			delete(f.pve.grants, clusterTk)
+			f.pve.user = tc.user
+			f.pve.mu.Unlock()
+			now := time.Now()
+			f.reach.testTokens(t.Context(), now)
+			if err := f.reach.publish(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			web := &clusterv1.Cluster{}
+			if err := f.kube.Get(t.Context(), webKey, web); err != nil {
+				t.Fatal(err)
+			}
+			cond := meta.FindStatusCondition(web.Status.Conditions, ProxmoxAccessRefusedCondition)
+			if cond == nil || !strings.Contains(cond.Message, tc.want) || (name == "disabled") == strings.Contains(cond.Message, "made it again") {
+				t.Errorf("condition %+v, want %q", cond, tc.want)
+			}
+		})
+	}
+}
+
 func TestTheTokensOutcomeIsRecordedAndClearsOnRecovery(t *testing.T) {
 	t.Parallel()
 	f := newTokenFixture(t)
@@ -340,7 +384,7 @@ func TestTheTokensOutcomeIsRecordedAndClearsOnRecovery(t *testing.T) {
 	f.reach.Now = func() time.Time { return noon }
 	// A privilege of the controller and of the cluster's token are removed.
 	f.pve.set(controllerTk, grantsFor(ControllerNeeds(&places)[:1]))
-	f.pve.set(clusterTk, grantsFor(ClusterNeeds(names.Pool, &places)[:1]))
+	f.pve.set(clusterTk, grantsFor(ClusterNeeds(names.Pool, &places, nil)[:1]))
 	f.reach.testTokens(ctx, noon)
 	if err := f.reach.publish(ctx); err != nil {
 		t.Fatal(err)
@@ -373,7 +417,7 @@ func TestTheTokensOutcomeIsRecordedAndClearsOnRecovery(t *testing.T) {
 		t.Fatalf("the cluster's condition is %+v", cond)
 	}
 	f.pve.set(controllerTk, grantsFor(ControllerNeeds(&places)))
-	f.pve.set(clusterTk, grantsFor(ClusterNeeds(names.Pool, &places)))
+	f.pve.set(clusterTk, grantsFor(ClusterNeeds(names.Pool, &places, nil)))
 	f.reach.testTokens(ctx, noon.Add(TokenCheckInterval))
 	if err := f.reach.publish(ctx); err != nil {
 		t.Fatal(err)

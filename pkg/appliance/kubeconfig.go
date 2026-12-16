@@ -153,6 +153,9 @@ func (a *Appliance) RenewInterfaceToken(ctx context.Context) {
 		if err := a.renewTokenWhenDue(ctx, time.Now(), nil); err != nil {
 			a.Log.Error("renewing the interface's token for the management cluster", "error", err)
 		}
+		if err := a.renewEtcdBackupWhenDue(ctx, time.Now()); err != nil {
+			a.Log.Error("renewing the etcd backups' talosconfig", "error", err)
+		}
 		select {
 		case <-ctx.Done():
 			return

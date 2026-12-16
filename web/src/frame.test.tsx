@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { fakeServer, type Route } from "./fake-server";
@@ -48,6 +48,59 @@ const degraded = {
   controllers: [],
   etcd: { healthy: 0, members: 0 },
 };
+
+const width = (narrow: boolean): { widen: () => void } => {
+  const listeners = new Set<() => void>();
+  let matches = narrow;
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    get matches() {
+      return matches;
+    },
+    media: query,
+    addEventListener: (_type: string, fn: () => void) => listeners.add(fn),
+    removeEventListener: (_type: string, fn: () => void) => listeners.delete(fn),
+  }));
+  return {
+    widen: () => {
+      matches = false;
+      act(() => {
+        listeners.forEach((fn) => fn());
+      });
+    },
+  };
+};
+
+describe("the runs sheet", () => {
+  it("takes the page out of the tab order and the focus into the sheet while it covers the page", async () => {
+    window.history.replaceState(null, "", "/");
+    const viewport = width(true);
+    fakeServer(routes());
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    const toggle = await screen.findByRole("button", { name: /^Running/u });
+    expect(screen.getByRole("main")).not.toHaveAttribute("inert");
+    await user.click(toggle);
+    expect(screen.getByRole("main")).toHaveAttribute("inert");
+    expect(screen.getByRole("heading", { name: /^Runs/u })).toHaveFocus();
+    viewport.widen();
+    expect(screen.getByRole("main")).not.toHaveAttribute("inert");
+    await user.click(toggle);
+    expect(screen.getByRole("main")).not.toHaveAttribute("inert");
+  });
+
+  it("gives the focus back to the Running button when the sheet is hidden", async () => {
+    window.history.replaceState(null, "", "/");
+    width(true);
+    fakeServer(routes());
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    const toggle = await screen.findByRole("button", { name: /^Running/u });
+    await user.click(toggle);
+    await user.click(screen.getByRole("button", { name: "Hide runs" }));
+    expect(screen.getByRole("main")).not.toHaveAttribute("inert");
+    expect(toggle).toHaveFocus();
+  });
+});
 
 describe("the shell", () => {
   it("folds the runs away at first and keeps the choice across a reload", async () => {

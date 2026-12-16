@@ -145,9 +145,16 @@
       }
     },
     {
-      // The build's own configuration, the check of the interface's words and the check of the
-      // stylesheet's phone layout read files, so they run in Node.
-      "files": ["vite.config.ts", "src/writing.ts", "src/viewtabs.test.ts", "src/layout.test.ts", "src/docs.test.tsx"],
+      // The build's own configuration, the check of the interface's words and the checks of the
+      // stylesheet's phone layout and colours read files, so they run in Node.
+      "files": [
+        "vite.config.ts",
+        "src/writing.ts",
+        "src/viewtabs.test.ts",
+        "src/layout.test.ts",
+        "src/docs.test.tsx",
+        "src/a11ystyles.test.ts"
+      ],
       "rules": {
         "import/no-nodejs-modules": "off"
       }

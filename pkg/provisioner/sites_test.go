@@ -360,7 +360,9 @@ func TestOnlineNodesSkipsANodeWhoseStatusCannotBeRead(t *testing.T) {
 			http.Error(w, "500 connection refused", http.StatusInternalServerError)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	p := &Proxmox{Client: proxmox.NewClient(srv.URL + "/api2/json")}
@@ -391,7 +393,9 @@ func TestSitesReadsEachStoragesFreeSpaceAndHowItAllocates(t *testing.T) {
 		case r.URL.Path == "/api2/json/storage":
 			data = []map[string]any{{"storage": "files", "preallocation": "falloc"}, {"storage": "tank", "sparse": 0}}
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	s, err := (&Proxmox{Client: proxmox.NewClient(srv.URL + "/api2/json")}).Sites(t.Context())
@@ -477,5 +481,50 @@ func TestAFailedProxmoxObjectShowsInTheHooksWaitingMessage(t *testing.T) {
 	want := "Proxmox VE objects: creating pool kubehenge/team-a.web: permission check failed (Pool.Allocate)"
 	if resp.Message != want || resp.RetryAfterSeconds == 0 {
 		t.Errorf("BeforeClusterCreate = %q retry %d, want %q", resp.Message, resp.RetryAfterSeconds, want)
+	}
+}
+
+func TestSitesJudgeTheBuildTheClusterIsClonedFrom(t *testing.T) {
+	t.Parallel()
+	c := cluster()
+	c.CreationTimestamp = metav1.NewTime(time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC))
+	h, kube := hooksFor(t)
+	h.Soak = DefaultNodeImageSoak
+	older := templateSiteOf(t, c, "pve2", "", "t")
+	newer := older
+	newer.Node, newer.Built = "pve1", time.Date(2026, 11, 10, 1, 0, 0, 0, time.UTC)
+	lines, err := ClusterLines(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newer.Tags = templates.NormaliseTags(append(slices.Clone(lines[0]), templates.BuildTag(newer.Built)))
+	encoded, err := NodeImageBuilds{templates.LineKey(lines[0]): {older.Built, newer.Built}}.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	class := &clusterv1.ClusterClass{}
+	if err = kube.Get(t.Context(), client.ObjectKey{Namespace: "kubehenge-system", Name: "kubehenge-rke2"}, class); err != nil {
+		t.Fatal(err)
+	}
+	class.Annotations[NodeImageBuildsAnnotation] = encoded
+	if err = kube.Update(t.Context(), class); err != nil {
+		t.Fatal(err)
+	}
+	local := StorageSite{Nodes: []string{"pve1", "pve2"}, Active: []string{"pve1", "pve2"}}
+	s := &Sites{Storages: map[string]StorageSite{"t": local}, Templates: []TemplateSite{older, newer}}
+	online := []Node{{Name: "pve1", CPULevel: 3}, {Name: "pve2", CPULevel: 3}}
+
+	if got := s.Hosts(c, online, 2); !slices.Equal(got, []string{"pve1"}) {
+		t.Fatalf("the newest build gives hosts %v, want pve1", got)
+	}
+	picked := s.forCluster(t.Context(), kube, h.Soak, c)
+	if got := picked.Hosts(c, online, 2); !slices.Equal(got, []string{"pve2"}) {
+		t.Errorf("the picked build, still soaking its successor, gives hosts %v, want pve2", got)
+	}
+	if err = picked.Refusal(c, online[:1]); err == nil || !strings.Contains(err.Error(), "clones only on node pve2") {
+		t.Errorf("Refusal for pve1 = %v, want the picked build's node pve2 named", err)
+	}
+	if err = picked.Refusal(c, online[1:]); err != nil {
+		t.Errorf("Refusal for pve2 = %v, want none", err)
 	}
 }

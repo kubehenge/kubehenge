@@ -132,6 +132,14 @@ cluster_gone() {
     jq -e 'length == 0' "${work}/body" > /dev/null
 }
 
+# attention_clear: whether the fleet's Needs-attention list is empty, with what it holds in seen.
+# shellcheck disable=SC2310 # a failed read is the poll's answer
+attention_clear() {
+    checks_fetch /api/fleet/health > "${work}/attention.json" || return 1
+    seen=$(jq -r '[.[] | .attention[] | "\(.what) \(.message // "")"] | join("; ")' "${work}/attention.json")
+    [ -z "${seen}" ]
+}
+
 # roll_done: whether the workload cluster's control plane has finished rolling: every Machine up to
 # date and none deleting, and its replicas equal to the ready and the up to date ones. The reads go
 # to the management cluster. What it finds is in seen, which the timeout's failure carries.
@@ -147,6 +155,16 @@ roll_done() {
     jq -es '.[0].status.controlPlane as $c | ($c.replicas // 0) > 0 and $c.replicas == $c.readyReplicas and $c.replicas == $c.upToDateReplicas and (.[1].items | length) > 0 and
         all(.[1].items[]; (.metadata.deletionTimestamp | not) and any(.status.conditions[]?; .type == "UpToDate" and .status == "True"))' \
         "${work}/roll-cluster.json" "${work}/roll-machines.json" > /dev/null
+}
+
+# worker_md: the pool's MachineDeployment on the management cluster, found by the labels the topology puts on it.
+worker_md() {
+    management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/machinedeployments?labelSelector=cluster.x-k8s.io%2Fcluster-name%3D${cluster_name},topology.cluster.x-k8s.io%2Fdeployment-name%3D${pool_name}" |
+        jq -er '.items | select(length == 1) | .[0]'
+}
+# worker_roll_in_place: whether that MachineDeployment replaces a worker in place, with no extra machine.
+worker_roll_in_place() {
+    worker_md | jq -e '.spec.rollout.strategy.rollingUpdate | .maxSurge == 0 and .maxUnavailable == 1' > /dev/null
 }
 
 # template_gone <vmid>: whether the template is no longer listed.
@@ -251,6 +269,22 @@ body='{"workerPools": {"'"${pool_name}"'": 1}}'
 expect 200 "scaling the workers back to 1" request "${work}/admin.jar" -X PATCH -H 'Content-Type: application/json' -H "X-Kubehenge-CSRF: ${admin_csrf}" -d "${body}" "${ui}${cluster_path}"
 until_true 1800 "the cluster back to one worker" workers_ready 1
 
+step "the cluster's worker pool replaces its machine in place during the roll"
+# The default surge puts a fifth guest beside the rolling control plane, which does not fit the runner.
+# It is set on the Cluster's topology, which the topology controller turns into the MachineDeployment's.
+management_credentials
+roll_ns=${cluster_path#/api/clusters/}
+roll_ns=${roll_ns%/*}
+management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/clusters/${cluster_name}" > "${work}/roll-cluster.json"
+patch=$(jq -ce --arg p "${pool_name}" '(.spec.topology.workers.machineDeployments | map(.name) | index($p)) as $i | if $i == null then empty else
+    [{op: "test", path: "/spec/topology/workers/machineDeployments/\($i)/name", value: $p},
+     {op: "add", path: "/spec/topology/workers/machineDeployments/\($i)/rollout", value: {strategy: {type: "RollingUpdate", rollingUpdate: {maxSurge: 0, maxUnavailable: 1}}}}] end' \
+    "${work}/roll-cluster.json") || fail "the cluster has no pool ${pool_name}"
+curl -sS --fail-with-body --cacert "${work}/management-ca.crt" --cert "${work}/management.crt" --key "${work}/management.key" -o /dev/null \
+    -X PATCH -H 'Content-Type: application/json-patch+json' -d "${patch}" \
+    "${management_api}/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/clusters/${cluster_name}" || fail "setting the worker rollout failed"
+until_true 300 "the worker rollout to reach the MachineDeployment" worker_roll_in_place
+
 step "upgrade the management cluster to what ${new} carries"
 # The tree under test's controller image is in no release, so the apply names it, as a release
 # would carry its own. The steps since the last read replaced the response the settings come from.
@@ -280,6 +314,12 @@ management_credentials
 # longer than the interface checks wait for every cluster to be healthy, so it ends first.
 step "the cluster's control plane has finished rolling onto this release's templates"
 until_true 900 "the control plane of ${cluster_name} to finish rolling" roll_done
+# shellcheck disable=SC2310 # a failed read fails the test
+worker_roll_in_place || fail "the topology reverted the worker rollout during the roll"
+# The old node's pods outlive it until the garbage collector removes them, and show as not ready or
+# Failed meanwhile, so the checks start once the Needs-attention list has emptied.
+step "the old node's pods have left the Needs-attention list"
+until_true 300 "the Needs-attention list to empty" attention_clear
 interface_checks
 until_true 600 "every node of the management cluster Ready" nodes_ready
 until_true 900 "every provider of the management cluster Ready at its version" providers_ready

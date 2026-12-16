@@ -580,9 +580,11 @@ run "controller_and_clusters_are_least_privilege" {
       clusters  = { storages = ["local-lvm", "ceph"], bridges = ["vmbr0", "vmbr1"], bridgePaths = ["/sdn/zones/localnetwork/vmbr0", "/sdn/zones/localnetwork/vmbr1"] }
       proxmox = {
         url          = "https://pve.example.org:8006"
+        fallbackUrls = []
         insecure     = false
         secret       = "kubehenge-proxmox"
         capmoxSecret = "proxmox-infrastructure-system/capmox-variables"
+        trustHash    = local.controller_trust_hash
         clusterGroup = "kubehenge-clusters"
         clusterRole  = "kubehenge-cluster-vms"
         ha           = false
@@ -1967,7 +1969,7 @@ run "proxy_reaches_every_downloader" {
   }
 
   assert {
-    condition     = yamldecode(helm_release.kubehenge.values[0]).proxy == { secret = "kubehenge-proxy", ca = true }
+    condition     = (yamldecode(helm_release.kubehenge.values[0]).proxy.secret == "kubehenge-proxy" && yamldecode(helm_release.kubehenge.values[0]).proxy.ca == true && length(yamldecode(helm_release.kubehenge.values[0]).proxy.hash) == 64)
     error_message = "the controller chart is told which Secret holds the proxy, and that it has an authority"
   }
 
@@ -2052,7 +2054,7 @@ run "proxy_without_authority" {
 
   assert {
     condition = anytrue([for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers : (
-      p.name == "helm" && length(p.spec.patches) == 1 && length(p.spec.deployment.containers[0].env) == 3
+      p.name == "helm" && length(p.spec.patches) == 2 && length(p.spec.deployment.containers[0].env) == 3
     )])
     error_message = "without an authority the Add-on Provider for Helm gets no volume and no SSL_CERT_FILE"
   }
@@ -2135,9 +2137,10 @@ run "search_domains_become_resolver_config" {
       ] == [{
         apiVersion    = "v1alpha1"
         kind          = "ResolverConfig"
+        nameservers   = [{ address = "192.0.2.1" }]
         searchDomains = { domains = ["corp.example", "example.org"] }
     }]
-    error_message = "search domains must become one ResolverConfig document, domains in order, without nameservers"
+    error_message = "search domains and DNS servers must become one ResolverConfig document, domains in order"
   }
 }
 
@@ -2145,8 +2148,37 @@ run "no_search_domains_keep_talos_defaults" {
   command = apply
 
   assert {
-    condition     = !strcontains(data.talos_machine_configuration.node[0].config_patches[1], "ResolverConfig")
+    condition     = !strcontains(data.talos_machine_configuration.node[0].config_patches[1], "searchDomains")
     error_message = "without search domains the nodes derive theirs from the host name"
+  }
+}
+
+run "dns_servers_become_resolver_nameservers_in_order" {
+  command = apply
+
+  variables {
+    dns_servers = ["192.0.2.53", "192.0.2.1"]
+  }
+
+  assert {
+    condition = [
+      for d in split("---\n", data.talos_machine_configuration.node[0].config_patches[1]) : yamldecode(d).nameservers
+      if try(yamldecode(d).kind, "") == "ResolverConfig"
+    ] == [[{ address = "192.0.2.53" }, { address = "192.0.2.1" }]]
+    error_message = "the DNS servers go into the machine configuration's nameservers in their order, so that an apply reaches running nodes"
+  }
+}
+
+run "no_dns_servers_keep_the_platforms_nameservers" {
+  command = apply
+
+  variables {
+    dns_servers = []
+  }
+
+  assert {
+    condition     = !strcontains(data.talos_machine_configuration.node[0].config_patches[1], "ResolverConfig")
+    error_message = "without DNS servers or search domains the nodes keep the platform's resolver"
   }
 }
 
@@ -2654,10 +2686,10 @@ run "proxy_authority_alone_is_trusted_as_before" {
   # A pod that keeps running keeps the authority it read as it started.
   assert {
     condition = (
-      yamldecode(helm_release.cluster_api_operator.values[0]).podAnnotations == { "kubehenge.dev/trusted-ca" = sha256("-----BEGIN CERTIFICATE-----\nPROXYCA\n-----END CERTIFICATE-----") } &&
+      yamldecode(helm_release.cluster_api_operator.values[0]).podAnnotations["kubehenge.dev/trusted-ca"] == sha256("-----BEGIN CERTIFICATE-----\nPROXYCA\n-----END CERTIFICATE-----") &&
       anytrue([for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers : (
         p.name == "helm" &&
-        yamldecode(p.spec.patches[1].patch).spec.template.metadata.annotations == { "kubehenge.dev/trusted-ca" = sha256("-----BEGIN CERTIFICATE-----\nPROXYCA\n-----END CERTIFICATE-----") }
+        yamldecode(p.spec.patches[1].patch).spec.template.metadata.annotations["kubehenge.dev/trusted-ca"] == sha256("-----BEGIN CERTIFICATE-----\nPROXYCA\n-----END CERTIFICATE-----")
       )])
     )
     error_message = "the operator's and the Add-on Provider for Helm's pods carry the hash of the proxy's authority, so that a new one restarts them"
@@ -2730,21 +2762,176 @@ run "a_new_proxy_authority_rolls_the_operator" {
   }
 }
 
-run "no_authority_rolls_nothing" {
+run "no_proxy_and_no_authority_rolls_nothing" {
+  command = plan
+
+  assert {
+    condition = (
+      !contains(keys(yamldecode(helm_release.cluster_api_operator.values[0])), "podAnnotations") &&
+      !contains(keys(yamldecode(helm_release.kubehenge.values[0])), "proxy") &&
+      alltrue([for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers : p.name != "helm" || length(p.spec.patches) == 1])
+    )
+    error_message = "without a proxy or an authority no pod gets an annotation"
+  }
+}
+
+run "proxy_setting_rolls_the_operator_the_helm_addon_provider_and_the_controller" {
   command = plan
 
   variables {
     proxy = {
-      url      = "https://proxy.example.com"
+      url      = "http://alice:pw@proxy.example.com:3128"
       no_proxy = "pve.example.org"
     }
   }
 
   assert {
     condition = (
-      !contains(keys(yamldecode(helm_release.cluster_api_operator.values[0])), "podAnnotations") &&
-      alltrue([for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers : p.name != "helm" || length(p.spec.patches) == 1])
+      yamldecode(helm_release.cluster_api_operator.values[0]).podAnnotations == { "kubehenge.dev/proxy" = sha256(jsonencode(["00000000-0000-0000-0000-000000000000", var.proxy])) } &&
+      yamldecode(helm_release.kubehenge.values[0]).proxy.hash == sha256(jsonencode(["00000000-0000-0000-0000-000000000000", var.proxy])) &&
+      anytrue([for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers : (
+        p.name == "helm" &&
+        yamldecode(p.spec.patches[1].patch).spec.template.metadata.annotations == { "kubehenge.dev/proxy" = sha256(jsonencode(["00000000-0000-0000-0000-000000000000", var.proxy])) }
+      )])
     )
-    error_message = "without any authority neither the operator nor the Add-on Provider for Helm gets an annotation"
+    error_message = "the operator, the Add-on Provider for Helm and the controller carry one hash of the whole proxy setting, so that a new address, exception or password restarts them"
+  }
+
+  assert {
+    condition     = !strcontains(helm_release.kubehenge.values[0], "pw@") && !strcontains(join("", [for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers : try(p.spec.patches[1].patch, "")]), "pw")
+    error_message = "the hash never carries the password"
+  }
+}
+
+run "proxy_password_change_changes_the_hash" {
+  command = plan
+
+  variables {
+    proxy = { url = "http://alice:other@proxy.example.com:3128", no_proxy = "pve.example.org" }
+  }
+
+  assert {
+    condition = (
+      yamldecode(helm_release.kubehenge.values[0]).proxy.hash == sha256(jsonencode(["00000000-0000-0000-0000-000000000000", var.proxy])) &&
+      yamldecode(helm_release.kubehenge.values[0]).proxy.hash != sha256(jsonencode(["00000000-0000-0000-0000-000000000000", { url = "http://alice:pw@proxy.example.com:3128", no_proxy = "pve.example.org", ca_bundle = "" }]))
+    )
+    error_message = "a rotated password changes the hash, and the hash is keyed"
+  }
+}
+
+run "one_node_has_no_relay" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers :
+      !strcontains(p.spec.patches[0].patch, "initContainers") &&
+      yamldecode(helm_release.cluster_api_providers.values[0]).secrets.capmox-variables.data.PROXMOX_URL == "https://pve.example.org:8006"
+      if p.name == "proxmox"
+    ])
+    error_message = "without fallback addresses capmox gets the endpoint and no relay"
+  }
+
+  assert {
+    condition     = length(yamldecode(helm_release.kubehenge.values[0]).proxmox.fallbackUrls) == 0
+    error_message = "the chart's fallback list must be empty without fallback addresses"
+  }
+}
+
+run "fallback_endpoints_put_the_relay_beside_capmox" {
+  command = plan
+
+  variables {
+    proxmox_fallback_endpoints = ["https://pve2.example.org:8006"]
+  }
+
+  assert {
+    condition = alltrue([
+      for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers :
+      anytrue([for op in yamldecode(p.spec.patches[0].patch) : op.path == "/spec/template/spec/initContainers" && op.value[0].restartPolicy == "Always" && op.value[0].args[0] == "pve-proxy" && contains(op.value[0].args, "--proxmox-fallback-urls=https://pve2.example.org:8006")]) &&
+      yamldecode(helm_release.cluster_api_providers.values[0]).secrets.capmox-variables.data.PROXMOX_URL == "http://127.0.0.1:8006"
+      if p.name == "proxmox"
+    ])
+    error_message = "capmox must name the relay on loopback, which runs as a native sidecar with the fallback addresses"
+  }
+
+  assert {
+    condition     = yamldecode(helm_release.kubehenge.values[0]).proxmox.fallbackUrls == ["https://pve2.example.org:8006"]
+    error_message = "the chart must get the fallback addresses"
+  }
+}
+
+run "fallback_endpoints_change_capmoxs_config_hash" {
+  command = plan
+
+  variables {
+    proxmox_fallback_endpoints = ["https://pve2.example.org:8006"]
+  }
+
+  assert {
+    condition     = local.config_hash["capmox-variables"] != nonsensitive(sha256(jsonencode([{ PROXMOX_URL = "https://pve.example.org:8006", PROXMOX_TOKEN = proxmox_user_token.cluster_api.id, ClusterTopology = "true" }, local.cluster_api_token_secret, var.proxmox_ca_certificate, var.proxmox_insecure, []])))
+    error_message = "a fallback address must roll capmox"
+  }
+}
+
+run "rejects_a_fallback_endpoint_that_is_not_https" {
+  command = plan
+
+  variables {
+    proxmox_fallback_endpoints = ["http://x"]
+  }
+
+  expect_failures = [var.proxmox_fallback_endpoints]
+}
+
+run "rejects_a_fallback_endpoint_equal_to_the_endpoint" {
+  command = plan
+
+  variables {
+    proxmox_fallback_endpoints = ["https://pve.example.org:8006"]
+  }
+
+  expect_failures = [var.proxmox_fallback_endpoints]
+}
+
+run "apply_endpoint_is_the_providers_alone" {
+  command = plan
+
+  variables {
+    proxmox_apply_endpoint = "https://pve2.example.org:8006"
+  }
+
+  assert {
+    condition     = yamldecode(helm_release.kubehenge.values[0]).proxmox.url == "https://pve.example.org:8006"
+    error_message = "the apply endpoint must reach the provider only, not the components"
+  }
+}
+
+run "controller_and_csi_plugin_roll_on_a_changed_proxmox_trust" {
+  command = apply
+
+  assert {
+    condition = (
+      can(regex("^[0-9a-f]{64}$", yamldecode(helm_release.kubehenge.values[0]).proxmox.trustHash)) &&
+      yamldecode(helm_release.proxmox_csi.values[0]).controller.podAnnotations["kubehenge.dev/proxmox-trust"] == local.csi_trust_hash &&
+      local.csi_trust_hash != local.controller_trust_hash
+    )
+    error_message = "the controller and the management CSI plugin must carry a hash of the CA and token they read once, and never the values"
+  }
+}
+
+run "a_changed_proxmox_ca_changes_the_trust_hashes" {
+  command = apply
+
+  variables {
+    proxmox_ca_certificate = "-----BEGIN CERTIFICATE-----\nMIIC\n-----END CERTIFICATE-----\n"
+  }
+
+  assert {
+    condition = (
+      local.controller_trust_hash != sha256(jsonencode(["-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n", proxmox_user_token.provisioner.value])) &&
+      local.csi_trust_hash != sha256(jsonencode(["-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n", proxmox_user_token.management_csi.value, var.proxmox_endpoint, var.proxmox_insecure]))
+    )
+    error_message = "a new CA must give both a new hash"
   }
 }

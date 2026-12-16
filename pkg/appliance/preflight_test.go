@@ -2,6 +2,7 @@ package appliance
 
 import (
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
@@ -47,6 +48,26 @@ func mentions(t *testing.T, messages []string, parts ...string) {
 		}
 	}
 	t.Errorf("no message holds all of %q in %q", parts, messages)
+}
+
+func TestPreflightRefusesAnOnlineNodeBelowTheSupportedVersion(t *testing.T) {
+	t.Parallel()
+	inv := healthy()
+	inv.NodeVersions = map[string]string{"pve1": "9.0.3", "pve2": "8.4.1"}
+	f := bucketed("pve1").Preflight(inv, false)
+	mentions(t, f.Errors, "Node pve2 runs Proxmox VE 8.4.1", "Upgrade it to Proxmox VE 9 first")
+	if len(f.Errors) != 1 {
+		t.Errorf("errors = %q, want only the version of pve2", f.Errors)
+	}
+}
+
+func TestPreflightSkipsAnOfflineNodeBelowTheSupportedVersion(t *testing.T) {
+	t.Parallel()
+	inv := healthy()
+	inv.NodeVersions, inv.Nodes[1].Online = map[string]string{"pve1": "9.0.3", "pve2": "8.4.1"}, false
+	if f := bucketed("pve1").Preflight(inv, false); len(f.Errors) != 0 {
+		t.Errorf("errors = %q, want none", f.Errors)
+	}
 }
 
 func TestPreflightPassesAHealthyCluster(t *testing.T) {
@@ -98,6 +119,34 @@ func TestPreflightNamesAStorageOnceThatTwoChoicesShare(t *testing.T) {
 	if n != 1 {
 		t.Errorf("the inactive storage is named %d times, want once", n)
 	}
+}
+
+func TestPreflightWorkloadStoragesMustExistAndTakeImages(t *testing.T) {
+	t.Parallel()
+	s := settings("pve1")
+	s.WorkloadDatastores = []string{"local-lvm", "gone", "local"}
+	f := s.Preflight(healthy(), false)
+	mentions(t, f.Errors, "Workload storage gone does not exist")
+	mentions(t, f.Errors, "Workload storage local lacks the images content type")
+	if len(f.Errors) != 2 {
+		t.Errorf("only the two bad storages are findings: %+v", f.Errors)
+	}
+}
+
+func TestPreflightSavedWorkloadStorageTheUserCannotSeeIsAWarning(t *testing.T) {
+	t.Parallel()
+	s := settings("pve1")
+	s.WorkloadDatastores = []string{"local-lvm", "gone", "local"}
+	inv := healthy()
+	inv.SavedWorkload = []string{"gone", "local"}
+	f := s.Preflight(inv, false)
+	mentions(t, f.Warnings, "Workload storage gone does not exist")
+	mentions(t, f.Warnings, "Workload storage local lacks the images")
+	if len(f.Errors) != 0 {
+		t.Errorf("a saved storage is no error: %+v", f.Errors)
+	}
+	inv.SavedWorkload = []string{"gone"}
+	mentions(t, s.Preflight(inv, false).Errors, "Workload storage local lacks the images")
 }
 
 func TestPreflightSharedStorageHoldsEveryNodesDisks(t *testing.T) {
@@ -185,6 +234,35 @@ func TestPreflightBridgeMustExistOnEveryNode(t *testing.T) {
 	delete(inv.Bridges, "pve1")
 	if f := settings("pve1").Preflight(inv, false); len(f.Errors) != 0 {
 		t.Errorf("bridges that could not be read must not fail the run: %+v", f)
+	}
+}
+
+func TestPreflightRefusesASimpleVNetOnSeveralNodes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		zoneType string
+		nodes    []string
+		refused  bool
+	}{
+		{"simple", []string{"pve1", "pve2"}, true},
+		{"simple", []string{"pve1"}, false},
+		{"vxlan", []string{"pve1", "pve2"}, false},
+	} {
+		s := settings(tc.nodes[0])
+		s.Nodes = tc.nodes
+		s.Bridge = "z/tenants"
+		inv := healthy()
+		inv.Networks = map[string]pve.Network{"tenants": {Zone: "z", ZoneType: tc.zoneType}}
+		inv.Bridges = map[string][]pve.Bridge{}
+		for _, n := range tc.nodes {
+			inv.Bridges[n] = []pve.Bridge{{Bridge: "tenants", Node: n, Zone: "z"}}
+		}
+		f := s.Preflight(inv, false)
+		if tc.refused {
+			mentions(t, f.Errors, "VNet tenants is in a simple zone, which does not connect nodes")
+		} else if slices.ContainsFunc(f.Errors, func(e string) bool { return strings.Contains(e, "simple zone") }) {
+			t.Errorf("%s on %v: %+v", tc.zoneType, tc.nodes, f.Errors)
+		}
 	}
 }
 
@@ -282,11 +360,13 @@ func TestPreflightTemplateBuildDefaultsAndOff(t *testing.T) {
 	s := settings("pve1")
 	s.WorkloadDatastores, s.WorkloadBridges = []string{"fast", "local-lvm"}, []string{"vmbr7", "vmbr0"}
 	s.TemplateRefresh = &TemplateRefresh{Enabled: true}
-	f := s.Preflight(healthy(), false)
+	withFast := healthy()
+	withFast.Storages = append(withFast.Storages, pve.Storage{Storage: "fast", Node: "pve2", Content: []string{"images"}, Active: true, Avail: 200 * gib})
+	f := s.Preflight(withFast, false)
 	mentions(t, f.Errors, "Storage fast is not enabled on node pve1")
 
 	s.TemplateRefresh = &TemplateRefresh{Enabled: false}
-	if f = s.Preflight(healthy(), false); len(f.Errors) != 0 {
+	if f = s.Preflight(withFast, false); len(f.Errors) != 0 {
 		t.Errorf("refresh off must not check the build place: %v", f.Errors)
 	}
 
@@ -463,4 +543,32 @@ func TestPreflightWarnsOfRangesOverlappingTheNetworks(t *testing.T) {
 	}
 	s.ServiceSubnets = []string{"172.20.0.0/16"}
 	mentions(t, s.Preflight(inv, false).Warnings, "service range 172.20.0.0/16 overlaps the address 172.20.3.4 of node pve2")
+}
+
+func TestPreflightWarnsOfHardDisksUnderTheVMDatastore(t *testing.T) {
+	t.Parallel()
+	two := bucketed("pve1")
+	two.Nodes, two.NodeAddresses = []string{"pve1", "pve2"}, []string{"10.0.0.11/24", "10.0.0.12/24"}
+	for name, c := range map[string]struct {
+		hdd  map[string]map[string]bool
+		want []string
+	}{
+		"lvmthin on hdd":                           {map[string]map[string]bool{"pve1": {"local-lvm": true}}, []string{"Datastore local-lvm sits on hard disks on pve1.", "SSD or NVMe", "time out", "SSD-backed"}},
+		"two nodes on hdd":                         {map[string]map[string]bool{"pve1": {"local-lvm": true}, "pve2": {"local-lvm": true}}, []string{"on pve1, pve2."}},
+		"zfs mirror of ssd, mixed, nfs or refused": {nil, nil},
+		"another storage on hdd":                   {map[string]map[string]bool{"pve1": {"local": true}}, nil},
+	} {
+		inv := healthy()
+		inv.HDDOnly = c.hdd
+		warnings := two.Preflight(inv, false).Warnings
+		if c.want == nil {
+			for _, w := range warnings {
+				if strings.Contains(w, "hard disks") {
+					t.Errorf("%s: warned %q", name, w)
+				}
+			}
+			continue
+		}
+		mentions(t, warnings, c.want...)
+	}
 }

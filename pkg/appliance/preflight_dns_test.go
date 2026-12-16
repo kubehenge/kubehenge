@@ -229,7 +229,50 @@ func TestPreflightDNSOneOfTwoServersIsEnough(t *testing.T) {
 func TestPreflightDNSASilentServerIsUnreachableNotUnknown(t *testing.T) {
 	t.Parallel()
 	f := dnsCase(t, nameURL, fakeDNS{silent: true}, fakeDNS{})
-	mentions(t, f.Errors, "127.0.0.1 did not answer", "127.0.0.2 does not know it")
+	if len(f.Errors) != 0 {
+		t.Errorf("errors = %v", f.Errors)
+	}
+	mentions(t, f.Warnings, "Could not check from the appliance", "(127.0.0.1)", "127.0.0.2 does not know it")
+}
+
+func TestPreflightDNSAServerThatDeniesTheNameBeforeOneThatKnowsIt(t *testing.T) {
+	t.Parallel()
+	f := dnsCase(t, nameURL, fakeDNS{}, knows("10.0.0.5"))
+	if len(f.Errors) != 0 {
+		t.Errorf("errors = %v", f.Errors)
+	}
+	mentions(t, f.Warnings, "127.0.0.1 does not know it", "must come after")
+}
+
+func TestPreflightDNSAServerThatDeniesTheNameAfterOneThatKnowsItIsFine(t *testing.T) {
+	t.Parallel()
+	f := dnsCase(t, nameURL, knows("10.0.0.5"), fakeDNS{})
+	if len(f.Errors) != 0 || len(f.Warnings) != 0 {
+		t.Errorf("findings = %+v", f)
+	}
+}
+
+// proxyCase checks a proxy host name, with the Proxmox VE URL an IP address.
+func proxyCase(t *testing.T, proxyURL string, fakes ...fakeDNS) Findings {
+	t.Helper()
+	port, servers := serveDNS(t, fakes...)
+	s := bucketed("pve1")
+	s.DNSServers, s.Proxy = servers, &Proxy{URL: proxyURL}
+	inv := healthy()
+	inv.ProxmoxURL, inv.DNSPort, inv.DNSTimeout = "https://10.0.0.5:8006", port, 500*time.Millisecond
+	return s.Preflight(inv, false)
+}
+
+func TestPreflightDNSTheProxyHostMustResolve(t *testing.T) {
+	t.Parallel()
+	f := proxyCase(t, "http://proxy.example.org:3128", fakeDNS{}, fakeDNS{})
+	mentions(t, f.Errors, "proxy host proxy.example.org", "127.0.0.1 does not know it", "IP address in the proxy address")
+	f = proxyCase(t, "http://proxy.example.org:3128", fakeDNS{silent: true}, fakeDNS{})
+	mentions(t, f.Warnings, "proxy host proxy.example.org", "(127.0.0.1)", "127.0.0.2 does not know it")
+	f = proxyCase(t, "http://10.0.0.9:3128", fakeDNS{})
+	if len(f.Errors) != 0 || strings.Contains(strings.Join(f.Warnings, " "), "proxy host") {
+		t.Errorf("an IP needs no lookup: %+v", f)
+	}
 }
 
 func TestPreflightDNSEverySilentServerWarnsInsteadOfRefusing(t *testing.T) {

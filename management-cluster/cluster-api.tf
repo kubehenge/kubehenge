@@ -39,7 +39,7 @@ locals {
     name      = "capmox-variables"
     namespace = local.capmox_namespace
     data = {
-      PROXMOX_URL     = var.proxmox_endpoint
+      PROXMOX_URL     = local.pve_relay ? "http://127.0.0.1:8006" : var.proxmox_endpoint
       PROXMOX_TOKEN   = proxmox_user_token.cluster_api.id
       ClusterTopology = "true"
     }
@@ -51,23 +51,50 @@ locals {
   # A hash of the token secret reveals nothing about it.
   config_hash = {
     (local.cluster_api_variables.name) = sha256(jsonencode(local.cluster_api_variables.data))
-    (local.capmox_variables.name)      = nonsensitive(sha256(jsonencode([local.capmox_variables.data, local.cluster_api_token_secret, var.proxmox_ca_certificate, var.proxmox_insecure])))
+    (local.capmox_variables.name)      = nonsensitive(sha256(jsonencode([local.capmox_variables.data, local.cluster_api_token_secret, var.proxmox_ca_certificate, var.proxmox_insecure, var.proxmox_fallback_endpoints])))
   }
   config_hash_patch = { for name, hash in local.config_hash : name => {
     target = { kind = "Deployment" }
     patch  = yamlencode({ spec = { template = { metadata = { annotations = { "kubehenge.dev/config-hash" = hash } } } } })
   } }
-  cluster_api_config = { name = local.cluster_api_variables.name, namespace = local.cluster_api_variables.namespace }
-  capmox_config      = { name = local.capmox_variables.name, namespace = local.capmox_variables.namespace }
+  # The controller reads the CA and its token once, so a change in either rolls it.
+  controller_trust_hash = nonsensitive(sha256(jsonencode([var.proxmox_ca_certificate, proxmox_user_token.provisioner.value])))
+  cluster_api_config    = { name = local.cluster_api_variables.name, namespace = local.cluster_api_variables.namespace }
+  capmox_config         = { name = local.capmox_variables.name, namespace = local.capmox_variables.namespace }
 
   # Upstream defaults to skipping certificate verification; this turns it on against the given CA,
   # unless proxmox_insecure says otherwise.
-  capmox_verify_tls = [
+  #
+  # With fallback addresses, Kubehenge's relay runs beside capmox and passes its calls on, moving to
+  # another node's address when one is down. capmox takes only one address, and it names the relay.
+  capmox_verify_tls = concat([
     { op = "add", path = "/spec/template/spec/containers/0/args/-", value = "--proxmox-insecure=${var.proxmox_insecure}" },
     { op = "add", path = "/spec/template/spec/containers/0/args/-", value = "--proxmox-root-cert-file=/etc/proxmox-ca/ca.crt" },
     { op = "add", path = "/spec/template/spec/containers/0/volumeMounts/-", value = { name = "proxmox-ca", mountPath = "/etc/proxmox-ca", readOnly = true } },
     { op = "add", path = "/spec/template/spec/volumes/-", value = { name = "proxmox-ca", secret = { secretName = "proxmox-ca" } } },
-  ]
+    ], local.pve_relay ? [
+    { op = "add", path = "/spec/template/spec/initContainers", value = [local.pve_relay_container] },
+  ] : [])
+
+  # The relay is a native sidecar, which starts before the pod's own containers and runs as long as
+  # they do. It reads the Proxmox VE CA from the volume the pod mounts it from, and holds no token.
+  pve_relay = length(var.proxmox_fallback_endpoints) > 0
+  pve_relay_container = {
+    name          = "kubehenge-pve-relay"
+    image         = local.controller_image
+    restartPolicy = "Always"
+    args = [
+      "pve-proxy",
+      "--listen=127.0.0.1:8006",
+      "--proxmox-url=${var.proxmox_endpoint}",
+      "--proxmox-ca=/etc/proxmox-ca/ca.crt",
+      "--proxmox-insecure=${var.proxmox_insecure}",
+      "--proxmox-fallback-urls=${join(",", var.proxmox_fallback_endpoints)}",
+    ]
+    resources       = { requests = { cpu = "10m", memory = "32Mi" } }
+    securityContext = { allowPrivilegeEscalation = false, readOnlyRootFilesystem = true, capabilities = { drop = ["ALL"] } }
+    volumeMounts    = [{ name = "proxmox-ca", mountPath = "/etc/proxmox-ca", readOnly = true }]
+  }
 
   # A distribution's providers run only while a cluster uses it: Kubehenge's controller scales their
   # Deployments between none and one. The operator applies the manifests again whenever it looks at
@@ -163,7 +190,7 @@ locals {
     { kind = "IPAMProvider", name = "in-cluster", namespace = "in-cluster-ipam-system", spec = { version = local.versions.ipam_in_cluster, patches = [local.patient_probes] } },
     { kind = "AddonProvider", name = "helm", namespace = "helm-addon-system", spec = {
       version = local.versions.helm_addon
-      patches = concat([local.patient_probes], local.addon_has_ca ? local.proxy_addon_ca_patches : [])
+      patches = concat([local.patient_probes], local.addon_secret_on ? [local.proxy_addon_annotation_patch] : [], local.addon_has_ca ? local.proxy_addon_ca_patches : [])
       manager = local.patient_leases
     } },
   ]
@@ -241,10 +268,11 @@ locals {
   # webhook's certificate, and the API server refuses the Deployment. So the annotation goes in a map
   # patch and the volume and its mount in an operation list.
   proxy_addon_ca_dir = "/etc/kubehenge/proxy"
+  proxy_addon_annotation_patch = { target = { kind = "Deployment" }, patch = yamlencode({ spec = { template = { metadata = { annotations = merge(
+    local.addon_has_ca ? { (local.trusted_ca_annotation) = sha256(local.addon_ca) } : {},
+    local.proxy_enabled ? { (local.proxy_annotation) = local.proxy_hash } : {},
+  ) } } } }) }
   proxy_addon_ca_patches = [
-    { target = { kind = "Deployment" }, patch = yamlencode({ spec = { template = { metadata = { annotations = {
-      (local.trusted_ca_annotation) = sha256(local.addon_ca)
-    } } } } }) },
     { target = { kind = "Deployment" }, patch = yamlencode([
       { op = "add", path = "/spec/template/spec/volumes/-", value = { name = "proxy-ca", secret = { secretName = local.proxy_addon_secret_name, items = [{ key = "ca.crt", path = "ca.crt" }] } } },
       { op = "add", path = "/spec/template/spec/containers/0/volumeMounts/-", value = { name = "proxy-ca", mountPath = local.proxy_addon_ca_dir, readOnly = true } },
@@ -514,9 +542,11 @@ resource "helm_release" "kubehenge" {
       }
       proxmox = {
         url          = var.proxmox_endpoint
+        fallbackUrls = var.proxmox_fallback_endpoints
         insecure     = var.proxmox_insecure
         secret       = local.controller_secret.name
         capmoxSecret = "${local.capmox_variables.namespace}/${local.capmox_variables.name}"
+        trustHash    = local.controller_trust_hash
         clusterGroup = proxmox_virtual_environment_group.clusters.group_id
         clusterRole  = proxmox_virtual_environment_role.cluster_vms.role_id
         ha           = var.proxmox_ha
@@ -567,7 +597,7 @@ resource "helm_release" "kubehenge" {
     var.time_zone != "" ? { timeZone = var.time_zone } : {},
     var.workload_vm_id_range == null ? {} : { vmIDRange = var.workload_vm_id_range },
     var.site_ca != "" ? { siteCA = var.site_ca } : {},
-    local.outbound_secret_on ? { proxy = merge(local.proxy_chart, local.proxy_cluster_default) } : {},
+    local.outbound_secret_on ? { proxy = merge(local.proxy_chart, local.proxy_cluster_default, local.proxy_enabled ? { hash = local.proxy_hash } : {}) } : {},
     length(var.chart_repositories.mirrors) > 0 ? { chartMirrors = var.chart_repositories.mirrors } : {},
     var.release_mirror.url != "" ? { releaseMirror = { url = var.release_mirror.url, caBundle = var.release_mirror.ca_bundle } } : {},
   ))]

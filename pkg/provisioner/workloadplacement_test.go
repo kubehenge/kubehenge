@@ -261,8 +261,12 @@ func TestHooksRefuseABridgeNoAllowedNodeHas(t *testing.T) {
 	}{
 		{"a bridge on another node", &Sites{Bridges: bridges}, "vmbr1", `["pve1","pve2"]`, "bridge vmbr1 is on pve3, not on the nodes this cluster may use (pve1, pve2)"},
 		{"a VNet applied on another node", &Sites{Bridges: bridges, VNets: map[string]string{"v1": "z1"}, ZoneNodes: map[string][]string{"z1": {"pve3"}}}, "v1", `["pve1","pve2"]`, "VNet v1 is on pve3, not on the nodes this cluster may use (pve1, pve2)"},
+		{"a VNet saved but not applied", &Sites{VNets: map[string]string{"v1": "z1"}, ZoneNodes: map[string][]string{"z1": {"pve1"}}, UnappliedVNets: map[string]bool{"v1": true}}, "v1", `["pve1"]`, "VNet v1 is saved but not applied. Apply the SDN configuration in Proxmox VE first"},
 		{"a VNet applied nowhere", &Sites{VNets: map[string]string{"v1": "z1"}, ZoneNodes: map[string][]string{"z1": nil}}, "v1", `["pve1"]`, "VNet v1 is on no node"},
 		{"a bridge on one allowed node", &Sites{Bridges: bridges}, "vmbr1", `["pve1","pve3"]`, ""},
+		{"a simple VNet on two allowed nodes", &Sites{VNets: map[string]string{"v1": "z1"}, SimpleVNets: map[string]bool{"v1": true}, ZoneNodes: map[string][]string{"z1": {"pve1", "pve2", "pve3"}}}, "v1", `["pve1","pve2"]`, "VNet v1 is in a simple zone, which does not connect nodes"},
+		{"a simple VNet on one allowed node", &Sites{VNets: map[string]string{"v1": "z1"}, SimpleVNets: map[string]bool{"v1": true}, ZoneNodes: map[string][]string{"z1": {"pve1", "pve2", "pve3"}}}, "v1", `["pve2"]`, ""},
+		{"a VXLAN VNet on two allowed nodes", &Sites{VNets: map[string]string{"v1": "z1"}, ZoneNodes: map[string][]string{"z1": {"pve1", "pve2", "pve3"}}}, "v1", `["pve1","pve2"]`, ""},
 		{"a bridge on every node", &Sites{Bridges: bridges}, "vmbr0", `["pve1","pve2"]`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -325,7 +329,9 @@ func TestOnlineNodesReportTheMemoryProxmoxVEHasFree(t *testing.T) {
 		case "/api2/json/nodes/pve1/status", "/api2/json/nodes/pve2/status":
 			data = map[string]any{"cpuinfo": map[string]any{"flags": zen3Flags}}
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	online, err := (&Proxmox{Client: proxmox.NewClient(srv.URL + "/api2/json")}).OnlineNodes(t.Context())
@@ -367,7 +373,9 @@ func (f *returningPVE) serve(t *testing.T) *Proxmox {
 		case "/api2/json/nodes/pve2/status":
 			data = map[string]any{"cpuinfo": map[string]any{"flags": zen3Flags}, "memory": map[string]any{"total": total * mib, "used": (total - f.own) * mib}}
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	return &Proxmox{Client: proxmox.NewClient(srv.URL + "/api2/json")}
@@ -451,7 +459,9 @@ func TestSitesReadTheBridgesAndTheZonesTheTokenSees(t *testing.T) {
 				{"type": "sdn", "sdn": "z1", "node": "pve2", "status": "error"},
 			}
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	p := &Proxmox{Client: proxmox.NewClient(srv.URL + "/api2/json")}
@@ -465,6 +475,9 @@ func TestSitesReadTheBridgesAndTheZonesTheTokenSees(t *testing.T) {
 	}
 	if !maps.Equal(s.TaggingVNets, map[string]bool{"v1": true}) {
 		t.Errorf("tagging VNets = %v, want v1 alone: aware is VLAN-aware and flat is in a simple zone", s.TaggingVNets)
+	}
+	if !maps.Equal(s.SimpleVNets, map[string]bool{"flat": true}) {
+		t.Errorf("simple VNets = %v, want flat alone", s.SimpleVNets)
 	}
 	if !slices.Equal(s.Nodes, []string{"pve1", "pve2", "pve3"}) {
 		t.Errorf("nodes = %v, want every node Proxmox VE lists, the offline one too", s.Nodes)

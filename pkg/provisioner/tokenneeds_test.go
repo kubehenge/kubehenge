@@ -89,7 +89,7 @@ func TestTheTestedPrivilegesAreTheModulesRoles(t *testing.T) {
 		}},
 		"HA":      {HANeeds(), map[string][]string{pathRoot: {"ha"}}},
 		"restore": {RestoreNeeds(&places), map[string][]string{pool: {"etcd_restore"}}},
-		"cluster": {ClusterNeeds(places.WorkloadPool+"/team-a.web", &places), map[string][]string{
+		"cluster": {ClusterNeeds(places.WorkloadPool+"/team-a.web", &places, nil), map[string][]string{
 			pathNodes: {"audit"}, pool + "/team-a.web": {"cluster_vms"}, pathStorage + "local-lvm": {"cluster_storage"},
 		}},
 	} {

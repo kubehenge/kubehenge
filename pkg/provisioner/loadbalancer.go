@@ -651,7 +651,7 @@ func (a *clusterAddresses) problems() []string {
 	var problems []string
 	for _, m := range a.machines {
 		if n, ok := subnetOf(a.subnets, m.first); ok && (!n.prefix.Contains(m.first) || !n.prefix.Contains(m.last)) {
-			problems = append(problems, fmt.Sprintf("node addresses %s are outside the network %s", m, n.prefix))
+			problems = append(problems, fmt.Sprintf("node addresses %s are outside the network %s of the gateway %s. Check the gateway and the prefix", m, n.prefix, n.gateway))
 		}
 		if m.overlaps(a.endpoint) {
 			problems = append(problems, fmt.Sprintf("control-plane endpoint %s is inside node addresses %s", a.endpoint, m))
@@ -855,6 +855,12 @@ func checkBGP(c *clusterv1.Cluster) error {
 	return nil
 }
 
+// sameAddress reports whether text is an address equal to a, however either is written.
+func sameAddress(text string, a netip.Addr) bool {
+	e, err := netip.ParseAddr(strings.TrimSpace(text))
+	return err == nil && e.Unmap() == a.Unmap()
+}
+
 // bgpSettingProblems are where the autonomous systems and routers a cluster's BGP names are no use.
 func bgpSettingProblems(c *clusterv1.Cluster, lb *LoadBalancer) []string {
 	if lb.BGP == nil {
@@ -887,7 +893,7 @@ func bgpSettingProblems(c *clusterv1.Cluster, lb *LoadBalancer) []string {
 		if !slices.Contains(families, familyOf(a)) {
 			problems = append(problems, fmt.Sprintf("router %s is %s, which the cluster's nodes do not have", a, familyOf(a)))
 		}
-		announced := func(a netip.Addr) bool { return endpoint == a.String() || (lb.Enabled && inSpans(pool, a.String())) }
+		announced := func(a netip.Addr) bool { return sameAddress(endpoint, a) || (lb.Enabled && inSpans(pool, a.String())) }
 		problems = append(problems, peerProblems(a, p.ASN, seen, announced)...)
 		seen[a] = true
 	}

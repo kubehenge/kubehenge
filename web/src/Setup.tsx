@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { api, bridgesOf, dnsOf, timeZoneOf } from "./api";
+import { ApiError, api, bridgesOf, dnsOf, timeZoneOf } from "./api";
 import { BackupTargets, cleanTargets, targetProblems, targetSummary } from "./BackupTargets";
 import { Reason, blockOf, GateButton, Submit } from "./blocked";
 import { useFreeAddresses } from "./CreateSteps";
@@ -1106,9 +1106,10 @@ export function useTimeZoneProblem(timeZone: string): string | undefined {
           setVerdict({ zone, problem: undefined });
         }
       } catch (err) {
-        if (current) {
+        // Only a refusal is a verdict. A failure to answer leaves the zone unjudged, as saving judges it.
+        if (current && err instanceof ApiError && err.status === httpUnprocessable) {
           // A field error carries no request id, which only ErrorBox shows.
-          setVerdict({ zone, problem: err instanceof Error ? err.message : String(err) });
+          setVerdict({ zone, problem: err.message });
         }
       }
     }
@@ -1124,6 +1125,7 @@ export function useTimeZoneProblem(timeZone: string): string | undefined {
 }
 
 const timeZoneAskDelayMs = 400;
+const httpUnprocessable = 422;
 
 /** siteCARollText says what saving a site CA does to the clusters, empty where nothing changes. */
 export function siteCARollText(roll: SiteCARoll): string {
@@ -2035,6 +2037,10 @@ function Progress({ job }: { job: Job }): JSX.Element {
         <pre
           ref={box}
           className="confirm log"
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a log that scrolls takes the focus so the keyboard can read it in every browser
+          role="region"
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- same
+          tabIndex={0}
           aria-label="Log"
           onScroll={(e) => {
             const b = e.currentTarget;
@@ -2967,6 +2973,7 @@ function SetupWizard({
     dnsByNode,
     zoneByNode,
     timeServers: status.timeServers ?? [],
+    hostProxy: status.hostProxy,
     fixed,
     unreachable: nodes.filter((n) => !n.online).map((n) => n.node),
   };
@@ -3183,9 +3190,9 @@ function SetupWizard({
         <FindingsAt review={review} inline={false} />
         <ErrorBox message={error} focus />
         <div className={stepped ? "actions" : "actions actions-sticky"}>
-          {blocked && (
+          {blocked && !manage && (
             <p id={blockedId} className="hint">
-              Fix the errors above to {manage ? "apply" : "create"}.
+              Fix the errors above to create.
             </p>
           )}
           {onCancel && (
@@ -3456,6 +3463,8 @@ interface Found {
   zoneByNode: Record<string, string>;
   // The Proxmox VE host's own time servers, none where it uses only the public pools.
   timeServers: string[];
+  // The Proxmox VE host's proxy address, empty where it has none.
+  hostProxy: string | undefined;
   fixed: ManagementSettings | undefined;
   // The chosen nodes that do not answer. What they have cannot be read, so it cannot narrow the choices.
   unreachable: string[];
@@ -3510,11 +3519,23 @@ function withDefaults(
     }
     return choices.length === 1 ? (choices[0] ?? "") : "";
   };
-  // The preset, Proxmox VE's local storage, gives way to a storage of ISO images alone until chosen.
-  const startIso = (value: string): string =>
-    fixed === undefined && !touched.has("bootstrapDatastore") && value === "local"
-      ? (isoOnly(all, onEveryNode("iso")) ?? value)
-      : value;
+  // The preset, Proxmox VE's local storage, gives way to the one shared storage of ISO images, else
+  // to a storage of ISO images alone, until chosen. Several shared ones are left to the user. A VM
+  // that moves nodes needs its ISO on both.
+  const startIso = (value: string): string => {
+    if (fixed !== undefined || touched.has("bootstrapDatastore") || value !== "local") {
+      return value;
+    }
+    const shared = onEveryNode("iso").filter(
+      (name) =>
+        reached.length > 0 &&
+        reached.every((n) => all.some((s) => s.node === n && s.storage === name && s.shared && s.active)),
+    );
+    if (shared.length > 1) {
+      return "";
+    }
+    return shared[0] ?? isoOnly(all, onEveryNode("iso")) ?? value;
+  };
   const offers = {
     vmDisks: onEveryNode("images"),
     images: onEveryNode("import"),
@@ -3530,8 +3551,10 @@ function withDefaults(
   const uplinkBridge = uplink(home);
   const bridge = chosenBridge(form.bridge, uplinkBridge, { bridges, known: bridgesKnown, kept: fixed !== undefined });
   const onBridge = home.find((b) => bridgeRef(b) === bridge);
-  const detect = (k: "gateway" | "gateway6" | "dnsServers" | "searchDomains" | "timeServers", value: string): string =>
-    form[k] === "" && !touched.has(k) && fixed === undefined ? value : form[k];
+  const detect = (
+    k: "gateway" | "gateway6" | "dnsServers" | "searchDomains" | "timeServers" | "proxyURL",
+    value: string,
+  ): string => (form[k] === "" && !touched.has(k) && fixed === undefined ? value : form[k]);
   const untouchedNone = (k: "workloadDatastores" | "workloadBridges", value: string): string[] =>
     form[k].length === 0 && !touched.has(k) && value !== "" ? [value] : form[k];
   const gateway = detect("gateway", onBridge?.gateway ?? "");
@@ -3552,6 +3575,7 @@ function withDefaults(
       dnsServers,
       searchDomains: detect("searchDomains", found.dnsByNode[first]?.search ?? ""),
       timeServers: detect("timeServers", found.timeServers.join(", ")),
+      proxyURL: detect("proxyURL", found.hostProxy ?? ""),
       workloadDatastores: untouchedNone("workloadDatastores", vmDatastore),
       workloadBridges: untouchedNone("workloadBridges", bridge),
       refreshStorage: offeredRefreshStorage(form),
@@ -3865,7 +3889,7 @@ function setupFields({
 }): Record<SetupStep, ReactNode> {
   const { nodes, toggle, fixed } = more;
   const advancedProblem = (step: SetupStep): boolean => advancedFields[step].some((k) => shown(k) !== undefined);
-  const companyUsed = companyInUse(form, shown, more.siteRoots);
+  const companyUsed = companyInUse(effective, shown, more.siteRoots);
   return {
     Placement: (
       <>
@@ -4070,7 +4094,7 @@ function setupFields({
         </SetupAdvanced>
         <SetupAdvanced title="Company network" open={companyUsed} note="Proxy, CA, mirrors">
           <SiteFields
-            form={form}
+            form={effective}
             set={set}
             shown={shown}
             siteRoots={more.siteRoots}

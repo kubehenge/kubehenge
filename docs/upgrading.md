@@ -32,7 +32,7 @@ Before 1.0.0, any release may change behaviour, a patch release included. Read i
 
 **Hour** picks the hour of the day (03:00 by default), in the **Time zone** below it. The zone starts out as the browser's when automatic upgrades are switched on. The interface checks once a day in that hour, never during a run of the management cluster or a template build.
 
-Only Kubehenge's own software is upgraded, never the workload clusters. The management cluster follows only where its own automatic upgrades are on ([below](#automatically-after-kubehenge)).
+Only Kubehenge's own software is upgraded, never the workload clusters. The management cluster follows an appliance upgrade at once, with the automatic upgrader or the next session of a user who may set it up ([below](#automatically-after-kubehenge)).
 
 ### The release index
 
@@ -133,7 +133,7 @@ The [changelog](changelog.md) says which classes a release changes. Apply such a
 
 **Management cluster**, under the automatic upgrades in the Kubehenge box, is **Upgrade automatically** from the first successful apply of the interface. The appliance then applies the management cluster again once it runs a newer Kubehenge release than the one that last applied it. The run happens:
 
-- in the hour Kubehenge's own upgrades use (**Hour**, **Time zone**), whether or not those are on
+- at once for the first run after an appliance upgrade, and in the hour Kubehenge's own upgrades use (**Hour**, **Time zone**), whether or not those are on, for any later one
 - at most once a day, never during another run or a template build
 - only after any Kubehenge upgrade asked for in the same hour has begun, so the run applies the newer release
 - as an ordinary run, marked on the page as started automatically
@@ -142,7 +142,7 @@ The run waits while a management node does not answer, because its upgrade reboo
 
 A run that fails stays on the page with its error and log. It is tried again in the next day's hour, not before. **Upgrade…** runs it at once.
 
-Set to **Upgrade by hand**, it stays off through later applies. `kubehenge appliance management-upgrades --on` or `--off` does the same.
+Set to **Upgrade by hand**, it stays off through later applies. After an appliance upgrade the next signed-in user with the [setup privileges](install.md#who-may-set-it-up) starts the run with their own session instead, unless the state's passphrase is required. **Upgrade…** then runs it. `kubehenge appliance management-upgrades --on` or `--off` does the same.
 
 #### What the appliance keeps
 
@@ -163,6 +163,8 @@ The user holds four roles of its own, never Administrator:
 | `KubehengeUpgraderTokens` | the group `kubehenge-tokens` | reading the module's own API tokens |
 
 It cannot change users, roles or ACLs. A release that does stops before applying and says so. **Upgrade…** runs it with your session.
+
+**New token** on the page, or `kubehenge appliance management-upgrades --new-token`, replaces the token while automatic upgrades stay on. It makes a new token, checks that it signs in, keeps it, and only then deletes the old one. A new token that fails leaves the old one in use. Needs the same setup privileges.
 
 #### Where they are kept
 
@@ -259,7 +261,7 @@ Cluster API then rolls the nodes as for any upgrade. A rollout that has started 
 
 #### Releases Kubehenge does not pin
 
-RKE2 and k3s nodes install only releases whose checksum file and install script Kubehenge pins, and the API server refuses any other. The newest releases are in the build. For a release that is not, an administrator adds a pin from **Administration**, **Templates**, **Release pins**, or with `kubehenge release pin <version>`.
+RKE2 and k3s nodes install only releases whose checksum file and install script Kubehenge pins, and the API server refuses any other. The newest releases are in the build. For a release that is not, an administrator adds a pin from **Administration**, **Templates**, **Release pins**, or with `kubehenge release pin <version>`. Without `--yes` the command prints the digests, saves nothing and exits with an error.
 
 Signed in with `kubehenge login`, both commands go through the interface with the login's rights, and need no `KUBECONFIG`. Without a login they use the management cluster's `KUBECONFIG`, as on the appliance and in automation.
 
@@ -369,12 +371,16 @@ Set them per cluster and per pool with **Timeouts…** under **Machines**, with 
 
 A Proxmox VE cluster that runs two major versions at once is only a stopover.
 
-- **Finish the upgrade before installing.** The installer checks the node it runs on, and nothing checks the others.
+- **Finish the upgrade before installing.** The installer and the management cluster's setup read every online node's version and refuse while one is older than 9, naming it.
 - **Upgrade the nodes one at a time.**
   - While the major versions differ, new VMs go to the oldest version's nodes that have room. Newer nodes get them only when none has.
   - The Health page lists the nodes of each version. An event warns when a cluster has to use a newer node.
 - **Move VMs from old to new only.** A VM started on a newer node gets a machine version an older node cannot run.
 - **HA rules wait.** Proxmox VE refuses them until every node runs 9. Kubehenge writes none meanwhile and sets the condition `HARulesPending` on the cluster, which the interface and `kubectl describe cluster` show.
+
+### A node whose API is down
+
+With several nodes, Kubehenge's calls, the Cluster API provider's included, move to another node's address while one node's API gives no connection, so an upgrade or a scale-up goes on. A node that stays down is left out of the placement as before.
 
 ### Patching Proxmox VE nodes
 
@@ -494,6 +500,7 @@ pct exec <ctid> -- kubehenge appliance certificate acme providers
 - `dns-01` calls the DNS provider's API directly, not through the Setup proxy or the Site CA, so it needs direct access to that API.
 - `dns-01` takes any DNS provider in `providers`. Its credentials file holds a `NAME=value` line per variable named in [lego's provider documentation](https://go-acme.github.io/lego/dns/).
 - The HMAC key and the DNS credentials come from files, never from arguments.
+- The account key is made once per ACME server. A new key ID or HMAC key for the same server is used only after ACME is switched off, with `reset`, and set up again.
 - The page shows which secrets are saved but never their values. A field left empty keeps the saved one.
 - Saving starts the first order. The page and `kubehenge appliance certificate` show its state.
 - `replace`, `self-sign`, `appliance-ca`, `reset` and `install.sh --certificate` remove the setting and its secrets.

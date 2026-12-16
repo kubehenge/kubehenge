@@ -40,14 +40,48 @@ Kubehenge is written with AI coding agents. Every change passes lint, unit tests
 
 ## What runs where
 
+Kubehenge puts three things on your Proxmox VE nodes: one small container and two kinds of VM.
+
 ```mermaid
-flowchart LR
-    you([You]) -->|browser, Proxmox VE sign-in| appliance[Appliance<br>LXC container]
-    appliance -->|creates and looks after| management[Management cluster<br>Talos, Cluster API]
-    management -->|creates, scales, upgrades| clusters[Your clusters<br>kubeadm, RKE2, k3s, Talos]
-    management -.-> pve[(Proxmox VE VMs)]
-    clusters -.-> pve
+flowchart TB
+    you(["You: browser, CLI or kubectl"])
+
+    subgraph pve["Your Proxmox VE nodes"]
+        direction TB
+        subgraph appliance["Appliance: one LXC container"]
+            ui["Web interface<br>sign-in with Proxmox VE users"]
+            headlamp["Headlamp<br>for every cluster"]
+            updater["Updater<br>signed Kubehenge releases"]
+        end
+        subgraph management["Management cluster: 1 or 3 Talos VMs"]
+            capi["Cluster API and its providers<br>build and replace the VMs"]
+            controller["Kubehenge controller<br>add-ons, upgrades, autoscalers"]
+        end
+        subgraph clusters["Your clusters: VMs cloned from templates"]
+            nodes["Control-plane and worker VMs<br>kubeadm, RKE2, k3s or Talos"]
+            builtin["Always in each cluster<br>CNI, Proxmox CSI, cloud controller, Traefik"]
+            addons["Add-ons you choose<br>monitoring, logs, backups, GitOps, Rancher, more"]
+        end
+        pveapi[("Proxmox VE API")]
+    end
+
+    you -->|HTTPS| ui
+    you -.->|kubeconfig| nodes
+    ui -->|sets up, upgrades, backs up| management
+    ui -->|cluster objects| capi
+    capi -->|clone, size, start, delete VMs| pveapi
+    controller -->|install and upgrade| addons
+    builtin -->|volumes, node addresses| pveapi
 ```
+
+| Part | Runs on | What it does | Size |
+| --- | --- | --- | --- |
+| Appliance | One LXC container | Serves the interface and the CLI's API, signs you in with Proxmox VE users, runs Headlamp, creates and upgrades the management cluster, updates itself. | 9 GiB of disk |
+| Management cluster | One or three Talos VMs | Runs Cluster API, its providers and the Kubehenge controller. It creates, scales, upgrades and repairs your clusters, and runs no workloads of yours. | 4 vCPUs, 4 GiB and 32 GB a node |
+| Your clusters | VMs cloned from node OS templates | Run your workloads, with the Proxmox VE volume and node integration built in and the add-ons you pick. Each has its own Proxmox VE pool, user and token. | Set per cluster |
+| Templates | VM templates on Proxmox VE | The node OS images clusters are cloned from, built by the appliance. | 12 GiB a build |
+
+Each layer only creates and looks after the one below it. When the appliance is down, your clusters keep running, and the management cluster keeps repairing them. When the management cluster is down, your clusters keep running too, but nothing scales, upgrades or replaces failed nodes until it is back. [docs/architecture.md](docs/architecture.md) covers every component.
 
 | Distribution | CNI | Node OS |
 | --- | --- | --- |
@@ -56,7 +90,7 @@ flowchart LR
 | k3s | flannel, Cilium, Calico | AlmaLinux 10, Rocky Linux 10 |
 | Talos | flannel, Cilium, Calico | Talos Linux |
 
-Kubehenge needs Proxmox VE 9. The end-to-end tests run each distribution with its own CNI and node OS. Every night they also run it with another pair from the table, in turn ([testing.md](docs/testing.md)). FIPS mode, IPv6 and dual-stack are unsupported until a test passes on them.
+Kubehenge needs Proxmox VE 9. The end-to-end tests run each distribution with its own CNI and node OS. Every night they also run it with another pair from the table, in turn ([testing.md](docs/testing.md)). IPv6 and dual-stack are unsupported until a test passes on them. FIPS mode is supported on RKE2 with canal only ([templates.md](docs/templates.md#fips-mode)).
 
 ## Add-ons and sign-in
 

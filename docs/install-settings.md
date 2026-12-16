@@ -37,6 +37,12 @@ The setting creates a role, `<name>-cluster-datastore`, holding `Datastore.Alloc
 
 Switching it off removes the role, and with it every cluster's grant. Those clusters go back to the earlier release.
 
+## Several Proxmox VE nodes
+
+On a Proxmox VE cluster of several nodes, the appliance saves each node's API address at every apply and gives them to the management cluster and to every cluster as fallbacks. The Proxmox VE API address you chose stays the first.
+
+A sidecar named `kubehenge-pve-relay` runs beside the Cluster API provider, the cloud controller manager and the CSI plugin. It listens on `127.0.0.1:8006` inside its pod. The cloud controller manager's pod shares its node's network, so its relay listens on `127.0.0.1:18006` instead. The relay holds no token, and passes each call on to the first address that answers. It trusts the same certificate authority as the rest. Setting `proxmox_fallback_endpoints` in the OpenTofu module does the same without the appliance. `proxmox_apply_endpoint` sets the address OpenTofu itself uses, where it cannot reach the first one.
+
 ## etcd restores
 
 Restoring a cluster's etcd from a snapshot ([clusters.md](clusters.md#restore-etcd)) stops the control plane on every control-plane VM and restores on one. That takes commands run as root on the VMs. With this setting the controller gets a user and API token of its own. The token holds `VM.Audit` and `VM.GuestAgent.Unrestricted` on the workload pool. The controller runs each step through the QEMU guest agent.
@@ -262,6 +268,18 @@ pct set <new ctid> --onboot 0 --net0 <that net0>,link_down=1
 
 `--unique 1` gives the copy a MAC address of its own, and `link_down=1` keeps it off the network. A `pct clone` keeps the original's address too, and copies the key of automatic upgrades.
 
+### Restore the appliance
+
+Use this when the appliance's container is lost or broken. The management cluster and the clusters' VMs keep running without it.
+
+1. Check that the management cluster's VMs run in Proxmox VE, and note the release the backup holds. A backup older than 30 days leaves the interface unable to read the management cluster until you apply it again ([Troubleshooting](troubleshooting.md#sign-in-and-permissions)).
+2. Where the container still exists, stop it and take its protection off with `pct set <ctid> --protection 0`, or restore to a new ID.
+3. Restore the backup with `pct restore <ctid> <backup> --storage <storage>`. On another node, give a storage and a bridge that exist there, since the installer's choice may have been on the lost node. Keep the old address, and keep the old container off.
+4. Start it, then switch automatic upgrades off and on again on the Administration page.
+5. Expect a refusal that the state is older than the management cluster, and take over ([below](#a-state-older-than-the-management-cluster)).
+
+Without a backup or an [export](#export-for-a-new-appliance) the appliance's state is lost for good.
+
 ### A state older than the management cluster
 
 Each apply counts a generation up, kept with the appliance's state and in the management cluster. An apply or removal whose state is behind the cluster's is refused before it changes anything. A snapshot rollback, an older backup, a storage replica that took over after a crash or a second appliance leaves the state behind.
@@ -317,11 +335,11 @@ The appliance's shell has the same commands, with the page's privileges and refu
 | Command | Does |
 | --- | --- |
 | `kubehenge appliance etcd-backups` | shows the target, the schedule, the last snapshot and the next |
-| `kubehenge appliance etcd-backups set-up --target … --access-key-id … --secret-access-key-file … --passphrase-file …` | sets the backups up or changes them. `--every-hours` and `--keep` set the schedule. `--spec-recipient age1...` (repeatable) adds an offline key for the specs' Secrets |
+| `kubehenge appliance etcd-backups set-up --target … --access-key-id … --secret-access-key-file … --passphrase-file …` | sets the backups up or changes them. `--every-hours` and `--keep` set the schedule. `--spec-recipient age1pq1...` (repeatable) adds an offline key for the specs' Secrets |
 | `kubehenge appliance etcd-backups off` | switches them off. The snapshots stay in the target |
 | `kubehenge appliance etcd-backups snapshots` | lists the snapshots in the target, newest first |
-| `kubehenge appliance etcd-backups take` | takes a snapshot and waits until it is stored |
-| `kubehenge appliance etcd-backups restore … --passphrase-file …` | restores a snapshot by name and prints the run's log until it ends |
+| `kubehenge appliance etcd-backups take` | takes a snapshot and waits until it is stored, for `--timeout` (15 minutes) at most |
+| `kubehenge appliance etcd-backups restore … --passphrase-file …` | restores a snapshot by name and prints the run's log to standard error until it ends, for `--timeout` (1 hour) at most. Polls that fail for up to 5 minutes are ridden out, and the run goes on in the appliance if the command stops |
 | `kubehenge appliance etcd-backups recreate … --passphrase-file …` | makes the management cluster's VMs again, then restores a snapshot into them |
 | `kubehenge appliance etcd-backups recover --passphrase-file …` | makes the management cluster again from the newest snapshot on the backup volume or the appliance's copy |
 | `kubehenge appliance etcd-backups dismiss-warning` | silences the warning that the backups are off for 30 days |
@@ -409,6 +427,8 @@ The management cluster's module, `management-cluster/`, takes these variables. T
 | `workload_bridges` | `["vmbr0"]` | Bridges clusters may attach to, with any VLAN on them. A node's bridge is its name. An SDN VNet is `zone/vnet`, such as `evpn1/web`. |
 | `bootstrap_datastore` | `local` | Storage for cloud-init ISOs. Cluster API gets full control of it. |
 | `proxy` | `{}` | The HTTP(S) proxy for downloads, the interface certificate's ACME requests and notifications: `url`, `no_proxy` (comma-separated, with the Proxmox VE host, the nodes' network and the pod and service ranges) and `ca_bundle` (PEM). Sensitive. Workload clusters without a proxy of their own take it for their nodes and add-ons, unless `url` holds credentials. The workload clusters' networks must be in `no_proxy`, as Kubehenge cannot know them. |
+| `site_ca` | `""` | PEM of your site's private CA, which every connection that names no CA of its own trusts: the management cluster's nodes and downloads, the nodes of clusters without `trustedCAs`, the release mirror, the backup targets with an endpoint and the identity providers. Proxmox VE's own downloads do not use it. Empty, none. |
+| `time_zone` | `""` | The IANA time zone, such as `Europe/Zurich`, that schedules without one of their own run in, such as a cluster's etcd snapshots. Empty, UTC. |
 | `chart_repositories` | `{}` | Mirrors of the Helm chart repositories. `mirrors` maps a repository host to an `oci://` or `http(s)://` address of the same kind as the host. Each mirror serves the same charts under the same digests. `ca_bundle` (PEM) is the authority of mirrors the usual ones do not sign ([details](clusters.md#mirroring-the-charts)). |
 | `release_mirror` | `{}` | A mirror of the RKE2 and k3s releases on GitHub's paths. `url` is its `http(s)://` address and `ca_bundle` (PEM) the authority of an `https://` mirror the usual ones do not sign ([details](clusters.md#mirroring-the-releases)). It does not cover the Cluster API provider files, which still come from GitHub or the proxy. |
 | `registry_mirrors` | `{}` | Registry mirrors for the management cluster's nodes, by registry name. Each takes endpoint URLs tried in order before the registry itself. With a proxy, an internal mirror's host goes in its exceptions. A mirror of `factory.talos.dev`, `ghcr.io` or `registry.k8s.io` must serve the images' cosign signatures too. The nodes require them on Sidero's and Kubernetes' images and on the Talos providers'. The Talos image factory and the cert-manager chart cannot be mirrored, so they need direct or proxy access. |

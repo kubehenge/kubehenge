@@ -15,7 +15,7 @@ Then [create clusters](clusters.md).
 
 - **Proxmox VE 9 on x86-64.** The installer refuses any other release.
   - Kubehenge has no build for other architectures.
-  - A Proxmox VE cluster that runs two major versions at once needs [care](upgrading.md#upgrading-proxmox-ve).
+  - A Proxmox VE cluster that runs two major versions at once needs [care](upgrading.md#upgrading-proxmox-ve). The installer and the management cluster's setup refuse while any online node runs an older release.
 - **Root in the shell of one node** to run the installer.
 - **An administrator** to set up the management cluster, a user with the Administrator role on `/` ([what it needs](#who-may-set-it-up)).
 
@@ -193,7 +193,7 @@ Certificate SHA-256 fingerprint: …
 Valid until: …
 Browsers warn until they trust the Proxmox VE CA. Compare the SHA-256 they show with the one above.
 Point kubehenge.example.org at 192.0.2.40 in your DNS.
-Also at https://192.0.2.40/
+Also reachable at https://192.0.2.40/
 Sign in with a Proxmox VE administrator to create the management cluster.
 Log: /var/log/kubehenge-install-20261119-134128-2706524411.log
 ```
@@ -203,6 +203,8 @@ Each run writes the commands' output to a log of its own, `/var/log/kubehenge-in
 ### The Proxmox VE API
 
 The appliance, the management cluster and every cluster reach the Proxmox VE API at one URL and check the certificate it serves. Without `--proxmox-url`, the installer reads the names and addresses in this node's API certificate (`/etc/pve/local/pveproxy-ssl.pem`, else `pve-ssl.pem`). It keeps an address only if it belongs to one of this cluster's nodes. It keeps a name only if every address it resolves to belongs to one. A wildcard name counts for this node's own name (`hostname -f`) where it covers it.
+
+On a Proxmox VE cluster of several nodes, the appliance also keeps the other nodes' addresses and applies them as fallbacks. Kubehenge's own calls, the management cluster's Cluster API provider and CSI plugin, and every workload cluster's cloud controller manager and CSI plugin then move to another node when one gives no connection. A relay in a sidecar beside each does that, on a loopback address: the pod's own, except for the cloud controller manager, whose pod shares its node's network and so listens on port 18006 there. A Proxmox VE of one node has no relay.
 
 Where the certificate is valid for none of the cluster's names and addresses, the installer asks for a URL it is valid for. Without a terminal it stops, and `--proxmox-url` gives that URL.
 
@@ -444,7 +446,7 @@ Every cluster's nodes are clones of a VM template that `kubehenge template creat
 | --- | --- |
 | RKE2, k3s | one each per node OS: `kubehenge template create rke2 --node pve1`, `kubehenge template create k3s --node-os rocky-10 --node pve1` |
 | kubeadm | one per node OS and Kubernetes version: `kubehenge template create kubeadm --kubernetes-version v1.36.5 --node pve1` |
-| Talos | one per Talos release, Talos being its own OS: `kubehenge template create talos --talos-version v1.14.5 --node pve1` |
+| Talos | one per Talos release, Talos being its own OS: `kubehenge template create talos --node pve1`, for the default release or one named with `--talos-version` |
 
 Create them after the management cluster, which makes their pool, `kubehenge-templates`. A kubeadm cluster can only be created at, or upgraded to, a version that has a template on its node OS. A Talos cluster can only be created on a Talos release that has one.
 
@@ -454,7 +456,7 @@ Under **Administration**, **Templates**, **VM templates** lists them, each with 
 
 | Field | What it is |
 | --- | --- |
-| Distribution | RKE2, k3s, kubeadm with its Kubernetes version, such as `v1.36.5`, or Talos with its release, such as `v1.14.5`. A Talos template is baked by a build VM from Sidero's pinned images. The node OS field does not apply to it. |
+| Distribution | RKE2, k3s, kubeadm with its Kubernetes version, such as `v1.36.5`, or Talos with its release, the default unless another is typed. A Talos template is baked by a build VM from Sidero's pinned images. The node OS field does not apply to it. |
 | Node OS | The operating system of the nodes, AlmaLinux 10 unless chosen otherwise ([templates.md](templates.md#node-oses)). |
 | Proxmox VE node | The node the image is prepared on. For a node OS above `x86-64-v2`, one whose CPU reaches its level. |
 | Template disk | Where the template's disk goes. Shared storage, listed first, lets clones start on any node of a Proxmox VE cluster. |
@@ -473,7 +475,7 @@ Below the list, **Automatic builds** shows when the weekly build next runs and h
 
 ### Building from the command line
 
-The same is possible from any Linux machine that reaches the Proxmox VE API, with `kubehenge template create` and an API token ([templates.md](templates.md#requirements) lists its privileges). `--node`, the Proxmox VE node the template is built on, is required. Keep the default of `--pool` there, because Cluster API may clone only from the template pool.
+The same is possible from any Linux machine that reaches the Proxmox VE API, with `kubehenge template create` and an API token ([templates.md](templates.md#requirements) lists its privileges). `--node`, the Proxmox VE node the template is built on, is required. Run it in the appliance (`pct exec <CTID> -- kubehenge ...`) after `kubehenge login`, or from the archive's `bin/` with `KUBEHENGE_PROXMOX_URL`, `KUBEHENGE_PROXMOX_CA` and `KUBEHENGE_PROXMOX_TOKEN` set. Keep the default of `--pool` there, because Cluster API may clone only from the template pool.
 
 ## Alternative: Terraform/OpenTofu
 

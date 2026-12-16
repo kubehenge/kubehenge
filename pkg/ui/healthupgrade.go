@@ -11,8 +11,8 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// proxmoxCertificateDocs is the troubleshooting entry for a Proxmox VE certificate or CA that changed.
-const proxmoxCertificateDocs = "https://kubehenge.dev/troubleshooting#the-proxmox-ve-certificate-or-ca-changed"
+// proxmoxAccessDocs is the troubleshooting entry for a Proxmox VE token that is refused or lacks a privilege.
+const proxmoxAccessDocs = "https://kubehenge.dev/troubleshooting#a-proxmox-ve-token-is-refused-or-lacks-a-privilege"
 
 // notReachableCommand cures a node's own certificate error. The interface words the same command
 // wherever it names this fault.
@@ -54,7 +54,7 @@ func upgradeAttention(c *clusterv1.Cluster, a *attention) {
 	if cond := trueCondition(c, provisioner.ProxmoxAccessRefusedCondition); cond != nil {
 		*a = append(*a, attentionView{
 			Severity: severityWarning, Section: sectionNodes, What: "Proxmox VE access refused",
-			Message: cond.Message, Since: cond.LastTransitionTime.Time, Docs: proxmoxCertificateDocs,
+			Message: cond.Message, Since: cond.LastTransitionTime.Time, Docs: proxmoxAccessDocs,
 		})
 	}
 	if cond := trueCondition(c, provisioner.HARulesPendingCondition); cond != nil {

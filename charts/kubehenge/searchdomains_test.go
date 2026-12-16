@@ -115,6 +115,9 @@ func TestSearchDomainsReachEveryNode(t *testing.T) {
 				if written.Path != command || written.Permissions != "0700" || written.Owner != "root:root" {
 					t.Errorf("%s: file %s (%s) run as %q", patch.Definitions[i].Selector.Kind, written.Path, written.Permissions, command)
 				}
+				if !strings.Contains(written.Content, `[ "$type" = 802-3-ethernet ] || [ "$type" = ethernet ] || continue`) {
+					t.Errorf("%s: script keeps only one spelling of the ethernet type: %s", patch.Definitions[i].Selector.Kind, written.Content)
+				}
 				if !strings.Contains(written.Content, `ipv4.dns-search "corp.example example.org"`) {
 					t.Errorf("%s: script = %s", patch.Definitions[i].Selector.Kind, written.Content)
 				}

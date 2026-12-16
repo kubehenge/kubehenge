@@ -23,15 +23,17 @@ pins=${repo}/pkg/provisioner/releasepins.txt
 . "${here}/variant.sh"
 # shellcheck source=templates.sh
 . "${here}/templates.sh"
+# shellcheck source=change-mix-draw.sh
+. "${here}/change-mix-draw.sh"
 kubernetes_versions "${repo}"
 
 # pinned <rke2|k3s> <version>: the newest release of the version's minor that the controller pins.
 pinned() {
     awk -v minor="${2%.*}." -v build="+$1" 'index($1, minor) == 1 && index($1, build) { print $1 }' "${pins}" |
         sort -V | tail -n 1 | grep . || {
-        echo "${pins} pins no $1 release of $2's minor version" >&2
-        return 1
-    }
+            echo "${pins} pins no $1 release of $2's minor version" >&2
+            return 1
+        }
 }
 
 # groups <lane>: the distributions the lane's tests install, one a line, RKE2's with its CNI. None
@@ -51,6 +53,15 @@ groups() {
         )
         case "${lane_test%%+*}" in
             rke2 | rke2-*) echo "rke2-${cni:-canal}" ;;
+            change-mix)
+                change_mix_seed
+                change_mix_draw "${mix_seed}"
+                case "${mix_distribution}" in
+                    rke2) echo "rke2-${cni:-canal}" ;;
+                    k3s) echo k3s ;;
+                    *) ;;
+                esac
+                ;;
             k3s | k3s-* | rancher | cluster-mesh | node-image-refresh | autoscaler | control-plane-ha | two-nodes) echo k3s ;;
             *) ;;
         esac
@@ -124,10 +135,10 @@ case "${mode}" in
             sums_sum=${sums_sum%% *}
             printf '%s  %s\n%s  %s\n' "${sums_sum}" "${assets}/sha256sum-amd64.txt" "${pin##* }" "${raw}/install.sh" |
                 sha256sum --check --strict --quiet || {
-                rm -rf "${assets}" "${raw}"
-                echo "the checksum file or install script of ${repository} ${version} is not the pinned one" >&2
-                exit 1
-            }
+                    rm -rf "${assets}" "${raw}"
+                    echo "the checksum file or install script of ${repository} ${version} is not the pinned one" >&2
+                    exit 1
+                }
             for file in ${files}; do
                 awk -v file="${file}" '$2 == file { print; found = 1 } END { exit !found }' "${assets}/sha256sum-amd64.txt"
             done | (cd "${assets}" && sha256sum --check --strict --quiet) || {

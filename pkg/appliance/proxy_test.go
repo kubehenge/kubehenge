@@ -121,6 +121,7 @@ func TestProxyValidation(t *testing.T) {
 		{URL: proxyAddress, User: "alice"},
 		{URL: "http://[2001:db8::1]:3128", NoProxy: []string{".example.com", "10.0.0.0/8", "pve.example.org:8006", "*.corp"}},
 		{URL: "http://proxy.example.com", CABundle: ca},
+		{URL: "http://10.0.0.2:3128"},
 	}
 	for _, p := range good {
 		if err := checkProxy(p); err != nil {
@@ -143,6 +144,8 @@ func TestProxyValidation(t *testing.T) {
 		"bad network":         {URL: "http://proxy.example.com", NoProxy: []string{"10.0.0.0/99"}},
 		"no certificate":      {URL: "http://proxy.example.com", CABundle: "not pem"},
 		"a private key":       {URL: "http://proxy.example.com", CABundle: ca + "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n"},
+		"an underscore":       {URL: "http://proxy_01.example.com:3128"},
+		"a trailing dot":      {URL: "http://proxy.example.com.:3128"},
 		"too many exceptions": {URL: "http://proxy.example.com", NoProxy: slices.Repeat([]string{"a.example.com"}, maxNoProxy+1)},
 	}
 	for name, p := range bad {
@@ -239,6 +242,18 @@ func TestNoProxyListHoldsWhatTheClustersNeed(t *testing.T) {
 	}
 	if (&Settings{}).NoProxyList("https://pve.example.org") != nil {
 		t.Error("without a proxy there is nothing to bypass")
+	}
+}
+
+func TestNoProxyListHoldsEveryProxmoxVEAddress(t *testing.T) {
+	t.Parallel()
+	s := settings("pve1")
+	s.Proxy = &Proxy{URL: "http://proxy.example.com:3128"}
+	got := s.NoProxyList("https://pve1.example.org:8006", "https://192.0.2.2:8006", "https://pve3.example.org")
+	for _, host := range []string{"pve1.example.org", "192.0.2.2", "pve3.example.org"} {
+		if !slices.Contains(got, host) {
+			t.Errorf("%s is missing from %v", host, got)
+		}
 	}
 }
 

@@ -151,11 +151,11 @@ func TestBridgeMTUIsTheSmallestOnTheOnlineNodes(t *testing.T) {
 		case "/api2/json/nodes":
 			body = `[{"node":"pve1","status":"online"},{"node":"pve2","status":"online"},{"node":"pve3","status":"offline"},{"node":"pve4","status":"online"}]`
 		case "/api2/json/nodes/pve1/network":
-			body = `[{"iface":"vmbr0","mtu":"9000"},{"iface":"vmbr1"}]`
+			body = `[{"iface":"vmbr0","type":"bridge","mtu":"9000"},{"iface":"vmbr1","type":"bridge"},{"iface":"vmbr2","type":"bridge","bridge_ports":"bond0"},{"iface":"bond0","type":"bond","mtu":9000}]`
 		case "/api2/json/nodes/pve2/network":
-			body = `[{"iface":"vmbr0","mtu":1500}]`
+			body = `[{"iface":"vmbr0","type":"bridge","mtu":1500}]`
 		case "/api2/json/nodes/pve3/network":
-			body = `[{"iface":"vmbr0","mtu":"1280"}]`
+			body = `[{"iface":"vmbr0","type":"bridge","mtu":"1280"}]`
 		default:
 			// pve4's network is not the controller's to read.
 			http.Error(w, "permission denied", http.StatusForbidden)
@@ -177,11 +177,62 @@ func TestBridgeMTUIsTheSmallestOnTheOnlineNodes(t *testing.T) {
 		{"vmbr0", []string{"pve4"}, 0, false},
 		// Proxmox VE lists no MTU for a bridge that has the kernel's 1500.
 		{"vmbr1", nil, 1500, true},
+		// With none of its own, a bridge takes its ports'.
+		{"vmbr2", []string{"pve1"}, 9000, true},
 		{"vmbr9", nil, 0, false},
 	} {
 		mtu, ok := p.BridgeMTU(t.Context(), tc.bridge, tc.nodes)
 		if mtu != tc.mtu || ok != tc.ok {
 			t.Errorf("%s on %v = %d, %v; want %d, %v", tc.bridge, tc.nodes, mtu, ok, tc.mtu, tc.ok)
+		}
+	}
+}
+
+func TestBridgeMTUOfAVNetIsItsZones(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		zones string // empty where the SDN config cannot be read
+		mtu   int
+		ok    bool
+		want  map[int]bool // interface MTU to whether it is refused
+	}{
+		{"vxlan with no MTU", `[{"zone":"z","type":"vxlan"}]`, 1450, true, map[int]bool{1500: true, 1450: false}},
+		{"evpn with no MTU", `[{"zone":"z","type":"evpn"}]`, 1450, true, map[int]bool{1500: true, 1450: false}},
+		{"vxlan with its own MTU", `[{"zone":"z","type":"vxlan","mtu":"1400"}]`, 1400, true, map[int]bool{1450: true, 1400: false}},
+		{"simple with no MTU", `[{"zone":"z","type":"simple"}]`, 0, false, map[int]bool{9000: false}},
+		{"vlan with no MTU", `[{"zone":"z","type":"vlan"}]`, 0, false, map[int]bool{9000: false}},
+		{"unreadable SDN config", "", 0, false, map[int]bool{9000: false}},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body string
+			switch r.URL.Path {
+			case "/api2/json/nodes":
+				body = `[{"node":"pve1","status":"online"}]`
+			case "/api2/json/nodes/pve1/network":
+				body = `[{"iface":"vnet1","type":"vnet"}]`
+			case "/api2/json/cluster/sdn/vnets":
+				body = `[{"vnet":"vnet1","zone":"z"}]`
+			case "/api2/json/cluster/sdn/zones":
+				if tc.zones == "" {
+					http.Error(w, "permission denied", http.StatusForbidden)
+					return
+				}
+				body = tc.zones
+			}
+			_, _ = fmt.Fprintf(w, `{"data":%s}`, body)
+		}))
+		p := &Proxmox{Client: proxmox.NewClient(srv.URL + "/api2/json")}
+		mtu, ok := p.BridgeMTU(t.Context(), "vnet1", nil)
+		srv.Close()
+		if mtu != tc.mtu || ok != tc.ok {
+			t.Errorf("%s: %d, %v; want %d, %v", tc.name, mtu, ok, tc.mtu, tc.ok)
+		}
+		for set, refused := range tc.want {
+			n := &nodeNetwork{Bridge: "vnet1", MTU: &set}
+			if got := ok && checkBridgeMTU(n, mtu) != nil; got != refused {
+				t.Errorf("%s: MTU %d refused = %v, want %v", tc.name, set, got, refused)
+			}
 		}
 	}
 }

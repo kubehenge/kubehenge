@@ -1459,13 +1459,13 @@ gateway_api_chart_holds() {
     for gateway_api_object in ${gateway_api_objects}; do
         printf '%s\n' "${gateway_api_shipping}" | awk -v r="kube-system/${gateway_api_chart}" -v k="${gateway_api_object%%/*}" -v n="${gateway_api_object#*/}" \
             '$1 == r && $2 == k && $3 == n { found = 1 } END { exit !found }' || {
-            # The release's revisions and their status tell a job that never ran from a chart without the object.
-            # shellcheck disable=SC2310 # polled with set -e off, so a failed read only leaves the note empty.
-            gateway_api_revisions=$(wl -n kube-system get secret -l "owner=helm,name=${gateway_api_chart}" -o json 2> /dev/null |
-                jq -r '[.items[].metadata.labels] | sort_by(.version | tonumber) | map("v\(.version) \(.status)") | join(", ")' 2> /dev/null) || gateway_api_revisions=
-            gateway_api_say "the latest revision of ${gateway_api_chart} is not deployed, or does not ship ${gateway_api_object} (revisions: ${gateway_api_revisions:-none read})"
-            return 1
-        }
+                # The release's revisions and their status tell a job that never ran from a chart without the object.
+                # shellcheck disable=SC2310 # polled with set -e off, so a failed read only leaves the note empty.
+                gateway_api_revisions=$(wl -n kube-system get secret -l "owner=helm,name=${gateway_api_chart}" -o json 2> /dev/null |
+                    jq -r '[.items[].metadata.labels] | sort_by(.version | tonumber) | map("v\(.version) \(.status)") | join(", ")' 2> /dev/null) || gateway_api_revisions=
+                gateway_api_say "the latest revision of ${gateway_api_chart} is not deployed, or does not ship ${gateway_api_object} (revisions: ${gateway_api_revisions:-none read})"
+                return 1
+            }
     done
 }
 # gateway_api_chart_job: the chart's install Job and the logs of its pods, which tell why a release
@@ -2257,7 +2257,7 @@ if [ "${restores_etcd}" = true ]; then
     }
     until_true 2400 "etcd restored" etcd_restored
     until_true 1200 "cluster ${name} available after the restore" available_or_failed
-    wl wait --for=condition=Ready nodes --all --timeout=10m
+    until_true 600 "nodes Ready after the restore" wl wait --for=condition=Ready nodes --all --timeout=10s
     until_true 300 "the ConfigMap made before the snapshot back" wl -n default get configmap e2e-before-snapshot
     # shellcheck disable=SC2310 # absent's answer is what is checked.
     absent wl -n default get configmap e2e-after-snapshot || fail "a ConfigMap made after the snapshot outlived the restore"
@@ -2349,7 +2349,7 @@ if [ "${restores_etcd}" = true ]; then
         until_true 900 "every control plane a member of the etcd restored from the volume" etcd_rejoined
     fi
     until_true 1200 "cluster ${name} available after the restore from the volume" available_or_failed
-    wl wait --for=condition=Ready nodes --all --timeout=10m
+    until_true 600 "nodes Ready after the restore" wl wait --for=condition=Ready nodes --all --timeout=10s
     until_true 300 "the ConfigMap made before the volume snapshot back" wl -n default get configmap e2e-before-volume-snapshot
     # shellcheck disable=SC2310 # absent's answer is what is checked.
     absent wl -n default get configmap e2e-after-volume-snapshot ||
@@ -4737,7 +4737,9 @@ if [ -n "${KUBEHENGE_E2E_NAMESPACE:-}" ]; then
     # which carry no label of the cluster. A failed request is not an empty list.
     secrets_gone() {
         secrets=$(kubectl -n "${ns}" get secrets -o json) || return 1
-        printf '%s' "${secrets}" | jq -e --arg n "${name}" '[.items[] | select(.metadata.name | startswith($n + "-"))] | length == 0' > /dev/null
+        # until_true's timeout names what stayed, with its owners' kinds.
+        seen=$(printf '%s' "${secrets}" | jq -r --arg n "${name}" '[.items[] | select(.metadata.name | startswith($n + "-")) | .metadata.name + " (owners: " + ([.metadata.ownerReferences[]?.kind] | join(",")) + ")"] | join(", ")')
+        [ -z "${seen}" ]
     }
     until_true 300 "the cluster's Secrets in ${ns} removed" secrets_gone
 fi
