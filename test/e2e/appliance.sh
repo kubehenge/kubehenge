@@ -905,10 +905,19 @@ lose_management_vms() {
 management_back() {
     expect 200 "the ClusterClasses after the recreation" request "${work}/admin.jar" "${ui}/api/classes"
     body_is '[.[].name] | contains(["kubehenge-kubeadm", "kubehenge-rke2", "kubehenge-k3s"])' "the recreated management cluster lost its ClusterClasses"
+    until_true 600 "the recreated management nodes Ready" management_nodes_ready
+    until_true 600 "the Kubehenge Deployments ready after the recreation" management_deployments_ready
+}
+# The restored API answers before the nodes' kubelets have reported again.
+management_nodes_ready() {
     mapi GET /api/v1/nodes
-    body_is '.items | length > 0 and all(.[]; any(.status.conditions[]; .type == "Ready" and .status == "True"))' "a recreated management node is not Ready"
+    seen=$(head -c 300 "${work}/body")
+    jq -e '.items | length > 0 and all(.[]; any(.status.conditions[]; .type == "Ready" and .status == "True"))' "${work}/body" > /dev/null
+}
+management_deployments_ready() {
     mapi GET /apis/apps/v1/namespaces/kubehenge-system/deployments
-    body_is '.items | length > 0 and all(.[]; (.status.readyReplicas // 0) >= (.spec.replicas // 1))' "a Kubehenge Deployment is not ready after the recreation"
+    seen=$(head -c 300 "${work}/body")
+    jq -e '.items | length > 0 and all(.[]; (.status.readyReplicas // 0) >= (.spec.replicas // 1))' "${work}/body" > /dev/null
 }
 recreate_body=$(jq -n --arg p "${passphrase}" '{passphrase: $p}')
 case "${KUBEHENGE_E2E_RECREATE:-}" in
