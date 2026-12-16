@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -186,7 +187,48 @@ func (h *AddressHolds) runningUnowned(ctx context.Context) ([]pveGuest, error) {
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(own.unowned(guests, h.WorkloadPool), func(g pveGuest) bool { return g.Status != guestRunning }), nil
+	running := func(g pveGuest) bool { return g.Status == guestRunning }
+	candidates := slices.DeleteFunc(own.unowned(guests, h.WorkloadPool), func(g pveGuest) bool { return !running(g) })
+	return h.confirmLive(ctx, own, candidates), nil
+}
+
+// confirmLive reads each candidate's own status again, because /cluster/resources lags behind a
+// reused VM ID: it keeps the deleted VM's name and state for some seconds. A read that fails keeps
+// the candidate as listed.
+func (h *AddressHolds) confirmLive(ctx context.Context, own *ownership, candidates []pveGuest) []pveGuest {
+	wait := h.agentWait
+	if wait == 0 {
+		wait = agentReadTimeout
+	}
+	keep := make([]bool, len(candidates))
+	var group errgroup.Group
+	group.SetLimit(agentReadsParallel)
+	for i, g := range candidates {
+		keep[i] = true
+		group.Go(func() error {
+			readCtx, cancel := context.WithTimeout(ctx, wait)
+			defer cancel()
+			var live pveGuest
+			err := h.Proxmox.Get(readCtx, fmt.Sprintf("/nodes/%s/qemu/%d/status/current", url.PathEscape(g.Node), g.VMID), &live)
+			switch {
+			case isMissing(err):
+				keep[i] = false
+			case err == nil:
+				g.Name, g.Status, g.Uptime = live.Name, live.Status, live.Uptime
+				candidates[i] = g
+				keep[i] = g.Status == guestRunning && len(own.unowned([]pveGuest{g}, h.WorkloadPool)) > 0
+			}
+			return nil
+		})
+	}
+	_ = group.Wait()
+	out := candidates[:0]
+	for i, g := range candidates {
+		if keep[i] {
+			out = append(out, g)
+		}
+	}
+	return out
 }
 
 // ask reads the addresses of the VMs' guest agents, agentReadsParallel at a time.

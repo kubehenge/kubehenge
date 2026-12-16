@@ -118,7 +118,7 @@ func applyPools(c *clusterv1.Cluster, pools map[string]*poolChange) string {
 			workers.MachineDeployments = slices.Delete(workers.MachineDeployments, i, i+1)
 			continue
 		case i < 0:
-			if problem := provisioner.PoolNameProblem(c.Name, name); problem != "" {
+			if problem := provisioner.PoolNameProblem(c.Name, provisioner.NodeNamePrefix(c), name); problem != "" {
 				return problem
 			}
 			if change.Replicas == nil {

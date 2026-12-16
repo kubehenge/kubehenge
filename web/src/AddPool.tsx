@@ -31,6 +31,10 @@ export function poolNameProblem(c: Cluster, name: string): string | undefined {
   if (c.name.length + name.length > maxPoolNames) {
     return `At most ${maxPoolNames - c.name.length} characters for this cluster`;
   }
+  const prefix = c.variables["nodeNamePrefix"];
+  if (typeof prefix === "string" && prefix.length + name.length > maxPoolNames) {
+    return `At most ${maxPoolNames - prefix.length} characters with this cluster's node name prefix`;
+  }
   if (name === "control-plane") {
     return "Pool name control-plane is taken.";
   }

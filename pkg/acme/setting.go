@@ -236,6 +236,8 @@ func dnsOf(req *Request, old, set *Setting) *RefusalError {
 		set.DNSCredentials = maps.Clone(old.DNSCredentials)
 	}
 	for name, value := range req.DNSCredentials {
+		// A pasted token often ends in a newline, which the provider's header refuses.
+		value = strings.TrimSpace(value)
 		if !credentialName.MatchString(name) {
 			return refuse(CodeDNSCredential, "%q is not the name of a variable. Give names such as CLOUDFLARE_DNS_API_TOKEN", name)
 		}

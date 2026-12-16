@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -15,6 +16,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/tools/clientcmd"
+	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 	"k8s.io/client-go/util/retry"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -66,7 +69,7 @@ func (n *NodeCustomisation) sources(namespace string) []nodeSource {
 			if len(roles) == 0 {
 				roles = allNodeRoles
 			}
-			out = append(out, secretSource(namespace, f.Secret.Name, f.Secret.Key, fmt.Sprintf("Secret %s/%s", f.Secret.Name, f.Secret.Key), roles))
+			out = append(out, secretSource(namespace, f.Secret.Name, f.Secret.Key, fmt.Sprintf("Secret %s/%s", f.Secret.Name, f.Secret.Key), roles, checkFileNotEmpty))
 		}
 	}
 	if w := n.AuditWebhook; w != nil {
@@ -74,7 +77,7 @@ func (n *NodeCustomisation) sources(namespace string) []nodeSource {
 		if key == "" {
 			key = IdentityKubeconfigKey
 		}
-		out = append(out, secretSource(namespace, w.Secret, key, "the audit webhook's Secret "+w.Secret, controlPlaneOnly))
+		out = append(out, secretSource(namespace, w.Secret, key, "the audit webhook's Secret "+w.Secret, controlPlaneOnly, checkAuditWebhookKubeconfig))
 	}
 	if p := n.AuditPolicy; p != nil && p.ConfigMap != "" {
 		out = append(out, nodeSource{label: "the audit policy's ConfigMap " + p.ConfigMap, roles: controlPlaneOnly, read: func(ctx context.Context, r client.Reader) ([]byte, error) {
@@ -125,7 +128,27 @@ type nodeSource struct {
 	read  func(context.Context, client.Reader) ([]byte, error)
 }
 
-func secretSource(namespace, name, key, label string, roles []string) nodeSource {
+// checkFileNotEmpty refuses what is plainly wrong for every file. The rest of a file is the user's.
+func checkFileNotEmpty(data []byte) error {
+	if len(data) == 0 {
+		return errors.New("is empty")
+	}
+	return nil
+}
+
+// checkAuditWebhookKubeconfig refuses a kubeconfig the API server could not start with.
+func checkAuditWebhookKubeconfig(data []byte) error {
+	cfg, err := clientcmd.Load(data)
+	if err != nil {
+		return fmt.Errorf("is no kubeconfig: %w", err)
+	}
+	if !slices.ContainsFunc(slices.Collect(maps.Values(cfg.Clusters)), func(c *clientcmdapi.Cluster) bool { return c != nil && c.Server != "" }) {
+		return errors.New("names no cluster with a server")
+	}
+	return nil
+}
+
+func secretSource(namespace, name, key, label string, roles []string, check func([]byte) error) nodeSource {
 	return nodeSource{label: label, roles: roles, read: func(ctx context.Context, r client.Reader) ([]byte, error) {
 		var s corev1.Secret
 		if err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &s); err != nil {
@@ -137,6 +160,9 @@ func secretSource(namespace, name, key, label string, roles []string) nodeSource
 		data, ok := s.Data[key]
 		if !ok {
 			return nil, fmt.Errorf("Secret %s has no key %s", name, key) //nolint:staticcheck // names a Secret
+		}
+		if err := check(data); err != nil {
+			return nil, fmt.Errorf("Secret %s key %s %w", name, key, err) //nolint:staticcheck // names a Secret
 		}
 		return data, nil
 	}}

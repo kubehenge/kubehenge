@@ -707,6 +707,8 @@ spec:
 # which only the controller carries out anyway.
 # An update that leaves the spec and the annotations the check reads as they were never calls it,
 # so a cluster can take kubehenge.dev/allow-deletion, and be deleted, while the controller is away.
+# A deletion calls it only for a cluster that carries a note of a restore or a Talos upgrade, which
+# the check refuses it for.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingWebhookConfiguration
 metadata:
@@ -721,17 +723,21 @@ webhooks:
     matchConditions:
       - name: not-being-deleted-or-abandoned
         expression: >-
-          !has(object.metadata.deletionTimestamp) || object.spec != oldObject.spec ||
+          request.operation == 'DELETE' || !has(object.metadata.deletionTimestamp) || object.spec != oldObject.spec ||
           (has(object.metadata.annotations) && 'kubehenge.dev/abandon-deletion' in object.metadata.annotations &&
           !(has(oldObject.metadata.annotations) && 'kubehenge.dev/abandon-deletion' in oldObject.metadata.annotations &&
           oldObject.metadata.annotations['kubehenge.dev/abandon-deletion'] == object.metadata.annotations['kubehenge.dev/abandon-deletion']))
       - name: spec-or-checked-annotations-changed
         expression: >-
           request.operation != 'UPDATE' || object.spec != oldObject.spec ||
-          ['kubehenge.dev/abandon-deletion', 'kubehenge.dev/cilium-cluster-id'].filter(k, has(object.metadata.annotations) &&
+          ['kubehenge.dev/abandon-deletion', 'kubehenge.dev/cilium-cluster-id', 'kubehenge.dev/etcd-restore', 'kubehenge.dev/node-image-rollout', 'kubehenge.dev/silence', 'kubehenge.dev/auto-silence'].filter(k, has(object.metadata.annotations) &&
           k in object.metadata.annotations).map(k, k + '=' + object.metadata.annotations[k]) !=
-          ['kubehenge.dev/abandon-deletion', 'kubehenge.dev/cilium-cluster-id'].filter(k, has(oldObject.metadata.annotations) &&
+          ['kubehenge.dev/abandon-deletion', 'kubehenge.dev/cilium-cluster-id', 'kubehenge.dev/etcd-restore', 'kubehenge.dev/node-image-rollout', 'kubehenge.dev/silence', 'kubehenge.dev/auto-silence'].filter(k, has(oldObject.metadata.annotations) &&
           k in oldObject.metadata.annotations).map(k, k + '=' + oldObject.metadata.annotations[k])
+      - name: busy-when-deleted
+        expression: >-
+          request.operation != 'DELETE' || (has(oldObject.metadata.annotations) &&
+          ['kubehenge.dev/etcd-restore', 'kubehenge.dev/talos-upgrading'].exists(k, k in oldObject.metadata.annotations))
     timeoutSeconds: 5
     clientConfig:
       service:
@@ -742,8 +748,55 @@ webhooks:
     rules:
       - apiGroups: [cluster.x-k8s.io]
         apiVersions: [v1beta2]
-        operations: [CREATE, UPDATE]
+        operations: [CREATE, UPDATE, DELETE]
         resources: [clusters]
+  # The release pins an administrator added (pkg/provisioner's PinsAdmission) are held to what the
+  # interface and the CLI refuse: a line that does not read, a Talos pin, and the loss of a pin a
+  # cluster runs, by an edit or by deleting the ConfigMap. It fails open, since nothing here may hold
+  # up the removal of the release.
+  - name: release-pins.kubehenge.dev
+    admissionReviewVersions: [v1]
+    sideEffects: None
+    failurePolicy: Ignore
+    matchConditions:
+      - name: release-pins
+        expression: request.name == 'kubehenge-release-pins'
+    timeoutSeconds: 5
+    clientConfig:
+      service:
+        name: {{ $extension }}
+        namespace: {{ .Release.Namespace }}
+        path: /validate-release-pins
+        port: 443
+    rules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [configmaps]
+  # The end time of a silence on a Machine, which the Cluster's webhook holds to the same rules.
+  - name: machines.kubehenge.dev
+    admissionReviewVersions: [v1]
+    sideEffects: None
+    failurePolicy: Fail
+    matchConditions:
+      - name: silence-changed
+        expression: >-
+          ['kubehenge.dev/silence', 'kubehenge.dev/auto-silence'].filter(k, has(object.metadata.annotations) &&
+          k in object.metadata.annotations).map(k, k + '=' + object.metadata.annotations[k]) !=
+          ['kubehenge.dev/silence', 'kubehenge.dev/auto-silence'].filter(k, request.operation == 'UPDATE' &&
+          has(oldObject.metadata.annotations) && k in oldObject.metadata.annotations).map(k, k + '=' + oldObject.metadata.annotations[k])
+    timeoutSeconds: 5
+    clientConfig:
+      service:
+        name: {{ $extension }}
+        namespace: {{ .Release.Namespace }}
+        path: /validate-machine
+        port: 443
+    rules:
+      - apiGroups: [cluster.x-k8s.io]
+        apiVersions: [v1beta2]
+        operations: [CREATE, UPDATE]
+        resources: [machines]
   # An address of a cluster's range that a VM no machine owns has (a restored or forgotten VM) goes to
   # no machine: the controller refuses it and holds it instead. A hold has no claim, so it skips this.
   - name: addresses.kubehenge.dev

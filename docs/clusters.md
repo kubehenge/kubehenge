@@ -550,7 +550,7 @@ The deploy key stays when GitOps is switched off, for switching it on again. Rem
 
 ##### Argo CD and Flux interfaces
 
-Argo CD signs in through the cluster's first identity provider, its local admin disabled. The provider's groups listed as admins administer it. Nobody else has any rights in it. Without an identity provider nobody can sign in, and it syncs all the same. With a host name it is served through the ingress controller. Without one, reach it with `kubectl -n argocd port-forward svc/argocd-server 8080:80`.
+Argo CD signs in through the cluster's first identity provider, its local admin disabled. The provider's groups listed as admins administer it. List them as the provider sends them, without the prefix. Nobody else has any rights in it. Without an identity provider nobody can sign in, and it syncs all the same. With a host name it is served through the ingress controller. Without one, reach it with `kubectl -n argocd port-forward svc/argocd-server 8080:80`.
 
 Flux's web interface is off by default. Switched on, it shows every Flux object and the workloads they deployed at its host name. Those signed in can reconcile, suspend and resume them, with their RBAC rights. It signs in with a client secret.
 
@@ -639,9 +639,11 @@ A change [applied here](#staged-changes) is a run too, kept for a day in place o
 - A replacement counts the control-plane machines or the workers, as the new ones are ready and the old ones gone.
 - An addition or removal counts the machines it adds or removes.
 
+Each of those steps has a **Machines** table, open while the step runs. It lists the new machines and the ones they replace, each with its Proxmox VE node, a state, why it waits, and since when. A new machine is creating its VM, booting, joining or ready. An old one is waiting, draining or deleting. A machine links to the Machines view, and to its console for those who may open it. The node and the console show only for VMs you may see. **Events** opens the events of that machine. The step's detail names the machine being worked on, such as "Draining db-cp-x7k2 on pve2". The info beside a replacement says in what order Cluster API takes the machines.
+
 The cluster then settles, available with its topology updated.
 
-An etcd snapshot, an etcd restore and a change show the events the controller and Cluster API reported since they began. The management cluster keeps events a day. An etcd restore and an appliance upgrade show their steps.
+An etcd snapshot, an etcd restore and a change show the events the controller and Cluster API reported since they began, in the order each was first seen. A repeated event updates its count and time in its own line, and the list follows new events only while it is scrolled to the end. The management cluster keeps events a day. An etcd restore and an appliance upgrade show their steps.
 
 Applies and template builds show the end of their log. A finished backup or restore shows the end of Velero's log of it, to those who may download the cluster's kubeconfig.
 
@@ -691,6 +693,16 @@ Health says whether the cluster is healthy, changing, degraded or unreachable. P
 - A cluster on a Kubernetes minor older than the oldest offered for new clusters shows **Kubernetes out of support**, also as the condition `KubernetesOutOfSupport`.
 - A cluster paused for 7 days or more shows **Paused since** with the date.
 
+### Silence
+
+A silence keeps the health of a cluster, or of one node, from counting while you work on it. Its items stay listed, greyed and sorted last, with **Silenced until 10:30** or **Silenced for the change**. They do not count in the badge, the cluster's verdict, the fleet's **Needs you** list or the status of `kubehenge cluster list`.
+
+- The interface's **Silence** menu on the cluster page and on a machine's row offers 1 hour, 4 hours, until tomorrow 08:00 and, while a change runs, until it ends. **Unsilence** ends it. Whoever may change the cluster may silence it.
+- `kubehenge silence NAME [--machine MACHINE] (--for 4h | --until "2026-10-14 08:00" | --until-change)` and `kubehenge unsilence NAME [--machine MACHINE]` do the same.
+- With kubectl, the annotation `kubehenge.dev/silence` on a Cluster silences the cluster, and on a Machine that one node. Its value is an RFC 3339 end time at most 7 days ahead, or `change` for as long as a change run lasts. Other values are refused.
+- Machines being created or deleted during a change count as silenced for the change, which Kubehenge works out and never writes. `kubehenge.dev/auto-silence: "false"` on the Cluster turns that off.
+- With the monitoring add-on, Kubehenge keeps one Alertmanager silence for each silenced cluster or node, created by `kubehenge` with a comment naming the annotation. It ends with the annotation, the change or the end time. Silences made by anyone else stay as they are, and the alerts list greys out the alerts they hold back. A cluster without monitoring silences its health alone. When Alertmanager does not answer, the health silencing still holds and Kubehenge tries again.
+
 ### Nodes and pods
 
 Under the attention list, Health shows:
@@ -714,7 +726,7 @@ When one Proxmox VE node runs more than one control-plane VM, the page warns and
 | --- | --- | --- |
 | **Replace** | `VM.Allocate` | Sets the annotation `cluster.x-k8s.io/remediate-machine`. While the replacement waits, as for a control plane that cannot lose a member, the machine says why. Refused while the cluster is paused or upgrading, and for a control-plane node when the cluster has fewer than 3. |
 | **Keep** | `VM.Allocate` | Takes the annotation back before the replacement starts. |
-| **Delete** | `VM.Allocate` | Workers only. Drains the machine, deletes its VM and disks and shrinks its pool by one. As with kubectl, it marks the machine with `cluster.x-k8s.io/delete-machine=` and lowers the pool's `replicas` in the Cluster, so Cluster API deletes that machine first. An autoscaled pool's workers are the autoscaler's to delete. Refused while the cluster is paused or upgrading. |
+| **Delete** | `VM.Allocate` | Workers only. Drains the machine, deletes its VM and disks and shrinks its pool by one. As with kubectl, it marks the machine with `cluster.x-k8s.io/delete-machine=` and lowers the pool's `replicas` in the Cluster, so Cluster API deletes that machine first. An autoscaled pool's workers are the autoscaler's to delete. A machine already marked is refused, so a repeated request never shrinks the pool twice. Refused while the cluster is paused or upgrading. |
 | **Stop new pods**, **Allow new pods** | `VM.Allocate` | Keeps new pods off the node or lets them on again, as `kubectl cordon` and `kubectl uncordon` do. The node shows as cordoned. |
 | **Reboot** | `VM.PowerMgmt` | Has Proxmox VE shut the VM down and start it again. |
 | **Console** | `VM.Console` | Opens the VM's console in Proxmox VE's web interface, signed in there as it asks. |
@@ -1123,7 +1135,9 @@ When the drain timeout runs out, the node is rebooted with the pods that are lef
 
 A node that does not come back Ready stops the upgrade there. So does a node that comes back on its old release because Talos rolled back. The cluster's **Summary** says which node and why.
 
-The controller upgrades no other node until **Try again** (which needs `VM.Allocate` on the cluster's pool). The annotation `kubehenge.dev/talos-upgrade-failed` removed with kubectl does the same.
+The controller upgrades no other node until **Try again** (which needs `VM.Allocate` on the cluster's pool). The annotation `kubehenge.dev/talos-upgrade-failed` removed with kubectl does the same. The failure also shows on **Health** and in notifications.
+
+A control-plane node waits while etcd would lose its quorum on the reboot, and fails after an hour, naming the member that is not healthy. The upgrade also waits while a machine is joining or being removed, and says so on the cluster's page. While a node reboots, the machine health check leaves it alone.
 
 ### New machines and patch releases
 
@@ -1286,8 +1300,10 @@ A cluster's `oidc` setting lists up to eight OpenID Connect providers whose ID t
 | User name prefix | `oidc:` | Put before every user name, so none passes for a user of another kind. It may not start with `system:`. |
 | Groups claim | `groups` | The claim the groups come from. |
 | Groups prefix | `oidc:` | Put before every group. It may not start with `system:`. |
-| Scopes | `email`, `profile` | Asked for by sign-in tools besides `openid`. |
+| Scopes | `email`, `profile` | Asked for by sign-in tools besides `openid`. Dex and Okta send groups only when `groups` is among them. |
 | CA certificate | none | PEM, when a public CA does not sign the provider's certificate. |
+
+The API server refuses any token whose user name or a group starts with `system:`, whatever the prefixes.
 
 A token gives no rights by itself. Bind the prefixed names with RBAC in the cluster, for example:
 
@@ -1295,7 +1311,11 @@ A token gives no rights by itself. Bind the prefixed names with RBAC in the clus
 kubectl create clusterrolebinding platform-admins --clusterrole=cluster-admin --group=oidc:platform-admins
 ```
 
+Providers with the same prefix share names: a group `admins` from either becomes `oidc:admins`. Give each provider its own prefixes when different people run them.
+
 Headlamp signs in with the first provider. kubectl does so through an OpenID Connect credential plugin, such as kubelogin, set to the provider's issuer and client ID.
+
+On kubeadm the API server reaches the providers directly, even when the cluster has a proxy. Its nodes need a route to each issuer.
 
 **Providers for every cluster** are set on the Administration page (**Edit settings** in the Management cluster section, Identity providers), or as `cluster_oidc` with Terraform/OpenTofu. Every new cluster trusts them unless it sets its own list, and a change applies to clusters created afterwards. Whoever runs a provider can issue a token for any name. So adding any other provider needs `Sys.Modify` on the pool, as the admin kubeconfig does. A cluster may keep or drop these with no further privilege.
 
@@ -1358,7 +1378,7 @@ The certificates add-on (`certificates: {enabled: true, …}`) installs cert-man
 
 Kubehenge's controller makes the CA. It signs names in the domain and nothing else, no other name and no address.
 
-- Clients trust it once: **Download CA certificate** under the cluster's **Options**, **CA certificate** on its page, or the `<cluster>-ingress-ca` Secret beside the Cluster (`tls.crt`).
+- Clients trust it once: **Download CA certificate** under the cluster's **Options**, **CA certificate** on its page, or the `<cluster>.ingress-ca` Secret beside the Cluster (`tls.crt`).
 - A new domain makes a new CA. Add-on host names have to lie in the domain, or name a `tlsSecret`.
 
 ### Default and per-name certificates
@@ -1589,10 +1609,10 @@ The **Backups** view says whether Velero reaches the target and when it last bac
 
 | Action | Privilege on the cluster's pool | What it does |
 | --- | --- | --- |
-| **Back up now** | `VM.Allocate` | Makes a backup at once, as the schedule would. |
-| **Restore…** | `Sys.Modify` | Brings back the whole backup or part of it ([below](#restoring-a-backup)). A restore writes whatever the backup holds, Secrets and roles among it, so it needs the privilege the admin kubeconfig does. |
+| **Back up now** | `VM.Allocate` | Makes a backup at once, as the schedule would. Refused while another backup of the cluster is running. |
+| **Restore…** | `Sys.Modify` | Brings back the whole backup or part of it ([below](#restoring-a-backup)). A restore writes whatever the backup holds, Secrets and roles among it, so it needs the privilege the admin kubeconfig does. Refused while another restore of the cluster is running, and for a backup being deleted. |
 | **Results** | `VM.Audit` | Beside a finished restore. Lists Velero's errors and warnings for it, up to 500 of each, the cluster-wide ones and those of each namespace. Kubehenge reads them from the target with the cluster's SSE-C key. |
-| **Delete** | `VM.Allocate` | Beside a finished backup. Has Velero delete it before it runs out, from the target too, with the volume data no other backup shares. The backup's name has to be typed to confirm it, which the server checks too. The backup shows as deleting until Velero is done, and why Velero did not delete it, if it did not. |
+| **Delete** | `VM.Allocate` | Beside a finished backup. Has Velero delete it before it runs out, from the target too, with the volume data no other backup shares. The backup's name has to be typed to confirm it, which the server checks too. The backup shows as deleting until Velero is done, and why Velero did not delete it, if it did not. Refused while a restore is reading the backup. |
 
 Each cluster writes under its own prefix, but an access key that several clusters share may delete any of their backups. Give each cluster its own key, limited to its prefix, where the store allows it.
 
@@ -1646,6 +1666,8 @@ Once the key exists, the fleet shows an export-due warning. A lost appliance wit
 
 Extra age public keys (`age1pq1...`, made by `age-keygen -pq`) go in the backup settings or `etcd-backups set-up --spec-recipient`. Each spec is sealed to the appliance key and to each of them. An offline recipient removes the dependence on the appliance. `create --from <file> --identity <identity file>` opens the Secrets on your machine.
 
+`kubehenge appliance spec-key rotate` replaces the appliance key and re-seals every stored spec to the new key and the remaining recipients. The old key is kept until every spec is re-sealed and read back, so a run that stops halfway is finished by the next. Removing a recipient in the backup settings re-seals the specs the same way. An export taken while a rotation is unfinished carries both keys, and the next run on the new appliance finishes it. Export again afterwards.
+
 #### Which Secrets are kept
 
 The spec collects these by name, whatever labels they carry:
@@ -1656,7 +1678,7 @@ The spec collects these by name, whatever labels they carry:
 | `<name>-gitops` | It holds the deploy key registered at the repository host. |
 | `<name>-backup-keys` | It decrypts the cluster's backups in the target. |
 | `<name>-encryption` | It decrypts the Secrets in a restored etcd (kubeadm). |
-| `<name>-ingress-ca` | It is the root that clients already trust. |
+| `<name>.ingress-ca` | It is the root that clients already trust. |
 | kubeadm: `<name>-ca`, `-etcd`, `-proxy`, `-sa` | A restored etcd keeps the old certificates and service account tokens, so the new control plane has to reuse these. |
 | RKE2: `<name>-ca`, `-cca`, `-etcd`, `-peer-etcd`, `-token` | The same, and the token also encrypts RKE2's bootstrap data in etcd. |
 | k3s: `<name>-ca`, `-cca`, `-etcd`, `-token` | The same. `-etcd` exists with embedded etcd only. |
@@ -1940,7 +1962,7 @@ Deleting the cluster that runs Rancher first removes every registered cluster fr
 
 ### Delete with kubectl or GitOps
 
-A cluster is deleted only once it carries the annotation `kubehenge.dev/allow-deletion`. Without it, the API server refuses the delete. This also holds for a GitOps prune and a deleted namespace. The interface and `kubehenge cluster delete --yes` set it themselves.
+A cluster is deleted only once it carries the annotation `kubehenge.dev/allow-deletion`. Without it, the API server refuses the delete. This also holds for a GitOps prune and a deleted namespace. The interface and `kubehenge cluster delete --yes` set it themselves. The annotation does not lift the refusal while an etcd restore or a Talos node upgrade runs. Delete once it has settled.
 
 ```sh
 kubectl -n clusters annotate cluster prod kubehenge.dev/allow-deletion=true
@@ -2343,7 +2365,7 @@ kubectl -n clusters get secret prod-kubeconfig -o jsonpath='{.data.value}' | bas
 | `releaseMirror` | RKE2 and k3s only | The cluster's own release mirror ([above](#a-clusters-own-release-mirror)). `url` is an `http://` or `https://` address without credentials, a query or a trailing slash. `caBundle` is the PEM authority of an `https://` mirror. Unset, the management cluster's mirror or GitHub. |
 | `firewall` | no | `enabled` (default `true`), `servingPorts` (default `true`) and `ports`, a list of `protocol` (`tcp` or `udp`), `port` and an optional `endPort` ([above](#firewall)). Changing it reaches the running nodes in place. |
 | `securityGroups` | no | Up to 16 Proxmox VE security group names, applied after the cluster's own traffic and before the serving ports. They need the firewall on ([above](#firewall)). Changing it reaches the running nodes in place. |
-| `gitops` | no | `enabled` (default false). `engine`, `argocd` (default) or `flux`. `repository`, with `url` (`https://` or `ssh://`), `revision` (a branch or full ref, default `main`) and `path` (default `.`) and `caBundle` (PEM, for an `https://` server the usual authorities do not sign, not with Flux and `existingSecret`). `auth`, `none` (default), `deployKey`, `token` or `existingSecret`. `deployKey` works over `ssh://`. The key is in the Secret `<name>-gitops` beside the Cluster, its public half under `identity.pub`. `token` is the cluster's `gitops` credential, `username` and `password`. With `existingSecret`, the field `existingSecret` names the Secret. `knownHosts`, the server's host keys as known_hosts lines, at least one for the URL's host and port. It is required over `ssh://` except for Flux with `existingSecret`. `hostname` and `tlsSecret`, to serve the web interface through the ingress controller. `admins`, the first provider's groups that administer Argo CD. `signIn`, with `clientID` (the provider's own when unset) and `clientSecret`, `none` (default, PKCE), `stored` or `existingSecret`. `stored` is the cluster's `oidc-client` credential, key `clientSecret`. With `existingSecret`, the field `signIn.existingSecret` names the Secret. `ui` (default false), Flux's web interface, which needs `hostname` and a client secret. `ui` and `admins` need an identity provider in `oidc`. |
+| `gitops` | no | `enabled` (default false). `engine`, `argocd` (default) or `flux`. `repository`, with `url` (`https://` or `ssh://`), `revision` (a branch or full ref, default `main`) and `path` (default `.`) and `caBundle` (PEM, for an `https://` server the usual authorities do not sign, not with Flux and `existingSecret`). `auth`, `none` (default), `deployKey`, `token` or `existingSecret`. `deployKey` works over `ssh://`. The key is in the Secret `<name>-gitops` beside the Cluster, its public half under `identity.pub`. `token` is the cluster's `gitops` credential, `username` and `password`. With `existingSecret`, the field `existingSecret` names the Secret. Neither it nor `signIn.existingSecret` may be `kubehenge-repository`, `kubehenge-oidc-client`, `kubehenge-gitops` or `kubehenge-flux-web`, which Kubehenge keeps. `knownHosts`, the server's host keys as known_hosts lines, at least one for the URL's host and port. It is required over `ssh://` except for Flux with `existingSecret`. `hostname` and `tlsSecret`, to serve the web interface through the ingress controller. `admins`, the first provider's groups that administer Argo CD. `signIn`, with `clientID` (the provider's own when unset) and `clientSecret`, `none` (default, PKCE), `stored` or `existingSecret`. `stored` is the cluster's `oidc-client` credential, key `clientSecret`. With `existingSecret`, the field `signIn.existingSecret` names the Secret. `ui` (default false), Flux's web interface, which needs `hostname` and a client secret. `ui` and `admins` need an identity provider in `oidc`. |
 | `oidc` | no | Up to eight providers: `issuerURL`, `clientID`, `usernameClaim`, `usernamePrefix`, `groupsClaim`, `groupsPrefix`, `scopes`, `certificateAuthority` ([above](#signing-in-with-openid-connect)). Unset, the providers set for every cluster. |
 | `upgrades` | no | Automatic Kubernetes upgrades. `mode` (`off`, `patch` or `minor`, default `off`) and `window` ([upgrading.md](upgrading.md#automatically-inside-a-window)). `nodeImages` (default true) sets whether the nodes move to new builds of their VM template in the window ([above](#node-image-refresh)). On Talos it sets whether they move to new Talos patch releases ([above](#talos-upgrades)). |
 | `talosVersion` | Talos only | The Talos release the nodes run, such as `v1.14.4`. Changing it upgrades them in place ([above](#talos-upgrades)). |

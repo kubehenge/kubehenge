@@ -11,6 +11,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
@@ -79,8 +80,9 @@ func TestThePinStoreRefusesATalosLine(t *testing.T) {
 	file := "v1.99.1+rke2r1 " + strings.Repeat("a", 64) + " " + strings.Repeat("b", 64) + " # added by admin\n" + talosLine
 	cm := &corev1.ConfigMap{Namespace: "kubehenge-system", Name: ReleasePinsName, Data: map[string]string{"pins": file}}
 	s := pinStore(t, cm)
+	// A reader leaves the Talos line out and keeps the pin beside it.
 	pins, err := s.Added(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "is a Talos release") || len(pins) != 0 {
+	if _, kept := pins["v1.99.1+rke2r1"]; err != nil || len(pins) != 1 || !kept {
 		t.Errorf("Added gave %v, %v", pins, err)
 	}
 	pin := ReleasePin{File: strings.Repeat("c", 64), Script: strings.Repeat("d", 64)}
@@ -91,6 +93,78 @@ func TestThePinStoreRefusesATalosLine(t *testing.T) {
 	got := &corev1.ConfigMap{}
 	if err = s.Reader.Get(context.Background(), client.ObjectKeyFromObject(cm), got); err != nil || got.Data["pins"] != file {
 		t.Errorf("the ConfigMap changed: %q, %v", got.Data["pins"], err)
+	}
+}
+
+func TestAddedLeavesOutALineThatDoesNotRead(t *testing.T) {
+	t.Parallel()
+	good := "v1.99.9+rke2r1 " + strings.Repeat("a", 64) + " " + strings.Repeat("b", 64)
+	file := good + "\nv1.99.8+k3s1 empty \n# a comment\nnot a pin\n"
+	s := pinStore(t, &corev1.ConfigMap{Namespace: "kubehenge-system", Name: ReleasePinsName, Data: map[string]string{"pins": file}})
+	pins, err := s.Added(context.Background())
+	if _, kept := pins["v1.99.9+rke2r1"]; err != nil || len(pins) != 1 || !kept {
+		t.Errorf("Added gave %v, %v", pins, err)
+	}
+}
+
+func TestPinsAdmissionRefusesWhatThePinStoreRefuses(t *testing.T) {
+	t.Parallel()
+	const used, free = "v1.99.9+rke2r1", "v1.99.8+k3s1"
+	line := func(v string) string { return v + " " + strings.Repeat("a", 64) + " " + strings.Repeat("b", 64) + "\n" }
+	pinsMap := func(name, file string) *corev1.ConfigMap {
+		return &corev1.ConfigMap{Namespace: "kubehenge-system", Name: name, Data: map[string]string{"pins": file}}
+	}
+	store := pinStore(t, settledCluster("web", used, nil))
+	a := &PinsAdmission{Hooks: &Hooks{Releases: &ReleaseChecksums{Store: store}}}
+	ctx := context.Background()
+	both := pinsMap(ReleasePinsName, line(used)+line(free))
+	var talosLine string
+	for l := range strings.Lines(releasePinsFile) {
+		if fields := strings.Fields(l); len(fields) == 5 && !strings.HasPrefix(l, "#") {
+			talosLine = l
+			break
+		}
+	}
+	for name, tc := range map[string]struct {
+		run  func() error
+		want error
+		text string
+	}{
+		"a line that does not read": {func() error { _, err := a.ValidateCreate(ctx, pinsMap(ReleasePinsName, "not a pin\n")); return err }, nil, "not an RKE2 or k3s version"},
+		"a Talos pin":               {func() error { _, err := a.ValidateUpdate(ctx, both, pinsMap(ReleasePinsName, talosLine)); return err }, nil, "is a Talos release"},
+		"a pin a cluster runs, dropped": {func() error {
+			_, err := a.ValidateUpdate(ctx, both, pinsMap(ReleasePinsName, line(free)))
+			return err
+		}, ErrPinInUse, used},
+		"the ConfigMap deleted": {func() error { _, err := a.ValidateDelete(ctx, both); return err }, ErrPinInUse, used},
+		"an unused pin dropped": {func() error { _, err := a.ValidateUpdate(ctx, both, pinsMap(ReleasePinsName, line(used))); return err }, nil, ""},
+		"a pin added":           {func() error { _, err := a.ValidateUpdate(ctx, pinsMap(ReleasePinsName, line(used)), both); return err }, nil, ""},
+		"another ConfigMap":     {func() error { _, err := a.ValidateCreate(ctx, pinsMap("other", "not a pin\n")); return err }, nil, ""},
+		"a bad file mended":     {func() error { _, err := a.ValidateUpdate(ctx, pinsMap(ReleasePinsName, "bad\n"), both); return err }, nil, ""},
+		"a label edit beside a bad line": {func() error {
+			old := pinsMap(ReleasePinsName, "bad\n")
+			edited := old.DeepCopy()
+			edited.Labels = map[string]string{"edited": "yes"}
+			_, err := a.ValidateUpdate(ctx, old, edited)
+			return err
+		}, nil, ""},
+		"a pin added beside a bad line": {func() error {
+			_, err := a.ValidateUpdate(ctx, pinsMap(ReleasePinsName, "bad\n"+line(free)), pinsMap(ReleasePinsName, "bad\n"+line(free)+line(used)))
+			return err
+		}, nil, ""},
+		"a bad line added": {func() error {
+			_, err := a.ValidateUpdate(ctx, pinsMap(ReleasePinsName, line(used)), pinsMap(ReleasePinsName, line(used)+"bad\n"))
+			return err
+		}, nil, "line 2"},
+		"a bad file left, none used": {func() error { _, err := a.ValidateDelete(ctx, pinsMap(ReleasePinsName, "bad\n")); return err }, nil, ""},
+	} {
+		err := tc.run()
+		switch {
+		case tc.text == "" && err != nil:
+			t.Errorf("%s: refused: %v", name, err)
+		case tc.text != "" && (err == nil || !strings.Contains(err.Error(), tc.text) || tc.want != nil && !errors.Is(err, tc.want)):
+			t.Errorf("%s: gave %v, want it to say %q", name, err, tc.text)
+		}
 	}
 }
 
@@ -206,5 +280,97 @@ func TestAnAddedPinIsPinnedForTheNodesOfAReleaseThisBuildLacks(t *testing.T) {
 	after, err := r.pins(context.Background())
 	if err != nil || !after.pinned(pinnedLater) {
 		t.Fatalf("after: %v, %v", after, err)
+	}
+}
+
+// racingPins is a pin store whose first write meets another administrator's: just before it, that
+// administrator's edit lands, so a write that does not read again conflicts or finds the ConfigMap made.
+func racingPins(t *testing.T, rival func(client.Client), objects ...client.Object) *PinStore {
+	t.Helper()
+	inner := refreshKube(t, objects...)
+	raced := false
+	race := func() {
+		if !raced {
+			raced = true
+			rival(inner)
+		}
+	}
+	watching, ok := inner.(client.WithWatch)
+	if !ok {
+		t.Fatal("the fake client does not watch")
+	}
+	kube := interceptor.NewClient(watching, interceptor.Funcs{
+		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			race()
+			return c.Create(ctx, obj, opts...)
+		},
+		Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+			race()
+			return c.Update(ctx, obj, opts...)
+		},
+	})
+	return &PinStore{Reader: kube, Writer: kube, Namespace: "kubehenge-system"}
+}
+
+func pinLine(version, fill string) string {
+	return version + " " + strings.Repeat(fill, 64) + " " + strings.Repeat(fill, 64) + "\n"
+}
+
+func TestPinStoreAddKeepsThePinOfAnAdministratorAddingAtOnce(t *testing.T) {
+	t.Parallel()
+	const first, second = "v1.99.8+rke2r1", "v1.99.9+rke2r1"
+	for name, existing := range map[string][]client.Object{
+		"the ConfigMap made meanwhile":    nil,
+		"the ConfigMap changed meanwhile": {&corev1.ConfigMap{Namespace: "kubehenge-system", Name: ReleasePinsName, Data: map[string]string{"pins": pinLine("v1.99.7+rke2r1", "c")}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := racingPins(t, func(kube client.Client) {
+				cm := &corev1.ConfigMap{}
+				err := kube.Get(t.Context(), client.ObjectKey{Namespace: "kubehenge-system", Name: ReleasePinsName}, cm)
+				if err != nil {
+					cm = &corev1.ConfigMap{Namespace: "kubehenge-system", Name: ReleasePinsName}
+					err = kube.Create(t.Context(), cm)
+				}
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				cm.Data = map[string]string{"pins": cm.Data["pins"] + pinLine(first, "a")}
+				if err := kube.Update(t.Context(), cm); err != nil {
+					t.Error(err)
+				}
+			}, existing...)
+			pin := ReleasePin{File: strings.Repeat("b", 64), Script: strings.Repeat("b", 64)}
+			if err := s.Add(t.Context(), second, pin, "admin", time.Now()); err != nil {
+				t.Fatalf("adding beside another administrator's pin: %v", err)
+			}
+			added, err := s.Added(t.Context())
+			if err != nil || len(added) < 2 || added[first].File == "" || added[second] != pin {
+				t.Errorf("pinned %v, %v: want both administrators' pins", added, err)
+			}
+		})
+	}
+}
+
+func TestPinStoreRemoveKeepsThePinOfAnAdministratorAddingAtOnce(t *testing.T) {
+	t.Parallel()
+	const gone, added = "v1.99.8+rke2r1", "v1.99.9+rke2r1"
+	s := racingPins(t, func(kube client.Client) {
+		cm := &corev1.ConfigMap{}
+		if err := kube.Get(t.Context(), client.ObjectKey{Namespace: "kubehenge-system", Name: ReleasePinsName}, cm); err != nil {
+			t.Error(err)
+			return
+		}
+		cm.Data = map[string]string{"pins": cm.Data["pins"] + pinLine(added, "b")}
+		if err := kube.Update(t.Context(), cm); err != nil {
+			t.Error(err)
+		}
+	}, &corev1.ConfigMap{Namespace: "kubehenge-system", Name: ReleasePinsName, Data: map[string]string{"pins": pinLine(gone, "a")}})
+	if err := s.Remove(t.Context(), gone); err != nil {
+		t.Fatalf("removing beside another administrator's write: %v", err)
+	}
+	if pins, err := s.Added(t.Context()); err != nil || len(pins) != 1 || pins[added].File == "" {
+		t.Errorf("pinned %v, %v: want only the one added meanwhile", pins, err)
 	}
 }

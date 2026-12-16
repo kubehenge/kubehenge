@@ -364,6 +364,16 @@ async function act(method: string, path: string, body?: unknown): Promise<void> 
   await send(method, path, { body });
 }
 
+/** SilenceAsk is a silence's end time, or the change run, and the machine it is for when not the whole cluster. */
+export interface SilenceAsk {
+  machine?: string;
+  until?: string;
+  change?: boolean;
+}
+
+const silencePath = (ns: string, name: string, machine: string | undefined): string =>
+  `${clusterPath(ns, name)}${machine === undefined ? "" : `/machines/${encodeURIComponent(machine)}`}/silence`;
+
 // download fetches a file the API hands out, such as a kubeconfig.
 async function download(method: string, path: string, body?: unknown): Promise<Blob> {
   const res = await send(method, path, { body });
@@ -471,7 +481,7 @@ export interface Api {
   abandonDeletion: (cluster: ClusterRef, confirm: string) => Promise<void>;
 
   setupStatus: () => Promise<SetupStatus>;
-  setup: (settings: ManagementSettings, passphrase: string) => Promise<Job>;
+  setup: (settings: ManagementSettings, passphrase: string, stamp?: string) => Promise<Job>;
   setupCheck: (settings: ManagementSettings) => Promise<SetupFindings>;
   siteCARoll: (siteCA: string) => Promise<SiteCARoll>;
   /** timeZoneCheck refuses a time zone name the server's time zone database does not know. */
@@ -507,6 +517,10 @@ export interface Api {
   deleteMachine: (ns: string, name: string, machine: string) => Promise<void>;
   /** cordonMachine keeps new pods off a machine's node. */
   cordonMachine: (ns: string, name: string, machine: string) => Promise<void>;
+  /** silence silences a cluster, or one machine when named, until a time or the end of the change run. */
+  silence: (ns: string, name: string, ask: SilenceAsk) => Promise<void>;
+  /** unsilence ends a cluster's silence, or one machine's when named. */
+  unsilence: (ns: string, name: string, machine?: string) => Promise<void>;
   /** uncordonMachine lets pods onto a machine's node again. */
   uncordonMachine: (ns: string, name: string, machine: string) => Promise<void>;
   /** forgetMachine asks Kubehenge to let go of a machine that cannot finish deleting. Its VM stays in Proxmox VE. */
@@ -527,7 +541,11 @@ export interface Api {
   askBootLog: (ns: string, name: string, machine: string) => Promise<BootLog>;
   ingressCA: (ns: string, name: string) => Promise<Blob>;
   storedCredential: (purpose: string, cluster?: ClusterRef) => Promise<StoredCredential>;
-  storeCredential: (purpose: string, values: Record<string, string>, cluster?: ClusterRef) => Promise<StoredCredential>;
+  storeCredential: (
+    purpose: string,
+    change: { values: Record<string, string>; resourceVersion?: string | undefined },
+    cluster?: ClusterRef,
+  ) => Promise<StoredCredential>;
   removeCredential: (purpose: string, cluster?: ClusterRef) => Promise<void>;
   /** deployKeyState asks the repository's host whether it takes the cluster's deploy key. */
   deployKeyState: (ns: string, name: string) => Promise<DeployKeyState>;
@@ -571,12 +589,14 @@ export interface Api {
   managementSnapshots: () => Promise<ManagementSnapshots>;
   takeManagementSnapshot: () => Promise<ManagementBackups>;
   /** restoreManagement restores the management cluster's etcd as a run of the appliance's. */
-  restoreManagement: (snapshot: string, passphrase: string) => Promise<Job>;
+  restoreManagement: (snapshot: string, passphrase: string, confirm: boolean) => Promise<Job>;
   /** recreateManagement makes the management cluster's VMs again and restores a snapshot into them. */
   recreateManagement: (snapshot: string, passphrase: string) => Promise<Job>;
   /** recoverManagement makes the management cluster again from the backup volume or the appliance's copy. */
   recoverManagement: (passphrase: string) => Promise<Job>;
   dismissBackupWarning: () => Promise<ManagementBackups>;
+  /** rotateSpecKey replaces the recovery key and re-seals every stored spec to it. */
+  rotateSpecKey: () => Promise<ManagementBackups>;
   /** exportManagement downloads the appliance's state, encrypted with exportPassphrase. */
   exportManagement: (passphrase: string, exportPassphrase: string) => Promise<Blob>;
   /** importManagement puts an export, as base64, into an appliance with no management cluster. */
@@ -705,7 +725,13 @@ export const api: Api = {
     act("POST", `${clusterPath(cluster.namespace, cluster.name)}/abandon-deletion`, { confirm }),
 
   setupStatus: () => request("GET", "/api/setup"),
-  setup: (settings, passphrase) => request("POST", "/api/setup", { settings, passphrase }),
+  setup: async (settings, passphrase, stamp) =>
+    answerOf(
+      await send("POST", "/api/setup", {
+        body: { settings, passphrase },
+        headers: stamp === undefined ? {} : { "X-Kubehenge-Settings": stamp },
+      }),
+    ),
   setupCheck: (settings) => request("POST", "/api/setup/check", { settings }),
   siteCARoll: (siteCA) => request("POST", "/api/setup/site-ca-roll", { siteCA }),
   timeZoneCheck: (timeZone) => request("POST", "/api/setup/time-zone", { timeZone }),
@@ -738,6 +764,8 @@ export const api: Api = {
     act("DELETE", `${clusterPath(ns, name)}/machines/${encodeURIComponent(machine)}`),
   cordonMachine: (ns, name, machine) =>
     act("PUT", `${clusterPath(ns, name)}/machines/${encodeURIComponent(machine)}/cordon`),
+  silence: (ns, name, { machine, ...body }) => act("PUT", silencePath(ns, name, machine), body),
+  unsilence: (ns, name, machine) => act("DELETE", silencePath(ns, name, machine)),
   uncordonMachine: (ns, name, machine) =>
     act("DELETE", `${clusterPath(ns, name)}/machines/${encodeURIComponent(machine)}/cordon`),
   rebootMachine: (ns, name, machine) =>
@@ -758,7 +786,7 @@ export const api: Api = {
     request("POST", `${clusterPath(ns, name)}/machines/${encodeURIComponent(machine)}/boot-log`),
   ingressCA: (ns, name) => download("GET", `${clusterPath(ns, name)}/certificates/ca`),
   storedCredential: (purpose, cluster) => request("GET", credentialPath(purpose, cluster)),
-  storeCredential: (purpose, values, cluster) => request("PUT", credentialPath(purpose, cluster), { values }),
+  storeCredential: (purpose, change, cluster) => request("PUT", credentialPath(purpose, cluster), change),
   removeCredential: (purpose, cluster) => act("DELETE", credentialPath(purpose, cluster)),
   deployKeyState: (ns, name) => request("GET", `${clusterPath(ns, name)}/gitops/key`),
   rotateDeployKey: (ns, name) => request("POST", `${clusterPath(ns, name)}/gitops/rotate-key`),
@@ -799,12 +827,16 @@ export const api: Api = {
   stopManagementBackups: () => act("DELETE", "/api/appliance/etcd-backups"),
   managementSnapshots: () => request("GET", "/api/appliance/etcd-backups/snapshots"),
   takeManagementSnapshot: () => request("POST", "/api/appliance/etcd-backups/snapshots"),
-  restoreManagement: (snapshot, passphrase) =>
-    request("POST", `/api/appliance/etcd-backups/snapshots/${encodeURIComponent(snapshot)}/restore`, { passphrase }),
+  restoreManagement: (snapshot, passphrase, confirm) =>
+    request("POST", `/api/appliance/etcd-backups/snapshots/${encodeURIComponent(snapshot)}/restore`, {
+      passphrase,
+      confirm,
+    }),
   recreateManagement: (snapshot, passphrase) =>
     request("POST", `/api/appliance/etcd-backups/snapshots/${encodeURIComponent(snapshot)}/recreate`, { passphrase }),
   recoverManagement: (passphrase) => request("POST", "/api/appliance/etcd-backups/recover", { passphrase }),
   dismissBackupWarning: () => request("POST", "/api/appliance/etcd-backups/warning/dismissal"),
+  rotateSpecKey: () => request("POST", "/api/appliance/spec-key/rotation"),
   exportManagement: (passphrase, exportPassphrase) =>
     download("POST", "/api/appliance/export", { passphrase, exportPassphrase }),
   importManagement: (bundle, exportPassphrase) =>

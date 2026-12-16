@@ -1610,7 +1610,7 @@
                       "type": "string"
                     },
                     "email": {
-                      "description": "The ACME account's contact, told of certificates about to expire.",
+                      "description": "The ACME account's contact, for the certificate authority's notices about the account.",
                       "format": "email",
                       "type": "string"
                     },
@@ -1913,7 +1913,7 @@
                   "items": {
                     "maxLength": 256,
                     "minLength": 1,
-                    "pattern": "^[^,\\s]+$",
+                    "pattern": "^[^\\p{Cc}\"]+$",
                     "type": "string"
                   },
                   "maxItems": 64,
@@ -1970,14 +1970,14 @@
                       "default": ".",
                       "description": "The directory synced, with plain manifests or a kustomization; the repository's root by default.",
                       "maxLength": 1024,
-                      "pattern": "^[A-Za-z0-9._/-]+$",
+                      "pattern": "^\\P{Cc}+$",
                       "type": "string"
                     },
                     "revision": {
                       "default": "main",
                       "description": "A branch, or a full ref such as refs/tags/v1.",
                       "maxLength": 255,
-                      "pattern": "^[A-Za-z0-9._/-]+$",
+                      "pattern": "^[^\\p{Cc} ~^:?*\\[\\\\]+$",
                       "type": "string"
                     },
                     "url": {
@@ -2003,6 +2003,10 @@
                     {
                       "message": "A token goes into the cluster's gitops credential, not into the URL.",
                       "rule": "!self.url.matches('^https://[^/]*@')"
+                    },
+                    {
+                      "message": "The revision is a name git takes for a branch or tag, as git check-ref-format says.",
+                      "rule": "!has(self.revision) || !self.revision.matches('(^|/)[.]|[.]lock(/|$)|[.][.]|//|@[{]|^/|[/.]$|^@$')"
                     },
                     {
                       "message": "The path stays inside the repository.",
@@ -2413,6 +2417,7 @@
                   },
                   "groupsClaim": {
                     "default": "groups",
+                    "pattern": "^[^\\],\\s]*$",
                     "type": "string"
                   },
                   "groupsPrefix": {
@@ -2445,6 +2450,7 @@
                   },
                   "usernameClaim": {
                     "default": "email",
+                    "pattern": "^[^\\],\\s]*$",
                     "type": "string"
                   },
                   "usernamePrefix": {
@@ -2522,7 +2528,7 @@
                     "properties": {
                       "key": {
                         "maxLength": 317,
-                        "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$",
+                        "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$",
                         "type": "string"
                       },
                       "value": {
@@ -2574,7 +2580,7 @@
                       },
                       "key": {
                         "maxLength": 317,
-                        "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$",
+                        "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$",
                         "type": "string"
                       },
                       "value": {
@@ -4650,7 +4656,7 @@
                       "type": "string"
                     },
                     "email": {
-                      "description": "The ACME account's contact, told of certificates about to expire.",
+                      "description": "The ACME account's contact, for the certificate authority's notices about the account.",
                       "format": "email",
                       "type": "string"
                     },
@@ -4953,7 +4959,7 @@
                   "items": {
                     "maxLength": 256,
                     "minLength": 1,
-                    "pattern": "^[^,\\s]+$",
+                    "pattern": "^[^\\p{Cc}\"]+$",
                     "type": "string"
                   },
                   "maxItems": 64,
@@ -5010,14 +5016,14 @@
                       "default": ".",
                       "description": "The directory synced, with plain manifests or a kustomization; the repository's root by default.",
                       "maxLength": 1024,
-                      "pattern": "^[A-Za-z0-9._/-]+$",
+                      "pattern": "^\\P{Cc}+$",
                       "type": "string"
                     },
                     "revision": {
                       "default": "main",
                       "description": "A branch, or a full ref such as refs/tags/v1.",
                       "maxLength": 255,
-                      "pattern": "^[A-Za-z0-9._/-]+$",
+                      "pattern": "^[^\\p{Cc} ~^:?*\\[\\\\]+$",
                       "type": "string"
                     },
                     "url": {
@@ -5043,6 +5049,10 @@
                     {
                       "message": "A token goes into the cluster's gitops credential, not into the URL.",
                       "rule": "!self.url.matches('^https://[^/]*@')"
+                    },
+                    {
+                      "message": "The revision is a name git takes for a branch or tag, as git check-ref-format says.",
+                      "rule": "!has(self.revision) || !self.revision.matches('(^|/)[.]|[.]lock(/|$)|[.][.]|//|@[{]|^/|[/.]$|^@$')"
                     },
                     {
                       "message": "The path stays inside the repository.",
@@ -5453,6 +5463,7 @@
                   },
                   "groupsClaim": {
                     "default": "groups",
+                    "pattern": "^[^\\],\\s]*$",
                     "type": "string"
                   },
                   "groupsPrefix": {
@@ -5485,6 +5496,7 @@
                   },
                   "usernameClaim": {
                     "default": "email",
+                    "pattern": "^[^\\],\\s]*$",
                     "type": "string"
                   },
                   "usernamePrefix": {
@@ -5562,7 +5574,7 @@
                     "properties": {
                       "key": {
                         "maxLength": 317,
-                        "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$",
+                        "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$",
                         "type": "string"
                       },
                       "value": {
@@ -5614,7 +5626,7 @@
                       },
                       "key": {
                         "maxLength": 317,
-                        "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$",
+                        "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$",
                         "type": "string"
                       },
                       "value": {
@@ -7699,7 +7711,7 @@
                       "type": "string"
                     },
                     "email": {
-                      "description": "The ACME account's contact, told of certificates about to expire.",
+                      "description": "The ACME account's contact, for the certificate authority's notices about the account.",
                       "format": "email",
                       "type": "string"
                     },
@@ -8002,7 +8014,7 @@
                   "items": {
                     "maxLength": 256,
                     "minLength": 1,
-                    "pattern": "^[^,\\s]+$",
+                    "pattern": "^[^\\p{Cc}\"]+$",
                     "type": "string"
                   },
                   "maxItems": 64,
@@ -8059,14 +8071,14 @@
                       "default": ".",
                       "description": "The directory synced, with plain manifests or a kustomization; the repository's root by default.",
                       "maxLength": 1024,
-                      "pattern": "^[A-Za-z0-9._/-]+$",
+                      "pattern": "^\\P{Cc}+$",
                       "type": "string"
                     },
                     "revision": {
                       "default": "main",
                       "description": "A branch, or a full ref such as refs/tags/v1.",
                       "maxLength": 255,
-                      "pattern": "^[A-Za-z0-9._/-]+$",
+                      "pattern": "^[^\\p{Cc} ~^:?*\\[\\\\]+$",
                       "type": "string"
                     },
                     "url": {
@@ -8092,6 +8104,10 @@
                     {
                       "message": "A token goes into the cluster's gitops credential, not into the URL.",
                       "rule": "!self.url.matches('^https://[^/]*@')"
+                    },
+                    {
+                      "message": "The revision is a name git takes for a branch or tag, as git check-ref-format says.",
+                      "rule": "!has(self.revision) || !self.revision.matches('(^|/)[.]|[.]lock(/|$)|[.][.]|//|@[{]|^/|[/.]$|^@$')"
                     },
                     {
                       "message": "The path stays inside the repository.",
@@ -8498,6 +8514,7 @@
                   },
                   "groupsClaim": {
                     "default": "groups",
+                    "pattern": "^[^\\],\\s]*$",
                     "type": "string"
                   },
                   "groupsPrefix": {
@@ -8530,6 +8547,7 @@
                   },
                   "usernameClaim": {
                     "default": "email",
+                    "pattern": "^[^\\],\\s]*$",
                     "type": "string"
                   },
                   "usernamePrefix": {
@@ -8607,7 +8625,7 @@
                     "properties": {
                       "key": {
                         "maxLength": 317,
-                        "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$",
+                        "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$",
                         "type": "string"
                       },
                       "value": {
@@ -8659,7 +8677,7 @@
                       },
                       "key": {
                         "maxLength": 317,
-                        "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$",
+                        "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$",
                         "type": "string"
                       },
                       "value": {
@@ -10703,7 +10721,7 @@
                       "type": "string"
                     },
                     "email": {
-                      "description": "The ACME account's contact, told of certificates about to expire.",
+                      "description": "The ACME account's contact, for the certificate authority's notices about the account.",
                       "format": "email",
                       "type": "string"
                     },
@@ -11006,7 +11024,7 @@
                   "items": {
                     "maxLength": 256,
                     "minLength": 1,
-                    "pattern": "^[^,\\s]+$",
+                    "pattern": "^[^\\p{Cc}\"]+$",
                     "type": "string"
                   },
                   "maxItems": 64,
@@ -11063,14 +11081,14 @@
                       "default": ".",
                       "description": "The directory synced, with plain manifests or a kustomization; the repository's root by default.",
                       "maxLength": 1024,
-                      "pattern": "^[A-Za-z0-9._/-]+$",
+                      "pattern": "^\\P{Cc}+$",
                       "type": "string"
                     },
                     "revision": {
                       "default": "main",
                       "description": "A branch, or a full ref such as refs/tags/v1.",
                       "maxLength": 255,
-                      "pattern": "^[A-Za-z0-9._/-]+$",
+                      "pattern": "^[^\\p{Cc} ~^:?*\\[\\\\]+$",
                       "type": "string"
                     },
                     "url": {
@@ -11096,6 +11114,10 @@
                     {
                       "message": "A token goes into the cluster's gitops credential, not into the URL.",
                       "rule": "!self.url.matches('^https://[^/]*@')"
+                    },
+                    {
+                      "message": "The revision is a name git takes for a branch or tag, as git check-ref-format says.",
+                      "rule": "!has(self.revision) || !self.revision.matches('(^|/)[.]|[.]lock(/|$)|[.][.]|//|@[{]|^/|[/.]$|^@$')"
                     },
                     {
                       "message": "The path stays inside the repository.",
@@ -11457,6 +11479,7 @@
                   },
                   "groupsClaim": {
                     "default": "groups",
+                    "pattern": "^[^\\],\\s]*$",
                     "type": "string"
                   },
                   "groupsPrefix": {
@@ -11489,6 +11512,7 @@
                   },
                   "usernameClaim": {
                     "default": "email",
+                    "pattern": "^[^\\],\\s]*$",
                     "type": "string"
                   },
                   "usernamePrefix": {
@@ -11566,7 +11590,7 @@
                     "properties": {
                       "key": {
                         "maxLength": 317,
-                        "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$",
+                        "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$",
                         "type": "string"
                       },
                       "value": {
@@ -11618,7 +11642,7 @@
                       },
                       "key": {
                         "maxLength": 317,
-                        "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$",
+                        "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$",
                         "type": "string"
                       },
                       "value": {

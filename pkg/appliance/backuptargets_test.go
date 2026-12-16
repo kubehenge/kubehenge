@@ -22,6 +22,13 @@ func TestBackupTargets(t *testing.T) {
 		"http endpoint":     func(t *BackupTarget) { t.Endpoint = "http://s3.example.org" },
 		"endpoint with key": func(t *BackupTarget) { t.Endpoint = "https://key:secret@s3.example.org" },
 		"prefix with /":     func(t *BackupTarget) { t.Prefix = "/site" },
+		"prefix with ..":    func(t *BackupTarget) { t.Prefix = "a/../b" },
+		"hidden prefix":     func(t *BackupTarget) { t.Prefix = ".hidden" },
+		"capital scheme":    func(t *BackupTarget) { t.Endpoint = "HTTPS://s3.example.org" },
+		"empty query":       func(t *BackupTarget) { t.Endpoint = "https://s3.example.org?" },
+		"empty fragment":    func(t *BackupTarget) { t.Endpoint = "https://s3.example.org#" },
+		"space in path":     func(t *BackupTarget) { t.Endpoint = "https://s3.example.org/a b?" },
+		"endpoint too long": func(t *BackupTarget) { t.Endpoint = "https://s3.example.org/" + strings.Repeat("a", 2048) },
 		"region":            func(t *BackupTarget) { t.Region = "EU Central" },
 		"not a CA":          func(t *BackupTarget) { t.CACertificate = "nonsense" },
 	} {

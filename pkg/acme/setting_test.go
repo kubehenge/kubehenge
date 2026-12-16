@@ -227,13 +227,21 @@ func TestSavingAgainKeepsSecretsLeftEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	again := secretRequest()
-	again.DNSCredentials["FAKE_TOKEN"], again.ExternalAccountBinding.HMACKey = "", ""
+	again.DNSCredentials["FAKE_TOKEN"], again.ExternalAccountBinding.HMACKey = "\n", ""
 	if _, err := m.Save(again); err != nil {
 		t.Fatal(err)
 	}
 	set, _, err := m.load()
 	if err != nil || set.DNSCredentials["FAKE_TOKEN"] != tokenSecret || set.HMACKey != hmacSecret {
 		t.Errorf("the saved setting is %+v (%v)", set, err)
+	}
+	pasted := secretRequest()
+	pasted.DNSCredentials["FAKE_TOKEN"] = tokenSecret + "\n"
+	if _, err = m.Save(pasted); err != nil {
+		t.Fatal(err)
+	}
+	if set, _, err = m.load(); err != nil || set.DNSCredentials["FAKE_TOKEN"] != tokenSecret {
+		t.Errorf("a pasted token with a newline is saved as %q (%v)", set.DNSCredentials["FAKE_TOKEN"], err)
 	}
 	// The view names no directory CA, so saving the same directory again keeps it, and another
 	// directory drops it.

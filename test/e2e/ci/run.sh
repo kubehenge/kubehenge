@@ -320,6 +320,44 @@ templates_made() {
         exit 1
     fi
     sed 's/ *$//' "${work}/templates.txt" >> "${work}/templates-made"
+    # The controller offers a template made here, outside it, only at its next look, and the API server
+    # refuses a cluster on a template it does not offer yet. node-image-refresh makes its second later.
+    while read -r options; do
+        case "${KUBEHENGE_E2E_ROCKY_TEMPLATE:-}" in *" ${options}") continue ;; *) ;; esac
+        waited=0
+        # shellcheck disable=SC2086,SC2310 # one option or argument per word, a failed read is a retry
+        until offered ${options}; do
+            if [ "${waited}" -ge 180 ]; then
+                echo "the class does not offer the template ${options} after 3 minutes" >&2
+                exit 1
+            fi
+            sleep 5
+            waited=$((waited + 5))
+        done
+    done < "${work}/templates.txt"
+}
+
+# offered <distribution> [<flag> <value>]...: whether the distribution's class offers the template
+# made with those options, on the class's default node OS unless --node-os names another.
+offered() {
+    offered_class=kubehenge-$1 offered_os='' offered_version=''
+    shift
+    while [ "$#" -ge 2 ]; do
+        case "$1" in
+            --node-os) offered_os=$2 ;;
+            --kubernetes-version | --talos-version) offered_version=${2#v} ;;
+            *) ;;
+        esac
+        shift 2
+    done
+    kubectl -n kubehenge-system get clusterclass "${offered_class}" -o json 2> /dev/null |
+        jq -e --arg os "${offered_os}" --arg v "${offered_version}" '
+            ([.spec.variables[]? | select(.name == "nodeOS") | .schema.openAPIV3Schema.default | "\(.family)-\(.release)"] | first // "") as $default
+            | (if $os == "" then $default else $os end) as $os
+            | .metadata.annotations // {}
+            | if .["kubehenge.dev/kubeadm-versions"] then .["kubehenge.dev/kubeadm-versions"] | fromjson | .[$os] // [] | map(ltrimstr("v")) | index($v)
+              elif .["kubehenge.dev/talos-templates"] then .["kubehenge.dev/talos-templates"] | split(",") | map(ltrimstr("v")) | if $v == "" then length > 0 else index($v) end
+              else .["kubehenge.dev/node-os-templates"] // "" | split(",") | index($os) end' > /dev/null
 }
 
 if [ "${built}" = true ]; then

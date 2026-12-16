@@ -11,6 +11,7 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
 // oidcVariable is the variable naming the identity providers a cluster's API server trusts.
@@ -30,7 +31,7 @@ func parseOIDC(raw json.RawMessage) ([]appliance.OIDCProvider, error) {
 	if err := dec.Decode(&providers); err != nil {
 		return nil, fmt.Errorf("oidc: a list of providers: %w", err)
 	}
-	if err := appliance.ValidOIDC(providers); err != nil {
+	if err := provisioner.ValidOIDC(providers); err != nil {
 		return nil, fmt.Errorf("oidc: %w", err)
 	}
 	return providers, nil

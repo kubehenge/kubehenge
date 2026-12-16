@@ -3,8 +3,10 @@ package ui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
@@ -23,6 +25,22 @@ type managementBackupsView struct {
 	Targets []string `json:"targets"`
 	// KeysStored tells that an access key is kept, which a change of the settings may keep.
 	KeysStored bool `json:"keysStored"`
+	// UnreadableSpecs are the stored specs a key replacement left alone because no known key opens them.
+	UnreadableSpecs []string `json:"unreadableSpecs,omitempty"`
+	// SpecWarning says that an import left stored specs that its keys cannot open.
+	SpecWarning string `json:"specWarning,omitempty"`
+}
+
+// specsOlderThanImport words the warning of an export older than the last spec key replacement.
+func specsOlderThanImport(n int) string {
+	if n == 0 {
+		return ""
+	}
+	what := "stored specs cannot"
+	if n == 1 {
+		what = "stored spec cannot"
+	}
+	return fmt.Sprintf("This export predates the last key replacement, so %d %s be opened. A newer export is needed.", n, what)
 }
 
 // managementSnapshotsView lists the snapshots in the target, or why it cannot.
@@ -133,6 +151,26 @@ func (s *Server) configureManagementBackups(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, s.managementBackupsOf())
 }
 
+// rotateSpecKey replaces the recovery key that opens the stored specs' Secrets and re-seals them.
+func (s *Server) rotateSpecKey(w http.ResponseWriter, r *http.Request, u user) {
+	if !s.mayBackUpManagement(w, r, u) {
+		return
+	}
+	unreadable, err := s.Appliance.RotateSpecKey(r.Context())
+	if errors.Is(err, appliance.ErrNoEtcdBackups) {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.Log.Info("recovery key for stored specs replaced", "user", u.ticket.Username, "unreadable", len(unreadable))
+	v := s.managementBackupsOf()
+	v.UnreadableSpecs = unreadable
+	writeJSON(w, http.StatusOK, v)
+}
+
 func (s *Server) stopManagementBackups(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.mayBackUpManagement(w, r, u) {
 		return
@@ -180,8 +218,14 @@ func (s *Server) snapshotManagement(ctx context.Context, now time.Time) {
 func (s *Server) restoreManagementEtcd(w http.ResponseWriter, r *http.Request, u user) {
 	var req struct {
 		Passphrase string `json:"passphrase"`
+		// Confirm restores although clusters are busy: they lose their changes since the snapshot.
+		Confirm bool `json:"confirm"`
 	}
 	if !readJSON(w, r, &req) || !s.mayBackUpManagement(w, r, u) {
+		return
+	}
+	if busy := s.busyClusters(r.Context()); len(busy) > 0 && !req.Confirm {
+		writeError(w, http.StatusConflict, fmt.Sprintf("%d clusters are busy: %s. Confirm to restore anyway", len(busy), strings.Join(busy, ", ")))
 		return
 	}
 	done, ok := s.reservePassphrase(w, u)

@@ -148,6 +148,9 @@ func validateRolloutRequest(ctx context.Context, old, c *clusterv1.Cluster, clas
 	if !asked || (old != nil && old.Annotations[NodeImageRolloutAnnotation] == tag) {
 		return nil
 	}
+	if why := Busy(c); why != "" {
+		return invalid(c, field.ErrorList{field.Forbidden(field.NewPath("metadata", "annotations").Key(NodeImageRolloutAnnotation), BusyRefusal(why))})
+	}
 	class, err := classOf(ctx)
 	if err != nil || class == nil {
 		return err

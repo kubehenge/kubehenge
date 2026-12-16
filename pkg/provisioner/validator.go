@@ -3,6 +3,7 @@ package provisioner
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -47,8 +48,16 @@ func (v *ClusterValidator) ValidateUpdate(ctx context.Context, old, c *clusterv1
 	return v.validate(ctx, old, c)
 }
 
-// ValidateDelete implements admission.Validator.
-func (*ClusterValidator) ValidateDelete(context.Context, *clusterv1.Cluster) (admission.Warnings, error) {
+// ValidateDelete implements admission.Validator. A cluster that is busy is not deleted, whatever
+// kubehenge.dev/allow-deletion says. The chart's webhook asks only for clusters that carry a note
+// of what keeps them busy, so a deletion needs no controller otherwise.
+func (v *ClusterValidator) ValidateDelete(_ context.Context, c *clusterv1.Cluster) (admission.Warnings, error) {
+	if !Owns(c, v.Hooks.ClassNamespace) || !c.DeletionTimestamp.IsZero() {
+		return nil, nil
+	}
+	if why := Busy(c); why != "" {
+		return nil, apierrors.NewForbidden(clusterv1.GroupVersion.WithResource("clusters").GroupResource(), c.Name, errors.New(BusyRefusal(why))) //nolint:wrapcheck // made here, not passed on
+	}
 	return nil, nil
 }
 
@@ -66,11 +75,20 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	if errs := validateDeleteSnapshots(c); len(errs) > 0 {
 		return nil, invalid(c, errs)
 	}
-	if errs := validateRestoreRequest(old, c); len(errs) > 0 {
+	if errs := validateClusterSilence(old, c, v.Hooks.now()); len(errs) > 0 {
+		return nil, invalid(c, errs)
+	}
+	if errs := validateRestoreOverRestore(old, c); len(errs) > 0 {
 		return nil, invalid(c, errs)
 	}
 	if !c.DeletionTimestamp.IsZero() {
 		return nil, validateDeleting(ctx, old, c, classOf)
+	}
+	if err := validateRestoring(ctx, old, c, v.Hooks.ClassNamespace); err != nil {
+		return nil, err
+	}
+	if err := validateRestoreRequest(old, c); err != nil {
+		return nil, err
 	}
 	if err := validateRolloutRequest(ctx, old, c, classOf); err != nil {
 		return nil, err
@@ -104,10 +122,10 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	return append(warnings, more...), err
 }
 
-// validateRestoreRequest refuses a different etcd restore request while one is unfinished, as the
+// validateRestoreOverRestore refuses a different etcd restore request while one is unfinished, as the
 // interface does: the controller would start the new one with a fresh status and lose what the
 // first one paused. Taking the request away, as the controller does at the end, is no new request.
-func validateRestoreRequest(old, c *clusterv1.Cluster) field.ErrorList {
+func validateRestoreOverRestore(old, c *clusterv1.Cluster) field.ErrorList {
 	next := c.Annotations[EtcdRestoreAnnotation]
 	if old == nil || next == "" || next == old.Annotations[EtcdRestoreAnnotation] || !RestoreInProgress(old) {
 		return nil
@@ -134,7 +152,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	errs = append(errs, v.validateNodeNIC(pveCtx, old, c)...)
 	firewallErrs, firewallWarnings := v.validateFirewall(pveCtx, old, c)
 	errs = append(errs, firewallErrs...)
-	errs = append(errs, v.validateNodeOS(pveCtx, reads, old, c)...)
+	errs = append(errs, v.validateNodeOSTemplatesAndFits(pveCtx, reads, old, c, class)...)
 	errs = append(errs, v.validateNUMA(pveCtx, reads, old, c, class)...)
 	warnings := slices.Concat(firewallWarnings, v.Hooks.memoryShort(pveCtx, reads, old, c, class))
 	errs = append(errs, v.validateSettings(pveCtx, reads, old, c, class)...)
@@ -162,7 +180,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	}
 	errs = append(errs, validateCertificates(c)...)
 	errs = append(errs, validateMonitoring(c)...)
-	errs = append(errs, append(validateGitOps(c), v.validateGitOpsRight(ctx, old, c)...)...)
+	errs = append(errs, slices.Concat(validateOIDC(c), validateGitOps(c), v.validateGitOpsRight(ctx, old, c))...)
 	errs = append(errs, validateEgress(c)...)
 	errs = append(errs, validateNodeSite(old, c, time.Now())...)
 	errs = append(errs, validateUpgradeWindow(old, c)...)
@@ -467,6 +485,11 @@ func validateGitOps(c *clusterv1.Cluster) field.ErrorList {
 	if g.Enabled && g.Repository.CABundle != "" {
 		if caErr := g.checkRepositoryCA(); caErr != nil {
 			return field.ErrorList{field.Invalid(path.Child("repository", "caBundle"), nil, caErr.Error())}
+		}
+	}
+	if g.Enabled {
+		if errs := g.checkSecretNames(path); len(errs) > 0 {
+			return errs
 		}
 	}
 	if !g.Enabled || (!g.UI && len(g.Admins) == 0) {

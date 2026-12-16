@@ -86,7 +86,7 @@ func TestVolumeOwnerIsProtectedWhenCreatedAndWhenFound(t *testing.T) {
 	created := newFakePVE("a", nil)
 	created.destroyed, created.token, created.clusterName = true, true, "lab"
 	created.nextIDs = []int{4242}
-	p := &Proxmox{Client: serve(t, created), Settings: Settings{Role: "kubehenge-cluster"}}
+	p := withSettings(serveCloud(t, created), &Settings{Role: "kubehenge-cluster"})
 	if _, err := p.Ensure(ctx, webNames, Access{}, Credentials{TokenID: webNames.TokenID(), TokenSecret: "s3cret"}, func(Credentials) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestVolumeOwnerIsProtectedWhenCreatedAndWhenFound(t *testing.T) {
 
 	existing := newFakePVE("a", nil)
 	existing.token, existing.clusterName = true, "lab"
-	p = &Proxmox{Client: serve(t, existing), Settings: Settings{Role: "kubehenge-cluster"}}
+	p = withSettings(serveCloud(t, existing), &Settings{Role: "kubehenge-cluster"})
 	held := Credentials{TokenID: webNames.TokenID(), TokenSecret: "s3cret", VolumeOwner: 4242, VolumeOwnerNode: "a"}
 	if _, err := p.Ensure(ctx, webNames, Access{}, held, func(Credentials) error { return nil }); err != nil {
 		t.Fatal(err)

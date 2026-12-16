@@ -1332,7 +1332,7 @@ func overlay(base, values map[string]any) map[string]any {
 }
 
 func credentialsSecretName(cluster *clusterv1.Cluster) string {
-	return cluster.Name + "-proxmox-token"
+	return cluster.Name + ".proxmox-token"
 }
 
 // credentialsSecret keeps what Ensure returned, so that later reconciles neither replace the token

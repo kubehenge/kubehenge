@@ -312,7 +312,7 @@ func TestIntegrationClusterLifecycle(t *testing.T) { //nolint:paralleltest // st
 		t.Fatalf("finalizers %v", got.Finalizers)
 	}
 	creds := &corev1.Secret{}
-	if err := c.Get(ctx, client.ObjectKey{Namespace: "team-a", Name: "web-proxmox-token"}, creds); err != nil {
+	if err := c.Get(ctx, client.ObjectKey{Namespace: "team-a", Name: "web.proxmox-token"}, creds); err != nil {
 		t.Fatal(err)
 	}
 	if !isReady(creds) || len(creds.OwnerReferences) != 1 || creds.OwnerReferences[0].UID != got.UID {

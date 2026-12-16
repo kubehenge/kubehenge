@@ -9,6 +9,8 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
+	"slices"
 	"strings"
 
 	"filippo.io/age"
@@ -27,10 +29,18 @@ var (
 // StoreClusterSpec writes a cluster's exported spec into the target the management cluster's etcd
 // is backed up to. Only the appliance holds that target's access key, which is why it writes the
 // specs and the controller does not. It answers ErrNoEtcdBackups where there is no target.
-func (a *Appliance) StoreClusterSpec(ctx context.Context, namespace, name string, spec []byte) error {
+// build makes the spec with the sealer it is given. It runs under the lock a rotation holds, so a
+// rotation cannot change the key between the sealing and the write.
+func (a *Appliance) StoreClusterSpec(ctx context.Context, namespace, name string, build func(seal provisioner.SecretSealer) ([]byte, error)) error {
 	b, err := a.backupSetup()
 	if err != nil {
 		return err
+	}
+	a.specMu.Lock()
+	defer a.specMu.Unlock()
+	spec, err := build(a.SealSpecSecret)
+	if err != nil {
+		return fmt.Errorf("sealing the spec of %s/%s: %w", namespace, name, err)
 	}
 	if _, err := b.store.Put(ctx, provisioner.ClusterSpecKey(b.target.Prefix, namespace, name), bytes.NewReader(spec), map[string]string{"content-type": "application/yaml"}); err != nil {
 		return fmt.Errorf("storing the spec of %s/%s in target %s: %w", namespace, name, b.target.Name, err)
@@ -60,6 +70,11 @@ func (a *Appliance) specIdentity() (*age.HybridIdentity, error) {
 func (a *Appliance) ensureSpecIdentity() (*age.HybridIdentity, error) {
 	id, err := a.specIdentity()
 	if !errors.Is(err, ErrNoSpecKey) {
+		return id, err
+	}
+	a.keyMu.Lock()
+	defer a.keyMu.Unlock()
+	if id, err = a.specIdentity(); !errors.Is(err, ErrNoSpecKey) {
 		return id, err
 	}
 	id, err = age.GenerateHybridIdentity()
@@ -92,6 +107,10 @@ func (a *Appliance) SealSpecSecret(plain []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return a.sealToRecipients(id, plain)
+}
+
+func (a *Appliance) sealToRecipients(id *age.HybridIdentity, plain []byte) (string, error) {
 	recipients := []age.Recipient{id.Recipient()}
 	for _, key := range a.SpecRecipients() {
 		r, perr := age.ParseHybridRecipient(key)
@@ -117,11 +136,266 @@ func (a *Appliance) SealSpecSecret(plain []byte) (string, error) {
 // OpenSpecSecret opens what SealSpecSecret sealed. It answers ErrNoSpecKey where the appliance has
 // no key and ErrWrongSpecKey where the key is not the one that sealed it.
 func (a *Appliance) OpenSpecSecret(sealed string) ([]byte, error) {
-	id, err := a.specIdentity()
+	ids, err := a.specIdentities()
 	if err != nil {
 		return nil, err
 	}
-	return OpenSealedSecret(sealed, id)
+	return OpenSealedSecret(sealed, ids...)
+}
+
+func (a *Appliance) retiringKeyFile() string { return a.etcdBackupFile("spec-recovery.retiring.key") }
+
+// retiringSpecIdentity is the key a rotation replaced, kept until every stored spec is re-sealed.
+func (a *Appliance) retiringSpecIdentity() (*age.HybridIdentity, bool) {
+	raw, err := os.ReadFile(a.retiringKeyFile())
+	if err != nil {
+		return nil, false
+	}
+	id, err := age.ParseHybridIdentity(strings.TrimSpace(string(raw)))
+	return id, err == nil
+}
+
+// specIdentities are the keys that open stored specs: the current one, then the retiring one.
+func (a *Appliance) specIdentities() ([]age.Identity, error) {
+	cur, err := a.specIdentity()
+	if err != nil {
+		return nil, err
+	}
+	ids := []age.Identity{cur}
+	if old, ok := a.retiringSpecIdentity(); ok {
+		ids = append(ids, old)
+	}
+	return ids, nil
+}
+
+// RotateSpecKey makes a new recovery key and re-seals every stored spec to it and the extra
+// recipients. It returns the object keys of the specs that neither key opens, which it leaves as
+// they are. The old key stays beside the new one until every spec is re-sealed and read back, so
+// a run that stops halfway is finished by the next. Specs sealed to a removed recipient are
+// re-sealed the same way.
+func (a *Appliance) RotateSpecKey(ctx context.Context) ([]string, error) {
+	if err := a.beginSpecRotation(); err != nil {
+		return nil, err
+	}
+	return a.resealSpecs(ctx)
+}
+
+// beginSpecRotation switches to a new key unless a rotation is still waiting to finish.
+func (a *Appliance) beginSpecRotation() error {
+	a.specMu.Lock()
+	defer a.specMu.Unlock()
+	cur, err := a.ensureSpecIdentity()
+	if err != nil {
+		return err
+	}
+	old, pending := a.retiringSpecIdentity()
+	if !pending {
+		if err = WriteFileAtomic(a.retiringKeyFile(), []byte(cur.String())); err != nil {
+			return err
+		}
+	} else if old.String() != cur.String() {
+		return nil
+	}
+	fresh, err := age.GenerateHybridIdentity()
+	if err != nil {
+		return fmt.Errorf("making the recovery key: %w", err)
+	}
+	return WriteFileAtomic(a.specKeyFile(), []byte(fresh.String()))
+}
+
+// errSpecUnreadable marks a stored spec that neither the current nor the retiring key opens.
+var errSpecUnreadable = errors.New("no known recovery key opens the spec")
+
+// errSpecNeedsOldKey marks an unreadable spec with a Secret that only the retiring key opens.
+var errSpecNeedsOldKey = fmt.Errorf("%w, and the retiring key opens some of its Secrets", errSpecUnreadable)
+
+// resealSpecs re-seals each stored spec to the current key and recipients, and retires the old key
+// once all are done. A spec that fails keeps the old key, and the error says to run it again. A
+// spec that no known key opens was unreadable already, so it is skipped, logged and returned.
+func (a *Appliance) resealSpecs(ctx context.Context) ([]string, error) {
+	b, err := a.backupSetup()
+	if err != nil {
+		return nil, err
+	}
+	objs, err := b.store.List(ctx, path.Join(b.target.Prefix, "clusters")+"/")
+	if err != nil {
+		return nil, fmt.Errorf("listing the stored specs: %w", err)
+	}
+	var errs []error
+	var unreadable []string
+	keepOld := false
+	for i := range objs {
+		if path.Base(objs[i].Key) != provisioner.ClusterSpecFile {
+			continue
+		}
+		err = a.resealStored(ctx, b.store, objs[i].Key)
+		switch {
+		case errors.Is(err, errSpecUnreadable):
+			a.Log.Warn("a stored spec is not opened by any known recovery key and is left as it is", "object", objs[i].Key)
+			unreadable = append(unreadable, objs[i].Key)
+			if errors.Is(err, errSpecNeedsOldKey) {
+				keepOld = true
+			}
+		case err != nil:
+			errs = append(errs, fmt.Errorf("re-sealing %s: %w", objs[i].Key, err))
+		}
+	}
+	if len(errs) > 0 {
+		return unreadable, fmt.Errorf("not every stored spec is re-sealed, run it again: %w", errors.Join(errs...))
+	}
+	if keepOld {
+		a.Log.Warn("the retiring recovery key is kept, since an unreadable spec has Secrets only it opens")
+		return unreadable, nil
+	}
+	a.specMu.Lock()
+	defer a.specMu.Unlock()
+	if err = os.Remove(a.retiringKeyFile()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return unreadable, fmt.Errorf("retiring the old recovery key: %w", err)
+	}
+	return unreadable, nil
+}
+
+// resealStored reads a spec fresh under the lock that every write of a spec holds, re-seals it,
+// writes it and reads it back.
+func (a *Appliance) resealStored(ctx context.Context, store provisioner.ObjectStore, key string) error {
+	a.specMu.Lock()
+	defer a.specMu.Unlock()
+	raw, err := readStored(ctx, store, key)
+	if err != nil {
+		return err
+	}
+	sealed, err := a.resealSpec(raw)
+	if errors.Is(err, ErrWrongSpecKey) {
+		if a.onlyRetiringKeyOpens(raw) {
+			return errSpecNeedsOldKey
+		}
+		return errSpecUnreadable
+	}
+	if err != nil {
+		return err
+	}
+	if _, err = store.Put(ctx, key, bytes.NewReader(sealed), map[string]string{"content-type": "application/yaml"}); err != nil {
+		return fmt.Errorf("writing it: %w", err)
+	}
+	back, err := readStored(ctx, store, key)
+	if err != nil {
+		return err
+	}
+	cur, err := a.specIdentity()
+	if err != nil {
+		return err
+	}
+	secrets, err := provisioner.ParseSpecSecrets(back)
+	if err != nil {
+		return fmt.Errorf("reading it back: %w", err)
+	}
+	for i := range secrets {
+		if secrets[i].Sealed == "" {
+			continue
+		}
+		if _, err = OpenSealedSecret(secrets[i].Sealed, cur); err != nil {
+			return fmt.Errorf("read back: %w", err)
+		}
+	}
+	return nil
+}
+
+// onlyRetiringKeyOpens tells whether a spec has a Secret that the retiring key opens and the
+// current one does not.
+func (a *Appliance) onlyRetiringKeyOpens(raw []byte) bool {
+	old, ok := a.retiringSpecIdentity()
+	cur, err := a.specIdentity()
+	secrets, perr := provisioner.ParseSpecSecrets(raw)
+	if !ok || err != nil || perr != nil {
+		return false
+	}
+	return slices.ContainsFunc(secrets, func(s provisioner.SpecSecret) bool {
+		if s.Sealed == "" {
+			return false
+		}
+		if _, err := OpenSealedSecret(s.Sealed, cur); err == nil {
+			return false
+		}
+		_, err := OpenSealedSecret(s.Sealed, old)
+		return err == nil
+	})
+}
+
+func readStored(ctx context.Context, store provisioner.ObjectStore, key string) ([]byte, error) {
+	rc, err := store.Get(ctx, key)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the caller names the spec
+	}
+	defer func() { _ = rc.Close() }()
+	raw, err := io.ReadAll(rc)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", key, err)
+	}
+	return raw, nil
+}
+
+// resealSpec seals every Secret of a spec again to the current key and recipients. It opens them
+// with the current and the retiring key, so a spec in either state comes out the same.
+func (a *Appliance) resealSpec(raw []byte) ([]byte, error) {
+	secrets, err := provisioner.ParseSpecSecrets(raw)
+	if err != nil {
+		return nil, fmt.Errorf("reading the spec: %w", err)
+	}
+	for i := range secrets {
+		old := secrets[i].Sealed
+		if old == "" {
+			continue
+		}
+		plain, err := a.OpenSpecSecret(old)
+		if err != nil {
+			return nil, fmt.Errorf("the Secret %s/%s: %w", secrets[i].Namespace, secrets[i].Name, err)
+		}
+		fresh, err := a.SealSpecSecret(plain)
+		if err != nil {
+			return nil, err
+		}
+		if raw = bytes.Replace(raw, []byte(old), []byte(fresh), 1); !bytes.Contains(raw, []byte(fresh)) {
+			return nil, fmt.Errorf("the Secret %s/%s: its sealed values are not where they were read", secrets[i].Namespace, secrets[i].Name)
+		}
+	}
+	return raw, nil
+}
+
+// unreadableSpecs counts the stored specs that carry a Secret the appliance's keys do not open.
+// A target it cannot read counts none.
+func (a *Appliance) unreadableSpecs(ctx context.Context) int {
+	b, err := a.backupSetup()
+	if err != nil {
+		return 0
+	}
+	objs, err := b.store.List(ctx, path.Join(b.target.Prefix, "clusters")+"/")
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for i := range objs {
+		if path.Base(objs[i].Key) != provisioner.ClusterSpecFile {
+			continue
+		}
+		raw, err := readStored(ctx, b.store, objs[i].Key)
+		if err != nil {
+			continue
+		}
+		secrets, err := provisioner.ParseSpecSecrets(raw)
+		if err != nil {
+			continue
+		}
+		if slices.ContainsFunc(secrets, func(s provisioner.SpecSecret) bool {
+			if s.Sealed == "" {
+				return false
+			}
+			_, err := a.OpenSpecSecret(s.Sealed)
+			return errors.Is(err, ErrWrongSpecKey)
+		}) {
+			n++
+		}
+	}
+	return n
 }
 
 // ParseSpecIdentities reads the age identities (secret keys, one per line, comments allowed) of an

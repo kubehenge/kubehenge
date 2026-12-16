@@ -47,9 +47,33 @@ describe("credential field", () => {
       key: `PUT ${path}`,
       body: { values: { accessKeyID: "AKIA1", secretAccessKey: "s3cr3t" } },
     });
+    expect(calls.at(-1)?.body).not.toHaveProperty("resourceVersion");
     // The values do not linger in the page once the server has them.
     expect(screen.queryByLabelText("Secret access key")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Replace…" })).toBeInTheDocument();
+  });
+
+  it("replaces the version it was opened against, and shows the refusal of a stale one", async () => {
+    const routes: Record<string, Route> = {
+      [`GET ${path}`]: { body: { purpose: "backup", set: true, resourceVersion: "7", canChange: true } },
+      [`PUT ${path}`]: { status: 412, body: { error: "the credential changed meanwhile. Reload and try again" } },
+    };
+    const calls = fakeServer(routes);
+    const user = userEvent.setup({ delay: null });
+    render(
+      <CredentialField
+        label="Backup target keys"
+        purpose="backup"
+        cluster={{ namespace: "clusters", name: "one" }}
+        keys={s3}
+      />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Replace…" }));
+    await user.type(screen.getByLabelText("Access key ID"), "AKIA1");
+    await user.type(screen.getByLabelText("Secret access key"), "s3cr3t{Enter}");
+
+    await expect(screen.findByText(/Reload and try again/u)).resolves.toBeInTheDocument();
+    expect(calls.at(-1)).toMatchObject({ key: `PUT ${path}`, body: { resourceVersion: "7" } });
   });
 
   it("cancels the form on Escape, and puts the cursor in it on opening", async () => {

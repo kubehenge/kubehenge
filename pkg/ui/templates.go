@@ -223,7 +223,7 @@ func (s *Server) templates(ctx context.Context, t *pve.Ticket) ([]templateView, 
 		}
 		v := templateView{VMID: m.VMID, Node: m.Node, Name: m.Name, Tags: templates.ParseTags(m.Tags), Line: m.Name}
 		if o, ok := templates.NodeOSOf(v.Tags); ok {
-			v.NodeOS = nodeOSTitle(o)
+			v.NodeOS = provisioner.NodeOSTitle(o)
 		} else if !slices.ContainsFunc(v.Tags, func(tag string) bool { return strings.HasPrefix(tag, "talos-") }) {
 			v.Unused = true
 		}
@@ -362,6 +362,9 @@ type templateRequest struct {
 }
 
 var proxmoxName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
+// ValidProxmoxName tells whether s is a node, storage, bridge or pool name as the interface takes it.
+func ValidProxmoxName(s string) bool { return proxmoxName.MatchString(s) }
 
 // placementProblems are what is wrong with where the build runs and the network it has.
 func (req *templateRequest) placementProblems() []string {

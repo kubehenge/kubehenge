@@ -51,6 +51,7 @@ const (
 	actionAddPool       = "addPool"
 	actionOptions       = "options"
 	actionAddonChanges  = "addonChanges"
+	actionSilence       = "silence"
 )
 
 // block is why an action cannot start now, in a few words, and where the thing in the way can be
@@ -153,7 +154,7 @@ func (s *Server) applianceBlocks(ready bool) map[string]block {
 func clusterBlocks(c *clusterv1.Cluster, now time.Time) map[string]block {
 	b := map[string]block{}
 	if !c.DeletionTimestamp.IsZero() {
-		for _, action := range []string{actionScale, actionUpgrade, actionPause, actionResume, actionDelete, actionEtcdSnapshot, actionEtcdRestore, actionEtcdDefrag, actionBackUp, actionRestore, actionDeleteBackup} {
+		for _, action := range []string{actionScale, actionUpgrade, actionPause, actionResume, actionDelete, actionEtcdSnapshot, actionEtcdRestore, actionEtcdDefrag, actionBackUp, actionRestore, actionDeleteBackup, actionSilence} {
 			b[action] = block{Why: beingDeleted}
 		}
 		return b
@@ -164,6 +165,9 @@ func clusterBlocks(c *clusterv1.Cluster, now time.Time) map[string]block {
 				b[action] = moving
 			}
 		}
+	}
+	if provisioner.RestoreInProgress(c) {
+		b[actionResume] = block{Why: provisioner.RestoreRunning}
 	}
 	for action, refusal := range map[string]func(*clusterv1.Cluster) string{
 		actionEtcdSnapshot: snapshotRefusal, actionEtcdRestore: restoreRefusal, actionEtcdDefrag: defragRefusal,
@@ -187,10 +191,13 @@ var changeActions = []string{actionScale, actionUpgrade, actionAddPool, actionOp
 // changing is the upgrade or change that has the cluster's topology rolling out now, as a block that
 // links to its run. A change that has stalled is not one: it waits for someone to act on the cluster.
 func changing(c *clusterv1.Cluster, now time.Time) (block, bool) {
+	if why := provisioner.Busy(c); why != "" {
+		return block{Why: why}, true
+	}
 	rec, recent := recentChange(c, now)
 	rolling := false
 	switch {
-	case provisioner.UpgradeRunning(c), c.Annotations[provisioner.TalosUpgradingAnnotation] != "":
+	case provisioner.UpgradeRunning(c):
 		rolling = stalled(c) == ""
 	case recent:
 		reconciled := meta.FindStatusCondition(c.Status.Conditions, clusterv1.ClusterTopologyReconciledCondition)
@@ -207,6 +214,28 @@ func changing(c *clusterv1.Cluster, now time.Time) (block, bool) {
 		b.Link = runPath("change/" + clusterKey(c.Namespace, c.Name))
 	}
 	return b, true
+}
+
+// busyClusters names the clusters that are being upgraded, changed or restored now, read fresh from
+// the management cluster. A management cluster that does not answer has none to name.
+func (s *Server) busyClusters(ctx context.Context) []string {
+	kube := s.currentKube()
+	if kube == nil {
+		return nil
+	}
+	var list clusterv1.ClusterList
+	if err := kube.List(ctx, &list); err != nil {
+		return nil
+	}
+	now := s.now()
+	var names []string
+	for i := range list.Items {
+		if _, busy := changing(&list.Items[i], now); busy {
+			names = append(names, list.Items[i].Name)
+		}
+	}
+	slices.Sort(names)
+	return names
 }
 
 // managementUnanswered is the reason every way in gives while the management cluster does not answer.
@@ -273,7 +302,11 @@ func (s *Server) whileAnswering(next func(http.ResponseWriter, *http.Request, us
 // starting, the one reason the blocked map shows, and returns true when it did.
 func (s *Server) refuseWhileChanging(w http.ResponseWriter, c *clusterv1.Cluster) bool {
 	b, ok := changing(c, s.now())
-	if ok {
+	switch {
+	case !ok:
+	case provisioner.Busy(c) != "":
+		writeError(w, http.StatusConflict, provisioner.BusyRefusal(b.Why))
+	default:
 		writeError(w, http.StatusConflict, b.Why+". Try again once it has settled")
 	}
 	return ok

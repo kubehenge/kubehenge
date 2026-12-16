@@ -244,8 +244,8 @@ func TestClusterOIDC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `[{"certificate_authority":null,"client_id":"k8s","groups_claim":null,"groups_prefix":null,"issuer_url":"https://idp.example","scopes":null,"username_claim":null,"username_prefix":null},` +
-		`{"certificate_authority":null,"client_id":"lab","groups_claim":null,"groups_prefix":null,"issuer_url":"https://login.example","scopes":["email"],"username_claim":"sub","username_prefix":""}]`
+	want := `[{"certificate_authority":null,"client_id":"k8s","groups_claim":null,"groups_prefix":null,"issuer_url":"https://idp.example","public_issuer":false,"scopes":null,"username_claim":null,"username_prefix":null},` +
+		`{"certificate_authority":null,"client_id":"lab","groups_claim":null,"groups_prefix":null,"issuer_url":"https://login.example","public_issuer":false,"scopes":["email"],"username_claim":"sub","username_prefix":""}]`
 	if string(raw) != want {
 		t.Fatalf("module providers = %s", raw)
 	}
@@ -1341,6 +1341,34 @@ func TestEncryptionEscapesThePassphrase(t *testing.T) {
 	if !strings.Contains(got, "enforced = true") {
 		t.Fatal("encryption is not enforced")
 	}
+}
+
+func TestApplyFromRefusesSettingsSavedOverSinceTheStamp(t *testing.T) {
+	t.Parallel()
+	a, _ := newAppliance(t)
+	ready := func(context.Context, []byte) error { return nil }
+	if err := a.Apply(settings("pve1"), "correct horse battery staple", ticket(), ready); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, a)
+	stamp := a.SettingsStamp()
+	other := settings("pve1")
+	other.DNSServers = []string{"10.0.0.2"}
+	if err := a.Apply(other, "correct horse battery staple", ticket(), ready); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, a)
+	err := a.ApplyFrom(stamp, settings("pve1"), "correct horse battery staple", ticket(), ready)
+	if !errors.Is(err, ErrSettingsChanged) {
+		t.Fatalf("ApplyFrom with a stale stamp gave %v", err)
+	}
+	if got := a.SavedSettings().DNSServers; len(got) != 1 || got[0] != "10.0.0.2" {
+		t.Errorf("the refused save changed the saved DNS servers to %v", got)
+	}
+	if err := a.ApplyFrom(a.SettingsStamp(), settings("pve1"), "correct horse battery staple", ticket(), ready); err != nil {
+		t.Fatalf("ApplyFrom with the current stamp: %v", err)
+	}
+	waitFor(t, a)
 }
 
 // A state file cut short is no wrong passphrase. The error names the file, and the copy OpenTofu

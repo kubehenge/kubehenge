@@ -265,6 +265,8 @@ func TestIntegrationControllerServesWhatTheChartNames(t *testing.T) {
 		provisioner.ValidateClusterPath: refused,
 		provisioner.PlaceWorkerPath:     func() error { return pinnedByKubehenge(ctx, c) },
 		provisioner.HoldAddressPath:     func() error { return admittedByKubehenge(ctx, c) },
+		provisioner.ValidatePinsPath:    func() error { return pinsRefusedByKubehenge(ctx, c) },
+		provisioner.ValidateMachinePath: func() error { return machineRefusedByKubehenge(ctx, c) },
 	}
 	for _, path := range paths {
 		check, ok := admitted[path]
@@ -366,6 +368,45 @@ func admittedByKubehenge(ctx context.Context, c client.Client) error {
 		"poolRef":  map[string]any{"apiGroup": "ipam.cluster.x-k8s.io", "kind": "InClusterIPPool", "name": "pool"},
 	}
 	return c.Create(ctx, ip, client.DryRunAll)
+}
+
+// pinsRefusedByKubehenge creates, as a dry run, the release pins ConfigMap with a line that is no pin.
+// The webhook fails open, so only its own refusal shows that the API server reached it.
+func pinsRefusedByKubehenge(ctx context.Context, c client.Client) error {
+	cm := &corev1.ConfigMap{
+		Namespace: integration.ClassNamespace, Name: provisioner.ReleasePinsName,
+		Data: map[string]string{"pins": "not a pin\n"},
+	}
+	err := c.Create(ctx, cm, client.DryRunAll)
+	if err == nil {
+		return fmt.Errorf("ConfigMap %s was admitted", cm.Name)
+	}
+	if !strings.Contains(err.Error(), "ConfigMap "+integration.ClassNamespace+"/"+provisioner.ReleasePinsName) {
+		return err
+	}
+	return nil
+}
+
+// machineRefusedByKubehenge creates, as a dry run, a Machine whose auto-silence annotation is neither
+// true nor false, which only Kubehenge's own check refuses.
+func machineRefusedByKubehenge(ctx context.Context, c client.Client) error {
+	m := &clusterv1.Machine{
+		Namespace: "default", Name: "silenced",
+		Annotations: map[string]string{provisioner.AutoSilenceAnnotation: "maybe"},
+		Spec: clusterv1.MachineSpec{
+			ClusterName:       "silenced",
+			Bootstrap:         clusterv1.Bootstrap{DataSecretName: new("silenced")},
+			InfrastructureRef: clusterv1.ContractVersionedObjectReference{APIGroup: "infrastructure.cluster.x-k8s.io", Kind: "ProxmoxMachine", Name: "silenced"},
+		},
+	}
+	err := c.Create(ctx, m, client.DryRunAll)
+	if err == nil {
+		return fmt.Errorf("machine %s was admitted", m.Name)
+	}
+	if !strings.Contains(err.Error(), "give true or false") {
+		return err
+	}
+	return nil
 }
 
 // pinnedByKubehenge keeps a cluster whose volumes sit on pve2 and asks, as a dry run, for a worker

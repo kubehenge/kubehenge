@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -50,6 +51,9 @@ func main() {
 	cancel()
 	if err == nil {
 		return
+	}
+	if code, ok := errors.AsType[cli.ExitError](err); ok {
+		os.Exit(int(code))
 	}
 	if sig, stopped := caught.Load().(os.Signal); stopped {
 		fmt.Fprintln(os.Stderr, "kubehenge: the command was stopped")

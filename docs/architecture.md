@@ -755,9 +755,10 @@ With DNS-01 or the CA, the Certificate `kubehenge-ingress` in `kube-system` cove
 
 #### The cluster's CA and credentials
 
-- **The cluster's CA**, with the issuer `ca`, is the Secret `<cluster>-ingress-ca` beside the Cluster and owned by it, ECDSA P-256, valid for ten years.
+- **The cluster's CA**, with the issuer `ca`, is the Secret `<cluster>.ingress-ca` beside the Cluster and owned by it, ECDSA P-256, valid for ten years.
   - It is name-constrained to `domain`, with every IP address excluded.
   - The issuer reads a copy in `cert-manager`. The CA survives switching the add-on off and on, but not a new domain.
+  - The Cluster's annotation `kubehenge.dev/ingress-ca-made` records that it was made. A Secret that is deleted or unreadable after that holds the certificates with the condition `IngressCAGone` and a Warning event until it is restored, since a new CA would break the clients that trust the old one.
   - The interface hands out its certificate to whoever may see the cluster.
 - **The DNS provider's credential** is a user credential (purpose `dns01`) beside the Cluster, or with `sharedCredential` (needs `Sys.Modify`) the one stored for every cluster.
   - The controller copies it into `cert-manager` (`kubehenge-dns01`), never into a chart's values.
@@ -932,7 +933,7 @@ While a pool grows, the controller records `AutoscalerNoRoom` for a worker whose
 
 Each cluster's autoscaler has a ServiceAccount of its own in the `kubehenge-autoscaler` namespace, bound in its cluster's namespace to a ClusterRole. The role reads MachineDeployments, MachineSets, MachinePools, Machines and Proxmox machine templates. It patches the MachineDeployments' `scale` subresource and marks Machines for removal.
 
-A ValidatingAdmissionPolicy narrows that to one cluster's objects. Its parameter, the ConfigMap `kubehenge-autoscaler`, names each account's cluster and autoscaled MachineDeployments. An account it does not name may change nothing. Otherwise it may change only the scale of a pool it names and the removal annotation of its cluster's Machines. The chart creates the ConfigMap empty, as the policy refuses every change without it.
+A ValidatingAdmissionPolicy narrows that to one cluster's objects. Its parameter, the ConfigMap `kubehenge-autoscaler`, names each account's cluster and autoscaled MachineDeployments. An account it does not name may change nothing. Otherwise it may change only the scale of a pool it names and the removal annotation of its cluster's Machines. The chart creates the ConfigMap empty, as the policy refuses every change without it. If it is deleted, the controller makes it again at once and writes back the entries of every cluster with an autoscaled pool.
 
 Reads stay namespace-wide, across every cluster's machines.
 
@@ -1178,9 +1179,9 @@ Anyone who sees the cluster (`VM.Audit` on its pool) sees it. It shows names, re
 A cluster's support bundle is written by one package (`pkg/diagnose`) for `kubehenge diagnose` and for the interface alike, from the management cluster.
 
 - The bundle holds the Cluster and every Cluster API object labelled with its name, with their events and its boot-log ConfigMap.
-- It also holds the lines of the controller's, capmox's and the Add-on Provider for Helm's logs that name one of those objects exactly.
-- Secrets are never read for it. Fields and lines that look like tokens, passwords, keys or a talosconfig are replaced (`pkg/redact`).
-- For it the interface's account may get and list every Cluster API object in its namespaces. It may list pods and read their logs in `kubehenge-system`, `proxmox-infrastructure-system` and `helm-addon-system`.
+- It also holds the lines of the controller's and every provider's logs (Cluster API core, bootstrap, control plane, IPAM, capmox, the Add-on Provider for Helm) that name one of those objects exactly, the upgrade journal and status, and the Kubehenge and Proxmox VE versions.
+- Secrets are never read for it, but a log can hold one the redaction misses. Fields and lines that look like tokens, passwords, keys or a talosconfig are replaced (`pkg/redact`).
+- For it the interface's account may get and list every Cluster API object in its namespaces. It may list pods and read their logs in `kubehenge-system` and each provider's namespace.
 - A bundle takes `Sys.Modify` on the cluster's pool, as logs do.
 - The management cluster's own bundle (`WriteManagement`) holds the run's log, the failure section the appliance adds to a failed run's log (`appliance.ExplainFailure`), the warnings of every namespace and the logs of the same pods whole. It takes the setup's privileges, and the interface's account may list pods, Jobs and the operator's provider kinds for it.
 - `POST /api/setup/problem` and `POST /api/clusters/{namespace}/{name}/problem` answer a failure with a known cause, from the setup's own checks or the cluster's node addresses, or else with the bug form prefilled (`diagnose.Report`). The error is cut to keep the address under 7000 bytes, never the versions. Nothing is sent.

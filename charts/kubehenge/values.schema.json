@@ -9,8 +9,9 @@
       "type": "string"
     },
     "workloadPool": {
-      "description": "Proxmox VE pool the management cluster's Cluster API token manages, nested at most one level.",
+      "description": "Proxmox VE pool the management cluster's Cluster API token manages, nested at most one level. At most 43 characters, so that the clusters' Proxmox VE user IDs fit in 64.",
       "type": "string",
+      "maxLength": 43,
       "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$"
     },
     "providerNamespaces": {
@@ -77,7 +78,8 @@
           "groupsClaim": { "type": "string", "minLength": 1 },
           "groupsPrefix": { "$ref": "#/$defs/oidcPrefix" },
           "scopes": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-          "certificateAuthority": { "type": "string", "pattern": "-----BEGIN CERTIFICATE-----" }
+          "certificateAuthority": { "type": "string", "pattern": "-----BEGIN CERTIFICATE-----" },
+          "publicIssuer": { "type": "boolean" }
         }
       }
     },
@@ -94,7 +96,7 @@
           "endpoint": { "type": "string", "pattern": "^https://[^/?#@]+(/[^?#]*)?$", "maxLength": 2048 },
           "bucket": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$" },
           "region": { "type": "string", "pattern": "^[a-z0-9-]+$", "maxLength": 64 },
-          "prefix": { "type": "string", "pattern": "^[A-Za-z0-9!_.*'()-]+(/[A-Za-z0-9!_.*'()-]+)*$", "maxLength": 256 },
+          "prefix": { "type": "string", "pattern": "^[A-Za-z0-9!_*'()-][A-Za-z0-9!_.*'()-]*(/[A-Za-z0-9!_*'()-][A-Za-z0-9!_.*'()-]*)*$", "maxLength": 256 },
           "caCertificate": { "type": "string", "pattern": "-----BEGIN CERTIFICATE-----" },
           "checksums": { "type": "boolean" }
         }

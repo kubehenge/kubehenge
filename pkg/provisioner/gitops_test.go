@@ -31,7 +31,7 @@ const testOIDC = `[{"issuerURL":"https://id.example.org","clientID":"kubernetes"
 
 func TestArgoCDSignsInThroughTheClustersProviderOnly(t *testing.T) {
 	t.Parallel()
-	provider := &oidcProvider{IssuerURL: "https://id.example.org", ClientID: "kubernetes", GroupsClaim: "roles", CertificateAuthority: "CA PEM"}
+	provider := &OIDCProvider{IssuerURL: "https://id.example.org", ClientID: "kubernetes", GroupsClaim: "roles", CertificateAuthority: "CA PEM"}
 	g := &GitOps{Enabled: true, Repository: GitRepository{URL: "https://git.example.org/a/b.git"}, Admins: []string{"platform", "{{ops}}"}, Hostname: "argo.example.org"}
 	specs, values := proxySpecs(t, templates.RKE2, CNI{}, &Addons{GitOps: *g, gitOpsFound: gitOpsState{provider: provider, knownHosts: "git.example.org ssh-ed25519 AAAA\n"}})
 	spec, v := specs["web-argocd"], values["web-argocd"]
@@ -94,7 +94,7 @@ func TestArgoCDSignsInThroughTheClustersProviderOnly(t *testing.T) {
 
 func TestFluxWebInterfaceOnlyWhenAskedForAndSignedIn(t *testing.T) {
 	t.Parallel()
-	provider := &oidcProvider{IssuerURL: "https://id.example.org", ClientID: "kubernetes", CertificateAuthority: "CA PEM"}
+	provider := &OIDCProvider{IssuerURL: "https://id.example.org", ClientID: "kubernetes", CertificateAuthority: "CA PEM"}
 	g := GitOps{Enabled: true, Engine: flux, Hostname: "flux.example.org"}
 	for _, tc := range []struct {
 		name  string
@@ -132,16 +132,20 @@ func TestFluxWebActsAsTheUserTheAPIServerKnows(t *testing.T) {
 	t.Parallel()
 	none := ""
 	for _, tc := range []struct {
-		provider     oidcProvider
+		provider     OIDCProvider
 		user, groups string
 	}{
 		{
-			oidcProvider{IssuerURL: "https://id.example.org", ClientID: "k"},
-			`has(claims.email) ? "oidc:" + claims["email"] : ''`, `has(claims.groups) ? claims["groups"].map(g, "oidc:" + g) : []`,
+			OIDCProvider{IssuerURL: "https://id.example.org", ClientID: "k"},
+			`has(claims["email"]) ? "oidc:" + claims["email"] : ''`, `has(claims["groups"]) ? claims["groups"].map(g, "oidc:" + g) : []`,
 		},
 		{
-			oidcProvider{IssuerURL: "https://id.example.org", ClientID: "k", UsernameClaim: "sub", UsernamePrefix: &none, GroupsClaim: "roles", GroupsPrefix: &none},
-			`has(claims.sub) ? "" + claims["sub"] : ''`, `has(claims.roles) ? claims["roles"].map(g, "" + g) : []`,
+			OIDCProvider{IssuerURL: "https://id.example.org", ClientID: "k", UsernameClaim: "https://id.example.org/user", UsernamePrefix: &none, GroupsClaim: "realm-roles", GroupsPrefix: &none},
+			`has(claims["https://id.example.org/user"]) ? "" + claims["https://id.example.org/user"] : ''`, `has(claims["realm-roles"]) ? claims["realm-roles"].map(g, "" + g) : []`,
+		},
+		{
+			OIDCProvider{IssuerURL: "https://id.example.org", ClientID: "k", UsernameClaim: "sub", UsernamePrefix: &none, GroupsClaim: "roles", GroupsPrefix: &none},
+			`has(claims["sub"]) ? "" + claims["sub"] : ''`, `has(claims["roles"]) ? claims["roles"].map(g, "" + g) : []`,
 		},
 	} {
 		config, err := fluxWebConfig(&GitOps{Hostname: "flux.example.org"}, &tc.provider, "s3cret")
@@ -262,6 +266,8 @@ func TestKnownHostsHaveToNameTheRepositoryHost(t *testing.T) {
 		{"certificate authority", "@cert-authority *.example.org" + key, repository, true},
 		{"revoked only", "@revoked git.example.org" + key, repository, false},
 		{"another host", "git.example.com" + key, repository, false},
+		{"IPv6", "2001:db8::1" + key, "ssh://git@[2001:db8::1]/a/b.git", true},
+		{"IPv6 port", "[2001:db8::1]:2222" + key, "ssh://git@[2001:db8::1]:2222/a/b.git", true},
 		{"no key", "git.example.org\n", repository, false},
 		{"not known_hosts", "SHA256:abc\n", repository, false},
 	} {
@@ -739,6 +745,26 @@ func TestGitOpsWebInterfacesNeedAProvider(t *testing.T) {
 			vars["oidc"] = tc.oidc
 		}
 		if errs := validateGitOps(withAddons(cluster(), vars)); (len(errs) > 0) != tc.refused {
+			t.Errorf("%s: %v", tc.name, errs)
+		}
+	}
+}
+
+func TestGitOpsRefusesTheNamesItKeeps(t *testing.T) {
+	t.Parallel()
+	const repo = `"repository":{"url":"https://g.example.org/a"}`
+	for _, tc := range []struct {
+		name, gitops string
+		refused      bool
+	}{
+		{"repository Secret", `{"enabled":true,"auth":"existingSecret","existingSecret":"kubehenge-repository",` + repo + `}`, true},
+		{"Flux pull Secret", `{"enabled":true,"engine":"flux","auth":"existingSecret","existingSecret":"kubehenge-gitops",` + repo + `}`, true},
+		{"another name", `{"enabled":true,"auth":"existingSecret","existingSecret":"git-token",` + repo + `}`, false},
+		{"client Secret", `{"enabled":true,` + repo + `,"signIn":{"clientSecret":"existingSecret","existingSecret":"kubehenge-oidc-client"}}`, true},
+		{"Flux web Secret", `{"enabled":true,"engine":"flux",` + repo + `,"signIn":{"clientSecret":"existingSecret","existingSecret":"kubehenge-flux-web"}}`, true},
+		{"another client name", `{"enabled":true,` + repo + `,"signIn":{"clientSecret":"existingSecret","existingSecret":"argocd-sso"}}`, false},
+	} {
+		if errs := validateGitOps(withAddons(cluster(), map[string]string{gitopsVariable: tc.gitops})); (len(errs) > 0) != tc.refused {
 			t.Errorf("%s: %v", tc.name, errs)
 		}
 	}

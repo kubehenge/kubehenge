@@ -75,7 +75,7 @@ Run it in the appliance. Every command except health reaches the interface as th
 Sign in first, in the appliance with
 "kubehenge login https://127.0.0.1 --user root@pam --password-file FILE".`,
 	}
-	cmd.AddCommand(o.healthCommand(), o.upgradesCommand(), o.upgradeCommand(), o.etcdBackupsCommand(), o.notificationsCommand(),
+	cmd.AddCommand(o.healthCommand(), o.upgradesCommand(), o.upgradeCommand(), o.etcdBackupsCommand(), o.specKeyCommand(), o.notificationsCommand(),
 		o.activityCommand(), o.takeOverCommand(), o.cancelCommand(), o.readyForRebootCommand(), o.exportCommand(), o.importCommand(),
 		o.settingsCommand(), o.statusCommand(), o.certificateCommand(), o.statePassphraseCommand(), o.managementUpgradesCommand())
 	return cmd
@@ -356,6 +356,35 @@ func (o *applianceOptions) etcdBackupsCommand() *cobra.Command {
 	return cmd
 }
 
+func (o *applianceOptions) specKeyCommand() *cobra.Command {
+	cmd := &cobra.Command{Use: "spec-key", Short: "Manage the recovery key that opens the Secrets in stored cluster specs"}
+	cmd.AddCommand(&cobra.Command{
+		Use:   "rotate",
+		Short: "Replace the recovery key and re-seal every stored spec to it and the extra recipients",
+		Long: `Replace the recovery key and re-seal every stored spec to the new key and the extra recipients.
+The old key is kept until every spec is re-sealed, so a run that stops halfway is finished by running
+it again. Export the appliance's state afterwards: older exports carry the old key.`,
+		Args: noArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
+				var res struct {
+					UnreadableSpecs []string `json:"unreadableSpecs"`
+				}
+				if _, err := s.call(ctx, http.MethodPost, "/api/appliance/spec-key/rotation", nil, &res); err != nil {
+					return err
+				}
+				if len(res.UnreadableSpecs) > 0 {
+					if err := say(cmd, "No known key opens these stored specs, so they are left as they are: "+strings.Join(res.UnreadableSpecs, ", ")); err != nil {
+						return err
+					}
+				}
+				return say(cmd, "The recovery key is replaced and the stored specs are re-sealed. Export again: kubehenge appliance export")
+			})
+		},
+	})
+	return cmd
+}
+
 // printBackupPlaces writes where the backups are and what the backup volume holds.
 func printBackupPlaces(t *tabwriter.Writer, v *appliance.EtcdBackupStatus) {
 	if v.Where != nil {
@@ -606,7 +635,7 @@ func (o *applianceOptions) restoreEtcdCommand() *cobra.Command {
 		long: `Restore the management cluster's etcd from a snapshot. It wipes etcd on every control-plane
 node and restores the snapshot. Every cluster and every change made since goes back to how it was
 then. A passphrase the appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE.`,
-		action: "restore", started: "Restoring from ", done: "Restored from ",
+		action: actionRestore, started: "Restoring from ", done: "Restored from ",
 	})
 }
 
@@ -705,9 +734,9 @@ again. The passphrase required so far comes from --passphrase-file or KUBEHENGE_
 					return err
 				}
 				if require {
-					return say(cmd, "Required. Every action that opens the management cluster's state asks for the passphrase")
+					return say(cmd, "Required. Every action that opens the management cluster's state asks for the passphrase. The old key still opens older exports and backups")
 				}
-				return say(cmd, "The appliance keeps the state's key again")
+				return say(cmd, "The appliance keeps the state's key again. The old key still opens older exports and backups")
 			})
 		},
 	}
