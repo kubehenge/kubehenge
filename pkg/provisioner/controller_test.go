@@ -393,25 +393,11 @@ func TestRemoveProxmoxFromAStaleCopyKeepsTheOtherFinalizersOff(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	waiting, err := r.removeProxmox(ctx, stale)
-	if err != nil || !waiting {
-		t.Fatalf("from the stale copy: waiting %v, error %v, want a wait for a fresh read", waiting, err)
-	}
-	if !controllerutil.ContainsFinalizer(stale, Finalizer) {
-		t.Error("the stale copy lost the finalizer the patch did not remove")
-	}
-	if err := kube.Get(ctx, client.ObjectKeyFromObject(c), fresh); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(fresh.Finalizers, []string{Finalizer}) {
-		t.Errorf("finalizers %v after the refused patch", fresh.Finalizers)
-	}
-
-	if waiting, err := r.removeProxmox(ctx, fresh); err != nil || waiting {
-		t.Fatalf("from the fresh copy: waiting %v, error %v", waiting, err)
+	if waiting, err := r.removeProxmox(ctx, stale); err != nil || waiting {
+		t.Fatalf("from the stale copy: waiting %v, error %v", waiting, err)
 	}
 	if err := kube.Get(ctx, client.ObjectKeyFromObject(c), &clusterv1.Cluster{}); !apierrors.IsNotFound(err) {
-		t.Errorf("the cluster is still there: %v", err)
+		t.Errorf("the cluster is still there, so the stale copy put a finalizer back: %v", err)
 	}
 	if waiting, err := r.removeProxmox(ctx, stale); err != nil || waiting {
 		t.Errorf("once the cluster is gone: waiting %v, error %v", waiting, err)

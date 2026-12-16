@@ -563,18 +563,7 @@ func (r *Reconciler) removeProxmox(ctx context.Context, cluster *clusterv1.Clust
 	}
 	r.leftBehind(cluster, left)
 	log.Info("removed the cluster's Proxmox VE objects", "pool", names.Pool)
-	// Another controller may have taken its own finalizer off since the read. Then the patch is
-	// refused as a conflict and the next round reads the cluster again.
-	patch := client.MergeFromWithOptions(cluster.DeepCopy(), client.MergeFromWithOptimisticLock{})
-	controllerutil.RemoveFinalizer(cluster, Finalizer)
-	if err := r.Client.Patch(ctx, cluster, patch); err != nil {
-		if apierrors.IsNotFound(err) {
-			return false, nil
-		}
-		controllerutil.AddFinalizer(cluster, Finalizer)
-		if apierrors.IsConflict(err) {
-			return true, nil
-		}
+	if err := removeClusterFinalizer(ctx, r.Client, r.Reader, cluster, Finalizer); err != nil {
 		return false, fmt.Errorf("removing the finalizer: %w", err)
 	}
 	return false, nil

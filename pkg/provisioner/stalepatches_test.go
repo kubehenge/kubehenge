@@ -41,18 +41,20 @@ func TestFinalizerPatchesKeepAFinalizerAnotherWriterAdded(t *testing.T) {
 	const other = "kubehenge.dev/other"
 	for name, c := range map[string]struct {
 		held []string
-		run  func(kube client.Client, cluster *clusterv1.Cluster) error
+		// retried: the change reads the cluster again on a conflict, so it ends without one.
+		retried bool
+		run     func(kube client.Client, cluster *clusterv1.Cluster) error
 	}{
-		"proxmox add": {nil, func(kube client.Client, cl *clusterv1.Cluster) error {
+		"proxmox add": {nil, false, func(kube client.Client, cl *clusterv1.Cluster) error {
 			return (&Reconciler{Client: kube}).addFinalizer(context.Background(), cl)
 		}},
-		"autoscaler add": {nil, func(kube client.Client, cl *clusterv1.Cluster) error {
+		"autoscaler add": {nil, false, func(kube client.Client, cl *clusterv1.Cluster) error {
 			return (&AutoscalerReconciler{Client: kube}).hold(context.Background(), cl)
 		}},
-		"autoscaler release": {[]string{AutoscalerFinalizer}, func(kube client.Client, cl *clusterv1.Cluster) error {
+		"autoscaler release": {[]string{AutoscalerFinalizer}, true, func(kube client.Client, cl *clusterv1.Cluster) error {
 			return (&AutoscalerReconciler{Client: kube}).release(context.Background(), cl)
 		}},
-		"snapshots add": {nil, func(kube client.Client, cl *clusterv1.Cluster) error {
+		"snapshots add": {nil, false, func(kube client.Client, cl *clusterv1.Cluster) error {
 			return (&EtcdSnapshotter{Client: kube}).holdDeletion(context.Background(), cl)
 		}},
 	} {
@@ -78,8 +80,8 @@ func TestFinalizerPatchesKeepAFinalizerAnotherWriterAdded(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			if err := c.run(racy, read); !apierrors.IsConflict(err) {
-				t.Errorf("error %v, want a conflict", err)
+			if err := c.run(racy, read); (c.retried && err != nil) || (!c.retried && !apierrors.IsConflict(err)) {
+				t.Errorf("error %v, want a conflict unless the change retries", err)
 			}
 			got := &clusterv1.Cluster{}
 			if err := kube.Get(context.Background(), client.ObjectKeyFromObject(cluster), got); err != nil {
