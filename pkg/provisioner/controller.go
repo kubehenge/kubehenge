@@ -563,9 +563,7 @@ func (r *Reconciler) removeProxmox(ctx context.Context, cluster *clusterv1.Clust
 	}
 	r.leftBehind(cluster, left)
 	log.Info("removed the cluster's Proxmox VE objects", "pool", names.Pool)
-	patch := client.MergeFrom(cluster.DeepCopy())
-	controllerutil.RemoveFinalizer(cluster, Finalizer)
-	if err := r.Client.Patch(ctx, cluster, patch); err != nil {
+	if err := removeClusterFinalizer(ctx, r.Client, r.Reader, cluster, Finalizer); err != nil {
 		return false, fmt.Errorf("removing the finalizer: %w", err)
 	}
 	return false, nil
