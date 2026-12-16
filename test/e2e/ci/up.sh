@@ -39,9 +39,12 @@ if [ "${KUBEHENGE_E2E_PVE_BUILT:-}" != 1 ]; then
     fi
     # A failed apt-get says why only in the build's own output, which -q leaves out. Debian's
     # mirrors hand out cut-short files while they sync, so a failed build is tried again a minute
-    # later, as e2e-image.yml does.
+    # later, as e2e-image.yml does. The last try pulls the base image from Google's mirror of Docker
+    # Hub, by the same digest, for when Docker Hub refuses the pull.
+    base=$(sed -n 's/^ARG BASE_IMAGE=//p' "${here}/../pve/Dockerfile")
     for try in 1 2 3; do
-        docker build --progress=plain --build-arg PVE_VERSION="${KUBEHENGE_E2E_PVE_VERSION}" -t kubehenge-e2e-pve "${here}/../pve" > "${work}/pve-build.log" 2>&1 && break
+        [ "${try}" -lt 3 ] || base=mirror.gcr.io/library/debian@${base#*@}
+        docker build --progress=plain --build-arg PVE_VERSION="${KUBEHENGE_E2E_PVE_VERSION}" --build-arg BASE_IMAGE="${base}" -t kubehenge-e2e-pve "${here}/../pve" > "${work}/pve-build.log" 2>&1 && break
         tail -n 80 "${work}/pve-build.log" >&2
         [ "${try}" -lt 3 ] || exit 1
         echo "building Proxmox VE's image failed (try ${try} of 3), trying again in 60 s" >&2

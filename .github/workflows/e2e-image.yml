@@ -60,9 +60,12 @@ jobs:
         env:
           PVE_VERSION: ${{ steps.pve.outputs.version }}
         run: |
+          # The last try pulls the base image from Google's mirror of Docker Hub, by the same digest.
+          base=$(sed -n 's/^ARG BASE_IMAGE=//p' test/e2e/pve/Dockerfile)
           for try in 1 2 3; do
+            [ "$try" -lt 3 ] || base=mirror.gcr.io/library/debian@${base#*@}
             docker build --progress=plain --build-arg PVE_VERSION="$PVE_VERSION" \
-              -t kubehenge-e2e-pve test/e2e/pve && break
+              --build-arg BASE_IMAGE="$base" -t kubehenge-e2e-pve test/e2e/pve && break
             [ "${try}" = 3 ] && exit 1
             sleep 60
           done
