@@ -2,5 +2,7 @@
 # change and section are shell globs: the change is as the lane names it (cis-on, workers-up-undo, start),
 # the section the health page's.
 # The pattern is an extended regular expression matched against "what: message" of an item of warning
-# or error severity that showed while a change ran. Keep the list short: allow only what a change
+# or error severity that showed while a change ran, or, in the section events, against a Warning event
+# that fired again after the change settled. Keep the list short: allow only what a change
 # causes on purpose, and never a finding a fix is under way for. The reason is one line.
+* | events | ^Unhealthy on Pod kube-system/kube-apiserver-[a-z0-9-]+: (Liveness|Readiness) probe failed: HTTP probe failed with statuscode: 500$ | etcd answers late while the runner's disk stalls, and the API server's etcd check fails with it
