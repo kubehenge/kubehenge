@@ -206,7 +206,7 @@ func deploymentsAfter(after time.Duration, change func(*appsv1.DeploymentList)) 
 }
 
 // waitTook runs WaitForProviders on synctest's clock and gives how long it took and what it wrote.
-func waitTook(t *testing.T, c client.Reader) (time.Duration, string) {
+func waitTook(t *testing.T, c client.Client) (time.Duration, string) {
 	t.Helper()
 	var progress strings.Builder
 	start := time.Now()
@@ -386,5 +386,63 @@ func TestWaitForOperatorGivesTheLastRefusal(t *testing.T) {
 	defer cancel()
 	if err := WaitForOperator(ctx, c, "capi-operator-system", time.Millisecond); err == nil || !strings.Contains(err.Error(), "no route to host") {
 		t.Errorf("err = %v, want the webhook's refusal", err)
+	}
+}
+
+func withCondition(p *unstructured.Unstructured, kind string, status metav1.ConditionStatus, reason string) *unstructured.Unstructured {
+	conditions, _, _ := unstructured.NestedSlice(p.Object, "status", "conditions")
+	conditions = append(conditions, map[string]any{"type": kind, "status": string(status), "reason": reason})
+	_ = unstructured.SetNestedSlice(p.Object, conditions, "status", "conditions")
+	return p
+}
+
+func nudgeFixture(coreReady metav1.ConditionStatus) (*unstructured.Unstructured, *unstructured.Unstructured) {
+	core := withCondition(provider("CoreProvider", "capi-system", "cluster-api", 1), "Ready", coreReady, "Test")
+	k3s := withCondition(provider(controlPlaneProviderKind, "k3s-system", "k3s", 1), "PreflightCheckPassed", metav1.ConditionFalse, "WaitingForCoreProviderReady")
+	return core, k3s
+}
+
+func nudgedAt(t *testing.T, c client.Client) string {
+	t.Helper()
+	got := &unstructured.Unstructured{}
+	got.SetGroupVersionKind(operatorAPI.WithKind(controlPlaneProviderKind))
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "k3s-system", Name: "k3s"}, got); err != nil {
+		t.Fatal(err)
+	}
+	return got.GetAnnotations()[reconcileRequestedAnnotation]
+}
+
+func TestNudgeStuckAsksForAnotherReconcileOnlyOncePerInterval(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		core, k3s := nudgeFixture(metav1.ConditionTrue)
+		c := operatorClient(t, &interceptor.Funcs{}, core, k3s)
+		nudged := map[string]time.Time{}
+		var progress strings.Builder
+		nudgeStuck(context.Background(), c, nudged, &progress)
+		first := nudgedAt(t, c)
+		if first == "" || !strings.Contains(progress.String(), "ControlPlaneProvider k3s-system/k3s") {
+			t.Fatalf("annotation = %q, progress = %q, want the provider nudged and named", first, progress.String())
+		}
+		time.Sleep(10 * time.Second)
+		nudgeStuck(context.Background(), c, nudged, io.Discard)
+		if got := nudgedAt(t, c); got != first {
+			t.Errorf("annotation = %q after 10s, want it unchanged", got)
+		}
+		time.Sleep(25 * time.Second)
+		nudgeStuck(context.Background(), c, nudged, io.Discard)
+		if got := nudgedAt(t, c); got == first {
+			t.Errorf("annotation still %q after 35s, want a new nudge", got)
+		}
+	})
+}
+
+func TestNudgeStuckLeavesProvidersAloneWhileCoreIsNotReady(t *testing.T) {
+	t.Parallel()
+	core, k3s := nudgeFixture(metav1.ConditionFalse)
+	c := operatorClient(t, &interceptor.Funcs{}, core, k3s)
+	nudgeStuck(context.Background(), c, map[string]time.Time{}, io.Discard)
+	if got := nudgedAt(t, c); got != "" {
+		t.Errorf("annotation = %q, want none", got)
 	}
 }

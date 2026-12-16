@@ -36,6 +36,12 @@ const appliedSpecHashAnnotation = "operator.cluster.x-k8s.io/applied-spec-hash"
 // replaces its Deployments for about 15 seconds.
 const ProvidersSettle = 30 * time.Second
 
+// nudgeEvery is the least time between two nudges of one provider.
+const nudgeEvery = 30 * time.Second
+
+// reconcileRequestedAnnotation is changed to make the operator reconcile a provider again.
+const reconcileRequestedAnnotation = "kubehenge.dev/reconcile-requested"
+
 // WaitForOperator returns once the Cluster API operator's webhooks admit a provider, which they
 // cannot while the operator's pod or its Service's endpoints are still being replaced: after a node
 // reboots, its old pod lingers as Completed for minutes, and the Service still points at it. Each
@@ -63,13 +69,15 @@ func WaitForOperator(ctx context.Context, c client.Client, namespace string, int
 // writes what it still waits for to progress whenever that changes. Neither Helm's own wait nor
 // the providers' Ready condition can tell: Helm sees only the provider objects, and Ready mirrors
 // the Deployments' availability, which their old pods keep up until the operator replaces them.
-func WaitForProviders(ctx context.Context, c client.Reader, interval, settle time.Duration, progress io.Writer) error {
+func WaitForProviders(ctx context.Context, c client.Client, interval, settle time.Duration, progress io.Writer) error {
 	var (
 		last    []string
 		settled map[string]string
 		since   time.Time
+		nudged  = map[string]time.Time{}
 	)
 	for {
+		nudgeStuck(ctx, c, nudged, progress)
 		pending, applied, err := providersPending(ctx, c)
 		switch {
 		case err != nil:
@@ -95,6 +103,73 @@ func WaitForProviders(ctx context.Context, c client.Reader, interval, settle tim
 		case <-time.After(interval):
 		}
 	}
+}
+
+// nudgeStuck makes the operator reconcile again each provider that waits on the CoreProvider
+// although the CoreProvider is Ready. The operator ends such a reconcile with no requeue and only
+// re-enqueues the provider on the CoreProvider's change to Ready, which a provider whose check
+// failed after that change never sees. A change of annotation re-enqueues it. Each provider is
+// nudged at most once per nudgeEvery, and failures are left to the next poll.
+func nudgeStuck(ctx context.Context, c client.Client, nudged map[string]time.Time, progress io.Writer) {
+	coreReady, stuck, err := coreWaiters(ctx, c)
+	if err != nil || !coreReady {
+		return
+	}
+	now := time.Now()
+	for _, p := range stuck {
+		name := fmt.Sprintf("%s %s/%s", p.GetKind(), p.GetNamespace(), p.GetName())
+		if at, ok := nudged[name]; ok && now.Sub(at) < nudgeEvery {
+			continue
+		}
+		nudged[name] = now
+		patch := client.MergeFrom(p.DeepCopy())
+		annotations := p.GetAnnotations()
+		if annotations == nil {
+			annotations = map[string]string{}
+		}
+		annotations[reconcileRequestedAnnotation] = now.UTC().Format(time.RFC3339Nano)
+		p.SetAnnotations(annotations)
+		if err := c.Patch(ctx, p, patch); err != nil {
+			_, _ = fmt.Fprintf(progress, "could not ask the operator to reconcile %s again: %v\n", name, err)
+			continue
+		}
+		_, _ = fmt.Fprintf(progress, "asked the operator to reconcile %s again: it waits on a CoreProvider that is Ready\n", name)
+	}
+}
+
+// coreWaiters says whether a CoreProvider is Ready and lists the providers whose preflight check
+// failed on waiting for it.
+func coreWaiters(ctx context.Context, c client.Reader) (bool, []*unstructured.Unstructured, error) {
+	coreReady := false
+	var stuck []*unstructured.Unstructured
+	for _, kind := range providerKinds {
+		list := &unstructured.UnstructuredList{}
+		list.SetGroupVersionKind(operatorAPI.WithKind(kind + "List"))
+		if err := c.List(ctx, list); err != nil {
+			return false, nil, fmt.Errorf("listing %ss: %w", kind, err)
+		}
+		for i := range list.Items {
+			p := &list.Items[i]
+			coreReady = coreReady || kind == "CoreProvider" && hasCondition(p, "Ready", metav1.ConditionTrue, "")
+			if hasCondition(p, "PreflightCheckPassed", metav1.ConditionFalse, "WaitingForCoreProviderReady") {
+				stuck = append(stuck, p)
+			}
+		}
+	}
+	return coreReady, stuck, nil
+}
+
+// hasCondition reports whether p has a condition of the type and status, and of the reason if
+// one is given.
+func hasCondition(p *unstructured.Unstructured, kind string, status metav1.ConditionStatus, reason string) bool {
+	conditions, _, _ := unstructured.NestedSlice(p.Object, "status", "conditions")
+	for _, raw := range conditions {
+		c, ok := raw.(map[string]any)
+		if ok && c["type"] == kind && c["status"] == string(status) && (reason == "" || c["reason"] == reason) {
+			return true
+		}
+	}
+	return false
 }
 
 // providersPending lists what keeps the Cluster API operator's providers from running as their
