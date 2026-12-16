@@ -132,6 +132,14 @@ cluster_gone() {
     jq -e 'length == 0' "${work}/body" > /dev/null
 }
 
+# attention_clear: whether the fleet's Needs-attention list is empty, with what it holds in seen.
+# shellcheck disable=SC2310 # a failed read is the poll's answer
+attention_clear() {
+    checks_fetch /api/fleet/health > "${work}/attention.json" || return 1
+    seen=$(jq -r '[.[] | .attention[] | "\(.what) \(.message // "")"] | join("; ")' "${work}/attention.json")
+    [ -z "${seen}" ]
+}
+
 # roll_done: whether the workload cluster's control plane has finished rolling: every Machine up to
 # date and none deleting, and its replicas equal to the ready and the up to date ones. The reads go
 # to the management cluster. What it finds is in seen, which the timeout's failure carries.
@@ -280,9 +288,11 @@ management_credentials
 # longer than the interface checks wait for every cluster to be healthy, so it ends first.
 step "the cluster's control plane has finished rolling onto this release's templates"
 until_true 900 "the control plane of ${cluster_name} to finish rolling" roll_done
-# The old node's pods outlive it by up to a minute until the garbage collector removes them, and a
-# node plugin there shows as Failed with no message.
-KUBEHENGE_E2E_ATTENTION_OK='Pod kube-system/proxmox-csi-plugin-node-[a-z0-9]+: Failed $' interface_checks
+# The old node's pods outlive it until the garbage collector removes them, and show as not ready or
+# Failed meanwhile, so the checks start once the Needs-attention list has emptied.
+step "the old node's pods have left the Needs-attention list"
+until_true 300 "the Needs-attention list to empty" attention_clear
+interface_checks
 until_true 600 "every node of the management cluster Ready" nodes_ready
 until_true 900 "every provider of the management cluster Ready at its version" providers_ready
 # Before anything is torn down, so a lane that passes is scanned as fully as one that fails.
