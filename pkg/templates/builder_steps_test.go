@@ -131,6 +131,8 @@ func (h *bakeHost) answer(r *http.Request) (any, string) {
 		return h.resources(), ""
 	case path == "/nodes/pve1/status":
 		return map[string]any{"cpuinfo": map[string]any{"flags": h.flags}}, ""
+	case path == "/pools":
+		return []any{map[string]any{"poolid": testPool}}, ""
 	case path == "/cluster/options":
 		return map[string]any{}, ""
 	case path == "/access/permissions":
