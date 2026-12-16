@@ -381,7 +381,7 @@ scan_cluster workload scan_get_workload
 scan_report "$(basename "$0" .sh)"
 
 step "delete the cluster"
-creds=$(kubectl -n "${ns}" get secret "${name}-proxmox-token" -o json | jq -c '.data | map_values(@base64d)')
+creds=$(kubectl -n "${ns}" get secret "${name}.proxmox-token" -o json | jq -c '.data | map_values(@base64d)')
 owner=$(printf '%s' "${creds}" | jq -r .volumeOwner)
 webhook_retried creator -n "${ns}" annotate "cluster/${name}" kubehenge.dev/allow-deletion=true > /dev/null
 creator -n "${ns}" delete "cluster/${name}" --wait=false
