@@ -882,9 +882,7 @@ func (a *AutoscalerReconciler) release(ctx context.Context, cluster *clusterv1.C
 	if !controllerutil.ContainsFinalizer(cluster, AutoscalerFinalizer) {
 		return nil
 	}
-	patch := client.MergeFrom(cluster.DeepCopy())
-	controllerutil.RemoveFinalizer(cluster, AutoscalerFinalizer)
-	if err := a.Client.Patch(ctx, cluster, patch); err != nil && !apierrors.IsNotFound(err) {
+	if err := removeClusterFinalizer(ctx, a.Client, nil, cluster, AutoscalerFinalizer); err != nil {
 		return fmt.Errorf("removing the autoscaler's finalizer from cluster %s/%s: %w", cluster.Namespace, cluster.Name, err)
 	}
 	return nil
