@@ -207,16 +207,25 @@ func (t *TemplateRequests) runOnce(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("reading CronJob %s: %w", TemplateRefreshName, err)
 	}
-	job, err := requestedJob(cron, cm.Data, t.Now())
-	if err != nil {
-		return err
+	log := ctrl.LoggerFrom(ctx).WithName("template-requests")
+	requests, unread := readableRequests(cm.Data)
+	for _, key := range slices.Sorted(maps.Keys(unread)) {
+		log.Info("warning: dropping a template request that does not read", "key", key, "reason", unread[key].Error())
+	}
+	var job *batchv1.Job
+	if len(requests) > 0 {
+		if job, err = requestedJob(cron, requests, t.Now()); err != nil {
+			return err
+		}
 	}
 	// Taken off first, so that a Job is never started twice for one request. A request whose Job
-	// cannot be created is put back.
-	requests := cm.Data
+	// cannot be created is put back. Those that do not read are not.
 	cm.Data = nil
 	if err = t.Client.Update(ctx, cm); err != nil {
 		return fmt.Errorf("taking the template requests: %w", err)
+	}
+	if job == nil {
+		return nil
 	}
 	if err = t.Client.Create(ctx, job); err != nil {
 		patch, perr := json.Marshal(map[string]any{"data": requests})
@@ -246,6 +255,25 @@ func jobFinished(j *batchv1.Job) bool {
 	return slices.ContainsFunc(j.Status.Conditions, func(c batchv1.JobCondition) bool {
 		return (c.Type == batchv1.JobComplete || c.Type == batchv1.JobFailed) && c.Status == corev1.ConditionTrue
 	})
+}
+
+// readableRequests splits the requests into those requestedJob can read and the keys it cannot,
+// with why, since kubectl can write any key.
+func readableRequests(requests map[string]string) (map[string]string, map[string]error) {
+	good, unread := map[string]string{}, map[string]error{}
+	for key, value := range requests {
+		var req TemplateRequest
+		err := json.Unmarshal([]byte(value), &req)
+		if err == nil && key != RefreshRequest {
+			_, err = ParseRequestLine(strings.TrimPrefix(key, OlderRequestPrefix))
+		}
+		if err != nil {
+			unread[key] = err
+			continue
+		}
+		good[key] = value
+	}
+	return good, unread
 }
 
 // requestedJob is the CronJob's Job for the requests: a full refresh for RefreshRequest, else only

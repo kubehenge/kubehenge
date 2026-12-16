@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/luthermonson/go-proxmox"
 	admissionv1 "k8s.io/api/admission/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -37,6 +38,16 @@ type holdVM struct {
 	addrs  []string
 	// silent is a guest agent that answers with an error.
 	silent bool
+	// live is what the VM's own status says where the resource list is behind.
+	live *holdLive
+}
+
+// holdLive is the answer of a VM's status read: the VM, gone, or an error.
+type holdLive struct {
+	name, status string
+	uptime       int64
+	gone         bool
+	err          error
 }
 
 // holdProxmox answers the resource list and the guest agents' network reads.
@@ -74,6 +85,9 @@ func (p *holdProxmox) Get(ctx context.Context, path string, v any) error {
 	}
 	var node string
 	var vmid int64
+	if strings.HasSuffix(path, "/status/current") {
+		return statusCurrent(vms, path, v)
+	}
 	if _, err := fmt.Sscanf(path, "/nodes/%s", &node); err != nil {
 		return err
 	}
@@ -93,6 +107,29 @@ func (p *holdProxmox) Get(ctx context.Context, path string, v any) error {
 		ips = append(ips, map[string]string{"ip-address": a})
 	}
 	return remarshal(map[string]any{"result": []any{map[string]any{"ip-addresses": ips}}}, v)
+}
+
+// statusCurrent answers a VM's own status read, the resource list's values unless the VM has a live answer.
+func statusCurrent(vms []holdVM, path string, v any) error {
+	var vmid int64
+	if _, err := fmt.Sscanf(path[strings.Index(path, "/qemu/")+1:], "qemu/%d/status/current", &vmid); err != nil {
+		return err
+	}
+	i := slices.IndexFunc(vms, func(vm holdVM) bool { return vm.id == vmid })
+	if i < 0 {
+		return proxmox.ErrNotFound
+	}
+	live := holdLive{name: vms[i].name, status: vms[i].status, uptime: vms[i].uptime}
+	if vms[i].live != nil {
+		live = *vms[i].live
+	}
+	if live.gone {
+		return proxmox.ErrNotFound
+	}
+	if live.err != nil {
+		return live.err
+	}
+	return remarshal(map[string]any{"name": live.name, "status": live.status, "uptime": live.uptime}, v)
 }
 
 func remarshal(in, out any) error {
@@ -333,6 +370,46 @@ func TestAddressGateWaitsForAStartingVMOnly(t *testing.T) {
 	f.pve.vms[len(f.pve.vms)-1].uptime = 600
 	gateAllows(t, f.create("10.0.0.30", false))
 	wantHolds(t, f, nil)
+}
+
+func TestAddressGateReadsAVMAgainWhereTheListLagsBehindAReusedID(t *testing.T) {
+	t.Parallel()
+	reused := func(live *holdLive) *holdFixture {
+		f := newHoldFixture(t)
+		f.machine("web-md-0-new", 103)
+		f.pve.vms = append(f.pve.vms, holdVM{id: 103, name: "old-name", pool: webPool, status: "running", uptime: 3600, addrs: []string{"10.0.0.31"}, live: live})
+		return f
+	}
+	t.Run("the new machine's VM is stopped", func(t *testing.T) {
+		t.Parallel()
+		f := reused(&holdLive{name: "web-md-0-new", status: "stopped"})
+		gateAllows(t, f.create("10.0.0.31", false))
+		wantHolds(t, f, nil)
+	})
+	t.Run("the new machine's VM is running", func(t *testing.T) {
+		t.Parallel()
+		f := reused(&holdLive{name: "web-md-0-new", status: "running", uptime: 2})
+		gateAllows(t, f.create("10.0.0.31", false))
+		wantHolds(t, f, nil)
+	})
+	t.Run("a VM no machine owns", func(t *testing.T) {
+		t.Parallel()
+		f := reused(&holdLive{name: "stray", status: "running", uptime: 3600})
+		gateDenies(t, f.create("10.0.0.31", false), "VM 103 (stray)")
+		wantHolds(t, f, map[string]string{"10.0.0.31": "103"})
+	})
+	t.Run("the VM is gone", func(t *testing.T) {
+		t.Parallel()
+		f := reused(&holdLive{gone: true})
+		gateAllows(t, f.create("10.0.0.31", false))
+		wantHolds(t, f, nil)
+	})
+	t.Run("the read fails", func(t *testing.T) {
+		t.Parallel()
+		f := reused(&holdLive{err: errors.New("502 Bad Gateway")})
+		gateDenies(t, f.create("10.0.0.31", false), "VM 103 (old-name)")
+		wantHolds(t, f, map[string]string{"10.0.0.31": "103"})
+	})
 }
 
 func TestAddressGateLeavesAStoppedVMBe(t *testing.T) {

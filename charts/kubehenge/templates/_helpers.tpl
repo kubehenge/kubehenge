@@ -1215,7 +1215,7 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
             email:
               type: string
               format: email
-              description: The ACME account's contact, told of certificates about to expire.
+              description: The ACME account's contact, for the certificate authority's notices about the account.
             server:
               type: string
               pattern: "^https://"
@@ -1415,13 +1415,13 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
             revision:
               type: string
               maxLength: 255
-              pattern: "^[A-Za-z0-9._/-]+$"
+              pattern: "^[^\\p{Cc} ~^:?*\\[\\\\]+$"
               default: main
               description: A branch, or a full ref such as refs/tags/v1.
             path:
               type: string
               maxLength: 1024
-              pattern: "^[A-Za-z0-9._/-]+$"
+              pattern: "^\\P{Cc}+$"
               default: "."
               description: >-
                 The directory synced, with plain manifests or a kustomization; the repository's
@@ -1440,6 +1440,8 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
               message: The authority is one or more PEM certificates.
             - rule: "!self.url.matches('^https://[^/]*@')"
               message: A token goes into the cluster's gitops credential, not into the URL.
+            - rule: "!has(self.revision) || !self.revision.matches('(^|/)[.]|[.]lock(/|$)|[.][.]|//|@[{]|^/|[/.]$|^@$')"
+              message: The revision is a name git takes for a branch or tag, as git check-ref-format says.
             - rule: "!has(self.path) || !self.path.matches('(^|/)[.][.](/|$)')"
               message: The path stays inside the repository.
         auth:
@@ -1489,7 +1491,7 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
             type: string
             minLength: 1
             maxLength: 256
-            pattern: "^[^,\\s]+$"
+            pattern: "^[^\\p{Cc}\"]+$"
         signIn:
           type: object
           description: >-
@@ -1679,8 +1681,8 @@ root context: the default is the chart's clusterOIDC.
       {{- with .Values.clusterOIDC }}
       {{- $providers := list }}
       {{- range . }}
-      {{- $provider := deepCopy . }}
-      {{- if and $.Values.siteCA (not .certificateAuthority) }}
+      {{- $provider := omit (deepCopy .) "publicIssuer" }}
+      {{- if and $.Values.siteCA (not .certificateAuthority) (not .publicIssuer) }}
       {{- $_ := set $provider "certificateAuthority" $.Values.siteCA }}
       {{- end }}
       {{- $providers = append $providers $provider }}
@@ -1704,6 +1706,7 @@ root context: the default is the chart's clusterOIDC.
             description: The client sign-in tools use; tokens must be issued to it.
           usernameClaim:
             type: string
+            pattern: "^[^\\],\\s]*$"
             default: email
           usernamePrefix:
             type: string
@@ -1713,6 +1716,7 @@ root context: the default is the chart's clusterOIDC.
             {{- include "kubehenge.notSystem" . | nindent 12 }}
           groupsClaim:
             type: string
+            pattern: "^[^\\],\\s]*$"
             default: groups
           groupsPrefix:
             type: string
@@ -2254,7 +2258,7 @@ admission refuses the same.
 */}}
 {{- define "kubehenge.workerNodesVariable" -}}
 {{- $name := "[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?" }}
-{{- $key := printf "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?/)?%s$" $name }}
+{{- $key := printf "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?%s$" $name }}
 {{- $value := printf "^(%s)?$" $name }}
 - name: workerNodes
   required: false

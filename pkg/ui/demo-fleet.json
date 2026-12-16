@@ -124,6 +124,7 @@
     {
       "name": "staging",
       "onUnreachableNode": true,
+      "silencedNode": true,
       "distribution": "rke2",
       "version": "v1.36.5+rke2r1",
       "controlPlanes": 1,

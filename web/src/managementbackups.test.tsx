@@ -1,11 +1,11 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { AppliancePage } from "./AppliancePage";
 import { fakeServer, type Route } from "./fake-server";
 import { ManagementBackups } from "./ManagementBackups";
-import { FleetBackupWarning } from "./ManagementRecovery";
+import { ExportBox, FleetBackupWarning } from "./ManagementRecovery";
 import type { ManagementBackups as Backups } from "./types";
 
 const passphrase = "correct horse battery staple";
@@ -46,7 +46,39 @@ const snapshots = {
   ],
 };
 
+const replaceKey = async (unreadableSpecs: string[]): Promise<void> => {
+  fakeServer({ "POST /api/appliance/spec-key/rotation": { body: { ...on, unreadableSpecs } } });
+  const user = userEvent.setup({ delay: null });
+  render(<ExportBox backups={{ ...on, specKey: true }} onChanged={vi.fn<() => void>()} />);
+  await user.click(screen.getByRole("button", { name: "Replace key" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Replace key" })).toBeEnabled());
+};
+
 describe("management cluster backups", () => {
+  it("asks to confirm a restore while clusters are busy", async () => {
+    const calls = fakeServer({
+      "GET /api/appliance/etcd-backups": { body: on },
+      "GET /api/appliance/etcd-backups/snapshots": { body: snapshots },
+      "POST /api/appliance/etcd-backups/snapshots/20270301T060000Z-v1.36.4.db.age/restore": {
+        status: 202,
+        body: { user: "root@pam", kind: "etcd-restore", started: "2027-03-01T19:00:00Z", state: "running", log: [] },
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<ManagementBackups busy={["db", "web"]} />);
+
+    await user.click(await screen.findByRole("button", { name: "Restore from 20270301T060000Z-v1.36.4.db.age" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Restore etcd snapshot" }));
+    expect(dialog.getByText("Busy clusters: db, web. They lose their changes.")).toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "Restore" })).toBeDisabled();
+    await user.type(dialog.getByLabelText("State passphrase"), passphrase);
+    expect(dialog.getByRole("button", { name: "Restore" })).toBeDisabled();
+    await user.click(dialog.getByLabelText("Restore anyway"));
+    await user.click(dialog.getByRole("button", { name: "Restore" }));
+    await screen.findByRole("link", { name: "Follow the run" });
+    expect(calls.at(-1)?.body).toStrictEqual({ passphrase, confirm: true });
+  });
+
   it("sets backups up with a target, the keys and the passphrase", async () => {
     const routes: Record<string, Route> = {
       "GET /api/appliance/etcd-backups": { body: off },
@@ -136,6 +168,31 @@ describe("management cluster backups", () => {
     await expect(screen.findByText(/Stored Secrets open only with this appliance/u)).resolves.toBeInTheDocument();
   });
 
+  it("replaces the recovery key and shows an unfinished re-seal", async () => {
+    const calls = fakeServer({
+      "POST /api/appliance/spec-key/rotation": {
+        status: 500,
+        body: { error: "not every stored spec is re-sealed, run it again" },
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<ExportBox backups={{ ...on, specKey: true, specKeyPending: true }} onChanged={vi.fn<() => void>()} />);
+    expect(screen.getByText("Re-seal unfinished. Replace the key again.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Replace key" }));
+    await expect(screen.findByText(/run it again/u)).resolves.toBeInTheDocument();
+    expect(calls.map((c) => c.key)).toContain("POST /api/appliance/spec-key/rotation");
+  });
+
+  it("shows nothing after replacing the key when every spec was re-sealed", async () => {
+    await replaceKey([]);
+    expect(screen.queryByText(/cannot be opened/u)).not.toBeInTheDocument();
+  });
+
+  it("says how many specs a key replacement could not re-seal", async () => {
+    await replaceKey(["a", "b"]);
+    expect(screen.getByText("2 stored specs cannot be opened, so they were not re-sealed.")).toBeInTheDocument();
+  });
+
   it("warns for an install with only the backup volume, and offers its export", async () => {
     fakeServer({
       "GET /api/appliance/etcd-backups": {
@@ -222,7 +279,7 @@ describe("management cluster backups", () => {
       "href",
       "/runs/management-cluster",
     );
-    expect(calls.at(-1)?.body).toStrictEqual({ passphrase });
+    expect(calls.at(-1)?.body).toStrictEqual({ passphrase, confirm: false });
 
     await user.click(screen.getByRole("button", { name: "Done" }));
     rerender(

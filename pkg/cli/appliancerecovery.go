@@ -19,6 +19,10 @@ const (
 	privateFileMode os.FileMode = 0o600
 	// passphraseField is the request field that carries the state passphrase.
 	passphraseField = "passphrase"
+	// confirmField is the request field that confirms a destructive action.
+	confirmField = "confirm"
+	// actionRestore is the name of a restore, in the API and in the CLI.
+	actionRestore = "restore"
 )
 
 const exportPassphraseUsage = "file holding the passphrase the export is encrypted with, else KUBEHENGE_EXPORT_PASSPHRASE holds it"
@@ -84,8 +88,16 @@ target, and apply the settings once.`,
 			}
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
 				req := map[string]any{"bundle": bundle, "exportPassphrase": export}
-				if _, err := s.call(ctx, http.MethodPost, "/api/appliance/import", req, nil); err != nil {
+				var res struct {
+					SpecWarning string `json:"specWarning"`
+				}
+				if _, err := s.call(ctx, http.MethodPost, "/api/appliance/import", req, &res); err != nil {
 					return err
+				}
+				if res.SpecWarning != "" {
+					if err := say(cmd, res.SpecWarning); err != nil {
+						return err
+					}
 				}
 				return say(cmd, "Imported. Restore a snapshot next.")
 			})
@@ -129,7 +141,7 @@ type snapshotRun struct {
 }
 
 func (o *applianceOptions) snapshotRunCommand(spec *snapshotRun) *cobra.Command {
-	wait := true
+	wait, yes := true, false
 	timeout := restoreWait
 	var passphraseFile string
 	takes := argsSay(cobra.ExactArgs(1), "give the snapshot's name")
@@ -152,7 +164,7 @@ func (o *applianceOptions) snapshotRunCommand(spec *snapshotRun) *cobra.Command 
 				name = args[0]
 			}
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
-				if _, err := s.call(ctx, http.MethodPost, path, map[string]string{passphraseField: passphrase}, nil); err != nil {
+				if _, err := s.call(ctx, http.MethodPost, path, map[string]any{passphraseField: passphrase, confirmField: yes}, nil); err != nil {
 					return err
 				}
 				if !wait {
@@ -168,6 +180,9 @@ func (o *applianceOptions) snapshotRunCommand(spec *snapshotRun) *cobra.Command 
 	cmd.Flags().BoolVar(&wait, "wait", true, "wait until the run ends, printing its log")
 	cmd.Flags().DurationVar(&timeout, "timeout", restoreWait, "how long to wait before failing, while the run goes on in the appliance")
 	cmd.Flags().StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
+	if spec.action == actionRestore {
+		cmd.Flags().BoolVar(&yes, "yes", false, "restore although clusters are busy, which loses their changes since the snapshot")
+	}
 	return cmd
 }
 

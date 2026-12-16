@@ -75,8 +75,8 @@ func printSettings(cmd *cobra.Command, s *appliance.Settings) error {
 		proxy = s.Proxy.URL
 	}
 	oidc := make([]string, 0, len(s.ClusterOIDC))
-	for _, p := range s.ClusterOIDC {
-		oidc = append(oidc, p.IssuerURL)
+	for i := range s.ClusterOIDC {
+		oidc = append(oidc, s.ClusterOIDC[i].IssuerURL)
 	}
 	targets := make([]string, 0, len(s.BackupTargets))
 	for _, t := range s.BackupTargets {
@@ -153,27 +153,37 @@ func siteCASummary(pem string) string {
 
 // savedSettings reads the settings of the last apply as the interface shows them.
 func savedSettings(ctx context.Context, s *applianceSession) (*appliance.Settings, []byte, error) {
-	var view struct {
-		Appliance bool            `json:"appliance"`
-		Allowed   bool            `json:"allowed"`
-		Settings  json.RawMessage `json:"settings"`
-	}
+	settings, view, err := readSetup(ctx, s)
+	return settings, view.Settings, err
+}
+
+// setupView is what the interface's setup page reads.
+type setupView struct {
+	Appliance    bool            `json:"appliance"`
+	Allowed      bool            `json:"allowed"`
+	Settings     json.RawMessage `json:"settings"`
+	BusyClusters []string        `json:"busyClusters"`
+}
+
+// readSetup reads the saved settings and the rest of the setup page, such as the clusters busy now.
+func readSetup(ctx context.Context, s *applianceSession) (*appliance.Settings, setupView, error) {
+	var view setupView
 	if _, err := s.call(ctx, http.MethodGet, "/api/setup", nil, &view); err != nil {
-		return nil, nil, err
+		return nil, view, err
 	}
 	switch {
 	case !view.Appliance:
-		return nil, nil, errNoAppliance
+		return nil, view, errNoAppliance
 	case !view.Allowed:
-		return nil, nil, errSetupNotAllowed
+		return nil, view, errSetupNotAllowed
 	case len(view.Settings) == 0 || string(view.Settings) == "null":
-		return nil, nil, errNotSetUp
+		return nil, view, errNotSetUp
 	}
 	var settings appliance.Settings
 	if err := json.Unmarshal(view.Settings, &settings); err != nil {
-		return nil, nil, fmt.Errorf("the interface's settings: %w", err)
+		return nil, view, fmt.Errorf("the interface's settings: %w", err)
 	}
-	return &settings, view.Settings, nil
+	return &settings, view, nil
 }
 
 // settingsChange is what settings set changes in the saved settings. A setting it does not set keeps
@@ -209,10 +219,15 @@ func rootNames(roots []appliance.MissingRoot) string {
 
 // apply sends the saved settings with the change to the route Setup saves through, which checks them.
 // It returns the roots it added to the site CA.
-func (c *settingsChange) apply(ctx context.Context, s *applianceSession) ([]appliance.MissingRoot, error) {
-	settings, _, err := savedSettings(ctx, s)
+func (c *settingsChange) apply(ctx context.Context, cmd *cobra.Command, s *applianceSession) ([]appliance.MissingRoot, error) {
+	settings, view, err := readSetup(ctx, s)
 	if err != nil {
 		return nil, err
+	}
+	if busy := view.BusyClusters; len(busy) > 0 {
+		if err = say(cmd, fmt.Sprintf("Warning: %d clusters are busy and may be disturbed: %s", len(busy), strings.Join(busy, ", "))); err != nil {
+			return nil, err
+		}
 	}
 	for _, edit := range c.edits {
 		edit(settings)
@@ -238,7 +253,7 @@ func (c *settingsChange) apply(ctx context.Context, s *applianceSession) ([]appl
 
 // applyAndSay applies the change and says which roots it added to the site CA.
 func (c *settingsChange) applyAndSay(ctx context.Context, cmd *cobra.Command, s *applianceSession) error {
-	added, err := c.apply(ctx, s)
+	added, err := c.apply(ctx, cmd, s)
 	if err != nil {
 		return err
 	}

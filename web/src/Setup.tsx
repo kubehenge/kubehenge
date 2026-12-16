@@ -1820,6 +1820,7 @@ function ManagedSummary({
           title="Apply settings again"
           action="Apply"
           settings={s}
+          busy={status.busyClusters}
           onClose={() => setApplying(false)}
           onStarted={onStarted}
         >
@@ -1837,6 +1838,7 @@ export function ApplyDialog({
   action,
   settings: s,
   unchanged = false,
+  busy: busyNames,
   onClose,
   onStarted,
   children,
@@ -1844,6 +1846,8 @@ export function ApplyDialog({
   title: string;
   action: string;
   settings: ManagementSettings;
+  /** The clusters being changed now, which an apply may disturb. */
+  busy?: string[] | undefined;
   /** Nothing differs from what is saved, so there is nothing to apply. */
   unchanged?: boolean;
   onClose: () => void;
@@ -1854,6 +1858,7 @@ export function ApplyDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const ask = useStatePassphrase();
+  const busyClusters = busyNames ?? [];
   const short = ask && passphraseShort(passphrase);
   const apply = async (): Promise<void> => {
     if (short) {
@@ -1887,6 +1892,9 @@ export function ApplyDialog({
         </>
       }
     >
+      {busyClusters.length > 0 && (
+        <p className="warning">Busy clusters: {busyClusters.join(", ")}. This may disturb them.</p>
+      )}
       {children}
       <p className="muted">Takes 10 to 20 minutes.</p>
       {ask && (
@@ -2903,6 +2911,8 @@ function SetupWizard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [form, setForm] = useState<SetupForm>(() => formOf(status.settings));
+  // The stamp of the settings the form was filled from, which stays as the status is read again.
+  const stamp = useRef(status.settingsStamp);
   // The first run goes step by step. The Administration page shows every step at once.
   const stepped = !manage;
   // A first run that failed has its settings saved, so it opens on the review, not on the first step.
@@ -3059,7 +3069,7 @@ function SetupWizard({
     setBusy(true);
     setError(undefined);
     try {
-      await api.setup(settings(effective), form.passphrase);
+      await api.setup(settings(effective), form.passphrase, stamp.current);
       discard.finish();
       setForm((f) => ({ ...f, passphrase: "" }));
       onStarted();

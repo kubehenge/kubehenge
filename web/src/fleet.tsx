@@ -233,7 +233,7 @@ const firstWord = (s: string): string => s.split(" ")[0] ?? s;
 // rollout says how far a set of machines is on its way to its desired state.
 function rollout(what: string, r: Replicas): string {
   if (r.upToDate < r.desired) {
-    return `${what}: ${r.upToDate} of ${r.desired} updated`;
+    return `${what}: ${r.upToDate} of ${r.desired} replaced`;
   }
   return `${what}: ${r.ready} of ${r.desired} ready`;
 }

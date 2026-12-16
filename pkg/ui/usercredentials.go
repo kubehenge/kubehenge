@@ -30,6 +30,8 @@ const maxCredentialValue = 16 << 10
 type credentialView struct {
 	Purpose string `json:"purpose"`
 	Set     bool   `json:"set"`
+	// ResourceVersion names the stored version. A store sends it back, to replace that version only.
+	ResourceVersion string `json:"resourceVersion,omitempty"`
 	// SetBy and SetAt are the Proxmox VE user who last stored it, and when.
 	SetBy string     `json:"setBy,omitempty"`
 	SetAt *time.Time `json:"setAt,omitempty"`
@@ -173,6 +175,7 @@ func viewOf(t *credentialTarget, secret *corev1.Secret) credentialView {
 		return v
 	}
 	v.Set = true
+	v.ResourceVersion = secret.ResourceVersion
 	v.SetBy = secret.Annotations[provisioner.CredentialSetBy]
 	if at, err := time.Parse(time.RFC3339, secret.Annotations[provisioner.CredentialSetAt]); err == nil {
 		v.SetAt = &at
@@ -200,7 +203,8 @@ func credentialValues(purpose provisioner.CredentialPurpose, values map[string]s
 	}
 	data := make(map[string][]byte, len(keys))
 	for _, k := range keys {
-		v := values[k]
+		// A pasted value often carries a trailing newline or space that the provider would refuse.
+		v := strings.TrimSpace(values[k])
 		switch {
 		case v == "" && slices.Contains(purpose.Optional, k):
 			continue
@@ -227,10 +231,15 @@ func newCredential(t *credentialTarget) *corev1.Secret {
 	return &corev1.Secret{Namespace: t.key.Namespace, Name: t.key.Name, Type: provisioner.CredentialType}
 }
 
+// credentialStale answers a store made against a credential someone has stored or removed since.
+const credentialStale = "the credential changed meanwhile. Reload and try again" //nolint:gosec // a message, not a credential
+
 // storeCredential stores a credential, or replaces the one stored, as a whole.
 func (s *Server) storeCredential(w http.ResponseWriter, r *http.Request, u user, t *credentialTarget) {
 	var req struct {
 		Values map[string]string `json:"values"`
+		// ResourceVersion is the version the form was opened against, empty for a new credential.
+		ResourceVersion string `json:"resourceVersion"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -244,6 +253,10 @@ func (s *Server) storeCredential(w http.ResponseWriter, r *http.Request, u user,
 	secret, set, err := stored(ctx, u.kube, t)
 	if err != nil {
 		s.credentialError(w, r, err)
+		return
+	}
+	if req.ResourceVersion != "" && (!set || secret.ResourceVersion != req.ResourceVersion) {
+		writeError(w, http.StatusPreconditionFailed, credentialStale)
 		return
 	}
 	if !set {

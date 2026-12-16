@@ -48,16 +48,14 @@ func TestUpgradeRecordsAreReplacedNotRewritten(t *testing.T) {
 	}
 }
 
-func TestUnreadableUpgradeSettingsAreReportedOnce(t *testing.T) {
+func TestUnreadableUpgradeSettingsAreReported(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	up := withUpgrades(t, h)
 	old := linkedRecord(t, up.SettingsPath)
-	if got := up.settings().Policy; got != "off" {
-		t.Fatalf("unreadable settings gave policy %q", got)
-	}
-	if !up.warnedSettings.Load() {
-		t.Fatal("an unreadable settings file went unreported")
+	got, err := up.settings()
+	if got.Policy != "off" || err == nil {
+		t.Fatalf("unreadable settings gave policy %q, error %v", got.Policy, err)
 	}
 	if b, _ := readRecord(old); string(b) != "old" {
 		t.Fatalf("settings changed: %q", b)

@@ -3,7 +3,6 @@ import { useState, type JSX } from "react";
 import { api } from "./api";
 import { Submit } from "./blocked";
 import { CredentialField } from "./CredentialField";
-import { list } from "./network";
 import type { Cluster } from "./types";
 import {
   Dialog,
@@ -82,7 +81,7 @@ export function gitOpsOf(v: unknown): GitOpsChoice {
     knownHosts: text(r["knownHosts"]) ?? "",
     caBundle: text(repo["caBundle"]) ?? "",
     hostname: text(r["hostname"]) ?? "",
-    admins: (texts(r["admins"]) ?? []).join(", "),
+    admins: (texts(r["admins"]) ?? []).join("\n"),
     clientSecret: oneOf(clientSecrets, secret) ? secret : "none",
     clientSecretName: text(signIn["existingSecret"]) ?? "",
     ui: flag(r["ui"]) === true,
@@ -115,7 +114,10 @@ export function gitOpsVariable(g: GitOpsChoice, held?: Record<string, unknown>):
   if (filled(g.hostname)) {
     v["hostname"] = g.hostname;
   }
-  const admins = list(g.admins);
+  const admins = g.admins
+    .split("\n")
+    .map((x) => x.trim())
+    .filter(Boolean);
   if (g.engine === "argocd" && admins.length > 0) {
     v["admins"] = admins;
   }
@@ -159,7 +161,10 @@ export type GitOpsField = (typeof gitOpsFields)[number];
 // The schema's limit on the repository's caBundle, in characters, with its closing newline.
 const maxCABundle = 65_536;
 
-const refPattern = /^[A-Za-z0-9._/-]+$/u;
+// git check-ref-format's rules for a branch or tag name, as the chart holds the variable to them.
+const revisionPattern = /^[^\p{Cc} ~^:?*[\\]+$/u;
+const revisionRefused = /(?:^|\/)\.|\.lock(?:\/|$)|\.\.|\/\/|@\{|^\/|[/.]$|^@$/u;
+const pathPattern = /^\P{Cc}+$/u;
 
 // urlProblem says what is wrong with the repository's URL, for the way it is read.
 function urlProblem(g: GitOpsChoice): string | undefined {
@@ -203,6 +208,9 @@ function caBundleProblem(g: GitOpsChoice): string | undefined {
     : undefined;
 }
 
+const goodRevision = (s: string): boolean => revisionPattern.test(s) && !revisionRefused.test(s);
+const goodPath = (s: string): boolean => pathPattern.test(s) && !/(?:^|\/)\.\.(?:\/|$)/u.test(s);
+
 /** gitOpsProblems says, by field, what is wrong with a choice. The server checks the same. */
 export function gitOpsProblems(g: GitOpsChoice): Partial<Record<GitOpsField, string>> {
   const p: Partial<Record<GitOpsField, string>> = {};
@@ -213,11 +221,10 @@ export function gitOpsProblems(g: GitOpsChoice): Partial<Record<GitOpsField, str
   if (url !== undefined) {
     p.url = url;
   }
-  if (!refPattern.test(g.revision.trim() || "main")) {
+  if (!goodRevision(g.revision.trim() || "main")) {
     p.revision = "Enter a branch or ref, such as main";
   }
-  const path = g.path.trim() || ".";
-  if (!refPattern.test(path) || /(?:^|\/)\.\.(?:\/|$)/u.test(path)) {
+  if (!goodPath(g.path.trim() || ".")) {
     p.path = "Enter a directory in the repository, such as clusters/web";
   }
   if (g.auth === "existingSecret" && !filled(g.existingSecret.trim())) {
@@ -443,11 +450,13 @@ export function GitOpsFields({
               {g.engine === "argocd" && (
                 <Field
                   label="Admin groups"
-                  hint="Separated by commas"
+                  hint="One per line"
                   info="Groups from the cluster's first identity provider. Nobody else has rights in Argo CD."
                   error={problems.admins}
                 >
-                  {(id) => <input id={id} value={g.admins} onChange={(e) => set("admins", e.target.value)} />}
+                  {(id) => (
+                    <textarea id={id} rows={3} value={g.admins} onChange={(e) => set("admins", e.target.value)} />
+                  )}
                 </Field>
               )}
               <Field label="Client secret">
@@ -497,11 +506,12 @@ export function GitOpsFields({
 /** DeployKey shows what the controller made for the cluster: the key to add and the host keys it trusts. */
 function DeployKey({ cluster, auth, url }: { cluster: Cluster; auth: RepoAuth; url: string }): JSX.Element {
   const keys = cluster.gitops;
+  const deployKey = keys?.deployKeyUrl === url ? keys.deployKey : undefined;
   return (
     <fieldset className="group">
       <legend>Keys</legend>
       {auth === "deployKey" &&
-        (filled(keys?.deployKey) ? (
+        (filled(deployKey) ? (
           <DeployKeyPanel cluster={cluster} />
         ) : (
           <p className="muted">{keys?.keyState ?? "Deploy key shown here once saved"}</p>

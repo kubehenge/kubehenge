@@ -242,17 +242,15 @@ type Server struct {
 
 	// prepared guards the set-up Run and the handlers each do on first use, in whichever order the
 	// caller starts them.
-	prepared   sync.Once
-	sessions   *sessions
-	limiter    *limiter
-	followMu   sync.Mutex
-	finishMu   sync.Mutex
-	finishing  sync.WaitGroup
-	etcdSeen   provisioner.EtcdHealthSeen
-	tokens     tokenUsers
-	activeKube atomic.Pointer[client.Client]
-	// upgradeWait says why the automatic management-cluster upgrade is not starting, or is nil.
-	upgradeWait  atomic.Pointer[string]
+	prepared     sync.Once
+	sessions     *sessions
+	limiter      *limiter
+	followMu     sync.Mutex
+	finishMu     sync.Mutex
+	finishing    sync.WaitGroup
+	etcdSeen     provisioner.EtcdHealthSeen
+	tokens       tokenUsers
+	activeKube   atomic.Pointer[client.Client]
 	slow         slowStorageWatch
 	backups      backupCache
 	applianceIDs readCache[int]
@@ -270,6 +268,8 @@ type Server struct {
 	// auditWake wakes the audit follower between its ticks. auditFollower is the one it runs.
 	auditWake     chan struct{}
 	auditFollower atomic.Pointer[auditFollower]
+	// upgradeWait is what the automatic management-cluster upgrade last waited for.
+	upgradeWait atomic.Pointer[upgradeWait]
 	// clock is the health page's time. Unset, the system's.
 	clock func() time.Time
 	// demo is set by SetUpDemo: the answers say so and changes are refused.
@@ -422,6 +422,7 @@ func (s *Server) applianceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/appliance/etcd-backups", s.signedIn(s.managementBackups))
 	mux.HandleFunc("PUT /api/appliance/etcd-backups", s.signedIn(s.configureManagementBackups))
 	mux.HandleFunc("DELETE /api/appliance/etcd-backups", s.signedIn(s.stopManagementBackups))
+	mux.HandleFunc("POST /api/appliance/spec-key/rotation", s.signedIn(s.rotateSpecKey))
 	mux.HandleFunc("GET /api/appliance/etcd-backups/snapshots", s.signedIn(s.managementSnapshots))
 	mux.HandleFunc("POST /api/appliance/etcd-backups/snapshots", s.signedIn(s.takeManagementSnapshot))
 	mux.HandleFunc("POST /api/appliance/etcd-backups/snapshots/{name}/restore", s.signedIn(s.restoreManagementEtcd))
@@ -430,6 +431,11 @@ func (s *Server) applianceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/appliance/etcd-backups/recover", s.signedIn(s.recoverManagement))
 	mux.HandleFunc("POST /api/appliance/export", s.signedIn(s.exportManagement))
 	mux.HandleFunc("POST /api/appliance/import", s.signedIn(s.importManagement))
+	s.templateRoutes(mux)
+}
+
+// templateRoutes are the routes of the templates and release pins.
+func (s *Server) templateRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/templates", s.signedIn(s.listTemplates))
 	mux.HandleFunc("POST /api/templates", s.signedIn(s.createTemplate))
 	mux.HandleFunc("DELETE /api/templates/{vmid}", s.signedIn(s.deleteTemplate))
@@ -444,6 +450,13 @@ func (s *Server) applianceRoutes(mux *http.ServeMux) {
 }
 
 // clusterRoutes are the routes of one cluster.
+func (s *Server) silenceRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("PUT /api/clusters/{namespace}/{name}/silence", s.managed(s.silenceCluster))
+	mux.HandleFunc("DELETE /api/clusters/{namespace}/{name}/silence", s.managed(s.unsilenceCluster))
+	mux.HandleFunc("PUT /api/clusters/{namespace}/{name}/machines/{machine}/silence", s.managed(s.silenceMachine))
+	mux.HandleFunc("DELETE /api/clusters/{namespace}/{name}/machines/{machine}/silence", s.managed(s.unsilenceMachine))
+}
+
 func (s *Server) clusterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/problem", s.managed(s.clusterProblem))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}", s.managed(s.getCluster))
@@ -465,6 +478,7 @@ func (s *Server) clusterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/clusters/{namespace}/{name}/machines/{machine}/cordon", s.managed(s.cordonMachine))
 	mux.HandleFunc("DELETE /api/clusters/{namespace}/{name}/machines/{machine}/cordon", s.managed(s.uncordonMachine))
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/machines/{machine}/reboot", s.managed(s.rebootMachine))
+	s.silenceRoutes(mux)
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/health", s.managed(s.clusterHealth))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/pod-security-check", s.managed(s.checkPodSecurity))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/upgrade-checks", s.managed(s.upgradeChecks))
@@ -718,7 +732,7 @@ func (s *Server) managed(next func(http.ResponseWriter, *http.Request, user)) ht
 		var err error
 		if u.namespaces, err = s.namespaces(r.Context(), u.kube); err != nil {
 			s.Log.ErrorContext(r.Context(), "management cluster request failed", "error", err)
-			writeError(w, http.StatusBadGateway, "the management cluster did not answer")
+			writeError(w, http.StatusBadGateway, kubeCause(err))
 			return
 		}
 		next(w, r, u)

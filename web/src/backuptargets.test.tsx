@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { BackupTargets } from "./BackupTargets";
+import { BackupTargets, targetProblems } from "./BackupTargets";
 import type { BackupTarget } from "./types";
 
 describe("backup targets editor", () => {
@@ -19,6 +19,23 @@ describe("backup targets editor", () => {
     await user.click(screen.getByRole("button", { name: "Add target" }));
     expect(onChange).toHaveBeenCalledExactlyOnceWith([{ name: "offsite", bucket: "backups" }]);
     expect(screen.getByText("offsite (backups at AWS S3)")).toBeVisible();
+  });
+
+  it("refuses the endpoints and prefixes the chart's schema refuses", () => {
+    const t = { name: "s", bucket: "backups" };
+    const problems = (x: Partial<BackupTarget>): string[] => targetProblems([{ ...t, ...x }]);
+    expect(problems({ endpoint: "https://s3.example.org/a b", prefix: "site/a" })).toStrictEqual([]);
+    for (const endpoint of [
+      "HTTPS://h.example",
+      "https://h.example?",
+      "https://h.example#",
+      `https://h.example/${"a".repeat(2048)}`,
+    ]) {
+      expect(problems({ endpoint })).toHaveLength(1);
+    }
+    for (const prefix of [".hidden", "a/../b", "a/.b"]) {
+      expect(problems({ prefix })).toHaveLength(1);
+    }
   });
 
   it("drops a discarded draft without a trace", async () => {

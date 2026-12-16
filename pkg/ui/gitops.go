@@ -31,9 +31,14 @@ const egressVariable = "egressProxy"
 type gitOpsView struct {
 	DeployKey            string   `json:"deployKey,omitempty"`
 	DeployKeyFingerprint string   `json:"deployKeyFingerprint,omitempty"`
+	DeployKeyURL         string   `json:"deployKeyUrl,omitempty"`
 	HostKeys             []string `json:"hostKeys,omitempty"`
 	// KeyState is a state word in place of the key, for one that cannot be read.
 	KeyState string `json:"keyState,omitempty"`
+}
+
+type repositoryURL struct {
+	URL string `json:"url"`
 }
 
 const deployKeyUnknown = "unknown"
@@ -152,14 +157,15 @@ func (s *Server) allowGitOps(w http.ResponseWriter, r *http.Request, u user, pat
 }
 
 // addGitOps adds the fingerprints of the host keys the cluster gives, and the deploy key the
-// controller made for it once it has, to its view.
+// controller made for it once it has, to its view. A key made for another repository is not shown.
 func addGitOps(ctx context.Context, u user, v *clusterView) error {
 	raw := v.Variables[gitopsVariable]
 	if raw == nil {
 		return nil
 	}
 	var given struct {
-		KnownHosts string `json:"knownHosts"`
+		KnownHosts string        `json:"knownHosts"`
+		Repository repositoryURL `json:"repository"`
 	}
 	if err := json.Unmarshal(raw, &given); err != nil {
 		return fmt.Errorf("reading the cluster's GitOps: %w", err)
@@ -170,11 +176,11 @@ func addGitOps(ctx context.Context, u user, v *clusterView) error {
 	if err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("reading the cluster's GitOps keys: %w", err)
 	}
-	if public := strings.TrimSpace(string(secret.Data["identity.pub"])); public != "" {
+	if public := strings.TrimSpace(string(secret.Data["identity.pub"])); public != "" && string(secret.Data["url"]) == given.Repository.URL {
 		if key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(public)); err != nil {
 			g.KeyState = keyUnreadable
 		} else {
-			g.DeployKey, g.DeployKeyFingerprint = public, ssh.FingerprintSHA256(key)
+			g.DeployKey, g.DeployKeyFingerprint, g.DeployKeyURL = public, ssh.FingerprintSHA256(key), given.Repository.URL
 		}
 	}
 	if g.DeployKey != "" || g.KeyState != "" || len(g.HostKeys) > 0 {

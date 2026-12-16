@@ -28,6 +28,12 @@ var _ provisioner.ObjectStore = Dir{}
 // maxKey is the longest key in bytes, as S3 allows.
 const maxKey = 1024
 
+const (
+	metaSuffix = ".json"
+	// maxFileName is the longest file name in bytes that common file systems take.
+	maxFileName = 255
+)
+
 // tempPrefix starts the name of the hidden file an upload is written to.
 const tempPrefix = ".put-"
 
@@ -35,12 +41,15 @@ const tempPrefix = ".put-"
 const privateDir = 0o700
 
 // ValidKey tells whether key names an object: slash-separated names, none empty, and none starting
-// with a dot, which the store's own files do.
+// with a dot, which the store's own files do, and none so long that its .json file name passes the
+// 255 bytes a file name may have.
 func ValidKey(key string) bool {
 	if key == "" || len(key) > maxKey || strings.ContainsAny(key, "\\\x00") {
 		return false
 	}
-	return !slices.ContainsFunc(strings.Split(key, "/"), func(part string) bool { return part == "" || strings.HasPrefix(part, ".") })
+	return !slices.ContainsFunc(strings.Split(key, "/"), func(part string) bool {
+		return part == "" || strings.HasPrefix(part, ".") || len(part)+len(metaSuffix) > maxFileName
+	})
 }
 
 func checkKey(key string) error {
@@ -228,7 +237,7 @@ func (d Dir) objectPath(key string) string {
 }
 
 func (d Dir) metaPath(key string) string {
-	return filepath.Join(d.Root, "metadata", filepath.FromSlash(key)+".json")
+	return filepath.Join(d.Root, "metadata", filepath.FromSlash(key)+metaSuffix)
 }
 
 func (d Dir) open(key string) (*os.File, error) {

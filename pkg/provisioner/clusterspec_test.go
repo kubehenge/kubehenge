@@ -131,7 +131,7 @@ func TestClusterSpecObjectsFollowTheClusterAndNotALabel(t *testing.T) {
 		return &corev1.Secret{Name: name, Namespace: "team-a", Labels: labels, Data: map[string][]byte{"k": []byte("v")}}
 	}
 	kube := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
-		secret("web-gitops", nil), secret("web-backup-keys", nil), secret("web-encryption", nil), secret("web-ingress-ca", nil),
+		secret("web-gitops", nil), secret("web-backup-keys", nil), secret("web-encryption", nil), secret("web.ingress-ca", nil),
 		secret("web.backup", nil), secret("web.dns01", nil), secret("web.gitops", nil), secret("web.oidc-client", nil),
 		secret("web-extra", map[string]string{ClusterSpecClusterLabel: "web"}),
 		&corev1.ConfigMap{Name: SpecSecretsConfigMap("web"), Namespace: "team-a", Data: map[string]string{specSecretsKey: "web-extra"}},
@@ -146,7 +146,7 @@ func TestClusterSpecObjectsFollowTheClusterAndNotALabel(t *testing.T) {
 	for _, o := range objects {
 		got = append(got, o.GetName())
 	}
-	want := "web-backup-keys web-ca web-encryption web-extra web-gitops web-ingress-ca web-sa web.backup web.dns01 web.gitops web.oidc-client"
+	want := "web-backup-keys web-ca web-encryption web-extra web-gitops web-sa web.backup web.dns01 web.gitops web.ingress-ca web.oidc-client"
 	if strings.Join(got, " ") != want {
 		t.Errorf("collected\n%s\nwant\n%s", strings.Join(got, " "), want)
 	}

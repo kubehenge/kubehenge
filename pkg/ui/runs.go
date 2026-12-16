@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 const (
@@ -119,7 +121,7 @@ func (s *Server) runs(w http.ResponseWriter, r *http.Request, u user) {
 		if rec, ok := recentChange(c, now); ok {
 			var machines clusterv1.MachineList
 			if err := u.kube.List(ctx, &machines, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name}); err == nil {
-				found[i] = append(found[i], changeRun(c, machines.Items, &rec))
+				found[i] = append(found[i], changeRun(c, machines.Items, &rec, s.placeVMs(r, u, c)))
 			}
 		}
 		if c.Namespace != s.Namespace || !backupsOf(c).Enabled {
@@ -135,6 +137,38 @@ func (s *Server) runs(w http.ResponseWriter, r *http.Request, u user) {
 		list = append(list, f...)
 	}
 	writeJSON(w, http.StatusOK, recentRuns(list, now))
+}
+
+// placeVMs finds where the VMs of a cluster's machines run, as the machines read does for the same
+// user: a VM Proxmox VE does not list for them has no place, and the console goes to those who may use it.
+func (s *Server) placeVMs(r *http.Request, u user, c *clusterv1.Cluster) placer {
+	pool, err := s.poolPath(c.Namespace, c.Name)
+	if err != nil {
+		return nil
+	}
+	held, err := s.Accounts.Privileges(r.Context(), u.ticket, pool)
+	if err != nil {
+		return nil
+	}
+	vms, err := s.clusterVMs(r, u, c, pool)
+	if err != nil {
+		if !errors.Is(err, pve.ErrForbidden) {
+			s.Log.ErrorContext(r.Context(), "listing a cluster's VMs", "cluster", c.Namespace+"/"+c.Name, "error", err)
+		}
+		return nil
+	}
+	console := held.Has(privConsole)
+	return func(m *clusterv1.Machine) vmPlace {
+		vm, found := vms.of(m.Spec.InfrastructureRef.Name)
+		if !found {
+			return vmPlace{}
+		}
+		place := vmPlace{Node: vm.Node, ID: vm.VMID}
+		if console {
+			place.Console = consoleURL(s.ProxmoxURL, &vm)
+		}
+		return place
+	}
 }
 
 // recentRuns keeps what runs and what finished lately, the running first, then the stalled, then

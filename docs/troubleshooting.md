@@ -134,6 +134,8 @@ The cluster's **Health** view is the first place to look. When it says Kubehenge
 
 ![A degraded cluster's Health view: a crash-looping pod, the alert it fires, and each node's load](images/health.webp)
 
+`kubehenge cluster health NAME` prints the same from the CLI: the verdict the Health page gives, everything that needs attention, the cluster's failed runs and its warning events. It exits 0 for a healthy cluster, 2 for any other and 1 when the command fails. **Report a problem** on the Health view bundles it for a cluster that is degraded or stuck.
+
 With the cluster's admin kubeconfig ([clusters.md](clusters.md#download-a-kubeconfig)), look at the cloud controller manager and the CSI plugin's controller. They run in `kube-system`, on the control-plane nodes.
 
 ```sh
@@ -189,12 +191,13 @@ kubehenge diagnose prod -n clusters --kubeconfig management.kubeconfig
 - `objects/` holds the Cluster and every object of Cluster API and its providers that belongs to it, never a Secret. That takes in machines, VMs, bootstrap configurations, control plane, IP addresses and add-on releases.
 - `events.yaml` holds their events, oldest first.
 - `boot-logs.yaml` holds the boot logs read for its machines, if any were asked for.
-- `logs/` holds the recent log lines of Kubehenge's controller, capmox and the Add-on Provider for Helm that name one of its objects.
-  - A bundle written on the appliance, as the interface's is, also holds the interface journal's.
+- `logs/` holds the recent log lines of Kubehenge's controller and of the Cluster API core, bootstrap, control plane, IPAM, capmox and Add-on Provider for Helm controllers that name one of its objects.
+  - A bundle written on the appliance, as the interface's is, also holds the interface journal's lines that name one of its objects.
+  - The management cluster's bundle holds the newest 32 MiB of the upgrade journal (`logs/appliance/kubehenge-update.log`) and of the upgrade's `update-status.json`. A cluster's bundle holds neither.
   - From the node's shell, run `pct exec <ctid> -- kubehenge diagnose prod -n clusters --kubeconfig /var/lib/kubehenge/interface.kubeconfig -f /root/prod.tar.gz`.
-- `manifest.txt` says what the bundle holds, and what could not be read and why.
+- `manifest.txt` says the Kubehenge and Proxmox VE versions, what the bundle holds, and what could not be read and why.
 
-Fields and lines that hold tokens, passwords, keys or a talosconfig are replaced by `[REDACTED]`. The bundle holds nothing about other clusters. Read it before you share it.
+Secrets are left out, and fields and lines that hold tokens, passwords, keys or a talosconfig are replaced by `[REDACTED]`. A log can still hold a secret the redaction misses, so read the bundle before you share it. It holds nothing about other clusters.
 
 ### Proxmox VE
 
@@ -445,7 +448,7 @@ Nodes keep the taint `node.cloudprovider.kubernetes.io/uninitialized`. Pods stay
 - The cluster's nodes must reach the Proxmox VE API at the address the management cluster uses.
   - In the appliance, this is the installing node's address on the appliance's bridge, port 8006. With Terraform/OpenTofu, it is `proxmox_endpoint`.
 - Look at the cloud controller manager's pods and logs in `kube-system`, on the control-plane nodes.
-- Check that the cluster's pool, user and token exist on Proxmox VE (`<name>-proxmox-token` reads `ready`). Check that its VMs are in its pool.
+- Check that the cluster's pool, user and token exist on Proxmox VE (`<name>.proxmox-token` reads `ready`). Check that its VMs are in its pool.
 
 Persistent volumes that stay pending point the same way. The CSI plugin's controller uses the same address and token.
 
@@ -1278,16 +1281,45 @@ The appliance, the management cluster and every cluster check the Proxmox VE API
 - Then apply the management cluster again, so that it and the clusters check against the new CA too.
 - The new certificate has to be valid for the same name or address the appliance reaches the API at.
 
+### A cluster's admin kubeconfig leaked
+
+A cluster's admin kubeconfig and talosconfig hold client certificates that Kubernetes cannot revoke. A copy works until the certificate expires, or until the CA that signed it is replaced. Replacing the CA is the only cure, and no Kubehenge screen or command does it. Run the steps for the cluster's distribution on its control-plane nodes. Every kubeconfig and talosconfig then needs reissuing, and pods may need a restart to trust the new CA.
+
+- **Talos:** `talosctl -n <control plane> rotate-ca --dry-run=false --talos=true --kubernetes=false`, then the same with `--talos=false --kubernetes=true`, then `talosctl kubeconfig` ([Talos CA rotation](https://docs.siderolabs.com/talos/v1.14/security/ca-rotation)). Run each with `--dry-run=true` first and keep the output, which holds the new talosconfig.
+- **kubeadm:** rotate the CA by hand and, as the last step, drop the old CA from every bundle. While it stays in one, the leaked copy works ([Manual rotation of CA certificates](https://kubernetes.io/docs/tasks/tls/manual-rotation-of-ca-certificates/)).
+- **RKE2:** make a CA with a new root with the page's `generate-custom-ca-certs.sh` and load it with `rke2 certificate rotate-ca --force --path=<directory>`. Give every node the new token, then restart `rke2-server` on the servers and `rke2-agent` on the agents ([RKE2 certificates](https://docs.rke2.io/security/certificates)). A CA cross-signed by the old one keeps the leaked copy valid.
+- **k3s:** the same, with `k3s certificate rotate-ca --force --path=<directory>` and the `k3s` service ([K3s certificate rotation](https://docs.k3s.io/cli/certificate)).
+
+To avoid handing out the admin identity, sign in to a cluster with an [identity provider](clusters.md#identity-providers). Each person then has their own identity, which a role change ends without touching the CA.
+
+### The spec recovery key leaked, or a recipient left
+
+A leaked recovery key opens every stored spec's Secrets, and a removed recipient still opens specs sealed before it was removed. Run `kubehenge appliance spec-key rotate`. It makes a new key and re-seals every stored spec to it and the remaining recipients. Removing a recipient in the backup settings does the same re-seal. Export again afterwards: older exports carry the old key, and copies of the specs taken earlier stay open to it.
+
+### A module token leaked
+
+The module's Proxmox VE API tokens have no expiry. To revoke a leaked one, delete it in Proxmox VE, then apply the management cluster again. The apply notices the missing token and makes a new one.
+
+### The management cluster's talosconfig or kubeconfig leaked
+
+The copy opens the management cluster until its certificate expires, up to a year after the last apply. The state's passphrase and the Proxmox VE privileges guard only the download, not a copy. Kubehenge does not rotate the management cluster's CAs itself. The module creates them once, so applying again renews the certificates but keeps the CA.
+
+Rotate the CAs yourself with `talosctl`, as for a workload cluster running Talos ([Talos CA rotation](https://docs.siderolabs.com/talos/v1.14/security/ca-rotation)). Take the talosconfig from **Administration**, **Admin credentials**. Kubehenge has not been tested against a rotated CA, so check that the interface still reaches the management cluster afterwards. Rebuilding the management cluster is the other full cure.
+
 ### The interface is unreachable
 
 - Check the container runs (`pct status <ctid>`) and the service is active (`pct exec <ctid> -- systemctl status kubehenge`).
 - The interface's certificate and its sign-in redirects name the address (or `--name`) it was given. After a DHCP change, give it back that address or make a certificate for the new one ([upgrading.md](upgrading.md#the-interfaces-certificate)).
 - **"The appliance stopped during the upgrade"** means a reboot, a migration or a kill of the updater cut the upgrade off. The old release is back.
   - Ask for the upgrade again, or run `install.sh --upgrade` again.
-- **An `install.sh --upgrade` was cut off**, such as by a dropped SSH session. Only running `install.sh --upgrade` again undoes it, and the appliance refuses its own upgrades until then.- **The browser says the certificate expired.** Renew it with `install.sh --certificate` ([upgrading.md](upgrading.md#the-interfaces-certificate)). The interface warns administrators 30 days ahead.
-- The interface keeps working while the management cluster is unwell. Pages that need it say the management cluster did not answer.
-  - Start its VMs first. With most of its control planes down, etcd has no quorum and an apply cannot finish.
-  - When the VMs run but etcd does not recover, use **Restore…** under **Backups** ([details](install-settings.md#restoring-a-snapshot)). When the VMs are gone, see [The management cluster's VMs are lost](#the-management-clusters-vms-are-lost).
+- **An `install.sh --upgrade` was cut off**, such as by a dropped SSH session. Only running `install.sh --upgrade` again undoes it, and the appliance refuses its own upgrades until then.
+- **The browser says the certificate expired.** Renew it with `install.sh --certificate` ([upgrading.md](upgrading.md#the-interfaces-certificate)). The interface warns administrators 30 days ahead.
+- The interface keeps working while the management cluster is unwell. Pages that need it say why it did not answer, in the interface and in the CLI.
+  - **Refused the connection:** its API server is down. Check that its VMs run.
+  - **Certificate not trusted:** check its CA and the appliance's clock.
+  - **Refused the credential:** it expired or was replaced. Use **Admin credentials** or apply it again.
+  - **Denied the account:** its RBAC lacks a right. Reinstall the controller chart.
+  - **Timed out:** check that its VMs run and the appliance reaches them.
   - Otherwise use **Admin credentials**, or apply the management cluster again from the Administration page.
 
 ## Reporting a problem

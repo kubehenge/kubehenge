@@ -175,6 +175,8 @@ type EtcdBackupStatus struct {
 	// SpecKey is set once the appliance holds the recovery key that opens the stored specs' Secrets.
 	// Only an export carries it.
 	SpecKey bool `json:"specKey,omitempty"`
+	// SpecKeyPending is set while a replaced recovery key waits for the last spec to be re-sealed.
+	SpecKeyPending bool `json:"specKeyPending,omitempty"`
 	// Volume is how the backups on the management cluster's own volume go, which need no settings.
 	Volume *VolumeBackupStatus `json:"volume,omitempty"`
 	// Where sums up where the backups are, when the last ran and why one failed.
@@ -240,6 +242,7 @@ func (a *Appliance) EtcdBackups() *EtcdBackupStatus {
 	st.ExportDue, st.ExportedAt = a.exportDue(st)
 	_, keyErr := os.Stat(a.specKeyFile())
 	st.SpecKey = keyErr == nil
+	_, st.SpecKeyPending = a.retiringSpecIdentity()
 	if sum := st.Summary(); len(sum.Where) > 0 {
 		st.Where = sum
 	}
@@ -288,9 +291,12 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 	if err := s.Validate(saved.BackupTargets); err != nil {
 		return err
 	}
+	// Pasted keys often end in a newline, which breaks the S3 signature.
+	accessKeyID, secretAccessKey = strings.TrimSpace(accessKeyID), strings.TrimSpace(secretAccessKey)
 	a.keysMu.Lock()
 	defer a.keysMu.Unlock()
 	old, _ := readJSONFile[etcdBackupKeys](a.etcdBackupFile("keys.json"))
+	was := a.SpecRecipients()
 	if accessKeyID == "" && secretAccessKey == "" && old != nil {
 		accessKeyID, secretAccessKey = old.AccessKeyID, old.SecretAccessKey
 	}
@@ -320,16 +326,43 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 		return err
 	}
 	keys.Recipient = identity.Recipient().String()
-	if err := os.MkdirAll(a.etcdBackupDir(), privateDir); err != nil {
+	if err = os.MkdirAll(a.etcdBackupDir(), privateDir); err != nil {
 		return fmt.Errorf("keeping the backups' settings: %w", err)
 	}
-	if err := WriteFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
+	if err = WriteFileAtomic(a.etcdBackupFile(talosconfigName), talosconfig); err != nil {
 		return err
 	}
-	if err := writeJSONFile(a.etcdBackupFile("keys.json"), keys); err != nil {
+	if err = writeJSONFile(a.etcdBackupFile("keys.json"), keys); err != nil {
 		return err
 	}
-	return writeJSONFile(a.etcdBackupFile("settings.json"), s)
+	reseal, err := a.markSpecReseal(was, s.SpecRecipients)
+	if err != nil {
+		return err
+	}
+	if err = writeJSONFile(a.etcdBackupFile("settings.json"), s); err != nil {
+		return err
+	}
+	if !reseal {
+		return nil
+	}
+	if _, err = a.resealSpecs(ctx); err != nil {
+		return fmt.Errorf("a removed recipient still opens stored specs, send the request again or rotate the recovery key to finish: %w", err)
+	}
+	if err := os.Remove(a.etcdBackupFile("spec-reseal.pending")); err != nil {
+		return fmt.Errorf("finishing the re-seal: %w", err)
+	}
+	return nil
+}
+
+// markSpecReseal writes a marker where a recipient is removed, or one is still there. The marker
+// outlives a failed re-seal, so sending the same request again finishes it.
+func (a *Appliance) markSpecReseal(was, now []string) (bool, error) {
+	pending := a.etcdBackupFile("spec-reseal.pending")
+	_, err := os.Stat(pending)
+	if err != nil && !slices.ContainsFunc(was, func(k string) bool { return !slices.Contains(now, k) }) {
+		return false, nil
+	}
+	return true, WriteFileAtomic(pending, nil)
 }
 
 // etcdBackupCredential reads the control-plane nodes from the admin talosconfig into keys, and has

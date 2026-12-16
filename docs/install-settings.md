@@ -2,6 +2,8 @@
 
 What each opt-in setting of the management cluster grants and risks. Backups, notifications and the module's variables are here too.
 
+An apply sets all the settings from the form it was made in. If another administrator has applied settings since the form opened, the apply is refused with "the management settings changed meanwhile. Reload and try again", and the form keeps what was typed. A request from a script that sends no `X-Kubehenge-Settings` header, the stamp of the settings it read, is checked against nothing.
+
 ## Proxmox VE HA
 
 Proxmox VE lets only `Sys.Console` on `/` create HA resources and rules. So this setting creates a user of its own, `kubehenge-ha@pve`, with an API token holding `Sys.Audit` and `Sys.Console` on `/`. With the setting on, every node that runs an HA resource arms Proxmox VE's watchdog and restarts itself when it loses quorum.
@@ -318,7 +320,7 @@ Use **Recover…** in the backup volume's box, or `kubehenge appliance etcd-back
 
 ### Restoring
 
-**Restore…** on a snapshot wipes etcd on every control-plane node of the management cluster and restores it from the snapshot. Every cluster's objects go back to then.
+**Restore…** on a snapshot wipes etcd on every control-plane node of the management cluster and restores it from the snapshot. Every cluster's objects go back to then. While clusters are being upgraded or changed, the restore asks you to confirm, in the interface with **Restore anyway** and in the CLI with `--yes`, since they lose those changes.
 
 After a restore, and then daily, the controller compares each cluster with its VMs. A cluster whose VMs are all gone shows **VMs missing** on its Health page. VMs in Kubehenge's pools that no cluster owns show as **Unowned VMs** on the management cluster's Health. Nothing deletes them. An address such an unowned VM answers on, inside a cluster's node range, is held: a new machine never gets it. The hold ends by itself within a minute of the VM being deleted ([troubleshooting.md](troubleshooting.md#an-address-is-held-for-a-vm-no-machine-owns)).
 
@@ -336,6 +338,7 @@ The appliance's shell has the same commands, with the page's privileges and refu
 | --- | --- |
 | `kubehenge appliance etcd-backups` | shows the target, the schedule, the last snapshot and the next |
 | `kubehenge appliance etcd-backups set-up --target … --access-key-id … --secret-access-key-file … --passphrase-file …` | sets the backups up or changes them. `--every-hours` and `--keep` set the schedule. `--spec-recipient age1pq1...` (repeatable) adds an offline key for the specs' Secrets |
+| `kubehenge appliance spec-key rotate` | replaces the recovery key that opens the specs' Secrets and re-seals every stored spec |
 | `kubehenge appliance etcd-backups off` | switches them off. The snapshots stay in the target |
 | `kubehenge appliance etcd-backups snapshots` | lists the snapshots in the target, newest first |
 | `kubehenge appliance etcd-backups take` | takes a snapshot and waits until it is stored, for `--timeout` (15 minutes) at most |

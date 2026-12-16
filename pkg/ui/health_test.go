@@ -281,7 +281,7 @@ func TestHealthSaysWhatIsWrong(t *testing.T) {
 		"error: API server check etcd failing",
 		"warning: Pod web/big: Unschedulable",
 		"warning: Worker one-md-0-a: memory pressure",
-		"warning: Control plane: EtcdClusterHealthy is False",
+		"warning: Control plane: etcd cluster healthy is false",
 		"progress: Pool Workers rolling out: 1 of 2 up to date",
 	} {
 		if !slices.Contains(whats, want) {
@@ -574,7 +574,7 @@ func TestFleetHealthSumsUpTheClustersTheUserSees(t *testing.T) {
 		t.Fatalf("viewer's fleet = %+v, want cluster one alone", viewer)
 	}
 	one := viewer[0]
-	if one.Verdict != verdictDegraded || len(one.Attention) != fleetHealthItems || one.More == 0 {
+	if one.Verdict != verdictDegraded || len(one.Attention) != fleetHealthItems || one.More == 0 || one.Problems < len(one.Attention) {
 		t.Errorf("one = %+v, want degraded with its %d worst items and a count of the rest", one, fleetHealthItems)
 	}
 	if one.Attention[0].Severity != severityError {

@@ -191,7 +191,7 @@ func (s *Server) templateBuilds(w http.ResponseWriter, r *http.Request, u user) 
 		}
 		v.Allowed = held.Has(privChange)
 	}
-	if state.status[provisioner.RefreshState] == "running" {
+	if state.status[provisioner.RefreshState] == stepRunning {
 		v.Building = splitList(state.status[provisioner.RefreshLines], ", ")
 	}
 	writeJSON(w, http.StatusOK, v)

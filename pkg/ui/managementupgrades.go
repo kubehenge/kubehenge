@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
+	"github.com/kubehenge/kubehenge/pkg/notify"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 	"github.com/kubehenge/kubehenge/pkg/release"
@@ -174,7 +175,7 @@ func (s *Server) managementAutomatic(ctx context.Context) *managementAutomatic {
 			v.Refused, v.Failed = true, upgraderTokenState().Message()
 		}
 		if w, mu := s.upgradeWait.Load(), s.managementUpgrade(); w != nil && mu != nil && mu.Behind {
-			v.Waiting = *w
+			v.Waiting = w.nodes
 		}
 	}
 	return v
@@ -593,6 +594,21 @@ func (s *Server) managementNodesWait() string {
 	return "Waits until every management node answers: " + strings.Join(down, ", ") + verb
 }
 
+// waitForManagementUpgrade records and tells whether busy clusters or the management nodes hold the
+// automatic upgrade back. A wait is not a try: the release stays due and the next minute looks again.
+func (s *Server) waitForManagementUpgrade() bool {
+	if busy := s.busyClusters(context.Background()); len(busy) > 0 {
+		s.Log.Info("automatic management-cluster upgrade waits for busy clusters", "clusters", strings.Join(busy, ", "))
+		s.upgradeWait.Store(&upgradeWait{clusters: busy, at: s.now()})
+		return true
+	}
+	if wait := s.managementNodesWait(); wait != "" {
+		s.upgradeWait.Store(&upgradeWait{nodes: wait, at: s.now()})
+		return true
+	}
+	return false
+}
+
 // applyDueManagement starts an automatic apply of the management cluster when it is due: switched
 // on, behind the appliance's release, never beside another job or an upgrade of the appliance asked
 // for and not yet begun, and while every management node answers. The first for a release starts at once, later ones in the upgrade hour,
@@ -613,9 +629,7 @@ func (s *Server) applyDueManagement() {
 	if mu == nil || !mu.Behind || up.Spool.Pending() || !due {
 		return
 	}
-	// A wait is not a try: the release stays due and the next minute looks again.
-	if wait := s.managementNodesWait(); wait != "" {
-		s.upgradeWait.Store(&wait)
+	if s.waitForManagementUpgrade() {
 		return
 	}
 	if first {
@@ -647,6 +661,29 @@ func (s *Server) applyDueManagement() {
 		s.Log.Info("automatic management-cluster upgrade started", "from", mu.Applied, "to", mu.Carried)
 	}
 	up.managementStarted()
+}
+
+// upgradeWait is what the automatic management-cluster upgrade last waited for, and when: busy
+// clusters, or why the management nodes are not ready.
+type upgradeWait struct {
+	clusters []string
+	nodes    string
+	at       time.Time
+}
+
+// findUpgradeWait adds the problem that the automatic management-cluster upgrade waits for busy
+// clusters. The upgrade looks once a minute within its hour, so a wait older than that is over.
+func (s *Server) findUpgradeWait(found *notifyFound) {
+	w := s.upgradeWait.Load()
+	if w == nil || len(w.clusters) == 0 || s.now().Sub(w.at) > 2*time.Minute {
+		return
+	}
+	found.problems = append(found.problems, notify.Notice{
+		Key: notifyUpgradeWaitKey, Severity: notify.Warning, Title: "Management cluster upgrade is waiting",
+		Text: "Busy: " + strings.Join(w.clusters, ", ") + ". Each is upgrading or restoring, or is paused or holds a stale annotation. " +
+			"Unpause it, or remove " + provisioner.TalosUpgradingAnnotation + " or " + provisioner.EtcdRestoreAnnotation + " if none runs.",
+		Link: s.notifyLink("/administration/management"),
+	})
 }
 
 // dropToken deletes the user's token of the name, if there is one.

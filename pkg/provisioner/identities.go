@@ -151,6 +151,8 @@ var workloadIdentities = []workloadIdentity{
 			{APIGroups: []string{""}, Resources: []string{"nodes", "pods", "events", "persistentvolumeclaims"}, Verbs: []string{"get", "list"}},
 			{APIGroups: []string{"events.k8s.io"}, Resources: []string{"events"}, Verbs: []string{"get", "list"}},
 			{NonResourceURLs: []string{"/readyz", "/readyz/*"}, Verbs: []string{"get"}},
+			// The nodes' memory use, which the health page prefers to the VM's figure.
+			{APIGroups: []string{"metrics.k8s.io"}, Resources: []string{"nodes"}, Verbs: []string{"list"}},
 			// What an upgrade is checked against: the deprecated APIs in use (the API server's
 			// metrics) and the webhooks that fail closed, with the endpoints behind them.
 			{NonResourceURLs: []string{"/metrics"}, Verbs: []string{"get"}},
