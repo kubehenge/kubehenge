@@ -7,7 +7,9 @@ package appliance
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +20,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -134,6 +137,10 @@ type Appliance struct {
 	headlampDirect []string
 
 	mu sync.Mutex
+	// specMu orders every write of a stored spec against a re-seal of it.
+	specMu sync.Mutex
+	// keyMu makes the first recovery key once. It is taken inside specMu, never the other way round.
+	keyMu sync.Mutex
 	// keysMu is held from reading the etcd backups' keys to writing them, so that a renewal never
 	// writes back keys that a save has just replaced.
 	keysMu sync.Mutex
@@ -185,6 +192,17 @@ func (a *Appliance) SavedSettings() *Settings {
 	return &s
 }
 
+// SettingsStamp names the saved settings, for a save to say which ones it was made from. It is
+// empty before the first apply.
+func (a *Appliance) SettingsStamp() string {
+	raw, err := os.ReadFile(filepath.Join(a.workdir(), "settings.json"))
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:8])
+}
+
 // Current returns the last run of the module, or nil.
 func (a *Appliance) Current() *JobView {
 	a.mu.Lock()
@@ -198,6 +216,13 @@ func (a *Appliance) Current() *JobView {
 // run fails with its error, since the interface cannot use the cluster then. The ticket has to
 // last the whole run, so the caller passes a freshly renewed one.
 func (a *Appliance) Apply(settings *Settings, passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
+	return a.ApplyFrom("", settings, passphrase, ticket, ready)
+}
+
+// ApplyFrom is Apply for settings made from the saved ones that stamp names, as SettingsStamp gave
+// it. It starts nothing and returns ErrSettingsChanged when the saved ones are other by then, the
+// check being made under the lock that starts the run. An empty stamp is checked against nothing.
+func (a *Appliance) ApplyFrom(stamp string, settings *Settings, passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
 	if a.removalUnfinished() {
 		return ErrRemovalUnfinished
 	}
@@ -216,14 +241,28 @@ func (a *Appliance) Apply(settings *Settings, passphrase string, ticket *pve.Tic
 	if err != nil {
 		return err
 	}
+	roots, rootsErr := x509.SystemCertPool()
+	if rootsErr != nil {
+		roots = x509.NewCertPool()
+	}
+	silent := s.markPublicIssuers(context.Background(), roots, a.ProxmoxURL, was)
 	checking, cancel := context.WithTimeout(context.Background(), siteCheckTimeout)
 	unchecked, kept, err := a.resolveSiteKeeping(checking, &s)
 	cancel()
 	if err != nil {
 		return err
 	}
-	return a.start(ticket, "apply", func(ctx context.Context, j *Job) error {
+	same := func() error {
+		if stamp != "" && stamp != a.SettingsStamp() {
+			return ErrSettingsChanged
+		}
+		return nil
+	}
+	return a.startChecked(&a.job, sessionRunner(ticket), "apply", nil, same, func(ctx context.Context, j *Job) error {
 		noteSite(j, &s, unchecked, kept)
+		if len(silent) > 0 {
+			j.Add("Kept the saved public-issuer check of " + strings.Join(silent, ", ") + ". They did not answer.")
+		}
 		kubeconfig, err := a.run(ctx, j, &s, passphrase, ticket)
 		if err != nil {
 			return err
@@ -667,6 +706,11 @@ func sessionRunner(t *pve.Ticket) runner {
 // recorded on disk when it starts and when it ends, so a restart in between shows it as cut off.
 // request, which may be nil, is kept with it.
 func (a *Appliance) startIn(slot **Job, by runner, what string, request any, run func(ctx context.Context, j *Job) error) error {
+	return a.startChecked(slot, by, what, request, nil, run)
+}
+
+// startChecked is startIn that first asks before, which may be nil, under the lock that starts the job.
+func (a *Appliance) startChecked(slot **Job, by runner, what string, request any, before func() error, run func(ctx context.Context, j *Job) error) error {
 	var asked json.RawMessage
 	if request != nil {
 		raw, err := json.Marshal(request)
@@ -679,6 +723,11 @@ func (a *Appliance) startIn(slot **Job, by runner, what string, request any, run
 	defer a.mu.Unlock()
 	if err := a.running(); err != nil {
 		return err
+	}
+	if before != nil {
+		if err := before(); err != nil {
+			return err
+		}
 	}
 	unlock, err := tryLock(a.Dir)
 	switch {

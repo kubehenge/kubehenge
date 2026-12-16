@@ -85,6 +85,7 @@ export function ManagementBehind({
           title="Upgrade management cluster"
           action="Upgrade"
           settings={settings}
+          busy={status.busyClusters}
           onClose={() => setOpen(false)}
           onStarted={() => {
             setOpen(false);

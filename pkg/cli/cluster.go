@@ -133,7 +133,7 @@ warnings, and changes nothing.`,
 	o.namespaceFlag(deleteCmd.Flags())
 
 	cmd.AddCommand(slices.Concat([]*cobra.Command{
-		list, get, kubeconfig, o.createCommand(), o.waitCommand(), o.backupCommand(), o.backupsCommand(), o.restoreCommand(), o.exportCommand(), scale, o.upgradeCommand(), o.acceptUpgradeCommand(), o.timeoutsCommand(), pause, resume, deleteCmd,
+		list, get, o.healthCommand(), kubeconfig, o.createCommand(), o.waitCommand(), o.backupCommand(), o.backupsCommand(), o.restoreCommand(), o.exportCommand(), scale, o.upgradeCommand(), o.acceptUpgradeCommand(), o.timeoutsCommand(), pause, resume, deleteCmd,
 		o.poolCommand(), o.updateCommand(), o.credentialCommand(), o.gitopsCommand(), o.machineCommand(), o.etcdCommand(), o.etcdSnapshotsCommand(), o.removedEtcdSnapshotsCommand(),
 	}, o.addonCommands())...)
 	return cmd
@@ -374,7 +374,7 @@ func forgetBody(a *machineAction, machine string) any {
 	if !a.forget {
 		return nil
 	}
-	return map[string]string{"confirm": machine}
+	return map[string]string{confirmField: machine}
 }
 
 func (o *clusterOptions) machineCommand() *cobra.Command {
@@ -441,7 +441,7 @@ type listedCluster struct {
 }
 
 // verdictWords are the words the interface gives a provisioned cluster by its health verdict.
-var verdictWords = map[string]string{"degraded": "Degraded", "unreachable": "Unreachable", "changing": "Updating"}
+var verdictWords = map[string]string{"degraded": "Degraded", verdictUnreachable: "Unreachable", "changing": "Updating"}
 
 const conditionTrue = "True"
 
@@ -451,7 +451,7 @@ var phaseWords = map[string]string{"Provisioned": "Available", "Provisioning": "
 // upgrading tells whether the cluster is being upgraded, which the interface calls Upgrading.
 func (c *listedCluster) upgrading() bool {
 	return slices.ContainsFunc(c.Conditions, func(l listedCondition) bool {
-		return l.Type == "TopologyReconciled" && l.Status != conditionTrue && l.Reason == "ClusterUpgrading"
+		return l.Type == topologyReconciled && l.Status != conditionTrue && l.Reason == "ClusterUpgrading"
 	})
 }
 
@@ -493,7 +493,7 @@ type listedCondition struct {
 func (c *listedCluster) status() string {
 	held := func(kind string) *listedCondition {
 		for i := range c.Conditions {
-			if c.Conditions[i].Type == kind && c.Conditions[i].Status == "True" {
+			if c.Conditions[i].Type == kind && c.Conditions[i].Status == conditionTrue {
 				return &c.Conditions[i]
 			}
 		}
@@ -622,7 +622,7 @@ type fleetItem struct {
 // fleetReason is the reason the fleet shows for a cluster: its worst item and how many more there are.
 // A workload's pods say nothing of the cluster itself, so they are left out as there.
 func fleetReason(verdict string, attention []fleetItem, more int) string {
-	if verdict == "unreachable" {
+	if verdict == verdictUnreachable {
 		return "API server unreachable"
 	}
 	items := slices.DeleteFunc(slices.Clone(attention), func(i fleetItem) bool { return i.Section == "pods" })
@@ -1006,7 +1006,7 @@ var actionWords = map[string]string{"backUp": "back up", "etcdSnapshot": "take a
 // asked as well for the actions Velero's answering decides.
 func (o *clusterOptions) available(ctx context.Context, path, action string) error {
 	views := []string{path}
-	if action == "backUp" || action == "restore" {
+	if action == "backUp" || action == actionRestore {
 		views = append(views, path+"/backups")
 	}
 	for _, view := range views {

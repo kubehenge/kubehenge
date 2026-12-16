@@ -289,6 +289,8 @@ func TestNodeLabelsAndTaintsAreValidatedByTheClass(t *testing.T) {
 			"reserved subdomain":    {`{"labels":[{"key":"foo.k8s.io/x","value":"x"}]}`, "kubelet refuses to set labels in kubernetes.io and k8s.io"},
 			"node role":             {`{"labels":[{"key":"node-role.kubernetes.io/db","value":""}]}`, "kubelet refuses to set labels in kubernetes.io and k8s.io"},
 			"empty label key":       {`{"labels":[{"key":"","value":"x"}]}`, "key"},
+			"empty prefix label":    {`{"labels":[{"key":"a..b/x","value":"x"}]}`, "key"},
+			"dash after dot prefix": {`{"labels":[{"key":"a.-b/x","value":"x"}]}`, "key"},
 			"label key syntax":      {`{"labels":[{"key":"-team","value":"x"}]}`, "key"},
 			"label key twice":       {`{"labels":[{"key":"team","value":"a"},{"key":"team","value":"b"}]}`, "Each label key once"},
 			"label name too long":   {`{"labels":[{"key":"` + strings.Repeat("a", 64) + `","value":""}]}`, "at most 63 characters"},

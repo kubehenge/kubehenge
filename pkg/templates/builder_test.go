@@ -130,6 +130,7 @@ func (f *fakeCluster) serve(w http.ResponseWriter, r *http.Request) {
 	var data any
 	static := map[string]any{
 		"/cluster/status": []any{}, "/nodes/pve1/status": map[string]any{}, "/nodes/pve1/storage": []any{},
+		"/pools":           []any{map[string]any{"poolid": testPool}},
 		"/nodes/pve1/time": map[string]any{"time": f.nodeTime.Unix()},
 	}
 	switch m := qemuPath.FindStringSubmatch(path); {

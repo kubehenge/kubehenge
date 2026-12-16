@@ -432,6 +432,7 @@ func (c *interfaceClient) send(ctx context.Context, method, path string, body an
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
+	setGeneration(ctx, req)
 	// A password sign-in that says it is the CLI's lasts longer than a browser's and outlives a
 	// restart of the interface.
 	req.Header.Set(clientHeader, "cli")
@@ -471,11 +472,20 @@ func (c *interfaceClient) send(ctx context.Context, method, path string, body an
 		}
 		return nil, fmt.Errorf("%w: run kubehenge login %s again. Scripts should sign in with an API token, which lasts a year", errLoginEnded, c.login.URL)
 	}
+	return nil, refused(req, res, answer)
+}
+
+// refused is the error for an answer that refused the request. The interface's 412 for a change made
+// against an older generation says to reload, which a command cannot.
+func refused(req *http.Request, res *http.Response, answer []byte) error {
+	if res.StatusCode == http.StatusPreconditionFailed && req.Header.Get(generationHeader) != "" {
+		return errClusterChanged
+	}
 	refusal := refusalOf(res.Status, answer)
 	if res.StatusCode == http.StatusNotFound {
-		return nil, &notFoundError{refusal}
+		return &notFoundError{refusal}
 	}
-	return nil, refusal
+	return refusal
 }
 
 // refusalOf is the error an answer of status that refused the request carries.

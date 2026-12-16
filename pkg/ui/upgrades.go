@@ -4,12 +4,11 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
-	"log/slog"
+	"fmt"
 	"net/http"
 	"os"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
@@ -37,9 +36,7 @@ type Upgrades struct {
 	// checked is when the release index was last asked for, whether it answered or not.
 	checked time.Time
 	lastRun time.Time
-	// warnedSettings is set once an unreadable settings file has been reported.
-	warnedSettings atomic.Bool
-	changed        chan struct{}
+	changed chan struct{}
 
 	// lastManagement is when an automatic apply of the management cluster last started.
 	lastManagement time.Time
@@ -79,14 +76,23 @@ const (
 	watchUpgradeEvery = 2 * time.Second
 )
 
-func (u *Upgrades) settings() UpgradeSettings {
-	s := UpgradeSettings{Policy: release.PolicyOff, Hour: defaultUpgradeHour, TimeZone: "UTC"}
-	if raw, err := os.ReadFile(u.SettingsPath); err == nil {
-		if err := json.Unmarshal(raw, &s); err != nil && u.warnedSettings.CompareAndSwap(false, true) {
-			slog.Warn("the upgrade settings do not read, so automatic upgrades stay off", "path", u.SettingsPath, "error", err)
-		}
+// settings reads the policy. A missing file is the default, which is off. A file that does not
+// parse gives the default too, with the error for the caller to show, so the policy is never off
+// unseen.
+func (u *Upgrades) settings() (UpgradeSettings, error) {
+	s := defaultUpgradeSettings()
+	raw, err := os.ReadFile(u.SettingsPath)
+	if err != nil {
+		return s, nil //nolint:nilerr // no file is a policy nobody has set
 	}
-	return s
+	if err = json.Unmarshal(raw, &s); err != nil {
+		return defaultUpgradeSettings(), fmt.Errorf("the saved upgrade settings cannot be read, so automatic upgrades are off until they are saved again: %w", err)
+	}
+	return s, nil
+}
+
+func defaultUpgradeSettings() UpgradeSettings {
+	return UpgradeSettings{Policy: release.PolicyOff, Hour: defaultUpgradeHour, TimeZone: "UTC"}
 }
 
 // location is the settings' time zone, UTC when it no longer loads.
@@ -124,9 +130,11 @@ type upgradesView struct {
 	// Checked is when the releases were last looked for, whether that worked or not.
 	Checked time.Time `json:"checked,omitzero"`
 	// Steps are the parts of an upgrade in order, which status.step names one of.
-	Steps    []string                `json:"steps"`
-	Settings UpgradeSettings         `json:"settings"`
-	Status   *appliance.UpdateStatus `json:"status,omitempty"`
+	Steps    []string        `json:"steps"`
+	Settings UpgradeSettings `json:"settings"`
+	// SettingsError is why the saved settings could not be read, when they could not.
+	SettingsError string                  `json:"settingsError,omitempty"`
+	Status        *appliance.UpdateStatus `json:"status,omitempty"`
 	// Management is whether the management cluster follows the appliance's upgrades on its own.
 	Management *managementAutomatic `json:"management,omitempty"`
 }
@@ -152,8 +160,13 @@ func (s *Server) upgradesStatus(w http.ResponseWriter, r *http.Request, u user) 
 	if !s.require(w, r, u, "/", setupPrivileges...) {
 		return
 	}
+	settings, settingsProblem := up.settings()
+	settingsErr := ""
+	if settingsProblem != nil {
+		settingsErr = settingsProblem.Error()
+	}
 	v := upgradesView{
-		Version: up.Current, Available: []string{}, Steps: appliance.UpdateSteps, Settings: up.settings(), Status: aboutRelease(up.Spool.Status(), up.Current),
+		Version: up.Current, Available: []string{}, Steps: appliance.UpdateSteps, Settings: settings, SettingsError: settingsErr, Status: aboutRelease(up.Spool.Status(), up.Current),
 		Management: s.managementAutomatic(r.Context()),
 	}
 	ix, errText := up.index(r.Context(), shownIndexAge)
@@ -458,7 +471,7 @@ func (s *Server) unattendedOn() bool {
 // untilHour is how long until the chosen hour starts, 0 within it. Not on while the policy is off,
 // unless the management cluster's automatic upgrades are on (management).
 func (u *Upgrades) untilHour(now time.Time, management bool) (time.Duration, bool) { //nolint:revive // flag-parameter: management is a state the decision reads, not a mode
-	st := u.settings()
+	st, _ := u.settings() // an unreadable file is shown by upgradesStatus, and acts as off here
 	if st.Policy == release.PolicyOff && !management {
 		return 0, false
 	}
@@ -487,7 +500,7 @@ func (u *Upgrades) changes() chan struct{} {
 // due returns the automatic request to make now, if any: in the chosen hour, once a day, never
 // during an apply.
 func (u *Upgrades) due(applying bool) (appliance.UpdateRequest, bool) { //nolint:revive // flag-parameter: applying is the state the decision reads, not a mode
-	st := u.settings()
+	st, _ := u.settings() // an unreadable file is shown by upgradesStatus, and acts as off here
 	now := u.Now().In(st.location())
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -514,7 +527,7 @@ func (u *Upgrades) managementPath() string { return u.SettingsPath + ".managemen
 // managementDue tells whether an automatic apply of the management cluster may start now: in the
 // chosen hour, once a day, never beside another job.
 func (u *Upgrades) managementDue(applying bool) bool {
-	st := u.settings()
+	st, _ := u.settings() // an unreadable file is shown by upgradesStatus, and acts as off here
 	now := u.Now().In(st.location())
 	u.mu.Lock()
 	defer u.mu.Unlock()

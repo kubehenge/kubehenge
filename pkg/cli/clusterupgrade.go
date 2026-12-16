@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -190,6 +191,7 @@ func (o *clusterOptions) upgradeRule(ctx context.Context, path, version string) 
 	}
 	var running struct {
 		Version string `json:"version"`
+		Running string `json:"running"`
 	}
 	if json.Unmarshal(body, &running) != nil {
 		return false, nil //nolint:nilerr // the interface checks the version again when it changes it.
@@ -197,7 +199,7 @@ func (o *clusterOptions) upgradeRule(ctx context.Context, path, version string) 
 	if running.Version == version {
 		return true, nil
 	}
-	if msg := provisioner.UpgradeRule(running.Version, version); msg != "" {
+	if msg := provisioner.UpgradeRule(cmp.Or(running.Running, running.Version), version); msg != "" {
 		return false, errors.New(msg)
 	}
 	return false, nil

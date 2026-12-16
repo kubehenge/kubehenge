@@ -576,6 +576,15 @@ func TestApplianceEtcdBackups(t *testing.T) {
 	if err != nil || out != wantOut {
 		t.Errorf("restore: %v\n%q\nwant %q", err, out, wantOut)
 	}
+	if got, ok := f.bodies["POST /api/appliance/etcd-backups/snapshots/20270301T120000Z-v1.37.1.db.age/restore"]["confirm"].(bool); !ok || got {
+		t.Errorf("restore without --yes sent confirm %v", got)
+	}
+	if _, err = f.run(f.args("admin@pve", "etcd-backups", "restore", "20270301T120000Z-v1.37.1.db.age", "--yes", "--passphrase-file", writeTemp(t, "right"))...); err != nil {
+		t.Errorf("restore --yes: %v", err)
+	}
+	if got, ok := f.bodies["POST /api/appliance/etcd-backups/snapshots/20270301T120000Z-v1.37.1.db.age/restore"]["confirm"].(bool); !ok || !got {
+		t.Errorf("restore --yes sent confirm %v", got)
+	}
 }
 
 // A wait that ends before the run does says the run goes on in the appliance.
@@ -683,7 +692,7 @@ func TestApplianceStatePassphrase(t *testing.T) {
 		t.Errorf("off with a wrong passphrase: %v", err)
 	}
 	out, err = f.run(f.args("admin@pve", "state-passphrase", "--off", "--passphrase-file", writeTemp(t, "right"))...)
-	if err != nil || out != "The appliance keeps the state's key again\n" {
+	if err != nil || out != "The appliance keeps the state's key again. The old key still opens older exports and backups\n" {
 		t.Errorf("off: %v\n%q", err, out)
 	}
 }

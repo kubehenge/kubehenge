@@ -337,6 +337,9 @@ func (b *Builder) Create(ctx context.Context, t *Template) (_ int, err error) {
 	case !errors.Is(err, ErrNoTemplate):
 		return 0, err
 	}
+	if err = EnsurePool(ctx, b.Client, b.Pool); err != nil {
+		return 0, err
+	}
 	if err = b.pickNode(ctx, t); err != nil {
 		return 0, err
 	}
@@ -390,6 +393,25 @@ func (b *Builder) Create(ctx context.Context, t *Template) (_ int, err error) {
 	}
 	b.logf("template %s is VM %d (%s)", strings.Join(t.Tags, ";"), vmid, hw.Describe())
 	return vmid, nil
+}
+
+// EnsurePool creates the pool unless it exists, so that a build in it does not fail with a 403 that
+// reads like a missing right. An empty pool is no pool.
+func EnsurePool(ctx context.Context, c *proxmox.Client, pool string) error {
+	if pool == "" {
+		return nil
+	}
+	pools, err := c.Pools(ctx)
+	if err != nil {
+		return fmt.Errorf("listing the pools to find pool %s: %w", pool, err)
+	}
+	if slices.ContainsFunc(pools, func(p *proxmox.Pool) bool { return p.PoolID == pool }) {
+		return nil
+	}
+	if err = c.NewPool(ctx, pool, "Kubehenge templates"); err != nil {
+		return fmt.Errorf("pool %s is missing and creating it takes Pool.Allocate on /: %w", pool, err)
+	}
+	return nil
 }
 
 // Built is one build of a line in the builder's pool.

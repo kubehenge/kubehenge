@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -120,6 +122,39 @@ func TestClusterCredentials(t *testing.T) {
 	}
 }
 
+func TestStoringACredentialOpenedBeforeAnotherAdminsStore(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, cluster("default", "one"))
+	b := h.browser()
+	b.signIn("dev@pve")
+	const path = "/api/clusters/default/one/credentials/backup"
+	const values = `"values":{"accessKeyID":"AKIA-%s","secretAccessKey":"%s-secret"}`
+	put := func(who, version string) *httptest.ResponseRecorder {
+		return b.do("PUT", path, fmt.Sprintf("{"+values+`,"resourceVersion":%q}`, who, who, version))
+	}
+
+	first := put("first", "")
+	expect(t, first, http.StatusOK)
+	opened := credentialOf(t, first.Body).ResourceVersion
+	if opened == "" {
+		t.Fatal("the answer names no version")
+	}
+	expect(t, put("second", opened), http.StatusOK)
+
+	rec := put("third", opened)
+	expect(t, rec, http.StatusPreconditionFailed)
+	if !strings.Contains(rec.Body.String(), "Reload and try again") {
+		t.Fatalf("answer = %s", rec.Body)
+	}
+	if secret, _ := storedSecret(t, h, "one.backup"); string(secret.Data["secretAccessKey"]) != "second-secret" {
+		t.Fatalf("the stale store replaced the credential: %v", secret.Data)
+	}
+
+	expect(t, b.do("DELETE", path, ""), http.StatusNoContent)
+	expect(t, put("fourth", opened), http.StatusPreconditionFailed)
+	expect(t, put("fifth", ""), http.StatusOK)
+}
+
 func TestCredentialValues(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"))
@@ -143,6 +178,11 @@ func TestCredentialValues(t *testing.T) {
 	if secret, ok := storedSecret(t, h, "one.gitops"); !ok || string(secret.Data["password"]) != "ghp-token" {
 		t.Fatalf("one.gitops: %v", secret)
 	}
+	expect(t, b.do("PUT", "/api/clusters/default/one/credentials/gitops", `{"values":{"username":" git ","password":"ghp-token\n"}}`), http.StatusOK)
+	if secret, _ := storedSecret(t, h, "one.gitops"); string(secret.Data["username"]) != "git" || string(secret.Data["password"]) != "ghp-token" {
+		t.Errorf("a pasted value kept its white space: %q", secret.Data)
+	}
+	expect(t, b.do("PUT", "/api/clusters/default/one/credentials/gitops", `{"values":{"username":"git","password":" \n"}}`), http.StatusUnprocessableEntity)
 }
 
 // Without Sys.Modify on its pool, a user sees whether a cluster's credential is set, and no more.

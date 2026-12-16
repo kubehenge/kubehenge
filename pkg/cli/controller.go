@@ -755,14 +755,20 @@ func (o *controllerOptions) newManager(scheme *runtime.Scheme, extensions *serve
 	if err != nil {
 		return nil, fmt.Errorf("the control-plane label's selector: %w", err)
 	}
+	configMaps := map[string]cache.Config{o.r.ClassNamespace: {}}
+	// The admission policy's ConfigMap alone, whose deletion the autoscaler reconciler answers. A
+	// shared class namespace keeps its own selector.
+	if o.autoscaler.Namespace != o.r.ClassNamespace {
+		configMaps[o.autoscaler.Namespace] = cache.Config{
+			LabelSelector: labels.Everything(),
+			FieldSelector: fields.OneTermEqualSelector("metadata.name", provisioner.AutoscalerPolicy),
+		}
+	}
 	cached := map[client.Object]cache.ByObject{
 		&clusterv1.ClusterClass{}: {Namespaces: map[string]cache.Config{o.r.ClassNamespace: {}}},
 		// Watched for Proxmox VE HA, which takes part only for control-plane VMs.
 		&clusterv1.Machine{}: {Label: labels.NewSelector().Add(*controlPlane)},
-		&corev1.ConfigMap{}: {
-			Namespaces: map[string]cache.Config{o.r.ClassNamespace: {}},
-			Label:      labels.NewSelector().Add(*ofClass),
-		},
+		&corev1.ConfigMap{}:  {Namespaces: configMaps, Label: labels.NewSelector().Add(*ofClass)},
 	}
 	// Only the chart's own webhook configurations, which is also all the controller may list.
 	cached[&admissionv1.ValidatingWebhookConfiguration{}] = cache.ByObject{Field: fields.OneTermEqualSelector("metadata.name", provisioner.ValidatingWebhookName)}
@@ -827,6 +833,10 @@ func (o *controllerOptions) setUpControllers(mgr manager.Manager, registrar *pro
 	if err := tainter.SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("the control-plane taints: %w", err)
 	}
+	silencer := &provisioner.SilenceReconciler{Client: mgr.GetClient(), ClassNamespace: o.r.ClassNamespace, Alertmanagers: registrar.Remotes.Alertmanager}
+	if err := silencer.SetupWithManager(mgr); err != nil {
+		return fmt.Errorf("the silences: %w", err)
+	}
 	approver := &provisioner.ServingCertApprover{
 		Client: mgr.GetClient(), ClassNamespace: o.r.ClassNamespace, Remotes: registrar.Remotes, Events: mgr.GetEventRecorder("kubehenge"),
 	}
@@ -863,11 +873,8 @@ func (o *controllerOptions) setUpControllers(mgr manager.Manager, registrar *pro
 	if err = vmFirewall.SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("the VM firewall: %w", err)
 	}
-	if err = mgr.Add(&provisioner.CredentialOrphans{Client: mgr.GetClient(), Interval: credentialOrphansInterval, Grace: credentialOrphansGrace}); err != nil {
-		return fmt.Errorf("the credentials stored ahead of their clusters: %w", err)
-	}
-	if err = mgr.Add(&provisioner.SpecSecrets{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Interval: specSecretsInterval}); err != nil {
-		return fmt.Errorf("the record of the Secrets labelled for clusters: %w", err)
+	if err = addSweeps(mgr); err != nil {
+		return err
 	}
 	for _, refresh := range []*provisioner.WebhookRefresh{
 		{New: func() client.Object { return &admissionv1.ValidatingWebhookConfiguration{} }, Name: provisioner.ValidatingWebhookName},
@@ -887,6 +894,17 @@ func (o *controllerOptions) setUpControllers(mgr manager.Manager, registrar *pro
 	distributions.Client = mgr.GetClient()
 	if err = distributions.SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("the distributions' providers: %w", err)
+	}
+	return nil
+}
+
+// addSweeps adds the periodic checks of the credentials and Secrets stored ahead of their clusters.
+func addSweeps(mgr manager.Manager) error {
+	if err := mgr.Add(&provisioner.CredentialOrphans{Client: mgr.GetClient(), Interval: credentialOrphansInterval, Grace: credentialOrphansGrace}); err != nil {
+		return fmt.Errorf("the credentials stored ahead of their clusters: %w", err)
+	}
+	if err := mgr.Add(&provisioner.SpecSecrets{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Interval: specSecretsInterval}); err != nil {
+		return fmt.Errorf("the record of the Secrets labelled for clusters: %w", err)
 	}
 	return nil
 }

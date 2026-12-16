@@ -2,8 +2,11 @@ package provisioner
 
 import (
 	"fmt"
+	"slices"
 
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // Fit is what a cluster's machines ask of Proxmox VE: the memory of the largest machine, the disks
@@ -63,6 +66,31 @@ func FitOf(c *clusterv1.Cluster, class *clusterv1.ClusterClass) (Fit, error) {
 		return f, fmt.Errorf("reading the cluster's nodes and storage: %w", err)
 	}
 	return f, nil
+}
+
+// MemoryRefusal says why no node could run the cluster's largest machine, or "" when one could.
+// totals are the memory in bytes of each online node the cluster may use, 0 where a node does not
+// report it. Memory merely in use now is left to the controller, whose NodesLackMemory condition has
+// the cluster wait for room, and so is an autoscaled pool's maximum.
+func (f *Fit) MemoryRefusal(totals []int64) string {
+	if len(totals) == 0 || slices.ContainsFunc(totals, func(total int64) bool { return total == 0 || total >= f.LargestMiB*bytesPerMiB }) {
+		return ""
+	}
+	return fmt.Sprintf("machines: no node this cluster may use has %s of memory for its largest machine. Lower the machine's memory", NeededGiB(f.LargestMiB))
+}
+
+// DiskRefusal says why the disks the cluster starts with exceed the free space of its storage on
+// the nodes it may use, or "" when they fit or the storage does not reserve a disk's whole size.
+func (f *Fit) DiskRefusal(storages []pve.Storage, nodes []string) string {
+	if f.Storage == "" {
+		return ""
+	}
+	free, thick := pve.FreeOn(storages, f.Storage, nodes)
+	if need := f.DiskGiB * bytesPerGiB; !thick || free < 0 || need <= free {
+		return ""
+	}
+	return fmt.Sprintf("machines: the disks need %d GiB and storage %s has %d GiB free. Lower a disk size or the node count",
+		f.DiskGiB, f.Storage, free/bytesPerGiB)
 }
 
 func diskOf(m machineSize) int64 {

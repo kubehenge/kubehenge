@@ -103,7 +103,7 @@ including a kill. After a run that ended itself it changes nothing.`,
 	cmd.Flags().BoolVar(&recovering, "recover", false, "undo an upgrade cut off in the middle, and take no request")
 	cmd.Flags().BoolVar(&afterStop, "after-stop", false, "undo an upgrade the updater's run left cut off, restart the interface on it, and take no request")
 	cmd.MarkFlagsMutuallyExclusive("recover", "after-stop")
-	cmd.Flags().StringVar(&spool, "spool", "/var/lib/kubehenge-update", "the updater's spool directory")
+	cmd.Flags().StringVar(&spool, "spool", defaultUpdateSpool, "the updater's spool directory")
 	cmd.Flags().StringVar(&u.ApplianceDir, "appliance-dir", "/var/lib/kubehenge", "the interface's state directory. No upgrade starts while a management cluster run holds its lock")
 	cmd.Flags().StringVar(&u.Index, "index", releaseIndexDefault(), "URL of the signed release index (env KUBEHENGE_RELEASE_INDEX)")
 	return cmd

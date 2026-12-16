@@ -34,6 +34,7 @@ function ScheduleDialog({
       title="Edit build schedule"
       action="Apply"
       settings={settings}
+      busy={status.busyClusters}
       unchanged={unchanged}
       onClose={onClose}
       onStarted={onStarted}

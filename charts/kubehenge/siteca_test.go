@@ -207,6 +207,16 @@ func TestIdentityProvidersWithoutACAGetTheSiteCA(t *testing.T) {
 	}
 }
 
+func TestPublicIssuerGetsNoSiteCA(t *testing.T) {
+	t.Parallel()
+	site := siteCA(t, "site")
+	providers := []map[string]any{{"issuerURL": "https://accounts.example.org", "clientID": "a", "publicIssuer": true}}
+	out := helmTemplateWith(t, "templates/rke2.yaml", map[string]any{"siteCA": site, "clusterOIDC": providers})
+	if strings.Contains(out, certificateBody(site)) {
+		t.Error("a public issuer got the site CA")
+	}
+}
+
 func TestBackupTargetsAndIdentityProvidersInheritTheSiteCA(t *testing.T) {
 	t.Parallel()
 	site, own := siteCA(t, "site"), siteCA(t, "own")

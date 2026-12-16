@@ -127,7 +127,7 @@ Anything else can change, such as the nodes the VMs run on, the bridge, DNS serv
 
 Applying such a release replaces the nodes of every cluster of that class, one at a time as for an upgrade. Each cluster therefore needs [spare addresses](install.md#network-and-addresses).
 
-The [changelog](changelog.md) says which classes a release changes. Apply such a release when the rollouts suit you.
+The [changelog](changelog.md) says which classes a release changes. Apply such a release when the rollouts suit you. The interface and `kubehenge appliance` name the clusters that are busy before an apply or upgrade, and the automatic upgrade waits until none is.
 
 ### Automatically after Kubehenge
 
@@ -204,6 +204,10 @@ Cluster API replaces the control-plane nodes one by one, then the workers. Each 
 Once every control-plane node runs the new minor version, the controller takes one etcd snapshot at once. A restore is refused for a snapshot of another minor, so one of the new minor exists before the next scheduled snapshot.
 
 With kubectl, set `spec.topology.version` ([clusters.md](clusters.md#day-two)). The change prints the same findings as warnings, from what the controller read within the last hour, and goes through either way.
+
+#### Going back
+
+Kubernetes cannot go back: restore a backup to return to the older version. A second minor step waits until the control plane has reached the first.
 
 #### Warnings before an upgrade
 
@@ -284,7 +288,7 @@ data:
     v1.37.1+rke2r1 <SHA-256 of the checksum file> <SHA-256 of the install script> # added by alice at 2026-11-07T09:00:00Z
 ```
 
-Each line is a version, the checksum file's digest and the install script's digest. The comment is optional.
+Each line is a version, the checksum file's digest and the install script's digest. The comment is optional. The API server refuses a line that does not read, a Talos release, and an edit or deletion that drops a pin a cluster runs, as `kubehenge release pin` and `unpin` do. Readers skip a line that does not read.
 
 ### The nodes' operating system
 

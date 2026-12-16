@@ -2851,9 +2851,9 @@ describe("backup targets", () => {
       ]),
     ).toStrictEqual([
       "Backup target 1: use lowercase letters, digits and dashes.",
-      "Backup target 1: enter an https:// URL without query, fragment or user.",
+      "Backup target 1: enter an https:// URL without query, fragment or user, at most 2048 characters.",
       "Backup target 1: use 3 to 63 lowercase letters, digits, dots and dashes.",
-      "Backup target 1: use letters, digits and !_.*'()-, with / only between folders, at most 256.",
+      "Backup target 1: use letters, digits and !_.*'()-, no folder starting with a dot, with / only between folders, at most 256.",
       "Backup target 2: enter a region like eu-central-2.",
     ]);
     expect(

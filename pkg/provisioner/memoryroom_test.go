@@ -67,10 +67,13 @@ func TestAdmissionWarnsOfMachinesBeyondTheFreeMemory(t *testing.T) {
 
 func TestAPoolCannotBeNamedControlPlane(t *testing.T) {
 	t.Parallel()
-	if got := PoolNameProblem("web", "control-plane"); got != PoolReservedRule {
+	if got := PoolNameProblem("web", "", "control-plane"); got != PoolReservedRule {
 		t.Errorf("control-plane: %q", got)
 	}
-	if got := PoolNameProblem("web", "gpu"); got != "" {
+	if got := PoolNameProblem("web", "", "gpu"); got != "" {
 		t.Errorf("gpu: %q", got)
+	}
+	if got := PoolNameProblem("web", strings.Repeat("a", MaxClusterName), "pool-1"); got != PrefixPoolRule {
+		t.Errorf("a long prefix: %q", got)
 	}
 }

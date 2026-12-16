@@ -113,7 +113,7 @@ func machineBlocks(c *clusterv1.Cluster, role string, now time.Time) map[string]
 // replaces it as it would a node that stays not ready: workers one at a time, and a control plane
 // only while etcd keeps its majority.
 func (s *Server) replaceMachine(w http.ResponseWriter, r *http.Request, u user) {
-	c, m, ok := s.clusterMachine(w, r, u, privChange)
+	c, m, ok := s.liveMachine(w, r, u, privChange)
 	if !ok {
 		return
 	}
@@ -179,7 +179,7 @@ func (s *Server) uncordonMachine(w http.ResponseWriter, r *http.Request, u user)
 // cordon sets whether pods may be scheduled on a machine's node, as the cluster's nodes identity,
 // which may change nothing else of a node.
 func (s *Server) cordon(w http.ResponseWriter, r *http.Request, u user, cordoned bool) {
-	c, m, ok := s.clusterMachine(w, r, u, privChange)
+	c, m, ok := s.liveMachine(w, r, u, privChange)
 	if !ok {
 		return
 	}
@@ -219,7 +219,7 @@ func (s *Server) cordon(w http.ResponseWriter, r *http.Request, u user, cordoned
 // rebootMachine reboots a machine's VM in Proxmox VE as the user, who needs VM.PowerMgmt on it.
 // Proxmox VE shuts the guest down and starts it again. The request does not wait for that.
 func (s *Server) rebootMachine(w http.ResponseWriter, r *http.Request, u user) {
-	c, m, ok := s.clusterMachine(w, r, u, privPower)
+	c, m, ok := s.liveMachine(w, r, u, privPower)
 	if !ok {
 		return
 	}
@@ -254,7 +254,7 @@ func (s *Server) rebootMachine(w http.ResponseWriter, r *http.Request, u user) {
 // `kubectl annotate machine <name> cluster.x-k8s.io/delete-machine=` and lowering the pool's
 // replicas in the Cluster do: Cluster API then drains and deletes that machine before any other.
 func (s *Server) deleteMachine(w http.ResponseWriter, r *http.Request, u user) {
-	c, m, ok := s.clusterMachine(w, r, u, privChange)
+	c, m, ok := s.liveMachine(w, r, u, privChange)
 	if !ok {
 		return
 	}
@@ -267,18 +267,20 @@ func (s *Server) deleteMachine(w http.ResponseWriter, r *http.Request, u user) {
 		writeError(w, http.StatusConflict, msg)
 		return
 	}
-	if m.DeletionTimestamp != nil {
-		writeError(w, http.StatusConflict, "The machine is already being deleted.")
-		return
-	}
 	ctx := r.Context()
-	mark := func(ctx context.Context, v any) error {
-		return annotate(ctx, u.kube, m, map[string]any{clusterv1.DeleteMachineAnnotation: v})
-	}
-	// Marked first: a pool that shrank before would delete whichever machine it picks.
-	if err := mark(ctx, ""); err != nil {
+	// Marked first: a pool that shrank before would delete whichever machine it picks. Only the
+	// request that wins the mark shrinks the pool, so a repeated or racing one never shrinks it twice.
+	won, err := markToDelete(ctx, u.kube, client.ObjectKeyFromObject(m))
+	if err != nil {
 		s.kubeError(w, r, err)
 		return
+	}
+	if !won {
+		writeError(w, http.StatusConflict, machineBeingDeleted)
+		return
+	}
+	mark := func(ctx context.Context, v any) error {
+		return annotate(ctx, u.kube, m, map[string]any{clusterv1.DeleteMachineAnnotation: v})
 	}
 	refused, err := shrinkPool(ctx, u.kube, client.ObjectKeyFromObject(c), pool)
 	if refused != "" || err != nil {
@@ -294,6 +296,33 @@ func (s *Server) deleteMachine(w http.ResponseWriter, r *http.Request, u user) {
 	}
 	s.Log.Info("machine deleted", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "machine", m.Name, "pool", pool)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+const machineBeingDeleted = "The machine is already being deleted."
+
+// markToDelete marks a worker with the delete-machine annotation, and says whether this call made
+// the mark: one that is marked or deleting already is not marked again. The write carries the
+// version read, so of two requests at once only one wins it, and the other reads again.
+func markToDelete(ctx context.Context, kube client.Client, key client.ObjectKey) (bool, error) {
+	won := false
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		m := &clusterv1.Machine{}
+		if err := kube.Get(ctx, key, m); err != nil {
+			return fmt.Errorf("reading the machine: %w", err)
+		}
+		if _, marked := m.Annotations[clusterv1.DeleteMachineAnnotation]; marked || m.DeletionTimestamp != nil {
+			won = false
+			return nil
+		}
+		before := m.DeepCopy()
+		metav1.SetMetaDataAnnotation(&m.ObjectMeta, clusterv1.DeleteMachineAnnotation, "")
+		if err := kube.Patch(ctx, m, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{})); err != nil {
+			return fmt.Errorf("marking machine %s: %w", key.Name, err)
+		}
+		won = true
+		return nil
+	})
+	return won, err //nolint:wrapcheck // kubeError answers as the API server did
 }
 
 // deletablePool finds the index of the worker pool a machine of it may be deleted from, or says
@@ -334,6 +363,16 @@ func shrinkPool(ctx context.Context, kube client.Client, key client.ObjectKey, p
 	return refused, err //nolint:wrapcheck // kubeError answers as the API server did
 }
 
+// liveMachine is clusterMachine for a handler that changes the machine: a cluster being deleted
+// is refused.
+func (s *Server) liveMachine(w http.ResponseWriter, r *http.Request, u user, privs ...string) (*clusterv1.Cluster, *clusterv1.Machine, bool) {
+	c, m, ok := s.clusterMachine(w, r, u, privs...)
+	if ok && refuseDeleting(w, c) {
+		return nil, nil, false
+	}
+	return c, m, ok
+}
+
 // clusterMachine reads the cluster the request names, for a user who holds privs on it, and the
 // machine it names, which must be one of the cluster's.
 func (s *Server) clusterMachine(w http.ResponseWriter, r *http.Request, u user, privs ...string) (*clusterv1.Cluster, *clusterv1.Machine, bool) {
@@ -356,7 +395,7 @@ func (s *Server) clusterMachine(w http.ResponseWriter, r *http.Request, u user, 
 
 // patchMachine applies patch to the machine the request names, which must be one of its cluster's.
 func (s *Server) patchMachine(w http.ResponseWriter, r *http.Request, u user, patch []byte) {
-	c, m, ok := s.clusterMachine(w, r, u, privChange)
+	c, m, ok := s.liveMachine(w, r, u, privChange)
 	if !ok {
 		return
 	}

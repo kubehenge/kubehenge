@@ -205,3 +205,51 @@ func TestIntegrationAutoscalerPolicy(t *testing.T) { //nolint:paralleltest // st
 		t.Errorf("the administrator scaling a pool: %v", err)
 	}
 }
+
+// TestIntegrationAutoscalerPolicyKept shows that the policy refuses every change to a pool while its
+// ConfigMap is gone, the controller's own included, and that the controller's making it again ends that.
+func TestIntegrationAutoscalerPolicyKept(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
+	cfg, _ := startAPIConfig(t)
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, clusterv1.AddToScheme} {
+		if err := add(scheme); err != nil {
+			t.Fatal(err)
+		}
+	}
+	admin, err := client.New(cfg, client.Options{Scheme: scheme})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &AutoscalerReconciler{Client: admin, Namespace: autoscalerNamespace}
+	md := poolDeployment("prod", "prod-md-0-aaaaa")
+	if err = admin.Create(ctx, md); err != nil {
+		t.Fatal(err)
+	}
+	if err = a.ensurePolicy(ctx); err != nil {
+		t.Fatal(err)
+	}
+	relabel := func(value string) error {
+		return admin.Patch(ctx, md.DeepCopy(), client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"annotations":{"touched":"`+value+`"}}}`)))
+	}
+	if err = relabel("before"); err != nil {
+		t.Fatalf("a change to a pool with the policy's ConfigMap there: %v", err)
+	}
+	if err = admin.Delete(ctx, &corev1.ConfigMap{Namespace: autoscalerNamespace, Name: AutoscalerPolicy}); err != nil {
+		t.Fatal(err)
+	}
+	// The policy reads its parameter through the API server's watch, so the delete counts a moment later.
+	for deadline := time.Now().Add(30 * time.Second); relabel("gone") == nil; time.Sleep(200 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("a change to a pool went through for 30 seconds without the policy's ConfigMap")
+		}
+	}
+	if err = a.ensurePolicy(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(30 * time.Second); relabel("back") != nil; time.Sleep(200 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("changes to a pool stay refused with the policy's ConfigMap made again")
+		}
+	}
+}

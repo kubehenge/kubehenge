@@ -128,7 +128,7 @@ describe("the fleet", () => {
     expect(standing({ ...base, workers: { ...steady, upToDate: 1 } })).toMatchObject({
       group: "running",
       state: "progress",
-      reason: "Workers: 1 of 2 updated",
+      reason: "Workers: 1 of 2 replaced",
       verdict: "Updating",
     });
     expect(
@@ -632,6 +632,36 @@ describe("the console", () => {
     expect(window.location.pathname).toBe("/runs/appliance-upgrade");
   });
 
+  it("names the busy clusters when a failed apply of the management cluster is tried again", async () => {
+    window.history.replaceState(null, "", "/runs/management-cluster");
+    const routes = serve();
+    routes["GET /api/runs"] = {
+      body: [
+        {
+          id: "management-cluster",
+          kind: "management-cluster",
+          action: "apply",
+          what: "Apply management cluster",
+          state: "failed",
+          error: "timed out waiting for the API",
+        },
+      ],
+    };
+    const user = userEvent.setup({ delay: null });
+    renderOpen();
+    const again = await screen.findByRole("button", { name: "Try again" });
+    const settings = { nodes: ["pve1"], namespaces: ["default"] };
+    routes["GET /api/setup"] = { body: { settings, busyClusters: ["db", "web"] } };
+    const sent: unknown[] = [];
+    routes["POST /api/setup"] = (body) => {
+      sent.push(body);
+      return { status: 202, body: { user: "alice@pve", kind: "apply", started: minutesAgo(0), state: "running" } };
+    };
+    await user.click(again);
+    const dialog = await screen.findByRole("dialog", { name: "Apply management cluster" });
+    expect(within(dialog).getByText("Busy clusters: db, web. This may disturb them.")).toBeInTheDocument();
+  });
+
   it("applies the management cluster again with its saved settings, asking no passphrase the appliance keeps", async () => {
     window.history.replaceState(null, "", "/runs/management-cluster");
     const routes = serve();
@@ -660,10 +690,87 @@ describe("the console", () => {
     await user.click(again);
     const dialog = await screen.findByRole("dialog", { name: "Apply management cluster" });
     expect(within(dialog).queryByLabelText("State passphrase")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/Busy clusters/u)).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(sent).toStrictEqual([{ settings, passphrase: "" }]);
     expect(window.location.pathname).toBe("/runs/management-cluster");
+  });
+
+  it("names the busy clusters when a failed restore of the management cluster is tried again", async () => {
+    window.history.replaceState(null, "", "/runs/management-cluster");
+    const routes = serve();
+    routes["GET /api/runs"] = {
+      body: [
+        {
+          id: "management-cluster",
+          kind: "management-cluster",
+          action: "etcd-restore",
+          snapshot: "mgmt-20261030.db.age",
+          what: "Restore management cluster etcd",
+          state: "failed",
+        },
+      ],
+    };
+    routes["GET /api/appliance/etcd-backups/snapshots"] = {
+      body: { snapshots: [{ name: "mgmt-20261030.db.age", time: minutesAgo(60) }] },
+    };
+    const sent: unknown[] = [];
+    routes["POST /api/appliance/etcd-backups/snapshots/mgmt-20261030.db.age/restore"] = (body) => {
+      sent.push(body);
+      return {
+        status: 202,
+        body: { user: "alice@pve", kind: "etcd-restore", started: minutesAgo(0), state: "running" },
+      };
+    };
+    const user = userEvent.setup({ delay: null });
+    renderOpen();
+    const again = await screen.findByRole("button", { name: "Try again" });
+    routes["GET /api/setup"] = { body: { busyClusters: ["db", "web"] } };
+    await user.click(again);
+    const dialog = within(await screen.findByRole("dialog", { name: "Restore etcd snapshot" }));
+    expect(dialog.getByText("Busy clusters: db, web. They lose their changes.")).toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "Restore" })).toBeDisabled();
+    await user.click(dialog.getByLabelText("Restore anyway"));
+    await user.click(dialog.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(sent).toStrictEqual([{ passphrase: "", confirm: true }]));
+  });
+
+  it("starts a failed restore of the management cluster again at once when no cluster is busy", async () => {
+    window.history.replaceState(null, "", "/runs/management-cluster");
+    const routes = serve();
+    routes["GET /api/runs"] = {
+      body: [
+        {
+          id: "management-cluster",
+          kind: "management-cluster",
+          action: "etcd-restore",
+          snapshot: "mgmt-20261030.db.age",
+          what: "Restore management cluster etcd",
+          state: "failed",
+        },
+      ],
+    };
+    routes["GET /api/appliance/etcd-backups/snapshots"] = {
+      body: { snapshots: [{ name: "mgmt-20261030.db.age", time: minutesAgo(60) }] },
+    };
+    const sent: unknown[] = [];
+    routes["POST /api/appliance/etcd-backups/snapshots/mgmt-20261030.db.age/restore"] = (body) => {
+      sent.push(body);
+      return {
+        status: 202,
+        body: { user: "alice@pve", kind: "etcd-restore", started: minutesAgo(0), state: "running" },
+      };
+    };
+    const user = userEvent.setup({ delay: null });
+    renderOpen();
+    const again = await screen.findByRole("button", { name: "Try again" });
+    routes["GET /api/setup"] = { body: {} };
+    await user.click(again);
+    const dialog = within(await screen.findByRole("dialog", { name: "Restore etcd snapshot" }));
+    expect(dialog.queryByText(/Busy clusters/u)).not.toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(sent).toStrictEqual([{ passphrase: "", confirm: false }]));
   });
 
   it("says so when the snapshot a failed restore of the management cluster used is gone", async () => {
@@ -693,6 +800,7 @@ describe("the console", () => {
     routes["GET /api/appliance/etcd-backups/snapshots"] = {
       body: { snapshots: [{ name: "mgmt-20261030.db.age", time: minutesAgo(60) }] },
     };
+    routes["GET /api/setup"] = { body: {} };
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await expect(screen.findByRole("dialog", { name: "Restore etcd snapshot" })).resolves.toBeInTheDocument();
   });
@@ -858,6 +966,7 @@ describe("the console", () => {
           settings: ["version", "podSecurity"],
           steps: [
             { name: "Accepted", state: "done" },
+            { name: "Start rollout", state: "done" },
             { name: "Replace control planes", state: "running", detail: "1 of 3 replaced" },
             { name: "Cluster ready", state: "waiting" },
           ],
@@ -881,7 +990,12 @@ describe("the console", () => {
       within(screen.getByRole("list", { name: "Steps" }))
         .getAllByRole("listitem")
         .map((li) => li.textContent),
-    ).toStrictEqual(["AcceptedDone", "Replace control planesRunning1 of 3 replaced", "Cluster readyWaiting"]);
+    ).toStrictEqual([
+      "AcceptedDone",
+      "Start rolloutDone",
+      "Replace control planesRunning1 of 3 replaced",
+      "Cluster readyWaiting",
+    ]);
     expect(screen.getByText("by dev@pve")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open cluster" })).toHaveAttribute("href", "/clusters/default/db");
   });
@@ -975,6 +1089,7 @@ describe("the console", () => {
             { severity: "progress", section: "addons", what: "Add-on x installing" },
           ],
           more: 1,
+          problems: 2,
         },
       ],
     };

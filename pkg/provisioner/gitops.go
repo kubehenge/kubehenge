@@ -8,11 +8,14 @@ import (
 	"maps"
 	"net"
 	"net/url"
+	"slices"
 	"strings"
+	"unicode"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/yaml"
 )
@@ -49,6 +52,24 @@ type GitRepository struct {
 	CABundle string `json:"caBundle,omitempty"`
 }
 
+// checkSecretNames refuses a Secret of the owner's named as one the controller keeps in the
+// engine's namespace, which it would delete when it no longer needs it.
+func (g *GitOps) checkSecretNames(path *field.Path) field.ErrorList {
+	var errs field.ErrorList
+	for _, f := range []struct {
+		name string
+		path *field.Path
+	}{
+		{g.ExistingSecret, path.Child("existingSecret")},
+		{g.SignIn.ExistingSecret, path.Child("signIn", "existingSecret")},
+	} {
+		if slices.Contains([]string{argoCDRepositorySecret, fluxPullSecret, argoCDClientSecret, fluxWebSecret}, f.name) {
+			errs = append(errs, field.Invalid(f.path, f.name, "Kubehenge keeps a Secret of this name in the engine's namespace. Give your Secret another name"))
+		}
+	}
+	return errs
+}
+
 // checkRepositoryCA holds the repository's authority to certificates in PEM, for a repository read
 // over https://, and for Flux not from a Secret of the owner's, which carries its own ca.crt.
 func (g *GitOps) checkRepositoryCA() error {
@@ -60,6 +81,13 @@ func (g *GitOps) checkRepositoryCA() error {
 		return errors.New("for Flux with your own Secret, put the authority in that Secret's ca.crt")
 	case len(ca) > maxRepositoryCA:
 		return fmt.Errorf("at most %d KiB", maxRepositoryCA/kibibyte)
+	}
+	return checkCAPEM(ca)
+}
+
+// checkCAPEM holds an authority to certificates in PEM and no private key.
+func checkCAPEM(ca string) error {
+	switch {
 	case strings.Contains(ca, "PRIVATE KEY"):
 		return errors.New("holds a private key. Give the authority's certificate only")
 	case !x509.NewCertPool().AppendCertsFromPEM([]byte(ca)):
@@ -222,11 +250,31 @@ func targetRevision(revision string) string {
 	return revision
 }
 
+// adminPolicy is Argo CD's policy.csv giving each group the admin role.
+func adminPolicy(groups []string) (string, error) {
+	var csv strings.Builder
+	for _, group := range groups {
+		if strings.ContainsFunc(group, func(r rune) bool { return r == '"' || unicode.IsControl(r) }) {
+			return "", fmt.Errorf("the Argo CD administrator group %q holds a control character or a double quote", group)
+		}
+		fmt.Fprintf(&csv, "g, %s, role:admin\n", csvField(group))
+	}
+	return csv.String(), nil
+}
+
+// csvField is a group as one field of Argo CD's policy.csv, quoted when a space or comma is in it.
+func csvField(group string) string {
+	if strings.ContainsAny(group, ", ") {
+		return `"` + group + `"`
+	}
+	return group
+}
+
 // gitPath is the repository's directory the cluster syncs, its root unless one is named.
 func gitPath(path string) string { return cmp.Or(strings.Trim(path, "/"), ".") }
 
-// oidcProvider is one entry of a cluster's oidc variable, with the defaults its schema gives.
-type oidcProvider struct {
+// OIDCProvider is one entry of a cluster's oidc variable, with the defaults its schema gives.
+type OIDCProvider struct {
 	IssuerURL            string   `json:"issuerURL"`
 	ClientID             string   `json:"clientID"`
 	UsernameClaim        string   `json:"usernameClaim,omitempty"`
@@ -235,10 +283,13 @@ type oidcProvider struct {
 	GroupsPrefix         *string  `json:"groupsPrefix,omitempty"`
 	Scopes               []string `json:"scopes,omitempty"`
 	CertificateAuthority string   `json:"certificateAuthority,omitempty"`
+	// PublicIssuer is set at each save, never by the user: the issuer verifies with the system's
+	// roots, so the site CA is not added to it.
+	PublicIssuer bool `json:"publicIssuer,omitempty"`
 }
 
-func (p *oidcProvider) usernameClaim() string { return cmp.Or(p.UsernameClaim, "email") }
-func (p *oidcProvider) groupsClaim() string   { return cmp.Or(p.GroupsClaim, "groups") }
+func (p *OIDCProvider) usernameClaim() string { return cmp.Or(p.UsernameClaim, "email") }
+func (p *OIDCProvider) groupsClaim() string   { return cmp.Or(p.GroupsClaim, "groups") }
 
 // prefix is a provider's user name or groups prefix, oidc: unless set, empty included.
 func prefix(p *string) string {
@@ -250,8 +301,8 @@ func prefix(p *string) string {
 
 // signInProvider is the cluster's first identity provider, which the engines' interfaces sign in
 // with, or nil.
-func signInProvider(cluster *clusterv1.Cluster) (*oidcProvider, error) {
-	providers, _, err := optionalVariable[[]oidcProvider](cluster, "oidc")
+func signInProvider(cluster *clusterv1.Cluster) (*OIDCProvider, error) {
+	providers, _, err := optionalVariable[[]OIDCProvider](cluster, "oidc")
 	if err != nil || len(providers) == 0 {
 		return nil, err
 	}
@@ -264,7 +315,7 @@ func signInProvider(cluster *clusterv1.Cluster) (*oidcProvider, error) {
 type gitOpsState struct {
 	keys         map[string][]byte
 	knownHosts   string
-	provider     *oidcProvider
+	provider     *OIDCProvider
 	clientSecret bool
 	// keyPending is a new deploy key the forge has not taken yet, which the controller asks about again.
 	keyPending bool
@@ -304,6 +355,10 @@ func argoCDValues(certs *Certificates, g *GitOps, state *gitOpsState) (map[strin
 	}
 	cm := map[string]any{"admin.enabled": false, "exec.enabled": false, urlKey: address}
 	rbac := map[string]any{"policy.default": ""}
+	policy, err := adminPolicy(g.Admins)
+	if err != nil {
+		return nil, err
+	}
 	if p := state.provider; p != nil {
 		oidc := map[string]any{
 			"name":            "Single sign-on",
@@ -325,11 +380,7 @@ func argoCDValues(certs *Certificates, g *GitOps, state *gitOpsState) (map[strin
 		}
 		cm["oidc.config"] = string(config)
 		rbac["scopes"] = "[" + p.groupsClaim() + "]"
-		var csv strings.Builder
-		for _, group := range g.Admins {
-			fmt.Fprintf(&csv, "g, %s, role:admin\n", group)
-		}
-		rbac["policy.csv"] = csv.String()
+		rbac["policy.csv"] = policy
 	}
 	server := map[string]any{"resources": reserved(cpu10m, memory64Mi)}
 	configs := map[string]any{
@@ -376,7 +427,7 @@ func (g *GitOps) clientSecretName() string {
 
 // scopesOf are the scopes a provider's sign-ins ask for besides openid, its schema's default unless
 // it sets its own.
-func scopesOf(p *oidcProvider) []string {
+func scopesOf(p *OIDCProvider) []string {
 	if p.Scopes == nil {
 		return []string{"email", "profile"}
 	}
@@ -438,9 +489,9 @@ func fluxOperatorValues(certs *Certificates, g *GitOps, state *gitOpsState) map[
 // fluxWebConfig is the configuration of Flux's web interface: signed in through the identity
 // provider, and acting in the cluster as the user the API server would take the provider's ID token
 // for, with the same claims and prefixes, so that the cluster's RBAC bindings apply to it alike.
-func fluxWebConfig(g *GitOps, p *oidcProvider, secret string) ([]byte, error) {
-	user := fmt.Sprintf("has(claims.%[1]s) ? %[2]q + claims[%[1]q] : ''", p.usernameClaim(), prefix(p.UsernamePrefix))
-	groups := fmt.Sprintf("has(claims.%[1]s) ? claims[%[1]q].map(g, %[2]q + g) : []", p.groupsClaim(), prefix(p.GroupsPrefix))
+func fluxWebConfig(g *GitOps, p *OIDCProvider, secret string) ([]byte, error) {
+	user := fmt.Sprintf("has(claims[%[1]q]) ? %[2]q + claims[%[1]q] : ''", p.usernameClaim(), prefix(p.UsernamePrefix))
+	groups := fmt.Sprintf("has(claims[%[1]q]) ? claims[%[1]q].map(g, %[2]q + g) : []", p.groupsClaim(), prefix(p.GroupsPrefix))
 	config, err := yaml.Marshal(map[string]any{
 		apiVersionKey: "web.fluxcd.controlplane.io/v1",
 		"kind":        "Config",
