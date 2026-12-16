@@ -22,6 +22,7 @@ change-mix | workload:*/pod/* | event: FailedScheduling: no nodes available to s
 * | *:*/*issuer/* | event: (ErrGetKeyPair|ErrInitIssuer): .*secrets? .* not found | a CA issuer is read before its certificate is issued
 * | *:*/issuer/* | event: (ErrGetKeyPair|ErrInitIssuer): .*not found | a CA issuer is read before its certificate is issued
 * | *:*/certificate/* | event: RequestFailed: .*already exists | cert-manager races its own request on first issue
+workload-cluster | workload:*/certificate/* | event: RequestFailed: Failed to create CertificateRequest: Post .*context cancel+ed | a busy API server times out cert-manager's request, and cert-manager asks again
 * | *:capi-operator-system/certificaterequest/* | event: BadConfig: Certificate will be issued with an empty Issuer DN | the Cluster API operator chart signs its serving cert with a self-signed issuer that has no subject
 * | *:*/challenge/* | event: PresentError: .*SOA record | the lane's ACME test domain has no DNS zone on purpose
 * | *:-/validatingpolicy/* | event: PolicyViolation: Pod e2e-privileged/e2e-privileged:  | the lane applies a privileged pod to prove the policies block it
