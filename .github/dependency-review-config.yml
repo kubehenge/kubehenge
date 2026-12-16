@@ -70,4 +70,3 @@ fail-on-scopes: [runtime, development, unknown]
 allow-ghsas:
   - GHSA-gcqx-w48m-w2h4
   - GHSA-vfj7-8cjw-p6xm
-
