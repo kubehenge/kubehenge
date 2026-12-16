@@ -31,7 +31,7 @@ metadata:
 rules:
   - apiGroups: [operator.cluster.x-k8s.io]
     resources: [coreproviders, bootstrapproviders, controlplaneproviders, infrastructureproviders, ipamproviders, addonproviders]
-    verbs: [list]
+    verbs: [list, patch]
   - apiGroups: [apps]
     resources: [deployments]
     verbs: [list]
