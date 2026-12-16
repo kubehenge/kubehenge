@@ -280,7 +280,9 @@ management_credentials
 # longer than the interface checks wait for every cluster to be healthy, so it ends first.
 step "the cluster's control plane has finished rolling onto this release's templates"
 until_true 900 "the control plane of ${cluster_name} to finish rolling" roll_done
-interface_checks
+# The old node's pods outlive it by up to a minute until the garbage collector removes them, and a
+# node plugin there shows as Failed with no message.
+KUBEHENGE_E2E_ATTENTION_OK='Pod kube-system/proxmox-csi-plugin-node-[a-z0-9]+: Failed $' interface_checks
 until_true 600 "every node of the management cluster Ready" nodes_ready
 until_true 900 "every provider of the management cluster Ready at its version" providers_ready
 # Before anything is torn down, so a lane that passes is scanned as fully as one that fails.

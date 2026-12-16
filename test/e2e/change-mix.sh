@@ -311,8 +311,21 @@ check() {
     record "${1}"
     after=$(warning_times)
     again=$(jq -nr --argjson a "${before}" --argjson b "${after}" --argjson from "${calm_from}" \
-        '[$b[] | . as $e | ([$from, ($a[] | select(.k == $e.k) | .t)] | max) as $was | select($e.t > $was) | "\($e.k) (at \($e.t | todate))"] | unique | join("; ")')
-    [ -z "${again}" ] || fail "after ${1} settled, these Warning events fired again: ${again}"
+        '[$b[] | . as $e | ([$from, ($a[] | select(.k == $e.k) | .t)] | max) as $was | select($e.t > $was) | "\($e.k)\t\($e.t | todate)"] | unique | .[]')
+    fired=
+    while IFS="${tab}" read -r again_event again_at; do
+        [ -n "${again_event}" ] || continue
+        why=
+        # shellcheck disable=SC2310 # the answer is the event's.
+        if allowed "${1}" events "${again_event}"; then
+            printf 'allowed (%s): %s\n' "${why}" "${again_event}"
+        else
+            fired="${fired:+${fired}; }${again_event} (at ${again_at})"
+        fi
+    done << EOF
+${again}
+EOF
+    [ -z "${fired}" ] || fail "after ${1} settled, these Warning events fired again: ${fired}"
 }
 
 # apply <change>, undo <change>: the change as a user makes it, and its reverse.
