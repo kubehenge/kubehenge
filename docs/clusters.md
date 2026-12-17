@@ -649,9 +649,9 @@ Applies and template builds show the end of their log. A finished backup or rest
 
 ### Go to or run
 
-**Go to or run…** in the top bar, or `Ctrl K` (`⌘ K` on a Mac), finds any cluster, view, page or action you may start. Type the start of each word. Actions come before pages. `db opt` finds the options of `db` and `db upg` opens its upgrade. The actions are Scale, Upgrade, Delete and a cluster's kubeconfig or talosconfig.
+**Go to or run…** in the top bar, or `Ctrl K` (`⌘ K` on a Mac), finds any cluster, view, page or action you may start. Type the start of each word. Actions come before pages. `db opt` finds the options of `db` and `db upg` opens its upgrade. The actions are those of the cluster's page: Scale, Upgrade, Pause or Resume, Add pool, Back up now, Restore from backup, Take etcd snapshot, Review plan, the downloads and Delete. For the open cluster, each setting under **Options** is an action too.
 
-Each action is an address too: the cluster's page with `?do=scale`, `upgrade`, `delete`, `kubeconfig` or `talosconfig`. Opening it starts the action once and removes `?do=` from the address.
+Each action is an address too: the cluster's page with `?do=` and the action's name, such as `?do=scale`, `upgrade`, `pause`, `delete` or `kubeconfig`. Opening it starts the action once and removes `?do=` from the address.
 
 Outside fields, keys work too, and `?` lists them. Those that leave the page or change its layout are two keys pressed one after the other, so a stray key does neither:
 
@@ -669,7 +669,7 @@ Outside fields, keys work too, and `?` lists them. Those that leave the page or 
 
 ![A cluster's Summary: its machines laid out by Proxmox VE node, then its settings](images/cluster.png)
 
-The buttons beside the cluster's name act on the whole cluster: **Scale**, **Upgrade**, **Kubeconfig**, **Support bundle**, **Headlamp** and **Delete**. Once the cluster is available, **Kubeconfig** appears for those with `Sys.Modify` on its pool and **Headlamp** for clusters in the interface's namespaces. **Support bundle** appears for those with `Sys.Modify` on its pool. It downloads the same bundle as `kubehenge diagnose` ([troubleshooting.md](troubleshooting.md#a-clusters-support-bundle)). Without `VM.Allocate` on its pool, or while it is being deleted, the others are disabled and the page says why.
+The buttons beside the cluster's name act on the whole cluster: **Upgrade** (**Resume** while the cluster is paused) and **Scale**. Once the cluster is available, **Kubeconfig** appears for those with `Sys.Modify` on its pool. **More** holds **Pause**, **Talosconfig** (Talos only), **Support bundle**, **CA certificate** (where the cluster's certificates come from its own CA), **Headlamp** (for clusters in the interface's namespaces) and **Delete**. The downloads appear for those with `Sys.Modify` on the cluster's pool. **Support bundle** is the same bundle as `kubehenge diagnose` ([troubleshooting.md](troubleshooting.md#a-clusters-support-bundle)). Without `VM.Allocate` on its pool, or while it is being deleted, the actions that change the cluster are disabled and the page says why.
 
 The tabs under the name switch between its views.
 
@@ -1247,7 +1247,7 @@ The sections below cover the add-ons and sign-in.
 
 **Kubeconfig** downloads `<name>.kubeconfig`, the cluster's admin kubeconfig as Cluster API keeps it, once the cluster is available. It needs `Sys.Modify` on the cluster's pool, and every download is logged with the user who made it.
 
-On a Talos cluster, **Talosconfig** beside it downloads `<name>.talosconfig`. It is the credential for the nodes' Talos API (`talosctl`) as the Talos bootstrap provider keeps it. It needs the same privilege and is logged the same way.
+On a Talos cluster, **Talosconfig** in the **More** menu downloads `<name>.talosconfig`. It is the credential for the nodes' Talos API (`talosctl`) as the Talos bootstrap provider keeps it. It needs the same privilege and is logged the same way.
 
 ## Open a cluster in Headlamp
 
